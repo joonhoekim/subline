@@ -175,7 +175,6 @@ pub struct Parts<'a> {
     pub capture_mode: &'a mut crate::capture_mode::CaptureMode,
     pub picker: &'a mut crate::picker::Picker,
     pub tour: &'a mut crate::tour::Tour,
-    pub indicator: &'a mut crate::indicator::Indicator,
     pub greeter: Option<&'a mut crate::greeter::Greeter>,
     pub home: &'a mut crate::home::Home,
     pub notes: &'a mut crate::notify::Notes,
@@ -214,7 +213,7 @@ impl Subline {
     /// `f` with Subline taken apart for `here`'s surfaces; what they asked for is done after.
     pub fn parts<T>(&mut self, here: &Here, f: impl FnOnce(&mut Parts) -> T) -> T {
         let stamp = self.layout_stamp();
-        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, switcher, chooser, capture_mode, picker, tour, indicator, greeter, home, notes, space, dialogs, .. } = self;
+        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, switcher, chooser, capture_mode, picker, tour, greeter, home, notes, space, dialogs, .. } = self;
         let mut parts = Parts {
             cx: Cx { here, layout: grids.get(here.grid), settings, config: &recognizer.config, loop_handle, stamp, fx: Vec::new() },
             desk: &mut displays.list[here.display].desk,
@@ -228,7 +227,6 @@ impl Subline {
             capture_mode,
             picker,
             tour,
-            indicator,
             greeter: greeter.as_mut(),
             home,
             notes,
@@ -326,7 +324,6 @@ pub enum SurfaceId {
     Panel,
     Banner,
     Launch,
-    Indicator,
     /// The tour's card: under the panels, over the windows and the keyboard. It takes its
     /// fingers before the panels: out of their way while one is out.
     Tour,
@@ -393,8 +390,7 @@ pub const SURFACES: &[Surface] = &[
     row(Strip, Some("strip"), None, None, None),
     row(Panel, Some("panel"), Some(5), Some(0), Some(4)),
     row(Banner, None, Some(3), None, None),
-    row(Launch, None, None, None, Some(3)),
-    row(Indicator, Some("banner+launch+indicator"), None, None, None),
+    row(Launch, Some("banner+launch"), None, None, Some(3)),
     row(Tour, None, Some(4), None, Some(11)),
     row(MoveMap, Some("moves"), None, Some(6), None),
     row(Osk, Some("osk"), Some(7), None, Some(0)),
@@ -632,7 +628,6 @@ impl Subline {
                     }));
                     elements.extend(self.carried_elements(here, renderer, scale));
                 }
-                Indicator if keyboard => elements.extend(self.parts(here, |p| p.indicator.render(&p.cx, p.drag, scale)).into_iter().map(ShellElement::Solid)),
                 Osk => {
                     // Down, it will most likely come up first on the first touch display.
                     if here.osk || (self.osk_shown().is_none() && self.touch_displays().first() == Some(&here.display)) {
@@ -718,7 +713,7 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Overlay, Strip, Panel, Banner, Launch, Indicator, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
+                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Overlay, Strip, Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
                 Overview, Windows, Bottom, Background, Wallpaper
             ]
         );

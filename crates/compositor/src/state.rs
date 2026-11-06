@@ -29,7 +29,6 @@ use crate::{
     bsp::Rect,
     geom::{ToSmithay, inside},
     gesture::{ActionSwipe, Drag, ZoomSwipe},
-    indicator::Indicator,
     ipc::IpcServer,
 };
 
@@ -98,7 +97,6 @@ pub struct Subline {
     pub drag: Option<Drag>,
     pub zoom_swipe: Option<ZoomSwipe>,
     pub action_swipe: Option<ActionSwipe>,
-    pub indicator: Indicator,
     /// Opened where the backend may have motors, so headless tests stay still.
     pub haptics: crate::haptics::Haptics,
     pub key_sounds: crate::feedback::KeySounds,
@@ -245,7 +243,6 @@ impl Subline {
             drag: None,
             zoom_swipe: None,
             action_swipe: None,
-            indicator: Indicator::default(),
             haptics: Default::default(),
             key_sounds: Default::default(),
             settings_reads: 0,
@@ -574,12 +571,9 @@ impl Subline {
         self.verify_invariants();
     }
 
-    /// How the cells go home after a move that no finger threw: `moves.easing`, in a grid.
+    /// How the cells go home after a move that no finger threw: `moves.easing`.
     fn cell_settle(&self) -> crate::motion::Settle {
         let spring = crate::motion::Settle::Spring(self.recognizer.config.spring_omega);
-        if self.layout().grid().is_none() {
-            return spring;
-        }
         match crate::motion::named_curve(self.settings.choice("moves.easing"), self.settings.text("moves.curve")) {
             Some(curve) => crate::motion::Settle::Ease(crate::motion::Ease { curve, seconds: self.settings.number("moves.duration_ms") / 1000.0 }),
             None => spring,
@@ -587,7 +581,7 @@ impl Subline {
     }
 
     /// The display at hand's grid laid out around its view: what it mapped, the window that
-    /// would have the keyboard, and whether its kept workspace changed or emptied. Only the
+    /// would have the keyboard, and whether its current cell changed or emptied. Only the
     /// display with the keyboard (`here`) shows a window active. Without `commit` only the
     /// windows move, and None says the view's resting place changed.
     fn layout_here(&mut self, here: bool, rescale: bool, commit: bool) -> Option<(Vec<Window>, Option<Window>, bool)> {
@@ -611,7 +605,7 @@ impl Subline {
         let mut placements: Vec<_> = self.layout_mut().arrange(view.size.w, view.size.h, area).into_iter().map(|(w, p)| (w.clone(), p)).collect();
         self.desk_mut().fullscreen_laid = ribbon;
         for (_, p) in placements.iter_mut().filter(|(w, _)| ribbon && self.fullscreen.contains(w)) {
-            // Its cell's (or column's) whole view, over the strip and what layers keep clear.
+            // Its cell's whole view, over the strip and what layers keep clear.
             (p.x, p.y, p.width, p.height) = (p.cell.x - area.x, p.cell.y - area.y, view.size.w, view.size.h);
         }
         let active = self.layout().active_window().cloned();
@@ -619,7 +613,7 @@ impl Subline {
 
         let now = Instant::now();
         let (along, row) = self.layout().rest(view.size.w);
-        let mode = self.layout().mode();
+        let mode = self.layout().grid();
         let mut moved = false;
         if !commit && self.desk().last_rest != Some((along, row, ws, mode)) {
             return None;
@@ -630,8 +624,7 @@ impl Subline {
             && old_mode == mode
         {
             moved = old_ws != ws;
-            // Another ribbon's scroll is not a horizontal move; a grid's rows share theirs.
-            let x = if old_row == row || self.layout().grid().is_some() { (along - old_along) as f64 } else { 0.0 };
+            let x = (along - old_along) as f64;
             let y = (row as f64 - old_row as f64) * view.size.h as f64;
             if x != 0.0 || y != 0.0 {
                 let settle = self.cell_settle();
@@ -673,32 +666,26 @@ impl Subline {
                 grid = self.grid_at_hand(),
                 workspace = ws,
                 workspaces = self.layout().workspaces().len(),
-                columns = self.layout().workspaces()[ws].columns().len(),
+                tiles = self.layout().workspaces()[ws].windows().len(),
                 placements = ?placements.iter().map(|(_, p)| (p.x, p.width)).collect::<Vec<_>>(),
                 "relayout"
             );
         }
 
         let dialogs = self.dialog_placements(&placements, view, insets, slide);
-        self.desk_mut().cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
-        self.desk_mut().grid_cells = match self.layout().grid() {
-            Some((rows, columns)) => {
-                let (ar, ac) = self.layout().cell_of(ws);
-                let area = insets.area(view.size.w, view.size.h);
-                (0..rows * columns)
-                    .map(|i| {
-                        let (r, c) = self.layout().cell_of(i);
-                        let loc = ((c as i32 - ac as i32) * view.size.w + area.x, (r as i32 - ar as i32) * view.size.h + area.y);
-                        Rectangle::new(view.loc + offset + Point::from(loc), (area.w, area.h).into())
-                    })
-                    .collect()
-            }
-            None => Vec::new(),
-        };
+        self.desk_mut().cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + offset))).collect();
+        let (rows, columns) = self.layout().grid();
+        let (ar, ac) = self.layout().cell_of(ws);
+        self.desk_mut().grid_cells = (0..rows * columns)
+            .map(|i| {
+                let (r, c) = self.layout().cell_of(i);
+                let loc = ((c as i32 - ac as i32) * view.size.w + area.x, (r as i32 - ar as i32) * view.size.h + area.y);
+                Rectangle::new(view.loc + offset + Point::from(loc), (area.w, area.h).into())
+            })
+            .collect();
         match follow {
             Some(jump) => {
-                let placed = placements.iter().find(|(w, _)| Some(w) == active.as_ref()).filter(|_| self.layout().grid().is_none());
-                let rest = placed.map_or(Rectangle::new(view.loc + Point::from((area.x, area.y)), (area.w, area.h).into()), |(_, p)| place(p.cell, view.loc));
+                let rest = Rectangle::new(view.loc + Point::from((area.x, area.y)), (area.w, area.h).into());
                 self.overview_follow(jump, rest.to_f64());
             }
             None if commit => self.desk_mut().overview.landing = false,
@@ -753,7 +740,7 @@ impl Subline {
             }
         }
         for (window, p) in &placements {
-            self.space.map_element(window.clone(), view.loc + slid(p, offset) + Point::from((p.x, p.y)), false);
+            self.space.map_element(window.clone(), view.loc + offset + Point::from((p.x, p.y)), false);
         }
 
         for window in self.layout().maximized_windows().cloned().collect::<Vec<_>>() {
@@ -792,7 +779,7 @@ impl Subline {
 
         let emptied = self.desk().shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
         let mapped = placements.into_iter().map(|(w, _)| w).chain(dialogs.into_iter().map(|(d, _)| d)).collect();
-        Some((mapped, active, self.layout().kept() && (moved || emptied)))
+        Some((mapped, active, moved || emptied))
     }
 }
 
@@ -809,11 +796,6 @@ pub fn window_id(window: &Window) -> u64 {
 fn place(rect: Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {
     let rect = rect.to_smithay();
     Rectangle::new(at + rect.loc, rect.size)
-}
-
-/// The ribbon's motion where `p` is: rows other than the current one do not slide sideways.
-fn slid(p: &crate::layout::Placement, offset: Point<i32, Logical>) -> Point<i32, Logical> {
-    Point::from((if p.scrolls { offset.x } else { 0 }, offset.y))
 }
 
 struct TileCut(std::cell::Cell<Option<Size<i32, Logical>>>);
@@ -906,7 +888,7 @@ impl Subline {
             self.dialogs.push(window.clone());
         } else if !is_dialog && let Some(i) = self.dialogs.iter().position(|d| d == window) {
             self.dialogs.remove(i);
-            self.layout_mut().add_window(window.clone(), crate::layout::ColumnWidth::Full);
+            self.layout_mut().add_window(window.clone());
         }
         self.shell_changed();
         self.relayout();

@@ -15,7 +15,7 @@ use crate::{theme::{FONT, FONT_CLOCK, FONT_DATE}, look::pal};
 use crate::{
     bake::{Bake, Textures, bake_into},
     displays::Desk,
-    layout::{Layout, Mode},
+    layout::Layout,
     home::HomeSlot,
     motion::Reveal,
     render::ShellElement,
@@ -70,8 +70,8 @@ struct CoverKey {
     clock: String,
     date: String,
     name: String,
-    /// Rows, columns, row and column of the cell; a single column for fixed workspaces.
-    place: Option<(usize, usize, usize, usize)>,
+    /// Rows, columns, row and column of the cell.
+    place: (usize, usize, usize, usize),
     /// On a touch display, where home is pulled up; elsewhere it is clicked.
     touch: bool,
     /// The bottom edge's band, which the dock and the hint stand above.
@@ -91,9 +91,9 @@ pub fn content(settings: &subline_config::Settings, keyboard_attached: bool) -> 
     }
 }
 
-/// Nothing is open where home is now: in kept modes the current cell, otherwise anywhere.
+/// Nothing is open where home is now: the current cell.
 pub fn at_rest(layout: &Layout<Window>) -> bool {
-    if layout.kept() { layout.active_is_empty() } else { layout.windows().next().is_none() }
+    layout.active_is_empty()
 }
 
 /// Home stands on the current place in for an empty cell's content, which is not home.
@@ -187,11 +187,8 @@ impl Empty {
     }
 
     fn cover_key(cx: &Cx, index: usize, scale: f64) -> CoverKey {
-        let place = match cx.layout.mode() {
-            Mode::Grid { rows, columns } => Some((rows, columns, index / columns, index % columns)),
-            Mode::Fixed(count) => Some((count, 1, index, 0)),
-            Mode::Dynamic => None,
-        };
+        let (rows, columns) = cx.layout.grid();
+        let place = (rows, columns, index / columns, index % columns);
         CoverKey {
             view: cx.viewport.size,
             top: cx.insets.top,
@@ -286,17 +283,16 @@ where
         let bar_loc = Point::from((center_x - bar.w / 2, hint_bottom - HINT_H / 2 - FONT as i32 / 2 - 14));
         elements.extend(paint.rounded(bar, 2, pal().dim, scale).shell(renderer, bar_loc, scale, 1.0));
     }
-    if let Some((rows, columns, row, column)) = key.place {
-        let step = MAP_CELL + MAP_GAP;
-        let left = center_x - (columns as i32 * step - MAP_GAP) / 2;
-        let top = name_top + (NAME_FONT as f64 * f64::from_bits(key.text).max(1.0) * 1.25).round() as i32 + 28;
-        for r in 0..rows {
-            for c in 0..columns {
-                let color = if (r, c) == (row, column) { pal().white } else { role(Role::HomeMapOther) };
-                let loc = Point::from((left + c as i32 * step, top + r as i32 * step));
-                let cell = paint.rounded((MAP_CELL, MAP_CELL).into(), 4, color, scale);
-                elements.extend(cell.shell(renderer, loc, scale, 1.0));
-            }
+    let (rows, columns, row, column) = key.place;
+    let step = MAP_CELL + MAP_GAP;
+    let left = center_x - (columns as i32 * step - MAP_GAP) / 2;
+    let top = name_top + (NAME_FONT as f64 * f64::from_bits(key.text).max(1.0) * 1.25).round() as i32 + 28;
+    for r in 0..rows {
+        for c in 0..columns {
+            let color = if (r, c) == (row, column) { pal().white } else { role(Role::HomeMapOther) };
+            let loc = Point::from((left + c as i32 * step, top + r as i32 * step));
+            let cell = paint.rounded((MAP_CELL, MAP_CELL).into(), 4, color, scale);
+            elements.extend(cell.shell(renderer, loc, scale, 1.0));
         }
     }
     elements

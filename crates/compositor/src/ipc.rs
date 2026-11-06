@@ -15,10 +15,7 @@ use smithay::{
 };
 use subline_ipc::{Action, Event, PerfCommand, Reply, Request, Response, SCHEMA_VERSION};
 
-use crate::{
-    layout::ColumnWidth,
-    state::{State, Subline, window_id},
-};
+use crate::state::{State, Subline, window_id};
 
 /// Lines a client may fall behind by, past what its socket holds, before it is let go.
 const BEHIND: usize = 64;
@@ -498,23 +495,22 @@ impl Subline {
                     let tiles = self.layout().tile_rects(ws);
                     subline_ipc::Workspace {
                         columns: ws
-                            .columns()
+                            .windows()
                             .iter()
                             .enumerate()
-                            .map(|(i, c)| subline_ipc::Column {
-                                window: ipc_window(&c.window),
-                                width: ipc_width(c.width),
+                            .map(|(i, w)| subline_ipc::Column {
+                                window: ipc_window(w),
                                 tile: tiles.get(i).map(|t| [t.x, t.y, t.w, t.h]),
-                                fullscreen: self.is_fullscreen(&c.window),
+                                fullscreen: self.is_fullscreen(w),
                             })
                             .collect(),
-                        active_column: ws.active_column(),
+                        active_column: ws.active_tile(),
                         maximized: ws.maximized(),
                     }
                 })
                 .collect(),
             active_workspace: self.layout().active_workspace(),
-            grid: self.layout().grid().map(|(rows, columns)| [rows, columns]),
+            grid: Some(self.layout().grid().into()),
             focused_window: self.layout().active_window().map(window_id),
             animating: self.is_animating(),
             view: self.desk().shell.view,
@@ -599,16 +595,6 @@ pub fn ipc_window(window: &Window) -> subline_ipc::Window {
         (data.app_id.clone(), data.title.clone())
     });
     subline_ipc::Window { id: window_id(window), app_id, title }
-}
-
-fn ipc_width(width: ColumnWidth) -> subline_ipc::ColumnWidth {
-    match width {
-        ColumnWidth::Third => subline_ipc::ColumnWidth::Third,
-        ColumnWidth::Half => subline_ipc::ColumnWidth::Half,
-        ColumnWidth::TwoThirds => subline_ipc::ColumnWidth::TwoThirds,
-        ColumnWidth::FiveSixths => subline_ipc::ColumnWidth::FiveSixths,
-        ColumnWidth::Full => subline_ipc::ColumnWidth::Full,
-    }
 }
 
 #[cfg(test)]

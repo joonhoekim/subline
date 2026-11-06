@@ -15,7 +15,7 @@ impl Subline {
 
     #[cfg(debug_assertions)]
     fn broken_invariants(&self) -> Vec<String> {
-        use crate::{layout::Mode, state::window_id};
+        use crate::state::window_id;
 
         let mut broken = Vec::new();
         let list = &self.displays.list;
@@ -50,7 +50,6 @@ impl Subline {
             }
         }
 
-        let mut modes: Vec<(usize, Mode)> = Vec::new();
         let mut windows = Vec::new();
         for g in 0..grids {
             let layout = self.grids.get(g);
@@ -68,17 +67,6 @@ impl Subline {
             if !list.is_empty() && self.owner_of_grid(g).is_none() {
                 broken.push(format!("grid {g} on no display plugged in"));
             }
-            modes.push((g, layout.mode()));
-        }
-        // Grids may differ in size, not in kind: the session reads the one at hand's for all.
-        let kind = |m: Mode| match m {
-            Mode::Grid { .. } => Mode::Grid { rows: 0, columns: 0 },
-            m => m,
-        };
-        if let Some(&(first, mode)) = modes.first()
-            && let Some(&(g, other)) = modes.iter().find(|(_, m)| kind(*m) != kind(mode))
-        {
-            broken.push(format!("grid {first} is {mode:?}, grid {g} {other:?}"));
         }
 
         for (i, w) in windows.iter().enumerate() {

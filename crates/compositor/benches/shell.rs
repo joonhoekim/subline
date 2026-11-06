@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::{Bus, Compositor, Events, client::TestWindow, dmabuf::DmabufWindow, four_fingers, lift, wait_for};
+use common::{Bus, Compositor, Events, client::TestWindow, dmabuf::DmabufWindow, wait_for};
 use serde_json::{Value, json};
 use subline_ipc::{Action, PerfCommand, PerfStatus, Request, Response};
 
@@ -120,12 +120,6 @@ impl Bench {
         self.play(&vec![(0, 0, "down", at), (40_000, 0, "up", at)]);
     }
 
-    fn swipe(&self, events: Events) {
-        let mut all = events.clone();
-        all.extend(lift(&events));
-        self.play(&all);
-    }
-
     fn action(&self, action: Action) {
         self.c.action(action);
     }
@@ -165,8 +159,6 @@ fn windows(c: &Compositor, n: usize) -> Vec<Box<dyn std::any::Any>> {
     open
 }
 
-const FIXED: &str = "version = 1\n[workspaces]\nmode = \"fixed\"\n";
-
 fn scenarios() -> Vec<Scenario> {
     vec![
         Scenario {
@@ -177,34 +169,6 @@ fn scenarios() -> Vec<Scenario> {
                 (b, w)
             },
             body: |_, _| std::thread::sleep(Duration::from_secs(10)),
-        },
-        Scenario {
-            name: "ribbon-swipe",
-            setup: |s| {
-                let b = s.start(PANEL, Some(FIXED), &[], None);
-                let w = windows(&b.c, 6);
-                (b, w)
-            },
-            body: |b, _| {
-                for (from, to) in [(0.8, 0.2), (0.8, 0.2), (0.8, 0.2), (0.2, 0.8), (0.2, 0.8), (0.2, 0.8)] {
-                    b.swipe(four_fingers(0, (from, 0.5), (to, 0.5), 240, 0).into_iter().filter(|e| e.1 < 3).collect());
-                    b.still();
-                }
-            },
-        },
-        Scenario {
-            name: "ribbon-trace",
-            setup: |s| {
-                let b = s.start(PANEL, Some(FIXED), &["--touch-rotation=90"], None);
-                let w = windows(&b.c, 6);
-                (b, w)
-            },
-            body: |b, _| {
-                for trace in ["three-finger-right.jsonl", "three-finger-right.jsonl", "three-finger-left.jsonl", "three-finger-left.jsonl"] {
-                    b.play(&trace_events(trace));
-                    b.still();
-                }
-            },
         },
         Scenario {
             name: "grid-cells",
@@ -551,26 +515,6 @@ fn type_on_keyboard(b: &Bench) {
         std::thread::sleep(Duration::from_millis(100));
     }
     b.still();
-}
-
-/// A recorded trace's touch events, timed as recorded.
-fn trace_events(name: &str) -> Events {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../traces").join(name);
-    let text = std::fs::read_to_string(&path).unwrap();
-    let mut events = Events::new();
-    for line in text.lines().skip(1) {
-        let v: Value = serde_json::from_str(line).unwrap();
-        let kind: &'static str = match v["type"].as_str() {
-            Some("down") => "down",
-            Some("motion") => "motion",
-            Some("up") => "up",
-            _ => continue,
-        };
-        let t = v["t_us"].as_u64().unwrap();
-        let slot = v["slot"].as_u64().unwrap() as u32;
-        events.push((t, slot, kind, (v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0))));
-    }
-    events
 }
 
 fn notify(address: &str, summary: &str) -> bool {

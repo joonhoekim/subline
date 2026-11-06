@@ -231,26 +231,6 @@ fn in_the_overview_a_held_tile_goes_to_another_grid_on_its_button() {
 }
 
 #[test]
-fn in_the_overview_of_fixed_workspaces_a_held_tile_reorders_the_columns() {
-    let compositor = Compositor::start_fixed("1520x952", 0);
-    let _a = open(&compositor, "test.a");
-    let _b = open(&compositor, "test.b");
-    for _ in 0..2 {
-        compositor.action(Action::CycleColumnWidth);
-    }
-    compositor.action(Action::FocusColumnLeft);
-    for _ in 0..2 {
-        compositor.action(Action::CycleColumnWidth);
-    }
-    let ws = compositor.active_workspace();
-    compositor.action(Action::Overview);
-    compositor.wait_still();
-    hold_and_drop(&compositor, RIGHT_HALF, &[(410.0 / 1520.0, 0.509)]);
-    assert_eq!(apps(&compositor, ws), ["test.b", "test.a"], "b before a");
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
-}
-
-#[test]
 fn a_dock_icon_dropped_on_an_empty_cell_in_the_overview_opens_the_app_there() {
     let data = std::env::temp_dir().join(format!("subline-tiles-{}", std::process::id()));
     let _ = fs::remove_dir_all(&data);

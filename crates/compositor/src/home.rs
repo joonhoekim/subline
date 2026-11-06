@@ -1395,36 +1395,28 @@ impl Subline {
     }
 }
 
-/// Home fades in as the ribbon fades out. With kept workspaces it is the current one's and
-/// what an empty one shows, so it rides the workspaces' motion, and an empty neighbor brought in
-/// by a swipe shows it too: above and below, and in grid mode beside.
+/// Home fades in as the ribbon fades out. It is the current cell's and what an empty one shows,
+/// so it rides the cells' motion, and an empty neighbor brought in by a swipe shows it too.
 pub fn slots(cx: &Cx, camera: &Camera, motion: &(Motion, Motion), now: Instant) -> Vec<HomeSlot> {
     slots_in(cx.layout, cx.viewport, cx.settings.number("overview.zoom"), camera, motion, now)
 }
 
 pub fn slots_in(layout: &Layout<Window>, view: Rectangle<i32, Logical>, overview: f64, camera: &Camera, motion: &(Motion, Motion), now: Instant) -> Vec<HomeSlot> {
     let presence = camera.presence(now);
-    if !layout.kept() {
-        let (index, rest) = (layout.active_workspace(), layout.windows().next().is_none());
-        return [HomeSlot { dx: 0, dy: 0, alpha: 1.0 - presence, active: true, index, rest }].into_iter().filter(|s| s.alpha > 0.01).collect();
-    }
     let zoomed_in = ((camera.view_zoom(now) - overview) / (1.0 - overview)).clamp(0.0, 1.0);
     let (w, h) = (view.size.w, view.size.h);
-    let grid = layout.grid().is_some();
-    let moved = ((if grid { motion.0.value(now).round() as i32 } else { 0 }), motion.1.value(now).round() as i32);
+    let moved = (motion.0.value(now).round() as i32, motion.1.value(now).round() as i32);
     let active = layout.active_workspace();
     let (ar, ac) = layout.cell_of(active);
     let workspaces = layout.workspaces();
-    let near: Vec<usize> = match grid {
-        true => [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().filter_map(|(dx, dy)| layout.cell_beside(dx, dy)).collect(),
-        false => (active.saturating_sub(1)..(active + 2).min(workspaces.len())).collect(),
-    };
-    near.into_iter()
+    [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)]
+        .into_iter()
+        .filter_map(|(dx, dy)| layout.cell_beside(dx, dy))
         .filter_map(|i| {
             let (r, c) = layout.cell_of(i);
             let dx = (c as i32 - ac as i32) * w + moved.0;
             let dy = (r as i32 - ar as i32) * h + moved.1;
-            let rest = workspaces[i].columns().is_empty();
+            let rest = workspaces[i].windows().is_empty();
             let alpha = match (rest, i == active) {
                 (true, _) => (1.0 - presence).max(presence * zoomed_in),
                 (false, true) => 1.0 - presence,

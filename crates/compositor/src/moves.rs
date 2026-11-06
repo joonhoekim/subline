@@ -71,7 +71,7 @@ pub struct Now<'a> {
     pub grid: usize,
     pub layout: &'a Layout<Window>,
     pub motion: &'a (Motion, Motion),
-    /// It may show: on, in grid mode, not in the overview or under a modal.
+    /// It may show: on, not in the overview or under a modal.
     pub allowed: bool,
     pub hold: Duration,
     pub omega: f64,
@@ -81,7 +81,7 @@ impl MoveMap {
     /// Shows for a change of cell or grid, or while a finger holds the screen between cells;
     /// goes `hold` after the screen came to rest. When to be woken to go, if it waits.
     pub fn tick(&mut self, now: Instant, n: Now) -> Option<Instant> {
-        let shape = n.layout.grid().unwrap_or((1, 1));
+        let shape = n.layout.grid();
         let key = (n.grid, n.layout.active_workspace(), shape);
         let last = self.seen.replace(key);
         if !n.allowed {
@@ -130,7 +130,7 @@ impl MoveMap {
     /// its rest by `motion`; none while it does not show.
     pub fn view(&self, now: Instant, grid: usize, layout: &Layout<Window>, motion: &(Motion, Motion), viewport: Rectangle<i32, Logical>, area: Rectangle<i32, Logical>) -> Option<MapView> {
         let alpha = self.presence.value(now).clamp(0.0, 1.0);
-        let (rows, columns) = layout.grid()?;
+        let (rows, columns) = layout.grid();
         if alpha < 0.01 {
             return None;
         }
@@ -254,7 +254,7 @@ impl Subline {
         let layout = grids.get(here.grid);
         let moves = &mut desk.moves;
         moves.overview = desk.shell.view == View::Overview || (moves.overview && desk.camera.is_moving());
-        let allowed = on && layout.grid().is_some() && !moves.overview;
+        let allowed = on && !moves.overview;
         let wake = desk.moves.map.tick(now, Now { grid: here.grid, layout, motion: &desk.motion, allowed, hold, omega });
         if desk.moves.fade.as_mut().is_some_and(|f| f.tick(now)) {
             desk.moves.fade = None;
@@ -336,17 +336,17 @@ mod tests {
 
     fn grid() -> Layout<Window> {
         let mut layout = Layout::default();
-        layout.set_mode(crate::layout::Mode::Grid { rows: 3, columns: 3 });
+        layout.set_grid(3, 3);
         layout
     }
 
     #[test]
     fn a_cells_tiles_are_drawn_as_they_lie_within_it() {
         let mut layout: Layout<u32> = Layout::default();
-        layout.set_mode(crate::layout::Mode::Grid { rows: 3, columns: 3 });
+        layout.set_grid(3, 3);
         let at = layout.active_workspace();
-        layout.add_window(1, subline_layout::ColumnWidth::Half);
-        layout.add_window(2, subline_layout::ColumnWidth::Half);
+        layout.add_window(1);
+        layout.add_window(2);
         layout.arrange(1600, 1000, crate::layout::bsp::Rect::new(0, 0, 1600, 1000));
         let cell = Rectangle::new((100, 50).into(), (34, 21).into());
         let tiles = tiles_in(&layout, at, cell);

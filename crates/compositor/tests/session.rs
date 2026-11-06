@@ -3,20 +3,23 @@ mod common;
 use std::{fs, sync::atomic::Ordering};
 
 use common::{Compositor, client::TestWindow, wait_for};
-use subline_ipc::{ColumnWidth, PowerHook, Request};
+use subline_ipc::{PowerHook, Request};
 
-fn columns(compositor: &Compositor) -> Vec<Vec<(String, ColumnWidth)>> {
+/// Each cell's apps, the empty cells left out.
+fn columns(compositor: &Compositor) -> Vec<Vec<String>> {
     compositor
         .state()
         .workspaces
         .iter()
-        .map(|w| w.columns.iter().map(|c| (c.window.app_id.clone().unwrap_or_default(), c.width)).collect())
+        .map(|w| w.columns.iter().map(|c| c.window.app_id.clone().unwrap_or_default()).collect())
         .filter(|w: &Vec<_>| !w.is_empty())
         .collect()
 }
 
+/// A session.json from when workspaces could lie one above another, each a ribbon of columns
+/// with widths: its windows come back into the grid's cells, row by row.
 #[test]
-fn the_last_sessions_windows_come_back_to_their_places() {
+fn a_session_saved_as_ribbons_comes_back_into_the_cells() {
     let dir = std::env::temp_dir().join(format!("subline-session-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
@@ -32,31 +35,29 @@ fn the_last_sessions_windows_come_back_to_their_places() {
     for app in ["a", "b", "c"] {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     }
-    fs::write(dir.join("subline/config.toml"), common::DYNAMIC).unwrap();
+    fs::write(dir.join("subline/config.toml"), "version = 1\n[workspaces]\nmode = \"dynamic\"\n").unwrap();
     let compositor = Compositor::start_with("952x1520", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
 
-    // The windows come back in any order and still land in theirs.
     let mut windows = Vec::new();
     for app in ["c", "a", "b"] {
         let w = TestWindow::open(&compositor.wayland, &format!("test.{app}"), 0xff303030);
         wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
         windows.push(w);
     }
-    let expected = vec![
-        vec![("test.b".to_owned(), ColumnWidth::Half), ("test.a".to_owned(), ColumnWidth::Third)],
-        vec![("test.c".to_owned(), ColumnWidth::Full)],
-    ];
-    wait_for("the arrangement", || (columns(&compositor) == expected).then_some(()));
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "the column focused then");
+    let sorted = |c: &Compositor| columns(c).into_iter().map(|mut cell| {
+        cell.sort();
+        cell
+    }).collect::<Vec<_>>();
+    let expected = vec![vec!["test.a".to_owned(), "test.b".to_owned()], vec!["test.c".to_owned()]];
+    wait_for("the arrangement", || (sorted(&compositor) == expected).then_some(()));
+    let state = compositor.state();
+    assert_eq!(state.workspaces.len(), 9, "the grid, whatever the file said");
+    assert!(state.workspaces[0].columns.len() == 2 && state.workspaces[1].columns.len() == 1, "the first workspace in the first cell, the second in the next");
 
-    // An app not in it opens at the width it last had.
-    let d = TestWindow::open(&compositor.wayland, "test.d", 0xff303030);
-    wait_for("d", || (compositor.focused_app()? == "test.d").then_some(()));
-    let width = columns(&compositor).into_iter().flatten().find(|(a, _)| a == "test.d").map(|(_, w)| w);
-    assert_eq!(width, Some(ColumnWidth::TwoThirds));
-
-    wait_for("saved", || fs::read_to_string(dir.join("subline/session.json")).ok()?.contains("\"app_id\": \"test.d\"").then_some(()));
-    drop(d);
+    let saved = || fs::read_to_string(dir.join("subline/session.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    wait_for("saved as the grid", || (saved()?["grids"][0]["size"] == serde_json::json!([3, 3])).then_some(()));
+    let text = fs::read_to_string(dir.join("subline/session.json")).unwrap();
+    assert!(!text.contains("width"), "no widths kept: {text}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -109,7 +110,6 @@ fn the_apps_closing_on_a_shutdown_do_not_empty_the_saved_session() {
     let dir = std::env::temp_dir().join(format!("subline-session-shutdown-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
-    fs::write(dir.join("subline/config.toml"), common::DYNAMIC).unwrap();
     let compositor = Compositor::start_with("952x1520", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
     let saved = |app: &str| fs::read_to_string(dir.join("subline/session.json")).unwrap_or_default().contains(&format!("\"app_id\": \"{app}\""));
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xff303030);
@@ -118,7 +118,7 @@ fn the_apps_closing_on_a_shutdown_do_not_empty_the_saved_session() {
 
     compositor.send(Request::Power(PowerHook::PrepareForShutdown(true)));
     drop(a);
-    wait_for("a gone", || (!columns(&compositor).into_iter().flatten().any(|(app, _)| app == "test.a")).then_some(()));
+    wait_for("a gone", || (!columns(&compositor).into_iter().flatten().any(|app| app == "test.a")).then_some(()));
     compositor.send(Request::Power(PowerHook::PrepareForShutdown(true)));
     assert!(saved("test.a"), "kept as it was when the shutdown began");
 

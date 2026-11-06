@@ -60,12 +60,12 @@ impl Subline {
         }
     }
 
-    /// Focus going to another tile or column of its cell (a new window there too) takes a
+    /// Focus going to another tile of its cell (a new window there too) takes a
     /// window out of fullscreen; so does leaving the grids, closed or made a dialog.
     pub fn fullscreen_settle(&mut self) {
         let grids = &self.grids;
         self.fullscreen.retain(|w| {
-            grids.numbers().any(|g| grids.get(g).workspaces().iter().any(|ws| ws.columns().get(ws.active_column()).is_some_and(|c| &c.window == w)))
+            grids.numbers().any(|g| grids.get(g).workspaces().iter().any(|ws| ws.active_window() == Some(w)))
         });
     }
 

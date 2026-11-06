@@ -204,9 +204,12 @@ impl Run {
     }
 }
 
-const GRID: &str = "version = 1\n[workspaces]\nmode = \"grid\"\n";
+const GRID: &str = "version = 1\n";
+const ROW: &str = "version = 1\n[workspaces]\ncount = 1\ncolumns = 5\n";
+const TALL: &str = "version = 1\n[workspaces]\ncount = 5\ncolumns = 3\n";
+const ONE: &str = "version = 1\n[workspaces]\ncount = 1\ncolumns = 1\n";
 
-/// Each seed on a compositor of its own; halfway the workspaces change mode under the windows.
+/// Each seed on a compositor of its own; halfway the grids change size under the windows.
 fn run(size: &str, configs: [&str; 2], seeds: std::ops::Range<u64>, steps: usize) {
     for seed in seeds {
         let compositor = Compositor::start_configured(size, 0, configs[0]);
@@ -226,15 +229,15 @@ fn run(size: &str, configs: [&str; 2], seeds: std::ops::Range<u64>, steps: usize
 
 #[test]
 fn grids_and_displays_at_random() {
-    run("1520x952", [GRID, common::FIXED], 0..4, 200);
+    run("1520x952", [GRID, ROW], 0..4, 200);
 }
 
 #[test]
-fn fixed_workspaces_and_displays_at_random() {
-    run("1520x952,1280x720", [common::FIXED, common::DYNAMIC], 10..14, 200);
+fn grids_on_two_displays_at_random() {
+    run("1520x952,1280x720", [TALL, GRID], 10..14, 200);
 }
 
 #[test]
-fn dynamic_workspaces_and_displays_at_random() {
-    run("952x1520", [common::DYNAMIC, GRID], 20..24, 200);
+fn grids_on_a_turned_display_at_random() {
+    run("952x1520", [ONE, GRID], 20..24, 200);
 }

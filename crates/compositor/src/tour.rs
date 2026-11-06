@@ -406,14 +406,10 @@ impl Subline {
             workspace: (self.grid_at_hand(), at),
             default: at == self.default_workspace(),
             homes: self.grids.numbers().flat_map(|g| self.grids.get(g).windows().map(move |w| (window_id(w), g))).collect(),
-            arrangement: workspaces.iter().enumerate().flat_map(|(i, ws)| ws.columns().iter().enumerate().map(move |(n, c)| (window_id(&c.window), (i, n)))).collect(),
-            place: active.and_then(|w| workspaces.iter().position(|ws| ws.columns().iter().any(|c| &c.window == w))).map(|i| (self.grid_at_hand(), i)),
-            width: ws.and_then(|ws| match ws.tiles() {
-                Some(tiles) => tiles.share(ws.active_column()).map(|share| format!("{share:.3}")),
-                None => ws.columns().get(ws.active_column()).map(|c| format!("{:?}", c.width)),
-            }),
+            arrangement: workspaces.iter().enumerate().flat_map(|(i, ws)| ws.windows().iter().enumerate().map(move |(n, w)| (window_id(w), (i, n)))).collect(),
+            place: active.and_then(|w| workspaces.iter().position(|ws| ws.windows().contains(w))).map(|i| (self.grid_at_hand(), i)),
+            width: ws.and_then(|ws| ws.tiles()?.share(ws.active_tile())).map(|share| format!("{share:.3}")),
             maximized: ws.is_some_and(|ws| ws.maximized()),
-            grid: self.settings.choice("workspaces.mode") == "grid",
         }
     }
 
@@ -429,7 +425,6 @@ impl Subline {
             grid: layout.grid(),
             at,
             tiles,
-            rows: layout.workspaces().iter().map(|ws| ws.columns().len()).collect(),
             zoom: (!self.settings.flag("overview.fit")).then(|| self.settings.number("overview.zoom")),
         }
     }
@@ -447,9 +442,8 @@ impl Subline {
                         let layout = self.grids.get(g);
                         subline_tutorial::GridBox {
                             number: g + 1,
-                            // On a ribbon its workspaces, stacked.
-                            shape: layout.grid().unwrap_or((layout.workspaces().len().clamp(1, 5), 1)),
-                            used: layout.workspaces().iter().map(|ws| !ws.columns().is_empty()).collect(),
+                            shape: layout.grid(),
+                            used: layout.workspaces().iter().map(|ws| !ws.windows().is_empty()).collect(),
                             shown: self.display_of_grid(g) == Some(i),
                         }
                     })
@@ -460,8 +454,7 @@ impl Subline {
 
     /// The tour from the first step not done, on the display at hand.
     pub fn tour_start(&mut self) {
-        let grid = self.tour_facts().grid;
-        let (chapter, step) = Progress::load(&Progress::path()).unwrap_or_default().next_place(grid);
+        let (chapter, step) = Progress::load(&Progress::path()).unwrap_or_default().next_place();
         self.tour_start_at(chapter, step);
     }
 
@@ -597,8 +590,8 @@ impl Subline {
             return;
         }
         let words = subline_tutorial::words();
-        let back = walk.can_go_back(&facts).then(|| (Button::Back, words.back.clone()));
-        let dots = walk.dots(&facts, &self.tour.progress);
+        let back = walk.can_go_back().then(|| (Button::Back, words.back.clone()));
+        let dots = walk.dots(&self.tour.progress);
         let content = match walk.step() {
             Some(step) => {
                 let bindings: Vec<(String, String)> = self.keys.bindings.iter().map(|b| (b.combo.clone(), b.action.clone())).collect();
@@ -606,7 +599,7 @@ impl Subline {
                     crate::action::ModKey::Super => "Super",
                     crate::action::ModKey::Alt => "Alt",
                 };
-                let ways = subline_tutorial::ways(step, &bindings, main, &self.settings, facts.grid);
+                let ways = subline_tutorial::ways(step, &bindings, main, &self.settings);
                 let how = match &step.action {
                     Some(_) if ways.is_empty() => words.unbound.clone(),
                     Some(_) => ways.join(" · "),

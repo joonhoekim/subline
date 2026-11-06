@@ -131,7 +131,7 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
-    fs::write(dir.join("subline/config.toml"), common::DYNAMIC).unwrap();
+    fs::write(dir.join("subline/config.toml"), "version = 1\n").unwrap();
     for app in ["a", "b"] {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     }

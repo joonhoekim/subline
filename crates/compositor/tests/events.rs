@@ -7,7 +7,7 @@ use subline_ipc::{Event, Request, Response, Socket};
 
 #[test]
 fn a_subscriber_that_never_reads_holds_nobody_up() {
-    let compositor = Compositor::start_fixed("1280x800", 90);
+    let compositor = Compositor::start("1280x800");
     let subscribe = || {
         let mut socket = Socket::connect_to(&compositor.ipc).unwrap();
         assert_eq!(socket.send(&Request::EventStream).unwrap(), Ok(Response::Handled));

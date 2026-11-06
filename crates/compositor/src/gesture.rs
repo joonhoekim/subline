@@ -333,9 +333,7 @@ impl Subline {
             GestureBound::None => {}
             GestureBound::Column(towards) => {
                 self.drag_begin(Axis::Horizontal, gain(Axis::Horizontal, towards));
-                if self.layout().grid().is_some() {
-                    self.leave_empty_home();
-                }
+                self.leave_empty_home();
             }
             GestureBound::Workspace(towards) => {
                 self.drag_begin(Axis::Vertical, gain(Axis::Vertical, towards));
@@ -367,9 +365,9 @@ impl Subline {
         }
     }
 
-    /// From an empty workspace's or cell's home the neighbors come in as on the ribbon.
+    /// From an empty cell's home the neighbors come in as on the ribbon.
     fn leave_empty_home(&mut self) {
-        if self.desk().shell.view == View::Home && self.layout().kept() && self.layout().active_is_empty() {
+        if self.desk().shell.view == View::Home && self.layout().active_is_empty() {
             self.desk_mut().shell.view = View::Ribbon;
             self.shell_changed();
         }
@@ -445,7 +443,7 @@ impl Subline {
         }
         let release_velocity = if has_neighbor { velocity * extent } else { 0.0 };
         self.motion_mut(drag.axis).release(release_velocity, Instant::now(), omega);
-        if !committed && self.layout().kept() {
+        if !committed {
             self.shell_changed();
         }
         self.desk_mut().overview.landing = true;
@@ -510,7 +508,7 @@ impl Subline {
     fn step(&self, axis: Axis, px: f64) -> (f64, bool) {
         let towards = if px < 0.0 { 1 } else { -1 };
         match axis {
-            Axis::Horizontal => match self.layout().neighbor_step(towards, self.extent(axis) as i32, self.work_area().map_or(1, |a| a.size.w)) {
+            Axis::Horizontal => match self.layout().neighbor_step(towards, self.extent(axis) as i32) {
                 Some(step) => (step as f64, true),
                 None => (self.extent(axis), false),
             },

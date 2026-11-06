@@ -255,11 +255,11 @@ fn raised(config: &subline_gesture::Config, progress: f64) -> f64 {
 /// A cell move under way, outside the overview: whether a finger has it, and how far it is
 /// from rest as a share of the screen.
 pub fn cell_move(scene: &Scene, now: Instant) -> Option<(bool, f64)> {
-    if !scene.layout.kept() || scene.view == View::Overview {
+    if scene.view == View::Overview {
         return None;
     }
-    let across = scene.layout.grid().map(|_| (&scene.motion.0, scene.extent(Axis::Horizontal)));
-    let moving: Vec<_> = across.into_iter().chain([(&scene.motion.1, scene.extent(Axis::Vertical))]).filter(|(m, _)| m.is_moving()).collect();
+    let moving: Vec<_> = [(&scene.motion.0, scene.extent(Axis::Horizontal)), (&scene.motion.1, scene.extent(Axis::Vertical))]
+        .into_iter().filter(|(m, _)| m.is_moving()).collect();
     if moving.is_empty() {
         return None;
     }

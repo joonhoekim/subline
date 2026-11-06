@@ -6,11 +6,10 @@ mod common;
 use std::{sync::atomic::Ordering, time::Duration};
 
 use common::{
-    Compositor, FIXED,
+    Compositor,
     client::TestWindow,
-    four_fingers,
     shell::{Anchor, KeyboardInteractivity, Layer, LayerSpec, TestLayer, TestLock},
-    swipe, wait_for,
+    wait_for,
 };
 use subline_ipc::{Action, Request, Socket};
 
@@ -186,13 +185,20 @@ fn a_lock_outlives_its_client_until_another_takes_it() {
     wait_for("unlocked", || (!compositor.state().locked).then_some(()));
 }
 
-/// The keyboard moves the ribbon under a still cursor; a click without moving goes to what is
+/// Each of `a` and `b` alone in a cell, `b` in the one right of `a`'s, at hand.
+fn side_by_side(compositor: &Compositor) -> (TestWindow, TestWindow) {
+    let a = open(compositor, "test.a", RED.0);
+    compositor.send(Request::Workspace(6));
+    let b = open(compositor, "test.b", BLUE.0);
+    (a, b)
+}
+
+/// The keyboard moves the cells under a still cursor; a click without moving goes to what is
 /// under the cursor now, not to the window the pointer last entered.
 #[test]
 fn a_click_after_the_keyboard_moved_focus_goes_to_the_window_under_the_cursor() {
-    let compositor = Compositor::start_configured("1520x952", 0, FIXED);
-    let a = open(&compositor, "test.a", RED.0);
-    let b = open(&compositor, "test.b", BLUE.0);
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let (a, b) = side_by_side(&compositor);
     compositor.wait_still();
     compositor.pointer_by(760.0, 476.0);
     compositor.click();
@@ -212,9 +218,8 @@ fn a_click_after_the_keyboard_moved_focus_goes_to_the_window_under_the_cursor() 
 /// window under it. A click or the wheel without moving goes to what is under the cursor now.
 #[test]
 fn a_click_and_the_wheel_after_a_touch_go_to_the_window_under_the_cursor() {
-    let compositor = Compositor::start_configured("1520x952", 0, FIXED);
-    let a = open(&compositor, "test.a", RED.0);
-    let b = open(&compositor, "test.b", BLUE.0);
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let (a, b) = side_by_side(&compositor);
     compositor.wait_still();
     compositor.pointer_by(760.0, 476.0);
     compositor.click();
@@ -316,32 +321,18 @@ fn the_session_ends_past_a_lock_only_when_its_client_is_gone() {
 }
 
 #[test]
-fn a_side_bar_keeps_the_ribbon_beside_it() {
-    let compositor = Compositor::start_configured("1520x952", 0, FIXED);
+fn a_side_bar_keeps_the_tiles_beside_it() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
     let spec = LayerSpec { layer: Layer::Bottom, anchor: Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM, size: (200, 0), exclusive: 200, keyboard: KeyboardInteractivity::None, color: GREEN.0, popup: false };
     let _bar = TestLayer::open(&compositor.wayland, spec);
     wait_for("the windows to make room", || (work_area(&compositor) == [200, 32, 1320, 920]).then_some(()));
     let _a = open(&compositor, "test.a", RED.0);
     let _b = open(&compositor, "test.b", BLUE.0);
-    compositor.action(Action::CycleColumnWidth);
-    compositor.wait_still();
-    let shot = compositor.screenshot();
-    assert_eq!(shot.pixel((1090, 500)), BLUE.1, "the last column, a third of the area, rests at the right edge");
-    assert_eq!(shot.pixel((1070, 500)), RED.1);
-    assert_eq!(shot.pixel((1510, 500)), BLUE.1);
-
-    compositor.action(Action::CycleColumnWidth);
-    compositor.action(Action::CycleColumnWidth);
-    compositor.action(Action::CycleColumnWidth);
-    compositor.wait_still();
-    assert_eq!(compositor.state().workspaces[compositor.active_workspace()].columns[1].width, subline_ipc::ColumnWidth::Full);
-    // Held still past half a column of the area but short of half the display: a column is a
-    // share of the area, so this goes to a.
-    swipe(&compositor, four_fingers(1_000_000, (0.3, 0.5), (0.77, 0.5), 160, 300).into_iter().filter(|e| e.1 < 3).collect());
-    wait_for("a focused", || (compositor.focused_app()? == "test.a").then_some(()));
     compositor.wait_still();
     let shot = compositor.screenshot();
     assert_eq!(shot.pixel((199, 500)), GREEN.1);
     assert_eq!(shot.pixel((210, 500)), RED.1, "a from the bar's edge");
-    assert_eq!(shot.pixel((1510, 500)), RED.1);
+    assert_eq!(shot.pixel((850, 500)), RED.1, "the area halved");
+    assert_eq!(shot.pixel((870, 500)), BLUE.1);
+    assert_eq!(shot.pixel((1510, 500)), BLUE.1);
 }

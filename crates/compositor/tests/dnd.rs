@@ -279,16 +279,26 @@ fn a_lock_cancels_a_finger_drag() {
     wait_for("a tap on b", || (n(&b.log.touch) != before).then_some(()));
 }
 
-/// With `dnd.edge_dwell`, a drag held at the left edge of the ribbon brings the column on the
-/// left in, as a swipe would, and drops there.
+/// a in the middle cell, b alone in the one right of it, at hand.
+fn two_cells(config: &str) -> (Compositor, DndWindow, DndWindow) {
+    let compositor = Compositor::start_configured("1520x952", 0, config);
+    let a = open(&compositor, "test.a", RED);
+    compositor.send(Request::Workspace(6));
+    let b = open(&compositor, "test.b", BLUE);
+    compositor.wait_still();
+    (compositor, a, b)
+}
+
+/// With `dnd.edge_dwell`, a drag held at the left edge brings the cell on the left in, as a
+/// swipe would, and drops there.
 #[test]
-fn held_at_an_edge_the_drag_moves_the_ribbon() {
-    let (compositor, a, b) = two(Some("version = 1\n[workspaces]\nmode = \"fixed\"\n[dnd]\nedge_dwell = true\n"));
+fn held_at_an_edge_the_drag_moves_the_grid() {
+    let (compositor, a, b) = two_cells("version = 1\n[dnd]\nedge_dwell = true\n");
     compositor.pointer_by(760.0, 476.0);
     pointer_drag(&compositor, &b, None, "across");
-    let column = compositor.state().workspaces[compositor.active_workspace()].active_column;
+    let cell = compositor.active_workspace();
     compositor.pointer_by(-2000.0, 0.0);
-    wait_for("the ribbon moved", || (compositor.state().workspaces[compositor.active_workspace()].active_column != column).then_some(()));
+    wait_for("the grid moved", || (compositor.active_workspace() != cell).then_some(()));
     compositor.pointer_by(300.0, 0.0);
     wait_for("the drag over a", || (n(&a.log.enters) >= 1).then_some(()));
     std::thread::sleep(Duration::from_millis(50));
@@ -300,12 +310,12 @@ fn held_at_an_edge_the_drag_moves_the_ribbon() {
 /// Without it (the default) a drag can rest at an edge.
 #[test]
 fn by_default_an_edge_moves_nothing() {
-    let (compositor, _a, b) = two(Some(common::FIXED));
+    let (compositor, _a, b) = two_cells("version = 1\n");
     compositor.pointer_by(760.0, 476.0);
     pointer_drag(&compositor, &b, None, "stay");
-    let column = compositor.state().workspaces[compositor.active_workspace()].active_column;
+    let cell = compositor.active_workspace();
     compositor.pointer_by(-2000.0, 0.0);
     std::thread::sleep(Duration::from_millis(1200));
-    assert_eq!(compositor.state().workspaces[compositor.active_workspace()].active_column, column);
+    assert_eq!(compositor.active_workspace(), cell);
     press(&compositor, false);
 }

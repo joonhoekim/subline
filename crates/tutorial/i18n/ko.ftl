@@ -15,7 +15,6 @@ tutorial-offer-body = 셸 위에서 직접 해 보며 subline이 무엇을 하�
 tutorial-offer-start = 시작
 tutorial-unbound = 이 동작에 묶인 키나 제스처가 없어요. 설정 앱 단축키에서 묶을 수 있어요
 tutorial-space-grid = 격자 { $rows }×{ $columns } · 밝은 칸이 지금 칸, 그 안이 타일
-tutorial-space-ribbon = 줄 하나가 워크스페이스, 그 안이 창 · 흰 테두리가 디스플레이
 tutorial-space-seen = 흰 테두리 안이 보이는 곳
 tutorial-grids = 줄 하나가 디스플레이 · 밝은 격자가 그 디스플레이가 보이는 것, 칠한 칸에 창이 있어요
 tutorial-grids-displays = 줄 하나가 디스플레이 · 창과 격자는 다른 줄로 옮겨 갈 수 있어요

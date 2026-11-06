@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 
 use subline_ipc::{Request, Response, TutorialCommand, TutorialState};
 
-use common::{Compositor, FIXED, client::TestWindow, wait_for};
+use common::{Compositor, client::TestWindow, wait_for};
 
 fn card(c: &Compositor) -> TutorialState {
     wait_for("the card", || c.state().tutorial)
@@ -146,13 +146,11 @@ fn act(c: &Compositor, chapter: &str, step: &str, card: &TutorialState, windows:
         Some(combo) if action == "terminal" => {
             // The machine's terminal is not for a test: a window comes as one would.
             assert!(card.how.contains(&combo.replace("Mod", "Super")), "the card shows {combo}: {}", card.how);
-            let (grid, before) = (c.state().grid.is_some(), cell_size(c));
+            let before = cell_size(c);
             let app = format!("test.tour{}", windows.len());
             let w = TestWindow::open(&c.wayland, &app, 0xff3366cc);
             wait_for("its first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-            if grid {
-                wait_for("the cell split for it", || (cell_size(c) == before + 1).then_some(()));
-            }
+            wait_for("the cell split for it", || (cell_size(c) == before + 1).then_some(()));
             windows.push(w);
         }
         Some(combo) => {
@@ -199,12 +197,12 @@ fn walk(c: &Compositor) {
 }
 
 /// Every step that applies was done, none only passed: the progress file has them all.
-fn all_kept(c: &Compositor, grid: bool) {
+fn all_kept(c: &Compositor) {
     let progress = subline_tutorial::Progress::load(&c.dir().join("subline/tutorial.json")).expect("the progress file");
-    let (done, all) = progress.count(grid);
+    let (done, all) = progress.count();
     let missing: Vec<String> = subline_tutorial::chapters()
         .iter()
-        .flat_map(|ch| ch.steps.iter().filter(|s| s.applies(grid)).map(move |s| (ch, s)))
+        .flat_map(|ch| ch.steps.iter().map(move |s| (ch, s)))
         .filter(|(ch, s)| !progress.has(&ch.id, &s.id))
         .map(|(ch, s)| format!("{}.{}", ch.id, s.id))
         .collect();
@@ -216,15 +214,7 @@ fn every_chapter_walks_in_the_grid() {
     let c = Compositor::start_with("1280x800", 0, &[], &[]);
     c.wait_still();
     walk(&c);
-    all_kept(&c, true);
-}
-
-#[test]
-fn every_chapter_walks_on_a_ribbon() {
-    let c = Compositor::start_configured("1280x800", 0, FIXED);
-    c.wait_still();
-    walk(&c);
-    all_kept(&c, false);
+    all_kept(&c);
 }
 
 #[test]

@@ -9,9 +9,8 @@
 #         "detail", "osk", "!osk", "default", "capture", "picker", "more:windows",
 #         "changed:focused|workspace|grid|width|maximized|hangul|place|arrangement|sent"
 #   figure: "keys" draws the direction keys as bound, the step's own lit; "space" the grid's
-#           cells (or the workspaces) with the tiles at hand; "overview", "whole" that framed as seen;
+#           cells with the tiles at hand; "overview", "whole" that framed as seen;
 #           "grids" each display's grids; "displays" that with another display where there is one
-#   needs: "grid", "ribbon" (not grid)
 #
 # Adding or changing an action or a gesture: change the steps here too. The tests check every
 # action is taught or skipped below with a reason, and walk every step.
@@ -25,17 +24,8 @@ en = "Space"
 id = "why"
 figure = "space"
 read = true
-needs = ["grid"]
 ko = "subline의 창은 겹치지 않고 공간에 놓여요. 디스플레이마다 격자가 있고, 격자는 칸으로, 칸은 다시 타일로 나뉘어요. 그림이 이 디스플레이의 격자예요. 칸의 수는 설정 앱의 워크스페이스 페이지에서 바꿀 수 있어요."
 en = "In subline windows never pile up: they lie in space. Each display has a grid, the grid is divided into cells and each cell into tiles. The picture is this display's grid. How many cells it has is set on the settings app's Workspaces page."
-
-[[chapter.step]]
-id = "why-ribbon"
-figure = "space"
-read = true
-needs = ["ribbon"]
-ko = "subline의 창은 겹치지 않고 공간에 놓여요. 창은 옆으로 나란히 서서 리본을 이루고, 리본 하나가 워크스페이스 하나예요. 워크스페이스는 위아래로 쌓여요. 그림이 지금의 워크스페이스들이에요. 워크스페이스의 방식과 수는 설정 앱의 워크스페이스 페이지에서 바꿀 수 있어요."
-en = "In subline windows never pile up: they lie in space. Windows stand side by side in a ribbon, each ribbon is a workspace, and the workspaces are stacked up and down. The picture is your workspaces now. How they work and how many there are is set on the settings app's Workspaces page."
 
 [[chapter.step]]
 id = "directions"
@@ -56,7 +46,6 @@ en = "Look down on that space from the overview. The frame in the picture is wha
 id = "whole"
 figure = "whole"
 action = "overview-whole"
-needs = ["grid"]
 done = ["whole"]
 ko = "한 단계 더 나가 격자 전체를 한눈에 보세요. 칸마다 그 안의 타일이 보여요."
 en = "One level further out, see the whole grid at once, each cell with its tiles."
@@ -76,7 +65,6 @@ en = "Windows and directions"
 id = "split"
 action = "terminal"
 done = ["more:windows"]
-needs = ["grid"]
 ko = "터미널을 열어 보세요. 빈 칸이면 새 창이 칸을 채우고, 창이 있으면 칸이 나뉘어 새 창이 반을 가져가요."
 en = "Open a terminal. In an empty cell the new window fills it; otherwise the cell splits and the new window takes half."
 
@@ -84,25 +72,8 @@ en = "Open a terminal. In an empty cell the new window fills it; otherwise the c
 id = "split-again"
 action = "terminal"
 done = ["more:windows"]
-needs = ["grid"]
 ko = "하나 더 열어 보세요. 지금 타일이 다시 반으로 나뉘어요."
 en = "Open one more. The tile at hand splits in half again."
-
-[[chapter.step]]
-id = "open"
-action = "terminal"
-done = ["more:windows"]
-needs = ["ribbon"]
-ko = "터미널을 열어 보세요. 새 창은 리본에서 지금 창 옆에 서요."
-en = "Open a terminal. The new window stands next to the current one on the ribbon."
-
-[[chapter.step]]
-id = "open-again"
-action = "terminal"
-done = ["more:windows"]
-needs = ["ribbon"]
-ko = "하나 더 열어 보세요."
-en = "Open one more."
 
 [[chapter.step]]
 id = "left"
@@ -123,7 +94,6 @@ en = "Change the window's size. One key goes round a set of sizes, the other two
 [[chapter.step]]
 id = "maximize"
 action = "maximize-tile"
-needs = ["grid"]
 done = ["changed:maximized"]
 ko = "지금 타일이 칸을 가득 채우게 해 보세요."
 en = "Let the tile at hand fill its cell."
@@ -131,7 +101,6 @@ en = "Let the tile at hand fill its cell."
 [[chapter.step]]
 id = "restore"
 action = "maximize-tile"
-needs = ["grid"]
 done = ["changed:maximized"]
 ko = "한 번 더 하면 타일들이 제자리로 돌아와요."
 en = "Once more, and the tiles go back to their places."
@@ -141,18 +110,8 @@ id = "down"
 figure = "keys"
 action = "focus-workspace-down"
 done = ["changed:workspace"]
-needs = ["grid"]
 ko = "아래로 가 보세요. 칸 안에 위아래로 놓인 타일이 있으면 그것을 지나고, 칸 끝에 이르면 아래 칸으로 넘어가요. 칸이 바뀔 때까지 가 보세요."
 en = "Go down: through any tiles stacked in the cell, then past its edge into the cell below. Keep going until the cell changes."
-
-[[chapter.step]]
-id = "down-ribbon"
-figure = "keys"
-action = "focus-workspace-down"
-done = ["changed:workspace"]
-needs = ["ribbon"]
-ko = "아래 워크스페이스로 가 보세요."
-en = "Go down to the next workspace."
 
 [[chapter.step]]
 id = "up"
@@ -174,17 +133,8 @@ en = "Add Shift and the window comes with you. Take the window down."
 id = "default"
 action = "focus-default-workspace"
 done = ["default"]
-needs = ["grid"]
 ko = "어디 있는지 모르겠으면 기본 칸(격자의 가운데)으로 돌아와요. 돌아와 보세요."
 en = "Lost? Come back to the default cell, the middle of the grid. Try it."
-
-[[chapter.step]]
-id = "default-ribbon"
-action = "focus-default-workspace"
-done = ["default"]
-needs = ["ribbon"]
-ko = "어디 있는지 모르겠으면 기본 워크스페이스로 돌아와요. 돌아와 보세요."
-en = "Lost? Come back to the default workspace. Try it."
 
 [[chapter.step]]
 id = "arrange"

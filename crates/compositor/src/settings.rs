@@ -8,10 +8,7 @@ use smithay::reexports::calloop::{
 };
 use subline_config::{Settings, file::Watch};
 
-use crate::{
-    layout::Mode,
-    state::{State, Subline},
-};
+use crate::state::{State, Subline};
 
 const POLL: Duration = Duration::from_secs(1);
 /// With the screen off nothing shows a change sooner than it comes on.
@@ -97,26 +94,18 @@ impl Subline {
         self.settings_reads += 1;
         self.settings = settings;
         self.settings_apply();
-        if first && self.layout().kept() {
+        if first {
             for g in 0..self.grids.len() {
-                let start = self.default_workspace_in(self.grids.get(g).mode());
+                let start = default_cell(self.grids.get(g).grid());
                 self.grids.get_mut(g).focus_workspace_at(start);
             }
             self.relayout();
         }
     }
 
-    /// The workspace a login opens, 0-based; in grid mode the middle cell.
+    /// The cell a login opens, 0-based: the middle one.
     pub fn default_workspace(&self) -> usize {
-        self.default_workspace_in(self.layout().mode())
-    }
-
-    pub fn default_workspace_in(&self, mode: Mode) -> usize {
-        match mode {
-            Mode::Grid { rows, columns } => rows / 2 * columns + columns / 2,
-            Mode::Fixed(count) => (self.settings.number("workspaces.default").round() as usize).clamp(1, count) - 1,
-            Mode::Dynamic => 0,
-        }
+        default_cell(self.layout().grid())
     }
 
     /// Changes knobs here and in the file, as the settings app would.
@@ -195,8 +184,8 @@ impl Subline {
         self.keyboard().change_repeat_info(rate, delay);
         self.keyboard_layout_apply();
         for g in 0..self.grids.len() {
-            let mode = self.grid_mode(g);
-            self.grids.get_mut(g).set_mode(mode);
+            let (rows, columns) = self.settings.grid_size(g);
+            self.grids.get_mut(g).set_grid(rows, columns);
         }
         for i in 0..self.displays.list.len() {
             self.with_display_at(i, |s| s.shell_changed());
@@ -218,19 +207,6 @@ impl Subline {
         self.relayout();
     }
 
-    /// How grid `grid`'s workspaces lie: in grid mode its own size, if it has one.
-    pub fn grid_mode(&self, grid: usize) -> Mode {
-        let s = &self.settings;
-        match s.choice("workspaces.mode") {
-            "fixed" => Mode::Fixed(s.number("workspaces.count").round() as usize),
-            "grid" => {
-                let (rows, columns) = s.grid_size(grid);
-                Mode::Grid { rows, columns }
-            }
-            _ => Mode::Dynamic,
-        }
-    }
-
     /// The built-in panel's scale: `display.scale` if the file sets it, else from its density.
     pub fn builtin_scale(&self, px: (i32, i32), mm: (i32, i32)) -> Option<f64> {
         if self.settings.is_set("display.scale") {
@@ -238,4 +214,9 @@ impl Subline {
         }
         subline_config::displays::panel_scale(px, mm)
     }
+}
+
+/// The middle cell of a grid of `rows` by `columns`, 0-based.
+pub fn default_cell((rows, columns): (usize, usize)) -> usize {
+    rows / 2 * columns + columns / 2
 }

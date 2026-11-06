@@ -47,7 +47,6 @@ const EDGE_MM: f64 = 8.0;
 const LIFT: f64 = 1.03;
 /// Within this much of a tile's middle (a fraction of its size each way) it trades places.
 const MIDDLE: f64 = 0.25;
-const COLUMN_MARK: f64 = 8.0;
 const PREVIEW_ALPHA: f64 = 0.35;
 const SHADOW_SPREAD: f64 = 10.0;
 /// Held up, a tile lets the place it would land show through.
@@ -171,10 +170,10 @@ impl Subline {
         self.desk().tiles.shift(window, self.frame)
     }
 
-    /// In grid mode on the ribbon at rest, the line under `pos` of the current cell's: the
-    /// nearest whose finger-wide band holds it.
+    /// On the ribbon at rest, the line under `pos` of the current cell's: the nearest whose
+    /// finger-wide band holds it.
     pub fn seam_at(&self, pos: Point<f64, Logical>) -> Option<(usize, Seam)> {
-        if self.desk().shell.view != View::Ribbon || self.layout().grid().is_none() || self.drag.is_some() || self.edge.is_some() {
+        if self.desk().shell.view != View::Ribbon || self.drag.is_some() || self.edge.is_some() {
             return None;
         }
         let moving = self.desk().motion.0.is_moving() || self.desk().motion.1.is_moving();
@@ -447,7 +446,7 @@ impl Subline {
     /// drawn while the cells slide, and springs to its tile with them. Whether the layout
     /// changed and is still to be laid out.
     pub fn tiles_carry(&mut self, step: impl FnOnce(&mut Layout<Window>) -> bool) -> bool {
-        let carry = self.settings.flag("moves.carry") && self.layout().grid().is_some() && self.desk().shell.view == View::Ribbon;
+        let carry = self.settings.flag("moves.carry") && self.desk().shell.view == View::Ribbon;
         let cell = self.layout().active_workspace();
         let was = self.layout().active_window().filter(|_| carry).and_then(|w| Some((w.clone(), self.tile_rect(w)?.loc + self.tile_shift(w))));
         if !step(self.layout_mut()) {
@@ -698,19 +697,16 @@ impl Scene<'_> {
             return None;
         }
         let layout = self.layout;
-        let grid = layout.grid().is_some();
         let from = lifted.and_then(|w| layout.locate(w));
         if self.view == View::Overview {
             for row in self.workspace_rows().iter() {
                 if !row.row.to_f64().contains(pos) {
                     continue;
                 }
-                let landing = match grid {
-                    true if from.is_some_and(|(cell, _)| cell == row.index) => return None,
-                    true => Landing::Into(row.index),
-                    false => Landing::Column { workspace: row.index, column: row.windows.len() },
-                };
-                return Some(Target { landing, preview: row.row.to_f64(), grid: None });
+                if from.is_some_and(|(cell, _)| cell == row.index) {
+                    return None;
+                }
+                return Some(Target { landing: Landing::Into(row.index), preview: row.row.to_f64(), grid: None });
             }
         }
         for (window, rect) in self.overview_tiles() {
@@ -721,17 +717,6 @@ impl Scene<'_> {
                 return None;
             }
             let (u, v) = ((pos.x - rect.loc.x) / rect.size.w, (pos.y - rect.loc.y) / rect.size.h);
-            if !grid {
-                let (workspace, at) = layout.locate(&window)?;
-                let after = u >= 0.5;
-                let column = at + after as usize;
-                if from.is_some_and(|(ws, i)| ws == workspace && (column == i || column == i + 1)) {
-                    return None;
-                }
-                let x = if after { rect.loc.x + rect.size.w } else { rect.loc.x };
-                let mark = Rectangle::new((x - COLUMN_MARK / 2.0, rect.loc.y).into(), (COLUMN_MARK, rect.size.h).into());
-                return Some(Target { landing: Landing::Column { workspace, column }, preview: mark, grid: None });
-            }
             let middle = (u - 0.5).abs() < MIDDLE && (v - 0.5).abs() < MIDDLE;
             let landing = match (middle, lifted) {
                 (true, Some(_)) => Landing::Swap(window),

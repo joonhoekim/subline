@@ -27,7 +27,6 @@ use std::{
 
 use subline_ipc::{Action, Request, Response, ShellState, Socket};
 
-pub const DYNAMIC: &str = "version = 1\n[workspaces]\nmode = \"dynamic\"\n";
 /// The time every test compositor's clock stays at (2026-10-13 09:41 UTC): pictures taken a
 /// minute apart draw the same clock.
 pub const CLOCK: &str = "1791884460";
@@ -66,8 +65,6 @@ fn with_base(config: &str) -> String {
     }
     lines.join("\n") + "\n"
 }
-
-pub const FIXED: &str = "version = 1\n[workspaces]\nmode = \"fixed\"\n";
 
 /// A `subline --headless` process with its own XDG_RUNTIME_DIR. Nothing of the machine comes
 /// into what it draws but its icon themes: its clock stays at CLOCK, it reads a /sys and /proc
@@ -108,16 +105,6 @@ impl Compositor {
     /// Whether this suite runs on the GPU (SUBLINE_TEST_GPU, and a render node is there).
     pub fn on_gpu() -> bool {
         std::env::var_os("SUBLINE_TEST_GPU").is_some() && dmabuf::render_node().is_some()
-    }
-
-    /// Workspaces stacking downward, an empty one kept at the bottom, as they did before fixed ones.
-    pub fn start_dynamic(size: &str, rotation: u32) -> Self {
-        Self::start_configured(size, rotation, DYNAMIC)
-    }
-
-    /// A fixed number of workspaces stacked one above another, each a ribbon.
-    pub fn start_fixed(size: &str, rotation: u32) -> Self {
-        Self::start_configured(size, rotation, FIXED)
     }
 
     /// Starts with `config` as the settings file.

@@ -23,7 +23,7 @@ use subline_ipc::View;
 use crate::{
     motion::{Camera, Motion},
     grids::MAX_GRIDS,
-    layout::{Layout, Mode},
+    layout::Layout,
     render::OutputElement,
     state::Subline,
 };
@@ -67,11 +67,11 @@ pub struct Desk {
     pub overview: crate::overview::Overview,
     /// How far the view is off its rest, along the row and between rows; springs back to 0.
     pub motion: (Motion, Motion),
-    /// Where the view last rested: along the row, the row, the workspace, and the mode then.
-    pub last_rest: Option<(i32, usize, usize, Mode)>,
-    /// Each window's cell (or column) as laid out in the space, what the overview spreads apart.
+    /// Where the view last rested: along the row, the row, the cell, and the grid's size then.
+    pub last_rest: Option<(i32, usize, usize, (usize, usize))>,
+    /// Each window's cell as laid out in the space, what the overview spreads apart.
     pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
-    /// In grid mode, every cell as laid out in the space, empty or not.
+    /// Every cell as laid out in the space, empty or not.
     pub grid_cells: Vec<Rectangle<i32, Logical>>,
     pub highlight: crate::focus::Highlight,
     pub tiles: crate::tiles::Tiles,
@@ -448,7 +448,7 @@ impl Subline {
         }
         for i in rested {
             let layout = self.grids.get(self.grid_of_display(i));
-            if self.displays.list[i].desk.shell.view == View::Ribbon && layout.kept() && layout.active_is_empty() {
+            if self.displays.list[i].desk.shell.view == View::Ribbon && layout.active_is_empty() {
                 self.with_display_at(i, |s| s.shell_changed());
             }
         }
@@ -489,7 +489,7 @@ impl Subline {
     fn move_dip(&mut self, here: &crate::surfaces::Here, now: std::time::Instant) {
         let omega = self.recognizer.config.spring_omega;
         let depth = self.settings.number("moves.zoom");
-        let on = depth > 0.0 && !crate::motion::reduced() && self.grids.get(here.grid).grid().is_some();
+        let on = depth > 0.0 && !crate::motion::reduced();
         let desk = &mut *self.displays.list[here.display].desk;
         let (x, y) = &desk.motion;
         let size = here.viewport.size.to_f64();
@@ -536,13 +536,12 @@ impl Subline {
         self.grids.numbers().count()
     }
 
-    /// An empty layout for grid `grid`, in its mode and on the workspace a login opens.
+    /// An empty layout for grid `grid`, at its size and on the cell a login opens.
     pub fn blank_layout(&self, grid: usize) -> Layout<Window> {
         let mut layout = Layout::default();
-        layout.set_mode(self.grid_mode(grid));
-        if layout.kept() {
-            layout.focus_workspace_at(self.default_workspace_in(layout.mode()));
-        }
+        let (rows, columns) = self.settings.grid_size(grid);
+        layout.set_grid(rows, columns);
+        layout.focus_workspace_at(crate::settings::default_cell(layout.grid()));
         layout
     }
 
@@ -876,14 +875,15 @@ impl Subline {
         if grid == self.grid_at_hand() {
             return;
         }
-        let width = self.layout().workspaces().iter().flat_map(|ws| ws.columns()).find(|c| &c.window == window).map(|c| c.width);
-        let Some(width) = width else { return };
+        if self.layout().locate(window).is_none() {
+            return;
+        }
         if !self.grid_or_make(grid, current) {
             return;
         }
         tracing::debug!(grid, "window to grid");
         self.layout_mut().remove_window(window);
-        self.grids.get_mut(grid).add_window(window.clone(), width);
+        self.grids.get_mut(grid).add_window(window.clone());
         self.grid_shown_changed(grid);
         self.shell_changed();
         self.relayout();
@@ -1106,7 +1106,7 @@ impl Subline {
                     shown: self.display_of_grid(g).is_some(),
                     active_workspace: layout.active_workspace(),
                     windows: layout.windows().map(crate::state::window_id).collect(),
-                    size: layout.grid().map(|(rows, columns)| [rows, columns]),
+                    size: Some(layout.grid().into()),
                 }
             })
             .collect()

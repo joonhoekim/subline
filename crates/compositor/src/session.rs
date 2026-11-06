@@ -60,8 +60,7 @@ impl Subline {
         }
         let main = self.main_output().map(crate::displays::display_key);
         let last = self.settings.choice("workspaces.start") == "last";
-        let kept = self.layout().kept();
-        let commands = self.session.start(&saved, &mut self.grids, main, last, kept, restore, command_for);
+        let commands = self.session.start(&saved, &mut self.grids, main, last, restore, command_for);
         self.session_displays(&saved.displays, last);
         self.session.keep_shapes(&saved, &self.grids);
         self.relayout();
@@ -111,8 +110,7 @@ impl Subline {
             return;
         }
         let Some(app_id) = ipc_window(window).app_id else { return };
-        let kept = self.layout().kept();
-        let stay = kept && self.settings.choice("workspaces.start") == "default";
+        let stay = self.settings.choice("workspaces.start") == "default";
         if self.session.wait_to_start(&app_id) {
             let wait = Duration::from_secs_f64(self.settings.number("session.reopen_wait"));
             let app_id = app_id.clone();
@@ -123,13 +121,12 @@ impl Subline {
                 TimeoutAction::Drop
             });
         }
-        match self.session.window_ready(&mut self.grids, window, &app_id, kept, stay) {
+        match self.session.window_ready(&mut self.grids, window, &app_id, stay) {
             Ready::Placed(grid) => {
                 tracing::info!(app_id, grid, "restore: back");
                 self.grid_shown_changed(grid);
                 self.session.retitled(&mut self.grids, window, |w| ipc_window(w).title);
             }
-            Ready::Width(width) => self.layout_mut().set_width(window, width),
             Ready::None => {}
         }
         self.relayout();
@@ -148,9 +145,8 @@ impl Subline {
         if !self.session.enabled || self.session.ending {
             return;
         }
-        let size = self.layout().grid().map(|(rows, columns)| [rows, columns]);
         let shown = (0..self.displays.list.len()).map(|i| (crate::displays::display_key(&self.displays.list[i].output), self.grid_of_display(i)));
-        let saved = self.session.capture(&self.grids, |w| ipc_window(w).app_id, |w| ipc_window(w).title, self.layout().kept(), size, shown);
+        let saved = self.session.capture(&self.grids, |w| ipc_window(w).app_id, |w| ipc_window(w).title, shown);
         if !self.session.changed(saved) {
             return;
         }

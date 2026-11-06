@@ -40,7 +40,6 @@ pub struct Step {
     pub done: Vec<Cond>,
     /// Read and "Next": nothing to do.
     pub read: bool,
-    pub needs: Vec<Need>,
     /// What is drawn beside its words.
     pub figure: Option<Figure>,
 }
@@ -50,7 +49,7 @@ pub struct Step {
 pub enum Figure {
     /// The direction keys as bound, the step's own lit.
     Keys,
-    /// The grid's cells (or the ribbon's workspaces), the one at hand lit with its tiles.
+    /// The grid's cells, the one at hand lit with its tiles.
     Space,
     /// That, framed as the overview sees it.
     Overview,
@@ -75,7 +74,7 @@ pub enum Cond {
     NotOsk,
     Capture,
     Picker,
-    /// At the default workspace (in grid mode the default cell).
+    /// At the default cell.
     Default,
     /// More windows than when the step began.
     MoreWindows,
@@ -97,13 +96,6 @@ pub enum Fact {
     Arrangement,
     /// A window is in another grid.
     Sent,
-}
-
-/// What a step needs to mean anything; without it, it is passed over.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Need {
-    Grid,
-    Ribbon,
 }
 
 impl Cond {
@@ -166,23 +158,6 @@ impl Cond {
     }
 }
 
-impl Need {
-    fn parse(text: &str) -> Option<Need> {
-        Some(match text {
-            "grid" => Need::Grid,
-            "ribbon" => Need::Ribbon,
-            _ => return None,
-        })
-    }
-
-    fn met(self, grid: bool) -> bool {
-        match self {
-            Need::Grid => grid,
-            Need::Ribbon => !grid,
-        }
-    }
-}
-
 /// The shell as the tour reads it, made by the compositor from what its IPC state shows.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Facts {
@@ -200,21 +175,19 @@ pub struct Facts {
     pub focused: Option<u64>,
     /// The display at hand.
     pub display: Option<usize>,
-    /// The grid at hand and its active workspace (in grid mode its cell).
+    /// The grid at hand and its current cell.
     pub workspace: (usize, usize),
     /// The active workspace is the default one.
     pub default: bool,
-    /// Every window of the grid at hand, by id: its workspace and its place in it.
+    /// Every window of the grid at hand, by id: its cell and its place in it.
     pub arrangement: Vec<(u64, (usize, usize))>,
     /// Every window of every grid, by id: its grid.
     pub homes: Vec<(u64, usize)>,
-    /// Where the focused window lies: its grid and workspace.
+    /// Where the focused window lies: its grid and cell.
     pub place: Option<(usize, usize)>,
-    /// The focused column's width, or in grid mode the focused tile's share of its split.
+    /// The focused tile's share of its split.
     pub width: Option<String>,
     pub maximized: bool,
-    /// Workspaces in grid mode: steps for the other modes are passed over, and the other way.
-    pub grid: bool,
 }
 
 #[derive(Deserialize)]
@@ -244,8 +217,6 @@ struct StepData {
     done: Vec<String>,
     #[serde(default)]
     read: bool,
-    #[serde(default)]
-    needs: Vec<String>,
     figure: Option<String>,
 }
 
@@ -267,13 +238,6 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
                 match Cond::parse(d) {
                     Some(cond) => done.push(cond),
                     None => problems.push(format!("{}.{}: no condition {d}", c.id, s.id)),
-                }
-            }
-            let mut needs = Vec::new();
-            for n in &s.needs {
-                match Need::parse(n) {
-                    Some(need) => needs.push(need),
-                    None => problems.push(format!("{}.{}: no need {n}", c.id, s.id)),
                 }
             }
             if s.done.is_empty() != s.read {
@@ -303,7 +267,7 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
                     None
                 }
             };
-            steps.push(Step { id: s.id, ko: s.ko, en: s.en, action: s.action, with: s.with, done, read: s.read, needs, figure });
+            steps.push(Step { id: s.id, ko: s.ko, en: s.en, action: s.action, with: s.with, done, read: s.read, figure });
         }
         chapters.push(Chapter { id: c.id, ko: c.ko, en: c.en, steps });
     }
@@ -365,11 +329,6 @@ impl Chapter {
 impl Step {
     pub fn text(&self) -> &str {
         local(&self.ko, &self.en)
-    }
-
-    /// Whether it means anything in this workspace mode.
-    pub fn applies(&self, grid: bool) -> bool {
-        self.needs.iter().all(|n| n.met(grid))
     }
 
     pub fn done(&self, then: &Facts, now: &Facts) -> bool {
@@ -443,9 +402,9 @@ impl Walk {
         }
     }
 
-    /// To the first step that applies from `from` on (`from` itself if `with`), or the end.
+    /// To the first step from `from` on (`from` itself if `with`), or the end.
     fn forward(&mut self, from: (usize, usize), with: bool, facts: &Facts, now: Instant) {
-        let found = places().filter(|&p| if with { p >= from } else { p > from }).find(|&(c, s)| chapters()[c].steps[s].applies(facts.grid));
+        let found = places().find(|&p| if with { p >= from } else { p > from });
         match found {
             Some(place) => self.at(place, facts, now),
             None => self.stage = Stage::End,
@@ -479,27 +438,25 @@ impl Walk {
         }
     }
 
-    /// "Back": the step before that applies, across chapters; from the end, the last one.
+    /// "Back": the step before, across chapters; from the end, the last one.
     pub fn back(&mut self, facts: &Facts, now: Instant) {
         let here = (self.chapter, self.step);
         let end = self.stage == Stage::End;
-        if let Some(place) = places().rev().filter(|&p| end || p < here).find(|&(c, s)| chapters()[c].steps[s].applies(facts.grid)) {
+        if let Some(place) = places().rev().find(|&p| end || p < here) {
             self.at(place, facts, now);
             self.returned = true;
         }
     }
 
     /// Whether there is a step to go back to.
-    pub fn can_go_back(&self, facts: &Facts) -> bool {
-        let here = (self.chapter, self.step);
-        self.stage == Stage::End || places().filter(|&p| p < here).any(|(c, s)| chapters()[c].steps[s].applies(facts.grid))
+    pub fn can_go_back(&self) -> bool {
+        self.stage == Stage::End || places().any(|p| p < (self.chapter, self.step))
     }
 
-    /// The chapter's steps that apply: done (in `progress`), and which is shown.
-    pub fn dots(&self, facts: &Facts, progress: &Progress) -> Vec<(bool, bool)> {
+    /// The chapter's steps: done (in `progress`), and which is shown.
+    pub fn dots(&self, progress: &Progress) -> Vec<(bool, bool)> {
         let chapter = self.chapter();
         (0..chapter.steps.len())
-            .filter(|&i| chapter.steps[i].applies(facts.grid))
             .map(|i| (progress.has(&chapter.id, &chapter.steps[i].id), self.stage != Stage::End && i == self.step))
             .collect()
     }
@@ -558,27 +515,27 @@ impl Progress {
         self.done.iter().any(|d| d.split_once('.') == Some((chapter, step)))
     }
 
-    /// Every step of the chapter that applies (in grid mode or not) done.
-    pub fn chapter_done(&self, chapter: &Chapter, grid: bool) -> bool {
-        chapter.steps.iter().filter(|s| s.applies(grid)).all(|s| self.has(&chapter.id, &s.id))
+    /// Every step of the chapter done.
+    pub fn chapter_done(&self, chapter: &Chapter) -> bool {
+        chapter.steps.iter().all(|s| self.has(&chapter.id, &s.id))
     }
 
-    /// Steps done, of all that apply.
-    pub fn count(&self, grid: bool) -> (usize, usize) {
-        let mine: Vec<(usize, usize)> = places().filter(|&(c, s)| chapters()[c].steps[s].applies(grid)).collect();
-        (mine.iter().filter(|&&(c, s)| self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).count(), mine.len())
+    /// Steps done, of all.
+    pub fn count(&self) -> (usize, usize) {
+        let all: Vec<(usize, usize)> = places().collect();
+        (all.iter().filter(|&&(c, s)| self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).count(), all.len())
     }
 
-    /// The first step that applies not done, or the first.
-    pub fn next_place(&self, grid: bool) -> (usize, usize) {
-        places().filter(|&(c, s)| chapters()[c].steps[s].applies(grid)).find(|&(c, s)| !self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).unwrap_or((0, 0))
+    /// The first step not done, or the first.
+    pub fn next_place(&self) -> (usize, usize) {
+        places().find(|&(c, s)| !self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).unwrap_or((0, 0))
     }
 }
 
 /// The ways `action` is done, as the person's settings bind them: its keys (`bindings` as
-/// combo and action, `main` the Mod key's name) and its gestures. In grid mode a gesture to the
-/// column beside moves to the cell beside, not to the tile: not told there.
-pub fn how(action: &str, bindings: &[(String, String)], main: &str, settings: &subline_config::Settings, grid: bool) -> Vec<String> {
+/// combo and action, `main` the Mod key's name) and its gestures. A gesture to the column beside
+/// moves to the cell beside, not to the tile: not told there.
+pub fn how(action: &str, bindings: &[(String, String)], main: &str, settings: &subline_config::Settings) -> Vec<String> {
     let mut ways: Vec<String> = Vec::new();
     if let Some(combo) = key(action, bindings, main) {
         ways.push(combo);
@@ -588,7 +545,7 @@ pub fn how(action: &str, bindings: &[(String, String)], main: &str, settings: &s
     {
         ways.push(edge);
     }
-    let beside = grid && matches!(action, "focus-column-left" | "focus-column-right");
+    let beside = matches!(action, "focus-column-left" | "focus-column-right");
     for knob in subline_config::KNOBS.iter().filter(|k| k.key.starts_with("gestures.")) {
         if !beside && settings.choice(knob.key) == action {
             ways.push(knob.title());
@@ -605,10 +562,10 @@ fn key(action: &str, bindings: &[(String, String)], main: &str) -> Option<String
 
 /// The ways `step` is done, as the card tells them. A step teaching several actions names each
 /// with its key.
-pub fn ways(step: &Step, bindings: &[(String, String)], main: &str, settings: &subline_config::Settings, grid: bool) -> Vec<String> {
+pub fn ways(step: &Step, bindings: &[(String, String)], main: &str, settings: &subline_config::Settings) -> Vec<String> {
     let Some(action) = &step.action else { return Vec::new() };
     if step.with.is_empty() {
-        return how(action, bindings, main, settings, grid);
+        return how(action, bindings, main, settings);
     }
     std::iter::once(action)
         .chain(&step.with)
@@ -683,17 +640,15 @@ pub fn keys(bindings: &[(String, String)], action: Option<&str>, main: &str) -> 
     Some((caps, (x0 + 3 * CAP + 2 * CAP_GAP, 2 * CAP + CAP_GAP)))
 }
 
-/// The space as the figure draws it: the compositor's grid at hand, in the person's mode.
+/// The space as the figure draws it: the compositor's grid at hand.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Space {
-    /// Rows and columns in grid mode; none on a ribbon.
-    pub grid: Option<(usize, usize)>,
-    /// The cell or workspace at hand.
+    /// Rows and columns.
+    pub grid: (usize, usize),
+    /// The cell at hand.
     pub at: usize,
-    /// In grid mode the tiles of the cell at hand, x, y, w, h as fractions of it.
+    /// The tiles of the cell at hand, x, y, w, h as fractions of it.
     pub tiles: Vec<[f64; 4]>,
-    /// On a ribbon each workspace's windows.
-    pub rows: Vec<usize>,
     /// The overview's zoom; none when it shows the whole grid.
     pub zoom: Option<f64>,
 }
@@ -709,11 +664,10 @@ pub struct Shape {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShapeKind {
     Cell,
-    /// The cell or workspace at hand.
+    /// The cell at hand.
     Here,
-    /// A tile, or on a ribbon a window.
     Tile,
-    /// An outline: the display on a ribbon, what the overview shows.
+    /// An outline: what the overview shows.
     Frame,
 }
 
@@ -725,70 +679,41 @@ const CELL_GAP: i32 = 4;
 pub fn space(space: &Space, figure: Figure) -> (Vec<Shape>, (i32, i32), String) {
     let mut shapes = Vec::new();
     let shape = |at: (i32, i32), size: (i32, i32), kind| Shape { at, size, kind };
-    let caption;
-    match space.grid {
-        Some((rows, cols)) => {
-            let (rows, cols) = (rows.max(1), cols.max(1));
-            let cw = ((FIGURE_W - CELL_GAP * (cols as i32 - 1)) / cols as i32).min(60);
-            let ch = cw * 5 / 8;
-            for i in 0..rows * cols {
-                let at = ((i % cols) as i32 * (cw + CELL_GAP), (i / cols) as i32 * (ch + CELL_GAP));
-                let here = i == space.at;
-                shapes.push(shape(at, (cw, ch), if here { ShapeKind::Here } else { ShapeKind::Cell }));
-                if here {
-                    // An empty cell shows how it splits.
-                    let example = [[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 1.0]];
-                    let tiles = if space.tiles.is_empty() { &example[..] } else { &space.tiles[..] };
-                    let (iw, ih) = ((cw - 4) as f64, (ch - 4) as f64);
-                    for [x, y, w, h] in tiles {
-                        let (x0, y0) = (at.0 + 2 + (x * iw).round() as i32, at.1 + 2 + (y * ih).round() as i32);
-                        let (x1, y1) = (at.0 + 2 + ((x + w) * iw).round() as i32, at.1 + 2 + ((y + h) * ih).round() as i32);
-                        shapes.push(shape((x0 + 1, y0 + 1), ((x1 - x0 - 2).max(1), (y1 - y0 - 2).max(1)), ShapeKind::Tile));
-                    }
-                }
+    let (rows, cols) = space.grid;
+    let (rows, cols) = (rows.max(1), cols.max(1));
+    let cw = ((FIGURE_W - CELL_GAP * (cols as i32 - 1)) / cols as i32).min(60);
+    let ch = cw * 5 / 8;
+    for i in 0..rows * cols {
+        let at = ((i % cols) as i32 * (cw + CELL_GAP), (i / cols) as i32 * (ch + CELL_GAP));
+        let here = i == space.at;
+        shapes.push(shape(at, (cw, ch), if here { ShapeKind::Here } else { ShapeKind::Cell }));
+        if here {
+            // An empty cell shows how it splits.
+            let example = [[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 1.0]];
+            let tiles = if space.tiles.is_empty() { &example[..] } else { &space.tiles[..] };
+            let (iw, ih) = ((cw - 4) as f64, (ch - 4) as f64);
+            for [x, y, w, h] in tiles {
+                let (x0, y0) = (at.0 + 2 + (x * iw).round() as i32, at.1 + 2 + (y * ih).round() as i32);
+                let (x1, y1) = (at.0 + 2 + ((x + w) * iw).round() as i32, at.1 + 2 + ((y + h) * ih).round() as i32);
+                shapes.push(shape((x0 + 1, y0 + 1), ((x1 - x0 - 2).max(1), (y1 - y0 - 2).max(1)), ShapeKind::Tile));
             }
-            let all = (cols as i32 * (cw + CELL_GAP) - CELL_GAP, rows as i32 * (ch + CELL_GAP) - CELL_GAP);
-            let here = (((space.at % cols) as i32) * (cw + CELL_GAP), ((space.at / cols) as i32) * (ch + CELL_GAP));
-            let frame = match (figure, space.zoom) {
-                (Figure::Whole, _) | (Figure::Overview, None) => Some(((-3, -3), (all.0 + 6, all.1 + 6))),
-                (Figure::Overview, Some(zoom)) => {
-                    let (w, h) = ((cw as f64 / zoom).round() as i32, (ch as f64 / zoom).round() as i32);
-                    Some(((here.0 + cw / 2 - w / 2, here.1 + ch / 2 - h / 2), (w, h)))
-                }
-                _ => None,
-            };
-            shapes.extend(frame.map(|(at, size)| shape(at, size, ShapeKind::Frame)));
-            caption = match figure {
-                Figure::Overview | Figure::Whole => tr!("tutorial-space-seen"),
-                _ => tr!("tutorial-space-grid", rows = rows, columns = cols),
-            };
-        }
-        None => {
-            // A row is a workspace, its windows side by side; the display frames two of them.
-            let (cw, ch) = (34, 22);
-            let pitch = ch + 6 + CELL_GAP;
-            let rows = space.rows.len().clamp(1, 5);
-            let here = space.at.min(rows - 1);
-            for r in 0..rows {
-                let y = r as i32 * pitch;
-                let windows = space.rows.get(r).copied().unwrap_or(0).min(5);
-                shapes.push(shape((0, y), (5 * (cw + 3) + 3, ch + 6), if r == here { ShapeKind::Here } else { ShapeKind::Cell }));
-                for c in 0..windows {
-                    shapes.push(shape((3 + c as i32 * (cw + 3), y + 3), (cw, ch), ShapeKind::Tile));
-                }
-            }
-            let widest = shapes.iter().map(|s| s.at.0 + s.size.0).max().unwrap_or(0);
-            let frame = match figure {
-                Figure::Overview | Figure::Whole => ((-3, -3), (widest + 6, rows as i32 * pitch - CELL_GAP + 6)),
-                _ => ((-3, here as i32 * pitch - 3), (2 * (cw + 3) + 9, ch + 12)),
-            };
-            shapes.push(shape(frame.0, frame.1, ShapeKind::Frame));
-            caption = match figure {
-                Figure::Overview | Figure::Whole => tr!("tutorial-space-seen"),
-                _ => tr!("tutorial-space-ribbon"),
-            };
         }
     }
+    let all = (cols as i32 * (cw + CELL_GAP) - CELL_GAP, rows as i32 * (ch + CELL_GAP) - CELL_GAP);
+    let here = (((space.at % cols) as i32) * (cw + CELL_GAP), ((space.at / cols) as i32) * (ch + CELL_GAP));
+    let frame = match (figure, space.zoom) {
+        (Figure::Whole, _) | (Figure::Overview, None) => Some(((-3, -3), (all.0 + 6, all.1 + 6))),
+        (Figure::Overview, Some(zoom)) => {
+            let (w, h) = ((cw as f64 / zoom).round() as i32, (ch as f64 / zoom).round() as i32);
+            Some(((here.0 + cw / 2 - w / 2, here.1 + ch / 2 - h / 2), (w, h)))
+        }
+        _ => None,
+    };
+    shapes.extend(frame.map(|(at, size)| shape(at, size, ShapeKind::Frame)));
+    let caption = match figure {
+        Figure::Overview | Figure::Whole => tr!("tutorial-space-seen"),
+        _ => tr!("tutorial-space-grid", rows = rows, columns = cols),
+    };
     // From the corner: a frame may reach out past the cells.
     let (x0, y0) = shapes.iter().fold((0, 0), |(x, y), s| (x.min(s.at.0), y.min(s.at.1)));
     for s in &mut shapes {
@@ -999,7 +924,7 @@ mod tests {
     #[test]
     fn the_space_is_the_persons_grid_with_the_tiles_at_hand() {
         let kinds = |shapes: &[Shape], kind| shapes.iter().filter(|s| s.kind == kind).count();
-        let grid = Space { grid: Some((3, 3)), at: 4, tiles: vec![[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]], rows: Vec::new(), zoom: Some(0.5) };
+        let grid = Space { grid: (3, 3), at: 4, tiles: vec![[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]], zoom: Some(0.5) };
         let (shapes, size, _) = space(&grid, Figure::Space);
         assert_eq!((kinds(&shapes, ShapeKind::Cell), kinds(&shapes, ShapeKind::Here), kinds(&shapes, ShapeKind::Tile), kinds(&shapes, ShapeKind::Frame)), (8, 1, 3, 0));
         assert!(size.0 <= FIGURE_W && shapes.iter().all(|s| s.at.0 >= 0 && s.at.1 >= 0 && s.at.0 + s.size.0 <= size.0 && s.at.1 + s.size.1 <= size.1));
@@ -1014,11 +939,8 @@ mod tests {
         assert!(frame.size.0 < seen_size.0 && frame.size.0 > here.size.0, "the overview sees the cell and around it: {frame:?}");
         let (whole, whole_size, _) = space(&grid, Figure::Whole);
         assert_eq!(whole.iter().find(|s| s.kind == ShapeKind::Frame).unwrap().size, whole_size, "the whole grid framed");
-        let wide = Space { grid: Some((1, 9)), ..empty };
+        let wide = Space { grid: (1, 9), ..empty };
         assert!(space(&wide, Figure::Space).1.0 <= FIGURE_W, "nine across fit");
-        let ribbon = Space { grid: None, at: 1, tiles: Vec::new(), rows: vec![2, 3, 0], zoom: Some(0.5) };
-        let (shapes, _, _) = space(&ribbon, Figure::Space);
-        assert_eq!((kinds(&shapes, ShapeKind::Cell) + kinds(&shapes, ShapeKind::Here), kinds(&shapes, ShapeKind::Tile), kinds(&shapes, ShapeKind::Frame)), (3, 5, 1), "a row each, a window each, the display");
     }
 
     #[test]
@@ -1122,7 +1044,7 @@ mod tests {
         walk.back(&f, t);
         assert_eq!((walk.chapter, walk.step().unwrap().id.as_str()), (screen, "home"), "back across the chapters");
         let first = Walk::start(0, &f, t);
-        assert!(!first.can_go_back(&f));
+        assert!(!first.can_go_back());
         let mut last = Walk::start(chapters().len() - 1, &f, t);
         while last.step().is_some() {
             last.next(&f, t);
@@ -1130,16 +1052,6 @@ mod tests {
         assert_eq!(last.stage, Stage::End);
         last.back(&f, t);
         assert!(last.step().is_some(), "from the end, the last step");
-    }
-
-    #[test]
-    fn steps_that_need_what_is_not_there_are_passed_over() {
-        let windows = chapter("tiles").unwrap();
-        let ribbon = facts();
-        let ids = |f: &Facts| chapters()[windows].steps.iter().filter(|s| s.applies(f.grid)).map(|s| s.id.clone()).collect::<Vec<_>>();
-        assert!(ids(&ribbon).contains(&"open".to_owned()) && !ids(&ribbon).contains(&"maximize".to_owned()) && !ids(&ribbon).contains(&"split".to_owned()));
-        let grid = Facts { grid: true, ..facts() };
-        assert!(!ids(&grid).contains(&"open".to_owned()) && ids(&grid).contains(&"maximize".to_owned()));
     }
 
     #[test]
@@ -1156,20 +1068,15 @@ mod tests {
         let back = Progress::load(&path).unwrap();
         assert_eq!(back.done.len(), 1);
         assert!(back.offered);
-        assert_eq!(back.next_place(true), (0, 2), "the ribbon's step passed over in grid mode");
-        assert!(!back.chapter_done(space, true));
-        let (done, all) = back.count(true);
-        assert_eq!(done, 1);
-        assert_eq!(all, places().filter(|&(c, s)| chapters()[c].steps[s].applies(true)).count(), "of the steps that apply");
-        assert_eq!(back.count(false).0, 0, "the grid's why is not the ribbon's");
+        assert_eq!(back.next_place(), (0, 1));
+        assert!(!back.chapter_done(space));
+        assert_eq!(back.count(), (1, places().count()));
         std::fs::write(&path, r#"{"done":["space.why","space.directions","space.overview","space.whole","space.back"],"offered":true}"#).unwrap();
-        let grid = Progress::load(&path).unwrap();
-        assert!(grid.chapter_done(space, true), "every step there is in grid mode");
-        assert!(!grid.chapter_done(space, false));
+        assert!(Progress::load(&path).unwrap().chapter_done(space), "every step there is");
         std::fs::write(&path, r#"{"done":["space"],"offered":true}"#).unwrap();
         let old = Progress::load(&path).unwrap();
-        assert!(old.chapter_done(space, false), "a chapter id of before is all its steps");
-        assert_eq!(old.next_place(true), (1, 0));
+        assert!(old.chapter_done(space), "a chapter id of before is all its steps");
+        assert_eq!(old.next_place(), (1, 0));
         assert!(!path.with_extension("json.new").exists(), "written beside and moved over");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1178,18 +1085,17 @@ mod tests {
     fn how_reads_the_persons_keys_and_gestures() {
         let settings = subline_config::Settings::default();
         let bindings = vec![("Mod+O".to_owned(), "overview".to_owned())];
-        let ways = how("overview", &bindings, "Super", &settings, false);
+        let ways = how("overview", &bindings, "Super", &settings);
         assert_eq!(ways[0], "Super+O");
         assert!(ways.len() >= 2, "the edge and the four fingers too: {ways:?}");
         let off = subline_config::Settings::parse("version = 1\n[shell]\nedges = false\n[gestures.four]\nup = \"none\"\npinch_in = \"none\"\n").0;
-        assert_eq!(how("overview", &bindings, "Alt", &off, false), ["Alt+O"]);
-        assert!(how("pick-color", &[], "Super", &settings, false).is_empty());
+        assert_eq!(how("overview", &bindings, "Alt", &off), ["Alt+O"]);
+        assert!(how("pick-color", &[], "Super", &settings).is_empty());
         let left = vec![("Mod+J".to_owned(), "focus-column-left".to_owned())];
-        assert!(how("focus-column-left", &left, "Super", &settings, false).len() > 1, "the fingers' way to the column beside");
-        assert_eq!(how("focus-column-left", &left, "Super", &settings, true), ["Super+J"], "in grid mode the fingers go to the cell beside");
+        assert_eq!(how("focus-column-left", &left, "Super", &settings), ["Super+J"], "the fingers go to the cell beside");
         let size = chapters().iter().flat_map(|c| &c.steps).find(|s| s.id == "size").unwrap();
         let keys: Vec<(String, String)> = [("Mod+R", "cycle-column-width"), ("Mod+Equal", "widen-column"), ("Mod+Minus", "narrow-column")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
-        let told = super::ways(size, &keys, "Super", &settings, true);
+        let told = super::ways(size, &keys, "Super", &settings);
         assert_eq!(told.len(), 3);
         assert!(told[0].ends_with(" Super+R") && told[1].ends_with(" Super+Equal"), "each with its name: {told:?}");
     }

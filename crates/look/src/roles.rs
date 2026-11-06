@@ -110,9 +110,6 @@ roles! {
     "windows" "pip_handle" WindowsPipHandle: |p| alpha(p.dim, 230);
     "windows" "launch" WindowsLaunch: |p| p.raised;
     "windows" "clear" WindowsClear: |p| darken(p.ground, 0.55);
-    "indicator" "active" IndicatorActive: |p| alpha(p.white, 242);
-    "indicator" "idle" IndicatorIdle: |p| alpha(p.white, 89);
-    "indicator" "backdrop" IndicatorBackdrop: |p| alpha(p.scrim, 115);
     "status" "charging" StatusCharging: |_| [51, 209, 122, 255];
     "greeter" "bg" GreeterBg: |p| p.ground;
     "greeter" "field" GreeterField: |p| p.field_bg;

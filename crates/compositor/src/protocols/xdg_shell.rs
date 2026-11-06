@@ -18,10 +18,7 @@ use smithay::{
 
 use subline_ipc::Event;
 
-use crate::{
-    layout::ColumnWidth,
-    state::{Subline, window_id},
-};
+use crate::state::{Subline, window_id};
 
 impl XdgShellHandler for Subline {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
@@ -29,8 +26,8 @@ impl XdgShellHandler for Subline {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        // An empty kept workspace is home as much as having no windows at all is.
-        let first = !self.has_windows() || (self.layout().kept() && self.layout().active_is_empty());
+        // An empty cell is home as much as having no windows at all is.
+        let first = !self.has_windows() || self.layout().active_is_empty();
         let window = Window::new_wayland_window(surface);
         // Before the renderer's own hook, which lets go of the surface's picture.
         add_destruction_hook::<Self, _>(window.toplevel().unwrap().wl_surface(), |sub, surface| sub.window_surface_gone(surface));
@@ -40,7 +37,7 @@ impl XdgShellHandler for Subline {
         }
         let grid = self.grid_at_hand();
         self.tiles_change(grid, |s| {
-            s.layout_mut().add_window(window.clone(), ColumnWidth::Full);
+            s.layout_mut().add_window(window.clone());
             if let Some(landing) = s.tiles_take_pending() {
                 s.layout_mut().drop_window(&window, &landing);
             }

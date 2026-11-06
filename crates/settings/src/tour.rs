@@ -22,14 +22,13 @@ fn start(ui: &Ui, chapter: Option<String>) {
 pub fn page(ctx: &mut PageCtx) -> PreferencesPage {
     let page = PreferencesPage::new();
     let progress = Progress::load(&Progress::path()).unwrap_or_default();
-    let grid = ctx.file.settings().choice("workspaces.mode") == "grid";
 
     let top = adw::PreferencesGroup::new();
     top.set_description(Some(&tr!("tour-about")));
     let row = adw::ActionRow::new();
     row.set_title(&tr!("tour-go-on"));
-    let (c, st) = progress.next_place(grid);
-    let (done, all) = progress.count(grid);
+    let (c, st) = progress.next_place();
+    let (done, all) = progress.count();
     row.set_subtitle(&format!("{} · {} ({done}/{all})", chapters()[c].title(), chapters()[c].steps[st].text().chars().take(40).collect::<String>()));
     let button = gtk::Button::with_label(&tr!("tour-start"));
     button.add_css_class("suggested-action");
@@ -48,7 +47,7 @@ pub fn page(ctx: &mut PageCtx) -> PreferencesPage {
     for (i, chapter) in chapters().iter().enumerate() {
         let row = adw::ExpanderRow::new();
         row.set_title(&format!("{}. {}", i + 1, chapter.title()));
-        if progress.chapter_done(chapter, grid) {
+        if progress.chapter_done(chapter) {
             row.add_prefix(&gtk::Image::from_icon_name("object-select-symbolic"));
         }
         let button = gtk::Button::with_label(&tr!("tour-start"));
@@ -57,7 +56,7 @@ pub fn page(ctx: &mut PageCtx) -> PreferencesPage {
         let (ui, id) = (ctx.ui.clone(), chapter.id.clone());
         button.connect_clicked(move |_| start(&ui, Some(id.clone())));
         // Each step alone, to look at or go on from.
-        for (n, step) in chapter.steps.iter().filter(|s| s.applies(grid)).enumerate() {
+        for (n, step) in chapter.steps.iter().enumerate() {
             let line = adw::ActionRow::new();
             line.set_title(&format!("{}.{} {}", i + 1, n + 1, step.text()));
             if step.read {

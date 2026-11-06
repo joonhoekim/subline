@@ -96,11 +96,6 @@ pip_handle = "#1d1c1ae6"
 launch = "#e9e5dc"
 clear = "#d6d2c8"
 
-[colors.indicator]
-active = "#1d1c1af2"
-idle = "#1d1c1a59"
-backdrop = "#f4f1ea73"
-
 [colors.status]
 charging = "#2e7d32"
 

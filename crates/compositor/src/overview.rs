@@ -212,13 +212,11 @@ impl Subline {
                         let motion = self.motion_mut(axis);
                         touch.base = motion.value(Instant::now()) + kept;
                         *motion = Motion::Drag { offset: touch.base };
-                        if self.layout().grid().is_some() {
-                            let kept = self.follow_fold(other(axis));
-                            let motion = self.motion_mut(other(axis));
-                            let base = motion.value(Instant::now()) + kept;
-                            *motion = Motion::Drag { offset: base };
-                            touch.cross = Some((base, VelocityTracker::new(self.recognizer.config.velocity_window_us)));
-                        }
+                        let kept = self.follow_fold(other(axis));
+                        let motion = self.motion_mut(other(axis));
+                        let base = motion.value(Instant::now()) + kept;
+                        *motion = Motion::Drag { offset: base };
+                        touch.cross = Some((base, VelocityTracker::new(self.recognizer.config.velocity_window_us)));
                     }
                 }
                 if let Some(pan) = touch.home {
@@ -376,7 +374,7 @@ impl Subline {
         self.relayout();
     }
 
-    /// A pan can carry over several columns, workspaces or cells: the overview is for going far.
+    /// A pan can carry over several cells: the overview is for going far.
     /// It lands by what is shown, not only by how far the finger went. `velocity` is in the
     /// ribbon's own pixels.
     fn shell_pan_end(&mut self, axis: Axis, velocity: f64) {
@@ -387,7 +385,7 @@ impl Subline {
         let towards = if remaining < 0.0 { 1 } else { -1 };
         loop {
             let step = match axis {
-                Axis::Horizontal => match self.layout().neighbor_step(towards, self.extent(axis) as i32, self.work_area().map_or(1, |a| a.size.w)) {
+                Axis::Horizontal => match self.layout().neighbor_step(towards, self.extent(axis) as i32) {
                     Some(step) => step as f64,
                     None => break,
                 },
@@ -572,14 +570,14 @@ impl Scene<'_> {
         }
     }
 
-    /// The overview is the ribbon (or the grid) seen from further away.
+    /// The overview is the grid seen from further away.
     pub fn overview_zoom(&self) -> f64 {
         self.settings.number("overview.zoom")
     }
 
     /// A grid's overview is its whole grid, no stage beyond it.
     pub fn overview_fits(&self) -> bool {
-        self.settings.flag("overview.fit") && self.layout.grid().is_some()
+        self.settings.flag("overview.fit")
     }
 
     /// The zoom the overview rests at: the whole grid's when the overview fits it.
@@ -595,7 +593,7 @@ impl Scene<'_> {
         !self.overview_fits() && self.whole_zoom().is_some()
     }
 
-    /// The visible space between neighbouring cells or workspaces in the overview.
+    /// The visible space between neighbouring cells in the overview.
     pub fn overview_gap(&self) -> f64 {
         let view = self.viewport.size;
         self.settings.number("overview.gap") * view.w.min(view.h) as f64
@@ -646,21 +644,17 @@ impl Scene<'_> {
         let room = area.size.h - 2 * (WS_ROW_H + 3 * WS_ROW_GAP);
         let per_column = ((room + WS_ROW_GAP) / (WS_ROW_H + WS_ROW_GAP)).max(1);
         let group = match layout.grid() {
-            Some((_, columns)) if n <= per_column => columns,
+            (_, columns) if n <= per_column => columns,
             _ => usize::MAX,
         };
         let gaps = |i: usize| (i / group) as i32 * 2 * WS_ROW_GAP;
         let shown = n.min(per_column);
         let height = shown * WS_ROW_H + (shown - 1).max(0) * WS_ROW_GAP + gaps(workspaces.len().saturating_sub(1));
         let top = area.loc.y + (area.size.h - height) / 2;
-        let landing = match self.drag {
-            Some(drag) if layout.grid().is_some() => {
-                let (dx, dy) = if drag.axis == Axis::Horizontal { (drag.landing, 0) } else { (0, drag.landing) };
-                layout.cell_beside(dx, dy)
-            }
-            Some(drag) if drag.axis == Axis::Vertical => layout.active_workspace().checked_add_signed(drag.landing),
-            _ => None,
-        };
+        let landing = self.drag.and_then(|drag| {
+            let (dx, dy) = if drag.axis == Axis::Horizontal { (drag.landing, 0) } else { (0, drag.landing) };
+            layout.cell_beside(dx, dy)
+        });
         let current = landing.unwrap_or(layout.active_workspace()).min(workspaces.len().saturating_sub(1));
         workspaces
             .iter()
@@ -673,7 +667,7 @@ impl Scene<'_> {
                 let close = Rectangle::new((row.loc.x + WS_PAD, y + (WS_ROW_H - WS_CLOSE_D) / 2).into(), (WS_CLOSE_D, WS_CLOSE_D).into()).to_f64();
                 let mut hit = around(close, self.mm(TARGET_MM));
                 hit.loc.x = hit.loc.x.max(view.loc.x as f64);
-                let windows = ws.columns().iter().map(|c| c.window.clone()).collect();
+                let windows = ws.windows().to_vec();
                 WorkspaceRow { index: i, windows, title, row, close, hit, current: i == current }
             })
             .collect()
@@ -753,13 +747,13 @@ impl Scene<'_> {
         Rectangle::new(center + (rect.loc - center).upscale(zoom) + self.spread_offset(anchor, now), rect.size.upscale(zoom))
     }
 
-    /// The center of the cell (or column) a window is laid out in, in the space.
+    /// The center of the cell a window is laid out in, in the space.
     pub fn cell_center(&self, window: &Window, geometry: Rectangle<f64, Logical>) -> Point<f64, Logical> {
         let cell = self.cell(window).unwrap_or(geometry);
         cell.loc + cell.size.downscale(2.0).to_point()
     }
 
-    /// The cell (or column) a window is laid out in, in the space.
+    /// The cell a window is laid out in, in the space.
     pub fn cell(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
         self.cells.iter().find(|(w, _)| w == window).map(|(_, c)| c.to_f64())
     }
@@ -813,7 +807,7 @@ impl Scene<'_> {
     /// where the whole grid fits, no nearer than the overview. Never below `WHOLE_MIN_ZOOM`:
     /// past that the grid is panned.
     pub fn whole_zoom(&self) -> Option<f64> {
-        let (rows, columns) = self.layout.grid()?;
+        let (rows, columns) = self.layout.grid();
         let area = self.whole_area();
         let (r, c) = (rows as f64, columns as f64);
         let (w, h) = (self.extent(Axis::Horizontal), self.extent(Axis::Vertical));
@@ -839,9 +833,8 @@ impl Scene<'_> {
 
     /// How far the whole grid at its zoom overflows the area, each way from the middle.
     pub fn whole_overflow(&self) -> (f64, f64) {
-        let (Some((rows, columns)), Some(zoom)) = (self.layout.grid(), self.whole_zoom()) else {
-            return (0.0, 0.0);
-        };
+        let (rows, columns) = self.layout.grid();
+        let Some(zoom) = self.whole_zoom() else { return (0.0, 0.0) };
         let area = self.whole_area();
         let (r, c) = (rows as f64, columns as f64);
         let insets = self.insets;
@@ -863,9 +856,9 @@ impl Scene<'_> {
         (middle(area) + pan - drawn).upscale(t)
     }
 
-    /// Zoomed out, workspaces (and a grid's cells sideways too) stand the overview's gap apart
-    /// instead of the ribbon's; in step with the zoom so that entering the overview stays one
-    /// motion. The zoom (horizontal, vertical) at which they are spaced.
+    /// Zoomed out, the cells stand the overview's gap apart instead of the ribbon's; in step with
+    /// the zoom so that entering the overview stays one motion. The zoom (horizontal, vertical) at
+    /// which they are spaced.
     fn spread_zoom(&self, now: Instant) -> (f64, f64) {
         self.spread_at(self.camera.zoom(now))
     }
@@ -933,10 +926,9 @@ impl Scene<'_> {
     }
 
     /// What the overview at `zoom` adds to the laid-out gap (the insets, zoomed) to make it the
-    /// overview's; less than nothing where the laid-out one is wider. A ribbon's columns keep theirs.
+    /// overview's; less than nothing where the laid-out one is wider.
     fn spread_gap(&self, axis: Axis, zoom: f64) -> f64 {
         let laid = match axis {
-            Axis::Horizontal if self.layout.grid().is_none() => return 0.0,
             Axis::Horizontal => self.insets.horizontal(),
             Axis::Vertical => self.insets.vertical(),
         };
@@ -958,7 +950,7 @@ impl Scene<'_> {
         self.grid_cells
             .iter()
             .enumerate()
-            .filter(|(i, _)| workspaces.get(*i).is_some_and(|ws| ws.columns().is_empty()))
+            .filter(|(i, _)| workspaces.get(*i).is_some_and(|ws| ws.windows().is_empty()))
             .map(|(i, cell)| {
                 let cell = cell.to_f64();
                 (i, self.zoomed(cell, cell.loc + cell.size.downscale(2.0).to_point(), now))
@@ -999,11 +991,10 @@ impl Scene<'_> {
         (((1.0 - zoom) / (1.0 - self.overview_rest()).max(1e-6)).clamp(0.0, 1.0) * self.camera.presence(now)) as f32
     }
 
-    /// In over the first 10 mm of a workspace move, out over the last; a grid's cells move
-    /// sideways too.
+    /// In over the first 10 mm of a cell move, out over the last.
     fn workspace_move_alpha(&self, motion: &(Motion, Motion)) -> f32 {
         let now = self.frame;
-        let sideways = if self.layout.grid().is_some() { motion.0.value(now).abs() } else { 0.0 };
+        let sideways = motion.0.value(now).abs();
         ((motion.1.value(now).abs().max(sideways) / self.mm(10.0)).min(1.0) * self.camera.presence(now)) as f32
     }
 }

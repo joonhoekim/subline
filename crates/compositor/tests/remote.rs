@@ -16,9 +16,11 @@ fn pointer(c: &Compositor) -> ([f64; 2], Option<String>) {
 
 #[test]
 fn a_remote_pointer_moves_and_clicks_as_a_mouse() {
-    let c = Compositor::start_fixed("1280x800", 0);
+    let c = Compositor::start_rotated("1280x800", 0);
     let w = TestWindow::open(&c.wayland, "test.remote", 0xff3366cc);
     wait_for("the window", || (c.focused_app()? == "test.remote").then_some(()));
+    wait_for("its first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    wait_for("the ribbon", || (c.state().view == subline_ipc::View::Ribbon).then_some(()));
     c.wait_still();
     let mut remote = Remote::connect(&c.wayland, None);
     remote.to((640, 400), (1280, 800));

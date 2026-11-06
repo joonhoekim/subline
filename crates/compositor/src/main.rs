@@ -33,7 +33,6 @@ mod i18n;
 mod home;
 mod icons;
 mod headless;
-mod indicator;
 mod input;
 mod input_pad;
 mod keyboard_focus;

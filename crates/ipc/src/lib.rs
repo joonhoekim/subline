@@ -18,8 +18,7 @@ pub enum Request {
     State,
     Bindings,
     Action(Action),
-    /// Goes to workspace `n`, counted from 1, as `workspace:<n>` bound to a key does. In grid
-    /// mode, to cell `n`.
+    /// Goes to cell `n`, counted from 1, as `workspace:<n>` bound to a key does.
     Workspace(usize),
     /// Shows grid `n`, counted from 1, on the focused display, as `grid:<n>` does.
     Grid(usize),
@@ -641,7 +640,7 @@ pub enum Action {
     FocusColumnRight,
     FocusWorkspaceUp,
     FocusWorkspaceDown,
-    /// The workspace a login opens; in grid mode its cell.
+    /// The cell a login opens.
     FocusDefaultWorkspace,
     CycleColumnWidth,
     WidenColumn,
@@ -668,7 +667,7 @@ pub enum Action {
     PickColor,
     /// The tour, from the first chapter not done; up already, it goes away.
     Tutorial,
-    /// In grid mode the focused tile fills its cell, or goes back into the split.
+    /// The focused tile fills its cell, or goes back into the split.
     MaximizeTile,
     /// The focused window to the grid on the display that way, into its current cell.
     MoveWindowToDisplayLeft,
@@ -700,16 +699,6 @@ pub enum Action {
     ToggleShaders,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ColumnWidth {
-    Third,
-    Half,
-    TwoThirds,
-    FiveSixths,
-    Full,
-}
-
 /// The focused surface's text input, as the shell has it: to tell why the keyboard does or does
 /// not come up for an app, and why the view is or is not lifted over it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -737,11 +726,11 @@ pub struct TextInputState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShellState {
-    /// In grid mode the cells, row by row.
+    /// The cells, row by row.
     pub workspaces: Vec<Workspace>,
-    /// In grid mode, the current cell.
+    /// The current cell.
     pub active_workspace: usize,
-    /// Rows and columns, in grid mode.
+    /// Rows and columns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<[usize; 2]>,
     pub focused_window: Option<u64>,
@@ -1148,11 +1137,11 @@ pub struct GridState {
     pub display: Option<String>,
     /// Its display shows it.
     pub shown: bool,
-    /// Its current workspace, or in grid mode its current cell.
+    /// Its current cell.
     pub active_workspace: usize,
     /// Its windows' ids, cell by cell.
     pub windows: Vec<u64>,
-    /// Rows and columns, in grid mode.
+    /// Rows and columns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<[usize; 2]>,
 }
@@ -1162,7 +1151,7 @@ pub struct DisplayGrid {
     pub output: String,
     /// Counted from 0.
     pub grid: usize,
-    /// The grid's current cell (or workspace).
+    /// The grid's current cell.
     pub cell: usize,
     /// The keyboard is on it.
     pub focused: bool,
@@ -1287,18 +1276,18 @@ pub struct Notification {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum View {
-    /// The windows at work, in whichever mode the grid is: a ribbon of workspaces or cells.
+    /// The windows at work in their cells.
     Ribbon,
     Home,
     Overview,
 }
 
-/// A workspace of the ribbon, or in grid mode a cell.
+/// A grid cell; `columns` are its tiles in order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workspace {
     pub columns: Vec<Column>,
     pub active_column: usize,
-    /// In grid mode, the focused tile fills the cell.
+    /// The focused tile fills the cell.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub maximized: bool,
 }
@@ -1306,8 +1295,7 @@ pub struct Workspace {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Column {
     pub window: Window,
-    pub width: ColumnWidth,
-    /// In grid mode, the window's tile within its cell: x, y, width, height in logical pixels.
+    /// The window's tile within its cell: x, y, width, height in logical pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tile: Option<[i32; 4]>,
     /// It covers its display while its cell shows in the ribbon.
@@ -1327,7 +1315,7 @@ pub struct Window {
 pub enum Event {
     WindowOpened { window: Window },
     WindowClosed { id: u64 },
-    /// `workspace` is the cell in grid mode.
+    /// `workspace` is the cell.
     FocusChanged { workspace: usize, window: Option<u64> },
     SwipeEnded { axis: SwipeAxis, committed: bool },
     EdgeEnded { edge: EdgeKind, outcome: EdgeOutcome },
