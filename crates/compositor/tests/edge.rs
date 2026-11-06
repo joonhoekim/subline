@@ -248,9 +248,16 @@ fn a_click_on_each_of_the_strips_left_does_its_own() {
     click_at(&compositor, 90.0, 16.0);
     assert_eq!(where_now(&compositor), (View::Ribbon, false), "beside the cells nothing");
 
-    compositor.replay_finger(&[(0, 57.0 / 1520.0, 16.0 / 952.0)]);
-    compositor.wait_still();
-    assert_eq!(where_now(&compositor), (View::Home, false), "a tap there still goes home");
+    let tap = |x: f64| {
+        compositor.replay_finger(&[(0, x / 1520.0, 16.0 / 952.0)]);
+        compositor.wait_still();
+    };
+    tap(90.0);
+    assert_eq!(where_now(&compositor), (View::Ribbon, false), "a finger beside the cells does nothing either");
+    tap(57.0);
+    assert_eq!(where_now(&compositor), (View::Overview, false), "a finger on the cells is the click's");
+    tap(26.0);
+    assert_eq!(where_now(&compositor), (View::Home, false), "and on the circle goes home");
 }
 
 #[test]

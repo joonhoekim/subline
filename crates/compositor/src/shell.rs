@@ -34,7 +34,8 @@ impl Default for Shell {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TopZone {
-    Left,
+    /// `x` (logical) picks what of the left a tap is on.
+    Left { x: f64 },
     /// `x` (logical) picks the column whose icon a tap goes to.
     Center { x: f64 },
     Right,
@@ -205,7 +206,7 @@ impl Subline {
         let kind = match self.top_zone {
             Some(TopZone::Center { .. }) => PanelKind::Notifications,
             Some(TopZone::Right) => PanelKind::ControlCenter,
-            Some(TopZone::Left) => {
+            Some(TopZone::Left { .. }) => {
                 if let Some(zoom) = self.left_pull_zoom(progress) {
                     self.desk_mut().camera.drag(zoom, 1.0);
                 }
@@ -248,14 +249,18 @@ impl Subline {
         };
         let tapped_open = outcome == EdgeOutcome::Tap && !matches!(zone, TopZone::Center { .. });
         match (zone, outcome) {
-            (TopZone::Left, EdgeOutcome::Tap) if self.empty_shown() => self.empty_raise(true, 0.0),
-            (TopZone::Left, EdgeOutcome::Tap) => {
-                self.set_view(View::Home);
-                self.empty_raise_at_once();
-            }
-            (TopZone::Left, EdgeOutcome::Overview) => self.set_view(View::Overview),
-            (TopZone::Left, EdgeOutcome::Whole) => self.set_whole(),
-            (TopZone::Left, _) => self.shell_changed(),
+            (TopZone::Left { x }, EdgeOutcome::Tap) => match self.strip_target_at(x) {
+                Some(crate::strip::StripTarget::Home) if self.empty_shown() => self.empty_raise(true, 0.0),
+                Some(crate::strip::StripTarget::Home) => {
+                    self.set_view(View::Home);
+                    self.empty_raise_at_once();
+                }
+                Some(target) => self.strip_open(target),
+                None => self.shell_changed(),
+            },
+            (TopZone::Left { .. }, EdgeOutcome::Overview) => self.set_view(View::Overview),
+            (TopZone::Left { .. }, EdgeOutcome::Whole) => self.set_whole(),
+            (TopZone::Left { .. }, _) => self.shell_changed(),
             (TopZone::Center { x }, EdgeOutcome::Tap) => {
                 // The tap itself may have drawn the panel out a little.
                 if !self.desk().shell.panel.is_open(kind) && self.strip_count_at(x) {

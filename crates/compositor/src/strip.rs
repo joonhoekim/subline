@@ -364,7 +364,7 @@ impl Strip {
         let view = cx.viewport;
         let x = view.loc.x as f64 + along * view.size.w as f64;
         if x < layout.bounds.0 {
-            TopZone::Left
+            TopZone::Left { x }
         } else if x > layout.bounds.1 {
             TopZone::Right
         } else {
@@ -430,7 +430,7 @@ impl Strip {
         }
         let layout = Self::layout_measured(cx, facts, paint);
         let zone = Self::zone_at(cx, &layout, (pos.x - view.loc.x) / view.size.w);
-        if zone == TopZone::Left {
+        if let TopZone::Left { .. } = zone {
             return Some(StripClick::Left(Self::target_at(cx, &layout, pos.x)));
         }
         // A mouse cannot pull the notifications down: a click beside the windows opens them.
@@ -680,7 +680,7 @@ impl Subline {
     /// The circle goes home, the cells to the overview and the grid's number a step further out
     /// to the whole grid; clicking the one whose view is up leaves it. Another grid's number or
     /// cells show that grid here.
-    fn strip_open(&mut self, target: StripTarget) {
+    pub fn strip_open(&mut self, target: StripTarget) {
         let overview = self.desk().shell.view == View::Overview;
         let whole = overview && self.desk().shell.whole;
         match target {
@@ -698,6 +698,15 @@ impl Subline {
     pub fn strip_grids(&self, i: usize) -> (Vec<subline_ipc::StripGrid>, usize) {
         let Some(here) = self.here(i).filter(|_| self.strip_reserve() > 0) else { return Default::default() };
         shown(&left(&here, self.grids.get(here.grid), &self.settings, &self.strip_facts()), here.viewport.loc.x)
+    }
+
+    pub fn strip_target_at(&mut self, x: f64) -> Option<StripTarget> {
+        let here = self.here_at_hand()?;
+        let facts = self.strip_facts();
+        self.parts(&here, |p| {
+            let layout = Strip::layout_measured(&p.cx, &facts, p.paint);
+            Strip::target_at(&p.cx, &layout, x)
+        })
     }
 
     /// Within half a gap.

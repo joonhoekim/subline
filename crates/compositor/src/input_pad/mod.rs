@@ -180,7 +180,7 @@ impl Subline {
                     return true;
                 }
                 let zone = self.with_display_at(pad, |s| s.top_zone_at(x));
-                zone == crate::shell::TopZone::Left
+                matches!(zone, crate::shell::TopZone::Left { .. })
             }
             TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.input_pad.fingers.iter().any(|(s, _)| *s == slot),
             TouchEvent::Frame => !self.input_pad.fingers.is_empty(),

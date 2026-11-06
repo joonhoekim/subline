@@ -226,7 +226,7 @@ impl Subline {
                     if edge == Edge::Top {
                         let zone = self.top_zone_at(along);
                         self.top_zone = Some(zone);
-                        if zone == TopZone::Left {
+                        if let TopZone::Left { .. } = zone {
                             self.recognizer.set_top_stages(TopStages::Zoom { whole: self.whole_stage() });
                             if !self.desk().shell.whole {
                                 self.whole_pan_reset();
@@ -258,7 +258,7 @@ impl Subline {
                     let Some((edge, progress)) = self.edge.take() else { continue };
                     let zoom_velocity = match (edge, self.top_zone) {
                         (Edge::Bottom, _) if self.desk().shell.view == View::Ribbon => carried(|p| Some(self.bottom_drag_camera(p).0), progress, velocity),
-                        (Edge::Top, Some(TopZone::Left)) => carried(|p| self.left_pull_zoom(p), progress, velocity),
+                        (Edge::Top, Some(TopZone::Left { .. })) => carried(|p| self.left_pull_zoom(p), progress, velocity),
                         _ => 0.0,
                     };
                     self.displays.desk_mut().camera.release(zoom_velocity, Instant::now(), self.recognizer.config.spring_omega);
