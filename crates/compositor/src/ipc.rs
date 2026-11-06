@@ -37,18 +37,16 @@ impl IpcServer {
         let dir = subline_ipc::socket_dir();
         // Sockets left by sessions that were killed: the pid in the name is gone.
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let pid = name.strip_prefix("subline.").and_then(|n| n.strip_suffix(".sock")).and_then(|n| n.rsplit('.').next());
-            if let Some(pid) = pid
-                && pid.parse::<u32>().is_ok()
-                && !std::path::Path::new("/proc").join(pid).exists()
+            if let Some(name) = subline_ipc::SocketName::parse(&entry.file_name().to_string_lossy())
+                && !std::path::Path::new("/proc").join(name.pid.to_string()).exists()
             {
                 let _ = std::fs::remove_file(entry.path());
             }
         }
-        let path = dir.join(format!("subline.{wayland_socket}.{}.sock", std::process::id()));
+        let name = subline_ipc::SocketName { wayland: wayland_socket.to_owned(), pid: std::process::id() }.file_name();
+        let path = dir.join(&name);
         // Bound under another name and renamed once listening: whoever sees the name can connect.
-        let bound = dir.join(format!(".subline.{wayland_socket}.{}.sock", std::process::id()));
+        let bound = dir.join(format!(".{name}"));
         let _ = std::fs::remove_file(&bound);
         let listener = UnixListener::bind(&bound)?;
         std::fs::rename(&bound, &path)?;

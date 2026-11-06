@@ -7,7 +7,6 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{BufRead, BufReader, Read, Write},
-    os::unix::net::UnixStream,
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{Arc, Mutex},
@@ -204,13 +203,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
     let socket = match std::env::var_os(subline_ipc::SOCKET_ENV) {
         Some(path) => PathBuf::from(path),
-        None => newest_socket().ok_or("no live subline socket in $XDG_RUNTIME_DIR")?,
+        None => subline_ipc::newest_socket().map_err(|_| "no live subline socket in $XDG_RUNTIME_DIR")?,
     };
-    let name = socket.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    // subline.<wayland display>.<pid>.sock
-    let parts: Vec<&str> = name.split('.').collect();
-    let wayland = parts.get(1).map(|s| s.to_string()).unwrap_or_default();
-    let pid = parts.get(2).and_then(|p| p.parse().ok());
+    let name = subline_ipc::SocketName::parse(&socket.file_name().unwrap_or_default().to_string_lossy());
+    let wayland = name.as_ref().map(|n| n.wayland.clone()).unwrap_or_default();
+    let pid = name.map(|n| n.pid);
     if std::env::var_os("WAYLAND_DISPLAY").is_none_or(|w| w.is_empty()) || std::env::var_os(subline_ipc::SOCKET_ENV).is_none() {
         // Safety: nothing else runs yet.
         unsafe { std::env::set_var("WAYLAND_DISPLAY", &wayland) };
@@ -302,12 +299,7 @@ impl Live {
 
     /// The reply as JSON, to tell a field the compositor sent from one the client defaulted.
     fn raw(&self, request: &Request) -> Result<serde_json::Value, String> {
-        let mut stream = UnixStream::connect(&self.socket).map_err(|e| e.to_string())?;
-        stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
-        writeln!(stream, "{}", serde_json::to_string(request).unwrap()).map_err(|e| e.to_string())?;
-        let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line).map_err(|e| e.to_string())?;
-        serde_json::from_str(&line).map_err(|e| e.to_string())
+        Socket::connect_to(&self.socket).and_then(|mut s| s.send_raw(request)).map_err(|e| format!("ipc: {e}"))
     }
 
     fn state(&self) -> Result<ShellState, String> {
@@ -1526,16 +1518,6 @@ pub fn wait_for_inputs(ready: &Ready, timeout: Duration) {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-}
-
-fn newest_socket() -> Option<PathBuf> {
-    fs::read_dir(subline_ipc::socket_dir())
-        .ok()?
-        .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().starts_with("subline.") && e.file_name().to_string_lossy().ends_with(".sock"))
-        .filter(|e| UnixStream::connect(e.path()).is_ok())
-        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
-        .map(|e| e.path())
 }
 
 fn home() -> PathBuf {
