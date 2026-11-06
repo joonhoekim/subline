@@ -346,7 +346,7 @@ fn the_menu_comes_and_goes_leaving_nothing() {
 fn a_swipe_that_begins_on_the_dock_leaves_it_working() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let _windows = open(&compositor, &["test.a", "test.b", "test.c"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 0 };
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 0, edge_mm: 3.5 };
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
 
