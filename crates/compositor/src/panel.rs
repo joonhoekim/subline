@@ -648,6 +648,18 @@ impl Subline {
         tabs(&self.settings, &self.providers, kind)
     }
 
+    /// The notifications panel's tabs, for IPC: where each is on the display at hand.
+    pub fn panel_tabs_state(&mut self) -> Vec<subline_ipc::ButtonRect> {
+        let Some(here) = self.here_at_hand().filter(|_| self.desk().shell.panel.is_open(PanelKind::Notifications)) else { return Vec::new() };
+        self.with_panel(&here, false, |panel, cx, kit, paint, _| {
+            let pages = tabs(cx.settings, kit.providers, PanelKind::Notifications);
+            let Some(rect) = panel.rect(PanelKind::Notifications, cx, kit, paint).filter(|_| pages.len() > 1) else { return Vec::new() };
+            let origin = cx.viewport.loc;
+            let cells = tabs::tab_cells(Rectangle::new(rect.loc, (rect.size.w, TAB_H).into()), pages.len());
+            pages.iter().zip(cells).map(|(page, r)| subline_ipc::ButtonRect { name: page.name().into(), rect: [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h] }).collect()
+        })
+    }
+
     /// `f` with display `here`'s panel, what its pages read, and the drawing tools.
     pub fn with_panel<T>(&mut self, here: &Here, cc: bool, f: impl FnOnce(&mut Panel, &mut Cx, &mut PageKit, &mut Paint, &mut crate::icons::Icons) -> T) -> T {
         let cc = cc.then(|| self.cc_facts());

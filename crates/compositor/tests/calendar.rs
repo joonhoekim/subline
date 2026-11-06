@@ -12,7 +12,6 @@ use subline_ipc::{Action, Request};
 
 const W: f64 = 952.0;
 const H: f64 = 1520.0;
-const TAB: (f64, f64) = (415.0, 64.0);
 const GRID: (f64, f64) = (240.0, 158.0);
 const CELL: (f64, f64) = (472.0 / 7.0, 44.0);
 /// The grid of October 2026 starts on Sunday the 27th of September.
@@ -42,7 +41,7 @@ fn near(a: [u8; 3], b: [u8; 3]) -> bool {
 fn open(c: &Compositor) {
     c.action(Action::Notifications);
     c.wait_still();
-    c.tap(at(TAB));
+    c.tap_tab("calendar");
     wait_for("the calendar tab", || (c.state().panel_tab == "calendar").then_some(()));
     c.wait_still();
 }

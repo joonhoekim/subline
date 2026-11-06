@@ -335,6 +335,18 @@ impl Compositor {
         self.replay_finger(&[(0, at.0, at.1)]);
     }
 
+    /// Taps the notifications panel's tab `name` ("calendar", "monitor", …), once the open
+    /// panel shows it.
+    pub fn tap_tab(&self, name: &str) {
+        self.tap(self.at_px(self.tab_middle(name)));
+    }
+
+    /// The middle of the open notifications panel's tab `name`, in logical pixels.
+    pub fn tab_middle(&self, name: &str) -> (f64, f64) {
+        let [x, y, w, h] = wait_for(name, || self.state().panel_tabs.into_iter().find(|t| t.name == name)).rect;
+        ((x + w / 2) as f64, (y + h / 2) as f64)
+    }
+
     /// A point in the main display's logical pixels as a touch takes it.
     pub fn at_px(&self, (x, y): (f64, f64)) -> (f64, f64) {
         let o = &self.outputs().outputs[0];

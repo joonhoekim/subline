@@ -327,6 +327,7 @@ impl Subline {
                 };
                 state.tutorial = self.tour_state();
                 state.tray = self.tray_state();
+                state.panel_tabs = self.panel_tabs_state();
                 state.clipboard = self.clipboard_state();
                 Ok(Response::State(state))
             }
@@ -536,6 +537,7 @@ impl Subline {
             grids: self.grids_state(),
             displays: self.displays_state(),
             panel_tab: self.desk().shell.panel.tab.name().to_owned(),
+            panel_tabs: Vec::new(),
             monitor_watchers: self.providers.watching(crate::providers::Consumer::Monitor),
             media_player: self.providers.active_player().map(|p| p.player.clone()),
             calendar_month: self.desk().shell.panel.calendar_month(),

@@ -797,6 +797,10 @@ pub struct ShellState {
     /// "notifications", "calendar", "monitor", "media" or "tray".
     #[serde(default)]
     pub panel_tab: String,
+    /// The notifications panel's tabs while it is open on the focused display, by their names
+    /// as `panel_tab` gives them; none while it has one tab.
+    #[serde(default)]
+    pub panel_tabs: Vec<ButtonRect>,
     /// On how many displays the system tab is in sight (and so the monitor is read).
     #[serde(default)]
     pub monitor_watchers: usize,

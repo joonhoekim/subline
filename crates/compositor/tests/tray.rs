@@ -20,9 +20,6 @@ use zbus::{
 
 const W: f64 = 952.0;
 const H: f64 = 1520.0;
-const TAB_Y: f64 = 64.0;
-/// The tray tab's middle, the last of five.
-const TRAY_TAB: f64 = 224.0 + 8.0 + 97.0 * 4.0 + 48.0;
 
 fn at(x: f64, y: f64) -> (f64, f64) {
     (x / W, y / H)
@@ -253,7 +250,7 @@ fn wait_tray(c: &Compositor, what: &str, f: impl Fn(&TrayState) -> bool) -> Tray
 fn open_tab(c: &Compositor) {
     c.action(Action::Notifications);
     c.wait_still();
-    c.tap(at(TRAY_TAB, TAB_Y));
+    c.tap_tab("tray");
     wait_for("the tray tab", || (c.state().panel_tab == "tray").then_some(()));
     c.wait_still();
 }
@@ -319,9 +316,8 @@ fn status_changes_and_an_owner_leaving() {
     wait_tray(&c, "the passive item", |t| t.items.len() == 1);
     c.action(Action::Notifications);
     c.wait_still();
-    c.tap(at(TRAY_TAB, TAB_Y));
-    c.wait_still();
-    assert_ne!(c.state().panel_tab, "tray", "a passive item alone makes no tab");
+    let tabs: Vec<String> = c.state().panel_tabs.into_iter().map(|t| t.name).collect();
+    assert!(!tabs.is_empty() && !tabs.contains(&"tray".into()), "a passive item alone makes no tab: {tabs:?}");
     c.action(Action::Notifications);
     c.wait_still();
 
@@ -453,9 +449,8 @@ fn the_tab_can_be_turned_off() {
     wait_tray(&c, "the item", |t| t.items.len() == 1);
     c.action(Action::Notifications);
     c.wait_still();
-    c.tap(at(TRAY_TAB, TAB_Y));
-    c.wait_still();
-    assert_ne!(c.state().panel_tab, "tray");
+    let tabs: Vec<String> = c.state().panel_tabs.into_iter().map(|t| t.name).collect();
+    assert!(!tabs.is_empty() && !tabs.contains(&"tray".into()), "{tabs:?}");
 }
 
 #[test]
