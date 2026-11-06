@@ -1886,7 +1886,8 @@ mod tests {
     fn every_key_the_code_reads_is_a_knob() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut unknown = Vec::new();
-        let mut seen = 0;
+        let mut strays = Vec::new();
+        let (mut seen, mut compared) = (0, 0);
         let mut dirs = vec![root.join("compositor/src"), root.join("settings/src")];
         while let Some(dir) = dirs.pop() {
             for entry in std::fs::read_dir(dir).unwrap() {
@@ -1908,15 +1909,58 @@ mod tests {
                             continue;
                         }
                         seen += 1;
-                        if Knob::get(key).is_none() {
+                        let Some(knob) = Knob::get(key) else {
                             unknown.push(format!("{}: {key}", path.display()));
+                            continue;
+                        };
+                        if call != ".choice(\"" {
+                            continue;
+                        }
+                        let Kind::Choice(values) = knob.kind else {
+                            unknown.push(format!("{}: {key} is not a choice", path.display()));
+                            continue;
+                        };
+                        let mut check = |lit: &str| {
+                            compared += 1;
+                            if !values.contains(&lit) {
+                                strays.push(format!("{}: {key} {lit:?}", path.display()));
+                            }
+                        };
+                        let after = rest[key.len() + 2..].trim_start();
+                        if let Some(cmp) = after.strip_prefix("== \"").or_else(|| after.strip_prefix("!= \"")) {
+                            check(&cmp[..cmp.find('"').unwrap()]);
+                            continue;
+                        }
+                        // `match s.choice("k") {` or `match (s.choice("k"), x) {`: the string arms.
+                        let line = &text[text[..at].rfind('\n').map_or(0, |n| n + 1)..at];
+                        let Some(scrutinee) = line.rfind("match ").map(|m| line[m + 6..].trim_start_matches('(')) else { continue };
+                        if !scrutinee.chars().all(|c| c.is_alphanumeric() || "._".contains(c)) {
+                            continue;
+                        }
+                        let open = after.find('{').unwrap();
+                        let mut depth = 1;
+                        for arm in after[open + 1..].lines().skip(1) {
+                            if depth == 1 {
+                                let mut pat = arm.trim_start().trim_start_matches('(');
+                                while let Some(lit) = pat.strip_prefix('"') {
+                                    let end = lit.find('"').unwrap();
+                                    check(&lit[..end]);
+                                    pat = lit[end + 1..].trim_start().strip_prefix('|').unwrap_or("").trim_start();
+                                }
+                            }
+                            depth += arm.matches('{').count() as i32 - arm.matches('}').count() as i32;
+                            if depth <= 0 {
+                                break;
+                            }
                         }
                     }
                 }
             }
         }
         assert!(seen > 50, "the scan found the calls ({seen})");
+        assert!(compared > 40, "the scan found the compared values ({compared})");
         assert!(unknown.is_empty(), "not in KNOBS: {unknown:?}");
+        assert!(strays.is_empty(), "not among the knob's choices: {strays:?}");
     }
 
     use super::*;
