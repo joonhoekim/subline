@@ -101,10 +101,20 @@ pub enum Ask {
     Draw,
 }
 
-/// A window like a browser's picture in picture: a title from the start, the app's size limits,
-/// and a press on it (a finger or the left button) asking to move the window.
+/// How a test window differs from a plain one. For a window like a browser's picture in
+/// picture: a title from the start, the app's size limits, and a press on it (a finger or the
+/// left button) asking to move the window.
 #[derive(Clone, Default)]
-pub struct Pip {
+pub struct Spec {
+    /// Like weston-terminal: the buffer extends this far (px) beyond the window geometry on every
+    /// side and the default input region covers all of it.
+    pub shadow: i32,
+    /// It takes text input (text-input-v3).
+    pub typing: bool,
+    /// Once it is up, a dialog of its own (set_parent) drawn at this size until told one.
+    pub dialog: Option<(u32, u32)>,
+    /// Asks to hear when each of its buffers is shown.
+    pub feedback: bool,
     pub title: Option<String>,
     pub min: Option<(i32, i32)>,
     pub max: Option<(i32, i32)>,
@@ -144,13 +154,34 @@ pub struct TestWindow {
 
 impl TestWindow {
     pub fn open(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::open_with_shadow(wayland_socket, app_id, color, 0)
+        Self::open_spec(wayland_socket, app_id, color, Spec::default())
     }
 
-    /// Like weston-terminal: the buffer extends `shadow` px beyond the window geometry on every
-    /// side and the default input region covers all of it.
-    pub fn open_with_shadow(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32) -> Self {
-        Self::spawn(wayland_socket, app_id, color, shadow, false)
+    pub fn open_typing(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
+        Self::open_spec(wayland_socket, app_id, color, Spec { typing: true, ..Spec::default() })
+    }
+
+    /// A window and, once it is up, a 300x200 dialog of its own.
+    pub fn open_with_dialog(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
+        Self::open_spec(wayland_socket, app_id, color, Spec { dialog: Some((300, 200)), ..Spec::default() })
+    }
+
+    /// A window that, like a video player, asks for the next frame each time it hears of one and
+    /// commits again with nothing new.
+    pub fn open_framed(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
+        Self::open_spec(wayland_socket, app_id, color, Spec { framed: true, ..Spec::default() })
+    }
+
+    pub fn open_spec(wayland_socket: &Path, app_id: &str, color: u32, spec: Spec) -> Self {
+        let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
+        let logs = Logs::default();
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread = {
+            let (app_id, logs, stop) = (app_id.to_owned(), logs.clone(), stop.clone());
+            std::thread::spawn(move || run(stream, &app_id, color, spec, logs, stop))
+        };
+        let Logs { configured, ask, drawn_width, drawn, closed, touch, text, frames, suspended, presented, pointer } = logs;
+        Self { configured, ask, drawn_width, drawn, closed, touch, text, frames, suspended, presented, pointer, stop, thread: Some(thread) }
     }
 
     pub fn ask(&self, ask: Ask) {
@@ -180,68 +211,22 @@ impl TestWindow {
         super::wait_for("the last configure drawn", || (self.drawn() == self.configured()).then_some(()));
     }
 
-    pub fn open_typing(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::spawn(wayland_socket, app_id, color, 0, true)
-    }
+}
 
-    /// A window and, once it is up, a 300x200 dialog of its own (set_parent).
-    pub fn open_with_dialog(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, 0, false, Some((300, 200)), false, false)
-    }
-
-    /// The same with a dialog drawn at `size` until told one.
-    pub fn open_with_dialog_of(wayland_socket: &Path, app_id: &str, color: u32, size: (u32, u32)) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, 0, false, Some(size), false, false)
-    }
-
-    /// A window that, like a video player, asks for the next frame each time it hears of one and
-    /// commits again with nothing new.
-    pub fn open_framed(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, 0, false, None, true, false)
-    }
-
-    /// A window that asks to hear when each of its buffers is shown.
-    pub fn open_with_feedback(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, 0, false, None, false, true)
-    }
-
-    /// A window set up as `pip` says, drawn at the size it chooses until told one.
-    pub fn open_pip(wayland_socket: &Path, app_id: &str, color: u32, pip: Pip) -> Self {
-        Self::spawn_with(wayland_socket, app_id, color, 0, false, None, false, false, pip)
-    }
-
-    fn spawn(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, shadow, typing, None, false, false)
-    }
-
-    fn spawn_full(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: Option<(u32, u32)>, framed: bool, feedback: bool) -> Self {
-        Self::spawn_with(wayland_socket, app_id, color, shadow, typing, dialog, framed, feedback, Pip::default())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn spawn_with(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: Option<(u32, u32)>, framed: bool, feedback: bool, pip: Pip) -> Self {
-        let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
-        let drawn_width = Arc::new(AtomicU32::new(0));
-        let touch = Arc::new(TouchLog::default());
-        let text = Arc::new(TextLog::default());
-        let stop = Arc::new(AtomicBool::new(false));
-        let closed = Arc::new(AtomicBool::new(false));
-        let frames = Arc::new(AtomicU32::new(0));
-        let suspended = Arc::new(AtomicBool::new(false));
-        let presented = Arc::new(AtomicU32::new(0));
-        let pointer = Arc::new(PointerLog::default());
-        let configured = Arc::new(std::sync::Mutex::new((0, 0, false)));
-        let drawn = Arc::new(std::sync::Mutex::new((0, 0, false)));
-        let ask: Arc<std::sync::Mutex<Option<Ask>>> = Arc::default();
-        let (app_id, width, log, text2, stop2, closed2, pointer2) =
-            (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone(), pointer.clone());
-        let (configured2, ask2, drawn2) = (configured.clone(), ask.clone(), drawn.clone());
-        let heard = (framed || pip.framed).then(|| frames.clone());
-        let suspended2 = suspended.clone();
-        let shown = feedback.then(|| presented.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, pointer2, configured2, ask2, drawn2, pip, suspended2));
-        Self { configured, ask, drawn_width, drawn, closed, touch, text, frames, suspended, presented, pointer, stop, thread: Some(thread) }
-    }
+/// What the window's thread tells the test, shared with it.
+#[derive(Clone, Default)]
+struct Logs {
+    configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
+    ask: Arc<std::sync::Mutex<Option<Ask>>>,
+    drawn_width: Arc<AtomicU32>,
+    drawn: Arc<std::sync::Mutex<(u32, u32, bool)>>,
+    closed: Arc<AtomicBool>,
+    touch: Arc<TouchLog>,
+    text: Arc<TextLog>,
+    frames: Arc<AtomicU32>,
+    suspended: Arc<AtomicBool>,
+    presented: Arc<AtomicU32>,
+    pointer: Arc<PointerLog>,
 }
 
 impl Drop for TestWindow {
@@ -293,28 +278,11 @@ struct State {
     held: Option<Option<(u32, u32)>>,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run(
-    stream: UnixStream,
-    app_id: &str,
-    color: u32,
-    shadow: i32,
-    typing: bool,
-    dialog: Option<(u32, u32)>,
-    frames: Option<Arc<AtomicU32>>,
-    presented: Option<Arc<AtomicU32>>,
-    drawn_width: Arc<AtomicU32>,
-    touch: Arc<TouchLog>,
-    text: Arc<TextLog>,
-    stop: Arc<AtomicBool>,
-    closed: Arc<AtomicBool>,
-    pointer: Arc<PointerLog>,
-    configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
-    ask: Arc<std::sync::Mutex<Option<Ask>>>,
-    drawn: Arc<std::sync::Mutex<(u32, u32, bool)>>,
-    pip: Pip,
-    suspended: Arc<AtomicBool>,
-) {
+fn run(stream: UnixStream, app_id: &str, color: u32, spec: Spec, logs: Logs, stop: Arc<AtomicBool>) {
+    let Spec { shadow, typing, dialog, feedback, .. } = spec;
+    let Logs { configured, ask, drawn_width, drawn, closed, touch, text, frames, suspended, presented, pointer } = logs;
+    let frames = spec.framed.then_some(frames);
+    let presented = feedback.then_some(presented);
     let conn = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
     let qh = queue.handle();
@@ -323,16 +291,16 @@ fn run(
     let shm = Shm::bind(&globals, &qh).unwrap();
     let window = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
     window.set_app_id(app_id);
-    if let Some(title) = &pip.title {
+    if let Some(title) = &spec.title {
         window.set_title(title.clone());
     }
-    if let Some(min) = pip.min {
+    if let Some(min) = spec.min {
         window.set_min_size(Some((min.0 as u32, min.1 as u32)));
     }
-    if let Some(max) = pip.max {
+    if let Some(max) = spec.max {
         window.set_max_size(Some((max.0 as u32, max.1 as u32)));
     }
-    if pip.maximized {
+    if spec.maximized {
         window.set_maximized();
     }
     window.commit();
@@ -372,10 +340,10 @@ fn run(
         suspended,
         presentation: None,
         configured,
-        moves: pip.moves,
-        striped: pip.striped,
-        natural: if pip.min.is_some() { (480, 270) } else { (256, 256) },
-        min: pip.min.map_or((0, 0), |(w, h)| (w as u32, h as u32)),
+        moves: spec.moves,
+        striped: spec.striped,
+        natural: if spec.min.is_some() { (480, 270) } else { (256, 256) },
+        min: spec.min.map_or((0, 0), |(w, h)| (w as u32, h as u32)),
         held: None,
     };
     if let Some(presented) = presented {

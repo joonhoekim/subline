@@ -69,7 +69,7 @@ fn a_screenshot_is_taken_of_the_display_with_the_keyboard() {
 #[test]
 fn a_window_hears_when_its_buffer_was_shown() {
     let compositor = Compositor::start("1520x952");
-    let window = TestWindow::open_with_feedback(&compositor.wayland, "test.shown", 0xff808080);
+    let window = TestWindow::open_spec(&compositor.wayland, "test.shown", 0xff808080, common::client::Spec { feedback: true, ..Default::default() });
     wait_for("presented", || (window.presented.load(Ordering::Relaxed) > 0).then_some(()));
 }
 

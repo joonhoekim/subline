@@ -140,7 +140,7 @@ fn moving_a_window_trades_tiles_then_crosses_into_the_next_cell() {
 fn a_shadow_in_the_next_cell_stays_out_of_the_view() {
     let compositor = Compositor::start("1520x952");
     let _a = compositor.open("test.a", RED.0);
-    let b = TestWindow::open_with_shadow(&compositor.wayland, "test.b", BLUE.0, 12);
+    let b = TestWindow::open_spec(&compositor.wayland, "test.b", BLUE.0, common::client::Spec { shadow: 12, ..Default::default() });
     wait_for("b", || (compositor.focused_app()? == "test.b").then_some(()));
     compositor.action(Action::MoveColumnRight);
     assert_eq!(apps(&compositor, 5), ["test.b"]);

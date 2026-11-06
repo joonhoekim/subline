@@ -36,7 +36,7 @@ fn a_dialog_sits_over_its_parent_not_beside_it() {
 #[test]
 fn a_dialog_bigger_than_the_screen_is_told_to_fit() {
     let compositor = Compositor::start("800x1280");
-    let w = TestWindow::open_with_dialog_of(&compositor.wayland, "test.parent", 0xff303030, (1000, 1600));
+    let w = TestWindow::open_spec(&compositor.wayland, "test.parent", 0xff303030, common::client::Spec { dialog: Some((1000, 1600)), ..Default::default() });
     wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
     // Told to fit, the dialog's red edge is on the screen's sides and bottom.

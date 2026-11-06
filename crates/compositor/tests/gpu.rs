@@ -537,7 +537,7 @@ fn edges(shot: &Shot) -> f64 {
 #[test]
 fn a_window_drawn_smaller_keeps_its_edges() {
     let Some(compositor) = Compositor::new("1280x800").gpu() else { return };
-    let _window = TestWindow::open_pip(&compositor.wayland, "test.a", 0xff40ff40, common::client::Pip { striped: true, ..Default::default() });
+    let _window = TestWindow::open_spec(&compositor.wayland, "test.a", 0xff40ff40, common::client::Spec { striped: true, ..Default::default() });
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
     wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
     compositor.action(Action::Overview);

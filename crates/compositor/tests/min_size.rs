@@ -2,7 +2,7 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use common::{Compositor, client::{Pip, TestWindow}, wait_for};
+use common::{Compositor, client::{Spec, TestWindow}, wait_for};
 use subline_ipc::{Action, View};
 
 const BIG: (u32, [u8; 3]) = (0xff0000ff, [0, 0, 255]);
@@ -17,7 +17,7 @@ fn a_window_too_big_for_its_tile_is_cut_to_it() {
     let c = Compositor::start("1520x952");
     let small = TestWindow::open(&c.wayland, "test.small", SMALL);
     wait_for("small", || (c.focused_app()? == "test.small").then_some(()));
-    let big = TestWindow::open_pip(&c.wayland, "test.big", BIG.0, Pip { min: Some((1400, 300)), ..Default::default() });
+    let big = TestWindow::open_spec(&c.wayland, "test.big", BIG.0, Spec { min: Some((1400, 300)), ..Default::default() });
     wait_for("big", || (c.focused_app()? == "test.big").then_some(()));
     c.wait_still();
     small.caught_up();

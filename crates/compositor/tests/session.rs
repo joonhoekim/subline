@@ -156,8 +156,8 @@ fn a_window_asking_to_be_maximized_comes_back_to_its_cell_on_the_other_display()
 
     let mut windows = Vec::new();
     for app in ["code", "files", "web"] {
-        let pip = common::client::Pip { maximized: app == "files", ..Default::default() };
-        let w = TestWindow::open_pip(&compositor.wayland, &format!("test.{app}"), 0xff303030, pip);
+        let pip = common::client::Spec { maximized: app == "files", ..Default::default() };
+        let w = TestWindow::open_spec(&compositor.wayland, &format!("test.{app}"), 0xff303030, pip);
         wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
         windows.push(w);
     }
@@ -191,8 +191,8 @@ fn an_editors_windows_go_back_to_their_folders_cells() {
 
     let mut windows = Vec::new();
     for _ in folders {
-        let pip = common::client::Pip { title: Some("Code".into()), ..Default::default() };
-        let w = TestWindow::open_pip(&compositor.wayland, "test.code", 0xff303030, pip);
+        let pip = common::client::Spec { title: Some("Code".into()), ..Default::default() };
+        let w = TestWindow::open_spec(&compositor.wayland, "test.code", 0xff303030, pip);
         wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
         windows.push(w);
     }
