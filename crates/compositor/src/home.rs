@@ -1343,7 +1343,7 @@ impl Subline {
         let all: Vec<Window> = self.grids.windows().filter(|w| crate::state::parent_of(w).is_none()).cloned().collect();
         crate::switcher::by_recent(self.switcher.recent(), &all)
             .into_iter()
-            .find(|w| crate::ipc::ipc_window(w).app_id.is_some_and(|id| self.home.find(&id) == Some(index)))
+            .find(|w| crate::state::window_app_id(w).is_some_and(|id| self.home.find(&id) == Some(index)))
     }
 
     /// Home on display `here`.

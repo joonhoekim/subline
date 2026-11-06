@@ -792,6 +792,20 @@ pub fn window_id(window: &Window) -> u64 {
         .0
 }
 
+/// The app id the window's client gave, if it gave one.
+pub fn window_app_id(window: &Window) -> Option<String> {
+    toplevel_data(window, |data| data.app_id.clone())
+}
+
+pub fn window_title(window: &Window) -> Option<String> {
+    toplevel_data(window, |data| data.title.clone())
+}
+
+fn toplevel_data<T>(window: &Window, f: impl FnOnce(&smithay::wayland::shell::xdg::XdgToplevelSurfaceRoleAttributes) -> T) -> T {
+    let toplevel = window.toplevel().expect("windows here are xdg toplevels");
+    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| f(&states.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>().expect("a toplevel's role data").lock().unwrap()))
+}
+
 fn place(rect: Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {
     let rect = rect.to_smithay();
     Rectangle::new(at + rect.loc, rect.size)

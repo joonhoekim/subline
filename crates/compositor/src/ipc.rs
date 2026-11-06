@@ -11,7 +11,6 @@ use std::{
 use smithay::{
     desktop::Window,
     reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
-    wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
 };
 use subline_ipc::{Action, Event, PerfCommand, Reply, Request, Response, SCHEMA_VERSION};
 
@@ -590,11 +589,7 @@ impl Subline {
 }
 
 pub fn ipc_window(window: &Window) -> subline_ipc::Window {
-    let (app_id, title) = with_states(window.toplevel().unwrap().wl_surface(), |states| {
-        let data = states.data_map.get::<XdgToplevelSurfaceData>().unwrap().lock().unwrap();
-        (data.app_id.clone(), data.title.clone())
-    });
-    subline_ipc::Window { id: window_id(window), app_id, title }
+    subline_ipc::Window { id: window_id(window), app_id: crate::state::window_app_id(window), title: crate::state::window_title(window) }
 }
 
 #[cfg(test)]

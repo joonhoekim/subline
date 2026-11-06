@@ -24,7 +24,7 @@ impl Subline {
         if surface.is_some() && self.keyboard().current_focus() == surface {
             return;
         }
-        tracing::info!(app = ipc_window(&window).app_id, "attention");
+        tracing::info!(app = crate::state::window_app_id(&window), "attention");
         self.attention.retain(|w| *w != window);
         self.attention.insert(0, window);
         self.request_redraw();

@@ -249,7 +249,7 @@ impl Subline {
                 self.perform_bound(crate::action::Bound::Action(action));
             }
             FoundKind::Window(id) => {
-                let window = self.grids.windows().find(|w| crate::ipc::ipc_window(w).id == *id).cloned();
+                let window = self.grids.windows().find(|w| crate::state::window_id(w) == *id).cloned();
                 if let Some(window) = window {
                     self.go_to_window(&window);
                 }

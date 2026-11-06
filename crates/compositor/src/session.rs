@@ -10,7 +10,7 @@ use std::{
 use smithay::{desktop::Window, reexports::calloop::timer::{TimeoutAction, Timer}};
 use subline_layout::session::{RESTORE_WAIT, Ready, SAVE_DELAY, Saved, SavedDisplay};
 
-use crate::{desktop, ipc::ipc_window, state::Subline};
+use crate::{desktop, state::Subline};
 
 pub type Session = subline_layout::session::Session<Window>;
 
@@ -109,7 +109,7 @@ impl Subline {
         if window.toplevel().is_some_and(|t| t.parent().is_some()) {
             return;
         }
-        let Some(app_id) = ipc_window(window).app_id else { return };
+        let Some(app_id) = crate::state::window_app_id(window) else { return };
         let stay = self.settings.choice("workspaces.start") == "default";
         if self.session.wait_to_start(&app_id) {
             let wait = Duration::from_secs_f64(self.settings.number("session.reopen_wait"));
@@ -125,7 +125,7 @@ impl Subline {
             Ready::Placed(grid) => {
                 tracing::info!(app_id, grid, "restore: back");
                 self.grid_shown_changed(grid);
-                self.session.retitled(&mut self.grids, window, |w| ipc_window(w).title);
+                self.session.retitled(&mut self.grids, window, |w| crate::state::window_title(w));
             }
             Ready::None => {}
         }
@@ -134,8 +134,8 @@ impl Subline {
 
     /// A window back from the last session has its own title now and may trade places.
     pub fn session_retitled(&mut self, window: &Window) {
-        if self.session.retitled(&mut self.grids, window, |w| ipc_window(w).title) {
-            tracing::info!(app_id = ipc_window(window).app_id, "restore: by its title");
+        if self.session.retitled(&mut self.grids, window, |w| crate::state::window_title(w)) {
+            tracing::info!(app_id = crate::state::window_app_id(window), "restore: by its title");
             self.relayout();
             self.session_changed();
         }
@@ -146,7 +146,7 @@ impl Subline {
             return;
         }
         let shown = (0..self.displays.list.len()).map(|i| (crate::displays::display_key(&self.displays.list[i].output), self.grid_of_display(i)));
-        let saved = self.session.capture(&self.grids, |w| ipc_window(w).app_id, |w| ipc_window(w).title, shown);
+        let saved = self.session.capture(&self.grids, |w| crate::state::window_app_id(w), |w| crate::state::window_title(w), shown);
         if !self.session.changed(saved) {
             return;
         }

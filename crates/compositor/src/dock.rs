@@ -26,7 +26,6 @@ use crate::{
     displays::Desk,
     draw::{self, Initial, MENU_GAP, MENU_PAD, MENU_W, app_tile_color},
     home::Home,
-    ipc::ipc_window,
     motion::{Motion, Reveal, Scroller, Slide},
     overview::Scene,
     render::ShellElement,
@@ -283,7 +282,7 @@ impl Dock {
         }
         let active = scene.layout.active_window().cloned();
         for window in kit.windows.clone() {
-            let app_id = ipc_window(&window).app_id.unwrap_or_default();
+            let app_id = crate::state::window_app_id(&window).unwrap_or_default();
             let (app, key) = dock_key(kit.home, &app_id);
             let focused = active.as_ref() == Some(&window);
             match items.iter_mut().find(|i| i.same(app, &key)) {

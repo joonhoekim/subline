@@ -15,7 +15,6 @@ use subline_ipc::{Action, View};
 
 use crate::{theme::FONT_SMALL, look::pal};
 use crate::{
-    ipc::ipc_window,
     render::ShellElement,
     layout::Layout,
     panel::PanelKind,
@@ -442,7 +441,7 @@ impl Strip {
         let mut elements = Vec::new();
         let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
         for icon in &layout.icons {
-            let app_id = ipc_window(&icon.window).app_id;
+            let app_id = crate::state::window_app_id(&icon.window);
             let px = (ICON as f64 * scale).round() as u32;
             match app_id.as_deref().and_then(|id| icons.get(id, px).ready()) {
                 Some(i) => elements.extend(i.shell(renderer, icon.rect, scale, 1.0)),

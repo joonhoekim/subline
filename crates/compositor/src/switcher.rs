@@ -305,7 +305,7 @@ impl Subline {
         let picked = self.switcher.close(Instant::now(), self.recognizer.config.spring_omega);
         self.request_redraw();
         if let Some(window) = picked.filter(|w| w.alive()) {
-            tracing::debug!(app = ?crate::ipc::ipc_window(&window).app_id, "switch to");
+            tracing::debug!(app = ?crate::state::window_app_id(&window), "switch to");
             self.go_to_window(&window);
         }
     }

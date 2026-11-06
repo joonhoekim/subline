@@ -389,7 +389,7 @@ impl Subline {
                 let g = crate::state::tile_geometry(&self.space, w)?.intersection(view)?;
                 let (x, top) = across(g.loc.to_f64(), view);
                 let (w_, h) = (g.size.w as f32 / view.size.w.max(1) as f32, g.size.h as f32 / view.size.h.max(1) as f32);
-                let mark = self.settings.shader_mark(crate::ipc::ipc_window(w).app_id.as_deref().unwrap_or_default()) as f32;
+                let mark = self.settings.shader_mark(crate::state::window_app_id(w).as_deref().unwrap_or_default()) as f32;
                 Some(([x, top - h, w_, h], mark, focus == Some(w)))
             })
             .take(TILES)

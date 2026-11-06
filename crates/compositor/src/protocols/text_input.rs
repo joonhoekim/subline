@@ -244,7 +244,7 @@ impl Subline {
     pub fn text_input_state(&self) -> Option<subline_ipc::TextInputState> {
         let (inputs, enabled) = self.text_inputs.report()?;
         let focus = self.text_inputs.focus()?;
-        let app_id = self.window_for_surface(focus).and_then(|w| crate::ipc::ipc_window(&w).app_id);
+        let app_id = self.window_for_surface(focus).and_then(|w| crate::state::window_app_id(&w));
         let (cursor, content) = enabled.unwrap_or_default();
         let (hints, purpose) = match content {
             Some((hint, purpose)) => (hint.iter_names().map(|(n, _)| n.to_lowercase()).collect(), Some(format!("{purpose:?}").to_lowercase())),

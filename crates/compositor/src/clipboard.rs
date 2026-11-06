@@ -143,7 +143,7 @@ impl Subline {
         let hint = mimes.iter().any(|m| m == SECRET_HINT);
         // Only a window's own data device needs the keyboard; data-control tools have no window.
         let window = format!("{source:?}").contains("DataDevice(");
-        let app = window.then(|| self.window_focus.as_ref().and_then(|s| self.window_for_surface(s))).flatten().and_then(|w| crate::ipc::ipc_window(&w).app_id).filter(|a| !a.is_empty());
+        let app = window.then(|| self.window_focus.as_ref().and_then(|s| self.window_for_surface(s))).flatten().and_then(|w| crate::state::window_app_id(&w)).filter(|a| !a.is_empty());
         if app.as_deref().is_some_and(|a| self.clipboard_ignored(a)) {
             return;
         }

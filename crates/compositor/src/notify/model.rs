@@ -10,7 +10,7 @@ use smithay::{
     utils::{Logical, Point},
 };
 
-use crate::{ipc::ipc_window, motion::{Reveal, Scroller, Slide}, panel::{PageId, PanelKind}, state::Subline, surfaces::Memo};
+use crate::{motion::{Reveal, Scroller, Slide}, panel::{PageId, PanelKind}, state::Subline, surfaces::Memo};
 use super::*;
 
 pub(super) const REVEAL_SETTLED: f64 = 0.002;
@@ -398,7 +398,7 @@ impl Subline {
             }
             (None, None) => {
                 let names: Vec<String> = [note.desktop.as_deref(), Some(note.app.as_str())].into_iter().flatten().map(str::to_lowercase).collect();
-                let named = |w: &&Window| ipc_window(w).app_id.map(|a| a.to_lowercase()).is_some_and(|a| names.iter().any(|n| *n == a || a.rsplit('.').next() == Some(n)));
+                let named = |w: &&Window| crate::state::window_app_id(w).map(|a| a.to_lowercase()).is_some_and(|a| names.iter().any(|n| *n == a || a.rsplit('.').next() == Some(n)));
                 let pid = note.pid.filter(|_| self.settings.flag("notifications.find_by_pid"));
                 let sent = |w: &&Window| pid.is_some() && self.window_pid(w) == pid;
                 let window = self.all_windows().find(sent).or_else(|| self.all_windows().find(named));
