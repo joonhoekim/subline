@@ -303,7 +303,7 @@ pub static PAGES: &[Page] = &[
         icon: "view-grid-symbolic",
         words: || tr!("page-workspaces-words"),
         groups: &[
-            Group { title: String::new, keys: &["workspaces.mode", "workspaces.count", "workspaces.columns", "workspaces.default"] },
+            Group { title: String::new, keys: &["workspaces.count", "workspaces.columns"] },
             Group { title: || tr!("display-empty"), keys: &["empty.follow_physical", "empty.content"] },
             Group { title: || tr!("workspaces-login"), keys: &["workspaces.start", "session.restore", "session.reopen_wait"] },
             Group { title: || tr!("workspaces-moves"), keys: &["moves.map", "moves.map_ms", "moves.grid_fade", "moves.carry", "moves.easing", "moves.duration_ms", "moves.curve", "moves.zoom"] },

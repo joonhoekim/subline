@@ -6,7 +6,7 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 use adw::prelude::*;
 use gtk::glib;
-use subline_config::{Kind, Knob, Settings, Unit, Value};
+use subline_config::{Kind, Knob, Unit, Value};
 use subline_i18n::tr;
 
 use crate::{
@@ -51,9 +51,6 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("keyboard.show", "manual") => tr!("choice-osk-show-manual"),
         ("keyboard.style_portrait" | "keyboard.style_landscape", "mobile") => tr!("choice-osk-mobile"),
         ("keyboard.style_portrait" | "keyboard.style_landscape", "full") => tr!("choice-osk-full"),
-        ("workspaces.mode", "grid") => tr!("choice-mode-grid"),
-        ("workspaces.mode", "fixed") => tr!("choice-mode-fixed"),
-        ("workspaces.mode", "dynamic") => tr!("choice-mode-dynamic"),
         ("pen.button" | "pen.button2", "right") => tr!("choice-pen-right"),
         ("pen.button" | "pen.button2", "middle") => tr!("choice-pen-middle"),
         ("pen.button" | "pen.button2", "none") => tr!("choice-pen-none"),
@@ -392,7 +389,7 @@ pub fn touch_spin(spin: &gtk::SpinButton) {
 
 /// The control at the end of a knob's row, of the knob's kind.
 enum Control {
-    Number { spin: gtk::SpinButton, scale: f64, min: f64 },
+    Number { spin: gtk::SpinButton, scale: f64 },
     Bool(gtk::Switch),
     Choice { drop: gtk::DropDown, choices: &'static [&'static str] },
     Color(gtk::ColorDialogButton),
@@ -433,7 +430,7 @@ impl Control {
                     let number: String = text.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-').collect();
                     Some(number.parse::<f64>().map_err(|_| ()))
                 });
-                Control::Number { spin, scale: s.scale, min }
+                Control::Number { spin, scale: s.scale }
             }
             Kind::Bool => Control::Bool(gtk::Switch::new()),
             Kind::Choice(choices) => {
@@ -553,17 +550,13 @@ impl Control {
         }
     }
 
-    /// Settings other than the knob's own that change the control.
-    fn follow(&self, knob: &Knob, settings: &Settings) {
-        if let Control::Number { spin, min, .. } = self
-            && let Some((range, step, snap)) = rules::steps(knob, *min, settings)
+    /// A number field keeps to the knob's steps, where it has some.
+    fn keep_steps(&self, knob: &Knob) {
+        if let Control::Number { spin, .. } = self
+            && let Some(step) = rules::steps(knob)
         {
-            if let Some((low, high)) = range {
-                spin.set_range(low, high);
-            } else {
-                spin.set_increments(step, step);
-                spin.set_snap_to_ticks(snap);
-            }
+            spin.set_increments(step, step);
+            spin.set_snap_to_ticks(true);
         }
     }
 }
@@ -576,6 +569,7 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     let reset = reset_button(knob);
     row.add_suffix(&reset);
     let control = Rc::new(Control::new(knob));
+    control.keep_steps(knob);
     let widget = control.widget();
     widget.set_valign(gtk::Align::Center);
     row.add_suffix(&widget);
@@ -616,7 +610,6 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
         if let Some(visible) = look.visible {
             row2.set_visible(visible);
         }
-        control.follow(knob, settings);
         let value = settings.value(knob.key).unwrap_or(knob.default);
         asked.set(asked.get() + 1);
         match worked_out(knob.key) {
@@ -682,7 +675,6 @@ mod tests {
         let k = |key| Knob::get(key).unwrap();
         subline_i18n::with_lang(subline_i18n::Lang::En, || {
             assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "On");
-            assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "Grid");
             assert_eq!(value_text(k("panel.system_style"), Value::Choice("dots")), "Dot matrix");
         });
     }
@@ -696,14 +688,13 @@ mod tests {
         assert_eq!(value_text(k("display.rotation_animation"), Value::Choice("turn")), "함께 돌기");
         assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
         assert_eq!(value_text(k("workspaces.count"), Value::Number(3.0)), "3개");
-        assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "기본 워크스페이스");
-        assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "격자");
+        assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "가운데 칸");
         assert_eq!(value_text(k("focus.dim_strength"), Value::Number(0.15)), "15%");
         assert_eq!(value_text(k("focus.border_custom"), Value::Color([0x35, 0x84, 0xe4])), "#3584e4");
         assert_eq!(value_text(k("panel.system_style"), Value::Choice("graphs")), "그래프");
         assert_eq!(lock_style_label("e"), "E · 점");
         assert_eq!(lock_style_label("mine"), "mine (사용자 스타일)");
-        for key in ["workspaces.mode", "workspaces.start", "background.fit", "empty.content", "appearance.accent", "appearance.language", "focus.border_color", "panel.system_style", "pen.button"] {
+        for key in ["workspaces.start", "background.fit", "empty.content", "appearance.accent", "appearance.language", "focus.border_color", "panel.system_style", "pen.button"] {
             let Kind::Choice(choices) = k(key).kind else { panic!() };
             for c in choices {
                 assert_ne!(choice_label(key, c), *c, "{key} {c} has words");

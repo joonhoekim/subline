@@ -1,5 +1,5 @@
-//! How the workspaces are laid out, their names in the overview's list, what an empty one shows
-//! and what happens at login.
+//! The grid's size, its cells' names in the overview's list, what an empty one shows and what
+//! happens at login.
 
 use std::{
     cell::{Cell, RefCell},
@@ -21,11 +21,6 @@ const NAMES: usize = 81;
 /// Grids are numbered 1 to 9, and each can have its cells' names whether it exists now or not.
 const GRIDS: usize = 9;
 
-/// Grid `g`'s (counted from 0) rows and columns, in grid mode.
-fn grid_of(settings: &Settings, g: usize) -> Option<(usize, usize)> {
-    (settings.choice("workspaces.mode") == "grid").then(|| settings.grid_size(g))
-}
-
 /// The sizes a grid can have of its own, as (rows, columns): odd, by columns then rows.
 fn sizes() -> Vec<(usize, usize)> {
     let odd = || (1..=9).step_by(2);
@@ -46,12 +41,9 @@ fn size_choice(settings: &Settings, g: usize) -> u32 {
     settings.grid_sizes.get(&(g + 1)).and_then(|s| sizes().iter().position(|t| t == s)).map_or(0, |i| i as u32 + 1)
 }
 
-/// A name row's title: in grid mode the cell's place too, counted the way Mod+number counts.
-fn name_title(i: usize, grid: Option<(usize, usize)>) -> String {
-    match grid {
-        Some((_, columns)) => tr!("workspaces-name-cell", n = i + 1, row = i / columns + 1, column = i % columns + 1),
-        None => tr!("workspaces-name", n = i + 1),
-    }
+/// A name row's title: the cell's number and place, counted the way Mod+number counts.
+fn name_title(i: usize, (_, columns): (usize, usize)) -> String {
+    tr!("workspaces-name-cell", n = i + 1, row = i / columns + 1, column = i % columns + 1)
 }
 
 /// Grid `grid`'s cell names (counted from 0), one for every name row and the rest after.
@@ -79,10 +71,11 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     group.add(&size);
     let names: Rc<RefCell<Vec<String>>> = Rc::default();
     let filling = Rc::new(Cell::new(false));
+    let first_size = file.settings().grid_size(0);
     let entries: Vec<adw::EntryRow> = (0..NAMES)
         .map(|i| {
             let row = adw::EntryRow::new();
-            row.set_title(&name_title(i, None));
+            row.set_title(&name_title(i, first_size));
             let (file, names, pick, filling) = (file.clone(), names.clone(), pick.clone(), filling.clone());
             row.connect_changed(move |row| {
                 if file.updating() || filling.get() {
@@ -111,25 +104,17 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         let (group, pick) = (group.clone(), pick.clone());
         Rc::new(move |settings: &Settings, switched: bool| {
             let g = pick.selected() as usize;
-            let grid = grid_of(settings, g);
+            let grid = settings.grid_size(g);
             filling.set(true);
             let labels = size_labels(settings);
             if size_list.string(0).is_none_or(|first| first != labels[0]) {
                 size_list.splice(0, size_list.n_items(), &labels.iter().map(String::as_str).collect::<Vec<_>>());
             }
             size.set_selected(size_choice(settings, g));
-            size.set_visible(grid.is_some());
             filling.set(false);
-            group.set_description(Some(&match grid {
-                Some(_) => tr!("workspaces-names-about-grid"),
-                None => tr!("workspaces-names-about"),
-            }));
+            group.set_description(Some(&tr!("workspaces-names-about-grid")));
             let wanted = wanted(settings, g);
-            let shown = match (settings.choice("workspaces.mode"), grid) {
-                (_, Some((rows, columns))) => rows * columns,
-                ("fixed", _) => settings.number("workspaces.count").round() as usize,
-                _ => 9,
-            };
+            let shown = grid.0 * grid.1;
             filling.set(true);
             for (i, (row, name)) in entries.iter().zip(&wanted).enumerate() {
                 row.set_visible(i < shown);
@@ -167,10 +152,9 @@ mod tests {
     #[test]
     fn grid_names_tell_the_cell() {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
-            assert_eq!(name_title(4, Some((3, 3))), "워크스페이스 5 · 2줄 2칸");
-            assert_eq!(name_title(2, None), "워크스페이스 3");
+            assert_eq!(name_title(4, (3, 3)), "워크스페이스 5 · 2줄 2칸");
         });
-        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(name_title(4, Some((3, 3))), "Workspace 5 · row 2, column 2"));
+        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(name_title(4, (3, 3)), "Workspace 5 · row 2, column 2"));
     }
 
     #[test]
@@ -188,8 +172,7 @@ mod tests {
         assert_eq!(sizes()[choice - 1], (5, 3));
         assert_eq!(size_labels(&settings)[choice], "3칸 × 5줄");
         assert_eq!(sizes()[size_choice(&settings, 2) as usize - 1], (5, 5), "even rounds up");
-        assert_eq!(grid_of(&settings, 1), Some((5, 3)));
-        assert_eq!(grid_of(&Settings::parse("[workspaces]\nmode = \"fixed\"\nsize_2 = \"3x5\"\n").0, 1), None);
+        assert_eq!(settings.grid_size(1), (5, 3));
     }
 
     #[test]

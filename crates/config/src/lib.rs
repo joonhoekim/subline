@@ -507,17 +507,8 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-power-key-logind-about"),
     },
-    Knob {
-        key: "workspaces.mode",
-        title: || tr!("setting-workspaces-mode"),
-        kind: Kind::Choice(&["grid", "fixed", "dynamic"]),
-        default: Value::Choice("grid"),
-        unit: Unit::Plain,
-        about: || tr!("setting-workspaces-mode-about"),
-    },
     number("workspaces.count", || tr!("setting-workspaces-count"), 3.0, 1.0, 9.0, Unit::Count, || tr!("setting-workspaces-count-about")),
     number("workspaces.columns", || tr!("setting-workspaces-columns"), 3.0, 1.0, 9.0, Unit::Count, || tr!("setting-workspaces-columns-about")),
-    number("workspaces.default", || tr!("setting-workspaces-default"), 2.0, 1.0, 9.0, Unit::Ordinal, || tr!("setting-workspaces-default-about")),
     Knob {
         key: "workspaces.start",
         title: || tr!("setting-workspaces-start"),
@@ -849,7 +840,7 @@ pub static RENAMED: &[(&str, &[&str])] = &[
 ];
 
 /// Knobs that are gone with nothing in their place: a file that still sets one is not at fault.
-const REMOVED: &[&str] = &["keys.preset"];
+const REMOVED: &[&str] = &["keys.preset", "workspaces.default"];
 
 impl Settings {
     /// The accent colour: the named one picked, or the custom one.
@@ -900,7 +891,7 @@ pub struct Settings {
     pub workspace_names: Vec<String>,
     /// `[workspaces] names_2` … `names_9`: the cells of grids 2 to 9, as `names` are grid 1's.
     pub grid_names: BTreeMap<usize, Vec<String>>,
-    /// `[workspaces] size_1` … `size_9` = `"칸x줄"`: a grid's own (rows, columns) in grid mode;
+    /// `[workspaces] size_1` … `size_9` = `"칸x줄"`: a grid's own (rows, columns);
     /// the others have `count` and `columns`.
     pub grid_sizes: BTreeMap<usize, (usize, usize)>,
     /// `[dock] pinned`: desktop file ids or app_ids, in dock order.
@@ -1146,6 +1137,13 @@ impl Settings {
                     renamed.push((*new, value.clone()));
                     continue;
                 }
+                // Only the grid is left: an old file's other workspace modes read as it.
+                if key == "workspaces.mode" {
+                    if let Some(mode) = value.as_str().filter(|m| *m != "grid") {
+                        warnings.push(tr!("warning-mode-gone", mode = mode));
+                    }
+                    continue;
+                }
                 if !REMOVED.contains(&key.as_str()) {
                     settings.read_knob(key, value, &mut warnings);
                 }
@@ -1178,13 +1176,11 @@ impl Settings {
                 Err(why) => warnings.push(tr!("warning-bad-value", key = format!("look.{look}.{tune}"), reason = why)),
             }
         }
-        if settings.choice("workspaces.mode") == "grid" {
-            for key in ["workspaces.count", "workspaces.columns"] {
-                let n = settings.number(key).round();
-                if n % 2.0 == 0.0 {
-                    warnings.push(tr!("warning-grid-count-odd", key = key, given = n, read = n + 1.0));
-                    settings.values.insert(key, Value::Number(n + 1.0));
-                }
+        for key in ["workspaces.count", "workspaces.columns"] {
+            let n = settings.number(key).round();
+            if n % 2.0 == 0.0 {
+                warnings.push(tr!("warning-grid-count-odd", key = key, given = n, read = n + 1.0));
+                settings.values.insert(key, Value::Number(n + 1.0));
             }
         }
         (settings, warnings)
@@ -1222,7 +1218,7 @@ impl Settings {
         }
     }
 
-    /// Grid `grid`'s (counted from 0) rows and columns in grid mode: its own size, else
+    /// Grid `grid`'s (counted from 0) rows and columns: its own size, else
     /// `workspaces.count` by `workspaces.columns`.
     pub fn grid_size(&self, grid: usize) -> (usize, usize) {
         self.grid_sizes.get(&(grid + 1)).copied().unwrap_or_else(|| self.default_grid_size())
@@ -2369,19 +2365,15 @@ mod tests {
     #[test]
     fn workspace_knobs_live_beside_the_names() {
         let s = Settings::default();
-        assert_eq!(s.choice("workspaces.mode"), "grid");
         assert_eq!(s.number("workspaces.count"), 3.0);
         assert_eq!(s.number("workspaces.columns"), 3.0);
-        assert_eq!(s.number("workspaces.default"), 2.0);
         assert_eq!(s.choice("workspaces.start"), "default");
-        let text = "version = 1\n\n[workspaces]\nnames = [\"메일\"]\nmode = \"dynamic\"\ncount = 12\n";
+        let text = "version = 1\n\n[workspaces]\nnames = [\"메일\"]\ncount = 12\n";
         let (s, warnings) = Settings::parse(text);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert_eq!(s.choice("workspaces.mode"), "dynamic");
         assert_eq!(s.number("workspaces.count"), 3.0);
         assert_eq!(s.workspace_names, ["메일"]);
         let out = edit(text, "workspaces.count", Some(Value::Number(5.0))).unwrap();
-        let out = edit(&out, "workspaces.mode", None).unwrap();
         assert!(out.contains("names = [\"메일\"]\ncount = 5\n"), "{out}");
         let out = edit_workspace_names(&out, &[]).unwrap();
         assert_eq!(out, "version = 1\n\n[workspaces]\ncount = 5\n", "the knobs stay without names");
@@ -2389,9 +2381,14 @@ mod tests {
         assert_eq!(out, "version = 1\n");
         let (s, warnings) = Settings::parse("[workspaces]\ncount = 4\ncolumns = 8\n");
         assert_eq!((s.number("workspaces.count"), s.number("workspaces.columns"), warnings.len()), (5.0, 9.0, 2), "a grid is odd: even rounds up");
-        let (s, warnings) = Settings::parse("[workspaces]\nmode = \"fixed\"\ncount = 4\ncolumns = 2\n");
-        assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(s.number("workspaces.count"), 4.0, "a fixed count is free");
+        let (s, warnings) = Settings::parse("[workspaces]\nmode = \"fixed\"\ncount = 4\ndefault = 2\n");
+        assert_eq!(warnings.len(), 2, "the mode gone, and an even count: {warnings:?}");
+        assert!(warnings[0].contains("fixed"), "{warnings:?}");
+        assert_eq!(s.grid_size(0), (5, 3), "read as the grid");
+        for mode in ["grid", "dynamic"] {
+            let (_, warnings) = Settings::parse(&format!("[workspaces]\nmode = \"{mode}\"\n"));
+            assert_eq!(warnings.len(), usize::from(mode != "grid"), "{mode}: {warnings:?}");
+        }
         let out = reset_knobs("[workspaces]\nnames = [\"메일\"]\nstart = \"last\"\n").unwrap();
         assert_eq!(Settings::parse(&out).0.workspace_names, ["메일"]);
         assert!(!out.contains("start"), "{out}");
