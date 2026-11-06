@@ -833,15 +833,32 @@ pub static KNOBS: &[Knob] = &[
     flag("pip.stash_pause", || tr!("setting-pip-stash-pause"), true, || tr!("setting-pip-stash-pause-about")),
 ];
 
-/// Knobs that were split or renamed: a file that still sets the old key gives its value to each
-/// new one the file does not set itself. The settings app's next write moves it there for good.
-pub static RENAMED: &[(&str, &[&str])] = &[
-    ("pointer.speed", &["mouse.speed", "touchpad.speed"]),
-    ("pointer.natural_scroll", &["mouse.natural_scroll", "touchpad.natural_scroll"]),
+/// What an old file that still sets a retired key gets.
+enum Retired {
+    /// Split or renamed: its value goes to each of these the file does not set itself. The
+    /// settings app's next write moves it there for good.
+    Renamed(&'static [&'static str]),
+    /// Gone with nothing in its place: the file is not at fault, unless the value given makes
+    /// this warning.
+    Gone(fn(&toml::Value) -> Option<String>),
+}
+
+static RETIRED: &[(&str, Retired)] = &[
+    ("pointer.speed", Retired::Renamed(&["mouse.speed", "touchpad.speed"])),
+    ("pointer.natural_scroll", Retired::Renamed(&["mouse.natural_scroll", "touchpad.natural_scroll"])),
+    ("keys.preset", Retired::Gone(|_| None)),
+    ("workspaces.default", Retired::Gone(|_| None)),
+    // Only the grid is left: an old file's other workspace modes read as it.
+    ("workspaces.mode", Retired::Gone(|mode| mode.as_str().filter(|m| *m != "grid").map(|mode| tr!("warning-mode-gone", mode = mode)))),
+    ("workspaces.grids", Retired::Gone(|_| Some(tr!("warning-grids-gone")))),
 ];
 
-/// Knobs that are gone with nothing in their place: a file that still sets one is not at fault.
-const REMOVED: &[&str] = &["keys.preset", "workspaces.default"];
+fn renamed() -> impl Iterator<Item = (&'static str, &'static [&'static str])> {
+    RETIRED.iter().filter_map(|(old, r)| match r {
+        Retired::Renamed(new) => Some((*old, *new)),
+        Retired::Gone(_) => None,
+    })
+}
 
 impl Settings {
     /// The accent colour: the named one picked, or the custom one.
@@ -1132,20 +1149,13 @@ impl Settings {
                     }
                     continue;
                 }
-                if let Some((_, new)) = RENAMED.iter().find(|(old, _)| *old == key) {
-                    warnings.push(tr!("warning-renamed", key = key.as_str(), new = new.join(", ")));
-                    renamed.push((*new, value.clone()));
-                    continue;
-                }
-                // Only the grid is left: an old file's other workspace modes read as it.
-                if key == "workspaces.mode" {
-                    if let Some(mode) = value.as_str().filter(|m| *m != "grid") {
-                        warnings.push(tr!("warning-mode-gone", mode = mode));
+                match RETIRED.iter().find(|(old, _)| *old == key).map(|(_, retired)| retired) {
+                    Some(Retired::Renamed(new)) => {
+                        warnings.push(tr!("warning-renamed", key = key.as_str(), new = new.join(", ")));
+                        renamed.push((*new, value.clone()));
                     }
-                    continue;
-                }
-                if !REMOVED.contains(&key.as_str()) {
-                    settings.read_knob(key, value, &mut warnings);
+                    Some(Retired::Gone(warn)) => warnings.extend(warn(value)),
+                    None => settings.read_knob(key, value, &mut warnings),
                 }
             }
         }
@@ -1196,7 +1206,6 @@ impl Settings {
                         self.read_knob(format!("{prefix}{name}"), value, warnings);
                     }
                 }
-                _ if key == "workspaces.grids" => warnings.push(tr!("warning-grids-gone")),
                 _ => warnings.push(tr!("config-unknown", key = key.as_str())),
             }
             return;
@@ -1512,7 +1521,7 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
     Ok(doc.to_string())
 }
 
-/// `text` with the renamed keys it sets (`RENAMED`) moved to the new ones it does not set, as
+/// `text` with the renamed keys it sets (`RETIRED`) moved to the new ones it does not set, as
 /// they read; the rest of the file as it was.
 fn migrate(text: &str) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
@@ -1520,7 +1529,7 @@ fn migrate(text: &str) -> Result<String, String> {
         let (section, name) = key.split_once('.').expect("section.name");
         doc.get(section).and_then(|t| t.as_table_like()).is_some_and(|t| t.contains_key(name))
     };
-    let old: Vec<&(&str, &[&str])> = RENAMED.iter().filter(|(old, _)| present(&doc, old)).collect();
+    let old: Vec<(&str, &[&str])> = renamed().filter(|(old, _)| present(&doc, old)).collect();
     if old.is_empty() {
         return Ok(text.to_owned());
     }
