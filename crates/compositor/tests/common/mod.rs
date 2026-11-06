@@ -443,7 +443,7 @@ impl Compositor {
         self.send(Request::Replay { path });
     }
 
-    pub fn active_workspace(&self) -> usize {
+    pub fn active_cell(&self) -> usize {
         self.state().active_workspace
     }
 

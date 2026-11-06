@@ -287,14 +287,14 @@ pub enum HomePan {
     Scroll { from: f64, vertical: bool },
 }
 
-/// Home as drawn in one workspace's place: how far across and down the screen and how strongly.
+/// Home as drawn in one cell's place: how far across and down the screen and how strongly.
 #[derive(Debug, Clone, Copy)]
 pub struct HomeSlot {
     pub dx: i32,
     pub dy: i32,
     pub alpha: f64,
     pub active: bool,
-    /// The workspace (cell) it is in.
+    /// The cell it is in.
     pub index: usize,
     /// Nothing is open there, so what empty cells show stands in for home.
     pub rest: bool,
@@ -1406,9 +1406,9 @@ pub fn slots_in(layout: &Layout<Window>, view: Rectangle<i32, Logical>, overview
     let zoomed_in = ((camera.view_zoom(now) - overview) / (1.0 - overview)).clamp(0.0, 1.0);
     let (w, h) = (view.size.w, view.size.h);
     let moved = (motion.0.value(now).round() as i32, motion.1.value(now).round() as i32);
-    let active = layout.active_workspace();
+    let active = layout.active_cell();
     let (ar, ac) = layout.cell_of(active);
-    let workspaces = layout.workspaces();
+    let workspaces = layout.cells();
     [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)]
         .into_iter()
         .filter_map(|(dx, dy)| layout.cell_beside(dx, dy))

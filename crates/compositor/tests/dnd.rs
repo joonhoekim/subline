@@ -212,7 +212,7 @@ fn touch(compositor: &Compositor, events: &[(u64, u32, &str, (f64, f64))]) {
 #[test]
 fn a_finger_drags_too_and_more_fingers_do_not_take_it() {
     let (compositor, a, b) = two(None);
-    let workspace = compositor.active_workspace();
+    let workspace = compositor.active_cell();
     touch(&compositor, &[(1000, 0, "down", (0.25, 0.5))]);
     wait_for("the touch", || (n(&a.log.touch) != 0).then_some(()));
     a.drag(true, Some(GREEN.0), "by finger");
@@ -244,7 +244,7 @@ fn a_finger_drags_too_and_more_fingers_do_not_take_it() {
     }
     t += 300;
     assert_eq!(n(&a.log.cancelled), 0, "the drag holds");
-    assert_eq!(compositor.active_workspace(), workspace, "no swipe");
+    assert_eq!(compositor.active_cell(), workspace, "no swipe");
     touch(&compositor, &[(t, 0, "up", (0.0, 0.0))]);
     wait_for("the data", || b.received());
     assert_eq!(b.received().as_deref(), Some("by finger"));
@@ -296,9 +296,9 @@ fn held_at_an_edge_the_drag_moves_the_grid() {
     let (compositor, a, b) = two_cells("version = 1\n[dnd]\nedge_dwell = true\n");
     compositor.pointer_by(760.0, 476.0);
     pointer_drag(&compositor, &b, None, "across");
-    let cell = compositor.active_workspace();
+    let cell = compositor.active_cell();
     compositor.pointer_by(-2000.0, 0.0);
-    wait_for("the grid moved", || (compositor.active_workspace() != cell).then_some(()));
+    wait_for("the grid moved", || (compositor.active_cell() != cell).then_some(()));
     compositor.pointer_by(300.0, 0.0);
     wait_for("the drag over a", || (n(&a.log.enters) >= 1).then_some(()));
     std::thread::sleep(Duration::from_millis(50));
@@ -313,9 +313,9 @@ fn by_default_an_edge_moves_nothing() {
     let (compositor, _a, b) = two_cells("version = 1\n");
     compositor.pointer_by(760.0, 476.0);
     pointer_drag(&compositor, &b, None, "stay");
-    let cell = compositor.active_workspace();
+    let cell = compositor.active_cell();
     compositor.pointer_by(-2000.0, 0.0);
     std::thread::sleep(Duration::from_millis(1200));
-    assert_eq!(compositor.active_workspace(), cell);
+    assert_eq!(compositor.active_cell(), cell);
     press(&compositor, false);
 }

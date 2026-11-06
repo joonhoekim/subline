@@ -339,7 +339,7 @@ impl Subline {
             }
             Request::Workspace(0) => Err("workspaces count from 1".into()),
             Request::Workspace(n) => {
-                self.perform_bound(crate::action::Bound::Workspace(n));
+                self.perform_bound(crate::action::Bound::Cell(n));
                 Ok(Response::Handled)
             }
             Request::Grid(0) | Request::SendToGrid(0) => Err("grids count from 1".into()),
@@ -489,7 +489,7 @@ impl Subline {
         subline_ipc::ShellState {
             workspaces: self
                 .layout()
-                .workspaces()
+                .cells()
                 .iter()
                 .map(|ws| {
                     let tiles = self.layout().tile_rects(ws);
@@ -509,7 +509,7 @@ impl Subline {
                     }
                 })
                 .collect(),
-            active_workspace: self.layout().active_workspace(),
+            active_workspace: self.layout().active_cell(),
             grid: Some(self.layout().grid().into()),
             focused_window: self.layout().active_window().map(window_id),
             animating: self.is_animating(),

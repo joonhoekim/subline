@@ -57,7 +57,7 @@ subline에 있고 rift-grid에 없는 것이다. 주인이 Mac에 가져갈지 �
 | 격자마다 크기, 홀수 줄·칸, 가운데 맞추기 | `size_N`, `subline-grid`의 `centred`·`cell_from` | rift-grid는 3×3 고정(문서에 "나중에 열 수 있다") |
 | 격자가 디스플레이에 속하고 오버뷰에서 넘기기 | `displays.rs`의 `give_grid`, 오버뷰 단추 끌기 | rift-grid `docs/grids.md`의 "나중 단계"와 같은 모델이다 |
 | 워크스페이스·칸 이름 | `workspaces.names`, `names_N` | 오버뷰 목록에 보인다 |
-| 오버뷰의 워크스페이스 목록과 모두 닫기(길게 누르기) | `overview.rs`의 `workspace_rows` | |
+| 오버뷰의 워크스페이스 목록과 모두 닫기(길게 누르기) | `overview.rs`의 `cell_rows` | |
 | 빈 칸의 표지 | `empty.content = "cover"`, `empty.rs` | |
 | 독에서 끌어 오버뷰의 자리에 앱 열기 | `dock.rs`, `tiles_open` | |
 | 배치 복원 | `session.rs`, `subline-layout`의 `session` | 칸마다 타일 모양까지. rift는 제 상태 저장이 있다 |

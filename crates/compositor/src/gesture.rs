@@ -3,6 +3,7 @@ use std::time::Instant;
 use subline_gesture::{Axis, Edge, EdgeOutcome, Output, TopStages, TouchEvent, projected, rubber_band};
 use subline_ipc::{Action, View};
 
+use crate::bsp::Dir;
 use crate::{motion::Motion, shell::TopZone, state::Subline};
 
 /// A three- or four-finger gesture, as `[gestures]` names it.
@@ -52,15 +53,31 @@ impl Gesture {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum GestureBound {
     None,
-    /// Towards the next column (1) or the previous one (-1).
-    Column(isize),
-    Workspace(isize),
+    /// Towards the cell that way.
+    Cell(Dir),
     /// Out a level: the ribbon to the overview, the overview to the whole grid.
     Overview,
     /// In a level.
     LeaveOverview,
     /// Fires once on release.
     Action(Action),
+}
+
+/// The way into the next cell along `axis`, `towards` it (1) or back (-1).
+pub fn dir_of(axis: Axis, towards: isize) -> Dir {
+    match (axis, towards > 0) {
+        (Axis::Horizontal, true) => Dir::Right,
+        (Axis::Horizontal, false) => Dir::Left,
+        (Axis::Vertical, true) => Dir::Down,
+        (Axis::Vertical, false) => Dir::Up,
+    }
+}
+
+fn axis_of(dir: Dir) -> (Axis, isize) {
+    match dir.delta() {
+        (dx, 0) => (Axis::Horizontal, dx),
+        (_, dy) => (Axis::Vertical, dy),
+    }
 }
 
 /// `gain` turns the recognizer's delta into this motion's own: the fraction of the screen the
@@ -311,10 +328,10 @@ impl Subline {
                 None => GestureBound::None,
                 Some(Action::Overview) if !self.can_zoom_out() => continue,
                 Some(Action::Overview) => GestureBound::Overview,
-                Some(Action::FocusColumnRight) => GestureBound::Column(1),
-                Some(Action::FocusColumnLeft) => GestureBound::Column(-1),
-                Some(Action::FocusWorkspaceDown) => GestureBound::Workspace(1),
-                Some(Action::FocusWorkspaceUp) => GestureBound::Workspace(-1),
+                Some(Action::FocusColumnRight) => GestureBound::Cell(Dir::Right),
+                Some(Action::FocusColumnLeft) => GestureBound::Cell(Dir::Left),
+                Some(Action::FocusWorkspaceDown) => GestureBound::Cell(Dir::Down),
+                Some(Action::FocusWorkspaceUp) => GestureBound::Cell(Dir::Up),
                 Some(action) => GestureBound::Action(action),
             };
         }
@@ -327,16 +344,13 @@ impl Subline {
         let bound = self.gesture_bound(fingers, gesture);
         tracing::debug!(fingers, ?gesture, ?bound, "gesture begin");
         let along = gesture.sign() * travel;
-        // Content follows the fingers, so going towards the next column moves the ribbon back.
+        // Content follows the fingers, so going towards the next cell moves the grid back.
         let gain = |axis, towards: isize| -(towards as f64) * along / self.extent(axis);
         match bound {
             GestureBound::None => {}
-            GestureBound::Column(towards) => {
-                self.drag_begin(Axis::Horizontal, gain(Axis::Horizontal, towards));
-                self.leave_empty_home();
-            }
-            GestureBound::Workspace(towards) => {
-                self.drag_begin(Axis::Vertical, gain(Axis::Vertical, towards));
+            GestureBound::Cell(dir) => {
+                let (axis, towards) = axis_of(dir);
+                self.drag_begin(axis, gain(axis, towards));
                 self.leave_empty_home();
             }
             GestureBound::Overview | GestureBound::LeaveOverview => {
@@ -439,7 +453,7 @@ impl Subline {
         // Content follows the fingers, so dragging left brings in what is to the right.
         let towards = if projection < 0.0 { 1 } else { -1 };
         if committed {
-            self.layout_mut().go(drag.axis == Axis::Horizontal, towards);
+            self.layout_mut().go(dir_of(drag.axis, towards));
         }
         let release_velocity = if has_neighbor { velocity * extent } else { 0.0 };
         self.motion_mut(drag.axis).release(release_velocity, Instant::now(), omega);
@@ -507,13 +521,7 @@ impl Subline {
 
     fn step(&self, axis: Axis, px: f64) -> (f64, bool) {
         let towards = if px < 0.0 { 1 } else { -1 };
-        match axis {
-            Axis::Horizontal => match self.layout().neighbor_step(towards, self.extent(axis) as i32) {
-                Some(step) => (step as f64, true),
-                None => (self.extent(axis), false),
-            },
-            Axis::Vertical => (self.extent(axis), self.layout().has_neighbor_workspace(towards)),
-        }
+        (self.extent(axis), self.layout().has_cell(dir_of(axis, towards)))
     }
 
     /// From the dock threshold the window shrinks toward its ribbon place, reaching the overview's

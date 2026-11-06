@@ -3,7 +3,7 @@
 //! shell (strip, panel, dock, keyboard, banner, home, the overview) there is nothing to drop on,
 //! so a drop there cancels. Escape, the source going away, a lock, the screen going off, another
 //! VT and a display going away cancel. With `dnd.edge_dwell`, held at a display's edge the drag
-//! moves the ribbon or the grid a cell that way, the way the cells always move.
+//! moves the grid a cell that way, the way the cells always move.
 
 use std::{
     any::Any,
@@ -47,6 +47,7 @@ use smithay::{
 use subline_gesture::TouchEvent;
 use subline_ipc::View;
 
+use crate::bsp::Dir;
 use crate::{render::ShellElement, state::Subline};
 
 /// How long a drag stays at an edge before the cells move, and again while it stays \[잠정\].
@@ -61,43 +62,23 @@ pub enum By {
     Touch(u32),
 }
 
-/// The edge of the display a drag waits at, and the way the cells move for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side {
-    Left,
-    Right,
-    Up,
-    Down,
-}
-
-impl Side {
-    /// `pos` within `margin` of an edge of `view`; along the sides first.
-    pub fn of(view: Rectangle<f64, Logical>, pos: Point<f64, Logical>, margin: f64) -> Option<Self> {
-        if !view.contains(pos) {
-            return None;
-        }
-        let (right, bottom) = (view.loc.x + view.size.w, view.loc.y + view.size.h);
-        if pos.x < view.loc.x + margin {
-            Some(Self::Left)
-        } else if pos.x >= right - margin {
-            Some(Self::Right)
-        } else if pos.y < view.loc.y + margin {
-            Some(Self::Up)
-        } else if pos.y >= bottom - margin {
-            Some(Self::Down)
-        } else {
-            None
-        }
+/// The edge of the display within `margin` of `pos` in `view`, along the sides first: the way
+/// the cells move for a drag waiting there.
+pub fn edge_of(view: Rectangle<f64, Logical>, pos: Point<f64, Logical>, margin: f64) -> Option<Dir> {
+    if !view.contains(pos) {
+        return None;
     }
-
-    /// Along the ribbon (columns), and which way.
-    fn step(self) -> (bool, isize) {
-        match self {
-            Self::Left => (true, -1),
-            Self::Right => (true, 1),
-            Self::Up => (false, -1),
-            Self::Down => (false, 1),
-        }
+    let (right, bottom) = (view.loc.x + view.size.w, view.loc.y + view.size.h);
+    if pos.x < view.loc.x + margin {
+        Some(Dir::Left)
+    } else if pos.x >= right - margin {
+        Some(Dir::Right)
+    } else if pos.y < view.loc.y + margin {
+        Some(Dir::Up)
+    } else if pos.y >= bottom - margin {
+        Some(Dir::Down)
+    } else {
+        None
     }
 }
 
@@ -105,7 +86,7 @@ impl Side {
 /// longer current (another edge, another drag) does nothing.
 #[derive(Debug, Default)]
 pub struct Dwell {
-    side: Option<Side>,
+    side: Option<Dir>,
     token: u64,
 }
 
@@ -113,7 +94,7 @@ static TOKENS: AtomicU64 = AtomicU64::new(1);
 
 impl Dwell {
     /// The drag is at `side` now. Coming to an edge gives the token for its timer.
-    pub fn at(&mut self, side: Option<Side>) -> Option<u64> {
+    pub fn at(&mut self, side: Option<Dir>) -> Option<u64> {
         if side == self.side {
             return None;
         }
@@ -123,7 +104,7 @@ impl Dwell {
     }
 
     /// The timer with `token` ran out: the edge to move towards, if the drag waits there still.
-    pub fn due(&self, token: u64) -> Option<Side> {
+    pub fn due(&self, token: u64) -> Option<Dir> {
         if token == self.token { self.side } else { None }
     }
 }
@@ -254,7 +235,7 @@ impl Subline {
         let drag = self.dnd.as_mut().filter(|d| d.by == by)?;
         drag.at = pos;
         let dwells = self.settings.flag("dnd.edge_dwell");
-        let side = self.viewport().filter(|_| dwells).and_then(|view| Side::of(view.to_f64(), pos, self.mm(EDGE_MM)));
+        let side = self.viewport().filter(|_| dwells).and_then(|view| edge_of(view.to_f64(), pos, self.mm(EDGE_MM)));
         if let Some(token) = self.dnd.as_mut().unwrap().dwell.at(side) {
             self.dnd_dwell(token);
         }
@@ -303,9 +284,8 @@ impl Subline {
             if state.modal().is_some() || state.desk().shell.view != View::Ribbon {
                 return TimeoutAction::ToDuration(DWELL);
             }
-            let (along, delta) = side.step();
             tracing::debug!(?side, "drag held at the edge");
-            if state.layout_mut().go(along, delta) {
+            if state.layout_mut().go(side) {
                 state.relayout();
                 state.cue(crate::feedback::Cue::Tick);
             }
@@ -388,29 +368,29 @@ mod tests {
 
     #[test]
     fn a_side_is_near_an_edge_and_the_sides_go_first() {
-        assert_eq!(Side::of(view(), (5.0, 300.0).into(), 20.0), Some(Side::Left));
-        assert_eq!(Side::of(view(), (990.0, 5.0).into(), 20.0), Some(Side::Right), "a corner counts as the side");
-        assert_eq!(Side::of(view(), (500.0, 10.0).into(), 20.0), Some(Side::Up));
-        assert_eq!(Side::of(view(), (500.0, 590.0).into(), 20.0), Some(Side::Down));
-        assert_eq!(Side::of(view(), (500.0, 300.0).into(), 20.0), None);
-        assert_eq!(Side::of(view(), (1500.0, 300.0).into(), 20.0), None, "off the display");
+        assert_eq!(edge_of(view(), (5.0, 300.0).into(), 20.0), Some(Dir::Left));
+        assert_eq!(edge_of(view(), (990.0, 5.0).into(), 20.0), Some(Dir::Right), "a corner counts as the side");
+        assert_eq!(edge_of(view(), (500.0, 10.0).into(), 20.0), Some(Dir::Up));
+        assert_eq!(edge_of(view(), (500.0, 590.0).into(), 20.0), Some(Dir::Down));
+        assert_eq!(edge_of(view(), (500.0, 300.0).into(), 20.0), None);
+        assert_eq!(edge_of(view(), (1500.0, 300.0).into(), 20.0), None, "off the display");
     }
 
     #[test]
     fn a_dwell_goes_off_only_while_the_drag_stays_at_the_edge() {
         let mut dwell = Dwell::default();
         assert_eq!(dwell.at(None), None);
-        let token = dwell.at(Some(Side::Right)).expect("a timer");
-        assert_eq!(dwell.at(Some(Side::Right)), None, "staying is not a new wait");
-        assert_eq!(dwell.due(token), Some(Side::Right));
-        assert_eq!(dwell.due(token), Some(Side::Right), "and again while it stays");
+        let token = dwell.at(Some(Dir::Right)).expect("a timer");
+        assert_eq!(dwell.at(Some(Dir::Right)), None, "staying is not a new wait");
+        assert_eq!(dwell.due(token), Some(Dir::Right));
+        assert_eq!(dwell.due(token), Some(Dir::Right), "and again while it stays");
         dwell.at(None);
         assert_eq!(dwell.due(token), None, "it left");
-        let again = dwell.at(Some(Side::Right)).unwrap();
+        let again = dwell.at(Some(Dir::Right)).unwrap();
         assert_eq!(dwell.due(token), None, "an old timer does nothing");
-        assert_eq!(dwell.due(again), Some(Side::Right));
-        let other = dwell.at(Some(Side::Left)).unwrap();
+        assert_eq!(dwell.due(again), Some(Dir::Right));
+        let other = dwell.at(Some(Dir::Left)).unwrap();
         assert_eq!(dwell.due(again), None);
-        assert_eq!(dwell.due(other), Some(Side::Left));
+        assert_eq!(dwell.due(other), Some(Dir::Left));
     }
 }

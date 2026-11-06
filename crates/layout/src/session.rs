@@ -42,7 +42,7 @@ pub struct Saved {
     #[serde(default, skip_serializing)]
     active: usize,
     #[serde(default, skip_serializing)]
-    workspaces: Vec<SavedWorkspace>,
+    workspaces: Vec<SavedCell>,
     #[serde(default)]
     pub grids: Vec<SavedGrid>,
     /// Rows and columns, as files saved them before each grid had its own size.
@@ -57,7 +57,7 @@ impl Saved {
     pub fn read(text: &str) -> Option<Self> {
         let mut saved: Saved = serde_json::from_str(text).ok()?;
         if saved.grids.is_empty() && !saved.workspaces.is_empty() {
-            saved.grids.push(SavedGrid { active: saved.active, workspaces: std::mem::take(&mut saved.workspaces), display: None, size: None });
+            saved.grids.push(SavedGrid { active: saved.active, cells: std::mem::take(&mut saved.workspaces), display: None, size: None });
         }
         for grid in saved.grids.iter_mut().filter(|g| g.size.is_none()) {
             grid.size = saved.grid;
@@ -66,7 +66,7 @@ impl Saved {
         // display's that showed them, else the main display's.
         if saved.grids.iter().all(|g| g.display.is_none()) {
             for (n, grid) in saved.grids.iter_mut().enumerate() {
-                if n == 0 || grid.workspaces.iter().any(|w| !w.columns.is_empty()) {
+                if n == 0 || grid.cells.iter().any(|c| !c.windows.is_empty()) {
                     grid.display = Some(saved.displays.iter().find(|d| d.grid == n).map(|d| d.edid.clone()).unwrap_or_default());
                 }
             }
@@ -84,7 +84,8 @@ impl Saved {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SavedGrid {
     pub active: usize,
-    pub workspaces: Vec<SavedWorkspace>,
+    #[serde(rename = "workspaces")]
+    pub cells: Vec<SavedCell>,
     /// The EDID of the display it belongs to, empty for the main display; none for a number no
     /// grid had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -102,29 +103,30 @@ pub struct SavedDisplay {
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SavedWorkspace {
+pub struct SavedCell {
     pub active: usize,
-    pub columns: Vec<SavedColumn>,
-    /// A grid cell's tiles, the columns being its windows in order.
+    #[serde(rename = "columns")]
+    pub windows: Vec<SavedWindow>,
+    /// The cell's tiles, filled with its windows in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tiles: Option<Shape>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SavedColumn {
+pub struct SavedWindow {
     pub app_id: String,
     /// Its title then, which tells apart the windows of one app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
 }
 
-/// `grid`, `workspace` and `column` are where it was saved (the cell and the tile); `at` the cell
+/// `grid`, `cell` and `tile` are where it was saved; `at` the cell
 /// it goes to: the saved one, or the nearest one there is.
 #[derive(Debug)]
 struct Slot<W> {
     grid: usize,
-    workspace: usize,
-    column: usize,
+    cell: usize,
+    tile: usize,
     at: usize,
     app_id: String,
     /// What its command runs (`program`).
@@ -191,17 +193,17 @@ impl<W: PartialEq + Clone> Session<W> {
         }
         if last {
             for (g, grid) in saved.grids.iter().enumerate() {
-                grids.get_mut(g).focus_workspace_at(target(g, grid.active));
+                grids.get_mut(g).focus_cell(target(g, grid.active));
             }
         }
         // The slots first, so the grids whose windows are coming back stay through the settling.
         let mut commands = Vec::new();
         for (g, grid) in saved.grids.iter().enumerate().filter(|_| restore) {
-            for (w, ws) in grid.workspaces.iter().enumerate() {
-                for (c, col) in ws.columns.iter().enumerate() {
+            for (w, ws) in grid.cells.iter().enumerate() {
+                for (c, col) in ws.windows.iter().enumerate() {
                     let Some(command) = command_for(&col.app_id) else { continue };
                     let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
-                    let slot = Slot { grid: g, workspace: w, column: c, at: target(g, w), app_id: col.app_id.clone(), program: program(&command).to_owned(), title: col.title.clone(), active, focused, taken: None };
+                    let slot = Slot { grid: g, cell: w, tile: c, at: target(g, w), app_id: col.app_id.clone(), program: program(&command).to_owned(), title: col.title.clone(), active, focused, taken: None };
                     let started = self.slots.iter().any(|s| s.program == slot.program);
                     self.slots.push(slot);
                     if started {
@@ -223,8 +225,8 @@ impl<W: PartialEq + Clone> Session<W> {
             .grids
             .iter()
             .enumerate()
-            .flat_map(|(g, grid)| grid.workspaces.iter().enumerate().map(move |(w, ws)| ((g, w), ws)))
-            .filter_map(|((g, w), ws)| Some(((g, w), (ws.tiles.clone().filter(|_| same_grid[g])?, ws.active, ws.columns.len()))))
+            .flat_map(|(g, grid)| grid.cells.iter().enumerate().map(move |(w, ws)| ((g, w), ws)))
+            .filter_map(|((g, w), ws)| Some(((g, w), (ws.tiles.clone().filter(|_| same_grid[g])?, ws.active, ws.windows.len()))))
             .collect();
     }
 
@@ -285,22 +287,22 @@ impl<W: PartialEq + Clone> Session<W> {
         let Some(i) = slots.iter().position(|s| s.taken.is_none() && s.app_id == app_id) else { return Ready::None };
         slots[i].taken = Some(window.clone());
         let slot = &slots[i];
-        let (grid, saved_at, at) = (slot.grid, slot.workspace, slot.at);
+        let (grid, saved_at, at) = (slot.grid, slot.cell, slot.at);
         if let Some(g) = grids.grid_of_window(window) {
             grids.get_mut(g).remove_window(window);
         }
         grids.get_mut(grid).place(window, at);
         if let Some((shape, active, count)) = self.shapes.get(&(grid, saved_at)).cloned() {
             let mut windows = vec![None; count];
-            for s in self.slots.iter().filter(|s| s.grid == grid && s.workspace == saved_at) {
-                windows[s.column] = s.taken.clone().filter(|t| grids.get(grid).windows().any(|w| w == t));
+            for s in self.slots.iter().filter(|s| s.grid == grid && s.cell == saved_at) {
+                windows[s.tile] = s.taken.clone().filter(|t| grids.get(grid).windows().any(|w| w == t));
             }
             grids.get_mut(grid).restore_cell(at, &shape, &windows, active);
         }
         if self.slots.iter().all(|s| s.taken.is_some()) {
             let slots = &self.slots;
             let focus: Vec<(usize, W)> = slots.iter().filter(|s| s.active && !s.focused).chain(slots.iter().filter(|s| s.focused)).filter_map(|s| Some((s.grid, s.taken.clone()?))).collect();
-            let starts: Vec<usize> = (0..grids.len()).map(|g| grids.get(g).active_workspace()).collect();
+            let starts: Vec<usize> = (0..grids.len()).map(|g| grids.get(g).active_cell()).collect();
             for (grid, window) in focus {
                 if grids.get(grid).windows().any(|w| *w == window) {
                     grids.get_mut(grid).focus_window(&window);
@@ -308,7 +310,7 @@ impl<W: PartialEq + Clone> Session<W> {
             }
             if stay {
                 for (g, at) in starts.into_iter().enumerate() {
-                    grids.get_mut(g).focus_workspace_at(at);
+                    grids.get_mut(g).focus_cell(at);
                 }
             }
             // All are back; the slots stay until the wait is over for `retitled`.
@@ -368,15 +370,15 @@ impl<W: PartialEq + Clone> Session<W> {
             };
             let layout = grids.get(g);
             let (rows, columns) = layout.grid();
-            let mut grid = SavedGrid { active: layout.active_workspace(), workspaces: Vec::new(), display: Some(home), size: Some([rows, columns]) };
-            for ws in layout.workspaces() {
-                let columns: Vec<SavedColumn> = ws.windows().iter().filter_map(|w| Some(SavedColumn { app_id: app_id(w)?, title: title(w) })).collect();
+            let mut grid = SavedGrid { active: layout.active_cell(), cells: Vec::new(), display: Some(home), size: Some([rows, columns]) };
+            for ws in layout.cells() {
+                let windows: Vec<SavedWindow> = ws.windows().iter().filter_map(|w| Some(SavedWindow { app_id: app_id(w)?, title: title(w) })).collect();
                 // A shape only fits when every window in it is saved.
-                let tiles = ws.tiles().filter(|_| columns.len() == ws.windows().len()).map(|t| t.shape());
-                let active = ws.active_tile().min(columns.len().saturating_sub(1));
-                grid.workspaces.push(SavedWorkspace { active, columns, tiles });
+                let tiles = ws.tiles().filter(|_| windows.len() == ws.windows().len()).map(|t| t.shape());
+                let active = ws.active_tile().min(windows.len().saturating_sub(1));
+                grid.cells.push(SavedCell { active, windows, tiles });
             }
-            grid.active = grid.active.min(grid.workspaces.len().saturating_sub(1));
+            grid.active = grid.active.min(grid.cells.len().saturating_sub(1));
             saved.grids.push(grid);
         }
         while saved.grids.last().is_some_and(|g| g.display.is_none()) {
@@ -438,7 +440,7 @@ mod tests {
             let row = || {
                 let mut layout = Layout::default();
                 layout.set_grid(1, 3);
-                layout.focus_workspace_at(0);
+                layout.focus_cell(0);
                 layout
             };
             Self((0..9).map(|_| (row(), None)).collect())
@@ -492,7 +494,7 @@ mod tests {
             assert_eq!(restore.window_ready(&mut again, &window, &format!("app{}", window - 10), false), Ready::Placed(0));
         }
         assert_eq!(restore.awaiting(), 0);
-        let order: Vec<u32> = again.get(0).workspaces().iter().flat_map(|w| w.windows().iter().copied()).collect();
+        let order: Vec<u32> = again.get(0).cells().iter().flat_map(|w| w.windows().iter().copied()).collect();
         assert_eq!(order, [11, 12, 13]);
         assert_eq!(restore.window_ready(&mut again, &14, "app3", false), Ready::None, "all are back");
     }
@@ -558,7 +560,7 @@ mod tests {
             restore.window_ready(&mut again, &window, "code", false);
             assert!(!restore.retitled(&mut again, &window, |w| titles.get(w).cloned()), "one title for all tells none apart");
         }
-        let order = |g: &Numbered| g.get(0).workspaces().iter().flat_map(|w| w.windows().iter().copied()).collect::<Vec<u32>>();
+        let order = |g: &Numbered| g.get(0).cells().iter().flat_map(|w| w.windows().iter().copied()).collect::<Vec<u32>>();
         assert_eq!(order(&again), [11, 12, 13]);
         // Each its own a moment later: 11 is evcp's, 12 subline's, 13 nixos-config's.
         for (window, title) in [(11, "Welcome - evcp - Code"), (12, "lib.rs - subline - Code"), (13, "flake.nix - nixos-config - Code")] {
@@ -615,7 +617,7 @@ mod tests {
         let saved = Saved {
             grids: vec![SavedGrid {
                 active: 0,
-                workspaces: vec![SavedWorkspace { active: 0, columns: vec![SavedColumn { app_id: "org.gnome.Console".into(), title: None }], tiles: None }],
+                cells: vec![SavedCell { active: 0, windows: vec![SavedWindow { app_id: "org.gnome.Console".into(), title: None }], tiles: None }],
                 display: Some("Dell|U2720Q|123".into()),
                 size: Some([3, 3]),
             }],
@@ -660,7 +662,7 @@ mod tests {
     #[test]
     fn an_old_file_reads_and_writes_without_widths() {
         let saved = Saved::read(OLD_FILE).unwrap();
-        let apps: Vec<&str> = saved.grids[0].workspaces.iter().flat_map(|w| &w.columns).map(|c| c.app_id.as_str()).collect();
+        let apps: Vec<&str> = saved.grids[0].cells.iter().flat_map(|c| &c.windows).map(|c| c.app_id.as_str()).collect();
         assert_eq!(apps, ["a", "b", "c", "d", "e"]);
         assert_eq!(saved.grids[0].size, Some([1, 2]), "the file's grid size is the grid's");
         let mut want: serde_json::Value = serde_json::from_str(OLD_FILE).unwrap();
@@ -708,9 +710,9 @@ mod tests {
             assert_eq!(restore.window_ready(&mut again, &window, app, false), Ready::Placed(0));
             again.get(0).check().unwrap();
         }
-        let cells: Vec<Vec<u32>> = again.get(0).workspaces().iter().map(|w| w.windows().to_vec()).collect();
+        let cells: Vec<Vec<u32>> = again.get(0).cells().iter().map(|w| w.windows().to_vec()).collect();
         assert_eq!(cells, [vec![11, 12], vec![], vec![14, 13]], "those past the last cell share it");
-        assert_eq!(again.get(0).active_workspace(), 2, "the last workspace's place");
+        assert_eq!(again.get(0).active_cell(), 2, "the last workspace's place");
     }
 
     #[test]
@@ -718,7 +720,7 @@ mod tests {
         let saved = Saved::read(r#"{"active":1,"workspaces":[{"active":0,"columns":[]},{"active":0,"columns":[{"app_id":"a","width":"full"}]}],"widths":{}}"#).unwrap();
         assert_eq!(saved.grids.len(), 1);
         assert_eq!(saved.grids[0].active, 1);
-        assert_eq!(saved.grids[0].workspaces[1].columns[0].app_id, "a");
+        assert_eq!(saved.grids[0].cells[1].windows[0].app_id, "a");
         assert_eq!(saved.grids[0].display.as_deref(), Some(""), "the main display's");
     }
 

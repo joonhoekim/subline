@@ -57,6 +57,16 @@ pub struct Mirror {
     pub scale: f64,
 }
 
+/// Where the view last rested: how far along its row (px), the row, the cell, and the grid's
+/// size then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rest {
+    pub along: i32,
+    pub row: usize,
+    pub cell: usize,
+    pub grid: (usize, usize),
+}
+
 /// A display's own shell: its view, zoom, strip, dock, overview, panel and their touches.
 /// Everything else of the shell and of input is one for all displays.
 pub struct Desk {
@@ -67,8 +77,7 @@ pub struct Desk {
     pub overview: crate::overview::Overview,
     /// How far the view is off its rest, along the row and between rows; springs back to 0.
     pub motion: (Motion, Motion),
-    /// Where the view last rested: along the row, the row, the cell, and the grid's size then.
-    pub last_rest: Option<(i32, usize, usize, (usize, usize))>,
+    pub last_rest: Option<Rest>,
     /// Each window's cell as laid out in the space, what the overview spreads apart.
     pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
     /// Every cell as laid out in the space, empty or not.
@@ -541,7 +550,7 @@ impl Subline {
         let mut layout = Layout::default();
         let (rows, columns) = self.settings.grid_size(grid);
         layout.set_grid(rows, columns);
-        layout.focus_workspace_at(crate::settings::default_cell(layout.grid()));
+        layout.focus_cell(crate::settings::default_cell(layout.grid()));
         layout
     }
 
@@ -1073,7 +1082,7 @@ impl Subline {
                 subline_ipc::DisplayGrid {
                     output: self.displays.list[i].output.name(),
                     grid,
-                    cell: self.grids.get(grid).active_workspace(),
+                    cell: self.grids.get(grid).active_cell(),
                     focused: Some(i) == current,
                     strip_grids,
                     strip_more,
@@ -1104,7 +1113,7 @@ impl Subline {
                     number: g + 1,
                     display: self.owner_of_grid(g).map(|i| self.displays.list[i].output.name()),
                     shown: self.display_of_grid(g).is_some(),
-                    active_workspace: layout.active_workspace(),
+                    active_workspace: layout.active_cell(),
                     windows: layout.windows().map(crate::state::window_id).collect(),
                     size: Some(layout.grid().into()),
                 }

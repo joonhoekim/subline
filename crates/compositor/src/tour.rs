@@ -377,8 +377,8 @@ impl Subline {
     pub fn tour_facts(&self) -> Facts {
         let layout = self.layout();
         let active = layout.active_window();
-        let workspaces = layout.workspaces();
-        let at = layout.active_workspace();
+        let workspaces = layout.cells();
+        let at = layout.active_cell();
         let ws = workspaces.get(at);
         let panel = &self.desk().shell.panel;
         let panel_open = [PanelKind::ControlCenter, PanelKind::Notifications, PanelKind::Clipboard].into_iter().find(|k| panel.is_open(*k));
@@ -404,7 +404,7 @@ impl Subline {
             focused: active.map(window_id),
             display: self.current_index(),
             workspace: (self.grid_at_hand(), at),
-            default: at == self.default_workspace(),
+            default: at == self.start_cell(),
             homes: self.grids.numbers().flat_map(|g| self.grids.get(g).windows().map(move |w| (window_id(w), g))).collect(),
             arrangement: workspaces.iter().enumerate().flat_map(|(i, ws)| ws.windows().iter().enumerate().map(move |(n, w)| (window_id(w), (i, n)))).collect(),
             place: active.and_then(|w| workspaces.iter().position(|ws| ws.windows().contains(w))).map(|i| (self.grid_at_hand(), i)),
@@ -416,8 +416,8 @@ impl Subline {
     /// The grid at hand as the space's figure draws it.
     fn tour_space(&self) -> subline_tutorial::Space {
         let layout = self.layout();
-        let at = layout.active_workspace();
-        let tiles = layout.workspaces().get(at).and_then(|ws| ws.tiles()).map_or_else(Vec::new, |tiles| {
+        let at = layout.active_cell();
+        let tiles = layout.cells().get(at).and_then(|ws| ws.tiles()).map_or_else(Vec::new, |tiles| {
             let (w, h) = (1600.0, 1000.0);
             tiles.rects(subline_layout::bsp::Rect::new(0, 0, w as i32, h as i32)).into_iter().map(|r| [r.x as f64 / w, r.y as f64 / h, r.w as f64 / w, r.h as f64 / h]).collect()
         });
@@ -443,7 +443,7 @@ impl Subline {
                         subline_tutorial::GridBox {
                             number: g + 1,
                             shape: layout.grid(),
-                            used: layout.workspaces().iter().map(|ws| !ws.windows().is_empty()).collect(),
+                            used: layout.cells().iter().map(|ws| !ws.windows().is_empty()).collect(),
                             shown: self.display_of_grid(g) == Some(i),
                         }
                     })

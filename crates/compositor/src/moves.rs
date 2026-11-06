@@ -82,7 +82,7 @@ impl MoveMap {
     /// goes `hold` after the screen came to rest. When to be woken to go, if it waits.
     pub fn tick(&mut self, now: Instant, n: Now) -> Option<Instant> {
         let shape = n.layout.grid();
-        let key = (n.grid, n.layout.active_workspace(), shape);
+        let key = (n.grid, n.layout.active_cell(), shape);
         let last = self.seen.replace(key);
         if !n.allowed {
             *self = Self { seen: self.seen, shows: self.shows, ..Self::default() };
@@ -146,7 +146,7 @@ impl MoveMap {
         let cells = (0..rows * columns)
             .map(|i| Rectangle::new((left + (i % columns) as i32 * (cell.w + CELL_GAP), top + (i / columns) as i32 * (cell.h + CELL_GAP)).into(), cell))
             .collect();
-        let (r, c) = layout.cell_of(layout.active_workspace());
+        let (r, c) = layout.cell_of(layout.active_cell());
         let dx = motion.0.value(now) / viewport.size.w.max(1) as f64;
         let dy = motion.1.value(now) / viewport.size.h.max(1) as f64;
         let lit = ((c as f64 - dx).clamp(0.0, columns as f64 - 1.0), (r as f64 - dy).clamp(0.0, rows as f64 - 1.0));
@@ -189,7 +189,7 @@ const FRAME: i32 = 2;
 
 /// Cell `i`'s tiles as they lie, drawn within `rect` (a pixel in from its edge, a pixel apart).
 pub fn tiles_in<W: PartialEq + Clone>(layout: &Layout<W>, i: usize, rect: Rectangle<i32, Logical>) -> Vec<Rectangle<i32, Logical>> {
-    let Some(cell) = layout.workspaces().get(i) else { return Vec::new() };
+    let Some(cell) = layout.cells().get(i) else { return Vec::new() };
     let tiles = layout.tile_rects(cell);
     // The tiles fill their cell: their extent is its size.
     let (cw, ch) = tiles.iter().fold((1, 1), |(w, h), t| (w.max(t.x + t.w), h.max(t.y + t.h)));
@@ -344,7 +344,7 @@ mod tests {
     fn a_cells_tiles_are_drawn_as_they_lie_within_it() {
         let mut layout: Layout<u32> = Layout::default();
         layout.set_grid(3, 3);
-        let at = layout.active_workspace();
+        let at = layout.active_cell();
         layout.add_window(1);
         layout.add_window(2);
         layout.arrange(1600, 1000, crate::layout::bsp::Rect::new(0, 0, 1600, 1000));
@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(map.tick(t, now(&layout, &still, 0)), None, "the first look is not a move");
         assert_eq!(map.shows, 0);
         let mut moved = grid();
-        moved.focus_workspace_at(5);
+        moved.focus_cell(5);
         let wake = map.tick(t, now(&moved, &still, 0));
         assert_eq!(map.shows, 1);
         assert_eq!(wake, Some(t + Duration::from_millis(700)), "woken to go");
@@ -383,7 +383,7 @@ mod tests {
     #[test]
     fn its_lit_cell_is_where_the_screen_is() {
         let mut layout = grid();
-        layout.focus_workspace_at(5);
+        layout.focus_cell(5);
         let view = Rectangle::from_size((1000, 600).into());
         let mut map = MoveMap::default();
         let t = Instant::now();

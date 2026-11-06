@@ -57,14 +57,14 @@ impl LabelSize {
 /// The least a button takes for a finger, whatever is drawn.
 const TARGET_MM: f64 = 9.0;
 const CLOSE_FONT: f32 = 18.0;
-const WS_CLOSE_D: i32 = 32;
-const WS_MARGIN: i32 = 8;
-const WS_ROW_H: i32 = 44;
-const WS_ROW_GAP: i32 = 6;
-const WS_PAD: i32 = 6;
-const WS_TEXT_GAP: i32 = 10;
-const WS_ROW_MIN_W: i32 = 180;
-const WS_ROW_MAX_W: i32 = 220;
+const ROW_CLOSE_D: i32 = 32;
+const ROW_MARGIN: i32 = 8;
+const ROW_H: i32 = 44;
+const ROW_GAP: i32 = 6;
+const ROW_PAD: i32 = 6;
+const ROW_TEXT_GAP: i32 = 10;
+const ROW_MIN_W: i32 = 180;
+const ROW_MAX_W: i32 = 220;
 /// A display's name before its row of grid buttons.
 const DISPLAY_W: i32 = 84;
 const HINT_TIME: Duration = Duration::from_millis(1500);
@@ -80,7 +80,7 @@ pub struct ShellTouch {
     cross: Option<(f64, VelocityTracker)>,
     target: Target,
     home: Option<HomePan>,
-    /// Held on a tile it lifts it, on a workspace's close button it closes its windows.
+    /// Held on a tile it lifts it, on a cell row's close button it closes its windows.
     press: Option<LongPress>,
     /// The display it went down on.
     display: Option<Output>,
@@ -91,7 +91,8 @@ enum Target {
     Empty,
     Tile(Window),
     TileClose(Window),
-    Workspace(usize),
+    /// A cell's row in the list.
+    Row(usize),
     /// An empty grid cell.
     Cell(usize),
     /// One of the grids' buttons.
@@ -101,7 +102,7 @@ enum Target {
     /// A grid's button being dragged to another display's row.
     GridDrag(usize),
     Settings,
-    WorkspaceClose { index: usize, windows: Vec<Window>, done: bool },
+    RowClose { index: usize, windows: Vec<Window>, done: bool },
     /// An app on home by its icon; `held` once its menu opened.
     HomeApp { app: usize, icon: Rectangle<i32, Logical>, held: bool },
     /// On home's open menu, the choice under the finger if any; `None` outside it, which only
@@ -109,7 +110,7 @@ enum Target {
     HomeMenu(Option<Option<HomeChoice>>),
 }
 
-pub(crate) struct WorkspaceRow {
+pub(crate) struct CellRow {
     pub index: usize,
     pub windows: Vec<Window>,
     title: String,
@@ -139,7 +140,7 @@ pub struct Overview {
     pub(crate) landing: bool,
     /// A close button let go too soon: its row's fill going back.
     hint: Option<(usize, Instant, Slide)>,
-    rows: Memo<(), Rc<Vec<WorkspaceRow>>>,
+    rows: Memo<(), Rc<Vec<CellRow>>>,
     grids: Memo<(), Rc<Vec<GridRow>>>,
 }
 
@@ -156,7 +157,7 @@ impl Subline {
                     _ => self.overview_target(pos),
                 };
                 let press = match target {
-                    Target::WorkspaceClose { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.workspace_close_held(press))),
+                    Target::RowClose { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.row_close_held(press))),
                     Target::Tile(_) => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.overview_tile_held(press))),
                     Target::HomeApp { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.home_app_held(press))),
                     _ => None,
@@ -297,12 +298,12 @@ impl Subline {
         if let Some(chip) = self.grid_chips().into_iter().find(|c| c.rect.to_f64().contains(pos)) {
             return if chip.new { Target::NewGrid } else { Target::Grid(chip.grid) };
         }
-        for row in self.workspace_rows().iter() {
+        for row in self.cell_rows().iter() {
             if !row.windows.is_empty() && row.hit.contains(pos) {
-                return Target::WorkspaceClose { index: row.index, windows: row.windows.clone(), done: false };
+                return Target::RowClose { index: row.index, windows: row.windows.clone(), done: false };
             }
             if row.row.to_f64().contains(pos) {
-                return Target::Workspace(row.index);
+                return Target::Row(row.index);
             }
         }
         let tiles = self.overview_tiles();
@@ -327,7 +328,7 @@ impl Subline {
             Target::Tile(window) => {
                 self.layout_mut().focus_window(&window);
             }
-            Target::WorkspaceClose { index, done, .. } => {
+            Target::RowClose { index, done, .. } => {
                 if !done && let Some(press) = press {
                     let now = Instant::now();
                     let mut fill = Slide::at(press.fraction(now));
@@ -343,14 +344,14 @@ impl Subline {
                 self.open_settings(None);
                 return;
             }
-            Target::Workspace(index) => {
-                if self.layout_mut().focus_workspace_at(index) {
+            Target::Row(index) => {
+                if self.layout_mut().focus_cell(index) {
                     self.relayout();
                 }
                 return;
             }
             Target::Cell(index) => {
-                self.layout_mut().focus_workspace_at(index);
+                self.layout_mut().focus_cell(index);
             }
             Target::Grid(grid) => {
                 self.show_grid(grid);
@@ -384,18 +385,14 @@ impl Subline {
         let mut remaining = projected(along_now, velocity, decel);
         let towards = if remaining < 0.0 { 1 } else { -1 };
         loop {
-            let step = match axis {
-                Axis::Horizontal => match self.layout().neighbor_step(towards, self.extent(axis) as i32) {
-                    Some(step) => step as f64,
-                    None => break,
-                },
-                Axis::Vertical if self.layout().has_neighbor_workspace(towards) => self.extent(axis),
-                Axis::Vertical => break,
-            };
+            if !self.layout().has_cell(crate::gesture::dir_of(axis, towards)) {
+                break;
+            }
+            let step = self.extent(axis);
             if remaining.abs() < step * fraction {
                 break;
             }
-            self.layout_mut().go(axis == Axis::Horizontal, towards);
+            self.layout_mut().go(crate::gesture::dir_of(axis, towards));
             remaining -= step * -(towards as f64);
         }
         self.motion_mut(axis).release(velocity, Instant::now(), omega);
@@ -450,8 +447,8 @@ impl Subline {
         }
     }
 
-    fn workspace_close_held(&mut self, press: LongPress) {
-        let Some(ShellTouch { target: Target::WorkspaceClose { windows, done, .. }, track: TouchTrack { axis: None, .. }, press: since, .. }) = &mut self.shell_touch
+    fn row_close_held(&mut self, press: LongPress) {
+        let Some(ShellTouch { target: Target::RowClose { windows, done, .. }, track: TouchTrack { axis: None, .. }, press: since, .. }) = &mut self.shell_touch
         else {
             return;
         };
@@ -622,53 +619,53 @@ impl Scene<'_> {
     /// The current row is where a swipe would land while one is held. A grid's cells are listed
     /// row by row, a gap between the grid's rows; a list too long for the screen goes on in
     /// another column beside it.
-    pub(crate) fn workspace_rows(&self) -> Rc<Vec<WorkspaceRow>> {
+    pub(crate) fn cell_rows(&self) -> Rc<Vec<CellRow>> {
         if let Some(rows) = self.overview.rows.get(self.stamp, &()) {
             return rows;
         }
-        self.overview.rows.put(self.stamp, (), Rc::new(self.workspace_rows_now()))
+        self.overview.rows.put(self.stamp, (), Rc::new(self.cell_rows_now()))
     }
 
-    fn workspace_rows_now(&self) -> Vec<WorkspaceRow> {
+    fn cell_rows_now(&self) -> Vec<CellRow> {
         if !self.settings.flag("overview.list") {
             return Vec::new();
         }
         let view = self.viewport;
         let area = inside(self.insets, view);
         let layout = self.layout;
-        let workspaces = layout.workspaces();
-        let titles: Vec<String> = (0..workspaces.len()).map(|i| crate::empty::cell_name(self.settings, self.grid, i)).collect();
+        let all = layout.cells();
+        let titles: Vec<String> = (0..all.len()).map(|i| crate::empty::cell_name(self.settings, self.grid, i)).collect();
         let text_w = titles.iter().map(|t| text_width(t)).max().unwrap_or(0);
-        let width = (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP + text_w + 2 * WS_PAD).clamp(WS_ROW_MIN_W, WS_ROW_MAX_W);
-        let n = workspaces.len() as i32;
-        let room = area.size.h - 2 * (WS_ROW_H + 3 * WS_ROW_GAP);
-        let per_column = ((room + WS_ROW_GAP) / (WS_ROW_H + WS_ROW_GAP)).max(1);
+        let width = (ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP + text_w + 2 * ROW_PAD).clamp(ROW_MIN_W, ROW_MAX_W);
+        let n = all.len() as i32;
+        let room = area.size.h - 2 * (ROW_H + 3 * ROW_GAP);
+        let per_column = ((room + ROW_GAP) / (ROW_H + ROW_GAP)).max(1);
         let group = match layout.grid() {
             (_, columns) if n <= per_column => columns,
             _ => usize::MAX,
         };
-        let gaps = |i: usize| (i / group) as i32 * 2 * WS_ROW_GAP;
+        let gaps = |i: usize| (i / group) as i32 * 2 * ROW_GAP;
         let shown = n.min(per_column);
-        let height = shown * WS_ROW_H + (shown - 1).max(0) * WS_ROW_GAP + gaps(workspaces.len().saturating_sub(1));
+        let height = shown * ROW_H + (shown - 1).max(0) * ROW_GAP + gaps(all.len().saturating_sub(1));
         let top = area.loc.y + (area.size.h - height) / 2;
         let landing = self.drag.and_then(|drag| {
             let (dx, dy) = if drag.axis == Axis::Horizontal { (drag.landing, 0) } else { (0, drag.landing) };
             layout.cell_beside(dx, dy)
         });
-        let current = landing.unwrap_or(layout.active_workspace()).min(workspaces.len().saturating_sub(1));
-        workspaces
+        let current = landing.unwrap_or(layout.active_cell()).min(all.len().saturating_sub(1));
+        all
             .iter()
             .zip(titles)
             .enumerate()
             .map(|(i, (ws, title))| {
                 let (column, line) = (i as i32 / per_column, i as i32 % per_column);
-                let y = top + line * (WS_ROW_H + WS_ROW_GAP) + gaps(i);
-                let row = Rectangle::new((view.loc.x + WS_MARGIN + column * (width + WS_MARGIN), y).into(), (width, WS_ROW_H).into());
-                let close = Rectangle::new((row.loc.x + WS_PAD, y + (WS_ROW_H - WS_CLOSE_D) / 2).into(), (WS_CLOSE_D, WS_CLOSE_D).into()).to_f64();
+                let y = top + line * (ROW_H + ROW_GAP) + gaps(i);
+                let row = Rectangle::new((view.loc.x + ROW_MARGIN + column * (width + ROW_MARGIN), y).into(), (width, ROW_H).into());
+                let close = Rectangle::new((row.loc.x + ROW_PAD, y + (ROW_H - ROW_CLOSE_D) / 2).into(), (ROW_CLOSE_D, ROW_CLOSE_D).into()).to_f64();
                 let mut hit = around(close, self.mm(TARGET_MM));
                 hit.loc.x = hit.loc.x.max(view.loc.x as f64);
                 let windows = ws.windows().to_vec();
-                WorkspaceRow { index: i, windows, title, row, close, hit, current: i == current }
+                CellRow { index: i, windows, title, row, close, hit, current: i == current }
             })
             .collect()
     }
@@ -695,12 +692,12 @@ impl Scene<'_> {
         let here = facts.here;
         let count = facts.owned.len() as i32;
         let bottom = view.loc.y + view.size.h;
-        let step = WS_ROW_H + WS_ROW_GAP;
+        let step = ROW_H + ROW_GAP;
         let (x, y, down) = match self.settings_row() {
-            Some(settings) => (settings.loc.x, (settings.loc.y + WS_ROW_H + 3 * WS_ROW_GAP).min(bottom - WS_MARGIN - count * step + WS_ROW_GAP), true),
-            None => (view.loc.x + WS_MARGIN, bottom - (crate::dock::height(self.band) + WS_ROW_H) / 2, false),
+            Some(settings) => (settings.loc.x, (settings.loc.y + ROW_H + 3 * ROW_GAP).min(bottom - ROW_MARGIN - count * step + ROW_GAP), true),
+            None => (view.loc.x + ROW_MARGIN, bottom - (crate::dock::height(self.band) + ROW_H) / 2, false),
         };
-        let named = if count > 1 { DISPLAY_W + WS_ROW_GAP } else { 0 };
+        let named = if count > 1 { DISPLAY_W + ROW_GAP } else { 0 };
         std::iter::once(here)
             .chain((0..facts.owned.len()).filter(|&i| i != here))
             .enumerate()
@@ -712,10 +709,10 @@ impl Scene<'_> {
                     .map(|&g| (g, false))
                     .chain(new.map(|g| (g, true)))
                     .enumerate()
-                    .map(|(n, (grid, new))| Chip { grid, new, rect: Rectangle::new((x + named + n as i32 * step, y).into(), (WS_ROW_H, WS_ROW_H).into()) })
+                    .map(|(n, (grid, new))| Chip { grid, new, rect: Rectangle::new((x + named + n as i32 * step, y).into(), (ROW_H, ROW_H).into()) })
                     .collect();
-                let width = (named + chips.len().max(1) as i32 * step - WS_ROW_GAP).max(WS_ROW_MAX_W);
-                (display, Rectangle::new((x, y).into(), (width, WS_ROW_H).into()), chips)
+                let width = (named + chips.len().max(1) as i32 * step - ROW_GAP).max(ROW_MAX_W);
+                (display, Rectangle::new((x, y).into(), (width, ROW_H).into()), chips)
             })
             .collect()
     }
@@ -724,8 +721,8 @@ impl Scene<'_> {
         if self.view != View::Overview {
             return None;
         }
-        let last = self.workspace_rows().last()?.row;
-        Some(Rectangle::new((last.loc.x, last.loc.y + WS_ROW_H + 3 * WS_ROW_GAP).into(), last.size))
+        let last = self.cell_rows().last()?.row;
+        Some(Rectangle::new((last.loc.x, last.loc.y + ROW_H + 3 * ROW_GAP).into(), last.size))
     }
 
     /// Content only, no shadows, front to back.
@@ -790,12 +787,12 @@ impl Scene<'_> {
         ((from - self.camera.view_zoom(now)) / (from - whole).max(1e-6)).clamp(0.0, 1.0)
     }
 
-    /// The area the whole grid is fitted into: right of the workspace list, between the strip
+    /// The area the whole grid is fitted into: right of the cell list, between the strip
     /// (and the top tiles' labels) and the dock; what is turned off leaves its room.
     fn whole_area(&self) -> Rectangle<f64, Logical> {
         let area = inside(self.insets, self.viewport).to_f64();
-        let list = self.workspace_rows().iter().map(|r| r.row.loc.x + r.row.size.w).max().map_or(area.loc.x, f64::from);
-        let margin = WS_MARGIN as f64;
+        let list = self.cell_rows().iter().map(|r| r.row.loc.x + r.row.size.w).max().map_or(area.loc.x, f64::from);
+        let margin = ROW_MARGIN as f64;
         let (left, top) = (list + margin, area.loc.y + margin);
         let (right, bottom) = (area.loc.x + area.size.w - margin, area.loc.y + area.size.h - crate::dock::height(self.band) as f64 - margin);
         // A small display (1024x768 at scale 2) leaves no room beside the list.
@@ -875,7 +872,7 @@ impl Scene<'_> {
     }
 
     fn follow_margin(&self) -> f64 {
-        self.overview_gap().max(WS_MARGIN as f64)
+        self.overview_gap().max(ROW_MARGIN as f64)
     }
 
     /// What keeps the overview at rest where it was once its layout jumped by `jump` (laid-out
@@ -909,7 +906,7 @@ impl Scene<'_> {
     /// does: in the area's middle, or just in sight; never past the grid's edges.
     pub fn whole_follow_pan(&self, from: Point<f64, Logical>) -> Point<f64, Logical> {
         let (Some(zoom), Some(first), Some(last)) = (self.whole_zoom(), self.grid_cells.first(), self.grid_cells.last()) else { return Point::default() };
-        let Some(cell) = self.grid_cells.get(self.layout.active_workspace()) else { return Point::default() };
+        let Some(cell) = self.grid_cells.get(self.layout.active_cell()) else { return Point::default() };
         let area = self.whole_area();
         let (grid, cell) = ((middle(first.to_f64()) + middle(last.to_f64())).downscale(2.0), cell.to_f64());
         let (sx, sy) = self.spread_at(zoom);
@@ -946,11 +943,11 @@ impl Scene<'_> {
     /// The grid's empty cells as the overview shows them.
     pub(crate) fn empty_cells(&self) -> Vec<(usize, Rectangle<f64, Logical>)> {
         let now = self.frame;
-        let workspaces = self.layout.workspaces();
+        let all = self.layout.cells();
         self.grid_cells
             .iter()
             .enumerate()
-            .filter(|(i, _)| workspaces.get(*i).is_some_and(|ws| ws.windows().is_empty()))
+            .filter(|(i, _)| all.get(*i).is_some_and(|ws| ws.windows().is_empty()))
             .map(|(i, cell)| {
                 let cell = cell.to_f64();
                 (i, self.zoomed(cell, cell.loc + cell.size.downscale(2.0).to_point(), now))
@@ -992,7 +989,7 @@ impl Scene<'_> {
     }
 
     /// In over the first 10 mm of a cell move, out over the last.
-    fn workspace_move_alpha(&self, motion: &(Motion, Motion)) -> f32 {
+    fn cell_move_alpha(&self, motion: &(Motion, Motion)) -> f32 {
         let now = self.frame;
         let sideways = motion.0.value(now).abs();
         ((motion.1.value(now).abs().max(sideways) / self.mm(10.0)).min(1.0) * self.camera.presence(now)) as f32
@@ -1025,7 +1022,7 @@ impl Overview {
             || self.hint.as_ref().is_some_and(|(_, _, fill)| fill.motion.is_moving())
     }
 
-    /// The list of workspaces, the grids' buttons, the settings row, the empty cells' places and
+    /// The list of cells, the grids' buttons, the settings row, the empty cells' places and
     /// the tiles' labels.
     pub fn render<R>(scene: &Scene, draw: &mut Draw<R>, motion: &(Motion, Motion), held: Held, facts: Option<GridFacts>, blurred: Option<&crate::wallpaper::Blurred>) -> Vec<ShellElement<R>>
     where
@@ -1035,7 +1032,7 @@ impl Overview {
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let alpha = scene.overview_alpha();
-        let shown = alpha.max(scene.workspace_move_alpha(motion));
+        let shown = alpha.max(scene.cell_move_alpha(motion));
         let view = scene.viewport;
         if shown < 0.01 {
             return Vec::new();
@@ -1043,26 +1040,26 @@ impl Overview {
         let screen = view.to_f64();
         let mut elements = Vec::new();
         let hint = scene.overview.hint.as_ref().map(|(i, _, fill)| (*i, fill.value(scene.frame)));
-        for row in scene.workspace_rows().iter() {
+        for row in scene.cell_rows().iter() {
             let held_here = held.progress.filter(|_| held.row == Some(row.index));
             let hinted = hint.filter(|(i, _)| *i == row.index).map(|(_, fill)| fill);
-            let room = row.row.size.w - (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP) - WS_PAD;
+            let room = row.row.size.w - (ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP) - ROW_PAD;
             let title = paint.fit(&row.title, FONT_BODY, room);
             let block = Block { width: 0, lines: 1, bold: row.current };
             let label = paint.block(&title, FONT_BODY, pal().white, scale, block);
-            let text_at = Point::from((row.row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.row.loc.y + (WS_ROW_H - label.size.h) / 2));
+            let text_at = Point::from((row.row.loc.x + ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP, row.row.loc.y + (ROW_H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, shown));
             if !row.windows.is_empty() {
                 elements.extend(crate::draw::close_disc(paint, renderer, row.close.to_i32_round(), CLOSE_FONT + 4.0, role(Role::OverviewRaised), scale, shown));
             }
             if let Some(p) = held_here.or(hinted) {
-                elements.extend(crate::draw::progress_fill(paint, renderer, row.row, WS_ROW_H / 2, role(Role::OverviewClosing), p, scale, shown));
+                elements.extend(crate::draw::progress_fill(paint, renderer, row.row, ROW_H / 2, role(Role::OverviewClosing), p, scale, shown));
             }
             if crate::parts::outlined() {
                 let edge = if row.current { pal().lit } else { pal().edge };
-                elements.extend(crate::parts::edged(paint, renderer, row.row, WS_ROW_H / 2, pal().osd_bg, edge, scale, shown));
+                elements.extend(crate::parts::edged(paint, renderer, row.row, ROW_H / 2, pal().osd_bg, edge, scale, shown));
             } else {
-                let bg = paint.rounded(row.row.size, WS_ROW_H / 2, if row.current { role(Role::OverviewCurrent) } else { role(Role::OverviewButton) }, scale);
+                let bg = paint.rounded(row.row.size, ROW_H / 2, if row.current { role(Role::OverviewCurrent) } else { role(Role::OverviewButton) }, scale);
                 elements.extend(bg.shell(renderer, row.row.loc, scale, shown));
             }
         }
@@ -1074,8 +1071,8 @@ impl Overview {
         let rows = scene.grid_rows(|| facts);
         let mut chips: Vec<(usize, bool, Rectangle<i32, Logical>)> = Vec::new();
         if let Some((grid, at)) = dragged {
-            let size = Size::from((WS_ROW_H, WS_ROW_H));
-            chips.push((grid, false, Rectangle::new(at.to_i32_round() - Point::from((WS_ROW_H / 2, WS_ROW_H / 2)), size)));
+            let size = Size::from((ROW_H, ROW_H));
+            chips.push((grid, false, Rectangle::new(at.to_i32_round() - Point::from((ROW_H / 2, ROW_H / 2)), size)));
         }
         chips.extend(rows.iter().flat_map(|(_, _, c)| c).filter(|c| dragged.is_none_or(|(g, _)| g != c.grid || c.new)).map(|c| (c.grid, c.new, c.rect)));
         for (grid, new, chip) in chips {
@@ -1099,29 +1096,29 @@ impl Overview {
         }
         if names.len() > 1 {
             for (display, band, _) in rows.iter() {
-                let name = paint.fit(&names[*display], FONT_LABEL, DISPLAY_W - 2 * WS_PAD);
+                let name = paint.fit(&names[*display], FONT_LABEL, DISPLAY_W - 2 * ROW_PAD);
                 let label = paint.label(&name, FONT_LABEL, pal().white, scale);
-                let at = band.loc + Point::from(((DISPLAY_W - label.size.w) / 2, (WS_ROW_H - label.size.h) / 2));
+                let at = band.loc + Point::from(((DISPLAY_W - label.size.w) / 2, (ROW_H - label.size.h) / 2));
                 elements.extend(label.shell(renderer, at, scale, alpha));
                 let over = dragged.is_some_and(|(_, at)| band.to_f64().contains(at));
-                let tag = paint.rounded((DISPLAY_W, WS_ROW_H).into(), WS_ROW_H / 2, role(Role::OverviewButton), scale);
+                let tag = paint.rounded((DISPLAY_W, ROW_H).into(), ROW_H / 2, role(Role::OverviewButton), scale);
                 elements.extend(tag.shell(renderer, band.loc, scale, alpha));
                 if dragged.is_some() {
-                    let fill = paint.rounded(band.size + Size::from((2 * WS_PAD, 2 * WS_PAD)), WS_ROW_H / 2 + WS_PAD, if over { role(Role::OverviewRaised) } else { role(Role::OverviewButton) }, scale);
-                    elements.extend(fill.shell(renderer, band.loc - Point::from((WS_PAD, WS_PAD)), scale, alpha));
+                    let fill = paint.rounded(band.size + Size::from((2 * ROW_PAD, 2 * ROW_PAD)), ROW_H / 2 + ROW_PAD, if over { role(Role::OverviewRaised) } else { role(Role::OverviewButton) }, scale);
+                    elements.extend(fill.shell(renderer, band.loc - Point::from((ROW_PAD, ROW_PAD)), scale, alpha));
                 }
             }
         }
         if let Some(row) = scene.settings_row() {
             let label = paint.label(&tr!("overview-settings"), FONT_BODY, pal().white, scale);
-            let text_at = Point::from((row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.loc.y + (WS_ROW_H - label.size.h) / 2));
+            let text_at = Point::from((row.loc.x + ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP, row.loc.y + (ROW_H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, alpha));
-            let icon = Rectangle::new((row.loc.x + WS_PAD + (WS_CLOSE_D - 20) / 2, row.loc.y + (WS_ROW_H - 20) / 2).into(), (20, 20).into());
+            let icon = Rectangle::new((row.loc.x + ROW_PAD + (ROW_CLOSE_D - 20) / 2, row.loc.y + (ROW_H - 20) / 2).into(), (20, 20).into());
             if let Some(i) = icons.named("preferences-system-symbolic", (20.0 * scale).round() as u32).ready() {
                 elements.extend(i.shell(renderer, icon, scale, alpha));
             }
             let fill = if crate::parts::outlined() { pal().osd_bg } else { role(Role::OverviewButton) };
-            elements.extend(crate::parts::card(paint, renderer, row, WS_ROW_H / 2, fill, scale, alpha));
+            elements.extend(crate::parts::card(paint, renderer, row, ROW_H / 2, fill, scale, alpha));
         }
         let zoom = scene.camera.zoom(scene.frame);
         let fit_zoom = if scene.view == View::Overview { scene.camera_target().0 } else { scene.overview_zoom() };
@@ -1224,8 +1221,8 @@ impl Subline {
         }
     }
 
-    pub(crate) fn workspace_rows(&self) -> Rc<Vec<WorkspaceRow>> {
-        self.scene().map_or_else(|| Rc::new(Vec::new()), |s| s.workspace_rows())
+    pub(crate) fn cell_rows(&self) -> Rc<Vec<CellRow>> {
+        self.scene().map_or_else(|| Rc::new(Vec::new()), |s| s.cell_rows())
     }
 
     pub(crate) fn grid_rows(&self) -> Rc<Vec<GridRow>> {
@@ -1388,10 +1385,10 @@ impl Subline {
         self.scene()?.tile_close(tile)
     }
 
-    fn workspace_close_progress(&self) -> Option<f64> {
+    fn row_close_progress(&self) -> Option<f64> {
         match &self.shell_touch {
-            Some(ShellTouch { target: Target::WorkspaceClose { done: true, .. }, .. }) => Some(1.0),
-            Some(ShellTouch { target: Target::WorkspaceClose { .. }, press: Some(press), .. }) => Some(press.fraction(self.frame)),
+            Some(ShellTouch { target: Target::RowClose { done: true, .. }, .. }) => Some(1.0),
+            Some(ShellTouch { target: Target::RowClose { .. }, press: Some(press), .. }) => Some(press.fraction(self.frame)),
             _ => None,
         }
     }
@@ -1402,14 +1399,14 @@ impl Subline {
             return Held::default();
         }
         let row = match &self.shell_touch {
-            Some(ShellTouch { target: Target::WorkspaceClose { index, .. }, .. }) => Some(*index),
+            Some(ShellTouch { target: Target::RowClose { index, .. }, .. }) => Some(*index),
             _ => None,
         };
         let grid = match &self.shell_touch {
             Some(ShellTouch { target: Target::GridDrag(grid), track, .. }) => Some((*grid, track.last)),
             _ => None,
         };
-        Held { progress: self.workspace_close_progress(), row, grid }
+        Held { progress: self.row_close_progress(), row, grid }
     }
 
     /// The overview of display `here`.

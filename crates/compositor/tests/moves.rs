@@ -105,7 +105,7 @@ fn a_held_swipe_holds_the_map_with_its_lit_cell_where_the_screen_is() {
     assert!(display(&compositor).move_map.is_some(), "held past its time, it stays");
     compositor.replay_events(&lift(&held));
     wait_for("gone after letting go", || display(&compositor).move_map.is_none().then_some(()));
-    assert_eq!(compositor.active_workspace(), 4, "short of halfway: back");
+    assert_eq!(compositor.active_cell(), 4, "short of halfway: back");
 }
 
 #[test]
@@ -168,7 +168,7 @@ fn a_window_carried_into_the_next_cell_stays_where_it_was() {
     compositor.wait_still();
     compositor.action(Action::MoveColumnLeft);
     let carried = compositor.screenshot();
-    assert_eq!(compositor.active_workspace(), 3);
+    assert_eq!(compositor.active_cell(), 3);
     assert_eq!(carried.pixel((1400, 500)), RED.1, "over the emptied cell sliding away under it");
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel((1400, 500)), RED.1);
@@ -176,7 +176,7 @@ fn a_window_carried_into_the_next_cell_stays_where_it_was() {
     compositor.configure("version = 1\n[gesture]\nspring_omega = 8\n[moves]\nmap = false\ncarry = false\n");
     compositor.action(Action::MoveColumnRight);
     let riding = compositor.screenshot();
-    assert_eq!(compositor.active_workspace(), 4);
+    assert_eq!(compositor.active_cell(), 4);
     assert_ne!(riding.pixel((200, 500)), RED.1, "off, it comes in with the new cell from the right");
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel((200, 500)), RED.1);

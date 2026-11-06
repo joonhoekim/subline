@@ -65,7 +65,7 @@ impl Subline {
     pub fn fullscreen_settle(&mut self) {
         let grids = &self.grids;
         self.fullscreen.retain(|w| {
-            grids.numbers().any(|g| grids.get(g).workspaces().iter().any(|ws| ws.active_window() == Some(w)))
+            grids.numbers().any(|g| grids.get(g).cells().iter().any(|ws| ws.active_window() == Some(w)))
         });
     }
 

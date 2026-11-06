@@ -910,8 +910,8 @@ impl Dock {
     }
 
     /// Where the lifted icon would land: among the pinned apps by its center, or unpinned once it
-    /// is past them or lifted clear of the dock. Over the overview, held over a tile, a cell or a
-    /// column's place it would open its app there instead.
+    /// is past them or lifted clear of the dock. Over the overview, held over a tile or a cell it would
+    /// open its app there instead.
     fn drag_to(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, pos: Point<f64, Logical>) {
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         let Some(layout) = self.layout(cx, scene, kit) else { return };

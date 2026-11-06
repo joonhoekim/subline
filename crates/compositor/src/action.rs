@@ -7,6 +7,7 @@ pub use subline_ipc::Action;
 
 use subline_ipc::View;
 
+use crate::bsp::Dir;
 use crate::state::Subline;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,7 +21,7 @@ pub enum Bound {
     Action(Action),
     Spawn(String),
     /// 1-based, as on the keys.
-    Workspace(usize),
+    Cell(usize),
     /// A grid on the focused display, 1-based.
     Grid(usize),
     /// The focused window to a grid, 1-based.
@@ -125,7 +126,7 @@ fn parse_bound(text: &str) -> Option<Bound> {
         return Some(Bound::Spawn(command.trim().to_owned()));
     }
     if let Some(n) = text.strip_prefix("workspace:") {
-        return n.trim().parse().ok().filter(|&n| n >= 1).map(Bound::Workspace);
+        return n.trim().parse().ok().filter(|&n| n >= 1).map(Bound::Cell);
     }
     if let Some(n) = text.strip_prefix("grid:") {
         return n.trim().parse().ok().filter(|&n| n >= 1).map(Bound::Grid);
@@ -254,8 +255,8 @@ impl Subline {
         match bound {
             Bound::Action(action) => self.perform(action),
             Bound::Spawn(command) => self.launch(&command, None),
-            Bound::Workspace(n) => {
-                if self.layout_mut().focus_workspace_at(n - 1) {
+            Bound::Cell(n) => {
+                if self.layout_mut().focus_cell(n - 1) {
                     self.relayout();
                 }
             }
@@ -268,19 +269,19 @@ impl Subline {
     pub fn perform(&mut self, action: Action) {
         tracing::debug!(?action, "perform");
         let changed = match action {
-            Action::FocusColumnLeft => self.layout_mut().focus_column(-1),
-            Action::FocusColumnRight => self.layout_mut().focus_column(1),
-            Action::FocusWorkspaceUp => self.layout_mut().focus_workspace(-1),
-            Action::FocusWorkspaceDown => self.layout_mut().focus_workspace(1),
+            Action::FocusColumnLeft => self.layout_mut().focus(Dir::Left),
+            Action::FocusColumnRight => self.layout_mut().focus(Dir::Right),
+            Action::FocusWorkspaceUp => self.layout_mut().focus(Dir::Up),
+            Action::FocusWorkspaceDown => self.layout_mut().focus(Dir::Down),
             Action::FocusDefaultWorkspace => {
-                let start = self.default_workspace();
-                self.layout_mut().focus_workspace_at(start)
+                let start = self.start_cell();
+                self.layout_mut().focus_cell(start)
             }
-            Action::MoveColumnLeft => self.tiles_carry(|l| l.move_column(-1)),
-            Action::MoveColumnRight => self.tiles_carry(|l| l.move_column(1)),
-            Action::MoveColumnToWorkspaceUp => self.tiles_carry(|l| l.move_column_to_workspace(-1)),
-            Action::MoveColumnToWorkspaceDown => self.tiles_carry(|l| l.move_column_to_workspace(1)),
-            Action::CycleColumnWidth => self.layout_mut().cycle_active_width(),
+            Action::MoveColumnLeft => self.tiles_carry(|l| l.move_tile(Dir::Left)),
+            Action::MoveColumnRight => self.tiles_carry(|l| l.move_tile(Dir::Right)),
+            Action::MoveColumnToWorkspaceUp => self.tiles_carry(|l| l.move_tile(Dir::Up)),
+            Action::MoveColumnToWorkspaceDown => self.tiles_carry(|l| l.move_tile(Dir::Down)),
+            Action::CycleColumnWidth => self.layout_mut().cycle_share(),
             Action::WidenColumn => self.layout_mut().resize_active(1),
             Action::NarrowColumn => self.layout_mut().resize_active(-1),
             Action::MoveWindowToDisplayLeft | Action::MoveWindowToDisplayRight | Action::MoveWindowToDisplayUp | Action::MoveWindowToDisplayDown => {

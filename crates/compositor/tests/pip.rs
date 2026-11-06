@@ -434,7 +434,7 @@ fn the_margin_is_a_setting_and_the_edges_come_first() {
     p.caught_up();
     assert_eq!(p.touch.downs.load(Ordering::Relaxed), downs + 1, "it never saw that finger");
     assert!(!c.state().pip[0].moving);
-    c.send(Request::Workspace(c.active_workspace() + 1));
+    c.send(Request::Workspace(c.active_cell() + 1));
     c.wait_still();
 
     // The keyboard's edge over it: the finger is its until it goes inward, then the edge's.
@@ -538,10 +538,10 @@ fn put_away_it_stops_drawing_until_it_comes_out() {
 fn closed_it_gives_the_keyboard_to_its_apps_window() {
     let c = Compositor::start_rotated("1520x952", 0);
     let browser = open(&c, "test.browser", GREEN.0);
-    let home = c.active_workspace();
+    let home = c.active_cell();
     c.send(Request::Workspace(home + 2));
     let _a = open(&c, "test.a", RED.0);
-    let elsewhere = c.active_workspace();
+    let elsewhere = c.active_cell();
     assert_ne!(elsewhere, home);
     browser.ask(Ask::Second("Picture in picture".into()));
     wait_for("its video window floating", || c.state().pip.first().filter(|p| p.size != [0, 0]).cloned());
@@ -550,7 +550,7 @@ fn closed_it_gives_the_keyboard_to_its_apps_window() {
     browser.ask(Ask::CloseSecond);
     wait_for("gone", || c.state().pip.is_empty().then_some(()));
     wait_for("the browser has the keyboard", || (c.focused_app()? == "test.browser").then_some(()));
-    assert_eq!(c.active_workspace(), home, "and is in view");
+    assert_eq!(c.active_cell(), home, "and is in view");
 
     // Another client of the same app_id when no window of its own is there.
     c.send(Request::Workspace(elsewhere + 1));
@@ -563,6 +563,6 @@ fn closed_it_gives_the_keyboard_to_its_apps_window() {
     drop(p);
     wait_for("gone", || c.state().pip.is_empty().then_some(()));
     wait_for("firefox has the keyboard", || (c.focused_app()? == "firefox-esr").then_some(()));
-    assert_eq!(c.active_workspace(), elsewhere);
+    assert_eq!(c.active_cell(), elsewhere);
     drop(f);
 }

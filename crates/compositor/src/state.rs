@@ -475,7 +475,7 @@ impl Subline {
 
     fn window_surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         let origin = |w: &Window| self.space.element_location(w).map(|l| l - w.geometry().loc);
-        // Popups may lie outside their window's column.
+        // Popups may lie outside their window's tile.
         let popup = self.space.elements().rev().filter(|w| !self.pip.has(w)).find_map(|w| {
             let o = origin(w)?;
             w.surface_under(pos - o.to_f64(), WindowSurfaceType::POPUP).map(|(s, p)| (s, (p + o).to_f64()))
@@ -537,7 +537,7 @@ impl Subline {
         self.pip_place();
         self.layouts_changed();
 
-        let focus_key = (self.layout().active_workspace(), focus.as_ref().map(window_id));
+        let focus_key = (self.layout().active_cell(), focus.as_ref().map(window_id));
         if self.last_focus != Some(focus_key) {
             self.last_focus = Some(focus_key);
             self.pip_take_keys(None);
@@ -608,23 +608,23 @@ impl Subline {
             (p.x, p.y, p.width, p.height) = (p.cell.x - area.x, p.cell.y - area.y, view.size.w, view.size.h);
         }
         let active = self.layout().active_window().cloned();
-        let ws = self.layout().active_workspace();
+        let cell = self.layout().active_cell();
 
         let now = Instant::now();
-        let (along, row) = self.layout().rest(view.size.w);
-        let mode = self.layout().grid();
+        let (row, column) = self.layout().cell_of(cell);
+        let rest = crate::displays::Rest { along: column as i32 * view.size.w, row, cell, grid: self.layout().grid() };
         let mut moved = false;
-        if !commit && self.desk().last_rest != Some((along, row, ws, mode)) {
+        if !commit && self.desk().last_rest != Some(rest) {
             return None;
         }
-        let last = self.desk_mut().last_rest.replace((along, row, ws, mode));
+        let last = self.desk_mut().last_rest.replace(rest);
         let mut jump = None;
-        if let Some((old_along, old_row, old_ws, old_mode)) = last
-            && old_mode == mode
+        if let Some(old) = last
+            && old.grid == rest.grid
         {
-            moved = old_ws != ws;
-            let x = (along - old_along) as f64;
-            let y = (row as f64 - old_row as f64) * view.size.h as f64;
+            moved = old.cell != cell;
+            let x = (rest.along - old.along) as f64;
+            let y = (row as f64 - old.row as f64) * view.size.h as f64;
             if x != 0.0 || y != 0.0 {
                 let settle = self.cell_settle();
                 self.desk_mut().motion.0.shift_by(x, now, settle);
@@ -634,7 +634,7 @@ impl Subline {
         }
         let follow = match jump {
             _ if !commit => None,
-            Some(jump) if last != Some((along, row, ws, mode)) => Some(Some(jump)),
+            Some(jump) if last != Some(rest) => Some(Some(jump)),
             Some(_) => None,
             None => Some(None),
         };
@@ -663,9 +663,9 @@ impl Subline {
         if commit {
             tracing::debug!(
                 grid = self.grid_at_hand(),
-                workspace = ws,
-                workspaces = self.layout().workspaces().len(),
-                tiles = self.layout().workspaces()[ws].windows().len(),
+                cell,
+                cells = self.layout().cells().len(),
+                tiles = self.layout().cells()[cell].windows().len(),
                 placements = ?placements.iter().map(|(_, p)| (p.x, p.width)).collect::<Vec<_>>(),
                 "relayout"
             );
@@ -674,7 +674,7 @@ impl Subline {
         let dialogs = self.dialog_placements(&placements, view, insets, slide);
         self.desk_mut().cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + offset))).collect();
         let (rows, columns) = self.layout().grid();
-        let (ar, ac) = self.layout().cell_of(ws);
+        let (ar, ac) = (row, column);
         self.desk_mut().grid_cells = (0..rows * columns)
             .map(|i| {
                 let (r, c) = self.layout().cell_of(i);
@@ -846,7 +846,7 @@ pub fn parent_of(window: &Window) -> Option<WlSurface> {
 impl Subline {
     /// In the middle of what the shell leaves of the display (and above the keyboard while it is
     /// up), whatever tile its parent has; one too big for it shows its top left. A dialog whose
-    /// parent is not laid out (another workspace) is not shown. `slide`: the workspaces' slide.
+    /// parent is not laid out (another cell) is not shown. `slide`: the cells' slide.
     fn dialog_placements(&self, placements: &[(Window, crate::layout::Placement)], view: Rectangle<i32, Logical>, insets: Insets, slide: i32) -> Vec<(Window, Point<i32, Logical>)> {
         let area = insets.area(view.size.w, view.size.h);
         let keys = self.on_osk_display().then(|| self.osk_rect()).flatten().map(|(_, keys)| keys.loc.y - view.loc.y - 8);
@@ -878,7 +878,7 @@ impl Subline {
     pub fn dialog_parent_changed(&mut self, window: &Window) {
         let is_dialog = parent_of(window).is_some();
         if is_dialog && self.remove_window_anywhere(window) {
-            // A column's size may already be pending for it; a dialog picks its own.
+            // A tile's size may already be pending for it; a dialog picks its own.
             let toplevel = window.toplevel().unwrap();
             toplevel.with_pending_state(|state| state.size = None);
             if toplevel.is_initial_configure_sent() {

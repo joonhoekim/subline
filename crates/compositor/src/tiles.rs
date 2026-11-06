@@ -1,7 +1,7 @@
 //! A grid cell's tiles by touch. The lines between tiles are the shell's: dragged they move the
 //! split, held they lift the tile under the finger, tapped twice they maximize the focused tile.
 //! A lifted tile (also lifted by a long press in the overview) follows the finger and lands on
-//! another tile, a cell or a column's place. Windows moved by hand spring from where they were.
+//! another tile or a cell. Windows moved by hand spring from where they were.
 
 use std::time::{Duration, Instant};
 
@@ -180,7 +180,7 @@ impl Subline {
         if moving || self.desk().camera.zoom(Instant::now()) < 0.999 || self.over_popup(pos) || self.fullscreen_over(pos) {
             return None;
         }
-        let cell = self.layout().active_workspace();
+        let cell = self.layout().active_cell();
         let origin = self.desk().grid_cells.get(cell)?.loc.to_f64();
         let half = self.mm(SEAM_MM) / 2.0;
         self.layout()
@@ -381,18 +381,18 @@ impl Subline {
         let edge = self.mm(EDGE_MM);
         let top = view.loc.y + self.insets().top as f64;
         let toward = if pos.x < view.loc.x + edge {
-            Some((true, -1))
+            Some(Dir::Left)
         } else if pos.x > view.loc.x + view.size.w - edge {
-            Some((true, 1))
+            Some(Dir::Right)
         } else if pos.y < top + edge {
-            Some((false, -1))
+            Some(Dir::Up)
         } else if pos.y > view.loc.y + view.size.h - edge {
-            Some((false, 1))
+            Some(Dir::Down)
         } else {
             None
         };
         let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut self.desk_mut().tiles.touch else { return };
-        let Some((horizontal, delta)) = toward else {
+        let Some(dir) = toward else {
             lift.armed = true;
             return;
         };
@@ -400,7 +400,7 @@ impl Subline {
             return;
         }
         lift.armed = false;
-        if self.layout_mut().go(horizontal, delta) {
+        if self.layout_mut().go(dir) {
             self.cue(crate::feedback::Cue::Tick);
             self.relayout();
         }
@@ -447,12 +447,12 @@ impl Subline {
     /// changed and is still to be laid out.
     pub fn tiles_carry(&mut self, step: impl FnOnce(&mut Layout<Window>) -> bool) -> bool {
         let carry = self.settings.flag("moves.carry") && self.desk().shell.view == View::Ribbon;
-        let cell = self.layout().active_workspace();
+        let cell = self.layout().active_cell();
         let was = self.layout().active_window().filter(|_| carry).and_then(|w| Some((w.clone(), self.tile_rect(w)?.loc + self.tile_shift(w))));
         if !step(self.layout_mut()) {
             return false;
         }
-        let Some((window, at)) = was.filter(|(w, _)| self.layout().active_workspace() != cell && self.layout().active_window() == Some(w)) else { return true };
+        let Some((window, at)) = was.filter(|(w, _)| self.layout().active_cell() != cell && self.layout().active_window() == Some(w)) else { return true };
         self.relayout();
         self.tiles_spring_from(vec![(window.clone(), at, Point::default())]);
         let tiles = &mut self.desk_mut().tiles;
@@ -681,7 +681,7 @@ impl Subline {
 
 impl Scene<'_> {
     /// What is under `pos` to drop `lifted` (a new window from the dock if none) on: a tile, by
-    /// the part of it held over; an empty cell; a row of the overview's workspace list. Nothing
+    /// the part of it held over; an empty cell; a row of the overview's cell list. Nothing
     /// over the tile itself, the strip, or the dock.
     pub fn tile_target(&self, pos: Point<f64, Logical>, lifted: Option<&Window>, facts: impl FnOnce() -> Option<crate::overview::GridFacts>) -> Option<Target> {
         let view = self.viewport.to_f64();
@@ -699,7 +699,7 @@ impl Scene<'_> {
         let layout = self.layout;
         let from = lifted.and_then(|w| layout.locate(w));
         if self.view == View::Overview {
-            for row in self.workspace_rows().iter() {
+            for row in self.cell_rows().iter() {
                 if !row.row.to_f64().contains(pos) {
                     continue;
                 }

@@ -365,7 +365,7 @@ impl Subline {
             let badge = Rectangle::new((x, row_y + (ROW_H - BOX) / 2).into(), (BOX, BOX).into());
             let cells: Vec<_> = crate::strip::cells_at(x + BOX + BADGE_GAP, row_y + (ROW_H - crate::strip::STRIP_H) / 2, layout.grid())
                 .into_iter()
-                .zip(layout.workspaces().iter().map(|ws| !ws.windows().is_empty()))
+                .zip(layout.cells().iter().map(|ws| !ws.windows().is_empty()))
                 .collect();
             let end = cells.iter().map(|(r, _)| r.loc.x + r.size.w).max().unwrap_or(badge.loc.x + BOX);
             if end > toggle.loc.x - GRID_GAP {

@@ -97,14 +97,14 @@ impl Subline {
         if first {
             for g in 0..self.grids.len() {
                 let start = default_cell(self.grids.get(g).grid());
-                self.grids.get_mut(g).focus_workspace_at(start);
+                self.grids.get_mut(g).focus_cell(start);
             }
             self.relayout();
         }
     }
 
     /// The cell a login opens, 0-based: the middle one.
-    pub fn default_workspace(&self) -> usize {
+    pub fn start_cell(&self) -> usize {
         default_cell(self.layout().grid())
     }
 

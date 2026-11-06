@@ -163,7 +163,7 @@ impl Subline {
     }
 
     /// Home shown over an empty cell gives way to the ribbon once the cell at hand has windows:
-    /// after going to another workspace or grid, or windows coming to it.
+    /// after going to another cell or grid, or windows coming to it.
     pub fn home_gives_way(&mut self) {
         if self.desk().shell.view == View::Home && !self.layout().active_is_empty() {
             self.desk_mut().shell.view = View::Ribbon;

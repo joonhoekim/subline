@@ -887,10 +887,9 @@ pub struct Settings {
     given: BTreeSet<&'static str>,
     /// `[keys.bind]`: key combination → action, in file order.
     pub bindings: Vec<(String, String)>,
-    /// `[workspaces] names`: the first workspace's name first; empty for none.
-    pub workspace_names: Vec<String>,
-    /// `[workspaces] names_2` … `names_9`: the cells of grids 2 to 9, as `names` are grid 1's.
-    pub grid_names: BTreeMap<usize, Vec<String>>,
+    /// The names of each grid's cells, by grid counted from 0: `[workspaces] names` for grid 1,
+    /// `names_2` … `names_9` for the others; empty for none.
+    names: BTreeMap<usize, Vec<String>>,
     /// `[workspaces] size_1` … `size_9` = `"칸x줄"`: a grid's own (rows, columns);
     /// the others have `count` and `columns`.
     pub grid_sizes: BTreeMap<usize, (usize, usize)>,
@@ -947,7 +946,7 @@ pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), shader_chain: Vec::new(), shader_marks: Vec::new(), shader_values: BTreeMap::new(), shader_presets: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), shader_chain: Vec::new(), shader_marks: Vec::new(), shader_values: BTreeMap::new(), shader_presets: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
     }
 }
 
@@ -1025,7 +1024,7 @@ impl Settings {
                 }
                 if key == "workspaces.names" {
                     match value.as_array() {
-                        Some(names) => settings.workspace_names = names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect(),
+                        Some(names) => _ = settings.names.insert(0, names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect()),
                         None => warnings.push(tr!("warning-not-string-list", key = "workspaces.names")),
                     }
                     continue;
@@ -1033,7 +1032,7 @@ impl Settings {
                 if let Some(n) = key.strip_prefix("workspaces.names_").and_then(|n| n.parse::<usize>().ok()).filter(|n| (2..=9).contains(n)) {
                     match value.as_array() {
                         Some(names) => {
-                            settings.grid_names.insert(n, names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect());
+                            settings.names.insert(n - 1, names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect());
                         }
                         None => warnings.push(tr!("warning-not-string-list", key = key.as_str())),
                     }
@@ -1212,10 +1211,7 @@ impl Settings {
 
     /// The names of grid `grid`'s cells (counted from 0) in order.
     pub fn cell_names(&self, grid: usize) -> &[String] {
-        match grid {
-            0 => &self.workspace_names,
-            g => self.grid_names.get(&(g + 1)).map_or(&[], Vec::as_slice),
-        }
+        self.names.get(&grid).map_or(&[], Vec::as_slice)
     }
 
     /// Grid `grid`'s (counted from 0) rows and columns: its own size, else
@@ -1570,14 +1566,8 @@ pub(crate) fn remove_path(table: &mut dyn toml_edit::TableLike, path: &[&str]) {
     }
 }
 
-/// `text` with the workspace names set, the rest of the file as it was. Trailing empty
-/// names are dropped, and with none left the key goes.
-pub fn edit_workspace_names(text: &str, names: &[String]) -> Result<String, String> {
-    edit_cell_names(text, 0, names)
-}
-
-/// `text` with the names of grid `grid`'s cells (counted from 0) set, as `edit_workspace_names`
-/// sets grid 1's.
+/// `text` with the names of grid `grid`'s cells (counted from 0) set, the rest of the file as
+/// it was. Trailing empty names are dropped, and with none left the key goes.
 pub fn edit_cell_names(text: &str, grid: usize, names: &[String]) -> Result<String, String> {
     if grid > 8 {
         return Err(tr!("config-no-grid", grid = grid + 1));
@@ -2037,7 +2027,7 @@ mod tests {
         assert_eq!(s.number("gesture.edge_mm"), 3.5);
         assert_eq!(s.choice("keys.mod"), "super");
         assert_eq!(s.bindings.len(), 1);
-        assert_eq!(s.workspace_names, ["메일"]);
+        assert_eq!(s.cell_names(0), ["메일"]);
         assert!(!out.contains("gesture"), "{out}");
     }
 
@@ -2099,9 +2089,9 @@ mod tests {
         let out = edit(&out, "haptics.keys", None).unwrap();
         assert_eq!(out, "version = 1\n");
         assert!(schema_json().contains("\"gesture.edge_mm\""));
-        let out = edit_workspace_names("version = 1\n", &["메일".into(), "".into(), "코딩".into(), "".into()]).unwrap();
-        assert_eq!(Settings::parse(&out).0.workspace_names, ["메일", "", "코딩"]);
-        assert_eq!(edit_workspace_names(&out, &[]).unwrap(), "version = 1\n");
+        let out = edit_cell_names("version = 1\n", 0, &["메일".into(), "".into(), "코딩".into(), "".into()]).unwrap();
+        assert_eq!(Settings::parse(&out).0.cell_names(0), ["메일", "", "코딩"]);
+        assert_eq!(edit_cell_names(&out, 0, &[]).unwrap(), "version = 1\n");
     }
 
     #[test]
@@ -2116,7 +2106,7 @@ mod tests {
         let (s, warnings) = Settings::parse(&out);
         assert!(warnings.is_empty(), "{warnings:?}\n{out}");
         assert_eq!((s.number("gesture.edge_mm"), s.number("gesture.home_mm")), (5.0, 60.0), "{out}");
-        assert_eq!(s.workspace_names, ["메일"], "{out}");
+        assert_eq!(s.cell_names(0), ["메일"], "{out}");
         assert_eq!(s.cell_names(1), ["음악"]);
         assert_eq!(s.grid_sizes.get(&2), Some(&(3, 5)));
         assert_eq!(s.dock_pinned, ["foot", "org.gnome.Calculator"]);
@@ -2210,7 +2200,7 @@ mod tests {
         assert!(out.contains("# mine\n") && out.contains("# left to right\npinned = [\"foot\", \"org.gnome.Calculator\"] # mine\n"), "{out}");
         let (s, _) = Settings::parse(&out);
         assert_eq!(s.dock_pinned, ["foot", "org.gnome.Calculator"]);
-        assert_eq!(s.workspace_names, ["메일"]);
+        assert_eq!(s.cell_names(0), ["메일"]);
         let out = edit_dock_pinned(&out, &[]).unwrap();
         assert!(!out.contains("dock") && out.contains("[workspaces]"), "{out}");
         assert_eq!(edit_dock_pinned("", &["foot".into()]).unwrap(), "version = 1\n\n[dock]\npinned = [\"foot\"]\n");
@@ -2372,10 +2362,10 @@ mod tests {
         let (s, warnings) = Settings::parse(text);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert_eq!(s.number("workspaces.count"), 3.0);
-        assert_eq!(s.workspace_names, ["메일"]);
+        assert_eq!(s.cell_names(0), ["메일"]);
         let out = edit(text, "workspaces.count", Some(Value::Number(5.0))).unwrap();
         assert!(out.contains("names = [\"메일\"]\ncount = 5\n"), "{out}");
-        let out = edit_workspace_names(&out, &[]).unwrap();
+        let out = edit_cell_names(&out, 0, &[]).unwrap();
         assert_eq!(out, "version = 1\n\n[workspaces]\ncount = 5\n", "the knobs stay without names");
         let out = edit(&out, "workspaces.count", None).unwrap();
         assert_eq!(out, "version = 1\n");
@@ -2390,7 +2380,7 @@ mod tests {
             assert_eq!(warnings.len(), usize::from(mode != "grid"), "{mode}: {warnings:?}");
         }
         let out = reset_knobs("[workspaces]\nnames = [\"메일\"]\nstart = \"last\"\n").unwrap();
-        assert_eq!(Settings::parse(&out).0.workspace_names, ["메일"]);
+        assert_eq!(Settings::parse(&out).0.cell_names(0), ["메일"]);
         assert!(!out.contains("start"), "{out}");
     }
 

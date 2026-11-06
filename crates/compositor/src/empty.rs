@@ -53,7 +53,7 @@ const HINT_H: i32 = 72;
 pub struct Empty {
     /// 0 shows the content, 1 home pulled all the way up over it.
     pub raise: Reveal,
-    /// The workspace the raise belongs to; another one starts from its content.
+    /// The cell the raise belongs to; another one starts from its content.
     at: usize,
     covers: Vec<(usize, Textures<CoverKey>)>,
     /// How many times a cover has been drawn into its texture.
@@ -101,7 +101,7 @@ pub fn applies(view: View, layout: &Layout<Window>, content: Content) -> bool {
     view == View::Home && at_rest(layout) && content != Content::Home
 }
 
-/// Cell (or workspace) `index` of grid `grid` by its name, or its number.
+/// Cell `index` of grid `grid` by its name, or its number.
 pub fn cell_name(settings: &subline_config::Settings, grid: usize, index: usize) -> String {
     settings.cell_names(grid).get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| tr!("empty-workspace", n = index + 1))
 }
@@ -135,7 +135,7 @@ impl Empty {
         })
     }
 
-    /// Home up over the content (`true`) or put away, from wherever it is now, for workspace
+    /// Home up over the content (`true`) or put away, from wherever it is now, for cell
     /// `active`.
     pub fn raise_to(&mut self, up: bool, velocity: f64, active: usize, now: Instant, omega: f64) {
         self.at = active;
@@ -178,7 +178,7 @@ impl Empty {
         self.raise.pull_within(base - dy / height as f64, crate::theme::GIVE);
     }
 
-    /// A finger let go at `velocity` (down positive, logical px/s) on workspace `active`: home goes
+    /// A finger let go at `velocity` (down positive, logical px/s) on cell `active`: home goes
     /// up or not, as returned.
     pub fn release(&mut self, velocity: f64, height: i32, config: &subline_gesture::Config, active: usize, now: Instant) -> bool {
         self.at = active;
@@ -328,7 +328,7 @@ impl Subline {
     }
 
     pub fn empty_raise(&mut self, up: bool, velocity: f64) {
-        let (now, omega, active) = (Instant::now(), self.recognizer.config.spring_omega, self.layout().active_workspace());
+        let (now, omega, active) = (Instant::now(), self.recognizer.config.spring_omega, self.layout().active_cell());
         self.desk_mut().empty.raise_to(up, velocity, active, now, omega);
         self.empty_raised(up);
     }
@@ -341,7 +341,7 @@ impl Subline {
     }
 
     pub fn empty_settle(&mut self) {
-        let (active, rest, overview) = (self.layout().active_workspace(), at_rest(self.layout()), self.desk().shell.view == View::Overview);
+        let (active, rest, overview) = (self.layout().active_cell(), at_rest(self.layout()), self.desk().shell.view == View::Overview);
         self.desk_mut().empty.settle(active, rest, overview);
     }
 
@@ -359,7 +359,7 @@ impl Subline {
     /// `velocity`: the finger's, down positive, logical px/s.
     pub fn empty_drag_end(&mut self, velocity: f64) {
         let Some(view) = self.viewport() else { return };
-        let (config, active) = (self.recognizer.config.clone(), self.layout().active_workspace());
+        let (config, active) = (self.recognizer.config.clone(), self.layout().active_cell());
         let up = self.desk_mut().empty.release(velocity, view.size.h, &config, active, Instant::now());
         self.empty_raised(up);
     }

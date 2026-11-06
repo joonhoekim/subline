@@ -180,7 +180,7 @@ fn left(here: &Here, layout: &Layout<Window>, settings: &subline_config::Setting
     let view = here.viewport;
     let y = view.loc.y + (STRIP_H - ICON) / 2;
     let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
-    let active = layout.active_workspace();
+    let active = layout.active_cell();
     let after_home = home.loc.x + home.size.w + 10;
     let boxes_y = view.loc.y + (STRIP_H - BOX) / 2;
     let others: Vec<&GridFacts> = match settings.choice("strip.grid_map") {
@@ -216,7 +216,7 @@ fn left(here: &Here, layout: &Layout<Window>, settings: &subline_config::Setting
     let badge = (facts.grids > 1).then(|| (Rectangle::new((here_x, boxes_y).into(), (BOX, BOX).into()), here.grid + 1));
     let boxes_x = here_x + badge_w;
     let workspaces: Vec<_> = cells_at(boxes_x, view.loc.y, layout.grid()).into_iter().zip(0..).map(|(r, i)| (r, i == active)).collect();
-    let cells = layout.workspaces().iter().map(|ws| !ws.windows().is_empty()).collect();
+    let cells = layout.cells().iter().map(|ws| !ws.windows().is_empty()).collect();
     let end = |r: Rectangle<i32, Logical>| r.loc.x + r.size.w;
     let left_end = [
         workspaces.last().map_or(boxes_x, |(r, _)| end(*r)),
@@ -281,7 +281,7 @@ impl Strip {
         let notes = facts.notes;
         let count_w = if notes > 0 { BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
-        let ws = &layout.workspaces()[layout.active_workspace()];
+        let ws = &layout.cells()[layout.active_cell()];
         let windows = if cx.settings.flag("strip.ribbon_icons") { ws.windows() } else { &[] };
         let away = facts.waiting.iter().any(|w| !windows.contains(w));
         let dot = facts.attention || away;
@@ -557,7 +557,7 @@ impl Subline {
             .numbers()
             .map(|grid| {
                 let layout = self.grids.get(grid);
-                GridFacts { grid, display: self.owner_of_grid(grid), size: layout.grid(), used: layout.workspaces().iter().map(|ws| !ws.windows().is_empty()).collect() }
+                GridFacts { grid, display: self.owner_of_grid(grid), size: layout.grid(), used: layout.cells().iter().map(|ws| !ws.windows().is_empty()).collect() }
             })
             .collect();
         StripFacts {
