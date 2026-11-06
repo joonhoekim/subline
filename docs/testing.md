@@ -339,8 +339,6 @@ tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리
 | 시나리오 | 하는 것 |
 | --- | --- |
 | idle | 창 넷, 10초 쉼. 바쁜 루프를 잡는다 |
-| ribbon-swipe | 리본(고정 워크스페이스) 창 여섯, 세 손가락 스와이프 왼쪽 셋, 오른쪽 셋 |
-| ribbon-trace | 같은 리본에 기록한 trace(`three-finger-right`·`left`, 기록된 시각대로) |
 | overview | 격자의 창 여섯, 오버뷰 들어가고 나오기 네 번 |
 | dock | 창 열여섯, 독 띄우기, 넘치는 독 옆으로 끌기 두 번, 내리기를 두 번 |
 | home | 홈, 위아래 끌기 두 번, 검색 칸 탭(화상 키보드), "app 1" 치고 지우기 |
