@@ -32,11 +32,6 @@ fn owners(compositor: &Compositor) -> Vec<(usize, &'static str)> {
     compositor.state().grids.into_iter().map(|g| (g.number, name(g.display))).collect()
 }
 
-fn id_of(compositor: &Compositor, app: &str) -> u64 {
-    let state = compositor.state();
-    state.workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app)).unwrap().window.id
-}
-
 /// Pixels that differ between two shots in the box at `(x, y)`.
 fn changed_near(a: &common::Shot, b: &common::Shot, (x, y): (usize, usize)) -> usize {
     (y..(y + 32).min(a.height)).flat_map(|y| (x..(x + 32).min(a.width)).map(move |x| (x, y))).filter(|&p| a.pixel(p) != b.pixel(p)).count()
@@ -199,7 +194,7 @@ fn one_display_makes_grids_as_they_are_called() {
     let compositor = Compositor::start("1520x952");
     assert_eq!(owners(&compositor), [(1, "headless")], "one grid to start");
     let a = open(&compositor, "test.a");
-    let a_id = id_of(&compositor, "test.a");
+    let a_id = compositor.window_id("test.a");
 
     compositor.send(Request::Grid(2));
     compositor.wait_still();
@@ -208,7 +203,7 @@ fn one_display_makes_grids_as_they_are_called() {
     assert_eq!(state.view, View::Home, "nothing open there");
     assert_eq!(state.focused_window, None);
     let b = open(&compositor, "test.b");
-    let b_id = id_of(&compositor, "test.b");
+    let b_id = compositor.window_id("test.b");
     assert_eq!(grids(&compositor), vec![vec![a_id], vec![b_id]]);
 
     compositor.send(Request::Grid(1));
@@ -307,7 +302,7 @@ fn windows_are_sent_to_other_grids() {
     let compositor = Compositor::start("1520x952,1280x720");
     let _a = open(&compositor, "test.a");
     let _b = open(&compositor, "test.b");
-    let (a, b) = (id_of(&compositor, "test.a"), id_of(&compositor, "test.b"));
+    let (a, b) = (compositor.window_id("test.a"), compositor.window_id("test.b"));
 
     compositor.action(Action::MoveWindowToDisplayRight);
     compositor.wait_still();
@@ -338,7 +333,7 @@ fn an_unplugged_monitors_grids_wait_on_the_panel_and_go_back() {
     compositor.send(Request::Grid(4));
     let _c = open(&compositor, "test.c");
     compositor.send(Request::Grid(2));
-    let b = id_of(&compositor, "test.b");
+    let b = compositor.window_id("test.b");
     compositor.wait_still();
 
     compositor.send(Request::OutputRemove { name: "headless-2".into() });

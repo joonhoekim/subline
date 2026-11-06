@@ -25,10 +25,6 @@ fn work_area(compositor: &Compositor) -> [i32; 4] {
     compositor.state().work_area
 }
 
-fn key(compositor: &Compositor, code: u32) {
-    compositor.send(Request::KeyTap { code });
-}
-
 fn pressed(keys: &std::sync::Mutex<Vec<(u32, bool)>>, code: u32) -> bool {
     keys.lock().unwrap().contains(&(code, true))
 }
@@ -110,19 +106,19 @@ fn an_overlay_is_over_the_windows_and_takes_the_tap() {
 fn an_exclusive_layer_takes_the_keys_until_it_goes() {
     let compositor = Compositor::start("1520x952");
     let a = compositor.open("test.a", RED.0);
-    key(&compositor, 30);
+    compositor.key(30);
     wait_for("the window typed into", || pressed(&a.text.keys, 30).then_some(()));
 
     let spec = LayerSpec { layer: Layer::Top, anchor: Anchor::TOP, size: (300, 100), exclusive: 0, keyboard: KeyboardInteractivity::Exclusive, color: BLUE.0, popup: false };
     let layer = TestLayer::open(&compositor.wayland, spec);
     wait_for("the keyboard on the layer", || layer.input.keyboard_entered.load(Ordering::Relaxed).then_some(()));
-    key(&compositor, 31);
+    compositor.key(31);
     wait_for("the layer typed into", || pressed(&layer.input.keys, 31).then_some(()));
     assert!(!pressed(&a.text.keys, 31), "not the window");
 
     drop(layer);
     std::thread::sleep(Duration::from_millis(100));
-    key(&compositor, 32);
+    compositor.key(32);
     wait_for("the window again", || pressed(&a.text.keys, 32).then_some(()));
 }
 
@@ -142,7 +138,7 @@ fn a_lock_holds_every_display_until_unlocked() {
     compositor.tap((0.5, 0.5));
     wait_for("the lock touched", || (lock.input.touches.load(Ordering::Relaxed) == 1).then_some(()));
     assert_eq!(a.touch.downs.load(Ordering::Relaxed), 0, "nothing under the lock");
-    key(&compositor, 30);
+    compositor.key(30);
     wait_for("the lock typed into", || pressed(&lock.input.keys, 30).then_some(()));
     assert!(!pressed(&a.text.keys, 30), "nothing typed past the lock");
     let refused = Socket::connect_to(&compositor.ipc).unwrap().send(&Request::Action(Action::Overview)).unwrap();
@@ -153,7 +149,7 @@ fn a_lock_holds_every_display_until_unlocked() {
     wait_for("unlocked", || (!compositor.state().locked).then_some(()));
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel((760, 476)), RED.1, "the window back");
-    key(&compositor, 31);
+    compositor.key(31);
     wait_for("the window typed into again", || pressed(&a.text.keys, 31).then_some(()));
 }
 

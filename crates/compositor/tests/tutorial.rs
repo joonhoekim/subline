@@ -61,13 +61,7 @@ fn code(name: &str) -> u32 {
 
 /// `combo` ("Mod+Shift+K") pressed and let go.
 fn press(c: &Compositor, combo: &str) {
-    let codes: Vec<u32> = combo.split('+').map(code).collect();
-    for &k in &codes {
-        c.send(Request::Key { code: k, pressed: true });
-    }
-    for &k in codes.iter().rev() {
-        c.send(Request::Key { code: k, pressed: false });
-    }
+    c.keys(&combo.split('+').map(code).collect::<Vec<u32>>());
 }
 
 /// The first key bound to `action`, as the card shows it.

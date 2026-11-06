@@ -22,11 +22,6 @@ fn open(c: &Compositor, app: &str, color: u32) -> TestWindow {
     w
 }
 
-fn key(c: &Compositor, code: u32) {
-    c.send(Request::Key { code, pressed: true });
-    c.send(Request::Key { code, pressed: false });
-}
-
 fn ready(c: &Compositor) -> PickerState {
     wait_for("the picker's picture", || c.state().picker.filter(|p| p.ready))
 }
@@ -80,7 +75,7 @@ fn a_click_copies_the_colour_under_the_magnifier_as_hex() {
     gone(&c);
     c.action(Action::PickColor);
     ready(&c);
-    key(&c, ESC);
+    c.key(ESC);
     gone(&c);
 }
 
@@ -92,20 +87,20 @@ fn the_keys_move_a_pixel_and_the_format_is_the_settings() {
     c.pointer_to((0.5, 0.5));
     c.action(Action::PickColor);
     assert_eq!(ready(&c).px, Some([640, 400]));
-    key(&c, RIGHT);
+    c.key(RIGHT);
     wait_for("a pixel right", || (c.state().picker?.px == Some([641, 400])).then_some(()));
     c.send(Request::Key { code: SHIFT, pressed: true });
-    key(&c, DOWN);
+    c.key(DOWN);
     c.send(Request::Key { code: SHIFT, pressed: false });
     wait_for("ten down", || (c.state().picker?.px == Some([641, 410])).then_some(()));
-    key(&c, ENTER);
+    c.key(ENTER);
     gone(&c);
     assert_eq!(text(&c), "hsl(220, 60%, 50%)");
 
     c.configure("version = 1\n[picker]\nresult = \"copy-all\"\n");
     c.action(Action::PickColor);
     ready(&c);
-    key(&c, ENTER);
+    c.key(ENTER);
     gone(&c);
     assert_eq!(text(&c), "#3366cc\nrgb(51, 102, 204)\nhsl(220, 60%, 50%)\nhsv(220, 75%, 80%)");
 }
@@ -126,7 +121,7 @@ fn shown_each_format_has_its_copy_button() {
     tap_rect(&c, button(&shown, "copy:rgb"));
     wait_for("rgb copied", || c.state().picker?.rows.iter().find(|r| r.format == "rgb")?.copied.then_some(()));
     assert_eq!(text(&c), "rgb(51, 102, 204)");
-    key(&c, TWO);
+    c.key(TWO);
     wait_for("the second key copies rgb too", || c.state().picker?.rows.iter().find(|r| r.format == "rgb")?.copied.then_some(()));
     tap_rect(&c, button(&shown, "copy:hsv"));
     wait_for("hsv copied", || c.state().picker?.rows.iter().find(|r| r.format == "hsv")?.copied.then_some(()));
@@ -164,7 +159,7 @@ fn asked_through_ipc_it_answers_and_copies_nothing() {
     let ipc = c.ipc.clone();
     let asked = std::thread::spawn(move || Socket::connect_to(&ipc).unwrap().send_within(&Request::PickColor, None).unwrap().unwrap());
     ready(&c);
-    key(&c, ESC);
+    c.key(ESC);
     assert_eq!(asked.join().unwrap(), Response::Color(None));
 }
 
@@ -176,7 +171,7 @@ fn its_keys_never_reach_the_app() {
     c.wait_still();
     c.action(Action::PickColor);
     ready(&c);
-    key(&c, RIGHT);
+    c.key(RIGHT);
     c.send(Request::KeyTap { code: ENTER });
     gone(&c);
     c.send(Request::KeyTap { code: 30 });

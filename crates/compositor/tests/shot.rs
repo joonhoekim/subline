@@ -104,11 +104,6 @@ fn every_display_at_the_largest_scale() {
     assert!(one.same(&compositor.screenshot()), "one display: that display");
 }
 
-fn key(c: &Compositor, code: u32) {
-    c.send(Request::Key { code, pressed: true });
-    c.send(Request::Key { code, pressed: false });
-}
-
 const ESC: u32 = 1;
 const ENTER: u32 = 28;
 const V: u32 = 47;
@@ -198,7 +193,7 @@ fn a_drag_in_capture_mode_takes_the_region() {
     mode_gone(&c);
     c.action(Action::Screenshot);
     mode_up(&c);
-    key(&c, ESC);
+    c.key(ESC);
     mode_gone(&c);
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -237,7 +232,7 @@ fn the_bar_takes_the_display_every_display_and_saves() {
     c.action(Action::Screenshot);
     mode_up(&c);
     let n = told(&c);
-    key(&c, A);
+    c.key(A);
     let all = copied(&c, n);
     assert_eq!((all.width, all.height), (952 + 1280, 1520));
 
@@ -247,15 +242,15 @@ fn the_bar_takes_the_display_every_display_and_saves() {
     tap_rect(&c, button(&mode, "save"));
     wait_for("saving on", || c.state().capture.filter(|m| m.save));
     let n = told(&c);
-    key(&c, ENTER);
+    c.key(ENTER);
     copied(&c, n);
     let files = wait_for("the file", || Some(pictures(&home)).filter(|p| !p.is_empty()));
     assert_eq!(Shot::read(&files[0]).width, 952);
     c.action(Action::Screenshot);
     assert!(mode_up(&c).save, "remembered");
-    key(&c, S);
+    c.key(S);
     wait_for("saving off", || c.state().capture.filter(|m| !m.save));
-    key(&c, ESC);
+    c.key(ESC);
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -273,7 +268,7 @@ fn a_video_records_the_region_the_window_or_the_display() {
         let _ = std::fs::remove_file(&args);
         c.action(Action::Screenshot);
         mode_up(&c);
-        key(&c, V);
+        c.key(V);
         wait_for("video", || c.state().capture.filter(|m| m.kind == CaptureKind::Video));
         what();
         let started = wait_for("the recorder", || std::fs::read_to_string(&args).ok().filter(|a| !a.is_empty()));
@@ -287,7 +282,7 @@ fn a_video_records_the_region_the_window_or_the_display() {
     record(&|| drag_px(&c, (100.0, 100.0), (500.0, 400.0)), &|a| a.starts_with("-g 100,100 400x300 "));
     let (width, height, _) = *w.drawn.lock().unwrap();
     record(&|| c.tap(c.at_px((476.0, 760.0))), &|a| a.starts_with("-g ") && a.contains(&format!(" {width}x{height} ")));
-    record(&|| key(&c, ENTER), &|a| a.starts_with("-o headless "));
+    record(&|| c.key(ENTER), &|a| a.starts_with("-o headless "));
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -303,9 +298,9 @@ fn the_settings_choose_the_videos_format_quality_and_rate() {
     let c = Compositor::new("952x1520").envs(&envs).config(config).start();
     c.action(Action::Screenshot);
     mode_up(&c);
-    key(&c, V);
+    c.key(V);
     wait_for("video", || c.state().capture.filter(|m| m.kind == CaptureKind::Video));
-    key(&c, ENTER);
+    c.key(ENTER);
     let started = wait_for("the recorder", || std::fs::read_to_string(&args).ok().filter(|a| !a.is_empty()));
     assert!(started.starts_with("-o headless -c libvpx-vp9 "), "{started}");
     assert!(started.contains(" -p crf=24 -r 30 -f ") && started.trim_end().ends_with(".webm"), "{started}");

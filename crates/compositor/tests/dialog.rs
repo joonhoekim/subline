@@ -48,7 +48,7 @@ const SLOW: &str = "version = 1\n[gesture]\nspring_omega = 8\n";
 
 fn column(compositor: &Compositor, app: &str) -> Option<(u64, [i32; 4])> {
     let state = compositor.state();
-    let c = state.workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app))?;
+    let c = common::column(&state, app)?;
     Some((c.window.id, c.tile?))
 }
 

@@ -1,6 +1,5 @@
 mod common;
 
-use std::{fs, path::PathBuf};
 
 use common::{Compositor, Events, four_fingers, lift, wait_for};
 use subline_ipc::{Action, DisplayGrid, MoveMap, Request, View};
@@ -26,15 +25,6 @@ fn cell_middle(map: &MoveMap, cell: (i32, i32), (column, row): (i32, i32)) -> (u
     ((left + column * (cell.0 + 5) + cell.0 / 2) as usize, (top + row * (cell.1 + 5) + cell.1 / 2) as usize)
 }
 
-/// With SUBLINE_CHECK_SHOTS set, the screen now is kept there.
-fn keep(compositor: &Compositor, name: &str) {
-    if let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") {
-        let dir = PathBuf::from(dir);
-        fs::create_dir_all(&dir).unwrap();
-        compositor.send(Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
-    }
-}
-
 /// Three fingers moving from `from` to `to` and held there, not yet lifted.
 fn three_held(from: (f64, f64), to: (f64, f64)) -> Events {
     four_fingers(0, from, to, 160, 200).into_iter().filter(|e| e.1 < 3).collect()
@@ -55,7 +45,7 @@ fn a_move_shows_the_grids_map_with_the_cell_come_to_lit() {
         let [_, top, w, h] = compositor.state().work_area;
         assert!((map.rect[0] * 2 + map.rect[2] - w).abs() <= 1 && (map.rect[1] + map.rect[3] - top - h * 82 / 100).abs() <= 1, "{size}: across the middle, low: {map:?}");
         compositor.wait_still();
-        keep(&compositor, name);
+        compositor.keep(name);
         let shot = compositor.screenshot();
         // The screen is a frame round its cell, over the tiles: its top edge a pixel above the cell.
         let frame_top = |at| {
@@ -135,7 +125,7 @@ fn another_grid_comes_in_over_the_one_left() {
     assert_eq!(display(&compositor).grid_fades, 1, "the first grid's window faded under the second's empty cell");
     compositor.send(Request::Grid(1));
     let fading = compositor.screenshot();
-    keep(&compositor, "grid-fade");
+    compositor.keep("grid-fade");
     assert_ne!(fading.pixel((760, 500)), RED.1, "the grid come to is not all there yet");
     assert_eq!(display(&compositor).grid_fades, 2);
     compositor.wait_still();

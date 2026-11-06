@@ -124,20 +124,10 @@ fn arrow_keys_pick_what_enter_opens() {
         press(&compositor, code);
         assert_eq!(chosen().as_deref(), Some(id));
     }
-    keep(&compositor, "home-chosen");
+    compositor.keep_still("home-chosen");
     press(&compositor, enter);
     wait_for("the second to open", || marks.join("2").exists().then_some(()));
     assert!(!marks.join("1").exists());
-}
-
-/// A picture for a person to look at, when `SUBLINE_CHECK_SHOTS` names a folder.
-fn keep(c: &Compositor, name: &str) {
-    if let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") {
-        let dir = std::path::PathBuf::from(dir);
-        fs::create_dir_all(&dir).unwrap();
-        c.wait_still();
-        c.send(Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
-    }
 }
 
 #[test]
@@ -177,7 +167,7 @@ fn a_held_app_opens_its_menu() {
     let rows = hold("test.menu");
     assert_eq!(rows.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(), ["New Thing", "독에 고정", "홈에서 숨기기"]);
     assert_eq!(compositor.state().view, View::Home, "letting go keeps the menu, opening nothing");
-    keep(&compositor, "home-menu");
+    compositor.keep_still("home-menu");
     compositor.tap(compositor.at_px((900.0, 1300.0)));
     wait_for("the menu to close", || menu().is_empty().then_some(()));
     assert_eq!(compositor.state().view, View::Home, "a tap away only closes it");

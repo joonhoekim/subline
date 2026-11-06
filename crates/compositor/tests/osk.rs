@@ -496,15 +496,6 @@ fn the_keyboard_is_drawn_once_and_pressed_keys_go_over_it() {
 
 const LANGUAGE: (usize, f64) = (4, 3.875);
 
-/// With SUBLINE_CHECK_SHOTS set, what the test shows is kept there.
-fn keep(compositor: &Compositor, name: &str) {
-    if let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") {
-        let dir = std::path::PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        compositor.send(subline_ipc::Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
-    }
-}
-
 /// A typing window under a keyboard set to its Latin letters, with `config` read.
 fn latin(config: &str) -> (Compositor, TestWindow) {
     let compositor = Compositor::new("952x1520").config(config).start();
@@ -524,7 +515,7 @@ fn typed(w: &TestWindow, want: &str) {
 #[test]
 fn latin_keys_follow_a_qwertz_keymap() {
     let (compositor, w) = latin("version = 1\n[keyboard]\nxkb_layout = \"de\"\n");
-    keep(&compositor, "osk-de");
+    compositor.keep("osk-de");
     // By position: US y is QWERTZ z, US z is y, US [ is ü.
     compositor.tap(letter('y'));
     compositor.tap(letter('z'));
@@ -538,7 +529,7 @@ fn latin_keys_follow_a_qwertz_keymap() {
 #[test]
 fn latin_keys_follow_an_azerty_keymap() {
     let (compositor, w) = latin("version = 1\n[keyboard]\nxkb_layout = \"fr\"\n");
-    keep(&compositor, "osk-fr");
+    compositor.keep("osk-fr");
     compositor.tap(letter('q'));
     compositor.tap(letter('a'));
     compositor.tap(at(0, 2.5));
@@ -546,7 +537,7 @@ fn latin_keys_follow_an_azerty_keymap() {
     compositor.tap(at(LANGUAGE.0, LANGUAGE.1));
     wait_for("Hangul", || compositor.state().osk_hangul.then_some(()));
     compositor.wait_still();
-    keep(&compositor, "osk-fr-hangul");
+    compositor.keep("osk-fr-hangul");
     compositor.tap(letter('q'));
     wait_for("2-bul where it was", || (*w.text.preedit.lock().unwrap() == "ㅂ").then_some(()));
 }
@@ -565,7 +556,7 @@ fn a_shape_of_ones_own_takes_the_latin_keys_and_a_broken_one_leaves_the_built_in
         (!shot.same(from)).then_some(shot)
     };
     let colemak = wait_for("the shape read", || changed(&built_in));
-    keep(&compositor, "osk-colemak");
+    compositor.keep("osk-colemak");
     // Colemak's f, s and k stand where QWERTY has e, d and n.
     compositor.tap(letter('e'));
     compositor.tap(letter('d'));

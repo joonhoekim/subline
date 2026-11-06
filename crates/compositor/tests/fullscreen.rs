@@ -9,7 +9,7 @@ use common::{
     shell::{Anchor, KeyboardInteractivity, Layer, LayerSpec, TestLayer},
     wait_for,
 };
-use subline_ipc::{Action, Request};
+use subline_ipc::Action;
 
 const RED: (u32, [u8; 3]) = (0xffc02020, [0xc0, 0x20, 0x20]);
 const GREEN: (u32, [u8; 3]) = (0xff20a040, [0x20, 0xa0, 0x40]);
@@ -20,14 +20,10 @@ fn configured(w: &TestWindow, want: (u32, u32, bool)) {
     wait_for(&format!("drawn as configured {want:?}"), || (w.drawn() == want).then_some(()));
 }
 
-fn key(compositor: &Compositor, code: u32) {
-    compositor.send(Request::KeyTap { code });
-}
-
 /// Whether the focused display's window of `app` is fullscreen, as IPC tells it.
 fn fullscreen(compositor: &Compositor, app: &str) -> bool {
     let state = compositor.state();
-    state.workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app)).is_some_and(|c| c.fullscreen)
+    common::column(&state, app).is_some_and(|c| c.fullscreen)
 }
 
 #[test]
@@ -67,14 +63,14 @@ fn f11_toggles_the_focused_window_and_focus_moving_on_lets_go() {
     let b = compositor.open("test.b", GREEN.0);
     configured(&b, (760, 920, false));
 
-    key(&compositor, F11);
+    compositor.key(F11);
     configured(&b, (1520, 952, true));
     assert_eq!(a.configured(), (760, 920, false), "the other tile stays");
     assert!(!b.text.keys.lock().unwrap().contains(&(F11, true)), "the shell's key, not the app's");
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel((100, 500)), GREEN.1, "over the other tile");
 
-    key(&compositor, F11);
+    compositor.key(F11);
     configured(&b, (760, 920, false));
 
     compositor.action(Action::ToggleFullscreen);
@@ -168,10 +164,6 @@ fn a_panel_pulled_over_a_fullscreen_window_brings_the_strip() {
     assert_eq!(compositor.screenshot().pixel((760, 10)), RED.1);
 }
 
-fn id_of(compositor: &Compositor, app: &str) -> u64 {
-    compositor.state().workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app)).unwrap().window.id
-}
-
 #[test]
 fn going_fullscreen_and_back_turns_from_the_tile_and_back_to_it() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n").start();
@@ -179,9 +171,9 @@ fn going_fullscreen_and_back_turns_from_the_tile_and_back_to_it() {
     let b = compositor.open("test.b", GREEN.0);
     configured(&b, (760, 920, false));
     compositor.wait_still();
-    let id = id_of(&compositor, "test.b");
+    let id = compositor.window_id("test.b");
 
-    key(&compositor, F11);
+    compositor.key(F11);
     let turning = wait_for("b turning to the whole display", || compositor.state().displays[0].turning.iter().find(|t| t.id == id).cloned());
     assert!(turning.shown < 1000, "{turning:?}");
     configured(&b, (1520, 952, true));
@@ -191,7 +183,7 @@ fn going_fullscreen_and_back_turns_from_the_tile_and_back_to_it() {
     assert_eq!(shot.pixel((100, 500)), GREEN.1, "over the other tile");
     assert_eq!(shot.pixel((760, 10)), GREEN.1, "over the strip");
 
-    key(&compositor, F11);
+    compositor.key(F11);
     let turning = wait_for("b turning back to its tile", || compositor.state().displays[0].turning.iter().find(|t| t.id == id).cloned());
     assert!(turning.shown < 1000, "{turning:?}");
     configured(&b, (760, 920, false));

@@ -107,6 +107,11 @@ pub fn sockets(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     Some((find(&|n| n.starts_with("wayland-") && !n.ends_with(".lock"))?, find(&|n| n.starts_with("subline.") && n.ends_with(".sock"))?))
 }
 
+/// The tile of `app`'s window, in whichever cell it is.
+pub fn column<'a>(state: &'a ShellState, app: &str) -> Option<&'a subline_ipc::Column> {
+    state.workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app))
+}
+
 /// How a test's compositor starts: `Compositor::new(size)`, what differs, then `start()` (or
 /// `gpu()`, on the render node).
 pub struct Start<'a> {
@@ -286,6 +291,43 @@ impl Compositor {
         match self.send(Request::State) {
             Response::State(state) => state,
             other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// The id of `app`'s window.
+    pub fn window_id(&self, app: &str) -> u64 {
+        column(&self.state(), app).unwrap_or_else(|| panic!("no window of {app}")).window.id
+    }
+
+    /// With SUBLINE_CHECK_SHOTS set, the screen as it is now kept there as `name`.png.
+    pub fn keep(&self, name: &str) {
+        if let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") {
+            let dir = PathBuf::from(dir);
+            fs::create_dir_all(&dir).unwrap();
+            self.send(Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
+        }
+    }
+
+    /// As `keep`, once nothing moves.
+    pub fn keep_still(&self, name: &str) {
+        if std::env::var_os("SUBLINE_CHECK_SHOTS").is_some() {
+            self.wait_still();
+            self.keep(name);
+        }
+    }
+
+    /// A key (evdev code) pressed and let go at once, so no repeat comes between.
+    pub fn key(&self, code: u32) {
+        self.send(Request::KeyTap { code });
+    }
+
+    /// Keys pressed in order and let go in reverse: a shortcut.
+    pub fn keys(&self, codes: &[u32]) {
+        for &code in codes {
+            self.send(Request::Key { code, pressed: true });
+        }
+        for &code in codes.iter().rev() {
+            self.send(Request::Key { code, pressed: false });
         }
     }
 

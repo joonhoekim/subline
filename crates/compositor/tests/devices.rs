@@ -20,15 +20,6 @@ fn the_wheel_scrolls_by_the_mouse_factor() {
     wait_for("twice as far", || (scrolled() == 90_000).then_some(()));
 }
 
-fn press(compositor: &Compositor, codes: &[u32]) {
-    for &code in codes {
-        compositor.send(Request::Key { code, pressed: true });
-    }
-    for &code in codes.iter().rev() {
-        compositor.send(Request::Key { code, pressed: false });
-    }
-}
-
 /// `keyboard.xkb_layout` makes a new keymap at once: bindings follow the keys' new symbols, and a
 /// layout xkb does not know leaves the one before.
 #[test]
@@ -40,15 +31,15 @@ fn the_keymap_follows_the_layout_knob() {
     let compositor = Compositor::new("952x1520").config(&format!("version = 1\n{bind}")).start();
     compositor.wait_still();
     let open = || compositor.state().control_center;
-    press(&compositor, &[META, Z]);
+    compositor.keys(&[META, Z]);
     assert!(!open(), "us: that key is z");
     compositor.configure(&format!("version = 1\n[keyboard]\nxkb_layout = \"de\"\n{bind}"));
-    press(&compositor, &[META, Z]);
+    compositor.keys(&[META, Z]);
     wait_for("the German y", || open().then_some(()));
     compositor.configure(&format!("version = 1\n[keyboard]\nxkb_layout = \"no-such-layout\"\n{bind}"));
-    press(&compositor, &[META, Z]);
+    compositor.keys(&[META, Z]);
     wait_for("still German", || (!open()).then_some(()));
     compositor.configure(&format!("version = 1\n{bind}"));
-    press(&compositor, &[META, Y]);
+    compositor.keys(&[META, Y]);
     wait_for("back to us", || open().then_some(()));
 }

@@ -25,10 +25,6 @@ fn unlock(s: &ShellState) -> &str {
     s.power.unlock.as_deref().unwrap_or("")
 }
 
-fn key(c: &Compositor, code: u32) {
-    c.send(Request::KeyTap { code });
-}
-
 /// Taps letters on the on-screen keyboard, then its Enter.
 fn type_on_keys(c: &Compositor, text: &str) {
     for ch in text.chars() {
@@ -69,15 +65,15 @@ fn a_tap_brings_up_the_keyboard_and_the_password_unlocks() {
 fn a_physical_keyboard_types_without_the_on_screen_one() {
     let c = start(&["--physical-keyboard"], None);
     locked(&c);
-    key(&c, 16);
+    c.key(16);
     let s = c.state();
     assert_eq!((unlock(&s), s.power.typed, s.osk), ("typing", 1, false), "any key brings the panel up, a letter is typed");
-    key(&c, 14);
+    c.key(14);
     assert_eq!(c.state().power.typed, 0, "backspace");
-    key(&c, 1);
+    c.key(1);
     assert_eq!(unlock(&c.state()), "locked", "Esc puts it down");
     for code in [16, 17, 18, 28] {
-        key(&c, code);
+        c.key(code);
     }
     wait_for("unlocked", || (!c.state().locked).then_some(()));
 }
@@ -88,12 +84,12 @@ fn too_many_wrong_passwords_wait() {
     locked(&c);
     for _ in 0..2 {
         wait_for("ready to type", || matches!(unlock(&c.state()), "typing" | "locked").then_some(()));
-        key(&c, 30);
-        key(&c, 28);
+        c.key(30);
+        c.key(28);
         std::thread::sleep(Duration::from_millis(50));
     }
     wait_for("waiting", || (unlock(&c.state()) == "waiting").then_some(()));
-    key(&c, 16);
+    c.key(16);
     assert_eq!(c.state().power.typed, 0, "nothing typed while it waits");
     assert_eq!(c.state().power.tries, 2);
 }
@@ -130,7 +126,7 @@ fn a_failed_lock_stays_locked_and_black() {
     let shot = c.screenshot();
     assert!([(476, 760), (100, 200), (476, 1500)].iter().all(|p| shot.pixel(*p) == [0, 0, 0]), "black");
     for code in [16, 28] {
-        key(&c, code);
+        c.key(code);
     }
     assert!(c.state().locked, "no typing past it");
     let reply = subline_ipc::Socket::connect_to(&c.ipc).unwrap().send(&Request::Action(Action::Overview)).unwrap();
@@ -199,18 +195,18 @@ fn the_unlock_hook_is_for_the_own_lock_only() {
 fn no_hangul_behind_the_lock() {
     let c = start(&["--physical-keyboard"], None);
     let before = c.state().osk_hangul;
-    key(&c, 100);
+    c.key(100);
     assert_ne!(c.state().osk_hangul, before, "right Alt as Hangul (korean:ralt_hangul) switches before the lock");
     if before {
-        key(&c, 100);
+        c.key(100);
     }
     assert!(c.state().osk_hangul);
     let s = locked(&c);
     assert!(!s.osk_hangul, "a password is Latin");
-    key(&c, 100);
+    c.key(100);
     assert!(!c.state().osk_hangul);
     for code in [16, 17, 18, 28] {
-        key(&c, code);
+        c.key(code);
     }
     let s = wait_for("unlocked by the Latin password", || Some(c.state()).filter(|s| !s.locked));
     assert!(s.osk_hangul, "Hangul again, as before the lock");
@@ -240,16 +236,16 @@ fn the_panel_goes_down_left_alone_as_lock_panel_idle_says() {
     let advance = |c: &Compositor, ms| c.send(Request::Power(PowerHook::Advance { ms }));
     let c = start(&["--physical-keyboard"], None);
     locked(&c);
-    key(&c, 16);
+    c.key(16);
     advance(&c, 25_000);
     let s = c.state();
     assert_eq!((unlock(&s), s.power.typed), ("typing", 1), "0: only the screen going off puts it down");
 
     let c = start(&["--physical-keyboard"], Some("version = 1\n[lock]\npanel_idle = 10\n"));
     locked(&c);
-    key(&c, 16);
+    c.key(16);
     advance(&c, 6_000);
-    key(&c, 17);
+    c.key(17);
     advance(&c, 6_000);
     let s = c.state();
     assert_eq!((unlock(&s), s.power.typed), ("typing", 2), "a key counts again");
@@ -273,15 +269,6 @@ fn styled(style: &str, envs: &[(&str, &Path)], args: &[&str]) -> Compositor {
     c
 }
 
-/// With SUBLINE_CHECK_SHOTS set, what the test shows is kept there.
-fn keep(c: &Compositor, name: &str) {
-    if let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") {
-        let dir = std::path::PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        c.send(Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
-    }
-}
-
 /// How many pixels are not the colour of the top left corner.
 fn drawn(shot: &common::Shot) -> usize {
     let ground = shot.pixel((0, 0));
@@ -298,19 +285,19 @@ fn every_style_draws_its_own_and_unlocks_the_same_way() {
         wait_for("drawn", || (!c.state().power.texts.is_empty()).then_some(()));
         let shot = c.screenshot();
         assert!(drawn(&shot) > 200, "{style} draws something");
-        keep(&c, &format!("{style}-locked"));
+        c.keep(&format!("{style}-locked"));
         shots.push((style, shot));
 
         // Held halfway, then up: the same panel and keyboard in every style.
         c.replay_events(&[(0, 0, "down", (0.5, 0.999)), (16_000, 0, "motion", (0.5, 0.95)), (32_000, 0, "motion", (0.5, 0.9))]);
-        keep(&c, &format!("{style}-pulling"));
+        c.keep(&format!("{style}-pulling"));
         c.replay_events(&[(48_000, 0, "motion", (0.5, 0.8)), (300_000, 0, "up", (0.5, 0.8))]);
         wait_for("the keyboard up", || c.state().osk.then_some(()));
         c.wait_still();
         c.tap(keys::letter('q'));
         c.tap(keys::letter('w'));
         assert_eq!((unlock(&c.state()), c.state().power.typed), ("typing", 2), "{style}");
-        keep(&c, &format!("{style}-unlocking"));
+        c.keep(&format!("{style}-unlocking"));
         c.tap(keys::letter('e'));
         c.tap(keys::at(2, 13.875));
         wait_for("unlocked", || (!c.state().locked).then_some(()));
@@ -335,16 +322,16 @@ fn a_broken_style_shows_e_and_is_read_again_when_it_changes() {
     wait_for("drawn", || c.state().power.texts.contains(&"first words".to_owned()).then_some(()));
     std::fs::write(&file, "version = 1\n[[item]]\nkind = \"text\"\ntext = \"other words\"\nanchor = \"center\"\n").unwrap();
     wait_for("drawn anew", || c.state().power.texts.contains(&"other words".to_owned()).then_some(()));
-    keep(&c, "mine-locked");
+    c.keep("mine-locked");
     c.configure("version = 1\n[lock]\nstyle = \"minimal\"\n");
     wait_for("another chosen", || (c.state().power.style == "minimal").then_some(()));
-    keep(&c, "minimal-locked");
-    key(&c, 16);
-    keep(&c, "minimal-unlocking");
+    c.keep("minimal-locked");
+    c.key(16);
+    c.keep("minimal-unlocking");
     c.configure("version = 1\n[lock]\nstyle = \"../../config\"\n");
     wait_for("never a path", || (c.state().power.style == "e").then_some(()));
     for code in [14, 16, 17, 18, 28] {
-        key(&c, code);
+        c.key(code);
     }
     wait_for("unlocked", || (!c.state().locked).then_some(()));
 }
@@ -371,7 +358,7 @@ fn only_b_shows_a_notification_title_and_only_when_asked_and_none_its_body() {
         c.configure(&format!("version = 1\n[lock]\nstyle = \"{style}\"\nnotification_summary = {summary}\n"));
         wait_for(style, || (c.state().power.style == style).then_some(()));
         let texts = wait_for("drawn", || Some(c.state().power.texts).filter(|t| !t.is_empty())).join("\n");
-        keep(&c, &format!("{style}-summary-{summary}"));
+        c.keep(&format!("{style}-summary-{summary}"));
         assert!(!texts.contains("7f3a") && !texts.contains("7F3A"), "{style}: never the body\n{texts}");
         texts.contains("Title 51c9") || texts.contains("TITLE 51C9")
     };
@@ -390,7 +377,7 @@ fn b_works_the_player_without_unlocking() {
     wait_for("the player", || c.state().media_player.is_some().then_some(()));
     locked(&c);
     wait_for("the song shown", || c.state().power.texts.contains(&"Song One".to_owned()).then_some(()));
-    keep(&c, "b-media");
+    c.keep("b-media");
     // The card at 58 % of 1520, its controls under two lines; play and pause the second.
     c.tap((324.0 / 952.0, 1002.0 / 1520.0));
     player.wait("PlayPause");

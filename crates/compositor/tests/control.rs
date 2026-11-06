@@ -6,21 +6,11 @@ mod common;
 #[path = "common/services.rs"]
 mod services;
 
-use std::{fs, path::Path, path::PathBuf};
+use std::{fs, path::Path};
 
 use common::{Compositor, wait_for};
 use services::{BtDevice, System};
 use subline_ipc::{Action, ControlState, Request};
-
-/// With SUBLINE_CHECK_SHOTS set, what each test shows is kept there.
-fn shot(c: &Compositor, name: &str) {
-    if let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") {
-        let dir = PathBuf::from(dir);
-        fs::create_dir_all(&dir).unwrap();
-        c.wait_still();
-        c.send(Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
-    }
-}
 
 fn open(c: &Compositor) -> ControlState {
     c.action(Action::ControlCenter);
@@ -58,7 +48,7 @@ fn the_tiles_follow_the_settings_list_and_grow_with_the_text() {
     let mut expected: Vec<&str> = subline_config::control_center_tiles_default().collect();
     expected.retain(|t| !matches!(*t, "recording" | "screen_shader"));
     assert_eq!(all, expected, "every tile but recording, which needs a recorder, and the screen shader's, which needs one set");
-    shot(&c, "tiles");
+    c.keep_still("tiles");
 
     c.configure("version = 1\n[control_center]\nlayout = \"tiles\"\ntiles = [\"lock\", \"wifi\", \"airplane\"]\n[appearance]\ntext_scale = 1.5\n");
     wait_for("the list", || (c.cc().tiles.len() == 3).then_some(()));
@@ -69,7 +59,7 @@ fn the_tiles_follow_the_settings_list_and_grow_with_the_text() {
     assert!(lock[3] >= 70, "two lines at 1.5× fit: {lock:?}");
     assert_eq!((lock[1], wifi[1]), (wifi[1], lock[1]), "side by side");
     assert!(airplane[1] >= lock[1] + lock[3], "the odd one on a row of its own");
-    shot(&c, "tiles-text-1.5");
+    c.keep_still("tiles-text-1.5");
 }
 
 #[test]
@@ -87,7 +77,7 @@ fn a_body_too_tall_scrolls_inside_the_panel() {
     assert!(state.scroll[1] > 0 && state.scroll[1] <= state.scroll[0], "scrolled within its ends: {:?}", state.scroll);
     assert!(c.state().control_center, "the panel stays");
     assert!(state.hits.iter().any(|h| h.name == "slider:volume"), "the sliders come into sight");
-    shot(&c, "tiles-scrolled");
+    c.keep_still("tiles-scrolled");
 }
 
 #[test]
@@ -109,7 +99,7 @@ fn wifi_details_list_networks_and_join_them() {
     assert_eq!(words("Saved").unwrap().0, "저장됨");
     assert_eq!(words("Cafe").unwrap().0, "열림");
     assert_eq!(words("Neighbour").unwrap().0, "보안");
-    shot(&c, "wifi");
+    c.keep_still("wifi");
 
     c.cc_tap("row:Saved");
     wait_for("its saved connection", || system.called("ActivateConnection /org/freedesktop/NetworkManager/Settings/1 /org/freedesktop/NetworkManager/AccessPoint/1").then_some(()));
@@ -124,7 +114,7 @@ fn wifi_details_list_networks_and_join_them() {
         c.send(Request::KeyTap { code });
     }
     wait_for("typed, as dots", || (c.cc().password? == "•".repeat(9)).then_some(()));
-    shot(&c, "wifi-password");
+    c.keep_still("wifi-password");
     c.cc_tap("join");
     wait_for("joined with it", || system.called("AddAndActivateConnection /org/freedesktop/NetworkManager/AccessPoint/3 wpa-psk password1").then_some(()));
     wait_for("the row and its field go", || c.cc().password.is_none().then_some(()));
@@ -169,7 +159,7 @@ fn bluetooth_details_connect_pair_and_look_only_while_shown() {
     // A device comes into range: BlueZ says so, nothing polls.
     system.bluez_add("/org/bluez/hci0/dev_02", BtDevice { calls: system.calls.clone(), alias: "Speaker", paired: false, connected: false, rssi: -40 });
     wait_for("it shows", || row(&c, "Speaker"));
-    shot(&c, "bluetooth");
+    c.keep_still("bluetooth");
 
     c.cc_tap("row:Buds");
     wait_for("connected", || (row(&c, "Buds")?.text == "연결됨").then_some(()));
@@ -247,7 +237,7 @@ fn sound_details_set_the_default_device() {
     assert_eq!(names.first(), Some(&"출력"), "{names:?}");
     assert!(names.contains(&"입력"), "{names:?}");
     assert_eq!(rows.iter().filter(|r| r.on).count(), 2, "a default output and input: {rows:?}");
-    shot(&c, "sound");
+    c.keep_still("sound");
     let other = rows.iter().find(|r| r.kind == "item" && !r.on).expect("an output that is not the default");
     c.cc_tap(&format!("row:{}", other.name));
     wait_for("made the default", || system.wpctl_log().contains("set-default 80").then_some(()));

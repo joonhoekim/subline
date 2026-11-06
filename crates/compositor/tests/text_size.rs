@@ -25,15 +25,6 @@ fn notify(bus: &Bus, app: &str, summary: &str, body: &str, actions: &str) -> Opt
     out.status.success().then_some(())
 }
 
-fn keys(c: &Compositor, codes: &[u32]) {
-    for &code in codes {
-        c.send(Request::Key { code, pressed: true });
-    }
-    for &code in codes.iter().rev() {
-        c.send(Request::Key { code, pressed: false });
-    }
-}
-
 /// Every shell surface at every text size, to SUBLINE_CHECK_SHOTS: run by hand.
 #[test]
 #[ignore]
@@ -63,7 +54,7 @@ fn every_surface_at_every_text_size() {
             for tab in ["notifications", "calendar", "monitor", "media"] {
                 wait_for(tab, || (c.state().panel_tab == tab).then_some(()));
                 keep(&c, &dir, &at(&format!("panel-{tab}")));
-                keys(&c, &[29, 15]);
+                c.keys(&[29, 15]);
             }
             c.action(Action::Notifications);
             let _windows = [TestWindow::open(&c.wayland, "test.a", 0xff336699), TestWindow::open(&c.wayland, "test.b", 0xff996633)];
@@ -76,7 +67,7 @@ fn every_surface_at_every_text_size() {
             c.action(Action::Overview);
             c.action(Action::PowerMenu);
             keep(&c, &dir, &at("power-menu"));
-            keys(&c, &[1]);
+            c.keys(&[1]);
             c.configure(&format!("version = 1\n[appearance]\ntext_scale = {scale}\n[empty]\nfollow_physical = false\n"));
             keep(&c, &dir, &at("cover"));
             for style in ["a", "b", "c", "d", "e"] {

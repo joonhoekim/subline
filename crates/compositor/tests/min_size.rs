@@ -9,7 +9,7 @@ const BIG: (u32, [u8; 3]) = (0xff0000ff, [0, 0, 255]);
 const SMALL: u32 = 0xff00ff00;
 
 fn tile(c: &Compositor, app: &str) -> [i32; 4] {
-    c.state().workspaces.iter().flat_map(|w| &w.columns).find(|col| col.window.app_id.as_deref() == Some(app)).and_then(|col| col.tile).unwrap()
+    common::column(&c.state(), app).and_then(|col| col.tile).unwrap()
 }
 
 #[test]

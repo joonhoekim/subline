@@ -29,16 +29,6 @@ fn watchers(c: &Compositor, n: usize) {
     wait_for(&format!("{n} watching the monitor"), || (c.state().monitor_watchers == n).then_some(()));
 }
 
-/// Evdev codes, pressed in order and let go in reverse.
-fn keys(c: &Compositor, codes: &[u32]) {
-    for &code in codes {
-        c.send(Request::Key { code, pressed: true });
-    }
-    for &code in codes.iter().rev() {
-        c.send(Request::Key { code, pressed: false });
-    }
-}
-
 const CTRL: u32 = 29;
 const SHIFT: u32 = 42;
 const TAB: u32 = 15;
@@ -76,16 +66,16 @@ fn tabs_switch_by_tap_swipe_keys_and_click() {
     assert_eq!(c.state().panel_tab, "monitor");
     assert!(c.state().notifications);
 
-    keys(&c, &[CTRL, TAB]);
+    c.keys(&[CTRL, TAB]);
     wait_tab(&c, "media");
-    keys(&c, &[CTRL, TAB]);
+    c.keys(&[CTRL, TAB]);
     wait_tab(&c, "notifications");
-    keys(&c, &[CTRL, SHIFT, TAB]);
+    c.keys(&[CTRL, SHIFT, TAB]);
     wait_tab(&c, "media");
-    keys(&c, &[RIGHT]);
+    c.keys(&[RIGHT]);
     c.wait_still();
     assert_eq!(c.state().panel_tab, "media", "Right stops at the last");
-    keys(&c, &[LEFT]);
+    c.keys(&[LEFT]);
     wait_tab(&c, "monitor");
 
     let [x, y] = c.outputs().pointer;
@@ -151,7 +141,7 @@ fn tabs_can_be_turned_off() {
     c.replay_finger(&drag(at(600.0, TAB_Y), at(200.0, TAB_Y), 200));
     c.wait_still();
     assert_eq!(c.state().panel_tab, "notifications");
-    keys(&c, &[CTRL, TAB]);
+    c.keys(&[CTRL, TAB]);
     c.wait_still();
     assert_eq!(c.state().panel_tab, "notifications");
     assert_eq!(c.state().monitor_watchers, 0);
