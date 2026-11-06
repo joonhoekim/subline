@@ -648,6 +648,7 @@ impl Subline {
         };
         self.dock_fade_tick(now);
         let mut offset = Point::from((self.desk().motion.0.value(now).round() as i32, self.desk().motion.1.value(now).round() as i32));
+        let slide = offset.y;
         // Laid out display by display: only the keyboard's (or any, while it shows on none) says.
         if self.on_osk_display() || self.osk_shown().is_none() {
             self.text_lift = None;
@@ -678,7 +679,7 @@ impl Subline {
             );
         }
 
-        let dialogs = self.dialog_placements(&placements, view, offset);
+        let dialogs = self.dialog_placements(&placements, view, insets, slide);
         self.desk_mut().cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
         self.desk_mut().grid_cells = match self.layout().grid() {
             Some((rows, columns)) => {
@@ -764,12 +765,13 @@ impl Subline {
         for (dialog, _) in dialogs.iter().filter(|_| commit) {
             let toplevel = dialog.toplevel().unwrap();
             let size = dialog.geometry().size;
+            let area = insets.area(view.size.w, view.size.h);
             toplevel.with_pending_state(|state| {
-                state.bounds = Some(view.size);
+                state.bounds = Some((area.w, area.h).into());
                 // A size of its own that does not fit (a file chooser remembering a bigger
                 // screen's) is told to; bounds alone only shape the first one.
-                if size.w > view.size.w || size.h > view.size.h {
-                    state.size = Some((size.w.min(view.size.w), size.h.min(view.size.h)).into());
+                if size.w > area.w || size.h > area.h {
+                    state.size = Some((size.w.min(area.w), size.h.min(area.h)).into());
                 }
             });
             if toplevel.is_initial_configure_sent() {
@@ -861,23 +863,22 @@ pub fn parent_of(window: &Window) -> Option<WlSurface> {
 }
 
 impl Subline {
-    /// A dialog whose parent is not laid out (another workspace) is not shown.
-    fn dialog_placements(&self, placements: &[(Window, crate::layout::Placement)], view: Rectangle<i32, Logical>, offset: Point<i32, Logical>) -> Vec<(Window, Point<i32, Logical>)> {
+    /// In the middle of what the shell leaves of the display (and above the keyboard while it is
+    /// up), whatever tile its parent has; one too big for it shows its top left. A dialog whose
+    /// parent is not laid out (another workspace) is not shown. `slide`: the workspaces' slide.
+    fn dialog_placements(&self, placements: &[(Window, crate::layout::Placement)], view: Rectangle<i32, Logical>, insets: Insets, slide: i32) -> Vec<(Window, Point<i32, Logical>)> {
+        let area = insets.area(view.size.w, view.size.h);
+        let keys = self.on_osk_display().then(|| self.osk_rect()).flatten().map(|(_, keys)| keys.loc.y - view.loc.y - 8);
+        let bottom = keys.map_or(area.bottom(), |k| k.min(area.bottom()));
         self.dialogs
             .iter()
             .filter_map(|dialog| {
                 let parent = parent_of(dialog)?;
-                let (_, p) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &parent)?;
+                placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &parent)?;
                 let size = dialog.geometry().size;
-                let x = (p.x + (p.width - size.w) / 2).clamp(0, (view.size.w - size.w).max(0));
-                let mut y = (p.y + (p.height - size.h) / 2).clamp(0, (view.size.h - size.h).max(0));
-                // Above the keyboard while it is up, so a dialog's own fields stay in sight.
-                if self.on_osk_display()
-                    && let Some((_, keys)) = self.osk_rect()
-                {
-                    y =y.min(keys.loc.y - view.loc.y - offset.y - size.h - 8).max(-offset.y);
-                }
-                Some((dialog.clone(), view.loc + slid(p, offset) + Point::from((x, y)) - dialog.geometry().loc))
+                let x = area.x + ((area.w - size.w) / 2).max(0);
+                let y = area.y + ((bottom - area.y - size.h) / 2).max(0);
+                Some((dialog.clone(), view.loc + Point::from((x, y + slide)) - dialog.geometry().loc))
             })
             .collect()
     }

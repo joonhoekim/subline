@@ -80,43 +80,31 @@ fn a_dialog_fades_in_over_its_parent_and_fades_away() {
 }
 
 #[test]
-fn a_dialog_goes_where_its_springing_parent_is_drawn() {
+fn a_dialog_stays_in_the_displays_middle_whatever_its_parents_tile() {
     let compositor = Compositor::start_configured("1520x952", 0, SLOW);
-    // The cell ends 600 px short of the screen's right edge, so a parent sliding right of its
-    // place still shows its right edge.
+    // The room left of a 600 px bar: x 0..920, y 32..952 below the strip.
     let spec = LayerSpec { layer: Layer::Bottom, anchor: Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM, size: (600, 0), exclusive: 600, keyboard: KeyboardInteractivity::None, color: 0xff20a040, popup: false };
     let _bar = TestLayer::open(&compositor.wayland, spec);
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xffff0000);
     wait_for("a drawn", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    let b = TestWindow::open(&compositor.wayland, "test.b", 0xff0000ff);
+    wait_for("b drawn", || (b.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     let p = TestWindow::open_with_dialog(&compositor.wayland, "test.parent", 0xff303030);
     wait_for("the parent drawn", || (p.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
-    let (a_id, a_tile) = column(&compositor, "test.a").unwrap();
-    let (parent, before) = column(&compositor, "test.parent").unwrap();
-    assert!(before[0] > a_tile[0], "the parent on the right");
-    assert!(before[0] + before[2] <= 920, "the cell left of the bar");
+    let (a_id, _) = column(&compositor, "test.a").unwrap();
+    let (_, tile) = column(&compositor, "test.parent").unwrap();
+    assert!(tile[2] < 300 || tile[0] + tile[2] / 2 != 460, "the parent's middle is not the room's: {tile:?}");
+
+    // The 300x200 dialog: x 310..610, y 392..592, its focus line 2 px in.
+    let middle = |shot: &common::Shot| white_run(shot, 492);
+    wait_for("the dialog in the room's middle", || (middle(&compositor.screenshot()) == Some((312, 607))).then_some(()));
+    assert_eq!(white_run(&compositor.screenshot(), 391), None, "nothing of it above");
 
     compositor.send(subline_ipc::Request::CloseWindow(a_id));
     wait_for("a to close", || a.closed.load(Ordering::Relaxed).then_some(()));
     drop(a);
-    let [x, y, width, height] = wait_for("the parent's new place", || column(&compositor, "test.parent").filter(|(_, t)| t[0] < before[0]).map(|(_, t)| t));
-    let row = (y + height / 2) as usize;
-    // Its right edge, past the closed window's ghost, at its new width once it has drawn it.
-    p.caught_up();
-    // One slow to draw its new size (a loaded machine) turns to it, drawn otherwise till then.
-    wait_for("the parent not late", || compositor.state().displays[0].late.iter().all(|l| l.id != parent).then_some(()));
-    let shot = compositor.screenshot();
-    let springing = compositor.state().displays[0].settling.iter().any(|s| s.id == parent);
-    let right = (0..shot.width).rev().find(|&x| shot.pixel((x, row)) == [0x30, 0x30, 0x30]).expect("the parent") as i32 + 1;
-    let (left_white, right_white) = white_run(&shot, row).expect("the dialog in its parent's middle row");
-    let drawn = right - width / 2;
-    // Give or take the focus line over its edge.
-    assert!((right_white as i32 + 1 - 150 - drawn).abs() <= 5, "over the middle of its parent as drawn ({drawn}): {left_white}..{right_white}");
-    if springing {
-        assert!(drawn > x + width / 2, "the parent drawn right of its new place, the dialog with it: {drawn} vs {}", x + width / 2);
-    }
-
+    assert_eq!(middle(&compositor.screenshot()), Some((312, 607)), "still while its parent springs");
     compositor.wait_still();
-    let (left, right) = white_run(&compositor.screenshot(), row).unwrap();
-    assert!(((left + right) as i32 / 2 - (x + width / 2)).abs() <= 2, "at rest over the middle of its parent");
+    assert_eq!(middle(&compositor.screenshot()), Some((312, 607)), "and at rest");
 }

@@ -16,7 +16,7 @@ use smithay::{
 };
 use subline_ipc::View;
 
-use crate::{bake::Bake, displays::Desk, overview::Scene, perf::Laps, state::{Subline, parent_of}, surfaces::Here};
+use crate::{bake::Bake, displays::Desk, overview::Scene, perf::Laps, state::Subline, surfaces::Here};
 use crate::look::{Role, role_f32};
 
 smithay::backend::renderer::element::render_elements! {
@@ -118,6 +118,8 @@ impl Subline {
         let over_windows = elements.len();
         let grow = settings.number("gesture.window_grow");
         let mut line = Vec::new();
+        // Dialogs, over the others' focus lines and ghosts: one in the display's middle crosses tiles.
+        let (mut dialog_line, mut under_dialogs) = (Vec::new(), over_windows);
         let mut lit_time = std::time::Duration::ZERO;
         for window in windows {
             if tiles.lifted() == Some(&window) || tiles.carried() == Some(&window) || front.contains(&window) {
@@ -127,9 +129,7 @@ impl Subline {
             let Some(geometry) = crate::state::tile_geometry(space, &window).map(|g| g.to_f64()) else { continue };
             let loc = geometry.loc - window.geometry().loc.to_f64();
             let spread = scene.spread_offset(scene.cell_center(&window, geometry), now);
-            // A dialog goes where its parent is drawn.
-            let parent = parent_of(&window).filter(|_| dialogs.contains(&window)).and_then(|p| space.elements().find(|w| w.toplevel().unwrap().wl_surface() == &p));
-            let mut target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + tiles.shift(parent.unwrap_or(&window), now);
+            let mut target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + tiles.shift(&window, now);
             let shown = window_fades.shown(&window, now);
             let (zoom, alpha) = match shown < 1.0 {
                 true => {
@@ -158,24 +158,29 @@ impl Subline {
             let lit = Instant::now();
             let (focus_line, dim) = highlight.elements(renderer, settings, now, &window, content, zoom, alpha, scale.x);
             lit_time += lit.elapsed();
-            line.extend(focus_line);
+            let dialog = dialogs.contains(&window);
+            if dialog { dialog_line.extend(focus_line) } else { line.extend(focus_line) }
             elements.extend(dim);
             if let Some(rect) = turned {
                 elements.extend(crate::window_fades::turned_elements(renderer, &window, rect, scale.x, alpha));
+                under_dialogs = if dialog { elements.len() } else { under_dialogs };
                 continue;
             }
             if let Some((_, late)) = late {
                 elements.extend(late);
+                under_dialogs = if dialog { elements.len() } else { under_dialogs };
                 continue;
             }
             if popup_window.as_ref() == Some(&window) {
                 elements.extend(input_method.popup_elements(renderer, origin, scale, zoom, alpha));
             }
             elements.extend(window_elements(renderer, &window, origin, scale, alpha, zoom, sharp, cut(&window, content, cell)));
+            under_dialogs = if dialog { elements.len() } else { under_dialogs };
         }
         let offset = (motion.0.value(now).round(), motion.1.value(now).round()).into();
-        elements.splice(over_windows..over_windows, window_fades.ghost_elements(renderer, &here.output, false, now, scale.x, alpha, offset, grow));
-        elements.splice(over_windows..over_windows, line);
+        elements.splice(under_dialogs..under_dialogs, window_fades.ghost_elements(renderer, &here.output, false, now, scale.x, alpha, offset, grow));
+        elements.splice(under_dialogs..under_dialogs, line);
+        elements.splice(over_windows..over_windows, dialog_line);
         if let (Some(fade), Some((p, _))) = (&moves.fade, fade) {
             let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32 * (1.0 - p) as f32);
             for (window, loc) in fade.left.iter().filter(|(w, _)| space.element_geometry(w).is_none()) {

@@ -497,9 +497,8 @@ impl Subline {
     pub fn window_ghost(&mut self, window: &Window) -> Option<(usize, Ghost)> {
         let kept = self.window_fades.kept.iter().position(|(w, _)| w == window).map(|i| self.window_fades.kept.remove(i).1);
         let display = self.display_of_grid(self.drawn_grid(window)?)?;
-        let placed = self.dialog_parent(window).unwrap_or_else(|| window.clone());
         let front = self.fullscreen_in_front(display).contains(window);
-        let (rect, shift, zoom) = self.with_display_at(display, |s| Some((s.tile_rect(window)?, s.tile_shift(&placed), s.desk().camera.zoom(s.frame))))?;
+        let (rect, shift, zoom) = self.with_display_at(display, |s| Some((s.tile_rect(window)?, s.tile_shift(window), s.desk().camera.zoom(s.frame))))?;
         let rect = self.window_fades.turned(window, Rectangle::new(rect.loc + shift, rect.size), Instant::now()).unwrap_or(Rectangle::new(rect.loc + shift, rect.size));
         let surfaces = kept.unwrap_or_else(|| take(window.toplevel().unwrap().wl_surface(), !self.caps.shader));
         let mut reveal = Reveal::at(self.window_fades.shown(window, Instant::now()));
