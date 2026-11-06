@@ -2,7 +2,7 @@
 
 [← 설계 문서](../design.md)
 
-(2026-10-15, [로드맵](roadmap.md#다음-할-일) 8. 사람 결정: "트레이는 패널 탭 안에 넣기", 낮은 우선순위, GNOME 서비스에 기대지 않는다.) 앱이 올리는 상태 아이콘(nm-applet, blueman, Discord·Slack 같은 Electron 앱, Telegram, KeePassXC, Syncthing 도구)을 위 가운데 패널의 탭 **트레이**에 모은다. 스트립에 아이콘 줄을 두지 않는다. 스트립 가운데는 리본 순서를 보이는 자리다([상단 엣지](top-edge.md)). 아래 세부는 따로 적지 않으면 \[잠정\]이다.
+(2026-10-15, [로드맵](roadmap.md#다음-할-일) 8. 사람 결정: "트레이는 패널 탭 안에 넣기", 낮은 우선순위, GNOME 서비스에 기대지 않는다.) 앱이 올리는 상태 아이콘(nm-applet, blueman, Discord·Slack 같은 Electron 앱, Telegram, KeePassXC, Syncthing 도구)을 위 가운데 패널의 탭 **트레이**에 모은다. 스트립에 아이콘 줄을 두지 않는다. 스트립 가운데는 지금 칸의 창을 보이는 자리다([상단 엣지](top-edge.md)). 아래 세부는 따로 적지 않으면 \[잠정\]이다.
 
 ## 버스
 
