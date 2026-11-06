@@ -34,6 +34,13 @@ pub fn choice_label(key: &str, value: &str) -> String {
         (k, "pack") if k.starts_with("keyboard.sound_") => tr!("choice-sound-pack"),
         (k, "none") if k.starts_with("keyboard.sound_") => tr!("choice-sound-none"),
         (k, class) if k.starts_with("keyboard.sound_") => tr!("choice-sound-as", class = class_label(class)),
+        ("capture.video_format", format) => format.to_uppercase(),
+        ("monitor.sensors", "auto") => tr!("choice-sensors-auto"),
+        ("keyboard.input_method", "auto") => tr!("choice-input-method-auto"),
+        ("keyboard.input_method", "builtin") => tr!("choice-input-method-builtin"),
+        ("keyboard.input_method", "external") => tr!("choice-input-method-external"),
+        ("dock.backdrop", "light") => tr!("choice-backdrop-light"),
+        ("dock.backdrop", "outline") => tr!("choice-backdrop-outline"),
         ("capture.video_quality", "high") => tr!("choice-capture-high"),
         ("capture.video_quality", "normal") => tr!("choice-capture-normal"),
         ("capture.video_quality", "small") => tr!("choice-capture-small"),
@@ -694,12 +701,12 @@ mod tests {
         assert_eq!(value_text(k("panel.system_style"), Value::Choice("graphs")), "그래프");
         assert_eq!(lock_style_label("e"), "E · 점");
         assert_eq!(lock_style_label("mine"), "mine (사용자 스타일)");
-        for key in ["workspaces.start", "background.fit", "empty.content", "appearance.accent", "appearance.language", "focus.border_color", "panel.system_style", "pen.button"] {
-            let Kind::Choice(choices) = k(key).kind else { panic!() };
-            for c in choices {
-                assert_ne!(choice_label(key, c), *c, "{key} {c} has words");
-            }
+        let mut bare = Vec::new();
+        for knob in subline_config::KNOBS {
+            let Kind::Choice(choices) = knob.kind else { continue };
+            bare.extend(choices.iter().filter(|c| choice_label(knob.key, c) == **c).map(|c| format!("{} {c}", knob.key)));
         }
+        assert!(bare.is_empty(), "choices with no words: {bare:?}");
         for action in subline_config::GESTURE_ACTIONS {
             assert_ne!(choice_label("gestures.three.up", action), *action, "{action} has words");
         }
