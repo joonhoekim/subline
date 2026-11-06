@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use subline_i18n::tr;
 
+pub mod bind;
 pub mod commands;
 pub mod displays;
 pub mod file;

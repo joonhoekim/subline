@@ -9,23 +9,11 @@ use std::{
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use subline_config::{ACTIONS, Action, Combo, Settings, edit_binding, same_combo};
+use subline_config::{ACTIONS, Action, Combo, Settings, bind::Bound, edit_binding, same_combo};
 use subline_i18n::tr;
 use subline_ipc::{Request, Response};
 
 use crate::{file::Shared, ipc, knobs, pages::PageCtx, ui::Ui, widgets};
-
-/// What a binding does, as the dialog picks it.
-#[derive(Debug, Clone, PartialEq)]
-pub enum BindAction {
-    Named(&'static str),
-    Spawn(String),
-    Workspace(u32),
-    Grid(u32),
-    SendToGrid(u32),
-    /// "none": the built-in binding for the keys is turned off.
-    Unbind,
-}
 
 /// Entries of the dialog's action list after the named actions.
 const SPAWN_AT: usize = ACTIONS.len();
@@ -34,68 +22,35 @@ const GRID_AT: usize = ACTIONS.len() + 2;
 const SEND_AT: usize = ACTIONS.len() + 3;
 const UNBIND_AT: usize = ACTIONS.len() + 4;
 
-impl BindAction {
-    pub fn parse(action: &str) -> Option<BindAction> {
-        let action = action.trim();
-        if action == "none" {
-            return Some(BindAction::Unbind);
-        }
-        if let Some(command) = action.strip_prefix("spawn:") {
-            return Some(BindAction::Spawn(command.trim().to_owned()));
-        }
-        if let Some(n) = action.strip_prefix("workspace:") {
-            return n.trim().parse().ok().filter(|&n| n >= 1).map(BindAction::Workspace);
-        }
-        if let Some(n) = action.strip_prefix("grid:") {
-            return n.trim().parse().ok().filter(|&n| n >= 1).map(BindAction::Grid);
-        }
-        if let Some(n) = action.strip_prefix("send-to-grid:") {
-            return n.trim().parse().ok().filter(|&n| n >= 1).map(BindAction::SendToGrid);
-        }
-        Action::get(action).map(|a| BindAction::Named(a.name))
+fn label(bound: &Bound) -> String {
+    match bound {
+        Bound::Action(name) => Action::get(name).map_or_else(|| (*name).to_owned(), |a| a.label()),
+        Bound::Spawn(command) => tr!("keys-spawn", command = command.as_str()),
+        Bound::Cell(n) => tr!("keys-workspace", n = *n),
+        Bound::Grid(n) => tr!("keys-grid", n = *n),
+        Bound::SendToGrid(n) => tr!("keys-send-to-grid", n = *n),
+        Bound::Unbind => tr!("value-off"),
     }
+}
 
-    /// As written in the file.
-    pub fn text(&self) -> String {
-        match self {
-            BindAction::Named(name) => (*name).to_owned(),
-            BindAction::Spawn(command) => format!("spawn:{command}"),
-            BindAction::Workspace(n) => format!("workspace:{n}"),
-            BindAction::Grid(n) => format!("grid:{n}"),
-            BindAction::SendToGrid(n) => format!("send-to-grid:{n}"),
-            BindAction::Unbind => "none".to_owned(),
-        }
-    }
+fn valid(bound: &Bound) -> bool {
+    !matches!(bound, Bound::Spawn(command) if command.is_empty())
+}
 
-    pub fn label(&self) -> String {
-        match self {
-            BindAction::Named(name) => Action::get(name).map_or_else(|| (*name).to_owned(), |a| a.label()),
-            BindAction::Spawn(command) => tr!("keys-spawn", command = command.as_str()),
-            BindAction::Workspace(n) => tr!("keys-workspace", n = *n),
-            BindAction::Grid(n) => tr!("keys-grid", n = *n),
-            BindAction::SendToGrid(n) => tr!("keys-send-to-grid", n = *n),
-            BindAction::Unbind => tr!("value-off"),
-        }
-    }
-
-    pub fn valid(&self) -> bool {
-        !matches!(self, BindAction::Spawn(command) if command.is_empty())
-    }
-
-    fn index(&self) -> usize {
-        match self {
-            BindAction::Named(name) => ACTIONS.iter().position(|a| a.name == *name).unwrap_or(0),
-            BindAction::Spawn(_) => SPAWN_AT,
-            BindAction::Workspace(_) => WORKSPACE_AT,
-            BindAction::Grid(_) => GRID_AT,
-            BindAction::SendToGrid(_) => SEND_AT,
-            BindAction::Unbind => UNBIND_AT,
-        }
+/// Its entry in the dialog's action list.
+fn index(bound: &Bound) -> usize {
+    match bound {
+        Bound::Action(name) => ACTIONS.iter().position(|a| a.name == *name).unwrap_or(0),
+        Bound::Spawn(_) => SPAWN_AT,
+        Bound::Cell(_) => WORKSPACE_AT,
+        Bound::Grid(_) => GRID_AT,
+        Bound::SendToGrid(_) => SEND_AT,
+        Bound::Unbind => UNBIND_AT,
     }
 }
 
 pub fn action_label(action: &str) -> String {
-    BindAction::parse(action).map_or_else(|| tr!("keys-unknown-action", action = action), |c| c.label())
+    Bound::parse(action).map_or_else(|| tr!("keys-unknown-action", action = action), |c| label(&c))
 }
 
 /// A key name as bindings write it: letters upper case ("J"), xkb's lower-case names with a
@@ -256,7 +211,7 @@ impl Keys {
         for (combo, action) in &settings.bindings {
             let row = adw::ActionRow::new();
             row.set_title(&glib::markup_escape_text(&action_label(action)));
-            if BindAction::parse(action) == Some(BindAction::Unbind) {
+            if Bound::parse(action) == Some(Bound::Unbind) {
                 row.set_subtitle(&tr!("keys-unbound"));
             }
             row.add_suffix(&keycap(combo));
@@ -437,7 +392,7 @@ impl Keys {
             match response {
                 "save" => {
                     if let Ok(combo) = check(&editor.combo_row.text(), known_key) {
-                        this.save(&editor.origin, combo, editor.action().text());
+                        this.save(&editor.origin, combo, editor.action().to_string());
                     }
                 }
                 "remove" => this.remove(&editor.origin, &old_action),
@@ -518,11 +473,11 @@ impl BindingDialog {
         body.append(&status);
         dialog.set_extra_child(Some(&body));
 
-        let start = action.and_then(BindAction::parse).unwrap_or(BindAction::Spawn(String::new()));
-        action_row.set_selected(start.index() as u32);
+        let start = action.and_then(Bound::parse).unwrap_or(Bound::Spawn(String::new()));
+        action_row.set_selected(index(&start) as u32);
         match &start {
-            BindAction::Spawn(command) => command_row.set_text(command),
-            BindAction::Workspace(n) | BindAction::Grid(n) | BindAction::SendToGrid(n) => number_row.set_value(*n as f64),
+            Bound::Spawn(command) => command_row.set_text(command),
+            Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) => number_row.set_value(*n as f64),
             _ => {}
         }
 
@@ -610,21 +565,21 @@ impl BindingDialog {
     }
 
     /// What the rows pick.
-    fn action(&self) -> BindAction {
+    fn action(&self) -> Bound {
         match self.action_row.selected() as usize {
-            SPAWN_AT => BindAction::Spawn(self.command_row.text().trim().to_owned()),
-            WORKSPACE_AT => BindAction::Workspace(self.number_row.value() as u32),
-            GRID_AT => BindAction::Grid(self.number_row.value() as u32),
-            SEND_AT => BindAction::SendToGrid(self.number_row.value() as u32),
-            UNBIND_AT => BindAction::Unbind,
-            i => BindAction::Named(ACTIONS.get(i).unwrap_or(&ACTIONS[0]).name),
+            SPAWN_AT => Bound::Spawn(self.command_row.text().trim().to_owned()),
+            WORKSPACE_AT => Bound::Cell(self.number_row.value() as usize),
+            GRID_AT => Bound::Grid(self.number_row.value() as usize),
+            SEND_AT => Bound::SendToGrid(self.number_row.value() as usize),
+            UNBIND_AT => Bound::Unbind,
+            i => Bound::Action(ACTIONS.get(i).unwrap_or(&ACTIONS[0]).name),
         }
     }
 
     fn validate(&self) {
         let picked = self.action();
-        self.command_row.set_visible(matches!(picked, BindAction::Spawn(_)));
-        self.number_row.set_visible(matches!(picked, BindAction::Workspace(_) | BindAction::Grid(_) | BindAction::SendToGrid(_)));
+        self.command_row.set_visible(matches!(picked, Bound::Spawn(_)));
+        self.number_row.set_visible(matches!(picked, Bound::Cell(_) | Bound::Grid(_) | Bound::SendToGrid(_)));
         let checked = check(&self.combo_row.text(), known_key);
         let text = self.combo_row.text();
         self.shown.set_text(&match (self.capture.is_active(), self.partial.borrow().as_ref()) {
@@ -635,14 +590,14 @@ impl BindingDialog {
         });
         let (message, bad) = match &checked {
             Err(why) => (why.clone(), !text.trim().is_empty()),
-            Ok(_) if !picked.valid() => (tr!("keys-command-needed"), false),
+            Ok(_) if !valid(&picked) => (tr!("keys-command-needed"), false),
             Ok(combo) => {
                 let editing = match &self.origin {
                     Origin::Mine(c) | Origin::BuiltIn(c) => Some(c.as_str()),
                     Origin::New => None,
                 };
                 let in_effect = self.keys.effect_list.borrow();
-                match conflict(&in_effect, combo, editing, &picked.text()) {
+                match conflict(&in_effect, combo, editing, &picked.to_string()) {
                     Some(other) => (tr!("keys-conflict", combo = combo.as_str(), action = action_label(other)), true),
                     None => (String::new(), false),
                 }
@@ -657,7 +612,7 @@ impl BindingDialog {
             self.status.remove_css_class("warning");
             self.status.add_css_class("dim-label");
         }
-        self.dialog.set_response_enabled("save", checked.is_ok() && picked.valid());
+        self.dialog.set_response_enabled("save", checked.is_ok() && valid(&picked));
     }
 
     /// A key pressed while recording: modifiers show as they are held, the first other key
@@ -773,23 +728,18 @@ mod tests {
     }
 
     #[test]
-    fn actions_read_and_write() {
-        for text in ["close-window", "spawn:foot -e htop", "workspace:3", "grid:2", "send-to-grid:3", "none"] {
-            assert_eq!(BindAction::parse(text).unwrap().text(), text);
-        }
-        assert_eq!(BindAction::parse("workspace:0"), None);
-        assert_eq!(BindAction::parse("fly"), None);
+    fn actions_are_named_and_listed() {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
             assert_eq!(action_label("spawn:foot"), "실행: foot");
             assert_eq!(action_label("workspace:2"), "워크스페이스 2로");
             assert_eq!(action_label("fly"), "모르는 동작 (fly)");
         });
         subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(action_label("workspace:2"), "Go to workspace 2"));
-        assert!(!BindAction::Spawn(String::new()).valid());
+        assert!(!valid(&Bound::Spawn(String::new())));
         for (i, a) in ACTIONS.iter().enumerate() {
-            assert_eq!(BindAction::Named(a.name).index(), i);
+            assert_eq!(index(&Bound::Action(a.name)), i);
         }
-        assert_eq!(BindAction::Unbind.index(), UNBIND_AT);
+        assert_eq!(index(&Bound::Unbind), UNBIND_AT);
     }
 
     #[test]

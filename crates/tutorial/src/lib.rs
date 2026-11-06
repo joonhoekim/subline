@@ -277,8 +277,8 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
 /// An action's name, or a key's `grid:<n>` or `send-to-grid:<n>` (the grids have no action of
 /// their own).
 fn is_action(name: &str) -> bool {
-    let numbered = |prefix| name.strip_prefix(prefix).is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n >= 1));
-    subline_config::Action::get(name).is_some() || numbered("grid:") || numbered("send-to-grid:")
+    use subline_config::bind::Bound;
+    matches!(Bound::parse(name), Some(Bound::Action(_) | Bound::Grid(_) | Bound::SendToGrid(_)))
 }
 
 fn tour() -> &'static Tour {

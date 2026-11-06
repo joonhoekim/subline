@@ -122,19 +122,15 @@ const BUILT_IN: &[(&str, &str)] = &[
 ];
 
 fn parse_bound(text: &str) -> Option<Bound> {
-    if let Some(command) = text.strip_prefix("spawn:") {
-        return Some(Bound::Spawn(command.trim().to_owned()));
-    }
-    if let Some(n) = text.strip_prefix("workspace:") {
-        return n.trim().parse().ok().filter(|&n| n >= 1).map(Bound::Cell);
-    }
-    if let Some(n) = text.strip_prefix("grid:") {
-        return n.trim().parse().ok().filter(|&n| n >= 1).map(Bound::Grid);
-    }
-    if let Some(n) = text.strip_prefix("send-to-grid:") {
-        return n.trim().parse().ok().filter(|&n| n >= 1).map(Bound::SendToGrid);
-    }
-    serde_json::from_value(serde_json::Value::String(text.to_owned())).ok().map(Bound::Action)
+    use subline_config::bind::Bound as Written;
+    Some(match Written::parse(text)? {
+        Written::Action(name) => Bound::Action(serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()?),
+        Written::Spawn(command) => Bound::Spawn(command),
+        Written::Cell(n) => Bound::Cell(n),
+        Written::Grid(n) => Bound::Grid(n),
+        Written::SendToGrid(n) => Bound::SendToGrid(n),
+        Written::Unbind => return None,
+    })
 }
 
 fn parse_combo(text: &str) -> Option<(Mods, Keysym)> {
