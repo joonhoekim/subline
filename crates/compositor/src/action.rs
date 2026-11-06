@@ -432,6 +432,17 @@ mod tests {
     }
 
     #[test]
+    fn every_action_the_settings_name_is_the_shells() {
+        let mut seen = Vec::new();
+        for action in subline_config::ACTIONS {
+            let Some(Bound::Action(parsed)) = parse_bound(action.name) else { panic!("{} is no ipc::Action", action.name) };
+            assert_eq!(serde_json::to_value(parsed).unwrap(), action.name, "{} reads back as itself", action.name);
+            assert!(!seen.contains(&parsed), "{} twice", action.name);
+            seen.push(parsed);
+        }
+    }
+
+    #[test]
     fn user_bindings_over_the_built_in_keys() {
         let user = vec![
             ("Mod+Return".to_owned(), "spawn:foot".to_owned()),
