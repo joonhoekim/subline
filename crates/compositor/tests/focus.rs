@@ -16,18 +16,11 @@ const BLUE: (u32, [u8; 3]) = (0xff2040c0, [0x20, 0x40, 0xc0]);
 const ACCENT: [u8; 3] = [0x35, 0x84, 0xe4];
 const MID_Y: usize = 500;
 
-fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
-    let w = TestWindow::open(&compositor.wayland, app, color);
-    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-    w
-}
-
 /// A cell split in two: a on the left, b (focused) on the right, each 760 wide.
 fn split(config: &str) -> (Compositor, TestWindow, TestWindow) {
     let compositor = Compositor::new("1520x952").config(config).start();
-    let a = open(&compositor, "test.a", RED.0);
-    let b = open(&compositor, "test.b", BLUE.0);
+    let a = compositor.open("test.a", RED.0);
+    let b = compositor.open("test.b", BLUE.0);
     wait_for("b at half the width", || (b.drawn_width.load(Ordering::Relaxed) == 760).then_some(()));
     compositor.wait_still();
     (compositor, a, b)
@@ -44,7 +37,7 @@ fn all(shot: &common::Shot, color: [u8; 3]) -> Vec<(usize, usize)> {
 #[test]
 fn one_window_has_no_border_and_a_split_marks_the_focused_tile() {
     let compositor = Compositor::start("1520x952");
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
     let shot = compositor.screenshot();
     for x in [0, 1, 2, 760, 1517, 1519] {
@@ -52,7 +45,7 @@ fn one_window_has_no_border_and_a_split_marks_the_focused_tile() {
     }
     assert_eq!(shot.pixel((760, 33)), RED.1, "nothing along its top");
 
-    let b = open(&compositor, "test.b", BLUE.0);
+    let b = compositor.open("test.b", BLUE.0);
     wait_for("b at half the width", || (b.drawn_width.load(Ordering::Relaxed) == 760).then_some(()));
     compositor.wait_still();
     let shot = compositor.screenshot();

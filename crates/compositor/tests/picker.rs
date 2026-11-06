@@ -17,9 +17,7 @@ const DOWN: u32 = 108;
 const TWO: u32 = 3;
 
 fn open(c: &Compositor, app: &str, color: u32) -> TestWindow {
-    let w = TestWindow::open(&c.wayland, app, color);
-    wait_for(app, || (c.focused_app()? == app).then_some(()));
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    let w = c.open(app, color);
     c.wait_still();
     w
 }

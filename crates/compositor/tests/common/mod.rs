@@ -327,6 +327,14 @@ impl Compositor {
         self.send(Request::Action(action));
     }
 
+    /// A window of `app` filled with `color`, once it has the focus and its first buffer is in.
+    pub fn open(&self, app: &str, color: u32) -> client::TestWindow {
+        let w = client::TestWindow::open(&self.wayland, app, color);
+        wait_for(app, || (self.focused_app()? == app).then_some(()));
+        wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+        w
+    }
+
     pub fn wait_still(&self) {
         wait_for("animations to settle", || (!self.state().animating).then_some(()));
     }

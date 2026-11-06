@@ -2,16 +2,14 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use common::{Compositor, client::TestWindow, wait_for};
+use common::{Compositor, wait_for};
 use subline_ipc::Request;
 
 /// The wheel scrolls as far as `mouse.scroll_factor` says, read again when it changes.
 #[test]
 fn the_wheel_scrolls_by_the_mouse_factor() {
     let compositor = Compositor::start("1520x952");
-    let window = TestWindow::open(&compositor.wayland, "test.a", 0xffc02020);
-    wait_for("test.a", || (compositor.focused_app()? == "test.a").then_some(()));
-    wait_for("first buffer", || (window.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    let window = compositor.open("test.a", 0xffc02020);
     compositor.wait_still();
     compositor.pointer_by(760.0, 476.0);
     let scrolled = || window.pointer.scrolled.load(Ordering::Relaxed);

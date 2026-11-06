@@ -180,10 +180,7 @@ fn tempfile() -> std::fs::File {
 }
 
 fn open(compositor: &Compositor, app: &str) -> TestWindow {
-    let w = TestWindow::open(&compositor.wayland, app, 0xff808080);
-    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-    w
+    compositor.open(app, 0xff808080)
 }
 
 #[test]

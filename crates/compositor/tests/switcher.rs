@@ -1,6 +1,5 @@
 mod common;
 
-use std::sync::atomic::Ordering;
 
 use common::{Compositor, client::TestWindow, wait_for};
 use subline_ipc::{Action, Request};
@@ -15,10 +14,7 @@ const A: u32 = 30;
 fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
     let used = compositor.state().workspaces.iter().filter(|w| !w.columns.is_empty()).count();
     compositor.send(Request::Workspace(4 + used));
-    let w = TestWindow::open(&compositor.wayland, app, color);
-    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-    w
+    compositor.open(app, color)
 }
 
 fn key(compositor: &Compositor, code: u32, pressed: bool) {

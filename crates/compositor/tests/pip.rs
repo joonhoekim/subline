@@ -21,13 +21,6 @@ fn chromium(moves: bool) -> Pip {
     Pip { title: Some("Picture in picture".into()), min: Some((284, 160)), max: Some((1216, 761)), moves, framed: false, striped: false, maximized: false }
 }
 
-fn open(c: &Compositor, app: &str, color: u32) -> TestWindow {
-    let w = TestWindow::open(&c.wayland, app, color);
-    wait_for(app, || (c.focused_app()? == app).then_some(()));
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-    w
-}
-
 /// The picture in picture window of `app`, drawn at its size and at rest.
 fn floating(c: &Compositor, w: &TestWindow, app: &str) -> PipState {
     wait_for(&format!("{app} floating"), || c.state().pip.into_iter().find(|p| p.window.app_id.as_deref().unwrap_or("") == app && p.size != [0, 0]));
@@ -85,7 +78,7 @@ fn slide(c: &Compositor, clock: &Clock, slot: u32, from: (f64, f64), to: (f64, f
 #[test]
 fn the_browsers_windows_float_by_the_built_in_rules() {
     let c = Compositor::start("1520x952");
-    let a = open(&c, "test.a", RED.0);
+    let a = c.open("test.a", RED.0);
     let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(false));
     let s = floating(&c, &p, "");
     assert_eq!((s.corner.as_str(), s.size, s.min, s.max), ("bottom-right", [380, 214], [284, 160], [1216, 761]), "a quarter of the long side, the app's own shape");
@@ -109,8 +102,8 @@ fn the_browsers_windows_float_by_the_built_in_rules() {
 #[test]
 fn a_title_coming_late_floats_a_tile_once() {
     let c = Compositor::start("1520x952");
-    let _a = open(&c, "test.a", RED.0);
-    let w = open(&c, "firefox-esr", BLUE.0);
+    let _a = c.open("test.a", RED.0);
+    let w = c.open("firefox-esr", BLUE.0);
     assert_eq!(tiled(&c), ["test.a", "firefox-esr"]);
     w.ask(Ask::Title("Picture-in-Picture".into()));
     let s = floating(&c, &w, "firefox-esr");
@@ -127,7 +120,7 @@ fn a_title_coming_late_floats_a_tile_once() {
 #[test]
 fn a_rule_of_ones_own_floats_a_window() {
     let c = Compositor::new("1520x952").config("[pip]\nrules = [{ app_id = \"mpv\", title = \"*- mini\" }]\n").start();
-    let _a = open(&c, "test.a", RED.0);
+    let _a = c.open("test.a", RED.0);
     let other = TestWindow::open_pip(&c.wayland, "mpv", GREEN.0, Pip { title: Some("film.mkv - mpv".into()), ..Default::default() });
     wait_for("mpv tiled", || tiled(&c).contains(&"mpv".to_owned()).then_some(()));
     let w = TestWindow::open_pip(&c.wayland, "mpv", BLUE.0, Pip { title: Some("film.mkv - mini".into()), ..Default::default() });
@@ -139,7 +132,7 @@ fn a_rule_of_ones_own_floats_a_window() {
 #[test]
 fn a_move_request_follows_the_finger_and_springs_to_a_corner() {
     let c = Compositor::start("1520x952");
-    let _a = open(&c, "test.a", RED.0);
+    let _a = c.open("test.a", RED.0);
     let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(true));
     let s = floating(&c, &p, "");
     let clock = Clock::new();
@@ -185,7 +178,7 @@ fn a_move_request_follows_the_finger_and_springs_to_a_corner() {
 #[test]
 fn the_pointer_moves_it_too_and_a_fling_puts_it_away() {
     let c = Compositor::start("1520x952");
-    let _a = open(&c, "test.a", RED.0);
+    let _a = c.open("test.a", RED.0);
     let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(true));
     let s = floating(&c, &p, "");
     let pointer = c.outputs().pointer;
@@ -231,7 +224,7 @@ fn the_pointer_moves_it_too_and_a_fling_puts_it_away() {
 #[test]
 fn two_fingers_size_it_within_the_apps_limits() {
     let c = Compositor::start("1520x952");
-    let _a = open(&c, "test.a", RED.0);
+    let _a = c.open("test.a", RED.0);
     let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(true));
     let s = floating(&c, &p, "");
     let clock = Clock::new();
@@ -287,7 +280,7 @@ fn two_fingers_size_it_within_the_apps_limits() {
 #[test]
 fn it_stays_over_cells_fullscreen_and_goes_with_the_lock_and_overview() {
     let c = Compositor::start("1520x952");
-    let a = open(&c, "test.a", RED.0);
+    let a = c.open("test.a", RED.0);
     let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(false));
     let s = floating(&c, &p, "");
     let at = middle(s.rect).to_usize();
@@ -337,7 +330,7 @@ fn it_stays_over_cells_fullscreen_and_goes_with_the_lock_and_overview() {
 #[test]
 fn it_closes_as_any_window_does() {
     let c = Compositor::start("1520x952");
-    let _a = open(&c, "test.a", RED.0);
+    let _a = c.open("test.a", RED.0);
     let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(false));
     let s = floating(&c, &p, "");
     c.tap(c.at_px(middle(s.rect)));
@@ -367,7 +360,7 @@ impl ToUsize for (f64, f64) {
 #[test]
 fn the_pointer_takes_it_to_another_display_and_it_comes_back_when_that_goes() {
     let c = Compositor::start("1520x952,1280x800");
-    let _a = open(&c, "test.a", RED.0);
+    let _a = c.open("test.a", RED.0);
     let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(true));
     let s = floating(&c, &p, "");
     let main = s.display.clone();
@@ -411,7 +404,7 @@ fn throw(c: &Compositor, clock: &Clock, s: &PipState, dx: f64) {
 #[test]
 fn the_margin_is_a_setting_and_the_edges_come_first() {
     let c = Compositor::start("1520x952");
-    let _a = open(&c, "test.a", RED.0);
+    let _a = c.open("test.a", RED.0);
     let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(false));
     let s = floating(&c, &p, "");
     assert_eq!(gaps(&c, &s), (5, 5));
@@ -452,7 +445,7 @@ fn the_margin_is_a_setting_and_the_edges_come_first() {
 #[test]
 fn without_snapping_it_stays_where_it_is_dropped() {
     let c = Compositor::new("1520x952").config("[pip]\nsnap = false\n").start();
-    let _a = open(&c, "test.a", RED.0);
+    let _a = c.open("test.a", RED.0);
     let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(true));
     let s = floating(&c, &p, "");
     assert_eq!(s.corner, "bottom-right", "a new one starts in a corner");
@@ -496,7 +489,7 @@ fn without_snapping_it_stays_where_it_is_dropped() {
 #[test]
 fn put_away_it_stops_drawing_until_it_comes_out() {
     let c = Compositor::start("1520x952");
-    let _a = open(&c, "test.a", RED.0);
+    let _a = c.open("test.a", RED.0);
     let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, Pip { framed: true, ..chromium(true) });
     let s = floating(&c, &p, "");
     let drawing = |what: &str| {
@@ -537,10 +530,10 @@ fn put_away_it_stops_drawing_until_it_comes_out() {
 #[test]
 fn closed_it_gives_the_keyboard_to_its_apps_window() {
     let c = Compositor::start("1520x952");
-    let browser = open(&c, "test.browser", GREEN.0);
+    let browser = c.open("test.browser", GREEN.0);
     let home = c.active_cell();
     c.send(Request::Workspace(home + 2));
-    let _a = open(&c, "test.a", RED.0);
+    let _a = c.open("test.a", RED.0);
     let elsewhere = c.active_cell();
     assert_ne!(elsewhere, home);
     browser.ask(Ask::Second("Picture in picture".into()));
@@ -555,7 +548,7 @@ fn closed_it_gives_the_keyboard_to_its_apps_window() {
     // Another client of the same app_id when no window of its own is there.
     c.send(Request::Workspace(elsewhere + 1));
     wait_for("test.a again", || (c.focused_app()? == "test.a").then_some(()));
-    let f = open(&c, "firefox-esr", BLUE.0);
+    let f = c.open("firefox-esr", BLUE.0);
     c.send(Request::Workspace(home + 1));
     wait_for("the browser again", || (c.focused_app()? == "test.browser").then_some(()));
     let p = TestWindow::open_pip(&c.wayland, "firefox-esr", BLUE.0, Pip { title: Some("Picture-in-Picture".into()), ..Default::default() });

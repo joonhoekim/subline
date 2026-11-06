@@ -3,16 +3,13 @@
 
 mod common;
 
-use std::sync::atomic::Ordering;
 
 use subline_ipc::{Action, CaptureKind, CaptureState, Request, ShotTarget};
 
 use common::{Compositor, Shot, client::TestWindow, wait_for};
 
 fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
-    let w = TestWindow::open(&compositor.wayland, app, color);
-    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    let w = compositor.open(app, color);
     compositor.wait_still();
     w
 }

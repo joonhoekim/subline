@@ -6,10 +6,7 @@ use common::{Compositor, Events, client::{Ask, TestWindow}, drag, wait_for};
 use subline_ipc::{Action, Request, View};
 
 fn open(compositor: &Compositor, app: &str) -> TestWindow {
-    let w = TestWindow::open(&compositor.wayland, app, 0xff808080);
-    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-    w
+    compositor.open(app, 0xff808080)
 }
 
 /// Each cell's apps with their tiles.

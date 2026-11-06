@@ -1,20 +1,13 @@
 mod common;
 
-use std::{fs, path::PathBuf, sync::atomic::Ordering};
+use std::{fs, path::PathBuf};
 
-use common::{Compositor, Events, client::TestWindow, four_fingers, lift, wait_for};
+use common::{Compositor, Events, four_fingers, lift, wait_for};
 use subline_ipc::{Action, DisplayGrid, MoveMap, Request, View};
 
 const RED: (u32, [u8; 3]) = (0xffc02020, [0xc0, 0x20, 0x20]);
 const BLUE: (u32, [u8; 3]) = (0xff2040c0, [0x20, 0x40, 0xc0]);
 const ACCENT: [u8; 3] = [53, 132, 228];
-
-fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
-    let w = TestWindow::open(&compositor.wayland, app, color);
-    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-    w
-}
 
 fn display(compositor: &Compositor) -> DisplayGrid {
     compositor.state().displays.remove(0)
@@ -51,7 +44,7 @@ fn three_held(from: (f64, f64), to: (f64, f64)) -> Events {
 fn a_move_shows_the_grids_map_with_the_cell_come_to_lit() {
     for (size, cell, name) in [("1520x952", (34, 21), "move-map-landscape"), ("952x1520", (34, 54), "move-map-portrait")] {
         let compositor = Compositor::new(size).config("version = 1\n[moves]\nmap_ms = 3000\n").start();
-        let _a = open(&compositor, "test.a", RED.0);
+        let _a = compositor.open("test.a", RED.0);
         compositor.wait_still();
         assert_eq!(display(&compositor).move_maps, 0, "{size}: opening a window is not a move");
         compositor.action(Action::FocusColumnRight);
@@ -79,7 +72,7 @@ fn a_move_shows_the_grids_map_with_the_cell_come_to_lit() {
 #[test]
 fn the_map_goes_once_the_screen_has_rested_its_time() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap_ms = 200\n").start();
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::FocusColumnRight);
     let map = wait_for("the map up", || display(&compositor).move_map);
@@ -93,7 +86,7 @@ fn the_map_goes_once_the_screen_has_rested_its_time() {
 #[test]
 fn a_held_swipe_holds_the_map_with_its_lit_cell_where_the_screen_is() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap_ms = 200\n").start();
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
     // Three tenths of the width to the left, held: the cell to the right a third of the way in.
     let held = three_held((0.7, 0.5), (0.4, 0.5));
@@ -111,7 +104,7 @@ fn a_held_swipe_holds_the_map_with_its_lit_cell_where_the_screen_is() {
 #[test]
 fn no_map_when_off_nor_in_the_overview() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap = false\n").start();
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::FocusColumnRight);
     compositor.wait_still();
@@ -134,10 +127,10 @@ fn no_map_when_off_nor_in_the_overview() {
 #[test]
 fn another_grid_comes_in_over_the_one_left() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n").start();
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
     compositor.send(Request::Grid(2));
-    let _b = open(&compositor, "test.b", BLUE.0);
+    let _b = compositor.open("test.b", BLUE.0);
     compositor.wait_still();
     assert_eq!(display(&compositor).grid_fades, 1, "the first grid's window faded under the second's empty cell");
     compositor.send(Request::Grid(1));
@@ -164,7 +157,7 @@ fn another_grid_comes_in_over_the_one_left() {
 #[test]
 fn a_window_carried_into_the_next_cell_stays_where_it_was() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n[moves]\nmap = false\n").start();
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::MoveColumnLeft);
     let carried = compositor.screenshot();
@@ -185,12 +178,12 @@ fn a_window_carried_into_the_next_cell_stays_where_it_was() {
 #[test]
 fn the_screen_draws_back_while_it_moves_between_cells() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap = false\n").start();
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::FocusColumnRight);
     compositor.wait_still();
     assert_eq!((display(&compositor).dips, compositor.state().view), (1, View::Home), "into the empty cell too");
-    let _b = open(&compositor, "test.b", BLUE.0);
+    let _b = compositor.open("test.b", BLUE.0);
     compositor.action(Action::FocusColumnLeft);
     compositor.wait_still();
     let d = display(&compositor);
@@ -225,7 +218,7 @@ fn the_screen_draws_back_while_it_moves_between_cells() {
 #[test]
 fn a_move_can_take_a_timed_curve_instead_of_the_spring() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap = false\nzoom = 0\n").start();
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::FocusColumnRight);
     std::thread::sleep(std::time::Duration::from_millis(500));
@@ -243,7 +236,7 @@ fn a_move_can_take_a_timed_curve_instead_of_the_spring() {
 #[test]
 fn the_window_left_slides_away_into_an_empty_cell() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap = false\nzoom = 0\n[gesture]\nspring_omega = 8\n").start();
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::FocusColumnRight);
     let shot = compositor.screenshot();

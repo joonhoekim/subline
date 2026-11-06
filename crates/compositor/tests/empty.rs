@@ -1,6 +1,6 @@
 mod common;
 
-use std::{path::PathBuf, sync::atomic::Ordering};
+use std::path::PathBuf;
 
 use common::{Bus, Compositor, Events, client::TestWindow, four_fingers, lift, wait_for};
 use subline_ipc::{Action, Request, View};
@@ -32,10 +32,7 @@ fn empty(compositor: &Compositor) -> Option<String> {
 }
 
 fn open(compositor: &Compositor, app: &str) -> TestWindow {
-    let w = TestWindow::open(&compositor.wayland, app, 0xffc02020);
-    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-    w
+    compositor.open(app, 0xffc02020)
 }
 
 /// How many of a sparse sample of the screen's pixels are `color`.

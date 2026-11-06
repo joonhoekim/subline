@@ -17,13 +17,6 @@ const RED: (u32, [u8; 3]) = (0xffc02020, [0xc0, 0x20, 0x20]);
 const GREEN: (u32, [u8; 3]) = (0xff20a040, [0x20, 0xa0, 0x40]);
 const BLUE: (u32, [u8; 3]) = (0xff2040c0, [0x20, 0x40, 0xc0]);
 
-fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
-    let w = TestWindow::open(&compositor.wayland, app, color);
-    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-    w
-}
-
 fn bar(color: u32, keyboard: KeyboardInteractivity) -> LayerSpec {
     LayerSpec { layer: Layer::Top, anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, size: (0, 40), exclusive: 40, keyboard, color, popup: false }
 }
@@ -44,7 +37,7 @@ fn pressed(keys: &std::sync::Mutex<Vec<(u32, bool)>>, code: u32) -> bool {
 fn a_top_bar_hangs_below_the_strip_and_keeps_its_zone_clear() {
     let compositor = Compositor::new("1520x952").config("version = 1
 ").start();
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     assert_eq!(work_area(&compositor), [0, 32, 1520, 920], "the strip alone");
 
     let layer = TestLayer::open(&compositor.wayland, bar(GREEN.0, KeyboardInteractivity::None));
@@ -76,7 +69,7 @@ fn a_top_bar_hangs_below_the_strip_and_keeps_its_zone_clear() {
 #[test]
 fn a_bar_menu_opens_below_the_bar_over_the_windows() {
     let compositor = Compositor::start("1520x952");
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     let layer = TestLayer::open(&compositor.wayland, LayerSpec { popup: true, ..bar(GREEN.0, KeyboardInteractivity::None) });
     wait_for("the menu drawn", || layer.popup_drawn.load(Ordering::Relaxed).then_some(()));
     compositor.wait_still();
@@ -89,7 +82,7 @@ fn a_bar_menu_opens_below_the_bar_over_the_windows() {
 #[test]
 fn an_overlay_is_over_the_windows_and_takes_the_tap() {
     let compositor = Compositor::start("1520x952");
-    let a = open(&compositor, "test.a", RED.0);
+    let a = compositor.open("test.a", RED.0);
     let spec = LayerSpec { layer: Layer::Overlay, anchor: Anchor::empty(), size: (200, 200), exclusive: 0, keyboard: KeyboardInteractivity::None, color: BLUE.0, popup: false };
     let layer = TestLayer::open(&compositor.wayland, spec);
     wait_for("the overlay configured", || (layer.size() == (200, 200)).then_some(()));
@@ -116,7 +109,7 @@ fn an_overlay_is_over_the_windows_and_takes_the_tap() {
 #[test]
 fn an_exclusive_layer_takes_the_keys_until_it_goes() {
     let compositor = Compositor::start("1520x952");
-    let a = open(&compositor, "test.a", RED.0);
+    let a = compositor.open("test.a", RED.0);
     key(&compositor, 30);
     wait_for("the window typed into", || pressed(&a.text.keys, 30).then_some(()));
 
@@ -136,7 +129,7 @@ fn an_exclusive_layer_takes_the_keys_until_it_goes() {
 #[test]
 fn a_lock_holds_every_display_until_unlocked() {
     let compositor = Compositor::start("1520x952,800x600");
-    let a = open(&compositor, "test.a", RED.0);
+    let a = compositor.open("test.a", RED.0);
     let lock = TestLock::lock(&compositor.wayland, GREEN.0);
     wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
     wait_for("both displays covered", || (lock.drawn.load(Ordering::Relaxed) >= 2).then_some(()));
@@ -167,7 +160,7 @@ fn a_lock_holds_every_display_until_unlocked() {
 #[test]
 fn a_lock_outlives_its_client_until_another_takes_it() {
     let compositor = Compositor::start("1520x952");
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     let lock = TestLock::lock(&compositor.wayland, GREEN.0);
     wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
     lock.crash();
@@ -187,9 +180,9 @@ fn a_lock_outlives_its_client_until_another_takes_it() {
 
 /// Each of `a` and `b` alone in a cell, `b` in the one right of `a`'s, at hand.
 fn side_by_side(compositor: &Compositor) -> (TestWindow, TestWindow) {
-    let a = open(compositor, "test.a", RED.0);
+    let a = compositor.open("test.a", RED.0);
     compositor.send(Request::Workspace(6));
-    let b = open(compositor, "test.b", BLUE.0);
+    let b = compositor.open("test.b", BLUE.0);
     (a, b)
 }
 
@@ -247,7 +240,7 @@ fn a_click_and_the_wheel_after_a_touch_go_to_the_window_under_the_cursor() {
 #[test]
 fn a_click_and_the_wheel_under_a_lock_reach_only_the_lock() {
     let compositor = Compositor::start("1520x952");
-    let a = open(&compositor, "test.a", RED.0);
+    let a = compositor.open("test.a", RED.0);
     compositor.wait_still();
     compositor.pointer_by(760.0, 476.0);
     compositor.click();
@@ -270,7 +263,7 @@ fn a_click_and_the_wheel_under_a_lock_reach_only_the_lock() {
 #[test]
 fn a_lock_mid_gesture_leaves_nothing_half_done() {
     let compositor = Compositor::start("1520x952");
-    let _a = open(&compositor, "test.a", RED.0);
+    let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
     let before = compositor.screenshot();
     let pull: Vec<(u64, u32, &str, (f64, f64))> =
@@ -326,8 +319,8 @@ fn a_side_bar_keeps_the_tiles_beside_it() {
     let spec = LayerSpec { layer: Layer::Bottom, anchor: Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM, size: (200, 0), exclusive: 200, keyboard: KeyboardInteractivity::None, color: GREEN.0, popup: false };
     let _bar = TestLayer::open(&compositor.wayland, spec);
     wait_for("the windows to make room", || (work_area(&compositor) == [200, 32, 1320, 920]).then_some(()));
-    let _a = open(&compositor, "test.a", RED.0);
-    let _b = open(&compositor, "test.b", BLUE.0);
+    let _a = compositor.open("test.a", RED.0);
+    let _b = compositor.open("test.b", BLUE.0);
     compositor.wait_still();
     let shot = compositor.screenshot();
     assert_eq!(shot.pixel((199, 500)), GREEN.1);

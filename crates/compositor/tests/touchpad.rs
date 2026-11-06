@@ -2,15 +2,8 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use common::{Compositor, client::TestWindow, wait_for};
+use common::{Compositor, wait_for};
 use subline_ipc::{PadGesture, Request, View};
-
-fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
-    let w = TestWindow::open(&compositor.wayland, app, color);
-    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-    w
-}
 
 fn pad(compositor: &Compositor, gesture: PadGesture, time_us: u64) {
     compositor.send(Request::Touchpad { gesture, time_us: Some(time_us) });
@@ -41,9 +34,9 @@ fn pinch(compositor: &Compositor, fingers: u32, to: f64) {
 #[test]
 fn three_fingers_on_the_touchpad_move_between_cells() {
     let compositor = Compositor::start("1520x952");
-    let _a = open(&compositor, "test.a", 0xffcc3333);
+    let _a = compositor.open("test.a", 0xffcc3333);
     compositor.send(Request::Workspace(6));
-    let _b = open(&compositor, "test.b", 0xff3333cc);
+    let _b = compositor.open("test.b", 0xff3333cc);
     compositor.wait_still();
 
     swipe(&compositor, 3, (300.0, 0.0), 200);
@@ -67,7 +60,7 @@ fn three_fingers_on_the_touchpad_move_between_cells() {
 #[test]
 fn four_fingers_pinching_on_the_touchpad_zoom_the_overview() {
     let compositor = Compositor::start("1520x952");
-    let _a = open(&compositor, "test.a", 0xffcc3333);
+    let _a = compositor.open("test.a", 0xffcc3333);
     compositor.wait_still();
     pinch(&compositor, 4, 0.5);
     wait_for("the overview", || (compositor.state().view == View::Overview).then_some(()));
@@ -81,7 +74,7 @@ fn four_fingers_pinching_on_the_touchpad_zoom_the_overview() {
 #[test]
 fn two_finger_pinches_and_holds_go_to_the_app() {
     let compositor = Compositor::start("1520x952");
-    let a = open(&compositor, "test.a", 0xffcc3333);
+    let a = compositor.open("test.a", 0xffcc3333);
     compositor.wait_still();
     compositor.pointer_by(760.0, 476.0);
     pinch(&compositor, 2, 1.5);
