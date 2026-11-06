@@ -310,8 +310,8 @@ en = "Switch between Hangul and Latin: the Hangul key (right Alt by default), or
 id = "osk-away"
 action = "toggle-keyboard"
 done = ["!osk"]
-ko = "화상 키보드를 다시 넣어 보세요."
-en = "Put the on-screen keyboard away."
+ko = "화상 키보드를 다시 넣어 보세요. 키보드를 오른쪽으로 밀어 꺼낸 가장자리에 도로 밀어 넣거나, 아래로 쓸어 내리면 들어가요."
+en = "Put the on-screen keyboard away: push it right, back into the edge it came from, or swipe it down."
 
 [[chapter.step]]
 id = "keys"
