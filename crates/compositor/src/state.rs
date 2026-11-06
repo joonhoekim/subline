@@ -107,6 +107,8 @@ pub struct Subline {
     pub shell_touch: Option<crate::overview::ShellTouch>,
     /// Where on the strip a pull from the top began.
     pub top_zone: Option<crate::shell::TopZone>,
+    /// The strip was not drawn when the top edge's touch began: its tap is no one's.
+    pub top_unseen: bool,
     pub shell_pointer: bool,
     /// Mouse buttons the pen holds where it is the pointer: (the pen's button or tip, the mouse's).
     pub pen_held: Vec<(u32, u32)>,
@@ -249,6 +251,7 @@ impl Subline {
             settings_reads: 0,
             shell_touch: None,
             top_zone: None,
+            top_unseen: false,
             shell_pointer: false,
             pen_held: Vec::new(),
             accent: Default::default(),

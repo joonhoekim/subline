@@ -624,6 +624,10 @@ impl Subline {
         Some(self.parts(&here, |p| Strip::layout_measured(&p.cx, &facts, p.paint)))
     }
 
+    pub fn strip_shown_at_hand(&self) -> bool {
+        self.strip_reserve() > 0 && self.here_at_hand().is_some_and(|here| !self.strip_covered(here.display))
+    }
+
     /// `along` is 0..1 across the screen.
     pub fn top_zone_at(&mut self, along: f64) -> TopZone {
         let Some(here) = self.here_at_hand() else { return TopZone::Right };

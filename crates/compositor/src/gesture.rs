@@ -226,6 +226,7 @@ impl Subline {
                     if edge == Edge::Top {
                         let zone = self.top_zone_at(along);
                         self.top_zone = Some(zone);
+                        self.top_unseen = !self.strip_shown_at_hand();
                         if let TopZone::Left { .. } = zone {
                             self.recognizer.set_top_stages(TopStages::Zoom { whole: self.whole_stage() });
                             if !self.desk().shell.whole {

@@ -224,3 +224,23 @@ fn a_closed_fullscreen_window_fades_over_the_strip() {
     assert!(compositor.state().displays[0].closing.is_empty(), "the ghost is gone");
     assert_ne!(compositor.screenshot().pixel((760, 10)), GREEN.1, "the strip");
 }
+
+#[test]
+fn the_hidden_strip_takes_no_taps_but_the_pulls_stay() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let a = open(&compositor, "test.a", RED.0);
+    a.ask(Ask::Fullscreen(None));
+    configured(&a, (1520, 952, true));
+    compositor.wait_still();
+
+    for x in [26.0, 57.0, 760.0, 1500.0] {
+        compositor.replay_finger(&[(0, x / 1520.0, 8.0 / 952.0)]);
+        compositor.wait_still();
+        let state = compositor.state();
+        assert_eq!((state.view, state.notifications, state.control_center), (subline_ipc::View::Ribbon, false, false), "a tap at x {x} over the hidden strip");
+    }
+
+    let pull = |x: f64| -> Vec<(u64, f64, f64)> { (0..8).map(|i| (i * 16_000, x, 0.002 + 0.06 * i as f64)).collect() };
+    compositor.replay_finger(&pull(0.95));
+    assert!(compositor.state().control_center, "a pull still brings the control center");
+}

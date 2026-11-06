@@ -180,6 +180,7 @@ impl Subline {
             self.empty_raise(false, raise_velocity);
         }
         if let Some(zone) = self.top_zone.take() {
+            let outcome = if outcome == EdgeOutcome::Tap && self.top_unseen { EdgeOutcome::Cancel } else { outcome };
             self.top_edge_outcome(zone, outcome, progress, velocity);
         } else {
             match outcome {
