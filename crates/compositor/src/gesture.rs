@@ -168,6 +168,7 @@ impl Subline {
             for output in outputs {
                 match output {
                     Output::Forward(event) => self.surfaces_touch(t_us, event),
+                    Output::CancelApp => self.surfaces_touch(t_us, TouchEvent::Cancel),
                     // Only the bottom edge, and only to unlock: it brings up the keyboard.
                     Output::EdgeBegin { edge: Edge::Bottom, .. } if lock => self.edge = Some((Edge::Bottom, 0.0)),
                     Output::EdgeUpdate { progress } if lock && self.edge.is_some() => self.lock_edge(t_us, Some(progress), false),
@@ -182,11 +183,8 @@ impl Subline {
             match output {
                 Output::Forward(event) => self.surfaces_touch(t_us, event),
                 Output::CancelApp => {
-                    self.seat.get_touch().unwrap().cancel(self);
                     self.touch_focus_restore();
-                    self.pip_touch(t_us, TouchEvent::Cancel);
-                    self.tiles_touch(t_us, TouchEvent::Cancel);
-                    self.shell_touch(t_us, TouchEvent::Cancel);
+                    self.surfaces_touch(t_us, TouchEvent::Cancel);
                 }
                 Output::SwipeBegin { axis, fingers } => {
                     tracing::debug!(?axis, fingers, slots = ?self.recognizer.fingers(), "swipe begin");

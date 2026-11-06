@@ -309,3 +309,24 @@ fn the_menu_comes_and_goes_leaving_nothing() {
     assert!(compositor.state().dock);
     assert!(compositor.screenshot().same(&before), "faded out all the way, nothing of it is left");
 }
+
+#[test]
+fn a_swipe_that_begins_on_the_dock_leaves_it_working() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _windows = open(&compositor, &["test.a", "test.b", "test.c"]);
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 0 };
+    compositor.action(Action::ToggleDock);
+    compositor.wait_still();
+
+    // The first of three fingers lands on the dock's first tile.
+    let from = (dock.tile(0).0 + 0.15, dock.tile(0).1);
+    common::swipe(&compositor, common::three_fingers(0, from, (from.0 - 0.3, from.1), 160));
+    compositor.wait_still();
+    // A swipe to another column puts the dock away; it is called back.
+    if !compositor.state().dock {
+        compositor.action(Action::ToggleDock);
+        compositor.wait_still();
+    }
+    compositor.tap(dock.tile(0));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "the dock takes the next tap");
+}

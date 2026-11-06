@@ -692,3 +692,24 @@ fn panning_for_an_app_that_tells_no_cursor_brings_up_where_it_was_pressed() {
     let l = lift(&compositor).expect("a window to lift");
     assert!(l > 100, "pressed behind the keyboard: lifted {l}");
 }
+
+#[test]
+fn a_key_the_right_edge_takes_over_is_let_go_of() {
+    const BACKSPACE_KEY: u32 = 14;
+    let (compositor, w) = typing_compositor();
+    // ⌫ reaches the right edge in the keyboard's part of it; 5 mm inward is the edge's pull.
+    let y = at(BACKSPACE.0, BACKSPACE.1).1;
+    let mut events = vec![(0, 0, "down", (0.995, y))];
+    for i in 1..=5 {
+        events.push((16_000 * i, 0, "motion", (0.995 - 0.0085 * i as f64, y)));
+    }
+    events.push((100_000, 0, "up", (0.0, 0.0)));
+    compositor.replay_events(&events);
+    compositor.tap(letter('g'));
+    wait_for("preedit ㅎ", || (*w.text.preedit.lock().unwrap() == "ㅎ").then_some(()));
+    // Keys come to the app on the connection its preedit came on, so they are all in by now.
+    let keys = w.text.keys.lock().unwrap().clone();
+    assert!(keys.contains(&(BACKSPACE_KEY, true)), "⌫ acts as it lands: {keys:?}");
+    let last = keys.iter().rev().find(|(k, _)| *k == BACKSPACE_KEY);
+    assert_eq!(last, Some(&(BACKSPACE_KEY, false)), "⌫ is not left pressed: {keys:?}");
+}

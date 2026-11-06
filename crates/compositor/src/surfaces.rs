@@ -486,7 +486,7 @@ impl Subline {
             Dock => here.is_some_and(|here| self.dock_claims(here, event)),
             Pip => self.pip_claims(event),
             Tiles => self.tiles_claims(event),
-            Overview => self.desk().shell.view != View::Ribbon,
+            Overview => self.desk().shell.view != View::Ribbon || event == TouchEvent::Cancel && self.shell_touch.is_some(),
             Overlay => self.layer_claims(event, &[Layer::Overlay]),
             Top => self.layer_claims(event, &[Layer::Top]),
             Modal | Windows => true,
