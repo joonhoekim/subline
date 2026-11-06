@@ -14,7 +14,7 @@ fn tile(c: &Compositor, app: &str) -> [i32; 4] {
 
 #[test]
 fn a_window_too_big_for_its_tile_is_cut_to_it() {
-    let c = Compositor::start_rotated("1520x952", 0);
+    let c = Compositor::start("1520x952");
     let small = TestWindow::open(&c.wayland, "test.small", SMALL);
     wait_for("small", || (c.focused_app()? == "test.small").then_some(()));
     let big = TestWindow::open_pip(&c.wayland, "test.big", BIG.0, Pip { min: Some((1400, 300)), ..Default::default() });

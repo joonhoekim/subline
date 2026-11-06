@@ -7,7 +7,7 @@ use subline_ipc::Action;
 
 #[test]
 fn replayed_taps_move_focus_between_tiles() {
-    let compositor = Compositor::start_rotated("1520x952", 90);
+    let compositor = Compositor::new("1520x952").rotation(90).start();
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xffcc3333);
     wait_for("window a", || (compositor.focused_app()? == "test.a").then_some(()));
     let b = TestWindow::open(&compositor.wayland, "test.b", 0xff3333cc);

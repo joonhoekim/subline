@@ -59,7 +59,7 @@ fn held(from: (f64, f64), to: (f64, f64)) -> Events {
 #[test]
 fn the_picture_is_behind_empty_cells_and_the_overview() {
     let green = picture("green", PICTURE);
-    let compositor = Compositor::start_configured(SIZE, 0, &config(Some(&green), "follow_physical = false\ncontent = \"none\""));
+    let compositor = Compositor::new(SIZE).config(&config(Some(&green), "follow_physical = false\ncontent = \"none\"")).start();
     let _a = open(&compositor, "test.a");
     compositor.wait_still();
     // Drawn while there was no window yet.
@@ -90,7 +90,7 @@ fn the_picture_is_behind_empty_cells_and_the_overview() {
 #[test]
 fn the_portal_sets_the_picture() {
     let bus = Bus::start();
-    let compositor = Compositor::start_with(SIZE, 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", std::path::Path::new(&bus.address))]);
+    let compositor = Compositor::new(SIZE).args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", std::path::Path::new(&bus.address))]).start();
     compositor.configure(&config(None, "follow_physical = false\ncontent = \"none\""));
     let green = picture("portal green", PICTURE);
     let uri = format!("file://{}", green.display().to_string().replace(' ', "%20"));
@@ -119,7 +119,7 @@ fn the_portal_sets_the_picture() {
 #[test]
 fn the_portal_tells_the_appearance() {
     let bus = Bus::start();
-    let compositor = Compositor::start_with(SIZE, 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", std::path::Path::new(&bus.address))]);
+    let compositor = Compositor::new(SIZE).args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", std::path::Path::new(&bus.address))]).start();
     let read = |key: &str| {
         let out = std::process::Command::new("gdbus")
             .args(["call", "--session", "--dest", "org.freedesktop.impl.portal.desktop.subline", "--object-path", "/org/freedesktop/portal/desktop"])
@@ -150,7 +150,7 @@ fn the_portal_tells_the_appearance() {
 /// With nothing on empty cells, home comes only when called, and goes when called again.
 #[test]
 fn nothing_shows_until_home_is_called() {
-    let compositor = Compositor::start_configured(SIZE, 0, &config(None, "follow_physical = false\ncontent = \"none\""));
+    let compositor = Compositor::new(SIZE).config(&config(None, "follow_physical = false\ncontent = \"none\"")).start();
     compositor.wait_still();
     compositor.screenshot();
     assert_eq!((empty(&compositor).as_deref(), compositor.state().home_bakes), (Some("none"), 0));
@@ -168,7 +168,7 @@ fn nothing_shows_until_home_is_called() {
 /// back down the same way, or with a tap on nothing.
 #[test]
 fn the_cover_gives_way_to_home_pulled_up() {
-    let compositor = Compositor::start_configured(SIZE, 0, &config(None, "follow_physical = false"));
+    let compositor = Compositor::new(SIZE).config(&config(None, "follow_physical = false")).start();
     compositor.wait_still();
     compositor.screenshot();
     let state = compositor.state();
@@ -220,10 +220,10 @@ fn the_cover_gives_way_to_home_pulled_up() {
 /// once following is off.
 #[test]
 fn following_the_keyboard_chooses_home_or_nothing() {
-    let compositor = Compositor::start_configured(SIZE, 0, &config(None, ""));
+    let compositor = Compositor::new(SIZE).config(&config(None, "")).start();
     compositor.wait_still();
     assert_eq!(empty(&compositor).as_deref(), Some("home"));
-    let typing = Compositor::start_configured_with(SIZE, 0, &["--physical-keyboard"], &config(None, ""));
+    let typing = Compositor::new(SIZE).args(&["--physical-keyboard"]).config(&config(None, "")).start();
     typing.wait_still();
     assert_eq!(empty(&typing).as_deref(), Some("none"));
     typing.configure(&config(None, "follow_physical = false"));
@@ -233,7 +233,7 @@ fn following_the_keyboard_chooses_home_or_nothing() {
 /// Covers are drawn once per cell and moved: swiping between empty cells draws none again.
 #[test]
 fn covers_are_drawn_once_and_moved() {
-    let compositor = Compositor::start_configured(SIZE, 0, &config(None, "follow_physical = false"));
+    let compositor = Compositor::new(SIZE).config(&config(None, "follow_physical = false")).start();
     compositor.wait_still();
     let bakes = || compositor.state().cover_bakes;
     let swipe = |from: f64, to: f64| {

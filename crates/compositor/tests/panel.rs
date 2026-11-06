@@ -47,7 +47,7 @@ const RIGHT: u32 = 106;
 
 #[test]
 fn tabs_switch_by_tap_swipe_keys_and_click() {
-    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    let c = Compositor::start("952x1520");
     c.action(Action::Notifications);
     c.wait_still();
     let state = c.state();
@@ -112,7 +112,7 @@ fn tabs_switch_by_tap_swipe_keys_and_click() {
 /// anew at each height.
 #[test]
 fn the_panel_grows_with_its_page_without_rasterizing_it() {
-    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    let c = Compositor::start("952x1520");
     c.wait_still();
     let shapes = || c.state().shape_bakes;
     let before = shapes();
@@ -127,7 +127,7 @@ fn the_panel_grows_with_its_page_without_rasterizing_it() {
 
 #[test]
 fn the_monitor_is_let_go_while_the_session_is_locked() {
-    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    let c = Compositor::start("952x1520");
     c.action(Action::Notifications);
     c.wait_still();
     c.tap(at(TABS[2], TAB_Y));
@@ -144,7 +144,7 @@ fn the_monitor_is_let_go_while_the_session_is_locked() {
 
 #[test]
 fn tabs_can_be_turned_off() {
-    let c = Compositor::start_configured("952x1520", 0, "version = 1\n[panel]\ncalendar_tab = false\nsystem_tab = false\nmedia_tab = false\n");
+    let c = Compositor::new("952x1520").config("version = 1\n[panel]\ncalendar_tab = false\nsystem_tab = false\nmedia_tab = false\n").start();
     c.action(Action::Notifications);
     c.wait_still();
     // No header: a tap where it would be is on the page, and a swipe there goes nowhere.
@@ -172,7 +172,7 @@ fn tabs_can_be_turned_off() {
 
 /// The system tab drawn in `style` with the fake machine: memory at 48 %, a battery at 80 %.
 fn system_tab(style: &str) -> Compositor {
-    let c = Compositor::start_configured("952x1520", 0, &format!("version = 1\n[panel]\nsystem_style = \"{style}\"\n"));
+    let c = Compositor::new("952x1520").config(&format!("version = 1\n[panel]\nsystem_style = \"{style}\"\n")).start();
     c.action(Action::Notifications);
     c.wait_still();
     c.tap(at(TABS[2], TAB_Y));
@@ -252,7 +252,7 @@ fn the_media_tab_commands_the_active_player_and_switches() {
     let bus = Bus::start();
     let (one, _one) = Fake::start(&bus, "one", "Playing", "Song One");
     let (two, _two) = Fake::start(&bus, "two", "Paused", "Song Two");
-    let c = Compositor::start_with("952x1520", 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]);
+    let c = Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start();
     wait_for("the players", || (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.one")).then_some(()));
     c.action(Action::Notifications);
     c.wait_still();
@@ -293,7 +293,7 @@ fn media_keys_command_the_active_player() {
     let bus = Bus::start();
     let (one, _one) = Fake::start(&bus, "one", "Playing", "Song One");
     let (two, _two) = Fake::start(&bus, "two", "Paused", "Song Two");
-    let c = Compositor::start_with("952x1520", 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]);
+    let c = Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start();
     wait_for("the players", || (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.one")).then_some(()));
     for (code, call) in [(164, "PlayPause"), (163, "Next"), (165, "Previous"), (166, "Stop"), (200, "Play"), (201, "Pause")] {
         c.send(Request::DeviceKey { code });
@@ -307,7 +307,7 @@ fn many_players_at_once_are_all_read() {
     let bus = Bus::start();
     let _players: Vec<_> = (0..40).map(|i| Fake::start(&bus, Box::leak(format!("p{i}").into_boxed_str()), "Paused", "Song")).collect();
     let _last = Fake::start(&bus, "zz", "Playing", "Last");
-    let c = Compositor::start_with("952x1520", 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]);
+    let c = Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start();
     wait_for("the players", || (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.zz")).then_some(()));
 }
 
@@ -324,7 +324,7 @@ fn not_panel(shot: &common::Shot, from: (usize, usize), to: (usize, usize)) -> V
 
 #[test]
 fn nothing_under_the_panel_shows_through_it() {
-    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    let c = Compositor::start("952x1520");
     c.wait_still();
     let home = c.screenshot();
     // Home's clock stands in the panel's middle, under the gap between the tabs and 알림 없음,

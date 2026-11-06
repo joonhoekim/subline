@@ -41,8 +41,8 @@ fn open(compositor: &Compositor, app: &str, color: u32) -> DndWindow {
 /// A cell split in two, a on the left and b on the right, each 760 wide.
 fn two(config: Option<&str>) -> (Compositor, DndWindow, DndWindow) {
     let compositor = match config {
-        Some(config) => Compositor::start_configured("1520x952", 0, config),
-        None => Compositor::start_rotated("1520x952", 0),
+        Some(config) => Compositor::new("1520x952").config(config).start(),
+        None => Compositor::start("1520x952"),
     };
     let a = open(&compositor, "test.a", RED);
     let b = open(&compositor, "test.b", BLUE);
@@ -281,7 +281,7 @@ fn a_lock_cancels_a_finger_drag() {
 
 /// a in the middle cell, b alone in the one right of it, at hand.
 fn two_cells(config: &str) -> (Compositor, DndWindow, DndWindow) {
-    let compositor = Compositor::start_configured("1520x952", 0, config);
+    let compositor = Compositor::new("1520x952").config(config).start();
     let a = open(&compositor, "test.a", RED);
     compositor.send(Request::Workspace(6));
     let b = open(&compositor, "test.b", BLUE);

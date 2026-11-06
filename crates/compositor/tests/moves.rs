@@ -50,7 +50,7 @@ fn three_held(from: (f64, f64), to: (f64, f64)) -> Events {
 #[test]
 fn a_move_shows_the_grids_map_with_the_cell_come_to_lit() {
     for (size, cell, name) in [("1520x952", (34, 21), "move-map-landscape"), ("952x1520", (34, 54), "move-map-portrait")] {
-        let compositor = Compositor::start_configured(size, 0, "version = 1\n[moves]\nmap_ms = 3000\n");
+        let compositor = Compositor::new(size).config("version = 1\n[moves]\nmap_ms = 3000\n").start();
         let _a = open(&compositor, "test.a", RED.0);
         compositor.wait_still();
         assert_eq!(display(&compositor).move_maps, 0, "{size}: opening a window is not a move");
@@ -78,7 +78,7 @@ fn a_move_shows_the_grids_map_with_the_cell_come_to_lit() {
 
 #[test]
 fn the_map_goes_once_the_screen_has_rested_its_time() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[moves]\nmap_ms = 200\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap_ms = 200\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::FocusColumnRight);
@@ -92,7 +92,7 @@ fn the_map_goes_once_the_screen_has_rested_its_time() {
 
 #[test]
 fn a_held_swipe_holds_the_map_with_its_lit_cell_where_the_screen_is() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[moves]\nmap_ms = 200\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap_ms = 200\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.wait_still();
     // Three tenths of the width to the left, held: the cell to the right a third of the way in.
@@ -110,7 +110,7 @@ fn a_held_swipe_holds_the_map_with_its_lit_cell_where_the_screen_is() {
 
 #[test]
 fn no_map_when_off_nor_in_the_overview() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[moves]\nmap = false\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap = false\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::FocusColumnRight);
@@ -133,7 +133,7 @@ fn no_map_when_off_nor_in_the_overview() {
 
 #[test]
 fn another_grid_comes_in_over_the_one_left() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 8\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.wait_still();
     compositor.send(Request::Grid(2));
@@ -163,7 +163,7 @@ fn another_grid_comes_in_over_the_one_left() {
 
 #[test]
 fn a_window_carried_into_the_next_cell_stays_where_it_was() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 8\n[moves]\nmap = false\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n[moves]\nmap = false\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::MoveColumnLeft);
@@ -184,7 +184,7 @@ fn a_window_carried_into_the_next_cell_stays_where_it_was() {
 
 #[test]
 fn the_screen_draws_back_while_it_moves_between_cells() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[moves]\nmap = false\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap = false\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::FocusColumnRight);
@@ -224,7 +224,7 @@ fn the_screen_draws_back_while_it_moves_between_cells() {
 
 #[test]
 fn a_move_can_take_a_timed_curve_instead_of_the_spring() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[moves]\nmap = false\nzoom = 0\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap = false\nzoom = 0\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::FocusColumnRight);
@@ -242,7 +242,7 @@ fn a_move_can_take_a_timed_curve_instead_of_the_spring() {
 
 #[test]
 fn the_window_left_slides_away_into_an_empty_cell() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[moves]\nmap = false\nzoom = 0\n[gesture]\nspring_omega = 8\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap = false\nzoom = 0\n[gesture]\nspring_omega = 8\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.wait_still();
     compositor.action(Action::FocusColumnRight);

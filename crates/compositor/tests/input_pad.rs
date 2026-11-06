@@ -18,7 +18,7 @@ fn mid([x, y, w, h]: [i32; 4]) -> (f64, f64) {
 }
 
 fn with_monitor(config: &str) -> Compositor {
-    let c = Compositor::start_configured("1280x800", 0, config);
+    let c = Compositor::new("1280x800").config(config).start();
     c.send(Request::OutputAdd { size: [1920, 1080], scale: None });
     wait_for("the monitor", || (c.outputs().outputs.len() == 2).then_some(()));
     c

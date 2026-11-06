@@ -40,7 +40,7 @@ fn fullscreen(compositor: &Compositor, app: &str) -> bool {
 
 #[test]
 fn a_window_asking_covers_its_display_over_the_strip_and_a_bar() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let a = open(&compositor, "test.a", RED.0);
     let spec = LayerSpec { layer: Layer::Top, anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, size: (0, 40), exclusive: 40, keyboard: KeyboardInteractivity::None, color: GREEN.0, popup: false };
     let bar = TestLayer::open(&compositor.wayland, spec);
@@ -70,7 +70,7 @@ fn a_window_asking_covers_its_display_over_the_strip_and_a_bar() {
 
 #[test]
 fn f11_toggles_the_focused_window_and_focus_moving_on_lets_go() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let a = open(&compositor, "test.a", RED.0);
     let b = open(&compositor, "test.b", GREEN.0);
     configured(&b, (760, 920, false));
@@ -95,7 +95,7 @@ fn f11_toggles_the_focused_window_and_focus_moving_on_lets_go() {
 
 #[test]
 fn closing_a_fullscreen_window_gives_its_tile_back() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let a = open(&compositor, "test.a", RED.0);
     let b = open(&compositor, "test.b", GREEN.0);
     b.ask(Ask::Fullscreen(None));
@@ -109,7 +109,7 @@ fn closing_a_fullscreen_window_gives_its_tile_back() {
 
 #[test]
 fn the_overview_shows_the_tile_and_the_ribbon_covers_again() {
-    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
+    let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     let _a = open(&compositor, "test.a", RED.0);
     let b = open(&compositor, "test.b", GREEN.0);
     b.ask(Ask::Fullscreen(None));
@@ -130,7 +130,7 @@ fn the_overview_shows_the_tile_and_the_ribbon_covers_again() {
 
 #[test]
 fn a_fullscreen_window_moved_to_another_cell_stays_fullscreen() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let a = open(&compositor, "test.a", RED.0);
     a.ask(Ask::Fullscreen(None));
     configured(&a, (1520, 952, true));
@@ -145,7 +145,7 @@ fn a_fullscreen_window_moved_to_another_cell_stays_fullscreen() {
 
 #[test]
 fn fullscreen_on_another_display_goes_to_its_grid() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let _a = open(&compositor, "test.a", GREEN.0);
     let b = open(&compositor, "test.b", RED.0);
     b.ask(Ask::Fullscreen(Some("headless-2".into())));
@@ -159,7 +159,7 @@ fn fullscreen_on_another_display_goes_to_its_grid() {
 
 #[test]
 fn a_panel_pulled_over_a_fullscreen_window_brings_the_strip() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let a = open(&compositor, "test.a", RED.0);
     a.ask(Ask::Fullscreen(None));
     configured(&a, (1520, 952, true));
@@ -182,7 +182,7 @@ fn id_of(compositor: &Compositor, app: &str) -> u64 {
 
 #[test]
 fn going_fullscreen_and_back_turns_from_the_tile_and_back_to_it() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 8\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     let b = open(&compositor, "test.b", GREEN.0);
     configured(&b, (760, 920, false));
@@ -210,7 +210,7 @@ fn going_fullscreen_and_back_turns_from_the_tile_and_back_to_it() {
 
 #[test]
 fn a_closed_fullscreen_window_fades_over_the_strip() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 8\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     let b = open(&compositor, "test.b", GREEN.0);
     b.ask(Ask::Fullscreen(None));
@@ -227,7 +227,7 @@ fn a_closed_fullscreen_window_fades_over_the_strip() {
 
 #[test]
 fn the_hidden_strip_takes_no_taps_but_the_pulls_stay() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let a = open(&compositor, "test.a", RED.0);
     a.ask(Ask::Fullscreen(None));
     configured(&a, (1520, 952, true));

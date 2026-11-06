@@ -5,7 +5,7 @@ use subline_ipc::{Action, View};
 
 /// The edge traces were recorded in portrait, the panel's native orientation.
 fn portrait() -> Compositor {
-    Compositor::start_rotated("952x1520", 0)
+    Compositor::start("952x1520")
 }
 
 fn reset(compositor: &Compositor) {
@@ -160,7 +160,7 @@ fn notifications_give_way_to_control_center_through_their_reveal() {
 
 #[test]
 fn with_no_windows_the_overview_still_opens() {
-    let compositor = Compositor::start_configured("952x1520", 0, common::TWO_STAGES);
+    let compositor = Compositor::new("952x1520").config(common::TWO_STAGES).start();
     assert_eq!(compositor.state().view, View::Home, "a session starts at home");
     compositor.replay("edge-bottom-45mm.jsonl");
     assert_eq!((compositor.state().view, compositor.state().dock), (View::Overview, true), "the bottom edge opens the empty grid's overview");
@@ -198,7 +198,7 @@ fn where_now(compositor: &Compositor) -> (View, bool) {
 fn the_strips_circle_is_filled_while_home_is_shown() {
     use common::{client::TestWindow, wait_for};
     use std::sync::atomic::Ordering;
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     // A 16 px circle around (26, 16) with a 2 px ring.
     let (middle, ring) = ((26, 16), (19, 16));
     let light = [191, 191, 191];
@@ -223,7 +223,7 @@ fn the_strips_circle_is_filled_while_home_is_shown() {
 fn a_click_on_each_of_the_strips_left_does_its_own() {
     use common::{client::TestWindow, wait_for};
     use std::sync::atomic::Ordering;
-    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
+    let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xff802020);
     wait_for("a drawn", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
@@ -262,7 +262,7 @@ fn a_click_on_each_of_the_strips_left_does_its_own() {
 
 #[test]
 fn a_click_on_the_grids_number_opens_the_whole_grid() {
-    let compositor = Compositor::start_configured("1520x952,1280x720", 0, common::TWO_STAGES);
+    let compositor = Compositor::new("1520x952,1280x720").config(common::TWO_STAGES).start();
     compositor.wait_still();
     // Two grids: the circle at x 16..36, grid 1's number at 46..66, the cells at 72..94.
     click_at(&compositor, 56.0, 16.0);
@@ -283,7 +283,7 @@ fn a_click_on_the_grids_number_opens_the_whole_grid() {
 
 #[test]
 fn fitted_the_overview_is_the_whole_grid_and_one_stage() {
-    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[overview]\nfit = true\n");
+    let compositor = Compositor::new("952x1520").config("version = 1\n[overview]\nfit = true\n").start();
     compositor.replay("edge-bottom-45mm.jsonl");
     compositor.wait_still();
     assert_eq!(where_now(&compositor), (View::Overview, true), "the bottom edge opens the overview, fitted to the grid");
@@ -294,7 +294,7 @@ fn fitted_the_overview_is_the_whole_grid_and_one_stage() {
     assert_eq!(where_now(&compositor), (View::Overview, true), "and opens it again from home");
 
     // Two grids on a wide display: grid 1's number at 46..66, the cells at 72..94.
-    let compositor = Compositor::start_configured("1520x952,1280x720", 0, "version = 1\n[overview]\nfit = true\n");
+    let compositor = Compositor::new("1520x952,1280x720").config("version = 1\n[overview]\nfit = true\n").start();
     compositor.wait_still();
     click_at(&compositor, 56.0, 16.0);
     assert_eq!(where_now(&compositor), (View::Overview, true), "the number opens the overview");
@@ -319,7 +319,7 @@ fn letting_go_of_the_volume_or_pressing_its_keys_sounds_once() {
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     let share = dir.join("share");
     let envs: [(&str, &Path); 2] = [("SUBLINE_SOUND_CMD", &script), ("XDG_DATA_DIRS", &share)];
-    let compositor = Compositor::start_with("952x1520", 0, &[], &envs);
+    let compositor = Compositor::new("952x1520").envs(&envs).start();
     let played = || fs::read_to_string(&log).unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
     let quiet = || std::thread::sleep(Duration::from_millis(400));
 
@@ -417,7 +417,7 @@ fn strip_grids(compositor: &Compositor) -> (Vec<(usize, bool, bool)>, usize) {
 
 #[test]
 fn the_strip_shows_every_grid_of_its_display() {
-    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
+    let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     let _windows = grids_with_windows(&compositor, 3);
     assert_eq!(strip_grids(&compositor), (vec![(1, true, false), (2, true, false), (3, true, true)], 0), "each with its number and cells, by number");
 
@@ -445,7 +445,7 @@ fn the_strip_shows_every_grid_of_its_display() {
 
 #[test]
 fn short_of_room_the_strip_shows_numbers_then_how_many_more() {
-    let compositor = Compositor::start_configured("600x1000", 0, common::TWO_STAGES);
+    let compositor = Compositor::new("600x1000").config(common::TWO_STAGES).start();
     let _windows = grids_with_windows(&compositor, 2);
     assert_eq!(strip_grids(&compositor), (vec![(1, true, false), (2, true, true)], 0), "two fit with their cells in a third of 600 px");
     let _more = grids_with_windows_from(&compositor, 3, 5);

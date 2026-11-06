@@ -211,7 +211,7 @@ fn all_kept(c: &Compositor) {
 
 #[test]
 fn every_chapter_walks_in_the_grid() {
-    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    let c = Compositor::start("1280x800");
     c.wait_still();
     walk(&c);
     all_kept(&c);
@@ -225,14 +225,14 @@ fn the_first_login_is_offered_it_once() {
     let offer = "version = 1\n[tutorial]\noffer = true\n";
     let offered = |c: &Compositor| c.state().notification_list.iter().any(|n| n.summary == "subline 둘러보기");
     {
-        let c = Compositor::start_custom("1280x800", 0, &[], &[("XDG_STATE_HOME", &state)], Some(offer));
+        let c = Compositor::new("1280x800").envs(&[("XDG_STATE_HOME", &state)]).config(offer).start();
         wait_for("the offer", || offered(&c).then_some(()));
         assert!(state.join("subline/tutorial.json").exists(), "remembered at once");
         c.send(Request::Tutorial(TutorialCommand::Start(None)));
         card(&c);
         wait_for("the offer put away once taken", || (!offered(&c)).then_some(()));
     }
-    let c = Compositor::start_custom("1280x800", 0, &[], &[("XDG_STATE_HOME", &state)], Some(offer));
+    let c = Compositor::new("1280x800").envs(&[("XDG_STATE_HOME", &state)]).config(offer).start();
     c.wait_still();
     assert!(!offered(&c), "once");
     let _ = std::fs::remove_dir_all(&state);
@@ -240,7 +240,7 @@ fn the_first_login_is_offered_it_once() {
 
 #[test]
 fn the_action_starts_it_where_it_was_left_and_closes_it() {
-    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    let c = Compositor::start("1280x800");
     c.action(subline_ipc::Action::Tutorial);
     assert_eq!(card(&c).chapter, "space");
     c.action(subline_ipc::Action::Tutorial);
@@ -282,7 +282,7 @@ fn the_action_starts_it_where_it_was_left_and_closes_it() {
 
 #[test]
 fn alt_enter_is_left_to_a_field_of_the_shells() {
-    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    let c = Compositor::start("1280x800");
     c.send(Request::Tutorial(TutorialCommand::Start(Some("tools.capture".into()))));
     card(&c);
     c.action(subline_ipc::Action::Home);

@@ -33,7 +33,7 @@ fn tile(compositor: &Compositor, cell: usize, app: &str) -> [i32; 4] {
 /// Two windows side by side in the middle cell, at rest: a left, b right.
 /// The overview of the middle cell at its zoom, the whole grid a stage beyond.
 fn two() -> (Compositor, TestWindow, TestWindow) {
-    let compositor = Compositor::start_configured("1520x952", 0, &format!("{}list = true\n", common::TWO_STAGES));
+    let compositor = Compositor::new("1520x952").config(&format!("{}list = true\n", common::TWO_STAGES)).start();
     let a = open(&compositor, "test.a");
     let b = open(&compositor, "test.b");
     compositor.wait_still();
@@ -93,7 +93,7 @@ fn dragging_the_line_between_tiles_follows_the_finger_then_snaps_to_a_sixth() {
 
 #[test]
 fn a_line_springing_into_place_stays_with_its_grid_when_the_display_shows_another() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     compositor.send(Request::Grid(2));
     let _c = open(&compositor, "test.c");
     let _d = open(&compositor, "test.d");
@@ -238,7 +238,7 @@ fn a_dock_icon_dropped_on_an_empty_cell_in_the_overview_opens_the_app_there() {
     let marker = data.join("launched");
     let entry = format!("[Desktop Entry]\nType=Application\nName=Launcher\nExec=touch {}\n", marker.display());
     fs::write(data.join("applications/test.launcher.desktop"), entry).unwrap();
-    let compositor = Compositor::start_with("1520x952", 0, &[], &[("XDG_DATA_HOME", &data)]);
+    let compositor = Compositor::new("1520x952").envs(&[("XDG_DATA_HOME", &data)]).start();
     compositor.configure("[dock]\npinned = [\"test.launcher\"]\n");
     let _a = open(&compositor, "test.a");
     compositor.action(Action::Overview);
@@ -289,7 +289,7 @@ fn id_of(compositor: &Compositor, app: &str) -> Option<u64> {
 
 #[test]
 fn a_second_window_fades_in_while_the_first_takes_its_half() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 8\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n").start();
     let _a = open(&compositor, "test.a");
     compositor.wait_still();
     let full = tile(&compositor, 4, "test.a");
@@ -324,7 +324,7 @@ fn a_window_whose_app_is_gone_at_once_still_fades_where_it_was() {
 
 /// a left of b in a cell; `close` takes a (with its id) away.
 fn closed_and_gone(close: impl FnOnce(&Compositor, TestWindow, u64)) {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 8\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n").start();
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xffff0000);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
     wait_for("first buffer", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
@@ -404,7 +404,7 @@ fn a_window_late_to_draw_its_new_size_covers_it_with_its_old_look_until_it_does(
 
 #[test]
 fn with_motion_reduced_a_late_window_is_left_as_it_draws() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[appearance]\nreduce_motion = true\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[appearance]\nreduce_motion = true\n").start();
     let _a = open_colored(&compositor, "test.a", RED.0);
     let b = open_colored(&compositor, "test.b", GREEN.0);
     compositor.wait_still();

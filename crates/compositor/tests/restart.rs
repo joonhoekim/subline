@@ -29,11 +29,8 @@ impl Instance {
         let log = fs::File::create(dir.join("log.txt")).unwrap();
         let child = Command::new(&bin)
             .args(["--headless=952x1520", "--session"])
-            .env("XDG_STATE_HOME", dir)
-            .env("XDG_RUNTIME_DIR", dir)
-            .env("XDG_CONFIG_HOME", dir)
+            .envs(common::isolated(dir))
             .env("XDG_DATA_HOME", dir)
-            .env("GSETTINGS_BACKEND", "memory")
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)
@@ -51,9 +48,7 @@ impl Instance {
         let dir = self.dir.clone();
         wait_for("sockets", || {
             assert!(self.child.try_wait().unwrap().is_none(), "subline exited:\n{}", self.log());
-            let names: Vec<_> = fs::read_dir(&dir).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
-            let find = |pred: &dyn Fn(&str) -> bool| names.iter().find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(pred)).cloned();
-            Some((find(&|n| n.starts_with("wayland-") && !n.ends_with(".lock"))?, find(&|n| n.starts_with("subline.") && n.ends_with(".sock"))?))
+            common::sockets(&dir)
         })
     }
 

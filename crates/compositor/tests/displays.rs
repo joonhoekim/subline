@@ -48,7 +48,7 @@ fn changed_near(a: &common::Shot, b: &common::Shot, (x, y): (usize, usize)) -> u
 #[test]
 fn the_cursor_is_its_size_on_screen_and_not_less_below_scale_one() {
     let cursor_px = |scale: f64| {
-        let compositor = Compositor::start_rotated("1280x720", 0);
+        let compositor = Compositor::start("1280x720");
         compositor.send(Request::OutputSet(vec![subline_ipc::OutputChange { name: "headless".into(), scale: Some(scale), ..Default::default() }]));
         let to = |x: f64| x / scale;
         compositor.pointer_by(to(900.0), to(500.0));
@@ -66,7 +66,7 @@ fn the_cursor_is_its_size_on_screen_and_not_less_below_scale_one() {
 
 #[test]
 fn a_monitor_lies_right_of_the_panel_and_draws_its_own() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let outputs = compositor.outputs();
     let names: Vec<&str> = outputs.outputs.iter().map(|o| o.name.as_str()).collect();
     assert_eq!(names, ["headless", "headless-2"]);
@@ -84,7 +84,7 @@ fn a_monitor_lies_right_of_the_panel_and_draws_its_own() {
 
 #[test]
 fn the_pointer_crosses_and_stays_on_the_displays() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let at = |c: &Compositor| {
         let o = c.outputs();
         (o.pointer, o.pointer_output)
@@ -114,7 +114,7 @@ fn the_pointer_crosses_and_stays_on_the_displays() {
 
 #[test]
 fn touch_stays_on_the_panel() {
-    let compositor = Compositor::start_rotated("1520x952,1920x1080", 0);
+    let compositor = Compositor::start("1520x952,1920x1080");
     let _a = open(&compositor, "test.a");
     let _b = open(&compositor, "test.b");
     compositor.wait_still();
@@ -128,7 +128,7 @@ fn touch_stays_on_the_panel() {
 /// moves are still the panel's. Once it lifts, the pointer takes the keyboard along again.
 #[test]
 fn a_finger_keeps_its_display_while_the_mouse_moves_away() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let a = open(&compositor, "test.a");
     compositor.wait_still();
     compositor.replay_events(&[(0, 0, "down", (0.5, 0.5)), (16_000, 0, "motion", (0.5, 0.52))]);
@@ -144,7 +144,7 @@ fn a_finger_keeps_its_display_while_the_mouse_moves_away() {
 
 #[test]
 fn plugging_and_unplugging_moves_no_window() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a");
     let _b = open(&compositor, "test.b");
     compositor.wait_still();
@@ -180,7 +180,7 @@ fn plugging_and_unplugging_moves_no_window() {
 
 #[test]
 fn frames_are_timed_per_display() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let perf = |command| match compositor.send(Request::Perf(command)) {
         Response::Perf(status) => status,
         other => panic!("unexpected {other:?}"),
@@ -199,7 +199,7 @@ fn frames_are_timed_per_display() {
 
 #[test]
 fn one_display_makes_grids_as_they_are_called() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     assert_eq!(owners(&compositor), [(1, "headless")], "one grid to start");
     let a = open(&compositor, "test.a");
     let a_id = id_of(&compositor, "test.a");
@@ -244,11 +244,11 @@ fn one_display_makes_grids_as_they_are_called() {
 
 #[test]
 fn each_display_starts_with_a_grid_of_its_own() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720,1280x720");
     assert_eq!(displays(&compositor), (vec![0, 1, 2], 0));
     assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2"), (3, "headless-3")]);
 
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a");
     compositor.send(Request::Grid(2));
     let _b = open(&compositor, "test.b");
@@ -259,7 +259,7 @@ fn each_display_starts_with_a_grid_of_its_own() {
 
 #[test]
 fn a_grid_called_is_made_on_the_display_with_the_keyboard() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     compositor.pointer_by(2000.0, 300.0);
     compositor.send(Request::Grid(5));
     assert_eq!(displays(&compositor), (vec![0, 4], 1));
@@ -268,7 +268,7 @@ fn a_grid_called_is_made_on_the_display_with_the_keyboard() {
 
 #[test]
 fn a_missing_grid_is_made_where_the_keyboard_is_not_where_the_pointer_is() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let _a = open(&compositor, "test.a");
     compositor.send(Request::Grid(3));
     let c = open(&compositor, "test.c");
@@ -288,7 +288,7 @@ fn a_missing_grid_is_made_where_the_keyboard_is_not_where_the_pointer_is() {
 
 #[test]
 fn another_displays_grid_takes_the_keyboard_there_and_stays() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let _a = open(&compositor, "test.a");
     compositor.send(Request::Grid(2));
     assert_eq!(displays(&compositor), (vec![0, 1], 1), "grid 2 is the monitor's: the keyboard goes there, nothing moves");
@@ -307,7 +307,7 @@ fn another_displays_grid_takes_the_keyboard_there_and_stays() {
 
 #[test]
 fn windows_are_sent_to_other_grids() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let _a = open(&compositor, "test.a");
     let _b = open(&compositor, "test.b");
     let (a, b) = (id_of(&compositor, "test.a"), id_of(&compositor, "test.b"));
@@ -334,7 +334,7 @@ fn windows_are_sent_to_other_grids() {
 
 #[test]
 fn an_unplugged_monitors_grids_wait_on_the_panel_and_go_back() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let _a = open(&compositor, "test.a");
     compositor.pointer_by(2000.0, 300.0);
     let _b = open(&compositor, "test.b");
@@ -373,7 +373,7 @@ fn grid_button(row: usize, n: usize) -> (f64, f64) {
 
 #[test]
 fn in_the_overview_a_grid_is_given_to_another_display() {
-    let compositor = Compositor::start_configured("1520x952,1280x720", 0, "version = 1\n[overview]\nlist = true\n");
+    let compositor = Compositor::new("1520x952,1280x720").config("version = 1\n[overview]\nlist = true\n").start();
     let _a = open(&compositor, "test.a");
     let _b = open(&compositor, "test.b");
     compositor.send(Request::SendToGrid(3));
@@ -399,7 +399,7 @@ fn in_the_overview_a_grid_is_given_to_another_display() {
 
 #[test]
 fn a_click_on_a_monitors_strip_opens_the_panel_there() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     compositor.pointer_by(1520.0 + 1250.0, 10.0);
     compositor.click();
     compositor.wait_still();
@@ -421,7 +421,7 @@ fn a_click_on_a_monitors_strip_opens_the_panel_there() {
 
 #[test]
 fn a_tap_on_a_monitors_dock_takes_the_keyboard_to_the_window() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let _a = open(&compositor, "test.a");
     // The monitor shows its own empty grid's home, with the dock and test.a its one tile.
     compositor.pointer_by(1520.0 + 640.0, 720.0 - 54.0);
@@ -435,7 +435,7 @@ fn a_tap_on_a_monitors_dock_takes_the_keyboard_to_the_window() {
 
 #[test]
 fn the_on_screen_keyboard_comes_up_only_on_a_touch_display() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     compositor.pointer_by(2000.0, 300.0);
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
@@ -450,7 +450,7 @@ fn the_on_screen_keyboard_comes_up_only_on_a_touch_display() {
 
 #[test]
 fn a_grid_count_from_before_changes_nothing() {
-    let compositor = Compositor::start_configured("1520x952,1280x720", 0, "version = 1\n[workspaces]\ngrids = 1\n");
+    let compositor = Compositor::new("1520x952,1280x720").config("version = 1\n[workspaces]\ngrids = 1\n").start();
     assert_eq!(displays(&compositor).0, vec![0, 1]);
     assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2")]);
 }
@@ -460,7 +460,7 @@ fn a_small_display_draws_every_view() {
     // vkms's 1024x768 and 800x600 at scale 2 (tools/drm-check.sh) once panicked the overview's
     // fit and home's grid on negative sizes.
     for size in ["1024x768@2", "800x600@2"] {
-        let mut compositor = Compositor::start_rotated(size, 0);
+        let mut compositor = Compositor::start(size);
         let _w = open(&compositor, "test.small");
         compositor.wait_still();
         for action in [Action::Overview, Action::Home, Action::ToggleDock, Action::Notifications, Action::ControlCenter, Action::ToggleKeyboard] {
@@ -476,7 +476,7 @@ fn a_small_display_draws_every_view() {
 
 #[test]
 fn a_new_display_starts_at_the_users_overview_zoom() {
-    let compositor = Compositor::start_configured("1520x952", 0, "[overview]\nzoom = 0.3\n");
+    let compositor = Compositor::new("1520x952").config("[overview]\nzoom = 0.3\n").start();
     compositor.wait_still();
     compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
     let zoom = |compositor: &Compositor| compositor.state().displays[1].zoom;

@@ -13,7 +13,7 @@ use subline_osk_layout::{Action, Layer, Style};
 const MOBILE: &str = "version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n";
 
 fn typing() -> (Compositor, TestWindow) {
-    let compositor = Compositor::start_configured("952x1520", 0, MOBILE);
+    let compositor = Compositor::new("952x1520").config(MOBILE).start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
@@ -76,7 +76,7 @@ fn ctrl_c_through_the_function_page() {
 
 #[test]
 fn the_keyboard_as_tall_as_set() {
-    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\nheight_portrait = 1.4\n");
+    let compositor = Compositor::new("952x1520").config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\nheight_portrait = 1.4\n").start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -97,7 +97,7 @@ fn the_keyboard_as_tall_as_set() {
 #[test]
 fn each_key_class_is_told_as_its_sound() {
     use subline_ipc::{Event, FeedbackKind, Request, Response, Socket};
-    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\nsound = true\n");
+    let compositor = Compositor::new("952x1520").config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\nsound = true\n").start();
     let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();

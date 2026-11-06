@@ -32,7 +32,7 @@ fn names(s: &ShellState) -> Vec<&str> {
 
 #[test]
 fn the_language_key_held_opens_the_input_methods_and_the_settings() {
-    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n");
+    let compositor = Compositor::new("952x1520").config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n").start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
     up(&compositor);
@@ -72,7 +72,7 @@ fn the_language_key_held_opens_the_input_methods_and_the_settings() {
 
 #[test]
 fn abc_held_on_a_symbol_page_opens_it_too() {
-    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n");
+    let compositor = Compositor::new("952x1520").config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n").start();
     let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     up(&compositor);
     compositor.tap(keys::mobile(Layer::Hangul, "123"));
@@ -82,7 +82,7 @@ fn abc_held_on_a_symbol_page_opens_it_too() {
 
 #[test]
 fn behind_the_lock_there_is_no_menu() {
-    let compositor = Compositor::start_custom("952x1520", 0, &[], &[("SUBLINE_TEST_PASSWORD", Path::new("qwe"))], None);
+    let compositor = Compositor::new("952x1520").envs(&[("SUBLINE_TEST_PASSWORD", Path::new("qwe"))]).start();
     compositor.action(Action::Lock);
     wait_for("locked", || compositor.state().locked.then_some(()));
     compositor.tap((0.5, 0.45));

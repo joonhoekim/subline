@@ -56,7 +56,7 @@ fn bounds(shot: &common::Shot, color: [u8; 3]) -> Option<(usize, usize, usize, u
 
 #[test]
 fn the_default_workspace_action_goes_to_the_middle_cell() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Workspace(9));
     compositor.wait_still();
@@ -69,7 +69,7 @@ fn the_default_workspace_action_goes_to_the_middle_cell() {
 #[test]
 fn any_grid_starts_on_its_middle_cell() {
     for (config, middle) in [("count = 5\ncolumns = 5\ndefault = 1\n", 12), ("count = 1\ncolumns = 3\n", 1), ("count = 4\ncolumns = 2\n", 7)] {
-        let compositor = Compositor::start_configured("1520x952", 0, &format!("version = 1\n[workspaces]\n{config}"));
+        let compositor = Compositor::new("1520x952").config(&format!("version = 1\n[workspaces]\n{config}")).start();
         assert_eq!(at(&compositor), (middle, View::Home), "{config}");
         compositor.send(Request::Workspace(1));
         compositor.action(Action::FocusDefaultWorkspace);
@@ -79,7 +79,7 @@ fn any_grid_starts_on_its_middle_cell() {
 
 #[test]
 fn a_login_starts_on_the_middle_cell_and_windows_split_it() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let state = compositor.state();
     assert_eq!(state.grid, Some([3, 3]));
     assert_eq!(state.workspaces.len(), 9);
@@ -118,7 +118,7 @@ fn a_login_starts_on_the_middle_cell_and_windows_split_it() {
 
 #[test]
 fn moving_a_window_trades_tiles_then_crosses_into_the_next_cell() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", RED.0);
     let _b = open(&compositor, "test.b", BLUE.0);
     compositor.action(Action::MoveColumnLeft);
@@ -145,7 +145,7 @@ fn moving_a_window_trades_tiles_then_crosses_into_the_next_cell() {
 
 #[test]
 fn a_shadow_in_the_next_cell_stays_out_of_the_view() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", RED.0);
     let b = TestWindow::open_with_shadow(&compositor.wayland, "test.b", BLUE.0, 12);
     wait_for("b", || (compositor.focused_app()? == "test.b").then_some(()));
@@ -166,7 +166,7 @@ fn a_shadow_in_the_next_cell_stays_out_of_the_view() {
 #[test]
 fn three_finger_swipes_go_cell_by_cell_and_stop_at_the_edges() {
     // The traces were held with the bottom port up.
-    let compositor = Compositor::start("1520x952");
+    let compositor = Compositor::new("1520x952").rotation(90).start();
     let _a = open(&compositor, "test.a", RED.0);
     let _b = open(&compositor, "test.b", BLUE.0);
     compositor.wait_still();
@@ -191,7 +191,7 @@ fn three_finger_swipes_go_cell_by_cell_and_stop_at_the_edges() {
 
 #[test]
 fn a_held_swipe_shows_the_next_cell_and_rubber_bands_at_the_edge() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Workspace(6));
     let _b = open(&compositor, "test.b", BLUE.0);
@@ -221,7 +221,7 @@ fn a_held_swipe_shows_the_next_cell_and_rubber_bands_at_the_edge() {
 
 #[test]
 fn the_overview_from_far_enough_shows_the_grid_whole_and_still() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nzoom = 0.22\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nzoom = 0.22\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Workspace(6));
     let _b = open(&compositor, "test.b", BLUE.0);
@@ -262,7 +262,7 @@ fn the_overview_from_far_enough_shows_the_grid_whole_and_still() {
 
 #[test]
 fn the_dock_on_an_empty_cells_home_goes_to_a_running_apps_cell() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Workspace(1));
     compositor.wait_still();
@@ -290,7 +290,7 @@ fn restore(start: &str) -> (Compositor, Vec<TestWindow>, std::path::PathBuf) {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     }
     fs::write(dir.join("subline/config.toml"), format!("version = 1\n[workspaces]\nstart = \"{start}\"\n")).unwrap();
-    let compositor = Compositor::start_with("1520x952", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+    let compositor = Compositor::new("1520x952").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
     let windows = ["d", "c", "a", "b"]
         .iter()
         .map(|app| {
@@ -349,7 +349,7 @@ fn level(compositor: &Compositor) -> (View, bool) {
 
 #[test]
 fn the_glance_action_goes_straight_to_the_whole_grid_and_back_to_the_ribbon() {
-    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
+    let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     let _windows = three_cells(&compositor);
     assert_eq!(level(&compositor), (View::Ribbon, false));
     compositor.action(Action::OverviewWhole);
@@ -371,7 +371,7 @@ fn the_glance_action_goes_straight_to_the_whole_grid_and_back_to_the_ribbon() {
 
 #[test]
 fn the_glance_action_is_the_overview_where_no_stage_lies_beyond_it() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nfit = true\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nfit = true\n").start();
     let _windows = three_cells(&compositor);
     compositor.action(Action::OverviewWhole);
     compositor.wait_still();
@@ -383,7 +383,7 @@ fn the_glance_action_is_the_overview_where_no_stage_lies_beyond_it() {
 
 #[test]
 fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
-    let compositor = Compositor::start_configured("1520x952", 0, &format!("{}list = true\n", common::TWO_STAGES));
+    let compositor = Compositor::new("1520x952").config(&format!("{}list = true\n", common::TWO_STAGES)).start();
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -434,7 +434,7 @@ fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
 #[test]
 fn the_cells_stand_the_gap_apart_and_the_whole_view_moves_into_the_lists_room() {
     let config = |more: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nlist = true\nfit = false\n{more}");
-    let compositor = Compositor::start_configured("1520x952", 0, &config(""));
+    let compositor = Compositor::new("1520x952").config(&config("")).start();
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -485,7 +485,7 @@ fn the_cells_stand_the_gap_apart_and_the_whole_view_moves_into_the_lists_room() 
 
 #[test]
 fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nfit = true\nlist = true\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nfit = true\nlist = true\n").start();
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -522,7 +522,7 @@ fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
 
 #[test]
 fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a_level() {
-    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
+    let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     let _windows = three_cells(&compositor);
     let start = compositor.active_cell();
 
@@ -580,7 +580,7 @@ fn ticks_to_release(events: &mut Socket) -> (usize, EdgeOutcome) {
 
 #[test]
 fn the_strips_left_pulled_further_zooms_out_further() {
-    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
+    let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     let _windows = three_cells(&compositor);
     let mut events = Socket::connect_to(&compositor.ipc).unwrap();
     assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
@@ -644,7 +644,7 @@ fn the_strips_left_pulled_further_zooms_out_further() {
 
 #[test]
 fn a_grid_too_big_for_the_screen_pans_in_the_whole_view() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nfit = true\n[workspaces]\ncount = 9\ncolumns = 9\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nfit = true\n[workspaces]\ncount = 9\ncolumns = 9\n").start();
     compositor.send(Request::Workspace(41));
     let _a = open(&compositor, "test.a", RED.0);
     compositor.action(Action::Overview);
@@ -681,7 +681,7 @@ fn edge_up() -> Events {
 /// Home is drawn once and moved: swiping between empty cells redraws none of it; typing does.
 #[test]
 fn home_is_drawn_once_and_moved_until_it_changes() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     compositor.wait_still();
     let bakes = || compositor.state().home_bakes;
     compositor.screenshot();
@@ -722,7 +722,7 @@ fn home_is_drawn_once_and_moved_until_it_changes() {
 
 #[test]
 fn the_dock_fades_out_while_the_cells_move_and_back_in_in_place() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[dock]\npinned = [\"test.pinned\"]\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[dock]\npinned = [\"test.pinned\"]\n").start();
     compositor.wait_still();
     let fade = || compositor.state().dock_fade;
     assert_eq!((at(&compositor), fade()), ((4, View::Home), 1000));
@@ -755,7 +755,7 @@ fn sizes(compositor: &Compositor) -> Vec<(usize, Option<[usize; 2]>)> {
 
 #[test]
 fn a_grid_has_its_own_size_and_the_keys_keep_to_it() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[workspaces]\nsize_2 = \"5x1\"\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[workspaces]\nsize_2 = \"5x1\"\n").start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Grid(2));
     compositor.wait_still();
@@ -777,7 +777,7 @@ fn a_grid_has_its_own_size_and_the_keys_keep_to_it() {
 #[test]
 fn a_grids_size_changes_around_its_middle() {
     let config = |size: &str| format!("version = 1\n[workspaces]\n{size}");
-    let compositor = Compositor::start_configured("1520x952", 0, &config("size_2 = \"5x5\"\n"));
+    let compositor = Compositor::new("1520x952").config(&config("size_2 = \"5x5\"\n")).start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Grid(2));
     let _b = open(&compositor, "test.b", BLUE.0);
@@ -805,7 +805,7 @@ fn a_grids_size_changes_around_its_middle() {
 
 #[test]
 fn the_whole_view_lays_out_a_grid_by_its_own_size() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nzoom = 0.22\nfit = true\nlist = true\n[workspaces]\nsize_1 = \"5x1\"\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nzoom = 0.22\nfit = true\nlist = true\n[workspaces]\nsize_1 = \"5x1\"\n").start();
     assert_eq!(compositor.state().workspaces.len(), 5);
     compositor.send(Request::Workspace(1));
     let _a = open(&compositor, "test.a", RED.0);
@@ -846,7 +846,7 @@ fn a_restored_grid_comes_back_to_its_own_size() {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     }
     fs::write(dir.join("subline/config.toml"), "version = 1\n[workspaces]\nsize_2 = \"5x1\"\n").unwrap();
-    let compositor = Compositor::start_with("1520x952", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+    let compositor = Compositor::new("1520x952").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
     let _windows: Vec<TestWindow> = ["a", "b"]
         .iter()
         .map(|app| {
@@ -868,7 +868,7 @@ fn a_restored_grid_comes_back_to_its_own_size() {
 #[test]
 fn the_whole_view_is_at_its_own_size() {
     let config = |zoom: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nwhole_zoom = {zoom}\n");
-    let compositor = Compositor::start_configured("1520x952", 0, &config("0.25"));
+    let compositor = Compositor::new("1520x952").config(&config("0.25")).start();
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.action(Action::Overview);
@@ -889,7 +889,7 @@ fn the_whole_view_is_at_its_own_size() {
 #[test]
 fn fitted_at_a_glance_the_whole_grid_fits_whatever_its_size_says() {
     let config = |more: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nlist = true\n{more}");
-    let compositor = Compositor::start_configured("1520x952", 0, &config("fit = true\n"));
+    let compositor = Compositor::new("1520x952").config(&config("fit = true\n")).start();
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -934,7 +934,7 @@ fn keep_shot(compositor: &Compositor, name: &str) {
 
 fn nine_at_a_glance(more: &str) -> (Compositor, Vec<TestWindow>) {
     let config = format!("version = 1\n[focus]\nborder = false\n[workspaces]\ncount = 1\ncolumns = 9\n[overview]\nfit = false\nwhole_zoom = 0.2\n{more}");
-    let compositor = Compositor::start_configured("1520x952", 0, &config);
+    let compositor = Compositor::new("1520x952").config(&config).start();
     let windows = nine_in_a_row(&compositor);
     compositor.action(Action::Overview);
     compositor.action(Action::Overview);
@@ -1000,7 +1000,7 @@ fn following_at_a_glance_to_the_middle_stops_at_the_grids_edge() {
 #[test]
 fn the_overview_revealing_keeps_its_view_while_the_current_cell_is_in_sight() {
     let config = |follow: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nlist = true\nfit = false\nzoom = 0.28\nfollow = \"{follow}\"\n");
-    let compositor = Compositor::start_configured("1520x952", 0, &config("reveal"));
+    let compositor = Compositor::new("1520x952").config(&config("reveal")).start();
     let a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Workspace(6));
     let b = open(&compositor, "test.b", BLUE.0);
@@ -1046,7 +1046,7 @@ fn the_overview_revealing_keeps_its_view_while_the_current_cell_is_in_sight() {
 #[test]
 fn a_hand_pan_in_the_revealing_overview_lands_on_a_cell() {
     let config = "version = 1\n[focus]\nborder = false\n[overview]\nfit = false\nzoom = 0.28\nfollow = \"reveal\"\n";
-    let compositor = Compositor::start_configured("1520x952", 0, config);
+    let compositor = Compositor::new("1520x952").config(config).start();
     let _a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Workspace(6));
     let _b = open(&compositor, "test.b", BLUE.0);
@@ -1071,7 +1071,7 @@ fn a_hand_pan_in_the_revealing_overview_lands_on_a_cell() {
 
 #[test]
 fn a_swipe_out_of_a_cell_leaves_its_focus_where_it_was() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", RED.0);
     let _b = open(&compositor, "test.b", BLUE.0);
     compositor.wait_still();

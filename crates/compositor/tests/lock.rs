@@ -13,7 +13,7 @@ use subline_ipc::{Action, PowerHook, Request, ShellState};
 const PASSWORD: &str = "qwe";
 
 fn start(args: &[&str], config: Option<&str>) -> Compositor {
-    Compositor::start_custom("952x1520", 0, args, &[("SUBLINE_TEST_PASSWORD", Path::new(PASSWORD))], config)
+    Compositor::new("952x1520").args(args).envs(&[("SUBLINE_TEST_PASSWORD", Path::new(PASSWORD))]).config(config.unwrap_or("version = 1\n")).start()
 }
 
 fn locked(c: &Compositor) -> ShellState {
@@ -265,7 +265,7 @@ const STYLES: [&str; 6] = ["a", "b", "c", "d", "e", "thumb-dots"];
 fn styled(style: &str, envs: &[(&str, &Path)], args: &[&str]) -> Compositor {
     let config = format!("version = 1\n[lock]\nstyle = \"{style}\"\n");
     let envs: Vec<(&str, &Path)> = std::iter::once(("SUBLINE_TEST_PASSWORD", Path::new(PASSWORD))).chain(envs.iter().copied()).collect();
-    let c = Compositor::start_custom("952x1520", 0, args, &envs, Some(&config));
+    let c = Compositor::new("952x1520").args(args).envs(&envs).config(&config).start();
     let dir = c.dir().join("subline/lock");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/lock-styles/thumb-dots.toml"), dir.join("thumb-dots.toml")).unwrap();
@@ -415,7 +415,7 @@ fn pictures() {
         let (_player, _conn) = common::media::Fake::start(&bus, "one", "Playing", "Song Title");
         let config = format!("version = 1\n[lock]\nstyle = \"{style}\"\nnotification_summary = true\n");
         let envs = [("SUBLINE_TEST_PASSWORD", Path::new(PASSWORD)), ("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address)), ("LANGUAGE", Path::new("ko"))];
-        let c = Compositor::start_custom("1904x3040@2", 0, &["--notifications"], &envs, Some(&config));
+        let c = Compositor::new("1904x3040@2").args(&["--notifications"]).envs(&envs).config(&config).start();
         common::calendar::sample(&c.data_home());
         let dir = c.dir().join("subline/lock");
         std::fs::create_dir_all(&dir).unwrap();

@@ -14,7 +14,7 @@ fn perf(compositor: &Compositor, command: PerfCommand) -> PerfStatus {
 
 #[test]
 fn records_frames_while_on() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let off = perf(&compositor, PerfCommand::Status);
     assert!(!off.on);
     assert_eq!(off.frames, 0);
@@ -56,7 +56,7 @@ fn records_frames_while_on() {
 
 #[test]
 fn overlay_draws_a_graph_in_the_corner() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     compositor.wait_still();
     let at = (1520 - 12 - 120, 32 + 12 + 8);
     let before = compositor.screenshot().pixel(at);
@@ -76,7 +76,7 @@ fn overlay_draws_a_graph_in_the_corner() {
 
 #[test]
 fn overview_empty_cells_are_rasterized_once() {
-    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
+    let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     compositor.wait_still();
     perf(&compositor, PerfCommand::On);
     let step = |overview: bool, whole: bool| {

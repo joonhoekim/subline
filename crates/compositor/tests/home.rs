@@ -22,7 +22,7 @@ fn another_desktops_apps_show_until_hidden_by_hand() {
     for (id, name, extra) in [("test.gnome", "AAA Gnome", "OnlyShowIn=GNOME;\n"), ("test.plain", "AAB Plain", ""), ("test.not", "AAC Not", "NotShowIn=subline;\n")] {
         fs::write(data.join(format!("applications/{id}.desktop")), format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n{extra}")).unwrap();
     }
-    let compositor = Compositor::start_with("952x1520", 0, &[], &[("XDG_DATA_HOME", &data)]);
+    let compositor = Compositor::new("952x1520").envs(&[("XDG_DATA_HOME", &data)]).start();
     wait_for("home", || (compositor.state().view == View::Home).then_some(()));
     compositor.wait_still();
     let ids = home_ids(&compositor);
@@ -44,7 +44,7 @@ fn esc_ends_the_search_and_then_leaves_home() {
     let press = |compositor: &Compositor, code: u32| {
         compositor.send(Request::KeyTap { code });
     };
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
     // The first window takes the ribbon once it has drawn.
@@ -142,7 +142,7 @@ fn keep(c: &Compositor, name: &str) {
 
 #[test]
 fn a_held_app_opens_its_menu() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let (apps, marks) = (compositor.data_home().join("applications"), compositor.dir().join("launched"));
     fs::create_dir_all(&apps).unwrap();
     fs::create_dir_all(&marks).unwrap();
@@ -195,7 +195,7 @@ fn a_held_app_opens_its_menu() {
 
 #[test]
 fn a_held_apps_menu_comes_and_goes_leaving_nothing() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let apps = compositor.data_home().join("applications");
     fs::create_dir_all(&apps).unwrap();
     fs::write(apps.join("test.menu.desktop"), "[Desktop Entry]\nType=Application\nName=AAA Menu\nExec=true\n").unwrap();
@@ -220,7 +220,7 @@ fn a_held_apps_menu_comes_and_goes_leaving_nothing() {
 
 #[test]
 fn an_app_dragged_from_home_onto_the_dock_is_pinned() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let apps = compositor.data_home().join("applications");
     fs::create_dir_all(&apps).unwrap();
     for (id, name) in [("test.one", "AAA One"), ("test.two", "AAB Two")] {
@@ -314,7 +314,7 @@ fn the_search_answers_arithmetic_and_runs_commands() {
 
 #[test]
 fn the_search_finds_open_windows() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let _a = TestWindow::open(&compositor.wayland, "test.findme", 0xff808080);
     wait_for("a", || (compositor.focused_app()? == "test.findme").then_some(()));
     let _b = TestWindow::open(&compositor.wayland, "test.other", 0xff606060);
@@ -334,7 +334,7 @@ fn the_search_finds_open_windows() {
 
 #[test]
 fn apps_opened_come_first_in_a_row_of_their_own() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let apps = compositor.data_home().join("applications");
     fs::create_dir_all(&apps).unwrap();
     for (id, name) in [("test.zz1", "ZZZ One"), ("test.zz2", "ZZZ Two")] {
@@ -367,7 +367,7 @@ fn apps_opened_come_first_in_a_row_of_their_own() {
 #[test]
 fn a_command_palette_after_the_prompt() {
     let (shift, dot, enter) = (42, 52, 28);
-    let compositor = Compositor::start_configured("952x1520", 0, "[home]\ncommands = [{ name = \"Zap Notes\", run = \"true\" }]\n");
+    let compositor = Compositor::new("952x1520").config("[home]\ncommands = [{ name = \"Zap Notes\", run = \"true\" }]\n").start();
     wait_for("home", || (compositor.state().view == View::Home).then_some(()));
     compositor.wait_still();
     type_keys(&compositor, &[]);
@@ -420,7 +420,7 @@ fn app_names_read_on_a_white_background() {
     encoder.set_color(png::ColorType::Rgb);
     encoder.write_header().unwrap().write_image_data(&[255; 64 * 40 * 3]).unwrap();
     let config = format!("version = 1\n[background]\nimage = \"{}\"\n[empty]\ncontent = \"home\"\n", white.display());
-    let compositor = Compositor::start_configured("1520x952", 0, &config);
+    let compositor = Compositor::new("1520x952").config(&config).start();
     let apps = compositor.data_home().join("applications");
     fs::create_dir_all(&apps).unwrap();
     fs::write(apps.join("test.tmp"), "[Desktop Entry]\nType=Application\nName=MMMMMMM\nExec=true\n").unwrap();

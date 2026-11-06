@@ -199,7 +199,7 @@ fn clipboard_read(c: &Compositor, mime: &str) -> Vec<u8> {
 
 #[test]
 fn what_an_app_copies_is_kept_and_chosen_again() {
-    let c = Compositor::start_rotated("952x1520", 0);
+    let c = Compositor::start("952x1520");
     let mut app = App::open(&c, "test.copier");
     app.copy("first", false);
     app.serve("first kept", |_| texts(&c) == ["first"]);
@@ -217,7 +217,7 @@ fn what_an_app_copies_is_kept_and_chosen_again() {
 
 #[test]
 fn a_password_managers_secret_is_not_kept() {
-    let c = Compositor::start_rotated("952x1520", 0);
+    let c = Compositor::start("952x1520");
     let mut app = App::open(&c, "test.keepass");
     app.copy("hunter2", true);
     app.serve("the hint asked for", |s| s.asked.iter().any(|m| m == HINT));
@@ -231,7 +231,7 @@ fn a_password_managers_secret_is_not_kept() {
 
 #[test]
 fn ignored_apps_and_the_lock_keep_nothing() {
-    let c = Compositor::start_configured("1280x800", 0, "version = 1\n[clipboard]\nignore = \"org.keepassxc.*, test.ignored\"\n");
+    let c = Compositor::new("1280x800").config("version = 1\n[clipboard]\nignore = \"org.keepassxc.*, test.ignored\"\n").start();
     let mut app = App::open(&c, "test.ignored");
     app.copy("from an ignored app", false);
     app.copy("again", false);
@@ -269,7 +269,7 @@ fn ignored_apps_and_the_lock_keep_nothing() {
 
 #[test]
 fn the_text_outlives_the_app_that_copied_it() {
-    let c = Compositor::start_rotated("952x1520", 0);
+    let c = Compositor::start("952x1520");
     let mut app = App::open(&c, "test.leaving");
     app.copy("still here", false);
     app.serve("kept", |_| texts(&c) == ["still here"]);
@@ -280,7 +280,7 @@ fn the_text_outlives_the_app_that_copied_it() {
 
 #[test]
 fn the_panel_filters_as_typed_and_keeps_the_keys_from_the_app() {
-    let c = Compositor::start_rotated("952x1520", 0);
+    let c = Compositor::start("952x1520");
     let mut app = App::open(&c, "test.paster");
     for t in ["안녕 세상", "another line", "안녕하세요"] {
         app.copy(t, false);
@@ -315,7 +315,7 @@ fn the_panel_filters_as_typed_and_keeps_the_keys_from_the_app() {
 
 #[test]
 fn esc_closes_the_panel_and_clear_all_forgets() {
-    let c = Compositor::start_rotated("952x1520", 0);
+    let c = Compositor::start("952x1520");
     let mut app = App::open(&c, "test.clear");
     app.copy("one", false);
     app.serve("kept", |_| texts(&c) == ["one"]);
@@ -433,7 +433,7 @@ ignore!(
 
 #[test]
 fn a_click_on_the_strips_button_opens_the_history() {
-    let c = Compositor::start_configured("1280x800", 90, "version = 1\n");
+    let c = Compositor::new("1280x800").config("version = 1\n").start();
     c.wait_still();
     let (x, w) = wait_for("the clipboard's button drawn", || c.state().displays[0].strip_clipboard);
     assert!(x > 640 && x + w < 1280, "on the right: {x} {w}");
@@ -452,7 +452,7 @@ fn a_click_on_the_strips_button_opens_the_history() {
 
 #[test]
 fn control_centers_button_hands_over_to_the_history() {
-    let c = Compositor::start_rotated("952x1520", 0);
+    let c = Compositor::start("952x1520");
     c.action(Action::ControlCenter);
     c.cc();
     c.wait_still();
@@ -472,7 +472,7 @@ fn a_screenshot_goes_on_the_clipboard_too() {
     let home = std::env::temp_dir().join(format!("subline-clip-shot-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
-    let c = Compositor::start_with("952x1520", 0, &[], &[("HOME", &home)]);
+    let c = Compositor::new("952x1520").envs(&[("HOME", &home)]).start();
     c.send(Request::Action(subline_ipc::Action::Screenshot));
     wait_for("capture mode", || c.state().capture);
     key(&c, 28);

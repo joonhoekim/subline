@@ -188,7 +188,7 @@ fn open(compositor: &Compositor, app: &str) -> TestWindow {
 
 #[test]
 fn version_lists_the_globals_served() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let Response::Version { protocols, .. } = compositor.send(Request::Version) else { panic!() };
     let client = Client::connect(&compositor);
     let served: Vec<String> = client.globals.contents().clone_list().into_iter().map(|g| g.interface).collect();
@@ -205,7 +205,7 @@ fn version_lists_the_globals_served() {
 
 #[test]
 fn a_sandboxed_client_sees_no_privileged_globals() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let mut client = Client::connect(&compositor);
     let manager: WpSecurityContextManagerV1 = client.bind(1);
     let path = compositor.dir().join("sandbox.sock");
@@ -247,7 +247,7 @@ fn a_sandboxed_client_sees_no_privileged_globals() {
 
 #[test]
 fn windows_are_told_the_server_decorates_them() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let mut client = Client::connect(&compositor);
     let qh = client.queue.handle();
     let manager: ZxdgDecorationManagerV1 = client.bind(1);
@@ -261,7 +261,7 @@ fn windows_are_told_the_server_decorates_them() {
 
 #[test]
 fn task_bars_list_activate_and_close_windows() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let a = open(&compositor, "test.a");
     let _b = open(&compositor, "test.b");
     let mut client = Client::connect(&compositor);
@@ -286,7 +286,7 @@ fn task_bars_list_activate_and_close_windows() {
 
 #[test]
 fn idle_is_heard_after_quiet_and_ends_with_input() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let mut client = Client::connect(&compositor);
     let qh = client.queue.handle();
     let notifier: ExtIdleNotifierV1 = client.bind(2);
@@ -301,7 +301,7 @@ fn idle_is_heard_after_quiet_and_ends_with_input() {
 
 #[test]
 fn clipboard_managers_set_and_read_the_clipboard() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let mut setter = Client::connect(&compositor);
     let qh = setter.queue.handle();
     let manager: ExtDataControlManagerV1 = setter.bind(1);
@@ -336,7 +336,7 @@ fn clipboard_managers_set_and_read_the_clipboard() {
 /// middle button; a manager reads it back too.
 #[test]
 fn the_primary_selection_goes_between_apps_and_managers() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let (mut app, _surface, seat) = keyed_window(&compositor, "test.app");
     let qh = app.queue.handle();
     let primary: ZwpPrimarySelectionDeviceManagerV1 = app.bind(1);
@@ -378,7 +378,7 @@ fn the_primary_selection_goes_between_apps_and_managers() {
 fn an_inhibitor_takes_the_shortcuts_while_it_lives() {
     const SUPER: u32 = 125;
     const C: u32 = 46;
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let (mut app, surface, seat) = keyed_window(&compositor, "test.vm");
     app.until("the keyboard", |s| s.keyboard_enter.is_some());
     let press = |compositor: &Compositor| {
@@ -444,7 +444,7 @@ fn activate(client: &mut Client, token: String, surface: &wl_surface::WlSurface)
 /// keyboard.
 #[test]
 fn only_the_app_with_the_keyboard_hands_out_tokens_that_activate() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let (mut browser, page, _) = keyed_window(&compositor, "test.browser");
     wait_for("the browser focused", || (compositor.focused_app()? == "test.browser").then_some(()));
     let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
@@ -468,7 +468,7 @@ fn only_the_app_with_the_keyboard_hands_out_tokens_that_activate() {
 /// the keyboard goes to it.
 #[test]
 fn a_window_called_without_the_right_asks_for_attention() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
     wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
     let chat_id = compositor.state().focused_window.unwrap();
@@ -490,7 +490,7 @@ fn a_window_called_without_the_right_asks_for_attention() {
 /// arrows and Enter go to one on another grid and focus it.
 #[test]
 fn the_notifications_tab_goes_to_a_window_waiting_for_attention() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
     wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
     compositor.send(Request::SendToGrid(2));
@@ -522,7 +522,7 @@ fn the_notifications_tab_goes_to_a_window_waiting_for_attention() {
 /// With `attention.raise` a window called without the right comes forward all the same.
 #[test]
 fn with_attention_raise_a_window_comes_forward_anyway() {
-    let compositor = Compositor::start_configured("1280x800", 0, "version = 1\n[attention]\nraise = true\n");
+    let compositor = Compositor::new("1280x800").config("version = 1\n[attention]\nraise = true\n").start();
     let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
     wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
     let (_browser, _page, _) = keyed_window(&compositor, "test.browser");
@@ -536,7 +536,7 @@ fn with_attention_raise_a_window_comes_forward_anyway() {
 /// With `attention.swipe` a row swiped sideways leaves the list; the window stays where it is.
 #[test]
 fn with_attention_swipe_a_row_swiped_away_leaves() {
-    let compositor = Compositor::start_configured("1280x800", 0, "version = 1\n[attention]\nswipe = true\n");
+    let compositor = Compositor::new("1280x800").config("version = 1\n[attention]\nswipe = true\n").start();
     let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
     wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
     let (_browser, _page, _) = keyed_window(&compositor, "test.browser");
@@ -558,13 +558,7 @@ fn with_attention_swipe_a_row_swiped_away_leaves() {
 #[test]
 fn with_find_by_pid_a_notification_goes_to_its_senders_window() {
     let bus = common::Bus::start();
-    let compositor = Compositor::launch(
-        "1280x800",
-        0,
-        &["--notifications"],
-        &[("DBUS_SESSION_BUS_ADDRESS", std::path::Path::new(&bus.address))],
-        Some("version = 1\n[notifications]\nfind_by_pid = true\n"),
-    );
+    let compositor = Compositor::new("1280x800").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", std::path::Path::new(&bus.address))]).config("version = 1\n[notifications]\nfind_by_pid = true\n").start();
     let (_sender, _surface, _) = keyed_window(&compositor, "test.sender");
     wait_for("the sender focused", || (compositor.focused_app()? == "test.sender").then_some(()));
     compositor.action(subline_ipc::Action::Home);
@@ -609,7 +603,7 @@ fn tap_home_app(compositor: &Compositor, id: &str) {
 /// at all. With `launch.raise` off no token is handed over.
 #[test]
 fn opening_a_running_app_brings_its_window_forward() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let apps = compositor.data_home().join("applications");
     std::fs::create_dir_all(&apps).unwrap();
     let env = compositor.dir().join("env");
@@ -640,7 +634,7 @@ fn opening_a_running_app_brings_its_window_forward() {
 
 #[test]
 fn a_locked_pointer_stays_and_its_window_hears_the_motion() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let mut client = Client::connect(&compositor);
     let qh = client.queue.handle();
     let seat: wl_seat::WlSeat = client.bind(5);

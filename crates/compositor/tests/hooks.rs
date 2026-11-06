@@ -10,7 +10,7 @@ use subline_ipc::{Action, Event, FeedbackKind, Request, Response, Socket, View};
 
 #[test]
 fn a_sensor_reading_turns_the_panel() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let transform = || compositor.outputs().outputs[0].transform.clone();
     compositor.send(Request::Sensor("left-up".into()));
     assert_eq!(transform(), "90");
@@ -48,7 +48,7 @@ fn idle_counts_from_the_last_input() {
 
 #[test]
 fn a_stage_passed_under_the_finger_is_told_as_a_haptic_tick() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let mut events = Socket::connect_to(&compositor.ipc).unwrap();
     assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
     compositor.replay("edge-bottom-45mm.jsonl");
@@ -67,7 +67,7 @@ fn home_lists_its_icons_where_a_tap_opens_them() {
     let marker = data.join("launched");
     let entry = format!("[Desktop Entry]\nType=Application\nName=AAA Hooks\nExec=touch {}\n", marker.display());
     fs::write(data.join("applications/test.hooks.desktop"), entry).unwrap();
-    let compositor = Compositor::start_with("952x1520", 0, &[], &[("XDG_DATA_HOME", &data)]);
+    let compositor = Compositor::new("952x1520").envs(&[("XDG_DATA_HOME", &data)]).start();
     wait_for("home", || (compositor.state().view == View::Home).then_some(()));
     compositor.wait_still();
     let apps = match compositor.send(Request::HomeApps) {

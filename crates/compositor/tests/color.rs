@@ -26,7 +26,7 @@ fn diagonal(m: [i32; 9]) -> [i32; 3] {
 
 #[test]
 fn night_light_fades_in_and_out() {
-    let c = Compositor::start_configured("800x600", 0, "version = 1\n[night]\nenabled = true\ntemperature = 3000\n");
+    let c = Compositor::new("800x600").config("version = 1\n[night]\nenabled = true\ntemperature = 3000\n").start();
     let s = color(&c);
     assert!(s.night && !s.fading, "on from the start, at once: {s:?}");
     assert_eq!(diagonal(s.matrix), night_gains(3000.0));
@@ -51,7 +51,7 @@ fn night_light_fades_in_and_out() {
 #[test]
 fn night_light_keeps_its_times() {
     // The tests' clock stands at 09:41 UTC.
-    let c = Compositor::start_configured("800x600", 0, "version = 1\n[night]\nenabled = true\nschedule = \"times\"\n[color]\nfade = 0\n");
+    let c = Compositor::new("800x600").config("version = 1\n[night]\nenabled = true\nschedule = \"times\"\n[color]\nfade = 0\n").start();
     assert!(!color(&c).night, "20:00 to 07:00 by default");
     assert_eq!(color(&c).matrix, IDENTITY);
     c.configure("version = 1\n[night]\nenabled = true\nschedule = \"times\"\nfrom = \"09:00\"\nto = \"10:00\"\n[color]\nfade = 0\n");
@@ -64,7 +64,7 @@ fn night_light_keeps_its_times() {
 
 #[test]
 fn grayscale_and_invert_go_with_night_light() {
-    let c = Compositor::start_configured("800x600", 0, "version = 1\n[night]\nenabled = true\ntemperature = 3500\n[color]\ngrayscale = true\ninvert = true\nfade = 0\n");
+    let c = Compositor::new("800x600").config("version = 1\n[night]\nenabled = true\ntemperature = 3500\n[color]\ngrayscale = true\ninvert = true\nfade = 0\n").start();
     let s = color(&c);
     let gains = subline_color::temperature(3500.0);
     let luma = [0.2126, 0.7152, 0.0722];
@@ -80,7 +80,7 @@ fn grayscale_and_invert_go_with_night_light() {
 
 #[test]
 fn the_night_light_tile_turns_it_on_and_off() {
-    let c = Compositor::start_configured("952x1520", 0, "version = 1\n[color]\nfade = 0\n");
+    let c = Compositor::new("952x1520").config("version = 1\n[color]\nfade = 0\n").start();
     c.action(subline_ipc::Action::ControlCenter);
     c.wait_still();
     c.cc_tap("tile:night_light");
@@ -109,7 +109,7 @@ fn automatic_brightness_follows_the_light_and_keeps_the_owners_change() {
     let dir = std::env::temp_dir().join(format!("subline-light-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let machine = with_backlight(&dir);
-    let c = Compositor::start_custom("800x600", 0, &[], &[("SUBLINE_SYSINFO_ROOT", &machine)], Some("version = 1\n[display]\nauto_brightness = true\n"));
+    let c = Compositor::new("800x600").envs(&[("SUBLINE_SYSINFO_ROOT", &machine)]).config("version = 1\n[display]\nauto_brightness = true\n").start();
     assert_eq!(c.state().brightness, Some(500));
     let auto = c.state().auto_brightness.expect("on");
     assert_eq!((auto.lux, auto.target), (None, None), "nothing heard yet");
@@ -141,7 +141,7 @@ fn automatic_brightness_follows_the_light_and_keeps_the_owners_change() {
 
 #[test]
 fn gamma_control_fails_without_a_lut() {
-    let c = Compositor::start_rotated("800x600", 0);
+    let c = Compositor::start("800x600");
     let mut gamma = Gamma::connect(&c.wayland);
     let name = c.outputs().outputs[0].name.clone();
     assert_eq!(gamma.take(&name), None, "headless displays have no gamma LUT");
@@ -156,7 +156,7 @@ fn changed(a: &common::Shot, b: &common::Shot, at: (usize, usize), r: usize) -> 
 
 #[test]
 fn the_cursor_is_as_big_as_its_knob() {
-    let c = Compositor::start_rotated("800x600", 0);
+    let c = Compositor::start("800x600");
     let bare = c.screenshot();
     c.pointer_by(-1000.0, -1000.0);
     c.pointer_by(300.0, 300.0);
@@ -172,7 +172,7 @@ fn the_cursor_is_as_big_as_its_knob() {
 
 #[test]
 fn the_shells_text_grows_with_its_knob() {
-    let c = Compositor::start_rotated("952x1520", 0);
+    let c = Compositor::start("952x1520");
     c.action(subline_ipc::Action::ControlCenter);
     c.wait_still();
     let before = c.screenshot();

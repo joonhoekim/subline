@@ -45,7 +45,7 @@ fn every_surface_at_every_text_size() {
             let at = |what: &str| format!("{display}-{name}-{what}");
             let config = format!("version = 1\n[appearance]\ntext_scale = {scale}\n[empty]\ncontent = \"home\"\n");
             let bus = Bus::start();
-            let c = Compositor::start_custom(size, 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))], Some(&config));
+            let c = Compositor::new(size).args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).config(&config).start();
             wait_for("home", || (c.state().view == subline_ipc::View::Home).then_some(()));
             keep(&c, &dir, &at("home"));
             wait_for("notification server", || notify(&bus, "Files", "Download finished with a long title that goes on", "report-of-the-quarter-with-a-long-name.pdf was saved to Downloads, and this body is long enough to wrap", "['default', 'Open', 'show', 'Show in folder']"));

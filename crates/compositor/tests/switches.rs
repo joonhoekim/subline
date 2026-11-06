@@ -46,7 +46,7 @@ fn a_closed_lid_turns_the_panel_off_while_another_display_shows() {
 
 #[test]
 fn tablet_mode_counts_as_no_keyboard() {
-    let compositor = Compositor::start_configured_with("1520x952", 0, &["--physical-keyboard"], "version = 1\n");
+    let compositor = Compositor::new("1520x952").args(&["--physical-keyboard"]).config("version = 1\n").start();
     compositor.wait_still();
     assert_eq!(compositor.state().empty.as_deref(), Some("none"));
     compositor.send(Request::Switch { switch: SwitchKind::TabletMode, on: true });

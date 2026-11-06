@@ -51,7 +51,7 @@ fn tap_rect(c: &Compositor, [x, y, w, h]: [i32; 4]) {
 
 #[test]
 fn a_click_copies_the_colour_under_the_magnifier_as_hex() {
-    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    let c = Compositor::start("1280x800");
     let _w = open(&c, "test.picker", 0xff3366cc);
     c.pointer_to((0.5, 0.5));
     let told = c.state().notification_list.len();
@@ -88,7 +88,7 @@ fn a_click_copies_the_colour_under_the_magnifier_as_hex() {
 
 #[test]
 fn the_keys_move_a_pixel_and_the_format_is_the_settings() {
-    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    let c = Compositor::start("1280x800");
     let _w = open(&c, "test.picker", 0xff3366cc);
     c.configure("version = 1\n[picker]\nformat = \"hsl\"\n");
     c.pointer_to((0.5, 0.5));
@@ -114,7 +114,7 @@ fn the_keys_move_a_pixel_and_the_format_is_the_settings() {
 
 #[test]
 fn shown_each_format_has_its_copy_button() {
-    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    let c = Compositor::start("1280x800");
     let _w = open(&c, "test.picker", 0xff3366cc);
     c.configure("version = 1\n[picker]\nresult = \"show\"\n");
     c.action(Action::PickColor);
@@ -139,7 +139,7 @@ fn shown_each_format_has_its_copy_button() {
 
 #[test]
 fn from_control_center_once_it_is_away() {
-    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    let c = Compositor::start("1280x800");
     let _w = open(&c, "test.picker", 0xff3366cc);
     c.action(Action::ControlCenter);
     c.cc();
@@ -153,7 +153,7 @@ fn from_control_center_once_it_is_away() {
 
 #[test]
 fn asked_through_ipc_it_answers_and_copies_nothing() {
-    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    let c = Compositor::start("1280x800");
     let _w = open(&c, "test.picker", 0xff3366cc);
     let ipc = c.ipc.clone();
     let asked = std::thread::spawn(move || Socket::connect_to(&ipc).unwrap().send_within(&Request::PickColor, None).unwrap().unwrap());
@@ -172,7 +172,7 @@ fn asked_through_ipc_it_answers_and_copies_nothing() {
 
 #[test]
 fn its_keys_never_reach_the_app() {
-    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    let c = Compositor::start("1280x800");
     let w = TestWindow::open_typing(&c.wayland, "test.typing", 0xff3366cc);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
     c.wait_still();

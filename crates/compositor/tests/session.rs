@@ -36,7 +36,7 @@ fn a_session_saved_as_ribbons_comes_back_into_the_cells() {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     }
     fs::write(dir.join("subline/config.toml"), "version = 1\n[workspaces]\nmode = \"dynamic\"\n").unwrap();
-    let compositor = Compositor::start_with("952x1520", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+    let compositor = Compositor::new("952x1520").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
 
     let mut windows = Vec::new();
     for app in ["c", "a", "b"] {
@@ -87,7 +87,7 @@ fn grids_their_displays_and_what_those_showed_come_back() {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     }
     fs::write(dir.join("subline/config.toml"), "version = 1\n[workspaces]\nstart = \"last\"\n").unwrap();
-    let compositor = Compositor::start_with("1520x952,1280x720", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+    let compositor = Compositor::new("1520x952,1280x720").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
 
     let mut windows = Vec::new();
     for app in ["b", "a"] {
@@ -110,7 +110,7 @@ fn the_apps_closing_on_a_shutdown_do_not_empty_the_saved_session() {
     let dir = std::env::temp_dir().join(format!("subline-session-shutdown-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
-    let compositor = Compositor::start_with("952x1520", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+    let compositor = Compositor::new("952x1520").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
     let saved = |app: &str| fs::read_to_string(dir.join("subline/session.json")).unwrap_or_default().contains(&format!("\"app_id\": \"{app}\""));
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xff303030);
     let b = TestWindow::open(&compositor.wayland, "test.b", 0xff303030);
@@ -152,7 +152,7 @@ fn a_window_asking_to_be_maximized_comes_back_to_its_cell_on_the_other_display()
     for app in ["code", "web", "files"] {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     }
-    let compositor = Compositor::start_with("1920x1080,1920x1080", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+    let compositor = Compositor::new("1920x1080,1920x1080").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
 
     let mut windows = Vec::new();
     for app in ["code", "files", "web"] {
@@ -187,7 +187,7 @@ fn an_editors_windows_go_back_to_their_folders_cells() {
     let text = format!(r#"{{"grids":[{{"active":4,"workspaces":[{}],"display":"subline|headless|0","size":[3,3]}}],"widths":{{}},"grid":[3,3]}}"#, cells.join(","));
     fs::write(dir.join("subline/session.json"), text).unwrap();
     fs::write(dir.join("applications/test.code.desktop"), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
-    let compositor = Compositor::start_with("1920x1080", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+    let compositor = Compositor::new("1920x1080").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
 
     let mut windows = Vec::new();
     for _ in folders {

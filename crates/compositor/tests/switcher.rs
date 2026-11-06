@@ -40,7 +40,7 @@ fn strip(compositor: &Compositor) -> Option<(Vec<String>, usize)> {
 
 #[test]
 fn alt_tab_goes_back_through_the_windows_by_when_they_were_used() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", 0xffcc3333);
     let _b = open(&compositor, "test.b", 0xff33cc33);
     let c = open(&compositor, "test.c", 0xff3333cc);
@@ -91,7 +91,7 @@ fn alt_tab_goes_back_through_the_windows_by_when_they_were_used() {
 
 #[test]
 fn the_strip_comes_and_fades_and_its_highlight_slides() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", 0xffcc3333);
     let _b = open(&compositor, "test.b", 0xff33cc33);
     let c = open(&compositor, "test.c", 0xff3333cc);

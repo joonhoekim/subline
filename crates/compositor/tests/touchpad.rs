@@ -40,7 +40,7 @@ fn pinch(compositor: &Compositor, fingers: u32, to: f64) {
 /// the next cell, and a slow short swipe only peeks.
 #[test]
 fn three_fingers_on_the_touchpad_move_between_cells() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", 0xffcc3333);
     compositor.send(Request::Workspace(6));
     let _b = open(&compositor, "test.b", 0xff3333cc);
@@ -66,7 +66,7 @@ fn three_fingers_on_the_touchpad_move_between_cells() {
 /// Four fingers gathering open the overview and spreading close it, as on the screen.
 #[test]
 fn four_fingers_pinching_on_the_touchpad_zoom_the_overview() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", 0xffcc3333);
     compositor.wait_still();
     pinch(&compositor, 4, 0.5);
@@ -80,7 +80,7 @@ fn four_fingers_pinching_on_the_touchpad_zoom_the_overview() {
 /// reach it.
 #[test]
 fn two_finger_pinches_and_holds_go_to_the_app() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let a = open(&compositor, "test.a", 0xffcc3333);
     compositor.wait_still();
     compositor.pointer_by(760.0, 476.0);

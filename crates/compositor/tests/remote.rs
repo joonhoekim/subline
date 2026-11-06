@@ -16,7 +16,7 @@ fn pointer(c: &Compositor) -> ([f64; 2], Option<String>) {
 
 #[test]
 fn a_remote_pointer_moves_and_clicks_as_a_mouse() {
-    let c = Compositor::start_rotated("1280x800", 0);
+    let c = Compositor::start("1280x800");
     let w = TestWindow::open(&c.wayland, "test.remote", 0xff3366cc);
     wait_for("the window", || (c.focused_app()? == "test.remote").then_some(()));
     wait_for("its first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
@@ -34,7 +34,7 @@ fn a_remote_pointer_moves_and_clicks_as_a_mouse() {
 
 #[test]
 fn on_the_display_it_was_made_for_or_across_them() {
-    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    let c = Compositor::start("1280x800");
     c.send(Request::OutputAdd { size: [1000, 600], scale: None });
     let second = wait_for("two displays", || c.outputs().outputs.get(1).map(|o| o.name.clone()));
     let mut on_second = Remote::connect(&c.wayland, Some(1));
@@ -53,7 +53,7 @@ const A: u32 = 30;
 
 #[test]
 fn its_keys_are_shortcuts_and_reach_the_app() {
-    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    let c = Compositor::start("1280x800");
     let w = TestWindow::open_typing(&c.wayland, "test.typing", 0xff3366cc);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
     c.wait_still();

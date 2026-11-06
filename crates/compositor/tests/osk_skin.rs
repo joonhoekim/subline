@@ -20,7 +20,7 @@ const MINT_KEY: [u8; 3] = [0x2a, 0x3b, 0x36];
 
 #[test]
 fn a_skin_colours_the_keys_for_its_look_and_lets_go_when_broken() {
-    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n");
+    let compositor = Compositor::new("952x1520").config("version = 1\n").start();
     let skins = compositor.dir().join("subline/osk-skin");
     std::fs::create_dir_all(&skins).unwrap();
     let mint = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/osk-skins/mint.toml")).unwrap();

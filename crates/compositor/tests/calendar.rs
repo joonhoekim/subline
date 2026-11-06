@@ -73,7 +73,7 @@ const SAMPLE: usize = 10;
 
 #[test]
 fn the_month_shows_today_its_events_and_slides() {
-    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    let c = Compositor::start("952x1520");
     calendar::sample(&c.dir().join("data"));
     open(&c);
     events(&c, SAMPLE);
@@ -113,7 +113,7 @@ fn the_month_shows_today_its_events_and_slides() {
 
 #[test]
 fn files_that_change_are_read_again_while_in_sight() {
-    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    let c = Compositor::start("952x1520");
     let root = c.dir().join("data/calendars");
     calendar::sample(&c.dir().join("data"));
     open(&c);
@@ -133,7 +133,7 @@ fn files_that_change_are_read_again_while_in_sight() {
 
 #[test]
 fn without_calendars_the_month_is_still_there() {
-    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    let c = Compositor::start("952x1520");
     open(&c);
     shown(&c, "2026-10", "2026-10-13");
     assert_eq!(c.state().calendar_events, 0);
@@ -151,7 +151,7 @@ fn pictures() {
     let out = Path::new(&out);
     std::fs::create_dir_all(out).unwrap();
     for lang in ["ko", "en"] {
-        let c = Compositor::start_custom("952x1520", 0, &[], &[("LANGUAGE", Path::new(lang))], None);
+        let c = Compositor::new("952x1520").envs(&[("LANGUAGE", Path::new(lang))]).start();
         calendar::sample(&c.dir().join("data"));
         open(&c);
         events(&c, SAMPLE);

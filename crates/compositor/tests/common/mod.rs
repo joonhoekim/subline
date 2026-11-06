@@ -69,7 +69,7 @@ fn with_base(config: &str) -> String {
 /// A `subline --headless` process with its own XDG_RUNTIME_DIR. Nothing of the machine comes
 /// into what it draws but its icon themes: its clock stays at CLOCK, it reads a /sys and /proc
 /// that never change, and home lists 34 apps without icons (two on the last row, as there were
-/// here). Touch is rotated the way the traces in traces/ were held: landscape, bottom port up.
+/// here).
 /// With SUBLINE_TEST_GPU set it draws on the GPU's render node where there is one.
 pub struct Compositor {
     child: Child,
@@ -78,48 +78,95 @@ pub struct Compositor {
     pub ipc: PathBuf,
 }
 
-impl Compositor {
-    pub fn start(size: &str) -> Self {
-        Self::start_rotated(size, 90)
+/// What keeps a subline started in `dir` off this machine: its own runtime, state and config
+/// directories, a clock that stays at CLOCK, a /sys and /proc of `dir/machine`, and none of the
+/// machine's sound, radios or recorder.
+pub fn isolated(dir: &Path) -> Vec<(&'static str, std::ffi::OsString)> {
+    let dir = dir.as_os_str();
+    let under = |sub: &str| Path::new(dir).join(sub).into_os_string();
+    vec![
+        ("XDG_STATE_HOME", dir.into()),
+        ("XDG_RUNTIME_DIR", dir.into()),
+        ("XDG_CONFIG_HOME", dir.into()),
+        ("GSETTINGS_BACKEND", "memory".into()),
+        ("SUBLINE_CLOCK", CLOCK.into()),
+        ("TZ", "UTC".into()),
+        ("LANGUAGE", "ko".into()),
+        ("SUBLINE_SYSINFO_ROOT", under("machine")),
+        ("SUBLINE_RECORDER", "".into()),
+        ("SUBLINE_WPCTL", "false".into()),
+        ("SUBLINE_PW_DUMP", "false".into()),
+        ("SUBLINE_RFKILL", under("rfkill")),
+    ]
+}
+
+/// The Wayland and IPC sockets a subline made in `dir`, once both are there.
+pub fn sockets(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let names: Vec<_> = fs::read_dir(dir).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
+    let find = |pred: &dyn Fn(&str) -> bool| names.iter().find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(pred)).cloned();
+    Some((find(&|n| n.starts_with("wayland-") && !n.ends_with(".lock"))?, find(&|n| n.starts_with("subline.") && n.ends_with(".sock"))?))
+}
+
+/// How a test's compositor starts: `Compositor::new(size)`, what differs, then `start()` (or
+/// `gpu()`, on the render node).
+pub struct Start<'a> {
+    size: &'a str,
+    rotation: u32,
+    args: Vec<&'a str>,
+    envs: Vec<(&'a str, &'a Path)>,
+    config: Option<&'a str>,
+}
+
+impl<'a> Start<'a> {
+    /// How the touchscreen is held, as the traces to be replayed were (see each trace's note).
+    pub fn rotation(mut self, rotation: u32) -> Self {
+        self.rotation = rotation;
+        self
     }
 
-    /// `rotation` is how the traces to be replayed were held (see each trace's note).
-    pub fn start_rotated(size: &str, rotation: u32) -> Self {
-        Self::start_with(size, rotation, &[], &[])
+    pub fn args(mut self, args: &[&'a str]) -> Self {
+        self.args.extend_from_slice(args);
+        self
     }
 
-    pub fn start_with(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)]) -> Self {
-        Self::launch(size, rotation, args, envs, None)
+    pub fn envs(mut self, envs: &[(&'a str, &'a Path)]) -> Self {
+        self.envs.extend_from_slice(envs);
+        self
+    }
+
+    /// The settings file it starts with.
+    pub fn config(mut self, config: &'a str) -> Self {
+        self.config = Some(config);
+        self
+    }
+
+    pub fn start(self) -> Compositor {
+        Compositor::launch(self.size, self.rotation, &self.args, &self.envs, self.config)
     }
 
     /// Drawn on the GPU's render node (`--gpu`); None where there is none.
-    pub fn start_gpu(size: &str, args: &[&str], config: Option<&str>) -> Option<Self> {
+    pub fn gpu(mut self) -> Option<Compositor> {
         let Some(_) = dmabuf::render_node() else {
             eprintln!("no render node: skipped");
             return None;
         };
-        let args: Vec<&str> = std::iter::once("--gpu").chain(args.iter().copied()).collect();
-        Some(Self::launch(size, 0, &args, &[], config))
+        self.args.insert(0, "--gpu");
+        Some(self.start())
+    }
+}
+
+impl Compositor {
+    pub fn new(size: &str) -> Start<'_> {
+        Start { size, rotation: 0, args: Vec::new(), envs: Vec::new(), config: None }
+    }
+
+    pub fn start(size: &str) -> Self {
+        Self::new(size).start()
     }
 
     /// Whether this suite runs on the GPU (SUBLINE_TEST_GPU, and a render node is there).
     pub fn on_gpu() -> bool {
         std::env::var_os("SUBLINE_TEST_GPU").is_some() && dmabuf::render_node().is_some()
-    }
-
-    /// Starts with `config` as the settings file.
-    pub fn start_configured(size: &str, rotation: u32, config: &str) -> Self {
-        Self::launch(size, rotation, &[], &[], Some(config))
-    }
-
-    /// Starts with `config` as the settings file and `args` on the command line.
-    pub fn start_configured_with(size: &str, rotation: u32, args: &[&str], config: &str) -> Self {
-        Self::launch(size, rotation, args, &[], Some(config))
-    }
-
-    /// Starts with `args`, `envs` and, if given, `config` as the settings file.
-    pub fn start_custom(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {
-        Self::launch(size, rotation, args, envs, config)
     }
 
     /// Its `XDG_DATA_HOME`.
@@ -159,7 +206,7 @@ impl Compositor {
         wait_for("the long press", || (self.state().long_presses_waiting == 0).then_some(()));
     }
 
-    pub fn launch(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {
+    fn launch(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
             "subline-test-{}-{}",
@@ -214,21 +261,9 @@ impl Compositor {
             .args(gpu.then_some("--gpu"))
             .arg(format!("--touch-rotation={rotation}"))
             .args(args)
-            .env("XDG_STATE_HOME", &dir)
-            .env("XDG_RUNTIME_DIR", &dir)
-            .env("XDG_CONFIG_HOME", &dir)
-            .env("GSETTINGS_BACKEND", "memory")
-            .env("SUBLINE_CLOCK", CLOCK)
-            .env("TZ", "UTC")
-            .env("LANGUAGE", "ko")
-            .env("SUBLINE_SYSINFO_ROOT", dir.join("machine"))
+            .envs(isolated(&dir))
             .env("XDG_DATA_HOME", &data)
             .env("XDG_DATA_DIRS", &data_dirs)
-            // Nothing a test does reaches this machine's sound, radios or recorder.
-            .env("SUBLINE_RECORDER", "")
-            .env("SUBLINE_WPCTL", "false")
-            .env("SUBLINE_PW_DUMP", "false")
-            .env("SUBLINE_RFKILL", dir.join("rfkill"))
             .envs(envs.iter().copied())
             .env_remove("WAYLAND_DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)
@@ -237,16 +272,7 @@ impl Compositor {
             .spawn()
             .unwrap();
         let mut compositor = Self { child, dir, wayland: PathBuf::new(), ipc: PathBuf::new() };
-        let (wayland, ipc) = wait_for("sockets", || {
-            let names: Vec<_> = fs::read_dir(&compositor.dir).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
-            let find = |pred: &dyn Fn(&str) -> bool| {
-                names.iter().find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(pred)).cloned()
-            };
-            Some((
-                find(&|n| n.starts_with("wayland-") && !n.ends_with(".lock"))?,
-                find(&|n| n.starts_with("subline.") && n.ends_with(".sock"))?,
-            ))
-        });
+        let (wayland, ipc) = wait_for("sockets", || sockets(&compositor.dir));
         compositor.wayland = wayland;
         compositor.ipc = ipc;
         compositor

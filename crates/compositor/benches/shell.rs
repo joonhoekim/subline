@@ -71,7 +71,7 @@ impl Setup {
         }
         // The child keeps the mask of the thread that starts it.
         let all_cpus = self.cpus.as_ref().map(|cpus| set_affinity(cpus));
-        let c = Compositor::start_custom(size, 0, &all, &envs, config);
+        let c = Compositor::new(size).args(&all).envs(&envs).config(config.unwrap_or("version = 1\n")).start();
         if let Some(Some(before)) = all_cpus {
             set_affinity(&before);
         }

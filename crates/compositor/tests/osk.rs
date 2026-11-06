@@ -27,7 +27,7 @@ fn near(a: [u8; 3], b: [u8; 3]) -> bool {
 }
 
 fn typing_compositor() -> (Compositor, TestWindow) {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -36,7 +36,7 @@ fn typing_compositor() -> (Compositor, TestWindow) {
 
 #[test]
 fn typing_hangul_on_the_osk() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
@@ -60,7 +60,7 @@ fn typing_hangul_on_the_osk() {
 
 #[test]
 fn right_edge_swipe_calls_the_keyboard_and_taps_stay_with_the_app() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let w = TestWindow::open(&compositor.wayland, "test.plain", 0xff202020);
     wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
@@ -91,7 +91,7 @@ fn right_pull(from: f64, xs: &[f64]) -> Vec<(u64, u32, &'static str, (f64, f64))
 
 #[test]
 fn the_right_edge_pulls_the_keyboard_in_with_the_finger_and_a_flick_carries_it() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let w = TestWindow::open(&compositor.wayland, "test.plain", 0xff202020);
     wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
@@ -163,7 +163,7 @@ fn modifiers_arrows_and_numbers_are_on_the_keyboard() {
     const CTRL_KEY: u32 = 29;
     const C: u32 = 46;
     const LEFT: u32 = 105;
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -193,7 +193,7 @@ fn modifiers_arrows_and_numbers_are_on_the_keyboard() {
 
 #[test]
 fn a_character_is_the_key_under_the_lift() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -207,7 +207,7 @@ fn a_character_is_the_key_under_the_lift() {
 fn held_shift_selects_with_arrows_and_a_swipe_right_puts_the_keyboard_away() {
     const SHIFT_KEY: u32 = 42;
     const LEFT: u32 = 105;
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -249,7 +249,7 @@ fn held_shift_selects_with_arrows_and_a_swipe_right_puts_the_keyboard_away() {
 fn landscape_right_edge_calls_recorded_on_the_device() {
     // Five calls recorded raw (2026-10-08); the nested session missed most of them because
     // GNOME holds touches at that edge, so they are checked here without it.
-    let compositor = Compositor::start_rotated("1520x952", 90);
+    let compositor = Compositor::new("1520x952").rotation(90).start();
     compositor.replay("edge-right-landscape.jsonl");
     assert!(compositor.state().osk, "five toggles leave the keyboard up");
 }
@@ -336,7 +336,7 @@ const SEARCH: (f64, f64) = (476.0 / 952.0, 176.0 / 1520.0);
 
 #[test]
 fn shown_manually_the_keyboard_comes_only_when_called() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     compositor.tap(SEARCH);
     assert!(compositor.state().osk, "home's search brings the keyboard up by default");
     compositor.tap((0.5, 0.5));
@@ -367,7 +367,7 @@ fn control_center(compositor: &Compositor) {
 
 #[test]
 fn the_keyboard_tile_brings_the_keyboard_up_and_down() {
-    let compositor = Compositor::start_with("952x1520", 0, &["--physical-keyboard"], &[]);
+    let compositor = Compositor::new("952x1520").args(&["--physical-keyboard"]).start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
     compositor.wait_still();
@@ -396,7 +396,7 @@ fn the_keyboard_tile_brings_the_keyboard_up_and_down() {
 
 #[test]
 fn the_keyboard_tiles_detail_chooses_when_it_comes_by_itself() {
-    let compositor = Compositor::start_with("952x1520", 0, &["--physical-keyboard"], &[]);
+    let compositor = Compositor::new("952x1520").args(&["--physical-keyboard"]).start();
     control_center(&compositor);
     compositor.cc_hold("tile:keyboard");
     wait_for("its detail", || (compositor.cc().detail.as_deref() == Some("keyboard")).then_some(()));
@@ -421,7 +421,7 @@ const ESC: u32 = 1;
 /// A typing window in the grid's middle cell, zoomed out to the whole grid, with the keyboard
 /// called up by hand so its Esc can be pressed there.
 fn in_the_whole_grid(config: &str) -> (Compositor, TestWindow) {
-    let compositor = Compositor::start_configured("952x1520", 0, config);
+    let compositor = Compositor::new("952x1520").config(config).start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.action(Action::Overview);
@@ -457,7 +457,7 @@ fn esc_steps_out_of_the_overview_when_set() {
 
 #[test]
 fn esc_leaves_the_fitted_overview_at_once() {
-    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[overview]\nesc = true\nfit = true\n");
+    let compositor = Compositor::new("952x1520").config("version = 1\n[overview]\nesc = true\nfit = true\n").start();
     let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.action(Action::Overview);
@@ -507,7 +507,7 @@ fn keep(compositor: &Compositor, name: &str) {
 
 /// A typing window under a keyboard set to its Latin letters, with `config` read.
 fn latin(config: &str) -> (Compositor, TestWindow) {
-    let compositor = Compositor::start_configured("952x1520", 0, config);
+    let compositor = Compositor::new("952x1520").config(config).start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -580,7 +580,7 @@ fn a_shape_of_ones_own_takes_the_latin_keys_and_a_broken_one_leaves_the_built_in
 
 #[test]
 fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
-    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[keyboard]\nadjust = \"pan\"\n");
+    let compositor = Compositor::new("952x1520").config("version = 1\n[keyboard]\nadjust = \"pan\"\n").start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -617,7 +617,7 @@ fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
 
 #[test]
 fn a_mouse_types_on_the_keyboard_heard_but_not_felt() {
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start("952x1520");
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
@@ -670,7 +670,7 @@ fn windows_make_room_for_the_keyboard_by_resizing() {
 
 #[test]
 fn panning_for_an_app_that_tells_no_cursor_brings_up_where_it_was_pressed() {
-    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[keyboard]\nadjust = \"pan\"\nshow = \"manual\"\n");
+    let compositor = Compositor::new("952x1520").config("version = 1\n[keyboard]\nadjust = \"pan\"\nshow = \"manual\"\n").start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
     compositor.wait_still();

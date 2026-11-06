@@ -43,7 +43,7 @@ fn enter_overview(compositor: &Compositor) {
 
 #[test]
 fn overview_taps_and_pans() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _windows = three_cells(&compositor);
     compositor.action(Action::FocusColumnLeft);
     compositor.wait_still();
@@ -77,7 +77,7 @@ fn dock_tile(n: usize) -> (f64, f64) {
 
 #[test]
 fn dock_tiles_focus_their_app() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _windows = three_cells(&compositor);
 
     enter_overview(&compositor);
@@ -106,7 +106,7 @@ fn dock_tiles_focus_their_app() {
 
 #[test]
 fn swiping_the_dock_down_puts_it_away() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _windows = three_columns(&compositor);
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
@@ -124,7 +124,7 @@ fn apps(compositor: &Compositor) -> Vec<String> {
 
 #[test]
 fn a_tiles_label_lies_over_its_top_and_its_button_closes_it() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\ngap = 0\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\ngap = 0\n").start();
     let windows = three_cells(&compositor);
     enter_overview(&compositor);
     // c's tile is 760x460 at the center, from y 254: its label row the tile's top 36 px, the
@@ -145,7 +145,7 @@ fn a_tiles_label_lies_over_its_top_and_its_button_closes_it() {
 
 #[test]
 fn labels_at_the_bottom_lie_over_the_tiles_bottom_and_close_from_there() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nlabels_at = \"bottom\"\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nlabels_at = \"bottom\"\n").start();
     let windows = three_cells(&compositor);
     enter_overview(&compositor);
     // c's tile is 760x460 at the center, from y 254 to 714: its label row the bottom 36 px.
@@ -161,7 +161,7 @@ fn labels_at_the_bottom_lie_over_the_tiles_bottom_and_close_from_there() {
 
 #[test]
 fn the_label_size_scales_the_row_and_its_button() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nlabel_size = 1.5\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nlabel_size = 1.5\n").start();
     let windows = three_cells(&compositor);
     enter_overview(&compositor);
     // c's tile is 760x460 at the center, from x 380 and y 254: its row 54 px, the button 36 px
@@ -176,7 +176,7 @@ fn the_label_size_scales_the_row_and_its_button() {
 
 #[test]
 fn the_list_and_the_tiles_labels_can_be_turned_off() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nlist = true\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nlist = true\n").start();
     let windows = three_cells(&compositor);
     enter_overview(&compositor);
     // The list's rows lie over b's tile; c's label row, its X at 1122, over c's top.
@@ -203,7 +203,7 @@ fn the_list_and_the_tiles_labels_can_be_turned_off() {
 
 #[test]
 fn holding_a_cells_close_button_closes_its_windows() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nlist = true\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nlist = true\n").start();
     let windows = three_columns(&compositor);
     compositor.send(Request::Workspace(6));
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
@@ -235,7 +235,7 @@ fn holding_a_cells_close_button_closes_its_windows() {
 
 #[test]
 fn vertical_drags_move_between_cells_from_tiles_too() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let windows = three_cells(&compositor);
     let start = compositor.active_cell();
     enter_overview(&compositor);
@@ -261,7 +261,7 @@ fn vertical_drags_move_between_cells_from_tiles_too() {
 #[test]
 fn a_cell_swipe_shows_no_close_button_to_press() {
     // The traces were held with the bottom port up: screen (x, y) is native (y, 1 - x).
-    let compositor = Compositor::start_rotated("1520x952", 90);
+    let compositor = Compositor::new("1520x952").rotation(90).start();
     let windows = three_columns(&compositor);
     let start = compositor.active_cell();
     compositor.send(Request::Workspace(start + 4));
@@ -283,7 +283,7 @@ fn a_cell_swipe_shows_no_close_button_to_press() {
 
 #[test]
 fn four_fingers_up_zoom_out_to_the_overview_and_down_back() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let w = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
     wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
@@ -319,7 +319,7 @@ fn four_fingers_up_zoom_out_to_the_overview_and_down_back() {
 
 #[test]
 fn four_fingers_sideways_and_down_keep_moving_the_cells() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _windows = three_cells(&compositor);
     compositor.wait_still();
 
@@ -338,7 +338,7 @@ fn four_fingers_sideways_and_down_keep_moving_the_cells() {
 
 #[test]
 fn four_fingers_gathering_zoom_out_to_the_overview_and_spreading_back() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let w = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
     wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
@@ -369,7 +369,7 @@ fn four_fingers_gathering_zoom_out_to_the_overview_and_spreading_back() {
 #[test]
 fn gestures_follow_their_bindings() {
     let config = "[gestures]\nthree.up = \"overview\"\nthree.left = \"control-center\"\nfour.pinch_in = \"none\"\n";
-    let compositor = Compositor::start_configured("1520x952", 0, config);
+    let compositor = Compositor::new("1520x952").config(config).start();
     let _windows = three_columns(&compositor);
     compositor.wait_still();
     let start = compositor.active_cell();
@@ -393,7 +393,7 @@ fn gestures_follow_their_bindings() {
 
 #[test]
 fn the_overview_zoom_follows_the_setting_as_it_changes() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let w = TestWindow::open(&compositor.wayland, "test.a", 0xffc02020);
     wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     enter_overview(&compositor);
@@ -413,7 +413,7 @@ fn the_overview_zoom_follows_the_setting_as_it_changes() {
 
 #[test]
 fn a_grid_changed_in_the_overview_shows_in_the_overview() {
-    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
+    let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
     wait_for("first buffer", || (_a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
@@ -435,7 +435,7 @@ fn a_grid_changed_in_the_overview_shows_in_the_overview() {
 
 #[test]
 fn a_grid_on_another_display_opens_the_overview_there() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     enter_overview(&compositor);
     compositor.send(subline_ipc::Request::Grid(2));
     let state = compositor.state();
@@ -445,7 +445,7 @@ fn a_grid_on_another_display_opens_the_overview_there() {
 
 #[test]
 fn four_fingers_open_the_overview_with_no_windows() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     assert_eq!(compositor.state().view, View::Home);
     swipe(&compositor, four_fingers(0, (0.5, 0.7), (0.5, 0.4), 160, 0));
     assert_eq!(compositor.state().view, View::Overview, "an empty grid has an overview too");
@@ -456,7 +456,7 @@ fn four_fingers_open_the_overview_with_no_windows() {
 
 #[test]
 fn a_close_button_held_fills_only_on_its_own_display() {
-    let compositor = Compositor::start_rotated("1520x952,1520x952", 0);
+    let compositor = Compositor::start("1520x952,1520x952");
     let _windows = three_columns(&compositor);
     enter_overview(&compositor);
     compositor.send(subline_ipc::Request::Grid(2));
@@ -481,7 +481,7 @@ fn a_close_button_held_fills_only_on_its_own_display() {
 fn where_there_is_no_stage_beyond_the_strips_left_pull_ends_at_the_overview() {
     let one_cell = "version = 1\n[workspaces]\ncount = 1\ncolumns = 1\n[overview]\nfit = false\n";
     for (config, whole) in [(one_cell, false), ("version = 1\n[overview]\nfit = true\n", true)] {
-        let compositor = Compositor::start_configured("1520x952", 0, config);
+        let compositor = Compositor::new("1520x952").config(config).start();
         let w = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
         wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
         compositor.wait_still();

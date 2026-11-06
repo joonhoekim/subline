@@ -42,7 +42,7 @@ impl Bus {
 }
 
 fn start(bus: &Bus) -> Compositor {
-    let compositor = Compositor::start_with("952x1520", 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]);
+    let compositor = Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start();
     wait_for("notification server", || bus.gdbus("GetServerInformation", &[]));
     compositor
 }
@@ -337,7 +337,7 @@ fn a_glass_banner_is_dark_glass() {
     }
     let bus = Bus::start();
     let config = "version = 1\n[appearance]\nlook = \"glass\"\n";
-    let compositor = Compositor::launch("952x1520", 0, &["--gpu", "--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))], Some(config));
+    let compositor = Compositor::new("952x1520").args(&["--gpu", "--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).config(config).start();
     wait_for("notification server", || bus.gdbus("GetServerInformation", &[]));
     let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));

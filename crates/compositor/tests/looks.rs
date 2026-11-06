@@ -24,7 +24,7 @@ fn rect(c: &Compositor, name: &str) -> [i32; 4] {
 
 #[test]
 fn the_dots_look_takes_the_shell_at_once() {
-    let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
+    let c = Compositor::new(SIZE).config("version = 1\n").start();
     c.wait_still();
     ground(&c, DEFAULT_GROUND);
     c.configure("version = 1\n[appearance]\nlook = \"dots\"\n[control_center]\nlayout = \"tiles\"\n");
@@ -45,7 +45,7 @@ fn the_dots_look_takes_the_shell_at_once() {
 
 #[test]
 fn the_segment_look_writes_the_strip_clock_in_amber_bars() {
-    let c = Compositor::start_configured(SIZE, 0, "version = 1\n[appearance]\nlook = \"segment\"\n");
+    let c = Compositor::new(SIZE).config("version = 1\n[appearance]\nlook = \"segment\"\n").start();
     ground(&c, [0, 0, 0]);
     c.wait_still();
     // The strip's clock and battery stand at the right of its top rows; only the lit bars are this amber.
@@ -57,7 +57,7 @@ fn the_segment_look_writes_the_strip_clock_in_amber_bars() {
 
 #[test]
 fn a_look_file_of_ones_own_is_read_again_when_it_changes() {
-    let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
+    let c = Compositor::new(SIZE).config("version = 1\n").start();
     let dir = c.dir().join("subline/look");
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("night.toml");
@@ -72,7 +72,7 @@ fn a_look_file_of_ones_own_is_read_again_when_it_changes() {
 
 #[test]
 fn control_center_icons_go_four_to_a_row_and_a_detail_opens_on_a_long_press() {
-    let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
+    let c = Compositor::new(SIZE).config("version = 1\n").start();
     c.action(Action::ControlCenter);
     c.wait_still();
     let first: Vec<[i32; 4]> = ["wifi", "bluetooth", "airplane", "rotation_lock"].iter().map(|t| rect(&c, &format!("tile:{t}"))).collect();
@@ -87,7 +87,7 @@ fn control_center_icons_go_four_to_a_row_and_a_detail_opens_on_a_long_press() {
 
 /// The control center in `look` with tiles, after the backdrop turned `want`.
 fn tiles_in(look: &str, want: [u8; 3]) -> Compositor {
-    let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
+    let c = Compositor::new(SIZE).config("version = 1\n").start();
     c.wait_still();
     c.configure(&format!("version = 1\n[appearance]\nlook = \"{look}\"\n[control_center]\nlayout = \"tiles\"\n"));
     ground(&c, want);
@@ -140,7 +140,7 @@ fn the_paper_look_is_ink_on_off_white_and_reaches_the_strip() {
 
 #[test]
 fn the_veil_look_lets_what_is_under_a_panel_show() {
-    let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
+    let c = Compositor::new(SIZE).config("version = 1\n").start();
     c.wait_still();
     c.configure("version = 1\n[appearance]\nlook = \"veil\"\n");
     ground(&c, [28, 31, 36]);

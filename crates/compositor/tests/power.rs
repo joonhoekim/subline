@@ -75,7 +75,7 @@ fn the_power_key_blanks_and_locks_then_wakes_to_the_lock() {
 
 #[test]
 fn the_power_key_can_only_blank() {
-    let c = Compositor::start_configured("1520x952", 90, "version = 1\n[power]\nkey = \"off\"\n");
+    let c = Compositor::new("1520x952").config("version = 1\n[power]\nkey = \"off\"\n").start();
     c.send(Request::DeviceKey { code: 116 });
     let s = c.state();
     assert!(s.screen_off && !s.locked);
@@ -139,7 +139,7 @@ fn the_actions_lock_and_sleep() {
 
 #[test]
 fn nothing_locks_by_itself_when_the_lock_is_off_but_it_still_locks_when_asked() {
-    let c = Compositor::start_configured("1520x952", 90, "version = 1\n[lock]\nenabled = false\n");
+    let c = Compositor::new("1520x952").config("version = 1\n[lock]\nenabled = false\n").start();
     c.send(Request::DeviceKey { code: 116 });
     advance(&c, 60.0);
     let s = c.state();
@@ -177,7 +177,7 @@ fn power_menu(c: &Compositor) {
 
 #[test]
 fn mod_esc_opens_the_power_menu_whose_letters_act() {
-    let c = Compositor::start_with("952x1520", 0, &["--physical-keyboard"], &[]);
+    let c = Compositor::new("952x1520").args(&["--physical-keyboard"]).start();
     power_menu(&c);
     assert!(c.state().control_center, "Mod+Esc: the control center, at its power menu");
     tap_key(&c, 1);
@@ -207,7 +207,7 @@ fn mod_esc_opens_the_power_menu_whose_letters_act() {
 
 #[test]
 fn x_held_in_the_power_menu_logs_out() {
-    let mut c = Compositor::start_with("952x1520", 0, &["--physical-keyboard"], &[]);
+    let mut c = Compositor::new("952x1520").args(&["--physical-keyboard"]).start();
     power_menu(&c);
     tap_key(&c, 45);
     assert!(c.alive(), "a tap of X does not log out");
@@ -221,7 +221,7 @@ fn saving(c: &Compositor, on: bool) {
 
 #[test]
 fn the_power_saver_tile_quiets_the_strip_monitor_and_brings_it_back() {
-    let c = Compositor::start_configured("1280x800", 0, "version = 1\n[strip]\nmonitor = true\n");
+    let c = Compositor::new("1280x800").config("version = 1\n[strip]\nmonitor = true\n").start();
     wait_for("the strip's readings", || (!c.state().strip_monitor.is_empty()).then_some(()));
     c.action(subline_ipc::Action::ControlCenter);
     c.wait_still();
@@ -237,7 +237,7 @@ fn the_power_saver_tile_quiets_the_strip_monitor_and_brings_it_back() {
 
 #[test]
 fn a_low_battery_turns_the_power_saver_on_once_and_the_charger_off() {
-    let c = Compositor::start_configured("1280x800", 0, "version = 1\n");
+    let c = Compositor::new("1280x800").config("version = 1\n").start();
     let battery = |file: &str, text: &str| fs::write(c.machine(&format!("/sys/class/power_supply/BAT0/{file}")), text).unwrap();
     battery("capacity", "21\n");
     wait_for("21 % read", || c.state().status.iter().any(|s| s.starts_with("battery-21")).then_some(()));

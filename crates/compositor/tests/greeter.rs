@@ -57,7 +57,7 @@ fn logs_in_through_greetd_with_the_osk() {
     let share = dir.join("share");
     std::fs::create_dir_all(share.join("wayland-sessions")).unwrap();
     std::fs::write(share.join("wayland-sessions/subline.desktop"), "[Desktop Entry]\nName=subline\nExec=subline-session\nDesktopNames=subline\n").unwrap();
-    let mut compositor = Compositor::start_with("952x1520", 0, &["--greeter"], &[("GREETD_SOCK", &sock), ("HOME", &dir), ("XDG_DATA_DIRS", &share)]);
+    let mut compositor = Compositor::new("952x1520").args(&["--greeter"]).envs(&[("GREETD_SOCK", &sock), ("HOME", &dir), ("XDG_DATA_DIRS", &share)]).start();
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
     assert!(!compositor.state().osk_hangul, "a password is Latin, and the keys show it");
@@ -99,7 +99,7 @@ fn every_display_shows_the_screen_in_the_users_look() {
     std::fs::write(looks.join(format!("{me}.accent")), "#e01b24\n").unwrap();
     let sock = dir.join("greetd.sock");
     let log = mock_greetd(&sock);
-    let compositor = Compositor::start_with("952x1520,1280x720", 0, &["--greeter"], &[("GREETD_SOCK", &sock), ("HOME", &dir), ("SUBLINE_SHARED_LOOKS", &looks)]);
+    let compositor = Compositor::new("952x1520,1280x720").args(&["--greeter"]).envs(&[("GREETD_SOCK", &sock), ("HOME", &dir), ("SUBLINE_SHARED_LOOKS", &looks)]).start();
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
 
@@ -139,7 +139,7 @@ fn a_physical_key_puts_the_keyboard_away() {
     std::fs::create_dir_all(&dir).unwrap();
     let sock = dir.join("greetd.sock");
     let log = mock_greetd(&sock);
-    let mut compositor = Compositor::start_with("952x1520", 0, &["--greeter"], &[("GREETD_SOCK", &sock), ("HOME", &dir)]);
+    let mut compositor = Compositor::new("952x1520").args(&["--greeter"]).envs(&[("GREETD_SOCK", &sock), ("HOME", &dir)]).start();
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.send(Request::KeyTap { code: 25 });
     wait_for("keyboard down", || (!compositor.state().osk).then_some(()));

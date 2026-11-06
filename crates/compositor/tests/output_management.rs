@@ -166,7 +166,7 @@ impl Client {
 
 #[test]
 fn a_client_reads_and_arranges_the_displays() {
-    let compositor = Compositor::start_rotated("1520x952,1920x1080", 0);
+    let compositor = Compositor::start("1520x952,1920x1080");
     let mut client = Client::connect(&compositor);
     let s = &client.state;
     assert_eq!(s.heads.iter().map(|(_, h)| h.name.as_str()).collect::<Vec<_>>(), ["headless", "headless-2"]);
@@ -216,7 +216,7 @@ fn a_client_reads_and_arranges_the_displays() {
 
 #[test]
 fn a_mirror_is_an_enabled_head_where_its_source_is() {
-    let compositor = Compositor::start_rotated("1520x952,1920x1080", 0);
+    let compositor = Compositor::start("1520x952,1920x1080");
     let mirror = subline_ipc::OutputChange { name: "headless-2".into(), mirror: Some("headless".into()), ..Default::default() };
     compositor.send(subline_ipc::Request::OutputSet(vec![mirror]));
     let mut client = Client::connect(&compositor);

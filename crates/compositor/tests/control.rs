@@ -47,7 +47,7 @@ fn with_system(name: &str, size: &str, extra: &[(&str, &Path)]) -> (Compositor, 
     let tools = system.tools();
     let mut envs: Vec<(&str, &Path)> = tools.iter().map(|(k, v)| (*k, v.as_path())).collect();
     envs.extend_from_slice(extra);
-    let c = Compositor::start_with(size, 0, &["--system-services"], &envs);
+    let c = Compositor::new(size).args(&["--system-services"]).envs(&envs).start();
     (c, system)
 }
 
@@ -74,7 +74,7 @@ fn the_tiles_follow_the_settings_list_and_grow_with_the_text() {
 
 #[test]
 fn a_body_too_tall_scrolls_inside_the_panel() {
-    let c = Compositor::start_configured("800x480", 0, "version = 1\n[appearance]\ntext_scale = 1.5\n");
+    let c = Compositor::new("800x480").config("version = 1\n[appearance]\ntext_scale = 1.5\n").start();
     let state = open(&c);
     let [max, at] = state.scroll;
     assert!(max > 0 && at == 0, "{:?}", state.scroll);
@@ -311,7 +311,7 @@ fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&recorder, fs::Permissions::from_mode(0o755)).unwrap();
     let envs: [(&str, &Path); 2] = [("SUBLINE_RECORDER", &recorder), ("HOME", &dir)];
-    let c = Compositor::start_with("952x1520", 0, &[], &envs);
+    let c = Compositor::new("952x1520").envs(&envs).start();
     assert!(open(&c).tiles.iter().any(|t| t.name == "recording"));
     c.cc_tap("tile:recording");
     wait_for("the panel goes in", || (!c.state().control_center).then_some(()));

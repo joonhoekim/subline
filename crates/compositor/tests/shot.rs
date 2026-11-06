@@ -23,7 +23,7 @@ fn same_part(part: &Shot, whole: &Shot, (x0, y0): (usize, usize)) -> bool {
 
 #[test]
 fn a_display_and_a_region_of_it_are_what_the_screenshot_sees() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let _w = open(&compositor, "test.shot", 0xff3366cc);
     let whole = compositor.screenshot();
 
@@ -45,7 +45,7 @@ fn a_display_and_a_region_of_it_are_what_the_screenshot_sees() {
 
 #[test]
 fn a_region_of_a_turned_display_is_upright() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let _w = open(&compositor, "test.shot", 0xff3366cc);
     compositor.send(Request::Sensor("left-up".into()));
     wait_for("turned", || (compositor.outputs().outputs[0].transform == "90").then_some(()));
@@ -60,7 +60,7 @@ fn a_region_of_a_turned_display_is_upright() {
 
 #[test]
 fn a_window_alone() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let a = open(&compositor, "test.left", 0xff3366cc);
     let _b = open(&compositor, "test.right", 0xffcc6633);
     let id = compositor.state().focused_window.unwrap();
@@ -80,7 +80,7 @@ fn a_window_alone() {
 
 #[test]
 fn every_display_at_the_largest_scale() {
-    let compositor = Compositor::start_rotated("1280x800,800x600@2", 0);
+    let compositor = Compositor::start("1280x800,800x600@2");
     let _w = open(&compositor, "test.shot", 0xff3366cc);
     let outputs = compositor.outputs().outputs;
     let [a, b] = [&outputs[0], &outputs[1]];
@@ -163,7 +163,7 @@ fn home(name: &str) -> std::path::PathBuf {
 #[test]
 fn the_window_key_puts_the_focused_window_on_the_clipboard() {
     let home = home("window");
-    let c = Compositor::start_with("1280x800", 0, &[], &[("HOME", &home)]);
+    let c = Compositor::new("1280x800").envs(&[("HOME", &home)]).start();
     let w = open(&c, "test.shot", 0xff3366cc);
     let n = told(&c);
     c.action(Action::ScreenshotWindow);
@@ -178,7 +178,7 @@ fn the_window_key_puts_the_focused_window_on_the_clipboard() {
 #[test]
 fn a_drag_in_capture_mode_takes_the_region() {
     let home = home("drag");
-    let c = Compositor::start_with("952x1520", 0, &[], &[("HOME", &home)]);
+    let c = Compositor::new("952x1520").envs(&[("HOME", &home)]).start();
     let _w = open(&c, "test.shot", 0xff3366cc);
     let before = c.screenshot();
     c.action(Action::Screenshot);
@@ -209,7 +209,7 @@ fn a_drag_in_capture_mode_takes_the_region() {
 #[test]
 fn a_tap_takes_the_window_lit_under_it() {
     let home = home("tap");
-    let c = Compositor::start_with("1280x800", 0, &[], &[("HOME", &home)]);
+    let c = Compositor::new("1280x800").envs(&[("HOME", &home)]).start();
     let w = open(&c, "test.shot", 0xff3366cc);
     c.action(Action::Screenshot);
     mode_up(&c);
@@ -228,7 +228,7 @@ fn a_tap_takes_the_window_lit_under_it() {
 #[test]
 fn the_bar_takes_the_display_every_display_and_saves() {
     let home = home("bar");
-    let c = Compositor::start_with("952x1520,1280x720", 0, &[], &[("HOME", &home)]);
+    let c = Compositor::new("952x1520,1280x720").envs(&[("HOME", &home)]).start();
     c.action(Action::Screenshot);
     let mode = mode_up(&c);
     assert!(mode.buttons.iter().any(|b| b.name == "all"), "two displays");
@@ -270,7 +270,7 @@ fn a_video_records_the_region_the_window_or_the_display() {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
     let envs: [(&str, &std::path::Path); 2] = [("SUBLINE_RECORDER", &recorder), ("HOME", &home)];
-    let c = Compositor::start_with("952x1520", 0, &[], &envs);
+    let c = Compositor::new("952x1520").envs(&envs).start();
     let w = open(&c, "test.shot", 0xff3366cc);
     let record = |what: &dyn Fn(), expect: &dyn Fn(&str) -> bool| {
         let _ = std::fs::remove_file(&args);
@@ -303,7 +303,7 @@ fn the_settings_choose_the_videos_format_quality_and_rate() {
     std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
     let envs: [(&str, &std::path::Path); 2] = [("SUBLINE_RECORDER", &recorder), ("HOME", &home)];
     let config = "version = 1\n[capture]\nvideo_format = \"webm\"\nvideo_quality = \"high\"\nvideo_fps = 30\n";
-    let c = Compositor::start_custom("952x1520", 0, &[], &envs, Some(config));
+    let c = Compositor::new("952x1520").envs(&envs).config(config).start();
     c.action(Action::Screenshot);
     mode_up(&c);
     key(&c, V);

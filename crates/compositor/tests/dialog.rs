@@ -22,7 +22,7 @@ fn pixel(compositor: &Compositor, x: u32, y: u32) -> [u8; 4] {
 
 #[test]
 fn a_dialog_sits_over_its_parent_not_beside_it() {
-    let compositor = Compositor::start_rotated("800x1280", 0);
+    let compositor = Compositor::start("800x1280");
     let w = TestWindow::open_with_dialog(&compositor.wayland, "test.parent", 0xff303030);
     wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
@@ -35,7 +35,7 @@ fn a_dialog_sits_over_its_parent_not_beside_it() {
 
 #[test]
 fn a_dialog_bigger_than_the_screen_is_told_to_fit() {
-    let compositor = Compositor::start_rotated("800x1280", 0);
+    let compositor = Compositor::start("800x1280");
     let w = TestWindow::open_with_dialog_of(&compositor.wayland, "test.parent", 0xff303030, (1000, 1600));
     wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
@@ -60,7 +60,7 @@ fn white_run(shot: &common::Shot, y: usize) -> Option<(usize, usize)> {
 
 #[test]
 fn a_dialog_fades_in_over_its_parent_and_fades_away() {
-    let compositor = Compositor::start_configured("1520x952", 0, SLOW);
+    let compositor = Compositor::new("1520x952").config(SLOW).start();
     let w = TestWindow::open_with_dialog(&compositor.wayland, "test.parent", 0xff303030);
     let (parent, _) = wait_for("the parent", || column(&compositor, "test.parent"));
     let coming = wait_for("the dialog fading in", || compositor.state().displays[0].appearing.iter().find(|a| a.id != parent && a.shown > 0).cloned());
@@ -81,7 +81,7 @@ fn a_dialog_fades_in_over_its_parent_and_fades_away() {
 
 #[test]
 fn a_dialog_stays_in_the_displays_middle_whatever_its_parents_tile() {
-    let compositor = Compositor::start_configured("1520x952", 0, SLOW);
+    let compositor = Compositor::new("1520x952").config(SLOW).start();
     // The room left of a 600 px bar: x 0..920, y 32..952 below the strip.
     let spec = LayerSpec { layer: Layer::Bottom, anchor: Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM, size: (600, 0), exclusive: 600, keyboard: KeyboardInteractivity::None, color: 0xff20a040, popup: false };
     let _bar = TestLayer::open(&compositor.wayland, spec);

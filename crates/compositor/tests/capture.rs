@@ -34,7 +34,7 @@ fn differing(copy: &Copy, shot: &Shot, (x0, y0): (usize, usize)) -> usize {
 
 #[test]
 fn screencopy_sees_what_the_screenshot_sees() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let _w = open(&compositor, "test.copied", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
     assert!(capturer.has_wlr());
@@ -52,7 +52,7 @@ fn screencopy_sees_what_the_screenshot_sees() {
 
 #[test]
 fn screencopy_with_damage_waits_for_a_change() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let _a = open(&compositor, "test.first", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
 
@@ -69,7 +69,7 @@ fn screencopy_with_damage_waits_for_a_change() {
 
 #[test]
 fn image_copy_capture_sees_what_the_screenshot_sees() {
-    let compositor = Compositor::start_rotated("1280x800,800x600", 0);
+    let compositor = Compositor::start("1280x800,800x600");
     let _w = open(&compositor, "test.copied", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
 
@@ -90,7 +90,7 @@ fn image_copy_capture_sees_what_the_screenshot_sees() {
 /// A window's copies come blank while the session is locked, as its display does.
 #[test]
 fn a_window_copy_shows_nothing_while_locked() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let _w = open(&compositor, "test.copied", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
     let copy = capturer.window_copy("test.copied", 1, Duration::from_secs(5)).remove(0).expect("a copy of the window");
@@ -104,7 +104,7 @@ fn a_window_copy_shows_nothing_while_locked() {
 
 #[test]
 fn screencopy_with_damage_sees_a_display_plugged_in_again() {
-    let compositor = Compositor::start_rotated("1280x800,800x600", 0);
+    let compositor = Compositor::start("1280x800,800x600");
     let mut capturer = Capturer::connect(&compositor.wayland);
     assert!(capturer.screencopy("headless-2", None, true, Duration::from_secs(5)).is_some(), "the first copy");
 
@@ -117,7 +117,7 @@ fn screencopy_with_damage_sees_a_display_plugged_in_again() {
 
 #[test]
 fn a_copy_fails_while_the_screen_is_off() {
-    let compositor = Compositor::start_rotated("1280x800", 0);
+    let compositor = Compositor::start("1280x800");
     let _w = open(&compositor, "test.copied", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
     compositor.send(Request::ScreenPower(false));
@@ -138,7 +138,7 @@ fn copies_differ(a: &Copy, b: &Copy) -> usize {
 /// upright, for the whole display or a part of it, turned or not.
 #[test]
 fn a_screencopy_into_a_dmabuf_is_what_shm_gets() {
-    let Some(compositor) = Compositor::start_gpu("1280x800", &[], None) else { return };
+    let Some(compositor) = Compositor::new("1280x800").gpu() else { return };
     let _w = open(&compositor, "test.copied", 0xff3366cc);
     let mut shm = Capturer::connect(&compositor.wayland);
     let mut dma = Capturer::connect(&compositor.wayland);
@@ -166,7 +166,7 @@ fn a_screencopy_into_a_dmabuf_is_what_shm_gets() {
 
 #[test]
 fn a_screencopy_with_damage_into_a_dmabuf_waits_for_a_change() {
-    let Some(compositor) = Compositor::start_gpu("1280x800", &[], None) else { return };
+    let Some(compositor) = Compositor::new("1280x800").gpu() else { return };
     let _a = open(&compositor, "test.first", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
     capturer.use_dmabuf();
@@ -181,7 +181,7 @@ fn a_screencopy_with_damage_into_a_dmabuf_waits_for_a_change() {
 
 #[test]
 fn image_copy_capture_into_a_dmabuf_shows_the_display_and_a_window() {
-    let Some(compositor) = Compositor::start_gpu("1280x800", &[], None) else { return };
+    let Some(compositor) = Compositor::new("1280x800").gpu() else { return };
     let _w = open(&compositor, "test.copied", 0xff3366cc);
     let mut shm = Capturer::connect(&compositor.wayland);
     let mut dma = Capturer::connect(&compositor.wayland);

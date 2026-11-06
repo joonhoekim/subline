@@ -212,7 +212,7 @@ const ONE: &str = "version = 1\n[workspaces]\ncount = 1\ncolumns = 1\n";
 /// Each seed on a compositor of its own; halfway the grids change size under the windows.
 fn run(size: &str, configs: [&str; 2], seeds: std::ops::Range<u64>, steps: usize) {
     for seed in seeds {
-        let compositor = Compositor::start_configured(size, 0, configs[0]);
+        let compositor = Compositor::new(size).config(configs[0]).start();
         let mut run = Run { windows: Vec::new(), compositor, opened: 0, rng: Rng::new(seed), log: vec![format!("seed {seed}")] };
         for step in 0..steps {
             if step == steps / 2 {

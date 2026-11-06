@@ -79,7 +79,7 @@ fn config(compositor: &Compositor) -> String {
 
 #[test]
 fn the_menu_pins_unpins_and_closes() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let windows = open(&compositor, &["test.a", "test.b", "test.c"]);
     let mut dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 0, edge_mm: 3.5 };
     compositor.action(Action::ToggleDock);
@@ -121,7 +121,7 @@ fn the_menu_pins_unpins_and_closes() {
 
 #[test]
 fn the_dock_stands_above_the_bottom_edge() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     compositor.configure("[gesture]\nedge_mm = 8.0\n");
     let _windows = open(&compositor, &["test.a", "test.b"]);
     let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 0, edge_mm: 8.0 };
@@ -146,7 +146,7 @@ fn a_pinned_app_that_is_not_running_launches() {
     let marker = data.join("launched");
     let entry = format!("[Desktop Entry]\nType=Application\nName=Launcher\nExec=touch {}\n", marker.display());
     fs::write(data.join("applications/test.launcher.desktop"), entry).unwrap();
-    let compositor = Compositor::start_with("1520x952", 0, &[], &[("XDG_DATA_HOME", &data)]);
+    let compositor = Compositor::new("1520x952").envs(&[("XDG_DATA_HOME", &data)]).start();
     compositor.configure("[dock]\npinned = [\"test.launcher\"]\n");
     let _windows = open(&compositor, &["test.a"]);
 
@@ -163,7 +163,7 @@ fn a_pinned_app_that_is_not_running_launches() {
 
 #[test]
 fn an_overflowing_dock_scrolls_and_still_swipes_away() {
-    let compositor = Compositor::start_rotated("400x700", 0);
+    let compositor = Compositor::start("400x700");
     let apps: Vec<String> = (0..8).map(|i| format!("test.{i}")).collect();
     let _windows = open(&compositor, &apps.iter().map(String::as_str).collect::<Vec<_>>());
     let dock = Dock { w: 400, h: 700, tiles: 8, pinned: 0, edge_mm: 3.5 };
@@ -209,7 +209,7 @@ fn hold_and_drag(compositor: &Compositor, from: (f64, f64), to: &[(f64, f64)]) {
 }
 
 fn with_pinned(apps: &[&str], running: &[&str]) -> (Compositor, Vec<TestWindow>) {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let windows = open(&compositor, running);
     let list: Vec<String> = apps.iter().map(|a| format!("\"{a}\"")).collect();
     compositor.configure(&format!("[dock]\npinned = [{}]\n", list.join(", ")));
@@ -294,7 +294,7 @@ fn bottom_pull(mm: f64) -> common::Events {
 
 #[test]
 fn the_dock_follows_the_bottom_edge_and_springs_out_or_back() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _windows = open(&compositor, &["test.a"]);
     let up = || compositor.state().dock_up;
 
@@ -327,7 +327,7 @@ fn the_dock_follows_the_bottom_edge_and_springs_out_or_back() {
 
 #[test]
 fn the_menu_comes_and_goes_leaving_nothing() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _windows = open(&compositor, &["test.a", "test.b"]);
     let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 0, edge_mm: 3.5 };
     compositor.action(Action::ToggleDock);
@@ -344,7 +344,7 @@ fn the_menu_comes_and_goes_leaving_nothing() {
 
 #[test]
 fn a_swipe_that_begins_on_the_dock_leaves_it_working() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _windows = open(&compositor, &["test.a", "test.b", "test.c"]);
     let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 0, edge_mm: 3.5 };
     compositor.action(Action::ToggleDock);

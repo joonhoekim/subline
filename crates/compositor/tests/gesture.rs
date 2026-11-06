@@ -21,7 +21,7 @@ fn two_cells(compositor: &Compositor) -> (TestWindow, TestWindow) {
 
 #[test]
 fn peeks_spring_back_without_moving() {
-    let compositor = Compositor::start_rotated("1520x952", 90);
+    let compositor = Compositor::start("1520x952");
     let _windows = two_cells(&compositor);
     compositor.action(subline_ipc::Action::FocusColumnLeft);
     compositor.wait_still();
@@ -36,7 +36,7 @@ fn peeks_spring_back_without_moving() {
 
 #[test]
 fn the_app_under_a_swipe_gets_cancel_and_nothing_after() {
-    let compositor = Compositor::start_rotated("1520x952", 90);
+    let compositor = Compositor::new("1520x952").rotation(90).start();
     let (_a, b) = two_cells(&compositor);
 
     compositor.replay("three-finger-left.jsonl");

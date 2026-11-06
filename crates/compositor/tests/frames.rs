@@ -14,7 +14,7 @@ fn open(compositor: &Compositor, app: &str) -> TestWindow {
 
 #[test]
 fn each_display_paces_the_windows_on_it() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let panel = open(&compositor, "test.panel");
     compositor.pointer_by(2000.0, 300.0);
     let monitor = open(&compositor, "test.monitor");
@@ -51,7 +51,7 @@ fn a_screenshot_is_taken_of_the_display_with_the_keyboard() {
     let home = std::env::temp_dir().join(format!("subline-test-home-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
-    let compositor = Compositor::start_with("1520x952,1280x720", 0, &[], &[("HOME", &home)]);
+    let compositor = Compositor::new("1520x952,1280x720").envs(&[("HOME", &home)]).start();
     compositor.send(Request::Grid(2));
     assert!(compositor.state().displays[1].focused, "grid 2 is the monitor's: the keyboard goes there");
     compositor.wait_still();
@@ -68,14 +68,14 @@ fn a_screenshot_is_taken_of_the_display_with_the_keyboard() {
 
 #[test]
 fn a_window_hears_when_its_buffer_was_shown() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let window = TestWindow::open_with_feedback(&compositor.wayland, "test.shown", 0xff808080);
     wait_for("presented", || (window.presented.load(Ordering::Relaxed) > 0).then_some(()));
 }
 
 #[test]
 fn a_window_redrawing_on_one_display_leaves_the_other_still() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let window = TestWindow::open_framed(&compositor.wayland, "test.framed", 0xff808080);
     wait_for("frames", || (window.frames.load(Ordering::Relaxed) > 5).then_some(()));
     compositor.wait_still();
@@ -93,7 +93,7 @@ fn a_window_redrawing_on_one_display_leaves_the_other_still() {
 /// A bar polling the state or a tool reading perf changes nothing on screen: no display draws for it.
 #[test]
 fn questions_draw_nothing() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     compositor.wait_still();
     perf(&compositor, PerfCommand::On);
     let before = perf(&compositor, PerfCommand::Status);

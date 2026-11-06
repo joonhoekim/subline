@@ -44,7 +44,7 @@ fn tile_width(compositor: &Compositor) -> i32 {
 
 #[test]
 fn outputs_list_their_modes() {
-    let compositor = Compositor::start_rotated("1520x952,1920x1080", 0);
+    let compositor = Compositor::start("1520x952,1920x1080");
     let outputs = compositor.outputs().outputs;
     let monitor = info(&outputs, "headless-2");
     assert!(monitor.enabled);
@@ -55,7 +55,7 @@ fn outputs_list_their_modes() {
 
 #[test]
 fn scale_and_place_change_and_the_windows_follow() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     compositor.send(Request::Grid(2));
     let w = open(&compositor, "test.m");
     assert_eq!(tile_width(&compositor), 1280);
@@ -82,7 +82,7 @@ fn scale_and_place_change_and_the_windows_follow() {
 
 #[test]
 fn a_mode_changes_and_a_bad_one_is_refused() {
-    let compositor = Compositor::start_rotated("1520x952,1920x1080", 0);
+    let compositor = Compositor::start("1520x952,1920x1080");
     let outputs = set(&compositor, vec![OutputChange { mode: Some("1280x720".into()), ..change("headless-2") }]).unwrap();
     let monitor = info(&outputs, "headless-2");
     assert_eq!((monitor.mode, monitor.logical), ([1280, 720], [1520, 0, 1280, 720]));
@@ -99,7 +99,7 @@ fn a_mode_changes_and_a_bad_one_is_refused() {
 
 #[test]
 fn a_display_turned_off_stays_listed_and_comes_back() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     compositor.send(Request::Grid(2));
     let _w = open(&compositor, "test.m");
     let outputs = set(&compositor, vec![OutputChange { enabled: Some(false), ..change("headless-2") }]).unwrap();
@@ -118,7 +118,7 @@ fn a_display_turned_off_stays_listed_and_comes_back() {
 
 #[test]
 fn an_arrangement_comes_back_with_its_monitors() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
     set(&compositor, vec![OutputChange { scale: Some(2.0), position: Some([-640, 0]), ..change("headless-2") }]).unwrap();
     assert_eq!(logical(&compositor)[1].1, [0, 0, 640, 360]);
@@ -137,7 +137,7 @@ fn an_arrangement_comes_back_with_its_monitors() {
 
 #[test]
 fn the_file_is_read_again_when_it_changes() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     fs::create_dir_all(compositor.dir().join("subline")).unwrap();
     fs::write(
         compositor.dir().join("subline/displays.toml"),
@@ -149,7 +149,7 @@ fn the_file_is_read_again_when_it_changes() {
 
 #[test]
 fn the_panels_scale_is_the_display_scale_knob() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n");
+    let compositor = Compositor::new("1520x952").config("version = 1\n").start();
     let outputs = set(&compositor, vec![OutputChange { scale: Some(1.5), ..change("headless") }]).unwrap();
     let [_, _, w, h] = info(&outputs, "headless").logical;
     assert!((1013..=1014).contains(&w) && (634..=635).contains(&h), "{w}x{h}");
@@ -160,7 +160,7 @@ fn the_panels_scale_is_the_display_scale_knob() {
 
 #[test]
 fn the_panel_goes_below_one_to_hold_more() {
-    let compositor = Compositor::start_configured("1920x1080", 0, "version = 1\n");
+    let compositor = Compositor::new("1920x1080").config("version = 1\n").start();
     let w = open(&compositor, "test.wide");
     let outputs = set(&compositor, vec![OutputChange { scale: Some(0.75), ..change("headless") }]).unwrap();
     assert_eq!(info(&outputs, "headless").logical, [0, 0, 2560, 1440]);

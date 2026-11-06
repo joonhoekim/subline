@@ -238,7 +238,7 @@ impl Fake {
 }
 
 fn start(bus: &Bus) -> Compositor {
-    Compositor::start_with("952x1520", 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
+    Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start()
 }
 
 fn tray(c: &Compositor) -> Option<TrayState> {
@@ -448,7 +448,7 @@ fn submenus_go_in_and_back_and_follow_the_layout() {
 #[test]
 fn the_tab_can_be_turned_off() {
     let bus = Bus::start();
-    let c = Compositor::start_custom("952x1520", 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))], Some("version = 1\n[panel]\ntray_tab = false\n"));
+    let c = Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).config("version = 1\n[panel]\ntray_tab = false\n").start();
     let _item = Fake::start(&bus, "org.kde.StatusNotifierItem-6-1", "/StatusNotifierItem", Props::default(), vec![], false);
     wait_tray(&c, "the item", |t| t.items.len() == 1);
     c.action(Action::Notifications);

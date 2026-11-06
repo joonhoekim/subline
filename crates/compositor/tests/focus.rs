@@ -25,7 +25,7 @@ fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
 
 /// A cell split in two: a on the left, b (focused) on the right, each 760 wide.
 fn split(config: &str) -> (Compositor, TestWindow, TestWindow) {
-    let compositor = Compositor::start_configured("1520x952", 0, config);
+    let compositor = Compositor::new("1520x952").config(config).start();
     let a = open(&compositor, "test.a", RED.0);
     let b = open(&compositor, "test.b", BLUE.0);
     wait_for("b at half the width", || (b.drawn_width.load(Ordering::Relaxed) == 760).then_some(()));
@@ -43,7 +43,7 @@ fn all(shot: &common::Shot, color: [u8; 3]) -> Vec<(usize, usize)> {
 
 #[test]
 fn one_window_has_no_border_and_a_split_marks_the_focused_tile() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", RED.0);
     compositor.wait_still();
     let shot = compositor.screenshot();
@@ -157,7 +157,7 @@ fn text_size_cursor_size_and_reduced_motion_are_told_to_apps() {
     let log = dir.join("gsettings.log");
     let read = || fs::read_to_string(&log).unwrap_or_default();
     let envs: [(&str, &Path); 2] = [("SUBLINE_GSETTINGS", &script), ("XDG_CONFIG_HOME", &dir)];
-    let compositor = Compositor::start_with("800x600", 0, &[], &envs);
+    let compositor = Compositor::new("800x600").envs(&envs).start();
     let i = "set org.gnome.desktop.interface";
     wait_for("told", || (read().contains(&format!("{i} text-scaling-factor 1.25")) && read().contains(&format!("{i} cursor-size 48")) && read().contains(&format!("{i} enable-animations false"))).then_some(()));
     fs::write(&config, "version = 1\n[appearance]\ntext_scale = 1.25\ncursor_size = 32\n").unwrap();
@@ -193,7 +193,7 @@ fn the_accent_and_style_are_told_to_apps_when_they_differ() {
     let read = || fs::read_to_string(&log).unwrap_or_default();
     let envs: [(&str, &Path); 2] = [("SUBLINE_GSETTINGS", &script), ("XDG_CONFIG_HOME", &dir)];
 
-    let compositor = Compositor::start_with("800x600", 0, &[], &envs);
+    let compositor = Compositor::new("800x600").envs(&envs).start();
     wait_for("the accent set", || read().contains("set org.gnome.desktop.interface accent-color red").then_some(()));
     fs::write(&config, "version = 1\n[appearance]\naccent = \"custom\"\naccent_color = \"#e01b24\"\ndark = false\n").unwrap();
     wait_for("the light style set", || (read().contains("set org.gnome.desktop.interface color-scheme default") && read().contains("set org.gnome.desktop.interface gtk-theme Adwaita")).then_some(()));
@@ -204,7 +204,7 @@ fn the_accent_and_style_are_told_to_apps_when_they_differ() {
 
     fs::write(&config, "version = 1\n").unwrap();
     fs::remove_file(&log).unwrap();
-    let compositor = Compositor::start_with("800x600", 0, &[], &envs);
+    let compositor = Compositor::new("800x600").envs(&envs).start();
     wait_for("the accent read", || read().contains("get").then_some(()));
     std::thread::sleep(Duration::from_millis(300));
     assert!(!read().contains("set"), "already blue: read, not written: {}", read());

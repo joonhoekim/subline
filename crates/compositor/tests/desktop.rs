@@ -42,8 +42,8 @@ fn pressed(keys: &std::sync::Mutex<Vec<(u32, bool)>>, code: u32) -> bool {
 
 #[test]
 fn a_top_bar_hangs_below_the_strip_and_keeps_its_zone_clear() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1
-");
+    let compositor = Compositor::new("1520x952").config("version = 1
+").start();
     let _a = open(&compositor, "test.a", RED.0);
     assert_eq!(work_area(&compositor), [0, 32, 1520, 920], "the strip alone");
 
@@ -75,7 +75,7 @@ fn a_top_bar_hangs_below_the_strip_and_keeps_its_zone_clear() {
 
 #[test]
 fn a_bar_menu_opens_below_the_bar_over_the_windows() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", RED.0);
     let layer = TestLayer::open(&compositor.wayland, LayerSpec { popup: true, ..bar(GREEN.0, KeyboardInteractivity::None) });
     wait_for("the menu drawn", || layer.popup_drawn.load(Ordering::Relaxed).then_some(()));
@@ -88,7 +88,7 @@ fn a_bar_menu_opens_below_the_bar_over_the_windows() {
 
 #[test]
 fn an_overlay_is_over_the_windows_and_takes_the_tap() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let a = open(&compositor, "test.a", RED.0);
     let spec = LayerSpec { layer: Layer::Overlay, anchor: Anchor::empty(), size: (200, 200), exclusive: 0, keyboard: KeyboardInteractivity::None, color: BLUE.0, popup: false };
     let layer = TestLayer::open(&compositor.wayland, spec);
@@ -115,7 +115,7 @@ fn an_overlay_is_over_the_windows_and_takes_the_tap() {
 
 #[test]
 fn an_exclusive_layer_takes_the_keys_until_it_goes() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let a = open(&compositor, "test.a", RED.0);
     key(&compositor, 30);
     wait_for("the window typed into", || pressed(&a.text.keys, 30).then_some(()));
@@ -135,7 +135,7 @@ fn an_exclusive_layer_takes_the_keys_until_it_goes() {
 
 #[test]
 fn a_lock_holds_every_display_until_unlocked() {
-    let compositor = Compositor::start_rotated("1520x952,800x600", 0);
+    let compositor = Compositor::start("1520x952,800x600");
     let a = open(&compositor, "test.a", RED.0);
     let lock = TestLock::lock(&compositor.wayland, GREEN.0);
     wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
@@ -166,7 +166,7 @@ fn a_lock_holds_every_display_until_unlocked() {
 
 #[test]
 fn a_lock_outlives_its_client_until_another_takes_it() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", RED.0);
     let lock = TestLock::lock(&compositor.wayland, GREEN.0);
     wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
@@ -197,7 +197,7 @@ fn side_by_side(compositor: &Compositor) -> (TestWindow, TestWindow) {
 /// under the cursor now, not to the window the pointer last entered.
 #[test]
 fn a_click_after_the_keyboard_moved_focus_goes_to_the_window_under_the_cursor() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let (a, b) = side_by_side(&compositor);
     compositor.wait_still();
     compositor.pointer_by(760.0, 476.0);
@@ -218,7 +218,7 @@ fn a_click_after_the_keyboard_moved_focus_goes_to_the_window_under_the_cursor() 
 /// window under it. A click or the wheel without moving goes to what is under the cursor now.
 #[test]
 fn a_click_and_the_wheel_after_a_touch_go_to_the_window_under_the_cursor() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let (a, b) = side_by_side(&compositor);
     compositor.wait_still();
     compositor.pointer_by(760.0, 476.0);
@@ -246,7 +246,7 @@ fn a_click_and_the_wheel_after_a_touch_go_to_the_window_under_the_cursor() {
 /// moving goes to the lock surface, never to the window under it.
 #[test]
 fn a_click_and_the_wheel_under_a_lock_reach_only_the_lock() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let a = open(&compositor, "test.a", RED.0);
     compositor.wait_still();
     compositor.pointer_by(760.0, 476.0);
@@ -269,7 +269,7 @@ fn a_click_and_the_wheel_under_a_lock_reach_only_the_lock() {
 /// ribbon is back as it was, not held half zoomed out.
 #[test]
 fn a_lock_mid_gesture_leaves_nothing_half_done() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let _a = open(&compositor, "test.a", RED.0);
     compositor.wait_still();
     let before = compositor.screenshot();
@@ -296,7 +296,7 @@ fn a_lock_mid_gesture_leaves_nothing_half_done() {
 /// lock standing in), it does.
 #[test]
 fn the_session_ends_past_a_lock_only_when_its_client_is_gone() {
-    let mut compositor = Compositor::start_rotated("1520x952", 0);
+    let mut compositor = Compositor::start("1520x952");
     let lock = TestLock::lock(&compositor.wayland, GREEN.0);
     wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
     let end = |c: &Compositor| {
@@ -322,7 +322,7 @@ fn the_session_ends_past_a_lock_only_when_its_client_is_gone() {
 
 #[test]
 fn a_side_bar_keeps_the_tiles_beside_it() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let spec = LayerSpec { layer: Layer::Bottom, anchor: Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM, size: (200, 0), exclusive: 200, keyboard: KeyboardInteractivity::None, color: GREEN.0, popup: false };
     let _bar = TestLayer::open(&compositor.wayland, spec);
     wait_for("the windows to make room", || (work_area(&compositor) == [200, 32, 1320, 920]).then_some(()));

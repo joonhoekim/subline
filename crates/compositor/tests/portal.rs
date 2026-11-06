@@ -27,7 +27,7 @@ const INHIBIT: &str = "org.freedesktop.impl.portal.Inhibit";
 const SHORTCUTS: &str = "org.freedesktop.impl.portal.GlobalShortcuts";
 
 fn start(bus: &Bus) -> Compositor {
-    Compositor::start_with("952x1520", 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
+    Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start()
 }
 
 /// A connection to the bus, as the portal has, once the backend is on it.
@@ -246,7 +246,7 @@ fn shot(c: &Compositor, name: &str) {
 /// The picker offers what xdpw offers, and the card tapped is the line printed back.
 #[test]
 fn the_picker_prints_the_display_or_the_window_tapped() {
-    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    let c = Compositor::start("952x1520");
     let w = TestWindow::open(&c.wayland, "test.share", 0xff33aa66);
     wait_for("the window", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     c.wait_still();
@@ -281,7 +281,7 @@ fn the_picker_prints_the_display_or_the_window_tapped() {
 /// Put away by a tap beside it, by Esc, by a pull down: nothing printed, and xdpw hears no.
 #[test]
 fn the_picker_put_away_answers_nothing() {
-    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    let c = Compositor::start("952x1520");
     let child = chooser(&c, None);
     let state = up(&c);
     let [x, y, w, _] = state.cards[0].rect;
@@ -324,7 +324,7 @@ fn xdpw_shares_the_window_picked_on_the_sheet() {
     let Some(xdpw) = std::env::var_os("SUBLINE_TEST_XDPW") else { return };
     let pipewire = std::env::var_os("XDG_RUNTIME_DIR").expect("the session's runtime dir, for its PipeWire");
     let bus = Bus::start();
-    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    let c = Compositor::start("952x1520");
     let w = TestWindow::open(&c.wayland, "test.share", 0xff33aa66);
     wait_for("the window", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     let config = c.dir().join("xdpw.ini");

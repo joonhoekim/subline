@@ -64,7 +64,7 @@ fn bar(px: [u8; 3]) -> bool {
 
 #[test]
 fn a_mirror_shows_the_panel_whole_with_bars() {
-    let compositor = Compositor::start_rotated("1440x1080,1920x1080", 0);
+    let compositor = Compositor::start("1440x1080,1920x1080");
     let _w = open(&compositor, "test.a");
     let outputs = set(&compositor, vec![mirror("headless-2", "headless")]).unwrap();
     let monitor = info(&outputs, "headless-2");
@@ -96,7 +96,7 @@ fn a_mirror_shows_the_panel_whole_with_bars() {
 
 #[test]
 fn a_mirror_of_another_shape_is_scaled_to_fit() {
-    let compositor = Compositor::start_rotated("960x600,1920x1080", 0);
+    let compositor = Compositor::start("960x600,1920x1080");
     let _w = open(&compositor, "test.a");
     set(&compositor, vec![mirror("headless-2", "headless")]).unwrap();
     compositor.wait_still();
@@ -111,7 +111,7 @@ fn a_mirror_of_another_shape_is_scaled_to_fit() {
 
 #[test]
 fn its_grids_go_like_unplugging_and_come_back() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     compositor.send(Request::Grid(2));
     let _w = open(&compositor, "test.m");
     assert_eq!(owners(&compositor), [(1, "headless".into()), (2, "headless-2".into())]);
@@ -136,7 +136,7 @@ fn its_grids_go_like_unplugging_and_come_back() {
 
 #[test]
 fn what_cannot_mirror_is_refused() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720,1280x720");
     let err = set(&compositor, vec![mirror("headless", "headless-2")]).unwrap_err();
     assert!(err.contains("built-in"), "{err}");
     let err = set(&compositor, vec![mirror("headless-2", "headless-2")]).unwrap_err();
@@ -154,7 +154,7 @@ fn what_cannot_mirror_is_refused() {
 
 #[test]
 fn the_monitor_alone_when_the_panel_is_off() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start("1520x952,1280x720");
     let _w = open(&compositor, "test.a");
     let outputs = set(&compositor, vec![OutputChange { name: "headless".into(), enabled: Some(false), ..Default::default() }]).unwrap();
     assert!(!info(&outputs, "headless").enabled);

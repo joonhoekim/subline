@@ -31,7 +31,7 @@ fn heard(events: &mut Socket, n: usize) -> Vec<(String, bool)> {
 #[test]
 fn a_class_sounds_as_its_setting_says() {
     let config = "version = 1\n[keyboard]\nsound = true\nsound_modifier = \"none\"\nsound_space_volume = 0\n";
-    let compositor = Compositor::start_configured("952x1520", 0, config);
+    let compositor = Compositor::new("952x1520").config(config).start();
     let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -45,7 +45,7 @@ fn a_class_sounds_as_its_setting_says() {
 
 #[test]
 fn a_password_sounds_the_same_for_every_character() {
-    let compositor = Compositor::start_custom("952x1520", 0, &[], &[("SUBLINE_TEST_PASSWORD", Path::new("qwe"))], Some("version = 1\n[keyboard]\nsound = true\n"));
+    let compositor = Compositor::new("952x1520").envs(&[("SUBLINE_TEST_PASSWORD", Path::new("qwe"))]).config("version = 1\n[keyboard]\nsound = true\n").start();
     compositor.action(Action::Lock);
     wait_for("locked", || compositor.state().locked.then_some(()));
     compositor.tap((0.5, 0.45));

@@ -48,7 +48,7 @@ fn greenish(p: [u8; 3]) -> bool {
 
 #[test]
 fn the_gpu_paints_the_panel_and_the_keys_through_the_skins_shaders() {
-    let Some(c) = Compositor::start_gpu("952x1520", &[], None) else { return };
+    let Some(c) = Compositor::new("952x1520").gpu() else { return };
     skin(&c, "loud", "background = \"green.glsl\"\nkeys = \"red.glsl\"\n", &[("green.glsl", GREEN), ("red.glsl", RED_KEYS)]);
     let _w = up(&c);
     let (key, gap) = spots();
@@ -63,7 +63,7 @@ fn the_cpu_draws_the_keyboard_without_them() {
     if Compositor::on_gpu() {
         return;
     }
-    let c = Compositor::start_configured("952x1520", 0, "version = 1\n");
+    let c = Compositor::new("952x1520").config("version = 1\n").start();
     skin(&c, "loud", "background = \"green.glsl\"\nkeys = \"red.glsl\"\n", &[("green.glsl", GREEN), ("red.glsl", RED_KEYS)]);
     let _w = up(&c);
     std::thread::sleep(Duration::from_millis(1200));
@@ -81,7 +81,7 @@ fn perf(c: &Compositor, command: PerfCommand) -> PerfStatus {
 
 #[test]
 fn a_shaders_time_stands_still_a_moment_after_the_last_touch() {
-    let Some(c) = Compositor::start_gpu("952x1520", &[], None) else { return };
+    let Some(c) = Compositor::new("952x1520").gpu() else { return };
     skin(&c, "pulse", "keys = \"pulse.glsl\"\n", &[("pulse.glsl", PULSE)]);
     let _w = up(&c);
     perf(&c, PerfCommand::On);

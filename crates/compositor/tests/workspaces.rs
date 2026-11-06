@@ -27,7 +27,7 @@ fn colorful([r, g, b]: [u8; 3]) -> bool {
 #[test]
 fn home_has_the_dock_until_the_keyboard_comes_up() {
     let config = "version = 1\n[dock]\npinned = [\"test.p\"]\n";
-    let compositor = Compositor::start_configured("1520x952", 0, config);
+    let compositor = Compositor::new("1520x952").config(config).start();
     compositor.wait_still();
     assert!(colorful(compositor.screenshot().pixel(DOCK_TILE)), "the dock is on home");
 

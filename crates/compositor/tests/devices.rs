@@ -8,7 +8,7 @@ use subline_ipc::Request;
 /// The wheel scrolls as far as `mouse.scroll_factor` says, read again when it changes.
 #[test]
 fn the_wheel_scrolls_by_the_mouse_factor() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start("1520x952");
     let window = TestWindow::open(&compositor.wayland, "test.a", 0xffc02020);
     wait_for("test.a", || (compositor.focused_app()? == "test.a").then_some(()));
     wait_for("first buffer", || (window.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
@@ -39,7 +39,7 @@ fn the_keymap_follows_the_layout_knob() {
     const Y: u32 = 21;
     const Z: u32 = 44;
     let bind = "[keys.bind]\n\"Mod+Y\" = \"control-center\"\n";
-    let compositor = Compositor::start_configured("952x1520", 0, &format!("version = 1\n{bind}"));
+    let compositor = Compositor::new("952x1520").config(&format!("version = 1\n{bind}")).start();
     compositor.wait_still();
     let open = || compositor.state().control_center;
     press(&compositor, &[META, Z]);
