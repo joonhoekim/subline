@@ -124,12 +124,9 @@ impl Subline {
         }
     }
 
-    /// The one key path. A release goes where its press went. A press: the system's keys (VT
-    /// switch, Ctrl+Alt+Backspace unless locked, Ctrl+Alt+Shift+Esc), Esc during a drag, shortcuts, apps' global
-    /// shortcuts, the open panel,
-    /// Esc in the overview, the arrows and Enter on home, then who owns text input (`text_owner`): a shell field, a search
-    /// typed on home, the input method's grab, the built-in composition; the rest to the app. `compose` is false for the keys the
-    /// OSK sends, which composes on its own and never starts a search.
+    /// The one key path: a release goes where its press went, a press as `key_pressed` sorts
+    /// it. `compose` is false for the keys the OSK sends, which composes on its own and never
+    /// starts a search.
     pub fn key_input(&mut self, keycode: Keycode, key_state: KeyState, time: InputTime, compose: bool) {
         let code = keycode.raw();
         let pressed = key_state == KeyState::Pressed;
@@ -143,152 +140,26 @@ impl Subline {
             |state, mods, keysym| {
                 tracing::trace!(code, pressed, sym = ?keysym.modified_sym(), ?mods, "key");
                 if !pressed {
-                    state.switcher_released(mods);
-                    state.app_shortcut_released(code, millis);
-                    if state.keys.repeat.is_some_and(|r| r.code == code) {
-                        state.keys.repeat = None;
-                    }
-                    if let Some(i) = state.keys.grabbed.iter().position(|&k| k == code) {
-                        state.keys.grabbed.swap_remove(i);
-                        state.input_method_key(code, false, mods, millis);
-                        return FilterResult::Intercept(None);
-                    }
-                    let Some(i) = state.keys.suppressed.iter().position(|&k| k == code) else {
-                        return FilterResult::Forward;
-                    };
-                    state.keys.suppressed.swap_remove(i);
-                    state.panel_key_up(keysym.modified_sym());
-                    return FilterResult::Intercept(None);
+                    return state.key_released(code, mods, keysym.modified_sym(), millis);
                 }
                 // As with xkb's own repeat, a new key stops the one repeating.
                 state.keys.repeat = None;
                 let sym = keysym.modified_sym();
-                if let raw @ 0x1008fe01..=0x1008fe0c = sym.raw() {
-                    state.vt_request = Some((raw - 0x1008fe00) as i32);
-                    state.keys.suppressed.push(code);
-                    return FilterResult::Intercept(None);
-                }
-                // The way out of a session on the device, with or without ssh: not past a lock, but
-                // out of one whose client died and left the screen black.
-                if mods.ctrl && mods.alt && sym == smithay::input::keyboard::Keysym::BackSpace && !state.lock_held() {
-                    state.loop_signal.stop();
-                    return FilterResult::Intercept(None);
-                }
-                // The way back from a shader that leaves the screen unreadable, locked or not.
-                if mods.ctrl && mods.alt && mods.shift && sym == Keysym::Escape {
-                    state.shader_toggle();
-                    state.keys.suppressed.push(code);
-                    return FilterResult::Intercept(None);
-                }
-                if sym == Keysym::Escape && state.dnd.is_some() {
-                    state.dnd_cancel();
-                    state.keys.suppressed.push(code);
-                    return FilterResult::Intercept(None);
-                }
-                let owner = state.keyboard_owner();
-                if let crate::keyboard_focus::KeyboardOwner::Lock(_) = owner {
-                    state.switcher_cancel();
-                    if state.lock.holder == crate::lock::Holder::Client {
-                        return FilterResult::Forward;
-                    }
-                    state.lock_key(code.saturating_sub(8), mods, sym);
-                    state.keys.suppressed.push(code);
-                    return FilterResult::Intercept(None);
-                }
-                if state.desk().shell.view == View::Ribbon
-                    && let crate::keyboard_focus::KeyboardOwner::Window(Some(s)) | crate::keyboard_focus::KeyboardOwner::Layer(s) | crate::keyboard_focus::KeyboardOwner::Clicked(s) = &owner
-                    && state.shortcuts_inhibited(s)
-                {
-                    return FilterResult::Forward;
-                }
                 let unshifted = keysym.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
-                let found = lookup(&state.keys.bindings, state.keys.mod_key, mods, unshifted).map(|b| b.bound.clone());
-                if state.switcher.is_open() && !matches!(found, Some(Bound::Action(Action::CycleWindows | Action::CycleWindowsBack))) {
-                    if !state.switcher_key(sym) {
-                        return FilterResult::Forward;
-                    }
-                    state.keys.suppressed.push(code);
-                    return FilterResult::Intercept(None);
-                }
-                if found.is_none()
-                    && mods.alt
-                    && !(mods.ctrl || mods.shift || mods.logo)
-                    && matches!(sym, Keysym::Return | Keysym::KP_Enter)
-                    && state.tour_key()
-                {
-                    state.keys.suppressed.push(code);
-                    return FilterResult::Intercept(None);
-                }
-                if state.picker.is_open() && found.is_none() {
-                    if !state.picker_key(sym, mods.shift) {
-                        return FilterResult::Forward;
-                    }
-                    state.keys.suppressed.push(code);
-                    return FilterResult::Intercept(None);
-                }
-                if state.capture_mode.is_open() && found.is_none() {
-                    if !state.capture_mode_key(sym) {
-                        return FilterResult::Forward;
-                    }
-                    state.keys.suppressed.push(code);
-                    return FilterResult::Intercept(None);
-                }
-                if state.chooser.is_open() && found.is_none() {
-                    if !state.chooser_key(sym) {
-                        return FilterResult::Forward;
-                    }
-                    state.keys.suppressed.push(code);
-                    return FilterResult::Intercept(None);
-                }
-                if found.is_none() && state.app_shortcut_pressed(code, mods, unshifted, millis) {
-                    state.keys.suppressed.push(code);
-                    return FilterResult::Intercept(None);
-                }
-                match found {
-                    Some(bound) => {
-                        state.keys.suppressed.push(code);
-                        FilterResult::Intercept(Some(bound))
-                    }
-                    None if owner.is_layer() => FilterResult::Forward,
-                    None if state.panel_key(sym, *mods) => {
-                        state.keys.suppressed.push(code);
+                match state.key_pressed(code, mods, sym, unshifted, compose, millis) {
+                    Press::Forward => FilterResult::Forward,
+                    Press::Stop => FilterResult::Intercept(None),
+                    Press::Grabbed => {
+                        state.keys.grabbed.push(code);
                         FilterResult::Intercept(None)
                     }
-                    None if sym == Keysym::Escape && !(mods.ctrl || mods.alt || mods.logo || mods.shift) && state.home_escape() => {
+                    taken => {
                         state.keys.suppressed.push(code);
-                        FilterResult::Intercept(None)
-                    }
-                    None if state.home_key(sym, mods) => {
-                        state.keys.suppressed.push(code);
-                        state.key_repeat_start(code, mods, sym);
-                        FilterResult::Intercept(None)
-                    }
-                    None if sym == Keysym::Escape
-                        && !(mods.ctrl || mods.alt || mods.logo || mods.shift)
-                        && state.desk().shell.view == View::Overview
-                        && state.settings.flag("overview.esc") =>
-                    {
-                        state.keys.suppressed.push(code);
-                        FilterResult::Intercept(Some(Bound::OverviewBack))
-                    }
-                    None => {
-                        let evdev = code.saturating_sub(8);
-                        let owner = state.text_owner();
-                        let field = owner == TextOwner::Field || (compose && state.home_type_to_search(evdev, mods, sym));
-                        if field {
-                            if compose && state.greeter.is_some() && state.osk_shown().is_some() {
-                                state.osk_put_away();
-                            }
-                            state.field_key(evdev, mods, sym);
-                        } else if owner == TextOwner::External {
-                            state.input_method_key(code, true, mods, millis);
-                            state.keys.grabbed.push(code);
-                            return FilterResult::Intercept(None);
-                        } else if !(owner == TextOwner::Builtin && compose && state.compose_key(evdev, mods, sym)) {
-                            return FilterResult::Forward;
+                        match taken {
+                            Press::Typed => state.key_repeat_start(code, mods, sym),
+                            Press::Bound(bound) => return FilterResult::Intercept(Some(bound)),
+                            _ => {}
                         }
-                        state.keys.suppressed.push(code);
-                        state.key_repeat_start(code, mods, sym);
                         FilterResult::Intercept(None)
                     }
                 }
@@ -298,6 +169,147 @@ impl Subline {
             self.perform_bound(bound);
         }
         self.field_submit_pending();
+    }
+
+    fn key_released(&mut self, code: u32, mods: &ModifiersState, sym: Keysym, millis: u32) -> FilterResult<Option<Bound>> {
+        self.switcher_released(mods);
+        self.app_shortcut_released(code, millis);
+        if self.keys.repeat.is_some_and(|r| r.code == code) {
+            self.keys.repeat = None;
+        }
+        if let Some(i) = self.keys.grabbed.iter().position(|&k| k == code) {
+            self.keys.grabbed.swap_remove(i);
+            self.input_method_key(code, false, mods, millis);
+            return FilterResult::Intercept(None);
+        }
+        let Some(i) = self.keys.suppressed.iter().position(|&k| k == code) else {
+            return FilterResult::Forward;
+        };
+        self.keys.suppressed.swap_remove(i);
+        self.panel_key_up(sym);
+        FilterResult::Intercept(None)
+    }
+
+    /// Who takes a pressed key, in this order: the system's keys, a lock, a surface inhibiting
+    /// the shell's shortcuts, a sheet open over the shell, apps' global shortcuts, the shell's
+    /// bindings and keys, and last the text input.
+    fn key_pressed(&mut self, code: u32, mods: &ModifiersState, sym: Keysym, unshifted: Keysym, compose: bool, millis: u32) -> Press {
+        if let Some(press) = self.system_key(mods, sym) {
+            return press;
+        }
+        let owner = self.keyboard_owner();
+        if let crate::keyboard_focus::KeyboardOwner::Lock(_) = owner {
+            self.switcher_cancel();
+            if self.lock.holder == crate::lock::Holder::Client {
+                return Press::Forward;
+            }
+            self.lock_key(code.saturating_sub(8), mods, sym);
+            return Press::Taken;
+        }
+        if self.desk().shell.view == View::Ribbon
+            && let crate::keyboard_focus::KeyboardOwner::Window(Some(s)) | crate::keyboard_focus::KeyboardOwner::Layer(s) | crate::keyboard_focus::KeyboardOwner::Clicked(s) = &owner
+            && self.shortcuts_inhibited(s)
+        {
+            return Press::Forward;
+        }
+        let found = lookup(&self.keys.bindings, self.keys.mod_key, mods, unshifted).map(|b| b.bound.clone());
+        if let Some(press) = self.sheet_key(found.as_ref(), mods, sym) {
+            return press;
+        }
+        match found {
+            None if self.app_shortcut_pressed(code, mods, unshifted, millis) => Press::Taken,
+            Some(bound) => Press::Bound(bound),
+            None if owner.is_layer() => Press::Forward,
+            None => self.shell_key(mods, sym).unwrap_or_else(|| self.text_key(code, mods, sym, compose, millis)),
+        }
+    }
+
+    /// The keys that work whatever has the keyboard: VT switches, Ctrl+Alt+Backspace out of the
+    /// session (not past a lock), Ctrl+Alt+Shift+Esc to turn the screen shaders off, and Esc
+    /// during a drag.
+    fn system_key(&mut self, mods: &ModifiersState, sym: Keysym) -> Option<Press> {
+        if let raw @ 0x1008fe01..=0x1008fe0c = sym.raw() {
+            self.vt_request = Some((raw - 0x1008fe00) as i32);
+            return Some(Press::Taken);
+        }
+        // The way out of a session on the device, with or without ssh: not past a lock, but
+        // out of one whose client died and left the screen black.
+        if mods.ctrl && mods.alt && sym == Keysym::BackSpace && !self.lock_held() {
+            self.loop_signal.stop();
+            return Some(Press::Stop);
+        }
+        // The way back from a shader that leaves the screen unreadable, locked or not.
+        if mods.ctrl && mods.alt && mods.shift && sym == Keysym::Escape {
+            self.shader_toggle();
+            return Some(Press::Taken);
+        }
+        if sym == Keysym::Escape && self.dnd.is_some() {
+            self.dnd_cancel();
+            return Some(Press::Taken);
+        }
+        None
+    }
+
+    /// A sheet open over the shell takes the keys it knows, and lets the rest through to the
+    /// app: the window switcher (but its own cycling keys), the tour's card (Alt+Enter), the
+    /// colour picker, capture mode and the screen sharing chooser. A binding goes past them.
+    fn sheet_key(&mut self, found: Option<&Bound>, mods: &ModifiersState, sym: Keysym) -> Option<Press> {
+        let taken = |took: bool| Some(if took { Press::Taken } else { Press::Forward });
+        if self.switcher.is_open() && !matches!(found, Some(Bound::Action(Action::CycleWindows | Action::CycleWindowsBack))) {
+            return taken(self.switcher_key(sym));
+        }
+        if found.is_some() {
+            return None;
+        }
+        if mods.alt && !(mods.ctrl || mods.shift || mods.logo) && matches!(sym, Keysym::Return | Keysym::KP_Enter) && self.tour_key() {
+            return Some(Press::Taken);
+        }
+        if self.picker.is_open() {
+            return taken(self.picker_key(sym, mods.shift));
+        }
+        if self.capture_mode.is_open() {
+            return taken(self.capture_mode_key(sym));
+        }
+        if self.chooser.is_open() {
+            return taken(self.chooser_key(sym));
+        }
+        None
+    }
+
+    /// The shell's own keys when no binding has the key: the open panel's, Esc putting home or
+    /// the overview away, and home's arrows and Enter.
+    fn shell_key(&mut self, mods: &ModifiersState, sym: Keysym) -> Option<Press> {
+        let plain_esc = sym == Keysym::Escape && !(mods.ctrl || mods.alt || mods.logo || mods.shift);
+        if self.panel_key(sym, *mods) || (plain_esc && self.home_escape()) {
+            return Some(Press::Taken);
+        }
+        if self.home_key(sym, mods) {
+            return Some(Press::Typed);
+        }
+        if plain_esc && self.desk().shell.view == View::Overview && self.settings.flag("overview.esc") {
+            return Some(Press::Bound(Bound::OverviewBack));
+        }
+        None
+    }
+
+    /// A key no one else took goes to who owns text input (`text_owner`): a shell field, a
+    /// search typed on home, the input method's grab, the built-in composition; else the app.
+    fn text_key(&mut self, code: u32, mods: &ModifiersState, sym: Keysym, compose: bool, millis: u32) -> Press {
+        let evdev = code.saturating_sub(8);
+        let owner = self.text_owner();
+        let field = owner == TextOwner::Field || (compose && self.home_type_to_search(evdev, mods, sym));
+        if field {
+            if compose && self.greeter.is_some() && self.osk_shown().is_some() {
+                self.osk_put_away();
+            }
+            self.field_key(evdev, mods, sym);
+        } else if owner == TextOwner::External {
+            self.input_method_key(code, true, mods, millis);
+            return Press::Grabbed;
+        } else if !(owner == TextOwner::Builtin && compose && self.compose_key(evdev, mods, sym)) {
+            return Press::Forward;
+        }
+        Press::Typed
     }
 
     fn key_repeat_start(&mut self, code: u32, mods: &ModifiersState, sym: Keysym) {
@@ -328,4 +340,20 @@ impl Subline {
             TimeoutAction::ToDuration(every)
         });
     }
+}
+
+/// Where a pressed key went, which decides where its release goes.
+enum Press {
+    /// To the app.
+    Forward,
+    /// The shell's: its release is the shell's too.
+    Taken,
+    /// The shell types it and repeats it while it is held.
+    Typed,
+    /// A binding's, done once the key has been handled.
+    Bound(Bound),
+    /// The input method's grab, which gets its release too.
+    Grabbed,
+    /// The session ends; nothing more is done with it.
+    Stop,
 }
