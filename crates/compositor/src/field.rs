@@ -5,7 +5,6 @@ use std::io::{Read, Write};
 
 use smithay::{
     input::keyboard::{Keysym, ModifiersState},
-    reexports::calloop::channel,
     wayland::selection::data_device::{current_data_device_selection_userdata, request_data_device_client_selection, set_data_device_selection},
 };
 use subline_osk_layout::code;
@@ -183,11 +182,8 @@ impl Subline {
         if !requested {
             return;
         }
-        let (tx, rx) = channel::channel::<String>();
-        let _ = self.loop_handle.insert_source(rx, |event, _, state| {
-            if let channel::Event::Msg(text) = event {
-                state.field_insert(&text);
-            }
+        let tx = crate::state::to_loop(&self.loop_handle, |state, text: String| {
+            state.field_insert(&text);
         });
         std::thread::spawn(move || {
             let mut text = String::new();

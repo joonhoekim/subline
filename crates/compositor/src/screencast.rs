@@ -7,7 +7,6 @@ use std::{ffi::OsString, path::PathBuf, time::Instant};
 
 use smithay::{
     output::Output,
-    reexports::calloop::channel,
     utils::{Logical, Rectangle},
 };
 use subline_i18n::tr;
@@ -136,13 +135,10 @@ impl Subline {
         tracing::info!(path = %path.display(), "screencast");
         let pid = child.id();
         self.screencast.running = Some(Running { pid, since: Instant::now(), wake: None });
-        let (tx, rx) = channel::channel::<(PathBuf, bool)>();
-        let _ = self.loop_handle.insert_source(rx, move |event, _, state| {
-            if let channel::Event::Msg((path, ok)) = event {
-                // Stopped and started again before it ended: the new one runs on.
-                state.screencast.running.take_if(|r| r.pid == pid);
-                state.screencast_done(path, ok);
-            }
+        let tx = crate::state::to_loop(&self.loop_handle, move |state, (path, ok)| {
+            // Stopped and started again before it ended: the new one runs on.
+            state.screencast.running.take_if(|r| r.pid == pid);
+            state.screencast_done(path, ok);
         });
         std::thread::spawn(move || {
             let ok = child.wait().is_ok_and(|s| s.success());

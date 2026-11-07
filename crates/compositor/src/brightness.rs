@@ -5,10 +5,7 @@
 
 use std::sync::mpsc;
 
-use smithay::reexports::calloop::{
-    channel,
-    timer::{TimeoutAction, Timer},
-};
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use subline_power::light::{Auto, STEP};
 
 use crate::{providers::light, state::Subline};
@@ -43,11 +40,8 @@ impl Subline {
         }
         self.brightness.claimed = want;
         if want && self.brightness.sensor.is_none() {
-            let (tx, rx) = channel::channel();
-            let _ = self.loop_handle.insert_source(rx, |event, _, state| {
-                if let channel::Event::Msg(lux) = event {
-                    state.brightness_light(lux);
-                }
+            let tx = crate::state::to_loop(&self.loop_handle, |state, lux| {
+                state.brightness_light(lux);
             });
             self.brightness.sensor = Some(light::start(tx));
         }

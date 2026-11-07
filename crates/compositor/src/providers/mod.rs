@@ -738,13 +738,7 @@ impl Subline {
 }
 
 fn updates(handle: &LoopHandle<'static, crate::state::State>) -> channel::Sender<Update> {
-    let (tx, rx) = channel::channel();
-    let _ = handle.insert_source(rx, |event, _, state| {
-        if let channel::Event::Msg(update) = event {
-            state.providers_update(update);
-        }
-    });
-    tx
+    crate::state::to_loop(handle, |state, update| state.providers_update(update))
 }
 
 #[cfg(test)]

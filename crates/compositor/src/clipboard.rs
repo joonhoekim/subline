@@ -6,13 +6,10 @@ use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use smithay::{
-    reexports::calloop::channel,
-    wayland::selection::{
+use smithay::wayland::selection::{
         SelectionSource, SelectionTarget,
         data_device::{current_data_device_selection_userdata, request_data_device_client_selection},
-    },
-};
+    };
 
 use crate::panel::PanelKind;
 use crate::state::Subline;
@@ -167,11 +164,8 @@ impl Subline {
             return;
         }
         let max = self.settings.number("clipboard.max_kb").max(1.0) as usize * 1024;
-        let (tx, rx) = channel::channel::<String>();
-        let _ = self.loop_handle.insert_source(rx, move |event, _, state| {
-            if let channel::Event::Msg(text) = event {
-                state.clipboard_got(serial, text, app.clone());
-            }
+        let tx = crate::state::to_loop(&self.loop_handle, move |state, text| {
+            state.clipboard_got(serial, text, app.clone());
         });
         std::thread::spawn(move || {
             if let Some(hint) = secret

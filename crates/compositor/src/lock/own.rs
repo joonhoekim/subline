@@ -354,13 +354,10 @@ impl Subline {
         let Some(secret) = self.lock.unlock.submit() else { return };
         let since = self.lock.since;
         let answers = self.lock_answers();
-        let (tx, rx) = channel::channel::<bool>();
         // Each check answers once on its own channel, tagged with its lock.
         let forward = answers.clone();
-        let _ = self.loop_handle.insert_source(rx, move |event, _, _| {
-            if let channel::Event::Msg(ok) = event {
-                let _ = forward.send((since, ok));
-            }
+        let tx = crate::state::to_loop(&self.loop_handle, move |_, ok| {
+            let _ = forward.send((since, ok));
         });
         self.lock.auth.check(secret, tx);
         self.request_redraw();
@@ -371,11 +368,8 @@ impl Subline {
         if let Some(tx) = &self.lock.answers {
             return tx.clone();
         }
-        let (tx, rx) = channel::channel::<(Instant, bool)>();
-        let _ = self.loop_handle.insert_source(rx, |event, _, state| {
-            if let channel::Event::Msg((since, ok)) = event {
-                state.lock_checked(since, ok);
-            }
+        let tx = crate::state::to_loop(&self.loop_handle, |state, (since, ok)| {
+            state.lock_checked(since, ok);
         });
         self.lock.answers = Some(tx.clone());
         tx

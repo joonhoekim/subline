@@ -784,6 +784,22 @@ impl Subline {
 
 struct WindowId(u64);
 
+/// A sender from any thread whose messages `f` takes on the event loop. Should the loop not take
+/// the channel, what is sent is dropped.
+pub fn to_loop<T: 'static>(handle: &LoopHandle<'static, State>, mut f: impl FnMut(&mut State, T) + 'static) -> smithay::reexports::calloop::channel::Sender<T> {
+    use smithay::reexports::calloop::channel;
+    let (tx, rx) = channel::channel();
+    let inserted = handle.insert_source(rx, move |event, _, state| {
+        if let channel::Event::Msg(message) = event {
+            f(state, message);
+        }
+    });
+    if let Err(err) = inserted {
+        tracing::warn!(err = %err.error, "a channel the loop did not take");
+    }
+    tx
+}
+
 pub fn window_id(window: &Window) -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     window

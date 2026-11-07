@@ -1,6 +1,6 @@
 //! Auto-rotate from iio-sensor-proxy's accelerometer, turning output and touch together.
 
-use smithay::reexports::calloop::{LoopHandle, channel};
+use smithay::reexports::calloop::LoopHandle;
 
 use subline_gesture::TouchEvent;
 
@@ -43,11 +43,8 @@ pub struct Turning {
 
 /// The accelerometer's orientations into `sensor_rotation`; claimed by `rotation_sensor_follow`.
 pub fn watch(handle: &LoopHandle<'static, State>) -> std::sync::mpsc::Sender<crate::providers::accel::Command> {
-    let (tx, rx) = channel::channel();
-    let _ = handle.insert_source(rx, |event, _, state| {
-        if let channel::Event::Msg(rotation) = event {
-            state.sensor_rotation(rotation);
-        }
+    let tx = crate::state::to_loop(handle, |state, rotation| {
+        state.sensor_rotation(rotation);
     });
     crate::providers::accel::start(tx)
 }

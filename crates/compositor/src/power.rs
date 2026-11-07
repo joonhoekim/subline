@@ -10,7 +10,7 @@ use std::{
 
 use smithay::reexports::{
     calloop::{
-        RegistrationToken, channel,
+        RegistrationToken,
         timer::{TimeoutAction, Timer},
     },
     wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -155,11 +155,8 @@ impl Subline {
         self.power.idle = idle;
         self.lock.auth = crate::lock::Authenticator::for_session(self.caps.simulated);
         if logind {
-            let (tx, rx) = channel::channel();
-            let _ = self.loop_handle.insert_source(rx, |event, _, state| {
-                if let channel::Event::Msg(signal) = event {
-                    state.power_logind(signal);
-                }
+            let tx = crate::state::to_loop(&self.loop_handle, |state, signal| {
+                state.power_logind(signal);
             });
             self.power.logind = Some(logind::start(tx));
             self.providers_watch(Consumer::BatteryWarning, 1);
