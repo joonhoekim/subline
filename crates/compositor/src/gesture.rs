@@ -399,10 +399,7 @@ impl Subline {
     }
 
     fn drag_begin(&mut self, axis: Axis, gain: f64) {
-        let kept = self.follow_fold(axis);
-        let motion = self.motion_mut(axis);
-        let base = motion.value(Instant::now()) + kept;
-        *motion = Motion::Drag { offset: base };
+        let base = self.pan_drag(axis);
         self.drag = Some(Drag { axis, base, gain, past_commit: false, landing: 0 });
     }
 

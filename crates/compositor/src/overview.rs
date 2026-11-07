@@ -152,132 +152,18 @@ impl Subline {
         match event {
             TouchEvent::Down { slot, x, y } if self.shell_touch.is_none() => {
                 let Some(pos) = self.denormalized(x, y) else { return };
-                let target = match self.desk().shell.view {
-                    View::Home => self.home_target(pos),
-                    _ => self.overview_target(pos),
-                };
-                let press = match target {
-                    Target::RowClose { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.row_close_held(press))),
-                    Target::Tile(_) => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.overview_tile_held(press))),
-                    Target::HomeApp { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.home_app_held(press))),
-                    _ => None,
-                };
-                let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
-                let display = self.current_output().cloned();
-                self.shell_touch = Some(ShellTouch { track, base: 0.0, cross: None, target, home: None, press, display });
+                self.shell_touch_down(slot, pos);
             }
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let Some(mut touch) = self.shell_touch.take().filter(|t| t.track.slot == slot) else { return };
-                touch.track.last = pos;
-                let d = touch.track.moved();
-                let home = self.desk().shell.view == View::Home;
-                let threshold = self.mm(self.recognizer.config.move_threshold_mm);
-                if let Target::Grid(grid) = touch.target
-                    && touch.track.past(threshold)
-                    && self.displays.list.len() > 1
-                {
-                    touch.target = Target::GridDrag(grid);
-                }
-                if let Target::GridDrag(_) = touch.target {
-                    self.request_redraw();
+                if self.shell_touch_moved(&mut touch, pos, t_us) {
                     self.shell_touch = Some(touch);
-                    return;
                 }
-                // Moved on, the finger that opened an app's menu takes the app to the dock.
-                if let Target::HomeApp { app, held: true, .. } = touch.target
-                    && touch.track.past(threshold)
-                    && let Some(icon) = self.home_lifted(app)
-                    && self.dock_adopt(touch.track.clone(), app, icon)
-                {
-                    return;
-                }
-                // A menu holds the finger that opened it, and one on it, still.
-                if let Target::HomeApp { held: true, .. } | Target::HomeMenu(_) = touch.target {
-                    touch.track.lock_axis(threshold, Axis::Horizontal);
-                    self.request_redraw();
-                    self.shell_touch = Some(touch);
-                    return;
-                }
-                if let Some(axis) = touch.track.lock_axis(threshold, Axis::Horizontal) {
-                    touch.target = Target::Empty;
-                    if home {
-                        touch.home = Some(self.home_pan_begin(axis, d.y > 0.0));
-                    } else if self.desk().shell.whole {
-                        let now = Instant::now();
-                        touch.base = self.whole_pan(axis).value(now);
-                        let base = self.whole_pan(other(axis)).value(now);
-                        touch.cross = Some((base, VelocityTracker::new(self.recognizer.config.velocity_window_us)));
-                    } else {
-                        let kept = self.follow_fold(axis);
-                        let motion = self.motion_mut(axis);
-                        touch.base = motion.value(Instant::now()) + kept;
-                        *motion = Motion::Drag { offset: touch.base };
-                        let kept = self.follow_fold(other(axis));
-                        let motion = self.motion_mut(other(axis));
-                        let base = motion.value(Instant::now()) + kept;
-                        *motion = Motion::Drag { offset: base };
-                        touch.cross = Some((base, VelocityTracker::new(self.recognizer.config.velocity_window_us)));
-                    }
-                }
-                if let Some(pan) = touch.home {
-                    self.home_pan_move(pan, &mut touch.track, t_us);
-                } else if home {
-                } else if let Some(axis) = touch.track.axis
-                    && self.desk().shell.whole
-                {
-                    touch.track.velocity.push(t_us, along(axis, d));
-                    self.whole_pan_hold(axis, touch.base + along(axis, d));
-                    if let Some((base, velocity)) = &mut touch.cross {
-                        velocity.push(t_us, along(other(axis), d));
-                        let base = *base;
-                        self.whole_pan_hold(other(axis), base + along(other(axis), d));
-                    }
-                    self.request_redraw();
-                } else if let Some(axis) = touch.track.axis {
-                    let moved = along(axis, d) / self.pan_zoom(axis, Instant::now());
-                    touch.track.velocity.push(t_us, moved);
-                    if let Motion::Drag { offset } = self.motion_mut(axis) {
-                        *offset = touch.base + moved;
-                    }
-                    if let Some((base, velocity)) = &mut touch.cross {
-                        let across = along(other(axis), d) / self.pan_zoom(other(axis), Instant::now());
-                        velocity.push(t_us, across);
-                        if let Motion::Drag { offset } = self.motion_mut(other(axis)) {
-                            *offset = *base + across;
-                        }
-                    }
-                    // A drag moves: the frame's tick lays it out, the lift commits it.
-                    self.request_redraw();
-                }
-                self.shell_touch = Some(touch);
             }
             TouchEvent::Up { slot } => {
                 let Some(touch) = self.shell_touch.take().filter(|t| t.track.slot == slot) else { return };
-                let velocity = touch.track.velocity.velocity();
-                match (touch.track.axis, &touch.target) {
-                    (_, Target::GridDrag(grid)) => {
-                        if let Some(&(display, _, _)) = self.grid_rows().iter().find(|(_, band, _)| band.to_f64().contains(touch.track.last)) {
-                            self.give_grid(*grid, display);
-                        }
-                        self.request_redraw();
-                    }
-                    (None, _) => self.shell_tap(touch.track.last, touch.target, touch.press),
-                    _ if touch.home.is_some() => self.home_pan_end(touch.home.unwrap(), velocity),
-                    (Some(_), _) if self.desk().shell.view == View::Home => {}
-                    (Some(axis), _) if self.desk().shell.whole => {
-                        if let Some((_, velocity)) = &touch.cross {
-                            self.whole_pan_release(other(axis), velocity.velocity());
-                        }
-                        self.whole_pan_release(axis, velocity);
-                    }
-                    (Some(axis), _) => {
-                        if let Some((_, velocity)) = &touch.cross {
-                            self.shell_pan_end(other(axis), velocity.velocity());
-                        }
-                        self.shell_pan_end(axis, velocity);
-                    }
-                }
+                self.shell_touch_up(touch);
             }
             TouchEvent::Cancel => {
                 if let Some(ShellTouch { home: Some(pan), .. }) = self.shell_touch.take() {
@@ -285,6 +171,151 @@ impl Subline {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn shell_touch_down(&mut self, slot: u32, pos: Point<f64, Logical>) {
+        let target = match self.desk().shell.view {
+            View::Home => self.home_target(pos),
+            _ => self.overview_target(pos),
+        };
+        let press = match target {
+            Target::RowClose { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.row_close_held(press))),
+            Target::Tile(_) => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.overview_tile_held(press))),
+            Target::HomeApp { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.home_app_held(press))),
+            _ => None,
+        };
+        let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
+        let display = self.current_output().cloned();
+        self.shell_touch = Some(ShellTouch { track, base: 0.0, cross: None, target, home: None, press, display });
+    }
+
+    /// Whether the shell keeps the finger: an app's icon lifted to the dock is the dock's.
+    fn shell_touch_moved(&mut self, touch: &mut ShellTouch, pos: Point<f64, Logical>, t_us: u64) -> bool {
+        touch.track.last = pos;
+        let threshold = self.mm(self.recognizer.config.move_threshold_mm);
+        if let Target::Grid(grid) = touch.target
+            && touch.track.past(threshold)
+            && self.displays.list.len() > 1
+        {
+            touch.target = Target::GridDrag(grid);
+        }
+        if let Target::GridDrag(_) = touch.target {
+            self.request_redraw();
+            return true;
+        }
+        // Moved on, the finger that opened an app's menu takes the app to the dock.
+        if let Target::HomeApp { app, held: true, .. } = touch.target
+            && touch.track.past(threshold)
+            && let Some(icon) = self.home_lifted(app)
+            && self.dock_adopt(touch.track.clone(), app, icon)
+        {
+            return false;
+        }
+        // A menu holds the finger that opened it, and one on it, still.
+        if let Target::HomeApp { held: true, .. } | Target::HomeMenu(_) = touch.target {
+            touch.track.lock_axis(threshold, Axis::Horizontal);
+            self.request_redraw();
+            return true;
+        }
+        if let Some(axis) = touch.track.lock_axis(threshold, Axis::Horizontal) {
+            touch.target = Target::Empty;
+            self.shell_pan_begin(touch, axis);
+        }
+        self.shell_pan_move(touch, t_us);
+        true
+    }
+
+    fn shell_pan_begin(&mut self, touch: &mut ShellTouch, axis: Axis) {
+        let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
+        if self.desk().shell.view == View::Home {
+            touch.home = Some(self.home_pan_begin(axis, touch.track.moved().y > 0.0));
+        } else if self.desk().shell.whole {
+            let now = Instant::now();
+            touch.base = self.whole_pan(axis).value(now);
+            touch.cross = Some((self.whole_pan(other(axis)).value(now), velocity));
+        } else {
+            touch.base = self.pan_drag(axis);
+            touch.cross = Some((self.pan_drag(other(axis)), velocity));
+        }
+    }
+
+    /// The camera's motion on `axis` held by the finger, from where it is now.
+    pub(crate) fn pan_drag(&mut self, axis: Axis) -> f64 {
+        let kept = self.follow_fold(axis);
+        let motion = self.motion_mut(axis);
+        let base = motion.value(Instant::now()) + kept;
+        *motion = Motion::Drag { offset: base };
+        base
+    }
+
+    fn shell_pan_move(&mut self, touch: &mut ShellTouch, t_us: u64) {
+        if let Some(pan) = touch.home {
+            self.home_pan_move(pan, &mut touch.track, t_us);
+            return;
+        }
+        let Some(axis) = touch.track.axis else { return };
+        if self.desk().shell.view == View::Home {
+            return;
+        }
+        let d = touch.track.moved();
+        if self.desk().shell.whole {
+            touch.track.velocity.push(t_us, along(axis, d));
+            self.whole_pan_hold(axis, touch.base + along(axis, d));
+            if let Some((base, velocity)) = &mut touch.cross {
+                velocity.push(t_us, along(other(axis), d));
+                let base = *base;
+                self.whole_pan_hold(other(axis), base + along(other(axis), d));
+            }
+        } else {
+            let moved = along(axis, d) / self.pan_zoom(axis, Instant::now());
+            touch.track.velocity.push(t_us, moved);
+            if let Motion::Drag { offset } = self.motion_mut(axis) {
+                *offset = touch.base + moved;
+            }
+            if let Some((base, velocity)) = &mut touch.cross {
+                let across = along(other(axis), d) / self.pan_zoom(other(axis), Instant::now());
+                velocity.push(t_us, across);
+                if let Motion::Drag { offset } = self.motion_mut(other(axis)) {
+                    *offset = *base + across;
+                }
+            }
+        }
+        // A drag moves: the frame's tick lays it out, the lift commits it.
+        self.request_redraw();
+    }
+
+    fn shell_touch_up(&mut self, touch: ShellTouch) {
+        let velocity = touch.track.velocity.velocity();
+        if let Target::GridDrag(grid) = touch.target {
+            if let Some(&(display, _, _)) = self.grid_rows().iter().find(|(_, band, _)| band.to_f64().contains(touch.track.last)) {
+                self.give_grid(grid, display);
+            }
+            self.request_redraw();
+            return;
+        }
+        let Some(axis) = touch.track.axis else {
+            self.shell_tap(touch.track.last, touch.target, touch.press);
+            return;
+        };
+        if let Some(pan) = touch.home {
+            self.home_pan_end(pan, velocity);
+            return;
+        }
+        if self.desk().shell.view == View::Home {
+            return;
+        }
+        let across = touch.cross.as_ref().map(|(_, v)| v.velocity());
+        if self.desk().shell.whole {
+            if let Some(v) = across {
+                self.whole_pan_release(other(axis), v);
+            }
+            self.whole_pan_release(axis, velocity);
+        } else {
+            if let Some(v) = across {
+                self.shell_pan_end(other(axis), v);
+            }
+            self.shell_pan_end(axis, velocity);
         }
     }
 
