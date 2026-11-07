@@ -161,7 +161,8 @@ graph TB
 - **경계 코드**: IPC 요청 분류 `kind()`(`_` 팔 없이), `state::to_loop`, `Update::domain`이 명령의 진행을 영역으로 치지 않음.
 - **큰 파일 나누기(옮기기만)**: `osk/`(show·keys·draw·skin·menu·shader), config의 knobs·actions·settings·schema·edit·tests, 컴포지터의 `ipc/`(mod·requests·shell_state).
 - **긴 함수**: `layout_here`가 이름 붙은 단계와 `Laid`, 키 경로가 `key_pressed`와 `Press`, `main`이 `Args`와 `start_shell`.
-- **경계 좁히기**: `touch_dropped`가 udev의 libinput 소스 안으로, 도는 디스플레이는 `rotation::turns`, 거울의 프레임은 `Here.mirror`.
+- **경계 좁히기**: `touch_dropped`가 udev의 libinput 소스 안으로, 도는 디스플레이는 `rotation::turns`, 거울의 프레임은 `Here.mirror`, 터치 모듈만 읽던 두 필드가 그 모듈의 `Touches`(비공개 필드), 함께 돌 수 없는 줌·동작 스와이프가 `Swipe` 하나.
+- **셸 화면**: 140줄짜리 `shell_touch`가 내림·움직임·팬·뗌의 이름 붙은 함수로, 손가락 아래 카메라를 붙드는 세 벌이 `pan_drag`, 장면을 손으로 짜던 두 곳(`Subline::scene`, `dock_fade_tick`)이 `Here`에서 `Scene::new`로. 홈의 facts는 프레임마다 한 번(메뉴가 열렸을 때 둘, 그때 질의는 비어 있다)이라 memo를 두지 않았다.
 
 ### 일부러 하지 않은 것
 
@@ -170,11 +171,12 @@ graph TB
 - 키 경로를 단계 배열로 두기: 순서를 데이터로 바꾸면 해석기를 읽어야 한다. 이름 붙은 함수를 차례로 부르는 것이 더 읽힌다.
 - `press_on_shell`을 표면 표(`SURFACES`)로 판정하기: 표의 `claims`는 터치를 잡는 부수 효과(`&mut`)와 섞여 있어 판정과 잡기를 먼저 갈라야 한다. 지금 둘이 어긋난 사례는 없다.
 - 렌더러의 갈래(`Udev`·`Winit`·`Headless` GPU·pixman) 합치기: 렌더러 타입이 달라 매크로나 trait 객체가 든다.
-- 스와이프 상태(`drag`·`zoom_swipe`·`action_swipe`)를 enum 하나로: `drag`를 읽는 곳이 많아 짧은 판정이 길어진다.
+- `drag`까지 `Swipe`에 넣기: `drag`를 읽는 곳이 많아 짧은 판정이 길어진다.
 - OSK의 `manual`·`dismissed`를 enum으로: 네 조합이 다 뜻이 있다(손으로 부른 동안에도 쓸어 내린 기억이 남아, 잠금이 손으로 부른 것을 풀 때 쓰인다).
 - 선택지 라벨을 config의 표로 옮기기: 사람에게 보이는 글이 설정 크레이트로 간다. 빠짐은 시험이 잡는다.
 - `same_combo` 두 벌: 컴포지터는 keysym으로, config는 글로 견준다. config에는 xkb가 없다.
-- 한 파일만 쓰는 `Subline` 필드를 묶기만 하는 것: 얻는 것이 적다. 백엔드 전용 상태를 빼는 것만 했다.
+- 패널 쪽 누름(미디어·달력·클립보드)을 `TouchTrack`이나 공용 `Press<B>`로: 셋이 움직임을 다르게 친다(움직이면 취소, 밀기와 움직임을 가름, 세로가 앞설 때만 스크롤). 묶어도 `start`와 `moved` 두 필드뿐이다.
+- `scene()` 위의 한 줄짜리 대리 메서드 걷기: 저마다 디스플레이가 없을 때의 기본값을 쥐고 있어, 걷으면 부르는 곳마다 그 기본값이 퍼진다.
 - 설정 앱이 셰이더 상태를 1.5초 뒤에 묻는 것: 컴포지터가 읽었다는 알림이 생기면 그때 바꾼다.
 
 ### 주인이 정할 것으로 남은 것
