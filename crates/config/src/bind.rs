@@ -57,6 +57,59 @@ impl fmt::Display for Bound {
     }
 }
 
+/// A key combination as its modifiers and key name ("Mod+Shift+J": `main` and `shift`, "J").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Combo {
+    /// The Mod key (`Mod` or `Super` in the file).
+    pub main: bool,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub key: String,
+}
+
+impl Combo {
+    /// `None` when a modifier is unknown or the key is missing.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
+        let key = parts.pop()?.to_owned();
+        let mut combo = Combo { main: false, shift: false, ctrl: false, alt: false, key };
+        for part in parts {
+            match part.to_ascii_lowercase().as_str() {
+                "mod" | "super" => combo.main = true,
+                "shift" => combo.shift = true,
+                "ctrl" | "control" => combo.ctrl = true,
+                "alt" => combo.alt = true,
+                _ => return None,
+            }
+        }
+        (!combo.key.is_empty()).then_some(combo)
+    }
+
+    /// As written in the file: "Mod+Shift+J".
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        for (on, name) in [(self.main, "Mod+"), (self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")] {
+            if on {
+                out.push_str(name);
+            }
+        }
+        out + &self.key
+    }
+
+    fn same(&self, other: &Combo) -> bool {
+        (self.main, self.shift, self.ctrl, self.alt) == (other.main, other.shift, other.ctrl, other.alt) && self.key.eq_ignore_ascii_case(&other.key)
+    }
+}
+
+/// Whether two key combinations name the same keys.
+pub fn same_combo(a: &str, b: &str) -> bool {
+    match (Combo::parse(a), Combo::parse(b)) {
+        (Some(a), Some(b)) => a.same(&b),
+        _ => a.trim().eq_ignore_ascii_case(b.trim()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
