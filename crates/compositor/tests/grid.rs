@@ -61,7 +61,7 @@ fn the_default_workspace_action_goes_to_the_middle_cell() {
 
 #[test]
 fn any_grid_starts_on_its_middle_cell() {
-    for (config, middle) in [("count = 5\ncolumns = 5\ndefault = 1\n", 12), ("count = 1\ncolumns = 3\n", 1), ("count = 4\ncolumns = 2\n", 7)] {
+    for (config, middle) in [("rows = 5\ncolumns = 5\ndefault = 1\n", 12), ("rows = 1\ncolumns = 3\n", 1), ("rows = 4\ncolumns = 2\n", 7)] {
         let compositor = Compositor::new("1520x952").config(&format!("version = 1\n[workspaces]\n{config}")).start();
         assert_eq!(at(&compositor), (middle, View::Home), "{config}");
         compositor.send(Request::Workspace(1));
@@ -504,7 +504,7 @@ fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
     compositor.wait_still();
 
     // A grid that fits at the overview's zoom stays at it, the whole grid in sight.
-    compositor.configure("version = 1\n[workspaces]\ncount = 1\ncolumns = 3\n[overview]\nzoom = 0.2\nfit = true\n");
+    compositor.configure("version = 1\n[workspaces]\nrows = 1\ncolumns = 3\n[overview]\nzoom = 0.2\nfit = true\n");
     wait_for("one row", || (compositor.state().workspaces.len() == 3).then_some(()));
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -637,7 +637,7 @@ fn the_strips_left_pulled_further_zooms_out_further() {
 
 #[test]
 fn a_grid_too_big_for_the_screen_pans_in_the_whole_view() {
-    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nfit = true\n[workspaces]\ncount = 9\ncolumns = 9\n").start();
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nfit = true\n[workspaces]\nrows = 9\ncolumns = 9\n").start();
     compositor.send(Request::Workspace(41));
     let _a = compositor.open("test.a", RED.0);
     compositor.action(Action::Overview);
@@ -788,7 +788,7 @@ fn a_grids_size_changes_around_its_middle() {
     assert_eq!(compositor.active_cell(), 2, "the current cell goes with it");
     assert_eq!(sizes(&compositor), [(1, Some([3, 3])), (2, Some([3, 3]))]);
 
-    compositor.configure(&config("count = 1\nsize_2 = \"5x5\"\n"));
+    compositor.configure(&config("rows = 1\nsize_2 = \"5x5\"\n"));
     wait_for("five by five", || (compositor.state().workspaces.len() == 25).then_some(()));
     assert_eq!((apps(&compositor, 12), apps(&compositor, 8)), (vec!["test.b".to_owned()], vec!["test.d".to_owned()]));
     assert_eq!(sizes(&compositor), [(1, Some([1, 3])), (2, Some([5, 5]))], "grid 1 follows the shared size alone");
@@ -926,7 +926,7 @@ fn keep_shot(compositor: &Compositor, name: &str) {
 }
 
 fn nine_at_a_glance(more: &str) -> (Compositor, Vec<TestWindow>) {
-    let config = format!("version = 1\n[focus]\nborder = false\n[workspaces]\ncount = 1\ncolumns = 9\n[overview]\nfit = false\nwhole_zoom = 0.2\n{more}");
+    let config = format!("version = 1\n[focus]\nborder = false\n[workspaces]\nrows = 1\ncolumns = 9\n[overview]\nfit = false\nwhole_zoom = 0.2\n{more}");
     let compositor = Compositor::new("1520x952").config(&config).start();
     let windows = nine_in_a_row(&compositor);
     compositor.action(Action::Overview);

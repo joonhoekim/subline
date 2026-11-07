@@ -394,7 +394,7 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-power-key-logind-about"),
     },
-    number("workspaces.count", || tr!("setting-workspaces-count"), 3.0, 1.0, 9.0, Unit::Count, || tr!("setting-workspaces-count-about")),
+    number("workspaces.rows", || tr!("setting-workspaces-rows"), 3.0, 1.0, 9.0, Unit::Count, || tr!("setting-workspaces-rows-about")),
     number("workspaces.columns", || tr!("setting-workspaces-columns"), 3.0, 1.0, 9.0, Unit::Count, || tr!("setting-workspaces-columns-about")),
     Knob {
         key: "workspaces.start",
@@ -505,7 +505,7 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-notifications-time-format-about"),
     },
-    flag("strip.ribbon_icons", || tr!("setting-strip-ribbon-icons"), true, || tr!("setting-strip-ribbon-icons-about")),
+    flag("strip.window_icons", || tr!("setting-strip-window-icons"), true, || tr!("setting-strip-window-icons-about")),
     flag("strip.clipboard", || tr!("setting-strip-clipboard"), true, || tr!("setting-strip-clipboard-about")),
     flag("strip.monitor", || tr!("setting-strip-monitor"), true, || tr!("setting-strip-monitor-about")),
     text("strip.monitor_items", || tr!("setting-strip-monitor-items"), "cpu ram disk net gpu", || tr!("setting-strip-monitor-items-about")),

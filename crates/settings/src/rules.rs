@@ -15,7 +15,7 @@ fn no_highlight() -> String {
 /// Knobs other settings decide for or leave unused: (knob, when, what the row says then).
 const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("empty.content", |s| s.flag("empty.follow_physical"), || tr!("rule-empty-follows")),
-    ("strip.ribbon_icons", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
+    ("strip.window_icons", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
     ("notifications.time_format", |s| !s.flag("notifications.server"), || tr!("rule-no-notifications")),
     ("input_pad.ask", |s| s.flag("input_pad.auto"), || tr!("rule-input-pad-auto")),
     ("overview.frost_blur", |s| s.choice("overview.empty_style") != "frosted" && s.choice("overview.lifted_style") != "frosted", || tr!("rule-not-frosted")),
@@ -76,7 +76,7 @@ pub fn look(knob: &Knob, settings: &Settings) -> Look {
 /// The step a number knob's field keeps to, where it has one: a grid's rows and columns come
 /// in odd numbers.
 pub fn steps(knob: &Knob) -> Option<f64> {
-    matches!(knob.key, "workspaces.count" | "workspaces.columns").then_some(2.0)
+    matches!(knob.key, "workspaces.rows" | "workspaces.columns").then_some(2.0)
 }
 
 #[cfg(test)]
@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn the_rows_and_columns_step_by_odd_numbers() {
-        let count = knob("workspaces.count");
+        let count = knob("workspaces.rows");
         let rows = subline_i18n::with_lang(subline_i18n::Lang::Ko, || look(count, &Settings::default()));
         assert_eq!((rows.title.as_str(), rows.sensitive), ("줄 수", true));
         assert_eq!(subline_i18n::with_lang(subline_i18n::Lang::En, || look(count, &Settings::default())).title, "Rows");

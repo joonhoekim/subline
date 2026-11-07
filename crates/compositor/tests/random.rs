@@ -205,9 +205,9 @@ impl Run {
 }
 
 const GRID: &str = "version = 1\n";
-const ROW: &str = "version = 1\n[workspaces]\ncount = 1\ncolumns = 5\n";
-const TALL: &str = "version = 1\n[workspaces]\ncount = 5\ncolumns = 3\n";
-const ONE: &str = "version = 1\n[workspaces]\ncount = 1\ncolumns = 1\n";
+const ROW: &str = "version = 1\n[workspaces]\nrows = 1\ncolumns = 5\n";
+const TALL: &str = "version = 1\n[workspaces]\nrows = 5\ncolumns = 3\n";
+const ONE: &str = "version = 1\n[workspaces]\nrows = 1\ncolumns = 1\n";
 
 /// Each seed on a compositor of its own; halfway the grids change size under the windows.
 fn run(size: &str, configs: [&str; 2], seeds: std::ops::Range<u64>, steps: usize) {

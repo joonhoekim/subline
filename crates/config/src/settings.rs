@@ -19,6 +19,8 @@ pub(crate) enum Retired {
 pub(crate) static RETIRED: &[(&str, Retired)] = &[
     ("pointer.speed", Retired::Renamed(&["mouse.speed", "touchpad.speed"])),
     ("pointer.natural_scroll", Retired::Renamed(&["mouse.natural_scroll", "touchpad.natural_scroll"])),
+    ("workspaces.count", Retired::Renamed(&["workspaces.rows"])),
+    ("strip.ribbon_icons", Retired::Renamed(&["strip.window_icons"])),
     ("keys.preset", Retired::Gone(|_| None)),
     ("workspaces.default", Retired::Gone(|_| None)),
     // Only the grid is left: an old file's other workspace modes read as it.
@@ -359,7 +361,7 @@ impl Settings {
                 Err(why) => warnings.push(tr!("warning-bad-value", key = format!("look.{look}.{tune}"), reason = why)),
             }
         }
-        for key in ["workspaces.count", "workspaces.columns"] {
+        for key in ["workspaces.rows", "workspaces.columns"] {
             let n = settings.number(key).round();
             if n % 2.0 == 0.0 {
                 warnings.push(tr!("warning-grid-count-odd", key = key, given = n, read = n + 1.0));
@@ -398,13 +400,13 @@ impl Settings {
     }
 
     /// Grid `grid`'s (counted from 0) rows and columns: its own size, else
-    /// `workspaces.count` by `workspaces.columns`.
+    /// `workspaces.rows` by `workspaces.columns`.
     pub fn grid_size(&self, grid: usize) -> (usize, usize) {
         self.grid_sizes.get(&(grid + 1)).copied().unwrap_or_else(|| self.default_grid_size())
     }
 
     pub fn default_grid_size(&self) -> (usize, usize) {
-        (self.number("workspaces.count").round() as usize, self.number("workspaces.columns").round() as usize)
+        (self.number("workspaces.rows").round() as usize, self.number("workspaces.columns").round() as usize)
     }
 
     pub fn number(&self, key: &str) -> f64 {

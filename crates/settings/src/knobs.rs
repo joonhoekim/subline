@@ -694,7 +694,7 @@ mod tests {
         assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "켬");
         assert_eq!(value_text(k("display.rotation_animation"), Value::Choice("turn")), "함께 돌기");
         assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
-        assert_eq!(value_text(k("workspaces.count"), Value::Number(3.0)), "3개");
+        assert_eq!(value_text(k("workspaces.rows"), Value::Number(3.0)), "3개");
         assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "가운데 칸");
         assert_eq!(value_text(k("focus.dim_strength"), Value::Number(0.15)), "15%");
         assert_eq!(value_text(k("focus.border_custom"), Value::Color([0x35, 0x84, 0xe4])), "#3584e4");

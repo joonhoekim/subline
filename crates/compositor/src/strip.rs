@@ -281,7 +281,7 @@ impl Strip {
         let count_w = if notes > 0 { BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
         let ws = &layout.cells()[layout.active_cell()];
-        let windows = if cx.settings.flag("strip.ribbon_icons") { ws.windows() } else { &[] };
+        let windows = if cx.settings.flag("strip.window_icons") { ws.windows() } else { &[] };
         let away = facts.waiting.iter().any(|w| !windows.contains(w));
         let dot = facts.attention || away;
         let dot_w = if dot { TRAY_DOT + 2 * ICON_GAP } else { 0 };

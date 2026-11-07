@@ -479,7 +479,7 @@ fn a_close_button_held_fills_only_on_its_own_display() {
 
 #[test]
 fn where_there_is_no_stage_beyond_the_strips_left_pull_ends_at_the_overview() {
-    let one_cell = "version = 1\n[workspaces]\ncount = 1\ncolumns = 1\n[overview]\nfit = false\n";
+    let one_cell = "version = 1\n[workspaces]\nrows = 1\ncolumns = 1\n[overview]\nfit = false\n";
     for (config, whole) in [(one_cell, false), ("version = 1\n[overview]\nfit = true\n", true)] {
         let compositor = Compositor::new("1520x952").config(config).start();
         let w = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);

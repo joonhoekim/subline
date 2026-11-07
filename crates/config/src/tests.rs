@@ -102,6 +102,16 @@ fn a_renamed_key_gives_its_value_to_the_new_ones_until_written_there() {
 }
 
 #[test]
+fn the_grid_and_strip_keys_of_before_read_as_their_new_names() {
+    let text = "version = 1\n[workspaces]\ncount = 5\n[strip]\nribbon_icons = false\n";
+    let (s, warnings) = Settings::parse(text);
+    assert_eq!((s.number("workspaces.rows"), s.flag("strip.window_icons")), (5.0, false));
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    let written = edit(text, "workspaces.columns", Some(Value::Number(7.0))).unwrap();
+    assert_eq!(written, "version = 1\n\n[workspaces]\nrows = 5\ncolumns = 7\n\n[strip]\nwindow_icons = false\n");
+}
+
+#[test]
 fn combos_compare_by_keys() {
     assert!(same_combo("Mod+Shift+J", "shift+super+j"));
     assert!(same_combo("Mod+Comma", "Mod+comma"));
@@ -174,8 +184,8 @@ fn reads_values_and_falls_back_with_warnings() {
 
 #[test]
 fn a_grid_count_from_before_only_warns() {
-    let (s, warnings) = Settings::parse("version = 1\n[workspaces]\ngrids = 3\ncount = 5\n");
-    assert_eq!(s.number("workspaces.count"), 5.0);
+    let (s, warnings) = Settings::parse("version = 1\n[workspaces]\ngrids = 3\nrows = 5\n");
+    assert_eq!(s.number("workspaces.rows"), 5.0);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("workspaces.grids"));
 }
@@ -485,23 +495,23 @@ fn the_overview_zoom_stays_in_its_range() {
 #[test]
 fn workspace_knobs_live_beside_the_names() {
     let s = Settings::default();
-    assert_eq!(s.number("workspaces.count"), 3.0);
+    assert_eq!(s.number("workspaces.rows"), 3.0);
     assert_eq!(s.number("workspaces.columns"), 3.0);
     assert_eq!(s.choice("workspaces.start"), "default");
-    let text = "version = 1\n\n[workspaces]\nnames = [\"메일\"]\ncount = 12\n";
+    let text = "version = 1\n\n[workspaces]\nnames = [\"메일\"]\nrows = 12\n";
     let (s, warnings) = Settings::parse(text);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert_eq!(s.number("workspaces.count"), 3.0);
+    assert_eq!(s.number("workspaces.rows"), 3.0);
     assert_eq!(s.cell_names(0), ["메일"]);
-    let out = edit(text, "workspaces.count", Some(Value::Number(5.0))).unwrap();
-    assert!(out.contains("names = [\"메일\"]\ncount = 5\n"), "{out}");
+    let out = edit(text, "workspaces.rows", Some(Value::Number(5.0))).unwrap();
+    assert!(out.contains("names = [\"메일\"]\nrows = 5\n"), "{out}");
     let out = edit_cell_names(&out, 0, &[]).unwrap();
-    assert_eq!(out, "version = 1\n\n[workspaces]\ncount = 5\n", "the knobs stay without names");
-    let out = edit(&out, "workspaces.count", None).unwrap();
+    assert_eq!(out, "version = 1\n\n[workspaces]\nrows = 5\n", "the knobs stay without names");
+    let out = edit(&out, "workspaces.rows", None).unwrap();
     assert_eq!(out, "version = 1\n");
-    let (s, warnings) = Settings::parse("[workspaces]\ncount = 4\ncolumns = 8\n");
-    assert_eq!((s.number("workspaces.count"), s.number("workspaces.columns"), warnings.len()), (5.0, 9.0, 2), "a grid is odd: even rounds up");
-    let (s, warnings) = Settings::parse("[workspaces]\nmode = \"fixed\"\ncount = 4\ndefault = 2\n");
+    let (s, warnings) = Settings::parse("[workspaces]\nrows = 4\ncolumns = 8\n");
+    assert_eq!((s.number("workspaces.rows"), s.number("workspaces.columns"), warnings.len()), (5.0, 9.0, 2), "a grid is odd: even rounds up");
+    let (s, warnings) = Settings::parse("[workspaces]\nmode = \"fixed\"\nrows = 4\ndefault = 2\n");
     assert_eq!(warnings.len(), 2, "the mode gone, and an even count: {warnings:?}");
     assert!(warnings[0].contains("fixed"), "{warnings:?}");
     assert_eq!(s.grid_size(0), (5, 3), "read as the grid");
@@ -516,7 +526,7 @@ fn workspace_knobs_live_beside_the_names() {
 
 #[test]
 fn grids_have_their_own_sizes() {
-    let text = "[workspaces]\ncount = 3\ncolumns = 5\nsize_2 = \"5x3\"\nsize_3 = \"4X1\"\nsize_4 = \"big\"\nsize_5 = \"11x3\"\nsize_6 = 3\n";
+    let text = "[workspaces]\nrows = 3\ncolumns = 5\nsize_2 = \"5x3\"\nsize_3 = \"4X1\"\nsize_4 = \"big\"\nsize_5 = \"11x3\"\nsize_6 = 3\n";
     let (s, warnings) = Settings::parse(text);
     assert_eq!(warnings.len(), 4, "{warnings:?}");
     assert_eq!(s.grid_size(0), (3, 5), "grid 1 has the global size");
