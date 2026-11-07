@@ -1214,30 +1214,10 @@ impl Overview {
 /// The overview's geometry on the display at hand, for the shell's decisions and fingers.
 impl Subline {
     pub fn scene(&self) -> Option<Scene<'_>> {
-        let output = self.current_output().or(self.main_output())?;
-        let desk = self.desk();
-        Some(Scene {
-            viewport: self.space.output_geometry(output)?,
-            insets: self.insets(),
-            px_per_mm: self.px_per_mm(output),
-            band: self.bottom_band(output),
-            frame: self.frame,
-            stamp: self.layout_stamp(),
-            view: desk.shell.view,
-            whole: desk.shell.whole,
-            dock: desk.shell.dock,
-            grid: self.grid_at_hand(),
-            layout: self.layout(),
-            settings: &self.settings,
-            drag: self.drag,
-            camera: &desk.camera,
-            motion: &desk.motion,
-            cells: &desk.cells,
-            grid_cells: &desk.grid_cells,
-            overview: &desk.overview,
-            space: &self.space,
-            dialogs: &self.dialogs,
-        })
+        let here = self.here_at_hand()?;
+        let desk = &self.displays.list[here.display].desk;
+        let layout = self.grids.get(here.grid);
+        Some(Scene::new(&here, self.layout_stamp(), layout, &self.settings, self.drag, &desk.shell, &desk.camera, &desk.motion, &desk.cells, &desk.grid_cells, &desk.overview, &self.space, &self.dialogs))
     }
 
     /// The rows of grid buttons' facts, with display `here` as this one.

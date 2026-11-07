@@ -1113,33 +1113,11 @@ impl Subline {
     /// The dock at hand fades with the cells moving.
     pub fn dock_fade_tick(&mut self, now: Instant) {
         let omega = self.recognizer.config.spring_omega;
-        let Some(output) = self.current_output().or(self.main_output()).cloned() else { return };
-        let Some(viewport) = self.space.output_geometry(&output) else { return };
-        let (insets, px_per_mm, band, stamp, grid) = (self.insets(), self.px_per_mm(&output), self.bottom_band(&output), self.layout_stamp(), self.grid_at_hand());
-        let Subline { displays, grids, settings, drag, space, dialogs, frame, .. } = self;
-        let Desk { dock, shell, camera, motion, cells, grid_cells, overview, .. } = displays.desk_mut();
-        let scene = Scene {
-            viewport,
-            insets,
-            px_per_mm,
-            band,
-            frame: *frame,
-            stamp,
-            view: shell.view,
-            whole: shell.whole,
-            dock: shell.dock,
-            grid,
-            layout: grids.get(grid),
-            settings,
-            drag: *drag,
-            camera,
-            motion,
-            cells,
-            grid_cells,
-            overview,
-            space,
-            dialogs,
-        };
+        let Some(here) = self.here_at_hand() else { return };
+        let stamp = self.layout_stamp();
+        let Subline { displays, grids, settings, drag, space, dialogs, .. } = self;
+        let Desk { dock, shell, camera, motion, cells, grid_cells, overview, .. } = &mut *displays.list[here.display].desk;
+        let scene = Scene::new(&here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, grid_cells, overview, space, dialogs);
         dock.fade_tick(&scene, now, omega);
     }
 
