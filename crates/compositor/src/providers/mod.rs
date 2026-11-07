@@ -344,8 +344,9 @@ pub enum Update {
 }
 
 impl Update {
-    fn domain(&self) -> Domain {
-        match self {
+    /// The domain it reads anew; none for what a command's own thread tells as it goes.
+    fn domain(&self) -> Option<Domain> {
+        Some(match self {
             Update::Battery(_) => Domain::Battery,
             Update::Backlight(_) => Domain::Backlight,
             Update::Network(_) => Domain::Network,
@@ -357,8 +358,9 @@ impl Update {
             Update::Calendar(_) => Domain::Calendar,
             Update::WifiList(_) => Domain::WifiList,
             Update::Tray(_) => Domain::Tray,
-            Update::Sound(_) | Update::Busy(..) | Update::Failed(_) | Update::Turn(..) => Domain::Sound,
-        }
+            Update::Sound(_) => Domain::Sound,
+            Update::Busy(..) | Update::Failed(_) | Update::Turn(..) => return None,
+        })
     }
 }
 
@@ -705,17 +707,16 @@ impl Subline {
 
     fn providers_update(&mut self, update: Update) {
         let domain = update.domain();
-        let told = matches!(update, Update::Busy(..) | Update::Turn(..));
         // Read for the strip alone, a sample shows only as its readings: the same ones draw nothing.
-        let strip_only = domain == Domain::Monitor && self.providers.watching(Consumer::Monitor) == 0;
+        let strip_only = domain == Some(Domain::Monitor) && self.providers.watching(Consumer::Monitor) == 0;
         let before = strip_only.then(|| self.strip_readings());
         let changed = self.providers.apply(update);
-        if changed && (told || self.providers.interest.watched(domain)) && before.is_none_or(|b| b != self.strip_readings()) {
+        if changed && domain.is_none_or(|d| self.providers.interest.watched(d)) && before.is_none_or(|b| b != self.strip_readings()) {
             self.request_redraw();
         }
         match domain {
-            Domain::Power if changed => self.saver_follow(),
-            Domain::Battery if changed => self.saver_battery(),
+            Some(Domain::Power) if changed => self.saver_follow(),
+            Some(Domain::Battery) if changed => self.saver_battery(),
             _ => {}
         }
         for failure in std::mem::take(&mut self.providers.failures) {
