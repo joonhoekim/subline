@@ -17,7 +17,7 @@ use smithay::{
         Bind, Frame as _, Offscreen, Renderer as _,
         damage::OutputDamageTracker,
         element::{Element, Id, Kind, RenderElement, RenderElementStates},
-        gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType},
+        gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName},
         utils::{CommitCounter, DamageSet, OpaqueRegions},
     },
     output::Output,
@@ -51,32 +51,11 @@ fn screen_texture(renderer: &mut GlesRenderer, size: Size<i32, Physical>) -> Res
     Ok(texture)
 }
 
-/// The uniforms a screen shader may read, as the program is compiled with them.
+/// The uniforms a screen shader may read, as the program is compiled with them: those
+/// `Inputs::uniforms` sets.
 pub fn uniform_names() -> Vec<UniformName<'static>> {
-    let mut names = vec![
-        UniformName::new("time", UniformType::_1f),
-        UniformName::new("screen_size", UniformType::_2f),
-        UniformName::new("fullSize", UniformType::_2f),
-        UniformName::new("screenSize", UniformType::_2f),
-        UniformName::new("subline_texture_size", UniformType::_2f),
-        UniformName::new("wl_output", UniformType::_1i),
-        UniformName::new("pointer_position", UniformType::_2f),
-    ];
-    for i in 0..PRESSES {
-        names.push(UniformName::new(format!("pointer_pressed_positions[{i}]"), UniformType::_2f));
-        names.push(UniformName::new(format!("pointer_pressed_times[{i}]"), UniformType::_1f));
-    }
-    names.push(UniformName::new("subline_tile_count", UniformType::_1i));
-    names.push(UniformName::new("subline_focus", UniformType::_4f));
-    for i in 0..TILES {
-        names.push(UniformName::new(format!("subline_tiles[{i}]"), UniformType::_4f));
-        names.push(UniformName::new(format!("subline_tile_marks[{i}]"), UniformType::_2f));
-    }
-    for row in COLOR_ROWS {
-        names.push(UniformName::new(row, UniformType::_3f));
-    }
-    names.push(UniformName::new("subline_invert", UniformType::_1f));
-    names
+    let inputs = Inputs { time: 0.0, size: (0.0, 0.0), output: 0, pointer: (0.0, 0.0), presses: Vec::new(), never: 0.0, tiles: Vec::new(), tint: Tint::default() };
+    inputs.uniforms().into_iter().map(|u| UniformName::new(u.name, u.value.type_())).collect()
 }
 
 const COLOR_ROWS: [&str; 3] = ["subline_r", "subline_g", "subline_b"];
@@ -645,14 +624,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uniforms_name_every_press_and_fill_the_missing_ones() {
+    fn uniforms_name_every_press_and_tile_and_fill_the_missing_ones() {
         let inputs = Inputs { time: 1.5, size: (1600.0, 2560.0), output: 1, pointer: (0.25, 0.75), presses: vec![((0.5, 0.5), 0.1)], never: 99.0, tiles: Vec::new(), tint: Tint::default() };
         let uniforms = inputs.uniforms();
-        let names = uniform_names();
-        assert_eq!(uniforms.len(), names.len());
-        for (u, n) in uniforms.iter().zip(&names) {
-            assert_eq!(u.name, n.name, "same order");
-        }
+        assert_eq!(uniforms.len(), 7 + 2 * PRESSES + 2 + 2 * TILES + 4);
         let value = |name: &str| format!("{:?}", uniforms.iter().find(|u| u.name == name).unwrap().value);
         assert_eq!(value("pointer_pressed_times[0]"), format!("{:?}", smithay::backend::renderer::gles::UniformValue::_1f(0.1)));
         assert_eq!(value("pointer_pressed_times[1]"), format!("{:?}", smithay::backend::renderer::gles::UniformValue::_1f(99.0)), "never pressed: since the start");
