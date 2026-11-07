@@ -280,7 +280,7 @@ fn parse_edid(data: &[u8]) -> Option<(String, String, String)> {
     let number = u32::from_le_bytes([data[12], data[13], data[14], data[15]]);
     let text = |tag: u8| {
         (0..4).map(|i| &data[54 + i * 18..72 + i * 18]).find(|d| d[..3] == [0, 0, 0] && d[3] == tag).map(|d| {
-            let s: String = d[5..].iter().take_while(|&&c| c != b'\n').map(|&c| c as char).collect();
+            let s: String = d[5..].iter().take_while(|&&c| c != b'\n' && c != 0).filter(|c| c.is_ascii_graphic() || **c == b' ').map(|&c| c as char).collect();
             s.trim().to_owned()
         })
     };
@@ -317,5 +317,9 @@ mod tests {
         edid[72 + 3] = 0x10;
         assert_eq!(parse_edid(&edid), Some(("DEL".into(), "0xa0b1".into(), "1234".into())));
         assert_eq!(parse_edid(&edid[..100]), None);
+        // a Realtek MST hub fills its name with NULs: none may reach wl_output
+        edid[54 + 3] = 0xfc;
+        edid[54 + 5..72].fill(0);
+        assert_eq!(parse_edid(&edid).map(|e| e.1), Some("0xa0b1".into()));
     }
 }
