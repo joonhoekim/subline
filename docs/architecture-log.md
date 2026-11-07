@@ -147,3 +147,36 @@ graph TB
   surfaces -->|문맥과 효과 큐| sub
   providers --> pure
 ```
+
+## 두 번째 점검과 리팩터링 (2026-11-06)
+
+영역 일곱 곳(코어·그리기, 입력·모델, 셸 화면, 프로토콜·바깥, 설정 앱, 순수 크레이트, 시험·도구)을 따로 점검하고 한 번 더 확인해 주제로 묶었다. 주인이 정한 기준(2026-11-06 사람: "개발 지속을 위한 코드 품질이 가장 중요하다", "git blame 이력을 잃는다거나 하는건 감수할 수 있다"): 나누고 옮기고 지우는 것은 과감하게, 새 추상은 아낀다. 하나로 모으는 것은 셋 넘게 복사됐거나 이미 어긋난 것만, 그것도 함수나 타입 하나로. 해석기·단계 표·매크로·`Deref` 트릭·구현이 하나뿐인 trait은 들이지 않는다. bool 플래그를 enum으로 바꾸는 것은 컴파일러가 지켜 주므로 좋다.
+
+### 한 것
+
+- **결함**: 설정 앱이 언어를 바꿀 때 옛 창의 파일을 잡고 남던 것, IPC `Shaders`가 다시 그리게 하던 것, 컴포지터가 `wpctl`·`xdg-user-dir`을 기다리던 것(녹화는 `@DEFAULT_MONITOR@`, 폴더는 `user-dirs.dirs`), 받지 못한 클라이언트로 패닉하던 것, 같은 명령이 두 줄을 남기던 것.
+- **격자만 남은 뒤의 이름**: 모델의 `Workspace`가 `Cell`, 방향 API가 `Dir` 하나(`focus`·`move_tile`·`go`·`has_cell`), dnd의 `Side`(`Dir`의 복사본) 없앰, `Desk.last_rest`가 `Rest`. 밖에서 보이는 이름(IPC, 동작, 설정 키, 세션 파일 키)은 그대로다.
+- **시험 하네스**: 생성자 여덟 가지가 `Compositor::new(크기)` 빌더 하나(기본 회전 0, 트레이스를 재생하는 다섯만 90), 기계와 떼는 환경 `common::isolated`, `Compositor::open`·`key`·`keys`·`keep`·`window_id`, `TestWindow::open_spec`과 `Spec`, 패널 탭은 IPC의 `panel_tabs`로. nix는 크레이트 목록 대신 빼는 목록으로 시험한다.
+- **같은 규칙은 한 곳에**: `bind::Bound`(바인딩 문법), `SocketName`, `msg` 도움말의 동작 목록을 `ACTIONS`에서, `RETIRED`(옛 키), `window_app_id`·`window_title`, 모든 선택지에 라벨이 있는지 보는 시험.
+- **경계 코드**: IPC 요청 분류 `kind()`(`_` 팔 없이), `state::to_loop`, `Update::domain`이 명령의 진행을 영역으로 치지 않음.
+- **큰 파일 나누기(옮기기만)**: `osk/`(show·keys·draw·skin·menu·shader), config의 knobs·actions·settings·schema·edit·tests, 컴포지터의 `ipc/`(mod·requests·shell_state).
+- **긴 함수**: `layout_here`가 이름 붙은 단계와 `Laid`, 키 경로가 `key_pressed`와 `Press`, `main`이 `Args`와 `start_shell`.
+- **경계 좁히기**: `touch_dropped`가 udev의 libinput 소스 안으로, 도는 디스플레이는 `rotation::turns`, 거울의 프레임은 `Here.mirror`.
+
+### 일부러 하지 않은 것
+
+다시 제안하기 전에 이유를 본다.
+
+- 키 경로를 단계 배열로 두기: 순서를 데이터로 바꾸면 해석기를 읽어야 한다. 이름 붙은 함수를 차례로 부르는 것이 더 읽힌다.
+- `press_on_shell`을 표면 표(`SURFACES`)로 판정하기: 표의 `claims`는 터치를 잡는 부수 효과(`&mut`)와 섞여 있어 판정과 잡기를 먼저 갈라야 한다. 지금 둘이 어긋난 사례는 없다.
+- 렌더러의 갈래(`Udev`·`Winit`·`Headless` GPU·pixman) 합치기: 렌더러 타입이 달라 매크로나 trait 객체가 든다.
+- 스와이프 상태(`drag`·`zoom_swipe`·`action_swipe`)를 enum 하나로: `drag`를 읽는 곳이 많아 짧은 판정이 길어진다.
+- OSK의 `manual`·`dismissed`를 enum으로: 네 조합이 다 뜻이 있다(손으로 부른 동안에도 쓸어 내린 기억이 남아, 잠금이 손으로 부른 것을 풀 때 쓰인다).
+- 선택지 라벨을 config의 표로 옮기기: 사람에게 보이는 글이 설정 크레이트로 간다. 빠짐은 시험이 잡는다.
+- `same_combo` 두 벌: 컴포지터는 keysym으로, config는 글로 견준다. config에는 xkb가 없다.
+- 한 파일만 쓰는 `Subline` 필드를 묶기만 하는 것: 얻는 것이 적다. 백엔드 전용 상태를 빼는 것만 했다.
+- 설정 앱이 셰이더 상태를 1.5초 뒤에 묻는 것: 컴포지터가 읽었다는 알림이 생기면 그때 바꾼다.
+
+### 주인이 정할 것으로 남은 것
+
+[주인이 모아 볼 것](owner-review.md)의 66·67과 68에 있다.
