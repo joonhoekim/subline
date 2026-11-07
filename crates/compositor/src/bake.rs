@@ -134,7 +134,7 @@ pub trait Bake: Renderer + ImportAll + ImportMem + Sized {
     fn sharply<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, texel: [f32; 2], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error>;
     /// A keyboard skin's shader compiled for this renderer the first time (a texture program, or
     /// a pixel one): whether it can be drawn with, or why not. None where there are no shaders.
-    fn user_shader(&mut self, shader: &crate::osk_shader::Shader, texture: bool) -> Option<Result<(), String>>;
+    fn user_shader(&mut self, shader: &crate::osk::shader::Shader, texture: bool) -> Option<Result<(), String>>;
     /// `draw` through the texture program `key`, or as it is.
     fn through<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, key: u64, uniforms: &[Uniform<'static>], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error>;
     /// The pixel program `key` over `dst`, or nothing.
@@ -174,16 +174,16 @@ impl Bake for GlesRenderer {
         crate::sharp::draw(frame, texel, draw)
     }
 
-    fn user_shader(&mut self, shader: &crate::osk_shader::Shader, texture: bool) -> Option<Result<(), String>> {
-        Some(crate::osk_shader::compile(self, shader, texture))
+    fn user_shader(&mut self, shader: &crate::osk::shader::Shader, texture: bool) -> Option<Result<(), String>> {
+        Some(crate::osk::shader::compile(self, shader, texture))
     }
 
     fn through<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, key: u64, uniforms: &[Uniform<'static>], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error> {
-        crate::osk_shader::through(frame, key, uniforms, draw)
+        crate::osk::shader::through(frame, key, uniforms, draw)
     }
 
     fn shade(frame: &mut Self::Frame<'_, '_>, key: u64, uniforms: &[Uniform<'static>], dst: Rectangle<i32, Physical>, damage: &[Rectangle<i32, Physical>]) -> Result<(), Self::Error> {
-        crate::osk_shader::shade(frame, key, uniforms, dst, damage)
+        crate::osk::shader::shade(frame, key, uniforms, dst, damage)
     }
 }
 
@@ -215,7 +215,7 @@ impl Bake for PixmanRenderer {
         draw(frame)
     }
 
-    fn user_shader(&mut self, _: &crate::osk_shader::Shader, _: bool) -> Option<Result<(), String>> {
+    fn user_shader(&mut self, _: &crate::osk::shader::Shader, _: bool) -> Option<Result<(), String>> {
         None
     }
 

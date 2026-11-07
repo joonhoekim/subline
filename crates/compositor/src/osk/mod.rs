@@ -1,0 +1,377 @@
+//! The built-in on-screen keyboard: drawn by the compositor, which is also the input method.
+
+use std::time::{Duration, Instant};
+
+use smithay::{
+    backend::{
+        input::{InputTime, KeyState},
+        renderer::{
+            ImportAll, ImportMem, Renderer,
+            element::{
+                Kind,
+                solid::{SolidColorBuffer, SolidColorRenderElement},
+            },
+        },
+    },
+    input::keyboard::{Keycode, Keysym, ModifiersState, xkb},
+    reexports::calloop::timer::{TimeoutAction, Timer},
+    utils::{Logical, Point, Rectangle, Size},
+};
+use subline_gesture::{TouchEvent, VelocityTracker};
+use subline_hangul::Automaton;
+use subline_config::{
+    file::Chosen,
+    osk_shape,
+    sound_pack::{Class, KeyId},
+};
+use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Style, alternates, code, hints, hit, layout, us_char};
+
+use crate::{theme::{FONT_SMALL, OSK_LONG_PRESS}, look::pal, input::POINTER_SLOT, status::Glyph};
+use crate::{
+    bake::{Bake, Textures, bake_into},
+    motion::Slide,
+    render::ShellElement,
+    state::Subline,
+    text::Hold,
+};
+use crate::look::{
+    Role,
+    skin::{KeyStyle, Skin},
+};
+
+mod draw;
+mod keys;
+pub mod menu;
+pub mod shader;
+mod show;
+mod skin;
+
+pub use draw::OskBaked;
+
+/// A keyboard colour: the skin's if it gives one, else the look's.
+fn skinned(skin: Option<&Skin>, role: Role) -> [u8; 4] {
+    skin.and_then(|s| s.color(role)).unwrap_or_else(|| crate::look::role(role))
+}
+
+/// What a key's sound is for.
+fn class_of(action: Action) -> Class {
+    match action {
+        Action::Char(_) => Class::Letter,
+        Action::Space => Class::Space,
+        Action::Enter => Class::Enter,
+        Action::Backspace => Class::Backspace,
+        Action::Shift | Action::Mod(_) => Class::Modifier,
+        Action::Language | Action::Symbols | Action::Function | Action::Page(_) => Class::Layer,
+        Action::Key(_) => Class::Other,
+    }
+}
+
+/// A key as a sound pack names it: the character it shows, or its action's word.
+fn key_id(key: &Key) -> Option<KeyId> {
+    let mut label = key.label.chars();
+    match (key.action, label.next(), label.next()) {
+        (Action::Char(_), Some(c), None) => Some(KeyId::Char(c)),
+        (Action::Char(c), ..) => Some(KeyId::Char(c)),
+        (action, ..) => subline_osk_layout::action_word(action).map(KeyId::Word),
+    }
+}
+
+fn layer_of(action: Action) -> Layer {
+    if action == Action::Function { Layer::Function } else { Layer::Symbols }
+}
+
+const ROW_H: f64 = 50.0;
+const ROWS: f64 = 5.0;
+/// Half the space between two keys, as a share of the row height.
+const GAP: f64 = 0.06;
+/// Corner radius of a key, as a share of its height.
+const RADIUS: f64 = 0.14;
+/// Extra room between the lowest keys and the bottom-edge zone.
+const EDGE_GAP: i32 = 6;
+/// Space kept between the cursor and the keyboard when the ribbon shifts up.
+const MARGIN: i32 = 12;
+const FONT: f32 = 20.0;
+/// 한/영, sent to an outside input method.
+const KEY_HANGEUL: u32 = 122;
+/// Words on keys (Ctrl, Tab, 한/영) are set smaller than the characters.
+const WORD_FONT: f32 = 14.0;
+/// Arrows and symbols like ⌫ ⏎ ⇧ are drawn small by the font; they get more room.
+const GLYPH_FONT: f32 = 24.0;
+const PREVIEW_FONT: f32 = 38.0;
+/// The least a key's label shrinks to on a narrow keyboard.
+const MIN_FONT: f32 = 6.0;
+/// What a long press gives, in a key's top right corner.
+const HINT_FONT: f32 = 11.0;
+/// The lock's keyboard: black, its Enter white.
+const DARK_PANEL: [f32; 4] = [0.043, 0.043, 0.043, 1.0];
+const DARK_KEY: [u8; 4] = [29, 29, 29, 255];
+const DARK_SPECIAL: [u8; 4] = [20, 20, 20, 255];
+const DARK_ENTER: [u8; 4] = [242, 242, 242, 255];
+const DARK_PANEL_INK: [u8; 4] = [11, 11, 11, 255];
+/// A pressed key fades back over this long once let go; its preview a little faster.
+const PRESS_FADE: Duration = Duration::from_millis(140);
+const PREVIEW_FADE: Duration = Duration::from_millis(110);
+/// Held this long without leaving its key, a character offers its alternates.
+
+struct Touch {
+    slot: u32,
+    start: Point<f64, Logical>,
+    at: Point<f64, Logical>,
+    since: Instant,
+    /// Keys pressed when it landed, released when it lifts (repeating keys).
+    held: Vec<u32>,
+    /// Already used: a swipe, or a key handled when it landed.
+    done: bool,
+    /// Swiped: no key is pressed under it any more.
+    swiped: bool,
+    /// Pushing the keyboard away, right or down, from where it set out; its speed in reveal.
+    away: Option<Away>,
+    /// The alternates of a long-pressed character, and the one under the finger.
+    popup: Option<Popup>,
+    /// On the keyboard's menu: whether this finger opened it.
+    menu: Option<bool>,
+}
+
+struct Away {
+    right: bool,
+    from: Point<f64, Logical>,
+    /// How far in it was when the finger took it.
+    reveal: f64,
+    speed: VelocityTracker,
+}
+
+struct Popup {
+    cells: Vec<Key>,
+    /// Keyboard-local, as `Key::rect`.
+    rect: Rectangle<f64, Logical>,
+    picked: Option<usize>,
+}
+
+/// A key let go, fading back; the character it typed rising off its preview.
+struct Fade {
+    key: (f64, f64, f64, f64),
+    preview: Option<(String, Rectangle<f64, Logical>, [u8; 4])>,
+    at: Instant,
+}
+
+pub struct Osk {
+    board: Board,
+    automaton: Automaton,
+    /// Called up by hand (control center); stays until put away.
+    pub manual: bool,
+    /// Swiped away; stays down until a text input is enabled again.
+    pub dismissed: bool,
+    /// Slides in and out sideways, having been called from the right edge.
+    from_side: bool,
+    /// 0 hidden, 1 fully up.
+    slide: Slide,
+    touches: Vec<Touch>,
+    fades: Vec<Fade>,
+    solids: Vec<SolidColorBuffer>,
+    solids_baked: Vec<SolidColorBuffer>,
+    pub baked: OskBaked,
+    /// The keymap the Latin keys follow and the shape of one's own.
+    arrangement: Arrangement,
+    /// Counts changes of `arrangement`.
+    rearranged: u64,
+    /// `keyboard.osk_layout` as last chosen, and its file.
+    shape: Chosen,
+    pub menu: crate::osk::menu::Menu,
+    /// `keyboard.skin` as last chosen, and the skin it read, if any.
+    skin_file: Chosen,
+    skin: Option<Skin>,
+    /// The skin's shaders, prepared, and what they are told.
+    shaders: Shading,
+}
+
+/// The skin's shaders and their clock: time runs while the keyboard moves and a moment after a
+/// touch (or all the while, as the skin says), and stands still otherwise, so a still keyboard
+/// with a shader draws no frames.
+#[derive(Default)]
+struct Shading {
+    background: Option<crate::osk::shader::Shader>,
+    keys: Option<crate::osk::shader::Shader>,
+    always: bool,
+    /// Seconds run while awake before now, and since when it has been awake.
+    run: f32,
+    since: Option<Instant>,
+    last_touch: Option<Instant>,
+    /// Touches on the panel, latest first: 0..1 across it, y up.
+    presses: std::collections::VecDeque<((f32, f32), Instant)>,
+    commit: smithay::backend::renderer::utils::CommitCounter,
+    time: f32,
+    fill: Option<smithay::backend::renderer::element::Id>,
+}
+
+/// The shaders a frame of the keyboard is drawn with, by their programs' keys, and their inputs.
+struct Shades {
+    background: Option<u64>,
+    keys: Option<u64>,
+    inputs: crate::osk::shader::Inputs,
+}
+
+/// After a touch, a keyboard shader's time runs this long.
+const SHADER_AWAKE: Duration = Duration::from_secs(1);
+
+impl Shading {
+    fn any(&self) -> bool {
+        self.background.is_some() || self.keys.is_some()
+    }
+
+    fn animated(&self) -> bool {
+        [&self.background, &self.keys].into_iter().flatten().any(|s| s.prepared.animated)
+    }
+
+    /// Whether time runs now, for a keyboard up and `moving` or not.
+    fn awake(&self, now: Instant, up: bool, moving: bool) -> bool {
+        self.animated() && up && (self.always || moving || self.last_touch.is_some_and(|t| now.saturating_duration_since(t) < SHADER_AWAKE))
+    }
+
+    /// The time the shaders see now; the elements are drawn again whenever it moves.
+    fn tick(&mut self, now: Instant, awake: bool) -> f32 {
+        match (awake, self.since) {
+            (true, None) => self.since = Some(now),
+            (false, Some(since)) => {
+                self.run += now.saturating_duration_since(since).as_secs_f32();
+                self.since = None;
+            }
+            _ => {}
+        }
+        let time = self.run + self.since.map_or(0.0, |s| now.saturating_duration_since(s).as_secs_f32());
+        if time != self.time {
+            self.time = time;
+            self.commit.increment();
+        }
+        time
+    }
+}
+
+impl Default for Osk {
+    fn default() -> Self {
+        Self {
+            board: Board::default(),
+            automaton: Automaton::new(),
+            manual: false,
+            dismissed: false,
+            from_side: false,
+            slide: Slide::at(0.0),
+            touches: Vec::new(),
+            fades: Vec::new(),
+            solids: Vec::new(),
+            solids_baked: Vec::new(),
+            baked: OskBaked::default(),
+            arrangement: Arrangement::default(),
+            rearranged: 0,
+            shape: Chosen::default(),
+            menu: Default::default(),
+            skin_file: Chosen::default(),
+            skin: None,
+            shaders: Shading::default(),
+        }
+    }
+}
+
+impl Osk {
+    /// 0 hidden, 1 fully up.
+    pub fn reveal(&self, now: Instant) -> f64 {
+        self.slide.value(now).clamp(0.0, 1.0)
+    }
+
+    pub fn is_moving(&self) -> bool {
+        let moving = self.slide.motion.is_moving() || !self.fades.is_empty();
+        moving || self.menu.is_moving() || self.shaders.awake(Instant::now(), self.is_up(), moving)
+    }
+
+    pub fn tick(&mut self, now: Instant) -> bool {
+        let pace = crate::motion::pace();
+        self.fades.retain(|f| now.saturating_duration_since(f.at).as_secs_f64() * pace < PRESS_FADE.max(PREVIEW_FADE).as_secs_f64());
+        self.menu.tick(now);
+        !self.slide.settled(now, crate::motion::SETTLED) || !self.fades.is_empty() || self.menu.is_moving()
+    }
+
+    pub fn is_up(&self) -> bool {
+        self.slide.target > 0.5
+    }
+
+    fn touch(&mut self, slot: u32) -> &mut Touch {
+        self.touches.iter_mut().find(|t| t.slot == slot).unwrap()
+    }
+}
+
+/// Rows, gaps and corners of a key area.
+#[derive(Clone, Copy)]
+struct Geometry {
+    row_h: f64,
+    gap: f64,
+    radius: i32,
+}
+
+impl Geometry {
+    /// A skin may space the keys and round their corners otherwise.
+    fn of(size: Size<i32, Logical>, rows: f64, skin: Option<&Skin>) -> Self {
+        let row_h = size.h as f64 / rows;
+        let keys = skin.map(|s| s.keys).unwrap_or_default();
+        let gap = keys.gap.map_or(row_h * GAP, |g| row_h * g / 2.0).max(1.0);
+        Self { row_h, gap, radius: ((row_h - 2.0 * gap) * keys.radius.unwrap_or(RADIUS)).round() as i32 }
+    }
+
+    fn on_screen(&self, origin: Point<f64, Logical>, r: Rectangle<f64, Logical>) -> Rectangle<i32, Logical> {
+        let (x0, y0) = ((origin.x + r.loc.x).round(), (origin.y + r.loc.y).round());
+        let (x1, y1) = ((origin.x + r.loc.x + r.size.w).round(), (origin.y + r.loc.y + r.size.h).round());
+        Rectangle::new((x0 as i32, y0 as i32).into(), (((x1 - x0) as i32).max(1), ((y1 - y0) as i32).max(1)).into())
+    }
+
+    fn key_rect(&self, origin: Point<f64, Logical>, (x, y, w, h): (f64, f64, f64, f64)) -> Rectangle<i32, Logical> {
+        let gap = self.gap;
+        self.on_screen(origin, Rectangle::new((x + gap, y + gap).into(), (w - 2.0 * gap, h - 2.0 * gap).into()))
+    }
+}
+
+/// How many rows `keys` are in.
+fn rows(keys: &[Key]) -> f64 {
+    let mut tops: Vec<i64> = keys.iter().map(|k| k.rect.1.round() as i64).collect();
+    tops.sort_unstable();
+    tops.dedup();
+    tops.len().max(1) as f64
+}
+
+impl Touch {
+    /// Where its key is: where it landed if the key acted then or was long-pressed, else where
+    /// the finger is now (a character is the key under the lift).
+    fn pressed_at(&self) -> Point<f64, Logical> {
+        if self.done || self.popup.is_some() { self.start } else { self.at }
+    }
+}
+
+/// A key's preview (keyboard-local, as `Key::rect`): the character enlarged above the key, clear
+/// of the finger on it, kept on the keyboard's width.
+fn preview_rect((x, y, w, h): (f64, f64, f64, f64), width: f64) -> Rectangle<f64, Logical> {
+    let (pw, ph) = ((w * 1.3).max(h * 1.2), h * 1.45);
+    let px = (x + (w - pw) / 2.0).clamp(0.0, (width - pw).max(0.0));
+    Rectangle::new((px, y - ph + h * 0.04).into(), (pw, ph).into())
+}
+
+/// A long press's alternates in a row above the key, the first over it.
+fn popup_rect((x, y, w, h): (f64, f64, f64, f64), n: usize, width: f64) -> Rectangle<f64, Logical> {
+    let (cw, ph) = (w.min(h * 1.6).max(h * 1.15), h * 1.3);
+    let pw = cw * n as f64;
+    let px = (x + (w - cw) / 2.0).min(width - pw).max(0.0);
+    Rectangle::new((px, y - ph + h * 0.04).into(), (pw, ph).into())
+}
+
+fn popup_cell_rect(r: Rectangle<f64, Logical>, n: usize, i: usize) -> Rectangle<f64, Logical> {
+    let cw = r.size.w / n as f64;
+    Rectangle::new((r.loc.x + cw * i as f64, r.loc.y).into(), (cw, r.size.h).into())
+}
+
+fn popup_cell(popup: &Popup, i: usize) -> Rectangle<f64, Logical> {
+    popup_cell_rect(popup.rect, popup.cells.len(), i)
+}
+
+/// The cell over keyboard-local `x`; none once the finger is well off the row, which types nothing.
+fn popup_pick(popup: &Popup, x: f64) -> Option<usize> {
+    let n = popup.cells.len();
+    let cw = popup.rect.size.w / n as f64;
+    let i = ((x - popup.rect.loc.x) / cw).floor();
+    (i >= -1.0 && i <= n as f64).then(|| (i.max(0.0) as usize).min(n - 1))
+}

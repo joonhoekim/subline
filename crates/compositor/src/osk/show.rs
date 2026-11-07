@@ -1,0 +1,263 @@
+//! Where the keyboard is and whether it is wanted: its rect, the edge pull, showing and putting it away as text fields come and go.
+
+use super::*;
+
+impl Subline {
+    /// The key area. It stops short of the bottom-edge zone, which stays the shell's.
+    pub(super) fn osk_form(&self) -> Option<(Form, Rectangle<i32, Logical>)> {
+        Some(self.osk_form_in(self.osk_view()?))
+    }
+
+    /// On the input pad it is whole and down to the bottom, held sideways as high as
+    /// `input_pad.keys_share` of the pad.
+    pub fn osk_form_in(&self, view: Rectangle<i32, Logical>) -> (Form, Rectangle<i32, Logical>) {
+        let pad = self.input_pad_display().and_then(|i| self.space.output_geometry(&self.displays.list[i].output));
+        if pad == Some(view) {
+            let h = if view.size.w > view.size.h { (view.size.h as f64 * self.settings.number("input_pad.keys_share")) as i32 } else { self.osk_height(Form::Full, view) };
+            return (Form::Full, Rectangle::new((view.loc.x, view.loc.y + view.size.h - h).into(), (view.size.w, h).into()));
+        }
+        let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };
+        let config = &self.recognizer.config;
+        let edge = (config.edge_mm * view.size.h as f64 / config.screen_mm.1).ceil() as i32 + EDGE_GAP;
+        let h = self.osk_height(form, view);
+        let y = view.loc.y + view.size.h - edge - h;
+        (form, Rectangle::new((view.loc.x, y).into(), (view.size.w, h).into()))
+    }
+
+    /// Five rows of the 60% board, times `keyboard.height_portrait` or `_landscape`, and never
+    /// more than 45% of the view.
+    pub(super) fn osk_height(&self, form: Form, view: Rectangle<i32, Logical>) -> i32 {
+        let times = self.settings.number(if form == Form::Full { "keyboard.height_portrait" } else { "keyboard.height_landscape" });
+        (ROW_H * ROWS * times).min(view.size.h as f64 * 0.45) as i32
+    }
+
+    pub(super) fn osk_panel(&self, keys: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+        let view = self.osk_view().unwrap_or(keys);
+        let bottom = view.loc.y + view.size.h + (keys.loc.y - self.osk_form().map_or(keys.loc.y, |f| f.1.loc.y));
+        Rectangle::new(keys.loc, (keys.size.w, bottom - keys.loc.y).into())
+    }
+
+    pub fn osk_rect(&self) -> Option<(Form, Rectangle<i32, Logical>)> {
+        let reveal = self.osk.reveal(self.frame);
+        if reveal <= 0.0 {
+            return None;
+        }
+        let (form, mut rect) = self.osk_form()?;
+        let view = self.osk_view()?;
+        // It comes from where it was called: the right edge, or below.
+        if self.osk.from_side {
+            rect.loc.x += ((1.0 - reveal) * view.size.w as f64).round() as i32;
+        } else {
+            let travel = view.loc.y + view.size.h - rect.loc.y;
+            rect.loc.y += ((1.0 - reveal) * travel as f64).round() as i32;
+        }
+        Some((form, rect))
+    }
+
+    /// The top of the keyboard as it stands when up, on its display.
+    pub fn osk_top(&self) -> Option<i32> {
+        self.osk_form().map(|(_, r)| r.loc.y)
+    }
+
+    pub(super) fn osk_keys(&self, form: Form, rect: Rectangle<i32, Logical>) -> Vec<Key> {
+        layout(&self.osk.arrangement, form, self.osk.board.shown_layer(), (rect.size.w as f64, rect.size.h as f64))
+    }
+
+    /// How far the ribbon rises so a cursor of `cursor_bottom` (logical y) clears the keyboard.
+    pub fn osk_shift(&self, cursor_bottom: i32) -> f64 {
+        let Some((_, full)) = self.osk_form() else { return 0.0 };
+        let reveal = self.osk.reveal(self.frame);
+        let limit = full.loc.y - MARGIN;
+        (cursor_bottom - limit).max(0) as f64 * reveal
+    }
+
+    /// Whether the keyboard is to be up. An app's text input is behind the overview and home: the
+    /// keyboard waits for the ribbon. A shell field there types with it; the lock's panel calls
+    /// it up when it follows.
+    pub(super) fn osk_wanted(&self) -> bool {
+        if self.input_pad_display().is_some() {
+            return self.input_pad.keys;
+        }
+        let display = self.osk_display();
+        let on_ribbon = display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Ribbon);
+        let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some() && !self.lock.locked);
+        let lock = self.lock_wants_keys() && !self.osk.dismissed;
+        display.is_some() && self.settings.flag("shell.osk") && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual || lock)
+    }
+
+    pub fn osk_aim(&mut self) {
+        // A finger holds it where a pull has it.
+        if self.osk.slide.is_held() {
+            return;
+        }
+        let display = self.osk_display();
+        let wanted = self.osk_wanted();
+        if wanted && let Some(i) = display {
+            let output = self.displays.list[i].output.clone();
+            if self.displays.osk.as_ref() != Some(&output) && self.osk.is_up() {
+                self.osk.slide = Slide::at(0.0);
+            }
+            self.displays.osk = Some(output);
+        }
+        let target = if wanted { 1.0 } else { 0.0 };
+        if target != self.osk.slide.target {
+            self.providers.key_sounds_hold(wanted && self.settings.flag("keyboard.sound"));
+            self.osk.slide.aim(target, Instant::now(), self.recognizer.config.spring_omega);
+            if !wanted {
+                self.osk_release_held();
+                self.osk_menu_close();
+            }
+        }
+    }
+
+    /// The keyboard held at `value` (0..1) on the display at hand, by a finger pulling it up.
+    pub fn osk_follow(&mut self, value: f64) {
+        self.osk_hold(value, false);
+    }
+
+    /// `from_side`: held coming in from the right edge rather than from below.
+    pub(super) fn osk_hold(&mut self, value: f64, from_side: bool) {
+        if let Some(output) = self.current_output().cloned() {
+            if self.displays.osk.as_ref() != Some(&output) && !self.osk.slide.is_held() {
+                self.osk.slide = Slide::at(0.0);
+            }
+            self.displays.osk = Some(output);
+        }
+        self.osk.from_side = from_side;
+        self.osk.slide.hold(value);
+        self.relayout();
+        self.request_redraw();
+    }
+
+    /// The keyboard's reveal per unit of the edge's progress (screen heights) coming in from the side.
+    pub(super) fn osk_side_per_progress(&self) -> f64 {
+        self.extent(subline_gesture::Axis::Vertical) / self.extent(subline_gesture::Axis::Horizontal)
+    }
+
+    /// The right edge pulled `progress` inward: a keyboard that is down comes in with the finger.
+    pub fn osk_edge_drag(&mut self, progress: f64) {
+        if self.osk.is_up() || !self.settings.flag("shell.osk") || self.input_pad_display().is_some() {
+            return;
+        }
+        let value = (progress * self.osk_side_per_progress()).min(1.0);
+        self.osk_hold(value, true);
+    }
+
+    /// The right edge let go of at `velocity` (progress/s). Whether the keyboard came in, if the
+    /// pull held it: it stays when the finger would have carried it `gesture.keyboard_mm` in.
+    /// Half the screen's width would be too far for a thumb at the edge.
+    pub fn osk_edge_let_go(&mut self, progress: f64, velocity: f64) -> Option<bool> {
+        if !(self.osk.slide.is_held() && self.osk.from_side) {
+            return None;
+        }
+        let config = &self.recognizer.config;
+        let mm = config.screen_mm.1;
+        let open = subline_gesture::projected(progress * mm, velocity * mm, config.projection_decel_s) >= config.keyboard_mm;
+        let velocity = velocity * self.osk_side_per_progress();
+        if open {
+            self.osk.manual = true;
+            self.osk.dismissed = false;
+        }
+        self.osk_let_go(velocity);
+        Some(open)
+    }
+
+    /// Let go of by the finger: on to where it is wanted, at the finger's speed.
+    pub fn osk_let_go(&mut self, velocity: f64) {
+        if !self.osk.slide.is_held() {
+            self.osk_aim();
+            return;
+        }
+        let target = if self.osk_wanted() { 1.0 } else { 0.0 };
+        self.osk.slide.go(target, velocity, Instant::now(), self.recognizer.config.spring_omega);
+        if target == 0.0 {
+            self.osk_release_held();
+        }
+        self.relayout();
+    }
+
+    /// Whether the keyboard comes up by itself for something to type into.
+    pub fn osk_auto(&self) -> bool {
+        match self.settings.choice("keyboard.show") {
+            "auto" => !self.keyboard_attached,
+            "typing" => true,
+            _ => false,
+        }
+    }
+
+    /// A physical keyboard came or went. Pulled out while typing, the on-screen one comes back
+    /// even if it was put away.
+    pub fn osk_keyboard_changed(&mut self) {
+        if !self.keyboard_attached && self.settings.choice("keyboard.show") == "auto" {
+            self.osk_wake();
+        } else {
+            self.osk_aim();
+            self.relayout();
+        }
+        self.request_redraw();
+    }
+
+    pub(super) fn osk_release_held(&mut self) {
+        let held: Vec<u32> = self.osk.touches.iter_mut().flat_map(|t| std::mem::take(&mut t.held)).collect();
+        for code in held.into_iter().rev() {
+            self.osk_send(code, KeyState::Released);
+        }
+    }
+
+    pub fn text_input_changed(&mut self, was: bool, now: bool) {
+        if now && !was {
+            self.osk.dismissed = false;
+            if !self.osk.is_up() {
+                self.osk.from_side = false;
+            }
+        }
+        if !now {
+            self.osk.automaton = Automaton::new();
+        }
+        self.input_method_sync();
+        self.osk_aim();
+        self.relayout();
+    }
+
+    /// Keyboard focus moved: finish the syllable being composed where it was typed.
+    pub fn text_input_focus(&mut self, surface: Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>) {
+        if self.text_inputs.focus() != surface.as_ref() {
+            self.compose_flush();
+        }
+        self.text_inputs.set_focus(surface);
+        self.input_method_sync();
+        self.osk_aim();
+    }
+
+    /// Something to type into came or went: the keyboard follows, unless put away by hand.
+    pub fn osk_wake(&mut self) {
+        self.osk.dismissed = false;
+        self.osk_aim();
+        self.relayout();
+    }
+
+    /// A physical keyboard is typing: the on-screen one stays down.
+    pub fn osk_put_away(&mut self) {
+        self.osk.dismissed = true;
+        self.osk.manual = false;
+        self.osk_aim();
+        self.relayout();
+    }
+
+    pub fn osk_show(&mut self) {
+        self.osk.dismissed = false;
+        self.osk.manual = true;
+        self.osk_aim();
+        self.relayout();
+    }
+
+    /// Latin keys, or Hangul back.
+    pub fn osk_latin(&mut self, latin: bool) {
+        self.compose_flush();
+        self.osk.board.set_hangul(!latin);
+    }
+
+    pub fn osk_hangul(&self) -> bool {
+        self.osk.board.hangul
+    }
+}

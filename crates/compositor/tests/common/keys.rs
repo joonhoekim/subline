@@ -1,4 +1,4 @@
-//! The on-screen keyboard of a 952x1520 portrait output (see osk.rs): 250 px tall above the
+//! The on-screen keyboard of a 952x1520 portrait output (see src/osk/): 250 px tall above the
 //! bottom-edge zone (3.5 mm = 28.07 px, rounded up, plus 6 px). Keys are found where
 //! `subline_osk_layout` puts them, so a test names a key, not a place.
 
