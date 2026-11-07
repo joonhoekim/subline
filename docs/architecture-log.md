@@ -183,4 +183,4 @@ graph TB
 
 ### 주인이 정할 것으로 남은 것
 
-[주인이 모아 볼 것](owner-review.md)의 66·67과 68에 있다. 점검의 남은 low 가운데 motion의 전역(`PACE`·`DAMPING`)과 셸 상태 계측의 `probe` 묶기도 68에 있다.
+[주인이 모아 볼 것](owner-review.md)의 68에 있다. 잠금 중 IPC는 정했다(2026-11-07, [프로토콜](design/protocols.md)): 그대로 두고 문제가 생기면 막는다. 점검의 남은 low 가운데 motion의 전역(`PACE`·`DAMPING`)과 셸 상태 계측의 `probe` 묶기도 68에 있다.
