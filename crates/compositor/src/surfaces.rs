@@ -406,11 +406,11 @@ pub const SURFACES: &[Surface] = &[
     row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
     row(Top, Some("top"), Some(11), None, None),
-    row(Home, Some("home"), None, None, Some(1)),
+    row(Home, Some("home"), Some(13), None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
     row(Tiles, None, Some(12), Some(5), None),
-    row(Overview, Some("overview"), Some(13), Some(2), None),
-    row(Windows, None, Some(14), Some(4), Some(8)),
+    row(Overview, Some("overview"), Some(14), Some(2), None),
+    row(Windows, None, Some(15), Some(4), Some(8)),
     row(Bottom, None, None, None, None),
     row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
@@ -490,7 +490,8 @@ impl Subline {
             Dock => here.is_some_and(|here| self.dock_claims(here, event)),
             Pip => self.pip_claims(event),
             Tiles => self.tiles_claims(event),
-            Overview => self.desk().shell.view != View::Ribbon || event == TouchEvent::Cancel && self.shell_touch.is_some(),
+            Home => self.home_claims(event),
+            Overview => self.desk().shell.view == View::Overview || event == TouchEvent::Cancel && self.shell_touch.is_some(),
             Overlay => self.layer_claims(event, &[Layer::Overlay]),
             Top => self.layer_claims(event, &[Layer::Top]),
             Modal | Windows => true,
@@ -513,6 +514,7 @@ impl Subline {
             (Dock, Some(here)) => self.dock_touch(here, t_us, event),
             (Pip, _) => self.pip_touch(t_us, event),
             (Tiles, _) => self.tiles_touch(t_us, event),
+            (Home, _) => self.home_touch(t_us, event),
             (Overview, _) => self.shell_touch(t_us, event),
             (Windows, _) => self.forward_touch(t_us, event),
             _ => {}
@@ -722,7 +724,7 @@ mod tests {
                 Overview, Windows, Bottom, Background, Wallpaper
             ]
         );
-        assert_eq!(claim_order(), [Chooser, Capture, Picker, Banner, Tour, Panel, Overlay, Osk, Modal, Dock, Pip, Top, Tiles, Overview, Windows]);
+        assert_eq!(claim_order(), [Chooser, Capture, Picker, Banner, Tour, Panel, Overlay, Osk, Modal, Dock, Pip, Top, Tiles, Home, Overview, Windows]);
         let modal: Vec<SurfaceId> = claim_order().iter().copied().filter(|id| id.takes_part(true)).collect();
         assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
         assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap]);

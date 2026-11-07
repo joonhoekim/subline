@@ -1,5 +1,7 @@
 //! Home: a clock over a searchable grid of the installed apps.
 
+mod touch;
+
 use std::{collections::HashMap, time::Instant};
 
 use smithay::{
@@ -11,7 +13,6 @@ use smithay::{
     input::keyboard::{Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle, Scale, Size},
 };
-use subline_gesture::Axis;
 use subline_i18n::tr;
 use subline_ipc::View;
 
@@ -24,7 +25,6 @@ use crate::{
     render::ShellElement,
     state::Subline,
     surfaces::{Cx, Draw, Here},
-    touch::TouchTrack,
 };
 use crate::look::{Role, role};
 
@@ -94,6 +94,8 @@ pub struct Home {
     /// Counts the times the apps are read again, for the pictures to follow.
     listed: u64,
     dirs: AppDirs,
+    /// The finger on home.
+    touch: Option<touch::HomeTouch>,
 }
 
 /// The folders desktop entries are read from: an app installed or removed changes one.
@@ -276,15 +278,6 @@ pub enum HomeChoice {
     Pin,
     Unpin,
     Hide,
-}
-
-/// A finger panning home: up or down over an empty cell it raises or lowers home over the
-/// cell's content, from where the raise stood; otherwise up and down scroll the apps from where
-/// they stood, and sideways holds them.
-#[derive(Debug, Clone, Copy)]
-pub enum HomePan {
-    Raise(f64),
-    Scroll { from: f64, vertical: bool },
 }
 
 /// Home as drawn in one cell's place: how far across and down the screen and how strongly.
@@ -1146,47 +1139,6 @@ impl Subline {
             return true;
         }
         false
-    }
-
-    /// `down`: the finger's first move is downward.
-    pub fn home_pan_begin(&mut self, axis: Axis, down: bool) -> HomePan {
-        if axis == Axis::Vertical && let Some(base) = self.empty_drag_begin(down) {
-            return HomePan::Raise(base);
-        }
-        let from = self.home.scroll.value(Instant::now());
-        self.home.scroll.slide.hold(from);
-        HomePan::Scroll { from, vertical: axis == Axis::Vertical }
-    }
-
-    pub fn home_pan_move(&mut self, pan: HomePan, track: &mut TouchTrack, t_us: u64) {
-        let dy = track.moved().y;
-        match pan {
-            HomePan::Raise(base) => {
-                track.velocity.push(t_us, dy);
-                self.empty_drag(base, dy);
-            }
-            HomePan::Scroll { from, vertical: true } => {
-                track.velocity.push(t_us, dy);
-                let Some((sheet, _)) = self.home_sheet(0.0) else { return };
-                self.home.scroll.fit(sheet.min, 0.0, sheet.area.size.h as f64 * crate::theme::GIVE).drag(from + dy);
-                self.request_redraw();
-            }
-            HomePan::Scroll { vertical: false, .. } => {}
-        }
-    }
-
-    /// `velocity`: the finger's, down positive, logical px/s; 0 when the touch was cancelled.
-    pub fn home_pan_end(&mut self, pan: HomePan, velocity: f64) {
-        match pan {
-            HomePan::Raise(_) => self.empty_drag_end(velocity),
-            HomePan::Scroll { vertical, .. } => {
-                let Some((sheet, _)) = self.home_sheet(0.0) else { return };
-                let (min, give) = (sheet.min, self.home.scroll.give);
-                let velocity = if vertical { velocity } else { 0.0 };
-                self.home.scroll.fit(min, 0.0, give).release(velocity, Instant::now(), &self.recognizer.config);
-                self.request_redraw();
-            }
-        }
     }
 
     /// The launch card grows from `from`, the app's icon where it was tapped.

@@ -19,7 +19,6 @@ use crate::{
     geom::inside,
     gesture::Drag,
     layout::Layout,
-    home::{HomeChoice, HomePan},
     ipc::ipc_window,
     motion::{Camera, Motion, Scroller, Slide},
     render::ShellElement,
@@ -79,7 +78,6 @@ pub struct ShellTouch {
     /// A grid pans both ways: the other axis' start and speed.
     cross: Option<(f64, VelocityTracker)>,
     target: Target,
-    home: Option<HomePan>,
     /// Held on a tile it lifts it, on a cell row's close button it closes its windows.
     press: Option<LongPress>,
     /// The display it went down on.
@@ -103,11 +101,6 @@ enum Target {
     GridDrag(usize),
     Settings,
     RowClose { index: usize, windows: Vec<Window>, done: bool },
-    /// An app on home by its icon; `held` once its menu opened.
-    HomeApp { app: usize, icon: Rectangle<i32, Logical>, held: bool },
-    /// On home's open menu, the choice under the finger if any; `None` outside it, which only
-    /// closes it.
-    HomeMenu(Option<Option<HomeChoice>>),
 }
 
 pub(crate) struct CellRow {
@@ -165,32 +158,24 @@ impl Subline {
                 let Some(touch) = self.shell_touch.take().filter(|t| t.track.slot == slot) else { return };
                 self.shell_touch_up(touch);
             }
-            TouchEvent::Cancel => {
-                if let Some(ShellTouch { home: Some(pan), .. }) = self.shell_touch.take() {
-                    self.home_pan_end(pan, 0.0);
-                }
-            }
+            TouchEvent::Cancel => self.shell_touch = None,
             _ => {}
         }
     }
 
     fn shell_touch_down(&mut self, slot: u32, pos: Point<f64, Logical>) {
-        let target = match self.desk().shell.view {
-            View::Home => self.home_target(pos),
-            _ => self.overview_target(pos),
-        };
+        let target = self.overview_target(pos);
         let press = match target {
             Target::RowClose { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.row_close_held(press))),
             Target::Tile(_) => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.overview_tile_held(press))),
-            Target::HomeApp { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.home_app_held(press))),
             _ => None,
         };
         let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
         let display = self.current_output().cloned();
-        self.shell_touch = Some(ShellTouch { track, base: 0.0, cross: None, target, home: None, press, display });
+        self.shell_touch = Some(ShellTouch { track, base: 0.0, cross: None, target, press, display });
     }
 
-    /// Whether the shell keeps the finger: an app's icon lifted to the dock is the dock's.
+    /// Whether the overview keeps the finger.
     fn shell_touch_moved(&mut self, touch: &mut ShellTouch, pos: Point<f64, Logical>, t_us: u64) -> bool {
         touch.track.last = pos;
         let threshold = self.mm(self.recognizer.config.move_threshold_mm);
@@ -204,20 +189,6 @@ impl Subline {
             self.request_redraw();
             return true;
         }
-        // Moved on, the finger that opened an app's menu takes the app to the dock.
-        if let Target::HomeApp { app, held: true, .. } = touch.target
-            && touch.track.past(threshold)
-            && let Some(icon) = self.home_lifted(app)
-            && self.dock_adopt(touch.track.clone(), app, icon)
-        {
-            return false;
-        }
-        // A menu holds the finger that opened it, and one on it, still.
-        if let Target::HomeApp { held: true, .. } | Target::HomeMenu(_) = touch.target {
-            touch.track.lock_axis(threshold, Axis::Horizontal);
-            self.request_redraw();
-            return true;
-        }
         if let Some(axis) = touch.track.lock_axis(threshold, Axis::Horizontal) {
             touch.target = Target::Empty;
             self.shell_pan_begin(touch, axis);
@@ -228,9 +199,7 @@ impl Subline {
 
     fn shell_pan_begin(&mut self, touch: &mut ShellTouch, axis: Axis) {
         let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
-        if self.desk().shell.view == View::Home {
-            touch.home = Some(self.home_pan_begin(axis, touch.track.moved().y > 0.0));
-        } else if self.desk().shell.whole {
+        if self.desk().shell.whole {
             let now = Instant::now();
             touch.base = self.whole_pan(axis).value(now);
             touch.cross = Some((self.whole_pan(other(axis)).value(now), velocity));
@@ -250,14 +219,7 @@ impl Subline {
     }
 
     fn shell_pan_move(&mut self, touch: &mut ShellTouch, t_us: u64) {
-        if let Some(pan) = touch.home {
-            self.home_pan_move(pan, &mut touch.track, t_us);
-            return;
-        }
         let Some(axis) = touch.track.axis else { return };
-        if self.desk().shell.view == View::Home {
-            return;
-        }
         let d = touch.track.moved();
         if self.desk().shell.whole {
             touch.track.velocity.push(t_us, along(axis, d));
@@ -295,16 +257,9 @@ impl Subline {
             return;
         }
         let Some(axis) = touch.track.axis else {
-            self.shell_tap(touch.track.last, touch.target, touch.press);
+            self.shell_tap(touch.target, touch.press);
             return;
         };
-        if let Some(pan) = touch.home {
-            self.home_pan_end(pan, velocity);
-            return;
-        }
-        if self.desk().shell.view == View::Home {
-            return;
-        }
         let across = touch.cross.as_ref().map(|(_, v)| v.velocity());
         if self.desk().shell.whole {
             if let Some(v) = across {
@@ -350,7 +305,7 @@ impl Subline {
         }
     }
 
-    fn shell_tap(&mut self, pos: Point<f64, Logical>, target: Target, press: Option<LongPress>) {
+    fn shell_tap(&mut self, target: Target, press: Option<LongPress>) {
         match target {
             Target::TileClose(window) => {
                 window.toplevel().unwrap().send_close();
@@ -392,15 +347,8 @@ impl Subline {
                 self.show_new_grid();
                 return;
             }
-            Target::GridDrag(_) | Target::HomeApp { held: true, .. } | Target::HomeMenu(None | Some(None)) => return,
-            Target::HomeMenu(Some(Some(choice))) => {
-                self.home_menu_choose(choice);
-                return;
-            }
-            Target::HomeApp { .. } | Target::Empty => {}
-        }
-        if self.desk().shell.view == View::Home && self.home_tap(pos) {
-            return;
+            Target::GridDrag(_) => return,
+            Target::Empty => {}
         }
         self.set_view(View::Ribbon);
         self.relayout();
@@ -440,42 +388,6 @@ impl Subline {
         let (window, slot, last) = (window.clone(), *slot, *last);
         self.shell_touch = None;
         self.tiles_lift(slot, window, last);
-    }
-
-    /// What a finger lands on on home: the open menu (or away from it), else an app.
-    fn home_target(&mut self, pos: Point<f64, Logical>) -> Target {
-        if self.home_menu_is_open() {
-            let hit = self.home_menu_hit(pos);
-            if hit.is_none() {
-                self.home_menu_close();
-            }
-            return Target::HomeMenu(hit);
-        }
-        match self.home_app_at(pos).filter(|_| !self.empty_shown()) {
-            Some((app, icon)) => Target::HomeApp { app, icon, held: false },
-            None => Target::Empty,
-        }
-    }
-
-    fn home_app_held(&mut self, press: LongPress) {
-        if self.desk().shell.view != View::Home {
-            return;
-        }
-        let Some(ShellTouch { target: Target::HomeApp { app, icon, held }, track: TouchTrack { axis: None, .. }, press: since, .. }) = &mut self.shell_touch else { return };
-        if *since != Some(press) || *held {
-            return;
-        }
-        *held = true;
-        let (app, icon) = (*app, *icon);
-        self.home_menu_open(app, icon);
-    }
-
-    /// The choice a finger is on on home's menu, not moved.
-    pub fn home_menu_pressed(&self) -> Option<HomeChoice> {
-        match &self.shell_touch {
-            Some(ShellTouch { target: Target::HomeMenu(Some(choice)), track: TouchTrack { axis: None, .. }, .. }) => *choice,
-            _ => None,
-        }
     }
 
     fn row_close_held(&mut self, press: LongPress) {
