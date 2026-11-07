@@ -20,6 +20,26 @@ fn tap_button(c: &Compositor, name: &str) {
     c.tap(c.at_px(((x + w / 2) as f64, (y + h / 2) as f64)));
 }
 
+fn middle_of(c: &Compositor, name: &str) -> (f64, f64) {
+    let card = card(c);
+    let [x, y, w, h] = card.buttons.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("no {name} on {card:?}")).rect;
+    c.at_px(((x + w / 2) as f64, (y + h / 2) as f64))
+}
+
+/// A finger that leaves a button presses it only if it comes back before it lifts.
+#[test]
+fn a_button_is_pressed_by_the_finger_lifted_over_it() {
+    let c = Compositor::start("1280x800");
+    c.send(Request::Tutorial(TutorialCommand::Start(Some("tools".into()))));
+    let (back, away) = (middle_of(&c, "back"), c.at_px((640.0, 100.0)));
+    c.replay_finger(&[(0, back.0, back.1), (30_000, away.0, away.1)]);
+    c.wait_still();
+    let still = card(&c);
+    assert_eq!((still.chapter.as_str(), still.step.as_deref()), ("tools", Some("capture")), "lifted away: nothing");
+    c.replay_finger(&[(0, back.0, back.1), (30_000, away.0, away.1), (60_000, back.0, back.1)]);
+    wait_for("back over it: pressed", || c.state().tutorial.filter(|t| t.chapter == "keyboard"));
+}
+
 fn code(name: &str) -> u32 {
     match name.to_ascii_lowercase().as_str() {
         "mod" | "super" => 125,

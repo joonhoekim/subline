@@ -75,6 +75,14 @@ pub enum Button {
     Done,
 }
 
+/// A finger on the card: the button it landed on, and whether it is over that button now. It
+/// presses the button only lifted over it, as the colour picker's and capture's buttons do.
+#[derive(Debug, Clone, Copy)]
+struct Hold {
+    button: Option<Button>,
+    inside: bool,
+}
+
 impl Button {
     fn name(self) -> &'static str {
         match self {
@@ -118,7 +126,7 @@ pub struct Tour {
     output: Option<Output>,
     content: Option<Content>,
     /// A finger on a button.
-    hold: Option<(u32, Option<Button>)>,
+    hold: Option<(u32, Hold)>,
     /// Pressed, for the tick to do.
     pressed: Option<Button>,
     /// Where the card was last drawn, in the space.
@@ -231,16 +239,14 @@ impl Tour {
         let card = card(&content, cx, paint);
         let on = |x: f64, y: f64| card.buttons.iter().find(|(_, r)| r.to_f64().contains(cx.at(x, y))).map(|(b, _)| *b);
         match event {
-            TouchEvent::Down { slot, x, y } => self.hold = Some((slot, on(x, y))),
+            TouchEvent::Down { slot, x, y } => self.hold = Some((slot, Hold { button: on(x, y), inside: true })),
             TouchEvent::Motion { x, y, .. } => {
-                if let Some((_, held)) = &mut self.hold
-                    && *held != on(x, y)
-                {
-                    *held = None;
+                if let Some((_, hold)) = &mut self.hold {
+                    hold.inside = hold.button.is_some() && hold.button == on(x, y);
                 }
             }
             TouchEvent::Up { .. } => {
-                if let Some((_, Some(button))) = self.hold.take() {
+                if let Some((_, Hold { button: Some(button), inside: true })) = self.hold.take() {
                     cx.fx.push(crate::surfaces::Fx::Cue(crate::feedback::Cue::Tap));
                     self.pressed = Some(button);
                     cx.redraw();
