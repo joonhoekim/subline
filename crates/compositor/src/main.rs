@@ -139,7 +139,7 @@ fn told(result: Result<(), Box<dyn std::error::Error>>) -> Result<(), Box<dyn st
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("msg") => return told(msg::run(&args[1..])),
         Some("record") => return told(record::run(&args[1..])),
@@ -148,46 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // Safety: no other thread yet.
     unsafe { restart::remember() };
-    let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
-    let (mut drm, mut rotation) = (false, rotation::Rotation::Normal);
-    let mut place = udev::Place::default();
-    let (mut greeter, mut notifications, mut session) = (false, false, false);
-    let (mut physical_keyboard, mut no_session_env) = (false, false);
-    let mut system_services = false;
-    let mut gpu: Option<Option<String>> = None;
-    while args.first().is_some_and(|a| a.starts_with("--")) {
-        let flag = args.remove(0);
-        match flag.split_once('=').unwrap_or((&flag, "")) {
-            ("--headless", "") => headless = Some(vec![((1520, 952), None)]),
-            // The first is the built-in panel; more are monitors to the right of it.
-            ("--headless", sizes) => headless = Some(sizes.split(',').map(parse_display).collect::<Result<_, _>>()?),
-            // Headless, drawn on a GPU's render node instead of the CPU.
-            ("--gpu", "") => gpu = Some(None),
-            ("--gpu", node) => gpu = Some(Some(node.to_owned())),
-            ("--touch-rotation", r) => touch_rotation = Some(rotation::Rotation::parse(r).ok_or(USAGE)?),
-            ("--fullscreen", "") => fullscreen = true,
-            ("--scale", s) => scale = Some(s.parse().map_err(|_| USAGE)?),
-            ("--drm", "") => drm = true,
-            // The login screen for greetd; on the device unless --headless says otherwise.
-            ("--greeter", "") => greeter = true,
-            // The notification server, which a --drm session runs anyway.
-            ("--notifications", "") => notifications = true,
-            // The system's services and their commands, which a session runs anyway; headless
-            // only on a test's own system bus.
-            ("--system-services", "") => system_services = true,
-            // Saving and restoring the arrangement, which a --drm session does anyway.
-            ("--session", "") => session = true,
-            // A --drm session leaves systemd's and D-Bus's environment to whatever started it.
-            ("--no-session-env", "") => no_session_env = true,
-            ("--rotation", r) => rotation = rotation::Rotation::parse(r).ok_or(USAGE)?,
-            // A card and a seat other than the session's: a test instance on vkms.
-            ("--drm-device", path) if !path.is_empty() => place.device = Some(path.into()),
-            ("--seat", seat) if !seat.is_empty() => place.seat = Some(seat.into()),
-            // Without libinput (nested, headless) no keyboard is seen; this says one is there.
-            ("--physical-keyboard", "") => physical_keyboard = true,
-            _ => return Err(USAGE.into()),
-        }
-    }
+    let args = Args::parse(args)?;
 
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -201,24 +162,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let mut sub = Subline::new(&mut event_loop, Display::new()?);
-    if let Some(rotation) = touch_rotation {
+    if let Some(rotation) = args.touch_rotation {
         sub.rotation.current = rotation;
     }
-    sub.keyboard_plugged = physical_keyboard;
-    sub.keyboard_attached = physical_keyboard;
-    let seat = place.seat.clone().unwrap_or_else(|| "seat0".into());
-    // A second instance on a seat of its own (a check on vkms) leaves logind to the session's.
-    let own_seat = place.seat.is_none();
-    if gpu.is_some() && headless.is_none() {
-        return Err(USAGE.into());
-    }
-    let backend = match headless {
-        Some(_) => match gpu {
+    sub.keyboard_plugged = args.physical_keyboard;
+    sub.keyboard_attached = args.physical_keyboard;
+    let seat = args.place.seat.clone().unwrap_or_else(|| "seat0".into());
+    let backend = match &args.headless {
+        Some(_) => match &args.gpu {
             Some(node) => Backend::Headless(headless::Headless::gpu(&mut sub, &headless::render_node(node.as_deref())?)?),
             None => Backend::Headless(Default::default()),
         },
-        None if drm || greeter => udev::init(&mut event_loop, &mut sub, place, rotation, scale.unwrap_or(2.0))?,
-        None => winit::init(&mut event_loop, fullscreen)?,
+        None if args.on_device() => udev::init(&mut event_loop, &mut sub, args.place.clone(), args.rotation, args.scale.unwrap_or(2.0))?,
+        None => winit::init(&mut event_loop, args.fullscreen)?,
     };
     sub.caps = backend.caps();
     // A glass look waits to know whether the GPU draws.
@@ -231,80 +187,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sub.keys.mod_key = action::ModKey::Alt;
     }
     let mut state = State { backend, sub };
-    match headless {
-        Some(ref outputs) => headless::start(&mut state, outputs, scale.unwrap_or(1.0)),
-        None if drm || greeter => udev::start(&mut state)?,
+    match &args.headless {
+        Some(outputs) => headless::start(&mut state, outputs, args.scale.unwrap_or(1.0)),
+        None if args.on_device() => udev::start(&mut state)?,
         None => winit::start(&mut state),
     }
+    let manager = start_shell(&mut state, &event_loop, &args)?;
 
-    let handle = event_loop.handle();
-    state.settings_watch(&handle);
-    state.providers_start(&handle);
-    if !greeter {
-        state.accent.tell = true;
-        state.accent_tell();
-        state.access_apply();
-    }
-    if !greeter && (drm || std::env::var_os("SUBLINE_SHARED_LOOKS").is_some()) {
-        state.looks.share = Some(looks::shared_dir());
-        state.look_share();
-    }
-
-    let ipc = IpcServer::start(&event_loop.handle(), &state.socket_name.to_string_lossy())?;
-    tracing::info!(wayland = ?state.socket_name, ipc = %ipc.path.display(), "listening");
-    // Safety: still single-threaded here.
-    unsafe {
-        std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
-        std::env::set_var(subline_ipc::SOCKET_ENV, &ipc.path);
-        if drm && !greeter {
-            beside_on_path();
-        }
-    }
-    state.ipc = Some(ipc);
-    if (drm || notifications) && !greeter {
-        state.note_bus.serve = true;
-        state.notes_follow();
-        state.portal_start();
-        state.providers_tray_start();
-    }
-    if headless.is_some() && system_services && std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_none() {
-        return Err("--system-services headless needs DBUS_SYSTEM_BUS_ADDRESS: a bus of its own".into());
-    }
-    if (headless.is_none() || system_services) && !greeter {
-        state.providers_control_start();
-    }
-    // Headless with --notifications runs on a test's own session bus.
-    if (headless.is_none() || notifications) && !greeter {
-        state.providers_media_start();
-    }
-    if !greeter {
-        state.providers_calendar_start();
-    }
-    if !greeter {
-        state.power_start(drm || headless.is_some(), drm && own_seat);
-        if restart::restarted_locked() {
-            state.power_event(subline_power::Event::Lock);
-        }
-    }
-    if greeter {
-        state.greeter_start();
-    }
-    let manager = (drm && !greeter).then(|| session_env::manager(no_session_env));
-    if let Some(manager) = manager {
-        session_env::start(manager, &state.socket_name);
-    }
-
-    if (drm || session) && !greeter {
-        let restore = state.settings.flag("session.restore");
-        state.session_start(restore);
-    }
-    // A nested run shares the person's state: the offer is the session's to make.
-    if !greeter && !state.caps.nested {
-        state.tour_offer();
-    }
-
-    for command in args {
-        if let Err(err) = std::process::Command::new("sh").arg("-c").arg(&command).spawn() {
+    for command in &args.commands {
+        if let Err(err) = std::process::Command::new("sh").arg("-c").arg(command).spawn() {
             tracing::warn!(%command, %err, "spawn failed");
         }
     }
@@ -335,6 +226,150 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// The shell's own services on a backend that is up, in the order they need each other: the
+/// settings and system values, the IPC socket and the environment that names it, notifications
+/// and the portal, power, the login screen or the session and its arrangement. The session's
+/// environment manager, if this is a session.
+fn start_shell(state: &mut State, event_loop: &EventLoop<'static, State>, args: &Args) -> Result<Option<session_env::Manager>, Box<dyn std::error::Error>> {
+    let handle = event_loop.handle();
+    state.settings_watch(&handle);
+    state.providers_start(&handle);
+    if !args.greeter {
+        state.accent.tell = true;
+        state.accent_tell();
+        state.access_apply();
+    }
+    if !args.greeter && (args.drm || std::env::var_os("SUBLINE_SHARED_LOOKS").is_some()) {
+        state.looks.share = Some(looks::shared_dir());
+        state.look_share();
+    }
+
+    let ipc = IpcServer::start(&handle, &state.socket_name.to_string_lossy())?;
+    tracing::info!(wayland = ?state.socket_name, ipc = %ipc.path.display(), "listening");
+    // Safety: still single-threaded here.
+    unsafe {
+        std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
+        std::env::set_var(subline_ipc::SOCKET_ENV, &ipc.path);
+        if args.drm && !args.greeter {
+            beside_on_path();
+        }
+    }
+    state.ipc = Some(ipc);
+    if (args.drm || args.notifications) && !args.greeter {
+        state.note_bus.serve = true;
+        state.notes_follow();
+        state.portal_start();
+        state.providers_tray_start();
+    }
+    if (args.headless.is_none() || args.system_services) && !args.greeter {
+        state.providers_control_start();
+    }
+    // Headless with --notifications runs on a test's own session bus.
+    if (args.headless.is_none() || args.notifications) && !args.greeter {
+        state.providers_media_start();
+    }
+    if !args.greeter {
+        state.providers_calendar_start();
+    }
+    if !args.greeter {
+        // A second instance on a seat of its own (a check on vkms) leaves logind to the session's.
+        state.power_start(args.drm || args.headless.is_some(), args.drm && args.place.seat.is_none());
+        if restart::restarted_locked() {
+            state.power_event(subline_power::Event::Lock);
+        }
+    }
+    if args.greeter {
+        state.greeter_start();
+    }
+    let manager = (args.drm && !args.greeter).then(|| session_env::manager(args.no_session_env));
+    if let Some(manager) = manager {
+        session_env::start(manager, &state.socket_name);
+    }
+
+    if (args.drm || args.session) && !args.greeter {
+        let restore = state.settings.flag("session.restore");
+        state.session_start(restore);
+    }
+    // A nested run shares the person's state: the offer is the session's to make.
+    if !args.greeter && !state.caps.nested {
+        state.tour_offer();
+    }
+    Ok(manager)
+}
+
+/// What the command line asks for; the rest of it are commands to start.
+#[derive(Default)]
+struct Args {
+    /// The displays' sizes and scales: the first is the built-in panel, more are monitors to the
+    /// right of it.
+    headless: Option<Vec<((i32, i32), Option<f64>)>>,
+    /// Headless, drawn on a GPU's render node (this one, or one found) instead of the CPU.
+    gpu: Option<Option<String>>,
+    touch_rotation: Option<rotation::Rotation>,
+    fullscreen: bool,
+    scale: Option<f64>,
+    drm: bool,
+    rotation: rotation::Rotation,
+    /// A card and a seat other than the session's: a test instance on vkms.
+    place: udev::Place,
+    /// The login screen for greetd; on the device unless --headless says otherwise.
+    greeter: bool,
+    /// The notification server, which a --drm session runs anyway.
+    notifications: bool,
+    /// The system's services and their commands, which a session runs anyway; headless only on a
+    /// test's own system bus.
+    system_services: bool,
+    /// Saving and restoring the arrangement, which a --drm session does anyway.
+    session: bool,
+    /// A --drm session leaves systemd's and D-Bus's environment to whatever started it.
+    no_session_env: bool,
+    /// Without libinput (nested, headless) no keyboard is seen; this says one is there.
+    physical_keyboard: bool,
+    commands: Vec<String>,
+}
+
+impl Args {
+    fn parse(mut args: Vec<String>) -> Result<Self, String> {
+        let mut a = Args::default();
+        while args.first().is_some_and(|a| a.starts_with("--")) {
+            let flag = args.remove(0);
+            match flag.split_once('=').unwrap_or((&flag, "")) {
+                ("--headless", "") => a.headless = Some(vec![((1520, 952), None)]),
+                ("--headless", sizes) => a.headless = Some(sizes.split(',').map(parse_display).collect::<Result<_, _>>()?),
+                ("--gpu", "") => a.gpu = Some(None),
+                ("--gpu", node) => a.gpu = Some(Some(node.to_owned())),
+                ("--touch-rotation", r) => a.touch_rotation = Some(rotation::Rotation::parse(r).ok_or(USAGE)?),
+                ("--fullscreen", "") => a.fullscreen = true,
+                ("--scale", s) => a.scale = Some(s.parse().map_err(|_| USAGE)?),
+                ("--drm", "") => a.drm = true,
+                ("--greeter", "") => a.greeter = true,
+                ("--notifications", "") => a.notifications = true,
+                ("--system-services", "") => a.system_services = true,
+                ("--session", "") => a.session = true,
+                ("--no-session-env", "") => a.no_session_env = true,
+                ("--rotation", r) => a.rotation = rotation::Rotation::parse(r).ok_or(USAGE)?,
+                ("--drm-device", path) if !path.is_empty() => a.place.device = Some(path.into()),
+                ("--seat", seat) if !seat.is_empty() => a.place.seat = Some(seat.into()),
+                ("--physical-keyboard", "") => a.physical_keyboard = true,
+                _ => return Err(USAGE.into()),
+            }
+        }
+        if a.gpu.is_some() && a.headless.is_none() {
+            return Err(USAGE.into());
+        }
+        if a.headless.is_some() && a.system_services && std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_none() {
+            return Err("--system-services headless needs DBUS_SYSTEM_BUS_ADDRESS: a bus of its own".into());
+        }
+        a.commands = args;
+        Ok(a)
+    }
+
+    /// On the device's own cards (a session or the login screen), not headless.
+    fn on_device(&self) -> bool {
+        self.headless.is_none() && (self.drm || self.greeter)
+    }
+}
+
 /// `WxH` or `WxH@scale`.
 fn parse_display(s: &str) -> Result<((i32, i32), Option<f64>), String> {
     let (size, scale) = match s.split_once('@') {
@@ -347,4 +382,28 @@ fn parse_display(s: &str) -> Result<((i32, i32), Option<f64>), String> {
 fn parse_size(s: &str) -> Result<(i32, i32), String> {
     let (w, h) = s.split_once('x').ok_or_else(|| format!("bad size {s}, want WxH"))?;
     Ok((w.parse().map_err(|_| format!("bad width {w}"))?, h.parse().map_err(|_| format!("bad height {h}"))?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(line: &str) -> Result<Args, String> {
+        Args::parse(line.split_whitespace().map(str::to_owned).collect())
+    }
+
+    #[test]
+    fn the_command_line_is_read() {
+        let a = parse("--headless=1520x952,1920x1080@1.5 --gpu --session --touch-rotation=90 foot -e htop").unwrap();
+        assert_eq!(a.headless, Some(vec![((1520, 952), None), ((1920, 1080), Some(1.5))]));
+        assert_eq!((a.gpu.clone(), a.session, a.touch_rotation), (Some(None), true, Some(rotation::Rotation::Rot90)));
+        assert!(!a.on_device(), "headless is never the device's cards");
+        assert_eq!(a.commands, ["foot", "-e", "htop"], "what follows the flags is to run");
+        let a = parse("--greeter --seat=seat-check --drm-device=/dev/dri/card9").unwrap();
+        assert!(a.on_device());
+        assert_eq!((a.place.seat.as_deref(), a.place.device.as_deref()), (Some("seat-check"), Some(std::path::Path::new("/dev/dri/card9"))));
+        assert!(parse("--gpu").is_err(), "a GPU only headless");
+        assert!(parse("--scale=big").is_err());
+        assert!(parse("--fly").is_err());
+    }
 }

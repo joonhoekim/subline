@@ -74,7 +74,7 @@ fn udev(state: &mut State) -> Option<&mut Udev> {
 
 /// Where the backend runs: the session's seat and its first GPU unless told otherwise. A second
 /// instance on a virtual card (tools/drm-check.sh) names both, under libseat's noop backend.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Place {
     pub device: Option<PathBuf>,
     pub seat: Option<String>,
