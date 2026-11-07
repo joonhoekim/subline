@@ -520,7 +520,7 @@ impl Subline {
         let mut moved = Vec::new();
         for output in self.displays.outputs() {
             let here = current.as_ref() == Some(&output);
-            let (laid, active, went) = self.with_display(&output, |s| s.layout_here(here, rescale, true)).flatten().unwrap_or_default();
+            let Some(Laid::Done(Done { mapped: laid, active, went })) = self.with_display(&output, |s| s.layout_here(here, rescale, true)) else { continue };
             mapped.extend(laid);
             if here {
                 focus = active;
@@ -561,7 +561,7 @@ impl Subline {
         let current = self.current_output().cloned();
         for output in self.displays.outputs() {
             let here = current.as_ref() == Some(&output);
-            if let Some(None) = self.with_display(&output, |s| s.layout_here(here, false, false)) {
+            if let Some(Laid::RestMoved) = self.with_display(&output, |s| s.layout_here(here, false, false)) {
                 self.relayout();
                 return;
             }
@@ -579,26 +579,15 @@ impl Subline {
         }
     }
 
-    /// The display at hand's grid laid out around its view: what it mapped, the window that
-    /// would have the keyboard, and whether its current cell changed or emptied. Only the
-    /// display with the keyboard (`here`) shows a window active. Without `commit` only the
-    /// windows move, and None says the view's resting place changed.
-    fn layout_here(&mut self, here: bool, rescale: bool, commit: bool) -> Option<(Vec<Window>, Option<Window>, bool)> {
-        let Some(view) = self.viewport() else { return Some(Default::default()) };
+    /// The display at hand's grid laid out around its view. Only the display with the keyboard
+    /// (`here`) shows a window active. Without `commit` only the windows move.
+    fn layout_here(&mut self, here: bool, rescale: bool, commit: bool) -> Laid {
+        let Some(view) = self.viewport() else { return Laid::Done(Done::default()) };
         let insets = self.insets();
-        let top = self.strip_reserve();
         let ribbon = self.desk().shell.view == subline_ipc::View::Ribbon;
         let covered = ribbon && self.layout().active_window().is_some_and(|a| self.fullscreen.contains(a));
-        let keyboard_touch = commit && self.keyboard_index().is_some_and(|k| self.touch_displays().contains(&k));
-        if commit && self.on_touch_display() && (here || !keyboard_touch) {
-            let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::displays::size_mm);
-            let (long, short) = (long.max(short), long.min(short));
-            let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
-            // A tap anywhere on the strip is the shell's, with a millimetre to spare; over a
-            // fullscreen window there is no strip to tap.
-            let strip = if covered { 0 } else { top };
-            let top_edge = self.recognizer.config.edge_mm.max(strip as f64 * screen.1 / view.size.h as f64 + 1.0);
-            self.recognizer.set_screen(screen, top_edge);
+        if commit {
+            self.recognizer_follow(here, view, covered);
         }
         let area = insets.area(view.size.w, view.size.h);
         let mut placements: Vec<_> = self.layout_mut().arrange(view.size.w, view.size.h, area).into_iter().map(|(w, p)| (w.clone(), p)).collect();
@@ -611,13 +600,103 @@ impl Subline {
         let cell = self.layout().active_cell();
 
         let now = Instant::now();
+        let Some(Rested { moved, follow }) = self.rest_follow(view, now, commit) else { return Laid::RestMoved };
+        self.dock_fade_tick(now);
+        let mut offset = Point::from((self.desk().motion.0.value(now).round() as i32, self.desk().motion.1.value(now).round() as i32));
+        let slide = offset.y;
+        offset.y -= self.text_lift_for(&placements, view, offset);
+        if commit {
+            tracing::debug!(
+                grid = self.grid_at_hand(),
+                cell,
+                cells = self.layout().cells().len(),
+                tiles = self.layout().cells()[cell].windows().len(),
+                placements = ?placements.iter().map(|(_, p)| (p.x, p.width)).collect::<Vec<_>>(),
+                "relayout"
+            );
+        }
+
+        let dialogs = self.dialog_placements(&placements, view, insets, slide);
+        self.desk_mut().cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + offset))).collect();
+        let (rows, columns) = self.layout().grid();
+        let (ar, ac) = self.layout().cell_of(cell);
+        self.desk_mut().grid_cells = (0..rows * columns)
+            .map(|i| {
+                let (r, c) = self.layout().cell_of(i);
+                let loc = ((c as i32 - ac as i32) * view.size.w + area.x, (r as i32 - ar as i32) * view.size.h + area.y);
+                Rectangle::new(view.loc + offset + Point::from(loc), (area.w, area.h).into())
+            })
+            .collect();
+        match follow {
+            Some(jump) => {
+                let rest = Rectangle::new(view.loc + Point::from((area.x, area.y)), (area.w, area.h).into());
+                self.overview_follow(jump, rest.to_f64());
+            }
+            None if commit => self.desk_mut().overview.landing = false,
+            None => {}
+        }
+
+        if commit {
+            self.configure_tiles(&placements, here.then_some(active.as_ref()).flatten(), ribbon, rescale);
+        }
+        for (window, p) in &placements {
+            self.space.map_element(window.clone(), view.loc + offset + Point::from((p.x, p.y)), false);
+        }
+        for window in self.layout().maximized_windows().cloned().collect::<Vec<_>>() {
+            self.space.raise_element(&window, false);
+        }
+        for (window, _) in placements.iter().filter(|(w, _)| ribbon && self.fullscreen.contains(w)) {
+            self.space.raise_element(window, false);
+        }
+        if commit {
+            configure_dialogs(&dialogs, area);
+        }
+        for (dialog, loc) in &dialogs {
+            self.space.map_element(dialog.clone(), *loc, true);
+        }
+        let active = dialogs.iter().rev().map(|(d, _)| d).find(|d| active.as_ref().is_some_and(|a| parent_of(d).as_ref() == Some(a.toplevel().unwrap().wl_surface()))).cloned().or(active);
+
+        let screen = Rect::new(0, 0, view.size.w, view.size.h);
+        let visible = match covered {
+            true => 1,
+            false => placements.iter().filter(|(_, p)| p.rect().overlaps(&screen)).count(),
+        };
+        self.highlight_update(visible);
+
+        let emptied = self.desk().shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
+        let mapped = placements.into_iter().map(|(w, _)| w).chain(dialogs.into_iter().map(|(d, _)| d)).collect();
+        Laid::Done(Done { mapped, active, went: moved || emptied })
+    }
+
+    /// The recognizer told this display's size and how far down its top edge reaches: the touch
+    /// display's, or with the keyboard on none of them, the one laid out for the keyboard.
+    fn recognizer_follow(&mut self, here: bool, view: Rectangle<i32, Logical>, covered: bool) {
+        let keyboard_touch = self.keyboard_index().is_some_and(|k| self.touch_displays().contains(&k));
+        if !self.on_touch_display() || !(here || !keyboard_touch) {
+            return;
+        }
+        let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::displays::size_mm);
+        let (long, short) = (long.max(short), long.min(short));
+        let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
+        // A tap anywhere on the strip is the shell's, with a millimetre to spare; over a
+        // fullscreen window there is no strip to tap.
+        let strip = if covered { 0 } else { self.strip_reserve() };
+        let top_edge = self.recognizer.config.edge_mm.max(strip as f64 * screen.1 / view.size.h as f64 + 1.0);
+        self.recognizer.set_screen(screen, top_edge);
+    }
+
+    /// Where the view rests now against where it last did: a different place moves the view's
+    /// motion by the jump, so the windows go there from where they were drawn. None without
+    /// `commit` when the place changed, which only a relayout may take up.
+    fn rest_follow(&mut self, view: Rectangle<i32, Logical>, now: Instant, commit: bool) -> Option<Rested> {
+        let cell = self.layout().active_cell();
         let (row, column) = self.layout().cell_of(cell);
         let rest = crate::displays::Rest { along: column as i32 * view.size.w, row, cell, grid: self.layout().grid() };
-        let mut moved = false;
         if !commit && self.desk().last_rest != Some(rest) {
             return None;
         }
         let last = self.desk_mut().last_rest.replace(rest);
+        let mut moved = false;
         let mut jump = None;
         if let Some(old) = last
             && old.grid == rest.grid
@@ -638,10 +717,13 @@ impl Subline {
             Some(_) => None,
             None => Some(None),
         };
-        self.dock_fade_tick(now);
-        let mut offset = Point::from((self.desk().motion.0.value(now).round() as i32, self.desk().motion.1.value(now).round() as i32));
-        let slide = offset.y;
-        // Laid out display by display: only the keyboard's (or any, while it shows on none) says.
+        Some(Rested { moved, follow })
+    }
+
+    /// How far (px) the windows rise so the focused text cursor clears the on-screen keyboard,
+    /// with `keyboard.adjust` at pan; laid out display by display, only the keyboard's (or any,
+    /// while it shows on none) says.
+    fn text_lift_for(&mut self, placements: &[(Window, crate::layout::Placement)], view: Rectangle<i32, Logical>, offset: Point<i32, Logical>) -> i32 {
         if self.on_osk_display() || self.osk_shown().is_none() {
             self.text_lift = None;
         }
@@ -657,43 +739,17 @@ impl Subline {
             let geometry = window.geometry();
             let bottom = (cursor.loc.y + cursor.size.h).clamp(geometry.loc.y, geometry.loc.y + geometry.size.h);
             let lift = self.osk_shift(origin_y + bottom).round() as i32;
-            offset.y -= lift;
             self.text_lift = Some(lift);
+            return lift;
         }
-        if commit {
-            tracing::debug!(
-                grid = self.grid_at_hand(),
-                cell,
-                cells = self.layout().cells().len(),
-                tiles = self.layout().cells()[cell].windows().len(),
-                placements = ?placements.iter().map(|(_, p)| (p.x, p.width)).collect::<Vec<_>>(),
-                "relayout"
-            );
-        }
+        0
+    }
 
-        let dialogs = self.dialog_placements(&placements, view, insets, slide);
-        self.desk_mut().cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + offset))).collect();
-        let (rows, columns) = self.layout().grid();
-        let (ar, ac) = (row, column);
-        self.desk_mut().grid_cells = (0..rows * columns)
-            .map(|i| {
-                let (r, c) = self.layout().cell_of(i);
-                let loc = ((c as i32 - ac as i32) * view.size.w + area.x, (r as i32 - ar as i32) * view.size.h + area.y);
-                Rectangle::new(view.loc + offset + Point::from(loc), (area.w, area.h).into())
-            })
-            .collect();
-        match follow {
-            Some(jump) => {
-                let rest = Rectangle::new(view.loc + Point::from((area.x, area.y)), (area.w, area.h).into());
-                self.overview_follow(jump, rest.to_f64());
-            }
-            None if commit => self.desk_mut().overview.landing = false,
-            None => {}
-        }
-
-        for (window, p) in placements.iter().filter(|_| commit) {
+    /// Each tile told its size and states (tiled on every side, or fullscreen; activated for
+    /// `active`), and the scale to draw at when windows tell displays apart.
+    fn configure_tiles(&mut self, placements: &[(Window, crate::layout::Placement)], active: Option<&Window>, ribbon: bool, rescale: bool) {
+        for (window, p) in placements {
             let toplevel = window.toplevel().unwrap();
-            let is_active = here && Some(window) == active.as_ref();
             let full = ribbon && self.fullscreen.contains(window);
             let tile: Size<i32, Logical> = (p.width, p.height).into();
             // An app drawing no smaller than its minimum is asked for that and cut to its tile.
@@ -704,27 +760,14 @@ impl Subline {
             let resized = toplevel.is_initial_configure_sent() && toplevel.with_pending_state(|s| s.size) != size;
             toplevel.with_pending_state(|state| {
                 state.size = size;
-                for s in [
-                    xdg_toplevel::State::TiledLeft,
-                    xdg_toplevel::State::TiledRight,
-                    xdg_toplevel::State::TiledTop,
-                    xdg_toplevel::State::TiledBottom,
-                ] {
-                    if full {
-                        state.states.unset(s);
-                    } else {
+                let tiled = [xdg_toplevel::State::TiledLeft, xdg_toplevel::State::TiledRight, xdg_toplevel::State::TiledTop, xdg_toplevel::State::TiledBottom];
+                let shown = tiled.map(|s| (s, !full)).into_iter().chain([(xdg_toplevel::State::Fullscreen, full), (xdg_toplevel::State::Activated, active == Some(window))]);
+                for (s, on) in shown {
+                    if on {
                         state.states.set(s);
+                    } else {
+                        state.states.unset(s);
                     }
-                }
-                if full {
-                    state.states.set(xdg_toplevel::State::Fullscreen);
-                } else {
-                    state.states.unset(xdg_toplevel::State::Fullscreen);
-                }
-                if is_active {
-                    state.states.set(xdg_toplevel::State::Activated);
-                } else {
-                    state.states.unset(xdg_toplevel::State::Activated);
                 }
             });
             if toplevel.is_initial_configure_sent() {
@@ -738,47 +781,48 @@ impl Subline {
                 window.with_surfaces(|_, states| smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale)));
             }
         }
-        for (window, p) in &placements {
-            self.space.map_element(window.clone(), view.loc + offset + Point::from((p.x, p.y)), false);
-        }
+    }
+}
 
-        for window in self.layout().maximized_windows().cloned().collect::<Vec<_>>() {
-            self.space.raise_element(&window, false);
-        }
-        for (window, _) in placements.iter().filter(|(w, _)| ribbon && self.fullscreen.contains(w)) {
-            self.space.raise_element(window, false);
-        }
-        for (dialog, _) in dialogs.iter().filter(|_| commit) {
-            let toplevel = dialog.toplevel().unwrap();
-            let size = dialog.geometry().size;
-            let area = insets.area(view.size.w, view.size.h);
-            toplevel.with_pending_state(|state| {
-                state.bounds = Some((area.w, area.h).into());
-                // A size of its own that does not fit (a file chooser remembering a bigger
-                // screen's) is told to; bounds alone only shape the first one.
-                if size.w > area.w || size.h > area.h {
-                    state.size = Some((size.w.min(area.w), size.h.min(area.h)).into());
-                }
-            });
-            if toplevel.is_initial_configure_sent() {
-                toplevel.send_pending_configure();
+/// What laying out a display's grid gave.
+enum Laid {
+    /// Only moving the windows, the view's resting place was found changed: the model wants a
+    /// relayout.
+    RestMoved,
+    Done(Done),
+}
+
+#[derive(Default)]
+struct Done {
+    mapped: Vec<Window>,
+    /// The window that would have the keyboard.
+    active: Option<Window>,
+    /// The current cell changed or emptied.
+    went: bool,
+}
+
+/// What the view's rest changed: whether it went to another cell, and what the overview follows
+/// (the jump since the last rest, or None to land fresh); none to follow without `commit`.
+struct Rested {
+    moved: bool,
+    follow: Option<Option<(f64, f64)>>,
+}
+
+/// Dialogs told the work area as their bounds, and to shrink to it when theirs is bigger (a file
+/// chooser remembering a bigger screen's); bounds alone only shape the first configure.
+fn configure_dialogs(dialogs: &[(Window, Point<i32, Logical>)], area: Rect) {
+    for (dialog, _) in dialogs {
+        let toplevel = dialog.toplevel().unwrap();
+        let size = dialog.geometry().size;
+        toplevel.with_pending_state(|state| {
+            state.bounds = Some((area.w, area.h).into());
+            if size.w > area.w || size.h > area.h {
+                state.size = Some((size.w.min(area.w), size.h.min(area.h)).into());
             }
+        });
+        if toplevel.is_initial_configure_sent() {
+            toplevel.send_pending_configure();
         }
-        for (dialog, loc) in &dialogs {
-            self.space.map_element(dialog.clone(), *loc, true);
-        }
-        let active = dialogs.iter().rev().map(|(d, _)| d).find(|d| active.as_ref().is_some_and(|a| parent_of(d).as_ref() == Some(a.toplevel().unwrap().wl_surface()))).cloned().or(active);
-
-        let screen = Rect::new(0, 0, view.size.w, view.size.h);
-        let visible = match covered {
-            true => 1,
-            false => placements.iter().filter(|(_, p)| p.rect().overlaps(&screen)).count(),
-        };
-        self.highlight_update(visible);
-
-        let emptied = self.desk().shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
-        let mapped = placements.into_iter().map(|(w, _)| w).chain(dialogs.into_iter().map(|(d, _)| d)).collect();
-        Some((mapped, active, moved || emptied))
     }
 }
 
