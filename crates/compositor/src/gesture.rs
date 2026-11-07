@@ -161,7 +161,7 @@ impl Subline {
             return;
         }
         // The rotation is the main display's; a touch monitor stands as it is.
-        let event = if self.on_main() { crate::rotation::to_screen(self.rotation.current, event) } else { event };
+        let event = self.turned_touch(self.current_index().unwrap_or(0), event);
         match event {
             TouchEvent::Cancel => tracing::debug!(t_us, swiping = self.recognizer.is_swiping(), "touch cancelled by the backend"),
             TouchEvent::Down { slot, x, y } => tracing::debug!(slot, x, y, before = ?self.recognizer.fingers(), "touch down"),

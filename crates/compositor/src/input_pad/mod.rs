@@ -173,7 +173,7 @@ impl Subline {
                 if self.displays.list[pad].desk.shell.panel.kind.is_some() {
                     return false;
                 }
-                let TouchEvent::Down { x, y, .. } = (if pad == 0 { crate::rotation::to_screen(self.rotation.current, event) } else { event }) else { return true };
+                let TouchEvent::Down { x, y, .. } = self.turned_touch(pad, event) else { return true };
                 let Some(here) = self.here(pad) else { return true };
                 let band = (self.strip_reserve() as f64).max(here.mm(self.recognizer.config.edge_mm)) / here.viewport.size.h as f64;
                 if self.strip_reserve() == 0 || y > band {
@@ -245,7 +245,7 @@ impl Subline {
         if matches!(event, TouchEvent::Down { .. }) {
             self.touch_device = None;
         }
-        let event = if pad == 0 { crate::rotation::to_screen(self.rotation.current, event) } else { event };
+        let event = self.turned_touch(pad, event);
         let mm = |p: Point<f64, Logical>| ((p.x - here.viewport.loc.x as f64) / here.mm(1.0), (p.y - here.viewport.loc.y as f64) / here.mm(1.0));
         let part_of = |s: &Self, slot: u32| s.input_pad.fingers.iter().find(|(f, _)| *f == slot).map(|(_, p)| *p);
         let config = self.input_pad_config();

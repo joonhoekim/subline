@@ -138,7 +138,7 @@ impl Subline {
     fn pen_position<I: InputBackend, E: AbsolutePositionEvent<I>>(&self, event: &E) -> Option<Point<f64, Logical>> {
         let i = self.touch_display_on(false)?;
         let (mut x, mut y) = (event.x_transformed(1), event.y_transformed(1));
-        if i == 0 {
+        if crate::rotation::turns(i) {
             (x, y) = self.rotation.current.to_screen(x, y);
         }
         let geo = self.space.output_geometry(&self.displays.list[i].output)?;

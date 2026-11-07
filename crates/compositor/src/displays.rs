@@ -269,11 +269,6 @@ impl Subline {
         self.current_index().map(|i| &self.displays.list[i].output)
     }
 
-    /// The shell at hand is the main display's, or there is no display yet.
-    pub fn on_main(&self) -> bool {
-        self.current_index().is_none_or(|i| i == 0)
-    }
-
     /// The main display's view: the login screen's, and what sizes are measured in.
     /// The display the keyboard is on, which banners and the volume come up on.
     pub fn keyboard_index(&self) -> Option<usize> {

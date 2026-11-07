@@ -49,7 +49,17 @@ pub fn watch(handle: &LoopHandle<'static, State>) -> std::sync::mpsc::Sender<cra
     crate::providers::accel::start(tx)
 }
 
+/// Whether display `i` turns with the accelerometer: only the built-in panel, the first.
+pub fn turns(display: usize) -> bool {
+    display == 0
+}
+
 impl Subline {
+    /// A touch on display `display` in its screen's terms: turned as the panel is, if it turns.
+    pub fn turned_touch(&self, display: usize, event: TouchEvent) -> TouchEvent {
+        if turns(display) { to_screen(self.rotation.current, event) } else { event }
+    }
+
     pub fn sensor_rotation(&mut self, rotation: Rotation) {
         tracing::debug!(?rotation, locked = self.rotation.lock, "accelerometer");
         self.rotation.sensor = Some(rotation);
