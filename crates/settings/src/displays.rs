@@ -520,7 +520,7 @@ impl Page {
             let back = back.clone();
             let id = app.connect_shutdown(move |_| {
                 if let Err(err) = ipc::ask(&Request::OutputSet(back.clone())) {
-                    eprintln!("subline-settings: 디스플레이 설정을 되돌리지 못했다: {err}");
+                    eprintln!("subline-settings: the displays were not set back: {err}");
                 }
             });
             (app, id)

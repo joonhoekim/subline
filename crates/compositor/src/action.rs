@@ -134,20 +134,9 @@ fn parse_bound(text: &str) -> Option<Bound> {
 }
 
 fn parse_combo(text: &str) -> Option<(Mods, Keysym)> {
-    let mut mods = Mods { main: false, shift: false, ctrl: false, alt: false };
-    let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
-    let key = parts.pop()?;
-    for part in parts {
-        match part.to_ascii_lowercase().as_str() {
-            "mod" | "super" => mods.main = true,
-            "shift" => mods.shift = true,
-            "ctrl" | "control" => mods.ctrl = true,
-            "alt" => mods.alt = true,
-            _ => return None,
-        }
-    }
-    let sym = xkb::keysym_from_name(key, xkb::KEYSYM_CASE_INSENSITIVE);
-    (sym.raw() != 0).then(|| (mods, lower(Keysym::new(sym.raw()))))
+    let combo = subline_config::Combo::parse(text)?;
+    let sym = xkb::keysym_from_name(&combo.key, xkb::KEYSYM_CASE_INSENSITIVE);
+    (sym.raw() != 0).then(|| (Mods { main: combo.main, shift: combo.shift, ctrl: combo.ctrl, alt: combo.alt }, lower(Keysym::new(sym.raw()))))
 }
 
 /// Latin letters as lowercase keysyms: a binding names the key, Shift is a modifier of its own.
@@ -165,7 +154,7 @@ pub fn bindings(user: &[(String, String)]) -> (Vec<Binding>, Vec<String>) {
     let pairs = BUILT_IN.iter().map(|(c, a)| (c.to_string(), a.to_string())).chain(user.iter().cloned());
     for (combo, action) in pairs {
         let Some((mods, key)) = parse_combo(&combo) else {
-            warnings.push(format!("키 조합 {combo}을 읽지 못했습니다"));
+            warnings.push(format!("key combination {combo} not read"));
             continue;
         };
         out.retain(|b| (b.mods, b.key) != (mods, key));
@@ -174,7 +163,7 @@ pub fn bindings(user: &[(String, String)]) -> (Vec<Binding>, Vec<String>) {
         }
         match parse_bound(&action) {
             Some(bound) => out.push(Binding { combo, action, bound, mods, key }),
-            None => warnings.push(format!("{combo}: 모르는 동작 {action}")),
+            None => warnings.push(format!("{combo}: unknown action {action}")),
         }
     }
     (out, warnings)
