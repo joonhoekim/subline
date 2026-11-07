@@ -28,7 +28,7 @@ use subline_gesture::Recognizer;
 use crate::{
     bsp::Rect,
     geom::{ToSmithay, inside},
-    gesture::{ActionSwipe, Drag, ZoomSwipe},
+    gesture::{Drag, Swipe},
     ipc::IpcServer,
 };
 
@@ -90,13 +90,9 @@ pub struct Subline {
     pub recognizer: Recognizer,
     pub rotation: crate::rotation::Turning,
     pub settings: subline_config::Settings,
-    /// Touches lifted in the nested window, whose pointer-leave smithay turns into a cancel.
-    pub winit_lifted: Vec<u32>,
-    /// The window focused before the fingers now down landed, for a gesture taking them over.
-    pub touch_focus_was: Option<Option<Window>>,
+    pub touches: crate::input::Touches,
     pub drag: Option<Drag>,
-    pub zoom_swipe: Option<ZoomSwipe>,
-    pub action_swipe: Option<ActionSwipe>,
+    pub swipe: Option<Swipe>,
     /// Opened where the backend may have motors, so headless tests stay still.
     pub haptics: crate::haptics::Haptics,
     pub key_sounds: crate::feedback::KeySounds,
@@ -236,11 +232,9 @@ impl Subline {
             recognizer: Recognizer::new(Default::default()),
             rotation: Default::default(),
             settings: Default::default(),
-            winit_lifted: Vec::new(),
-            touch_focus_was: None,
+            touches: Default::default(),
             drag: None,
-            zoom_swipe: None,
-            action_swipe: None,
+            swipe: None,
             haptics: Default::default(),
             key_sounds: Default::default(),
             settings_reads: 0,

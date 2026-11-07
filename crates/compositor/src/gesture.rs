@@ -92,6 +92,13 @@ pub struct Drag {
     pub landing: isize,
 }
 
+/// A gesture the shell follows by itself rather than by moving the ribbon.
+#[derive(Debug, Clone, Copy)]
+pub enum Swipe {
+    Zoom(ZoomSwipe),
+    Action(ActionSwipe),
+}
+
 /// A gesture moving the camera a level in or out: the ribbon, the overview, the whole grid.
 /// `gain` turns the recognizer's delta into half the zoom's change.
 #[derive(Debug, Clone, Copy)]
@@ -230,12 +237,16 @@ impl Subline {
                     let zoom = self.desk().camera.view_zoom(Instant::now());
                     self.gesture_begin(fingers, gesture, height, zoom / (spread * height));
                 }
-                Output::SwipeUpdate { delta } if self.zoom_swipe.is_some() => self.zoom_swipe_update(delta),
-                Output::SwipeUpdate { delta } if self.action_swipe.is_some() => self.action_swipe_update(delta),
-                Output::SwipeUpdate { delta } => self.swipe_update(delta),
-                Output::SwipeEnd { delta, velocity } if self.zoom_swipe.is_some() => self.zoom_swipe_end(delta, velocity),
-                Output::SwipeEnd { delta, velocity } if self.action_swipe.is_some() => self.action_swipe_end(delta, velocity),
-                Output::SwipeEnd { delta, velocity } => self.swipe_end(delta, velocity),
+                Output::SwipeUpdate { delta } => match self.swipe {
+                    Some(Swipe::Zoom(_)) => self.zoom_swipe_update(delta),
+                    Some(Swipe::Action(_)) => self.action_swipe_update(delta),
+                    None => self.swipe_update(delta),
+                },
+                Output::SwipeEnd { delta, velocity } => match self.swipe {
+                    Some(Swipe::Zoom(_)) => self.zoom_swipe_end(delta, velocity),
+                    Some(Swipe::Action(_)) => self.action_swipe_end(delta, velocity),
+                    None => self.swipe_end(delta, velocity),
+                },
                 Output::EdgeBegin { edge, along } => {
                     self.edge = Some((edge, 0.0));
                     if edge == Edge::Top {
@@ -370,11 +381,11 @@ impl Subline {
                 if to == Level::Whole || from == Level::Ribbon {
                     self.whole_pan_reset();
                 }
-                self.zoom_swipe = Some(ZoomSwipe { from, to, base: self.desk().camera.view_zoom(Instant::now()), gain });
+                self.swipe = Some(Swipe::Zoom(ZoomSwipe { from, to, base: self.desk().camera.view_zoom(Instant::now()), gain }));
             }
             GestureBound::Action(action) => {
                 let mm = along * self.recognizer.config.screen_mm.1 / self.extent(Axis::Vertical);
-                self.action_swipe = Some(ActionSwipe { action, mm, past: false });
+                self.swipe = Some(Swipe::Action(ActionSwipe { action, mm, past: false }));
             }
         }
     }
@@ -397,7 +408,7 @@ impl Subline {
 
     fn action_swipe_update(&mut self, delta: f64) {
         let limit = self.recognizer.config.action_mm;
-        let Some(swipe) = &mut self.action_swipe else { return };
+        let Some(Swipe::Action(swipe)) = &mut self.swipe else { return };
         let past = delta * swipe.mm > limit;
         if past != swipe.past {
             swipe.past = past;
@@ -406,7 +417,7 @@ impl Subline {
     }
 
     fn action_swipe_end(&mut self, delta: f64, velocity: f64) {
-        let Some(swipe) = self.action_swipe.take() else { return };
+        let Some(Swipe::Action(swipe)) = self.swipe.take() else { return };
         let config = &self.recognizer.config;
         let committed = projected(delta, velocity, config.projection_decel_s) * swipe.mm > config.action_mm;
         tracing::debug!(?swipe.action, delta, velocity, committed, "action swipe end");
@@ -488,7 +499,7 @@ impl Subline {
     }
 
     fn zoom_swipe_at(&self, delta: f64) -> f64 {
-        let Some(swipe) = self.zoom_swipe else { return 1.0 };
+        let Some(Swipe::Zoom(swipe)) = self.swipe else { return 1.0 };
         let zoom = swipe.base + 2.0 * delta * swipe.gain;
         let (a, b) = (self.level_zoom(swipe.from), self.level_zoom(swipe.to));
         let over = zoom - zoom.clamp(a.min(b), a.max(b));
@@ -503,13 +514,13 @@ impl Subline {
     fn zoom_swipe_end(&mut self, delta: f64, velocity: f64) {
         let config = &self.recognizer.config;
         let (omega, fraction, decel) = (config.spring_omega, config.commit_fraction, config.projection_decel_s);
-        let Some(swipe) = self.zoom_swipe else { return };
+        let Some(Swipe::Zoom(swipe)) = self.swipe else { return };
         let (delta, velocity) = (delta * swipe.gain, velocity * swipe.gain);
         let projected = swipe.base + 2.0 * projected(delta, velocity, decel);
         let (from, to) = (self.level_zoom(swipe.from), self.level_zoom(swipe.to));
         let committed = (projected - from) / (to - from) > fraction;
         let level = if committed { swipe.to } else { swipe.from };
-        self.zoom_swipe = None;
+        self.swipe = None;
         self.desk_mut().camera.release(2.0 * velocity, Instant::now(), omega);
         tracing::debug!(delta, velocity, projected, committed, ?level, "zoom swipe end");
         match level {

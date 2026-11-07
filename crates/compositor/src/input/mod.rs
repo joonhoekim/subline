@@ -21,6 +21,7 @@ pub use device_keys::DeviceKey;
 pub use devices::scroll_factor;
 pub use keyboard::{Keys, TextOwner, XKB_START};
 pub use switch::Switches;
+pub use touch::Touches;
 pub use touchpad::PadGestures;
 
 use crate::state::Subline;

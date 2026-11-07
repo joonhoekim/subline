@@ -9,6 +9,14 @@ use subline_gesture::TouchEvent;
 use super::POINTER_SLOT;
 use crate::state::Subline;
 
+#[derive(Default)]
+pub struct Touches {
+    /// Lifted in the nested window, whose pointer-leave smithay turns into a cancel.
+    winit_lifted: Vec<u32>,
+    /// The window focused before the fingers now down landed, for a gesture taking them over.
+    focus_was: Option<Option<smithay::desktop::Window>>,
+}
+
 impl Subline {
     pub(super) fn touch_down<I: InputBackend>(&mut self, event: I::TouchDownEvent) {
         let (x, y) = self.normalized(&event);
@@ -26,7 +34,7 @@ impl Subline {
     pub(super) fn touch_up<I: InputBackend>(&mut self, event: I::TouchUpEvent) {
         let slot = slot_id(event.slot());
         if self.caps.nested {
-            self.winit_lifted.push(slot);
+            self.touches.winit_lifted.push(slot);
         }
         self.on_backend_touch(event.time().micros(), TouchEvent::Up { slot });
     }
@@ -34,10 +42,10 @@ impl Subline {
     pub(super) fn touch_cancel<I: InputBackend>(&mut self, event: I::TouchCancelEvent) {
         // winit follows every lift with a pointer-leave, which smithay turns into a cancel.
         let slot = slot_id(event.slot());
-        if let Some(i) = self.winit_lifted.iter().position(|&s| s == slot) {
-            self.winit_lifted.swap_remove(i);
+        if let Some(i) = self.touches.winit_lifted.iter().position(|&s| s == slot) {
+            self.touches.winit_lifted.swap_remove(i);
         } else {
-            self.winit_lifted.clear();
+            self.touches.winit_lifted.clear();
             self.on_touch(event.time().micros(), TouchEvent::Cancel);
         }
     }
@@ -58,8 +66,8 @@ impl Subline {
                     return;
                 };
                 self.compose_flush();
-                if self.touch_focus_was.is_none() || self.recognizer.fingers().iter().all(|&s| s == slot || s == POINTER_SLOT) {
-                    self.touch_focus_was = Some(self.layout().active_window().cloned());
+                if self.touches.focus_was.is_none() || self.recognizer.fingers().iter().all(|&s| s == slot || s == POINTER_SLOT) {
+                    self.touches.focus_was = Some(self.layout().active_window().cloned());
                 }
                 // Another finger during a drag is the drag's, which takes no more.
                 if self.dnd.is_none() {
@@ -89,12 +97,12 @@ impl Subline {
             TouchEvent::Up { slot } => {
                 touch.up(self, &UpEvent { slot: Some(slot).into(), serial: SERIAL_COUNTER.next_serial(), time });
                 if !self.touching() {
-                    self.touch_focus_was = None;
+                    self.touches.focus_was = None;
                 }
             }
             TouchEvent::Frame => touch.frame(self),
             TouchEvent::Cancel => {
-                self.touch_focus_was = None;
+                self.touches.focus_was = None;
                 touch.cancel(self);
             }
         }
@@ -103,7 +111,7 @@ impl Subline {
     /// The shell took the fingers over: what they pressed on was never meant, so the focus their
     /// landing moved goes back.
     pub fn touch_focus_restore(&mut self) {
-        if let Some(Some(window)) = self.touch_focus_was.take()
+        if let Some(Some(window)) = self.touches.focus_was.take()
             && self.layout().active_window() != Some(&window)
             && self.layout_mut().focus_window(&window)
         {
