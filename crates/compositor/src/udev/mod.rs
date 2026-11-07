@@ -110,8 +110,9 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
     sub.rotation.current = rotation;
     let handle = event_loop.handle();
 
+    let mut dropped = Vec::new();
     handle.insert_source(LibinputInputBackend::new(libinput.clone()), move |event, _, state| {
-        if touch_dropped(state, &event) {
+        if touch_dropped(state, &mut dropped, &event) {
             return;
         }
         match &event {
@@ -270,27 +271,28 @@ pub fn start(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Whether a touch goes nowhere: it lands on a display not shown, as the built-in panel when only
-/// the monitor is on. Its moves and lift go with it; each touch device numbers its own slots.
-fn touch_dropped(state: &mut Subline, event: &InputEvent<LibinputInputBackend>) -> bool {
+/// the monitor is on. Its moves and lift go with it (`dropped`); each touch device numbers its
+/// own slots.
+fn touch_dropped(state: &Subline, dropped: &mut Vec<(smithay::reexports::input::Device, smithay::backend::input::TouchSlot)>, event: &InputEvent<LibinputInputBackend>) -> bool {
     use smithay::backend::input::{Event, TouchEvent};
     match event {
         InputEvent::TouchDown { event } => {
-            let dropped = state.touch_display_of(&event.device()).is_none();
-            if dropped {
-                state.touch_dropped.push((event.device(), event.slot()));
+            let gone = state.touch_display_of(&event.device()).is_none();
+            if gone {
+                dropped.push((event.device(), event.slot()));
             }
-            dropped
+            gone
         }
-        InputEvent::TouchMotion { event } => state.touch_dropped.contains(&(event.device(), event.slot())),
+        InputEvent::TouchMotion { event } => dropped.contains(&(event.device(), event.slot())),
         InputEvent::TouchUp { event } => {
-            let before = state.touch_dropped.len();
+            let before = dropped.len();
             let lifted = (event.device(), event.slot());
-            state.touch_dropped.retain(|t| *t != lifted);
-            state.touch_dropped.len() != before
+            dropped.retain(|t| *t != lifted);
+            dropped.len() != before
         }
         InputEvent::TouchCancel { event } => {
             let device = event.device();
-            state.touch_dropped.retain(|(d, _)| *d != device);
+            dropped.retain(|(d, _)| *d != device);
             false
         }
         _ => false,

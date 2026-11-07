@@ -182,8 +182,6 @@ pub struct Subline {
     pub dnd: Option<crate::dnd::Drag>,
     /// The touchscreen of the touch going down now.
     pub touch_device: Option<smithay::reexports::input::Device>,
-    /// Touches on a display not shown, let go by.
-    pub touch_dropped: Vec<(smithay::reexports::input::Device, smithay::backend::input::TouchSlot)>,
     pub cc: crate::control_center::ControlCenter,
     pub screencast: crate::screencast::Screencast,
     pub shots: crate::screenshot::Shots,
@@ -299,7 +297,6 @@ impl Subline {
             tour: Default::default(),
             dnd: None,
             touch_device: None,
-            touch_dropped: Vec::new(),
             cc: Default::default(),
             screencast: Default::default(),
             shots: Default::default(),
