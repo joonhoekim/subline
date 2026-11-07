@@ -80,7 +80,7 @@ impl Subline {
             let parts: Vec<String> = laps.spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();
             tracing::debug!(parts = parts.join(" "), "slow build");
         }
-        let panel = here.main && !self.displays.mirroring;
+        let panel = here.main && !here.mirror;
         if self.perf.on && panel {
             let now = self.bake_counts(here.display);
             self.perf.built(build, laps.spent, std::array::from_fn(|i| now[i] != bakes[i]));

@@ -48,6 +48,8 @@ pub struct Here {
     pub pad: bool,
     /// The grid it shows.
     pub grid: usize,
+    /// Drawn as another display's mirror: the frame is not its own.
+    pub mirror: bool,
 }
 
 impl Here {
@@ -201,6 +203,7 @@ impl Subline {
             osk: self.osk_shown() == Some(display),
             pad: self.input_pad_display() == Some(display),
             grid: self.grid_of_display(display),
+            mirror: false,
             output,
         })
     }

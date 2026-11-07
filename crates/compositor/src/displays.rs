@@ -138,8 +138,6 @@ pub struct Displays {
     /// Where the on-screen keyboard is.
     pub osk: Option<Output>,
     pub mirrors: Vec<Mirror>,
-    /// A mirror's picture is being drawn: the frame is not the source's own.
-    pub mirroring: bool,
 }
 
 impl Displays {
@@ -1058,11 +1056,9 @@ impl Subline {
         let (k, (dx, dy)) = subline_config::displays::arrange::letterbox((from.w as f64, from.h as f64), (to.w as f64, to.h as f64));
         let origin = view.loc.to_physical_precise_round(scale);
         let offset = Point::<i32, Physical>::from((dx.round() as i32, dy.round() as i32)) - origin;
-        let Some(here) = self.displays.index(source).and_then(|i| self.here(i)) else { return Vec::new() };
-        self.displays.mirroring = true;
-        let elements = self.render_elements(&here, renderer, scale);
-        self.displays.mirroring = false;
-        elements
+        let Some(mut here) = self.displays.index(source).and_then(|i| self.here(i)) else { return Vec::new() };
+        here.mirror = true;
+        self.render_elements(&here, renderer, scale)
             .into_iter()
             .map(|e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, origin, k), offset, Relocate::Relative))
             .collect()
