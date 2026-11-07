@@ -12,11 +12,14 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg shaders   (the screen shaders in order, and why one does not run)
        subline msg key <key>...   (a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s)
        subline msg clipboard list|clear|pick <n>
-       subline msg shot display [name]|all|window [id]|region <display> X,Y,W,H [file.png]   (to the pictures folder without a file)
-  actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
-           move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down move-window-to-display-left|right|up|down
-           cycle-column-width widen-column narrow-column close-window toggle-dock home overview control-center notifications toggle-keyboard
-           toggle-fullscreen toggle-shaders";
+       subline msg shot display [name]|all|window [id]|region <display> X,Y,W,H [file.png]   (to the pictures folder without a file)";
+
+/// The usage, and the actions as the settings table names them.
+fn usage() -> String {
+    let names: Vec<&str> = subline_config::ACTIONS.iter().map(|a| a.name).collect();
+    let lines: Vec<String> = names.chunks(8).map(|c| c.join(" ")).collect();
+    format!("{USAGE}\n  actions: {}", lines.join("\n           "))
+}
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let request = match args {
@@ -27,9 +30,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, flag, path] if cmd == "screenshot" && flag == "--shown" => Request::Screenshot { path: std::path::absolute(path)?, output: None, shown: true },
         [cmd, path] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)?, output: None, shown: false },
         [cmd, path, output] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)?, output: Some(output.clone()), shown: false },
-        [cmd, rest @ ..] if cmd == "shot" => shot(rest).ok_or(USAGE)?,
+        [cmd, rest @ ..] if cmd == "shot" => shot(rest).ok_or_else(usage)?,
         [cmd] if cmd == "outputs" => Request::Outputs,
-        [cmd, name, rest @ ..] if cmd == "output-set" => Request::OutputSet(vec![output_change(name, rest).ok_or(USAGE)?]),
+        [cmd, name, rest @ ..] if cmd == "output-set" => Request::OutputSet(vec![output_change(name, rest).ok_or_else(usage)?]),
         [cmd, path] if cmd == "replay" => Request::Replay { path: std::path::absolute(path)? },
         [cmd, n] if cmd == "workspace" => Request::Workspace(n.parse()?),
         [cmd, n] if cmd == "grid" => Request::Grid(n.parse()?),
@@ -70,9 +73,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             [c] if c == "dump" => PerfCommand::Dump { path: std::path::absolute("subline-perf.jsonl")? },
             [c, path] if c == "dump" => PerfCommand::Dump { path: std::path::absolute(path)? },
             [c, on] if c == "overlay" && (on == "on" || on == "off") => PerfCommand::Overlay(on == "on"),
-            _ => return Err(USAGE.into()),
+            _ => return Err(usage().into()),
         }),
-        _ => return Err(USAGE.into()),
+        _ => return Err(usage().into()),
     };
     let mut socket = Socket::connect()?;
     let response = socket.send(&request)?.map_err(|e| format!("subline: {e}"))?;
@@ -229,7 +232,7 @@ fn combo(text: &str) -> Option<Vec<Request>> {
 fn press_keys(keys: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut requests = Vec::new();
     for key in keys {
-        requests.extend(combo(key).ok_or_else(|| format!("no key {key:?}\n{USAGE}"))?);
+        requests.extend(combo(key).ok_or_else(|| format!("no key {key:?}\n{}", usage()))?);
     }
     let mut socket = Socket::connect()?;
     for request in requests {

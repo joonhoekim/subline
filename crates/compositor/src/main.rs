@@ -130,12 +130,22 @@ unsafe fn beside_on_path() {
     }
 }
 
+/// A subcommand's end: what went wrong as text for a person (`main`'s own return would print it
+/// quoted, as Debug), and its exit status.
+fn told(result: Result<(), Box<dyn std::error::Error>>) -> Result<(), Box<dyn std::error::Error>> {
+    if let Err(err) = result {
+        eprintln!("{err}");
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("msg") => return msg::run(&args[1..]),
-        Some("record") => return record::run(&args[1..]),
-        Some("config") => return settings::run(&args[1..]),
+        Some("msg") => return told(msg::run(&args[1..])),
+        Some("record") => return told(record::run(&args[1..])),
+        Some("config") => return told(settings::run(&args[1..])),
         _ => {}
     }
     // Safety: no other thread yet.
