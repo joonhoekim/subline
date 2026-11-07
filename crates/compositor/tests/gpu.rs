@@ -498,7 +498,6 @@ fn a_turned_display(compositor: &Compositor) -> PerfStatus {
     perf(compositor, PerfCommand::On);
     compositor.send(Request::Sensor("left-up".into()));
     wait_for("turned", || (compositor.outputs().outputs[0].transform == "90").then_some(()));
-    std::thread::sleep(Duration::from_millis(100));
     compositor.wait_still();
     let shot = compositor.screenshot();
     assert_eq!((shot.width, shot.height), (800, 1280));

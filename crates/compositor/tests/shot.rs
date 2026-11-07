@@ -46,7 +46,6 @@ fn a_region_of_a_turned_display_is_upright() {
     let _w = open(&compositor, "test.shot", 0xff3366cc);
     compositor.send(Request::Sensor("left-up".into()));
     wait_for("turned", || (compositor.outputs().outputs[0].transform == "90").then_some(()));
-    std::thread::sleep(std::time::Duration::from_millis(100));
     compositor.wait_still();
     let whole = compositor.screenshot();
     assert_eq!((whole.width, whole.height), (800, 1280));

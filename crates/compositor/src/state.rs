@@ -411,8 +411,9 @@ impl Subline {
         self.layout().windows().next().is_some()
     }
 
+    /// A turn counts from its request, before the frame that starts it.
     pub fn is_animating(&self) -> bool {
-        self.displays_animating() || self.surfaces_animating() || self.color_fading()
+        self.displays_animating() || self.surfaces_animating() || self.color_fading() || self.rotation.turning || self.rotation.request.is_some()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {

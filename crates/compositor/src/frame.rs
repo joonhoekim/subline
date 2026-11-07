@@ -355,7 +355,7 @@ impl Subline {
             }
             // A spring that moved less than a pixel this frame still has frames to go: another
             // try halfway to the vblank, so a frame that does move still makes it.
-            if self.is_animating() || self.rotation.turning {
+            if self.is_animating() {
                 self.retry_frame(output, self.refresh_of(output) / 2);
             }
         }
@@ -400,7 +400,7 @@ impl Subline {
         self.perf_shown(output, shown.time.into());
         self.lock_shown(output);
         let refresh = self.refresh_of(output);
-        let moving = self.is_animating() || self.rotation.turning || self.shader_animated();
+        let moving = self.is_animating() || self.shader_animated();
         let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
         if let Some(mut feedback) = f.feedback.take() {
             feedback.presented::<_, Monotonic>(shown.time, Refresh::fixed(refresh), shown.seq, shown.flags);

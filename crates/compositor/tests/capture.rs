@@ -152,7 +152,6 @@ fn a_screencopy_into_a_dmabuf_is_what_shm_gets() {
 
     compositor.send(Request::Sensor("left-up".into()));
     wait_for("turned", || (compositor.outputs().outputs[0].transform == "90").then_some(()));
-    std::thread::sleep(Duration::from_millis(100));
     compositor.wait_still();
     for region in [None, Some((100, 300, 200, 64))] {
         let a = shm.screencopy("headless", region, false, Duration::from_secs(5)).expect("shm");
