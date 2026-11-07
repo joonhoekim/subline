@@ -114,7 +114,7 @@ graph TB
     protocols["mod.rs: Protocols·GLOBALS<br/>프로토콜마다 파일 하나"]
   end
   subgraph outside["바깥"]
-    ipcrs["ipc.rs<br/>소켓·요청·이벤트"]
+    ipcrs["ipc/<br/>mod: 소켓·백프레셔·이벤트<br/>requests: 요청마다 할 일·분류 kind<br/>shell_state: 상태 답"]
     providers["providers/<br/>mod·control·sampler·bluez·trends·media·calendar·logind·light<br/>tray/: watcher·menu(dbusmenu)"]
     misc["accent.rs·access.rs·session_env.rs·xwayland.rs<br/>screencast.rs 화면 녹화(wf-recorder)<br/>subline-desktop: .desktop·picture·terminal"]
     portal["portal/<br/>mod: 스레드·채널·Request·Session<br/>wallpaper·settings·inhibit·shortcuts"]
@@ -540,7 +540,7 @@ graph TB
 - **손에 든 디스플레이**: 오버뷰·타일·홈 끌기·OSK·layer·잠금의 손가락과 보기 바꾸기·제스처·배치는 아직 손에 든 디스플레이(`Displays.at`)를 숨은 인자로 쓰는 `impl Subline`이다. 옮기려면 모델 자체를 옮겨야 한다(격자의 포커스와 분할, 보기, 칸의 움직임, 전체 격자 밀기). `with_display`는 배치·격자 정리·설정 적용·효과 하기에 남았다.
 - **큰 파일과 함수**: `displays.rs`가 디스플레이 목록, 손에 든 디스플레이, 격자 정리와 수명, 창 옮기기, 좌표 변환, IPC 스냅숏을 한다. `layout_here`가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. `layout.rs`는 순수하고 시험이 많아 급하지 않다.
 - **바탕 고르기 뒤에 남은 것**: control center의 머리 단추, 슬라이더, 전원 메뉴의 항목, 자세히는 표가 됐다(`control_center/items.rs`, `detail.rs`, 2026-10-15. 타일의 메뉴는 화상 키보드의 것 하나뿐이라 2026-11-04 그 자세히로 바꾸며 없앴다). 탭이 보일 때 지켜보는 제공 층(`pages_watch`의 `Consumer::Monitor`·`Media`·`Calendar`)과 달력의 틱(`pages_tick`)은 탭 표 밖에서 이름으로 부른다. 키 경로의 필터(`key_input`의 닫힘)가 함수 길이의 기준을 넘는다. portal은 채널로 컴포지터와 주고받는다(2026-10-15, 아래 **포털**).
-- **포털**: `portal/`의 스레드 하나가 세션 버스에 백엔드를 내놓는다. 받은 것은 calloop 채널(`portal::Message`)로 컴포지터에, 답이 필요한 것(`BindShortcuts`·`ListShortcuts`)은 요청에 실린 oneshot으로 돌아간다. 컴포지터가 알리는 것(설정의 바뀜, 앱 단축키, 잠금, 객체 놓기)은 포털 스레드에 연결로 할 일(`portal_do`)을 보내고, 그 스레드가 차례로 한다. Inhibit의 요청 객체와 세션 객체는 포털이 닫거나 포털의 연결이 버스를 떠나면(`portal-gone` 스레드가 `NameOwnerChanged`를 듣는다) 끝난다. 막기는 `power_sync`가 idle-inhibit 표면과 함께 읽는다. 화면 공유 고르기는 포털이 아니라 IPC(`choose-share`)로 오고, 답은 사람이 고를 때 그 연결에 나간다(`ipc.rs`가 답하는 함수를 `chooser_open`에 넘긴다). 축소판은 그 디스플레이의 프레임 단계 하나(`chooser_thumb_due`, 판을 숨기고 `output_elements`를 줄여 `ReadBack`)다. 앱 단축키는 컴포지터가 처음 쓸 때 `shortcuts.json`을 읽는다.
+- **포털**: `portal/`의 스레드 하나가 세션 버스에 백엔드를 내놓는다. 받은 것은 calloop 채널(`portal::Message`)로 컴포지터에, 답이 필요한 것(`BindShortcuts`·`ListShortcuts`)은 요청에 실린 oneshot으로 돌아간다. 컴포지터가 알리는 것(설정의 바뀜, 앱 단축키, 잠금, 객체 놓기)은 포털 스레드에 연결로 할 일(`portal_do`)을 보내고, 그 스레드가 차례로 한다. Inhibit의 요청 객체와 세션 객체는 포털이 닫거나 포털의 연결이 버스를 떠나면(`portal-gone` 스레드가 `NameOwnerChanged`를 듣는다) 끝난다. 막기는 `power_sync`가 idle-inhibit 표면과 함께 읽는다. 화면 공유 고르기는 포털이 아니라 IPC(`choose-share`)로 오고, 답은 사람이 고를 때 그 연결에 나간다(`ipc/requests.rs`가 답하는 함수를 `chooser_open`에 넘긴다). 축소판은 그 디스플레이의 프레임 단계 하나(`chooser_thumb_due`, 판을 숨기고 `output_elements`를 줄여 `ReadBack`)다. 앱 단축키는 컴포지터가 처음 쓸 때 `shortcuts.json`을 읽는다.
 - **트레이**: 제공 층의 트레이 스레드는 메뉴를 하나만 읽는다(`TrayCommand::OpenMenu`가 앞의 것을 바꾼다): 두 디스플레이에서 다른 항목의 메뉴를 열면 앞의 것은 머리줄만 남는다. 항목을 읽는 것(GetAll, GetLayout)은 그 스레드에서 차례로 하므로, 답하지 않는 앱 하나가 다른 항목의 읽기를 2초까지 붙잡는다. 이름 아이콘은 hicolor·Adwaita와 항목의 `IconThemePath`에서만 찾는다(사람의 아이콘 테마는 보지 않는다). XEmbed 트레이는 없다 \[미결\].
 - **control center**: 레이아웃(`cc_layout`)은 손가락이 움직일 때마다, 그릴 때마다 처음부터 다시 만든다(자세히의 줄도 스냅숏에서 다시). 줄이 수십 개를 넘으면 기억해 둘 자리를 본다. 자세히의 줄은 누를 때의 열쇠(`CcTouch.row`)로 맞춰 보므로, 목록이 손가락 밑에서 바뀌면 그 탭은 아무것도 하지 않는다.
 - **파일이 섞음**: `gesture.rs`가 틱 묶기를 한다.
