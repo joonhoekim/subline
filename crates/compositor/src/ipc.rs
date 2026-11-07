@@ -295,18 +295,44 @@ impl State {
     }
 }
 
+/// What a request does: a question changes nothing on screen (a bar polling the state keeps
+/// no display drawing); the shell is not worked from outside past a lock, its input goes to the
+/// lock surfaces. Every request is named here, so a new one is sorted when it is added.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Question,
+    Shell,
+    Other,
+}
+
+fn kind(request: &Request) -> Kind {
+    match request {
+        Request::Version { .. } | Request::State { .. } | Request::Bindings { .. } | Request::EventStream { .. }
+        | Request::Outputs { .. } | Request::Inputs { .. } | Request::HomeApps { .. } | Request::HomeMenu { .. }
+        | Request::HomeFound { .. } | Request::AppShortcuts { .. } | Request::Shaders { .. }
+        | Request::ClipboardList { .. } => Kind::Question,
+        Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. }) => Kind::Question,
+        Request::Action(Action::Lock | Action::Suspend) => Kind::Other,
+        Request::Action(_) | Request::Workspace { .. } | Request::Grid { .. } | Request::SendToGrid { .. } => Kind::Shell,
+        Request::Perf(_) | Request::Screenshot { .. } | Request::Shot { .. } | Request::Replay { .. }
+        | Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet { .. }
+        | Request::InputPad { .. } | Request::PointerMotion { .. } | Request::PointerButton { .. }
+        | Request::PointerAxis { .. } | Request::DeviceKey { .. } | Request::Key { .. } | Request::KeyTap { .. }
+        | Request::Sensor { .. } | Request::Light { .. } | Request::Touchpad { .. } | Request::Switch { .. }
+        | Request::ScreenPower { .. } | Request::Power { .. } | Request::CloseWindow { .. }
+        | Request::FocusWindow { .. } | Request::Restart { .. } | Request::RestartInto { .. }
+        | Request::ChooseShare { .. } | Request::PickColor { .. } | Request::Tutorial { .. }
+        | Request::AppShortcutRemove { .. } | Request::ClipboardClear { .. } | Request::ClipboardPick { .. } => Kind::Other,
+    }
+}
+
 impl Subline {
     fn handle_request(&mut self, request: Request) -> Reply {
-        // A question changes nothing on screen: a bar polling the state keeps no display drawing.
-        let question = matches!(
-            request,
-            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::HomeMenu | Request::HomeFound | Request::AppShortcuts | Request::ClipboardList | Request::Shaders | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
-        );
-        if !question {
+        let kind = kind(&request);
+        if kind != Kind::Question {
             self.request_redraw();
         }
-        // The shell is not to be worked from outside past a lock; input goes to the lock surfaces.
-        if self.lock.locked && !matches!(request, Request::Action(Action::Lock | Action::Suspend)) && matches!(request, Request::Action(_) | Request::Workspace(_) | Request::Grid(_) | Request::SendToGrid(_)) {
+        if self.lock.locked && kind == Kind::Shell {
             return Err("the session is locked".into());
         }
         match request {
