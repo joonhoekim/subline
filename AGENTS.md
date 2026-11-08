@@ -9,7 +9,7 @@
 
 ## 개발 루프
 
-작업은 태블릿에서 한다(`baldur@192.168.7.2:~/subline`, Wi-Fi일 때 `192.168.1.131`). 빌드·실행·참고 레포가 모두 거기 있다.
+작업은 태블릿에서 한다(`baldur@192.168.7.2:~/git/subline`, Wi-Fi일 때 `192.168.1.131`). 빌드·실행·참고 레포가 모두 거기 있다.
 사람은 Windows PC에서 VS Code Remote-SSH로 붙고, 에이전트(Claude Code)도 태블릿 위에서 돈다.
 
 - 빌드는 네이티브(aarch64, cargo 1.95). `cargo build`, `cargo test`.
@@ -55,7 +55,7 @@
   NixOS 데스크톱에서 고친 것을 살아 있는 세션에서 써 볼 때는 설치 없이 `tools/dev/swap.sh`(release 빌드를 복사해 그 파일로 제자리 다시 시작, 다시 로그인하면 설치된 것으로 돌아온다, [설치하지 않고 내 세션에 넣기](docs/testing.md#설치하지-않고-내-세션에-넣기)). 사람의 세션을 다시 시작하지만(앱이 닫혔다 다시 열린다) 언제 돌려도 된다(2026-10-21 사람).
   태블릿에도 nix가 있지만 사용자가 `nix-users`에 없어 `sudo nix build`(패키지), `sudo nix flake check`(패키지와 순수 크레이트 시험, 컴포지터의 headless 시험은 빠진다)로 짓는다. `nix develop`은 같은 라이브러리를 갖춘 셸이다.
   경로(`/usr/...`)나 Debian 전용 명령을 코드에 박지 않는다: XDG 변수, PATH, NSS로 찾는다.
-- 참고 레포는 `external/`에 있다([external/README.md](external/README.md)). 기기·커널 배경 자료는 `~/y705`(y705 레포의 읽기 전용 사본.
+- 참고 레포는 `external/`에 있다([external/README.md](external/README.md)). 기기·커널 배경 자료는 `~/git/y705`(y705 레포의 읽기 전용 사본.
   Windows PC의 y705에는 푸시 안 한 커밋이 많아서 GitHub가 아니라 PC에서 `git push baldur:y705 HEAD:main`으로 갱신한다)의 `AGENTS.md`, `y705-hardware-status.md`, `y705-mainline-plan.md`를 본다.
 - 태블릿은 시험 커널로 돌기 때문에 갑자기 재부팅될 수 있다. 커밋을 자주 하고, 단계가 끝나면 푸시한다.
 - Windows PC에서 일할 때는 `tools/tab.sh build|test|run|sh`가 작업 트리를 태블릿 `~/subline-win`으로 복사해 돌린다.
