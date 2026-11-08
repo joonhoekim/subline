@@ -506,6 +506,9 @@ impl State {
     pub fn outputs_unfit(&mut self, output: &Output, proving: Proving) {
         let name = output.name();
         let Some(head) = self.head(&name).cloned() else { return };
+        if self.backend.redo_linear(output, proving) {
+            return;
+        }
         tracing::warn!(name, mode = ?proving.mode, before = ?proving.before, "display: its first frame failed; the mode does not fit");
         match proving.before {
             Some(before) => {

@@ -58,6 +58,8 @@ pub struct Surface {
     /// A mode set and not yet shown: the kernel's test can pass with a buffer the frames do not
     /// use, so the first frame is what says it fits.
     pub proving: Option<Proving>,
+    /// Drawn in linear buffers, the tiled ones not fitting.
+    pub linear: bool,
 }
 
 
@@ -207,35 +209,38 @@ fn connect(backend: &mut Udev, connector: &Connector, mode: control::Mode, head:
     tracing::info!(name = head.name, ?crtc, mode = ?mode.size(), refresh = mode.vrefresh(), "display");
 
     let output = make_output(head, target);
-    let (compositor, feedback) = compositor(backend, crtc, connector.handle, mode, &output)?;
+    let (compositor, feedback, linear) = compositor(backend, crtc, connector.handle, mode, &output, false)?;
     let color = crate::color::drm::Crtc::new(&backend.drm, crtc);
     let proving = Some(Proving { mode: Mode::from(mode), before: None });
-    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color, feedback, proving })
+    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color, feedback, proving, linear })
 }
 
-/// A compositor driving `crtc` in `mode`. The test is made with a buffer of the format and
-/// modifier gbm picks, and the modifier can cost what the hardware has not got: i915 gen9 has
-/// one display buffer for all its pipes, and a second 4K pipe beside a 4K panel leaves neither
-/// enough for a compressed tiled plane. Linear is tried before the mode counts as failed.
-fn compositor(backend: &mut Udev, crtc: crtc::Handle, connector: connector::Handle, mode: control::Mode, output: &Output) -> Result<(Compositor, Option<crate::gpu::Feedback>), Box<dyn std::error::Error>> {
+/// A compositor driving `crtc` in `mode`, and whether it draws in linear buffers. The test is
+/// made with a buffer of the format and modifier gbm picks, which can cost more display buffer
+/// than the hardware has left (i915 gen9 parts one out among its pipes); linear is tried before
+/// the mode counts as failed, or alone when `linear` asks for it.
+fn compositor(backend: &mut Udev, crtc: crtc::Handle, connector: connector::Handle, mode: control::Mode, output: &Output, linear: bool) -> Result<(Compositor, Option<crate::gpu::Feedback>, bool), Box<dyn std::error::Error>> {
     let render_formats = backend.renderer.egl_context().dmabuf_render_formats().clone();
-    let linear: FormatSet = render_formats.iter().filter(|f| f.modifier == Modifier::Linear).copied().collect();
-    let mut tries = vec![render_formats];
-    if linear.iter().next().is_some() {
-        tries.push(linear);
+    let only_linear: FormatSet = render_formats.iter().filter(|f| f.modifier == Modifier::Linear).copied().collect();
+    let mut tries = Vec::new();
+    if !linear {
+        tries.push((render_formats, false));
     }
-    let last = tries.len() - 1;
-    for (i, formats) in tries.into_iter().enumerate() {
+    if only_linear.iter().next().is_some() {
+        tries.push((only_linear, true));
+    }
+    let last = tries.len().checked_sub(1).ok_or("no linear formats")?;
+    for (i, (formats, linear)) in tries.into_iter().enumerate() {
         let drm_surface = backend.drm.create_surface(crtc, mode, &[connector])?;
         let feedback = crate::gpu::Feedback::for_surface(&backend.renderer, backend.drm.device_id(), &drm_surface);
         let allocator = GbmAllocator::new(backend.gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
         let exporter = GbmFramebufferExporter::new(backend.gbm.clone(), NodeFilter::All);
         match DrmCompositor::new(output, drm_surface, None, allocator, exporter, [Fourcc::Argb8888, Fourcc::Xrgb8888], formats, backend.drm.cursor_size(), Some(backend.gbm.clone())) {
             Ok(compositor) => {
-                if i > 0 {
+                if linear {
                     tracing::warn!(name = output.name(), mode = ?mode.size(), "display drawn in linear buffers: the tiled ones do not fit");
                 }
-                return Ok((compositor, feedback));
+                return Ok((compositor, feedback, linear));
             }
             Err(err) if i == last => return Err(err.into()),
             Err(err) => tracing::info!(name = output.name(), mode = ?mode.size(), %err, "display: tiled buffers failed; linear next"),
@@ -267,6 +272,30 @@ impl Udev {
         self.stages.shader.forget(&surface.output);
     }
 
+    /// A display whose first frame failed in tiled buffers is made again in linear ones, still
+    /// on trial; false if it already was linear or cannot be.
+    pub fn redo_linear(&mut self, output: &Output, proving: Proving) -> bool {
+        let Some(i) = self.surfaces.iter().position(|s| &s.output == output && !s.linear) else { return false };
+        let mode = self.surfaces[i].compositor.pending_mode();
+        let Surface { connector, crtc, output: shown, compositor: before, turn, mut color, .. } = self.surfaces.remove(i);
+        drop(before);
+        color.forget();
+        let (made, linear) = match compositor(self, crtc, connector, mode, &shown, true) {
+            Ok(made) => (Ok(made), true),
+            Err(err) => {
+                tracing::warn!(name = shown.name(), %err, "display: linear buffers failed too");
+                (compositor(self, crtc, connector, mode, &shown, false), false)
+            }
+        };
+        let Ok((compositor, feedback, _)) = made else {
+            tracing::error!(name = shown.name(), "display lost: its mode came back in no buffers");
+            return false;
+        };
+        tracing::info!(name = shown.name(), linear, "display: made again after its first frame failed");
+        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving: linear.then_some(proving), linear });
+        linear
+    }
+
     pub fn set_mode(&mut self, output: &Output, mode: Mode) -> Result<(), String> {
         let name = output.name();
         let drm_mode = self.connectors.iter().find(|c| c.name == name).and_then(|c| c.modes.iter().copied().find(|m| Mode::from(*m) == mode)).ok_or("no such mode")?;
@@ -280,16 +309,16 @@ impl Udev {
         let Surface { connector, crtc, output: shown, compositor: before, turn, mut color, .. } = self.surfaces.remove(i);
         drop(before);
         color.forget();
-        let (result, made) = match compositor(self, crtc, connector, drm_mode, &shown) {
+        let (result, made) = match compositor(self, crtc, connector, drm_mode, &shown, false) {
             Ok(made) => (Ok(()), Some(made)),
-            Err(err) => (Err(err.to_string()), compositor(self, crtc, connector, old, &shown).ok()),
+            Err(err) => (Err(err.to_string()), compositor(self, crtc, connector, old, &shown, false).ok()),
         };
-        let Some((compositor, feedback)) = made else {
+        let Some((compositor, feedback, linear)) = made else {
             tracing::error!(name, "display lost: neither its new mode nor the one before came back");
             return Err(format!("{}; the mode before failed too", result.err().unwrap_or_default()));
         };
         let proving = result.is_ok().then_some(Proving { mode, before: Some(Mode::from(old)) });
-        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving });
+        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving, linear });
         if result.is_ok() {
             output.change_current_state(Some(mode), None, None, None);
             tracing::info!(name, mode = ?drm_mode.size(), refresh = drm_mode.vrefresh(), "display mode");
