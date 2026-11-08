@@ -81,13 +81,17 @@ impl Udev {
                 let queueing = Instant::now();
                 match surface.compositor.queue_frame(()) {
                     Ok(()) => {
+                        surface.proving = None;
                         submit = Some(queueing.elapsed());
                         Outcome::Submitted
                     }
                     Err(err) => {
                         tracing::warn!(?err, "queue frame");
                         surface.compositor.reset_buffers();
-                        sub.frame_failed(output);
+                        match surface.proving.take() {
+                            Some(proving) => sub.display_unfit(output, proving),
+                            None => sub.frame_failed(output),
+                        }
                         Outcome::Empty
                     }
                 }

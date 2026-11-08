@@ -28,7 +28,7 @@ use super::Udev;
 use crate::{
     backend::make_output,
     displays,
-    outputs::{Head, Target},
+    outputs::{Head, Proving, Target},
     state::{State, Subline},
     turn::Turn,
 };
@@ -55,7 +55,11 @@ pub struct Surface {
     pub turn: Option<Turn>,
     pub color: crate::color::drm::Crtc,
     pub feedback: Option<crate::gpu::Feedback>,
+    /// A mode set and not yet shown: the kernel's test can pass with a buffer the frames do not
+    /// use, so the first frame is what says it fits.
+    pub proving: Option<Proving>,
 }
+
 
 impl Surface {
     /// The session is back: what the CRTC shows is not known.
@@ -205,7 +209,8 @@ fn connect(backend: &mut Udev, connector: &Connector, mode: control::Mode, head:
     let output = make_output(head, target);
     let (compositor, feedback) = compositor(backend, crtc, connector.handle, mode, &output)?;
     let color = crate::color::drm::Crtc::new(&backend.drm, crtc);
-    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color, feedback })
+    let proving = Some(Proving { mode: Mode::from(mode), before: None });
+    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color, feedback, proving })
 }
 
 /// A compositor driving `crtc` in `mode`. The test is made with a buffer of the format and
@@ -283,7 +288,8 @@ impl Udev {
             tracing::error!(name, "display lost: neither its new mode nor the one before came back");
             return Err(format!("{}; the mode before failed too", result.err().unwrap_or_default()));
         };
-        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback });
+        let proving = result.is_ok().then_some(Proving { mode, before: Some(Mode::from(old)) });
+        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving });
         if result.is_ok() {
             output.change_current_state(Some(mode), None, None, None);
             tracing::info!(name, mode = ?drm_mode.size(), refresh = drm_mode.vrefresh(), "display mode");

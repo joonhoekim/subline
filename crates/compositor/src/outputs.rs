@@ -22,6 +22,14 @@ use crate::{
     transform::{of_transform, rotation_of, rotation_transform, to_transform},
 };
 
+/// A mode a display was given and has not yet shown a frame in, and the one it had before (none
+/// if it came on).
+#[derive(Debug, Clone, Copy)]
+pub struct Proving {
+    pub mode: Mode,
+    pub before: Option<Mode>,
+}
+
 /// A connected monitor, shown or not.
 #[derive(Debug, Clone)]
 pub struct Head {
@@ -343,6 +351,7 @@ impl State {
     /// had, or for a display coming on to its preferred one; what failed is reported.
     fn outputs_apply(&mut self, targets: Vec<(Head, Target)>) -> Result<(), String> {
         let mut errors = Vec::new();
+        let mut lowered = false;
         // Off, or to be shown the other way (a place of its own or a mirror, of which display):
         // the picture goes first; the connector stays driven unless it goes off.
         let mut kept = Vec::new();
@@ -374,18 +383,15 @@ impl State {
                     continue;
                 }
                 tracing::info!(name = head.name, mode = ?target.mode, scale = target.scale, mirror = target.mirror, "display on");
-                let output = match self.backend.enable(head, target) {
-                    Ok(output) => Some(output),
-                    Err(err) => {
-                        let preferred = head.preferred_mode();
-                        tracing::warn!(name = head.name, mode = ?target.mode, %err, "mode failed; the preferred one instead");
-                        errors.push(format!("{}: {}: {err}", head.name, spec(target.mode).text()));
-                        match preferred == target.mode {
-                            true => None,
-                            false => self.backend.enable(head, &Target { mode: preferred, ..target.clone() }).ok(),
-                        }
+                let failed = errors.len();
+                let mut output = self.outputs_enable(head, target, &mut errors);
+                while output.is_none() && !head.builtin && self.outputs_make_room(&head.name) {
+                    lowered = true;
+                    output = self.outputs_enable(head, target, &mut Vec::new());
+                    if output.is_some() {
+                        errors.truncate(failed);
                     }
-                };
+                }
                 match output {
                     Some(output) => {
                         let hardware = self.backend.color_hardware(&output);
@@ -399,10 +405,14 @@ impl State {
         for (head, target) in targets.iter().filter(|(_, t)| t.enabled) {
             let Some(output) = self.displays.named(&head.name) else { continue };
             let old = output.current_mode();
-            if old == Some(target.mode) {
+            if old == Some(target.mode) || head.builtin && lowered {
                 continue;
             }
-            let result = self.backend.set_mode(&output, target.mode);
+            let mut result = self.backend.set_mode(&output, target.mode);
+            while result.is_err() && !head.builtin && self.outputs_make_room(&head.name) {
+                lowered = true;
+                result = self.backend.set_mode(&output, target.mode);
+            }
             if let Err(err) = result {
                 tracing::warn!(name = head.name, mode = ?target.mode, ?old, %err, "mode failed; the one before stays");
                 errors.push(format!("{}: {}: {err}", head.name, spec(target.mode).text()));
@@ -446,9 +456,85 @@ impl State {
         // Windows are told their display's scale anew.
         self.displays.several = true;
         self.relayout();
+        if lowered {
+            self.outputs_remember();
+        }
         match errors.is_empty() {
             true => Ok(()),
             false => Err(errors.join("; ")),
+        }
+    }
+
+    /// `head` on in `target`'s mode, or else its preferred one; what failed goes to `errors`.
+    fn outputs_enable(&mut self, head: &Head, target: &Target, errors: &mut Vec<String>) -> Option<Output> {
+        let err = match self.backend.enable(head, target) {
+            Ok(output) => return Some(output),
+            Err(err) => err,
+        };
+        let preferred = head.preferred_mode();
+        tracing::warn!(name = head.name, mode = ?target.mode, %err, "mode failed; the preferred one instead");
+        errors.push(format!("{}: {}: {err}", head.name, spec(target.mode).text()));
+        if preferred == target.mode {
+            return None;
+        }
+        self.backend.enable(head, &Target { mode: preferred, ..target.clone() }).ok()
+    }
+
+    /// The built-in panel steps down to its next smaller mode, so that the display hardware has
+    /// room for display `for_name` (i915 gen9 parts one display buffer out by the pipes' widths,
+    /// and a 4K panel beside a 4K monitor leaves the panel too little). False if it cannot.
+    fn outputs_make_room(&mut self, for_name: &str) -> bool {
+        let Some(panel) = self.outputs.heads.iter().find(|h| h.builtin && h.name != for_name).cloned() else { return false };
+        let Some(output) = self.displays.named(&panel.name) else { return false };
+        let Some(now) = output.current_mode() else { return false };
+        let area = |m: &Mode| m.size.w as i64 * m.size.h as i64;
+        let Some(smaller) = panel.modes.iter().filter(|m| area(m) < area(&now)).max_by_key(|m| (area(m), m.refresh)).copied() else { return false };
+        match self.backend.set_mode(&output, smaller) {
+            Ok(()) => {
+                tracing::warn!(panel = panel.name, from = ?now.size, to = ?smaller.size, display = for_name, "displays: the panel steps down to make room");
+                true
+            }
+            Err(err) => {
+                tracing::warn!(panel = panel.name, %err, "displays: the panel could not step down");
+                false
+            }
+        }
+    }
+
+    /// `output`'s first frame in the mode it was given failed: it goes back to the mode before,
+    /// or off if it was coming on, and a monitor tries again with the panel stepped down.
+    pub fn outputs_unfit(&mut self, output: &Output, proving: Proving) {
+        let name = output.name();
+        let Some(head) = self.head(&name).cloned() else { return };
+        tracing::warn!(name, mode = ?proving.mode, before = ?proving.before, "display: its first frame failed; the mode does not fit");
+        match proving.before {
+            Some(before) => {
+                if let Err(err) = self.backend.set_mode(output, before) {
+                    tracing::warn!(name, %err, "display: nor the mode before");
+                }
+            }
+            None => {
+                if let Err(err) = self.backend.disable(&name) {
+                    tracing::warn!(name, %err, "display: could not go off");
+                }
+                self.remove_output(output, true);
+                if let Some(h) = self.outputs.heads.iter_mut().find(|h| h.name == name) {
+                    h.off = true;
+                }
+                self.relayout();
+            }
+        }
+        if head.builtin || !self.outputs_make_room(&name) {
+            return;
+        }
+        let mut targets = self.outputs_current();
+        if let Some((_, t)) = targets.iter_mut().find(|(h, _)| h.name == name) {
+            t.enabled = true;
+            t.mode = proving.mode;
+        }
+        match self.outputs_apply(targets) {
+            Ok(()) => self.outputs_remember(),
+            Err(err) => tracing::warn!(name, %err, "displays: not even with the panel stepped down"),
         }
     }
 

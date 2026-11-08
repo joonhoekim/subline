@@ -365,6 +365,12 @@ impl Subline {
     }
 
     /// `output`'s frame did not reach the screen: it draws again a refresh later.
+    /// The first frame in a mode just set failed: the displays decide what now, after this frame.
+    pub fn display_unfit(&mut self, output: &Output, proving: crate::outputs::Proving) {
+        let output = output.clone();
+        self.loop_handle.insert_idle(move |state| state.outputs_unfit(&output, proving));
+    }
+
     pub fn frame_failed(&mut self, output: &Output) {
         self.retry_frame(output, self.refresh_of(output));
     }
