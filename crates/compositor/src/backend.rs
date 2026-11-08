@@ -148,17 +148,17 @@ impl Backend {
         }
     }
 
-    /// Displays in linear buffers go back to tiled ones: another went away.
+    /// Displays in a leaner layout go back to the one gbm picks: another went away.
     pub fn retile(&mut self) {
         if let Self::Udev(udev) = self {
             udev.retile();
         }
     }
 
-    /// A display made again in linear buffers in the mode it has, if it can be.
-    pub fn redo_linear(&mut self, output: &Output, proving: Option<crate::outputs::Proving>) -> bool {
+    /// A display drawn in its next leaner layout, if it has one.
+    pub fn redo_lean(&mut self, output: &Output, proving: Option<crate::outputs::Proving>) -> bool {
         match self {
-            Self::Udev(udev) => udev.redo_linear(output, proving),
+            Self::Udev(udev) => udev.redo_lean(output, proving),
             _ => false,
         }
     }

@@ -484,15 +484,15 @@ impl State {
         self.backend.enable(head, &Target { mode: preferred, ..target.clone() }).ok()
     }
 
-    /// The built-in panel gives up display hardware for display `for_name`: first it draws in
-    /// linear buffers, then it steps down to its next smaller mode. i915 gen9 parts one display
-    /// buffer out by the pipes' widths, and beside a 4K monitor a 4K panel's compressed tiled
-    /// plane is left too little, a linear one not. False if it has nothing more to give.
+    /// The built-in panel gives up display hardware for display `for_name`: first it draws in a
+    /// leaner layout (X-tiled, then linear), then it steps down to its next smaller mode. i915
+    /// gen9 parts one display buffer out by the pipes' widths, and beside a 4K monitor a 4K
+    /// panel's compressed Y-tiled plane is left too little. False if it has nothing more to give.
     fn outputs_make_room(&mut self, for_name: &str) -> bool {
         let Some(panel) = self.outputs.heads.iter().find(|h| h.builtin && h.name != for_name).cloned() else { return false };
         let Some(output) = self.displays.named(&panel.name) else { return false };
-        if self.backend.redo_linear(&output, None) {
-            tracing::warn!(panel = panel.name, display = for_name, "displays: the panel draws in linear buffers to make room");
+        if self.backend.redo_lean(&output, None) {
+            tracing::warn!(panel = panel.name, display = for_name, "displays: the panel draws leaner to make room");
             return true;
         }
         let Some(now) = output.current_mode() else { return false };
@@ -515,7 +515,7 @@ impl State {
     pub fn outputs_unfit(&mut self, output: &Output, proving: Proving) {
         let name = output.name();
         let Some(head) = self.head(&name).cloned() else { return };
-        if self.backend.redo_linear(output, Some(proving)) {
+        if self.backend.redo_lean(output, Some(proving)) {
             return;
         }
         tracing::warn!(name, mode = ?proving.mode, before = ?proving.before, "display: its first frame failed; the mode does not fit");

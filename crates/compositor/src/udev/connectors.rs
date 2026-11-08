@@ -58,8 +58,8 @@ pub struct Surface {
     /// A mode set and not yet shown: the kernel's test can pass with a buffer the frames do not
     /// use, so the first frame is what says it fits.
     pub proving: Option<Proving>,
-    /// Drawn in linear buffers, the tiled ones not fitting.
-    pub linear: bool,
+    /// The leaner layout it is drawn in, the one gbm picks not fitting: 0 none, n `LEAN[n - 1]`.
+    pub lean: usize,
 }
 
 
@@ -213,41 +213,47 @@ fn connect(backend: &mut Udev, connector: &Connector, mode: control::Mode, head:
     tracing::info!(name = head.name, ?crtc, mode = ?mode.size(), refresh = mode.vrefresh(), "display");
 
     let output = make_output(head, target);
-    let (compositor, feedback, linear) = compositor(backend, crtc, connector.handle, mode, &output, false)?;
+    let (compositor, feedback, lean) = compositor(backend, crtc, connector.handle, mode, &output, 0)?;
     let color = crate::color::drm::Crtc::new(&backend.drm, crtc);
     let proving = Some(Proving { mode: Mode::from(mode), before: None });
-    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color, feedback, proving, linear })
+    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color, feedback, proving, lean })
 }
 
-/// A compositor driving `crtc` in `mode`, and whether it draws in linear buffers. The test is
-/// made with a buffer of the format and modifier gbm picks, which can cost more display buffer
-/// than the hardware has left (i915 gen9 parts one out among its pipes); linear is tried before
-/// the mode counts as failed, or alone when `linear` asks for it.
-fn compositor(backend: &mut Udev, crtc: crtc::Handle, connector: connector::Handle, mode: control::Mode, output: &Output, linear: bool) -> Result<(Compositor, Option<crate::gpu::Feedback>, bool), Box<dyn std::error::Error>> {
+/// Leaner layouts than the one gbm picks, in the order a display falls back to them: they take
+/// less display buffer (i915 gen9 parts one out among its pipes by their widths, and beside a 4K
+/// monitor a 4K panel's compressed Y-tiled plane gets too little), X-tiled still drawn quicker
+/// than linear. One the GPU does not list is passed over.
+const LEAN: [Modifier; 2] = [Modifier::I915_x_tiled, Modifier::Linear];
+
+/// A compositor driving `crtc` in `mode` in the leanest layout it needs, from `lean` on (0: the
+/// one gbm picks, n: `LEAN[n - 1]`), and that layout.
+fn compositor(backend: &mut Udev, crtc: crtc::Handle, connector: connector::Handle, mode: control::Mode, output: &Output, lean: usize) -> Result<(Compositor, Option<crate::gpu::Feedback>, usize), Box<dyn std::error::Error>> {
     let render_formats = backend.renderer.egl_context().dmabuf_render_formats().clone();
-    let only_linear: FormatSet = render_formats.iter().filter(|f| f.modifier == Modifier::Linear).copied().collect();
-    let mut tries = Vec::new();
-    if !linear {
-        tries.push((render_formats, false));
+    let mut tries: Vec<(FormatSet, usize)> = Vec::new();
+    if lean == 0 {
+        tries.push((render_formats.clone(), 0));
     }
-    if only_linear.iter().next().is_some() {
-        tries.push((only_linear, true));
+    for (i, modifier) in LEAN.iter().enumerate().filter(|(i, _)| i + 1 >= lean) {
+        let only: FormatSet = render_formats.iter().filter(|f| f.modifier == *modifier).copied().collect();
+        if only.iter().next().is_some() {
+            tries.push((only, i + 1));
+        }
     }
-    let last = tries.len().checked_sub(1).ok_or("no linear formats")?;
-    for (i, (formats, linear)) in tries.into_iter().enumerate() {
+    let last = tries.len().checked_sub(1).ok_or("no formats to try")?;
+    for (i, (formats, lean)) in tries.into_iter().enumerate() {
         let drm_surface = backend.drm.create_surface(crtc, mode, &[connector])?;
         let feedback = crate::gpu::Feedback::for_surface(&backend.renderer, backend.drm.device_id(), &drm_surface);
         let allocator = GbmAllocator::new(backend.gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
         let exporter = GbmFramebufferExporter::new(backend.gbm.clone(), NodeFilter::All);
         match DrmCompositor::new(output, drm_surface, None, allocator, exporter, [Fourcc::Argb8888, Fourcc::Xrgb8888], formats, backend.drm.cursor_size(), Some(backend.gbm.clone())) {
             Ok(compositor) => {
-                if linear {
-                    tracing::warn!(name = output.name(), mode = ?mode.size(), "display drawn in linear buffers: the tiled ones do not fit");
+                if lean > 0 {
+                    tracing::warn!(name = output.name(), mode = ?mode.size(), layout = ?LEAN[lean - 1], "display drawn in leaner buffers: the ones gbm picks do not fit");
                 }
-                return Ok((compositor, feedback, linear));
+                return Ok((compositor, feedback, lean));
             }
             Err(err) if i == last => return Err(err.into()),
-            Err(err) => tracing::info!(name = output.name(), mode = ?mode.size(), %err, "display: tiled buffers failed; linear next"),
+            Err(err) => tracing::info!(name = output.name(), mode = ?mode.size(), %err, "display: buffers failed; a leaner layout next"),
         }
     }
     unreachable!()
@@ -276,44 +282,47 @@ impl Udev {
         self.stages.shader.forget(&surface.output);
     }
 
-    /// A display draws in linear buffers from its next frame, its CRTC left lit (its first frame
-    /// failed in tiled ones, on trial again then, or another display wants its share of the
-    /// display buffer); false if it already was linear or cannot be.
-    pub fn redo_linear(&mut self, output: &Output, proving: Option<Proving>) -> bool {
+    /// A display draws in the next leaner layout from its next frame, its CRTC left lit (its first
+    /// frame failed, on trial again then, or another display wants its share of the display
+    /// buffer); false if it has none leaner left.
+    pub fn redo_lean(&mut self, output: &Output, proving: Option<Proving>) -> bool {
         let gbm = self.gbm.clone();
-        let Some(surface) = self.surfaces.iter_mut().find(|s| &s.output == output && !s.linear) else { return false };
-        let mut last = None;
-        for code in [Fourcc::Argb8888, Fourcc::Xrgb8888] {
-            let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
-            match surface.compositor.set_format(allocator, code, [Modifier::Linear]) {
-                Ok(()) => {
-                    surface.linear = true;
+        let formats = self.renderer.egl_context().dmabuf_render_formats().clone();
+        let Some(surface) = self.surfaces.iter_mut().find(|s| &s.output == output) else { return false };
+        for lean in surface.lean + 1..=LEAN.len() {
+            let modifier = LEAN[lean - 1];
+            for code in [Fourcc::Argb8888, Fourcc::Xrgb8888] {
+                if !formats.iter().any(|f| f.code == code && f.modifier == modifier) {
+                    continue;
+                }
+                let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+                if surface.compositor.set_format(allocator, code, [modifier]).is_ok() {
+                    surface.lean = lean;
                     surface.proving = proving;
-                    tracing::warn!(name = output.name(), "display drawn in linear buffers from now");
+                    tracing::warn!(name = output.name(), layout = ?modifier, "display drawn in leaner buffers from now");
                     return true;
                 }
-                Err(err) => last = Some(err),
             }
         }
-        tracing::warn!(name = output.name(), err = ?last, "display: not in linear buffers either");
+        tracing::warn!(name = output.name(), "display: no leaner layout left");
         false
     }
 
-    /// Displays drawing in linear buffers go back to the tiled ones gbm picks, their CRTCs lit;
-    /// on trial, so one whose first frame fails is linear again. For when a display went away
-    /// and left the display buffer to them.
+    /// Displays in a leaner layout go back to the one gbm picks, their CRTCs lit; on trial, so
+    /// one whose first frame fails turns lean again. For when a display went away and left the
+    /// display buffer to them.
     pub fn retile(&mut self) {
         let gbm = self.gbm.clone();
         let formats = self.renderer.egl_context().dmabuf_render_formats().clone();
-        for surface in self.surfaces.iter_mut().filter(|s| s.linear) {
+        for surface in self.surfaces.iter_mut().filter(|s| s.lean > 0) {
             let mode = Mode::from(surface.compositor.pending_mode());
             for code in [Fourcc::Argb8888, Fourcc::Xrgb8888] {
                 let modifiers: Vec<Modifier> = formats.iter().filter(|f| f.code == code).map(|f| f.modifier).collect();
                 let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
                 if surface.compositor.set_format(allocator, code, modifiers).is_ok() {
-                    surface.linear = false;
+                    surface.lean = 0;
                     surface.proving = Some(Proving { mode, before: Some(mode) });
-                    tracing::info!(name = surface.output.name(), "display drawn in tiled buffers again");
+                    tracing::info!(name = surface.output.name(), "display drawn in the buffers gbm picks again");
                     break;
                 }
             }
@@ -333,16 +342,16 @@ impl Udev {
         let Surface { connector, crtc, output: shown, compositor: before, turn, mut color, .. } = self.surfaces.remove(i);
         drop(before);
         color.forget();
-        let (result, made) = match compositor(self, crtc, connector, drm_mode, &shown, false) {
+        let (result, made) = match compositor(self, crtc, connector, drm_mode, &shown, 0) {
             Ok(made) => (Ok(()), Some(made)),
-            Err(err) => (Err(err.to_string()), compositor(self, crtc, connector, old, &shown, false).ok()),
+            Err(err) => (Err(err.to_string()), compositor(self, crtc, connector, old, &shown, 0).ok()),
         };
-        let Some((compositor, feedback, linear)) = made else {
+        let Some((compositor, feedback, lean)) = made else {
             tracing::error!(name, "display lost: neither its new mode nor the one before came back");
             return Err(format!("{}; the mode before failed too", result.err().unwrap_or_default()));
         };
         let proving = result.is_ok().then_some(Proving { mode, before: Some(Mode::from(old)) });
-        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving, linear });
+        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving, lean });
         if result.is_ok() {
             output.change_current_state(Some(mode), None, None, None);
             tracing::info!(name, mode = ?drm_mode.size(), refresh = drm_mode.vrefresh(), "display mode");
