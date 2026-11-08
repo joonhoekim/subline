@@ -64,6 +64,22 @@ fn bottom_edge_three_stages() {
 }
 
 #[test]
+fn a_tap_on_the_bottom_edge_is_the_apps() {
+    use std::sync::atomic::Ordering;
+    let compositor = portrait();
+    let w = with_window(&compositor);
+    // A button's lower half reaches into the edge's band; a finger rolls a little as it taps.
+    let mut events: common::Events = vec![(0, 0, "down", (0.5, 0.998))];
+    events.extend((1..=4).map(|i| (i * 16_000, 0, "motion", (0.5, 0.998 - i as f64 * 0.0003))));
+    events.push((80_000, 0, "up", (0.5, 0.9968)));
+    compositor.replay_events(&events);
+    common::wait_for("the tap in the app", || (w.touch.ups.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(w.touch.cancels.load(Ordering::Relaxed), 0);
+    let state = compositor.state();
+    assert_eq!((state.view, state.dock), (View::Ribbon, false), "no dock");
+}
+
+#[test]
 fn top_edge_strip_and_control_center() {
     let compositor = portrait();
     compositor.replay("edge-top-strip.jsonl");

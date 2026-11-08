@@ -1,5 +1,6 @@
-//! A grid cell's tiles by touch. The lines between tiles are the shell's: dragged they move the
-//! split, held they lift the tile under the finger, tapped twice they maximize the focused tile.
+//! A grid cell's tiles by touch. A finger landing on a line between tiles is the shell's until it
+//! shows what it means: dragged across the line it moves the split, held it lifts the tile under
+//! the finger; a tap or a drag along the line (a scrollbar) goes to the app from where it landed.
 //! A lifted tile (also lifted by a long press in the overview) follows the finger and lands on
 //! another tile or a cell. Windows moved by hand spring from where they were.
 
@@ -38,10 +39,9 @@ use crate::{
 use crate::look::{Role, role};
 
 /// A line's place for the finger, whatever is drawn.
-const SEAM_MM: f64 = 9.0;
+const SEAM_MM: f64 = 5.0;
 const LINE: i32 = 2;
 const SNAP_SETTLED: f64 = 0.0005;
-const DOUBLE_TAP: Duration = Duration::from_millis(350);
 /// Held this close to the screen's edge, a lifted tile takes the grid along to the next cell.
 const EDGE_MM: f64 = 8.0;
 const LIFT: f64 = 1.03;
@@ -60,7 +60,6 @@ pub struct Tiles {
     touch: Option<TileTouch>,
     /// A line let go, springing to the nearest sixth: cell, split, ratio.
     snap: Option<(usize, usize, Slide)>,
-    last_tap: Option<(Instant, Point<f64, Logical>)>,
     /// Windows put by hand, drawn this far (screen px) from their place while they spring there,
     /// and a dropped one at the size it was held up at while it settles.
     shifts: Vec<(Window, Motion, Motion, Slide)>,
@@ -83,9 +82,12 @@ struct TileTouch {
 enum Held {
     Seam(SeamDrag),
     Lift(Lift),
+    App,
 }
 
 struct SeamDrag {
+    /// Where it landed, as the touch events give it, for the app if the touch turns out its.
+    down: (f64, f64),
     cell: usize,
     seam: Seam,
     base: f64,
@@ -221,7 +223,7 @@ impl Subline {
                 self.desk_mut().tiles.snap = None;
                 let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
                 let press = LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.seam_held(press));
-                let drag = SeamDrag { cell, seam, base, press, moved: false, clamped: false, velocity };
+                let drag = SeamDrag { down: (x, y), cell, seam, base, press, moved: false, clamped: false, velocity };
                 self.desk_mut().tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Seam(drag) });
                 self.request_redraw();
                 true
@@ -239,7 +241,9 @@ impl Subline {
                 let Some(touch) = &mut self.desk_mut().tiles.touch else { return };
                 touch.last = pos;
                 let d = pos - touch.start;
+                let slot = touch.slot;
                 match &mut touch.kind {
+                    Held::App => return self.forward_touch(t_us, event),
                     Held::Lift(lift) => {
                         lift.velocity.0.push(t_us, pos.x);
                         lift.velocity.1.push(t_us, pos.y);
@@ -247,6 +251,11 @@ impl Subline {
                     }
                     Held::Seam(drag) => {
                         if !drag.moved && d.x.hypot(d.y) > threshold {
+                            let (across, along) = if drag.seam.side_by_side { (d.x, d.y) } else { (d.y, d.x) };
+                            if across.abs() < along.abs() {
+                                let down = drag.down;
+                                return self.seam_to_app(t_us, slot, down, Some(event));
+                            }
                             drag.moved = true;
                         }
                         if !drag.moved {
@@ -284,7 +293,11 @@ impl Subline {
                         let along = if drag.seam.side_by_side { d.x } else { d.y };
                         self.seam_release(&drag, along, drag.velocity.velocity());
                     }
-                    Held::Seam(_) => self.seam_tap(touch.last),
+                    Held::Seam(drag) => {
+                        self.seam_to_app(t_us, touch.slot, drag.down, None);
+                        self.forward_touch(t_us, event);
+                    }
+                    Held::App => self.forward_touch(t_us, event),
                 }
                 self.request_redraw();
             }
@@ -297,11 +310,25 @@ impl Subline {
                         self.seam_release(&drag, if drag.seam.side_by_side { d.x } else { d.y }, 0.0);
                     }
                     Held::Seam(_) => {}
+                    Held::App => self.forward_touch(t_us, event),
                 }
                 self.request_redraw();
             }
+            TouchEvent::Frame if matches!(self.desk().tiles.touch, Some(TileTouch { kind: Held::App, .. })) => self.forward_touch(t_us, event),
             _ => {}
         }
+    }
+
+    /// The finger on a line meant the app under it: it gets the touch from where it landed.
+    fn seam_to_app(&mut self, t_us: u64, slot: u32, (x, y): (f64, f64), then: Option<TouchEvent>) {
+        if let Some(touch) = &mut self.desk_mut().tiles.touch {
+            touch.kind = Held::App;
+        }
+        self.forward_touch(t_us, TouchEvent::Down { slot, x, y });
+        if let Some(event) = then {
+            self.forward_touch(t_us, event);
+        }
+        self.request_redraw();
     }
 
     /// The line springs to the nearest sixth of its split from where the fingers' speed takes it.
@@ -320,18 +347,6 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// Two taps on a line maximize the focused tile.
-    fn seam_tap(&mut self, pos: Point<f64, Logical>) {
-        let now = Instant::now();
-        let near = self.mm(SEAM_MM);
-        match self.desk_mut().tiles.last_tap.take() {
-            Some((at, last)) if now.duration_since(at) < DOUBLE_TAP && (pos - last).x.hypot((pos - last).y) < near => {
-                self.tiles_maximize();
-            }
-            _ => self.desk_mut().tiles.last_tap = Some((now, pos)),
-        }
-    }
-
     fn seam_held(&mut self, press: LongPress) {
         let Some(TileTouch { slot, start, kind: Held::Seam(drag), .. }) = &self.desk().tiles.touch else { return };
         if drag.press != press || drag.moved {
@@ -339,7 +354,6 @@ impl Subline {
         }
         let (slot, start) = (*slot, *start);
         let Some(window) = self.window_at(start).filter(|w| self.layout().windows().any(|r| r == w)) else { return };
-        self.desk_mut().tiles.last_tap = None;
         self.tiles_lift(slot, window, start);
     }
 

@@ -17,7 +17,8 @@ pub struct Config {
     /// Fraction of the step the projection must pass to commit.
     pub commit_fraction: f64,
     pub spring_omega: f64,
-    /// Touches starting this close to the top or bottom edge belong to the shell at once.
+    /// Touches starting this close to the top edge belong to the shell at once; at the bottom
+    /// edge only once they go up.
     pub edge_mm: f64,
     /// The top edge's zone, which also covers the strip so a tap anywhere on it is the shell's.
     pub top_edge_mm: f64,
@@ -113,8 +114,9 @@ enum State {
     Candidate { slots: Vec<u32>, start: (f64, f64), spread: f64, first_down_us: u64 },
     Swiping { slots: Vec<u32>, start: (f64, f64), measure: Measure, delta: f64, tracker: VelocityTracker },
     Edge { slot: u32, drag: EdgeDrag },
-    /// A finger on the keyboard's part of the right edge: the app's unless it swipes inward.
-    SideCandidate { slot: u32, start: (f64, f64), first_down_us: u64 },
+    /// A finger at the bottom edge or the keyboard's part of the right edge: the app's unless it
+    /// swipes inward.
+    SideCandidate { edge: Edge, slot: u32, start: (f64, f64), first_down_us: u64 },
     Draining,
     AppOnly,
 }
@@ -179,24 +181,21 @@ impl Recognizer {
             TouchEvent::Cancel => self.fingers.clear(),
         }
 
-        let mut side = false;
+        let mut side = None;
         if let (State::Idle, TouchEvent::Down { slot, x, y }, true) = (&self.state, event, self.config.edges) {
             let edge_y = self.config.edge_mm / self.config.screen_mm.1;
             let edge_x = self.config.edge_mm / self.config.screen_mm.0;
-            let edge = if y >= 1.0 - edge_y {
-                Some(Edge::Bottom)
-            } else if y <= self.config.top_edge_mm.max(self.config.edge_mm) / self.config.screen_mm.1 {
-                Some(Edge::Top)
-            } else {
-                None
-            };
-            if let Some(edge) = edge {
-                let drag = EdgeDrag::new(edge, t_us, (x, y), &self.config);
-                out.extend([Output::EdgeBegin { edge, along: x }, Output::EdgeUpdate { progress: drag.progress(&self.config) }]);
+            if y <= self.config.top_edge_mm.max(self.config.edge_mm) / self.config.screen_mm.1 {
+                let drag = EdgeDrag::new(Edge::Top, t_us, (x, y), &self.config);
+                out.extend([Output::EdgeBegin { edge: Edge::Top, along: x }, Output::EdgeUpdate { progress: drag.progress(&self.config) }]);
                 self.state = State::Edge { slot, drag };
                 return out;
             }
-            side = x >= 1.0 - edge_x && y >= self.config.keyboard_edge_from;
+            side = if y >= 1.0 - edge_y {
+                Some(Edge::Bottom)
+            } else {
+                (x >= 1.0 - edge_x && y >= self.config.keyboard_edge_from).then_some(Edge::Right)
+            };
         }
         if let State::Observing { first_down_us } = self.state
             && t_us > first_down_us + self.config.decision_window_us
@@ -222,25 +221,32 @@ impl Recognizer {
             }
             (_, TouchEvent::Cancel) => State::Idle,
 
-            (State::Idle, TouchEvent::Down { slot, x, y }) if side => {
-                State::SideCandidate { slot, start: (x, y), first_down_us: t_us }
+            (State::Idle, TouchEvent::Down { slot, x, y }) if let Some(edge) = side => {
+                State::SideCandidate { edge, slot, start: (x, y), first_down_us: t_us }
             }
             (State::Idle, TouchEvent::Down { .. }) => self.after_down(t_us, t_us),
             (State::SideCandidate { first_down_us, .. }, TouchEvent::Down { .. }) => self.after_down(first_down_us, t_us),
-            (State::SideCandidate { slot, start, first_down_us }, TouchEvent::Frame) => {
+            (State::SideCandidate { edge, slot, start, first_down_us }, TouchEvent::Frame) => {
                 let now = self.fingers.get(&slot).copied().unwrap_or(start);
-                let (inward, along) = self.mm(start.0 - now.0, now.1 - start.1);
+                let (inward, along) = match edge {
+                    Edge::Bottom => {
+                        let (along, up) = self.mm(now.0 - start.0, start.1 - now.1);
+                        (up, along)
+                    }
+                    _ => self.mm(start.0 - now.0, now.1 - start.1),
+                };
                 if inward.hypot(along) <= self.config.move_threshold_mm {
-                    State::SideCandidate { slot, start, first_down_us }
+                    State::SideCandidate { edge, slot, start, first_down_us }
                 } else if inward > along.abs() {
                     self.take_from_app(&mut out);
-                    let mut drag = EdgeDrag::new(Edge::Right, t_us, start, &self.config);
-                    out.push(Output::EdgeBegin { edge: Edge::Right, along: start.1 });
+                    let mut drag = EdgeDrag::new(edge, first_down_us, start, &self.config);
+                    let along = if edge == Edge::Bottom { start.0 } else { start.1 };
+                    out.push(Output::EdgeBegin { edge, along });
                     out.extend(drag.update(t_us, now, &self.config).map(Output::EdgeChange));
                     out.push(Output::EdgeUpdate { progress: drag.progress(&self.config) });
                     State::Edge { slot, drag }
                 } else {
-                    // Along the edge (a scrollbar) or outward: the app's.
+                    // Along the edge (a scrollbar, a slider) or outward: the app's.
                     self.flush_held(&mut out);
                     State::AppOnly
                 }
@@ -539,18 +545,34 @@ mod tests {
     }
 
     #[test]
-    fn edge_touches_never_reach_the_app() {
+    fn bottom_edge_swiped_up_is_the_shells() {
         let mut r = Recognizer::new(Config::default());
         let out = feed(
             &mut r,
             &[(0, Down { slot: 0, x: 0.5, y: 0.995 }), (0, Frame), (50_000, Motion { slot: 0, x: 0.5, y: 0.8 }),
               (50_000, Frame), (60_000, Up { slot: 0 }), (60_000, Frame)],
         );
-        assert!(!has(&out, |o| matches!(o, Output::Forward(_))), "{out:?}");
-        assert!(matches!(out[0], Output::EdgeBegin { edge: Edge::Bottom, .. }));
+        let cancel = out.iter().position(|o| *o == Output::CancelApp).expect("the app's touch is taken back");
+        assert!(!out[cancel..].iter().any(|o| matches!(o, Output::Forward(_))), "{out:?}");
+        let away = |o: &Output| matches!(o, Output::Forward(Motion { x, y, .. }) if (*x, *y) != (0.5, 0.995));
+        assert!(!out[..cancel].iter().any(away), "the app saw the finger go nowhere: {out:?}");
+        assert!(has(&out, |o| matches!(o, Output::EdgeBegin { edge: Edge::Bottom, along } if (*along - 0.5).abs() < 1e-9)));
         assert!(has(&out, |o| matches!(*o, Output::EdgeEnd { outcome: EdgeOutcome::Home, velocity } if velocity > 1.0)), "{out:?}");
         let out = feed(&mut r, &[(500_000, Down { slot: 0, x: 0.5, y: 0.5 }), (500_000, Frame)]);
         assert_eq!(out.len(), 2, "the next interior touch goes to the app");
+    }
+
+    #[test]
+    fn bottom_edge_taps_and_sideways_drags_stay_with_the_app() {
+        let mut r = Recognizer::new(Config::default());
+        let out = feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.995 }), (0, Frame), (40_000, Motion { slot: 0, x: 0.505, y: 0.99 }), (40_000, Frame), (60_000, Up { slot: 0 }), (60_000, Frame)]);
+        assert!(out.iter().all(|o| matches!(o, Output::Forward(_))), "a tap that rolls a little is the app's: {out:?}");
+        assert!(has(&out, |o| matches!(o, Output::Forward(Up { .. }))));
+        let out = feed(
+            &mut r,
+            &[(100_000, Down { slot: 0, x: 0.5, y: 0.995 }), (100_000, Frame), (180_000, Motion { slot: 0, x: 0.6, y: 0.99 }), (180_000, Frame)],
+        );
+        assert!(out.iter().all(|o| matches!(o, Output::Forward(_))), "dragging along the edge is the app's: {out:?}");
     }
 
     #[test]

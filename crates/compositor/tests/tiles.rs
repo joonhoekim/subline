@@ -168,12 +168,30 @@ fn maximizing_a_tile_fills_its_cell_until_a_new_window_comes() {
     assert_eq!(tile(&compositor, 4, "test.c"), [760, 460, 760, 460], "and shares b as ever");
     compositor.wait_still();
 
-    compositor.tap((0.5, 0.5));
-    compositor.tap((0.5, 0.5));
-    assert!(compositor.state().workspaces[4].maximized, "a double tap on a line maximizes the focused tile");
-    assert_eq!(tile(&compositor, 4, "test.c"), [0, 0, 1520, 920]);
+    compositor.action(Action::MaximizeTile);
+    assert!(compositor.state().workspaces[4].maximized);
     compositor.action(Action::FocusColumnLeft);
     assert!(!compositor.state().workspaces[4].maximized, "focus going to another tile lets it go");
+}
+
+#[test]
+fn a_tap_or_a_drag_along_a_line_is_the_apps() {
+    let (compositor, a, _b) = two();
+    let before = cells(&compositor);
+    compositor.tap((0.49, 0.5));
+    compositor.tap((0.49, 0.5));
+    wait_for("the tile beside the line touched", || (a.touch.ups.load(Ordering::Relaxed) == 2).then_some(()));
+    assert_eq!(a.touch.downs.load(Ordering::Relaxed), 2);
+    assert!(!compositor.state().workspaces[4].maximized, "two taps on a line are the app's");
+    let mut events: Events = vec![(0, 0, "down", (0.49, 0.4))];
+    events.extend(path(16_000, (0.49, 0.4), &[(0.49, 0.7)]));
+    let t = events.last().unwrap().0;
+    events.push((t + 16_000, 0, "up", (0.49, 0.7)));
+    compositor.replay_events(&events);
+    wait_for("the drag along the line in the app", || (a.touch.ups.load(Ordering::Relaxed) == 3).then_some(()));
+    assert!(a.touch.motions.load(Ordering::Relaxed) > 0);
+    compositor.wait_still();
+    assert_eq!(cells(&compositor), before, "the split stays where it was");
 }
 
 /// The middle of a tile's half in the overview of the middle cell at the default zoom.
