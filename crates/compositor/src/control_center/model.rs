@@ -45,9 +45,8 @@ pub struct ControlCenter {
 /// What the control center shows of the rest of the shell, made for drawing it.
 #[derive(Debug, Clone, Default)]
 pub struct CcFacts {
-    pub battery: String,
-    /// The same apart, for big numbers: the percent, and the rest in words.
-    pub battery_parts: Option<(String, String)>,
+    /// The percent, and the rest in words under it.
+    pub battery: Option<(String, String)>,
     /// Each tile's state, by its place in `TILES`.
     pub tiles: Vec<(Option<bool>, String)>,
     /// The password typed so far, as it shows, and whether the network takes it.
@@ -224,7 +223,7 @@ impl Subline {
         self.screencast_tick();
     }
 
-    pub(super) fn cc_battery_parts(&self) -> Option<(String, String)> {
+    pub(super) fn cc_battery(&self) -> Option<(String, String)> {
         let b = self.providers.battery?;
         let percent = format!("{:.0}%", b.percent);
         let Some(times) = self.providers.power.upower else { return Some((percent, tr!("control-battery-word"))) };
@@ -238,21 +237,6 @@ impl Subline {
             _ => tr!("control-battery-word"),
         };
         Some((percent, rest))
-    }
-
-    pub(super) fn cc_battery_text(&self) -> String {
-        let Some(b) = self.providers.battery else { return String::new() };
-        let percent = format!("{:.0}", b.percent);
-        let Some(times) = self.providers.power.upower else { return tr!("control-battery", percent = percent) };
-        let charging = b.charge == Charge::Charging;
-        let seconds = if charging { times.to_full } else { times.to_empty };
-        match b.charge {
-            Charge::Full => tr!("control-battery-full", percent = percent),
-            _ if charging && seconds > 0 => tr!("control-battery-charging-until", percent = percent, time = duration_words(seconds)),
-            _ if charging => tr!("control-battery-charging", percent = percent),
-            _ if seconds > 0 => tr!("control-battery-left", percent = percent, time = duration_words(seconds)),
-            _ => format!("{percent}%"),
-        }
     }
 
     /// What the keyboard tile shows: whether the keyboard is up, and when it comes by itself.
@@ -269,7 +253,7 @@ impl Subline {
     pub fn cc_facts(&self) -> CcFacts {
         let field = self.field.as_ref().filter(|f| f.purpose == crate::field::Purpose::WifiPassword);
         let password_fits = field.is_some_and(|f| self.cc_asked().is_some_and(|n| subline_services::wifi::password_fits(n.security, &f.text)));
-        CcFacts { battery: self.cc_battery_text(), battery_parts: self.cc_battery_parts(), tiles: TILES.iter().map(|row| (row.state)(self)).collect::<Vec<_>>(), password: field.map(crate::field::Field::shown), password_fits }
+        CcFacts { battery: self.cc_battery(), tiles: TILES.iter().map(|row| (row.state)(self)).collect::<Vec<_>>(), password: field.map(crate::field::Field::shown), password_fits }
     }
 
     /// A long press on display `output`'s control center held long enough: a power item does

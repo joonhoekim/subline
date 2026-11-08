@@ -93,6 +93,16 @@ pub(super) fn two_lines_h(ts: f64, least: i32) -> i32 {
     least.max(line_h(FONT, ts) + line_h(FONT_SMALL, ts) + 18)
 }
 
+/// The header: as high as a button, or as the battery's two lines (its percent in the look's
+/// numerals, or in text) at the text scale.
+pub(super) fn header_h(ts: f64) -> i32 {
+    let first = match crate::parts::figured() {
+        true => crate::parts::numeral_size("0%", NUMERAL_PITCH).h,
+        false => line_h(FONT, ts),
+    };
+    HEADER_H.max(first + 2 + line_h(FONT_SMALL, ts))
+}
+
 /// Where the two lines' middles go in a box `h` high from `top`.
 pub(super) fn two_lines_at(top: i32, h: i32, ts: f64) -> (i32, i32) {
     let (a, b) = (line_h(FONT, ts), line_h(FONT_SMALL, ts));
@@ -269,7 +279,8 @@ pub(super) struct Body {
 
 pub(super) struct CcLayout {
     pub(super) size: Size<i32, Logical>,
-    pub(super) header: Point<i32, Logical>,
+    /// Left of the buttons, where the battery goes.
+    pub(super) header: Rectangle<i32, Logical>,
     pub(super) header_hits: Vec<(Rectangle<i32, Logical>, Hit)>,
     /// What the bodies are cut to.
     pub(super) clip: Rectangle<i32, Logical>,
@@ -304,13 +315,15 @@ impl crate::panel::Panel {
         let (x, inner) = (loc.x + PAD, width - 2 * PAD);
         let mut header_hits = Vec::new();
         let y = loc.y + PAD;
-        let header = Point::from((x, y + HEADER_H / 2));
+        let ts = cx.settings.number("appearance.text_scale");
+        let head_h = header_h(ts);
         for (i, row) in BUTTONS.iter().filter(|r| r.button.shown(cx.settings)).enumerate() {
             let bx = loc.x + width - PAD - BUTTON - i as i32 * (BUTTON + GAP);
-            header_hits.push((Rectangle::new((bx, y).into(), (BUTTON, BUTTON).into()), Hit::Button(row.button)));
+            header_hits.push((Rectangle::new((bx, y + (head_h - BUTTON) / 2).into(), (BUTTON, BUTTON).into()), Hit::Button(row.button)));
         }
-        let top = y + HEADER_H + GAP;
-        let ts = cx.settings.number("appearance.text_scale");
+        let buttons = header_hits.iter().map(|(r, _)| r.loc.x).min().unwrap_or(loc.x + width - PAD + GAP);
+        let header = Rectangle::new((x, y).into(), ((buttons - GAP - x).max(0), head_h).into());
+        let top = y + head_h + GAP;
         let depth = if self.cc.detail.is_some() { self.cc.depth.value(frame).clamp(0.0, 1.0) } else { 0.0 };
         let scrolled = |i: usize| self.cc.scroll[i].value(frame).round() as i32;
         let dx = |d: f64| (d * width as f64).round() as i32;
@@ -402,14 +415,17 @@ impl crate::panel::Panel {
         let providers = &*kit.providers;
         let layout = self.cc_layout(cx, providers, panel.loc, panel.size.w);
         let mut header = Canvas::default();
-        match facts.battery_parts.as_ref().filter(|_| crate::parts::figured()) {
-            Some((percent, rest)) => {
-                let size = crate::parts::numeral_size(percent, NUMERAL_PITCH);
-                header.numerals.push((percent.clone(), NUMERAL_PITCH, layout.header - Point::from((0, size.h / 2)), pal().lit));
-                let room = layout.header_hits.iter().map(|(r, _)| r.loc.x).min().unwrap_or(panel.loc.x + panel.size.w) - layout.header.x - size.w - 2 * GAP;
-                header.text(draw.paint.fit(rest, FONT_SMALL, room), FONT_SMALL, layout.header + Point::from((size.w + GAP, 0)), pal().muted);
+        if let Some((percent, rest)) = &facts.battery {
+            let (r, ts) = (layout.header, cx.settings.number("appearance.text_scale"));
+            let figured = crate::parts::figured();
+            let first = if figured { crate::parts::numeral_size(percent, NUMERAL_PITCH).h } else { line_h(FONT, ts) };
+            let small = line_h(FONT_SMALL, ts);
+            let top = r.loc.y + (r.size.h - first - 2 - small) / 2;
+            match figured {
+                true => header.numerals.push((percent.clone(), NUMERAL_PITCH, Point::from((r.loc.x, top)), pal().lit)),
+                false => header.text(draw.paint.fit(percent, FONT, r.size.w), FONT, Point::from((r.loc.x, top + first / 2)), pal().white),
             }
-            None => header.text(facts.battery.clone(), FONT, layout.header, pal().white),
+            header.text(draw.paint.fit(rest, FONT_SMALL, r.size.w), FONT_SMALL, Point::from((r.loc.x, top + first + 2 + small / 2)), pal().muted);
         }
         let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
         for (rect, hit) in &layout.header_hits {

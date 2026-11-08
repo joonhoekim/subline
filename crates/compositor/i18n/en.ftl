@@ -1,10 +1,5 @@
 ## The control center
 
-control-battery = Battery { $percent }%
-control-battery-full = { $percent }% · Charged
-control-battery-charging = { $percent }% · Charging
-control-battery-charging-until = { $percent }% · full in { $time }
-control-battery-left = { $percent }% · { $time } left
 control-battery-word = Battery
 control-battery-full-word = Fully charged
 control-battery-charging-word = Charging

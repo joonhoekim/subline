@@ -1,10 +1,5 @@
 ## 제어 센터
 
-control-battery = 배터리 { $percent }%
-control-battery-full = { $percent }% · 충전 완료
-control-battery-charging = { $percent }% · 충전 중
-control-battery-charging-until = { $percent }% · 충전 중 · { $time } 후 완료
-control-battery-left = { $percent }% · { $time } 남음
 control-battery-word = 배터리
 control-battery-full-word = 충전 완료
 control-battery-charging-word = 충전 중
