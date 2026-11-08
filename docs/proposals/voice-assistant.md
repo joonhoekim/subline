@@ -60,6 +60,23 @@ focus-column-left/right, close-window ...), workspace <n>, key <키>, screen on|
 - GUI의 모양(떠 있는 버튼, 가장자리 제스처, 독의 칸).
 - 답을 끝까지 듣기 전에 말하기 시작할지(stream-json으로 문장마다 TTS).
 
-## 찾아본 것
+## 찾아본 것 (2026-11-08)
 
-(채울 것)
+결론: 통째로 포크할 것은 없다. Linux, 터치 GUI, Claude Code를 함께 갖춘 것이 없고, 있는 것은 macOS 전용이거나 받아쓰기(커서에 글 넣기)만 한다. 부품은 가져다 쓴다.
+
+| 이름 | 무엇 | 쓸 곳 |
+|---|---|---|
+| [sherpa-onnx](https://k2-fsa.github.io/sherpa) | 오프라인 STT·VAD 엔진. Rust 크레이트([docs.rs](https://docs.rs/sherpa-onnx))와 aarch64 빌드가 있다. 한국어 모델: SenseVoice(zh·en·ja·ko·yue, int8, 2025-09-09), 스트리밍 Zipformer 한국어(2024-06-16), 비스트리밍 Zipformer 한국어(2024-06-24) | **STT 첫 후보.** `crates/voice` 옆에 Rust로 붙는다 |
+| Whisper(whisper.cpp, [Qualcomm AI Hub Whisper-Small](https://huggingface.co/qualcomm/Whisper-Small)) | 한국어 정확도는 Whisper-Large-V3가 SenseVoice-Small보다 낫다(CommonVoice CER 5.59 % 대 8.28 %, [비교](https://whispernotes.app/en/blog/sensevoice-fastest-cjk-transcription)). AI Hub에 QNN 컨텍스트가 있지만 다른 SoC용이라 v81용은 직접 변환해야 한다(TTS 때 한 길) | 정확도가 모자라면. NPU판은 나중에 |
+| [VoiceMode](https://github.com/mbailey/voicemode) (MIT) | Claude Code에 붙는 MCP 서버. Claude Code가 듣기·말하기 도구를 부른다. whisper.cpp와 Kokoro로 오프라인도 된다. Linux와 NixOS 지원 | 거꾸로 된 모양(대화를 Claude Code 세션이 쥔다)의 참고. TTS·STT를 OpenAI 호환 API로 내놓으면 그대로 붙일 수도 있다 |
+| [Voxtype](https://www.sourcepulse.org/projects/23318193) (MIT), [hyprwhspr](https://github.com/twidi/hyprwhspr) | Wayland의 누르는 동안 듣기 받아쓰기(whisper.cpp, Parakeet) | 녹음·누름 처리의 참고 |
+| [OpenWhispr](https://github.com/lcretan/OpenWhisper.openwhispr) | 받아쓰기와 LLM(OpenAI·Anthropic) 데스크톱 앱 | 참고만. GNOME Wayland에서는 놓는 신호가 없어 한 번 눌러 켜고 끈다 |
+| [Claude Whisper](https://pypi.org/project/claude-whisper/), Clui CC | Agent SDK 위의 누르는 동안 듣기, 떠 있는 창 | macOS(MLX) 전용. 모양만 참고 |
+| [Pipecat](https://pypi.org/project/pipecat-ai/0.0.33) | 음성 에이전트 틀(VAD, 턴 나누기, 스트리밍) | 끊고 끼어들기가 필요해질 때. 지금은 크다 |
+
+Claude Code 쪽은 `claude -p`로 충분하다(위에서 확인). 더 붙잡고 싶으면 Agent SDK(Python·TypeScript)가 같은 것을 라이브러리로 준다.
+
+제안하는 첫 판:
+1. STT는 sherpa-onnx SenseVoice(CPU)와 Silero VAD. `subline-stt`로 `crates/voice`에 둔다.
+2. GUI는 직접 만든다(layer-shell 떠 있는 버튼: 누르면 듣기, 놓으면 끝, 듣는 중·생각 중·말하는 중 표시).
+3. 그 프로그램이 `claude -p --resume`을 부르고, 답을 문장마다 `subline-tts`로 읽는다.
