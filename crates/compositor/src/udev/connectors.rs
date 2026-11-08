@@ -6,7 +6,8 @@ use std::time::Duration;
 use smithay::{
     backend::{
         allocator::{
-            Fourcc,
+            Fourcc, Modifier,
+            format::FormatSet,
             gbm::{GbmAllocator, GbmBufferFlags},
         },
         drm::{
@@ -202,25 +203,40 @@ fn connect(backend: &mut Udev, connector: &Connector, mode: control::Mode, head:
     tracing::info!(name = head.name, ?crtc, mode = ?mode.size(), refresh = mode.vrefresh(), "display");
 
     let output = make_output(head, target);
-
-    let drm_surface = backend.drm.create_surface(crtc, mode, &[connector.handle])?;
-    let allocator = GbmAllocator::new(backend.gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
-    let exporter = GbmFramebufferExporter::new(backend.gbm.clone(), NodeFilter::All);
-    let render_formats = backend.renderer.egl_context().dmabuf_render_formats().clone();
-    let feedback = crate::gpu::Feedback::for_surface(&backend.renderer, backend.drm.device_id(), &drm_surface);
-    let compositor = DrmCompositor::new(
-        &output,
-        drm_surface,
-        None,
-        allocator,
-        exporter,
-        [Fourcc::Argb8888, Fourcc::Xrgb8888],
-        render_formats,
-        backend.drm.cursor_size(),
-        Some(backend.gbm.clone()),
-    )?;
+    let (compositor, feedback) = compositor(backend, crtc, connector.handle, mode, &output)?;
     let color = crate::color::drm::Crtc::new(&backend.drm, crtc);
     Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color, feedback })
+}
+
+/// A compositor driving `crtc` in `mode`. The test is made with a buffer of the format and
+/// modifier gbm picks, and the modifier can cost what the hardware has not got: i915 gen9 has
+/// one display buffer for all its pipes, and a second 4K pipe beside a 4K panel leaves neither
+/// enough for a compressed tiled plane. Linear is tried before the mode counts as failed.
+fn compositor(backend: &mut Udev, crtc: crtc::Handle, connector: connector::Handle, mode: control::Mode, output: &Output) -> Result<(Compositor, Option<crate::gpu::Feedback>), Box<dyn std::error::Error>> {
+    let render_formats = backend.renderer.egl_context().dmabuf_render_formats().clone();
+    let linear: FormatSet = render_formats.iter().filter(|f| f.modifier == Modifier::Linear).copied().collect();
+    let mut tries = vec![render_formats];
+    if linear.iter().next().is_some() {
+        tries.push(linear);
+    }
+    let last = tries.len() - 1;
+    for (i, formats) in tries.into_iter().enumerate() {
+        let drm_surface = backend.drm.create_surface(crtc, mode, &[connector])?;
+        let feedback = crate::gpu::Feedback::for_surface(&backend.renderer, backend.drm.device_id(), &drm_surface);
+        let allocator = GbmAllocator::new(backend.gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+        let exporter = GbmFramebufferExporter::new(backend.gbm.clone(), NodeFilter::All);
+        match DrmCompositor::new(output, drm_surface, None, allocator, exporter, [Fourcc::Argb8888, Fourcc::Xrgb8888], formats, backend.drm.cursor_size(), Some(backend.gbm.clone())) {
+            Ok(compositor) => {
+                if i > 0 {
+                    tracing::warn!(name = output.name(), mode = ?mode.size(), "display drawn in linear buffers: the tiled ones do not fit");
+                }
+                return Ok((compositor, feedback));
+            }
+            Err(err) if i == last => return Err(err.into()),
+            Err(err) => tracing::info!(name = output.name(), mode = ?mode.size(), %err, "display: tiled buffers failed; linear next"),
+        }
+    }
+    unreachable!()
 }
 
 /// Turning displays on and off and changing modes, one connector at a time: the others,
@@ -247,14 +263,32 @@ impl Udev {
     }
 
     pub fn set_mode(&mut self, output: &Output, mode: Mode) -> Result<(), String> {
-        let backend = self;
         let name = output.name();
-        let drm_mode = backend.connectors.iter().find(|c| c.name == name).and_then(|c| c.modes.iter().copied().find(|m| Mode::from(*m) == mode)).ok_or("no such mode")?;
-        let surface = backend.surfaces.iter_mut().find(|s| s.output.name() == name).ok_or("not shown")?;
-        surface.compositor.use_mode(drm_mode).map_err(|e| e.to_string())?;
-        surface.output.change_current_state(Some(mode), None, None, None);
-        tracing::info!(name, mode = ?drm_mode.size(), refresh = drm_mode.vrefresh(), "display mode");
-        Ok(())
+        let drm_mode = self.connectors.iter().find(|c| c.name == name).and_then(|c| c.modes.iter().copied().find(|m| Mode::from(*m) == mode)).ok_or("no such mode")?;
+        let i = self.surfaces.iter().position(|s| s.output.name() == name).ok_or("not shown")?;
+        let old = self.surfaces[i].compositor.pending_mode();
+        if drm_mode == old {
+            return Ok(());
+        }
+        // `use_mode` tests with a linear dumb buffer, which can fit where the frames' buffers do
+        // not; a compositor made anew tests with those. Its plane is free once the old one is gone.
+        let Surface { connector, crtc, output: shown, compositor: before, turn, mut color, .. } = self.surfaces.remove(i);
+        drop(before);
+        color.forget();
+        let (result, made) = match compositor(self, crtc, connector, drm_mode, &shown) {
+            Ok(made) => (Ok(()), Some(made)),
+            Err(err) => (Err(err.to_string()), compositor(self, crtc, connector, old, &shown).ok()),
+        };
+        let Some((compositor, feedback)) = made else {
+            tracing::error!(name, "display lost: neither its new mode nor the one before came back");
+            return Err(format!("{}; the mode before failed too", result.err().unwrap_or_default()));
+        };
+        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback });
+        if result.is_ok() {
+            output.change_current_state(Some(mode), None, None, None);
+            tracing::info!(name, mode = ?drm_mode.size(), refresh = drm_mode.vrefresh(), "display mode");
+        }
+        result
     }
 }
 
