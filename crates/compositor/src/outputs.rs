@@ -378,6 +378,12 @@ impl State {
                 Err(err) => errors.push(format!("{}: {err}", head.name)),
             }
         }
+        // Those already shown get their modes before others come on: a mode the others' would
+        // squeeze (a panel going back to 4K) takes its display buffer first, and a monitor that
+        // then finds too little makes room rather than coming on and being pushed off. One whose
+        // compositor was remade has its CRTC dark until its first frame, which the kernel would
+        // count as room: the others come on once it has shown one.
+        let remade = self.outputs_modes(&targets, &mut lowered, &mut errors);
         // Those with a place first, so mirrors find what they show.
         for mirrors in [false, true] {
             let on: Vec<&(Head, Target)> = targets.iter().filter(|(h, t)| t.enabled && t.mirror.is_some() == mirrors && self.displays.named(&h.name).is_none()).collect();
@@ -385,6 +391,10 @@ impl State {
                 if let Some(k) = kept.iter().position(|o| o.name() == head.name) {
                     let output = kept.remove(k);
                     self.show(output, head, target);
+                    continue;
+                }
+                if remade {
+                    self.outputs_retry_soon(&head.name, target.mode);
                     continue;
                 }
                 tracing::info!(name = head.name, mode = ?target.mode, scale = target.scale, mirror = target.mirror, "display on");
@@ -405,23 +415,7 @@ impl State {
                 }
             }
         }
-        for (head, target) in targets.iter().filter(|(_, t)| t.enabled) {
-            let Some(output) = self.displays.named(&head.name) else { continue };
-            let old = output.current_mode();
-            if old == Some(target.mode) || head.builtin && lowered {
-                continue;
-            }
-            let mut result = self.backend.set_mode(&output, target.mode);
-            if result.is_err() && !head.builtin && self.outputs_make_room(&head.name) {
-                lowered = true;
-                result = Ok(());
-                self.outputs_retry_soon(&head.name, target.mode);
-            }
-            if let Err(err) = result {
-                tracing::warn!(name = head.name, mode = ?target.mode, ?old, %err, "mode failed; the one before stays");
-                errors.push(format!("{}: {}: {err}", head.name, spec(target.mode).text()));
-            }
-        }
+        self.outputs_modes(&targets, &mut lowered, &mut errors);
         for (head, _) in &targets {
             let shown = self.displays.named(&head.name).is_some();
             if let Some(h) = self.outputs.heads.iter_mut().find(|h| h.name == head.name) {
@@ -467,6 +461,31 @@ impl State {
             true => Ok(()),
             false => Err(errors.join("; ")),
         }
+    }
+
+    /// The displays shown take their targets' modes; a monitor short of room makes some. True if
+    /// any was given a new one.
+    fn outputs_modes(&mut self, targets: &[(Head, Target)], lowered: &mut bool, errors: &mut Vec<String>) -> bool {
+        let mut remade = false;
+        for (head, target) in targets.iter().filter(|(_, t)| t.enabled) {
+            let Some(output) = self.displays.named(&head.name) else { continue };
+            let old = output.current_mode();
+            if old == Some(target.mode) || head.builtin && *lowered {
+                continue;
+            }
+            let mut result = self.backend.set_mode(&output, target.mode);
+            remade |= result.is_ok();
+            if result.is_err() && !head.builtin && self.outputs_make_room(&head.name) {
+                *lowered = true;
+                result = Ok(());
+                self.outputs_retry_soon(&head.name, target.mode);
+            }
+            if let Err(err) = result {
+                tracing::warn!(name = head.name, mode = ?target.mode, ?old, %err, "mode failed; the one before stays");
+                errors.push(format!("{}: {}: {err}", head.name, spec(target.mode).text()));
+            }
+        }
+        remade
     }
 
     /// `head` on in `target`'s mode, or else its preferred one; what failed goes to `errors`.
