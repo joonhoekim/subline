@@ -356,6 +356,7 @@ impl State {
     fn outputs_apply(&mut self, targets: Vec<(Head, Target)>) -> Result<(), String> {
         let mut errors = Vec::new();
         let mut lowered = false;
+        let shown = self.displays.list.len() + self.displays.mirrors.len();
         // Off, or to be shown the other way (a place of its own or a mirror, of which display):
         // the picture goes first; the connector stays driven unless it goes off.
         let mut kept = Vec::new();
@@ -459,6 +460,9 @@ impl State {
         // Windows are told their display's scale anew.
         self.displays.several = true;
         self.relayout();
+        if self.displays.list.len() + self.displays.mirrors.len() < shown {
+            self.backend.retile();
+        }
         match errors.is_empty() {
             true => Ok(()),
             false => Err(errors.join("; ")),

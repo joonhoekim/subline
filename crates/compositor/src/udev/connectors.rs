@@ -122,6 +122,7 @@ pub fn scan(state: &mut State) {
         (gone, removed, added, updated)
     };
     let changed = !removed.is_empty() || !added.is_empty();
+    let fewer = !gone.is_empty();
     for output in gone {
         state.remove_output(&output, false);
     }
@@ -137,6 +138,9 @@ pub fn scan(state: &mut State) {
     }
     if changed && let Err(err) = state.outputs_plugged() {
         tracing::warn!(%err, "displays");
+    }
+    if fewer {
+        state.backend.retile();
     }
     // A USB-C display reports its first modes before its link is up; the full list comes later.
     if rescan {
@@ -293,6 +297,27 @@ impl Udev {
         }
         tracing::warn!(name = output.name(), err = ?last, "display: not in linear buffers either");
         false
+    }
+
+    /// Displays drawing in linear buffers go back to the tiled ones gbm picks, their CRTCs lit;
+    /// on trial, so one whose first frame fails is linear again. For when a display went away
+    /// and left the display buffer to them.
+    pub fn retile(&mut self) {
+        let gbm = self.gbm.clone();
+        let formats = self.renderer.egl_context().dmabuf_render_formats().clone();
+        for surface in self.surfaces.iter_mut().filter(|s| s.linear) {
+            let mode = Mode::from(surface.compositor.pending_mode());
+            for code in [Fourcc::Argb8888, Fourcc::Xrgb8888] {
+                let modifiers: Vec<Modifier> = formats.iter().filter(|f| f.code == code).map(|f| f.modifier).collect();
+                let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+                if surface.compositor.set_format(allocator, code, modifiers).is_ok() {
+                    surface.linear = false;
+                    surface.proving = Some(Proving { mode, before: Some(mode) });
+                    tracing::info!(name = surface.output.name(), "display drawn in tiled buffers again");
+                    break;
+                }
+            }
+        }
     }
 
     pub fn set_mode(&mut self, output: &Output, mode: Mode) -> Result<(), String> {
