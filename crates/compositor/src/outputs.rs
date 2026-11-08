@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use smithay::{
     output::{Mode, Output, Scale},
+    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Transform},
 };
 use subline_config::{
@@ -21,6 +22,9 @@ use crate::{
     state::{State, Subline},
     transform::{of_transform, rotation_of, rotation_transform, to_transform},
 };
+
+/// How long a panel that made room takes to show it, before the display it was made for tries again.
+const ROOM_SETTLES: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// A mode a display was given and has not yet shown a frame in, and the one it had before (none
 /// if it came on).
@@ -384,13 +388,11 @@ impl State {
                 }
                 tracing::info!(name = head.name, mode = ?target.mode, scale = target.scale, mirror = target.mirror, "display on");
                 let failed = errors.len();
-                let mut output = self.outputs_enable(head, target, &mut errors);
-                while output.is_none() && !head.builtin && self.outputs_make_room(&head.name) {
+                let output = self.outputs_enable(head, target, &mut errors);
+                if output.is_none() && !head.builtin && self.outputs_make_room(&head.name) {
                     lowered = true;
-                    output = self.outputs_enable(head, target, &mut Vec::new());
-                    if output.is_some() {
-                        errors.truncate(failed);
-                    }
+                    errors.truncate(failed);
+                    self.outputs_retry_soon(&head.name, target.mode);
                 }
                 match output {
                     Some(output) => {
@@ -409,9 +411,10 @@ impl State {
                 continue;
             }
             let mut result = self.backend.set_mode(&output, target.mode);
-            while result.is_err() && !head.builtin && self.outputs_make_room(&head.name) {
+            if result.is_err() && !head.builtin && self.outputs_make_room(&head.name) {
                 lowered = true;
-                result = self.backend.set_mode(&output, target.mode);
+                result = Ok(());
+                self.outputs_retry_soon(&head.name, target.mode);
             }
             if let Err(err) = result {
                 tracing::warn!(name = head.name, mode = ?target.mode, ?old, %err, "mode failed; the one before stays");
@@ -456,9 +459,6 @@ impl State {
         // Windows are told their display's scale anew.
         self.displays.several = true;
         self.relayout();
-        if lowered {
-            self.outputs_remember();
-        }
         match errors.is_empty() {
             true => Ok(()),
             false => Err(errors.join("; ")),
@@ -532,18 +532,28 @@ impl State {
                 self.relayout();
             }
         }
-        if head.builtin || !self.outputs_make_room(&name) {
-            return;
+        if !head.builtin && self.outputs_make_room(&name) {
+            self.outputs_retry_soon(&name, proving.mode);
         }
-        let mut targets = self.outputs_current();
-        if let Some((_, t)) = targets.iter_mut().find(|(h, _)| h.name == name) {
-            t.enabled = true;
-            t.mode = proving.mode;
-        }
-        match self.outputs_apply(targets) {
-            Ok(()) => self.outputs_remember(),
-            Err(err) => tracing::warn!(name, %err, "displays: not even with the panel stepped down"),
-        }
+    }
+
+    /// Display `name` tries `mode` again once the panel that made room for it has shown a frame
+    /// the new way: until then the kernel still counts the panel's old buffers, or none while
+    /// its CRTC is being remade, and either misjudges the room.
+    fn outputs_retry_soon(&mut self, name: &str, mode: Mode) {
+        let name = name.to_owned();
+        let _ = self.loop_handle.insert_source(Timer::from_duration(ROOM_SETTLES), move |_, _, state| {
+            let mut targets = state.outputs_current();
+            if let Some((_, t)) = targets.iter_mut().find(|(h, _)| h.name == name) {
+                t.enabled = true;
+                t.mode = mode;
+            }
+            match state.outputs_apply(targets) {
+                Ok(()) => state.outputs_remember(),
+                Err(err) => tracing::warn!(name, %err, "displays: not even with the room made"),
+            }
+            TimeoutAction::Drop
+        });
     }
 
     /// Changes asked for (IPC, wlr-output-management), applied together and then remembered for

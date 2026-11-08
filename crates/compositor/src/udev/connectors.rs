@@ -272,29 +272,27 @@ impl Udev {
         self.stages.shader.forget(&surface.output);
     }
 
-    /// A display is made again in linear buffers in the mode it has (its first frame failed in
-    /// tiled ones, still on trial then, or another display wants its share of the display
-    /// buffer); false if it already was linear or cannot be.
+    /// A display draws in linear buffers from its next frame, its CRTC left lit (its first frame
+    /// failed in tiled ones, on trial again then, or another display wants its share of the
+    /// display buffer); false if it already was linear or cannot be.
     pub fn redo_linear(&mut self, output: &Output, proving: Option<Proving>) -> bool {
-        let Some(i) = self.surfaces.iter().position(|s| &s.output == output && !s.linear) else { return false };
-        let mode = self.surfaces[i].compositor.pending_mode();
-        let Surface { connector, crtc, output: shown, compositor: before, turn, mut color, .. } = self.surfaces.remove(i);
-        drop(before);
-        color.forget();
-        let (made, linear) = match compositor(self, crtc, connector, mode, &shown, true) {
-            Ok(made) => (Ok(made), true),
-            Err(err) => {
-                tracing::warn!(name = shown.name(), %err, "display: linear buffers failed too");
-                (compositor(self, crtc, connector, mode, &shown, false), false)
+        let gbm = self.gbm.clone();
+        let Some(surface) = self.surfaces.iter_mut().find(|s| &s.output == output && !s.linear) else { return false };
+        let mut last = None;
+        for code in [Fourcc::Argb8888, Fourcc::Xrgb8888] {
+            let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+            match surface.compositor.set_format(allocator, code, [Modifier::Linear]) {
+                Ok(()) => {
+                    surface.linear = true;
+                    surface.proving = proving;
+                    tracing::warn!(name = output.name(), "display drawn in linear buffers from now");
+                    return true;
+                }
+                Err(err) => last = Some(err),
             }
-        };
-        let Ok((compositor, feedback, _)) = made else {
-            tracing::error!(name = shown.name(), "display lost: its mode came back in no buffers");
-            return false;
-        };
-        tracing::info!(name = shown.name(), linear, "display: made again after its first frame failed");
-        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving: proving.filter(|_| linear), linear });
-        linear
+        }
+        tracing::warn!(name = output.name(), err = ?last, "display: not in linear buffers either");
+        false
     }
 
     pub fn set_mode(&mut self, output: &Output, mode: Mode) -> Result<(), String> {
