@@ -148,8 +148,8 @@ impl Backend {
         }
     }
 
-    /// A display whose first frame failed is made again in linear buffers, if it can be.
-    pub fn redo_linear(&mut self, output: &Output, proving: crate::outputs::Proving) -> bool {
+    /// A display made again in linear buffers in the mode it has, if it can be.
+    pub fn redo_linear(&mut self, output: &Output, proving: Option<crate::outputs::Proving>) -> bool {
         match self {
             Self::Udev(udev) => udev.redo_linear(output, proving),
             _ => false,

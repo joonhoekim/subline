@@ -272,9 +272,10 @@ impl Udev {
         self.stages.shader.forget(&surface.output);
     }
 
-    /// A display whose first frame failed in tiled buffers is made again in linear ones, still
-    /// on trial; false if it already was linear or cannot be.
-    pub fn redo_linear(&mut self, output: &Output, proving: Proving) -> bool {
+    /// A display is made again in linear buffers in the mode it has (its first frame failed in
+    /// tiled ones, still on trial then, or another display wants its share of the display
+    /// buffer); false if it already was linear or cannot be.
+    pub fn redo_linear(&mut self, output: &Output, proving: Option<Proving>) -> bool {
         let Some(i) = self.surfaces.iter().position(|s| &s.output == output && !s.linear) else { return false };
         let mode = self.surfaces[i].compositor.pending_mode();
         let Surface { connector, crtc, output: shown, compositor: before, turn, mut color, .. } = self.surfaces.remove(i);
@@ -292,7 +293,7 @@ impl Udev {
             return false;
         };
         tracing::info!(name = shown.name(), linear, "display: made again after its first frame failed");
-        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving: linear.then_some(proving), linear });
+        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving: proving.filter(|_| linear), linear });
         linear
     }
 

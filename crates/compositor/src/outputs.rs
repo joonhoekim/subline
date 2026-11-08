@@ -480,12 +480,17 @@ impl State {
         self.backend.enable(head, &Target { mode: preferred, ..target.clone() }).ok()
     }
 
-    /// The built-in panel steps down to its next smaller mode, so that the display hardware has
-    /// room for display `for_name` (i915 gen9 parts one display buffer out by the pipes' widths,
-    /// and a 4K panel beside a 4K monitor leaves the panel too little). False if it cannot.
+    /// The built-in panel gives up display hardware for display `for_name`: first it draws in
+    /// linear buffers, then it steps down to its next smaller mode. i915 gen9 parts one display
+    /// buffer out by the pipes' widths, and beside a 4K monitor a 4K panel's compressed tiled
+    /// plane is left too little, a linear one not. False if it has nothing more to give.
     fn outputs_make_room(&mut self, for_name: &str) -> bool {
         let Some(panel) = self.outputs.heads.iter().find(|h| h.builtin && h.name != for_name).cloned() else { return false };
         let Some(output) = self.displays.named(&panel.name) else { return false };
+        if self.backend.redo_linear(&output, None) {
+            tracing::warn!(panel = panel.name, display = for_name, "displays: the panel draws in linear buffers to make room");
+            return true;
+        }
         let Some(now) = output.current_mode() else { return false };
         let area = |m: &Mode| m.size.w as i64 * m.size.h as i64;
         let Some(smaller) = panel.modes.iter().filter(|m| area(m) < area(&now)).max_by_key(|m| (area(m), m.refresh)).copied() else { return false };
@@ -506,7 +511,7 @@ impl State {
     pub fn outputs_unfit(&mut self, output: &Output, proving: Proving) {
         let name = output.name();
         let Some(head) = self.head(&name).cloned() else { return };
-        if self.backend.redo_linear(output, proving) {
+        if self.backend.redo_linear(output, Some(proving)) {
             return;
         }
         tracing::warn!(name, mode = ?proving.mode, before = ?proving.before, "display: its first frame failed; the mode does not fit");
