@@ -84,7 +84,6 @@ mod imp {
         inputs: Vec<Tensor>,
         outputs: Vec<Tensor>,
         sys_ctx: sys::QnnSystemContext_Handle_t,
-        _blob: Vec<u8>,
     }
 
     struct Tensor {
@@ -248,7 +247,7 @@ mod imp {
             call!(b.core, contextCreateFromBinary(b.backend, b.device, ptr::null_mut(), blob.as_mut_ptr().cast(), blob.len() as u64, &mut context_h, ptr::null_mut()));
             let mut graph = ptr::null_mut();
             call!(b.core, graphRetrieve(context_h, name.as_ptr(), &mut graph));
-            Ok(Graph { backend: b.clone(), context: context_h, graph, inputs: ins, outputs: outs, sys_ctx, _blob: blob })
+            Ok(Graph { backend: b.clone(), context: context_h, graph, inputs: ins, outputs: outs, sys_ctx })
         }
     }
 
