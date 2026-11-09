@@ -414,18 +414,20 @@ fn the_margin_is_a_setting_and_the_edges_come_first() {
     assert_eq!((gaps(&c, &s), s.rect), ((0, 0), s.rest), "right against the edges");
     assert_eq!(c.screenshot().pixel((1519, 951)), BLUE.1, "to the last pixel");
 
-    let downs = p.touch.downs.load(Ordering::Relaxed);
+    let (downs, cancels) = (p.touch.downs.load(Ordering::Relaxed), p.touch.cancels.load(Ordering::Relaxed));
     c.tap(c.at_px(middle(s.rect)));
     p.caught_up();
     assert_eq!(p.touch.downs.load(Ordering::Relaxed), downs + 1, "a finger on it is its");
-    // From the screen's last row, over it: the bottom edge's, all the way home.
+    // From the screen's last row, over it: it lands on the window, and going up is taken back
+    // for the bottom edge, all the way home.
     let x = middle(s.rect).0;
     let up: Vec<_> = (0..=20).map(|i| (i * 16_000, c.at_px((x, 951.0 - 30.0 * i as f64)).0, c.at_px((x, 951.0 - 30.0 * i as f64)).1)).collect();
     c.replay_finger(&up);
     c.wait_still();
     assert_eq!(c.state().view, subline_ipc::View::Home, "the edge gesture had it");
     p.caught_up();
-    assert_eq!(p.touch.downs.load(Ordering::Relaxed), downs + 1, "it never saw that finger");
+    assert_eq!(p.touch.downs.load(Ordering::Relaxed), downs + 2, "the landing was its");
+    assert_eq!(p.touch.cancels.load(Ordering::Relaxed), cancels + 1, "then taken back");
     assert!(!c.state().pip[0].moving);
     c.send(Request::Workspace(c.active_cell() + 1));
     c.wait_still();
@@ -437,7 +439,7 @@ fn the_margin_is_a_setting_and_the_edges_come_first() {
     wait_for("the keyboard", || c.state().osk.then_some(()));
     c.wait_still();
     p.caught_up();
-    assert_eq!(p.touch.cancels.load(Ordering::Relaxed), 1, "it heard that finger cancelled");
+    assert_eq!(p.touch.cancels.load(Ordering::Relaxed), cancels + 2, "it heard that finger cancelled");
     let now = c.state().pip[0].rect;
     assert!(now[0] == s.rect[0] && now[1] < s.rect[1], "and made room for the keyboard: {:?} {:?}", s.rect, now);
 }
