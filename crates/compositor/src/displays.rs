@@ -788,6 +788,7 @@ impl Subline {
             return;
         }
         tracing::debug!(display = self.displays.list[i].output.name(), "focus display");
+        self.home_leave();
         self.switch_to(i);
         self.displays.keyboard = Some(self.displays.list[i].output.clone());
         self.osk_aim();

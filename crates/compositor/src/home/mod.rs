@@ -1009,6 +1009,22 @@ impl Subline {
         true
     }
 
+    /// The keyboard leaves this display, as focus leaves Spotlight: the search ends and home
+    /// called over windows goes. An empty cell's home is the cell: it stays, its cover back
+    /// down.
+    pub fn home_leave(&mut self) {
+        if self.modal().is_some() || self.desk().shell.view != View::Home {
+            return;
+        }
+        if !self.layout().active_is_empty() {
+            self.set_view(View::Ribbon);
+        } else if self.empty_content() == crate::empty::Content::Cover && !self.empty_shown() {
+            self.empty_raise(false, 0.0);
+        } else {
+            self.home_search_end();
+        }
+    }
+
     pub fn home_search_end(&mut self) {
         if self.modal().is_some() || self.home_search().is_none() {
             return;

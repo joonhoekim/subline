@@ -116,6 +116,40 @@ fn touch_stays_on_the_panel() {
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "the right half of the panel, not of both displays");
 }
 
+/// Home lets go of the keyboard as Spotlight does: a search typed on the monitor's home ends
+/// once a window elsewhere is clicked, and home called over windows goes away.
+#[test]
+fn home_lets_the_keyboard_go_to_another_display() {
+    let compositor = Compositor::start("1520x952,1280x720");
+    let a = open(&compositor, "test.a");
+    compositor.wait_still();
+    let pressed = |w: &TestWindow| w.text.keys.lock().unwrap().iter().filter(|k| k.1).count();
+    compositor.send(Request::Grid(2));
+    compositor.wait_still();
+    assert_eq!((displays(&compositor).1, compositor.state().view), (1, View::Home), "the monitor's empty grid is home");
+    compositor.key(30);
+    compositor.pointer_by(-5000.0, -5000.0);
+    compositor.pointer_by(760.0, 500.0);
+    compositor.click();
+    compositor.key(48);
+    wait_for("the key on a", || (pressed(&a) == 1).then_some(()));
+    compositor.send(Request::Grid(2));
+    assert_eq!(compositor.state().view, View::Home, "an empty cell's home stays");
+
+    let b = open(&compositor, "test.b");
+    compositor.wait_still();
+    compositor.action(Action::Home);
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Home, "home called over b");
+    compositor.click();
+    compositor.key(48);
+    wait_for("the key on a", || (pressed(&a) == 2).then_some(()));
+    assert_eq!(pressed(&b), 0);
+    compositor.send(Request::Grid(2));
+    compositor.wait_still();
+    assert_eq!((compositor.state().view, compositor.focused_app().as_deref()), (View::Ribbon, Some("test.b")), "home went once left");
+}
+
 /// A finger down on the panel keeps the panel at hand while the mouse presses on the monitor:
 /// its moves are still the panel's. Once it lifts, a press takes the keyboard along again.
 #[test]
