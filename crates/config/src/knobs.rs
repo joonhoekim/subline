@@ -713,6 +713,7 @@ pub static KNOBS: &[Knob] = &[
     number("focus.border_radius", || tr!("setting-focus-border-radius"), 10.0, 0.0, 24.0, Unit::Pixels, || tr!("setting-focus-border-radius-about")),
     flag("focus.dim", || tr!("setting-focus-dim"), false, || tr!("setting-focus-dim-about")),
     number("focus.dim_strength", || tr!("setting-focus-dim-strength"), 0.15, 0.05, 0.6, Unit::Fraction, || tr!("setting-focus-dim-strength-about")),
+    number("focus.away", || tr!("setting-focus-away"), 0.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-focus-away-about")),
     flag("pip.snap", || tr!("setting-pip-snap"), true, || tr!("setting-pip-snap-about")),
     number("pip.margin", || tr!("setting-pip-margin"), 5.0, 0.0, 40.0, Unit::Pixels, || tr!("setting-pip-margin-about")),
     number("pip.tab_mm", || tr!("setting-pip-tab-mm"), 4.0, 2.0, 15.0, Unit::Mm, || tr!("setting-pip-tab-mm-about")),

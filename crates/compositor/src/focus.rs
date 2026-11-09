@@ -65,15 +65,21 @@ pub struct Highlight {
 }
 
 impl Highlight {
-    /// Called with each layout: `visible` is how many windows the view shows once at rest.
-    pub fn update(&mut self, visible: usize, view: View, layout: &Layout<Window>, space: &Space<Window>, settings: &subline_config::Settings, omega: f64) {
+    /// Called with each layout: `visible` is how many windows the view shows once at rest;
+    /// `away`, the keyboard is on another display.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update(&mut self, visible: usize, away: bool, view: View, layout: &Layout<Window>, space: &Space<Window>, settings: &subline_config::Settings, omega: f64) {
         let now = Instant::now();
         let many = match view {
             View::Overview => layout.windows().nth(1).is_some(),
             _ => visible >= 2,
         };
         let wanted = settings.flag("focus.highlight") && (settings.flag("focus.border") || settings.flag("focus.dim"));
-        let shown = if wanted && many { 1.0 } else { 0.0 };
+        let shown = match (wanted && many, away) {
+            (false, _) => 0.0,
+            (true, false) => 1.0,
+            (true, true) => settings.number("focus.away"),
+        };
         let focus = layout.active_window().cloned();
         let windows: Vec<Window> = layout.windows().cloned().collect();
         if self.shown.target != shown {
@@ -202,13 +208,15 @@ impl Highlight {
 }
 
 impl Subline {
-    /// The display at hand's line follows a new layout.
+    /// The display at hand's line follows a new layout; faint or gone while the keyboard is on
+    /// another display.
     pub fn highlight_update(&mut self, visible: usize) {
         let omega = self.recognizer.config.spring_omega;
+        let away = self.displays.keyboard.as_ref().is_some_and(|k| self.current_output() != Some(k));
         let view = self.desk().shell.view;
         let grid = self.grid_at_hand();
         let Subline { displays, grids, space, settings, .. } = self;
-        displays.desk_mut().highlight.update(visible, view, grids.get(grid), space, settings, omega);
+        displays.desk_mut().highlight.update(visible, away, view, grids.get(grid), space, settings, omega);
     }
 }
 

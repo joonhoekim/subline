@@ -259,6 +259,14 @@ impl Subline {
         self.displays.desk()
     }
 
+    /// The shell of the display `pos` is on, else the one at hand: what the pointer is over.
+    pub fn desk_at(&self, pos: Point<f64, Logical>) -> &Desk {
+        match self.output_at(pos).and_then(|o| self.displays.index(&o)) {
+            Some(i) => &self.displays.list[i].desk,
+            None => self.desk(),
+        }
+    }
+
     pub fn desk_mut(&mut self) -> &mut Desk {
         self.displays.desk_mut()
     }

@@ -37,6 +37,7 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("focus.border_radius", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), || tr!("rule-no-border")),
     ("focus.dim", |s| !s.flag("focus.highlight"), no_highlight),
     ("focus.dim_strength", |s| !s.flag("focus.highlight") || !s.flag("focus.dim"), || tr!("rule-no-dim")),
+    ("focus.away", |s| !s.flag("focus.highlight"), no_highlight),
     ("touchpad.tap_drag", |s| !s.flag("touchpad.tap"), || tr!("rule-no-tap")),
     ("moves.map_ms", |s| !s.flag("moves.map"), || tr!("rule-no-map")),
     ("moves.duration_ms", |s| s.choice("moves.easing") == "spring", || tr!("rule-spring")),

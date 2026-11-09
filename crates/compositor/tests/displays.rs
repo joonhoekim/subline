@@ -116,8 +116,8 @@ fn touch_stays_on_the_panel() {
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "the right half of the panel, not of both displays");
 }
 
-/// A finger down on the panel keeps the panel at hand while the mouse goes to the monitor: its
-/// moves are still the panel's. Once it lifts, the pointer takes the keyboard along again.
+/// A finger down on the panel keeps the panel at hand while the mouse presses on the monitor:
+/// its moves are still the panel's. Once it lifts, a press takes the keyboard along again.
 #[test]
 fn a_finger_keeps_its_display_while_the_mouse_moves_away() {
     let compositor = Compositor::start("1520x952,1280x720");
@@ -125,13 +125,42 @@ fn a_finger_keeps_its_display_while_the_mouse_moves_away() {
     compositor.wait_still();
     compositor.replay_events(&[(0, 0, "down", (0.5, 0.5)), (16_000, 0, "motion", (0.5, 0.52))]);
     compositor.pointer_by(2000.0, 300.0);
+    compositor.click();
     assert_eq!(displays(&compositor).1, 0, "the panel stays at hand");
     compositor.replay_events(&[(300_000, 0, "motion", (0.5, 0.54)), (316_000, 0, "up", (0.0, 0.0))]);
     wait_for("the lift", || (a.touch.ups.load(Ordering::Relaxed) == 1).then_some(()));
     assert_eq!(displays(&compositor).1, 0);
-    compositor.pointer_by(-1000.0, 0.0);
-    compositor.pointer_by(1000.0, 0.0);
-    assert_eq!(displays(&compositor).1, 1, "the monitor, with the pointer");
+    compositor.click();
+    assert_eq!(displays(&compositor).1, 1, "the monitor, where the mouse pressed");
+}
+
+/// The keyboard stays with the window clicked while the pointer goes over another display,
+/// and only the display with the keyboard draws its focused window's line.
+#[test]
+fn the_pointer_crossing_a_display_leaves_the_keyboard() {
+    let compositor = Compositor::start("1520x952,1280x720");
+    let a = open(&compositor, "test.a");
+    let b = open(&compositor, "test.b");
+    compositor.wait_still();
+    compositor.action(Action::MoveWindowToDisplayRight);
+    compositor.wait_still();
+    compositor.pointer_by(-5000.0, -5000.0);
+    compositor.pointer_by(760.0, 500.0);
+    compositor.click();
+    assert_eq!((displays(&compositor).1, compositor.focused_app().as_deref()), (0, Some("test.a")));
+    compositor.pointer_by(1520.0, 0.0);
+    assert_eq!(compositor.outputs().pointer_output.as_deref(), Some("headless-2"));
+    compositor.pointer_by(0.0, 100.0);
+    assert_eq!((displays(&compositor).1, compositor.focused_app().as_deref()), (0, Some("test.a")), "hovering the monitor moves nothing");
+    let pressed = |w: &TestWindow| w.text.keys.lock().unwrap().iter().filter(|k| k.1).count();
+    compositor.key(30);
+    wait_for("the key on a", || (pressed(&a) == 1).then_some(()));
+    assert_eq!(pressed(&b), 0);
+    compositor.click();
+    assert_eq!((displays(&compositor).1, compositor.focused_app().as_deref()), (1, Some("test.b")), "a press takes it");
+    compositor.key(30);
+    wait_for("the key on b", || (pressed(&b) == 1).then_some(()));
+    assert_eq!(pressed(&a), 1);
 }
 
 #[test]
@@ -253,6 +282,7 @@ fn each_display_starts_with_a_grid_of_its_own() {
 fn a_grid_called_is_made_on_the_display_with_the_keyboard() {
     let compositor = Compositor::start("1520x952,1280x720");
     compositor.pointer_by(2000.0, 300.0);
+    compositor.click();
     compositor.send(Request::Grid(5));
     assert_eq!(displays(&compositor), (vec![0, 4], 1));
     assert_eq!(owners(&compositor), [(1, "headless"), (5, "headless-2")], "the monitor's empty grid 2 went once left");
@@ -329,6 +359,7 @@ fn an_unplugged_monitors_grids_wait_on_the_panel_and_go_back() {
     let compositor = Compositor::start("1520x952,1280x720");
     let _a = open(&compositor, "test.a");
     compositor.pointer_by(2000.0, 300.0);
+    compositor.click();
     let _b = open(&compositor, "test.b");
     compositor.send(Request::Grid(4));
     let _c = open(&compositor, "test.c");
@@ -397,9 +428,10 @@ fn a_click_on_a_monitors_strip_opens_the_panel_there() {
     compositor.wait_still();
     assert_eq!(displays(&compositor).1, 1);
     assert!(compositor.state().control_center, "the control center on the monitor");
-    compositor.pointer_by(-2000.0, 0.0);
+    compositor.send(Request::Grid(1));
+    assert_eq!(displays(&compositor).1, 0);
     assert!(!compositor.state().control_center, "not on the panel");
-    compositor.pointer_by(1000.0, 300.0);
+    compositor.pointer_by(-1000.0, 300.0);
     compositor.click();
     compositor.wait_still();
     assert!(!compositor.state().control_center, "a click outside puts it away");
@@ -429,6 +461,7 @@ fn a_tap_on_a_monitors_dock_takes_the_keyboard_to_the_window() {
 fn the_on_screen_keyboard_comes_up_only_on_a_touch_display() {
     let compositor = Compositor::start("1520x952,1280x720");
     compositor.pointer_by(2000.0, 300.0);
+    compositor.click();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
     compositor.wait_still();

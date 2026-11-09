@@ -103,14 +103,6 @@ impl Subline {
             self.pointer_as_touch(time.micros(), ButtonState::Pressed, pos);
         }
         let pointer = self.seat.get_pointer().unwrap();
-        let was = self.output_at(pointer.current_location());
-        if let Some(now) = self.output_at(pos)
-            && was.as_ref() != Some(&now)
-            && !self.shell_pointer
-            && !self.touching()
-        {
-            self.focus_output(&now);
-        }
         let under = match self.dnd_moved(crate::dnd::By::Pointer, pos) {
             Some(target) => target,
             None => self.pointer_under(pos),
@@ -235,11 +227,13 @@ impl Subline {
         self.pointer_axis(frame, delta);
     }
 
-    /// The wheel over a panel scrolls it; anywhere else it goes to the app under the pointer.
+    /// The wheel over a panel scrolls it, on whichever display; anywhere else it goes to the app
+    /// under the pointer.
     pub fn pointer_axis(&mut self, frame: AxisFrame, delta: Point<f64, Logical>) {
         let pointer = self.seat.get_pointer().unwrap();
         let at = pointer.current_location();
-        if self.modal().is_none() && self.panel_scroll(at, delta) {
+        let over = self.output_at(at).filter(|_| self.modal().is_none());
+        if over.is_some_and(|o| self.with_display(&o, |s| s.panel_scroll(at, delta)) == Some(true)) {
             return;
         }
         if pointer.current_focus() != self.pointer_under(at).map(|(s, _)| s) {

@@ -248,7 +248,7 @@ impl Subline {
             None
         } else if let Some(over) = self.layer_surface_under(pos, &[Layer::Overlay]) {
             Some(over)
-        } else if self.shell_covers(pos) {
+        } else if self.output_at(pos).and_then(|o| self.with_display(&o, |s| s.shell_covers(pos))).unwrap_or(true) {
             None
         } else {
             self.pointer_under(pos)
@@ -259,7 +259,8 @@ impl Subline {
         under
     }
 
-    /// The shell's own surfaces at `pos` on the display at hand, those over the windows.
+    /// The shell's own surfaces at `pos`, on the display at hand (the one `pos` is on), those
+    /// over the windows.
     fn shell_covers(&mut self, pos: Point<f64, Logical>) -> bool {
         let Some(here) = self.here_at_hand() else { return true };
         let view = here.viewport.to_f64();

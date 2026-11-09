@@ -460,7 +460,7 @@ impl Subline {
         match self.modal() {
             Some(crate::surfaces::ModalKind::Greeter) => None,
             Some(crate::surfaces::ModalKind::Lock) => self.lock_surface_under(pos),
-            None if self.desk().shell.view == subline_ipc::View::Ribbon => self.surface_under(pos),
+            None if self.desk_at(pos).shell.view == subline_ipc::View::Ribbon => self.surface_under(pos),
             None => self.layer_surface_under(pos, &[Layer::Overlay]).or_else(|| self.pip_surface_under(pos)).or_else(|| self.layer_surface_under(pos, self.layers_over(pos))),
         }
     }

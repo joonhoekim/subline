@@ -17,6 +17,7 @@ fn each_display_paces_the_windows_on_it() {
     let compositor = Compositor::start("1520x952,1280x720");
     let panel = open(&compositor, "test.panel");
     compositor.pointer_by(2000.0, 300.0);
+    compositor.click();
     let monitor = open(&compositor, "test.monitor");
     let slow = OutputChange { name: "headless-2".into(), mode: Some("1280x720@30".into()), ..Default::default() };
     compositor.send(Request::OutputSet(vec![slow]));

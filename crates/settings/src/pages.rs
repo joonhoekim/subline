@@ -374,7 +374,7 @@ pub static PAGES: &[Page] = &[
         groups: &[
             Group { title: || tr!("display-look"), keys: &["appearance.look", "appearance.dark", "appearance.accent", "appearance.accent_color", "appearance.sync_apps", "dock.backdrop"] },
             Group { title: || tr!("display-background"), keys: &["background.fit", "home.scrim", "home.label_shadow"] },
-            Group { title: || tr!("display-focus"), keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.border_width", "focus.border_radius", "focus.dim", "focus.dim_strength"] },
+            Group { title: || tr!("display-focus"), keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.border_width", "focus.border_radius", "focus.dim", "focus.dim_strength", "focus.away"] },
         ],
         build: display_page::page,
     },
