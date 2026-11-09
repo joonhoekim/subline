@@ -1172,6 +1172,9 @@ pub struct DisplayGrid {
     pub cell: usize,
     /// The keyboard is on it.
     pub focused: bool,
+    /// What its shell shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<View>,
     /// The grids its strip drew on the left, left to right.
     #[serde(default)]
     pub strip_grids: Vec<StripGrid>,

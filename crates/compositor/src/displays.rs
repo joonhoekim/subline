@@ -1090,6 +1090,7 @@ impl Subline {
                     grid,
                     cell: self.grids.get(grid).active_cell(),
                     focused: Some(i) == current,
+                    view: Some(self.displays.list[i].desk.shell.view),
                     strip_grids,
                     strip_more,
                     strip_monitor: self.displays.list[i].desk.strip.monitor.filter(|_| self.strip_reserve() > 0),

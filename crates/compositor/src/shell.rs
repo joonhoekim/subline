@@ -19,6 +19,10 @@ pub struct Shell {
     pub whole: bool,
     pub dock: bool,
     pub panel: Panel,
+    /// Whether the overview was open when the shell last changed, to see it open or close.
+    pub overview_was: bool,
+    /// What this display showed before another display's overview opened its own.
+    pub overview_from: Option<View>,
 }
 
 impl Default for Shell {
@@ -28,6 +32,8 @@ impl Default for Shell {
             whole: false,
             dock: false,
             panel: Panel::default(),
+            overview_was: false,
+            overview_from: None,
         }
     }
 }
@@ -134,6 +140,7 @@ impl Subline {
             self.whole_pan_reset();
             self.desk_mut().shell.whole = true;
         }
+        self.overview_together();
         self.follow_release();
         self.empty_settle();
         if self.desk().shell.view != View::Home {
@@ -159,6 +166,38 @@ impl Subline {
         } else {
             let target = self.camera_target();
             self.desk_mut().camera.aim(target, now, omega);
+        }
+    }
+
+    /// With `overview.all_displays`, the overview opening or closing on one display opens or
+    /// closes it on the others; each goes back to what it showed before.
+    fn overview_together(&mut self) {
+        let open = self.desk().shell.view == View::Overview;
+        if self.desk().shell.overview_was == open {
+            return;
+        }
+        self.desk_mut().shell.overview_was = open;
+        self.desk_mut().shell.overview_from = None;
+        if !self.settings.flag("overview.all_displays") {
+            return;
+        }
+        let here = self.current_index();
+        for i in (0..self.displays.list.len()).filter(|&i| Some(i) != here) {
+            self.with_display_at(i, |s| {
+                let shell = &mut s.desk_mut().shell;
+                let view = shell.view;
+                shell.overview_was = open;
+                if open && view != View::Overview {
+                    shell.overview_from = Some(view);
+                    s.set_view(View::Overview);
+                } else if !open && view == View::Overview {
+                    let back = shell.overview_from.take().unwrap_or(View::Ribbon);
+                    s.set_view(back);
+                    if back == View::Home {
+                        s.empty_raise_at_once();
+                    }
+                }
+            });
         }
     }
 

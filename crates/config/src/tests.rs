@@ -470,6 +470,7 @@ fn gestures_take_the_actions_marked_for_them() {
 #[test]
 fn the_overview_zoom_stays_in_its_range() {
     assert_eq!(Settings::default().number("overview.zoom"), 0.5);
+    assert!(Settings::default().flag("overview.all_displays"), "the overview opens on every display unless told not to");
     assert!(Settings::default().flag("overview.esc"), "Esc leaves the overview unless told not to");
     assert!(!Settings::default().flag("overview.list"), "the list is off unless asked for");
     assert!(Settings::default().flag("overview.labels"), "the labels show unless turned off");

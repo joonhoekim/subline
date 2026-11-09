@@ -418,6 +418,7 @@ pub static KNOBS: &[Knob] = &[
     },
     flag("overview.whole_follow", || tr!("setting-overview-whole-follow"), true, || tr!("setting-overview-whole-follow-about")),
     number("overview.gap", || tr!("setting-overview-gap"), 0.02, 0.0, 0.1, Unit::ShorterSide, || tr!("setting-overview-gap-about")),
+    flag("overview.all_displays", || tr!("setting-overview-all-displays"), true, || tr!("setting-overview-all-displays-about")),
     flag("overview.esc", || tr!("setting-overview-esc"), true, || tr!("setting-overview-esc-about")),
     flag("overview.list", || tr!("setting-overview-list"), false, || tr!("setting-overview-list-about")),
     flag("overview.labels", || tr!("setting-overview-labels"), true, || tr!("setting-overview-labels-about")),
