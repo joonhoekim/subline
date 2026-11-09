@@ -149,6 +149,8 @@ pub struct Session<W> {
     slots: Vec<Slot<W>>,
     /// Until when windows from the last session are awaited.
     pub until: Option<Instant>,
+    /// The session starts where the last one was: each grid on its cell, focus where it was.
+    pub last: bool,
     /// Each saved grid cell's shape, its focused tile and its number of windows, by grid and
     /// cell, when the grid is as it was saved.
     shapes: HashMap<(usize, usize), (Shape, usize, usize)>,
@@ -163,7 +165,7 @@ pub struct Session<W> {
 
 impl<W> Default for Session<W> {
     fn default() -> Self {
-        Self { enabled: false, ending: false, saved: Saved::default(), save_pending: false, slots: Vec::new(), until: None, shapes: HashMap::new(), later: Vec::new(), waiting: Vec::new() }
+        Self { enabled: false, ending: false, saved: Saved::default(), save_pending: false, slots: Vec::new(), until: None, last: false, shapes: HashMap::new(), later: Vec::new(), waiting: Vec::new() }
     }
 }
 

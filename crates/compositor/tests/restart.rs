@@ -28,7 +28,7 @@ impl Instance {
         install(&bin);
         let log = fs::File::create(dir.join("log.txt")).unwrap();
         let child = Command::new(&bin)
-            .args(["--headless=952x1520", "--session"])
+            .args(["--headless=952x1520,1280x720", "--session"])
             .envs(common::isolated(dir))
             .env("XDG_DATA_HOME", dir)
             .env_remove("WAYLAND_DISPLAY")
@@ -138,6 +138,13 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
         sl.fds()
     };
 
+    // Away from the default (middle) cells: the panel's top left, the monitor's bottom right.
+    sl.try_send(&Request::Action(subline_ipc::Action::FocusDisplayRight));
+    sl.try_send(&Request::Workspace(9));
+    sl.try_send(&Request::Action(subline_ipc::Action::FocusDisplayLeft));
+    sl.try_send(&Request::Workspace(1));
+    let cells = |sl: &Instance| sl.state().displays.iter().map(|d| d.cell).collect::<Vec<_>>();
+    assert_eq!(cells(&sl), [0, 8]);
     let mut windows = Vec::new();
     for (n, app) in ["test.a", "test.b"].into_iter().enumerate() {
         windows.push(TestWindow::open(&sl.wayland, app, 0xff303030));
@@ -166,6 +173,7 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
         wait_for("drawn again", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     }
     wait_for("the arrangement back", || (sl.apps() == before).then_some(()));
+    assert_eq!(cells(&sl), [0, 8], "each display on the cell it was on, whatever workspaces.start says");
     drop(windows);
 
     // Again: the new image restarts as the first did.

@@ -59,7 +59,9 @@ impl Subline {
             self.grids.push(self.blank_layout(self.grids.len()));
         }
         let main = self.main_output().map(crate::displays::display_key);
-        let last = self.settings.choice("workspaces.start") == "last";
+        // An in-place restart is no new login: it comes back where it was.
+        let last = self.settings.choice("workspaces.start") == "last" || crate::restart::restarted().is_some();
+        self.session.last = last;
         let commands = self.session.start(&saved, &mut self.grids, main, last, restore, command_for);
         self.session_displays(&saved.displays, last);
         self.session.keep_shapes(&saved, &self.grids);
@@ -110,7 +112,7 @@ impl Subline {
             return;
         }
         let Some(app_id) = crate::state::window_app_id(window) else { return };
-        let stay = self.settings.choice("workspaces.start") == "default";
+        let stay = !self.session.last;
         if self.session.wait_to_start(&app_id) {
             let wait = Duration::from_secs_f64(self.settings.number("session.reopen_wait"));
             let app_id = app_id.clone();
