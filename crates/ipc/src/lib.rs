@@ -676,6 +676,12 @@ pub enum Action {
     Tutorial,
     /// The focused tile fills its cell, or goes back into the split.
     MaximizeTile,
+    /// The keyboard to the display that way, to the window focused last on the grid it shows
+    /// (its cell's home if that has none).
+    FocusDisplayLeft,
+    FocusDisplayRight,
+    FocusDisplayUp,
+    FocusDisplayDown,
     /// The focused window to the grid on the display that way, into its current cell.
     MoveWindowToDisplayLeft,
     MoveWindowToDisplayRight,

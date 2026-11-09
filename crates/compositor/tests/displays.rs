@@ -150,6 +150,33 @@ fn home_lets_the_keyboard_go_to_another_display() {
     assert_eq!((compositor.state().view, compositor.focused_app().as_deref()), (View::Ribbon, Some("test.b")), "home went once left");
 }
 
+/// Mod+Ctrl+direction takes the keyboard to the display that way, to the window focused there
+/// last; Mod+Ctrl+Shift+direction takes the window along.
+#[test]
+fn the_keyboard_goes_to_the_display_that_way() {
+    let compositor = Compositor::start("1520x952,1280x720");
+    let _a = open(&compositor, "test.a");
+    let _b = open(&compositor, "test.b");
+    let _c = open(&compositor, "test.c");
+    compositor.wait_still();
+    const KEY_L: u32 = 38;
+    const KEY_J: u32 = 36;
+    const KEY_SHIFT: u32 = 42;
+    const KEY_CTRL: u32 = 29;
+    const KEY_SUPER: u32 = 125;
+    compositor.keys(&[KEY_SUPER, KEY_CTRL, KEY_SHIFT, KEY_L]);
+    compositor.wait_still();
+    assert_eq!((displays(&compositor).1, compositor.focused_app().as_deref()), (1, Some("test.c")), "c went to the monitor, the keyboard along");
+    compositor.keys(&[KEY_SUPER, KEY_CTRL, KEY_J]);
+    let on_panel = compositor.focused_app();
+    assert_eq!(displays(&compositor).1, 0);
+    assert!(matches!(on_panel.as_deref(), Some("test.a" | "test.b")), "the panel's window focused last: {on_panel:?}");
+    compositor.keys(&[KEY_SUPER, KEY_CTRL, KEY_L]);
+    assert_eq!((displays(&compositor).1, compositor.focused_app().as_deref()), (1, Some("test.c")), "back to c");
+    compositor.keys(&[KEY_SUPER, KEY_CTRL, KEY_L]);
+    assert_eq!(displays(&compositor).1, 1, "nothing further right");
+}
+
 /// A finger down on the panel keeps the panel at hand while the mouse presses on the monitor:
 /// its moves are still the panel's. Once it lifts, a press takes the keyboard along again.
 #[test]

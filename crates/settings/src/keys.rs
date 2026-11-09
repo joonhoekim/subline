@@ -659,7 +659,7 @@ mod tests {
 
     /// Every action the compositor takes. A new one fails to compile in `listed` until it is
     /// added there and here.
-    const EVERY: [subline_ipc::Action; 39] = {
+    const EVERY: [subline_ipc::Action; 43] = {
         use subline_ipc::Action::*;
         [
             FocusColumnLeft,
@@ -687,6 +687,10 @@ mod tests {
             PickColor,
             Tutorial,
             MaximizeTile,
+            FocusDisplayLeft,
+            FocusDisplayRight,
+            FocusDisplayUp,
+            FocusDisplayDown,
             MoveWindowToDisplayLeft,
             MoveWindowToDisplayRight,
             MoveWindowToDisplayUp,
@@ -709,7 +713,7 @@ mod tests {
         match action {
             FocusColumnLeft | FocusColumnRight | FocusWorkspaceUp | FocusWorkspaceDown | FocusDefaultWorkspace | CycleColumnWidth | WidenColumn | NarrowColumn
             | CloseWindow | ToggleDock | Home | Overview | OverviewWhole | ControlCenter | ToggleKeyboard | MoveColumnLeft | MoveColumnRight | MoveColumnToWorkspaceUp
-            | MoveColumnToWorkspaceDown | Notifications | Screenshot | MaximizeTile | MoveWindowToDisplayLeft | MoveWindowToDisplayRight
+            | MoveColumnToWorkspaceDown | Notifications | Screenshot | MaximizeTile | FocusDisplayLeft | FocusDisplayRight | FocusDisplayUp | FocusDisplayDown | MoveWindowToDisplayLeft | MoveWindowToDisplayRight
             | MoveWindowToDisplayUp | MoveWindowToDisplayDown | Terminal | ToggleFullscreen | Restart | CycleWindows | CycleWindowsBack | Lock | Suspend | PowerMenu | Clipboard | ToggleShaders | ScreenshotWindow | PickColor | Tutorial => EVERY.contains(&action),
         }
     }

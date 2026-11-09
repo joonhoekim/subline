@@ -17,7 +17,7 @@ pub(crate) const fn action(name: &'static str, label: fn() -> String, gesture: b
     Action { name, label, gesture }
 }
 
-pub(crate) const ACTION_LIST: [Action; 39] = [
+pub(crate) const ACTION_LIST: [Action; 43] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -27,6 +27,10 @@ pub(crate) const ACTION_LIST: [Action; 39] = [
     action("move-column-right", || tr!("action-move-column-right"), false),
     action("move-column-to-workspace-up", || tr!("action-move-column-to-workspace-up"), false),
     action("move-column-to-workspace-down", || tr!("action-move-column-to-workspace-down"), false),
+    action("focus-display-left", || tr!("action-focus-display-left"), true),
+    action("focus-display-right", || tr!("action-focus-display-right"), true),
+    action("focus-display-up", || tr!("action-focus-display-up"), true),
+    action("focus-display-down", || tr!("action-focus-display-down"), true),
     action("move-window-to-display-left", || tr!("action-move-window-to-display-left"), false),
     action("move-window-to-display-right", || tr!("action-move-window-to-display-right"), false),
     action("move-window-to-display-up", || tr!("action-move-window-to-display-up"), false),

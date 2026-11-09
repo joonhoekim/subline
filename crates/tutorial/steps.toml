@@ -180,6 +180,15 @@ ko = "첫 격자로 돌아와 보세요. 격자마다 번호 키가 하나씩 �
 en = "Come back to the first grid. Each grid has a number key of its own."
 
 [[chapter.step]]
+id = "display-focus"
+figure = "displays"
+action = "focus-display-right"
+with = ["focus-display-left"]
+read = true
+ko = "포커스는 모든 디스플레이에 하나예요. 마우스가 다른 디스플레이로 넘어가기만 해서는 옮겨 가지 않고, 누르거나 터치하거나 단축키로 옮겨요. 옆 디스플레이로 가면 그 디스플레이에서 마지막으로 포커스된 창으로 가요."
+en = "There is one focus across the displays. The pointer going over another display does not take it; a press, a touch or a shortcut does. Going to the display beside lands on the window focused there last."
+
+[[chapter.step]]
 id = "window-display"
 figure = "displays"
 action = "move-window-to-display-right"
@@ -321,6 +330,8 @@ focus-column-right = "the other way of focus-column-left"
 move-column-left = "a step further than moving focus; the overview's drag and the shortcuts page have it"
 move-column-right = "as move-column-left"
 move-column-to-workspace-up = "the other way of move-column-to-workspace-down"
+focus-display-up = "as left and right, which the grids chapter names; its words tell up and down"
+focus-display-down = "as focus-display-up"
 move-window-to-display-up = "as left and right, which the grids chapter names; its words tell up and down"
 move-window-to-display-down = "as move-window-to-display-up"
 toggle-fullscreen = "the apps' own fullscreen is the same"

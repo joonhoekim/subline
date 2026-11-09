@@ -47,7 +47,8 @@ pub struct Binding {
     key: Keysym,
 }
 
-/// The keymap the user's niri and Hyprland share: IJKL beside the arrows, Shift carries the window.
+/// The keymap the user's niri and Hyprland share: IJKL beside the arrows, Shift carries the
+/// window, Ctrl goes to the display that way.
 const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+J", "focus-column-left"),
     ("Mod+L", "focus-column-right"),
@@ -65,14 +66,22 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+Shift+Right", "move-column-right"),
     ("Mod+Shift+Up", "move-column-to-workspace-up"),
     ("Mod+Shift+Down", "move-column-to-workspace-down"),
-    ("Mod+Ctrl+J", "move-window-to-display-left"),
-    ("Mod+Ctrl+L", "move-window-to-display-right"),
-    ("Mod+Ctrl+I", "move-window-to-display-up"),
-    ("Mod+Ctrl+K", "move-window-to-display-down"),
-    ("Mod+Ctrl+Left", "move-window-to-display-left"),
-    ("Mod+Ctrl+Right", "move-window-to-display-right"),
-    ("Mod+Ctrl+Up", "move-window-to-display-up"),
-    ("Mod+Ctrl+Down", "move-window-to-display-down"),
+    ("Mod+Ctrl+J", "focus-display-left"),
+    ("Mod+Ctrl+L", "focus-display-right"),
+    ("Mod+Ctrl+I", "focus-display-up"),
+    ("Mod+Ctrl+K", "focus-display-down"),
+    ("Mod+Ctrl+Left", "focus-display-left"),
+    ("Mod+Ctrl+Right", "focus-display-right"),
+    ("Mod+Ctrl+Up", "focus-display-up"),
+    ("Mod+Ctrl+Down", "focus-display-down"),
+    ("Mod+Ctrl+Shift+J", "move-window-to-display-left"),
+    ("Mod+Ctrl+Shift+L", "move-window-to-display-right"),
+    ("Mod+Ctrl+Shift+I", "move-window-to-display-up"),
+    ("Mod+Ctrl+Shift+K", "move-window-to-display-down"),
+    ("Mod+Ctrl+Shift+Left", "move-window-to-display-left"),
+    ("Mod+Ctrl+Shift+Right", "move-window-to-display-right"),
+    ("Mod+Ctrl+Shift+Up", "move-window-to-display-up"),
+    ("Mod+Ctrl+Shift+Down", "move-window-to-display-down"),
     ("Mod+1", "grid:1"),
     ("Mod+Ctrl+1", "send-to-grid:1"),
     ("Mod+2", "grid:2"),
@@ -269,6 +278,18 @@ impl Subline {
             Action::CycleColumnWidth => self.layout_mut().cycle_share(),
             Action::WidenColumn => self.layout_mut().resize_active(1),
             Action::NarrowColumn => self.layout_mut().resize_active(-1),
+            Action::FocusDisplayLeft | Action::FocusDisplayRight | Action::FocusDisplayUp | Action::FocusDisplayDown => {
+                let (dx, dy) = match action {
+                    Action::FocusDisplayLeft => (-1, 0),
+                    Action::FocusDisplayRight => (1, 0),
+                    Action::FocusDisplayUp => (0, -1),
+                    _ => (0, 1),
+                };
+                if let Some(i) = self.display_towards(dx, dy) {
+                    self.focus_display(i);
+                }
+                false
+            }
             Action::MoveWindowToDisplayLeft | Action::MoveWindowToDisplayRight | Action::MoveWindowToDisplayUp | Action::MoveWindowToDisplayDown => {
                 let (dx, dy) = match action {
                     Action::MoveWindowToDisplayLeft => (-1, 0),
@@ -443,7 +464,8 @@ mod tests {
         assert_eq!(find(&b, s, mods(true, false, true), Keysym::J), Some(Bound::Action(Action::MoveColumnLeft)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::_3), Some(Bound::Grid(3)));
         assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, ..Default::default() }, Keysym::_3), Some(Bound::SendToGrid(3)));
-        assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, ..Default::default() }, Keysym::j), Some(Bound::Action(Action::MoveWindowToDisplayLeft)));
+        assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, ..Default::default() }, Keysym::j), Some(Bound::Action(Action::FocusDisplayLeft)));
+        assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, shift: true, ..Default::default() }, Keysym::J), Some(Bound::Action(Action::MoveWindowToDisplayLeft)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Return), Some(Bound::Spawn("foot".into())));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::o), None, "unbound by the user");
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::minus), Some(Bound::Action(Action::NarrowColumn)));
