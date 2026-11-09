@@ -6,7 +6,17 @@
 use crate::{htp, text};
 use serde_json::Value;
 use ort::{session::Session, value::TensorRef};
-use std::{collections::HashMap, error::Error, fs, path::{Path, PathBuf}, time::Instant};
+use std::{
+    collections::HashMap,
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
 use tract_onnx::prelude::*;
 
 pub const TEXT_LEN: usize = 256;
@@ -35,11 +45,12 @@ pub struct Supertonic {
     chunk: usize,
     indexer: Vec<i64>,
     engine: Engine,
+    stop: Option<Arc<AtomicBool>>,
     pub timing: Timing,
 }
 
 enum Engine {
-    Htp { dp: InferenceModel, te: InferenceModel, htp: htp::Htp, graphs: HashMap<(&'static str, usize), htp::Graph> },
+    Htp { dp: TextModel, te: TextModel, htp: htp::Htp, graphs: HashMap<(&'static str, usize), htp::Graph> },
     Cpu { dp: Session, te: Session, ve: Session, voc: Session },
 }
 
@@ -78,6 +89,62 @@ impl Rng {
     }
 }
 
+fn stopped(flag: &Option<Arc<AtomicBool>>) -> Res<()> {
+    match flag {
+        Some(f) if f.load(Ordering::Relaxed) => Err("stopped".into()),
+        _ => Ok(()),
+    }
+}
+
+/// A text model (ids, style, mask) for tract with optimized plans kept for the last
+/// [`PLANS`] text lengths (a repeated line, an announcement). Optimizing costs 0.2–0.6 s and a
+/// plan holds about 15 MB; the models do not analyse with a symbolic length, and padding the
+/// text changes the result.
+struct TextModel {
+    model: InferenceModel,
+    plans: Vec<((usize, Vec<usize>), Arc<TypedRunnableModel>)>,
+}
+
+const PLANS: usize = 4;
+
+impl TextModel {
+    fn new(model: InferenceModel) -> Self {
+        TextModel { model, plans: Vec::new() }
+    }
+
+    fn plan(&mut self, t: usize, style: &[usize]) -> Res<Arc<TypedRunnableModel>> {
+        let key = (t, style.to_vec());
+        if let Some(i) = self.plans.iter().position(|(k, _)| *k == key) {
+            let hit = self.plans.remove(i);
+            self.plans.push(hit);
+        } else {
+            let plan = self
+                .model
+                .clone()
+                .with_input_fact(0, i64::fact([1, t]).into())?
+                .with_input_fact(1, f32::fact(style).into())?
+                .with_input_fact(2, f32::fact([1, 1, t]).into())?
+                .into_optimized()?
+                .into_runnable()?;
+            if self.plans.len() == PLANS {
+                self.plans.remove(0);
+            }
+            self.plans.push((key, plan));
+        }
+        Ok(self.plans.last().unwrap().1.clone())
+    }
+
+    fn run(&mut self, ids: &[i64], style: (&[f32], &[usize]), mask: &[f32]) -> Res<Vec<f32>> {
+        let t = ids.len();
+        let out = self.plan(t, style.1)?.run(tvec!(
+            Tensor::from_shape(&[1, t], ids)?.into(),
+            Tensor::from_shape(style.1, style.0)?.into(),
+            Tensor::from_shape(&[1, 1, t], mask)?.into()
+        ))?;
+        Ok(out[0].to_plain_array_view::<f32>()?.iter().copied().collect())
+    }
+}
+
 enum Chunk {
     Wav(Vec<f32>),
     TooLong,
@@ -105,8 +172,8 @@ impl Supertonic {
             .collect();
         let engine = match backend {
             Backend::Htp(qnn_lib) => Engine::Htp {
-                dp: tract_onnx::onnx().model_for_path(dir.join("onnx/duration_predictor.onnx"))?,
-                te: tract_onnx::onnx().model_for_path(dir.join("onnx/text_encoder.onnx"))?,
+                dp: TextModel::new(tract_onnx::onnx().model_for_path(dir.join("onnx/duration_predictor.onnx"))?),
+                te: TextModel::new(tract_onnx::onnx().model_for_path(dir.join("onnx/text_encoder.onnx"))?),
                 htp: htp::Htp::open(qnn_lib)?,
                 graphs: HashMap::new(),
             },
@@ -126,11 +193,28 @@ impl Supertonic {
             }
         };
         let timing = Timing { load_s: t.elapsed().as_secs_f64(), ..Default::default() };
-        Ok(Supertonic { dir: dir.to_owned(), rate, chunk: base * ccf, indexer, engine, timing })
+        Ok(Supertonic { dir: dir.to_owned(), rate, chunk: base * ccf, indexer, engine, stop: None, timing })
     }
 
     pub fn rate(&self) -> u32 {
         self.rate
+    }
+
+    /// Once `flag` is set, [`Supertonic::synth`] gives up between steps with an error.
+    pub fn stop_on(&mut self, flag: Arc<AtomicBool>) {
+        self.stop = Some(flag);
+    }
+
+    /// Loads every HTP context now instead of on first use; nothing to do on the CPU.
+    pub fn preload(&mut self) -> Res<()> {
+        if let Engine::Htp { htp, graphs, .. } = &mut self.engine {
+            for kind in ["ve", "voc"] {
+                for b in BUCKETS {
+                    Self::graph(htp, graphs, &self.dir, &mut self.timing, kind, b)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn voice(&self, name: &str) -> Res<Voice> {
@@ -185,23 +269,6 @@ impl Supertonic {
         Ok(out[0].try_extract_tensor::<f32>()?.1.to_vec())
     }
 
-    fn text_tract(model: &InferenceModel, ids: &[i64], style: (&[f32], &[usize]), mask: &[f32]) -> Res<Vec<f32>> {
-        let t = ids.len();
-        let plan = model
-            .clone()
-            .with_input_fact(0, i64::fact([1, t]).into())?
-            .with_input_fact(1, f32::fact(style.1).into())?
-            .with_input_fact(2, f32::fact([1, 1, t]).into())?
-            .into_optimized()?
-            .into_runnable()?;
-        let out = plan.run(tvec!(
-            Tensor::from_shape(&[1, t], ids)?.into(),
-            Tensor::from_shape(style.1, style.0)?.into(),
-            Tensor::from_shape(&[1, 1, t], mask)?.into()
-        ))?;
-        Ok(out[0].to_plain_array_view::<f32>()?.iter().copied().collect())
-    }
-
     fn infer(&mut self, chunk: &str, lang: &str, voice: &Voice, steps: usize, speed: f32, rng: &mut Rng) -> Res<Chunk> {
         let s = text::preprocess(chunk, lang);
         let ids: Vec<i64> = s
@@ -216,7 +283,7 @@ impl Supertonic {
         let mask = vec![1.0f32; t];
         let dp_style = (&voice.dp[..], &voice.dp_dims[..]);
         let dur = match &mut self.engine {
-            Engine::Htp { dp, .. } => Self::text_tract(dp, &ids, dp_style, &mask)?,
+            Engine::Htp { dp, .. } => dp.run(&ids, dp_style, &mask)?,
             Engine::Cpu { dp, .. } => Self::text_ort(dp, &ids, dp_style, &mask)?,
         };
         let dur = dur.first().copied().ok_or("no duration")? / speed;
@@ -231,7 +298,7 @@ impl Supertonic {
         };
         let ttl_style = (&voice.ttl[..], &[1usize, 50, 256][..]);
         let emb = match &mut self.engine {
-            Engine::Htp { te, .. } => Self::text_tract(te, &ids, ttl_style, &mask)?,
+            Engine::Htp { te, .. } => te.run(&ids, ttl_style, &mask)?,
             Engine::Cpu { te, .. } => Self::text_ort(te, &ids, ttl_style, &mask)?,
         };
         self.timing.cpu_s += cpu.elapsed().as_secs_f64();
@@ -253,10 +320,12 @@ impl Supertonic {
         let total = [steps as f32];
         let flow = Instant::now();
         let ttl = &voice.ttl;
+        let stop = &self.stop;
         let mut wav = match &mut self.engine {
             Engine::Htp { htp, graphs, .. } => {
                 let ve = Self::graph(htp, graphs, &self.dir, &mut self.timing, "ve", bucket)?;
                 for step in 0..steps {
+                    stopped(stop)?;
                     let cur = [step as f32];
                     let out = ve.run(&[
                         ("noisy_latent", &x),
@@ -274,6 +343,7 @@ impl Supertonic {
             }
             Engine::Cpu { ve, voc, .. } => {
                 for step in 0..steps {
+                    stopped(stop)?;
                     let cur = [step as f32];
                     x = Self::run_ort(
                         ve,
@@ -302,6 +372,7 @@ impl Supertonic {
         let mut queue: std::collections::VecDeque<String> = text::chunks(input, max_len).into();
         let mut out = Vec::new();
         while let Some(c) = queue.pop_front() {
+            stopped(&self.stop)?;
             match self.infer(&c, lang, voice, steps, speed, &mut rng)? {
                 Chunk::Wav(w) => {
                     if !out.is_empty() {
