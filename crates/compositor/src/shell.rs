@@ -19,8 +19,9 @@ pub struct Shell {
     pub whole: bool,
     pub dock: bool,
     pub panel: Panel,
-    /// Whether the overview was open when the shell last changed, to see it open or close.
-    pub overview_was: bool,
+    /// The overview's stage when the shell last changed (Some(whole) while open), to see it
+    /// open, close or change stage.
+    pub overview_was: Option<bool>,
     /// What this display showed before another display's overview opened its own.
     pub overview_from: Option<View>,
 }
@@ -32,7 +33,7 @@ impl Default for Shell {
             whole: false,
             dock: false,
             panel: Panel::default(),
-            overview_was: false,
+            overview_was: None,
             overview_from: None,
         }
     }
@@ -169,35 +170,51 @@ impl Subline {
         }
     }
 
-    /// With `overview.all_displays`, the overview opening or closing on one display opens or
-    /// closes it on the others; each goes back to what it showed before.
+    /// With `overview.all_displays`, the overview opening, closing or changing stage on one
+    /// display does the same on the others; on closing each goes back to what it showed before.
     fn overview_together(&mut self) {
-        let open = self.desk().shell.view == View::Overview;
-        if self.desk().shell.overview_was == open {
+        let shell = &self.desk().shell;
+        let now = (shell.view == View::Overview).then_some(shell.whole);
+        if shell.overview_was == now {
             return;
         }
-        self.desk_mut().shell.overview_was = open;
-        self.desk_mut().shell.overview_from = None;
-        if !self.settings.flag("overview.all_displays") {
+        self.desk_mut().shell.overview_was = now;
+        if now.is_none() {
+            self.desk_mut().shell.overview_from = None;
+        }
+        if self.displays.overview_following || !self.settings.flag("overview.all_displays") {
             return;
         }
+        self.displays.overview_following = true;
         let here = self.current_index();
         for i in (0..self.displays.list.len()).filter(|&i| Some(i) != here) {
-            self.with_display_at(i, |s| {
-                let shell = &mut s.desk_mut().shell;
-                let view = shell.view;
-                shell.overview_was = open;
-                if open && view != View::Overview {
+            self.with_display_at(i, |s| s.overview_follow_stage(now));
+        }
+        self.displays.overview_following = false;
+    }
+
+    fn overview_follow_stage(&mut self, stage: Option<bool>) {
+        let shell = &mut self.desk_mut().shell;
+        let (view, was_whole) = (shell.view, shell.whole);
+        match stage {
+            Some(whole) => {
+                if view != View::Overview {
                     shell.overview_from = Some(view);
-                    s.set_view(View::Overview);
-                } else if !open && view == View::Overview {
-                    let back = shell.overview_from.take().unwrap_or(View::Ribbon);
-                    s.set_view(back);
-                    if back == View::Home {
-                        s.empty_raise_at_once();
-                    }
                 }
-            });
+                if whole && self.whole_zoom().is_some() {
+                    self.set_whole();
+                } else if view != View::Overview || was_whole != whole {
+                    self.set_view(View::Overview);
+                }
+            }
+            None if view == View::Overview => {
+                let back = shell.overview_from.take().unwrap_or(View::Ribbon);
+                self.set_view(back);
+                if back == View::Home {
+                    self.empty_raise_at_once();
+                }
+            }
+            None => {}
         }
     }
 

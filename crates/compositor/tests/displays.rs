@@ -455,30 +455,41 @@ fn grid_button(row: usize, n: usize) -> (f64, f64) {
     ((8.0 + 90.0 + n as f64 * 50.0 + 22.0) / 1520.0, (806.0 + row as f64 * 50.0 + 22.0) / 952.0)
 }
 
-/// Each display's view.
-fn views(compositor: &Compositor) -> Vec<View> {
-    compositor.state().displays.iter().map(|d| d.view.unwrap()).collect()
+/// Each display's view, "whole" for the overview zoomed out to the whole grid.
+fn views(compositor: &Compositor) -> Vec<&'static str> {
+    let name = |d: &subline_ipc::DisplayGrid| match (d.view.unwrap(), d.whole) {
+        (View::Overview, true) => "whole",
+        (View::Overview, false) => "overview",
+        (View::Ribbon, _) => "ribbon",
+        (View::Home, _) => "home",
+    };
+    compositor.state().displays.iter().map(name).collect()
 }
 
 #[test]
-fn the_overview_opens_and_closes_on_every_display_unless_told_not_to() {
+fn the_overview_and_its_stage_follow_on_every_display_unless_told_not_to() {
     let compositor = Compositor::start("1520x952,1280x720");
     let _a = open(&compositor, "test.a");
     compositor.wait_still();
-    assert_eq!(views(&compositor), [View::Ribbon, View::Home]);
+    assert_eq!(views(&compositor), ["ribbon", "home"]);
 
+    for (step, want) in [("overview", ["overview"; 2]), ("whole", ["whole"; 2]), ("closed", ["ribbon", "home"])] {
+        compositor.action(Action::Overview);
+        compositor.wait_still();
+        assert_eq!(views(&compositor), want, "Mod+O to {step} on the panel steps the monitor too");
+    }
+    compositor.action(Action::OverviewWhole);
+    compositor.wait_still();
+    assert_eq!(views(&compositor), ["whole"; 2], "straight to the whole grid, everywhere");
+    compositor.action(Action::FocusDisplayRight);
     compositor.action(Action::Overview);
     compositor.wait_still();
-    assert_eq!(views(&compositor), [View::Overview, View::Overview], "opened on the panel, open on the monitor too");
-    compositor.action(Action::Overview);
-    compositor.action(Action::Overview);
-    compositor.wait_still();
-    assert_eq!(views(&compositor), [View::Ribbon, View::Home], "each goes back to what it showed");
+    assert_eq!(views(&compositor), ["ribbon", "home"], "closed from the monitor, each goes back to what it showed");
 
     compositor.configure("[overview]\nall_displays = false\n");
     compositor.action(Action::Overview);
     compositor.wait_still();
-    assert_eq!(views(&compositor), [View::Overview, View::Home], "only where it was opened");
+    assert_eq!(views(&compositor), ["ribbon", "overview"], "only where it was opened");
 }
 
 #[test]

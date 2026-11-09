@@ -1175,6 +1175,9 @@ pub struct DisplayGrid {
     /// What its shell shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<View>,
+    /// Its overview is zoomed out to the whole grid.
+    #[serde(default)]
+    pub whole: bool,
     /// The grids its strip drew on the left, left to right.
     #[serde(default)]
     pub strip_grids: Vec<StripGrid>,

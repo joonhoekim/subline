@@ -144,6 +144,8 @@ pub struct Displays {
     /// Where the on-screen keyboard is.
     pub osk: Option<Output>,
     pub mirrors: Vec<Mirror>,
+    /// One display's overview is being followed by the others.
+    pub overview_following: bool,
 }
 
 impl Displays {
@@ -1091,6 +1093,7 @@ impl Subline {
                     cell: self.grids.get(grid).active_cell(),
                     focused: Some(i) == current,
                     view: Some(self.displays.list[i].desk.shell.view),
+                    whole: self.displays.list[i].desk.shell.whole,
                     strip_grids,
                     strip_more,
                     strip_monitor: self.displays.list[i].desk.strip.monitor.filter(|_| self.strip_reserve() > 0),
