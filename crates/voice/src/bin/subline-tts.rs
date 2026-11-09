@@ -221,10 +221,8 @@ fn serve_lines(mut tts: Supertonic, signals: libc::sigset_t, answers: std::fs::F
             Ok(Msg::Eof) | Err(_) => return 0,
             Ok(Msg::Signal(s)) => return 128 + s,
         };
-        if line.trim_ascii().is_empty() {
-            continue;
-        }
         let answer = match std::str::from_utf8(&line) {
+            Ok(line) if line.trim().is_empty() => Err("empty request".to_string()),
             Ok(line) => request(&mut tts, &mut voices, &d, line),
             Err(e) => Err(format!("bad request: {e}")),
         };

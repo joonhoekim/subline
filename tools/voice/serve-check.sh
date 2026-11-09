@@ -75,6 +75,8 @@ r=$(ask 'not json')
 case $r in *'"ok":false'*) ok "bad json: $r" ;; *) bad "bad json: $r" ;; esac
 r=$(ask '{"text":"x","out":"'"$work"'/4.wav","voice":"Q9"}')
 case $r in *'"ok":false'*) ok "bad voice: $r" ;; *) bad "bad voice: $r" ;; esac
+r=$(ask '   ')
+case $r in *'empty request'*) ok "blank line: $r" ;; *) bad "blank line: $r" ;; esac
 printf '%s\n%s\n' '{"text":"첫째.","out":"'"$work"'/a.wav"}' '{"text":"둘째 문장은 조금 더 깁니다.","out":"'"$work"'/b.wav"}' >&"$in"
 IFS= read -r -t 60 r1 <&"$out"
 IFS= read -r -t 60 r2 <&"$out"
