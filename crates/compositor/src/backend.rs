@@ -95,6 +95,7 @@ pub fn make_output(head: &Head, target: &Target) -> Output {
     );
     output.change_current_state(Some(target.mode), Some(target.transform), Some(Scale::Fractional(target.scale)), None);
     output.set_preferred(head.preferred_mode());
+    output.user_data().insert_if_missing(|| crate::displays::DisplayId(head.id()));
     output
 }
 

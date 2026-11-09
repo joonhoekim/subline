@@ -83,6 +83,7 @@ fn plug(state: &mut Subline, name: String, size: (i32, i32), scale: f64, builtin
         scale,
         transform: Transform::Normal,
         off: false,
+        place: None,
     });
 }
 
@@ -217,6 +218,18 @@ impl State {
         }
         let name = (2..).map(|n| format!("headless-{n}")).find(|n| !self.outputs.heads.iter().any(|h| h.name == *n)).unwrap();
         plug(self, name, (size[0], size[1]), scale.unwrap_or(1.0), false);
+        self.outputs_plugged()
+    }
+
+    /// A monitor with the same EDID as display `of`, plugged in through MST port path `mst` or
+    /// on a connector of its own.
+    pub fn headless_add_twin(&mut self, of: &str, mst: Option<String>) -> Result<(), String> {
+        if !self.caps.simulated {
+            return Err("only headless displays can be added".into());
+        }
+        let twin = self.outputs.heads.iter().find(|h| h.name == of && !h.builtin).cloned().ok_or_else(|| format!("no monitor {of}"))?;
+        let name = (2..).map(|n| format!("headless-{n}")).find(|n| !self.outputs.heads.iter().any(|h| h.name == *n)).unwrap();
+        self.head_added(Head { name, off: false, place: mst.map(|p| format!("mst-{p}")), ..twin });
         self.outputs_plugged()
     }
 

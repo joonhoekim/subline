@@ -132,6 +132,37 @@ fn an_arrangement_comes_back_with_its_monitors() {
     assert_eq!(three[2].1, [2160, 0, 1280, 720], "and the new one goes right of them");
 }
 
+/// Two monitors alike to the EDID's last byte each keep their own place: behind an MST hub by
+/// their ports, else by their connectors' order.
+#[test]
+fn monitors_alike_keep_their_own_places() {
+    for mst in [false, true] {
+        let compositor = Compositor::start("1520x952,1280x720");
+        let port = |p: &str| mst.then(|| p.to_owned());
+        compositor.send(Request::OutputRemove { name: "headless-2".into() });
+        compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
+        compositor.send(Request::OutputAddTwin { of: "headless-2".into(), mst: port("1") });
+        compositor.send(Request::OutputRemove { name: "headless-2".into() });
+        compositor.send(Request::OutputAddTwin { of: "headless-3".into(), mst: port("8") });
+        let placed = vec![
+            OutputChange { position: Some([1520, 0]), ..change("headless-3") },
+            OutputChange { position: Some([1520, 720]), ..change("headless-2") },
+        ];
+        set(&compositor, placed).unwrap();
+        let sorted = || {
+            let mut l = logical(&compositor);
+            l.sort();
+            l
+        };
+        let arranged = sorted();
+        assert_eq!(arranged[1..], [("headless-2".into(), [1520, 720, 1280, 720]), ("headless-3".into(), [1520, 0, 1280, 720])], "mst {mst}");
+
+        compositor.send(Request::OutputRemove { name: "headless-3".into() });
+        compositor.send(Request::OutputAddTwin { of: "headless-2".into(), mst: port("1") });
+        assert_eq!(sorted(), arranged, "back as arranged, mst {mst}");
+    }
+}
+
 #[test]
 fn the_file_is_read_again_when_it_changes() {
     let compositor = Compositor::start("1520x952,1280x720");

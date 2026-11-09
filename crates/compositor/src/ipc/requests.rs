@@ -10,6 +10,10 @@ impl State {
                 self.request_redraw();
                 self.headless_add(size, scale).map(|()| Response::Outputs(self.outputs_state()))
             }
+            Request::OutputAddTwin { of, mst } => {
+                self.request_redraw();
+                self.headless_add_twin(&of, mst).map(|()| Response::Outputs(self.outputs_state()))
+            }
             Request::OutputRemove { name } => {
                 self.request_redraw();
                 self.headless_remove(&name).map(|()| Response::Outputs(self.outputs_state()))
@@ -66,7 +70,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         Request::Action(Action::Lock | Action::Suspend) => Kind::Other,
         Request::Action(_) | Request::Workspace { .. } | Request::Grid { .. } | Request::SendToGrid { .. } => Kind::Shell,
         Request::Perf(_) | Request::Screenshot { .. } | Request::Shot { .. } | Request::Replay { .. }
-        | Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet { .. }
+        | Request::OutputAdd { .. } | Request::OutputAddTwin { .. } | Request::OutputRemove { .. } | Request::OutputSet { .. }
         | Request::InputPad { .. } | Request::PointerMotion { .. } | Request::PointerButton { .. }
         | Request::PointerAxis { .. } | Request::DeviceKey { .. } | Request::Key { .. } | Request::KeyTap { .. }
         | Request::Sensor { .. } | Request::Light { .. } | Request::Touchpad { .. } | Request::Switch { .. }
@@ -136,7 +140,7 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::ClipboardPick(n) => self.clipboard_pick(n).map(|()| Response::Handled),
-            Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } | Request::Shot { .. } => unreachable!("the backend's"),
+            Request::OutputAdd { .. } | Request::OutputAddTwin { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } | Request::Shot { .. } => unreachable!("the backend's"),
             Request::ChooseShare { .. } | Request::PickColor => unreachable!("answered later"),
             Request::Tutorial(command) => {
                 match command {

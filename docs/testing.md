@@ -496,7 +496,7 @@ bench는 가짜 기계(온도 하나)와 짧은 시나리오라 둘 다 거의 �
 | 진동, 효과음 | | `feedback` 이벤트 | 다른 시트의 모터를 열지 않음 | | `feedback` 이벤트 | 모터와 스피커의 실제 출력 |
 | 화면 캡처(screencopy), 스크린샷 | | capture 시험, 회전한 출력 | IPC 대 셸의 GLES 읽기 대 grim, 돌린 패널 | grim 대 IPC | 단계마다 | |
 | foreign-toplevel, data-control, idle-notify | | protocols 시험 | live | 실제 클라이언트 | | |
-| 디스플레이 핫플러그, 모드 설정 | 배치 계산 | `output-add`·`output-remove` | configfs로 꽂고 빼기, 거울, 모니터만, KMS 모드, `displays.toml` | 모드 | | |
+| 디스플레이 핫플러그, 모드 설정 | 배치 계산 | `output-add`·`output-add-twin`(EDID가 같은 모니터, MST 포트)·`output-remove` | configfs로 꽂고 빼기, 거울, 모니터만, KMS 모드, `displays.toml` | 모드 | | |
 | 프레임 박자, 성능 | | perf 시험 | 출력마다 vblank의 flip 수와 간격(es2gears) | 쉴 때 CPU·프레임 | 단계 동안 분포 | GPU headless 절 |
 | GPU 그리기, dmabuf, 화면 셰이더 | 셰이더 변환 | `tests/gpu.rs`, `SUBLINE_TEST_GPU=1` |  | | 실제 앱 | |
 | 카드와 시트 고르기 | | | 다른 카드·seat0 입력을 열지 않음, 누구도 그 카드를 열지 않음 | | | |

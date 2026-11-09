@@ -139,7 +139,13 @@ impl Arrangement {
     }
 
     pub fn get(&self, id: &str) -> Option<&Display> {
-        self.displays.iter().find(|d| d.id == id)
+        self.get_nth(id, 0)
+    }
+
+    /// The `n`th entry with `id`: monitors alike to the EDID, told apart by their connectors'
+    /// order.
+    pub fn get_nth(&self, id: &str, n: usize) -> Option<&Display> {
+        self.displays.iter().filter(|d| d.id == id).nth(n)
     }
 }
 

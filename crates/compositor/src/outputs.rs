@@ -51,12 +51,26 @@ pub struct Head {
     pub transform: Transform,
     /// Turned off, not just connected yet.
     pub off: bool,
+    /// Where it is plugged in, for monitors whose EDIDs are alike to the byte (the two screens
+    /// of one monitor behind an MST hub): `mst-<port path>`.
+    pub place: Option<String>,
 }
 
 impl Head {
-    /// What it is known by when it comes back: as `displays::display_key`.
+    /// What it is known by when it comes back, its EDID and where an MST hub has it: as
+    /// `displays::display_key`.
     pub fn id(&self) -> String {
-        format!("{}|{}|{}", self.make, self.model, self.serial)
+        match &self.place {
+            Some(place) => format!("{}|{}|{}|{place}", self.make, self.model, self.serial),
+            None => format!("{}|{}|{}", self.make, self.model, self.serial),
+        }
+    }
+
+    /// Among the monitors in `heads` with the same id, how many come before this one by
+    /// connector name: which of the arrangement's entries for that id is its.
+    fn twin_index<'a>(&self, heads: impl IntoIterator<Item = &'a Head>) -> usize {
+        let id = self.id();
+        heads.into_iter().filter(|h| h.id() == id && h.name < self.name).count()
     }
 
     pub fn preferred_mode(&self) -> Mode {
@@ -71,6 +85,8 @@ impl Head {
     pub fn of_output(output: &Output, builtin: bool) -> Self {
         let p = output.physical_properties();
         let mode = output.current_mode().unwrap_or(Mode { size: (0, 0).into(), refresh: 60_000 });
+        let base = format!("{}|{}|{}|", p.make, p.model, p.serial_number);
+        let place = display_key(output).strip_prefix(&base).map(str::to_owned);
         Self {
             name: output.name(),
             make: p.make,
@@ -83,6 +99,7 @@ impl Head {
             scale: output.current_scale().fractional_scale(),
             transform: output.current_transform(),
             off: false,
+            place,
         }
     }
 }
@@ -287,13 +304,14 @@ impl Subline {
         let current = self.outputs_current();
         let ids: Vec<String> = current.iter().map(|(h, _)| h.id()).collect();
         let arrangement = self.outputs.file.find(&ids);
+        let heads: Vec<Head> = current.iter().map(|(h, _)| h.clone()).collect();
         // The lid opened over the panel it held off.
         let restore = self.switches.panel_held && !self.switches.lid_closed;
         let mut targets: Vec<(Head, Target)> = current
             .into_iter()
             .map(|(h, mut now)| {
                 now.enabled |= restore && h.builtin;
-                let Some(d) = arrangement.and_then(|a| a.get(&h.id())) else { return (h, now) };
+                let Some(d) = arrangement.and_then(|a| a.get_nth(&h.id(), h.twin_index(&heads))) else { return (h, now) };
                 let mut t = now.clone();
                 t.enabled = d.enabled;
                 t.mode = d.mode.and_then(|m| h.mode_of(&m)).unwrap_or(h.preferred_mode());
@@ -660,12 +678,13 @@ impl Subline {
     /// Keeps the arrangement of the monitors plugged in now, as it is.
     pub fn outputs_remember(&mut self) {
         let before = self.outputs.file.find(&self.outputs.heads.iter().map(Head::id).collect::<Vec<_>>()).cloned();
-        let displays = self
-            .outputs
-            .heads
+        let mut heads = self.outputs.heads.clone();
+        heads.sort_by(|a, b| a.name.cmp(&b.name));
+        let displays = heads
             .iter()
             .map(|h| {
                 let id = h.id();
+                let nth = h.twin_index(&heads);
                 if let Some(m) = self.displays.mirrors.iter().find(|m| m.output.name() == h.name) {
                     let source = self.head(&m.source.name()).map_or_else(|| display_key(&m.source), Head::id);
                     return conf::Display {
@@ -695,7 +714,7 @@ impl Subline {
                         }
                     }
                     None => {
-                        let was = before.as_ref().and_then(|a| a.get(&id)).cloned().unwrap_or_else(|| conf::Display::new(&id));
+                        let was = before.as_ref().and_then(|a| a.get_nth(&id, nth)).cloned().unwrap_or_else(|| conf::Display::new(&id));
                         // Off under a closed lid is for now, not to be remembered.
                         let enabled = h.builtin && self.switches.panel_held && was.enabled;
                         conf::Display { enabled, mirror: None, ..was }

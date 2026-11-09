@@ -75,6 +75,7 @@ pub fn start(state: &mut State) {
         scale: winit.backend.scale_factor(),
         transform: Transform::Flipped180,
         off: false,
+        place: None,
     };
     state.head_added(head);
     if let Err(err) = state.outputs_plugged() {

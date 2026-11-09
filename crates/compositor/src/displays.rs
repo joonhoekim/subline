@@ -116,8 +116,14 @@ impl Default for Desk {
     }
 }
 
-/// What a monitor is known by when it comes back: its EDID.
+/// The id of the head an output was made for (`Head::id`).
+pub struct DisplayId(pub String);
+
+/// What a monitor is known by when it comes back: its EDID, and where an MST hub has it.
 pub fn display_key(output: &Output) -> String {
+    if let Some(DisplayId(id)) = output.user_data().get::<DisplayId>() {
+        return id.clone();
+    }
     let p = output.physical_properties();
     format!("{}|{}|{}", p.make, p.model, p.serial_number)
 }

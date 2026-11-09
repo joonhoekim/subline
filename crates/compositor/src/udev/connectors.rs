@@ -194,6 +194,7 @@ fn head_of(backend: &Udev, state: &Subline, handle: connector::Handle, info: &co
         scale,
         transform,
         off: false,
+        place: blob(&backend.drm, handle, b"PATH").and_then(|path| mst_place(&path)),
     };
     (head, drm_modes)
 }
@@ -363,13 +364,26 @@ impl Udev {
 /// Make, model and serial from the connector's EDID: the PNP id, the monitor name (or the product
 /// code) and the serial string (or number).
 fn edid(drm: &DrmDevice, connector: connector::Handle) -> Option<(String, String, String)> {
+    parse_edid(&blob(drm, connector, b"EDID")?)
+}
+
+/// A connector's blob property `name`.
+fn blob(drm: &DrmDevice, connector: connector::Handle, name: &[u8]) -> Option<Vec<u8>> {
     let props = drm.get_properties(connector).ok()?;
     let (handles, values) = props.as_props_and_values();
     let blob = handles.iter().zip(values).find_map(|(h, v)| {
         let info = drm.get_property(*h).ok()?;
-        (info.name().to_bytes() == b"EDID").then(|| info.value_type().convert_value(*v).as_blob()).flatten()
+        (info.name().to_bytes() == name).then(|| info.value_type().convert_value(*v).as_blob()).flatten()
     })?;
-    parse_edid(&drm.get_property_blob(blob).ok()?)
+    drm.get_property_blob(blob).ok()
+}
+
+/// An MST connector's place from its PATH (`mst:<root connector id>-<port>-<port>…`): the
+/// ports only, as the root's id is the kernel's object number, not where the hub is plugged.
+fn mst_place(path: &[u8]) -> Option<String> {
+    let path = std::str::from_utf8(path).ok()?.trim_end_matches('\0');
+    let (_, ports) = path.strip_prefix("mst:")?.split_once('-')?;
+    (!ports.is_empty()).then(|| format!("mst-{ports}"))
 }
 
 fn parse_edid(data: &[u8]) -> Option<(String, String, String)> {
@@ -394,6 +408,14 @@ fn parse_edid(data: &[u8]) -> Option<(String, String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_mst_place_is_its_ports() {
+        assert_eq!(mst_place(b"mst:38-8\0").as_deref(), Some("mst-8"));
+        assert_eq!(mst_place(b"mst:115-1-2").as_deref(), Some("mst-1-2"));
+        assert_eq!(mst_place(b"mst:38"), None);
+        assert_eq!(mst_place(b"other"), None);
+    }
 
     #[test]
     fn reads_make_model_serial() {

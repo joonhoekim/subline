@@ -50,6 +50,13 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scale: Option<f64>,
     },
+    /// Headless only: a monitor like display `of` (the same EDID) plugged in, at MST port
+    /// path `mst` (as `1-2`) or on a connector of its own.
+    OutputAddTwin {
+        of: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mst: Option<String>,
+    },
     /// Headless only: a display unplugged; the main one cannot be.
     OutputRemove { name: String },
     /// Sets displays up, all at once; what a change leaves out stays as it is. The arrangement
