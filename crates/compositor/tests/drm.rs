@@ -645,6 +645,7 @@ fn frames_come_at_each_displays_vblank() {
         // A window that commits nothing new each frame is paced without a flip.
         let panel = drm.open("test.panel", 0xff406080, true);
         drm.send(Request::PointerMotion { dx: 2000.0, dy: 300.0 });
+        drm.send(Request::Grid(2));
         let monitor = drm.open("test.monitor", 0xff806040, true);
         drm.wait_still();
         let before = [panel.frames.load(Ordering::Relaxed), monitor.frames.load(Ordering::Relaxed)];
@@ -666,6 +667,7 @@ fn frames_come_at_each_displays_vblank() {
         let mut gears = Vec::new();
         for (i, dx) in [-4000.0, 4000.0].into_iter().enumerate() {
             drm.send(Request::PointerMotion { dx, dy: 0.0 });
+            drm.send(Request::Grid(i + 1));
             gears.push(drm.client("es2gears_wayland").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
             wait_long("gears", Duration::from_secs(10), || (windows(&drm) > base + i).then_some(()));
         }
@@ -700,6 +702,7 @@ fn monitors_come_and_go_through_kms() {
         let (p, m) = (placed.iter().find(|o| o.name == "Virtual-1").unwrap(), placed.iter().find(|o| o.name == "Virtual-2").unwrap());
         assert_eq!(m.logical[0], p.logical[0] + p.logical[2], "the monitor lies right of the panel");
         drm.send(Request::PointerMotion { dx: 3000.0, dy: 300.0 });
+        drm.send(Request::Grid(2));
         let _b = drm.open("test.b", 0xff808080, false);
         drm.wait_still();
         let monitor_grids: Vec<usize> = drm.owners().into_iter().filter(|(_, d)| d == "Virtual-2").map(|(n, _)| n).collect();
