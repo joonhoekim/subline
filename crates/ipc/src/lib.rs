@@ -906,6 +906,9 @@ pub struct ShellState {
     /// The card that joins a Wi-Fi network, while it is up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub join: Option<JoinState>,
+    /// The own lock's power menu while locked: its button, and open, "suspend", "restart", "poweroff".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_power: Option<Vec<ControlHit>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture: Option<CaptureState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

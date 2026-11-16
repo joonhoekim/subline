@@ -14,6 +14,7 @@ mod model;
 mod notes;
 mod own;
 mod pam;
+mod power;
 mod style;
 mod thumb;
 mod unlock;
@@ -104,6 +105,8 @@ pub struct Lock {
     down_at: Option<smithay::utils::Point<f64, smithay::utils::Logical>>,
     /// The unlock panel was tapped for the keyboard, whatever is attached.
     keys_called: bool,
+    /// The power menu in the corner of the own lock.
+    power: power::PowerMenu,
     /// The on-screen keyboard typed Hangul before the lock, which types a password in Latin.
     hangul: bool,
     /// The unlock panel's last touch, on the power policy's clock, and whether a timer waits to
@@ -144,6 +147,7 @@ impl Default for Lock {
             texts: Vec::new(),
             down_at: None,
             keys_called: false,
+            power: power::PowerMenu::default(),
             answers: None,
             wake: None,
             panel_touched: Instant::now(),
@@ -177,6 +181,7 @@ impl Subline {
         self.lock_take();
         self.lock.unlock.reset();
         self.lock.keys_called = false;
+        self.lock.power.close();
         self.lock.leaving = None;
         self.lock.shown = crate::motion::Reveal::at(0.0);
         self.lock.shown.aim(true, Instant::now(), self.recognizer.config.spring_omega);

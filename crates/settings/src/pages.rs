@@ -390,7 +390,7 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-lock-words"),
         groups: &[Group {
             title: String::new,
-            keys: &["lock.enabled", "lock.after_off", "lock.on_sleep", "lock.idle_off", "lock.panel_idle", "lock.retry", "lock.retry_wait", "lock.style", "lock.notification_summary", "lock.command"],
+            keys: &["lock.enabled", "lock.after_off", "lock.on_sleep", "lock.idle_off", "lock.panel_idle", "lock.power_menu", "lock.retry", "lock.retry_wait", "lock.style", "lock.notification_summary", "lock.command"],
         }],
         build: knobs::page,
     },

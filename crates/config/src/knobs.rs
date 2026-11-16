@@ -356,6 +356,7 @@ pub static KNOBS: &[Knob] = &[
     flag("color.invert", || tr!("setting-color-invert"), false, || tr!("setting-color-invert-about")),
     flag("lock.enabled", || tr!("setting-lock-enabled"), true, || tr!("setting-lock-enabled-about")),
     number("lock.after_off", || tr!("setting-lock-after-off"), 5.0, 0.0, 120.0, Unit::Seconds, || tr!("setting-lock-after-off-about")),
+    flag("lock.power_menu", || tr!("setting-lock-power-menu"), true, || tr!("setting-lock-power-menu-about")),
     flag("lock.on_sleep", || tr!("setting-lock-on-sleep"), true, || tr!("setting-lock-on-sleep-about")),
     text("lock.style", || tr!("setting-lock-style"), "e", || tr!("setting-lock-style-about")),
     flag("lock.notification_summary", || tr!("setting-lock-notification-summary"), false, || tr!("setting-lock-notification-summary-about")),

@@ -93,6 +93,7 @@ impl Subline {
             control: None,
             chooser: self.chooser_state(),
             join: None,
+            lock_power: self.lock_power_state(),
             capture: self.capture_mode_state(),
             picker: self.picker_state(),
             tutorial: None,

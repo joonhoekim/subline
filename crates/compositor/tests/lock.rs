@@ -86,6 +86,45 @@ fn the_own_lock_has_its_keyboard_whatever_the_shell_is_told() {
 }
 
 #[test]
+fn the_power_menu_in_the_corner_sleeps_and_powers_off_when_held() {
+    let c = start(&[], None);
+    locked(&c);
+    let at = |name: &str| {
+        let r = wait_for(name, || c.state().lock_power?.into_iter().find(|h| h.name == name).map(|h| h.rect));
+        c.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0))
+    };
+    assert_eq!(c.state().lock_power.map(|hits| hits.len()), Some(1), "only its button until asked");
+    c.tap(at("button"));
+    let row = at("poweroff");
+    assert_eq!(unlock(&c.state()), "locked", "the button's finger is not the unlock panel's");
+    c.keep_still("lock-power");
+
+    // A tap does nothing: each is held.
+    c.tap(row);
+    c.wait_still();
+    assert_eq!(c.state().power.system, None);
+    assert!(c.state().locked && c.state().lock_power.is_some_and(|hits| hits.len() == 4), "the menu stays");
+
+    let suspend = at("suspend");
+    c.replay_events(&[(0, 0, "down", suspend)]);
+    wait_for("asleep once held", || (c.state().power.suspends == 1).then_some(()));
+    c.replay_events(&[(700_000, 0, "up", suspend)]);
+    assert!(c.state().locked, "still locked");
+    assert_eq!(c.state().lock_power.map(|hits| hits.len()), Some(1), "the menu went with it");
+
+    c.tap(at("button"));
+    let row = at("poweroff");
+    c.replay_events(&[(0, 0, "down", row)]);
+    wait_for("power off asked for", || (c.state().power.system.as_deref() == Some("power-off")).then_some(()));
+    c.replay_events(&[(700_000, 0, "up", row)]);
+
+    // Turned off in the settings, it is not there.
+    let c = start(&[], Some("version = 1\n[lock]\npower_menu = false\n"));
+    locked(&c);
+    assert_eq!(c.state().lock_power, None);
+}
+
+#[test]
 fn a_physical_keyboard_types_without_the_on_screen_one() {
     let c = start(&["--physical-keyboard"], None);
     locked(&c);

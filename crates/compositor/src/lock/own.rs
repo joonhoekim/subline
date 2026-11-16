@@ -123,8 +123,13 @@ impl Subline {
             self.lock.wake = Some(next);
             self.wake_at(next);
         }
-        let items = self.lock.style.layout(&m, view);
+        let mut items = self.lock.style.layout(&m, view);
         self.lock.texts = draw::texts(&items);
+        if self.lock_power_menu_shown() {
+            let mut menu = super::power::items(&self.lock.power, view, self.frame, 1.0);
+            menu.append(&mut items);
+            items = menu;
+        }
         let items = items.into_iter().map(|(item, a)| (item, a * alpha)).collect();
         let Subline { paint, icons, lock, displays, settings, loop_handle, .. } = self;
         let desk = displays.list.iter_mut().find(|d| d.output == *output).map(|d| &mut d.desk.wallpaper);
@@ -187,6 +192,9 @@ impl Subline {
 
     fn lock_own_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
         self.lock_panel_touched();
+        if self.lock_power_touch(here, event) {
+            return;
+        }
         let now = Instant::now();
         let (window, omega, threshold) = (self.recognizer.config.velocity_window_us, self.recognizer.config.spring_omega, here.mm(self.recognizer.config.move_threshold_mm));
         match event {
@@ -413,7 +421,12 @@ impl Subline {
     }
 
     pub fn lock_animating(&self) -> bool {
-        (self.lock.locked && (self.lock.unlock.animating() || self.lock.shown.is_moving())) || self.lock.leaving.is_some()
+        (self.lock.locked && (self.lock.unlock.animating() || self.lock.shown.is_moving() || self.lock.power.holding())) || self.lock.leaving.is_some()
+    }
+
+    /// The power menu is drawn on the lock that still holds, not on one fading away.
+    fn lock_power_menu_shown(&self) -> bool {
+        self.lock.locked && self.lock.holder.own() && self.settings.flag("lock.power_menu")
     }
 
     /// The person is at the panel: `lock.panel_idle` counts again, a timer waits to see it out.
