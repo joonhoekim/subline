@@ -170,6 +170,8 @@ dock-close-all = 모든 창 닫기
 
 ## 홈
 
+launch-failed = 열지 못했어요
+launch-failed-code = 종료 코드 { $code }
 home-search = 앱 검색
 home-no-apps = 찾는 앱이 없습니다
 home-unpin = 독에서 고정 해제

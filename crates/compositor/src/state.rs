@@ -142,6 +142,8 @@ pub struct Subline {
     /// Fingers held by layer surfaces.
     pub layer_touches: Vec<u32>,
     pub launch: Option<crate::launch::Launch>,
+    /// Where launched commands that failed are told from their threads.
+    pub launch_exits: Option<smithay::reexports::calloop::channel::Sender<crate::launch::Exit>>,
     pub notes: crate::notify::Notes,
     /// Windows that asked to come forward and may not, newest first.
     pub attention: Vec<Window>,
@@ -267,6 +269,7 @@ impl Subline {
             layer_focus: None,
             layer_touches: Vec::new(),
             launch: None,
+            launch_exits: None,
             notes: Default::default(),
             attention: Vec::new(),
             note_bus: Default::default(),

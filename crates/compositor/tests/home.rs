@@ -436,3 +436,25 @@ fn app_names_read_on_a_white_background() {
     assert!(bare < luminance([235; 3]), "the picture is dimmed while home shows: {bare:.2}");
     let _ = fs::remove_file(&white);
 }
+
+#[test]
+fn an_app_whose_command_fails_is_told_at_once() {
+    let compositor = Compositor::start("952x1520");
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    fs::write(apps.join("test.zqfail.desktop"), "[Desktop Entry]\nType=Application\nName=Zqfail\nExec=sh -c 'exit 7'\n").unwrap();
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    wait_for("the app", || home_ids(&compositor).iter().any(|id| id == "test.zqfail").then_some(()));
+    if compositor.state().osk_hangul {
+        compositor.send(Request::KeyTap { code: 100 });
+        wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+    }
+    for code in [44, 16, 33, 30, 23, 38] {
+        compositor.send(Request::KeyTap { code });
+    }
+    wait_for("the search", || (home_ids(&compositor).len() == 1).then_some(()));
+    compositor.send(Request::KeyTap { code: 28 });
+    let note = wait_for("told that it did not open", || compositor.state().notification_list.into_iter().find(|n| n.app == "Zqfail"));
+    assert_eq!((note.summary.as_str(), note.body.as_str()), ("열지 못했어요", "종료 코드 7"));
+}
+

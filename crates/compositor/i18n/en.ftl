@@ -170,6 +170,8 @@ dock-close-all = Close all windows
 
 ## Home
 
+launch-failed = It did not open
+launch-failed-code = Exit code { $code }
 home-search = Search apps
 home-no-apps = No apps found
 home-unpin = Unpin from dock

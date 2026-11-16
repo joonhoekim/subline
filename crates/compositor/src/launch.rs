@@ -39,6 +39,14 @@ pub struct Launch {
     card: Option<Card>,
 }
 
+/// A launched command that ended with a failure.
+pub struct Exit {
+    started: Instant,
+    /// The app's name, where it was launched by its card.
+    name: Option<String>,
+    code: Option<i32>,
+}
+
 pub struct Card {
     pub icon: Option<String>,
     pub name: String,
@@ -117,12 +125,33 @@ impl Subline {
         }
         match child.spawn() {
             Ok(mut child) => {
+                let started = Instant::now();
+                let name = card.as_ref().map(|c| c.name.clone());
+                let exits = self.launch_exits.get_or_insert_with(|| crate::state::to_loop(&self.loop_handle, |state, exit| state.launch_exited(exit))).clone();
                 // Reaped on its own thread so it does not linger as a zombie.
-                drop(std::thread::spawn(move || child.wait()));
-                self.launch = Some(Launch { started: Instant::now(), window: None, end: None, card });
+                drop(std::thread::spawn(move || {
+                    if let Ok(status) = child.wait()
+                        && !status.success()
+                    {
+                        let _ = exits.send(Exit { started, name, code: status.code() });
+                    }
+                }));
+                self.launch = Some(Launch { started, window: None, end: None, card });
             }
             Err(err) => tracing::warn!(%err, command, "launch failed"),
         }
+    }
+
+    /// The command ended badly. While its window is still waited for, the app did not open:
+    /// the card goes at once and the person is told, instead of a card that fades after the wait.
+    fn launch_exited(&mut self, exit: Exit) {
+        let Some(launch) = self.launch.as_mut().filter(|l| l.started == exit.started && l.window.is_none() && l.end.is_none()) else { return };
+        launch.end = Some(Instant::now());
+        tracing::warn!(name = exit.name, code = exit.code, "launch: the command failed");
+        let Some(name) = exit.name else { return };
+        let body = exit.code.map(|code| tr!("launch-failed-code", code = code)).unwrap_or_default();
+        self.notes_warn(&name, &tr!("launch-failed"), &body);
+        self.request_redraw();
     }
 
     /// A window was mapped; `first` if there was no other. It takes the launch being waited for,
