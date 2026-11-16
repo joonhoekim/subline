@@ -34,6 +34,10 @@ pub struct Pip {
     pinch: Option<touch::Pinch>,
 }
 
+/// How far in from the display's side a put away one is taken by a finger: the overview's
+/// least for a button.
+const STASHED_REACH_MM: f64 = 9.0;
+
 pub struct Entry {
     pub window: Window,
     pub output: Output,
@@ -142,7 +146,17 @@ impl Subline {
     /// The window drawn at `pos`, front first, while it takes input.
     pub fn pip_at(&self, pos: Point<f64, Logical>) -> Option<Window> {
         let now = self.frame;
-        self.pip.entries.iter().rev().find(|e| self.pip_live(&e.output) && self.pip_drawn_in_space(e, now).is_some_and(|r| r.contains(pos))).map(|e| e.window.clone())
+        self.pip.entries.iter().rev().find(|e| self.pip_live(&e.output) && self.pip_drawn_in_space(e, now).is_some_and(|r| self.pip_reach(e, r).contains(pos))).map(|e| e.window.clone())
+    }
+
+    /// Where a finger takes it: one put away is taken a finger's width in from its tab, which
+    /// is narrower than the edge's band beside it.
+    fn pip_reach(&self, e: &Entry, drawn: Rectangle<f64, Logical>) -> Rectangle<f64, Logical> {
+        if e.stashed.is_none() {
+            return drawn;
+        }
+        let more = (self.px_per_mm(&e.output) * STASHED_REACH_MM - drawn.size.w.min(self.px_per_mm(&e.output) * self.settings.number("pip.tab_mm"))).max(0.0);
+        Rectangle::new((drawn.loc.x - more, drawn.loc.y).into(), (drawn.size.w + 2.0 * more, drawn.size.h).into())
     }
 
     /// The client surface of a picture in picture at `pos`, and its origin as this point sees

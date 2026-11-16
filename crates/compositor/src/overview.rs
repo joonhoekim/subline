@@ -919,7 +919,10 @@ impl Scene<'_> {
         let size = self.label_size();
         let (d, inset) = (size.close as f64, size.inset as f64);
         let circle = Rectangle::new((row.loc.x + row.size.w - inset - d, row.loc.y + inset).into(), (d, d).into());
-        let mut hit = around(circle, self.mm(TARGET_MM));
+        // On a tile too small to give a finger's width away the button is only what is drawn:
+        // most of the tile stays the way into the window, not the way to close it.
+        let target = self.mm(TARGET_MM);
+        let mut hit = if tile.size.w.min(tile.size.h) < 3.0 * target { circle } else { around(circle, target) };
         hit.loc.y = hit.loc.y.max(tile.loc.y).min(tile.loc.y + tile.size.h - hit.size.h);
         hit.loc.x = hit.loc.x.min(tile.loc.x + tile.size.w - hit.size.w);
         Some((circle, hit))
