@@ -60,7 +60,7 @@ struct Slider {
 
 impl Slider {
     fn new(direction: Direction) -> Rc<Self> {
-        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.01);
+        let scale = crate::widgets::no_scroll(gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.01));
         scale.set_hexpand(true);
         scale.set_draw_value(false);
         scale.set_valign(gtk::Align::Center);

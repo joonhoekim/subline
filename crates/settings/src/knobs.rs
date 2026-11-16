@@ -423,7 +423,7 @@ impl Control {
         match knob.kind {
             Kind::Number { min, max } => {
                 let s = shown(knob);
-                let spin = gtk::SpinButton::with_range(min * s.scale, max * s.scale, s.step);
+                let spin = crate::widgets::no_scroll(gtk::SpinButton::with_range(min * s.scale, max * s.scale, s.step));
                 spin.set_digits(s.digits);
                 spin.set_numeric(false);
                 spin.set_width_chars(8);

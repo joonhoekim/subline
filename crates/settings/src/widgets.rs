@@ -3,6 +3,27 @@
 use adw::prelude::*;
 use gtk::gio;
 
+/// A number or a slider that the wheel (and two fingers on a touchpad) leaves alone: scrolling
+/// the page over it changed its value by mistake. The scroll goes on to the page.
+pub fn no_scroll<W: IsA<gtk::Widget>>(widget: W) -> W {
+    let mut stack = vec![widget.clone().upcast::<gtk::Widget>()];
+    while let Some(w) = stack.pop() {
+        if w.is::<gtk::SpinButton>() || w.is::<gtk::Range>() {
+            for controller in w.observe_controllers().into_iter().flatten() {
+                if let Ok(scroll) = controller.downcast::<gtk::EventControllerScroll>() {
+                    scroll.set_propagation_phase(gtk::PropagationPhase::None);
+                }
+            }
+        }
+        let mut child = w.first_child();
+        while let Some(c) = child {
+            child = c.next_sibling();
+            stack.push(c);
+        }
+    }
+    widget
+}
+
 /// A round, flat button with an icon, big enough for a finger.
 pub fn icon_button(icon: &str, tip: &str) -> gtk::Button {
     let button = gtk::Button::from_icon_name(icon);
@@ -170,5 +191,42 @@ mod tests {
         assert_eq!(filter("  "), [0, 1, 2]);
         assert!(has_words(&words("los ang"), &["America/Los_Angeles", "Los Angeles"]));
         assert!(!has_words(&words("seoul"), &["Tokyo"]));
+    }
+}
+
+#[cfg(test)]
+mod scroll_tests {
+    use super::*;
+
+    fn scrolls(widget: &gtk::Widget) -> usize {
+        let mut count = 0;
+        let mut stack = vec![widget.clone()];
+        while let Some(w) = stack.pop() {
+            count += w.observe_controllers().into_iter().flatten().filter(|c| c.is::<gtk::EventControllerScroll>() && c.downcast_ref::<gtk::EventController>().is_some_and(|c| c.propagation_phase() != gtk::PropagationPhase::None)).count();
+            let mut child = w.first_child();
+            while let Some(c) = child {
+                child = c.next_sibling();
+                stack.push(c);
+            }
+        }
+        count
+    }
+
+    /// Needs a display; without one it checks nothing.
+    #[test]
+    fn numbers_and_sliders_leave_the_wheel_to_the_page() {
+        if gtk::init().is_err() || adw::init().is_err() {
+            return;
+        }
+        let made: [gtk::Widget; 2] = [gtk::SpinButton::with_range(0.0, 9.0, 1.0).upcast(), gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.1).upcast()];
+        for widget in made {
+            assert!(scrolls(&widget) > 0, "{} takes the wheel as GTK makes it", widget.type_().name());
+            assert_eq!(scrolls(&no_scroll(widget.clone())), 0, "{}", widget.type_().name());
+        }
+        // The rows of numbers and the lists never took it: nothing to turn off there.
+        let quiet: [gtk::Widget; 3] = [adw::SpinRow::with_range(0.0, 9.0, 1.0).upcast(), gtk::DropDown::from_strings(&["a", "b"]).upcast(), adw::ComboRow::new().upcast()];
+        for widget in quiet {
+            assert_eq!(scrolls(&widget), 0, "{}", widget.type_().name());
+        }
     }
 }

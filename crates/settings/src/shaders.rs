@@ -521,7 +521,7 @@ impl Page {
         row.set_subtitle(&glib::markup_escape_text(&about));
         row.set_subtitle_lines(0);
         let reset = icon_button("edit-undo-symbolic", &tr!("knob-reset", value = value_text(knob, knob.default)));
-        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, knob.min, knob.max, knob.step);
+        let scale = crate::widgets::no_scroll(gtk::Scale::with_range(gtk::Orientation::Horizontal, knob.min, knob.max, knob.step));
         scale.set_width_request(200);
         scale.set_valign(gtk::Align::Center);
         scale.set_draw_value(true);

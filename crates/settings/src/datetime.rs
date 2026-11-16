@@ -370,7 +370,7 @@ impl Page {
         let calendar = gtk::Calendar::new();
         calendar.select_day(&now);
         let spin = |max: f64, value: i32| {
-            let s = gtk::SpinButton::with_range(0.0, max, 1.0);
+            let s = crate::widgets::no_scroll(gtk::SpinButton::with_range(0.0, max, 1.0));
             s.set_value(value as f64);
             s.set_orientation(gtk::Orientation::Vertical);
             s.set_wrap(true);

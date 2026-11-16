@@ -104,7 +104,7 @@ fn row(look: &str, tune: Tune, file: &std::rc::Weak<crate::file::File>) -> (adw:
     row.set_subtitle_lines(0);
     let reset = icon_button("edit-undo-symbolic", &tr!("knob-reset", value = value_text(&tune, tune.value as f64)));
     reset.set_valign(gtk::Align::Center);
-    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, tune.max as f64, tune.step as f64);
+    let scale = crate::widgets::no_scroll(gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, tune.max as f64, tune.step as f64));
     scale.set_width_request(200);
     scale.set_valign(gtk::Align::Center);
     scale.set_draw_value(true);
