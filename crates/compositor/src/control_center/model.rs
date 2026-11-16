@@ -31,15 +31,6 @@ pub(super) enum Hit {
     Switch(Detail),
     /// A detail's row, by its place.
     Row(usize),
-    /// The password's field, and its button.
-    Field,
-    Join,
-}
-
-#[derive(Default)]
-pub struct ControlCenter {
-    /// While a Wi-Fi password is asked the keys are Latin; whether they were Hangul before.
-    pub(super) hangul: Option<bool>,
 }
 
 /// What the control center shows of the rest of the shell, made for drawing it.
@@ -49,9 +40,6 @@ pub struct CcFacts {
     pub battery: Option<(String, String)>,
     /// Each tile's state, by its place in `TILES`.
     pub tiles: Vec<(Option<bool>, String)>,
-    /// The password typed so far, as it shows, and whether the network takes it.
-    pub password: Option<String>,
-    pub password_fits: bool,
 }
 
 /// A long press under way: a power item to be held, or a tile whose detail it opens.
@@ -103,8 +91,6 @@ pub struct CcView {
     pub(super) detail: Option<Detail>,
     /// 0 the tiles, 1 the detail; between while it slides.
     pub(super) depth: Reveal,
-    /// The Wi-Fi network whose password row is out, by key, and how far.
-    pub(super) password: Option<(String, Reveal)>,
     pub(super) touch: Option<CcTouch>,
     /// The tiles' body and the detail's, each scrolled on its own.
     pub(super) scroll: [Scroller; 2],
@@ -121,14 +107,7 @@ impl CcView {
         self.depth.settled(now, crate::motion::SETTLED);
         if self.depth.target() == 0.0 && !self.depth.is_moving() && !self.depth.is_held() {
             self.detail = None;
-            self.password = None;
             self.scroll[1] = Scroller::default();
-        }
-        if let Some((_, reveal)) = &mut self.password {
-            reveal.settled(now, crate::motion::SETTLED);
-            if reveal.target() == 0.0 && !reveal.is_moving() {
-                self.password = None;
-            }
         }
         for scroll in &mut self.scroll {
             scroll.slide.settled(now, crate::motion::SETTLED_PX);
@@ -146,7 +125,6 @@ impl CcView {
     fn animating(&self) -> bool {
         self.hold.is_some_and(|h| !h.fired)
             || self.depth.is_moving()
-            || self.password.as_ref().is_some_and(|(_, r)| r.is_moving())
             || self.scroll.iter().any(|s| s.slide.motion.is_moving())
     }
 
@@ -172,7 +150,6 @@ impl CcView {
     pub(super) fn open_detail(&mut self, detail: Detail, now: Instant, omega: f64) {
         if self.detail != Some(detail) {
             self.scroll[1] = Scroller::default();
-            self.password = None;
         }
         self.detail = Some(detail);
         self.power_menu = false;
@@ -184,9 +161,6 @@ impl CcView {
         match velocity {
             Some(velocity) => self.depth.go(false, velocity, now, omega),
             None => self.depth.aim(false, now, omega),
-        }
-        if let Some((_, reveal)) = &mut self.password {
-            reveal.aim(false, now, omega);
         }
     }
 }
@@ -217,8 +191,6 @@ impl Subline {
         self.providers_watch(Consumer::WifiDetail, wifi);
         self.providers_watch(Consumer::BluetoothDetail, bluetooth);
         self.providers_watch(Consumer::SoundDetail, sound);
-        let asking = self.panels().any(|p| p.shown(PanelKind::ControlCenter) && p.cc.password.as_ref().is_some_and(|(_, r)| r.target() > 0.5));
-        self.cc_password_follow(asking);
         self.screenshot_tick();
         self.screencast_tick();
     }
@@ -251,9 +223,7 @@ impl Subline {
     }
 
     pub fn cc_facts(&self) -> CcFacts {
-        let field = self.field.as_ref().filter(|f| f.purpose == crate::field::Purpose::WifiPassword);
-        let password_fits = field.is_some_and(|f| self.cc_asked().is_some_and(|n| subline_services::wifi::password_fits(n.security, &f.text)));
-        CcFacts { battery: self.cc_battery(), tiles: TILES.iter().map(|row| (row.state)(self)).collect::<Vec<_>>(), password: field.map(crate::field::Field::shown), password_fits }
+        CcFacts { battery: self.cc_battery(), tiles: TILES.iter().map(|row| (row.state)(self)).collect::<Vec<_>>() }
     }
 
     /// A long press on display `output`'s control center held long enough: a power item does

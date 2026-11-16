@@ -130,8 +130,9 @@ pub enum Fx {
     Tile(crate::control_center::Tile),
     /// A screen shader preset, by name, put on the screen.
     ShaderPreset(String),
-    /// The Wi-Fi password typed joins its network.
-    WifiJoin,
+    /// The card that joins a Wi-Fi network: the one in sight by this key, or one that does not
+    /// tell its name.
+    WifiAsk(Option<String>),
     /// Told to the power policy: the lock, sleep.
     Power(subline_power::Event),
     /// A clipboard history entry chosen, by its place in the history.
@@ -281,7 +282,7 @@ impl Subline {
                 Fx::Settings(changes) => self.settings_set(&changes),
                 Fx::Tile(tile) => self.cc_tile_tapped(tile),
                 Fx::ShaderPreset(name) => self.shader_preset(&name),
-                Fx::WifiJoin => self.cc_wifi_join(),
+                Fx::WifiAsk(key) => self.join_open(key),
                 Fx::Power(event) => self.power_event(event),
                 Fx::ClipPick(index) => {
                     if let Err(err) = self.clipboard_pick(index) {
@@ -322,6 +323,9 @@ pub enum SurfaceId {
     Capture,
     /// The colour picker: as capture mode.
     Picker,
+    /// The card that joins a Wi-Fi network: over the panel it was asked from, in the room above
+    /// the keyboard.
+    Join,
     /// layer-shell's overlay layer: over the shell, under the cursor and the OSD.
     Overlay,
     Strip,
@@ -391,26 +395,27 @@ pub const SURFACES: &[Surface] = &[
     row(Chooser, None, Some(0), None, Some(5)),
     row(Capture, None, Some(1), None, Some(9)),
     row(Picker, None, Some(2), None, Some(10)),
-    row(Overlay, Some("overlay"), Some(6), None, None),
+    row(Join, None, Some(3), None, Some(12)),
+    row(Overlay, Some("overlay"), Some(7), None, None),
     row(Strip, Some("strip"), None, None, None),
-    row(Panel, Some("panel"), Some(5), Some(0), Some(4)),
-    row(Banner, None, Some(3), None, None),
+    row(Panel, Some("panel"), Some(6), Some(0), Some(4)),
+    row(Banner, None, Some(4), None, None),
     row(Launch, Some("banner+launch"), None, None, Some(3)),
-    row(Tour, None, Some(4), None, Some(11)),
+    row(Tour, None, Some(5), None, Some(11)),
     row(MoveMap, Some("moves"), None, Some(6), None),
-    row(Osk, Some("osk"), Some(7), None, Some(0)),
+    row(Osk, Some("osk"), Some(8), None, Some(0)),
     row(InputPad, Some("input pad"), None, None, None),
-    row(Modal, Some("modal"), Some(8), None, Some(2)),
-    row(Dock, Some("dock"), Some(9), Some(3), None),
-    row(Pip, Some("pip"), Some(10), None, Some(6)),
+    row(Modal, Some("modal"), Some(9), None, Some(2)),
+    row(Dock, Some("dock"), Some(10), Some(3), None),
+    row(Pip, Some("pip"), Some(11), None, Some(6)),
     row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
-    row(Top, Some("top"), Some(11), None, None),
-    row(Home, Some("home"), Some(13), None, Some(1)),
+    row(Top, Some("top"), Some(12), None, None),
+    row(Home, Some("home"), Some(14), None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
-    row(Tiles, None, Some(12), Some(5), None),
-    row(Overview, Some("overview"), Some(14), Some(2), None),
-    row(Windows, None, Some(15), Some(4), Some(8)),
+    row(Tiles, None, Some(13), Some(5), None),
+    row(Overview, Some("overview"), Some(15), Some(2), None),
+    row(Windows, None, Some(16), Some(4), Some(8)),
     row(Bottom, None, None, None, None),
     row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
@@ -481,11 +486,14 @@ impl Subline {
             Chooser => here.is_some_and(|here| self.chooser.claims(&here.output, event)),
             Capture => here.is_some_and(|here| self.capture_mode.claims(&here.output, event)),
             Picker => here.is_some_and(|here| self.picker.claims(&here.output, event)),
+            Join => here.is_some_and(|here| self.join_claims(here, event)),
             Tour => here.is_some_and(|here| {
                 self.tour.claims(here, event) && !matches!(event, TouchEvent::Down { x, y, .. } if self.panel_covers(here, here.at(x, y)))
             }),
             Banner => here.is_some_and(|here| self.banner_claims(here, event)),
-            Panel => here.is_some_and(|here| self.displays.list[here.display].desk.shell.panel.claims(event)),
+            // Under the card that joins a network a new finger is the keyboard's, not the panel's
+            // to go away by.
+            Panel => here.is_some_and(|here| !(matches!(event, TouchEvent::Down { .. }) && self.join.up_on(&here.output)) && self.displays.list[here.display].desk.shell.panel.claims(event)),
             Osk => self.osk_claims(event),
             Dock => here.is_some_and(|here| self.dock_claims(here, event)),
             Pip => self.pip_claims(event),
@@ -504,6 +512,7 @@ impl Subline {
             (Chooser, Some(here)) => self.parts(here, |p| p.chooser.touch(&mut p.cx, t_us, event)),
             (Capture, Some(here)) => self.parts(here, |p| p.capture_mode.touch(&mut p.cx, event)),
             (Picker, Some(here)) => self.parts(here, |p| p.picker.touch(&mut p.cx, event)),
+            (Join, Some(here)) => self.join_touch(here, event),
             (Tour, Some(here)) => self.parts(here, |p| p.tour.touch(&mut p.cx, p.paint, event)),
             (Banner, Some(here)) => self.banner_touch(here, t_us, event),
             (Panel, Some(here)) => self.panel_touch(here, t_us, event),
@@ -561,6 +570,7 @@ impl Subline {
                 Chooser => self.chooser_tick(now),
                 Capture => self.capture_mode_tick(),
                 Picker => self.picker_tick(),
+                Join => self.join_tick(now),
                 Tour => self.tour_tick(now),
                 Pip => self.pip_tick(now),
                 Switcher => self.switcher.tick(now),
@@ -594,6 +604,7 @@ impl Subline {
             Panel => self.pages_animating(),
             Osd => self.osd.animating(self.frame),
             Chooser => self.chooser.animating(),
+            Join => self.join.animating(),
             Switcher => self.switcher.animating(),
             Windows => self.window_fades.animating(),
             Pip => self.pip.animating(),
@@ -623,6 +634,7 @@ impl Subline {
                 Chooser => elements.extend(self.parts(here, |p| p.chooser.render(&p.cx, &mut draw!(p, renderer, scale), p.home))),
                 Capture => elements.extend(self.parts(here, |p| p.capture_mode.render(&p.cx, &mut draw!(p, renderer, scale)))),
                 Picker => elements.extend(self.parts(here, |p| p.picker.render(&p.cx, &mut draw!(p, renderer, scale)))),
+                Join => elements.extend(self.join_elements(here, renderer, scale)),
                 Tour => elements.extend(self.parts(here, |p| p.tour.render(&p.cx, &mut draw!(p, renderer, scale)))),
                 Strip => elements.extend(self.strip_elements(here, renderer, scale)),
                 Panel => elements.extend(self.panel_elements(here, renderer, scale)),
@@ -720,15 +732,15 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Overlay, Strip, Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
+                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Join, Overlay, Strip, Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
                 Overview, Windows, Bottom, Background, Wallpaper
             ]
         );
-        assert_eq!(claim_order(), [Chooser, Capture, Picker, Banner, Tour, Panel, Overlay, Osk, Modal, Dock, Pip, Top, Tiles, Home, Overview, Windows]);
+        assert_eq!(claim_order(), [Chooser, Capture, Picker, Join, Banner, Tour, Panel, Overlay, Osk, Modal, Dock, Pip, Top, Tiles, Home, Overview, Windows]);
         let modal: Vec<SurfaceId> = claim_order().iter().copied().filter(|id| id.takes_part(true)).collect();
         assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
         assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap]);
-        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher, Windows, Capture, Picker, Tour]);
+        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher, Windows, Capture, Picker, Tour, Join]);
         let drawn_in_modal: Vec<SurfaceId> = stack.into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(drawn_in_modal, [Cursor, Osk, Modal]);
     }

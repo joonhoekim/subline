@@ -369,6 +369,12 @@ impl Compositor {
         self.tap(self.cc_at(name));
     }
 
+    /// Taps what is called `name` on the card that joins a Wi-Fi network, waited for.
+    pub fn join_tap(&self, name: &str) {
+        let r = wait_for(name, || self.state().join?.hits.into_iter().find(|h| h.name == name).map(|h| h.rect));
+        self.tap(self.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0)));
+    }
+
     /// Held until its long press comes, then let go.
     pub fn cc_hold(&self, name: &str) {
         let at = self.cc_at(name);

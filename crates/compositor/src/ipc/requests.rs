@@ -104,6 +104,7 @@ impl Subline {
                     _ => self.cc_state(),
                 };
                 state.tutorial = self.tour_state();
+                state.join = self.join_state();
                 state.tray = self.tray_state();
                 state.panel_tabs = self.panel_tabs_state();
                 state.clipboard = self.clipboard_state();

@@ -196,7 +196,7 @@ impl crate::panel::Panel {
             }),
             Hit::More(detail) => self.cc.open_detail(detail, now, omega),
             Hit::Slider(_) => {}
-            Hit::Back | Hit::Switch(_) | Hit::Row(_) | Hit::Field | Hit::Join => {
+            Hit::Back | Hit::Switch(_) | Hit::Row(_) => {
                 let rows: Vec<_> = layout.bodies.get(1).map(|b| b.rows.iter().map(|(_, r)| r.clone()).collect()).unwrap_or_default();
                 if let Hit::Row(i) = hit
                     && rows.get(i).map(|r| &r.key) != touch.as_ref().and_then(|t| t.row.as_ref())

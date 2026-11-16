@@ -76,7 +76,8 @@ impl Nm {
     fn add_and_activate_connection(&self, settings: HashMap<String, HashMap<String, OwnedValue>>, _device: OwnedObjectPath, ap: OwnedObjectPath) -> (OwnedObjectPath, OwnedObjectPath) {
         let psk = settings.get("802-11-wireless-security").and_then(|s| s.get("psk")).and_then(|v| String::try_from(v.try_clone().ok()?).ok());
         let mgmt = settings.get("802-11-wireless-security").and_then(|s| s.get("key-mgmt")).and_then(|v| String::try_from(v.try_clone().ok()?).ok());
-        self.calls.lock().unwrap().push(format!("AddAndActivateConnection {} {} {}", ap.as_str(), mgmt.unwrap_or_default(), psk.unwrap_or_default()));
+        let hidden = settings.get("802-11-wireless").and_then(|s| s.get("hidden")).and_then(|v| bool::try_from(v.try_clone().ok()?).ok()).unwrap_or(false);
+        self.calls.lock().unwrap().push(format!("AddAndActivateConnection {} {} {}{}", ap.as_str(), mgmt.unwrap_or_default(), psk.unwrap_or_default(), if hidden { " hidden" } else { "" }));
         (path("/org/freedesktop/NetworkManager/Settings/9"), path(ACTIVE))
     }
 }

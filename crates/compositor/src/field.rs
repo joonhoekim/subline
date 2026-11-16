@@ -16,8 +16,10 @@ pub enum Purpose {
     /// The greeter's: shown as dots, never composed or copied; Enter logs in.
     Password,
     Search,
-    /// A Wi-Fi network's, in control center: secret as the greeter's; Enter joins.
+    /// A Wi-Fi network's, on the card that joins it: secret as the greeter's; Enter joins.
     WifiPassword,
+    /// The name of a Wi-Fi network that does not tell it, on the same card.
+    WifiName,
     /// The clipboard panel's: what is typed in it narrows the history.
     Filter,
 }
@@ -40,14 +42,6 @@ impl Field {
 
     pub fn secret(&self) -> bool {
         matches!(self.purpose, Purpose::Password | Purpose::WifiPassword)
-    }
-
-    pub fn shown(&self) -> String {
-        if self.secret() {
-            "•".repeat(self.text.chars().count())
-        } else {
-            format!("{}{}", self.text, self.preedit)
-        }
     }
 }
 
@@ -138,7 +132,7 @@ impl Subline {
         match field.purpose {
             Purpose::Password => self.greeter_login(),
             Purpose::Search => self.home_submit(),
-            Purpose::WifiPassword => self.cc_wifi_join(),
+            Purpose::WifiPassword | Purpose::WifiName => self.join_submit(),
             Purpose::Filter => {}
         }
     }

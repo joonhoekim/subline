@@ -1,57 +1,622 @@
-//! A new secured Wi-Fi network's password: the shell's own secret field takes it from the
-//! on-screen keyboard (or a physical one) while its row is out, and joining hands it to
+//! Joining a Wi-Fi network that asks for something: a card over the panel, in the room above
+//! the on-screen keyboard, with the shell's own field for its password (and, for a network
+//! that does not tell its name, the name and the security picked). Joining hands it all to
 //! NetworkManager once, in the new connection.
 
+use std::time::Instant;
+
+use smithay::{
+    backend::renderer::{
+        ImportAll, ImportMem, Renderer,
+        element::{
+            Kind,
+            solid::{SolidColorBuffer, SolidColorRenderElement},
+        },
+    },
+    input::keyboard::Keysym,
+    output::Output,
+    utils::{Logical, Point, Rectangle},
+};
+use subline_gesture::TouchEvent;
+use subline_i18n::tr;
+use subline_services::wifi::{Network, Security, password_fits};
+
+use super::view::{Canvas, line_h};
 use crate::{
     field::{Field, Purpose},
+    look::pal,
+    motion::{Reveal, SETTLED},
     panel::PanelKind,
     providers::SystemCommand,
+    render::ShellElement,
     state::Subline,
+    surfaces::{Draw, Here},
+    theme::{FONT, FONT_SMALL},
 };
 
-impl Subline {
-    /// The network whose password row is out on some display.
-    pub(super) fn cc_asked(&self) -> Option<subline_services::wifi::Network> {
-        let key = self.panels().filter(|p| p.shown(PanelKind::ControlCenter)).find_map(|p| p.cc.password.as_ref().filter(|(_, r)| r.target() > 0.5).map(|(k, _)| k.clone()))?;
-        self.providers.wifi_list.networks.iter().find(|n| n.key() == key).cloned()
-    }
+const MARGIN: i32 = 16;
+const PAD: i32 = 16;
+const GAP: i32 = 10;
+const MAX_W: i32 = 420;
+const RADIUS: i32 = 20;
+const HEAD_H: i32 = 44;
+const FIELD_H: i32 = 48;
+const CHIP_H: i32 = 40;
+const PEEK_W: i32 = 48;
+const MARK: i32 = 20;
+const BACKDROP: f32 = 0.45;
+/// How far below its place the card starts, coming in.
+const RISE: f64 = 24.0;
 
-    /// The field is there exactly while a password row is out.
-    pub(super) fn cc_password_follow(&mut self, asking: bool) {
-        let ours = self.field.as_ref().is_some_and(|f| f.purpose == Purpose::WifiPassword);
-        if asking && !ours {
-            self.compose_flush();
-            self.cc.hangul = Some(self.osk_hangul());
-            self.osk_latin(true);
-            self.field = Some(Field::new(Purpose::WifiPassword));
-            self.osk_wake();
-        } else if !asking && ours {
-            self.field = None;
-            if let Some(hangul) = self.cc.hangul.take() {
-                self.osk_latin(!hangul);
-            }
-            self.osk_wake();
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Part {
+    Cancel,
+    Join,
+    Name,
+    Password,
+    /// Shows the password as typed, or as dots again.
+    Peek,
+    Kind(Security),
+}
+
+impl Part {
+    fn id(self) -> String {
+        match self {
+            Part::Kind(s) => format!("kind:{}", if s == Security::Open { "none" } else { s.label() }).to_lowercase(),
+            other => format!("{other:?}").to_lowercase(),
         }
     }
+}
 
-    /// Enter in the field, or its button: the network is joined with the password, if it takes
-    /// one like it.
-    pub fn cc_wifi_join(&mut self) {
-        let Some(network) = self.cc_asked() else { return };
-        let Some(password) = self.field.as_ref().filter(|f| f.purpose == Purpose::WifiPassword).map(|f| f.text.clone()) else { return };
-        if !subline_services::wifi::password_fits(network.security, &password) {
+struct Open {
+    output: Output,
+    /// None: one that does not tell its name, named here.
+    network: Option<Network>,
+    security: Security,
+    /// What is typed in the field not typed into now; the other's is the shell field's.
+    name: String,
+    password: String,
+    focus: Part,
+    peek: bool,
+    reveal: Reveal,
+    /// Joined or cancelled: on its way out.
+    going: bool,
+    /// The finger on it, and what it landed on.
+    finger: Option<(u32, Option<Part>, bool)>,
+    /// It starts on Latin keys, as most names and every password are; whether they were Hangul
+    /// before.
+    hangul: bool,
+}
+
+#[derive(Default)]
+pub struct Join {
+    open: Option<Open>,
+    backdrop: Option<SolidColorBuffer>,
+}
+
+/// What the card is made of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Form {
+    hidden: bool,
+    asks: bool,
+    focus: Part,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Card {
+    rect: Rectangle<i32, Logical>,
+    /// Between the two buttons.
+    title: Rectangle<i32, Logical>,
+    /// The line under the head: what secures a network that tells its name.
+    sub: Option<Point<i32, Logical>>,
+    hits: Vec<(Rectangle<i32, Logical>, Part)>,
+}
+
+impl Card {
+    #[cfg(test)]
+    fn at(&self, part: Part) -> Option<Rectangle<i32, Logical>> {
+        self.hits.iter().find(|(_, p)| *p == part).map(|(r, _)| *r)
+    }
+
+    fn hit(&self, pos: Point<f64, Logical>) -> Option<Part> {
+        self.hits.iter().find(|(r, _)| r.to_f64().contains(pos)).map(|(_, p)| *p)
+    }
+}
+
+/// The card on `view` between `top` and `bottom` (the strip and the keyboard): in the middle of
+/// that room, or, too tall for it, where the field typed into is in it. `buttons` are as wide as
+/// their words want.
+fn card(view: Rectangle<i32, Logical>, top: i32, bottom: i32, form: Form, buttons: (i32, i32), ts: f64) -> Card {
+    let w = (view.size.w - 2 * MARGIN).min(MAX_W);
+    let inner = w - 2 * PAD;
+    let head_h = HEAD_H.max(line_h(FONT, ts) + 18);
+    let field_h = FIELD_H.max(line_h(FONT, ts) + 22);
+    let mut hits = Vec::new();
+    let mut y = PAD;
+    hits.push((Rectangle::new((PAD, y).into(), (buttons.0, head_h).into()), Part::Cancel));
+    hits.push((Rectangle::new((w - PAD - buttons.1, y).into(), (buttons.1, head_h).into()), Part::Join));
+    let title = Rectangle::new((PAD + buttons.0 + GAP, y).into(), ((inner - buttons.0 - buttons.1 - 2 * GAP).max(0), head_h).into());
+    y += head_h + GAP;
+    let mut sub = None;
+    if form.hidden {
+        hits.push((Rectangle::new((PAD, y).into(), (inner, field_h).into()), Part::Name));
+        y += field_h + GAP;
+        let chip_h = CHIP_H.max(line_h(FONT_SMALL, ts) + 18);
+        let n = Security::PICKED.len() as i32;
+        let chip_w = (inner - (n - 1) * GAP / 2) / n;
+        for (i, kind) in Security::PICKED.into_iter().enumerate() {
+            hits.push((Rectangle::new((PAD + i as i32 * (chip_w + GAP / 2), y).into(), (chip_w, chip_h).into()), Part::Kind(kind)));
+        }
+        y += chip_h + GAP;
+    } else {
+        let h = line_h(FONT_SMALL, ts);
+        sub = Some(Point::from((PAD + 4, y + h / 2)));
+        y += h + GAP;
+    }
+    if form.asks {
+        hits.push((Rectangle::new((PAD, y).into(), (inner - PEEK_W, field_h).into()), Part::Password));
+        hits.push((Rectangle::new((PAD + inner - PEEK_W, y).into(), (PEEK_W, field_h).into()), Part::Peek));
+        y += field_h + GAP;
+    }
+    let h = y - GAP + PAD;
+    let room = bottom - top - 2 * MARGIN;
+    let rest = if h <= room {
+        top + MARGIN + (room - h) / 2
+    } else {
+        let typed = hits.iter().find(|(_, p)| *p == form.focus).map_or(h / 2, |(r, _)| r.loc.y + r.size.h / 2);
+        ((top + bottom) / 2 - typed).clamp(bottom - MARGIN - h, top + MARGIN)
+    };
+    let origin = Point::<i32, Logical>::from((view.loc.x + (view.size.w - w) / 2, rest));
+    let moved = |r: Rectangle<i32, Logical>| Rectangle::new(origin + r.loc, r.size);
+    Card { rect: Rectangle::new(origin, (w, h).into()), title: moved(title), sub: sub.map(|p| origin + p), hits: hits.into_iter().map(|(r, p)| (moved(r), p)).collect() }
+}
+
+impl Open {
+    fn hidden(&self) -> bool {
+        self.network.is_none()
+    }
+
+    fn form(&self) -> Form {
+        Form { hidden: self.hidden(), asks: self.security.asks(), focus: self.focus }
+    }
+}
+
+impl Join {
+    /// Up and not yet answered.
+    pub fn is_open(&self) -> bool {
+        self.open.as_ref().is_some_and(|o| !o.going)
+    }
+
+    pub fn up_on(&self, output: &Output) -> bool {
+        self.open.as_ref().is_some_and(|o| !o.going && &o.output == output)
+    }
+
+    pub fn animating(&self) -> bool {
+        self.open.as_ref().is_some_and(|o| o.reveal.is_moving())
+    }
+
+    fn tick(&mut self, now: Instant) {
+        if let Some(open) = &mut self.open
+            && open.reveal.settled(now, SETTLED)
+            && open.going
+        {
+            self.open = None;
+        }
+    }
+}
+
+impl Subline {
+    /// What is typed so far: the name and the password.
+    fn join_typed(&self) -> Option<(String, String)> {
+        let open = self.join.open.as_ref()?;
+        let typed = self.field.as_ref().filter(|f| matches!(f.purpose, Purpose::WifiName | Purpose::WifiPassword)).map(|f| format!("{}{}", f.text, f.preedit));
+        Some(match (open.focus, typed) {
+            (Part::Name, Some(name)) => (name, open.password.clone()),
+            (Part::Password, Some(password)) => (open.name.clone(), password),
+            _ => (open.name.clone(), open.password.clone()),
+        })
+    }
+
+    /// The network as it would be joined now, and its password if it takes one; none while
+    /// something is still missing.
+    fn join_ready(&self) -> Option<(Network, Option<String>)> {
+        let open = self.join.open.as_ref()?;
+        let (name, password) = self.join_typed()?;
+        let network = match &open.network {
+            Some(network) => network.clone(),
+            None => {
+                let name = name.trim();
+                if name.is_empty() || name.len() > 32 {
+                    return None;
+                }
+                // One in sight by that name is that one, with its saved connection.
+                let seen = self.providers.wifi_list.networks.iter().find(|n| n.ssid == name.as_bytes() && n.saved.is_some());
+                seen.cloned().unwrap_or_else(|| Network::hidden(name, open.security))
+            }
+        };
+        if network.saved.is_some() || !network.security.asks() {
+            return Some((network, None));
+        }
+        password_fits(network.security, &password).then_some((network, Some(password)))
+    }
+
+    /// The card comes up on the display at hand for the network in sight called `key`, or for
+    /// one that does not tell its name.
+    pub fn join_open(&mut self, key: Option<String>) {
+        if self.lock.locked {
             return;
         }
+        let Some(output) = self.current_output().cloned() else { return };
+        let network = match key {
+            Some(key) => match self.providers.wifi_list.networks.iter().find(|n| n.key() == key) {
+                Some(network) => Some(network.clone()),
+                None => return,
+            },
+            None => None,
+        };
+        let security = network.as_ref().map_or(Security::Psk, |n| n.security);
+        let focus = if network.is_some() { Part::Password } else { Part::Name };
+        let mut reveal = Reveal::at(0.0);
+        reveal.aim(true, Instant::now(), self.recognizer.config.spring_omega);
+        let hangul = self.osk_hangul();
+        self.join.open = Some(Open { output, network, security, name: String::new(), password: String::new(), focus, peek: false, reveal, going: false, finger: None, hangul });
+        self.osk_latin(true);
+        self.join_focus(focus);
+        self.request_redraw();
+    }
+
+    /// The shell's field becomes `part`'s, with what was typed there before.
+    fn join_focus(&mut self, part: Part) {
+        self.compose_flush();
+        let typed = self.join_typed();
+        let Some(open) = self.join.open.as_mut() else { return };
+        if let Some((name, password)) = typed {
+            (open.name, open.password) = (name, password);
+        }
+        open.focus = part;
+        let (purpose, text) = match part {
+            Part::Password => (Purpose::WifiPassword, open.password.clone()),
+            _ => (Purpose::WifiName, open.name.clone()),
+        };
+        let mut field = Field::new(purpose);
+        field.text = text;
+        self.field = Some(field);
+        self.osk_wake();
+        self.request_redraw();
+    }
+
+    /// The card goes, and the field with it.
+    pub fn join_close(&mut self) {
+        let omega = self.recognizer.config.spring_omega;
+        let Some(open) = self.join.open.as_mut().filter(|o| !o.going) else { return };
+        open.going = true;
+        open.finger = None;
+        open.reveal.aim(false, Instant::now(), omega);
+        let hangul = open.hangul;
+        if self.field.as_ref().is_some_and(|f| matches!(f.purpose, Purpose::WifiName | Purpose::WifiPassword)) {
+            self.field = None;
+        }
+        self.osk_latin(!hangul);
+        self.osk_wake();
+        self.request_redraw();
+    }
+
+    /// Enter in a field, or the button: joined, once nothing is missing. Enter in the name goes
+    /// on to the password while that is.
+    pub fn join_submit(&mut self) {
+        let Some(open) = self.join.open.as_ref().filter(|o| !o.going) else { return };
+        let Some((network, password)) = self.join_ready() else {
+            if open.focus == Part::Name && open.security.asks() {
+                self.join_focus(Part::Password);
+            }
+            return;
+        };
         let Some(device) = self.providers.wifi_list.device.clone() else { return };
         let key = network.key();
-        if self.providers.send(SystemCommand::WifiConnect { network, device, password: Some(password) }) {
+        if self.providers.send(SystemCommand::WifiConnect { network, device, password }) {
             self.providers.busy.push(key);
         }
-        let (now, omega) = (std::time::Instant::now(), self.recognizer.config.spring_omega);
-        for panel in self.panels_mut() {
-            panel.cc_password_close(now, omega);
+        self.join_close();
+    }
+
+    /// A key while the card is up; whether it is the card's.
+    pub fn join_key(&mut self, sym: Keysym) -> bool {
+        let Some(open) = self.join.open.as_ref().filter(|o| !o.going) else { return false };
+        match sym {
+            Keysym::Escape => self.join_close(),
+            Keysym::Tab | Keysym::ISO_Left_Tab if open.hidden() && open.security.asks() => self.join_focus(if open.focus == Part::Name { Part::Password } else { Part::Name }),
+            Keysym::Tab | Keysym::ISO_Left_Tab => {}
+            _ => return false,
         }
-        self.cc_password_follow(false);
+        true
+    }
+
+    fn join_tap(&mut self, part: Part) {
+        self.cue(crate::feedback::Cue::Tap);
+        match part {
+            Part::Cancel => self.join_close(),
+            Part::Join => self.join_submit(),
+            Part::Name | Part::Password => {
+                self.join_focus(part);
+                self.osk_show();
+            }
+            Part::Peek => {
+                if let Some(open) = &mut self.join.open {
+                    open.peek = !open.peek;
+                }
+            }
+            Part::Kind(kind) => {
+                let Some(open) = self.join.open.as_mut().filter(|o| o.hidden()) else { return };
+                open.security = kind;
+                if !kind.asks() && open.focus == Part::Password {
+                    self.join_focus(Part::Name);
+                }
+            }
+        }
         self.request_redraw();
+    }
+
+    /// The room the card is in on `here`, and the card.
+    fn join_card(&mut self, here: &Here) -> Option<Card> {
+        let open = self.join.open.as_ref().filter(|o| o.output == here.output)?;
+        let form = open.form();
+        let bottom = match self.osk_rect() {
+            Some((_, rect)) if here.osk => rect.loc.y.min(here.viewport.loc.y + here.viewport.size.h),
+            _ => here.viewport.loc.y + here.viewport.size.h - here.insets.bottom,
+        };
+        let top = here.viewport.loc.y + here.insets.top;
+        let ts = self.settings.number("appearance.text_scale");
+        let buttons = (self.paint.width(&tr!("control-cancel"), FONT) + 28, self.paint.width(&tr!("control-join"), FONT) + 28);
+        Some(card(here.viewport, top, bottom, form, buttons, ts))
+    }
+
+    pub fn join_claims(&mut self, here: &Here, event: TouchEvent) -> bool {
+        let Some(open) = self.join.open.as_ref().filter(|o| !o.going) else { return false };
+        match event {
+            // The keyboard under it keeps its own fingers.
+            TouchEvent::Down { x, y, .. } => open.finger.is_none() && open.output == here.output && !self.osk_under(here.at(x, y)),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => open.finger.is_some_and(|f| f.0 == slot),
+            TouchEvent::Cancel => open.finger.is_some(),
+            TouchEvent::Frame => false,
+        }
+    }
+
+    pub fn join_touch(&mut self, here: &Here, event: TouchEvent) {
+        match event {
+            TouchEvent::Down { slot, x, y } => {
+                let pos = here.at(x, y);
+                let Some(card) = self.join_card(here) else { return };
+                let inside = card.rect.to_f64().contains(pos);
+                if let Some(open) = &mut self.join.open {
+                    open.finger = Some((slot, card.hit(pos), inside));
+                }
+            }
+            TouchEvent::Motion { x, y, .. } => {
+                let pos = here.at(x, y);
+                let Some(card) = self.join_card(here) else { return };
+                // Slid off what it landed on, it taps nothing.
+                if let Some(open) = &mut self.join.open
+                    && let Some((_, part, _)) = &mut open.finger
+                    && part.is_some_and(|p| card.hit(pos) != Some(p))
+                {
+                    *part = None;
+                }
+            }
+            TouchEvent::Up { .. } => {
+                let Some((_, part, inside)) = self.join.open.as_mut().and_then(|o| o.finger.take()) else { return };
+                match part {
+                    Some(part) => self.join_tap(part),
+                    // Beside the card: away, unless something typed would be lost.
+                    None if !inside && self.join_typed().is_some_and(|(name, password)| name.is_empty() && password.is_empty()) => self.join_close(),
+                    None => {}
+                }
+            }
+            TouchEvent::Cancel => {
+                if let Some(open) = &mut self.join.open {
+                    open.finger = None;
+                }
+            }
+            TouchEvent::Frame => {}
+        }
+    }
+
+    /// Once a frame: the card goes with the lock, its display, Wi-Fi, or the panel it is over.
+    pub fn join_tick(&mut self, now: Instant) {
+        let gone = self.join.open.as_ref().filter(|o| !o.going).is_some_and(|o| {
+            let panel = self.displays.index(&o.output).is_some_and(|i| self.displays.list[i].desk.shell.panel.shown(PanelKind::ControlCenter));
+            let network = o.network.as_ref().is_none_or(|n| self.providers.wifi_list.networks.iter().any(|m| m.ssid == n.ssid));
+            self.lock.locked || !panel || !network || self.providers.network.wifi != Some(true)
+        });
+        if gone {
+            self.join_close();
+        }
+        if self.join.open.as_ref().is_some_and(|o| self.displays.index(&o.output).is_none()) {
+            self.join_close();
+            self.join.open = None;
+        }
+        self.join.tick(now);
+    }
+
+    pub fn join_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let Some(card) = self.join_card(here) else { return Vec::new() };
+        let Some((name, password)) = self.join_typed() else { return Vec::new() };
+        let ready = self.join_ready().is_some();
+        let Some(open) = self.join.open.as_ref() else { return Vec::new() };
+        let shown = open.reveal.value(here.frame).clamp(0.0, 1.0);
+        let p = pal();
+        let mut canvas = Canvas::default();
+        let title = match &open.network {
+            Some(network) => network.name.clone(),
+            None => tr!("control-wifi-hidden-title"),
+        };
+        let title = self.paint.fit(&title, FONT, card.title.size.w);
+        let title_w = self.paint.width(&title, FONT);
+        canvas.text(title, FONT, Point::from((card.title.loc.x + (card.title.size.w - title_w) / 2, card.title.loc.y + card.title.size.h / 2)), p.white);
+        if let (Some(at), Some(network)) = (card.sub, &open.network) {
+            canvas.text(tr!("control-wifi-secured-by", kind = network.security.label()), FONT_SMALL, at, p.muted);
+        }
+        for (rect, part) in &card.hits {
+            let mid = rect.loc.y + rect.size.h / 2;
+            let pressed = open.finger.is_some_and(|f| f.1 == Some(*part));
+            let centered = |canvas: &mut Canvas, paint: &mut crate::text::Paint, text: String, size: f32, color: [u8; 4]| {
+                let w = paint.width(&text, size);
+                canvas.text(text, size, Point::from((rect.loc.x + (rect.size.w - w) / 2, mid)), color);
+            };
+            match *part {
+                Part::Cancel => {
+                    centered(&mut canvas, &mut self.paint, tr!("control-cancel"), FONT, p.white);
+                    canvas.shape(*rect, rect.size.h / 2, if pressed { p.track } else { p.raised });
+                }
+                Part::Join => {
+                    centered(&mut canvas, &mut self.paint, tr!("control-join"), FONT, if ready { p.white } else { p.muted });
+                    canvas.shape(*rect, rect.size.h / 2, if ready { p.accent } else { p.raised });
+                }
+                Part::Name | Part::Password => {
+                    let secret = *part == Part::Password;
+                    let typed = if secret { &password } else { &name };
+                    let shown_text = if secret && !open.peek { "•".repeat(typed.chars().count()) } else { typed.clone() };
+                    let room = rect.size.w - 24;
+                    let x = rect.loc.x + 12;
+                    let focused = open.focus == *part && !open.going;
+                    if shown_text.is_empty() {
+                        canvas.text(if secret { tr!("control-password") } else { tr!("control-wifi-name") }, FONT, Point::from((x, mid)), p.muted);
+                        if focused {
+                            canvas.shape(Rectangle::new((x - 2, mid - line_h(FONT, 1.0) / 2).into(), (2, line_h(FONT, 1.0)).into()), 1, p.white);
+                        }
+                    } else {
+                        // Too long for the field, its end is what shows.
+                        let mut text = shown_text;
+                        while self.paint.width(&text, FONT) > room && text.chars().count() > 1 {
+                            text = text.chars().skip(1).collect();
+                        }
+                        let w = self.paint.width(&text, FONT);
+                        canvas.text(text, FONT, Point::from((x, mid)), p.white);
+                        if focused {
+                            canvas.shape(Rectangle::new((x + w + 1, mid - line_h(FONT, 1.0) / 2).into(), (2, line_h(FONT, 1.0)).into()), 1, p.white);
+                        }
+                    }
+                    // The password's field runs on under its eye.
+                    let whole = if secret { Rectangle::new(rect.loc, (rect.size.w + PEEK_W, rect.size.h).into()) } else { *rect };
+                    if focused {
+                        canvas.rings.push((whole, 12, p.accent, 1.0));
+                    }
+                    canvas.shape(whole, 12, p.field_bg);
+                }
+                Part::Peek => {
+                    let icon = if open.peek { "view-conceal-symbolic" } else { "view-reveal-symbolic" };
+                    canvas.marks.push((icon, Rectangle::new((rect.loc.x + (rect.size.w - MARK) / 2, mid - MARK / 2).into(), (MARK, MARK).into()), 1.0));
+                }
+                Part::Kind(kind) => {
+                    let on = open.security == kind;
+                    let text = if kind == Security::Open { tr!("control-wifi-security-none") } else { kind.label().to_owned() };
+                    centered(&mut canvas, &mut self.paint, text, FONT_SMALL, if on { p.white } else { p.muted });
+                    canvas.shape(*rect, rect.size.h / 2, if on { p.accent } else { p.raised });
+                }
+            }
+        }
+        canvas.card(card.rect, RADIUS, p.panel_bg, 1.0);
+        // It fades in rising to its place.
+        let alpha = shown as f32;
+        let rise = Point::<i32, Logical>::from((0, ((1.0 - shown) * RISE).round() as i32));
+        for at in canvas.texts.iter_mut().map(|t| (&mut t.2, &mut t.4)) {
+            *at.0 += rise;
+            *at.1 *= alpha;
+        }
+        for (rect, alpha_of) in canvas.shapes.iter_mut().map(|s| (&mut s.0, &mut s.3)).chain(canvas.rings.iter_mut().map(|s| (&mut s.0, &mut s.3))).chain(canvas.marks.iter_mut().map(|m| (&mut m.1, &mut m.2))) {
+            rect.loc += rise;
+            *alpha_of *= alpha;
+        }
+        let mut elements = canvas.elements(&mut Draw { renderer, paint: &mut self.paint, icons: &mut self.icons, scale });
+        // What is behind dims down to the keyboard, which stays as it is.
+        let bottom = match self.osk_rect() {
+            Some((_, rect)) if here.osk => rect.loc.y,
+            _ => here.viewport.loc.y + here.viewport.size.h,
+        };
+        let backdrop = self.join.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
+        backdrop.update((here.viewport.size.w, (bottom - here.viewport.loc.y).max(0)), [0.0, 0.0, 0.0, BACKDROP * alpha]);
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(backdrop, here.viewport.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
+        elements
+    }
+
+    pub fn join_state(&mut self) -> Option<subline_ipc::JoinState> {
+        let open = self.join.open.as_ref().filter(|o| !o.going)?;
+        let here = self.displays.index(&open.output).and_then(|i| self.here(i))?;
+        let card = self.join_card(&here)?;
+        let (name, password) = self.join_typed()?;
+        let ready = self.join_ready().is_some();
+        let open = self.join.open.as_ref()?;
+        let corner = here.viewport.loc;
+        let at = |r: Rectangle<i32, Logical>| [r.loc.x - corner.x, r.loc.y - corner.y, r.size.w, r.size.h];
+        Some(subline_ipc::JoinState {
+            output: open.output.name(),
+            network: open.network.as_ref().map(|n| n.name.clone()),
+            security: if open.security == Security::Open { "none".into() } else { open.security.label().to_lowercase() },
+            name,
+            password: if open.peek { password } else { "•".repeat(password.chars().count()) },
+            focus: open.focus.id(),
+            ready,
+            rect: at(card.rect),
+            hits: card.hits.iter().map(|(r, part)| subline_ipc::ControlHit { name: part.id(), rect: at(*r) }).collect(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(w: i32, h: i32) -> Rectangle<i32, Logical> {
+        Rectangle::new((0, 0).into(), (w, h).into())
+    }
+
+    #[test]
+    fn the_card_stands_between_the_strip_and_the_keyboard() {
+        let form = Form { hidden: false, asks: true, focus: Part::Password };
+        let card = card(view(952, 1520), 32, 1000, form, (70, 70), 1.0);
+        assert!(card.rect.loc.y >= 32 + MARGIN && card.rect.loc.y + card.rect.size.h <= 1000 - MARGIN, "{:?}", card.rect);
+        assert_eq!(card.rect.loc.x + card.rect.size.w / 2, 476, "in the middle across");
+        assert!(card.hits.iter().all(|(r, _)| card.rect.contains_rect(*r)));
+        assert!(card.at(Part::Name).is_none() && card.at(Part::Kind(Security::Sae)).is_none(), "a network in sight is neither named nor told its security");
+        let (field, eye) = (card.at(Part::Password).unwrap(), card.at(Part::Peek).unwrap());
+        assert_eq!((field.loc.x + field.size.w, field.loc.y), (eye.loc.x, eye.loc.y), "the eye at the field's end");
+    }
+
+    #[test]
+    fn one_that_does_not_tell_its_name_is_named_and_its_security_picked() {
+        let form = Form { hidden: true, asks: true, focus: Part::Name };
+        let asked = card(view(952, 1520), 32, 1000, form, (70, 70), 1.0);
+        let kinds: Vec<Security> = asked.hits.iter().filter_map(|(_, p)| if let Part::Kind(k) = p { Some(*k) } else { None }).collect();
+        assert_eq!(kinds, Security::PICKED);
+        assert!(asked.at(Part::Name).unwrap().loc.y < asked.at(Part::Password).unwrap().loc.y);
+        let open = card(view(952, 1520), 32, 1000, Form { asks: false, ..form }, (70, 70), 1.0);
+        assert!(open.at(Part::Password).is_none(), "an open one asks no password");
+        assert!(open.rect.size.h < asked.rect.size.h);
+    }
+
+    #[test]
+    fn too_tall_for_the_room_the_field_typed_into_stays_in_it() {
+        for ts in [1.0, 1.6] {
+            for focus in [Part::Name, Part::Password] {
+                let form = Form { hidden: true, asks: true, focus };
+                let (top, bottom) = (28, 250);
+                let card = card(view(800, 480), top, bottom, form, (70, 70), ts);
+                assert!(card.rect.size.h > bottom - top, "the case meant: {:?}", card.rect);
+                let field = card.at(focus).unwrap();
+                assert!(field.loc.y >= top && field.loc.y + field.size.h <= bottom, "{focus:?} at {ts}: {field:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_narrow_display_keeps_the_card_inside() {
+        let form = Form { hidden: true, asks: true, focus: Part::Name };
+        let card = card(view(360, 720), 28, 400, form, (70, 70), 1.0);
+        assert!(card.rect.loc.x >= MARGIN && card.rect.loc.x + card.rect.size.w <= 360 - MARGIN);
+        assert!(card.hits.iter().all(|(r, _)| card.rect.contains_rect(*r) && r.size.w > 0));
+        assert!(card.title.size.w > 0);
     }
 }

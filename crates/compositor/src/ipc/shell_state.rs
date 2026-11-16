@@ -92,6 +92,7 @@ impl Subline {
             auto_brightness: self.brightness_state(),
             control: None,
             chooser: self.chooser_state(),
+            join: None,
             capture: self.capture_mode_state(),
             picker: self.picker_state(),
             tutorial: None,

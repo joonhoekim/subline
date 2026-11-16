@@ -12,7 +12,8 @@ mod touch;
 mod view;
 
 pub use detail::Detail;
-pub use model::{CcFacts, CcView, ControlCenter};
+pub use join::Join;
+pub use model::{CcFacts, CcView};
 pub use tiles::Tile;
 pub use view::MARGIN;
 

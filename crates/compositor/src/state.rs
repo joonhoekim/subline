@@ -167,6 +167,7 @@ pub struct Subline {
     pub window_fades: crate::window_fades::WindowFades,
     /// The screen sharing picker, while it is up or going down.
     pub chooser: crate::chooser::Chooser,
+    pub join: crate::control_center::Join,
     pub capture_mode: crate::capture_mode::CaptureMode,
     /// The colour picker, while it is up.
     pub picker: crate::picker::Picker,
@@ -178,7 +179,6 @@ pub struct Subline {
     pub dnd: Option<crate::dnd::Drag>,
     /// The touchscreen of the touch going down now.
     pub touch_device: Option<smithay::reexports::input::Device>,
-    pub cc: crate::control_center::ControlCenter,
     pub screencast: crate::screencast::Screencast,
     pub shots: crate::screenshot::Shots,
     /// Copies of displays and windows clients asked for, made at a display's frame.
@@ -285,13 +285,13 @@ impl Subline {
             switcher: Default::default(),
             window_fades: Default::default(),
             chooser: Default::default(),
+            join: Default::default(),
             capture_mode: Default::default(),
             picker: Default::default(),
             remote_pointers: Vec::new(),
             tour: Default::default(),
             dnd: None,
             touch_device: None,
-            cc: Default::default(),
             screencast: Default::default(),
             shots: Default::default(),
             captures: Default::default(),

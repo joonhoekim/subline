@@ -106,19 +106,90 @@ fn wifi_details_list_networks_and_join_them() {
     c.cc_tap("row:Cafe");
     wait_for("an open one added", || system.called("AddAndActivateConnection /org/freedesktop/NetworkManager/AccessPoint/2  ").then_some(()));
 
-    // A new secured one asks its password: the shell's own field, the keyboard up.
+    // A new secured one asks its password on a card of its own, in the room above the keyboard.
     c.cc_tap("row:Neighbour");
-    wait_for("the password row", || (c.cc().password? == "").then_some(()));
+    let card = wait_for("the card", || c.state().join.filter(|j| j.password.is_empty()));
+    assert_eq!((card.network.as_deref(), card.security.as_str(), card.focus.as_str(), card.ready), (Some("Neighbour"), "wpa2", "password", false));
     wait_for("the keyboard", || c.state().osk.then_some(()));
+    c.wait_still();
+    let card = c.state().join.unwrap();
+    assert!(card.rect[1] > 0 && ((card.rect[1] + card.rect[3]) as f64) < common::keys::TOP, "all of the card over the keyboard: {:?}", card.rect);
+    assert!(card.hits.iter().all(|h| ((h.rect[1] + h.rect[3]) as f64) < common::keys::TOP));
+
+    // A key of the keyboard touched is the keyboard's: the panel under the card stays.
+    c.tap(common::keys::letter('a'));
+    wait_for("a key typed by touch", || (c.state().join?.password.chars().count() == 1).then_some(()));
+    assert!(c.state().control_center && detail(&c).as_deref() == Some("wifi"), "the panel and its detail stay under the card");
+    c.send(Request::KeyTap { code: 14 });
+    wait_for("taken back", || c.state().join?.password.is_empty().then_some(()));
+
     for code in [25, 30, 31, 31, 17, 24, 19, 32, 2] {
         c.send(Request::KeyTap { code });
     }
-    wait_for("typed, as dots", || (c.cc().password? == "•".repeat(9)).then_some(()));
+    wait_for("typed, as dots", || (c.state().join?.password == "•".repeat(9)).then_some(()));
+    assert!(c.state().join.unwrap().ready);
     c.keep_still("wifi-password");
-    c.cc_tap("join");
+    c.join_tap("peek");
+    wait_for("looked at", || (c.state().join?.password == "password1").then_some(()));
+    c.join_tap("join");
     wait_for("joined with it", || system.called("AddAndActivateConnection /org/freedesktop/NetworkManager/AccessPoint/3 wpa-psk password1").then_some(()));
-    wait_for("the row and its field go", || c.cc().password.is_none().then_some(()));
+    wait_for("the card goes", || c.state().join.is_none().then_some(()));
     wait_for("the keyboard goes", || (!c.state().osk).then_some(()));
+    assert!(c.state().control_center, "the panel stays");
+
+    // Cancelled by its button, by Esc, and by a tap beside it while nothing is typed.
+    c.cc_tap("row:Neighbour");
+    wait_for("the card", || c.state().join);
+    c.wait_still();
+    c.join_tap("cancel");
+    wait_for("cancelled", || c.state().join.is_none().then_some(()));
+    c.cc_tap("row:Neighbour");
+    wait_for("the card", || c.state().join);
+    c.send(Request::KeyTap { code: 1 });
+    wait_for("away by Esc", || c.state().join.is_none().then_some(()));
+    assert_eq!(detail(&c).as_deref(), Some("wifi"), "Esc was the card's, not the detail's");
+    c.cc_tap("row:Neighbour");
+    wait_for("the card", || c.state().join);
+    c.wait_still();
+    c.send(Request::KeyTap { code: 30 });
+    wait_for("typed", || (!c.state().join?.password.is_empty()).then_some(()));
+    c.tap(c.at_px((20.0, 300.0)));
+    c.wait_still();
+    assert!(c.state().join.is_some() && c.state().control_center, "a tap beside it loses nothing typed");
+    c.send(Request::KeyTap { code: 14 });
+    wait_for("emptied", || c.state().join?.password.is_empty().then_some(()));
+    c.tap(c.at_px((20.0, 300.0)));
+    wait_for("away by a tap beside it", || c.state().join.is_none().then_some(()));
+    assert!(c.state().control_center, "the tap was the card's, not the panel's to go by");
+    c.wait_still();
+
+    // One that does not tell its name: named, its security picked, then its password.
+    c.cc_tap("row:다른 네트워크에 연결…");
+    let card = wait_for("the card", || c.state().join);
+    assert_eq!((card.network, card.security.as_str(), card.focus.as_str(), card.ready), (None, "wpa2", "name", false));
+    for code in [35, 23, 32] {
+        c.send(Request::KeyTap { code });
+    }
+    wait_for("named", || (c.state().join?.name == "hid").then_some(()));
+    c.wait_still();
+    c.join_tap("kind:none");
+    let card = wait_for("open: no password asked", || c.state().join.filter(|j| j.security == "none"));
+    assert!(card.ready && !card.hits.iter().any(|h| h.name == "password"), "{card:?}");
+    c.join_tap("kind:wpa3");
+    let card = wait_for("WPA3: its password", || c.state().join.filter(|j| j.security == "wpa3"));
+    assert!(!card.ready && card.hits.iter().any(|h| h.name == "password"));
+    c.keep_still("wifi-hidden");
+    // Enter in the name goes on to the password, Enter there joins.
+    c.send(Request::KeyTap { code: 28 });
+    wait_for("on to the password", || (c.state().join?.focus == "password").then_some(()));
+    for code in [31, 18, 46] {
+        c.send(Request::KeyTap { code });
+    }
+    wait_for("typed", || c.state().join?.ready.then_some(()));
+    c.send(Request::KeyTap { code: 28 });
+    wait_for("joined hidden", || system.called("AddAndActivateConnection / sae sec hidden").then_some(()));
+    wait_for("the card goes", || c.state().join.is_none().then_some(()));
+    c.wait_still();
 
     // Back: a swipe right follows the finger, ‹, Esc.
     let from = c.cc_at("row:Saved");

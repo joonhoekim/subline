@@ -903,6 +903,9 @@ pub struct ShellState {
     /// The screen sharing picker, while it is up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chooser: Option<ChooserState>,
+    /// The card that joins a Wi-Fi network, while it is up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub join: Option<JoinState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture: Option<CaptureState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1062,9 +1065,30 @@ pub struct ControlState {
     pub rect: [i32; 4],
     /// How far the body shown scrolls at most, and where it is.
     pub scroll: [i32; 2],
-    /// The Wi-Fi password typed, as dots, while its row is out.
+}
+
+/// The card that joins a Wi-Fi network, while it is up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JoinState {
+    /// The display it is on.
+    pub output: String,
+    /// The network in sight it joins; none for one that does not tell its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub password: Option<String>,
+    pub network: Option<String>,
+    /// "none", "wpa2", "wpa3", "wep", "owe".
+    pub security: String,
+    /// The name typed, for one that does not tell it.
+    pub name: String,
+    /// The password typed, as it shows: dots, unless looked at.
+    pub password: String,
+    /// "name" or "password": the field typed into.
+    pub focus: String,
+    /// Nothing is missing: it can be joined.
+    pub ready: bool,
+    /// The card, x, y, width, height from the display's corner.
+    pub rect: [i32; 4],
+    /// Its parts by name: "cancel", "join", "name", "password", "peek", "kind:wpa2"….
+    pub hits: Vec<ControlHit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

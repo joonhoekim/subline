@@ -71,8 +71,11 @@ pub fn security(flags: u32, wpa: u32, rsn: u32) -> Security {
 }
 
 pub fn password_fits(security: Security, text: &str) -> bool {
+    let hex = text.chars().all(|c| c.is_ascii_hexdigit());
     match security {
-        Security::Psk => (8..=63).contains(&text.len()) || (text.len() == 64 && text.chars().all(|c| c.is_ascii_hexdigit())),
+        Security::Psk => (8..=63).contains(&text.len()) || (text.len() == 64 && hex),
+        // A WEP key: 5 or 13 characters, or as many bytes in hex.
+        Security::Wep => text.is_ascii() && (matches!(text.len(), 5 | 13) || (matches!(text.len(), 10 | 26) && hex)),
         _ => !text.is_empty(),
     }
 }
@@ -95,11 +98,19 @@ pub struct Network {
     pub ap: String,
     /// The saved connection for this SSID.
     pub saved: Option<String>,
+    /// It does not tell its name: named and its security picked by hand, probed for by name.
+    pub hidden: bool,
 }
 
 impl Network {
     pub fn key(&self) -> String {
         self.ssid.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// One that does not tell its name, as it was typed: no access point is known for it ("/",
+    /// NetworkManager finds one).
+    pub fn hidden(name: &str, security: Security) -> Self {
+        Self { ssid: name.as_bytes().to_vec(), name: name.to_owned(), strength: 0, security, ap: "/".into(), saved: None, hidden: true }
     }
 }
 
@@ -122,6 +133,7 @@ pub fn networks(aps: &[Ap], saved: &HashMap<Vec<u8>, String>) -> Vec<Network> {
             security: ap.security,
             ap: ap.path.clone(),
             saved: saved.get(&ap.ssid).cloned(),
+            hidden: false,
         })
         .collect();
     list.sort_by(|a, b| b.strength.cmp(&a.strength).then(a.name.cmp(&b.name)));
@@ -136,24 +148,40 @@ pub fn ordered(mut list: Vec<Network>, active: Option<&[u8]>) -> Vec<Network> {
 }
 
 impl Security {
+    /// What a network that does not tell its name is said to be, in the order offered.
+    pub const PICKED: [Security; 4] = [Security::Open, Security::Psk, Security::Sae, Security::Wep];
+
     /// A password is asked for a new network of this kind.
     pub fn asks(self) -> bool {
-        matches!(self, Security::Psk | Security::Sae)
+        matches!(self, Security::Psk | Security::Sae | Security::Wep)
     }
 
-    /// A new network of this kind is joined from here: not WEP, nor 802.1X.
+    /// A new network of this kind is joined from here: not 802.1X.
     pub fn joins(self) -> bool {
-        !matches!(self, Security::Wep | Security::Enterprise)
+        self != Security::Enterprise
     }
 
-    /// NetworkManager's key-mgmt for a new connection; None for an open network (and the kinds
-    /// it is not made here for).
+    /// NetworkManager's key-mgmt for a new connection; None for an open network (and 802.1X,
+    /// which is not made here).
     pub fn key_mgmt(self) -> Option<&'static str> {
         match self {
             Security::Psk => Some("wpa-psk"),
             Security::Sae => Some("sae"),
             Security::Owe => Some("owe"),
-            Security::Open | Security::Wep | Security::Enterprise => None,
+            Security::Wep => Some("none"),
+            Security::Open | Security::Enterprise => None,
+        }
+    }
+
+    /// As it is called where it is shown or picked; an open network has no name.
+    pub fn label(self) -> &'static str {
+        match self {
+            Security::Open => "",
+            Security::Owe => "OWE",
+            Security::Wep => "WEP",
+            Security::Psk => "WPA2",
+            Security::Sae => "WPA3",
+            Security::Enterprise => "802.1X",
         }
     }
 }
@@ -163,11 +191,23 @@ pub fn connection(network: &Network, password: Option<&str>) -> HashMap<&'static
     use zbus::zvariant::Value;
     let mut settings = HashMap::new();
     settings.insert("connection", HashMap::from([("type", Value::from("802-11-wireless")), ("id", Value::from(network.name.clone()))]));
-    settings.insert("802-11-wireless", HashMap::from([("ssid", Value::from(network.ssid.clone())), ("mode", Value::from("infrastructure"))]));
+    let mut wireless = HashMap::from([("ssid", Value::from(network.ssid.clone())), ("mode", Value::from("infrastructure"))]);
+    if network.hidden {
+        wireless.insert("hidden", Value::from(true));
+    }
+    settings.insert("802-11-wireless", wireless);
     if let Some(key_mgmt) = network.security.key_mgmt() {
         let mut security = HashMap::from([("key-mgmt", Value::from(key_mgmt))]);
-        if let Some(p) = password {
-            security.insert("psk", Value::from(p.to_owned()));
+        match (network.security, password) {
+            (Security::Wep, Some(p)) => {
+                security.insert("wep-key0", Value::from(p.to_owned()));
+                // NM_WEP_KEY_TYPE_KEY: the key itself, in characters or hex.
+                security.insert("wep-key-type", Value::from(1u32));
+            }
+            (_, Some(p)) => {
+                security.insert("psk", Value::from(p.to_owned()));
+            }
+            (_, None) => {}
         }
         settings.insert("802-11-wireless-security", security);
     }
@@ -209,7 +249,8 @@ mod tests {
         let saved = HashMap::from([(b"c".to_vec(), "/c/3".to_owned())]);
         let list = ordered(networks(&aps, &saved), Some(b"b"));
         assert_eq!(list.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["b", "c", "a"]);
-        assert!(Security::Psk.asks() && !Security::Open.asks() && !Security::Enterprise.asks());
+        assert!(Security::Psk.asks() && Security::Wep.asks() && !Security::Open.asks() && !Security::Enterprise.asks());
+        assert!(Security::Wep.joins() && !Security::Enterprise.joins());
     }
 
     #[test]
@@ -232,5 +273,23 @@ mod tests {
         assert!(password_fits(Security::Psk, &"a".repeat(64)));
         assert!(!password_fits(Security::Psk, &"g".repeat(64)));
         assert!(password_fits(Security::Sae, "x"));
+        assert!(password_fits(Security::Wep, "abcde") && password_fits(Security::Wep, "0123456789") && password_fits(Security::Wep, &"k".repeat(13)));
+        assert!(!password_fits(Security::Wep, "abcdef") && !password_fits(Security::Wep, "012345678g"));
+    }
+
+    #[test]
+    fn a_hidden_network_is_probed_for_by_name_with_the_security_picked() {
+        let str_of = |v: &zbus::zvariant::Value| String::try_from(v.try_clone().unwrap()).unwrap();
+        let wpa3 = connection(&Network::hidden("숨은 망", Security::Sae), Some("secret"));
+        assert_eq!(wpa3["802-11-wireless"]["hidden"], zbus::zvariant::Value::from(true));
+        assert_eq!(wpa3["802-11-wireless"]["ssid"], zbus::zvariant::Value::from("숨은 망".as_bytes().to_vec()));
+        assert_eq!((str_of(&wpa3["802-11-wireless-security"]["key-mgmt"]), str_of(&wpa3["802-11-wireless-security"]["psk"])), ("sae".into(), "secret".into()));
+        let wep = connection(&Network::hidden("old", Security::Wep), Some("abcde"));
+        assert_eq!((str_of(&wep["802-11-wireless-security"]["key-mgmt"]), str_of(&wep["802-11-wireless-security"]["wep-key0"])), ("none".into(), "abcde".into()));
+        assert!(!wep["802-11-wireless-security"].contains_key("psk"));
+        let open = connection(&Network::hidden("open", Security::Open), None);
+        assert!(!open.contains_key("802-11-wireless-security"));
+        let seen = networks(&[ap("/1", "a", 50)], &HashMap::new());
+        assert!(!connection(&seen[0], Some("longenough"))["802-11-wireless"].contains_key("hidden"));
     }
 }

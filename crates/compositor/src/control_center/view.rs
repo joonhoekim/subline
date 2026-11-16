@@ -273,8 +273,6 @@ pub(super) struct Body {
     pub media: Option<Rectangle<i32, Logical>>,
     /// A detail's rows where they are.
     pub rows: Vec<(Rectangle<i32, Logical>, super::detail::Row)>,
-    /// The password row, and how far it is out.
-    pub password: Option<(Rectangle<i32, Logical>, f64)>,
 }
 
 pub(super) struct CcLayout {

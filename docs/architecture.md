@@ -292,7 +292,7 @@ sequenceDiagram
 ```
 
 - **키 경로**: `key_input`은 떼는 키를 `key_released`로, 누르는 키를 `key_pressed`로 보내고, 누름이 어디로 갔는지(`Press`: 앱, 셸, 셸이 치고 되풀이, 바인딩, 입력기의 잡기, 세션 끝)에 따라 뗌이 갈 곳(`Keys.suppressed`·`grabbed`)과 되풀이를 한 곳에서 정한다. `key_pressed`의 순서는 시스템 키(`system_key`: VT 바꾸기, 세션 나가기, 셰이더 끄기, 끌기 중 Esc) → 잠금 → 단축키를 막은 표면(keyboard-shortcuts-inhibit, 리본에서)이면 그대로 앱으로 → 셸 위에 열린 판(`sheet_key`: 창 바꾸기 줄은 바인딩보다 먼저, 둘러보기 카드의 Alt+Enter·컬러 피커·캡처 모드·화면 공유 고르기는 바인딩이 없는 키만) → 앱 단축키(`portal/shortcuts.rs`, 그 앱의 세션이 살아 있을 때. 떼면 `Deactivated`) → 바인딩(`action.rs`, 기본 단축키 위에 `[keys.bind]`) → 셸의 키(`shell_key`: 열린 패널의 키(Ctrl+Tab, ←·→, 클립보드 패널의 ↑·↓·Enter·Esc), 홈과 오버뷰의 Esc, 홈의 방향키와 Enter) → 글(`text_key`: `text_owner()`)이다. `TextOwner`는 셸 입력칸(`Field`, 늘 내장 한글) · 외부 입력기(`External`, input-method-v2가 잡기를 가진 동안) · 내장 한글(`Builtin`, 앱의 text-input으로) · 앱(`App`) 가운데 하나다. 떼는 키는 누른 곳으로 간다(`Keys.suppressed`·`grabbed`). 잡기가 키를 쥔 채 사라지면 그 키를 떼는 것은 앱으로 간다: 입력기가 돌려준 modifier를 앱이 놓아야 한다(fcitx5는 비활성될 때 반복하지 않는 키를 돌려 떼지 않는다). 키보드 주인이 잠금이면 바인딩 없이 그대로 앱으로, layer면 바인딩 다음 바로 앱으로 간다. input-method의 활성은 `input_method_sync`가 text-input의 활성·포커스와 `keyboard.input_method`(auto·builtin·external)로 정한다. OSK는 외부 입력기가 키를 받는 동안 글자를 키로 보낸다.
-- **터치**: 인식기(`subline-gesture`)는 하나이고 디스플레이의 실제 크기(mm)를 쓴다. 엣지·스와이프는 `gesture.rs`가 셸 동작으로, `Forward`는 표면 표의 차지 순서(배너 → 패널 → overlay 층 → OSK → 모달 → 독 → 화면 속 화면 → top 층 → 타일 → 오버뷰 → 창)로 간다. 처음 차지한 것이 손가락을 갖고 창이 나머지를 받는다. 취소는 손가락을 쥔 모든 표면에 간다: 백엔드의 취소도, 인식기가 앱의 손가락을 거두는 `CancelApp`(키보드 엣지, 세 손가락)도 `surfaces_touch(Cancel)` 하나를 지나므로 새 표면이 손가락을 쥐면 그 `claims`의 `Cancel`만 답하면 된다.
+- **터치**: 인식기(`subline-gesture`)는 하나이고 디스플레이의 실제 크기(mm)를 쓴다. 엣지·스와이프는 `gesture.rs`가 셸 동작으로, `Forward`는 표면 표의 차지 순서(화면 공유 고르기·캡처·컬러 피커·Wi-Fi 연결 카드 → 배너 → 패널 → overlay 층 → OSK → 모달 → 독 → 화면 속 화면 → top 층 → 타일 → 오버뷰 → 창)로 간다. 처음 차지한 것이 손가락을 갖고 창이 나머지를 받는다. 취소는 손가락을 쥔 모든 표면에 간다: 백엔드의 취소도, 인식기가 앱의 손가락을 거두는 `CancelApp`(키보드 엣지, 세 손가락)도 `surfaces_touch(Cancel)` 하나를 지나므로 새 표면이 손가락을 쥐면 그 `claims`의 `Cancel`만 답하면 된다.
 - **장치 종류**: `input/mod.rs`의 `process_input_event`는 화면이 꺼졌을 때 키만 받는 것 말고는 나눠 보내기만 한다: 키보드(`keyboard.rs`: 키 경로와 `keyboard.xkb_*`의 keymap), 시스템 키(`device_keys.rs`: 기기의 버튼과 기능 키, `DeviceKey::of`가 evdev 코드를 가르고 음량·밝기·마이크는 `osd.rs`, 미디어는 제공 층의 활성 플레이어로), 포인터(`pointer.rs`, 스크롤 속도를 곱한다), 터치스크린(`touch.rs`), 장치 목록과 종류마다 설정(`devices.rs`: `PointerConfig::of`가 설정에서 마우스·터치패드의 설정을 고르고 장치에 건다), 터치패드 제스처(`touchpad.rs`: `PadGestures`, 세 손가락 이상은 `subline-gesture`의 `Touchpad`가 인식기 출력으로 바꿔 `handle_outputs`로, 나머지는 pointer-gestures로 앱에), 스위치(`switch.rs`: `Switches`가 덮개·태블릿 모드를 적고 할 일(`SwitchEffect`)을 돌려준다. 덮개는 다음 루프에 `outputs_plugged`가 내장 패널을 끄고 켠다). 펜(`tablet.rs`: tablet-v2를 받은 앱 위에서는 그 앱으로, 셸과 그 밖의 앱 위에서는 포인터로, 펜 끝은 왼쪽 버튼. 위치는 내장 디스플레이에 터치스크린처럼 돌려 맞춘다).
 - **끌어 놓기**: 앱의 끌기 동안 포인터와 그 손가락의 움직임은 `dnd_moved`가 놓을 곳을 정하고, 마우스 버튼은 스트립과 셸 화면에 가지 않으며, 다른 손가락은 키보드를 옮기지 않는다. Esc는 키 경로의 시스템 키 다음에 끌기를 취소한다.
 - **입력판**: 입력판이 떠 있으면(`input_pad_display`) 그 디스플레이에 닿은 손가락은 인식기와 디스플레이 포커스를 거치지 않고 `input_pad_touch`로 간다. 키보드 칸은 그 디스플레이를 손에 든 채(`with_display_at`) OSK에, 터치패드 칸은 `input_pad/trackpad.rs`(손가락 → 포인터 이동·버튼·스크롤·세 손가락 이상의 터치패드 몸짓, 순수 상태 기계)를 거쳐 `pointer_by`·`pointer_button`·`pointer_axis`·`pad_gesture`로 간다. 포인터는 그 디스플레이에 들어가지 않고(`scene_of`), 키보드도 가지 않는다(`focus_display`가 그 디스플레이를 고르지 않는다). 그 디스플레이의 스트립 가운데·오른쪽과 열린 패널에 닿은 손가락은 `input_pad_shell`이 골라 손가락의 사건마다 그 디스플레이를 손에 든 채(`with_display_at`) 보통 길(인식기)로 보낸다.
@@ -346,26 +346,27 @@ sequenceDiagram
 | `Chooser` | `chooser.rs` | 전역 `chooser`(제 디스플레이를 든다) | 1 (떠 있는 디스플레이의 모든 손가락) |
 | `Capture` | `capture_mode.rs` | 전역 `capture_mode`(제 디스플레이를 든다) | 2 (그 디스플레이의 모든 손가락) |
 | `Picker` | `picker.rs` | 전역 `picker`(제 디스플레이를 든다, 찍어 둔 그림) | 3 (그 디스플레이의 모든 손가락) |
-| `Overlay` | `layers.rs` | 출력의 layer 지도 | 7 |
+| `Join` | `control_center/join.rs` | 전역 `join`(제 디스플레이를 든다: 고른 망이나 숨은 망, 보안, 두 칸의 글과 어느 칸인지) | 4 (그 디스플레이의 손가락, 화상 키보드 위의 것은 빼고) |
+| `Overlay` | `layers.rs` | 출력의 layer 지도 | 8 |
 | `Strip` | `strip.rs` | `Desk.strip` | (클릭은 `StripClick`. 왼쪽 묶음(홈 동그라미, 디스플레이의 격자들, 번호 상자)은 `left()`가 `StripFacts.maps`에서 계산하고, 그리기·누르기·IPC의 `strip_grids`가 같은 것을 쓴다) |
-| `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` | `Desk.shell.panel`, 전역 `notes`·`cc` | 6 |
-| `Banner` | `notify/view.rs` | 전역 `notes` | 4 |
+| `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` | `Desk.shell.panel`, 전역 `notes` | 7 (화상 키보드 위에 `Join` 카드가 떠 있는 디스플레이의 새 손가락은 받지 않는다: 키를 누르는 손가락이 패널을 닫지 않게) |
+| `Banner` | `notify/view.rs` | 전역 `notes` | 5 |
 | `Launch` | `launch.rs` | 전역 `launch` | |
-| `Tour` | `tour.rs`, `subline-tutorial` | 전역 `tour`(시작한 디스플레이, 걸음, 카드의 글) | 5 (카드 위의 손가락. 카드는 패널 아래에 그려지므로 열린 패널이 덮은 곳은 패널의 것: `panel_covers`) |
+| `Tour` | `tour.rs`, `subline-tutorial` | 전역 `tour`(시작한 디스플레이, 걸음, 카드의 글) | 6 (카드 위의 손가락. 카드는 패널 아래에 그려지므로 열린 패널이 덮은 곳은 패널의 것: `panel_covers`) |
 | `MoveMap` | `moves.rs`, `render.rs`의 `carried_elements` | `Desk.moves`(이동 지도 `MoveMap`, 격자 바꾸기 `GridFade`), `Desk.tiles`의 데려가는 창 | |
-| `Osk` | `osk/` | 전역 `osk`, 제 디스플레이 `Displays.osk` | 8 |
+| `Osk` | `osk/` | 전역 `osk`, 제 디스플레이 `Displays.osk` | 9 |
 | `InputPad` | `input_pad/` | 전역 `input_pad` | (표 밖: `on_touch`가 인식기 앞에서 입력판 디스플레이의 손가락을 모두 받는다) |
-| `Modal` | `greeter.rs`, `lock/` | 전역 `greeter`·`lock` | 9 |
-| `Dock` | `dock.rs` | `Desk.dock` | 10 |
-| `Pip` | `pip/` | 전역 `pip` | 11 |
+| `Modal` | `greeter.rs`, `lock/` | 전역 `greeter`·`lock` | 10 |
+| `Dock` | `dock.rs` | `Desk.dock` | 11 |
+| `Pip` | `pip/` | 전역 `pip` | 12 |
 | `Fullscreen` | `fullscreen.rs` | 전역 `fullscreen`(창 목록) | (창의 차지로) |
 | `Hints` | `dock.rs` | (터치 디스플레이의 핸들·힌트) | |
-| `Top` | `layers.rs` | 출력의 layer 지도 | 12 |
+| `Top` | `layers.rs` | 출력의 layer 지도 | 13 |
 | `Home` | `home/` | 전역 `home`, `Desk.home_baked` | `home/touch.rs`의 `HomeTouch`(전역 `home.touch`) |
 | `Cover` | `empty.rs` | `Desk.empty` | |
-| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 13 |
-| `Overview` | `overview.rs` | `Desk.overview` | 14 |
-| `Windows` | `render.rs`, `focus.rs`, `window_fades.rs` | 공간, `Desk.highlight`, 전역 `window_fades` | 15 |
+| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 14 |
+| `Overview` | `overview.rs` | `Desk.overview` | 15 |
+| `Windows` | `render.rs`, `focus.rs`, `window_fades.rs` | 공간, `Desk.highlight`, 전역 `window_fades` | 16 |
 | `Bottom`, `Background` | `layers.rs` | 출력의 layer 지도 | |
 | `Wallpaper` | `wallpaper.rs` | `Desk.wallpaper` | |
 
@@ -490,6 +491,7 @@ graph TB
 | 격자 밖에서 디스플레이의 구석에 떠 있는 창 | **pip** (`pip/`, `Subline.pip`, `pip_*`, 규칙 `subline_config::pip`) | 사람에게 보이는 이름은 "화면 속 화면" |
 | 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴 | **tray** (제공 층의 `providers::tray`: `Tray`·`Item`·`Menu`·`TrayCommand`, 패널 탭의 `panel/tray/`: `TrayView`) | 항목의 상태는 `providers::tray::Status`(스트립의 `status.rs`와 다르다) |
 | 셸이 찍는 사진의 대상(디스플레이, 모든 디스플레이, 창, 영역) | **shot** (`screenshot.rs`의 `Shot`, `Subline.shots`, IPC `shot`) | 클라이언트가 청하는 복사는 capture(`capture.rs`) |
+| Wi-Fi 망에 이을 때 묻는 카드(비밀번호, 숨은 망의 이름과 보안) | **join** (`control_center/join.rs`의 `Join`, `Subline.join`, IPC 상태의 `join`) | 패널 위, 화상 키보드 위쪽 자리에 선다. 셸 입력란(`Field`)의 `WifiName`·`WifiPassword` |
 | 화면 공유로 무엇을 보낼지 고르는 판 | **chooser** (`chooser.rs`의 `Chooser`, `Subline.chooser`, IPC `choose-share`) | 포털의 것이 아니라 xdpw가 `subline msg`로 부른다 |
 | 화면의 픽셀 하나의 색을 고르는 판 | **picker** (`picker.rs`의 `Picker`, `Subline.picker`, 동작 `pick-color`, 상태 `picker`, IPC `pick-color`) | 화면 공유의 고르기는 chooser |
 | 무엇을 찍을지 화면 위에서 고르는 덮개 | **capture mode** (`capture_mode.rs`의 `CaptureMode`, `Subline.capture_mode`, 동작 `screenshot`, 상태 `capture`) | 끌면 영역, 누르면 창, 아래 막대 |

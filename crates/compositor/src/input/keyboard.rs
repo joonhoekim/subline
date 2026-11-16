@@ -273,6 +273,9 @@ impl Subline {
         if self.chooser.is_open() {
             return taken(self.chooser_key(sym));
         }
+        if self.join.is_open() && self.join_key(sym) {
+            return Some(Press::Taken);
+        }
         None
     }
 

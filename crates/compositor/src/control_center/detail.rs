@@ -12,7 +12,6 @@ use super::tiles::Tile;
 use super::view::{Body, Canvas, GAP, PAD, line_h, switch, two_lines_at, two_lines_h};
 use super::CcFacts;
 use crate::{
-    motion::Reveal,
     providers::{BluetoothOp, Providers, SystemCommand},
     status::Glyph,
     surfaces::{Cx, Fx},
@@ -80,8 +79,10 @@ pub(super) enum Mark {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Act {
     Wifi(subline_services::wifi::Network),
-    /// A new secured network: its password row, by key.
+    /// A new secured network, by key: the card that asks its password.
     Password(String),
+    /// A network that does not tell its name: the card that asks it all.
+    Hidden,
     Bluetooth { path: String, name: String, op: BluetoothOp },
     Node(u32),
     /// A shader preset, by name.
@@ -157,6 +158,9 @@ fn wifi_rows(p: &Providers, _: &Settings) -> Vec<Row> {
                 rows.push(Row::item(key, n.name.clone(), sub, mark, act, connected));
             }
         }
+    }
+    if p.network.wifi == Some(true) && list.device.is_some() {
+        rows.push(Row { act: Some(Act::Hidden), ..Row::line(Kind::More, tr!("control-wifi-hidden")) });
     }
     rows.push(Row::more("wifi"));
     rows
@@ -267,8 +271,6 @@ const ROW_H: i32 = 52;
 const ROW_GAP: i32 = 4;
 const ROW_RADIUS: i32 = 14;
 const MARK: i32 = 20;
-const PASS_H: i32 = 56;
-const JOIN_W: i32 = 72;
 
 impl crate::panel::Panel {
     pub(super) fn cc_detail_body(&self, cx: &Cx, providers: &Providers, detail: Detail, x: i32, top: i32, inner: i32, ts: f64) -> Body {
@@ -281,7 +283,6 @@ impl crate::panel::Panel {
         }
         let mut y = top + head_h + GAP;
         let item_h = two_lines_h(ts, ROW_H);
-        let password = self.cc.password.as_ref().map(|(key, reveal)| (key.as_str(), reveal.value(cx.frame).max(0.0)));
         for (i, r) in (row.rows)(providers, cx.settings).into_iter().enumerate() {
             let h = match r.kind {
                 Kind::Section => line_h(FONT_SMALL, ts) + 14,
@@ -293,17 +294,6 @@ impl crate::panel::Panel {
                 body.hits.push((rect, Hit::Row(i)));
             }
             y += h + ROW_GAP;
-            if let Some((_, open)) = password.filter(|(key, _)| *key == r.key) {
-                let card = Rectangle::new((x, y).into(), (inner, (open * PASS_H as f64).round() as i32).into());
-                if card.size.h > 0 {
-                    let field = Rectangle::new((x + 8, y + 8).into(), (inner - JOIN_W - 24, PASS_H - 16).into());
-                    let join = Rectangle::new((x + inner - JOIN_W - 8, y + 8).into(), (JOIN_W, PASS_H - 16).into());
-                    body.hits.push((field, Hit::Field));
-                    body.hits.push((join, Hit::Join));
-                    body.password = Some((card, open));
-                }
-                y += (open * (PASS_H + ROW_GAP) as f64).round() as i32;
-            }
             body.rows.push((rect, r));
         }
         body.h = y - top - ROW_GAP + GAP;
@@ -336,7 +326,7 @@ impl crate::panel::Panel {
                 Kind::Note => canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), pal().muted),
                 Kind::More => {
                     canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), role(Role::CcDetailOn));
-                    canvas.marks.push(("pan-end-symbolic", Rectangle::new((rect.loc.x + rect.size.w - PAD - MARK, mid - MARK / 2).into(), (MARK, MARK).into()), 1.0));
+                    canvas.marks.push((if r.act == Some(Act::Hidden) { "list-add-symbolic" } else { "pan-end-symbolic" }, Rectangle::new((rect.loc.x + rect.size.w - PAD - MARK, mid - MARK / 2).into(), (MARK, MARK).into()), 1.0));
                 }
                 Kind::Item => {
                     let mut x = rect.loc.x + PAD;
@@ -373,24 +363,6 @@ impl crate::panel::Panel {
                 }
             }
         }
-        if let Some((card, open)) = body.password {
-            let alpha = ((open - 0.4) / 0.6).clamp(0.0, 1.0) as f32;
-            let typed = facts.password.clone().unwrap_or_default();
-            for (rect, hit) in body.hits.iter().filter(|(_, h)| matches!(h, Hit::Field | Hit::Join)) {
-                let mid = rect.loc.y + rect.size.h / 2;
-                if *hit == Hit::Field {
-                    let (text, color) = if typed.is_empty() { (tr!("control-password"), pal().muted) } else { (typed.clone(), pal().white) };
-                    canvas.texts.push((text, FONT, Point::from((rect.loc.x + 12, mid)), color, alpha));
-                    canvas.shapes.push((*rect, 10, pal().field_bg, alpha));
-                } else {
-                    let ready = facts.password_fits;
-                    let w = paint.width(&tr!("control-join"), FONT);
-                    canvas.texts.push((tr!("control-join"), FONT, Point::from((rect.loc.x + (rect.size.w - w) / 2, mid)), if ready { pal().white } else { pal().muted }, alpha));
-                    canvas.shapes.push((*rect, rect.size.h / 2, if ready { pal().accent } else { pal().raised }, alpha));
-                }
-            }
-            canvas.shapes.push((card, ROW_RADIUS, role(Role::CcCard), 1.0));
-        }
     }
 
     /// A tap on a detail's own parts.
@@ -403,8 +375,6 @@ impl crate::panel::Panel {
                     self.cc_tile_tap(cx, kit, tile);
                 }
             }
-            Hit::Field => cx.fx.push(Fx::OskShow),
-            Hit::Join => cx.fx.push(Fx::WifiJoin),
             Hit::Row(i) => {
                 let Some(act) = rows.get(i).and_then(|r| r.act.clone()) else { return };
                 match act {
@@ -414,23 +384,9 @@ impl crate::panel::Panel {
                         if kit.providers.send(SystemCommand::WifiConnect { network, device, password: None }) {
                             kit.providers.busy.push(key);
                         }
-                        self.cc_password_close(now, omega);
                     }
-                    Act::Password(key) => {
-                        let open = self.cc.password.as_ref().is_none_or(|(k, r)| *k != key || r.target() < 0.5);
-                        if open {
-                            match &mut self.cc.password {
-                                Some((k, reveal)) if *k == key => reveal.aim(true, now, omega),
-                                _ => {
-                                    let mut reveal = Reveal::at(0.0);
-                                    reveal.aim(true, now, omega);
-                                    self.cc.password = Some((key, reveal));
-                                }
-                            }
-                        } else {
-                            self.cc_password_close(now, omega);
-                        }
-                    }
+                    Act::Password(key) => cx.fx.push(Fx::WifiAsk(Some(key))),
+                    Act::Hidden => cx.fx.push(Fx::WifiAsk(None)),
                     Act::Bluetooth { path, name, op } => {
                         if kit.providers.send(SystemCommand::BluetoothDevice { path: path.clone(), name, op }) {
                             kit.providers.busy.push(path);
@@ -454,12 +410,6 @@ impl crate::panel::Panel {
                 }
             }
             _ => {}
-        }
-    }
-
-    pub(super) fn cc_password_close(&mut self, now: std::time::Instant, omega: f64) {
-        if let Some((_, reveal)) = &mut self.cc.password {
-            reveal.aim(false, now, omega);
         }
     }
 }
