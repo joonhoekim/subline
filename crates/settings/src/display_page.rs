@@ -1,4 +1,5 @@
-//! Pages of knob groups with more where their groups are: the look's own numbers after the look's
+//! Pages of knob groups with more where their groups are: the way to the displays' scale at the
+//! head of the size group, the look's own numbers after the look's
 //! group, the background picture chosen from a file at the head of the background group, and
 //! control center's tiles after its layout.
 
@@ -18,6 +19,12 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
             g.add(&picture_row(ctx.ui, ctx.file));
             g.add(fit);
         }
+        if group.keys.contains(&"display.sharp_scaling") {
+            let sharp = &ctx.rows["display.sharp_scaling"];
+            g.remove(sharp);
+            g.add(&scale_row(ctx.ui));
+            g.add(sharp);
+        }
         page.add(&g);
         if group.keys.contains(&"appearance.look") {
             page.add(&crate::tunes::group(ctx.file));
@@ -27,6 +34,21 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         }
     }
     page
+}
+
+/// The scale is set with the displays' other properties, where a change is kept only once
+/// confirmed; this row leads there.
+fn scale_row(ui: &Ui) -> adw::ActionRow {
+    let row = widgets::nav_row(&tr!("display-scale-link"));
+    row.set_subtitle(&tr!("display-scale-link-about"));
+    row.set_subtitle_lines(0);
+    let window = ui.window.clone();
+    row.connect_activated(move |_| {
+        if let Some(app) = window.application() {
+            app.activate_action("show", Some(&"displays\tdisplay.scale".to_variant()));
+        }
+    });
+    row
 }
 
 fn picture_row(ui: &Ui, file: &Shared) -> adw::ActionRow {

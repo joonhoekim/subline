@@ -235,6 +235,8 @@ gesture-reset-done = { $group } 제스처를 기본값으로 되돌렸다
 ## 화면
 
 display-size = 크기
+display-scale-link = 배율
+display-scale-link-about = 디스플레이 페이지에서 화면마다 고른다. 바꾼 뒤 15초 안에 확인하지 않으면 되돌아간다.
 display-rotation = 회전
 shaders-about = 화면 전체를 셰이더에 차례로 통과시킨다. 화면이 이상해지면 Ctrl+Alt+Shift+Esc로 셰이더를 한쪽에 두고 다시 건다(설정은 그대로)
 shaders-folder = 셰이더 폴더

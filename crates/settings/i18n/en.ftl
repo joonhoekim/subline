@@ -235,6 +235,8 @@ gesture-reset-done = { $group } gestures reset to defaults
 ## Screen
 
 display-size = Size
+display-scale-link = Scale
+display-scale-link-about = Chosen for each screen on the Displays page. A change goes back unless confirmed within 15 seconds.
 display-rotation = Rotation
 shaders-about = The whole screen goes through the shaders in turn. If the screen goes wrong, Ctrl+Alt+Shift+Esc sets the shaders aside and puts them back (the settings stay)
 shaders-folder = Shaders Folder

@@ -11,6 +11,8 @@ use crate::{
     knobs, locale, osk, pip, power, shaders, sound, tour, ui::Ui, users, wifi, workspaces,
 };
 
+/// Knobs under a title. A page built of more than knob rows may show a knob its own way: the
+/// built-in display's scale is a row of the 디스플레이 page, applied and confirmed with the rest.
 pub struct Group {
     pub title: fn() -> String,
     pub keys: &'static [&'static str],
@@ -104,12 +106,12 @@ pub static PAGES: &[Page] = &[
         icon: "video-display-symbolic",
         words: || tr!("page-display-words"),
         groups: &[
-            Group { title: || tr!("display-size"), keys: &["display.scale", "display.sharp_scaling"] },
+            Group { title: || tr!("display-size"), keys: &["display.sharp_scaling"] },
             Group { title: || tr!("display-brightness"), keys: &["display.auto_brightness"] },
             Group { title: || tr!("display-night"), keys: &["night.enabled", "night.temperature", "night.schedule", "night.from", "night.to", "color.fade"] },
             Group { title: || tr!("display-rotation"), keys: &["display.rotation_animation"] },
         ],
-        build: knobs::page,
+        build: display_page::page,
     },
     Page {
         id: "displays",
@@ -117,7 +119,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-displays"),
         icon: "preferences-desktop-display-symbolic",
         words: || tr!("page-displays-words"),
-        groups: &[],
+        groups: &[Group { title: || tr!("displays-builtin"), keys: &["display.scale"] }],
         build: displays::page,
     },
     Page {
