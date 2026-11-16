@@ -119,6 +119,9 @@ pub(super) static SLIDERS: [SliderRow; 2] = [
         names: || vec![tr!("control-volume"), tr!("control-muted")],
         value: |p| p.audio.volume,
         set: |kit, v| {
+            if v > 0.0 {
+                kit.providers.audio.muted = false;
+            }
             kit.providers.audio.volume = Some(v);
             kit.providers.send(SystemCommand::Volume(v));
         },

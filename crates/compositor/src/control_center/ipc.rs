@@ -23,6 +23,7 @@ impl Subline {
                 Hit::Tile(t) => format!("tile:{}", t.id()),
                 Hit::Slider(s) => format!("slider:{}", format!("{s:?}").to_lowercase()),
                 Hit::More(d) => format!("more:{}", d.id()),
+                Hit::Mute => "mute".into(),
                 Hit::Media(m) => format!("media:{m}"),
                 Hit::Item(i) => format!("item:{}", format!("{i:?}").to_lowercase()),
                 Hit::Back => "back".into(),

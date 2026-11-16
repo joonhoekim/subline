@@ -39,7 +39,9 @@ pub(super) const POWER_H: i32 = 52;
 /// The key a power item answers to, as a key cap at its right end.
 pub(super) const KEY_CAP: i32 = 26;
 /// A slider's right end, which opens its detail.
-pub(super) const CHEVRON: i32 = 44;
+pub(super) const CHEVRON: i32 = 56;
+/// How far beside its track a slider still takes a finger: past it the finger missed.
+pub(super) const SLIDER_REACH: i32 = 12;
 pub(super) const SWITCH: (i32, i32) = (40, 22);
 pub(super) const SWITCH_KNOB: i32 = 18;
 /// A meter's dots, and how far apart.
@@ -372,11 +374,15 @@ impl crate::panel::Panel {
             let end = if row.detail.is_some() { CHEVRON } else { 0 };
             let track = Rectangle::new((x + label, y + (slider_h - TRACK_H) / 2).into(), (inner - label - KNOB_D / 2 - end, TRACK_H).into());
             body.sliders.push((row.slider, Point::from((x, y + slider_h / 2)), track));
+            let reach = Rectangle::new((track.loc.x - SLIDER_REACH, y).into(), (track.size.w + 2 * SLIDER_REACH, slider_h).into());
             if let Some(detail) = row.detail {
-                let more = Rectangle::new((x + inner - CHEVRON + KNOB_D / 2, y).into(), (CHEVRON - KNOB_D / 2, slider_h).into());
-                body.hits.push((more, Hit::More(detail)));
+                let from = reach.loc.x + reach.size.w;
+                body.hits.push((Rectangle::new((from, y).into(), (full.loc.x + full.size.w - from, slider_h).into()), Hit::More(detail)));
             }
-            body.hits.push((Rectangle::new(full.loc, (full.size.w - end, full.size.h).into()), Hit::Slider(row.slider)));
+            if row.slider == Slider::Volume {
+                body.hits.push((Rectangle::new(full.loc, (reach.loc.x - full.loc.x, slider_h).into()), Hit::Mute));
+            }
+            body.hits.push((reach, Hit::Slider(row.slider)));
             y += slider_h;
         }
         if providers.active_player().is_some() {

@@ -195,6 +195,10 @@ impl crate::panel::Panel {
                 _ => MediaCommand::PlayPause,
             }),
             Hit::More(detail) => self.cc.open_detail(detail, now, omega),
+            Hit::Mute => {
+                kit.providers.audio.muted = !kit.providers.audio.muted;
+                kit.providers.send(crate::providers::SystemCommand::ToggleMute);
+            }
             Hit::Slider(_) => {}
             Hit::Back | Hit::Switch(_) | Hit::Row(_) => {
                 let rows: Vec<_> = layout.bodies.get(1).map(|b| b.rows.iter().map(|(_, r)| r.clone()).collect()).unwrap_or_default();

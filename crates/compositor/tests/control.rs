@@ -345,6 +345,15 @@ fn airplane_mode_and_the_microphone() {
     c.cc_tap("tile:microphone");
     wait_for("muted", || system.wpctl_log().contains("set-mute @DEFAULT_AUDIO_SOURCE@ toggle").then_some(()));
     wait_for("shown muted", || (tile(&c, "microphone")? == (Some(false), "음소거".into())).then_some(()));
+    // The volume's name mutes the output and back; the volume raised unmutes.
+    c.cc_tap("mute");
+    wait_for("the output muted", || system.wpctl_log().contains("set-mute @DEFAULT_AUDIO_SINK@ toggle").then_some(()));
+    c.cc_tap("slider:volume");
+    wait_for("unmuted by the slider", || system.wpctl_log().contains("set-mute @DEFAULT_AUDIO_SINK@ 0").then_some(()));
+    let state = c.cc();
+    let rect = |name: &str| state.hits.iter().find(|h| h.name == name).unwrap().rect;
+    let (slider, more) = (rect("slider:volume"), rect("more:sound"));
+    assert!(more[2] >= 48 && more[0] >= slider[0] + slider[2], "the › is a finger wide, beside the slider: {more:?} {slider:?}");
 }
 
 #[test]

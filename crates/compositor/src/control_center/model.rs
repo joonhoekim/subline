@@ -23,6 +23,8 @@ pub(super) enum Hit {
     Slider(Slider),
     /// The › at a slider's end.
     More(Detail),
+    /// The volume's name: the sound off and on.
+    Mute,
     Media(&'static str),
     Item(Item),
     /// Back from a detail to the tiles.

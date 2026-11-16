@@ -270,12 +270,20 @@ impl Services {
             SystemCommand::PowerProfile(profile) => self.set(PROFILES, "/net/hadess/PowerProfiles", PROFILES, "ActiveProfile", profile),
             SystemCommand::Brightness(fraction) => brightness(self, fraction),
             SystemCommand::VolumeStep(step) => {
+                if step > 0.0 {
+                    unmute();
+                }
                 let arg = format!("{:.0}%{}", step.abs() * 100.0, if step > 0.0 { "+" } else { "-" });
                 run(&wpctl(), &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &arg])
             }
             SystemCommand::ToggleMute => run(&wpctl(), &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
             SystemCommand::ToggleMicMute => run(&wpctl(), &["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]),
-            SystemCommand::Volume(v) => run(&wpctl(), &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", v.clamp(0.0, 1.0))]),
+            SystemCommand::Volume(v) => {
+                if v > 0.0 {
+                    unmute();
+                }
+                run(&wpctl(), &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", v.clamp(0.0, 1.0))])
+            }
             SystemCommand::Sound(name) => {
                 super::sound::play(name);
                 Ok(())
@@ -561,6 +569,11 @@ fn brightness(services: &Services, fraction: f64) -> Result<(), String> {
 
 fn tool(var: &str, default: &str) -> std::ffi::OsString {
     std::env::var_os(var).unwrap_or_else(|| default.into())
+}
+
+/// The volume raised is meant to be heard: wpctl leaves a muted sink muted.
+fn unmute() {
+    let _ = run(&wpctl(), &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]);
 }
 
 fn wpctl() -> std::ffi::OsString {
