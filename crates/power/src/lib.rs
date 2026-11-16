@@ -137,6 +137,11 @@ impl Default for Knobs {
     }
 }
 
+/// How long after the machine wakes its power key is only the key that woke it.
+const WAKE_KEY: Duration = Duration::from_millis(1500);
+/// How long after a suspend was turned down it is asked for again.
+const SUSPEND_AGAIN: Duration = Duration::from_secs(300);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     /// A key pressed, a touch, the pointer: the person is there.
@@ -162,6 +167,8 @@ pub enum Event {
     /// The `lock` and `suspend` actions.
     Lock,
     Suspend,
+    /// The suspend asked for was turned down.
+    SuspendFailed,
     /// The lock screen reached every display.
     LockShown,
     /// The lock let go: the password, or the lock client unlocked.
@@ -205,6 +212,10 @@ pub struct Policy {
     delay: bool,
     /// Asked to sleep by itself and not answered yet: not asked again until the person is back.
     suspend_asked: bool,
+    /// When the machine last came out of sleep: the key that woke it may still be on its way.
+    woke_at: Option<Instant>,
+    /// When a suspend was last turned down: tried again only after a while.
+    suspend_failed: Option<Instant>,
 }
 
 impl Policy {
@@ -222,6 +233,8 @@ impl Policy {
             panel_held: false,
             delay: false,
             suspend_asked: false,
+            woke_at: None,
+            suspend_failed: None,
         }
     }
 
@@ -255,6 +268,9 @@ impl Policy {
             Event::IdleInhibit(on) => self.idle_inhibited = on,
             Event::SuspendInhibit(on) => self.suspend_inhibited = on,
             Event::Ac(on) => self.on_ac = on,
+            // The key that wakes the machine only wakes it: it may come before the sleep is
+            // known to be over, or just after.
+            Event::PowerKey if self.sleep != Sleep::Awake || self.woke_at.is_some_and(|at| now.saturating_duration_since(at) < WAKE_KEY) => self.wake(now, &mut fx),
             Event::PowerKey => match (self.screen, knobs.key) {
                 (Screen::Off, _) => self.wake(now, &mut fx),
                 (_, KeyAction::OffLock) => {
@@ -295,8 +311,13 @@ impl Policy {
                     self.asleep(&mut fx);
                 }
             }
+            Event::SuspendFailed => {
+                self.suspend_asked = false;
+                self.suspend_failed = Some(now);
+            }
             Event::PrepareForSleep(false) => {
                 self.sleep = Sleep::Awake;
+                self.woke_at = Some(now);
                 self.wake(now, &mut fx);
                 fx.extend(self.knobs_changed(knobs));
             }
@@ -357,7 +378,8 @@ impl Policy {
             due.push(since + knobs.lock_after_off);
         }
         if let Some(d) = self.suspend_after(knobs) {
-            due.push(self.last_input + d);
+            let again = self.suspend_failed.map(|at| at + SUSPEND_AGAIN);
+            due.push(again.map_or(self.last_input + d, |again| again.max(self.last_input + d)));
         }
         due.into_iter().min()
     }
@@ -397,7 +419,8 @@ impl Policy {
         {
             self.start_lock(now, fx);
         }
-        if self.suspend_after(knobs).is_some_and(|d| idle >= d) {
+        let again = self.suspend_failed.is_none_or(|at| now.saturating_duration_since(at) >= SUSPEND_AGAIN);
+        if again && self.suspend_after(knobs).is_some_and(|d| idle >= d) {
             self.suspend(now, knobs, fx);
         }
     }
@@ -405,6 +428,7 @@ impl Policy {
     fn wake(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         self.last_input = now;
         self.suspend_asked = false;
+        self.suspend_failed = None;
         match self.screen {
             Screen::On => {}
             Screen::Dim => fx.push(Effect::Undim),
@@ -486,6 +510,39 @@ mod tests {
     }
 
     use Effect::*;
+
+    #[test]
+    fn the_key_that_wakes_the_machine_does_not_turn_it_off_again() {
+        for key in [KeyAction::OffLock, KeyAction::Suspend] {
+            // The key heard before the sleep is known to be over, and just after it.
+            for (key_at, awake_at) in [(10.0_f64, 10.2_f64), (10.5, 10.0)] {
+                let mut bench = Clock::new(Knobs { key, ..Knobs::default() });
+                bench.on(1.0, Event::Suspend);
+                bench.on(2.0, Event::PrepareForSleep(true));
+                let (first, second) = if key_at < awake_at { (Event::PowerKey, Event::PrepareForSleep(false)) } else { (Event::PrepareForSleep(false), Event::PowerKey) };
+                let mut fx = bench.on(key_at.min(awake_at), first);
+                fx.extend(bench.on(key_at.max(awake_at), second));
+                assert!(!fx.contains(&ScreenOff) && !fx.contains(&Suspend), "{key:?} {key_at} {awake_at}: {fx:?}");
+                assert_eq!(bench.policy.screen, Screen::On);
+                let fx = bench.on(20.0, Event::PowerKey);
+                assert!(fx.contains(&ScreenOff) || fx.contains(&Suspend), "later it is the power key again: {fx:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_suspend_turned_down_is_tried_again_after_a_while() {
+        let mut bench = Clock::new(Knobs { suspend_battery: Some(Duration::from_secs(60)), ..Knobs::default() });
+        bench.on(0.0, Event::Ac(false));
+        let fx = bench.on(61.0, Event::Tick);
+        assert!(fx.contains(&Suspend), "{fx:?}");
+        assert!(!bench.on(62.0, Event::Tick).contains(&Suspend), "asked once");
+        bench.on(63.0, Event::SuspendFailed);
+        assert!(!bench.on(64.0, Event::Tick).contains(&Suspend), "not at once");
+        let again = 63.0 + SUSPEND_AGAIN.as_secs_f64();
+        assert!(bench.due().is_some_and(|d| d <= again + 0.01), "{:?}", bench.due());
+        assert!(bench.on(again + 1.0, Event::Tick).contains(&Suspend));
+    }
 
     #[test]
     fn the_power_key_is_taken_from_logind_only_where_logind_would_act_on_it() {

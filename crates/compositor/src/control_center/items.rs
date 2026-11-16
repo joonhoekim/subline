@@ -172,7 +172,10 @@ pub(super) struct ItemRow {
 pub(super) static ITEMS: [ItemRow; 6] = [
     ItemRow { item: Item::Lock, name: || tr!("control-lock"), icon: Some("system-lock-screen-symbolic"), key: Some('l'), cap: "L", color: || pal().raised, act: Act::Now(subline_power::Event::Lock) },
     ItemRow { item: Item::Suspend, name: || tr!("control-suspend"), icon: Some("weather-clear-night-symbolic"), key: Some('s'), cap: "S", color: || pal().raised, act: Act::Now(subline_power::Event::Suspend) },
-    ItemRow { item: Item::Logout, name: || tr!("control-log-out"), icon: Some("system-log-out-symbolic"), key: Some('x'), cap: "X", color: || pal().raised, act: Act::Held(|s| s.loop_signal.stop()) },
+    ItemRow { item: Item::Logout, name: || tr!("control-log-out"), icon: Some("system-log-out-symbolic"), key: Some('x'), cap: "X", color: || pal().raised, act: Act::Held(|s| {
+        s.power_undim();
+        s.loop_signal.stop();
+    }) },
     ItemRow { item: Item::Reboot, name: || tr!("control-restart"), icon: Some("system-reboot-symbolic"), key: Some('r'), cap: "R", color: || pal().raised, act: Act::Held(|s| s.cc_system(SystemCommand::Reboot)) },
     ItemRow { item: Item::PowerOff, name: || tr!("control-power-off"), icon: Some("system-shutdown-symbolic"), key: Some('p'), cap: "P", color: || role(Role::CcDanger), act: Act::Held(|s| s.cc_system(SystemCommand::PowerOff)) },
     ItemRow { item: Item::Cancel, name: || tr!("control-cancel"), icon: None, key: None, cap: "Esc", color: || role(Role::CcCard), act: Act::Close },

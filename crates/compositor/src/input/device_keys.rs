@@ -40,7 +40,8 @@ impl DeviceKey {
 
 impl Subline {
     /// The system's keys are never an app's: whether `code` (evdev) is one. With the screen off
-    /// only the power key does anything.
+    /// the volume and the player still hear theirs (music plays on behind it) and nothing wakes;
+    /// with it on they say the person is there, as any key.
     pub fn device_key(&mut self, code: u32, pressed: bool) -> bool {
         let Some(key) = DeviceKey::of(code) else { return false };
         if !pressed {
@@ -51,8 +52,15 @@ impl Subline {
             return true;
         }
         if self.power.display_off {
+            match key {
+                DeviceKey::VolumeUp | DeviceKey::VolumeDown | DeviceKey::Mute => self.volume_key(key),
+                DeviceKey::Media(command) => self.providers.media_command(command),
+                _ => {}
+            }
             return true;
         }
+        // Before the key acts: a dimmed screen's brightness is the one dimmed from.
+        self.power_input();
         match key {
             DeviceKey::Power => {}
             DeviceKey::VolumeUp | DeviceKey::VolumeDown | DeviceKey::Mute => self.volume_key(key),

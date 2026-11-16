@@ -224,6 +224,7 @@ impl crate::state::Subline {
     pub fn restart(&mut self) {
         tracing::info!("restart requested");
         self.session_save_now();
+        self.power_undim();
         self.restart_requested = true;
         self.loop_signal.stop();
     }

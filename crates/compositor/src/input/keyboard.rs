@@ -235,6 +235,7 @@ impl Subline {
         // The way out of a session on the device, with or without ssh: not past a lock, but
         // out of one whose client died and left the screen black.
         if mods.ctrl && mods.alt && sym == Keysym::BackSpace && !self.lock_held() {
+            self.power_undim();
             self.loop_signal.stop();
             return Some(Press::Stop);
         }

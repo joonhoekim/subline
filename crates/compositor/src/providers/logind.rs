@@ -26,6 +26,8 @@ pub enum Signal {
     Unlock,
     /// The logind session whose Lock and Unlock are heard, by its id.
     Session(Option<String>),
+    /// logind turned the suspend down: why.
+    SuspendFailed(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +51,7 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
             .ok();
         let id = session.as_ref().and_then(|path| Proxy::new(&conn, LOGIN, path.as_str(), SESSION).and_then(|s| s.get_property::<String>("Id")).ok());
         let _ = out.send(Signal::Session(id));
+        let told = out.clone();
         listen(&conn, MANAGER_PATH.to_owned(), MANAGER, "PrepareForSleep", out.clone());
         listen(&conn, MANAGER_PATH.to_owned(), MANAGER, "PrepareForShutdown", out.clone());
         if let Some(path) = &session {
@@ -82,6 +85,7 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
                     let called = Proxy::new(&conn, LOGIN, MANAGER_PATH, MANAGER).and_then(|m| m.call_method("Suspend", &(false,)));
                     if let Err(err) = called {
                         tracing::warn!(%err, "logind: suspend");
+                        let _ = told.send(Signal::SuspendFailed(err.to_string()));
                     }
                 }
                 Command::LockedHint(locked) => {

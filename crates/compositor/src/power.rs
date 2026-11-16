@@ -284,6 +284,9 @@ impl Subline {
     }
 
     fn power_logind(&mut self, signal: logind::Signal) {
+        if let logind::Signal::SuspendFailed(why) = &signal {
+            self.notes_warn(&tr!("control-power"), &tr!("power-suspend-failed"), why);
+        }
         self.power_event(match signal {
             logind::Signal::PrepareForSleep(going) => Event::PrepareForSleep(going),
             logind::Signal::PrepareForShutdown(going) => {
@@ -291,6 +294,7 @@ impl Subline {
                 self.power_logind_do(logind::Command::ShutdownDelay(!going));
                 return;
             }
+            logind::Signal::SuspendFailed(_) => Event::SuspendFailed,
             logind::Signal::Lock => Event::SessionLock,
             logind::Signal::Unlock => Event::SessionUnlock,
             logind::Signal::Session(id) => {
@@ -481,6 +485,14 @@ impl Subline {
             self.saver_set(true);
             let level = battery.percent.round() as u8;
             self.notes_post(&tr!("power-battery"), &tr!("power-saver-on"), &tr!("power-battery-left", level = level), Some("power-profile-power-saver-symbolic".into()));
+        }
+    }
+
+    /// A dimmed backlight goes back before the session does: the next one would take the dim
+    /// for the brightness chosen.
+    pub fn power_undim(&mut self) {
+        if let Some(b) = self.power.dimmed_from.take() {
+            self.providers.set_brightness(b);
         }
     }
 
