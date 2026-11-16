@@ -84,6 +84,21 @@ pub(super) fn tile_icon(tile: Tile, on: Option<bool>) -> &'static str {
     }
 }
 
+/// The Wi-Fi tile's icon while the radio is on: the signal of the network it is on, as the
+/// strip's, or none while it is on no network.
+pub(super) fn wifi_icon(network: &crate::providers::Network) -> &'static str {
+    if network.connection.is_none() {
+        return "network-wireless-signal-none-symbolic";
+    }
+    match crate::status::bars(network.signal) {
+        4 => "network-wireless-signal-excellent-symbolic",
+        3 => "network-wireless-signal-good-symbolic",
+        2 => "network-wireless-signal-ok-symbolic",
+        1 => "network-wireless-signal-weak-symbolic",
+        _ => "network-wireless-signal-none-symbolic",
+    }
+}
+
 /// A line of text this size takes at the text scale `ts`.
 pub(super) fn line_h(size: f32, ts: f64) -> i32 {
     (size as f64 * ts * 1.34).ceil() as i32
@@ -474,7 +489,7 @@ impl crate::panel::Panel {
                 Hit::More(_) => canvas.marks.push(("pan-end-symbolic", center(rect, BUTTON_ICON), 1.0)),
                 Hit::Tile(tile) if icons_layout(cx.settings) => {
                     let row = tile.row();
-                    let (on, _) = state(tile);
+                    let (on, line) = state(tile);
                     let circle = Rectangle::new((rect.loc.x + (rect.size.w - ICON_D) / 2, rect.loc.y).into(), (ICON_D, ICON_D).into());
                     let glyph = Rectangle::new((circle.loc.x + (ICON_D - BUTTON_ICON) / 2, circle.loc.y + (ICON_D - BUTTON_ICON) / 2).into(), (BUTTON_ICON, BUTTON_ICON).into());
                     if let Some(turn) = row.radio.and_then(|r| providers.turning(r)) {
@@ -483,7 +498,15 @@ impl crate::panel::Panel {
                     let faded = if on == Some(true) || !crate::parts::toggle_dot() { 1.0 } else { 0.55 };
                     let name = (row.name)();
                     let initial = crate::draw::initial_of(&name);
-                    canvas.icons.push((tile_icon(tile, on), initial, glyph, if on.is_some() { faded } else { 0.4 }));
+                    let icon = match tile {
+                        Tile::Wifi if on == Some(true) => wifi_icon(&providers.network),
+                        _ => tile_icon(tile, on),
+                    };
+                    canvas.icons.push((icon, initial, glyph, if on.is_some() { faded } else { 0.4 }));
+                    // A radio says where it is (the network it is on, on its way) and a tile that
+                    // cannot be used says so, where the name would be: the icon tells which it is.
+                    let told = (row.radio.is_some() || on.is_none()) && !line.is_empty() && line != tr!("control-on") && line != tr!("control-off");
+                    let name = if told { line } else { name };
                     let name = paint.fit(&name, FONT_SMALL, rect.size.w + GAP);
                     let w = paint.width(&name, FONT_SMALL);
                     let name_y = circle.loc.y + ICON_D + 6 + line_h(FONT_SMALL, ts) / 2;
