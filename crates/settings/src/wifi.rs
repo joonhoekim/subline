@@ -1,5 +1,5 @@
-//! Wi-Fi: the radio, the network in use, and the networks around, from NetworkManager on
-//! the system bus.
+//! Wi-Fi: the radio, the network in use, the networks around, and the saved ones that are not,
+//! from NetworkManager on the system bus.
 
 use std::{
     cell::{Cell, RefCell},
@@ -22,6 +22,7 @@ use crate::{
     widgets::{self, RadioRow},
 };
 
+mod detail;
 mod nm;
 
 use nm::*;
@@ -35,12 +36,14 @@ const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
 const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
 const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
+const IP4_CONFIG: &str = "org.freedesktop.NetworkManager.IP4Config";
 const SCAN_EVERY: Duration = Duration::from_secs(20);
 
 struct NetRow {
     row: adw::ActionRow,
     signal: gtk::Image,
     lock: gtk::Image,
+    detail: gtk::Button,
     forget: gtk::Button,
 }
 
@@ -55,6 +58,8 @@ struct Page {
     power: RadioRow,
     current: Rows<NetRow>,
     others: Rows<NetRow>,
+    /// Saved networks not in range: kept in `networks` with no access point ("/").
+    away: Rows<NetRow>,
     device: RefCell<Option<String>>,
     enabled: Cell<bool>,
     hardware: Cell<bool>,
@@ -84,14 +89,19 @@ fn build(sys: System) -> Rc<Page> {
     others.group.set_description(Some(&tr!("wifi-others-about")));
     let hidden = widgets::icon_button("list-add-symbolic", &tr!("wifi-hidden"));
     others.group.set_header_suffix(Some(&hidden));
+    let away = Rows::new(&tr!("wifi-away"), "");
+    away.group.set_description(Some(&tr!("wifi-away-about")));
+    away.group.set_visible(false);
     page.add(&current.group);
     page.add(&others.group);
+    page.add(&away.group);
 
     let this = Rc::new(Page {
         sys,
         power,
         current,
         others,
+        away,
         device: RefCell::default(),
         enabled: Cell::new(false),
         hardware: Cell::new(true),
@@ -160,9 +170,18 @@ impl Page {
         let active_ssid = snap.active_ap.as_ref().and_then(|p| snap.aps.iter().find(|a| &a.path == p)).map(|a| a.ssid.clone());
         let current: Vec<String> = list.iter().filter(|n| Some(&n.ssid) == active_ssid.as_ref()).map(Network::key).collect();
         let others: Vec<String> = list.iter().filter(|n| Some(&n.ssid) != active_ssid.as_ref()).map(Network::key).collect();
+        let mut away: Vec<Network> = snap
+            .saved
+            .iter()
+            .filter(|(ssid, _)| !ssid.is_empty() && !list.iter().any(|n| n.ssid == **ssid))
+            .map(|(ssid, path)| Network { ssid: ssid.clone(), saved: Some(path.clone()), hidden: false, ..Network::hidden(&String::from_utf8_lossy(ssid), Security::Open) })
+            .collect();
+        away.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        let away_keys: Vec<String> = away.iter().map(Network::key).collect();
+        self.away.group.set_visible(!away.is_empty());
         self.current_key.replace(current.first().cloned());
-        self.networks.replace(list.into_iter().map(|n| (n.key(), n)).collect());
-        self.render_rows(&current, &others);
+        self.networks.replace(list.into_iter().chain(away).map(|n| (n.key(), n)).collect());
+        self.render_rows(&current, &others, &away_keys);
     }
 
     /// The switch as the radio is, or on its way; the line under it says how far.
@@ -196,7 +215,7 @@ impl Page {
         });
     }
 
-    fn render_rows(self: &Rc<Self>, current: &[String], others: &[String]) {
+    fn render_rows(self: &Rc<Self>, current: &[String], others: &[String], away: &[String]) {
         let make = |key: &str| {
             let row = adw::ActionRow::new();
             row.set_use_markup(false);
@@ -205,6 +224,12 @@ impl Page {
             let lock = gtk::Image::from_icon_name("channel-secure-symbolic");
             lock.add_css_class("dim-label");
             row.add_suffix(&lock);
+            let detail = widgets::icon_button("emblem-system-symbolic", &tr!("wifi-detail"));
+            {
+                let (this, key) = (self.clone(), key.to_owned());
+                detail.connect_clicked(move |_| this.detail(&key));
+            }
+            row.add_suffix(&detail);
             let forget = widgets::icon_button("user-trash-symbolic", &tr!("wifi-forget"));
             {
                 let (this, key) = (self.clone(), key.to_owned());
@@ -213,16 +238,19 @@ impl Page {
             row.add_suffix(&forget);
             let (this, key) = (self.clone(), key.to_owned());
             row.connect_activated(move |_| this.tap(&key));
-            NetRow { row, signal, lock, forget }
+            NetRow { row, signal, lock, detail, forget }
         };
         let update = |key: &str, r: &NetRow| {
             let row = &r.row;
             let networks = self.networks.borrow();
             let Some(n) = networks.get(key) else { return };
             let is_current = self.current_key.borrow().as_deref() == Some(key);
+            let in_range = n.ap != "/";
             row.set_title(&n.name);
             let state = self.state.get();
-            row.set_subtitle(&if self.busy.borrow().contains(key) || (is_current && device_connecting(state)) {
+            row.set_subtitle(&if !in_range {
+                tr!("wifi-out-of-range")
+            } else if self.busy.borrow().contains(key) || (is_current && device_connecting(state)) {
                 tr!("wifi-connecting")
             } else if is_current && state == DEVICE_ACTIVATED {
                 tr!("wifi-connected")
@@ -231,13 +259,15 @@ impl Page {
             } else {
                 String::new()
             });
-            row.set_activatable(!is_current);
-            r.signal.set_icon_name(Some(signal_icon(n.strength)));
+            row.set_activatable(!is_current && in_range);
+            r.signal.set_icon_name(Some(if in_range { signal_icon(n.strength) } else { "network-wireless-offline-symbolic" }));
             r.lock.set_visible(!matches!(n.security, Security::Open | Security::Owe));
+            r.detail.set_visible(n.saved.is_some());
             r.forget.set_visible(n.saved.is_some());
         };
         self.current.show(current, make, update);
         self.others.show(others, make, update);
+        self.away.show(away, make, update);
     }
 
     /// Switches the radio and follows it until it is there; while it is still turning, a
