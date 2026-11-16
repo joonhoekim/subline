@@ -78,6 +78,20 @@ pub enum SystemCommand {
 }
 
 impl SystemCommand {
+    /// What it is called when it is turned down and the person is to be told; none for what is
+    /// tried again by itself (a slider) or tells of its own failure.
+    fn failure(&self) -> Option<&'static str> {
+        match self {
+            SystemCommand::Airplane(_) => Some("airplane"),
+            SystemCommand::PowerSaver(_) => Some("power-mode"),
+            SystemCommand::DefaultNode(_) => Some("sound-device"),
+            SystemCommand::ToggleMicMute => Some("microphone"),
+            SystemCommand::Reboot => Some("reboot"),
+            SystemCommand::PowerOff => Some("power-off"),
+            _ => None,
+        }
+    }
+
     /// The control domain whose reading it changes.
     fn domain(&self) -> Option<Domain> {
         match self {
@@ -166,11 +180,16 @@ struct Services {
     reconnect: Vec<OwnedObjectPath>,
     /// Counts the Wi-Fi switches: a switch's follower stops once another is made.
     wifi_switches: Arc<AtomicU64>,
+    /// Counts what would call off a join under way: another join, the radio switched.
+    wifi_joins: Arc<AtomicU64>,
+    /// When networks were last looked for, by anyone here.
+    wifi_scanned: Arc<std::sync::Mutex<Option<Instant>>>,
 }
 
 const NM: &str = "org.freedesktop.NetworkManager";
 const BLUEZ: &str = "org.bluez";
 const PROFILES: &str = "net.hadess.PowerProfiles";
+const WIFI_SCAN_EVERY: Duration = Duration::from_secs(15);
 const UPOWER: &str = "org.freedesktop.UPower";
 const LOGIN: &str = "org.freedesktop.login1";
 
@@ -242,7 +261,7 @@ fn bluetooth_reconnect(conn: &Connection, devices: Vec<OwnedObjectPath>) {
 impl Services {
     fn connect(out: channel::Sender<Update>) -> Self {
         let system = Connection::system().inspect_err(|err| tracing::warn!(%err, "system bus")).ok();
-        Self { system, out, reconnect: Vec::new(), wifi_switches: Arc::default() }
+        Self { system, out, reconnect: Vec::new(), wifi_switches: Arc::default(), wifi_joins: Arc::default(), wifi_scanned: Arc::default() }
     }
 
     fn proxy<'a>(conn: &'a Option<Connection>, dest: &'static str, path: &'static str, iface: &'static str) -> Option<Proxy<'a>> {
@@ -254,6 +273,7 @@ impl Services {
     }
 
     fn apply(&mut self, command: SystemCommand) {
+        let failure = command.failure();
         let result: Result<(), String> = match command {
             SystemCommand::Wifi(on) => self.wifi(on),
             SystemCommand::WifiScan => self.wifi_scan(),
@@ -293,6 +313,9 @@ impl Services {
         };
         if let Err(err) = result {
             tracing::warn!(%err, "system");
+            if let Some(what) = failure {
+                let _ = self.out.send(Update::Failed(Failure::Command(what)));
+            }
         }
     }
 
@@ -308,14 +331,16 @@ impl Services {
     /// the network it joins. Each change is read back at once, not at the next poll.
     fn wifi(&self, on: bool) -> Result<(), String> {
         let switch = self.wifi_switches.fetch_add(1, Ordering::SeqCst) + 1;
+        self.wifi_joins.fetch_add(1, Ordering::SeqCst);
         let result = self.set(NM, "/org/freedesktop/NetworkManager", NM, "WirelessEnabled", on);
         let (Ok(()), Some(conn)) = (&result, self.system.clone()) else {
             let _ = self.out.send(Update::Turn(Radio::Wifi, Step::Failed));
             return result;
         };
         let (out, switches) = (self.out.clone(), self.wifi_switches.clone());
+        let (joins, scanned) = (self.wifi_joins.clone(), self.wifi_scanned.clone());
         std::thread::spawn(move || {
-            let reader = Services { system: Some(conn.clone()), out: out.clone(), reconnect: Vec::new(), wifi_switches: switches.clone() };
+            let reader = Services { system: Some(conn.clone()), out: out.clone(), reconnect: Vec::new(), wifi_switches: switches.clone(), wifi_joins: joins, wifi_scanned: scanned };
             let mut follow = Follow::new(Instant::now());
             let mut shown = None;
             loop {
@@ -426,6 +451,7 @@ impl Services {
     fn wifi_scan(&self) -> Result<(), String> {
         let (Some(conn), Some(path)) = (self.system.as_ref(), self.wifi_path()) else { return Ok(()) };
         let wireless = proxy(conn, NM, path, WIRELESS).map_err(|e| e.to_string())?;
+        *self.wifi_scanned.lock().unwrap() = Some(Instant::now());
         // NetworkManager refuses a scan soon after the last one; the list it has will do.
         let _ = wireless.call_method("RequestScan", &(HashMap::<&str, zbus::zvariant::Value>::new(),));
         Ok(())
@@ -435,6 +461,10 @@ impl Services {
     fn wifi_list(&self) -> WifiList {
         use subline_services::wifi::{Ap, networks, security};
         let (Some(conn), Some(path)) = (self.system.as_ref(), self.wifi_path()) else { return WifiList::default() };
+        // The list is read only while it is shown: looked for again every so often meanwhile.
+        if self.wifi_scanned.lock().unwrap().is_none_or(|at| at.elapsed() >= WIFI_SCAN_EVERY) {
+            let _ = self.wifi_scan();
+        }
         let device = proxy(conn, NM, path.clone(), "org.freedesktop.NetworkManager.Device").ok();
         let state = device.and_then(|d| d.get_property::<u32>("State").ok()).unwrap_or(0);
         let wireless = proxy(conn, NM, path.clone(), WIRELESS).ok();
@@ -450,6 +480,7 @@ impl Services {
                 Some(Ap { path: path.to_string(), ssid: p.get_property("Ssid").ok()?, strength: p.get_property("Strength").unwrap_or(0), security: security(flag("Flags"), flag("WpaFlags"), flag("RsnFlags")) })
             })
             .collect();
+        let last_scan = wireless.as_ref().and_then(|w| w.get_property::<i64>("LastScan").ok()).unwrap_or(0);
         let active = wireless.and_then(|w| w.get_property::<OwnedObjectPath>("ActiveAccessPoint").ok()).filter(|p| p.as_str() != "/").and_then(|p| ap(&p)?.get_property::<Vec<u8>>("Ssid").ok());
         let mut saved = HashMap::new();
         let connections: Vec<OwnedObjectPath> = self.sys(NM, "/org/freedesktop/NetworkManager/Settings", "org.freedesktop.NetworkManager.Settings").and_then(|p| p.call("ListConnections", &()).ok()).unwrap_or_default();
@@ -461,7 +492,7 @@ impl Services {
             }
         }
         let networks = subline_services::wifi::ordered(networks(&aps, &saved), active.as_deref());
-        WifiList { device: Some(path.to_string()), networks, active, state }
+        WifiList { device: Some(path.to_string()), networks, active, state, last_scan, looked: false }
     }
 
     /// Activated, or added with its password and activated; then followed to its end on a
@@ -480,6 +511,7 @@ impl Services {
         };
         let key = network.key();
         let out = self.out.clone();
+        let (joins, join) = (self.wifi_joins.clone(), self.wifi_joins.fetch_add(1, Ordering::SeqCst) + 1);
         let (active, added) = match started {
             Ok(started) => started,
             Err(err) => {
@@ -495,7 +527,8 @@ impl Services {
                 let _ = proxy(&conn, NM, added, "org.freedesktop.NetworkManager.Settings.Connection").and_then(|p| p.call_method("Delete", &()));
             }
             let _ = out.send(Update::Busy(key, false));
-            if !up {
+            // Given up for another network, or with the radio, it did not fail.
+            if !up && joins.load(Ordering::SeqCst) == join {
                 let _ = out.send(Update::Failed(Failure::Wifi(network.name)));
             }
         });
@@ -537,7 +570,7 @@ impl Services {
             let _ = out.send(Update::Busy(path.clone(), false));
             if let Err(err) = result {
                 tracing::warn!(%err, device = path, ?op, "bluetooth");
-                let _ = out.send(Update::Failed(Failure::Bluetooth(name)));
+                let _ = out.send(Update::Failed(Failure::Bluetooth(name, op)));
             }
         });
     }

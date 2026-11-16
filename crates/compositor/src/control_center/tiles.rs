@@ -144,7 +144,10 @@ pub(super) static TILES: [TileRow; COUNT] = [
         id: "do_not_disturb",
         name: || tr!("control-do-not-disturb"),
         state: |s| (Some(s.notes.quiet), word(Some(s.notes.quiet))),
-        tap: Tap::Page(|kit| kit.notes.quiet = !kit.notes.quiet),
+        tap: Tap::Shell(|s| {
+            s.notes.quiet = !s.notes.quiet;
+            s.session_changed();
+        }),
         closes: false,
         radio: None,
         detail: None,

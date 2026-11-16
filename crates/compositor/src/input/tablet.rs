@@ -81,6 +81,7 @@ impl Subline {
                 match event.tip_state() {
                     // libinput carries the frame's position and pressure in the tip event itself.
                     TabletToolTipState::Down => {
+                        self.rotation.pen_down = true;
                         let Some(pos) = self.pen_position(&event) else { return };
                         let axis = self.axis_frame(&event);
                         if self.pen_moved(&tool, pos, axis, time) {
@@ -95,6 +96,7 @@ impl Subline {
                         }
                     }
                     TabletToolTipState::Up => {
+                        self.rotation.pen_down = false;
                         if !self.pen_release(BTN_TOUCH, time) {
                             tool.up(self, &UpEvent { serial: SERIAL_COUNTER.next_serial(), time });
                         }

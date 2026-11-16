@@ -55,6 +55,12 @@ fn command_for(app_id: &str) -> Option<String> {
 impl Subline {
     pub fn session_start(&mut self, restore: bool) {
         let saved = load();
+        self.notes.quiet = saved.quiet;
+        if let Some(rotation) = saved.rotation_lock.and_then(|q| crate::rotation::QUARTERS.get(q as usize)) {
+            self.rotation.lock = true;
+            self.set_rotation(*rotation);
+            self.rotation_sensor_follow();
+        }
         while self.grids.len() < saved.grids.len() {
             self.grids.push(self.blank_layout(self.grids.len()));
         }
@@ -148,7 +154,9 @@ impl Subline {
             return;
         }
         let shown = (0..self.displays.list.len()).map(|i| (crate::displays::display_key(&self.displays.list[i].output), self.grid_of_display(i)));
-        let saved = self.session.capture(&self.grids, |w| crate::state::window_app_id(w), |w| crate::state::window_title(w), shown);
+        let mut saved = self.session.capture(&self.grids, |w| crate::state::window_app_id(w), |w| crate::state::window_title(w), shown);
+        saved.quiet = self.notes.quiet;
+        saved.rotation_lock = self.rotation.lock.then(|| crate::rotation::QUARTERS.iter().position(|r| *r == self.rotation.current).unwrap_or(0) as u8);
         if !self.session.changed(saved) {
             return;
         }

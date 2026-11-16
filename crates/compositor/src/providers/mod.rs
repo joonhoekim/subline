@@ -274,13 +274,19 @@ pub struct WifiList {
     pub active: Option<Vec<u8>>,
     /// NMDeviceState: 100 activated, 40–90 on the way.
     pub state: u32,
+    /// NetworkManager's LastScan [ms, its own clock]: it changes when a look for networks ends.
+    pub last_scan: i64,
+    /// A look for networks ended since the list was first read.
+    pub looked: bool,
 }
 
 /// What a command that takes its time could not do, to be told.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Failure {
     Wifi(String),
-    Bluetooth(String),
+    Bluetooth(String, BluetoothOp),
+    /// What a tile or the power menu asked for was turned down: by its name.
+    Command(&'static str),
     /// A radio did not turn on (true) or off.
     Turn(Radio, bool),
 }
@@ -592,7 +598,10 @@ impl Providers {
                 self.calendar = a;
                 changed
             }
-            Update::WifiList(w) => put(&mut self.wifi_list, w),
+            Update::WifiList(mut w) => {
+                w.looked = self.wifi_list.device.is_some() && (self.wifi_list.looked || w.last_scan != self.wifi_list.last_scan);
+                put(&mut self.wifi_list, w)
+            }
             Update::Tray(t) => {
                 let changed = *self.tray != *t;
                 self.tray = t;
@@ -641,6 +650,7 @@ impl Providers {
         // Looking for networks and devices only while someone shows them.
         match (consumer, before, count > 0) {
             (Consumer::WifiDetail, false, true) => {
+                self.wifi_list.looked = false;
                 self.send(SystemCommand::WifiScan);
             }
             (Consumer::BluetoothDetail, false, true) | (Consumer::BluetoothDetail, true, false) => {
@@ -723,20 +733,42 @@ impl Subline {
             _ => {}
         }
         for failure in std::mem::take(&mut self.providers.failures) {
-            let (app, name) = match failure {
-                Failure::Wifi(name) => (subline_i18n::tr!("control-wifi"), name),
-                Failure::Bluetooth(name) => (subline_i18n::tr!("control-bluetooth"), name),
+            use subline_i18n::tr;
+            match failure {
+                Failure::Wifi(name) => self.notes_warn_settings(&tr!("control-wifi"), &tr!("control-connect-failed", name = name.as_str()), &tr!("control-connect-failed-wifi-about"), "wifi"),
+                Failure::Bluetooth(name, op) => {
+                    let (summary, body) = match op {
+                        BluetoothOp::Connect => (tr!("control-connect-failed", name = name.as_str()), String::new()),
+                        BluetoothOp::Disconnect => (tr!("control-disconnect-failed", name = name.as_str()), String::new()),
+                        BluetoothOp::Pair => (tr!("control-pair-failed", name = name.as_str()), tr!("control-pair-failed-about")),
+                    };
+                    self.notes_warn_settings(&tr!("control-bluetooth"), &summary, &body, "bluetooth");
+                }
                 Failure::Turn(radio, on) => {
                     let app = match radio {
-                        Radio::Wifi => subline_i18n::tr!("control-wifi"),
-                        Radio::Bluetooth => subline_i18n::tr!("control-bluetooth"),
+                        Radio::Wifi => tr!("control-wifi"),
+                        Radio::Bluetooth => tr!("control-bluetooth"),
                     };
-                    let summary = if on { subline_i18n::tr!("control-turn-on-failed") } else { subline_i18n::tr!("control-turn-off-failed") };
-                    self.notes_post(&app, &summary, "", None);
-                    continue;
+                    let summary = if on { tr!("control-turn-on-failed") } else { tr!("control-turn-off-failed") };
+                    self.notes_warn(&app, &summary, "");
                 }
-            };
-            self.notes_post(&app, &subline_i18n::tr!("control-connect-failed", name = name.as_str()), "", None);
+                Failure::Command(what) => {
+                    let (app, summary) = match what {
+                        "power-off" => (tr!("control-power-off"), tr!("control-power-off-failed")),
+                        "reboot" => (tr!("control-restart"), tr!("control-reboot-failed")),
+                        "airplane" => (tr!("control-airplane"), tr!("control-change-failed")),
+                        "power-mode" => (tr!("control-power-saver"), tr!("control-change-failed")),
+                        "microphone" => (tr!("control-microphone"), tr!("control-change-failed")),
+                        _ => (tr!("control-sound"), tr!("control-change-failed")),
+                    };
+                    // What holds a shutdown back is named, where it says who it is.
+                    let body = if matches!(what, "power-off" | "reboot") { self.portal.inhibits.names().join(", ") } else { String::new() };
+                    if matches!(what, "power-off" | "reboot") {
+                        self.power.system = None;
+                    }
+                    self.notes_warn(&app, &summary, &body);
+                }
+            }
         }
     }
 }

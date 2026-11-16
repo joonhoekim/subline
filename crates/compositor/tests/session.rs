@@ -209,3 +209,29 @@ fn an_editors_windows_go_back_to_their_folders_cells() {
     drop(windows);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Do not disturb and the rotation lock are the person's, not the session's: a new session has
+/// them as they were left.
+#[test]
+fn do_not_disturb_and_the_rotation_lock_are_kept() {
+    let dir = std::env::temp_dir().join(format!("subline-session-kept-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::write(dir.join("subline/config.toml"), "version = 1\n").unwrap();
+    let start = || Compositor::new("952x1520").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
+    let saved = || fs::read_to_string(dir.join("subline/session.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    {
+        let c = start();
+        assert!(!c.state().status.iter().any(|s| s == "quiet") && !c.state().rotation_lock);
+        c.action(subline_ipc::Action::ControlCenter);
+        c.wait_still();
+        c.cc_tap("tile:do_not_disturb");
+        c.cc_tap("tile:rotation_lock");
+        wait_for("its mark in the strip", || c.state().status.iter().any(|s| s == "quiet").then_some(()));
+        wait_for("saved", || (saved()?["quiet"] == true && saved()?["rotation_lock"] == 0).then_some(()));
+    }
+    let c = start();
+    let state = c.state();
+    assert!(state.status.iter().any(|s| s == "quiet") && state.rotation_lock, "{:?} {}", state.status, state.rotation_lock);
+}
+

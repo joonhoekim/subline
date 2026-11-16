@@ -111,6 +111,8 @@ pub enum Glyph {
     Bluetooth { connected: bool },
     /// Every radio off.
     Airplane,
+    /// Do not disturb: banners are held back.
+    Quiet,
     /// The screen being recorded.
     Recording,
     /// A remote desktop server drives the session (a virtual pointer is there).
@@ -175,6 +177,7 @@ impl Glyph {
             Glyph::Wifi(_) => (18, 14),
             Glyph::Bluetooth { .. } => (14, 16),
             Glyph::Airplane => (16, 16),
+            Glyph::Quiet => (14, 14),
             Glyph::Recording => (12, 12),
             Glyph::Remote => (16, 14),
             Glyph::Lock => (9, 11),
@@ -206,6 +209,7 @@ impl Glyph {
             Glyph::Bluetooth { connected: true } => "bluetooth-connected".into(),
             Glyph::Bluetooth { connected: false } => "bluetooth".into(),
             Glyph::Airplane => "airplane".into(),
+            Glyph::Quiet => "quiet".into(),
             Glyph::Recording => "recording".into(),
             Glyph::Remote => "remote".into(),
             Glyph::Lock => "lock".into(),
@@ -261,6 +265,7 @@ impl Glyph {
                 format!(r#"<path d="M3.5 4.75 10.5 11.25 7 14.5V1.5l3.5 3.25-7 6.5" fill="none" stroke="{white}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>{dots}"#)
             }
             Glyph::Airplane => format!(r#"<path d="M8 1c.8 0 1.2.9 1.2 1.8V6l5.8 3.4v1.6L9.2 9.2v3.2l1.8 1.4V15L8 14.1 5 15v-1.2l1.8-1.4V9.2L1 11V9.4L6.8 6V2.8C6.8 1.9 7.2 1 8 1z" fill="{white}"/>"#),
+            Glyph::Quiet => format!(r#"<path d="M9.2 1.2A6 6 0 1 0 12.8 10 5 5 0 0 1 9.2 1.2z" fill="{white}"/>"#),
             Glyph::Recording => format!(r#"<circle cx="6" cy="6" r="5" fill="{}"/>"#, rgb3(pal().red)),
             Glyph::Remote => {
                 let amber = rgb3(pal().amber);
@@ -305,7 +310,7 @@ fn rgb([r, g, b]: [u8; 3]) -> String {
 pub struct Status {
     pub monitor: Vec<Reading>,
     pub clipboard: bool,
-    /// Before the rest: recording, a remote, airplane mode.
+    /// Before the rest: recording, a remote, airplane mode, do not disturb.
     pub marks: Vec<Glyph>,
     pub bluetooth: Option<Glyph>,
     pub wifi: Option<Glyph>,
@@ -326,8 +331,8 @@ const CLOCK_PITCH: f64 = 2.2;
 const PERCENT_PITCH: f64 = 1.8;
 
 impl Status {
-    pub fn new(providers: &Providers, clock: String, (recording, remote): (bool, bool), monitor: Vec<Reading>, clipboard: bool) -> Self {
-        let marks = recording.then_some(Glyph::Recording).into_iter().chain(remote.then_some(Glyph::Remote)).chain(airplane(&providers.network)).collect();
+    pub fn new(providers: &Providers, clock: String, (recording, remote, quiet): (bool, bool, bool), monitor: Vec<Reading>, clipboard: bool) -> Self {
+        let marks = recording.then_some(Glyph::Recording).into_iter().chain(remote.then_some(Glyph::Remote)).chain(airplane(&providers.network)).chain(quiet.then_some(Glyph::Quiet)).collect();
         Self {
             monitor,
             clipboard,

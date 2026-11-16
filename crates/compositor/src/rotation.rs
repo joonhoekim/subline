@@ -11,6 +11,11 @@ use crate::{
 
 pub use subline_geom::Rotation;
 
+/// The rotations by quarter turns, as a session keeps the locked one.
+pub const QUARTERS: [Rotation; 4] = [Rotation::Normal, Rotation::Rot90, Rotation::Rot180, Rotation::Rot270];
+/// How long after the last finger lifts a turn held back for it is made.
+const AFTER_TOUCH: std::time::Duration = std::time::Duration::from_millis(300);
+
 pub fn to_screen(rotation: Rotation, event: TouchEvent) -> TouchEvent {
     match event {
         TouchEvent::Down { slot, x, y } => {
@@ -39,6 +44,10 @@ pub struct Turning {
     pub turning: bool,
     /// Claims and releases the accelerometer, where there is one.
     pub accel: Option<std::sync::mpsc::Sender<crate::providers::accel::Command>>,
+    /// A pen's tip is on the glass.
+    pub pen_down: bool,
+    /// The sensor's turn waits for the fingers and the pen to lift.
+    waiting: bool,
 }
 
 /// The accelerometer's orientations into `sensor_rotation`; claimed by `rotation_sensor_follow`.
@@ -63,8 +72,25 @@ impl Subline {
     pub fn sensor_rotation(&mut self, rotation: Rotation) {
         tracing::debug!(?rotation, locked = self.rotation.lock, "accelerometer");
         self.rotation.sensor = Some(rotation);
-        if !self.rotation.lock {
+        if self.rotation.lock {
+            return;
+        }
+        // Under a finger or a pen the screen stays as it is: a stroke, a key, a drag are not
+        // turned in the middle.
+        if !(self.touching() || self.rotation.pen_down) {
             self.set_rotation(rotation);
+        } else if !std::mem::replace(&mut self.rotation.waiting, true) {
+            use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+            let _ = self.loop_handle.insert_source(Timer::from_duration(AFTER_TOUCH), |_, _, state| {
+                if state.touching() || state.rotation.pen_down {
+                    return TimeoutAction::ToDuration(AFTER_TOUCH);
+                }
+                state.rotation.waiting = false;
+                if let Some(rotation) = state.rotation.sensor.filter(|_| !state.rotation.lock) {
+                    state.set_rotation(rotation);
+                }
+                TimeoutAction::Drop
+            });
         }
     }
 
@@ -115,6 +141,7 @@ impl Subline {
     pub fn toggle_rotation_lock(&mut self) {
         self.rotation.lock = !self.rotation.lock;
         self.rotation_sensor_follow();
+        self.session_changed();
     }
 
     /// The accelerometer is held only while it can turn the screen: on and unlocked.

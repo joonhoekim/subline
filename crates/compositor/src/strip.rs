@@ -560,7 +560,7 @@ impl Subline {
             })
             .collect();
         StripFacts {
-            status: Status::new(&self.providers, crate::time::clock(), (self.screencast.since().is_some(), !self.remote_pointers.is_empty()), self.strip_readings(), self.strip_clipboard()),
+            status: Status::new(&self.providers, crate::time::clock(), (self.screencast.since().is_some(), !self.remote_pointers.is_empty(), self.notes.quiet), self.strip_readings(), self.strip_clipboard()),
             notes: self.notes.list.len(),
             grids: self.grid_count(),
             maps,

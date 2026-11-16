@@ -51,6 +51,12 @@ pub struct Saved {
     /// The grid each display showed, by EDID; the main display's first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displays: Vec<SavedDisplay>,
+    /// Do not disturb was on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
+    /// The rotation the built-in panel was locked at, in quarter turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_lock: Option<u8>,
 }
 
 impl Saved {

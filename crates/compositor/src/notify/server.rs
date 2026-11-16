@@ -72,6 +72,7 @@ impl Server {
             critical: hints.get("urgency").and_then(|v| v.downcast_ref::<u8>().ok()) == Some(2),
             transient: flag("transient"),
             resident: flag("resident"),
+            urgent: false,
             expires: (expire_timeout > 0).then(|| now + Duration::from_millis(expire_timeout as u64)),
             arrived: now,
             came: subline_desktop::time::epoch(),
@@ -155,7 +156,7 @@ impl Subline {
                 let id = note.id;
                 tracing::debug!(id, app = note.app, summary = note.summary, "notification");
                 let wake = note.expires;
-                let show = self.notes.shows(note.critical, self.desk().shell.panel.showing(PageId::Notifications));
+                let show = self.notes.shows(note.critical || note.urgent, self.desk().shell.panel.showing(PageId::Notifications));
                 let critical = note.critical;
                 let was = self.notes_places(now);
                 for gone in self.notes.add(note) {

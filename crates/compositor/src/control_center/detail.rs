@@ -124,7 +124,7 @@ fn wifi_rows(p: &Providers, _: &Settings) -> Vec<Row> {
     match p.network.wifi {
         Some(false) => rows.push(Row::line(Kind::Note, tr!("control-wifi-off"))),
         None => rows.push(Row::line(Kind::Note, tr!("control-unavailable"))),
-        Some(true) if list.networks.is_empty() => rows.push(Row::line(Kind::Note, tr!("control-looking"))),
+        Some(true) if list.networks.is_empty() => rows.push(Row::line(Kind::Note, if list.looked { tr!("control-wifi-none") } else { tr!("control-looking") })),
         Some(true) => {
             for n in &list.networks {
                 let key = n.key();
@@ -180,7 +180,8 @@ fn bluetooth_rows(p: &Providers, _: &Settings) -> Vec<Row> {
             for d in mine {
                 let busy = p.busy.contains(&d.path);
                 let sub = match (busy, d.connected, d.battery) {
-                    (true, _, _) => tr!("control-connecting"),
+                    (true, true, _) => tr!("control-disconnecting"),
+                    (true, false, _) => tr!("control-connecting"),
                     (false, true, Some(b)) => format!("{} · {b}%", tr!("control-connected")),
                     (false, true, None) => tr!("control-connected"),
                     (false, false, _) => tr!("control-not-connected"),
@@ -287,7 +288,8 @@ impl crate::panel::Panel {
             let h = match r.kind {
                 Kind::Section => line_h(FONT_SMALL, ts) + 14,
                 Kind::Item => item_h,
-                Kind::Note | Kind::More => ROW_H.max(line_h(FONT, ts) + 18),
+                Kind::Note => ROW_H.max(2 * line_h(FONT, ts) + 14),
+                Kind::More => ROW_H.max(line_h(FONT, ts) + 18),
             };
             let rect = Rectangle::new((x, y).into(), (inner, h).into());
             if r.act.is_some() {
@@ -323,7 +325,11 @@ impl crate::panel::Panel {
             let mid = rect.loc.y + rect.size.h / 2;
             match r.kind {
                 Kind::Section => canvas.text(r.name.clone(), FONT_SMALL, Point::from((rect.loc.x + 4, mid + 2)), pal().muted),
-                Kind::Note => canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), pal().muted),
+                Kind::Note => {
+                    let block = crate::text::Block { width: rect.size.w - 2 * PAD, lines: 2, bold: false };
+                    let lines = if paint.width(&r.name, FONT) > block.width { 2 } else { 1 };
+                    canvas.blocks.push((r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid - lines * line_h(FONT, ts) / 2)), pal().muted, block));
+                }
                 Kind::More => {
                     canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), role(Role::CcDetailOn));
                     canvas.marks.push((if r.act == Some(Act::Hidden) { "list-add-symbolic" } else { "pan-end-symbolic" }, Rectangle::new((rect.loc.x + rect.size.w - PAD - MARK, mid - MARK / 2).into(), (MARK, MARK).into()), 1.0));

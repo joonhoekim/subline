@@ -33,6 +33,8 @@ pub struct Note {
     pub(super) critical: bool,
     pub(super) transient: bool,
     pub(super) resident: bool,
+    /// The shell's own warning: its banner shows while quiet, and goes by itself.
+    pub(super) urgent: bool,
     pub(super) expires: Option<Instant>,
     pub(super) arrived: Instant,
     /// When it came on the device's clock, seconds since the epoch.
@@ -77,6 +79,14 @@ pub(super) struct Leaving {
     /// The note once it is gone from the list; till then the list's.
     pub(super) note: Option<Note>,
     pub(super) reveal: Reveal,
+}
+
+/// How much one of the shell's own notes may interrupt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    Plain,
+    Urgent,
+    Critical,
 }
 
 impl Notes {
@@ -328,7 +338,7 @@ impl Subline {
     /// The shell asks: a button for each of `actions` (key, label), and `answer` does what the
     /// one pressed says. It stays until answered or put away.
     pub fn notes_post_asking(&mut self, app: &str, summary: &str, body: &str, actions: Vec<(String, String)>, answer: fn(&mut Subline, &str)) {
-        self.notes_post_with(app, summary, body, None, actions, Some(answer));
+        self.notes_post_with(app, summary, body, None, actions, Some(answer), Level::Plain);
     }
 
     /// The shell's own question `summary` put away, answered elsewhere.
@@ -340,10 +350,27 @@ impl Subline {
 
     /// Numbered apart from the bus's notifications.
     pub fn notes_post(&mut self, app: &str, summary: &str, body: &str, icon: Option<String>) {
-        self.notes_post_with(app, summary, body, icon, Vec::new(), None);
+        self.notes_post_with(app, summary, body, icon, Vec::new(), None, Level::Plain);
     }
 
-    fn notes_post_with(&mut self, app: &str, summary: &str, body: &str, icon: Option<String>, actions: Vec<(String, String)>, answer: Option<fn(&mut Subline, &str)>) {
+    /// The shell's warning, shown even while quiet: something asked for just now did not happen.
+    pub fn notes_warn(&mut self, app: &str, summary: &str, body: &str) {
+        self.notes_post_with(app, summary, body, None, Vec::new(), None, Level::Urgent);
+    }
+
+    /// As `notes_warn`, with a button to the settings app's page where it is put right.
+    pub fn notes_warn_settings(&mut self, app: &str, summary: &str, body: &str, page: &'static str) {
+        let actions = vec![(page.to_owned(), subline_i18n::tr!("notification-open-settings"))];
+        self.notes_post_with(app, summary, body, None, actions, Some(|s, page| s.open_settings(Some(page))), Level::Urgent);
+    }
+
+    /// What cannot wait: shown even while quiet, and it stays.
+    pub fn notes_alarm(&mut self, app: &str, summary: &str, body: &str, icon: Option<String>) {
+        self.notes_post_with(app, summary, body, icon, Vec::new(), None, Level::Critical);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn notes_post_with(&mut self, app: &str, summary: &str, body: &str, icon: Option<String>, actions: Vec<(String, String)>, answer: Option<fn(&mut Subline, &str)>, level: Level) {
         static NEXT: AtomicU32 = AtomicU32::new(1 << 31);
         let now = Instant::now();
         let note = Note {
@@ -356,9 +383,10 @@ impl Subline {
             summary: summary.to_owned(),
             body: body.to_owned(),
             actions,
-            critical: false,
+            critical: level == Level::Critical,
             transient: false,
             resident: false,
+            urgent: level == Level::Urgent,
             expires: None,
             arrived: now,
             came: subline_desktop::time::epoch(),
@@ -481,6 +509,7 @@ mod tests {
             critical: false,
             transient: false,
             resident: false,
+            urgent: false,
             expires: None,
             arrived: now,
             came: subline_desktop::time::epoch(),

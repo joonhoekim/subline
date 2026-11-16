@@ -393,7 +393,11 @@ impl Subline {
             self.power.warned = Some(w);
             let summary = tr!("power-battery-left", level = level);
             let body = if w <= 5 { tr!("power-charge-now") } else { tr!("power-charge") };
-            self.notes_post(&tr!("power-battery"), &summary, &body, Some("battery-caution-symbolic".into()));
+            if w <= 5 {
+                self.notes_alarm(&tr!("power-battery"), &summary, &body, Some("battery-caution-symbolic".into()));
+            } else {
+                self.notes_post(&tr!("power-battery"), &summary, &body, Some("battery-caution-symbolic".into()));
+            }
         }
     }
 
