@@ -102,6 +102,8 @@ pub struct Lock {
     texts: Vec<String>,
     /// Where the finger on the lock came down (logical).
     down_at: Option<smithay::utils::Point<f64, smithay::utils::Logical>>,
+    /// The unlock panel was tapped for the keyboard, whatever is attached.
+    keys_called: bool,
     /// The on-screen keyboard typed Hangul before the lock, which types a password in Latin.
     hangul: bool,
     /// The unlock panel's last touch, on the power policy's clock, and whether a timer waits to
@@ -141,6 +143,7 @@ impl Default for Lock {
             solids: Vec::new(),
             texts: Vec::new(),
             down_at: None,
+            keys_called: false,
             answers: None,
             wake: None,
             panel_touched: Instant::now(),
@@ -173,6 +176,7 @@ impl Subline {
         let command = self.settings.text("lock.command").to_owned();
         self.lock_take();
         self.lock.unlock.reset();
+        self.lock.keys_called = false;
         self.lock.leaving = None;
         self.lock.shown = crate::motion::Reveal::at(0.0);
         self.lock.shown.aim(true, Instant::now(), self.recognizer.config.spring_omega);

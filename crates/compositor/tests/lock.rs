@@ -62,6 +62,30 @@ fn a_tap_brings_up_the_keyboard_and_the_password_unlocks() {
 }
 
 #[test]
+fn the_own_lock_has_its_keyboard_whatever_the_shell_is_told() {
+    // With the shell's keyboard turned off there is no other to unlock with.
+    let c = start(&[], Some("version = 1\n[shell]\nosk = false\n"));
+    locked(&c);
+    c.tap((0.5, 0.45));
+    wait_for("the keyboard up", || c.state().osk.then_some(()));
+    c.wait_still();
+    type_on_keys(&c, PASSWORD);
+    wait_for("unlocked", || (!c.state().locked).then_some(()));
+    c.wait_still();
+    assert!(!c.state().osk, "and it stays off in the session");
+
+    // A keyboard counted as attached keeps it down until the panel is tapped for it.
+    let c = start(&["--physical-keyboard"], None);
+    locked(&c);
+    c.send(Request::KeyTap { code: 30 });
+    let s = wait_for("typing on the keyboard", || Some(c.state()).filter(|s| unlock(s) == "typing"));
+    assert!(!s.osk);
+    c.wait_still();
+    c.tap((0.5, 0.3));
+    wait_for("the keyboard called by a tap on the panel", || c.state().osk.then_some(()));
+}
+
+#[test]
 fn a_physical_keyboard_types_without_the_on_screen_one() {
     let c = start(&["--physical-keyboard"], None);
     locked(&c);

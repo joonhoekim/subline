@@ -220,6 +220,11 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
                 if before != after {
                     state.text_input_changed(before, after);
                 } else if after {
+                    // Enabled again while enabled: its field was tapped, which calls back a
+                    // keyboard put away.
+                    if pending.enable == Some(true) && state.osk.dismissed {
+                        state.osk_wake();
+                    }
                     if pending.cursor.is_some() {
                         state.relayout();
                     }

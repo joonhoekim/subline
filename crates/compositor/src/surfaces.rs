@@ -491,9 +491,12 @@ impl Subline {
                 self.tour.claims(here, event) && !matches!(event, TouchEvent::Down { x, y, .. } if self.panel_covers(here, here.at(x, y)))
             }),
             Banner => here.is_some_and(|here| self.banner_claims(here, event)),
-            // Under the card that joins a network a new finger is the keyboard's, not the panel's
-            // to go away by.
-            Panel => here.is_some_and(|here| !(matches!(event, TouchEvent::Down { .. }) && self.join.up_on(&here.output)) && self.displays.list[here.display].desk.shell.panel.claims(event)),
+            // A new finger on the keyboard beside the panel is the keyboard's, not the panel's to
+            // go away by; under the card that joins a network every one is.
+            Panel => here.is_some_and(|here| {
+                let keys = matches!(event, TouchEvent::Down { x, y, .. } if self.join.up_on(&here.output) || (self.osk_under(here.at(x, y)) && !self.panel_covers(here, here.at(x, y))));
+                !keys && self.displays.list[here.display].desk.shell.panel.claims(event)
+            }),
             Osk => self.osk_claims(event),
             Dock => here.is_some_and(|here| self.dock_claims(here, event)),
             Pip => self.pip_claims(event),

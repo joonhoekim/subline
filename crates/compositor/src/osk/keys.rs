@@ -55,7 +55,7 @@ impl Subline {
     /// room by resizing (`keyboard.adjust`): only while it is up there for an app, not for a
     /// shell field nor behind the lock.
     pub fn osk_room_of(&self, output: &smithay::output::Output) -> i32 {
-        if self.settings.choice("keyboard.adjust") != "resize" || !self.osk.is_up() || self.lock.locked || self.field.is_some() {
+        if self.settings.choice("keyboard.adjust") != "resize" || !self.osk.is_up() || self.lock.locked || self.field.as_ref().is_some_and(|f| f.purpose != crate::field::Purpose::Filter) {
             return 0;
         }
         let Some(i) = self.osk_shown() else { return 0 };

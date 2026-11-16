@@ -314,6 +314,27 @@ fn the_panel_filters_as_typed_and_keeps_the_keys_from_the_app() {
 }
 
 #[test]
+fn the_panel_calls_no_keyboard_and_a_key_touched_types_its_filter() {
+    let c = Compositor::start("952x1520");
+    let mut app = App::open(&c, "test.paster");
+    for t in ["apple", "banana"] {
+        app.copy(t, false);
+        app.serve(t, |_| texts(&c).first().is_some_and(|f| f == t));
+    }
+    c.action(Action::Clipboard);
+    wait_for("the panel out", || Some(panel(&c)).filter(|p| p.open && p.rows.len() == 2));
+    c.wait_still();
+    assert!(!c.state().osk, "picking from the list needs no keyboard");
+    c.action(Action::ToggleKeyboard);
+    wait_for("the keyboard called", || c.state().osk.then_some(()));
+    c.wait_still();
+    // A key beside the panel is the keyboard's: the panel stays and filters.
+    c.tap(common::keys::key_where(subline_osk_layout::Layer::Latin, |_, a| a == subline_osk_layout::Action::Char('b')));
+    let p = wait_for("filtered by touch", || Some(panel(&c)).filter(|p| !p.filter.is_empty()));
+    assert!(p.open, "{p:?}");
+}
+
+#[test]
 fn esc_closes_the_panel_and_clear_all_forgets() {
     let c = Compositor::start("952x1520");
     let mut app = App::open(&c, "test.clear");

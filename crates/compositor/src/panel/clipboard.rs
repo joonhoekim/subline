@@ -30,6 +30,8 @@ const MOST_ROWS: i32 = 8;
 enum Hit {
     Row(usize),
     Clear,
+    /// The head, where the filter is typed: it calls the keyboard.
+    Filter,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -110,7 +112,7 @@ impl Panel {
         let facts = facts(kit);
         if pos.y < (rect.loc.y + HEAD_H) as f64 {
             let clear = facts.total > 0 && self.clip_clear_rect(paint, rect, 1.0).to_f64().contains(pos);
-            return clear.then_some(Hit::Clear);
+            return Some(if clear { Hit::Clear } else { Hit::Filter });
         }
         let y = pos.y - (rect.loc.y + HEAD_H) as f64 + self.clips.scroll;
         let i = (y / ROW_H as f64).floor();
@@ -125,6 +127,7 @@ impl Panel {
                 }
             }
             Hit::Clear => cx.fx.push(Fx::ClipClear),
+            Hit::Filter => cx.fx.push(Fx::OskShow),
         }
         cx.redraw();
     }

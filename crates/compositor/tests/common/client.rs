@@ -82,6 +82,8 @@ pub struct PointerLog {
 
 /// What the window asks of the compositor next.
 pub enum Ask {
+    /// The text input enabled again, as a toolkit does when its focused field is tapped.
+    Enable,
     /// Fullscreen, on the output of that name if one is given.
     Fullscreen(Option<String>),
     Unfullscreen,
@@ -362,6 +364,12 @@ fn run(stream: UnixStream, app_id: &str, color: u32, spec: Spec, logs: Logs, sto
             Some(Ask::Unfullscreen) => state.window.unset_fullscreen(),
             Some(Ask::Sync(done)) => Synced::then(&conn, &qh, move || done.store(true, Ordering::Relaxed)),
             Some(Ask::Title(title)) => state.window.set_title(title),
+            Some(Ask::Enable) => {
+                if let Some(input) = &state.text_input {
+                    input.enable();
+                    input.commit();
+                }
+            }
             Some(Ask::Cursor(x, y, w, h)) => {
                 if let Some(input) = &state.text_input {
                     input.set_cursor_rectangle(x, y, w, h);

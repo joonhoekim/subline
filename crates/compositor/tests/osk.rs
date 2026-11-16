@@ -704,3 +704,15 @@ fn a_key_the_right_edge_takes_over_is_let_go_of() {
     let last = keys.iter().rev().find(|(k, _)| *k == BACKSPACE_KEY);
     assert_eq!(last, Some(&(BACKSPACE_KEY, false)), "⌫ is not left pressed: {keys:?}");
 }
+
+#[test]
+fn a_keyboard_put_away_comes_back_when_the_field_is_tapped_again() {
+    let (compositor, w) = typing_compositor();
+    compositor.action(subline_ipc::Action::ToggleKeyboard);
+    wait_for("put away", || (!compositor.state().osk).then_some(()));
+    compositor.wait_still();
+    assert!(compositor.state().text_input.is_some_and(|t| t.enabled), "the field is still typed into");
+    w.ask_now(common::client::Ask::Enable);
+    wait_for("called back by the field", || compositor.state().osk.then_some(()));
+}
+

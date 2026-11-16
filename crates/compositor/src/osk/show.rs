@@ -80,9 +80,13 @@ impl Subline {
         }
         let display = self.osk_display();
         let on_ribbon = display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Ribbon);
-        let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some() && !self.lock.locked);
+        // The clipboard panel's filter is typed with a keyboard there already: it calls none.
+        let field = self.field.as_ref().is_some_and(|f| f.purpose != crate::field::Purpose::Filter);
+        let typing = field || (on_ribbon && self.text_inputs.active().is_some() && !self.lock.locked);
         let lock = self.lock_wants_keys() && !self.osk.dismissed;
-        display.is_some() && self.settings.flag("shell.osk") && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual || lock)
+        // The own lock and the greeter have no other keyboard to be typed into.
+        let own = self.greeter.is_some() || (self.lock.locked && self.lock.holder.own());
+        display.is_some() && (own || self.settings.flag("shell.osk")) && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual || lock)
     }
 
     pub fn osk_aim(&mut self) {

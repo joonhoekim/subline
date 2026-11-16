@@ -148,10 +148,15 @@ impl Subline {
         }
     }
 
-    /// Whether the on-screen keyboard comes up with the unlock panel: over a lock client always,
-    /// over the own lock unless a physical keyboard types instead.
+    /// Whether the on-screen keyboard comes up with the unlock panel: over a lock client where
+    /// the shell has a keyboard (`shell.osk`), over the own lock unless a physical keyboard types
+    /// instead, or once the panel is tapped for it. The own lock has no other keyboard to be
+    /// typed into: it does not follow `shell.osk`.
     pub fn lock_keys_follow(&self) -> bool {
-        self.settings.flag("shell.osk") && (self.lock.holder == Holder::Client || self.osk_auto() || !self.keyboard_attached)
+        match self.lock.holder {
+            Holder::Client => self.settings.flag("shell.osk"),
+            _ => self.lock.keys_called || self.osk_auto() || !self.keyboard_attached,
+        }
     }
 
     /// The own lock takes what is typed now.
@@ -204,6 +209,12 @@ impl Subline {
                     if !self.lock_media_tap(here.viewport) {
                         self.lock_open();
                     }
+                } else if pulled == Pulled::Tapped {
+                    // The panel tapped calls the keyboard, as the greeter's password does.
+                    self.lock.keys_called = true;
+                    self.osk.dismissed = false;
+                    self.osk_aim();
+                    self.relayout();
                 } else {
                     self.lock_pulled(pulled);
                 }
@@ -243,6 +254,7 @@ impl Subline {
             Pulled::Released { open, velocity } => {
                 if !open {
                     self.lock.unlock.clear();
+                    self.lock.keys_called = false;
                 }
                 self.lock_client_keys(open);
                 self.osk_let_go(velocity);
