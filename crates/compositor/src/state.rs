@@ -584,9 +584,11 @@ impl Subline {
         let area = insets.area(view.size.w, view.size.h);
         let mut placements: Vec<_> = self.layout_mut().arrange(view.size.w, view.size.h, area).into_iter().map(|(w, p)| (w.clone(), p)).collect();
         self.desk_mut().fullscreen_laid = ribbon;
+        let keys = self.current_output().cloned().map_or(0, |o| self.osk_room_of(&o));
         for (_, p) in placements.iter_mut().filter(|(w, _)| ribbon && self.fullscreen.contains(w)) {
-            // Its cell's whole view, over the strip and what layers keep clear.
-            (p.x, p.y, p.width, p.height) = (p.cell.x - area.x, p.cell.y - area.y, view.size.w, view.size.h);
+            // Its cell's whole view, over the strip and what layers keep clear, down to the
+            // keyboard typed into it.
+            (p.x, p.y, p.width, p.height) = (p.cell.x - area.x, p.cell.y - area.y, view.size.w, view.size.h - keys);
         }
         let active = self.layout().active_window().cloned();
         let cell = self.layout().active_cell();

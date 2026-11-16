@@ -143,6 +143,17 @@ impl XdgShellHandler for Subline {
 impl smithay::wayland::shell::xdg::dialog::XdgDialogHandler for Subline {}
 
 impl Subline {
+    /// Where a popup on `output` is kept: the display, down to the keyboard up on it, which is
+    /// drawn over the windows.
+    pub fn popup_room(&self, output: &smithay::output::Output) -> Option<smithay::utils::Rectangle<i32, smithay::utils::Logical>> {
+        let mut room = self.space.output_geometry(output)?;
+        let here = self.osk_shown().is_some_and(|i| &self.displays.list[i].output == output);
+        if here && self.osk.is_up() && let Some(top) = self.osk_top().filter(|top| *top > room.loc.y) {
+            room.size.h = room.size.h.min(top - room.loc.y);
+        }
+        Some(room)
+    }
+
     fn unconstrain_popup(&self, popup: &PopupSurface) {
         let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {
             return;
@@ -156,7 +167,7 @@ impl Subline {
         let Some(output) = self.output_of(&window).or_else(|| self.main_output().cloned()) else {
             return;
         };
-        let Some(mut target) = self.space.output_geometry(&output) else { return };
+        let Some(mut target) = self.popup_room(&output) else { return };
         target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
         target.loc -= window_geo.loc;
         popup.with_pending_state(|state| {

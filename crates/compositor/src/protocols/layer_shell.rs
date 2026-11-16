@@ -100,7 +100,7 @@ impl Subline {
 
     fn unconstrain_layer_popup(&self, parent: &WlSurface, popup: &PopupSurface) {
         let Some((output, layer)) = self.layer_of(parent) else { return };
-        let Some(view) = self.space.output_geometry(&output) else { return };
+        let Some(view) = self.popup_room(&output) else { return };
         let Some(at) = self.layers_on(&output, &[layer.layer()]).into_iter().find(|(l, _)| *l == layer).map(|(_, at)| at) else { return };
         let mut target = view;
         target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));

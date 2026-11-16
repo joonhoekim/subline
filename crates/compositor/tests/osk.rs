@@ -716,3 +716,13 @@ fn a_keyboard_put_away_comes_back_when_the_field_is_tapped_again() {
     wait_for("called back by the field", || compositor.state().osk.then_some(()));
 }
 
+#[test]
+fn a_fullscreen_window_ends_at_the_keyboard_typed_into_it() {
+    let (compositor, w) = typing_compositor();
+    w.ask_now(common::client::Ask::Fullscreen(None));
+    let top = common::keys::TOP as u32;
+    wait_for("fullscreen down to the keys", || (w.drawn() == (952, top, true)).then_some(()));
+    compositor.action(subline_ipc::Action::ToggleKeyboard);
+    wait_for("the whole display once the keyboard is away", || (w.drawn() == (952, 1520, true)).then_some(()));
+}
+
