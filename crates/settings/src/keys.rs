@@ -544,7 +544,16 @@ impl BindingDialog {
             self.capture.connect_active_notify(move |_| {
                 if let Some(this) = weak.upgrade() {
                     this.partial.replace(None);
+                    this.hold_shortcuts(this.capture.is_active());
                     this.validate();
+                }
+            });
+        }
+        {
+            let weak = Rc::downgrade(self);
+            self.dialog.connect_closed(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    this.hold_shortcuts(false);
                 }
             });
         }
@@ -562,6 +571,16 @@ impl BindingDialog {
             None => glib::Propagation::Proceed,
         });
         self.dialog.add_controller(keys);
+    }
+
+    /// Keeps the compositor from running its bindings on the keys pressed while recording.
+    fn hold_shortcuts(&self, hold: bool) {
+        let Some(toplevel) = self.keys.ui.window.surface().and_then(|s| s.downcast::<gdk::Toplevel>().ok()) else { return };
+        if hold {
+            toplevel.inhibit_system_shortcuts(None::<&gdk::Event>);
+        } else {
+            toplevel.restore_system_shortcuts();
+        }
     }
 
     /// What the rows pick.
