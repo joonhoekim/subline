@@ -81,6 +81,8 @@
 | `power.key` | 전원 키를 짧게 누르면: `off-lock` · `off` · `suspend` | `off-lock` |
 | `power.key_logind` | logind가 전원 키를 다루지 못하게 막을지: `auto`(logind가 다룰 때만) · `take` · `leave` | `auto` |
 | `power.profile_ac` · `power.profile_battery` | 전원에 연결했을 때 / 배터리로 쓸 때 고르는 전원 모드: `keep`(그대로) · `power-saver` · `balanced` · `performance` ([아래](#전원에-따른-전원-모드-잠정)) | `keep` |
+| `power.critical_percent` · `power.critical_action` | 충전하지 않는 채 배터리가 이만큼 아래면 창 배치를 저장하고 긴급 알림을 띄운 뒤, 30초 뒤 `suspend` · `poweroff` · `nothing`(알리기만). 충전기를 꽂으면 그만둔다. 잠에서 깨어도 여전히 낮으면 30초 뒤 다시 잔다(2026-11-16: 전에는 15%·5% 알림이 전부였다) | 3%, `suspend` |
+| `power.touch_wake` | 꺼진 화면을 켜는 터치: `double-tap`(0.5초 안의 두 번) · `tap`(닿기만 해도, 전의 동작) · `off`. 키·전원 키·마우스·펜은 늘 켠다(2026-11-16: 가방 속이나 쥔 손에 닿을 때마다 켜지고 그때마다 자동 잠자기가 미뤄졌다) | `double-tap` |
 | `power.saver_auto` | 충전하지 않을 때 배터리가 이만큼 아래로 내려가면 절전 모드를 켠다(0은 안 함, [아래](#절전-모드-잠정)) | 20% |
 | `power.saver_monitor` · `power.saver_motion` · `power.saver_haptics` | 절전 모드가 자원 모니터를 끌지 / 움직임을 줄일지 / 진동을 끌지 | 모두 켬 |
 

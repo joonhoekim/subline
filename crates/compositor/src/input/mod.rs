@@ -48,7 +48,28 @@ fn wakes<I: InputBackend>(event: &InputEvent<I>) -> bool {
 /// The pointer acting as a finger, apart from the touchscreen's slots.
 pub(crate) const POINTER_SLOT: u32 = u32::MAX;
 
+/// Two touches this close in time are a double tap on a screen that is off.
+const DOUBLE_TAP: std::time::Duration = std::time::Duration::from_millis(500);
+
 impl Subline {
+    /// Whether a touch may turn a screen that is off back on, as `power.touch_wake` says: any
+    /// touch, the second of two taps, or none. What is no touch always may.
+    fn touch_wakes<I: InputBackend>(&mut self, event: &InputEvent<I>) -> bool {
+        let down = match event {
+            InputEvent::TouchDown { .. } => true,
+            InputEvent::TouchMotion { .. } => false,
+            _ => return true,
+        };
+        match self.settings.choice("power.touch_wake") {
+            "tap" => true,
+            "double-tap" if down => {
+                let now = std::time::Instant::now();
+                self.power.tapped_off.replace(now).is_some_and(|before| now.duration_since(before) <= DOUBLE_TAP)
+            }
+            _ => false,
+        }
+    }
+
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>)
     where
         I::Device: 'static,
@@ -73,7 +94,7 @@ impl Subline {
             self.request_redraw();
         }
         let off = self.power.display_off;
-        if wakes(&event) {
+        if wakes(&event) && !(off && !self.touch_wakes(&event)) {
             self.power_input();
         } else {
             self.power_touched();

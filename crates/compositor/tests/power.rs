@@ -296,3 +296,28 @@ fn each_source_of_power_has_its_power_mode() {
     assert!(c.state().saving, "kept as it was");    c.configure("version = 1\n[power]\nprofile_battery = \"balanced\"\nprofile_ac = \"power-saver\"\nsaver_auto = 0\n");
     saving(&c, false);
 }
+
+#[test]
+fn an_all_but_empty_battery_is_told_and_then_sleeps() {
+    let c = Compositor::new("1280x800").config("version = 1\n[power]\nsaver_auto = 0\n").start();
+    let battery = |file: &str, text: &str| fs::write(c.machine(&format!("/sys/class/power_supply/BAT0/{file}")), text).unwrap();
+    battery("capacity", "3\n");
+    let note = wait_for("told", || c.state().notification_list.into_iter().find(|n| n.summary == "배터리 3% 남음"));
+    assert_eq!(note.body, "30초 뒤 잠들어요. 충전기를 꽂으면 그만둬요");
+    assert!(c.state().banner.is_some(), "on its banner");
+    assert_eq!(power(&c).suspends, 0, "not yet");
+    c.send(Request::Power(PowerHook::Advance { ms: 31_000 }));
+    wait_for("asleep for it", || (power(&c).suspends == 1).then_some(()));
+
+    // The charger calls it off.
+    let c = Compositor::new("1280x800").config("version = 1\n[power]\nsaver_auto = 0\n").start();
+    let battery = |file: &str, text: &str| fs::write(c.machine(&format!("/sys/class/power_supply/BAT0/{file}")), text).unwrap();
+    battery("capacity", "3\n");
+    wait_for("told", || c.state().notification_list.into_iter().find(|n| n.summary == "배터리 3% 남음"));
+    battery("status", "Charging\n");
+    wait_for("charging read", || c.state().status.iter().any(|s| s.contains("charging")).then_some(()));
+    c.send(Request::Power(PowerHook::Advance { ms: 31_000 }));
+    c.wait_still();
+    assert_eq!(power(&c).suspends, 0);
+}
+

@@ -203,6 +203,8 @@ power-saver-on = Power saver is on
 power-battery-left = { $level }% battery left
 power-charge = Connect a charger
 power-charge-now = Shutting down soon. Connect a charger now
+power-empty-suspend = Sleeping in 30 seconds unless plugged in
+power-empty-poweroff = Powering off in 30 seconds unless plugged in
 
 ## The level shown when a key changes it
 

@@ -253,7 +253,7 @@ impl Subline {
     }
 
     /// Restart and power off, asked of logind; headless, only told.
-    pub(super) fn cc_system(&mut self, command: SystemCommand) {
+    pub fn cc_system(&mut self, command: SystemCommand) {
         tracing::info!(?command, "asked of the system");
         self.power.system = Some(match command {
             SystemCommand::Reboot => "reboot",

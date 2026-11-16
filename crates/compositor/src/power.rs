@@ -75,6 +75,10 @@ pub struct Power {
     saver_auto: bool,
     /// The battery is below `power.saver_auto` on this discharge, turned on or not.
     saver_low: bool,
+    /// The battery is below `power.critical_percent` and running down: told to the policy.
+    empty: bool,
+    /// When the screen, off, was last touched: a second touch soon after wakes it.
+    pub tapped_off: Option<Instant>,
     /// The source of power (true on the battery) and its `power.profile_*` last followed, and
     /// whether power-profiles-daemon was there to be told.
     profile_told: Option<(bool, &'static str, bool)>,
@@ -120,6 +124,8 @@ impl Default for Power {
             saving: false,
             saver_auto: false,
             saver_low: false,
+            empty: false,
+            tapped_off: None,
             profile_told: None,
         }
     }
@@ -148,6 +154,7 @@ fn knobs(s: &subline_config::Settings, idle: bool) -> Knobs {
         suspend_ac: minutes("power.suspend_idle_min_ac").filter(|_| idle),
         lid: LidAction::of(s.choice("power.lid")).unwrap_or(LidAction::Suspend),
         key: KeyAction::of(s.choice("power.key")).unwrap_or(KeyAction::OffLock),
+        empty: subline_power::EmptyAction::of(s.choice("power.critical_action")).unwrap_or(subline_power::EmptyAction::Suspend),
     }
 }
 
@@ -262,6 +269,10 @@ impl Subline {
                 Effect::ReleaseDelay => {
                     self.power.delay = false;
                     self.power_logind_do(logind::Command::ReleaseDelay);
+                }
+                Effect::PowerOff => {
+                    self.session_save_now();
+                    self.cc_system(SystemCommand::PowerOff);
                 }
                 Effect::Suspend => {
                     self.power.suspends += 1;
@@ -463,10 +474,32 @@ impl Subline {
         self.saver_follow();
     }
 
+    /// Below `power.critical_percent` while discharging: the arrangement is saved, the person is
+    /// told, and the policy does `power.critical_action` half a minute on unless the charger comes.
+    fn battery_empty_follow(&mut self) {
+        let Some(battery) = self.providers.battery.filter(|_| self.power.on) else { return };
+        let limit = self.settings.number("power.critical_percent") * 100.0;
+        let empty = limit > 0.0 && battery.charge == Charge::Discharging && battery.percent <= limit;
+        if std::mem::replace(&mut self.power.empty, empty) == empty {
+            return;
+        }
+        if empty {
+            self.session_save_now();
+            let body = match self.settings.choice("power.critical_action") {
+                "suspend" => tr!("power-empty-suspend"),
+                "poweroff" => tr!("power-empty-poweroff"),
+                _ => tr!("power-charge-now"),
+            };
+            self.notes_alarm(&tr!("power-battery"), &tr!("power-battery-left", level = battery.percent.round() as u8), &body, Some("battery-caution-symbolic".into()));
+        }
+        self.power_event(Event::BatteryEmpty(empty));
+    }
+
     /// Below `power.saver_auto` while discharging the saver goes on, once a discharge; the
     /// charger takes back only what that turned on.
     pub fn saver_battery(&mut self) {
         self.profile_follow();
+        self.battery_empty_follow();
         let Some(battery) = self.providers.battery.filter(|_| self.power.on) else { return };
         if battery.charge != Charge::Discharging {
             self.power.saver_low = false;

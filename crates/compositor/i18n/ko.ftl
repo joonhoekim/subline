@@ -203,6 +203,8 @@ power-saver-on = 절전 모드를 켰어요
 power-battery-left = 배터리 { $level }% 남음
 power-charge = 충전기를 연결해 주세요
 power-charge-now = 곧 꺼집니다. 지금 충전기를 연결해 주세요
+power-empty-suspend = 30초 뒤 잠들어요. 충전기를 꽂으면 그만둬요
+power-empty-poweroff = 30초 뒤 꺼져요. 충전기를 꽂으면 그만둬요
 
 ## 키가 바꾼 값
 

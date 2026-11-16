@@ -68,6 +68,25 @@ impl KeyAction {
     }
 }
 
+/// What is done once the battery is all but empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmptyAction {
+    Suspend,
+    PowerOff,
+    Nothing,
+}
+
+impl EmptyAction {
+    pub fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "suspend" => Self::Suspend,
+            "poweroff" => Self::PowerOff,
+            "nothing" => Self::Nothing,
+            _ => return None,
+        })
+    }
+}
+
 /// Whether the shell keeps logind from acting on the power key (its `handle-power-key` block
 /// inhibitor, which also stops logind's long press).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +137,8 @@ pub struct Knobs {
     pub suspend_ac: Option<Duration>,
     pub lid: LidAction,
     pub key: KeyAction,
+    /// What an all but empty battery does, a while after it is told.
+    pub empty: EmptyAction,
 }
 
 impl Default for Knobs {
@@ -133,12 +154,15 @@ impl Default for Knobs {
             suspend_ac: None,
             lid: LidAction::Suspend,
             key: KeyAction::OffLock,
+            empty: EmptyAction::Suspend,
         }
     }
 }
 
 /// How long after the machine wakes its power key is only the key that woke it.
 const WAKE_KEY: Duration = Duration::from_millis(1500);
+/// How long an all but empty battery is told before the machine sleeps or goes off for it.
+pub const EMPTY_WAIT: Duration = Duration::from_secs(30);
 /// How long after a suspend was turned down it is asked for again.
 const SUSPEND_AGAIN: Duration = Duration::from_secs(300);
 
@@ -169,6 +193,8 @@ pub enum Event {
     Suspend,
     /// The suspend asked for was turned down.
     SuspendFailed,
+    /// The battery is all but empty and running down, or no longer.
+    BatteryEmpty(bool),
     /// The lock screen reached every display.
     LockShown,
     /// The lock let go: the password, or the lock client unlocked.
@@ -191,6 +217,8 @@ pub enum Effect {
     TakeDelay,
     ReleaseDelay,
     Suspend,
+    /// The machine off, for a battery all but empty.
+    PowerOff,
     /// The built-in panel off under a closed lid while another display shows, and back.
     PanelOff,
     PanelOn,
@@ -216,6 +244,10 @@ pub struct Policy {
     woke_at: Option<Instant>,
     /// When a suspend was last turned down: tried again only after a while.
     suspend_failed: Option<Instant>,
+    /// The battery is all but empty.
+    empty: bool,
+    /// Since when it is waited out before the machine sleeps or goes off for it.
+    empty_since: Option<Instant>,
 }
 
 impl Policy {
@@ -235,6 +267,8 @@ impl Policy {
             suspend_asked: false,
             woke_at: None,
             suspend_failed: None,
+            empty: false,
+            empty_since: None,
         }
     }
 
@@ -311,6 +345,10 @@ impl Policy {
                     self.asleep(&mut fx);
                 }
             }
+            Event::BatteryEmpty(empty) => {
+                self.empty_since = (empty && !self.empty).then_some(now).or(self.empty_since.filter(|_| empty));
+                self.empty = empty;
+            }
             Event::SuspendFailed => {
                 self.suspend_asked = false;
                 self.suspend_failed = Some(now);
@@ -318,6 +356,8 @@ impl Policy {
             Event::PrepareForSleep(false) => {
                 self.sleep = Sleep::Awake;
                 self.woke_at = Some(now);
+                // Woken still empty, it goes back to sleep unless the charger comes.
+                self.empty_since = self.empty.then_some(now);
                 self.wake(now, &mut fx);
                 fx.extend(self.knobs_changed(knobs));
             }
@@ -354,6 +394,9 @@ impl Policy {
             return None;
         }
         let mut due: Vec<Instant> = Vec::new();
+        if let Some(since) = self.empty_since.filter(|_| knobs.empty != EmptyAction::Nothing) {
+            due.push(since + EMPTY_WAIT);
+        }
         if self.lock != Lock::Unlocked {
             if self.screen != Screen::Off
                 && let Some(d) = knobs.locked_off_after
@@ -394,6 +437,14 @@ impl Policy {
     fn idle(&mut self, now: Instant, knobs: &Knobs, fx: &mut Vec<Effect>) {
         if self.sleep != Sleep::Awake {
             return;
+        }
+        if self.empty_since.is_some_and(|since| now.saturating_duration_since(since) >= EMPTY_WAIT) {
+            self.empty_since = None;
+            match knobs.empty {
+                EmptyAction::Suspend => self.suspend(now, knobs, fx),
+                EmptyAction::PowerOff => fx.push(Effect::PowerOff),
+                EmptyAction::Nothing => {}
+            }
         }
         let idle = self.idle_for(now);
         if self.lock != Lock::Unlocked {
@@ -528,6 +579,30 @@ mod tests {
                 assert!(fx.contains(&ScreenOff) || fx.contains(&Suspend), "later it is the power key again: {fx:?}");
             }
         }
+    }
+
+    #[test]
+    fn an_all_but_empty_battery_sleeps_after_its_warning_unless_the_charger_comes() {
+        let mut c = Clock::new(Knobs::default());
+        assert!(!c.on(1.0, Event::BatteryEmpty(true)).contains(&Suspend), "told first");
+        assert_eq!(c.due().map(|d| d.round()), Some(31.0));
+        assert!(!c.on(20.0, Event::Input).contains(&Suspend));
+        assert!(c.on(31.5, Event::Tick).contains(&Suspend), "whatever the person does meanwhile");
+        c.on(32.0, Event::PrepareForSleep(true));
+        c.on(100.0, Event::PrepareForSleep(false));
+        assert!(c.on(131.0, Event::Tick).contains(&Suspend), "woken still empty, back to sleep");
+
+        let mut c = Clock::new(Knobs::default());
+        c.on(1.0, Event::BatteryEmpty(true));
+        c.on(10.0, Event::BatteryEmpty(false));
+        assert!(!c.on(40.0, Event::Tick).contains(&Suspend), "the charger came");
+
+        let mut c = Clock::new(Knobs { empty: EmptyAction::PowerOff, ..Knobs::default() });
+        c.on(1.0, Event::BatteryEmpty(true));
+        assert!(c.on(31.5, Event::Tick).contains(&PowerOff));
+        let mut c = Clock::new(Knobs { empty: EmptyAction::Nothing, ..Knobs::default() });
+        c.on(1.0, Event::BatteryEmpty(true));
+        assert_eq!(c.on(31.5, Event::Tick), []);
     }
 
     #[test]

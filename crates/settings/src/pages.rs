@@ -149,7 +149,8 @@ pub static PAGES: &[Page] = &[
         groups: &[
             Group { title: || tr!("power-mode-by-source"), keys: &["power.profile_ac", "power.profile_battery"] },
             Group { title: || tr!("power-screen-off"), keys: &["display.idle_off_min", "display.dim_after"] },
-            Group { title: || tr!("power-sleep"), keys: &["power.suspend_idle_min_battery", "power.suspend_idle_min_ac", "power.lid", "power.key", "power.key_logind"] },
+            Group { title: || tr!("power-sleep"), keys: &["power.suspend_idle_min_battery", "power.suspend_idle_min_ac", "power.lid", "power.key", "power.key_logind", "power.touch_wake"] },
+            Group { title: || tr!("power-critical"), keys: &["power.critical_percent", "power.critical_action"] },
             Group { title: || tr!("power-saver-mode"), keys: &["power.saver_auto", "power.saver_monitor", "power.saver_motion", "power.saver_haptics"] },
         ],
         build: power::page,
