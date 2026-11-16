@@ -104,7 +104,7 @@ tools/device-check.sh --intrusive --skip vt,lock
 | control-center | 위 엣지 오른쪽 끌기, 아래 탭 | 열리고 닫힘 |
 | pinch | 네 손가락 모으기 | 오버뷰 |
 | long-press | 가운데 0.8초 | 스크린샷만(아래 표) |
-| traces | 기록한 `edge-bottom-home-1`, `edge-bottom-dock-1`(패널이 바로 서 있을 때만) | 홈, 독 |
+| traces | 기록한 `edge-bottom-home-1`, `edge-bottom-dock-1`(패널이 바로 서 있고 세로로 긴 패널일 때만: trace의 점은 패널의 비율이라, 가로로 넓은 패널에서는 같은 끌기가 처음에 위보다 옆으로 더 가서 엣지가 아니다) | 홈, 독 |
 | rotation | 센서 훅으로 `left-up`(이미 90이면 `normal`), 돌아간 화면의 위 엣지 끌기, 원래 방향으로 | 출력 회전이 바뀌고 회전 애니메이션이 끝나며, 돌아간 좌표의 터치가 패널을 연다 |
 | screen-power | `screen-power` 끄기 2초, 켜기(그새 `lock.after_off`로 잠겼으면 logind로 푼다) | 꺼진 동안 프레임 0~1개, 켜면 다시 그린다 |
 | vt | `sudo chvt`로 다른 VT(`--vt`, 기본 1, 지금이 1이면 2) 2초, 돌아오기 | 떠난 동안 프레임 0~1개, 돌아와서 다시 그리고 디스플레이가 켜져 있다 |

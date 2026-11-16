@@ -172,6 +172,8 @@ pub struct Live {
     perf_was_on: bool,
     /// The key that switched the built-in composition to Latin for the driving, to switch it back.
     hangul_key: Option<&'static str>,
+    /// It was pressed in home's search: an input method of its own has the keys elsewhere.
+    hangul_in_search: bool,
     /// The logind session found locked and unlocked for the driving, to lock again after.
     relock: Option<String>,
 }
@@ -244,6 +246,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         initial_transform: "normal".into(),
         perf_was_on: false,
         hangul_key: None,
+        hangul_in_search: false,
         isolated,
         relock: None,
     };
@@ -843,7 +846,39 @@ impl Live {
                 return Ok(true);
             }
         }
-        Err("the built-in composition stays Hangul: neither the Hangul key nor right Alt switches it".into())
+        // An input method of its own (fcitx5, ibus) has the keys over an app, and the Hangul
+        // key with them. The shell's fields still type with the built-in composition, so it is
+        // switched in one: home's search.
+        self.hangul_in_search = true;
+        for key in ["hangul", "ralt"] {
+            self.hangul_at_home(key)?;
+            if !self.state()?.osk_hangul {
+                self.hangul_key = Some(key);
+                return Ok(true);
+            }
+        }
+        self.hangul_in_search = false;
+        Err("the built-in composition stays Hangul: neither the Hangul key nor right Alt switches it, over an app or in home's search".into())
+    }
+
+    /// `key` pressed in home's search, begun with a letter and given up with Esc; then back
+    /// where it was.
+    fn hangul_at_home(&mut self, key: &'static str) -> Result<(), String> {
+        let away = self.view()? != View::Home;
+        if away {
+            self.send(&Request::Action(Action::Home))?;
+            self.until("home", Duration::from_secs(3), |s| s.view().ok().filter(|v| *v == View::Home))?;
+            self.settle();
+        }
+        self.keys(&["a"])?;
+        self.keys(&[key])?;
+        self.keys(&["esc"])?;
+        self.settle();
+        if away && self.view()? == View::Home {
+            self.send(&Request::Action(Action::Home))?;
+            self.settle();
+        }
+        Ok(())
     }
 
     fn d_inject(&mut self) -> Step {
@@ -1192,6 +1227,12 @@ impl Live {
         if self.panel()?.transform != "normal" {
             return Ok(Done::Skip("the traces were recorded upright; the panel is turned".into()));
         }
+        // A point of a trace is a share of the panel: on one of another shape the same pull is
+        // another pull in millimetres, sideways more than up at its start on a wide one.
+        let panel = self.panel()?;
+        if panel.logical[2] > panel.logical[3] {
+            return Ok(Done::Skip("the traces were recorded on a panel taller than wide; this one is wider than tall".into()));
+        }
         let dir = Path::new(TRACES);
         let mut done = Vec::new();
         if self.view()? == View::Home {
@@ -1453,7 +1494,11 @@ impl Live {
             self.settle();
         }
         if let Some(key) = self.hangul_key.take() {
-            self.keys(&[key])?;
+            if self.hangul_in_search {
+                self.hangul_at_home(key)?;
+            } else {
+                self.keys(&[key])?;
+            }
             notes.push("Hangul keys again".into());
         }
         if self.transform()? != self.initial_transform {
