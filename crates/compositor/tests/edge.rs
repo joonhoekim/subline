@@ -63,6 +63,40 @@ fn bottom_edge_three_stages() {
     }
 }
 
+/// Finger 0 held on the window; finger 1 up from the bottom edge by `rise` of the height, slower
+/// than a flick, and lifted; then finger 0 lifted.
+fn swipe_beside_a_held_finger(rise: f64) -> common::Events {
+    let steps = (rise / 0.008).round() as u64;
+    let mut events: common::Events = vec![(0, 0, "down", (0.5, 0.4)), (200_000, 1, "down", (0.3, 0.998))];
+    events.extend((1..=steps).map(|i| (200_000 + i * 16_000, 1, "motion", (0.3, 0.998 - i as f64 * 0.008))));
+    events.insert(4, (240_000, 0, "motion", (0.5, 0.41)));
+    let end = 200_000 + steps * 16_000;
+    events.extend([(end + 16_000, 1, "up", (0.0, 0.0)), (end + 100_000, 0, "up", (0.0, 0.0))]);
+    events
+}
+
+#[test]
+fn the_bottom_edge_is_swiped_beside_a_finger_held_on_a_window() {
+    use std::sync::atomic::Ordering;
+    let compositor = portrait();
+    let w = with_window(&compositor);
+    let seen = |counter: &std::sync::atomic::AtomicU32| counter.load(Ordering::Relaxed);
+
+    compositor.replay_events(&swipe_beside_a_held_finger(0.08));
+    let state = compositor.state();
+    assert_eq!((state.view, state.dock), (View::Ribbon, true), "15 mm up: the dock");
+    common::wait_for("the held finger's lift in the app", || (seen(&w.touch.ups) == 1).then_some(()));
+    assert_eq!((seen(&w.touch.downs), seen(&w.touch.cancels)), (1, 0), "the app saw one finger, and kept it");
+    assert!(seen(&w.touch.motions) >= 1, "the held finger still moves in the app");
+    reset(&compositor);
+    compositor.wait_still();
+
+    compositor.replay_events(&swipe_beside_a_held_finger(0.2));
+    assert_eq!(compositor.state().view, View::Overview, "38 mm up: the overview");
+    common::wait_for("the held finger's touch ends with the view", || (seen(&w.touch.cancels) == 1).then_some(()));
+    assert_eq!((seen(&w.touch.downs), seen(&w.touch.ups)), (2, 1), "its lift over the overview is not the app's");
+}
+
 #[test]
 fn a_tap_on_the_bottom_edge_is_the_apps() {
     use std::sync::atomic::Ordering;

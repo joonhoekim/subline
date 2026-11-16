@@ -290,7 +290,18 @@ impl Subline {
                     };
                     self.displays.desk_mut().camera.release(zoom_velocity, Instant::now(), self.recognizer.config.spring_omega);
                     let followed = if edge == Edge::Right { self.osk_edge_let_go(progress, velocity) } else { None };
+                    let view = self.desk().shell.view;
                     self.edge_outcome(if followed.is_some() { EdgeOutcome::Cancel } else { outcome }, progress, velocity);
+                    // In another view the lifts of fingers resting beside the edge's would go to its
+                    // surface, never to the app holding them. The cancel's motion skips the claims.
+                    if self.desk().shell.view != view {
+                        for output in self.recognizer.drop_app() {
+                            match output {
+                                Output::Forward(event) => self.forward_touch(t_us, event),
+                                _ => self.surfaces_touch(t_us, TouchEvent::Cancel),
+                            }
+                        }
+                    }
                     let outcome = match followed {
                         Some(true) => EdgeOutcome::Keyboard,
                         Some(false) => EdgeOutcome::Cancel,
