@@ -295,7 +295,7 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-touchpad-accel-profile-about"),
     },
     number("touchpad.speed", || tr!("setting-touchpad-speed"), 0.0, -1.0, 1.0, Unit::Plain, || tr!("setting-touchpad-speed-about")),
-    flag("touchpad.natural_scroll", || tr!("setting-touchpad-natural-scroll"), false, || tr!("setting-touchpad-natural-scroll-about")),
+    flag("touchpad.natural_scroll", || tr!("setting-touchpad-natural-scroll"), true, || tr!("setting-touchpad-natural-scroll-about")),
     flag("touchpad.left_handed", || tr!("setting-touchpad-left-handed"), false, || tr!("setting-touchpad-left-handed-about")),
     number("touchpad.scroll_factor", || tr!("setting-touchpad-scroll-factor"), 1.0, 0.1, 5.0, Unit::Times, || tr!("setting-touchpad-scroll-factor-about")),
     flag("touchpad.tap", || tr!("setting-touchpad-tap"), true, || tr!("setting-touchpad-tap-about")),
