@@ -362,6 +362,22 @@ fn the_power_saver_is_power_profiles_daemons_whoever_picks_it() {
 }
 
 #[test]
+fn the_power_mode_picked_for_the_source_of_power_is_asked_of_the_daemon() {
+    let dir = std::env::temp_dir().join(format!("subline-cc-profile-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let system = System::start(&dir);
+    let tools = system.tools();
+    let envs: Vec<(&str, &Path)> = tools.iter().map(|(k, v)| (*k, v.as_path())).collect();
+    let c = Compositor::new("952x1520").args(&["--system-services"]).envs(&envs).config("version = 1\n[power]\nprofile_battery = \"power-saver\"\nprofile_ac = \"performance\"\n").start();
+    let battery = |file: &str, text: &str| fs::write(c.machine(&format!("/sys/class/power_supply/BAT0/{file}")), text).unwrap();
+    wait_for("on the battery at the start", || system.called("ActiveProfile power-saver").then_some(()));
+    wait_for("the saver follows", || c.state().saving.then_some(()));
+    battery("status", "Charging\n");
+    wait_for("plugged in", || system.called("ActiveProfile performance").then_some(()));
+    wait_for("the saver off", || (!c.state().saving).then_some(()));
+}
+
+#[test]
 fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
     let dir = std::env::temp_dir().join(format!("subline-cc-record-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

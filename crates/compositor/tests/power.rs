@@ -262,3 +262,37 @@ fn a_low_battery_turns_the_power_saver_on_once_and_the_charger_off() {
     wait_for("17 % read", || c.state().status.iter().any(|s| s.starts_with("battery-17")).then_some(()));
     assert!(!c.state().saving, "turned off by hand, it stays off for this discharge");
 }
+
+#[test]
+fn each_source_of_power_has_its_power_mode() {
+    let c = Compositor::new("1280x800").config("version = 1\n[power]\nprofile_battery = \"power-saver\"\nprofile_ac = \"balanced\"\nsaver_auto = 0\n").start();
+    let battery = |file: &str, text: &str| fs::write(c.machine(&format!("/sys/class/power_supply/BAT0/{file}")), text).unwrap();
+    saving(&c, true);
+    battery("status", "Charging\n");
+    saving(&c, false);
+
+    // Set by hand, it stays until the source changes.
+    c.action(subline_ipc::Action::ControlCenter);
+    c.wait_still();
+    c.cc_tap("tile:power_saver");
+    saving(&c, true);
+    battery("capacity", "70\n");
+    wait_for("70 % read", || c.state().status.iter().any(|s| s.starts_with("battery-70")).then_some(()));
+    assert!(c.state().saving, "a reading of the same source changes nothing");
+    battery("status", "Discharging\n");
+    wait_for("on the battery", || c.state().status.iter().any(|s| s.starts_with("battery-70") && !s.contains("charging")).then_some(()));
+    saving(&c, true);
+    c.cc_tap("tile:power_saver");
+    saving(&c, false);
+
+    // "keep" leaves it as it is; a pick changed for the source it is on is set at once.
+    c.configure("version = 1\n[power]\nprofile_battery = \"keep\"\nprofile_ac = \"power-saver\"\nsaver_auto = 0\n");
+    c.wait_still();
+    assert!(!c.state().saving);
+    battery("status", "Charging\n");
+    saving(&c, true);
+    battery("status", "Discharging\n");
+    wait_for("on the battery", || c.state().status.iter().any(|s| s.starts_with("battery-70") && !s.contains("charging")).then_some(()));
+    assert!(c.state().saving, "kept as it was");    c.configure("version = 1\n[power]\nprofile_battery = \"balanced\"\nprofile_ac = \"power-saver\"\nsaver_auto = 0\n");
+    saving(&c, false);
+}

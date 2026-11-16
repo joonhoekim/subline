@@ -75,6 +75,9 @@ pub struct Power {
     saver_auto: bool,
     /// The battery is below `power.saver_auto` on this discharge, turned on or not.
     saver_low: bool,
+    /// The source of power (true on the battery) and its `power.profile_*` last followed, and
+    /// whether power-profiles-daemon was there to be told.
+    profile_told: Option<(bool, &'static str, bool)>,
 }
 
 impl Default for Power {
@@ -117,6 +120,7 @@ impl Default for Power {
             saving: false,
             saver_auto: false,
             saver_low: false,
+            profile_told: None,
         }
     }
 }
@@ -153,6 +157,7 @@ impl Subline {
     pub fn power_start(&mut self, idle: bool, logind: bool) {
         self.power.on = true;
         self.power.idle = idle;
+        self.saver_battery();
         self.lock.auth = crate::lock::Authenticator::for_session(self.caps.simulated);
         if logind {
             let tx = crate::state::to_loop(&self.loop_handle, |state, signal| {
@@ -423,9 +428,37 @@ impl Subline {
         }
     }
 
+    /// The power mode picked for the source of power (`power.profile_ac`, `power.profile_battery`)
+    /// is set when the source changes, at the first reading of it (and of power-profiles-daemon,
+    /// which may be read later), and when the pick changes. What is set by hand in between stays
+    /// until then.
+    pub fn profile_follow(&mut self) {
+        let Some(battery) = self.providers.battery.filter(|_| self.power.on) else { return };
+        let on_battery = battery.charge == Charge::Discharging;
+        let pick = self.settings.choice(if on_battery { "power.profile_battery" } else { "power.profile_ac" });
+        let daemon = self.providers.power.saver.is_some();
+        if self.power.profile_told == Some((on_battery, pick, daemon)) {
+            return;
+        }
+        self.power.profile_told = Some((on_battery, pick, daemon));
+        if pick == "keep" {
+            return;
+        }
+        tracing::info!(on_battery, pick, "power mode for the source of power");
+        let saving = pick == "power-saver";
+        self.power.saver_auto = false;
+        self.power.saving = saving;
+        if daemon {
+            self.providers.power.saver = Some(saving);
+            self.providers.send(SystemCommand::PowerProfile(pick));
+        }
+        self.saver_follow();
+    }
+
     /// Below `power.saver_auto` while discharging the saver goes on, once a discharge; the
     /// charger takes back only what that turned on.
     pub fn saver_battery(&mut self) {
+        self.profile_follow();
         let Some(battery) = self.providers.battery.filter(|_| self.power.on) else { return };
         if battery.charge != Charge::Discharging {
             self.power.saver_low = false;

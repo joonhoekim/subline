@@ -715,7 +715,10 @@ impl Subline {
             self.request_redraw();
         }
         match domain {
-            Some(Domain::Power) if changed => self.saver_follow(),
+            Some(Domain::Power) if changed => {
+                self.profile_follow();
+                self.saver_follow();
+            }
             Some(Domain::Battery) if changed => self.saver_battery(),
             _ => {}
         }

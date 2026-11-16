@@ -63,6 +63,8 @@ pub enum SystemCommand {
     /// A PipeWire node made the default of its kind.
     DefaultNode(u32),
     PowerSaver(bool),
+    /// power-profiles-daemon's profile, by its name.
+    PowerProfile(&'static str),
     /// 0..1 of the backlight's range.
     Brightness(f64),
     Volume(f64),
@@ -83,7 +85,7 @@ impl SystemCommand {
             SystemCommand::WifiScan | SystemCommand::WifiConnect { .. } => Some(Domain::WifiList),
             SystemCommand::DefaultNode(_) => Some(Domain::Sound),
             SystemCommand::Bluetooth { .. } | SystemCommand::BluetoothScan(_) | SystemCommand::BluetoothDevice { .. } => None,
-            SystemCommand::PowerSaver(_) => Some(Domain::Power),
+            SystemCommand::PowerSaver(_) | SystemCommand::PowerProfile(_) => Some(Domain::Power),
             SystemCommand::Volume(_) | SystemCommand::VolumeStep(_) | SystemCommand::ToggleMute | SystemCommand::ToggleMicMute => Some(Domain::Audio),
             SystemCommand::Brightness(_) | SystemCommand::Sound(_) | SystemCommand::Reboot | SystemCommand::PowerOff => None,
         }
@@ -265,6 +267,7 @@ impl Services {
             SystemCommand::DefaultNode(id) => run(&tool("SUBLINE_WPCTL", "wpctl"), &["set-default", &id.to_string()]),
             SystemCommand::Bluetooth { on, scan } => self.bluetooth(on, scan),
             SystemCommand::PowerSaver(on) => self.set(PROFILES, "/net/hadess/PowerProfiles", PROFILES, "ActiveProfile", if on { "power-saver" } else { "balanced" }),
+            SystemCommand::PowerProfile(profile) => self.set(PROFILES, "/net/hadess/PowerProfiles", PROFILES, "ActiveProfile", profile),
             SystemCommand::Brightness(fraction) => brightness(self, fraction),
             SystemCommand::VolumeStep(step) => {
                 let arg = format!("{:.0}%{}", step.abs() * 100.0, if step > 0.0 { "+" } else { "-" });

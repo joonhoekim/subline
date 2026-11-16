@@ -136,6 +136,7 @@ impl Subline {
             self.layouts_changed();
         }
         self.power_settings();
+        self.profile_follow();
         self.lock_style_choose();
         self.look_choose();
         self.osk_shape_choose();

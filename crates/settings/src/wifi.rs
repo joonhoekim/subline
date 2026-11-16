@@ -82,6 +82,8 @@ fn build(sys: System) -> Rc<Page> {
     let current = Rows::new(&tr!("wifi-current"), &tr!("wifi-current-empty"));
     let others = Rows::new(&tr!("wifi-others"), &tr!("wifi-searching"));
     others.group.set_description(Some(&tr!("wifi-others-about")));
+    let hidden = widgets::icon_button("list-add-symbolic", &tr!("wifi-hidden"));
+    others.group.set_header_suffix(Some(&hidden));
     page.add(&current.group);
     page.add(&others.group);
 
@@ -106,6 +108,14 @@ fn build(sys: System) -> Rc<Page> {
         this.power.connect_switched(move |on| {
             if let Some(this) = weak.upgrade() {
                 this.set_enabled(on);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(&this);
+        hidden.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.join_hidden();
             }
         });
     }
@@ -283,24 +293,98 @@ impl Page {
         if self.busy.borrow().contains(key) {
             return;
         }
-        if net.saved.is_none() && matches!(net.security, Security::Wep | Security::Enterprise) {
+        if net.saved.is_none() && !net.security.joins() {
             self.sys.ui.toast(&tr!("wifi-unsupported", name = net.name.as_str()));
             return;
         }
-        let (this, key) = (self.clone(), key.to_owned());
+        let this = self.clone();
         glib::spawn_future_local(async move {
-            let password = match (net.saved.is_some(), net.security) {
-                (false, Security::Psk | Security::Sae) => match this.password(&net).await {
+            let password = if net.saved.is_none() && net.security.asks() {
+                match this.password(&net).await {
                     Some(p) => Some(p),
                     None => return,
-                },
-                _ => None,
+                }
+            } else {
+                None
             };
-            this.busy.borrow_mut().insert(key.clone());
-            this.sys.kick();
-            this.activate(&net, &device, password).await;
-            this.busy.borrow_mut().remove(&key);
-            this.sys.kick();
+            this.join(net, &device, password).await;
+        });
+    }
+
+    async fn join(&self, net: Network, device: &str, password: Option<String>) {
+        let key = net.key();
+        self.busy.borrow_mut().insert(key.clone());
+        self.sys.kick();
+        self.activate(&net, device, password).await;
+        self.busy.borrow_mut().remove(&key);
+        self.sys.kick();
+    }
+
+    /// A network that does not tell its name: its name, its security picked by hand, and its
+    /// password if that kind takes one.
+    fn join_hidden(self: &Rc<Self>) {
+        let Some(device) = self.device.borrow().clone() else { return };
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let dialog = this.sys.ui.dialog(&tr!("wifi-hidden"), &tr!("wifi-hidden-about"));
+            let group = adw::PreferencesGroup::new();
+            let name = adw::EntryRow::new();
+            name.set_title(&tr!("wifi-hidden-name"));
+            name.set_activates_default(true);
+            let kind = adw::ComboRow::new();
+            kind.set_title(&tr!("wifi-security"));
+            let none = tr!("wifi-security-none");
+            let labels: Vec<&str> = Security::PICKED.iter().map(|s| if *s == Security::Open { none.as_str() } else { s.label() }).collect();
+            kind.set_model(Some(&gtk::StringList::new(&labels)));
+            kind.set_selected(Security::PICKED.iter().position(|s| *s == Security::Psk).unwrap_or(0) as u32);
+            let password = adw::PasswordEntryRow::new();
+            password.set_title(&tr!("wifi-password-title"));
+            password.set_activates_default(true);
+            for row in [name.upcast_ref::<gtk::Widget>(), kind.upcast_ref(), password.upcast_ref()] {
+                group.add(row);
+            }
+            dialog.set_extra_child(Some(&group));
+            dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("ok", &tr!("wifi-connect"))]);
+            dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+            dialog.set_default_response(Some("ok"));
+            dialog.set_close_response("cancel");
+            dialog.set_response_enabled("ok", false);
+            let picked = {
+                let kind = kind.clone();
+                move || Security::PICKED.get(kind.selected() as usize).copied().unwrap_or(Security::Psk)
+            };
+            let check = {
+                let (d, name, password, picked) = (dialog.clone(), name.clone(), password.clone(), picked.clone());
+                move || {
+                    let security = picked();
+                    password.set_visible(security.asks());
+                    let named = !name.text().trim().is_empty() && name.text().trim().len() <= 32;
+                    d.set_response_enabled("ok", named && (!security.asks() || password_fits(security, &password.text())));
+                }
+            };
+            name.connect_changed({
+                let check = check.clone();
+                move |_| check()
+            });
+            password.connect_changed({
+                let check = check.clone();
+                move |_| check()
+            });
+            kind.connect_selected_notify(move |_| check());
+            name.grab_focus();
+            if dialog.choose_future(Some(&this.sys.ui.window)).await != "ok" {
+                return;
+            }
+            let security = picked();
+            let typed = name.text().trim().to_owned();
+            // One in sight by that name is that one, with its saved connection.
+            let seen = this.networks.borrow().values().find(|n| n.ssid == typed.as_bytes() && n.saved.is_some()).cloned();
+            let net = seen.unwrap_or_else(|| Network::hidden(&typed, security));
+            let secret = (net.saved.is_none() && net.security.asks()).then(|| password.text().to_string());
+            if this.busy.borrow().contains(&net.key()) {
+                return;
+            }
+            this.join(net, &device, secret).await;
         });
     }
 
@@ -334,7 +418,7 @@ impl Page {
                 let active: OwnedObjectPath = nm.call("ActivateConnection", &(ObjectPath::try_from(saved.as_str())?, &device, &ap)).await?;
                 return Ok((active, None));
             }
-            let settings = connection(&net, password.as_deref());
+            let settings = connection(net, password.as_deref());
             let (added, active): (OwnedObjectPath, OwnedObjectPath) = nm.call("AddAndActivateConnection", &(settings, &device, &ap)).await?;
             Ok((active, Some(added)))
         }

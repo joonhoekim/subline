@@ -145,6 +145,7 @@ pub static PAGES: &[Page] = &[
         icon: "battery-symbolic",
         words: || tr!("page-power-words"),
         groups: &[
+            Group { title: || tr!("power-mode-by-source"), keys: &["power.profile_ac", "power.profile_battery"] },
             Group { title: || tr!("power-screen-off"), keys: &["display.idle_off_min", "display.dim_after"] },
             Group { title: || tr!("power-sleep"), keys: &["power.suspend_idle_min_battery", "power.suspend_idle_min_ac", "power.lid", "power.key", "power.key_logind"] },
             Group { title: || tr!("power-saver-mode"), keys: &["power.saver_auto", "power.saver_monitor", "power.saver_motion", "power.saver_haptics"] },
