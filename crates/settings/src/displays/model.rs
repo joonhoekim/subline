@@ -100,6 +100,24 @@ impl Display {
     }
 }
 
+/// What an external touchscreen's display is picked from: what each entry writes to the file
+/// and how it reads. First the compositor's own pick (the first display that is not built in),
+/// then the displays by connector, and last what the file names when no connector here is
+/// called that (part of an EDID, or a monitor not plugged in).
+pub fn touch_choices(displays: &[Display], wanted: &str) -> (Vec<String>, Vec<String>) {
+    let mut outputs = vec![String::new()];
+    let mut labels = vec![tr!("displays-touch-auto")];
+    for d in displays {
+        outputs.push(d.name.clone());
+        labels.push(if d.title() == d.name { d.name.clone() } else { format!("{} ({})", d.title(), d.name) });
+    }
+    if !outputs.iter().any(|o| o == wanted) {
+        outputs.push(wanted.to_owned());
+        labels.push(tr!("displays-touch-other", output = wanted));
+    }
+    (outputs, labels)
+}
+
 /// The sizes it can show, largest first.
 pub fn sizes(modes: &[ModeInfo]) -> Vec<[i32; 2]> {
     let mut sizes: Vec<[i32; 2]> = Vec::new();
@@ -314,6 +332,18 @@ impl Fit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_touchscreens_display_is_picked_from_those_here() {
+        let here = [screen("DSI-1", [1200, 1920], 2.0, [0, 0]), Display { make: "Dell".into(), model: "U2720Q".into(), ..screen("DP-1", [3840, 2160], 1.5, [600, 0]) }];
+        let (outputs, labels) = touch_choices(&here, "");
+        assert_eq!(outputs, ["", "DSI-1", "DP-1"]);
+        assert_eq!(labels[1..], ["DSI-1", "Dell U2720Q (DP-1)"]);
+        assert_eq!(touch_choices(&here, "DP-1").0.len(), 3);
+        let (outputs, labels) = touch_choices(&here, "Dell|U2720Q");
+        assert_eq!(outputs.last().map(String::as_str), Some("Dell|U2720Q"), "what the file names stays to be picked");
+        assert_eq!(labels.len(), 4);
+    }
 
     fn mode(w: i32, h: i32, hz: i32, preferred: bool) -> ModeInfo {
         ModeInfo { size: [w, h], refresh_mhz: hz * 1000, preferred }

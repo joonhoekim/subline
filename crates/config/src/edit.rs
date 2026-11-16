@@ -292,29 +292,41 @@ pub fn edit_look_tune(text: &str, look: &str, tune: &str, value: Option<Turned>)
 /// `text` with the background picture set, the rest of the file as it was; an empty path takes
 /// the key out.
 pub fn edit_background_image(text: &str, path: &str) -> Result<String, String> {
+    edit_text(text, "background", "image", path)
+}
+
+/// `text` with the display an external touchscreen lies on set (a connector's name or part of
+/// its EDID), the rest of the file as it was; an empty one takes the key out.
+pub fn edit_touch_output(text: &str, output: &str) -> Result<String, String> {
+    edit_text(text, "touch", "output", output)
+}
+
+/// A string that is no knob set in its section; empty, it is taken out, and its section with it
+/// when nothing else is there.
+fn edit_text(text: &str, section: &str, key: &str, new: &str) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
     if !doc.contains_key("version") {
         doc["version"] = toml_edit::value(VERSION);
     }
-    let path = path.trim();
-    if path.is_empty() {
-        if let Some(table) = doc.get_mut("background").and_then(|t| t.as_table_like_mut()) {
-            table.remove("image");
+    let new = new.trim();
+    if new.is_empty() {
+        if let Some(table) = doc.get_mut(section).and_then(|t| t.as_table_like_mut()) {
+            table.remove(key);
             if table.is_empty() {
-                doc.remove("background");
+                doc.remove(section);
             }
         }
         return Ok(doc.to_string());
     }
-    let background = section_mut(&mut doc, "background")?;
-    match background.get_mut("image").and_then(|item| item.as_value_mut()) {
+    let table = section_mut(&mut doc, section)?;
+    match table.get_mut(key).and_then(|item| item.as_value_mut()) {
         Some(value) => {
             let decor = value.decor().clone();
-            *value = path.into();
+            *value = new.into();
             *value.decor_mut() = decor;
         }
         None => {
-            background.insert("image", toml_edit::value(path));
+            table.insert(key, toml_edit::value(new));
         }
     }
     Ok(doc.to_string())

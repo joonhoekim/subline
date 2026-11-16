@@ -388,6 +388,18 @@ fn background_and_empty_cells() {
 }
 
 #[test]
+fn the_touchscreens_display_is_written_and_taken_out() {
+    let out = edit_touch_output("", " DP-1 ").unwrap();
+    assert_eq!(out, "version = 1\n\n[touch]\noutput = \"DP-1\"\n");
+    assert_eq!(Settings::parse(&out).0.touch_output, "DP-1");
+    let out = edit_touch_output(&out, "HDMI-A-1").unwrap();
+    assert_eq!(Settings::parse(&out).0.touch_output, "HDMI-A-1");
+    assert_eq!(Settings::parse(&reset_knobs(&out).unwrap()).0.touch_output, "HDMI-A-1");
+    let out = edit_touch_output(&out, "").unwrap();
+    assert!(!out.contains("touch"), "{out}");
+}
+
+#[test]
 fn the_system_tab_has_four_styles() {
     assert_eq!(Settings::default().choice("panel.system_style"), "follow", "the look says");
     for style in ["follow", "list", "cards", "graphs", "dots"] {

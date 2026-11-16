@@ -1,7 +1,8 @@
 //! 디스플레이: the displays as rectangles to drag into place (let go, one settles at the nearest
 //! side of the others), and each display's resolution, refresh, scale, rotation and whether it
 //! is on. With a monitor plugged in, how the displays go together: side by side, the monitors
-//! mirroring the main display, or the monitors alone. Changes are applied by the compositor
+//! mirroring the main display, or the monitors alone, and which display an external touchscreen
+//! lies on (`[touch] output` of the file, written at once). Changes are applied by the compositor
 //! (IPC `output-set`), which remembers them for the monitors plugged in, and are kept only when
 //! confirmed within 15 seconds, as in GNOME.
 
@@ -17,7 +18,7 @@ use subline_config::displays::arrange::Rect;
 use subline_i18n::tr;
 use subline_ipc::{OutputInfo, Request, Response};
 
-use crate::{ipc, pages::PageCtx, ui::Ui, widgets::combo_row};
+use crate::{file::Shared, ipc, pages::PageCtx, ui::Ui, widgets::combo_row};
 
 mod model;
 
@@ -50,6 +51,11 @@ struct Page {
     canvas: gtk::DrawingArea,
     status: adw::ActionRow,
     join: adw::ComboRow,
+    file: Shared,
+    touch: adw::ComboRow,
+    /// What each entry of `touch` writes: nothing for the first, then a connector's name, and
+    /// last what the file has when that is no connector here.
+    touch_outputs: RefCell<Vec<String>>,
     /// The rows are being set to what is edited, not edited.
     filling: Cell<bool>,
     apply: gtk::Button,
@@ -81,6 +87,11 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     join.set_subtitle(&tr!("displays-mode-about"));
     join.set_visible(false);
     arrangement.add(&join);
+    let touch = adw::ComboRow::new();
+    touch.set_title(&tr!("displays-touch"));
+    touch.set_subtitle(&tr!("displays-touch-about"));
+    touch.set_visible(false);
+    arrangement.add(&touch);
     let status = adw::ActionRow::new();
     status.set_title(&tr!("displays-read-failed"));
     status.set_visible(false);
@@ -104,6 +115,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         canvas: canvas.clone(),
         status,
         join: join.clone(),
+        file: ctx.file.clone(),
+        touch: touch.clone(),
+        touch_outputs: RefCell::default(),
         filling: Cell::new(false),
         apply: apply.clone(),
         reset: reset.clone(),
@@ -164,6 +178,25 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         });
     }
     {
+        let weak = Rc::downgrade(&this);
+        touch.connect_selected_notify(move |row| {
+            let Some(this) = weak.upgrade() else { return };
+            if this.filling.get() {
+                return;
+            }
+            let Some(output) = this.touch_outputs.borrow().get(row.selected() as usize).cloned() else { return };
+            this.file.change(move |text| subline_config::edit_touch_output(text, &output));
+        });
+    }
+    {
+        let weak = Rc::downgrade(&this);
+        ctx.file.listen(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.show_touch();
+            }
+        });
+    }
+    {
         let this = this.clone();
         apply.connect_clicked(move |_| this.clone().apply());
     }
@@ -214,6 +247,7 @@ impl Page {
                     self.current.replace(screens.clone());
                     self.pending.replace(screens);
                     self.rebuild();
+                    self.show_touch();
                 }
             }
             Err(err) => {
@@ -251,6 +285,26 @@ impl Page {
         self.groups.replace(groups);
         self.canvas.queue_draw();
         self.buttons();
+    }
+
+    /// The row for an external touchscreen's display: shown with a monitor plugged in, or while
+    /// the file names one.
+    fn show_touch(&self) {
+        let wanted = self.file.settings().touch_output;
+        let current = self.current.borrow();
+        let (outputs, labels) = touch_choices(&current, &wanted);
+        self.filling.set(true);
+        if *self.touch_outputs.borrow() != outputs {
+            let texts: Vec<&str> = labels.iter().map(String::as_str).collect();
+            self.touch.set_model(Some(&gtk::StringList::new(&texts)));
+        }
+        let at = outputs.iter().position(|o| *o == wanted).unwrap_or(0) as u32;
+        if self.touch.selected() != at {
+            self.touch.set_selected(at);
+        }
+        self.touch.set_visible(current.len() > 1 || !wanted.is_empty());
+        self.touch_outputs.replace(outputs);
+        self.filling.set(false);
     }
 
     fn buttons(&self) {
