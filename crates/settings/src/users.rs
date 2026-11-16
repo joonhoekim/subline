@@ -1,7 +1,12 @@
 //! 사용자: one's own account from AccountsService on the system bus: the picture, the name
 //! shown, the account type, and changing the password (through `passwd`, see passwd.rs).
 
-use std::{path::PathBuf, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    path::PathBuf,
+    rc::Rc,
+    time::Duration,
+};
 
 use adw::prelude::*;
 use gtk::{gdk, gdk_pixbuf, gio, glib};
@@ -13,6 +18,7 @@ use crate::{
     pages::PageCtx,
     passwd,
     system::{self, System, SystemPage},
+    ui::Ui,
     widgets,
 };
 
@@ -50,7 +56,7 @@ pub fn new_password_problem(new: &str, again: &str) -> Option<String> {
 
 struct Page {
     sys: System,
-    path: std::cell::RefCell<Option<OwnedObjectPath>>,
+    path: RefCell<Option<OwnedObjectPath>>,
     avatar: adw::Avatar,
     user_name: gtk::Label,
     real_name: adw::EntryRow,
@@ -215,59 +221,172 @@ impl Page {
     }
 
     fn change_password(self: Rc<Self>) {
-        let entries = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        let current = gtk::PasswordEntry::new();
-        current.set_show_peek_icon(true);
-        current.set_property("placeholder-text", tr!("users-password-current"));
-        let new = gtk::PasswordEntry::new();
-        new.set_show_peek_icon(true);
-        new.set_property("placeholder-text", tr!("users-password-new"));
-        let again = gtk::PasswordEntry::new();
-        again.set_show_peek_icon(true);
-        again.set_property("placeholder-text", tr!("users-password-again"));
-        again.set_activates_default(true);
-        let hint = gtk::Label::new(None);
-        hint.add_css_class("dim-label");
-        hint.add_css_class("caption");
-        hint.set_wrap(true);
-        for e in [current.upcast_ref::<gtk::Widget>(), new.upcast_ref(), again.upcast_ref(), hint.upcast_ref()] {
-            entries.append(e);
-        }
-        let dialog = self.sys.ui.dialog(&tr!("users-password-change"), &tr!("users-password-about"));
-        dialog.set_extra_child(Some(&entries));
-        dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("change", &tr!("users-password-verb"))]);
-        dialog.set_response_appearance("change", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("change"));
-        dialog.set_close_response("cancel");
-        dialog.set_response_enabled("change", false);
-        let check = {
-            let (dialog, current, new, again, hint) = (dialog.clone(), current.clone(), new.clone(), again.clone(), hint.clone());
-            move || {
-                let problem = if current.text().is_empty() { Some(tr!("users-password-current-needed")) } else { new_password_problem(&new.text(), &again.text()) };
-                hint.set_text(problem.as_deref().unwrap_or(""));
-                dialog.set_response_enabled("change", problem.is_none());
-            }
+        let dialog = PasswordDialog::new(self.sys.ui.clone());
+        self.sys.ui.present(&dialog.dialog);
+        dialog.current.grab_focus();
+        // The dialog's handlers hold it weakly; it lives until it is closed.
+        let keep = RefCell::new(Some(dialog.clone()));
+        dialog.dialog.connect_closed(move |_| drop(keep.take()));
+    }
+}
+
+/// Asks for the current password and the new one twice. It stays up while passwd runs and after
+/// it refuses: only the field refused is emptied, and the reason stands under the fields until
+/// something is typed.
+struct PasswordDialog {
+    ui: Ui,
+    dialog: adw::Dialog,
+    fields: gtk::ListBox,
+    current: adw::PasswordEntryRow,
+    new: adw::PasswordEntryRow,
+    again: adw::PasswordEntryRow,
+    hint: gtk::Label,
+    spinner: gtk::Spinner,
+    cancel: gtk::Button,
+    change: gtk::Button,
+    refused: RefCell<Option<String>>,
+    running: Cell<bool>,
+}
+
+impl PasswordDialog {
+    fn new(ui: Ui) -> Rc<Self> {
+        let field = |title: String| {
+            let row = adw::PasswordEntryRow::new();
+            row.set_title(&title);
+            row
         };
-        for e in [&current, &new, &again] {
-            let check = check.clone();
-            e.connect_changed(move |_| check());
+        let current = field(tr!("users-password-current"));
+        let new = field(tr!("users-password-new"));
+        let again = field(tr!("users-password-again"));
+        again.set_activates_default(true);
+        let fields = gtk::ListBox::new();
+        fields.add_css_class("boxed-list");
+        fields.set_selection_mode(gtk::SelectionMode::None);
+        for row in [&current, &new, &again] {
+            fields.append(row);
         }
-        check();
-        current.grab_focus();
-        glib::spawn_future_local(async move {
-            if dialog.choose_future(Some(&self.sys.ui.window)).await != "change" {
-                return;
-            }
-            let (old, new) = (current.text().to_string(), new.text().to_string());
-            let waiting = self.sys.ui.toast(&tr!("users-password-changing"));
-            let outcome = gio::spawn_blocking(move || passwd::change(&["passwd"], &old, &new)).await.unwrap_or_else(|_| passwd::Outcome::Failed(tr!("users-passwd-failed")));
-            waiting.dismiss();
-            self.sys.ui.toast(&match outcome {
-                passwd::Outcome::Changed => tr!("users-password-changed"),
-                passwd::Outcome::WrongCurrent => tr!("users-password-wrong"),
-                passwd::Outcome::Rejected(why) => tr!("users-password-rejected-why", why = why),
-                passwd::Outcome::Failed(why) => tr!("users-password-failed", why = why),
+        let about = gtk::Label::new(Some(&tr!("users-password-about")));
+        about.add_css_class("dim-label");
+        about.set_wrap(true);
+        about.set_xalign(0.0);
+        let hint = gtk::Label::new(None);
+        hint.set_wrap(true);
+        hint.set_xalign(0.0);
+        let spinner = gtk::Spinner::new();
+        spinner.set_visible(false);
+        let cancel = gtk::Button::with_label(&tr!("ui-cancel"));
+        cancel.add_css_class("pill");
+        let change = gtk::Button::with_label(&tr!("users-password-verb"));
+        change.add_css_class("pill");
+        change.add_css_class("suggested-action");
+        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        buttons.set_halign(gtk::Align::End);
+        buttons.append(&spinner);
+        buttons.append(&cancel);
+        buttons.append(&change);
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        for margin in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_bottom, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
+            margin(column.upcast_ref(), 12);
+        }
+        column.append(&about);
+        column.append(&fields);
+        column.append(&hint);
+        column.append(&buttons);
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&adw::HeaderBar::new());
+        view.set_content(Some(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(&column).build()));
+        let dialog = adw::Dialog::new();
+        dialog.set_title(&tr!("users-password-change"));
+        dialog.set_content_width(440);
+        dialog.set_child(Some(&view));
+        dialog.set_default_widget(Some(&change));
+
+        let this = Rc::new(PasswordDialog { ui, dialog, fields, current, new, again, hint, spinner, cancel, change, refused: RefCell::default(), running: Cell::new(false) });
+        for row in [&this.current, &this.new, &this.again] {
+            let weak = Rc::downgrade(&this);
+            row.connect_changed(move |_| {
+                let Some(this) = weak.upgrade() else { return };
+                if !this.running.get() {
+                    this.refused.replace(None);
+                }
+                this.show();
             });
+        }
+        {
+            let weak = Rc::downgrade(&this);
+            this.cancel.connect_clicked(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    this.dialog.close();
+                }
+            });
+        }
+        {
+            let weak = Rc::downgrade(&this);
+            this.change.connect_clicked(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    this.run();
+                }
+            });
+        }
+        this.show();
+        this
+    }
+
+    /// The line under the fields and what can be pressed: passwd's refusal until something is
+    /// typed, else what is still missing.
+    fn show(&self) {
+        let running = self.running.get();
+        let problem = if self.current.text().is_empty() { Some(tr!("users-password-current-needed")) } else { new_password_problem(&self.new.text(), &self.again.text()) };
+        let refused = self.refused.borrow().clone();
+        if refused.is_some() {
+            self.hint.remove_css_class("dim-label");
+            self.hint.add_css_class("error");
+        } else {
+            self.hint.remove_css_class("error");
+            self.hint.add_css_class("dim-label");
+        }
+        self.hint.set_text(&match (running, refused) {
+            (true, _) => tr!("users-password-changing"),
+            (false, Some(why)) => why,
+            (false, None) => problem.clone().unwrap_or_default(),
+        });
+        self.fields.set_sensitive(!running);
+        self.cancel.set_sensitive(!running);
+        self.change.set_sensitive(!running && problem.is_none());
+        self.spinner.set_visible(running);
+        self.spinner.set_spinning(running);
+        self.dialog.set_can_close(!running);
+    }
+
+    fn run(self: Rc<Self>) {
+        if self.running.replace(true) {
+            return;
+        }
+        self.refused.replace(None);
+        self.show();
+        let (old, new) = (self.current.text().to_string(), self.new.text().to_string());
+        glib::spawn_future_local(async move {
+            let outcome = gio::spawn_blocking(move || passwd::change(&["passwd"], &old, &new)).await.unwrap_or_else(|_| passwd::Outcome::Failed(tr!("users-passwd-failed")));
+            let (why, emptied): (String, &[&adw::PasswordEntryRow]) = match outcome {
+                passwd::Outcome::Changed => {
+                    self.dialog.set_can_close(true);
+                    self.dialog.close();
+                    self.ui.toast(&tr!("users-password-changed"));
+                    return;
+                }
+                passwd::Outcome::WrongCurrent => (tr!("users-password-wrong"), &[&self.current]),
+                passwd::Outcome::Rejected(why) => (tr!("users-password-rejected-why", why = why), &[&self.new, &self.again]),
+                passwd::Outcome::Failed(why) => (tr!("users-password-failed", why = why), &[]),
+            };
+            for row in emptied {
+                row.set_text("");
+            }
+            self.refused.replace(Some(why));
+            self.running.set(false);
+            self.show();
+            if let Some(row) = emptied.first() {
+                row.grab_focus();
+            }
         });
     }
 }
