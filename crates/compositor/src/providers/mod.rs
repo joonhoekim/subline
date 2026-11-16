@@ -627,6 +627,12 @@ impl Providers {
                     Step::Failed => {
                         if let Some(t) = slot.take() {
                             self.failures.push(Failure::Turn(radio, t.on));
+                            // Shown where it was going since the tap: back where it was. BlueZ
+                            // says nothing more of a switch it refused, so no reading would.
+                            match radio {
+                                Radio::Wifi => self.network.wifi = Some(!t.on),
+                                Radio::Bluetooth => self.bluetooth.on = Some(!t.on),
+                            }
                         }
                         true
                     }
