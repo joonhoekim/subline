@@ -113,12 +113,30 @@ fn cell_size(c: &Compositor) -> usize {
 
 /// Does what the step at hand asks, the way a person would.
 fn act(c: &Compositor, chapter: &str, step: &str, card: &TutorialState, windows: &mut Vec<TestWindow>) {
-    let action = subline_tutorial::chapters().iter().find(|ch| ch.id == chapter).and_then(|ch| ch.steps.iter().find(|s| s.id == step)).and_then(|s| s.action.clone());
+    let data = subline_tutorial::chapters().iter().find(|ch| ch.id == chapter).and_then(|ch| ch.steps.iter().find(|s| s.id == step)).expect("the step");
+    let action = data.action.clone();
+    // The headless display is a touch display: the finger's way is told before the keys, in the
+    // shell's language, which may not be the test's.
+    if data.touch().is_some() {
+        let first = card.how.split(" · ").next().unwrap_or_default();
+        assert!(!first.is_empty() && !first.contains('+'), "{chapter}.{step}: the card tells the finger's way first: {}", card.how);
+    }
     let read = card.buttons.iter().any(|b| b.name == "next");
     if read {
         return tap_button(c, "next");
     }
     match (chapter, step) {
+        ("keyboard", "close") => {
+            // The overview's button is the overview's tests'; here the window at hand goes by the key.
+            let combo = key_of(c, "close-window").expect("a key to close a window");
+            assert!(card.how.contains('✕') && card.how.contains(&combo.replace("Mod", "Super")), "the button and {combo}: {}", card.how);
+            if c.state().focused_window.is_none() {
+                let cell = c.state().workspaces.iter().position(|w| !w.columns.is_empty()).expect("a window to close");
+                c.send(Request::Workspace(cell + 1));
+                c.wait_still();
+            }
+            return press(c, &combo);
+        }
         ("tiles", "arrange") => {
             // The overview's way in is told; the drag itself is the overview's tests'.
             let combo = key_of(c, "overview").expect("a key for the overview");

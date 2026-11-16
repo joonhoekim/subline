@@ -33,6 +33,8 @@ pub struct Step {
     pub id: String,
     ko: String,
     en: String,
+    /// The way a finger does it where no gesture is bound to the action: words, as the edges'.
+    touch: Option<(String, String)>,
     /// The action it teaches, by its name in the action table (or a key's `grid:<n>`).
     pub action: Option<String>,
     /// Actions taught with it, each shown with its name.
@@ -78,6 +80,8 @@ pub enum Cond {
     Default,
     /// More windows than when the step began.
     MoreWindows,
+    /// Fewer.
+    FewerWindows,
     Changed(Fact),
 }
 
@@ -105,6 +109,7 @@ impl Cond {
             Some(("view", v @ ("!home" | "!overview" | "!ribbon"))) => Cond::NotView(v[1..].into()),
             Some(("panel", p @ ("control-center" | "notifications"))) => Cond::Panel(p.into()),
             Some(("more", "windows")) => Cond::MoreWindows,
+            Some(("fewer", "windows")) => Cond::FewerWindows,
             Some(("changed", fact)) => Cond::Changed(match fact {
                 "focused" => Fact::Focused,
                 "workspace" => Fact::Workspace,
@@ -145,6 +150,7 @@ impl Cond {
             Cond::Capture => now.capture,
             Cond::Picker => now.picker,
             Cond::MoreWindows => now.windows > then.windows,
+            Cond::FewerWindows => now.windows < then.windows,
             Cond::Changed(Fact::Focused) => now.focused.is_some() && now.focused != then.focused,
             Cond::Changed(Fact::Workspace) => now.display == then.display && now.workspace.0 == then.workspace.0 && now.workspace.1 != then.workspace.1,
             Cond::Changed(Fact::Grid) => now.display == then.display && now.workspace.0 != then.workspace.0,
@@ -210,6 +216,8 @@ struct StepData {
     id: String,
     ko: String,
     en: String,
+    touch_ko: Option<String>,
+    touch_en: Option<String>,
     action: Option<String>,
     #[serde(default)]
     with: Vec<String>,
@@ -254,6 +262,14 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
             if s.ko.trim().is_empty() || s.en.trim().is_empty() {
                 problems.push(format!("{}.{}: a text in each language", c.id, s.id));
             }
+            let touch = match (s.touch_ko, s.touch_en) {
+                (Some(ko), Some(en)) if !ko.trim().is_empty() && !en.trim().is_empty() => Some((ko, en)),
+                (None, None) => None,
+                _ => {
+                    problems.push(format!("{}.{}: the finger's way in each language", c.id, s.id));
+                    None
+                }
+            };
             let figure = match s.figure.as_deref() {
                 None => None,
                 Some("keys") => Some(Figure::Keys),
@@ -267,7 +283,7 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
                     None
                 }
             };
-            steps.push(Step { id: s.id, ko: s.ko, en: s.en, action: s.action, with: s.with, done, read: s.read, figure });
+            steps.push(Step { id: s.id, ko: s.ko, en: s.en, touch, action: s.action, with: s.with, done, read: s.read, figure });
         }
         chapters.push(Chapter { id: c.id, ko: c.ko, en: c.en, steps });
     }
@@ -329,6 +345,11 @@ impl Chapter {
 impl Step {
     pub fn text(&self) -> &str {
         local(&self.ko, &self.en)
+    }
+
+    /// The way a finger does it, in words.
+    pub fn touch(&self) -> Option<&str> {
+        self.touch.as_ref().map(|(ko, en)| local(ko, en))
     }
 
     pub fn done(&self, then: &Facts, now: &Facts) -> bool {
@@ -561,22 +582,22 @@ fn key(action: &str, bindings: &[(String, String)], main: &str) -> Option<String
 }
 
 /// The ways `step` is done, as the card tells them. A step teaching several actions names each
-/// with its key.
-pub fn ways(step: &Step, bindings: &[(String, String)], main: &str, settings: &subline_config::Settings) -> Vec<String> {
-    let Some(action) = &step.action else { return Vec::new() };
+/// with its key. On a touch display (`touch`) the finger's way comes first.
+pub fn ways(step: &Step, bindings: &[(String, String)], main: &str, settings: &subline_config::Settings, touch: bool) -> Vec<String> {
+    let mut ways: Vec<String> = step.touch().filter(|_| touch).map(str::to_owned).into_iter().collect();
+    let Some(action) = &step.action else { return ways };
     if step.with.is_empty() {
-        return how(action, bindings, main, settings);
+        ways.extend(how(action, bindings, main, settings));
+        return ways;
     }
-    std::iter::once(action)
-        .chain(&step.with)
-        .filter_map(|a| {
-            let key = key(a, bindings, main)?;
-            Some(match subline_config::Action::get(a) {
-                Some(named) => format!("{} {key}", named.label()),
-                None => key,
-            })
+    ways.extend(std::iter::once(action).chain(&step.with).filter_map(|a| {
+        let key = key(a, bindings, main)?;
+        Some(match subline_config::Action::get(a) {
+            Some(named) => format!("{} {key}", named.label()),
+            None => key,
         })
-        .collect()
+    }));
+    ways
 }
 
 /// A key of the direction keys' figure, in logical pixels from its corner.
@@ -966,6 +987,9 @@ mod tests {
         assert!(problems.iter().any(|p| p.contains("no condition view:moon")), "{problems:?}");
         assert!(problems.iter().any(|p| p.contains("no action spin")), "{problems:?}");
         assert!(problems.iter().any(|p| p.contains("a text in each language")), "{problems:?}");
+        let half = bad.replace("en = \"\"", "en = \"A\"\ntouch_ko = \"가\"");
+        let problems = parse(&half).unwrap_err();
+        assert!(problems.iter().any(|p| p.contains("the finger's way in each language")), "{problems:?}");
     }
 
     #[test]
@@ -975,6 +999,7 @@ mod tests {
         assert!(!Cond::MoreWindows.met(&then, &now));
         now.windows = 3;
         assert!(Cond::MoreWindows.met(&then, &now), "however many there were");
+        assert!(!Cond::FewerWindows.met(&then, &now) && Cond::FewerWindows.met(&now, &then));
         assert!(!Cond::Changed(Fact::Focused).met(&then, &now));
         now.focused = Some(2);
         assert!(Cond::Changed(Fact::Focused).met(&then, &now));
@@ -1095,8 +1120,13 @@ mod tests {
         assert_eq!(how("focus-column-left", &left, "Super", &settings), ["Super+J"], "the fingers go to the cell beside");
         let size = chapters().iter().flat_map(|c| &c.steps).find(|s| s.id == "size").unwrap();
         let keys: Vec<(String, String)> = [("Mod+R", "cycle-column-width"), ("Mod+Equal", "widen-column"), ("Mod+Minus", "narrow-column")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
-        let told = super::ways(size, &keys, "Super", &settings);
+        let told = super::ways(size, &keys, "Super", &settings, false);
         assert_eq!(told.len(), 3);
         assert!(told[0].ends_with(" Super+R") && told[1].ends_with(" Super+Equal"), "each with its name: {told:?}");
+        let touched = super::ways(size, &keys, "Super", &settings, true);
+        assert_eq!((touched[0].as_str(), &touched[1..]), (size.touch().expect("the seam"), &told[..]), "the finger's way first on a touch display");
+        let close = chapters().iter().flat_map(|c| &c.steps).find(|s| s.id == "close").unwrap();
+        assert_eq!(super::ways(close, &[], "Super", &settings, true), [close.touch().unwrap()], "with no key bound the finger's way is still told");
+        assert!(super::ways(close, &[], "Super", &settings, false).is_empty());
     }
 }

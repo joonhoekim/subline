@@ -134,7 +134,7 @@ pub struct Tour {
     /// Out of the way while capture mode or the colour picker holds the screen.
     hidden: bool,
     /// What the content was last worked out from: the same again needs no new words.
-    made_from: Option<(Walk, Facts, Option<Output>, usize, u64)>,
+    made_from: Option<(Walk, Facts, Option<Output>, usize, u64, bool)>,
 }
 
 /// Where the card and its buttons lie.
@@ -590,8 +590,9 @@ impl Subline {
             }
         }
         let space = self.tour_space();
+        let touch = self.tour.output.as_ref().and_then(|o| self.displays.index(o)).is_some_and(|i| self.touch_displays().contains(&i));
         let Some(walk) = &self.tour.walk else { return };
-        let made_from = (walk.clone(), facts.clone(), self.tour.output.clone(), self.tour.progress.done.len(), self.settings_reads);
+        let made_from = (walk.clone(), facts.clone(), self.tour.output.clone(), self.tour.progress.done.len(), self.settings_reads, touch);
         if self.tour.made_from.as_ref() == Some(&made_from) {
             return;
         }
@@ -605,11 +606,10 @@ impl Subline {
                     crate::action::ModKey::Super => "Super",
                     crate::action::ModKey::Alt => "Alt",
                 };
-                let ways = subline_tutorial::ways(step, &bindings, main, &self.settings);
+                let ways = subline_tutorial::ways(step, &bindings, main, &self.settings, touch);
                 let how = match &step.action {
                     Some(_) if ways.is_empty() => words.unbound.clone(),
-                    Some(_) => ways.join(" · "),
-                    None => String::new(),
+                    _ => ways.join(" · "),
                 };
                 let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
                 let go = if step.read { (Button::Next, words.next.clone()) } else { (Button::Skip, words.skip.clone()) };

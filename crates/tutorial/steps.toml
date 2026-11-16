@@ -1,12 +1,14 @@
 # The tour, chapter by chapter (docs/design/tutorial.md). A step names the action it teaches;
 # the card shows that action's keys and gestures as the person's settings bind them, so no key
-# or gesture is written here, in the words either. `done` is what the shell's state must come to
-# (or change by) since the step began; `read` steps have none and wait for "Next".
+# or bound gesture is written here, in the words either. `done` is what the shell's state must
+# come to (or change by) since the step began; `read` steps have none and wait for "Next".
 #
 #   action: a name of the action table, or a key's "grid:<n>" or "send-to-grid:<n>"
 #   with: more actions taught with it, each shown with its name and key
+#   touch_ko, touch_en: the way a finger does it where that is no action's binding (a tap, a
+#         drag on the shell's own surfaces); the card tells it first on a touch display
 #   done: "view:home|overview|ribbon" (or "view:!overview", away from it), "whole", "panel:control-center|notifications",
-#         "detail", "osk", "!osk", "default", "capture", "picker", "more:windows",
+#         "detail", "osk", "!osk", "default", "capture", "picker", "more:windows", "fewer:windows",
 #         "changed:focused|workspace|grid|width|maximized|hangul|place|arrangement|sent"
 #   figure: "keys" draws the direction keys as bound, the step's own lit; "space" the grid's
 #           cells with the tiles at hand; "overview", "whole" that framed as seen;
@@ -46,6 +48,8 @@ en = "Look down on that space from the overview. The frame in the picture is wha
 id = "whole"
 figure = "whole"
 action = "overview-whole"
+touch_ko = "스트립 왼쪽의 격자 번호 누르기"
+touch_en = "Tap the grid's number on the left of the strip"
 done = ["whole"]
 ko = "한 단계 더 나가 격자 전체를 한눈에 보세요. 칸마다 그 안의 타일이 보여요."
 en = "One level further out, see the whole grid at once, each cell with its tiles."
@@ -64,6 +68,8 @@ en = "Windows and directions"
 [[chapter.step]]
 id = "split"
 action = "terminal"
+touch_ko = "아래 가장자리를 밀어 올려 독이나 홈에서 아무 앱이나 열기"
+touch_en = "Swipe up from the bottom edge and open any app from the dock or home"
 done = ["more:windows"]
 ko = "터미널을 열어 보세요. 빈 칸이면 새 창이 칸을 채우고, 창이 있으면 칸이 나뉘어 새 창이 반을 가져가요."
 en = "Open a terminal. In an empty cell the new window fills it; otherwise the cell splits and the new window takes half."
@@ -71,6 +77,8 @@ en = "Open a terminal. In an empty cell the new window fills it; otherwise the c
 [[chapter.step]]
 id = "split-again"
 action = "terminal"
+touch_ko = "아래 가장자리를 밀어 올려 독이나 홈에서 아무 앱이나 열기"
+touch_en = "Swipe up from the bottom edge and open any app from the dock or home"
 done = ["more:windows"]
 ko = "하나 더 열어 보세요. 지금 타일이 다시 반으로 나뉘어요."
 en = "Open one more. The tile at hand splits in half again."
@@ -79,6 +87,8 @@ en = "Open one more. The tile at hand splits in half again."
 id = "left"
 figure = "keys"
 action = "focus-column-left"
+touch_ko = "왼쪽 창 누르기"
+touch_en = "Tap the window on the left"
 done = ["changed:focused"]
 ko = "왼쪽 창으로 가 보세요."
 en = "Go to the window on the left."
@@ -87,6 +97,8 @@ en = "Go to the window on the left."
 id = "size"
 action = "cycle-column-width"
 with = ["widen-column", "narrow-column"]
+touch_ko = "지금 타일과 옆 타일 사이의 경계를 끌기"
+touch_en = "Drag the seam between this tile and the one beside it"
 done = ["changed:width"]
 ko = "창 크기를 바꿔 보세요. 한 키는 정해 둔 크기들을 돌아가며 고르고, 다른 둘은 한 단계씩 넓히고 좁혀요."
 en = "Change the window's size. One key goes round a set of sizes, the other two widen and narrow it a step at a time."
@@ -125,6 +137,8 @@ en = "Come back up."
 id = "carry"
 figure = "keys"
 action = "move-column-to-workspace-down"
+touch_ko = "오버뷰에서 지금 창을 길게 눌러 다른 칸에 끌어 놓기"
+touch_en = "In the overview, hold this window and drop it in another cell"
 done = ["changed:place"]
 ko = "Shift를 더하면 창을 데리고 가요. 창을 아래로 데려가 보세요."
 en = "Add Shift and the window comes with you. Take the window down."
@@ -273,6 +287,15 @@ ko = "화상 키보드를 다시 넣어 보세요. 키보드를 오른쪽으로 
 en = "Put the on-screen keyboard away: push it right, back into the edge it came from, or swipe it down."
 
 [[chapter.step]]
+id = "close"
+action = "close-window"
+touch_ko = "오버뷰에서 창 이름 줄 끝의 ✕ 누르기"
+touch_en = "In the overview, tap the ✕ at the end of the window's name"
+done = ["fewer:windows"]
+ko = "다 쓴 창은 닫아요. 창 하나를 닫아 보세요. 열린 창이 없으면 건너뛰세요."
+en = "Close a window you are done with. Try it on one; with none open, skip this."
+
+[[chapter.step]]
 id = "keys"
 action = "close-window"
 with = ["power-menu"]
@@ -310,8 +333,8 @@ en = "Colour picker: choose one pixel on the screen with a magnifier and copy it
 id = "clipboard"
 action = "clipboard"
 read = true
-ko = "클립보드 기록: 전에 복사한 글을 다시 골라 붙여 넣어요. 스트립의 클립보드 아이콘으로도 열어요."
-en = "Clipboard history: pick something you copied earlier and paste it again. The clipboard icon on the strip opens it too."
+ko = "클립보드 기록: 전에 복사한 글을 다시 골라 붙여 넣어요. control center 위쪽의 클립보드 단추로도 열어요. 마우스로는 스트립의 클립보드 아이콘을 눌러도 돼요."
+en = "Clipboard history: pick something you copied earlier and paste it again. The clipboard button at the top of control center opens it too, and so does a mouse click on the strip's clipboard icon."
 
 [[chapter]]
 id = "settings"
