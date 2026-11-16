@@ -1,4 +1,5 @@
-//! 사운드: the output and input in use, their volume, and the apps playing, from PipeWire. The
+//! 사운드: the output and input in use, their volume, the profile of each card that has more
+//! than one, and the apps playing, from PipeWire. The
 //! graph is read from `pw-dump --monitor` while the page is shown, and changed with `wpctl`
 //! (WirePlumber), which keeps the chosen default and volumes across logins.
 
@@ -222,6 +223,111 @@ impl Side {
     }
 }
 
+/// One of a card's profiles: what its jacks and channels are used as.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Profile {
+    pub index: u32,
+    pub title: String,
+    /// Its jack is plugged, as far as the card knows.
+    pub available: bool,
+}
+
+/// A sound card (a PipeWire device) with more than one profile to pick from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Card {
+    pub id: u32,
+    pub title: String,
+    pub profiles: Vec<Profile>,
+    pub current: Option<u32>,
+}
+
+/// The cards with a choice of profile, by name.
+pub fn cards(graph: &Graph) -> Vec<Card> {
+    let mut cards: Vec<Card> = graph
+        .values()
+        .filter(|o| is(o, "Device"))
+        .filter_map(|o| {
+            let info = o.get("info")?;
+            let props = info.get("props")?;
+            if props.get("media.class").and_then(Value::as_str) != Some("Audio/Device") {
+                return None;
+            }
+            let params = info.get("params")?;
+            let index = |p: &Value| p.get("index").and_then(Value::as_u64).map(|i| i as u32);
+            let profiles: Vec<Profile> = params
+                .get("EnumProfile")?
+                .as_array()?
+                .iter()
+                .filter_map(|p| {
+                    let name = p.get("description").or(p.get("name")).and_then(Value::as_str)?;
+                    Some(Profile { index: index(p)?, title: name.to_owned(), available: p.get("available").and_then(Value::as_str) != Some("no") })
+                })
+                .collect();
+            let title = ["device.description", "device.nick", "device.name"].iter().find_map(|k| props.get(*k).and_then(Value::as_str))?;
+            Some(Card { id: o.get("id")?.as_u64()? as u32, title: title.to_owned(), profiles, current: params.get("Profile").and_then(|p| p.get(0)).and_then(index) })
+        })
+        .filter(|c| c.profiles.len() > 1)
+        .collect();
+    cards.sort_by(|a, b| (&a.title, a.id).cmp(&(&b.title, b.id)));
+    cards
+}
+
+/// The cards' rows: made anew when the cards or their profiles change, else only the pick
+/// follows the graph.
+struct Cards {
+    group: adw::PreferencesGroup,
+    rows: RefCell<Vec<adw::ComboRow>>,
+    shown: Rc<RefCell<Vec<Card>>>,
+    filling: Rc<Cell<bool>>,
+}
+
+impl Cards {
+    fn new() -> Self {
+        let group = adw::PreferencesGroup::new();
+        group.set_title(&tr!("sound-cards"));
+        group.set_description(Some(&tr!("sound-cards-about")));
+        group.set_visible(false);
+        Cards { group, rows: RefCell::default(), shown: Rc::default(), filling: Rc::default() }
+    }
+
+    fn render(&self, cards: Vec<Card>) {
+        let same = |a: &Card, b: &Card| a.id == b.id && a.title == b.title && a.profiles == b.profiles;
+        let kept = self.shown.borrow().len() == cards.len() && self.shown.borrow().iter().zip(&cards).all(|(a, b)| same(a, b));
+        self.filling.set(true);
+        if !kept {
+            for row in self.rows.borrow_mut().drain(..) {
+                self.group.remove(&row);
+            }
+            for (at, card) in cards.iter().enumerate() {
+                let labels: Vec<String> = card.profiles.iter().map(|p| if p.available { p.title.clone() } else { tr!("sound-profile-unplugged", profile = p.title.as_str()) }).collect();
+                let row = widgets::combo_row(&card.title, &labels, None);
+                row.set_use_markup(false);
+                row.set_use_subtitle(true);
+                let (shown, filling) = (self.shown.clone(), self.filling.clone());
+                row.connect_selected_notify(move |row| {
+                    if filling.get() {
+                        return;
+                    }
+                    let shown = shown.borrow();
+                    let Some(card) = shown.get(at) else { return };
+                    if let Some(profile) = card.profiles.get(row.selected() as usize) {
+                        wpctl(vec!["set-profile".into(), card.id.to_string(), profile.index.to_string()]);
+                    }
+                });
+                self.group.add(&row);
+                self.rows.borrow_mut().push(row);
+            }
+        }
+        for (row, card) in self.rows.borrow().iter().zip(&cards) {
+            let at = card.current.and_then(|c| card.profiles.iter().position(|p| p.index == c));
+            row.set_selected(at.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
+        }
+        self.group.set_visible(!cards.is_empty());
+        self.shown.replace(cards);
+        self.filling.set(false);
+    }
+}
+
 struct AppRow {
     row: adw::ActionRow,
     icon: gtk::Image,
@@ -237,6 +343,7 @@ impl Row for AppRow {
 struct Page {
     outputs: Rc<Side>,
     inputs: Rc<Side>,
+    cards: Cards,
     apps: Rows<AppRow>,
     missing: adw::PreferencesGroup,
     graph: RefCell<Graph>,
@@ -259,6 +366,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let this = Rc::new(Page {
         outputs: Side::new(Direction::Sink, &tr!("sound-output")),
         inputs: Side::new(Direction::Source, &tr!("sound-input")),
+        cards: Cards::new(),
         apps: Rows::new(&tr!("sound-apps"), &tr!("sound-apps-empty")),
         missing,
         graph: RefCell::default(),
@@ -268,6 +376,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     });
     page.add(&this.outputs.group);
     page.add(&this.inputs.group);
+    page.add(&this.cards.group);
     page.add(&this.apps.group);
     ctx.add_groups(&page);
     {
@@ -358,6 +467,7 @@ impl Page {
         let audio = audio(&self.graph.borrow());
         self.outputs.render(&audio.sinks, audio.default_sink);
         self.inputs.render(&audio.sources, audio.default_source);
+        self.cards.render(cards(&self.graph.borrow()));
         let keys: Vec<String> = audio.streams.iter().map(|s| s.id.to_string()).collect();
         let streams: BTreeMap<String, &Stream> = audio.streams.iter().map(|s| (s.id.to_string(), s)).collect();
         let make = |_: &str| {
@@ -379,3 +489,38 @@ impl Page {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cards_with_a_choice_of_profile() {
+        let dump = serde_json::json!([
+            {"id": 89, "type": "PipeWire:Interface:Device", "info": {
+                "props": {"media.class": "Audio/Device", "device.description": "Built-in Audio"},
+                "params": {
+                    "EnumProfile": [
+                        {"index": 0, "name": "off", "description": "Off", "available": "yes"},
+                        {"index": 1, "name": "output:analog-stereo", "description": "Analog Stereo Output", "available": "yes"},
+                        {"index": 4, "name": "output:hdmi-stereo", "description": "Digital Stereo (HDMI) Output", "available": "no"}
+                    ],
+                    "Profile": [{"index": 1, "name": "output:analog-stereo", "save": false}]
+                }
+            }},
+            {"id": 90, "type": "PipeWire:Interface:Device", "info": {
+                "props": {"media.class": "Audio/Device", "device.description": "One way"},
+                "params": {"EnumProfile": [{"index": 0, "name": "on", "description": "On"}], "Profile": [{"index": 0}]}
+            }},
+            {"id": 70, "type": "PipeWire:Interface:Device", "info": {"props": {"media.class": "Video/Device", "device.description": "Camera"}, "params": {"EnumProfile": [], "Profile": []}}},
+            {"id": 36, "type": "PipeWire:Interface:Node", "info": {"props": {"media.class": "Audio/Sink"}, "params": {}}}
+        ]);
+        let mut graph = Graph::new();
+        apply(&mut graph, dump.as_array().unwrap().clone());
+        let cards = cards(&graph);
+        assert_eq!(cards.len(), 1, "a card with one profile, a camera and a node are no choice: {cards:?}");
+        assert_eq!((cards[0].id, cards[0].title.as_str(), cards[0].current), (89, "Built-in Audio", Some(1)));
+        assert_eq!(cards[0].profiles.iter().map(|p| (p.index, p.available)).collect::<Vec<_>>(), [(0, true), (1, true), (4, false)]);
+        assert_eq!(cards[0].profiles[2].title, "Digital Stereo (HDMI) Output");
+    }
+}

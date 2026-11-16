@@ -1,5 +1,5 @@
-//! 블루투스: the adapter, paired devices, and the devices around while the page is shown,
-//! from BlueZ on the system bus. The app is the pairing agent while it runs, so a keyboard's
+//! 블루투스: the adapter and its name, paired devices (renamed here, with their battery), and
+//! the devices around while the page is shown, from BlueZ on the system bus. The app is the pairing agent while it runs, so a keyboard's
 //! passkey shows here.
 
 use std::{
@@ -121,6 +121,8 @@ struct Page {
     power: RadioRow,
     /// The power switched, until BlueZ answers.
     turning: Cell<Option<bool>>,
+    /// The adapter's name as other devices see it.
+    name: adw::ActionRow,
     mine: Rows,
     others: Rows,
     searching: gtk::Spinner,
@@ -141,6 +143,10 @@ fn build(sys: System) -> Rc<Page> {
     let top = adw::PreferencesGroup::new();
     let power = RadioRow::new(&tr!("page-bluetooth"));
     top.add(&power.row);
+    let name = widgets::nav_row(&tr!("bluetooth-adapter-name"));
+    name.set_use_markup(false);
+    name.set_visible(false);
+    top.add(&name);
     page.add(&top);
     let mine = Rows::new(&tr!("bluetooth-mine"), &tr!("bluetooth-mine-empty"));
     let others = Rows::new(&tr!("bluetooth-others"), &tr!("bluetooth-searching"));
@@ -154,6 +160,7 @@ fn build(sys: System) -> Rc<Page> {
         sys,
         power,
         turning: Cell::new(None),
+        name,
         mine,
         others,
         searching,
@@ -169,6 +176,14 @@ fn build(sys: System) -> Rc<Page> {
             if let Some(this) = weak.upgrade() {
                 this.set_powered(on);
             }
+        });
+    }
+    {
+        let weak = Rc::downgrade(&this);
+        this.name.connect_activated(move |row| {
+            let Some(this) = weak.upgrade() else { return };
+            let Some(adapter) = this.adapter.borrow().clone() else { return };
+            this.rename(adapter.path, ADAPTER, tr!("bluetooth-adapter-name"), tr!("bluetooth-adapter-name-about"), row.subtitle().map(|s| s.to_string()).unwrap_or_default());
         });
     }
     {
@@ -197,7 +212,26 @@ impl SystemPage for Page {
             Err(_) => ManagedObjects::default(),
         };
         let (adapter, devices) = read(&objects);
+        let alias = adapter.as_ref().and_then(|a| adapter_alias(&objects, &a.path));
+        self.name.set_subtitle(alias.as_deref().unwrap_or_default());
+        self.name.set_visible(alias.is_some());
         self.render(adapter, devices);
+    }
+}
+
+/// The adapter's Alias: the name it shows other devices.
+fn adapter_alias(objects: &ManagedObjects, adapter: &str) -> Option<String> {
+    let (_, interfaces) = objects.iter().find(|(path, _)| path.as_str() == adapter)?;
+    let (_, props) = interfaces.iter().find(|(name, _)| name.as_str() == ADAPTER)?;
+    props.get("Alias")?.try_clone().ok()?.try_into().ok()
+}
+
+/// A paired device's line: whether it is connected and, when it tells, its battery.
+pub fn state_line(connected: bool, battery: Option<u8>) -> String {
+    match (connected, battery) {
+        (true, Some(percent)) => tr!("bluetooth-connected-battery", percent = percent),
+        (true, None) => tr!("bluetooth-connected"),
+        (false, _) => tr!("bluetooth-not-connected"),
     }
 }
 
@@ -247,6 +281,15 @@ impl Page {
             row.add_prefix(&gtk::Image::from_icon_name(&icon));
             let key = key.to_owned();
             if forget {
+                let rename = widgets::icon_button("document-edit-symbolic", &tr!("bluetooth-rename"));
+                {
+                    let (this, key) = (self.clone(), key.clone());
+                    rename.connect_clicked(move |_| {
+                        let alias = this.name(&key);
+                        this.rename(key.clone(), DEVICE, tr!("bluetooth-rename"), tr!("bluetooth-rename-about"), alias);
+                    });
+                }
+                row.add_suffix(&rename);
                 let button = widgets::icon_button("user-trash-symbolic", &tr!("bluetooth-forget"));
                 let (this, key) = (self.clone(), key.clone());
                 button.connect_clicked(move |_| this.forget(&key));
@@ -263,8 +306,7 @@ impl Page {
             let busy = self.busy.borrow().contains(key);
             row.set_subtitle(&match (busy, d.paired, d.connected) {
                 (true, _, _) => tr!("bluetooth-connecting"),
-                (false, true, true) => tr!("bluetooth-connected"),
-                (false, true, false) => tr!("bluetooth-not-connected"),
+                (false, true, connected) => state_line(connected, d.battery),
                 (false, false, _) => String::new(),
             });
         };
@@ -374,6 +416,38 @@ impl Page {
             self.sys.ui.report(&tr!("bluetooth-trust-failed", device = device.alias.as_str()), bus::error_name(&err));
         }
         p.call_method("Connect", &()).await.map(|_| ()).map_err(|e| (tr!("bluetooth-paired-not-connected"), e))
+    }
+
+    /// Asks for a name and sets it as the Alias of a device or of the adapter; an empty one
+    /// gives BlueZ's own name back (the device's, the system's).
+    fn rename(self: &Rc<Self>, path: String, iface: &'static str, heading: String, about: String, current: String) {
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let dialog = this.sys.ui.dialog(&heading, &about);
+            let group = adw::PreferencesGroup::new();
+            let entry = adw::EntryRow::new();
+            entry.set_title(&tr!("bluetooth-name"));
+            entry.set_text(&current);
+            entry.set_activates_default(true);
+            group.add(&entry);
+            dialog.set_extra_child(Some(&group));
+            dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("ok", &tr!("bluetooth-rename-verb"))]);
+            dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+            dialog.set_default_response(Some("ok"));
+            dialog.set_close_response("cancel");
+            entry.grab_focus();
+            if dialog.choose_future(Some(&this.sys.ui.window)).await != "ok" {
+                return;
+            }
+            let name = entry.text().trim().to_owned();
+            if name == current {
+                return;
+            }
+            if let Err(err) = bus::set(&this.sys.bus, BLUEZ, &path, iface, "Alias", name).await {
+                this.sys.ui.report(&tr!("bluetooth-rename-failed"), bus::error_name(&err));
+            }
+            this.sys.kick();
+        });
     }
 
     fn forget(self: &Rc<Self>, path: &str) {
@@ -529,5 +603,19 @@ impl Page {
         let d = dialog.clone();
         entry.connect_changed(move |e| d.set_response_enabled("ok", valid(&e.text())));
         (dialog, entry)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paired_devices_line() {
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(state_line(true, Some(80)), "연결됨 · 배터리 80%");
+            assert_eq!(state_line(true, None), "연결됨");
+            assert_eq!(state_line(false, Some(80)), "연결 안 됨");
+        });
     }
 }
