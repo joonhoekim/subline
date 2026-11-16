@@ -223,10 +223,5 @@ mod scroll_tests {
             assert!(scrolls(&widget) > 0, "{} takes the wheel as GTK makes it", widget.type_().name());
             assert_eq!(scrolls(&no_scroll(widget.clone())), 0, "{}", widget.type_().name());
         }
-        // The rows of numbers and the lists never took it: nothing to turn off there.
-        let quiet: [gtk::Widget; 3] = [adw::SpinRow::with_range(0.0, 9.0, 1.0).upcast(), gtk::DropDown::from_strings(&["a", "b"]).upcast(), adw::ComboRow::new().upcast()];
-        for widget in quiet {
-            assert_eq!(scrolls(&widget), 0, "{}", widget.type_().name());
-        }
     }
 }

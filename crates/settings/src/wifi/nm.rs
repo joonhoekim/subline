@@ -208,20 +208,24 @@ pub fn manual(address: &str, prefix: u32, gateway: &str, dns: &str) -> Result<Ip
 /// The settings that can hold secrets, which GetSettings leaves out.
 const SECRET_SETTINGS: [&str; 2] = ["802-11-wireless-security", "802-1x"];
 
-/// A saved connection whole, its secrets with it where NetworkManager gives them. Update
-/// replaces everything; one sent without secrets keeps those NetworkManager has, so secrets
-/// that could not be read are not lost either.
+/// A saved connection whole, its secrets with it where NetworkManager gives them all. Update
+/// replaces everything; one sent with no secret at all keeps those NetworkManager has, but one
+/// sent with some loses the rest: so all of them, or none.
 pub async fn saved_whole(bus: &Connection, path: &str) -> zbus::Result<Saved> {
     let p = bus::proxy(bus, NM, path, CONNECTION).await?;
     let mut saved: Saved = p.call("GetSettings", &()).await?;
+    let mut all = Vec::new();
     for setting in SECRET_SETTINGS {
         if !saved.contains_key(setting) {
             continue;
         }
-        let Ok(secrets) = p.call::<_, _, Saved>("GetSecrets", &(setting,)).await else { continue };
-        for (name, values) in secrets {
-            saved.entry(name).or_default().extend(values);
+        match p.call::<_, _, Saved>("GetSecrets", &(setting,)).await {
+            Ok(secrets) => all.push(secrets),
+            Err(_) => return Ok(saved),
         }
+    }
+    for (name, values) in all.into_iter().flatten() {
+        saved.entry(name).or_default().extend(values);
     }
     Ok(saved)
 }
