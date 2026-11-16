@@ -12,9 +12,32 @@ use subline_ipc::View;
 
 use crate::{render::ShellElement, state::{Subline, parent_of}, surfaces::Here};
 
+/// On a window while it is in `Subline::fullscreen`, for what sees only the window (the
+/// overview's scene).
+#[derive(Default)]
+struct Full(std::cell::Cell<bool>);
+
+/// Whether `window` is one of the fullscreen windows.
+pub fn marked(window: &Window) -> bool {
+    window.user_data().get::<Full>().is_some_and(|f| f.0.get())
+}
+
+fn mark(window: &Window, on: bool) {
+    window.user_data().insert_if_missing(Full::default);
+    if let Some(full) = window.user_data().get::<Full>() {
+        full.0.set(on);
+    }
+}
+
 impl Subline {
     pub fn is_fullscreen(&self, window: &Window) -> bool {
         self.fullscreen.contains(window)
+    }
+
+    /// `window` is fullscreen no longer, if it was.
+    pub fn fullscreen_forget(&mut self, window: &Window) {
+        mark(window, false);
+        self.fullscreen.retain(|w| w != window);
     }
 
     /// A window going fullscreen takes its cell's focus; with `output`, a window of the grid at
@@ -32,7 +55,7 @@ impl Subline {
             if self.fullscreen.contains(window) {
                 self.window_turn(window);
             }
-            self.fullscreen.retain(|w| w != window);
+            self.fullscreen_forget(window);
             self.relayout();
             return;
         }
@@ -43,6 +66,7 @@ impl Subline {
         }
         if !self.fullscreen.contains(window) {
             self.fullscreen.push(window.clone());
+            mark(window, true);
         }
         if let Some(i) = there.filter(|_| moves) {
             self.move_window_to_grid(window, self.grid_of_display(i));
@@ -65,7 +89,11 @@ impl Subline {
     pub fn fullscreen_settle(&mut self) {
         let grids = &self.grids;
         self.fullscreen.retain(|w| {
-            grids.numbers().any(|g| grids.get(g).cells().iter().any(|ws| ws.active_window() == Some(w)))
+            let stays = grids.numbers().any(|g| grids.get(g).cells().iter().any(|ws| ws.active_window() == Some(w)));
+            if !stays {
+                mark(w, false);
+            }
+            stays
         });
     }
 

@@ -432,7 +432,7 @@ fn gesture_bindings() {
     let (s, _) = Settings::parse(&out);
     assert_eq!(s.choice("gestures.three.up"), "home");
     assert_eq!(s.choice("gestures.three.pinch_in"), "toggle-keyboard");
-    assert_eq!(s.choice("gestures.four.pinch_out"), "none");
+    assert_eq!(s.choice("gestures.four.pinch_out"), "maximize-tile");
     assert!(out.contains("[gestures.four]\nleft = \"spin\"\n"), "{out}");
     let out = edit(&out, "gestures.four.left", None).unwrap();
     assert!(!out.contains("four"), "an emptied table goes: {out}");

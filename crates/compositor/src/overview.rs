@@ -89,6 +89,8 @@ enum Target {
     Empty,
     Tile(Window),
     TileClose(Window),
+    /// The button on a fullscreen window's tile that makes it a tile again.
+    TileUnfull(Window),
     /// A cell's row in the list.
     Row(usize),
     /// An empty grid cell.
@@ -293,6 +295,11 @@ impl Subline {
             }
         }
         let tiles = self.overview_tiles();
+        let scene = self.scene();
+        if let Some((window, _)) = tiles.iter().find(|(w, r)| scene.as_ref().and_then(|s| s.tile_unfull(w, *r)).is_some_and(|(_, hit)| hit.contains(pos))) {
+            return Target::TileUnfull(window.clone());
+        }
+        drop(scene);
         if let Some((window, _)) = tiles.iter().find(|(_, r)| self.tile_close(*r).is_some_and(|(_, hit)| hit.contains(pos))) {
             return Target::TileClose(window.clone());
         }
@@ -309,6 +316,11 @@ impl Subline {
         match target {
             Target::TileClose(window) => {
                 window.toplevel().unwrap().send_close();
+                return;
+            }
+            Target::TileUnfull(window) => {
+                self.set_fullscreen(&window, false, None);
+                self.request_redraw();
                 return;
             }
             Target::Tile(window) => {
@@ -928,6 +940,26 @@ impl Scene<'_> {
         Some((circle, hit))
     }
 
+    /// On a fullscreen window's tile, the button beside the close button that makes it a tile
+    /// again, and where a finger takes it: the close button's side of the two stays its own.
+    pub(crate) fn tile_unfull(&self, window: &Window, tile: Rectangle<f64, Logical>) -> Option<(Rectangle<f64, Logical>, Rectangle<f64, Logical>)> {
+        if !crate::fullscreen::marked(window) {
+            return None;
+        }
+        let (close, _) = self.tile_close(tile)?;
+        let gap = self.label_size().inset as f64;
+        let circle = Rectangle::new((close.loc.x - gap - close.size.w, close.loc.y).into(), close.size);
+        if circle.loc.x < tile.loc.x {
+            return None;
+        }
+        let target = self.mm(TARGET_MM);
+        let mut hit = if tile.size.w.min(tile.size.h) < 3.0 * target { circle } else { around(circle, target) };
+        hit.loc.y = hit.loc.y.max(tile.loc.y).min(tile.loc.y + tile.size.h - hit.size.h);
+        let end = close.loc.x - gap / 2.0;
+        hit.size.w = (end - hit.loc.x).min(hit.size.w).max(0.0);
+        Some((circle, hit))
+    }
+
     fn overview_alpha(&self) -> f32 {
         let now = self.frame;
         let zoom = self.camera.view_zoom(now);
@@ -1096,6 +1128,15 @@ impl Overview {
             let (Some(row), Some((circle, _))) = (scene.tile_label(tile), scene.tile_close(tile)) else { continue };
             let row = row.to_i32_round::<i32>();
             elements.extend(crate::draw::close_disc(paint, renderer, circle.to_i32_round(), size.close_font, role(Role::OverviewRaised), scale, alpha));
+            if let Some((circle, _)) = scene.tile_unfull(&window, tile) {
+                let circle = circle.to_i32_round::<i32>();
+                let side = circle.size.w * 3 / 5;
+                let mark = Rectangle::new(circle.loc + Point::from(((circle.size.w - side) / 2, (circle.size.h - side) / 2)), (side, side).into());
+                if let Some(icon) = icons.named("view-restore-symbolic", (side as f64 * scale).round() as u32).ready() {
+                    elements.extend(icon.shell(renderer, mark, scale, alpha));
+                }
+                elements.extend(paint.rounded(circle.size, circle.size.w / 2, role(Role::OverviewRaised), scale).shell(renderer, circle.loc, scale, alpha));
+            }
 
             // Fitted to the tile as the overview shows it, so the cut holds still while the
             // camera moves.

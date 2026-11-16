@@ -212,7 +212,7 @@ impl Subline {
             g.loc -= v.loc.to_f64();
             g
         });
-        self.fullscreen.retain(|w| w != window);
+        self.fullscreen_forget(window);
         self.remove_window_anywhere(window);
         let taken: Vec<Corner> = self.pip.entries.iter().filter(|e| e.output == output && e.stashed.is_none()).map(|e| e.corner).collect();
         let corner = Corner::ORDER.into_iter().find(|c| !taken.contains(c)).unwrap_or(Corner::BottomRight);

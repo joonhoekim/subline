@@ -191,7 +191,7 @@ pub static KNOBS: &[Knob] = &[
     gesture("gestures.four.up", || tr!("setting-gestures-four-up"), "overview", || tr!("setting-gestures-four-up-about")),
     gesture("gestures.four.down", || tr!("setting-gestures-four-down"), "focus-workspace-up", || tr!("setting-gestures-four-down-about")),
     gesture("gestures.four.pinch_in", || tr!("setting-gestures-four-pinch-in"), "overview", || tr!("setting-gestures-four-pinch-in-about")),
-    gesture("gestures.four.pinch_out", || tr!("setting-gestures-four-pinch-out"), "none", || tr!("setting-gestures-four-pinch-out-about")),
+    gesture("gestures.four.pinch_out", || tr!("setting-gestures-four-pinch-out"), "maximize-tile", || tr!("setting-gestures-four-pinch-out-about")),
     flag("haptics.enabled", || tr!("setting-haptics-enabled"), true, || tr!("setting-haptics-enabled-about")),
     flag("haptics.keys", || tr!("setting-haptics-keys"), true, || tr!("setting-haptics-keys-about")),
     flag("keyboard.sound", || tr!("setting-keyboard-sound"), false, || tr!("setting-keyboard-sound-about")),
