@@ -409,7 +409,9 @@ impl Subline {
         let moving = self.is_animating() || self.shader_animated();
         let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
         if let Some(mut feedback) = f.feedback.take() {
-            feedback.presented::<_, Monotonic>(shown.time, Refresh::fixed(refresh), shown.seq, shown.flags);
+            // With variable refresh the mode's rate is the fastest the display goes.
+            let rate = if crate::outputs::vrr_of(output) == Some(true) { Refresh::Variable(refresh) } else { Refresh::fixed(refresh) };
+            feedback.presented::<_, Monotonic>(shown.time, rate, shown.seq, shown.flags);
         }
         // The next frame only if one was asked for meanwhile or something moves on its own: a
         // client drawing at 60 Hz on a faster panel would otherwise be built for twice.

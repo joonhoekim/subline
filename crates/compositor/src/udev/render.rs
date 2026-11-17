@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use smithay::{
     backend::{
-        drm::compositor::FrameFlags,
+        drm::{VrrSupport, compositor::FrameFlags},
         renderer::element::{Element, Kind},
     },
     output::Output,
@@ -59,6 +59,24 @@ impl Udev {
         if surface.blanked {
             surface.blanked = false;
             surface.compositor.reset_buffers();
+        }
+        // Variable refresh follows the setting where the connector can; the kernel then shows
+        // each frame as it is queued, within the panel's range.
+        let vrr = sub.settings.flag("display.vrr");
+        if surface.vrr != Some(vrr) {
+            surface.vrr = Some(vrr);
+            let made = match surface.compositor.vrr_supported(surface.connector) {
+                Ok(VrrSupport::NotSupported) | Err(_) => None,
+                Ok(_) => match surface.compositor.use_vrr(vrr) {
+                    Ok(()) => Some(vrr),
+                    Err(err) => {
+                        tracing::warn!(name = output.name(), ?err, "variable refresh");
+                        None
+                    }
+                },
+            };
+            tracing::info!(name = output.name(), vrr = ?made, "variable refresh");
+            crate::outputs::vrr_set(output, made);
         }
         let look = sub.color.look(sub.frame);
         surface.color.apply(drm, &look, sub.color.ramp(output), sub.color.is_fading(sub.frame), Instant::now());

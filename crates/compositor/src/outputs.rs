@@ -142,6 +142,17 @@ fn write(displays: &Displays) -> Result<(), String> {
 }
 
 /// `head` as IPC shows it, off and in no place.
+/// Variable refresh on a display as the backend last made it: none where it cannot.
+struct Vrr(std::sync::Mutex<Option<bool>>);
+
+pub fn vrr_of(output: &Output) -> Option<bool> {
+    output.user_data().get::<Vrr>().and_then(|v| *v.0.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+pub fn vrr_set(output: &Output, state: Option<bool>) {
+    *output.user_data().get_or_insert_threadsafe(|| Vrr(std::sync::Mutex::new(None))).0.lock().unwrap_or_else(|e| e.into_inner()) = state;
+}
+
 fn head_info(head: &Head, mode: Mode, scale: f64, transform: Transform) -> OutputInfo {
     OutputInfo {
         name: head.name.clone(),
@@ -158,6 +169,7 @@ fn head_info(head: &Head, mode: Mode, scale: f64, transform: Transform) -> Outpu
         enabled: false,
         modes: modes_info(head),
         size_mm: [head.size_mm.0, head.size_mm.1],
+        vrr: None,
         mirror: None,
     }
 }
@@ -748,6 +760,7 @@ impl Subline {
                 primary: i == 0,
                 logical: [at.x, at.y, view.size.w, view.size.h],
                 enabled: true,
+                vrr: vrr_of(o),
                 ..head_info(&head, mode, o.current_scale().fractional_scale(), o.current_transform())
             });
         }
@@ -760,6 +773,7 @@ impl Subline {
                 name: o.name(),
                 logical,
                 enabled: true,
+                vrr: vrr_of(o),
                 mirror: Some(m.source.name()),
                 ..head_info(&head, mode, m.scale, o.current_transform())
             });

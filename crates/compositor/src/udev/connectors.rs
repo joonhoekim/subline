@@ -46,7 +46,7 @@ pub struct Connector {
 
 /// One display: a connector driven by a CRTC.
 pub struct Surface {
-    connector: connector::Handle,
+    pub connector: connector::Handle,
     pub crtc: crtc::Handle,
     pub output: Output,
     pub compositor: Compositor,
@@ -60,6 +60,8 @@ pub struct Surface {
     pub proving: Option<Proving>,
     /// The leaner layout it is drawn in, the one gbm picks not fitting: 0 none, n `LEAN[n - 1]`.
     pub lean: usize,
+    /// What `display.vrr` was when it was last put to the CRTC; none since the compositor was made.
+    pub vrr: Option<bool>,
 }
 
 
@@ -217,7 +219,7 @@ fn connect(backend: &mut Udev, connector: &Connector, mode: control::Mode, head:
     let (compositor, feedback, lean) = compositor(backend, crtc, connector.handle, mode, &output, 0)?;
     let color = crate::color::drm::Crtc::new(&backend.drm, crtc);
     let proving = Some(Proving { mode: Mode::from(mode), before: None });
-    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color, feedback, proving, lean })
+    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color, feedback, proving, lean, vrr: None })
 }
 
 /// Leaner layouts than the one gbm picks, in the order a display falls back to them: they take
@@ -352,7 +354,7 @@ impl Udev {
             return Err(format!("{}; the mode before failed too", result.err().unwrap_or_default()));
         };
         let proving = result.is_ok().then_some(Proving { mode, before: Some(Mode::from(old)) });
-        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving, lean });
+        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving, lean, vrr: None });
         if result.is_ok() {
             output.change_current_state(Some(mode), None, None, None);
             tracing::info!(name, mode = ?drm_mode.size(), refresh = drm_mode.vrefresh(), "display mode");

@@ -565,6 +565,9 @@ pub struct OutputInfo {
     /// Width and height in millimetres, 0 if unknown.
     #[serde(default)]
     pub size_mm: [i32; 2],
+    /// Variable refresh: on or off where the display can, nothing where it cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vrr: Option<bool>,
     /// The display it shows, by name: a mirror has no place of its own and lies where that
     /// display does.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -110,7 +110,14 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 let rate = |mhz: i32| format!("{}.{:03}", mhz / 1000, mhz % 1000);
                 let shown = match (o.enabled, &o.mirror) {
                     (true, Some(source)) => format!("{}x{}@{}  {}  mirrors {source}", o.mode[0], o.mode[1], rate(o.refresh_mhz), o.transform),
-                    (true, None) => format!("{}x{}@{}  scale {}  {}  at {x},{y} size {w}x{h}", o.mode[0], o.mode[1], rate(o.refresh_mhz), o.scale, o.transform),
+                    (true, None) => {
+                        let vrr = match o.vrr {
+                            Some(true) => "  vrr on",
+                            Some(false) => "  vrr off",
+                            None => "",
+                        };
+                        format!("{}x{}@{}{vrr}  scale {}  {}  at {x},{y} size {w}x{h}", o.mode[0], o.mode[1], rate(o.refresh_mhz), o.scale, o.transform)
+                    }
                     (false, _) => "off".to_owned(),
                 };
                 println!("{}{kind}{}: {} {} {}  {shown}", o.name, if o.primary { " (main)" } else { "" }, o.make, o.model, o.serial);

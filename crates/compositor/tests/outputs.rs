@@ -198,3 +198,10 @@ fn the_panel_goes_below_one_to_hold_more() {
     assert!(set(&compositor, vec![OutputChange { scale: Some(0.5), ..change("headless") }]).is_ok());
     assert!(set(&compositor, vec![OutputChange { scale: Some(0.4), ..change("headless") }]).is_err());
 }
+
+#[test]
+fn variable_refresh_is_told_only_of_displays_that_can() {
+    let compositor = Compositor::new("1520x952").config("version = 1\n[display]\nvrr = true\n").start();
+    compositor.wait_still();
+    assert_eq!(info(&compositor.outputs().outputs, "headless").vrr, None, "a display with no such connector says nothing of it");
+}
