@@ -115,3 +115,7 @@ programs.subline = {
 - 바깥 도구는 PATH에서 찾고 없으면 그 기능만 빠진다: xwayland-satellite(X11 앱), wf-recorder(화면 녹화, 없으면 캡처 모드에 사진만),
   iio-sensor-proxy(자동 회전, D-Bus로 화면이 켜져 있고 잠금이 아닐 때만 가속도계를 잡는다), pw-play(소리), wpctl(음량), gsettings(앱 강조색).
 - 화상 키보드의 키 소리는 실행할 때 `libpulse-simple.so.0`(Debian `libpulse0`)을 열어 소리 서버(PipeWire면 pipewire-pulse)의 소켓에 붙는다. 없으면 키 소리만 빠진다.
+
+## 터치패드를 읽을 권한
+
+`touchpad.edge_continue`(가장자리에서 스크롤 잇기)는 터치패드의 이벤트 노드를 직접 읽는다([입력](design/input.md)). NixOS 모듈은 `71-subline-touchpad.rules`를 깔아 자리에 앉은 사용자에게 터치패드만 읽게 한다(`nixos-rebuild switch` 뒤 커버를 다시 붙이거나 다시 시작해야 이미 붙어 있던 터치패드에 걸린다). Debian 설치 스크립트는 아직 깔지 않는다: `sudo install -m 644 tools/session/71-subline-touchpad.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger -s input`. 읽을 수 있는지는 설정을 켠 뒤 `subline msg inputs`의 `contacts`로 본다. `tools/dev/swap.sh`는 바이너리만 바꾸므로 규칙이 아직 없으면 `contacts`가 false다.

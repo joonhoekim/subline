@@ -1,0 +1,4 @@
+# The user at the seat may read touchpads' event nodes (never keyboards'): subline reads the
+# fingers' places there for touchpad.edge_continue, beside libinput, which tells none.
+# Before 73-seat-late.rules, which gives what is tagged uaccess; after 60-input-id.rules.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"

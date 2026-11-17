@@ -98,6 +98,7 @@ rustPlatform.buildRustPackage {
     install -Dm644 tools/session/subline-portals.conf -t $out/share/xdg-desktop-portal
     install -Dm644 tools/session/subline.portal -t $out/share/xdg-desktop-portal/portals
     install -Dm644 tools/session/subline-session.target -t $out/lib/systemd/user
+    install -Dm644 tools/session/71-subline-touchpad.rules -t $out/lib/udev/rules.d
   '';
 
   # EGL, the Wayland client library (nested in winit), xkbcommon, libpam (the lock screen) and

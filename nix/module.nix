@@ -36,6 +36,8 @@ in
         services.displayManager.sessionPackages = [ cfg.package ];
         # subline-session.target, which subline starts and stops.
         systemd.packages = [ cfg.package ];
+        # 71-subline-touchpad.rules: the seat's user may read touchpads (touchpad.edge_continue).
+        services.udev.packages = [ cfg.package ];
 
         xdg.portal = {
           enable = true;
