@@ -2,7 +2,8 @@
 # A headless subline of its own to look at by hand: start it, type and copy into it, see it, stop it.
 # It never reaches the live session: it runs with SUBLINE_SOCKET and WAYLAND_DISPLAY unset in a
 # runtime, config and state directory of its own, and every command below names its socket.
-# The machine's apps and icons are there as in the session (XDG_DATA_* are left as they are).
+# The machine's apps and icons are there as in the session (XDG_DATA_* are left as they are);
+# an app run on it has the instance's config and state, not the owner's (subline-settings writes).
 #   tools/try.sh start [WxH] [--release] [--config FILE] [-- subline args]   (1600x1000)
 #   tools/try.sh key down down enter ctrl+v super+v    keys by name or what they type
 #   tools/try.sh copy TEXT                             on the clipboard, as an app copies it
@@ -106,6 +107,7 @@ run)
     shift
     need
     env -u SUBLINE_SOCKET -u DISPLAY XDG_RUNTIME_DIR="$DIR" WAYLAND_DISPLAY="$WAYLAND" \
+        XDG_CONFIG_HOME="$DIR/config" XDG_STATE_HOME="$DIR/state" \
         setsid dbus-run-session -- "$@" >> "$STATE/run.log" 2>&1 < /dev/null &
     echo "try: $1 started (log $STATE/run.log)"
     ;;
