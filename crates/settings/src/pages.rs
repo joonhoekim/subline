@@ -107,7 +107,7 @@ pub static PAGES: &[Page] = &[
         icon: "video-display-symbolic",
         words: || tr!("page-display-words"),
         groups: &[
-            Group { title: || tr!("display-size"), keys: &["display.sharp_scaling", "display.vrr"] },
+            Group { title: || tr!("display-size"), keys: &["display.sharp_scaling"] },
             Group { title: || tr!("display-brightness"), keys: &["display.auto_brightness"] },
             Group { title: || tr!("display-night"), keys: &["night.enabled", "night.temperature", "night.schedule", "night.from", "night.to", "color.fade"] },
             Group { title: || tr!("display-rotation"), keys: &["display.rotation_animation"] },
@@ -120,7 +120,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-displays"),
         icon: "preferences-desktop-display-symbolic",
         words: || tr!("page-displays-words"),
-        groups: &[Group { title: || tr!("displays-builtin"), keys: &["display.scale"] }],
+        groups: &[Group { title: || tr!("displays-builtin"), keys: &["display.scale", "display.vrr"] }],
         build: displays::page,
     },
     Page {

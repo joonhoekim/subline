@@ -410,6 +410,21 @@ impl Page {
         }
         g.add(&refresh);
 
+        // One setting for every display that can; shown with each of them, by its rate.
+        if s.vrr.is_some() {
+            let vrr = adw::SwitchRow::new();
+            vrr.set_title(&tr!("displays-vrr"));
+            vrr.set_subtitle(&tr!("displays-vrr-about"));
+            vrr.set_active(self.file.settings().flag("display.vrr"));
+            let this = self.clone();
+            vrr.connect_active_notify(move |row| {
+                if this.file.settings().flag("display.vrr") != row.is_active() {
+                    this.file.set("display.vrr", Some(subline_config::Value::Bool(row.is_active())));
+                }
+            });
+            g.add(&vrr);
+        }
+
         let scales = scales(s.scale);
         let labels: Vec<String> = scales.iter().map(|x| format!("{}%", (x * 100.0).round())).collect();
         let scale = combo_row(&tr!("displays-scale"), &labels, scales.iter().position(|x| (x - s.scale).abs() < 1e-6));

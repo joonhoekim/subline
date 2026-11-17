@@ -28,6 +28,8 @@ pub struct Display {
     pub modes: Vec<ModeInfo>,
     /// The display it shows, by name.
     pub mirror: Option<String>,
+    /// Variable refresh, where the display can.
+    pub vrr: Option<bool>,
 }
 
 /// How the displays go together.
@@ -69,6 +71,7 @@ impl Display {
             position: [o.logical[0], o.logical[1]],
             modes: o.modes.clone(),
             mirror: o.mirror.clone(),
+            vrr: o.vrr,
         }
     }
 
@@ -364,6 +367,7 @@ mod tests {
             position,
             modes: vec![mode_info(mode)],
             mirror: None,
+            vrr: None,
         }
     }
 
