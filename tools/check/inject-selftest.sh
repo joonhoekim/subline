@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Checks `subline-check inject` against a libinput reader of its own, with no session involved:
 # the devices are made --isolated, which the udev rule (tools/check/install.sh) puts on a seat no
 # compositor runs on. Stops before injecting anything if a running subline opened them anyway.

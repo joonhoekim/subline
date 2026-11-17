@@ -5,7 +5,10 @@
 #   tools/check/install.sh remove   take it away
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-rule=/etc/udev/rules.d/72-subline-check.rules
+dir=/etc/udev/rules.d
+# Where /etc is not written by hand (NixOS), the rule lasts until the next boot.
+sudo test -w "$dir" || { dir=/run/udev/rules.d; sudo mkdir -p "$dir"; echo "$dir: until the next boot" >&2; }
+rule=$dir/72-subline-check.rules
 case "${1:-install}" in
 install)
     sudo install -m 644 "$here/72-subline-check.rules" "$rule"

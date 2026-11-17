@@ -95,8 +95,9 @@ impl Drm {
             fs::create_dir_all(dir.join("subline")).unwrap();
             dir
         });
-        if let Some(config) = config {
-            fs::write(dir.join("subline/config.toml"), config).unwrap();
+        // A first run offers the tour in a banner, over the middle of the panel.
+        if config.is_some() || !keep {
+            fs::write(dir.join("subline/config.toml"), format!("{}[tutorial]\noffer = false\n", config.unwrap_or("version = 1\n"))).unwrap();
         }
         // A run before leaves its sockets.
         for entry in fs::read_dir(&dir).unwrap().flatten() {
@@ -1017,10 +1018,17 @@ fn the_live_runner_drives_it() {
         // and units.
         // traces: recorded on the tablet's portrait panel, which no vkms mode is (replay.rs plays
         // them headless).
+        // perf: where no GPU draws for vkms (kmsro does on the tablet) the times are a software
+        // renderer's, and say nothing of the compositor.
+        let software = drm.log().lines().any(|l| l.contains("GL Renderer") && (l.contains("llvmpipe") || l.contains("softpipe")));
+        let skip = if software { "vt,journal,session,traces,idle-perf,perf" } else { "vt,journal,session,traces" };
+        if software {
+            note(setup, "live runner on vkms: idle-perf and perf skipped (a software renderer)");
+        }
         let status = drm
             .client(subline_check())
             .env("DBUS_SESSION_BUS_ADDRESS", &drm._bus.address)
-            .args(["live", "--intrusive", "--isolated", "--skip", "vt,journal,session,traces", "--out"])
+            .args(["live", "--intrusive", "--isolated", "--skip", skip, "--out"])
             .arg(&out)
             .stdout(Stdio::null())
             .status()

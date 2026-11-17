@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # The DRM check: a second subline on a virtual card (vkms) and a seat of its own, driven by the
 # suite in crates/compositor/tests/drm.rs through the real udev backend: KMS, page flips,
 # hotplug, libinput. The live session (seat0, the panel's card) is never touched.
@@ -8,6 +8,9 @@
 # with a primary and a cursor plane, an encoder and a connector. Virtual-1 stands for the
 # built-in panel (SUBLINE_BUILTIN_CONNECTOR), Virtual-2 and -3 for monitors, unplugged at start.
 # The connectors' status files are handed to the user, so the suite plugs them without sudo.
+# The rules go to /run/udev/rules.d (/etc is read-only on NixOS), with one made here that gives
+# the card, /dev/uinput and the isolated devices to the user while it runs: the user need not be
+# in the video and input groups.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/.." && pwd)
@@ -15,6 +18,8 @@ name=subline-check
 vk=/sys/kernel/config/vkms/$name
 state=${XDG_RUNTIME_DIR:-/tmp}/subline-drm-check.state
 rules=(72-subline-check.rules 73-subline-drm-check.rules)
+rules_dir=/run/udev/rules.d
+owner_rule=74-subline-drm-check-owner.rules
 connectors=3
 
 log() { echo "drm-check: $*" >&2; }
@@ -34,13 +39,21 @@ card_of() {
 setup() {
     : > "$state"
     lsmod | grep -q '^vkms ' && echo "vkms_loaded=1" >> "$state"
+    echo "uinput_owner=$(stat -c %u /dev/uinput 2>/dev/null || echo 0)" >> "$state"
+    sudo mkdir -p "$rules_dir"
     for r in "${rules[@]}"; do
-        if ! cmp -s "$here/check/$r" "/etc/udev/rules.d/$r"; then
-            [[ -e /etc/udev/rules.d/$r ]] && echo "rule_kept_$r=1" >> "$state"
-            sudo install -m 644 "$here/check/$r" "/etc/udev/rules.d/$r"
+        if [[ -e /etc/udev/rules.d/$r ]]; then
+            cmp -s "$here/check/$r" "/etc/udev/rules.d/$r" || { log "/etc/udev/rules.d/$r is not this tree's: remove it, or tools/check/install.sh"; exit 1; }
+        elif ! cmp -s "$here/check/$r" "$rules_dir/$r"; then
+            sudo install -m 644 "$here/check/$r" "$rules_dir/$r"
             echo "rule_installed_$r=1" >> "$state"
         fi
     done
+    printf '%s, OWNER="%s"\n' \
+        'KERNEL=="uinput", SUBSYSTEM=="misc"' "$(id -u)" \
+        'SUBSYSTEM=="input", ATTRS{name}=="subline-check isolated*"' "$(id -u)" \
+        "SUBSYSTEM==\"drm\", KERNEL==\"card*\", SUBSYSTEMS==\"faux|platform\", KERNELS==\"$name*\"" "$(id -u)" |
+        sudo tee "$rules_dir/$owner_rule" > /dev/null
     sudo udevadm control --reload
     sudo modprobe uinput
     sudo udevadm trigger --action=change --sysname-match=uinput
@@ -89,11 +102,16 @@ teardown() {
         sudo modprobe -r vkms || log "vkms stays loaded"
     fi
     for r in "${rules[@]}"; do
-        if [[ -e $state ]] && grep -q "^rule_installed_$r=1" "$state" && ! grep -q "^rule_kept_$r=1" "$state"; then
-            sudo rm -f "/etc/udev/rules.d/$r"
+        if [[ -e $state ]] && grep -q "^rule_installed_$r=1" "$state"; then
+            sudo rm -f "$rules_dir/$r"
         fi
     done
+    sudo rm -f "$rules_dir/$owner_rule"
     sudo udevadm control --reload
+    sudo udevadm trigger --action=change --sysname-match=uinput
+    sudo udevadm settle
+    # udev puts back the group and mode its rules name, not an owner none of them names.
+    [[ -e $state ]] && sudo chown "$(sed -n 's/^uinput_owner=//p' "$state")" /dev/uinput
     rm -f "$state"
 }
 
