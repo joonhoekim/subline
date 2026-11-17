@@ -26,16 +26,34 @@ struct Text {
 impl Default for Text {
     fn default() -> Self {
         let mut fonts = FontSystem::new();
-        monospace(fonts.db_mut());
+        families(fonts.db_mut(), system_family);
         Self { fonts, cache: SwashCache::new(), mono: false }
     }
 }
 
-/// cosmic-text asks for one monospaced family by name; where that one is missing, the first
-/// monospaced family there is, or text falls back to a proportional one.
-fn monospace(db: &mut cosmic_text::fontdb::Database) {
+/// The family fontconfig gives for `alias`: its rules (bindings, priorities, conditions) are more
+/// than the font database reads of them.
+fn system_family(alias: &str) -> Option<String> {
+    let out = std::process::Command::new("fc-match").args(["-f", "%{family[0]}", alias]).stdin(std::process::Stdio::null()).output().ok()?;
+    let name = String::from_utf8(out.stdout).ok()?.trim().to_owned();
+    (out.status.success() && !name.is_empty()).then_some(name)
+}
+
+/// Text is in the system's sans-serif and monospace (`system` answers for each), where the
+/// database has them. cosmic-text otherwise asks for families of its own by name; where its
+/// monospaced one is missing, the first monospaced family there is, or text falls back to a
+/// proportional one.
+fn families(db: &mut cosmic_text::fontdb::Database, system: impl Fn(&str) -> Option<String>) {
+    let have = |db: &cosmic_text::fontdb::Database, name: &str| db.faces().any(|f| f.families.iter().any(|(n, _)| n == name));
+    if let Some(name) = system("sans-serif").filter(|n| have(db, n)) {
+        db.set_sans_serif_family(name);
+    }
+    if let Some(name) = system("monospace").filter(|n| have(db, n)) {
+        db.set_monospace_family(name);
+        return;
+    }
     let wanted = db.family_name(&cosmic_text::fontdb::Family::Monospace).to_owned();
-    if db.faces().any(|f| f.families.iter().any(|(n, _)| *n == wanted)) {
+    if have(db, &wanted) {
         return;
     }
     let found = db.faces().filter(|f| f.monospaced && !f.post_script_name.contains("Emoji")).filter_map(|f| f.families.first().map(|(n, _)| n.clone())).min();
@@ -706,6 +724,19 @@ mod tests {
         let pad = haloed.pad;
         assert!(pad > 0 && haloed.pixels == (pixels.0 + 2 * pad, pixels.1 + 2 * pad));
         assert!(paint.haloed("Mm", 13.0, [255; 4], 1.0, LINE, [0; 4]).pad == 0, "no halo without alpha");
+    }
+
+    #[test]
+    fn text_is_in_the_systems_families_where_they_are_installed() {
+        use cosmic_text::fontdb::Family;
+        let mut db = FontSystem::new().into_locale_and_db().1;
+        let (sans, mono) = (db.family_name(&Family::SansSerif).to_owned(), db.family_name(&Family::Monospace).to_owned());
+        let Some(other) = db.faces().filter_map(|f| f.families.first().map(|(n, _)| n.clone())).find(|n| *n != sans && *n != mono) else { return };
+        families(&mut db, |alias| Some(if alias == "monospace" { other.clone() } else { "none such".into() }));
+        assert_eq!(db.family_name(&Family::Monospace), other);
+        assert_eq!(db.family_name(&Family::SansSerif), sans, "one not installed is not taken");
+        families(&mut db, |alias| (alias == "sans-serif").then(|| other.clone()));
+        assert_eq!(db.family_name(&Family::SansSerif), other);
     }
 
     #[test]
