@@ -484,6 +484,13 @@ impl Paint {
         true
     }
 
+    /// The system's families changed: they are asked for again, and what was drawn is let go.
+    pub fn fonts_changed(&mut self) {
+        self.text = Text { mono: self.text.mono, ..Text::default() };
+        self.labels.clear();
+        self.sizes.clear();
+    }
+
     /// Every text drawn and measured from now on is monospaced, or not; what was is let go.
     /// Whether it changed.
     pub fn set_mono(&mut self, mono: bool) -> bool {

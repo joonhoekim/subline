@@ -21,6 +21,7 @@ mod glass;
 mod feedback;
 mod field;
 mod focus;
+mod fonts;
 mod found;
 mod frame;
 mod gpu;

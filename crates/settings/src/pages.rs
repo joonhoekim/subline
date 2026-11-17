@@ -388,6 +388,7 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-look-words"),
         groups: &[
             Group { title: || tr!("display-look"), keys: &["appearance.look", "appearance.dark", "appearance.accent", "appearance.accent_color", "appearance.sync_apps", "dock.backdrop"] },
+            Group { title: || tr!("display-fonts"), keys: &["appearance.fonts.sans", "appearance.fonts.serif", "appearance.fonts.mono"] },
             Group { title: || tr!("display-background"), keys: &["background.fit", "home.scrim", "home.label_shadow"] },
             Group { title: || tr!("display-focus"), keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.border_width", "focus.border_radius", "focus.dim", "focus.dim_strength", "focus.away"] },
         ],

@@ -8,7 +8,7 @@
 
 - 셸의 글자(`crates/compositor/src/text.rs`)는 cosmic-text가 그린다. 본문과 고정폭은 fontconfig가 `sans-serif`·`monospace`에 주는 가족이다(`fc-match`, 아래 순서의 1, 2026-11-17에 지었다). 그 가족이 글꼴 DB에 없거나 `fc-match`가 없으면 전처럼 cosmic-text의 기본(`Open Sans`, `Noto Sans Mono`), 고정폭은 그것도 없으면 처음 찾은 고정폭 글꼴이다.
 - 설정 앱(`crates/settings`)은 GTK의 글꼴 이름 뒤에 fontconfig의 `sans-serif`를 붙인다.
-- 전역 글꼴을 고르는 곳은 없다. 모양 묶음의 `font`는 셸 글꼴과 고정폭 가운데 고를 뿐이다.
+- 전역 글꼴은 `appearance.fonts.*`로 고른다(2026-11-17, 아래 순서의 2·3). 모양 묶음의 `font`는 셸 글꼴과 고정폭 가운데 고를 뿐이다.
 
 2026-11-17 이 기기(NixOS)에서 잰 것: fontconfig가 `monospace`에 주는 글꼴(`fc-match monospace`)은 D2Coding인데, fontdb가 fontconfig 설정에서 읽은 것은 FreeMono였고 cosmic-text는 Noto Sans Mono였다. fontdb는 별칭의 `prefer`를 읽지만 fontconfig의 규칙(우선순위, `binding`, 조건)을 다 풀지는 않는다. 그래서 "시스템의 기본 글꼴"을 알려면 fontconfig에 물어야 한다.
 
@@ -41,6 +41,8 @@
 - 터미널에 글꼴을 밀어 넣기: 터미널의 `font`는 터미널의 설정이고, 비워 두면 시스템을 따를 뿐이다.
 
 ## 순서
+
+셋 다 지었다(2026-11-17). 설정 앱의 목록은 권고대로 Pango에서 얻고, 고르면 곧 적용된다. gsettings 쪽은 짓지 않았다([주인이 모아 볼 것](../owner-review.md) 77).
 
 1. `text.rs`가 fontconfig의 `monospace`·`sans-serif`를 따른다(설정은 아직 없이, 보이는 것이 fontconfig와 맞는지 스크린샷으로).
 2. `appearance.fonts.*`와 fontconfig 파일 쓰기, 그 시험(쓴 뒤 `fc-match`의 답).

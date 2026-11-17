@@ -219,6 +219,36 @@ struct Named {
     key: &'static str,
     names: fn() -> Vec<String>,
     label: fn(&str) -> String,
+    /// Each name is a font family, shown in itself.
+    faces: bool,
+}
+
+/// The font families installed after the system's own choice (empty), only the fixed-width ones
+/// when `mono`. Pango's generic names are fontconfig's roles themselves, not families to put in one.
+fn families(mono: bool) -> Vec<String> {
+    let mut names: Vec<String> = gtk::Label::new(None)
+        .pango_context()
+        .list_families()
+        .iter()
+        .filter(|f| !mono || f.is_monospace())
+        .map(|f| f.name().to_string())
+        .filter(|n| !["Sans", "Serif", "Monospace", "System-ui"].contains(&n.as_str()))
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup();
+    std::iter::once(String::new()).chain(names).collect()
+}
+
+fn fonts() -> Vec<String> {
+    families(false)
+}
+
+fn mono_fonts() -> Vec<String> {
+    families(true)
+}
+
+fn font_label(name: &str) -> String {
+    if name.is_empty() { tr!("choice-font-system") } else { name.to_owned() }
 }
 
 /// The key sound packs there are: the built-in ones, then the folders in osk-sounds.
@@ -245,13 +275,16 @@ fn skin_label(name: &str) -> String {
     if name.is_empty() { tr!("choice-skin-look") } else { tr!("choice-skin-user", name = name) }
 }
 
-const NAMED: [Named; 6] = [
-    Named { key: "lock.style", names: lock_styles, label: lock_style_label },
-    Named { key: "keyboard.osk_layout", names: osk_layouts, label: osk_layout_label },
-    Named { key: "appearance.look", names: looks, label: look_label },
-    Named { key: "launch.terminal", names: terminals, label: terminal_label },
-    Named { key: "keyboard.sound_pack", names: sound_packs, label: sound_pack_label },
-    Named { key: "keyboard.skin", names: skins, label: skin_label },
+const NAMED: [Named; 9] = [
+    Named { key: "lock.style", names: lock_styles, label: lock_style_label, faces: false },
+    Named { key: "keyboard.osk_layout", names: osk_layouts, label: osk_layout_label, faces: false },
+    Named { key: "appearance.look", names: looks, label: look_label, faces: false },
+    Named { key: "launch.terminal", names: terminals, label: terminal_label, faces: false },
+    Named { key: "keyboard.sound_pack", names: sound_packs, label: sound_pack_label, faces: false },
+    Named { key: "keyboard.skin", names: skins, label: skin_label, faces: false },
+    Named { key: "appearance.fonts.sans", names: fonts, label: font_label, faces: true },
+    Named { key: "appearance.fonts.serif", names: fonts, label: font_label, faces: true },
+    Named { key: "appearance.fonts.mono", names: mono_fonts, label: font_label, faces: true },
 ];
 
 fn named(key: &str) -> Option<&'static Named> {
@@ -461,6 +494,24 @@ impl Control {
                 let labels: Vec<String> = names.iter().map(|n| (named.label)(n)).collect();
                 let list = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
                 let drop = gtk::DropDown::new(Some(list.clone()), None::<gtk::Expression>);
+                if named.faces {
+                    drop.set_expression(Some(gtk::PropertyExpression::new(gtk::StringObject::static_type(), None::<gtk::Expression>, "string")));
+                    drop.set_enable_search(true);
+                    let factory = gtk::SignalListItemFactory::new();
+                    factory.connect_setup(|_, item| {
+                        let label = gtk::Label::builder().xalign(0.0).build();
+                        item.downcast_ref::<gtk::ListItem>().unwrap().set_child(Some(&label));
+                    });
+                    factory.connect_bind(|_, item| {
+                        let item = item.downcast_ref::<gtk::ListItem>().unwrap();
+                        let (Some(label), Some(name)) = (item.child().and_downcast::<gtk::Label>(), item.item().and_downcast::<gtk::StringObject>()) else { return };
+                        let attrs = gtk::pango::AttrList::new();
+                        attrs.insert(gtk::pango::AttrString::new_family(&name.string()));
+                        label.set_attributes(Some(&attrs));
+                        label.set_text(&name.string());
+                    });
+                    drop.set_factory(Some(&factory));
+                }
                 Control::Named { named, drop, names: names.into(), list }
             }
             Kind::Text => {

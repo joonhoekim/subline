@@ -116,7 +116,7 @@ graph TB
   subgraph outside["바깥"]
     ipcrs["ipc/<br/>mod: 소켓·백프레셔·이벤트<br/>requests: 요청마다 할 일·분류 kind<br/>shell_state: 상태 답"]
     providers["providers/<br/>mod·control·sampler·bluez·trends·media·calendar·logind·light<br/>tray/: watcher·menu(dbusmenu)"]
-    misc["accent.rs·access.rs·session_env.rs·xwayland.rs<br/>screencast.rs 화면 녹화(wf-recorder)<br/>subline-desktop: .desktop·picture·terminal"]
+    misc["accent.rs·access.rs·fonts.rs·session_env.rs·xwayland.rs<br/>screencast.rs 화면 녹화(wf-recorder)<br/>subline-desktop: .desktop·picture·terminal"]
     portal["portal/<br/>mod: 스레드·채널·Request·Session<br/>wallpaper·settings·inhibit·shortcuts"]
   end
   main --> backend

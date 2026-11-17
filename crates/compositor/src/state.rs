@@ -112,6 +112,7 @@ pub struct Subline {
     pub brightness: crate::brightness::AutoBrightness,
     /// Text size, cursor size and reduced motion.
     pub access: crate::access::Access,
+    pub fonts: crate::fonts::Fonts,
     /// What the shell shows of the system.
     pub providers: crate::providers::Providers,
     pub paint: crate::text::Paint,
@@ -250,6 +251,7 @@ impl Subline {
             color: Default::default(),
             brightness: Default::default(),
             access: Default::default(),
+            fonts: Default::default(),
             providers: Default::default(),
             paint: Default::default(),
             home: Default::default(),
