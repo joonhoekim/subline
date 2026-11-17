@@ -27,7 +27,7 @@ use subline_gesture::Recognizer;
 
 use crate::{
     bsp::Rect,
-    geom::{ToSmithay, inside},
+    geom::ToSmithay,
     gesture::{Drag, Swipe},
     ipc::IpcServer,
 };
@@ -143,6 +143,8 @@ pub struct Subline {
     /// Fingers held by layer surfaces.
     pub layer_touches: Vec<u32>,
     pub launch: Option<crate::launch::Launch>,
+    /// The tiles kept for windows to come, and their cards.
+    pub comings: Vec<crate::launch::Coming>,
     /// Where launched commands that failed are told from their threads.
     pub launch_exits: Option<smithay::reexports::calloop::channel::Sender<crate::launch::Exit>>,
     pub notes: crate::notify::Notes,
@@ -272,6 +274,7 @@ impl Subline {
             layer_focus: None,
             layer_touches: Vec::new(),
             launch: None,
+            comings: Vec::new(),
             launch_exits: None,
             notes: Default::default(),
             attention: Vec::new(),
@@ -372,11 +375,6 @@ impl Subline {
         Insets { top: self.strip_reserve() + layers.top, bottom: layers.bottom.max(self.osk_room_of(output)), ..layers }
     }
 
-    /// The display at hand's view less its insets: where windows go.
-    pub fn work_area(&self) -> Option<Rectangle<i32, Logical>> {
-        Some(inside(self.insets(), self.viewport()?))
-    }
-
     /// Logical pixels for `mm` on the display at hand.
     pub fn mm(&self, mm: f64) -> f64 {
         let Some(output) = self.current_output().or(self.main_output()) else { return 0.0 };
@@ -414,8 +412,9 @@ impl Subline {
         });
     }
 
+    /// Whether the grid at hand has a tile, with its window or waiting for it.
     pub fn has_windows(&self) -> bool {
-        self.layout().windows().next().is_some()
+        self.layout().tiles().next().is_some()
     }
 
     /// A turn counts from its request, before the frame that starts it.
@@ -589,7 +588,8 @@ impl Subline {
             self.recognizer_follow(here, view, covered);
         }
         let area = insets.area(view.size.w, view.size.h);
-        let mut placements: Vec<_> = self.layout_mut().arrange(view.size.w, view.size.h, area).into_iter().map(|(w, p)| (w.clone(), p)).collect();
+        let tiles: Vec<_> = self.layout_mut().arrange(view.size.w, view.size.h, area).into_iter().map(|(t, p)| (t.clone(), p)).collect();
+        let mut placements: Vec<_> = tiles.iter().filter_map(|(t, p)| Some((t.window()?.clone(), *p))).collect();
         self.desk_mut().fullscreen_laid = ribbon;
         let keys = self.current_output().cloned().map_or(0, |o| self.osk_room_of(&o));
         for (_, p) in placements.iter_mut().filter(|(w, _)| ribbon && self.fullscreen.contains(w)) {
@@ -619,6 +619,8 @@ impl Subline {
 
         let dialogs = self.dialog_placements(&placements, view, insets, slide);
         self.desk_mut().cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + offset))).collect();
+        let carded = tiles.iter().filter(|(t, _)| self.launch_has_card(t.id())).map(|(t, p)| (t.id(), Rectangle::new(view.loc + offset + Point::from((p.x, p.y)), (p.width, p.height).into()))).collect();
+        self.desk_mut().comings = carded;
         let (rows, columns) = self.layout().grid();
         let (ar, ac) = self.layout().cell_of(cell);
         self.desk_mut().grid_cells = (0..rows * columns)
@@ -845,12 +847,21 @@ pub fn to_loop<T: 'static>(handle: &LoopHandle<'static, State>, mut f: impl FnMu
     tx
 }
 
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
 pub fn window_id(window: &Window) -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    window
-        .user_data()
-        .get_or_insert_threadsafe(|| WindowId(NEXT.fetch_add(1, Ordering::Relaxed)))
-        .0
+    window.user_data().get_or_insert_threadsafe(|| WindowId(NEXT_ID.fetch_add(1, Ordering::Relaxed))).0
+}
+
+/// An id for a tile with no window yet; the window that comes into it takes it
+/// (`window_id_take`).
+pub fn tile_id() -> u64 {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+/// `window` is known by `id` from now on, if it has not been asked its id before.
+pub fn window_id_take(window: &Window, id: u64) -> bool {
+    window.user_data().get_or_insert_threadsafe(|| WindowId(id)).0 == id
 }
 
 /// The app id the window's client gave, if it gave one.

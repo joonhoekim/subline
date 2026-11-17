@@ -32,6 +32,7 @@ impl XdgActivationHandler for Subline {
     /// Otherwise the window asks for attention, unless `attention.raise` lets it come anyway.
     fn request_activation(&mut self, token: XdgActivationToken, data: XdgActivationTokenData, surface: WlSurface) {
         self.protocols.activation.remove_token(&token);
+        let given = token.to_string();
         let Some(window) = self.window_for_surface(&surface) else { return };
         let target = match crate::state::parent_of(&window).and_then(|p| self.window_for_surface(&p)) {
             Some(parent) => parent,
@@ -42,7 +43,7 @@ impl XdgActivationHandler for Subline {
             self.attention_ask(target);
             return;
         }
-        self.launch_raised();
+        self.launch_raised(&given);
         self.go_to_window(&target);
     }
 }

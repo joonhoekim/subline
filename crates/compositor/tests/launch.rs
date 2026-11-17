@@ -1,0 +1,72 @@
+//! An app opened by its icon has a tile at once, where its window will be: the other tiles stay
+//! at hand, the tile moves and closes as one with a window, and the window that comes takes it.
+
+mod common;
+
+use common::{Compositor, wait_for};
+use subline_ipc::{Action, Column, Request, Response, View};
+
+fn icon(c: &Compositor, id: &str) -> (f64, f64) {
+    let r = wait_for(id, || match c.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps.into_iter().find(|a| a.id == id).map(|a| a.rect),
+        _ => None,
+    });
+    c.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0))
+}
+
+fn columns(c: &Compositor) -> Vec<Column> {
+    let state = c.state();
+    state.workspaces[state.active_workspace].columns.clone()
+}
+
+fn apps(c: &Compositor) -> Vec<(Option<String>, bool)> {
+    columns(c).into_iter().map(|col| (col.window.app_id, col.coming)).collect()
+}
+
+#[test]
+fn an_app_opened_from_home_has_its_tile_at_once_and_its_window_comes_into_it() {
+    let c = Compositor::start("1520x952");
+    let _a = c.open("test.a", 0xff336699);
+    c.wait_still();
+    c.action(Action::Home);
+    wait_for("home", || (c.state().view == View::Home).then_some(()));
+
+    c.tap(icon(&c, "app-00"));
+    wait_for("the tile, on the ribbon", || (c.state().view == View::Ribbon && apps(&c) == [(Some("test.a".into()), false), (Some("app-00".into()), true)]).then_some(()));
+    let tile = columns(&c)[1].clone();
+    assert_eq!(tile.window.title.as_deref(), Some("App 00"));
+    let state = c.state();
+    assert_eq!((state.workspaces[state.active_workspace].active_column, state.focused_window), (1, None), "the tile has the focus, and no window the keyboard");
+    c.wait_still();
+    let shot = c.screenshot();
+    let [x, _, w, _] = tile.tile.unwrap();
+    let (card, beside) = (shot.pixel(((x + w / 4) as usize, 476)), shot.pixel(((x - w / 2) as usize, 476)));
+    assert_eq!(beside, [0x33, 0x66, 0x99], "the window beside it shows");
+    assert_ne!(card, beside, "the tile shows its card");
+
+    // The window beside it is at hand while the app loads, and the tile moves as a window does.
+    c.action(Action::FocusColumnLeft);
+    wait_for("the window beside it", || (c.focused_app().as_deref() == Some("test.a")).then_some(()));
+    c.action(Action::FocusColumnRight);
+    c.action(Action::MoveColumnLeft);
+    wait_for("the tile moved", || (apps(&c) == [(Some("app-00".into()), true), (Some("test.a".into()), false)]).then_some(()));
+
+    let _b = c.open("test.b", 0xff993366);
+    wait_for("the window in the tile", || (apps(&c) == [(Some("test.b".into()), false), (Some("test.a".into()), false)]).then_some(()));
+    assert_eq!(columns(&c)[0].window.id, tile.window.id, "the window is known by the tile's id");
+    assert_eq!(c.focused_app().as_deref(), Some("test.b"));
+}
+
+#[test]
+fn a_tile_closed_before_its_window_came_goes_and_a_window_after_is_a_window_of_its_own() {
+    let c = Compositor::start("1520x952");
+    wait_for("home", || (c.state().view == View::Home).then_some(()));
+    c.tap(icon(&c, "app-00"));
+    wait_for("the tile", || (c.state().view == View::Ribbon && apps(&c) == [(Some("app-00".into()), true)]).then_some(()));
+
+    c.action(Action::CloseWindow);
+    wait_for("home again", || (c.state().view == View::Home && apps(&c).is_empty()).then_some(()));
+
+    let _b = c.open("test.b", 0xff993366);
+    wait_for("a window of its own", || (apps(&c) == [(Some("test.b".into()), false)]).then_some(()));
+}

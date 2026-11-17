@@ -31,6 +31,13 @@ impl XdgShellHandler for Subline {
         let window = Window::new_wayland_window(surface);
         // Before the renderer's own hook, which lets go of the surface's picture.
         add_destruction_hook::<Self, _>(window.toplevel().unwrap().wl_surface(), |sub, surface| sub.window_surface_gone(surface));
+        let pid = smithay::reexports::wayland_server::Resource::client(window.toplevel().unwrap().wl_surface()).and_then(|c| c.get_credentials(&self.display_handle).ok()).map(|c| c.pid as u32);
+        if self.session.awaiting() == 0
+            && let Some(id) = self.coming_for(pid)
+            && self.coming_fill(id, &window)
+        {
+            return;
+        }
         self.launch_window_added(window_id(&window), first);
         if !self.launch_has_card(window_id(&window)) && self.session.awaiting() == 0 {
             self.window_fades.appear(&window);

@@ -346,6 +346,9 @@ fn apps_opened_come_first_in_a_row_of_their_own() {
     type_keys(&compositor, &[44, 44]);
     wait_for("the search", || (targets().len() == 2).then_some(()));
     open("test.zz2");
+    // The app has its tile on the ribbon at once; the row is home's.
+    wait_for("its tile", || (compositor.state().view == View::Ribbon).then_some(()));
+    compositor.action(Action::Home);
     let frequent = || targets().into_iter().filter(|a| a.frequent).map(|a| a.id).collect::<Vec<_>>();
     wait_for("a frequent row", || (frequent() == ["test.zz2"]).then_some(()));
 

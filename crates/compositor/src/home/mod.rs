@@ -1180,7 +1180,7 @@ impl Subline {
         } else {
             exec.to_owned()
         };
-        let card = from.map(|from| crate::launch::Card::new(app.icon.clone(), app.name.clone(), from));
+        let card = from.map(|from| crate::launch::Card { app: app.id.clone(), icon: app.icon.clone(), name: app.name.clone(), from });
         self.launch(&command, card);
     }
 

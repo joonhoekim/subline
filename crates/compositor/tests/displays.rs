@@ -342,8 +342,8 @@ fn each_display_starts_with_a_grid_of_its_own() {
 #[test]
 fn a_grid_called_is_made_on_the_display_with_the_keyboard() {
     let compositor = Compositor::start("1520x952,1280x720");
-    compositor.pointer_by(2000.0, 300.0);
-    compositor.click();
+    // By key: a click on the monitor's home opens the app under it, whose tile keeps the grid.
+    compositor.action(Action::FocusDisplayRight);
     compositor.send(Request::Grid(5));
     assert_eq!(displays(&compositor), (vec![0, 4], 1));
     assert_eq!(owners(&compositor), [(1, "headless"), (5, "headless-2")], "the monitor's empty grid 2 went once left");

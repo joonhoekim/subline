@@ -641,7 +641,7 @@ impl Subline {
                 Strip => elements.extend(self.strip_elements(here, renderer, scale)),
                 Panel => elements.extend(self.panel_elements(here, renderer, scale)),
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
-                Launch if keyboard => elements.extend(self.launch_elements(here, renderer, scale)),
+                Launch => elements.extend(self.coming_elements(here, renderer, scale)),
                 MoveMap => {
                     elements.extend(self.parts(here, |p| {
                         let Desk { moves, motion, .. } = &*p.desk;

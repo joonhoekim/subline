@@ -18,8 +18,15 @@ impl Subline {
                             .iter()
                             .enumerate()
                             .filter_map(|(i, t)| {
-                                let w = t.window()?;
-                                Some(subline_ipc::Column { window: ipc_window(w), tile: tiles.get(i).map(|t| [t.x, t.y, t.w, t.h]), fullscreen: self.is_fullscreen(w) })
+                                let tile = tiles.get(i).map(|t| [t.x, t.y, t.w, t.h]);
+                                Some(match t {
+                                    crate::tile::Tile::Window(w) => subline_ipc::Column { window: ipc_window(w), tile, fullscreen: self.is_fullscreen(w), coming: false },
+                                    crate::tile::Tile::Coming(id) => {
+                                        let card = &self.coming(*id)?.card;
+                                        let window = subline_ipc::Window { id: *id, app_id: Some(card.app.trim_end_matches(".desktop").to_owned()), title: Some(card.name.clone()) };
+                                        subline_ipc::Column { window, tile, fullscreen: false, coming: true }
+                                    }
+                                })
                             })
                             .collect(),
                         active_column: ws.active_tile(),

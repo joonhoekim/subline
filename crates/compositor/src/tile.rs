@@ -12,12 +12,24 @@ use crate::layout::{self, Landing, Placement};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tile {
     Window(Window),
+    /// The place of the window a launched app has yet to open (`launch.rs`), by the id that
+    /// window takes when it comes.
+    Coming(u64),
 }
 
 impl Tile {
     pub fn window(&self) -> Option<&Window> {
         match self {
             Tile::Window(window) => Some(window),
+            Tile::Coming(_) => None,
+        }
+    }
+
+    /// The tile's id, which stays as a window comes into it.
+    pub fn id(&self) -> u64 {
+        match self {
+            Tile::Window(window) => crate::state::window_id(window),
+            Tile::Coming(id) => *id,
         }
     }
 }
@@ -55,6 +67,29 @@ impl DerefMut for Layout {
 }
 
 impl Layout {
+    pub fn tiles(&self) -> impl Iterator<Item = &Tile> {
+        self.0.windows()
+    }
+
+    /// The focused tile, window or not.
+    pub fn active_tile(&self) -> Option<&Tile> {
+        self.0.active_window()
+    }
+
+    /// A place for a window to come, where a new window would go.
+    pub fn add_coming(&mut self, id: u64) {
+        self.0.add_window(Tile::Coming(id));
+    }
+
+    /// `window` came: it takes the place kept for it.
+    pub fn fill(&mut self, id: u64, window: Window) -> bool {
+        self.0.replace_window(&Tile::Coming(id), Tile::Window(window))
+    }
+
+    pub fn remove_coming(&mut self, id: u64) -> bool {
+        self.0.remove_window(&Tile::Coming(id))
+    }
+
     pub fn windows(&self) -> impl Iterator<Item = &Window> {
         self.0.windows().filter_map(Tile::window)
     }
@@ -92,8 +127,8 @@ impl Layout {
         self.0.drop_rect(window.map(Tile::from).as_ref(), &landing(drop))
     }
 
-    /// Where each window is, in the model's order.
-    pub fn arrange(&mut self, view_width: i32, view_height: i32, area: layout::bsp::Rect) -> Vec<(&Window, Placement)> {
-        self.0.arrange(view_width, view_height, area).into_iter().filter_map(|(tile, placement)| Some((tile.window()?, placement))).collect()
+    /// Where each tile is, in the model's order.
+    pub fn arrange(&mut self, view_width: i32, view_height: i32, area: layout::bsp::Rect) -> Vec<(&Tile, Placement)> {
+        self.0.arrange(view_width, view_height, area)
     }
 }

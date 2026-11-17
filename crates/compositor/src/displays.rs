@@ -80,6 +80,8 @@ pub struct Desk {
     pub last_rest: Option<Rest>,
     /// Each window's cell as laid out in the space, what the overview spreads apart.
     pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
+    /// The tiles that have a card (`launch.rs`), by id, as laid out in the space.
+    pub comings: Vec<(u64, Rectangle<i32, Logical>)>,
     /// Every cell as laid out in the space, empty or not.
     pub grid_cells: Vec<Rectangle<i32, Logical>>,
     pub highlight: crate::focus::Highlight,
@@ -103,6 +105,7 @@ impl Default for Desk {
             motion: Default::default(),
             last_rest: None,
             cells: Vec::new(),
+            comings: Vec::new(),
             grid_cells: Vec::new(),
             highlight: Default::default(),
             tiles: Default::default(),
@@ -595,7 +598,7 @@ impl Subline {
     pub fn grids_prune(&mut self) {
         for grid in 0..self.grids.len() {
             let unused = self.grid_exists(grid)
-                && self.grids.get(grid).windows().next().is_none()
+                && self.grids.get(grid).tiles().next().is_none()
                 && self.display_of_grid(grid).is_none()
                 && !self.session_awaits(grid);
             if unused {

@@ -341,6 +341,8 @@ impl Subline {
             Action::CloseWindow => {
                 if let Some(window) = self.pip.keys.as_ref().or(self.layout().active_window()) {
                     window.toplevel().unwrap().send_close();
+                } else if let Some(crate::tile::Tile::Coming(id)) = self.layout().active_tile().cloned() {
+                    self.coming_remove(id);
                 }
                 false
             }

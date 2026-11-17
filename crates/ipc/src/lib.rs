@@ -1407,6 +1407,10 @@ pub struct Column {
     /// It covers its display while its cell shows in the ribbon.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fullscreen: bool,
+    /// The tile is kept for a window its app has yet to open: `window` is the app, by the id
+    /// that window will have.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub coming: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

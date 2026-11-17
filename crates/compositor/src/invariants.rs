@@ -56,11 +56,11 @@ impl Subline {
             if let Err(err) = layout.check() {
                 broken.push(format!("grid {g}: {err}"));
             }
-            let held = layout.windows().count();
+            let held = layout.tiles().count();
             windows.extend(layout.windows());
             if !self.grid_exists(g) {
                 if held > 0 {
-                    broken.push(format!("grid {g} has {held} windows and no display"));
+                    broken.push(format!("grid {g} has {held} tiles and no display"));
                 }
                 continue;
             }

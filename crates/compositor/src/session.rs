@@ -150,7 +150,8 @@ impl Subline {
     }
 
     pub fn session_changed(&mut self) {
-        if !self.session.enabled || self.session.ending {
+        // A tile waiting for its window is no part of what is saved: the save follows it.
+        if !self.session.enabled || self.session.ending || self.comings_wait() {
             return;
         }
         let shown = (0..self.displays.list.len()).map(|i| (crate::displays::display_key(&self.displays.list[i].output), self.grid_of_display(i)));
