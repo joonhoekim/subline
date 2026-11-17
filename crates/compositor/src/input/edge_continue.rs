@@ -66,7 +66,7 @@ const SETTLE_US: u64 = 170_000;
 const SETTLE_SCROLLS: [f64; 3] = [1.0 / 64.0, -2.0 / 64.0, 1.0 / 64.0];
 const SETTLE_STEP_US: u64 = 8_000;
 const SETTLE_STOP_US: u64 = 220_000;
-/// A line of text, for the speeds the settings tell in lines a second [logical px].
+/// A line of text, for the speed the settings tell in lines a second [logical px].
 const LINE: f64 = 20.0;
 const LOG_EVENTS: usize = 60_000;
 const LOG_TRIALS: usize = 50;
@@ -249,7 +249,7 @@ impl Log {
         let mm = |v: f64| (v * 100.0).round() / 100.0;
         let places = |f: [(f64, f64); 2]| serde_json::json!([[mm(f[0].0), mm(f[0].1)], [mm(f[1].0), mm(f[1].1)]]);
         match note {
-            Note::Rest { at, since, fingers, vertical, to_edge, pace, verdict } => {
+            Note::Rest { at, since, fingers, vertical, to_edge, verdict } => {
                 let (told, speed) = match verdict {
                     Verdict::Goes { speed } => ("goes", Some(speed)),
                     Verdict::NoScroll => ("no-scroll", None),
@@ -259,11 +259,11 @@ impl Log {
                     if self.trials.len() == LOG_TRIALS {
                         self.trials.pop_front();
                     }
-                    self.trials.push_back(PadTrial { at_ms: at / 1000, to_edge_mm: to_edge.unwrap_or_default(), pace, speed, ran_ms: 0, sent_px: 0.0, end: None, moved_mm: 0.0, stop_after_ms: None, late_px: 0.0 });
+                    self.trials.push_back(PadTrial { at_ms: at / 1000, to_edge_mm: to_edge.unwrap_or_default(), speed, ran_ms: 0, sent_px: 0.0, end: None, moved_mm: 0.0, stop_after_ms: None, late_px: 0.0 });
                 }
                 let event = serde_json::json!({
                     "rested_ms": at.saturating_sub(since) / 1000, "fingers": places(fingers), "axis": if vertical { "y" } else { "x" },
-                    "to_edge_mm": to_edge.map(mm), "pace": pace, "verdict": told, "speed": speed,
+                    "to_edge_mm": to_edge.map(mm), "verdict": told, "speed": speed,
                 });
                 self.push(at, "rest", event);
             }
@@ -323,9 +323,7 @@ impl EdgeContinues {
 fn config(s: &subline_config::Settings) -> Option<ContinueConfig> {
     s.flag("touchpad.edge_continue").then(|| ContinueConfig {
         edge_mm: s.number("touchpad.edge_continue_zone_mm"),
-        slowest: s.number("touchpad.edge_continue_slowest") * LINE,
-        fastest: s.number("touchpad.edge_continue_fastest") * LINE,
-        follow: s.number("touchpad.edge_continue_follow"),
+        speed: s.number("touchpad.edge_continue_lines_s") * LINE,
         delay_us: (s.number("touchpad.edge_continue_wait_ms") * 1000.0) as u64,
         leave_mm: s.number("touchpad.edge_continue_hold_mm"),
     })
@@ -598,7 +596,7 @@ impl Subline {
                 let now = Duration::from(self.frames.clock.now()).as_micros() as u64;
                 let pads: Vec<_> = this.pads.iter().map(|p| serde_json::json!({ "pad": p.id, "name": p.device.as_ref().map(|d| d.name().to_string()), "size_mm": p.slots.as_ref().map(Slots::size), "read": p.source.is_some() })).collect();
                 let c = config(&self.settings);
-                let told = c.map(|c| serde_json::json!({ "zone_mm": c.edge_mm, "slowest": c.slowest, "fastest": c.fastest, "follow": c.follow, "wait_ms": c.delay_us / 1000, "hold_mm": c.leave_mm }));
+                let told = c.map(|c| serde_json::json!({ "zone_mm": c.edge_mm, "speed": c.speed, "wait_ms": c.delay_us / 1000, "hold_mm": c.leave_mm }));
                 log.push(now, "on", serde_json::json!({ "pads": pads, "config": told, "scroll_factor": super::scroll_factor(&self.settings, AxisSource::Finger) }));
                 this.log = Some(log);
             }

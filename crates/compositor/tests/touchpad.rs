@@ -90,8 +90,8 @@ fn two_finger_pinches_and_holds_go_to_the_app() {
 
 /// The Type Cover's touchpad [mm].
 const PAD: [f64; 2] = [96.2, 52.4];
-/// One speed, 400 px/s, so that how fast the test's own steps came does not tell.
-const ON: &str = "version = 1\n[touchpad]\nedge_continue = true\nedge_continue_wait_ms = 100\nedge_continue_slowest = 20\nedge_continue_fastest = 20\n";
+/// 400 px/s, so that the scroll going on is soon far more than the fingers' own.
+const ON: &str = "version = 1\n[touchpad]\nedge_continue = true\nedge_continue_wait_ms = 100\nedge_continue_lines_s = 20\n";
 
 fn fingers(compositor: &Compositor, at: &[[f64; 2]]) {
     compositor.send(Request::PadContacts { size: PAD, at: at.to_vec() });

@@ -226,9 +226,7 @@ pub static PAGES: &[Page] = &[
                 title: || tr!("mouse-edge-continue"),
                 keys: &[
                     "touchpad.edge_continue",
-                    "touchpad.edge_continue_follow",
-                    "touchpad.edge_continue_slowest",
-                    "touchpad.edge_continue_fastest",
+                    "touchpad.edge_continue_lines_s",
                     "touchpad.edge_continue_zone_mm",
                     "touchpad.edge_continue_wait_ms",
                     "touchpad.edge_continue_hold_mm",

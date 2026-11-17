@@ -1,23 +1,21 @@
 //! A two-finger scroll that comes to rest at the edge of the touchpad it was heading for goes on
-//! at a steady pace until a finger lifts or clearly moves: for long pages and scrollback on a
-//! small pad. libinput says how the scroll went (its sign carries natural scrolling, its pace is
-//! the content's) and the touchpad's own contacts say where the fingers are; libinput sends
-//! nothing while they rest.
+//! at one speed until a finger lifts or clearly moves: for long pages and scrollback on a small
+//! pad. libinput says which way the scroll went (its sign carries natural scrolling) and the
+//! touchpad's own contacts say where the fingers are; libinput sends nothing while they rest.
 
 use std::collections::VecDeque;
 
 /// Fingers staying within this of where they stopped are at rest: a resting fingertip's place
 /// wanders a few tenths of a mm.
 const REST_MM: f64 = 0.5;
-/// The pace of the scroll is taken over this long before the fingers came to rest, and libinput's
-/// scroll for the frame they stopped in may come this long after it.
-const PACE_US: u64 = 300_000;
+/// Which way the scroll went is what libinput scrolled over this long before the fingers came to
+/// rest; its scroll for the frame they stopped in may come this long after it.
+const STROKE_US: u64 = 300_000;
 const SLACK_US: u64 = 30_000;
-const SHORTEST_US: u64 = 50_000;
-/// libinput's scroll is kept for the longest rest before going on and the pace before it.
+/// libinput's scroll is kept for the longest rest before going on and the stroke before it.
 const KEPT_US: u64 = 3_000_000;
 /// The scroll that goes on reaches its speed over this long, so one begun by a pause not meant
-/// for it has moved little by the time the fingers lift.
+/// for it has moved little by the time the fingers lift, however fast the speed is set.
 const RAMP_US: u64 = 300_000;
 const PERIOD_US: u64 = 8_000;
 /// A late tick scrolls for this many periods at most.
@@ -30,12 +28,9 @@ const DRIFT_MM_S: f64 = 0.5;
 pub struct ContinueConfig {
     /// The finger nearest the edge rests this close to it.
     pub edge_mm: f64,
-    /// The scroll going on is never slower or faster than these, in the scroll's own units
-    /// (logical pixels) a second.
-    pub slowest: f64,
-    pub fastest: f64,
-    /// The share of the pace the fingers scrolled at as they came to the edge.
-    pub follow: f64,
+    /// The scroll goes on at this, in the scroll's own units (logical pixels) a second, however
+    /// fast the fingers came.
+    pub speed: f64,
     /// The rest before the scroll goes on.
     pub delay_us: u64,
     /// A finger moving this far from where it rested ends the scroll going on.
@@ -44,7 +39,7 @@ pub struct ContinueConfig {
 
 impl Default for ContinueConfig {
     fn default() -> Self {
-        Self { edge_mm: 4.0, slowest: 20.0, fastest: 400.0, follow: 0.1, delay_us: 250_000, leave_mm: 1.5 }
+        Self { edge_mm: 4.0, speed: 40.0, delay_us: 250_000, leave_mm: 1.5 }
     }
 }
 
@@ -94,8 +89,6 @@ pub enum Note {
         vertical: bool,
         /// From the nearer finger to the edge headed for [mm]; none without a heading.
         to_edge: Option<f64>,
-        /// libinput's scroll before the rest, units a second.
-        pace: f64,
         verdict: Verdict,
     },
     End {
@@ -250,8 +243,7 @@ impl EdgeContinue {
         (toward != 0.0).then(|| (if toward > 0.0 { size - at } else { at }).max(0.0))
     }
 
-    /// The fingers have rested for the delay: at the edge the scroll was heading for it goes on,
-    /// at a share of the pace they came there with.
+    /// The fingers have rested for the delay: at the edge the scroll was heading for it goes on.
     fn judge(&mut self, at: u64) {
         let Some(rest) = &mut self.rest else { return };
         rest.judged = true;
@@ -259,16 +251,13 @@ impl EdgeContinue {
             rest.at = now;
         }
         let (since, pair) = (rest.since, rest.at);
-        let stroke = || self.scrolls.iter().filter(|s| s.0 + PACE_US >= since && s.0 <= since + SLACK_US);
-        let (dx, dy) = stroke().fold((0.0, 0.0), |(dx, dy), s| (dx + s.1, dy + s.2));
+        let stroke = self.scrolls.iter().filter(|s| s.0 + STROKE_US >= since && s.0 <= since + SLACK_US);
+        let (dx, dy) = stroke.fold((0.0, 0.0), |(dx, dy), s| (dx + s.1, dy + s.2));
         self.vertical = dy.abs() >= dx.abs();
-        let of = |s: &(u64, f64, f64)| if self.vertical { s.2 } else { s.1 };
         let along = if self.vertical { dy } else { dx };
-        // What came after the first of them came over the time from it to the last.
-        let pace = stroke().next().zip(stroke().last()).map_or(0.0, |(first, last)| (along - of(first)).abs() * 1e6 / (last.0 - first.0).max(SHORTEST_US) as f64);
         let to_edge = self.to_edge(&pair[0]).zip(self.to_edge(&pair[1])).map(|(a, b)| a.min(b));
         let verdict = match to_edge {
-            Some(mm) if along != 0.0 && mm <= self.config.edge_mm + 1e-9 => Verdict::Goes { speed: (self.config.follow * pace).clamp(self.config.slowest, self.config.fastest.max(self.config.slowest)) },
+            Some(mm) if along != 0.0 && mm <= self.config.edge_mm + 1e-9 => Verdict::Goes { speed: self.config.speed },
             Some(_) if along != 0.0 => Verdict::Outside,
             _ => Verdict::NoScroll,
         };
@@ -277,7 +266,7 @@ impl EdgeContinue {
             self.phase = Phase::Going { since: at, last: at, speed, sent: 0.0 };
         }
         if let Some(notes) = &mut self.notes {
-            notes.push(Note::Rest { at, since, fingers: places(&pair), vertical: self.vertical, to_edge, pace, verdict });
+            notes.push(Note::Rest { at, since, fingers: places(&pair), vertical: self.vertical, to_edge, verdict });
         }
     }
 
@@ -396,7 +385,7 @@ mod tests {
         assert_eq!(run.rest(245), 0.0, "not before they have rested 250 ms");
         run.rest(305);
         let went = run.rest(1000);
-        assert!((went - 36.0).abs() < 1.0, "a tenth of the 360 a second they came with: {went}");
+        assert!((went - 40.0).abs() < 1.0, "two lines a second: {went}");
         run.frame(&[(40.0, 51.4), (55.0, 45.0)]);
         run.lift();
         assert_eq!(run.rest(500), 0.0, "lifted");
@@ -411,11 +400,11 @@ mod tests {
         run.rest(250);
         let first = run.rest(100);
         let whole = run.rest(100);
-        assert!(first > 0.0 && first < 0.25 * 12.0, "a sixth of the speed over the first 100 ms: {first}");
+        assert!(first > 0.0 && first < 0.25 * 4.0, "a sixth of the speed over the first 100 ms: {first}");
         assert!(first < whole);
         run.rest(100);
         let whole = run.rest(100);
-        assert!((whole - 12.0).abs() < 1.0, "120 a second from 300 ms on: {whole}");
+        assert!((whole - 4.0).abs() < 0.4, "40 a second from 300 ms on: {whole}");
     }
 
     #[test]
@@ -431,30 +420,20 @@ mod tests {
     }
 
     #[test]
-    fn the_speed_is_a_share_of_the_pace_they_came_with_between_the_slowest_and_the_fastest() {
-        let speed = |mm_s: f64, config: ContinueConfig| {
+    fn the_speed_is_the_one_set_however_fast_the_fingers_came() {
+        let went = |mm_s: f64, speed: f64| {
             let mut run = Run::new();
-            run.pad.config = config;
+            run.pad.config.speed = speed;
             run.stroke(10.0, 51.0, mm_s, 1.0);
-            run.rest(300);
-            run.speed().unwrap()
+            run.rest(600);
+            (run.speed().unwrap(), run.rest(1000))
         };
-        let d = ContinueConfig::default();
-        for (mm_s, px_s) in [(5.0, 20.0), (30.0, 36.0), (100.0, 120.0), (250.0, 300.0), (500.0, 400.0)] {
-            let got = speed(mm_s, d);
-            assert!((got - px_s).abs() < px_s * 0.05, "{mm_s} mm/s: {got}");
+        for mm_s in [5.0, 30.0, 100.0, 500.0] {
+            let (speed, px) = went(mm_s, 40.0);
+            assert!(speed == 40.0 && (px - 40.0).abs() < 1.0, "{mm_s} mm/s: {speed}, {px}");
         }
-        assert_eq!(speed(100.0, ContinueConfig { follow: 0.0, ..d }), 20.0, "following nothing: the slowest, always");
-        assert_eq!(speed(100.0, ContinueConfig { slowest: 80.0, fastest: 80.0, ..d }), 80.0, "one speed");
-        assert_eq!(speed(100.0, ContinueConfig { slowest: 80.0, fastest: 30.0, ..d }), 80.0);
-
-        // Slowing into the edge: the pace of the last 300 ms, not of the sweep before.
-        let mut run = Run::new();
-        run.stroke(10.0, 40.0, 200.0, 1.0);
-        run.stroke(40.0, 51.0, 30.0, 1.0);
-        run.rest(300);
-        let got = run.speed().unwrap();
-        assert!((got - 36.0).abs() < 3.0, "{got}");
+        let (speed, px) = went(100.0, 400.0);
+        assert!(speed == 400.0 && (px - 400.0).abs() < 4.0, "as set: {speed}, {px}");
     }
 
     #[test]
@@ -470,7 +449,7 @@ mod tests {
         }
         run.rest(450);
         let during = run.scrolled - from;
-        assert!((during - before).abs() < 1.5, "{before} then {during}");
+        assert!((during - before).abs() < 0.5, "{before} then {during}");
     }
 
     #[test]
@@ -584,15 +563,15 @@ mod tests {
     }
 
     #[test]
-    fn pushing_on_towards_the_edge_ends_it_and_the_rest_after_goes_on_slowly() {
+    fn pushing_on_towards_the_edge_ends_it_and_the_rest_after_goes_on_again() {
         let mut run = Run::new();
         run.stroke(20.0, 50.0, 200.0, 1.0);
         run.rest(600);
-        assert!(run.speed().is_some_and(|s| (s - 240.0).abs() < 1.0));
+        assert_eq!(run.speed(), Some(40.0));
         run.stroke(50.0, 52.0, 10.0, 1.0);
         assert_eq!(run.ended(), Some(End::Moved));
         run.rest(300);
-        assert_eq!(run.speed(), Some(20.0), "a nudge's pace: the slowest");
+        assert_eq!(run.speed(), Some(40.0), "at the same speed after a nudge as after a sweep");
     }
 
     #[test]
@@ -619,7 +598,7 @@ mod tests {
         run.rest(1000);
         run.t += 500 * MS;
         let (_, dy) = run.pad.tick(run.t).unwrap();
-        assert!((dy - 120.0 * 0.032).abs() < 1e-9, "{dy}");
+        assert!((dy - 40.0 * 0.032).abs() < 1e-9, "{dy}");
     }
 
     #[test]
@@ -631,6 +610,6 @@ mod tests {
             run.pad.scrolled(run.t, -21.0, 0.0);
         }
         let went = run.rest(1250);
-        assert!((went + 210.0 * 0.85).abs() < 3.0, "towards the right edge, the way libinput scrolled, a tenth of 2100 a second: {went}");
+        assert!((went + 40.0 * 0.85).abs() < 1.0, "towards the right edge, the way libinput scrolled: {went}");
     }
 }

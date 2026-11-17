@@ -207,6 +207,13 @@ fn the_old_preset_key_is_passed_over_quietly() {
 }
 
 #[test]
+fn the_old_keys_of_the_scroll_at_the_touchpads_edge_are_passed_over_quietly() {
+    let (s, warnings) = Settings::parse("[touchpad]\nedge_continue = true\nedge_continue_speed = 100\nedge_continue_follow = 0.3\nedge_continue_slowest = 5\nedge_continue_fastest = 40\n");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(s.number("touchpad.edge_continue_lines_s"), 2.0, "none of them is the speed");
+}
+
+#[test]
 fn key_bindings() {
     let (s, warnings) = Settings::parse("[keys.bind]\n\"Mod+Return\" = \"spawn:foot\"\n\"Mod+E\" = \"none\"\n");
     assert!(warnings.is_empty(), "{warnings:?}");

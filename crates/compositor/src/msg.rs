@@ -326,12 +326,10 @@ fn print_pad_log(s: &PadLogStatus) {
             (Some(end), Some(after)) => format!("ended: {end} ({:.1} mm from the rest); stop {after} ms after its last scroll, {:.2} px in the 200 ms before", t.moved_mm, t.late_px),
         };
         println!(
-            "{:>3}  at {:.3} s  {:.1} mm from the edge  came at {:.0} px/s ({:.1} lines/s)  went on at {:.0} px/s ({:.1} lines/s) for {:.2} s, {:.0} px  {end}",
+            "{:>3}  at {:.3} s  {:.1} mm from the edge  went on at {:.0} px/s ({:.1} lines/s) for {:.2} s, {:.0} px  {end}",
             i + 1,
             t.at_ms as f64 / 1000.0,
             t.to_edge_mm,
-            t.pace,
-            lines(t.pace),
             t.speed,
             lines(t.speed),
             t.ran_ms as f64 / 1000.0,

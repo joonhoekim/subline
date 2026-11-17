@@ -621,8 +621,7 @@ pub struct PadTrial {
     pub at_ms: u64,
     /// From the finger nearest the edge to it as they rested.
     pub to_edge_mm: f64,
-    /// How fast the fingers scrolled as they came there, and the speed it went on at.
-    pub pace: f64,
+    /// The speed it went on at.
     pub speed: f64,
     pub ran_ms: u64,
     pub sent_px: f64,
