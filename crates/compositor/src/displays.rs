@@ -23,7 +23,7 @@ use subline_ipc::View;
 use crate::{
     motion::{Camera, Motion},
     grids::MAX_GRIDS,
-    layout::Layout,
+    tile::Layout,
     render::OutputElement,
     state::Subline,
 };
@@ -395,11 +395,11 @@ impl Subline {
     }
 
     /// The layout of the grid the display at hand shows.
-    pub fn layout(&self) -> &Layout<Window> {
+    pub fn layout(&self) -> &Layout {
         self.grids.get(self.grid_at_hand())
     }
 
-    pub fn layout_mut(&mut self) -> &mut Layout<Window> {
+    pub fn layout_mut(&mut self) -> &mut Layout {
         let grid = self.grid_at_hand();
         self.grids.get_mut(grid)
     }
@@ -555,11 +555,12 @@ impl Subline {
     }
 
     /// An empty layout for grid `grid`, at its size and on the cell a login opens.
-    pub fn blank_layout(&self, grid: usize) -> Layout<Window> {
+    pub fn blank_layout(&self, grid: usize) -> Layout {
         let mut layout = Layout::default();
         let (rows, columns) = self.settings.grid_size(grid);
         layout.set_grid(rows, columns);
-        layout.focus_cell(crate::settings::default_cell(layout.grid()));
+        let start = crate::settings::default_cell(layout.grid());
+        layout.focus_cell(start);
         layout
     }
 

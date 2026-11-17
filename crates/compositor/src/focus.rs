@@ -18,7 +18,7 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::{
-    layout::Layout,
+    tile::Layout,
     motion::{Motion, SETTLED, SETTLED_PX, Slide},
     render::ShellElement,
     state::Subline,
@@ -68,7 +68,7 @@ impl Highlight {
     /// Called with each layout: `visible` is how many windows the view shows once at rest;
     /// `away`, the keyboard is on another display.
     #[allow(clippy::too_many_arguments)]
-    pub fn update(&mut self, visible: usize, away: bool, view: View, layout: &Layout<Window>, space: &Space<Window>, settings: &subline_config::Settings, omega: f64) {
+    pub fn update(&mut self, visible: usize, away: bool, view: View, layout: &Layout, space: &Space<Window>, settings: &subline_config::Settings, omega: f64) {
         let now = Instant::now();
         let many = match view {
             View::Overview => layout.windows().nth(1).is_some(),

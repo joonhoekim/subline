@@ -17,10 +17,9 @@ impl Subline {
                             .windows()
                             .iter()
                             .enumerate()
-                            .map(|(i, w)| subline_ipc::Column {
-                                window: ipc_window(w),
-                                tile: tiles.get(i).map(|t| [t.x, t.y, t.w, t.h]),
-                                fullscreen: self.is_fullscreen(w),
+                            .filter_map(|(i, t)| {
+                                let w = t.window()?;
+                                Some(subline_ipc::Column { window: ipc_window(w), tile: tiles.get(i).map(|t| [t.x, t.y, t.w, t.h]), fullscreen: self.is_fullscreen(w) })
                             })
                             .collect(),
                         active_column: ws.active_tile(),

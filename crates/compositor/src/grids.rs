@@ -3,7 +3,7 @@
 
 use smithay::{desktop::Window, output::Output};
 
-use crate::layout::Layout;
+use crate::tile::{Layout, Tile};
 
 /// Grids are called by number, 1 to 9.
 pub const MAX_GRIDS: usize = 9;
@@ -12,7 +12,7 @@ pub const MAX_GRIDS: usize = 9;
 /// which a display may stand on while the grids settle.
 #[derive(Default)]
 struct GridSlot {
-    layout: Layout<Window>,
+    layout: Layout,
     /// The display it is on, while one is plugged in.
     owner: Option<Output>,
     /// The EDID of the display it belongs to, which it goes back to when that comes back.
@@ -37,11 +37,11 @@ impl Grids {
         self.slots.len()
     }
 
-    pub fn get(&self, grid: usize) -> &Layout<Window> {
+    pub fn get(&self, grid: usize) -> &Layout {
         &self.slots[grid].layout
     }
 
-    pub fn get_mut(&mut self, grid: usize) -> &mut Layout<Window> {
+    pub fn get_mut(&mut self, grid: usize) -> &mut Layout {
         &mut self.slots[grid].layout
     }
 
@@ -56,13 +56,13 @@ impl Grids {
     }
 
     /// One more number, with `layout`.
-    pub fn push(&mut self, layout: Layout<Window>) -> usize {
+    pub fn push(&mut self, layout: Layout) -> usize {
         self.slots.push(GridSlot { layout, ..Default::default() });
         self.slots.len() - 1
     }
 
     /// Number `grid` has a grid with `layout`, at home on `home` and on `owner` now.
-    pub fn make(&mut self, grid: usize, layout: Layout<Window>, home: String, owner: Option<Output>) {
+    pub fn make(&mut self, grid: usize, layout: Layout, home: String, owner: Option<Output>) {
         while self.slots.len() <= grid {
             self.slots.push(GridSlot::default());
         }
@@ -70,7 +70,7 @@ impl Grids {
     }
 
     /// Number `grid` has no grid any more; `layout` stands empty in its place.
-    pub fn drop_grid(&mut self, grid: usize, layout: Layout<Window>) {
+    pub fn drop_grid(&mut self, grid: usize, layout: Layout) {
         self.slots[grid] = GridSlot { layout, ..Default::default() };
     }
 
@@ -125,16 +125,16 @@ impl Grids {
     }
 }
 
-impl subline_layout::session::Grids<Window> for Grids {
+impl subline_layout::session::Grids<Tile> for Grids {
     fn len(&self) -> usize {
         Grids::len(self)
     }
 
-    fn get(&self, grid: usize) -> &Layout<Window> {
+    fn get(&self, grid: usize) -> &subline_layout::Layout<Tile> {
         Grids::get(self, grid)
     }
 
-    fn get_mut(&mut self, grid: usize) -> &mut Layout<Window> {
+    fn get_mut(&mut self, grid: usize) -> &mut subline_layout::Layout<Tile> {
         Grids::get_mut(self, grid)
     }
 

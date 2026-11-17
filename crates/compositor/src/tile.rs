@@ -1,0 +1,99 @@
+//! What a tile holds, and the grid's layout of them. The layout model (`subline-layout`) keeps
+//! whatever it is given in its tiles; here that is a window, or the place of one to come. The
+//! shell asks mostly after windows, so `Layout` answers in windows and leaves the rest of the
+//! model's own answers (cells, tiles, moves) as they are.
+
+use std::ops::{Deref, DerefMut};
+
+use smithay::desktop::Window;
+
+use crate::layout::{self, Landing, Placement};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tile {
+    Window(Window),
+}
+
+impl Tile {
+    pub fn window(&self) -> Option<&Window> {
+        match self {
+            Tile::Window(window) => Some(window),
+        }
+    }
+}
+
+impl From<&Window> for Tile {
+    fn from(window: &Window) -> Self {
+        Tile::Window(window.clone())
+    }
+}
+
+fn landing(landing: &Landing<Window>) -> Landing<Tile> {
+    match landing {
+        Landing::Swap(w) => Landing::Swap(w.into()),
+        Landing::Beside(w, dir) => Landing::Beside(w.into(), *dir),
+        Landing::Share(w) => Landing::Share(w.into()),
+        Landing::Into(cell) => Landing::Into(*cell),
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Layout(layout::Layout<Tile>);
+
+impl Deref for Layout {
+    type Target = layout::Layout<Tile>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for Layout {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Layout {
+    pub fn windows(&self) -> impl Iterator<Item = &Window> {
+        self.0.windows().filter_map(Tile::window)
+    }
+
+    pub fn maximized_windows(&self) -> impl Iterator<Item = &Window> {
+        self.0.maximized_windows().filter_map(Tile::window)
+    }
+
+    /// The focused tile's window, when it holds one.
+    pub fn active_window(&self) -> Option<&Window> {
+        self.0.active_window().and_then(Tile::window)
+    }
+
+    pub fn add_window(&mut self, window: Window) {
+        self.0.add_window(Tile::Window(window));
+    }
+
+    pub fn remove_window(&mut self, window: &Window) -> bool {
+        self.0.remove_window(&window.into())
+    }
+
+    pub fn focus_window(&mut self, window: &Window) -> bool {
+        self.0.focus_window(&window.into())
+    }
+
+    pub fn locate(&self, window: &Window) -> Option<(usize, usize)> {
+        self.0.locate(&window.into())
+    }
+
+    pub fn drop_window(&mut self, window: &Window, drop: &Landing<Window>) -> bool {
+        self.0.drop_window(&window.into(), &landing(drop))
+    }
+
+    pub fn drop_rect(&self, window: Option<&Window>, drop: &Landing<Window>) -> Option<(usize, layout::bsp::Rect)> {
+        self.0.drop_rect(window.map(Tile::from).as_ref(), &landing(drop))
+    }
+
+    /// Where each window is, in the model's order.
+    pub fn arrange(&mut self, view_width: i32, view_height: i32, area: layout::bsp::Rect) -> Vec<(&Window, Placement)> {
+        self.0.arrange(view_width, view_height, area).into_iter().filter_map(|(tile, placement)| Some((tile.window()?, placement))).collect()
+    }
+}

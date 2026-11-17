@@ -18,7 +18,7 @@ use crate::{
     displays::Desk,
     geom::inside,
     gesture::Drag,
-    layout::Layout,
+    tile::Layout,
     ipc::ipc_window,
     motion::{Camera, Motion, Scroller, Slide},
     render::ShellElement,
@@ -437,7 +437,7 @@ pub struct Scene<'a> {
     pub dock: bool,
     /// The grid it shows.
     pub grid: usize,
-    pub layout: &'a Layout<Window>,
+    pub layout: &'a Layout,
     pub settings: &'a subline_config::Settings,
     pub drag: Option<Drag>,
     pub camera: &'a Camera,
@@ -468,7 +468,7 @@ impl<'a> Scene<'a> {
     pub fn new(
         here: &Here,
         stamp: Stamp,
-        layout: &'a Layout<Window>,
+        layout: &'a Layout,
         settings: &'a subline_config::Settings,
         drag: Option<Drag>,
         shell: &crate::shell::Shell,
@@ -619,7 +619,7 @@ impl Scene<'_> {
                 let close = Rectangle::new((row.loc.x + ROW_PAD, y + (ROW_H - ROW_CLOSE_D) / 2).into(), (ROW_CLOSE_D, ROW_CLOSE_D).into()).to_f64();
                 let mut hit = around(close, self.mm(TARGET_MM));
                 hit.loc.x = hit.loc.x.max(view.loc.x as f64);
-                let windows = ws.windows().to_vec();
+                let windows = ws.windows().iter().filter_map(crate::tile::Tile::window).cloned().collect();
                 CellRow { index: i, windows, title, row, close, hit, current: i == current }
             })
             .collect()

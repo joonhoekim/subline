@@ -12,7 +12,7 @@ use subline_layout::session::{RESTORE_WAIT, Ready, SAVE_DELAY, Saved, SavedDispl
 
 use crate::{desktop, state::Subline};
 
-pub type Session = subline_layout::session::Session<Window>;
+pub type Session = subline_layout::session::Session<crate::tile::Tile>;
 
 fn path() -> PathBuf {
     subline_config::file::state_dir().join("session.json")
@@ -129,11 +129,11 @@ impl Subline {
                 TimeoutAction::Drop
             });
         }
-        match self.session.window_ready(&mut self.grids, window, &app_id, stay) {
+        match self.session.window_ready(&mut self.grids, &window.into(), &app_id, stay) {
             Ready::Placed(grid) => {
                 tracing::info!(app_id, grid, "restore: back");
                 self.grid_shown_changed(grid);
-                self.session.retitled(&mut self.grids, window, |w| crate::state::window_title(w));
+                self.session.retitled(&mut self.grids, &window.into(), |w| w.window().and_then(crate::state::window_title));
             }
             Ready::None => {}
         }
@@ -142,7 +142,7 @@ impl Subline {
 
     /// A window back from the last session has its own title now and may trade places.
     pub fn session_retitled(&mut self, window: &Window) {
-        if self.session.retitled(&mut self.grids, window, |w| crate::state::window_title(w)) {
+        if self.session.retitled(&mut self.grids, &window.into(), |w| w.window().and_then(crate::state::window_title)) {
             tracing::info!(app_id = crate::state::window_app_id(window), "restore: by its title");
             self.relayout();
             self.session_changed();
@@ -154,7 +154,7 @@ impl Subline {
             return;
         }
         let shown = (0..self.displays.list.len()).map(|i| (crate::displays::display_key(&self.displays.list[i].output), self.grid_of_display(i)));
-        let mut saved = self.session.capture(&self.grids, |w| crate::state::window_app_id(w), |w| crate::state::window_title(w), shown);
+        let mut saved = self.session.capture(&self.grids, |w| w.window().and_then(crate::state::window_app_id), |w| w.window().and_then(crate::state::window_title), shown);
         saved.quiet = self.notes.quiet;
         saved.rotation_lock = self.rotation.lock.then(|| crate::rotation::QUARTERS.iter().position(|r| *r == self.rotation.current).unwrap_or(0) as u8);
         if !self.session.changed(saved) {

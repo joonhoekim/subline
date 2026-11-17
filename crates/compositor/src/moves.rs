@@ -12,7 +12,7 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::{
-    layout::Layout,
+    tile::Layout,
     state::Subline,
     surfaces::Here,
     motion::{Motion, SETTLED, SETTLED_PX, Slide},
@@ -69,7 +69,7 @@ pub struct MapView {
 /// What a display's map is told each tick.
 pub struct Now<'a> {
     pub grid: usize,
-    pub layout: &'a Layout<Window>,
+    pub layout: &'a Layout,
     pub motion: &'a (Motion, Motion),
     /// It may show: on, not in the overview or under a modal.
     pub allowed: bool,
@@ -128,7 +128,7 @@ impl MoveMap {
 
     /// Where it is drawn on a display with `viewport` and `area` for windows, the screen off
     /// its rest by `motion`; none while it does not show.
-    pub fn view(&self, now: Instant, grid: usize, layout: &Layout<Window>, motion: &(Motion, Motion), viewport: Rectangle<i32, Logical>, area: Rectangle<i32, Logical>) -> Option<MapView> {
+    pub fn view(&self, now: Instant, grid: usize, layout: &Layout, motion: &(Motion, Motion), viewport: Rectangle<i32, Logical>, area: Rectangle<i32, Logical>) -> Option<MapView> {
         let alpha = self.presence.value(now).clamp(0.0, 1.0);
         let (rows, columns) = layout.grid();
         if alpha < 0.01 {
@@ -174,7 +174,7 @@ impl MoveMap {
         let ring = Size::from((view.cell.w + 2 * FRAME, view.cell.h + 2 * FRAME));
         elements.extend(paint.ring(ring, CELL_RADIUS + FRAME, FRAME, [r, g, b, 255], scale).shell(renderer, lit - Point::from((FRAME, FRAME)), scale, alpha));
         for (i, rect) in view.cells.iter().enumerate() {
-            for tile in tiles_in(cx.layout, i, *rect) {
+            for tile in tiles_in(&**cx.layout, i, *rect) {
                 elements.extend(paint.rounded(tile.size, CELL_RADIUS.min(2), role(Role::MovesUsed), scale).shell(renderer, tile.loc, scale, alpha));
             }
             elements.extend(paint.rounded(rect.size, CELL_RADIUS, role(Role::MovesIdle), scale).shell(renderer, rect.loc, scale, alpha));
@@ -188,7 +188,7 @@ impl MoveMap {
 const FRAME: i32 = 2;
 
 /// Cell `i`'s tiles as they lie, drawn within `rect` (a pixel in from its edge, a pixel apart).
-pub fn tiles_in<W: PartialEq + Clone>(layout: &Layout<W>, i: usize, rect: Rectangle<i32, Logical>) -> Vec<Rectangle<i32, Logical>> {
+pub fn tiles_in<W: PartialEq + Clone>(layout: &crate::layout::Layout<W>, i: usize, rect: Rectangle<i32, Logical>) -> Vec<Rectangle<i32, Logical>> {
     let Some(cell) = layout.cells().get(i) else { return Vec::new() };
     let tiles = layout.tile_rects(cell);
     // The tiles fill their cell: their extent is its size.
@@ -334,7 +334,7 @@ impl Moves {
 mod tests {
     use super::*;
 
-    fn grid() -> Layout<Window> {
+    fn grid() -> Layout {
         let mut layout = Layout::default();
         layout.set_grid(3, 3);
         layout
@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn a_cells_tiles_are_drawn_as_they_lie_within_it() {
-        let mut layout: Layout<u32> = Layout::default();
+        let mut layout: crate::layout::Layout<u32> = Default::default();
         layout.set_grid(3, 3);
         let at = layout.active_cell();
         layout.add_window(1);
@@ -358,7 +358,7 @@ mod tests {
         assert!(tiles_in(&layout, at + 1, cell).is_empty());
     }
 
-    fn now<'a>(layout: &'a Layout<Window>, motion: &'a (Motion, Motion), grid: usize) -> Now<'a> {
+    fn now<'a>(layout: &'a Layout, motion: &'a (Motion, Motion), grid: usize) -> Now<'a> {
         Now { grid, layout, motion, allowed: true, hold: Duration::from_millis(700), omega: 20.0 }
     }
 

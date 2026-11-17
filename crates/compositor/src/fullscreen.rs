@@ -89,7 +89,7 @@ impl Subline {
     pub fn fullscreen_settle(&mut self) {
         let grids = &self.grids;
         self.fullscreen.retain(|w| {
-            let stays = grids.numbers().any(|g| grids.get(g).cells().iter().any(|ws| ws.active_window() == Some(w)));
+            let stays = grids.numbers().any(|g| grids.get(g).cells().iter().any(|ws| ws.active_window().and_then(crate::tile::Tile::window) == Some(w)));
             if !stays {
                 mark(w, false);
             }

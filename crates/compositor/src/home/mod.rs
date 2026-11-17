@@ -20,7 +20,7 @@ use crate::{theme::{FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL}, look::pal};
 use crate::{
     bake::{Bake, Baked, Textures, bake_into},
     desktop::{self, Entry},
-    layout::Layout,
+    tile::Layout,
     motion::{Camera, Motion, SETTLED_PX, Scroller},
     render::ShellElement,
     state::Subline,
@@ -1369,7 +1369,7 @@ pub fn slots(cx: &Cx, camera: &Camera, motion: &(Motion, Motion), now: Instant) 
     slots_in(cx.layout, cx.viewport, cx.settings.number("overview.zoom"), camera, motion, now)
 }
 
-pub fn slots_in(layout: &Layout<Window>, view: Rectangle<i32, Logical>, overview: f64, camera: &Camera, motion: &(Motion, Motion), now: Instant) -> Vec<HomeSlot> {
+pub fn slots_in(layout: &Layout, view: Rectangle<i32, Logical>, overview: f64, camera: &Camera, motion: &(Motion, Motion), now: Instant) -> Vec<HomeSlot> {
     let presence = camera.presence(now);
     let zoomed_in = ((camera.view_zoom(now) - overview) / (1.0 - overview)).clamp(0.0, 1.0);
     let (w, h) = (view.size.w, view.size.h);

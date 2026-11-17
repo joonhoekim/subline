@@ -16,7 +16,7 @@ use subline_ipc::{Action, View};
 use crate::{theme::FONT_SMALL, look::pal};
 use crate::{
     render::ShellElement,
-    layout::Layout,
+    tile::Layout,
     panel::PanelKind,
     shell::TopZone,
     state::Subline,
@@ -175,7 +175,7 @@ struct Left {
     end: i32,
 }
 
-fn left(here: &Here, layout: &Layout<Window>, settings: &subline_config::Settings, facts: &StripFacts) -> Left {
+fn left(here: &Here, layout: &Layout, settings: &subline_config::Settings, facts: &StripFacts) -> Left {
     let view = here.viewport;
     let y = view.loc.y + (STRIP_H - ICON) / 2;
     let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
@@ -281,14 +281,14 @@ impl Strip {
         let count_w = if notes > 0 { BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
         let ws = &layout.cells()[layout.active_cell()];
-        let windows = if cx.settings.flag("strip.window_icons") { ws.windows() } else { &[] };
+        let windows: Vec<Window> = if cx.settings.flag("strip.window_icons") { ws.windows().iter().filter_map(crate::tile::Tile::window).cloned().collect() } else { Vec::new() };
         let away = facts.waiting.iter().any(|w| !windows.contains(w));
         let dot = facts.attention || away;
         let dot_w = if dot { TRAY_DOT + 2 * ICON_GAP } else { 0 };
         let room = (status.loc.x - left_end - 4 * PAD - count_w - count_gap - dot_w).max(0);
         let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
-        let active = ws.active_tile();
-        let first = active.saturating_sub(fit / 2).min(windows.len().saturating_sub(fit));
+        let active = ws.active_window().and_then(crate::tile::Tile::window).and_then(|a| windows.iter().position(|w| w == a));
+        let first = active.unwrap_or(0).saturating_sub(fit / 2).min(windows.len().saturating_sub(fit));
         let shown_cols = &windows[first..windows.len().min(first + fit)];
         let n = shown_cols.len() as i32;
         let width = n * ICON + (n - 1).max(0) * ICON_GAP;
@@ -303,7 +303,7 @@ impl Strip {
             .map(|(w, i)| StripIcon {
                 rect: Rectangle::new((left + i * (ICON + ICON_GAP), y).into(), (ICON, ICON).into()),
                 window: w.clone(),
-                focused: first + i as usize == active,
+                focused: Some(first + i as usize) == active,
                 waiting: facts.waiting.contains(w),
             })
             .collect();

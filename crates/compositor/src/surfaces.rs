@@ -9,7 +9,6 @@
 use std::{cell::RefCell, time::Instant};
 
 use smithay::{
-    desktop::Window,
     output::Output,
     utils::{Logical, Rectangle},
     wayland::shell::wlr_layer::Layer,
@@ -20,7 +19,7 @@ use subline_ipc::View;
 use crate::{
     displays::Desk,
     geom::inside,
-    layout::Layout,
+    tile::Layout,
     perf::Laps,
     render::ShellElement,
     state::{Insets, Subline},
@@ -73,7 +72,7 @@ impl Here {
 /// What a surface may read besides its own state, and what it asks the shell to do.
 pub struct Cx<'a> {
     here: &'a Here,
-    pub layout: &'a Layout<Window>,
+    pub layout: &'a Layout,
     pub settings: &'a subline_config::Settings,
     pub config: &'a subline_gesture::Config,
     pub loop_handle: &'a smithay::reexports::calloop::LoopHandle<'static, crate::state::State>,

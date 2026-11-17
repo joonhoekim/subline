@@ -81,6 +81,7 @@ mod picker;
 mod tour;
 mod clipboard;
 mod text;
+mod tile;
 mod tiles;
 mod touch;
 mod transform;
