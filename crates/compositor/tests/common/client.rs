@@ -73,6 +73,10 @@ pub struct PointerLog {
     /// Scroll frames said to be a finger's, and scrolls a finger's lift ended.
     pub finger_scrolls: AtomicU32,
     pub scroll_stops: AtomicU32,
+    /// Each frame that scrolled down or stopped that scroll: the time it carries [ms], how far,
+    /// and whether it stopped.
+    pub scroll_frames: std::sync::Mutex<Vec<(u32, f64, bool)>>,
+    scroll_frame: std::sync::Mutex<Option<(u32, f64, bool)>>,
     /// Touchpad gestures begun (pointer-gestures): swipes, pinches, holds.
     pub swipes: AtomicU32,
     pub pinches: AtomicU32,
@@ -617,17 +621,26 @@ impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
             wl_pointer::Event::Enter { surface_x, surface_y, .. } | wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
                 *state.pointer.at.lock().unwrap() = (surface_x, surface_y);
             }
-            wl_pointer::Event::Axis { axis, value, .. } => {
+            wl_pointer::Event::Axis { time, axis, value } => {
                 state.pointer.scrolls.fetch_add(1, Ordering::Relaxed);
                 if axis == wayland_client::WEnum::Value(wl_pointer::Axis::VerticalScroll) {
                     state.pointer.scrolled.fetch_add((value * 1000.0).round() as i64, Ordering::Relaxed);
+                    let mut frame = state.pointer.scroll_frame.lock().unwrap();
+                    *frame = Some((time, frame.map_or(0.0, |f| f.1) + value, frame.is_some_and(|f| f.2)));
+                }
+            }
+            wl_pointer::Event::Frame => {
+                if let Some(frame) = state.pointer.scroll_frame.lock().unwrap().take() {
+                    state.pointer.scroll_frames.lock().unwrap().push(frame);
                 }
             }
             wl_pointer::Event::AxisSource { axis_source: wayland_client::WEnum::Value(wl_pointer::AxisSource::Finger) } => {
                 state.pointer.finger_scrolls.fetch_add(1, Ordering::Relaxed);
             }
-            wl_pointer::Event::AxisStop { axis: wayland_client::WEnum::Value(wl_pointer::Axis::VerticalScroll), .. } => {
+            wl_pointer::Event::AxisStop { time, axis: wayland_client::WEnum::Value(wl_pointer::Axis::VerticalScroll) } => {
                 state.pointer.scroll_stops.fetch_add(1, Ordering::Relaxed);
+                let mut frame = state.pointer.scroll_frame.lock().unwrap();
+                *frame = Some((time, frame.map_or(0.0, |f| f.1), true));
             }
             _ => {}
         }

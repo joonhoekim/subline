@@ -22,6 +22,13 @@ pub(crate) static RETIRED: &[(&str, Retired)] = &[
     ("workspaces.count", Retired::Renamed(&["workspaces.rows"])),
     ("strip.ribbon_icons", Retired::Renamed(&["strip.window_icons"])),
     ("keys.preset", Retired::Gone(|_| None)),
+    // The scroll going on at the touchpad's edge once went by the distance to it.
+    ("touchpad.edge_continue_mm", Retired::Gone(|_| None)),
+    ("touchpad.edge_continue_speed", Retired::Gone(|_| None)),
+    ("touchpad.edge_continue_curve", Retired::Gone(|_| None)),
+    ("touchpad.edge_continue_delay_ms", Retired::Gone(|_| None)),
+    ("touchpad.edge_continue_still_mm", Retired::Gone(|_| None)),
+    ("touchpad.edge_continue_rate", Retired::Gone(|_| None)),
     ("workspaces.default", Retired::Gone(|_| None)),
     // Only the grid is left: an old file's other workspace modes read as it.
     ("workspaces.mode", Retired::Gone(|mode| mode.as_str().filter(|m| *m != "grid").map(|mode| tr!("warning-mode-gone", mode = mode)))),

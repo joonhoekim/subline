@@ -43,6 +43,7 @@ pub enum Request {
     Replay { path: PathBuf },
     EventStream,
     Perf(PerfCommand),
+    PadLog(PadLogCommand),
     Outputs,
     /// Headless only: a display plugged in, `size` in pixels, to the right of the others.
     OutputAdd {
@@ -412,6 +413,19 @@ pub enum PerfCommand {
     Overlay(bool),
 }
 
+/// The record of scrolls going on at a touchpad's edge (`touchpad.edge_continue`): keeping costs
+/// nothing until `on`, which starts anew.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PadLogCommand {
+    On,
+    Off,
+    Status,
+    /// Writes the kept events as JSON lines: the fingers' every frame, the fingers' own scroll,
+    /// each rest judged, each scroll sent on, what ended it and how the app heard the stop.
+    Dump { path: PathBuf },
+}
+
 pub type Reply = Result<Response, String>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -428,6 +442,7 @@ pub enum Response {
     Bindings(Vec<KeyBinding>),
     Handled,
     Perf(PerfStatus),
+    PadLog(PadLogStatus),
     Outputs(Outputs),
     Inputs(Vec<InputDevice>),
     HomeApps(Vec<HomeApp>),
@@ -588,6 +603,37 @@ pub struct OutputChange {
     /// The display to show instead of a place of its own, by name; empty to stop mirroring.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PadLogStatus {
+    pub on: bool,
+    /// Events kept for `dump` (at most the last 60000).
+    pub kept: usize,
+    /// The scrolls that went on since `on` (at most the last 50).
+    pub trials: Vec<PadTrial>,
+}
+
+/// One scroll that went on at a touchpad's edge. Speeds are logical pixels a second.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PadTrial {
+    /// When it began, on the clock input events carry.
+    pub at_ms: u64,
+    /// From the finger nearest the edge to it as they rested.
+    pub to_edge_mm: f64,
+    /// How fast the fingers scrolled as they came there, and the speed it went on at.
+    pub pace: f64,
+    pub speed: f64,
+    pub ran_ms: u64,
+    pub sent_px: f64,
+    /// What ended it (lifted, moved, more-fingers, libinput-stop, taken); none while it goes.
+    pub end: Option<String>,
+    /// How far a finger was from where it rested when it ended.
+    pub moved_mm: f64,
+    /// How long after its last scroll the app heard the stop, and how far the app was scrolled
+    /// in the 200 ms before the stop: what an app would throw the content on by.
+    pub stop_after_ms: Option<u64>,
+    pub late_px: f64,
 }
 
 /// A summary of the frames kept since the last reset (at most the last 2000).

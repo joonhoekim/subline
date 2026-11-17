@@ -1,12 +1,15 @@
 //! A two-finger scroll resting at the touchpad's edge goes on (`subline-gesture`'s
 //! `EdgeContinue`): libinput tells the scroll but not where the fingers are, so each touchpad's
 //! event node is read beside it, never grabbed, and the scroll that goes on leaves as the
-//! finger scroll before it did.
+//! finger scroll before it did. `subline msg pad-log on` keeps what the fingers did, what was
+//! decided and what the app was sent, for `status` and `dump`.
 
 use std::{
+    collections::VecDeque,
     fs::{File, OpenOptions},
-    io::Read,
+    io::{Read, Write},
     os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+    path::Path,
     time::Duration,
 };
 
@@ -23,7 +26,8 @@ use smithay::{
     },
     utils::{Logical, Point},
 };
-use subline_gesture::{Contact, ContinueConfig, Curve, EdgeContinue};
+use subline_gesture::{Contact, ContinueConfig, EdgeContinue, End, Note, Verdict};
+use subline_ipc::{PadLogCommand, PadLogStatus, PadTrial};
 
 use crate::state::Subline;
 
@@ -47,11 +51,27 @@ const SLOTS: usize = 16;
 /// `struct input_event` on 64-bit Linux: a timeval, then type, code and value.
 const EVENT: usize = 24;
 
-/// Apps throw the content on by how fast the scroll went just before its stop. A stop this long
-/// after the last scroll that went on by itself, behind one scroll too small to see, reads as
-/// fingers that rested before they lifted: GTK counts the last 150 ms.
-const SETTLE_US: u64 = 160_000;
-const SETTLE_SCROLL: f64 = 1.0 / 64.0;
+/// Apps throw the content on by how fast the scroll went just before its stop, each by a rule of
+/// its own, so the stop of a scroll that went on by itself within `SETTLE_WINDOW_US` is kept
+/// back and sent as fingers that rested would end one:
+/// - `SETTLE_US` after the last scroll, when GTK (gtkeventcontrollerscroll.c, the scrolls of the
+///   150 ms before the newest) and Firefox (apz.velocity_relevance_time_ms, 100) have none left;
+/// - then `SETTLE_SCROLLS`, a frame each and `SETTLE_STEP_US` apart, which add up to nothing:
+///   Chromium (wayland_event_source.cc, ComputeFlingVelocity) fits a line through the last
+///   three scroll frames however old, and these are the three;
+/// - then the stop `SETTLE_STOP_US` later, which Chromium takes for no throw at all when its
+///   last pointer frame is more than 200 ms old.
+const SETTLE_WINDOW_US: u64 = 200_000;
+const SETTLE_US: u64 = 170_000;
+const SETTLE_SCROLLS: [f64; 3] = [1.0 / 64.0, -2.0 / 64.0, 1.0 / 64.0];
+const SETTLE_STEP_US: u64 = 8_000;
+const SETTLE_STOP_US: u64 = 220_000;
+/// A line of text, for the speeds the settings tell in lines a second [logical px].
+const LINE: f64 = 20.0;
+const LOG_EVENTS: usize = 60_000;
+const LOG_TRIALS: usize = 50;
+/// The longest time an app weighs a throw by.
+const LOG_LATE_US: u64 = 200_000;
 
 /// One axis of a touchpad: where it begins, its units a mm and its length.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,6 +92,16 @@ struct Slots {
     tool: u8,
     x: Span,
     y: Span,
+}
+
+impl Log {
+    fn dump(&self, path: &Path) -> std::io::Result<()> {
+        let mut out = std::io::BufWriter::new(File::create(path)?);
+        for event in &self.events {
+            writeln!(out, "{event}")?;
+        }
+        out.flush()
+    }
 }
 
 impl Slots {
@@ -168,11 +198,90 @@ struct Pad {
     track: EdgeContinue,
 }
 
-/// A finger scroll's stop kept back until the scroll that went on has settled.
+/// A finger scroll's stop kept back until the scroll that went on has settled: when its next
+/// step is due, and how many of `SETTLE_SCROLLS` are sent.
 #[derive(Debug, Clone, Copy)]
 struct Held {
     at: u64,
     axes: [bool; 2],
+    step: usize,
+}
+
+/// What `pad-log` keeps: every event as a JSON line, and each scroll that went on in short.
+#[derive(Default)]
+struct Log {
+    events: VecDeque<serde_json::Value>,
+    trials: VecDeque<PadTrial>,
+    /// What the app was sent of late: when, and how far.
+    sent: VecDeque<(u64, f64)>,
+}
+
+impl Log {
+    fn push(&mut self, at: u64, kind: &str, mut event: serde_json::Value) {
+        event["ev"] = kind.into();
+        event["t_ms"] = (at as f64 / 1000.0).into();
+        if self.events.len() == LOG_EVENTS {
+            self.events.pop_front();
+        }
+        self.events.push_back(event);
+    }
+
+    fn axis(&mut self, at: u64, from: &str, by: (f64, f64)) {
+        while self.sent.front().is_some_and(|s| s.0 + LOG_LATE_US < at) {
+            self.sent.pop_front();
+        }
+        self.sent.push_back((at, by.0.hypot(by.1)));
+        self.push(at, "axis", serde_json::json!({ "from": from, "dx": by.0, "dy": by.1 }));
+    }
+
+    /// The app hears the stop: how long after the last scroll that went on, and how far it was
+    /// sent in the time apps weigh a throw by.
+    fn stop(&mut self, at: u64, went: Option<u64>, settled: bool) {
+        let late = self.sent.iter().filter(|s| s.0 + LOG_LATE_US >= at).fold(0.0, |sum, s| sum + s.1);
+        let after = went.map(|w| at.saturating_sub(w) / 1000);
+        if let Some(trial) = self.trials.back_mut().filter(|t| t.stop_after_ms.is_none() && t.end.is_some()) {
+            (trial.stop_after_ms, trial.late_px) = (after, late);
+        }
+        self.push(at, "stop-sent", serde_json::json!({ "after_ms": after, "late_px": late, "settled": settled }));
+    }
+
+    fn note(&mut self, note: Note) {
+        let mm = |v: f64| (v * 100.0).round() / 100.0;
+        let places = |f: [(f64, f64); 2]| serde_json::json!([[mm(f[0].0), mm(f[0].1)], [mm(f[1].0), mm(f[1].1)]]);
+        match note {
+            Note::Rest { at, since, fingers, vertical, to_edge, pace, verdict } => {
+                let (told, speed) = match verdict {
+                    Verdict::Goes { speed } => ("goes", Some(speed)),
+                    Verdict::NoScroll => ("no-scroll", None),
+                    Verdict::Outside => ("outside", None),
+                };
+                if let Some(speed) = speed {
+                    if self.trials.len() == LOG_TRIALS {
+                        self.trials.pop_front();
+                    }
+                    self.trials.push_back(PadTrial { at_ms: at / 1000, to_edge_mm: to_edge.unwrap_or_default(), pace, speed, ran_ms: 0, sent_px: 0.0, end: None, moved_mm: 0.0, stop_after_ms: None, late_px: 0.0 });
+                }
+                let event = serde_json::json!({
+                    "rested_ms": at.saturating_sub(since) / 1000, "fingers": places(fingers), "axis": if vertical { "y" } else { "x" },
+                    "to_edge_mm": to_edge.map(mm), "pace": pace, "verdict": told, "speed": speed,
+                });
+                self.push(at, "rest", event);
+            }
+            Note::End { at, why, fingers, moved, ran_us, sent } => {
+                let why = match why {
+                    End::Lifted => "lifted",
+                    End::Extra => "more-fingers",
+                    End::Moved => "moved",
+                    End::Stopped => "libinput-stop",
+                    End::Taken => "taken",
+                };
+                if let Some(trial) = self.trials.back_mut().filter(|t| t.end.is_none()) {
+                    (trial.ran_ms, trial.sent_px, trial.moved_mm, trial.end) = (ran_us / 1000, sent, moved, Some(why.to_owned()));
+                }
+                self.push(at, "end", serde_json::json!({ "why": why, "fingers": fingers.map(places), "moved_mm": mm(moved), "ran_ms": ran_us / 1000, "sent": sent }));
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -182,7 +291,12 @@ pub struct EdgeContinues {
     timer: Option<(RegistrationToken, u64)>,
     /// When the scroll last went on by itself, and which way.
     went: Option<(u64, (f64, f64))>,
+    /// When the fingers last scrolled.
+    scrolled: u64,
+    /// What of it was too little for an event: the protocol's values are 1/256ths.
+    carry: (f64, f64),
     held: Option<Held>,
+    log: Option<Log>,
 }
 
 impl EdgeContinues {
@@ -190,16 +304,30 @@ impl EdgeContinues {
     pub fn reads(&self, device: &Device) -> Option<bool> {
         self.pads.iter().find(|p| p.device.as_ref() == Some(device)).map(|p| p.source.is_some())
     }
+
+    fn pad(&mut self, config: ContinueConfig, id: u32, device: Option<Device>, source: Option<RegistrationToken>, slots: Option<Slots>) -> &mut Pad {
+        let mut track = EdgeContinue::new(config);
+        track.noting(self.log.is_some());
+        self.pads.push(Pad { id, device, source, slots, track });
+        self.pads.last_mut().unwrap()
+    }
+
+    fn frame(&mut self, at: u64, pad: u32, contacts: &[Contact]) {
+        if let Some(log) = &mut self.log {
+            let fingers: Vec<[f64; 2]> = contacts.iter().map(|c| [(c.x * 100.0).round() / 100.0, (c.y * 100.0).round() / 100.0]).collect();
+            log.push(at, "frame", serde_json::json!({ "pad": pad, "fingers": fingers }));
+        }
+    }
 }
 
 fn config(s: &subline_config::Settings) -> Option<ContinueConfig> {
     s.flag("touchpad.edge_continue").then(|| ContinueConfig {
-        edge_mm: s.number("touchpad.edge_continue_mm"),
-        speed: s.number("touchpad.edge_continue_speed"),
-        curve: Curve::named(s.choice("touchpad.edge_continue_curve")),
-        still_mm: s.number("touchpad.edge_continue_still_mm"),
-        delay_us: (s.number("touchpad.edge_continue_delay_ms") * 1000.0) as u64,
-        rate: s.number("touchpad.edge_continue_rate"),
+        edge_mm: s.number("touchpad.edge_continue_zone_mm"),
+        slowest: s.number("touchpad.edge_continue_slowest") * LINE,
+        fastest: s.number("touchpad.edge_continue_fastest") * LINE,
+        follow: s.number("touchpad.edge_continue_follow"),
+        delay_us: (s.number("touchpad.edge_continue_wait_ms") * 1000.0) as u64,
+        leave_mm: s.number("touchpad.edge_continue_hold_mm"),
     })
 }
 
@@ -220,7 +348,7 @@ impl Subline {
                 }
             }
             self.edge_continue.went = None;
-            self.edge_continue_let_go(false);
+            self.edge_continue_let_go();
             self.edge_continue_wake();
             return;
         };
@@ -254,7 +382,7 @@ impl Subline {
                     (None, None)
                 }
             };
-            self.edge_continue.pads.push(Pad { id, device: Some(device), source, slots, track: EdgeContinue::new(config) });
+            self.edge_continue.pad(config, id, Some(device), source, slots);
         }
         self.edge_continue_wake();
     }
@@ -276,14 +404,15 @@ impl Subline {
                 }
             };
             let now = self.input_now();
-            let Some(pad) = self.edge_continue.pads.iter_mut().find(|p| p.id == id) else { return PostAction::Remove };
-            let Some(slots) = &mut pad.slots else { return PostAction::Remove };
             for event in buf[..n].chunks_exact(EVENT) {
                 let kind = u16::from_ne_bytes([event[16], event[17]]);
                 let code = u16::from_ne_bytes([event[18], event[19]]);
                 let value = i32::from_ne_bytes([event[20], event[21], event[22], event[23]]);
+                let Some(pad) = self.edge_continue.pads.iter_mut().find(|p| p.id == id) else { return PostAction::Remove };
+                let Some(slots) = &mut pad.slots else { return PostAction::Remove };
                 if let Some(contacts) = slots.event(kind, code, value) {
                     pad.track.contacts(now, slots.size(), &contacts);
+                    self.edge_continue.frame(now, id, &contacts);
                 }
             }
         }
@@ -295,16 +424,13 @@ impl Subline {
     pub fn edge_continue_contacts(&mut self, size: (f64, f64), at: &[[f64; 2]]) -> Result<(), String> {
         let config = config(&self.settings).ok_or("touchpad.edge_continue is off")?;
         let now = self.input_now();
-        let pads = &mut self.edge_continue.pads;
-        let pad = match pads.iter().position(|p| p.device.is_none()) {
-            Some(i) => &mut pads[i],
-            None => {
-                pads.push(Pad { id: 0, device: None, source: None, slots: None, track: EdgeContinue::new(config) });
-                pads.last_mut().unwrap()
-            }
+        let pad = match self.edge_continue.pads.iter().position(|p| p.device.is_none()) {
+            Some(i) => &mut self.edge_continue.pads[i],
+            None => self.edge_continue.pad(config, 0, None, None, None),
         };
         let contacts: Vec<Contact> = at.iter().enumerate().map(|(i, &[x, y])| Contact { id: i as i32, x, y }).collect();
         pad.track.contacts(now, size, &contacts);
+        self.edge_continue.frame(now, 0, &contacts);
         self.edge_continue_wake();
         Ok(())
     }
@@ -312,94 +438,145 @@ impl Subline {
     /// A press, a pinch or a swipe has the touchpad, or the session went away: no scroll is
     /// left to go on.
     pub fn edge_continue_end(&mut self) {
+        let now = self.input_now();
         for pad in &mut self.edge_continue.pads {
-            pad.track.ended();
+            pad.track.ended(now, End::Taken);
         }
         self.edge_continue_wake();
     }
 
     /// A finger scroll's frame on its way to the app: `delta` as it scrolls, `stopped` for the
     /// axes it ends. The stop of a scroll that just went on by itself waits until that has
-    /// settled.
+    /// settled; fingers scrolling again before then scroll on in the scroll the app knows, which
+    /// hears no stop between.
     pub fn finger_axis(&mut self, frame: AxisFrame, delta: Point<f64, Logical>, stopped: [bool; 2]) {
+        let now = self.input_now();
         if delta.x != 0.0 || delta.y != 0.0 {
-            self.edge_continue_let_go(false);
+            if self.edge_continue.held.take().is_some()
+                && let Some(log) = &mut self.edge_continue.log
+            {
+                log.push(now, "stop-dropped", serde_json::json!({}));
+            }
+            self.edge_continue.scrolled = now;
             for pad in &mut self.edge_continue.pads {
-                pad.track.scrolled(delta.x, delta.y);
+                pad.track.scrolled(now, delta.x, delta.y);
+            }
+            if let Some(log) = &mut self.edge_continue.log {
+                log.axis(now, "fingers", (delta.x, delta.y));
             }
         } else if stopped != [false; 2] {
             for pad in &mut self.edge_continue.pads {
-                pad.track.ended();
+                pad.track.ended(now, End::Stopped);
             }
-            let settles = self.edge_continue.went.map(|(at, _)| at + SETTLE_US).filter(|at| *at > self.input_now());
-            if let Some(at) = settles {
-                let held = self.edge_continue.held.get_or_insert(Held { at, axes: [false; 2] });
+            let went = self.edge_continue.went.map(|(at, _)| at);
+            if let Some(went) = went.filter(|at| at + SETTLE_WINDOW_US > now) {
+                let at = went.max(self.edge_continue.scrolled) + SETTLE_US;
+                let held = self.edge_continue.held.get_or_insert(Held { at, axes: [false; 2], step: 0 });
                 held.axes = [held.axes[0] || stopped[0], held.axes[1] || stopped[1]];
+                if let Some(log) = &mut self.edge_continue.log {
+                    log.push(now, "stop-held", serde_json::json!({ "until_ms": at as f64 / 1000.0 }));
+                }
                 self.edge_continue_wake();
                 return;
+            }
+            if let Some(log) = &mut self.edge_continue.log {
+                log.stop(now, went, false);
             }
         }
         self.edge_continue_wake();
         self.pointer_axis(frame, delta);
     }
 
-    /// Sends the stop kept back, behind the scroll too small to see when it `settled`.
-    fn edge_continue_let_go(&mut self, settled: bool) {
-        let Some(held) = self.edge_continue.held.take() else { return };
-        let time = InputTime::from_micros(self.input_now());
-        if settled && let Some((_, way)) = self.edge_continue.went.take() {
-            let by = Point::from((way.0.signum() * SETTLE_SCROLL * f64::from(way.0 != 0.0), way.1.signum() * SETTLE_SCROLL * f64::from(way.1 != 0.0)));
-            self.edge_continue_send(time, by);
+    /// The next step of the stop kept back: a scroll too small to see, or the stop behind them.
+    fn edge_continue_settle(&mut self) {
+        let now = self.input_now();
+        let Some(held) = &mut self.edge_continue.held else { return };
+        let way = self.edge_continue.went.map_or((0.0, 0.0), |(_, way)| way);
+        if let Some(scroll) = SETTLE_SCROLLS.get(held.step).filter(|_| way != (0.0, 0.0)) {
+            held.step += 1;
+            held.at = now + if held.step == SETTLE_SCROLLS.len() { SETTLE_STOP_US } else { SETTLE_STEP_US };
+            let along = |way: f64| if way == 0.0 { 0.0 } else { way.signum() * scroll };
+            let by = (along(way.0), along(way.1));
+            self.edge_continue_send(now, by, "settle");
+        } else {
+            self.edge_continue_let_go();
         }
-        let mut frame = AxisFrame::new(time).source(AxisSource::Finger);
+        // Clients hear at the next frame, as they hear input.
+        self.redraw_where_input_is();
+    }
+
+    /// Sends the stop kept back.
+    fn edge_continue_let_go(&mut self) {
+        let Some(held) = self.edge_continue.held.take() else { return };
+        let now = self.input_now();
+        let went = self.edge_continue.went.take();
+        if let Some(log) = &mut self.edge_continue.log {
+            log.stop(now, went.map(|w| w.0), held.step == SETTLE_SCROLLS.len());
+        }
+        let mut frame = AxisFrame::new(InputTime::from_micros(now)).source(AxisSource::Finger);
         for (axis, stopped) in [Axis::Horizontal, Axis::Vertical].into_iter().zip(held.axes) {
             if stopped {
                 frame = frame.stop(axis);
             }
         }
         self.pointer_axis(frame, Point::from((0.0, 0.0)));
-        // Clients hear at the next frame, as they hear input.
-        self.redraw_where_input_is();
     }
 
-    fn edge_continue_send(&mut self, time: InputTime, by: Point<f64, Logical>) {
-        let mut frame = AxisFrame::new(time).source(AxisSource::Finger);
-        for (axis, amount) in [(Axis::Horizontal, by.x), (Axis::Vertical, by.y)] {
+    fn edge_continue_send(&mut self, now: u64, by: (f64, f64), from: &str) {
+        let mut frame = AxisFrame::new(InputTime::from_micros(now)).source(AxisSource::Finger);
+        for (axis, amount) in [(Axis::Horizontal, by.0), (Axis::Vertical, by.1)] {
             if amount != 0.0 {
                 frame = frame.value(axis, amount);
             }
         }
-        self.pointer_axis(frame, by);
+        if let Some(log) = &mut self.edge_continue.log {
+            log.axis(now, from, by);
+        }
+        self.pointer_axis(frame, Point::from(by));
     }
 
     fn edge_continue_tick(&mut self) {
         let now = self.input_now();
-        let mut by = (0.0, 0.0);
+        let mut by = self.edge_continue.carry;
+        let mut went = false;
         for pad in &mut self.edge_continue.pads {
             if let Some((dx, dy)) = pad.track.tick(now) {
                 by = (by.0 + dx, by.1 + dy);
+                went = true;
             }
         }
-        if by != (0.0, 0.0) {
-            let factor = super::scroll_factor(&self.settings, AxisSource::Finger);
+        if went {
+            let whole = ((by.0 * 256.0).trunc() / 256.0, (by.1 * 256.0).trunc() / 256.0);
+            self.edge_continue.carry = (by.0 - whole.0, by.1 - whole.1);
             self.edge_continue.went = Some((now, by));
             self.power_input();
-            self.edge_continue_send(InputTime::from_micros(now), Point::from((by.0 * factor, by.1 * factor)));
-            self.redraw_where_input_is();
+            if whole != (0.0, 0.0) {
+                self.edge_continue_send(now, whole, "continue");
+                self.redraw_where_input_is();
+            }
         }
         if self.edge_continue.held.is_some_and(|h| now >= h.at) {
-            self.edge_continue_let_go(true);
+            self.edge_continue_settle();
         }
         self.edge_continue_wake();
     }
 
     /// One timer for whatever is due first: a touchpad's next step or the stop kept back.
     fn edge_continue_wake(&mut self) {
-        let due = self.edge_continue.pads.iter().filter_map(|p| p.track.deadline()).chain(self.edge_continue.held.map(|h| h.at)).min();
-        if self.edge_continue.timer.map(|t| t.1) == due {
+        let this = &mut self.edge_continue;
+        if !this.pads.iter().any(|p| p.track.going()) {
+            this.carry = (0.0, 0.0);
+        }
+        if let Some(log) = &mut this.log {
+            for pad in &mut this.pads {
+                pad.track.notes().into_iter().for_each(|note| log.note(note));
+            }
+        }
+        let due = this.pads.iter().filter_map(|p| p.track.deadline()).chain(this.held.map(|h| h.at)).min();
+        if this.timer.map(|t| t.1) == due {
             return;
         }
-        if let Some((token, _)) = self.edge_continue.timer.take() {
+        if let Some((token, _)) = this.timer.take() {
             self.loop_handle.remove(token);
         }
         let Some(due) = due else { return };
@@ -410,6 +587,29 @@ impl Subline {
             TimeoutAction::Drop
         });
         self.edge_continue.timer = timer.ok().map(|token| (token, due));
+    }
+
+    /// `subline msg pad-log`: keeping costs nothing until `on`, which starts anew.
+    pub fn pad_log_request(&mut self, command: PadLogCommand) -> Result<PadLogStatus, String> {
+        let this = &mut self.edge_continue;
+        match command {
+            PadLogCommand::On => {
+                let mut log = Log::default();
+                let now = Duration::from(self.frames.clock.now()).as_micros() as u64;
+                let pads: Vec<_> = this.pads.iter().map(|p| serde_json::json!({ "pad": p.id, "name": p.device.as_ref().map(|d| d.name().to_string()), "size_mm": p.slots.as_ref().map(Slots::size), "read": p.source.is_some() })).collect();
+                let c = config(&self.settings);
+                let told = c.map(|c| serde_json::json!({ "zone_mm": c.edge_mm, "slowest": c.slowest, "fastest": c.fastest, "follow": c.follow, "wait_ms": c.delay_us / 1000, "hold_mm": c.leave_mm }));
+                log.push(now, "on", serde_json::json!({ "pads": pads, "config": told, "scroll_factor": super::scroll_factor(&self.settings, AxisSource::Finger) }));
+                this.log = Some(log);
+            }
+            PadLogCommand::Off => this.log = None,
+            PadLogCommand::Status => {}
+            PadLogCommand::Dump { path } => this.log.as_ref().ok_or("pad-log is off".to_owned()).and_then(|log| log.dump(&path).map_err(|e| format!("{}: {e}", path.display())))?,
+        }
+        for pad in &mut this.pads {
+            pad.track.noting(this.log.is_some());
+        }
+        Ok(PadLogStatus { on: this.log.is_some(), kept: this.log.as_ref().map_or(0, |l| l.events.len()), trials: this.log.as_ref().map(|l| l.trials.iter().cloned().collect()).unwrap_or_default() })
     }
 }
 

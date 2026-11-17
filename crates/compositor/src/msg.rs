@@ -1,8 +1,9 @@
-use subline_ipc::{PerfCommand, PerfStatus, Request, Response, ShotTarget, Socket};
+use subline_ipc::{PadLogCommand, PadLogStatus, PerfCommand, PerfStatus, Request, Response, ShotTarget, Socket};
 
 const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot [--shown] <file.png> [display]|replay <trace.jsonl>|action <name>|workspace <n>|grid <n>|send-to-grid <n>
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
+       subline msg pad-log on|off|status|dump [file.jsonl]   (the scrolls going on at the touchpad's edge)
        subline msg inputs|home-apps|home-menu|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|light <lux>|input-pad on|off
        subline msg restart [binary]   (waits until the restarted compositor answers; into another binary if given)
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
@@ -75,6 +76,14 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             [c, on] if c == "overlay" && (on == "on" || on == "off") => PerfCommand::Overlay(on == "on"),
             _ => return Err(usage().into()),
         }),
+        [cmd, rest @ ..] if cmd == "pad-log" => Request::PadLog(match rest {
+            [c] if c == "on" => PadLogCommand::On,
+            [c] if c == "off" => PadLogCommand::Off,
+            [c] if c == "status" => PadLogCommand::Status,
+            [c] if c == "dump" => PadLogCommand::Dump { path: std::path::absolute("subline-pad.jsonl")? },
+            [c, path] if c == "dump" => PadLogCommand::Dump { path: std::path::absolute(path)? },
+            _ => return Err(usage().into()),
+        }),
         _ => return Err(usage().into()),
     };
     let mut socket = Socket::connect()?;
@@ -89,6 +98,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             Request::Perf(PerfCommand::Status) => print_perf(&status),
             Request::Perf(PerfCommand::Dump { path }) => println!("{} frames written to {}", status.kept, path.display()),
             _ => println!("perf {}, overlay {}, {} frames", if status.on { "on" } else { "off" }, if status.overlay { "on" } else { "off" }, status.frames),
+        },
+        Response::PadLog(status) => match &request {
+            Request::PadLog(PadLogCommand::Dump { path }) => println!("{} events written to {}", status.kept, path.display()),
+            _ => print_pad_log(&status),
         },
         Response::Outputs(outputs) => {
             for o in &outputs.outputs {
@@ -300,6 +313,30 @@ fn restart(request: Request) -> Result<(), Box<dyn std::error::Error>> {
         if std::time::Instant::now() > deadline {
             return Err(format!("no answer on {} after 30 s", path.display()).into());
         }
+    }
+}
+
+fn print_pad_log(s: &PadLogStatus) {
+    println!("pad-log {}; {} events kept, {} scrolls went on", if s.on { "on" } else { "off" }, s.kept, s.trials.len());
+    for (i, t) in s.trials.iter().enumerate() {
+        let lines = |px: f64| px / 20.0;
+        let end = match (&t.end, t.stop_after_ms) {
+            (None, _) => "still going".to_owned(),
+            (Some(end), None) => format!("ended: {end} ({:.1} mm from the rest); the app has heard no stop yet", t.moved_mm),
+            (Some(end), Some(after)) => format!("ended: {end} ({:.1} mm from the rest); stop {after} ms after its last scroll, {:.2} px in the 200 ms before", t.moved_mm, t.late_px),
+        };
+        println!(
+            "{:>3}  at {:.3} s  {:.1} mm from the edge  came at {:.0} px/s ({:.1} lines/s)  went on at {:.0} px/s ({:.1} lines/s) for {:.2} s, {:.0} px  {end}",
+            i + 1,
+            t.at_ms as f64 / 1000.0,
+            t.to_edge_mm,
+            t.pace,
+            lines(t.pace),
+            t.speed,
+            lines(t.speed),
+            t.ran_ms as f64 / 1000.0,
+            t.sent_px.abs(),
+        );
     }
 }
 

@@ -1,71 +1,50 @@
 //! A two-finger scroll that comes to rest at the edge of the touchpad it was heading for goes on
-//! until the fingers lift or move, as Windows' Precision Touchpad host does. libinput says how
-//! the scroll went (its sign carries natural scrolling) and the touchpad's own contacts say
-//! where the fingers are; libinput sends nothing while they rest.
+//! at a steady pace until a finger lifts or clearly moves: for long pages and scrollback on a
+//! small pad. libinput says how the scroll went (its sign carries natural scrolling, its pace is
+//! the content's) and the touchpad's own contacts say where the fingers are; libinput sends
+//! nothing while they rest.
 
-/// Speed against distance from the edge, both as shares of the whole: measured on Windows with
-/// a Surface Pro 9 Type Cover as 13000 wheel units a second within 1 mm of the edge, 6500 at
-/// 1.5 mm, 3600 at 2 mm and none from 3 mm.
-const MEASURED: [(f64, f64); 5] = [(0.0, 1.0), (1.0 / 3.0, 1.0), (0.5, 0.5), (2.0 / 3.0, 3600.0 / 13000.0), (1.0, 0.0)];
-/// Fingers creeping this far from where they stopped are moving, however slowly.
-const DRIFT_MM: f64 = 1.0;
-/// Resting fingers may send no frame at all: none for this long after a moving one is a rest.
-const QUIET_US: u64 = 50_000;
+use std::collections::VecDeque;
+
+/// Fingers staying within this of where they stopped are at rest: a resting fingertip's place
+/// wanders a few tenths of a mm.
+const REST_MM: f64 = 0.5;
+/// The pace of the scroll is taken over this long before the fingers came to rest, and libinput's
+/// scroll for the frame they stopped in may come this long after it.
+const PACE_US: u64 = 300_000;
+const SLACK_US: u64 = 30_000;
+const SHORTEST_US: u64 = 50_000;
+/// libinput's scroll is kept for the longest rest before going on and the pace before it.
+const KEPT_US: u64 = 3_000_000;
+/// The scroll that goes on reaches its speed over this long, so one begun by a pause not meant
+/// for it has moved little by the time the fingers lift.
+const RAMP_US: u64 = 300_000;
+const PERIOD_US: u64 = 8_000;
 /// A late tick scrolls for this many periods at most.
-const LATE: f64 = 4.0;
-
-/// How the speed falls from the edge to the zone's inner end.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Curve {
-    /// As measured on Windows: full within a third of the zone, then steeply down.
-    #[default]
-    Measured,
-    Linear,
-    /// Flat near the edge and near the inner end (smoothstep).
-    Ease,
-}
-
-impl Curve {
-    pub fn named(name: &str) -> Self {
-        match name {
-            "linear" => Curve::Linear,
-            "ease" => Curve::Ease,
-            _ => Curve::Measured,
-        }
-    }
-
-    /// The share of the full speed at `x`, the distance as a share of the zone.
-    fn at(self, x: f64) -> f64 {
-        let x = x.clamp(0.0, 1.0);
-        match self {
-            Curve::Measured => MEASURED.windows(2).find(|w| x <= w[1].0).map_or(0.0, |w| w[0].1 + (w[1].1 - w[0].1) * (x - w[0].0) / (w[1].0 - w[0].0)),
-            Curve::Linear => 1.0 - x,
-            Curve::Ease => {
-                let t = 1.0 - x;
-                t * t * (3.0 - 2.0 * t)
-            }
-        }
-    }
-}
+const LATE: u64 = 4;
+/// Where the fingers rest follows them this fast while the scroll goes on: a hand tiring over a
+/// long page drifts, a finger meaning to end it moves many times faster.
+const DRIFT_MM_S: f64 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ContinueConfig {
-    /// Both fingers rest this close to the edge; the speed is none from here inwards.
+    /// The finger nearest the edge rests this close to it.
     pub edge_mm: f64,
-    /// The scroll at the edge itself, in the scroll's own units (logical pixels) a second.
-    pub speed: f64,
-    pub curve: Curve,
-    /// A finger moving less than this between two frames is at rest.
-    pub still_mm: f64,
+    /// The scroll going on is never slower or faster than these, in the scroll's own units
+    /// (logical pixels) a second.
+    pub slowest: f64,
+    pub fastest: f64,
+    /// The share of the pace the fingers scrolled at as they came to the edge.
+    pub follow: f64,
     /// The rest before the scroll goes on.
     pub delay_us: u64,
-    /// Scroll events a second.
-    pub rate: f64,
+    /// A finger moving this far from where it rested ends the scroll going on.
+    pub leave_mm: f64,
 }
 
 impl Default for ContinueConfig {
     fn default() -> Self {
-        Self { edge_mm: 3.0, speed: 1625.0, curve: Curve::Measured, still_mm: 0.3, delay_us: 100_000, rate: 150.0 }
+        Self { edge_mm: 4.0, slowest: 20.0, fastest: 400.0, follow: 0.1, delay_us: 250_000, leave_mm: 1.5 }
     }
 }
 
@@ -79,11 +58,68 @@ pub struct Contact {
 
 type Pair = [Contact; 2];
 
+/// What ended a scroll going on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// Fewer than two fingers are left.
+    Lifted,
+    /// More than two are down.
+    Extra,
+    /// A finger moved further than `leave_mm`.
+    Moved,
+    /// libinput's scroll ended.
+    Stopped,
+    /// A press, another gesture or the session going away took the touchpad.
+    Taken,
+}
+
+/// What became of fingers that rested for the delay.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Verdict {
+    /// The scroll goes on at this speed.
+    Goes { speed: f64 },
+    /// libinput was not scrolling as they came to rest, or they had not been seen moving.
+    NoScroll,
+    /// The finger nearest the edge they went towards is further from it than `edge_mm`.
+    Outside,
+}
+
+/// What was decided and why, for the record of a trial.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Note {
+    Rest {
+        at: u64,
+        since: u64,
+        fingers: [(f64, f64); 2],
+        vertical: bool,
+        /// From the nearer finger to the edge headed for [mm]; none without a heading.
+        to_edge: Option<f64>,
+        /// libinput's scroll before the rest, units a second.
+        pace: f64,
+        verdict: Verdict,
+    },
+    End {
+        at: u64,
+        why: End,
+        fingers: Option<[(f64, f64); 2]>,
+        /// How far the finger that moved most was last seen from where it rested [mm].
+        moved: f64,
+        ran_us: u64,
+        sent: f64,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Rest {
+    at: Pair,
+    since: u64,
+    judged: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
     Idle,
-    Armed { since: u64 },
-    Going { last: u64 },
+    Going { since: u64, last: u64, speed: f64, sent: f64 },
 }
 
 #[derive(Debug, Clone)]
@@ -91,22 +127,17 @@ pub struct EdgeContinue {
     pub config: ContinueConfig,
     /// The touchpad's width and height [mm].
     size: (f64, f64),
-    prev: Option<Pair>,
-    /// Where the fingers last stood still or last moved from.
-    anchor: Option<Pair>,
+    seen: Option<(u64, Pair)>,
+    rest: Option<Rest>,
     /// The way the fingers' middle last went [mm].
     heading: (f64, f64),
-    /// The last frame they moved in, until they are seen at rest.
-    moved: Option<u64>,
-    /// libinput's scroll while one goes on, the later events weighing more.
-    scroll: Option<(f64, f64)>,
+    /// libinput's scroll, each with when it came.
+    scrolls: VecDeque<(u64, f64, f64)>,
     phase: Phase,
     vertical: bool,
-    /// The sign of the scroll that goes on, and of the fingers' way to the edge.
+    /// The sign of the scroll that goes on.
     out: f64,
-    toward: f64,
-    /// Scroll units a second now.
-    speed: f64,
+    notes: Option<Vec<Note>>,
 }
 
 fn apart(a: &Pair, b: &Pair) -> f64 {
@@ -118,9 +149,13 @@ fn middle(p: &Pair) -> (f64, f64) {
     ((p[0].x + p[1].x) / 2.0, (p[0].y + p[1].y) / 2.0)
 }
 
+fn places(p: &Pair) -> [(f64, f64); 2] {
+    [(p[0].x, p[0].y), (p[1].x, p[1].y)]
+}
+
 impl EdgeContinue {
     pub fn new(config: ContinueConfig) -> Self {
-        Self { config, size: (0.0, 0.0), prev: None, anchor: None, heading: (0.0, 0.0), moved: None, scroll: None, phase: Phase::Idle, vertical: true, out: 0.0, toward: 0.0, speed: 0.0 }
+        Self { config, size: (0.0, 0.0), seen: None, rest: None, heading: (0.0, 0.0), scrolls: VecDeque::new(), phase: Phase::Idle, vertical: true, out: 0.0, notes: None }
     }
 
     /// The scroll is going on by itself.
@@ -128,124 +163,148 @@ impl EdgeContinue {
         matches!(self.phase, Phase::Going { .. })
     }
 
-    /// libinput's finger scroll went on by this much. One against the scroll going on by itself
-    /// ends it: the fingers turned back.
-    pub fn scrolled(&mut self, dx: f64, dy: f64) {
+    /// Keeps what is decided from now on for `notes`, or stops keeping it.
+    pub fn noting(&mut self, on: bool) {
+        self.notes = on.then(Vec::new);
+    }
+
+    pub fn notes(&mut self) -> Vec<Note> {
+        self.notes.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// libinput's finger scroll went on by this much at `t_us`.
+    pub fn scrolled(&mut self, t_us: u64, dx: f64, dy: f64) {
         if dx == 0.0 && dy == 0.0 {
             return;
         }
-        let was = self.scroll.unwrap_or((0.0, 0.0));
-        self.scroll = Some((was.0 * 0.5 + dx, was.1 * 0.5 + dy));
-        let along = if self.vertical { dy } else { dx };
-        if self.phase != Phase::Idle && along * self.out < 0.0 {
-            self.phase = Phase::Idle;
+        while self.scrolls.front().is_some_and(|s| s.0 + KEPT_US < t_us) {
+            self.scrolls.pop_front();
         }
+        self.scrolls.push_back((t_us, dx, dy));
     }
 
-    /// libinput's scroll ended (the fingers lifted), or something else has the touchpad now: a
-    /// press, a pinch, a swipe.
-    pub fn ended(&mut self) {
-        self.scroll = None;
-        self.moved = None;
-        self.phase = Phase::Idle;
+    /// libinput's scroll ended (the fingers lifted), or something else has the touchpad now.
+    pub fn ended(&mut self, t_us: u64, why: End) {
+        self.scrolls.clear();
+        self.end(t_us, why);
+    }
+
+    fn end(&mut self, at: u64, why: End) {
+        if let Phase::Going { since, sent, .. } = std::mem::replace(&mut self.phase, Phase::Idle)
+            && let Some(notes) = &mut self.notes
+        {
+            let fingers = self.seen.map(|(_, p)| p);
+            let moved = fingers.zip(self.rest).map_or(0.0, |(p, rest)| apart(&p, &rest.at));
+            notes.push(Note::End { at, why, fingers: fingers.map(|p| places(&p)), moved, ran_us: at.saturating_sub(since), sent });
+        }
     }
 
     /// The fingers on a touchpad of `size` [mm] as of one frame. Anything but two is no scroll.
     pub fn contacts(&mut self, t_us: u64, size: (f64, f64), contacts: &[Contact]) {
         self.size = size;
         let &[a, b] = contacts else {
-            (self.prev, self.anchor, self.moved, self.phase) = (None, None, None, Phase::Idle);
+            self.end(t_us, if contacts.len() < 2 { End::Lifted } else { End::Extra });
+            (self.seen, self.rest) = (None, None);
             return;
         };
         let cur = if a.id <= b.id { [a, b] } else { [b, a] };
-        let same = |p: &Pair| p[0].id == cur[0].id && p[1].id == cur[1].id;
-        let Some(prev) = self.prev.replace(cur).filter(same) else {
-            (self.anchor, self.moved, self.phase) = (Some(cur), None, Phase::Idle);
+        let Some(rest) = self.rest.filter(|r| r.at[0].id == cur[0].id && r.at[1].id == cur[1].id) else {
+            self.end(t_us, End::Lifted);
+            self.seen = Some((t_us, cur));
+            self.rest = Some(Rest { at: cur, since: t_us, judged: false });
+            self.heading = (0.0, 0.0);
             return;
         };
-        let anchor = self.anchor.unwrap_or(prev);
-        let going = self.phase != Phase::Idle;
-        let from = if apart(&cur, &prev) > self.config.still_mm {
-            Some(prev)
-        } else if !going && apart(&cur, &anchor) > DRIFT_MM {
-            Some(anchor)
-        } else {
-            None
-        };
-        if let Some(from) = from {
-            let (to, from) = (middle(&cur), middle(&from));
-            let step = (to.0 - from.0, to.1 - from.1);
-            self.heading = if self.moved.is_some() { (self.heading.0 * 0.5 + step.0, self.heading.1 * 0.5 + step.1) } else { step };
-            (self.moved, self.anchor, self.phase) = (Some(t_us), Some(cur), Phase::Idle);
-        } else if going {
-            // Creeping inside the zone: the speed follows the distance.
-            match self.reach(&cur) {
-                Some(d) => self.speed = self.speed_at(d),
-                None => self.phase = Phase::Idle,
+        let before = self.seen.replace((t_us, cur));
+        let going = self.going();
+        let mut at = rest.at;
+        if going && let Some((was, held)) = before {
+            // Towards where they were until this frame: a touchpad may tell nothing while they rest.
+            let reach = DRIFT_MM_S * t_us.saturating_sub(was) as f64 / 1e6;
+            for (p, c) in at.iter_mut().zip(&held) {
+                let (dx, dy) = (c.x - p.x, c.y - p.y);
+                let k = (reach / dx.hypot(dy)).min(1.0);
+                if k.is_finite() {
+                    (p.x, p.y) = (p.x + dx * k, p.y + dy * k);
+                }
             }
-            self.anchor = Some(cur);
-        } else if self.moved.take().is_some() {
-            self.settle(&cur, t_us);
+        }
+        let moved = apart(&cur, &at);
+        if moved > if going { self.config.leave_mm } else { REST_MM } {
+            let (to, from) = (middle(&cur), middle(&rest.at));
+            let step = (to.0 - from.0, to.1 - from.1);
+            let turned = step.0 * self.heading.0 + step.1 * self.heading.1 < 0.0;
+            // Only the stroke that came to rest tells the edge: not the one before a rest or a turn.
+            self.heading = if rest.judged || turned { step } else { (self.heading.0 * 0.5 + step.0, self.heading.1 * 0.5 + step.1) };
+            self.rest = Some(Rest { at, ..rest });
+            self.end(t_us, End::Moved);
+            self.rest = Some(Rest { at: cur, since: t_us, judged: false });
+        } else {
+            self.rest = Some(Rest { at, ..rest });
         }
     }
 
-    fn speed_at(&self, mm: f64) -> f64 {
-        self.config.speed * self.config.curve.at(mm / self.config.edge_mm)
+    /// How far a finger is from the edge the fingers went towards.
+    fn to_edge(&self, c: &Contact) -> Option<f64> {
+        let (at, size, toward) = if self.vertical { (c.y, self.size.1, self.heading.1) } else { (c.x, self.size.0, self.heading.0) };
+        (toward != 0.0).then(|| (if toward > 0.0 { size - at } else { at }).max(0.0))
     }
 
-    /// How far the nearer finger is from the edge they went towards, when both are in the zone.
-    fn reach(&self, cur: &Pair) -> Option<f64> {
-        let far = |c: &Contact| {
-            let (at, size) = if self.vertical { (c.y, self.size.1) } else { (c.x, self.size.0) };
-            (if self.toward > 0.0 { size - at } else { at }).max(0.0)
+    /// The fingers have rested for the delay: at the edge the scroll was heading for it goes on,
+    /// at a share of the pace they came there with.
+    fn judge(&mut self, at: u64) {
+        let Some(rest) = &mut self.rest else { return };
+        rest.judged = true;
+        if let Some((_, now)) = self.seen {
+            rest.at = now;
+        }
+        let (since, pair) = (rest.since, rest.at);
+        let stroke = || self.scrolls.iter().filter(|s| s.0 + PACE_US >= since && s.0 <= since + SLACK_US);
+        let (dx, dy) = stroke().fold((0.0, 0.0), |(dx, dy), s| (dx + s.1, dy + s.2));
+        self.vertical = dy.abs() >= dx.abs();
+        let of = |s: &(u64, f64, f64)| if self.vertical { s.2 } else { s.1 };
+        let along = if self.vertical { dy } else { dx };
+        // What came after the first of them came over the time from it to the last.
+        let pace = stroke().next().zip(stroke().last()).map_or(0.0, |(first, last)| (along - of(first)).abs() * 1e6 / (last.0 - first.0).max(SHORTEST_US) as f64);
+        let to_edge = self.to_edge(&pair[0]).zip(self.to_edge(&pair[1])).map(|(a, b)| a.min(b));
+        let verdict = match to_edge {
+            Some(mm) if along != 0.0 && mm <= self.config.edge_mm + 1e-9 => Verdict::Goes { speed: (self.config.follow * pace).clamp(self.config.slowest, self.config.fastest.max(self.config.slowest)) },
+            Some(_) if along != 0.0 => Verdict::Outside,
+            _ => Verdict::NoScroll,
         };
-        let (a, b) = (far(&cur[0]), far(&cur[1]));
-        (a.max(b) <= self.config.edge_mm + 1e-9).then_some(a.min(b))
-    }
-
-    /// The fingers came to rest at `since`: at the edge the scroll was heading for it is armed.
-    fn settle(&mut self, cur: &Pair, since: u64) {
-        let Some(scroll) = self.scroll else { return };
-        self.vertical = scroll.1.abs() >= scroll.0.abs();
-        let (out, toward) = if self.vertical { (scroll.1, self.heading.1) } else { (scroll.0, self.heading.0) };
-        if out == 0.0 || toward == 0.0 {
-            return;
+        if let Verdict::Goes { speed } = verdict {
+            self.out = along.signum();
+            self.phase = Phase::Going { since: at, last: at, speed, sent: 0.0 };
         }
-        (self.out, self.toward) = (out.signum(), toward.signum());
-        if let Some(d) = self.reach(cur) {
-            self.speed = self.speed_at(d);
-            self.phase = Phase::Armed { since };
+        if let Some(notes) = &mut self.notes {
+            notes.push(Note::Rest { at, since, fingers: places(&pair), vertical: self.vertical, to_edge, pace, verdict });
         }
     }
 
     /// When `tick` is due next; none while only input can change anything.
     pub fn deadline(&self) -> Option<u64> {
         match self.phase {
-            Phase::Idle => self.moved.filter(|_| self.scroll.is_some()).map(|t| t + QUIET_US),
-            Phase::Armed { since } => Some(since + self.config.delay_us),
-            Phase::Going { last } => Some(last + (1e6 / self.config.rate) as u64),
+            Phase::Idle => self.rest.filter(|r| !r.judged && !self.scrolls.is_empty()).map(|r| r.since + self.config.delay_us),
+            Phase::Going { last, .. } => Some(last + PERIOD_US),
         }
     }
 
     /// The scroll due at `t_us`, in the units and with the sign of libinput's.
     pub fn tick(&mut self, t_us: u64) -> Option<(f64, f64)> {
-        if self.phase == Phase::Idle
-            && let Some(moved) = self.moved.filter(|m| t_us >= m + QUIET_US)
-        {
-            self.moved = None;
-            if let Some(cur) = self.prev {
-                self.settle(&cur, moved);
-            }
+        if self.phase == Phase::Idle && self.deadline().is_some_and(|due| t_us >= due) {
+            self.judge(t_us);
+            return None;
         }
-        let period = 1e6 / self.config.rate;
-        let us = match self.phase {
-            Phase::Armed { since } if t_us >= since + self.config.delay_us => period,
-            Phase::Going { last } if t_us > last => ((t_us - last) as f64).min(LATE * period),
-            _ => return None,
-        };
-        self.phase = Phase::Going { last: t_us };
-        let amount = self.out * self.speed * us / 1e6;
-        (amount != 0.0).then(|| if self.vertical { (0.0, amount) } else { (amount, 0.0) })
+        let Phase::Going { since, last, speed, sent } = &mut self.phase else { return None };
+        if t_us <= *last {
+            return None;
+        }
+        let us = (t_us - *last).min(LATE * PERIOD_US);
+        let ramp = ((t_us - *since) as f64 / RAMP_US as f64).min(1.0);
+        let amount = self.out * *speed * ramp * us as f64 / 1e6;
+        *last = t_us;
+        *sent += amount;
+        Some(if self.vertical { (0.0, amount) } else { (amount, 0.0) })
     }
 }
 
@@ -256,6 +315,8 @@ mod tests {
     /// The Type Cover's touchpad.
     const PAD: (f64, f64) = (96.2, 52.4);
     const MS: u64 = 1000;
+    /// libinput's scroll for a mm of the fingers' way.
+    const PER_MM: f64 = 12.0;
 
     struct Run {
         pad: EdgeContinue,
@@ -265,7 +326,9 @@ mod tests {
 
     impl Run {
         fn new() -> Self {
-            Self { pad: EdgeContinue::new(ContinueConfig::default()), t: 0, scrolled: 0.0 }
+            let mut pad = EdgeContinue::new(ContinueConfig::default());
+            pad.noting(true);
+            Self { pad, t: 0, scrolled: 0.0 }
         }
 
         /// Every tick due until `to`.
@@ -274,9 +337,6 @@ mod tests {
                 self.t = at.max(self.t);
                 if let Some((dx, dy)) = self.pad.tick(self.t) {
                     self.scrolled += dx + dy;
-                }
-                if self.pad.deadline() == Some(at) {
-                    break;
                 }
             }
             self.t = to;
@@ -289,14 +349,16 @@ mod tests {
             self.pad.contacts(self.t, PAD, &contacts);
         }
 
-        /// Two fingers going down the pad from `from` to `to` mm, libinput scrolling by `sign` a mm.
-        fn scroll(&mut self, from: f64, to: f64, sign: f64) {
-            let steps = 20;
+        /// Two fingers, the second 6 mm behind, going down the pad from `from` to `to` mm at
+        /// `mm_s`, libinput scrolling by `sign` times their way.
+        fn stroke(&mut self, from: f64, to: f64, mm_s: f64, sign: f64) {
+            let steps = ((to - from).abs() / mm_s * 100.0).round().max(1.0) as usize;
+            let back = 6.0 * (to - from).signum();
             for i in 0..=steps {
                 let y = from + (to - from) * i as f64 / steps as f64;
-                self.frame(&[(40.0, y), (55.0, y)]);
+                self.frame(&[(40.0, y), (55.0, y - back)]);
                 if i > 0 {
-                    self.pad.scrolled(0.0, sign * (to - from) / steps as f64);
+                    self.pad.scrolled(self.t, 0.0, sign * PER_MM * (to - from) / steps as f64);
                 }
             }
         }
@@ -306,133 +368,258 @@ mod tests {
             self.until(self.t + ms * MS);
             self.scrolled - before
         }
+
+        fn lift(&mut self) {
+            self.frame(&[]);
+            self.pad.ended(self.t, End::Stopped);
+        }
+
+        fn speed(&mut self) -> Option<f64> {
+            self.pad.notes().iter().rev().find_map(|n| match n {
+                Note::Rest { verdict: Verdict::Goes { speed }, .. } => Some(*speed),
+                _ => None,
+            })
+        }
+
+        fn ended(&mut self) -> Option<End> {
+            self.pad.notes().iter().rev().find_map(|n| match n {
+                Note::End { why, .. } => Some(*why),
+                _ => None,
+            })
+        }
     }
 
     #[test]
     fn a_scroll_resting_at_the_edge_goes_on_until_the_fingers_lift() {
         let mut run = Run::new();
-        run.scroll(20.0, 51.9, 1.0);
-        assert_eq!(run.rest(95), 0.0, "not before they have rested 100 ms");
+        run.stroke(20.0, 51.0, 30.0, 1.0);
+        assert_eq!(run.rest(245), 0.0, "not before they have rested 250 ms");
+        run.rest(305);
         let went = run.rest(1000);
-        assert!((went - 1625.0).abs() < 20.0, "a second at the edge: {went}");
-        run.frame(&[]);
-        run.pad.ended();
+        assert!((went - 36.0).abs() < 1.0, "a tenth of the 360 a second they came with: {went}");
+        run.frame(&[(40.0, 51.4), (55.0, 45.0)]);
+        run.lift();
         assert_eq!(run.rest(500), 0.0, "lifted");
+        let notes = run.pad.notes();
+        assert!(matches!(notes[..], [.., Note::End { why: End::Lifted, moved, .. }] if (moved - 0.4).abs() < 0.02), "and how far the fingers had crept is kept: {notes:?}");
+    }
+
+    #[test]
+    fn it_begins_gently() {
+        let mut run = Run::new();
+        run.stroke(20.0, 51.0, 100.0, 1.0);
+        run.rest(250);
+        let first = run.rest(100);
+        let whole = run.rest(100);
+        assert!(first > 0.0 && first < 0.25 * 12.0, "a sixth of the speed over the first 100 ms: {first}");
+        assert!(first < whole);
+        run.rest(100);
+        let whole = run.rest(100);
+        assert!((whole - 12.0).abs() < 1.0, "120 a second from 300 ms on: {whole}");
     }
 
     #[test]
     fn it_goes_the_way_libinput_scrolled() {
         for sign in [1.0, -1.0] {
             let mut run = Run::new();
-            run.scroll(20.0, 51.9, sign);
-            assert!(run.rest(500) * sign > 0.0, "natural scrolling or not, as before");
+            run.stroke(20.0, 51.0, 60.0, sign);
+            assert!(run.rest(800) * sign > 0.0, "natural scrolling or not, as before");
             let mut up = Run::new();
-            up.scroll(30.0, 0.4, sign);
-            assert!(up.rest(500) * sign < 0.0, "towards the top edge");
+            up.stroke(30.0, 1.0, 60.0, sign);
+            assert!(up.rest(800) * sign < 0.0, "towards the top edge");
         }
     }
 
     #[test]
-    fn a_still_frame_arms_it_too() {
+    fn the_speed_is_a_share_of_the_pace_they_came_with_between_the_slowest_and_the_fastest() {
+        let speed = |mm_s: f64, config: ContinueConfig| {
+            let mut run = Run::new();
+            run.pad.config = config;
+            run.stroke(10.0, 51.0, mm_s, 1.0);
+            run.rest(300);
+            run.speed().unwrap()
+        };
+        let d = ContinueConfig::default();
+        for (mm_s, px_s) in [(5.0, 20.0), (30.0, 36.0), (100.0, 120.0), (250.0, 300.0), (500.0, 400.0)] {
+            let got = speed(mm_s, d);
+            assert!((got - px_s).abs() < px_s * 0.05, "{mm_s} mm/s: {got}");
+        }
+        assert_eq!(speed(100.0, ContinueConfig { follow: 0.0, ..d }), 20.0, "following nothing: the slowest, always");
+        assert_eq!(speed(100.0, ContinueConfig { slowest: 80.0, fastest: 80.0, ..d }), 80.0, "one speed");
+        assert_eq!(speed(100.0, ContinueConfig { slowest: 80.0, fastest: 30.0, ..d }), 80.0);
+
+        // Slowing into the edge: the pace of the last 300 ms, not of the sweep before.
         let mut run = Run::new();
-        run.scroll(20.0, 51.9, 1.0);
-        run.frame(&[(40.0, 51.9), (55.0, 51.95)]);
-        assert_eq!(run.rest(85), 0.0);
-        assert!(run.rest(30) > 0.0, "100 ms after the still frame");
+        run.stroke(10.0, 40.0, 200.0, 1.0);
+        run.stroke(40.0, 51.0, 30.0, 1.0);
+        run.rest(300);
+        let got = run.speed().unwrap();
+        assert!((got - 36.0).abs() < 3.0, "{got}");
+    }
+
+    #[test]
+    fn the_speed_does_not_follow_the_fingers_once_it_goes() {
+        let mut run = Run::new();
+        run.stroke(20.0, 50.0, 100.0, 1.0);
+        run.rest(600);
+        let before = run.rest(500);
+        // A lifting finger's place creeps towards the edge by a mm before it is gone.
+        let from = run.scrolled;
+        for i in 1..=5 {
+            run.frame(&[(40.0, 50.0 + 0.2 * i as f64), (55.0, 44.0)]);
+        }
+        run.rest(450);
+        let during = run.scrolled - from;
+        assert!((during - before).abs() < 1.5, "{before} then {during}");
+    }
+
+    #[test]
+    fn the_nearer_finger_is_the_one_at_the_edge() {
+        let mut run = Run::new();
+        run.stroke(20.0, 49.0, 60.0, 1.0);
+        assert!(run.rest(800) > 0.0, "3.4 mm, the other finger 9.4 mm");
+        let mut run = Run::new();
+        run.stroke(20.0, 47.5, 60.0, 1.0);
+        assert_eq!(run.rest(1000), 0.0, "4.9 mm from the edge");
+        assert!(matches!(run.pad.notes()[..], [Note::Rest { verdict: Verdict::Outside, to_edge: Some(mm), .. }] if (mm - 4.9).abs() < 0.01));
     }
 
     #[test]
     fn the_middle_and_the_edge_behind_do_nothing() {
         let mut run = Run::new();
-        run.scroll(10.0, 30.0, 1.0);
+        run.stroke(10.0, 30.0, 60.0, 1.0);
         assert_eq!(run.rest(1000), 0.0, "in the middle");
         let mut run = Run::new();
-        run.scroll(20.0, 48.0, 1.0);
-        assert_eq!(run.rest(1000), 0.0, "4.4 mm from the edge");
-        let mut run = Run::new();
-        run.scroll(20.0, 1.0, 1.0);
-        run.scroll(1.0, 2.0, 1.0);
+        run.stroke(20.0, 1.0, 60.0, 1.0);
+        run.stroke(1.0, 3.0, 60.0, 1.0);
         assert_eq!(run.rest(1000), 0.0, "going away from the edge beside it");
+    }
+
+    #[test]
+    fn a_pause_shorter_than_the_delay_is_no_rest() {
+        let mut run = Run::new();
+        run.stroke(20.0, 51.0, 60.0, 1.0);
+        run.rest(200);
+        run.stroke(51.0, 30.0, 60.0, 1.0);
+        assert_eq!(run.scrolled, 0.0, "turned back after 200 ms");
+        run.rest(1000);
+        assert_eq!(run.scrolled, 0.0);
+
+        // Creeping on, a mm every 100 ms, is no rest either.
+        let mut run = Run::new();
+        run.stroke(20.0, 49.0, 60.0, 1.0);
+        run.stroke(49.0, 52.0, 10.0, 1.0);
+        assert_eq!(run.scrolled, 0.0);
     }
 
     #[test]
     fn only_libinputs_two_finger_scroll_goes_on() {
         let mut run = Run::new();
         for i in 0..=20 {
-            let y = 20.0 + 31.9 * i as f64 / 20.0;
+            let y = 20.0 + 31.0 * i as f64 / 20.0;
             run.frame(&[(40.0, y), (55.0, y)]);
         }
         assert_eq!(run.rest(1000), 0.0, "two fingers libinput did not scroll with: a pinch");
+        assert_eq!(run.pad.deadline(), None);
 
         let mut run = Run::new();
         for i in 0..=20 {
-            run.frame(&[(40.0, 20.0 + 31.9 * i as f64 / 20.0)]);
-            run.pad.scrolled(0.0, 1.5);
+            run.frame(&[(40.0, 20.0 + 31.0 * i as f64 / 20.0)]);
+            run.pad.scrolled(run.t, 0.0, 1.5);
         }
         assert_eq!(run.rest(1000), 0.0, "one finger");
 
         let mut run = Run::new();
-        run.scroll(20.0, 51.9, 1.0);
-        run.frame(&[(40.0, 51.9), (55.0, 51.9), (70.0, 51.9)]);
+        run.stroke(20.0, 51.0, 60.0, 1.0);
+        run.frame(&[(40.0, 51.0), (55.0, 45.0), (70.0, 51.0)]);
         assert_eq!(run.rest(1000), 0.0, "a third finger");
 
         let mut run = Run::new();
-        run.scroll(20.0, 51.9, 1.0);
-        run.pad.ended();
+        run.stroke(20.0, 51.0, 60.0, 1.0);
+        run.pad.ended(run.t, End::Taken);
         assert_eq!(run.rest(1000), 0.0, "a press or a gesture took the touchpad");
     }
 
     #[test]
-    fn moving_away_or_back_ends_it_at_once() {
+    fn what_a_resting_finger_does_goes_on_and_a_meant_move_ends_it() {
         let mut run = Run::new();
-        run.scroll(20.0, 51.9, 1.0);
-        assert!(run.rest(400) > 0.0);
-        run.frame(&[(40.0, 51.0), (55.0, 51.0)]);
-        assert!(!run.pad.going(), "0.9 mm in a frame");
-        run.frame(&[(40.0, 51.0), (55.0, 51.0)]);
-        assert_eq!(run.rest(1000), 0.0, "and resting there after going back is no scroll towards the edge");
-
-        let mut run = Run::new();
-        run.scroll(20.0, 51.9, 1.0);
-        assert!(run.rest(400) > 0.0);
-        run.pad.scrolled(0.0, -0.5);
-        assert!(!run.pad.going(), "libinput scrolled the other way");
-
-        let mut run = Run::new();
-        run.scroll(20.0, 51.9, 1.0);
-        assert!(run.rest(400) > 0.0);
-        for i in 1..=20 {
-            let y = 51.9 - 0.2 * i as f64;
-            run.frame(&[(40.0, y), (55.0, y)]);
+        run.stroke(20.0, 50.0, 60.0, 1.0);
+        run.rest(600);
+        // Trembling by 0.3 mm, and libinput scrolling a little each way with it.
+        for i in 0..100 {
+            let wobble = if i % 2 == 0 { 0.3 } else { -0.3 };
+            run.frame(&[(40.0 + wobble, 50.0 - wobble), (55.0, 44.0 + wobble)]);
+            run.pad.scrolled(run.t, 0.0, -wobble * PER_MM);
         }
-        assert!(!run.pad.going(), "crept out of the zone, 0.2 mm a frame");
+        assert!(run.pad.going(), "trembling");
+        // An adjustment: a mm back within 100 ms, held.
+        for i in 1..=10 {
+            run.frame(&[(40.0, 50.0 - 0.1 * i as f64), (55.0, 44.0 - 0.1 * i as f64)]);
+        }
+        run.rest(500);
+        assert!(run.pad.going(), "1 mm back");
+        // Drifting 3 mm over 12 s.
+        for i in 1..=1200 {
+            run.frame(&[(40.0 + 0.0025 * i as f64, 49.0), (55.0 + 0.0025 * i as f64, 43.0)]);
+        }
+        assert!(run.pad.going(), "0.25 mm/s for 12 s");
+        assert_eq!(run.ended(), None);
+
+        // Clearly back: 2 mm in 100 ms.
+        for i in 1..=10 {
+            run.frame(&[(43.0, 49.0 - 0.2 * i as f64), (58.0, 43.0 - 0.2 * i as f64)]);
+        }
+        assert!(!run.pad.going());
+        assert!(matches!(run.pad.notes()[..], [Note::End { why: End::Moved, moved, .. }] if moved > 1.5 && moved < 1.8));
+        assert_eq!(run.rest(1000), 0.0, "and resting there after going back is no scroll towards the edge");
     }
 
     #[test]
-    fn the_speed_follows_the_distance_as_measured() {
-        let at = |mm: f64, curve: Curve| {
-            let mut run = Run::new();
-            run.pad.config.curve = curve;
-            run.scroll(20.0, PAD.1 - mm, 1.0);
-            run.rest(150);
-            run.rest(1000)
-        };
-        for (mm, speed) in [(0.5, 1625.0), (1.0, 1625.0), (1.5, 812.5), (2.0, 450.0), (2.9, 45.0)] {
-            let went = at(mm, Curve::Measured);
-            assert!((went - speed).abs() < speed * 0.03 + 1.0, "{mm} mm: {went}");
-        }
-        assert!((at(1.5, Curve::Linear) - 812.5).abs() < 20.0);
-        assert!((at(0.75, Curve::Ease) - 1625.0 * 0.84375).abs() < 30.0);
+    fn a_touchpad_silent_while_they_rest_tells_the_move_all_the_same() {
+        let mut run = Run::new();
+        run.stroke(20.0, 50.0, 60.0, 1.0);
+        assert!(run.rest(5000) > 0.0, "no frame for 5 s");
+        run.frame(&[(40.0, 48.0), (55.0, 42.0)]);
+        assert_eq!(run.ended(), Some(End::Moved), "2 mm in the first frame after");
+    }
+
+    #[test]
+    fn pushing_on_towards_the_edge_ends_it_and_the_rest_after_goes_on_slowly() {
+        let mut run = Run::new();
+        run.stroke(20.0, 50.0, 200.0, 1.0);
+        run.rest(600);
+        assert!(run.speed().is_some_and(|s| (s - 240.0).abs() < 1.0));
+        run.stroke(50.0, 52.0, 10.0, 1.0);
+        assert_eq!(run.ended(), Some(End::Moved));
+        run.rest(300);
+        assert_eq!(run.speed(), Some(20.0), "a nudge's pace: the slowest");
+    }
+
+    #[test]
+    fn one_finger_lifting_or_libinputs_stop_ends_it_at_once() {
+        let mut run = Run::new();
+        run.stroke(20.0, 51.0, 60.0, 1.0);
+        run.rest(600);
+        run.frame(&[(40.0, 51.0)]);
+        assert!(!run.pad.going());
+        assert_eq!(run.rest(500), 0.0);
 
         let mut run = Run::new();
-        run.scroll(20.0, 51.9, 1.0);
-        run.rest(150);
-        for i in 1..=30 {
-            let back = 0.1 * i as f64;
-            run.frame(&[(40.0, 51.9 - back.min(1.0)), (55.0, 51.9 - back.min(1.5))]);
-        }
-        let went = run.rest(1000);
-        assert!((went - 812.5).abs() < 20.0, "crept back to 1.5 and 2 mm: the nearer finger's distance, live: {went}");
+        run.stroke(20.0, 51.0, 60.0, 1.0);
+        run.rest(600);
+        run.pad.ended(run.t, End::Stopped);
+        assert_eq!(run.ended(), Some(End::Stopped));
+        assert_eq!(run.rest(500), 0.0);
+    }
+
+    #[test]
+    fn a_late_tick_makes_up_four_periods_at_most() {
+        let mut run = Run::new();
+        run.stroke(20.0, 51.0, 100.0, 1.0);
+        run.rest(1000);
+        run.t += 500 * MS;
+        let (_, dy) = run.pad.tick(run.t).unwrap();
+        assert!((dy - 120.0 * 0.032).abs() < 1e-9, "{dy}");
     }
 
     #[test]
@@ -440,10 +627,10 @@ mod tests {
         let mut run = Run::new();
         for i in 0..=20 {
             let x = 60.0 + 35.0 * i as f64 / 20.0;
-            run.frame(&[(x, 20.0), (x, 35.0)]);
-            run.pad.scrolled(-1.75, 0.0);
+            run.frame(&[(x, 20.0), (x - 4.0, 35.0)]);
+            run.pad.scrolled(run.t, -21.0, 0.0);
         }
-        let went = run.rest(1000);
-        assert!(went < -1000.0, "towards the right edge, the way libinput scrolled: {went}");
+        let went = run.rest(1250);
+        assert!((went + 210.0 * 0.85).abs() < 3.0, "towards the right edge, the way libinput scrolled, a tenth of 2100 a second: {went}");
     }
 }
