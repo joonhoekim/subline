@@ -130,6 +130,7 @@ dbus-run-session -- sh -c 'subline --headless=1904x3040@2 --touch-rotation=0 --n
 - `sensor <normal|left-up|bottom-up|right-up>`: iio-sensor-proxy가 알린 것처럼 가속도계 값을 넣는다. 회전 잠금이 아니면 내장 패널이 돈다. DRM에서는 회전 애니메이션(캡처와 셰이더), 출력 회전, 터치 회전이 실제로 돈다.
 - `light <lux>`: iio-sensor-proxy의 `LightLevel`처럼 조도를 넣는다. `display.auto_brightness`가 켜져 있으면 밝기가 따라간다. 상태의 `auto_brightness`(조도, 목표, 사람의 조정)와 `brightness`로 확인한다. 상태의 `color`는 야간 조명이 켜졌는지, 지금 행렬과 목표(1000분의 1), 반전, 바뀌는 중인지, 디스플레이마다 어디서 하는지(`ctm`·`lut`·`shader`·`none`)를 보인다.
 - `touchpad {gesture, time_us}`: libinput의 터치패드 제스처 하나(`swipe-begin {fingers}`, `swipe-update {dx, dy}`, `swipe-end {cancelled}`, `pinch-*`, `hold-*`). `time_us`로 손가락의 빠르기를 정한다.
+- `pad-scroll {dx, dy}`: libinput의 두 손가락 스크롤 하나(둘 다 0이면 손가락을 뗀 끝). `pad-contacts {size, at}`(headless만): 가로·세로 `size` mm인 터치패드 위 손가락들의 자리(mm), 이벤트 노드의 한 보고처럼. 둘로 가장자리에서 스크롤 잇기(`touchpad.edge_continue`)를 터치패드 없이 지난다(`tests/touchpad.rs`). 시간에 걸린 판정(멈춤, 기다림, 속도)은 시각을 넣는 `subline-gesture`의 단위 시험이 본다.
 - `switch {switch: lid|tablet-mode, on}`: libinput 스위치처럼 덮개를 닫거나(on) 열고, 태블릿 모드를 켜고 끈다. 덮개는 다음 루프에 디스플레이를 다시 정한다(`outputs`로 확인).
 - `screen-power on|off`: 전원 키의 `off`와 같은 화면 끄기(`lock.after_off` 뒤 잠근다)와 켜기. 전원 키(`device-key 116`)는 `power.key`대로 한다(기본: 끄고 잠근다).
 - `power`(headless에서만): 전원 정책의 시계 앞당기기, logind 흉내(PrepareForSleep, 세션의 Lock·Unlock), 충전기, 자체 잠금 풀기·깨뜨리기. 시험이 기다리거나 재우지 않고 비밀번호를 모르게 한다(`tests/power.rs`, `tests/lock.rs`, [전원 상태](design/power.md#자체-잠금-화면-잠정)). 비밀번호 검사는 headless에서 `SUBLINE_TEST_PASSWORD`가 대신한다.

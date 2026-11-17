@@ -19,6 +19,7 @@ impl Subline {
         self.tablet_added(&device);
         self.input_device_configure(device);
         self.keyboards_changed();
+        self.edge_continue_configure();
     }
 
     pub fn input_device_removed(&mut self, device: &Device) {
@@ -26,6 +27,7 @@ impl Subline {
         self.input_devices.retain(|d| d != device);
         self.touchscreens.retain(|(d, _)| d != device);
         self.keyboards_changed();
+        self.edge_continue_configure();
     }
 
     /// The tablet's buttons (power, volume, the headset jack) are keyboards to libinput too; a
@@ -59,6 +61,7 @@ impl Subline {
                     keyboard: d.has_capability(DeviceCapability::Keyboard) && d.keyboard_has_key(KEY_A) == Ok(true),
                     pointer: d.has_capability(DeviceCapability::Pointer),
                     display: touch.then(|| self.touch_display_of(d)).flatten().map(|i| self.displays.list[i].output.name()),
+                    contacts: self.edge_continue.reads(d),
                 }
             })
             .collect()

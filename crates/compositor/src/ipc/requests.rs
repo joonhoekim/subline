@@ -73,7 +73,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::OutputAdd { .. } | Request::OutputAddTwin { .. } | Request::OutputRemove { .. } | Request::OutputSet { .. }
         | Request::InputPad { .. } | Request::PointerMotion { .. } | Request::PointerButton { .. }
         | Request::PointerAxis { .. } | Request::DeviceKey { .. } | Request::Key { .. } | Request::KeyTap { .. }
-        | Request::Sensor { .. } | Request::Light { .. } | Request::Touchpad { .. } | Request::Switch { .. }
+        | Request::Sensor { .. } | Request::Light { .. } | Request::Touchpad { .. } | Request::PadScroll { .. } | Request::PadContacts { .. } | Request::Switch { .. }
         | Request::ScreenPower { .. } | Request::Power { .. } | Request::CloseWindow { .. }
         | Request::FocusWindow { .. } | Request::Restart { .. } | Request::RestartInto { .. }
         | Request::ChooseShare { .. } | Request::PickColor { .. } | Request::Tutorial { .. }
@@ -218,6 +218,25 @@ impl Subline {
                 let time = time_us.unwrap_or_else(|| self.start_time.elapsed().as_micros() as u64);
                 self.power_input();
                 self.pad_gesture(smithay::backend::input::InputTime::from_micros(time), gesture);
+                Ok(Response::Handled)
+            }
+            Request::PadScroll { dx, dy } => {
+                use smithay::backend::input::{Axis, AxisSource};
+                let time = smithay::backend::input::InputTime::now();
+                let mut frame = smithay::input::pointer::AxisFrame::new(time).source(AxisSource::Finger);
+                let factor = crate::input::scroll_factor(&self.settings, AxisSource::Finger);
+                let (dx, dy) = (dx * factor, dy * factor);
+                let stopped = dx == 0.0 && dy == 0.0;
+                for (axis, amount) in [(Axis::Horizontal, dx), (Axis::Vertical, dy)] {
+                    frame = if stopped { frame.stop(axis) } else if amount != 0.0 { frame.value(axis, amount) } else { frame };
+                }
+                self.power_input();
+                self.finger_axis(frame, (dx, dy).into(), [stopped; 2]);
+                Ok(Response::Handled)
+            }
+            Request::PadContacts { .. } if !self.caps.simulated => Err("touchpad contacts are headless only".into()),
+            Request::PadContacts { size, at } => {
+                self.edge_continue_contacts((size[0], size[1]), &at)?;
                 Ok(Response::Handled)
             }
             Request::Switch { switch, on } => {

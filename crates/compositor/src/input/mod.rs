@@ -3,6 +3,7 @@
 
 mod device_keys;
 mod devices;
+mod edge_continue;
 mod keyboard;
 mod pointer;
 mod switch;
@@ -19,6 +20,7 @@ use subline_gesture::TouchEvent;
 
 pub use device_keys::DeviceKey;
 pub use devices::scroll_factor;
+pub use edge_continue::EdgeContinues;
 pub use keyboard::{Keys, TextOwner, XKB_START};
 pub use switch::Switches;
 pub use touch::Touches;

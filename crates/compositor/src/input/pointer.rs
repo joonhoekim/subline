@@ -155,6 +155,7 @@ impl Subline {
         tracing::debug!(?state, ?at, "pointer button");
         let pressed = state == ButtonState::Pressed;
         if pressed {
+            self.edge_continue_end();
             self.shader_press(at);
         }
         if pressed && !self.shell_pointer && !self.touching() && let Some(output) = self.output_at(at) {
@@ -207,6 +208,7 @@ impl Subline {
     pub(super) fn pointer_axis_event<I: InputBackend>(&mut self, event: I::PointerAxisEvent) {
         let mut frame = AxisFrame::new(event.time()).source(event.source());
         let mut delta = Point::<f64, Logical>::from((0.0, 0.0));
+        let mut stopped = [false; 2];
         let factor = super::devices::scroll_factor(&self.settings, event.source());
         for axis in [Axis::Horizontal, Axis::Vertical] {
             let v120 = event.amount_v120(axis).map(|v| v * factor);
@@ -222,9 +224,14 @@ impl Subline {
                 }
             } else if event.source() == AxisSource::Finger && event.amount(axis) == Some(0.0) {
                 frame = frame.stop(axis);
+                stopped[usize::from(axis == Axis::Vertical)] = true;
             }
         }
-        self.pointer_axis(frame, delta);
+        if event.source() == AxisSource::Finger {
+            self.finger_axis(frame, delta, stopped);
+        } else {
+            self.pointer_axis(frame, delta);
+        }
     }
 
     /// The wheel over a panel scrolls it, on whichever display; anywhere else it goes to the app

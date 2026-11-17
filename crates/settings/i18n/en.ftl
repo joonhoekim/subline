@@ -13,7 +13,7 @@ section-device = Device
 section-shell = Shell
 section-system = System
 page-mouse = Mouse & Touchpad
-page-mouse-words = mouse touchpad pointer speed acceleration scroll natural scrolling tap click left-handed
+page-mouse-words = mouse touchpad pointer speed acceleration scroll natural scrolling tap click left-handed edge keep scrolling continue
 page-pen = Pen
 page-pen-words = pen stylus tablet pressure button cursor wacom
 page-edges = Edges & Recognition
@@ -113,6 +113,9 @@ choice-click-areas = Where It Is Pressed
 choice-click-fingers = Number of Fingers
 choice-scroll-two-finger = Two Fingers
 choice-scroll-edge = Along the Edge
+choice-edge-curve-measured = As Windows
+choice-edge-curve-linear = Even
+choice-edge-curve-ease = Gentle
 choice-time-absolute = Date and time
 choice-time-relative = Time since
 choice-empty-hole = Dark slot
@@ -216,6 +219,7 @@ rule-no-strip = Not used while the top strip is off. Turn it on on the Shell Par
 rule-no-border = Turn on the border to choose
 rule-no-dim = Turn on Dim Other Windows to choose
 rule-no-tap = Turn on Tap to Click to choose
+rule-no-edge-continue = Turn on Keep Scrolling at the Edge to choose
 
 ## Gestures
 
@@ -352,6 +356,7 @@ keyboard-layout-none = No list of layouts was found (xkeyboard-config); write th
 keyboard-layout-as-written = As written below
 keyboard-mouse = Mouse
 keyboard-touchpad = Touchpad
+mouse-edge-continue = Scrolling at the Touchpad's Edge
 
 ## Workspaces
 

@@ -13,7 +13,7 @@ section-device = 기기
 section-shell = 셸
 section-system = 시스템
 page-mouse = 마우스와 터치패드
-page-mouse-words = 마우스 터치패드 포인터 속도 가속 스크롤 자연 스크롤 탭 클릭 왼손잡이
+page-mouse-words = 마우스 터치패드 포인터 속도 가속 스크롤 자연 스크롤 탭 클릭 왼손잡이 가장자리 스크롤 잇기
 page-pen = 펜
 page-pen-words = 펜 스타일러스 태블릿 필압 버튼 커서 와콤
 page-edges = 엣지와 판정
@@ -113,6 +113,9 @@ choice-click-areas = 누른 자리로
 choice-click-fingers = 손가락 수로
 choice-scroll-two-finger = 두 손가락
 choice-scroll-edge = 가장자리
+choice-edge-curve-measured = 윈도우처럼
+choice-edge-curve-linear = 고르게
+choice-edge-curve-ease = 완만하게
 choice-time-absolute = 날짜와 시각
 choice-time-relative = 지난 시간
 choice-empty-hole = 어두운 판
@@ -216,6 +219,7 @@ rule-no-strip = 상단 스트립을 끄면 쓰이지 않는다. '셸 구성' 페
 rule-no-border = 테두리를 켜면 고를 수 있다
 rule-no-dim = '다른 창 어둡게'를 켜면 고를 수 있다
 rule-no-tap = '탭하여 클릭'을 켜면 고를 수 있다
+rule-no-edge-continue = '가장자리에서 스크롤 잇기'를 켜면 고를 수 있다
 
 ## 제스처
 
@@ -346,6 +350,7 @@ keyboard-layout-none = 배열 목록(xkeyboard-config)을 찾지 못했다. 아�
 keyboard-layout-as-written = 아래에 적은 대로
 keyboard-mouse = 마우스
 keyboard-touchpad = 터치패드
+mouse-edge-continue = 터치패드 가장자리 스크롤
 
 ## 워크스페이스
 

@@ -174,6 +174,7 @@ impl Subline {
         for device in self.input_devices.clone() {
             self.input_device_configure(device);
         }
+        self.edge_continue_configure();
         // On the device; nested the host's scale holds, headless the command line's.
         if self.caps.drm {
             let panel = self.outputs.heads.iter().find(|h| h.builtin).map(|h| ((h.preferred_mode().size.w, h.preferred_mode().size.h), h.size_mm));

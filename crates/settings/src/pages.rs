@@ -23,6 +23,7 @@ pub const FOLDED: &[&str] = &[
     "gesture.zoom_settle_px",
     "gesture.zoom_quicken_px",
     "gesture.zoom_quicken",
+    "touchpad.edge_continue_delay_ms", "touchpad.edge_continue_still_mm", "touchpad.edge_continue_rate",
     "keyboard.sound_letter_volume", "keyboard.sound_space_volume", "keyboard.sound_enter_volume", "keyboard.sound_backspace_volume", "keyboard.sound_modifier_volume", "keyboard.sound_layer_volume", "keyboard.sound_other_volume",
 ];
 
@@ -219,6 +220,18 @@ pub static PAGES: &[Page] = &[
                     "touchpad.click_method",
                     "touchpad.disable_while_typing",
                     "touchpad.left_handed",
+                ],
+            },
+            Group {
+                title: || tr!("mouse-edge-continue"),
+                keys: &[
+                    "touchpad.edge_continue",
+                    "touchpad.edge_continue_mm",
+                    "touchpad.edge_continue_curve",
+                    "touchpad.edge_continue_speed",
+                    "touchpad.edge_continue_delay_ms",
+                    "touchpad.edge_continue_still_mm",
+                    "touchpad.edge_continue_rate",
                 ],
             },
         ],

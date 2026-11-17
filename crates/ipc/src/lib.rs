@@ -98,6 +98,13 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         time_us: Option<u64>,
     },
+    /// A two-finger scroll on a touchpad going on by this much, as libinput tells it (logical
+    /// pixels, natural scrolling already in the sign); both none is its stop: the fingers lifted.
+    PadScroll { dx: f64, dy: f64 },
+    /// Headless only: the fingers on a touchpad `size` mm wide and tall, each x and y mm from its
+    /// top left corner, as its event node tells them frame by frame; none have lifted. Needs
+    /// `touchpad.edge_continue`.
+    PadContacts { size: [f64; 2], at: Vec<[f64; 2]> },
     /// A switch turned, as libinput tells it: the lid closed (on) or opened, tablet mode on or off.
     Switch { switch: SwitchKind, on: bool },
     /// The screen blanked (false) or lit (true), as the power key and idle do.
@@ -460,6 +467,10 @@ pub struct InputDevice {
     /// Where a touchscreen's touches land, by connector; none while that display is not shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<String>,
+    /// A touchpad while `touchpad.edge_continue` is on: whether its fingers' places can be read,
+    /// without which no scroll goes on at its edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contacts: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

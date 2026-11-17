@@ -70,6 +70,9 @@ pub struct PointerLog {
     pub scrolls: AtomicU32,
     /// How far they scrolled down, all told, in thousandths of a pixel.
     pub scrolled: std::sync::atomic::AtomicI64,
+    /// Scroll frames said to be a finger's, and scrolls a finger's lift ended.
+    pub finger_scrolls: AtomicU32,
+    pub scroll_stops: AtomicU32,
     /// Touchpad gestures begun (pointer-gestures): swipes, pinches, holds.
     pub swipes: AtomicU32,
     pub pinches: AtomicU32,
@@ -619,6 +622,12 @@ impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
                 if axis == wayland_client::WEnum::Value(wl_pointer::Axis::VerticalScroll) {
                     state.pointer.scrolled.fetch_add((value * 1000.0).round() as i64, Ordering::Relaxed);
                 }
+            }
+            wl_pointer::Event::AxisSource { axis_source: wayland_client::WEnum::Value(wl_pointer::AxisSource::Finger) } => {
+                state.pointer.finger_scrolls.fetch_add(1, Ordering::Relaxed);
+            }
+            wl_pointer::Event::AxisStop { axis: wayland_client::WEnum::Value(wl_pointer::Axis::VerticalScroll), .. } => {
+                state.pointer.scroll_stops.fetch_add(1, Ordering::Relaxed);
             }
             _ => {}
         }

@@ -59,6 +59,7 @@ pub enum Unit {
     Ms,
     PerSecond,
     MmPerSecond,
+    PixelsPerSecond,
     /// A fraction of the screen's height.
     ScreenHeight,
     /// A fraction of the screen's shorter side.
@@ -83,6 +84,7 @@ impl Unit {
             Unit::Ms => "ms".to_owned(),
             Unit::PerSecond => "1/s".to_owned(),
             Unit::MmPerSecond => "mm/s".to_owned(),
+            Unit::PixelsPerSecond => "px/s".to_owned(),
             Unit::ScreenHeight => tr!("unit-screen-height"),
             Unit::ShorterSide => tr!("unit-shorter-side"),
             Unit::Times => tr!("unit-times"),
@@ -318,6 +320,20 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-touchpad-scroll-method-about"),
     },
+    flag("touchpad.edge_continue", || tr!("setting-touchpad-edge-continue"), false, || tr!("setting-touchpad-edge-continue-about")),
+    number("touchpad.edge_continue_mm", || tr!("setting-touchpad-edge-continue-mm"), 3.0, 0.5, 10.0, Unit::Mm, || tr!("setting-touchpad-edge-continue-mm-about")),
+    number("touchpad.edge_continue_speed", || tr!("setting-touchpad-edge-continue-speed"), 1625.0, 100.0, 20000.0, Unit::PixelsPerSecond, || tr!("setting-touchpad-edge-continue-speed-about")),
+    Knob {
+        key: "touchpad.edge_continue_curve",
+        title: || tr!("setting-touchpad-edge-continue-curve"),
+        kind: Kind::Choice(&["measured", "linear", "ease"]),
+        default: Value::Choice("measured"),
+        unit: Unit::Plain,
+        about: || tr!("setting-touchpad-edge-continue-curve-about"),
+    },
+    number("touchpad.edge_continue_delay_ms", || tr!("setting-touchpad-edge-continue-delay-ms"), 100.0, 0.0, 2000.0, Unit::Ms, || tr!("setting-touchpad-edge-continue-delay-ms-about")),
+    number("touchpad.edge_continue_still_mm", || tr!("setting-touchpad-edge-continue-still-mm"), 0.3, 0.05, 2.0, Unit::Mm, || tr!("setting-touchpad-edge-continue-still-mm-about")),
+    number("touchpad.edge_continue_rate", || tr!("setting-touchpad-edge-continue-rate"), 150.0, 30.0, 500.0, Unit::PerSecond, || tr!("setting-touchpad-edge-continue-rate-about")),
     number("pen.pressure", || tr!("setting-pen-pressure"), 0.0, -1.0, 1.0, Unit::Plain, || tr!("setting-pen-pressure-about")),
     Knob {
         key: "pen.button",

@@ -12,6 +12,14 @@ fn no_highlight() -> String {
     tr!("rule-no-highlight")
 }
 
+fn no_edge_continue() -> String {
+    tr!("rule-no-edge-continue")
+}
+
+fn edge_continue_off(s: &Settings) -> bool {
+    !s.flag("touchpad.edge_continue")
+}
+
 /// Knobs other settings decide for or leave unused: (knob, when, what the row says then).
 const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("empty.content", |s| s.flag("empty.follow_physical"), || tr!("rule-empty-follows")),
@@ -39,6 +47,12 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("focus.dim_strength", |s| !s.flag("focus.highlight") || !s.flag("focus.dim"), || tr!("rule-no-dim")),
     ("focus.away", |s| !s.flag("focus.highlight"), no_highlight),
     ("touchpad.tap_drag", |s| !s.flag("touchpad.tap"), || tr!("rule-no-tap")),
+    ("touchpad.edge_continue_mm", edge_continue_off, no_edge_continue),
+    ("touchpad.edge_continue_curve", edge_continue_off, no_edge_continue),
+    ("touchpad.edge_continue_speed", edge_continue_off, no_edge_continue),
+    ("touchpad.edge_continue_delay_ms", edge_continue_off, no_edge_continue),
+    ("touchpad.edge_continue_still_mm", edge_continue_off, no_edge_continue),
+    ("touchpad.edge_continue_rate", edge_continue_off, no_edge_continue),
     ("moves.map_ms", |s| !s.flag("moves.map"), || tr!("rule-no-map")),
     ("moves.duration_ms", |s| s.choice("moves.easing") == "spring", || tr!("rule-spring")),
     ("overview.labels_at", |s| !s.flag("overview.labels"), || tr!("rule-no-labels")),

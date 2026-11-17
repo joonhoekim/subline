@@ -87,3 +87,64 @@ fn two_finger_pinches_and_holds_go_to_the_app() {
     assert_eq!(a.pointer.swipes.load(Ordering::Relaxed), 0, "the shell's");
     assert_eq!(compositor.state().view, View::Ribbon, "and the shell did not zoom");
 }
+
+/// The Type Cover's touchpad [mm].
+const PAD: [f64; 2] = [96.2, 52.4];
+
+fn fingers(compositor: &Compositor, at: &[[f64; 2]]) {
+    compositor.send(Request::PadContacts { size: PAD, at: at.to_vec() });
+}
+
+/// Two fingers going ten steps along the pad's height to `to` mm from its top and resting
+/// there, libinput scrolling `dy` a step.
+fn scroll_to(compositor: &Compositor, to: f64, step: f64, dy: f64) {
+    for i in 0..=10 {
+        let y = to - step * f64::from(10 - i);
+        fingers(compositor, &[[40.0, y], [55.0, y]]);
+        if i > 0 {
+            compositor.send(Request::PadScroll { dx: 0.0, dy });
+        }
+    }
+    fingers(compositor, &[[40.0, to], [55.0, to]]);
+}
+
+fn lift(compositor: &Compositor) {
+    fingers(compositor, &[]);
+    compositor.send(Request::PadScroll { dx: 0.0, dy: 0.0 });
+}
+
+/// A two-finger scroll that rests at the touchpad's edge goes on in the app under the pointer
+/// as the finger scroll it was, the way libinput scrolled, until the fingers lift.
+#[test]
+fn a_scroll_resting_at_the_touchpads_edge_goes_on() {
+    let compositor = Compositor::new("1520x952").config("version = 1\n[touchpad]\nedge_continue = true\nscroll_factor = 2.0\n").start();
+    let a = compositor.open("test.a", 0xffcc3333);
+    compositor.wait_still();
+    compositor.pointer_by(760.0, 476.0);
+    let scrolled = || a.pointer.scrolled.load(Ordering::Relaxed);
+    let stops = || a.pointer.scroll_stops.load(Ordering::Relaxed);
+
+    scroll_to(&compositor, 51.9, 2.0, 3.0);
+    wait_for("the scroll going on", || (scrolled() > 60_000 + 300_000).then_some(()));
+    assert_eq!(stops(), 0, "the fingers are still down");
+    lift(&compositor);
+    wait_for("the stop", || (stops() == 1).then_some(()));
+    let rested = scrolled();
+    a.caught_up();
+    assert_eq!(scrolled(), rested, "nothing after the fingers lift");
+    assert_eq!(a.pointer.finger_scrolls.load(Ordering::Relaxed), a.pointer.scrolls.load(Ordering::Relaxed) + 1, "every frame a finger's, the stop's too");
+
+    scroll_to(&compositor, 0.5, -2.0, 3.0);
+    wait_for("up at the top edge, natural scrolling off", || (scrolled() > rested + 60_000 + 300_000).then_some(()));
+    lift(&compositor);
+    wait_for("the stop", || (stops() == 2).then_some(()));
+    let rested = scrolled();
+
+    scroll_to(&compositor, 51.9, 2.0, -3.0);
+    wait_for("down at the bottom edge, natural scrolling on", || (scrolled() < rested - 60_000 - 300_000).then_some(()));
+    compositor.send(Request::PointerButton { pressed: true, secondary: false });
+    compositor.send(Request::PointerButton { pressed: false, secondary: false });
+    let pressed = scrolled();
+    a.caught_up();
+    assert_eq!(scrolled(), pressed, "a press ends it");
+}

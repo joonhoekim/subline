@@ -66,6 +66,7 @@ impl Subline {
     pub fn pad_gesture(&mut self, time: InputTime, gesture: PadGesture) {
         if let Some(route) = route(&gesture, self.modal().is_none() && !self.touching()) {
             self.touchpad.route = route;
+            self.edge_continue_end();
             tracing::debug!(?gesture, ?route, "touchpad gesture");
         }
         match self.touchpad.route {
