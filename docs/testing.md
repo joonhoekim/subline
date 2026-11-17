@@ -130,7 +130,7 @@ dbus-run-session -- sh -c 'subline --headless=1904x3040@2 --touch-rotation=0 --n
 - `sensor <normal|left-up|bottom-up|right-up>`: iio-sensor-proxy가 알린 것처럼 가속도계 값을 넣는다. 회전 잠금이 아니면 내장 패널이 돈다. DRM에서는 회전 애니메이션(캡처와 셰이더), 출력 회전, 터치 회전이 실제로 돈다.
 - `light <lux>`: iio-sensor-proxy의 `LightLevel`처럼 조도를 넣는다. `display.auto_brightness`가 켜져 있으면 밝기가 따라간다. 상태의 `auto_brightness`(조도, 목표, 사람의 조정)와 `brightness`로 확인한다. 상태의 `color`는 야간 조명이 켜졌는지, 지금 행렬과 목표(1000분의 1), 반전, 바뀌는 중인지, 디스플레이마다 어디서 하는지(`ctm`·`lut`·`shader`·`none`)를 보인다.
 - `touchpad {gesture, time_us}`: libinput의 터치패드 제스처 하나(`swipe-begin {fingers}`, `swipe-update {dx, dy}`, `swipe-end {cancelled}`, `pinch-*`, `hold-*`). `time_us`로 손가락의 빠르기를 정한다.
-- `pad-scroll {dx, dy}`: libinput의 두 손가락 스크롤 하나(둘 다 0이면 손가락을 뗀 끝). `pad-contacts {size, at}`(headless만): 가로·세로 `size` mm인 터치패드 위 손가락들의 자리(mm), 이벤트 노드의 한 보고처럼. 둘로 가장자리에서 스크롤 잇기(`touchpad.edge_continue`)를 터치패드 없이 지난다(`tests/touchpad.rs`). 시간에 걸린 판정(멈춤, 기다림, 속도)은 시각을 넣는 `subline-gesture`의 단위 시험이 본다.
+- `pad-scroll {dx, dy}`: libinput의 두 손가락 스크롤 하나(둘 다 0이면 손가락을 뗀 끝). `pad-contacts {size, at}`(headless만): 가로·세로 `size` mm인 터치패드 위 손가락들의 자리(mm), 이벤트 노드의 한 보고처럼. 둘로 가장자리에서 스크롤 잇기(`touchpad.edge_continue`)를 터치패드 없이 지난다(`tests/touchpad.rs`: 앱까지 가는 길, 끝을 보내는 차례를 GTK·Chromium·Firefox가 던지는 규칙에 넣어 본 것, `pad-log`). 시간에 걸린 판정(멈춤, 기다림, 속도, 무엇이 끝내는지)은 시각을 넣는 `subline-gesture`의 단위 시험이 본다.
 - `switch {switch: lid|tablet-mode, on}`: libinput 스위치처럼 덮개를 닫거나(on) 열고, 태블릿 모드를 켜고 끈다. 덮개는 다음 루프에 디스플레이를 다시 정한다(`outputs`로 확인).
 - `screen-power on|off`: 전원 키의 `off`와 같은 화면 끄기(`lock.after_off` 뒤 잠근다)와 켜기. 전원 키(`device-key 116`)는 `power.key`대로 한다(기본: 끄고 잠근다).
 - `power`(headless에서만): 전원 정책의 시계 앞당기기, logind 흉내(PrepareForSleep, 세션의 Lock·Unlock), 충전기, 자체 잠금 풀기·깨뜨리기. 시험이 기다리거나 재우지 않고 비밀번호를 모르게 한다(`tests/power.rs`, `tests/lock.rs`, [전원 상태](design/power.md#자체-잠금-화면-잠정)). 비밀번호 검사는 headless에서 `SUBLINE_TEST_PASSWORD`가 대신한다.
@@ -202,6 +202,33 @@ DRM 검사로 찾은 것(2026-10-13): 작은 디스플레이(1024x768이나 800x
 - NixOS에서는 개발 셸 밖에서 cargo 빌드가 libEGL을 찾지 못한다(`nix/package.nix`의 `postFixup`이 rpath를 넣기 때문이다). 그래서 복사본에 개발 셸의 `SUBLINE_RPATH`(패키지와 같은 목록)를 `patchelf --add-rpath`로 넣는다. 개발 셸 밖에서 부르면 스스로 `nix develop`으로 다시 들어간다.
 - 세션이 `restart <바이너리>`를 알아야 한다: 이 기능이 든 빌드를 한 번은 설치하고 다시 로그인한다. NixOS에서는 `install.sh --flake <dir>`이 전환한 뒤 세션을 그 시스템의 바이너리로 다시 시작한다([설치](install.md#nixos--flake)). `/proc/<pid>/exe`로 확인한다.
 - `--no-build`는 마지막 release 빌드를 그대로 넣는다. `eval "$(tools/try.sh env)"` 뒤에 부르면 그 headless에 넣는다(이 도구를 시험할 때).
+
+### 가장자리 스크롤의 기록
+
+가장자리에서 스크롤 잇기(`touchpad.edge_continue`, [입력](design/input.md))의 손맛은 사람의 것이지만, 무엇이 일어났는지는 기록이 말한다. 다시 로그인하지 않고 켜고 끈다(`perf`와 같은 자리, 끄면 드는 것이 없다. 메모리에 마지막 60000줄, 이어진 스크롤 50개).
+
+```
+subline msg pad-log on                 # 켜면 새로 시작한다
+(터치패드로 써 본다)
+subline msg pad-log status             # 이어진 스크롤마다 한 줄
+subline msg pad-log dump ~/pad.jsonl   # 모든 것을 JSON 줄로 (파일을 주지 않으면 ./subline-pad.jsonl)
+subline msg pad-log off
+```
+
+`status`의 한 줄: 시작한 때, 앞선 손가락에서 가장자리까지(mm), 다가온 속도와 이어진 속도(px/s와 줄/초), 이어진 시간과 거리, 무엇이 끝냈는지(`lifted`, `moved`, `more-fingers`, `libinput-stop`, `taken`)와 그때 멈춘 자리에서 손가락이 움직인 거리, 앱이 끝(`axis_stop`)을 들은 때(마지막으로 이어진 스크롤에서 몇 ms 뒤)와 그 앞 200 ms에 앱이 받은 스크롤(0에 가까워야 앱이 던지지 않는다).
+
+덤프의 줄(`t_ms`는 입력 이벤트의 시계, `ev`가 종류):
+
+| `ev` | 무엇 |
+| --- | --- |
+| `on` | 켠 때의 터치패드(이름, 크기 mm, 읽히는지)와 설정(px/s로) |
+| `frame` | 터치패드의 한 보고: 손가락들의 자리(mm, 왼쪽 위에서) |
+| `axis` | 앱에 보낸 스크롤 하나. `from`이 `fingers`(libinput의 손가락 스크롤), `continue`(이어진 것), `settle`(끝 앞의 보이지 않는 셋) |
+| `rest` | 손가락이 `wait_ms` 동안 멈췄다: 자리, 축, 가장자리까지 거리, 다가온 속도, 판정(`goes`와 속도, `outside`: 구역 밖, `no-scroll`: 스크롤 중이 아님) |
+| `end` | 이어지던 것이 끝났다: 까닭, 손가락의 자리, 멈춘 자리에서 움직인 거리, 이어진 시간과 보낸 양 |
+| `stop-held` · `stop-dropped` · `stop-sent` | libinput의 끝을 미뤘다 · 손가락이 다시 스크롤해 보내지 않았다 · 앱에 보냈다(`after_ms`, `late_px`, `settled`) |
+
+읽는 법: "빠르다"면 `rest`의 `pace`와 `speed`(따라가기 비율이나 가장 느린 속도), "튄다"면 `end` 앞뒤의 `axis`(끝 직전에 값이 커졌는지, `end` 뒤에 `fingers`가 얼마나 왔는지)와 `stop-sent`의 `late_px`, "시작이 안 된다"면 `rest`의 `verdict`와 `to_edge_mm`(줄이 없으면 `wait_ms` 동안 0.5 mm 안에 머물지 않은 것이다: `frame`으로 본다), "저절로 끝난다"면 `end`의 `why`와 `moved_mm`.
 
 ## 설치한 뒤
 
