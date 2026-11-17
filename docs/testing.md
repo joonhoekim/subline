@@ -215,7 +215,7 @@ subline msg pad-log dump ~/pad.jsonl   # 모든 것을 JSON 줄로 (파일을 �
 subline msg pad-log off
 ```
 
-`status`의 한 줄: 시작한 때, 앞선 손가락에서 가장자리까지(mm), 다가온 속도와 이어진 속도(px/s와 줄/초), 이어진 시간과 거리, 무엇이 끝냈는지(`lifted`, `moved`, `more-fingers`, `libinput-stop`, `taken`)와 그때 멈춘 자리에서 손가락이 움직인 거리, 앱이 끝(`axis_stop`)을 들은 때(마지막으로 이어진 스크롤에서 몇 ms 뒤)와 그 앞 200 ms에 앱이 받은 스크롤(0에 가까워야 앱이 던지지 않는다).
+`status`의 한 줄: 시작한 때, 앞선 손가락에서 가장자리까지(mm), 이어진 속도(px/s와 줄/초), 이어진 시간과 거리, 무엇이 끝냈는지(`lifted`, `moved`, `more-fingers`, `libinput-stop`, `taken`)와 그때 멈춘 자리에서 손가락이 움직인 거리, 앱이 끝(`axis_stop`)을 들은 때(마지막으로 이어진 스크롤에서 몇 ms 뒤)와 그 앞 200 ms에 앱이 받은 스크롤(0에 가까워야 앱이 던지지 않는다).
 
 덤프의 줄(`t_ms`는 입력 이벤트의 시계, `ev`가 종류):
 
@@ -224,11 +224,11 @@ subline msg pad-log off
 | `on` | 켠 때의 터치패드(이름, 크기 mm, 읽히는지)와 설정(px/s로) |
 | `frame` | 터치패드의 한 보고: 손가락들의 자리(mm, 왼쪽 위에서) |
 | `axis` | 앱에 보낸 스크롤 하나. `from`이 `fingers`(libinput의 손가락 스크롤), `continue`(이어진 것), `settle`(끝 앞의 보이지 않는 셋) |
-| `rest` | 손가락이 `wait_ms` 동안 멈췄다: 자리, 축, 가장자리까지 거리, 다가온 속도, 판정(`goes`와 속도, `outside`: 구역 밖, `no-scroll`: 스크롤 중이 아님) |
+| `rest` | 손가락이 `wait_ms` 동안 멈췄다: 자리, 축, 가장자리까지 거리, 판정(`goes`와 속도, `outside`: 구역 밖, `no-scroll`: 스크롤 중이 아님) |
 | `end` | 이어지던 것이 끝났다: 까닭, 손가락의 자리, 멈춘 자리에서 움직인 거리, 이어진 시간과 보낸 양 |
 | `stop-held` · `stop-dropped` · `stop-sent` | libinput의 끝을 미뤘다 · 손가락이 다시 스크롤해 보내지 않았다 · 앱에 보냈다(`after_ms`, `late_px`, `settled`) |
 
-읽는 법: "빠르다"면 `rest`의 `pace`와 `speed`(따라가기 비율이나 가장 느린 속도), "튄다"면 `end` 앞뒤의 `axis`(끝 직전에 값이 커졌는지, `end` 뒤에 `fingers`가 얼마나 왔는지)와 `stop-sent`의 `late_px`, "시작이 안 된다"면 `rest`의 `verdict`와 `to_edge_mm`(줄이 없으면 `wait_ms` 동안 0.5 mm 안에 머물지 않은 것이다: `frame`으로 본다), "저절로 끝난다"면 `end`의 `why`와 `moved_mm`.
+읽는 법: "빠르다"거나 "느리다"면 `rest`의 `speed`(설정 `edge_continue_lines_s`에 20을 곱한 px/s)와 `axis`의 `continue`가 실제로 간 양, "튄다"면 `end` 앞뒤의 `axis`(끝 직전에 값이 커졌는지, `end` 뒤에 `fingers`가 얼마나 왔는지)와 `stop-sent`의 `late_px`, "시작이 안 된다"면 `rest`의 `verdict`와 `to_edge_mm`(줄이 없으면 `wait_ms` 동안 0.5 mm 안에 머물지 않은 것이다: `frame`으로 본다), "저절로 끝난다"면 `end`의 `why`와 `moved_mm`.
 
 ## 설치한 뒤
 
