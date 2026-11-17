@@ -498,7 +498,7 @@ impl Subline {
         let kept = self.window_fades.kept.iter().position(|(w, _)| w == window).map(|i| self.window_fades.kept.remove(i).1);
         let display = self.display_of_grid(self.drawn_grid(window)?)?;
         let front = self.fullscreen_in_front(display).contains(window);
-        let (rect, shift, zoom) = self.with_display_at(display, |s| Some((s.tile_rect(window)?, s.tile_shift(window), s.desk().camera.zoom(s.frame))))?;
+        let (rect, shift, zoom) = self.with_display_at(display, |s| Some((s.tile_rect(window)?, s.tile_shift(&window.into()), s.desk().camera.zoom(s.frame))))?;
         let rect = self.window_fades.turned(window, Rectangle::new(rect.loc + shift, rect.size), Instant::now()).unwrap_or(Rectangle::new(rect.loc + shift, rect.size));
         let surfaces = kept.unwrap_or_else(|| take(window.toplevel().unwrap().wl_surface(), !self.caps.shader));
         let mut reveal = Reveal::at(self.window_fades.shown(window, Instant::now()));
@@ -542,7 +542,7 @@ impl Subline {
         let front = self.fullscreen_in_front(display).contains(window);
         let drawn = self.with_display_at(display, |s| match front {
             true => s.space.element_geometry(window).map(|g| g.to_f64()),
-            false => Some(Rectangle::new(s.tile_rect(window)?.loc + s.tile_shift(window), s.tile_rect(window)?.size)),
+            false => Some(Rectangle::new(s.tile_rect(window)?.loc + s.tile_shift(&window.into()), s.tile_rect(window)?.size)),
         });
         let Some(drawn) = drawn else { return };
         let now = Instant::now();

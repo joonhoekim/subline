@@ -18,7 +18,7 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::{
-    tile::Layout,
+    tile::{Layout, Tile},
     motion::{Motion, SETTLED, SETTLED_PX, Slide},
     render::ShellElement,
     state::Subline,
@@ -47,19 +47,27 @@ impl Piece {
     }
 }
 
+/// Where a tile is laid out in the space: its window's place, or the place kept for one.
+fn laid(space: &Space<Window>, comings: &[crate::launch::Carded], tile: &Tile) -> Option<Rectangle<f64, Logical>> {
+    match tile {
+        Tile::Window(window) => crate::state::tile_geometry(space, window).map(|g| g.to_f64()),
+        Tile::Coming(id) => comings.iter().find(|c| c.id == *id).map(|c| c.rect.to_f64()),
+    }
+}
+
 #[derive(Default)]
 pub struct Highlight {
     /// How much of the highlight is drawn, 0 to 1.
     shown: Slide,
-    /// The window the line is around.
-    focus: Option<Window>,
+    /// The tile the line is around.
+    focus: Option<Tile>,
     /// The line's offset from its window's rect while it moves over: x, y, w, h (logical px of the layout).
     rect: [Motion; 4],
     /// Where the focused window was at the last layout, for the line to leave from once it is gone.
     at: Option<Rectangle<f64, Logical>>,
     edges: [Piece; 4],
-    /// How dimmed each window is, 0 to 1 (times the strength).
-    dims: Vec<(Window, Slide, Piece)>,
+    /// How dimmed each tile is, by id, 0 to 1 (times the strength).
+    dims: Vec<(u64, Slide, Piece)>,
     /// Corner pieces for (colour, physical side, physical width): top-left, top-right, bottom-left, bottom-right.
     corners: Option<(([u8; 3], i32, i32), [MemoryRenderBuffer; 4])>,
 }
@@ -68,10 +76,10 @@ impl Highlight {
     /// Called with each layout: `visible` is how many windows the view shows once at rest;
     /// `away`, the keyboard is on another display.
     #[allow(clippy::too_many_arguments)]
-    pub fn update(&mut self, visible: usize, away: bool, view: View, layout: &Layout, space: &Space<Window>, settings: &subline_config::Settings, omega: f64) {
+    pub fn update(&mut self, visible: usize, away: bool, view: View, layout: &Layout, space: &Space<Window>, comings: &[crate::launch::Carded], settings: &subline_config::Settings, omega: f64) {
         let now = Instant::now();
         let many = match view {
-            View::Overview => layout.windows().nth(1).is_some(),
+            View::Overview => layout.tiles().nth(1).is_some(),
             _ => visible >= 2,
         };
         let wanted = settings.flag("focus.highlight") && (settings.flag("focus.border") || settings.flag("focus.dim"));
@@ -80,14 +88,14 @@ impl Highlight {
             (true, false) => 1.0,
             (true, true) => settings.number("focus.away"),
         };
-        let focus = layout.active_window().cloned();
-        let windows: Vec<Window> = layout.windows().cloned().collect();
+        let focus = layout.active_tile().cloned();
+        let tiles: Vec<u64> = layout.tiles().map(Tile::id).collect();
         if self.shown.target != shown {
             self.shown.aim(shown, now, omega);
         }
 
         if focus != self.focus {
-            let geometry = |w: &Option<Window>| w.as_ref().and_then(|w| crate::state::tile_geometry(space, w)).map(|g| g.to_f64());
+            let geometry = |t: &Option<Tile>| t.as_ref().and_then(|t| laid(space, comings, t));
             match (geometry(&self.focus).or(self.at), geometry(&focus)) {
                 (Some(old), Some(new)) => {
                     let delta = [old.loc.x - new.loc.x, old.loc.y - new.loc.y, old.size.w - new.size.w, old.size.h - new.size.h];
@@ -99,11 +107,12 @@ impl Highlight {
             }
             self.focus = focus.clone();
         }
-        self.at = focus.as_ref().and_then(|w| crate::state::tile_geometry(space, w)).map(|g| g.to_f64());
+        self.at = focus.as_ref().and_then(|t| laid(space, comings, t));
 
-        self.dims.retain(|(w, ..)| windows.contains(w));
-        for window in windows {
-            let target = if Some(&window) == focus.as_ref() { 0.0 } else { 1.0 };
+        let focused = focus.as_ref().map(Tile::id);
+        self.dims.retain(|(w, ..)| tiles.contains(w));
+        for window in tiles {
+            let target = if Some(window) == focused { 0.0 } else { 1.0 };
             match self.dims.iter_mut().find(|(w, ..)| *w == window) {
                 Some((_, slide, _)) if slide.target != target => slide.aim(target, now, omega),
                 Some(_) => {}
@@ -126,11 +135,11 @@ impl Highlight {
         self.shown.motion.is_moving() || self.rect.iter().any(Motion::is_moving) || self.dims.iter().any(|(_, s, _)| s.motion.is_moving())
     }
 
-    /// What goes over `window`, whose content the camera shows at `rect`: the line if it has
+    /// What goes over tile `window`, whose content the camera shows at `rect`: the line if it has
     /// focus (to go over every window, as it slides over others), and its dimming. `alpha` is
     /// the window's own fade.
     #[allow(clippy::too_many_arguments)]
-    pub fn elements<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, now: Instant, window: &Window, rect: Rectangle<f64, Logical>, zoom: f64, alpha: f32, scale: f64) -> (Vec<ShellElement<R>>, Option<ShellElement<R>>)
+    pub fn elements<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, now: Instant, window: u64, rect: Rectangle<f64, Logical>, zoom: f64, alpha: f32, scale: f64) -> (Vec<ShellElement<R>>, Option<ShellElement<R>>)
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
@@ -141,7 +150,7 @@ impl Highlight {
         }
         let (mut line, mut dim) = (Vec::new(), None);
         let border = settings.flag("focus.border");
-        if border && self.focus.as_ref() == Some(window) {
+        if border && self.focus.as_ref().map(Tile::id) == Some(window) {
             let [x, y, w, h] = self.rect.map(|m| m.value(now) * zoom);
             let at = Rectangle::new(rect.loc + smithay::utils::Point::from((x, y)), ((rect.size.w + w).max(0.0), (rect.size.h + h).max(0.0)).into());
             let (width, radius) = (settings.number("focus.border_width"), settings.number("focus.border_radius"));
@@ -152,7 +161,7 @@ impl Highlight {
             let overview = settings.number("overview.zoom");
             let near = ((zoom - overview) / (1.0 - overview).max(0.01)).clamp(0.0, 1.0);
             let strength = settings.number("focus.dim_strength");
-            if let Some((_, slide, piece)) = self.dims.iter_mut().find(|(w, ..)| w == window) {
+            if let Some((_, slide, piece)) = self.dims.iter_mut().find(|(w, ..)| *w == window) {
                 let a = (slide.value(now).clamp(0.0, 1.0) * strength * near) as f32 * shown;
                 if a > 0.002 {
                     let geometry = rect.to_physical_precise_round(scale);
@@ -216,7 +225,8 @@ impl Subline {
         let view = self.desk().shell.view;
         let grid = self.grid_at_hand();
         let Subline { displays, grids, space, settings, .. } = self;
-        displays.desk_mut().highlight.update(visible, away, view, grids.get(grid), space, settings, omega);
+        let desk = displays.desk_mut();
+        desk.highlight.update(visible, away, view, grids.get(grid), space, &desk.comings, settings, omega);
     }
 }
 

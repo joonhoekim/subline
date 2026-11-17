@@ -109,7 +109,7 @@ pub enum Fx {
     /// An installed app launched, its card grown from where it was tapped.
     Launch(usize, Option<Rectangle<i32, Logical>>),
     /// An installed app launched for its window to go to a place.
-    OpenAt(usize, crate::layout::Landing<smithay::desktop::Window>),
+    OpenAt(usize, crate::layout::Landing<crate::tile::Tile>, Rectangle<i32, Logical>),
     GoToWindow(smithay::desktop::Window),
     /// The dock's pinned apps, written to the settings.
     Pin(Vec<String>),
@@ -268,8 +268,10 @@ impl Subline {
                 Fx::OskShow => self.osk_show(),
                 Fx::Cue(cue) => self.cue(cue),
                 Fx::DockShown(shown) => self.desk_mut().shell.dock = shown,
-                Fx::Launch(app, from) => self.app_launch(app, from),
-                Fx::OpenAt(app, landing) => self.tiles_open(app, landing),
+                Fx::Launch(app, from) => {
+                    self.app_launch(app, from);
+                }
+                Fx::OpenAt(app, landing, from) => self.tiles_open(app, landing, from),
                 Fx::GoToWindow(window) => self.go_to_window(&window),
                 Fx::Pin(pinned) => self.dock_pin(pinned),
                 Fx::WakeAt(at) => self.wake_at(at),
@@ -641,7 +643,6 @@ impl Subline {
                 Strip => elements.extend(self.strip_elements(here, renderer, scale)),
                 Panel => elements.extend(self.panel_elements(here, renderer, scale)),
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
-                Launch => elements.extend(self.coming_elements(here, renderer, scale)),
                 MoveMap => {
                     elements.extend(self.parts(here, |p| {
                         let Desk { moves, motion, .. } = &*p.desk;
@@ -674,9 +675,15 @@ impl Subline {
                 Hints if touch => elements.extend(self.hint_elements(here, scale).into_iter().map(ShellElement::Solid)),
                 Home => elements.extend(self.home_elements(here, renderer, scale)),
                 Cover => elements.extend(self.cover_elements(here, renderer, scale)),
-                Tiles => elements.extend(self.tiles_elements(here, renderer, scale)),
+                Tiles => {
+                    elements.extend(self.coming_elements(here, renderer, scale, true));
+                    elements.extend(self.tiles_elements(here, renderer, scale));
+                }
                 Overview => elements.extend(self.overview_elements(here, renderer, scale)),
-                Windows => self.windows_elements(here, renderer, scale, &mut elements, laps),
+                Windows => {
+                    elements.extend(self.coming_elements(here, renderer, scale, false));
+                    self.windows_elements(here, renderer, scale, &mut elements, laps);
+                }
                 Wallpaper => self.wallpaper_elements(here, renderer, scale, &mut elements, laps),
                 _ => {}
             }

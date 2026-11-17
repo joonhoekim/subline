@@ -19,13 +19,13 @@ use smithay::{
         },
     },
     desktop::Window,
-    utils::{Logical, Point, Rectangle},
+    utils::{Logical, Rectangle},
 };
 use subline_i18n::tr;
 use subline_ipc::View;
 use crate::motion::Slide;
 
-use crate::{desktop::on_path, render::ShellElement, state::Subline, tile::Tile};
+use crate::{desktop::on_path, displays::Desk, overview::Scene, render::ShellElement, state::Subline, tile::Tile};
 use crate::look::{Role, role_f32};
 
 /// Past this a window not come is given up on, and its tile goes.
@@ -77,6 +77,19 @@ pub struct Coming {
     /// Both start on the first frame that shows them.
     grow: Option<Slide>,
     fade: Option<Slide>,
+}
+
+/// A tile with a card as laid out in the space: the tile, its cell, and whether its window is
+/// still to come.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Carded {
+    pub id: u64,
+    /// The app, as its window will be told of: its id and name.
+    pub app: String,
+    pub name: String,
+    pub rect: Rectangle<i32, Logical>,
+    pub cell: Rectangle<i32, Logical>,
+    pub waiting: bool,
 }
 
 fn rising(now: Instant, omega: f64) -> Slide {
@@ -137,7 +150,8 @@ impl Subline {
         self.launch(&format!("xdg-open '{}'", path.display()), None);
     }
 
-    pub fn launch(&mut self, command: &str, card: Option<Card>) {
+    /// The id of the tile kept for the command's window, when it is launched with a card.
+    pub fn launch(&mut self, command: &str, card: Option<Card>) -> Option<u64> {
         tracing::info!(command, "launch");
         let cursor = self.settings.number("appearance.cursor_size").round().to_string();
         let mut child = Command::new("sh");
@@ -176,12 +190,14 @@ impl Subline {
                             self.set_view(View::Ribbon);
                         }
                         self.relayout();
+                        return Some(id);
                     }
                     _ => self.launch = Some(Launch { started, window: None, end: None }),
                 }
             }
             Err(err) => tracing::warn!(%err, command, "launch failed"),
         }
+        None
     }
 
     /// The command ended badly. While its window is still waited for, the app did not open:
@@ -332,29 +348,54 @@ impl Subline {
     }
 
     /// The cards of the tiles on the display `here`: each over its tile, grown from the icon it
-    /// was opened by, moving and scaling with the windows.
-    pub fn coming_elements<R>(&mut self, here: &crate::surfaces::Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    /// was opened by, moving and scaling with the windows. `held`: the one a finger holds up,
+    /// which goes over everything a lifted window does; else the others, under the overview's
+    /// labels as the windows are.
+    pub fn coming_elements<R>(&mut self, here: &crate::surfaces::Here, renderer: &mut R, scale: f64, held: bool) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
         let (now, omega) = (here.frame, self.recognizer.config.spring_omega);
-        let desk = &self.displays.list[here.display].desk;
-        let (zoom, presence) = (desk.camera.zoom(now), desk.camera.presence(now) as f32);
-        let view = here.viewport;
-        let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
-        let placed: Vec<(u64, Rectangle<i32, Logical>)> = desk.comings.clone();
+        // Each card where the camera shows its tile: sprung from where the tile was put from,
+        // or under the finger that holds it up.
+        if self.comings.is_empty() {
+            return Vec::new();
+        }
+        let (zoom, placed): (f64, Vec<(u64, Rectangle<i32, Logical>, f32, bool)>) = self.parts(here, |p| {
+            let Desk { tiles, shell, camera, motion, cells, comings, grid_cells, overview, .. } = &mut *p.desk;
+            let scene = Scene::new(&p.cx, p.cx.stamp, p.cx.layout, p.cx.settings, p.drag, shell, camera, motion, cells, comings, grid_cells, overview, p.space, p.dialogs);
+            let lifted = tiles.lifted_rect(now);
+            let presence = camera.presence(now) as f32;
+            let placed = comings
+                .iter()
+                .filter(|c| lifted.is_some_and(|(id, ..)| id == c.id) == held)
+                .map(|c| match lifted {
+                    Some((id, rect, s)) if id == c.id => (c.id, rect.to_i32_round(), crate::tiles::lifted_alpha(s), false),
+                    _ => {
+                        let (rect, k) = (scene.carded_rect(c), tiles.scale(c.id, now));
+                        (c.id, Rectangle::new(rect.loc + tiles.shift(c.id, now), rect.size.upscale(k)).to_i32_round(), presence * crate::tiles::lifted_alpha(k), c.waiting)
+                    }
+                })
+                .collect();
+            (camera.zoom(now), placed)
+        });
         let mut elements = Vec::new();
-        for (id, tile) in placed {
+        for (id, to, shown, lined) in placed {
+            // A tile with no window yet has the focus line and the dimming a window's would.
+            if lined {
+                let Subline { displays, settings, .. } = self;
+                let (line, dim) = displays.list[here.display].desk.highlight.elements(renderer, settings, now, id, to.to_f64(), zoom, shown, scale);
+                elements.extend(line);
+                elements.extend(dim);
+            }
             let Some(coming) = self.comings.iter_mut().find(|c| c.id == id) else { continue };
             let grow = coming.grow.get_or_insert_with(|| rising(now, omega)).value(now);
-            let alpha = presence * (1.0 - coming.fade.map_or(0.0, |fade| fade.value(now))).clamp(0.0, 1.0) as f32;
-            let loc: Point<f64, Logical> = center + (tile.loc.to_f64() - center).upscale(zoom);
-            let to = Rectangle::<i32, Logical>::new(loc.to_i32_round(), tile.size.to_f64().upscale(zoom).to_i32_round());
+            let alpha = shown * (1.0 - coming.fade.map_or(0.0, |fade| fade.value(now))).clamp(0.0, 1.0) as f32;
             let from = coming.card.from;
             let lerp = |a: i32, b: i32| (a as f64 + (b - a) as f64 * grow).round() as i32;
             let rect = Rectangle::<i32, Logical>::new((lerp(from.loc.x, to.loc.x), lerp(from.loc.y, to.loc.y)).into(), (lerp(from.size.w, to.size.w), lerp(from.size.h, to.size.h)).into());
-            let side = lerp(from.size.w, ((CARD_ICON as f64 * zoom).round() as i32).min(to.size.w).min(to.size.h));
+            let side = lerp(from.size.w, CARD_ICON.min(to.size.w / 2).min(to.size.h / 2));
             let icon = Rectangle::<i32, Logical>::new((rect.loc.x + (rect.size.w - side) / 2, rect.loc.y + (rect.size.h - side) / 2).into(), (side, side).into());
             let buffer = coming.buffer.get_or_insert_with(|| SolidColorBuffer::new((1, 1), role_f32(Role::WindowsLaunch)));
             buffer.update(rect.size, role_f32(Role::WindowsLaunch));

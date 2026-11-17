@@ -103,8 +103,8 @@ impl Subline {
         let mut front = self.fullscreen_in_front(here.display);
         front.extend(self.pip.windows().cloned());
         let Subline { displays, grids, settings, drag, space, dialogs, input_method, window_fades, .. } = self;
-        let Desk { shell, camera, motion, cells, grid_cells, overview, highlight, tiles, moves, .. } = &mut *displays.list[here.display].desk;
-        let scene = Scene::new(here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, grid_cells, overview, space, dialogs);
+        let Desk { shell, camera, motion, cells, comings, grid_cells, overview, highlight, tiles, moves, .. } = &mut *displays.list[here.display].desk;
+        let scene = Scene::new(here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, comings, grid_cells, overview, space, dialogs);
         let now = here.frame;
         let view = here.viewport;
         let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
@@ -122,14 +122,14 @@ impl Subline {
         let (mut dialog_line, mut under_dialogs) = (Vec::new(), over_windows);
         let mut lit_time = std::time::Duration::ZERO;
         for window in windows {
-            if tiles.lifted() == Some(&window) || tiles.carried() == Some(&window) || front.contains(&window) {
+            if tiles.lifted().and_then(crate::tile::Tile::window) == Some(&window) || tiles.carried() == Some(&window) || front.contains(&window) {
                 continue;
             }
             // The space places a window's content; its surfaces start before that by any shadow.
             let Some(geometry) = crate::state::tile_geometry(space, &window).map(|g| g.to_f64()) else { continue };
             let loc = geometry.loc - window.geometry().loc.to_f64();
             let spread = scene.spread_offset(scene.cell_center(&window, geometry), now);
-            let mut target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + tiles.shift(&window, now);
+            let mut target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + tiles.shift(crate::state::window_id(&window), now);
             let shown = window_fades.shown(&window, now);
             let (zoom, alpha) = match shown < 1.0 {
                 true => {
@@ -141,7 +141,7 @@ impl Subline {
                 false => (zoom, alpha),
             };
             let origin = target.to_physical_precise_round(scale);
-            let lift = tiles.scale(&window, now);
+            let lift = tiles.scale(crate::state::window_id(&window), now);
             let (zoom, alpha) = (zoom * lift, alpha * crate::tiles::lifted_alpha(lift));
             let drawn = |r: Rectangle<f64, Logical>| Rectangle::new(target + (r.loc - loc).upscale(zoom), r.size.upscale(zoom));
             let content = drawn(geometry);
@@ -156,7 +156,7 @@ impl Subline {
             let late = turned.is_none().then(|| window_fades.late_elements(renderer, &window, content, laid, scale.x, alpha, now)).flatten();
             let content = turned.or(late.as_ref().map(|(rect, _)| *rect)).unwrap_or(content);
             let lit = Instant::now();
-            let (focus_line, dim) = highlight.elements(renderer, settings, now, &window, content, zoom, alpha, scale.x);
+            let (focus_line, dim) = highlight.elements(renderer, settings, now, crate::state::window_id(&window), content, zoom, alpha, scale.x);
             lit_time += lit.elapsed();
             let dialog = dialogs.contains(&window);
             if dialog { dialog_line.extend(focus_line) } else { line.extend(focus_line) }
@@ -208,7 +208,7 @@ impl Subline {
         let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let loc = geometry.loc - window.geometry().loc.to_f64();
-        let target = center + (loc - center).upscale(zoom) + tiles.shift(window, now);
+        let target = center + (loc - center).upscale(zoom) + tiles.shift(crate::state::window_id(window), now);
         let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
         let laid = Rectangle::new(content.loc, crate::window_fades::laid_size(window).upscale(zoom));
         if let Some((_, late)) = window_fades.late_elements(renderer, window, content, laid, scale, alpha, now) {

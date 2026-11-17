@@ -956,7 +956,8 @@ impl Dock {
             let center = pos + drag.grab + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
             self.ghost = Some((drag.item, center, size));
             self.press = None;
-            cx.fx.push(Fx::OpenAt(app, target.landing));
+            let middle = target.preview.loc + target.preview.size.downscale(2.0).to_point();
+            cx.fx.push(Fx::OpenAt(app, target.landing, Rectangle::new(middle.to_i32_round(), (1, 1).into())));
             cx.redraw();
             return;
         }
@@ -1098,8 +1099,8 @@ impl Subline {
         let pinned = self.settings.dock_pinned.clone();
         let windows: Vec<Window> = self.all_windows().cloned().collect();
         self.parts(here, |p| {
-            let Desk { dock, tiles, shell, camera, motion, cells, grid_cells, overview, .. } = &mut *p.desk;
-            let scene = Scene::new(&p.cx, p.cx.stamp, p.cx.layout, p.cx.settings, p.drag, shell, camera, motion, cells, grid_cells, overview, p.space, p.dialogs);
+            let Desk { dock, tiles, shell, camera, motion, cells, comings, grid_cells, overview, .. } = &mut *p.desk;
+            let scene = Scene::new(&p.cx, p.cx.stamp, p.cx.layout, p.cx.settings, p.drag, shell, camera, motion, cells, comings, grid_cells, overview, p.space, p.dialogs);
             let mut kit = DockKit { home: &mut *p.home, windows, pinned, keyboard, keyboard_up, edge, target: &mut tiles.dock_target };
             f(dock, &mut p.cx, &scene, &mut kit, &mut *p.paint, &mut *p.icons)
         })
@@ -1116,8 +1117,8 @@ impl Subline {
         let Some(here) = self.here_at_hand() else { return };
         let stamp = self.layout_stamp();
         let Subline { displays, grids, settings, drag, space, dialogs, .. } = self;
-        let Desk { dock, shell, camera, motion, cells, grid_cells, overview, .. } = &mut *displays.list[here.display].desk;
-        let scene = Scene::new(&here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, grid_cells, overview, space, dialogs);
+        let Desk { dock, shell, camera, motion, cells, comings, grid_cells, overview, .. } = &mut *displays.list[here.display].desk;
+        let scene = Scene::new(&here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, comings, grid_cells, overview, space, dialogs);
         dock.fade_tick(&scene, now, omega);
     }
 

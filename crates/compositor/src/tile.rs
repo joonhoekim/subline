@@ -40,15 +40,6 @@ impl From<&Window> for Tile {
     }
 }
 
-fn landing(landing: &Landing<Window>) -> Landing<Tile> {
-    match landing {
-        Landing::Swap(w) => Landing::Swap(w.into()),
-        Landing::Beside(w, dir) => Landing::Beside(w.into(), *dir),
-        Landing::Share(w) => Landing::Share(w.into()),
-        Landing::Into(cell) => Landing::Into(*cell),
-    }
-}
-
 #[derive(Debug, Default)]
 pub struct Layout(layout::Layout<Tile>);
 
@@ -119,12 +110,20 @@ impl Layout {
         self.0.locate(&window.into())
     }
 
-    pub fn drop_window(&mut self, window: &Window, drop: &Landing<Window>) -> bool {
-        self.0.drop_window(&window.into(), &landing(drop))
+    pub fn focus_tile(&mut self, tile: &Tile) -> bool {
+        self.0.focus_window(tile)
     }
 
-    pub fn drop_rect(&self, window: Option<&Window>, drop: &Landing<Window>) -> Option<(usize, layout::bsp::Rect)> {
-        self.0.drop_rect(window.map(Tile::from).as_ref(), &landing(drop))
+    pub fn locate_tile(&self, tile: &Tile) -> Option<(usize, usize)> {
+        self.0.locate(tile)
+    }
+
+    pub fn drop_tile(&mut self, tile: &Tile, drop: &Landing<Tile>) -> bool {
+        self.0.drop_window(tile, drop)
+    }
+
+    pub fn drop_rect(&self, tile: Option<&Tile>, drop: &Landing<Tile>) -> Option<(usize, layout::bsp::Rect)> {
+        self.0.drop_rect(tile, drop)
     }
 
     /// Where each tile is, in the model's order.

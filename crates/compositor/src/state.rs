@@ -619,7 +619,18 @@ impl Subline {
 
         let dialogs = self.dialog_placements(&placements, view, insets, slide);
         self.desk_mut().cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + offset))).collect();
-        let carded = tiles.iter().filter(|(t, _)| self.launch_has_card(t.id())).map(|(t, p)| (t.id(), Rectangle::new(view.loc + offset + Point::from((p.x, p.y)), (p.width, p.height).into()))).collect();
+        let carded = tiles
+            .iter()
+            .filter_map(|(t, p)| Some((t, p, &self.coming(t.id())?.card)))
+            .map(|(t, p, card)| crate::launch::Carded {
+                id: t.id(),
+                app: card.app.trim_end_matches(".desktop").to_owned(),
+                name: card.name.clone(),
+                rect: Rectangle::new(view.loc + offset + Point::from((p.x, p.y)), (p.width, p.height).into()),
+                cell: place(p.cell, view.loc + offset),
+                waiting: t.window().is_none(),
+            })
+            .collect();
         self.desk_mut().comings = carded;
         let (rows, columns) = self.layout().grid();
         let (ar, ac) = self.layout().cell_of(cell);
@@ -662,7 +673,7 @@ impl Subline {
         let screen = Rect::new(0, 0, view.size.w, view.size.h);
         let visible = match covered {
             true => 1,
-            false => placements.iter().filter(|(_, p)| p.rect().overlaps(&screen)).count(),
+            false => tiles.iter().filter(|(_, p)| p.rect().overlaps(&screen)).count(),
         };
         self.highlight_update(visible);
 

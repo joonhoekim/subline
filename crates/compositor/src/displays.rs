@@ -81,7 +81,7 @@ pub struct Desk {
     /// Each window's cell as laid out in the space, what the overview spreads apart.
     pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
     /// The tiles that have a card (`launch.rs`), by id, as laid out in the space.
-    pub comings: Vec<(u64, Rectangle<i32, Logical>)>,
+    pub comings: Vec<crate::launch::Carded>,
     /// Every cell as laid out in the space, empty or not.
     pub grid_cells: Vec<Rectangle<i32, Logical>>,
     pub highlight: crate::focus::Highlight,
@@ -907,6 +907,24 @@ impl Subline {
         tracing::debug!(grid, "window to grid");
         self.layout_mut().remove_window(window);
         self.grids.get_mut(grid).add_window(window.clone());
+        self.grid_shown_changed(grid);
+        self.shell_changed();
+        self.relayout();
+    }
+
+    /// `tile` of the grid at hand goes to grid `grid`, made if it is not there: a window, or the
+    /// place kept for one.
+    pub fn move_tile_to_grid(&mut self, tile: &crate::tile::Tile, grid: usize) {
+        let id = match tile {
+            crate::tile::Tile::Window(window) => return self.move_window_to_grid(window, grid),
+            crate::tile::Tile::Coming(id) => *id,
+        };
+        let Some(current) = self.current_index() else { return };
+        if grid == self.grid_at_hand() || self.layout().locate_tile(tile).is_none() || !self.grid_or_make(grid, current) {
+            return;
+        }
+        self.layout_mut().remove_coming(id);
+        self.grids.get_mut(grid).add_coming(id);
         self.grid_shown_changed(grid);
         self.shell_changed();
         self.relayout();

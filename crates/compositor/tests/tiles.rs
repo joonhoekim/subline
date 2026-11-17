@@ -3,7 +3,7 @@ mod common;
 use std::{fs, sync::atomic::Ordering, time::Duration};
 
 use common::{Compositor, Events, client::{Ask, TestWindow}, drag, wait_for};
-use subline_ipc::{Action, Request, View};
+use subline_ipc::{Action, Request, Response, View};
 
 fn open(compositor: &Compositor, app: &str) -> TestWindow {
     compositor.open(app, 0xff808080)
@@ -433,4 +433,41 @@ fn with_motion_reduced_a_late_window_is_left_as_it_draws() {
     compositor.wait_still();
     assert_eq!(late(&compositor, id), None);
     b.ask(Ask::Draw);
+}
+
+#[test]
+fn a_tile_waiting_for_its_window_is_pressed_held_and_dropped_as_one_with_a_window() {
+    let coming = |c: &Compositor| -> Vec<(String, bool)> {
+        c.state().workspaces[4].columns.iter().map(|col| (col.window.app_id.clone().unwrap_or_default(), col.coming)).collect()
+    };
+    let (compositor, _a, b) = two();
+    drop(b);
+    wait_for("one window", || (apps(&compositor, 4) == ["test.a"]).then_some(()));
+    compositor.action(Action::Home);
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let icon = wait_for("the app", || match compositor.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps.into_iter().find(|a| a.id == "app-00").map(|a| a.rect),
+        _ => None,
+    });
+    compositor.tap(compositor.at_px((icon[0] as f64 + icon[2] as f64 / 2.0, icon[1] as f64 + icon[3] as f64 / 2.0)));
+    wait_for("its tile", || (coming(&compositor) == [("test.a".into(), false), ("app-00".into(), true)]).then_some(()));
+    compositor.wait_still();
+
+    // On the ribbon a press goes to the tile under it, with a window or not.
+    compositor.tap(LEFT_HALF);
+    wait_for("the window pressed", || (compositor.focused_app().as_deref() == Some("test.a")).then_some(()));
+    compositor.tap(RIGHT_HALF);
+    wait_for("the tile pressed", || (compositor.state().workspaces[4].active_column == 1 && compositor.state().focused_window.is_none()).then_some(()));
+
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    hold_and_drop(&compositor, RIGHT_HALF, &[LEFT_HALF]);
+    assert_eq!(coming(&compositor), [("app-00".into(), true), ("test.a".into(), false)], "the tile traded places with the window");
+    compositor.wait_still();
+    hold_and_drop(&compositor, LEFT_HALF, &[(0.89, 0.509)]);
+    wait_for("the tile in the cell beside", || (apps(&compositor, 5) == ["app-00"] && apps(&compositor, 4) == ["test.a"]).then_some(()));
+
+    let _b = open(&compositor, "test.b");
+    wait_for("the window in the tile where it was put", || (apps(&compositor, 5) == ["test.b"]).then_some(()));
+    assert_eq!(apps(&compositor, 4), ["test.a"]);
 }

@@ -196,7 +196,7 @@ impl Subline {
     /// The one display that draws `window`: the one it is laid out on, unless it is lifted by a
     /// finger, which may carry it anywhere.
     pub fn display_showing(&self, window: &smithay::desktop::Window) -> Option<Output> {
-        if self.lifted() == Some(window) {
+        if self.lifted().and_then(crate::tile::Tile::window) == Some(window) {
             return None;
         }
         let at = self.space.element_location(window)?;

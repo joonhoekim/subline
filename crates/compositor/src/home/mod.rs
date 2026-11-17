@@ -1158,30 +1158,31 @@ impl Subline {
     }
 
     /// The launch card grows from `from`, the app's icon where it was tapped.
-    pub fn app_launch(&mut self, index: usize, from: Option<Rectangle<i32, Logical>>) {
+    /// The id of the tile kept for its window, when one is.
+    pub fn app_launch(&mut self, index: usize, from: Option<Rectangle<i32, Logical>>) -> Option<u64> {
         self.home.record(index);
         if self.settings.flag("launch.raise")
             && self.home.apps().get(index).is_some_and(|a| a.single)
             && let Some(window) = self.app_window(index)
         {
             self.go_to_window(&window);
-            return;
+            return None;
         }
-        let Some(exec) = self.home.apps().get(index).map(|a| a.exec.clone()) else { return };
-        self.app_run(index, &exec, from);
+        let exec = self.home.apps().get(index).map(|a| a.exec.clone())?;
+        self.app_run(index, &exec, from)
     }
 
     /// `exec`: the app's own command or one of its actions'.
-    fn app_run(&mut self, index: usize, exec: &str, from: Option<Rectangle<i32, Logical>>) {
-        let Some(app) = self.home.apps().get(index) else { return };
+    fn app_run(&mut self, index: usize, exec: &str, from: Option<Rectangle<i32, Logical>>) -> Option<u64> {
+        let app = self.home.apps().get(index)?;
         let command = if app.terminal {
-            let Some(terminal) = crate::terminal::find(self.settings.text("launch.terminal")) else { return };
+            let terminal = crate::terminal::find(self.settings.text("launch.terminal"))?;
             terminal.command(Some(exec))
         } else {
             exec.to_owned()
         };
         let card = from.map(|from| crate::launch::Card { app: app.id.clone(), icon: app.icon.clone(), name: app.name.clone(), from });
-        self.launch(&command, card);
+        self.launch(&command, card)
     }
 
     /// Opens app `app`'s menu by its icon.

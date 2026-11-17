@@ -165,7 +165,7 @@ impl Subline {
         let mut elements = Vec::new();
         for window in windows {
             let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
-            let shift = self.displays.list[here.display].desk.tiles.shift(&window, now);
+            let shift = self.displays.list[here.display].desk.tiles.shift(crate::state::window_id(&window), now);
             let content = Rectangle::new(center + (geometry.loc - center).upscale(lean) + shift, geometry.size.upscale(lean));
             if self.window_fades.turns(&window)
                 && let Some(rect) = self.window_fades.turned(&window, Rectangle::new(content.loc, crate::window_fades::laid_size(&window).upscale(lean)), now)

@@ -18,7 +18,7 @@ use crate::{
     displays::Desk,
     geom::inside,
     gesture::Drag,
-    tile::Layout,
+    tile::{Layout, Tile},
     ipc::ipc_window,
     motion::{Camera, Motion, Scroller, Slide},
     render::ShellElement,
@@ -87,8 +87,8 @@ pub struct ShellTouch {
 #[derive(Debug, Clone)]
 enum Target {
     Empty,
-    Tile(Window),
-    TileClose(Window),
+    Tile(Tile),
+    TileClose(Tile),
     /// The button on a fullscreen window's tile that makes it a tile again.
     TileUnfull(Window),
     /// A cell's row in the list.
@@ -294,6 +294,13 @@ impl Subline {
                 return Target::Row(row.index);
             }
         }
+        let comings = self.scene().map(|s| s.coming_tiles()).unwrap_or_default();
+        if let Some((id, _)) = comings.iter().find(|(_, r)| self.tile_close(*r).is_some_and(|(_, hit)| hit.contains(pos))) {
+            return Target::TileClose(Tile::Coming(*id));
+        }
+        if let Some((id, _)) = comings.iter().find(|(_, r)| r.contains(pos)) {
+            return Target::Tile(Tile::Coming(*id));
+        }
         let tiles = self.overview_tiles();
         let scene = self.scene();
         if let Some((window, _)) = tiles.iter().find(|(w, r)| scene.as_ref().and_then(|s| s.tile_unfull(w, *r)).is_some_and(|(_, hit)| hit.contains(pos))) {
@@ -301,10 +308,10 @@ impl Subline {
         }
         drop(scene);
         if let Some((window, _)) = tiles.iter().find(|(_, r)| self.tile_close(*r).is_some_and(|(_, hit)| hit.contains(pos))) {
-            return Target::TileClose(window.clone());
+            return Target::TileClose(Tile::Window(window.clone()));
         }
         if let Some((window, _)) = tiles.into_iter().find(|(_, r)| r.contains(pos)) {
-            return Target::Tile(window);
+            return Target::Tile(Tile::Window(window));
         }
         match self.empty_cells().into_iter().find(|(_, r)| r.contains(pos)) {
             Some((index, _)) => Target::Cell(index),
@@ -314,8 +321,12 @@ impl Subline {
 
     fn shell_tap(&mut self, target: Target, press: Option<LongPress>) {
         match target {
-            Target::TileClose(window) => {
+            Target::TileClose(Tile::Window(window)) => {
                 window.toplevel().unwrap().send_close();
+                return;
+            }
+            Target::TileClose(Tile::Coming(id)) => {
+                self.coming_remove(id);
                 return;
             }
             Target::TileUnfull(window) => {
@@ -323,8 +334,8 @@ impl Subline {
                 self.request_redraw();
                 return;
             }
-            Target::Tile(window) => {
-                self.layout_mut().focus_window(&window);
+            Target::Tile(tile) => {
+                self.layout_mut().focus_tile(&tile);
             }
             Target::RowClose { index, done, .. } => {
                 if !done && let Some(press) = press {
@@ -393,13 +404,13 @@ impl Subline {
 
     /// A tile held still is lifted to be put elsewhere; the finger is the lifted tile's now.
     fn overview_tile_held(&mut self, press: LongPress) {
-        let Some(ShellTouch { target: Target::Tile(window), track: TouchTrack { axis: None, slot, last, .. }, press: since, .. }) = &self.shell_touch else { return };
+        let Some(ShellTouch { target: Target::Tile(tile), track: TouchTrack { axis: None, slot, last, .. }, press: since, .. }) = &self.shell_touch else { return };
         if *since != Some(press) || self.desk().shell.view != View::Overview {
             return;
         }
-        let (window, slot, last) = (window.clone(), *slot, *last);
+        let (tile, slot, last) = (tile.clone(), *slot, *last);
         self.shell_touch = None;
-        self.tiles_lift(slot, window, last);
+        self.tiles_lift(slot, tile, last);
     }
 
     fn row_close_held(&mut self, press: LongPress) {
@@ -444,6 +455,8 @@ pub struct Scene<'a> {
     /// The cells' motion along and across.
     pub motion: &'a (Motion, Motion),
     pub cells: &'a [(Window, Rectangle<i32, Logical>)],
+    /// The tiles with a card, those still without their window among them.
+    pub comings: &'a [crate::launch::Carded],
     pub grid_cells: &'a [Rectangle<i32, Logical>],
     pub overview: &'a Overview,
     pub space: &'a Space<Window>,
@@ -475,6 +488,7 @@ impl<'a> Scene<'a> {
         camera: &'a Camera,
         motion: &'a (Motion, Motion),
         cells: &'a [(Window, Rectangle<i32, Logical>)],
+        comings: &'a [crate::launch::Carded],
         grid_cells: &'a [Rectangle<i32, Logical>],
         overview: &'a Overview,
         space: &'a Space<Window>,
@@ -497,6 +511,7 @@ impl<'a> Scene<'a> {
             camera,
             motion,
             cells,
+            comings,
             grid_cells,
             overview,
             space,
@@ -506,7 +521,7 @@ impl<'a> Scene<'a> {
 
     /// The scene of the display `cx` is made for, from its shell.
     pub fn of(cx: &Cx<'a>, desk: &'a Desk, drag: Option<Drag>, space: &'a Space<Window>, dialogs: &'a [Window]) -> Self {
-        Self::new(cx, cx.stamp, cx.layout, cx.settings, drag, &desk.shell, &desk.camera, &desk.motion, &desk.cells, &desk.grid_cells, &desk.overview, space, dialogs)
+        Self::new(cx, cx.stamp, cx.layout, cx.settings, drag, &desk.shell, &desk.camera, &desk.motion, &desk.cells, &desk.comings, &desk.grid_cells, &desk.overview, space, dialogs)
     }
 }
 
@@ -683,6 +698,29 @@ impl Scene<'_> {
     /// Content only, no shadows, front to back.
     pub(crate) fn overview_tiles(&self) -> Vec<(Window, Rectangle<f64, Logical>)> {
         self.space.elements().rev().filter(|w| !self.dialogs.contains(w) && self.laid_out_here(w)).filter_map(|w| Some((w.clone(), self.tile_rect(w)?))).collect()
+    }
+
+    /// The tiles still without their window, where the camera shows them.
+    pub(crate) fn coming_tiles(&self) -> Vec<(u64, Rectangle<f64, Logical>)> {
+        self.comings.iter().filter(|c| c.waiting).map(|c| (c.id, self.carded_rect(c))).collect()
+    }
+
+    pub(crate) fn carded_rect(&self, carded: &crate::launch::Carded) -> Rectangle<f64, Logical> {
+        let cell = carded.cell.to_f64();
+        self.zoomed(carded.rect.to_f64(), cell.loc + cell.size.downscale(2.0).to_point(), self.frame)
+    }
+
+    /// Every tile, with its window or still without, front to back.
+    pub(crate) fn tiles(&self) -> Vec<(Tile, Rectangle<f64, Logical>)> {
+        let coming = self.coming_tiles().into_iter().map(|(id, rect)| (Tile::Coming(id), rect));
+        coming.chain(self.overview_tiles().into_iter().map(|(w, rect)| (Tile::Window(w), rect))).collect()
+    }
+
+    pub(crate) fn rect_of(&self, tile: &Tile) -> Option<Rectangle<f64, Logical>> {
+        match tile {
+            Tile::Window(window) => self.tile_rect(window),
+            Tile::Coming(id) => self.comings.iter().find(|c| c.id == *id).map(|c| self.carded_rect(c)),
+        }
     }
 
     pub(crate) fn tile_rect(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
@@ -1121,14 +1159,15 @@ impl Overview {
             return elements;
         }
         let size = scene.label_size();
-        for (window, tile) in scene.overview_tiles() {
+        for (held, tile) in scene.tiles() {
             if !tile.overlaps(screen) {
                 continue;
             }
+            let window = held.window();
             let (Some(row), Some((circle, _))) = (scene.tile_label(tile), scene.tile_close(tile)) else { continue };
             let row = row.to_i32_round::<i32>();
             elements.extend(crate::draw::close_disc(paint, renderer, circle.to_i32_round(), size.close_font, role(Role::OverviewRaised), scale, alpha));
-            if let Some((circle, _)) = scene.tile_unfull(&window, tile) {
+            if let Some((circle, _)) = window.and_then(|w| scene.tile_unfull(w, tile)) {
                 let circle = circle.to_i32_round::<i32>();
                 let side = circle.size.w * 3 / 5;
                 let mark = Rectangle::new(circle.loc + Point::from(((circle.size.w - side) / 2, (circle.size.h - side) / 2)), (side, side).into());
@@ -1140,7 +1179,13 @@ impl Overview {
 
             // Fitted to the tile as the overview shows it, so the cut holds still while the
             // camera moves.
-            let info = ipc_window(&window);
+            let info = match &held {
+                Tile::Window(window) => ipc_window(window),
+                Tile::Coming(id) => {
+                    let Some(carded) = scene.comings.iter().find(|c| c.id == *id) else { continue };
+                    subline_ipc::Window { id: *id, app_id: Some(carded.app.clone()), title: Some(carded.name.clone()) }
+                }
+            };
             let title_x = size.pad + size.icon + size.pad / 2;
             let room = (tile.size.w * fit_zoom / zoom) as i32 - title_x - (size.h - size.inset);
             let text = info.title.or(info.app_id.clone()).unwrap_or_default();
@@ -1173,7 +1218,7 @@ impl Subline {
         let here = self.here_at_hand()?;
         let desk = &self.displays.list[here.display].desk;
         let layout = self.grids.get(here.grid);
-        Some(Scene::new(&here, self.layout_stamp(), layout, &self.settings, self.drag, &desk.shell, &desk.camera, &desk.motion, &desk.cells, &desk.grid_cells, &desk.overview, &self.space, &self.dialogs))
+        Some(Scene::new(&here, self.layout_stamp(), layout, &self.settings, self.drag, &desk.shell, &desk.camera, &desk.motion, &desk.cells, &desk.comings, &desk.grid_cells, &desk.overview, &self.space, &self.dialogs))
     }
 
     /// The rows of grid buttons' facts, with display `here` as this one.

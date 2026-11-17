@@ -45,9 +45,6 @@ impl XdgShellHandler for Subline {
         let grid = self.grid_at_hand();
         self.tiles_change(grid, |s| {
             s.layout_mut().add_window(window.clone());
-            if let Some(landing) = s.tiles_take_pending() {
-                s.layout_mut().drop_window(&window, &landing);
-            }
             s.relayout();
         });
     }

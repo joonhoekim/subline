@@ -248,7 +248,9 @@ impl Subline {
     pub fn perform_bound(&mut self, bound: Bound) {
         match bound {
             Bound::Action(action) => self.perform(action),
-            Bound::Spawn(command) => self.launch(&command, None),
+            Bound::Spawn(command) => {
+                self.launch(&command, None);
+            }
             Bound::Cell(n) => {
                 if self.layout_mut().focus_cell(n - 1) {
                     self.relayout();
