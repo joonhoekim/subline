@@ -92,6 +92,13 @@ pub struct Carded {
     pub waiting: bool,
 }
 
+impl Coming {
+    /// Its window came.
+    pub fn filled(&self) -> bool {
+        self.filled
+    }
+}
+
 fn rising(now: Instant, omega: f64) -> Slide {
     let mut slide = Slide::at(0.0);
     slide.go(1.0, 0.0, now, omega);
@@ -257,6 +264,20 @@ impl Subline {
             s.relayout();
         });
         self.session_changed();
+    }
+
+    /// The tile kept for app `app`'s window, if one waits.
+    pub fn coming_of_app(&self, app: &str) -> Option<u64> {
+        self.comings.iter().find(|c| !c.filled && c.card.app == app).map(|c| c.id)
+    }
+
+    /// To the tile kept as `id`: its grid shown, the tile focused, on the ribbon.
+    pub fn go_to_coming(&mut self, id: u64) {
+        let Some(grid) = (0..self.grids.len()).find(|&g| self.grids.get(g).tiles().any(|t| *t == Tile::Coming(id))) else { return };
+        self.show_grid(grid);
+        self.layout_mut().focus_tile(&Tile::Coming(id));
+        self.set_view(View::Ribbon);
+        self.relayout();
     }
 
     /// Whether a tile waits for its window: the arrangement is not saved meanwhile.

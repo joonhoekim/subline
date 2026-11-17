@@ -102,12 +102,12 @@ enum Target {
     /// A grid's button being dragged to another display's row.
     GridDrag(usize),
     Settings,
-    RowClose { index: usize, windows: Vec<Window>, done: bool },
+    RowClose { index: usize, tiles: Vec<Tile>, done: bool },
 }
 
 pub(crate) struct CellRow {
     pub index: usize,
-    pub windows: Vec<Window>,
+    pub tiles: Vec<Tile>,
     title: String,
     pub row: Rectangle<i32, Logical>,
     close: Rectangle<f64, Logical>,
@@ -287,8 +287,8 @@ impl Subline {
             return if chip.new { Target::NewGrid } else { Target::Grid(chip.grid) };
         }
         for row in self.cell_rows().iter() {
-            if !row.windows.is_empty() && row.hit.contains(pos) {
-                return Target::RowClose { index: row.index, windows: row.windows.clone(), done: false };
+            if !row.tiles.is_empty() && row.hit.contains(pos) {
+                return Target::RowClose { index: row.index, tiles: row.tiles.clone(), done: false };
             }
             if row.row.to_f64().contains(pos) {
                 return Target::Row(row.index);
@@ -414,7 +414,7 @@ impl Subline {
     }
 
     fn row_close_held(&mut self, press: LongPress) {
-        let Some(ShellTouch { target: Target::RowClose { windows, done, .. }, track: TouchTrack { axis: None, .. }, press: since, .. }) = &mut self.shell_touch
+        let Some(ShellTouch { target: Target::RowClose { tiles, done, .. }, track: TouchTrack { axis: None, .. }, press: since, .. }) = &mut self.shell_touch
         else {
             return;
         };
@@ -422,8 +422,12 @@ impl Subline {
             return;
         }
         *done = true;
-        for window in windows.iter() {
-            window.toplevel().unwrap().send_close();
+        let tiles = tiles.clone();
+        for tile in tiles {
+            match tile {
+                Tile::Window(window) => window.toplevel().unwrap().send_close(),
+                Tile::Coming(id) => self.coming_remove(id),
+            }
         }
         self.desk_mut().overview.hint = None;
         self.cue(crate::feedback::Cue::Tick);
@@ -634,8 +638,8 @@ impl Scene<'_> {
                 let close = Rectangle::new((row.loc.x + ROW_PAD, y + (ROW_H - ROW_CLOSE_D) / 2).into(), (ROW_CLOSE_D, ROW_CLOSE_D).into()).to_f64();
                 let mut hit = around(close, self.mm(TARGET_MM));
                 hit.loc.x = hit.loc.x.max(view.loc.x as f64);
-                let windows = ws.windows().iter().filter_map(crate::tile::Tile::window).cloned().collect();
-                CellRow { index: i, windows, title, row, close, hit, current: i == current }
+                let tiles = ws.windows().to_vec();
+                CellRow { index: i, tiles, title, row, close, hit, current: i == current }
             })
             .collect()
     }
@@ -1065,7 +1069,7 @@ impl Overview {
             let label = paint.block(&title, FONT_BODY, pal().white, scale, block);
             let text_at = Point::from((row.row.loc.x + ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP, row.row.loc.y + (ROW_H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, shown));
-            if !row.windows.is_empty() {
+            if !row.tiles.is_empty() {
                 elements.extend(crate::draw::close_disc(paint, renderer, row.close.to_i32_round(), CLOSE_FONT + 4.0, role(Role::OverviewRaised), scale, shown));
             }
             if let Some(p) = held_here.or(hinted) {

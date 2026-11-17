@@ -70,3 +70,30 @@ fn a_tile_closed_before_its_window_came_goes_and_a_window_after_is_a_window_of_i
     let _b = c.open("test.b", 0xff993366);
     wait_for("a window of its own", || (apps(&c) == [(Some("test.b".into()), false)]).then_some(()));
 }
+
+#[test]
+fn an_app_of_one_window_opened_again_while_it_loads_goes_to_its_tile() {
+    let c = Compositor::start("1520x952");
+    let apps_dir = c.data_home().join("applications");
+    std::fs::create_dir_all(&apps_dir).unwrap();
+    std::fs::write(apps_dir.join("test.one.desktop"), "[Desktop Entry]\nType=Application\nName=AAA One\nExec=true\nSingleMainWindow=true\n").unwrap();
+    let _a = c.open("test.a", 0xff336699);
+    c.wait_still();
+    c.action(Action::Home);
+    wait_for("home", || (c.state().view == View::Home).then_some(()));
+    c.tap(icon(&c, "test.one"));
+    wait_for("the tile", || (c.state().view == View::Ribbon && apps(&c) == [(Some("test.a".into()), false), (Some("test.one".into()), true)]).then_some(()));
+    c.action(Action::FocusColumnLeft);
+    c.action(Action::Home);
+    wait_for("home", || (c.state().view == View::Home).then_some(()));
+
+    c.tap(icon(&c, "test.one"));
+    wait_for("its tile again", || (c.state().view == View::Ribbon).then_some(()));
+    assert_eq!(apps(&c), [(Some("test.a".into()), false), (Some("test.one".into()), true)], "no second tile");
+    let state = c.state();
+    assert_eq!(state.workspaces[state.active_workspace].active_column, 1, "the tile has the focus");
+
+    // Closed by its id as a window is.
+    c.send(Request::CloseWindow(columns(&c)[1].window.id));
+    wait_for("the tile gone", || (apps(&c) == [(Some("test.a".into()), false)]).then_some(()));
+}

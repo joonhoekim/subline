@@ -875,17 +875,17 @@ impl Subline {
     /// The focused window to grid `grid`, into its current cell as a new window there goes.
     /// When a display shows that grid the keyboard goes along; otherwise it stays here.
     pub fn send_to_grid(&mut self, grid: usize) {
-        let Some(window) = self.layout().active_window().cloned() else { return };
+        let Some(tile) = self.layout().active_tile().cloned() else { return };
         if grid == self.grid_at_hand() {
             return;
         }
-        self.move_window_to_grid(&window, grid);
-        if self.grid_of_window(&window) != Some(grid) {
+        self.move_tile_to_grid(&tile, grid);
+        if !self.grids.get(grid).tiles().any(|t| *t == tile) {
             return;
         }
         if let Some(i) = self.display_of_grid(grid) {
             self.focus_display(i);
-            self.layout_mut().focus_window(&window);
+            self.layout_mut().focus_tile(&tile);
             self.home_gives_way();
         }
         self.relayout();

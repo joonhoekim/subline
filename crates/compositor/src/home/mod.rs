@@ -1168,6 +1168,12 @@ impl Subline {
             self.go_to_window(&window);
             return None;
         }
+        // Opened again while it loads: to the tile kept for its window, not a second launch.
+        let single = self.home.apps().get(index).filter(|a| a.single).map(|a| a.id.clone());
+        if let Some(id) = single.and_then(|app| self.coming_of_app(&app)) {
+            self.go_to_coming(id);
+            return None;
+        }
         let exec = self.home.apps().get(index).map(|a| a.exec.clone())?;
         self.app_run(index, &exec, from)
     }

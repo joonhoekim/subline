@@ -257,6 +257,10 @@ impl Subline {
             Request::HomeApps => Ok(Response::HomeApps(self.home_targets())),
             Request::HomeMenu => Ok(Response::HomeMenu(self.home_menu_targets())),
             Request::HomeFound => Ok(Response::HomeFound(self.home_found_targets())),
+            Request::CloseWindow(id) if self.coming(id).is_some_and(|c| !c.filled()) => {
+                self.coming_remove(id);
+                Ok(Response::Handled)
+            }
             Request::CloseWindow(id) => {
                 let window = self.grids.windows().chain(self.pip.windows()).find(|w| window_id(w) == id).cloned().ok_or_else(|| format!("no window {id}"))?;
                 window.toplevel().unwrap().send_close();

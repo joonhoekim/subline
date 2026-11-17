@@ -330,8 +330,8 @@ impl Subline {
                 if self.desk().shell.panel.shown(kind) {
                     self.desk_mut().shell.panel.settle(kind, false, now, omega);
                 }
-                if let Some(window) = self.strip_window_at(x) {
-                    self.layout_mut().focus_window(&window);
+                if let Some(tile) = self.strip_tile_at(x) {
+                    self.layout_mut().focus_tile(&tile);
                     self.set_view(View::Ribbon);
                     self.relayout();
                 }
