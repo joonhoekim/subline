@@ -1146,17 +1146,11 @@ impl Overview {
         let settled = view.size.to_f64().upscale(fit_zoom).to_i32_round::<i32>();
         let style = crate::empty_art::Style::of(scene.settings.choice("overview.empty_style"));
         let resting = !motion.0.is_moving() && !motion.1.is_moving() && (zoom - scene.camera_target().0).abs() < 1e-3;
-        for (index, cell) in scene.empty_cells() {
+        for (_, cell) in scene.empty_cells() {
             if !cell.overlaps(screen) {
                 continue;
             }
-            if style == crate::empty_art::Style::Cover {
-                let cell = cell.to_i32_round::<i32>();
-                let font = (cell.size.h as f32 * 0.11).clamp(11.0, 30.0);
-                let name = crate::empty::cell_name(scene.settings, scene.grid, index);
-                elements.extend(crate::draw::centered(paint, renderer, &name, font, pal().white, cell, scale, alpha));
-            }
-            let pane = crate::empty_art::Pane { style, index, settled, resting, blurred };
+            let pane = crate::empty_art::Pane { style, settled, resting, blurred };
             elements.extend(pane.elements(paint, renderer, scene.settings, view, cell, scale, alpha));
         }
         if !scene.settings.flag("overview.labels") {

@@ -46,6 +46,31 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// What `chosen` names for the setting `key`: `built_in` when it is one, else its file read
+/// through `load`. One that cannot be read is told once, with what stays instead (`then`).
+pub fn picked<T>(chosen: &mut subline_config::file::Chosen, key: &str, built_in: Option<T>, load: impl FnOnce(&std::path::Path) -> Result<T, String>, not_a_name: &str, then: &str) -> Option<T> {
+    let name = chosen.name().to_owned();
+    let own = built_in.is_none();
+    let read = match built_in {
+        Some(t) => Ok(t),
+        None => chosen.read(load, not_a_name),
+    };
+    match chosen.settle(read) {
+        Ok(t) => {
+            if own {
+                tracing::info!(name, "{key}: read");
+            }
+            Some(t)
+        }
+        Err(why) => {
+            if let Some(why) = why {
+                tracing::warn!(name, why, "{key}: {then}");
+            }
+            None
+        }
+    }
+}
+
 impl Subline {
     pub fn settings_watch(&mut self, handle: &LoopHandle<'static, State>) {
         self.settings_load(true);

@@ -45,26 +45,16 @@ impl Styles {
 
     fn load(&mut self) -> bool {
         let name = self.chosen.name().to_owned();
-        let drawn = match name.as_str() {
-            "a" => Ok(Drawn::Clock),
-            "b" => Ok(Drawn::Notes),
-            "c" => Ok(Drawn::Thumb),
-            "d" => Ok(Drawn::Glance),
-            "e" => Ok(Drawn::Dots),
-            _ => self.chosen.read(lock_style::load, "not a style: a, b, c, d, e or a file's name of letters, digits, - and _").map(|s| Drawn::User(name.clone(), Box::new(s))),
+        let built_in = match name.as_str() {
+            "a" => Some(Drawn::Clock),
+            "b" => Some(Drawn::Notes),
+            "c" => Some(Drawn::Thumb),
+            "d" => Some(Drawn::Glance),
+            "e" => Some(Drawn::Dots),
+            _ => None,
         };
-        let drawn = match self.chosen.settle(drawn) {
-            Ok(drawn) => drawn,
-            Err(why) => {
-                if let Some(why) = why {
-                    tracing::warn!(style = name, why, "lock.style: the lock screen shows e");
-                }
-                Drawn::Dots
-            }
-        };
-        if let Drawn::User(name, _) = &drawn {
-            tracing::info!(style = name, "lock style read");
-        }
+        let own = |path: &std::path::Path| lock_style::load(path).map(|s| Drawn::User(name.clone(), Box::new(s)));
+        let drawn = crate::settings::picked(&mut self.chosen, "lock.style", built_in, own, "not a style: a, b, c, d, e or a file's name of letters, digits, - and _", "the lock screen shows e").unwrap_or_default();
         let changed = drawn != self.drawn;
         self.drawn = drawn;
         changed

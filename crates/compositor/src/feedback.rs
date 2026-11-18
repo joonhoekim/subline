@@ -57,23 +57,8 @@ impl KeySounds {
 
     /// The pack chosen read; a broken or missing one leaves `soft`, with one warning for it.
     fn load(&mut self) {
-        let name = self.chosen.name().to_owned();
-        let read = match Pack::built_in(&name) {
-            Some(pack) => Ok(pack),
-            None => self.chosen.read(sound_pack::load, "not a pack: soft, click, typewriter or a folder's name of letters, digits, - and _"),
-        };
-        self.pack = match self.chosen.settle(read) {
-            Ok(pack) => {
-                tracing::info!(pack = name, "key sound pack read");
-                Some(pack)
-            }
-            Err(why) => {
-                if let Some(why) = why {
-                    tracing::warn!(pack = name, why, "keyboard.sound_pack: the soft pack sounds");
-                }
-                None
-            }
-        };
+        let built_in = Pack::built_in(self.chosen.name());
+        self.pack = crate::settings::picked(&mut self.chosen, "keyboard.sound_pack", built_in, sound_pack::load, "not a pack: soft, click, typewriter or a folder's name of letters, digits, - and _", "the soft pack sounds");
     }
 }
 

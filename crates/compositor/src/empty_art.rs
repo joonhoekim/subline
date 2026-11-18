@@ -21,8 +21,6 @@ pub enum Style {
     Hole,
     Translucent,
     Frosted,
-    Cover,
-    Pattern,
 }
 
 impl Style {
@@ -30,8 +28,6 @@ impl Style {
         match name {
             "translucent" => Self::Translucent,
             "frosted" => Self::Frosted,
-            "cover" => Self::Cover,
-            "pattern" => Self::Pattern,
             _ => Self::Hole,
         }
     }
@@ -40,8 +36,6 @@ impl Style {
 /// An empty place as `style` draws it: an empty cell, or the place a lifted tile left.
 pub struct Pane<'a> {
     pub style: Style,
-    /// The cell's, for the pattern.
-    pub index: usize,
     /// The size it is baked at and stretched from.
     pub settled: Size<i32, Logical>,
     /// Nothing moves: frosted glass is cut finer.
@@ -78,28 +72,26 @@ impl Pane<'_> {
         }
         let slot = match self.style {
             Style::Hole => paint.rounded(settled, radius, crate::look::pal().hole, scale),
-            _ => label(paint, self.style, self.index, settled, radius, scale),
+            _ => label(paint, self.style, settled, radius, scale),
         };
         elements.extend(slot.shell_sized(renderer, at.loc, at.size, scale, alpha));
         elements
     }
 }
 
-/// Cell `index`'s picture at `size`, drawn once per look.
-pub fn label<'a>(paint: &'a mut Paint, style: Style, index: usize, size: Size<i32, Logical>, radius: i32, scale: f64) -> &'a Label {
-    let accent = crate::look::pal().accent;
+/// The style's picture at `size`, drawn once per look.
+pub fn label<'a>(paint: &'a mut Paint, style: Style, size: Size<i32, Logical>, radius: i32, scale: f64) -> &'a Label {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    ("empty-art", style, if style == Style::Pattern { index } else { 0 }, size.w, size.h, radius, accent, crate::look::generation()).hash(&mut h);
-    paint.figure(h.finish(), scale, || Label::from_svg(&svg(style, index, size, radius, accent), size, scale))
+    ("empty-art", style, size.w, size.h, radius, crate::look::generation()).hash(&mut h);
+    paint.figure(h.finish(), scale, || Label::from_svg(&svg(style, size, radius), size, scale))
 }
 
-pub fn svg(style: Style, index: usize, size: Size<i32, Logical>, radius: i32, accent: [u8; 4]) -> String {
+pub fn svg(style: Style, size: Size<i32, Logical>, radius: i32) -> String {
     let (w, h) = (size.w as f64, size.h as f64);
     let body = match style {
         Style::Hole => String::new(),
-        Style::Translucent | Style::Cover => translucent(w, h, radius, 0.38),
+        Style::Translucent => translucent(w, h, radius, 0.38),
         Style::Frosted => frost_rim(w, h, radius, 0.12, 0.16),
-        Style::Pattern => pattern(index, w, h, radius, accent),
     };
     format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">{body}</svg>"#)
 }
@@ -171,88 +163,16 @@ pub fn frosted<'a>(paint: &'a mut Paint, key: u64, blurred: &crate::wallpaper::B
     })
 }
 
-/// Hue, saturation, lightness (0..1 each) as `#rrggbb`.
-fn hsl(h: f64, s: f64, l: f64) -> String {
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let hp = h.rem_euclid(1.0) * 6.0;
-    let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
-    let (r, g, b) = match hp as u32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = l - c / 2.0;
-    let to = |v: f64| ((v + m).clamp(0.0, 1.0) * 255.0).round() as u8;
-    format!("#{:02x}{:02x}{:02x}", to(r), to(g), to(b))
-}
-
-fn hue_of([r, g, b, _]: [u8; 4]) -> f64 {
-    let (r, g, b) = (r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0);
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let d = max - min;
-    if d == 0.0 {
-        return 0.6;
-    }
-    let h = if max == r { ((g - b) / d).rem_euclid(6.0) } else if max == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
-    h / 6.0
-}
-
-/// Soft light of three hues from the accent's, turned further for each cell, under a fine
-/// figure that changes with the cell: dots, rings or lines.
-fn pattern(index: usize, w: f64, h: f64, r: i32, accent: [u8; 4]) -> String {
-    let base = hue_of(accent) + index as f64 * 0.13;
-    let colors = [hsl(base, 0.65, 0.55), hsl(base + 0.12, 0.6, 0.5), hsl(base - 0.1, 0.55, 0.45)];
-    let spots = [(0.2, 0.25, 0.75), (0.85, 0.35, 0.65), (0.45, 0.95, 0.8)];
-    let mut defs = String::new();
-    let mut glow = String::new();
-    for (i, ((x, y, k), c)) in spots.iter().zip(&colors).enumerate() {
-        let turn = (index % 4) as f64 * 0.17;
-        let (x, y) = ((x + turn).rem_euclid(1.0), (y + turn * 0.6).rem_euclid(1.0));
-        defs += &format!(r#"<radialGradient id="s{i}" cx="{x}" cy="{y}" r="{k}"><stop offset="0" stop-color="{c}" stop-opacity="0.55"/><stop offset="1" stop-color="{c}" stop-opacity="0"/></radialGradient>"#);
-        glow += &format!(r#"<rect width="{w}" height="{h}" fill="url(#s{i})"/>"#);
-    }
-    let unit = (w.min(h) / 14.0).max(4.0);
-    let figure = match index % 3 {
-        0 => {
-            defs += &format!(r##"<pattern id="p" width="{unit}" height="{unit}" patternUnits="userSpaceOnUse"><circle cx="{c}" cy="{c}" r="{d}" fill="#ffffff" fill-opacity="0.22"/></pattern>"##, c = unit / 2.0, d = unit / 14.0);
-            format!(r#"<rect width="{w}" height="{h}" fill="url(#p)"/>"#)
-        }
-        1 => (1..12)
-            .map(|i| format!(r##"<circle cx="{}" cy="{}" r="{}" fill="none" stroke="#ffffff" stroke-opacity="{:.3}" stroke-width="1"/>"##, w * 0.78, h * 0.3, i as f64 * unit * 1.1, 0.2 - i as f64 * 0.014))
-            .collect(),
-        _ => (-20..20)
-            .map(|i| {
-                let x = i as f64 * unit * 1.2;
-                format!(r##"<line x1="{x}" y1="0" x2="{}" y2="{h}" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>"##, x + h * 0.6)
-            })
-            .collect(),
-    };
-    format!(
-        r##"<defs><clipPath id="c"><rect width="{w}" height="{h}" rx="{r}"/></clipPath>{defs}</defs>
-<g clip-path="url(#c)"><rect width="{w}" height="{h}" fill="#101218" fill-opacity="0.9"/>{glow}{figure}</g>
-<rect x="0.5" y="0.5" width="{w1}" height="{h1}" rx="{r}" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1"/>"##,
-        w1 = w - 1.0,
-        h1 = h - 1.0,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn every_style_is_a_picture_and_patterns_differ_by_cell() {
+    fn every_style_is_a_picture() {
         let size = Size::from((320, 200));
-        for style in [Style::Translucent, Style::Frosted, Style::Cover, Style::Pattern] {
-            let svg = svg(style, 0, size, 12, [230, 60, 60, 255]);
+        for style in [Style::Translucent, Style::Frosted] {
+            let svg = svg(style, size, 12);
             assert!(resvg::usvg::Tree::from_str(&svg, &Default::default()).is_ok(), "{style:?}: {svg}");
         }
-        assert_ne!(svg(Style::Pattern, 0, size, 12, [230, 60, 60, 255]), svg(Style::Pattern, 1, size, 12, [230, 60, 60, 255]));
-        assert_eq!(hsl(0.0, 1.0, 0.5), "#ff0000");
-        assert!((hue_of([0, 0, 255, 255]) - 2.0 / 3.0).abs() < 1e-9);
     }
 }
-

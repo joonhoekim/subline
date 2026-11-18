@@ -469,7 +469,7 @@ pub static KNOBS: &[Knob] = &[
     Knob {
         key: "overview.empty_style",
         title: || tr!("setting-overview-empty-style"),
-        kind: Kind::Choice(&["hole", "translucent", "frosted", "cover", "pattern"]),
+        kind: Kind::Choice(&["hole", "translucent", "frosted"]),
         default: Value::Choice("translucent"),
         unit: Unit::Plain,
         about: || tr!("setting-overview-empty-style-about"),

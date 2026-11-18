@@ -111,25 +111,8 @@ impl Subline {
 
     /// A broken or missing skin leaves the look's keyboard, with one warning for it.
     pub(super) fn osk_skin_load(&mut self) {
-        let name = self.osk.skin_file.name().to_owned();
-        let read = match name.is_empty() {
-            true => Ok(None),
-            false => self.osk.skin_file.read(subline_config::osk_skin::load, "not a skin's name: letters, digits, - and _").map(Some),
-        };
-        let skin = match self.osk.skin_file.settle(read) {
-            Ok(skin) => {
-                if skin.is_some() {
-                    tracing::info!(skin = name, "keyboard skin read");
-                }
-                skin
-            }
-            Err(why) => {
-                if let Some(why) = why {
-                    tracing::warn!(skin = name, why, "keyboard.skin: the look's keyboard stays");
-                }
-                None
-            }
-        };
+        let none = self.osk.skin_file.name().is_empty().then_some(None);
+        let skin = crate::settings::picked(&mut self.osk.skin_file, "keyboard.skin", none, |p| subline_config::osk_skin::load(p).map(Some), "not a skin's name: letters, digits, - and _", "the look's keyboard stays").flatten();
         let shaders = skin.as_ref().map(|s| self.osk_shaders_load(s)).unwrap_or_default();
         let same_shaders = [&shaders.0, &shaders.1].map(|s| s.as_ref().map(|s| s.key)) == [&self.osk.shaders.background, &self.osk.shaders.keys].map(|s| s.as_ref().map(|s| s.key));
         if skin != self.osk.skin || !same_shaders {
@@ -177,25 +160,8 @@ impl Subline {
 
     /// A broken or missing file leaves the built-in shape, with one warning for it.
     pub(super) fn osk_shape_load(&mut self) {
-        let name = self.osk.shape.name().to_owned();
-        let read = match name.is_empty() {
-            true => Ok(None),
-            false => self.osk.shape.read(osk_shape::load, "not a shape's name: letters, digits, - and _").map(Some),
-        };
-        let shape = match self.osk.shape.settle(read) {
-            Ok(shape) => {
-                if shape.is_some() {
-                    tracing::info!(shape = name, "keyboard shape read");
-                }
-                shape
-            }
-            Err(why) => {
-                if let Some(why) = why {
-                    tracing::warn!(shape = name, why, "keyboard.osk_layout: the built-in keyboard stays");
-                }
-                None
-            }
-        };
+        let none = self.osk.shape.name().is_empty().then_some(None);
+        let shape = crate::settings::picked(&mut self.osk.shape, "keyboard.osk_layout", none, |p| osk_shape::load(p).map(Some), "not a shape's name: letters, digits, - and _", "the built-in keyboard stays").flatten();
         if shape != self.osk.arrangement.shape {
             self.osk.arrangement.shape = shape;
             self.osk.rearranged += 1;

@@ -635,18 +635,14 @@ impl Tiles {
             buffer.update(line.size, [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]);
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(buffer, line.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
         }
-        // The place left looks like an empty cell, coming in as the tile lifts; a cell's own
-        // name or pattern is not for it.
+        // The place left looks like an empty cell, coming in as the tile lifts.
         if let Some((hole, shown)) = hole {
             let chosen = match scene.settings.choice("overview.lifted_style") {
                 "follow" => scene.settings.choice("overview.empty_style"),
                 own => own,
             };
-            let style = match crate::empty_art::Style::of(chosen) {
-                crate::empty_art::Style::Cover | crate::empty_art::Style::Pattern => crate::empty_art::Style::Translucent,
-                style => style,
-            };
-            let pane = crate::empty_art::Pane { style, index: 0, settled: hole.size.to_i32_round(), resting: !self.animating(), blurred };
+            let style = crate::empty_art::Style::of(chosen);
+            let pane = crate::empty_art::Pane { style, settled: hole.size.to_i32_round(), resting: !self.animating(), blurred };
             elements.extend(pane.elements(paint, renderer, scene.settings, scene.viewport, hole, scale, shown));
         }
         elements

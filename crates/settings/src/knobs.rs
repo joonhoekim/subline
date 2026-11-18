@@ -82,8 +82,6 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("overview.empty_style", "hole") => tr!("choice-empty-hole"),
         ("overview.empty_style", "translucent") => tr!("choice-empty-translucent"),
         ("overview.empty_style", "frosted") => tr!("choice-empty-frosted"),
-        ("overview.empty_style", "cover") => tr!("choice-empty-cover-name"),
-        ("overview.empty_style", "pattern") => tr!("choice-empty-pattern"),
         ("strip.grid_map", "all") => tr!("choice-grid-map-all"),
         ("strip.grid_map", "current") => tr!("choice-grid-map-current"),
         ("background.fit", "fill") => tr!("choice-fit-fill"),

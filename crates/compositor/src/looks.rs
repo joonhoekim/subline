@@ -107,20 +107,9 @@ impl Looks {
 
     /// The look picked, read now.
     fn load(&mut self) -> Look {
-        let name = self.chosen.name().to_owned();
-        let read = match look::built_in(&name) {
-            Some(look) => Ok(look),
-            None => self.chosen.read(look_file::load, &format!("not a look: {} or a file's name of letters, digits, - and _", look::BUILT_IN.join(", "))),
-        };
-        match self.chosen.settle(read) {
-            Ok(look) => look,
-            Err(why) => {
-                if let Some(why) = why {
-                    tracing::warn!(look = name, why, "appearance.look: drawn in the default look");
-                }
-                look::default()
-            }
-        }
+        let built_in = look::built_in(self.chosen.name());
+        let not_a_name = format!("not a look: {} or a file's name of letters, digits, - and _", look::BUILT_IN.join(", "));
+        crate::settings::picked(&mut self.chosen, "appearance.look", built_in, look_file::load, &not_a_name, "drawn in the default look").unwrap_or_else(look::default)
     }
 }
 
