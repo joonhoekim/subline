@@ -6,14 +6,13 @@ use std::time::Duration;
 use smithay::reexports::calloop::channel;
 use zbus::{
     MatchRule,
-    blocking::{Connection, MessageIterator, Proxy, fdo::DBusProxy},
-    fdo::ManagedObjects,
+    blocking::{Connection, MessageIterator, fdo::DBusProxy},
     message::Type,
 };
 
-use super::{Bluetooth, Update};
+use subline_services::bluez::BLUEZ;
 
-const BLUEZ: &str = "org.bluez";
+use super::{Bluetooth, Update};
 
 pub fn start(out: channel::Sender<Update>) {
     std::thread::Builder::new()
@@ -27,7 +26,7 @@ pub fn start(out: channel::Sender<Update>) {
 }
 
 fn read(conn: &Connection) -> Bluetooth {
-    let objects: ManagedObjects = Proxy::new(conn, BLUEZ, "/", "org.freedesktop.DBus.ObjectManager").and_then(|p| p.call("GetManagedObjects", &())).unwrap_or_default();
+    let objects = subline_services::bluez::objects(conn).unwrap_or_default();
     let (adapter, devices) = subline_services::bluetooth::read(&objects);
     let Some(adapter) = adapter else { return Bluetooth::default() };
     let on = adapter.powered;

@@ -4,7 +4,7 @@
 
 견고함을 "불필요한 복잡성을 줄여 단순하게"의 뜻으로 보고, 어디를 줄일 수 있는지 정적 분석으로 찾았다(읽기와 grep만, 빌드와 시험은 돌리지 않았다). 네 갈래(셸 화면과 키트, 컴포지터 핵심, 설정 표·설정 앱·IPC, 작은 크레이트·시험·도구·문서)를 따로 읽었다. 줄 수는 모두 읽어서 낸 추정이다.
 
-B1~B3은 2026-11-18 사람이 정하고 했다: TTS 크레이트(`crates/voice`)는 `subline-voice` 레포로 옮겼고, 중첩 winit 백엔드와 딸린 도구(`tools/drm.sh`, `tools/polkit`, `tools/gnome-no-touch-swipe`, `tools/tab.sh`)는 지웠다. B4도 같은 날 했다: 옛 형식(은퇴한 설정 키와 옮겨 적기, `display.shader`, 키보드 모양 버전 1, 격자 전의 세션 파일)은 읽지 않는다.
+B1~B3은 2026-11-18 사람이 정하고 했다: TTS 크레이트(`crates/voice`)는 `subline-voice` 레포로 옮겼고, 중첩 winit 백엔드와 딸린 도구(`tools/drm.sh`, `tools/polkit`, `tools/gnome-no-touch-swipe`, `tools/tab.sh`)는 지웠다. B4도 같은 날 했다: 옛 형식(은퇴한 설정 키와 옮겨 적기, `display.shader`, 키보드 모양 버전 1, 격자 전의 세션 파일)은 읽지 않는다. B9도 같은 날 했다: Wi-Fi와 블루투스의 읽기·연결·페어링은 `subline-services`의 `nm`·`bluez`(막는 호출) 하나를 컴포지터와 설정 앱이 같이 쓴다.
 
 린트 수준의 죽은 코드는 거의 없다(`allow(dead_code)` 3곳, TODO 0개, 안 쓰는 의존성 없음, knob 251개 모두 읽히고 설정 앱에 나온다). 줄일 것은 같은 것을 두 번 쓴 곳(A)과 주인이 정할 선택지(B)다. 한 것은 여기서 지운다.
 
@@ -43,7 +43,6 @@ B1~B3은 2026-11-18 사람이 정하고 했다: TTS 크레이트(`crates/voice`)
 | B6 | 조율용 숫자 knob | `gesture.*` 13개는 인식기 기본값(`gesture/src/recognizer.rs`)의 손으로 맞춘 사본(약 130줄), `input_pad.*` 9개(55줄), 흩어진 17개(60줄). 모양 묶음마다의 knob 셋(`PER_LOOK`, 70줄) | 그대로 / 상수로 굳히기(손맛이 지금 값에 고정된다) |
 | B7 | 모양이 여러 벌인 화면 | 잠금 스타일 5개 626줄 + 사용자 스타일 450줄 + 바깥 클라이언트, 시스템 탭 4개 약 460줄, 빈 칸 그림 5개 258줄, 키보드 스킨 셰이더 약 400줄. 사용자 파일 종류 다섯(모양 묶음, 잠금 스타일, 키보드 모양, 키보드 스킨, 사운드팩)의 읽는 틀도 5벌(60~80줄) | 화면마다: 그대로 / 내장을 TOML로 / 수 줄이기 |
 | B8 | `pad-log` | 가장자리 스크롤 조사용 기록기가 스크롤 길(`finger_axis`) 안에 엮여 있다. 약 170줄 | 그대로 / 시험이 보는 요약(`trials`)만(약 90줄 준다) / 조율이 끝나면 없애기 |
-| B9 | Wi-Fi·블루투스 흐름 두 벌 | 컴포지터(`providers/control.rs`, 막는 zbus)와 설정 앱(`wifi.rs`·`bluetooth.rs`, 비동기)이 연결·페어링을 따로 한다. 150~200줄 | 그대로 / `subline-services`로 모으기 / 설정 앱은 control center에 없는 것만 |
 | B10 | IPC 표면 | `Screenshot`과 `Shot`이 거의 같다. `FocusWindow`·`ClipboardClear`는 `msg`만 보낸다. 이벤트 `WindowClosed`·`SwipeEnded`는 듣는 곳이 없다. 시험 훅의 막기(`caps.simulated`)가 다섯은 있고 열둘은 없다 | 합치고, 훅 막기를 `kind()` 한 곳으로 |
 
 ## 손대지 않는 것

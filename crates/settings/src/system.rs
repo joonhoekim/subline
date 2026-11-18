@@ -46,6 +46,11 @@ impl System {
     pub fn filling(&self) -> bool {
         self.filling.get()
     }
+
+    /// The bus for `subline_services`' calls, which wait: made with `gio::spawn_blocking`.
+    pub fn blocking(&self) -> zbus::blocking::Connection {
+        self.bus.clone().into()
+    }
 }
 
 pub trait SystemPage: 'static {

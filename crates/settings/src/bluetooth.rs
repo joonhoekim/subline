@@ -10,11 +10,14 @@ use std::{
 };
 
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gio, glib};
 use subline_i18n::tr;
 use zbus::{Connection, fdo::ManagedObjects, zvariant::OwnedObjectPath};
 
-use subline_services::bluetooth::{Adapter, Device, read, split};
+use subline_services::{
+    bluetooth::{Adapter, Device, read, split},
+    bluez::{self, ADAPTER, BLUEZ, DEVICE, PairError},
+};
 
 use crate::{
     bus,
@@ -24,9 +27,6 @@ use crate::{
     widgets::{self, RadioRow},
 };
 
-const BLUEZ: &str = "org.bluez";
-const ADAPTER: &str = "org.bluez.Adapter1";
-const DEVICE: &str = "org.bluez.Device1";
 const AGENT_PATH: &str = "/io/github/joonhoekim/SublineSettings/agent";
 
 thread_local! {
@@ -207,10 +207,8 @@ impl SystemPage for Page {
     }
 
     async fn refresh(self: Rc<Self>) {
-        let objects: ManagedObjects = match bus::proxy(&self.sys.bus, BLUEZ, "/", "org.freedesktop.DBus.ObjectManager").await {
-            Ok(p) => p.call("GetManagedObjects", &()).await.unwrap_or_default(),
-            Err(_) => ManagedObjects::default(),
-        };
+        let conn = self.sys.blocking();
+        let objects: ManagedObjects = gio::spawn_blocking(move || bluez::objects(&conn)).await.ok().and_then(Result::ok).unwrap_or_default();
         let (adapter, devices) = read(&objects);
         let alias = adapter.as_ref().and_then(|a| adapter_alias(&objects, &a.path));
         self.name.set_subtitle(alias.as_deref().unwrap_or_default());
@@ -401,21 +399,35 @@ impl Page {
         });
     }
 
-    async fn connect(&self, device: &Device) -> Result<(), (String, zbus::Error)> {
-        let p = bus::proxy(&self.sys.bus, BLUEZ, &device.path, DEVICE).await.map_err(|e| (tr!("bluetooth-connect-failed"), e))?;
+    async fn connect(self: &Rc<Self>, device: &Device) -> Result<(), (String, zbus::Error)> {
+        let (conn, path) = (self.sys.blocking(), device.path.clone());
         if device.paired {
-            let method = if device.connected { "Disconnect" } else { "Connect" };
-            return p.call_method(method, &()).await.map(|_| ()).map_err(|e| (if device.connected { tr!("bluetooth-disconnect-failed") } else { tr!("bluetooth-connect-failed") }, e));
+            let connected = device.connected;
+            let done = gio::spawn_blocking(move || if connected { bluez::disconnect(&conn, &path) } else { bluez::connect(&conn, &path) }).await;
+            return done.unwrap_or(Ok(())).map_err(|e| (if connected { tr!("bluetooth-disconnect-failed") } else { tr!("bluetooth-connect-failed") }, e));
         }
-        match p.call_method("Pair", &()).await {
-            Err(err) if bus::error_name(&err) != "AlreadyExists" => return Err((tr!("bluetooth-pair-failed"), err)),
-            _ => {}
+        // The passkey prompt goes once it is paired, while it still connects.
+        let (paired, is_paired) = async_channel::bounded::<()>(1);
+        {
+            let (this, path) = (self.clone(), device.path.clone());
+            glib::spawn_future_local(async move {
+                if is_paired.recv().await.is_ok() {
+                    this.close_prompt(&path);
+                }
+            });
         }
-        self.close_prompt(&device.path);
-        if let Err(err) = bus::set(&self.sys.bus, BLUEZ, &device.path, DEVICE, "Trusted", true).await {
-            self.sys.ui.report(&tr!("bluetooth-trust-failed", device = device.alias.as_str()), bus::error_name(&err));
+        let done = gio::spawn_blocking(move || bluez::pair(&conn, &path, || {
+            let _ = paired.send_blocking(());
+        })).await;
+        match done.unwrap_or(Ok(None)) {
+            Ok(None) => Ok(()),
+            Ok(Some(err)) => {
+                self.sys.ui.report(&tr!("bluetooth-trust-failed", device = device.alias.as_str()), bus::error_name(&err));
+                Ok(())
+            }
+            Err(PairError::Pair(err)) => Err((tr!("bluetooth-pair-failed"), err)),
+            Err(PairError::Connect(err)) => Err((tr!("bluetooth-paired-not-connected"), err)),
         }
-        p.call_method("Connect", &()).await.map(|_| ()).map_err(|e| (tr!("bluetooth-paired-not-connected"), e))
     }
 
     /// Asks for a name and sets it as the Alias of a device or of the adapter; an empty one

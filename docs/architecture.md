@@ -27,7 +27,7 @@ graph LR
   calendar["subline-calendar<br/>vdir·iCalendar 읽기·반복 펼치기<br/>달의 6주"]
   power["subline-power<br/>화면·잠금·잠의 상태 기계 Policy<br/>사건 → 다음 상태와 효과<br/>light: 자동 밝기의 곡선과 사람의 조정"]
   color["subline-color<br/>색온도 → 이득·행렬 곱·CTM S31.32·LUT<br/>야간 조명의 시간·바뀌는 동안 Fade"]
-  services["subline-services<br/>NetworkManager·BlueZ·pw-dump가 말하는 것<br/>Wi-Fi 망·블루투스 기기·소리 장치의 목록"]
+  services["subline-services<br/>NetworkManager·BlueZ·pw-dump가 말하는 것<br/>Wi-Fi 망·블루투스 기기·소리 장치의 목록<br/>nm·bluez: 묻고 기다리는 호출(읽기·연결·페어링)"]
   compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & calendar & power & color & services & look
   settings --> config & ipc & sysinfo & i18n & desktop & services & look
   config --> i18n & geom & osk

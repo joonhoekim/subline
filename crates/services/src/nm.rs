@@ -1,0 +1,160 @@
+//! NetworkManager on the system bus, asked for its Wi-Fi: the device, the access points and the
+//! saved connections read, a network joined and followed until it is up. Every call here waits
+//! for the service, so it is made on a thread that may wait.
+
+use std::{collections::HashMap, time::Duration};
+
+use zbus::{
+    blocking::Connection,
+    zvariant::{OwnedObjectPath, OwnedValue},
+};
+
+use crate::{
+    proxy,
+    radio::Phase,
+    wifi::{self, ACTIVE_ACTIVATED, Ap, Network, active_gone},
+};
+
+pub const NM: &str = "org.freedesktop.NetworkManager";
+pub const NM_PATH: &str = "/org/freedesktop/NetworkManager";
+pub const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
+pub const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+pub const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+const AP: &str = "org.freedesktop.NetworkManager.AccessPoint";
+const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
+const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
+const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
+
+/// NM_DEVICE_TYPE_WIFI.
+const DEVICE_WIFI: u32 = 2;
+
+/// The Wi-Fi devices and their states.
+pub fn wifi_devices(conn: &Connection) -> Vec<(u32, OwnedObjectPath)> {
+    let paths: Vec<OwnedObjectPath> = proxy(conn, NM, NM_PATH, NM).and_then(|p| p.call("GetDevices", &())).unwrap_or_default();
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let device = proxy(conn, NM, path.clone(), DEVICE).ok()?;
+            (device.get_property::<u32>("DeviceType").ok()? == DEVICE_WIFI).then(|| (device.get_property::<u32>("State").unwrap_or(0), path))
+        })
+        .collect()
+}
+
+/// Where Wi-Fi switched to `on` is, and its device's last scan: the little a switch is followed by.
+pub fn phase(conn: &Connection, on: bool) -> (Phase, Option<i64>) {
+    let enabled = proxy(conn, NM, NM_PATH, NM).and_then(|p| p.get_property::<bool>("WirelessEnabled")).unwrap_or(!on);
+    let device = wifi_devices(conn).into_iter().max_by_key(|(state, _)| *state);
+    let last_scan = device.as_ref().and_then(|(_, path)| proxy(conn, NM, path.clone(), WIRELESS).ok()?.get_property::<i64>("LastScan").ok());
+    (wifi::phase(on, enabled, device.map(|(state, _)| state)), last_scan)
+}
+
+/// Wi-Fi as NetworkManager has it now.
+#[derive(Debug, Default)]
+pub struct Wifi {
+    pub enabled: bool,
+    /// The radio is not held off by a hardware switch.
+    pub hardware: bool,
+    pub device: Option<String>,
+    /// NMDeviceState (`DEVICE_ACTIVATED`, `device_connecting`).
+    pub state: u32,
+    pub active_ap: Option<String>,
+    pub last_scan: i64,
+    pub aps: Vec<Ap>,
+    /// The saved connections by the name they join.
+    pub saved: HashMap<Vec<u8>, String>,
+}
+
+impl Wifi {
+    /// The name of the network in use.
+    pub fn active_ssid(&self) -> Option<Vec<u8>> {
+        let active = self.active_ap.as_ref()?;
+        self.aps.iter().find(|a| &a.path == active).map(|a| a.ssid.clone())
+    }
+}
+
+/// Reads Wi-Fi: an error only when NetworkManager is not there; whatever else does not answer
+/// is left empty.
+pub fn read(conn: &Connection) -> zbus::Result<Wifi> {
+    let nm = proxy(conn, NM, NM_PATH, NM)?;
+    let mut wifi = Wifi { enabled: nm.get_property("WirelessEnabled")?, hardware: nm.get_property("WirelessHardwareEnabled").unwrap_or(true), ..Wifi::default() };
+    if let Some((state, path)) = wifi_devices(conn).into_iter().next() {
+        wifi.state = state;
+        wifi.device = Some(path.to_string());
+        if let Ok(wireless) = proxy(conn, NM, path, WIRELESS) {
+            wifi.active_ap = wireless.get_property::<OwnedObjectPath>("ActiveAccessPoint").ok().map(|p| p.to_string()).filter(|p| p != "/");
+            wifi.last_scan = wireless.get_property("LastScan").unwrap_or(0);
+            for path in wireless.get_property::<Vec<OwnedObjectPath>>("AccessPoints").unwrap_or_default() {
+                let Ok(p) = proxy(conn, NM, path.clone(), AP) else { continue };
+                let Ok(ssid) = p.get_property("Ssid") else { continue };
+                let flag = |name| p.get_property::<u32>(name).unwrap_or(0);
+                wifi.aps.push(Ap { path: path.to_string(), ssid, strength: p.get_property("Strength").unwrap_or(0), security: wifi::security(flag("Flags"), flag("WpaFlags"), flag("RsnFlags")) });
+            }
+        }
+    }
+    let connections: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS).and_then(|p| p.call("ListConnections", &())).unwrap_or_default();
+    for path in connections {
+        let Ok(p) = proxy(conn, NM, path.clone(), CONNECTION) else { continue };
+        let Ok(settings) = p.call::<_, _, HashMap<String, HashMap<String, OwnedValue>>>("GetSettings", &()) else { continue };
+        if let Some(ssid) = settings.get("802-11-wireless").and_then(|w| w.get("ssid")).and_then(|v| v.try_clone().ok()).and_then(|v| Vec::<u8>::try_from(v).ok()) {
+            wifi.saved.entry(ssid).or_insert_with(|| path.to_string());
+        }
+    }
+    Ok(wifi)
+}
+
+/// Asks the device to look for networks. NetworkManager refuses a scan soon after the last
+/// one; the list it has will do.
+pub fn scan(conn: &Connection, device: &str) {
+    if let Ok(wireless) = proxy(conn, NM, device, WIRELESS) {
+        let _ = wireless.call_method("RequestScan", &(HashMap::<&str, zbus::zvariant::Value>::new(),));
+    }
+}
+
+#[derive(Debug)]
+pub enum JoinError {
+    /// NetworkManager would not start it.
+    Refused(zbus::Error),
+    /// Started, and it did not come up.
+    Down,
+}
+
+/// Joins `network` on `device`: its saved connection activated, or one added with `password`
+/// and activated, then followed to its end. A connection added here that does not come up is
+/// taken away again, so the next try asks anew.
+pub fn join(conn: &Connection, network: &Network, device: &str, password: Option<&str>) -> Result<(), JoinError> {
+    let started = || -> zbus::Result<(OwnedObjectPath, Option<OwnedObjectPath>)> {
+        let path = |p: &str| OwnedObjectPath::try_from(p).map_err(zbus::Error::from);
+        let (device, ap) = (path(device)?, path(&network.ap)?);
+        let nm = proxy(conn, NM, NM_PATH, NM)?;
+        match &network.saved {
+            Some(saved) => Ok((nm.call("ActivateConnection", &(path(saved)?, &device, &ap))?, None)),
+            None => {
+                let settings = wifi::connection(network, password);
+                let (added, active): (OwnedObjectPath, OwnedObjectPath) = nm.call("AddAndActivateConnection", &(settings, &device, &ap))?;
+                Ok((active, Some(added)))
+            }
+        }
+    };
+    let (active, added) = started().map_err(JoinError::Refused)?;
+    if follow(conn, &active) {
+        return Ok(());
+    }
+    if let Some(added) = added {
+        let _ = proxy(conn, NM, added, CONNECTION).and_then(|p| p.call_method("Delete", &()));
+    }
+    Err(JoinError::Down)
+}
+
+/// Whether an active connection comes up (true) or goes (false), two minutes at most.
+fn follow(conn: &Connection, active: &OwnedObjectPath) -> bool {
+    for _ in 0..240 {
+        let state = proxy(conn, NM, active.clone(), ACTIVE).ok().and_then(|p| p.get_property::<u32>("State").ok());
+        match state {
+            Some(ACTIVE_ACTIVATED) => return true,
+            Some(s) if active_gone(s) => return false,
+            None => return false,
+            _ => std::thread::sleep(Duration::from_millis(500)),
+        }
+    }
+    false
+}

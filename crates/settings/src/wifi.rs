@@ -9,10 +9,12 @@ use std::{
 };
 
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gio, glib};
 use subline_i18n::tr;
-use subline_services::radio::{self, Follow, Step};
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, Value};
+use subline_services::{
+    nm::{CONNECTION, DEVICE, JoinError, NM, NM_PATH, Wifi},
+    radio::{self, Follow, Step},
+};
 
 use crate::{
     bus,
@@ -27,15 +29,6 @@ mod nm;
 
 use nm::*;
 
-const NM: &str = "org.freedesktop.NetworkManager";
-const NM_PATH: &str = "/org/freedesktop/NetworkManager";
-const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
-const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
-const AP: &str = "org.freedesktop.NetworkManager.AccessPoint";
-const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
-const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
-const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
-const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const IP4_CONFIG: &str = "org.freedesktop.NetworkManager.IP4Config";
 const SCAN_EVERY: Duration = Duration::from_secs(20);
 
@@ -142,12 +135,14 @@ impl SystemPage for Page {
     }
 
     async fn refresh(self: Rc<Self>) {
-        let snap = match read(&self.sys.bus).await {
-            Ok(snap) => snap,
-            Err(err) => {
+        let conn = self.sys.blocking();
+        let snap = match gio::spawn_blocking(move || subline_services::nm::read(&conn)).await {
+            Ok(Ok(snap)) => snap,
+            Ok(Err(err)) => {
                 eprintln!("subline-settings: NetworkManager: {err}");
-                Snapshot::default()
+                Wifi::default()
             }
+            Err(_) => Wifi::default(),
         };
         self.scan(&snap);
         self.render(snap);
@@ -155,7 +150,7 @@ impl SystemPage for Page {
 }
 
 impl Page {
-    fn render(self: &Rc<Self>, snap: Snapshot) {
+    fn render(self: &Rc<Self>, snap: Wifi) {
         self.enabled.set(snap.enabled);
         self.hardware.set(snap.hardware);
         self.state.set(snap.state);
@@ -167,7 +162,7 @@ impl Page {
         self.others.group.set_visible(on);
 
         let list = networks(&snap.aps, &snap.saved);
-        let active_ssid = snap.active_ap.as_ref().and_then(|p| snap.aps.iter().find(|a| &a.path == p)).map(|a| a.ssid.clone());
+        let active_ssid = snap.active_ssid();
         let current: Vec<String> = list.iter().filter(|n| Some(&n.ssid) == active_ssid.as_ref()).map(Network::key).collect();
         let others: Vec<String> = list.iter().filter(|n| Some(&n.ssid) != active_ssid.as_ref()).map(Network::key).collect();
         let mut away: Vec<Network> = snap
@@ -201,18 +196,14 @@ impl Page {
     }
 
     /// Looks for networks every so often while they are shown.
-    fn scan(&self, snap: &Snapshot) {
+    fn scan(&self, snap: &Wifi) {
         let Some(device) = snap.device.clone().filter(|_| snap.enabled) else { return };
         if self.scanned.get().is_some_and(|t| t.elapsed() < SCAN_EVERY) {
             return;
         }
         self.scanned.set(Some(Instant::now()));
-        let bus = self.sys.bus.clone();
-        glib::spawn_future_local(async move {
-            if let Ok(p) = bus::proxy(&bus, NM, &device, WIRELESS).await {
-                let _ = p.call_method("RequestScan", &(HashMap::<&str, Value>::new(),)).await;
-            }
-        });
+        let conn = self.sys.blocking();
+        drop(gio::spawn_blocking(move || subline_services::nm::scan(&conn, &device)));
     }
 
     fn render_rows(self: &Rc<Self>, current: &[String], others: &[String], away: &[String]) {
@@ -300,7 +291,8 @@ impl Page {
     async fn follow_switch(&self, on: bool, switch: u64) -> bool {
         let mut follow = Follow::new(Instant::now());
         loop {
-            let (phase, last_scan) = radio(&self.sys.bus, on).await.unwrap_or((Phase::Turning, None));
+            let conn = self.sys.blocking();
+            let (phase, last_scan) = gio::spawn_blocking(move || subline_services::nm::phase(&conn, on)).await.unwrap_or((Phase::Turning, None));
             if self.switches.get() != switch {
                 return true;
             }
@@ -437,53 +429,21 @@ impl Page {
         (dialog.choose_future(Some(&self.sys.ui.window)).await == "ok").then(|| entry.text().to_string())
     }
 
-    /// Activates the saved connection, or adds one; then follows the activation to its end. A
-    /// connection added here that fails is removed again, so the next try asks anew.
+    /// Joins it and says how it went.
     async fn activate(&self, net: &Network, device: &str, password: Option<String>) {
-        let (Ok(device), Ok(ap)) = (ObjectPath::try_from(device), ObjectPath::try_from(net.ap.as_str())) else { return };
         let waiting = self.sys.ui.toast(&tr!("wifi-connecting-to", name = net.name.as_str()));
-        let started: zbus::Result<(OwnedObjectPath, Option<OwnedObjectPath>)> = async {
-            let nm = bus::proxy(&self.sys.bus, NM, NM_PATH, NM).await?;
-            if let Some(saved) = &net.saved {
-                let active: OwnedObjectPath = nm.call("ActivateConnection", &(ObjectPath::try_from(saved.as_str())?, &device, &ap)).await?;
-                return Ok((active, None));
-            }
-            let settings = connection(net, password.as_deref());
-            let (added, active): (OwnedObjectPath, OwnedObjectPath) = nm.call("AddAndActivateConnection", &(settings, &device, &ap)).await?;
-            Ok((active, Some(added)))
-        }
-        .await;
-        let ok = match &started {
-            Ok((active, _)) => self.follow(active).await,
-            Err(err) => {
-                eprintln!("subline-settings: activate {}: {err}", net.name);
-                false
-            }
-        };
+        let (conn, network, on, secret) = (self.sys.blocking(), net.clone(), device.to_owned(), password.clone());
+        let joined = gio::spawn_blocking(move || subline_services::nm::join(&conn, &network, &on, secret.as_deref())).await.unwrap_or(Err(JoinError::Down));
         waiting.dismiss();
-        if ok {
-            self.sys.ui.toast(&tr!("wifi-connected-to", name = net.name.as_str()));
-            return;
+        match joined {
+            Ok(()) => {
+                self.sys.ui.toast(&tr!("wifi-connected-to", name = net.name.as_str()));
+                return;
+            }
+            Err(JoinError::Refused(err)) => eprintln!("subline-settings: activate {}: {err}", net.name),
+            Err(JoinError::Down) => {}
         }
         self.sys.ui.toast(&if password.is_some() { tr!("wifi-connect-failed-password", name = net.name.as_str()) } else { tr!("wifi-connect-failed", name = net.name.as_str()) });
-        if let Ok((_, Some(added))) = started
-            && let Ok(p) = bus::proxy(&self.sys.bus, NM, &added, CONNECTION).await
-        {
-            let _ = p.call_method("Delete", &()).await;
-        }
-    }
-
-    /// Waits for an active connection to be up (true) or gone (false), two minutes at most.
-    async fn follow(&self, active: &str) -> bool {
-        for _ in 0..240 {
-            match bus::props(&self.sys.bus, NM, active, ACTIVE).await.ok().and_then(|p| bus::get::<u32>(&p, "State")) {
-                Some(ACTIVE_ACTIVATED) => return true,
-                Some(s) if active_gone(s) => return false,
-                None => return false,
-                _ => glib::timeout_future(Duration::from_millis(500)).await,
-            }
-        }
-        false
     }
 
     fn forget(self: &Rc<Self>, key: &str) {
