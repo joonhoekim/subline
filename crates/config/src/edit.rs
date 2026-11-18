@@ -26,7 +26,6 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
         });
         return edit_look_tune(text, &look, tune, value);
     }
-    let text = migrate(text)?;
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
     if !doc.contains_key("version") {
         doc["version"] = toml_edit::value(VERSION);
@@ -74,35 +73,6 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
         }
     }
     Ok(doc.to_string())
-}
-
-/// `text` with the renamed keys it sets (`RETIRED`) moved to the new ones it does not set, as
-/// they read; the rest of the file as it was.
-pub(crate) fn migrate(text: &str) -> Result<String, String> {
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    let present = |doc: &toml_edit::DocumentMut, key: &str| {
-        let (section, name) = key.split_once('.').expect("section.name");
-        doc.get(section).and_then(|t| t.as_table_like()).is_some_and(|t| t.contains_key(name))
-    };
-    let old: Vec<(&str, &[&str])> = renamed().filter(|(old, _)| present(&doc, old)).collect();
-    if old.is_empty() {
-        return Ok(text.to_owned());
-    }
-    let (settings, _) = Settings::parse(text);
-    for (key, _) in &old {
-        let (section, name) = key.split_once('.').expect("section.name");
-        if let Some(table) = doc.get_mut(section).and_then(|t| t.as_table_like_mut()) {
-            table.remove(name);
-            if table.is_empty() {
-                doc.remove(section);
-            }
-        }
-    }
-    let mut text = doc.to_string();
-    for key in old.iter().flat_map(|(_, new)| new.iter()).filter(|k| !settings.is_set(k)) {
-        text = edit(&text, key, settings.value(key))?;
-    }
-    Ok(text)
 }
 
 /// The top-level table `name`, made when it is not there; one written inline stays inline.

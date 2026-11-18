@@ -542,9 +542,6 @@ warning-pinned-app-not-string = dock.pinned: apps must be strings
 warning-not-string = { $key } must be a string
 warning-not-path = { $key } must be a file path (a string)
 warning-grid-count-odd = { $key }: grid rows and columns are odd, so it reads as { $read } instead of { $given }
-warning-grids-gone = workspaces.grids is gone. Grids are made when you go to them with Mod+number
-warning-mode-gone = workspaces.mode = { $mode } is gone: workspaces are only the grid now, so it reads as the grid
-warning-renamed = { $key } is now { $new }; its value is read for those the file does not set
 warning-bad-value = { $key }: { $reason }, using the default
 value-not-number = must be a number
 value-out-of-range = { $value } is outside { $min }–{ $max }

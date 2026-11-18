@@ -274,11 +274,11 @@ fn restore(start: &str) -> (Compositor, Vec<TestWindow>, std::path::PathBuf) {
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
     let empty = r#"{"active":0,"columns":[]}"#;
-    let middle = r#"{"active":1,"columns":[{"app_id":"test.a","width":"full"},{"app_id":"test.b","width":"full"},{"app_id":"test.c","width":"full"}],
+    let middle = r#"{"active":1,"columns":[{"app_id":"test.a"},{"app_id":"test.b"},{"app_id":"test.c"}],
         "tiles":{"split":{"ratio":0.3333333333333333,"first":"leaf","second":{"split":{"ratio":0.5,"first":"leaf","second":"leaf"}}}}}"#;
-    let right = r#"{"active":0,"columns":[{"app_id":"test.d","width":"full"}],"tiles":"leaf"}"#;
+    let right = r#"{"active":0,"columns":[{"app_id":"test.d"}],"tiles":"leaf"}"#;
     let saved = [empty, empty, empty, empty, middle, right, empty, empty, empty].join(",");
-    fs::write(dir.join("subline/session.json"), format!(r#"{{"active":5,"grid":[3,3],"workspaces":[{saved}],"widths":{{}}}}"#)).unwrap();
+    fs::write(dir.join("subline/session.json"), format!(r#"{{"grids":[{{"active":5,"workspaces":[{saved}],"display":"","size":[3,3]}}]}}"#)).unwrap();
     for app in ["a", "b", "c", "d"] {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     }
@@ -825,12 +825,12 @@ fn a_restored_grid_comes_back_to_its_own_size() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
-    let cell = |app: &str| format!(r#"{{"active":0,"columns":[{{"app_id":"{app}","width":"full"}}],"tiles":"leaf"}}"#);
+    let cell = |app: &str| format!(r#"{{"active":0,"columns":[{{"app_id":"{app}"}}],"tiles":"leaf"}}"#);
     let empty = r#"{"active":0,"columns":[]}"#.to_owned();
     let first: Vec<String> = (0..9).map(|i| if i == 4 { cell("test.a") } else { empty.clone() }).collect();
     let second: Vec<String> = (0..5).map(|i| if i == 4 { cell("test.b") } else { empty.clone() }).collect();
     let saved = format!(
-        r#"{{"grids":[{{"active":4,"workspaces":[{}],"display":""}},{{"active":4,"workspaces":[{}],"display":"","size":[1,5]}}],"grid":[3,3],"widths":{{}}}}"#,
+        r#"{{"grids":[{{"active":4,"workspaces":[{}],"display":"","size":[3,3]}},{{"active":4,"workspaces":[{}],"display":"","size":[1,5]}}]}}"#,
         first.join(","),
         second.join(",")
     );

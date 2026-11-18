@@ -85,7 +85,7 @@ Wayland에는 앱이 터치를 처리했는지 알려주는 피드백이 없다.
 
 스크롤 속도는 libinput에 없어서 subline이 축 이벤트의 양(과 v120)에 곱한다. 어느 쪽인지는 이벤트의 출처로 가른다: `finger`는 터치패드, 나머지는 마우스다.
 
-전의 `pointer.speed`, `pointer.natural_scroll`은 둘로 나뉘었다. 설정 파일이 옛 키를 갖고 있으면 그 값이 새 키 둘 가운데 파일이 따로 정하지 않은 것에 쓰이고(경고를 남긴다), 설정 앱이나 셸이 파일을 고치는 다음 번에 옛 키가 새 키로 옮겨 간다(`subline_config`의 `RETIRED`). `touchpad.tap`은 그대로다. 설정 앱의 키보드 페이지는 마우스와 터치패드 묶음을 늘 보인다(장치가 없어도) \[잠정\].
+전의 `pointer.speed`, `pointer.natural_scroll`은 둘로 나뉘었다. 옛 키는 읽지 않는다(2026-11-18 사람: 옛 형식은 지원하지 않는다. 모르는 키라는 경고가 난다). `touchpad.tap`은 그대로다. 설정 앱의 키보드 페이지는 마우스와 터치패드 묶음을 늘 보인다(장치가 없어도) \[잠정\].
 
 **가장자리에서 스크롤 잇기** \[잠정\] (2026-11-17 사람: 기기 도우미가 아니라 컴포지터의 일이다. 같은 날 Type Cover에서 써 본 뒤: 윈도우처럼이 아니라 긴 터미널 기록과 긴 페이지를 보는 데 쓰는 것, 끝에서 튀지 않고 느리고 다룰 수 있게. 다시 써 본 뒤: 다가온 속도와 상관없이 고정 속도로, 초당 2줄쯤)
 
@@ -109,7 +109,7 @@ Wayland에는 앱이 터치를 처리했는지 알려주는 피드백이 없다.
 | `edge_continue_wait_ms` | 250 ms | 50~1500 | 멈춘 뒤 잇기까지 |
 | `edge_continue_hold_mm` | 1.5 mm | 0.6~5 | 멈춘 자리에서 이만큼 움직이면 끝난다(설정 앱에서는 접힌 줄) |
 
-첫 구현의 설정(`edge_continue_mm`·`_speed`·`_curve`·`_delay_ms`·`_still_mm`·`_rate`)과 다가온 속도를 따르던 때의 설정(`edge_continue_follow`·`_slowest`·`_fastest`)은 없어졌고 파일에 남아 있어도 경고 없이 읽지 않는다(`subline_config`의 `RETIRED`): 뜻이 달라져 값을 옮기지 않는다. 속도의 이름이 `_speed`가 아닌 것도 그래서다(옛 파일의 `edge_continue_speed`는 px/s였다).
+첫 구현의 설정(`edge_continue_mm`·`_speed`·`_curve`·`_delay_ms`·`_still_mm`·`_rate`)과 다가온 속도를 따르던 때의 설정(`edge_continue_follow`·`_slowest`·`_fastest`)은 없어졌고 파일에 남아 있으면 모르는 키라는 경고가 난다(2026-11-18부터). 속도의 이름이 `_speed`가 아닌 것도 그래서다(옛 파일의 `edge_continue_speed`는 px/s였다).
 
 써 본 것을 맞춰 보는 기록은 `subline msg pad-log on` 뒤 `status`(이어진 스크롤마다 한 줄: 가장자리까지 거리, 이어진 속도, 시간과 거리, 무엇이 끝냈는지와 그때 손가락이 움직인 거리, 앱이 끝을 들은 때와 그 앞 200 ms에 받은 스크롤)와 `dump <file.jsonl>`(손가락의 모든 보고, 손가락의 스크롤, 멈춤마다의 판정과 까닭, 보낸 스크롤 하나하나, 끝)이다([시험과 검증](../testing.md#가장자리-스크롤의-기록)).
 

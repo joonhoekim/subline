@@ -1,50 +1,10 @@
-//! Settings read from a file: the knobs' values, the lists and tables beside them, what an old file's retired keys become, and the warnings.
+//! Settings read from a file: the knobs' values, the lists and tables beside them, and the warnings.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use subline_i18n::tr;
 
 use crate::*;
-
-/// What an old file that still sets a retired key gets.
-pub(crate) enum Retired {
-    /// Split or renamed: its value goes to each of these the file does not set itself. The
-    /// settings app's next write moves it there for good.
-    Renamed(&'static [&'static str]),
-    /// Gone with nothing in its place: the file is not at fault, unless the value given makes
-    /// this warning.
-    Gone(fn(&toml::Value) -> Option<String>),
-}
-
-pub(crate) static RETIRED: &[(&str, Retired)] = &[
-    ("pointer.speed", Retired::Renamed(&["mouse.speed", "touchpad.speed"])),
-    ("pointer.natural_scroll", Retired::Renamed(&["mouse.natural_scroll", "touchpad.natural_scroll"])),
-    ("workspaces.count", Retired::Renamed(&["workspaces.rows"])),
-    ("strip.ribbon_icons", Retired::Renamed(&["strip.window_icons"])),
-    ("keys.preset", Retired::Gone(|_| None)),
-    // The scroll going on at the touchpad's edge once went by the distance to it, then by the
-    // pace the fingers came with.
-    ("touchpad.edge_continue_mm", Retired::Gone(|_| None)),
-    ("touchpad.edge_continue_speed", Retired::Gone(|_| None)),
-    ("touchpad.edge_continue_curve", Retired::Gone(|_| None)),
-    ("touchpad.edge_continue_delay_ms", Retired::Gone(|_| None)),
-    ("touchpad.edge_continue_still_mm", Retired::Gone(|_| None)),
-    ("touchpad.edge_continue_rate", Retired::Gone(|_| None)),
-    ("touchpad.edge_continue_follow", Retired::Gone(|_| None)),
-    ("touchpad.edge_continue_slowest", Retired::Gone(|_| None)),
-    ("touchpad.edge_continue_fastest", Retired::Gone(|_| None)),
-    ("workspaces.default", Retired::Gone(|_| None)),
-    // Only the grid is left: an old file's other workspace modes read as it.
-    ("workspaces.mode", Retired::Gone(|mode| mode.as_str().filter(|m| *m != "grid").map(|mode| tr!("warning-mode-gone", mode = mode)))),
-    ("workspaces.grids", Retired::Gone(|_| Some(tr!("warning-grids-gone")))),
-];
-
-pub(crate) fn renamed() -> impl Iterator<Item = (&'static str, &'static [&'static str])> {
-    RETIRED.iter().filter_map(|(old, r)| match r {
-        Retired::Renamed(new) => Some((*old, *new)),
-        Retired::Gone(_) => None,
-    })
-}
 
 impl Settings {
     /// The accent colour: the named one picked, or the custom one.
@@ -106,9 +66,6 @@ pub struct Settings {
     /// `[touch] output`: the display an external (USB) touchscreen lies on, by connector
     /// ("DP-1") or a piece of its EDID ("make|model|serial"); empty for the first monitor.
     pub touch_output: String,
-    /// `[display] shader`: a fragment shader file every frame goes through (Hyprland's
-    /// screen_shader); empty for none.
-    pub display_shader: String,
     /// `[shaders] chain`: the screen shaders, first applied first.
     pub shader_chain: Vec<String>,
     /// `[shaders] marks`: app ID globs; a tile's mark is the first one its app matches, from 1.
@@ -150,7 +107,7 @@ pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), shader_chain: Vec::new(), shader_marks: Vec::new(), shader_values: BTreeMap::new(), shader_presets: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), shader_chain: Vec::new(), shader_marks: Vec::new(), shader_values: BTreeMap::new(), shader_presets: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
     }
 }
 
@@ -159,7 +116,6 @@ impl Settings {
     pub fn parse(text: &str) -> (Self, Vec<String>) {
         let mut settings = Self::default();
         let mut warnings = Vec::new();
-        let mut renamed: Vec<(&[&str], toml::Value)> = Vec::new();
         let table: toml::Table = match text.parse() {
             Ok(table) => table,
             Err(err) => return (settings, vec![tr!("warning-unreadable", error = err.to_string())]),
@@ -321,13 +277,6 @@ impl Settings {
                     }
                     continue;
                 }
-                if key == "display.shader" {
-                    match value.as_str() {
-                        Some(path) => settings.display_shader = path.trim().to_owned(),
-                        None => warnings.push(tr!("warning-not-path", key = "display.shader")),
-                    }
-                    continue;
-                }
                 if key == "background.image" {
                     match value.as_str() {
                         Some(path) => settings.background_image = path.trim().to_owned(),
@@ -335,25 +284,7 @@ impl Settings {
                     }
                     continue;
                 }
-                match RETIRED.iter().find(|(old, _)| *old == key).map(|(_, retired)| retired) {
-                    Some(Retired::Renamed(new)) => {
-                        warnings.push(tr!("warning-renamed", key = key.as_str(), new = new.join(", ")));
-                        renamed.push((*new, value.clone()));
-                    }
-                    Some(Retired::Gone(warn)) => warnings.extend(warn(value)),
-                    None => settings.read_knob(key, value, &mut warnings),
-                }
-            }
-        }
-        for (keys, value) in renamed {
-            for key in keys.iter().filter(|k| !settings.given.contains(*k)) {
-                let knob = Knob::get(key).expect("renamed to knobs");
-                match read(knob, &value) {
-                    Ok(v) => {
-                        settings.values.insert(knob.key, v);
-                    }
-                    Err(why) => warnings.push(tr!("warning-bad-value", key = *key, reason = why)),
-                }
+                settings.read_knob(key, value, &mut warnings);
             }
         }
         let look = settings.text("appearance.look");
@@ -470,12 +401,9 @@ impl Settings {
         }
     }
 
-    /// The screen shaders in order: `[shaders] chain`, else `display.shader` alone.
+    /// The screen shaders in order: `[shaders] chain`.
     pub fn screen_shaders(&self) -> Vec<String> {
-        if !self.shader_chain.is_empty() {
-            return self.shader_chain.clone();
-        }
-        (!self.display_shader.is_empty()).then(|| self.display_shader.clone()).into_iter().collect()
+        self.shader_chain.clone()
     }
 
     /// Which of `[shaders] marks` app `app_id` matches first, from 1; 0 for none.

@@ -1051,9 +1051,11 @@ mod arrangement_tests {
     #[test]
     fn a_shape_of_ones_own_takes_the_latin_layers() {
         let shape = parse(
-            r#"[[row]]
+            r#"version = 2
+[latin]
+[[latin.row]]
 keys = ["q", { code = 21 }, { action = "backspace", width = 2 }]
-[[row]]
+[[latin.row]]
 keys = [{ action = "esc" }, { action = "space", label = "space", width = 3 }]
 "#,
         )

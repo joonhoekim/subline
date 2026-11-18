@@ -82,36 +82,6 @@ fn every_key_the_code_reads_is_a_knob() {
 use super::*;
 
 #[test]
-fn a_renamed_key_gives_its_value_to_the_new_ones_until_written_there() {
-    let text = "version = 1\n[pointer]\nspeed = 0.5\nnatural_scroll = true\n[touchpad]\nspeed = -0.25\n";
-    let (s, warnings) = Settings::parse(text);
-    assert_eq!((s.number("mouse.speed"), s.number("touchpad.speed")), (0.5, -0.25), "what the file sets itself wins");
-    assert!(s.flag("mouse.natural_scroll") && s.flag("touchpad.natural_scroll"));
-    assert!(!s.is_set("mouse.speed"));
-    assert_eq!(warnings.len(), 2, "{warnings:?}");
-
-    let written = edit(text, "mouse.left_handed", Some(Value::Bool(true))).unwrap();
-    assert!(!written.contains("[pointer]"), "{written}");
-    let (again, warnings) = Settings::parse(&written);
-    assert!(warnings.is_empty(), "{warnings:?}");
-    for key in ["mouse.speed", "touchpad.speed", "mouse.natural_scroll", "touchpad.natural_scroll"] {
-        assert_eq!(again.value(key), s.value(key), "{key} in {written}");
-    }
-    assert!(again.flag("mouse.left_handed"));
-    assert_eq!(edit(&written, "mouse.left_handed", None).unwrap().matches("speed").count(), 2);
-}
-
-#[test]
-fn the_grid_and_strip_keys_of_before_read_as_their_new_names() {
-    let text = "version = 1\n[workspaces]\ncount = 5\n[strip]\nribbon_icons = false\n";
-    let (s, warnings) = Settings::parse(text);
-    assert_eq!((s.number("workspaces.rows"), s.flag("strip.window_icons")), (5.0, false));
-    assert_eq!(warnings.len(), 2, "{warnings:?}");
-    let written = edit(text, "workspaces.columns", Some(Value::Number(7.0))).unwrap();
-    assert_eq!(written, "version = 1\n\n[workspaces]\nrows = 5\ncolumns = 7\n\n[strip]\nwindow_icons = false\n");
-}
-
-#[test]
 fn combos_compare_by_keys() {
     assert!(same_combo("Mod+Shift+J", "shift+super+j"));
     assert!(same_combo("Mod+Comma", "Mod+comma"));
@@ -183,14 +153,6 @@ fn reads_values_and_falls_back_with_warnings() {
 }
 
 #[test]
-fn a_grid_count_from_before_only_warns() {
-    let (s, warnings) = Settings::parse("version = 1\n[workspaces]\ngrids = 3\nrows = 5\n");
-    assert_eq!(s.number("workspaces.rows"), 5.0);
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("workspaces.grids"));
-}
-
-#[test]
 fn broken_files_and_later_versions() {
     let (s, warnings) = Settings::parse("[gesture\n");
     assert_eq!(s, Settings::default());
@@ -198,19 +160,6 @@ fn broken_files_and_later_versions() {
     let (s, warnings) = Settings::parse("version = 2\n[hints]\nhandle = false\n");
     assert!(!s.flag("hints.handle"));
     assert_eq!(warnings.len(), 1);
-}
-
-#[test]
-fn the_old_preset_key_is_passed_over_quietly() {
-    let (_, warnings) = Settings::parse("[keys]\npreset = \"default\"\n");
-    assert!(warnings.is_empty(), "{warnings:?}");
-}
-
-#[test]
-fn the_old_keys_of_the_scroll_at_the_touchpads_edge_are_passed_over_quietly() {
-    let (s, warnings) = Settings::parse("[touchpad]\nedge_continue = true\nedge_continue_speed = 100\nedge_continue_follow = 0.3\nedge_continue_slowest = 5\nedge_continue_fastest = 40\n");
-    assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(s.number("touchpad.edge_continue_lines_s"), 2.0, "none of them is the speed");
 }
 
 #[test]
@@ -357,21 +306,13 @@ fn pinned_apps() {
 }
 
 #[test]
-fn a_screen_shader_is_a_path_and_off_by_default() {
+fn screen_shaders_are_a_chain_with_values_and_marks() {
     let (s, warnings) = Settings::parse("[shaders]\nchain = [\"crt/crt\", \"~/paper.frag\"]\n[shaders.values.\"crt/crt\"]\nCURVE = 0.1\nTAPS = 4\n");
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(s.screen_shaders(), ["crt/crt", "~/paper.frag"]);
     assert_eq!(s.shader_values("crt/crt"), [("CURVE".to_owned(), 0.1), ("TAPS".to_owned(), 4.0)]);
     let (s, _) = Settings::parse("[shaders]\nmarks = [\"org.telegram*\", \"*youtube*\"]\n");
     assert_eq!((s.shader_mark("org.telegram.desktop"), s.shader_mark("Brave-youtube-app"), s.shader_mark("foot")), (1, 2, 0));
-    let (s, _) = Settings::parse("[display]\nshader = \"~/crt.frag\"\n");
-    assert_eq!(s.screen_shaders(), ["~/crt.frag"], "display.shader alone when there is no chain");
-    assert_eq!(Settings::default().display_shader, "");
-    let (s, warnings) = Settings::parse("[display]\nshader = \" ~/crt.frag \"\n");
-    assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(s.display_shader, "~/crt.frag");
-    let (s, warnings) = Settings::parse("[display]\nshader = 1\n");
-    assert_eq!((s.display_shader.as_str(), warnings.len()), ("", 1));
 }
 
 #[test]
@@ -531,14 +472,6 @@ fn workspace_knobs_live_beside_the_names() {
     assert_eq!(out, "version = 1\n");
     let (s, warnings) = Settings::parse("[workspaces]\nrows = 4\ncolumns = 8\n");
     assert_eq!((s.number("workspaces.rows"), s.number("workspaces.columns"), warnings.len()), (5.0, 9.0, 2), "a grid is odd: even rounds up");
-    let (s, warnings) = Settings::parse("[workspaces]\nmode = \"fixed\"\nrows = 4\ndefault = 2\n");
-    assert_eq!(warnings.len(), 2, "the mode gone, and an even count: {warnings:?}");
-    assert!(warnings[0].contains("fixed"), "{warnings:?}");
-    assert_eq!(s.grid_size(0), (5, 3), "read as the grid");
-    for mode in ["grid", "dynamic"] {
-        let (_, warnings) = Settings::parse(&format!("[workspaces]\nmode = \"{mode}\"\n"));
-        assert_eq!(warnings.len(), usize::from(mode != "grid"), "{mode}: {warnings:?}");
-    }
     let out = reset_knobs("[workspaces]\nnames = [\"메일\"]\nstart = \"last\"\n").unwrap();
     assert_eq!(Settings::parse(&out).0.cell_names(0), ["메일"]);
     assert!(!out.contains("start"), "{out}");

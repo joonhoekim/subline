@@ -164,7 +164,7 @@ fn label(value: &toml::Value, at: &str) -> Result<String, String> {
     Ok(text.to_owned())
 }
 
-fn key(value: &toml::Value, at: &str, v2: bool) -> Result<KeyDef, String> {
+fn key(value: &toml::Value, at: &str) -> Result<KeyDef, String> {
     if value.is_str() {
         return Ok(KeyDef::new(ShapeKey::Char { plain: one_char(value, at)?, shift: None }, 1.0));
     }
@@ -186,15 +186,14 @@ fn key(value: &toml::Value, at: &str, v2: bool) -> Result<KeyDef, String> {
             }
             "shift" => shift = Some(one_char(value, &at)?),
             "label" => def.label = Some(label(value, &at)?),
-            "shift_label" if v2 => def.shift_label = Some(label(value, &at)?),
-            "long" if v2 => {
+            "shift_label" => def.shift_label = Some(label(value, &at)?),
+            "long" => {
                 let list = value.as_array().filter(|l| l.len() <= MAX_LONG).ok_or_else(|| format!("{at}: [ … ] of at most {MAX_LONG} characters"))?;
                 def.long = list.iter().enumerate().map(|(i, c)| one_char(c, &format!("{at} {}", i + 1))).collect::<Result<_, _>>()?;
             }
             "width" => def.width = number(value, &at, WIDTH, "key units")?,
-            "if_letter" if v2 => def.if_letter = value.as_bool().ok_or_else(|| format!("{at}: true or false"))?,
-            other if v2 => return Err(format!("{at}: {other} is not a key's; char, shift, code, action, label, shift_label, long, if_letter or width")),
-            other => return Err(format!("{at}: {other} is not a key's; char, shift, code, action, label or width")),
+            "if_letter" => def.if_letter = value.as_bool().ok_or_else(|| format!("{at}: true or false"))?,
+            other => return Err(format!("{at}: {other} is not a key's; char, shift, code, action, label, shift_label, long, if_letter or width")),
         }
     }
     def.key = match (what, shift) {
@@ -212,7 +211,7 @@ fn key(value: &toml::Value, at: &str, v2: bool) -> Result<KeyDef, String> {
     Ok(def)
 }
 
-fn rows(value: &toml::Value, at: &str, v2: bool) -> Result<Vec<RowDef>, String> {
+fn rows(value: &toml::Value, at: &str) -> Result<Vec<RowDef>, String> {
     let rows = value.as_array().filter(|r| !r.is_empty()).ok_or_else(|| format!("{at}: written [[{at}]]"))?;
     if rows.len() > MAX_ROWS {
         return Err(format!("{at}: more than {MAX_ROWS} rows"));
@@ -226,20 +225,19 @@ fn rows(value: &toml::Value, at: &str, v2: bool) -> Result<Vec<RowDef>, String> 
         for (name, value) in table {
             match name.as_str() {
                 "keys" => keys = Some(value.as_array().ok_or_else(|| format!("{at}: keys = [ … ]"))?),
-                "split" if v2 => {
+                "split" => {
                     let split = value.as_integer().filter(|&s| s > 0).ok_or_else(|| format!("{at}: split, the number of keys on the left"))?;
                     def.split = Some(split as usize);
                 }
-                "indent" if v2 => def.indent = number(value, &format!("{at}.indent"), (0.0, 4.0), "key units")?,
-                other if v2 => return Err(format!("{at}: {other} is not a row's; keys, split or indent")),
-                other => return Err(format!("{at}: {other} is not a row's; keys")),
+                "indent" => def.indent = number(value, &format!("{at}.indent"), (0.0, 4.0), "key units")?,
+                other => return Err(format!("{at}: {other} is not a row's; keys, split or indent")),
             }
         }
         let keys = keys.filter(|k| !k.is_empty()).ok_or_else(|| format!("{at}: no keys"))?;
         if keys.len() > MAX_KEYS {
             return Err(format!("{at}: more than {MAX_KEYS} keys"));
         }
-        def.keys = keys.iter().enumerate().map(|(i, k)| key(k, &format!("{at}, key {}", i + 1), v2)).collect::<Result<_, _>>()?;
+        def.keys = keys.iter().enumerate().map(|(i, k)| key(k, &format!("{at}, key {}", i + 1))).collect::<Result<_, _>>()?;
         if def.split.is_some_and(|s| s >= def.keys.len()) {
             return Err(format!("{at}: split leaves no key on the right"));
         }
@@ -253,7 +251,7 @@ fn page(value: &toml::Value, name: &str) -> Result<PageDef, String> {
     let mut def = PageDef::default();
     for (key, value) in table {
         match key.as_str() {
-            "row" => def.rows = rows(value, &format!("{name}.row"), true)?,
+            "row" => def.rows = rows(value, &format!("{name}.row"))?,
             "long" => {
                 let list = value.as_array().ok_or_else(|| format!("{name}.long: [ … ] of shift and page names"))?;
                 for word in list {
@@ -273,15 +271,13 @@ fn page(value: &toml::Value, name: &str) -> Result<PageDef, String> {
     Ok(def)
 }
 
-/// Reads a shape. Version 1 writes only the Latin page, as `[[row]]`; version 2 writes pages,
-/// `[hangul]`, `[latin]`, `[symbols]` and `[function]`, each with `[[<page>.row]]`.
+/// Reads a shape (`version = 2`): pages `[hangul]`, `[latin]`, `[symbols]`, `[symbols2]` and
+/// `[function]`, each with `[[<page>.row]]`.
 pub fn parse(text: &str) -> Result<Shape, String> {
     let table: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("TOML: {}", e.message()))?;
-    let version = match table.get("version") {
-        None => 1,
-        Some(v) => v.as_integer().filter(|v| (1..=2).contains(v)).ok_or("version: 1 or 2")?,
-    };
-    let v2 = version == 2;
+    if table.get("version").and_then(|v| v.as_integer()) != Some(2) {
+        return Err("version: 2".into());
+    }
     let mut shape = Shape::default();
     for (key, value) in &table {
         match key.as_str() {
@@ -289,18 +285,16 @@ pub fn parse(text: &str) -> Result<Shape, String> {
             "name" => {
                 value.as_str().ok_or("name: text")?;
             }
-            "row" if !v2 => shape.pages.push((Page::Latin, PageDef { rows: rows(value, "row", false)?, long: vec![LongFrom::Shift, LongFrom::Page(Page::Symbols)] })),
-            "units" if v2 => shape.units = Some(number(value, "units", UNITS, "key units")?),
-            name if v2 && Page::ALL.iter().any(|p| p.name() == name) => {
+            "units" => shape.units = Some(number(value, "units", UNITS, "key units")?),
+            name if Page::ALL.iter().any(|p| p.name() == name) => {
                 let p = Page::ALL.into_iter().find(|p| p.name() == name).unwrap();
                 shape.pages.push((p, page(value, name)?));
             }
-            other if v2 => return Err(format!("{other}: not a key of a keyboard shape; version, name, units, [hangul], [latin], [symbols], [symbols2] or [function]")),
-            other => return Err(format!("{other}: not a key of a keyboard shape; version, name or [[row]]")),
+            other => return Err(format!("{other}: not a key of a keyboard shape; version, name, units, [hangul], [latin], [symbols], [symbols2] or [function]")),
         }
     }
     if shape.pages.is_empty() {
-        return Err(if v2 { "no page".into() } else { "no [[row]]".into() });
+        return Err("no page".into());
     }
     Ok(shape)
 }
@@ -312,11 +306,12 @@ mod tests {
     #[test]
     fn a_shape_reads_its_keys() {
         let shape = parse(
-            r#"version = 1
+            r#"version = 2
 name = "mine"
-[[row]]
+[latin]
+[[latin.row]]
 keys = ["q", { char = "ä", shift = "Ä" }, { code = 16 }, { action = "backspace", width = 2 }]
-[[row]]
+[[latin.row]]
 keys = [{ action = "esc", label = "Esc!" }, { action = "space", width = 6.5 }]
 "#,
         )
@@ -332,20 +327,19 @@ keys = [{ action = "esc", label = "Esc!" }, { action = "space", width = 6.5 }]
     #[test]
     fn anything_unknown_breaks_it_with_where() {
         let broken = |text: &str| parse(text).unwrap_err();
-        assert!(broken("").contains("no [[row]]"));
-        assert!(broken("colour = 1\n[[row]]\nkeys = [\"a\"]\n").contains("colour"));
-        assert!(broken("[[row]]\nkeys = [\"ab\"]\n").contains("row 1, key 1"));
-        assert!(broken("[[row]]\nkeys = [{ action = \"jump\" }]\n").contains("jump"));
-        assert!(broken("[[row]]\nkeys = [{ char = \"a\", code = 30 }]\n").contains("one of"));
-        assert!(broken("[[row]]\nkeys = [{ code = 30, shift = \"A\" }]\n").contains("shift goes with char"));
-        assert!(broken("[[row]]\nkeys = [{ char = \"a\", width = 99 }]\n").contains("width"));
-        assert!(broken("[[row]]\nkeys = [{ char = \"a\", size = 2 }]\n").contains("size"));
-        assert!(broken("[[row]]\nkeys = [{ char = \"a\", long = [\"b\"] }]\n").contains("long"), "version 1 has no long");
-        assert!(broken("version = 3\n[[row]]\nkeys = [\"a\"]\n").contains("version"));
+        assert!(broken("").contains("version"));
+        assert!(broken("version = 1\n[latin]\n[[latin.row]]\nkeys = [\"a\"]\n").contains("version"));
+        assert!(broken("version = 2\ncolour = 1\n[latin]\n[[latin.row]]\nkeys = [\"a\"]\n").contains("colour"));
+        assert!(broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [\"ab\"]\n").contains("latin.row 1, key 1"));
+        assert!(broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [{ action = \"jump\" }]\n").contains("jump"));
+        assert!(broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [{ char = \"a\", code = 30 }]\n").contains("one of"));
+        assert!(broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [{ code = 30, shift = \"A\" }]\n").contains("shift goes with char"));
+        assert!(broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [{ char = \"a\", width = 99 }]\n").contains("width"));
+        assert!(broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [{ char = \"a\", size = 2 }]\n").contains("size"));
     }
 
     #[test]
-    fn version_2_writes_pages() {
+    fn a_shape_writes_pages() {
         let shape = parse(
             r#"version = 2
 units = 10
@@ -368,7 +362,7 @@ keys = [{ char = "q", shift = "Q", label = "ㅂ", shift_label = "ㅃ", long = ["
         assert_eq!((q.label.as_deref(), q.shift_label.as_deref(), q.long.as_slice()), (Some("ㅂ"), Some("ㅃ"), ['1'].as_slice()));
         assert!(shape.page(Page::Latin).is_none());
         let broken = |text: &str| parse(text).unwrap_err();
-        assert!(broken("version = 2\n[[row]]\nkeys = [\"a\"]\n").contains("row"), "no bare rows in version 2");
+        assert!(broken("version = 2\n[[row]]\nkeys = [\"a\"]\n").contains("row"), "no bare rows");
         assert!(broken("version = 2\n[latin]\nlong = [\"emoji\"]\n[[latin.row]]\nkeys = [\"a\"]\n").contains("emoji"));
         assert!(broken("version = 2\n[latin]\n[[latin.row]]\nsplit = 2\nkeys = [\"a\", \"b\"]\n").contains("split"));
         assert!(broken("version = 2\n[latin]\n").contains("no [[latin.row]]"));

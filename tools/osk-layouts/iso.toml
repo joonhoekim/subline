@@ -1,20 +1,23 @@
 # The built-in 60% board with the ISO key between left Shift and Z (evdev 86: < > | on de,
 # < > on fr), every key a position that shows what the keymap types there.
 # Copy to ~/.config/subline/osk/iso.toml and set keyboard.osk_layout = "iso".
-version = 1
+version = 2
 name = "ISO"
 
-[[row]]
+[latin]
+long = ["shift", "symbols"]
+
+[[latin.row]]
 keys = [{ action = "esc" }, { code = 2 }, { code = 3 }, { code = 4 }, { code = 5 }, { code = 6 }, { code = 7 }, { code = 8 }, { code = 9 }, { code = 10 }, { code = 11 }, { code = 12 }, { code = 13 }, { action = "backspace", width = 2 }]
 
-[[row]]
+[[latin.row]]
 keys = [{ action = "tab", width = 1.5 }, { code = 16 }, { code = 17 }, { code = 18 }, { code = 19 }, { code = 20 }, { code = 21 }, { code = 22 }, { code = 23 }, { code = 24 }, { code = 25 }, { code = 26 }, { code = 27 }, { code = 43, width = 1.5 }]
 
-[[row]]
+[[latin.row]]
 keys = [{ action = "symbols", width = 1.75 }, { code = 30 }, { code = 31 }, { code = 32 }, { code = 33 }, { code = 34 }, { code = 35 }, { code = 36 }, { code = 37 }, { code = 38 }, { code = 39 }, { code = 40 }, { action = "enter", width = 2.25 }]
 
-[[row]]
+[[latin.row]]
 keys = [{ action = "shift", width = 1 }, { code = 86 }, { code = 44 }, { code = 45 }, { code = 46 }, { code = 47 }, { code = 48 }, { code = 49 }, { code = 50 }, { code = 51 }, { code = 52 }, { code = 53 }, { action = "shift" }, { action = "up" }, { code = 41 }]
 
-[[row]]
+[[latin.row]]
 keys = [{ action = "ctrl", width = 1.25 }, { action = "super" }, { action = "alt" }, { action = "language", width = 1.25 }, { action = "space", width = 6.5 }, { action = "function" }, { action = "left" }, { action = "down" }, { action = "right" }]

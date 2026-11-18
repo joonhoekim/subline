@@ -38,16 +38,8 @@ pub const SAVE_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
-    /// The first grid as files before there were several saved it.
-    #[serde(default, skip_serializing)]
-    active: usize,
-    #[serde(default, skip_serializing)]
-    workspaces: Vec<SavedCell>,
     #[serde(default)]
     pub grids: Vec<SavedGrid>,
-    /// Rows and columns, as files saved them before each grid had its own size.
-    #[serde(default, skip_serializing)]
-    grid: Option<[usize; 2]>,
     /// The grid each display showed, by EDID; the main display's first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displays: Vec<SavedDisplay>,
@@ -61,27 +53,10 @@ pub struct Saved {
 
 impl Saved {
     pub fn read(text: &str) -> Option<Self> {
-        let mut saved: Saved = serde_json::from_str(text).ok()?;
-        if saved.grids.is_empty() && !saved.workspaces.is_empty() {
-            saved.grids.push(SavedGrid { active: saved.active, cells: std::mem::take(&mut saved.workspaces), display: None, size: None });
-        }
-        for grid in saved.grids.iter_mut().filter(|g| g.size.is_none()) {
-            grid.size = saved.grid;
-        }
-        // From before grids belonged to displays: those with windows (and the first) are the
-        // display's that showed them, else the main display's.
-        if saved.grids.iter().all(|g| g.display.is_none()) {
-            for (n, grid) in saved.grids.iter_mut().enumerate() {
-                if n == 0 || grid.cells.iter().any(|c| !c.windows.is_empty()) {
-                    grid.display = Some(saved.displays.iter().find(|d| d.grid == n).map(|d| d.edid.clone()).unwrap_or_default());
-                }
-            }
-        }
-        Some(saved)
+        serde_json::from_str(text).ok()
     }
 
-    /// Grid `g`'s rows and columns when it was saved; none from a file saved as workspaces one
-    /// above another, before there was only the grid.
+    /// Grid `g`'s rows and columns when it was saved.
     fn was(&self, g: usize) -> Option<[usize; 2]> {
         self.grids.get(g).and_then(|grid| grid.size)
     }
@@ -96,8 +71,7 @@ pub struct SavedGrid {
     /// grid had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<String>,
-    /// Its rows and columns; none in a file saved as workspaces one above another, before there
-    /// was only the grid.
+    /// Its rows and columns; none for a number no grid had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<[usize; 2]>,
 }
@@ -634,111 +608,5 @@ mod tests {
         };
         let text = serde_json::to_string(&saved).unwrap();
         assert_eq!(Saved::read(&text).unwrap(), saved);
-    }
-
-    /// A session.json as written when windows had widths and the file one grid size.
-    const OLD_FILE: &str = r#"{
-  "grids": [
-    {
-      "active": 1,
-      "workspaces": [
-        {
-          "active": 0,
-          "columns": [
-            { "app_id": "a", "width": "third" },
-            { "app_id": "b", "width": "half" },
-            { "app_id": "c", "width": "two-thirds" }
-          ]
-        },
-        {
-          "active": 1,
-          "columns": [
-            { "app_id": "d", "width": "five-sixths" },
-            { "app_id": "e", "width": "full" }
-          ],
-          "tiles": { "split": { "ratio": 0.5, "first": "leaf", "second": "leaf" } }
-        }
-      ],
-      "display": ""
-    }
-  ],
-  "widths": { "a": "third", "e": "full" },
-  "grid": [1, 2],
-  "displays": [{ "edid": "Dell|U2720Q|123", "grid": 0 }]
-}"#;
-
-    #[test]
-    fn an_old_file_reads_and_writes_without_widths() {
-        let saved = Saved::read(OLD_FILE).unwrap();
-        let apps: Vec<&str> = saved.grids[0].cells.iter().flat_map(|c| &c.windows).map(|c| c.app_id.as_str()).collect();
-        assert_eq!(apps, ["a", "b", "c", "d", "e"]);
-        assert_eq!(saved.grids[0].size, Some([1, 2]), "the file's grid size is the grid's");
-        let mut want: serde_json::Value = serde_json::from_str(OLD_FILE).unwrap();
-        let file = want.as_object_mut().unwrap();
-        file.remove("widths");
-        file.remove("grid");
-        let grid = &mut file["grids"][0];
-        grid["size"] = serde_json::json!([1, 2]);
-        for ws in grid["workspaces"].as_array_mut().unwrap() {
-            for column in ws["columns"].as_array_mut().unwrap() {
-                column.as_object_mut().unwrap().remove("width");
-            }
-        }
-        assert_eq!(serde_json::to_value(&saved).unwrap(), want);
-    }
-
-    /// Saved from four workspaces one above another, each a ribbon of columns, before there was
-    /// only the grid: no sizes, no tiles.
-    const RIBBON_FILE: &str = r#"{
-  "grids": [
-    {
-      "active": 3,
-      "workspaces": [
-        { "active": 1, "columns": [{ "app_id": "a", "width": "half" }, { "app_id": "b", "width": "half" }] },
-        { "active": 0, "columns": [] },
-        { "active": 0, "columns": [{ "app_id": "c", "width": "full" }] },
-        { "active": 0, "columns": [{ "app_id": "d", "width": "third" }] }
-      ],
-      "display": ""
-    }
-  ],
-  "widths": { "a": "half" }
-}"#;
-
-    #[test]
-    fn workspaces_saved_one_above_another_come_back_into_the_cells_row_by_row() {
-        let saved = Saved::read(RIBBON_FILE).unwrap();
-        assert_eq!(saved.grids[0].size, None);
-        let mut again = Numbered::default();
-        let mut restore = Session::<u32>::default();
-        let commands = restore.start(&saved, &mut again, Some("main".into()), true, true, |id| Some(format!("run-{id}")));
-        assert_eq!(commands, ["run-a", "run-b", "run-c", "run-d"]);
-        restore.keep_shapes(&saved, &again);
-        for (window, app) in [(14, "d"), (11, "a"), (13, "c"), (12, "b")] {
-            assert_eq!(restore.window_ready(&mut again, &window, app, false), Ready::Placed(0));
-            again.get(0).check().unwrap();
-        }
-        let cells: Vec<Vec<u32>> = again.get(0).cells().iter().map(|w| w.windows().to_vec()).collect();
-        assert_eq!(cells, [vec![11, 12], vec![], vec![14, 13]], "those past the last cell share it");
-        assert_eq!(again.get(0).active_cell(), 2, "the last workspace's place");
-    }
-
-    #[test]
-    fn a_file_from_before_grids_is_the_first_grid() {
-        let saved = Saved::read(r#"{"active":1,"workspaces":[{"active":0,"columns":[]},{"active":0,"columns":[{"app_id":"a","width":"full"}]}],"widths":{}}"#).unwrap();
-        assert_eq!(saved.grids.len(), 1);
-        assert_eq!(saved.grids[0].active, 1);
-        assert_eq!(saved.grids[0].cells[1].windows[0].app_id, "a");
-        assert_eq!(saved.grids[0].display.as_deref(), Some(""), "the main display's");
-    }
-
-    #[test]
-    fn grids_from_before_belong_to_the_display_that_showed_them() {
-        let cell = r#"{"active":0,"workspaces":[{"active":0,"columns":[{"app_id":"a","width":"full"}]}]}"#;
-        let empty = r#"{"active":0,"workspaces":[]}"#;
-        let text = format!(r#"{{"grids":[{empty},{cell},{empty}],"widths":{{}},"displays":[{{"edid":"M","grid":1}}]}}"#);
-        let saved = Saved::read(&text).unwrap();
-        let homes: Vec<_> = saved.grids.iter().map(|g| g.display.as_deref()).collect();
-        assert_eq!(homes, [Some(""), Some("M"), None]);
     }
 }

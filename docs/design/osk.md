@@ -151,15 +151,14 @@ OSK는 컴포지터 내장형이다. 컴포지터가 키보드를 직접 그리�
   - 보내는 것이 라벨과 맞는다: 입력칸이 있으면 글자를 text-input으로 보내고(전처럼), modifier가 걸렸거나 입력칸이 없으면 그 글자를 내는 키 자리(코드)를 keymap에서 찾아 키로 보낸다. 앱은 같은 keymap을 받으므로 같은 글자가 된다. 전에는 키 경로가 US 자리를 보내서, `de`에서 Ctrl을 걸고 z를 치면 앱에는 Ctrl+Y였다.
   - 60% 배열에는 ISO 키(evdev 86, `de`의 `< > |`)가 없다. 그 키가 필요하면 아래 모양 파일에 `{ code = 86 }`을 둔다(예: `tools/osk-layouts/iso.toml`).
 - **모양 파일** \[잠정\]: `keyboard.osk_layout = "<이름>"`(기본 비움, 설정 앱 화상 키보드 페이지의 "배열 파일"에서 기본과 폴더의 파일 가운데 고른다)이면 `~/.config/subline/osk/<이름>.toml`이 쓴 페이지가 기본 배열의 그 페이지를 대신한다. 쓰지 않은 페이지는 기본 그대로다.
-  - `version = 1`: `name`(설명), 위에서부터 `[[row]]`마다 `keys = [ … ]`. 영문 자판(Shift 포함)만 대신한다.
-  - `version = 2`: 페이지 `[hangul]`, `[latin]`, `[symbols]`(123), `[symbols2]`(#+=), `[function]`(Fn)마다 `[[<페이지>.row]]`. 한글과 영문 페이지는 같은 키로 Shift 자판도 만든다. `units`(줄을 펼 폭, 키 칸 4~30, 없으면 기본 배열의 것)를 둘 수 있다.
+  - `version = 2`(영문 자판만 `[[row]]`로 쓰던 버전 1은 2026-11-18부터 읽지 않는다): `name`(설명), 페이지 `[hangul]`, `[latin]`, `[symbols]`(123), `[symbols2]`(#+=), `[function]`(Fn)마다 `[[<페이지>.row]]`. 한글과 영문 페이지는 같은 키로 Shift 자판도 만든다. `units`(줄을 펼 폭, 키 칸 4~30, 없으면 기본 배열의 것)를 둘 수 있다.
   - 키는 셋 가운데 하나다:
     - `"q"`나 `{ char = "ä", shift = "Ä" }`: 그 글자를 친다(Shift면 `shift`, 없으면 대문자).
     - `{ code = 16 }`: 키 자리(evdev 코드). 위의 xkb 따르기처럼 keymap의 글자를 보이고 친다. keymap이 그 자리(그 Shift 단)에 글자를 두지 않으면 US 배열의 글자, 그것도 없으면 그 코드를 키로 보낸다.
     - `{ action = "…" }`: shift, backspace, space, enter, language(한/영), symbols(123), function(Fn), ctrl, alt, super, 페이지 키 letters(ABC), symbols_page(123), symbols2_page(#+=), function_page(Fn), 그리고 이름 있는 키 esc, tab, up, down, left, right, home, end, pageup, pagedown, insert, delete, f1~f12, menu.
-  - 어느 키나 `label`(16자까지, 라벨을 바꾼다)과 `width`(키 칸, 0.25~15, 기본 1)를 둘 수 있다. 버전 2에서는 `shift_label`(Shift 자판의 라벨, 글자 키만. 없으면 `label`)과 `long`(길게 누르면 더 보일 글자, 8개까지)도 둔다. 한글 키는 2벌식 자리의 글자를 치고 자모를 라벨로 쓴다: `{ char = "q", shift = "Q", label = "ㅂ", shift_label = "ㅃ" }`.
-  - 길게 누르기: 페이지의 `long = ["shift", "symbols"]`처럼 어디서 찾을지 적는다. `shift`는 같은 키의 Shift 쪽(Shift 자판에서는 풀린 쪽), 페이지 이름은 그 페이지의 같은 자리 키다. 다른 글자를 치는 것만 보이고, 그 뒤에 키의 `long`이 붙는다. 키 귀퉁이 힌트는 Shift 쪽(대문자뿐이면 빼고)과 나머지의 첫째다. 버전 1의 영문 페이지는 `["shift", "symbols"]`다.
-  - 줄은 8개까지, 줄마다 키 30개까지, 파일은 64 KB까지. 버전 2의 줄은 `split = n`으로 분리형에서 왼쪽에 둘 키 수를, `indent`로 첫 키 앞의 빈 칸(키 칸, 0\~4)을 정한다. `{ code = N, if_letter = true }`는 keymap이 그 자리에 글자를 낼 때만 있는 키다. 배열에 없는 페이지(60%의 `symbols2`)는 그 배열의 기호 페이지를 보인다.
+  - 어느 키나 `label`(16자까지, 라벨을 바꾼다)과 `width`(키 칸, 0.25~15, 기본 1)를 둘 수 있다. `shift_label`(Shift 자판의 라벨, 글자 키만. 없으면 `label`)과 `long`(길게 누르면 더 보일 글자, 8개까지)도 둔다. 한글 키는 2벌식 자리의 글자를 치고 자모를 라벨로 쓴다: `{ char = "q", shift = "Q", label = "ㅂ", shift_label = "ㅃ" }`.
+  - 길게 누르기: 페이지의 `long = ["shift", "symbols"]`처럼 어디서 찾을지 적는다. `shift`는 같은 키의 Shift 쪽(Shift 자판에서는 풀린 쪽), 페이지 이름은 그 페이지의 같은 자리 키다. 다른 글자를 치는 것만 보이고, 그 뒤에 키의 `long`이 붙는다. 키 귀퉁이 힌트는 Shift 쪽(대문자뿐이면 빼고)과 나머지의 첫째다.
+  - 줄은 8개까지, 줄마다 키 30개까지, 파일은 64 KB까지. 줄은 `split = n`으로 분리형에서 왼쪽에 둘 키 수를, `indent`로 첫 키 앞의 빈 칸(키 칸, 0\~4)을 정한다. `{ code = N, if_letter = true }`는 keymap이 그 자리에 글자를 낼 때만 있는 키다. 배열에 없는 페이지(60%의 `symbols2`)는 그 배열의 기호 페이지를 보인다.
   - 키보드 높이는 설정의 것(아래 "높이와 분리형 폭")이고 줄 수만큼 나눈다. 줄의 폭은 `units`(기본 배열은 15칸)를 화면 폭에 펴고, 더 넓은 줄이 있으면 그 줄의 폭으로 편다. 가로의 분리형은 `split`이 없으면 줄마다 가운데(스페이스가 있으면 스페이스를 반씩)에서 가른다.
   - 읽기는 엄격하다: 모르는 키, 잘못된 값이 하나라도 있으면 파일 전체를 버리고 기본 배열을 쓰며 로그에 경고 한 줄(어느 줄 몇째 키인지)을 남긴다. 파일을 고치면 1초 안에 다시 읽는다. 예: `tools/osk-layouts/colemak.toml`(글자로 쓴 Colemak), `iso.toml`(자리로 쓴 ISO 60%). 버전 2의 예는 기본 배열 `crates/osk-layout/layouts/full.toml`이다.
 

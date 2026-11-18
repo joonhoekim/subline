@@ -285,12 +285,6 @@ fn set_values(table: &mut dyn toml_edit::TableLike, shader: &str, values: &[(Str
 }
 
 fn set_chain_in(doc: &mut toml_edit::DocumentMut, chain: &[String]) -> Result<(), String> {
-    if let Some(display) = doc.get_mut("display").and_then(|t| t.as_table_like_mut()) {
-        display.remove("shader");
-        if display.is_empty() {
-            doc.remove("display");
-        }
-    }
     match chain.is_empty() {
         true => remove_in_shaders(doc, &["chain"]),
         false => set_chain(shaders_mut(doc)?, chain),
@@ -298,8 +292,7 @@ fn set_chain_in(doc: &mut toml_edit::DocumentMut, chain: &[String]) -> Result<()
     Ok(())
 }
 
-/// `text` with `[shaders] chain` set (taken out when empty), and `display.shader`, which it
-/// stands in for, taken out.
+/// `text` with `[shaders] chain` set (taken out when empty).
 pub fn edit_chain(text: &str, chain: &[String]) -> Result<String, String> {
     let mut doc = document(text)?;
     set_chain_in(&mut doc, chain)?;
@@ -441,13 +434,12 @@ void main() {}
     }
 
     #[test]
-    fn the_chain_is_written_in_order_and_stands_in_for_display_shader() {
-        let text = "# mine\n[display]\nshader = \"~/old.frag\"\nscale = 2\n";
+    fn the_chain_is_written_in_order() {
+        let text = "# mine\n[display]\nscale = 2\n";
         let out = edit_chain(text, &["b".into(), "crt/crt".into()]).unwrap();
         let (s, warnings) = Settings::parse(&out);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(s.screen_shaders(), ["b", "crt/crt"]);
-        assert_eq!(s.display_shader, "");
         assert!(out.contains("# mine\n[display]\nscale = 2\n"), "{out}");
         let out = edit_chain(&out, &["crt/crt".into(), "b".into()]).unwrap();
         assert_eq!(Settings::parse(&out).0.screen_shaders(), ["crt/crt", "b"]);

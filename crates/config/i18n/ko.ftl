@@ -542,9 +542,6 @@ warning-pinned-app-not-string = dock.pinned: 앱은 문자열이어야 합니다
 warning-not-string = { $key }는 문자열이어야 합니다
 warning-not-path = { $key }는 파일 경로(문자열)여야 합니다
 warning-grid-count-odd = { $key }: 격자의 줄과 칸은 홀수라 { $given } 대신 { $read }로 읽습니다
-warning-grids-gone = workspaces.grids는 이제 없습니다. 격자는 Mod+숫자로 부를 때 생깁니다
-warning-mode-gone = workspaces.mode = { $mode }는 이제 없습니다. 워크스페이스는 격자뿐이라 격자로 읽습니다
-warning-renamed = { $key }는 이제 { $new }입니다. 파일이 따로 정하지 않은 것에 그 값을 씁니다
 warning-bad-value = { $key }: { $reason }, 기본값을 씁니다
 value-not-number = 숫자여야 합니다
 value-out-of-range = { $value }는 { $min }~{ $max } 밖입니다

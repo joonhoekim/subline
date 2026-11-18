@@ -93,7 +93,7 @@ fn a_screen_shader_runs_on_the_gpu() {
     std::fs::create_dir_all(&dir).unwrap();
     let shader = dir.join("invert.frag");
     std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
-    let config = format!("version = 1\n[display]\nshader = \"{}\"\n", shader.display());
+    let config = format!("version = 1\n[shaders]\nchain = [\"{}\"]\n", shader.display());
     let Some(compositor) = Compositor::new("1280x800").config(&config).gpu() else { return };
     let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
@@ -193,7 +193,7 @@ fn the_emergency_key_toggles_the_screen_shader() {
     std::fs::create_dir_all(&dir).unwrap();
     let shader = dir.join("invert.frag");
     std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
-    let config = format!("version = 1\n[display]\nshader = \"{}\"\n", shader.display());
+    let config = format!("version = 1\n[shaders]\nchain = [\"{}\"]\n", shader.display());
     let Some(compositor) = Compositor::new("1280x800").config(&config).gpu() else { return };
     let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
@@ -221,7 +221,7 @@ fn the_emergency_key_toggles_the_screen_shader() {
     compositor.send(Request::Action(Action::ToggleShaders));
     wait_for("back by the action", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
     assert!(!compositor.config_text().contains("on = false"), "back to the default");
-    compositor.configure(&format!("{config}[shaders]\non = false\n"));
+    compositor.configure(&format!("{config}on = false\n"));
     wait_for("set aside by the file", || near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
     compositor.configure(&config);
     wait_for("back by the file", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
@@ -230,7 +230,7 @@ fn the_emergency_key_toggles_the_screen_shader() {
     compositor.wait_still();
     let through = |c: [u8; 3]| c.map(|v| 255 - v);
     wait_for("the lock without the shader", || near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
-    compositor.configure(&format!("{config}shader_lock = true\n"));
+    compositor.configure(&format!("{config}[display]\nshader_lock = true\n"));
     wait_for("the lock through the shader", || near(compositor.shown().pixel(at), through(compositor.screenshot().pixel(at)), 2).then_some(()));
     chord();
     wait_for("set aside on the lock", || near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
@@ -249,7 +249,7 @@ fn control_centers_tile_toggles_the_screen_shader() {
     compositor.send(Request::Action(Action::ControlCenter));
     compositor.wait_still();
     assert_eq!(tile(), None, "no shader, no tile");
-    compositor.configure(&format!("version = 1\n[display]\nshader = \"{}\"\n", shader.display()));
+    compositor.configure(&format!("version = 1\n[shaders]\nchain = [\"{}\"]\n", shader.display()));
     wait_for("the tile", || (tile() == Some(Some(true))).then_some(()));
     compositor.wait_still();
     let at = (40, 760);
@@ -353,7 +353,7 @@ fn a_screen_shader_that_reads_the_time_keeps_drawing() {
     std::fs::create_dir_all(&dir).unwrap();
     let shader = dir.join("pulse.frag");
     std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nuniform float time;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(c.rgb * (0.75 + 0.25 * sin(time)), 1.0);\n}\n").unwrap();
-    let config = format!("version = 1\n[display]\nshader = \"{}\"\n", shader.display());
+    let config = format!("version = 1\n[shaders]\nchain = [\"{}\"]\n", shader.display());
     let Some(compositor) = Compositor::new("1280x800").config(&config).gpu() else { return };
     perf(&compositor, PerfCommand::On);
     wait_for("frames with nothing else moving", || (perf(&compositor, PerfCommand::Status).frames >= 30).then_some(()));
@@ -414,7 +414,7 @@ fn night_light_and_the_filters_go_through_the_shader_on_the_gpu() {
     std::fs::create_dir_all(&dir).unwrap();
     let shader = dir.join("invert.frag");
     std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
-    compositor.configure(&format!("version = 1\n[display]\nshader = \"{}\"\n[night]\nenabled = true\ntemperature = 3000\n[color]\ninvert = true\nfade = 0\n", shader.display()));
+    compositor.configure(&format!("version = 1\n[shaders]\nchain = [\"{}\"]\n[night]\nenabled = true\ntemperature = 3000\n[color]\ninvert = true\nfade = 0\n", shader.display()));
     let look = knobs(false, false).target(subline_color::Clock(0));
     wait_for("the user's, then the colour", || near(compositor.shown().pixel(at), through(&look, [0x30, 0x60, 0xc0]), 2).then_some(()));
 
@@ -451,7 +451,7 @@ fn a_local_shader_draws_only_the_damage_and_holds_a_whole_frame() {
     std::fs::create_dir_all(&dir).unwrap();
     let shader = dir.join("invert.frag");
     std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
-    let config = format!("version = 1\n[display]\nshader = \"{}\"\n", shader.display());
+    let config = format!("version = 1\n[shaders]\nchain = [\"{}\"]\n", shader.display());
     let Some(compositor) = Compositor::new("1280x800").config(&config).gpu() else { return };
     let _windows: Vec<TestWindow> = ["test.a", "test.b", "test.c"]
         .iter()
@@ -558,7 +558,7 @@ fn a_screenshot_takes_the_screen_shader_when_asked() {
     std::fs::create_dir_all(&dir).unwrap();
     let shader = dir.join("invert.frag");
     std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
-    let config = |with: bool| format!("version = 1\n[display]\nshader = \"{}\"\n[capture]\nshader = {with}\n", shader.display());
+    let config = |with: bool| format!("version = 1\n[shaders]\nchain = [\"{}\"]\n[capture]\nshader = {with}\n", shader.display());
     let Some(compositor) = Compositor::new("1280x800").config(&config(false)).gpu() else { return };
     let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
@@ -585,7 +585,7 @@ fn the_colour_picker_takes_the_apps_colour_under_the_screen_shader() {
     std::fs::create_dir_all(&dir).unwrap();
     let shader = dir.join("invert.frag");
     std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
-    let config = format!("version = 1\n[display]\nshader = \"{}\"\n[capture]\nshader = true\n", shader.display());
+    let config = format!("version = 1\n[shaders]\nchain = [\"{}\"]\n[capture]\nshader = true\n", shader.display());
     let Some(compositor) = Compositor::new("1280x800").config(&config).gpu() else { return };
     let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));

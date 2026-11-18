@@ -563,7 +563,7 @@ fn a_shape_of_ones_own_takes_the_latin_keys_and_a_broken_one_leaves_the_built_in
     compositor.tap(letter('n'));
     typed(&w, "fsk");
 
-    std::fs::write(dir.join("colemak.toml"), "version = 1\nfoo = 1\n").unwrap();
+    std::fs::write(dir.join("colemak.toml"), "version = 2\nfoo = 1\n").unwrap();
     wait_for("the built-in keyboard back", || changed(&colemak));
     compositor.tap(letter('e'));
     typed(&w, "fske");

@@ -1,4 +1,4 @@
-//! The screen shaders (`[shaders] chain`, or `display.shader` alone): each display's frame is drawn
+//! The screen shaders (`[shaders] chain`): each display's frame is drawn
 //! offscreen, then through each fragment shader of the user's in turn (a texture each between),
 //! the last to the screen, as Hyprland's `decoration:screen_shader`. Knobs (`#define`s with a
 //! range, `subline_config::shaders`) are set in the source before it compiles.

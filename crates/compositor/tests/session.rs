@@ -16,51 +16,6 @@ fn columns(compositor: &Compositor) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// A session.json from when workspaces could lie one above another, each a ribbon of columns
-/// with widths: its windows come back into the grid's cells, row by row.
-#[test]
-fn a_session_saved_as_ribbons_comes_back_into_the_cells() {
-    let dir = std::env::temp_dir().join(format!("subline-session-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("subline")).unwrap();
-    fs::create_dir_all(dir.join("applications")).unwrap();
-    fs::write(
-        dir.join("subline/session.json"),
-        r#"{"active":0,"workspaces":[
-            {"active":1,"columns":[{"app_id":"test.b","width":"half"},{"app_id":"test.a","width":"third"}]},
-            {"active":0,"columns":[{"app_id":"test.c","width":"full"}]}],
-           "widths":{"test.d":"two-thirds"}}"#,
-    )
-    .unwrap();
-    for app in ["a", "b", "c"] {
-        fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
-    }
-    fs::write(dir.join("subline/config.toml"), "version = 1\n[workspaces]\nmode = \"dynamic\"\n").unwrap();
-    let compositor = Compositor::new("952x1520").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
-
-    let mut windows = Vec::new();
-    for app in ["c", "a", "b"] {
-        let w = TestWindow::open(&compositor.wayland, &format!("test.{app}"), 0xff303030);
-        wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-        windows.push(w);
-    }
-    let sorted = |c: &Compositor| columns(c).into_iter().map(|mut cell| {
-        cell.sort();
-        cell
-    }).collect::<Vec<_>>();
-    let expected = vec![vec!["test.a".to_owned(), "test.b".to_owned()], vec!["test.c".to_owned()]];
-    wait_for("the arrangement", || (sorted(&compositor) == expected).then_some(()));
-    let state = compositor.state();
-    assert_eq!(state.workspaces.len(), 9, "the grid, whatever the file said");
-    assert!(state.workspaces[0].columns.len() == 2 && state.workspaces[1].columns.len() == 1, "the first workspace in the first cell, the second in the next");
-
-    let saved = || fs::read_to_string(dir.join("subline/session.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
-    wait_for("saved as the grid", || (saved()?["grids"][0]["size"] == serde_json::json!([3, 3])).then_some(()));
-    let text = fs::read_to_string(dir.join("subline/session.json")).unwrap();
-    assert!(!text.contains("width"), "no widths kept: {text}");
-    let _ = fs::remove_dir_all(&dir);
-}
-
 #[test]
 fn grids_their_displays_and_what_those_showed_come_back() {
     let dir = std::env::temp_dir().join(format!("subline-session-grids-{}", std::process::id()));
@@ -70,9 +25,9 @@ fn grids_their_displays_and_what_those_showed_come_back() {
     let cell = |app: Option<&str>, display: &str| {
         let mut cells = vec![r#"{"active":0,"columns":[]}"#.to_owned(); 9];
         if let Some(app) = app {
-            cells[4] = format!(r#"{{"active":0,"columns":[{{"app_id":"{app}","width":"full"}}]}}"#);
+            cells[4] = format!(r#"{{"active":0,"columns":[{{"app_id":"{app}"}}]}}"#);
         }
-        format!(r#"{{"active":4,"workspaces":[{}],"display":"{display}"}}"#, cells.join(","))
+        format!(r#"{{"active":4,"workspaces":[{}],"display":"{display}","size":[3,3]}}"#, cells.join(","))
     };
     let displays = r#"[{"edid":"subline|headless|0","grid":1},{"edid":"subline|headless|1","grid":0},{"edid":"Dell|U2720Q|9","grid":3}]"#;
     let grids = [
@@ -81,7 +36,7 @@ fn grids_their_displays_and_what_those_showed_come_back() {
         r#"{"active":0,"workspaces":[]}"#.to_owned(),
         cell(None, "Dell|U2720Q|9"),
     ];
-    let text = format!(r#"{{"grids":[{}],"widths":{{}},"grid":[3,3],"displays":{displays}}}"#, grids.join(","));
+    let text = format!(r#"{{"grids":[{}],"displays":{displays}}}"#, grids.join(","));
     fs::write(dir.join("subline/session.json"), text).unwrap();
     for app in ["a", "b"] {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
@@ -140,14 +95,14 @@ fn a_window_asking_to_be_maximized_comes_back_to_its_cell_on_the_other_display()
     fs::create_dir_all(dir.join("applications")).unwrap();
     let grid = |apps: &[&str], display: &str| {
         let mut cells = vec![r#"{"active":0,"columns":[]}"#.to_owned(); 9];
-        let columns: Vec<String> = apps.iter().map(|a| format!(r#"{{"app_id":"{a}","width":"full"}}"#)).collect();
+        let columns: Vec<String> = apps.iter().map(|a| format!(r#"{{"app_id":"{a}"}}"#)).collect();
         let tiles = if apps.len() == 2 { r#"{"split":{"ratio":0.5,"first":"leaf","second":"leaf"}}"# } else { r#""leaf""# };
         cells[4] = format!(r#"{{"active":0,"columns":[{}],"tiles":{tiles}}}"#, columns.join(","));
         format!(r#"{{"active":4,"workspaces":[{}],"display":"{display}","size":[3,3]}}"#, cells.join(","))
     };
     let grids = [grid(&["test.code"], "subline|headless|0"), grid(&["test.web", "test.files"], "subline|headless|1")];
     let displays = r#"[{"edid":"subline|headless|0","grid":0},{"edid":"subline|headless|1","grid":1}]"#;
-    let text = format!(r#"{{"grids":[{}],"widths":{{}},"grid":[3,3],"displays":{displays}}}"#, grids.join(","));
+    let text = format!(r#"{{"grids":[{}],"displays":{displays}}}"#, grids.join(","));
     fs::write(dir.join("subline/session.json"), text).unwrap();
     for app in ["code", "web", "files"] {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
@@ -182,9 +137,9 @@ fn an_editors_windows_go_back_to_their_folders_cells() {
     let folders = ["subline", "nixos-config", "evcp"];
     let mut cells = vec![r#"{"active":0,"columns":[]}"#.to_owned(); 9];
     for (i, folder) in folders.iter().enumerate() {
-        cells[3 + i] = format!(r#"{{"active":0,"columns":[{{"app_id":"test.code","width":"full","title":"main.rs - {folder} - Code"}}],"tiles":"leaf"}}"#);
+        cells[3 + i] = format!(r#"{{"active":0,"columns":[{{"app_id":"test.code","title":"main.rs - {folder} - Code"}}],"tiles":"leaf"}}"#);
     }
-    let text = format!(r#"{{"grids":[{{"active":4,"workspaces":[{}],"display":"subline|headless|0","size":[3,3]}}],"widths":{{}},"grid":[3,3]}}"#, cells.join(","));
+    let text = format!(r#"{{"grids":[{{"active":4,"workspaces":[{}],"display":"subline|headless|0","size":[3,3]}}]}}"#, cells.join(","));
     fs::write(dir.join("subline/session.json"), text).unwrap();
     fs::write(dir.join("applications/test.code.desktop"), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     let compositor = Compositor::new("1920x1080").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();

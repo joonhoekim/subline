@@ -434,7 +434,7 @@ fn scenarios() -> Vec<Scenario> {
             name: "screen-shader",
             setup: |s| {
                 let shader = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/shaders/crt.frag");
-                let config = format!("version = 1\n[display]\nshader = \"{}\"\n", shader.display());
+                let config = format!("version = 1\n[shaders]\nchain = [\"{}\"]\n", shader.display());
                 let b = s.start(PANEL, Some(&config), &[], None);
                 let w = windows(&b.c, 3);
                 (b, w)
