@@ -588,7 +588,7 @@ impl Services {
 }
 
 /// Through logind, which may set it for the session's user; outside a logind session
-/// (tools/drm.sh) the file itself, if it lets us.
+/// the file itself, if it lets us.
 fn brightness(services: &Services, fraction: f64) -> Result<(), String> {
     let root = super::root();
     // Never fully dark: a black screen with no way to see the slider.

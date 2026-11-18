@@ -4,8 +4,7 @@
 
 subline은 Y705 태블릿에서 만들지만 사람의 다른 리눅스 기기에서도 돈다. 패널·터치·경로를
 박지 않고, 배포판에 따라 설치하는 길이 둘이다. 어느 쪽이든 짓는 것은 컴포지터(`subline`)와
-설정 앱(`subline-settings`)뿐이다. `crates/voice`는 libclang과 Qualcomm SDK를 끌고 오고
-태블릿의 NPU에서만 쓰므로 워크스페이스 전체를 짓지 않는다.
+설정 앱(`subline-settings`)뿐이다. 실기기 검사 도구(`crates/check`)는 깔지 않는다.
 
 설치와 업데이트는 어디서나 `tools/session/install.sh`다. 스크립트가 `/etc/os-release`의 `ID`·`ID_LIKE`로
 배포판을 알아보고 그 배포판의 파일(`install-debian.sh`, `install-nixos.sh`)을 따른다. 둘 다 끝에 살아 있는

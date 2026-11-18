@@ -73,7 +73,7 @@ subline도 같은 자리가 있다. 키보드 포커스는 `relayout()`에서 �
 - `rustPlatform.buildRustPackage`, 소스는 `lib.fileset`으로 `Cargo.*`·`crates`·`tools/session`만.
   Smithay git 의존은 `cargoLock.outputHashes."smithay-0.7.0"`에 해시를 둔다 \[잠정\].
   `cargo vendor`보다 파일이 적고, 포크를 올릴 때 한 줄(`nix flake prefetch`의 값)만 바꾸면 된다.
-- `cargoBuildFlags = -p subline -p subline-settings`. voice는 소스에 있지만 짓지 않는다.
+- `cargoBuildFlags = -p subline -p subline-settings`.
   nix 빌드의 시험은 순수 크레이트만 돈다(headless 시험은 D-Bus 데몬이 필요하다).
 - 시스템 라이브러리: libinput, libgbm, libGL(EGL·GLES), libseat(seatd), udev, libxkbcommon, wayland,
   libdrm, pixman. libdisplay-info는 쓰지 않는다(Smithay 기능을 켜지 않았다). 설정 앱은 GTK4·libadwaita와

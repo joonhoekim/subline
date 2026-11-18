@@ -40,7 +40,7 @@ impl LibinputInterface for Interface {
 }
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    let (out, rest) = args.split_first().ok_or(USAGE)?;
+    let (out, rest) = args.split_first().filter(|(out, _)| !out.starts_with('-')).ok_or(USAGE)?;
     let (mut seconds, mut gestures, mut device_path) = (None::<f64>, None::<usize>, None::<&str>);
     for pair in rest.chunks(2) {
         match pair {

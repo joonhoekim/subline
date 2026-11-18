@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | CRTC의 `CTM` (이 기기의 패널) | 하드웨어 CTM | 화면 셰이더 |
 | `CTM` 없이 `GAMMA_LUT`만 (vkms, 일부 노트북) | 행렬이 대각이면(흑백이 꺼져 있으면) LUT의 기울기로, 아니면 화면 셰이더 | 화면 셰이더 |
-| 둘 다 없음, 다른 데스크톱 안의 창(winit), headless `--gpu` | 화면 셰이더 | 화면 셰이더 |
+| 둘 다 없음, headless `--gpu` | 화면 셰이더 | 화면 셰이더 |
 | headless(pixman) | 그리지 않고 상태만 | 상태만 |
 
 - 하드웨어 CTM은 그리기에 아무것도 더하지 않는다(창의 직접 스캔아웃도 그대로). 화면 셰이더로 하는 동안은 [화면 셰이더](display.md)처럼 프레임을 한 번 더 그린다.
@@ -48,7 +48,7 @@
 
 ## wlr-gamma-control
 
-`zwlr_gamma_control_manager_v1`를 내놓는다(wlsunset, gammastep, redshift의 Wayland 백엔드). `GAMMA_LUT`가 있는 디스플레이만 받고, 없는 디스플레이(이 기기의 패널, headless, winit)의 제어는 곧바로 `failed`다. 디스플레이마다 한 클라이언트이고 두째는 `failed`를 듣는다. 클라이언트의 램프는 그 디스플레이의 LUT가 되고, subline의 야간 조명이 LUT로 하는 디스플레이(CTM이 없을 때)에서는 둘을 곱한다. 클라이언트가 제어를 놓거나 죽으면 LUT를 subline의 것으로 돌린다. CTM은 LUT보다 앞에서 걸리므로 CTM을 가진 디스플레이에서는 클라이언트와 subline의 야간 조명이 겹친다(둘 다 켜면 두 번 따뜻해진다). 샌드박스 앱은 보지 못한다.
+`zwlr_gamma_control_manager_v1`를 내놓는다(wlsunset, gammastep, redshift의 Wayland 백엔드). `GAMMA_LUT`가 있는 디스플레이만 받고, 없는 디스플레이(이 기기의 패널, headless)의 제어는 곧바로 `failed`다. 디스플레이마다 한 클라이언트이고 두째는 `failed`를 듣는다. 클라이언트의 램프는 그 디스플레이의 LUT가 되고, subline의 야간 조명이 LUT로 하는 디스플레이(CTM이 없을 때)에서는 둘을 곱한다. 클라이언트가 제어를 놓거나 죽으면 LUT를 subline의 것으로 돌린다. CTM은 LUT보다 앞에서 걸리므로 CTM을 가진 디스플레이에서는 클라이언트와 subline의 야간 조명이 겹친다(둘 다 켜면 두 번 따뜻해진다). 샌드박스 앱은 보지 못한다.
 
 ## 색 필터
 

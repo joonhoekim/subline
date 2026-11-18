@@ -91,7 +91,6 @@ mod status;
 mod udev;
 mod wallpaper;
 mod window_fades;
-mod winit;
 mod xwayland;
 
 use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
@@ -106,7 +105,7 @@ use crate::{
     state::{State, Subline},
 };
 
-const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] [--gpu[=/dev/dri/renderDN]] | --drm [--rotation=0|90|180|270] [--drm-device=PATH] [--seat=NAME]] [--greeter] [--notifications] [--system-services] [--session] [--no-session-env] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] [--gpu[=/dev/dri/renderDN]] | --drm [--rotation=0|90|180|270] [--drm-device=PATH] [--seat=NAME]] [--greeter] [--notifications] [--system-services] [--session] [--no-session-env] [--scale=F] [--touch-rotation=0|90|180|270] [--physical-keyboard] [command ...]
        subline msg ...
        subline record ...
        subline config schema [--json] | check [file]";
@@ -175,8 +174,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some(node) => Backend::Headless(headless::Headless::gpu(&mut sub, &headless::render_node(node.as_deref())?)?),
             None => Backend::Headless(Default::default()),
         },
-        None if args.on_device() => udev::init(&mut event_loop, &mut sub, args.place.clone(), args.rotation, args.scale.unwrap_or(2.0))?,
-        None => winit::init(&mut event_loop, args.fullscreen)?,
+        None => udev::init(&mut event_loop, &mut sub, args.place.clone(), args.rotation, args.scale.unwrap_or(2.0))?,
     };
     sub.caps = backend.caps();
     // A glass look waits to know whether the GPU draws.
@@ -184,15 +182,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if sub.caps.haptics {
         sub.haptics = haptics::Haptics::open(&seat, sub.settings.number("haptics.key_strength"));
     }
-    if sub.caps.nested {
-        // The host compositor grabs Super combinations before they reach the nested window.
-        sub.keys.mod_key = action::ModKey::Alt;
-    }
     let mut state = State { backend, sub };
     match &args.headless {
         Some(outputs) => headless::start(&mut state, outputs, args.scale.unwrap_or(1.0)),
-        None if args.on_device() => udev::start(&mut state)?,
-        None => winit::start(&mut state),
+        None => udev::start(&mut state)?,
     }
     let manager = start_shell(&mut state, &event_loop, &args)?;
 
@@ -292,8 +285,7 @@ fn start_shell(state: &mut State, event_loop: &EventLoop<'static, State>, args: 
         let restore = state.settings.flag("session.restore");
         state.session_start(restore);
     }
-    // A nested run shares the person's state: the offer is the session's to make.
-    if !args.greeter && !state.caps.nested {
+    if !args.greeter {
         state.tour_offer();
     }
     Ok(manager)
@@ -308,7 +300,6 @@ struct Args {
     /// Headless, drawn on a GPU's render node (this one, or one found) instead of the CPU.
     gpu: Option<Option<String>>,
     touch_rotation: Option<rotation::Rotation>,
-    fullscreen: bool,
     scale: Option<f64>,
     drm: bool,
     rotation: rotation::Rotation,
@@ -325,7 +316,7 @@ struct Args {
     session: bool,
     /// A --drm session leaves systemd's and D-Bus's environment to whatever started it.
     no_session_env: bool,
-    /// Without libinput (nested, headless) no keyboard is seen; this says one is there.
+    /// Without libinput (headless) no keyboard is seen; this says one is there.
     physical_keyboard: bool,
     commands: Vec<String>,
 }
@@ -341,7 +332,6 @@ impl Args {
                 ("--gpu", "") => a.gpu = Some(None),
                 ("--gpu", node) => a.gpu = Some(Some(node.to_owned())),
                 ("--touch-rotation", r) => a.touch_rotation = Some(rotation::Rotation::parse(r).ok_or(USAGE)?),
-                ("--fullscreen", "") => a.fullscreen = true,
                 ("--scale", s) => a.scale = Some(s.parse().map_err(|_| USAGE)?),
                 ("--drm", "") => a.drm = true,
                 ("--greeter", "") => a.greeter = true,
@@ -359,16 +349,14 @@ impl Args {
         if a.gpu.is_some() && a.headless.is_none() {
             return Err(USAGE.into());
         }
+        if a.headless.is_none() && !a.drm && !a.greeter {
+            return Err(USAGE.into());
+        }
         if a.headless.is_some() && a.system_services && std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_none() {
             return Err("--system-services headless needs DBUS_SYSTEM_BUS_ADDRESS: a bus of its own".into());
         }
         a.commands = args;
         Ok(a)
-    }
-
-    /// On the device's own cards (a session or the login screen), not headless.
-    fn on_device(&self) -> bool {
-        self.headless.is_none() && (self.drm || self.greeter)
     }
 }
 
@@ -399,13 +387,12 @@ mod tests {
         let a = parse("--headless=1520x952,1920x1080@1.5 --gpu --session --touch-rotation=90 foot -e htop").unwrap();
         assert_eq!(a.headless, Some(vec![((1520, 952), None), ((1920, 1080), Some(1.5))]));
         assert_eq!((a.gpu.clone(), a.session, a.touch_rotation), (Some(None), true, Some(rotation::Rotation::Rot90)));
-        assert!(!a.on_device(), "headless is never the device's cards");
         assert_eq!(a.commands, ["foot", "-e", "htop"], "what follows the flags is to run");
         let a = parse("--greeter --seat=seat-check --drm-device=/dev/dri/card9").unwrap();
-        assert!(a.on_device());
         assert_eq!((a.place.seat.as_deref(), a.place.device.as_deref()), (Some("seat-check"), Some(std::path::Path::new("/dev/dri/card9"))));
         assert!(parse("--gpu").is_err(), "a GPU only headless");
         assert!(parse("--scale=big").is_err());
         assert!(parse("--fly").is_err());
+        assert!(parse("foot").is_err(), "the device or headless, said");
     }
 }

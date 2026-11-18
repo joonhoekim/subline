@@ -220,7 +220,7 @@ pub fn guess_scale(width_px: i32, width_mm: i32) -> f64 {
     ((ppi / 110.0) * 4.0).round().clamp(4.0, 12.0) / 4.0
 }
 
-/// A display's size in mm as it reports it; one that does not (nested, headless) is taken to be
+/// A display's size in mm as it reports it; one that does not (headless) is taken to be
 /// the Y705's panel, which the recorded traces are measured on.
 pub fn size_mm(output: &Output) -> (f64, f64) {
     let size = output.physical_properties().size;
@@ -319,7 +319,7 @@ impl Subline {
         }
     }
 
-    /// Displays a touchscreen lies on. Without libinput (nested, headless) touch comes from the
+    /// Displays a touchscreen lies on. Without libinput (headless) touch comes from the
     /// window or a trace, and lands on the main display.
     pub fn touch_displays(&self) -> Vec<usize> {
         if !self.caps.libinput {

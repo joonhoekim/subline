@@ -7,7 +7,7 @@ v1은 Rust + Smithay로 만들고, 에이전트가 사람 없이 검증할 수 �
 **기술 기반**
 
 - 언어와 라이브러리: Rust, Smithay. 참고 구현은 niri(제스처, 애니메이션, IPC)와 anvil(프로토콜 연결).
-- 백엔드: DRM/KMS + libinput(실기기), winit(개발용 중첩), headless(자동 테스트).
+- 백엔드: DRM/KMS + libinput(실기기), headless(자동 테스트). 개발용 중첩(winit)은 2026-11-18 없앴다.
 - XWayland는 컴포지터에 넣지 않고 xwayland-satellite로 분리한다.
 - 설치: `tools/session/install.sh`가 배포판을 알아보고 Debian은 짓고 깔고, NixOS는 레포의 flake를 쓰는 시스템 flake로 전환한다(2026-10-13, 배포판별 2026-10-28). [다른 기기에 설치](../install.md).
 
@@ -32,7 +32,7 @@ Smithay에 의존하지 않는 순수 로직은 별도 크레이트로 둔다. �
 - 프레임 덤프: 지정 시점의 프레임을 PNG로 출력해 레이아웃을 확인한다.
 - 프로토콜 테스트: 테스트용 Wayland 클라이언트로 동작을 검증한다(예: text-input enable → OSK 표시).
 - 상태 단언은 [IPC](ipc.md)로 읽는다.
-- 프레임 계측(2026-10-12): `subline msg perf on|off|status|reset|dump [파일]|overlay on|off`로 다시 로그인하지 않고 켠다. 켜져 있는 동안 프레임마다 부분별 build 시간(커서·OSD, 스트립, 배너, OSK, 독, 홈, 칸 표지, 오버뷰, 창, 포커스 표시, 배경), render와 queue 시간, vblank 사이 간격, 요소 수, 홈·칸 표지·배경 그림을 새로 그렸는지를 마지막 2000 프레임만큼 기록한다. status는 간격 분포(≤8.4, ≤16.7, ≤33.4ms, 그 이상. 250ms가 넘는 간격은 쉬던 시간으로 뺀다), build·render의 p50/p90/p99/최대, 합계와 최악 프레임으로 본 부분 순위, 주사 간격보다 오래 걸린 프레임 수와 그 주범을 보인다. dump는 기록을 JSON 줄로 쓴다. 오버레이는 오른쪽 위의 단색 막대 그래프(프레임마다 막대 하나, 휩쓸기)와 캐시한 숫자 하나이며, 다른 화면 내용이 바뀐 프레임에서만 바뀌어 스스로 프레임을 부르지 않는다. 꺼져 있을 때 비용은 시계 읽기 몇 번이다. 느린 build 디버그 로그의 문턱은 출력의 주사 간격이다. 기기(udev)는 모두, winit은 build·render·submit, headless는 계측 중에만 pixman으로 그려 build·render를 잰다.
+- 프레임 계측(2026-10-12): `subline msg perf on|off|status|reset|dump [파일]|overlay on|off`로 다시 로그인하지 않고 켠다. 켜져 있는 동안 프레임마다 부분별 build 시간(커서·OSD, 스트립, 배너, OSK, 독, 홈, 칸 표지, 오버뷰, 창, 포커스 표시, 배경), render와 queue 시간, vblank 사이 간격, 요소 수, 홈·칸 표지·배경 그림을 새로 그렸는지를 마지막 2000 프레임만큼 기록한다. status는 간격 분포(≤8.4, ≤16.7, ≤33.4ms, 그 이상. 250ms가 넘는 간격은 쉬던 시간으로 뺀다), build·render의 p50/p90/p99/최대, 합계와 최악 프레임으로 본 부분 순위, 주사 간격보다 오래 걸린 프레임 수와 그 주범을 보인다. dump는 기록을 JSON 줄로 쓴다. 오버레이는 오른쪽 위의 단색 막대 그래프(프레임마다 막대 하나, 휩쓸기)와 캐시한 숫자 하나이며, 다른 화면 내용이 바뀐 프레임에서만 바뀌어 스스로 프레임을 부르지 않는다. 꺼져 있을 때 비용은 시계 읽기 몇 번이다. 느린 build 디버그 로그의 문턱은 출력의 주사 간격이다. 기기(udev)는 모두, headless는 계측 중에만 pixman으로 그려 build·render를 잰다.
 
 **단계**
 

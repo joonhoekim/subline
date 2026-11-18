@@ -6,4 +6,4 @@
 
 - 조작은 지금의 `subline msg`로 한다. 비서의 가이드가 그 사용법에서 나오므로, 기계가 읽는 동작 목록(`subline msg help --json` 같은 것)을 내놓으면 따라 고쳐진다.
 - 부르기: 처음엔 비서가 띄우는 떠 있는 버튼이라 subline은 고치지 않는다. 독 칸·가장자리 제스처·전원 키(Y705에 여유 키가 없다)로 부르려면 동작 하나(`assistant`)를 더한다. 그때 `crates/tutorial/steps.toml`도.
-- 이름: 레포의 가칭 `subline-voice`는 이 워크스페이스의 TTS 크레이트(`crates/voice`) 이름과 같다. TTS를 그쪽으로 옮기거나 이름을 정할 때 함께 정리한다.
+- TTS 크레이트(`crates/voice`, `subline-tts`)는 2026-11-18 그 레포의 `crates/tts`(`sv-tts`)로 옮겼다. 데이터 만들기는 그쪽 `tools/tts`.

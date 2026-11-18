@@ -145,7 +145,7 @@ struct Slot<W> {
 
 #[derive(Debug)]
 pub struct Session<W> {
-    /// Saving and restoring at all: the device session does, tests and nested runs do not.
+    /// Saving and restoring at all: the device session does, tests do not.
     pub enabled: bool,
     /// The session is on its way out (a reboot, a power off): the apps closing would only
     /// empty the arrangement, so nothing more is saved.

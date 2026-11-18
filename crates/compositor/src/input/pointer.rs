@@ -112,7 +112,7 @@ impl Subline {
     }
 
     /// A virtual pointer's motion lands on the display it was made for, or across the displays
-    /// as arranged; any other device's on the main display (winit's window).
+    /// as arranged; any other device's on the main display.
     fn output_position<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> Option<Point<f64, Logical>>
     where
         I::Device: 'static,

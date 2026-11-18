@@ -16,7 +16,6 @@
     {
       packages = forAll (pkgs: rec {
         subline = pkgs.callPackage ./nix/package.nix { };
-        subline-tts = pkgs.callPackage ./nix/voice.nix { inherit subline; };
         default = subline;
       });
 
@@ -34,7 +33,7 @@
             rust-analyzer
             patchelf
           ];
-          # cargo run opens these at run time (nested in winit, EGL).
+          # cargo run opens these at run time (EGL).
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (
             with pkgs;
             [

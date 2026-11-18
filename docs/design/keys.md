@@ -15,7 +15,7 @@
 - 바인딩 목록은 IPC로 읽을 수 있게 해서 치트시트를 만들 수 있게 한다([셸 인터페이스](ipc.md)).
 - 설정에서는 `[keys.bind]`의 `"Mod+Shift+J" = "move-column-left"`가 기본 단축키 위에 덧씌워진다. 동작은 액션 이름, `spawn:<명령>`, `workspace:<n>`(지금 격자의 칸 n), `grid:<n>`(격자 n), `send-to-grid:<n>`(창을 격자 n으로)이고 `"none"`은 기본 단축키를 푼다. 글자 키는 대소문자를 가리지 않고 Shift는 따로 적는다. Mod 없는 조합(`"F11"`)도 묶을 수 있고, 그 키는 앱에 가지 않는다(2026-10-13).
 - 터미널은 `terminal` 동작이다(Mod+Return, 2026-10-13) \[잠정\]: 설정의 `launch.terminal`(설정 앱 앱 페이지의 "터미널", PATH의 프로그램이나 그 경로, 2026-10-18 사람: "이 기본 터미널 설정을 subline 설정에서도 변경할 수 있으면 좋겠어."), 비어 있으면 `$TERMINAL`, 없으면 `xdg-terminal-exec`, 없으면 PATH에 있는 알려진 터미널의 첫째(subline-terminal, `x-terminal-emulator`(Debian의 대안 선택), foot, kitty, alacritty, ghostty, wezterm, ptyxis, gnome-terminal, kgx, konsole, xfce4-terminal, xterm). 홈에서 여는 터미널 앱(`Terminal=true`), 홈의 "터미널에서 실행"과 내 명령도 같은 터미널로 연다. 명령을 넘기는 꼴은 알려진 터미널마다 다르고(subline-terminal은 `run --`, wezterm은 `start --` 등), 모르는 것은 `-e`다. subline-terminal을 그냥 열 때 새 세션일지 세션 고르기일지는 subline-terminal의 설정이 정한다(사람이 2026-10-18 Mod+Enter는 "새 세션"을 골랐고, 그것을 설정할 수 있기를 바랐다). 전에는 Debian 전용 `x-terminal-emulator`를 박아 두었다.
-- `Mod`는 `keys.mod`(기본 Super)다. winit 중첩에서는 바깥 데스크톱이 Super를 가져가므로 Alt가 Mod를 대신한다(`[keys.bind]`로 묶은 Super+Alt 조합은 Alt 하나가 된다). 목록은 `subline msg bindings`로 읽는다.
+- `Mod`는 `keys.mod`(기본 Super)다. `keys.mod = "alt"`면 Alt가 Mod를 대신한다(`[keys.bind]`로 묶은 Super+Alt 조합은 Alt 하나가 된다). 목록은 `subline msg bindings`로 읽는다.
 
 | 액션 | 제스처 | 단축키 \[잠정\] |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ OSD는 키보드 디스플레이 위쪽 가운데에 1.5초 뜨고 마지막 0.3
 - 누르고 있던 modifier(Alt, 또는 그 동작을 묶은 조합의 Super·Ctrl)를 떼면 고른 창으로 간다: 그 창의 격자를 그 디스플레이에 보이고, 칸으로 가고, 리본으로 돌아온다(독의 창 고르기와 같은 길). Enter도 고른다. Esc는 닫기만 한다. 그 밖의 키는 줄이 떠 있는 동안 앱에 가지 않는다.
 - modifier 없이 묶었거나 IPC로 부르면 줄 없이 곧바로 바로 앞의 창으로 간다.
 - 목록은 모든 격자와 디스플레이의 창이다. 한 번도 키보드를 갖지 않은 창은 격자 차례로 뒤에 붙는다. 줄은 키보드 디스플레이에 그리고, 넘치면 고른 창이 보이게 밀린다.
-- `Mod`가 Alt일 때(`keys.mod = "alt"`, winit 중첩)는 Alt+Tab이 곧 Mod+Tab(한눈에 보기 토글)이다. 중첩에서는 바깥 데스크톱이 Alt+Tab을 먼저 가져간다. 그때는 `[keys.bind]`로 다른 키에 묶는다.
+- `Mod`가 Alt일 때(`keys.mod = "alt"`)는 Alt+Tab이 곧 Mod+Tab(한눈에 보기 토글)이다.
 - 손가락과 포인터로 줄을 고르는 것은 아직 없다(터치에는 오버뷰가 있다).
 
 **단축키 막기** \[잠정\] (2026-10-14)

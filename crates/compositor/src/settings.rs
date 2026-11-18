@@ -163,9 +163,7 @@ impl Subline {
         config.edges = s.flag("shell.edges");
         self.touchpad.pad.config.distance = s.number("touchpad.gesture_distance");
         self.rotation.animate = self.caps.turn && s.choice("display.rotation_animation") == "turn";
-        if !self.caps.nested {
-            self.keys.mod_key = if s.choice("keys.mod") == "alt" { crate::action::ModKey::Alt } else { crate::action::ModKey::Super };
-        }
+        self.keys.mod_key = if s.choice("keys.mod") == "alt" { crate::action::ModKey::Alt } else { crate::action::ModKey::Super };
         let (bindings, warnings) = crate::action::bindings(&s.bindings);
         for warning in &warnings {
             tracing::warn!("settings: {warning}");
@@ -175,7 +173,7 @@ impl Subline {
             self.input_device_configure(device);
         }
         self.edge_continue_configure();
-        // On the device; nested the host's scale holds, headless the command line's.
+        // On the device; headless the command line's scale holds.
         if self.caps.drm {
             let panel = self.outputs.heads.iter().find(|h| h.builtin).map(|h| ((h.preferred_mode().size.w, h.preferred_mode().size.h), h.size_mm));
             let scale = panel.and_then(|(px, mm)| self.builtin_scale(px, mm)).unwrap_or(self.settings.number("display.scale"));

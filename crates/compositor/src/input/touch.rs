@@ -11,8 +11,6 @@ use crate::state::Subline;
 
 #[derive(Default)]
 pub struct Touches {
-    /// Lifted in the nested window, whose pointer-leave smithay turns into a cancel.
-    winit_lifted: Vec<u32>,
     /// The window focused before the fingers now down landed, for a gesture taking them over.
     focus_was: Option<Option<smithay::desktop::Window>>,
 }
@@ -20,7 +18,7 @@ pub struct Touches {
 impl Subline {
     pub(super) fn touch_down<I: InputBackend>(&mut self, event: I::TouchDownEvent) {
         let (x, y) = self.normalized(&event);
-        self.on_backend_touch(event.time().micros(), TouchEvent::Down { slot: slot_id(event.slot()), x, y });
+        self.on_touch(event.time().micros(), TouchEvent::Down { slot: slot_id(event.slot()), x, y });
         if let Some(at) = self.denormalized(x, y) {
             self.shader_press(at);
         }
@@ -28,33 +26,15 @@ impl Subline {
 
     pub(super) fn touch_motion<I: InputBackend>(&mut self, event: I::TouchMotionEvent) {
         let (x, y) = self.normalized(&event);
-        self.on_backend_touch(event.time().micros(), TouchEvent::Motion { slot: slot_id(event.slot()), x, y });
+        self.on_touch(event.time().micros(), TouchEvent::Motion { slot: slot_id(event.slot()), x, y });
     }
 
     pub(super) fn touch_up<I: InputBackend>(&mut self, event: I::TouchUpEvent) {
-        let slot = slot_id(event.slot());
-        if self.caps.nested {
-            self.touches.winit_lifted.push(slot);
-        }
-        self.on_backend_touch(event.time().micros(), TouchEvent::Up { slot });
+        self.on_touch(event.time().micros(), TouchEvent::Up { slot: slot_id(event.slot()) });
     }
 
     pub(super) fn touch_cancel<I: InputBackend>(&mut self, event: I::TouchCancelEvent) {
-        // winit follows every lift with a pointer-leave, which smithay turns into a cancel.
-        let slot = slot_id(event.slot());
-        if let Some(i) = self.touches.winit_lifted.iter().position(|&s| s == slot) {
-            self.touches.winit_lifted.swap_remove(i);
-        } else {
-            self.touches.winit_lifted.clear();
-            self.on_touch(event.time().micros(), TouchEvent::Cancel);
-        }
-    }
-
-    fn on_backend_touch(&mut self, t_us: u64, event: TouchEvent) {
-        self.on_touch(t_us, event);
-        if self.caps.nested {
-            self.on_touch(t_us, TouchEvent::Frame);
-        }
+        self.on_touch(event.time().micros(), TouchEvent::Cancel);
     }
 
     pub fn forward_touch(&mut self, t_us: u64, event: TouchEvent) {
@@ -120,11 +100,7 @@ impl Subline {
     }
 
     fn normalized<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> (f64, f64) {
-        let mode = self.main_output().and_then(|o| o.current_mode());
-        match mode {
-            Some(mode) if self.caps.nested => (event.x() / mode.size.w as f64, event.y() / mode.size.h as f64),
-            _ => (event.x_transformed(1), event.y_transformed(1)),
-        }
+        (event.x_transformed(1), event.y_transformed(1))
     }
 
     /// A point of the display at hand, which a touch focused as it went down.

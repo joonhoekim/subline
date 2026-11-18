@@ -322,7 +322,7 @@ user = "baldur"
 
 이것을 켜 두면 에이전트는 바이너리를 바꾼 뒤 사용자 세션을 끝내고(`loginctl terminate-session <id>`) greetd를 다시 시작해(`sudo systemctl restart greetd`, 세션을 먼저 끝내는 까닭은 AGENTS.md) 새 세션에 바로 들어간다. 부팅할 때도 로그인 화면 없이 세션이 뜬다. 그 대가로 기기를 켠 사람은 누구나 주인의 세션을 얻는다. 자체 잠금 화면이 생기기 전에는 잠금도 없다(\[미결\] 자체 잠금 화면). 켤지는 주인이 정한다. 이 레포의 `tools/session/greetd.toml`과 기기의 `/etc/greetd/config.toml`은 바꾸지 않았다.
 
-다른 길은 쓰지 않는다: greetd의 소켓으로 로그인하려면 비밀번호를 알아야 하고, `tools/drm.sh`(seatd)는 로그인 세션이 아니라 설치한 세션 그대로가 아니다.
+다른 길은 쓰지 않는다: greetd의 소켓으로 로그인하려면 비밀번호를 알아야 한다.
 
 ## GPU headless와 성능 기준선
 

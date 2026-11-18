@@ -16,7 +16,6 @@ graph LR
   osk["subline-osk-layout<br/>OSK 배열·히트<br/>Arrangement: xkb keymap 따르기·모양 Shape<br/>shape: 모양 파일 읽기, layouts/: 내장 배열 TOML"]
   hangul["subline-hangul<br/>두벌식 오토마타"]
   sysinfo["subline-sysinfo<br/>/proc·sysfs 읽기: CPU·메모리·디스크·네트워크<br/>블루투스·rfkill·온도·배터리·밝기·GPU"]
-  voice["subline-voice<br/>TTS, 따로 진행 중"]
   check["subline-check<br/>uinput 주입·잠금 클라이언트<br/>실기기 검사"]
   i18n["subline-i18n<br/>언어 고르기·Fluent 카탈로그·tr!"]
   layoutc["subline-layout<br/>배치 모델 Layout&lt;W&gt;: 격자의 칸과 bsp 타일<br/>세션 저장 형식·복원 규칙"]
@@ -58,9 +57,8 @@ graph TB
     restart["restart.rs<br/>제자리 다시 시작: 같은 PID로 exec<br/>도우미 프로세스"]
   end
   subgraph be["백엔드와 기기"]
-    backend["backend.rs<br/>enum Backend: Udev·Winit·Headless<br/>BackendCaps·make_output"]
+    backend["backend.rs<br/>enum Backend: Udev·Headless<br/>BackendCaps·make_output"]
     udev["udev/<br/>mod: 자리(카드·시트)·세션·libinput·이벤트<br/>connectors: 훑기·핫플러그·EDID<br/>render: 출력마다 그리기·pageflip"]
-    winit["winit.rs<br/>다른 데스크톱 안의 창"]
     headless["headless.rs<br/>pixman 또는 --gpu: 렌더 노드의 GLES<br/>흉내 vblank"]
     device["rotation.rs 자동 회전<br/>power.rs 전원 정책의 사건 모으기·효과 하기<br/>brightness.rs 자동 밝기<br/>feedback.rs Cue → 진동·소리·이벤트<br/>haptics.rs 모터"]
   end
@@ -120,8 +118,8 @@ graph TB
     portal["portal/<br/>mod: 스레드·채널·Request·Session<br/>wallpaper·settings·inhibit·shortcuts"]
   end
   main --> backend
-  backend --> udev & winit & headless
-  udev & winit & headless --> input
+  backend --> udev & headless
+  udev & headless --> input
   input --> gesture --> shell
   input --> action --> shell
   input --> kfocus
@@ -136,12 +134,12 @@ graph TB
   state --> pip
   protocols --> pip
   outputs --> displays
-  udev & headless & winit --> outputs
+  udev & headless --> outputs
   frame --> backend
   frame --> stages
   udev --> color
   stages --> color
-  udev & headless & winit --> render --> surfaces
+  udev & headless --> render --> surfaces
   surfaces --> screens1 & panel & screens2 & modal & layers
   panel --> notify & cc
   screens1 & panel & notify & cc & screens2 & modal -.-> kit & theme & paint
@@ -313,16 +311,16 @@ sequenceDiagram
   F->>B: 단계: 회전 캡처, 스크린샷, 클라이언트 캡처
   F->>B: render 출력 → Skipped, Empty, Submitted
   F->>F: frame_rendered: 계측, 글자 캐시, 콜백, presentation 모으기
-  B->>F: frame_shown: vblank, headless는 주사 한 번 뒤, winit은 내보낸 뒤
+  B->>F: frame_shown: vblank, headless는 주사 한 번 뒤
   F->>F: presentation 보내기, 다시 Queued
 ```
 
 - 언제 그릴지는 `frame.rs`가 출력마다 정하고 백엔드(`Backend::render`)는 그리기만 한다. 출력마다 상태(`Redraw`)는 `Idle`, `Queued`, `WaitingForVblank`(그 사이 요청은 표시만), `WaitingForEstimatedVblank`(내보낼 것이 없던 프레임. 콜백은 주사 한 번 뒤 타이머로)다. 지금 출력을 아는 곳은 창의 커밋뿐이다(그 창이 놓인 디스플레이, `display_showing`). vblank가 오면 바뀐 것이 없어도 한 번 더 그려 본다.
-- 한 프레임은 `frame_begin`(시계 `self.frame`·`tick_motion`은 루프 한 바퀴에 한 번) → 단계(회전 캡처 `turn.rs`는 내장 패널, 셸의 사진(`screenshot.rs`의 `Shot`: 디스플레이, 모든 디스플레이, 창, 영역)은 그것이 보이는 출력, 같은 `ReadBack`으로 그려 위 줄부터의 RGBA로 읽는다, 클라이언트의 화면 복사 `capture.rs`는 그 출력과 어느 창이든. 백엔드가 제 렌더러로 한다. 복사는 클라이언트의 dmabuf에 바로 그리고 펜스를 기다리거나, shm이면 텍스처에 그려 읽어 넣는다(`ReadBack`). dmabuf를 받는 형식은 `gpu::dmabuf_global`이 렌더러를 만들 때 `Captures.dma`에 둔다) → `Backend::render`(GLES로 그리는 udev와 headless `--gpu`는 `gpu.rs`의 `GpuStages::frame` 하나로 셸 요소에 회전 애니메이션과 화면 셰이더를 입힌다. winit은 셰이더만) → `frame_rendered`(디버그 로그와 `perf`, 글자 캐시의 프레임 끝, 프레임 콜백, presentation 피드백 모으기) 차례다.
-- 프레임 콜백은 그 디스플레이의 보기 자리에 놓인 창과 팝업, 그 디스플레이의 layer 표면과 잠금 표면에만 가고, 어느 디스플레이에도 없는 창은 995 ms마다다. presentation 피드백은 udev가 vblank의 커널 시각과 순번, headless는 주사 한 번 뒤 타이머, winit은 내보낸 바로 뒤의 시각이다. 세션이 다른 VT에 있거나 화면이 꺼진 동안(`Backend::live`)은 셸 시계도 서고 그리지 않는다.
+- 한 프레임은 `frame_begin`(시계 `self.frame`·`tick_motion`은 루프 한 바퀴에 한 번) → 단계(회전 캡처 `turn.rs`는 내장 패널, 셸의 사진(`screenshot.rs`의 `Shot`: 디스플레이, 모든 디스플레이, 창, 영역)은 그것이 보이는 출력, 같은 `ReadBack`으로 그려 위 줄부터의 RGBA로 읽는다, 클라이언트의 화면 복사 `capture.rs`는 그 출력과 어느 창이든. 백엔드가 제 렌더러로 한다. 복사는 클라이언트의 dmabuf에 바로 그리고 펜스를 기다리거나, shm이면 텍스처에 그려 읽어 넣는다(`ReadBack`). dmabuf를 받는 형식은 `gpu::dmabuf_global`이 렌더러를 만들 때 `Captures.dma`에 둔다) → `Backend::render`(GLES로 그리는 udev와 headless `--gpu`는 `gpu.rs`의 `GpuStages::frame` 하나로 셸 요소에 회전 애니메이션과 화면 셰이더를 입힌다) → `frame_rendered`(디버그 로그와 `perf`, 글자 캐시의 프레임 끝, 프레임 콜백, presentation 피드백 모으기) 차례다.
+- 프레임 콜백은 그 디스플레이의 보기 자리에 놓인 창과 팝업, 그 디스플레이의 layer 표면과 잠금 표면에만 가고, 어느 디스플레이에도 없는 창은 995 ms마다다. presentation 피드백은 udev가 vblank의 커널 시각과 순번, headless는 주사 한 번 뒤 타이머다. 세션이 다른 VT에 있거나 화면이 꺼진 동안(`Backend::live`)은 셸 시계도 서고 그리지 않는다.
 - udev의 `render`는 그리기 전에 그 디스플레이의 CRTC 색 속성을 맞춘다(`color::drm`, 막는 속성 커밋이라 바뀔 때만). 그다음 셸 요소, 회전, 화면 셰이더(사용자 셰이더들 뒤에 색 단계, 또는 색 단계만) 차례다. 셰이더 목록(`Subline.shader`의 `stages`, 이름과 손잡이 값은 `subline_config::shaders`가 읽고 소스에 넣는다)은 오프스크린 프레임에서 시작해 마지막을 뺀 셰이더마다 디스플레이 크기의 텍스처(`Frame.between`, 오프스크린 프레임처럼 뒤집힌 채)에 차례로 그리고, 마지막 셰이더가 `ShaderElement`로 화면에 그린다. 컴파일하지 못한 셰이더는 백엔드가 `Stage.failed`로 돌려주고 `shader_compiled`가 IPC `Shaders`에 싣는다. 화면 셰이더가 픽셀마다 제 자리만 읽으면(`texture2D(tex, v_texcoord)`뿐, 미분 없음, 시간을 쓰지 않음) 아래 프레임의 damage를 그대로 넘기고(`shader.rs`의 `Prepared.local`, 커밋 4개의 내력), 아니면 프레임 전체를 다시 그린다.
 - udev 백엔드의 자리(`udev::Place`)는 세션의 시트와 그 시트의 첫 GPU(렌더 노드가 있는 카드가 먼저라 vkms는 뽑히지 않는다)이고, `--drm-device`·`--seat`가 바꾼다. Smithay의 udev 감시는 시작한 뒤 생긴 카드를 시트로 거르지 않으므로 핫플러그는 제 카드의 것만 따른다. 진동 모터도 제 시트의 것만 연다.
-- 백엔드가 무엇인지와 할 수 있는 것은 시작할 때 한 번 `Subline.caps`(`BackendCaps`: `simulated`·`nested`·`drm`·`libinput`·`cursor`·`turn`·`shader`·`dmabuf`·`haptics`)에 둔다. 켜기·끄기·모드(`enable`·`disable`·`set_mode`)가 안 되는 백엔드는 같은 길에서 오류로 답한다. 출력 만들기는 `make_output(head, target)` 하나다.
+- 백엔드가 무엇인지와 할 수 있는 것은 시작할 때 한 번 `Subline.caps`(`BackendCaps`: `simulated`·`drm`·`libinput`·`turn`·`shader`·`dmabuf`·`haptics`)에 둔다. 켜기·끄기·모드(`enable`·`disable`·`set_mode`)가 안 되는 백엔드는 같은 길에서 오류로 답한다. 출력 만들기는 `make_output(head, target)` 하나다.
 
 ### 설정, 디스플레이, IPC, 시스템 값
 

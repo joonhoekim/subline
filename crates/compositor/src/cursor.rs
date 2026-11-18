@@ -1,4 +1,4 @@
-//! The pointer's cursor, drawn by subline on the device (nested, the host draws it). It shows
+//! The pointer's cursor, drawn by subline. It shows
 //! while a mouse or touchpad is in use and hides at the next touch.
 
 use smithay::{
@@ -54,7 +54,7 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        if !self.caps.cursor || !self.cursor.visible {
+        if !self.cursor.visible {
             return Vec::new();
         }
         let Some(pointer) = self.seat.get_pointer() else { return Vec::new() };

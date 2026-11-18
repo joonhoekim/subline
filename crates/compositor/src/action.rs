@@ -1,5 +1,5 @@
 //! Shell actions and key bindings: the built-in keymap with `[keys.bind]` laid over it.
-//! `Mod` is Super, or Alt when nested in a desktop that keeps Super.
+//! `Mod` is Super, or Alt where `keys.mod` says so.
 
 use smithay::input::keyboard::{Keysym, ModifiersState, xkb};
 
@@ -186,7 +186,7 @@ pub fn lookup<'a>(bindings: &'a [Binding], mod_key: ModKey, mods: &ModifiersStat
 fn pressed_is(want: Mods, key: Keysym, mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> bool {
     let (main, alt) = match mod_key {
         ModKey::Super => (mods.logo, mods.alt),
-        // Nested, Alt stands in for Super; Super+Alt becomes plain Alt.
+        // Alt stands in for Super; Super+Alt becomes plain Alt.
         ModKey::Alt => (mods.alt, false),
     };
     let pressed = Mods { main, shift: mods.shift, ctrl: mods.ctrl, alt };
@@ -413,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn built_in_keys_and_nested_alt() {
+    fn built_in_keys_and_alt_for_mod() {
         let (b, warnings) = bindings(&[]);
         assert!(warnings.is_empty(), "{warnings:?}");
         let s = ModKey::Super;
@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::F11), None);
         assert_eq!(find(&b, s, mods(false, false, false), Keysym::q), None, "letters go to the app");
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)));
-        assert_eq!(find(&b, a, mods(false, true, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)), "nested: Alt+Esc");
+        assert_eq!(find(&b, a, mods(false, true, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)), "Mod is Alt: Alt+Esc");
         assert_eq!(find(&b, s, mods(false, false, false), Keysym::Escape), None, "Esc alone is the app's");
     }
 

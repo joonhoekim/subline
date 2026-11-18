@@ -6,9 +6,9 @@ nix := if path_exists("/etc/NIXOS") == "true" { if env("IN_NIX_SHELL", "") == ""
 default:
     @just --list
 
-# Every crate's tests but voice's (tablet only); or one test file of the compositor.
+# Every crate's tests; or one test file of the compositor.
 test name="":
-    {{ nix }} cargo test {{ if name == "" { "--workspace --exclude subline-voice" } else { "-p subline --test " + name } }}
+    {{ nix }} cargo test {{ if name == "" { "--workspace" } else { "-p subline --test " + name } }}
 
 build:
     {{ nix }} cargo build -p subline -p subline-settings

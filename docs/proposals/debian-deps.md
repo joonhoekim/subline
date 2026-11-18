@@ -90,7 +90,7 @@ Description: runtime dependencies of the subline session
 - `xwayland-satellite`: Debian 13에 없어 소스에서 지어 `/usr/local/bin`에 둔다. 위 목록에는
   그것이 띄우는 `xwayland`만 넣는다.
 - 검사 도구(`crates/check`)의 `grim`, `wl-clipboard`, `swayidle`, `mpv`: 세션이 아니라 개발용.
-- 음성(`crates/voice`, `subline-tts`): 태블릿 전용이고 세션이 기대지 않는다. NPU판은 QNN SDK, CPU판은 ONNX Runtime이 필요하다([tools/voice](../../tools/voice/README.md)).
+- 음성(`subline-tts`): 세션이 기대지 않고 `subline-voice` 레포에 있다(2026-11-18).
 
 ## 태블릿만의 함정: iio-sensor-proxy
 

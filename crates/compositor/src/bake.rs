@@ -86,8 +86,7 @@ impl<T: Texture + Clone + Send + 'static, K: PartialEq> Baked<T, K> {
     }
 }
 
-/// A texture for each kind of renderer: the device's and the nested one's, and the headless
-/// screenshots'.
+/// A texture for each kind of renderer: the device's, and the headless screenshots'.
 pub struct Textures<K> {
     gles: Option<Baked<GlesTexture, K>>,
     pixman: Option<Baked<PixmanTexture, K>>,

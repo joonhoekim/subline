@@ -1,6 +1,6 @@
-//! What drives the displays: the device (DRM and libinput), a window nested in another desktop,
-//! or nothing at all for tests. The backend only carries out what common code decides: turning
-//! displays on and off, drawing a display's frame, and the frame's stages that need its renderer.
+//! What drives the displays: the device (DRM and libinput), or nothing at all for tests. The
+//! backend only carries out what common code decides: turning displays on and off, drawing a
+//! display's frame, and the frame's stages that need its renderer.
 
 use std::{path::Path, time::Duration};
 
@@ -15,12 +15,10 @@ use crate::{
     rotation::Rotation,
     state::Subline,
     udev::Udev,
-    winit::Winit,
 };
 
 pub enum Backend {
     Udev(Box<Udev>),
-    Winit(Box<Winit>),
     Headless(Headless),
 }
 
@@ -29,15 +27,10 @@ pub enum Backend {
 pub struct BackendCaps {
     /// Displays are simulated: tests may plug and unplug them.
     pub simulated: bool,
-    /// In a window of another desktop, which keeps Super combinations and draws the cursor; its
-    /// touch comes without frames and in window pixels.
-    pub nested: bool,
     /// Drives the displays itself (KMS): the built-in panel's scale is subline's to choose.
     pub drm: bool,
     /// Input comes from libinput, which says which touchscreens there are.
     pub libinput: bool,
-    /// Draws the pointer's cursor.
-    pub cursor: bool,
     /// Can animate a rotation (a GLES shader over a capture).
     pub turn: bool,
     /// Draws with GLES: a screen shader can run.
@@ -110,10 +103,9 @@ impl Backend {
 
     pub fn caps(&self) -> BackendCaps {
         match self {
-            Self::Udev(_) => BackendCaps { drm: true, libinput: true, cursor: true, turn: true, shader: true, dmabuf: true, haptics: true, ..Default::default() },
-            Self::Winit(_) => BackendCaps { nested: true, shader: true, haptics: true, ..Default::default() },
-            Self::Headless(Headless::Gpu(_)) => BackendCaps { simulated: true, cursor: true, turn: true, shader: true, dmabuf: true, ..Default::default() },
-            Self::Headless(_) => BackendCaps { simulated: true, cursor: true, ..Default::default() },
+            Self::Udev(_) => BackendCaps { drm: true, libinput: true, turn: true, shader: true, dmabuf: true, haptics: true, ..Default::default() },
+            Self::Headless(Headless::Gpu(_)) => BackendCaps { simulated: true, turn: true, shader: true, dmabuf: true, ..Default::default() },
+            Self::Headless(_) => BackendCaps { simulated: true, ..Default::default() },
         }
     }
 
@@ -121,7 +113,6 @@ impl Backend {
     pub fn enable(&mut self, head: &Head, target: &Target) -> Result<Output, String> {
         match self {
             Self::Udev(udev) => udev.enable(head, target),
-            Self::Winit(winit) => winit.enable(head, target),
             Self::Headless(_) => Ok(make_output(head, target)),
         }
     }
@@ -141,7 +132,6 @@ impl Backend {
                 udev.disable(name);
                 Ok(())
             }
-            Self::Winit(_) => Err("cannot be turned off here".into()),
             Self::Headless(headless) => {
                 headless.forget(name);
                 Ok(())
@@ -167,7 +157,6 @@ impl Backend {
     pub fn set_mode(&mut self, output: &Output, mode: Mode) -> Result<(), String> {
         match self {
             Self::Udev(udev) => udev.set_mode(output, mode),
-            Self::Winit(_) => Err("modes cannot be changed here".into()),
             Self::Headless(_) => {
                 output.change_current_state(Some(mode), None, None, None);
                 Ok(())
@@ -188,7 +177,6 @@ impl Backend {
     pub fn render(&mut self, sub: &mut Subline, output: &Output) -> Rendered {
         match self {
             Self::Udev(udev) => udev.render(sub, output),
-            Self::Winit(winit) => winit.render(sub, output),
             Self::Headless(headless) => headless.render(sub, output),
         }
     }
@@ -198,7 +186,6 @@ impl Backend {
         match self {
             Self::Udev(udev) => udev.capture_turn(sub, output, to),
             Self::Headless(headless) => headless.capture_turn(sub, output, to),
-            Self::Winit(_) => {}
         }
     }
 
@@ -207,7 +194,6 @@ impl Backend {
     pub fn shot(&mut self, sub: &mut Subline, shot: &crate::screenshot::Shot) -> Result<(Vec<u8>, (u32, u32)), String> {
         match self {
             Self::Udev(udev) => sub.shot_with(udev.renderer(), shot),
-            Self::Winit(winit) => sub.shot_with(winit.renderer(), shot),
             Self::Headless(headless) => match headless.renderer() {
                 Some(renderer) => sub.shot_with(renderer, shot),
                 None => sub.shot_cpu(shot),
@@ -221,7 +207,6 @@ impl Backend {
         let staged = match self {
             Self::Udev(udev) => Some(udev.staged()),
             Self::Headless(headless) => headless.staged(),
-            Self::Winit(_) => None,
         };
         match staged {
             Some((renderer, stages)) => sub.shot_staged(renderer, stages, shot),
@@ -241,7 +226,6 @@ impl Backend {
     pub fn chooser_thumb(&mut self, sub: &mut Subline, output: &Output) {
         match self {
             Self::Udev(udev) => sub.chooser_thumb_with(udev.renderer(), output),
-            Self::Winit(winit) => sub.chooser_thumb_with(winit.renderer(), output),
             Self::Headless(headless) => match headless.renderer() {
                 Some(renderer) => sub.chooser_thumb_with(renderer, output),
                 None => match smithay::backend::renderer::pixman::PixmanRenderer::new() {
@@ -256,7 +240,6 @@ impl Backend {
     pub fn capture(&mut self, sub: &mut Subline, output: &Output, captures: Vec<crate::capture::Capture>) {
         match self {
             Self::Udev(udev) => sub.capture_with(udev.renderer(), output, captures),
-            Self::Winit(winit) => sub.capture_with(winit.renderer(), output, captures),
             Self::Headless(headless) => match headless.renderer() {
                 Some(renderer) => sub.capture_with(renderer, output, captures),
                 None => match smithay::backend::renderer::pixman::PixmanRenderer::new() {
@@ -271,7 +254,6 @@ impl Backend {
         match self {
             Self::Udev(udev) => udev.import_dmabuf(dmabuf),
             Self::Headless(headless) => headless.import_dmabuf(dmabuf),
-            Self::Winit(winit) => winit.import_dmabuf(dmabuf),
         }
     }
 }

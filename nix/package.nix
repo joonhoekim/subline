@@ -54,16 +54,14 @@ rustPlatform.buildRustPackage {
     outputHashes."smithay-0.7.0" = "sha256-YQ+pTrTzNXNlW7dxDp+Ex7Q2DlPAfVTK+pikB5WR2WU=";
   };
 
-  # Not the voice crate: that is subline-tts (nix/voice.nix).
   cargoBuildFlags = [ "-p" "subline" "-p" "subline-settings" ];
   # Every crate's but the compositor's (its tests start compositors and D-Bus daemons), the
-  # settings app's (GTK), the device checker's and the voice crate's.
+  # settings app's (GTK) and the device checker's.
   cargoTestFlags = [
     "--workspace"
     "--exclude" "subline"
     "--exclude" "subline-settings"
     "--exclude" "subline-check"
-    "--exclude" "subline-voice"
   ];
 
   nativeBuildInputs = [
@@ -101,8 +99,7 @@ rustPlatform.buildRustPackage {
     install -Dm644 tools/session/71-subline-touchpad.rules -t $out/lib/udev/rules.d
   '';
 
-  # EGL, the Wayland client library (nested in winit), xkbcommon, libpam (the lock screen) and
-  # libpulse-simple (key sounds) are opened at run time.
+  # EGL, xkbcommon, libpam (the lock screen) and libpulse-simple (key sounds) are opened at run time.
   postFixup = ''
     patchelf --add-rpath ${lib.makeLibraryPath [ libGL wayland libxkbcommon linux-pam libpulseaudio ]} $out/bin/subline
     wrapGApp $out/bin/subline-settings
