@@ -73,6 +73,9 @@ pub fn dir_of(axis: Axis, towards: isize) -> Dir {
     }
 }
 
+/// How far past the dock threshold a pull from the bottom edge shows home whole.
+const HOME_REVEAL_MM: f64 = 25.0;
+
 fn axis_of(dir: Dir) -> (Axis, isize) {
     match dir.delta() {
         (dx, 0) => (Axis::Horizontal, dx),
@@ -558,15 +561,21 @@ impl Subline {
         (self.extent(axis), self.layout().has_cell(dir_of(axis, towards)))
     }
 
-    /// From the dock threshold the window shrinks toward its ribbon place, reaching the overview's
-    /// zoom 10 mm short of the home threshold; from there the ribbon fades out over 20 mm.
+    /// Past the dock threshold, where it goes home, the window shrinks and fades as home's camera
+    /// has it, all the way `HOME_REVEAL_MM` further on. With the overview stage the window shrinks
+    /// toward its ribbon place from the dock threshold, reaching the overview's zoom 10 mm short of
+    /// the home threshold; from there the ribbon fades out over 20 mm.
     fn bottom_drag_camera(&self, progress: f64) -> (f64, f64) {
         let config = &self.recognizer.config;
         let mm = progress * config.screen_mm.1;
-        let settled = config.home_mm - 10.0;
-        let shrink = ((mm - config.dock_threshold_mm) / (settled - config.dock_threshold_mm)).clamp(0.0, 1.0);
-        let fade = ((mm - settled) / 20.0).clamp(0.0, 1.0);
-        (1.0 - shrink * (1.0 - self.overview_rest()), 1.0 - fade)
+        if config.bottom_overview {
+            let settled = config.home_mm - 10.0;
+            let shrink = ((mm - config.dock_threshold_mm) / (settled - config.dock_threshold_mm)).clamp(0.0, 1.0);
+            let fade = ((mm - settled) / 20.0).clamp(0.0, 1.0);
+            return (1.0 - shrink * (1.0 - self.overview_rest()), 1.0 - fade);
+        }
+        let home = ((mm - config.dock_threshold_mm) / HOME_REVEAL_MM).clamp(0.0, 1.0);
+        (1.0 - home * (1.0 - self.overview_zoom()), 1.0 - home)
     }
 
     pub fn extent(&self, axis: Axis) -> f64 {

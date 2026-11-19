@@ -172,14 +172,14 @@ fn key_bindings() {
 #[test]
 fn edits_keep_the_rest_of_the_file() {
     let text = "# mine\nversion = 1\n\n[gesture]\n# feels right\nedge_mm = 5\n\n[keys.bind]\n\"Mod+E\" = \"none\"\n";
-    let out = edit(text, "gesture.home_mm", Some(Value::Number(60.0))).unwrap();
-    assert!(out.contains("# mine") && out.contains("# feels right") && out.contains("home_mm = 60"), "{out}");
+    let out = edit(text, "gesture.commit_mm", Some(Value::Number(60.0))).unwrap();
+    assert!(out.contains("# mine") && out.contains("# feels right") && out.contains("commit_mm = 60"), "{out}");
     let (s, warnings) = Settings::parse(&out);
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(s.number("gesture.home_mm"), 60.0);
+    assert_eq!(s.number("gesture.commit_mm"), 60.0);
     assert_eq!(s.bindings.len(), 1);
-    let out = edit(&out, "gesture.home_mm", Some(Value::Number(50.0))).unwrap();
-    assert!(!out.contains("home_mm"), "the default is taken out: {out}");
+    let out = edit(&out, "gesture.commit_mm", Some(Value::Number(20.0))).unwrap();
+    assert!(!out.contains("commit_mm"), "the default is taken out: {out}");
     let out = edit("", "haptics.keys", Some(Value::Bool(false))).unwrap();
     assert_eq!(out, "version = 1\n\n[haptics]\nkeys = false\n");
     let out = edit(&out, "haptics.keys", None).unwrap();
@@ -193,7 +193,7 @@ fn edits_keep_the_rest_of_the_file() {
 #[test]
 fn edits_keep_inline_tables() {
     let text = "version = 1\ngesture = { edge_mm = 5 }\nworkspaces = { names = [\"메일\"] }\ndock = { pinned = [\"foot\"] }\nbackground = { image = \"/a.png\" }\nkeys = { bind = { \"Mod+E\" = \"none\" } }\n";
-    let out = edit(text, "gesture.home_mm", Some(Value::Number(60.0))).unwrap();
+    let out = edit(text, "gesture.commit_mm", Some(Value::Number(60.0))).unwrap();
     let out = edit_grid_size(&out, 1, Some((3, 5))).unwrap();
     let out = edit_cell_names(&out, 1, &["음악".into()]).unwrap();
     let out = edit_dock_pinned(&out, &["foot".into(), "org.gnome.Calculator".into()]).unwrap();
@@ -201,14 +201,14 @@ fn edits_keep_inline_tables() {
     let out = edit_binding(&out, "Mod+Return", Some("spawn:foot")).unwrap();
     let (s, warnings) = Settings::parse(&out);
     assert!(warnings.is_empty(), "{warnings:?}\n{out}");
-    assert_eq!((s.number("gesture.edge_mm"), s.number("gesture.home_mm")), (5.0, 60.0), "{out}");
+    assert_eq!((s.number("gesture.edge_mm"), s.number("gesture.commit_mm")), (5.0, 60.0), "{out}");
     assert_eq!(s.cell_names(0), ["메일"], "{out}");
     assert_eq!(s.cell_names(1), ["음악"]);
     assert_eq!(s.grid_sizes.get(&2), Some(&(3, 5)));
     assert_eq!(s.dock_pinned, ["foot", "org.gnome.Calculator"]);
     assert!(out.contains("image = \"/b.png\""), "{out}");
     assert_eq!(s.bindings.len(), 2, "{out}");
-    assert!(edit("version = 1\ngesture = 5\n", "gesture.home_mm", Some(Value::Number(60.0))).is_err(), "not a table");
+    assert!(edit("version = 1\ngesture = 5\n", "gesture.commit_mm", Some(Value::Number(60.0))).is_err(), "not a table");
 }
 
 #[test]

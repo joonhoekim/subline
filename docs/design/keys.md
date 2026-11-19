@@ -29,7 +29,7 @@
 | 창을 그쪽 디스플레이의 격자로 보내기 (`move-window-to-display-*`) | — | Super+Ctrl+Shift+IJKL·방향 (2026-11-10, 전에는 Super+Ctrl) |
 | 독 토글 | 하단 짧게 끌기 | Super+D |
 | 홈 | 하단에서 길게 끌기 | Super+Space |
-| 오버뷰 (오버뷰에서 다시: 한눈에 보기, 그다음은 리본) | 하단에서 중간까지 끌기, 4손가락 위로, 4손가락 모으기 (오버뷰에서 다시: 한눈에 보기) | Super+O |
+| 오버뷰 (오버뷰에서 다시: 한눈에 보기, 그다음은 리본) | 상단 왼쪽에서 끌어내리기, 하단에서 중간까지 끌기(`gesture.bottom_overview`를 켰을 때), 4손가락 위로, 4손가락 모으기 (오버뷰에서 다시: 한눈에 보기) | Super+O |
 | 한눈에 보기 토글 (`overview-whole`, 리본·홈·오버뷰에서 곧바로 한눈에 보기, 한눈에 보기에서 리본으로. 한눈에 보기 단계가 없으면 오버뷰와 같다, 2026-11-03 사람) | — | Super+Tab |
 | control center | 상단에서 끌기 | Super+C |
 | 기본 칸으로 (`focus-default-workspace`, 가운데 칸) | — (`[gestures]`에서 고를 수 있다) | Super+H |

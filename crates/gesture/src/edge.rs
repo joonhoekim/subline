@@ -84,7 +84,7 @@ impl EdgeDrag {
                 TopStages::Zoom { whole } => (distance >= config.top_overview_mm) as u8 + (whole && distance >= config.top_whole_mm) as u8,
             },
             Edge::Right => (distance >= config.keyboard_mm) as u8,
-            Edge::Bottom => (distance >= config.dock_threshold_mm) as u8 + (distance >= config.home_mm) as u8,
+            Edge::Bottom => (distance >= config.dock_threshold_mm) as u8 + (config.bottom_overview && distance >= config.home_mm) as u8,
         }
     }
 
@@ -107,8 +107,9 @@ impl EdgeDrag {
         let deepest = |whole| if whole { EdgeOutcome::Whole } else { EdgeOutcome::Overview };
         let outcome = match (self.edge, self.top) {
             (Edge::Bottom, _) if velocity <= -config.edge_flick_mm_s => EdgeOutcome::Cancel,
-            (Edge::Bottom, _) if distance >= config.home_mm || velocity >= config.edge_flick_mm_s => EdgeOutcome::Home,
-            (Edge::Bottom, _) if distance >= config.dock_threshold_mm => EdgeOutcome::Overview,
+            (Edge::Bottom, _) if config.bottom_overview && (distance >= config.home_mm || velocity >= config.edge_flick_mm_s) => EdgeOutcome::Home,
+            (Edge::Bottom, _) if config.bottom_overview && distance >= config.dock_threshold_mm => EdgeOutcome::Overview,
+            (Edge::Bottom, _) if distance >= config.dock_threshold_mm || velocity >= config.edge_flick_mm_s => EdgeOutcome::Home,
             (Edge::Bottom, _) if distance >= config.edge_cancel_mm => EdgeOutcome::Dock,
             (Edge::Top, _) if self.travel <= config.move_threshold_mm => EdgeOutcome::Tap,
             (Edge::Top, TopStages::Zoom { .. }) if velocity <= -config.edge_flick_mm_s => EdgeOutcome::Cancel,
@@ -146,17 +147,32 @@ mod tests {
     }
 
     #[test]
-    fn short_is_the_overview_without_waiting() {
-        let (mut d, changes) = drag(&[(0, 0.5), (50_000, 20.0), (100_000, 40.0), (300_000, 40.0)]);
+    fn past_the_dock_is_home_without_waiting() {
+        let (mut d, changes) = drag(&[(0, 0.5), (50_000, 20.0), (100_000, 30.0), (300_000, 30.0)]);
         assert_eq!(changes, [EdgeChange { stage: 1 }]);
-        assert_eq!(d.release(&Config::default()).0, EdgeOutcome::Overview);
+        assert_eq!(d.release(&Config::default()).0, EdgeOutcome::Home);
     }
 
     #[test]
     fn long_is_home() {
         let (mut d, changes) = drag(&[(0, 0.5), (60_000, 40.0), (120_000, 80.0), (400_000, 80.0)]);
-        assert_eq!(changes, [EdgeChange { stage: 1 }, EdgeChange { stage: 2 }]);
+        assert_eq!(changes, [EdgeChange { stage: 1 }]);
         assert_eq!(d.release(&Config::default()).0, EdgeOutcome::Home);
+    }
+
+    #[test]
+    fn with_the_overview_stage_the_middle_is_the_overview() {
+        let c = Config { bottom_overview: true, ..Config::default() };
+        let run = |samples: &[(u64, f64)]| {
+            let mut d = EdgeDrag::new(Edge::Bottom, samples[0].0, (0.5, up(samples[0].1)), &c);
+            let changes: Vec<_> = samples[1..].iter().filter_map(|&(t, mm)| d.update(t, (0.5, up(mm)), &c)).collect();
+            (d.release(&c).0, changes)
+        };
+        assert_eq!(run(&[(0, 0.5), (50_000, 10.0), (100_000, 15.0), (300_000, 15.0)]).0, EdgeOutcome::Dock);
+        assert_eq!(run(&[(0, 0.5), (50_000, 20.0), (100_000, 40.0), (300_000, 40.0)]), (EdgeOutcome::Overview, vec![EdgeChange { stage: 1 }]));
+        let (outcome, changes) = run(&[(0, 0.5), (60_000, 40.0), (120_000, 80.0), (400_000, 80.0)]);
+        assert_eq!((outcome, changes), (EdgeOutcome::Home, vec![EdgeChange { stage: 1 }, EdgeChange { stage: 2 }]));
+        assert_eq!(run(&[(0, 0.5), (16_000, 5.0), (32_000, 10.0), (48_000, 15.0)]).0, EdgeOutcome::Home, "a flick");
     }
 
     #[test]
@@ -171,7 +187,7 @@ mod tests {
     #[test]
     fn coming_back_down_moves_back_through_the_stages() {
         let (mut d, changes) = drag(&[(0, 0.5), (60_000, 80.0), (400_000, 30.0), (700_000, 1.0), (800_000, 1.0)]);
-        assert_eq!(changes, [EdgeChange { stage: 2 }, EdgeChange { stage: 1 }, EdgeChange { stage: 0 }]);
+        assert_eq!(changes, [EdgeChange { stage: 1 }, EdgeChange { stage: 0 }]);
         assert_eq!(d.release(&Config::default()).0, EdgeOutcome::Cancel);
     }
 

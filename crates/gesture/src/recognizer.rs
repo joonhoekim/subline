@@ -25,11 +25,12 @@ pub struct Config {
     /// The top edge's zone, which also covers the strip so a tap anywhere on it is the shell's.
     pub top_edge_mm: f64,
     pub dock_threshold_mm: f64,
+    /// The bottom edge has an overview stage between the dock and home, which starts at `home_mm`.
+    pub bottom_overview: bool,
+    pub home_mm: f64,
     pub control_center_mm: f64,
     /// An edge drag released closer than this to the edge does nothing.
     pub edge_cancel_mm: f64,
-    /// Past this the bottom edge asks for home rather than the overview.
-    pub home_mm: f64,
     /// A bottom-edge release this fast upward is a flick home; this fast downward cancels. The
     /// top edge's zoom takes it the other way round.
     pub edge_flick_mm_s: f64,
@@ -61,9 +62,10 @@ impl Default for Config {
             edge_mm: 3.5,
             top_edge_mm: 5.0,
             dock_threshold_mm: 25.0,
+            bottom_overview: false,
+            home_mm: 50.0,
             control_center_mm: 40.0,
             edge_cancel_mm: 2.0,
-            home_mm: 50.0,
             edge_flick_mm_s: 300.0,
             top_overview_mm: 10.0,
             top_whole_mm: 50.0,

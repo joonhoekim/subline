@@ -50,7 +50,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 - [핵심 원칙](#핵심-원칙) (이 문서)
 - [입력 소유권 모델](design/input.md)
 - [제스처 위계](design/gestures.md)
-- [하단 엣지: 핸들과 3단계](design/bottom-edge.md)
+- [하단 엣지: 핸들과 단계](design/bottom-edge.md)
 - [상단 엣지: 스트립과 세 구역](design/top-edge.md)
 - [control center](design/control-center.md): 타일, 길게 눌러 여는 자세히(Wi-Fi, 블루투스, 소리), 전원 메뉴
 - [트레이](design/tray.md): 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴, 패널의 탭으로

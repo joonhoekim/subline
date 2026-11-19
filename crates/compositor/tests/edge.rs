@@ -36,9 +36,38 @@ fn with_window(compositor: &Compositor) -> common::client::TestWindow {
     w
 }
 
+const OVERVIEW_STAGE: &str = "version = 1\n[gesture]\nbottom_overview = true\n";
+
 #[test]
-fn bottom_edge_three_stages() {
+fn bottom_edge_dock_or_home() {
     let compositor = portrait();
+    let _w = with_window(&compositor);
+    // Judged by distance: under 25 mm the dock, past it or a flick home.
+    for (trace, view, dock) in [
+        ("edge-bottom-19mm.jsonl", View::Ribbon, true),
+        ("edge-bottom-45mm.jsonl", View::Home, false),
+        ("edge-bottom-flick.jsonl", View::Home, false),
+        ("edge-bottom-72mm-rest.jsonl", View::Home, false),
+        ("edge-bottom-back.jsonl", View::Ribbon, false),
+        ("edge-bottom-dock-1.jsonl", View::Ribbon, true),
+        ("edge-bottom-dock-2.jsonl", View::Ribbon, true),
+        ("edge-bottom-overview-1.jsonl", View::Home, false),
+        ("edge-bottom-overview-2.jsonl", View::Home, false),
+        ("edge-bottom-home-1.jsonl", View::Home, false),
+        ("edge-bottom-home-2.jsonl", View::Home, false),
+        ("edge-bottom-flick-1.jsonl", View::Home, false),
+        ("edge-bottom-flick-2.jsonl", View::Home, false),
+    ] {
+        compositor.replay(trace);
+        let state = compositor.state();
+        assert_eq!((state.view, state.dock), (view, dock), "{trace}");
+        reset(&compositor);
+    }
+}
+
+#[test]
+fn bottom_edge_three_stages_with_the_overview_stage() {
+    let compositor = Compositor::new("952x1520").config(OVERVIEW_STAGE).start();
     let _w = with_window(&compositor);
     // Judged by distance: under 25 mm the dock, 25-50 mm the overview, past 50 mm or a flick home.
     for (trace, view, dock) in [
@@ -92,9 +121,9 @@ fn the_bottom_edge_is_swiped_beside_a_finger_held_on_a_window() {
     compositor.wait_still();
 
     compositor.replay_events(&swipe_beside_a_held_finger(0.2));
-    assert_eq!(compositor.state().view, View::Overview, "38 mm up: the overview");
+    assert_eq!(compositor.state().view, View::Home, "38 mm up: home");
     common::wait_for("the held finger's touch ends with the view", || (seen(&w.touch.cancels) == 1).then_some(()));
-    assert_eq!((seen(&w.touch.downs), seen(&w.touch.ups)), (2, 1), "its lift over the overview is not the app's");
+    assert_eq!((seen(&w.touch.downs), seen(&w.touch.ups)), (2, 1), "its lift over home is not the app's");
 }
 
 #[test]
@@ -210,7 +239,8 @@ fn notifications_give_way_to_control_center_through_their_reveal() {
 
 #[test]
 fn with_no_windows_the_overview_still_opens() {
-    let compositor = Compositor::new("952x1520").config(common::TWO_STAGES).start();
+    let config = format!("{}[gesture]\nbottom_overview = true\n", common::TWO_STAGES);
+    let compositor = Compositor::new("952x1520").config(&config).start();
     assert_eq!(compositor.state().view, View::Home, "a session starts at home");
     compositor.replay("edge-bottom-45mm.jsonl");
     assert_eq!((compositor.state().view, compositor.state().dock), (View::Overview, true), "the bottom edge opens the empty grid's overview");
@@ -333,7 +363,7 @@ fn a_click_on_the_grids_number_opens_the_whole_grid() {
 
 #[test]
 fn fitted_the_overview_is_the_whole_grid_and_one_stage() {
-    let compositor = Compositor::new("952x1520").config("version = 1\n[overview]\nfit = true\n").start();
+    let compositor = Compositor::new("952x1520").config("version = 1\n[overview]\nfit = true\n[gesture]\nbottom_overview = true\n").start();
     compositor.replay("edge-bottom-45mm.jsonl");
     compositor.wait_still();
     assert_eq!(where_now(&compositor), (View::Overview, true), "the bottom edge opens the overview, fitted to the grid");

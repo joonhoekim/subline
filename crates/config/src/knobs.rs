@@ -180,6 +180,7 @@ pub static KNOBS: &[Knob] = &[
     number("gesture.switcher_grow", || tr!("setting-gesture-switcher-grow"), 0.94, 0.5, 1.0, Unit::Fraction, || tr!("setting-gesture-switcher-grow-about")),
     number("gesture.window_grow", || tr!("setting-gesture-window-grow"), 0.94, 0.5, 1.0, Unit::Fraction, || tr!("setting-gesture-window-grow-about")),
     number("gesture.dock_mm", || tr!("setting-gesture-dock-mm"), 25.0, 10.0, 60.0, Unit::Mm, || tr!("setting-gesture-dock-mm-about")),
+    flag("gesture.bottom_overview", || tr!("setting-gesture-bottom-overview"), false, || tr!("setting-gesture-bottom-overview-about")),
     number("gesture.home_mm", || tr!("setting-gesture-home-mm"), 50.0, 20.0, 100.0, Unit::Mm, || tr!("setting-gesture-home-mm-about")),
     number("gesture.flick_mm_s", || tr!("setting-gesture-flick-mm-s"), 300.0, 100.0, 1000.0, Unit::MmPerSecond, || tr!("setting-gesture-flick-mm-s-about")),
     number("gesture.keyboard_edge_from", || tr!("setting-gesture-keyboard-edge-from"), 0.6, 0.2, 0.9, Unit::ScreenHeight, || tr!("setting-gesture-keyboard-edge-from-about")),

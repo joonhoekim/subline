@@ -182,6 +182,7 @@ impl Subline {
         config.commit_mm = s.number("gesture.commit_mm");
         subline_motion::set_damping(s.number("gesture.spring_damping"));
         config.dock_threshold_mm = s.number("gesture.dock_mm");
+        config.bottom_overview = s.flag("gesture.bottom_overview");
         config.home_mm = s.number("gesture.home_mm");
         config.edge_flick_mm_s = s.number("gesture.flick_mm_s");
         config.keyboard_edge_from = s.number("gesture.keyboard_edge_from");

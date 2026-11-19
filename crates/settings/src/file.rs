@@ -290,9 +290,9 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# by hand") && text.contains("keys = false") && text.contains("edge_mm = 5"), "{text}");
         assert!(!file.settings().flag("haptics.keys"), "the change made meanwhile shows");
-        std::fs::write(&path, "version = 1\n[gesture]\nhome_mm = 60\n").unwrap();
+        std::fs::write(&path, "version = 1\n[gesture]\ncommit_mm = 60\n").unwrap();
         file.reload();
-        assert_eq!(file.settings().number("gesture.home_mm"), 60.0);
+        assert_eq!(file.settings().number("gesture.commit_mm"), 60.0);
         assert_eq!(file.settings().number("gesture.edge_mm"), 3.5);
         assert_eq!(seen.get(), 4, "at first, the change, the merge, the reload");
         file.reload();
@@ -324,13 +324,13 @@ mod tests {
         std::fs::write(&target, "version = 1\n").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let file = File::open(link);
-        std::fs::write(&target, "version = 1\n[gesture]\nhome_mm = 60\n").unwrap();
+        std::fs::write(&target, "version = 1\n[gesture]\ncommit_mm = 60\n").unwrap();
         let until = std::time::Instant::now() + Duration::from_secs(5);
-        while file.settings().number("gesture.home_mm") != 60.0 && std::time::Instant::now() < until {
+        while file.settings().number("gesture.commit_mm") != 60.0 && std::time::Instant::now() < until {
             context.iteration(false);
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert_eq!(file.settings().number("gesture.home_mm"), 60.0);
+        assert_eq!(file.settings().number("gesture.commit_mm"), 60.0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

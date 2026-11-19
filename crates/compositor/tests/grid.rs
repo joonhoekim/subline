@@ -515,7 +515,8 @@ fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
 
 #[test]
 fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a_level() {
-    let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
+    let config = format!("{}[gesture]\nbottom_overview = true\n", common::TWO_STAGES);
+    let compositor = Compositor::new("1520x952").config(&config).start();
     let _windows = three_cells(&compositor);
     let start = compositor.active_cell();
 
@@ -556,7 +557,7 @@ fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a
     compositor.action(Action::Overview);
     compositor.wait_still();
     compositor.replay_events(&edge_up());
-    assert_eq!(level(&compositor), (View::Overview, false), "the bottom edge lands in the overview");
+    assert_eq!(level(&compositor), (View::Overview, false), "the bottom edge's overview stage lands in the overview");
 }
 
 /// Haptic ticks until the next top-edge drag ends, and how it ended.

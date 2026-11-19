@@ -1113,13 +1113,13 @@ impl Live {
     fn d_overview(&mut self) -> Step {
         let screen = self.screen()?;
         let mark = self.mark();
-        self.gesture("edge-bottom-overview", g::edge(screen, Edge::Bottom, 0.5, 40.0, 300, 150))?;
-        let outcome = self.edge_ended(mark, EdgeKind::Bottom);
+        self.gesture("edge-top-left-overview", g::edge(screen, Edge::Top, 0.03, 30.0, 300, 150))?;
+        let outcome = self.edge_ended(mark, EdgeKind::Top);
         let got = self.until("the overview", Duration::from_secs(3), |s| s.view().ok().filter(|v| *v == View::Overview)).map_err(|e| format!("{e}; the edge ended {outcome:?}"));
         self.settle();
         self.shot("overview");
         self.leave_overview()?;
-        got.map(|_| Done::Pass(format!("a 40 mm pull from the bottom: overview (edge {outcome:?})")))
+        got.map(|_| Done::Pass(format!("a 30 mm pull down from the top left: overview (edge {outcome:?})")))
     }
 
     fn d_dock(&mut self) -> Step {

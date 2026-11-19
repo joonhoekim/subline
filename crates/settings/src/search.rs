@@ -86,7 +86,7 @@ mod tests {
         assert_eq!(hits[0].key, None, "the page first");
         assert!(hits.iter().any(|h| h.key == Some("haptics.keys")));
         let hits = search("하단 홈");
-        assert!(hits.iter().any(|h| h.key == Some("gesture.home_mm")), "{hits:?}");
+        assert!(hits.iter().any(|h| h.key == Some("gesture.dock_mm")), "{hits:?}");
         assert!(hits.iter().all(|h| h.key.is_some()));
         assert!(search("EDGE_MM").iter().any(|h| h.key == Some("gesture.edge_mm")));
         assert_eq!(search("와이파이")[0].title, "Wi-Fi");
