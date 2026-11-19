@@ -183,6 +183,7 @@ tools/drm-check.sh setup            # 카드와 규칙만 (손으로 띄워 볼 
 | readback | 단색 창 | IPC 스크린샷과 셸의 스크린샷(둘 다 GLES로 읽어 옴, pixman은 `--gpu` 없는 headless뿐)에서 창의 색, 둘의 차, grim(wlr-screencopy)과 IPC의 차가 평균 8 이하 |
 | sensor | IPC `sensor`가 `left-up`, `normal`을 넣음 | 패널 출력이 90으로 돌고 회전 애니메이션(캡처와 층)이 오류 없이 끝나며, 두 스크린샷이 세워진 768x1024로 같다. KMS 모드는 그대로 |
 | uinput | `inject --isolated serve` | 검사 시트의 터치스크린과 키보드를 libinput이 보고 패널에 놓으며, 위 엣지 끌기가 패널을 열고, 홈 검색에 친 글자가 아이콘을 줄인다 |
+| pen | `inject --isolated serve`의 `pen-device`, `pen-stroke` | 검사 시트의 uinput 펜(화면에 바로 닿는 태블릿, 필압·기울기)을 libinput이 보고 tablet-v2 창에 알리며, 133 Hz의 원 400개 표본이 모두 보인다. 커널 시각 → vblank의 구간 값과 놓친 프레임을 적는다(프레임 콜백에서 그리는 창과 표본마다 그리는 창). p90이 다섯 프레임을 넘으면 실패 |
 | usb touch | `[touch] output = "Virtual-3"`, `inject --isolated --usb serve` | 터치스크린이 Virtual-3에 놓이고 거기서 끈 엣지가 그 디스플레이에서 패널을 연다 |
 | lock | `subline-check lock --seconds 3` | 잠기고 패널에 잠금 표면이 그려지며 풀린다 |
 | restart | `restart` | PID가 같고, 패널이 KMS에서 다시 켜지며, 카드를 쥔 디스크립터 수가 전과 같다(옛 이미지의 것이 닫혔다). 새 창에 프레임 콜백이 다시 온다(60개가 10초 안에, 박자는 vblank 시험이 본다), 새 이미지가 감지기 값으로 패널을 돌린다, 알림 이름을 다시 잡는다. noop 백엔드라 logind의 `TakeControl`·`ReleaseControl`은 지나지 않는다 |
@@ -367,6 +368,7 @@ tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리
 
 | 시나리오 | 하는 것 |
 | --- | --- |
+| pen, pen-direct | 120 Hz로 둔 디스플레이에 펜을 받는 창 하나, 133 Hz의 원을 3초. 표본 → 보임과 놓친 프레임([아래](#펜에서-화면까지)) |
 | idle | 창 넷, 10초 쉼. 바쁜 루프를 잡는다 |
 | overview | 격자의 창 여섯, 오버뷰 들어가고 나오기 네 번 |
 | dock | 창 열여섯, 독 띄우기, 넘치는 독 옆으로 끌기 두 번, 내리기를 두 번 |
@@ -449,10 +451,20 @@ tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리
 
 osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레임의 굽기다. 기기가 조용해지지 않아 기준선은 부하 아래 잰 한 바퀴(5번)로 고쳤다: home은 그 바퀴의 중앙값이 더 낮은 지표만 바꾸고(GPU p90 4.3 ms, 프레임 수는 그대로), osk-home·osk-window는 새로 넣었다. 그래서 두 새 시나리오의 GPU p90(약 6 ms)은 조용한 기기에서는 넉넉하다. 조용할 때 `--update --only osk-home,osk-window`로 다시 잰다.
 
+### 펜에서 화면까지
+
+펜 표본 하나가 화면에 보일 때까지를 세 곳에서 같은 방법으로 잰다([펜에서 화면까지](proposals/pen-latency.md)에 단계마다의 값).
+
+- 재는 것: 시험 클라이언트(`tests/common/pen.rs`의 `PenWindow`: tablet-v2 창, 끝이 닿은 동안 표본마다 점을 찍고 커밋마다 presentation feedback을 청한다. `framed`면 툴킷처럼 프레임 콜백에서, 아니면 표본이 오는 대로 커밋한다)가 표본마다 "보낸 때(단조 시계) → 그 점이 보인 vblank"를 잰다. 컴포지터는 `perf` 동안 구간(event>read, read>flush, flush>commit, commit>shown)을 잰다: 그 클라이언트의 다음 커밋까지라 아래쪽 값이다.
+- headless: `tools/bench.sh`의 `pen`(프레임 콜백에서 그림)과 `pen-direct`(표본마다 그림). 가짜 디스플레이를 120 Hz로 두고 IPC `pen`으로 133 Hz의 원을 3초 그린다. `pen_p90_ms`(표본 → 보임의 p90)와 `missed`(놓친 프레임)가 기준선의 판정 지표다. `tests/pen.rs`는 같은 클라이언트로 동작(바로 내보내기, 그리지 않기, 커서, 사라지는 태블릿, 도구 커서, 기울기)을 본다.
+- vkms: `tools/drm-check.sh`의 `pen`. `subline-check inject`의 `pen-stroke`가 검사 시트의 uinput 펜으로 같은 원을 그려 libinput을 지난다. 구간 값을 보고서의 Notes에 적는다. 이벤트 시각은 커널이 찍은 것이다.
+- 도는 세션: `subline-check pen [--framed|--direct] [--hz N] [--secs S] [--json]`. 전체 화면 창을 띄우고 IPC `pen`으로 원을 그려 그 세션의 패널과 주사율에서 잰다(평면에 오른 프레임 수, 놓친 프레임, 지금 얼마나 앞서 그리는지도 낸다). 태블릿을 건드리지 않으므로 디지타이저와 손은 지나지 않는다. `subline msg pen in|out|motion|down|up X Y [필압] [eraser]`, `subline msg pen-tablet on|off`가 같은 가짜 펜을 손으로 넣는다.
+- 알 수 없는 것: 디지타이저가 재는 데 걸리는 시간, 패널의 응답. 펜 끝과 선의 간격은 카메라(240 fps)로 찍어 사람이 본다.
+
 ### 이 층에서 알 수 없는 것
 
-- 기기의 실제 주사율과 박자: headless는 60 Hz이고 vblank는 프레임을 시작한 때부터 주사 한 번 뒤의 타이머다. 164 Hz 패널의 pageflip, VRR, 커널이 늘이는 주사 간격, 직접 스캔아웃과 오버레이 평면([직접 스캔아웃](#직접-스캔아웃))은 실기기 검사의 perf(`device-check`)가 본다.
-- 손가락에서 화면까지의 지연: IPC `replay`는 libinput을 지나지 않는다.
+- 기기의 실제 주사율과 박자: headless는 60 Hz(시험이 120 Hz 모드로 바꿀 수 있다)이고 vblank는 단조 시계의 주기 배수에 맞춘 타이머다(CRTC처럼 고정 박자: 프레임은 다 그린 뒤의 첫 vblank에 보인다. 2026-11-19 전에는 프레임을 시작한 때부터 주사 한 번 뒤였다). 164 Hz 패널의 pageflip, VRR, 커널이 늘이는 주사 간격, 직접 스캔아웃과 오버레이 평면([직접 스캔아웃](#직접-스캔아웃))은 실기기 검사의 perf(`device-check`)가 본다.
+- 손가락에서 화면까지의 지연: IPC `replay`는 libinput을 지나지 않는다. 펜은 [아래](#펜에서-화면까지)처럼 잰다(디지타이저와 패널의 응답은 빼고).
 - 화면에 실제로 보이는 것(색, 감마, 패널의 잔상)과 전력, 발열로 느려지는 것.
 - 다른 일과 함께 돌 때: 기준선은 기기가 한가할 때 잰다. 다른 빌드가 돌면 CPU 시간과 GPU 기다림이 흔들린다.
 - 실제 앱의 그리기 비용: 시나리오의 창은 단색이고 영상은 CPU가 채운 dmabuf다. 실제 앱은 손으로 한 번 확인했다(2026-10-13): `mpv --vo=gpu --gpu-context=wayland`가 GPU headless에 붙어 그렸고(스크린샷에 영상), 3초에 프레임 164개, build p90 0.18 ms, render p90 0.42 ms였다. 기준선에는 넣지 않았다(앱의 버전과 설정에 따라 바뀐다).

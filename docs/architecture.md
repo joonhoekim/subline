@@ -63,7 +63,7 @@ graph TB
     device["rotation.rs 자동 회전<br/>power.rs 전원 정책의 사건 모으기·효과 하기<br/>brightness.rs 자동 밝기<br/>feedback.rs Cue → 진동·소리·이벤트<br/>haptics.rs 모터"]
   end
   subgraph inp["입력"]
-    input["input/<br/>mod: 장치 종류마다 나눠 보내기<br/>keyboard 키 경로·keymap·pointer·touch 정규화<br/>devices 장치와 종류마다 설정·device_keys 시스템 키<br/>touchpad 제스처·switch 덮개·태블릿 모드<br/>tablet: 아직 버림"]
+    input["input/<br/>mod: 장치 종류마다 나눠 보내기<br/>keyboard 키 경로·keymap·pointer·touch 정규화<br/>devices 장치와 종류마다 설정·device_keys 시스템 키<br/>touchpad 제스처·switch 덮개·태블릿 모드<br/>tablet 펜: 앱의 tablet-v2나 포인터 흉내·도구 커서·태블릿이 사라질 때<br/>synthetic IPC의 가짜 펜"]
     kfocus["keyboard_focus.rs<br/>키보드 주인·포인터 다시 계산"]
     gesture["gesture.rs<br/>인식기 출력 → 셸 동작"]
     action["action.rs<br/>바인딩·동작"]
@@ -97,11 +97,11 @@ graph TB
   end
   subgraph drawsg["그리기"]
     render["render.rs<br/>장면 조립·창"]
-    frame["frame.rs<br/>출력마다 다시 그리기·단계·콜백·presentation"]
+    frame["frame.rs<br/>출력마다 다시 그리기·단계·콜백·presentation<br/>pacing.rs 프레임을 vblank 얼마 앞에서 그릴지"]
     paint["text.rs·icons.rs·bake.rs·draw.rs"]
     stages["gpu.rs GPU 프레임 만들기: 셸·회전·셰이더<br/>turn.rs 회전 캡처<br/>shader.rs 화면 셰이더와 색 단계<br/>user_shader.rs 사용자 셰이더 하나: 변환, 시간<br/>osk/shader.rs 키보드 셰이더 요소<br/>capture.rs 클라이언트 캡처<br/>screenshot.rs 셸의 사진: 디스플레이·모두·창·영역"]
     color["color/<br/>mod: 모양 Look·바뀌는 동안·디스플레이마다 길 Path<br/>drm: CRTC의 CTM·GAMMA_LUT"]
-    perf["perf.rs<br/>프레임 계측"]
+    perf["perf.rs<br/>프레임 계측<br/>latency.rs 펜 표본을 화면까지 따라가기"]
   end
   subgraph common["공통"]
     theme["subline-desktop의 theme·time<br/>색·글꼴·시간 상수·시계"]
@@ -292,7 +292,7 @@ sequenceDiagram
 
 - **키 경로**: `key_input`은 떼는 키를 `key_released`로, 누르는 키를 `key_pressed`로 보내고, 누름이 어디로 갔는지(`Press`: 앱, 셸, 셸이 치고 되풀이, 바인딩, 입력기의 잡기, 세션 끝)에 따라 뗌이 갈 곳(`Keys.suppressed`·`grabbed`)과 되풀이를 한 곳에서 정한다. `key_pressed`의 순서는 시스템 키(`system_key`: VT 바꾸기, 세션 나가기, 셰이더 끄기, 끌기 중 Esc) → 잠금 → 단축키를 막은 표면(keyboard-shortcuts-inhibit, 리본에서)이면 그대로 앱으로 → 셸 위에 열린 판(`sheet_key`: 창 바꾸기 줄은 바인딩보다 먼저, 둘러보기 카드의 Alt+Enter·컬러 피커·캡처 모드·화면 공유 고르기는 바인딩이 없는 키만) → 앱 단축키(`portal/shortcuts.rs`, 그 앱의 세션이 살아 있을 때. 떼면 `Deactivated`) → 바인딩(`action.rs`, 기본 단축키 위에 `[keys.bind]`) → 셸의 키(`shell_key`: 열린 패널의 키(Ctrl+Tab, ←·→, 클립보드 패널의 ↑·↓·Enter·Esc), 홈과 오버뷰의 Esc, 홈의 방향키와 Enter) → 글(`text_key`: `text_owner()`)이다. `TextOwner`는 셸 입력칸(`Field`, 늘 내장 한글) · 외부 입력기(`External`, input-method-v2가 잡기를 가진 동안) · 내장 한글(`Builtin`, 앱의 text-input으로) · 앱(`App`) 가운데 하나다. 떼는 키는 누른 곳으로 간다(`Keys.suppressed`·`grabbed`). 잡기가 키를 쥔 채 사라지면 그 키를 떼는 것은 앱으로 간다: 입력기가 돌려준 modifier를 앱이 놓아야 한다(fcitx5는 비활성될 때 반복하지 않는 키를 돌려 떼지 않는다). 키보드 주인이 잠금이면 바인딩 없이 그대로 앱으로, layer면 바인딩 다음 바로 앱으로 간다. input-method의 활성은 `input_method_sync`가 text-input의 활성·포커스와 `keyboard.input_method`(auto·builtin·external)로 정한다. OSK는 외부 입력기가 키를 받는 동안 글자를 키로 보낸다.
 - **터치**: 인식기(`subline-gesture`)는 하나이고 디스플레이의 실제 크기(mm)를 쓴다. 엣지·스와이프는 `gesture.rs`가 셸 동작으로, `Forward`는 표면 표의 차지 순서(화면 공유 고르기·캡처·컬러 피커·Wi-Fi 연결 카드 → 배너 → 패널 → overlay 층 → OSK → 모달 → 독 → 화면 속 화면 → top 층 → 타일 → 오버뷰 → 창)로 간다. 처음 차지한 것이 손가락을 갖고 창이 나머지를 받는다. 취소는 손가락을 쥔 모든 표면에 간다: 백엔드의 취소도, 인식기가 앱의 손가락을 거두는 `CancelApp`(키보드 엣지, 세 손가락)도 `surfaces_touch(Cancel)` 하나를 지나므로 새 표면이 손가락을 쥐면 그 `claims`의 `Cancel`만 답하면 된다.
-- **장치 종류**: `input/mod.rs`의 `process_input_event`는 화면이 꺼졌을 때 키만 받는 것 말고는 나눠 보내기만 한다: 키보드(`keyboard.rs`: 키 경로와 `keyboard.xkb_*`의 keymap), 시스템 키(`device_keys.rs`: 기기의 버튼과 기능 키, `DeviceKey::of`가 evdev 코드를 가르고 음량·밝기·마이크는 `osd.rs`, 미디어는 제공 층의 활성 플레이어로), 포인터(`pointer.rs`, 스크롤 속도를 곱한다), 터치스크린(`touch.rs`), 장치 목록과 종류마다 설정(`devices.rs`: `PointerConfig::of`가 설정에서 마우스·터치패드의 설정을 고르고 장치에 건다), 터치패드 제스처(`touchpad.rs`: `PadGestures`, 세 손가락 이상은 `subline-gesture`의 `Touchpad`가 인식기 출력으로 바꿔 `handle_outputs`로, 나머지는 pointer-gestures로 앱에), 가장자리에서 스크롤 잇기(`edge_continue.rs`: `EdgeContinues`가 설정이 켜진 동안 터치패드의 이벤트 노드를 libinput 옆에서 읽어 `subline-gesture`의 `EdgeContinue`에 손가락의 자리를 주고, 손가락 스크롤은 `finger_axis`를 지나며 그것이 낸 스크롤이 같은 `pointer_axis`로 나간다. 이어지던 스크롤 뒤의 끝은 앱이 던지지 않게 미뤄 보낸다. `subline msg pad-log`가 켜져 있으면 손가락의 보고, 판정, 보낸 스크롤을 적는다, [입력](design/input.md)), 스위치(`switch.rs`: `Switches`가 덮개·태블릿 모드를 적고 할 일(`SwitchEffect`)을 돌려준다. 덮개는 다음 루프에 `outputs_plugged`가 내장 패널을 끄고 켠다). 펜(`tablet.rs`: tablet-v2를 받은 앱 위에서는 그 앱으로, 셸과 그 밖의 앱 위에서는 포인터로, 펜 끝은 왼쪽 버튼. 위치는 내장 디스플레이에 터치스크린처럼 돌려 맞춘다).
+- **장치 종류**: `input/mod.rs`의 `process_input_event`는 화면이 꺼졌을 때 키만 받는 것 말고는 나눠 보내기만 한다: 키보드(`keyboard.rs`: 키 경로와 `keyboard.xkb_*`의 keymap), 시스템 키(`device_keys.rs`: 기기의 버튼과 기능 키, `DeviceKey::of`가 evdev 코드를 가르고 음량·밝기·마이크는 `osd.rs`, 미디어는 제공 층의 활성 플레이어로), 포인터(`pointer.rs`, 스크롤 속도를 곱한다), 터치스크린(`touch.rs`), 장치 목록과 종류마다 설정(`devices.rs`: `PointerConfig::of`가 설정에서 마우스·터치패드의 설정을 고르고 장치에 건다), 터치패드 제스처(`touchpad.rs`: `PadGestures`, 세 손가락 이상은 `subline-gesture`의 `Touchpad`가 인식기 출력으로 바꿔 `handle_outputs`로, 나머지는 pointer-gestures로 앱에), 가장자리에서 스크롤 잇기(`edge_continue.rs`: `EdgeContinues`가 설정이 켜진 동안 터치패드의 이벤트 노드를 libinput 옆에서 읽어 `subline-gesture`의 `EdgeContinue`에 손가락의 자리를 주고, 손가락 스크롤은 `finger_axis`를 지나며 그것이 낸 스크롤이 같은 `pointer_axis`로 나간다. 이어지던 스크롤 뒤의 끝은 앱이 던지지 않게 미뤄 보낸다. `subline msg pad-log`가 켜져 있으면 손가락의 보고, 판정, 보낸 스크롤을 적는다, [입력](design/input.md)), 스위치(`switch.rs`: `Switches`가 덮개·태블릿 모드를 적고 할 일(`SwitchEffect`)을 돌려준다. 덮개는 다음 루프에 `outputs_plugged`가 내장 패널을 끄고 켠다). 펜(`tablet.rs`: tablet-v2를 받은 앱 위에서는 그 앱으로, 셸과 그 밖의 앱 위에서는 포인터로, 펜 끝은 왼쪽 버튼. 위치와 기울기는 내장 디스플레이에 터치스크린처럼 돌려 맞춘다. `Pen`이 이벤트 사이의 것을 든다: 쥔 마우스 버튼, 셸이 다시 그릴 것이 생겼는지(`redraw`: 펜 이벤트는 그때만 그린다), 펜이 보이게 한 커서, 앱 위에 있는 도구와 앱이 정한 도구 커서, 본 도구와 그 태블릿, 사라져 앱에서 치우기를 기다리는 태블릿. `synthetic.rs`는 IPC `pen`이 만든 이벤트를 같은 길로 넣는 가짜 백엔드다).
 - **끌어 놓기**: 앱의 끌기 동안 포인터와 그 손가락의 움직임은 `dnd_moved`가 놓을 곳을 정하고, 마우스 버튼은 스트립과 셸 화면에 가지 않으며, 다른 손가락은 키보드를 옮기지 않는다. Esc는 키 경로의 시스템 키 다음에 끌기를 취소한다.
 - **입력판**: 입력판이 떠 있으면(`input_pad_display`) 그 디스플레이에 닿은 손가락은 인식기와 디스플레이 포커스를 거치지 않고 `input_pad_touch`로 간다. 키보드 칸은 그 디스플레이를 손에 든 채(`with_display_at`) OSK에, 터치패드 칸은 `input_pad/trackpad.rs`(손가락 → 포인터 이동·버튼·스크롤·세 손가락 이상의 터치패드 몸짓, 순수 상태 기계)를 거쳐 `pointer_by`·`pointer_button`·`pointer_axis`·`pad_gesture`로 간다. 포인터는 그 디스플레이에 들어가지 않고(`scene_of`), 키보드도 가지 않는다(`focus_display`가 그 디스플레이를 고르지 않는다). 그 디스플레이의 스트립 가운데·오른쪽과 열린 패널에 닿은 손가락은 `input_pad_shell`이 골라 손가락의 사건마다 그 디스플레이를 손에 든 채(`with_display_at`) 보통 길(인식기)로 보낸다.
 - **포인터**: 셸 위의 누르기는 손가락으로 흉내 낸다(`shell_pointer`). 휠은 포인터 밑의 열린 패널이 먼저 갖고, 아니면 `pointer_under`의 표면으로 간다. pointer-constraints는 `pointer_by`가 지킨다.
@@ -306,18 +306,18 @@ sequenceDiagram
   participant M as tick_motion
   participant B as Backend
   C->>F: queue_redraw 출력 하나 또는 request_redraw 모두
-  Note over F: 루프가 한 바퀴 돌면 redraw_queued
+  Note over F: frame_schedule: 다음 vblank의 (걸린 시간 + 여유) 앞, 모르면 루프 한 바퀴 뒤
   F->>M: frame_begin, 루프 한 바퀴에 한 번
   F->>B: 단계: 회전 캡처, 스크린샷, 클라이언트 캡처
   F->>B: render 출력 → Skipped, Empty, Submitted
-  F->>F: frame_rendered: 계측, 글자 캐시, 콜백, presentation 모으기
-  B->>F: frame_shown: vblank, headless는 주사 한 번 뒤
-  F->>F: presentation 보내기, 다시 Queued
+  F->>F: frame_rendered: 계측, 글자 캐시, presentation 모으기
+  B->>F: frame_shown: vblank, headless는 고정 박자의 다음 vblank
+  F->>F: presentation과 프레임 콜백 보내기, 청이 있으면 다시 frame_schedule
 ```
 
-- 언제 그릴지는 `frame.rs`가 출력마다 정하고 백엔드(`Backend::render`)는 그리기만 한다. 출력마다 상태(`Redraw`)는 `Idle`, `Queued`, `WaitingForVblank`(그 사이 요청은 표시만), `WaitingForEstimatedVblank`(내보낼 것이 없던 프레임. 콜백은 주사 한 번 뒤 타이머로)다. 지금 출력을 아는 곳은 창의 커밋뿐이다(그 창이 놓인 디스플레이, `display_showing`). vblank가 오면 바뀐 것이 없어도 한 번 더 그려 본다.
+- 언제 그릴지는 `frame.rs`가 출력마다 정하고 백엔드(`Backend::render`)는 그리기만 한다. 출력마다 든 것(`OutputFrame`)은 다시 그리기를 청받았는지(`wanted`), 다음 루프 회차에 그릴지(`due`), 그때를 기다리는 타이머(`latch`), 화면으로 가는 프레임이 있는지(`flipping`: 그 사이 요청은 `wanted`만), 내보낼 것이 없던 프레임의 vblank 자리 타이머(`idle_vblank`: 콜백을 그때 보낸다)다. `queue_redraw`는 `frame_schedule`을 부르고, 그것이 `pacing.rs`의 `Pace`(디스플레이마다: 쉬는 프레임과 보기가 손가락 아래에서 움직이는 프레임의 최근 걸린 시간과 여유)에 물어 바로(`Begin::Now`) 또는 다음 vblank에서 그만큼 앞선 때(`Begin::At`)로 정한다. 셸이 스스로 움직이는 동안(`frame_animating`)은 늘 바로다. 다음 vblank는 마지막으로 보인 때에서 헤아린다(`next_vblank`: 250 ms 넘게 쉬었거나 가변 주사율이면 모른다). 그리기 시작할 때 겨눈 vblank를 적고(`frame_aim`), `frame_shown`이 그보다 늦었으면 놓친 프레임으로 세고 여유를 넓힌다. 입력을 읽은 루프 회차는 그리기 전에 클라이언트 소켓을 비운다(`input_flush`). 지금 출력을 아는 곳은 창의 커밋뿐이다(그 창이 놓인 디스플레이, `display_showing`). vblank가 오면 청이 있었거나 셸이 움직일 때만 다시 그린다. [디스플레이·성능](design/display.md)의 프레임 페이싱이 값과 까닭이다.
 - 한 프레임은 `frame_begin`(시계 `self.frame`·`tick_motion`은 루프 한 바퀴에 한 번) → 단계(회전 캡처 `turn.rs`는 내장 패널, 셸의 사진(`screenshot.rs`의 `Shot`: 디스플레이, 모든 디스플레이, 창, 영역)은 그것이 보이는 출력, 같은 `ReadBack`으로 그려 위 줄부터의 RGBA로 읽는다, 클라이언트의 화면 복사 `capture.rs`는 그 출력과 어느 창이든. 백엔드가 제 렌더러로 한다. 복사는 클라이언트의 dmabuf에 바로 그리고 펜스를 기다리거나, shm이면 텍스처에 그려 읽어 넣는다(`ReadBack`). dmabuf를 받는 형식은 `gpu::dmabuf_global`이 렌더러를 만들 때 `Captures.dma`에 둔다) → `Backend::render`(GLES로 그리는 udev와 headless `--gpu`는 `gpu.rs`의 `GpuStages::frame` 하나로 셸 요소에 회전 애니메이션과 화면 셰이더를 입힌다) → `frame_rendered`(디버그 로그와 `perf`, 글자 캐시의 프레임 끝, 프레임 콜백, presentation 피드백 모으기) 차례다.
-- 프레임 콜백은 그 디스플레이의 보기 자리에 놓인 창과 팝업, 그 디스플레이의 layer 표면과 잠금 표면에만 가고, 어느 디스플레이에도 없는 창은 995 ms마다다. presentation 피드백은 udev가 vblank의 커널 시각과 순번, headless는 주사 한 번 뒤 타이머다. 세션이 다른 VT에 있거나 화면이 꺼진 동안(`Backend::live`)은 셸 시계도 서고 그리지 않는다.
+- 프레임 콜백은 프레임이 보인 때(`frame_shown`) 그 디스플레이의 보기 자리에 놓인 창과 팝업, 그 디스플레이의 layer 표면과 잠금 표면에만 가고, 어느 디스플레이에도 없는 창은 995 ms마다다. presentation 피드백은 udev가 vblank의 커널 시각과 순번, headless는 단조 시계의 주기 배수(고정 박자)의 다음 vblank다. 세션이 다른 VT에 있거나 화면이 꺼진 동안(`Backend::live`)은 셸 시계도 서고 그리지 않는다.
 - udev의 `render`는 그리기 전에 그 디스플레이의 CRTC 색 속성을 맞춘다(`color::drm`, 막는 속성 커밋이라 바뀔 때만). 그다음 셸 요소, 회전, 화면 셰이더(사용자 셰이더들 뒤에 색 단계, 또는 색 단계만) 차례다. 셰이더 목록(`Subline.shader`의 `stages`, 이름과 손잡이 값은 `subline_config::shaders`가 읽고 소스에 넣는다)은 오프스크린 프레임에서 시작해 마지막을 뺀 셰이더마다 디스플레이 크기의 텍스처(`Frame.between`, 오프스크린 프레임처럼 뒤집힌 채)에 차례로 그리고, 마지막 셰이더가 `ShaderElement`로 화면에 그린다. 컴파일하지 못한 셰이더는 백엔드가 `Stage.failed`로 돌려주고 `shader_compiled`가 IPC `Shaders`에 싣는다. 화면 셰이더가 픽셀마다 제 자리만 읽으면(`texture2D(tex, v_texcoord)`뿐, 미분 없음, 시간을 쓰지 않음) 아래 프레임의 damage를 그대로 넘기고(`shader.rs`의 `Prepared.local`, 커밋 4개의 내력), 아니면 프레임 전체를 다시 그린다.
 - udev 백엔드의 자리(`udev::Place`)는 세션의 시트와 그 시트의 첫 GPU(렌더 노드가 있는 카드가 먼저라 vkms는 뽑히지 않는다)이고, `--drm-device`·`--seat`가 바꾼다. Smithay의 udev 감시는 시작한 뒤 생긴 카드를 시트로 거르지 않으므로 핫플러그는 제 카드의 것만 따른다. 진동 모터도 제 시트의 것만 연다.
 - 백엔드가 무엇인지와 할 수 있는 것은 시작할 때 한 번 `Subline.caps`(`BackendCaps`: `simulated`·`drm`·`libinput`·`turn`·`shader`·`dmabuf`·`haptics`)에 둔다. 켜기·끄기·모드(`enable`·`disable`·`set_mode`)가 안 되는 백엔드는 같은 길에서 오류로 답한다. 출력 만들기는 `make_output(head, target)` 하나다.
