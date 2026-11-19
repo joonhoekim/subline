@@ -236,3 +236,27 @@ fn the_eraser_is_told_as_one_and_tilt_turns_with_the_screen() {
     let told = wait_for("the eraser in range", || Some(window.told()).filter(|t| t.contains(&Told::In(1))));
     assert!(told.contains(&Told::ToolAdded { tool: 1, eraser: true }), "{told:?}");
 }
+
+/// How many frames a second a window gets on screen that animates and takes a given time to
+/// draw each, late drawing on and off: `cargo test -p subline --test pen rates -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement: prints a table"]
+fn rates_of_windows_that_take_long_to_draw() {
+    println!("draws in   frames shown a second (60 Hz): late drawing on / off");
+    for slow in [2, 8, 12, 14, 16, 18, 20, 25, 34] {
+        let mut shown = Vec::new();
+        for late in [true, false] {
+            let config = format!("version = 1\n[display]\nlate_latch = {late}\n");
+            let compositor = Compositor::new("1520x952").config(&config).start();
+            let window = compositor.open_pen("pen.slow", PenSpec { animates: Some(slow), ..Default::default() });
+            compositor.wait_still();
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let from = (window.samples().iter().filter(|s| s.shown.is_some()).count(), std::time::Instant::now());
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let samples = window.samples();
+            let vblanks: std::collections::BTreeSet<_> = samples.iter().skip(from.0).filter_map(|s| s.shown).collect();
+            shown.push(vblanks.len() as f64 / from.1.elapsed().as_secs_f64());
+        }
+        println!("{slow:>5} ms   {:>5.1} / {:>5.1}", shown[0], shown[1]);
+    }
+}

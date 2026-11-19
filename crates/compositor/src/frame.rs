@@ -69,6 +69,8 @@ struct OutputFrame {
     /// When that frame was begun and how long it took.
     began: Duration,
     work: Duration,
+    /// When its windows last heard of a frame.
+    told: Option<Duration>,
     pace: Pace,
 }
 
@@ -135,6 +137,7 @@ impl Frames {
                     late: false,
                     began: Duration::ZERO,
                     work: Duration::ZERO,
+                    told: None,
                     pace: Pace::default(),
                 });
                 self.outputs.last_mut().unwrap()
@@ -237,10 +240,28 @@ impl Subline {
         let late = self.settings.flag("display.late_latch") && !self.frame_animating();
         let vblank = if late { self.next_vblank(output) } else { None };
         let f = self.frames.of(output);
-        if f.flipping || f.due || f.latch.is_some() {
+        if f.flipping {
             return;
         }
-        if let Begin::At(at) = f.pace.begin(moving, now, vblank, refresh) {
+        // A window that took longer than a refresh to draw heard of its last frame that long
+        // ago: it hears now, not at the flip of the frame this one will be in, or it would draw
+        // every other refresh.
+        if f.idle_vblank.is_none() && f.told.is_none_or(|told| now.saturating_sub(told) >= refresh) {
+            self.frames_told(output);
+        }
+        let f = self.frames.of(output);
+        if f.due || f.latch.is_some() {
+            return;
+        }
+        let begin = f.pace.begin(moving, now, vblank, refresh);
+        // Too late for the next vblank: no frame is shown at it, and the windows hear then all
+        // the same, to draw their next while this one waits.
+        if let (Begin::At(at), Some(vblank)) = (begin, vblank)
+            && at > vblank
+        {
+            self.idle_vblank_after(output, vblank.saturating_sub(now));
+        }
+        if let Begin::At(at) = begin {
             let waiting = output.clone();
             let token = self.loop_handle.insert_source(Timer::from_duration(at.saturating_sub(now)), move |_, _, state| {
                 if let Some(f) = state.sub.frames.outputs.iter_mut().find(|f| f.output == waiting) {
@@ -460,17 +481,8 @@ impl Subline {
         } else {
             let (now, refresh) = (self.monotonic(), self.refresh_of(output));
             let vblank = self.next_vblank(output);
-            let f = self.frames.of(output);
-            f.target = None;
-            if f.idle_vblank.is_none() {
-                let waiting = output.clone();
-                let timer = Timer::from_duration(vblank.map_or(refresh, |v| v.saturating_sub(now)));
-                let token = self.loop_handle.insert_source(timer, move |_, _, state| {
-                    state.sub.idle_vblank(&waiting);
-                    TimeoutAction::Drop
-                });
-                self.frames.of(output).idle_vblank = token.ok();
-            }
+            self.frames.of(output).target = None;
+            self.idle_vblank_after(output, vblank.map_or(refresh, |v| v.saturating_sub(now)));
             // A spring that moved less than a pixel this frame still has frames to go: another
             // try halfway to the vblank, so a frame that does move still makes it.
             if self.is_animating() {
@@ -508,12 +520,34 @@ impl Subline {
         });
     }
 
+    /// `output`'s windows hear of a frame `after` from now, at a vblank that shows none, unless
+    /// they will already.
+    fn idle_vblank_after(&mut self, output: &Output, after: Duration) {
+        if self.frames.of(output).idle_vblank.is_some() {
+            return;
+        }
+        let waiting = output.clone();
+        let token = self.loop_handle.insert_source(Timer::from_duration(after), move |_, _, state| {
+            state.sub.idle_vblank(&waiting);
+            TimeoutAction::Drop
+        });
+        self.frames.of(output).idle_vblank = token.ok();
+    }
+
     /// The vblank a display that drew nothing new would have had.
     fn idle_vblank(&mut self, output: &Output) {
         let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
         f.idle_vblank = None;
-        self.send_frames(output);
+        self.frames_told(output);
         self.flush_clients();
+    }
+
+    /// `output`'s windows hear of a frame now.
+    fn frames_told(&mut self, output: &Output) {
+        let now = self.monotonic();
+        self.frames.of(output).told = Some(now);
+        self.send_frames(output);
+        self.frames.input_heard();
     }
 
     /// `output`'s frame reached the screen: the windows hear that it did and when, to draw their
@@ -563,7 +597,7 @@ impl Subline {
             self.perf.input.shown(&output.name(), shown.time);
         }
         if flipped {
-            self.send_frames(output);
+            self.frames_told(output);
             if again {
                 self.frames.of(output).wanted = true;
                 self.frame_schedule(output);

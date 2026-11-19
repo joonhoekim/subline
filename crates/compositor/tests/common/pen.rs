@@ -94,6 +94,9 @@ pub struct PenLog {
 pub struct PenSpec {
     /// Inks at the frame callback after a sample, as a toolkit does; at once without it.
     pub framed: bool,
+    /// Inks a dot at every frame callback, pen or no pen, after taking this long [ms] to draw it:
+    /// an app that animates, as fast as it is.
+    pub animates: Option<u64>,
     /// Fills the display, whatever else is on it.
     pub fullscreen: bool,
     /// Gives the tool a cursor of this colour, `1` px square with the hotspot in its middle, when it comes into range.
@@ -354,6 +357,16 @@ impl State {
         surface.commit();
     }
 
+    /// An animating window's next dot, drawn as slowly as it is told to.
+    fn animate(&mut self) {
+        let Some(slow) = self.spec.animates else { return };
+        std::thread::sleep(Duration::from_millis(slow));
+        let mut log = self.log.lock().unwrap();
+        let n = log.samples.len() as f64;
+        log.samples.push(Sample { at: (20.0 + (n * 7.0) % 200.0, 20.0 + (n / 28.0).floor() * 7.0 % 200.0), heard: monotonic(), shown: None });
+        self.waiting.push(log.samples.len() - 1);
+    }
+
     fn tool(&self, tool: &ZwpTabletToolV2) -> usize {
         self.tools.iter().position(|t| t == tool).unwrap_or(usize::MAX)
     }
@@ -380,6 +393,11 @@ impl WindowHandler for State {
         surface.damage_buffer(0, 0, width as i32, height as i32);
         self.window.commit();
         self.canvas = Some(canvas);
+        if self.spec.animates.is_some() && !self.framing {
+            self.spec.framed = true;
+            self.animate();
+            self.ink(qh);
+        }
         // The answer comes after the compositor took the buffer in.
         conn.display().sync(qh, Drawn(width, height));
     }
@@ -391,6 +409,7 @@ impl CompositorHandler for State {
     fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.framing = false;
         self.log.lock().unwrap().heard.push(true);
+        self.animate();
         self.ink(qh);
     }
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
