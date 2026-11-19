@@ -78,17 +78,18 @@ fn a_held_swipe_holds_the_map_with_its_lit_cell_where_the_screen_is() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap_ms = 200\n").start();
     let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
-    // Three tenths of the width to the left, held: the cell to the right a third of the way in.
-    let held = three_held((0.7, 0.5), (0.4, 0.5));
+    // 15 mm to the left (0.08 of the width), held short of the commit: the cell to the right a
+    // little way in.
+    let held = three_held((0.7, 0.5), (0.62, 0.5));
     compositor.replay_events(&held);
     let map = shown(&compositor);
     assert_eq!(map.lit[1], 1000);
-    assert!((1150..1450).contains(&map.lit[0]), "between the middle and the cell right of it: {map:?}");
+    assert!((1030..1200).contains(&map.lit[0]), "between the middle and the cell right of it: {map:?}");
     std::thread::sleep(std::time::Duration::from_millis(400));
     assert!(display(&compositor).move_map.is_some(), "held past its time, it stays");
     compositor.replay_events(&lift(&held));
     wait_for("gone after letting go", || display(&compositor).move_map.is_none().then_some(()));
-    assert_eq!(compositor.active_cell(), 4, "short of halfway: back");
+    assert_eq!(compositor.active_cell(), 4, "short of the commit: back");
 }
 
 #[test]

@@ -56,17 +56,17 @@ fn overview_taps_and_pans() {
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
     compositor.wait_still();
 
-    // Dragging the zoomed-out cells right travels 1/0.5 as far: two cells back to a.
+    // Dragging the cells right goes as three fingers do: one cell back, to b, however far and fast.
     enter_overview(&compositor);
     let drag: Vec<_> = (0..=10).map(|i| (i * 16_000, 0.3 + 0.06 * i as f64, 0.5)).collect();
     compositor.replay_finger(&drag);
     assert_eq!(compositor.state().view, View::Overview, "a pan stays in the overview");
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
     compositor.wait_still();
 
     compositor.replay_finger(&[(0, 0.5, 0.08)]);
     let state = compositor.state();
-    assert_eq!((state.view, state.active_workspace), (View::Home, 0), "a tap above goes to the empty cell there");
+    assert_eq!((state.view, state.active_workspace), (View::Home, 1), "a tap above goes to the empty cell above b");
 }
 
 /// Center of the n-th dock tile on a 1520x952 output with three apps, screen-normalized.
