@@ -4,13 +4,14 @@ use smithay::{
         TabletToolEvent,
         TabletToolProximityEvent, TabletToolTipEvent, TabletToolTipState,
     },
+    input::pointer::CursorImageStatus,
     input::tablet::{
         Tablet, TabletDescriptor, TabletSeatTrait,
         tool::{AxisFrame, ButtonEvent, DownEvent, MotionEvent, ProximityInEvent, ProximityOutEvent, TabletToolHandle, UpEvent},
     },
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
-        wayland_server::{Resource, protocol::wl_surface::WlSurface},
+        wayland_server::{Resource, backend::ClientId, protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Point, SERIAL_COUNTER},
 };
@@ -29,6 +30,10 @@ pub struct Pen {
     pub(super) shows_cursor: bool,
     /// The tools seen, each with the tablet it was last near: they go with it.
     tools: Vec<(TabletDescriptor, TabletToolDescriptor)>,
+    /// The tool over an app that takes it: which, whose app, where.
+    over: Option<(TabletToolDescriptor, ClientId, Point<f64, Logical>)>,
+    /// The cursor an app gave a tool, kept while the tool stays over that app.
+    images: Vec<(TabletToolDescriptor, CursorImageStatus)>,
     /// Tablets that went, with their tools, until the clients are told so.
     going: std::collections::VecDeque<(Tablet, Vec<TabletToolDescriptor>)>,
 }
@@ -120,6 +125,8 @@ impl Subline {
                         self.pen.tools.retain(|(_, t)| *t != seen.1);
                         self.pen.tools.push(seen);
                         let target = self.pen_target(pos, &tool);
+                        let app = target.as_ref().and_then(|(surface, _)| surface.client());
+                        self.pen_over(tool.descriptor(), app.map(|client| (client.id(), pos)));
                         let axis = Some(self.axis_frame(&event));
                         tool.proximity_in(self, target.clone(), tablet, &ProximityInEvent { location: pos, axis, serial: SERIAL_COUNTER.next_serial(), time: event.time() });
                         self.pen_cursor(target.is_some(), pos, event.time());
@@ -238,6 +245,8 @@ impl Subline {
         tool.axis(self, axis);
         tool.motion(self, target.clone(), &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
         let tablet = target.is_some() || tool.is_grabbed();
+        let app = tool.grab_start_data().and_then(|d| d.focus).or(target.clone()).and_then(|(surface, _)| surface.client());
+        self.pen_over(tool.descriptor(), app.filter(|_| tablet).map(|client| (client.id(), pos)));
         if self.perf.on
             && let Some(client) = tool.grab_start_data().and_then(|d| d.focus).or(target.clone()).and_then(|(surface, _)| surface.client())
         {
@@ -247,11 +256,11 @@ impl Subline {
         tablet
     }
 
-    /// Over an app that takes the pen the cursor hides (`pen.hide_cursor`); elsewhere, or when
-    /// it shows, the pointer follows the pen.
+    /// Over an app that takes the pen the pointer's cursor hides and the tool's own shows, if any
+    /// does (`pen_cursor_shown`); elsewhere the pointer follows the pen.
     fn pen_cursor(&mut self, tablet: bool, pos: Point<f64, Logical>, time: InputTime) {
-        if tablet && self.settings.flag("pen.hide_cursor") {
-            self.pen.redraw |= std::mem::replace(&mut self.cursor.visible, false);
+        if tablet {
+            self.pen.redraw |= std::mem::replace(&mut self.cursor.visible, false) || self.pen_cursor_shown().is_some();
         } else {
             self.pointer_moved(pos, time);
             self.pen.shows_cursor = true;
@@ -281,7 +290,47 @@ impl Subline {
         if std::mem::take(&mut self.pen.shows_cursor) {
             self.cursor.visible = false;
         }
+        self.pen.over = None;
+        self.pen.images.clear();
         self.pen.redraw = true;
+    }
+
+    /// `tool` is over `app` at a point, or over none that takes it. The cursor an app gave it
+    /// goes when it leaves that app: the next one says its own.
+    fn pen_over(&mut self, tool: &TabletToolDescriptor, app: Option<(ClientId, Point<f64, Logical>)>) {
+        let was = self.pen.over.take().filter(|(t, ..)| t == tool).map(|(_, client, _)| client);
+        if was != app.as_ref().map(|(client, _)| client.clone()) {
+            self.pen.images.retain(|(t, _)| t != tool);
+            self.pen.redraw = true;
+        }
+        self.pen.over = app.map(|(client, at)| (tool.clone(), client, at));
+    }
+
+    /// An app asked for `tool`'s cursor to be `image` (Smithay lets only the app under the tool).
+    pub fn pen_tool_image(&mut self, tool: &TabletToolDescriptor, image: CursorImageStatus) {
+        if !self.pen.over.as_ref().is_some_and(|(t, ..)| t == tool) {
+            return;
+        }
+        self.pen.images.retain(|(t, _)| t != tool);
+        self.pen.images.push((tool.clone(), image));
+        self.request_redraw();
+    }
+
+    /// The tool's cursor and where it is drawn: over an app that takes the pen, unless
+    /// `pen.hide_cursor` (then none shows); the app's for that tool, or the arrow if it gave none.
+    pub fn pen_cursor_shown(&self) -> Option<(Point<f64, Logical>, CursorImageStatus)> {
+        let (tool, _, at) = self.pen.over.as_ref()?;
+        if self.settings.flag("pen.hide_cursor") {
+            return None;
+        }
+        let image = self.pen.images.iter().find(|(t, _)| t == tool).map_or_else(CursorImageStatus::default_named, |(_, image)| image.clone());
+        Some((*at, image))
+    }
+
+    /// The tablet's tilt (degrees along its x and y) as the screen has it: the pen maps to the
+    /// built-in display, which may be turned.
+    fn pen_turn(&self) -> crate::rotation::Rotation {
+        self.touch_display_on(false).filter(|&i| crate::rotation::turns(i)).map_or(crate::rotation::Rotation::Normal, |_| self.rotation.current)
     }
 
     fn axis_frame<I: InputBackend, E: TabletToolEvent<I>>(&self, event: &E) -> AxisFrame {
@@ -289,12 +338,19 @@ impl Subline {
         AxisFrame {
             pressure: event.pressure_has_changed().then(|| pressure_felt(event.pressure(), feel)),
             distance: event.distance_has_changed().then(|| event.distance()),
-            tilt: event.tilt_has_changed().then(|| event.tilt()),
-            rotation: event.rotation_has_changed().then(|| event.rotation()),
+            tilt: event.tilt_has_changed().then(|| tilt_turned(self.pen_turn(), event.tilt())),
+            rotation: event.rotation_has_changed().then(|| (event.rotation() + self.pen_turn().degrees() as f64).rem_euclid(360.0)),
             slider: event.slider_has_changed().then(|| event.slider_position()),
             wheel: event.wheel_has_changed().then(|| (event.wheel_delta(), event.wheel_delta_discrete())),
         }
     }
+}
+
+/// A tilt on the tablet as it is mounted, on the screen turned `turn`: the two angles turn as a
+/// vector does.
+fn tilt_turned(turn: crate::rotation::Rotation, (x, y): (f64, f64)) -> (f64, f64) {
+    let (tx, ty) = turn.to_screen(0.5 + x / 360.0, 0.5 + y / 360.0);
+    ((tx - 0.5) * 360.0, (ty - 0.5) * 360.0)
 }
 
 /// `pen.pressure`, from -1 (soft) to 1 (firm), raises the pressure to 3^feel: a quarter press
@@ -305,7 +361,17 @@ fn pressure_felt(pressure: f64, feel: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::pressure_felt;
+    use super::{pressure_felt, tilt_turned};
+    use crate::rotation::Rotation;
+
+    #[test]
+    fn tilt_turns_with_the_screen() {
+        let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9;
+        assert!(near(tilt_turned(Rotation::Normal, (30.0, -10.0)), (30.0, -10.0)));
+        assert!(near(tilt_turned(Rotation::Rot90, (30.0, -10.0)), (10.0, 30.0)));
+        assert!(near(tilt_turned(Rotation::Rot180, (30.0, -10.0)), (-30.0, 10.0)));
+        assert!(near(tilt_turned(Rotation::Rot270, (30.0, -10.0)), (-10.0, -30.0)));
+    }
 
     #[test]
     fn pressure_feel_bends_the_curve_between_its_ends() {

@@ -1,5 +1,6 @@
 //! The pointer's cursor, drawn by subline. It shows
-//! while a mouse or touchpad is in use and hides at the next touch.
+//! while a mouse or touchpad is in use and hides at the next touch. A pen over an app that takes
+//! it has its tool's cursor drawn the same way where the tool is (`pen_cursor_shown`).
 
 use smithay::{
     backend::{
@@ -54,16 +55,20 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        if !self.cursor.visible {
-            return Vec::new();
-        }
-        let Some(pointer) = self.seat.get_pointer() else { return Vec::new() };
-        let pos = pointer.current_location();
+        let (pos, status) = match self.pen_cursor_shown() {
+            Some(tool) => tool,
+            None if self.cursor.visible => match self.seat.get_pointer() {
+                Some(pointer) => (pointer.current_location(), self.cursor.status.clone()),
+                None => return Vec::new(),
+            },
+            None => return Vec::new(),
+        };
         if !view.to_f64().contains(pos) {
             return Vec::new();
         }
-        match self.cursor.status.clone() {
+        match status {
             CursorImageStatus::Hidden => Vec::new(),
+            CursorImageStatus::Surface(surface) if !smithay::utils::IsAlive::alive(&surface) => Vec::new(),
             CursorImageStatus::Surface(surface) => {
                 let hotspot = with_states(&surface, |states| {
                     states.data_map.get::<CursorImageSurfaceData>().map(|d| d.lock().unwrap().hotspot).unwrap_or_default()

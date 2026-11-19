@@ -7,6 +7,10 @@ use common::{
 };
 use subline_ipc::{PenKind, PerfCommand, PerfStatus, Request, Response};
 
+fn pen_with(compositor: &Compositor, kind: PenKind, at: (f64, f64), tilt: [f64; 2], eraser: bool) {
+    compositor.pen_with(subline_ipc::PenInput { kind, at: [at.0, at.1], pressure: 0.0, tilt, eraser, time_us: None });
+}
+
 fn perf(compositor: &Compositor, command: PerfCommand) -> PerfStatus {
     match compositor.send(Request::Perf(command)) {
         Response::Perf(status) => status,
@@ -169,4 +173,66 @@ fn with_late_latching_off_frames_still_come() {
     stroke(&compositor, 30);
     let samples = wait_for("every sample shown", || Some(window.samples()).filter(|s| s.len() >= 30 && s.iter().all(|s| s.shown.is_some())));
     assert!(samples.len() >= 30);
+}
+
+/// An app's cursor for a tool is drawn where the tool is while it is over that app, with
+/// `pen.hide_cursor` off; with it on (as it is unless set) none shows.
+#[test]
+fn a_tools_cursor_from_its_app_is_drawn_where_the_tool_is() {
+    let red = |compositor: &Compositor, at: (usize, usize)| compositor.screenshot().pixel(at) == [255, 0, 0];
+    let spec = PenSpec { cursor: Some((0xffff0000, 16)), ..Default::default() };
+
+    let compositor = Compositor::new("1520x952").config("version = 1\n[pen]\nhide_cursor = false\n").start();
+    let window = compositor.open_pen("pen.cursor", spec);
+    compositor.wait_still();
+    compositor.pen(PenKind::In, (0.5, 0.5), 0.0);
+    wait_for("the tool's cursor drawn", || red(&compositor, (760, 476)).then_some(()));
+    compositor.pen(PenKind::Motion, (0.6, 0.5), 0.0);
+    wait_for("the cursor where the tool went", || red(&compositor, (912, 476)).then_some(()));
+    assert!(!red(&compositor, (760, 476)));
+    compositor.pen(PenKind::Out, (0.6, 0.5), 0.0);
+    wait_for("gone with the tool", || (!red(&compositor, (912, 476))).then_some(()));
+    drop(window);
+
+    let compositor = Compositor::start("1520x952");
+    let window = compositor.open_pen("pen.cursor", spec);
+    compositor.wait_still();
+    compositor.pen(PenKind::In, (0.5, 0.5), 0.0);
+    compositor.pen(PenKind::Motion, (0.5, 0.5), 0.0);
+    wait_for("in range", || window.told().iter().any(|t| matches!(t, Told::Motion(..))).then_some(()));
+    compositor.send(Request::State);
+    assert!(!red(&compositor, (760, 476)), "hidden over an app that takes the pen");
+}
+
+/// Without a cursor from the app, `pen.hide_cursor` off shows the arrow at the tool, and the
+/// pointer stays where it was.
+#[test]
+fn a_tool_without_a_cursor_of_its_own_shows_the_arrow_when_asked() {
+    let compositor = Compositor::new("1520x952").config("version = 1\n[pen]\nhide_cursor = false\n").start();
+    let _window = compositor.open_pen("pen.arrow", PenSpec::default());
+    compositor.wait_still();
+    let none = compositor.screenshot();
+    compositor.pen(PenKind::In, (0.5, 0.5), 0.0);
+    wait_for("the arrow at the tool", || (changed_about(&none, &compositor.screenshot(), (772, 488)) > 20).then_some(()));
+    compositor.pen(PenKind::Out, (0.5, 0.5), 0.0);
+    wait_for("gone", || (changed_about(&none, &compositor.screenshot(), (772, 488)) == 0).then_some(()));
+}
+
+/// The other end of the pen is a tool of its own, told as an eraser; tilt reaches the app as
+/// the turned screen has it.
+#[test]
+fn the_eraser_is_told_as_one_and_tilt_turns_with_the_screen() {
+    let compositor = Compositor::new("952x1520").rotation(90).start();
+    let window = compositor.open_pen("pen.tilt", PenSpec::default());
+    compositor.wait_still();
+    pen_with(&compositor, PenKind::In, (0.5, 0.5), [30.0, -10.0], false);
+    let told = wait_for("in range", || Some(window.told()).filter(|t| t.contains(&Told::In(0))));
+    assert!(told.contains(&Told::ToolAdded { tool: 0, eraser: false }));
+    let tilt = told.iter().find_map(|t| if let Told::Tilt(_, x, y) = t { Some((*x, *y)) } else { None }).expect("a tilt");
+    assert!((tilt.0 - 10.0).abs() < 0.1 && (tilt.1 - 30.0).abs() < 0.1, "turned a quarter with the screen: {tilt:?}");
+    pen_with(&compositor, PenKind::Out, (0.5, 0.5), [0.0; 2], false);
+
+    pen_with(&compositor, PenKind::In, (0.5, 0.5), [0.0; 2], true);
+    let told = wait_for("the eraser in range", || Some(window.told()).filter(|t| t.contains(&Told::In(1))));
+    assert!(told.contains(&Told::ToolAdded { tool: 1, eraser: true }), "{told:?}");
 }

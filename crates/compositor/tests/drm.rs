@@ -341,6 +341,8 @@ struct Kms {
     connectors: BTreeMap<String, Option<String>>,
     /// CRTC → (active, mode name).
     crtcs: BTreeMap<String, (bool, String)>,
+    /// Planes with a CRTC to show on: a display's primary, and its cursor's while it has one.
+    planes: usize,
 }
 
 impl Kms {
@@ -363,7 +365,13 @@ impl Kms {
     fn parse(text: &str) -> Self {
         let mut kms = Kms::default();
         let (mut crtc, mut connector) = (None::<String>, None::<String>);
+        let mut plane = false;
         for line in text.lines() {
+            if !line.starts_with('\t') {
+                plane = line.starts_with("plane[");
+            } else if plane && line.strip_prefix("\tcrtc=").is_some_and(|crtc| crtc != "(null)") {
+                kms.planes += 1;
+            }
             if let Some(rest) = line.strip_prefix("crtc[") {
                 crtc = rest.split_once("]: ").map(|(_, n)| n.to_owned());
                 connector = None;
@@ -1001,6 +1009,31 @@ fn a_uinput_pen_inks_and_is_followed_to_the_vblank() {
             drop(window);
             wait_for("the window gone", || (drm.focused_app().as_deref() != Some(app)).then_some(()));
         }
+    });
+}
+
+/// An app's cursor for the pen is put on the display's cursor plane, as the pointer's is: it
+/// moves without the frame being drawn again.
+#[test]
+fn a_tools_cursor_rides_the_cursor_plane() {
+    use common::pen::{PenSpec, PenWindow, Told};
+    with_card("tool cursor", |setup| {
+        let drm = Drm::start_in(setup, None, Some("version = 1\n[pen]\nhide_cursor = false\n"));
+        let mut injector = Injector::start(false);
+        let window = PenWindow::open(&drm.wayland, "pen.cursor", 0xffffffff, PenSpec { cursor: Some((0xffff0000, 16)), ..Default::default() });
+        wait_for("pen.cursor", || (drm.focused_app()? == "pen.cursor").then_some(()));
+        drm.wait_still();
+        let Some(before) = Kms::read(setup).map(|kms| kms.planes) else {
+            note(setup, "KMS state unread (no sudo): the tool's cursor plane not checked");
+            return;
+        };
+        injector.send(serde_json::json!({ "pen-stroke": { "points": pen_circle(30), "hz": 133.0, "stays": true } }));
+        wait_for("the stroke done", || window.told().iter().any(|t| matches!(t, Told::Up(_))).then_some(()));
+        let hovering = wait_for("a plane more while the tool hovers", || Kms::read(setup).map(|kms| kms.planes).filter(|planes| *planes == before + 1));
+        injector.send(serde_json::json!({ "pen-stroke": { "points": pen_circle(3), "hz": 133.0 } }));
+        wait_for("out of range", || window.told().iter().any(|t| matches!(t, Told::Out(_))).then_some(()));
+        wait_for("the plane given back", || Kms::read(setup).map(|kms| kms.planes).filter(|planes| *planes == before));
+        note(setup, &format!("tool cursor: planes lit {before} without it, {hovering} while the tool hovers over its app"));
     });
 }
 

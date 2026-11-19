@@ -138,7 +138,12 @@ impl Subline {
             }
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. } | InputEvent::Special(_) => {}
         }
-        if local || std::mem::take(&mut self.pen.redraw) {
+        if std::mem::take(&mut self.pen.redraw)
+            && let Some(output) = self.touch_display_on(false).map(|i| self.displays.list[i].output.clone())
+        {
+            self.queue_redraw(&output);
+            self.redraw_where_input_is();
+        } else if local {
             self.redraw_where_input_is();
         }
     }
