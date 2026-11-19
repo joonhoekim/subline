@@ -1390,9 +1390,19 @@ impl Subline {
         let overview = self.displays.list[here.display].desk.shell.view == View::Overview;
         let facts = (overview || held.grid.is_some()).then(|| self.grid_facts(here.display));
         self.parts(here, |p| {
+            let active = p.cx.layout.active_cell();
+            let (focused, zoom) = {
+                let scene = Scene::of(&p.cx, &*p.desk, p.drag, p.space, p.dialogs);
+                (scene.empty_cells().into_iter().find(|(i, _)| *i == active).map(|(_, r)| r), scene.camera.zoom(scene.frame))
+            };
+            let mut elements = match focused {
+                Some(rect) => p.desk.highlight.cell_elements(renderer, p.cx.settings, p.cx.frame, active, rect, zoom, scale),
+                None => Vec::new(),
+            };
             let desk = &*p.desk;
             let scene = Scene::of(&p.cx, desk, p.drag, p.space, p.dialogs);
-            Overview::render(&scene, &mut crate::surfaces::draw!(p, renderer, scale), &desk.motion, held, facts, desk.wallpaper.blurred.as_deref())
+            elements.extend(Overview::render(&scene, &mut crate::surfaces::draw!(p, renderer, scale), &desk.motion, held, facts, desk.wallpaper.blurred.as_deref()));
+            elements
         })
     }
 }

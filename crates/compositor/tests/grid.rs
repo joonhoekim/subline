@@ -214,7 +214,7 @@ fn a_held_swipe_shows_the_next_cell_and_rubber_bands_at_the_edge() {
 
 #[test]
 fn the_overview_from_far_enough_shows_the_grid_whole_and_still() {
-    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nzoom = 0.22\n").start();
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nzoom = 0.22\n[focus]\nborder = false\n").start();
     let _a = compositor.open("test.a", RED.0);
     compositor.send(Request::Workspace(6));
     let _b = compositor.open("test.b", BLUE.0);
@@ -376,7 +376,7 @@ fn the_glance_action_is_the_overview_where_no_stage_lies_beyond_it() {
 
 #[test]
 fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
-    let compositor = Compositor::new("1520x952").config(&format!("{}list = true\n", common::TWO_STAGES)).start();
+    let compositor = Compositor::new("1520x952").config(&format!("{}list = true\n[focus]\nborder = false\n", common::TWO_STAGES)).start();
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -478,7 +478,7 @@ fn the_cells_stand_the_gap_apart_and_the_whole_view_moves_into_the_lists_room() 
 
 #[test]
 fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
-    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nfit = true\nlist = true\n").start();
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nfit = true\nlist = true\n[focus]\nborder = false\n").start();
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -504,7 +504,7 @@ fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
     compositor.wait_still();
 
     // A grid that fits at the overview's zoom stays at it, the whole grid in sight.
-    compositor.configure("version = 1\n[workspaces]\nrows = 1\ncolumns = 3\n[overview]\nzoom = 0.2\nfit = true\n");
+    compositor.configure("version = 1\n[workspaces]\nrows = 1\ncolumns = 3\n[overview]\nzoom = 0.2\nfit = true\n[focus]\nborder = false\n");
     wait_for("one row", || (compositor.state().workspaces.len() == 3).then_some(()));
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -799,7 +799,7 @@ fn a_grids_size_changes_around_its_middle() {
 
 #[test]
 fn the_whole_view_lays_out_a_grid_by_its_own_size() {
-    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nzoom = 0.22\nfit = true\nlist = true\n[workspaces]\nsize_1 = \"5x1\"\n").start();
+    let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nzoom = 0.22\nfit = true\nlist = true\n[workspaces]\nsize_1 = \"5x1\"\n[focus]\nborder = false\n").start();
     assert_eq!(compositor.state().workspaces.len(), 5);
     compositor.send(Request::Workspace(1));
     let _a = compositor.open("test.a", RED.0);

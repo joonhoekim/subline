@@ -144,6 +144,7 @@ impl Subline {
         self.overview_together();
         self.follow_release();
         self.empty_settle();
+        self.highlight_view_changed();
         if self.desk().shell.view != View::Home {
             self.home_search_end();
             self.home.forget_chosen();

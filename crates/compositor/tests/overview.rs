@@ -393,7 +393,8 @@ fn gestures_follow_their_bindings() {
 
 #[test]
 fn the_overview_zoom_follows_the_setting_as_it_changes() {
-    let compositor = Compositor::start("1520x952");
+    // Measured by the window's colour: no focus line over its edges.
+    let compositor = Compositor::new("1520x952").config("version = 1\n[focus]\nborder = false\n").start();
     let w = TestWindow::open(&compositor.wayland, "test.a", 0xffc02020);
     wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     enter_overview(&compositor);
@@ -404,7 +405,7 @@ fn the_overview_zoom_follows_the_setting_as_it_changes() {
     };
     assert_eq!(width(), 760, "half the screen by default");
 
-    std::fs::write(compositor.dir().join("subline/config.toml"), "version = 1\n[overview]\nzoom = 0.3\n").unwrap();
+    std::fs::write(compositor.dir().join("subline/config.toml"), "version = 1\n[overview]\nzoom = 0.3\n[focus]\nborder = false\n").unwrap();
     wait_for("the new zoom", || (compositor.state().animating || width() != 760).then_some(()));
     compositor.wait_still();
     assert_eq!(width(), 456);

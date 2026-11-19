@@ -1,5 +1,6 @@
 //! The focused window marked when more than one window is on screen: a thin line just inside
-//! its tile, and the other windows dimmed. Both follow focus with springs.
+//! its tile, and the other windows dimmed. Both follow focus with springs. In the overview the
+//! focus is always marked, an empty cell's too.
 
 use std::time::Instant;
 
@@ -47,11 +48,19 @@ impl Piece {
     }
 }
 
-/// Where a tile is laid out in the space: its window's place, or the place kept for one.
-fn laid(space: &Space<Window>, comings: &[crate::launch::Carded], tile: &Tile) -> Option<Rectangle<f64, Logical>> {
-    match tile {
-        Tile::Window(window) => crate::state::tile_geometry(space, window).map(|g| g.to_f64()),
-        Tile::Coming(id) => comings.iter().find(|c| c.id == *id).map(|c| c.rect.to_f64()),
+/// What the line is around: a tile, or in the overview an empty cell.
+#[derive(Debug, Clone, PartialEq)]
+enum Mark {
+    Tile(Tile),
+    Cell(usize),
+}
+
+/// Where a mark is laid out in the space: its window's place, the place kept for one, or the cell's.
+fn laid(space: &Space<Window>, comings: &[crate::launch::Carded], cells: &[Rectangle<i32, Logical>], mark: &Mark) -> Option<Rectangle<f64, Logical>> {
+    match mark {
+        Mark::Tile(Tile::Window(window)) => crate::state::tile_geometry(space, window).map(|g| g.to_f64()),
+        Mark::Tile(Tile::Coming(id)) => comings.iter().find(|c| c.id == *id).map(|c| c.rect.to_f64()),
+        Mark::Cell(i) => cells.get(*i).map(|c| c.to_f64()),
     }
 }
 
@@ -59,8 +68,8 @@ fn laid(space: &Space<Window>, comings: &[crate::launch::Carded], tile: &Tile) -
 pub struct Highlight {
     /// How much of the highlight is drawn, 0 to 1.
     shown: Slide,
-    /// The tile the line is around.
-    focus: Option<Tile>,
+    /// What the line is around.
+    focus: Option<Mark>,
     /// The line's offset from its window's rect while it moves over: x, y, w, h (logical px of the layout).
     rect: [Motion; 4],
     /// Where the focused window was at the last layout, for the line to leave from once it is gone.
@@ -68,6 +77,8 @@ pub struct Highlight {
     edges: [Piece; 4],
     /// How dimmed each tile is, by id, 0 to 1 (times the strength).
     dims: Vec<(u64, Slide, Piece)>,
+    /// How many windows the last layout showed at rest.
+    visible: usize,
     /// Corner pieces for (colour, physical side, physical width): top-left, top-right, bottom-left, bottom-right.
     corners: Option<(([u8; 3], i32, i32), [MemoryRenderBuffer; 4])>,
 }
@@ -76,26 +87,27 @@ impl Highlight {
     /// Called with each layout: `visible` is how many windows the view shows once at rest;
     /// `away`, the keyboard is on another display.
     #[allow(clippy::too_many_arguments)]
-    pub fn update(&mut self, visible: usize, away: bool, view: View, layout: &Layout, space: &Space<Window>, comings: &[crate::launch::Carded], settings: &subline_config::Settings, omega: f64) {
+    pub fn update(&mut self, visible: usize, away: bool, view: View, layout: &Layout, space: &Space<Window>, comings: &[crate::launch::Carded], cells: &[Rectangle<i32, Logical>], settings: &subline_config::Settings, omega: f64) {
         let now = Instant::now();
-        let many = match view {
-            View::Overview => layout.tiles().nth(1).is_some(),
-            _ => visible >= 2,
-        };
+        self.visible = visible;
+        let many = view == View::Overview || visible >= 2;
         let wanted = settings.flag("focus.highlight") && (settings.flag("focus.border") || settings.flag("focus.dim"));
         let shown = match (wanted && many, away) {
             (false, _) => 0.0,
             (true, false) => 1.0,
             (true, true) => settings.number("focus.away"),
         };
-        let focus = layout.active_tile().cloned();
+        let focus = match layout.active_tile() {
+            Some(tile) => Some(Mark::Tile(tile.clone())),
+            None => (view == View::Overview).then(|| Mark::Cell(layout.active_cell())),
+        };
         let tiles: Vec<u64> = layout.tiles().map(Tile::id).collect();
         if self.shown.target != shown {
             self.shown.aim(shown, now, omega);
         }
 
         if focus != self.focus {
-            let geometry = |t: &Option<Tile>| t.as_ref().and_then(|t| laid(space, comings, t));
+            let geometry = |m: &Option<Mark>| m.as_ref().and_then(|m| laid(space, comings, cells, m));
             match (geometry(&self.focus).or(self.at), geometry(&focus)) {
                 (Some(old), Some(new)) => {
                     let delta = [old.loc.x - new.loc.x, old.loc.y - new.loc.y, old.size.w - new.size.w, old.size.h - new.size.h];
@@ -107,9 +119,12 @@ impl Highlight {
             }
             self.focus = focus.clone();
         }
-        self.at = focus.as_ref().and_then(|t| laid(space, comings, t));
+        self.at = focus.as_ref().and_then(|m| laid(space, comings, cells, m));
 
-        let focused = focus.as_ref().map(Tile::id);
+        let focused = match &focus {
+            Some(Mark::Tile(tile)) => Some(tile.id()),
+            _ => None,
+        };
         self.dims.retain(|(w, ..)| tiles.contains(w));
         for window in tiles {
             let target = if Some(window) == focused { 0.0 } else { 1.0 };
@@ -149,12 +164,8 @@ impl Highlight {
             return (Vec::new(), None);
         }
         let (mut line, mut dim) = (Vec::new(), None);
-        let border = settings.flag("focus.border");
-        if border && self.focus.as_ref().map(Tile::id) == Some(window) {
-            let [x, y, w, h] = self.rect.map(|m| m.value(now) * zoom);
-            let at = Rectangle::new(rect.loc + smithay::utils::Point::from((x, y)), ((rect.size.w + w).max(0.0), (rect.size.h + h).max(0.0)).into());
-            let (width, radius) = (settings.number("focus.border_width"), settings.number("focus.border_radius"));
-            line = self.border_elements(renderer, settings.focus_border_color(), at, (width, radius), shown, scale);
+        if matches!(&self.focus, Some(Mark::Tile(t)) if t.id() == window) {
+            line = self.line(renderer, settings, now, rect, zoom, shown, scale);
         }
         if settings.flag("focus.dim") {
             // Dimming is for working beside other windows; the overview shows every window alike.
@@ -170,6 +181,36 @@ impl Highlight {
             }
         }
         (line, dim)
+    }
+
+    /// The line around empty cell `cell`, drawn at `rect`, if the focus is there.
+    #[allow(clippy::too_many_arguments)]
+    pub fn cell_elements<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, now: Instant, cell: usize, rect: Rectangle<f64, Logical>, zoom: f64, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let shown = self.shown.value(now).clamp(0.0, 1.0) as f32;
+        if shown < 0.002 || self.focus != Some(Mark::Cell(cell)) {
+            return Vec::new();
+        }
+        self.line(renderer, settings, now, rect, zoom, shown, scale)
+    }
+
+    /// The line around `rect`, offset by where it is still sliding from.
+    #[allow(clippy::too_many_arguments)]
+    fn line<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, now: Instant, rect: Rectangle<f64, Logical>, zoom: f64, shown: f32, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        if !settings.flag("focus.border") {
+            return Vec::new();
+        }
+        let [x, y, w, h] = self.rect.map(|m| m.value(now) * zoom);
+        let at = Rectangle::new(rect.loc + smithay::utils::Point::from((x, y)), ((rect.size.w + w).max(0.0), (rect.size.h + h).max(0.0)).into());
+        let (width, radius) = (settings.number("focus.border_width"), settings.number("focus.border_radius"));
+        self.border_elements(renderer, settings.focus_border_color(), at, (width, radius), shown, scale)
     }
 
     /// `line`: its width and the curve of its inner corners, logical px.
@@ -226,7 +267,13 @@ impl Subline {
         let grid = self.grid_at_hand();
         let Subline { displays, grids, space, settings, .. } = self;
         let desk = displays.desk_mut();
-        desk.highlight.update(visible, away, view, grids.get(grid), space, &desk.comings, settings, omega);
+        desk.highlight.update(visible, away, view, grids.get(grid), space, &desk.comings, &desk.grid_cells, settings, omega);
+    }
+
+    /// The view changed without a new layout: the overview marks the focus however many windows.
+    pub fn highlight_view_changed(&mut self) {
+        let visible = self.desk().highlight.visible;
+        self.highlight_update(visible);
     }
 }
 

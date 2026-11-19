@@ -126,6 +126,35 @@ fn the_overview_shows_the_line_on_the_focused_tile() {
 }
 
 #[test]
+fn the_overview_marks_the_focus_on_a_lone_tile_and_on_an_empty_cell() {
+    let compositor = Compositor::start("1520x952");
+    let _a = compositor.open("test.a", RED.0);
+    compositor.wait_still();
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    let red = all(&shot, RED.1);
+    let left = red.iter().map(|p| p.0).min().unwrap();
+    let y = red.iter().map(|p| p.1).sum::<usize>() / red.len();
+    assert_eq!(shot.pixel((left - 2, y)), ACCENT, "a window alone is marked in the overview");
+
+    // Focus to the empty cell on its right: the line goes there.
+    compositor.action(Action::FocusColumnRight);
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Overview);
+    let shot = compositor.screenshot();
+    let line = all(&shot, ACCENT);
+    assert!(line.len() > 100, "a line round the empty cell: {}", line.len());
+    let right = all(&shot, RED.1).iter().map(|p| p.0).max().unwrap();
+    assert!(line.iter().all(|p| p.0 > right + 2), "right of a, none on it");
+
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert!(all(&compositor.screenshot(), ACCENT).is_empty(), "out of the overview, an empty cell bears no line");
+}
+
+#[test]
 fn a_custom_colour_and_the_accent() {
     let (compositor, _a, _b) = split("version = 1\n[focus]\nborder_color = \"custom\"\nborder_custom = \"#00ff00\"\n");
     assert_eq!(compositor.screenshot().pixel((761, MID_Y)), [0, 255, 0]);
