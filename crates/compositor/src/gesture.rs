@@ -427,7 +427,7 @@ impl Subline {
         }
     }
 
-    fn drag_begin(&mut self, axis: Axis, gain: f64, commit: f64) {
+    pub(crate) fn drag_begin(&mut self, axis: Axis, gain: f64, commit: f64) {
         let base = self.pan_drag(axis);
         self.drag = Some(Drag { axis, base, gain, commit, past_commit: false, landing: 0 });
     }
@@ -455,7 +455,7 @@ impl Subline {
         }
     }
 
-    fn swipe_update(&mut self, delta: f64) {
+    pub(crate) fn swipe_update(&mut self, delta: f64) {
         let Some(mut drag) = self.drag else { return };
         let delta = delta * drag.gain;
         let extent = self.extent(drag.axis);
@@ -478,7 +478,7 @@ impl Subline {
         self.request_redraw();
     }
 
-    fn swipe_end(&mut self, delta: f64, velocity: f64) {
+    pub(crate) fn swipe_end(&mut self, delta: f64, velocity: f64) {
         let Some(drag) = self.drag.take() else { return };
         let (delta, velocity) = (delta * drag.gain, velocity * drag.gain);
         let config = &self.recognizer.config;

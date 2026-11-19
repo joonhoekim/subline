@@ -9,7 +9,7 @@ use smithay::{
     output::Output,
     utils::{Logical, Point, Rectangle, Size},
 };
-use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected};
+use subline_gesture::{Axis, TouchEvent, VelocityTracker};
 use subline_i18n::tr;
 use subline_ipc::View;
 
@@ -199,15 +199,17 @@ impl Subline {
         true
     }
 
+    /// Over the whole grid a finger pans it both ways; over the overview it moves between cells
+    /// as three fingers do.
     fn shell_pan_begin(&mut self, touch: &mut ShellTouch, axis: Axis) {
-        let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
         if self.desk().shell.whole {
+            let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
             let now = Instant::now();
             touch.base = self.whole_pan(axis).value(now);
             touch.cross = Some((self.whole_pan(other(axis)).value(now), velocity));
         } else {
-            touch.base = self.pan_drag(axis);
-            touch.cross = Some((self.pan_drag(other(axis)), velocity));
+            let commit = self.recognizer.config.commit_of(self.extent(axis) / self.mm(1.0));
+            self.drag_begin(axis, 1.0, commit);
         }
     }
 
@@ -232,18 +234,9 @@ impl Subline {
                 self.whole_pan_hold(other(axis), base + along(other(axis), d));
             }
         } else {
-            let moved = along(axis, d) / self.pan_zoom(axis, Instant::now());
-            touch.track.velocity.push(t_us, moved);
-            if let Motion::Drag { offset } = self.motion_mut(axis) {
-                *offset = touch.base + moved;
-            }
-            if let Some((base, velocity)) = &mut touch.cross {
-                let across = along(other(axis), d) / self.pan_zoom(other(axis), Instant::now());
-                velocity.push(t_us, across);
-                if let Motion::Drag { offset } = self.motion_mut(other(axis)) {
-                    *offset = *base + across;
-                }
-            }
+            let delta = along(axis, d) / self.extent(axis);
+            touch.track.velocity.push(t_us, delta);
+            self.swipe_update(delta);
         }
         // A drag moves: the frame's tick lays it out, the lift commits it.
         self.request_redraw();
@@ -269,10 +262,7 @@ impl Subline {
             }
             self.whole_pan_release(axis, velocity);
         } else {
-            if let Some(v) = across {
-                self.shell_pan_end(other(axis), v);
-            }
-            self.shell_pan_end(axis, velocity);
+            self.swipe_end(along(axis, touch.track.moved()) / self.extent(axis), velocity);
         }
     }
 
@@ -374,32 +364,6 @@ impl Subline {
             Target::Empty => {}
         }
         self.set_view(View::Ribbon);
-        self.relayout();
-    }
-
-    /// A pan can carry over several cells: the overview is for going far.
-    /// It lands by what is shown, not only by how far the finger went. `velocity` is in the
-    /// ribbon's own pixels.
-    fn shell_pan_end(&mut self, axis: Axis, velocity: f64) {
-        let along_now = self.motion_mut(axis).value(Instant::now());
-        let config = &self.recognizer.config;
-        let (decel, omega) = (config.projection_decel_s, config.spring_omega);
-        let shown = self.pan_zoom(axis, Instant::now()) / self.mm(1.0);
-        let mut remaining = projected(along_now, velocity, decel);
-        let towards = if remaining < 0.0 { 1 } else { -1 };
-        loop {
-            if !self.layout().has_cell(crate::gesture::dir_of(axis, towards)) {
-                break;
-            }
-            let step = self.extent(axis);
-            if remaining.abs() < step * self.recognizer.config.commit_of(step * shown) {
-                break;
-            }
-            self.layout_mut().go(crate::gesture::dir_of(axis, towards));
-            remaining -= step * -(towards as f64);
-        }
-        self.motion_mut(axis).release(velocity, Instant::now(), omega);
-        self.desk_mut().overview.landing = true;
         self.relayout();
     }
 
@@ -1382,10 +1346,6 @@ impl Subline {
         let give = pan.give;
         pan.fit(-range, range, give).fling(velocity, range > 0.0, Instant::now(), &config);
         self.request_redraw();
-    }
-
-    fn pan_zoom(&self, axis: Axis, now: Instant) -> f64 {
-        self.scene().map_or(1.0, |s| s.pan_zoom(axis, now))
     }
 
     pub(crate) fn empty_cells(&self) -> Vec<(usize, Rectangle<f64, Logical>)> {

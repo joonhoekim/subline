@@ -1052,8 +1052,14 @@ fn a_hand_pan_in_the_revealing_overview_lands_on_a_cell() {
     compositor.wait_still();
     assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a));
 
-    // The finger takes the sheet from where it is shown and lets it land on red, in the middle.
+    // As three fingers: 9.5 mm, slowly, is short of the commit.
     compositor.replay_finger(&common::drag((0.5, 0.5), (0.55, 0.5), 600));
+    compositor.wait_still();
+    assert_eq!(compositor.active_cell(), 5, "a short pan springs back");
+
+    // The finger takes the sheet from where it is shown, past the commit (28 mm), and lets it land on
+    // red, in the middle.
+    compositor.replay_finger(&common::drag((0.5, 0.5), (0.65, 0.5), 600));
     compositor.wait_still();
     assert_eq!(compositor.active_cell(), 4);
     assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a), "red where it was, the middle");
