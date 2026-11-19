@@ -179,9 +179,10 @@ impl Empty {
 
     /// A finger let go at `velocity` (down positive, logical px/s) on cell `active`: home goes
     /// up or not, as returned.
-    pub fn release(&mut self, velocity: f64, height: i32, config: &subline_gesture::Config, active: usize, now: Instant) -> bool {
+    /// `px_per_mm`: the view's logical px in a millimetre.
+    pub fn release(&mut self, velocity: f64, height: i32, px_per_mm: f64, config: &subline_gesture::Config, active: usize, now: Instant) -> bool {
         self.at = active;
-        let (decel, fraction, omega) = (config.projection_decel_s, config.commit_fraction, config.spring_omega);
+        let (decel, fraction, omega) = (config.projection_decel_s, config.commit_of(height as f64 / px_per_mm), config.spring_omega);
         self.raise.release(-velocity / height as f64, now, decel, fraction, omega)
     }
 
@@ -359,7 +360,8 @@ impl Subline {
     pub fn empty_drag_end(&mut self, velocity: f64) {
         let Some(view) = self.viewport() else { return };
         let (config, active) = (self.recognizer.config.clone(), self.layout().active_cell());
-        let up = self.desk_mut().empty.release(velocity, view.size.h, &config, active, Instant::now());
+        let px_per_mm = self.mm(1.0);
+        let up = self.desk_mut().empty.release(velocity, view.size.h, px_per_mm, &config, active, Instant::now());
         self.empty_raised(up);
     }
 

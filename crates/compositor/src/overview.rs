@@ -383,7 +383,8 @@ impl Subline {
     fn shell_pan_end(&mut self, axis: Axis, velocity: f64) {
         let along_now = self.motion_mut(axis).value(Instant::now());
         let config = &self.recognizer.config;
-        let (decel, omega, fraction) = (config.projection_decel_s, config.spring_omega, config.commit_fraction);
+        let (decel, omega) = (config.projection_decel_s, config.spring_omega);
+        let shown = self.pan_zoom(axis, Instant::now()) / self.mm(1.0);
         let mut remaining = projected(along_now, velocity, decel);
         let towards = if remaining < 0.0 { 1 } else { -1 };
         loop {
@@ -391,7 +392,7 @@ impl Subline {
                 break;
             }
             let step = self.extent(axis);
-            if remaining.abs() < step * fraction {
+            if remaining.abs() < step * self.recognizer.config.commit_of(step * shown) {
                 break;
             }
             self.layout_mut().go(crate::gesture::dir_of(axis, towards));

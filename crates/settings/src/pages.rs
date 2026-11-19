@@ -296,7 +296,7 @@ pub static PAGES: &[Page] = &[
             Group { title: || tr!("gesture-recognition"), keys: &["gesture.edge_mm", "gesture.move_threshold_mm", "gesture.pinch_mm", "gesture.decision_window_ms"] },
             Group { title: || tr!("gesture-bottom-edge"), keys: &["gesture.dock_mm", "gesture.home_mm", "gesture.flick_mm_s"] },
             Group { title: || tr!("gesture-keyboard-edge"), keys: &["gesture.keyboard_edge_from", "gesture.keyboard_mm"] },
-            Group { title: || tr!("gesture-motion"), keys: &["gesture.spring_omega", "gesture.spring_damping", "gesture.projection_decel_s", "gesture.commit_fraction", "gesture.menu_grow", "gesture.switcher_grow", "gesture.window_grow", "gesture.zoom_settle_px", "gesture.zoom_quicken_px", "gesture.zoom_quicken"] },
+            Group { title: || tr!("gesture-motion"), keys: &["gesture.spring_omega", "gesture.spring_damping", "gesture.projection_decel_s", "gesture.commit_fraction", "gesture.commit_mm", "gesture.menu_grow", "gesture.switcher_grow", "gesture.window_grow", "gesture.zoom_settle_px", "gesture.zoom_quicken_px", "gesture.zoom_quicken"] },
             Group { title: || tr!("display-hints"), keys: &["hints.handle", "hints.keyboard"] },
             Group { title: || tr!("gesture-drag"), keys: &["dnd.edge_dwell"] },
         ],

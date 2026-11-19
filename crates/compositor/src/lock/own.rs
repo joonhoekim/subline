@@ -212,7 +212,7 @@ impl Subline {
                 self.lock_pulled(pulled);
             }
             TouchEvent::Up { slot } => {
-                let pulled = self.lock.unlock.release(slot, now, self.recognizer.config.projection_decel_s, omega);
+                let pulled = self.lock.unlock.release(slot, now, &self.recognizer.config, here.mm(1.0));
                 if pulled == Pulled::Tapped && !self.lock.unlock.is_open() {
                     if !self.lock_media_tap(here.viewport) {
                         self.lock_open();
@@ -291,9 +291,10 @@ impl Subline {
         let bottom = (view.loc.y + view.size.h) as f64;
         let now = Instant::now();
         let config = &self.recognizer.config;
-        let (window, omega) = (config.velocity_window_us, config.spring_omega);
+        let window = config.velocity_window_us;
         if end {
-            let pulled = self.lock.unlock.release(EDGE_SLOT, now, config.projection_decel_s, omega);
+            let px_per_mm = self.mm(1.0);
+            let pulled = self.lock.unlock.release(EDGE_SLOT, now, &self.recognizer.config, px_per_mm);
             if pulled == Pulled::Tapped {
                 self.lock_open();
             } else {

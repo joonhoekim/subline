@@ -16,6 +16,8 @@ pub struct Config {
     pub projection_decel_s: f64,
     /// Fraction of the step the projection must pass to commit.
     pub commit_fraction: f64,
+    /// But no further than this: a big screen asks no longer a swipe than a small one.
+    pub commit_mm: f64,
     pub spring_omega: f64,
     /// Touches starting this close to the top edge belong to the shell at once; at the bottom
     /// edge only once they go up.
@@ -54,6 +56,7 @@ impl Default for Config {
             velocity_window_us: 100_000,
             projection_decel_s: 0.4,
             commit_fraction: 0.5,
+            commit_mm: 50.0,
             spring_omega: 20.0,
             edge_mm: 3.5,
             top_edge_mm: 5.0,
@@ -69,6 +72,13 @@ impl Default for Config {
             action_mm: 15.0,
             edges: true,
         }
+    }
+}
+
+impl Config {
+    /// The fraction of a drag `length_mm` long its projection must pass to commit.
+    pub fn commit_of(&self, length_mm: f64) -> f64 {
+        if length_mm > 0.0 { self.commit_fraction.min(self.commit_mm / length_mm) } else { self.commit_fraction }
     }
 }
 

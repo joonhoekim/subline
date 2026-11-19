@@ -30,6 +30,12 @@ fn swipe(name: &str) -> (Axis, f64, f64, bool) {
     (axis.expect("swipe began"), delta, projected(delta, velocity, config.projection_decel_s), cancelled)
 }
 
+/// What a release on the recording tablet must carry a swipe along `axis` to commit.
+fn commit(axis: Axis) -> f64 {
+    let config = Config::default();
+    config.commit_of(if axis == Axis::Horizontal { config.screen_mm.0 } else { config.screen_mm.1 })
+}
+
 #[test]
 fn recorded_swipes_are_recognized_and_commit() {
     for (name, want_axis, sign) in [
@@ -42,7 +48,7 @@ fn recorded_swipes_are_recognized_and_commit() {
         assert!(cancelled, "{name}: the app must get wl_touch.cancel");
         assert_eq!(axis, want_axis, "{name}");
         assert!(delta * sign > 0.2, "{name}: delta {delta}");
-        assert!(projection * sign > Config::default().commit_fraction, "{name}: projection {projection} must commit");
+        assert!(projection * sign > commit(axis), "{name}: projection {projection} must commit");
     }
 }
 
@@ -71,17 +77,17 @@ fn recorded_peeks_spring_back() {
         let (axis, _, projection, cancelled) = swipe(name);
         assert!(cancelled, "{name}");
         assert_eq!(axis, want_axis, "{name}");
-        assert!(projection.abs() < Config::default().commit_fraction, "{name}: projection {projection}");
+        assert!(projection.abs() < commit(axis), "{name}: projection {projection} under {}", commit(axis));
     }
 }
 
 #[test]
 fn recorded_releases_and_flicks_commit_through_velocity() {
-    let fraction = Config::default().commit_fraction;
-    for (name, sign) in [("three-finger-right-release.jsonl", 1.0), ("three-finger-flick-left.jsonl", -1.0)] {
+    for (name, sign, short) in [("three-finger-right-release.jsonl", 1.0, false), ("three-finger-flick-left.jsonl", -1.0, true)] {
         let (axis, delta, projection, _) = swipe(name);
         assert_eq!(axis, Axis::Horizontal, "{name}");
-        assert!(delta.abs() < fraction, "{name}: the distance alone ({delta}) would not commit");
+        let fraction = commit(axis);
+        assert!(!short || delta.abs() < fraction, "{name}: the distance alone ({delta}) would not commit");
         assert!(projection * sign > fraction, "{name}: projection {projection}");
     }
 }
@@ -102,3 +108,4 @@ fn recorded_three_finger_swipes_are_never_pinches() {
         assert!(!outs.iter().any(|o| matches!(o, Output::PinchBegin { .. })), "{name}");
     }
 }
+

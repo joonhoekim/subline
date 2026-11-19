@@ -179,6 +179,7 @@ impl Subline {
         config.spring_omega = s.number("gesture.spring_omega");
         config.projection_decel_s = s.number("gesture.projection_decel_s");
         config.commit_fraction = s.number("gesture.commit_fraction");
+        config.commit_mm = s.number("gesture.commit_mm");
         subline_motion::set_damping(s.number("gesture.spring_damping"));
         config.dock_threshold_mm = s.number("gesture.dock_mm");
         config.home_mm = s.number("gesture.home_mm");

@@ -175,6 +175,7 @@ pub static KNOBS: &[Knob] = &[
     number("gesture.zoom_quicken", || tr!("setting-gesture-zoom-quicken"), 3.0, 1.0, 8.0, Unit::Times, || tr!("setting-gesture-zoom-quicken-about")),
     number("gesture.projection_decel_s", || tr!("setting-gesture-projection-decel-s"), 0.4, 0.1, 1.0, Unit::Seconds, || tr!("setting-gesture-projection-decel-s-about")),
     number("gesture.commit_fraction", || tr!("setting-gesture-commit-fraction"), 0.5, 0.2, 0.8, Unit::Fraction, || tr!("setting-gesture-commit-fraction-about")),
+    number("gesture.commit_mm", || tr!("setting-gesture-commit-mm"), 50.0, 10.0, 150.0, Unit::Mm, || tr!("setting-gesture-commit-mm-about")),
     number("gesture.menu_grow", || tr!("setting-gesture-menu-grow"), 0.85, 0.5, 1.0, Unit::Fraction, || tr!("setting-gesture-menu-grow-about")),
     number("gesture.switcher_grow", || tr!("setting-gesture-switcher-grow"), 0.94, 0.5, 1.0, Unit::Fraction, || tr!("setting-gesture-switcher-grow-about")),
     number("gesture.window_grow", || tr!("setting-gesture-window-grow"), 0.94, 0.5, 1.0, Unit::Fraction, || tr!("setting-gesture-window-grow-about")),

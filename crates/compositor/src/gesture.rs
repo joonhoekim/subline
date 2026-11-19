@@ -87,6 +87,8 @@ pub struct Drag {
     pub axis: Axis,
     base: f64,
     gain: f64,
+    /// The fraction of a step a release must carry it to move on.
+    commit: f64,
     past_commit: bool,
     /// Where a release now would move the focus: -1, 0 or 1.
     pub landing: isize,
@@ -107,6 +109,8 @@ pub struct ZoomSwipe {
     to: Level,
     base: f64,
     gain: f64,
+    /// The fraction of the way from `from` to `to` a release must carry it to get there.
+    commit: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -366,13 +370,20 @@ impl Subline {
         let bound = self.gesture_bound(fingers, gesture);
         tracing::debug!(fingers, ?gesture, ?bound, "gesture begin");
         let along = gesture.sign() * travel;
+        // A touchpad's travel is no distance on the screen: its commit stays a fraction.
+        let on_screen = !self.touchpad.pad.is_active();
+        let commit_over = |s: &Self, px: f64| {
+            let config = &s.recognizer.config;
+            if on_screen { config.commit_of(px / s.mm(1.0)) } else { config.commit_fraction }
+        };
         // Content follows the fingers, so going towards the next cell moves the grid back.
         let gain = |axis, towards: isize| -(towards as f64) * along / self.extent(axis);
         match bound {
             GestureBound::None => {}
             GestureBound::Cell(dir) => {
                 let (axis, towards) = axis_of(dir);
-                self.drag_begin(axis, gain(axis, towards));
+                let commit = commit_over(self, self.extent(axis));
+                self.drag_begin(axis, gain(axis, towards), commit);
                 self.leave_empty_home();
             }
             GestureBound::Overview | GestureBound::LeaveOverview => {
@@ -392,7 +403,11 @@ impl Subline {
                 if to == Level::Whole || from == Level::Ribbon {
                     self.whole_pan_reset();
                 }
-                self.swipe = Some(Swipe::Zoom(ZoomSwipe { from, to, base: self.desk().camera.view_zoom(Instant::now()), gain }));
+                // A pinch keeps the content under the fingers whatever the screen's size.
+                let pinch = matches!(gesture, Gesture::PinchIn | Gesture::PinchOut);
+                let span = (self.level_zoom(to) - self.level_zoom(from)).abs() / zoom_per_px;
+                let commit = if pinch { self.recognizer.config.commit_fraction } else { commit_over(self, span) };
+                self.swipe = Some(Swipe::Zoom(ZoomSwipe { from, to, base: self.desk().camera.view_zoom(Instant::now()), gain, commit }));
             }
             GestureBound::Action(action) => {
                 let mm = along * self.recognizer.config.screen_mm.1 / self.extent(Axis::Vertical);
@@ -409,9 +424,9 @@ impl Subline {
         }
     }
 
-    fn drag_begin(&mut self, axis: Axis, gain: f64) {
+    fn drag_begin(&mut self, axis: Axis, gain: f64, commit: f64) {
         let base = self.pan_drag(axis);
-        self.drag = Some(Drag { axis, base, gain, past_commit: false, landing: 0 });
+        self.drag = Some(Drag { axis, base, gain, commit, past_commit: false, landing: 0 });
     }
 
     fn action_swipe_update(&mut self, delta: f64) {
@@ -447,7 +462,7 @@ impl Subline {
         if let Motion::Drag { offset: o } = self.motion_mut(drag.axis) {
             *o = drag.base + offset;
         }
-        let past = has_neighbor && px.abs() > step * self.recognizer.config.commit_fraction;
+        let past = has_neighbor && px.abs() > step * drag.commit;
         drag.landing = if past { if px < 0.0 { 1 } else { -1 } } else { 0 };
         if past != drag.past_commit {
             drag.past_commit = past;
@@ -464,7 +479,7 @@ impl Subline {
         let Some(drag) = self.drag.take() else { return };
         let (delta, velocity) = (delta * drag.gain, velocity * drag.gain);
         let config = &self.recognizer.config;
-        let (omega, fraction) = (config.spring_omega, config.commit_fraction);
+        let (omega, fraction) = (config.spring_omega, drag.commit);
         let extent = self.extent(drag.axis);
         let projection = projected(delta, velocity, config.projection_decel_s) * extent;
         let (step, has_neighbor) = self.step(drag.axis, projection);
@@ -521,8 +536,8 @@ impl Subline {
 
     fn zoom_swipe_end(&mut self, delta: f64, velocity: f64) {
         let config = &self.recognizer.config;
-        let (omega, fraction, decel) = (config.spring_omega, config.commit_fraction, config.projection_decel_s);
         let Some(Swipe::Zoom(swipe)) = self.swipe else { return };
+        let (omega, fraction, decel) = (config.spring_omega, swipe.commit, config.projection_decel_s);
         let (delta, velocity) = (delta * swipe.gain, velocity * swipe.gain);
         let projected = swipe.base + 2.0 * projected(delta, velocity, decel);
         let (from, to) = (self.level_zoom(swipe.from), self.level_zoom(swipe.to));

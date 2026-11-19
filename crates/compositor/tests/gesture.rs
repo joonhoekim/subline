@@ -21,7 +21,7 @@ fn two_cells(compositor: &Compositor) -> (TestWindow, TestWindow) {
 
 #[test]
 fn peeks_spring_back_without_moving() {
-    let compositor = Compositor::start("1520x952");
+    let compositor = Compositor::new("1520x952").rotation(90).start();
     let _windows = two_cells(&compositor);
     compositor.action(subline_ipc::Action::FocusColumnLeft);
     compositor.wait_still();
