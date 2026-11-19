@@ -1,9 +1,14 @@
 //! iio-sensor-proxy's accelerometer for automatic rotation: claimed only while the screen is on
 //! and rotation is not locked, so the sensor (on this tablet a DSP streaming samples) can rest.
-//! Each claim reads the orientation at once; then `AccelerometerOrientation` is sent on as it
-//! changes. The bus is met on threads of its own.
+//! `AccelerometerOrientation` is sent on as it changes. What the proxy holds at a claim is its
+//! last reading from before it let the sensor go: it is read once the proxy has had time to
+//! read again, in case nothing changed for it to tell. The bus is met on threads of its own.
 
-use std::{collections::HashMap, sync::mpsc};
+use std::{
+    collections::HashMap,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 use smithay::reexports::calloop::channel;
 use zbus::{
@@ -15,6 +20,8 @@ use crate::rotation::Rotation;
 
 const NAME: &str = "net.hadess.SensorProxy";
 const PATH: &str = "/net/hadess/SensorProxy";
+/// The proxy reads its sensor every 0.7 s from the claim on.
+const FRESH_AFTER: Duration = Duration::from_millis(900);
 
 pub use super::light::Command;
 
@@ -25,7 +32,23 @@ pub fn start(out: channel::Sender<Rotation>) -> mpsc::Sender<Command> {
         let Ok(proxy) = Proxy::new(&conn, NAME, PATH, NAME) else { return };
         let mut listening = false;
         let mut claimed = false;
-        while let Ok(command) = rx.recv() {
+        let mut read_at: Option<Instant> = None;
+        loop {
+            let command = match read_at {
+                None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+                Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
+            };
+            let command = match command {
+                Ok(command) => command,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    read_at = None;
+                    if let Some(rotation) = proxy.get_property::<String>("AccelerometerOrientation").ok().and_then(|o| Rotation::from_sensor(&o)) {
+                        let _ = out.send(rotation);
+                    }
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            };
             match command {
                 Command::Claim if !claimed => {
                     if !proxy.get_property::<bool>("HasAccelerometer").unwrap_or(false) {
@@ -39,16 +62,15 @@ pub fn start(out: channel::Sender<Rotation>) -> mpsc::Sender<Command> {
                     match proxy.call_method("ClaimAccelerometer", &()) {
                         Ok(_) => {
                             claimed = true;
+                            read_at = Some(Instant::now() + FRESH_AFTER);
                             tracing::debug!("accelerometer: claimed");
-                            if let Some(rotation) = proxy.get_property::<String>("AccelerometerOrientation").ok().and_then(|o| Rotation::from_sensor(&o)) {
-                                let _ = out.send(rotation);
-                            }
                         }
                         Err(err) => tracing::warn!(%err, "accelerometer: not claimed"),
                     }
                 }
                 Command::Release if claimed => {
                     claimed = false;
+                    read_at = None;
                     tracing::debug!("accelerometer: released");
                     if let Err(err) = proxy.call_method("ReleaseAccelerometer", &()) {
                         tracing::debug!(%err, "accelerometer: release");
