@@ -40,6 +40,7 @@
 `lock.enabled`를 끄면 스스로 잠그는 것(유휴, 전원 키, 자기 전, 덮개)만 멈춘다. 잠그라는 요청(동작 `lock`, logind `Lock`)은 그래도 잠근다 \[잠정\]. 전원 키의 `off`와 덮개의 `off`는 끄기만 하고, 잠금은 유휴처럼 `lock.after_off` 뒤다 \[잠정\]. logind의 전원 키 처리는 `power.key_logind`대로 막는다(2026-10-15 사람 결정): `take`는 늘 logind의 `handle-power-key` 막기(block inhibitor)를 쥐어 logind가 전원 키에 아무것도 하지 않게 하고, `leave`는 쥐지 않으며, `auto`(기본)는 logind의 `HandlePowerKey`(`org.freedesktop.login1.Manager`의 속성)가 `ignore`가 아닐 때만 쥔다. 막기는 짧게 누르기뿐 아니라 logind의 길게 누르기(`HandlePowerKeyLongPress`)도 막는다. 이 기기는 `HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`라 `auto`는 쥐지 않고, 길게 눌러 끄는 길은 logind에 남는다(지금 그대로). logind 기본값(`poweroff`)인 기기에서는 `auto`가 쥐어, 짧게 누르기는 `power.key`대로만 하고 길게 눌러 끄는 것도 logind가 하지 않는다. 설정을 바꾸면 바로 다시 정한다. 판단은 `subline_power::KeyLogind::takes`, 쥐고 놓는 것은 logind 스레드다.
 
 - **깨운 전원 키** (2026-11-16): 잠든 동안과 깨어난 뒤 1.5초 안의 전원 키는 깨우기만 한다. 깨운 그 키가 잠이 끝난 것을 알기 전이나 직후에 도착해 화면을 다시 끄거나(`power.key = suspend`면 다시 재우던) 순서를 막는다.
+- **로그인 화면** (2026-11-20): 전원 키는 화면을 끄고 켜기만 한다(잠그지 않는다). 유휴로 어둑해지거나 꺼지지 않는다. logind의 PrepareForSleep만 들어(억제는 잡지 않는다) 깨운 전원 키가 위와 같이 깨우기만 한다. 전에는 그리터가 잠듦을 몰라 깨운 키가 화면을 다시 껐다.
 - **거절된 잠자기** (2026-11-16): logind가 잠자기를 거절하면 "잠들지 못했어요"와 까닭을 알리고, 유휴 잠자기는 5분 뒤 다시 청한다(전에는 사람이 다시 건드릴 때까지 청하지 않았다).
 - 어둑한 채 세션이 끝나거나 제자리에서 다시 시작하면 밝기를 먼저 되돌린다: 다음 세션이 어둑한 값을 고른 밝기로 알지 않게.
 

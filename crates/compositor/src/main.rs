@@ -277,6 +277,7 @@ fn start_shell(state: &mut State, event_loop: &EventLoop<'static, State>, args: 
         }
     }
     if args.greeter {
+        state.power_greeter(args.headless.is_none() && args.place.seat.is_none());
         state.greeter_start();
     }
     let manager = (args.drm && !args.greeter).then(|| session_env::manager(args.no_session_env));

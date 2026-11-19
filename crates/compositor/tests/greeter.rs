@@ -8,7 +8,7 @@ use std::{
 
 use common::{Compositor, keys::at, wait_for};
 use serde_json::{Value, json};
-use subline_ipc::Request;
+use subline_ipc::{PowerHook, Request};
 
 fn receive(stream: &mut UnixStream) -> Option<Value> {
     let mut len = [0u8; 4];
@@ -147,5 +147,28 @@ fn a_physical_key_puts_the_keyboard_away() {
     compositor.send(Request::KeyTap { code: 28 });
     assert!(compositor.wait_exit(), "logged in");
     assert_eq!(log.lock().unwrap()[1]["response"], "pw");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The power key blanks the login screen and lights it again, never locks, and the key that wakes
+/// the machine only wakes it.
+#[test]
+fn the_power_key_blanks_and_the_waking_key_only_wakes() {
+    let dir = std::env::temp_dir().join(format!("subline-greeter-power-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let sock = dir.join("greetd.sock");
+    let _log = mock_greetd(&sock);
+    let compositor = Compositor::new("952x1520").args(&["--greeter"]).envs(&[("GREETD_SOCK", &sock), ("HOME", &dir)]).start();
+    compositor.send(Request::DeviceKey { code: 116 });
+    let s = compositor.state();
+    assert!(s.screen_off && !s.locked, "{:?}", s.power);
+    compositor.send(Request::DeviceKey { code: 116 });
+    assert!(!compositor.state().screen_off);
+    compositor.send(Request::Power(PowerHook::PrepareForSleep(true)));
+    compositor.send(Request::Power(PowerHook::PrepareForSleep(false)));
+    compositor.send(Request::DeviceKey { code: 116 });
+    let s = compositor.state();
+    assert!(!s.screen_off && !s.locked, "the key that woke it: {:?}", s.power);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -106,6 +106,17 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
     tx
 }
 
+/// The login screen's: PrepareForSleep only, and no inhibitors.
+pub fn watch_sleep(out: channel::Sender<Signal>) {
+    let spawned = std::thread::Builder::new().name("logind".into()).spawn(move || {
+        let Ok(conn) = Connection::system().inspect_err(|err| tracing::warn!(%err, "logind: no system bus")) else { return };
+        listen(&conn, MANAGER_PATH.to_owned(), MANAGER, "PrepareForSleep", out);
+    });
+    if spawned.is_err() {
+        tracing::warn!("logind: no thread");
+    }
+}
+
 fn inhibit(conn: &Connection, what: &str, mode: &str) -> Option<OwnedFd> {
     let why = match what {
         "sleep" => "The lock screen shows before sleeping",

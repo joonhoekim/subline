@@ -180,6 +180,20 @@ impl Subline {
         self.power_settings();
     }
 
+    /// The login screen's: the power key only blanks it and lights it again, nothing idles or
+    /// locks, and with `logind` the sleep is heard so the key that wakes the machine only wakes it.
+    pub fn power_greeter(&mut self, logind: bool) {
+        let k = knobs(&self.settings, false);
+        let key = if k.key == KeyAction::OffLock { KeyAction::Off } else { k.key };
+        self.power.knobs = Knobs { lock: false, key, ..k };
+        if logind {
+            let tx = crate::state::to_loop(&self.loop_handle, |state, signal| {
+                state.power_logind(signal);
+            });
+            logind::watch_sleep(tx);
+        }
+    }
+
     /// The knobs read again.
     pub fn power_settings(&mut self) {
         if !self.power.on {
