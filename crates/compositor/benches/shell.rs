@@ -688,6 +688,10 @@ fn run(scenario: &Scenario, setup: &Setup, round: usize) -> BTreeMap<String, f64
         m.insert(format!("part_{name}_ms"), total / n);
     }
     m.insert("missed".into(), status.missed as f64);
+    if let Some((lead, margin)) = status.lead_us {
+        m.insert("lead_ms".into(), lead as f64 / 1000.0);
+        m.insert("margin_ms".into(), margin as f64 / 1000.0);
+    }
     let pen = std::mem::take(&mut *b.pen.lock().unwrap());
     if !pen.is_empty() {
         let refresh = status.refresh_us as f64 / 1000.0;
@@ -913,6 +917,7 @@ fn measure(scenarios: &[&Scenario], runs: usize, setup: &Setup, results: &mut BT
                     "    pen to screen p50 {:.2} p90 {:.2} p99 {:.2} ms ({:.2} / {:.2} / {:.2} frames); read>flush {:.2}, flush>commit {:.2}, commit>shown {:.2} ms at p50; missed {}",
                     ms("pen_p50_ms"), p90, ms("pen_p99_ms"), ms("pen_p50_frames"), ms("pen_p90_frames"), ms("pen_p99_frames"), ms("in_flush_p50_ms"), ms("in_commit_p50_ms"), ms("in_shown_p50_ms"), ms("missed")
                 );
+                eprintln!("    a frame is begun {:.2} ms before its vblank (margin {:.2} ms)", ms("lead_ms"), ms("margin_ms"));
             }
             results.entry(s.name.to_owned()).or_default().push(m);
         }

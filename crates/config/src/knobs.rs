@@ -276,6 +276,7 @@ pub static KNOBS: &[Knob] = &[
     flag("shaders.on", || tr!("setting-shaders-on"), true, || tr!("setting-shaders-on-about")),
     flag("display.shader_lock", || tr!("setting-display-shader-lock"), false, || tr!("setting-display-shader-lock-about")),
     flag("display.vrr", || tr!("setting-display-vrr"), false, || tr!("setting-display-vrr-about")),
+    flag("display.late_latch", || tr!("setting-display-late-latch"), true, || tr!("setting-display-late-latch-about")),
     flag("display.sharp_scaling", || tr!("setting-display-sharp-scaling"), true, || tr!("setting-display-sharp-scaling-about")),
     number("display.scale", || tr!("setting-display-scale"), 2.0, 0.5, 3.0, Unit::Times, || tr!("setting-display-scale-about")),
     Knob {

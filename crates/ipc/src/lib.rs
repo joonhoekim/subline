@@ -708,6 +708,10 @@ pub struct PerfStatus {
     /// Frames, on any display, shown a vblank or more later than the one they were drawn for.
     #[serde(default)]
     pub missed: u64,
+    /// How long before its vblank the main display begins a resting frame, and the margin in
+    /// that, once it has drawn enough to say.
+    #[serde(default)]
+    pub lead_us: Option<(u64, u64)>,
     /// Input to the screen, once a sample was followed there.
     #[serde(default)]
     pub input: Option<InputPerf>,

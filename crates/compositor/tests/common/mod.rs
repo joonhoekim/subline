@@ -51,15 +51,23 @@ const BASE: &[(&str, &str, &str)] = &[
     ("tutorial", "offer", "false"),
 ];
 
-/// `config` with whatever of `BASE` it does not set itself.
+/// `config` with whatever of `BASE` it does not set itself, and of `SUBLINE_TEST_SET`
+/// (`section.key=value,…`): a whole run with one setting another way, as the bench with
+/// `display.late_latch=false`.
 fn with_base(config: &str) -> String {
     let mut lines: Vec<String> = config.lines().map(str::to_owned).collect();
-    for (section, key, value) in BASE {
+    let asked = std::env::var("SUBLINE_TEST_SET").unwrap_or_default();
+    let asked = asked.split(',').filter_map(|set| {
+        let (name, value) = set.split_once('=')?;
+        let (section, key) = name.split_once('.')?;
+        Some((section, key, value))
+    });
+    for (section, key, value) in BASE.iter().copied().chain(asked) {
         let header = format!("[{section}]");
         let start = lines.iter().position(|l| l.trim() == header);
         let end = |from: usize| lines[from..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| from + i);
         match start {
-            Some(at) if lines[at + 1..end(at + 1)].iter().any(|l| l.split('=').next().map(str::trim) == Some(*key)) => {}
+            Some(at) if lines[at + 1..end(at + 1)].iter().any(|l| l.split('=').next().map(str::trim) == Some(key)) => {}
             Some(at) => lines.insert(at + 1, format!("{key} = {value}")),
             None => lines.extend([header, format!("{key} = {value}")]),
         }

@@ -140,3 +140,33 @@ fn a_tablet_that_goes_takes_its_tools_first_and_comes_back_new() {
     let order: Vec<&Told> = told.iter().filter(|t| !matches!(t, Told::Frame(_) | Told::Motion(..) | Told::Pressure(..) | Told::Tilt(..))).collect();
     assert_eq!(order, [&Told::Out(2), &Told::TabletAdded("subline pen".into()), &Told::In(2), &Told::TabletRemoved("subline pen".into())], "{told:?}");
 }
+
+/// Frames are begun late before the vblank once enough were drawn to say how long they take,
+/// and a window that inks at its frame callbacks keeps hearing them.
+#[test]
+fn frames_are_begun_before_the_vblank_and_windows_keep_hearing() {
+    let compositor = Compositor::start("1520x952");
+    let window = compositor.open_pen("pen.paced", PenSpec { framed: true, ..Default::default() });
+    compositor.wait_still();
+    perf(&compositor, PerfCommand::On);
+    for _ in 0..3 {
+        stroke(&compositor, 30);
+        wait_for("every sample shown", || Some(window.samples()).filter(|s| s.iter().all(|s| s.shown.is_some())));
+    }
+    let heard = window.log.lock().unwrap().heard.clone();
+    assert!(heard.iter().filter(|callback| **callback).count() >= 3, "{heard:?}");
+    let status = wait_for("a lead told", || Some(perf(&compositor, PerfCommand::Status)).filter(|s| s.lead_us.is_some()));
+    let (lead, margin) = status.lead_us.unwrap();
+    assert!(margin >= 500 && lead >= margin && lead <= status.refresh_us, "{lead} {margin}");
+}
+
+/// `display.late_latch` off: frames are begun as soon as asked, as before; they still come.
+#[test]
+fn with_late_latching_off_frames_still_come() {
+    let compositor = Compositor::new("1520x952").config("version = 1\n[display]\nlate_latch = false\n").start();
+    let window = compositor.open_pen("pen.early", PenSpec { framed: true, ..Default::default() });
+    compositor.wait_still();
+    stroke(&compositor, 30);
+    let samples = wait_for("every sample shown", || Some(window.samples()).filter(|s| s.len() >= 30 && s.iter().all(|s| s.shown.is_some())));
+    assert!(samples.len() >= 30);
+}

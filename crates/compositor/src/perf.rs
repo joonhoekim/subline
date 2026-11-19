@@ -340,6 +340,7 @@ impl Perf {
             }))
             .collect(),
             missed: self.missed,
+            lead_us: None,
             input: self.input.status(),
         }
     }
@@ -425,8 +426,10 @@ impl Subline {
             PerfCommand::Dump { path } => self.perf.dump(&path).map_err(|e| format!("{}: {e}", path.display()))?,
             PerfCommand::Overlay(on) => self.perf.overlay = on,
         }
-        let main = self.main_output().map(|o| o.name()).unwrap_or_default();
-        Ok(self.perf.status(self.refresh_interval(), &main))
+        let main = self.main_output().cloned();
+        let mut status = self.perf.status(self.refresh_interval(), &main.as_ref().map(|o| o.name()).unwrap_or_default());
+        status.lead_us = main.and_then(|o| self.frame_lead(&o)).map(|(lead, margin)| (lead.as_micros() as u64, margin.as_micros() as u64));
+        Ok(status)
     }
 
     /// The graph over `scene` (front first), updated only if `scene` differs from the last frame's.

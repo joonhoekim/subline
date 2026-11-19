@@ -100,7 +100,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 println!("  {name:<13}  p50 {:>6.2}  p90 {:>6.2}  p99 {:>6.2}  max {:>6.2} ms", ms(p.p50_us), ms(p.p90_us), ms(p.p99_us), ms(p.max_us));
             }
         }
-        println!("  frames {}, missed {}, on a plane {} (direct scanout); gaps {:?}", status.frames, status.missed, status.scanout[0], status.gaps);
+        let lead = match status.lead_us {
+            Some((lead, margin)) => format!("a frame is begun {:.2} ms before its vblank (margin {:.2} ms)", lead as f64 / 1000.0, margin as f64 / 1000.0),
+            None => "no lead told".into(),
+        };
+        println!("  frames {}, missed {}, on a plane {} (direct scanout); gaps {:?}; {lead}", status.frames, status.missed, status.scanout[0], status.gaps);
     }
     Ok(())
 }

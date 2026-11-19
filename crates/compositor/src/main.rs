@@ -52,6 +52,7 @@ mod osd;
 mod osk;
 mod outputs;
 mod overview;
+mod pacing;
 mod panel;
 mod parts;
 mod perf;

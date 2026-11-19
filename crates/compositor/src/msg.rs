@@ -403,6 +403,11 @@ fn print_perf(s: &PerfStatus) {
     let [planes, unsuited, failed] = s.scanout;
     println!("direct scanout (frames): on a plane {planes}, format suits no plane {unsuited}, plane failed {failed}");
     println!("missed frames (shown a vblank or more late): {}", s.missed);
+    match s.lead_us {
+        Some((lead, margin)) if lead >= s.refresh_us => println!("frame pacing: frames are begun at the flip (they take a refresh; margin {:.2} ms)", ms(margin)),
+        Some((lead, margin)) => println!("frame pacing: a resting frame is begun {:.2} ms before its vblank (margin {:.2} ms)", ms(lead), ms(margin)),
+        None => println!("frame pacing: not enough frames drawn to say"),
+    }
     if let Some(i) = &s.input {
         println!("input to screen: {} samples, {} unanswered (a sample to the first frame its client committed after it)", i.samples, i.unanswered);
         let frames = |us: u64| us as f64 / s.refresh_us.max(1) as f64;

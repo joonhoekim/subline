@@ -86,6 +86,8 @@ pub struct PenLog {
     pub samples: Vec<Sample>,
     /// The window's size, once its first buffer is in.
     pub drawn: Option<(u32, u32)>,
+    /// Frame callbacks (true) and commits said to be shown (false), as they came.
+    pub heard: Vec<bool>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -131,6 +133,7 @@ impl PenWindow {
         let mut log = self.log.lock().unwrap();
         log.told.clear();
         log.samples.clear();
+        log.heard.clear();
     }
 }
 
@@ -387,6 +390,7 @@ impl CompositorHandler for State {
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
     fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.framing = false;
+        self.log.lock().unwrap().heard.push(true);
         self.ink(qh);
     }
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
@@ -551,6 +555,7 @@ impl wayland_client::Dispatch<WpPresentationFeedback, Inked> for State {
             wp_presentation_feedback::Event::Presented { tv_sec_hi, tv_sec_lo, tv_nsec, .. } => {
                 let at = Duration::new(((tv_sec_hi as u64) << 32) | tv_sec_lo as u64, tv_nsec);
                 let mut log = state.log.lock().unwrap();
+                log.heard.push(false);
                 for &i in samples.lock().unwrap().iter() {
                     if let Some(sample) = log.samples.get_mut(i) {
                         sample.shown.get_or_insert(at);

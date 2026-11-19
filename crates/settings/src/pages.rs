@@ -120,7 +120,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-displays"),
         icon: "preferences-desktop-display-symbolic",
         words: || tr!("page-displays-words"),
-        groups: &[Group { title: || tr!("displays-builtin"), keys: &["display.scale", "display.vrr"] }],
+        groups: &[Group { title: || tr!("displays-builtin"), keys: &["display.scale", "display.vrr", "display.late_latch"] }],
         build: displays::page,
     },
     Page {
