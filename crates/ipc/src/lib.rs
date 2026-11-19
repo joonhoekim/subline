@@ -1373,6 +1373,12 @@ pub struct DisplayGrid {
     /// Times its camera began to draw back for a move between cells.
     #[serde(default)]
     pub dips: u64,
+    /// Times a move between cells found no cell beyond.
+    #[serde(default)]
+    pub blocks: u64,
+    /// The edge lit as one did, while it fades: "left", "right", "up" or "down".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge_lit: Option<String>,
     /// Windows put by hand still springing to their place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settling: Vec<Settling>,

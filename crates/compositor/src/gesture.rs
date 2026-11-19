@@ -76,7 +76,7 @@ pub fn dir_of(axis: Axis, towards: isize) -> Dir {
 /// How far past the dock threshold a pull from the bottom edge shows home whole.
 const HOME_REVEAL_MM: f64 = 25.0;
 
-fn axis_of(dir: Dir) -> (Axis, isize) {
+pub(crate) fn axis_of(dir: Dir) -> (Axis, isize) {
     match dir.delta() {
         (dx, 0) => (Axis::Horizontal, dx),
         (_, dy) => (Axis::Vertical, dy),
@@ -93,6 +93,8 @@ pub struct Drag {
     /// The fraction of a step a release must carry it to move on.
     commit: f64,
     past_commit: bool,
+    /// It has pushed past the grid's end.
+    blocked: bool,
     /// Where a release now would move the focus: -1, 0 or 1.
     pub landing: isize,
 }
@@ -429,7 +431,7 @@ impl Subline {
 
     pub(crate) fn drag_begin(&mut self, axis: Axis, gain: f64, commit: f64) {
         let base = self.pan_drag(axis);
-        self.drag = Some(Drag { axis, base, gain, commit, past_commit: false, landing: 0 });
+        self.drag = Some(Drag { axis, base, gain, commit, past_commit: false, blocked: false, landing: 0 });
     }
 
     fn action_swipe_update(&mut self, delta: f64) {
@@ -464,6 +466,10 @@ impl Subline {
         let offset = if has_neighbor { px } else { rubber_band(px, extent * crate::theme::GIVE) };
         if let Motion::Drag { offset: o } = self.motion_mut(drag.axis) {
             *o = drag.base + offset;
+        }
+        if !has_neighbor && !drag.blocked && px.abs() > self.mm(self.recognizer.config.move_threshold_mm) {
+            drag.blocked = true;
+            self.move_blocked(dir_of(drag.axis, if px < 0.0 { 1 } else { -1 }), false);
         }
         let past = has_neighbor && px.abs() > step * drag.commit;
         drag.landing = if past { if px < 0.0 { 1 } else { -1 } } else { 0 };

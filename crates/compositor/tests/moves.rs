@@ -236,3 +236,49 @@ fn the_window_left_slides_away_into_an_empty_cell() {
     assert_eq!(compositor.state().view, View::Home, "the empty cell's home once at rest");
     assert!((0..1520).step_by(40).all(|x| compositor.screenshot().pixel((x, 500)) != RED.1));
 }
+
+#[test]
+fn a_move_with_no_cell_beyond_ticks_lights_the_edge_and_nudges() {
+    use subline_ipc::{Event, FeedbackKind, Response, Socket};
+    let compositor = Compositor::new("1520x952").config("version = 1\n[moves]\nmap = false\n").start();
+    let _a = compositor.open("test.a", RED.0);
+    compositor.send(Request::Workspace(6));
+    compositor.wait_still();
+    let mut events = Socket::connect_to(&compositor.ipc).unwrap();
+    assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
+
+    // The right column: the key finds no cell beyond.
+    let edge = (1510, 500);
+    let before = compositor.screenshot().pixel(edge);
+    compositor.action(Action::FocusColumnRight);
+    let tick = wait_for("a haptic event", || match events.read_event().ok()? {
+        Event::Feedback { kind: FeedbackKind::Haptic, name, .. } => Some(name),
+        _ => None,
+    });
+    let d = display(&compositor);
+    assert_eq!((tick.as_str(), d.blocks, d.edge_lit.as_deref()), ("tick", 1, Some("right")));
+    compositor.wait_still();
+    assert_eq!((compositor.active_cell(), display(&compositor).edge_lit), (5, None), "still there, the light gone");
+    assert_eq!(compositor.screenshot().pixel(edge), before, "and the cells back where they were");
+
+    // Off: told, but not lit.
+    compositor.configure("version = 1\n[moves]\nmap = false\nedge_glow = false\n");
+    compositor.action(Action::FocusColumnRight);
+    let d = display(&compositor);
+    assert_eq!((d.blocks, d.edge_lit), (2, None));
+    compositor.wait_still();
+    compositor.configure("version = 1\n[moves]\nmap = false\n");
+
+    // Three fingers pushing past the end: once, however far they push.
+    let held = three_held((0.7, 0.5), (0.4, 0.5));
+    compositor.replay_events(&held);
+    assert_eq!(display(&compositor).blocks, 3);
+    compositor.replay_events(&lift(&held));
+    compositor.wait_still();
+    assert_eq!((display(&compositor).blocks, compositor.active_cell()), (3, 5));
+
+    // A move that goes is not blocked.
+    compositor.action(Action::FocusColumnLeft);
+    compositor.wait_still();
+    assert_eq!((display(&compositor).blocks, compositor.active_cell()), (3, 4));
+}

@@ -1,5 +1,6 @@
 //! Moves shown: a small map of the grid for a moment after the cell or grid changes, its lit
-//! cell where the screen is; the grid left fading under the grid come to.
+//! cell where the screen is; the grid left fading under the grid come to; the edge lit when a
+//! move finds no cell beyond.
 
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,8 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::{
+    bsp::Dir,
+    feedback::Cue,
     tile::Layout,
     state::Subline,
     surfaces::Here,
@@ -187,6 +190,56 @@ impl MoveMap {
 /// The frame of the cell the screen is on.
 const FRAME: i32 = 2;
 
+/// The lit edge's depth into the screen, in bands that fade inwards.
+const GLOW_BANDS: i32 = 7;
+const GLOW_BAND: i32 = 4;
+/// A move with nowhere to go nudges the cells this share of the screen towards it.
+const BUMP: f64 = 0.025;
+
+/// The edge a move found no cell beyond, lit and fading.
+#[derive(Debug)]
+pub struct Blocked {
+    pub dir: Dir,
+    glow: Slide,
+}
+
+impl Blocked {
+    fn new(dir: Dir, now: Instant, omega: f64) -> Self {
+        let mut glow = Slide::at(1.0);
+        glow.aim(0.0, now, omega);
+        Self { dir, glow }
+    }
+
+    pub fn render<R>(&self, cx: &Cx, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let lit = self.glow.value(cx.frame).clamp(0.0, 1.0);
+        if lit < 0.01 {
+            return Vec::new();
+        }
+        let Draw { renderer, paint, scale, .. } = draw;
+        let (renderer, scale) = (&mut **renderer, *scale);
+        let [r, g, b] = cx.settings.accent();
+        let view = cx.viewport;
+        let (x0, y0, x1, y1) = (view.loc.x, view.loc.y, view.loc.x + view.size.w, view.loc.y + view.size.h);
+        (0..GLOW_BANDS)
+            .filter_map(|i| {
+                let d = i * GLOW_BAND;
+                let rect: Rectangle<i32, Logical> = match self.dir {
+                    Dir::Left => Rectangle::new((x0 + d, y0).into(), (GLOW_BAND, view.size.h).into()),
+                    Dir::Right => Rectangle::new((x1 - d - GLOW_BAND, y0).into(), (GLOW_BAND, view.size.h).into()),
+                    Dir::Up => Rectangle::new((x0, y0 + d).into(), (view.size.w, GLOW_BAND).into()),
+                    Dir::Down => Rectangle::new((x0, y1 - d - GLOW_BAND).into(), (view.size.w, GLOW_BAND).into()),
+                };
+                let fade = 1.0 - i as f64 / GLOW_BANDS as f64;
+                paint.rounded(rect.size, 0, [r, g, b, 255], scale).shell(renderer, rect.loc, scale, (lit * 0.6 * fade * fade) as f32)
+            })
+            .collect()
+    }
+}
+
 /// Cell `i`'s tiles as they lie, drawn within `rect` (a pixel in from its edge, a pixel apart).
 pub fn tiles_in<W: PartialEq + Clone>(layout: &crate::layout::Layout<W>, i: usize, rect: Rectangle<i32, Logical>) -> Vec<Rectangle<i32, Logical>> {
     let Some(cell) = layout.cells().get(i) else { return Vec::new() };
@@ -259,6 +312,9 @@ impl Subline {
         if desk.moves.fade.as_mut().is_some_and(|f| f.tick(now)) {
             desk.moves.fade = None;
         }
+        if desk.moves.blocked.as_mut().is_some_and(|b| b.glow.settled(now, SETTLED)) {
+            desk.moves.blocked = None;
+        }
         if let Some(at) = wake {
             self.wake_at(at);
         }
@@ -298,6 +354,36 @@ impl Subline {
         Some(left)
     }
 
+    /// The cell at hand has none beyond it towards `dir`: a tick, the edge lit (`moves.edge_glow`)
+    /// and, for a move no finger is pushing (`bump`), the cells nudged that way and back.
+    pub fn move_blocked(&mut self, dir: Dir, bump: bool) {
+        tracing::debug!(?dir, bump, "move blocked");
+        self.cue(Cue::Tick);
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        let glow = self.settings.flag("moves.edge_glow");
+        let moves = &mut self.desk_mut().moves;
+        moves.blocks += 1;
+        if glow {
+            moves.blocked = Some(Blocked::new(dir, now, omega / 2.0));
+        }
+        if bump && !crate::motion::reduced() {
+            let (axis, towards) = crate::gesture::axis_of(dir);
+            // Critically damped from rest, a spring thrown at v peaks at v / (omega e).
+            let velocity = -(towards as f64) * BUMP * self.extent(axis) * omega * std::f64::consts::E;
+            self.motion_mut(axis).release_damped(velocity, now, omega, 1.0);
+        }
+        self.request_redraw();
+    }
+
+    /// Focus goes to the tile or cell towards `dir`, or the move finds no cell there.
+    pub fn focus_towards(&mut self, dir: Dir) -> bool {
+        let moved = self.layout_mut().focus(dir);
+        if !moved {
+            self.move_blocked(dir, true);
+        }
+        moved
+    }
+
     /// The display at hand came from grid `from` to the grid it shows: what it left fades out.
     pub fn moves_fade(&mut self, left: Vec<(Window, Point<f64, Logical>)>, from: usize) {
         let forward = self.grid_at_hand() > from;
@@ -320,13 +406,16 @@ pub struct Moves {
     pub dipping: bool,
     /// Times the camera began to draw back.
     pub dips: u64,
+    pub blocked: Option<Blocked>,
+    /// Times a move found no cell beyond.
+    pub blocks: u64,
     /// In the overview, or on the way out of it.
     overview: bool,
 }
 
 impl Moves {
     pub fn animating(&self) -> bool {
-        self.map.animating() || self.fade.is_some()
+        self.map.animating() || self.fade.is_some() || self.blocked.is_some()
     }
 }
 

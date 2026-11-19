@@ -508,6 +508,7 @@ pub static KNOBS: &[Knob] = &[
     flag("moves.map", || tr!("setting-moves-map"), true, || tr!("setting-moves-map-about")),
     number("moves.map_ms", || tr!("setting-moves-map-ms"), 300.0, 200.0, 3000.0, Unit::Ms, || tr!("setting-moves-map-ms-about")),
     flag("moves.grid_fade", || tr!("setting-moves-grid-fade"), true, || tr!("setting-moves-grid-fade-about")),
+    flag("moves.edge_glow", || tr!("setting-moves-edge-glow"), true, || tr!("setting-moves-edge-glow-about")),
     flag("moves.carry", || tr!("setting-moves-carry"), true, || tr!("setting-moves-carry-about")),
     Knob {
         key: "moves.easing",

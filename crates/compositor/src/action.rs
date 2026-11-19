@@ -265,10 +265,10 @@ impl Subline {
     pub fn perform(&mut self, action: Action) {
         tracing::debug!(?action, "perform");
         let changed = match action {
-            Action::FocusColumnLeft => self.layout_mut().focus(Dir::Left),
-            Action::FocusColumnRight => self.layout_mut().focus(Dir::Right),
-            Action::FocusWorkspaceUp => self.layout_mut().focus(Dir::Up),
-            Action::FocusWorkspaceDown => self.layout_mut().focus(Dir::Down),
+            Action::FocusColumnLeft => self.focus_towards(Dir::Left),
+            Action::FocusColumnRight => self.focus_towards(Dir::Right),
+            Action::FocusWorkspaceUp => self.focus_towards(Dir::Up),
+            Action::FocusWorkspaceDown => self.focus_towards(Dir::Down),
             Action::FocusDefaultWorkspace => {
                 let start = self.start_cell();
                 self.layout_mut().focus_cell(start)

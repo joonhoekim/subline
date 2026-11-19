@@ -646,7 +646,10 @@ impl Subline {
                 MoveMap => {
                     elements.extend(self.parts(here, |p| {
                         let Desk { moves, motion, .. } = &*p.desk;
-                        moves.map.render(&p.cx, &mut draw!(p, renderer, scale), motion)
+                        let mut draw = draw!(p, renderer, scale);
+                        let mut shown = moves.map.render(&p.cx, &mut draw, motion);
+                        shown.extend(moves.blocked.iter().flat_map(|b| b.render(&p.cx, &mut draw)));
+                        shown
                     }));
                     elements.extend(self.carried_elements(here, renderer, scale));
                 }

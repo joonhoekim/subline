@@ -1126,6 +1126,8 @@ impl Subline {
                     grid_fade: self.displays.list[i].desk.moves.fade.is_some(),
                     zoom: (self.displays.list[i].desk.camera.zoom(self.frame) * 1000.0).round() as u32,
                     dips: self.displays.list[i].desk.moves.dips,
+                    blocks: self.displays.list[i].desk.moves.blocks,
+                    edge_lit: self.displays.list[i].desk.moves.blocked.as_ref().map(|b| format!("{:?}", b.dir).to_lowercase()),
                     settling: self.displays.list[i].desk.tiles.settling(self.frame),
                     appearing: self.window_fades.appearing_state(self.grids.get(grid).windows().chain(self.dialogs.iter().filter(|d| self.drawn_grid(d) == Some(grid))), self.frame),
                     closing: self.window_fades.closing_state(&self.displays.list[i].output, self.frame),
