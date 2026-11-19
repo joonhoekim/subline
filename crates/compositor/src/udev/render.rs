@@ -60,9 +60,10 @@ impl Udev {
             surface.blanked = false;
             surface.compositor.reset_buffers();
         }
-        // Variable refresh follows the setting where the connector can; the kernel then shows
-        // each frame as it is queued, within the panel's range.
-        let vrr = sub.settings.flag("display.vrr");
+        // Variable refresh follows the settings where the connector can (always, or only while
+        // a pen is near its display); the kernel then shows each frame as it is queued, within
+        // the panel's range.
+        let vrr = sub.vrr_now(output);
         if surface.vrr != Some(vrr) {
             surface.vrr = Some(vrr);
             let made = match surface.compositor.vrr_supported(surface.connector) {

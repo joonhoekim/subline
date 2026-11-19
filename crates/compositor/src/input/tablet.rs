@@ -30,6 +30,9 @@ pub struct Pen {
     pub(super) shows_cursor: bool,
     /// The tools seen, each with the tablet it was last near: they go with it.
     tools: Vec<(TabletDescriptor, TabletToolDescriptor)>,
+    /// A tool is in range; when the last one left.
+    near: bool,
+    left: Option<std::time::Instant>,
     /// The tool over an app that takes it: which, whose app, where.
     over: Option<(TabletToolDescriptor, ClientId, Point<f64, Logical>)>,
     /// The cursor an app gave a tool, kept while the tool stays over that app.
@@ -42,6 +45,16 @@ pub struct Pen {
 /// that hears of both at once drops the tools' last events (GTK queues them, and by the time it
 /// reads the queue their device has no seat).
 const GONE_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// `display.vrr_pen` keeps the refresh variable this long after the pen left range: a pen lifted
+/// between strokes comes back sooner, and the panel is not switched each time.
+const VRR_LINGERS: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Whether a display's refresh varies: always (`display.vrr`), or with `display.vrr_pen` on the
+/// pen's display while the pen is in range and `VRR_LINGERS` after.
+pub fn vrr_wanted(always: bool, with_pen: bool, pens: bool, near: bool, left: Option<std::time::Duration>) -> bool {
+    always || (with_pen && pens && (near || left.is_some_and(|ago| ago < VRR_LINGERS)))
+}
 
 
 const BTN_MIDDLE: u32 = 0x112;
@@ -75,6 +88,7 @@ impl Subline {
             if tool.current_tablet().as_ref() == Some(&tablet) {
                 tool.proximity_out(self, &ProximityOutEvent { serial: SERIAL_COUNTER.next_serial(), time });
                 tool.frame(self, time);
+                self.pen_near(false);
                 self.rotation.pen_down = false;
                 self.pen_lift(time);
             }
@@ -119,6 +133,7 @@ impl Subline {
                     }
                 };
                 self.pen.redraw = true;
+                self.pen_near(event.state() == ProximityState::In);
                 match event.state() {
                     ProximityState::In => {
                         let seen = (tablet.descriptor().clone(), event.tool());
@@ -295,6 +310,27 @@ impl Subline {
         self.pen.redraw = true;
     }
 
+    /// The pen came into range or left it. With `display.vrr_pen` its display draws again when
+    /// the refresh is to go back to fixed, as nothing else may ask it to.
+    fn pen_near(&mut self, near: bool) {
+        self.pen.near = near;
+        self.pen.left = (!near).then(std::time::Instant::now);
+        if !near && self.settings.flag("display.vrr_pen") {
+            let _ = self.loop_handle.insert_source(Timer::from_duration(VRR_LINGERS + std::time::Duration::from_millis(20)), |_, _, state| {
+                if let Some(output) = state.sub.touch_display_on(false).map(|i| state.sub.displays.list[i].output.clone()) {
+                    state.sub.queue_redraw(&output);
+                }
+                TimeoutAction::Drop
+            });
+        }
+    }
+
+    /// Whether `output`'s refresh is to vary now.
+    pub fn vrr_now(&self, output: &smithay::output::Output) -> bool {
+        let pens = self.touch_display_on(false).is_some_and(|i| &self.displays.list[i].output == output);
+        vrr_wanted(self.settings.flag("display.vrr"), self.settings.flag("display.vrr_pen"), pens, self.pen.near, self.pen.left.map(|at| at.elapsed()))
+    }
+
     /// `tool` is over `app` at a point, or over none that takes it. The cursor an app gave it
     /// goes when it leaves that app: the next one says its own.
     fn pen_over(&mut self, tool: &TabletToolDescriptor, app: Option<(ClientId, Point<f64, Logical>)>) {
@@ -361,8 +397,19 @@ fn pressure_felt(pressure: f64, feel: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{pressure_felt, tilt_turned};
+    use super::{VRR_LINGERS, pressure_felt, tilt_turned, vrr_wanted};
     use crate::rotation::Rotation;
+
+    #[test]
+    fn the_refresh_varies_with_the_pen_only_where_asked() {
+        let ms = |n| Some(std::time::Duration::from_millis(n));
+        assert!(vrr_wanted(true, false, false, false, None), "display.vrr: always");
+        assert!(!vrr_wanted(false, false, true, true, None), "neither setting");
+        assert!(vrr_wanted(false, true, true, true, None), "in range");
+        assert!(vrr_wanted(false, true, true, false, ms(500)) && !vrr_wanted(false, true, true, false, Some(VRR_LINGERS)), "and a while after");
+        assert!(!vrr_wanted(false, true, true, false, None), "no pen yet");
+        assert!(!vrr_wanted(false, true, false, true, None), "not a display the pen is not on");
+    }
 
     #[test]
     fn tilt_turns_with_the_screen() {
