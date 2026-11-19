@@ -12,6 +12,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg app-shortcuts|app-shortcut-remove <app-id> <id>
        subline msg shaders   (the screen shaders in order, and why one does not run)
        subline msg pen in|out|motion|down|up X Y [pressure] [eraser]   (a pen's event, X Y 0..1 of the built-in display)
+       subline msg pen-tablet on|off   (that pen's tablet plugged in or taken away)
        subline msg key <key>...   (a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s)
        subline msg clipboard list|clear|pick <n>
        subline msg shot display [name]|all|window [id]|region <display> X,Y,W,H [file.png]   (to the pictures folder without a file)";
@@ -60,6 +61,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "app-shortcuts" => Request::AppShortcuts,
         [cmd] if cmd == "shaders" => Request::Shaders,
         [cmd, app_id, id] if cmd == "app-shortcut-remove" => Request::AppShortcutRemove { app_id: app_id.clone(), id: id.clone() },
+        [cmd, on] if cmd == "pen-tablet" && (on == "on" || on == "off") => Request::PenTablet(on == "on"),
         [cmd, kind, x, y, rest @ ..] if cmd == "pen" => Request::Pen(pen(kind, x, y, rest).ok_or_else(usage)?),
         [cmd, keys @ ..] if cmd == "key" && !keys.is_empty() => return press_keys(keys),
         [cmd, sub] if cmd == "clipboard" && sub == "list" => Request::ClipboardList,

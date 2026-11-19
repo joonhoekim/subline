@@ -52,8 +52,6 @@ use wayland_protocols::wp::{
     },
 };
 
-use super::client::Synced;
-
 /// What a tool told the window, in the order it came. Tools are numbered as they were added.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Told {
@@ -72,7 +70,7 @@ pub enum Told {
     Frame(usize),
 }
 
-/// A motion the window inked.
+/// A motion with the tip down, which the window inked.
 #[derive(Debug, Clone, Copy)]
 pub struct Sample {
     /// Surface-local.
@@ -94,6 +92,8 @@ pub struct PenLog {
 pub struct PenSpec {
     /// Inks at the frame callback after a sample, as a toolkit does; at once without it.
     pub framed: bool,
+    /// Fills the display, whatever else is on it.
+    pub fullscreen: bool,
     /// Gives the tool a cursor of this colour, `1` px square with the hotspot in its middle, when it comes into range.
     pub cursor: Option<(u32, i32)>,
 }
@@ -114,7 +114,7 @@ impl PenWindow {
             std::thread::spawn(move || run(stream, &app_id, color, spec, log, stop))
         };
         let window = Self { log, stop, thread: Some(thread) };
-        super::wait_for("the pen window's first buffer", || window.log.lock().unwrap().drawn);
+        until("the pen window's first buffer", || window.log.lock().unwrap().drawn);
         window
     }
 
@@ -146,15 +146,17 @@ impl Drop for PenWindow {
 /// A stroke drawn in real time: a circle about the display's middle, `hz` samples a second for
 /// `secs`, the pen brought in and put down before and taken away after. Each motion's time from
 /// its stamp to the vblank that showed its dot [ms], once all are shown.
-pub fn circle(compositor: &super::Compositor, window: &PenWindow, hz: f64, secs: f64) -> Vec<f64> {
+/// `pen` sends an event (what, where on the display 0..1, pressure) and says when, as
+/// `monotonic` tells it [us].
+pub fn circle(pen: &dyn Fn(subline_ipc::PenKind, (f64, f64), f64) -> u64, window: &PenWindow, hz: f64, secs: f64) -> Vec<f64> {
     use subline_ipc::PenKind;
     let before = window.samples().len();
     let at = |i: usize| {
         let a = i as f64 / hz * std::f64::consts::TAU;
         (0.5 + 0.12 * a.cos(), 0.5 + 0.12 * a.sin())
     };
-    compositor.pen(PenKind::In, at(0), 0.0);
-    compositor.pen(PenKind::Down, at(0), 0.5);
+    pen(PenKind::In, at(0), 0.0);
+    pen(PenKind::Down, at(0), 0.5);
     let started = std::time::Instant::now();
     let n = (hz * secs) as usize;
     let mut stamps = Vec::with_capacity(n);
@@ -162,14 +164,25 @@ pub fn circle(compositor: &super::Compositor, window: &PenWindow, hz: f64, secs:
         if let Some(wait) = Duration::from_secs_f64(i as f64 / hz).checked_sub(started.elapsed()) {
             std::thread::sleep(wait);
         }
-        stamps.push(compositor.pen(PenKind::Motion, at(i), 0.5));
+        stamps.push(pen(PenKind::Motion, at(i), 0.5));
     }
-    compositor.pen(PenKind::Up, at(n), 0.0);
-    compositor.pen(PenKind::Out, at(n), 0.0);
-    let samples = super::wait_for("every sample shown", || Some(window.samples()).filter(|s| s.len() >= before + n && s.iter().all(|s| s.shown.is_some())));
+    pen(PenKind::Up, at(n), 0.0);
+    pen(PenKind::Out, at(n), 0.0);
+    let samples = until("every sample shown", || Some(window.samples()).filter(|s| s.len() >= before + n && s.iter().all(|s| s.shown.is_some())));
     // The tip's own motion comes first; the motions follow in the order they were sent.
     let motions = &samples[samples.len() - n..];
     stamps.iter().zip(motions).map(|(stamp, s)| (s.shown.unwrap().as_micros() as f64 - *stamp as f64) / 1000.0).collect()
+}
+
+fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(v) = f() {
+            return v;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 pub fn monotonic() -> Duration {
@@ -246,6 +259,8 @@ struct State {
     /// The samples the last commit inked: those of a commit never shown go on to it, as their
     /// dots do.
     last: Inked,
+    /// The tip touches: only then does it ink.
+    down: bool,
     /// A frame callback is on its way.
     framing: bool,
     closed: bool,
@@ -260,6 +275,9 @@ fn run(stream: UnixStream, app_id: &str, color: u32, spec: PenSpec, log: Arc<Mut
     let shm = Shm::bind(&globals, &qh).unwrap();
     let window = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
     window.set_app_id(app_id);
+    if spec.fullscreen {
+        window.set_fullscreen(None);
+    }
     window.commit();
     let tablets: ZwpTabletManagerV2 = globals.bind(&qh, 1..=1, ()).expect("zwp_tablet_manager_v2");
     let cursor = spec.cursor.map(|(color, size)| (compositor.create_surface(&qh), Canvas::new(&shm, &qh, (size, size), color)));
@@ -280,6 +298,7 @@ fn run(stream: UnixStream, app_id: &str, color: u32, spec: PenSpec, log: Arc<Mut
         waiting: Vec::new(),
         moved: None,
         last: Default::default(),
+        down: false,
         framing: false,
         closed: false,
     };
@@ -358,8 +377,8 @@ impl WindowHandler for State {
         surface.damage_buffer(0, 0, width as i32, height as i32);
         self.window.commit();
         self.canvas = Some(canvas);
-        let log = self.log.clone();
-        Synced::then(conn, qh, move || log.lock().unwrap().drawn = Some((width, height)));
+        // The answer comes after the compositor took the buffer in.
+        conn.display().sync(qh, Drawn(width, height));
     }
 }
 
@@ -465,9 +484,18 @@ impl wayland_client::Dispatch<ZwpTabletToolV2, ()> for State {
                     tool.set_cursor(serial, Some(surface), canvas.size.0 / 2, canvas.size.1 / 2);
                 }
             }
-            Event::ProximityOut => state.tell(Told::Out(n)),
-            Event::Down { .. } => state.tell(Told::Down(n)),
-            Event::Up => state.tell(Told::Up(n)),
+            Event::ProximityOut => {
+                state.down = false;
+                state.tell(Told::Out(n));
+            }
+            Event::Down { .. } => {
+                state.down = true;
+                state.tell(Told::Down(n));
+            }
+            Event::Up => {
+                state.down = false;
+                state.tell(Told::Up(n));
+            }
             Event::Motion { x, y } => {
                 state.moved = Some((x, y));
                 state.tell(Told::Motion(n, x, y));
@@ -477,7 +505,7 @@ impl wayland_client::Dispatch<ZwpTabletToolV2, ()> for State {
             Event::Button { button, state: pressed, .. } => state.tell(Told::Button(n, button, pressed == wayland_client::WEnum::Value(zwp_tablet_tool_v2::ButtonState::Pressed))),
             Event::Frame { .. } => {
                 state.tell(Told::Frame(n));
-                if let Some(at) = state.moved.take() {
+                if let Some(at) = state.moved.take().filter(|_| state.down) {
                     let mut log = state.log.lock().unwrap();
                     log.samples.push(Sample { at, heard: monotonic(), shown: None });
                     state.waiting.push(log.samples.len() - 1);
@@ -500,9 +528,13 @@ impl wayland_client::Dispatch<wl_buffer::WlBuffer, ()> for State {
     fn event(_: &mut Self, _: &wl_buffer::WlBuffer, _: wl_buffer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 
-impl wayland_client::Dispatch<wl_callback::WlCallback, Synced> for State {
-    fn event(_: &mut Self, _: &wl_callback::WlCallback, event: wl_callback::Event, synced: &Synced, _: &Connection, _: &QueueHandle<Self>) {
-        synced.done(event);
+struct Drawn(u32, u32);
+
+impl wayland_client::Dispatch<wl_callback::WlCallback, Drawn> for State {
+    fn event(state: &mut Self, _: &wl_callback::WlCallback, event: wl_callback::Event, drawn: &Drawn, _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_callback::Event::Done { .. } = event {
+            state.log.lock().unwrap().drawn = Some((drawn.0, drawn.1));
+        }
     }
 }
 

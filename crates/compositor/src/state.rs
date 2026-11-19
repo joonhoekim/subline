@@ -105,7 +105,7 @@ pub struct Subline {
     pub top_unseen: bool,
     pub shell_pointer: bool,
     /// Mouse buttons the pen holds where it is the pointer: (the pen's button or tip, the mouse's).
-    pub pen_held: Vec<(u32, u32)>,
+    pub pen: crate::input::Pen,
     pub synthetic_pen: crate::input::SyntheticPen,
     pub accent: crate::accent::Accent,
     /// Night light and the colour filters, and where each display shows them.
@@ -249,7 +249,7 @@ impl Subline {
             top_zone: None,
             top_unseen: false,
             shell_pointer: false,
-            pen_held: Vec::new(),
+            pen: Default::default(),
             synthetic_pen: Default::default(),
             accent: Default::default(),
             color: Default::default(),

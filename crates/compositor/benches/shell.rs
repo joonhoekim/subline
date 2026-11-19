@@ -180,7 +180,7 @@ fn pen_setup(s: &Setup, framed: bool) -> (Bench, Vec<Box<dyn std::any::Any>>) {
 /// A pen at the device's 133 samples a second, three seconds of ink.
 fn pen_body(b: &Bench, open: &[Box<dyn std::any::Any>]) {
     let window = open[0].downcast_ref::<PenWindow>().unwrap();
-    let took = common::pen::circle(&b.c, window, 133.0, 3.0);
+    let took = common::pen::circle(&|kind, at, pressure| b.c.pen(kind, at, pressure), window, 133.0, 3.0);
     *b.pen.lock().unwrap() = took;
 }
 

@@ -25,6 +25,7 @@ pub use edge_continue::EdgeContinues;
 pub use keyboard::{Keys, TextOwner, XKB_START};
 pub use switch::Switches;
 pub use synthetic::SyntheticPen;
+pub use tablet::Pen;
 pub use touch::Touches;
 pub use touchpad::PadGestures;
 
@@ -92,11 +93,14 @@ impl Subline {
                 | InputEvent::TouchUp { .. }
                 | InputEvent::TouchFrame { .. }
         );
+        // A pen over an app that takes it changes nothing the shell draws: it says when it does.
+        let pen = matches!(event, InputEvent::TabletToolAxis { .. } | InputEvent::TabletToolProximity { .. } | InputEvent::TabletToolTip { .. } | InputEvent::TabletToolButton { .. });
         if local {
             self.redraw_where_input_is();
-        } else {
+        } else if !pen {
             self.request_redraw();
         }
+        self.frames.input_heard();
         let off = self.power.display_off;
         if wakes(&event) && !(off && !self.touch_wakes(&event)) {
             self.power_input();
@@ -134,7 +138,7 @@ impl Subline {
             }
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. } | InputEvent::Special(_) => {}
         }
-        if local {
+        if local || std::mem::take(&mut self.pen.redraw) {
             self.redraw_where_input_is();
         }
     }

@@ -2286,6 +2286,7 @@ dependencies = [
  "subline-gesture",
  "subline-ipc",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-wlr",
 ]
 

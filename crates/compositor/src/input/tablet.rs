@@ -1,13 +1,15 @@
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, ButtonState, Device, DeviceCapability, Event, InputBackend, InputEvent, InputTime, ProximityState, TabletToolButtonEvent, TabletToolEvent,
+        AbsolutePositionEvent, ButtonState, Device, DeviceCapability, Event, InputBackend, InputEvent, InputTime, ProximityState, TabletToolButtonEvent, TabletToolDescriptor,
+        TabletToolEvent,
         TabletToolProximityEvent, TabletToolTipEvent, TabletToolTipState,
     },
     input::tablet::{
-        TabletDescriptor, TabletSeatTrait,
+        Tablet, TabletDescriptor, TabletSeatTrait,
         tool::{AxisFrame, ButtonEvent, DownEvent, MotionEvent, ProximityInEvent, ProximityOutEvent, TabletToolHandle, UpEvent},
     },
     reexports::{
+        calloop::timer::{TimeoutAction, Timer},
         wayland_server::{Resource, protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Point, SERIAL_COUNTER},
@@ -15,6 +17,27 @@ use smithay::{
 
 use super::pointer::{BTN_LEFT, BTN_RIGHT};
 use crate::state::Subline;
+
+/// What the pen keeps between its events.
+#[derive(Default)]
+pub struct Pen {
+    /// The mouse buttons its tip and buttons hold: (the pen's, the mouse's).
+    held: Vec<(u32, u32)>,
+    /// Its last event changed something the shell draws.
+    pub(super) redraw: bool,
+    /// The pointer's cursor shows because the pen moved the pointer.
+    pub(super) shows_cursor: bool,
+    /// The tools seen, each with the tablet it was last near: they go with it.
+    tools: Vec<(TabletDescriptor, TabletToolDescriptor)>,
+    /// Tablets that went, with their tools, until the clients are told so.
+    going: std::collections::VecDeque<(Tablet, Vec<TabletToolDescriptor>)>,
+}
+
+/// A tablet that went is taken from the clients this long after its tools left it. A toolkit
+/// that hears of both at once drops the tools' last events (GTK queues them, and by the time it
+/// reads the queue their device has no seat).
+const GONE_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
+
 
 const BTN_MIDDLE: u32 = 0x112;
 const BTN_TOUCH: u32 = 0x14a;
@@ -28,14 +51,51 @@ impl Subline {
         }
     }
 
+    /// A tablet goes, as when the input daemon that made it starts over: its tools leave it
+    /// (out of range, whatever they held let go) and, a moment later, are taken away before it
+    /// is, so a client keeps nothing of them. The one that comes back is a new tablet; a tool
+    /// seen on it by then stays.
     pub(super) fn tablet_removed<D: Device>(&mut self, device: &D) {
-        if device.has_capability(DeviceCapability::TabletTool) {
-            let tablets = self.seat.tablet_seat();
-            tablets.remove_tablet(&TabletDescriptor::from(device));
-            if tablets.count_tablets() == 0 {
-                tablets.clear_tools();
+        if !device.has_capability(DeviceCapability::TabletTool) {
+            return;
+        }
+        let gone = TabletDescriptor::from(device);
+        let tablets = self.seat.tablet_seat();
+        let Some(tablet) = tablets.get_tablet(&gone) else { return };
+        let time = InputTime::from_micros(self.monotonic().as_micros() as u64);
+        let (its, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pen.tools).into_iter().partition(|(t, _)| *t == gone);
+        self.pen.tools = others;
+        let its: Vec<TabletToolDescriptor> = its.into_iter().map(|(_, tool)| tool).collect();
+        for tool in its.iter().filter_map(|described| tablets.get_tool(described)) {
+            if tool.current_tablet().as_ref() == Some(&tablet) {
+                tool.proximity_out(self, &ProximityOutEvent { serial: SERIAL_COUNTER.next_serial(), time });
+                tool.frame(self, time);
+                self.rotation.pen_down = false;
+                self.pen_lift(time);
             }
         }
+        self.pen.going.push_back((tablet, its));
+        self.frames.input_heard();
+        let _ = self.loop_handle.insert_source(Timer::from_duration(GONE_AFTER), |_, _, state| {
+            state.sub.tablet_gone();
+            TimeoutAction::Drop
+        });
+    }
+
+    /// The clients hear that the tablet longest gone is, its tools first.
+    fn tablet_gone(&mut self) {
+        let Some((tablet, tools)) = self.pen.going.pop_front() else { return };
+        let tablets = self.seat.tablet_seat();
+        for described in tools {
+            if !self.pen.tools.iter().any(|(_, t)| *t == described) {
+                tablets.remove_tool(&described);
+            }
+        }
+        if tablets.get_tablet(tablet.descriptor()).as_ref() == Some(&tablet) {
+            tablets.remove_tablet(tablet.descriptor());
+        }
+        drop(tablet);
+        self.flush_clients();
     }
 
     /// A pen goes to an app that takes tablet-v2 under it, with pressure and tilt; anywhere else
@@ -53,8 +113,12 @@ impl Subline {
                         tablets.add_wp_tool(self, &dh, &event.tool())
                     }
                 };
+                self.pen.redraw = true;
                 match event.state() {
                     ProximityState::In => {
+                        let seen = (tablet.descriptor().clone(), event.tool());
+                        self.pen.tools.retain(|(_, t)| *t != seen.1);
+                        self.pen.tools.push(seen);
                         let target = self.pen_target(pos, &tool);
                         let axis = Some(self.axis_frame(&event));
                         tool.proximity_in(self, target.clone(), tablet, &ProximityInEvent { location: pos, axis, serial: SERIAL_COUNTER.next_serial(), time: event.time() });
@@ -71,19 +135,20 @@ impl Subline {
                 let Some(pos) = self.pen_position(&event) else { return };
                 let Some(tool) = self.seat.tablet_seat().get_tool(&event.tool()) else { return };
                 let axis = self.axis_frame(&event);
-                self.pen_moved(&tool, pos, axis, event.time());
+                self.pen_moved(&tool, pos, axis, event.time(), false);
                 tool.frame(self, event.time());
             }
             InputEvent::TabletToolTip { event } => {
                 let Some(tool) = self.seat.tablet_seat().get_tool(&event.tool()) else { return };
                 let time = event.time();
+                self.pen.redraw = true;
                 match event.tip_state() {
                     // libinput carries the frame's position and pressure in the tip event itself.
                     TabletToolTipState::Down => {
                         self.rotation.pen_down = true;
                         let Some(pos) = self.pen_position(&event) else { return };
                         let axis = self.axis_frame(&event);
-                        if self.pen_moved(&tool, pos, axis, time) {
+                        if self.pen_moved(&tool, pos, axis, time, false) {
                             self.compose_flush();
                             if let Some(output) = self.output_at(pos) {
                                 self.focus_output(&output);
@@ -94,8 +159,13 @@ impl Subline {
                             self.pen_press(BTN_TOUCH, BTN_LEFT, time);
                         }
                     }
+                    // Lifted, the tool is over whatever is under it by now.
                     TabletToolTipState::Up => {
                         self.rotation.pen_down = false;
+                        if let Some(pos) = self.pen_position(&event) {
+                            let axis = self.axis_frame(&event);
+                            self.pen_moved(&tool, pos, axis, time, true);
+                        }
                         if !self.pen_release(BTN_TOUCH, time) {
                             tool.up(self, &UpEvent { serial: SERIAL_COUNTER.next_serial(), time });
                         }
@@ -108,6 +178,7 @@ impl Subline {
             InputEvent::TabletToolButton { event } => {
                 let Some(tool) = self.seat.tablet_seat().get_tool(&event.tool()) else { return };
                 let (button, time) = (event.button(), event.time());
+                self.pen.redraw = true;
                 let mouse = match button {
                     BTN_STYLUS => Some(self.settings.choice("pen.button")),
                     BTN_STYLUS2 => Some(self.settings.choice("pen.button2")),
@@ -116,7 +187,7 @@ impl Subline {
                 match event.button_state() {
                     ButtonState::Pressed if mouse == Some("none") => return,
                     ButtonState::Released if self.pen_release(button, time) => return,
-                    ButtonState::Pressed if self.pen_held.is_empty() && (tool.is_grabbed() || tool.current_location().is_some_and(|pos| self.pen_target(pos, &tool).is_some())) => {}
+                    ButtonState::Pressed if self.pen.held.is_empty() && (tool.is_grabbed() || tool.current_location().is_some_and(|pos| self.pen_target(pos, &tool).is_some())) => {}
                     ButtonState::Pressed => {
                         match mouse {
                             Some("middle") => self.pen_press(button, BTN_MIDDLE, time),
@@ -155,14 +226,20 @@ impl Subline {
         self.pointer_under(pos).filter(|(surface, _)| surface.client().is_some_and(|c| tool.client_tools(&c).next().is_some()))
     }
 
-    /// Moves the pen; true when it is over (or pressed on) an app that takes it.
-    fn pen_moved(&mut self, tool: &TabletToolHandle<Self>, pos: Point<f64, Logical>, axis: AxisFrame, time: InputTime) -> bool {
-        let target = if self.pen_held.is_empty() { self.pen_target(pos, tool) } else { None };
+    /// Moves the pen; true when it is over (or pressed on) an app that takes it. Pressed on an
+    /// app it stays that app's until lifted (`lifting`): nothing is looked up under it.
+    fn pen_moved(&mut self, tool: &TabletToolHandle<Self>, pos: Point<f64, Logical>, axis: AxisFrame, time: InputTime, lifting: bool) -> bool {
+        let pressed_on = tool.grab_start_data().and_then(|d| d.focus).filter(|_| !lifting);
+        let target = match pressed_on {
+            Some(target) => Some(target),
+            None if self.pen.held.is_empty() => self.pen_target(pos, tool),
+            None => None,
+        };
         tool.axis(self, axis);
         tool.motion(self, target.clone(), &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
         let tablet = target.is_some() || tool.is_grabbed();
         if self.perf.on
-            && let Some(client) = tool.grab_start_data().and_then(|d| d.focus).or(target).and_then(|(surface, _)| surface.client())
+            && let Some(client) = tool.grab_start_data().and_then(|d| d.focus).or(target.clone()).and_then(|(surface, _)| surface.client())
         {
             self.perf.input.sample(client.id(), std::time::Duration::from_micros(time.micros()), self.monotonic());
         }
@@ -174,29 +251,37 @@ impl Subline {
     /// it shows, the pointer follows the pen.
     fn pen_cursor(&mut self, tablet: bool, pos: Point<f64, Logical>, time: InputTime) {
         if tablet && self.settings.flag("pen.hide_cursor") {
-            self.cursor.visible = false;
+            self.pen.redraw |= std::mem::replace(&mut self.cursor.visible, false);
         } else {
             self.pointer_moved(pos, time);
+            self.pen.shows_cursor = true;
+            self.pen.redraw = true;
         }
     }
 
     fn pen_press(&mut self, pen: u32, mouse: u32, time: InputTime) {
-        self.pen_held.push((pen, mouse));
+        self.pen.held.push((pen, mouse));
         self.pointer_button(mouse, ButtonState::Pressed, time);
     }
 
     /// Lets go of the mouse button pen button `pen` holds; false when it holds none.
     fn pen_release(&mut self, pen: u32, time: InputTime) -> bool {
-        let Some(i) = self.pen_held.iter().position(|&(p, _)| p == pen) else { return false };
-        let (_, mouse) = self.pen_held.remove(i);
+        let Some(i) = self.pen.held.iter().position(|&(p, _)| p == pen) else { return false };
+        let (_, mouse) = self.pen.held.remove(i);
         self.pointer_button(mouse, ButtonState::Released, time);
         true
     }
 
+    /// The pen went out of range: what it held is let go, and the cursor it made show hides
+    /// until a mouse moves.
     fn pen_lift(&mut self, time: InputTime) {
-        for (_, mouse) in std::mem::take(&mut self.pen_held) {
+        for (_, mouse) in std::mem::take(&mut self.pen.held) {
             self.pointer_button(mouse, ButtonState::Released, time);
         }
+        if std::mem::take(&mut self.pen.shows_cursor) {
+            self.cursor.visible = false;
+        }
+        self.pen.redraw = true;
     }
 
     fn axis_frame<I: InputBackend, E: TabletToolEvent<I>>(&self, event: &E) -> AxisFrame {

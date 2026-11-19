@@ -99,6 +99,7 @@ impl Subline {
 
     pub(super) fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         self.cursor.visible = true;
+        self.pen.shows_cursor = false;
         if self.shell_pointer {
             self.pointer_as_touch(time.micros(), ButtonState::Pressed, pos);
         }

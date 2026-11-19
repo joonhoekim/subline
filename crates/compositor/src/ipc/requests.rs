@@ -57,6 +57,8 @@ impl State {
 pub(super) enum Kind {
     Question,
     Shell,
+    /// A pen's event: as from a tablet, it says itself what draws again.
+    Pen,
     Other,
 }
 
@@ -68,12 +70,13 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::ClipboardList { .. } => Kind::Question,
         Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. }) => Kind::Question,
         Request::PadLog(_) => Kind::Question,
+        Request::Pen { .. } => Kind::Pen,
         Request::Action(Action::Lock | Action::Suspend) => Kind::Other,
         Request::Action(_) | Request::Workspace { .. } | Request::Grid { .. } | Request::SendToGrid { .. } => Kind::Shell,
         Request::Perf(_) | Request::Screenshot { .. } | Request::Shot { .. } | Request::Replay { .. }
         | Request::OutputAdd { .. } | Request::OutputAddTwin { .. } | Request::OutputRemove { .. } | Request::OutputSet { .. }
         | Request::InputPad { .. } | Request::PointerMotion { .. } | Request::PointerButton { .. }
-        | Request::PointerAxis { .. } | Request::Pen { .. } | Request::PenTablet { .. } | Request::DeviceKey { .. } | Request::Key { .. } | Request::KeyTap { .. }
+        | Request::PointerAxis { .. } | Request::PenTablet { .. } | Request::DeviceKey { .. } | Request::Key { .. } | Request::KeyTap { .. }
         | Request::Sensor { .. } | Request::Light { .. } | Request::Touchpad { .. } | Request::PadScroll { .. } | Request::PadContacts { .. } | Request::Switch { .. }
         | Request::ScreenPower { .. } | Request::Power { .. } | Request::CloseWindow { .. }
         | Request::FocusWindow { .. } | Request::Restart { .. } | Request::RestartInto { .. }
@@ -85,7 +88,7 @@ pub(super) fn kind(request: &Request) -> Kind {
 impl Subline {
     pub(super) fn handle_request(&mut self, request: Request) -> Reply {
         let kind = kind(&request);
-        if kind != Kind::Question {
+        if !matches!(kind, Kind::Question | Kind::Pen) {
             self.request_redraw();
         }
         if self.lock.locked && kind == Kind::Shell {

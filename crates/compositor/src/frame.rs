@@ -80,6 +80,8 @@ pub struct Frames {
     layouts: u64,
     /// A relayout asked for by input that comes faster than frames, done once at the next.
     relayout: bool,
+    /// Input came since the clients were last flushed.
+    input: bool,
 }
 
 impl Frames {
@@ -91,11 +93,15 @@ impl Frames {
 
 impl Default for Frames {
     fn default() -> Self {
-        Self { ticked: false, wake: None, outputs: Vec::new(), clock: Clock::new(), layouts: 0, relayout: false }
+        Self { ticked: false, wake: None, outputs: Vec::new(), clock: Clock::new(), layouts: 0, relayout: false, input: false }
     }
 }
 
 impl Frames {
+    pub fn input_heard(&mut self) {
+        self.input = true;
+    }
+
     pub fn set_wake(&mut self, ping: Ping) {
         self.wake = Some(ping);
     }
@@ -247,6 +253,14 @@ impl Subline {
     /// Now on the monotonic clock, which input events and vblanks are stamped with.
     pub fn monotonic(&self) -> Duration {
         self.frames.clock.now().into()
+    }
+
+    /// What input sent the clients goes out before anything is drawn: a client hears of a pen's
+    /// sample when it is read, not a frame later.
+    pub fn input_flush(&mut self) {
+        if std::mem::take(&mut self.frames.input) {
+            self.flush_clients();
+        }
     }
 
     /// What is waiting for the clients goes out to them.
