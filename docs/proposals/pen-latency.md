@@ -250,6 +250,9 @@ vkms 60 Hz(컴포지터가 잰 것): 프레임 콜백 2.51 / 2.92 / 3.63 → 2.2
   보내고, 한 주기 넘게 콜백을 듣지 못한 디스플레이는 다시 그리기가 청해질 때 바로 보낸다. 측정(headless 60 Hz, 프레임마다 정한 시간을 쉬고 그리는 창,
   `tests/pen.rs`의 `rates_of_windows_that_take_long_to_draw`): 화면에 나온 초당 프레임이 켬/끔에서 2 ms 59.7/60.0, 14 ms 59.7/60.0, 16 ms 40.0/40.0,
   20 ms 39.0/40.0, 25 ms 34.3/33.7, 34 ms 27.7/27.3.
+- **가변 주사율에서도 늦게 잡는다**(`next_vblank`, `Pace::begin`의 `fixed`): 주인의 패널은 `display.vrr`가 켜져 있었다(살아 있는 세션에서 봄). 가변 주사율에서도
+  프레임은 앞 프레임에서 한 주기보다 빨리 보이지 않으므로, 프레임이 잇달아 나갈 때는 그 "가장 일찍 보일 수 있는 때"보다 (걸린 시간 + 여유)만큼 앞에서 그린다.
+  지났으면 바로 그린다. 처음에는 가변 주사율이면 늘 바로 그렸는데, 그러면 이 패널에서는 늦게 잡기가 아무 일도 하지 않았을 것이다.
 - **놓친 프레임과 여유가 보인다**: `subline msg perf status`의 `missed frames`와 `frame pacing` 줄(지금 몇 ms 앞서 그리는지, 여유), IPC `PerfStatus.lead_us`.
   놓친 프레임마다 `subline::frame=debug` 로그에 언제 시작했고 얼마나 걸렸는지 남는다.
 - **끄는 손잡이** `display.late_latch`(기본 켬): 끄면 요청이 오는 대로 그린다. `SUBLINE_TEST_SET=display.late_latch=false tools/bench.sh`처럼 시험과 bench

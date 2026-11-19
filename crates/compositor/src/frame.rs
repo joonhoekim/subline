@@ -239,6 +239,7 @@ impl Subline {
         let (now, refresh) = (self.monotonic(), self.refresh_of(output));
         let late = self.settings.flag("display.late_latch") && !self.frame_animating();
         let vblank = if late { self.next_vblank(output) } else { None };
+        let fixed = crate::outputs::vrr_of(output) != Some(true);
         let f = self.frames.of(output);
         if f.flipping {
             return;
@@ -253,7 +254,7 @@ impl Subline {
         if f.due || f.latch.is_some() {
             return;
         }
-        let begin = f.pace.begin(moving, now, vblank, refresh);
+        let begin = f.pace.begin(moving, now, vblank, refresh, fixed);
         // Too late for the next vblank: no frame is shown at it, and the windows hear then all
         // the same, to draw their next while this one waits.
         if let (Begin::At(at), Some(vblank)) = (begin, vblank)
@@ -285,7 +286,8 @@ impl Subline {
     fn frame_aim(&mut self, output: &Output) {
         let moving = self.frame_moving(output);
         let (now, refresh) = (self.monotonic(), self.refresh_of(output));
-        let vblank = self.next_vblank(output);
+        // A refresh that varies shows a late frame late by as much, not a vblank later: no target.
+        let vblank = self.next_vblank(output).filter(|_| crate::outputs::vrr_of(output) != Some(true));
         let f = self.frames.of(output);
         f.moving = moving;
         f.began = now;
@@ -365,14 +367,17 @@ impl Subline {
         }
     }
 
-    /// `output`'s next vblank, told from its last while it keeps showing frames at a fixed rate.
+    /// `output`'s next vblank, told from its last while it keeps showing frames. With a refresh
+    /// that varies it is the soonest the display shows another frame, a refresh after its last;
+    /// none once that has passed (a frame is shown as it is queued).
     pub fn next_vblank(&mut self, output: &Output) -> Option<Duration> {
-        if crate::outputs::vrr_of(output) == Some(true) {
-            return None;
-        }
         let now = self.monotonic();
         let refresh = self.refresh_of(output);
-        let since = now.checked_sub(self.frames.of(output).vblank?).filter(|s| *s < VBLANKS_KNOWN)?;
+        let last = self.frames.of(output).vblank?;
+        if crate::outputs::vrr_of(output) == Some(true) {
+            return Some(last + refresh).filter(|soonest| *soonest > now);
+        }
+        let since = now.checked_sub(last).filter(|s| *s < VBLANKS_KNOWN)?;
         Some(now - Duration::from_nanos((since.as_nanos() % refresh.as_nanos()) as u64) + refresh)
     }
 
