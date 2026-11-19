@@ -1,6 +1,6 @@
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, ButtonState, Event, InputBackend, InputEvent, InputTime, ProximityState, TabletToolButtonEvent, TabletToolEvent,
+        AbsolutePositionEvent, ButtonState, Device, DeviceCapability, Event, InputBackend, InputEvent, InputTime, ProximityState, TabletToolButtonEvent, TabletToolEvent,
         TabletToolProximityEvent, TabletToolTipEvent, TabletToolTipState,
     },
     input::tablet::{
@@ -8,7 +8,6 @@ use smithay::{
         tool::{AxisFrame, ButtonEvent, DownEvent, MotionEvent, ProximityInEvent, ProximityOutEvent, TabletToolHandle, UpEvent},
     },
     reexports::{
-        input::{Device as LibinputDevice, DeviceCapability},
         wayland_server::{Resource, protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Point, SERIAL_COUNTER},
@@ -23,13 +22,13 @@ const BTN_STYLUS: u32 = 0x14b;
 const BTN_STYLUS2: u32 = 0x14c;
 
 impl Subline {
-    pub(super) fn tablet_added(&mut self, device: &LibinputDevice) {
+    pub(super) fn tablet_added<D: Device>(&mut self, device: &D) {
         if device.has_capability(DeviceCapability::TabletTool) {
             self.seat.tablet_seat().add_wp_tablet(&self.display_handle, &TabletDescriptor::from(device));
         }
     }
 
-    pub(super) fn tablet_removed(&mut self, device: &LibinputDevice) {
+    pub(super) fn tablet_removed<D: Device>(&mut self, device: &D) {
         if device.has_capability(DeviceCapability::TabletTool) {
             let tablets = self.seat.tablet_seat();
             tablets.remove_tablet(&TabletDescriptor::from(device));
@@ -162,6 +161,11 @@ impl Subline {
         tool.axis(self, axis);
         tool.motion(self, target.clone(), &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
         let tablet = target.is_some() || tool.is_grabbed();
+        if self.perf.on
+            && let Some(client) = tool.grab_start_data().and_then(|d| d.focus).or(target).and_then(|(surface, _)| surface.client())
+        {
+            self.perf.input.sample(client.id(), std::time::Duration::from_micros(time.micros()), self.monotonic());
+        }
         self.pen_cursor(tablet, pos, time);
         tablet
     }

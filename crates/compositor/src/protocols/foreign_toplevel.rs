@@ -226,7 +226,7 @@ impl Subline {
         }
         // The loop runs this after dispatching; what changed goes out without waiting for a frame.
         if sent {
-            let _ = self.display_handle.flush_clients();
+            self.flush_clients();
         }
     }
 

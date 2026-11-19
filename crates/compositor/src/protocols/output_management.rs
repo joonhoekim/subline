@@ -280,7 +280,7 @@ impl Dispatch<ZwlrOutputConfigurationV1, ConfData> for Subline {
                             conf.failed();
                         }
                     }
-                    let _ = state.display_handle.flush_clients();
+                    state.flush_clients();
                 });
             }
             zwlr_output_configuration_v1::Request::Destroy => {

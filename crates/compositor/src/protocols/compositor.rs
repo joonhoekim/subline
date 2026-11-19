@@ -7,6 +7,7 @@ use smithay::{
     reexports::wayland_server::{
         Client,
         backend::{ClientData, ClientId, DisconnectReason},
+        Resource,
         protocol::{wl_buffer, wl_surface::WlSurface},
     },
     wayland::{
@@ -65,7 +66,13 @@ impl CompositorHandler for Subline {
             return;
         }
         let found = self.window_for_surface(&root);
-        match found.as_ref().and_then(|w| self.display_showing(w)) {
+        let shown_on = found.as_ref().and_then(|w| self.display_showing(w));
+        if self.perf.on
+            && let Some(client) = surface.client()
+        {
+            self.perf.input.committed(&client.id(), shown_on.as_ref().map(|o| o.name()), self.monotonic());
+        }
+        match shown_on {
             Some(output) => self.queue_redraw(&output),
             None => self.request_redraw(),
         }

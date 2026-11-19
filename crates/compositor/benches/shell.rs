@@ -14,7 +14,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::{Bus, Compositor, Events, client::TestWindow, dmabuf::DmabufWindow, wait_for};
+use common::{
+    Bus, Compositor, Events,
+    client::TestWindow,
+    dmabuf::DmabufWindow,
+    pen::{PenSpec, PenWindow},
+    wait_for,
+};
 use serde_json::{Value, json};
 use subline_ipc::{Action, PerfCommand, PerfStatus, Request, Response};
 
@@ -37,6 +43,8 @@ struct Bench {
     c: Compositor,
     epoch: Instant,
     _bus: Option<Bus>,
+    /// Each pen sample's time from its stamp to the vblank that showed it [ms].
+    pen: std::sync::Mutex<Vec<f64>>,
 }
 
 struct Scenario {
@@ -75,7 +83,7 @@ impl Setup {
         if let Some(Some(before)) = all_cpus {
             set_affinity(&before);
         }
-        Bench { c, epoch: Instant::now(), _bus: bus }
+        Bench { c, epoch: Instant::now(), _bus: bus, pen: Default::default() }
     }
 }
 
@@ -159,8 +167,27 @@ fn windows(c: &Compositor, n: usize) -> Vec<Box<dyn std::any::Any>> {
     open
 }
 
+/// The panel at 120 Hz with a window that inks: `framed` at its frame callbacks, as a toolkit
+/// does, else as each sample comes.
+fn pen_setup(s: &Setup, framed: bool) -> (Bench, Vec<Box<dyn std::any::Any>>) {
+    let b = s.start(PANEL, None, &[], None);
+    b.c.send(Request::OutputSet(vec![subline_ipc::OutputChange { name: "headless".into(), mode: Some("1904x3040@120".into()), ..Default::default() }]));
+    let window = b.c.open_pen("bench.pen", PenSpec { framed, ..Default::default() });
+    b.still();
+    (b, vec![Box::new(window)])
+}
+
+/// A pen at the device's 133 samples a second, three seconds of ink.
+fn pen_body(b: &Bench, open: &[Box<dyn std::any::Any>]) {
+    let window = open[0].downcast_ref::<PenWindow>().unwrap();
+    let took = common::pen::circle(&b.c, window, 133.0, 3.0);
+    *b.pen.lock().unwrap() = took;
+}
+
 fn scenarios() -> Vec<Scenario> {
     vec![
+        Scenario { name: "pen", setup: |s| pen_setup(s, true), body: pen_body },
+        Scenario { name: "pen-direct", setup: |s| pen_setup(s, false), body: pen_body },
         Scenario {
             name: "idle",
             setup: |s| {
@@ -660,6 +687,24 @@ fn run(scenario: &Scenario, setup: &Setup, round: usize) -> BTreeMap<String, f64
     for (name, total) in parts {
         m.insert(format!("part_{name}_ms"), total / n);
     }
+    m.insert("missed".into(), status.missed as f64);
+    let pen = std::mem::take(&mut *b.pen.lock().unwrap());
+    if !pen.is_empty() {
+        let refresh = status.refresh_us as f64 / 1000.0;
+        spread(pen.clone(), "pen", &mut m);
+        let mut frames: Vec<f64> = pen.iter().map(|ms| ms / refresh).collect();
+        frames.sort_by(f64::total_cmp);
+        for (q, suffix) in [(0.5, "p50"), (0.9, "p90"), (0.99, "p99")] {
+            m.insert(format!("pen_{suffix}_frames"), quantile(&frames, q));
+        }
+        if let Some(input) = &status.input {
+            for (name, s) in [("in_read", &input.read), ("in_flush", &input.flush), ("in_commit", &input.commit), ("in_shown", &input.shown), ("in_total", &input.total)] {
+                m.insert(format!("{name}_p50_ms"), s.p50_us as f64 / 1000.0);
+                m.insert(format!("{name}_p90_ms"), s.p90_us as f64 / 1000.0);
+                m.insert(format!("{name}_p99_ms"), s.p99_us as f64 / 1000.0);
+            }
+        }
+    }
     m.insert("wall_s".into(), wall.as_secs_f64());
     m.insert("cpu_ms".into(), cpu as f64 / 1e6);
     m.insert("cpu_pct".into(), cpu as f64 / 1e7 / wall.as_secs_f64());
@@ -679,6 +724,8 @@ const GATES: &[(&str, f64, f64)] = &[
     ("slow", 0.5, 3.0),
     ("cpu_ms", 0.15, 30.0),
     ("rss_mb", 0.10, 8.0),
+    ("pen_p90_ms", 0.15, 1.5),
+    ("missed", 0.5, 3.0),
 ];
 
 /// Fewer frames than this and the percentiles are not judged.
@@ -860,6 +907,13 @@ fn measure(scenarios: &[&Scenario], runs: usize, setup: &Setup, results: &mut BT
             let started = Instant::now();
             let m = run(s, setup, round);
             eprintln!("run {}/{} {:<14} {:>5} frames  work p90 {:>6.2} ms  cpu {:>6.0} ms  ({:.1} s)", round + 1, runs, s.name, m["frames"], m["work_p90_ms"], m["cpu_ms"], started.elapsed().as_secs_f64());
+            if let Some(p90) = m.get("pen_p90_ms") {
+                let ms = |name: &str| m.get(name).copied().unwrap_or(0.0);
+                eprintln!(
+                    "    pen to screen p50 {:.2} p90 {:.2} p99 {:.2} ms ({:.2} / {:.2} / {:.2} frames); read>flush {:.2}, flush>commit {:.2}, commit>shown {:.2} ms at p50; missed {}",
+                    ms("pen_p50_ms"), p90, ms("pen_p99_ms"), ms("pen_p50_frames"), ms("pen_p90_frames"), ms("pen_p99_frames"), ms("in_flush_p50_ms"), ms("in_commit_p50_ms"), ms("in_shown_p50_ms"), ms("missed")
+                );
+            }
             results.entry(s.name.to_owned()).or_default().push(m);
         }
     }

@@ -10,7 +10,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use subline_gesture::{Trace, TouchEvent};
 
-use crate::uinput::{Axes, Device, NAME_PREFIX, Touch};
+use crate::uinput::{Axes, Device, NAME_PREFIX, Pen, Touch};
 
 pub const USAGE: &str = "usage: subline-check inject [--isolated [--usb]] [--axes WxH] <what>
   what: serve                      commands as JSON lines on stdin, a reply line each
@@ -34,6 +34,19 @@ pub enum Command {
     /// Keys as `key` takes them, one combo each, pressed and released in turn.
     Keys(Vec<String>),
     Text(String),
+    /// A pen tablet made (it is made by the first stroke otherwise) or taken away, as an input
+    /// daemon that starts over does with its own.
+    PenDevice(bool),
+    /// A pen's stroke in real time: in range at the first point, down, through the points (0..1
+    /// of the panel as mounted) `hz` a second, up, and out of range unless it `stays`.
+    PenStroke {
+        points: Vec<(f64, f64)>,
+        hz: f64,
+        #[serde(default)]
+        eraser: bool,
+        #[serde(default)]
+        stays: bool,
+    },
 }
 
 /// What `serve` says first: where its devices are.
@@ -51,6 +64,9 @@ pub struct Injector {
     pub touch: Touch,
     pub keyboard: Device,
     pub like: Option<String>,
+    pen: Option<Pen>,
+    prefix: String,
+    axes: Axes,
 }
 
 impl Injector {
@@ -65,7 +81,7 @@ impl Injector {
         let axes = panel.map(|(_, _, axes)| axes).or(axes).unwrap_or(Axes::pixels(1904, 3040));
         let touch = Touch::new(Device::touchscreen(&format!("{prefix} touchscreen"), axes)?, axes);
         let keyboard = Device::keyboard(&format!("{prefix} keyboard"))?;
-        Ok(Self { touch, keyboard, like })
+        Ok(Self { touch, keyboard, like, pen: None, prefix, axes })
     }
 
     pub fn ready(&self) -> Ready {
@@ -128,8 +144,46 @@ impl Injector {
         Ok(())
     }
 
+    /// The pen's tablet, made if it is not there; libinput is given a moment to take a new one.
+    fn pen(&mut self) -> io::Result<&mut Pen> {
+        if self.pen.is_none() {
+            self.pen = Some(Pen { device: Device::pen(&format!("{} pen", self.prefix), self.axes)?, axes: self.axes });
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        Ok(self.pen.as_mut().unwrap())
+    }
+
+    pub fn pen_stroke(&mut self, points: &[(f64, f64)], hz: f64, eraser: bool, stays: bool) -> io::Result<()> {
+        let Some(&(x, y)) = points.first() else { return Ok(()) };
+        let pen = self.pen()?;
+        pen.range(x, y, eraser, true)?;
+        std::thread::sleep(Duration::from_millis(30));
+        pen.tip(x, y, 0.5)?;
+        let start = Instant::now();
+        for (i, &(x, y)) in points.iter().enumerate().skip(1) {
+            if let Some(wait) = Duration::from_secs_f64(i as f64 / hz).checked_sub(start.elapsed()) {
+                std::thread::sleep(wait);
+            }
+            pen.motion(x, y)?;
+        }
+        let (x, y) = points[points.len() - 1];
+        std::thread::sleep(Duration::from_millis(30));
+        pen.tip(x, y, 0.0)?;
+        if !stays {
+            std::thread::sleep(Duration::from_millis(30));
+            pen.range(x, y, eraser, false)?;
+        }
+        Ok(())
+    }
+
     pub fn run(&mut self, command: &Command) -> io::Result<()> {
         match command {
+            Command::PenDevice(true) => self.pen().map(|_| ()),
+            Command::PenDevice(false) => {
+                self.pen = None;
+                Ok(())
+            }
+            Command::PenStroke { points, hz, eraser, stays } => self.pen_stroke(points, *hz, *eraser, *stays),
             Command::Play(path) => self.play(&Trace::read(path)?),
             Command::Keys(combos) => combos.iter().try_for_each(|c| self.combo(c)),
             Command::Text(text) => self.text(text),

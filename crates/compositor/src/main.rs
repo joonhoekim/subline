@@ -38,6 +38,7 @@ mod input;
 mod input_pad;
 mod keyboard_focus;
 mod invariants;
+mod latency;
 mod launch;
 mod launches;
 mod layers;

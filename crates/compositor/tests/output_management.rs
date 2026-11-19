@@ -172,7 +172,7 @@ fn a_client_reads_and_arranges_the_displays() {
     assert_eq!(s.heads.iter().map(|(_, h)| h.name.as_str()).collect::<Vec<_>>(), ["headless", "headless-2"]);
     let monitor = s.head("headless-2");
     assert!(monitor.enabled && monitor.make == "subline");
-    assert_eq!((monitor.modes.len(), monitor.position, monitor.scale), (3, (1520, 0), 1.0));
+    assert_eq!((monitor.modes.len(), monitor.position, monitor.scale), (4, (1520, 0), 1.0));
     assert_eq!(s.current("headless-2"), (1920, 1080, 60000));
 
     let serial = s.serial.unwrap();

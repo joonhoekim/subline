@@ -1,6 +1,6 @@
 use std::{
     path::{Path, PathBuf},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use smithay::{
@@ -18,12 +18,14 @@ use smithay::{
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
         pixman::{FormatCode, Image},
+        wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
     },
     utils::{DeviceFd, Physical, Size, Transform},
 };
 
 use crate::{
     backend::{Outcome, Rendered},
+    frame::Shown,
     gpu::{GpuFrame, GpuStages},
     outputs::Head,
     render::clear,
@@ -64,7 +66,7 @@ pub fn render_node(named: Option<&str>) -> Result<PathBuf, String> {
 /// smaller, as on a HiDPI panel. The first stands for the built-in panel. Besides its own size
 /// it offers a few more modes to switch to.
 fn plug(state: &mut Subline, name: String, size: (i32, i32), scale: f64, builtin: bool) {
-    let mut modes = vec![Mode { size: size.into(), refresh: 60_000 }, Mode { size: size.into(), refresh: 30_000 }];
+    let mut modes = vec![Mode { size: size.into(), refresh: 60_000 }, Mode { size: size.into(), refresh: 30_000 }, Mode { size: size.into(), refresh: 120_000 }];
     for extra in [(1920, 1080), (1280, 720)] {
         if extra != size {
             modes.push(Mode { size: extra.into(), refresh: 60_000 });
@@ -172,12 +174,11 @@ impl Headless {
         self.renderer().is_some_and(|r| r.import_dmabuf(dmabuf, None).is_ok())
     }
 
-    /// Draws `output`'s frame into its image; one that changed is shown a refresh after it began.
+    /// Draws `output`'s frame into its image; one that changed is shown at its next vblank.
     pub fn render(&mut self, sub: &mut Subline, output: &Output) -> Rendered {
         if sub.displays.named(&output.name()).as_ref() != Some(output) {
             return Rendered::skipped();
         }
-        let started = Instant::now();
         let rendered = match self {
             Self::Cpu(canvases) => {
                 let size = output.current_mode().map(|m| m.size);
@@ -196,10 +197,13 @@ impl Headless {
         };
         if rendered.outcome == Outcome::Submitted {
             let shown = output.clone();
-            // A refresh after the frame began, as a vblank does not wait for the drawing.
-            let vblank = sub.refresh_of(output).saturating_sub(started.elapsed());
-            let _ = sub.loop_handle.insert_source(Timer::from_duration(vblank), move |_, _, state| {
-                state.sub.frame_shown(&shown, None);
+            // Its vblanks come every refresh whatever is drawn, as a CRTC's: the frame is shown at
+            // the first after it was done.
+            let (now, refresh) = (sub.monotonic(), sub.refresh_of(output));
+            let seq = (now.as_nanos() / refresh.as_nanos()) as u64 + 1;
+            let time = Duration::from_nanos(seq * refresh.as_nanos() as u64);
+            let _ = sub.loop_handle.insert_source(Timer::from_duration(time - now), move |_, _, state| {
+                state.sub.frame_shown(&shown, Some(Shown { time, seq, flags: wp_presentation_feedback::Kind::empty() }));
                 TimeoutAction::Drop
             });
         }

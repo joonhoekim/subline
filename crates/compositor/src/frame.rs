@@ -33,6 +33,9 @@ use crate::{
 /// Windows no display shows still hear about once a second, as niri does.
 const THROTTLE: Duration = Duration::from_millis(995);
 
+/// A display that showed nothing for this long has vblanks no longer told from its last.
+const VBLANKS_KNOWN: Duration = Duration::from_millis(250);
+
 /// Where a display's frame stands.
 #[derive(Debug)]
 pub enum Redraw {
@@ -54,6 +57,10 @@ struct OutputFrame {
     /// What the windows on it are told once the frame on its way is shown.
     feedback: Option<OutputPresentationFeedback>,
     last: Option<Instant>,
+    /// When its last frame was shown, on the monotonic clock.
+    vblank: Option<Duration>,
+    /// The vblank the frame on its way was drawn for, where one could be told.
+    target: Option<Duration>,
 }
 
 /// When a frame reached the screen.
@@ -97,7 +104,7 @@ impl Frames {
         match self.outputs.iter().position(|f| &f.output == output) {
             Some(i) => &mut self.outputs[i],
             None => {
-                self.outputs.push(OutputFrame { output: output.clone(), redraw: Redraw::Idle, retry: false, feedback: None, last: None });
+                self.outputs.push(OutputFrame { output: output.clone(), redraw: Redraw::Idle, retry: false, feedback: None, last: None, vblank: None, target: None });
                 self.outputs.last_mut().unwrap()
             }
         }
@@ -153,6 +160,8 @@ impl State {
         if !captures.is_empty() {
             backend.capture(sub, output, captures);
         }
+        let target = sub.next_vblank(output);
+        sub.frames.of(output).target = target;
         let rendered = backend.render(sub, output);
         sub.frame_rendered(output, rendered);
     }
@@ -235,7 +244,30 @@ impl Subline {
         }
     }
 
-    /// Moves the animations along to now, unless a display drew already this turn of the loop.
+    /// Now on the monotonic clock, which input events and vblanks are stamped with.
+    pub fn monotonic(&self) -> Duration {
+        self.frames.clock.now().into()
+    }
+
+    /// What is waiting for the clients goes out to them.
+    pub fn flush_clients(&mut self) {
+        let _ = self.display_handle.flush_clients();
+        if self.perf.on {
+            self.perf.input.flushed(self.frames.clock.now().into());
+        }
+    }
+
+    /// `output`'s next vblank, told from its last while it keeps showing frames at a fixed rate.
+    pub fn next_vblank(&mut self, output: &Output) -> Option<Duration> {
+        if crate::outputs::vrr_of(output) == Some(true) {
+            return None;
+        }
+        let now = self.monotonic();
+        let refresh = self.refresh_of(output);
+        let since = now.checked_sub(self.frames.of(output).vblank?).filter(|s| *s < VBLANKS_KNOWN)?;
+        Some(now - Duration::from_nanos((since.as_nanos() % refresh.as_nanos()) as u64) + refresh)
+    }
+
     /// Something the surfaces lay out changed without asking for a redraw (yet).
     pub fn layouts_changed(&mut self) {
         self.frames.layouts += 1;
@@ -334,6 +366,9 @@ impl Subline {
             let f = self.frames.of(output);
             f.redraw = Redraw::WaitingForVblank { queued: false };
             f.feedback = feedback;
+            if self.perf.on {
+                self.perf.input.submitted(&output.name());
+            }
             self.send_frames(output);
         } else {
             let f = self.frames.of(output);
@@ -361,7 +396,7 @@ impl Subline {
         }
         self.space.refresh();
         self.popups.cleanup();
-        let _ = self.display_handle.flush_clients();
+        self.flush_clients();
     }
 
     /// `output`'s frame did not reach the screen: it draws again a refresh later.
@@ -396,7 +431,7 @@ impl Subline {
         let Redraw::WaitingForEstimatedVblank { queued, .. } = f.redraw else { return };
         f.redraw = if queued { Redraw::Queued } else { Redraw::Idle };
         self.send_frames(output);
-        let _ = self.display_handle.flush_clients();
+        self.flush_clients();
     }
 
     /// `output`'s frame reached the screen: the windows that were in it hear when, and it draws
@@ -406,6 +441,14 @@ impl Subline {
         self.perf_shown(output, shown.time.into());
         self.lock_shown(output);
         let refresh = self.refresh_of(output);
+        let f = self.frames.of(output);
+        f.vblank = Some(shown.time);
+        if f.target.take().is_some_and(|target| shown.time > target + refresh / 2) {
+            self.perf.missed();
+        }
+        if self.perf.on {
+            self.perf.input.shown(&output.name(), shown.time);
+        }
         let moving = self.is_animating() || self.shader_animated();
         let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
         if let Some(mut feedback) = f.feedback.take() {
@@ -425,7 +468,7 @@ impl Subline {
                 f.redraw = Redraw::Idle;
             }
         }
-        let _ = self.display_handle.flush_clients();
+        self.flush_clients();
     }
 
     /// The presentation feedback of the windows laid out around `output`'s view whose surfaces

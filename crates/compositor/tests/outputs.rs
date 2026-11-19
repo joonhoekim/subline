@@ -46,7 +46,7 @@ fn outputs_list_their_modes() {
     let monitor = info(&outputs, "headless-2");
     assert!(monitor.enabled);
     let modes: Vec<([i32; 2], i32, bool)> = monitor.modes.iter().map(|m| (m.size, m.refresh_mhz, m.preferred)).collect();
-    assert_eq!(modes, [([1920, 1080], 60000, true), ([1920, 1080], 30000, false), ([1280, 720], 60000, false)]);
+    assert_eq!(modes, [([1920, 1080], 60000, true), ([1920, 1080], 30000, false), ([1920, 1080], 120000, false), ([1280, 720], 60000, false)]);
     assert_eq!(monitor.transform, "normal");
 }
 

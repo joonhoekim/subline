@@ -7,6 +7,7 @@ mod edge_continue;
 mod keyboard;
 mod pointer;
 mod switch;
+mod synthetic;
 mod tablet;
 mod touch;
 mod touchpad;
@@ -23,6 +24,7 @@ pub use devices::scroll_factor;
 pub use edge_continue::EdgeContinues;
 pub use keyboard::{Keys, TextOwner, XKB_START};
 pub use switch::Switches;
+pub use synthetic::SyntheticPen;
 pub use touch::Touches;
 pub use touchpad::PadGestures;
 

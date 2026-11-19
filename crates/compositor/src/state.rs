@@ -106,6 +106,7 @@ pub struct Subline {
     pub shell_pointer: bool,
     /// Mouse buttons the pen holds where it is the pointer: (the pen's button or tip, the mouse's).
     pub pen_held: Vec<(u32, u32)>,
+    pub synthetic_pen: crate::input::SyntheticPen,
     pub accent: crate::accent::Accent,
     /// Night light and the colour filters, and where each display shows them.
     pub color: crate::color::Color,
@@ -249,6 +250,7 @@ impl Subline {
             top_unseen: false,
             shell_pointer: false,
             pen_held: Vec::new(),
+            synthetic_pen: Default::default(),
             accent: Default::default(),
             color: Default::default(),
             brightness: Default::default(),
@@ -345,7 +347,7 @@ impl Subline {
                 state.lock_check_client();
                 state.clipboard_check();
                 // Replies (a roundtrip's callback) must go out even when no frame is drawn.
-                let _ = state.display_handle.flush_clients();
+                state.flush_clients();
                 Ok(PostAction::Continue)
             })
             .unwrap();

@@ -11,6 +11,7 @@ pub mod gamma;
 pub mod input_method;
 pub mod keys;
 pub mod media;
+pub mod pen;
 pub mod remote;
 pub mod shell;
 
@@ -392,6 +393,25 @@ impl Compositor {
         let w = client::TestWindow::open(&self.wayland, app, color);
         wait_for(app, || (self.focused_app()? == app).then_some(()));
         wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+        w
+    }
+
+    /// A pen's event at `at` (0..1 of the built-in display), stamped now; the stamp [us].
+    pub fn pen(&self, kind: subline_ipc::PenKind, at: (f64, f64), pressure: f64) -> u64 {
+        self.pen_with(subline_ipc::PenInput { kind, at: [at.0, at.1], pressure, tilt: [0.0; 2], eraser: false, time_us: None })
+    }
+
+    pub fn pen_with(&self, mut input: subline_ipc::PenInput) -> u64 {
+        let stamp = pen::monotonic().as_micros() as u64;
+        input.time_us = Some(stamp);
+        self.send(Request::Pen(input));
+        stamp
+    }
+
+    /// A window that takes the pen, once it has the focus.
+    pub fn open_pen(&self, app: &str, spec: pen::PenSpec) -> pen::PenWindow {
+        let w = pen::PenWindow::open(&self.wayland, app, 0xffffffff, spec);
+        wait_for(app, || (self.focused_app()? == app).then_some(()));
         w
     }
 

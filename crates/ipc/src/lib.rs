@@ -76,6 +76,12 @@ pub enum Request {
     },
     /// The wheel turned by this much where the pointer is, logical pixels (down and right positive).
     PointerAxis { dx: f64, dy: f64 },
+    /// A pen's event, as a tablet's tool tells it: for tests and for measuring the way from the
+    /// pen to the screen where no tablet is.
+    Pen(PenInput),
+    /// A pen tablet plugged in (it is there from the first `Pen` otherwise) or taken away, as an
+    /// input daemon that starts over does with its own.
+    PenTablet(bool),
     /// One of the system's keys (evdev `code`: the device's power 116 and volume 115, 114, 113,
     /// a keyboard's brightness 225, 224, 243, mic mute 248, media 164, 163, 165, 166, 200, 201)
     /// pressed and let go, as the hardware does.
@@ -639,6 +645,40 @@ pub struct PadTrial {
 }
 
 /// A summary of the frames kept since the last reset (at most the last 2000).
+/// What a pen does, for `Request::Pen`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PenKind {
+    /// Comes into range.
+    In,
+    /// Leaves it.
+    Out,
+    Motion,
+    /// The tip touches.
+    Down,
+    Up,
+    /// A button of the pen (evdev code: 0x14b the first, 0x14c the second) pressed or let go.
+    Button { code: u32, pressed: bool },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PenInput {
+    pub kind: PenKind,
+    /// Where, 0..1 of the built-in display as it is mounted (a touch trace's coordinates).
+    pub at: [f64; 2],
+    #[serde(default)]
+    pub pressure: f64,
+    /// Degrees from upright along the tablet's x and y.
+    #[serde(default)]
+    pub tilt: [f64; 2],
+    /// The pen's other end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub eraser: bool,
+    /// The event's time on the monotonic clock, as the kernel stamps a device's; now without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_us: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PerfStatus {
     pub on: bool,
@@ -665,6 +705,33 @@ pub struct PerfStatus {
     /// Each display's frames on their own; the summary above is the main display's.
     #[serde(default)]
     pub outputs: Vec<OutputPerf>,
+    /// Frames, on any display, shown a vblank or more later than the one they were drawn for.
+    #[serde(default)]
+    pub missed: u64,
+    /// Input to the screen, once a sample was followed there.
+    #[serde(default)]
+    pub input: Option<InputPerf>,
+}
+
+/// How long input took to be seen, over the samples kept since the reset (at most the last
+/// 2000): a pen's sample given to a client, followed until the first frame that
+/// client committed afterwards reached the screen. That frame need not hold the sample (the
+/// client may have begun it before): the times are what the compositor adds at the least.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputPerf {
+    /// Samples followed to the screen, and those whose client committed nothing within a second.
+    pub samples: u64,
+    pub unanswered: u64,
+    /// The event's own time (the kernel's) to the compositor reading it.
+    pub read: Spread,
+    /// Read to its client's socket flushed.
+    pub flush: Spread,
+    /// Flushed to the client's next commit.
+    pub commit: Spread,
+    /// That commit to the vblank that showed it.
+    pub shown: Spread,
+    /// The event's time to that vblank.
+    pub total: Spread,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

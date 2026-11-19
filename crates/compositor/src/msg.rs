@@ -11,6 +11,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg tutorial start [chapter[.step]]|next|stop   (the tour)
        subline msg app-shortcuts|app-shortcut-remove <app-id> <id>
        subline msg shaders   (the screen shaders in order, and why one does not run)
+       subline msg pen in|out|motion|down|up X Y [pressure] [eraser]   (a pen's event, X Y 0..1 of the built-in display)
        subline msg key <key>...   (a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s)
        subline msg clipboard list|clear|pick <n>
        subline msg shot display [name]|all|window [id]|region <display> X,Y,W,H [file.png]   (to the pictures folder without a file)";
@@ -59,6 +60,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "app-shortcuts" => Request::AppShortcuts,
         [cmd] if cmd == "shaders" => Request::Shaders,
         [cmd, app_id, id] if cmd == "app-shortcut-remove" => Request::AppShortcutRemove { app_id: app_id.clone(), id: id.clone() },
+        [cmd, kind, x, y, rest @ ..] if cmd == "pen" => Request::Pen(pen(kind, x, y, rest).ok_or_else(usage)?),
         [cmd, keys @ ..] if cmd == "key" && !keys.is_empty() => return press_keys(keys),
         [cmd, sub] if cmd == "clipboard" && sub == "list" => Request::ClipboardList,
         [cmd, sub] if cmd == "clipboard" && sub == "clear" => Request::ClipboardClear,
@@ -345,6 +347,25 @@ fn print_pad_log(s: &PadLogStatus) {
     }
 }
 
+fn pen(kind: &str, x: &str, y: &str, rest: &[String]) -> Option<subline_ipc::PenInput> {
+    use subline_ipc::PenKind;
+    let kind = match kind {
+        "in" => PenKind::In,
+        "out" => PenKind::Out,
+        "motion" => PenKind::Motion,
+        "down" => PenKind::Down,
+        "up" => PenKind::Up,
+        _ => return None,
+    };
+    let eraser = rest.last().is_some_and(|w| w == "eraser");
+    let pressure = match &rest[..rest.len() - eraser as usize] {
+        [] => 0.0,
+        [p] => p.parse().ok()?,
+        _ => return None,
+    };
+    Some(subline_ipc::PenInput { kind, at: [x.parse().ok()?, y.parse().ok()?], pressure, tilt: [0.0; 2], eraser, time_us: None })
+}
+
 fn print_perf(s: &PerfStatus) {
     let ms = |us: u64| us as f64 / 1000.0;
     println!(
@@ -379,6 +400,14 @@ fn print_perf(s: &PerfStatus) {
     println!("re-baked frames: {}", bakes.join(", "));
     let [planes, unsuited, failed] = s.scanout;
     println!("direct scanout (frames): on a plane {planes}, format suits no plane {unsuited}, plane failed {failed}");
+    println!("missed frames (shown a vblank or more late): {}", s.missed);
+    if let Some(i) = &s.input {
+        println!("input to screen: {} samples, {} unanswered (a sample to the first frame its client committed after it)", i.samples, i.unanswered);
+        let frames = |us: u64| us as f64 / s.refresh_us.max(1) as f64;
+        for (name, p) in [("event>read", &i.read), ("read>flush", &i.flush), ("flush>commit", &i.commit), ("commit>shown", &i.shown), ("total", &i.total)] {
+            println!("  {name:<13} p50 {:>6.2}  p90 {:>6.2}  p99 {:>6.2}  max {:>6.2} ms   ({:.2} / {:.2} / {:.2} frames)", ms(p.p50_us), ms(p.p90_us), ms(p.p99_us), ms(p.max_us), frames(p.p50_us), frames(p.p90_us), frames(p.p99_us));
+        }
+    }
     if s.outputs.len() > 1 {
         println!("displays:");
         for o in &s.outputs {

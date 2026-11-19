@@ -13,6 +13,13 @@ const EV_KEY: u16 = 0x01;
 const EV_ABS: u16 = 0x03;
 const SYN_REPORT: u16 = 0;
 const BTN_TOUCH: u16 = 0x14a;
+const BTN_TOOL_PEN: u16 = 0x140;
+const BTN_TOOL_RUBBER: u16 = 0x141;
+const BTN_STYLUS: u16 = 0x14b;
+const ABS_PRESSURE: u16 = 0x18;
+const ABS_TILT_X: u16 = 0x1a;
+const ABS_TILT_Y: u16 = 0x1b;
+const PRESSURE_MAX: i32 = 4095;
 const ABS_X: u16 = 0x00;
 const ABS_Y: u16 = 0x01;
 const ABS_MT_SLOT: u16 = 0x2f;
@@ -177,6 +184,32 @@ impl Device {
         Self::create(file, name)
     }
 
+    /// A pen on the screen itself (direct) with pressure and tilt: libinput takes it for a tablet
+    /// and subline puts it on the built-in display. libinput wants the axes' resolution.
+    pub fn pen(name: &str, axes: Axes) -> io::Result<Self> {
+        let file = Self::open()?;
+        ioctl_int(&file, UI_SET_EVBIT, EV_SYN)?;
+        ioctl_int(&file, UI_SET_EVBIT, EV_KEY)?;
+        for key in [BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS] {
+            ioctl_int(&file, UI_SET_KEYBIT, key)?;
+        }
+        ioctl_int(&file, UI_SET_EVBIT, EV_ABS)?;
+        ioctl_int(&file, UI_SET_PROPBIT, INPUT_PROP_DIRECT)?;
+        let with_resolution = |a: AbsInfo| AbsInfo { resolution: a.resolution.max(10), ..a };
+        let tilt = AbsInfo { min: -9000, max: 9000, resolution: 5730 };
+        let pressure = AbsInfo { min: 0, max: PRESSURE_MAX, resolution: 0 };
+        for (code, info) in [(ABS_X, with_resolution(axes.x)), (ABS_Y, with_resolution(axes.y)), (ABS_PRESSURE, pressure), (ABS_TILT_X, tilt), (ABS_TILT_Y, tilt)] {
+            ioctl_int(&file, UI_SET_ABSBIT, code)?;
+            let mut setup = [0u8; 28];
+            setup[0..2].copy_from_slice(&code.to_ne_bytes());
+            for (i, v) in [0, info.min, info.max, 0, 0, info.resolution].into_iter().enumerate() {
+                setup[4 + i * 4..8 + i * 4].copy_from_slice(&v.to_ne_bytes());
+            }
+            ioctl_ptr(&file, UI_ABS_SETUP, setup.as_mut_ptr())?;
+        }
+        Self::create(file, name)
+    }
+
     /// A keyboard with every key: libinput and subline take it for a physical keyboard.
     pub fn keyboard(name: &str) -> io::Result<Self> {
         let file = Self::open()?;
@@ -304,6 +337,40 @@ impl Touch {
             self.device.emit(EV_ABS, ABS_Y, y)?;
         }
         Ok(())
+    }
+}
+
+/// A pen's reports from what it does: in range with either end, touching, moving.
+pub struct Pen {
+    pub device: Device,
+    pub axes: Axes,
+}
+
+impl Pen {
+    fn at(&mut self, x: f64, y: f64) -> io::Result<()> {
+        let (x, y) = self.axes.at(x, y);
+        self.device.emit(EV_ABS, ABS_X, x)?;
+        self.device.emit(EV_ABS, ABS_Y, y)
+    }
+
+    /// Native coordinates, 0..1 of the panel as it is mounted.
+    pub fn range(&mut self, x: f64, y: f64, eraser: bool, within: bool) -> io::Result<()> {
+        self.at(x, y)?;
+        self.device.emit(EV_KEY, if eraser { BTN_TOOL_RUBBER } else { BTN_TOOL_PEN }, within as i32)?;
+        self.device.syn()
+    }
+
+    /// The tip pressed with `pressure` (0..1; none lifts it).
+    pub fn tip(&mut self, x: f64, y: f64, pressure: f64) -> io::Result<()> {
+        self.at(x, y)?;
+        self.device.emit(EV_ABS, ABS_PRESSURE, (pressure.clamp(0.0, 1.0) * PRESSURE_MAX as f64) as i32)?;
+        self.device.emit(EV_KEY, BTN_TOUCH, (pressure > 0.0) as i32)?;
+        self.device.syn()
+    }
+
+    pub fn motion(&mut self, x: f64, y: f64) -> io::Result<()> {
+        self.at(x, y)?;
+        self.device.syn()
     }
 }
 

@@ -156,6 +156,9 @@ pub struct Perf {
     graph: Graph,
     /// Displays other than the main one, which only count their frames and gaps.
     others: Vec<OtherFrames>,
+    /// Frames shown later than the vblank they were drawn for, on any display.
+    missed: u64,
+    pub input: crate::latency::Latency<smithay::reexports::wayland_server::backend::ClientId>,
 }
 
 #[derive(Default)]
@@ -176,7 +179,7 @@ fn gap_buckets(gaps: impl Iterator<Item = Duration>) -> [u64; 4] {
     buckets
 }
 
-fn spread(mut v: Vec<Duration>) -> Option<Spread> {
+pub fn spread(mut v: Vec<Duration>) -> Option<Spread> {
     let us = |d: Duration| d.as_micros() as u64;
     v.sort();
     let at = |q: f64| us(v[((v.len() - 1) as f64 * q).round() as usize]);
@@ -262,7 +265,16 @@ impl Perf {
         other.total += 1;
     }
 
+    /// A frame was shown a vblank or more after the one it was drawn for.
+    pub fn missed(&mut self) {
+        if self.on {
+            self.missed += 1;
+        }
+    }
+
     pub fn reset(&mut self) {
+        self.missed = 0;
+        self.input.reset();
         self.others.clear();
         self.frames.clear();
         self.total = 0;
@@ -327,6 +339,8 @@ impl Perf {
                 render: spread(o.frames.iter().filter_map(|f| f.0).collect()),
             }))
             .collect(),
+            missed: self.missed,
+            input: self.input.status(),
         }
     }
 
@@ -335,6 +349,7 @@ impl Perf {
         for frame in &self.frames {
             writeln!(out, "{}", frame.json())?;
         }
+
         out.flush()
     }
 }

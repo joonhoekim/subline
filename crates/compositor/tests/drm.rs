@@ -943,6 +943,67 @@ fn uinput_touch_and_keys_on_its_seat_reach_it() {
     });
 }
 
+/// A circle about the panel's middle, `n` points.
+fn pen_circle(n: usize) -> Vec<(f64, f64)> {
+    (0..n).map(|i| i as f64 / 133.0 * std::f64::consts::TAU).map(|a| (0.5 + 0.12 * a.cos(), 0.5 + 0.12 * a.sin())).collect()
+}
+
+#[test]
+fn a_uinput_pen_inks_and_is_followed_to_the_vblank() {
+    use common::pen::{PenSpec, PenWindow, Told};
+    with_card("pen", |setup| {
+        let drm = Drm::start(setup);
+        let mut injector = Injector::start(false);
+        for framed in [true, false] {
+            let app = if framed { "pen.framed" } else { "pen.direct" };
+            let window = PenWindow::open(&drm.wayland, app, 0xffffffff, PenSpec { framed, ..Default::default() });
+            wait_for(app, || (drm.focused_app()? == app).then_some(()));
+            drm.wait_still();
+            injector.send(serde_json::json!({ "pen-device": true }));
+            wait_for("the pen's tablet told", || window.told().iter().any(|t| matches!(t, Told::TabletAdded(name) if name.ends_with("pen"))).then_some(()));
+            drm.perf(PerfCommand::On);
+            drm.perf(PerfCommand::Reset);
+            injector.send(serde_json::json!({ "pen-stroke": { "points": pen_circle(400), "hz": 133.0 } }));
+            let samples = wait_for("every sample shown", || Some(window.samples()).filter(|s| s.len() >= 399 && s.iter().all(|s| s.shown.is_some())));
+            let told = wait_for("the pen out of range", || Some(window.told()).filter(|t| t.iter().any(|t| matches!(t, Told::Out(_)))));
+            assert!(told.iter().any(|t| matches!(t, Told::Down(_))), "{:?}", &told[..told.len().min(12)]);
+            let status = drm.perf(PerfCommand::Status).expect("perf");
+            let input = status.input.clone().expect("the samples followed");
+            let refresh = status.refresh_us as f64;
+            let mut heard: Vec<f64> = samples.iter().map(|s| (s.shown.unwrap() - s.heard).as_micros() as f64).collect();
+            heard.sort_by(f64::total_cmp);
+            let ms = |us: u64| us as f64 / 1000.0;
+            note(
+                setup,
+                &format!(
+                    "pen ({}): {} samples at 133 Hz, refresh {:.2} ms; kernel stamp to vblank p50 {:.2} p90 {:.2} p99 {:.2} ms ({:.2} / {:.2} / {:.2} frames); event>read {:.2}, read>flush {:.2}, flush>commit {:.2}, commit>shown {:.2} ms at p50; the client's heard>shown p50 {:.2} p90 {:.2} ms; missed frames {}",
+                    if framed { "inks at frame callbacks" } else { "inks at each sample" },
+                    input.samples,
+                    refresh / 1000.0,
+                    ms(input.total.p50_us),
+                    ms(input.total.p90_us),
+                    ms(input.total.p99_us),
+                    input.total.p50_us as f64 / refresh,
+                    input.total.p90_us as f64 / refresh,
+                    input.total.p99_us as f64 / refresh,
+                    ms(input.read.p50_us),
+                    ms(input.flush.p50_us),
+                    ms(input.commit.p50_us),
+                    ms(input.shown.p50_us),
+                    heard[heard.len() / 2] / 1000.0,
+                    heard[heard.len() * 9 / 10] / 1000.0,
+                    status.missed
+                ),
+            );
+            assert!(input.samples >= 300, "{input:?}");
+            assert!(input.total.p90_us as f64 <= 5.0 * refresh, "a sample waits no five frames: {input:?}");
+            drm.perf(PerfCommand::Off);
+            drop(window);
+            wait_for("the window gone", || (drm.focused_app().as_deref() != Some(app)).then_some(()));
+        }
+    });
+}
+
 #[test]
 fn devices_there_at_start_are_taken() {
     with_card("inputs at start", |setup| {

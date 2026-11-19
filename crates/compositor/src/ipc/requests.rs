@@ -73,7 +73,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         Request::Perf(_) | Request::Screenshot { .. } | Request::Shot { .. } | Request::Replay { .. }
         | Request::OutputAdd { .. } | Request::OutputAddTwin { .. } | Request::OutputRemove { .. } | Request::OutputSet { .. }
         | Request::InputPad { .. } | Request::PointerMotion { .. } | Request::PointerButton { .. }
-        | Request::PointerAxis { .. } | Request::DeviceKey { .. } | Request::Key { .. } | Request::KeyTap { .. }
+        | Request::PointerAxis { .. } | Request::Pen { .. } | Request::PenTablet { .. } | Request::DeviceKey { .. } | Request::Key { .. } | Request::KeyTap { .. }
         | Request::Sensor { .. } | Request::Light { .. } | Request::Touchpad { .. } | Request::PadScroll { .. } | Request::PadContacts { .. } | Request::Switch { .. }
         | Request::ScreenPower { .. } | Request::Power { .. } | Request::CloseWindow { .. }
         | Request::FocusWindow { .. } | Request::Restart { .. } | Request::RestartInto { .. }
@@ -184,6 +184,14 @@ impl Subline {
                     }
                 }
                 self.pointer_axis(frame, (dx, dy).into());
+                Ok(Response::Handled)
+            }
+            Request::Pen(input) => {
+                self.pen_input(input);
+                Ok(Response::Handled)
+            }
+            Request::PenTablet(present) => {
+                self.pen_tablet(present);
                 Ok(Response::Handled)
             }
             Request::DeviceKey { code } => {
