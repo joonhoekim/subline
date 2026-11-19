@@ -191,15 +191,15 @@ fn a_held_swipe_shows_the_next_cell_and_rubber_bands_at_the_edge() {
     compositor.send(Request::Workspace(5));
     compositor.wait_still();
 
-    // Three tenths of the width to the left, held.
-    let held = three_held((0.7, 0.5), (0.4, 0.5));
+    // 15 mm to the left (0.08 of the width, 122 px), held: short of the commit's 20 mm.
+    let held = three_held((0.7, 0.5), (0.62, 0.5));
     compositor.replay_events(&held);
     let shot = compositor.screenshot();
     assert_eq!(shot.pixel((1000, 500)), RED.1, "the current cell follows the fingers");
-    assert_eq!(shot.pixel((1164, 500)), BLUE.1, "the next cell comes in beside it");
+    assert_eq!(shot.pixel((1460, 500)), BLUE.1, "the next cell comes in beside it");
     compositor.replay_events(&lift(&held));
     compositor.wait_still();
-    assert_eq!(compositor.active_cell(), 4, "held and let go short of halfway: back");
+    assert_eq!(compositor.active_cell(), 4, "held and let go short of the commit: back");
 
     compositor.action(Action::FocusColumnRight);
     compositor.wait_still();

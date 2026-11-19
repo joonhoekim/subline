@@ -56,7 +56,7 @@ impl Default for Config {
             velocity_window_us: 100_000,
             projection_decel_s: 0.4,
             commit_fraction: 0.5,
-            commit_mm: 50.0,
+            commit_mm: 20.0,
             spring_omega: 20.0,
             edge_mm: 3.5,
             top_edge_mm: 5.0,

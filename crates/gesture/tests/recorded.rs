@@ -67,29 +67,37 @@ fn recorded_taps_stay_with_the_app() {
 
 #[test]
 fn recorded_peeks_spring_back() {
-    for (name, want_axis) in [
-        ("peek-left-hold.jsonl", Axis::Horizontal),
-        ("peek-left-reverse.jsonl", Axis::Horizontal),
-        ("peek-left-hold-2.jsonl", Axis::Horizontal),
-        ("peek-left-reverse-2.jsonl", Axis::Horizontal),
-        ("peek-up-hold.jsonl", Axis::Vertical),
-    ] {
+    for name in ["peek-left-reverse.jsonl", "peek-left-reverse-2.jsonl"] {
         let (axis, _, projection, cancelled) = swipe(name);
         assert!(cancelled, "{name}");
-        assert_eq!(axis, want_axis, "{name}");
+        assert_eq!(axis, Axis::Horizontal, "{name}");
         assert!(projection.abs() < commit(axis), "{name}: projection {projection} under {}", commit(axis));
+    }
+}
+
+/// Held this far (34-49 mm) when the commit was half the screen; past 20 mm they move on now.
+#[test]
+fn recorded_long_peeks_move_on() {
+    for (name, want_axis) in [
+        ("peek-left-hold.jsonl", Axis::Horizontal),
+        ("peek-left-hold-2.jsonl", Axis::Horizontal),
+        ("peek-up-hold.jsonl", Axis::Vertical),
+    ] {
+        let (axis, _, projection, _) = swipe(name);
+        assert_eq!(axis, want_axis, "{name}");
+        assert!(projection.abs() > commit(axis), "{name}: projection {projection} past {}", commit(axis));
     }
 }
 
 #[test]
 fn recorded_releases_and_flicks_commit_through_velocity() {
-    for (name, sign, short) in [("three-finger-right-release.jsonl", 1.0, false), ("three-finger-flick-left.jsonl", -1.0, true)] {
-        let (axis, delta, projection, _) = swipe(name);
+    for (name, sign) in [("three-finger-right-release.jsonl", 1.0), ("three-finger-flick-left.jsonl", -1.0)] {
+        let (axis, _, projection, _) = swipe(name);
         assert_eq!(axis, Axis::Horizontal, "{name}");
-        let fraction = commit(axis);
-        assert!(!short || delta.abs() < fraction, "{name}: the distance alone ({delta}) would not commit");
-        assert!(projection * sign > fraction, "{name}: projection {projection}");
+        assert!(projection * sign > commit(axis), "{name}: projection {projection}");
     }
+    let (_, delta, projection, _) = swipe("three-finger-flick-left.jsonl");
+    assert!(projection.abs() > 4.0 * delta.abs(), "the flick goes on by its speed: {delta} carried to {projection}");
 }
 
 #[test]

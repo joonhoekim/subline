@@ -26,7 +26,7 @@ fn peeks_spring_back_without_moving() {
     compositor.action(subline_ipc::Action::FocusColumnLeft);
     compositor.wait_still();
 
-    for trace in ["peek-left-hold.jsonl", "peek-left-reverse.jsonl", "peek-up-hold.jsonl"] {
+    for trace in ["peek-left-reverse.jsonl", "peek-left-reverse-2.jsonl"] {
         compositor.replay(trace);
         assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "{trace}");
         assert!(compositor.state().animating, "{trace}: springs back from where the fingers let go");
