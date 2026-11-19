@@ -76,6 +76,7 @@ impl Subline {
             idle_ms: self.untouched_for().as_millis() as u64,
             screen_off: self.power.display_off,
             rotation_lock: self.rotation.lock,
+            auto_rotate: self.rotation_follows(),
             long_presses_waiting: crate::touch::LONG_PRESSES_WAITING.load(std::sync::atomic::Ordering::Relaxed),
             settings_reads: self.settings_reads,
             status: crate::status::Status::new(&self.providers, String::new(), (self.screencast.since().is_some(), !self.remote_pointers.is_empty(), self.notes.quiet), Vec::new(), self.strip_clipboard()).names(),

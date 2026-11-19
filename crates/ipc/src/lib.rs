@@ -92,8 +92,11 @@ pub enum Request {
     /// long the press takes.
     KeyTap { code: u32 },
     /// An accelerometer reading in iio-sensor-proxy's names (`normal`, `left-up`, `bottom-up`,
-    /// `right-up`), taken as the accelerometer's: the built-in panel turns unless rotation is locked.
+    /// `right-up`), taken as the accelerometer's: the built-in panel turns while it follows the
+    /// sensor (`auto_rotate` in the state).
     Sensor(String),
+    /// The rotation lock put on or taken off, as the control center's tile does; none flips it.
+    RotationLock(Option<bool>),
     /// An ambient light reading [lux], taken as iio-sensor-proxy's `LightLevel`: automatic
     /// brightness follows it while it is on.
     Light(f64),
@@ -978,6 +981,10 @@ pub struct ShellState {
     /// The built-in panel keeps its turn whatever the sensor says.
     #[serde(default)]
     pub rotation_lock: bool,
+    /// The accelerometer turns the built-in panel now: rotation is not locked and
+    /// `display.auto_rotate` lets it (held as a tablet, or always).
+    #[serde(default)]
+    pub auto_rotate: bool,
     /// Long presses armed whose time has not come: a test holds a finger until there are none.
     #[serde(default)]
     pub long_presses_waiting: u32,

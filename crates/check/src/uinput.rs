@@ -11,6 +11,8 @@ use std::{
 const EV_SYN: u16 = 0x00;
 const EV_KEY: u16 = 0x01;
 const EV_ABS: u16 = 0x03;
+const EV_SW: u16 = 0x05;
+const SW_TABLET_MODE: u16 = 0x01;
 const SYN_REPORT: u16 = 0;
 const BTN_TOUCH: u16 = 0x14a;
 const BTN_TOOL_PEN: u16 = 0x140;
@@ -44,6 +46,7 @@ const UI_ABS_SETUP: libc::c_ulong = ioc(WRITE, b'U', 4, 28);
 const UI_SET_EVBIT: libc::c_ulong = ioc(WRITE, b'U', 100, 4);
 const UI_SET_KEYBIT: libc::c_ulong = ioc(WRITE, b'U', 101, 4);
 const UI_SET_ABSBIT: libc::c_ulong = ioc(WRITE, b'U', 103, 4);
+const UI_SET_SWBIT: libc::c_ulong = ioc(WRITE, b'U', 109, 4);
 const UI_SET_PROPBIT: libc::c_ulong = ioc(WRITE, b'U', 110, 4);
 const fn ui_get_sysname(len: usize) -> libc::c_ulong {
     ioc(READ, b'U', 44, len)
@@ -219,6 +222,23 @@ impl Device {
             ioctl_int(&file, UI_SET_KEYBIT, code)?;
         }
         Self::create(file, name)
+    }
+
+    /// A convertible's tablet-mode switch, turned `on` before anything can have opened it:
+    /// libinput tells a switch that is on when it takes the device, and each turn after.
+    pub fn tablet_switch(name: &str, on: bool) -> io::Result<Self> {
+        let file = Self::open()?;
+        ioctl_int(&file, UI_SET_EVBIT, EV_SYN)?;
+        ioctl_int(&file, UI_SET_EVBIT, EV_SW)?;
+        ioctl_int(&file, UI_SET_SWBIT, SW_TABLET_MODE)?;
+        let mut device = Self::create(file, name)?;
+        device.tablet_mode(on)?;
+        Ok(device)
+    }
+
+    pub fn tablet_mode(&mut self, on: bool) -> io::Result<()> {
+        self.emit(EV_SW, SW_TABLET_MODE, on as i32)?;
+        self.syn()
     }
 
     pub fn emit(&mut self, ty: u16, code: u16, value: i32) -> io::Result<()> {

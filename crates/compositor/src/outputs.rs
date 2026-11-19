@@ -296,7 +296,7 @@ impl Subline {
     /// else its preferred mode at its own scale, right of the others.
     fn outputs_fresh(&self, h: &Head) -> Target {
         let last = self.outputs.file.latest(&h.id());
-        let sensor = self.rotation.sensor.filter(|_| !self.rotation.lock).map(rotation_transform);
+        let sensor = self.rotation_wanted().map(rotation_transform);
         let (scale, transform) = match h.builtin {
             true => (h.scale, sensor.unwrap_or(h.transform)),
             false => (last.and_then(|d| d.scale).unwrap_or(h.scale), last.and_then(|d| d.transform).map_or(Transform::Normal, to_transform)),

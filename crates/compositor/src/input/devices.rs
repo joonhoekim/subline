@@ -1,6 +1,6 @@
 use smithay::{
     backend::input::AxisSource,
-    reexports::input::{AccelProfile, ClickMethod, Device, DeviceCapability, ScrollMethod},
+    reexports::input::{AccelProfile, ClickMethod, Device, DeviceCapability, ScrollMethod, event::switch::Switch},
 };
 use subline_config::Settings;
 
@@ -17,6 +17,9 @@ impl Subline {
             self.touchscreens.push((device.clone(), usb));
         }
         self.tablet_added(&device);
+        if device.has_capability(DeviceCapability::Switch) && device.switch_has_switch(Switch::TabletMode) == Ok(true) && !std::mem::replace(&mut self.switches.tablet_switch, true) {
+            self.rotation_follow_changed();
+        }
         self.input_device_configure(device);
         self.keyboards_changed();
         self.edge_continue_configure();

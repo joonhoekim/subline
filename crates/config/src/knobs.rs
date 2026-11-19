@@ -266,6 +266,14 @@ pub static KNOBS: &[Knob] = &[
     number("haptics.key_strength", || tr!("setting-haptics-key-strength"), 0.56, 0.0, 1.0, Unit::Fraction, || tr!("setting-haptics-key-strength-about")),
     flag("sound.volume_feedback", || tr!("setting-sound-volume-feedback"), true, || tr!("setting-sound-volume-feedback-about")),
     Knob {
+        key: "display.auto_rotate",
+        title: || tr!("setting-display-auto-rotate"),
+        kind: Kind::Choice(&["tablet", "always", "never"]),
+        default: Value::Choice("tablet"),
+        unit: Unit::Plain,
+        about: || tr!("setting-display-auto-rotate-about"),
+    },
+    Knob {
         key: "display.rotation_animation",
         title: || tr!("setting-display-rotation-animation"),
         kind: Kind::Choice(&["none", "turn"]),

@@ -918,6 +918,36 @@ fn the_sensor_turns_the_panel_through_kms() {
     });
 }
 
+/// The switch as libinput tells it, from a uinput device: there from the start turned on, then
+/// turned. The readings are the hook's.
+#[test]
+fn a_tablet_mode_switch_decides_whether_the_sensor_is_followed() {
+    with_card("tablet-mode", |setup| {
+        let mut drm = Drm::start(setup);
+        let turn = |drm: &Drm| drm.output("Virtual-1").map(|o| o.transform);
+        assert!(drm.state().auto_rotate, "no switch: a tablet");
+        let mut injector = Injector::start(false);
+        injector.send(serde_json::json!({ "tablet-mode": true }));
+        wait_for("the switch among the inputs", || drm.inputs().iter().any(|d| d.name.ends_with("tablet mode switch")).then_some(()));
+        assert!(drm.state().auto_rotate, "a switch that is on when it comes: still a tablet");
+        drm.sensor("left-up");
+        wait_for("the panel turned", || (turn(&drm)? == "90").then_some(()));
+
+        injector.send(serde_json::json!({ "tablet-mode": false }));
+        wait_for("upright with the keyboard unfolded", || (!drm.state().auto_rotate && turn(&drm)? == "normal").then_some(()));
+        drm.sensor("left-up");
+        drm.wait_still();
+        assert_eq!(turn(&drm).as_deref(), Some("normal"));
+
+        injector.send(serde_json::json!({ "tablet-mode": true }));
+        wait_for("followed again", || drm.state().auto_rotate.then_some(()));
+        drm.sensor("left-up");
+        wait_for("the panel turned again", || (turn(&drm)? == "90").then_some(()));
+        drm.sensor("normal");
+        wait_for("the panel back", || (turn(&drm)? == "normal").then_some(()));
+    });
+}
+
 #[test]
 fn uinput_touch_and_keys_on_its_seat_reach_it() {
     with_card("uinput", |setup| {

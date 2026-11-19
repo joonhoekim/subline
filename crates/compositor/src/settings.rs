@@ -198,6 +198,7 @@ impl Subline {
             self.input_device_configure(device);
         }
         self.edge_continue_configure();
+        self.rotation_follow_changed();
         // On the device; headless the command line's scale holds.
         if self.caps.drm {
             let panel = self.outputs.heads.iter().find(|h| h.builtin).map(|h| ((h.preferred_mode().size.w, h.preferred_mode().size.h), h.size_mm));

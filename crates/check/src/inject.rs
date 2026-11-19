@@ -47,6 +47,9 @@ pub enum Command {
         #[serde(default)]
         stays: bool,
     },
+    /// A convertible's tablet-mode switch turned on (the keyboard folded away or taken off) or
+    /// off; the first makes the switch, already turned so.
+    TabletMode(bool),
 }
 
 /// What `serve` says first: where its devices are.
@@ -65,6 +68,7 @@ pub struct Injector {
     pub keyboard: Device,
     pub like: Option<String>,
     pen: Option<Pen>,
+    tablet_switch: Option<Device>,
     prefix: String,
     axes: Axes,
 }
@@ -81,7 +85,7 @@ impl Injector {
         let axes = panel.map(|(_, _, axes)| axes).or(axes).unwrap_or(Axes::pixels(1904, 3040));
         let touch = Touch::new(Device::touchscreen(&format!("{prefix} touchscreen"), axes)?, axes);
         let keyboard = Device::keyboard(&format!("{prefix} keyboard"))?;
-        Ok(Self { touch, keyboard, like, pen: None, prefix, axes })
+        Ok(Self { touch, keyboard, like, pen: None, tablet_switch: None, prefix, axes })
     }
 
     pub fn ready(&self) -> Ready {
@@ -184,6 +188,13 @@ impl Injector {
                 Ok(())
             }
             Command::PenStroke { points, hz, eraser, stays } => self.pen_stroke(points, *hz, *eraser, *stays),
+            Command::TabletMode(on) => match &mut self.tablet_switch {
+                Some(switch) => switch.tablet_mode(*on),
+                None => {
+                    self.tablet_switch = Some(Device::tablet_switch(&format!("{} tablet mode switch", self.prefix), *on)?);
+                    Ok(())
+                }
+            },
             Command::Play(path) => self.play(&Trace::read(path)?),
             Command::Keys(combos) => combos.iter().try_for_each(|c| self.combo(c)),
             Command::Text(text) => self.text(text),

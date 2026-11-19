@@ -1264,8 +1264,12 @@ impl Live {
     }
 
     fn d_rotation(&mut self) -> Step {
-        if self.state()?.rotation_lock {
+        let state = self.state()?;
+        if state.rotation_lock {
             return Ok(Done::Skip("rotation is locked".into()));
+        }
+        if !state.auto_rotate {
+            return Ok(Done::Skip("the panel does not follow the sensor (display.auto_rotate: a keyboard to type on, or never)".into()));
         }
         let initial = self.transform()?;
         let back = match initial.as_str() {

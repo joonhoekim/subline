@@ -77,7 +77,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::OutputAdd { .. } | Request::OutputAddTwin { .. } | Request::OutputRemove { .. } | Request::OutputSet { .. }
         | Request::InputPad { .. } | Request::PointerMotion { .. } | Request::PointerButton { .. }
         | Request::PointerAxis { .. } | Request::PenTablet { .. } | Request::DeviceKey { .. } | Request::Key { .. } | Request::KeyTap { .. }
-        | Request::Sensor { .. } | Request::Light { .. } | Request::Touchpad { .. } | Request::PadScroll { .. } | Request::PadContacts { .. } | Request::Switch { .. }
+        | Request::Sensor { .. } | Request::RotationLock { .. } | Request::Light { .. } | Request::Touchpad { .. } | Request::PadScroll { .. } | Request::PadContacts { .. } | Request::Switch { .. }
         | Request::ScreenPower { .. } | Request::Power { .. } | Request::CloseWindow { .. }
         | Request::FocusWindow { .. } | Request::Restart { .. } | Request::RestartInto { .. }
         | Request::ChooseShare { .. } | Request::PickColor { .. } | Request::Tutorial { .. }
@@ -220,6 +220,10 @@ impl Subline {
             Request::Sensor(name) => {
                 let rotation = crate::rotation::Rotation::from_sensor(&name).ok_or_else(|| format!("{name} is no orientation: normal, left-up, bottom-up or right-up"))?;
                 self.sensor_rotation(rotation);
+                Ok(Response::Handled)
+            }
+            Request::RotationLock(lock) => {
+                self.rotation_lock_set(lock.unwrap_or(!self.rotation.lock));
                 Ok(Response::Handled)
             }
             Request::Light(lux) => {

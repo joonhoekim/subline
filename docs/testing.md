@@ -105,7 +105,7 @@ tools/device-check.sh --intrusive --skip vt,lock
 | pinch | 네 손가락 모으기 | 오버뷰 |
 | long-press | 가운데 0.8초 | 스크린샷만(아래 표) |
 | traces | 기록한 `edge-bottom-home-1`, `edge-bottom-dock-1`(패널이 바로 서 있고 세로로 긴 패널일 때만: trace의 점은 패널의 비율이라, 가로로 넓은 패널에서는 같은 끌기가 처음에 위보다 옆으로 더 가서 엣지가 아니다) | 홈, 독 |
-| rotation | 센서 훅으로 `left-up`(이미 90이면 `normal`), 돌아간 화면의 위 엣지 끌기, 원래 방향으로 | 출력 회전이 바뀌고 회전 애니메이션이 끝나며, 돌아간 좌표의 터치가 패널을 연다 |
+| rotation | 센서 훅으로 `left-up`(이미 90이면 `normal`), 돌아간 화면의 위 엣지 끌기, 원래 방향으로. 회전 잠금이거나 센서를 따르지 않으면(키보드를 편 자세) 건너뛴다 | 출력 회전이 바뀌고 회전 애니메이션이 끝나며, 돌아간 좌표의 터치가 패널을 연다 |
 | screen-power | `screen-power` 끄기 2초, 켜기(그새 `lock.after_off`로 잠겼으면 logind로 푼다) | 꺼진 동안 프레임 0~1개, 켜면 다시 그린다 |
 | vt | `sudo chvt`로 다른 VT(`--vt`, 기본 1, 지금이 1이면 2) 2초, 돌아오기 | 떠난 동안 프레임 0~1개, 돌아와서 다시 그리고 디스플레이가 켜져 있다 |
 | lock | 자체 잠금: `subline msg action lock`, 스크린샷(`own-lock`), `loginctl unlock-session`. 다음에 `subline-check lock --seconds 4` | 상태가 `power.lock = locked`, `holder = own`이고 logind로 풀린다(logind 세션이 없거나 `lock.command`가 있으면 자체 잠금은 정보로 건너뛴다). 클라이언트로 잠기고, 그동안 IPC 셸 동작이 거절되고, 4초 뒤 풀린다 |
@@ -127,11 +127,11 @@ dbus-run-session -- sh -c 'subline --headless=1904x3040@2 --touch-rotation=0 --n
 
 기기에만 있는 경로를 하드웨어 없이 지나게 하는 IPC다([셸 인터페이스](design/ipc.md)).
 
-- `sensor <normal|left-up|bottom-up|right-up>`: iio-sensor-proxy가 알린 것처럼 가속도계 값을 넣는다. 회전 잠금이 아니면 내장 패널이 돈다. DRM에서는 회전 애니메이션(캡처와 셰이더), 출력 회전, 터치 회전이 실제로 돈다.
+- `sensor <normal|left-up|bottom-up|right-up>`: iio-sensor-proxy가 알린 것처럼 가속도계 값을 넣는다. 센서를 따르는 동안(`state`의 `auto_rotate`: 회전 잠금이 아니고 `display.auto_rotate`가 허락한다)이면 내장 패널이 돈다. `rotation-lock on|off|toggle`은 회전 잠금이다(`tests/rotation.rs`). DRM에서는 회전 애니메이션(캡처와 셰이더), 출력 회전, 터치 회전이 실제로 돈다.
 - `light <lux>`: iio-sensor-proxy의 `LightLevel`처럼 조도를 넣는다. `display.auto_brightness`가 켜져 있으면 밝기가 따라간다. 상태의 `auto_brightness`(조도, 목표, 사람의 조정)와 `brightness`로 확인한다. 상태의 `color`는 야간 조명이 켜졌는지, 지금 행렬과 목표(1000분의 1), 반전, 바뀌는 중인지, 디스플레이마다 어디서 하는지(`ctm`·`lut`·`shader`·`none`)를 보인다.
 - `touchpad {gesture, time_us}`: libinput의 터치패드 제스처 하나(`swipe-begin {fingers}`, `swipe-update {dx, dy}`, `swipe-end {cancelled}`, `pinch-*`, `hold-*`). `time_us`로 손가락의 빠르기를 정한다.
 - `pad-scroll {dx, dy}`: libinput의 두 손가락 스크롤 하나(둘 다 0이면 손가락을 뗀 끝). `pad-contacts {size, at}`(headless만): 가로·세로 `size` mm인 터치패드 위 손가락들의 자리(mm), 이벤트 노드의 한 보고처럼. 둘로 가장자리에서 스크롤 잇기(`touchpad.edge_continue`)를 터치패드 없이 지난다(`tests/touchpad.rs`: 앱까지 가는 길, 끝을 보내는 차례를 GTK·Chromium·Firefox가 던지는 규칙에 넣어 본 것, `pad-log`). 시간에 걸린 판정(멈춤, 기다림, 속도, 무엇이 끝내는지)은 시각을 넣는 `subline-gesture`의 단위 시험이 본다.
-- `switch {switch: lid|tablet-mode, on}`: libinput 스위치처럼 덮개를 닫거나(on) 열고, 태블릿 모드를 켜고 끈다. 덮개는 다음 루프에 디스플레이를 다시 정한다(`outputs`로 확인).
+- `switch {switch: lid|tablet-mode, on}`: libinput 스위치처럼 덮개를 닫거나(on) 열고, 태블릿 모드를 켜고 끈다. 덮개는 다음 루프에 디스플레이를 다시 정한다(`outputs`로 확인). 태블릿 모드는 한 번이라도 넣으면 그 기기에 스위치가 있는 것으로 센다: 끄면 내장 패널이 바로 서고 센서를 따르지 않는다. `subline msg switch lid|tablet-mode on|off`.
 - `screen-power on|off`: 전원 키의 `off`와 같은 화면 끄기(`lock.after_off` 뒤 잠근다)와 켜기. 전원 키(`device-key 116`)는 `power.key`대로 한다(기본: 끄고 잠근다).
 - `power`(headless에서만): 전원 정책의 시계 앞당기기, logind 흉내(PrepareForSleep, 세션의 Lock·Unlock), 충전기, 자체 잠금 풀기·깨뜨리기. 시험이 기다리거나 재우지 않고 비밀번호를 모르게 한다(`tests/power.rs`, `tests/lock.rs`, [전원 상태](design/power.md#자체-잠금-화면-잠정)). 비밀번호 검사는 headless에서 `SUBLINE_TEST_PASSWORD`가 대신한다.
 - `device-key <evdev>`: 시스템 키를 누르고 뗀다. 음량(115·114·113), 밝기(225·224·243), 마이크(248), 미디어(164·163·165·166·200·201). `state`의 `osd`(보이는 OSD), `brightness`(셸이 아는 백라이트, 1000분의 1)로 확인한다.
@@ -182,6 +182,7 @@ tools/drm-check.sh setup            # 카드와 규칙만 (손으로 띄워 볼 
 | dpms | `screen-power off`, `on` | KMS에서 CRTC가 꺼지고 프레임 0~1개, 켜면 다시 켜지고 그린다 |
 | readback | 단색 창 | IPC 스크린샷과 셸의 스크린샷(둘 다 GLES로 읽어 옴, pixman은 `--gpu` 없는 headless뿐)에서 창의 색, 둘의 차, grim(wlr-screencopy)과 IPC의 차가 평균 8 이하 |
 | sensor | IPC `sensor`가 `left-up`, `normal`을 넣음 | 패널 출력이 90으로 돌고 회전 애니메이션(캡처와 층)이 오류 없이 끝나며, 두 스크린샷이 세워진 768x1024로 같다. KMS 모드는 그대로 |
+| tablet-mode | `inject --isolated serve`의 `tablet-mode`(검사 시트의 uinput 스위치 `SW_TABLET_MODE`: 켜진 채로 생기고, 꺼지고, 다시 켜진다), 그때마다 IPC `sensor` | 켜진 채로 온 스위치는 libinput이 장치를 잡을 때 알리고 패널은 센서를 따른다. 꺼지면 `auto_rotate`가 내려가고 패널이 바로 서며 `sensor`에 돌지 않는다. 다시 켜면 돈다 |
 | uinput | `inject --isolated serve` | 검사 시트의 터치스크린과 키보드를 libinput이 보고 패널에 놓으며, 위 엣지 끌기가 패널을 열고, 홈 검색에 친 글자가 아이콘을 줄인다 |
 | pen | `inject --isolated serve`의 `pen-device`, `pen-stroke` | 검사 시트의 uinput 펜(화면에 바로 닿는 태블릿, 필압·기울기)을 libinput이 보고 tablet-v2 창에 알리며, 133 Hz의 원 400개 표본이 모두 보인다. 커널 시각 → vblank의 구간 값과 놓친 프레임을 적는다(프레임 콜백에서 그리는 창과 표본마다 그리는 창). p90이 다섯 프레임을 넘으면 실패 |
 | usb touch | `[touch] output = "Virtual-3"`, `inject --isolated --usb serve` | 터치스크린이 Virtual-3에 놓이고 거기서 끈 엣지가 그 디스플레이에서 패널을 연다 |

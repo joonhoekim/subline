@@ -9,6 +9,9 @@ pub use subline_ipc::SwitchKind;
 pub struct Switches {
     pub lid_closed: bool,
     pub tablet_mode: bool,
+    /// The device has a tablet-mode switch: `tablet_mode` off means a keyboard to type on, not
+    /// that nothing can tell.
+    pub tablet_switch: bool,
     /// The built-in panel is off because the lid is closed over it: shown again when it opens,
     /// and never remembered as off.
     pub panel_held: bool,
@@ -29,7 +32,11 @@ impl Switches {
     pub fn set(&mut self, kind: SwitchKind, on: bool) -> Option<SwitchEffect> {
         let (slot, effect) = match kind {
             SwitchKind::Lid => (&mut self.lid_closed, SwitchEffect::Displays),
-            SwitchKind::TabletMode => (&mut self.tablet_mode, SwitchEffect::Keyboard),
+            SwitchKind::TabletMode => {
+                let first = !std::mem::replace(&mut self.tablet_switch, true);
+                let changed = std::mem::replace(&mut self.tablet_mode, on) != on;
+                return (first || changed).then_some(SwitchEffect::Keyboard);
+            }
         };
         (std::mem::replace(slot, on) != on).then_some(effect)
     }
@@ -59,7 +66,10 @@ impl Subline {
                 // Turning a display off and on is the backend's.
                 self.loop_handle.insert_idle(|state| state.switches_displays());
             }
-            Some(SwitchEffect::Keyboard) => self.keyboard_attached_update(),
+            Some(SwitchEffect::Keyboard) => {
+                self.keyboard_attached_update();
+                self.rotation_follow_changed();
+            }
             None => {}
         }
     }
@@ -87,7 +97,9 @@ mod tests {
         assert_eq!(s.set(SwitchKind::Lid, true), Some(SwitchEffect::Displays));
         assert_eq!(s.set(SwitchKind::Lid, true), None, "the same again");
         assert!(s.holds_panel(true) && !s.holds_panel(false));
+        assert!(!s.tablet_switch);
         assert_eq!(s.set(SwitchKind::TabletMode, true), Some(SwitchEffect::Keyboard));
+        assert!(s.tablet_switch);
         assert_eq!(s.set(SwitchKind::Lid, false), Some(SwitchEffect::Displays));
         assert!(!s.holds_panel(true));
     }

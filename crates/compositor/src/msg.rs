@@ -4,7 +4,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
        subline msg pad-log on|off|status|dump [file.jsonl]   (the scrolls going on at the touchpad's edge)
-       subline msg inputs|home-apps|home-menu|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|light <lux>|input-pad on|off
+       subline msg inputs|home-apps|home-menu|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|rotation-lock on|off|toggle|switch lid|tablet-mode on|off|light <lux>|input-pad on|off
        subline msg restart [binary]   (waits until the restarted compositor answers; into another binary if given)
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
        subline msg pick-color [hex|rgb|hsl|hsv]   (the colour picker; prints the colour picked, exit 1 if put away)
@@ -41,6 +41,15 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, n] if cmd == "grid" => Request::Grid(n.parse()?),
         [cmd, n] if cmd == "send-to-grid" => Request::SendToGrid(n.parse()?),
         [cmd, orientation] if cmd == "sensor" => Request::Sensor(orientation.clone()),
+        [cmd, lock] if cmd == "rotation-lock" && matches!(lock.as_str(), "on" | "off" | "toggle") => Request::RotationLock(match lock.as_str() {
+            "on" => Some(true),
+            "off" => Some(false),
+            _ => None,
+        }),
+        [cmd, switch, on] if cmd == "switch" && matches!(switch.as_str(), "lid" | "tablet-mode") && (on == "on" || on == "off") => Request::Switch {
+            switch: if switch == "lid" { subline_ipc::SwitchKind::Lid } else { subline_ipc::SwitchKind::TabletMode },
+            on: on == "on",
+        },
         [cmd, lux] if cmd == "light" => Request::Light(lux.parse()?),
         [cmd, on] if cmd == "screen" && (on == "on" || on == "off") => Request::ScreenPower(on == "on"),
         [cmd] if cmd == "inputs" => Request::Inputs,
