@@ -16,7 +16,7 @@ use smithay::{
 };
 use subline_gesture::{TouchEvent, VelocityTracker};
 
-use tabs::{TAB_H, banded, header_h, region_at, snap_tab, stepped, tab_at, tab_header_elements, tab_step, tabs};
+use tabs::{banded, header_h, region_at, snap_tab, stepped, tab_at, tab_header_elements, tab_step, tabs};
 
 pub use calendar::CalendarView;
 pub use clipboard::ClipView;
@@ -531,8 +531,8 @@ impl Panel {
                     if count > 1
                         && let Some(rect) = self.rect(kind, cx, kit, paint)
                     {
-                        let header = Rectangle::new(rect.loc, (rect.size.w, TAB_H).into());
-                        self.go_tab(cx, kit, tab_at(header, count, finger.start.x), 0.0);
+                        let cells = tabs::header_cells(paint, rect, &tabs(cx.settings, kit.providers, kind));
+                        self.go_tab(cx, kit, tab_at(&cells, finger.start.x), 0.0);
                     }
                     return;
                 }
@@ -655,7 +655,7 @@ impl Subline {
             let pages = tabs(cx.settings, kit.providers, PanelKind::Notifications);
             let Some(rect) = panel.rect(PanelKind::Notifications, cx, kit, paint).filter(|_| pages.len() > 1) else { return Vec::new() };
             let origin = cx.viewport.loc;
-            let cells = tabs::tab_cells(Rectangle::new(rect.loc, (rect.size.w, TAB_H).into()), pages.len());
+            let cells = tabs::header_cells(paint, rect, &pages);
             pages.iter().zip(cells).map(|(page, r)| subline_ipc::ButtonRect { name: page.name().into(), rect: [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h] }).collect()
         })
     }

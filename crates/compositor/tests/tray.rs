@@ -309,6 +309,28 @@ fn items_register_by_name_and_by_path() {
 }
 
 #[test]
+fn a_tab_whose_name_is_too_long_is_wider() {
+    let bus = Bus::start();
+    let c = Compositor::new("952x1520")
+        .args(&["--notifications"])
+        .envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
+        .config("[appearance]\nlanguage = \"en\"\n")
+        .start();
+    let _item = Fake::start(&bus, "org.kde.StatusNotifierItem-2-1", "/StatusNotifierItem", Props::default(), vec![], false);
+    wait_tray(&c, "the item", |t| t.items.len() == 1);
+    open_tab(&c);
+    let tabs = c.state().panel_tabs;
+    assert_eq!(tabs.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["notifications", "calendar", "monitor", "media", "tray"]);
+    let (first, rest) = tabs.split_first().unwrap();
+    assert!(rest.iter().all(|t| t.rect[2] == rest[0].rect[2] && first.rect[2] > t.rect[2]), "\"Notifications\" alone is wider: {tabs:?}");
+    assert!(tabs.windows(2).all(|w| w[0].rect[0] + w[0].rect[2] == w[1].rect[0]), "side by side: {tabs:?}");
+    c.tap_tab("notifications");
+    wait_for("the notifications tab", || (c.state().panel_tab == "notifications").then_some(()));
+    c.wait_still();
+    shot(&c, "tabs-long-name.png");
+}
+
+#[test]
 fn status_changes_and_an_owner_leaving() {
     let bus = Bus::start();
     let c = start(&bus);

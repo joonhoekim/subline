@@ -52,6 +52,8 @@ pub(super) fn tabs(settings: &subline_config::Settings, providers: &Providers, k
 /// The tab header's height, drawn only while there is more than one tab.
 pub(super) const TAB_H: i32 = 44;
 const TAB_PAD: i32 = 8;
+/// The room a name keeps on either side within its tab.
+const LABEL_PAD: i32 = 10;
 /// How far past the first or last tab the pages give, in tabs.
 const TAB_GIVE: f64 = 0.15;
 
@@ -64,17 +66,57 @@ pub(super) fn region_at(panel: Rectangle<i32, Logical>, header_h: i32, pos: Poin
     if pos.y < (panel.loc.y + header_h) as f64 { Region::Header } else { Region::Content }
 }
 
-/// The tabs' places in the header, side by side and equally wide.
-pub(super) fn tab_cells(header: Rectangle<i32, Logical>, count: usize) -> Vec<Rectangle<i32, Logical>> {
-    let n = count.max(1) as i32;
-    let w = (header.size.w - 2 * TAB_PAD) / n;
-    (0..n).map(|i| Rectangle::new((header.loc.x + TAB_PAD + i * w, header.loc.y + TAB_PAD).into(), (w, header.size.h - TAB_PAD).into())).collect()
+/// The tabs' places in the header of the panel at `panel`, as their names need.
+pub(super) fn header_cells(paint: &mut Paint, panel: Rectangle<i32, Logical>, tabs: &[PageId]) -> Vec<Rectangle<i32, Logical>> {
+    let needs: Vec<i32> = tabs.iter().map(|p| paint.width(&p.title(), FONT) + 2 * LABEL_PAD).collect();
+    tab_cells(Rectangle::new(panel.loc, (panel.size.w, TAB_H).into()), &needs)
 }
 
-/// The tab under `x` in the header.
-pub(super) fn tab_at(header: Rectangle<i32, Logical>, count: usize, x: f64) -> usize {
-    let w = (header.size.w - 2 * TAB_PAD) as f64 / count.max(1) as f64;
-    (((x - (header.loc.x + TAB_PAD) as f64) / w).floor().max(0.0) as usize).min(count.saturating_sub(1))
+/// The tabs' places in the header, side by side: equally wide, but a tab whose name `needs`
+/// more is as wide as that and the others share what is left.
+fn tab_cells(header: Rectangle<i32, Logical>, needs: &[i32]) -> Vec<Rectangle<i32, Logical>> {
+    let room = header.size.w - 2 * TAB_PAD;
+    let mut wide = vec![false; needs.len()];
+    let share = loop {
+        let rest = wide.iter().filter(|w| !**w).count() as i32;
+        let left = room - needs.iter().zip(&wide).filter(|(_, w)| **w).map(|(n, _)| n).sum::<i32>();
+        let share = left / rest.max(1);
+        let mut grew = false;
+        for (need, wide) in needs.iter().zip(&mut wide) {
+            if !*wide && *need > share {
+                (*wide, grew) = (true, true);
+            }
+        }
+        if !grew {
+            break share;
+        }
+    };
+    let mut x = header.loc.x + TAB_PAD;
+    needs
+        .iter()
+        .zip(&wide)
+        .map(|(need, wide)| {
+            let w = if *wide { *need } else { share };
+            x += w;
+            Rectangle::new((x - w, header.loc.y + TAB_PAD).into(), (w, header.size.h - TAB_PAD).into())
+        })
+        .collect()
+}
+
+/// The tab under `x` in the header; the pads are the ends'.
+pub(super) fn tab_at(cells: &[Rectangle<i32, Logical>], x: f64) -> usize {
+    cells.iter().rposition(|c| x >= c.loc.x as f64).unwrap_or(0)
+}
+
+/// Where the mark stands at `pos`, between the tabs it is between and past the ends as far.
+fn mark_at(cells: &[Rectangle<i32, Logical>], pos: f64) -> (i32, i32) {
+    let Some(last) = cells.len().checked_sub(2) else { return (cells[0].loc.x, cells[0].size.w) };
+    let a = (pos.floor().max(0.0) as usize).min(last);
+    let (from, to) = (cells[a], cells[a + 1]);
+    let t = pos - a as f64;
+    let x = from.loc.x as f64 + t * (to.loc.x - from.loc.x) as f64;
+    let w = from.size.w as f64 + t.clamp(0.0, 1.0) * (to.size.w - from.size.w) as f64;
+    (x.round() as i32, w.round() as i32)
 }
 
 /// Pulled past the first or the last tab, the pages give a little.
@@ -115,16 +157,14 @@ where
     R::TextureId: Clone + Send + 'static,
 {
     let mut elements = Vec::new();
-    let header = Rectangle::new(panel.loc, (panel.size.w, TAB_H).into());
-    let cells = tab_cells(header, tabs.len());
+    let cells = header_cells(paint, panel, tabs);
     let near = (pos.round().max(0.0) as usize).min(tabs.len() - 1);
     for (cell, page) in cells.iter().zip(tabs) {
         let color = if *page == tabs[near] { pal().white } else { pal().dim_cool };
         elements.extend(crate::draw::centered(paint, renderer, &page.title(), FONT, color, *cell, scale, 1.0));
     }
-    let first = cells[0];
-    let x = first.loc.x + (pos * first.size.w as f64).round() as i32;
-    let mark = Rectangle::<i32, Logical>::new((x + 2, first.loc.y).into(), (first.size.w - 4, first.size.h).into());
+    let (x, w) = mark_at(&cells, pos);
+    let mark = Rectangle::<i32, Logical>::new((x + 2, cells[0].loc.y).into(), (w - 4, cells[0].size.h).into());
     if crate::parts::outlined() {
         elements.extend(crate::parts::edged(paint, renderer, mark, mark.size.h / 2, pal().panel_bg, pal().lit, scale, 1.0));
     } else {
@@ -132,7 +172,6 @@ where
     }
     elements
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -161,12 +200,29 @@ mod tests {
     #[test]
     fn tabs_share_the_header() {
         let header = Rectangle::new((100, 40).into(), (508, TAB_H).into());
-        let cells = tab_cells(header, 3);
+        let cells = tab_cells(header, &[60, 164, 100]);
         assert_eq!(cells.iter().map(|c| c.loc.x).collect::<Vec<_>>(), [108, 272, 436]);
-        assert!(cells.iter().all(|c| c.size.w == 164));
-        assert_eq!(tab_at(header, 3, 100.0), 0, "the pad is the first's");
-        assert_eq!(tab_at(header, 3, 300.0), 1);
-        assert_eq!(tab_at(header, 3, 607.0), 2);
+        assert!(cells.iter().all(|c| c.size.w == 164), "names that fit: alike");
+        assert_eq!(tab_at(&cells, 100.0), 0, "the pad is the first's");
+        assert_eq!(tab_at(&cells, 300.0), 1);
+        assert_eq!(tab_at(&cells, 607.0), 2);
+        assert_eq!(mark_at(&cells, 0.5), (190, 164));
+    }
+
+    #[test]
+    fn a_name_too_long_widens_its_tab_and_the_others_share_the_rest() {
+        let header = Rectangle::new((0, 0).into(), (496, TAB_H).into());
+        let cells = tab_cells(header, &[130, 60, 80, 60, 50]);
+        assert_eq!(cells.iter().map(|c| c.size.w).collect::<Vec<_>>(), [130, 87, 87, 87, 87]);
+        assert_eq!(cells.iter().map(|c| c.loc.x).collect::<Vec<_>>(), [8, 138, 225, 312, 399]);
+        assert_eq!(tab_at(&cells, 137.0), 0);
+        assert_eq!(tab_at(&cells, 138.0), 1);
+        assert_eq!(mark_at(&cells, 0.0), (8, 130));
+        assert_eq!(mark_at(&cells, 0.5), (73, 109), "between two, it goes from one's place and size to the other's");
+        assert_eq!(mark_at(&cells, 4.0), (399, 87));
+        assert!(mark_at(&cells, -0.1).0 < 8 && mark_at(&cells, 4.1).0 > 399, "pulled past the ends it goes on");
+        let cells = tab_cells(header, &[100, 100, 90, 60, 60]);
+        assert_eq!(cells.iter().map(|c| c.size.w).collect::<Vec<_>>(), [100, 100, 93, 93, 93], "two too long");
     }
 
     #[test]
