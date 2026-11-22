@@ -419,3 +419,24 @@ fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
     drop(c);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_vibration_tile_is_dim_without_a_motor_and_its_detail_sets_the_strengths() {
+    let c = Compositor::start("952x1520");
+    open(&c);
+    assert_eq!(tile(&c, "haptics"), Some((None, "없음".to_owned())), "shown, dim, on a machine without a motor");
+    c.cc_tap("tile:haptics");
+    c.wait_still();
+    assert!(!c.config_text().contains("[haptics]"), "nothing to turn without a motor: {}", c.config_text());
+
+    c.cc_hold("tile:haptics");
+    wait_for("the detail", || (detail(&c)? == "haptics").then_some(()));
+    c.wait_still();
+    let rows = c.cc().rows;
+    let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["진동 세기", "약하게", "보통", "세게", "키 진동 세기", "약하게", "보통", "세게", "설정 앱에서 더 보기"]);
+    assert_eq!(rows.iter().filter(|r| r.on).map(|r| r.text.as_str()).collect::<Vec<_>>(), ["100%", "56%"], "the defaults are checked");
+    c.keep_still("haptics");
+    c.cc_tap("row:약하게");
+    wait_for("the tick's strength written", || c.config_text().contains("strength = 0.4").then_some(()));
+}

@@ -17,6 +17,7 @@ pub enum Tile {
     InputPad,
     LockHold,
     KeepAwake,
+    Haptics,
 }
 
 use subline_config::Value;
@@ -55,7 +56,7 @@ pub(super) struct TileRow {
     pub there: fn(&mut Subline) -> bool,
 }
 
-pub(super) const COUNT: usize = 16;
+pub(super) const COUNT: usize = 17;
 
 /// The tiles, two to a row in this order unless `control_center.tiles` says otherwise.
 pub(super) static TILES: [TileRow; COUNT] = [
@@ -312,6 +313,28 @@ pub(super) static TILES: [TileRow; COUNT] = [
         closes: false,
         radio: None,
         detail: None,
+        there: |_| true,
+    },
+    // Shown on a machine without a motor too, dim: hiding tiles by the hardware is not wanted.
+    TileRow {
+        tile: Tile::Haptics,
+        id: "haptics",
+        name: || tr!("control-haptics"),
+        state: |s| {
+            let on = s.haptics.has_motors().then(|| s.settings.flag("haptics.enabled"));
+            (on, word(on))
+        },
+        // TODO(미결): under the power saver haptics.enabled reads off whatever the file says, so
+        // a tap that writes it on changes nothing seen.
+        tap: Tap::Shell(|s| {
+            if s.haptics.has_motors() {
+                let on = !s.settings.flag("haptics.enabled");
+                s.settings_set(&[("haptics.enabled", Value::Bool(on))]);
+            }
+        }),
+        closes: false,
+        radio: None,
+        detail: Some(Detail::Haptics),
         there: |_| true,
     },
 ];

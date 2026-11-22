@@ -83,6 +83,7 @@ pub(super) fn tile_icon(tile: Tile, on: Option<bool>) -> &'static str {
         Tile::InputPad => "input-touchpad-symbolic",
         Tile::LockHold => "changes-allow-symbolic",
         Tile::KeepAwake => "display-brightness-symbolic",
+        Tile::Haptics => "phone-symbolic",
     }
 }
 
