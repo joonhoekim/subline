@@ -72,6 +72,7 @@ fn name(tile: &str) -> String {
         "keep_awake" => tr!("tile-keep-awake"),
         "color_picker" => tr!("tile-color-picker"),
         "torch" => tr!("tile-torch"),
+        "hotspot" => tr!("tile-hotspot"),
         other => other.to_owned(),
     }
 }

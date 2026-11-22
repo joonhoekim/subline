@@ -455,7 +455,7 @@ mod tests {
     use super::*;
 
     fn net(wifi: Option<bool>, wireless: bool, up: bool, signal: Option<u8>, connecting: bool) -> Network {
-        Network { wifi, connection: None, wifi_up: up, wireless, signal, connecting, airplane: None }
+        Network { wifi, connection: None, wifi_up: up, wireless, signal, connecting, airplane: None, ..Network::default() }
     }
 
     #[test]

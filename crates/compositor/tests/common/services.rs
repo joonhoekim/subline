@@ -29,6 +29,18 @@ const NM: &str = "/org/freedesktop/NetworkManager";
 const DEVICE: &str = "/org/freedesktop/NetworkManager/Devices/1";
 const SAVED: &str = "/org/freedesktop/NetworkManager/Settings/1";
 const ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/1";
+const HOTSPOT_SAVED: &str = "/org/freedesktop/NetworkManager/Settings/2";
+const HOTSPOT_ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/2";
+
+/// The Wi-Fi device's AP capability, and whether its hotspot connection is saved and up.
+#[derive(Default)]
+pub struct Hotspot {
+    pub ap: bool,
+    pub saved: bool,
+    pub up: bool,
+}
+
+pub type HotspotState = Arc<Mutex<Hotspot>>;
 
 /// The Wi-Fi device's NMDeviceState, which the test moves along.
 pub type DeviceState = Arc<Mutex<u32>>;
@@ -37,6 +49,7 @@ struct Nm {
     calls: Calls,
     wireless: bool,
     device: DeviceState,
+    hotspot: HotspotState,
 }
 
 #[interface(name = "org.freedesktop.NetworkManager")]
@@ -61,7 +74,8 @@ impl Nm {
 
     #[zbus(property)]
     fn active_connections(&self) -> Vec<OwnedObjectPath> {
-        vec![path(ACTIVE)]
+        let up = self.hotspot.lock().unwrap().up;
+        [ACTIVE].into_iter().chain(up.then_some(HOTSPOT_ACTIVE)).map(path).collect()
     }
 
     fn get_devices(&self) -> Vec<OwnedObjectPath> {
@@ -70,13 +84,31 @@ impl Nm {
 
     fn activate_connection(&self, connection: OwnedObjectPath, _device: OwnedObjectPath, ap: OwnedObjectPath) -> OwnedObjectPath {
         self.calls.lock().unwrap().push(format!("ActivateConnection {} {}", connection.as_str(), ap.as_str()));
+        if connection.as_str() == HOTSPOT_SAVED {
+            self.hotspot.lock().unwrap().up = true;
+            return path(HOTSPOT_ACTIVE);
+        }
         path(ACTIVE)
+    }
+
+    fn deactivate_connection(&self, active: OwnedObjectPath) {
+        self.calls.lock().unwrap().push(format!("DeactivateConnection {}", active.as_str()));
+        if active.as_str() == HOTSPOT_ACTIVE {
+            self.hotspot.lock().unwrap().up = false;
+        }
     }
 
     fn add_and_activate_connection(&self, settings: HashMap<String, HashMap<String, OwnedValue>>, _device: OwnedObjectPath, ap: OwnedObjectPath) -> (OwnedObjectPath, OwnedObjectPath) {
         let psk = settings.get("802-11-wireless-security").and_then(|s| s.get("psk")).and_then(|v| String::try_from(v.try_clone().ok()?).ok());
         let mgmt = settings.get("802-11-wireless-security").and_then(|s| s.get("key-mgmt")).and_then(|v| String::try_from(v.try_clone().ok()?).ok());
         let hidden = settings.get("802-11-wireless").and_then(|s| s.get("hidden")).and_then(|v| bool::try_from(v.try_clone().ok()?).ok()).unwrap_or(false);
+        let text = |group: &str, key: &str| settings.get(group).and_then(|s| s.get(key)).and_then(|v| String::try_from(v.try_clone().ok()?).ok()).unwrap_or_default();
+        if text("802-11-wireless", "mode") == "ap" {
+            self.calls.lock().unwrap().push(format!("AddAndActivateConnection ap {} {} {}", text("connection", "id"), mgmt.unwrap_or_default(), text("ipv4", "method")));
+            let mut hotspot = self.hotspot.lock().unwrap();
+            (hotspot.saved, hotspot.up) = (true, true);
+            return (path(HOTSPOT_SAVED), path(HOTSPOT_ACTIVE));
+        }
         self.calls.lock().unwrap().push(format!("AddAndActivateConnection {} {} {}{}", ap.as_str(), mgmt.unwrap_or_default(), psk.unwrap_or_default(), if hidden { " hidden" } else { "" }));
         (path("/org/freedesktop/NetworkManager/Settings/9"), path(ACTIVE))
     }
@@ -99,6 +131,7 @@ impl Device {
 
 struct Wireless {
     calls: Calls,
+    hotspot: HotspotState,
 }
 
 #[interface(name = "org.freedesktop.NetworkManager.Device.Wireless")]
@@ -111,6 +144,11 @@ impl Wireless {
     #[zbus(property)]
     fn active_access_point(&self) -> OwnedObjectPath {
         path("/org/freedesktop/NetworkManager/AccessPoint/0")
+    }
+
+    #[zbus(property)]
+    fn wireless_capabilities(&self) -> u32 {
+        if self.hotspot.lock().unwrap().ap { 0x40 } else { 0 }
     }
 
     fn request_scan(&self, _options: HashMap<String, OwnedValue>) {
@@ -153,32 +191,48 @@ impl Ap {
     }
 }
 
-struct Settings;
+struct Settings(HotspotState);
 
 #[interface(name = "org.freedesktop.NetworkManager.Settings")]
 impl Settings {
     fn list_connections(&self) -> Vec<OwnedObjectPath> {
-        vec![path(SAVED)]
+        let saved = self.0.lock().unwrap().saved;
+        [SAVED].into_iter().chain(saved.then_some(HOTSPOT_SAVED)).map(path).collect()
     }
 }
 
-struct Saved;
+/// A saved connection: the network "Saved", or the hotspot (`ap`).
+struct Saved {
+    ap: bool,
+}
 
 #[interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
 impl Saved {
     fn get_settings(&self) -> HashMap<String, HashMap<String, OwnedValue>> {
-        let ssid = OwnedValue::try_from(zbus::zvariant::Value::from(b"Saved".to_vec())).unwrap();
-        HashMap::from([("802-11-wireless".to_owned(), HashMap::from([("ssid".to_owned(), ssid)]))])
+        let value = |v: zbus::zvariant::Value| OwnedValue::try_from(v).unwrap();
+        let (ssid, id, mode) = if self.ap { ("tablet", "subline-hotspot", "ap") } else { ("Saved", "Saved", "infrastructure") };
+        HashMap::from([
+            ("connection".to_owned(), HashMap::from([("id".to_owned(), value(id.into()))])),
+            ("802-11-wireless".to_owned(), HashMap::from([("ssid".to_owned(), value(ssid.as_bytes().to_vec().into())), ("mode".to_owned(), value(mode.into()))])),
+        ])
     }
 }
 
-struct Active;
+struct Active {
+    id: &'static str,
+    connection: &'static str,
+}
 
 #[interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
 impl Active {
     #[zbus(property)]
     fn id(&self) -> String {
-        "Home".into()
+        self.id.into()
+    }
+
+    #[zbus(property)]
+    fn connection(&self) -> OwnedObjectPath {
+        path(self.connection)
     }
 
     #[zbus(property, name = "Type")]
@@ -347,6 +401,11 @@ pub struct System {
 
 impl System {
     pub fn start(dir: &Path) -> Self {
+        Self::start_with(dir, Hotspot::default())
+    }
+
+    pub fn start_with(dir: &Path, hotspot: Hotspot) -> Self {
+        let hotspot = HotspotState::new(Mutex::new(hotspot));
         let bus = Bus::start();
         let calls = Calls::default();
         let wifi_device = DeviceState::new(Mutex::new(100));
@@ -355,17 +414,21 @@ impl System {
             .unwrap()
             .name("org.freedesktop.NetworkManager")
             .unwrap()
-            .serve_at(NM, Nm { calls: calls.clone(), wireless: true, device: wifi_device.clone() })
+            .serve_at(NM, Nm { calls: calls.clone(), wireless: true, device: wifi_device.clone(), hotspot: hotspot.clone() })
             .unwrap()
             .serve_at(DEVICE, Device(wifi_device.clone()))
             .unwrap()
-            .serve_at(DEVICE, Wireless { calls: calls.clone() })
+            .serve_at(DEVICE, Wireless { calls: calls.clone(), hotspot: hotspot.clone() })
             .unwrap()
-            .serve_at("/org/freedesktop/NetworkManager/Settings", Settings)
+            .serve_at("/org/freedesktop/NetworkManager/Settings", Settings(hotspot.clone()))
             .unwrap()
-            .serve_at(SAVED, Saved)
+            .serve_at(SAVED, Saved { ap: false })
             .unwrap()
-            .serve_at(ACTIVE, Active)
+            .serve_at(HOTSPOT_SAVED, Saved { ap: true })
+            .unwrap()
+            .serve_at(ACTIVE, Active { id: "Home", connection: SAVED })
+            .unwrap()
+            .serve_at(HOTSPOT_ACTIVE, Active { id: "subline-hotspot", connection: HOTSPOT_SAVED })
             .unwrap();
         // Connected to "Home"; a saved one, an open one, a new secured one, an 802.1X one.
         for (i, (ssid, strength, rsn)) in [("Home", 90, 0x100), ("Saved", 70, 0x100), ("Cafe", 60, 0), ("Neighbour", 50, 0x100), ("Office", 40, 0x200)].into_iter().enumerate() {

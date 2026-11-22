@@ -50,6 +50,8 @@ pub enum SystemCommand {
     /// The adapter looks for devices, or stops.
     BluetoothScan(bool),
     BluetoothDevice { path: String, name: String, op: BluetoothOp },
+    /// The Wi-Fi device up as an access point, or back.
+    Hotspot(bool),
     /// Every radio blocked by software, or let go.
     Airplane(bool),
     /// A PipeWire node made the default of its kind.
@@ -89,7 +91,7 @@ impl SystemCommand {
     /// The control domain whose reading it changes.
     fn domain(&self) -> Option<Domain> {
         match self {
-            SystemCommand::Wifi(_) | SystemCommand::Airplane(_) => Some(Domain::Network),
+            SystemCommand::Wifi(_) | SystemCommand::Hotspot(_) | SystemCommand::Airplane(_) => Some(Domain::Network),
             SystemCommand::WifiScan | SystemCommand::WifiConnect { .. } => Some(Domain::WifiList),
             SystemCommand::DefaultNode(_) => Some(Domain::Sound),
             SystemCommand::Bluetooth { .. } | SystemCommand::BluetoothScan(_) | SystemCommand::BluetoothDevice { .. } => None,
@@ -231,6 +233,7 @@ impl Services {
             SystemCommand::Wifi(on) => self.wifi(on),
             SystemCommand::WifiScan => self.wifi_scan(),
             SystemCommand::WifiConnect { network, device, password } => self.wifi_connect(network, device, password),
+            SystemCommand::Hotspot(on) => self.hotspot(on),
             SystemCommand::BluetoothScan(on) => self.bluetooth_scan(on),
             SystemCommand::BluetoothDevice { path, name, op } => {
                 self.bluetooth_device(path, name, op);
@@ -375,14 +378,19 @@ impl Services {
         let conn = self.system.as_ref();
         let active = |path: &OwnedObjectPath| -> Option<Proxy<'_>> { proxy(conn?, NM, path.clone(), "org.freedesktop.NetworkManager.Connection.Active").ok() };
         let connection = nm.as_ref().and_then(|p| p.get_property::<OwnedObjectPath>("PrimaryConnection").ok()).filter(|p| p.as_str() != "/").and_then(|path| active(&path)?.get_property::<String>("Id").ok());
-        let wifi_up = nm.as_ref().and_then(|p| p.get_property::<Vec<OwnedObjectPath>>("ActiveConnections").ok()).unwrap_or_default().iter().any(|path| {
+        let ap = conn.and_then(nm::ap_device);
+        let hotspot = conn.filter(|_| ap.is_some()).and_then(nm::hotspot);
+        let hotspot_path = hotspot.as_ref().map(|(path, _)| path);
+        let wifi_up = nm.as_ref().and_then(|p| p.get_property::<Vec<OwnedObjectPath>>("ActiveConnections").ok()).unwrap_or_default().iter().filter(|path| Some(*path) != hotspot_path).any(|path| {
             active(path).is_some_and(|a| {
                 a.get_property::<String>("Type").is_ok_and(|t| t == "802-11-wireless") && a.get_property::<u32>("State").is_ok_and(|s| s == ACTIVE_ACTIVATED)
             })
         });
         let (wireless, signal, connecting) = self.wifi_device();
         let airplane = subline_sysinfo::rfkill::airplane(&super::root());
-        Network { wifi: Some(wifi), connection, wifi_up, wireless, signal: signal.filter(|_| wifi_up), connecting: connecting && !wifi_up, airplane }
+        let hotspot_on = ap.map(|_| hotspot.is_some());
+        let hotspot_ssid = hotspot.map(|(_, ssid)| ssid);
+        Network { wifi: Some(wifi), connection, wifi_up, wireless, signal: signal.filter(|_| wifi_up), connecting: connecting && !wifi_up, airplane, hotspot: hotspot_on, hotspot_ssid }
     }
 
     /// Whether there is a Wi-Fi device, the signal of its access point, and whether it is on its
@@ -441,6 +449,52 @@ impl Services {
             if failed {
                 let _ = out.send(Update::Failed(Failure::Wifi(network.name)));
             }
+        });
+        Ok(())
+    }
+
+    /// Up or down on a thread of its own, followed until NetworkManager has it so. Made the first
+    /// time, its name and password are told once it is up.
+    fn hotspot(&self, on: bool) -> Result<(), String> {
+        let Some(conn) = self.system.clone() else {
+            let _ = self.out.send(Update::Turn(Radio::Hotspot, Step::Failed));
+            return Err("no system bus".into());
+        };
+        let out = self.out.clone();
+        let reader = Services { system: Some(conn.clone()), out: out.clone(), reconnect: Vec::new(), wifi_switches: Arc::default(), wifi_joins: Arc::default(), wifi_scanned: Arc::default() };
+        std::thread::spawn(move || {
+            let result = if on {
+                // TODO(미결): the name and password; the simplest for now, the host's name and a random one.
+                let ssid = std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| h.trim().to_owned()).ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "subline".into());
+                let mut random = [0u8; 12];
+                let _ = std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut random));
+                let password = subline_services::wifi::password(&random);
+                match nm::hotspot_start(&conn, &ssid, &password) {
+                    Ok(made) => {
+                        if let Some(password) = made {
+                            let _ = out.send(Update::HotspotMade { ssid, password });
+                        }
+                        Ok(())
+                    }
+                    Err(err) => Err(format!("{err:?}")),
+                }
+            } else {
+                nm::hotspot_stop(&conn).map_err(|e| e.to_string()).and_then(|()| {
+                    let start = Instant::now();
+                    while nm::hotspot(&conn).is_some() {
+                        if start.elapsed() > radio::TURN_LIMIT {
+                            return Err("still up".into());
+                        }
+                        std::thread::sleep(radio::POLL);
+                    }
+                    Ok(())
+                })
+            };
+            if let Err(err) = &result {
+                tracing::warn!(%err, on, "hotspot");
+            }
+            let _ = out.send(Update::Network(reader.network()));
+            let _ = out.send(Update::Turn(Radio::Hotspot, if result.is_ok() { Step::Done } else { Step::Failed }));
         });
         Ok(())
     }

@@ -214,9 +214,44 @@ pub fn connection(network: &Network, password: Option<&str>) -> HashMap<&'static
     settings
 }
 
+/// The saved connection the hotspot tile starts and stops.
+pub const HOTSPOT_ID: &str = "subline-hotspot";
+
+/// The hotspot's connection as AddAndActivateConnection takes it: an access point named `ssid`,
+/// WPA-PSK, the band left to NetworkManager, sharing this machine's network.
+pub fn hotspot(ssid: &str, password: &str) -> HashMap<&'static str, HashMap<&'static str, zbus::zvariant::Value<'static>>> {
+    use zbus::zvariant::Value;
+    HashMap::from([
+        ("connection", HashMap::from([("type", Value::from("802-11-wireless")), ("id", Value::from(HOTSPOT_ID)), ("autoconnect", Value::from(false))])),
+        ("802-11-wireless", HashMap::from([("ssid", Value::from(ssid.as_bytes().to_vec())), ("mode", Value::from("ap"))])),
+        ("802-11-wireless-security", HashMap::from([("key-mgmt", Value::from("wpa-psk")), ("psk", Value::from(password.to_owned()))])),
+        ("ipv4", HashMap::from([("method", Value::from("shared"))])),
+        ("ipv6", HashMap::from([("method", Value::from("ignore"))])),
+    ])
+}
+
+/// A password from random bytes, one character each, without the letters read for one another
+/// (0 and O, 1, l and I).
+pub fn password(random: &[u8]) -> String {
+    const LETTERS: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    random.iter().map(|b| LETTERS[*b as usize % LETTERS.len()] as char).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hotspot_is_a_shared_wpa_access_point() {
+        let settings = hotspot("tablet", "abcdefghjkmn");
+        assert_eq!(settings["802-11-wireless"]["mode"], zbus::zvariant::Value::from("ap"));
+        assert_eq!(settings["802-11-wireless"]["ssid"], zbus::zvariant::Value::from(b"tablet".to_vec()));
+        assert_eq!(settings["ipv4"]["method"], zbus::zvariant::Value::from("shared"));
+        assert_eq!(settings["connection"]["id"], zbus::zvariant::Value::from(HOTSPOT_ID));
+        let p = password(&[0, 255, 7, 33, 56, 57, 100, 128, 200, 13, 42, 99]);
+        assert_eq!(p.len(), 12);
+        assert!(p.chars().all(|c| c.is_ascii_alphanumeric() && !"0O1lI".contains(c)), "{p}");
+    }
 
     fn ap(path: &str, ssid: &str, strength: u8) -> Ap {
         Ap { path: path.to_owned(), ssid: ssid.as_bytes().to_vec(), strength, security: Security::Psk }
