@@ -1,4 +1,4 @@
-# 제안: control center 타일 더하기 (2026-11-22)
+# 제안: control center 타일 더하기
 
 [← 뒤로 미룬 일](backlog.md)
 
