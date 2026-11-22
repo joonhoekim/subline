@@ -96,3 +96,31 @@ fn overview_empty_cells_are_rasterized_once() {
     assert_eq!(step(true, true), whole);
     assert!(perf(&compositor, PerfCommand::Status).frames > frames);
 }
+
+fn mem(compositor: &Compositor) -> subline_ipc::MemStatus {
+    match compositor.send(Request::Mem) {
+        Response::Mem(status) => status,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn pictures(status: &subline_ipc::MemStatus, kind: &str) -> (u64, u64) {
+    status.pictures.iter().filter(|r| r.name == kind).fold((0, 0), |(n, b), r| (n + r.count, b + r.bytes))
+}
+
+#[test]
+fn mem_tells_the_process_and_the_shells_pictures() {
+    let compositor = Compositor::start("1520x952");
+    compositor.wait_still();
+    let first = mem(&compositor);
+    let p = &first.process;
+    assert!(p.rss_kb > 0 && p.anon_kb > 0 && p.heap_kb > 0 && p.peak_kb >= p.rss_kb, "{p:?}");
+    assert!(first.caches.iter().any(|c| c.name == "labels" && c.count > 0 && c.bytes > 0), "{:?}", first.caches);
+    let (homes, bytes) = pictures(&first, "home");
+
+    // The overview bakes home's bands besides the whole of it.
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    let overview = wait_for("home's bands baked", || Some(mem(&compositor)).filter(|s| pictures(s, "home").0 > homes));
+    assert!(pictures(&overview, "home").1 > bytes);
+}

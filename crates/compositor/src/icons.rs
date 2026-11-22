@@ -140,6 +140,16 @@ pub struct Icons {
 }
 
 impl Icons {
+    /// The icons decoded, for `subline msg mem`.
+    pub fn memory(&self) -> subline_ipc::MemRow {
+        let ready = self.loaded.values().filter_map(|s| match s {
+            Slot::Ready(icon) => Some(icon),
+            _ => None,
+        });
+        let (count, bytes) = ready.fold((0, 0), |(n, b), i| (n + 1, b + i.pixels.0 as u64 * i.pixels.1 as u64 * 4 + i.ink.as_ref().map_or(0, |ink| ink.0.len() as u64)));
+        subline_ipc::MemRow { name: "icons".into(), count, bytes, gpu: false }
+    }
+
     pub fn start(&mut self, handle: &LoopHandle<'static, State>) {
         let (requests, pending) = mpsc::channel::<Key>();
         let (done, source) = channel::channel::<Decoded>();

@@ -44,6 +44,7 @@
   greetd 설정(로그인 화면)을 바꿨으면 사용자 세션을 먼저 끝내고(`loginctl terminate-session <id>`) greetd를 다시 시작한다. 세션이 살아 있는 채로 restart하면 그 세션을 맡은 옛 greetd 프로세스가 남아, 세션이 끝날 때 옛 설정의 로그인 화면을 하나 더 띄운다.
   기기 세션의 로그 수준은 `~/.config/subline/rust_log`의 첫 줄(예: `subline=debug`)이 `RUST_LOG`가 된다. 파일을 만들거나 지운 뒤 다시 로그인하면 되고, 설치된 스크립트는 고치지 않는다.
   버벅임은 다시 로그인하지 않고 프레임 계측으로 본다: `subline msg perf on`, 재현, `subline msg perf status`(간격 분포, build/render 백분위, 오래 걸린 부분, 느린 프레임과 주범), `subline msg perf dump ~/perf.jsonl`(마지막 2000 프레임, 줄마다 JSON), `subline msg perf off`. `perf overlay on|off`은 오른쪽 위에 프레임 그래프를 띄운다(초록: 주사 간격 안, 노랑: 넘음, 빨강: 늦게 표시됨).
+  메모리는 `subline msg mem`(`--json`)이 그때의 것을 보인다: 프로세스(RSS, 힙, 글꼴 매핑, GPU 객체), 셸이 구운 그림의 종류마다 수와 바이트, 글자·아이콘 캐시([CPU와 RAM](docs/testing.md#cpu와-ram)).
   덤프 요약: `jq -s 'map(.parts|to_entries[])|group_by(.key)|map({part:.[0].key,total_ms:(map(.value)|add/1000),worst_ms:(map(.value)|max/1000)})|sort_by(-.total_ms)' ~/perf.jsonl`.
   디스플레이 매니저를 내리기 전에 nautice 소리가 끝났는지 확인한다(재생 중 세션이 바뀌면 오디오가 멈출 수 있다).
 - 기기 세션이 기대는 것: mate-polkit(인증 에이전트, XDG 자동 시작으로 뜸. subline이 시작하는 `subline-session.target`이 `xdg-desktop-autostart.target`을 끌어온다), `/etc/xdg/xdg-desktop-portal/subline-portals.conf`(install.sh가 설치), `/usr/local/bin/xwayland-satellite`(X11 앱, 소스에서 빌드: `~/build/xwayland-satellite`). 배치 복원 상태는 `~/.local/state/subline/session.json`이다. 시험 중 앱이 마구 다시 열리면 이 파일을 지우거나 `session.restore = false`.

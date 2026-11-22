@@ -415,6 +415,10 @@ pub(super) const SHADOW_PX: i32 = 8;
 
 pub(super) type PictureKey = (Size<i32, Logical>, f64, Vec<Mark>);
 
+impl crate::bake::Picture for PictureKey {
+    const KIND: &'static str = "keyboard";
+}
+
 /// The keyboard's pictures, each drawn once for what it shows, its size and scale.
 #[derive(Default)]
 pub struct OskBaked {

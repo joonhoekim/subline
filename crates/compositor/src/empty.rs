@@ -59,6 +59,10 @@ pub struct Empty {
     pub bakes: u64,
 }
 
+impl crate::bake::Picture for CoverKey {
+    const KIND: &'static str = "cover";
+}
+
 #[derive(PartialEq)]
 struct CoverKey {
     view: Size<i32, Logical>,

@@ -489,6 +489,7 @@ headless는 시험 클라이언트가, vkms와 패널은 컴포지터와 `sublin
 
 재는 법:
 
+- **컴포지터가 스스로 말하는 것**: `subline msg mem`(`--json`)은 프로세스(`VmRSS`·`RssAnon`·`RssFile`·`VmHWM`, `[heap]`의 Rss, 글꼴 파일 매핑의 수와 Rss, DRM fd의 fdinfo `drm-total-*`·`drm-resident-*`의 합. 가져온 클라이언트 버퍼도 들어간다)와 셸이 구운 그림(홈, 빈 칸의 표지, 화상 키보드, 배경, 크기 바꾸기의 창 그림, 종류마다 수와 바이트, GPU인지), 셸의 CPU 캐시(글자 라벨, 모양, 상태 그림, 그림표, 잰 크기, 아이콘)를 그때 하나로 보인다. 그림은 만들고 놓을 때 세고, 캐시와 `/proc`는 물을 때만 읽는다. 화면 셰이더·유리·회전의 화면 밖 텍스처와 스왑체인은 세지 않는다.
 - **살아 있는 세션은 읽기만 한다**: `/proc/<pid>/status`(`VmRSS`, `RssAnon`, `RssFile`, `VmHWM`), `/proc/<pid>/smaps_rollup`과 `smaps`(매핑마다 Rss), 스레드마다 `/proc/<pid>/task/*/sched`의 `se.sum_exec_runtime`(1분 동안의 차이), `subline msg perf on|status|off`. GPU가 쓰는 메모리는 RSS에 잡히지 않는다: 렌더 노드나 카드 fd의 `/proc/<pid>/fdinfo/<fd>`의 `drm-total-memory`. 이 SoC에서는 GPU 메모리도 같은 RAM이다.
 - **headless**: release `subline --headless=1904x3040@2 --gpu`를 기기의 것으로 띄운다(실제 `/sys`·`/proc`는 `SUBLINE_SYSINFO_ROOT=/`, 흐르는 시계는 빈 `SUBLINE_CLOCK`, 기기의 앱과 아이콘은 `XDG_DATA_DIRS`). 단계(홈, 오버뷰, 패널의 시스템 탭 네 모양)마다 위의 값을 적고, 같은 단계를 수십 번 되풀이해 늘어나는지 본다. pixman(`--gpu` 없이)으로도 돌려, GPU에서만 늘면 그리기 드라이버 쪽이다.
 - **어디서 늘었나**: 제 headless에만 `sudo gdb -p <pid> -batch -ex 'call (void)malloc_stats()' -ex 'call (int)malloc_trim(0)'`(쓰는 바이트와 붙들고만 있는 바이트), bpftrace로 libc의 `malloc`·`free`에 uprobe를 걸어 끝까지 풀리지 않은 할당을 스택마다 모은다. heaptrack은 이 기기에서 Mesa의 스택(PAC로 서명된 반환 주소)을 풀다가 죽는다. GPU 제출 횟수는 `sudo strace -f -p <pid> -e trace=ioctl`의 `DRM_IOCTL_MSM_GEM_SUBMIT`이다. 설정 앱은 headless 위에서 `dbus-run-session`과 따로 둔 XDG 디렉터리로 띄운다.

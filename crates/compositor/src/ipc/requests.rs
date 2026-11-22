@@ -67,7 +67,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         Request::Version { .. } | Request::State { .. } | Request::Bindings { .. } | Request::EventStream { .. }
         | Request::Outputs { .. } | Request::Inputs { .. } | Request::HomeApps { .. } | Request::HomeMenu { .. }
         | Request::HomeFound { .. } | Request::AppShortcuts { .. } | Request::Shaders { .. }
-        | Request::ClipboardList { .. } => Kind::Question,
+        | Request::ClipboardList { .. } | Request::Mem => Kind::Question,
         Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. }) => Kind::Question,
         Request::PadLog(_) => Kind::Question,
         Request::Preset(PresetCommand::List) => Kind::Question,
@@ -298,6 +298,7 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::Perf(command) => self.perf_request(command).map(Response::Perf),
+            Request::Mem => Ok(Response::Mem(self.mem_status())),
             Request::PadLog(command) => self.pad_log_request(command).map(Response::PadLog),
             Request::Preset(command) => self.preset_request(command).map(Response::Presets),
             Request::Restart => {

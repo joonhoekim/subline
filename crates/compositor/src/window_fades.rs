@@ -379,6 +379,10 @@ fn state_size(states: &SurfaceData) -> Option<Size<i32, Logical>> {
     data.lock().unwrap().view().map(|v| v.dst)
 }
 
+impl crate::bake::Picture for () {
+    const KIND: &'static str = "window-fade";
+}
+
 /// `window` drawn into a texture as it shows now, its content's rectangle at `scale`.
 fn picture<R>(renderer: &mut R, window: &Window, scale: f64, kept: &mut Option<crate::bake::Baked<R::TextureId, ()>>)
 where
