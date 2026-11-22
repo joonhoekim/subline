@@ -537,3 +537,20 @@ fn the_lock_covers_at_once_fades_in_over_black_and_fades_away_unlocked() {
     assert_eq!(c.state().power.lock_shown, 0);
     assert!(!nowhere(&c.screenshot(), [255, 0, 255]), "the window shows again");
 }
+
+#[test]
+fn fingers_held_on_a_window_are_cancelled_by_the_lock() {
+    let c = start(&[], None);
+    let w = common::client::TestWindow::open(&c.wayland, "test.held", 0xff3333cc);
+    wait_for("the window", || (c.focused_app()? == "test.held").then_some(()));
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    c.wait_still();
+    let events: Vec<_> = [(0, 0, "down", (0.4, 0.5)), (0, 1, "down", (0.6, 0.5))]
+        .into_iter()
+        .chain((1..=6).map(|i| (i * 16_000, 1, "motion", (0.6, 0.5 + i as f64 * 0.01))))
+        .collect();
+    c.replay_events(&events);
+    wait_for("the app has the fingers", || (w.touch.downs.load(Ordering::Relaxed) == 2).then_some(()));
+    locked(&c);
+    wait_for("the app hears its touch cancelled", || (w.touch.cancels.load(Ordering::Relaxed) == 1).then_some(()));
+}

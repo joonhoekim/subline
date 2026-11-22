@@ -192,7 +192,8 @@ impl Subline {
     /// the backend cancels the touch: a lock coming mid-gesture leaves nothing half done under it.
     pub fn touch_cancel_all(&mut self) {
         self.shell_pointer = false;
-        self.on_touch(self.start_time.elapsed().as_micros() as u64, TouchEvent::Cancel);
+        let clock = if self.caps.libinput { self.monotonic() } else { self.start_time.elapsed() };
+        self.on_touch(clock.as_micros() as u64, TouchEvent::Cancel);
     }
 
     pub fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {

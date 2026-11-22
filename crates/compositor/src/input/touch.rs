@@ -13,6 +13,9 @@ use crate::state::Subline;
 pub struct Touches {
     /// The window focused before the fingers now down landed, for a gesture taking them over.
     focus_was: Option<Option<smithay::desktop::Window>>,
+    /// Smithay has events of the app's since its last frame: it sends a frame or a cancel only
+    /// then, and warns otherwise.
+    pending: bool,
 }
 
 impl Subline {
@@ -60,6 +63,7 @@ impl Subline {
                     under,
                     &DownEvent { slot: Some(slot).into(), location: pos, serial: SERIAL_COUNTER.next_serial(), time },
                 );
+                self.touches.pending = true;
             }
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else {
@@ -73,17 +77,27 @@ impl Subline {
                     None => None,
                 };
                 touch.motion(self, under, &TouchMotionEvent { slot: Some(slot).into(), location: pos, time });
+                self.touches.pending = true;
             }
             TouchEvent::Up { slot } => {
                 touch.up(self, &UpEvent { slot: Some(slot).into(), serial: SERIAL_COUNTER.next_serial(), time });
+                self.touches.pending = true;
                 if !self.touching() {
                     self.touches.focus_was = None;
                 }
             }
-            TouchEvent::Frame => touch.frame(self),
+            // A shell surface's events reach no app; the windows hear a cancel once though more
+            // than one surface passes it on.
+            TouchEvent::Frame => {
+                if std::mem::take(&mut self.touches.pending) {
+                    touch.frame(self);
+                }
+            }
             TouchEvent::Cancel => {
                 self.touches.focus_was = None;
-                touch.cancel(self);
+                if std::mem::take(&mut self.touches.pending) {
+                    touch.cancel(self);
+                }
             }
         }
     }

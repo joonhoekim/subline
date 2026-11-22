@@ -160,7 +160,7 @@ keyd는 SCHED_FIFO 49라 굶었을 가능성은 낮다(관찰). 앱이 굶은 �
 
 1. **붙잡은 움직임을 버리지 않고 모아 둔다.** 창 동안 슬롯마다 표본과 시각을 쌓았다가 앱에 넘길 때 원래 시각으로 모두 보낸다(한 `frame` 묶음마다). 셸이 가져가면 버린다. 앱이 보는 궤적이 원래와 같아져 속도가 맞는다. 붙잡는 시간 자체는 그대로 둔다(세 손가락 제스처 판별에 필요하다).
 2. **창이 끝나면 타이머로 내보낸다**: 다음 이벤트를 기다리지 말고 첫 down + 60 ms에 내보낸다. 손가락이 멈춰 있어도 늦지 않는다.
-3. **cancel이 실제로 나가게.** 인식기의 `Cancel` 앞에도 `take_from_app`처럼 빈 움직임을 넣거나, 포크에서 pending이 없을 때도 `wl_touch.cancel`을 보내게 고친다. `surfaces_touch`가 `Cancel`을 두 번 부르지 않게 한다. `touch_cancel_all`의 시각을 libinput 기준으로 맞춘다.
+3. **cancel이 실제로 나가게.** **했다**: 인식기가 cancel 앞에 앱이 가진 손가락마다 제자리 움직임을 넣고(smithay는 지난 frame 뒤에 이벤트가 있는 손가락만 cancel하고, 나머지는 cancel 뒤에도 앱에 남았다), 컴포지터는 앱에 보낸 것이 있을 때만 smithay의 frame·cancel을 부른다(두 경고와 두 번 부르기가 사라진다). 잠금이 따로 부르던 `touch.cancel`은 뺐다. `touch_cancel_all`은 libinput에서는 단조 시계로 센다. 처음 제안: 인식기의 `Cancel` 앞에도 `take_from_app`처럼 빈 움직임을 넣거나, 포크에서 pending이 없을 때도 `wl_touch.cancel`을 보내게 고친다. `surfaces_touch`가 `Cancel`을 두 번 부르지 않게 한다. `touch_cancel_all`의 시각을 libinput 기준으로 맞춘다.
 4. 기기 쪽: 터치 데몬의 우선순위를 keyd처럼 올린다(`Nice=-10`이나 `CPUSchedulingPolicy=fifo`). 데몬이 디지타이저의 하드웨어 시각을 알고 있으면 그것으로 간격을 유지하는 방법도 있다(uinput은 시각을 받지 않으므로 몰림을 없앨 수는 없다).
 
 ### 잴 것

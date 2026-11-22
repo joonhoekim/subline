@@ -220,7 +220,6 @@ impl Subline {
         self.osk_latin(true);
         self.lock.locked = true;
         self.lock.since = Instant::now();
-        self.seat.get_touch().unwrap().cancel(self);
         self.relayout();
         // relayout gives the keyboard out only while there are displays.
         self.keyboard_focus_update();

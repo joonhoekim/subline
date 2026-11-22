@@ -422,17 +422,23 @@ impl Recognizer {
 
     /// Ends the app's view of the touch with wl_touch.cancel and drops what it has not seen yet.
     fn take_from_app(&mut self, out: &mut Vec<Output>) {
-        // smithay sends a touch cancel only to close a frame with events pending, so the cancel
-        // replaces this frame, or follows a motion that goes nowhere.
+        self.cancel_ahead(out);
+        self.sent.clear();
+        out.push(Output::CancelApp);
+    }
+
+    /// smithay cancels only the fingers with events since the last frame, and sends nothing
+    /// without one: the cancel takes the place of this frame, and each of the app's fingers
+    /// moves where it is first.
+    fn cancel_ahead(&mut self, out: &mut Vec<Output>) {
         if out.last() == Some(&Output::Forward(TouchEvent::Frame)) {
             out.pop();
-        } else if let Some((&slot, &(x, y))) = self.sent.iter().next() {
+        }
+        for (&slot, &(x, y)) in &self.sent {
             out.push(Output::Forward(TouchEvent::Motion { slot, x, y }));
         }
         self.held.clear();
-        self.sent.clear();
         self.dirty = false;
-        out.push(Output::CancelApp);
     }
 
     /// What the app's fingers rest on is no longer under them: its touch ends here, and they are
@@ -474,9 +480,9 @@ impl Recognizer {
                 }
             }
             TouchEvent::Cancel => {
-                self.held.clear();
-                self.send(event, out);
-                self.dirty = false;
+                self.cancel_ahead(out);
+                self.sent.clear();
+                out.push(Output::Forward(event));
             }
             _ => self.send(event, out),
         }
@@ -823,19 +829,31 @@ mod tests {
     }
 
     #[test]
+    fn a_cancel_reaches_every_finger_the_app_holds() {
+        let mut r = Recognizer::new(Config::default());
+        feed(&mut r, &[(0, Down { slot: 0, x: 0.2, y: 0.5 }), (0, Down { slot: 1, x: 0.6, y: 0.5 }), (0, Frame)]);
+        feed(&mut r, &[(100_000, Motion { slot: 1, x: 0.62, y: 0.5 }), (100_000, Frame)]);
+        let out = feed(&mut r, &[(110_000, Cancel)]);
+        assert_eq!(out, [Output::Forward(Motion { slot: 0, x: 0.2, y: 0.5 }), Output::Forward(Motion { slot: 1, x: 0.62, y: 0.5 }), Output::Forward(Cancel)]);
+        let out = feed(&mut r, &[(200_000, Cancel)]);
+        assert_eq!(out, [Output::Forward(Cancel)], "nothing of the app's left to move");
+    }
+
+    #[test]
     fn a_cancel_ends_the_edge_beside_a_resting_finger() {
         let mut r = resting();
         feed(&mut r, &[(200_000, Down { slot: 1, x: 0.3, y: 0.995 }), (200_000, Frame), (250_000, Motion { slot: 1, x: 0.3, y: 0.9 }), (250_000, Frame)]);
         let out = feed(&mut r, &[(260_000, Cancel)]);
-        assert_eq!(out, [Output::EdgeEnd { outcome: EdgeOutcome::Cancel, velocity: 0.0 }, Output::Forward(Cancel)]);
+        let cancel = [Output::EdgeEnd { outcome: EdgeOutcome::Cancel, velocity: 0.0 }, Output::Forward(Motion { slot: 0, x: 0.5, y: 0.5 }), Output::Forward(Cancel)];
+        assert_eq!(out, cancel, "the app's finger moves where it is first, or smithay cancels nothing");
         let out = feed(&mut r, &[(500_000, Down { slot: 0, x: 0.5, y: 0.5 }), (500_000, Frame)]);
         assert_eq!(out.len(), 2);
 
         let mut r = resting();
         feed(&mut r, &[(200_000, Down { slot: 1, x: 0.3, y: 0.995 }), (200_000, Frame)]);
         let out = feed(&mut r, &[(260_000, Cancel), (300_000, Down { slot: 1, x: 0.3, y: 0.5 }), (300_000, Frame)]);
-        assert_eq!(out[0], Output::Forward(Cancel), "a candidate the app never saw ends with nothing: {out:?}");
-        assert_eq!(out.len(), 3, "{out:?}");
+        assert_eq!(out[..2], [Output::Forward(Motion { slot: 0, x: 0.5, y: 0.5 }), Output::Forward(Cancel)], "a candidate the app never saw ends with nothing: {out:?}");
+        assert_eq!(out.len(), 4, "{out:?}");
     }
 
     #[test]
