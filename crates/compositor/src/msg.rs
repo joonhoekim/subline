@@ -4,7 +4,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
        subline msg pad-log on|off|status|dump [file.jsonl]   (the scrolls going on at the touchpad's edge)
-       subline msg preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>   (grid arrangements kept by name)
+       subline msg preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>|mv <name> <new name>   (grid arrangements kept by name)
        subline msg inputs|home-apps|home-menu|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|rotation-lock on|off|toggle|switch lid|tablet-mode on|off|light <lux>|input-pad on|off
        subline msg restart [binary]   (waits until the restarted compositor answers; into another binary if given)
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
@@ -30,6 +30,7 @@ fn preset_command(rest: &[String]) -> Option<PresetCommand> {
         [c, name] if c == "load" => PresetCommand::Load { name: name.clone(), grid },
         [c] if c == "list" && grid.is_none() => PresetCommand::List,
         [c, name] if c == "rm" && grid.is_none() => PresetCommand::Remove { name: name.clone() },
+        [c, from, to] if c == "mv" && grid.is_none() => PresetCommand::Rename { from: from.clone(), to: to.clone() },
         _ => return None,
     })
 }

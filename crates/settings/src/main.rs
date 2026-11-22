@@ -32,6 +32,7 @@ mod passwd;
 mod pinned;
 mod pip;
 mod power;
+mod presets;
 mod rules;
 mod search;
 mod shaders;

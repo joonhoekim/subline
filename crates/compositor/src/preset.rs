@@ -34,6 +34,11 @@ pub(crate) fn list() -> Vec<String> {
     found.into_iter().map(|(_, name)| name).collect()
 }
 
+/// The number after the highest a preset is named by.
+fn next_name() -> String {
+    (list().iter().filter_map(|n| n.parse::<u32>().ok()).max().unwrap_or(0) + 1).to_string()
+}
+
 /// A grid counted from 1, or the one at hand.
 fn grid_number(grid: Option<usize>) -> Result<Option<usize>, String> {
     match grid {
@@ -58,6 +63,14 @@ impl Subline {
             PresetCommand::Remove { name } => {
                 std::fs::remove_file(path(&name)?).map_err(|e| format!("{name}: {e}"))?;
                 Ok(Vec::new())
+            }
+            PresetCommand::Rename { from, to } => {
+                let (old, new) = (path(&from)?, path(&to)?);
+                if new.exists() {
+                    return Err(format!("there is a preset named {to:?}"));
+                }
+                std::fs::rename(old, new).map_err(|e| format!("{from}: {e}"))?;
+                Ok(vec![to])
             }
         }
     }
@@ -97,7 +110,7 @@ impl Subline {
         if preset.cells.is_empty() {
             return Err("the grid has no windows to keep".into());
         }
-        let name = name.unwrap_or_else(|| preset.name());
+        let name = name.unwrap_or_else(next_name);
         let path = path(&name)?;
         let _ = std::fs::create_dir_all(dir());
         subline_config::file::write_atomic(&path, &preset.write()).map_err(|e| format!("{}: {e}", path.display()))?;

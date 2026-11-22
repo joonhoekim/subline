@@ -448,7 +448,7 @@ pub enum PadLogCommand {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PresetCommand {
-    /// The grid's arrangement under `name`, or a name made from its apps; answered with the name.
+    /// The grid's arrangement under `name`, or else the next number; answered with the name.
     Save {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
@@ -464,6 +464,7 @@ pub enum PresetCommand {
     },
     List,
     Remove { name: String },
+    Rename { from: String, to: String },
 }
 
 pub type Reply = Result<Response, String>;

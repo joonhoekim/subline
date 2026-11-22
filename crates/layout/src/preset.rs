@@ -60,13 +60,6 @@ impl Preset {
     pub fn windows(&self) -> impl Iterator<Item = &PresetWindow> {
         self.cells.iter().flat_map(|c| &c.windows)
     }
-
-    /// A name for it when none is given: its first app and how many windows more.
-    pub fn name(&self) -> String {
-        let count = self.windows().count();
-        let first = self.windows().next().map_or("empty", |w| w.app_id.rsplit('.').next().unwrap_or(&w.app_id));
-        if count > 1 { format!("{first} +{}", count - 1) } else { first.to_owned() }
-    }
 }
 
 /// `command` run in `dir`, for `sh -c`.
@@ -109,8 +102,6 @@ mod tests {
     fn a_hand_written_preset_needs_little() {
         let p = Preset::read("version = 1\nsize = [1, 2]\n[[cell]]\nat = 1\n[[cell.window]]\napp_id = \"org.gnome.TextEditor\"\n").unwrap();
         assert_eq!(p.cells[0].windows[0].command, None);
-        assert_eq!(p.name(), "TextEditor");
-        assert_eq!(sample().name(), "code +1");
     }
 
     #[test]

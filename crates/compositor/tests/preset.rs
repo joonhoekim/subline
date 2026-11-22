@@ -60,7 +60,9 @@ fn a_saved_grid_comes_back_in_its_cells() {
     wait_for("back in their cells", || (cells(&c) == before).then_some(()));
 
     assert_eq!(preset(&c, PresetCommand::Load { name: "work".into(), grid: None }), ["2"], "the grid at hand has windows: a new grid");
-    preset(&c, PresetCommand::Remove { name: "work".into() });
+    assert_eq!(preset(&c, PresetCommand::Rename { from: "work".into(), to: "desk".into() }), ["desk"]);
+    assert_eq!(preset(&c, PresetCommand::List), ["desk"]);
+    preset(&c, PresetCommand::Remove { name: "desk".into() });
     assert!(preset(&c, PresetCommand::List).is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
@@ -92,12 +94,12 @@ fn a_grids_menu_in_the_overview_saves_and_brings_back() {
     c.tap(middle("menu:이 배치를 프리셋으로 저장"));
     wait_for("saved", || fs::read_dir(dir.join("subline/presets")).ok().and_then(|mut d| d.next()).map(|_| ()));
     assert!(rows().is_empty(), "the menu closed");
-    assert_eq!(preset(&c, PresetCommand::List), ["a"], "named after its app");
+    assert_eq!(preset(&c, PresetCommand::List), ["1"], "numbered");
 
     c.pointer_to(middle("grid:1"));
     c.click_secondary();
     wait_for("the menu by a right click", || (rows().len() == 2).then_some(()));
-    c.tap(middle("menu:a"));
+    c.tap(middle("menu:1"));
     wait_for("a new grid for it", || (c.state().grids.len() == 2).then_some(()));
     let _ = fs::remove_dir_all(&dir);
 }

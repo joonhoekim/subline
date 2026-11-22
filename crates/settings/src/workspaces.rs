@@ -1,5 +1,5 @@
-//! The grid's size, its cells' names in the overview's list, what an empty one shows and what
-//! happens at login.
+//! The grid's size, its cells' names in the overview's list, the presets kept, what an empty one
+//! shows and what happens at login.
 
 use std::{
     cell::{Cell, RefCell},
@@ -139,6 +139,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         pick.connect_selected_notify(move |_| fill(&file.settings(), true));
     }
     page.add(&group);
+    page.add(&crate::presets::group(ctx.ui));
     for group in rest {
         page.add(&ctx.group(group));
     }
