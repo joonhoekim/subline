@@ -265,6 +265,7 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-keyboard-sound-class-about"),
     },
     number("keyboard.sound_other_volume", || tr!("setting-keyboard-sound-other-volume"), 1.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-keyboard-sound-class-volume-about")),
+    number("haptics.strength", || tr!("setting-haptics-strength"), 1.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-haptics-strength-about")),
     number("haptics.key_strength", || tr!("setting-haptics-key-strength"), 0.56, 0.0, 1.0, Unit::Fraction, || tr!("setting-haptics-key-strength-about")),
     flag("sound.volume_feedback", || tr!("setting-sound-volume-feedback"), true, || tr!("setting-sound-volume-feedback-about")),
     Knob {

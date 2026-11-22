@@ -17,6 +17,7 @@ struct Motor {
     file: File,
     tick: i16,
     key: i16,
+    buzz: i16,
 }
 
 /// A pulse the motors know.
@@ -24,29 +25,46 @@ struct Motor {
 pub enum Pattern {
     Tick,
     Key,
+    /// Weak and long: a refusal.
+    Buzz,
+    /// A tick, and another `DOUBLE_GAP` later: a thing done that cannot be undone.
+    Double,
 }
+
+/// From one tick of a double to the next.
+pub const DOUBLE_GAP: std::time::Duration = std::time::Duration::from_millis(40);
 
 #[derive(Default)]
 pub struct Haptics {
     motors: Vec<Motor>,
-    /// The key pulse's strong magnitude, as last uploaded.
-    key_magnitude: u16,
+    /// The strong magnitudes of the tick and the key pulse, as last uploaded.
+    magnitudes: (u16, u16),
 }
 
-/// One short pulse at full strength: a stage boundary passing under the finger.
-const TICK: (u16, u16) = (18, 0xffff);
+/// One short pulse, as strong as `haptics.strength`: a stage boundary passing under the finger.
+const TICK_MS: u16 = 18;
 /// Lighter and shorter: a finger landing on an OSK key, as strong as `haptics.key_strength`.
 const KEY_MS: u16 = 10;
+/// A refusal: longer than a tick and this much of its strength.
+const BUZZ_MS: u16 = 60;
+const BUZZ_OF_TICK: f64 = 0.4;
 
-/// `haptics.key_strength` (0..1) as a rumble's strong magnitude.
-pub fn key_magnitude(strength: f64) -> u16 {
+/// A strength (0..1) as a rumble's strong magnitude.
+pub fn magnitude(strength: f64) -> u16 {
     (strength.clamp(0.0, 1.0) * f64::from(u16::MAX)).round() as u16
+}
+
+/// The (length in ms, strong magnitude) of each pulse a motor holds, from the tick's and the
+/// key's magnitudes.
+fn pulses((tick, key): (u16, u16)) -> [(u16, u16); 3] {
+    [(TICK_MS, tick), (KEY_MS, key), (BUZZ_MS, (f64::from(tick) * BUZZ_OF_TICK).round() as u16)]
 }
 
 impl Haptics {
     /// Opens the force-feedback devices named like haptics motors (Y705: two aw86927) on `seat`.
-    pub fn open(seat: &str, key_strength: f64) -> Self {
-        let key_magnitude = key_magnitude(key_strength);
+    pub fn open(seat: &str, strength: f64, key_strength: f64) -> Self {
+        let magnitudes = (magnitude(strength), magnitude(key_strength));
+        let [tick, key, buzz] = pulses(magnitudes);
         let mut motors = Vec::new();
         for entry in fs::read_dir("/sys/class/input").into_iter().flatten().flatten() {
             let name = entry.file_name();
@@ -60,9 +78,8 @@ impl Haptics {
             }
             let path = format!("/dev/input/{name}");
             let motor = OpenOptions::new().read(true).write(true).open(&path).and_then(|file| {
-                let tick = upload(&file, TICK, None)?;
-                let key = upload(&file, (KEY_MS, key_magnitude), None)?;
-                Ok(Motor { file, tick, key })
+                let (tick, key, buzz) = (upload(&file, tick, None)?, upload(&file, key, None)?, upload(&file, buzz, None)?);
+                Ok(Motor { file, tick, key, buzz })
             });
             match motor {
                 Ok(motor) => motors.push(motor),
@@ -70,20 +87,29 @@ impl Haptics {
             }
         }
         tracing::info!(motors = motors.len(), "haptics");
-        Self { motors, key_magnitude }
+        Self { motors, magnitudes }
     }
 
-    /// `haptics.key_strength` changed: the key pulse is uploaded again under its id.
-    pub fn set_key_strength(&mut self, strength: f64) {
-        let magnitude = key_magnitude(strength);
-        if magnitude == self.key_magnitude {
+    /// Whether there is a motor to play on.
+    pub fn has_motors(&self) -> bool {
+        !self.motors.is_empty()
+    }
+
+    /// `haptics.strength` or `haptics.key_strength` changed: the pulses are uploaded again under
+    /// their ids.
+    pub fn set_strengths(&mut self, strength: f64, key_strength: f64) {
+        let magnitudes = (magnitude(strength), magnitude(key_strength));
+        if magnitudes == self.magnitudes {
             return;
         }
-        self.key_magnitude = magnitude;
+        self.magnitudes = magnitudes;
+        let pulses = pulses(magnitudes);
         for motor in &mut self.motors {
-            match upload(&motor.file, (KEY_MS, magnitude), Some(motor.key)) {
-                Ok(id) => motor.key = id,
-                Err(err) => tracing::warn!(%err, "haptics: the key pulse not changed"),
+            for (pulse, id) in pulses.into_iter().zip([&mut motor.tick, &mut motor.key, &mut motor.buzz]) {
+                match upload(&motor.file, pulse, Some(*id)) {
+                    Ok(new) => *id = new,
+                    Err(err) => tracing::warn!(%err, "haptics: a pulse not changed"),
+                }
             }
         }
     }
@@ -91,8 +117,9 @@ impl Haptics {
     pub fn play(&mut self, pattern: Pattern) {
         for motor in &mut self.motors {
             let id = match pattern {
-                Pattern::Tick => motor.tick,
+                Pattern::Tick | Pattern::Double => motor.tick,
                 Pattern::Key => motor.key,
+                Pattern::Buzz => motor.buzz,
             };
             // struct input_event: timeval (16 bytes), type, code, value.
             let mut event = [0u8; 24];
@@ -135,9 +162,15 @@ fn upload(file: &File, (length_ms, strength): (u16, u16), id: Option<i16>) -> st
 mod tests {
     #[test]
     fn strength_to_magnitude() {
-        assert_eq!(super::key_magnitude(0.0), 0);
-        assert_eq!(super::key_magnitude(1.0), u16::MAX);
-        assert_eq!(super::key_magnitude(0.5625), 0x9000 - 1, "the old key pulse");
-        assert_eq!(super::key_magnitude(2.0), u16::MAX);
+        assert_eq!(super::magnitude(0.0), 0);
+        assert_eq!(super::magnitude(1.0), u16::MAX);
+        assert_eq!(super::magnitude(0.5625), 0x9000 - 1, "the old key pulse");
+        assert_eq!(super::magnitude(2.0), u16::MAX);
+    }
+
+    #[test]
+    fn the_buzz_follows_the_tick() {
+        assert_eq!(super::pulses((0xffff, 0x9000)), [(18, 0xffff), (10, 0x9000), (60, 0x6666)]);
+        assert_eq!(super::pulses((0x8000, 0x9000))[2], (60, 0x3333));
     }
 }
