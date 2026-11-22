@@ -136,7 +136,7 @@ pub fn join(conn: &Connection, network: &Network, device: &str, password: Option
         }
     };
     let (active, added) = started().map_err(JoinError::Refused)?;
-    if follow(conn, &active) {
+    if follow(conn, &active, Duration::from_secs(120)) {
         return Ok(());
     }
     if let Some(added) = added {
@@ -145,9 +145,85 @@ pub fn join(conn: &Connection, network: &Network, device: &str, password: Option
     Err(JoinError::Down)
 }
 
-/// Whether an active connection comes up (true) or goes (false), two minutes at most.
-fn follow(conn: &Connection, active: &OwnedObjectPath) -> bool {
-    for _ in 0..240 {
+/// NM_WIFI_DEVICE_CAP_AP.
+const CAP_AP: u32 = 0x40;
+
+/// The first Wi-Fi device that can be an access point.
+pub fn ap_device(conn: &Connection) -> Option<OwnedObjectPath> {
+    wifi_devices(conn).into_iter().map(|(_, path)| path).find(|path| {
+        let caps = proxy(conn, NM, path.clone(), WIRELESS).ok().and_then(|w| w.get_property::<u32>("WirelessCapabilities").ok());
+        caps.is_some_and(|c| c & CAP_AP != 0)
+    })
+}
+
+/// A saved connection's settings.
+fn settings(conn: &Connection, path: &OwnedObjectPath) -> Option<HashMap<String, HashMap<String, OwnedValue>>> {
+    proxy(conn, NM, path.clone(), CONNECTION).ok()?.call("GetSettings", &()).ok()
+}
+
+fn text(settings: &HashMap<String, HashMap<String, OwnedValue>>, group: &str, key: &str) -> Option<String> {
+    String::try_from(settings.get(group)?.get(key)?.try_clone().ok()?).ok()
+}
+
+/// The access point this machine is up as: its active connection and its SSID.
+pub fn hotspot(conn: &Connection) -> Option<(OwnedObjectPath, String)> {
+    let actives: Vec<OwnedObjectPath> = proxy(conn, NM, NM_PATH, NM).ok()?.get_property("ActiveConnections").ok()?;
+    actives.into_iter().find_map(|path| {
+        let active = proxy(conn, NM, path.clone(), ACTIVE).ok()?;
+        if active.get_property::<String>("Type").ok()? != "802-11-wireless" || active.get_property::<u32>("State").ok()? != ACTIVE_ACTIVATED {
+            return None;
+        }
+        let settings = settings(conn, &active.get_property("Connection").ok()?)?;
+        (text(&settings, "802-11-wireless", "mode")?.as_str() == "ap").then_some(())?;
+        let ssid = settings.get("802-11-wireless")?.get("ssid")?.try_clone().ok().and_then(|v| Vec::<u8>::try_from(v).ok())?;
+        Some((path, String::from_utf8_lossy(&ssid).into_owned()))
+    })
+}
+
+#[derive(Debug)]
+pub enum HotspotError {
+    /// No device here can be an access point.
+    NoDevice,
+    Refused(zbus::Error),
+    /// Started, and it did not come up.
+    Down,
+}
+
+/// Brings the hotspot up on the device that can: its saved connection, else one made named
+/// `ssid` with `password` (which comes back, to be told: NetworkManager keeps it, not the
+/// shell). One made that does not come up is taken away again.
+pub fn hotspot_start(conn: &Connection, ssid: &str, password: &str) -> Result<Option<String>, HotspotError> {
+    let device = ap_device(conn).ok_or(HotspotError::NoDevice)?;
+    let none = OwnedObjectPath::try_from("/").map_err(|e| HotspotError::Refused(e.into()))?;
+    let nm = proxy(conn, NM, NM_PATH, NM).map_err(HotspotError::Refused)?;
+    let saved: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS).and_then(|p| p.call("ListConnections", &())).unwrap_or_default();
+    let saved = saved.into_iter().find(|path| settings(conn, path).and_then(|s| text(&s, "connection", "id")).is_some_and(|id| id == wifi::HOTSPOT_ID));
+    let (active, added) = match saved {
+        Some(saved) => (nm.call("ActivateConnection", &(saved, &device, &none)).map_err(HotspotError::Refused)?, None),
+        None => {
+            let (added, active): (OwnedObjectPath, OwnedObjectPath) = nm.call("AddAndActivateConnection", &(wifi::hotspot(ssid, password), &device, &none)).map_err(HotspotError::Refused)?;
+            (active, Some(added))
+        }
+    };
+    if follow(conn, &active, crate::radio::TURN_LIMIT) {
+        return Ok(added.map(|_| password.to_owned()));
+    }
+    if let Some(added) = added {
+        let _ = proxy(conn, NM, added, CONNECTION).and_then(|p| p.call_method("Delete", &()));
+    }
+    Err(HotspotError::Down)
+}
+
+/// Takes the hotspot down; the network the device was on comes back by NetworkManager's
+/// autoconnect.
+pub fn hotspot_stop(conn: &Connection) -> zbus::Result<()> {
+    let Some((active, _)) = hotspot(conn) else { return Ok(()) };
+    proxy(conn, NM, NM_PATH, NM)?.call_method("DeactivateConnection", &(active,)).map(|_| ())
+}
+
+/// Whether an active connection comes up (true) or goes (false), `limit` at most.
+fn follow(conn: &Connection, active: &OwnedObjectPath, limit: Duration) -> bool {
+    for _ in 0..limit.as_millis() / 500 {
         let state = proxy(conn, NM, active.clone(), ACTIVE).ok().and_then(|p| p.get_property::<u32>("State").ok());
         match state {
             Some(ACTIVE_ACTIVATED) => return true,
