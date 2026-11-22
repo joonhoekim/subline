@@ -95,7 +95,7 @@ pub(crate) const SAVER: [(&str, &str, Value); 3] = [("strip.monitor", "power.sav
 
 /// Control center's tiles by their names in `[control_center] tiles`, in their order when it is
 /// not given.
-pub const CONTROL_CENTER_TILES: [&str; 14] = ["wifi", "bluetooth", "airplane", "rotation_lock", "keyboard", "do_not_disturb", "power_saver", "dark_style", "night_light", "screen_shader", "microphone", "recording", "lock", "input_pad"];
+pub const CONTROL_CENTER_TILES: [&str; 16] = ["wifi", "bluetooth", "airplane", "rotation_lock", "keyboard", "do_not_disturb", "power_saver", "dark_style", "night_light", "screen_shader", "microphone", "recording", "lock", "input_pad", "lock_hold", "keep_awake"];
 
 /// The tiles shown only where `[control_center] tiles` names them.
 pub const CONTROL_CENTER_TILES_OFF: [&str; 2] = ["lock", "input_pad"];

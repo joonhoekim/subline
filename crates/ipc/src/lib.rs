@@ -400,6 +400,13 @@ pub struct PowerState {
     /// Apps holding the portal's inhibit, each as "app-id: idle, suspend" (the flags held).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inhibitors: Vec<String>,
+    /// The session does not lock by itself until this is turned off (`lock-hold`).
+    #[serde(default)]
+    pub lock_hold: bool,
+    /// The screen stays on and the machine awake by itself until this is turned off
+    /// (`keep-awake`).
+    #[serde(default)]
+    pub keep_awake: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -843,6 +850,12 @@ pub enum Action {
     /// The user's shaders set aside, or back: the screen draws as if none were set. Also the
     /// fixed Ctrl+Alt+Shift+Esc, which nothing takes.
     ToggleShaders,
+    /// Nothing locks by itself (idle, the power key, sleep, the lid) until it is toggled again or
+    /// the session is locked by name.
+    LockHold,
+    /// The screen does not go off by itself nor the machine to sleep while idle, until toggled
+    /// again.
+    KeepAwake,
 }
 
 /// The focused surface's text input, as the shell has it: to tell why the keyboard does or does

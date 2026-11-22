@@ -113,6 +113,10 @@ pub enum Glyph {
     Airplane,
     /// Do not disturb: banners are held back.
     Quiet,
+    /// The lock held off: the session does not lock by itself.
+    LockHeld,
+    /// Kept awake: the screen does not go off by itself.
+    Awake,
     /// The screen being recorded.
     Recording,
     /// A remote desktop server drives the session (a virtual pointer is there).
@@ -178,6 +182,8 @@ impl Glyph {
             Glyph::Bluetooth { .. } => (14, 16),
             Glyph::Airplane => (16, 16),
             Glyph::Quiet => (14, 14),
+            Glyph::LockHeld => (11, 14),
+            Glyph::Awake => (14, 14),
             Glyph::Recording => (12, 12),
             Glyph::Remote => (16, 14),
             Glyph::Lock => (9, 11),
@@ -210,6 +216,8 @@ impl Glyph {
             Glyph::Bluetooth { connected: false } => "bluetooth".into(),
             Glyph::Airplane => "airplane".into(),
             Glyph::Quiet => "quiet".into(),
+            Glyph::LockHeld => "lock-held".into(),
+            Glyph::Awake => "awake".into(),
             Glyph::Recording => "recording".into(),
             Glyph::Remote => "remote".into(),
             Glyph::Lock => "lock".into(),
@@ -266,6 +274,10 @@ impl Glyph {
             }
             Glyph::Airplane => format!(r#"<path d="M8 1c.8 0 1.2.9 1.2 1.8V6l5.8 3.4v1.6L9.2 9.2v3.2l1.8 1.4V15L8 14.1 5 15v-1.2l1.8-1.4V9.2L1 11V9.4L6.8 6V2.8C6.8 1.9 7.2 1 8 1z" fill="{white}"/>"#),
             Glyph::Quiet => format!(r#"<path d="M9.2 1.2A6 6 0 1 0 12.8 10 5 5 0 0 1 9.2 1.2z" fill="{white}"/>"#),
+            Glyph::LockHeld => format!(r#"<path d="M7 6.5V3.8a2.3 2.3 0 0 1 4.3-1.1" fill="none" stroke="{white}" stroke-width="1.5" stroke-linecap="round"/><rect x="0.5" y="6.5" width="9" height="7" rx="1.4" fill="{white}"/>"#),
+            Glyph::Awake => format!(
+                r#"<path d="M1.5 6h9v3.5a3.5 3.5 0 0 1-3.5 3.5h-2A3.5 3.5 0 0 1 1.5 9.5z" fill="{white}"/><path d="M10.5 7.2h.8a1.7 1.7 0 0 1 0 3.4h-1" fill="none" stroke="{white}" stroke-width="1.4"/><path d="M4.5 1.5c-.8 1 .8 1.6 0 3M7.5 1.5c-.8 1 .8 1.6 0 3" fill="none" stroke="{white}" stroke-width="1.1" stroke-linecap="round"/>"#
+            ),
             Glyph::Recording => format!(r#"<circle cx="6" cy="6" r="5" fill="{}"/>"#, rgb3(pal().red)),
             Glyph::Remote => {
                 let amber = rgb3(pal().amber);
@@ -326,13 +338,32 @@ pub enum Piece<'a> {
     Reading(&'a Reading),
 }
 
+/// What the strip marks beside the radios.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Marks {
+    pub recording: bool,
+    pub remote: bool,
+    pub quiet: bool,
+    pub lock_held: bool,
+    pub awake: bool,
+}
+
 /// The strip's numbers in dots: the clock, and the battery's percent.
 const CLOCK_PITCH: f64 = 2.2;
 const PERCENT_PITCH: f64 = 1.8;
 
 impl Status {
-    pub fn new(providers: &Providers, clock: String, (recording, remote, quiet): (bool, bool, bool), monitor: Vec<Reading>, clipboard: bool) -> Self {
-        let marks = recording.then_some(Glyph::Recording).into_iter().chain(remote.then_some(Glyph::Remote)).chain(airplane(&providers.network)).chain(quiet.then_some(Glyph::Quiet)).collect();
+    pub fn new(providers: &Providers, clock: String, shown: Marks, monitor: Vec<Reading>, clipboard: bool) -> Self {
+        let Marks { recording, remote, quiet, lock_held, awake } = shown;
+        let marks = recording
+            .then_some(Glyph::Recording)
+            .into_iter()
+            .chain(remote.then_some(Glyph::Remote))
+            .chain(airplane(&providers.network))
+            .chain(quiet.then_some(Glyph::Quiet))
+            .chain(lock_held.then_some(Glyph::LockHeld))
+            .chain(awake.then_some(Glyph::Awake))
+            .collect();
         Self {
             monitor,
             clipboard,

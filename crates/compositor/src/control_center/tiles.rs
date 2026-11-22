@@ -15,6 +15,8 @@ pub enum Tile {
     Recording,
     Lock,
     InputPad,
+    LockHold,
+    KeepAwake,
 }
 
 use subline_config::Value;
@@ -53,7 +55,7 @@ pub(super) struct TileRow {
     pub there: fn(&mut Subline) -> bool,
 }
 
-pub(super) const COUNT: usize = 14;
+pub(super) const COUNT: usize = 16;
 
 /// The tiles, two to a row in this order unless `control_center.tiles` says otherwise.
 pub(super) static TILES: [TileRow; COUNT] = [
@@ -288,6 +290,29 @@ pub(super) static TILES: [TileRow; COUNT] = [
         radio: None,
         detail: None,
         there: |s| !s.touch_displays().is_empty(),
+    },
+    TileRow {
+        tile: Tile::LockHold,
+        id: "lock_hold",
+        name: || tr!("control-lock-hold"),
+        state: |s| (Some(s.power.lock_hold), word(Some(s.power.lock_hold))),
+        tap: Tap::Shell(|s| s.lock_hold_set(!s.power.lock_hold)),
+        closes: false,
+        radio: None,
+        detail: None,
+        // Nothing to hold off where nothing locks by itself.
+        there: |s| s.settings.flag("lock.enabled"),
+    },
+    TileRow {
+        tile: Tile::KeepAwake,
+        id: "keep_awake",
+        name: || tr!("control-keep-awake"),
+        state: |s| (Some(s.power.keep_awake), word(Some(s.power.keep_awake))),
+        tap: Tap::Shell(|s| s.keep_awake_set(!s.power.keep_awake)),
+        closes: false,
+        radio: None,
+        detail: None,
+        there: |_| true,
     },
 ];
 

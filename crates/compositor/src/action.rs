@@ -372,6 +372,14 @@ impl Subline {
                 self.shader_toggle();
                 false
             }
+            Action::LockHold => {
+                self.lock_hold_set(!self.power.lock_hold);
+                false
+            }
+            Action::KeepAwake => {
+                self.keep_awake_set(!self.power.keep_awake);
+                false
+            }
         };
         if changed {
             self.relayout();

@@ -43,6 +43,8 @@ action-suspend = 잠자기
 action-power-menu = 전원 메뉴
 action-clipboard = 클립보드 기록
 action-toggle-shaders = 화면 셰이더 켜고 끄기
+action-lock-hold = 잠금 미루기 켜고 끄기
+action-keep-awake = 깨어 있기 켜고 끄기
 
 ## Settings
 

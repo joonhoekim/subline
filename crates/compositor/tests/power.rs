@@ -322,3 +322,33 @@ fn an_all_but_empty_battery_is_told_and_then_sleeps() {
     assert_eq!(power(&c).suspends, 0);
 }
 
+
+#[test]
+fn the_lock_held_off_lets_nothing_lock_by_itself_until_locked_by_name() {
+    use subline_ipc::Action;
+    let c = Compositor::start("1520x952");
+    c.action(Action::LockHold);
+    assert!(power(&c).lock_hold);
+    advance(&c, 400.0);
+    let s = c.state();
+    assert!(s.screen_off && !s.locked, "off by idle, and past lock.after_off unlocked");
+    assert!(s.status.iter().any(|g| g == "lock-held"), "the strip shows it: {:?}", s.status);
+    c.pointer_by(4.0, 4.0);
+    c.action(Action::Lock);
+    let s = wait_for("locked by name", || Some(c.state()).filter(|s| s.locked));
+    assert!(!s.power.lock_hold, "locking by name ends the hold");
+}
+
+#[test]
+fn kept_awake_the_screen_stays_on_and_nothing_sleeps() {
+    let c = Compositor::new("1520x952").config("version = 1\n[power]\nsuspend_idle_min_ac = 20\n").start();
+    c.send(Request::Power(PowerHook::Ac(true)));
+    c.action(subline_ipc::Action::KeepAwake);
+    advance(&c, 3600.0);
+    let s = c.state();
+    assert!(!s.screen_off && !s.locked && s.power.suspends == 0, "{:?}", s.power);
+    c.action(subline_ipc::Action::KeepAwake);
+    advance(&c, 400.0);
+    let s = c.state();
+    assert!(s.screen_off, "off again by idle once it is turned off");
+}

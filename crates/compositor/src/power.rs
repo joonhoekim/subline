@@ -82,6 +82,10 @@ pub struct Power {
     /// The source of power (true on the battery) and its `power.profile_*` last followed, and
     /// whether power-profiles-daemon was there to be told.
     profile_told: Option<(bool, &'static str, bool)>,
+    /// Nothing locks by itself until turned off or locked by name; for the session only.
+    pub lock_hold: bool,
+    /// The screen does not go off by itself, nor the machine to sleep, until turned off.
+    pub keep_awake: bool,
 }
 
 impl Default for Power {
@@ -127,6 +131,8 @@ impl Default for Power {
             empty: false,
             tapped_off: None,
             profile_told: None,
+            lock_hold: false,
+            keep_awake: false,
         }
     }
 }
@@ -200,6 +206,9 @@ impl Subline {
             return;
         }
         self.power.knobs = knobs(&self.settings, self.power.idle);
+        if self.power.lock_hold {
+            self.power.knobs.lock = false;
+        }
         let key = KeyLogind::of(self.settings.choice("power.key_logind")).unwrap_or(KeyLogind::Auto);
         if self.power.logind.is_some() && self.power.key_logind != Some(key) {
             self.power.key_logind = Some(key);
@@ -208,6 +217,26 @@ impl Subline {
         let fx = self.power.policy.knobs_changed(&self.power.knobs);
         self.power_do(fx);
         self.power_event(Event::Tick);
+    }
+
+    pub fn lock_hold_set(&mut self, on: bool) {
+        if self.power.lock_hold == on || (on && self.lock.locked) {
+            return;
+        }
+        tracing::info!(on, "lock held off");
+        self.power.lock_hold = on;
+        self.power_settings();
+        self.request_redraw();
+    }
+
+    pub fn keep_awake_set(&mut self, on: bool) {
+        if self.power.keep_awake == on {
+            return;
+        }
+        tracing::info!(on, "kept awake");
+        self.power.keep_awake = on;
+        self.power_event(Event::Tick);
+        self.request_redraw();
     }
 
     /// The policy's clock: now, and as far on as tests moved it.
@@ -221,13 +250,13 @@ impl Subline {
         self.power.inhibitors.retain(|s| s.is_alive());
         // Behind the lock no window is seen to keep the screen on, and the portal's idle
         // inhibit, which apps take for the same video, holds as little.
-        let inhibited = (!self.power.inhibitors.is_empty() || self.portal.inhibits.idle()) && !self.lock.locked;
+        let inhibited = (!self.power.inhibitors.is_empty() || self.portal.inhibits.idle() || self.power.keep_awake) && !self.lock.locked;
         if inhibited != self.power.inhibited {
             self.power.inhibited = inhibited;
             let fx = self.power.policy.handle(now, Event::IdleInhibit(inhibited), &self.power.knobs);
             self.power_do(fx);
         }
-        let suspend = self.portal.inhibits.suspend();
+        let suspend = self.portal.inhibits.suspend() || self.power.keep_awake;
         if suspend != self.power.suspend_inhibited {
             self.power.suspend_inhibited = suspend;
             let fx = self.power.policy.handle(now, Event::SuspendInhibit(suspend), &self.power.knobs);
@@ -242,6 +271,10 @@ impl Subline {
     }
 
     pub fn power_event(&mut self, event: Event) {
+        // Locked by name, the lock is no longer held off.
+        if matches!(event, Event::Lock | Event::SessionLock) && self.power.lock_hold {
+            self.lock_hold_set(false);
+        }
         self.power_sync();
         let now = self.power_now();
         let fx = self.power.policy.handle(now, event, &self.power.knobs);
@@ -411,6 +444,8 @@ impl Subline {
             system: self.power.system.map(str::to_owned),
             session: self.power.session.clone(),
             inhibitors: self.portal.inhibits.names(),
+            lock_hold: self.power.lock_hold,
+            keep_awake: self.power.keep_awake,
         }
     }
 

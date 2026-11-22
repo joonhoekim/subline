@@ -551,6 +551,16 @@ pub enum StripClick {
 }
 
 impl Subline {
+    pub fn status_marks(&self) -> crate::status::Marks {
+        crate::status::Marks {
+            recording: self.screencast.since().is_some(),
+            remote: !self.remote_pointers.is_empty(),
+            quiet: self.notes.quiet,
+            lock_held: self.power.lock_hold,
+            awake: self.power.keep_awake,
+        }
+    }
+
     pub fn strip_reserve(&self) -> i32 {
         if self.settings.flag("shell.strip") { STRIP_H } else { 0 }
     }
@@ -565,7 +575,7 @@ impl Subline {
             })
             .collect();
         StripFacts {
-            status: Status::new(&self.providers, crate::time::clock(), (self.screencast.since().is_some(), !self.remote_pointers.is_empty(), self.notes.quiet), self.strip_readings(), self.strip_clipboard()),
+            status: Status::new(&self.providers, crate::time::clock(), self.status_marks(), self.strip_readings(), self.strip_clipboard()),
             notes: self.notes.list.len(),
             grids: self.grid_count(),
             maps,

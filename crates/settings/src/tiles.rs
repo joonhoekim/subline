@@ -68,6 +68,8 @@ fn name(tile: &str) -> String {
         "recording" => tr!("tile-recording"),
         "lock" => tr!("tile-lock"),
         "input_pad" => tr!("tile-input-pad"),
+        "lock_hold" => tr!("tile-lock-hold"),
+        "keep_awake" => tr!("tile-keep-awake"),
         other => other.to_owned(),
     }
 }

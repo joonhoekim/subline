@@ -17,7 +17,7 @@ pub(crate) const fn action(name: &'static str, label: fn() -> String, gesture: b
     Action { name, label, gesture }
 }
 
-pub(crate) const ACTION_LIST: [Action; 43] = [
+pub(crate) const ACTION_LIST: [Action; 45] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -61,6 +61,8 @@ pub(crate) const ACTION_LIST: [Action; 43] = [
     action("power-menu", || tr!("action-power-menu"), false),
     action("clipboard", || tr!("action-clipboard"), false),
     action("toggle-shaders", || tr!("action-toggle-shaders"), false),
+    action("lock-hold", || tr!("action-lock-hold"), false),
+    action("keep-awake", || tr!("action-keep-awake"), false),
 ];
 
 /// Every action, in the order a settings screen lists them.
