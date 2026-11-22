@@ -47,8 +47,10 @@ pub struct Wallpaper {
     /// The plain colour, without a picture.
     pub backdrop: Option<SolidColorBuffer>,
     asked: Option<Want>,
-    /// The worker's answer for `asked`, BGRA, until each renderer has made it a texture.
+    /// The worker's answer for `asked`; its BGRA is let go once made a texture.
     ready: Option<Fitted>,
+    /// `ready`'s pixels were let go: another renderer needs them fitted again.
+    let_go: bool,
     textures: Textures<Want>,
     worker: Option<mpsc::Sender<Want>>,
     /// The fit asked for ahead, for the size the screen is about to turn to, and its answer.
@@ -81,6 +83,7 @@ impl Wallpaper {
                 self.asked = self.next.take();
                 if let Some(ready) = self.next_ready.take() {
                     self.ready = Some(ready);
+                    self.let_go = false;
                 }
             } else {
                 self.ask(loop_handle, want.clone());
@@ -88,16 +91,27 @@ impl Wallpaper {
             }
         }
         let context = renderer.context_id();
-        if let Some((want, pixels, blurred)) = &self.ready {
+        let mut again = None;
+        if let Some((want, pixels, blurred)) = &mut self.ready {
             self.blurred = blurred.clone();
             let kept = R::kept(&mut self.textures);
             if !kept.as_ref().is_some_and(|b| b.shows(want, &context)) {
-                self.bakes += 1;
-                *kept = pixels.as_ref().and_then(|pixels| {
-                    let texture = renderer.import_memory(pixels, Fourcc::Argb8888, want.size.into(), false);
-                    texture.inspect_err(|err| tracing::warn!(?err, "background picture")).ok().map(|t| Baked::new(want.clone(), context.clone(), t))
-                });
+                if self.let_go {
+                    *kept = None;
+                    again = Some(want.clone());
+                } else {
+                    self.bakes += 1;
+                    *kept = pixels.take().and_then(|pixels| {
+                        self.let_go = true;
+                        let texture = renderer.import_memory(&pixels, Fourcc::Argb8888, want.size.into(), false);
+                        texture.inspect_err(|err| tracing::warn!(?err, "background picture")).ok().map(|t| Baked::new(want.clone(), context.clone(), t))
+                    });
+                }
             }
+        }
+        if let Some(want) = again {
+            self.ready = None;
+            self.ask(loop_handle, want);
         }
         let baked = R::kept(&mut self.textures).as_mut()?;
         // Until the new fit comes, the old one is cropped to the screen's shape, not stretched.
@@ -133,6 +147,7 @@ impl Wallpaper {
                         let is = |want: &Option<Want>| want.as_ref().is_some_and(|a| fitted.as_ref().is_some_and(|f| f.0 == *a));
                         if is(&wallpaper.asked) {
                             wallpaper.ready = fitted.take();
+                            wallpaper.let_go = false;
                         } else if is(&wallpaper.next) {
                             wallpaper.next_ready = fitted.take();
                         }
