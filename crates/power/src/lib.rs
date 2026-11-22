@@ -342,7 +342,7 @@ impl Policy {
                     self.start_lock(now, &mut fx);
                 }
                 if self.lock != Lock::Locking {
-                    self.asleep(&mut fx);
+                    self.asleep(now, &mut fx);
                 }
             }
             Event::BatteryEmpty(empty) => {
@@ -374,7 +374,7 @@ impl Policy {
                     fx.push(Effect::LockedHint(true));
                 }
                 if self.sleep == Sleep::Preparing {
-                    self.asleep(&mut fx);
+                    self.asleep(now, &mut fx);
                 }
             }
             Event::Unlocked => {
@@ -516,7 +516,10 @@ impl Policy {
         fx.push(Effect::Suspend);
     }
 
-    fn asleep(&mut self, fx: &mut Vec<Effect>) {
+    /// The screen goes off before the machine sleeps: frozen on its way (systemd freezes the
+    /// session first, and syncing the disks may take long), it would stay lit and deaf.
+    fn asleep(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        self.off(now, fx);
         self.sleep = Sleep::Asleep;
         if std::mem::take(&mut self.delay) {
             fx.push(Effect::ReleaseDelay);
@@ -740,9 +743,9 @@ mod tests {
         assert_eq!(c.on(1.0, Event::PrepareForSleep(true)), [Lock]);
         assert_eq!(c.policy.sleep, Sleep::Preparing);
         assert!(c.tick(400.0).is_empty(), "no idle steps on the way to sleep");
-        assert_eq!(c.on(400.0, Event::LockShown), [LockedHint(true), ReleaseDelay]);
+        assert_eq!(c.on(400.0, Event::LockShown), [LockedHint(true), ScreenOff, ReleaseDelay], "off before it sleeps");
         assert_eq!(c.policy.sleep, Sleep::Asleep);
-        assert_eq!(c.on(500.0, Event::PrepareForSleep(false)), [TakeDelay], "awake: the screen stays as it was, locked");
+        assert_eq!(c.on(500.0, Event::PrepareForSleep(false)), [ScreenOn, TakeDelay], "awake: on again, locked");
         assert_eq!(c.policy.lock, super::Lock::Locked);
     }
 
@@ -751,10 +754,10 @@ mod tests {
         let mut c = Clock::new(Knobs::default());
         c.on(1.0, Event::Lock);
         c.on(1.0, Event::LockShown);
-        assert_eq!(c.on(2.0, Event::PrepareForSleep(true)), [ReleaseDelay]);
+        assert_eq!(c.on(2.0, Event::PrepareForSleep(true)), [ScreenOff, ReleaseDelay]);
         let mut c = Clock::new(Knobs { lock_on_sleep: false, ..Knobs::default() });
         assert!(!c.policy.holds_delay());
-        assert!(c.on(2.0, Event::PrepareForSleep(true)).is_empty());
+        assert_eq!(c.on(2.0, Event::PrepareForSleep(true)), [ScreenOff]);
         assert_eq!(c.policy.sleep, Sleep::Asleep);
     }
 
@@ -773,6 +776,8 @@ mod tests {
         assert_eq!(c.due(), Some(900.0));
         assert_eq!(c.tick(900.0), [Lock, Suspend]);
         assert!(c.tick(901.0).is_empty(), "asked once");
+        c.on(902.0, Event::PrepareForSleep(true));
+        assert_eq!(c.on(902.1, Event::LockShown), [LockedHint(true), ScreenOff, ReleaseDelay], "a lit screen goes off before it sleeps");
         let mut c = Clock::new(Knobs { off_after: None, ..Knobs::default() });
         c.on(0.0, Event::Ac(true));
         assert_eq!(c.due(), None, "never on the charger by default");

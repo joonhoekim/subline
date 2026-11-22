@@ -243,8 +243,12 @@ impl Subline {
 
     pub fn power_event(&mut self, event: Event) {
         self.power_sync();
-        let fx = self.power.policy.handle(self.power_now(), event, &self.power.knobs);
-        if !fx.is_empty() {
+        let now = self.power_now();
+        let fx = self.power.policy.handle(now, event, &self.power.knobs);
+        if fx.iter().any(|e| matches!(e, Effect::Lock | Effect::Suspend | Effect::PowerOff)) {
+            let idle_s = self.power.policy.idle_for(now).as_secs();
+            tracing::info!(?event, idle_s, ac = ?self.power.on_ac, ?fx, "power");
+        } else if !fx.is_empty() {
             tracing::debug!(?event, ?fx, "power");
         }
         self.power_do(fx);

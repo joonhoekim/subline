@@ -110,6 +110,7 @@ fn sleep_waits_for_the_lock_to_show() {
     let s = wait_for("asleep", || Some(c.state()).filter(|s| s.power.sleep == "asleep"));
     assert!(locked_own(&s) && s.power.lock == "locked", "the lock showed first: {:?}", s.power);
     assert!(!s.power.sleep_delay, "let go once it showed");
+    assert!(s.screen_off && s.power.screen == "off", "off before it sleeps: frozen on the way, it would stay lit");
     c.send(Request::Power(PowerHook::PrepareForSleep(false)));
     let s = c.state();
     assert_eq!(s.power.sleep, "awake");
