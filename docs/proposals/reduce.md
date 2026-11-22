@@ -22,7 +22,7 @@ B1~B3은 2026-11-18 사람이 정하고 했다: TTS 크레이트(`crates/voice`)
 | A8 | `providers/light.rs`와 `accel.rs`가 속성 이름만 다른 같은 파일이다. logind는 신호마다 스레드 하나(`bluez.rs`·트레이는 스레드 하나로 듣는다) | 약 70줄, 스레드 5개 | 기기 전용 길이라 headless 시험이 덮지 않는다 |
 | A9 | 표면 표의 틱 순서(표가 `match`를 먹인다, 40줄), 일꾼 스레드 틀 4벌(`wallpaper`·`screenshot`·`greetd`·`icons`, 30줄), 색 문자열 읽기 5벌(35줄), 배터리 경고 10초 타이머(`providers_update`가 이미 바뀔 때마다 돈다), `Sharp`와 `Shaded`가 같은 포장 요소(70줄), 한 손가락 주인의 뼈대(picker·capture mode·tour, 60줄), 손가락이 `Reveal`을 당기기 3벌(40줄) | 약 300줄 | |
 | A10 | 아무도 안 부르는 공개 함수 4개(`Dir::from_delta`, `Layout::incoming_tile`, `EdgeDrag::distance_mm`, `Memory::swap_used`). 크레이트 안에서만 쓰는 `pub` 약 50개를 `pub(crate)`로 좁히면 컴파일러의 죽은 코드 검사가 닿는다. `Spring`은 `subline-gesture`에 있지만 `subline-motion`만 쓴다 | — | |
-| A11 | 문서: 크레이트 목록이 5곳에 있고 3곳이 어긋난다(`README.md`, `docs/testing.md`, `architecture.md`의 그림). 끝난 제안 문서(`dev-loop`, `ideas-2026-10-18`, `looks`, `resize-crossfade`, `terminal`, `shell-extras`)와 `owner-review.md`의 닫힌 항목 | — | |
+| A11 | 문서: 크레이트 목록이 5곳에 있고 3곳이 어긋난다(`README.md`, `docs/testing.md`, `architecture.md`의 그림). `owner-review.md`의 닫힌 항목. 끝난 제안 문서는 설계 문서로 옮기고 지웠다 | — | |
 
 함께 나온 사실:
 
