@@ -62,10 +62,15 @@ impl Preset {
     }
 }
 
+/// `word` as one word for `sh -c`.
+pub fn quoted(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
 /// `command` run in `dir`, for `sh -c`.
 pub fn in_dir(command: &str, dir: Option<&str>) -> String {
     match dir {
-        Some(dir) => format!("cd '{}' && {command}", dir.replace('\'', r"'\''")),
+        Some(dir) => format!("cd {} && {command}", quoted(dir)),
         None => command.to_owned(),
     }
 }

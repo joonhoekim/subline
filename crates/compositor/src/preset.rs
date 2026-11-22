@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use subline_ipc::PresetCommand;
-use subline_layout::preset::{Preset, PresetCell, PresetWindow, VERSION};
+use subline_layout::preset::{Preset, PresetCell, PresetWindow, VERSION, quoted};
 
 use crate::state::Subline;
 
@@ -32,6 +32,74 @@ pub(crate) fn list() -> Vec<String> {
         .collect();
     found.sort_by(|a, b| b.cmp(a));
     found.into_iter().map(|(_, name)| name).collect()
+}
+
+/// What a window's app knows of where it was that its process's directory does not tell: the
+/// terminal's session, the editor's folder. `terminals` is the terminal's sessions, asked once.
+fn app_rule(window: &mut PresetWindow, terminals: &mut Option<Vec<(String, String)>>) {
+    let title = window.title.clone().unwrap_or_default();
+    match window.app_id.as_str() {
+        "io.github.joonhoekim.SublineTerminal" => {
+            // Its title is the session's name, then " — " and the title its program set.
+            let session = title.split(" — ").next().unwrap_or_default().trim();
+            if session.is_empty() {
+                return;
+            }
+            let sessions = terminals.get_or_insert_with(terminal_sessions);
+            if let Some((_, cwd)) = sessions.iter().find(|(name, _)| name == session) {
+                window.cwd = Some(cwd.clone());
+            }
+            let name = quoted(session);
+            window.command = Some(format!("subline-terminal attach {name} || subline-terminal new {name}"));
+        }
+        "code" | "code-url-handler" | "Code" => {
+            // "<what is open> - <folder> - Visual Studio Code"; the folder by its name among
+            // the windows the editor keeps.
+            let mut parts = title.rsplit(" - ");
+            let (Some(_), Some(folder)) = (parts.next(), parts.next()) else { return };
+            if let Some(path) = code_folders().into_iter().find(|p| p.rsplit('/').next() == Some(folder)) {
+                window.command = Some(format!("code {}", quoted(&path)));
+                window.cwd = Some(path);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The terminal's sessions by name, with the directory each is in.
+fn terminal_sessions() -> Vec<(String, String)> {
+    let Ok(out) = std::process::Command::new("subline-terminal").args(["ls", "--json"]).output() else { return Vec::new() };
+    let Ok(list) = serde_json::from_slice::<Vec<serde_json::Value>>(&out.stdout) else { return Vec::new() };
+    list.iter().filter_map(|s| Some((s.get("name")?.as_str()?.to_owned(), s.get("cwd")?.as_str()?.to_owned()))).collect()
+}
+
+/// The folders VS Code has open, from its own record of its windows.
+fn code_folders() -> Vec<String> {
+    let path = subline_config::file::config_dir().with_file_name("Code/User/globalStorage/storage.json");
+    let Some(state) = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return Vec::new() };
+    let windows = &state["windowsState"];
+    let opened = windows["openedWindows"].as_array().into_iter().flatten().chain(std::iter::once(&windows["lastActiveWindow"]));
+    opened.filter_map(|w| w["folder"].as_str()?.strip_prefix("file://").map(unescape)).collect()
+}
+
+/// A URI's path with its %XX escapes undone.
+fn unescape(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match (bytes[i], path.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(b)) => {
+                out.push(b);
+                i += 3;
+            }
+            (b, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The number after the highest a preset is named by.
@@ -81,6 +149,7 @@ impl Subline {
         let layout = self.grids.get(grid);
         let (rows, columns) = layout.grid();
         let mut cells = Vec::new();
+        let mut terminals = None;
         for (at, cell) in layout.cells().iter().enumerate() {
             let windows: Vec<PresetWindow> = cell
                 .windows()
@@ -88,7 +157,9 @@ impl Subline {
                 .filter_map(|tile| {
                     let window = tile.window()?;
                     let cwd = self.window_pid(window).and_then(|pid| std::fs::read_link(format!("/proc/{pid}/cwd")).ok()).and_then(|p| p.to_str().map(str::to_owned));
-                    Some(PresetWindow { app_id: crate::state::window_app_id(window)?, title: crate::state::window_title(window), command: None, cwd })
+                    let mut kept = PresetWindow { app_id: crate::state::window_app_id(window)?, title: crate::state::window_title(window), command: None, cwd };
+                    app_rule(&mut kept, &mut terminals);
+                    Some(kept)
                 })
                 .collect();
             if windows.is_empty() {
@@ -146,5 +217,31 @@ impl Subline {
         self.session_await();
         self.relayout();
         Ok(grid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window(app_id: &str, title: &str) -> PresetWindow {
+        PresetWindow { app_id: app_id.into(), title: Some(title.into()), command: None, cwd: Some("/home".into()) }
+    }
+
+    #[test]
+    fn a_terminal_window_comes_back_to_its_session() {
+        let mut terminals = Some(vec![("sp9 build".to_owned(), "/home/jh/git/lab".to_owned())]);
+        let mut w = window("io.github.joonhoekim.SublineTerminal", "sp9 build — ◐ make");
+        app_rule(&mut w, &mut terminals);
+        assert_eq!(w.command.as_deref(), Some("subline-terminal attach 'sp9 build' || subline-terminal new 'sp9 build'"));
+        assert_eq!(w.cwd.as_deref(), Some("/home/jh/git/lab"));
+    }
+
+    #[test]
+    fn an_unknown_window_keeps_its_directory() {
+        let mut w = window("foot", "x - y - z");
+        app_rule(&mut w, &mut None);
+        assert_eq!((w.command, w.cwd.as_deref()), (None, Some("/home")));
+        assert_eq!(unescape("/home/jh/my%20code/%ED%95%9C"), "/home/jh/my code/한");
     }
 }
