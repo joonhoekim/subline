@@ -467,16 +467,16 @@ impl Services {
                 // TODO(미결): the name and password; the simplest for now, the host's name and a random one.
                 let ssid = std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| h.trim().to_owned()).ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "subline".into());
                 let mut random = [0u8; 12];
-                let _ = std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut random));
+                let read = std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut random));
                 let password = subline_services::wifi::password(&random);
-                match nm::hotspot_start(&conn, &ssid, &password) {
+                match read.map_err(|e| format!("no random password: {e}")).and_then(|()| nm::hotspot_start(&conn, &ssid, &password).map_err(|e| format!("{e:?}"))) {
                     Ok(made) => {
                         if let Some(password) = made {
                             let _ = out.send(Update::HotspotMade { ssid, password });
                         }
                         Ok(())
                     }
-                    Err(err) => Err(format!("{err:?}")),
+                    Err(err) => Err(err),
                 }
             } else {
                 nm::hotspot_stop(&conn).map_err(|e| e.to_string()).and_then(|()| {
