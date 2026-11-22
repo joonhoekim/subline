@@ -251,6 +251,10 @@ pub struct Network {
     pub connecting: bool,
     /// Every radio blocked; None without radios.
     pub airplane: Option<bool>,
+    /// Up as an access point; None without NetworkManager or a device that can be one.
+    pub hotspot: Option<bool>,
+    /// The name it is up as.
+    pub hotspot_ssid: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -296,6 +300,7 @@ pub enum Failure {
 pub enum Radio {
     Wifi,
     Bluetooth,
+    Hotspot,
 }
 
 /// A radio switched from the shell and not there yet.
@@ -347,6 +352,8 @@ pub enum Update {
     Failed(Failure),
     /// How a radio's switch is going.
     Turn(Radio, Step),
+    /// The hotspot's connection was made: its name and password, to be told.
+    HotspotMade { ssid: String, password: String },
 }
 
 impl Update {
@@ -365,7 +372,7 @@ impl Update {
             Update::WifiList(_) => Domain::WifiList,
             Update::Tray(_) => Domain::Tray,
             Update::Sound(_) => Domain::Sound,
-            Update::Busy(..) | Update::Failed(_) | Update::Turn(..) => return None,
+            Update::Busy(..) | Update::Failed(_) | Update::Turn(..) | Update::HotspotMade { .. } => return None,
         })
     }
 }
@@ -391,7 +398,7 @@ pub struct Providers {
     /// To be told, oldest first.
     pub failures: Vec<Failure>,
     /// The radios switched and on their way, by `Radio`.
-    pub turning: [Option<Turn>; 2],
+    pub turning: [Option<Turn>; 3],
     pub media: Media,
     /// The player picked in the media tab, and when.
     chosen: Option<(String, Instant)>,
@@ -429,7 +436,7 @@ impl Default for Providers {
             sound: Default::default(),
             busy: Vec::new(),
             failures: Vec::new(),
-            turning: [None; 2],
+            turning: [None; 3],
             media: Media::default(),
             chosen: None,
             monitor: None,
@@ -484,6 +491,7 @@ impl Providers {
             Radio::Wifi => SystemCommand::Wifi(on),
             // Turned on from its detail, it looks for devices as the detail does.
             Radio::Bluetooth => SystemCommand::Bluetooth { on, scan: on && self.watching(Consumer::BluetoothDetail) > 0 },
+            Radio::Hotspot => SystemCommand::Hotspot(on),
         };
         if !self.send(command) {
             return false;
@@ -495,6 +503,7 @@ impl Providers {
                 self.bluetooth.on = Some(on);
                 self.bluetooth.connected &= on;
             }
+            Radio::Hotspot => self.network.hotspot = Some(on),
         }
         true
     }
@@ -595,6 +604,9 @@ impl Providers {
                 if let Some(t) = self.turning(Radio::Wifi).filter(|t| t.phase == Phase::Turning) {
                     n.wifi = Some(t.on);
                 }
+                if let Some(t) = self.turning(Radio::Hotspot).filter(|_| n.hotspot.is_some()) {
+                    n.hotspot = Some(t.on);
+                }
                 put(&mut self.network, n)
             }
             Update::Bluetooth(mut b) => {
@@ -632,6 +644,7 @@ impl Providers {
                 self.failures.push(failure);
                 true
             }
+            Update::HotspotMade { .. } => false,
             Update::Turn(radio, step) => {
                 let slot = &mut self.turning[radio as usize];
                 match step {
@@ -645,6 +658,7 @@ impl Providers {
                             match radio {
                                 Radio::Wifi => self.network.wifi = Some(!t.on),
                                 Radio::Bluetooth => self.bluetooth.on = Some(!t.on),
+                                Radio::Hotspot => self.network.hotspot = Some(!t.on),
                             }
                         }
                         true
@@ -741,6 +755,10 @@ impl Subline {
         // Read for the strip alone, a sample shows only as its readings: the same ones draw nothing.
         let strip_only = domain == Some(Domain::Monitor) && self.providers.watching(Consumer::Monitor) == 0;
         let before = strip_only.then(|| self.strip_readings());
+        if let Update::HotspotMade { ssid, password } = &update {
+            use subline_i18n::tr;
+            self.notes_post(&tr!("control-hotspot"), &tr!("control-hotspot-made", ssid = ssid.as_str()), &tr!("control-hotspot-password", password = password.as_str()), None);
+        }
         let changed = self.providers.apply(update);
         if changed && domain.is_none_or(|d| self.providers.interest.watched(d)) && before.is_none_or(|b| b != self.strip_readings()) {
             self.request_redraw();
@@ -769,9 +787,11 @@ impl Subline {
                     let app = match radio {
                         Radio::Wifi => tr!("control-wifi"),
                         Radio::Bluetooth => tr!("control-bluetooth"),
+                        Radio::Hotspot => tr!("control-hotspot"),
                     };
                     let summary = if on { tr!("control-turn-on-failed") } else { tr!("control-turn-off-failed") };
-                    self.notes_warn(&app, &summary, "");
+                    let body = if radio == Radio::Hotspot && on { tr!("control-hotspot-failed-about") } else { String::new() };
+                    self.notes_warn(&app, &summary, &body);
                 }
                 Failure::Command(what) => {
                     let (app, summary) = match what {

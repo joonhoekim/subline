@@ -19,6 +19,7 @@ pub enum Tile {
     KeepAwake,
     ColorPicker,
     Torch,
+    Hotspot,
 }
 
 use subline_config::Value;
@@ -57,7 +58,7 @@ pub(super) struct TileRow {
     pub there: fn(&mut Subline) -> bool,
 }
 
-pub(super) const COUNT: usize = 18;
+pub(super) const COUNT: usize = 19;
 
 /// The tiles, two to a row in this order unless `control_center.tiles` says otherwise.
 pub(super) static TILES: [TileRow; COUNT] = [
@@ -339,6 +340,33 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Shell(|s| s.providers.set_torch(!s.providers.torch_on)),
         closes: false,
         radio: None,
+        detail: None,
+        there: |_| true,
+    },
+    TileRow {
+        tile: Tile::Hotspot,
+        id: "hotspot",
+        name: || tr!("control-hotspot"),
+        state: |s| {
+            let network = &s.providers.network;
+            let on = network.hotspot;
+            let line = match (s.providers.turning(Radio::Hotspot), on, &network.hotspot_ssid) {
+                (Some(turn), _, _) => turning_line(turn),
+                (None, Some(true), Some(ssid)) => ssid.clone(),
+                // TODO(미결): how to warn that Wi-Fi drops; for now the line under the name.
+                (None, Some(false), _) => tr!("control-hotspot-drops-wifi"),
+                _ => word(on),
+            };
+            (on, line)
+        },
+        tap: Tap::Page(|kit| {
+            if let Some(on) = kit.providers.network.hotspot {
+                kit.providers.turn(Radio::Hotspot, !on);
+            }
+        }),
+        closes: false,
+        radio: Some(Radio::Hotspot),
+        // TODO(미결): a long press's detail (the name, the password shown, a QR code).
         detail: None,
         there: |_| true,
     },

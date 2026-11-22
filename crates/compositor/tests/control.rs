@@ -437,3 +437,40 @@ fn the_torch_lights_where_there_is_one() {
     wait_for("lit", || (tile(&c, "torch").map(|t| t.0) == Some(Some(true))).then_some(()));
     let _ = std::fs::remove_dir_all(&machine);
 }
+
+#[test]
+fn the_hotspot_is_dim_without_a_device_that_can_be_one() {
+    let (c, _system) = with_system("no-hotspot", "952x1520", &[]);
+    open(&c);
+    wait_for("NetworkManager read", || (tile(&c, "wifi")? == (Some(true), "Home".into())).then_some(()));
+    assert_eq!(tile(&c, "hotspot"), Some((None, "없음".into())), "shown, dim");
+}
+
+#[test]
+fn the_hotspot_is_made_once_then_started_and_stopped() {
+    let dir = std::env::temp_dir().join(format!("subline-cc-hotspot-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let system = System::start_with(&dir, services::Hotspot { ap: true, ..Default::default() });
+    let tools = system.tools();
+    let envs: Vec<(&str, &Path)> = tools.iter().map(|(k, v)| (*k, v.as_path())).collect();
+    let c = Compositor::new("952x1520").args(&["--system-services"]).envs(&envs).start();
+    open(&c);
+    wait_for("NetworkManager read", || (tile(&c, "hotspot")? == (Some(false), "켜면 Wi-Fi 연결이 끊겨요".into())).then_some(()));
+
+    c.cc_tap("tile:hotspot");
+    wait_for("made", || system.called("AddAndActivateConnection ap subline-hotspot wpa-psk shared").then_some(()));
+    wait_for("up, by its name", || (tile(&c, "hotspot")? == (Some(true), "tablet".into())).then_some(()));
+    let told = wait_for("its password told", || c.state().notification_list.into_iter().find(|n| n.summary.starts_with("핫스팟을 만들었어요")));
+    assert_eq!(told.body.strip_prefix("비밀번호: ").map(|p| p.chars().count()), Some(12), "{told:?}");
+    c.wait_still();
+
+    c.cc_tap("tile:hotspot");
+    wait_for("stopped", || system.called("DeactivateConnection /org/freedesktop/NetworkManager/ActiveConnection/2").then_some(()));
+    wait_for("down", || (tile(&c, "hotspot")?.0 == Some(false)).then_some(()));
+    c.wait_still();
+
+    c.cc_tap("tile:hotspot");
+    wait_for("its saved connection again", || system.called("ActivateConnection /org/freedesktop/NetworkManager/Settings/2 /").then_some(()));
+    wait_for("up again", || (tile(&c, "hotspot")?.0 == Some(true)).then_some(()));
+    assert_eq!(system.calls().iter().filter(|c| c.starts_with("AddAndActivateConnection")).count(), 1, "made once: {:?}", system.calls());
+}
