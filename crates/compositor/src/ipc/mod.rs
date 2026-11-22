@@ -15,7 +15,7 @@ use smithay::{
     desktop::Window,
     reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
 };
-use subline_ipc::{Action, Event, PerfCommand, Reply, Request, Response, SCHEMA_VERSION};
+use subline_ipc::{Action, Event, PerfCommand, PresetCommand, Reply, Request, Response, SCHEMA_VERSION};
 
 use crate::state::{State, Subline, window_id};
 

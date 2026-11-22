@@ -3,6 +3,7 @@
 //! and no backend.
 
 pub mod bsp;
+pub mod preset;
 pub mod session;
 
 use subline_grid::Grid;

@@ -36,7 +36,7 @@ fn write(session: &mut Session) {
     }
 }
 
-fn command_for(app_id: &str) -> Option<String> {
+pub fn command_for(app_id: &str) -> Option<String> {
     let lower = app_id.to_lowercase();
     let apps = desktop::applications();
     let exec = |e: &desktop::Entry| e.get("Exec").map(crate::home::strip_field_codes);
@@ -77,16 +77,26 @@ impl Subline {
         }
         if self.session.awaiting() > 0 {
             tracing::info!(windows = self.session.awaiting(), "restore");
-            let until = Instant::now() + RESTORE_WAIT;
-            self.session.until = Some(until);
-            let _ = self.loop_handle.insert_source(Timer::from_deadline(until), |_, _, state| {
+        }
+        self.session_await();
+        self.verify_invariants();
+    }
+
+    /// The windows awaited (the last session's, a preset's) are given up on a while from now.
+    pub fn session_await(&mut self) {
+        if self.session.awaiting() == 0 {
+            return;
+        }
+        let until = Instant::now() + RESTORE_WAIT;
+        self.session.until = Some(until);
+        let _ = self.loop_handle.insert_source(Timer::from_deadline(until), move |_, _, state| {
+            if state.session.until == Some(until) {
                 state.session.give_up();
                 state.grids_prune();
                 state.relayout();
-                TimeoutAction::Drop
-            });
-        }
-        self.verify_invariants();
+            }
+            TimeoutAction::Drop
+        });
     }
 
     /// Whether windows are still awaited back in grid `grid`.
@@ -111,7 +121,8 @@ impl Subline {
 
     /// At its first commit, before it is first sized.
     pub fn session_window_ready(&mut self, window: &Window) {
-        if !self.session.enabled {
+        // Without the session a preset's windows are still awaited.
+        if !self.session.enabled && self.session.awaiting() == 0 {
             return;
         }
         if window.toplevel().is_some_and(|t| t.parent().is_some()) {

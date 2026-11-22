@@ -1,0 +1,66 @@
+//! Grid presets: a grid's arrangement saved by name and its apps brought back into their cells.
+
+mod common;
+
+use std::{fs, sync::atomic::Ordering};
+
+use common::{Compositor, client::TestWindow, wait_for};
+use subline_ipc::{PresetCommand, Request, Response};
+
+/// The cell each app is in, by the grid at hand's cells.
+fn cells(c: &Compositor) -> Vec<(String, usize)> {
+    let mut found: Vec<(String, usize)> = c
+        .state()
+        .workspaces
+        .iter()
+        .enumerate()
+        .flat_map(|(i, w)| w.columns.iter().map(move |col| (col.window.app_id.clone().unwrap_or_default(), i)))
+        .collect();
+    found.sort();
+    found
+}
+
+fn preset(c: &Compositor, command: PresetCommand) -> Vec<String> {
+    match c.send(Request::Preset(command)) {
+        Response::Presets(names) => names,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn open(c: &Compositor, app: &str) -> TestWindow {
+    let w = TestWindow::open(&c.wayland, app, 0xff303030);
+    wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    w
+}
+
+#[test]
+fn a_saved_grid_comes_back_in_its_cells() {
+    let dir = std::env::temp_dir().join(format!("subline-preset-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("applications")).unwrap();
+    for app in ["a", "b"] {
+        fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
+    }
+    let c = Compositor::new("1520x952").envs(&[("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
+    let a = open(&c, "test.a");
+    c.send(Request::Workspace(6));
+    let b = open(&c, "test.b");
+    let before = cells(&c);
+    assert_eq!(before.len(), 2);
+
+    assert_eq!(preset(&c, PresetCommand::Save { name: Some("work".into()), grid: None }), ["work"]);
+    let text = fs::read_to_string(dir.join("subline/presets/work.toml")).unwrap();
+    assert!(text.contains("app_id = \"test.a\"") && text.contains("cwd = "), "{text}");
+    assert_eq!(preset(&c, PresetCommand::List), ["work"]);
+
+    drop((a, b));
+    wait_for("the windows gone", || cells(&c).is_empty().then_some(()));
+    assert_eq!(preset(&c, PresetCommand::Load { name: "work".into(), grid: None }), ["1"], "into the grid at hand, which is empty");
+    let (_a, _b) = (open(&c, "test.b"), open(&c, "test.a"));
+    wait_for("back in their cells", || (cells(&c) == before).then_some(()));
+
+    assert_eq!(preset(&c, PresetCommand::Load { name: "work".into(), grid: None }), ["2"], "the grid at hand has windows: a new grid");
+    preset(&c, PresetCommand::Remove { name: "work".into() });
+    assert!(preset(&c, PresetCommand::List).is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -62,6 +62,7 @@ mod record;
 mod render;
 mod restart;
 mod power;
+mod preset;
 mod protocols;
 mod providers;
 mod rotation;

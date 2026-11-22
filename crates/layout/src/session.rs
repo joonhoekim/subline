@@ -12,7 +12,11 @@ use std::{
 use serde::{Deserialize, Serialize};
 use subline_grid::Grid;
 
-use crate::{Layout, bsp::Shape};
+use crate::{
+    Layout,
+    bsp::Shape,
+    preset::{Preset, in_dir},
+};
 
 /// The grids by number as the platform keeps them: each with its layout and the EDID of the
 /// display it belongs to, and the grids remembered for displays not plugged in.
@@ -194,6 +198,35 @@ impl<W: PartialEq + Clone> Session<W> {
                         commands.push(command);
                     }
                 }
+            }
+        }
+        commands
+    }
+
+    /// Preset `preset` into grid `grid`, which shows already: its windows are awaited there as a
+    /// session's are, each started by its own command in its own directory, else as
+    /// `command_for` knows its app. The commands to run now.
+    pub fn start_preset(&mut self, preset: &Preset, grid: usize, grids: &impl Grids<W>, command_for: impl Fn(&str) -> Option<String>) -> Vec<String> {
+        let (rows, columns) = grids.get(grid).grid();
+        let was = Grid::new(preset.size[0], preset.size[1]);
+        let same = [rows, columns] == preset.size;
+        let mut commands = Vec::new();
+        for cell in &preset.cells {
+            let at = Grid::new(rows, columns).cell_from(cell.at, Some(was));
+            for (c, window) in cell.windows.iter().enumerate() {
+                let Some(command) = window.command.clone().or_else(|| command_for(&window.app_id)) else { continue };
+                let run = in_dir(&command, window.cwd.as_deref());
+                let slot = Slot { grid, cell: cell.at, tile: c, at, app_id: window.app_id.clone(), program: program(&command).to_owned(), title: window.title.clone(), active: c == cell.active, focused: false, taken: None };
+                let started = self.slots.iter().any(|s| s.program == slot.program);
+                self.slots.push(slot);
+                if started {
+                    self.later.push((window.app_id.clone(), run));
+                } else {
+                    commands.push(run);
+                }
+            }
+            if let Some(shape) = cell.tiles.clone().filter(|_| same) {
+                self.shapes.insert((grid, cell.at), (shape, cell.active, cell.windows.len()));
             }
         }
         commands

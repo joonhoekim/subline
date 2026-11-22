@@ -70,6 +70,9 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::ClipboardList { .. } => Kind::Question,
         Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. }) => Kind::Question,
         Request::PadLog(_) => Kind::Question,
+        Request::Preset(PresetCommand::List) => Kind::Question,
+        Request::Preset(PresetCommand::Load { .. }) => Kind::Shell,
+        Request::Preset(_) => Kind::Other,
         Request::Pen { .. } => Kind::Pen,
         Request::Action(Action::Lock | Action::Suspend) => Kind::Other,
         Request::Action(_) | Request::Workspace { .. } | Request::Grid { .. } | Request::SendToGrid { .. } => Kind::Shell,
@@ -295,6 +298,7 @@ impl Subline {
             }
             Request::Perf(command) => self.perf_request(command).map(Response::Perf),
             Request::PadLog(command) => self.pad_log_request(command).map(Response::PadLog),
+            Request::Preset(command) => self.preset_request(command).map(Response::Presets),
             Request::Restart => {
                 self.restart();
                 Ok(Response::Handled)

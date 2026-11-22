@@ -1,9 +1,10 @@
-use subline_ipc::{PadLogCommand, PadLogStatus, PerfCommand, PerfStatus, Request, Response, ShotTarget, Socket};
+use subline_ipc::{PadLogCommand, PadLogStatus, PerfCommand, PerfStatus, PresetCommand, Request, Response, ShotTarget, Socket};
 
 const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot [--shown] <file.png> [display]|replay <trace.jsonl>|action <name>|workspace <n>|grid <n>|send-to-grid <n>
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
        subline msg pad-log on|off|status|dump [file.jsonl]   (the scrolls going on at the touchpad's edge)
+       subline msg preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>   (grid arrangements kept by name)
        subline msg inputs|home-apps|home-menu|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|rotation-lock on|off|toggle|switch lid|tablet-mode on|off|light <lux>|input-pad on|off
        subline msg restart [binary]   (waits until the restarted compositor answers; into another binary if given)
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
@@ -18,6 +19,21 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg shot display [name]|all|window [id]|region <display> X,Y,W,H [file.png]   (to the pictures folder without a file)";
 
 /// The usage, and the actions as the settings table names them.
+fn preset_command(rest: &[String]) -> Option<PresetCommand> {
+    let (grid, rest): (Option<usize>, Vec<&String>) = match rest.iter().position(|a| a == "--grid") {
+        Some(i) => (Some(rest.get(i + 1)?.parse().ok()?), rest.iter().enumerate().filter(|(j, _)| *j != i && *j != i + 1).map(|(_, a)| a).collect()),
+        None => (None, rest.iter().collect()),
+    };
+    Some(match rest[..] {
+        [c] if c == "save" => PresetCommand::Save { name: None, grid },
+        [c, name] if c == "save" => PresetCommand::Save { name: Some(name.clone()), grid },
+        [c, name] if c == "load" => PresetCommand::Load { name: name.clone(), grid },
+        [c] if c == "list" && grid.is_none() => PresetCommand::List,
+        [c, name] if c == "rm" && grid.is_none() => PresetCommand::Remove { name: name.clone() },
+        _ => return None,
+    })
+}
+
 fn usage() -> String {
     let names: Vec<&str> = subline_config::ACTIONS.iter().map(|a| a.name).collect();
     let lines: Vec<String> = names.chunks(8).map(|c| c.join(" ")).collect();
@@ -97,6 +113,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             [c, path] if c == "dump" => PadLogCommand::Dump { path: std::path::absolute(path)? },
             _ => return Err(usage().into()),
         }),
+        [cmd, rest @ ..] if cmd == "preset" => Request::Preset(preset_command(rest).ok_or_else(usage)?),
         _ => return Err(usage().into()),
     };
     let mut socket = Socket::connect()?;
@@ -112,6 +129,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             Request::Perf(PerfCommand::Dump { path }) => println!("{} frames written to {}", status.kept, path.display()),
             _ => println!("perf {}, overlay {}, {} frames", if status.on { "on" } else { "off" }, if status.overlay { "on" } else { "off" }, status.frames),
         },
+        Response::Presets(names) => {
+            for name in names {
+                println!("{name}");
+            }
+        }
         Response::PadLog(status) => match &request {
             Request::PadLog(PadLogCommand::Dump { path }) => println!("{} events written to {}", status.kept, path.display()),
             _ => print_pad_log(&status),

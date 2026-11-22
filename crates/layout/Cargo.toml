@@ -10,3 +10,4 @@ subline-geom = { path = "../geom" }
 subline-grid = { path = "../grid" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+toml = "1.1.7"

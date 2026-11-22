@@ -44,6 +44,8 @@ pub enum Request {
     EventStream,
     Perf(PerfCommand),
     PadLog(PadLogCommand),
+    /// Grid arrangements kept by name, in `$XDG_CONFIG_HOME/subline/presets`.
+    Preset(PresetCommand),
     Outputs,
     /// Headless only: a display plugged in, `size` in pixels, to the right of the others.
     OutputAdd {
@@ -442,6 +444,28 @@ pub enum PadLogCommand {
     Dump { path: PathBuf },
 }
 
+/// Grids are counted from 1; none is the grid at hand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PresetCommand {
+    /// The grid's arrangement under `name`, or a name made from its apps; answered with the name.
+    Save {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        grid: Option<usize>,
+    },
+    /// Its apps started again in their places: in `grid`, else the grid at hand if it is empty,
+    /// else a new grid; answered with the grid's number.
+    Load {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        grid: Option<usize>,
+    },
+    List,
+    Remove { name: String },
+}
+
 pub type Reply = Result<Response, String>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -459,6 +483,8 @@ pub enum Response {
     Handled,
     Perf(PerfStatus),
     PadLog(PadLogStatus),
+    /// Preset names, or the one saved; the grid a preset went to.
+    Presets(Vec<String>),
     Outputs(Outputs),
     Inputs(Vec<InputDevice>),
     HomeApps(Vec<HomeApp>),
