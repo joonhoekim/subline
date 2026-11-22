@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use subline_i18n::tr;
 
 /// How long a step done shows it before the next.
-pub const PASSED: Duration = Duration::from_millis(800);
+pub(crate) const PASSED: Duration = Duration::from_millis(800);
 /// How long a step is shown before it can be done: one already done when it comes is read
 /// first, not flashed past.
 pub const SHOWN: Duration = Duration::from_millis(900);
@@ -620,8 +620,8 @@ pub enum Dir {
     Right,
 }
 
-pub const CAP: i32 = 44;
-pub const CAP_GAP: i32 = 5;
+pub(crate) const CAP: i32 = 44;
+pub(crate) const CAP_GAP: i32 = 5;
 /// Mod and Shift, wider, in the column before the arrows.
 const WIDE: i32 = 72;
 

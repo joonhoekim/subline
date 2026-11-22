@@ -78,7 +78,7 @@ fn unescape(text: &str) -> String {
 }
 
 /// The layouts of an xkeyboard-config rules file.
-pub fn from_rules(xml: &str) -> Vec<Layout> {
+pub(crate) fn from_rules(xml: &str) -> Vec<Layout> {
     let Some(list) = inner(xml, "layoutList") else { return Vec::new() };
     let mut out = Vec::new();
     for layout in blocks(list, "layout") {
@@ -97,7 +97,7 @@ pub fn from_rules(xml: &str) -> Vec<Layout> {
 
 /// The layouts of `xkbcli list`'s YAML: `- layout: 'us'` then its `variant:` and
 /// `description:` lines.
-pub fn from_xkbcli(text: &str) -> Vec<Layout> {
+pub(crate) fn from_xkbcli(text: &str) -> Vec<Layout> {
     let value = |line: &str, key: &str| -> Option<String> {
         let rest = line.trim_start_matches(['-', ' ']).strip_prefix(key)?.strip_prefix(':')?.trim();
         Some(rest.trim_matches(['\'', '"']).replace("''", "'"))

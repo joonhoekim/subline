@@ -93,7 +93,7 @@ impl<W> Node<W> {
 
     /// Leaf `index` shares its place with `window`, put first if `before`, the split flipped if
     /// `flip`; returns the new leaf's index.
-    pub fn split_with(self, index: usize, window: W, before: bool, flip: bool) -> (Self, usize) {
+    pub(crate) fn split_with(self, index: usize, window: W, before: bool, flip: bool) -> (Self, usize) {
         let mut at = Some(index);
         let mut window = Some(window);
         let node = self.split_at(&mut at, &mut window, before, flip);
@@ -124,7 +124,7 @@ impl<W> Node<W> {
         }
     }
 
-    pub fn leaf_mut(&mut self, index: usize) -> Option<&mut W> {
+    pub(crate) fn leaf_mut(&mut self, index: usize) -> Option<&mut W> {
         let mut leaves = Vec::new();
         self.leaves_mut(&mut leaves);
         leaves.into_iter().nth(index)
@@ -183,7 +183,7 @@ impl<W> Node<W> {
     }
 
     /// Gives split `index`'s first part `ratio`, kept within MIN_SHARE of either end.
-    pub fn set_ratio(&mut self, index: usize, ratio: f64) -> bool {
+    pub(crate) fn set_ratio(&mut self, index: usize, ratio: f64) -> bool {
         match self.split_node(index) {
             Some(Self::Split { ratio: r, .. }) => {
                 let ratio = ratio.clamp(MIN_SHARE, 1.0 - MIN_SHARE);
@@ -294,7 +294,7 @@ impl<W> Node<W> {
     }
 
     /// Gives leaf `index` `share` of its split, kept within MIN_SHARE of either end.
-    pub fn set_share(&mut self, index: usize, share: f64) -> bool {
+    pub(crate) fn set_share(&mut self, index: usize, share: f64) -> bool {
         let share = share.clamp(MIN_SHARE, 1.0 - MIN_SHARE);
         let mut at = index;
         self.set_share_at(&mut at, share)
@@ -364,7 +364,7 @@ impl<W> Node<W> {
 
     /// `shape` filled with `windows` in order; a leaf whose window is missing gives its place
     /// to its sibling.
-    pub fn from_shape(shape: &Shape, windows: &mut impl Iterator<Item = Option<W>>) -> Option<Self> {
+    pub(crate) fn from_shape(shape: &Shape, windows: &mut impl Iterator<Item = Option<W>>) -> Option<Self> {
         match shape {
             Shape::Leaf => windows.next().flatten().map(Self::Leaf),
             Shape::Split { ratio, flip, first, second } => {

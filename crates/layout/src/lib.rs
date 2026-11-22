@@ -242,14 +242,6 @@ impl<W: PartialEq + Clone> Layout<W> {
         cell.tile_rects(self.cell_area())
     }
 
-    /// The place within the current cell a new window would get.
-    pub fn incoming_tile(&self) -> Rect {
-        let ws = &self.cells[self.active];
-        let Some(tiles) = &ws.tiles else { return self.cell_area() };
-        let (split, index) = tiles.clone().split(ws.active, ws.windows[ws.active].clone());
-        split.rects(self.cell_area()).get(index).copied().unwrap_or(self.cell_area())
-    }
-
     /// `window` moved into cell `cell` (past the last, the last) as a new window there would go.
     pub fn place(&mut self, window: &W, cell: usize) {
         self.remove_window(window);
@@ -260,7 +252,7 @@ impl<W: PartialEq + Clone> Layout<W> {
     /// Cell `index`'s tiles laid out again as `shape`, filled with `windows` in order; those not
     /// in the cell give their place up, and any other window there is added after. The focus
     /// goes to the `active`-th, or the nearest before it that is there.
-    pub fn restore_cell(&mut self, index: usize, shape: &Shape, windows: &[Option<W>], active: usize) {
+    pub(crate) fn restore_cell(&mut self, index: usize, shape: &Shape, windows: &[Option<W>], active: usize) {
         let Some(ws) = self.cells.get_mut(index) else { return };
         let present: Vec<Option<W>> = windows.iter().map(|w| w.clone().filter(|w| ws.windows.contains(w))).collect();
         let others: Vec<W> = ws.windows.iter().filter(|w| !present.contains(&Some((*w).clone()))).cloned().collect();
@@ -292,7 +284,7 @@ impl<W: PartialEq + Clone> Layout<W> {
     }
 
     /// `a` and `b` trade places, each taking the other's cell and tile.
-    pub fn swap_windows(&mut self, a: &W, b: &W) -> bool {
+    pub(crate) fn swap_windows(&mut self, a: &W, b: &W) -> bool {
         let Some(at_a) = self.locate(a) else { return false };
         let Some(at_b) = self.locate(b) else { return false };
         self.set_window_at(at_a, b.clone());

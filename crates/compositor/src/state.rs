@@ -164,6 +164,8 @@ pub struct Subline {
     pub touchscreens: Vec<(smithay::reexports::input::Device, bool)>,
     /// A keyboard with letter keys is connected (not the tablet's own buttons).
     pub keyboard_plugged: bool,
+    /// `--scale`: the built-in panel's scale over `display.scale` and its density.
+    pub scale_given: Option<f64>,
     /// One is plugged in and can be typed on: not folded away in tablet mode.
     pub keyboard_attached: bool,
     pub switches: crate::input::Switches,
@@ -290,6 +292,7 @@ impl Subline {
             input_devices: Vec::new(),
             touchscreens: Vec::new(),
             keyboard_plugged: false,
+            scale_given: None,
             keyboard_attached: false,
             switches: Default::default(),
             touchpad: Default::default(),

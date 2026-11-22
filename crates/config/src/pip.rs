@@ -96,17 +96,9 @@ pub fn read(value: &toml::Value, warnings: &mut Vec<String>) -> Vec<Rule> {
 
 /// `text` with `[pip] rules` set to `rules`, or taken out (and the section once empty) for none.
 pub fn edit(text: &str, rules: &[Rule]) -> Result<String, String> {
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    if !doc.contains_key("version") {
-        doc["version"] = toml_edit::value(crate::VERSION);
-    }
+    let mut doc = crate::document(text)?;
     if rules.is_empty() {
-        if let Some(table) = doc.get_mut("pip").and_then(|t| t.as_table_like_mut()) {
-            table.remove("rules");
-            if table.is_empty() {
-                doc.remove("pip");
-            }
-        }
+        crate::remove_in(&mut doc, "pip", &["rules"]);
         return Ok(doc.to_string());
     }
     let mut array = toml_edit::Array::new();

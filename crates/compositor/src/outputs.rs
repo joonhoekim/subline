@@ -1,7 +1,7 @@
 //! How each display is set up (on or off, mode, scale, rotation, place) and the arrangements
 //! remembered for each set of monitors in `displays.toml`. A set seen before gets its
 //! arrangement as soon as it is plugged in; a monitor new to the set goes right of the others.
-//! The built-in panel's scale is `display.scale`, or from its density when that is not set, and
+//! The built-in panel's scale is `--scale`, else `display.scale`, else from its density, and
 //! its rotation the sensor's.
 
 use std::path::PathBuf;

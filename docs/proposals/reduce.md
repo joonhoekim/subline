@@ -6,31 +6,26 @@
 
 B1~B3은 2026-11-18 사람이 정하고 했다: TTS 크레이트(`crates/voice`)는 `subline-voice` 레포로 옮겼고, 중첩 winit 백엔드와 딸린 도구(`tools/drm.sh`, `tools/polkit`, `tools/gnome-no-touch-swipe`, `tools/tab.sh`)는 지웠다. B4도 같은 날 했다: 옛 형식(은퇴한 설정 키와 옮겨 적기, `display.shader`, 키보드 모양 버전 1, 격자 전의 세션 파일)은 읽지 않는다. B9도 같은 날 했다: Wi-Fi와 블루투스의 읽기·연결·페어링은 `subline-services`의 `nm`·`bluez`(막는 호출) 하나를 컴포지터와 설정 앱이 같이 쓴다. B7에서는 빈 칸 그림의 `pattern`·`cover`를 없애고(`hole`·`translucent`·`frosted`가 남는다) 사용자 파일을 읽는 틀 다섯을 `settings::picked` 하나로 했다.
 
-린트 수준의 죽은 코드는 거의 없다(`allow(dead_code)` 3곳, TODO 0개, 안 쓰는 의존성 없음, knob 251개 모두 읽히고 설정 앱에 나온다). 줄일 것은 같은 것을 두 번 쓴 곳(A)과 주인이 정할 선택지(B)다. 한 것은 여기서 지운다.
+린트 수준의 죽은 코드는 거의 없다(`allow(dead_code)` 3곳, TODO 0개, 안 쓰는 의존성 없음, knob 251개 모두 읽히고 설정 앱에 나온다). 줄일 것은 같은 것을 두 번 쓴 곳(A)과 주인이 정할 선택지(B)다. 한 것은 여기서 지운다. A1(고르기 knob의 `choice()`), A5(설정 파일 고치기의 `document`·`set_value`·`remove_in`), A10(안 쓰는 공개 함수 넷, 크레이트 안 `pub(crate)` 63개, `Spring`은 `subline-motion`으로)과, pip·portal 시험의 스크린샷(이제 `SUBLINE_CHECK_SHOTS`일 때만), `--drm --scale`(이제 `display.scale`보다 먼저)은 했다.
 
 ## A. 동작이 바뀌지 않는 정리
 
 | # | 무엇 | 추정 | 비고 |
 | --- | --- | --- | --- |
-| A1 | 고르기 knob 51개가 9줄씩 적혀 있다. `number`·`flag`처럼 한 줄짜리 `choice()`를 더하면 `config/src/knobs.rs`가 774 → 약 370줄 | 약 400줄 | |
 | A2 | 렌더러 제약 `R::TextureId: Clone + Send + 'static`이 111번 반복된다. `Bake` 트레이트(`bake.rs`)에 실으면 `R: Bake` 하나다 | 약 300줄 | 컴파일은 해 봐야 안다 |
 | A3 | control center와 트레이의 "안으로 들어가는 페이지"가 같은 코드 두 벌이다(`control_center/touch.rs`·`model.rs`와 `panel/tray/touch.rs`·`mod.rs`: 같은 `Way`, 같은 `BACK_PAST`). 패널 안 목록 스크롤 4벌, 옆으로 한 칸 넘기기 4벌(탭, 달, 트레이 깊이, control center 깊이)도 같은 모양 | 약 250~300줄 | 클립보드만 `Scroller`를 쓰지 않아 고무줄과 던지기가 없다. 합치면 생긴다 |
 | A4 | 시험 도우미 중복: `perf()` 5벌, `near()` 6벌, `open()` 9벌 등 39개 이름이 두 파일 이상에 있다. 사람이 볼 스크린샷을 켜는 변수도 `SUBLINE_CHECK_SHOTS` 말고 일곱 가지다 | 150~250줄 | |
-| A5 | `config.toml` 고치기(`config/src/edit.rs`와 `pip.rs`·`commands.rs`·`shaders.rs`)의 "문서 읽고 version 넣기"가 10번, "값 넣기"가 6번, "키 지우고 빈 섹션 지우기"가 8번 인라인 | 100~120줄 | 공개 함수는 그대로 |
 | A6 | 동작 목록 43개가 `subline-ipc`와 `subline-config`의 `actions.rs`에 따로, `Bound`도 `config/src/bind.rs`와 `compositor/src/action.rs`에 두 벌. 맞추는 시험으로만 묶여 있다 | 약 60줄 | |
 | A7 | 설정 앱이 `.desktop` 읽기를 다시 구현한다(`settings/src/installed.rs`, `autostart/entries.rs`). "app_id → 앱" 규칙이 4곳 | 약 85줄 | |
 | A8 | `providers/light.rs`와 `accel.rs`가 속성 이름만 다른 같은 파일이다. logind는 신호마다 스레드 하나(`bluez.rs`·트레이는 스레드 하나로 듣는다) | 약 70줄, 스레드 5개 | 기기 전용 길이라 headless 시험이 덮지 않는다 |
 | A9 | 표면 표의 틱 순서(표가 `match`를 먹인다, 40줄), 일꾼 스레드 틀 4벌(`wallpaper`·`screenshot`·`greetd`·`icons`, 30줄), 색 문자열 읽기 5벌(35줄), 배터리 경고 10초 타이머(`providers_update`가 이미 바뀔 때마다 돈다), `Sharp`와 `Shaded`가 같은 포장 요소(70줄), 한 손가락 주인의 뼈대(picker·capture mode·tour, 60줄), 손가락이 `Reveal`을 당기기 3벌(40줄) | 약 300줄 | |
-| A10 | 아무도 안 부르는 공개 함수 4개(`Dir::from_delta`, `Layout::incoming_tile`, `EdgeDrag::distance_mm`, `Memory::swap_used`). 크레이트 안에서만 쓰는 `pub` 약 50개를 `pub(crate)`로 좁히면 컴파일러의 죽은 코드 검사가 닿는다. `Spring`은 `subline-gesture`에 있지만 `subline-motion`만 쓴다 | — | |
 | A11 | 문서: 크레이트 목록이 5곳에 있고 3곳이 어긋난다(`README.md`, `docs/testing.md`, `architecture.md`의 그림). `owner-review.md`의 닫힌 항목. 끝난 제안 문서는 설계 문서로 옮기고 지웠다 | — | |
 
 함께 나온 사실:
 
-- `tests/pip.rs:47`과 `tests/portal.rs:240`이 돌 때마다 진짜 `~/subline-checks/{pip,portal}`에 PNG를 쓴다.
 - `caps.dmabuf`는 손으로 적은 값이라 사실과 어긋난다: 렌더 노드 없는 카드의 udev는 전역을 만들지 못해도 true다. winit이 없어진 뒤 `turn`·`shader`·`dmabuf`는 늘 같은 값이고 `libinput`·`haptics`는 `drm`과 같다.
 - 들어오는 길에 따라 다른 동작(의도인지 볼 것): 스트립의 홈을 손가락으로 누를 때(`shell.rs:309`, 빈 덮개면 `empty_raise`)와 마우스로 누를 때(`strip.rs:622`, `Action::Home`). IPC의 스크린샷은 `capture.shader`를 따르지 않고 셸의 스크린샷은 따른다.
 - 입력 사건의 "지금"이 세 가지 시계다: `start_time.elapsed()` 15곳, `frames.clock.now()`(`input/edge_continue.rs`), `InputTime::now()`.
-- `--drm --scale`은 `settings_apply`가 덮어써 효과가 없어 보인다(읽어서 낸 판단, 돌려 보지 않았다).
 - 회전을 세 곳(`rotation.current`, 출력의 변환, `head.transform`)이 갖고 손으로 맞춘다. `rotation::QUARTERS`는 `Rotation::ALL`의 다른 이름이다.
 - `Domain::Audio`(`wpctl` 두 번)는 `Domain::Sound`(`pw-dump`)가 읽는 것의 부분이다.
 - 세 손가락 "눌린 것이 나타날 때"를 시간으로 기다리는 시험: `osk_shader.rs:69`, `moves.rs:214,220`, `tiles.rs:144`.

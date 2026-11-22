@@ -43,13 +43,6 @@ fn tiled(c: &Compositor) -> Vec<String> {
     c.state().workspaces.iter().flat_map(|w| &w.columns).filter_map(|c| c.window.app_id.clone()).collect()
 }
 
-fn shot(c: &Compositor, name: &str) {
-    let dir = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join("subline-checks/pip");
-    if std::fs::create_dir_all(&dir).is_ok() {
-        c.send(Request::Screenshot { path: dir.join(name), output: None, shown: false });
-    }
-}
-
 /// Touch time going on across replays, as fingers' own clock does.
 struct Clock(Cell<u64>);
 
@@ -95,7 +88,7 @@ fn the_browsers_windows_float_by_the_built_in_rules() {
     let shot_ = c.screenshot();
     assert_eq!(shot_.pixel(middle(s.rect).to_usize()), BLUE.1);
     assert_eq!(shot_.pixel(middle(s2.rect).to_usize()), GREEN.1);
-    shot(&c, "rules.png");
+    c.keep("pip-rules");
     drop(a);
 }
 
@@ -146,7 +139,7 @@ fn a_move_request_follows_the_finger_and_springs_to_a_corner() {
     let held = c.state().pip[0].clone();
     let want = [s.rect[0] + (to.0 - from.0) as i32, s.rect[1] + (to.1 - from.1) as i32];
     assert!((held.rect[0] - want[0]).abs() <= 1 && (held.rect[1] - want[1]).abs() <= 1, "1:1 with the finger: {:?} for {want:?}", held.rect);
-    shot(&c, "held.png");
+    c.keep("pip-held");
     c.replay_events(&[(clock.next(16_000), 0, "up", (0.0, 0.0))]);
     c.wait_still();
     let s = c.state().pip[0].clone();
@@ -166,7 +159,7 @@ fn a_move_request_follows_the_finger_and_springs_to_a_corner() {
     let s = c.state().pip[0].clone();
     assert_eq!((s.corner.as_str(), s.stashed.as_deref()), ("top-right", Some("right")));
     assert!(s.rect[0] < 1520 && s.rect[0] > 1520 - 100, "a tab shows: {:?}", s.rect);
-    shot(&c, "stashed.png");
+    c.keep("pip-stashed");
     let downs = p.touch.downs.load(Ordering::Relaxed);
     c.tap(c.at_px((1520.0 - 20.0, middle(s.rect).1)));
     c.wait_still();
@@ -274,7 +267,7 @@ fn two_fingers_size_it_within_the_apps_limits() {
     p.caught_up();
     assert_eq!(p.drawn(), (570, 321, false));
     assert_eq!((s.corner.as_str(), s.rect), ("bottom-right", s.rest));
-    shot(&c, "pinched.png");
+    c.keep("pip-pinched");
 }
 
 #[test]
@@ -291,7 +284,7 @@ fn it_stays_over_cells_fullscreen_and_goes_with_the_lock_and_overview() {
     assert_eq!(c.state().view, subline_ipc::View::Home, "an empty cell shows home");
     assert_eq!(c.state().pip[0].rect, s.rect, "it stays as the cell changes");
     assert_eq!(c.screenshot().pixel(at), BLUE.1, "over home");
-    shot(&c, "home.png");
+    c.keep("pip-home");
     c.send(Request::Workspace(5));
     c.wait_still();
 
@@ -301,7 +294,7 @@ fn it_stays_over_cells_fullscreen_and_goes_with_the_lock_and_overview() {
     let shot_ = c.screenshot();
     assert_eq!(shot_.pixel(at), BLUE.1, "over a fullscreen window");
     assert_eq!(shot_.pixel((200, 200)), RED.1);
-    shot(&c, "fullscreen.png");
+    c.keep("pip-fullscreen");
     a.ask(Ask::Unfullscreen);
     wait_for("tiled again", || (!a.drawn().2).then_some(()));
 
@@ -309,7 +302,7 @@ fn it_stays_over_cells_fullscreen_and_goes_with_the_lock_and_overview() {
     c.wait_still();
     assert_eq!(c.state().view, subline_ipc::View::Overview);
     assert_ne!(c.screenshot().pixel(at), BLUE.1, "hidden in the overview");
-    shot(&c, "overview.png");
+    c.keep("pip-overview");
     let downs = p.touch.downs.load(Ordering::Relaxed);
     c.tap(c.at_px(middle(s.rect)));
     c.wait_still();
@@ -508,7 +501,7 @@ fn put_away_it_stops_drawing_until_it_comes_out() {
     let n = p.frames.load(Ordering::Relaxed);
     std::thread::sleep(Duration::from_millis(500));
     assert!(p.frames.load(Ordering::Relaxed) <= n + 1, "no frames while put away");
-    shot(&c, "paused.png");
+    c.keep("pip-paused");
 
     c.tap(c.at_px((1519.0 - tab as f64 / 2.0, middle(s.rect).1)));
     wait_for("not suspended", || (!p.suspended.load(Ordering::Relaxed)).then_some(()));

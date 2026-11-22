@@ -56,7 +56,7 @@ fn skipped(name: &str) -> bool {
     ["loop", "ram", "zram"].iter().any(|p| name.starts_with(p))
 }
 
-pub fn parse_stats(diskstats: &str) -> Vec<(String, u64, u64)> {
+pub(crate) fn parse_stats(diskstats: &str) -> Vec<(String, u64, u64)> {
     diskstats
         .lines()
         .filter_map(|l| {
@@ -86,7 +86,7 @@ fn unescape(field: &str) -> String {
 
 /// File systems on block devices, once each: pseudo and network file systems (whose statvfs can
 /// hang) have no /dev path, and read-only images (snaps) are left out.
-pub fn parse_mounts(mounts: &str) -> Vec<(String, String, String)> {
+pub(crate) fn parse_mounts(mounts: &str) -> Vec<(String, String, String)> {
     let mut seen: Vec<(String, String, String)> = Vec::new();
     for l in mounts.lines() {
         let mut w = l.split_whitespace();

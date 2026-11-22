@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 /// Longer than a radio should take to power on or off: past it, the switch failed.
 pub const TURN_LIMIT: Duration = Duration::from_secs(20);
 /// How long Wi-Fi, once on, is followed looking for and joining a network it knows.
-pub const JOIN_LIMIT: Duration = Duration::from_secs(45);
+pub(crate) const JOIN_LIMIT: Duration = Duration::from_secs(45);
 /// How often a wait is read again.
 pub const POLL: Duration = Duration::from_millis(250);
 /// How long a finished scan may lead to nothing before there is taken to be nothing to join.

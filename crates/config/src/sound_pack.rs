@@ -51,10 +51,10 @@ pub const BUILT_IN: [&str; 3] = ["soft", "click", "typewriter"];
 pub const FOLDER: Folder = Folder::of_folders("osk-sounds", &BUILT_IN, "pack.toml");
 
 /// Bigger or longer than these, a sound is not read.
-pub const MAX_SOUND_BYTES: u64 = 1024 * 1024;
-pub const MAX_SECONDS: f64 = 2.0;
+pub(crate) const MAX_SOUND_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_SECONDS: f64 = 2.0;
 /// Sounds in a pack, counting each file once.
-pub const MAX_SOUNDS: usize = 64;
+pub(crate) const MAX_SOUNDS: usize = 64;
 
 /// A key as a pack names it: the character it shows, or its action's word (enter, shift, …).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

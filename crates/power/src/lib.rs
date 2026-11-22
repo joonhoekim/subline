@@ -162,7 +162,7 @@ impl Default for Knobs {
 /// How long after the machine wakes its power key is only the key that woke it.
 const WAKE_KEY: Duration = Duration::from_millis(1500);
 /// How long an all but empty battery is told before the machine sleeps or goes off for it.
-pub const EMPTY_WAIT: Duration = Duration::from_secs(30);
+pub(crate) const EMPTY_WAIT: Duration = Duration::from_secs(30);
 /// How long after a suspend was turned down it is asked for again.
 const SUSPEND_AGAIN: Duration = Duration::from_secs(300);
 
@@ -288,10 +288,6 @@ impl Policy {
 
     pub fn idle_for(&self, now: Instant) -> Duration {
         now.saturating_duration_since(self.last_input)
-    }
-
-    pub fn holds_delay(&self) -> bool {
-        self.delay
     }
 
     pub fn handle(&mut self, now: Instant, event: Event, knobs: &Knobs) -> Vec<Effect> {
@@ -739,7 +735,7 @@ mod tests {
     #[test]
     fn sleep_waits_for_the_lock_to_show() {
         let mut c = Clock::new(Knobs::default());
-        assert!(c.policy.holds_delay());
+        assert!(c.policy.delay);
         assert_eq!(c.on(1.0, Event::PrepareForSleep(true)), [Lock]);
         assert_eq!(c.policy.sleep, Sleep::Preparing);
         assert!(c.tick(400.0).is_empty(), "no idle steps on the way to sleep");
@@ -756,7 +752,7 @@ mod tests {
         c.on(1.0, Event::LockShown);
         assert_eq!(c.on(2.0, Event::PrepareForSleep(true)), [ScreenOff, ReleaseDelay]);
         let mut c = Clock::new(Knobs { lock_on_sleep: false, ..Knobs::default() });
-        assert!(!c.policy.holds_delay());
+        assert!(!c.policy.delay);
         assert_eq!(c.on(2.0, Event::PrepareForSleep(true)), [ScreenOff]);
         assert_eq!(c.policy.sleep, Sleep::Asleep);
     }

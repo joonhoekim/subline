@@ -108,5 +108,5 @@ pub(crate) const GESTURE_LIST: [&str; GESTURE_COUNT] = {
 pub static GESTURE_ACTIONS: &[&str] = &GESTURE_LIST;
 
 /// What a pen button does where the pen is the pointer: that mouse button, or nothing.
-pub static PEN_BUTTONS: &[&str] = &["right", "middle", "none"];
+pub(crate) static PEN_BUTTONS: &[&str] = &["right", "middle", "none"];
 

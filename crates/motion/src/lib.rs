@@ -1,9 +1,12 @@
 //! What moves on screen: values held by a finger or springing to rest, scrolls, reveals, and the
 //! camera over the ribbon.
 
+mod spring;
+
 use std::time::Instant;
 
-use subline_gesture::{Config, Spring, projected, rubber_band};
+pub use spring::Spring;
+use subline_gesture::{Config, projected, rubber_band};
 
 /// Visual offset of the ribbon from its settled layout along one axis, in logical pixels.
 #[derive(Debug, Clone, Copy, Default)]
@@ -138,7 +141,7 @@ pub fn named_curve(name: &str, custom: &str) -> Option<Curve> {
 const GLIDE: [f64; 4] = [0.3, 0.0, 0.2, 1.0];
 
 /// `x1, y1, x2, y2`, apart by commas or spaces, with x1 and x2 within 0..1.
-pub fn parse_curve(text: &str) -> Option<[f64; 4]> {
+pub(crate) fn parse_curve(text: &str) -> Option<[f64; 4]> {
     let numbers: Vec<f64> = text
         .split(|c: char| c == ',' || c.is_whitespace())
         .filter(|part| !part.is_empty())

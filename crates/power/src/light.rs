@@ -12,7 +12,7 @@ const LOWEST: f64 = 0.02;
 const WORTH: f64 = 0.04;
 /// The backlight is taken to be what was set within this.
 const SAME: f64 = 0.01;
-pub const RAMP: Duration = Duration::from_secs(2);
+pub(crate) const RAMP: Duration = Duration::from_secs(2);
 /// How often the backlight is stepped while it moves.
 pub const STEP: Duration = Duration::from_millis(100);
 

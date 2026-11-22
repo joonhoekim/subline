@@ -164,17 +164,17 @@ impl Folder {
     }
 
     /// Each one a folder named for it, read through its `file`.
-    pub const fn of_folders(sub: &'static str, built_in: &'static [&'static str], file: &'static str) -> Self {
+    pub(crate) const fn of_folders(sub: &'static str, built_in: &'static [&'static str], file: &'static str) -> Self {
         Self { sub, built_in, max_bytes: 64 * 1024, inner: Some(file), loose: false }
     }
 
     /// Each one a `<name>.toml`, or a folder named for it with `file` in it (and what else that
     /// file names beside it).
-    pub const fn of_either(sub: &'static str, built_in: &'static [&'static str], file: &'static str) -> Self {
+    pub(crate) const fn of_either(sub: &'static str, built_in: &'static [&'static str], file: &'static str) -> Self {
         Self { sub, built_in, max_bytes: 64 * 1024, inner: Some(file), loose: true }
     }
 
-    pub fn valid_name(name: &str) -> bool {
+    pub(crate) fn valid_name(name: &str) -> bool {
         !name.is_empty() && name.len() <= MAX_NAME && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     }
 
@@ -203,7 +203,7 @@ impl Folder {
     }
 
     /// The files in `dir` as if it were the folder, by name.
-    pub fn found_in(&self, dir: &Path) -> Vec<String> {
+    pub(crate) fn found_in(&self, dir: &Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(dir)
             .into_iter()
             .flatten()

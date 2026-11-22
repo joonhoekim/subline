@@ -60,10 +60,6 @@ impl EdgeDrag {
         drag
     }
 
-    pub fn distance_mm(&self) -> f64 {
-        self.distance
-    }
-
     pub fn progress(&self, config: &Config) -> f64 {
         self.distance / config.screen_mm.1
     }

@@ -1,7 +1,6 @@
 mod edge;
 mod edge_continue;
 mod recognizer;
-mod spring;
 mod touchpad;
 mod trace;
 mod velocity;
@@ -9,7 +8,6 @@ mod velocity;
 pub use edge::{Edge, EdgeChange, EdgeDrag, EdgeOutcome, TopStages};
 pub use edge_continue::{Contact, ContinueConfig, EdgeContinue, End, Note, Verdict};
 pub use recognizer::{Axis, Config, Output, Recognizer};
-pub use spring::Spring;
 pub use touchpad::{PadConfig, PadEvent, Touchpad};
 pub use trace::{Timed, TouchEvent, Trace, TraceHeader};
 pub use velocity::VelocityTracker;

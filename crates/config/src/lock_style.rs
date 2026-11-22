@@ -9,8 +9,8 @@ use crate::file::Folder;
 
 /// The styles drawn by the shell itself; any other name is a file in `FOLDER`.
 pub const BUILT_IN: [&str; 5] = ["a", "b", "c", "d", "e"];
-pub const MAX_ITEMS: usize = 64;
-pub const MAX_TEXT: usize = 200;
+pub(crate) const MAX_ITEMS: usize = 64;
+pub(crate) const MAX_TEXT: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Background {

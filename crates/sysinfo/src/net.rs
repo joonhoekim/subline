@@ -46,7 +46,7 @@ impl Network {
 
 /// Signal per interface from /proc/net/wireless: the level in dBm where it is negative, else the
 /// link quality out of 70.
-pub fn parse_wireless(text: &str) -> Vec<(String, u8)> {
+pub(crate) fn parse_wireless(text: &str) -> Vec<(String, u8)> {
     text.lines()
         .filter_map(|l| {
             let (name, rest) = l.split_once(':')?;
