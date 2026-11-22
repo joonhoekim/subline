@@ -158,6 +158,8 @@ fn control_center_closes_on_a_touch_outside() {
     assert!(compositor.state().control_center);
     // The panel hangs from the top right: x 584..944 from y 36 on a 952x1520 output; its
     // header's buttons start at x 738.
+    // Where it has come to rest: on its way down a touch at y 72 may still be below it.
+    compositor.wait_still();
     compositor.replay_finger(&[(0, 650.0 / 952.0, 72.0 / 1520.0)]);
     assert!(compositor.state().control_center, "a touch on the panel keeps it open");
     compositor.replay_finger(&[(0, 0.5, 0.6)]);
@@ -544,4 +546,24 @@ fn grids_with_windows_from(compositor: &Compositor, from: usize, to: usize) -> V
             w
         })
         .collect()
+}
+
+#[test]
+fn a_brightness_key_held_keeps_stepping_until_let_go() {
+    use std::fs;
+    let compositor = Compositor::start("952x1520");
+    fs::write(compositor.machine("sys/class/backlight/panel/max_brightness"), "1000\n").unwrap();
+    fs::write(compositor.machine("sys/class/backlight/panel/brightness"), "200\n").unwrap();
+    compositor.action(Action::ControlCenter);
+    common::wait_for("the backlight read", || (compositor.state().brightness == Some(200)).then_some(()));
+    compositor.action(Action::ControlCenter);
+    compositor.send(subline_ipc::Request::Key { code: 225, pressed: true });
+    // In thousandths; a step is 50.
+    let level = || compositor.state().osd_level.unwrap_or(0);
+    common::wait_for("more than one step while held", || (level() >= 400).then_some(()));
+    compositor.send(subline_ipc::Request::Key { code: 225, pressed: false });
+    compositor.wait_still();
+    let at = level();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert_eq!(level(), at, "no step after letting go");
 }

@@ -21,6 +21,8 @@ pub struct Keys {
     /// A key the shell itself takes (a shell field, Hangul composition), repeated while held;
     /// apps repeat their own keys.
     pub repeat: Option<KeyRepeat>,
+    /// A volume or brightness key held, and when, repeating its step until let go.
+    pub device_repeat: Option<(super::device_keys::DeviceKey, u64)>,
     pub mod_key: ModKey,
     pub bindings: Vec<crate::action::Binding>,
     /// The xkb layout, variant and options the keymap was last made with.
@@ -29,7 +31,7 @@ pub struct Keys {
 
 impl Default for Keys {
     fn default() -> Self {
-        Self { suppressed: Vec::new(), grabbed: Vec::new(), repeat: None, mod_key: ModKey::Super, bindings: crate::action::bindings(&[]).0, xkb: XKB_START }
+        Self { suppressed: Vec::new(), grabbed: Vec::new(), repeat: None, device_repeat: None, mod_key: ModKey::Super, bindings: crate::action::bindings(&[]).0, xkb: XKB_START }
     }
 }
 
@@ -338,11 +340,27 @@ impl Subline {
                 };
             if !taken {
                 state.keys.repeat = None;
+                if repeat.sym == Keysym::BackSpace && state.field.is_none() {
+                    state.key_hand_to_app(repeat.code);
+                }
                 return TimeoutAction::Drop;
             }
             state.request_redraw();
             TimeoutAction::ToDuration(every)
         });
+    }
+
+    /// A key still held that the shell has nothing more to do with (⌫ with the syllable taken
+    /// apart) goes on to the app as pressed now, its release after it: the app's own repeat
+    /// keeps on from here.
+    fn key_hand_to_app(&mut self, code: u32) {
+        let Some(i) = self.keys.suppressed.iter().position(|&k| k == code) else { return };
+        self.keys.suppressed.swap_remove(i);
+        tracing::debug!(code, "key: held on to the app");
+        let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+        let keyboard = self.keyboard();
+        keyboard.input_forward(self, Keycode::new(code), KeyState::Pressed, SERIAL_COUNTER.next_serial(), time, false);
+        self.flush_clients();
     }
 }
 

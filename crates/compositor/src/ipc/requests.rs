@@ -207,6 +207,7 @@ impl Subline {
                 self.device_key(code, false);
                 Ok(Response::Handled)
             }
+            Request::Key { code, pressed } if self.device_key(code, pressed) => Ok(Response::Handled),
             Request::Key { code, .. } | Request::KeyTap { code } => {
                 use smithay::backend::input::KeyState;
                 let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);

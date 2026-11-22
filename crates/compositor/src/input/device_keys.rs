@@ -1,4 +1,12 @@
+use std::time::Duration;
+
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+
 use crate::{providers::MediaCommand, state::Subline};
+
+/// How often a held volume or brightness key steps once it repeats: slower than typing's
+/// repeat, as each step is 5 % \[잠정\].
+const STEP_EVERY: Duration = Duration::from_millis(100);
 
 /// A key that is the system's wherever it comes from: the device's own buttons and a keyboard's
 /// function keys.
@@ -45,11 +53,18 @@ impl Subline {
     pub fn device_key(&mut self, code: u32, pressed: bool) -> bool {
         let Some(key) = DeviceKey::of(code) else { return false };
         if !pressed {
+            if self.keys.device_repeat.is_some_and(|(k, _)| k == key) {
+                self.keys.device_repeat = None;
+            }
             return true;
         }
+        self.keys.device_repeat = None;
         if key == DeviceKey::Power {
             self.power_event(subline_power::Event::PowerKey);
             return true;
+        }
+        if matches!(key, DeviceKey::VolumeUp | DeviceKey::VolumeDown | DeviceKey::BrightnessUp | DeviceKey::BrightnessDown) {
+            self.device_repeat_start(key);
         }
         if self.power.display_off {
             match key {
@@ -69,6 +84,25 @@ impl Subline {
             DeviceKey::Media(command) => self.providers.media_command(command),
         }
         true
+    }
+
+    /// Held past the keyboard's repeat delay, the key steps again and again until let go.
+    fn device_repeat_start(&mut self, key: DeviceKey) {
+        let started = self.start_time.elapsed().as_micros() as u64;
+        self.keys.device_repeat = Some((key, started));
+        let delay = Duration::from_millis(self.settings.number("keyboard.repeat_delay_ms") as u64);
+        let _ = self.loop_handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
+            if state.keys.device_repeat != Some((key, started)) {
+                return TimeoutAction::Drop;
+            }
+            match key {
+                DeviceKey::BrightnessUp | DeviceKey::BrightnessDown if !state.power.display_off => state.brightness_key(key),
+                DeviceKey::VolumeUp | DeviceKey::VolumeDown => state.volume_key(key),
+                _ => {}
+            }
+            state.request_redraw();
+            TimeoutAction::ToDuration(STEP_EVERY)
+        });
     }
 }
 

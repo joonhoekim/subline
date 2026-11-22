@@ -726,3 +726,20 @@ fn a_fullscreen_window_ends_at_the_keyboard_typed_into_it() {
     wait_for("the whole display once the keyboard is away", || (w.drawn() == (952, 1520, true)).then_some(()));
 }
 
+
+#[test]
+fn a_physical_backspace_held_takes_the_syllable_apart_then_the_app_deletes_on() {
+    const BACKSPACE_KEY: u32 = 14;
+    let (compositor, w) = typing_compositor();
+    for code in [34, 37, 31] {
+        compositor.key(code);
+    }
+    wait_for("preedit 한", || (*w.text.preedit.lock().unwrap() == "한").then_some(()));
+    compositor.send(Request::Key { code: BACKSPACE_KEY, pressed: true });
+    wait_for("preedit 하", || (*w.text.preedit.lock().unwrap() == "하").then_some(()));
+    wait_for("the held key goes on to the app", || w.text.keys.lock().unwrap().contains(&(BACKSPACE_KEY, true)).then_some(()));
+    assert_eq!(*w.text.preedit.lock().unwrap(), "");
+    assert!(!w.text.keys.lock().unwrap().contains(&(BACKSPACE_KEY, false)), "still held");
+    compositor.send(Request::Key { code: BACKSPACE_KEY, pressed: false });
+    wait_for("and its release", || w.text.keys.lock().unwrap().contains(&(BACKSPACE_KEY, false)).then_some(()));
+}
