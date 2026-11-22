@@ -680,6 +680,22 @@ impl Paint {
         self.frame += 1;
     }
 
+    /// What each cache keeps, for `subline msg mem`: the measured sizes as their entries' bytes.
+    pub fn memory(&self) -> Vec<subline_ipc::MemRow> {
+        fn row<'a>(name: &str, entries: impl Iterator<Item = &'a (Label, u64)>) -> subline_ipc::MemRow {
+            let (count, bytes) = entries.fold((0, 0), |(n, b), e| (n + 1, b + e.0.area() as u64 * 4));
+            subline_ipc::MemRow { name: name.to_owned(), count, bytes, gpu: false }
+        }
+        let sizes = self.sizes.keys().map(|k| (k.0.len() + std::mem::size_of::<((String, u32, Block), (Size<i32, Logical>, u64))>()) as u64).sum();
+        vec![
+            row("labels", self.labels.values()),
+            row("shapes", self.shapes.values().chain(self.rings.values())),
+            row("glyphs", self.glyphs.values()),
+            row("figures", self.figures.values()),
+            subline_ipc::MemRow { name: "text sizes".into(), count: self.sizes.len() as u64, bytes: sizes, gpu: false },
+        ]
+    }
+
     /// Enough was dropped to give memory back, and nobody was told yet: once, until `trim`.
     pub fn trim_wanted(&mut self) -> bool {
         let wanted = self.dropped >= TRIM_BYTES && !self.trim_asked;

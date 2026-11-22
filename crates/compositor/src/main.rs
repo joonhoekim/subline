@@ -45,6 +45,7 @@ mod launches;
 mod layers;
 mod lock;
 mod looks;
+mod mem;
 mod ipc;
 mod moves;
 mod msg;

@@ -3,6 +3,7 @@ use subline_ipc::{PadLogCommand, PadLogStatus, PerfCommand, PerfStatus, PresetCo
 const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot [--shown] <file.png> [display]|replay <trace.jsonl>|action <name>|workspace <n>|grid <n>|send-to-grid <n>
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
+       subline msg mem [--json]   (where the compositor's memory is, now)
        subline msg pad-log on|off|status|dump [file.jsonl]   (the scrolls going on at the touchpad's edge)
        subline msg preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>|mv <name> <new name>   (grid arrangements kept by name)
        subline msg inputs|home-apps|home-menu|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|rotation-lock on|off|toggle|switch lid|tablet-mode on|off|light <lux>|input-pad on|off
@@ -52,6 +53,13 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, path, output] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)?, output: Some(output.clone()), shown: false },
         [cmd, rest @ ..] if cmd == "shot" => shot(rest).ok_or_else(usage)?,
         [cmd] if cmd == "outputs" => Request::Outputs,
+        [cmd] if cmd == "mem" => Request::Mem,
+        [cmd, flag] if cmd == "mem" && flag == "--json" => {
+            if let Response::Mem(status) = Socket::connect()?.send(&Request::Mem)?.map_err(|e| format!("subline: {e}"))? {
+                println!("{}", serde_json::to_string_pretty(&status)?);
+            }
+            return Ok(());
+        }
         [cmd, name, rest @ ..] if cmd == "output-set" => Request::OutputSet(vec![output_change(name, rest).ok_or_else(usage)?]),
         [cmd, path] if cmd == "replay" => Request::Replay { path: std::path::absolute(path)? },
         [cmd, n] if cmd == "workspace" => Request::Workspace(n.parse()?),
@@ -187,6 +195,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 println!("{}\t{}{animated}", s.name, s.error.as_deref().unwrap_or("ok"));
             }
         }
+        Response::Mem(status) => print_mem(&status),
         Response::Shot { path, size: [w, h] } => println!("{}\t{w}x{h}", path.display()),
         Response::Clipboard(entries) => {
             for (i, e) in entries.iter().enumerate() {
@@ -398,6 +407,31 @@ fn pen(kind: &str, x: &str, y: &str, rest: &[String]) -> Option<subline_ipc::Pen
         _ => return None,
     };
     Some(subline_ipc::PenInput { kind, at: [x.parse().ok()?, y.parse().ok()?], pressure, tilt: [0.0; 2], eraser, time_us: None })
+}
+
+fn print_mem(s: &subline_ipc::MemStatus) {
+    let mb = |kb: u64| kb as f64 / 1024.0;
+    let p = &s.process;
+    println!("resident {:.1} MB: anon {:.1}, file {:.1}, shmem {:.1}; peak {:.1}", mb(p.rss_kb), mb(p.anon_kb), mb(p.file_kb), mb(p.shmem_kb), mb(p.peak_kb));
+    println!("heap     {:.1} MB", mb(p.heap_kb));
+    println!("fonts    {:.1} MB of {} files", mb(p.fonts_kb), p.font_files);
+    match (p.gpu_total_kb, p.gpu_resident_kb) {
+        (None, None) => println!("gpu      -"),
+        (total, resident) => {
+            let shown = |kb: Option<u64>| kb.map_or("-".to_owned(), |kb| format!("{:.1}", mb(kb)));
+            println!("gpu      {} MB, {} resident   (DRM objects held, client buffers among them)", shown(total), shown(resident));
+        }
+    }
+    let rows = |title: &str, rows: &[subline_ipc::MemRow]| {
+        let bytes: u64 = rows.iter().map(|r| r.bytes).sum();
+        println!("{title:<18}{:>6}{:>9.1} MB", rows.iter().map(|r| r.count).sum::<u64>(), bytes as f64 / 1048576.0);
+        for r in rows {
+            let name = format!("{}{}", r.name, if r.gpu { " (gpu)" } else { "" });
+            println!("  {name:<16}{:>6}{:>9.1} MB", r.count, r.bytes as f64 / 1048576.0);
+        }
+    };
+    rows("shell pictures", &s.pictures);
+    rows("caches", &s.caches);
 }
 
 fn print_perf(s: &PerfStatus) {

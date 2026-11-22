@@ -172,6 +172,8 @@ pub enum Request {
     /// Puts entry `n` (counted from 0, newest first) on the clipboard, as choosing it in the
     /// panel does.
     ClipboardPick(usize),
+    /// Where the compositor's memory is, now.
+    Mem,
 }
 
 /// What the screen sharing picker picked.
@@ -499,6 +501,7 @@ pub enum Response {
     Clipboard(Vec<ClipboardEntry>),
     /// A picture written, and its size in pixels.
     Shot { path: PathBuf, size: [u32; 2] },
+    Mem(MemStatus),
 }
 
 /// What a picture is of.
@@ -782,6 +785,49 @@ pub struct OutputPerf {
     /// As `PerfStatus::gaps`, between this display's own frames.
     pub gaps: [u64; 4],
     pub render: Option<Spread>,
+}
+
+/// Where the compositor's memory is: the process as the kernel sees it, and what the shell
+/// keeps of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MemStatus {
+    pub process: ProcessMem,
+    /// Pictures the shell drew into textures of its own (home, covers, the keyboard, the
+    /// background), by kind.
+    pub pictures: Vec<MemRow>,
+    /// What the shell rasterized and keeps on the CPU (labels, shapes, icons), by cache; each is
+    /// also a texture once a GPU renderer has drawn it.
+    pub caches: Vec<MemRow>,
+}
+
+/// From `/proc/self`, in KiB.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ProcessMem {
+    pub rss_kb: u64,
+    pub anon_kb: u64,
+    pub file_kb: u64,
+    pub shmem_kb: u64,
+    /// The most resident at once.
+    pub peak_kb: u64,
+    /// `[heap]`'s resident part.
+    pub heap_kb: u64,
+    /// Font files mapped, and how much of them is resident.
+    pub font_files: u64,
+    pub fonts_kb: u64,
+    /// The DRM objects the process holds a handle to (fdinfo `drm-total-*`, `drm-resident-*`),
+    /// client buffers it imported among them; none where the driver does not tell.
+    pub gpu_total_kb: Option<u64>,
+    pub gpu_resident_kb: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemRow {
+    pub name: String,
+    pub count: u64,
+    pub bytes: u64,
+    /// Held by the GPU rather than on the heap.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gpu: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

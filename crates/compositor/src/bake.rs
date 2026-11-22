@@ -23,6 +23,16 @@ pub struct Baked<T: Texture, K> {
     texture: T,
     /// One per place it is drawn, new with each bake so that damage tracking sees the new picture.
     ids: Vec<Id>,
+    _counted: crate::mem::Counted,
+}
+
+/// What a baked picture is of, as `subline msg mem` counts it.
+pub trait Picture {
+    const KIND: &'static str;
+}
+
+impl Picture for crate::wallpaper::Want {
+    const KIND: &'static str = "background";
 }
 
 impl<T: Texture + Clone + Send + 'static, K: PartialEq> Baked<T, K> {
@@ -34,8 +44,14 @@ impl<T: Texture + Clone + Send + 'static, K: PartialEq> Baked<T, K> {
         &self.context == context
     }
 
-    pub fn new(key: K, context: ContextId<T>, texture: T) -> Self {
-        Self { key, context, texture, ids: Vec::new() }
+    pub fn new(key: K, context: ContextId<T>, texture: T) -> Self
+    where
+        K: Picture,
+    {
+        let size = texture.size();
+        let gpu = std::any::TypeId::of::<T>() != std::any::TypeId::of::<PixmanTexture>();
+        let counted = crate::mem::Counted::new(K::KIND, gpu, size.w as u64 * size.h as u64 * 4);
+        Self { key, context, texture, ids: Vec::new(), _counted: counted }
     }
 
     pub fn key(&self) -> &K {
@@ -99,7 +115,7 @@ impl<K> Default for Textures<K> {
 }
 
 /// Draws `content` into `kept`'s texture (reused when the size is the same) as showing `key`.
-pub fn bake_into<R: Bake, K: PartialEq>(renderer: &mut R, kept: &mut Option<Baked<R::TextureId, K>>, key: K, size: Size<i32, Physical>, scale: f64, content: &[ShellElement<R>]) -> bool
+pub fn bake_into<R: Bake, K: PartialEq + Picture>(renderer: &mut R, kept: &mut Option<Baked<R::TextureId, K>>, key: K, size: Size<i32, Physical>, scale: f64, content: &[ShellElement<R>]) -> bool
 where
     R::TextureId: Clone + Send + 'static,
 {

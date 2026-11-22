@@ -1402,6 +1402,14 @@ pub fn slots_in(layout: &Layout, view: Rectangle<i32, Logical>, overview: f64, c
         .collect()
 }
 
+impl crate::bake::Picture for BakeKey {
+    const KIND: &'static str = "home";
+}
+
+impl crate::bake::Picture for LayerKey {
+    const KIND: &'static str = "home";
+}
+
 #[derive(Clone, PartialEq)]
 pub struct BakeKey {
     layers: LayerKey,
