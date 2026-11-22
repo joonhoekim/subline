@@ -41,7 +41,18 @@ impl Instance {
             .unwrap();
         let mut instance = Self { child, dir: dir.to_owned(), bin, wayland: PathBuf::new(), ipc: PathBuf::new() };
         (instance.wayland, instance.ipc) = instance.sockets();
+        instance.answering();
         instance
+    }
+
+    /// Up to its first answer: a fresh start under load may take longer than one reply's wait.
+    fn answering(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !matches!(self.try_send(&Request::Version), Some(Response::Version { .. })) {
+            assert!(self.child.try_wait().unwrap().is_none(), "subline exited:\n{}", self.log());
+            assert!(Instant::now() < deadline, "no first answer:\n{}", self.log());
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     fn sockets(&mut self) -> (PathBuf, PathBuf) {
