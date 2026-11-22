@@ -2368,6 +2368,7 @@ dependencies = [
  "serde_json",
  "subline-geom",
  "subline-grid",
+ "toml",
 ]
 
 [[package]]
