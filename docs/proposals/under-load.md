@@ -124,8 +124,25 @@ keyd는 SCHED_FIFO 49라 굶었을 가능성은 낮다(관찰). 앱이 굶은 �
 3. **컴포지터가 반복하기** \[미결\]: `repeat_info`의 rate를 0으로 알려 앱의 반복을 끄고, 컴포지터가 이벤트 시각으로 반복을 정한다. 멈춘 뒤 깨어 뗌을 읽었을 때 뗌의 시각이 누름 + 시작보다 앞이면 반복을 내지 않으므로 부하와 무관하게 맞다. 대가: 반복을 보내는 방법이 `wl_keyboard` v10의 `repeated` 상태에 기대고, 그보다 낮은 클라이언트에는 뗌 없는 누름을 거듭 보내야 한다. 셸 칸의 반복 타이머(`keyboard.rs:319-346`)도 같은 이유로 이벤트 시각 기준으로 바꾸는 것이 맞다.
 4. 셸 자신의 반복 타이머는 회차 안에서 뗌보다 먼저 불릴 수 있다. 콜백 안에서 libinput에 대기 중인 뗌이 있는지는 알 수 없으므로 3이 근본이다.
 
+### 잰 것
+
+`tools/check/under-load.py`가 메인 스레드의 런큐 대기(`schedstat`), major fault, 100 Hz로 본 상태와 D 상태의 `wchan`, PSI, `Dirty`, `session.log`의 lagging 줄을 1초마다 남긴다. 부하는 `--load cpu|io|both`면 stress-ng를 `system.slice`에서 띄우고, `none`이면 그때 도는 것(진짜 빌드)을 잰다.
+
+stress-ng CPU 12 + 디스크 쓰기 2, 120초(관찰):
+
+| | 한가할 때 | 부하 |
+|---|---|---|
+| 런큐 대기 / timeslice | 26 µs | 평균 약 0.9 ms, 최악 1.9 ms |
+| 1초 동안 런큐 대기 합 | | 최악 88 ms |
+| major fault, D 상태 | | 0, 0 % |
+| Dirty | | 최대 1.7 GB (쓰기를 막는 한계 아래) |
+| PSI memory | | 거의 0 |
+
+CPU 경쟁만으로는 수백 ms가 나오지 않는다. nice나 실시간으로 줄일 수 있는 것은 timeslice당 1~2 ms다. 남은 후보는 커널 빌드의 메모리 압박(회수와 fault)과 dirty 한계에서의 쓰기 막힘이다. 메모리 부하는 살아 있는 세션을 OOM으로 죽일 수 있어(그런 일이 있었다) 인위로 걸지 않았다: 다음 진짜 빌드 중 `--load none`으로 잰다.
+
 ### 잴 것
 
+- 진짜 빌드 중 `tools/check/under-load.py --load none --seconds 600`, 키를 몇 번 눌러 `input read late` 줄과 시각을 맞춘다.
 - 부하 중 `RUST_LOG=subline::input=trace`로 같은 키의 누름·뗌의 이벤트 시각과 읽은 때를 남기고, 앱 쪽은 `WAYLAND_DEBUG=1`로 `wl_keyboard.key`의 도착 시각을 본다.
 - `subline msg perf on` 상태에서 키를 누르고, 느린 프레임이 그 사이에 있었는지 본다(`perf status`의 오래 걸린 부분).
 - 1을 넣기 전후로 libinput의 `lagging behind` 횟수와 최대값.
