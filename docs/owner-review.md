@@ -1575,9 +1575,9 @@ Surface Pro 9 도우미에 있던 기능을 컴포지터로 옮겼다(사람: �
 | 진동 무늬와 세기 | 두 번(틱 + 40 ms 뒤 틱), 웅(60 ms, 틱의 0.4), 자세히의 세 단계(진동 40·70·100%, 키 30·56·80%) | 그 값 |
 | 짧은 튕기기 | 결정 창(60 ms) 안에 끝나는 튕기기에 관성이 붙지 않았다(Chrome) | 정했다: 한두 손가락은 바로 보낸다. Chrome에서 짧은 튕기기의 관성과, 세 손가락 스와이프를 시작할 때 앱이 끌렸다 돌아가는 것이 거슬리지 않는지 봐 주세요 |
 
-## 84 핫스팟 타일
+## 84 핫스팟·손전등·색 고르기 타일
 
-control center의 `hotspot` 타일([control center](design/control-center.md#타일)). 가짜 NetworkManager로 headless 시험(`tests/control.rs`)을 했고 기기에는 아직 설치하지 않았다.
+control center의 `hotspot`, `torch`, `color_picker` 타일([control center](design/control-center.md#타일)). 가짜 NetworkManager로 headless 시험(`tests/control.rs`)을 했고 기기에는 아직 설치하지 않았다.
 
 **해 볼 것**
 
@@ -1586,6 +1586,8 @@ control center의 `hotspot` 타일([control center](design/control-center.md#타
 | 핫스팟 | SP9에서 타일을 켠다 | 고리가 돌다 켜지고 아랫줄에 호스트 이름. 처음이면 이름과 비밀번호 알림. 폰에서 그 이름으로 붙어 인터넷이 되는지(유선·USB 테더링이 있을 때) |
 | 핫스팟 | 다시 눌러 끈다 | 원래 Wi-Fi로 저절로 돌아온다 |
 | dnsmasq | 켜기가 실패하면 | "켜지 못했어요" 알림에 dnsmasq를 보라는 말. NixOS의 NetworkManager가 dnsmasq를 갖고 있는지 |
+| 색 고르기 | control center의 "색 고르기" 타일을 누른다 | 판이 닫히고 피커가 뜬다. 머리줄에는 스포이트 단추가 없다 |
+| 손전등 | SP9·데스크톱에서 타일을 본다 | 손전등 LED가 없어 흐리게 "없음". 손전등이 있는 기기에서는 켜고 끄기, 잠그면 꺼진다 |
 
 **정할 것**
 
