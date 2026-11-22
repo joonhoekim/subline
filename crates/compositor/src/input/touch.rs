@@ -16,6 +16,8 @@ pub struct Touches {
     /// Smithay has events of the app's since its last frame: it sends a frame or a cancel only
     /// then, and warns otherwise.
     pending: bool,
+    /// A timer is set for the end of the decision window.
+    pub(crate) hold_armed: bool,
 }
 
 impl Subline {

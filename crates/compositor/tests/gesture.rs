@@ -54,3 +54,19 @@ fn the_app_under_a_swipe_gets_cancel_and_nothing_after() {
     assert_eq!(log.cancels.load(Ordering::Relaxed), 1);
     assert!(log.motions.load(Ordering::Relaxed) >= motions);
 }
+
+#[test]
+fn a_flick_inside_the_decision_window_reaches_the_app_sample_by_sample() {
+    let compositor = Compositor::new("1520x952").start();
+    let w = TestWindow::open(&compositor.wayland, "test.flick", 0xff3333cc);
+    wait_for("the window", || (compositor.focused_app()? == "test.flick").then_some(()));
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+    let mut events = vec![(1_000_000, 0, "down", (0.5, 0.6))];
+    events.extend((1..=6).map(|i| (1_000_000 + i * 8_000, 0, "motion", (0.5, 0.6 - i as f64 * 0.01))));
+    events.push((1_056_000, 0, "up", (0.0, 0.0)));
+    compositor.replay_events(&events);
+    wait_for("the lift", || (w.touch.ups.load(Ordering::Relaxed) == 1).then_some(()));
+    let times = w.touch.motion_times.lock().unwrap().clone();
+    assert_eq!(times, [1008, 1016, 1024, 1032, 1040, 1048], "each held sample at its own time, not one jump at the lift");
+}

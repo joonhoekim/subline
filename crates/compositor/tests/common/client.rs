@@ -57,6 +57,8 @@ pub struct TextLog {
 pub struct TouchLog {
     pub downs: AtomicU32,
     pub motions: AtomicU32,
+    /// Each motion's time (ms).
+    pub motion_times: std::sync::Mutex<Vec<u32>>,
     pub ups: AtomicU32,
     pub cancels: AtomicU32,
 }
@@ -584,8 +586,9 @@ impl TouchHandler for State {
     fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, _: i32) {
         self.touch.ups.fetch_add(1, Ordering::Relaxed);
     }
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: i32, _: (f64, f64)) {
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, time: u32, _: i32, _: (f64, f64)) {
         self.touch.motions.fetch_add(1, Ordering::Relaxed);
+        self.touch.motion_times.lock().unwrap().push(time);
     }
     fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
     fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}

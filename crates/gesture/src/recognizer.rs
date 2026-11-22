@@ -90,10 +90,16 @@ pub enum Axis {
     Vertical,
 }
 
+/// At most this many motion samples are held back; the oldest go first.
+const HELD: usize = 256;
+
 /// Distances are in screen-normalized units along the swipe axis (1.0 = the screen's extent).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Output {
     Forward(TouchEvent),
+    /// Held back and passed on late, with the time it came: the app's velocity is of the
+    /// samples as they were.
+    Late { t_us: u64, event: TouchEvent },
     CancelApp,
     /// `fingers`: how many landed inside the decision window; later ones ride along uncounted.
     SwipeBegin { axis: Axis, fingers: usize },
@@ -147,8 +153,8 @@ pub struct Recognizer {
     state: State,
     edge: Option<EdgeFinger>,
     fingers: BTreeMap<u32, (f64, f64)>,
-    /// Latest positions not yet passed to the app while its motion is held back.
-    held: BTreeMap<u32, (f64, f64)>,
+    /// The app's motion held back, as it came: time, slot, position.
+    held: Vec<(u64, u32, (f64, f64))>,
     sent: BTreeMap<u32, (f64, f64)>,
     /// Something went to the app since its last frame.
     dirty: bool,
@@ -167,7 +173,7 @@ impl Recognizer {
             state: State::Idle,
             edge: None,
             fingers: BTreeMap::new(),
-            held: BTreeMap::new(),
+            held: Vec::new(),
             sent: BTreeMap::new(),
             dirty: false,
         }
@@ -184,6 +190,23 @@ impl Recognizer {
         {
             drag.top = stages;
         }
+    }
+
+    /// Until when the app's motion is held back for the decision window, if any is.
+    pub fn held_until(&self) -> Option<u64> {
+        match self.state {
+            State::Observing { first_down_us } if !self.held.is_empty() => Some(first_down_us + self.config.decision_window_us),
+            _ => None,
+        }
+    }
+
+    /// The decision window is over at `t_us` with no event to say so: the held motion goes out.
+    pub fn release_held(&mut self, t_us: u64) -> Vec<Output> {
+        let mut out = Vec::new();
+        if self.held_until().is_some_and(|until| t_us > until) {
+            self.flush_held(0, &mut out);
+        }
+        out
     }
 
     pub fn is_swiping(&self) -> bool {
@@ -207,7 +230,7 @@ impl Recognizer {
         if let State::Observing { first_down_us } = self.state
             && t_us > first_down_us + window
         {
-            self.flush_held(&mut out);
+            self.flush_held(0, &mut out);
         }
         let mut side = None;
         if let TouchEvent::Down { slot, x, y } = event {
@@ -284,6 +307,7 @@ impl Recognizer {
         ) {
             self.forward(t_us, event, &mut out);
         }
+        let forwarded = out.len();
 
         let state = std::mem::replace(&mut self.state, State::Idle);
         self.state = match (state, event) {
@@ -310,7 +334,7 @@ impl Recognizer {
                     State::Draining
                 } else {
                     // Along the edge (a scrollbar, a slider) or outward: the app's.
-                    self.flush_held(&mut out);
+                    self.flush_held(forwarded, &mut out);
                     State::AppOnly
                 }
             }
@@ -349,7 +373,7 @@ impl Recognizer {
                 }
             }
             (State::Candidate { slots, .. }, TouchEvent::Up { slot }) if slots.contains(&slot) => {
-                self.flush_held(&mut out);
+                self.flush_held(forwarded, &mut out);
                 State::AppOnly
             }
 
@@ -465,11 +489,15 @@ impl Recognizer {
         match event {
             TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } if !self.sent.contains_key(&slot) => {}
             TouchEvent::Motion { slot, x, y } if self.holding(t_us) => {
-                self.held.insert(slot, (x, y));
+                if self.held.len() == HELD {
+                    self.held.remove(0);
+                }
+                self.held.push((t_us, slot, (x, y)));
             }
             TouchEvent::Up { slot } => {
-                if let Some((x, y)) = self.held.remove(&slot) {
-                    self.send(TouchEvent::Motion { slot, x, y }, out);
+                if self.held.iter().any(|h| h.1 == slot) {
+                    let at = out.len();
+                    self.flush_held(at, out);
                 }
                 self.send(event, out);
                 self.sent.remove(&slot);
@@ -496,10 +524,19 @@ impl Recognizer {
         self.dirty = true;
     }
 
-    fn flush_held(&mut self, out: &mut Vec<Output>) {
-        for (slot, (x, y)) in std::mem::take(&mut self.held) {
-            self.send(TouchEvent::Motion { slot, x, y }, out);
+    /// The held motion goes out at `at` in `out`, ahead of what the event at hand sent, a frame
+    /// for each time it came at.
+    fn flush_held(&mut self, at: usize, out: &mut Vec<Output>) {
+        let held = std::mem::take(&mut self.held);
+        let mut late = Vec::with_capacity(held.len() * 2);
+        for (i, &(t_us, slot, (x, y))) in held.iter().enumerate() {
+            self.sent.insert(slot, (x, y));
+            late.push(Output::Late { t_us, event: TouchEvent::Motion { slot, x, y } });
+            if held.get(i + 1).is_none_or(|next| next.0 != t_us) {
+                late.push(Output::Late { t_us, event: TouchEvent::Frame });
+            }
         }
+        out.splice(at..at, late);
     }
 
     fn after_down(&self, first_down_us: u64, t_us: u64) -> State {
@@ -626,11 +663,44 @@ mod tests {
         assert_eq!(
             out,
             [
-                Output::Forward(Motion { slot: 0, x: 0.52, y: 0.5 }),
+                Output::Late { t_us: 20_000, event: Motion { slot: 0, x: 0.52, y: 0.5 } },
+                Output::Late { t_us: 20_000, event: Frame },
                 Output::Forward(Motion { slot: 0, x: 0.55, y: 0.5 }),
                 Output::Forward(Frame)
             ]
         );
+    }
+
+    #[test]
+    fn held_motion_goes_out_when_the_window_ends_without_an_event() {
+        let mut r = Recognizer::new(Config::default());
+        feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.5 }), (0, Frame)]);
+        assert_eq!(r.held_until(), None, "nothing held");
+        feed(&mut r, &[(20_000, Motion { slot: 0, x: 0.52, y: 0.5 }), (20_000, Frame)]);
+        assert_eq!(r.held_until(), Some(60_000));
+        assert!(r.release_held(50_000).is_empty(), "not yet");
+        assert_eq!(r.release_held(61_000), [Output::Late { t_us: 20_000, event: Motion { slot: 0, x: 0.52, y: 0.5 } }, Output::Late { t_us: 20_000, event: Frame }]);
+        assert_eq!(r.held_until(), None);
+        let out = feed(&mut r, &[(70_000, Motion { slot: 0, x: 0.53, y: 0.5 }), (70_000, Frame)]);
+        assert_eq!(out, [Output::Forward(Motion { slot: 0, x: 0.53, y: 0.5 }), Output::Forward(Frame)]);
+    }
+
+    #[test]
+    fn every_held_sample_goes_out_with_its_time() {
+        let mut r = Recognizer::new(Config::default());
+        feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.5 }), (0, Down { slot: 1, x: 0.6, y: 0.5 }), (0, Frame)]);
+        let mut events = Vec::new();
+        for (i, t) in [8_000, 16_000, 24_000].into_iter().enumerate() {
+            let d = (i + 1) as f64 * 0.01;
+            events.extend([(t, Motion { slot: 0, x: 0.5, y: 0.5 + d }), (t, Motion { slot: 1, x: 0.6, y: 0.5 + d }), (t, Frame)]);
+        }
+        assert!(feed(&mut r, &events).is_empty());
+        let out = feed(&mut r, &[(40_000, Up { slot: 0 }), (40_000, Frame)]);
+        let late: Vec<_> = out.iter().filter_map(|o| if let Output::Late { t_us, event } = o { Some((*t_us, *event)) } else { None }).collect();
+        assert_eq!(late.len(), 9, "two fingers and a frame, three times: {out:?}");
+        assert_eq!(late[2], (8_000, Frame));
+        assert_eq!(late[7], (24_000, Motion { slot: 1, x: 0.6, y: 0.53 }));
+        assert_eq!(out[9..], [Output::Forward(Up { slot: 0 }), Output::Forward(Frame)], "the lift after what came before it");
     }
 
     #[test]
@@ -643,7 +713,12 @@ mod tests {
         );
         assert_eq!(
             out[2..],
-            [Output::Forward(Motion { slot: 0, x: 0.51, y: 0.5 }), Output::Forward(Up { slot: 0 }), Output::Forward(Frame)]
+            [
+                Output::Late { t_us: 16_000, event: Motion { slot: 0, x: 0.51, y: 0.5 } },
+                Output::Late { t_us: 16_000, event: Frame },
+                Output::Forward(Up { slot: 0 }),
+                Output::Forward(Frame)
+            ]
         );
     }
 
@@ -654,7 +729,7 @@ mod tests {
         out.extend(feed(&mut r, &move_all(10_000, -0.01)));
         out.extend(feed(&mut r, &move_all(120_000, -0.03)));
         let moved = out.iter().any(|o| match o {
-            Output::Forward(Motion { slot, x, .. }) => (*x - (0.4 + *slot as f64 * 0.1)).abs() > 1e-9,
+            Output::Forward(Motion { slot, x, .. }) | Output::Late { event: Motion { slot, x, .. }, .. } => (*x - (0.4 + *slot as f64 * 0.1)).abs() > 1e-9,
             _ => false,
         });
         assert!(!moved, "{out:?}");
@@ -670,8 +745,8 @@ mod tests {
               (50_000, Frame), (60_000, Up { slot: 0 }), (60_000, Frame)],
         );
         let cancel = out.iter().position(|o| *o == Output::CancelApp).expect("the app's touch is taken back");
-        assert!(!out[cancel..].iter().any(|o| matches!(o, Output::Forward(_))), "{out:?}");
-        let away = |o: &Output| matches!(o, Output::Forward(Motion { x, y, .. }) if (*x, *y) != (0.5, 0.995));
+        assert!(!out[cancel..].iter().any(to_app), "{out:?}");
+        let away = |o: &Output| matches!(o, Output::Forward(Motion { x, y, .. }) | Output::Late { event: Motion { x, y, .. }, .. } if (*x, *y) != (0.5, 0.995));
         assert!(!out[..cancel].iter().any(away), "the app saw the finger go nowhere: {out:?}");
         assert!(has(&out, |o| matches!(o, Output::EdgeBegin { edge: Edge::Bottom, along } if (*along - 0.5).abs() < 1e-9)));
         assert!(has(&out, |o| matches!(*o, Output::EdgeEnd { outcome: EdgeOutcome::Home, velocity } if velocity > 1.0)), "{out:?}");
@@ -683,13 +758,13 @@ mod tests {
     fn bottom_edge_taps_and_sideways_drags_stay_with_the_app() {
         let mut r = Recognizer::new(Config::default());
         let out = feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.995 }), (0, Frame), (40_000, Motion { slot: 0, x: 0.505, y: 0.99 }), (40_000, Frame), (60_000, Up { slot: 0 }), (60_000, Frame)]);
-        assert!(out.iter().all(|o| matches!(o, Output::Forward(_))), "a tap that rolls a little is the app's: {out:?}");
+        assert!(out.iter().all(to_app), "a tap that rolls a little is the app's: {out:?}");
         assert!(has(&out, |o| matches!(o, Output::Forward(Up { .. }))));
         let out = feed(
             &mut r,
             &[(100_000, Down { slot: 0, x: 0.5, y: 0.995 }), (100_000, Frame), (180_000, Motion { slot: 0, x: 0.6, y: 0.99 }), (180_000, Frame)],
         );
-        assert!(out.iter().all(|o| matches!(o, Output::Forward(_))), "dragging along the edge is the app's: {out:?}");
+        assert!(out.iter().all(to_app), "dragging along the edge is the app's: {out:?}");
     }
 
     #[test]
@@ -712,7 +787,7 @@ mod tests {
             &mut r,
             &[(100_000, Down { slot: 0, x: 0.995, y: 0.8 }), (100_000, Frame), (180_000, Motion { slot: 0, x: 0.995, y: 0.7 }), (180_000, Frame)],
         );
-        assert!(out.iter().all(|o| matches!(o, Output::Forward(_))), "dragging along the edge is the app's: {out:?}");
+        assert!(out.iter().all(to_app), "dragging along the edge is the app's: {out:?}");
     }
 
     #[test]
@@ -727,6 +802,10 @@ mod tests {
     }
 
     /// A finger resting on an app, past the decision window.
+    fn to_app(o: &Output) -> bool {
+        matches!(o, Output::Forward(_) | Output::Late { .. })
+    }
+
     fn resting() -> Recognizer {
         let mut r = Recognizer::new(Config::default());
         let out = feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.5 }), (0, Frame)]);

@@ -59,7 +59,7 @@ fn recorded_taps_stay_with_the_app() {
         let mut r = Recognizer::new(Config::default());
         for timed in trace.events {
             for out in r.handle(timed.t_us, to_screen(timed.event)) {
-                assert!(matches!(out, Output::Forward(_)), "{name}: {out:?}");
+                assert!(matches!(out, Output::Forward(_) | Output::Late { .. }), "{name}: {out:?}");
             }
         }
     }
