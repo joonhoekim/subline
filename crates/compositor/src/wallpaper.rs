@@ -168,10 +168,11 @@ impl Wallpaper {
     }
 }
 
-/// Keeps the last picture decoded, so a new fit or size only fits it again.
+/// The picture is decoded once for the fits asked together and let go after: a picture
+/// that compresses well is many times its file decoded.
 fn work(pending: mpsc::Receiver<Want>, done: channel::Sender<Fitted>) {
-    let mut decoded: Option<(String, Option<RgbaImage>)> = None;
     while let Ok(first) = pending.recv() {
+        let mut decoded: Option<(String, Option<RgbaImage>)> = None;
         // The screen's fit and the one asked ahead: only the last two asked still matter.
         let mut wants = vec![first];
         while let Ok(newer) = pending.try_recv() {
@@ -274,21 +275,27 @@ fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32), ground: [u8; 3]) -> 
         "center" => 1.0,
         _ => sx.max(sy),
     };
-    let (sw, sh) = (((iw * k).round() as u32).max(1), ((ih * k).round() as u32).max(1));
-    let scaled;
-    let shown = if (sw, sh) == image.dimensions() {
-        image
-    } else {
-        scaled = image::DynamicImage::ImageRgba8(image.clone()).resize_exact(sw, sh, FilterType::Triangle).into_rgba8();
-        &scaled
-    };
-    let (ox, oy) = ((w - sw as i32) / 2, (h - sh as i32) / 2);
+    let (sw, sh) = (((iw * k).round() as i32).max(1), ((ih * k).round() as i32).max(1));
+    let (ox, oy) = ((w - sw) / 2, (h - sh) / 2);
     let backdrop = [ground[2], ground[1], ground[0], 255];
     let mut out = backdrop.repeat((w * h) as usize);
-    let (x0, x1) = (ox.max(0), (ox + sw as i32).min(w));
-    let row = (sw * 4) as usize;
-    for y in oy.max(0)..(oy + sh as i32).min(h) {
-        let from = (y - oy) as usize * row + (x0 - ox) as usize * 4;
+    let (x0, x1, y0, y1) = (ox.max(0), (ox + sw).min(w), oy.max(0), (oy + sh).min(h));
+    if x0 >= x1 || y0 >= y1 {
+        return out;
+    }
+    // Only the part on the screen is scaled.
+    let (kx, ky) = (sw as f64 / iw, sh as f64 / ih);
+    let (cx0, cx1) = ((((x0 - ox) as f64 / kx).floor() as u32), (((x1 - ox) as f64 / kx).ceil().min(iw) as u32));
+    let (cy0, cy1) = ((((y0 - oy) as f64 / ky).floor() as u32), (((y1 - oy) as f64 / ky).ceil().min(ih) as u32));
+    let (px0, px1) = (ox + (cx0 as f64 * kx).round() as i32, ox + (cx1 as f64 * kx).round() as i32);
+    let (py0, py1) = (oy + (cy0 as f64 * ky).round() as i32, oy + (cy1 as f64 * ky).round() as i32);
+    let crop = image::imageops::crop_imm(image, cx0, cy0, cx1 - cx0, cy1 - cy0);
+    let (pw, ph) = (((px1 - px0).max(1)) as u32, ((py1 - py0).max(1)) as u32);
+    let shown = if (pw, ph) == (cx1 - cx0, cy1 - cy0) { crop.to_image() } else { image::imageops::resize(&*crop, pw, ph, FilterType::Triangle) };
+    let row = (pw * 4) as usize;
+    let (x1, y1) = (x1.min(px0 + pw as i32), y1.min(py0 + ph as i32));
+    for y in y0..y1 {
+        let from = (y - py0) as usize * row + (x0 - px0) as usize * 4;
         let source = &shown.as_raw()[from..from + (x1 - x0) as usize * 4];
         let at = ((y * w + x0) * 4) as usize;
         for (to, rgba) in out[at..at + source.len()].chunks_exact_mut(4).zip(source.chunks_exact(4)) {
@@ -337,6 +344,8 @@ mod tests {
         assert_eq!((at(&fit, 20, (0, 10)), at(&fit, 20, (19, 10))), ([255, 0, 0], [0, 0, 255]));
         let center = fitted(&image, "center", (60, 60), BACKDROP);
         assert_eq!((at(&center, 60, (5, 30)), at(&center, 60, (15, 30)), at(&center, 60, (45, 30))), (BACKDROP, [255, 0, 0], [0, 0, 255]));
+        let tall = fitted(&image, "fill", (20, 40), BACKDROP);
+        assert_eq!((at(&tall, 20, (0, 0)), at(&tall, 20, (5, 39)), at(&tall, 20, (14, 0)), at(&tall, 20, (19, 39))), ([255, 0, 0], [255, 0, 0], [0, 0, 255], [0, 0, 255]), "only the middle, scaled");
         let clear = RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 0]));
         assert_eq!(at(&fitted(&clear, "fill", (2, 2), BACKDROP), 2, (0, 0)), BACKDROP, "see-through shows the colour");
     }
