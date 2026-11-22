@@ -86,6 +86,7 @@ pub(super) fn tile_icon(tile: Tile, on: Option<bool>) -> &'static str {
         Tile::ColorPicker => "color-select-symbolic",
         Tile::Torch => "weather-clear-symbolic",
         Tile::Hotspot => "network-wireless-hotspot-symbolic",
+        Tile::Haptics => "phone-symbolic",
     }
 }
 

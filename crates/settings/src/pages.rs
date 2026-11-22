@@ -250,7 +250,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-haptics"),
         icon: "phone-symbolic",
         words: || tr!("page-haptics-words"),
-        groups: &[Group { title: String::new, keys: &["haptics.enabled"] }],
+        groups: &[Group { title: String::new, keys: &["haptics.enabled", "haptics.strength"] }],
         build: knobs::page,
     },
     Page {

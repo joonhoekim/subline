@@ -26,6 +26,7 @@ pub enum Detail {
     Sound,
     Shaders,
     Keyboard,
+    Haptics,
 }
 
 pub(super) struct DetailRow {
@@ -37,12 +38,13 @@ pub(super) struct DetailRow {
     pub rows: fn(&Providers, &Settings) -> Vec<Row>,
 }
 
-pub(super) static DETAILS: [DetailRow; 5] = [
+pub(super) static DETAILS: [DetailRow; 6] = [
     DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), rows: wifi_rows },
     DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), rows: bluetooth_rows },
     DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, rows: sound_rows },
     DetailRow { detail: Detail::Shaders, id: "shaders", title: || tr!("control-screen-shader"), switch: Some(Tile::ScreenShader), rows: shader_rows },
     DetailRow { detail: Detail::Keyboard, id: "keyboard", title: || tr!("control-keyboard"), switch: Some(Tile::Keyboard), rows: keyboard_rows },
+    DetailRow { detail: Detail::Haptics, id: "haptics", title: || tr!("control-haptics"), switch: Some(Tile::Haptics), rows: haptics_rows },
 ];
 
 impl Detail {
@@ -89,6 +91,8 @@ pub(super) enum Act {
     Preset(String),
     /// A choice of the settings: its knob and value.
     Choice(&'static str, &'static str),
+    /// A number of the settings: its knob and value.
+    Number(&'static str, f64),
     Settings(&'static str),
 }
 
@@ -266,6 +270,25 @@ fn keyboard_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
     rows
 }
 
+/// The strengths of the vibration's two kinds as three steps each, softest first.
+const STRENGTHS: [(&str, fn() -> String, [f64; 3]); 2] = [("haptics.strength", || tr!("control-haptics-strength"), [0.4, 0.7, 1.0]), ("haptics.key_strength", || tr!("control-haptics-key-strength"), [0.3, 0.56, 0.8])];
+
+fn haptics_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for (key, title, steps) in STRENGTHS {
+        rows.push(Row::line(Kind::Section, title()));
+        let now = settings.number(key);
+        let names: [fn() -> String; 3] = [|| tr!("control-haptics-soft"), || tr!("control-haptics-medium"), || tr!("control-haptics-strong")];
+        for (value, name) in steps.into_iter().zip(names) {
+            let on = (now - value).abs() < 0.005;
+            let mark = if on { Mark::Check } else { Mark::None };
+            rows.push(Row::item(format!("{key}:{value}"), name(), format!("{}%", (value * 100.0).round()), mark, (!on).then_some(Act::Number(key, value)), on));
+        }
+    }
+    rows.push(Row::more("haptics"));
+    rows
+}
+
 const HEAD_H: i32 = 44;
 const BACK_W: i32 = 44;
 const ROW_H: i32 = 52;
@@ -409,6 +432,7 @@ impl crate::panel::Panel {
                     }
                     Act::Preset(name) => cx.fx.push(Fx::ShaderPreset(name)),
                     Act::Choice(key, value) => cx.fx.push(Fx::Settings(vec![(key, subline_config::Value::Choice(value))])),
+                    Act::Number(key, value) => cx.fx.push(Fx::Settings(vec![(key, subline_config::Value::Number(value))])),
                     Act::Settings(page) => {
                         self.cc_close(cx);
                         cx.fx.push(Fx::OpenSettings(Some(page)));

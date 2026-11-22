@@ -512,6 +512,7 @@ tile-keep-awake = Keep Awake
 tile-color-picker = Color Picker
 tile-torch = Torch
 tile-hotspot = Hotspot
+tile-haptics = Vibration
 pinned-title = Pinned to the Dock
 pinned-empty = No pinned apps
 pinned-about = Placed in this order before the dock's divider. Long-press and drag an icon in the dock to change it there too.

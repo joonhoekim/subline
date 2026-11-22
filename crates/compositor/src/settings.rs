@@ -168,7 +168,7 @@ impl Subline {
         self.osk_style_choose();
         self.key_sounds_choose();
         self.osk_skin_choose();
-        self.haptics.set_key_strength(self.settings.number("haptics.key_strength"));
+        self.haptics.set_strengths(self.settings.number("haptics.strength"), self.settings.number("haptics.key_strength"));
         self.providers.key_sounds_hold(self.osk.is_up() && self.settings.flag("keyboard.sound"));
         let s = &self.settings;
         let config = &mut self.recognizer.config;

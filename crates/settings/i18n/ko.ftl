@@ -506,6 +506,7 @@ tile-keep-awake = 깨어 있기
 tile-color-picker = 색 고르기
 tile-torch = 손전등
 tile-hotspot = 핫스팟
+tile-haptics = 진동
 pinned-title = 독에 고정한 앱
 pinned-empty = 고정한 앱이 없다
 pinned-about = 독의 구분선 앞에 이 차례로 놓인다. 독에서 아이콘을 길게 눌러 끌어도 바뀐다.

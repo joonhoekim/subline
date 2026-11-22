@@ -37,7 +37,7 @@ DMS를 띄워 봤을 때 오버뷰의 칸 사이로 다른 그림이 보인 것�
 
 ### 기능 제안 (\[미결\])
 
-[햅틱 더하기](haptics-more.md)(모든 햅틱의 스위치와 세기, 더할 동작), [control center 타일 더하기](control-center-more.md)(핫스팟, 손전등, 깨어 있기).
+[햅틱 더하기](haptics-more.md)(스위치·세기·동작은 했다, 펜과 남은 \[미결\]), [control center 타일 더하기](control-center-more.md)(핫스팟, 손전등, 깨어 있기).
 
 ### 줄이기와 메모리
 

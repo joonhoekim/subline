@@ -220,10 +220,17 @@ fn holding_a_cells_close_button_closes_its_windows() {
     assert_eq!(apps(&compositor).len(), 4, "a tap does not close");
     assert_eq!(compositor.state().view, View::Overview);
 
+    let mut events = Socket::connect_to(&compositor.ipc).unwrap();
+    assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
     compositor.replay_events(&[(0, 0, "down", button)]);
     compositor.wait_held();
     compositor.replay_events(&[(900_000, 0, "up", button)]);
     wait_for("a, b and c to close", || (apps(&compositor) == ["test.d"]).then_some(()));
+    let felt = wait_for("felt", || match events.read_event().ok()? {
+        Event::Feedback { kind: FeedbackKind::Haptic, name, .. } => Some(name),
+        _ => None,
+    });
+    assert_eq!(felt, "double", "a thing done that cannot be undone");
     assert!(windows.iter().all(|w| w.closed.load(Ordering::Relaxed)));
     assert!(!other.closed.load(Ordering::Relaxed), "the other cell keeps its window");
 

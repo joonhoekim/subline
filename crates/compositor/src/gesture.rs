@@ -208,6 +208,7 @@ impl Subline {
                     Output::EdgeBegin { edge: Edge::Bottom, .. } if lock => self.edge = Some((Edge::Bottom, 0.0)),
                     Output::EdgeUpdate { progress } if lock && self.edge.is_some() => self.lock_edge(t_us, Some(progress), false),
                     Output::EdgeEnd { .. } if lock && self.edge.take().is_some() => self.lock_edge(t_us, None, true),
+                    Output::EdgeBegin { .. } | Output::SwipeBegin { .. } | Output::PinchBegin { .. } if lock => self.cue(crate::feedback::Cue::Refused),
                     _ => {}
                 }
             }

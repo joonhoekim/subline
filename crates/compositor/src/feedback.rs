@@ -7,6 +7,7 @@ use subline_config::{
     file::Chosen,
     sound_pack::{self, Class, KeyId, Pack},
 };
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use subline_ipc::FeedbackKind;
 
 use crate::{haptics::Pattern, state::Subline};
@@ -18,6 +19,10 @@ pub enum Cue {
     Tick,
     /// A choice tapped.
     Tap,
+    /// A thing done that cannot be undone: a row closed, the lock gone.
+    Done,
+    /// What the hand asked for was refused.
+    Refused,
     /// A finger landed on an on-screen keyboard key of a class; which key, unless it is not to be
     /// told apart (a password's).
     Key(Class, Option<KeyId>),
@@ -88,15 +93,17 @@ fn key_name(class: Class) -> &'static str {
 impl Cue {
     /// How the settings give this cue.
     pub fn outs(self, settings: &Settings) -> Vec<Out> {
-        let gestures = settings.flag("haptics.enabled");
+        let haptics = settings.flag("haptics.enabled");
         match self {
-            Self::Tick => vec![Out::Haptic { name: "tick", pattern: Some(Pattern::Tick), on: gestures }],
-            Self::Tap => vec![Out::Haptic { name: "tap", pattern: None, on: gestures }],
+            Self::Tick => vec![Out::Haptic { name: "tick", pattern: Some(Pattern::Tick), on: haptics }],
+            Self::Tap => vec![Out::Haptic { name: "tap", pattern: None, on: haptics }],
+            Self::Done => vec![Out::Haptic { name: "double", pattern: Some(Pattern::Double), on: haptics }],
+            Self::Refused => vec![Out::Haptic { name: "buzz", pattern: Some(Pattern::Buzz), on: haptics }],
             Self::Key(class, key) => {
                 let sound = sounds_as(settings, class);
                 let gain = settings.number("keyboard.sound_volume") * settings.number(&format!("keyboard.sound_{}_volume", class.name()));
                 vec![
-                    Out::Haptic { name: "key", pattern: Some(Pattern::Key), on: settings.flag("haptics.keys") },
+                    Out::Haptic { name: "key", pattern: Some(Pattern::Key), on: haptics && settings.flag("haptics.keys") },
                     Out::KeySound { class, sound: sound.unwrap_or(class), key, gain: gain as f32, on: settings.flag("keyboard.sound") && sound.is_some() && gain > 0.0 },
                 ]
             }
@@ -120,6 +127,12 @@ impl Subline {
                     self.emit(subline_ipc::Event::Feedback { kind: FeedbackKind::Haptic, name: name.to_owned(), on });
                     if let Some(pattern) = pattern.filter(|_| on) {
                         self.haptics.play(pattern);
+                        if pattern == Pattern::Double && self.haptics.has_motors() {
+                            let _ = self.loop_handle.insert_source(Timer::from_duration(crate::haptics::DOUBLE_GAP), |_, _, state| {
+                                state.haptics.play(Pattern::Tick);
+                                TimeoutAction::Drop
+                            });
+                        }
                     }
                 }
                 Out::KeySound { class, sound, key, gain, on } => {
@@ -161,10 +174,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keys_and_gestures_are_turned_apart() {
+    fn one_switch_turns_every_haptic_off_and_keys_have_their_own() {
         let (settings, _) = Settings::parse("[haptics]\nenabled = false\nkeys = true\n");
-        assert_eq!(Cue::Tick.outs(&settings), [Out::Haptic { name: "tick", pattern: Some(Pattern::Tick), on: false }]);
-        assert_eq!(Cue::Key(Class::Space, None).outs(&settings)[0], Out::Haptic { name: "key", pattern: Some(Pattern::Key), on: true });
+        for cue in [Cue::Tick, Cue::Tap, Cue::Done, Cue::Refused, Cue::Key(Class::Space, None)] {
+            assert!(cue.outs(&settings).iter().all(|o| !matches!(o, Out::Haptic { on: true, .. })), "{cue:?}");
+        }
+        let (settings, _) = Settings::parse("[haptics]\nkeys = false\n");
+        assert_eq!(Cue::Tick.outs(&settings), [Out::Haptic { name: "tick", pattern: Some(Pattern::Tick), on: true }]);
+        assert_eq!(Cue::Done.outs(&settings), [Out::Haptic { name: "double", pattern: Some(Pattern::Double), on: true }]);
+        assert_eq!(Cue::Refused.outs(&settings), [Out::Haptic { name: "buzz", pattern: Some(Pattern::Buzz), on: true }]);
+        assert_eq!(Cue::Key(Class::Space, None).outs(&settings)[0], Out::Haptic { name: "key", pattern: Some(Pattern::Key), on: false });
         let space = Out::KeySound { class: Class::Space, sound: Class::Space, key: None, gain: 0.6, on: false };
         assert_eq!(Cue::Key(Class::Space, None).outs(&settings)[1], space, "key sounds are off unless asked for");
         let (settings, _) = Settings::parse("[sound]\nvolume_feedback = false\n");
