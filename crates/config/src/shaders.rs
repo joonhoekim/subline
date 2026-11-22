@@ -13,7 +13,7 @@ use std::{
 
 use subline_i18n::tr;
 
-use crate::{Settings, VERSION, remove_path};
+use crate::{Settings, document, remove_in, set_value};
 
 /// `$XDG_CONFIG_HOME/subline/shaders`.
 pub fn dir() -> PathBuf {
@@ -216,13 +216,6 @@ pub(crate) fn read_presets(value: &toml::Value, key: &str, warnings: &mut Vec<St
     presets
 }
 
-fn document(text: &str) -> Result<toml_edit::DocumentMut, String> {
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    if !doc.contains_key("version") {
-        doc["version"] = toml_edit::value(VERSION);
-    }
-    Ok(doc)
-}
 
 /// The table `key` in `table`, made when it is not there: without a header of its own while it
 /// holds only tables.
@@ -239,33 +232,11 @@ fn shaders_mut(doc: &mut toml_edit::DocumentMut) -> Result<&mut dyn toml_edit::T
     child(doc.as_table_mut(), "shaders")
 }
 
-/// Takes `path` out of `[shaders]`, and `[shaders]` with it once empty.
-fn remove_in_shaders(doc: &mut toml_edit::DocumentMut, path: &[&str]) {
-    if let Some(table) = doc.get_mut("shaders").and_then(|t| t.as_table_like_mut()) {
-        remove_path(table, path);
-        if table.is_empty() {
-            doc.remove("shaders");
-        }
-    }
-}
-
 fn number(v: f64) -> toml_edit::Value {
     let v = (v * 1e6).round() / 1e6;
     if v.fract() == 0.0 && v.abs() < 1e15 { (v as i64).into() } else { v.into() }
 }
 
-fn set_value(table: &mut dyn toml_edit::TableLike, key: &str, new: toml_edit::Value) {
-    match table.get_mut(key).and_then(|item| item.as_value_mut()) {
-        Some(old) => {
-            let decor = old.decor().clone();
-            *old = new;
-            *old.decor_mut() = decor;
-        }
-        None => {
-            table.insert(key, toml_edit::value(new));
-        }
-    }
-}
 
 fn set_chain(table: &mut dyn toml_edit::TableLike, chain: &[String]) {
     set_value(table, "chain", chain.iter().map(String::as_str).collect::<toml_edit::Array>().into());
@@ -286,7 +257,7 @@ fn set_values(table: &mut dyn toml_edit::TableLike, shader: &str, values: &[(Str
 
 fn set_chain_in(doc: &mut toml_edit::DocumentMut, chain: &[String]) -> Result<(), String> {
     match chain.is_empty() {
-        true => remove_in_shaders(doc, &["chain"]),
+        true => remove_in(doc, "shaders", &["chain"]),
         false => set_chain(shaders_mut(doc)?, chain),
     }
     Ok(())
@@ -304,7 +275,7 @@ pub fn edit_value(text: &str, shader: &str, knob: &str, value: Option<f64>) -> R
     let mut doc = document(text)?;
     match value {
         Some(v) => set_value(child(child(shaders_mut(&mut doc)?, "values")?, shader)?, knob, number(v)),
-        None => remove_in_shaders(&mut doc, &["values", shader, knob]),
+        None => remove_in(&mut doc, "shaders", &["values", shader, knob]),
     }
     Ok(doc.to_string())
 }
@@ -317,7 +288,7 @@ pub fn apply_preset(text: &str, name: &str) -> Result<String, String> {
     let mut doc = document(text)?;
     set_chain_in(&mut doc, &preset.chain)?;
     for shader in &preset.chain {
-        remove_in_shaders(&mut doc, &["values", shader]);
+        remove_in(&mut doc, "shaders", &["values", shader]);
         let values = preset.values.get(shader).map_or(&[][..], Vec::as_slice);
         if !values.is_empty() {
             set_values(child(shaders_mut(&mut doc)?, "values")?, shader, values)?;
@@ -351,7 +322,7 @@ pub fn save_preset(text: &str, name: &str) -> Result<String, String> {
 /// `text` without preset `name`.
 pub fn delete_preset(text: &str, name: &str) -> Result<String, String> {
     let mut doc = document(text)?;
-    remove_in_shaders(&mut doc, &["presets", name]);
+    remove_in(&mut doc, "shaders", &["presets", name]);
     Ok(doc.to_string())
 }
 

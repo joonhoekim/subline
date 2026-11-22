@@ -26,10 +26,7 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
         });
         return edit_look_tune(text, &look, tune, value);
     }
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    if !doc.contains_key("version") {
-        doc["version"] = toml_edit::value(VERSION);
-    }
+    let mut doc = document(text)?;
     let mut path: Vec<&str> = key.split('.').collect();
     let section = path.remove(0);
     let (name, within) = path.split_last().expect("knob keys are section.name");
@@ -52,25 +49,9 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
                 }
                 table = table.get_mut(part).and_then(|t| t.as_table_like_mut()).ok_or_else(|| tr!("config-key-not-table", key = format!("{section}.{part}")))?;
             }
-            match table.get_mut(name).and_then(|item| item.as_value_mut()) {
-                Some(value) => {
-                    let decor = value.decor().clone();
-                    *value = new;
-                    *value.decor_mut() = decor;
-                }
-                None => {
-                    table.insert(name, toml_edit::value(new));
-                }
-            }
+            set_value(table, name, new);
         }
-        None => {
-            if let Some(table) = doc.get_mut(section).and_then(|t| t.as_table_like_mut()) {
-                remove_path(table, &path);
-                if table.is_empty() && !doc[section].as_table().is_some_and(|t| t.iter().any(|(_, v)| v.is_table())) {
-                    doc.remove(section);
-                }
-            }
-        }
+        None => remove_in(&mut doc, section, &path),
     }
     Ok(doc.to_string())
 }
@@ -81,6 +62,39 @@ pub(crate) fn section_mut<'a>(doc: &'a mut toml_edit::DocumentMut, name: &str) -
         doc[name] = toml_edit::table();
     }
     doc[name].as_table_like_mut().ok_or_else(|| tr!("config-section-not-table", section = name))
+}
+
+/// The file parsed, with `version` written when it is not there.
+pub(crate) fn document(text: &str) -> Result<toml_edit::DocumentMut, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    if !doc.contains_key("version") {
+        doc["version"] = toml_edit::value(VERSION);
+    }
+    Ok(doc)
+}
+
+/// `key` set to `new`, keeping the comments around the value it replaces.
+pub(crate) fn set_value(table: &mut dyn toml_edit::TableLike, key: &str, new: toml_edit::Value) {
+    match table.get_mut(key).and_then(|item| item.as_value_mut()) {
+        Some(old) => {
+            let decor = old.decor().clone();
+            *old = new;
+            *old.decor_mut() = decor;
+        }
+        None => {
+            table.insert(key, toml_edit::value(new));
+        }
+    }
+}
+
+/// Takes `path` out of the top-level table `section`, and the section with it once empty.
+pub(crate) fn remove_in(doc: &mut toml_edit::DocumentMut, section: &str, path: &[&str]) {
+    if let Some(table) = doc.get_mut(section).and_then(|t| t.as_table_like_mut()) {
+        remove_path(table, path);
+        if table.is_empty() {
+            doc.remove(section);
+        }
+    }
 }
 
 /// Takes out `path` and the tables it leaves empty on the way.
@@ -111,18 +125,10 @@ pub fn edit_cell_names(text: &str, grid: usize, names: &[String]) -> Result<Stri
         0 => "names".to_owned(),
         g => format!("names_{}", g + 1),
     };
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    if !doc.contains_key("version") {
-        doc["version"] = toml_edit::value(VERSION);
-    }
+    let mut doc = document(text)?;
     let keep = names.iter().rposition(|n| !n.trim().is_empty()).map_or(0, |i| i + 1);
     if keep == 0 {
-        if let Some(table) = doc.get_mut("workspaces").and_then(|t| t.as_table_like_mut()) {
-            table.remove(&key);
-            if table.is_empty() {
-                doc.remove("workspaces");
-            }
-        }
+        remove_in(&mut doc, "workspaces", &[&key]);
     } else {
         let array: toml_edit::Array = names[..keep].iter().map(|n| n.trim()).collect();
         section_mut(&mut doc, "workspaces")?.insert(&key, toml_edit::value(array));
@@ -148,19 +154,9 @@ pub fn edit_grid_size(text: &str, grid: usize, size: Option<(usize, usize)>) -> 
         return Err(tr!("config-no-grid", grid = grid + 1));
     }
     let key = format!("size_{}", grid + 1);
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    if !doc.contains_key("version") {
-        doc["version"] = toml_edit::value(VERSION);
-    }
+    let mut doc = document(text)?;
     match size {
-        None => {
-            if let Some(table) = doc.get_mut("workspaces").and_then(|t| t.as_table_like_mut()) {
-                table.remove(&key);
-                if table.is_empty() {
-                    doc.remove("workspaces");
-                }
-            }
-        }
+        None => remove_in(&mut doc, "workspaces", &[&key]),
         Some(size) => {
             section_mut(&mut doc, "workspaces")?.insert(&key, toml_edit::value(grid_size_text(size)));
         }
@@ -195,47 +191,22 @@ pub fn edit_control_center_tiles(text: &str, tiles: Option<&[String]>) -> Result
 
 /// `text` with a list of strings set, or taken out (and its section with it once empty).
 pub(crate) fn edit_list(text: &str, section: &str, key: &str, items: Option<&[String]>) -> Result<String, String> {
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    if !doc.contains_key("version") {
-        doc["version"] = toml_edit::value(VERSION);
-    }
+    let mut doc = document(text)?;
     let Some(items) = items else {
-        if let Some(table) = doc.get_mut(section).and_then(|t| t.as_table_like_mut()) {
-            table.remove(key);
-            if table.is_empty() {
-                doc.remove(section);
-            }
-        }
+        remove_in(&mut doc, section, &[key]);
         return Ok(doc.to_string());
     };
     let array: toml_edit::Array = items.iter().map(String::as_str).collect();
     let table = section_mut(&mut doc, section)?;
-    match table.get_mut(key).and_then(|item| item.as_value_mut()) {
-        Some(value) => {
-            let decor = value.decor().clone();
-            *value = array.into();
-            *value.decor_mut() = decor;
-        }
-        None => {
-            table.insert(key, toml_edit::value(array));
-        }
-    }
+    set_value(table, key, array.into());
     Ok(doc.to_string())
 }
 
 /// `text` with look `look`'s tune `tune` set, or taken out (and its tables with it once empty).
 pub fn edit_look_tune(text: &str, look: &str, tune: &str, value: Option<Turned>) -> Result<String, String> {
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    if !doc.contains_key("version") {
-        doc["version"] = toml_edit::value(VERSION);
-    }
+    let mut doc = document(text)?;
     let Some(value) = value else {
-        if let Some(looks) = doc.get_mut("look").and_then(|t| t.as_table_like_mut()) {
-            remove_path(looks, &[look, tune]);
-            if looks.is_empty() {
-                doc.remove("look");
-            }
-        }
+        remove_in(&mut doc, "look", &[look, tune]);
         return Ok(doc.to_string());
     };
     if !doc.contains_key("look") {
@@ -255,16 +226,7 @@ pub fn edit_look_tune(text: &str, look: &str, tune: &str, value: Option<Turned>)
         }
         Turned::Word(w) => w.into(),
     };
-    match table.get_mut(tune).and_then(|item| item.as_value_mut()) {
-        Some(old) => {
-            let decor = old.decor().clone();
-            *old = new;
-            *old.decor_mut() = decor;
-        }
-        None => {
-            table.insert(tune, toml_edit::value(new));
-        }
-    }
+    set_value(table, tune, new);
     Ok(doc.to_string())
 }
 
@@ -283,31 +245,14 @@ pub fn edit_touch_output(text: &str, output: &str) -> Result<String, String> {
 /// A string that is no knob set in its section; empty, it is taken out, and its section with it
 /// when nothing else is there.
 fn edit_text(text: &str, section: &str, key: &str, new: &str) -> Result<String, String> {
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    if !doc.contains_key("version") {
-        doc["version"] = toml_edit::value(VERSION);
-    }
+    let mut doc = document(text)?;
     let new = new.trim();
     if new.is_empty() {
-        if let Some(table) = doc.get_mut(section).and_then(|t| t.as_table_like_mut()) {
-            table.remove(key);
-            if table.is_empty() {
-                doc.remove(section);
-            }
-        }
+        remove_in(&mut doc, section, &[key]);
         return Ok(doc.to_string());
     }
     let table = section_mut(&mut doc, section)?;
-    match table.get_mut(key).and_then(|item| item.as_value_mut()) {
-        Some(value) => {
-            let decor = value.decor().clone();
-            *value = new.into();
-            *value.decor_mut() = decor;
-        }
-        None => {
-            table.insert(key, toml_edit::value(new));
-        }
-    }
+    set_value(table, key, new.into());
     Ok(doc.to_string())
 }
 
@@ -315,21 +260,17 @@ fn edit_text(text: &str, section: &str, key: &str, new: &str) -> Result<String, 
 /// everything else in the file stays as it was. An entry spelled differently for the same keys
 /// is the one changed, keeping its place and comment; further ones for the same keys go.
 pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<String, String> {
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    if !doc.contains_key("version") {
-        doc["version"] = toml_edit::value(VERSION);
-    }
+    let mut doc = document(text)?;
     let bind = doc.get_mut("keys").and_then(|k| k.get_mut("bind")).and_then(|b| b.as_table_like_mut());
     let mut done = false;
+    let mut emptied = false;
     if let Some(bind) = bind {
         let same: Vec<String> = bind.iter().map(|(k, _)| k.to_owned()).filter(|k| same_combo(k, combo)).collect();
         for (i, key) in same.iter().enumerate() {
             match (i, action) {
                 (0, Some(action)) => {
-                    if let Some(value) = bind.get_mut(key).and_then(|item| item.as_value_mut()) {
-                        let decor = value.decor().clone();
-                        *value = action.into();
-                        *value.decor_mut() = decor;
+                    if bind.get(key).is_some_and(|item| item.is_value()) {
+                        set_value(bind, key, action.into());
                     }
                     done = true;
                 }
@@ -338,14 +279,10 @@ pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<Str
                 }
             }
         }
-        if bind.is_empty() {
-            if let Some(keys) = doc.get_mut("keys").and_then(|k| k.as_table_like_mut()) {
-                keys.remove("bind");
-                if keys.is_empty() {
-                    doc.remove("keys");
-                }
-            }
-        }
+        emptied = bind.is_empty();
+    }
+    if emptied {
+        remove_in(&mut doc, "keys", &["bind"]);
     }
     if let (Some(action), false) = (action, done) {
         if !doc.contains_key("keys") {

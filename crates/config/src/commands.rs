@@ -38,17 +38,9 @@ pub fn read(value: &toml::Value, warnings: &mut Vec<String>) -> Vec<Command> {
 /// `text` with `[home] commands` set to `commands`, or taken out (and the section once empty)
 /// for none.
 pub fn edit(text: &str, commands: &[Command]) -> Result<String, String> {
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    if !doc.contains_key("version") {
-        doc["version"] = toml_edit::value(crate::VERSION);
-    }
+    let mut doc = crate::document(text)?;
     if commands.is_empty() {
-        if let Some(table) = doc.get_mut("home").and_then(|t| t.as_table_like_mut()) {
-            table.remove("commands");
-            if table.is_empty() {
-                doc.remove("home");
-            }
-        }
+        crate::remove_in(&mut doc, "home", &["commands"]);
         return Ok(doc.to_string());
     }
     let mut array = toml_edit::Array::new();
