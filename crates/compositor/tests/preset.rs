@@ -64,3 +64,40 @@ fn a_saved_grid_comes_back_in_its_cells() {
     assert!(preset(&c, PresetCommand::List).is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_grids_menu_in_the_overview_saves_and_brings_back() {
+    let dir = std::env::temp_dir().join(format!("subline-preset-menu-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("applications")).unwrap();
+    fs::write(dir.join("applications/test.a.desktop"), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
+    let c = Compositor::new("1520x952").envs(&[("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
+    let _a = open(&c, "test.a");
+    c.action(subline_ipc::Action::Overview);
+    let hits = || c.state().overview_hits;
+    let middle = |name: &str| {
+        let r = wait_for(name, || hits().into_iter().find(|h| h.name == name)).rect;
+        c.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0))
+    };
+    let rows = || hits().into_iter().filter(|h| h.name.starts_with("menu:")).map(|h| h.name).collect::<Vec<_>>();
+    c.wait_still();
+
+    let chip = middle("grid:1");
+    c.replay_events(&[(0, 0, "down", chip)]);
+    c.wait_held();
+    c.replay_events(&[(700_000, 0, "up", chip)]);
+    wait_for("the menu", || (!rows().is_empty()).then_some(()));
+    assert_eq!(rows(), ["menu:이 배치를 프리셋으로 저장"]);
+    assert_eq!(c.state().grids.len(), 1, "holding the button does not go to its grid");
+    c.tap(middle("menu:이 배치를 프리셋으로 저장"));
+    wait_for("saved", || fs::read_dir(dir.join("subline/presets")).ok().and_then(|mut d| d.next()).map(|_| ()));
+    assert!(rows().is_empty(), "the menu closed");
+    assert_eq!(preset(&c, PresetCommand::List), ["a"], "named after its app");
+
+    c.pointer_to(middle("grid:1"));
+    c.click_secondary();
+    wait_for("the menu by a right click", || (rows().len() == 2).then_some(()));
+    c.tap(middle("menu:a"));
+    wait_for("a new grid for it", || (c.state().grids.len() == 2).then_some(()));
+    let _ = fs::remove_dir_all(&dir);
+}

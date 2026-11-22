@@ -21,7 +21,7 @@ fn path(name: &str) -> Result<PathBuf, String> {
 }
 
 /// The presets by name, the latest saved first.
-fn list() -> Vec<String> {
+pub(crate) fn list() -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir()) else { return Vec::new() };
     let mut found: Vec<(std::time::SystemTime, String)> = entries
         .flatten()

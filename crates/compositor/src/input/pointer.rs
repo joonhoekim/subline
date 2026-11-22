@@ -177,7 +177,7 @@ impl Subline {
         let on_shell = self.press_on_shell(at);
         let greeter = self.modal() == Some(crate::surfaces::ModalKind::Greeter);
         let shell = pressed && ((on_shell && free) || greeter);
-        if shell && button == BTN_RIGHT && !self.shell_pointer && self.home_secondary(at) {
+        if shell && button == BTN_RIGHT && !self.shell_pointer && (self.home_secondary(at) || self.overview_secondary(at)) {
             return;
         }
         if button == BTN_LEFT && (shell || self.shell_pointer) {

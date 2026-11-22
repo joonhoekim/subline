@@ -946,6 +946,10 @@ pub struct ShellState {
     /// The on-screen keyboard's menu, while it is open: its rows by name, where they are.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub osk_menu: Vec<ControlHit>,
+    /// In the overview, the grids' buttons ("grid:<n>") and the open grid menu's rows
+    /// ("menu:<words>"), from the display's corner.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overview_hits: Vec<ControlHit>,
     /// What the app with the keyboard focus says through text-input, while a surface has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_input: Option<TextInputState>,

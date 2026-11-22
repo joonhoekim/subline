@@ -28,6 +28,7 @@ mod gpu;
 mod fullscreen;
 mod greetd;
 mod greeter;
+mod grid_menu;
 mod grids;
 mod haptics;
 mod i18n;

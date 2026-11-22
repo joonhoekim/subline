@@ -101,6 +101,9 @@ impl Subline {
     }
 
     pub fn set_view(&mut self, view: View) {
+        if view != View::Overview {
+            self.grid_menu_close();
+        }
         self.desk_mut().shell.view = view;
         self.desk_mut().shell.whole = false;
         self.desk_mut().shell.dock = view == View::Overview;

@@ -103,6 +103,8 @@ enum Target {
     GridDrag(usize),
     Settings,
     RowClose { index: usize, tiles: Vec<Tile>, done: bool },
+    /// On the open grid menu: a choice, or away from it.
+    GridMenu(Option<crate::grid_menu::GridChoice>),
 }
 
 pub(crate) struct CellRow {
@@ -137,6 +139,7 @@ pub struct Overview {
     hint: Option<(usize, Instant, Slide)>,
     rows: Memo<(), Rc<Vec<CellRow>>>,
     grids: Memo<(), Rc<Vec<GridRow>>>,
+    pub(crate) menu: crate::grid_menu::GridMenu,
 }
 
 /// A display's row of grid buttons: the display, the row, its buttons.
@@ -166,10 +169,14 @@ impl Subline {
     }
 
     fn shell_touch_down(&mut self, slot: u32, pos: Point<f64, Logical>) {
-        let target = self.overview_target(pos);
+        let target = match self.grid_menu_hit(pos) {
+            Some(hit) => Target::GridMenu(hit),
+            None => self.overview_target(pos),
+        };
         let press = match target {
             Target::RowClose { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.row_close_held(press))),
             Target::Tile(_) => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.overview_tile_held(press))),
+            Target::Grid(_) => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.grid_chip_held(press))),
             _ => None,
         };
         let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
@@ -180,6 +187,12 @@ impl Subline {
     /// Whether the overview keeps the finger.
     fn shell_touch_moved(&mut self, touch: &mut ShellTouch, pos: Point<f64, Logical>, t_us: u64) -> bool {
         touch.track.last = pos;
+        if let Target::GridMenu(_) = touch.target {
+            // Its row under the finger now, as a button follows a finger that slides off it.
+            touch.target = Target::GridMenu(self.grid_menu_hit(pos).flatten());
+            self.request_redraw();
+            return true;
+        }
         let threshold = self.mm(self.recognizer.config.move_threshold_mm);
         if let Target::Grid(grid) = touch.target
             && touch.track.past(threshold)
@@ -361,10 +374,38 @@ impl Subline {
                 return;
             }
             Target::GridDrag(_) => return,
+            Target::GridMenu(Some(choice)) => {
+                self.grid_menu_choose(choice);
+                return;
+            }
+            Target::GridMenu(None) => {
+                self.grid_menu_close();
+                return;
+            }
             Target::Empty => {}
         }
         self.set_view(View::Ribbon);
         self.relayout();
+    }
+
+    /// A grid's button held still opens its menu; the lift that follows does nothing.
+    fn grid_chip_held(&mut self, press: LongPress) {
+        let Some(ShellTouch { target: Target::Grid(grid), track: TouchTrack { axis: None, last, .. }, press: since, .. }) = &self.shell_touch else { return };
+        if *since != Some(press) || self.desk().shell.view != View::Overview {
+            return;
+        }
+        let (grid, last) = (*grid, *last);
+        let Some(chip) = self.grid_chips().into_iter().find(|c| !c.new && c.grid == grid && c.rect.to_f64().contains(last)) else { return };
+        self.shell_touch = None;
+        self.grid_menu_open(grid, chip.rect);
+    }
+
+    /// The grid menu's choice under the finger, to draw pressed.
+    pub(crate) fn grid_menu_pressed(&self) -> Option<crate::grid_menu::GridChoice> {
+        match &self.shell_touch {
+            Some(ShellTouch { target: Target::GridMenu(choice), .. }) => choice.clone(),
+            _ => None,
+        }
     }
 
     /// A tile held still is lifted to be put elsewhere; the finger is the lifted tile's now.
@@ -998,6 +1039,7 @@ impl Overview {
         if self.hint.as_ref().is_some_and(|(_, until, _)| *until <= now) {
             self.hint = None;
         }
+        self.menu.fade.tick(now);
     }
 
     /// `closing`: a close button held, as far as it is.
@@ -1005,6 +1047,7 @@ impl Overview {
         [&self.pan.0.slide, &self.pan.1.slide, &self.follow.0, &self.follow.1].iter().any(|s| s.motion.is_moving())
             || closing.is_some_and(|p| p < 1.0)
             || self.hint.as_ref().is_some_and(|(_, _, fill)| fill.motion.is_moving())
+            || self.menu.fade.is_moving()
     }
 
     /// The list of cells, the grids' buttons, the settings row, the empty cells' places and
@@ -1389,6 +1432,9 @@ impl Subline {
         let held = self.overview_held(here.display);
         let overview = self.displays.list[here.display].desk.shell.view == View::Overview;
         let facts = (overview || held.grid.is_some()).then(|| self.grid_facts(here.display));
+        let pressed = self.grid_menu_pressed();
+        let menu = self.grid_menu_shown(here.display, here.viewport, pressed, here.frame);
+        let grow = self.settings.number("gesture.menu_grow");
         self.parts(here, |p| {
             let active = p.cx.layout.active_cell();
             let (focused, zoom) = {
@@ -1402,7 +1448,14 @@ impl Subline {
             let desk = &*p.desk;
             let scene = Scene::of(&p.cx, desk, p.drag, p.space, p.dialogs);
             elements.extend(Overview::render(&scene, &mut crate::surfaces::draw!(p, renderer, scale), &desk.motion, held, facts, desk.wallpaper.blurred.as_deref()));
-            elements
+            match &menu {
+                Some((menu, t)) => {
+                    let mut over = crate::draw::menu(p.paint, renderer, menu, *t, grow, scale);
+                    over.extend(elements);
+                    over
+                }
+                None => elements,
+            }
         })
     }
 }

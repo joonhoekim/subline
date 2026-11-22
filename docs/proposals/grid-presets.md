@@ -101,7 +101,7 @@ cwd = "/home/jh/git/surface-pro-9-lab"
 ## 순서
 
 1. **했다**: 파일 형식과 `subline msg preset save/load/list/rm`(기본 규칙만: desktop `Exec` + cwd), 명령은 `cd '<cwd>' && <명령>`으로 띄운다(`Session::start_preset`). 통합 시험: headless에서 창 셋을 띄우고 저장, 닫고, 불러와 같은 칸·모양에 서는지.
-2. 오버뷰의 길게 누르기·오른쪽 클릭과 격자 메뉴. 둘러보기(`crates/tutorial/steps.toml`)에 한 단계.
+2. **했다**: 오버뷰의 격자 단추 길게 누르기·오른쪽 클릭과 격자 메뉴(`grid_menu.rs`), 둘러보기에 한 단계. 칸 사이 빈 곳의 길게 누르기와 "프리셋 관리…"는 하지 않았다(빈 곳은 이미 칸을 누르는 자리이고, 관리 페이지는 4단계).
 3. 앱 규칙 표(VS Code, subline-terminal). 4. 설정 앱의 프리셋 페이지(이름 바꾸기, 지우기, 명령 고치기).
 
 ## 정할 것
