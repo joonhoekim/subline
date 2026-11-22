@@ -1543,7 +1543,7 @@ Surface Pro 9 도우미에 있던 기능을 컴포지터로 옮겼다(사람: �
 
 ## 83 부하 아래의 잠금과 터치, 잠금 미루기와 깨어 있기
 
-[부하 아래](proposals/under-load.md)에서 고친 것과 새 타일 둘. headless 시험(`tests/power.rs`, `tests/lock.rs`, `tests/gesture.rs`)으로 본 것은 적지 않는다. 기기에는 아직 설치하지 않았다.
+[부하 아래](testing.md#부하-아래)에서 고친 것과 새 타일 둘. headless 시험(`tests/power.rs`, `tests/lock.rs`, `tests/gesture.rs`)으로 본 것은 적지 않는다. 기기에는 아직 설치하지 않았다.
 
 **해 볼 것**
 

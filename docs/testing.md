@@ -512,6 +512,18 @@ osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레�
 
 bench는 가짜 기계(온도 하나)와 짧은 시나리오라 둘 다 거의 보이지 않는다(`malloc_trim`은 two-displays 한 번에 4번). 같은 날 `tools/bench.sh`는 home·osk·ribbon·screen-shader·two-displays의 CPU 시간이 기준선보다 16~48% 높았는데, 고치기 전 커밋(c1809bd)으로 two-displays와 ribbon-swipe를 다시 재도 같았다(635 대 646 ms, 273 대 284 ms). 기기의 상태라 기준선은 다시 쓰지 않았다.
 
+### 부하 아래
+
+CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않고, 한 번 누른 키가 여러 번 들어가고, 짧은 터치 스크롤이 묻힌 것을 계기로 둔 도구와 순서다.
+
+- `tools/check/under-load.py [--seconds 120] [--load cpu|io|both|none] [--pid PID]`: 살아 있는 세션의 메인 스레드를 1초마다 적는다: 런큐 대기(`schedstat`), major fault, 100 Hz로 본 상태와 D 상태의 `wchan`, PSI, `/proc/meminfo`의 `Dirty`, `session.log`의 libinput `lagging behind` 줄과 컴포지터의 `input read late` 줄. `--load cpu|io|both`면 stress-ng를 빌드처럼 `system.slice`에서 띄우고(`sudo systemd-run`), `none`이면 그때 도는 것(진짜 빌드)을 잰다. 결과는 `~/subline-checks/<시각>-load/{samples.tsv,report.md}`다.
+- 컴포지터는 libinput 이벤트의 시각과 읽은 때의 차이가 100 ms를 넘으면 시작에 경고 한 줄(`input read late`, 장치와 지연), 따라잡으면 한 줄(`input caught up`, 최악과 늦은 이벤트 수)을 남긴다(`input/lag.rs`). 입력이 없는 동안의 멈춤은 보이지 않는다.
+- 같이 켜 둘 것: `subline msg perf on`(놓친 프레임, build/render 백분위), `~/.config/subline/rust_log`에 `subline=debug,subline::input=trace`(다시 로그인), `journalctl -f -k -u systemd-logind`(잠들기 전 `Filesystems sync`의 시간).
+- 할 것: 터미널에 같은 글자를 여러 번 치기(반복된 글자 수), 한 손 엄지로 5 cm 이하의 짧은 스크롤 열 번, 유휴 잠자기(배터리에서 `power.suspend_idle_min_battery = 1`), 잠금 풀기. 터치는 세 층을 견준다: `libinput record`(입력 데몬이 낸 시각), 컴포지터의 입력 trace, 앱이 받은 것(`WAYLAND_DEBUG=1`의 `wl_touch.motion` 시각).
+- 메모리 부하는 살아 있는 세션을 OOM으로 죽일 수 있어 인위로 걸지 않는다. 진짜 빌드 중 `--load none`으로 잰다.
+
+stress-ng CPU 12 + 디스크 쓰기 2를 120초 건 첫 측정(Surface Pro 9): 메인 스레드의 런큐 대기는 timeslice마다 26 µs에서 평균 약 0.9 ms(최악 1.9 ms), 1초 동안의 합은 최악 88 ms, major fault와 D 상태는 0, `Dirty`는 최대 1.7 GB였다. CPU 경쟁만으로는 커널 빌드 중 본 수백 ms(libinput이 남긴 지연: keyd 키보드 320 ms, 터치스크린 1140 ms)가 나오지 않는다. 남은 후보는 빌드의 메모리 압박(회수와 fault)과 dirty 한계에서의 쓰기 막힘이다.
+
 ## 동작마다 확인하는 층
 
 | 영역 | 단위 | headless | DRM(vkms) | 실기기 조용한 | 실기기 운전 | 남은 것 |
