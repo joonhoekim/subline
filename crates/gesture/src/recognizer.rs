@@ -192,23 +192,6 @@ impl Recognizer {
         }
     }
 
-    /// Until when the app's motion is held back for the decision window, if any is.
-    pub fn held_until(&self) -> Option<u64> {
-        match self.state {
-            State::Observing { first_down_us } if !self.held.is_empty() => Some(first_down_us + self.config.decision_window_us),
-            _ => None,
-        }
-    }
-
-    /// The decision window is over at `t_us` with no event to say so: the held motion goes out.
-    pub fn release_held(&mut self, t_us: u64) -> Vec<Output> {
-        let mut out = Vec::new();
-        if self.held_until().is_some_and(|until| t_us > until) {
-            self.flush_held(0, &mut out);
-        }
-        out
-    }
-
     pub fn is_swiping(&self) -> bool {
         matches!(self.state, State::Swiping { .. })
     }
@@ -227,11 +210,6 @@ impl Recognizer {
         }
 
         let window = self.config.decision_window_us;
-        if let State::Observing { first_down_us } = self.state
-            && t_us > first_down_us + window
-        {
-            self.flush_held(0, &mut out);
-        }
         let mut side = None;
         if let TouchEvent::Down { slot, x, y } = event {
             self.candidate_to_app(&mut out);
@@ -475,20 +453,19 @@ impl Recognizer {
         out
     }
 
-    /// Motion is held back during the decision window and while three fingers are a candidate,
-    /// so a swipe's first fingers do not drag in the app before the shell takes them.
-    fn holding(&self, t_us: u64) -> bool {
-        match self.state {
-            State::Observing { first_down_us } => t_us <= first_down_us + self.config.decision_window_us,
-            State::Candidate { .. } | State::SideCandidate { .. } => true,
-            _ => false,
-        }
+    /// Motion is held back while three fingers are a candidate, so a swipe does not drag in the
+    /// app before the shell takes it. Fewer fingers move the app at once, or a flick done within
+    /// the decision window would reach it only at the lift, all at one time, and apps that time
+    /// motion as it arrives (Chrome) see no speed to fling with; a swipe the later fingers start
+    /// takes the touch back with wl_touch.cancel.
+    fn holding(&self) -> bool {
+        matches!(self.state, State::Candidate { .. } | State::SideCandidate { .. })
     }
 
     fn forward(&mut self, t_us: u64, event: TouchEvent, out: &mut Vec<Output>) {
         match event {
             TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } if !self.sent.contains_key(&slot) => {}
-            TouchEvent::Motion { slot, x, y } if self.holding(t_us) => {
+            TouchEvent::Motion { slot, x, y } if self.holding() => {
                 if self.held.len() == HELD {
                     self.held.remove(0);
                 }
@@ -653,73 +630,30 @@ mod tests {
     }
 
     #[test]
-    fn motion_inside_the_window_is_held_then_caught_up() {
+    fn one_or_two_fingers_move_the_app_at_once() {
         let mut r = Recognizer::new(Config::default());
-        let out = feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.5 }), (0, Frame)]);
-        assert_eq!(out.len(), 2, "the landing goes to the app at once");
-        let out = feed(&mut r, &[(20_000, Motion { slot: 0, x: 0.52, y: 0.5 }), (20_000, Frame)]);
-        assert!(out.is_empty(), "held: {out:?}");
-        let out = feed(&mut r, &[(70_000, Motion { slot: 0, x: 0.55, y: 0.5 }), (70_000, Frame)]);
-        assert_eq!(
-            out,
-            [
-                Output::Late { t_us: 20_000, event: Motion { slot: 0, x: 0.52, y: 0.5 } },
-                Output::Late { t_us: 20_000, event: Frame },
-                Output::Forward(Motion { slot: 0, x: 0.55, y: 0.5 }),
-                Output::Forward(Frame)
-            ]
-        );
-    }
-
-    #[test]
-    fn held_motion_goes_out_when_the_window_ends_without_an_event() {
-        let mut r = Recognizer::new(Config::default());
-        feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.5 }), (0, Frame)]);
-        assert_eq!(r.held_until(), None, "nothing held");
-        feed(&mut r, &[(20_000, Motion { slot: 0, x: 0.52, y: 0.5 }), (20_000, Frame)]);
-        assert_eq!(r.held_until(), Some(60_000));
-        assert!(r.release_held(50_000).is_empty(), "not yet");
-        assert_eq!(r.release_held(61_000), [Output::Late { t_us: 20_000, event: Motion { slot: 0, x: 0.52, y: 0.5 } }, Output::Late { t_us: 20_000, event: Frame }]);
-        assert_eq!(r.held_until(), None);
-        let out = feed(&mut r, &[(70_000, Motion { slot: 0, x: 0.53, y: 0.5 }), (70_000, Frame)]);
-        assert_eq!(out, [Output::Forward(Motion { slot: 0, x: 0.53, y: 0.5 }), Output::Forward(Frame)]);
+        let out = feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.5 }), (0, Frame), (16_000, Motion { slot: 0, x: 0.51, y: 0.5 }), (16_000, Frame)]);
+        assert_eq!(out[2..], [Output::Forward(Motion { slot: 0, x: 0.51, y: 0.5 }), Output::Forward(Frame)], "a flick inside the window is not held");
+        let out = feed(&mut r, &[(20_000, Down { slot: 1, x: 0.6, y: 0.5 }), (20_000, Frame), (30_000, Motion { slot: 1, x: 0.61, y: 0.5 }), (30_000, Frame)]);
+        assert_eq!(out[2..], [Output::Forward(Motion { slot: 1, x: 0.61, y: 0.5 }), Output::Forward(Frame)]);
     }
 
     #[test]
     fn every_held_sample_goes_out_with_its_time() {
         let mut r = Recognizer::new(Config::default());
-        feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.5 }), (0, Down { slot: 1, x: 0.6, y: 0.5 }), (0, Frame)]);
+        feed(&mut r, &three_down(0));
         let mut events = Vec::new();
         for (i, t) in [8_000, 16_000, 24_000].into_iter().enumerate() {
-            let d = (i + 1) as f64 * 0.01;
-            events.extend([(t, Motion { slot: 0, x: 0.5, y: 0.5 + d }), (t, Motion { slot: 1, x: 0.6, y: 0.5 + d }), (t, Frame)]);
+            let d = (i + 1) as f64 * 0.001;
+            events.extend([(t, Motion { slot: 0, x: 0.4, y: 0.5 + d }), (t, Motion { slot: 1, x: 0.5, y: 0.5 + d }), (t, Frame)]);
         }
-        assert!(feed(&mut r, &events).is_empty());
+        assert!(feed(&mut r, &events).is_empty(), "three fingers, a candidate: held");
         let out = feed(&mut r, &[(40_000, Up { slot: 0 }), (40_000, Frame)]);
         let late: Vec<_> = out.iter().filter_map(|o| if let Output::Late { t_us, event } = o { Some((*t_us, *event)) } else { None }).collect();
         assert_eq!(late.len(), 9, "two fingers and a frame, three times: {out:?}");
         assert_eq!(late[2], (8_000, Frame));
-        assert_eq!(late[7], (24_000, Motion { slot: 1, x: 0.6, y: 0.53 }));
+        assert_eq!(late[7], (24_000, Motion { slot: 1, x: 0.5, y: 0.503 }));
         assert_eq!(out[9..], [Output::Forward(Up { slot: 0 }), Output::Forward(Frame)], "the lift after what came before it");
-    }
-
-    #[test]
-    fn a_quick_tap_still_ends_where_the_finger_left() {
-        let mut r = Recognizer::new(Config::default());
-        let out = feed(
-            &mut r,
-            &[(0, Down { slot: 0, x: 0.5, y: 0.5 }), (0, Frame), (16_000, Motion { slot: 0, x: 0.51, y: 0.5 }),
-              (16_000, Frame), (30_000, Up { slot: 0 }), (30_000, Frame)],
-        );
-        assert_eq!(
-            out[2..],
-            [
-                Output::Late { t_us: 16_000, event: Motion { slot: 0, x: 0.51, y: 0.5 } },
-                Output::Late { t_us: 16_000, event: Frame },
-                Output::Forward(Up { slot: 0 }),
-                Output::Forward(Frame)
-            ]
-        );
     }
 
     #[test]

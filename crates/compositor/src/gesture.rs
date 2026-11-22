@@ -1,6 +1,4 @@
-use std::time::{Duration, Instant};
-
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use std::time::Instant;
 
 use subline_gesture::{Axis, Edge, EdgeOutcome, Output, TopStages, TouchEvent, projected, rubber_band};
 use subline_ipc::{Action, View};
@@ -188,31 +186,6 @@ impl Subline {
         }
         let outputs = self.recognizer.handle(t_us, event);
         self.handle_outputs(t_us, outputs);
-        self.touch_hold_arm();
-    }
-
-    /// The app's motion held back for the decision window goes out as the window ends, not with
-    /// the next event: a finger that stops is not left behind. Only libinput's events are on
-    /// the clock the timer keeps.
-    fn touch_hold_arm(&mut self) {
-        if !self.caps.libinput || self.touches.hold_armed {
-            return;
-        }
-        let Some(until) = self.recognizer.held_until() else { return };
-        let now = self.monotonic().as_micros() as u64;
-        let wait = Duration::from_micros(until.saturating_sub(now) + 1_000);
-        self.touches.hold_armed = true;
-        let _ = self.loop_handle.insert_source(Timer::from_duration(wait), |_, _, state| {
-            state.touches.hold_armed = false;
-            let t_us = state.monotonic().as_micros() as u64;
-            let out = state.recognizer.release_held(t_us);
-            if !out.is_empty() {
-                state.redraw_where_input_is();
-                state.handle_outputs(t_us, out);
-            }
-            state.touch_hold_arm();
-            TimeoutAction::Drop
-        });
     }
 
     /// Every finger, and the pointer pressed on the shell, lets go of whatever holds it, as when
