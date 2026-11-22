@@ -31,6 +31,7 @@ drm-ffi = "0.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 cosmic-text = "0.19.0"
+sys-locale = "0.3"
 resvg = { version = "0.48.1", default-features = false }
 zbus = "5"
 futures-channel = "0.3"

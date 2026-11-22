@@ -25,9 +25,45 @@ struct Text {
 
 impl Default for Text {
     fn default() -> Self {
-        let mut fonts = FontSystem::new();
-        families(fonts.db_mut(), system_family);
-        Self { fonts, cache: SwashCache::new(), mono: false }
+        let mut db = cosmic_text::fontdb::Database::new();
+        db.load_system_fonts();
+        db.set_monospace_family("Noto Sans Mono");
+        db.set_sans_serif_family("Open Sans");
+        db.set_serif_family("DejaVu Serif");
+        families(&mut db, system_family);
+        monospaced_only(&mut db, &system_monospaced());
+        let locale = sys_locale::get_locale().unwrap_or_else(|| "en-US".into());
+        Self { fonts: FontSystem::new_with_locale_and_db(locale, db), cache: SwashCache::new(), mono: false }
+    }
+}
+
+/// The first families of fontconfig's order for monospace.
+fn system_monospaced() -> Vec<String> {
+    let Ok(out) = std::process::Command::new("fc-match").args(["-s", "-f", "%{family[0]}\\n", "monospace"]).stdin(std::process::Stdio::null()).output() else { return Vec::new() };
+    let mut names: Vec<String> = Vec::new();
+    for name in String::from_utf8_lossy(&out.stdout).lines() {
+        if names.len() == MONOSPACED_KEPT {
+            break;
+        }
+        if !name.is_empty() && !names.iter().any(|n| n == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
+const MONOSPACED_KEPT: usize = 4;
+
+/// Only the monospace family and `keep` stay monospaced. cosmic-text opens, and keeps open, every
+/// monospaced face to rank them for a word its monospace family can't show whole.
+fn monospaced_only(db: &mut cosmic_text::fontdb::Database, keep: &[String]) {
+    let mono = db.family_name(&cosmic_text::fontdb::Family::Monospace).to_owned();
+    let kept = |f: &cosmic_text::fontdb::FaceInfo| f.families.iter().any(|(n, _)| *n == mono || keep.contains(n));
+    let others: Vec<_> = db.faces().filter(|f| f.monospaced && !kept(f)).cloned().collect();
+    for mut face in others {
+        db.remove_face(face.id);
+        face.monospaced = false;
+        db.push_face_info(face);
     }
 }
 
@@ -744,6 +780,23 @@ mod tests {
         assert_eq!(db.family_name(&Family::SansSerif), sans, "one not installed is not taken");
         families(&mut db, |alias| (alias == "sans-serif").then(|| other.clone()));
         assert_eq!(db.family_name(&Family::SansSerif), other);
+    }
+
+    #[test]
+    fn only_the_monospace_family_and_those_kept_stay_monospaced() {
+        use cosmic_text::fontdb::Family;
+        let mut db = FontSystem::new().into_locale_and_db().1;
+        let mut names = db.faces().filter(|f| f.monospaced).filter_map(|f| f.families.first().map(|(n, _)| n.clone())).collect::<Vec<_>>();
+        names.sort();
+        names.dedup();
+        let [mono, kept, ..] = &names[..] else { return };
+        db.set_monospace_family(mono);
+        let faces = db.len();
+        monospaced_only(&mut db, std::slice::from_ref(kept));
+        assert_eq!(db.len(), faces, "the others are still there to fall back to");
+        assert!(db.faces().filter(|f| f.monospaced).all(|f| f.families.iter().any(|(n, _)| n == mono || n == kept)));
+        assert!(db.faces().any(|f| f.monospaced && f.families[0].0 == *kept));
+        assert_eq!(db.family_name(&Family::Monospace), mono);
     }
 
     #[test]
