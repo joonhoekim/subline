@@ -16,7 +16,7 @@
    - 카드(`card`): 칠 / 테두리
    - 테두리 굵기(`edge`): 1 / 2 px. 테두리 카드, 패널 판, 독, 제어 센터의 카드가 쓴다.
    - 모서리(`corners`): 둥근 / 네모(반지름 3 px). 카드, 패널 판, 독, OSD, 타일, 아이콘 단추, 알림, 워크스페이스 목록의 모서리다. 점(켜짐 점, 수치의 점, 손잡이)은 늘 둥글다.
-   - 글꼴(`font`): 셸 글꼴 / 고정폭. 고정폭은 글꼴 목록(fontdb)의 monospace 이름(cosmic-text의 기본은 Noto Sans Mono)이고, 없으면 처음 찾은 고정폭 글꼴이다. 한글은 글꼴 대체로 그려진다.
+   - 글꼴(`font`): 셸 글꼴 / 고정폭. 둘은 시스템의 `sans-serif`와 `monospace`다([전역 글꼴](#전역-글꼴)). 한글은 글꼴 대체로 그려진다.
    앱 아이콘은 어느 묶음에서나 그대로다(사람 결정). symbolic 아이콘(제어 센터 등의 흰 아이콘)은 묶음의 `icon` 색으로 칠한다. 아이콘 없는 앱의 색 판 위 머리글자도 아이콘 대신이라 늘 흰색이다.
 3. **화면 배치**: 무엇이 어디에 놓이는지는 화면 코드가 정한다. 배치는 제스처와 묶여 있어 묶음이나 사용자 파일이 바꾸지 않는다(사람 결정). 잠금 화면의 사용자 스타일은 지금처럼 그 화면에만 있다.
 
@@ -103,6 +103,17 @@ font = "mono"            # shell | mono
 **화면마다의 색** (2026-10-16, [종이와 유리](../proposals/looks-paper-glass.md)의 1단계): 공유하는 색 말고 한 화면에만 있는 색(스트립의 상자, 독의 판, 화상 키보드의 키, 알림 카드, 오버뷰의 단추, 홈의 고른 글, 이동 지도, 창 그림자 …)은 `[colors.<화면>]`의 역할이다(`crates/look/src/roles.rs`의 표: 화면, 이름, 주지 않았을 때 공유하는 색에서 얻는 법). 묶음이 역할을 주지 않으면 공유하는 색에서 얻는다(예: 스트립의 지금 상자는 `lit`, 키보드의 잠긴 키는 `accent`). 그래서 색 몇 개만 적은 묶음도 모든 화면에 닿는다. 기본 묶음은 모든 역할을 예전 값 그대로 준다. 화면: `strip`, `dock`, `notes`, `control_center`, `overview`, `keyboard`, `home`, `moves`, `windows`, `status`, `greeter`. 공유하는 색에 `scrim`(덮는 막, 어두운 묶음은 검정)이 더해졌다. 홈의 `scrim`(홈 뒤의 막)과 `label_shadow`(홈 글자의 그림자)는 주지 않으면 `scrim`을 따른다(2026-10-19, [홈](home.md)). 잠금 화면의 검은 키보드는 따르지 않는다. 키보드 스킨(`keyboard.skin`, [화상 키보드](osk.md))은 이 역할 가운데 몇 개와 키 그리기를 묶음 위에 덮는 파일이다. 키보드의 역할은 판(`panel`), 글자 키(`key`, `key_text`), 특수 키(`special`, `special_text`), 엔터(`enter`, `enter_text`), 아래 선(`edge`), 눌림·걸림·잠김(`pressed`, `latched`, `locked`, `lock_mark`), 미리보기(`preview`, `preview_picked`, `preview_text`), 그림자(`shadow`), 귀퉁이 힌트(`hint`), 한/영과 스페이스의 흐린 언어(`language_dim`)다(2026-11-03, 스킨을 위해 상수와 공유 색으로 칠하던 것을 역할로 옮겼다. 그림은 같다). 주지 않은 `enter`는 `special`을, `special_text`는 `key_text`를, `enter_text`는 `special_text`를, `language_dim`은 `hint`를 따른다(공유하는 색이 아니라 그 역할이 나온 값, `roles.rs`의 `FOLLOWS`).
 
 색의 이름: `text`, `dim`, `muted`, `faint`, `dim_cool`, `faint_cool`, `accent`, `amber`, `red`, `panel`, `osd`, `card`, `raised`, `field`, `track`, `hole`, `edge`, `lit`, `unlit`, `ground`, `icon`(symbolic 아이콘), `scrim`(덮는 막). 예시는 `tools/looks/`에 있다.
+
+## 전역 글꼴
+
+(2026-11-17 사람: "글꼴 관리를 좀 더 편하게 하고 싶어. 목록에서 보고 바로 바꿔가면서 실시간으로 변경해 본다거나..", "subline은 전역 font list 및 sans, mono, serif 같은 전역 폰트를 설정하고, subline-terminal은 그것을 받아서 추천을 받을 수 있는거지. (시스템 기본 폰트를 받는 것, 그것을 쓸지 말지는 subline-terminal에서 설정)")
+
+- **통로는 fontconfig다.** subline만의 IPC나 파일을 두지 않는다. subline이 정한 글꼴을 fontconfig 설정으로 쓰고, 셸·터미널·GTK·Qt·브라우저가 모두 fontconfig에 묻는다. subline-terminal은 subline에 기대지 않고(그 레포의 규칙) `font`가 비면 `fc-match monospace`를 따르므로 다른 데스크톱에서도 같은 코드로 시스템 기본을 따른다.
+- **셸의 글자**(`text.rs`): 본문과 고정폭은 fontconfig가 `sans-serif`·`monospace`에 주는 가족이다(`fc-match -f '%{family[0]}'`). fontdb는 별칭의 `prefer`만 읽고 fontconfig의 규칙(우선순위, `binding`, 조건)을 다 풀지 않아서 직접 묻는다(2026-11-17 이 기기에서 `fc-match monospace`는 D2Coding인데 fontdb는 FreeMono, cosmic-text는 Noto Sans Mono를 골랐다). 그 가족이 글꼴 DB에 없거나 `fc-match`가 없으면 cosmic-text의 기본(Open Sans, Noto Sans Mono), 고정폭은 그것도 없으면 처음 찾은 고정폭 글꼴이다.
+- **역할 글꼴 셋**: `appearance.fonts.sans`, `.serif`, `.mono`(가족 이름, 비면 손대지 않는다). 정하면 subline이 `$XDG_CONFIG_HOME/fontconfig/conf.d/50-subline.conf`에 별칭을 쓴다: 역할마다 `<alias binding="strong"><family>monospace</family><prefer><family>이름</family></prefer></alias>`. 셋 다 비면 파일을 지운다. 사용자의 `fonts.conf`는 건드리지 않는다. `strong` 별칭은 NixOS의 home-manager 파일(`10-hm-fonts.conf`, `52-hm-default-fonts.conf`)과 언어 선택(`sans-serif:lang=ko`)도 이긴다(2026-11-17 쟀다). 한글이 없는 글꼴을 고르면 한글은 글자마다의 대체로 나온다. 셸은 설정을 다시 읽을 때 글꼴을 다시 고른다.
+- **설정 앱**: 모양 페이지의 "글꼴" 묶음. 설치된 가족을 제 글꼴로 보이는 목록(Pango에서 얻는다: 가족 이름, 고정폭 여부, 미리보기), 검색, 고정폭 칸에는 고정폭만, 맨 위는 "시스템 기본". 고르면 곧 적용된다.
+- 퍼지는 때: GTK는 대체로 곧 따르고, 터미널은 시스템 기본을 한 번 읽어 두므로 새 창부터다.
+- 하지 않은 것 \[잠정\]: GTK 앱의 UI 글꼴은 fontconfig가 아니라 gsettings의 `font-name`(과 `monospace-font-name`, `document-font-name`)이라 지금은 바뀌지 않는다. `appearance.sync_apps`가 켜져 있으면 그것도 맞추자는 권고가 있다([주인이 모아 볼 것](../owner-review.md) 77). 글꼴 크기는 `appearance.text_scale`이고 여기서 다루지 않는다. 글꼴을 깔고 지우기, 힌팅 설정, 터미널에 글꼴을 밀어 넣기도 하지 않는다.
 
 ## 코드
 
