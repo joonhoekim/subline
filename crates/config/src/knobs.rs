@@ -151,7 +151,7 @@ pub enum Turned {
 }
 
 /// The named accent colours, libadwaita's, in its order; `appearance.accent` picks one or `custom`.
-pub static ACCENTS: &[(&str, [u8; 3])] = &[
+pub(crate) static ACCENTS: &[(&str, [u8; 3])] = &[
     ("blue", [0x35, 0x84, 0xe4]),
     ("teal", [0x21, 0x90, 0xa4]),
     ("green", [0x3a, 0x94, 0x4a]),

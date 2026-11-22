@@ -17,10 +17,6 @@ impl Memory {
     pub fn used(&self) -> u64 {
         self.total.saturating_sub(self.available)
     }
-
-    pub fn swap_used(&self) -> u64 {
-        self.swap_total.saturating_sub(self.swap_free)
-    }
 }
 
 pub fn parse(meminfo: &str) -> Option<Memory> {
@@ -58,7 +54,7 @@ mod tests {
         assert_eq!(m.total, 15498212 * 1024);
         assert_eq!(m.available, 8000000 * 1024);
         assert_eq!(m.used(), (15498212 - 8000000) * 1024);
-        assert_eq!(m.swap_used(), 1024 * 1024);
+        assert_eq!((m.swap_total, m.swap_free), (2048 * 1024, 1024 * 1024));
     }
 
     #[test]

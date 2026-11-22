@@ -30,7 +30,7 @@ impl Spring {
         (self.offset + (self.velocity + self.omega * self.offset) * t) * (-self.omega * t).exp()
     }
 
-    pub fn velocity_at(&self, t: f64) -> f64 {
+    pub(crate) fn velocity_at(&self, t: f64) -> f64 {
         if let Some((wd, decay)) = self.swing() {
             let b = (self.velocity + decay * self.offset) / wd;
             return (self.velocity * (wd * t).cos() - (decay * b + self.offset * wd) * (wd * t).sin()) * (-decay * t).exp();

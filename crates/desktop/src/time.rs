@@ -70,7 +70,7 @@ pub fn to_midnight() -> u64 {
 }
 
 /// 0 Sunday .. 6 Saturday, of a day in the Gregorian calendar.
-pub fn weekday_of(year: i32, month: u32, day: u32) -> u32 {
+pub(crate) fn weekday_of(year: i32, month: u32, day: u32) -> u32 {
     const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
     let y = if month < 3 { year - 1 } else { year };
     (y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + T[(month as usize - 1) % 12] + day as i32).rem_euclid(7) as u32

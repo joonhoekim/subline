@@ -26,7 +26,7 @@ impl Matrix {
     }
 
     /// `self` after `then`: `(self · then)(c) = self(then(c))`.
-    pub fn mul(&self, then: &Self) -> Self {
+    pub(crate) fn mul(&self, then: &Self) -> Self {
         let (a, b) = (self.0, then.0);
         Self(std::array::from_fn(|r| std::array::from_fn(|c| (0..3).map(|k| a[r][k] * b[k][c]).sum())))
     }
@@ -76,7 +76,7 @@ impl Matrix {
 }
 
 /// The neutral colour temperature: gains of 1.
-pub const NEUTRAL_K: f64 = 6500.0;
+pub(crate) const NEUTRAL_K: f64 = 6500.0;
 
 /// RGB of a black body at `kelvin`, 0..1 (Tanner Helland's fit, 1000–40000 K).
 fn black_body(kelvin: f64) -> [f64; 3] {
@@ -130,7 +130,7 @@ pub enum Schedule {
 }
 
 impl Schedule {
-    pub fn on_at(&self, now: Clock) -> bool {
+    pub(crate) fn on_at(&self, now: Clock) -> bool {
         match *self {
             Schedule::Always => true,
             Schedule::Times { from, to } if from <= to => from <= now && now < to,

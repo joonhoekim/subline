@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use crate::radio::Phase;
 
 /// NMDeviceState: not usable yet (the radio off, or still coming up).
-pub const DEVICE_UNAVAILABLE: u32 = 20;
+pub(crate) const DEVICE_UNAVAILABLE: u32 = 20;
 pub const DEVICE_ACTIVATED: u32 = 100;
 /// NMActiveConnectionState.
 pub const ACTIVE_ACTIVATED: u32 = 2;
@@ -17,7 +17,7 @@ pub fn device_connecting(state: u32) -> bool {
 }
 
 /// NMActiveConnectionState DEACTIVATING or DEACTIVATED.
-pub fn active_gone(state: u32) -> bool {
+pub(crate) fn active_gone(state: u32) -> bool {
     matches!(state, 3 | 4)
 }
 
@@ -163,7 +163,7 @@ impl Security {
 
     /// NetworkManager's key-mgmt for a new connection; None for an open network (and 802.1X,
     /// which is not made here).
-    pub fn key_mgmt(self) -> Option<&'static str> {
+    pub(crate) fn key_mgmt(self) -> Option<&'static str> {
         match self {
             Security::Psk => Some("wpa-psk"),
             Security::Sae => Some("sae"),
@@ -215,7 +215,7 @@ pub fn connection(network: &Network, password: Option<&str>) -> HashMap<&'static
 }
 
 /// The saved connection the hotspot tile starts and stops.
-pub const HOTSPOT_ID: &str = "subline-hotspot";
+pub(crate) const HOTSPOT_ID: &str = "subline-hotspot";
 
 /// The hotspot's connection as AddAndActivateConnection takes it: an access point named `ssid`,
 /// WPA-PSK, the band left to NetworkManager, sharing this machine's network.

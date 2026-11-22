@@ -197,7 +197,7 @@ pub fn on_path(name: &str) -> bool {
     in_path(name, std::env::var_os("PATH").as_deref())
 }
 
-pub fn in_path(name: &str, path: Option<&std::ffi::OsStr>) -> bool {
+pub(crate) fn in_path(name: &str, path: Option<&std::ffi::OsStr>) -> bool {
     path.is_some_and(|p| std::env::split_paths(p).any(|d| d.join(name).is_file()))
 }
 

@@ -108,7 +108,7 @@ impl Parts {
 }
 
 /// A square corner's radius.
-pub const SQUARE: i32 = 3;
+pub(crate) const SQUARE: i32 = 3;
 
 /// Whether a look is dark or light, as apps are told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,7 +245,7 @@ impl Look {
 }
 
 /// `c` premultiplied by its alpha, rounded.
-pub fn premultiply(c: [u8; 4]) -> [u8; 4] {
+pub(crate) fn premultiply(c: [u8; 4]) -> [u8; 4] {
     let a = c[3] as f64 / 255.0;
     [(c[0] as f64 * a).round() as u8, (c[1] as f64 * a).round() as u8, (c[2] as f64 * a).round() as u8, c[3]]
 }

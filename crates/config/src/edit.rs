@@ -137,13 +137,13 @@ pub fn edit_cell_names(text: &str, grid: usize, names: &[String]) -> Result<Stri
 }
 
 /// `"5x3"`: 5 columns and 3 rows, as (rows, columns), each 1 to 9.
-pub fn parse_grid_size(text: &str) -> Option<(usize, usize)> {
+pub(crate) fn parse_grid_size(text: &str) -> Option<(usize, usize)> {
     let (columns, rows) = text.trim().split_once(['x', 'X', '×'])?;
     let n = |t: &str| t.trim().parse::<usize>().ok().filter(|n| (1..=9).contains(n));
     Some((n(rows)?, n(columns)?))
 }
 
-pub fn grid_size_text((rows, columns): (usize, usize)) -> String {
+pub(crate) fn grid_size_text((rows, columns): (usize, usize)) -> String {
     format!("{columns}x{rows}")
 }
 

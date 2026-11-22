@@ -210,7 +210,7 @@ impl Board {
         }
     }
 
-    pub fn base_layer(&self) -> Layer {
+    pub(crate) fn base_layer(&self) -> Layer {
         if self.hangul { Layer::Hangul } else { Layer::Latin }
     }
 
@@ -234,24 +234,24 @@ pub mod code {
     pub const BACKSPACE: u32 = 14;
     pub const TAB: u32 = 15;
     pub const ENTER: u32 = 28;
-    pub const LEFTCTRL: u32 = 29;
+    pub(crate) const LEFTCTRL: u32 = 29;
     pub const LEFTSHIFT: u32 = 42;
-    pub const LEFTALT: u32 = 56;
+    pub(crate) const LEFTALT: u32 = 56;
     pub const SPACE: u32 = 57;
     pub const F1: u32 = 59;
     pub const F11: u32 = 87;
-    pub const F12: u32 = 88;
+    pub(crate) const F12: u32 = 88;
     pub const HOME: u32 = 102;
     pub const UP: u32 = 103;
-    pub const PAGEUP: u32 = 104;
+    pub(crate) const PAGEUP: u32 = 104;
     pub const LEFT: u32 = 105;
     pub const RIGHT: u32 = 106;
     pub const END: u32 = 107;
     pub const DOWN: u32 = 108;
-    pub const PAGEDOWN: u32 = 109;
-    pub const INSERT: u32 = 110;
-    pub const DELETE: u32 = 111;
-    pub const LEFTMETA: u32 = 125;
+    pub(crate) const PAGEDOWN: u32 = 109;
+    pub(crate) const INSERT: u32 = 110;
+    pub(crate) const DELETE: u32 = 111;
+    pub(crate) const LEFTMETA: u32 = 125;
 }
 
 /// US layout rows: plain, shifted, evdev code of the first key.
@@ -263,7 +263,7 @@ const US_ROWS: [(&str, &str, u32); 4] = [
 ];
 
 /// The key that types `c` on a US layout, and whether it needs Shift.
-pub fn us_key(c: char) -> Option<(u32, bool)> {
+pub(crate) fn us_key(c: char) -> Option<(u32, bool)> {
     if c == ' ' {
         return Some((code::SPACE, false));
     }
@@ -422,7 +422,7 @@ pub fn action_label(action: Action) -> String {
 }
 
 /// Keys a shape names: its name, evdev code and label.
-pub fn named_keys() -> &'static [(&'static str, u32, &'static str)] {
+pub(crate) fn named_keys() -> &'static [(&'static str, u32, &'static str)] {
     use code::*;
     &[
         ("esc", ESC, "Esc"),
@@ -661,7 +661,7 @@ pub fn hints(arrangement: &Arrangement, form: Form, layer: Layer, size: (f64, f6
 }
 
 /// Each half of the split keyboard takes this share of the width unless set.
-pub const SPLIT_FRACTION: f64 = 0.36;
+pub(crate) const SPLIT_FRACTION: f64 = 0.36;
 
 /// Index where the cumulative width first reaches `target`, so both halves get about half a row.
 fn split_point(row: &[Cell], target: f64) -> usize {

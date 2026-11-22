@@ -4,8 +4,8 @@
 
 use crate::{Action, Layer, Modifier, named_keys};
 
-pub const MAX_ROWS: usize = 8;
-pub const MAX_KEYS: usize = 30;
+pub(crate) const MAX_ROWS: usize = 8;
+pub(crate) const MAX_KEYS: usize = 30;
 const MAX_LABEL: usize = 16;
 const MAX_LONG: usize = 8;
 const WIDTH: (f64, f64) = (0.25, 15.0);

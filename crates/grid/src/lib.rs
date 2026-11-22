@@ -14,16 +14,6 @@ pub enum Dir {
 }
 
 impl Dir {
-    pub fn from_delta(dx: isize, dy: isize) -> Option<Self> {
-        match (dx.signum(), dy.signum()) {
-            (-1, 0) => Some(Self::Left),
-            (1, 0) => Some(Self::Right),
-            (0, -1) => Some(Self::Up),
-            (0, 1) => Some(Self::Down),
-            _ => None,
-        }
-    }
-
     /// Columns and rows one step goes.
     pub fn delta(self) -> (isize, isize) {
         match self {

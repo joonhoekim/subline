@@ -31,7 +31,7 @@ impl Settings {
 }
 
 /// `"#rrggbb"` (the `#` optional).
-pub fn parse_color(text: &str) -> Option<[u8; 3]> {
+pub(crate) fn parse_color(text: &str) -> Option<[u8; 3]> {
     let hex = text.trim().strip_prefix('#').unwrap_or(text.trim());
     if hex.len() != 6 || !hex.is_ascii() {
         return None;
@@ -447,7 +447,7 @@ impl Settings {
     }
 
     /// What is turned in look `look`.
-    pub fn look_tunes(&self, look: &str) -> &[(String, Turned)] {
+    pub(crate) fn look_tunes(&self, look: &str) -> &[(String, Turned)] {
         self.look_tunes.get(look).map_or(&[], Vec::as_slice)
     }
 
@@ -463,7 +463,7 @@ impl Settings {
     }
 
     /// Tune `tune` of look `look`, if turned.
-    pub fn look_tune(&self, look: &str, tune: &str) -> Option<&Turned> {
+    pub(crate) fn look_tune(&self, look: &str, tune: &str) -> Option<&Turned> {
         self.look_tunes(look).iter().rev().find(|(n, _)| n == tune).map(|(_, v)| v)
     }
 
