@@ -305,6 +305,9 @@ impl Subline {
         self.power_sync();
         let now = self.power_now();
         let fx = self.power.policy.handle(now, event, &self.power.knobs);
+        if fx.iter().any(|e| matches!(e, Effect::Lock | Effect::Suspend)) && self.providers.torch_on {
+            self.providers.set_torch(false);
+        }
         if fx.iter().any(|e| matches!(e, Effect::Lock | Effect::Suspend | Effect::PowerOff)) {
             let idle_s = self.power.policy.idle_for(now).as_secs();
             tracing::info!(?event, idle_s, ac = ?self.power.on_ac, ?fx, "power");

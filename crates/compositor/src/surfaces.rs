@@ -141,7 +141,6 @@ pub enum Fx {
     /// The clipboard history's panel, once the one it is asked from goes in.
     ClipOpen,
     /// The colour picker, once the panel it is asked from goes in.
-    PickColor,
     /// Text on the clipboard, told in a notification when true.
     Copy(String, bool),
 }
@@ -293,7 +292,6 @@ impl Subline {
                 Fx::ClipClear => self.clipboard_clear(),
                 Fx::ClipClose => self.clipboard_close(),
                 Fx::ClipOpen => self.clipboard_open(),
-                Fx::PickColor => self.picker_toggle(),
                 Fx::Copy(text, tell) => self.picker_copy(text, tell),
             }
         }

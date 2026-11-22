@@ -333,8 +333,8 @@ en = "Or take just the window at hand straight to the clipboard."
 id = "picker"
 action = "pick-color"
 read = true
-ko = "컬러 피커: 돋보기로 화면의 픽셀 하나를 골라 그 색을 복사해요. control center 위쪽의 스포이트 단추로도 열어요."
-en = "Colour picker: choose one pixel on the screen with a magnifier and copy its colour. The eyedropper button at the top of control center opens it too."
+ko = "컬러 피커: 돋보기로 화면의 픽셀 하나를 골라 그 색을 복사해요. control center의 \"색 고르기\" 타일로도 열어요."
+en = "Colour picker: choose one pixel on the screen with a magnifier and copy its colour. The Color Picker tile in control center opens it too."
 
 [[chapter.step]]
 id = "clipboard"

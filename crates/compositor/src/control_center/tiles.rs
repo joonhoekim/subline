@@ -17,6 +17,8 @@ pub enum Tile {
     InputPad,
     LockHold,
     KeepAwake,
+    ColorPicker,
+    Torch,
 }
 
 use subline_config::Value;
@@ -55,7 +57,7 @@ pub(super) struct TileRow {
     pub there: fn(&mut Subline) -> bool,
 }
 
-pub(super) const COUNT: usize = 16;
+pub(super) const COUNT: usize = 18;
 
 /// The tiles, two to a row in this order unless `control_center.tiles` says otherwise.
 pub(super) static TILES: [TileRow; COUNT] = [
@@ -309,6 +311,32 @@ pub(super) static TILES: [TileRow; COUNT] = [
         name: || tr!("control-keep-awake"),
         state: |s| (Some(s.power.keep_awake), word(Some(s.power.keep_awake))),
         tap: Tap::Shell(|s| s.keep_awake_set(!s.power.keep_awake)),
+        closes: false,
+        radio: None,
+        detail: None,
+        there: |_| true,
+    },
+    TileRow {
+        tile: Tile::ColorPicker,
+        id: "color_picker",
+        name: || tr!("control-color-picker"),
+        state: |_| (Some(false), tr!("control-color-picker-pick")),
+        tap: Tap::Shell(|s| s.picker_toggle()),
+        closes: true,
+        radio: None,
+        detail: None,
+        there: |_| true,
+    },
+    TileRow {
+        tile: Tile::Torch,
+        id: "torch",
+        name: || tr!("control-torch"),
+        // Shown where there is no torch, dim: hiding by what the machine has is not wanted yet.
+        state: |s| match s.providers.torch {
+            Some(_) => (Some(s.providers.torch_on), word(Some(s.providers.torch_on))),
+            None => (None, word(None)),
+        },
+        tap: Tap::Shell(|s| s.providers.set_torch(!s.providers.torch_on)),
         closes: false,
         radio: None,
         detail: None,

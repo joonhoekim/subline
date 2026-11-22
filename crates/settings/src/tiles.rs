@@ -70,6 +70,8 @@ fn name(tile: &str) -> String {
         "input_pad" => tr!("tile-input-pad"),
         "lock_hold" => tr!("tile-lock-hold"),
         "keep_awake" => tr!("tile-keep-awake"),
+        "color_picker" => tr!("tile-color-picker"),
+        "torch" => tr!("tile-torch"),
         other => other.to_owned(),
     }
 }
@@ -176,10 +178,11 @@ mod tests {
 
     #[test]
     fn hiding_showing_and_moving_write_the_list() {
-        let hidden = toggled(None, "lock_hold").unwrap();
-        assert!(!hidden.contains(&"lock_hold".to_owned()));
-        assert_eq!(toggled(Some(&hidden), "lock_hold").unwrap().last().map(String::as_str), Some("lock_hold"), "shown again at the end");
-        assert_eq!(moved(Some(&toggled(Some(&hidden), "lock_hold").unwrap()), "lock_hold", true), None, "every tile in its order again: no list");
+        let second_last = CONTROL_CENTER_TILES[CONTROL_CENTER_TILES.len() - 2];
+        let hidden = toggled(None, second_last).unwrap();
+        assert!(!hidden.contains(&second_last.to_owned()));
+        assert_eq!(toggled(Some(&hidden), second_last).unwrap().last().map(String::as_str), Some(second_last), "shown again at the end");
+        assert_eq!(moved(Some(&toggled(Some(&hidden), second_last).unwrap()), second_last, true), None, "every tile in its order again: no list");
         assert_eq!(moved(None, "bluetooth", true).unwrap()[..2], names(&["bluetooth", "wifi"]));
         assert_eq!(moved(None, "wifi", true), None, "the first stays first");
         let two = names(&["lock", "wifi"]);

@@ -59,6 +59,8 @@ pub enum SystemCommand {
     PowerProfile(&'static str),
     /// 0..1 of the backlight's range.
     Brightness(f64),
+    /// A LED in /sys/class/leds set to `value`.
+    Torch { name: String, value: u32 },
     Volume(f64),
     VolumeStep(f64),
     ToggleMute,
@@ -93,7 +95,7 @@ impl SystemCommand {
             SystemCommand::Bluetooth { .. } | SystemCommand::BluetoothScan(_) | SystemCommand::BluetoothDevice { .. } => None,
             SystemCommand::PowerSaver(_) | SystemCommand::PowerProfile(_) => Some(Domain::Power),
             SystemCommand::Volume(_) | SystemCommand::VolumeStep(_) | SystemCommand::ToggleMute | SystemCommand::ToggleMicMute => Some(Domain::Audio),
-            SystemCommand::Brightness(_) | SystemCommand::Sound(_) | SystemCommand::Reboot | SystemCommand::PowerOff => None,
+            SystemCommand::Brightness(_) | SystemCommand::Torch { .. } | SystemCommand::Sound(_) | SystemCommand::Reboot | SystemCommand::PowerOff => None,
         }
     }
 }
@@ -240,6 +242,7 @@ impl Services {
             SystemCommand::PowerSaver(on) => self.set(PROFILES, "/net/hadess/PowerProfiles", PROFILES, "ActiveProfile", if on { "power-saver" } else { "balanced" }),
             SystemCommand::PowerProfile(profile) => self.set(PROFILES, "/net/hadess/PowerProfiles", PROFILES, "ActiveProfile", profile),
             SystemCommand::Brightness(fraction) => brightness(self, fraction),
+            SystemCommand::Torch { name, value } => led(self, &name, value),
             SystemCommand::VolumeStep(step) => {
                 if step > 0.0 {
                     unmute();
@@ -502,6 +505,15 @@ fn brightness(services: &Services, fraction: f64) -> Result<(), String> {
     match proxy.call_method("SetBrightness", &("backlight", name.as_str(), value as u32)) {
         Ok(_) => Ok(()),
         Err(_) => std::fs::write(root.path(format!("/sys/class/backlight/{name}/brightness")), value.to_string()).map_err(|e| e.to_string()),
+    }
+}
+
+/// Through logind as the backlight is, else the file.
+fn led(services: &Services, name: &str, value: u32) -> Result<(), String> {
+    let proxy = services.sys(LOGIN, "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session").ok_or("no system bus")?;
+    match proxy.call_method("SetBrightness", &("leds", name, value)) {
+        Ok(_) => Ok(()),
+        Err(_) => std::fs::write(super::root().path(format!("/sys/class/leds/{name}/brightness")), value.to_string()).map_err(|e| e.to_string()),
     }
 }
 

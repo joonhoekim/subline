@@ -410,6 +410,9 @@ pub struct Providers {
     media_calls: Option<mpsc::Sender<media::Call>>,
     sampler: Option<mpsc::Sender<Periods>>,
     key_sounds: Option<mpsc::Sender<keysound::Message>>,
+    /// The LED that lights as a torch, found at the start, and whether it was lit.
+    pub torch: Option<sysinfo::leds::Torch>,
+    pub torch_on: bool,
 }
 
 impl Default for Providers {
@@ -441,6 +444,8 @@ impl Default for Providers {
             media_calls: None,
             sampler: None,
             key_sounds: None,
+            torch: None,
+            torch_on: false,
         }
     }
 }
@@ -543,6 +548,14 @@ impl Providers {
     /// 0..1 of the backlight's range.
     pub fn brightness(&self) -> Option<f64> {
         self.backlight
+    }
+
+    /// The torch lit or put out; shown at once, the LED follows on the control thread.
+    pub fn set_torch(&mut self, on: bool) {
+        let Some(torch) = &self.torch else { return };
+        self.torch_on = on;
+        let command = SystemCommand::Torch { name: torch.name.clone(), value: if on { torch.max } else { 0 } };
+        self.send(command);
     }
 
     /// Shown at once; the backlight follows on the control thread.
@@ -683,6 +696,8 @@ impl Subline {
     pub fn providers_start(&mut self, handle: &LoopHandle<'static, crate::state::State>) {
         let tx = updates(handle);
         let root = root();
+        // TODO(미결): a torch plugged in later (udev's leds) is not looked for.
+        self.providers.torch = sysinfo::leds::torch(&root);
         for update in [Domain::Battery, Domain::Backlight, Domain::Network].into_iter().filter_map(|d| sampler::read(&root, d)) {
             self.providers.apply(update);
         }

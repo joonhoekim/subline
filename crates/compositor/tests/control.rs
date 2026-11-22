@@ -419,3 +419,21 @@ fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
     drop(c);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_torch_lights_where_there_is_one() {
+    let c = Compositor::start("952x1520");
+    open(&c);
+    assert_eq!(tile(&c, "torch").map(|t| t.0), Some(None), "no torch: shown, dim");
+
+    let machine = std::env::temp_dir().join(format!("subline-torch-{}", std::process::id()));
+    let led = machine.join("sys/class/leds/white:torch");
+    std::fs::create_dir_all(&led).unwrap();
+    std::fs::write(led.join("max_brightness"), "255").unwrap();
+    let c = Compositor::new("952x1520").envs(&[("SUBLINE_SYSINFO_ROOT", &machine)]).start();
+    open(&c);
+    assert_eq!(tile(&c, "torch").map(|t| t.0), Some(Some(false)));
+    c.cc_tap("tile:torch");
+    wait_for("lit", || (tile(&c, "torch").map(|t| t.0) == Some(Some(true))).then_some(()));
+    let _ = std::fs::remove_dir_all(&machine);
+}
