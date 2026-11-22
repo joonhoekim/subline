@@ -386,6 +386,9 @@ pub static KNOBS: &[Knob] = &[
     number("lock.panel_idle", || tr!("setting-lock-panel-idle"), 0.0, 0.0, 300.0, Unit::Seconds, || tr!("setting-lock-panel-idle-about")),
     number("lock.retry", || tr!("setting-lock-retry"), 5.0, 0.0, 20.0, Unit::Count, || tr!("setting-lock-retry-about")),
     number("lock.retry_wait", || tr!("setting-lock-retry-wait"), 30.0, 0.0, 300.0, Unit::Seconds, || tr!("setting-lock-retry-wait-about")),
+    number("lock.hold_min", || tr!("setting-lock-hold-min"), 0.0, 0.0, 720.0, Unit::Minutes, || tr!("setting-lock-hold-min-about")),
+    flag("lock.hold_ends_on_lock", || tr!("setting-lock-hold-ends-on-lock"), false, || tr!("setting-lock-hold-ends-on-lock-about")),
+    number("power.keep_awake_min", || tr!("setting-power-keep-awake-min"), 0.0, 0.0, 720.0, Unit::Minutes, || tr!("setting-power-keep-awake-min-about")),
     number("power.suspend_idle_min_battery", || tr!("setting-power-suspend-idle-min-battery"), 15.0, 0.0, 240.0, Unit::Minutes, || tr!("setting-power-suspend-idle-min-battery-about")),
     number("power.suspend_idle_min_ac", || tr!("setting-power-suspend-idle-min-ac"), 0.0, 0.0, 240.0, Unit::Minutes, || tr!("setting-power-suspend-idle-min-ac-about")),
     Knob {

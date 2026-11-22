@@ -176,10 +176,10 @@ mod tests {
 
     #[test]
     fn hiding_showing_and_moving_write_the_list() {
-        let hidden = toggled(None, "microphone").unwrap();
-        assert!(!hidden.contains(&"microphone".to_owned()));
-        assert_eq!(toggled(Some(&hidden), "microphone").unwrap().last().map(String::as_str), Some("microphone"), "shown again at the end");
-        assert_eq!(moved(Some(&toggled(Some(&hidden), "microphone").unwrap()), "microphone", true), None, "every tile in its order again: no list");
+        let hidden = toggled(None, "lock_hold").unwrap();
+        assert!(!hidden.contains(&"lock_hold".to_owned()));
+        assert_eq!(toggled(Some(&hidden), "lock_hold").unwrap().last().map(String::as_str), Some("lock_hold"), "shown again at the end");
+        assert_eq!(moved(Some(&toggled(Some(&hidden), "lock_hold").unwrap()), "lock_hold", true), None, "every tile in its order again: no list");
         assert_eq!(moved(None, "bluetooth", true).unwrap()[..2], names(&["bluetooth", "wifi"]));
         assert_eq!(moved(None, "wifi", true), None, "the first stays first");
         let two = names(&["lock", "wifi"]);

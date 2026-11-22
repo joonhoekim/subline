@@ -324,7 +324,7 @@ fn an_all_but_empty_battery_is_told_and_then_sleeps() {
 
 
 #[test]
-fn the_lock_held_off_lets_nothing_lock_by_itself_until_locked_by_name() {
+fn the_lock_held_off_lets_nothing_lock_by_itself_and_stays_through_a_lock() {
     use subline_ipc::Action;
     let c = Compositor::start("1520x952");
     c.action(Action::LockHold);
@@ -336,7 +336,27 @@ fn the_lock_held_off_lets_nothing_lock_by_itself_until_locked_by_name() {
     c.pointer_by(4.0, 4.0);
     c.action(Action::Lock);
     let s = wait_for("locked by name", || Some(c.state()).filter(|s| s.locked));
-    assert!(!s.power.lock_hold, "locking by name ends the hold");
+    assert!(s.power.lock_hold, "the hold stays until turned off");
+}
+
+#[test]
+fn a_lock_hold_with_a_time_ends_by_itself() {
+    let c = Compositor::new("1520x952").config("version = 1\n[lock]\nhold_min = 10\n").start();
+    c.action(subline_ipc::Action::LockHold);
+    advance(&c, 9.0 * 60.0);
+    assert!(power(&c).lock_hold);
+    advance(&c, 120.0);
+    assert!(!power(&c).lock_hold, "over after lock.hold_min");
+}
+
+#[test]
+fn locking_by_name_ends_the_hold_when_set_to() {
+    use subline_ipc::Action;
+    let c = Compositor::new("1520x952").config("version = 1\n[lock]\nhold_ends_on_lock = true\n").start();
+    c.action(Action::LockHold);
+    c.action(Action::Lock);
+    let s = wait_for("locked by name", || Some(c.state()).filter(|s| s.locked));
+    assert!(!s.power.lock_hold, "lock.hold_ends_on_lock");
 }
 
 #[test]

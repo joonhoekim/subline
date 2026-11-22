@@ -86,6 +86,9 @@ pub struct Power {
     pub lock_hold: bool,
     /// The screen does not go off by itself, nor the machine to sleep, until turned off.
     pub keep_awake: bool,
+    /// When each turns itself off, as `lock.hold_min` and `power.keep_awake_min` say.
+    lock_hold_until: Option<Instant>,
+    keep_awake_until: Option<Instant>,
 }
 
 impl Default for Power {
@@ -133,6 +136,8 @@ impl Default for Power {
             profile_told: None,
             lock_hold: false,
             keep_awake: false,
+            lock_hold_until: None,
+            keep_awake_until: None,
         }
     }
 }
@@ -225,6 +230,7 @@ impl Subline {
         }
         tracing::info!(on, "lock held off");
         self.power.lock_hold = on;
+        self.power.lock_hold_until = self.toggle_timer(on, "lock.hold_min");
         self.power_settings();
         self.request_redraw();
     }
@@ -235,8 +241,23 @@ impl Subline {
         }
         tracing::info!(on, "kept awake");
         self.power.keep_awake = on;
+        self.power.keep_awake_until = self.toggle_timer(on, "power.keep_awake_min");
         self.power_event(Event::Tick);
         self.request_redraw();
+    }
+
+    /// A toggle turned on ends itself after the minutes `knob` says, none for until turned off.
+    fn toggle_timer(&mut self, on: bool, knob: &str) -> Option<Instant> {
+        let minutes = self.settings.number(knob);
+        if !on || minutes <= 0.0 {
+            return None;
+        }
+        let after = Duration::from_secs_f64(minutes * 60.0);
+        let _ = self.loop_handle.insert_source(Timer::from_duration(after), |_, _, state| {
+            state.power_event(Event::Tick);
+            TimeoutAction::Drop
+        });
+        Some(self.power_now() + after)
     }
 
     /// The policy's clock: now, and as far on as tests moved it.
@@ -271,8 +292,14 @@ impl Subline {
     }
 
     pub fn power_event(&mut self, event: Event) {
-        // Locked by name, the lock is no longer held off.
-        if matches!(event, Event::Lock | Event::SessionLock) && self.power.lock_hold {
+        let now = self.power_now();
+        if self.power.lock_hold_until.is_some_and(|u| now >= u) {
+            self.lock_hold_set(false);
+        }
+        if self.power.keep_awake_until.is_some_and(|u| now >= u) {
+            self.keep_awake_set(false);
+        }
+        if matches!(event, Event::Lock | Event::SessionLock) && self.power.lock_hold && self.settings.flag("lock.hold_ends_on_lock") {
             self.lock_hold_set(false);
         }
         self.power_sync();
