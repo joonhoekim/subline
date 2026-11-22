@@ -454,13 +454,26 @@ osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레�
 
 ### 펜에서 화면까지
 
-펜 표본 하나가 화면에 보일 때까지를 세 곳에서 같은 방법으로 잰다([펜에서 화면까지](proposals/pen-latency.md)에 단계마다의 값).
+펜 표본 하나가 화면에 보일 때까지를 세 곳에서 같은 방법으로 잰다(2026-11-19, 단계마다의 값은 아래).
 
 - 재는 것: 시험 클라이언트(`tests/common/pen.rs`의 `PenWindow`: tablet-v2 창, 끝이 닿은 동안 표본마다 점을 찍고 커밋마다 presentation feedback을 청한다. `framed`면 툴킷처럼 프레임 콜백에서, 아니면 표본이 오는 대로 커밋한다)가 표본마다 "보낸 때(단조 시계) → 그 점이 보인 vblank"를 잰다. 컴포지터는 `perf` 동안 구간(event>read, read>flush, flush>commit, commit>shown)을 잰다: 그 클라이언트의 다음 커밋까지라 아래쪽 값이다.
 - headless: `tools/bench.sh`의 `pen`(프레임 콜백에서 그림)과 `pen-direct`(표본마다 그림). 가짜 디스플레이를 120 Hz로 두고 IPC `pen`으로 133 Hz의 원을 3초 그린다. `pen_p90_ms`(표본 → 보임의 p90)와 `missed`(놓친 프레임)가 기준선의 판정 지표다. `tests/pen.rs`는 같은 클라이언트로 동작(바로 내보내기, 그리지 않기, 커서, 사라지는 태블릿, 도구 커서, 기울기)을 본다.
 - vkms: `tools/drm-check.sh`의 `pen`. `subline-check inject`의 `pen-stroke`가 검사 시트의 uinput 펜으로 같은 원을 그려 libinput을 지난다. 구간 값을 보고서의 Notes에 적는다. 이벤트 시각은 커널이 찍은 것이다.
 - 도는 세션: `subline-check pen [--framed|--direct] [--hz N] [--secs S] [--json]`. 전체 화면 창을 띄우고 IPC `pen`으로 원을 그려 그 세션의 패널과 주사율에서 잰다(평면에 오른 프레임 수, 놓친 프레임, 지금 얼마나 앞서 그리는지도 낸다). 태블릿을 건드리지 않으므로 디지타이저와 손은 지나지 않는다. `subline msg pen in|out|motion|down|up X Y [필압] [eraser]`, `subline msg pen-tablet on|off`가 같은 가짜 펜을 손으로 넣는다.
 - 알 수 없는 것: 디지타이저가 재는 데 걸리는 시간, 패널의 응답. 펜 끝과 선의 간격은 카메라(240 fps)로 찍어 사람이 본다.
+
+펜에서 화면까지를 줄인 단계(A 계측만, B 입력 뒤 바로 비우기와 그릴 것이 바뀔 때만 다시 그리기, C 늦게 잡기와 전환 때의 프레임 콜백, [디스플레이·성능](design/display.md))마다 잰 값, 표본 → 보임 p50 / p90 / p99:
+
+| 어디서 | 클라이언트 | A | B | C |
+|---|---|---|---|---|
+| headless GPU 120 Hz (release) | 프레임 콜백에서 그림 | 28.2 / 31.6 / 32.5 ms | 20.8 / 24.2 / 25.0 ms | 12.5 / 16.0 / 16.8 ms |
+| headless GPU 120 Hz (release) | 표본마다 그림 | 22.6 / 30.1 / 32.2 ms | 12.4 / 15.8 / 16.7 ms | 7.5 / 10.7 / 11.6 ms |
+| vkms 60 Hz (디버그, llvmpipe), 프레임 수 | 프레임 콜백에서 그림 | 2.51 / 2.92 / 3.63 | 2.28 / 2.69 / 2.80 | 1.45 / 1.86 / 2.06 |
+| vkms 60 Hz (디버그, llvmpipe), 프레임 수 | 표본마다 그림 | 2.35 / 2.82 / 3.61 | 1.59 / 2.03 | 0.88 / 1.28 / 1.58 |
+| 패널(Surface Pro 9, 120 Hz, `display.vrr` 켬, `subline-check pen`) | 프레임 콜백에서 그림 | 21.2 / 24.6 / 25.2 ms | | 12.7 / 16.2 / 16.9 ms |
+| 패널(같음) | 표본마다 그림 | 20.8 / 24.4 / 25.1 ms | | 7.6 / 11.0 / 11.7 ms |
+
+headless는 시험 클라이언트가, vkms와 패널은 컴포지터와 `subline-check pen`이 잰 것이다. B에서 read>flush가 3.3 ms에서 0.02 ms가 됐고, 펜을 받는 앱 위에서 컴포지터가 만드는 프레임이 줄었다(bench `pen-direct` 584 → 365, CPU 335 → 163 ms). 프레임 콜백에서 그리는 창의 1.5 프레임은 "다음 콜백까지 평균 반 주기 + 그 프레임이 보일 때까지 한 주기"라, 클라이언트마다 콜백을 늦춰 보내지 않는 한 바닥이다. 패널에서 재지 않은 것: 가변 주사율을 끈 때, `display.late_latch`를 끈 것과의 비교, `display.vrr_pen`, 평면에 오른 창, 진짜 펜.
 
 ### 이 층에서 알 수 없는 것
 
