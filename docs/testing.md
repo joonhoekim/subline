@@ -454,13 +454,26 @@ osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레�
 
 ### 펜에서 화면까지
 
-펜 표본 하나가 화면에 보일 때까지를 세 곳에서 같은 방법으로 잰다([펜에서 화면까지](proposals/pen-latency.md)에 단계마다의 값).
+펜 표본 하나가 화면에 보일 때까지를 세 곳에서 같은 방법으로 잰다(2026-11-19, 단계마다의 값은 아래).
 
 - 재는 것: 시험 클라이언트(`tests/common/pen.rs`의 `PenWindow`: tablet-v2 창, 끝이 닿은 동안 표본마다 점을 찍고 커밋마다 presentation feedback을 청한다. `framed`면 툴킷처럼 프레임 콜백에서, 아니면 표본이 오는 대로 커밋한다)가 표본마다 "보낸 때(단조 시계) → 그 점이 보인 vblank"를 잰다. 컴포지터는 `perf` 동안 구간(event>read, read>flush, flush>commit, commit>shown)을 잰다: 그 클라이언트의 다음 커밋까지라 아래쪽 값이다.
 - headless: `tools/bench.sh`의 `pen`(프레임 콜백에서 그림)과 `pen-direct`(표본마다 그림). 가짜 디스플레이를 120 Hz로 두고 IPC `pen`으로 133 Hz의 원을 3초 그린다. `pen_p90_ms`(표본 → 보임의 p90)와 `missed`(놓친 프레임)가 기준선의 판정 지표다. `tests/pen.rs`는 같은 클라이언트로 동작(바로 내보내기, 그리지 않기, 커서, 사라지는 태블릿, 도구 커서, 기울기)을 본다.
 - vkms: `tools/drm-check.sh`의 `pen`. `subline-check inject`의 `pen-stroke`가 검사 시트의 uinput 펜으로 같은 원을 그려 libinput을 지난다. 구간 값을 보고서의 Notes에 적는다. 이벤트 시각은 커널이 찍은 것이다.
 - 도는 세션: `subline-check pen [--framed|--direct] [--hz N] [--secs S] [--json]`. 전체 화면 창을 띄우고 IPC `pen`으로 원을 그려 그 세션의 패널과 주사율에서 잰다(평면에 오른 프레임 수, 놓친 프레임, 지금 얼마나 앞서 그리는지도 낸다). 태블릿을 건드리지 않으므로 디지타이저와 손은 지나지 않는다. `subline msg pen in|out|motion|down|up X Y [필압] [eraser]`, `subline msg pen-tablet on|off`가 같은 가짜 펜을 손으로 넣는다.
 - 알 수 없는 것: 디지타이저가 재는 데 걸리는 시간, 패널의 응답. 펜 끝과 선의 간격은 카메라(240 fps)로 찍어 사람이 본다.
+
+펜에서 화면까지를 줄인 단계(A 계측만, B 입력 뒤 바로 비우기와 그릴 것이 바뀔 때만 다시 그리기, C 늦게 잡기와 전환 때의 프레임 콜백, [디스플레이·성능](design/display.md))마다 잰 값, 표본 → 보임 p50 / p90 / p99:
+
+| 어디서 | 클라이언트 | A | B | C |
+|---|---|---|---|---|
+| headless GPU 120 Hz (release) | 프레임 콜백에서 그림 | 28.2 / 31.6 / 32.5 ms | 20.8 / 24.2 / 25.0 ms | 12.5 / 16.0 / 16.8 ms |
+| headless GPU 120 Hz (release) | 표본마다 그림 | 22.6 / 30.1 / 32.2 ms | 12.4 / 15.8 / 16.7 ms | 7.5 / 10.7 / 11.6 ms |
+| vkms 60 Hz (디버그, llvmpipe), 프레임 수 | 프레임 콜백에서 그림 | 2.51 / 2.92 / 3.63 | 2.28 / 2.69 / 2.80 | 1.45 / 1.86 / 2.06 |
+| vkms 60 Hz (디버그, llvmpipe), 프레임 수 | 표본마다 그림 | 2.35 / 2.82 / 3.61 | 1.59 / 2.03 | 0.88 / 1.28 / 1.58 |
+| 패널(Surface Pro 9, 120 Hz, `display.vrr` 켬, `subline-check pen`) | 프레임 콜백에서 그림 | 21.2 / 24.6 / 25.2 ms | | 12.7 / 16.2 / 16.9 ms |
+| 패널(같음) | 표본마다 그림 | 20.8 / 24.4 / 25.1 ms | | 7.6 / 11.0 / 11.7 ms |
+
+headless는 시험 클라이언트가, vkms와 패널은 컴포지터와 `subline-check pen`이 잰 것이다. B에서 read>flush가 3.3 ms에서 0.02 ms가 됐고, 펜을 받는 앱 위에서 컴포지터가 만드는 프레임이 줄었다(bench `pen-direct` 584 → 365, CPU 335 → 163 ms). 프레임 콜백에서 그리는 창의 1.5 프레임은 "다음 콜백까지 평균 반 주기 + 그 프레임이 보일 때까지 한 주기"라, 클라이언트마다 콜백을 늦춰 보내지 않는 한 바닥이다. 패널에서 재지 않은 것: 가변 주사율을 끈 때, `display.late_latch`를 끈 것과의 비교, `display.vrr_pen`, 평면에 오른 창, 진짜 펜.
 
 ### 이 층에서 알 수 없는 것
 
@@ -511,6 +524,18 @@ osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레�
 | Smithay 포크: 읽기 펜스를 프레임에 하나만(`08d7bdc0`) | bench overview CPU 641 ms, render p90 3.20 ms, dock 430 ms·1.74 ms, home render p90 1.56 ms | 418 ms·1.53 ms, 343 ms·0.89 ms, 0.80 ms |
 
 bench는 가짜 기계(온도 하나)와 짧은 시나리오라 둘 다 거의 보이지 않는다(`malloc_trim`은 two-displays 한 번에 4번). 같은 날 `tools/bench.sh`는 home·osk·ribbon·screen-shader·two-displays의 CPU 시간이 기준선보다 16~48% 높았는데, 고치기 전 커밋(c1809bd)으로 two-displays와 ribbon-swipe를 다시 재도 같았다(635 대 646 ms, 273 대 284 ms). 기기의 상태라 기준선은 다시 쓰지 않았다.
+
+### 부하 아래
+
+CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않고, 한 번 누른 키가 여러 번 들어가고, 짧은 터치 스크롤이 묻힌 것을 계기로 둔 도구와 순서다.
+
+- `tools/check/under-load.py [--seconds 120] [--load cpu|io|both|none] [--pid PID]`: 살아 있는 세션의 메인 스레드를 1초마다 적는다: 런큐 대기(`schedstat`), major fault, 100 Hz로 본 상태와 D 상태의 `wchan`, PSI, `/proc/meminfo`의 `Dirty`, `session.log`의 libinput `lagging behind` 줄과 컴포지터의 `input read late` 줄. `--load cpu|io|both`면 stress-ng를 빌드처럼 `system.slice`에서 띄우고(`sudo systemd-run`), `none`이면 그때 도는 것(진짜 빌드)을 잰다. 결과는 `~/subline-checks/<시각>-load/{samples.tsv,report.md}`다.
+- 컴포지터는 libinput 이벤트의 시각과 읽은 때의 차이가 100 ms를 넘으면 시작에 경고 한 줄(`input read late`, 장치와 지연), 따라잡으면 한 줄(`input caught up`, 최악과 늦은 이벤트 수)을 남긴다(`input/lag.rs`). 입력이 없는 동안의 멈춤은 보이지 않는다.
+- 같이 켜 둘 것: `subline msg perf on`(놓친 프레임, build/render 백분위), `~/.config/subline/rust_log`에 `subline=debug,subline::input=trace`(다시 로그인), `journalctl -f -k -u systemd-logind`(잠들기 전 `Filesystems sync`의 시간).
+- 할 것: 터미널에 같은 글자를 여러 번 치기(반복된 글자 수), 한 손 엄지로 5 cm 이하의 짧은 스크롤 열 번, 유휴 잠자기(배터리에서 `power.suspend_idle_min_battery = 1`), 잠금 풀기. 터치는 세 층을 견준다: `libinput record`(입력 데몬이 낸 시각), 컴포지터의 입력 trace, 앱이 받은 것(`WAYLAND_DEBUG=1`의 `wl_touch.motion` 시각).
+- 메모리 부하는 살아 있는 세션을 OOM으로 죽일 수 있어 인위로 걸지 않는다. 진짜 빌드 중 `--load none`으로 잰다.
+
+stress-ng CPU 12 + 디스크 쓰기 2를 120초 건 첫 측정(Surface Pro 9): 메인 스레드의 런큐 대기는 timeslice마다 26 µs에서 평균 약 0.9 ms(최악 1.9 ms), 1초 동안의 합은 최악 88 ms, major fault와 D 상태는 0, `Dirty`는 최대 1.7 GB였다. CPU 경쟁만으로는 커널 빌드 중 본 수백 ms(libinput이 남긴 지연: keyd 키보드 320 ms, 터치스크린 1140 ms)가 나오지 않는다. 남은 후보는 빌드의 메모리 압박(회수와 fault)과 dirty 한계에서의 쓰기 막힘이다.
 
 ## 동작마다 확인하는 층
 

@@ -699,7 +699,7 @@
 
 ## 34 늦게 그리는 창의 크기 바꾸기 (2026-10-25)
 
-이 태블릿에서는 브라우저도 40 ms 안에 새 크기를 그려서 보이지 않는다. 느린 기기나 무거운 앱에서만 보인다([재 본 것](proposals/resize-crossfade.md#재-본-것-2026-10-25)).
+이 태블릿에서는 브라우저도 40 ms 안에 새 크기를 그려서 보이지 않는다. 느린 기기나 무거운 앱에서만 보인다([창 관리](design/ribbon.md)의 "크기가 늦게 바뀌는 창").
 
 **해 볼 것**
 
@@ -1405,7 +1405,7 @@ Surface Pro 9 도우미에 있던 기능을 컴포지터로 옮겼다(사람: �
 
 ## 77 전역 글꼴 (2026-11-17)
 
-[제안](proposals/fonts.md)의 세 단계를 지었다. 셸의 글자는 fontconfig의 `sans-serif`·`monospace`를 따르고(`text.rs`), `appearance.fonts.sans`·`.serif`·`.mono`를 정하면 subline이 `~/.config/fontconfig/conf.d/50-subline.conf`에 별칭을 쓰며(`fonts.rs`), 설정 앱의 모양 페이지에 "글꼴" 묶음이 있다(설치된 가족을 제 글꼴로 보이는 목록, 검색, 고정폭 칸에는 고정폭만, 맨 위는 "시스템 기본").
+[전역 글꼴](design/looks.md#전역-글꼴)의 세 단계를 지었다. 셸의 글자는 fontconfig의 `sans-serif`·`monospace`를 따르고(`text.rs`), `appearance.fonts.sans`·`.serif`·`.mono`를 정하면 subline이 `~/.config/fontconfig/conf.d/50-subline.conf`에 별칭을 쓰며(`fonts.rs`), 설정 앱의 모양 페이지에 "글꼴" 묶음이 있다(설치된 가족을 제 글꼴로 보이는 목록, 검색, 고정폭 칸에는 고정폭만, 맨 위는 "시스템 기본").
 
 **해 볼 것**
 
@@ -1484,7 +1484,7 @@ Surface Pro 9 도우미에 있던 기능을 컴포지터로 옮겼다(사람: �
 
 ## 81 펜에서 화면까지 (2026-11-19)
 
-[펜에서 화면까지](proposals/pen-latency.md)의 다섯 단계(계측, 바로 내보내기, 늦게 잡기, 도구 커서·기울기, 펜 가변 주사율)를 `pen-latency` 가지에 했다. 자동으로 잰 것(headless GPU 120 Hz, vkms 60 Hz, 살아 있는 세션의 패널에서 IPC로 보낸 펜)은 그 문서의 "진행"에 있다. 디지타이저와 손을 지나는 것은 아무것도 재지 않았다.
+펜에서 화면까지의 다섯 단계(계측, 바로 내보내기, 늦게 잡기, 도구 커서·기울기, 펜 가변 주사율)를 `pen-latency` 가지에 했다. 자동으로 잰 것(headless GPU 120 Hz, vkms 60 Hz, 살아 있는 세션의 패널에서 IPC로 보낸 펜)은 [시험과 검증](testing.md#펜에서-화면까지)에 있다. 디지타이저와 손을 지나는 것은 아무것도 재지 않았다.
 
 **해 볼 것**
 
@@ -1543,7 +1543,7 @@ Surface Pro 9 도우미에 있던 기능을 컴포지터로 옮겼다(사람: �
 
 ## 83 부하 아래의 잠금과 터치, 잠금 미루기와 깨어 있기
 
-[부하 아래](proposals/under-load.md)에서 고친 것과 새 타일 둘. headless 시험(`tests/power.rs`, `tests/lock.rs`, `tests/gesture.rs`)으로 본 것은 적지 않는다. 기기에는 아직 설치하지 않았다.
+[부하 아래](testing.md#부하-아래)에서 고친 것과 새 타일 둘. headless 시험(`tests/power.rs`, `tests/lock.rs`, `tests/gesture.rs`)으로 본 것은 적지 않는다. 기기에는 아직 설치하지 않았다.
 
 **해 볼 것**
 
