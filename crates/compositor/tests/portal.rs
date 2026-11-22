@@ -236,13 +236,6 @@ fn tap_at(c: &Compositor, [x, y, w, h]: [i32; 4]) {
     c.tap(c.at_px(((x + w / 2) as f64, (y + h / 2) as f64)));
 }
 
-fn shot(c: &Compositor, name: &str) {
-    let dir = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join("subline-checks/portal");
-    if std::fs::create_dir_all(&dir).is_ok() {
-        c.send(Request::Screenshot { path: dir.join(name), output: None, shown: false });
-    }
-}
-
 /// The picker offers what xdpw offers, and the card tapped is the line printed back.
 #[test]
 fn the_picker_prints_the_display_or_the_window_tapped() {
@@ -256,7 +249,7 @@ fn the_picker_prints_the_display_or_the_window_tapped() {
     let child = chooser(&c, Some(&line));
     let state = up(&c);
     assert_eq!(state.cards.iter().map(|c| c.target.clone()).collect::<Vec<_>>(), [ShareTarget::Display(name)], "only what xdpw offers");
-    shot(&c, "displays.png");
+    c.keep("portal-displays");
     tap_at(&c, state.cards[0].rect);
     assert_eq!(printed(child), (true, line));
     wait_for("the picker down", || c.state().chooser.is_none().then_some(()));
@@ -266,7 +259,7 @@ fn the_picker_prints_the_display_or_the_window_tapped() {
     let ShareTarget::Window(id) = state.cards[1].target.clone() else { panic!("{state:?}") };
     assert_eq!(state.cards[1].label, "test.share");
     c.wait_still();
-    shot(&c, "both.png");
+    c.keep("portal-both");
     tap_at(&c, state.cards[1].rect);
     assert_eq!(printed(child), (true, format!("Window: {id}\n")));
 
@@ -356,7 +349,7 @@ fn xdpw_shares_the_window_picked_on_the_sheet() {
     };
     let state = up(&c);
     let window = state.cards.iter().find(|card| matches!(card.target, ShareTarget::Window(_))).expect("the window offered").clone();
-    shot(&c, "xdpw.png");
+    c.keep("portal-xdpw");
     tap_at(&c, window.rect);
     assert_eq!(selected.join().unwrap().0, 0);
     let reply = conn.call_method(Some(wlr), PATH, Some(cast), "Start", &(path("/org/freedesktop/portal/desktop/request/1_9/c"), path(session), "org.test.Meet", "", options(&[]))).unwrap();
