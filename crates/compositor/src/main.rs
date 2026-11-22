@@ -171,6 +171,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sub.rotation.current = rotation;
     }
     sub.keyboard_plugged = args.physical_keyboard;
+    sub.scale_given = args.scale;
     sub.keyboard_attached = args.physical_keyboard;
     let seat = args.place.seat.clone().unwrap_or_else(|| "seat0".into());
     let backend = match &args.headless {

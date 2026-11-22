@@ -236,8 +236,12 @@ impl Subline {
         self.relayout();
     }
 
-    /// The built-in panel's scale: `display.scale` if the file sets it, else from its density.
+    /// The built-in panel's scale: `--scale`, else `display.scale` if the file sets it, else from
+    /// its density.
     pub fn builtin_scale(&self, px: (i32, i32), mm: (i32, i32)) -> Option<f64> {
+        if let Some(scale) = self.scale_given {
+            return Some(scale);
+        }
         if self.settings.is_set("display.scale") {
             return Some(self.settings.number("display.scale"));
         }
