@@ -118,6 +118,9 @@ impl Subline {
 
     /// Told once the picture is on the clipboard, and in its file if it was saved.
     pub fn screenshot_done(&mut self, path: Option<PathBuf>, result: Result<(u32, u32), String>) {
+        if result.is_ok() {
+            self.cue(crate::feedback::Cue::Tick);
+        }
         match (result, path) {
             (Ok(_), Some(path)) => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

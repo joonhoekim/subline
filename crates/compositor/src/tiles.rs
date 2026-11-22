@@ -43,6 +43,8 @@ use crate::look::{Role, role};
 const SEAM_MM: f64 = 5.0;
 const LINE: i32 = 2;
 const SNAP_SETTLED: f64 = 0.0005;
+/// The shares a line dragged across is felt at.
+const SEAM_MARKS: [f64; 3] = [1.0 / 3.0, 0.5, 2.0 / 3.0];
 /// Held this close to the screen's edge, a lifted tile takes the grid along to the next cell.
 const EDGE_MM: f64 = 8.0;
 const LIFT: f64 = 1.03;
@@ -286,7 +288,10 @@ impl Subline {
                         let tick = clamped != drag.clamped;
                         drag.clamped = clamped;
                         let (cell, split) = (drag.cell, drag.seam.split);
-                        if tick {
+                        let was = self.layout_mut().seam_ratio(cell, split);
+                        let now = ratio.clamp(min, 1.0 - min);
+                        let crossed = was.is_some_and(|was| crosses_a_mark(was, now));
+                        if tick || crossed {
                             self.cue(crate::feedback::Cue::Tick);
                         }
                         if self.layout_mut().set_seam_ratio(cell, split, ratio) {
@@ -663,6 +668,22 @@ impl Tiles {
             false => Rectangle::new((origin.x + a.x, origin.y + seam.at - LINE / 2).into(), (a.w, LINE).into()),
         })
     }
+}
+
+/// Whether a line moved from `was` to `now` reached one of `SEAM_MARKS`; leaving one does not.
+fn crosses_a_mark(was: f64, now: f64) -> bool {
+    SEAM_MARKS.iter().any(|m| was != *m && (was - m) * (now - m) <= 0.0)
+}
+
+#[cfg(test)]
+#[test]
+fn a_line_is_felt_reaching_a_third_or_a_half_not_leaving_it() {
+    assert!(crosses_a_mark(0.45, 0.55), "across a half");
+    assert!(crosses_a_mark(0.6, 0.5), "onto it");
+    assert!(!crosses_a_mark(0.5, 0.45), "off it, either way");
+    assert!(!crosses_a_mark(0.5, 0.55));
+    assert!(crosses_a_mark(0.3, 0.7), "past a third, a half and two thirds at once is one tick");
+    assert!(!crosses_a_mark(0.2, 0.3));
 }
 
 /// How opaque a tile held up to `scale` is drawn.

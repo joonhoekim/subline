@@ -8,7 +8,7 @@ mod common;
 use std::{path::Path, sync::atomic::Ordering, time::Duration};
 
 use common::{Compositor, keys, shell::TestLock, wait_for};
-use subline_ipc::{Action, PowerHook, Request, ShellState};
+use subline_ipc::{Action, Event, FeedbackKind, PowerHook, Request, Response, ShellState, Socket};
 
 const PASSWORD: &str = "qwe";
 
@@ -155,6 +155,31 @@ fn too_many_wrong_passwords_wait() {
     c.key(16);
     assert_eq!(c.state().power.typed, 0, "nothing typed while it waits");
     assert_eq!(c.state().power.tries, 2);
+}
+
+#[test]
+fn a_refusal_buzzes_and_the_unlock_ticks_twice() {
+    let c = start(&["--physical-keyboard"], None);
+    let mut events = Socket::connect_to(&c.ipc).unwrap();
+    assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
+    locked(&c);
+    let mut felt = |what: &str| {
+        wait_for(what, || match events.read_event().ok()? {
+            Event::Feedback { kind: FeedbackKind::Haptic, name, on } if name != "key" => Some((name, on)),
+            _ => None,
+        })
+    };
+    common::swipe(&c, common::three_fingers(0, (0.5, 0.6), (0.2, 0.6), 160));
+    assert_eq!(felt("a shell gesture refused"), ("buzz".to_owned(), true));
+    wait_for("ready to type", || matches!(unlock(&c.state()), "typing" | "locked").then_some(()));
+    c.key(30);
+    c.key(28);
+    assert_eq!(felt("a wrong password"), ("buzz".to_owned(), true));
+    wait_for("typing again", || (unlock(&c.state()) == "typing").then_some(()));
+    for code in [16, 17, 18, 28] {
+        c.key(code);
+    }
+    assert_eq!(felt("unlocked"), ("double".to_owned(), true));
 }
 
 #[test]

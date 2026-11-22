@@ -138,8 +138,13 @@ impl Subline {
             }
             key => {
                 let step = if key == DeviceKey::VolumeUp { STEP } else { -STEP };
+                let was = audio.volume;
                 audio.volume = audio.volume.map(|v| (v + step).clamp(0.0, 1.0));
+                let ended = audio.volume.is_some_and(|v| (v <= 0.0 || v >= 1.0) && was != Some(v));
                 self.cc_command(SystemCommand::VolumeStep(step));
+                if ended {
+                    self.cue(crate::feedback::Cue::Tick);
+                }
                 let at = Instant::now();
                 self.osd.pressed = Some(at);
                 let _ = self.loop_handle.insert_source(Timer::from_duration(FEEDBACK_QUIET), move |_, _, state| {
@@ -156,7 +161,11 @@ impl Subline {
     /// The built-in panel's backlight; nothing without one.
     pub fn brightness_key(&mut self, key: DeviceKey) {
         let Some(now) = self.providers.brightness() else { return };
-        self.providers.set_brightness(brightness_after(key, now));
+        let after = brightness_after(key, now);
+        self.providers.set_brightness(after);
+        if key != DeviceKey::BrightnessCycle && (after >= 1.0 || after <= DIMMEST) && after != now {
+            self.cue(crate::feedback::Cue::Tick);
+        }
         self.osd_show(OsdKind::Brightness);
     }
 

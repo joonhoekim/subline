@@ -402,12 +402,13 @@ impl Subline {
             return;
         }
         if ok {
+            self.cue(crate::feedback::Cue::Done);
             self.lock_release();
             return;
         }
         let (retry, wait) = (self.settings.number("lock.retry") as u32, Duration::from_secs_f64(self.settings.number("lock.retry_wait")));
         self.lock.unlock.wrong(Instant::now(), retry, wait);
-        self.cue(crate::feedback::Cue::Tick);
+        self.cue(crate::feedback::Cue::Refused);
         self.request_redraw();
     }
 

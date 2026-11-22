@@ -304,8 +304,12 @@ impl crate::panel::Panel {
         true
     }
 
+    /// Reaching either end of a slider is felt.
     fn cc_slide(&mut self, cx: &mut Cx, kit: &mut PageKit, slider: Slider, value: f64) {
-        self.cc.slider = Some((slider, value));
+        let was = self.cc.slider.replace((slider, value)).map(|(_, v)| v);
+        if (value <= 0.0 || value >= 1.0) && was.is_some_and(|w| w != value) {
+            cx.fx.push(Fx::Cue(crate::feedback::Cue::Tick));
+        }
         (slider.row().set)(kit, value);
         cx.redraw();
     }

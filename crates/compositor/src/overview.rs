@@ -436,7 +436,7 @@ impl Subline {
             }
         }
         self.desk_mut().overview.hint = None;
-        self.cue(crate::feedback::Cue::Tick);
+        self.cue(crate::feedback::Cue::Done);
         self.request_redraw();
     }
 }
