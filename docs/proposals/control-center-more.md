@@ -52,7 +52,7 @@ Wi-Fi 핫스팟, 손전등, 깨어 있기를 타일로 더한다. 기기가 할 
 
 - **할 수 없는 기기에서는 숨는다**(`there`): 장치가 없음(핫스팟 AP 능력, 손전등 LED, 진동 모터). **흐리게 "없음"**(`state = None`): 장치는 있지만 서비스가 지금 없음(NetworkManager가 멈춤).
 - 능력을 보는 일은 제공자 스레드(`providers/`)에서 하고 결과만 스냅숏으로 넘긴다. 메인 스레드에서 sysfs나 D-Bus를 읽지 않는다.
-- 새 타일은 기본 목록에 넣되 `control_center.tiles`를 이미 쓴 사람에게는 보이지 않는다(지금의 규칙). 설정 앱의 타일 목록에는 모두 보인다.
+- 새 타일은 기본 목록에 넣는다. 설정 파일은 숨긴 타일만 적으므로(`[control_center] hidden`) 누구에게나 보인다.
 - 시험: `tests/control.rs`의 가짜 NetworkManager(`common/services.rs`)에 AP 능력과 활성 연결을 더하고, 손전등은 `SUBLINE_LEDS=<시험 디렉터리>`로 sysfs를 흉내 낸다(`SUBLINE_RFKILL`과 같은 방식).
 
 ## 정할 것

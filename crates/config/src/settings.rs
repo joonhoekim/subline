@@ -79,8 +79,8 @@ pub struct Settings {
     /// numbers (the look knows which it has and how far each goes) and the knobs each look has a
     /// value of its own of (`PER_LOOK`).
     pub look_tunes: BTreeMap<String, Vec<(String, Turned)>>,
-    /// `[control_center] tiles`: the tiles shown, in order (names from `CONTROL_CENTER_TILES`);
-    /// None for all of them but `CONTROL_CENTER_TILES_OFF`.
+    /// The tiles shown, in order (names from `CONTROL_CENTER_TILES`), from `[control_center]
+    /// hidden` and `order`; None for all of them but `CONTROL_CENTER_TILES_OFF`.
     pub control_center_tiles: Option<Vec<String>>,
     /// `[pip] rules`: windows that are picture in picture besides the browsers' own.
     pub pip_rules: Vec<pip::Rule>,
@@ -93,16 +93,36 @@ pub struct Settings {
 /// What the power saver does to a knob while its own knob says so.
 pub(crate) const SAVER: [(&str, &str, Value); 3] = [("strip.monitor", "power.saver_monitor", Value::Bool(false)), ("appearance.reduce_motion", "power.saver_motion", Value::Bool(true)), ("haptics.enabled", "power.saver_haptics", Value::Bool(false))];
 
-/// Control center's tiles by their names in `[control_center] tiles`, in their order when it is
-/// not given.
+/// Control center's tiles by their names in `[control_center]`, in their order where `order`
+/// does not put them.
 pub const CONTROL_CENTER_TILES: [&str; 16] = ["wifi", "bluetooth", "airplane", "rotation_lock", "keyboard", "do_not_disturb", "power_saver", "dark_style", "night_light", "screen_shader", "microphone", "recording", "lock", "input_pad", "lock_hold", "keep_awake"];
 
-/// The tiles shown only where `[control_center] tiles` names them.
+/// The tiles hidden when `[control_center] hidden` is not given.
 pub const CONTROL_CENTER_TILES_OFF: [&str; 2] = ["lock", "input_pad"];
 
-/// The tiles shown when `[control_center] tiles` is not given, in their order.
+/// The tiles shown when `[control_center]` says nothing, in their order.
 pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
     CONTROL_CENTER_TILES.into_iter().filter(|t| !CONTROL_CENTER_TILES_OFF.contains(t))
+}
+
+/// Every tile is shown but those hidden, those in `order` first and the rest in their own order,
+/// so a tile subline gains shows up. The old `tiles` named those shown and hid the rest.
+fn control_center_shown(listed: Option<Vec<String>>, order: Vec<String>, hidden: Option<Vec<String>>) -> Option<Vec<String>> {
+    if let Some(listed) = listed.filter(|_| hidden.is_none() && order.is_empty()) {
+        return Some(listed);
+    }
+    if hidden.is_none() && order.is_empty() {
+        return None;
+    }
+    let hidden: Vec<String> = hidden.unwrap_or_else(|| CONTROL_CENTER_TILES_OFF.iter().map(|t| t.to_string()).collect());
+    let rest = CONTROL_CENTER_TILES.iter().map(|t| t.to_string());
+    let mut shown: Vec<String> = Vec::new();
+    for tile in order.into_iter().chain(rest) {
+        if !hidden.contains(&tile) && !shown.contains(&tile) {
+            shown.push(tile);
+        }
+    }
+    Some(shown)
 }
 
 impl Default for Settings {
@@ -116,6 +136,7 @@ impl Settings {
     pub fn parse(text: &str) -> (Self, Vec<String>) {
         let mut settings = Self::default();
         let mut warnings = Vec::new();
+        let (mut tiles_listed, mut tiles_order, mut tiles_hidden) = (None, Vec::new(), None);
         let table: toml::Table = match text.parse() {
             Ok(table) => table,
             Err(err) => return (settings, vec![tr!("warning-unreadable", error = err.to_string())]),
@@ -241,8 +262,8 @@ impl Settings {
                     }
                     continue;
                 }
-                if key == "control_center.tiles" {
-                    match value.as_array() {
+                if let Some(which) = key.strip_prefix("control_center.").filter(|k| ["tiles", "order", "hidden"].contains(k)) {
+                    let named = match value.as_array() {
                         Some(names) => {
                             let mut tiles: Vec<String> = Vec::new();
                             for name in names {
@@ -253,12 +274,20 @@ impl Settings {
                                         }
                                     }
                                     Some(n) => warnings.push(tr!("warning-unknown-tile", name = n)),
-                                    None => warnings.push(tr!("warning-not-string-list", key = "control_center.tiles")),
+                                    None => warnings.push(tr!("warning-not-string-list", key = key.as_str())),
                                 }
                             }
-                            settings.control_center_tiles = Some(tiles);
+                            tiles
                         }
-                        None => warnings.push(tr!("warning-not-string-list", key = "control_center.tiles")),
+                        None => {
+                            warnings.push(tr!("warning-not-string-list", key = key.as_str()));
+                            continue;
+                        }
+                    };
+                    match which {
+                        "tiles" => tiles_listed = Some(named),
+                        "order" => tiles_order = named,
+                        _ => tiles_hidden = Some(named),
                     }
                     continue;
                 }
@@ -310,6 +339,7 @@ impl Settings {
                 settings.values.insert(key, Value::Number(n + 1.0));
             }
         }
+        settings.control_center_tiles = control_center_shown(tiles_listed, tiles_order, tiles_hidden);
         (settings, warnings)
     }
 

@@ -261,15 +261,30 @@ fn the_system_tab_and_the_lock_screen_are_each_looks_own() {
 
 #[test]
 fn control_center_tiles() {
+    let names = |s: &[&str]| s.iter().map(|t| t.to_string()).collect::<Vec<_>>();
     assert_eq!(Settings::default().control_center_tiles, None);
     let (s, warnings) = Settings::parse("version = 1\n[control_center]\ntiles = [\"lock\", \"wifi\", \"lock\", \"toaster\"]\n");
-    assert_eq!(s.control_center_tiles.as_deref(), Some(&["lock".to_owned(), "wifi".to_owned()][..]), "repeats are dropped");
+    assert_eq!(s.control_center_tiles, Some(names(&["lock", "wifi"])), "the old list: repeats are dropped, the rest hidden");
     assert_eq!(warnings.len(), 1, "an unknown tile: {warnings:?}");
-    let out = edit_control_center_tiles("version = 1\n", Some(&["airplane".into()])).unwrap();
-    assert_eq!(Settings::parse(&out).0.control_center_tiles.as_deref(), Some(&["airplane".to_owned()][..]));
+
+    let hidden = Settings::parse("version = 1\n[control_center]\nhidden = [\"wifi\"]\norder = [\"keep_awake\"]\n").0.control_center_tiles.unwrap();
+    assert_eq!(hidden[..3], names(&["keep_awake", "bluetooth", "airplane"]), "the order first, then every tile not hidden");
+    assert!(hidden.contains(&"lock".to_owned()), "hidden given, the tiles off by default show");
+
+    let out = edit_control_center_tiles("version = 1\n[control_center]\ntiles = [\"wifi\"]\n", Some(&names(&["airplane", "wifi"]))).unwrap();
+    assert!(!out.contains("tiles =") && out.contains("hidden =") && out.contains("order = [\"airplane\", \"wifi\"]"), "{out}");
+    assert_eq!(Settings::parse(&out).0.control_center_tiles, Some(names(&["airplane", "wifi"])));
+    let mut fewer: Vec<String> = default_shown();
+    fewer.retain(|t| t != "microphone");
+    let out = edit_control_center_tiles("version = 1\n", Some(&fewer)).unwrap();
+    assert!(!out.contains("order") && out.contains("\"microphone\""), "only what is hidden is written: {out}");
     let out = edit_control_center_tiles(&out, None).unwrap();
     assert!(!out.contains("control_center"), "{out}");
     assert_eq!(Settings::parse(&edit_control_center_tiles("", Some(&[])).unwrap()).0.control_center_tiles.as_deref(), Some(&[][..]), "none shown is a list too");
+}
+
+fn default_shown() -> Vec<String> {
+    crate::control_center_tiles_default().map(String::from).collect()
 }
 
 #[test]

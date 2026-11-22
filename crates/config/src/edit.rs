@@ -178,10 +178,19 @@ pub fn edit_home_hidden(text: &str, apps: &[String]) -> Result<String, String> {
     edit_list(text, "home", "hidden", (!apps.is_empty()).then_some(apps))
 }
 
-/// `text` with `[control_center] tiles` set to `tiles`, or taken out for every tile in its
-/// order.
+/// `text` showing `tiles` in their order, written as the tiles hidden and the order where they
+/// are not the defaults (and the old `tiles` taken out); none for the defaults.
 pub fn edit_control_center_tiles(text: &str, tiles: Option<&[String]>) -> Result<String, String> {
-    edit_list(text, "control_center", "tiles", tiles)
+    let text = edit_list(text, "control_center", "tiles", None)?;
+    let Some(tiles) = tiles else {
+        let text = edit_list(&text, "control_center", "hidden", None)?;
+        return edit_list(&text, "control_center", "order", None);
+    };
+    let hidden: Vec<String> = crate::CONTROL_CENTER_TILES.iter().filter(|t| !tiles.iter().any(|s| s == *t)).map(|t| t.to_string()).collect();
+    let default_hidden = hidden.iter().map(String::as_str).eq(crate::CONTROL_CENTER_TILES_OFF);
+    let in_order = tiles.iter().map(String::as_str).eq(crate::CONTROL_CENTER_TILES.iter().copied().filter(|t| tiles.iter().any(|s| s == t)));
+    let text = edit_list(&text, "control_center", "hidden", (!default_hidden).then_some(&hidden[..]))?;
+    edit_list(&text, "control_center", "order", (!in_order).then_some(tiles))
 }
 
 /// `text` with a list of strings set, or taken out (and its section with it once empty).
