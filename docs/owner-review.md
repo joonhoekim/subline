@@ -1608,7 +1608,7 @@ control center의 `hotspot`, `torch`, `color_picker` 타일([control center](des
 
 ## 86 메모리와 정리
 
-글꼴과 배경 그림의 메모리를 줄이고([메모리 줄이기](proposals/memory.md)), 동작이 바뀌지 않는 정리([줄일 수 있는 것](proposals/reduce.md)의 A1·A5·A10)를 했다. 살아 있는 세션(`terminal` 묶음)은 다시 시작 직후 393 → 171 MB. 배경 원본은 놓기로 했다(사람).
+글꼴과 배경 그림의 메모리를 줄이고([메모리 줄이기](proposals/memory.md)), 동작이 바뀌지 않는 정리([줄일 수 있는 것](proposals/reduce.md)의 A1·A5·A10)를 했다. 살아 있는 세션(`terminal` 묶음)은 다시 시작 직후 393 → 137 MB. 배경 원본은 놓기로 했다(사람).
 
 | 무엇 | 할 일 | 기대 결과 |
 | --- | --- | --- |
