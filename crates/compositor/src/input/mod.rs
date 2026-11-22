@@ -5,6 +5,7 @@ mod device_keys;
 mod devices;
 mod edge_continue;
 mod keyboard;
+mod lag;
 mod pointer;
 mod switch;
 mod synthetic;
@@ -23,6 +24,7 @@ pub use device_keys::DeviceKey;
 pub use devices::scroll_factor;
 pub use edge_continue::EdgeContinues;
 pub use keyboard::{Keys, TextOwner, XKB_START};
+pub use lag::Lag;
 pub use switch::Switches;
 pub use synthetic::SyntheticPen;
 pub use tablet::Pen;
@@ -75,10 +77,28 @@ impl Subline {
         }
     }
 
+    /// Told only of libinput's events, which are stamped on the monotonic clock.
+    fn input_lag<I: InputBackend>(&mut self, event: &InputEvent<I>) {
+        if !self.caps.libinput {
+            return;
+        }
+        let Some((micros, device)) = lag::stamp(event) else { return };
+        let lag = self.monotonic().saturating_sub(std::time::Duration::from_micros(micros));
+        match self.input_lag.heard(lag) {
+            Some(lag::Told::Began) => {
+                use smithay::backend::input::Device;
+                tracing::warn!(lag_ms = lag.as_millis() as u64, device = device.name(), "input read late: the main loop was held up");
+            }
+            Some(lag::Told::Ended { worst, events }) => tracing::info!(worst_ms = worst.as_millis() as u64, events, "input caught up"),
+            None => {}
+        }
+    }
+
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>)
     where
         I::Device: 'static,
     {
+        self.input_lag(&event);
         // Keys, the pointer and fingers act where they are: those displays draw again, before and
         // after (the event may move to another), not every one there is.
         let local = matches!(

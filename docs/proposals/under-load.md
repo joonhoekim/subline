@@ -79,9 +79,9 @@ CPU를 오래 꽉 채운 동안 생긴 문제를 조사하고, 잴 것과 고칠
 
 ### 고칠 것
 
-1. **잠들기 전에 화면을 끈다.** `suspend()`가 `Effect::ScreenOff`도 내거나, 잠금이 보인 뒤 지연 막기를 놓기 전(`asleep`, `lib.rs:519-524`)에 끈다.
+1. **잠들기 전에 화면을 끈다.** **했다**: 정책의 `asleep()`이 미룸 막기를 놓기 전에 `ScreenOff`를 낸다(깨면 `wake`가 켠다). 지연 막기를 놓은 뒤 화면이 실제로 꺼지는 것은 다음 그리기 때라, systemd가 그보다 먼저 얼리면 빈틈이 남는다(관찰된 간격은 1.6초). 처음 제안: `suspend()`가 `Effect::ScreenOff`도 내거나, 잠금이 보인 뒤 지연 막기를 놓기 전(`asleep`, `lib.rs:519-524`)에 끈다.
    깨면 `wake`가 켠다(`lib.rs:479-490`). 그러면 사용자 공간이 얼어도 사람에게는 "잠든 것"으로 보인다. 가장 작고 효과가 크다.
-2. **잠금과 잠들기를 일으킨 것을 info로 남긴다.** `power_event`에서 효과에 `Lock`이나 `Suspend`가 있으면 사건(`Tick`=유휴, `PowerKey`, `Lid` …)과 유휴 시간을 info로 쓴다.
+2. **잠금과 잠들기를 일으킨 것을 info로 남긴다.** **했다**(`Lock`·`Suspend`·`PowerOff`를 낸 사건, `idle_s`, `ac`). `power_event`에서 효과에 `Lock`이나 `Suspend`가 있으면 사건(`Tick`=유휴, `PowerKey`, `Lid` …)과 유휴 시간을 info로 쓴다.
 3. **바쁜 동안 유휴 잠자기를 미룬다** \[미결\]: 빌드처럼 오래 도는 일이 잠자기로 멈추는 것은 사람이 바라는 일이 아닐 것이다. 후보: `/proc/pressure/cpu`의 `some avg60`이나 1분 부하가 문턱을 넘으면 `suspend_after`를 미룬다, 또는 dirty 페이지(`/proc/meminfo`의 `Dirty`)가 크면 먼저 `sync`를 제 스레드에서 돌리고 끝난 뒤 청한다. 문턱과 설정 이름은 사람이 정한다.
 4. 바깥 길: 빌드를 `systemd-inhibit --what=sleep`으로 감싸면 logind가 잠자기를 거절한다. 다만 지금은 잠금이 먼저 서고 잠자기만 실패한다(`SuspendFailed`, 5분 뒤 다시 청함, `lib.rs:167`). 컴포지터가 logind의 막기 목록(`ListInhibitors`)도 보면 잠그기 전에 알 수 있다 \[미결\].
 5. 잠금을 잠시 멈추는 스위치는 [잠금 미루기](lock-hold.md)에 따로 적었다.
@@ -180,7 +180,7 @@ keyd는 SCHED_FIFO 49라 굶었을 가능성은 낮다(관찰). 앱이 굶은 �
 | logind 지연 막기 | 잠금이 모든 디스플레이에 보일 때까지 잠들기를 미룬다(`lock/mod.rs:260-269`). 컴포지터가 늦으면 logind의 최대(기본 5초)를 넘겨 잠금이 보이기 전에 잠들 수 있다 | `PrepareForSleep(true)`부터 `ReleaseDelay`까지의 시간(debug 로그) |
 | 잠들기 직전의 동결 | A1: `user.slice`를 얼린 뒤 파일 시스템 동기화가 길면 마지막 화면이 켜진 채 남는다 | `Filesystems sync` 시간(`journalctl -k`) |
 | 햅틱·소리 되먹임 | 햅틱은 메인 스레드에서 ioctl·write 한 번(`haptics.rs`). 키 소리는 제 스레드(`key sounds`). 늦게 오는 입력이면 되먹임도 함께 늦다 | 키 누름과 소리 사이(녹음) |
-| 감시자(watchdog) | 컴포지터에 메인 루프 감시가 없다. 멈춘 시간을 알 길이 libinput의 경고뿐이다 | 회차 사이 시간이 100 ms를 넘으면 경고 한 줄(시각과 길이)을 남기는 것을 더한다: 가장 값싼 계측이다 |
+| 감시자(watchdog) | **했다**, 다른 모양으로: calloop에는 poll 앞의 훅이 없어 회차 사이 시간으로는 쉬는 것과 멈춘 것을 가르지 못한다. 대신 libinput 이벤트의 시각과 읽은 때의 차이가 100 ms를 넘으면 시작에 경고 한 줄(`input read late`, 장치와 지연), 따라잡으면 한 줄(`input caught up`, 최악과 늦은 이벤트 수)을 남긴다(`input/lag.rs`). 입력이 없는 동안의 멈춤은 보이지 않는다 | `session.log`에서 두 줄의 시각과 값 |
 
 ### 다시 만들 수 있는 부하 시험
 
