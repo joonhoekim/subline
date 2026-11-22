@@ -35,7 +35,7 @@ DMS를 띄워 봤을 때 오버뷰의 칸 사이로 다른 그림이 보인 것�
 ### 기능 제안 넷 (\[미결\])
 
 [잠금 미루기](lock-hold.md)(정한 시간 동안 스스로 잠그지 않기), [격자 프리셋](grid-presets.md)(오버뷰에서 배치를 저장하고 명령줄로 되살리기),
-[햅틱 더하기](haptics-more.md)(모든 햅틱의 스위치와 세기, 더할 동작), [control center 타일 더하기](control-center-more.md)(핫스팟, 손전등, 깨어 있기).
+[햅틱 더하기](haptics-more.md)(스위치·세기·동작은 했다, 펜과 남은 \[미결\]), [control center 타일 더하기](control-center-more.md)(핫스팟, 손전등, 깨어 있기).
 
 ## 뺀 것
 

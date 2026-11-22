@@ -108,7 +108,7 @@
   | --- | --- | --- | --- |
   | `strip.monitor` | 끔 | `power.saver_monitor` | 2초마다 읽고 스트립을 다시 그린다. 화면이 2초마다 바뀌면 화면이 가만히 있어야 주사율을 내리는 패널(이 태블릿: 0.5초 뒤 60 Hz, 2초 뒤 30 Hz)이 30 Hz까지 내려가지 못한다 |
   | `appearance.reduce_motion` | 켬 | `power.saver_motion` | 스프링이 세 배 빨리 끝나 그리는 프레임이 준다. 앱에도 알린다 |
-  | `haptics.enabled` | 끔 | `power.saver_haptics` | 진동 모터 |
+  | `haptics.enabled` | 끔 | `power.saver_haptics` | 진동 모터(키 진동도 함께 멈춘다) |
 
 - **저절로 켜기**: 충전하지 않을 때 배터리가 `power.saver_auto`(기본 20%) 이하로 내려가면 한 번 켜고 알림("절전 모드를 켰어요")을 띄운다. 그 방전 동안 손으로 끄면 다시 켜지 않는다. 충전기를 꽂으면 저절로 켠 것만 끈다(손으로 켠 것은 그대로).
 - 설정 앱은 전원 페이지의 "절전 모드" 묶음에 네 손잡이를 둔다. 켜고 끄기는 control center 타일과 설정 앱의 전원 모드(프로필)다.
