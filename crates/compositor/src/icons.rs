@@ -310,10 +310,21 @@ pub fn status_icon_path(name: &str, theme_path: &str) -> Option<PathBuf> {
 
 /// Pixels for an Argb8888 buffer: B, G, R, A in memory, premultiplied (resvg already is).
 fn decode(path: &Path, px: u32) -> Option<(Vec<u8>, u32, u32)> {
-    let (rgba, w, h) = if path.extension().is_some_and(|e| e == "svg") { svg(path, px)? } else { png(path)? };
+    let (rgba, w, h) = if path.extension().is_some_and(|e| e == "svg") { svg(path, px)? } else { at_most(png(path)?, px) };
     // Symbolic icons are drawn in the theme's dark ink; the shell shows them white.
     let white = path.file_stem().is_some_and(|s| s.to_string_lossy().ends_with("-symbolic"));
     Some((rgba.chunks_exact(4).flat_map(|p| if white { [p[3]; 4] } else { [p[2], p[1], p[0], p[3]] }).collect(), w, h))
+}
+
+/// A picture bigger than `px` made `px` on its longer side: the theme's largest PNG is found first.
+fn at_most((rgba, w, h): (Vec<u8>, u32, u32), px: u32) -> (Vec<u8>, u32, u32) {
+    if px == 0 || w.max(h) <= px {
+        return (rgba, w, h);
+    }
+    let Some(image) = image::RgbaImage::from_raw(w, h, rgba) else { return (Vec::new(), 0, 0) };
+    let k = px as f64 / w.max(h) as f64;
+    let (sw, sh) = (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1));
+    (image::imageops::resize(&image, sw, sh, image::imageops::FilterType::CatmullRom).into_raw(), sw, sh)
 }
 
 /// Argb8888 pixels of `coverage` in `tint`, premultiplied.
@@ -394,6 +405,14 @@ fn png(path: &Path) -> Option<(Vec<u8>, u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_big_picture_is_made_as_big_as_asked() {
+        let (rgba, w, h) = at_most((vec![255; 512 * 256 * 4], 512, 256), 64);
+        assert_eq!((w, h, rgba.len()), (64, 32, 64 * 32 * 4));
+        assert!(rgba.iter().all(|&c| c == 255));
+        assert_eq!(at_most((vec![0; 16 * 4], 4, 4), 64).1, 4, "a small one stays");
+    }
 
     #[test]
     fn symbolic_icons_take_the_looks_ink() {
