@@ -283,6 +283,7 @@ fn a_dropped_tile_keeps_the_fingers_speed_and_settles_from_its_held_up_size() {
     let (compositor, _a, _b) = two();
     compositor.configure(&format!("{}list = true\n[gesture]\nspring_omega = 8\n", common::TWO_STAGES));
     let t = hold_and_move(&compositor, (0.49, 0.5), &[(0.75, 0.5)]);
+    compositor.wait_still();
     compositor.replay_events(&[(t + 300_000, 0, "up", (0.75, 0.5))]);
     let still = settling(&compositor, "test.a").expect("the dropped tile springs to its place");
     assert!(still.scale > 1000, "it shrinks back from held up, not at once: {still:?}");
