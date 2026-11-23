@@ -553,8 +553,7 @@ impl Services {
 /// the file itself, if it lets us.
 fn brightness(services: &Services, fraction: f64) -> Result<(), String> {
     let root = super::root();
-    // Never fully dark: a black screen with no way to see the slider.
-    let (name, value) = Backlight::value_for(&root, fraction.clamp(0.02, 1.0)).ok_or("no backlight")?;
+    let (name, value) = Backlight::value_for(&root, fraction).ok_or("no backlight")?;
     let proxy = services.sys(LOGIN, "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session").ok_or("no system bus")?;
     match proxy.call_method("SetBrightness", &("backlight", name.as_str(), value as u32)) {
         Ok(_) => Ok(()),

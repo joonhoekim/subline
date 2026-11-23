@@ -24,7 +24,6 @@ mod model;
 
 use model::*;
 
-const KEEP_SECONDS: u32 = 15;
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
 const TURNS: [&str; 4] = ["normal", "90", "180", "270"];
 /// How near, on screen, an edge lines up with its neighbour's when let go.
@@ -575,80 +574,33 @@ impl Page {
     /// Asks whether to keep what was applied; without an answer it goes back after a while, and
     /// at once when the app quits first.
     fn keep_or_revert(self: &Rc<Self>, before: Vec<Display>) {
-        let body = |n: u32| tr!("displays-keep-body", n = n);
-        let dialog = self.ui.dialog(&tr!("displays-keep-heading"), &body(KEEP_SECONDS));
-        dialog.add_responses(&[("revert", &tr!("displays-revert")), ("keep", &tr!("displays-keep"))]);
-        dialog.set_response_appearance("keep", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("keep"));
-        dialog.set_close_response("revert");
-        let done = Rc::new(Cell::new(false));
         let back = restore(&before);
-        // Until kept or put back, quitting (which runs no more of the main loop, so a way back
-        // asked for and not yet sent would be lost) puts it back there and then.
-        let quitting = self.ui.window.application().map(|app| {
+        let quit_back = {
             let back = back.clone();
-            let id = app.connect_shutdown(move |_| {
+            move || {
                 if let Err(err) = ipc::ask(&Request::OutputSet(back.clone())) {
                     eprintln!("subline-settings: the displays were not set back: {err}");
                 }
-            });
-            (app, id)
-        });
-        let quitting = RefCell::new(quitting);
-        let settled = Rc::new(move || {
-            if let Some((app, id)) = quitting.take() {
-                app.disconnect(id);
-            }
-        });
-        let finish = {
-            let (this, done) = (self.clone(), done.clone());
-            move |keep: bool| {
-                if done.replace(true) {
-                    return;
-                }
-                this.asking.set(false);
-                if keep {
-                    settled();
-                    this.buttons();
-                    return;
-                }
-                let (back, this, settled) = (back.clone(), this.clone(), settled.clone());
-                glib::spawn_future_local(async move {
-                    let result = outputs(Request::OutputSet(back)).await;
-                    settled();
-                    if let Err(err) = &result {
-                        this.ui.report(&tr!("displays-revert-failed"), err);
-                    }
-                    this.current.replace(Vec::new());
-                    this.clone().refresh();
-                });
             }
         };
-        {
-            let finish = finish.clone();
-            dialog.connect_response(None, move |_, response| finish(response == "keep"));
-        }
-        let left = Cell::new(KEEP_SECONDS);
-        let weak = dialog.downgrade();
-        glib::timeout_add_seconds_local(1, move || {
-            if done.get() {
-                return glib::ControlFlow::Break;
+        let this = self.clone();
+        self.ui.keep_or_revert(&tr!("displays-keep-heading"), quit_back, move |keep, settled| {
+            this.asking.set(false);
+            if keep {
+                this.buttons();
+                return;
             }
-            let n = left.get().saturating_sub(1);
-            left.set(n);
-            let Some(dialog) = weak.upgrade() else {
-                finish(false);
-                return glib::ControlFlow::Break;
-            };
-            if n == 0 {
-                finish(false);
-                dialog.force_close();
-                return glib::ControlFlow::Break;
-            }
-            dialog.set_body(&body(n));
-            glib::ControlFlow::Continue
+            let (back, this) = (back.clone(), this.clone());
+            glib::spawn_future_local(async move {
+                let result = outputs(Request::OutputSet(back)).await;
+                settled();
+                if let Err(err) = &result {
+                    this.ui.report(&tr!("displays-revert-failed"), err);
+                }
+                this.current.replace(Vec::new());
+                this.clone().refresh();
+            });
         });
-        self.ui.present(&dialog);
     }
 }
 

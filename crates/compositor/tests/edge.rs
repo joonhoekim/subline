@@ -486,6 +486,32 @@ fn brightness_and_mic_keys_show_their_level() {
     assert_eq!(compositor.state().brightness, Some(500), "nothing while the screen is off");
 }
 
+#[test]
+fn the_keys_stop_at_the_dimmest_and_a_value_goes_below() {
+    use std::fs;
+    use subline_ipc::{Request, Response};
+    let compositor = Compositor::start("952x1520");
+    fs::write(compositor.machine("sys/class/backlight/panel/max_brightness"), "1000\n").unwrap();
+    fs::write(compositor.machine("sys/class/backlight/panel/brightness"), "500\n").unwrap();
+    compositor.action(Action::ControlCenter);
+    common::wait_for("the backlight read", || (compositor.state().brightness == Some(500)).then_some(()));
+    compositor.action(Action::ControlCenter);
+    assert_eq!(compositor.send(Request::Backlight(None)), Response::Backlight { value: 500, dimmest: 10, max: 1000 });
+
+    for _ in 0..12 {
+        compositor.send(Request::DeviceKey { code: 224 });
+    }
+    assert_eq!(compositor.state().brightness, Some(10), "the keys stop at 1%");
+
+    assert_eq!(compositor.send(Request::Backlight(Some(0))), Response::Backlight { value: 0, dimmest: 10, max: 1000 });
+    assert_eq!(compositor.state().brightness, Some(0));
+    compositor.send(Request::DeviceKey { code: 224 });
+    assert_eq!(compositor.state().brightness, Some(0), "down does not bring it up to the dimmest");
+    compositor.send(Request::DeviceKey { code: 225 });
+    assert_eq!(compositor.state().brightness, Some(50), "up goes back to the usual steps");
+    assert_eq!(compositor.send(Request::Backlight(Some(5000))), Response::Backlight { value: 1000, dimmest: 10, max: 1000 }, "no higher than the top");
+}
+
 /// Grids 1 to `n` on the main display, a window in each, grid `n` shown.
 fn grids_with_windows(compositor: &Compositor, n: usize) -> Vec<common::client::TestWindow> {
     grids_with_windows_from(compositor, 1, n)

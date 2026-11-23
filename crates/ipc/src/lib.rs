@@ -102,6 +102,9 @@ pub enum Request {
     /// An ambient light reading [lux], taken as iio-sensor-proxy's `LightLevel`: automatic
     /// brightness follows it while it is on.
     Light(f64),
+    /// The built-in panel's backlight in its own units: read, or set to exactly this, below the
+    /// dimmest the slider and keys go (0 included).
+    Backlight(Option<u64>),
     /// A touchpad gesture's event, as libinput tells it: three fingers or more are the shell's,
     /// the rest go to the app under the pointer (pointer-gestures). `time_us` stands for the
     /// event's time, so a test can say how fast the fingers went; the compositor's clock without it.
@@ -502,6 +505,9 @@ pub enum Response {
     /// A picture written, and its size in pixels.
     Shot { path: PathBuf, size: [u32; 2] },
     Mem(MemStatus),
+    /// The backlight now, the dimmest the slider and keys reach, and its range's top, in its own
+    /// units.
+    Backlight { value: u64, dimmest: u64, max: u64 },
 }
 
 /// What a picture is of.

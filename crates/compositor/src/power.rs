@@ -325,7 +325,7 @@ impl Subline {
                 Effect::Dim => {
                     if let Some(b) = self.providers.brightness() {
                         self.power.dimmed_from = Some(b);
-                        self.providers.set_brightness((b * DIM).max(0.02));
+                        self.providers.set_brightness((b * DIM).max(subline_power::DIMMEST.min(b)));
                         self.request_redraw();
                     }
                 }

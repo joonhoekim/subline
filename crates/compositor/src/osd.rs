@@ -9,6 +9,7 @@ use smithay::{
 };
 
 use subline_i18n::tr;
+use subline_power::DIMMEST;
 
 use crate::look::pal;
 use crate::{
@@ -25,8 +26,6 @@ const FADE: f64 = 0.3;
 const STEP: f64 = 0.05;
 /// What the brightness cycle key steps through.
 const CYCLE: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
-/// As the control thread keeps it: a black screen shows no way back.
-const DIMMEST: f64 = 0.02;
 /// Presses closer together than this sound once, after the last.
 const FEEDBACK_QUIET: Duration = Duration::from_millis(150);
 const W: i32 = 280;
@@ -119,11 +118,19 @@ fn level_of(kind: OsdKind, providers: &Providers) -> Option<f64> {
     }
 }
 
+/// The level in percent; brightness below the dimmest the keys reach shows its hundredths.
+fn percent(kind: OsdKind, level: f64) -> String {
+    match kind {
+        OsdKind::Brightness if level < DIMMEST - 1e-9 => format!("{:.2}", level * 100.0),
+        _ => format!("{:.0}", level * 100.0),
+    }
+}
+
 /// The brightness a key brings `now` (0..1) to.
 fn brightness_after(key: DeviceKey, now: f64) -> f64 {
     match key {
         DeviceKey::BrightnessUp => (now + STEP).min(1.0),
-        DeviceKey::BrightnessDown => (now - STEP).max(DIMMEST),
+        DeviceKey::BrightnessDown => (now - STEP).max(DIMMEST.min(now)),
         _ => CYCLE.into_iter().find(|&c| c > now + 1e-3).unwrap_or(CYCLE[0]),
     }
 }
@@ -250,7 +257,7 @@ impl Osd {
             slide.settled(now, SETTLED);
             at
         });
-        let value = format!("{:.0}", target * 100.0);
+        let value = percent(self.kind, target);
         if crate::parts::figured() {
             let size = crate::parts::numeral_size(&value, NUMERAL_PITCH);
             let at = Point::from((rect.loc.x + W - 16 - size.w, rect.loc.y + (H - size.h) / 2));
@@ -287,6 +294,18 @@ mod tests {
         assert_eq!(brightness_after(DeviceKey::BrightnessCycle, 0.3), 0.5);
         assert_eq!(brightness_after(DeviceKey::BrightnessCycle, 0.5), 0.75);
         assert_eq!(brightness_after(DeviceKey::BrightnessCycle, 1.0), 0.25);
+        assert_eq!(brightness_after(DeviceKey::BrightnessDown, 0.001), 0.001, "below the dimmest, down stays");
+        assert_eq!(brightness_after(DeviceKey::BrightnessDown, 0.0), 0.0);
+        assert!((brightness_after(DeviceKey::BrightnessUp, 0.0) - STEP).abs() < 1e-9);
+    }
+
+    #[test]
+    fn brightness_below_the_dimmest_shows_hundredths() {
+        assert_eq!(percent(OsdKind::Brightness, 0.5), "50");
+        assert_eq!(percent(OsdKind::Brightness, DIMMEST), "1");
+        assert_eq!(percent(OsdKind::Brightness, 0.0042), "0.42");
+        assert_eq!(percent(OsdKind::Brightness, 0.0), "0.00");
+        assert_eq!(percent(OsdKind::Volume, 0.004), "0");
     }
 
     #[test]

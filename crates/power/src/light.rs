@@ -6,8 +6,6 @@ use std::time::{Duration, Instant};
 /// The curve's brightest light [lux]; brighter is full brightness.
 const FULL_LUX: f64 = 2000.0;
 const FLOOR: f64 = 0.05;
-/// Where the owner's adjustment may take it.
-const LOWEST: f64 = 0.02;
 /// A level this far from the backlight is worth moving to.
 const WORTH: f64 = 0.04;
 /// The backlight is taken to be what was set within this.
@@ -42,7 +40,7 @@ impl Auto {
 
     /// Where it is going, with the owner's adjustment.
     pub fn target(&self) -> Option<f64> {
-        self.lux.map(|lux| (level(lux) + self.offset).clamp(LOWEST, 1.0))
+        self.lux.map(|lux| (level(lux) + self.offset).clamp(crate::DIMMEST, 1.0))
     }
 
     pub fn is_moving(&self) -> bool {

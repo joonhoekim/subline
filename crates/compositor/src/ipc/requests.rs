@@ -69,6 +69,8 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::HomeFound { .. } | Request::AppShortcuts { .. } | Request::Shaders { .. }
         | Request::ClipboardList { .. } | Request::Mem => Kind::Question,
         Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. }) => Kind::Question,
+        Request::Backlight(None) => Kind::Question,
+        Request::Backlight(Some(_)) => Kind::Other,
         Request::PadLog(_) => Kind::Question,
         Request::Preset(PresetCommand::List) => Kind::Question,
         Request::Preset(PresetCommand::Load { .. }) => Kind::Shell,
@@ -234,6 +236,7 @@ impl Subline {
                 self.brightness_light(lux);
                 Ok(Response::Handled)
             }
+            Request::Backlight(set) => self.backlight_exact(set).ok_or_else(|| "no backlight".into()),
             Request::Touchpad { gesture, time_us } => {
                 let time = time_us.unwrap_or_else(|| self.start_time.elapsed().as_micros() as u64);
                 self.power_input();

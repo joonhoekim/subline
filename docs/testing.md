@@ -128,6 +128,7 @@ dbus-run-session -- sh -c 'subline --headless=1904x3040@2 --touch-rotation=0 --n
 기기에만 있는 경로를 하드웨어 없이 지나게 하는 IPC다([셸 인터페이스](design/ipc.md)).
 
 - `sensor <normal|left-up|bottom-up|right-up>`: iio-sensor-proxy가 알린 것처럼 가속도계 값을 넣는다. 센서를 따르는 동안(`state`의 `auto_rotate`: 회전 잠금이 아니고 `display.auto_rotate`가 허락한다)이면 내장 패널이 돈다. `rotation-lock on|off|toggle`은 회전 잠금이다(`tests/rotation.rs`). DRM에서는 회전 애니메이션(캡처와 셰이더), 출력 회전, 터치 회전이 실제로 돈다.
+- `backlight [value]`: 백라이트의 값을 읽거나(`value/max`와 슬라이더·키의 하한) 그 값으로 바로 둔다. 하한 밑, 0도 된다(설정 앱의 아주 어둡게가 이것을 쓴다). headless는 가짜 백라이트(`machine/sys/class/backlight/…`)를 읽고, 시스템 버스가 없어 파일은 쓰지 않는다. `state`의 `brightness`로 확인한다.
 - `light <lux>`: iio-sensor-proxy의 `LightLevel`처럼 조도를 넣는다. `display.auto_brightness`가 켜져 있으면 밝기가 따라간다. 상태의 `auto_brightness`(조도, 목표, 사람의 조정)와 `brightness`로 확인한다. 상태의 `color`는 야간 조명이 켜졌는지, 지금 행렬과 목표(1000분의 1), 반전, 바뀌는 중인지, 디스플레이마다 어디서 하는지(`ctm`·`lut`·`shader`·`none`)를 보인다.
 - `touchpad {gesture, time_us}`: libinput의 터치패드 제스처 하나(`swipe-begin {fingers}`, `swipe-update {dx, dy}`, `swipe-end {cancelled}`, `pinch-*`, `hold-*`). `time_us`로 손가락의 빠르기를 정한다.
 - `pad-scroll {dx, dy}`: libinput의 두 손가락 스크롤 하나(둘 다 0이면 손가락을 뗀 끝). `pad-contacts {size, at}`(headless만): 가로·세로 `size` mm인 터치패드 위 손가락들의 자리(mm), 이벤트 노드의 한 보고처럼. 둘로 가장자리에서 스크롤 잇기(`touchpad.edge_continue`)를 터치패드 없이 지난다(`tests/touchpad.rs`: 앱까지 가는 길, 끝을 보내는 차례를 GTK·Chromium·Firefox가 던지는 규칙에 넣어 본 것, `pad-log`). 시간에 걸린 판정(멈춤, 기다림, 속도, 무엇이 끝내는지)은 시각을 넣는 `subline-gesture`의 단위 시험이 본다.

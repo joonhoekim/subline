@@ -6,7 +6,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg mem [--json]   (where the compositor's memory is, now)
        subline msg pad-log on|off|status|dump [file.jsonl]   (the scrolls going on at the touchpad's edge)
        subline msg preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>|mv <name> <new name>   (grid arrangements kept by name)
-       subline msg inputs|home-apps|home-menu|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|rotation-lock on|off|toggle|switch lid|tablet-mode on|off|light <lux>|input-pad on|off
+       subline msg inputs|home-apps|home-menu|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|rotation-lock on|off|toggle|switch lid|tablet-mode on|off|light <lux>|backlight [value]|input-pad on|off
        subline msg restart [binary]   (waits until the restarted compositor answers; into another binary if given)
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
        subline msg pick-color [hex|rgb|hsl|hsv]   (the colour picker; prints the colour picked, exit 1 if put away)
@@ -76,6 +76,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             on: on == "on",
         },
         [cmd, lux] if cmd == "light" => Request::Light(lux.parse()?),
+        [cmd] if cmd == "backlight" => Request::Backlight(None),
+        [cmd, value] if cmd == "backlight" => Request::Backlight(Some(value.parse()?)),
         [cmd, on] if cmd == "screen" && (on == "on" || on == "off") => Request::ScreenPower(on == "on"),
         [cmd] if cmd == "inputs" => Request::Inputs,
         [cmd, on] if cmd == "input-pad" && (on == "on" || on == "off") => Request::InputPad(on == "on"),
@@ -196,6 +198,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         Response::Mem(status) => print_mem(&status),
+        Response::Backlight { value, dimmest, max } => println!("{value}/{max} (slider and keys from {dimmest})"),
         Response::Shot { path, size: [w, h] } => println!("{}\t{w}x{h}", path.display()),
         Response::Clipboard(entries) => {
             for (i, e) in entries.iter().enumerate() {

@@ -89,4 +89,23 @@ impl Subline {
             sets: b.sets,
         })
     }
+
+    /// The backlight in its own units, first set to exactly `set` (below the dimmest the slider
+    /// and keys reach, 0 included) if asked; nothing without a backlight.
+    pub fn backlight_exact(&mut self, set: Option<u64>) -> Option<subline_ipc::Response> {
+        use subline_sysinfo::Sampler;
+        let now = subline_sysinfo::Backlight::sample(&crate::providers::root(), None, std::time::Instant::now())?;
+        let max = now.max.max(1);
+        let value = match set {
+            Some(value) => {
+                let value = value.min(max);
+                self.providers.set_brightness(value as f64 / max as f64);
+                self.request_redraw();
+                value
+            }
+            None => self.providers.brightness().map_or(now.brightness, |b| (b * max as f64).round() as u64),
+        };
+        let dimmest = (subline_power::DIMMEST * max as f64).round() as u64;
+        Some(subline_ipc::Response::Backlight { value, dimmest, max })
+    }
 }

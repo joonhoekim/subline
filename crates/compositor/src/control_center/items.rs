@@ -100,7 +100,7 @@ pub(super) static SLIDERS: [SliderRow; 2] = [
         name: |_| tr!("control-brightness"),
         names: || vec![tr!("control-brightness")],
         value: |p| Some(p.brightness().unwrap_or(0.5)),
-        set: |kit, v| kit.providers.set_brightness(v),
+        set: |kit, v| kit.providers.set_brightness(v.max(subline_power::DIMMEST)),
         feedback: false,
         detail: None,
     },

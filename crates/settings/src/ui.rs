@@ -1,9 +1,17 @@
 //! What the system pages share: the window for dialogs, toasts, and lists of rows kept by key.
 
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
 use adw::prelude::*;
+use gtk::glib;
 use subline_i18n::tr;
+
+/// How long a change waits to be kept before it goes back.
+pub const KEEP_SECONDS: u32 = 15;
 
 #[derive(Clone)]
 pub struct Ui {
@@ -43,6 +51,67 @@ impl Ui {
 
     pub fn present(&self, dialog: &impl IsA<adw::Dialog>) {
         dialog.present(Some(&self.window));
+    }
+
+    /// Asks whether to keep what was just applied: `finish(true, _)` once kept, `finish(false,
+    /// settled)` when put back, unanswered after `KEEP_SECONDS` or closed. Until `finish` is
+    /// called, and after a put back until it calls `settled`, quitting runs `back` there and
+    /// then (the main loop runs no more, so a way back not yet sent would be lost).
+    pub fn keep_or_revert(&self, heading: &str, back: impl Fn() + 'static, finish: impl Fn(bool, Rc<dyn Fn()>) + 'static) {
+        let body = |n: u32| tr!("displays-keep-body", n = n);
+        let dialog = self.dialog(heading, &body(KEEP_SECONDS));
+        dialog.add_responses(&[("revert", &tr!("displays-revert")), ("keep", &tr!("displays-keep"))]);
+        dialog.set_response_appearance("keep", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("keep"));
+        dialog.set_close_response("revert");
+        let done = Rc::new(Cell::new(false));
+        let quitting = self.window.application().map(|app| {
+            let id = app.connect_shutdown(move |_| back());
+            (app, id)
+        });
+        let quitting = RefCell::new(quitting);
+        let settled: Rc<dyn Fn()> = Rc::new(move || {
+            if let Some((app, id)) = quitting.take() {
+                app.disconnect(id);
+            }
+        });
+        let finish = {
+            let done = done.clone();
+            Rc::new(move |keep: bool| {
+                if done.replace(true) {
+                    return;
+                }
+                if keep {
+                    settled();
+                }
+                finish(keep, settled.clone());
+            })
+        };
+        {
+            let finish = finish.clone();
+            dialog.connect_response(None, move |_, response| finish(response == "keep"));
+        }
+        let left = Cell::new(KEEP_SECONDS);
+        let weak = dialog.downgrade();
+        glib::timeout_add_seconds_local(1, move || {
+            if done.get() {
+                return glib::ControlFlow::Break;
+            }
+            let n = left.get().saturating_sub(1);
+            left.set(n);
+            let Some(dialog) = weak.upgrade() else {
+                finish(false);
+                return glib::ControlFlow::Break;
+            };
+            if n == 0 {
+                finish(false);
+                dialog.force_close();
+                return glib::ControlFlow::Break;
+            }
+            dialog.set_body(&body(n));
+            glib::ControlFlow::Continue
+        });
+        self.present(&dialog);
     }
 
     /// Asks before something that cannot be taken back; true when `verb` was chosen.

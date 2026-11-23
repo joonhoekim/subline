@@ -53,7 +53,7 @@
 | 키 (evdev) | 하는 일 | 보이는 것 |
 | --- | --- | --- |
 | 음량 올리기·내리기·끄기 (`KEY_VOLUMEUP`·`DOWN`·`MUTE`) | 기본 출력의 음량 5%씩, 끄기 | 음량 OSD, 놓은 뒤 효과음(`sound.volume_feedback`) |
-| 밝기 올리기·내리기 (`KEY_BRIGHTNESSUP`·`DOWN`) | 내장 패널의 백라이트 5%씩(control center 슬라이더와 같은 길, 완전히 꺼지지는 않는다) | 밝기 OSD |
+| 밝기 올리기·내리기 (`KEY_BRIGHTNESSUP`·`DOWN`) | 내장 패널의 백라이트 5%씩(control center 슬라이더와 같은 길). 키와 슬라이더는 1%에서 멈춘다([아주 어둡게](color.md#아주-어둡게)). 그보다 어두우면 내림 키는 아무것도 하지 않는다 | 밝기 OSD. 1% 밑에서는 소수 둘째 자리까지(`0.42%`) |
 | 밝기 돌리기 (`KEY_BRIGHTNESS_CYCLE`) | 25%·50%·75%·100%의 다음 단계, 100% 다음은 25% | 밝기 OSD |
 | 마이크 끄기 (`KEY_MICMUTE`) | 기본 입력의 음소거 켜고 끄기 | 마이크 OSD |
 | 재생·멈춤, 다음, 이전, 정지, 재생, 일시 정지 (`KEY_PLAYPAUSE`·`NEXTSONG`·`PREVIOUSSONG`·`STOPCD`·`PLAYCD`·`PAUSECD`) | 활성 MPRIS 플레이어에(미디어 탭에서 고른 것이 먼저) | 없음 |

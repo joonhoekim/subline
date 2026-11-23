@@ -49,6 +49,22 @@ fn idle_dims_then_blanks_then_locks() {
 }
 
 #[test]
+fn dimming_never_brightens_a_backlight_below_the_dimmest() {
+    let c = Compositor::start("1520x952");
+    for (path, text) in [("sys/class/backlight/panel/max_brightness", "1000\n"), ("sys/class/backlight/panel/brightness", "500\n")] {
+        fs::write(c.machine(path), text).unwrap();
+    }
+    wait_for("the backlight read", || c.state().brightness);
+    c.send(Request::Backlight(Some(3)));
+    advance(&c, 270.0);
+    let s = c.state();
+    assert_eq!(s.power.screen, "dim");
+    assert_eq!(s.brightness, Some(3), "not up to the dimmest");
+    advance(&c, 30.0);
+    assert_eq!(c.state().brightness, Some(3), "back behind the dark screen");
+}
+
+#[test]
 fn input_before_the_lock_needs_no_password() {
     let c = Compositor::start("1520x952");
     advance(&c, 300.0);

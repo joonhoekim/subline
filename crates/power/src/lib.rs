@@ -4,6 +4,10 @@
 
 pub mod light;
 
+/// The dimmest backlight (0..1 of its raw range) the slider, the keys, the dim and automatic
+/// brightness go to. Below it only a value asked for exactly, and confirmed, goes.
+pub const DIMMEST: f64 = 0.01;
+
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

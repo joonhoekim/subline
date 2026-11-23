@@ -1,13 +1,17 @@
 //! Pages of knob groups with more where their groups are: the way to the displays' scale at the
-//! head of the size group, the look's own numbers after the look's
+//! head of the size group, the backlight below the slider's end after automatic brightness, the look's own numbers after the look's
 //! group, the background picture chosen from a file at the head of the background group, and
 //! control center's tiles after its layout.
+
+use std::{cell::Cell, rc::Rc};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
 use subline_i18n::tr;
 
-use crate::{file::Shared, pages::PageCtx, ui::Ui, widgets};
+use subline_ipc::{Request, Response};
+
+use crate::{file::Shared, ipc, pages::PageCtx, ui::Ui, widgets};
 
 pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
@@ -18,6 +22,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
             g.remove(fit);
             g.add(&picture_row(ctx.ui, ctx.file));
             g.add(fit);
+        }
+        if group.keys.contains(&"display.auto_brightness") {
+            g.add(&very_dim_row(ctx.ui, ctx.file));
         }
         if group.keys.contains(&"display.sharp_scaling") {
             let sharp = &ctx.rows["display.sharp_scaling"];
@@ -105,4 +112,83 @@ fn pick(ui: &Ui, file: &Shared) {
         let path = path.to_string_lossy().into_owned();
         file.change(move |text| subline_config::edit_background_image(text, &path));
     });
+}
+
+/// The backlight below the dimmest the slider and keys reach, down to 0, by its value: a screen
+/// that dark may show nothing, so a value is kept only once confirmed. Not while automatic
+/// brightness moves it; none without a backlight.
+fn very_dim_row(ui: &Ui, file: &Shared) -> adw::ActionRow {
+    let row = adw::ActionRow::new();
+    row.set_title(&tr!("display-very-dim"));
+    row.set_subtitle_lines(0);
+    row.set_visible(false);
+    let spin = widgets::no_scroll(gtk::SpinButton::with_range(0.0, 0.0, 1.0));
+    spin.set_valign(gtk::Align::Center);
+    crate::knobs::touch_spin(&spin);
+    let apply = gtk::Button::with_label(&tr!("display-very-dim-apply"));
+    apply.set_valign(gtk::Align::Center);
+    row.add_suffix(&spin);
+    row.add_suffix(&apply);
+    let range = Rc::new(Cell::new((0u64, 0u64)));
+    let about = {
+        let (row, range) = (row.clone(), range.clone());
+        move |auto: bool| {
+            let (dimmest, max) = range.get();
+            row.set_sensitive(!auto);
+            row.set_subtitle(&if auto { tr!("display-very-dim-auto") } else { tr!("display-very-dim-about", dimmest = dimmest, max = max) });
+        }
+    };
+    {
+        let (row, spin, range, about, file) = (row.clone(), spin.clone(), range.clone(), about.clone(), file.clone());
+        glib::spawn_future_local(async move {
+            let Ok(Response::Backlight { value, dimmest, max }) = ipc::ask_async(Request::Backlight(None)).await else { return };
+            range.set((dimmest, max));
+            spin.set_range(0.0, dimmest.saturating_sub(1) as f64);
+            spin.set_value(value.min(dimmest.saturating_sub(1)) as f64);
+            about(file.settings().flag("display.auto_brightness"));
+            row.set_visible(true);
+        });
+    }
+    file.listen(move |settings| about(settings.flag("display.auto_brightness")));
+    let ui = ui.clone();
+    apply.connect_clicked(move |apply| {
+        let (ui, apply, value) = (ui.clone(), apply.clone(), spin.value() as u64);
+        apply.set_sensitive(false);
+        glib::spawn_future_local(async move {
+            let before = match ipc::ask_async(Request::Backlight(None)).await {
+                Ok(Response::Backlight { value, .. }) => value,
+                Ok(other) => return failed(&ui, &apply, ipc::unexpected(other)),
+                Err(err) => return failed(&ui, &apply, err),
+            };
+            if let Err(err) = ipc::ask_async(Request::Backlight(Some(value))).await {
+                return failed(&ui, &apply, err);
+            }
+            let back = move || {
+                if let Err(err) = ipc::ask(&Request::Backlight(Some(before))) {
+                    eprintln!("subline-settings: the backlight was not set back: {err}");
+                }
+            };
+            let this = ui.clone();
+            ui.keep_or_revert(&tr!("display-very-dim-keep"), back, move |keep, settled| {
+                apply.set_sensitive(true);
+                if keep {
+                    return;
+                }
+                let ui = this.clone();
+                glib::spawn_future_local(async move {
+                    let result = ipc::ask_async(Request::Backlight(Some(before))).await;
+                    settled();
+                    if let Err(err) = result {
+                        ui.report(&tr!("display-very-dim-revert-failed"), err);
+                    }
+                });
+            });
+        });
+    });
+    row
+}
+
+fn failed(ui: &Ui, apply: &gtk::Button, err: String) {
+    apply.set_sensitive(true);
+    ui.report(&tr!("display-very-dim-failed"), err);
 }
