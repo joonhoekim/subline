@@ -1,5 +1,6 @@
-//! The grid's size, its cells' names in the overview's list, the presets kept, what an empty one
-//! shows and what happens at login.
+//! The grid and the cell pages: the grid's size, a size of each grid's own and the presets kept;
+//! the cells' names in the overview's list, what an empty one shows, where a login starts and how
+//! moving between them looks.
 
 use std::{
     cell::{Cell, RefCell},
@@ -53,22 +54,74 @@ fn wanted(settings: &Settings, grid: usize) -> Vec<String> {
     wanted
 }
 
-pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
-    let file = ctx.file;
+/// The grid page: its knobs, then a grid picked and the size of its own, then the presets.
+pub fn grid(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
-    let (first, rest) = ctx.page.groups.split_first().expect("the workspaces page's groups");
-    page.add(&ctx.group(first));
-
+    ctx.add_groups(&page);
     let group = adw::PreferencesGroup::new();
-    group.set_title(&tr!("workspaces-names"));
-    let labels: Vec<String> = (1..=GRIDS).map(|g| tr!("workspaces-grid-n", n = g)).collect();
-    let pick = combo_row(&tr!("workspaces-grid"), &labels, None);
-    pick.set_subtitle(&tr!("workspaces-grid-about"));
+    group.set_title(&tr!("grid-each"));
+    let pick = grid_pick(&tr!("grid-each-about"));
     group.add(&pick);
     let size = combo_row(&tr!("workspaces-grid-size"), &[] as &[&str], None);
     size.set_subtitle(&tr!("workspaces-grid-size-about"));
     let size_list = combo_list(&size);
     group.add(&size);
+    let filling = Rc::new(Cell::new(false));
+    let file = ctx.file;
+    {
+        let (file, pick, filling) = (file.clone(), pick.clone(), filling.clone());
+        size.connect_selected_notify(move |size| {
+            if file.updating() || filling.get() {
+                return;
+            }
+            let (grid, choice) = (pick.selected() as usize, size.selected() as usize);
+            let size = choice.checked_sub(1).and_then(|i| sizes().get(i).copied());
+            file.change(move |text| subline_config::edit_grid_size(text, grid, size));
+        });
+    }
+    let fill: Rc<dyn Fn(&Settings)> = {
+        let pick = pick.clone();
+        Rc::new(move |settings: &Settings| {
+            let g = pick.selected() as usize;
+            filling.set(true);
+            let labels = size_labels(settings);
+            if size_list.string(0).is_none_or(|first| first != labels[0]) {
+                size_list.splice(0, size_list.n_items(), &labels.iter().map(String::as_str).collect::<Vec<_>>());
+            }
+            size.set_selected(size_choice(settings, g));
+            filling.set(false);
+        })
+    };
+    {
+        let fill = fill.clone();
+        file.listen(move |settings| fill(settings));
+    }
+    {
+        let file = file.clone();
+        pick.connect_selected_notify(move |_| fill(&file.settings()));
+    }
+    page.add(&group);
+    page.add(&crate::presets::group(ctx.ui));
+    page
+}
+
+/// Grids 1 to 9 to pick one from, whether it exists now or not.
+fn grid_pick(about: &str) -> adw::ComboRow {
+    let labels: Vec<String> = (1..=GRIDS).map(|g| tr!("workspaces-grid-n", n = g)).collect();
+    let pick = combo_row(&tr!("workspaces-grid"), &labels, None);
+    pick.set_subtitle(about);
+    pick
+}
+
+/// The cell page: a grid picked and its cells' names, then the page's knobs.
+pub fn cell(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    let file = ctx.file;
+    let page = adw::PreferencesPage::new();
+    let group = adw::PreferencesGroup::new();
+    group.set_title(&tr!("workspaces-names"));
+    group.set_description(Some(&tr!("workspaces-names-about-grid")));
+    let pick = grid_pick(&tr!("workspaces-grid-about"));
+    group.add(&pick);
     let names: Rc<RefCell<Vec<String>>> = Rc::default();
     let filling = Rc::new(Cell::new(false));
     let first_size = file.settings().grid_size(0);
@@ -89,30 +142,11 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
             row
         })
         .collect();
-    {
-        let (file, pick, filling) = (file.clone(), pick.clone(), filling.clone());
-        size.connect_selected_notify(move |size| {
-            if file.updating() || filling.get() {
-                return;
-            }
-            let (grid, choice) = (pick.selected() as usize, size.selected() as usize);
-            let size = choice.checked_sub(1).and_then(|i| sizes().get(i).copied());
-            file.change(move |text| subline_config::edit_grid_size(text, grid, size));
-        });
-    }
     let fill: Rc<dyn Fn(&Settings, bool)> = {
-        let (group, pick) = (group.clone(), pick.clone());
+        let pick = pick.clone();
         Rc::new(move |settings: &Settings, switched: bool| {
             let g = pick.selected() as usize;
             let grid = settings.grid_size(g);
-            filling.set(true);
-            let labels = size_labels(settings);
-            if size_list.string(0).is_none_or(|first| first != labels[0]) {
-                size_list.splice(0, size_list.n_items(), &labels.iter().map(String::as_str).collect::<Vec<_>>());
-            }
-            size.set_selected(size_choice(settings, g));
-            filling.set(false);
-            group.set_description(Some(&tr!("workspaces-names-about-grid")));
             let wanted = wanted(settings, g);
             let shown = grid.0 * grid.1;
             filling.set(true);
@@ -139,10 +173,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         pick.connect_selected_notify(move |_| fill(&file.settings(), true));
     }
     page.add(&group);
-    page.add(&crate::presets::group(ctx.ui));
-    for group in rest {
-        page.add(&ctx.group(group));
-    }
+    ctx.add_groups(&page);
     page
 }
 
@@ -166,12 +197,12 @@ mod tests {
     fn sizes_by_grid() {
         let text = "[grid]\ncolumns = 5\nsize_2 = \"3x5\"\nsize_3 = \"4x4\"\n";
         let settings = Settings::parse(text).0;
-        assert_eq!(size_labels(&settings)[0], "기본 (5칸 × 3줄)");
+        assert_eq!(size_labels(&settings)[0], "기본 (5열 × 3줄)");
         assert_eq!(size_labels(&settings).len(), 26);
         assert_eq!(size_choice(&settings, 0), 0);
         let choice = size_choice(&settings, 1) as usize;
         assert_eq!(sizes()[choice - 1], (5, 3));
-        assert_eq!(size_labels(&settings)[choice], "3칸 × 5줄");
+        assert_eq!(size_labels(&settings)[choice], "3열 × 5줄");
         assert_eq!(sizes()[size_choice(&settings, 2) as usize - 1], (5, 5), "even rounds up");
         assert_eq!(settings.grid_size(1), (5, 3));
     }

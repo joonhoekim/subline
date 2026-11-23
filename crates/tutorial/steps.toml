@@ -26,8 +26,8 @@ en = "Space"
 id = "why"
 figure = "space"
 read = true
-ko = "subline의 창은 겹치지 않고 공간에 놓여요. 디스플레이마다 격자가 있고, 격자는 칸으로, 칸은 다시 타일로 나뉘어요. 그림이 이 디스플레이의 격자예요. 칸의 수는 설정 앱의 워크스페이스 페이지에서 바꿀 수 있어요."
-en = "In subline windows never pile up: they lie in space. Each display has a grid, the grid is divided into cells and each cell into tiles. The picture is this display's grid. How many cells it has is set on the settings app's Workspaces page."
+ko = "subline의 창은 겹치지 않고 공간에 놓여요. 디스플레이마다 격자가 있고, 격자는 칸으로, 칸은 다시 타일로 나뉘어요. 그림이 이 디스플레이의 격자예요. 칸의 수는 설정 앱의 격자 페이지에서 바꿀 수 있어요."
+en = "In subline windows never pile up: they lie in space. Each display has a grid, the grid is divided into cells and each cell into tiles. The picture is this display's grid. How many cells it has is set on the settings app's Grid page."
 
 [[chapter.step]]
 id = "directions"

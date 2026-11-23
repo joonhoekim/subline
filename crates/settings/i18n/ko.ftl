@@ -51,8 +51,12 @@ page-osk = 화상 키보드
 page-osk-words = 화상 키보드 osk 모바일 자판 높이 분리형 진동 소리 스킨 배열
 page-keys = 단축키
 page-keys-words = 바인딩 키 조합 Super Alt
-page-workspaces = 워크스페이스
-page-workspaces-words = 워크스페이스 workspace 프리셋 이름 세션 로그인 복원 격자 칸 줄 개수 기본 시작 빈 칸 표지 홈 물리 키보드
+page-grid = 격자
+page-grid-words = 격자 크기 줄 열 개수 격자마다 프리셋 grid
+page-cell = 칸
+page-cell-words = 칸 워크스페이스 workspace 이름 빈 칸 표지 홈 물리 키보드 시작 칸 로그인 이동 지도 곡선 cell
+page-tile = 타일
+page-tile-words = 타일 창 포커스 강조 테두리 색 둥글기 어둡게 tile focus border
 page-wifi = Wi-Fi
 page-wifi-words = 와이파이 무선 네트워크 인터넷
 page-bluetooth = 블루투스
@@ -363,6 +367,7 @@ mouse-edge-continue = 터치패드 가장자리 스크롤
 
 workspaces-login = 로그인할 때
 workspaces-moves = 이동 보이기
+cell-start = 시작
 presets = 격자 프리셋
 presets-about = 오버뷰에서 격자 단추를 길게 누르거나 오른쪽 클릭해 저장하고 불러온다. 이름은 고친 뒤 ✓로 바꾼다
 presets-name = 이름
@@ -376,8 +381,10 @@ workspaces-grid = 격자
 workspaces-grid-n = 격자 { $n }
 workspaces-grid-about = 이름을 고칠 격자. 지금 없는 격자의 이름도 적어 둘 수 있다
 workspaces-grid-size = 크기
-workspaces-grid-size-about = 이 격자만의 칸 수와 줄 수. 기본은 위의 줄 수와 칸 수다. 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다
-workspaces-size = { $columns }칸 × { $rows }줄
+workspaces-grid-size-about = 이 격자만의 열 수와 줄 수. 기본은 위의 줄 수와 열 수다. 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다
+grid-each = 격자마다
+grid-each-about = 크기를 따로 정할 격자. 지금 없는 격자도 고를 수 있다
+workspaces-size = { $columns }열 × { $rows }줄
 workspaces-size-default = 기본 ({ $size })
 
 ## 사운드

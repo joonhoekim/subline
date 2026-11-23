@@ -18,6 +18,7 @@ mod display_page;
 mod displays;
 mod file;
 mod gestures;
+mod grid_page;
 mod home_page;
 mod hidden;
 mod i18n;
@@ -49,7 +50,6 @@ mod users;
 mod widgets;
 mod wifi;
 mod window;
-mod workspaces;
 
 use adw::prelude::*;
 use gtk::{gio, glib};

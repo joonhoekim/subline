@@ -7,8 +7,8 @@ use adw::prelude::*;
 use subline_i18n::tr;
 
 use crate::{
-    about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, home_page, keyboard, keys,
-    knobs, locale, osk, pip, power, shaders, sound, tour, ui::Ui, users, wifi, workspaces,
+    about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, grid_page, home_page, keyboard, keys,
+    knobs, locale, osk, pip, power, shaders, sound, tour, ui::Ui, users, wifi,
 };
 
 /// Knobs under a title. A page built of more than knob rows may show a knob its own way: the
@@ -312,18 +312,35 @@ pub static PAGES: &[Page] = &[
         build: keys::page,
     },
     Page {
-        id: "workspaces",
+        id: "grid",
         section: Section::Shell,
-        title: || tr!("page-workspaces"),
+        title: || tr!("page-grid"),
         icon: "view-grid-symbolic",
-        words: || tr!("page-workspaces-words"),
+        words: || tr!("page-grid-words"),
+        groups: &[Group { title: String::new, keys: &["grid.rows", "grid.columns"] }],
+        build: grid_page::grid,
+    },
+    Page {
+        id: "cell",
+        section: Section::Shell,
+        title: || tr!("page-cell"),
+        icon: "view-paged-symbolic",
+        words: || tr!("page-cell-words"),
         groups: &[
-            Group { title: String::new, keys: &["grid.rows", "grid.columns"] },
             Group { title: || tr!("display-empty"), keys: &["empty.follow_physical", "empty.content"] },
-            Group { title: || tr!("workspaces-login"), keys: &["grid.start", "session.restore", "session.reopen_wait"] },
+            Group { title: || tr!("cell-start"), keys: &["grid.start"] },
             Group { title: || tr!("workspaces-moves"), keys: &["moves.map", "moves.map_ms", "moves.grid_fade", "moves.edge_glow", "moves.carry", "moves.easing", "moves.duration_ms", "moves.curve", "moves.zoom"] },
         ],
-        build: workspaces::page,
+        build: grid_page::cell,
+    },
+    Page {
+        id: "tile",
+        section: Section::Shell,
+        title: || tr!("page-tile"),
+        icon: "view-continuous-symbolic",
+        words: || tr!("page-tile-words"),
+        groups: &[Group { title: || tr!("display-focus"), keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.border_width", "focus.border_radius", "focus.dim", "focus.dim_strength", "focus.away"] }],
+        build: knobs::page,
     },
     Page {
         id: "overview",
@@ -403,7 +420,6 @@ pub static PAGES: &[Page] = &[
             Group { title: || tr!("display-look"), keys: &["appearance.look", "appearance.dark", "appearance.accent", "appearance.accent_color", "appearance.sync_apps", "dock.backdrop"] },
             Group { title: || tr!("display-fonts"), keys: &["appearance.fonts.sans", "appearance.fonts.serif", "appearance.fonts.mono"] },
             Group { title: || tr!("display-background"), keys: &["background.fit", "home.scrim", "home.label_shadow"] },
-            Group { title: || tr!("display-focus"), keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.border_width", "focus.border_radius", "focus.dim", "focus.dim_strength", "focus.away"] },
         ],
         build: display_page::page,
     },
@@ -448,7 +464,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-apps"),
         icon: "view-app-grid-symbolic",
         words: || tr!("page-apps-words"),
-        groups: &[Group { title: || tr!("apps-launch"), keys: &["launch.terminal", "launch.raise"] }],
+        groups: &[Group { title: || tr!("apps-launch"), keys: &["launch.terminal", "launch.raise"] }, Group { title: || tr!("workspaces-login"), keys: &["session.restore", "session.reopen_wait"] }],
         build: apps::page,
     },
     Page {
@@ -519,7 +535,7 @@ mod tests {
 
     #[test]
     fn the_old_ids_still_open_a_page() {
-        for id in ["gesture", "display", "displays", "access", "haptics", "keyboard", "osk", "keys", "workspaces", "wifi", "bluetooth", "sound", "power", "datetime", "users", "language", "apps", "about"] {
+        for id in ["gesture", "display", "displays", "access", "haptics", "keyboard", "osk", "keys", "grid", "cell", "tile", "wifi", "bluetooth", "sound", "power", "datetime", "users", "language", "apps", "about"] {
             assert!(find(id).is_some(), "{id}");
         }
     }
