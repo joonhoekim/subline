@@ -39,9 +39,9 @@ use crate::state::Subline;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Consumer {
-    Strip,
-    /// The strip's readings.
-    StripMonitor,
+    TopBar,
+    /// The top bar's readings.
+    TopBarMonitor,
     ControlCenter,
     /// The panel's system monitor tab.
     Monitor,
@@ -64,8 +64,8 @@ pub enum Consumer {
 
 impl Consumer {
     const ALL: [Consumer; 12] = [
-        Consumer::Strip,
-        Consumer::StripMonitor,
+        Consumer::TopBar,
+        Consumer::TopBarMonitor,
         Consumer::ControlCenter,
         Consumer::Monitor,
         Consumer::Media,
@@ -82,8 +82,8 @@ impl Consumer {
     fn wants(self) -> (&'static [Domain], Duration) {
         use Domain::*;
         match self {
-            Consumer::Strip => (&[Battery, Backlight, Network, Bluetooth, Tray], Duration::from_secs(5)),
-            Consumer::StripMonitor => (&[Monitor], Duration::from_secs(2)),
+            Consumer::TopBar => (&[Battery, Backlight, Network, Bluetooth, Tray], Duration::from_secs(5)),
+            Consumer::TopBarMonitor => (&[Monitor], Duration::from_secs(2)),
             Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media], Duration::from_secs(2)),
             Consumer::Monitor => (&[Monitor, Sensors, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),
@@ -121,9 +121,9 @@ pub enum Domain {
     WifiList,
     /// PipeWire's sinks and sources.
     Sound,
-    /// The tray's items; they come by signals, and the strip shows whether one asks for attention.
+    /// The tray's items; they come by signals, and the top bar shows whether one asks for attention.
     Tray,
-    /// Every temperature with the monitor's sample; without it only the processor's (the strip
+    /// Every temperature with the monitor's sample; without it only the processor's (the top bar
     /// shows one, and a phone's other sensors are slow to read).
     Sensors,
 }
@@ -706,7 +706,7 @@ pub fn root() -> sysinfo::Root {
 }
 
 impl Subline {
-    /// The sysfs side, which the strip needs from the first frame.
+    /// The sysfs side, which the top bar needs from the first frame.
     pub fn providers_start(&mut self, handle: &LoopHandle<'static, crate::state::State>) {
         let tx = updates(handle);
         let root = root();
@@ -717,7 +717,7 @@ impl Subline {
         }
         self.providers.sampler = Some(sampler::start(root, tx));
         self.providers.key_sounds = Some(keysound::start());
-        self.providers.watch(Consumer::Strip, 1);
+        self.providers.watch(Consumer::TopBar, 1);
         self.providers.retime();
     }
 
@@ -752,15 +752,15 @@ impl Subline {
 
     fn providers_update(&mut self, update: Update) {
         let domain = update.domain();
-        // Read for the strip alone, a sample shows only as its readings: the same ones draw nothing.
-        let strip_only = domain == Some(Domain::Monitor) && self.providers.watching(Consumer::Monitor) == 0;
-        let before = strip_only.then(|| self.strip_readings());
+        // Read for the top bar alone, a sample shows only as its readings: the same ones draw nothing.
+        let top_bar_only = domain == Some(Domain::Monitor) && self.providers.watching(Consumer::Monitor) == 0;
+        let before = top_bar_only.then(|| self.top_bar_readings());
         if let Update::HotspotMade { ssid, password } = &update {
             use subline_i18n::tr;
             self.notes_post(&tr!("control-hotspot"), &tr!("control-hotspot-made", ssid = ssid.as_str()), &tr!("control-hotspot-password", password = password.as_str()), None);
         }
         let changed = self.providers.apply(update);
-        if changed && domain.is_none_or(|d| self.providers.interest.watched(d)) && before.is_none_or(|b| b != self.strip_readings()) {
+        if changed && domain.is_none_or(|d| self.providers.interest.watched(d)) && before.is_none_or(|b| b != self.top_bar_readings()) {
             self.request_redraw();
         }
         match domain {
@@ -828,10 +828,10 @@ mod tests {
     fn the_most_eager_consumer_sets_the_period() {
         let mut interest = Interest::default();
         assert_eq!(interest.period(Domain::Battery), None);
-        assert!(interest.set(Consumer::Strip, 1));
-        assert!(!interest.set(Consumer::Strip, 1), "the same again changes nothing");
+        assert!(interest.set(Consumer::TopBar, 1));
+        assert!(!interest.set(Consumer::TopBar, 1), "the same again changes nothing");
         assert_eq!(interest.period(Domain::Battery), S(5));
-        assert_eq!(interest.period(Domain::Audio), None, "the strip does not show it");
+        assert_eq!(interest.period(Domain::Audio), None, "the top bar does not show it");
         interest.set(Consumer::ControlCenter, 2);
         assert_eq!(interest.period(Domain::Battery), S(2));
         assert_eq!(interest.period(Domain::Bluetooth), S(2));
@@ -849,7 +849,7 @@ mod tests {
     fn schedule_reads_at_once_when_wanted_sooner() {
         let now = Instant::now();
         let mut interest = Interest::default();
-        interest.set(Consumer::Strip, 1);
+        interest.set(Consumer::TopBar, 1);
         let mut schedule = Schedule::default();
         assert_eq!(schedule.wait(now), Duration::from_secs(3600));
         schedule.set(interest.periods(&SAMPLER), now);
@@ -865,10 +865,10 @@ mod tests {
         interest.set(Consumer::ControlCenter, 0);
         schedule.set(interest.periods(&SAMPLER), later);
         assert_eq!(schedule.take_due(later + Duration::from_secs(2)).len(), 2, "what was due still is");
-        assert!(schedule.take_due(later + Duration::from_secs(6)).is_empty(), "then the strip's pace");
+        assert!(schedule.take_due(later + Duration::from_secs(6)).is_empty(), "then the top bar's pace");
         assert_eq!(schedule.take_due(later + Duration::from_secs(7)).len(), 2);
 
-        interest.set(Consumer::Strip, 0);
+        interest.set(Consumer::TopBar, 0);
         schedule.set(interest.periods(&SAMPLER), later);
         assert_eq!(schedule.next(), None);
     }

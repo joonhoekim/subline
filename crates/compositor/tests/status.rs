@@ -1,4 +1,4 @@
-//! The strip's status glyphs follow the machine: the battery's charge, charging and low, Wi-Fi's
+//! The top bar's status glyphs follow the machine: the battery's charge, charging and low, Wi-Fi's
 //! signal and connection, Bluetooth's radio and links. The test machine has a battery at 80 % and
 //! Wi-Fi up with no signal told; the control center is opened so the machine is read every 2 s.
 
@@ -11,10 +11,10 @@ use subline_ipc::Action;
 
 /// The machine's glyphs, without the clipboard's button.
 fn status(c: &Compositor, want: &[&str]) {
-    wait_for(&format!("the strip to show {want:?}"), || (c.state().status.iter().filter(|s| *s != "clipboard").collect::<Vec<_>>() == want).then_some(()));
+    wait_for(&format!("the top bar to show {want:?}"), || (c.state().status.iter().filter(|s| *s != "clipboard").collect::<Vec<_>>() == want).then_some(()));
 }
 
-/// Pixels of the strip's right side (1280 wide at scale 1) that `pred` takes.
+/// Pixels of the top bar's right side (1280 wide at scale 1) that `pred` takes.
 fn count(shot: &Shot, pred: impl Fn([u8; 3]) -> bool) -> usize {
     (980..1280).flat_map(|x| (0..32).map(move |y| (x, y))).filter(|&p| pred(shot.pixel(p))).count()
 }
@@ -69,24 +69,24 @@ fn glyphs_follow_the_machine_and_are_drawn_once() {
 }
 
 fn readings(c: &Compositor, want: &[&str]) {
-    wait_for(&format!("the strip to read {want:?}"), || (c.state().strip_monitor == want).then_some(()));
+    wait_for(&format!("the top bar to read {want:?}"), || (c.state().top_bar_monitor == want).then_some(()));
 }
 
 #[test]
 fn the_monitor_reads_the_machine_and_a_click_opens_the_system_tab() {
-    let c = Compositor::new("1280x800").config("version = 1\n[strip]\nmonitor = true\n").start();
+    let c = Compositor::new("1280x800").config("version = 1\n[top_bar]\nmonitor = true\n").start();
     readings(&c, &["RAM 48%", "↑0B ↓0B"]);
     fs::write(c.machine("/proc/stat"), "cpu  300 0 300 1100 100 0 0 0 0 0\ncpu0 150 0 150 550 50 0 0 0 0 0\ncpu1 150 0 150 550 50 0 0 0 0 0\n").unwrap();
     readings(&c, &["CPU 50%/45°C", "RAM 48%", "↑0B ↓0B"]);
     c.wait_still();
-    let (x, w) = wait_for("the readings drawn", || c.state().displays[0].strip_monitor);
+    let (x, w) = wait_for("the readings drawn", || c.state().displays[0].top_bar_monitor);
     assert!(x > 640 && x + w < 1280, "on the right: {x} {w}");
     let [px, py] = c.outputs().pointer;
     c.pointer_by(x as f64 + 10.0 - px, 16.0 - py);
     c.click();
     wait_for("the system tab", || (c.state().notifications && c.state().panel_tab == "monitor").then_some(()));
 
-    c.configure("version = 1\n\n[strip]\nmonitor = false\n");
+    c.configure("version = 1\n\n[top_bar]\nmonitor = false\n");
     readings(&c, &[]);
-    wait_for("no readings drawn", || c.state().displays[0].strip_monitor.is_none().then_some(()));
+    wait_for("no readings drawn", || c.state().displays[0].top_bar_monitor.is_none().then_some(()));
 }

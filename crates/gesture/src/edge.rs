@@ -17,7 +17,7 @@ pub enum EdgeOutcome {
     Overview,
     /// The overview zoomed further out to the whole grid.
     Whole,
-    Strip,
+    TopBar,
     ControlCenter,
     Keyboard,
 }
@@ -25,7 +25,7 @@ pub enum EdgeOutcome {
 /// What a top-edge drag goes through, which the compositor picks from where it began.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TopStages {
-    /// Peeking the strip, then a panel.
+    /// Peeking the top bar, then a panel.
     #[default]
     Panel,
     /// Out from the cell view to the overview, then to the whole grid if there is one.
@@ -112,7 +112,7 @@ impl EdgeDrag {
             (Edge::Top, TopStages::Zoom { whole }) if distance >= config.top_whole_mm || velocity >= config.edge_flick_mm_s => deepest(whole),
             (Edge::Top, TopStages::Zoom { .. }) if distance >= config.top_overview_mm => EdgeOutcome::Overview,
             (Edge::Top, TopStages::Panel) if distance >= config.control_center_mm => EdgeOutcome::ControlCenter,
-            (Edge::Top, TopStages::Panel) if distance >= config.edge_cancel_mm => EdgeOutcome::Strip,
+            (Edge::Top, TopStages::Panel) if distance >= config.edge_cancel_mm => EdgeOutcome::TopBar,
             (Edge::Right, _) if distance >= config.keyboard_mm => EdgeOutcome::Keyboard,
             _ => EdgeOutcome::Cancel,
         };
@@ -188,12 +188,12 @@ mod tests {
     }
 
     #[test]
-    fn top_edge_peeks_the_strip_or_opens_control_center() {
+    fn top_edge_peeks_the_top_bar_or_opens_control_center() {
         let c = Config::default();
         let mut d = EdgeDrag::new(Edge::Top, 0, (0.5, 0.5 / c.screen_mm.1), &c);
         d.update(100_000, (0.5, 15.0 / c.screen_mm.1), &c);
         d.update(300_000, (0.5, 15.0 / c.screen_mm.1), &c);
-        assert_eq!(d.release(&c).0, EdgeOutcome::Strip);
+        assert_eq!(d.release(&c).0, EdgeOutcome::TopBar);
         let mut d = EdgeDrag::new(Edge::Top, 0, (0.5, 0.5 / c.screen_mm.1), &c);
         d.update(100_000, (0.5, 50.0 / c.screen_mm.1), &c);
         d.update(300_000, (0.5, 50.0 / c.screen_mm.1), &c);

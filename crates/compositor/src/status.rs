@@ -1,4 +1,4 @@
-//! The strip's status indicators: the monitor's readings, and Bluetooth, Wi-Fi and the battery as
+//! The top bar's status indicators: the monitor's readings, and Bluetooth, Wi-Fi and the battery as
 //! vector glyphs, chosen from the providers' snapshot and rasterized once per state and scale.
 
 use smithay::utils::{Logical, Rectangle, Size};
@@ -18,13 +18,13 @@ const GLYPH_GAP: i32 = 7;
 const PERCENT_GAP: i32 = 3;
 const CLOCK_GAP: i32 = 14;
 const READING_GAP: i32 = 10;
-/// The share of the strip's width the right side may take before the monitor leaves out readings.
+/// The share of the top bar's width the right side may take before the monitor leaves out readings.
 const ROOM: f64 = 0.4;
 
-/// What `strip.monitor_items` can name, in the order the strip shows them.
+/// What `top_bar.monitor_items` can name, in the order the top bar shows them.
 pub const MONITOR_ITEMS: [&str; 5] = ["cpu", "ram", "disk", "net", "gpu"];
 
-/// One of the monitor's readings, in a box as wide as its widest value so the strip does not
+/// One of the monitor's readings, in a box as wide as its widest value so the top bar does not
 /// move as it changes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reading {
@@ -81,7 +81,7 @@ fn short_rate(b: f64) -> String {
     if v < 9.95 && unit != "B" { format!("{v:.1}{unit}") } else { format!("{v:.0}{unit}") }
 }
 
-/// How wide the strip's right side may be on a display `width` wide.
+/// How wide the top bar's right side may be on a display `width` wide.
 pub fn room(width: i32) -> i32 {
     (width as f64 * ROOM) as i32
 }
@@ -316,7 +316,7 @@ fn rgb([r, g, b]: [u8; 3]) -> String {
     format!("rgb({r},{g},{b})")
 }
 
-/// The strip's right side: the monitor's readings, the marks, the clipboard's button, Bluetooth,
+/// The top bar's right side: the monitor's readings, the marks, the clipboard's button, Bluetooth,
 /// Wi-Fi, the battery and its percent, the clock.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
@@ -338,7 +338,7 @@ pub enum Piece<'a> {
     Reading(&'a Reading),
 }
 
-/// What the strip marks beside the radios.
+/// What the top bar marks beside the radios.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Marks {
     pub recording: bool,
@@ -348,7 +348,7 @@ pub struct Marks {
     pub awake: bool,
 }
 
-/// The strip's numbers in dots: the clock, and the battery's percent.
+/// The top bar's numbers in dots: the clock, and the battery's percent.
 const CLOCK_PITCH: f64 = 2.2;
 const PERCENT_PITCH: f64 = 1.8;
 
@@ -491,7 +491,7 @@ mod tests {
     fn readings_are_short_and_only_what_is_known() {
         let texts = |items, temperature| readings(&sample(), items, temperature).into_iter().map(|r| r.text).collect::<Vec<_>>();
         assert_eq!(texts("cpu ram disk net gpu", true), ["CPU 23%/48°C", "RAM 61%", "DISK 72%", "↑12K ↓1.3M"], "the processor's hottest, and no GPU from a clock alone");
-        assert_eq!(texts("gpu,net cpu", false), ["CPU 23%", "↑12K ↓1.3M"], "the strip's order whatever the setting's");
+        assert_eq!(texts("gpu,net cpu", false), ["CPU 23%", "↑12K ↓1.3M"], "the top bar's order whatever the setting's");
         assert_eq!(texts("", true), Vec::<String>::new());
         assert_eq!([0.0, 512.0, 999.0, 1000.0, 9.4 * 1024.0, 118.0 * 1024.0 * 1024.0].map(short_rate), ["0B", "512B", "999B", "1.0K", "9.4K", "118M"]);
     }

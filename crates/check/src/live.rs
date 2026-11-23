@@ -1144,7 +1144,7 @@ impl Live {
         self.until("the notifications panel", Duration::from_secs(3), |s| s.state().ok().filter(|st| st.notifications))?;
         self.settle();
         self.shot("panel");
-        // The tab header runs along the panel's top, just under the strip; the panel lies in the
+        // The tab header runs along the panel's top, just under the top bar; the panel lies in the
         // middle of the display. Sideways swipes over it go one tab each way, a tap picks one.
         let state = self.state()?;
         let header = (state.work_area[1] as f64 + 32.0) / screen.h;
@@ -1243,7 +1243,7 @@ impl Live {
         self.until("home from the recorded pull", Duration::from_secs(3), |s| s.view().ok().filter(|v| *v == View::Home))?;
         self.settle();
         done.push("edge-bottom-home-1: home");
-        // The top edge's traces open what their place in the strip opens, which moves with the
+        // The top edge's traces open what their place in the top bar opens, which moves with the
         // windows' icons; the bottom edge's do not.
         self.send(&Request::Action(Action::Home))?;
         self.settle();

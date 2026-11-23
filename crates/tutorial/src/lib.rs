@@ -1054,7 +1054,7 @@ mod tests {
         let mut f = facts();
         let t = Instant::now();
         let mut walk = Walk::start(screen, &f, t);
-        assert_eq!(walk.step().unwrap().id, "strip");
+        assert_eq!(walk.step().unwrap().id, "top-bar");
         assert!(!walk.tick(&f, t + SHOWN), "a read step waits for Next");
         walk.next(&f, t);
         assert_eq!(walk.step().unwrap().id, "home");

@@ -1,6 +1,6 @@
 //! Drag and drop between apps: a client's wl_data_device drag follows the pointer or the finger
 //! that started it with Smithay's grab. The icon goes over everything at that point; over the
-//! shell (strip, panel, dock, keyboard, banner, home, the overview) there is nothing to drop on,
+//! shell (top bar, panel, dock, keyboard, banner, home, the overview) there is nothing to drop on,
 //! so a drop there cancels. Escape, the source going away, a lock, the screen going off, another
 //! VT and a display going away cancel. With `dnd.edge_dwell`, held at a display's edge the drag
 //! moves the grid a cell that way, the way the cells always move.
@@ -267,7 +267,7 @@ impl Subline {
         if self.desk().shell.panel.kind.is_some() {
             return true;
         }
-        if !self.strip_covered(here.display) && pos.y < view.loc.y + self.strip_reserve() as f64 {
+        if !self.top_bar_covered(here.display) && pos.y < view.loc.y + self.top_bar_reserve() as f64 {
             return true;
         }
         if self.osk.is_up() && self.osk_rect().is_some_and(|(_, rect)| rect.to_f64().contains(pos)) {

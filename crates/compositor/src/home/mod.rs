@@ -525,7 +525,7 @@ pub fn panel(settings: &subline_config::Settings, layout: &Layout) -> Option<(f6
     (!layout.cells()[layout.active_cell()].windows().is_empty()).then(|| (settings.number("home.window_width"), settings.number("home.window_height")))
 }
 
-/// Where home lays itself out on a display: the whole of it, under the strip and over the dock,
+/// Where home lays itself out on a display: the whole of it, under the top bar and over the dock,
 /// or a panel in its middle over the windows, without the clock.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Frame {

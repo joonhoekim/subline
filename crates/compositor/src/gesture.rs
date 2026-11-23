@@ -152,7 +152,7 @@ impl Subline {
         if event == TouchEvent::Cancel {
             self.input_pad_cancel();
         }
-        // The pad's strip and panels: its display at hand for the finger, the keyboard elsewhere.
+        // The pad's top bar and panels: its display at hand for the finger, the keyboard elsewhere.
         if let Some(pad) = self.input_pad_shell(event) {
             self.with_display_at(pad, |s| s.on_touch_here(t_us, event));
             return;
@@ -265,7 +265,7 @@ impl Subline {
                     if edge == Edge::Top {
                         let zone = self.top_zone_at(along);
                         self.top_zone = Some(zone);
-                        self.top_unseen = !self.strip_shown_at_hand();
+                        self.top_unseen = !self.top_bar_shown_at_hand();
                         if let TopZone::Left { .. } = zone {
                             self.recognizer.set_top_stages(TopStages::Zoom { whole: self.whole_stage() });
                             if !self.desk().shell.whole {
@@ -336,7 +336,7 @@ impl Subline {
                             EdgeOutcome::Home => subline_ipc::EdgeOutcome::Home,
                             EdgeOutcome::Overview => subline_ipc::EdgeOutcome::Overview,
                             EdgeOutcome::Whole => subline_ipc::EdgeOutcome::Whole,
-                            EdgeOutcome::Strip => subline_ipc::EdgeOutcome::Strip,
+                            EdgeOutcome::TopBar => subline_ipc::EdgeOutcome::TopBar,
                             EdgeOutcome::ControlCenter => subline_ipc::EdgeOutcome::ControlCenter,
                             EdgeOutcome::Keyboard => subline_ipc::EdgeOutcome::Keyboard,
                         },

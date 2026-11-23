@@ -130,7 +130,7 @@ pub struct Ghost {
     base: Point<f64, Logical>,
     surfaces: Vec<Kept>,
     reveal: Reveal,
-    /// Over the strip, with the fullscreen windows.
+    /// Over the top bar, with the fullscreen windows.
     front: bool,
 }
 
@@ -313,7 +313,7 @@ impl WindowFades {
 
     /// The closed windows on `output`, front first, moved by how far the view is now from where
     /// it was then: under the camera's `presence`.
-    /// Those `front` go over the strip with the fullscreen windows.
+    /// Those `front` go over the top bar with the fullscreen windows.
     #[allow(clippy::too_many_arguments)]
     pub fn ghost_elements<R: crate::bake::Bake>(&self, renderer: &R, output: &Output, front: bool, now: Instant, scale: f64, presence: f32, view: Point<f64, Logical>, grow: f64) -> Vec<ShellElement<R>>
     where
@@ -496,7 +496,7 @@ impl Subline {
     }
 
     /// What `window`, about to be closed, leaves where it is drawn: on the display showing its
-    /// grid (a dialog's, its parent's), over the strip if it was. Placed once the windows are laid
+    /// grid (a dialog's, its parent's), over the top bar if it was. Placed once the windows are laid
     /// out without it.
     pub fn window_ghost(&mut self, window: &Window) -> Option<(usize, Ghost)> {
         let kept = self.window_fades.kept.iter().position(|(w, _)| w == window).map(|i| self.window_fades.kept.remove(i).1);

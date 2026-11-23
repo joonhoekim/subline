@@ -735,7 +735,7 @@ impl Subline {
 impl Scene<'_> {
     /// What is under `pos` to drop `lifted` (a new window from the dock if none) on: a tile, by
     /// the part of it held over; an empty cell; a row of the overview's cell list. Nothing
-    /// over the tile itself, the strip, or the dock.
+    /// over the tile itself, the top bar, or the dock.
     pub fn tile_target(&self, pos: Point<f64, Logical>, lifted: Option<&Tile>, facts: impl FnOnce() -> Option<crate::overview::GridFacts>) -> Option<Target> {
         let view = self.viewport.to_f64();
         if self.view == View::Home || pos.y < view.loc.y + self.insets.top as f64 {

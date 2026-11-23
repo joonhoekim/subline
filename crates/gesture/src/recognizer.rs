@@ -22,7 +22,7 @@ pub struct Config {
     /// Touches starting this close to the top edge belong to the shell at once; at the bottom
     /// edge only once they go up.
     pub edge_mm: f64,
-    /// The top edge's zone, which also covers the strip so a tap anywhere on it is the shell's.
+    /// The top edge's zone, which also covers the top bar so a tap anywhere on it is the shell's.
     pub top_edge_mm: f64,
     pub dock_threshold_mm: f64,
     /// The bottom edge has an overview stage between the dock and home, which starts at `home_mm`.

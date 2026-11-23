@@ -30,11 +30,11 @@ fn pressed(keys: &std::sync::Mutex<Vec<(u32, bool)>>, code: u32) -> bool {
 }
 
 #[test]
-fn a_top_bar_hangs_below_the_strip_and_keeps_its_zone_clear() {
+fn a_layer_bar_hangs_below_the_top_bar_and_keeps_its_zone_clear() {
     let compositor = Compositor::new("1520x952").config("version = 1
 ").start();
     let _a = compositor.open("test.a", RED.0);
-    assert_eq!(work_area(&compositor), [0, 32, 1520, 920], "the strip alone");
+    assert_eq!(work_area(&compositor), [0, 32, 1520, 920], "the top bar alone");
 
     let layer = TestLayer::open(&compositor.wayland, bar(GREEN.0, KeyboardInteractivity::None));
     wait_for("the bar configured across the display", || (layer.size() == (1520, 40)).then_some(()));
@@ -42,17 +42,17 @@ fn a_top_bar_hangs_below_the_strip_and_keeps_its_zone_clear() {
     compositor.wait_still();
     wait_for("a frame callback", || (layer.frames.load(Ordering::Relaxed) > 0).then_some(()));
     let shot = compositor.screenshot();
-    assert_eq!(shot.pixel((760, 50)), GREEN.1, "the bar under the strip");
-    assert_ne!(shot.pixel((760, 10)), GREEN.1, "the strip over it");
+    assert_eq!(shot.pixel((760, 50)), GREEN.1, "the bar under the top bar");
+    assert_ne!(shot.pixel((760, 10)), GREEN.1, "the top bar over it");
     assert_eq!(shot.pixel((760, 500)), RED.1, "the window below");
     assert_eq!(shot.pixel((760, 73)), RED.1, "from the bar's edge");
 
     drop(layer);
     wait_for("the room back", || (work_area(&compositor) == [0, 32, 1520, 920]).then_some(()));
 
-    // Without the strip the bar is at the top.
-    compositor.configure("version = 1\n[shell]\nstrip = false\n");
-    wait_for("no strip", || (work_area(&compositor) == [0, 0, 1520, 952]).then_some(()));
+    // Without the top bar the bar is at the top.
+    compositor.configure("version = 1\n[shell]\ntop_bar = false\n");
+    wait_for("no top bar", || (work_area(&compositor) == [0, 0, 1520, 952]).then_some(()));
     let layer = TestLayer::open(&compositor.wayland, bar(GREEN.0, KeyboardInteractivity::None));
     wait_for("the bar drawn", || (layer.size() == (1520, 40)).then_some(()));
     wait_for("the bar alone", || (work_area(&compositor) == [0, 40, 1520, 912]).then_some(()));

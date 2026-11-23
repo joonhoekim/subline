@@ -255,7 +255,7 @@ impl Subline {
                     self.desk_mut().shell.dock = true;
                 }
                 EdgeOutcome::Keyboard => self.osk_toggle_manual(true),
-                EdgeOutcome::Cancel | EdgeOutcome::Tap | EdgeOutcome::Whole | EdgeOutcome::Strip | EdgeOutcome::ControlCenter => {}
+                EdgeOutcome::Cancel | EdgeOutcome::Tap | EdgeOutcome::Whole | EdgeOutcome::TopBar | EdgeOutcome::ControlCenter => {}
             }
         }
         tracing::debug!(?outcome, shell = ?self.desk().shell, "edge");
@@ -309,13 +309,13 @@ impl Subline {
         };
         let tapped_open = outcome == EdgeOutcome::Tap && !matches!(zone, TopZone::Center { .. });
         match (zone, outcome) {
-            (TopZone::Left { x }, EdgeOutcome::Tap) => match self.strip_target_at(x) {
-                Some(crate::strip::StripTarget::Home) if self.empty_shown() => self.empty_raise(true, 0.0),
-                Some(crate::strip::StripTarget::Home) => {
+            (TopZone::Left { x }, EdgeOutcome::Tap) => match self.top_bar_target_at(x) {
+                Some(crate::top_bar::TopBarTarget::Home) if self.empty_shown() => self.empty_raise(true, 0.0),
+                Some(crate::top_bar::TopBarTarget::Home) => {
                     self.set_view(View::Home);
                     self.empty_raise_at_once();
                 }
-                Some(target) => self.strip_open(target),
+                Some(target) => self.top_bar_open(target),
                 None => self.shell_changed(),
             },
             (TopZone::Left { .. }, EdgeOutcome::Overview) => self.set_view(View::Overview),
@@ -323,18 +323,18 @@ impl Subline {
             (TopZone::Left { .. }, _) => self.shell_changed(),
             (TopZone::Center { x }, EdgeOutcome::Tap) => {
                 // The tap itself may have drawn the panel out a little.
-                if !self.desk().shell.panel.is_open(kind) && self.strip_count_at(x) {
+                if !self.desk().shell.panel.is_open(kind) && self.top_bar_count_at(x) {
                     self.panel_open_notifications();
                     return;
                 }
-                if !self.desk().shell.panel.is_open(kind) && self.strip_tray_at(x) {
+                if !self.desk().shell.panel.is_open(kind) && self.top_bar_tray_at(x) {
                     self.panel_open_dot();
                     return;
                 }
                 if self.desk().shell.panel.shown(kind) {
                     self.desk_mut().shell.panel.settle(kind, false, now, omega);
                 }
-                if let Some(tile) = self.strip_tile_at(x) {
+                if let Some(tile) = self.top_bar_tile_at(x) {
                     self.layout_mut().focus_tile(&tile);
                     self.set_view(View::Cell);
                     self.relayout();

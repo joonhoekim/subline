@@ -99,9 +99,9 @@ pub struct Subline {
     /// Settings files read with a change, for a test to wait on instead of a clock.
     pub settings_reads: u64,
     pub shell_touch: Option<crate::overview::ShellTouch>,
-    /// Where on the strip a pull from the top began.
+    /// Where on the top bar a pull from the top began.
     pub top_zone: Option<crate::shell::TopZone>,
-    /// The strip was not drawn when the top edge's touch began: its tap is no one's.
+    /// The top bar was not drawn when the top edge's touch began: its tap is no one's.
     pub top_unseen: bool,
     pub shell_pointer: bool,
     /// Mouse buttons the pen holds where it is the pointer: (the pen's button or tip, the mouse's).
@@ -368,7 +368,7 @@ impl Subline {
 
     /// What the shell keeps of each side of the display at hand.
     pub fn insets(&self) -> Insets {
-        self.current_output().or(self.main_output()).map_or(Insets { top: self.strip_reserve(), ..Default::default() }, |o| self.insets_of(o))
+        self.current_output().or(self.main_output()).map_or(Insets { top: self.top_bar_reserve(), ..Default::default() }, |o| self.insets_of(o))
     }
 
     /// The bottom edge's band on the display at hand.
@@ -379,7 +379,7 @@ impl Subline {
     /// What the shell keeps of each side of display `output`.
     pub fn insets_of(&self, output: &smithay::output::Output) -> Insets {
         let layers = self.layer_insets_of(output);
-        Insets { top: self.strip_reserve() + layers.top, bottom: layers.bottom.max(self.osk_room_of(output)), ..layers }
+        Insets { top: self.top_bar_reserve() + layers.top, bottom: layers.bottom.max(self.osk_room_of(output)), ..layers }
     }
 
     /// Logical pixels for `mm` on the display at hand.
@@ -600,7 +600,7 @@ impl Subline {
         self.desk_mut().fullscreen_laid = cell_view;
         let keys = self.current_output().cloned().map_or(0, |o| self.osk_room_of(&o));
         for (_, p) in placements.iter_mut().filter(|(w, _)| cell_view && self.fullscreen.contains(w)) {
-            // Its cell's whole view, over the strip and what layers keep clear, down to the
+            // Its cell's whole view, over the top bar and what layers keep clear, down to the
             // keyboard typed into it.
             (p.x, p.y, p.width, p.height) = (p.cell.x - area.x, p.cell.y - area.y, view.size.w, view.size.h - keys);
         }
@@ -699,10 +699,10 @@ impl Subline {
         let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::displays::size_mm);
         let (long, short) = (long.max(short), long.min(short));
         let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
-        // A tap anywhere on the strip is the shell's, with a millimetre to spare; over a
-        // fullscreen window there is no strip to tap.
-        let strip = if covered { 0 } else { self.strip_reserve() };
-        let top_edge = self.recognizer.config.edge_mm.max(strip as f64 * screen.1 / view.size.h as f64 + 1.0);
+        // A tap anywhere on the top bar is the shell's, with a millimetre to spare; over a
+        // fullscreen window there is no top bar to tap.
+        let top_bar = if covered { 0 } else { self.top_bar_reserve() };
+        let top_edge = self.recognizer.config.edge_mm.max(top_bar as f64 * screen.1 / view.size.h as f64 + 1.0);
         self.recognizer.set_screen(screen, top_edge);
     }
 

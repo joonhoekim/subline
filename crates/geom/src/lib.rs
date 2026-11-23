@@ -110,7 +110,7 @@ impl Rect<i32> {
     }
 }
 
-/// Logical px kept clear along each side of a display, by the strip today.
+/// Logical px kept clear along each side of a display, by the top bar today.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Insets {
     pub top: i32,

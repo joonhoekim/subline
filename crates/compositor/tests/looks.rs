@@ -44,15 +44,15 @@ fn the_dots_look_takes_the_shell_at_once() {
 }
 
 #[test]
-fn the_segment_look_writes_the_strip_clock_in_amber_bars() {
+fn the_segment_look_writes_the_top_bar_clock_in_amber_bars() {
     let c = Compositor::new(SIZE).config("version = 1\n[appearance]\nlook = \"segment\"\n").start();
     ground(&c, [0, 0, 0]);
     c.wait_still();
-    // The strip's clock and battery stand at the right of its top rows; only the lit bars are this amber.
+    // The top bar's clock and battery stand at the right of its top rows; only the lit bars are this amber.
     let amber = |p: [u8; 3]| p[0] > 230 && (150..200).contains(&p[1]) && p[2] < 40;
     let shot = c.screenshot();
     let lit = (0..40).flat_map(|y| (shot.width / 2..shot.width).map(move |x| (x, y))).filter(|&p| amber(shot.pixel(p))).count();
-    assert!(lit > 20, "{lit} amber pixels in the strip");
+    assert!(lit > 20, "{lit} amber pixels in the top bar");
 }
 
 #[test]
@@ -131,11 +131,11 @@ fn the_braun_look_is_warm_grey_with_orange_for_on() {
 }
 
 #[test]
-fn the_paper_look_is_ink_on_off_white_and_reaches_the_strip() {
+fn the_paper_look_is_ink_on_off_white_and_reaches_the_top_bar() {
     let c = tiles_in("paper", [244, 241, 234]);
     let shot = c.screenshot();
     assert_eq!(shot.pixel(pip(rect(&c, "tile:dark_style"))), [29, 28, 26], "the dot on, in ink");
-    assert_eq!(shot.pixel((476, 4)), [233, 229, 220], "the strip's own colour");
+    assert_eq!(shot.pixel((476, 4)), [233, 229, 220], "the top bar's own colour");
 }
 
 #[test]

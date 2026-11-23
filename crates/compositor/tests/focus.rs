@@ -52,7 +52,7 @@ fn one_window_has_no_border_and_a_split_marks_the_focused_tile() {
     for x in [760, 762, 1517, 1519] {
         assert_eq!(shot.pixel((x, MID_Y)), ACCENT, "a line just inside the focused tile ({x})");
     }
-    assert_eq!(shot.pixel((1100, 33)), ACCENT, "along its top, under the strip");
+    assert_eq!(shot.pixel((1100, 33)), ACCENT, "along its top, under the top bar");
     assert_eq!(shot.pixel((1100, 951)), ACCENT, "and its bottom");
     assert_eq!(shot.pixel((763, MID_Y)), BLUE.1, "three pixels wide");
     assert_eq!(shot.pixel((1100, MID_Y)), BLUE.1);

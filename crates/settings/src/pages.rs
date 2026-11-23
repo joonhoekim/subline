@@ -360,14 +360,14 @@ pub static PAGES: &[Page] = &[
         build: pip::page,
     },
     Page {
-        id: "strip",
+        id: "top_bar",
         section: Section::Shell,
-        title: || tr!("page-strip"),
+        title: || tr!("page-top-bar"),
         icon: "focus-top-bar-symbolic",
-        words: || tr!("page-strip-words"),
+        words: || tr!("page-top-bar-words"),
         groups: &[
-            Group { title: String::new, keys: &["strip.window_icons", "strip.grid_map", "strip.clipboard"] },
-            Group { title: || tr!("strip-monitor"), keys: &["strip.monitor", "strip.monitor_items"] },
+            Group { title: String::new, keys: &["top_bar.window_icons", "top_bar.grid_map", "top_bar.clipboard"] },
+            Group { title: || tr!("top-bar-monitor"), keys: &["top_bar.monitor", "top_bar.monitor_items"] },
         ],
         build: knobs::page,
     },
@@ -439,7 +439,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("display-shell"),
         icon: "applications-system-symbolic",
         words: || tr!("page-shell-words"),
-        groups: &[Group { title: String::new, keys: &["shell.strip", "shell.dock", "shell.osk", "shell.edges", "notifications.server", "notifications.time_format"] }],
+        groups: &[Group { title: String::new, keys: &["shell.top_bar", "shell.dock", "shell.osk", "shell.edges", "notifications.server", "notifications.time_format"] }],
         build: knobs::page,
     },
     Page {

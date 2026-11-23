@@ -24,7 +24,7 @@ B1~B3은 2026-11-18 사람이 정하고 했다: TTS 크레이트(`crates/voice`)
 함께 나온 사실:
 
 - `caps.dmabuf`는 손으로 적은 값이라 사실과 어긋난다: 렌더 노드 없는 카드의 udev는 전역을 만들지 못해도 true다. winit이 없어진 뒤 `turn`·`shader`·`dmabuf`는 늘 같은 값이고 `libinput`·`haptics`는 `drm`과 같다.
-- 들어오는 길에 따라 다른 동작(의도인지 볼 것): 스트립의 홈을 손가락으로 누를 때(`shell.rs:309`, 빈 덮개면 `empty_raise`)와 마우스로 누를 때(`strip.rs:622`, `Action::Home`). IPC의 스크린샷은 `capture.shader`를 따르지 않고 셸의 스크린샷은 따른다.
+- 들어오는 길에 따라 다른 동작(의도인지 볼 것): 상단 바의 홈을 손가락으로 누를 때(`shell.rs:309`, 빈 덮개면 `empty_raise`)와 마우스로 누를 때(`top_bar.rs:622`, `Action::Home`). IPC의 스크린샷은 `capture.shader`를 따르지 않고 셸의 스크린샷은 따른다.
 - 입력 사건의 "지금"이 세 가지 시계다: `start_time.elapsed()` 15곳, `frames.clock.now()`(`input/edge_continue.rs`), `InputTime::now()`.
 - 회전을 세 곳(`rotation.current`, 출력의 변환, `head.transform`)이 갖고 손으로 맞춘다. `rotation::QUARTERS`는 `Rotation::ALL`의 다른 이름이다.
 - `Domain::Audio`(`wpctl` 두 번)는 `Domain::Sound`(`pw-dump`)가 읽는 것의 부분이다.

@@ -67,7 +67,7 @@ pub struct Rest {
     pub grid: (usize, usize),
 }
 
-/// A display's own shell: its view, zoom, strip, dock, overview, panel and their touches.
+/// A display's own shell: its view, zoom, top bar, dock, overview, panel and their touches.
 /// Everything else of the shell and of input is one for all displays.
 pub struct Desk {
     pub shell: crate::shell::Shell,
@@ -87,7 +87,7 @@ pub struct Desk {
     pub highlight: crate::focus::Highlight,
     pub tiles: crate::tiles::Tiles,
     pub dock: crate::dock::Dock,
-    pub strip: crate::strip::Strip,
+    pub top_bar: crate::top_bar::TopBar,
     pub empty: crate::empty::Empty,
     pub wallpaper: crate::wallpaper::Wallpaper,
     /// The view was the cell view when its grid was last laid out: fullscreen windows covered it.
@@ -110,7 +110,7 @@ impl Default for Desk {
             highlight: Default::default(),
             tiles: Default::default(),
             dock: Default::default(),
-            strip: Default::default(),
+            top_bar: Default::default(),
             empty: Default::default(),
             wallpaper: Default::default(),
             fullscreen_laid: false,
@@ -790,7 +790,7 @@ impl Subline {
     }
 
     /// The keyboard goes to display `i`, to the focused window of its grid.
-    /// The input pad's display never takes the keyboard: its strip and panels have it at hand
+    /// The input pad's display never takes the keyboard: its top bar and panels have it at hand
     /// only for a finger (`input_pad_shell`).
     pub fn focus_display(&mut self, i: usize) {
         if self.input_pad_display() == Some(i) {
@@ -1108,7 +1108,7 @@ impl Subline {
         (0..self.displays.list.len())
             .map(|i| {
                 let grid = self.grid_of_display(i);
-                let (strip_grids, strip_more) = self.strip_grids(i);
+                let (top_bar_grids, top_bar_more) = self.top_bar_grids(i);
                 subline_ipc::DisplayGrid {
                     output: self.displays.list[i].output.name(),
                     grid,
@@ -1116,10 +1116,10 @@ impl Subline {
                     focused: Some(i) == current,
                     view: Some(self.displays.list[i].desk.shell.view),
                     whole: self.displays.list[i].desk.shell.whole,
-                    strip_grids,
-                    strip_more,
-                    strip_monitor: self.displays.list[i].desk.strip.monitor.filter(|_| self.strip_reserve() > 0),
-                    strip_clipboard: self.displays.list[i].desk.strip.clipboard.filter(|_| self.strip_reserve() > 0),
+                    top_bar_grids,
+                    top_bar_more,
+                    top_bar_monitor: self.displays.list[i].desk.top_bar.monitor.filter(|_| self.top_bar_reserve() > 0),
+                    top_bar_clipboard: self.displays.list[i].desk.top_bar.clipboard.filter(|_| self.top_bar_reserve() > 0),
                     move_map: self.move_map_state(i),
                     move_maps: self.displays.list[i].desk.moves.map.shows,
                     grid_fades: self.displays.list[i].desk.moves.fades,

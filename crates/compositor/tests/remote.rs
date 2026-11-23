@@ -27,7 +27,7 @@ fn a_remote_pointer_moves_and_clicks_as_a_mouse() {
     wait_for("the pointer there", || (pointer(&c).0 == [640.0, 400.0]).then_some(()));
     remote.click();
     wait_for("the window clicked", || (w.pointer.buttons.load(Ordering::Relaxed) > 0).then_some(()));
-    assert!(c.state().status.iter().any(|g| g == "remote"), "the strip shows a remote is there");
+    assert!(c.state().status.iter().any(|g| g == "remote"), "the top bar shows a remote is there");
     drop(remote);
     wait_for("the mark gone with it", || (!c.state().status.iter().any(|g| g == "remote")).then_some(()));
 }

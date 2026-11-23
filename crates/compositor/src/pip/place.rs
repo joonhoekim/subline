@@ -152,7 +152,7 @@ mod tests {
     fn corners_keep_off_the_edges_of_the_work_area() {
         let b = bounds();
         assert_eq!(b.rest(Corner::BottomRight, None, None, (380.0, 214.0)), (1520.0 - 44.0 - 380.0, 952.0 - 44.0 - 214.0));
-        assert_eq!(b.rest(Corner::TopLeft, None, None, (380.0, 214.0)), (44.0, 84.0), "under the strip");
+        assert_eq!(b.rest(Corner::TopLeft, None, None, (380.0, 214.0)), (44.0, 84.0), "under the top bar");
         assert_eq!(b.rest(Corner::BottomLeft, None, Some(Side::Left), (380.0, 214.0)).0, 60.0 - 380.0, "the tab shows");
         assert_eq!(b.rest(Corner::TopRight, None, Some(Side::Right), (380.0, 214.0)).0, 1520.0 - 60.0);
     }

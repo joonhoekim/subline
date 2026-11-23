@@ -36,7 +36,7 @@ pub const TWO_STAGES: &str = "version = 1\n[overview]\nfit = false\n";
 /// What the shell's pictures and places were drawn against before 2026-10-17, when the owner's
 /// own values became the defaults, and the 60% keyboard of before 2026-11-03, when the mobile
 /// one did: each holds unless a test's settings name it. The defaults
-/// themselves are subline-config's to check, the dots look `looks.rs`'s. The strip's readings
+/// themselves are subline-config's to check, the dots look `looks.rs`'s. The top bar's readings
 /// come a sample or two after the start and widen its right zone: off unless a test reads them.
 const BASE: &[(&str, &str, &str)] = &[
     ("appearance", "look", "\"default\""),
@@ -44,7 +44,7 @@ const BASE: &[(&str, &str, &str)] = &[
     ("overview", "whole_fit", "false"),
     ("overview", "follow", "\"reveal\""),
     ("moves", "map_ms", "700"),
-    ("strip", "monitor", "false"),
+    ("top_bar", "monitor", "false"),
     ("overview", "empty_style", "\"hole\""),
     ("keyboard", "style_portrait", "\"full\""),
     ("keyboard", "style_landscape", "\"full\""),
@@ -249,7 +249,7 @@ impl Compositor {
         for i in 0..34 {
             fs::write(data.join(format!("applications/app-{i:02}.desktop")), format!("[Desktop Entry]\nType=Application\nName=App {i:02}\nExec=true\n")).unwrap();
         }
-        // A machine that stays as it is: a battery at 80 % and Wi-Fi up, as the strip has here,
+        // A machine that stays as it is: a battery at 80 % and Wi-Fi up, as the top bar has here,
         // and something for each of the monitor's rows.
         let machine = dir.join("machine");
         for (path, text) in [
@@ -654,7 +654,7 @@ pub fn drag(from: (f64, f64), to: (f64, f64), ms: u64) -> Vec<(u64, f64, f64)> {
 
 pub type Events = Vec<(u64, u32, &'static str, (f64, f64))>;
 
-/// One finger from the strip's left corner of a 1520x952 display (118.4 mm tall) down through
+/// One finger from the top bar's left corner of a 1520x952 display (118.4 mm tall) down through
 /// each of `mm` from the top in turn, 2 mm a frame, then held there; not lifted.
 pub fn left_pull(mm: &[f64]) -> Events {
     let at = |mm: f64| (0.01, mm / 118.4);

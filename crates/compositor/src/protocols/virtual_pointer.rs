@@ -1,6 +1,6 @@
 //! zwlr_virtual_pointer_v1: a pointer a client moves, as a remote desktop server does. Its
 //! events go the way a mouse's do; absolute motion lands on the display the client named, or
-//! across the displays as arranged. While one is there the strip shows it.
+//! across the displays as arranged. While one is there the top bar shows it.
 
 use smithay::{
     backend::input::InputEvent,

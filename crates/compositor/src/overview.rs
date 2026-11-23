@@ -792,7 +792,7 @@ impl Scene<'_> {
         ((from - self.camera.view_zoom(now)) / (from - whole).max(1e-6)).clamp(0.0, 1.0)
     }
 
-    /// The area the whole grid is fitted into: right of the cell list, between the strip
+    /// The area the whole grid is fitted into: right of the cell list, between the top bar
     /// (and the top tiles' labels) and the dock; what is turned off leaves its room.
     fn whole_area(&self) -> Rectangle<f64, Logical> {
         let area = inside(self.insets, self.viewport).to_f64();

@@ -282,19 +282,19 @@ fn a_move_with_no_cell_beyond_ticks_lights_the_edge_and_nudges() {
     compositor.wait_still();
     assert_eq!((display(&compositor).blocks, compositor.active_cell()), (3, 4));
 
-    // The top row: lit under the strip, at the work area's top. A shot counts only if the light
+    // The top row: lit under the top bar, at the work area's top. A shot counts only if the light
     // was still there after it was taken.
     compositor.send(Request::Cell(2));
     compositor.wait_still();
     let [_, top, w, _] = compositor.state().work_area;
-    let under_strip = ((w / 2) as usize, top as usize + 2);
-    let before = compositor.screenshot().pixel(under_strip);
+    let under_top_bar = ((w / 2) as usize, top as usize + 2);
+    let before = compositor.screenshot().pixel(under_top_bar);
     let lit = (0..5).find_map(|_| {
         compositor.action(Action::FocusUp);
         let shot = compositor.screenshot();
         let still = display(&compositor).edge_lit.as_deref() == Some("up");
         compositor.wait_still();
-        still.then(|| shot.pixel(under_strip))
+        still.then(|| shot.pixel(under_top_bar))
     });
-    assert_ne!(lit.expect("a shot while lit"), before, "lit just under the strip");
+    assert_ne!(lit.expect("a shot while lit"), before, "lit just under the top bar");
 }

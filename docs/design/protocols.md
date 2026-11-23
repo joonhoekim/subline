@@ -38,13 +38,13 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 | `zwlr_screencopy_manager_v1` (v3) | grim, wf-recorder, xdg-desktop-portal-wlr, 셸의 배경 흐림 | 디스플레이 전체나 그 일부(논리 좌표 영역). 손상과 함께(`copy_with_damage`) 청하면 그 클라이언트가 마지막으로 받은 뒤 바뀐 것이 있을 때 보내고 바뀐 곳을 알린다. 화면이 꺼져 있으면 그리는 프레임이 없으므로 바로 실패하고(`failed`), 기다리던 복사도 화면이 꺼질 때 실패한다(2026-10-15, 전에는 grim이 끝나지 않았다) |
 | `zwp_input_method_manager_v2` | fcitx5 (ibus는 Wayland 프론트엔드가 v2를 말할 때) | 좌석마다 하나. 나중에 붙는 것과 `keyboard.input_method = "builtin"`일 때 붙는 것은 `unavailable`을 받는다. 포커스된 앱의 text-input이 enable이면 활성, 키보드 잡기는 셸 단축키 다음의 키를 받는다(키맵·반복·modifier를 보낸다). 팝업은 커서 사각형 밑에 놓고 창 바로 앞에 그린다([OSK](osk.md)의 외부 입력기) |
 | `zwp_virtual_keyboard_manager_v1` | fcitx5(조합하지 않는 키 돌려주기), wayvnc, wtype | 입력기를 가진 클라이언트의 키는 단축키와 입력기를 지나지 않고 포커스된 앱에 바로 간다. 다른 클라이언트의 키는 물리 키보드와 같은 길(단축키, 셸의 키, 입력기)을 간다(2026-11-05, [원격 접속](remote.md)). 좌석의 키맵으로 읽는다: 자기 키맵을 올리는 클라이언트(wtype)의 글자는 틀릴 수 있다 |
-| `zwlr_virtual_pointer_manager_v1` (v2) | wayvnc | 움직임, 버튼, 스크롤이 마우스와 같은 길을 간다. 절대 움직임은 클라이언트가 고른 디스플레이에, 고르지 않았으면 배치된 디스플레이 전체에 맞춘다. 있는 동안 스트립에 원격 표시(2026-11-05, [원격 접속](remote.md)) |
+| `zwlr_virtual_pointer_manager_v1` (v2) | wayvnc | 움직임, 버튼, 스크롤이 마우스와 같은 길을 간다. 절대 움직임은 클라이언트가 고른 디스플레이에, 고르지 않았으면 배치된 디스플레이 전체에 맞춘다. 있는 동안 상단 바에 원격 표시(2026-11-05, [원격 접속](remote.md)) |
 | `ext_image_copy_capture_manager_v1`, `ext_output_image_capture_source_manager_v1`, `ext_foreign_toplevel_image_capture_source_manager_v1` | 새 grim, xdg-desktop-portal-wlr 0.8 | 디스플레이와 창 하나(ext-foreign-toplevel-list의 창). 세션의 첫 프레임은 바로, 다음부터는 바뀐 것이 있을 때 보낸다. 창 크기가 바뀌면 새 버퍼 크기를 알리고 그 프레임은 실패한다 |
 | `zwlr_layer_shell_v1` (v5) | DankMaterialShell(quickshell), Waybar, swaybg, fuzzel, mako | 아래 **layer-shell** |
 | `ext_session_lock_manager_v1` | swaylock, DankMaterialShell의 잠금 | 아래 **잠금** |
 | `wp_security_context_manager_v1` | Flatpak | 아래 **샌드박스** |
 
-**layer-shell**: 표면은 청한 디스플레이에, 청하지 않았으면 키보드가 있는 디스플레이에 놓인다. 네 층은 [표면 표](../architecture.md#표면-표)의 제 자리에 그린다: overlay는 셸 위(커서와 OSD 아래), top은 창·홈·오버뷰 위이고 스트립·패널·독·OSK 아래, bottom과 background는 창 아래, background가 있으면 배경 그림 대신이다. layer 표면은 오버뷰의 카메라를 따르지 않는다. 배타 영역(exclusive zone)은 네 변 모두 창 자리에서 빠진다(`work_area`). 스트립이 보이는 동안 위 변에 매달린 표면(위에 붙고 아래에 붙지 않은 것)은 스트립 밑에 매달리고 그 배타 영역은 스트립 높이에 더해진다. 위아래로 꽉 찬 표면은 그대로 두어 스트립이 그 윗부분을 덮는다 \[잠정\]. 다른 셸의 바를 쓸 때는 스트립을 끈다(아래 셸 구성). 손가락과 포인터는 overlay·top 표면을 창보다 먼저, bottom·background 표면을 창 다음에 받는다. overlay와 top은 홈과 오버뷰에서도 받는다. 손가락은 배너·패널 다음에 overlay, 독 다음에 top이 차지한다. 키보드는 `exclusive`인 overlay·top 표면이 모두 가져가고(바인딩은 그대로 돈다), `on_demand` 표면은 누르면 가져가며 창을 누르면 돌려준다. layer 표면의 팝업은 그 디스플레이 안에 놓인다. 프레임 콜백은 디스플레이마다 그 디스플레이의 layer 표면에 간다. 디스플레이가 사라지면 그 표면들은 닫힌다(`closed`). 거울 디스플레이에 청한 표면은 그려지지 않는다 \[잠정\].
+**layer-shell**: 표면은 청한 디스플레이에, 청하지 않았으면 키보드가 있는 디스플레이에 놓인다. 네 층은 [표면 표](../architecture.md#표면-표)의 제 자리에 그린다: overlay는 셸 위(커서와 OSD 아래), top은 창·홈·오버뷰 위이고 상단 바·패널·독·OSK 아래, bottom과 background는 창 아래, background가 있으면 배경 그림 대신이다. layer 표면은 오버뷰의 카메라를 따르지 않는다. 배타 영역(exclusive zone)은 네 변 모두 창 자리에서 빠진다(`work_area`). 상단 바가 보이는 동안 위 변에 매달린 표면(위에 붙고 아래에 붙지 않은 것)은 상단 바 밑에 매달리고 그 배타 영역은 상단 바 높이에 더해진다. 위아래로 꽉 찬 표면은 그대로 두어 상단 바가 그 윗부분을 덮는다 \[잠정\]. 다른 셸의 바를 쓸 때는 상단 바를 끈다(아래 셸 구성). 손가락과 포인터는 overlay·top 표면을 창보다 먼저, bottom·background 표면을 창 다음에 받는다. overlay와 top은 홈과 오버뷰에서도 받는다. 손가락은 배너·패널 다음에 overlay, 독 다음에 top이 차지한다. 키보드는 `exclusive`인 overlay·top 표면이 모두 가져가고(바인딩은 그대로 돈다), `on_demand` 표면은 누르면 가져가며 창을 누르면 돌려준다. layer 표면의 팝업은 그 디스플레이 안에 놓인다. 프레임 콜백은 디스플레이마다 그 디스플레이의 layer 표면에 간다. 디스플레이가 사라지면 그 표면들은 닫힌다(`closed`). 거울 디스플레이에 청한 표면은 그려지지 않는다 \[잠정\].
 
 **잠금**: 잠금 클라이언트가 세션을 잠그면 디스플레이마다 그 디스플레이의 잠금 표면만(아직 없으면 검정) 커서와 함께 보이고, 손가락·포인터·키는 모두 잠금 표면에 간다. 잠글 때 누르고 있던 손가락과 포인터는 취소된다: 셸 제스처와 셸 표면의 끌기는 취소로 끝나고, 앱은 터치 취소를 듣고 포인터를 놓친다. 화면 캡처는 화면에 보이는 대로 잠금을 담고, 창 하나의 캡처(ext-image-copy-capture의 창 소스)는 잠긴 동안 빈(거의 검은) 프레임을 받는다. 단축키와 셸 제스처는 듣지 않고, IPC의 셸 동작(`action`, `workspace`, `grid`, `send-to-grid`)은 거절한다. 창 포커스·닫기, 클립보드, 둘러보기, 입력 패드 같은 다른 IPC 요청은 막지 않는다: IPC 소켓은 그 사용자의 것이고, 문제가 생기는 요청이 보이면 그때 막는다(2026-11-07 사람 "지금은 그냥 두자. 문제가 생기는 경우 막는다."). 전원 키, 유휴 화면 꺼짐, VT 바꾸기는 그대로다. Ctrl+Alt+Backspace(세션 끝내기)는 살아 있는 클라이언트가 잠근 동안 듣지 않고(지나가던 사람이 세션을 끝내 일을 잃게 하지 않는다) 잠금 표면에 가며, 잠근 클라이언트가 죽어 화면이 검게 남았을 때만 세션을 끝낸다 \[잠정\]. 클라이언트는 모든 디스플레이(미러 포함)가 잠긴 프레임을 화면에 한 번 보인 뒤 `locked`를 듣는다. 실패했거나 보내지 못한 프레임(다른 VT가 화면을 가진 동안)은 세지 않고, 화면이 꺼져 있거나 꺼지면 바로 듣는다. 잠그는 동안 돌던 회전 애니메이션은 잠금 전의 그림을 들고 있으므로 버린다. 잠근 클라이언트가 풀지 않고 죽으면 화면은 잠긴 채 검게 남고(프로토콜대로), 다른 잠금 클라이언트가 잠금을 이어받을 수 있다. 살아 있는 클라이언트가 잠근 동안의 다른 잠금 요청은 거절한다(`finished`). 잠금은 그리터와 같은 [모달](../architecture.md) 자리다. subline 자체의 잠금 화면은 \[미결\]이다([열린 질문](open-questions.md)).
 
@@ -54,7 +54,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 
 | 설정 | 끄면 |
 | --- | --- |
-| `shell.strip` | 스트립을 그리지 않고 그 높이를 창 자리에서 빼지 않는다. 패널은 위 변(layer 배타 영역 아래)에서 나온다 |
+| `shell.top_bar` | 상단 바를 그리지 않고 그 높이를 창 자리에서 빼지 않는다. 패널은 위 변(layer 배타 영역 아래)에서 나온다 |
 | `shell.dock` | 독이 나오지 않는다(하단 끌기, 홈, 단축키) |
 | `shell.osk` | 화상 키보드가 뜨지 않는다 |
 | `shell.edges` | 위·아래·오른쪽 끝의 터치를 셸이 가져가지 않고 앱(과 layer 표면)에 보낸다 |

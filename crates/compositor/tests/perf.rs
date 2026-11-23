@@ -30,7 +30,7 @@ fn records_frames_while_on() {
     assert_eq!(status.refresh_us, 16_666);
     assert!(status.build.max_us > 0 && status.build.p50_us <= status.build.max_us);
     assert!(status.render.is_some());
-    for part in ["strip", "dock", "home", "overview", "windows", "highlight"] {
+    for part in ["top_bar", "dock", "home", "overview", "windows", "highlight"] {
         assert!(status.parts.iter().any(|p| p.name == part), "{part} in {:?}", status.parts);
     }
     assert!(status.gaps.iter().sum::<u64>() > 0, "{:?}", status.gaps);
@@ -42,7 +42,7 @@ fn records_frames_while_on() {
     let text = std::fs::read_to_string(&path).unwrap();
     let lines: Vec<serde_json::Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), dumped.kept);
-    assert!(lines.iter().all(|l| l["build_us"].is_u64() && l["parts"]["strip"].is_u64() && l["queued"].is_boolean() && l["rasters"]["labels"].is_u64()));
+    assert!(lines.iter().all(|l| l["build_us"].is_u64() && l["parts"]["top_bar"].is_u64() && l["queued"].is_boolean() && l["rasters"]["labels"].is_u64()));
     assert!(lines.iter().any(|l| l["render_us"].is_u64()));
 
     let stopped = perf(&compositor, PerfCommand::Off);

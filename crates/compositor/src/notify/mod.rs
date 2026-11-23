@@ -1,4 +1,4 @@
-//! Notification server (`org.freedesktop.Notifications`): banners under the strip, cards in the panel.
+//! Notification server (`org.freedesktop.Notifications`): banners under the top bar, cards in the panel.
 
 mod image;
 mod model;

@@ -93,7 +93,7 @@ pub struct Settings {
 }
 
 /// What the power saver does to a knob while its own knob says so.
-pub(crate) const SAVER: [(&str, &str, Value); 3] = [("strip.monitor", "power.saver_monitor", Value::Bool(false)), ("appearance.motion", "power.saver_motion", Value::Choice("reduced")), ("haptics.enabled", "power.saver_haptics", Value::Bool(false))];
+pub(crate) const SAVER: [(&str, &str, Value); 3] = [("top_bar.monitor", "power.saver_monitor", Value::Bool(false)), ("appearance.motion", "power.saver_motion", Value::Choice("reduced")), ("haptics.enabled", "power.saver_haptics", Value::Bool(false))];
 
 /// Control center's tiles by their names in `[control_center]`, in their order where `order`
 /// does not put them.

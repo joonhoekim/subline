@@ -1,4 +1,4 @@
-//! App icons for the dock, the strip, home and the launch card: app_id → .desktop entry → icon
+//! App icons for the dock, the top bar, home and the launch card: app_id → .desktop entry → icon
 //! theme → pixels.
 
 use std::{

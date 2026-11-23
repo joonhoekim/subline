@@ -135,14 +135,14 @@ fn escape_cancels_a_drag() {
 }
 
 #[test]
-fn a_drop_on_the_strip_or_the_dock_is_cancelled() {
+fn a_drop_on_the_top_bar_or_the_dock_is_cancelled() {
     let (compositor, a, b) = two(None);
     compositor.pointer_by(380.0, 476.0);
-    pointer_drag(&compositor, &a, None, "strip");
+    pointer_drag(&compositor, &a, None, "top bar");
     compositor.pointer_by(0.0, -470.0);
-    wait_for("the drag left a over the strip", || (n(&a.log.leaves) >= 1).then_some(()));
+    wait_for("the drag left a over the top bar", || (n(&a.log.leaves) >= 1).then_some(()));
     press(&compositor, false);
-    wait_for("cancelled on the strip", || (n(&a.log.cancelled) == 1).then_some(()));
+    wait_for("cancelled on the top bar", || (n(&a.log.cancelled) == 1).then_some(()));
     assert_eq!(n(&a.log.drops), 0);
 
     compositor.action(Action::ToggleDock);

@@ -84,11 +84,11 @@ fn the_pad_goes_with_the_monitor_and_comes_as_the_settings_say() {
 }
 
 #[test]
-fn the_strip_stays_over_the_pad_and_its_control_center_turns_the_pad_off() {
+fn the_top_bar_stays_over_the_pad_and_its_control_center_turns_the_pad_off() {
     let c = with_monitor("version = 1\n");
     c.send(Request::InputPad(true));
     let p = pad(&c);
-    assert!(p.grids[0].1[1] >= 32, "the grids under the strip: {:?}", p.grids);
+    assert!(p.grids[0].1[1] >= 32, "the grids under the top bar: {:?}", p.grids);
     let pull: Vec<_> = (0..=12).map(|i| (i * 16_000, 0, if i == 0 { "down" } else { "motion" }, (0.95, 0.002 + i as f64 * 0.03))).chain([(208_000, 0, "up", (0.0, 0.0))]).collect();
     c.replay_events(&pull);
     c.wait_still();

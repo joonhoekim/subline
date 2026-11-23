@@ -1,8 +1,8 @@
 //! Layer-shell surfaces (another shell's bar, dock, launcher, wallpaper) as each display lays
 //! them out: drawn at their layer's place in the surface table, outside the camera; hit before
 //! the windows (top, overlay) or after them (bottom, background); their exclusive zones kept
-//! clear of windows. While the strip is shown a surface hanging from the top edge hangs from
-//! the strip instead.
+//! clear of windows. While the top bar is shown a surface hanging from the top edge hangs from
+//! the top bar instead.
 
 use std::time::Duration;
 
@@ -29,7 +29,7 @@ fn hangs_from_top(layer: &LayerSurface) -> bool {
 impl Subline {
     /// How far down the display's layer surfaces hanging from the top edge are moved.
     fn layer_drop(&self) -> i32 {
-        self.strip_reserve()
+        self.top_bar_reserve()
     }
 
     /// `output`'s layer surfaces on `layers`, front first, each with where it lies in the space.

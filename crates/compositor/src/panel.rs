@@ -1,4 +1,4 @@
-//! The panels that come out from under the strip, and the pages they show.
+//! The panels that come out from under the top bar, and the pages they show.
 
 mod calendar;
 mod clipboard;
@@ -33,7 +33,7 @@ use crate::{
     text::Paint,
 };
 
-/// Where a panel comes out: the notifications from the strip's centre, control center and the
+/// Where a panel comes out: the notifications from the top bar's centre, control center and the
 /// clipboard history from its right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelKind {
@@ -111,7 +111,7 @@ pub struct PanelFinger {
 /// Little enough of one kind left out that the other comes in.
 const HANDED_OVER: f64 = 0.05;
 
-/// `reveal` 0 is tucked under the strip, 1 fully out. A display's own, with what its pages show.
+/// `reveal` 0 is tucked under the top bar, 1 fully out. A display's own, with what its pages show.
 #[derive(Default)]
 pub struct Panel {
     pub kind: Option<PanelKind>,
@@ -429,7 +429,7 @@ impl Panel {
         }
     }
 
-    /// The notifications panel opened on its notifications, as from their count in the strip.
+    /// The notifications panel opened on its notifications, as from their count in the top bar.
     pub fn open_notifications(&mut self, now: Instant, omega: f64) {
         self.tab = PageId::Notifications;
         self.slide = Slide::at(0.0);
@@ -712,17 +712,17 @@ impl Subline {
 
     /// The monitor, the players and the calendars are watched while their tab is in sight
     /// anywhere, on a screen that is on and not locked; the calendars for the days in sight. The
-    /// monitor also while a strip shows its readings.
+    /// monitor also while a top bar shows its readings.
     pub fn pages_watch(&mut self, now: Instant) {
         let tabs = self.panel_tabs(PanelKind::Notifications);
         let shown = !self.power.display_off && !self.lock.locked;
         let seeing = |page| if shown { self.panels().filter(|p| p.sees_page(&tabs, page, now)).count() } else { 0 };
         let (monitor, media) = (seeing(PageId::Monitor), seeing(PageId::Media));
         self.providers_watch(Consumer::Monitor, monitor);
-        // A screen off shows no strip: its battery, network and Bluetooth wait for it to come on.
-        self.providers_watch(Consumer::Strip, (!self.power.display_off) as usize);
-        let strips = if shown && self.strip_reserve() > 0 && self.settings.flag("strip.monitor") { (0..self.displays.list.len()).filter(|&d| !self.strip_covered(d)).count() } else { 0 };
-        self.providers_watch(Consumer::StripMonitor, strips);
+        // A screen off shows no top bar: its battery, network and Bluetooth wait for it to come on.
+        self.providers_watch(Consumer::TopBar, (!self.power.display_off) as usize);
+        let bars = if shown && self.top_bar_reserve() > 0 && self.settings.flag("top_bar.monitor") { (0..self.displays.list.len()).filter(|&d| !self.top_bar_covered(d)).count() } else { 0 };
+        self.providers_watch(Consumer::TopBarMonitor, bars);
         self.providers_watch(Consumer::Media, media);
         let mut calendars: Vec<_> = if shown { self.panels().filter(|p| p.sees_page(&tabs, PageId::Calendar, now)).map(|p| p.calendar_days(now)).collect() } else { Vec::new() };
         // The own lock screen shows today, and the battery.
@@ -745,7 +745,7 @@ impl Subline {
         self.with_panel_here(|panel, cx, kit, paint| panel.reveal_at(kind, cx, kit, paint, y))
     }
 
-    /// The notifications panel opened on its notifications, as from their count in the strip.
+    /// The notifications panel opened on its notifications, as from their count in the top bar.
     pub fn panel_open_notifications(&mut self) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         self.desk_mut().shell.panel.open_notifications(now, omega);

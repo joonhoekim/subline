@@ -59,6 +59,7 @@
 
 - 보기: 했다. `View::Cell`, `Level::Cell`, IPC·둘러보기 `"cell"`, 주석과 시험의 "cell view", 문서의 "칸 화면", `ribbon.md` → `grid.md`(창 관리: 격자와 칸), README와 `naming.md`의 내력.
 - 워크스페이스 → 칸, column 동작: 했다. IPC `Request::Cell`·`cells`·`current_cell`·`CellState`·`TileState`, 바인딩 `cell:<n>`, 동작 이름(3), 둘러보기 `changed:cell`, 설정 키 `[grid]`, 세션 파일의 `cells`·`windows`, UI의 "칸". 설정 앱 페이지의 이름과 id는 세 페이지로 나눌 때 바꾼다.
+- 스트립 → 상단 바: 했다. `top_bar.rs`의 `TopBar`, 설정 `[top_bar]`·`shell.top_bar`, IPC `top_bar_*`·`TopBarGrid`·`EdgeOutcome::TopBar`(`"top-bar"`), 모양 파일 `[colors.top_bar]`, 둘러보기 단계 `top-bar`, 설정 앱 페이지 `top_bar`("상단 바").
 
 한 단계가 한 커밋이고, 각 커밋이 그 단계의 이름을 코드·시험·문서·용어 표(`architecture.md`의 "용어")에서 한 번에 바꾼다.
 

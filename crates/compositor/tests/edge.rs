@@ -143,10 +143,10 @@ fn a_tap_on_the_bottom_edge_is_the_apps() {
 }
 
 #[test]
-fn top_edge_strip_and_control_center() {
+fn top_edge_top_bar_and_control_center() {
     let compositor = portrait();
     compositor.replay("edge-top-strip.jsonl");
-    assert!(!compositor.state().control_center, "a short pull only peeks the strip");
+    assert!(!compositor.state().control_center, "a short pull only peeks the top bar");
     compositor.replay("edge-top-control-center.jsonl");
     assert!(compositor.state().control_center);
 }
@@ -167,7 +167,7 @@ fn control_center_closes_on_a_touch_outside() {
 }
 
 #[test]
-fn top_edge_zones_follow_the_strip() {
+fn top_edge_zones_follow_the_top_bar() {
     use common::{client::TestWindow, wait_for};
     use std::sync::atomic::Ordering;
     let compositor = portrait();
@@ -179,7 +179,7 @@ fn top_edge_zones_follow_the_strip() {
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
     let pull = |x: f64| -> Vec<(u64, f64, f64)> { (0..8).map(|i| (i * 16_000, x, 0.002 + 0.06 * i as f64)).collect() };
 
-    // Two 20 px icons 8 px apart, centered: test.a's is at x 452..472, in the strip's 32 px.
+    // Two 20 px icons 8 px apart, centered: test.a's is at x 452..472, in the top bar's 32 px.
     compositor.replay_finger(&[(0, 462.0 / 952.0, 16.0 / 1520.0)]);
     compositor.wait_still();
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "a tap on an icon goes to its column");
@@ -277,7 +277,7 @@ fn where_now(compositor: &Compositor) -> (View, bool) {
 }
 
 #[test]
-fn the_strips_circle_is_filled_while_home_is_shown() {
+fn the_top_bars_circle_is_filled_while_home_is_shown() {
     use common::{client::TestWindow, wait_for};
     use std::sync::atomic::Ordering;
     let compositor = Compositor::start("1520x952");
@@ -302,7 +302,7 @@ fn the_strips_circle_is_filled_while_home_is_shown() {
 }
 
 #[test]
-fn a_click_on_each_of_the_strips_left_does_its_own() {
+fn a_click_on_each_of_the_top_bars_left_does_its_own() {
     use common::{client::TestWindow, wait_for};
     use std::sync::atomic::Ordering;
     let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
@@ -517,48 +517,48 @@ fn grids_with_windows(compositor: &Compositor, n: usize) -> Vec<common::client::
     grids_with_windows_from(compositor, 1, n)
 }
 
-fn strip_grids(compositor: &Compositor) -> (Vec<(usize, bool, bool)>, usize) {
+fn top_bar_grids(compositor: &Compositor) -> (Vec<(usize, bool, bool)>, usize) {
     compositor.wait_still();
     let display = compositor.state().displays.into_iter().next().unwrap();
-    (display.strip_grids.iter().map(|g| (g.number, g.cells, g.current)).collect(), display.strip_more)
+    (display.top_bar_grids.iter().map(|g| (g.number, g.cells, g.current)).collect(), display.top_bar_more)
 }
 
 #[test]
-fn the_strip_shows_every_grid_of_its_display() {
+fn the_top_bar_shows_every_grid_of_its_display() {
     let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     let _windows = grids_with_windows(&compositor, 3);
-    assert_eq!(strip_grids(&compositor), (vec![(1, true, false), (2, true, false), (3, true, true)], 0), "each with its number and cells, by number");
+    assert_eq!(top_bar_grids(&compositor), (vec![(1, true, false), (2, true, false), (3, true, true)], 0), "each with its number and cells, by number");
 
-    let shown = compositor.state().displays[0].strip_grids.clone();
+    let shown = compositor.state().displays[0].top_bar_grids.clone();
     let shot = compositor.screenshot();
     assert_eq!(shot.pixel(((shown[2].x + 3) as usize, 16)), [210, 210, 210], "the current grid's number lit");
     assert_eq!(shot.pixel(((shown[0].x + 3) as usize, 16)), [78, 82, 94], "another's not");
-    let middle = |g: &subline_ipc::StripGrid| (g.x + g.width - 8) as f64;
+    let middle = |g: &subline_ipc::TopBarGrid| (g.x + g.width - 8) as f64;
     click_at(&compositor, middle(&shown[0]), 16.0);
     assert_eq!(compositor.state().grid_index, 0, "a click on another grid's cells goes there");
     assert_eq!(where_now(&compositor).0, View::Cell);
     click_at(&compositor, (shown[1].x + 10) as f64, 16.0);
     assert_eq!(compositor.state().grid_index, 1, "and on its number");
-    assert_eq!(strip_grids(&compositor).0, vec![(1, true, false), (2, true, true), (3, true, false)]);
+    assert_eq!(top_bar_grids(&compositor).0, vec![(1, true, false), (2, true, true), (3, true, false)]);
 
     compositor.action(Action::Overview);
     compositor.wait_still();
-    let shown = compositor.state().displays[0].strip_grids.clone();
+    let shown = compositor.state().displays[0].top_bar_grids.clone();
     click_at(&compositor, middle(&shown[2]), 16.0);
     assert_eq!((compositor.state().grid_index, where_now(&compositor)), (2, (View::Overview, false)), "from the overview it stays in the overview");
 
-    compositor.configure(&format!("{}[strip]\ngrid_map = \"current\"\n", common::TWO_STAGES));
-    assert_eq!(strip_grids(&compositor), (vec![(3, true, true)], 0), "current: the one shown only");
+    compositor.configure(&format!("{}[top_bar]\ngrid_map = \"current\"\n", common::TWO_STAGES));
+    assert_eq!(top_bar_grids(&compositor), (vec![(3, true, true)], 0), "current: the one shown only");
 }
 
 #[test]
-fn short_of_room_the_strip_shows_numbers_then_how_many_more() {
+fn short_of_room_the_top_bar_shows_numbers_then_how_many_more() {
     let compositor = Compositor::new("600x1000").config(common::TWO_STAGES).start();
     let _windows = grids_with_windows(&compositor, 2);
-    assert_eq!(strip_grids(&compositor), (vec![(1, true, false), (2, true, true)], 0), "two fit with their cells in a third of 600 px");
+    assert_eq!(top_bar_grids(&compositor), (vec![(1, true, false), (2, true, true)], 0), "two fit with their cells in a third of 600 px");
     let _more = grids_with_windows_from(&compositor, 3, 5);
     compositor.send(subline_ipc::Request::Grid(3));
-    assert_eq!(strip_grids(&compositor), (vec![(1, false, false), (2, false, false), (3, true, true)], 2), "the rest as numbers, as many as fit, then +2");
+    assert_eq!(top_bar_grids(&compositor), (vec![(1, false, false), (2, false, false), (3, true, true)], 2), "the rest as numbers, as many as fit, then +2");
 }
 
 /// Grids `from` to `to` on the display with the keyboard, a window in each, grid `to` shown.

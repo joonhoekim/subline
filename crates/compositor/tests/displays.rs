@@ -71,7 +71,7 @@ fn a_monitor_lies_right_of_the_panel_and_draws_its_own() {
     let monitor = compositor.screenshot_of(Some("headless-2"));
     assert_eq!((main.width, main.height), (1520, 952));
     assert_eq!((monitor.width, monitor.height), (1280, 720));
-    assert_eq!(monitor.pixel((640, 10)), main.pixel((760, 10)), "the monitor has a strip of its own");
+    assert_eq!(monitor.pixel((640, 10)), main.pixel((760, 10)), "the monitor has a top bar of its own");
 }
 
 #[test]
@@ -519,7 +519,7 @@ fn in_the_overview_a_grid_is_given_to_another_display() {
 }
 
 #[test]
-fn a_click_on_a_monitors_strip_opens_the_panel_there() {
+fn a_click_on_a_monitors_top_bar_opens_the_panel_there() {
     let compositor = Compositor::start("1520x952,1280x720");
     compositor.pointer_by(1520.0 + 1250.0, 10.0);
     compositor.click();

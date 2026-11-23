@@ -25,7 +25,7 @@ ground = "#f4f1ea"
 icon = "#1d1c1a"
 scrim = "#f4f1ea"
 
-[colors.strip]
+[colors.top_bar]
 bg = "#e9e5dc"
 shown = "#d6d2c8"
 focus_bar = "#1d1c1a"

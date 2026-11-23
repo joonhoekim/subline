@@ -17,13 +17,13 @@ NixOS 패키지와 모듈([다른 기기에 설치](../install.md)), 배포판�
 ## DMS를 띄워 본 것 (2026-10-22)
 
 사람이 "다른 그래픽 셸들로 꾸며볼 수 있을지" 궁금해서 mn56의 살아 있는 subline 세션(6da83ed)에
-DMS 1.6.1(quickshell 0.3.1)을 `dms run`으로 띄우고, `shell.strip = false`(핫리로드)로 스트립을 잠깐 껐다.
+DMS 1.6.1(quickshell 0.3.1)을 `dms run`으로 띄우고, `shell.top_bar = false`(핫리로드)로 상단 바를 잠깐 껐다.
 사람의 감상: "dock의 위치 계산이 타일링에 안들어간 것 정도만 빼면 (이건 auto hide를 켜면 되고) 그냥 지금 바로 실사용해도 문제가 없어보여",
 "subline의 graphic shell의 경쟁력이 생각보다 매우 높다.. DMS도 더 꾸밀 수 있는 물건이지만, subline의 디자인이 더 좋은데".
 
 | 무엇 | 본 것 |
 | --- | --- |
-| 바 | 스트립을 켠 채면 스트립 밑에 매달리고, 끄면 맨 위로 올라가며 창이 그만큼 비켜 선다 |
+| 바 | 상단 바를 켠 채면 상단 바 밑에 매달리고, 끄면 맨 위로 올라가며 창이 그만큼 비켜 선다 |
 | 독 | 늘 떠 있고 창 자리에서 빠지지 않는다. DMS 독이 배타 영역을 청하지 않는 것으로 보이나 확인하지 않았다. DMS의 자동 숨기기로 피한다 |
 | 컴포지터 알아보기 | `Unrecognized Wayland socket owner: subline-6da83ed` → `No compositor detected`. Hyprland·i3/sway IPC가 없어 워크스페이스 위젯이 숨는다 |
 | 블러 | DMS의 블러는 screencopy가 아니라 `ext-background-effect-v1`을 찾는다. 없어서 꺼진다 |

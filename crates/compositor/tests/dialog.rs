@@ -82,7 +82,7 @@ fn a_dialog_fades_in_over_its_parent_and_fades_away() {
 #[test]
 fn a_dialog_stays_in_the_displays_middle_whatever_its_parents_tile() {
     let compositor = Compositor::new("1520x952").config(SLOW).start();
-    // The room left of a 600 px bar: x 0..920, y 32..952 below the strip.
+    // The room left of a 600 px bar: x 0..920, y 32..952 below the top bar.
     let spec = LayerSpec { layer: Layer::Bottom, anchor: Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM, size: (600, 0), exclusive: 600, keyboard: KeyboardInteractivity::None, color: 0xff20a040, popup: false };
     let _bar = TestLayer::open(&compositor.wayland, spec);
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xffff0000);

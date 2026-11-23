@@ -147,7 +147,7 @@ impl Subline {
         self.handle_outputs(t_us, vec![Output::Forward(event)]);
     }
 
-    /// A press goes to the display under the pointer first; on its strip it does what a tap at
+    /// A press goes to the display under the pointer first; on its top bar it does what a tap at
     /// the top edge there does.
     pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
         let pointer = self.seat.get_pointer().unwrap();
@@ -163,7 +163,7 @@ impl Subline {
         }
         // A drag holds the pointer: its buttons are the drag's, never the shell's.
         let free = self.modal().is_none() && self.dnd.is_none();
-        if pressed && button == BTN_LEFT && !self.shell_pointer && free && self.strip_click(at) {
+        if pressed && button == BTN_LEFT && !self.shell_pointer && free && self.top_bar_click(at) {
             return;
         }
         if pressed && free && !self.shell_pointer && self.pip_tab_click(at) {

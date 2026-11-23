@@ -91,7 +91,7 @@ pub(super) fn tile_icon(tile: Tile, on: Option<bool>) -> &'static str {
 }
 
 /// The Wi-Fi tile's icon while the radio is on: the signal of the network it is on, as the
-/// strip's, or none while it is on no network.
+/// top bar's, or none while it is on no network.
 pub(super) fn wifi_icon(network: &crate::providers::Network) -> &'static str {
     if network.connection.is_none() {
         return "network-wireless-signal-none-symbolic";

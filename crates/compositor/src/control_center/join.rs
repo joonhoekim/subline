@@ -123,7 +123,7 @@ impl Card {
     }
 }
 
-/// The card on `view` between `top` and `bottom` (the strip and the keyboard): in the middle of
+/// The card on `view` between `top` and `bottom` (the top bar and the keyboard): in the middle of
 /// that room, or, too tall for it, where the field typed into is in it. `buttons` are as wide as
 /// their words want.
 fn card(view: Rectangle<i32, Logical>, top: i32, bottom: i32, form: Form, buttons: (i32, i32), ts: f64) -> Card {
@@ -574,7 +574,7 @@ mod tests {
     }
 
     #[test]
-    fn the_card_stands_between_the_strip_and_the_keyboard() {
+    fn the_card_stands_between_the_top_bar_and_the_keyboard() {
         let form = Form { hidden: false, asks: true, focus: Part::Password };
         let card = card(view(952, 1520), 32, 1000, form, (70, 70), 1.0);
         assert!(card.rect.loc.y >= 32 + MARGIN && card.rect.loc.y + card.rect.size.h <= 1000 - MARGIN, "{:?}", card.rect);

@@ -237,19 +237,19 @@ fn saving(c: &Compositor, on: bool) {
 }
 
 #[test]
-fn the_power_saver_tile_quiets_the_strip_monitor_and_brings_it_back() {
-    let c = Compositor::new("1280x800").config("version = 1\n[strip]\nmonitor = true\n").start();
-    wait_for("the strip's readings", || (!c.state().strip_monitor.is_empty()).then_some(()));
+fn the_power_saver_tile_quiets_the_top_bar_monitor_and_brings_it_back() {
+    let c = Compositor::new("1280x800").config("version = 1\n[top_bar]\nmonitor = true\n").start();
+    wait_for("the top bar's readings", || (!c.state().top_bar_monitor.is_empty()).then_some(()));
     c.action(subline_ipc::Action::ControlCenter);
     c.wait_still();
     c.cc_tap("tile:power_saver");
     saving(&c, true);
     let tile = c.cc().tiles.into_iter().find(|t| t.name == "power_saver").unwrap();
     assert_eq!(tile.on, Some(true), "with no power-profiles-daemon the shell keeps it");
-    wait_for("the readings gone", || c.state().strip_monitor.is_empty().then_some(()));
+    wait_for("the readings gone", || c.state().top_bar_monitor.is_empty().then_some(()));
     c.cc_tap("tile:power_saver");
     saving(&c, false);
-    wait_for("the readings back", || (!c.state().strip_monitor.is_empty()).then_some(()));
+    wait_for("the readings back", || (!c.state().top_bar_monitor.is_empty()).then_some(()));
 }
 
 #[test]
@@ -348,7 +348,7 @@ fn the_lock_held_off_lets_nothing_lock_by_itself_and_stays_through_a_lock() {
     advance(&c, 400.0);
     let s = c.state();
     assert!(s.screen_off && !s.locked, "off by idle, and past lock.after_off unlocked");
-    assert!(s.status.iter().any(|g| g == "lock-held"), "the strip shows it: {:?}", s.status);
+    assert!(s.status.iter().any(|g| g == "lock-held"), "the top bar shows it: {:?}", s.status);
     c.pointer_by(4.0, 4.0);
     c.action(Action::Lock);
     let s = wait_for("locked by name", || Some(c.state()).filter(|s| s.locked));

@@ -156,7 +156,7 @@ fn battery_level(b: &Battery) -> Level {
     if b.charge == Charge::Charging {
         return Level::Fine;
     }
-    // The battery warning's first step, and the strip's red.
+    // The battery warning's first step, and the top bar's red.
     Level::of(-b.percent, (-25.0, -(crate::status::LOW as f64)))
 }
 

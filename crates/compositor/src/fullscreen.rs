@@ -1,5 +1,5 @@
 //! Fullscreen: a window covers its whole display wherever its cell shows in the cell view, over the
-//! strip, the resting dock's handle and top layer surfaces, under what is pulled over it. The
+//! top bar, the resting dock's handle and top layer surfaces, under what is pulled over it. The
 //! layout is not told; the window's tile stays where it was, and it goes back there.
 
 use smithay::{
@@ -130,21 +130,21 @@ impl Subline {
             .collect()
     }
 
-    /// A fullscreen window is over `pos`: above top layer surfaces, the strip and the lines
+    /// A fullscreen window is over `pos`: above top layer surfaces, the top bar and the lines
     /// between tiles.
     pub fn fullscreen_over(&self, pos: Point<f64, Logical>) -> bool {
         let Some(i) = self.output_at(pos).and_then(|o| self.displays.index(&o)) else { return false };
         self.fullscreen_in_front(i).iter().any(|w| self.fullscreen.contains(w) && self.space.element_geometry(w).is_some_and(|g| g.to_f64().contains(pos)))
     }
 
-    /// The strip of display `i` gives way to a fullscreen window over it, until a panel is
+    /// The top bar of display `i` gives way to a fullscreen window over it, until a panel is
     /// pulled out from under it.
-    pub fn strip_covered(&self, i: usize) -> bool {
+    pub fn top_bar_covered(&self, i: usize) -> bool {
         let Some(display) = self.displays.list.get(i) else { return false };
         let Some(view) = self.space.output_geometry(&display.output) else { return false };
-        let strip = Rectangle::<i32, Logical>::new(view.loc, (view.size.w, self.strip_reserve().max(1)).into());
+        let top_bar = Rectangle::<i32, Logical>::new(view.loc, (view.size.w, self.top_bar_reserve().max(1)).into());
         display.desk.shell.panel.kind.is_none()
-            && self.fullscreen_in_front(i).iter().any(|w| self.fullscreen.contains(w) && self.space.element_geometry(w).is_some_and(|g| g.contains_rect(strip)))
+            && self.fullscreen_in_front(i).iter().any(|w| self.fullscreen.contains(w) && self.space.element_geometry(w).is_some_and(|g| g.contains_rect(top_bar)))
     }
 
     /// The fullscreen windows in front, as the cell view draws its windows: faded with a grid

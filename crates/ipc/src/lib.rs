@@ -1082,7 +1082,7 @@ pub struct ShellState {
     #[serde(default)]
     pub calendar_events: usize,
     /// Where windows go on the focused display, x, y, width, height from its corner: the
-    /// display less the strip and layer surfaces' exclusive zones.
+    /// display less the top bar and layer surfaces' exclusive zones.
     #[serde(default)]
     pub work_area: [i32; 4],
     /// The session is locked, by the shell's own lock screen or a lock client.
@@ -1110,7 +1110,7 @@ pub struct ShellState {
     /// Times the settings file was read with something changed.
     #[serde(default)]
     pub settings_reads: u64,
-    /// What the strip's status glyphs show, left to right: "bluetooth" or "bluetooth-connected",
+    /// What the top bar's status glyphs show, left to right: "bluetooth" or "bluetooth-connected",
     /// "wifi-0".."wifi-4", "wifi-connecting" or "wifi-disconnected", "battery-<percent>" with
     /// "-low", "-charging" or "-plugged".
     #[serde(default)]
@@ -1118,10 +1118,10 @@ pub struct ShellState {
     /// The input pad while it is up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_pad: Option<InputPad>,
-    /// The strip's resource readings, as written ("CPU 23%/48°C", "RAM 61%"), before any is left
+    /// The top bar's resource readings, as written ("CPU 23%/48°C", "RAM 61%"), before any is left
     /// out for room.
     #[serde(default)]
-    pub strip_monitor: Vec<String>,
+    pub top_bar_monitor: Vec<String>,
     /// The power saver is on.
     #[serde(default)]
     pub saving: bool,
@@ -1269,7 +1269,7 @@ pub struct TrayState {
     /// The menu in front, while the tab shows one at rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub menu: Vec<TrayRow>,
-    /// An item asks for attention: the strip shows a dot.
+    /// An item asks for attention: the top bar shows a dot.
     #[serde(default)]
     pub attention: bool,
 }
@@ -1461,19 +1461,19 @@ pub struct DisplayGrid {
     /// Its overview is zoomed out to the whole grid.
     #[serde(default)]
     pub whole: bool,
-    /// The grids its strip drew on the left, left to right.
+    /// The grids its top bar drew on the left, left to right.
     #[serde(default)]
-    pub strip_grids: Vec<StripGrid>,
-    /// The grids of its own the strip had no room for ("+k").
+    pub top_bar_grids: Vec<TopBarGrid>,
+    /// The grids of its own the top bar had no room for ("+k").
     #[serde(default)]
-    pub strip_more: usize,
-    /// Where its strip last drew the resource readings, from the display's left, logical px: x
+    pub top_bar_more: usize,
+    /// Where its top bar last drew the resource readings, from the display's left, logical px: x
     /// and width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub strip_monitor: Option<(i32, i32)>,
-    /// Where its strip last drew the clipboard's button, the same way.
+    pub top_bar_monitor: Option<(i32, i32)>,
+    /// Where its top bar last drew the clipboard's button, the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub strip_clipboard: Option<(i32, i32)>,
+    pub top_bar_clipboard: Option<(i32, i32)>,
     /// The map of its grid shown for a moment after a move, while it shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_map: Option<MoveMap>,
@@ -1562,9 +1562,9 @@ pub struct InputPad {
     pub grids: Vec<(usize, [i32; 4])>,
 }
 
-/// A grid drawn on the left of a display's strip.
+/// A grid drawn on the left of a display's top bar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StripGrid {
+pub struct TopBarGrid {
     /// Counted from 1; 0 for the one shown while it has no number drawn.
     pub number: usize,
     /// From the display's left edge, logical px: its number and cells.
@@ -1662,7 +1662,7 @@ pub enum EdgeOutcome {
     Home,
     Overview,
     Whole,
-    Strip,
+    TopBar,
     ControlCenter,
     Keyboard,
 }

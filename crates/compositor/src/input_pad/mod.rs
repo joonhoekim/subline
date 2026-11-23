@@ -49,7 +49,7 @@ pub struct InputPad {
     pub keys: bool,
     trackpad: Trackpad,
     fingers: Vec<(u32, Part)>,
-    /// Fingers on the pad's display that its strip or a panel has.
+    /// Fingers on the pad's display that its top bar or a panel has.
     shell: Vec<u32>,
     solids: Vec<SolidColorBuffer>,
 }
@@ -161,7 +161,7 @@ impl Subline {
     }
 
     /// Whether a finger is the pad's: one landing on its display, and every one it has. The
-    /// strip's middle and right keep their pulls (2026-10-18 owner: "상단바는 기존의 엣지 제스처를
+    /// top bar's middle and right keep their pulls (2026-10-18 owner: "상단바는 기존의 엣지 제스처를
     /// 지원하는 상단바를 그대로 유지해줘"), and a panel out on the pad takes the fingers as anywhere.
     pub fn input_pad_takes(&mut self, event: TouchEvent) -> bool {
         let Some(pad) = self.input_pad_display() else { return false };
@@ -175,8 +175,8 @@ impl Subline {
                 }
                 let TouchEvent::Down { x, y, .. } = self.turned_touch(pad, event) else { return true };
                 let Some(here) = self.here(pad) else { return true };
-                let band = (self.strip_reserve() as f64).max(here.mm(self.recognizer.config.edge_mm)) / here.viewport.size.h as f64;
-                if self.strip_reserve() == 0 || y > band {
+                let band = (self.top_bar_reserve() as f64).max(here.mm(self.recognizer.config.edge_mm)) / here.viewport.size.h as f64;
+                if self.top_bar_reserve() == 0 || y > band {
                     return true;
                 }
                 let zone = self.with_display_at(pad, |s| s.top_zone_at(x));
@@ -193,7 +193,7 @@ impl Subline {
         self.touch_device.as_ref().and_then(|d| self.touch_display_of(d)).or_else(|| self.touch_displays().first().copied())
     }
 
-    /// The pad's display when a finger on it is its strip's or a panel's, not the pad's.
+    /// The pad's display when a finger on it is its top bar's or a panel's, not the pad's.
     pub fn input_pad_shell(&mut self, event: TouchEvent) -> Option<usize> {
         let (pad, touched) = (self.input_pad_display(), self.touched_display());
         let shell = &mut self.input_pad.shell;
@@ -352,7 +352,7 @@ impl Subline {
 
     fn input_pad_layout(&self, here: &Here) -> PadLayout {
         let view = here.viewport;
-        let row_y = view.loc.y + self.strip_reserve();
+        let row_y = view.loc.y + self.top_bar_reserve();
         let toggle = Rectangle::new((view.loc.x + view.size.w - MARGIN - TOGGLE_W, row_y + (ROW_H - TOGGLE_H) / 2).into(), (TOGGLE_W, TOGGLE_H).into());
         let keys = self.input_pad.keys.then(|| self.osk_form_in(view).1);
         let bottom = keys.map_or(view.loc.y + view.size.h, |k| k.loc.y);
@@ -363,7 +363,7 @@ impl Subline {
         for grid in self.grids.numbers() {
             let layout = self.grids.get(grid);
             let badge = Rectangle::new((x, row_y + (ROW_H - BOX) / 2).into(), (BOX, BOX).into());
-            let cells: Vec<_> = crate::strip::cells_at(x + BOX + BADGE_GAP, row_y + (ROW_H - crate::strip::STRIP_H) / 2, layout.grid())
+            let cells: Vec<_> = crate::top_bar::cells_at(x + BOX + BADGE_GAP, row_y + (ROW_H - crate::top_bar::TOP_BAR_H) / 2, layout.grid())
                 .into_iter()
                 .zip(layout.cells().iter().map(|ws| !ws.windows().is_empty()))
                 .collect();
@@ -408,14 +408,14 @@ impl Subline {
         let mut elements = Vec::new();
         for g in &layout.grids {
             let (fg, bg) = match g.shown {
-                Shown::Here => (role(Role::StripBoxTextCurrent), role(Role::StripBoxCurrent)),
+                Shown::Here => (role(Role::TopBarBoxTextCurrent), role(Role::TopBarBoxCurrent)),
                 Shown::Elsewhere => (pal().white, pal().raised),
                 Shown::Hidden => (pal().dim_cool, pal().card_bg),
             };
             elements.extend(crate::draw::centered(paint, renderer, &(g.grid + 1).to_string(), FONT_LABEL, fg, g.badge, scale, 1.0));
             elements.extend(paint.rounded(g.badge.size, 6, bg, scale).shell(renderer, g.badge.loc, scale, 1.0));
             for (rect, used) in &g.cells {
-                let color = if *used { role(Role::StripCellUsed) } else { role(Role::StripBoxIdle) };
+                let color = if *used { role(Role::TopBarCellUsed) } else { role(Role::TopBarBoxIdle) };
                 elements.extend(paint.rounded(rect.size, 2, color, scale).shell(renderer, rect.loc, scale, 1.0));
             }
         }
@@ -427,7 +427,7 @@ impl Subline {
         }
         let solids = &mut self.input_pad.solids;
         solids.resize_with(1, || SolidColorBuffer::new((1, 1), [0.0; 4]));
-        solids[0].update(here.viewport.size, crate::look::role_f32(Role::StripBg));
+        solids[0].update(here.viewport.size, crate::look::role_f32(Role::TopBarBg));
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&solids[0], here.viewport.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
         elements
     }

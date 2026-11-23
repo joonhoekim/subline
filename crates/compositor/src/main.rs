@@ -77,7 +77,7 @@ mod sharp;
 mod user_shader;
 mod settings;
 mod shell;
-mod strip;
+mod top_bar;
 mod surfaces;
 mod switcher;
 mod chooser;

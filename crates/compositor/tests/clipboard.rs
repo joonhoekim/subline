@@ -453,10 +453,10 @@ ignore!(
 );
 
 #[test]
-fn a_click_on_the_strips_button_opens_the_history() {
+fn a_click_on_the_top_bars_button_opens_the_history() {
     let c = Compositor::new("1280x800").config("version = 1\n").start();
     c.wait_still();
-    let (x, w) = wait_for("the clipboard's button drawn", || c.state().displays[0].strip_clipboard);
+    let (x, w) = wait_for("the clipboard's button drawn", || c.state().displays[0].top_bar_clipboard);
     assert!(x > 640 && x + w < 1280, "on the right: {x} {w}");
     assert_eq!(c.state().status.first().map(String::as_str), Some("clipboard"));
     let [px, py] = c.outputs().pointer;
@@ -467,7 +467,7 @@ fn a_click_on_the_strips_button_opens_the_history() {
     wait_for("the history closed", || (!panel(&c).open && !c.state().animating).then_some(()));
 
     c.configure("version = 1\n\n[clipboard]\nhistory = 0\n");
-    wait_for("no button drawn", || c.state().displays[0].strip_clipboard.is_none().then_some(()));
+    wait_for("no button drawn", || c.state().displays[0].top_bar_clipboard.is_none().then_some(()));
     assert!(!c.state().status.iter().any(|s| s == "clipboard"));
 }
 

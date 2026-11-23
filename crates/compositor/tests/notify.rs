@@ -175,14 +175,14 @@ fn the_wheel_scrolls_the_panel() {
 }
 
 #[test]
-fn the_strip_counts_them_and_a_tap_on_the_count_opens_the_panel() {
+fn the_top_bar_counts_them_and_a_tap_on_the_count_opens_the_panel() {
     let bus = Bus::start();
     let compositor = start(&bus);
     for i in 0..3 {
         bus.notify(0, &format!("Note {i}"), "body", "[]");
     }
     wait_for("listed", || (compositor.state().notification_list.len() == 3).then_some(()));
-    // With no windows the count is alone in the strip's center, 20 px wide.
+    // With no windows the count is alone in the top bar's center, 20 px wide.
     compositor.replay_finger(&[(0, 0.5, 16.0 / 1520.0)]);
     compositor.wait_still();
     assert!(compositor.state().notifications);

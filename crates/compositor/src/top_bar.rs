@@ -25,7 +25,7 @@ use crate::{
 };
 use crate::look::{Role, role, role_f32};
 
-pub const STRIP_H: i32 = 32;
+pub const TOP_BAR_H: i32 = 32;
 const PAD: i32 = 16;
 // Premultiplied alpha.
 const ICON: i32 = 20;
@@ -34,9 +34,9 @@ const HOME_D: i32 = 16;
 const HOME_RING: i32 = 2;
 /// Past the last of the left's targets, what still counts as a click on it.
 const CLICK_PAD: f64 = 5.0;
-/// A grid's number's box in the strip.
+/// A grid's number's box in the top bar.
 const BOX: i32 = 20;
-/// A grid cell's square in the strip at most, and between squares.
+/// A grid cell's square in the top bar at most, and between squares.
 const CELL_MAX: i32 = 7;
 const CELL_GAP: i32 = 2;
 /// The tray's dot, while an item asks for attention; a finger takes it this much wider.
@@ -48,14 +48,14 @@ const GRID_GAP: i32 = 10;
 /// "+k" for the display's grids left out.
 const MORE_W: i32 = 24;
 
-pub struct StripLayout {
+pub struct TopBarLayout {
     /// Home's circle, filled while home is shown.
     pub home: Rectangle<i32, Logical>,
     /// The grid's cells drawn small in their places, and whether each is the current one.
     pub boxes: Vec<(Rectangle<i32, Logical>, bool)>,
     /// Whether each cell has windows.
     pub cells: Vec<bool>,
-    pub icons: Vec<StripIcon>,
+    pub icons: Vec<TopBarIcon>,
     /// Columns cut off at either end.
     pub more: (bool, bool),
     /// Keeps its place while the panel comes out over it, so nothing moves under the finger.
@@ -64,7 +64,7 @@ pub struct StripLayout {
     pub tray: Option<Rectangle<i32, Logical>>,
     /// Which grid the display shows, beside its cells, while there is more than one.
     pub grid: Option<(Rectangle<i32, Logical>, usize)>,
-    /// The display's other grids beside it, by number, with `strip.grid_map` all.
+    /// The display's other grids beside it, by number, with `top_bar.grid_map` all.
     pub others: Vec<OtherGrid>,
     /// The display's grids no room was left for.
     pub grids_more: Option<(Rectangle<i32, Logical>, usize)>,
@@ -78,7 +78,7 @@ pub struct StripLayout {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StripTarget {
+pub enum TopBarTarget {
     Home,
     Grid,
     Cells,
@@ -86,7 +86,7 @@ pub enum StripTarget {
     Other(usize),
 }
 
-/// Another grid of the display's in the strip: its number, and its cells unless short of room.
+/// Another grid of the display's in the top bar: its number, and its cells unless short of room.
 pub struct OtherGrid {
     pub grid: usize,
     pub badge: Rectangle<i32, Logical>,
@@ -94,7 +94,7 @@ pub struct OtherGrid {
     pub cells: Vec<(Rectangle<i32, Logical>, bool)>,
 }
 
-/// A grid as the strip may show it.
+/// A grid as the top bar may show it.
 #[derive(Debug, Clone)]
 pub struct GridFacts {
     pub grid: usize,
@@ -106,9 +106,9 @@ pub struct GridFacts {
     pub used: Vec<bool>,
 }
 
-/// A grid's squares' side in the strip.
+/// A grid's squares' side in the top bar.
 fn cell_side(rows: i32, columns: i32) -> i32 {
-    let room = STRIP_H - 8;
+    let room = TOP_BAR_H - 8;
     ((room - (rows - 1) * CELL_GAP) / rows).min((room - (columns - 1) * CELL_GAP) / columns).clamp(2, CELL_MAX)
 }
 
@@ -117,11 +117,11 @@ fn map_width((rows, columns): (usize, usize)) -> i32 {
     columns * cell_side(rows as i32, columns) + (columns - 1) * CELL_GAP
 }
 
-/// The squares of a grid's cells from `x`, centred in the strip from `top`.
+/// The squares of a grid's cells from `x`, centred in the top bar from `top`.
 pub(crate) fn cells_at(x: i32, top: i32, (rows, columns): (usize, usize)) -> Vec<Rectangle<i32, Logical>> {
     let (rows, columns) = (rows as i32, columns as i32);
     let side = cell_side(rows, columns);
-    let y = top + (STRIP_H - rows * side - (rows - 1) * CELL_GAP) / 2;
+    let y = top + (TOP_BAR_H - rows * side - (rows - 1) * CELL_GAP) / 2;
     (0..rows * columns).map(|i| Rectangle::new((x + (i % columns) * (side + CELL_GAP), y + (i / columns) * (side + CELL_GAP)).into(), (side, side).into())).collect()
 }
 
@@ -146,7 +146,7 @@ fn fit_others(others: &[&GridFacts], current: i32, room: i32) -> (usize, bool) {
     (kept, false)
 }
 
-pub struct StripIcon {
+pub struct TopBarIcon {
     pub rect: Rectangle<i32, Logical>,
     pub tile: Tile,
     /// The app of a tile still without its window.
@@ -157,7 +157,7 @@ pub struct StripIcon {
 }
 
 #[derive(Default)]
-pub struct Strip {
+pub struct TopBar {
     solids: Vec<SolidColorBuffer>,
     /// Where the monitor's readings were last drawn, from the display's left: x and width.
     pub monitor: Option<(i32, i32)>,
@@ -165,7 +165,7 @@ pub struct Strip {
     pub clipboard: Option<(i32, i32)>,
 }
 
-/// The strip's left: home's circle, then the display's grids.
+/// The top bar's left: home's circle, then the display's grids.
 struct Left {
     home: Rectangle<i32, Logical>,
     boxes: Vec<(Rectangle<i32, Logical>, bool)>,
@@ -177,14 +177,14 @@ struct Left {
     end: i32,
 }
 
-fn left(here: &Here, layout: &Layout, settings: &subline_config::Settings, facts: &StripFacts) -> Left {
+fn left(here: &Here, layout: &Layout, settings: &subline_config::Settings, facts: &TopBarFacts) -> Left {
     let view = here.viewport;
-    let y = view.loc.y + (STRIP_H - ICON) / 2;
+    let y = view.loc.y + (TOP_BAR_H - ICON) / 2;
     let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
     let active = layout.active_cell();
     let after_home = home.loc.x + home.size.w + 10;
-    let boxes_y = view.loc.y + (STRIP_H - BOX) / 2;
-    let others: Vec<&GridFacts> = match settings.choice("strip.grid_map") {
+    let boxes_y = view.loc.y + (TOP_BAR_H - BOX) / 2;
+    let others: Vec<&GridFacts> = match settings.choice("top_bar.grid_map") {
         "all" => facts.maps.iter().filter(|m| m.grid != here.grid && m.display == Some(here.display)).collect(),
         _ => Vec::new(),
     };
@@ -231,28 +231,28 @@ fn left(here: &Here, layout: &Layout, settings: &subline_config::Settings, facts
 }
 
 /// The grids a layout shows, as the IPC state tells them, from the display's left edge `left`.
-fn shown(layout: &Left, left: i32) -> (Vec<subline_ipc::StripGrid>, usize) {
-    let mut grids: Vec<subline_ipc::StripGrid> = layout
+fn shown(layout: &Left, left: i32) -> (Vec<subline_ipc::TopBarGrid>, usize) {
+    let mut grids: Vec<subline_ipc::TopBarGrid> = layout
         .others
         .iter()
         .map(|o| {
             let last = o.cells.last().map_or(o.badge, |(r, _)| *r);
-            subline_ipc::StripGrid { number: o.grid + 1, x: o.badge.loc.x - left, width: last.loc.x + last.size.w - o.badge.loc.x, cells: !o.cells.is_empty(), current: false }
+            subline_ipc::TopBarGrid { number: o.grid + 1, x: o.badge.loc.x - left, width: last.loc.x + last.size.w - o.badge.loc.x, cells: !o.cells.is_empty(), current: false }
         })
         .collect();
     let first = layout.grid.map(|(r, _)| r).or(layout.boxes.first().map(|(r, _)| *r));
     let last = layout.boxes.last().map(|(r, _)| *r).or(first);
     if let (Some(first), Some(last)) = (first, last) {
         let number = layout.grid.map_or(0, |(_, n)| n);
-        grids.push(subline_ipc::StripGrid { number, x: first.loc.x - left, width: last.loc.x + last.size.w - first.loc.x, cells: !layout.cells.is_empty(), current: true });
+        grids.push(subline_ipc::TopBarGrid { number, x: first.loc.x - left, width: last.loc.x + last.size.w - first.loc.x, cells: !layout.cells.is_empty(), current: true });
     }
     grids.sort_by_key(|g| g.x);
     (grids, layout.grids_more.map_or(0, |(_, k)| k))
 }
 
-/// What the strip shows besides the display's own layout.
+/// What the top bar shows besides the display's own layout.
 #[derive(Debug, Clone)]
-pub struct StripFacts {
+pub struct TopBarFacts {
     pub status: Status,
     /// Notifications kept.
     pub notes: usize,
@@ -268,24 +268,24 @@ pub struct StripFacts {
     pub coming: Vec<(u64, String)>,
 }
 
-impl Strip {
+impl TopBar {
     /// `status_w`: how wide the right side is, its readings first, and where in it the clipboard's
     /// button is.
-    pub fn layout(cx: &Cx, facts: &StripFacts, (status_w, monitor_w, clip): (i32, i32, Option<(i32, i32)>)) -> StripLayout {
+    pub fn layout(cx: &Cx, facts: &TopBarFacts, (status_w, monitor_w, clip): (i32, i32, Option<(i32, i32)>)) -> TopBarLayout {
         let view = cx.viewport;
         let layout = cx.layout;
-        let y = view.loc.y + (STRIP_H - ICON) / 2;
-        let boxes_y = view.loc.y + (STRIP_H - BOX) / 2;
-        let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
-        let monitor = (monitor_w > 0).then(|| Rectangle::new(status.loc, (monitor_w, STRIP_H).into()));
-        let clipboard = clip.map(|(x, w)| Rectangle::new((status.loc.x + x, status.loc.y).into(), (w, STRIP_H).into()));
+        let y = view.loc.y + (TOP_BAR_H - ICON) / 2;
+        let boxes_y = view.loc.y + (TOP_BAR_H - BOX) / 2;
+        let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, TOP_BAR_H).into());
+        let monitor = (monitor_w > 0).then(|| Rectangle::new(status.loc, (monitor_w, TOP_BAR_H).into()));
+        let clipboard = clip.map(|(x, w)| Rectangle::new((status.loc.x + x, status.loc.y).into(), (w, TOP_BAR_H).into()));
         let Left { home, boxes, cells, grid: badge, others, grids_more, end: left_end } = left(cx, layout, cx.settings, facts);
 
         let notes = facts.notes;
         let count_w = if notes > 0 { BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
         let ws = &layout.cells()[layout.active_cell()];
-        let windows: &[Tile] = if cx.settings.flag("strip.window_icons") { ws.windows() } else { &[] };
+        let windows: &[Tile] = if cx.settings.flag("top_bar.window_icons") { ws.windows() } else { &[] };
         let away = facts.waiting.iter().any(|w| !windows.iter().any(|t| t.window() == Some(w)));
         let dot = facts.attention || away;
         let dot_w = if dot { TRAY_DOT + 2 * ICON_GAP } else { 0 };
@@ -300,11 +300,11 @@ impl Strip {
         let left = view.loc.x + (view.size.w - width - gap - count_w - dot_w) / 2;
         let count = (count_w > 0).then(|| (Rectangle::new((left + width + gap, boxes_y).into(), (count_w, BOX).into()), notes));
         let after = left + width + gap + count_w;
-        let tray = dot.then(|| Rectangle::new((after + if n > 0 || count_w > 0 { 2 * ICON_GAP } else { 0 }, view.loc.y + (STRIP_H - TRAY_DOT) / 2).into(), (TRAY_DOT, TRAY_DOT).into()));
-        let icons: Vec<StripIcon> = shown_cols
+        let tray = dot.then(|| Rectangle::new((after + if n > 0 || count_w > 0 { 2 * ICON_GAP } else { 0 }, view.loc.y + (TOP_BAR_H - TRAY_DOT) / 2).into(), (TRAY_DOT, TRAY_DOT).into()));
+        let icons: Vec<TopBarIcon> = shown_cols
             .iter()
             .zip(0..)
-            .map(|(w, i)| StripIcon {
+            .map(|(w, i)| TopBarIcon {
                 rect: Rectangle::new((left + i * (ICON + ICON_GAP), y).into(), (ICON, ICON).into()),
                 tile: w.clone(),
                 app: facts.coming.iter().find(|(id, _)| Tile::Coming(*id) == *w).map(|(_, app)| app.clone()),
@@ -327,16 +327,16 @@ impl Strip {
         };
         let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < windows.len());
-        StripLayout { home, boxes, cells, icons, more, count, tray, grid: badge, others, grids_more, status, monitor, clipboard, bounds }
+        TopBarLayout { home, boxes, cells, icons, more, count, tray, grid: badge, others, grids_more, status, monitor, clipboard, bounds }
     }
 
     /// As measured for a hit rather than drawn.
-    pub fn layout_measured(cx: &Cx, facts: &StripFacts, paint: &mut crate::text::Paint) -> StripLayout {
+    pub fn layout_measured(cx: &Cx, facts: &TopBarFacts, paint: &mut crate::text::Paint) -> TopBarLayout {
         Self::layout(cx, facts, facts.status.width(paint, crate::status::room(cx.viewport.size.w)))
     }
 
     /// `along` is 0..1 across the screen.
-    pub fn zone_at(cx: &Cx, layout: &StripLayout, along: f64) -> TopZone {
+    pub fn zone_at(cx: &Cx, layout: &TopBarLayout, along: f64) -> TopZone {
         let view = cx.viewport;
         let x = view.loc.x as f64 + along * view.size.w as f64;
         if x < layout.bounds.0 {
@@ -349,21 +349,21 @@ impl Strip {
     }
 
     /// Each of the left's targets runs to halfway to the next; the screen's edge is home's.
-    pub fn target_at(cx: &Cx, layout: &StripLayout, x: f64) -> Option<StripTarget> {
+    pub fn target_at(cx: &Cx, layout: &TopBarLayout, x: f64) -> Option<TopBarTarget> {
         let span = |r: Rectangle<i32, Logical>| (r.loc.x as f64, (r.loc.x + r.size.w) as f64);
-        let mut targets = vec![(StripTarget::Home, span(layout.home))];
+        let mut targets = vec![(TopBarTarget::Home, span(layout.home))];
         if let Some((rect, _)) = layout.grid {
-            targets.push((StripTarget::Grid, span(rect)));
+            targets.push((TopBarTarget::Grid, span(rect)));
         }
         if let (Some((first, _)), Some((last, _))) = (layout.boxes.first(), layout.boxes.last()) {
-            targets.push((StripTarget::Cells, (first.loc.x as f64, (last.loc.x + last.size.w) as f64)));
+            targets.push((TopBarTarget::Cells, (first.loc.x as f64, (last.loc.x + last.size.w) as f64)));
         }
         for other in &layout.others {
             let last = other.cells.last().map_or(other.badge, |(r, _)| *r);
-            targets.push((StripTarget::Other(other.grid), (other.badge.loc.x as f64, (last.loc.x + last.size.w) as f64)));
+            targets.push((TopBarTarget::Other(other.grid), (other.badge.loc.x as f64, (last.loc.x + last.size.w) as f64)));
         }
         if let Some((rect, _)) = layout.grids_more {
-            targets.push((StripTarget::Grid, span(rect)));
+            targets.push((TopBarTarget::Grid, span(rect)));
         }
         targets.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
         let mut from = cx.viewport.loc.x as f64;
@@ -378,7 +378,7 @@ impl Strip {
     }
 
     /// Within half a gap.
-    pub fn tile_at(layout: &StripLayout, x: f64) -> Option<Tile> {
+    pub fn tile_at(layout: &TopBarLayout, x: f64) -> Option<Tile> {
         layout
             .icons
             .iter()
@@ -388,18 +388,18 @@ impl Strip {
             .map(|(_, w)| w.clone())
     }
 
-    pub fn count_at(layout: &StripLayout, x: f64) -> bool {
+    pub fn count_at(layout: &TopBarLayout, x: f64) -> bool {
         layout.count.is_some_and(|(r, _)| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&x))
     }
 
-    pub fn tray_at(layout: &StripLayout, x: f64) -> bool {
+    pub fn tray_at(layout: &TopBarLayout, x: f64) -> bool {
         layout.tray.is_some_and(|r| ((r.loc.x - TRAY_HIT) as f64..=(r.loc.x + r.size.w + TRAY_HIT) as f64).contains(&x))
     }
 
-    /// A click on the strip: on the left home's circle, the grid's number or its cells, each only
+    /// A click on the top bar: on the left home's circle, the grid's number or its cells, each only
     /// where it is; beside the windows the notifications; elsewhere what a tap at the top edge
-    /// there does. None off the strip.
-    pub fn click(cx: &Cx, facts: &StripFacts, paint: &mut crate::text::Paint, reserve: i32, pos: Point<f64, Logical>) -> Option<StripClick> {
+    /// there does. None off the top bar.
+    pub fn click(cx: &Cx, facts: &TopBarFacts, paint: &mut crate::text::Paint, reserve: i32, pos: Point<f64, Logical>) -> Option<TopBarClick> {
         let view = cx.viewport.to_f64();
         if !view.contains(pos) || pos.y >= view.loc.y + reserve as f64 {
             return None;
@@ -407,30 +407,30 @@ impl Strip {
         let layout = Self::layout_measured(cx, facts, paint);
         let zone = Self::zone_at(cx, &layout, (pos.x - view.loc.x) / view.size.w);
         if let TopZone::Left { .. } = zone {
-            return Some(StripClick::Left(Self::target_at(cx, &layout, pos.x)));
+            return Some(TopBarClick::Left(Self::target_at(cx, &layout, pos.x)));
         }
         // A mouse cannot pull the notifications down: a click beside the windows opens them.
         if zone == TopZone::Right && layout.monitor.is_some_and(|r| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&pos.x)) {
-            return Some(StripClick::Monitor);
+            return Some(TopBarClick::Monitor);
         }
         if zone == TopZone::Right && layout.clipboard.is_some_and(|r| (r.loc.x as f64 - CLICK_PAD..=(r.loc.x + r.size.w) as f64 + CLICK_PAD).contains(&pos.x)) {
-            return Some(StripClick::Clipboard);
+            return Some(TopBarClick::Clipboard);
         }
         if let TopZone::Center { x } = zone
             && Self::tray_at(&layout, x)
         {
-            return Some(StripClick::Tray);
+            return Some(TopBarClick::Tray);
         }
         if let TopZone::Center { x } = zone
             && Self::tile_at(&layout, x).is_none()
         {
-            return Some(StripClick::Notifications);
+            return Some(TopBarClick::Notifications);
         }
-        Some(StripClick::Edge(zone))
+        Some(TopBarClick::Edge(zone))
     }
 
     /// `out`: how far the notifications panel is out; `home_up`: home's own grid is up.
-    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &StripFacts, out: f64, home_up: bool) -> Vec<ShellElement<R>>
+    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &TopBarFacts, out: f64, home_up: bool) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
@@ -438,7 +438,7 @@ impl Strip {
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let view = cx.viewport;
-        let (status, status_w, monitor_w) = facts.status.place(paint, view.loc.y, STRIP_H, crate::status::room(view.size.w));
+        let (status, status_w, monitor_w) = facts.status.place(paint, view.loc.y, TOP_BAR_H, crate::status::room(view.size.w));
         let layout = Self::layout(cx, facts, (status_w, monitor_w, crate::status::clipboard_at(&status)));
         self.monitor = layout.monitor.map(|r| (r.loc.x - view.loc.x, r.size.w));
         self.clipboard = layout.clipboard.map(|r| (r.loc.x - view.loc.x, r.size.w));
@@ -457,8 +457,8 @@ impl Strip {
                 elements.extend(paint.rounded(mark.size, TRAY_DOT / 2, crate::look::pal().amber, scale).shell(renderer, mark.loc, scale, 1.0));
             }
             if icon.focused {
-                let bar = Rectangle::new((icon.rect.loc.x, view.loc.y + STRIP_H - 4).into(), (ICON, 2).into());
-                solids.push((bar, role_f32(Role::StripFocusBar)));
+                let bar = Rectangle::new((icon.rect.loc.x, view.loc.y + TOP_BAR_H - 4).into(), (ICON, 2).into());
+                solids.push((bar, role_f32(Role::TopBarFocusBar)));
             }
         }
         let lit = !layout.others.is_empty() || layout.grids_more.is_some();
@@ -466,19 +466,19 @@ impl Strip {
         let badges = badges.chain(layout.others.iter().map(|o| (o.badge, (o.grid + 1).to_string(), false)));
         let badges = badges.chain(layout.grids_more.map(|(rect, k)| (rect, format!("+{k}"), false)));
         for (rect, text, lit) in badges {
-            let (fg, bg) = if lit { (role(Role::StripBoxTextCurrent), role(Role::StripBoxCurrent)) } else { (pal().white, role(Role::StripGridBg)) };
+            let (fg, bg) = if lit { (role(Role::TopBarBoxTextCurrent), role(Role::TopBarBoxCurrent)) } else { (pal().white, role(Role::TopBarGridBg)) };
             let label = paint.block(&text, FONT_SMALL + 1.0, fg, scale, crate::text::Block { width: 0, lines: 1, bold: true });
             elements.extend(label.shell(renderer, label.centered_in(rect), scale, 1.0));
             let shape = paint.rounded(rect.size, 5, bg, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (rect, used) in layout.others.iter().flat_map(|o| &o.cells) {
-            let shape = paint.rounded(rect.size, 2, if *used { role(Role::StripCellUsed) } else { role(Role::StripBoxIdle) }, scale);
+            let shape = paint.rounded(rect.size, 2, if *used { role(Role::TopBarCellUsed) } else { role(Role::TopBarBoxIdle) }, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (i, (rect, current)) in layout.boxes.iter().enumerate() {
             let used = layout.cells[i];
-            let color = if *current { role(Role::StripBoxCurrent) } else if used { role(Role::StripCellUsed) } else { role(Role::StripBoxIdle) };
+            let color = if *current { role(Role::TopBarBoxCurrent) } else if used { role(Role::TopBarCellUsed) } else { role(Role::TopBarBoxIdle) };
             let shape = paint.rounded(rect.size, 2, color, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
@@ -492,20 +492,20 @@ impl Strip {
         let shown: Vec<_> = layout.icons.iter().map(|i| i.rect).collect();
         if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
             let pad = ICON_GAP / 2;
-            solids.push((Rectangle::new((a.loc.x - pad, a.loc.y - pad).into(), (b.loc.x + ICON - a.loc.x + 2 * pad, ICON + 2 * pad).into()), role_f32(Role::StripShown)));
+            solids.push((Rectangle::new((a.loc.x - pad, a.loc.y - pad).into(), (b.loc.x + ICON - a.loc.x + 2 * pad, ICON + 2 * pad).into()), role_f32(Role::TopBarShown)));
         }
         for (more, x) in [(layout.more.0, layout.icons.first().map(|i| i.rect.loc.x - ICON_GAP)), (layout.more.1, layout.icons.last().map(|i| i.rect.loc.x + ICON + ICON_GAP - 3))] {
             if let (true, Some(x)) = (more, x) {
-                solids.push((Rectangle::new((x, view.loc.y + STRIP_H / 2 - 1).into(), (3, 3).into()), role_f32(Role::StripDot)));
+                solids.push((Rectangle::new((x, view.loc.y + TOP_BAR_H / 2 - 1).into(), (3, 3).into()), role_f32(Role::TopBarDot)));
             }
         }
         let circle = Rectangle::new(layout.home.loc + Point::from(((ICON - HOME_D) / 2, (ICON - HOME_D) / 2)), (HOME_D, HOME_D).into());
         if !home_up {
             let hole = Rectangle::new(circle.loc + Point::from((HOME_RING, HOME_RING)), (HOME_D - 2 * HOME_RING, HOME_D - 2 * HOME_RING).into());
-            let shape = paint.rounded(hole.size, hole.size.w / 2, role(Role::StripHomeHole), scale);
+            let shape = paint.rounded(hole.size, hole.size.w / 2, role(Role::TopBarHomeHole), scale);
             elements.extend(shape.shell(renderer, hole.loc, scale, 1.0));
         }
-        let shape = paint.rounded(circle.size, HOME_D / 2, role(Role::StripHomeRing), scale);
+        let shape = paint.rounded(circle.size, HOME_D / 2, role(Role::TopBarHomeRing), scale);
         elements.extend(shape.shell(renderer, circle.loc, scale, 1.0));
         for (piece, rect) in status {
             let at = rect.loc + Point::from((layout.status.loc.x, 0));
@@ -520,7 +520,7 @@ impl Strip {
             };
             elements.extend(label.shell(renderer, at, scale, 1.0));
         }
-        solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), role_f32(Role::StripBg)));
+        solids.push((Rectangle::new(view.loc, (view.size.w, TOP_BAR_H).into()), role_f32(Role::TopBarBg)));
         self.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((rect, color), buffer) in solids.into_iter().zip(self.solids.iter_mut()) {
             buffer.update(rect.size, color);
@@ -536,10 +536,10 @@ impl Strip {
     }
 }
 
-/// What a click on the strip does.
+/// What a click on the top bar does.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum StripClick {
-    Left(Option<StripTarget>),
+pub enum TopBarClick {
+    Left(Option<TopBarTarget>),
     Notifications,
     /// The tray's dot.
     Tray,
@@ -561,11 +561,11 @@ impl Subline {
         }
     }
 
-    pub fn strip_reserve(&self) -> i32 {
-        if self.settings.flag("shell.strip") { STRIP_H } else { 0 }
+    pub fn top_bar_reserve(&self) -> i32 {
+        if self.settings.flag("shell.top_bar") { TOP_BAR_H } else { 0 }
     }
 
-    pub fn strip_facts(&self) -> StripFacts {
+    pub fn top_bar_facts(&self) -> TopBarFacts {
         let maps = self
             .grids
             .numbers()
@@ -574,8 +574,8 @@ impl Subline {
                 GridFacts { grid, display: self.owner_of_grid(grid), size: layout.grid(), used: layout.cells().iter().map(|ws| !ws.windows().is_empty()).collect() }
             })
             .collect();
-        StripFacts {
-            status: Status::new(&self.providers, crate::time::clock(), self.status_marks(), self.strip_readings(), self.strip_clipboard()),
+        TopBarFacts {
+            status: Status::new(&self.providers, crate::time::clock(), self.status_marks(), self.top_bar_readings(), self.top_bar_clipboard()),
             notes: self.notes.list.len(),
             grids: self.grid_count(),
             maps,
@@ -586,76 +586,76 @@ impl Subline {
     }
 
     /// The clipboard's button, while the history keeps something.
-    pub fn strip_clipboard(&self) -> bool {
-        self.settings.flag("strip.clipboard") && self.settings.number("clipboard.history") >= 1.0
+    pub fn top_bar_clipboard(&self) -> bool {
+        self.settings.flag("top_bar.clipboard") && self.settings.number("clipboard.history") >= 1.0
     }
 
-    /// The monitor's readings while `strip.monitor` is on and a sample has come.
-    pub fn strip_readings(&self) -> Vec<crate::status::Reading> {
+    /// The monitor's readings while `top_bar.monitor` is on and a sample has come.
+    pub fn top_bar_readings(&self) -> Vec<crate::status::Reading> {
         let s = &self.settings;
         match &self.providers.monitor {
-            Some(sample) if s.flag("strip.monitor") => crate::status::readings(sample, s.text("strip.monitor_items"), s.choice("monitor.sensors") != "none"),
+            Some(sample) if s.flag("top_bar.monitor") => crate::status::readings(sample, s.text("top_bar.monitor_items"), s.choice("monitor.sensors") != "none"),
             _ => Vec::new(),
         }
     }
 
-    /// The strip of the display at hand, as measured for a hit.
-    fn strip_layout_now(&mut self) -> Option<StripLayout> {
+    /// The top bar of the display at hand, as measured for a hit.
+    fn top_bar_layout_now(&mut self) -> Option<TopBarLayout> {
         let here = self.here_at_hand()?;
-        let facts = self.strip_facts();
-        Some(self.parts(&here, |p| Strip::layout_measured(&p.cx, &facts, p.paint)))
+        let facts = self.top_bar_facts();
+        Some(self.parts(&here, |p| TopBar::layout_measured(&p.cx, &facts, p.paint)))
     }
 
-    pub fn strip_shown_at_hand(&self) -> bool {
-        self.strip_reserve() > 0 && self.here_at_hand().is_some_and(|here| !self.strip_covered(here.display))
+    pub fn top_bar_shown_at_hand(&self) -> bool {
+        self.top_bar_reserve() > 0 && self.here_at_hand().is_some_and(|here| !self.top_bar_covered(here.display))
     }
 
     /// `along` is 0..1 across the screen.
     pub fn top_zone_at(&mut self, along: f64) -> TopZone {
         let Some(here) = self.here_at_hand() else { return TopZone::Right };
-        let facts = self.strip_facts();
+        let facts = self.top_bar_facts();
         self.parts(&here, |p| {
-            let layout = Strip::layout_measured(&p.cx, &facts, p.paint);
-            Strip::zone_at(&p.cx, &layout, along)
+            let layout = TopBar::layout_measured(&p.cx, &facts, p.paint);
+            TopBar::zone_at(&p.cx, &layout, along)
         })
     }
 
-    /// A click on the strip, on this display.
-    pub fn strip_click(&mut self, pos: Point<f64, Logical>) -> bool {
+    /// A click on the top bar, on this display.
+    pub fn top_bar_click(&mut self, pos: Point<f64, Logical>) -> bool {
         let Some(here) = self.here_at_hand() else { return false };
-        if self.strip_covered(here.display) {
+        if self.top_bar_covered(here.display) {
             return false;
         }
-        let (facts, reserve) = (self.strip_facts(), self.strip_reserve());
-        let Some(click) = self.parts(&here, |p| Strip::click(&p.cx, &facts, p.paint, reserve, pos)) else { return false };
+        let (facts, reserve) = (self.top_bar_facts(), self.top_bar_reserve());
+        let Some(click) = self.parts(&here, |p| TopBar::click(&p.cx, &facts, p.paint, reserve, pos)) else { return false };
         match click {
-            StripClick::Left(target) => {
+            TopBarClick::Left(target) => {
                 if let Some(target) = target {
-                    self.strip_open(target);
+                    self.top_bar_open(target);
                 }
             }
-            StripClick::Notifications => {
+            TopBarClick::Notifications => {
                 let open = !self.desk().shell.panel.is_open(PanelKind::Notifications);
                 self.displays.desk_mut().shell.panel.settle(PanelKind::Notifications, open, Instant::now(), self.recognizer.config.spring_omega);
                 self.request_redraw();
             }
-            StripClick::Tray => {
+            TopBarClick::Tray => {
                 self.panel_open_dot();
                 self.request_redraw();
             }
-            StripClick::Monitor if self.panel_tabs(PanelKind::Notifications).contains(&crate::panel::PageId::Monitor) => {
+            TopBarClick::Monitor if self.panel_tabs(PanelKind::Notifications).contains(&crate::panel::PageId::Monitor) => {
                 self.panel_open_tab(crate::panel::PageId::Monitor);
                 self.request_redraw();
             }
-            StripClick::Monitor => {
+            TopBarClick::Monitor => {
                 self.top_zone = Some(TopZone::Right);
                 self.edge_outcome(subline_gesture::EdgeOutcome::Tap, 0.0, 0.0);
             }
-            StripClick::Clipboard => {
+            TopBarClick::Clipboard => {
                 self.clipboard_toggle();
                 self.request_redraw();
             }
-            StripClick::Edge(zone) => {
+            TopBarClick::Edge(zone) => {
                 self.top_zone = Some(zone);
                 self.edge_outcome(subline_gesture::EdgeOutcome::Tap, 0.0, 0.0);
             }
@@ -666,42 +666,42 @@ impl Subline {
     /// The circle goes home, the cells to the overview and the grid's number a step further out
     /// to the whole grid; clicking the one whose view is up leaves it. Another grid's number or
     /// cells show that grid here.
-    pub fn strip_open(&mut self, target: StripTarget) {
+    pub fn top_bar_open(&mut self, target: TopBarTarget) {
         let overview = self.desk().shell.view == View::Overview;
         let whole = overview && self.desk().shell.whole;
         match target {
-            StripTarget::Home => self.shell_action(Action::Home),
-            StripTarget::Other(grid) => self.show_grid(grid),
-            StripTarget::Grid if whole => self.set_view(View::Cell),
-            StripTarget::Grid if self.whole_stage() => self.set_whole(),
-            StripTarget::Grid | StripTarget::Cells if overview && (!whole || self.overview_fits()) => self.set_view(View::Cell),
-            StripTarget::Grid | StripTarget::Cells => self.set_view(View::Overview),
+            TopBarTarget::Home => self.shell_action(Action::Home),
+            TopBarTarget::Other(grid) => self.show_grid(grid),
+            TopBarTarget::Grid if whole => self.set_view(View::Cell),
+            TopBarTarget::Grid if self.whole_stage() => self.set_whole(),
+            TopBarTarget::Grid | TopBarTarget::Cells if overview && (!whole || self.overview_fits()) => self.set_view(View::Cell),
+            TopBarTarget::Grid | TopBarTarget::Cells => self.set_view(View::Overview),
         }
-        tracing::debug!(?target, shell = ?self.desk().shell, "strip click");
+        tracing::debug!(?target, shell = ?self.desk().shell, "top bar click");
     }
 
-    /// The grids on the left of display `i`'s strip, and how many it had no room for.
-    pub fn strip_grids(&self, i: usize) -> (Vec<subline_ipc::StripGrid>, usize) {
-        let Some(here) = self.here(i).filter(|_| self.strip_reserve() > 0) else { return Default::default() };
-        shown(&left(&here, self.grids.get(here.grid), &self.settings, &self.strip_facts()), here.viewport.loc.x)
+    /// The grids on the left of display `i`'s top bar, and how many it had no room for.
+    pub fn top_bar_grids(&self, i: usize) -> (Vec<subline_ipc::TopBarGrid>, usize) {
+        let Some(here) = self.here(i).filter(|_| self.top_bar_reserve() > 0) else { return Default::default() };
+        shown(&left(&here, self.grids.get(here.grid), &self.settings, &self.top_bar_facts()), here.viewport.loc.x)
     }
 
-    pub fn strip_target_at(&mut self, x: f64) -> Option<StripTarget> {
+    pub fn top_bar_target_at(&mut self, x: f64) -> Option<TopBarTarget> {
         let here = self.here_at_hand()?;
-        let facts = self.strip_facts();
+        let facts = self.top_bar_facts();
         self.parts(&here, |p| {
-            let layout = Strip::layout_measured(&p.cx, &facts, p.paint);
-            Strip::target_at(&p.cx, &layout, x)
+            let layout = TopBar::layout_measured(&p.cx, &facts, p.paint);
+            TopBar::target_at(&p.cx, &layout, x)
         })
     }
 
     /// Within half a gap.
-    pub fn strip_tile_at(&mut self, x: f64) -> Option<Tile> {
-        Strip::tile_at(&self.strip_layout_now()?, x)
+    pub fn top_bar_tile_at(&mut self, x: f64) -> Option<Tile> {
+        TopBar::tile_at(&self.top_bar_layout_now()?, x)
     }
 
-    pub fn strip_count_at(&mut self, x: f64) -> bool {
-        self.strip_layout_now().is_some_and(|l| Strip::count_at(&l, x))
+    pub fn top_bar_count_at(&mut self, x: f64) -> bool {
+        self.top_bar_layout_now().is_some_and(|l| TopBar::count_at(&l, x))
     }
 
     /// The dot after the count: the windows asking for attention first, then the tray.
@@ -713,25 +713,25 @@ impl Subline {
         }
     }
 
-    pub fn strip_tray_at(&mut self, x: f64) -> bool {
-        self.strip_layout_now().is_some_and(|l| Strip::tray_at(&l, x))
+    pub fn top_bar_tray_at(&mut self, x: f64) -> bool {
+        self.top_bar_layout_now().is_some_and(|l| TopBar::tray_at(&l, x))
     }
 
-    /// The strip of display `here`, as drawn.
-    pub fn strip_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    /// The top bar of display `here`, as drawn.
+    pub fn top_bar_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        if self.strip_reserve() == 0 || self.strip_covered(here.display) {
+        if self.top_bar_reserve() == 0 || self.top_bar_covered(here.display) {
             return Vec::new();
         }
-        let facts = self.strip_facts();
+        let facts = self.top_bar_facts();
         let panel = &self.displays.list[here.display].desk.shell.panel;
         let out = if panel.shown(PanelKind::Notifications) { panel.reveal(here.frame).min(1.0) } else { 0.0 };
         let desk = &self.displays.list[here.display].desk;
         let layout = self.grids.get(here.grid);
         let home_up = desk.shell.view == View::Home && !desk.empty.shown(crate::empty::applies(desk.shell.view, layout, self.empty_content()));
-        self.parts(here, |p| p.desk.strip.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), &facts, out, home_up))
+        self.parts(here, |p| p.desk.top_bar.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), &facts, out, home_up))
     }
 }

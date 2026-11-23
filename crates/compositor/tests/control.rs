@@ -235,7 +235,7 @@ fn bluetooth_details_connect_pair_and_look_only_while_shown() {
     c.cc_tap("row:Buds");
     wait_for("connected", || (row(&c, "Buds")?.text == "연결됨").then_some(()));
     assert!(system.called("Connect Buds"));
-    wait_for("the strip too", || c.state().status.iter().any(|s| s == "bluetooth-connected").then_some(()));
+    wait_for("the top bar too", || c.state().status.iter().any(|s| s == "bluetooth-connected").then_some(()));
 
     c.cc_tap("row:Speaker");
     wait_for("paired, trusted, connected", || system.called("Connect Speaker").then_some(()));
@@ -341,7 +341,7 @@ fn airplane_mode_and_the_microphone() {
         fs::write(c.machine(&format!("sys/class/rfkill/{radio}/soft")), "1\n").unwrap();
     }
     wait_for("shown", || (tile(&c, "airplane")?.0 == Some(true)).then_some(()));
-    wait_for("the strip's plane", || c.state().status.iter().any(|s| s == "airplane").then_some(()));
+    wait_for("the top bar's plane", || c.state().status.iter().any(|s| s == "airplane").then_some(()));
     c.cc_tap("tile:microphone");
     wait_for("muted", || system.wpctl_log().contains("set-mute @DEFAULT_AUDIO_SOURCE@ toggle").then_some(()));
     wait_for("shown muted", || (tile(&c, "microphone")? == (Some(false), "음소거".into())).then_some(()));

@@ -206,7 +206,7 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
         tracing::info!(%err, "no dmabuf: clients draw in shared memory");
     }
 
-    // The strip's clock turns over each minute: woken just past it, not every 20 s.
+    // The top bar's clock turns over each minute: woken just past it, not every 20 s.
     let to_minute = || Duration::from_millis((60 - crate::time::now().second.min(59) as u64) * 1000 + 50);
     handle.insert_source(Timer::from_duration(to_minute()), move |_, _, state| {
         state.request_redraw();

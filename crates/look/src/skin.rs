@@ -290,7 +290,7 @@ SPEED = 1.4
     #[test]
     fn anything_unknown_breaks_it_with_where() {
         let broken = |text: &str| parse(text).unwrap_err();
-        assert!(broken("[colors.strip]\nbg = \"#000000\"\n").contains("colors.strip"));
+        assert!(broken("[colors.top_bar]\nbg = \"#000000\"\n").contains("colors.top_bar"));
         assert!(broken("[colors.keyboard]\nkeyy = \"#000000\"\n").contains("keyy"));
         assert!(broken("[colors.keyboard]\nkey = \"green\"\n").contains("#rrggbb"));
         assert!(broken("[keyboard]\nstyle = \"bubbly\"\n").contains("bubbly"));

@@ -453,15 +453,15 @@ mod tests {
     fn surfaces_take_their_own_colours_or_follow_the_shared_ones() {
         let all = (1u128 << roles::COUNT) - 1;
         assert_eq!(default().given, all, "the default gives every surface's colours");
-        assert_eq!((default().role(Role::StripBg), default().role(Role::OskPanel)), ([0, 0, 0, 255], [20, 23, 26, 255]));
+        assert_eq!((default().role(Role::TopBarBg), default().role(Role::OskPanel)), ([0, 0, 0, 255], [20, 23, 26, 255]));
         let seen_through = [Role::DockBackdrop, Role::DockOutline, Role::OverviewButton, Role::OverviewRaised, Role::OverviewCurrent, Role::MovesBg, Role::CcKeyCap, Role::WindowsPipHandle, Role::DockHandle];
         assert_eq!(seen_through.map(|r| default().role(r)), [[30, 33, 38, 235], [80, 80, 80, 80], [24, 24, 26, 220], [66, 67, 72, 240], [52, 92, 150, 235], [11, 11, 14, 158], [40, 40, 40, 40], [210, 210, 210, 230], [84, 84, 84, 153]], "written straight, kept premultiplied as the shell drew them");
         let dots = look("dots");
         assert_eq!(dots.given, 0);
-        assert_eq!((dots.role(Role::StripBoxCurrent), dots.role(Role::OskLocked)), (dots.palette.lit, dots.palette.accent));
-        let mine = file::parse("base = \"dots\"\n[colors]\nlit = \"#ffb000\"\n[colors.strip]\nbg = \"#102030\"\n").unwrap();
-        assert_eq!((mine.role(Role::StripBg), mine.role(Role::StripBoxCurrent)), ([16, 32, 48, 255], [255, 176, 0, 255]), "what it gives, and what follows its lit");
-        assert!(file::parse("[colors.strip]\nbgg = \"#000000\"\n").is_err_and(|e| e.contains("colors.strip.bgg")));
+        assert_eq!((dots.role(Role::TopBarBoxCurrent), dots.role(Role::OskLocked)), (dots.palette.lit, dots.palette.accent));
+        let mine = file::parse("base = \"dots\"\n[colors]\nlit = \"#ffb000\"\n[colors.top_bar]\nbg = \"#102030\"\n").unwrap();
+        assert_eq!((mine.role(Role::TopBarBg), mine.role(Role::TopBarBoxCurrent)), ([16, 32, 48, 255], [255, 176, 0, 255]), "what it gives, and what follows its lit");
+        assert!(file::parse("[colors.top_bar]\nbgg = \"#000000\"\n").is_err_and(|e| e.contains("colors.top_bar.bgg")));
         assert!(file::parse("[colors.dock]\nbg = \"#000000\"\n").is_err());
         assert_eq!((default().apps, file::parse("[follow]\napps = \"light\"\n").map(|l| l.apps)), (Tone::Dark, Ok(Tone::Light)));
         assert!(file::parse("[follow]\napps = \"grey\"\n").is_err());

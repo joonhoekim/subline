@@ -211,7 +211,7 @@ fn holding_a_cells_close_button_closes_its_windows() {
     compositor.send(Request::Cell(5));
     enter_overview(&compositor);
 
-    // The list of the nine cells is centered down the left side under the strip, each row of the
+    // The list of the nine cells is centered down the left side under the top bar, each row of the
     // grid a group: rows 44 high, 6 apart and 12 more between groups, the first at y 258, the
     // close button first. The middle cell's row is at y 482, the one after it at 532.
     let button = (30.0 / 1520.0, 504.0 / 952.0);
@@ -488,7 +488,7 @@ fn a_close_button_held_fills_only_on_its_own_display() {
 }
 
 #[test]
-fn where_there_is_no_stage_beyond_the_strips_left_pull_ends_at_the_overview() {
+fn where_there_is_no_stage_beyond_the_top_bars_left_pull_ends_at_the_overview() {
     let one_cell = "version = 1\n[grid]\nrows = 1\ncolumns = 1\n[overview]\nfit = false\n";
     for (config, whole) in [(one_cell, false), ("version = 1\n[overview]\nfit = true\n", true)] {
         let compositor = Compositor::new("1520x952").config(config).start();

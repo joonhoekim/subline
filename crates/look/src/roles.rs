@@ -1,5 +1,5 @@
-//! Colours that belong to one surface (the strip's boxes, the keyboard's keys): each a role in a
-//! section of a look file's `[colors]`, as `[colors.strip] bg = "#000000"`. A look that does not
+//! Colours that belong to one surface (the top bar's boxes, the keyboard's keys): each a role in a
+//! section of a look file's `[colors]`, as `[colors.top_bar] bg = "#000000"`. A look that does not
 //! give one derives it from its shared colours, so a look of a few colours still reaches every
 //! surface; the default look gives them all, as they were. Colours here are straight; the look
 //! keeps them premultiplied.
@@ -48,17 +48,17 @@ macro_rules! roles {
 }
 
 roles! {
-    "strip" "bg" StripBg: |p| darken(p.ground, 0.5);
-    "strip" "shown" StripShown: |p| p.raised;
-    "strip" "focus_bar" StripFocusBar: |p| p.lit;
-    "strip" "dot" StripDot: |p| p.muted;
-    "strip" "home_ring" StripHomeRing: |p| p.muted;
-    "strip" "home_hole" StripHomeHole: |p| darken(p.ground, 0.5);
-    "strip" "box_current" StripBoxCurrent: |p| p.lit;
-    "strip" "box_idle" StripBoxIdle: |p| p.raised;
-    "strip" "box_text_current" StripBoxTextCurrent: |p| p.ground;
-    "strip" "cell_used" StripCellUsed: |p| p.faint;
-    "strip" "grid_bg" StripGridBg: |p| p.track;
+    "top_bar" "bg" TopBarBg: |p| darken(p.ground, 0.5);
+    "top_bar" "shown" TopBarShown: |p| p.raised;
+    "top_bar" "focus_bar" TopBarFocusBar: |p| p.lit;
+    "top_bar" "dot" TopBarDot: |p| p.muted;
+    "top_bar" "home_ring" TopBarHomeRing: |p| p.muted;
+    "top_bar" "home_hole" TopBarHomeHole: |p| darken(p.ground, 0.5);
+    "top_bar" "box_current" TopBarBoxCurrent: |p| p.lit;
+    "top_bar" "box_idle" TopBarBoxIdle: |p| p.raised;
+    "top_bar" "box_text_current" TopBarBoxTextCurrent: |p| p.ground;
+    "top_bar" "cell_used" TopBarCellUsed: |p| p.faint;
+    "top_bar" "grid_bg" TopBarGridBg: |p| p.track;
     "dock" "backdrop" DockBackdrop: |p| alpha(p.panel_bg, 235);
     "dock" "backdrop_light" DockBackdropLight: |p| alpha(p.raised, 235);
     "dock" "outline" DockOutline: |p| alpha(p.faint, 80);

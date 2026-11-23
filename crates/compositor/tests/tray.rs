@@ -1,5 +1,5 @@
 //! The tray: StatusNotifierItems of the test's own on a bus of its own, registering with
-//! subline's watcher; the tray tab, its menus (com.canonical.dbusmenu) and the strip's dot. A
+//! subline's watcher; the tray tab, its menus (com.canonical.dbusmenu) and the top bar's dot. A
 //! 952x1520 portrait display at scale 1: the panel is 504 wide from x 224, its top at 38, and its
 //! tab header 44 tall; with the tray there are five tabs.
 
@@ -348,9 +348,9 @@ fn status_changes_and_an_owner_leaving() {
     assert!(!tray(&c).unwrap().attention);
     item.set(|p| p.status = "NeedsAttention".into(), "NewStatus", "NeedsAttention");
     wait_tray(&c, "attention", |t| t.attention);
-    // The strip's dot, after the middle group, opens the tray tab.
+    // The top bar's dot, after the middle group, opens the tray tab.
     let shot = c.screenshot();
-    let dot = (444..520).find(|&x| shot.pixel((x, 16)) == [229, 165, 10]).expect("an amber dot in the strip");
+    let dot = (444..520).find(|&x| shot.pixel((x, 16)) == [229, 165, 10]).expect("an amber dot in the top bar");
     self::shot(&c, "tray-attention-strip.png");
     c.tap(at(dot as f64 + 4.0, 10.0));
     wait_for("the tray tab from the dot", || (c.state().panel_tab == "tray" && c.state().notifications).then_some(()));

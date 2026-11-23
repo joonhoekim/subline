@@ -182,7 +182,7 @@ fn do_not_disturb_and_the_rotation_lock_are_kept() {
         c.wait_still();
         c.cc_tap("tile:do_not_disturb");
         c.cc_tap("tile:rotation_lock");
-        wait_for("its mark in the strip", || c.state().status.iter().any(|s| s == "quiet").then_some(()));
+        wait_for("its mark in the top bar", || c.state().status.iter().any(|s| s == "quiet").then_some(()));
         wait_for("saved", || (saved()?["quiet"] == true && saved()?["rotation_lock"] == 0).then_some(()));
     }
     let c = start();

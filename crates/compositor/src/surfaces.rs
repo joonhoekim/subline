@@ -43,7 +43,7 @@ pub struct Here {
     pub keyboard: bool,
     pub touch: bool,
     pub osk: bool,
-    /// The input pad is up on it: the strip, its panels, the pad and its keyboard are all it shows.
+    /// The input pad is up on it: the top bar, its panels, the pad and its keyboard are all it shows.
     pub pad: bool,
     /// The grid it shows.
     pub grid: usize,
@@ -327,8 +327,8 @@ pub enum SurfaceId {
     Join,
     /// layer-shell's overlay layer: over the shell, under the cursor and the OSD.
     Overlay,
-    Strip,
-    /// Under the strip, so a panel coming out slides from under it.
+    TopBar,
+    /// Under the top bar, so a panel coming out slides from under it.
     Panel,
     Banner,
     Launch,
@@ -339,7 +339,7 @@ pub enum SurfaceId {
     /// the windows, fullscreen ones too, and what the cells show.
     MoveMap,
     Osk,
-    /// Under the keyboard on the display it is up on, with only the strip and its panels over it:
+    /// Under the keyboard on the display it is up on, with only the top bar and its panels over it:
     /// the input pad.
     InputPad,
     /// Over everything but the keyboard and the cursor while it is up, and alone: the greeter
@@ -348,7 +348,7 @@ pub enum SurfaceId {
     Dock,
     /// Picture in picture: over every window, fullscreen ones too, under the shell.
     Pip,
-    /// Fullscreen windows, while their display rests in the cell view: over the strip (which
+    /// Fullscreen windows, while their display rests in the cell view: over the top bar (which
     /// gives way), the handle and top layer surfaces.
     Fullscreen,
     /// The handle and keyboard hints along the edges of a touch display.
@@ -396,7 +396,7 @@ pub const SURFACES: &[Surface] = &[
     row(Picker, None, Some(2), None, Some(10)),
     row(Join, None, Some(3), None, Some(12)),
     row(Overlay, Some("overlay"), Some(7), None, None),
-    row(Strip, Some("strip"), None, None, None),
+    row(TopBar, Some("top_bar"), None, None, None),
     row(Panel, Some("panel"), Some(6), Some(0), Some(4)),
     row(Banner, None, Some(4), None, None),
     row(Launch, Some("banner+launch"), None, None, Some(3)),
@@ -710,7 +710,7 @@ impl Subline {
         let (keyboard, touch) = (here.keyboard, here.touch);
         let mut elements = Vec::new();
         let leaving = !modal && self.lock_leaving();
-        for surface in SURFACES.iter().filter(|s| (s.id.takes_part(modal) || (leaving && s.id == Modal)) && (!here.pad || matches!(s.id, Strip | Panel | Osk | InputPad))) {
+        for surface in SURFACES.iter().filter(|s| (s.id.takes_part(modal) || (leaving && s.id == Modal)) && (!here.pad || matches!(s.id, TopBar | Panel | Osk | InputPad))) {
             match surface.id {
                 Cursor if !self.picker.snapping => elements.extend(self.cursor_elements(renderer, scale, view)),
                 DragIcon => elements.extend(self.dnd_elements(renderer, scale, view)),
@@ -721,7 +721,7 @@ impl Subline {
                 Picker => elements.extend(self.parts(here, |p| p.picker.render(&p.cx, &mut draw!(p, renderer, scale)))),
                 Join => elements.extend(self.join_elements(here, renderer, scale)),
                 Tour => elements.extend(self.parts(here, |p| p.tour.render(&p.cx, &mut draw!(p, renderer, scale)))),
-                Strip => elements.extend(self.strip_elements(here, renderer, scale)),
+                TopBar => elements.extend(self.top_bar_elements(here, renderer, scale)),
                 Panel => elements.extend(self.panel_elements(here, renderer, scale)),
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
                 MoveMap => {
@@ -825,7 +825,7 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Join, Overlay, Strip, Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
+                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Join, Overlay, TopBar, Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
                 Overview, Windows, Bottom, Background, Wallpaper
             ]
         );

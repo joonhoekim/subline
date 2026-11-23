@@ -48,8 +48,8 @@ en = "Look down on that space from the overview. The frame in the picture is wha
 id = "whole"
 figure = "whole"
 action = "overview-whole"
-touch_ko = "스트립 왼쪽의 격자 번호 누르기"
-touch_en = "Tap the grid's number on the left of the strip"
+touch_ko = "상단 바 왼쪽의 격자 번호 누르기"
+touch_en = "Tap the grid's number on the left of the top bar"
 done = ["whole"]
 ko = "한 단계 더 나가 격자 전체를 한눈에 보세요. 칸마다 그 안의 타일이 보여요."
 en = "One level further out, see the whole grid at once, each cell with its tiles."
@@ -182,8 +182,8 @@ id = "other-grid"
 figure = "grids"
 action = "grid:2"
 done = ["changed:grid"]
-ko = "두 번째 격자로 가서 보낸 창을 보세요. 스트립 왼쪽의 격자 번호를 눌러도 돼요."
-en = "Go to the second grid and find the window you sent. The grid numbers on the left of the strip take you there too."
+ko = "두 번째 격자로 가서 보낸 창을 보세요. 상단 바 왼쪽의 격자 번호를 눌러도 돼요."
+en = "Go to the second grid and find the window you sent. The grid numbers on the left of the top bar take you there too."
 
 [[chapter.step]]
 id = "first-grid"
@@ -231,10 +231,10 @@ ko = "화면"
 en = "The screen"
 
 [[chapter.step]]
-id = "strip"
+id = "top-bar"
 read = true
-ko = "맨 위 줄은 스트립이에요. 왼쪽에 홈과 격자들, 오른쪽에 상태와 시계가 있어요. 터치 화면에서는 아래쪽 핸들로 홈과 독을 불러요."
-en = "The top line is the strip: home and the grids on the left, status and the clock on the right. On a touchscreen the handle at the bottom brings up home and the dock."
+ko = "맨 위 줄은 상단 바예요. 왼쪽에 홈과 격자들, 오른쪽에 상태와 시계가 있어요. 터치 화면에서는 아래쪽 핸들로 홈과 독을 불러요."
+en = "The top line is the top bar: home and the grids on the left, status and the clock on the right. On a touchscreen the handle at the bottom brings up home and the dock."
 
 [[chapter.step]]
 id = "home"
@@ -340,8 +340,8 @@ en = "Colour picker: choose one pixel on the screen with a magnifier and copy it
 id = "clipboard"
 action = "clipboard"
 read = true
-ko = "클립보드 기록: 전에 복사한 글을 다시 골라 붙여 넣어요. control center 위쪽의 클립보드 단추로도 열어요. 마우스로는 스트립의 클립보드 아이콘을 눌러도 돼요."
-en = "Clipboard history: pick something you copied earlier and paste it again. The clipboard button at the top of control center opens it too, and so does a mouse click on the strip's clipboard icon."
+ko = "클립보드 기록: 전에 복사한 글을 다시 골라 붙여 넣어요. control center 위쪽의 클립보드 단추로도 열어요. 마우스로는 상단 바의 클립보드 아이콘을 눌러도 돼요."
+en = "Clipboard history: pick something you copied earlier and paste it again. The clipboard button at the top of control center opens it too, and so does a mouse click on the top bar's clipboard icon."
 
 [[chapter]]
 id = "settings"

@@ -80,7 +80,7 @@ fn a_login_starts_on_the_middle_cell_and_windows_split_it() {
 
     let _a = compositor.open("test.a", RED.0);
     wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
-    assert_eq!(cells(&compositor)[4], [("test.a".to_owned(), [0, 0, 1520, 920])], "the first fills the cell under the strip");
+    assert_eq!(cells(&compositor)[4], [("test.a".to_owned(), [0, 0, 1520, 920])], "the first fills the cell under the top bar");
 
     let b = compositor.open("test.b", BLUE.0);
     assert_eq!(cells(&compositor)[4], [("test.a".to_owned(), [0, 0, 760, 920]), ("test.b".to_owned(), [760, 0, 760, 920])], "the second takes half");
@@ -573,7 +573,7 @@ fn ticks_to_release(events: &mut Socket) -> (usize, EdgeOutcome) {
 }
 
 #[test]
-fn the_strips_left_pulled_further_zooms_out_further() {
+fn the_top_bars_left_pulled_further_zooms_out_further() {
     let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     let _windows = three_cells(&compositor);
     let mut events = Socket::connect_to(&compositor.ipc).unwrap();

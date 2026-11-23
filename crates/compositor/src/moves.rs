@@ -222,7 +222,7 @@ impl Blocked {
         let Draw { renderer, paint, scale, .. } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let [r, g, b] = cx.settings.accent();
-        // The work area's edges: the strip and the keyboard are drawn over this surface.
+        // The work area's edges: the top bar and the keyboard are drawn over this surface.
         let view = cx.work_area();
         let (x0, y0, x1, y1) = (view.loc.x, view.loc.y, view.loc.x + view.size.w, view.loc.y + view.size.h);
         (0..GLOW_BANDS)
