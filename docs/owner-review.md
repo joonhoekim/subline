@@ -1608,7 +1608,7 @@ control center의 `hotspot`, `torch`, `color_picker` 타일([control center](des
 
 ## 86 메모리와 정리
 
-글꼴과 배경 그림의 메모리를 줄이고([메모리 줄이기](proposals/memory.md)), 동작이 바뀌지 않는 정리([줄일 수 있는 것](proposals/reduce.md)의 A1·A5·A10)를 했다. 살아 있는 세션(`terminal` 묶음)은 다시 시작 직후 393 → 137 MB. 배경 원본은 놓기로 했다(사람).
+글꼴과 배경 그림의 메모리를 줄이고([메모리 줄이기](proposals/memory.md)), 동작이 바뀌지 않는 정리([줄일 수 있는 것](proposals/reduce.md)의 A1·A5·A10)를 했다. 살아 있는 세션(`terminal` 묶음)은 다시 시작 직후 393 → 137 MB. 배경 원본은 놓기로 했다(사람). 메모리 계측은 IPC `subline msg mem`이다(사람). 메모리 일은 여기서 닫는다(사람).
 
 | 무엇 | 할 일 | 기대 결과 |
 | --- | --- | --- |
@@ -1617,4 +1617,5 @@ control center의 `hotspot`, `torch`, `color_picker` 타일([control center](des
 
 | 정할 것 | 질문 | 지금 |
 | --- | --- | --- |
-| 메모리 계측 | `msg mem`을 IPC 명령으로 둘지, `perf status`의 한 절로 둘지 | 없음 |
+| 홈 그림 놓기 | 홈이 닫힌 지 얼마 뒤 구운 그림(57.6 MB)을 놓을 것인가(다시 열 때 한 번 굽기, 이 기계에서 1~2 ms) | 쥔다(다시 여는 빠르기가 더 값지다, 사람) |
+| 큰 할당 mmap | `GLIBC_TUNABLES` `trim_threshold`로 익명 24 MB를 줄이고 프레임 꼬리 몇 ms를 낼 것인가 | 넣지 않았다 |
