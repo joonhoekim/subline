@@ -137,7 +137,7 @@ fn from_control_center_once_it_is_away() {
     c.action(Action::ControlCenter);
     c.cc();
     c.wait_still();
-    c.cc_tap("button:colorpicker");
+    c.cc_tap("tile:color_picker");
     let picker = ready(&c);
     assert!(c.state().control.is_none(), "the panel went in first");
     tap_rect(&c, button(&picker, "close"));
