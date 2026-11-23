@@ -586,6 +586,8 @@ impl Scene<'_> {
             View::Ribbon => (1.0, 1.0),
             View::Overview if self.whole => (self.whole_zoom().unwrap_or(self.overview_zoom()), 1.0),
             View::Overview => (self.overview_rest(), 1.0),
+            // A panel over the windows leaves them where they are.
+            View::Home if crate::home::panel(self.settings, self.layout).is_some() => (1.0, 0.0),
             View::Home => (self.overview_zoom(), 0.0),
         }
     }

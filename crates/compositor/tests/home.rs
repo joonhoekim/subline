@@ -499,3 +499,44 @@ fn categories_group_the_grid_and_the_button_turns_them_off() {
     wait_for("one list by name", || (ours(home_ids(&compositor)) == ["test.ca", "test.cc", "test.cd"]).then_some(()));
     assert!(compositor.config_text().contains("categorize = false"), "{}", compositor.config_text());
 }
+
+#[test]
+fn home_over_windows_is_a_panel_when_set_and_an_empty_cells_is_the_screen() {
+    let compositor = Compositor::start("1600x1000");
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    for i in 0..30 {
+        fs::write(apps.join(format!("test.p{i:02}.desktop")), format!("[Desktop Entry]\nType=Application\nName=PPP {i:02}\nExec=true\n")).unwrap();
+    }
+    compositor.configure("[home]\nstyle = \"window\"\nwindow_width = 0.6\n");
+    let span = || {
+        let apps = match compositor.send(Request::HomeApps) {
+            Response::HomeApps(apps) => apps,
+            other => panic!("unexpected {other:?}"),
+        };
+        let left = apps.iter().map(|a| a.rect[0]).min().unwrap();
+        let right = apps.iter().map(|a| a.rect[0] + a.rect[2]).max().unwrap();
+        (left, right)
+    };
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    wait_for("the apps", || match compositor.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps.iter().any(|a| a.id == "test.p29").then_some(()),
+        _ => None,
+    });
+    compositor.wait_still();
+    let (left, _) = span();
+    assert!(left < 320, "an empty cell's home is the whole screen: {left}");
+
+    let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    compositor.wait_still();
+    compositor.action(Action::Home);
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    compositor.wait_still();
+    let (left, right) = span();
+    assert!(left >= 320 && right <= 1280, "in the panel 960 wide in the middle: {left}..{right}");
+
+    compositor.configure("[home]\nstyle = \"full\"\n");
+    compositor.wait_still();
+    assert!(span().0 < 320, "the whole screen again");
+}

@@ -76,6 +76,8 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("pen.button" | "pen.button2", "none") => tr!("choice-pen-none"),
         ("workspaces.start", "default") => tr!("choice-start-default"),
         ("workspaces.start", "last") => tr!("choice-start-last"),
+        ("home.style", "full") => tr!("choice-home-full"),
+        ("home.style", "window") => tr!("choice-home-window"),
         ("notifications.time_format", "absolute") => tr!("choice-time-absolute"),
         ("notifications.time_format", "relative") => tr!("choice-time-relative"),
         ("overview.lifted_style", "follow") => tr!("choice-lifted-follow"),

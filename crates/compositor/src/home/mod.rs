@@ -47,6 +47,9 @@ const ROW_ICON: i32 = 32;
 const HEAD_H: i32 = 32;
 /// Between the frequent apps and every app, a rule in the middle.
 const RULE_GAP: i32 = 12;
+/// Home as a panel over windows: its corners, and how dark the windows around it go.
+const PANEL_RADIUS: i32 = 20;
+const PANEL_DIM: f64 = 0.5;
 
 pub struct App {
     /// The desktop file id.
@@ -474,6 +477,8 @@ pub struct HomeFacts {
     pub groups: Vec<Group>,
     /// Whether the categories are on, when there are any to turn on: the button by the search.
     pub categorize: Option<bool>,
+    /// Shown as a panel over windows, this part of the display wide and high.
+    pub panel: Option<(f64, f64)>,
 }
 
 /// Where home's parts sit under its top at a text size: the date, the search field and the
@@ -491,25 +496,72 @@ pub fn widget(text: f64) -> Widget {
     Widget { date: px(DATE_TOP), search_top: px(SEARCH_TOP), search_h: px(SEARCH.1), grid: px(WIDGET_H) }
 }
 
-/// Where home's grid ends on a display showing `view`: above the dock, or the keyboard.
-fn bottom(view: Rectangle<i32, Logical>, band: i32, keys: Option<i32>) -> i32 {
-    let over = view.loc.y + view.size.h - crate::dock::height(band) - 8;
-    keys.map_or(over, |top| top.min(over))
+/// Home as a panel this part of the display wide and high, when it is set to be one and comes
+/// over the windows of the cell at hand in `layout`; an empty cell's home is the cell's.
+pub fn panel(settings: &subline_config::Settings, layout: &Layout) -> Option<(f64, f64)> {
+    if settings.choice("home.style") != "window" {
+        return None;
+    }
+    (!layout.cells()[layout.active_cell()].windows().is_empty()).then(|| (settings.number("home.window_width"), settings.number("home.window_height")))
 }
 
-fn columns(view: Rectangle<i32, Logical>) -> i32 {
-    ((view.size.w - 2 * PAD) / CELL.0).max(3)
+/// Where home lays itself out on a display: the whole of it, under the strip and over the dock,
+/// or a panel in its middle over the windows, without the clock.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    /// What home is drawn in.
+    pub view: Rectangle<i32, Logical>,
+    /// Where its parts start under `view`'s top.
+    top: i32,
+    /// Where the grid ends, the keyboard aside.
+    end: i32,
+    pub panel: bool,
 }
 
-fn search_box(view: Rectangle<i32, Logical>, insets: crate::state::Insets, text: f64) -> Rectangle<i32, Logical> {
+/// Home on a display showing `view`; `panel`: as a panel this part of the display wide and high.
+pub fn frame(view: Rectangle<i32, Logical>, insets: crate::state::Insets, band: i32, panel: Option<(f64, f64)>) -> Frame {
+    let dock = crate::dock::height(band);
+    let Some((w, h)) = panel else {
+        return Frame { view, top: insets.top, end: view.loc.y + view.size.h - dock - 8, panel: false };
+    };
+    let area = Rectangle::<i32, Logical>::new((view.loc.x, view.loc.y + insets.top).into(), (view.size.w, (view.size.h - insets.top - dock).max(0)).into());
+    let w = ((view.size.w as f64 * w).round() as i32).max(3 * CELL.0 + 2 * PAD).min(area.size.w);
+    let h = ((view.size.h as f64 * h).round() as i32).min(area.size.h);
+    let rect = Rectangle::new((area.loc.x + (area.size.w - w) / 2, area.loc.y + (area.size.h - h) / 2).into(), (w, h).into());
+    Frame { view: rect, top: 0, end: rect.loc.y + rect.size.h - PAD, panel: true }
+}
+
+impl Frame {
+    /// Where the search field and the grid start under the top: under the clock and the date,
+    /// or at the panel's top.
+    fn parts(&self, text: f64) -> Widget {
+        let widget = widget(text);
+        match self.panel {
+            true => Widget { date: 0, search_top: 0, search_h: widget.search_h, grid: widget.search_h + PAD },
+            false => widget,
+        }
+    }
+
+    /// Where the grid ends: above the dock or the panel's end, or the keyboard.
+    fn bottom(&self, keys: Option<i32>) -> i32 {
+        keys.map_or(self.end, |top| top.min(self.end))
+    }
+
+    fn columns(&self) -> i32 {
+        ((self.view.size.w - 2 * PAD) / CELL.0).max(3)
+    }
+}
+
+fn search_box(frame: &Frame, text: f64) -> Rectangle<i32, Logical> {
+    let view = frame.view;
     let w = SEARCH.0.min(view.size.w - 2 * PAD);
-    let widget = widget(text);
-    Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + insets.top + PAD + widget.search_top).into(), (w, widget.search_h).into())
+    let widget = frame.parts(text);
+    Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + frame.top + PAD + widget.search_top).into(), (w, widget.search_h).into())
 }
 
 /// The button at the search field's right end that turns the categories on and off.
-fn categories_button(view: Rectangle<i32, Logical>, insets: crate::state::Insets, text: f64) -> Rectangle<i32, Logical> {
-    let field = search_box(view, insets, text);
+fn categories_button(frame: &Frame, text: f64) -> Rectangle<i32, Logical> {
+    let field = search_box(frame, text);
     let side = field.size.h - 8;
     Rectangle::new((field.loc.x + field.size.w - 4 - side, field.loc.y + 4).into(), (side, side).into())
 }
@@ -518,13 +570,14 @@ impl Home {
     /// Home's scrolling part on a display showing `view`, scrolled by `offset`: what was found
     /// first (an answer, a command), the frequent apps over a rule, the apps, then the windows and
     /// settings found under their titles.
-    fn sheet(&mut self, view: Rectangle<i32, Logical>, insets: crate::state::Insets, band: i32, facts: &HomeFacts, offset: f64) -> Sheet {
+    fn sheet(&mut self, frame: &Frame, facts: &HomeFacts, offset: f64) -> Sheet {
+        let view = frame.view;
         let shown = self.shown(&facts.query);
-        let columns = columns(view);
+        let columns = frame.columns();
         let width = columns * CELL.0;
         let left = view.loc.x + (view.size.w - width) / 2;
-        let top = view.loc.y + insets.top + PAD + widget(facts.text).grid;
-        let bottom = bottom(view, band, facts.keys);
+        let top = view.loc.y + frame.top + PAD + frame.parts(facts.text).grid;
+        let bottom = frame.bottom(facts.keys);
         // A short display (800x600 at scale 2) leaves the apps no room under the clock.
         let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, (bottom - top).max(0)).into());
         let mut sheet = Sheet { cells: Vec::new(), lines: Vec::new(), heads: Vec::new(), rule: None, picks: Vec::new(), area, min: 0.0, height: 0 };
@@ -578,15 +631,15 @@ impl Home {
         sheet
     }
 
-    fn key(&self, cx: &Cx, facts: &HomeFacts, icons: &crate::icons::Icons, scale: f64) -> BakeKey {
-        let view = cx.viewport;
+    fn key(&self, cx: &Cx, frame: &Frame, facts: &HomeFacts, icons: &crate::icons::Icons, scale: f64) -> BakeKey {
+        let view = frame.view;
         BakeKey {
             layers: LayerKey {
                 view,
                 insets: cx.insets,
                 scale: scale.to_bits(),
-                clock: crate::time::clock(),
-                date: crate::time::date(),
+                clock: if frame.panel { String::new() } else { crate::time::clock() },
+                date: if frame.panel { String::new() } else { crate::time::date() },
                 query: facts.query.clone(),
                 field: facts.field,
                 apps: self.apps.as_ref().map_or(0, Vec::len),
@@ -602,7 +655,7 @@ impl Home {
                 shadow: cx.settings.number("home.label_shadow").to_bits(),
             },
             offset: self.scroll.value(cx.frame).round() as i32,
-            bottom: bottom(view, cx.band, facts.keys),
+            bottom: frame.bottom(facts.keys),
         }
     }
 
@@ -620,17 +673,18 @@ impl Home {
         if slots.is_empty() {
             return Vec::new();
         }
-        let view = cx.viewport;
+        let (screen, frame) = (cx.viewport, frame(cx.viewport, cx.insets, cx.band, facts.panel));
+        let view = frame.view;
         let scale = draw.scale;
-        let key = self.key(cx, facts, draw.icons, scale);
+        let key = self.key(cx, &frame, facts, draw.icons, scale);
         let start = Instant::now();
         let context = draw.renderer.context_id();
-        let sheet = self.sheet(view, cx.insets, cx.band, facts, 0.0);
+        let sheet = self.sheet(&frame, facts, 0.0);
         let area = sheet.area;
         // As tall as every app shown, so that a search does not make a new texture at each key.
         let all = match facts.query.is_empty() {
             true => sheet.height,
-            false => self.sheet(view, cx.insets, cx.band, &HomeFacts { query: String::new(), found: Vec::new(), ..facts.clone() }, 0.0).height,
+            false => self.sheet(&frame, &HomeFacts { query: String::new(), found: Vec::new(), ..facts.clone() }, 0.0).height,
         };
         let icons = !facts.found.is_empty() || self.apps.as_deref().unwrap_or_default().iter().any(|a| a.icon.is_some());
         let bands = Bands::new(area.loc.y - view.loc.y, all.max(sheet.height), icons);
@@ -646,7 +700,7 @@ impl Home {
                 let from = if layer == 0 || layer == 2 { area.loc.y } else { view.loc.y };
                 at[layer] = Point::from((-view.loc.x, y - from));
             }
-            let mut layers = self.content(cx, draw, facts, at, 0.0, false);
+            let mut layers = self.content(cx, draw, &frame, facts, at, 0.0, false);
             let mut content = Vec::new();
             for (layer, _) in bands.layers() {
                 content.append(&mut layers[layer]);
@@ -654,7 +708,7 @@ impl Home {
             if !facts.query.is_empty() {
                 // Every app's name and mark stay ready for when the search is cleared.
                 let all = HomeFacts { query: String::new(), ..facts.clone() };
-                self.content(cx, draw, &all, [Point::from((0, 0)); 4], 0.0, false);
+                self.content(cx, draw, &frame, &all, [Point::from((0, 0)); 4], 0.0, false);
             }
             draw.paint.hold_end();
             let size = Size::<i32, Logical>::from((view.size.w, bands.height)).to_f64().to_physical(scale).to_i32_round();
@@ -672,7 +726,12 @@ impl Home {
                 let n = 4 * n + layer;
                 if layer == 0 || layer == 2 {
                     let Some((first, last)) = showing else { continue };
-                    let first = first.max(0);
+                    // In a panel nothing may reach past its end; on the screen rows go under the dock.
+                    let last = if frame.panel { last.min(area.size.h - key.offset) } else { last };
+                    let first = if frame.panel { first.max(-key.offset) } else { first }.max(0);
+                    if last <= first {
+                        continue;
+                    }
                     let part = Rectangle::new((0, y + first).into(), (view.size.w, last.min(bands.grid) - first).into());
                     let at = origin + Point::from((0, area.loc.y - view.loc.y + key.offset + first));
                     elements.push(layers.element_part(n, part, at, scale, alpha));
@@ -690,7 +749,7 @@ impl Home {
                     Some(layers) => layers_at(layers, 0, Point::from((0, 0)), 1.0),
                     None => {
                         draw.paint.hold_begin(crate::text::Hold::Home);
-                        let content = self.content(cx, draw, facts, [Point::from((-view.loc.x, -view.loc.y)); 4], key.offset as f64, true);
+                        let content = self.content(cx, draw, &frame, facts, [Point::from((-view.loc.x, -view.loc.y)); 4], key.offset as f64, true);
                         draw.paint.hold_end();
                         content.into_iter().flatten().collect()
                     }
@@ -707,7 +766,7 @@ impl Home {
         let plate = facts.chosen.and_then(|at| sheet.plate(at)).map(|p| Rectangle::new(p.loc + Point::from((0, key.offset)), p.size)).filter(|p| area.contains_rect(*p));
         let mut elements = Vec::new();
         for (i, (slot, share)) in slots.iter().enumerate() {
-            let lift = ((1.0 - slot.alpha) * RISE + (1.0 - share) * view.size.h as f64).round() as i32;
+            let lift = ((1.0 - slot.alpha) * RISE + (1.0 - share) * screen.size.h as f64).round() as i32;
             let origin = view.loc + Point::from((slot.dx, slot.dy + lift));
             if opaque(slot) {
                 if let Some(layers) = R::kept(&mut baked.bands).as_mut() {
@@ -720,14 +779,21 @@ impl Home {
                 let at = plate.loc - view.loc + origin;
                 elements.extend(draw.paint.rounded(plate.size, crate::parts::radius(14), role(Role::HomeSelection), scale).shell(&mut *draw.renderer, at, scale, 0.6 * slot.alpha as f32));
             }
+            if frame.panel {
+                let card = Rectangle::new(origin, view.size);
+                let [r, g, b, _] = pal().osd_bg;
+                elements.extend(crate::parts::card(draw.paint, &mut *draw.renderer, card, crate::parts::radius(PANEL_RADIUS), [r, g, b, 255], scale, (slot.alpha * share) as f32));
+            }
         }
-        // Behind the picture, the background dimmed as much as home shows, where it shows.
+        // Behind the picture, the background dimmed as much as home shows, where it shows; around
+        // a panel, the windows.
+        let dim = if frame.panel { dim.max(PANEL_DIM) } else { dim };
         if dim > 0.0 {
             let color = role(Role::HomeScrim).map(|c| c as f32 / 255.0);
             baked.scrims.resize_with(slots.len(), SolidColorBuffer::default);
             for ((slot, share), buffer) in slots.iter().zip(&mut baked.scrims) {
-                buffer.update(view.size, color);
-                let at = (view.loc + Point::from((slot.dx, slot.dy))).to_physical_precise_round(Scale::from(scale));
+                buffer.update(screen.size, color);
+                let at = (screen.loc + Point::from((slot.dx, slot.dy))).to_physical_precise_round(Scale::from(scale));
                 elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(buffer, at, scale, (dim * slot.alpha * share) as f32, Kind::Unspecified)));
             }
         }
@@ -738,14 +804,15 @@ impl Home {
     /// Everything home shows, fully opaque, as layers front to back: the grid's icons, the text
     /// above the grid, the rest of the grid, the search field; each layer moved by its `at`.
     /// `cull`: without the rows wholly outside the grid's area.
-    fn content<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &HomeFacts, at: [Point<i32, Logical>; 4], offset: f64, cull: bool) -> [Vec<ShellElement<R>>; 4]
+    #[allow(clippy::too_many_arguments)]
+    fn content<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, frame: &Frame, facts: &HomeFacts, at: [Point<i32, Logical>; 4], offset: f64, cull: bool) -> [Vec<ShellElement<R>>; 4]
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
         let alpha = 1.0;
-        let view = cx.viewport;
-        let sheet = self.sheet(view, cx.insets, cx.band, facts, offset);
+        let view = frame.view;
+        let sheet = self.sheet(frame, facts, offset);
         let (cells, area) = (&sheet.cells, sheet.area);
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
@@ -757,21 +824,24 @@ impl Home {
         let mut initials: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
         let halo = role(Role::HomeLabelShadow).map(|c| (c as f64 * cx.settings.number("home.label_shadow")).round() as u8);
         let center_x = view.loc.x + view.size.w / 2 + at_above.x;
-        let widget_top = view.loc.y + cx.insets.top + PAD + at_above.y;
+        let widget_top = view.loc.y + frame.top + PAD + at_above.y;
         let mut numerals = Vec::new();
-        if crate::parts::figured() {
-            let clock = crate::time::clock();
-            let pitch = (widget(facts.text).date - CLOCK_GAP) as f64 / 7.0;
-            let size = crate::parts::numeral_size(&clock, pitch);
-            numerals.extend(crate::parts::numeral(paint, renderer, &clock, pitch, pal().lit, Point::from((center_x - size.w / 2, widget_top)), scale, alpha));
-        } else {
-            texts.push((crate::time::clock(), FONT_CLOCK, pal().white, (center_x, widget_top).into()));
+        // A panel has no room for the clock.
+        if !frame.panel {
+            if crate::parts::figured() {
+                let clock = crate::time::clock();
+                let pitch = (widget(facts.text).date - CLOCK_GAP) as f64 / 7.0;
+                let size = crate::parts::numeral_size(&clock, pitch);
+                numerals.extend(crate::parts::numeral(paint, renderer, &clock, pitch, pal().lit, Point::from((center_x - size.w / 2, widget_top)), scale, alpha));
+            } else {
+                texts.push((crate::time::clock(), FONT_CLOCK, pal().white, (center_x, widget_top).into()));
+            }
+            texts.push((crate::time::date(), FONT_DATE, pal().dim, (center_x, widget_top + widget(facts.text).date).into()));
         }
-        texts.push((crate::time::date(), FONT_DATE, pal().dim, (center_x, widget_top + widget(facts.text).date).into()));
         let query = facts.query.clone();
         let mut search = Vec::new();
         {
-            let field = search_box(view, cx.insets, facts.text);
+            let field = search_box(frame, facts.text);
             let line = (FONT_BODY as f64 * facts.text * 1.25).round() as i32;
             // The field's text is with the text above the grid, its plate and mark with the field.
             let (text_y, field) = (field.loc.y + at_above.y, Rectangle::new(field.loc + at_search, field.size));
@@ -799,7 +869,7 @@ impl Home {
             }
             if let Some(on) = facts.categorize {
                 // In front of the field: first.
-                let button = categories_button(view, cx.insets, facts.text);
+                let button = categories_button(frame, facts.text);
                 let button = Rectangle::new(button.loc + at_search, button.size);
                 let mut front = Vec::new();
                 let side = 20;
@@ -964,9 +1034,10 @@ impl Subline {
         let query = self.home_query();
         let chosen = self.home.chosen(&query);
         let found = self.home_found(&query);
+        let panel = self.home_panel();
         let frequent = match query.is_empty() && self.settings.flag("home.frequent") {
             true => {
-                let n = self.viewport().map_or(0, |v| columns(v) as usize);
+                let n = self.viewport().map_or(0, |v| frame(v, self.insets(), self.band(), panel).columns() as usize);
                 self.home.frequent(n)
             }
             false => Vec::new(),
@@ -977,14 +1048,23 @@ impl Subline {
             Some(true) => self.home.groups(),
             _ => Vec::new(),
         };
-        HomeFacts { query, field, keys, text, chosen, found, frequent, groups, categorize }
+        HomeFacts { query, field, keys, text, chosen, found, frequent, groups, categorize, panel }
+    }
+
+    pub fn home_panel(&self) -> Option<(f64, f64)> {
+        panel(&self.settings, self.layout())
+    }
+
+    /// Where home lays itself out on the display at hand.
+    fn home_frame(&self, facts: &HomeFacts) -> Option<Frame> {
+        Some(frame(self.viewport()?, self.insets(), self.band(), facts.panel))
     }
 
     /// Home's scrolling part on the display at hand, with what it was laid out from.
     fn home_sheet(&mut self, offset: f64) -> Option<(Sheet, HomeFacts)> {
-        let view = self.viewport()?;
-        let (insets, facts) = (self.insets(), self.home_facts());
-        Some((self.home.sheet(view, insets, self.band(), &facts, offset), facts))
+        let facts = self.home_facts();
+        let frame = self.home_frame(&facts)?;
+        Some((self.home.sheet(&frame, &facts, offset), facts))
     }
 
     pub fn home_at_top(&self) -> bool {
@@ -1000,7 +1080,8 @@ impl Subline {
         let Some(view) = self.viewport() else { return Vec::new() };
         let Some((sheet, facts)) = self.home_sheet(self.home_offset(self.frame)) else { return Vec::new() };
         let apps = self.home.apps.as_deref().unwrap_or_default();
-        let frequent = if facts.query.is_empty() { facts.frequent.len().min(columns(view) as usize) } else { 0 };
+        let columns = frame(view, self.insets(), self.band(), facts.panel).columns() as usize;
+        let frequent = if facts.query.is_empty() { facts.frequent.len().min(columns) } else { 0 };
         sheet
             .picks
             .iter()
@@ -1056,11 +1137,13 @@ impl Subline {
 
     pub fn home_search_tap(&mut self, pos: Point<f64, Logical>) -> bool {
         let text = self.settings.number("appearance.text_scale");
-        if self.home.has_categories() && self.viewport().is_some_and(|v| categories_button(v, self.insets(), text).to_f64().contains(pos)) {
+        let facts = self.home_facts();
+        let Some(frame) = self.home_frame(&facts) else { return false };
+        if self.home.has_categories() && categories_button(&frame, text).to_f64().contains(pos) {
             self.home_categorize(!self.settings.flag("home.categorize"));
             return true;
         }
-        if self.viewport().is_some_and(|v| search_box(v, self.insets(), text).to_f64().contains(pos)) {
+        if search_box(&frame, text).to_f64().contains(pos) {
             self.home_search_start();
             self.osk_wake();
             return true;
@@ -1088,7 +1171,9 @@ impl Subline {
             return Vec::new();
         }
         let Some(view) = self.viewport() else { return Vec::new() };
-        let r = categories_button(view, self.insets(), self.settings.number("appearance.text_scale"));
+        let facts = self.home_facts();
+        let Some(frame) = self.home_frame(&facts) else { return Vec::new() };
+        let r = categories_button(&frame, self.settings.number("appearance.text_scale"));
         vec![subline_ipc::ControlHit { name: "categories".into(), rect: [r.loc.x - view.loc.x, r.loc.y - view.loc.y, r.size.w, r.size.h] }]
     }
 
@@ -1372,7 +1457,8 @@ impl Subline {
         let icon = self.home.menu.as_ref()?.icon;
         let cell = Rectangle::<i32, Logical>::new(icon.loc - Point::from(((CELL.0 - ICON) / 2, 8)), CELL.into());
         let x = (cell.loc.x + (cell.size.w - crate::draw::MENU_W) / 2).clamp(view.loc.x + PAD, view.loc.x + view.size.w - PAD - crate::draw::MENU_W);
-        let end = bottom(view, band, self.home_facts().keys);
+        let facts = self.home_facts();
+        let end = frame(view, self.insets(), band, facts.panel).bottom(facts.keys);
         let (mut panel, mut rows) = crate::draw::menu_place(x, cell.loc.y + cell.size.h - 8, choices.len(), false);
         if panel.loc.y + panel.size.h > end {
             (panel, rows) = crate::draw::menu_place(x, cell.loc.y, choices.len(), true);

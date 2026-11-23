@@ -57,6 +57,7 @@ impl Subline {
             None => match self.desk().shell.view {
                 View::Ribbon => (1.0, 1.0),
                 View::Overview => (self.overview_zoom(), 1.0),
+                View::Home if self.home_panel().is_some() => (1.0, 0.0),
                 View::Home => (self.overview_zoom(), 0.0),
             },
         }
@@ -102,6 +103,7 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let (popup_window, stamp) = (self.input_popup_window(), self.layout_stamp());
+        let under_panel = crate::home::panel(&self.settings, self.grids.get(here.grid)).is_some();
         let mut front = self.fullscreen_in_front(here.display);
         front.extend(self.pip.windows().cloned());
         let Subline { displays, grids, settings, drag, space, dialogs, input_method, window_fades, .. } = self;
@@ -109,7 +111,8 @@ impl Subline {
         let scene = Scene::new(here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, comings, grid_cells, overview, space, dialogs);
         let now = here.frame;
         let view = here.viewport;
-        let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
+        // Home as a panel goes over the windows rather than in their place.
+        let (zoom, alpha) = (camera.zoom(now), if under_panel { 1.0 } else { camera.presence(now) as f32 });
         let fade = moves.fade.as_ref().map(|f| (f.progress(now), f.lean(now)));
         let (zoom, alpha) = fade.map_or((zoom, alpha), |(p, lean)| (zoom * lean, alpha * p as f32));
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
