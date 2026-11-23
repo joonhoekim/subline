@@ -90,6 +90,7 @@ impl Subline {
     }
 
     pub fn osk_aim(&mut self) {
+        self.osk_follow_target();
         // A finger holds it where a pull has it.
         if self.osk.slide.is_held() {
             return;
@@ -261,7 +262,25 @@ impl Subline {
         self.osk.board.set_hangul(!latin);
     }
 
+    /// Hangul picked with 한/영, for the keyboard and the physical keyboard's composition; where
+    /// only keys go the keyboard shows Latin all the same (`osk_latin_only`).
     pub fn osk_hangul(&self) -> bool {
         self.osk.board.hangul
+    }
+
+    pub fn osk_latin_only(&self) -> bool {
+        self.osk.board.latin_only
+    }
+
+    /// The letters follow the place typed into: one that takes no text gets keys, Latin ones,
+    /// and the keyboard shows Latin there. The outside input method composes Hangul from keys,
+    /// so with it the pick stands.
+    fn osk_follow_target(&mut self) {
+        let latin_only = !self.typing() && !self.lock.locked && self.text_owner() != crate::input::TextOwner::External;
+        if self.osk.board.latin_only != latin_only {
+            self.compose_flush();
+            self.osk.board.set_latin_only(latin_only);
+            self.request_redraw();
+        }
     }
 }

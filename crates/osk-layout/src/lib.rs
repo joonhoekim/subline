@@ -117,7 +117,11 @@ impl Modifiers {
 #[derive(Debug, Clone)]
 pub struct Board {
     pub layer: Layer,
+    /// Hangul picked with 한/영; what shows is `hangul_shown`.
     pub hangul: bool,
+    /// Where it types takes no composed text (no text-input: the characters go out as their
+    /// keys), so the Latin letters show whatever is picked: what is seen is what is typed.
+    pub latin_only: bool,
     pub mods: Modifiers,
     /// A hold layer key under a finger: the layer and the finger's slot.
     pub hold: Option<(Layer, u32)>,
@@ -135,7 +139,7 @@ pub struct Board {
 
 impl Default for Board {
     fn default() -> Self {
-        Self { layer: Layer::Hangul, hangul: true, mods: Modifiers::default(), hold: None, hold_used: false, locked: None, shift_hold: None, shift_used: false, shift_locked: false }
+        Self { layer: Layer::Hangul, hangul: true, latin_only: false, mods: Modifiers::default(), hold: None, hold_used: false, locked: None, shift_hold: None, shift_used: false, shift_locked: false }
     }
 }
 
@@ -190,6 +194,25 @@ impl Board {
         }
     }
 
+    /// Hangul shows, and types.
+    pub fn hangul_shown(&self) -> bool {
+        self.hangul && !self.latin_only
+    }
+
+    /// The letters follow where it types: Latin there takes only keys; the pick is kept for the
+    /// next place that takes text.
+    pub fn set_latin_only(&mut self, on: bool) {
+        if self.latin_only == on {
+            return;
+        }
+        self.latin_only = on;
+        if matches!(self.layer, Layer::Hangul | Layer::HangulShift | Layer::Latin | Layer::LatinShift) {
+            let shifted = self.shifted();
+            self.layer = self.base_layer();
+            self.set_shift(shifted);
+        }
+    }
+
     /// 한/영: the letters change and anything shifted or locked lets go.
     pub fn set_hangul(&mut self, hangul: bool) {
         self.hangul = hangul;
@@ -211,7 +234,7 @@ impl Board {
     }
 
     pub(crate) fn base_layer(&self) -> Layer {
-        if self.hangul { Layer::Hangul } else { Layer::Latin }
+        if self.hangul_shown() { Layer::Hangul } else { Layer::Latin }
     }
 
     /// The layer the keys show now: a held layer key wins, then the page kept up.

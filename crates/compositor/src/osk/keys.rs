@@ -389,7 +389,8 @@ impl Subline {
 
     pub(crate) fn osk_press(&mut self, action: Action) {
         // A password is typed in Latin letters: no Hangul behind the lock, nor for a secret field.
-        if action == Action::Language && (self.lock.locked || self.field.as_ref().is_some_and(|f| f.secret())) {
+        // Nor where the letters go out as keys: there Latin is what is typed.
+        if action == Action::Language && (self.lock.locked || self.field.as_ref().is_some_and(|f| f.secret()) || self.osk.board.latin_only) {
             return;
         }
         // The outside input method composes from keys: characters go to it as their keys.

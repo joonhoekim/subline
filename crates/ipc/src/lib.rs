@@ -1015,6 +1015,10 @@ pub struct ShellState {
     /// The on-screen keyboard, and the physical one's built-in composition, type Hangul.
     #[serde(default)]
     pub osk_hangul: bool,
+    /// Where it types takes only keys (no text-input), so the keyboard shows Latin whatever
+    /// `osk_hangul` says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub osk_latin_only: bool,
     /// How much of the on-screen keyboard is in, in thousandths: following a finger that pulls it
     /// from the right edge or pushes it away, or springing.
     #[serde(default)]

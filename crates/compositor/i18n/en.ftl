@@ -185,6 +185,7 @@ media-paused = Paused
 osk-menu = On-screen keyboard
 osk-menu-hangul = Korean (Dubeolsik)
 osk-menu-latin = English
+osk-latin-only = English · no Korean here
 osk-menu-settings = Keyboard settings…
 dock-pin = Pin to dock
 dock-unpin = Unpin

@@ -310,8 +310,9 @@ fn no_hangul_behind_the_lock() {
     type_on_keys(&c, PASSWORD);
     wait_for("unlocked", || (!c.state().locked).then_some(()));
     c.wait_still();
-    // The keyboard went with the lock; called up again, 한/영 switches.
-    c.action(Action::ToggleKeyboard);
+    // The keyboard went with the lock; up again over a window that takes text, 한/영 switches.
+    let w = common::client::TestWindow::open_typing(&c.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || w.text.entered.load(std::sync::atomic::Ordering::Relaxed).then_some(()));
     wait_for("the keyboard up", || c.state().osk.then_some(()));
     c.wait_still();
     let before = c.state().osk_hangul;

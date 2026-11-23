@@ -743,3 +743,33 @@ fn a_physical_backspace_held_takes_the_syllable_apart_then_the_app_deletes_on() 
     compositor.send(Request::Key { code: BACKSPACE_KEY, pressed: false });
     wait_for("and its release", || w.text.keys.lock().unwrap().contains(&(BACKSPACE_KEY, false)).then_some(()));
 }
+
+/// Typing into a window that takes no composed text (no text-input), the keyboard's letters go
+/// out as keys: it shows Latin there whatever 한/영 says, and 한/영 waits; back on a window that
+/// takes text, Hangul is as it was.
+#[test]
+fn where_only_keys_go_the_keyboard_shows_what_they_type() {
+    let compositor = Compositor::start("952x1520");
+    let plain = TestWindow::open(&compositor.wayland, "test.plain", 0xff202020);
+    wait_for("first buffer", || (plain.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+    let swipe: Vec<_> = (0..8).map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8)).collect();
+    compositor.replay_finger(&swipe);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    let state = compositor.state();
+    assert!(state.osk_hangul && state.osk_latin_only, "Hangul picked, Latin shown over a window that takes keys only");
+    compositor.tap(letter('q'));
+    wait_for("q as its key", || plain.text.keys.lock().unwrap().contains(&(16, true)).then_some(()));
+    compositor.wait_still();
+    assert!(compositor.state().osk_latin_only);
+
+    let typing = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || typing.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("Hangul again", || (!compositor.state().osk_latin_only).then_some(()));
+    compositor.wait_still();
+    for c in "gks".chars() {
+        compositor.tap(letter(c));
+    }
+    wait_for("한 composing", || (*typing.text.preedit.lock().unwrap() == "한").then_some(()));
+}

@@ -1,5 +1,6 @@
 //! The keyboard drawn: its pictures baked once for what they show, the pressed keys, previews and popups over them, and the skin's shaders.
 
+use subline_i18n::tr;
 use super::*;
 
 impl Subline {
@@ -285,13 +286,18 @@ impl Subline {
             match key.action {
                 Action::Language => {
                     let side = (row_h * 0.36 * keys_drawn.text_scale.unwrap_or(1.0)).round().clamp(12.0, 40.0) as u8;
-                    labels.push(Mark::Glyph { glyph: Glyph::Globe { color: ink, size: side }, center: c, alpha: 1.0 });
+                    let alpha = if board.latin_only { 0.35 } else { 1.0 };
+                    labels.push(Mark::Glyph { glyph: Glyph::Globe { color: ink, size: side }, center: c, alpha });
                 }
                 Action::Space if keys_drawn.space_label == Some(false) => {}
                 Action::Space => {
-                    let name = if board.hangul { "한국어" } else { "English" };
+                    let name = match (board.hangul, board.latin_only) {
+                        (true, true) => tr!("osk-latin-only"),
+                        (true, false) => "한국어".into(),
+                        (false, _) => "English".into(),
+                    };
                     let dim = if dark { pal().faint_cool } else { role(Role::OskLanguageDim) };
-                    labels.push(Mark::Text { text: name.into(), font: FONT_SMALL, color: dim, center: c, alpha: 1.0 });
+                    labels.push(Mark::Text { text: name, font: FONT_SMALL, color: dim, center: c, alpha: 1.0 });
                 }
                 _ if !key.label.is_empty() => {
                     let text = match (key.action, latch) {
