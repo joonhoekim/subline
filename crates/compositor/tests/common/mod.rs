@@ -109,6 +109,11 @@ pub fn isolated(dir: &Path) -> Vec<(&'static str, std::ffi::OsString)> {
     ]
 }
 
+/// The compositor the tests run: `SUBLINE_BIN`, else the one cargo built with them.
+pub fn binary() -> PathBuf {
+    std::env::var_os("SUBLINE_BIN").map_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_subline")), PathBuf::from)
+}
+
 /// The Wayland and IPC sockets a subline made in `dir`, once both are there.
 pub fn sockets(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let names: Vec<_> = fs::read_dir(dir).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
@@ -129,6 +134,7 @@ pub struct Start<'a> {
     args: Vec<&'a str>,
     envs: Vec<(&'a str, &'a Path)>,
     config: Option<&'a str>,
+    bin: Option<&'a Path>,
 }
 
 impl<'a> Start<'a> {
@@ -154,8 +160,15 @@ impl<'a> Start<'a> {
         self
     }
 
+    /// The compositor binary to run instead of `binary()`.
+    pub fn bin(mut self, bin: &'a Path) -> Self {
+        self.bin = Some(bin);
+        self
+    }
+
     pub fn start(self) -> Compositor {
-        Compositor::launch(self.size, self.rotation, &self.args, &self.envs, self.config)
+        let bin = self.bin.map_or_else(binary, Path::to_owned);
+        Compositor::launch(&bin, self.size, self.rotation, &self.args, &self.envs, self.config)
     }
 
     /// Drawn on the GPU's render node (`--gpu`); None where there is none.
@@ -171,7 +184,7 @@ impl<'a> Start<'a> {
 
 impl Compositor {
     pub fn new(size: &str) -> Start<'_> {
-        Start { size, rotation: 0, args: Vec::new(), envs: Vec::new(), config: None }
+        Start { size, rotation: 0, args: Vec::new(), envs: Vec::new(), config: None, bin: None }
     }
 
     pub fn start(size: &str) -> Self {
@@ -220,7 +233,7 @@ impl Compositor {
         wait_for("the long press", || (self.state().long_presses_waiting == 0).then_some(()));
     }
 
-    fn launch(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {
+    fn launch(bin: &Path, size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
             "subline-test-{}-{}",
@@ -270,7 +283,7 @@ impl Compositor {
         }
         let data_dirs = std::env::join_paths(data_dirs).unwrap();
         let gpu = Self::on_gpu() && !args.contains(&"--gpu");
-        let child = Command::new(env!("CARGO_BIN_EXE_subline"))
+        let child = Command::new(bin)
             .arg(format!("--headless={size}"))
             .args(gpu.then_some("--gpu"))
             .arg(format!("--touch-rotation={rotation}"))

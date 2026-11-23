@@ -738,6 +738,9 @@ pub struct PerfStatus {
     pub culprits: Vec<(String, u64)>,
     /// Frames that drew home, a cell cover or the background picture anew.
     pub bakes: Vec<(String, u64)>,
+    /// What the shell's caches made anew while building the main display's frames, by kind.
+    #[serde(default)]
+    pub rasters: Vec<RasterStat>,
     /// Frames (on the device) with an element other than the cursor put on a plane as it is, with
     /// one drawn because its format suits no plane, and with one whose plane failed.
     #[serde(default)]
@@ -776,6 +779,21 @@ pub struct InputPerf {
     pub shown: Spread,
     /// The event's time to that vblank.
     pub total: Spread,
+}
+
+/// A kind of picture (labels, shapes, glyphs, figures) or measured text the shell's caches made
+/// anew, a miss, over the frames kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RasterStat {
+    pub kind: String,
+    /// Made in one frame.
+    pub p50: u32,
+    pub p90: u32,
+    pub max: u32,
+    /// Frames that made any, all made, and those made in slow frames.
+    pub frames: u64,
+    pub total: u64,
+    pub slow: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

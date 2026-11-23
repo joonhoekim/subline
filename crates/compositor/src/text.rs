@@ -504,9 +504,15 @@ pub struct Paint {
     pub glyph_bakes: u64,
     /// How many figures (gauges, charts) have been rasterized.
     pub figure_bakes: u64,
+    /// What the caches made anew, by `RASTER_KINDS`: their misses, counted for `perf`.
+    pub rasters: [u64; 5],
     /// `appearance.text_scale`; 0 until set, as 1.
     text_scale: f32,
 }
+
+/// The kinds of `Paint::rasters`: labels (text), shapes (and rings), status glyphs, figures, and
+/// texts measured.
+pub const RASTER_KINDS: [&str; 5] = ["labels", "shapes", "glyphs", "figures", "measures"];
 
 /// A shape is big from this many pixels on.
 const BIG: i64 = 256 * 256;
@@ -586,8 +592,11 @@ impl Paint {
         let key = (text.to_owned(), (size * 100.0) as u32, color, (scale * 100.0) as u64, block, halo);
         let frame = self.stamp();
         let sized = self.sized(size);
-        let Self { text: raster, labels, .. } = self;
-        let entry = labels.entry(key).or_insert_with(|| (raster.render(text, sized, color, scale, block, halo), frame));
+        let Self { text: raster, labels, rasters, .. } = self;
+        let entry = labels.entry(key).or_insert_with(|| {
+            rasters[0] += 1;
+            (raster.render(text, sized, color, scale, block, halo), frame)
+        });
         entry.1 = entry.1.max(frame);
         &entry.0
     }
@@ -595,8 +604,9 @@ impl Paint {
     pub fn rounded(&mut self, size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) -> &Label {
         let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
         let frame = self.stamp();
-        let Self { shapes, big_shape_bakes, .. } = self;
+        let Self { shapes, big_shape_bakes, rasters, .. } = self;
         let entry = shapes.entry(key).or_insert_with(|| {
+            rasters[1] += 1;
             let label = rounded(size, radius, color, scale);
             if label.area() >= BIG {
                 *big_shape_bakes += 1;
@@ -611,16 +621,21 @@ impl Paint {
     pub fn ring(&mut self, size: Size<i32, Logical>, radius: i32, width: i32, color: [u8; 4], scale: f64) -> &Label {
         let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
         let frame = self.stamp();
-        let entry = self.rings.entry((key, width)).or_insert_with(|| (ring(size, radius, width, color, scale), frame));
+        let Self { rings, rasters, .. } = self;
+        let entry = rings.entry((key, width)).or_insert_with(|| {
+            rasters[1] += 1;
+            (ring(size, radius, width, color, scale), frame)
+        });
         entry.1 = entry.1.max(frame);
         &entry.0
     }
 
     pub fn glyph(&mut self, glyph: Glyph, scale: f64) -> &Label {
         let frame = self.stamp();
-        let Self { glyphs, glyph_bakes, .. } = self;
+        let Self { glyphs, glyph_bakes, rasters, .. } = self;
         let entry = glyphs.entry((glyph, (scale * 100.0) as u64, crate::look::generation())).or_insert_with(|| {
             *glyph_bakes += 1;
+            rasters[2] += 1;
             (glyph.raster(scale), frame)
         });
         entry.1 = entry.1.max(frame);
@@ -630,9 +645,10 @@ impl Paint {
     /// A picture drawn by `make` at `scale`, kept by `key`: whatever tells it from every other.
     pub fn figure(&mut self, key: u64, scale: f64, make: impl FnOnce() -> Label) -> &Label {
         let frame = self.stamp();
-        let Self { figures, figure_bakes, .. } = self;
+        let Self { figures, figure_bakes, rasters, .. } = self;
         let entry = figures.entry((key, (scale * 100.0) as u64)).or_insert_with(|| {
             *figure_bakes += 1;
+            rasters[3] += 1;
             (make(), frame)
         });
         entry.1 = entry.1.max(frame);
@@ -666,8 +682,11 @@ impl Paint {
     pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
         let frame = self.stamp();
         let sized = self.sized(size);
-        let Self { text: raster, sizes, .. } = self;
-        let entry = sizes.entry((text.to_owned(), (size * 100.0) as u32, block)).or_insert_with(|| (raster.measure(text, sized, block), frame));
+        let Self { text: raster, sizes, rasters, .. } = self;
+        let entry = sizes.entry((text.to_owned(), (size * 100.0) as u32, block)).or_insert_with(|| {
+            rasters[4] += 1;
+            (raster.measure(text, sized, block), frame)
+        });
         entry.1 = entry.1.max(frame);
         entry.0
     }

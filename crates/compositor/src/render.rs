@@ -71,6 +71,7 @@ impl Subline {
     {
         let started = Instant::now();
         let bakes = self.bake_counts(here.display);
+        let rasters = self.paint.rasters;
         let mut laps = Laps::new(started);
         let mut elements = self.surfaces_elements(here, renderer, scale, &mut laps);
         renderer.glass(&mut elements, here.viewport.to_physical_precise_round(scale));
@@ -83,7 +84,8 @@ impl Subline {
         let panel = here.main && !here.mirror;
         if self.perf.on && panel {
             let now = self.bake_counts(here.display);
-            self.perf.built(build, laps.spent, std::array::from_fn(|i| now[i] != bakes[i]));
+            let made = std::array::from_fn(|i| (self.paint.rasters[i] - rasters[i]) as u32);
+            self.perf.built(build, laps.spent, std::array::from_fn(|i| now[i] != bakes[i]), made);
         }
         if self.perf.overlay && panel {
             let overlay = self.perf_overlay(here.viewport, renderer, &elements, scale);

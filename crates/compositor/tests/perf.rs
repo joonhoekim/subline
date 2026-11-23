@@ -35,13 +35,14 @@ fn records_frames_while_on() {
     }
     assert!(status.gaps.iter().sum::<u64>() > 0, "{:?}", status.gaps);
     assert_eq!(status.bakes.len(), 4);
+    assert_eq!(status.rasters.iter().map(|r| r.kind.as_str()).collect::<Vec<_>>(), ["labels", "shapes", "glyphs", "figures", "measures"]);
 
     let path = compositor.dir().join("perf.jsonl");
     let dumped = perf(&compositor, PerfCommand::Dump { path: path.clone() });
     let text = std::fs::read_to_string(&path).unwrap();
     let lines: Vec<serde_json::Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), dumped.kept);
-    assert!(lines.iter().all(|l| l["build_us"].is_u64() && l["parts"]["strip"].is_u64() && l["queued"].is_boolean()));
+    assert!(lines.iter().all(|l| l["build_us"].is_u64() && l["parts"]["strip"].is_u64() && l["queued"].is_boolean() && l["rasters"]["labels"].is_u64()));
     assert!(lines.iter().any(|l| l["render_us"].is_u64()));
 
     let stopped = perf(&compositor, PerfCommand::Off);
@@ -95,6 +96,27 @@ fn overview_empty_cells_are_rasterized_once() {
     assert_eq!(step(true, false), whole, "the second entry draws the cells from the cache");
     assert_eq!(step(true, true), whole);
     assert!(perf(&compositor, PerfCommand::Status).frames > frames);
+}
+
+#[test]
+fn a_frame_that_rasterizes_is_counted() {
+    let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
+    compositor.wait_still();
+    perf(&compositor, PerfCommand::On);
+    let bakes = compositor.state().shape_bakes;
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    let big = compositor.state().shape_bakes - bakes;
+    assert!(big > 0, "the empty cells are big shapes");
+    let status = perf(&compositor, PerfCommand::Status);
+    let shapes = status.rasters.iter().find(|r| r.kind == "shapes").unwrap();
+    assert!(shapes.total >= big && shapes.frames > 0 && shapes.max > 0, "{shapes:?}, {big} big");
+    assert!(shapes.frames < status.kept as u64, "only the frames that drew a shape first: {shapes:?} of {}", status.kept);
+
+    let path = compositor.dir().join("perf.jsonl");
+    perf(&compositor, PerfCommand::Dump { path: path.clone() });
+    let made: u64 = std::fs::read_to_string(&path).unwrap().lines().map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["rasters"]["shapes"].as_u64().unwrap()).sum();
+    assert_eq!(made, shapes.total);
 }
 
 fn mem(compositor: &Compositor) -> subline_ipc::MemStatus {
