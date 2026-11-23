@@ -9,7 +9,7 @@
 #         drag on the shell's own surfaces); the card tells it first on a touch display
 #   done: "view:home|overview|cell" (or "view:!overview", away from it), "whole", "panel:control-center|notifications",
 #         "detail", "osk", "!osk", "default", "capture", "picker", "more:windows", "fewer:windows",
-#         "changed:focused|workspace|grid|width|maximized|hangul|place|arrangement|sent"
+#         "changed:focused|cell|grid|width|maximized|hangul|place|arrangement|sent"
 #   figure: "keys" draws the direction keys as bound, the step's own lit; "space" the grid's
 #           cells with the tiles at hand; "overview", "whole" that framed as seen;
 #           "grids" each display's grids; "displays" that with another display where there is one
@@ -86,7 +86,7 @@ en = "Open one more. The tile at hand splits in half again."
 [[chapter.step]]
 id = "left"
 figure = "keys"
-action = "focus-column-left"
+action = "focus-left"
 touch_ko = "왼쪽 창 누르기"
 touch_en = "Tap the window on the left"
 done = ["changed:focused"]
@@ -95,13 +95,13 @@ en = "Go to the window on the left."
 
 [[chapter.step]]
 id = "size"
-action = "cycle-column-width"
-with = ["widen-column", "narrow-column"]
+action = "cycle-split"
+with = ["grow-tile", "shrink-tile"]
 touch_ko = "지금 타일과 옆 타일 사이의 경계를 끌기"
 touch_en = "Drag the seam between this tile and the one beside it"
 done = ["changed:width"]
-ko = "창 크기를 바꿔 보세요. 한 키는 정해 둔 크기들을 돌아가며 고르고, 다른 둘은 한 단계씩 넓히고 좁혀요."
-en = "Change the window's size. One key goes round a set of sizes, the other two widen and narrow it a step at a time."
+ko = "나눔 비율을 바꿔 보세요. 한 키는 정해 둔 비율들을 돌아가며 고르고, 다른 둘은 지금 타일을 한 단계씩 키우고 줄여요."
+en = "Change the split share. One key goes round a set of shares, the other two grow and shrink the tile at hand a step at a time."
 
 [[chapter.step]]
 id = "maximize"
@@ -120,23 +120,23 @@ en = "Once more, and the tiles go back to their places."
 [[chapter.step]]
 id = "down"
 figure = "keys"
-action = "focus-workspace-down"
-done = ["changed:workspace"]
+action = "focus-down"
+done = ["changed:cell"]
 ko = "아래로 가 보세요. 칸 안에 위아래로 놓인 타일이 있으면 그것을 지나고, 칸 끝에 이르면 아래 칸으로 넘어가요. 칸이 바뀔 때까지 가 보세요."
 en = "Go down: through any tiles stacked in the cell, then past its edge into the cell below. Keep going until the cell changes."
 
 [[chapter.step]]
 id = "up"
 figure = "keys"
-action = "focus-workspace-up"
-done = ["changed:workspace"]
+action = "focus-up"
+done = ["changed:cell"]
 ko = "위로 돌아와 보세요."
 en = "Come back up."
 
 [[chapter.step]]
 id = "carry"
 figure = "keys"
-action = "move-column-to-workspace-down"
+action = "move-tile-down"
 touch_ko = "오버뷰에서 지금 창을 길게 눌러 다른 칸에 끌어 놓기"
 touch_en = "In the overview, hold this window and drop it in another cell"
 done = ["changed:place"]
@@ -145,7 +145,7 @@ en = "Add Shift and the window comes with you. Take the window down."
 
 [[chapter.step]]
 id = "default"
-action = "focus-default-workspace"
+action = "focus-default-cell"
 done = ["default"]
 ko = "어디 있는지 모르겠으면 기본 칸(격자의 가운데)으로 돌아와요. 돌아와 보세요."
 en = "Lost? Come back to the default cell, the middle of the grid. Try it."
@@ -356,10 +356,10 @@ en = "Looks, feel and the rest are changed in the settings app. You can take thi
 
 # Actions the tour does not teach, and why.
 [skip]
-focus-column-right = "the other way of focus-column-left"
-move-column-left = "a step further than moving focus; the overview's drag and the shortcuts page have it"
-move-column-right = "as move-column-left"
-move-column-to-workspace-up = "the other way of move-column-to-workspace-down"
+focus-right = "the other way of focus-left"
+move-tile-left = "a step further than moving focus; the overview's drag and the shortcuts page have it"
+move-tile-right = "as move-tile-left"
+move-tile-up = "the other way of move-tile-down"
 focus-display-up = "as left and right, which the grids chapter names; its words tell up and down"
 focus-display-down = "as focus-display-up"
 move-window-to-display-up = "as left and right, which the grids chapter names; its words tell up and down"

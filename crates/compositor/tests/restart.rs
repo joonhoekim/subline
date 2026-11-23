@@ -80,9 +80,9 @@ impl Instance {
 
     fn apps(&self) -> Vec<Vec<String>> {
         self.state()
-            .workspaces
+            .cells
             .iter()
-            .map(|w| w.columns.iter().map(|c| c.window.app_id.clone().unwrap_or_default()).collect::<Vec<_>>())
+            .map(|w| w.tiles.iter().map(|c| c.window.app_id.clone().unwrap_or_default()).collect::<Vec<_>>())
             .filter(|w| !w.is_empty())
             .collect()
     }
@@ -151,9 +151,9 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
 
     // Away from the default (middle) cells: the panel's top left, the monitor's bottom right.
     sl.try_send(&Request::Action(subline_ipc::Action::FocusDisplayRight));
-    sl.try_send(&Request::Workspace(9));
+    sl.try_send(&Request::Cell(9));
     sl.try_send(&Request::Action(subline_ipc::Action::FocusDisplayLeft));
-    sl.try_send(&Request::Workspace(1));
+    sl.try_send(&Request::Cell(1));
     let cells = |sl: &Instance| sl.state().displays.iter().map(|d| d.cell).collect::<Vec<_>>();
     assert_eq!(cells(&sl), [0, 8]);
     let mut windows = Vec::new();
@@ -184,7 +184,7 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
         wait_for("drawn again", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     }
     wait_for("the arrangement back", || (sl.apps() == before).then_some(()));
-    assert_eq!(cells(&sl), [0, 8], "each display on the cell it was on, whatever workspaces.start says");
+    assert_eq!(cells(&sl), [0, 8], "each display on the cell it was on, whatever grid.start says");
     drop(windows);
 
     // Again: the new image restarts as the first did.

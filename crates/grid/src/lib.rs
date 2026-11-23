@@ -1,4 +1,4 @@
-//! Where a direction leads: from a cell of a grid of workspaces to the one beside it, from a tile
+//! Where a direction leads: from a cell of a grid to the one beside it, from a tile
 //! to the tile beside it, and into the next cell at the tile level with the one left. Cells are
 //! numbers and tiles plain rectangles, in whole px or in fractions, so any window manager can
 //! keep its own windows and ask.
@@ -79,8 +79,8 @@ impl Grid {
         along(index / cols_was, was.rows.max(1), self.rows.max(1)) * cols_now + along(index % cols_was, cols_was, cols_now)
     }
 
-    /// Where workspace `index` goes in this grid: `centred` from grid `was`, or from a list of
-    /// workspaces (`None`) row by row, those past the last cell into it.
+    /// Where cell `index` goes in this grid: `centred` from grid `was`, or from a list of
+    /// cells (`None`) row by row, those past the last cell into it.
     pub fn cell_from(self, index: usize, was: Option<Grid>) -> usize {
         match was {
             Some(was) => self.centred(index, was),
@@ -218,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn workspaces_fill_a_grid_row_by_row() {
+    fn cells_fill_a_grid_row_by_row() {
         let g = Grid::new(2, 2);
         assert_eq!((0..6).map(|i| g.cell_from(i, None)).collect::<Vec<_>>(), [0, 1, 2, 3, 3, 3]);
         assert_eq!(Grid::new(1, 1).cell_from(4, Some(Grid::new(3, 3))), 0, "everything into the one cell left");

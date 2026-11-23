@@ -14,7 +14,7 @@ fn replayed_taps_move_focus_between_tiles() {
     wait_for("window b", || (compositor.focused_app()? == "test.b").then_some(()));
 
     // They share the cell, a on the left.
-    compositor.action(Action::FocusColumnLeft);
+    compositor.action(Action::FocusLeft);
     for w in [&a, &b] {
         wait_for("half-width redraw", || (w.drawn_width.load(Ordering::Relaxed) == 760).then_some(()));
     }

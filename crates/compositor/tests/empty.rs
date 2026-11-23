@@ -61,7 +61,7 @@ fn the_picture_is_behind_empty_cells_and_the_overview() {
     compositor.wait_still();
     // Drawn while there was no window yet.
     let bakes = compositor.state().home_bakes;
-    compositor.send(Request::Workspace(6));
+    compositor.send(Request::Cell(6));
     compositor.wait_still();
     assert_eq!((compositor.state().view, empty(&compositor).as_deref()), (View::Home, Some("none")));
     let shot = wait_for("the picture", || {
@@ -105,7 +105,7 @@ fn the_portal_sets_the_picture() {
     let copy = compositor.data_home().join("subline/backgrounds").join(green.file_name().unwrap());
     assert!(copy.is_file(), "kept a copy");
     assert!(compositor.config_text().contains(&*copy.to_string_lossy()), "{}", compositor.config_text());
-    compositor.send(Request::Workspace(6));
+    compositor.send(Request::Cell(6));
     wait_for("the picture", || (share(&compositor.screenshot(), PICTURE) > 0.5).then_some(()));
     assert_eq!(call(&uri, "lockscreen").as_deref(), Some("(uint32 2,)"), "the lock screen has no picture of its own");
     assert_eq!(call("https://example.com/a.png", "background").as_deref(), Some("(uint32 2,)"));
@@ -172,7 +172,7 @@ fn the_cover_gives_way_to_home_pulled_up() {
     assert_eq!((state.empty.as_deref(), state.home_bakes), (Some("cover"), 0), "the cover by default");
     let bakes = state.cover_bakes;
     assert!(bakes > 0);
-    compositor.configure(&format!("{}[workspaces]\nnames = [\"\", \"\", \"\", \"\", \"메일\"]\n", config(None, "follow_physical = false")));
+    compositor.configure(&format!("{}[grid]\nnames = [\"\", \"\", \"\", \"\", \"메일\"]\n", config(None, "follow_physical = false")));
     wait_for("the cell's new name drawn", || {
         compositor.screenshot();
         (compositor.state().cover_bakes > bakes).then_some(())
@@ -210,7 +210,7 @@ fn the_cover_gives_way_to_home_pulled_up() {
     compositor.replay_events(&lift(&held));
     compositor.wait_still();
     let state = compositor.state();
-    assert_eq!((state.active_workspace, state.empty.as_deref()), (5, Some("cover")), "the next cell starts from its cover");
+    assert_eq!((state.current_cell, state.empty.as_deref()), (5, Some("cover")), "the next cell starts from its cover");
 }
 
 /// Following the physical keyboard: home without one, nothing with one; the chosen content

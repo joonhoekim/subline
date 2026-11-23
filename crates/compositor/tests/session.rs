@@ -6,12 +6,12 @@ use common::{Compositor, client::TestWindow, wait_for};
 use subline_ipc::{PowerHook, Request};
 
 /// Each cell's apps, the empty cells left out.
-fn columns(compositor: &Compositor) -> Vec<Vec<String>> {
+fn tiles(compositor: &Compositor) -> Vec<Vec<String>> {
     compositor
         .state()
-        .workspaces
+        .cells
         .iter()
-        .map(|w| w.columns.iter().map(|c| c.window.app_id.clone().unwrap_or_default()).collect())
+        .map(|w| w.tiles.iter().map(|c| c.window.app_id.clone().unwrap_or_default()).collect())
         .filter(|w: &Vec<_>| !w.is_empty())
         .collect()
 }
@@ -23,17 +23,17 @@ fn grids_their_displays_and_what_those_showed_come_back() {
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
     let cell = |app: Option<&str>, display: &str| {
-        let mut cells = vec![r#"{"active":0,"columns":[]}"#.to_owned(); 9];
+        let mut cells = vec![r#"{"active":0,"windows":[]}"#.to_owned(); 9];
         if let Some(app) = app {
-            cells[4] = format!(r#"{{"active":0,"columns":[{{"app_id":"{app}"}}]}}"#);
+            cells[4] = format!(r#"{{"active":0,"windows":[{{"app_id":"{app}"}}]}}"#);
         }
-        format!(r#"{{"active":4,"workspaces":[{}],"display":"{display}","size":[3,3]}}"#, cells.join(","))
+        format!(r#"{{"active":4,"cells":[{}],"display":"{display}","size":[3,3]}}"#, cells.join(","))
     };
     let displays = r#"[{"edid":"subline|headless|0","grid":1},{"edid":"subline|headless|1","grid":0},{"edid":"Dell|U2720Q|9","grid":3}]"#;
     let grids = [
         cell(Some("test.a"), "subline|headless|1"),
         cell(Some("test.b"), "subline|headless|0"),
-        r#"{"active":0,"workspaces":[]}"#.to_owned(),
+        r#"{"active":0,"cells":[]}"#.to_owned(),
         cell(None, "Dell|U2720Q|9"),
     ];
     let text = format!(r#"{{"grids":[{}],"displays":{displays}}}"#, grids.join(","));
@@ -41,7 +41,7 @@ fn grids_their_displays_and_what_those_showed_come_back() {
     for app in ["a", "b"] {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     }
-    fs::write(dir.join("subline/config.toml"), "version = 1\n[workspaces]\nstart = \"last\"\n").unwrap();
+    fs::write(dir.join("subline/config.toml"), "version = 1\n[grid]\nstart = \"last\"\n").unwrap();
     let compositor = Compositor::new("1520x952,1280x720").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
 
     let mut windows = Vec::new();
@@ -73,7 +73,7 @@ fn the_apps_closing_on_a_shutdown_do_not_empty_the_saved_session() {
 
     compositor.send(Request::Power(PowerHook::PrepareForShutdown(true)));
     drop(a);
-    wait_for("a gone", || (!columns(&compositor).into_iter().flatten().any(|app| app == "test.a")).then_some(()));
+    wait_for("a gone", || (!tiles(&compositor).into_iter().flatten().any(|app| app == "test.a")).then_some(()));
     compositor.send(Request::Power(PowerHook::PrepareForShutdown(true)));
     assert!(saved("test.a"), "kept as it was when the shutdown began");
 
@@ -94,11 +94,11 @@ fn a_window_asking_to_be_maximized_comes_back_to_its_cell_on_the_other_display()
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
     let grid = |apps: &[&str], display: &str| {
-        let mut cells = vec![r#"{"active":0,"columns":[]}"#.to_owned(); 9];
-        let columns: Vec<String> = apps.iter().map(|a| format!(r#"{{"app_id":"{a}"}}"#)).collect();
+        let mut cells = vec![r#"{"active":0,"windows":[]}"#.to_owned(); 9];
+        let windows: Vec<String> = apps.iter().map(|a| format!(r#"{{"app_id":"{a}"}}"#)).collect();
         let tiles = if apps.len() == 2 { r#"{"split":{"ratio":0.5,"first":"leaf","second":"leaf"}}"# } else { r#""leaf""# };
-        cells[4] = format!(r#"{{"active":0,"columns":[{}],"tiles":{tiles}}}"#, columns.join(","));
-        format!(r#"{{"active":4,"workspaces":[{}],"display":"{display}","size":[3,3]}}"#, cells.join(","))
+        cells[4] = format!(r#"{{"active":0,"windows":[{}],"tiles":{tiles}}}"#, windows.join(","));
+        format!(r#"{{"active":4,"cells":[{}],"display":"{display}","size":[3,3]}}"#, cells.join(","))
     };
     let grids = [grid(&["test.code"], "subline|headless|0"), grid(&["test.web", "test.files"], "subline|headless|1")];
     let displays = r#"[{"edid":"subline|headless|0","grid":0},{"edid":"subline|headless|1","grid":1}]"#;
@@ -120,7 +120,7 @@ fn a_window_asking_to_be_maximized_comes_back_to_its_cell_on_the_other_display()
     wait_for("both back", || (counts(&compositor).iter().sum::<usize>() == 3).then_some(()));
     assert_eq!(counts(&compositor), vec![1, 2], "the file manager in the other display's grid");
     compositor.send(Request::Grid(2));
-    let cell: Vec<(String, i32)> = compositor.state().workspaces[4].columns.iter().map(|c| (c.window.app_id.clone().unwrap_or_default(), c.tile.map_or(-1, |t| t[0]))).collect();
+    let cell: Vec<(String, i32)> = compositor.state().cells[4].tiles.iter().map(|c| (c.window.app_id.clone().unwrap_or_default(), c.tile.map_or(-1, |t| t[0]))).collect();
     assert_eq!(cell, vec![("test.web".to_owned(), 0), ("test.files".to_owned(), 960)], "side by side as they were");
     drop(windows);
     let _ = fs::remove_dir_all(&dir);
@@ -135,11 +135,11 @@ fn an_editors_windows_go_back_to_their_folders_cells() {
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
     let folders = ["subline", "nixos-config", "evcp"];
-    let mut cells = vec![r#"{"active":0,"columns":[]}"#.to_owned(); 9];
+    let mut cells = vec![r#"{"active":0,"windows":[]}"#.to_owned(); 9];
     for (i, folder) in folders.iter().enumerate() {
-        cells[3 + i] = format!(r#"{{"active":0,"columns":[{{"app_id":"test.code","title":"main.rs - {folder} - Code"}}],"tiles":"leaf"}}"#);
+        cells[3 + i] = format!(r#"{{"active":0,"windows":[{{"app_id":"test.code","title":"main.rs - {folder} - Code"}}],"tiles":"leaf"}}"#);
     }
-    let text = format!(r#"{{"grids":[{{"active":4,"workspaces":[{}],"display":"subline|headless|0","size":[3,3]}}]}}"#, cells.join(","));
+    let text = format!(r#"{{"grids":[{{"active":4,"cells":[{}],"display":"subline|headless|0","size":[3,3]}}]}}"#, cells.join(","));
     fs::write(dir.join("subline/session.json"), text).unwrap();
     fs::write(dir.join("applications/test.code.desktop"), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     let compositor = Compositor::new("1920x1080").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
@@ -154,7 +154,7 @@ fn an_editors_windows_go_back_to_their_folders_cells() {
     for (w, folder) in windows.iter().zip(["evcp", "subline", "nixos-config"]) {
         w.ask_now(common::client::Ask::Title(format!("Welcome - {folder} - Code")));
     }
-    let cells = |c: &Compositor| c.state().workspaces.iter().map(|w| w.columns.iter().map(|c| c.window.title.clone().unwrap_or_default()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>();
+    let cells = |c: &Compositor| c.state().cells.iter().map(|w| w.tiles.iter().map(|c| c.window.title.clone().unwrap_or_default()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>();
     let expected: Vec<String> = ["", "", "", "Welcome - subline - Code", "Welcome - nixos-config - Code", "Welcome - evcp - Code", "", "", ""].map(str::to_owned).to_vec();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while cells(&compositor) != expected && std::time::Instant::now() < deadline {

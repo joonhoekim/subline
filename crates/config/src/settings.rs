@@ -51,10 +51,10 @@ pub struct Settings {
     given: BTreeSet<&'static str>,
     /// `[keys.bind]`: key combination → action, in file order.
     pub bindings: Vec<(String, String)>,
-    /// The names of each grid's cells, by grid counted from 0: `[workspaces] names` for grid 1,
+    /// The names of each grid's cells, by grid counted from 0: `[grid] names` for grid 1,
     /// `names_2` … `names_9` for the others; empty for none.
     names: BTreeMap<usize, Vec<String>>,
-    /// `[workspaces] size_1` … `size_9` = `"칸x줄"`: a grid's own (rows, columns);
+    /// `[grid] size_1` … `size_9` = `"칸x줄"`: a grid's own (rows, columns);
     /// the others have `count` and `columns`.
     pub grid_sizes: BTreeMap<usize, (usize, usize)>,
     /// `[dock] pinned`: desktop file ids or app_ids, in dock order.
@@ -205,14 +205,14 @@ impl Settings {
                     }
                     continue;
                 }
-                if key == "workspaces.names" {
+                if key == "grid.names" {
                     match value.as_array() {
                         Some(names) => _ = settings.names.insert(0, names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect()),
-                        None => warnings.push(tr!("warning-not-string-list", key = "workspaces.names")),
+                        None => warnings.push(tr!("warning-not-string-list", key = "grid.names")),
                     }
                     continue;
                 }
-                if let Some(n) = key.strip_prefix("workspaces.names_").and_then(|n| n.parse::<usize>().ok()).filter(|n| (2..=9).contains(n)) {
+                if let Some(n) = key.strip_prefix("grid.names_").and_then(|n| n.parse::<usize>().ok()).filter(|n| (2..=9).contains(n)) {
                     match value.as_array() {
                         Some(names) => {
                             settings.names.insert(n - 1, names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect());
@@ -221,7 +221,7 @@ impl Settings {
                     }
                     continue;
                 }
-                if let Some(n) = key.strip_prefix("workspaces.size_").and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=9).contains(n)) {
+                if let Some(n) = key.strip_prefix("grid.size_").and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=9).contains(n)) {
                     match value.as_str().and_then(parse_grid_size) {
                         Some((rows, columns)) => {
                             let odd = |n: usize| n | 1;
@@ -338,7 +338,7 @@ impl Settings {
                 Err(why) => warnings.push(tr!("warning-bad-value", key = format!("look.{look}.{tune}"), reason = why)),
             }
         }
-        for key in ["workspaces.rows", "workspaces.columns"] {
+        for key in ["grid.rows", "grid.columns"] {
             let n = settings.number(key).round();
             if n % 2.0 == 0.0 {
                 warnings.push(tr!("warning-grid-count-odd", key = key, given = n, read = n + 1.0));
@@ -390,13 +390,13 @@ impl Settings {
     }
 
     /// Grid `grid`'s (counted from 0) rows and columns: its own size, else
-    /// `workspaces.rows` by `workspaces.columns`.
+    /// `grid.rows` by `grid.columns`.
     pub fn grid_size(&self, grid: usize) -> (usize, usize) {
         self.grid_sizes.get(&(grid + 1)).copied().unwrap_or_else(|| self.default_grid_size())
     }
 
     pub fn default_grid_size(&self) -> (usize, usize) {
-        (self.number("workspaces.rows").round() as usize, self.number("workspaces.columns").round() as usize)
+        (self.number("grid.rows").round() as usize, self.number("grid.columns").round() as usize)
     }
 
     pub fn number(&self, key: &str) -> f64 {

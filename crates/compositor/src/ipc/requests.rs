@@ -77,7 +77,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         Request::Preset(_) => Kind::Other,
         Request::Pen { .. } => Kind::Pen,
         Request::Action(Action::Lock | Action::Suspend) => Kind::Other,
-        Request::Action(_) | Request::Workspace { .. } | Request::Grid { .. } | Request::SendToGrid { .. } => Kind::Shell,
+        Request::Action(_) | Request::Cell { .. } | Request::Grid { .. } | Request::SendToGrid { .. } => Kind::Shell,
         Request::Perf(_) | Request::Screenshot { .. } | Request::Shot { .. } | Request::Replay { .. }
         | Request::OutputAdd { .. } | Request::OutputAddTwin { .. } | Request::OutputRemove { .. } | Request::OutputSet { .. }
         | Request::InputPad { .. } | Request::PointerMotion { .. } | Request::PointerButton { .. }
@@ -127,8 +127,8 @@ impl Subline {
                 self.perform(action);
                 Ok(Response::Handled)
             }
-            Request::Workspace(0) => Err("workspaces count from 1".into()),
-            Request::Workspace(n) => {
+            Request::Cell(0) => Err("cells count from 1".into()),
+            Request::Cell(n) => {
                 self.perform_bound(crate::action::Bound::Cell(n));
                 Ok(Response::Handled)
             }

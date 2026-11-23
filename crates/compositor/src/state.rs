@@ -546,7 +546,7 @@ impl Subline {
         if self.last_focus != Some(focus_key) {
             self.last_focus = Some(focus_key);
             self.pip_take_keys(None);
-            self.emit(subline_ipc::Event::FocusChanged { workspace: focus_key.0, window: focus_key.1 });
+            self.emit(subline_ipc::Event::FocusChanged { cell: focus_key.0, window: focus_key.1 });
         }
 
         self.switcher.focused(focus.as_ref());

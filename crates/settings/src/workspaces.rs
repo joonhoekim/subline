@@ -153,9 +153,9 @@ mod tests {
     #[test]
     fn grid_names_tell_the_cell() {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
-            assert_eq!(name_title(4, (3, 3)), "워크스페이스 5 · 2줄 2칸");
+            assert_eq!(name_title(4, (3, 3)), "칸 5 · 2줄 2번째");
         });
-        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(name_title(4, (3, 3)), "Workspace 5 · row 2, column 2"));
+        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(name_title(4, (3, 3)), "Cell 5 · row 2, column 2"));
     }
 
     #[test]
@@ -164,7 +164,7 @@ mod tests {
     }
 
     fn sizes_by_grid() {
-        let text = "[workspaces]\ncolumns = 5\nsize_2 = \"3x5\"\nsize_3 = \"4x4\"\n";
+        let text = "[grid]\ncolumns = 5\nsize_2 = \"3x5\"\nsize_3 = \"4x4\"\n";
         let settings = Settings::parse(text).0;
         assert_eq!(size_labels(&settings)[0], "기본 (5칸 × 3줄)");
         assert_eq!(size_labels(&settings).len(), 26);
@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn each_grid_has_its_names() {
-        let text = "[workspaces]\nnames = [\"메일\"]\nnames_3 = [\"\", \"음악\"]\n";
+        let text = "[grid]\nnames = [\"메일\"]\nnames_3 = [\"\", \"음악\"]\n";
         let settings = Settings::parse(text).0;
         assert_eq!(wanted(&settings, 0)[..2], ["메일", ""]);
         assert_eq!(wanted(&settings, 2)[..2], ["", "음악"]);

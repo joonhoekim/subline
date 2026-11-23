@@ -13,14 +13,14 @@ fn open(compositor: &Compositor, app: &str) -> TestWindow {
 fn cells(compositor: &Compositor) -> Vec<Vec<(String, [i32; 4])>> {
     compositor
         .state()
-        .workspaces
+        .cells
         .iter()
-        .map(|w| w.columns.iter().map(|c| (c.window.app_id.clone().unwrap_or_default(), c.tile.unwrap_or_default())).collect())
+        .map(|w| w.tiles.iter().map(|c| (c.window.app_id.clone().unwrap_or_default(), c.tile.unwrap_or_default())).collect())
         .collect()
 }
 
 fn apps(compositor: &Compositor, cell: usize) -> Vec<String> {
-    compositor.state().workspaces[cell].columns.iter().map(|c| c.window.app_id.clone().unwrap_or_default()).collect()
+    compositor.state().cells[cell].tiles.iter().map(|c| c.window.app_id.clone().unwrap_or_default()).collect()
 }
 
 fn tile(compositor: &Compositor, cell: usize, app: &str) -> [i32; 4] {
@@ -155,23 +155,23 @@ fn maximizing_a_tile_fills_its_cell_until_a_new_window_comes() {
     let (compositor, _a, _b) = two();
     compositor.action(Action::MaximizeTile);
     let state = compositor.state();
-    assert!(state.workspaces[4].maximized);
+    assert!(state.cells[4].maximized);
     assert_eq!(tile(&compositor, 4, "test.b"), [0, 0, 1520, 920]);
     assert_eq!(tile(&compositor, 4, "test.a"), [0, 0, 760, 920], "a stays behind in its place");
     compositor.action(Action::MaximizeTile);
-    assert!(!compositor.state().workspaces[4].maximized);
+    assert!(!compositor.state().cells[4].maximized);
     assert_eq!(tile(&compositor, 4, "test.b"), [760, 0, 760, 920]);
 
     compositor.action(Action::MaximizeTile);
     let _c = open(&compositor, "test.c");
-    assert!(!compositor.state().workspaces[4].maximized, "a new window lets it go");
+    assert!(!compositor.state().cells[4].maximized, "a new window lets it go");
     assert_eq!(tile(&compositor, 4, "test.c"), [760, 460, 760, 460], "and shares b as ever");
     compositor.wait_still();
 
     compositor.action(Action::MaximizeTile);
-    assert!(compositor.state().workspaces[4].maximized);
-    compositor.action(Action::FocusColumnLeft);
-    assert!(!compositor.state().workspaces[4].maximized, "focus going to another tile lets it go");
+    assert!(compositor.state().cells[4].maximized);
+    compositor.action(Action::FocusLeft);
+    assert!(!compositor.state().cells[4].maximized, "focus going to another tile lets it go");
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn a_tap_or_a_drag_along_a_line_is_the_apps() {
     compositor.tap((0.49, 0.5));
     wait_for("the tile beside the line touched", || (a.touch.ups.load(Ordering::Relaxed) == 2).then_some(()));
     assert_eq!(a.touch.downs.load(Ordering::Relaxed), 2);
-    assert!(!compositor.state().workspaces[4].maximized, "two taps on a line are the app's");
+    assert!(!compositor.state().cells[4].maximized, "two taps on a line are the app's");
     let mut events: Events = vec![(0, 0, "down", (0.49, 0.4))];
     events.extend(path(16_000, (0.49, 0.4), &[(0.49, 0.7)]));
     let t = events.last().unwrap().0;
@@ -274,7 +274,7 @@ fn a_dock_icon_dropped_on_an_empty_cell_in_the_overview_opens_the_app_there() {
 }
 
 fn settling(compositor: &Compositor, app: &str) -> Option<subline_ipc::Settling> {
-    let id = compositor.state().workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app))?.window.id;
+    let id = compositor.state().cells.iter().flat_map(|w| &w.tiles).find(|c| c.window.app_id.as_deref() == Some(app))?.window.id;
     compositor.state().displays[0].settling.iter().find(|s| s.id == id).cloned()
 }
 
@@ -300,7 +300,7 @@ fn a_dropped_tile_keeps_the_fingers_speed_and_settles_from_its_held_up_size() {
 }
 
 fn id_of(compositor: &Compositor, app: &str) -> Option<u64> {
-    Some(compositor.state().workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app))?.window.id)
+    Some(compositor.state().cells.iter().flat_map(|w| &w.tiles).find(|c| c.window.app_id.as_deref() == Some(app))?.window.id)
 }
 
 #[test]
@@ -395,7 +395,7 @@ fn a_window_late_to_draw_its_new_size_covers_it_with_its_old_look_until_it_does(
     let was = tile_of(&compositor, "test.b");
 
     b.ask_now(Ask::Hold);
-    compositor.action(Action::CycleColumnWidth);
+    compositor.action(Action::CycleSplit);
     let now = wait_for("b's new tile", || Some(tile_of(&compositor, "test.b")).filter(|t| t != &was));
     wait_for("b late, its old look over the new tile", || (late(&compositor, id)? == 0).then_some(()));
     compositor.wait_still();
@@ -428,7 +428,7 @@ fn with_motion_reduced_a_late_window_is_left_as_it_draws() {
     let was = tile_of(&compositor, "test.b");
 
     b.ask_now(Ask::Hold);
-    compositor.action(Action::CycleColumnWidth);
+    compositor.action(Action::CycleSplit);
     wait_for("b's new tile", || Some(tile_of(&compositor, "test.b")).filter(|t| t != &was));
     std::thread::sleep(Duration::from_millis(200));
     compositor.wait_still();
@@ -439,7 +439,7 @@ fn with_motion_reduced_a_late_window_is_left_as_it_draws() {
 #[test]
 fn a_tile_waiting_for_its_window_is_pressed_held_and_dropped_as_one_with_a_window() {
     let coming = |c: &Compositor| -> Vec<(String, bool)> {
-        c.state().workspaces[4].columns.iter().map(|col| (col.window.app_id.clone().unwrap_or_default(), col.coming)).collect()
+        c.state().cells[4].tiles.iter().map(|col| (col.window.app_id.clone().unwrap_or_default(), col.coming)).collect()
     };
     let (compositor, _a, b) = two();
     drop(b);
@@ -458,7 +458,7 @@ fn a_tile_waiting_for_its_window_is_pressed_held_and_dropped_as_one_with_a_windo
     compositor.tap(LEFT_HALF);
     wait_for("the window pressed", || (compositor.focused_app().as_deref() == Some("test.a")).then_some(()));
     compositor.tap(RIGHT_HALF);
-    wait_for("the tile pressed", || (compositor.state().workspaces[4].active_column == 1 && compositor.state().focused_window.is_none()).then_some(()));
+    wait_for("the tile pressed", || (compositor.state().cells[4].active_tile == 1 && compositor.state().focused_window.is_none()).then_some(()));
 
     compositor.action(Action::Overview);
     compositor.wait_still();

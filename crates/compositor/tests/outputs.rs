@@ -36,7 +36,7 @@ fn remembered(compositor: &Compositor) -> String {
 /// The width of the focused display's first tile.
 fn tile_width(compositor: &Compositor) -> i32 {
     let state = compositor.state();
-    state.workspaces[state.active_workspace].columns[0].tile.unwrap()[2]
+    state.cells[state.current_cell].tiles[0].tile.unwrap()[2]
 }
 
 #[test]

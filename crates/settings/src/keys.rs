@@ -17,7 +17,7 @@ use crate::{file::Shared, ipc, knobs, pages::PageCtx, ui::Ui, widgets};
 
 /// Entries of the dialog's action list after the named actions.
 const SPAWN_AT: usize = ACTIONS.len();
-const WORKSPACE_AT: usize = ACTIONS.len() + 1;
+const CELL_AT: usize = ACTIONS.len() + 1;
 const GRID_AT: usize = ACTIONS.len() + 2;
 const SEND_AT: usize = ACTIONS.len() + 3;
 const UNBIND_AT: usize = ACTIONS.len() + 4;
@@ -26,7 +26,7 @@ fn label(bound: &Bound) -> String {
     match bound {
         Bound::Action(name) => Action::get(name).map_or_else(|| (*name).to_owned(), |a| a.label()),
         Bound::Spawn(command) => tr!("keys-spawn", command = command.as_str()),
-        Bound::Cell(n) => tr!("keys-workspace", n = *n),
+        Bound::Cell(n) => tr!("keys-cell", n = *n),
         Bound::Grid(n) => tr!("keys-grid", n = *n),
         Bound::SendToGrid(n) => tr!("keys-send-to-grid", n = *n),
         Bound::Unbind => tr!("value-off"),
@@ -42,7 +42,7 @@ fn index(bound: &Bound) -> usize {
     match bound {
         Bound::Action(name) => ACTIONS.iter().position(|a| a.name == *name).unwrap_or(0),
         Bound::Spawn(_) => SPAWN_AT,
-        Bound::Cell(_) => WORKSPACE_AT,
+        Bound::Cell(_) => CELL_AT,
         Bound::Grid(_) => GRID_AT,
         Bound::SendToGrid(_) => SEND_AT,
         Bound::Unbind => UNBIND_AT,
@@ -456,7 +456,7 @@ impl BindingDialog {
         }
         list.append(&combo_row);
         let mut labels: Vec<String> = ACTIONS.iter().map(|a| a.label()).collect();
-        labels.extend([tr!("keys-action-spawn"), tr!("keys-action-workspace"), tr!("keys-action-grid"), tr!("keys-action-send-to-grid"), tr!("keys-action-unbind")]);
+        labels.extend([tr!("keys-action-spawn"), tr!("keys-action-cell"), tr!("keys-action-grid"), tr!("keys-action-send-to-grid"), tr!("keys-action-unbind")]);
         let action_row = widgets::combo_row(&tr!("keys-action"), &labels, None);
         list.append(&action_row);
         let command_row = adw::EntryRow::new();
@@ -587,7 +587,7 @@ impl BindingDialog {
     fn action(&self) -> Bound {
         match self.action_row.selected() as usize {
             SPAWN_AT => Bound::Spawn(self.command_row.text().trim().to_owned()),
-            WORKSPACE_AT => Bound::Cell(self.number_row.value() as usize),
+            CELL_AT => Bound::Cell(self.number_row.value() as usize),
             GRID_AT => Bound::Grid(self.number_row.value() as usize),
             SEND_AT => Bound::SendToGrid(self.number_row.value() as usize),
             UNBIND_AT => Bound::Unbind,
@@ -681,14 +681,14 @@ mod tests {
     const EVERY: [subline_ipc::Action; 45] = {
         use subline_ipc::Action::*;
         [
-            FocusColumnLeft,
-            FocusColumnRight,
-            FocusWorkspaceUp,
-            FocusWorkspaceDown,
-            FocusDefaultWorkspace,
-            CycleColumnWidth,
-            WidenColumn,
-            NarrowColumn,
+            FocusLeft,
+            FocusRight,
+            FocusUp,
+            FocusDown,
+            FocusDefaultCell,
+            CycleSplit,
+            GrowTile,
+            ShrinkTile,
             CloseWindow,
             ToggleDock,
             Home,
@@ -696,10 +696,10 @@ mod tests {
             OverviewWhole,
             ControlCenter,
             ToggleKeyboard,
-            MoveColumnLeft,
-            MoveColumnRight,
-            MoveColumnToWorkspaceUp,
-            MoveColumnToWorkspaceDown,
+            MoveTileLeft,
+            MoveTileRight,
+            MoveTileUp,
+            MoveTileDown,
             Notifications,
             Screenshot,
             ScreenshotWindow,
@@ -732,9 +732,9 @@ mod tests {
     fn listed(action: subline_ipc::Action) -> bool {
         use subline_ipc::Action::*;
         match action {
-            FocusColumnLeft | FocusColumnRight | FocusWorkspaceUp | FocusWorkspaceDown | FocusDefaultWorkspace | CycleColumnWidth | WidenColumn | NarrowColumn
-            | CloseWindow | ToggleDock | Home | Overview | OverviewWhole | ControlCenter | ToggleKeyboard | MoveColumnLeft | MoveColumnRight | MoveColumnToWorkspaceUp
-            | MoveColumnToWorkspaceDown | Notifications | Screenshot | MaximizeTile | FocusDisplayLeft | FocusDisplayRight | FocusDisplayUp | FocusDisplayDown | MoveWindowToDisplayLeft | MoveWindowToDisplayRight
+            FocusLeft | FocusRight | FocusUp | FocusDown | FocusDefaultCell | CycleSplit | GrowTile | ShrinkTile
+            | CloseWindow | ToggleDock | Home | Overview | OverviewWhole | ControlCenter | ToggleKeyboard | MoveTileLeft | MoveTileRight | MoveTileUp
+            | MoveTileDown | Notifications | Screenshot | MaximizeTile | FocusDisplayLeft | FocusDisplayRight | FocusDisplayUp | FocusDisplayDown | MoveWindowToDisplayLeft | MoveWindowToDisplayRight
             | MoveWindowToDisplayUp | MoveWindowToDisplayDown | Terminal | ToggleFullscreen | Restart | CycleWindows | CycleWindowsBack | Lock | Suspend | PowerMenu | Clipboard | ToggleShaders | LockHold | KeepAwake | ScreenshotWindow | PickColor | Tutorial => EVERY.contains(&action),
         }
     }
@@ -756,10 +756,10 @@ mod tests {
     fn actions_are_named_and_listed() {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
             assert_eq!(action_label("spawn:foot"), "실행: foot");
-            assert_eq!(action_label("workspace:2"), "워크스페이스 2로");
+            assert_eq!(action_label("cell:2"), "칸 2로");
             assert_eq!(action_label("fly"), "모르는 동작 (fly)");
         });
-        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(action_label("workspace:2"), "Go to workspace 2"));
+        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(action_label("cell:2"), "Go to cell 2"));
         assert!(!valid(&Bound::Spawn(String::new())));
         for (i, a) in ACTIONS.iter().enumerate() {
             assert_eq!(index(&Bound::Action(a.name)), i);
@@ -769,11 +769,11 @@ mod tests {
 
     #[test]
     fn conflicts() {
-        let in_effect: Vec<(String, String)> = [("Mod+J", "focus-column-left"), ("Mod+Shift+Q", "close-window")].iter().map(|(c, a)| (c.to_string(), a.to_string())).collect();
-        assert_eq!(conflict(&in_effect, "Mod+J", None, "home"), Some("focus-column-left"));
-        assert_eq!(conflict(&in_effect, "mod+j", None, "home"), Some("focus-column-left"), "compared by keys");
+        let in_effect: Vec<(String, String)> = [("Mod+J", "focus-left"), ("Mod+Shift+Q", "close-window")].iter().map(|(c, a)| (c.to_string(), a.to_string())).collect();
+        assert_eq!(conflict(&in_effect, "Mod+J", None, "home"), Some("focus-left"));
+        assert_eq!(conflict(&in_effect, "mod+j", None, "home"), Some("focus-left"), "compared by keys");
         assert_eq!(conflict(&in_effect, "Mod+J", Some("Mod+J"), "home"), None, "the binding being edited");
-        assert_eq!(conflict(&in_effect, "Mod+J", Some("Mod+K"), "focus-column-left"), None, "already does it");
+        assert_eq!(conflict(&in_effect, "Mod+J", Some("Mod+K"), "focus-left"), None, "already does it");
         assert_eq!(conflict(&in_effect, "Mod+K", None, "home"), None);
     }
 

@@ -26,8 +26,8 @@ fn a_dialog_sits_over_its_parent_not_beside_it() {
     let w = TestWindow::open_with_dialog(&compositor.wayland, "test.parent", 0xff303030);
     wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
-    let columns = || compositor.state().workspaces.iter().map(|ws| ws.columns.len()).sum::<usize>();
-    wait_for("the dialog off the cell view", || (columns() == 1).then_some(()));
+    let tiles = || compositor.state().cells.iter().map(|ws| ws.tiles.len()).sum::<usize>();
+    wait_for("the dialog off the cell view", || (tiles() == 1).then_some(()));
     // The white 300x200 dialog's middle and left are over the parent's middle.
     wait_for("the dialog drawn over the middle", || [(400, 640), (260, 640)].iter().all(|&(x, y)| pixel(&compositor, x, y) == [255, 255, 255, 255]).then_some(()));
     assert_ne!(pixel(&compositor, 400, 300), [255, 255, 255, 255], "the parent around it");
@@ -46,9 +46,9 @@ fn a_dialog_bigger_than_the_screen_is_told_to_fit() {
 
 const SLOW: &str = "version = 1\n[gesture]\nspring_omega = 8\n";
 
-fn column(compositor: &Compositor, app: &str) -> Option<(u64, [i32; 4])> {
+fn tile_of(compositor: &Compositor, app: &str) -> Option<(u64, [i32; 4])> {
     let state = compositor.state();
-    let c = common::column(&state, app)?;
+    let c = common::tile_of(&state, app)?;
     Some((c.window.id, c.tile?))
 }
 
@@ -62,12 +62,12 @@ fn white_run(shot: &common::Shot, y: usize) -> Option<(usize, usize)> {
 fn a_dialog_fades_in_over_its_parent_and_fades_away() {
     let compositor = Compositor::new("1520x952").config(SLOW).start();
     let w = TestWindow::open_with_dialog(&compositor.wayland, "test.parent", 0xff303030);
-    let (parent, _) = wait_for("the parent", || column(&compositor, "test.parent"));
+    let (parent, _) = wait_for("the parent", || tile_of(&compositor, "test.parent"));
     let coming = wait_for("the dialog fading in", || compositor.state().displays[0].appearing.iter().find(|a| a.id != parent && a.shown > 0).cloned());
     assert!(coming.shown < 1000, "it comes in, not at once: {coming:?}");
 
     compositor.wait_still();
-    let (_, [x, y, width, height]) = column(&compositor, "test.parent").unwrap();
+    let (_, [x, y, width, height]) = tile_of(&compositor, "test.parent").unwrap();
     let middle = ((x + width / 2) as usize, (y + height / 2) as usize);
     wait_for("the dialog over the middle of its parent", || (compositor.screenshot().pixel(middle) == [255, 255, 255]).then_some(()));
 
@@ -92,8 +92,8 @@ fn a_dialog_stays_in_the_displays_middle_whatever_its_parents_tile() {
     let p = TestWindow::open_with_dialog(&compositor.wayland, "test.parent", 0xff303030);
     wait_for("the parent drawn", || (p.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
-    let (a_id, _) = column(&compositor, "test.a").unwrap();
-    let (_, tile) = column(&compositor, "test.parent").unwrap();
+    let (a_id, _) = tile_of(&compositor, "test.a").unwrap();
+    let (_, tile) = tile_of(&compositor, "test.parent").unwrap();
     assert!(tile[2] < 300 || tile[0] + tile[2] / 2 != 460, "the parent's middle is not the room's: {tile:?}");
 
     // The 300x200 dialog: x 310..610, y 392..592, its focus line 2 px in.

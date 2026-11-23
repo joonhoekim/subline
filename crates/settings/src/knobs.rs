@@ -77,8 +77,8 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("pen.button" | "pen.button2", "right") => tr!("choice-pen-right"),
         ("pen.button" | "pen.button2", "middle") => tr!("choice-pen-middle"),
         ("pen.button" | "pen.button2", "none") => tr!("choice-pen-none"),
-        ("workspaces.start", "default") => tr!("choice-start-default"),
-        ("workspaces.start", "last") => tr!("choice-start-last"),
+        ("grid.start", "default") => tr!("choice-start-default"),
+        ("grid.start", "last") => tr!("choice-start-last"),
         ("home.style", "full") => tr!("choice-home-full"),
         ("home.style", "window") => tr!("choice-home-window"),
         ("notifications.time_format", "absolute") => tr!("choice-time-absolute"),
@@ -761,8 +761,8 @@ mod tests {
         assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "켬");
         assert_eq!(value_text(k("display.rotation_animation"), Value::Choice("turn")), "함께 돌기");
         assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
-        assert_eq!(value_text(k("workspaces.rows"), Value::Number(3.0)), "3개");
-        assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "가운데 칸");
+        assert_eq!(value_text(k("grid.rows"), Value::Number(3.0)), "3개");
+        assert_eq!(value_text(k("grid.start"), Value::Choice("default")), "가운데 칸");
         assert_eq!(value_text(k("focus.dim_strength"), Value::Number(0.15)), "15%");
         assert_eq!(value_text(k("focus.border_custom"), Value::Color([0x35, 0x84, 0xe4])), "#3584e4");
         assert_eq!(value_text(k("panel.system_style"), Value::Choice("graphs")), "그래프");

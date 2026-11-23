@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn changed_lists_what_is_off_its_default() {
-        let (s, _) = subline_config::Settings::parse("[gestures]\nthree.up = \"home\"\nthree.left = \"focus-column-right\"\n");
+        let (s, _) = subline_config::Settings::parse("[gestures]\nthree.up = \"home\"\nthree.left = \"focus-right\"\n");
         let keys = &["gestures.three.up", "gestures.three.left", "gestures.three.down"];
         assert_eq!(changed(&s, keys), [("gestures.three.up", Value::Choice("home"))]);
     }

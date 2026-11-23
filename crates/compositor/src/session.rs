@@ -66,7 +66,7 @@ impl Subline {
         }
         let main = self.main_output().map(crate::displays::display_key);
         // An in-place restart is no new login: it comes back where it was.
-        let last = self.settings.choice("workspaces.start") == "last" || crate::restart::restarted().is_some();
+        let last = self.settings.choice("grid.start") == "last" || crate::restart::restarted().is_some();
         self.session.last = last;
         let commands = self.session.start(&saved, &mut self.grids, main, last, restore, command_for);
         self.session_displays(&saved.displays, last);

@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use common::{Compositor, client::TestWindow, drag, four_fingers, four_pinch, left_pull, lift, swipe, three_fingers, wait_for};
 use subline_ipc::{Action, EdgeKind, EdgeOutcome, Event, FeedbackKind, Request, Response, Socket, View};
 
-fn three_columns(compositor: &Compositor) -> Vec<TestWindow> {
+fn three_tiles(compositor: &Compositor) -> Vec<TestWindow> {
     let windows: Vec<_> = ["test.a", "test.b", "test.c"]
         .iter()
         .map(|app| {
@@ -26,7 +26,7 @@ fn three_cells(compositor: &Compositor) -> Vec<TestWindow> {
         .iter()
         .zip([4, 5, 6])
         .map(|(app, cell)| {
-            compositor.send(Request::Workspace(cell));
+            compositor.send(Request::Cell(cell));
             let w = TestWindow::open(&compositor.wayland, app, 0xff808080);
             wait_for(app, || (compositor.focused_app()? == *app).then_some(()));
             wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
@@ -45,7 +45,7 @@ fn enter_overview(compositor: &Compositor) {
 fn overview_taps_and_pans() {
     let compositor = Compositor::start("1520x952");
     let _windows = three_cells(&compositor);
-    compositor.action(Action::FocusColumnLeft);
+    compositor.action(Action::FocusLeft);
     compositor.wait_still();
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
 
@@ -66,7 +66,7 @@ fn overview_taps_and_pans() {
 
     compositor.replay_finger(&[(0, 0.5, 0.08)]);
     let state = compositor.state();
-    assert_eq!((state.view, state.active_workspace), (View::Home, 1), "a tap above goes to the empty cell above b");
+    assert_eq!((state.view, state.current_cell), (View::Home, 1), "a tap above goes to the empty cell above b");
 }
 
 /// Center of the n-th dock tile on a 1520x952 output with three apps, screen-normalized.
@@ -107,7 +107,7 @@ fn dock_tiles_focus_their_app() {
 #[test]
 fn swiping_the_dock_down_puts_it_away() {
     let compositor = Compositor::start("1520x952");
-    let _windows = three_columns(&compositor);
+    let _windows = three_tiles(&compositor);
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
     let (x, y) = dock_tile(1);
@@ -119,7 +119,7 @@ fn swiping_the_dock_down_puts_it_away() {
 
 fn apps(compositor: &Compositor) -> Vec<String> {
     let state = compositor.state();
-    state.workspaces.iter().flat_map(|w| &w.columns).filter_map(|c| c.window.app_id.clone()).collect()
+    state.cells.iter().flat_map(|w| &w.tiles).filter_map(|c| c.window.app_id.clone()).collect()
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn a_tiles_label_lies_over_its_top_and_its_button_closes_it() {
     compositor.replay_finger(&[(0, 1122.0 / 1520.0, 236.0 / 952.0)]);
     assert_ne!(compositor.state().view, View::Overview, "above the tile is no button");
     assert!(!windows[2].closed.load(Ordering::Relaxed));
-    compositor.send(Request::Workspace(6));
+    compositor.send(Request::Cell(6));
     compositor.wait_still();
     enter_overview(&compositor);
     compositor.replay_finger(&[(0, 1122.0 / 1520.0, 272.0 / 952.0)]);
@@ -204,11 +204,11 @@ fn the_list_and_the_tiles_labels_can_be_turned_off() {
 #[test]
 fn holding_a_cells_close_button_closes_its_windows() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nlist = true\n").start();
-    let windows = three_columns(&compositor);
-    compositor.send(Request::Workspace(6));
+    let windows = three_tiles(&compositor);
+    compositor.send(Request::Cell(6));
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
     wait_for("d", || (compositor.focused_app()? == "test.d").then_some(()));
-    compositor.send(Request::Workspace(5));
+    compositor.send(Request::Cell(5));
     enter_overview(&compositor);
 
     // The list of the nine cells is centered down the left side under the strip, each row of the
@@ -269,12 +269,12 @@ fn vertical_drags_move_between_cells_from_tiles_too() {
 fn a_cell_swipe_shows_no_close_button_to_press() {
     // The traces were held with the bottom port up: screen (x, y) is native (y, 1 - x).
     let compositor = Compositor::new("1520x952").rotation(90).start();
-    let windows = three_columns(&compositor);
+    let windows = three_tiles(&compositor);
     let start = compositor.active_cell();
-    compositor.send(Request::Workspace(start + 4));
+    compositor.send(Request::Cell(start + 4));
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
     wait_for("d", || (compositor.focused_app()? == "test.d").then_some(()));
-    compositor.send(Request::Workspace(start + 1));
+    compositor.send(Request::Cell(start + 1));
     compositor.wait_still();
 
     compositor.replay("three-finger-up.jsonl");
@@ -321,7 +321,7 @@ fn four_fingers_up_zoom_out_to_the_overview_and_down_back() {
 
     swipe(&compositor, four_fingers(3_000_000, (0.5, 0.3), (0.5, 0.6), 160, 0));
     let state = compositor.state();
-    assert_eq!((state.view, state.active_workspace), (View::Cell, start), "a long swipe down closes it");
+    assert_eq!((state.view, state.current_cell), (View::Cell, start), "a long swipe down closes it");
 }
 
 #[test]
@@ -335,12 +335,12 @@ fn four_fingers_sideways_and_down_keep_moving_the_cells() {
     compositor.wait_still();
     let start = compositor.active_cell();
 
-    compositor.action(Action::FocusWorkspaceDown);
+    compositor.action(Action::FocusDown);
     compositor.wait_still();
     assert_eq!(compositor.active_cell(), start + 3);
     swipe(&compositor, four_fingers(1_000_000, (0.5, 0.3), (0.5, 0.7), 160, 0));
     let state = compositor.state();
-    assert_eq!((state.view, state.active_workspace), (View::Cell, start), "down: the cell above");
+    assert_eq!((state.view, state.current_cell), (View::Cell, start), "down: the cell above");
 }
 
 #[test]
@@ -377,7 +377,7 @@ fn four_fingers_gathering_zoom_out_to_the_overview_and_spreading_back() {
 fn gestures_follow_their_bindings() {
     let config = "[gestures]\nthree.up = \"overview\"\nthree.left = \"control-center\"\nfour.pinch_in = \"none\"\n";
     let compositor = Compositor::new("1520x952").config(config).start();
-    let _windows = three_columns(&compositor);
+    let _windows = three_tiles(&compositor);
     compositor.wait_still();
     let start = compositor.active_cell();
 
@@ -386,7 +386,7 @@ fn gestures_follow_their_bindings() {
 
     swipe(&compositor, three_fingers(1_000_000, (0.5, 0.7), (0.5, 0.4), 160));
     let state = compositor.state();
-    assert_eq!((state.view, state.active_workspace), (View::Overview, start), "three fingers up open the overview");
+    assert_eq!((state.view, state.current_cell), (View::Overview, start), "three fingers up open the overview");
     compositor.wait_still();
 
     swipe(&compositor, three_fingers(2_000_000, (0.5, 0.3), (0.5, 0.6), 160));
@@ -465,7 +465,7 @@ fn four_fingers_open_the_overview_with_no_windows() {
 #[test]
 fn a_close_button_held_fills_only_on_its_own_display() {
     let compositor = Compositor::start("1520x952,1520x952");
-    let _windows = three_columns(&compositor);
+    let _windows = three_tiles(&compositor);
     enter_overview(&compositor);
     compositor.send(subline_ipc::Request::Grid(2));
     let _other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
@@ -489,7 +489,7 @@ fn a_close_button_held_fills_only_on_its_own_display() {
 
 #[test]
 fn where_there_is_no_stage_beyond_the_strips_left_pull_ends_at_the_overview() {
-    let one_cell = "version = 1\n[workspaces]\nrows = 1\ncolumns = 1\n[overview]\nfit = false\n";
+    let one_cell = "version = 1\n[grid]\nrows = 1\ncolumns = 1\n[overview]\nfit = false\n";
     for (config, whole) in [(one_cell, false), ("version = 1\n[overview]\nfit = true\n", true)] {
         let compositor = Compositor::new("1520x952").config(config).start();
         let w = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);

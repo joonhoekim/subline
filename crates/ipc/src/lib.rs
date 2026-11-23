@@ -18,8 +18,8 @@ pub enum Request {
     State,
     Bindings,
     Action(Action),
-    /// Goes to cell `n`, counted from 1, as `workspace:<n>` bound to a key does.
-    Workspace(usize),
+    /// Goes to cell `n`, counted from 1, as `cell:<n>` bound to a key does.
+    Cell(usize),
     /// Shows grid `n`, counted from 1, on the focused display, as `grid:<n>` does.
     Grid(usize),
     /// Sends the focused window to grid `n`, counted from 1, as `send-to-grid:<n>` does.
@@ -878,22 +878,22 @@ pub struct PartStat {
 pub struct KeyBinding {
     /// As written in the settings, with `Mod` for the Mod key.
     pub combo: String,
-    /// An action name, `spawn:<command>`, `workspace:<n>`, `grid:<n>` or `send-to-grid:<n>`.
+    /// An action name, `spawn:<command>`, `cell:<n>`, `grid:<n>` or `send-to-grid:<n>`.
     pub action: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Action {
-    FocusColumnLeft,
-    FocusColumnRight,
-    FocusWorkspaceUp,
-    FocusWorkspaceDown,
+    FocusLeft,
+    FocusRight,
+    FocusUp,
+    FocusDown,
     /// The cell a login opens.
-    FocusDefaultWorkspace,
-    CycleColumnWidth,
-    WidenColumn,
-    NarrowColumn,
+    FocusDefaultCell,
+    CycleSplit,
+    GrowTile,
+    ShrinkTile,
     CloseWindow,
     ToggleDock,
     Home,
@@ -902,10 +902,10 @@ pub enum Action {
     OverviewWhole,
     ControlCenter,
     ToggleKeyboard,
-    MoveColumnLeft,
-    MoveColumnRight,
-    MoveColumnToWorkspaceUp,
-    MoveColumnToWorkspaceDown,
+    MoveTileLeft,
+    MoveTileRight,
+    MoveTileUp,
+    MoveTileDown,
     Notifications,
     /// Capture mode on the display at hand: a region, a window, the display or every display,
     /// a photo or a video.
@@ -988,9 +988,9 @@ pub struct TextInputState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShellState {
     /// The cells, row by row.
-    pub workspaces: Vec<Workspace>,
+    pub cells: Vec<CellState>,
     /// The current cell.
-    pub active_workspace: usize,
+    pub current_cell: usize,
     /// Rows and columns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<[usize; 2]>,
@@ -1048,8 +1048,8 @@ pub struct ShellState {
     /// How many big rounded shapes (the overview's empty cells) have been rasterized.
     #[serde(default)]
     pub shape_bakes: u64,
-    /// The grid the focused display shows, counted from 0; `workspaces` and
-    /// `active_workspace` are its.
+    /// The grid the focused display shows, counted from 0; `cells` and
+    /// `current_cell` are its.
     #[serde(default)]
     pub grid_index: usize,
     /// The grids there are, by number.
@@ -1438,7 +1438,7 @@ pub struct GridState {
     /// Its display shows it.
     pub shown: bool,
     /// Its current cell.
-    pub active_workspace: usize,
+    pub current_cell: usize,
     /// Its windows' ids, cell by cell.
     pub windows: Vec<u64>,
     /// Rows and columns.
@@ -1594,18 +1594,18 @@ pub enum View {
     Overview,
 }
 
-/// A grid cell; `columns` are its tiles in order.
+/// A grid cell; `tiles` are its tiles in order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Workspace {
-    pub columns: Vec<Column>,
-    pub active_column: usize,
+pub struct CellState {
+    pub tiles: Vec<TileState>,
+    pub active_tile: usize,
     /// The focused tile fills the cell.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub maximized: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Column {
+pub struct TileState {
     pub window: Window,
     /// The window's tile within its cell: x, y, width, height in logical pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1631,8 +1631,7 @@ pub struct Window {
 pub enum Event {
     WindowOpened { window: Window },
     WindowClosed { id: u64 },
-    /// `workspace` is the cell.
-    FocusChanged { workspace: usize, window: Option<u64> },
+    FocusChanged { cell: usize, window: Option<u64> },
     SwipeEnded { axis: SwipeAxis, committed: bool },
     EdgeEnded { edge: EdgeKind, outcome: EdgeOutcome },
     /// A feedback sound or haptic pattern was due; `on` says whether the settings let it play.
@@ -1786,9 +1785,9 @@ mod tests {
 
     #[test]
     fn wire_format_is_stable() {
-        assert_eq!(serde_json::to_string(&Request::Action(Action::FocusColumnLeft)).unwrap(), r#"{"action":"focus-column-left"}"#);
+        assert_eq!(serde_json::to_string(&Request::Action(Action::FocusLeft)).unwrap(), r#"{"action":"focus-left"}"#);
         assert_eq!(serde_json::to_string(&Request::State).unwrap(), r#""state""#);
-        assert_eq!(serde_json::to_string(&Request::Workspace(3)).unwrap(), r#"{"workspace":3}"#);
+        assert_eq!(serde_json::to_string(&Request::Cell(3)).unwrap(), r#"{"cell":3}"#);
         let set = Request::OutputSet(vec![OutputChange { name: "DP-1".into(), scale: Some(1.5), ..Default::default() }]);
         assert_eq!(serde_json::to_string(&set).unwrap(), r#"{"output-set":[{"name":"DP-1","scale":1.5}]}"#);
         let reply: Reply = Ok(Response::Handled);

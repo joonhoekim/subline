@@ -12,7 +12,7 @@ fn open(compositor: &Compositor, app: &str) -> TestWindow {
 /// Each cell's windows and tiles, and the active cell, of the focused display's grid.
 fn cells(compositor: &Compositor) -> (Vec<Vec<(u64, Option<[i32; 4]>)>>, usize) {
     let state = compositor.state();
-    (state.workspaces.iter().map(|w| w.columns.iter().map(|c| (c.window.id, c.tile)).collect()).collect(), state.active_workspace)
+    (state.cells.iter().map(|w| w.tiles.iter().map(|c| (c.window.id, c.tile)).collect()).collect(), state.current_cell)
 }
 
 /// Each display's grid, and which has the keyboard.
@@ -289,7 +289,7 @@ fn one_display_makes_grids_as_they_are_called() {
     compositor.send(Request::Grid(2));
     compositor.wait_still();
     let state = compositor.state();
-    assert_eq!((state.grid_index, state.active_workspace), (1, 4), "grid 2 made, on its middle cell");
+    assert_eq!((state.grid_index, state.current_cell), (1, 4), "grid 2 made, on its middle cell");
     assert_eq!(state.view, View::Home, "nothing open there");
     assert_eq!(state.focused_window, None);
     let b = open(&compositor, "test.b");
@@ -299,7 +299,7 @@ fn one_display_makes_grids_as_they_are_called() {
     compositor.send(Request::Grid(1));
     compositor.wait_still();
     let state = compositor.state();
-    assert_eq!((state.grid_index, state.active_workspace, state.view), (0, 4, View::Cell), "grid 1 as it was left");
+    assert_eq!((state.grid_index, state.current_cell, state.view), (0, 4, View::Cell), "grid 1 as it was left");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
     wait_for("a drawn", || (compositor.screenshot().pixel((760, 500)) == [128, 128, 128]).then_some(()));
     assert_eq!(b.drawn_width.load(Ordering::Relaxed), 1520, "b keeps its size where it is not shown");
@@ -440,7 +440,7 @@ fn an_unplugged_monitors_grids_wait_on_the_panel_and_go_back() {
     compositor.send(Request::Grid(2));
     compositor.wait_still();
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "the panel shows the monitor's grid");
-    assert_eq!(compositor.state().workspaces[4].columns[0].tile, Some([0, 0, 1520, 920]), "laid out for the panel");
+    assert_eq!(compositor.state().cells[4].tiles[0].tile, Some([0, 0, 1520, 920]), "laid out for the panel");
 
     compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
     compositor.wait_still();
@@ -573,7 +573,7 @@ fn the_on_screen_keyboard_comes_up_only_on_a_touch_display() {
 
 #[test]
 fn a_grid_count_from_before_changes_nothing() {
-    let compositor = Compositor::new("1520x952,1280x720").config("version = 1\n[workspaces]\ngrids = 1\n").start();
+    let compositor = Compositor::new("1520x952,1280x720").config("version = 1\n[grid]\ngrids = 1\n").start();
     assert_eq!(displays(&compositor).0, vec![0, 1]);
     assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2")]);
 }

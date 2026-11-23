@@ -29,7 +29,7 @@ rift-grid의 많은 것이 subline에서 왔다. 같은 생각이 두 플랫폼�
 
 | 기능 | rift-grid | subline에서 | 결정 |
 | --- | --- | --- | --- |
-| **이동 지도**: 움직인 뒤 잠깐 격자의 작은 지도와 번호를 화면에 보이고, 밝은 칸이 떠난 칸에서 온 칸으로 미끄러진다 | `ui/grid_motion.rs`의 `Hud`, `actor/reactor/grid_motion.rs`, `[settings.ui.grid_motion] hud`, `hud_ms`(700) | 없었다. 스트립에 작은 격자가 늘 있지만 작고 칸이 뛴다. 오버뷰 밖에서 칸이 움직이는 동안 워크스페이스 목록이 나타난다(그 거리를 따라) | 가져왔다: `moves.map`, `moves.map_ms` (아래 [이동 지도](#이동-지도)) |
+| **이동 지도**: 움직인 뒤 잠깐 격자의 작은 지도와 번호를 화면에 보이고, 밝은 칸이 떠난 칸에서 온 칸으로 미끄러진다 | `ui/grid_motion.rs`의 `Hud`, `actor/reactor/grid_motion.rs`, `[settings.ui.grid_motion] hud`, `hud_ms`(700) | 없었다. 스트립에 작은 격자가 늘 있지만 작고 칸이 뛴다. 오버뷰 밖에서 칸이 움직이는 동안 칸 목록이 나타난다(그 거리를 따라) | 가져왔다: `moves.map`, `moves.map_ms` (아래 [이동 지도](#이동-지도)) |
 | **격자를 바꿀 때 겹쳐 보이기**: 다른 격자로 가면 미끄러지지 않고, 다음 격자가 살짝 작은 데서 앞으로 나오며(앞 번호면 큰 데서 물러나며) 겹쳐진다 | `ui/grid_motion.rs`의 `Step::Grid`(불투명도와 0.94·1.06 배율) | 바로 바뀌었다(`displays.rs`의 `take_grid`가 움직임을 멈춘다) | 가져왔다: `moves.grid_fade` (아래 [격자 바꾸기](#격자-바꾸기)) |
 | **데려가는 창은 제자리에**: 창을 데리고 칸 끝을 넘으면 칸들이 그 창 밑으로 미끄러지고 창은 화면에 머물다 새 자리로 간다 | `Carried`(`grid_move`) | 창이 새 칸과 함께 옆에서 들어왔다 | 가져왔다: `moves.carry` (아래 [데려가는 창](#데려가는-창)) |
 | 포커스 선의 굵기와 둥글기 | `common/config/borders.rs`의 `width`, `radius` | 3 px, 반지름 10 px로 박혀 있었다(\[잠정\]) | 가져왔다: `focus.border_width`, `focus.border_radius`([창 관리](grid.md)의 포커스 표시) |
@@ -50,14 +50,14 @@ subline에 있고 rift-grid에 없는 것이다. 주인이 Mac에 가져갈지 �
 | --- | --- | --- |
 | 칸 사이 이동이 손가락을 따르고 스프링으로 간다 | `layout_here`, `gesture.rs`, `subline-motion` | rift-grid의 이동은 240 ms 이징이다. 트랙패드 세 손가락 넘기기를 1:1로 따르게 하면 캡처 위에서도 같은 손맛이 된다 |
 | 움직임 줄이기 | `appearance.motion = "reduced"`(스프링 ×3, `subline_motion::set_pace`), `"off"`는 바로 그 자리로(`set_off`) | macOS의 "동작 줄이기"를 따를 수 있다. 이동 지도·미끄러짐에 걸면 된다 |
-| 움직이는 동안 나타나는 워크스페이스 목록 | `overview.rs`의 `workspace_move_alpha` | 이동 지도와 겹치는 일이라 목록(`overview.list`)을 기본으로 껐다 |
+| 움직이는 동안 나타나는 칸 목록 | `overview.rs`의 `workspace_move_alpha` | 이동 지도와 겹치는 일이라 목록(`overview.list`)을 기본으로 껐다 |
 | 칸 가득 키우기 | `maximize-tile`(Mod+Shift+F), `tiles_maximize` | |
 | 칸 안 경계 끌기, 1/6로 스프링 | `tiles.rs`의 `seam_at`, 경계 띠 | 마우스로 경계를 끌기 |
 | 타일 들어 옮기기, 화면 가장자리에서 옆 칸으로 | `tiles.rs`(`tiles_lift`, 가장자리 8 mm) | rift-grid는 오버뷰에서 단추에 놓기만 있다 |
 | 격자마다 크기, 홀수 줄·칸, 가운데 맞추기 | `size_N`, `subline-grid`의 `centred`·`cell_from` | rift-grid는 3×3 고정(문서에 "나중에 열 수 있다") |
 | 격자가 디스플레이에 속하고 오버뷰에서 넘기기 | `displays.rs`의 `give_grid`, 오버뷰 단추 끌기 | rift-grid `docs/grids.md`의 "나중 단계"와 같은 모델이다 |
-| 워크스페이스·칸 이름 | `workspaces.names`, `names_N` | 오버뷰 목록에 보인다 |
-| 오버뷰의 워크스페이스 목록과 모두 닫기(길게 누르기) | `overview.rs`의 `cell_rows` | |
+| 칸 이름 | `grid.names`, `names_N` | 오버뷰 목록에 보인다 |
+| 오버뷰의 칸 목록과 모두 닫기(길게 누르기) | `overview.rs`의 `cell_rows` | |
 | 빈 칸의 표지 | `empty.content = "cover"`, `empty.rs` | |
 | 독에서 끌어 오버뷰의 자리에 앱 열기 | `dock.rs`, `tiles_open` | |
 | 배치 복원 | `session.rs`, `subline-layout`의 `session` | 칸마다 타일 모양까지. rift는 제 상태 저장이 있다 |
@@ -125,7 +125,7 @@ subline에 있고 rift-grid에 없는 것이다. 주인이 Mac에 가져갈지 �
 
 ## 남은 것
 
-- 이동 지도와 움직이는 동안의 워크스페이스 목록은 같은 것을 두 곳에 알린다. 목록(`overview.list`)은 기본으로 끄고 지도는 켜 둔다. 둘 다 설정으로 남는다(2026-10-16 사람: "화면 중앙의 약간 하단에 뜨는 작은 지도 … 는 기본값 켜짐으로 두고, 뭔가 아예 없앨 필요는 없어보여.").
+- 이동 지도와 움직이는 동안의 칸 목록은 같은 것을 두 곳에 알린다. 목록(`overview.list`)은 기본으로 끄고 지도는 켜 둔다. 둘 다 설정으로 남는다(2026-10-16 사람: "화면 중앙의 약간 하단에 뜨는 작은 지도 … 는 기본값 켜짐으로 두고, 뭔가 아예 없앨 필요는 없어보여.").
 - 빛, 포커스 없는 창의 테두리, 칸만 넘기는 키, 앱 규칙의 격자, 시험 기준선은 위 표대로 제안이다.
 - 오버뷰의 빈 칸에 배경 그림 깔기(rift-grid의 줌 모양 오버뷰)는 하지 않았다: 배경을 칸마다 둥글게 잘라 그리는 일이 새로 든다. 빈 칸은 둥근 판이다.
 - 빈 칸에서 빈 칸으로, 빈 칸에서 창이 있는 칸으로 가는 길은 홈의 카메라(오버뷰 줌, 있음 0)를 지나므로 물러나기를 하지 않는다.

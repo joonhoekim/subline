@@ -1147,7 +1147,7 @@ impl Subline {
                     number: g + 1,
                     display: self.owner_of_grid(g).map(|i| self.displays.list[i].output.name()),
                     shown: self.display_of_grid(g).is_some(),
-                    active_workspace: layout.active_cell(),
+                    current_cell: layout.active_cell(),
                     windows: layout.windows().map(crate::state::window_id).collect(),
                     size: Some(layout.grid().into()),
                 }

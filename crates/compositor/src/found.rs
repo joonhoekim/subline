@@ -130,7 +130,7 @@ impl Subline {
             crate::action::ModKey::Alt => "Alt",
         };
         // The shell's own first; those that move the focused window after.
-        let of_window = |n: &str| n.starts_with("focus-") || n.starts_with("move-") || ["cycle-column-width", "widen-column", "narrow-column", "maximize-tile", "toggle-fullscreen", "close-window"].contains(&n);
+        let of_window = |n: &str| n.starts_with("focus-") || n.starts_with("move-") || ["cycle-split", "grow-tile", "shrink-tile", "maximize-tile", "toggle-fullscreen", "close-window"].contains(&n);
         let mut actions: Vec<_> = subline_config::ACTIONS.iter().filter(|a| !NOT_IN_PALETTE.contains(&a.name)).collect();
         actions.sort_by_key(|a| of_window(a.name));
         for action in actions {

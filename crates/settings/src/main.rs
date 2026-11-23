@@ -1,7 +1,7 @@
 //! subline-settings: the settings file as screens. Every knob in subline_config's schema gets a
 //! row of its kind on its page; a change is written into the file a moment later, keeping the
 //! rest of it, and the compositor picks it up within a second. Changes made to the file
-//! elsewhere show here as they happen. Key bindings, workspace names and the system settings
+//! elsewhere show here as they happen. Key bindings, cell names and the system settings
 //! (Wi-Fi, Bluetooth, sound, power, date and time, the user, language, apps and the dock's
 //! pinned apps) have pages of their own.
 

@@ -478,7 +478,7 @@ fn a_window_called_without_the_right_asks_for_attention() {
     wait_for("the chat waits", || (compositor.state().attention == [chat_id]).then_some(()));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.browser"), "it does not come forward");
 
-    compositor.action(subline_ipc::Action::FocusColumnLeft);
+    compositor.action(subline_ipc::Action::FocusLeft);
     wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
     wait_for("seen", || compositor.state().attention.is_empty().then_some(()));
 }

@@ -23,7 +23,7 @@ fn configured(w: &TestWindow, want: (u32, u32, bool)) {
 /// Whether the focused display's window of `app` is fullscreen, as IPC tells it.
 fn fullscreen(compositor: &Compositor, app: &str) -> bool {
     let state = compositor.state();
-    common::column(&state, app).is_some_and(|c| c.fullscreen)
+    common::tile_of(&state, app).is_some_and(|c| c.fullscreen)
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn f11_toggles_the_focused_window_and_focus_moving_on_lets_go() {
 
     compositor.action(Action::ToggleFullscreen);
     configured(&b, (1520, 952, true));
-    compositor.action(Action::FocusColumnLeft);
+    compositor.action(Action::FocusLeft);
     configured(&b, (760, 920, false));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
     assert!(!fullscreen(&compositor, "test.b"));
@@ -123,7 +123,7 @@ fn a_fullscreen_window_moved_to_another_cell_stays_fullscreen() {
     a.ask(Ask::Fullscreen(None));
     configured(&a, (1520, 952, true));
     let cell = compositor.active_cell();
-    compositor.action(Action::MoveColumnRight);
+    compositor.action(Action::MoveTileRight);
     wait_for("the next cell", || (compositor.active_cell() == cell + 1).then_some(()));
     assert!(fullscreen(&compositor, "test.a"));
     assert_eq!(a.configured(), (1520, 952, true));

@@ -58,7 +58,7 @@ fn every_surface_at_every_text_size() {
             }
             c.action(Action::Notifications);
             let _windows = [TestWindow::open(&c.wayland, "test.a", 0xff336699), TestWindow::open(&c.wayland, "test.b", 0xff996633)];
-            wait_for("two windows", || (c.state().workspaces.iter().map(|w| w.columns.len()).sum::<usize>() == 2).then_some(()));
+            wait_for("two windows", || (c.state().cells.iter().map(|w| w.tiles.len()).sum::<usize>() == 2).then_some(()));
             c.action(Action::ToggleDock);
             keep(&c, &dir, &at("dock"));
             c.action(Action::ToggleDock);

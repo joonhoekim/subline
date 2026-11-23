@@ -138,10 +138,10 @@ pub fn edit_cell_names(text: &str, grid: usize, names: &[String]) -> Result<Stri
     let mut doc = document(text)?;
     let keep = names.iter().rposition(|n| !n.trim().is_empty()).map_or(0, |i| i + 1);
     if keep == 0 {
-        remove_in(&mut doc, "workspaces", &[&key]);
+        remove_in(&mut doc, "grid", &[&key]);
     } else {
         let array: toml_edit::Array = names[..keep].iter().map(|n| n.trim()).collect();
-        section_mut(&mut doc, "workspaces")?.insert(&key, toml_edit::value(array));
+        section_mut(&mut doc, "grid")?.insert(&key, toml_edit::value(array));
     }
     Ok(doc.to_string())
 }
@@ -166,9 +166,9 @@ pub fn edit_grid_size(text: &str, grid: usize, size: Option<(usize, usize)>) -> 
     let key = format!("size_{}", grid + 1);
     let mut doc = document(text)?;
     match size {
-        None => remove_in(&mut doc, "workspaces", &[&key]),
+        None => remove_in(&mut doc, "grid", &[&key]),
         Some(size) => {
-            section_mut(&mut doc, "workspaces")?.insert(&key, toml_edit::value(grid_size_text(size)));
+            section_mut(&mut doc, "grid")?.insert(&key, toml_edit::value(grid_size_text(size)));
         }
     }
     Ok(doc.to_string())
@@ -310,7 +310,7 @@ pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<Str
     Ok(doc.to_string())
 }
 
-/// `text` with every knob at its default (taken out of the file); key bindings, workspace
+/// `text` with every knob at its default (taken out of the file); key bindings, cell
 /// names, pinned and hidden apps and the background picture stay.
 pub fn reset_knobs(text: &str) -> Result<String, String> {
     KNOBS.iter().try_fold(text.to_owned(), |text, knob| edit(&text, knob.key, None))

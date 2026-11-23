@@ -108,7 +108,7 @@ fn press_until_done(c: &Compositor, chapter: &str, step: &str, combo: &str) {
 
 fn cell_size(c: &Compositor) -> usize {
     let state = c.state();
-    state.workspaces.get(state.active_workspace).map_or(0, |w| w.columns.len())
+    state.cells.get(state.current_cell).map_or(0, |w| w.tiles.len())
 }
 
 /// Does what the step at hand asks, the way a person would.
@@ -131,8 +131,8 @@ fn act(c: &Compositor, chapter: &str, step: &str, card: &TutorialState, windows:
             let combo = key_of(c, "close-window").expect("a key to close a window");
             assert!(card.how.contains('✕') && card.how.contains(&combo.replace("Mod", "Super")), "the button and {combo}: {}", card.how);
             if c.state().focused_window.is_none() {
-                let cell = c.state().workspaces.iter().position(|w| !w.columns.is_empty()).expect("a window to close");
-                c.send(Request::Workspace(cell + 1));
+                let cell = c.state().cells.iter().position(|w| !w.tiles.is_empty()).expect("a window to close");
+                c.send(Request::Cell(cell + 1));
                 c.wait_still();
             }
             return press(c, &combo);
@@ -143,7 +143,7 @@ fn act(c: &Compositor, chapter: &str, step: &str, card: &TutorialState, windows:
             assert!(card.how.contains(&combo.replace("Mod", "Super")), "the card shows {combo}: {}", card.how);
             press(c, &combo);
             c.wait_still();
-            for way in [subline_ipc::Action::MoveColumnLeft, subline_ipc::Action::MoveColumnRight, subline_ipc::Action::MoveColumnToWorkspaceDown] {
+            for way in [subline_ipc::Action::MoveTileLeft, subline_ipc::Action::MoveTileRight, subline_ipc::Action::MoveTileDown] {
                 c.action(way);
                 c.wait_still();
                 if c.state().tutorial.is_none_or(|t| t.met || t.passed || t.step.as_deref() != Some(step)) {

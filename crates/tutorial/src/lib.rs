@@ -88,15 +88,15 @@ pub enum Cond {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fact {
     Focused,
-    Workspace,
+    Cell,
     Width,
     Maximized,
     Hangul,
-    /// The window that had the focus is in another workspace or cell.
+    /// The window that had the focus is in another cell.
     Place,
     /// Another grid on the same display.
     Grid,
-    /// A window is somewhere else among the windows: another cell, workspace or order.
+    /// A window is somewhere else among the windows: another cell or order.
     Arrangement,
     /// A window is in another grid.
     Sent,
@@ -112,7 +112,7 @@ impl Cond {
             Some(("fewer", "windows")) => Cond::FewerWindows,
             Some(("changed", fact)) => Cond::Changed(match fact {
                 "focused" => Fact::Focused,
-                "workspace" => Fact::Workspace,
+                "cell" => Fact::Cell,
                 "width" => Fact::Width,
                 "maximized" => Fact::Maximized,
                 "hangul" => Fact::Hangul,
@@ -152,8 +152,8 @@ impl Cond {
             Cond::MoreWindows => now.windows > then.windows,
             Cond::FewerWindows => now.windows < then.windows,
             Cond::Changed(Fact::Focused) => now.focused.is_some() && now.focused != then.focused,
-            Cond::Changed(Fact::Workspace) => now.display == then.display && now.workspace.0 == then.workspace.0 && now.workspace.1 != then.workspace.1,
-            Cond::Changed(Fact::Grid) => now.display == then.display && now.workspace.0 != then.workspace.0,
+            Cond::Changed(Fact::Cell) => now.display == then.display && now.cell.0 == then.cell.0 && now.cell.1 != then.cell.1,
+            Cond::Changed(Fact::Grid) => now.display == then.display && now.cell.0 != then.cell.0,
             Cond::Changed(Fact::Sent) => now.homes.iter().any(|(id, grid)| then.homes.iter().any(|(was, before)| was == id && before != grid)),
             Cond::Changed(Fact::Arrangement) => now.arrangement.iter().any(|(id, at)| then.arrangement.iter().any(|(was, before)| was == id && before != at)),
             Cond::Changed(Fact::Width) => now.focused == then.focused && now.width != then.width,
@@ -182,8 +182,8 @@ pub struct Facts {
     /// The display at hand.
     pub display: Option<usize>,
     /// The grid at hand and its current cell.
-    pub workspace: (usize, usize),
-    /// The active workspace is the default one.
+    pub cell: (usize, usize),
+    /// The current cell is the default one.
     pub default: bool,
     /// Every window of the grid at hand, by id: its cell and its place in it.
     pub arrangement: Vec<(u64, (usize, usize))>,
@@ -566,7 +566,7 @@ pub fn how(action: &str, bindings: &[(String, String)], main: &str, settings: &s
     {
         ways.push(edge);
     }
-    let beside = matches!(action, "focus-column-left" | "focus-column-right");
+    let beside = matches!(action, "focus-left" | "focus-right");
     for knob in subline_config::KNOBS.iter().filter(|k| k.key.starts_with("gestures.")) {
         if !beside && settings.choice(knob.key) == action {
             ways.push(knob.title());
@@ -627,10 +627,10 @@ const WIDE: i32 = 72;
 
 /// The four ways and the actions that go them, as the figure lays them out.
 const WAYS: [(Dir, &str, &str); 4] = [
-    (Dir::Up, "focus-workspace-up", "move-column-to-workspace-up"),
-    (Dir::Left, "focus-column-left", "move-column-left"),
-    (Dir::Down, "focus-workspace-down", "move-column-to-workspace-down"),
-    (Dir::Right, "focus-column-right", "move-column-right"),
+    (Dir::Up, "focus-up", "move-tile-up"),
+    (Dir::Left, "focus-left", "move-tile-left"),
+    (Dir::Down, "focus-down", "move-tile-down"),
+    (Dir::Right, "focus-right", "move-tile-right"),
 ];
 
 /// The direction keys as `bindings` bind them (the first "Mod+<one key>" of each way), an
@@ -922,22 +922,22 @@ mod tests {
 
     #[test]
     fn the_direction_keys_are_the_bindings() {
-        let ijkl: Vec<(String, String)> = [("Mod+I", "focus-workspace-up"), ("Mod+J", "focus-column-left"), ("Mod+Left", "focus-column-left"), ("Mod+K", "focus-workspace-down"), ("Mod+L", "focus-column-right"), ("Mod+Shift+K", "move-column-to-workspace-down")]
+        let ijkl: Vec<(String, String)> = [("Mod+I", "focus-up"), ("Mod+J", "focus-left"), ("Mod+Left", "focus-left"), ("Mod+K", "focus-down"), ("Mod+L", "focus-right"), ("Mod+Shift+K", "move-tile-down")]
             .map(|(c, a)| (c.to_owned(), a.to_owned()))
             .into();
         let labels = |caps: &[Cap]| caps.iter().map(|c| c.label.clone()).collect::<Vec<_>>();
         let lit = |caps: &[Cap]| caps.iter().filter(|c| c.lit).map(|c| c.label.clone()).collect::<Vec<_>>();
-        let (caps, size) = keys(&ijkl, Some("focus-column-left"), "Super").unwrap();
+        let (caps, size) = keys(&ijkl, Some("focus-left"), "Super").unwrap();
         assert_eq!(labels(&caps), ["Super", "I", "J", "K", "L"]);
         assert_eq!(lit(&caps), ["Super", "J"], "Mod goes with the arrow");
         assert_eq!(caps[1].at, (WIDE + CAP_GAP + CAP + CAP_GAP, 0), "I above K");
         assert_eq!(size, (WIDE + CAP_GAP + 3 * CAP + 2 * CAP_GAP, 2 * CAP + CAP_GAP));
-        let (carry, _) = keys(&ijkl, Some("move-column-to-workspace-down"), "Alt").unwrap();
+        let (carry, _) = keys(&ijkl, Some("move-tile-down"), "Alt").unwrap();
         assert_eq!(lit(&carry), ["Shift", "Alt", "K"]);
         assert_eq!(carry[0].at, (0, 0), "Shift over Mod");
         let (none, _) = keys(&ijkl, None, "Super").unwrap();
         assert!(lit(&none).is_empty());
-        let wasd: Vec<(String, String)> = [("Mod+W", "focus-workspace-up"), ("Mod+A", "focus-column-left"), ("Mod+S", "focus-workspace-down"), ("Mod+D", "focus-column-right")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
+        let wasd: Vec<(String, String)> = [("Mod+W", "focus-up"), ("Mod+A", "focus-left"), ("Mod+S", "focus-down"), ("Mod+D", "focus-right")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
         assert_eq!(labels(&keys(&wasd, None, "Super").unwrap().0), ["Super", "W", "A", "S", "D"], "rebound, the figure follows");
         assert!(keys(&ijkl[..2], None, "Super").is_none(), "a way without a key: no figure");
     }
@@ -1008,12 +1008,12 @@ mod tests {
         moved.place = Some((0, 1));
         assert!(Cond::Changed(Fact::Place).met(&then, &moved));
         assert!(Cond::View("cell".into()).met(&then, &then));
-        let below = Facts { workspace: (0, 1), ..then.clone() };
-        assert!(Cond::Changed(Fact::Workspace).met(&then, &below));
-        let elsewhere = Facts { display: Some(1), workspace: (1, 1), ..then.clone() };
-        assert!(!Cond::Changed(Fact::Workspace).met(&then, &elsewhere), "the hand on another display is no move down");
+        let below = Facts { cell: (0, 1), ..then.clone() };
+        assert!(Cond::Changed(Fact::Cell).met(&then, &below));
+        let elsewhere = Facts { display: Some(1), cell: (1, 1), ..then.clone() };
+        assert!(!Cond::Changed(Fact::Cell).met(&then, &elsewhere), "the hand on another display is no move down");
         assert!(!Cond::Changed(Fact::Grid).met(&then, &elsewhere));
-        assert!(Cond::Changed(Fact::Grid).met(&then, &Facts { workspace: (1, 0), ..then.clone() }));
+        assert!(Cond::Changed(Fact::Grid).met(&then, &Facts { cell: (1, 0), ..then.clone() }));
         let two = Facts { arrangement: vec![(1, (0, 0)), (2, (0, 1))], ..then.clone() };
         let traded = Facts { arrangement: vec![(2, (0, 0)), (1, (0, 1))], ..then.clone() };
         let more = Facts { arrangement: vec![(1, (0, 0)), (2, (0, 1)), (3, (0, 2))], ..then.clone() };
@@ -1116,10 +1116,10 @@ mod tests {
         let off = subline_config::Settings::parse("version = 1\n[shell]\nedges = false\n[gestures.four]\nup = \"none\"\npinch_in = \"none\"\n").0;
         assert_eq!(how("overview", &bindings, "Alt", &off), ["Alt+O"]);
         assert!(how("pick-color", &[], "Super", &settings).is_empty());
-        let left = vec![("Mod+J".to_owned(), "focus-column-left".to_owned())];
-        assert_eq!(how("focus-column-left", &left, "Super", &settings), ["Super+J"], "the fingers go to the cell beside");
+        let left = vec![("Mod+J".to_owned(), "focus-left".to_owned())];
+        assert_eq!(how("focus-left", &left, "Super", &settings), ["Super+J"], "the fingers go to the cell beside");
         let size = chapters().iter().flat_map(|c| &c.steps).find(|s| s.id == "size").unwrap();
-        let keys: Vec<(String, String)> = [("Mod+R", "cycle-column-width"), ("Mod+Equal", "widen-column"), ("Mod+Minus", "narrow-column")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
+        let keys: Vec<(String, String)> = [("Mod+R", "cycle-split"), ("Mod+Equal", "grow-tile"), ("Mod+Minus", "shrink-tile")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
         let told = super::ways(size, &keys, "Super", &settings, false);
         assert_eq!(told.len(), 3);
         assert!(told[0].ends_with(" Super+R") && told[1].ends_with(" Super+Equal"), "each with its name: {told:?}");

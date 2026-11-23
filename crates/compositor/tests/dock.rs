@@ -154,7 +154,7 @@ fn a_pinned_app_that_is_not_running_launches() {
     wait_for("the launch", || marker.exists().then_some(()));
     let state = compositor.state();
     assert_eq!((state.view, state.dock), (View::Cell, false));
-    let tiles: Vec<_> = state.workspaces[state.active_workspace].columns.iter().map(|c| (c.window.app_id.as_deref(), c.coming)).collect();
+    let tiles: Vec<_> = state.cells[state.current_cell].tiles.iter().map(|c| (c.window.app_id.as_deref(), c.coming)).collect();
     assert_eq!(tiles, [(Some("test.a"), false), (Some("test.launcher"), true)], "a tile for its window beside the one there");
     let _ = fs::remove_dir_all(&data);
 }

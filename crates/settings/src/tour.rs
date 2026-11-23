@@ -1,6 +1,6 @@
 //! 둘러보기: the tour's chapters, those done checked, each started from here or opened to its
-//! steps (those of the workspace mode set), each of those started alone; the tour itself runs on
-//! the shell (`subline-tutorial`, the compositor's card).
+//! steps, each of those started alone; the tour itself runs on the shell (`subline-tutorial`,
+//! the compositor's card).
 
 use adw::{PreferencesPage, prelude::*};
 use subline_i18n::tr;

@@ -13,15 +13,15 @@
   - Mod+Space는 런처, 곧 홈이다. 따로 런처를 두지 않는다: 아이콘과 함께 앱이 나열되고 바로 타이핑해 거르는 홈이 런처가 하는 일(앱 이름으로 켜기)을 그대로 한다. Mod+,는 설정 UI가 생기면 그것을 연다. Mod+U는 비워 둔다.
 - 키 리매핑(Caps 레이어, tap-hold, 홈row modifier)은 subline이 하지 않는다. keyd나 kanata처럼 컴포지터 아래에서 도는 리매퍼의 몫이고, subline은 리매핑된 키를 받는다. 리매퍼가 `subline msg`를 직접 부르는 방식은 권하지 않는다. 셸 동작은 바인딩을 거쳐야 제스처와 같은 경로로 재생된다.
 - 바인딩 목록은 IPC로 읽을 수 있게 해서 치트시트를 만들 수 있게 한다([셸 인터페이스](ipc.md)).
-- 설정에서는 `[keys.bind]`의 `"Mod+Shift+J" = "move-column-left"`가 기본 단축키 위에 덧씌워진다. 동작은 액션 이름, `spawn:<명령>`, `workspace:<n>`(지금 격자의 칸 n), `grid:<n>`(격자 n), `send-to-grid:<n>`(창을 격자 n으로)이고 `"none"`은 기본 단축키를 푼다. 글자 키는 대소문자를 가리지 않고 Shift는 따로 적는다. Mod 없는 조합(`"F11"`)도 묶을 수 있고, 그 키는 앱에 가지 않는다(2026-10-13).
+- 설정에서는 `[keys.bind]`의 `"Mod+Shift+J" = "move-tile-left"`가 기본 단축키 위에 덧씌워진다. 동작은 액션 이름, `spawn:<명령>`, `cell:<n>`(지금 격자의 칸 n), `grid:<n>`(격자 n), `send-to-grid:<n>`(창을 격자 n으로)이고 `"none"`은 기본 단축키를 푼다. 글자 키는 대소문자를 가리지 않고 Shift는 따로 적는다. Mod 없는 조합(`"F11"`)도 묶을 수 있고, 그 키는 앱에 가지 않는다(2026-10-13).
 - 터미널은 `terminal` 동작이다(Mod+Return, 2026-10-13) \[잠정\]: 설정의 `launch.terminal`(설정 앱 앱 페이지의 "터미널", PATH의 프로그램이나 그 경로, 2026-10-18 사람: "이 기본 터미널 설정을 subline 설정에서도 변경할 수 있으면 좋겠어."), 비어 있으면 `$TERMINAL`, 없으면 `xdg-terminal-exec`, 없으면 PATH에 있는 알려진 터미널의 첫째(subline-terminal, `x-terminal-emulator`(Debian의 대안 선택), foot, kitty, alacritty, ghostty, wezterm, ptyxis, gnome-terminal, kgx, konsole, xfce4-terminal, xterm). 홈에서 여는 터미널 앱(`Terminal=true`), 홈의 "터미널에서 실행"과 내 명령도 같은 터미널로 연다. 명령을 넘기는 꼴은 알려진 터미널마다 다르고(subline-terminal은 `run --`, wezterm은 `start --` 등), 모르는 것은 `-e`다. subline-terminal을 그냥 열 때 새 세션일지 세션 고르기일지는 subline-terminal의 설정이 정한다(사람이 2026-10-18 Mod+Enter는 "새 세션"을 골랐고, 그것을 설정할 수 있기를 바랐다). 전에는 Debian 전용 `x-terminal-emulator`를 박아 두었다.
 - `Mod`는 `keys.mod`(기본 Super)다. `keys.mod = "alt"`면 Alt가 Mod를 대신한다(`[keys.bind]`로 묶은 Super+Alt 조합은 Alt 하나가 된다). 목록은 `subline msg bindings`로 읽는다.
 
 | 액션 | 제스처 | 단축키 \[잠정\] |
 | --- | --- | --- |
-| 이전/다음 창 (옆 타일, 칸 끝에서 옆 칸) | 3손가락 좌/우 (옆 칸) | Super+J/L, Super+←/→ |
-| 이전/다음 워크스페이스 (위아래 타일, 칸 끝에서 위아래 칸) | 3손가락 상/하 (위아래 칸) | Super+I/K, Super+↑/↓ |
-| 창을 데리고 이동 (옆 타일과 자리 바꾸기, 칸 끝에서 옆 칸으로) | — | Super+Shift+IJKL·방향 (2026-10-12) |
+| 왼쪽/오른쪽 (`focus-left`·`focus-right`, 옆 타일, 칸 끝에서 옆 칸) | 3손가락 좌/우 (옆 칸) | Super+J/L, Super+←/→ |
+| 위/아래 (`focus-up`·`focus-down`, 위아래 타일, 칸 끝에서 위아래 칸) | 3손가락 상/하 (위아래 칸) | Super+I/K, Super+↑/↓ |
+| 창을 데리고 이동 (`move-tile-*`, 옆 타일과 자리 바꾸기, 칸 끝에서 옆 칸으로) | — | Super+Shift+IJKL·방향 (2026-10-12) |
 | 격자 N 보이기 (그 격자가 속한 디스플레이에 보이고 포커스가 그리로, 격자는 옮겨 오지 않는다. 없으면 키보드 포커스가 있는 디스플레이에 만든다. 오버뷰에서는 오버뷰에 머문다) | — (오버뷰의 격자 단추, "+"는 새 격자) | Super+1~9 (2026-10-12) |
 | 창을 격자 N으로 보내기 (없으면 포커스된 디스플레이에 만든다) | — (오버뷰에서 타일을 격자 단추에 놓기) | Super+Ctrl+1~9 (2026-10-12) |
 | 격자를 다른 디스플레이에 넘기기 | 오버뷰에서 격자 단추를 다른 디스플레이의 줄로 끌기 (마우스도) | — (2026-10-12) |
@@ -32,11 +32,11 @@
 | 오버뷰 (오버뷰에서 다시: 한눈에 보기, 그다음은 칸 화면) | 상단 왼쪽에서 끌어내리기, 하단에서 중간까지 끌기(`gesture.bottom_overview`를 켰을 때), 4손가락 위로, 4손가락 모으기 (오버뷰에서 다시: 한눈에 보기) | Super+O |
 | 한눈에 보기 토글 (`overview-whole`, 칸 화면·홈·오버뷰에서 곧바로 한눈에 보기, 한눈에 보기에서 칸 화면으로. 한눈에 보기 단계가 없으면 오버뷰와 같다, 2026-11-03 사람) | — | Super+Tab |
 | control center | 상단에서 끌기 | Super+C |
-| 기본 칸으로 (`focus-default-workspace`, 가운데 칸) | — (`[gestures]`에서 고를 수 있다) | Super+H |
+| 기본 칸으로 (`focus-default-cell`, 가운데 칸) | — (`[gestures]`에서 고를 수 있다) | Super+H |
 | 오버뷰에서 한 단계 나가기 (`overview.esc`가 켜져 있을 때) | — | Esc |
 | 창 닫기 요청 | 오버뷰에서 타일 이름 줄의 X | Super+Q |
-| 폭 순환 (타일의 몫 1/3·1/2·2/3) | — | Super+R |
-| 폭 1/6 넓히기/좁히기 (타일의 몫 1/6씩) | 타일 사이 경계 끌기 | Super+=/- |
+| 나눔 비율 순환 (`cycle-split`, 타일의 몫 1/3·1/2·2/3) | — | Super+R |
+| 타일 키우기/줄이기 (`grow-tile`·`shrink-tile`, 타일의 몫 1/6씩) | 타일 사이 경계 끌기 | Super+=/- |
 | 타일을 칸 가득 키우기, 다시 하면 되돌리기 (`maximize-tile`) | 네 손가락 벌리기(2026-11-16, `gestures.four.pinch_out`의 기본. 오버뷰에서는 전처럼 한 단계 다가간다. 경계 두 번 탭은 2026-11-08에 없앴다) | Super+Shift+F (전에는 Super+F) |
 | 전체 화면 켜고 끄기 (`toggle-fullscreen`, [전체 화면](fullscreen.md)) | — (`[gestures]`에서 고를 수 있다) | Super+F, F11(Mod 없이, 2026-10-13). F11이 Fn 뒤에 숨은 키보드에서도 쓰게 Super+F도 같다(사람 결정) |
 | 타일 옮기기 | 경계를 길게 눌러 끌기, 오버뷰에서 타일을 길게 눌러 끌기 | Super+Shift+IJKL·방향 |

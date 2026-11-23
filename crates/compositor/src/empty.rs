@@ -106,7 +106,7 @@ pub fn applies(view: View, layout: &Layout, content: Content) -> bool {
 
 /// Cell `index` of grid `grid` by its name, or its number.
 pub fn cell_name(settings: &subline_config::Settings, grid: usize, index: usize) -> String {
-    settings.cell_names(grid).get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| tr!("empty-workspace", n = index + 1))
+    settings.cell_names(grid).get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| tr!("empty-cell", n = index + 1))
 }
 
 /// Where a tap on the cover brings home up.

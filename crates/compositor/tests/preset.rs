@@ -11,10 +11,10 @@ use subline_ipc::{PresetCommand, Request, Response};
 fn cells(c: &Compositor) -> Vec<(String, usize)> {
     let mut found: Vec<(String, usize)> = c
         .state()
-        .workspaces
+        .cells
         .iter()
         .enumerate()
-        .flat_map(|(i, w)| w.columns.iter().map(move |col| (col.window.app_id.clone().unwrap_or_default(), i)))
+        .flat_map(|(i, w)| w.tiles.iter().map(move |col| (col.window.app_id.clone().unwrap_or_default(), i)))
         .collect();
     found.sort();
     found
@@ -43,7 +43,7 @@ fn a_saved_grid_comes_back_in_its_cells() {
     }
     let c = Compositor::new("1520x952").envs(&[("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
     let a = open(&c, "test.a");
-    c.send(Request::Workspace(6));
+    c.send(Request::Cell(6));
     let b = open(&c, "test.b");
     let before = cells(&c);
     assert_eq!(before.len(), 2);

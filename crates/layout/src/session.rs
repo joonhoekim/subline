@@ -69,7 +69,6 @@ impl Saved {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SavedGrid {
     pub active: usize,
-    #[serde(rename = "workspaces")]
     pub cells: Vec<SavedCell>,
     /// The EDID of the display it belongs to, empty for the main display; none for a number no
     /// grid had.
@@ -89,7 +88,6 @@ pub struct SavedDisplay {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SavedCell {
     pub active: usize,
-    #[serde(rename = "columns")]
     pub windows: Vec<SavedWindow>,
     /// The cell's tiles, filled with its windows in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]

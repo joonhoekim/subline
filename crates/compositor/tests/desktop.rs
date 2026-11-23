@@ -178,7 +178,7 @@ fn a_lock_outlives_its_client_until_another_takes_it() {
 /// Each of `a` and `b` alone in a cell, `b` in the one right of `a`'s, at hand.
 fn side_by_side(compositor: &Compositor) -> (TestWindow, TestWindow) {
     let a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Workspace(6));
+    compositor.send(Request::Cell(6));
     let b = compositor.open("test.b", BLUE.0);
     (a, b)
 }
@@ -194,7 +194,7 @@ fn a_click_after_the_keyboard_moved_focus_goes_to_the_window_under_the_cursor() 
     compositor.click();
     wait_for("b clicked", || (b.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
 
-    compositor.action(Action::FocusColumnLeft);
+    compositor.action(Action::FocusLeft);
     wait_for("a focused", || (compositor.focused_app()? == "test.a").then_some(()));
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel((700, 476)), RED.1, "a under the cursor");
@@ -216,7 +216,7 @@ fn a_click_and_the_wheel_after_a_touch_go_to_the_window_under_the_cursor() {
     wait_for("b clicked", || (b.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
     compositor.tap((0.5, 0.5));
 
-    compositor.action(Action::FocusColumnLeft);
+    compositor.action(Action::FocusLeft);
     wait_for("a focused", || (compositor.focused_app()? == "test.a").then_some(()));
     compositor.wait_still();
     compositor.click();
@@ -224,7 +224,7 @@ fn a_click_and_the_wheel_after_a_touch_go_to_the_window_under_the_cursor() {
     assert_eq!(b.pointer.buttons.load(Ordering::Relaxed), 1, "none on b");
 
     compositor.tap((0.5, 0.5));
-    compositor.action(Action::FocusColumnRight);
+    compositor.action(Action::FocusRight);
     wait_for("b focused", || (compositor.focused_app()? == "test.b").then_some(()));
     compositor.wait_still();
     compositor.send(Request::PointerAxis { dx: 0.0, dy: 30.0 });

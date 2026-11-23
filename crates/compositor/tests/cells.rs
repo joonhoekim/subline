@@ -9,7 +9,7 @@ fn open(compositor: &Compositor, app: &str) -> TestWindow {
 }
 
 fn go(compositor: &Compositor, n: usize) {
-    compositor.send(Request::Workspace(n));
+    compositor.send(Request::Cell(n));
 }
 
 /// A dock of one tile on a 1520x952 output: a point inside the tile clear of its letter.

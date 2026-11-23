@@ -383,9 +383,9 @@ impl Subline {
     pub fn tour_facts(&self) -> Facts {
         let layout = self.layout();
         let active = layout.active_window();
-        let workspaces = layout.cells();
+        let cells = layout.cells();
         let at = layout.active_cell();
-        let ws = workspaces.get(at);
+        let ws = cells.get(at);
         let panel = &self.desk().shell.panel;
         let panel_open = [PanelKind::ControlCenter, PanelKind::Notifications, PanelKind::Clipboard].into_iter().find(|k| panel.is_open(*k));
         Facts {
@@ -409,11 +409,11 @@ impl Subline {
             windows: self.space.elements().count(),
             focused: active.map(window_id),
             display: self.current_index(),
-            workspace: (self.grid_at_hand(), at),
+            cell: (self.grid_at_hand(), at),
             default: at == self.start_cell(),
             homes: self.grids.numbers().flat_map(|g| self.grids.get(g).windows().map(move |w| (window_id(w), g))).collect(),
-            arrangement: workspaces.iter().enumerate().flat_map(|(i, ws)| ws.windows().iter().enumerate().filter_map(move |(n, t)| Some((window_id(t.window()?), (i, n))))).collect(),
-            place: active.and_then(|w| workspaces.iter().position(|ws| ws.windows().iter().any(|t| t.window() == Some(w)))).map(|i| (self.grid_at_hand(), i)),
+            arrangement: cells.iter().enumerate().flat_map(|(i, ws)| ws.windows().iter().enumerate().filter_map(move |(n, t)| Some((window_id(t.window()?), (i, n))))).collect(),
+            place: active.and_then(|w| cells.iter().position(|ws| ws.windows().iter().any(|t| t.window() == Some(w)))).map(|i| (self.grid_at_hand(), i)),
             width: ws.and_then(|ws| ws.tiles()?.share(ws.active_tile())).map(|share| format!("{share:.3}")),
             maximized: ws.is_some_and(|ws| ws.maximized()),
         }

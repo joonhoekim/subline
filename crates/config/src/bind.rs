@@ -1,5 +1,5 @@
 //! What a key is bound to in `[keys.bind]`, as written there: an action's name,
-//! `spawn:<command>`, `workspace:<n>`, `grid:<n>`, `send-to-grid:<n>`, or `none`.
+//! `spawn:<command>`, `cell:<n>`, `grid:<n>`, `send-to-grid:<n>`, or `none`.
 
 use std::fmt;
 
@@ -10,7 +10,7 @@ pub enum Bound {
     /// One of [`crate::ACTIONS`], by its name.
     Action(&'static str),
     Spawn(String),
-    /// A cell of the grid at hand, 1-based (`workspace:<n>`).
+    /// A cell of the grid at hand, 1-based (`cell:<n>`).
     Cell(usize),
     /// A grid on the focused display, 1-based.
     Grid(usize),
@@ -30,8 +30,8 @@ impl Bound {
             return Some(Self::Spawn(command.trim().to_owned()));
         }
         let numbered = |prefix: &str| text.strip_prefix(prefix).and_then(|n| n.trim().parse().ok()).filter(|&n: &usize| n >= 1);
-        if text.starts_with("workspace:") {
-            return numbered("workspace:").map(Self::Cell);
+        if text.starts_with("cell:") {
+            return numbered("cell:").map(Self::Cell);
         }
         if text.starts_with("grid:") {
             return numbered("grid:").map(Self::Grid);
@@ -49,7 +49,7 @@ impl fmt::Display for Bound {
         match self {
             Self::Action(name) => f.write_str(name),
             Self::Spawn(command) => write!(f, "spawn:{command}"),
-            Self::Cell(n) => write!(f, "workspace:{n}"),
+            Self::Cell(n) => write!(f, "cell:{n}"),
             Self::Grid(n) => write!(f, "grid:{n}"),
             Self::SendToGrid(n) => write!(f, "send-to-grid:{n}"),
             Self::Unbind => f.write_str("none"),
@@ -116,11 +116,11 @@ mod tests {
 
     #[test]
     fn what_is_read_is_written_back() {
-        for text in ["focus-column-left", "spawn:foot -e htop", "workspace:3", "grid:2", "send-to-grid:9", "none"] {
+        for text in ["focus-left", "spawn:foot -e htop", "cell:3", "grid:2", "send-to-grid:9", "none"] {
             assert_eq!(Bound::parse(text).unwrap().to_string(), text);
         }
         assert_eq!(Bound::parse(" grid: 2 "), Some(Bound::Grid(2)));
-        for text in ["workspace:0", "grid:x", "send-to-grid:", "fly", ""] {
+        for text in ["cell:0", "grid:x", "send-to-grid:", "fly", ""] {
             assert_eq!(Bound::parse(text), None, "{text}");
         }
     }

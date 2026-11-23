@@ -9,7 +9,7 @@ const BIG: (u32, [u8; 3]) = (0xff0000ff, [0, 0, 255]);
 const SMALL: u32 = 0xff00ff00;
 
 fn tile(c: &Compositor, app: &str) -> [i32; 4] {
-    common::column(&c.state(), app).and_then(|col| col.tile).unwrap()
+    common::tile_of(&c.state(), app).and_then(|col| col.tile).unwrap()
 }
 
 #[test]
@@ -38,8 +38,8 @@ fn a_window_too_big_for_its_tile_is_cut_to_it() {
     assert_eq!(shot.pixel((right - 10, y)), BIG.1);
     assert_ne!(shot.pixel((right + gap / 2, y)), BIG.1, "nothing in the gap beside the cell");
     // Where the window would reach over the next cell, a press is that cell's.
-    let cell = c.state().active_workspace;
+    let cell = c.state().current_cell;
     c.tap(c.at_px(((right + gap + 20) as f64, y as f64)));
-    wait_for("the next cell", || (c.state().active_workspace == cell + 1).then_some(()));
+    wait_for("the next cell", || (c.state().current_cell == cell + 1).then_some(()));
     assert_eq!(big.touch.downs.load(Ordering::Relaxed), 0);
 }

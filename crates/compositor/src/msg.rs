@@ -1,6 +1,6 @@
 use subline_ipc::{PadLogCommand, PadLogStatus, PerfCommand, PerfStatus, PresetCommand, Request, Response, ShotTarget, Socket};
 
-const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot [--shown] <file.png> [display]|replay <trace.jsonl>|action <name>|workspace <n>|grid <n>|send-to-grid <n>
+const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot [--shown] <file.png> [display]|replay <trace.jsonl>|action <name>|cell <n>|grid <n>|send-to-grid <n>
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
        subline msg mem [--json]   (where the compositor's memory is, now)
@@ -62,7 +62,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
         [cmd, name, rest @ ..] if cmd == "output-set" => Request::OutputSet(vec![output_change(name, rest).ok_or_else(usage)?]),
         [cmd, path] if cmd == "replay" => Request::Replay { path: std::path::absolute(path)? },
-        [cmd, n] if cmd == "workspace" => Request::Workspace(n.parse()?),
+        [cmd, n] if cmd == "cell" => Request::Cell(n.parse()?),
         [cmd, n] if cmd == "grid" => Request::Grid(n.parse()?),
         [cmd, n] if cmd == "send-to-grid" => Request::SendToGrid(n.parse()?),
         [cmd, orientation] if cmd == "sensor" => Request::Sensor(orientation.clone()),

@@ -62,7 +62,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         loop {
             let Response::State(state) = send(Request::State)? else { return Err("no state".into()) };
-            let focused = state.workspaces.iter().flat_map(|w| &w.columns).any(|c| Some(c.window.id) == state.focused_window && c.window.app_id.as_deref() == Some(app));
+            let focused = state.cells.iter().flat_map(|w| &w.tiles).any(|c| Some(c.window.id) == state.focused_window && c.window.app_id.as_deref() == Some(app));
             if focused && !state.animating {
                 break;
             }

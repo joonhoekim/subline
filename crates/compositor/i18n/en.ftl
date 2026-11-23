@@ -211,7 +211,7 @@ home-copied = Copied
 
 ## An empty cell
 
-empty-workspace = Workspace { $n }
+empty-cell = Cell { $n }
 empty-swipe-for-home = Swipe up for Home
 empty-click-for-home = Click for Home
 

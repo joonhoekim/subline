@@ -1678,7 +1678,7 @@ pub fn slots_in(layout: &Layout, view: Rectangle<i32, Logical>, overview: f64, c
     let moved = (motion.0.value(now).round() as i32, motion.1.value(now).round() as i32);
     let active = layout.active_cell();
     let (ar, ac) = layout.cell_of(active);
-    let workspaces = layout.cells();
+    let cells = layout.cells();
     [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)]
         .into_iter()
         .filter_map(|(dx, dy)| layout.cell_beside(dx, dy))
@@ -1686,7 +1686,7 @@ pub fn slots_in(layout: &Layout, view: Rectangle<i32, Logical>, overview: f64, c
             let (r, c) = layout.cell_of(i);
             let dx = (c as i32 - ac as i32) * w + moved.0;
             let dy = (r as i32 - ar as i32) * h + moved.1;
-            let rest = workspaces[i].windows().is_empty();
+            let rest = cells[i].windows().is_empty();
             let alpha = match (rest, i == active) {
                 (true, _) => (1.0 - presence).max(presence * zoomed_in),
                 (false, true) => 1.0 - presence,

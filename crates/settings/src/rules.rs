@@ -89,7 +89,7 @@ pub fn look(knob: &Knob, settings: &Settings) -> Look {
 /// The step a number knob's field keeps to, where it has one: a grid's rows and columns come
 /// in odd numbers.
 pub fn steps(knob: &Knob) -> Option<f64> {
-    matches!(knob.key, "workspaces.rows" | "workspaces.columns").then_some(2.0)
+    matches!(knob.key, "grid.rows" | "grid.columns").then_some(2.0)
 }
 
 #[cfg(test)]
@@ -109,11 +109,11 @@ mod tests {
 
     #[test]
     fn the_rows_and_columns_step_by_odd_numbers() {
-        let count = knob("workspaces.rows");
+        let count = knob("grid.rows");
         let rows = subline_i18n::with_lang(subline_i18n::Lang::Ko, || look(count, &Settings::default()));
         assert_eq!((rows.title.as_str(), rows.sensitive), ("줄 수", true));
         assert_eq!(subline_i18n::with_lang(subline_i18n::Lang::En, || look(count, &Settings::default())).title, "Rows");
         assert_eq!(steps(count), Some(2.0));
-        assert_eq!(steps(knob("workspaces.columns")), Some(2.0));
+        assert_eq!(steps(knob("grid.columns")), Some(2.0));
     }
 }

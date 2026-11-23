@@ -559,7 +559,7 @@ impl Live {
         self.save("toplevels.json", &listed);
         let state = self.state()?;
         let ids: usize = state.grids.iter().map(|g| g.windows.len()).sum();
-        let apps: Vec<String> = state.workspaces.iter().flat_map(|w| &w.columns).filter_map(|c| c.window.app_id.clone()).collect();
+        let apps: Vec<String> = state.cells.iter().flat_map(|w| &w.tiles).filter_map(|c| c.window.app_id.clone()).collect();
         let missing: Vec<&String> = apps.iter().filter(|a| !listed.iter().any(|t| &t.app_id == *a)).collect();
         if listed.len() < ids || !missing.is_empty() {
             return Err(format!("{} toplevels listed, {ids} windows in the grids; not listed: {missing:?}", listed.len()));
@@ -709,7 +709,7 @@ impl Live {
         if self.hooks && state.idle_ms < IDLE_SECONDS * 1000 {
             return Ok(Done::Info(format!("touched during the window; {detail}")));
         }
-        let windows = state.workspaces.iter().any(|w| !w.columns.is_empty());
+        let windows = state.cells.iter().any(|w| !w.tiles.is_empty());
         match cpu {
             Some(c) if c > IDLE_CPU_MAX => Err(format!("idle CPU over {IDLE_CPU_MAX}%: {detail}")),
             _ if status.frames > IDLE_FRAMES_MAX && !windows => Err(format!("frames flow with nothing to draw: {detail}")),
@@ -1019,8 +1019,8 @@ impl Live {
         Ok(Done::Pass(format!("tapped {} in home: window {} ({:?}) opened in the cell view", app.name, window.id, window.app_id)))
     }
 
-    fn column(&self, id: u64) -> Option<subline_ipc::Column> {
-        self.state().ok()?.workspaces.into_iter().flat_map(|w| w.columns).find(|c| c.window.id == id)
+    fn tile_of(&self, id: u64) -> Option<subline_ipc::TileState> {
+        self.state().ok()?.cells.into_iter().flat_map(|w| w.tiles).find(|c| c.window.id == id)
     }
 
     fn d_mpv(&mut self) -> Step {
@@ -1045,23 +1045,23 @@ impl Live {
         };
         self.opened.push(window.id);
         let id = window.id;
-        self.until("mpv --fs to cover the display", Duration::from_secs(5), |s| s.column(id).filter(|c| c.fullscreen))?;
+        self.until("mpv --fs to cover the display", Duration::from_secs(5), |s| s.tile_of(id).filter(|c| c.fullscreen))?;
         self.settle();
         self.shot("mpv-fullscreen");
         self.keys(&["F11"])?;
-        self.until("F11 to bring it back to its tile", Duration::from_secs(3), |s| s.column(id).filter(|c| !c.fullscreen))?;
+        self.until("F11 to bring it back to its tile", Duration::from_secs(3), |s| s.tile_of(id).filter(|c| !c.fullscreen))?;
         self.settle();
         self.shot("mpv-tiled");
         self.keys(&["F11"])?;
-        self.until("F11 to cover the display again", Duration::from_secs(3), |s| s.column(id).filter(|c| c.fullscreen))?;
+        self.until("F11 to cover the display again", Duration::from_secs(3), |s| s.tile_of(id).filter(|c| c.fullscreen))?;
         self.keys(&["F11"])?;
-        self.until("F11 once more to its tile", Duration::from_secs(3), |s| s.column(id).filter(|c| !c.fullscreen))?;
+        self.until("F11 once more to its tile", Duration::from_secs(3), |s| s.tile_of(id).filter(|c| !c.fullscreen))?;
         self.settle();
         Ok(Done::Pass(format!("mpv {id}: --fs covered the display, F11 toggled it off, on and off")))
     }
 
     fn d_media(&mut self) -> Step {
-        if !self.opened.iter().any(|id| self.column(*id).is_some_and(|c| c.window.app_id.as_deref() == Some("mpv"))) {
+        if !self.opened.iter().any(|id| self.tile_of(*id).is_some_and(|c| c.window.app_id.as_deref() == Some("mpv"))) {
             return Ok(Done::Skip("no mpv window".into()));
         }
         let player = self.until("mpv's MPRIS player", Duration::from_secs(10), |s| s.state().ok()?.media_player.filter(|p| p.contains("mpv")))?;
@@ -1070,8 +1070,8 @@ impl Live {
 
     fn focus(&self) -> Result<(Option<u64>, usize, usize), String> {
         let s = self.state()?;
-        let column = s.workspaces.get(s.active_workspace).map_or(0, |w| w.active_column);
-        Ok((s.focused_window, s.active_workspace, column))
+        let column = s.cells.get(s.current_cell).map_or(0, |w| w.active_tile);
+        Ok((s.focused_window, s.current_cell, column))
     }
 
     fn d_swipe(&mut self) -> Step {
@@ -1475,7 +1475,7 @@ impl Live {
             errors.push(e);
         }
         let _ = self.send(&Request::Grid(initial.grid_index + 1));
-        let _ = self.send(&Request::Workspace(initial.active_workspace + 1));
+        let _ = self.send(&Request::Cell(initial.current_cell + 1));
         self.settle();
         if self.view()? != initial.view && matches!((initial.view, self.view()?), (View::Home, View::Cell) | (View::Cell, View::Home)) {
             self.send(&Request::Action(Action::Home))?;

@@ -40,7 +40,7 @@ fn gaps(c: &Compositor, s: &PipState) -> (i32, i32) {
 }
 
 fn tiled(c: &Compositor) -> Vec<String> {
-    c.state().workspaces.iter().flat_map(|w| &w.columns).filter_map(|c| c.window.app_id.clone()).collect()
+    c.state().cells.iter().flat_map(|w| &w.tiles).filter_map(|c| c.window.app_id.clone()).collect()
 }
 
 /// Touch time going on across replays, as fingers' own clock does.
@@ -278,14 +278,14 @@ fn it_stays_over_cells_fullscreen_and_goes_with_the_lock_and_overview() {
     let s = floating(&c, &p, "");
     let at = middle(s.rect).to_usize();
 
-    c.send(Request::Workspace(1));
+    c.send(Request::Cell(1));
     c.wait_still();
-    assert_eq!(c.state().active_workspace, 0);
+    assert_eq!(c.state().current_cell, 0);
     assert_eq!(c.state().view, subline_ipc::View::Home, "an empty cell shows home");
     assert_eq!(c.state().pip[0].rect, s.rect, "it stays as the cell changes");
     assert_eq!(c.screenshot().pixel(at), BLUE.1, "over home");
     c.keep("pip-home");
-    c.send(Request::Workspace(5));
+    c.send(Request::Cell(5));
     c.wait_still();
 
     a.ask(Ask::Fullscreen(None));
@@ -422,7 +422,7 @@ fn the_margin_is_a_setting_and_the_edges_come_first() {
     assert_eq!(p.touch.downs.load(Ordering::Relaxed), downs + 2, "the landing was its");
     assert_eq!(p.touch.cancels.load(Ordering::Relaxed), cancels + 1, "then taken back");
     assert!(!c.state().pip[0].moving);
-    c.send(Request::Workspace(c.active_cell() + 1));
+    c.send(Request::Cell(c.active_cell() + 1));
     c.wait_still();
 
     // The keyboard's edge over it: the finger is its until it goes inward, then the edge's.
@@ -527,7 +527,7 @@ fn closed_it_gives_the_keyboard_to_its_apps_window() {
     let c = Compositor::start("1520x952");
     let browser = c.open("test.browser", GREEN.0);
     let home = c.active_cell();
-    c.send(Request::Workspace(home + 2));
+    c.send(Request::Cell(home + 2));
     let _a = c.open("test.a", RED.0);
     let elsewhere = c.active_cell();
     assert_ne!(elsewhere, home);
@@ -541,10 +541,10 @@ fn closed_it_gives_the_keyboard_to_its_apps_window() {
     assert_eq!(c.active_cell(), home, "and is in view");
 
     // Another client of the same app_id when no window of its own is there.
-    c.send(Request::Workspace(elsewhere + 1));
+    c.send(Request::Cell(elsewhere + 1));
     wait_for("test.a again", || (c.focused_app()? == "test.a").then_some(()));
     let f = c.open("firefox-esr", BLUE.0);
-    c.send(Request::Workspace(home + 1));
+    c.send(Request::Cell(home + 1));
     wait_for("the browser again", || (c.focused_app()? == "test.browser").then_some(()));
     let p = TestWindow::open_spec(&c.wayland, "firefox-esr", BLUE.0, Spec { title: Some("Picture-in-Picture".into()), ..Default::default() });
     floating(&c, &p, "firefox-esr");

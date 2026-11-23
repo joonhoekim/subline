@@ -6,35 +6,35 @@ impl Subline {
     pub fn shell_state(&self) -> subline_ipc::ShellState {
         let (notification_list, banner) = self.notes_state();
         subline_ipc::ShellState {
-            workspaces: self
+            cells: self
                 .layout()
                 .cells()
                 .iter()
                 .map(|ws| {
                     let tiles = self.layout().tile_rects(ws);
-                    subline_ipc::Workspace {
-                        columns: ws
+                    subline_ipc::CellState {
+                        tiles: ws
                             .windows()
                             .iter()
                             .enumerate()
                             .filter_map(|(i, t)| {
                                 let tile = tiles.get(i).map(|t| [t.x, t.y, t.w, t.h]);
                                 Some(match t {
-                                    crate::tile::Tile::Window(w) => subline_ipc::Column { window: ipc_window(w), tile, fullscreen: self.is_fullscreen(w), coming: false },
+                                    crate::tile::Tile::Window(w) => subline_ipc::TileState { window: ipc_window(w), tile, fullscreen: self.is_fullscreen(w), coming: false },
                                     crate::tile::Tile::Coming(id) => {
                                         let card = &self.coming(*id)?.card;
                                         let window = subline_ipc::Window { id: *id, app_id: Some(card.app.trim_end_matches(".desktop").to_owned()), title: Some(card.name.clone()) };
-                                        subline_ipc::Column { window, tile, fullscreen: false, coming: true }
+                                        subline_ipc::TileState { window, tile, fullscreen: false, coming: true }
                                     }
                                 })
                             })
                             .collect(),
-                        active_column: ws.active_tile(),
+                        active_tile: ws.active_tile(),
                         maximized: ws.maximized(),
                     }
                 })
                 .collect(),
-            active_workspace: self.layout().active_cell(),
+            current_cell: self.layout().active_cell(),
             grid: Some(self.layout().grid().into()),
             focused_window: self.layout().active_window().map(window_id),
             animating: self.is_animating(),

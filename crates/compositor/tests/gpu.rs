@@ -174,7 +174,7 @@ void main() {
     wait_for("b", || (compositor.focused_app()? == "test.b").then_some(()));
     compositor.wait_still();
     let at = |x, y| compositor.shown().pixel((x, y));
-    let tiles = [&compositor.state().workspaces[compositor.state().active_workspace]].iter().flat_map(|w| w.columns.iter()).filter_map(|c| c.tile.map(|t| (c.window.app_id.clone().unwrap_or_default(), t))).collect::<Vec<_>>();
+    let tiles = [&compositor.state().cells[compositor.state().current_cell]].iter().flat_map(|w| w.tiles.iter()).filter_map(|c| c.tile.map(|t| (c.window.app_id.clone().unwrap_or_default(), t))).collect::<Vec<_>>();
     let centre = |app: &str| tiles.iter().find(|(a, _)| a == app).map(|(_, t)| ((t[0] + t[2] / 2) as usize, (t[1] + t[3] / 2) as usize)).unwrap();
     let (marked, focused) = (centre("test.marked"), centre("test.b"));
     wait_for("the marked tile green", || near(at(marked.0, marked.1), [0, 0xff, 0], 1).then_some(()));
@@ -436,7 +436,7 @@ fn the_buffer_holds_a_whole_frame(compositor: &Compositor) {
             w
         })
         .collect();
-    for action in [Action::Overview, Action::Overview, Action::Home, Action::Home, Action::ToggleDock, Action::ToggleDock, Action::FocusColumnLeft] {
+    for action in [Action::Overview, Action::Overview, Action::Home, Action::Home, Action::ToggleDock, Action::ToggleDock, Action::FocusLeft] {
         compositor.action(action);
         compositor.wait_still();
     }
@@ -464,7 +464,7 @@ fn a_local_shader_draws_only_the_damage_and_holds_a_whole_frame() {
             w
         })
         .collect();
-    for action in [Action::Overview, Action::Overview, Action::Home, Action::Home, Action::ToggleDock, Action::ToggleDock, Action::FocusColumnLeft] {
+    for action in [Action::Overview, Action::Overview, Action::Home, Action::Home, Action::ToggleDock, Action::ToggleDock, Action::FocusLeft] {
         compositor.action(action);
         compositor.wait_still();
     }

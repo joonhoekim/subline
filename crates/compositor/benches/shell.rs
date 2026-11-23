@@ -216,7 +216,7 @@ fn scenarios() -> Vec<Scenario> {
                 let b = s.start(PANEL, None, &[], None);
                 let mut open = Vec::new();
                 for (i, cell) in [4, 7, 3, 5].into_iter().enumerate() {
-                    b.c.send(Request::Workspace(cell));
+                    b.c.send(Request::Cell(cell));
                     open.extend(windows_named(&b.c, i));
                 }
                 b.still();
@@ -224,7 +224,7 @@ fn scenarios() -> Vec<Scenario> {
             },
             body: |b, _| {
                 for cell in [7, 3, 5, 4, 3, 7, 5, 4] {
-                    b.c.send(Request::Workspace(cell));
+                    b.c.send(Request::Cell(cell));
                     b.still();
                 }
             },
@@ -497,7 +497,7 @@ fn scenarios() -> Vec<Scenario> {
             body: |b, _| {
                 // A tile is held by its line with the other one.
                 let state = b.c.state();
-                let tile = state.workspaces[state.active_workspace].columns[0].tile.unwrap_or([0, 0, 476, 1520]);
+                let tile = state.cells[state.current_cell].tiles[0].tile.unwrap_or([0, 0, 476, 1520]);
                 let center = if tile[2] < W as i32 {
                     at((tile[0] + tile[2] - 4) as f64, (tile[1] + tile[3] / 2) as f64)
                 } else {

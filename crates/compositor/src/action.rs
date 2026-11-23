@@ -50,22 +50,22 @@ pub struct Binding {
 /// The keymap the user's niri and Hyprland share: IJKL beside the arrows, Shift carries the
 /// window, Ctrl goes to the display that way.
 const BUILT_IN: &[(&str, &str)] = &[
-    ("Mod+J", "focus-column-left"),
-    ("Mod+L", "focus-column-right"),
-    ("Mod+I", "focus-workspace-up"),
-    ("Mod+K", "focus-workspace-down"),
-    ("Mod+Left", "focus-column-left"),
-    ("Mod+Right", "focus-column-right"),
-    ("Mod+Up", "focus-workspace-up"),
-    ("Mod+Down", "focus-workspace-down"),
-    ("Mod+Shift+J", "move-column-left"),
-    ("Mod+Shift+L", "move-column-right"),
-    ("Mod+Shift+I", "move-column-to-workspace-up"),
-    ("Mod+Shift+K", "move-column-to-workspace-down"),
-    ("Mod+Shift+Left", "move-column-left"),
-    ("Mod+Shift+Right", "move-column-right"),
-    ("Mod+Shift+Up", "move-column-to-workspace-up"),
-    ("Mod+Shift+Down", "move-column-to-workspace-down"),
+    ("Mod+J", "focus-left"),
+    ("Mod+L", "focus-right"),
+    ("Mod+I", "focus-up"),
+    ("Mod+K", "focus-down"),
+    ("Mod+Left", "focus-left"),
+    ("Mod+Right", "focus-right"),
+    ("Mod+Up", "focus-up"),
+    ("Mod+Down", "focus-down"),
+    ("Mod+Shift+J", "move-tile-left"),
+    ("Mod+Shift+L", "move-tile-right"),
+    ("Mod+Shift+I", "move-tile-up"),
+    ("Mod+Shift+K", "move-tile-down"),
+    ("Mod+Shift+Left", "move-tile-left"),
+    ("Mod+Shift+Right", "move-tile-right"),
+    ("Mod+Shift+Up", "move-tile-up"),
+    ("Mod+Shift+Down", "move-tile-down"),
     ("Mod+Ctrl+J", "focus-display-left"),
     ("Mod+Ctrl+L", "focus-display-right"),
     ("Mod+Ctrl+I", "focus-display-up"),
@@ -100,19 +100,19 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+Ctrl+8", "send-to-grid:8"),
     ("Mod+9", "grid:9"),
     ("Mod+Ctrl+9", "send-to-grid:9"),
-    ("Mod+Minus", "narrow-column"),
-    ("Mod+Equal", "widen-column"),
-    ("Mod+Shift+Equal", "widen-column"),
-    ("Mod+KP_Subtract", "narrow-column"),
-    ("Mod+KP_Add", "widen-column"),
+    ("Mod+Minus", "shrink-tile"),
+    ("Mod+Equal", "grow-tile"),
+    ("Mod+Shift+Equal", "grow-tile"),
+    ("Mod+KP_Subtract", "shrink-tile"),
+    ("Mod+KP_Add", "grow-tile"),
     ("Mod+Return", "terminal"),
     ("Mod+E", "spawn:xdg-open ~"),
-    ("Mod+H", "focus-default-workspace"),
+    ("Mod+H", "focus-default-cell"),
     ("Mod+Space", "home"),
     ("Mod+D", "toggle-dock"),
     ("Mod+O", "overview"),
     ("Mod+Tab", "overview-whole"),
-    ("Mod+R", "cycle-column-width"),
+    ("Mod+R", "cycle-split"),
     ("Mod+Q", "close-window"),
     ("Mod+N", "notifications"),
     ("Mod+C", "control-center"),
@@ -266,21 +266,21 @@ impl Subline {
     pub fn perform(&mut self, action: Action) {
         tracing::debug!(?action, "perform");
         let changed = match action {
-            Action::FocusColumnLeft => self.focus_towards(Dir::Left),
-            Action::FocusColumnRight => self.focus_towards(Dir::Right),
-            Action::FocusWorkspaceUp => self.focus_towards(Dir::Up),
-            Action::FocusWorkspaceDown => self.focus_towards(Dir::Down),
-            Action::FocusDefaultWorkspace => {
+            Action::FocusLeft => self.focus_towards(Dir::Left),
+            Action::FocusRight => self.focus_towards(Dir::Right),
+            Action::FocusUp => self.focus_towards(Dir::Up),
+            Action::FocusDown => self.focus_towards(Dir::Down),
+            Action::FocusDefaultCell => {
                 let start = self.start_cell();
                 self.layout_mut().focus_cell(start)
             }
-            Action::MoveColumnLeft => self.tiles_carry(|l| l.move_tile(Dir::Left)),
-            Action::MoveColumnRight => self.tiles_carry(|l| l.move_tile(Dir::Right)),
-            Action::MoveColumnToWorkspaceUp => self.tiles_carry(|l| l.move_tile(Dir::Up)),
-            Action::MoveColumnToWorkspaceDown => self.tiles_carry(|l| l.move_tile(Dir::Down)),
-            Action::CycleColumnWidth => self.layout_mut().cycle_share(),
-            Action::WidenColumn => self.layout_mut().resize_active(1),
-            Action::NarrowColumn => self.layout_mut().resize_active(-1),
+            Action::MoveTileLeft => self.tiles_carry(|l| l.move_tile(Dir::Left)),
+            Action::MoveTileRight => self.tiles_carry(|l| l.move_tile(Dir::Right)),
+            Action::MoveTileUp => self.tiles_carry(|l| l.move_tile(Dir::Up)),
+            Action::MoveTileDown => self.tiles_carry(|l| l.move_tile(Dir::Down)),
+            Action::CycleSplit => self.layout_mut().cycle_share(),
+            Action::GrowTile => self.layout_mut().resize_active(1),
+            Action::ShrinkTile => self.layout_mut().resize_active(-1),
             Action::FocusDisplayLeft | Action::FocusDisplayRight | Action::FocusDisplayUp | Action::FocusDisplayDown => {
                 let (dx, dy) = match action {
                     Action::FocusDisplayLeft => (-1, 0),
@@ -426,18 +426,18 @@ mod tests {
         let (b, warnings) = bindings(&[]);
         assert!(warnings.is_empty(), "{warnings:?}");
         let s = ModKey::Super;
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Left), Some(Bound::Action(Action::FocusColumnLeft)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Left), Some(Bound::Action(Action::FocusLeft)));
         assert_eq!(find(&b, s, mods(true, true, false), Keysym::Left), None);
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::r), Some(Bound::Action(Action::CycleColumnWidth)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::r), Some(Bound::Action(Action::CycleSplit)));
         assert_eq!(find(&b, s, mods(false, true, false), Keysym::r), None);
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::d), Some(Bound::Action(Action::ToggleDock)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Tab), Some(Bound::Action(Action::OverviewWhole)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::o), Some(Bound::Action(Action::Overview)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::space), Some(Bound::Action(Action::Home)));
         let a = ModKey::Alt;
-        assert_eq!(find(&b, a, mods(false, true, false), Keysym::Down), Some(Bound::Action(Action::FocusWorkspaceDown)));
-        assert_eq!(find(&b, s, mods(true, false, true), Keysym::Right), Some(Bound::Action(Action::MoveColumnRight)), "Shift carries the window");
-        assert_eq!(find(&b, a, mods(false, true, true), Keysym::Up), Some(Bound::Action(Action::MoveColumnToWorkspaceUp)));
+        assert_eq!(find(&b, a, mods(false, true, false), Keysym::Down), Some(Bound::Action(Action::FocusDown)));
+        assert_eq!(find(&b, s, mods(true, false, true), Keysym::Right), Some(Bound::Action(Action::MoveTileRight)), "Shift carries the window");
+        assert_eq!(find(&b, a, mods(false, true, true), Keysym::Up), Some(Bound::Action(Action::MoveTileUp)));
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::q), Some(Bound::Action(Action::CloseWindow)));
         assert_eq!(find(&b, a, mods(false, false, false), Keysym::q), None);
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::ToggleFullscreen)), "as F11");
@@ -474,20 +474,20 @@ mod tests {
         let (b, warnings) = bindings(&user);
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         let s = ModKey::Super;
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::j), Some(Bound::Action(Action::FocusColumnLeft)));
-        assert_eq!(find(&b, s, mods(true, false, true), Keysym::J), Some(Bound::Action(Action::MoveColumnLeft)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::j), Some(Bound::Action(Action::FocusLeft)));
+        assert_eq!(find(&b, s, mods(true, false, true), Keysym::J), Some(Bound::Action(Action::MoveTileLeft)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::_3), Some(Bound::Grid(3)));
         assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, ..Default::default() }, Keysym::_3), Some(Bound::SendToGrid(3)));
         assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, ..Default::default() }, Keysym::j), Some(Bound::Action(Action::FocusDisplayLeft)));
         assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, shift: true, ..Default::default() }, Keysym::J), Some(Bound::Action(Action::MoveWindowToDisplayLeft)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Return), Some(Bound::Spawn("foot".into())));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::o), None, "unbound by the user");
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::minus), Some(Bound::Action(Action::NarrowColumn)));
-        assert_eq!(find(&b, s, mods(true, false, true), Keysym::equal), Some(Bound::Action(Action::WidenColumn)), "Mod+Plus");
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::minus), Some(Bound::Action(Action::ShrinkTile)));
+        assert_eq!(find(&b, s, mods(true, false, true), Keysym::equal), Some(Bound::Action(Action::GrowTile)), "Mod+Plus");
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::u), None);
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::ToggleFullscreen)), "as F11");
         assert_eq!(find(&b, s, mods(true, false, true), Keysym::F), Some(Bound::Action(Action::MaximizeTile)));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::FocusDefaultWorkspace)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::FocusDefaultCell)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)));
     }
 }

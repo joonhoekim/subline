@@ -12,8 +12,8 @@ const A: u32 = 30;
 
 /// Alone in the next cell of the middle row.
 fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
-    let used = compositor.state().workspaces.iter().filter(|w| !w.columns.is_empty()).count();
-    compositor.send(Request::Workspace(4 + used));
+    let used = compositor.state().cells.iter().filter(|w| !w.tiles.is_empty()).count();
+    compositor.send(Request::Cell(4 + used));
     compositor.open(app, color)
 }
 
@@ -30,7 +30,7 @@ fn tap(compositor: &Compositor, code: u32) {
 fn strip(compositor: &Compositor) -> Option<(Vec<String>, usize)> {
     let state = compositor.state();
     let s = state.switcher?;
-    let apps = s.windows.iter().map(|id| state.workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.id == *id).and_then(|c| c.window.app_id.clone()).unwrap_or_default()).collect();
+    let apps = s.windows.iter().map(|id| state.cells.iter().flat_map(|w| &w.tiles).find(|c| c.window.id == *id).and_then(|c| c.window.app_id.clone()).unwrap_or_default()).collect();
     Some((apps, s.picked))
 }
 

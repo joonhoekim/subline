@@ -363,10 +363,10 @@ impl Subline {
                 None => GestureBound::None,
                 Some(Action::Overview) if !self.can_zoom_out() => continue,
                 Some(Action::Overview) => GestureBound::Overview,
-                Some(Action::FocusColumnRight) => GestureBound::Cell(Dir::Right),
-                Some(Action::FocusColumnLeft) => GestureBound::Cell(Dir::Left),
-                Some(Action::FocusWorkspaceDown) => GestureBound::Cell(Dir::Down),
-                Some(Action::FocusWorkspaceUp) => GestureBound::Cell(Dir::Up),
+                Some(Action::FocusRight) => GestureBound::Cell(Dir::Right),
+                Some(Action::FocusLeft) => GestureBound::Cell(Dir::Left),
+                Some(Action::FocusDown) => GestureBound::Cell(Dir::Down),
+                Some(Action::FocusUp) => GestureBound::Cell(Dir::Up),
                 Some(action) => GestureBound::Action(action),
             };
         }

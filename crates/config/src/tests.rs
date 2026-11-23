@@ -98,12 +98,12 @@ fn binding_edits_keep_the_file() {
     let text = "version = 1\n\n[keys]\nmod = \"alt\"\n\n[keys.bind]\n# my terminal\n\"Mod+Return\" = \"spawn:foot\" # foot\n\"Mod+E\" = \"none\"\n";
     let out = edit_binding(text, "mod+return", Some("spawn:kitty")).unwrap();
     assert!(out.contains("# my terminal\n\"Mod+Return\" = \"spawn:kitty\" # foot\n"), "{out}");
-    let out = edit_binding(&out, "Mod+Shift+J", Some("move-column-left")).unwrap();
+    let out = edit_binding(&out, "Mod+Shift+J", Some("move-tile-left")).unwrap();
     let (s, warnings) = Settings::parse(&out);
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(
         s.bindings,
-        [("Mod+Return".to_owned(), "spawn:kitty".to_owned()), ("Mod+E".to_owned(), "none".to_owned()), ("Mod+Shift+J".to_owned(), "move-column-left".to_owned())]
+        [("Mod+Return".to_owned(), "spawn:kitty".to_owned()), ("Mod+E".to_owned(), "none".to_owned()), ("Mod+Shift+J".to_owned(), "move-tile-left".to_owned())]
     );
     let out = edit_binding(&out, "Mod+E", None).unwrap();
     let out = edit_binding(&out, "Mod+Return", None).unwrap();
@@ -131,7 +131,7 @@ fn binding_edits_from_nothing_and_duplicates() {
 
 #[test]
 fn reset_keeps_bindings_and_names() {
-    let text = "version = 1\n[gesture]\nedge_mm = 5\n[keys]\nmod = \"alt\"\n[keys.bind]\n\"Mod+J\" = \"home\"\n[workspaces]\nnames = [\"메일\"]\n";
+    let text = "version = 1\n[gesture]\nedge_mm = 5\n[keys]\nmod = \"alt\"\n[keys.bind]\n\"Mod+J\" = \"home\"\n[grid]\nnames = [\"메일\"]\n";
     let out = reset_knobs(text).unwrap();
     let (s, _) = Settings::parse(&out);
     assert_eq!(s.number("gesture.edge_mm"), 3.5);
@@ -192,7 +192,7 @@ fn edits_keep_the_rest_of_the_file() {
 
 #[test]
 fn edits_keep_inline_tables() {
-    let text = "version = 1\ngesture = { edge_mm = 5 }\nworkspaces = { names = [\"메일\"] }\ndock = { pinned = [\"foot\"] }\nbackground = { image = \"/a.png\" }\nkeys = { bind = { \"Mod+E\" = \"none\" } }\n";
+    let text = "version = 1\ngesture = { edge_mm = 5 }\ngrid = { names = [\"메일\"] }\ndock = { pinned = [\"foot\"] }\nbackground = { image = \"/a.png\" }\nkeys = { bind = { \"Mod+E\" = \"none\" } }\n";
     let out = edit(text, "gesture.commit_mm", Some(Value::Number(60.0))).unwrap();
     let out = edit_grid_size(&out, 1, Some((3, 5))).unwrap();
     let out = edit_cell_names(&out, 1, &["음악".into()]).unwrap();
@@ -213,7 +213,7 @@ fn edits_keep_inline_tables() {
 
 #[test]
 fn other_grids_cell_names() {
-    let text = "# mine\nversion = 1\n\n[workspaces]\nnames = [\"메일\"] # first\n";
+    let text = "# mine\nversion = 1\n\n[grid]\nnames = [\"메일\"] # first\n";
     let out = edit_cell_names(text, 2, &["음악".into(), "".into(), " 문서 ".into(), "".into()]).unwrap();
     assert!(out.starts_with("# mine\n") && out.contains("names = [\"메일\"] # first"), "{out}");
     let s = Settings::parse(&out).0;
@@ -303,7 +303,7 @@ fn hidden_apps() {
 
 #[test]
 fn pinned_apps() {
-    let text = "# mine\nversion = 1\n\n[dock]\n# left to right\npinned = [\"org.gnome.Nautilus\", \" \", \"foot\", \"foot\"] # mine\n\n[workspaces]\nnames = [\"메일\"]\n";
+    let text = "# mine\nversion = 1\n\n[dock]\n# left to right\npinned = [\"org.gnome.Nautilus\", \" \", \"foot\", \"foot\"] # mine\n\n[grid]\nnames = [\"메일\"]\n";
     let (s, warnings) = Settings::parse(text);
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(s.dock_pinned, ["org.gnome.Nautilus", "foot"], "blanks and repeats are dropped");
@@ -313,7 +313,7 @@ fn pinned_apps() {
     assert_eq!(s.dock_pinned, ["foot", "org.gnome.Calculator"]);
     assert_eq!(s.cell_names(0), ["메일"]);
     let out = edit_dock_pinned(&out, &[]).unwrap();
-    assert!(!out.contains("dock") && out.contains("[workspaces]"), "{out}");
+    assert!(!out.contains("dock") && out.contains("[grid]"), "{out}");
     assert_eq!(edit_dock_pinned("", &["foot".into()]).unwrap(), "version = 1\n\n[dock]\npinned = [\"foot\"]\n");
     assert_eq!(Settings::parse("[dock]\npinned = \"foot\"\n").1.len(), 1);
     assert_eq!(Settings::parse(&reset_knobs("[dock]\npinned = [\"foot\"]\n").unwrap()).0.dock_pinned, ["foot"]);
@@ -377,14 +377,14 @@ fn the_system_tab_has_four_styles() {
 #[test]
 fn gesture_bindings() {
     let s = Settings::default();
-    assert_eq!(s.choice("gestures.three.left"), "focus-column-right");
+    assert_eq!(s.choice("gestures.three.left"), "focus-right");
     assert_eq!(s.choice("gestures.four.pinch_in"), "overview");
     assert_eq!(s.choice("gestures.three.pinch_out"), "none");
     let text = "version = 1\n\n[gestures]\n# mine\nthree.up = \"overview\" # up\n\n[gestures.four]\nleft = \"spin\"\npinch_out = \"home\"\n";
     let (s, warnings) = Settings::parse(text);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert_eq!(s.choice("gestures.three.up"), "overview");
-    assert_eq!(s.choice("gestures.four.left"), "focus-column-right", "unknown actions fall back");
+    assert_eq!(s.choice("gestures.four.left"), "focus-right", "unknown actions fall back");
     assert_eq!(s.choice("gestures.four.pinch_out"), "home");
     assert_eq!(Settings::parse("[gestures]\nfive.left = \"home\"\n").1.len(), 1);
 
@@ -469,32 +469,32 @@ fn the_overview_zoom_stays_in_its_range() {
 }
 
 #[test]
-fn workspace_knobs_live_beside_the_names() {
+fn grid_knobs_live_beside_the_names() {
     let s = Settings::default();
-    assert_eq!(s.number("workspaces.rows"), 3.0);
-    assert_eq!(s.number("workspaces.columns"), 3.0);
-    assert_eq!(s.choice("workspaces.start"), "default");
-    let text = "version = 1\n\n[workspaces]\nnames = [\"메일\"]\nrows = 12\n";
+    assert_eq!(s.number("grid.rows"), 3.0);
+    assert_eq!(s.number("grid.columns"), 3.0);
+    assert_eq!(s.choice("grid.start"), "default");
+    let text = "version = 1\n\n[grid]\nnames = [\"메일\"]\nrows = 12\n";
     let (s, warnings) = Settings::parse(text);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert_eq!(s.number("workspaces.rows"), 3.0);
+    assert_eq!(s.number("grid.rows"), 3.0);
     assert_eq!(s.cell_names(0), ["메일"]);
-    let out = edit(text, "workspaces.rows", Some(Value::Number(5.0))).unwrap();
+    let out = edit(text, "grid.rows", Some(Value::Number(5.0))).unwrap();
     assert!(out.contains("names = [\"메일\"]\nrows = 5\n"), "{out}");
     let out = edit_cell_names(&out, 0, &[]).unwrap();
-    assert_eq!(out, "version = 1\n\n[workspaces]\nrows = 5\n", "the knobs stay without names");
-    let out = edit(&out, "workspaces.rows", None).unwrap();
+    assert_eq!(out, "version = 1\n\n[grid]\nrows = 5\n", "the knobs stay without names");
+    let out = edit(&out, "grid.rows", None).unwrap();
     assert_eq!(out, "version = 1\n");
-    let (s, warnings) = Settings::parse("[workspaces]\nrows = 4\ncolumns = 8\n");
-    assert_eq!((s.number("workspaces.rows"), s.number("workspaces.columns"), warnings.len()), (5.0, 9.0, 2), "a grid is odd: even rounds up");
-    let out = reset_knobs("[workspaces]\nnames = [\"메일\"]\nstart = \"last\"\n").unwrap();
+    let (s, warnings) = Settings::parse("[grid]\nrows = 4\ncolumns = 8\n");
+    assert_eq!((s.number("grid.rows"), s.number("grid.columns"), warnings.len()), (5.0, 9.0, 2), "a grid is odd: even rounds up");
+    let out = reset_knobs("[grid]\nnames = [\"메일\"]\nstart = \"last\"\n").unwrap();
     assert_eq!(Settings::parse(&out).0.cell_names(0), ["메일"]);
     assert!(!out.contains("start"), "{out}");
 }
 
 #[test]
 fn grids_have_their_own_sizes() {
-    let text = "[workspaces]\nrows = 3\ncolumns = 5\nsize_2 = \"5x3\"\nsize_3 = \"4X1\"\nsize_4 = \"big\"\nsize_5 = \"11x3\"\nsize_6 = 3\n";
+    let text = "[grid]\nrows = 3\ncolumns = 5\nsize_2 = \"5x3\"\nsize_3 = \"4X1\"\nsize_4 = \"big\"\nsize_5 = \"11x3\"\nsize_6 = 3\n";
     let (s, warnings) = Settings::parse(text);
     assert_eq!(warnings.len(), 4, "{warnings:?}");
     assert_eq!(s.grid_size(0), (3, 5), "grid 1 has the global size");
@@ -506,13 +506,13 @@ fn grids_have_their_own_sizes() {
     assert_eq!(parse_grid_size(" 7 × 9 "), Some((9, 7)));
     assert_eq!(parse_grid_size("0x3"), None);
 
-    let out = edit_grid_size("[workspaces]\nnames = [\"메일\"]\n", 0, Some((5, 3))).unwrap();
-    assert_eq!(out, "version = 1\n[workspaces]\nnames = [\"메일\"]\nsize_1 = \"3x5\"\n");
+    let out = edit_grid_size("[grid]\nnames = [\"메일\"]\n", 0, Some((5, 3))).unwrap();
+    assert_eq!(out, "version = 1\n[grid]\nnames = [\"메일\"]\nsize_1 = \"3x5\"\n");
     let (s, warnings) = Settings::parse(&out);
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!((s.grid_size(0), s.grid_size(1)), ((5, 3), (3, 3)));
     let out = edit_grid_size(&out, 0, None).unwrap();
-    assert_eq!(out, "version = 1\n[workspaces]\nnames = [\"메일\"]\n");
+    assert_eq!(out, "version = 1\n[grid]\nnames = [\"메일\"]\n");
     assert_eq!(edit_grid_size(&edit_grid_size("", 8, Some((1, 1))).unwrap(), 8, None).unwrap(), "version = 1\n");
     assert!(edit_grid_size("", 9, None).is_err());
 }

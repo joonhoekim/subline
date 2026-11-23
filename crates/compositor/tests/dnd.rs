@@ -212,7 +212,7 @@ fn touch(compositor: &Compositor, events: &[(u64, u32, &str, (f64, f64))]) {
 #[test]
 fn a_finger_drags_too_and_more_fingers_do_not_take_it() {
     let (compositor, a, b) = two(None);
-    let workspace = compositor.active_cell();
+    let cell = compositor.active_cell();
     touch(&compositor, &[(1000, 0, "down", (0.25, 0.5))]);
     wait_for("the touch", || (n(&a.log.touch) != 0).then_some(()));
     a.drag(true, Some(GREEN.0), "by finger");
@@ -244,7 +244,7 @@ fn a_finger_drags_too_and_more_fingers_do_not_take_it() {
     }
     t += 300;
     assert_eq!(n(&a.log.cancelled), 0, "the drag holds");
-    assert_eq!(compositor.active_cell(), workspace, "no swipe");
+    assert_eq!(compositor.active_cell(), cell, "no swipe");
     touch(&compositor, &[(t, 0, "up", (0.0, 0.0))]);
     wait_for("the data", || b.received());
     assert_eq!(b.received().as_deref(), Some("by finger"));
@@ -283,7 +283,7 @@ fn a_lock_cancels_a_finger_drag() {
 fn two_cells(config: &str) -> (Compositor, DndWindow, DndWindow) {
     let compositor = Compositor::new("1520x952").config(config).start();
     let a = open(&compositor, "test.a", RED);
-    compositor.send(Request::Workspace(6));
+    compositor.send(Request::Cell(6));
     let b = open(&compositor, "test.b", BLUE);
     compositor.wait_still();
     (compositor, a, b)

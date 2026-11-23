@@ -122,8 +122,8 @@ pub fn sockets(dir: &Path) -> Option<(PathBuf, PathBuf)> {
 }
 
 /// The tile of `app`'s window, in whichever cell it is.
-pub fn column<'a>(state: &'a ShellState, app: &str) -> Option<&'a subline_ipc::Column> {
-    state.workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app))
+pub fn tile_of<'a>(state: &'a ShellState, app: &str) -> Option<&'a subline_ipc::TileState> {
+    state.cells.iter().flat_map(|w| &w.tiles).find(|c| c.window.app_id.as_deref() == Some(app))
 }
 
 /// How a test's compositor starts: `Compositor::new(size)`, what differs, then `start()` (or
@@ -318,7 +318,7 @@ impl Compositor {
 
     /// The id of `app`'s window.
     pub fn window_id(&self, app: &str) -> u64 {
-        column(&self.state(), app).unwrap_or_else(|| panic!("no window of {app}")).window.id
+        tile_of(&self.state(), app).unwrap_or_else(|| panic!("no window of {app}")).window.id
     }
 
     /// With SUBLINE_CHECK_SHOTS set, the screen as it is now kept there as `name`.png.
@@ -579,13 +579,13 @@ impl Compositor {
     }
 
     pub fn active_cell(&self) -> usize {
-        self.state().active_workspace
+        self.state().current_cell
     }
 
     pub fn focused_app(&self) -> Option<String> {
         let state = self.state();
         let id = state.focused_window?;
-        state.workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.id == id)?.window.app_id.clone()
+        state.cells.iter().flat_map(|w| &w.tiles).find(|c| c.window.id == id)?.window.app_id.clone()
     }
 }
 

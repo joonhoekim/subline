@@ -76,7 +76,7 @@ fn one_window_has_no_border_and_a_split_marks_the_focused_tile() {
 #[test]
 fn the_line_slides_over_when_focus_moves() {
     let (compositor, _a, _b) = split("version = 1\n");
-    compositor.action(Action::FocusColumnLeft);
+    compositor.action(Action::FocusLeft);
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
     let moving = compositor.screenshot();
     let line: Vec<usize> = (0..1520).filter(|&x| moving.pixel((x, MID_Y)) == ACCENT).collect();
@@ -139,7 +139,7 @@ fn the_overview_marks_the_focus_on_a_lone_tile_and_on_an_empty_cell() {
     assert_eq!(shot.pixel((left - 2, y)), ACCENT, "a window alone is marked in the overview");
 
     // Focus to the empty cell on its right: the line goes there.
-    compositor.action(Action::FocusColumnRight);
+    compositor.action(Action::FocusRight);
     compositor.wait_still();
     assert_eq!(compositor.state().view, View::Overview);
     let shot = compositor.screenshot();

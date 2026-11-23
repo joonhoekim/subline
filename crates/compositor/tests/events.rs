@@ -17,7 +17,7 @@ fn a_subscriber_that_never_reads_holds_nobody_up() {
     let mut reader = subscribe();
     let start = Instant::now();
     for i in 0..60 {
-        compositor.send(Request::Workspace(1 + i % 2));
+        compositor.send(Request::Cell(1 + i % 2));
     }
     assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
     let mut focus = 0;

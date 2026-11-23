@@ -30,22 +30,22 @@ impl Rng {
 }
 
 const ACTIONS: [Action; 17] = [
-    Action::FocusColumnLeft,
-    Action::FocusColumnRight,
-    Action::FocusWorkspaceUp,
-    Action::FocusWorkspaceDown,
-    Action::MoveColumnLeft,
-    Action::MoveColumnRight,
-    Action::MoveColumnToWorkspaceUp,
-    Action::MoveColumnToWorkspaceDown,
-    Action::CycleColumnWidth,
+    Action::FocusLeft,
+    Action::FocusRight,
+    Action::FocusUp,
+    Action::FocusDown,
+    Action::MoveTileLeft,
+    Action::MoveTileRight,
+    Action::MoveTileUp,
+    Action::MoveTileDown,
+    Action::CycleSplit,
     Action::MaximizeTile,
     Action::Overview,
     Action::Home,
     Action::MoveWindowToDisplayLeft,
     Action::MoveWindowToDisplayRight,
-    Action::FocusDefaultWorkspace,
-    Action::WidenColumn,
+    Action::FocusDefaultCell,
+    Action::GrowTile,
     Action::ToggleFullscreen,
 ];
 
@@ -109,7 +109,7 @@ impl Run {
             }
             6 => {
                 let n = 1 + self.rng.below(5);
-                self.send(Request::Workspace(n));
+                self.send(Request::Cell(n));
             }
             7..=9 => {
                 let action = *self.rng.pick(&ACTIONS);
@@ -205,9 +205,9 @@ impl Run {
 }
 
 const GRID: &str = "version = 1\n";
-const ROW: &str = "version = 1\n[workspaces]\nrows = 1\ncolumns = 5\n";
-const TALL: &str = "version = 1\n[workspaces]\nrows = 5\ncolumns = 3\n";
-const ONE: &str = "version = 1\n[workspaces]\nrows = 1\ncolumns = 1\n";
+const ROW: &str = "version = 1\n[grid]\nrows = 1\ncolumns = 5\n";
+const TALL: &str = "version = 1\n[grid]\nrows = 5\ncolumns = 3\n";
+const ONE: &str = "version = 1\n[grid]\nrows = 1\ncolumns = 1\n";
 
 /// Each seed on a compositor of its own; halfway the grids change size under the windows.
 fn run(size: &str, configs: [&str; 2], seeds: std::ops::Range<u64>, steps: usize) {
