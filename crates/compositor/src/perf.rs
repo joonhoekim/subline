@@ -16,13 +16,14 @@ use smithay::{
     },
     utils::{Logical, Physical, Point, Rectangle, Scale},
 };
-use subline_ipc::{PartStat, PerfCommand, PerfStatus, Spread};
+use subline_ipc::{PartStat, PerfCommand, PerfStatus, RasterStat, Spread};
 
 use crate::{
     bake::Bake,
     geom::inside,
     render::ShellElement,
     state::Subline,
+    text::RASTER_KINDS,
 };
 
 pub const RING: usize = 2000;
@@ -98,6 +99,8 @@ struct Frame {
     scanout: Scanout,
     queued: bool,
     baked: [bool; 4],
+    /// What the build's caches made anew, by `RASTER_KINDS`.
+    rasters: [u32; 5],
 }
 
 impl Frame {
@@ -120,6 +123,7 @@ impl Frame {
         let us = |d: Duration| d.as_micros() as u64;
         let parts: serde_json::Map<String, serde_json::Value> = self.parts.iter().map(|(n, d)| (n.to_string(), us(*d).into())).collect();
         let baked: Vec<&str> = BAKES.iter().zip(self.baked).filter(|(_, b)| *b).map(|(n, _)| *n).collect();
+        let rasters: serde_json::Map<String, serde_json::Value> = RASTER_KINDS.iter().zip(self.rasters).map(|(n, c)| (n.to_string(), c.into())).collect();
         serde_json::json!({
             "t_ms": self.at.as_micros() as f64 / 1000.0,
             "build_us": us(self.build),
@@ -130,6 +134,7 @@ impl Frame {
             "scanout": { "planes": self.scanout.planes, "unsuited": self.scanout.unsuited, "failed": self.scanout.failed },
             "queued": self.queued,
             "baked": baked,
+            "rasters": rasters,
             "parts": parts,
         })
     }
@@ -151,7 +156,7 @@ pub struct Perf {
     since: Option<Instant>,
     frames: VecDeque<Frame>,
     total: u64,
-    built: Option<(Duration, Vec<(&'static str, Duration)>, [bool; 4])>,
+    built: Option<(Duration, Vec<(&'static str, Duration)>, [bool; 4], [u32; 5])>,
     last_shown: Option<Duration>,
     graph: Graph,
     /// Displays other than the main one, which only count their frames and gaps.
@@ -188,8 +193,8 @@ pub fn spread(mut v: Vec<Duration>) -> Option<Spread> {
 
 impl Perf {
     /// The build `render_elements` just finished; the backend's `frame` completes it.
-    pub fn built(&mut self, build: Duration, parts: Vec<(&'static str, Duration)>, baked: [bool; 4]) {
-        self.built = Some((build, parts, baked));
+    pub fn built(&mut self, build: Duration, parts: Vec<(&'static str, Duration)>, baked: [bool; 4], rasters: [u32; 5]) {
+        self.built = Some((build, parts, baked, rasters));
     }
 
     /// A frame reached the screen at `at` on the monotonic clock (a vblank's own time, or where
@@ -207,7 +212,7 @@ impl Perf {
     }
 
     pub fn frame(&mut self, presented: Presented) {
-        let Some((build, parts, baked)) = self.built.take() else { return };
+        let Some((build, parts, baked, rasters)) = self.built.take() else { return };
         if !self.on {
             return;
         }
@@ -226,6 +231,7 @@ impl Perf {
             scanout: presented.scanout,
             queued: presented.queued,
             baked,
+            rasters,
         });
         self.total += 1;
     }
@@ -325,6 +331,24 @@ impl Perf {
                 .iter()
                 .enumerate()
                 .map(|(i, name)| (name.to_string(), self.frames.iter().filter(|f| f.baked[i]).count() as u64))
+                .collect(),
+            rasters: RASTER_KINDS
+                .iter()
+                .enumerate()
+                .map(|(i, kind)| {
+                    let mut made: Vec<u32> = self.frames.iter().map(|f| f.rasters[i]).collect();
+                    made.sort_unstable();
+                    let at = |q: f64| made.get(((made.len().max(1) - 1) as f64 * q).round() as usize).copied().unwrap_or(0);
+                    RasterStat {
+                        kind: kind.to_string(),
+                        p50: at(0.5),
+                        p90: at(0.9),
+                        max: at(1.0),
+                        frames: made.iter().filter(|&&n| n > 0).count() as u64,
+                        total: made.iter().map(|&n| n as u64).sum(),
+                        slow: slow.iter().map(|f| f.rasters[i] as u64).sum(),
+                    }
+                })
                 .collect(),
             outputs: std::iter::once(subline_ipc::OutputPerf {
                 name: main.to_owned(),

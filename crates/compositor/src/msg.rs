@@ -466,6 +466,14 @@ fn print_perf(s: &PerfStatus) {
     println!("slow frames (work > refresh): {}{}", s.slow, if culprits.is_empty() { String::new() } else { format!("; mostly {}", culprits.join(", ")) });
     let bakes: Vec<String> = s.bakes.iter().map(|(n, c)| format!("{n} {c}")).collect();
     println!("re-baked frames: {}", bakes.join(", "));
+    if s.rasters.iter().any(|r| r.total > 0) {
+        println!("made anew in a build (cache misses)   a frame: p50  p90  max   frames with any   in all   in slow frames");
+        for r in s.rasters.iter().filter(|r| r.total > 0) {
+            println!("  {:<36}{:>4} {:>4} {:>4}   {:>15}   {:>6}   {:>14}", r.kind, r.p50, r.p90, r.max, r.frames, r.total, r.slow);
+        }
+    } else {
+        println!("made anew in a build (cache misses): nothing");
+    }
     let [planes, unsuited, failed] = s.scanout;
     println!("direct scanout (frames): on a plane {planes}, format suits no plane {unsuited}, plane failed {failed}");
     println!("missed frames (shown a vblank or more late): {}", s.missed);
