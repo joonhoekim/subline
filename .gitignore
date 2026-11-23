@@ -3,4 +3,5 @@
 !/external/README.md
 .claude/worktrees/
 perf/runs/
+perf/profiles/
 .direnv/

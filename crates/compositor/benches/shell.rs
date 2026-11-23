@@ -2,7 +2,9 @@
 //! scenario starts its own `subline --headless --gpu`, warms up, then records `perf` while test
 //! clients and IPC drive it, along with the process's CPU time and memory. Runs every scenario
 //! `--runs` times, writes the runs to perf/runs/, and compares the medians with the committed
-//! baseline perf/baseline/<host>.json (`--update` writes it). `tools/bench.sh` runs it.
+//! baseline perf/baseline/<host>.json (`--update` writes it), or with another compositor run
+//! alternately with this one (`--against BIN`). `--record DIR` keeps a `perf record` of each
+//! scenario's compositor. `tools/bench.sh` runs it.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -30,12 +32,16 @@ const W: f64 = 952.0;
 const H: f64 = 1520.0;
 
 struct Options {
-    runs: usize,
+    runs: Option<usize>,
     only: Vec<String>,
     update: bool,
     cpu: bool,
     pin: bool,
     dumps: Option<PathBuf>,
+    bin: Option<PathBuf>,
+    against: Option<PathBuf>,
+    against_rev: Option<String>,
+    record: Option<PathBuf>,
 }
 
 /// What a scenario is given: its compositor, how to reach the baseline's world.
@@ -56,7 +62,14 @@ struct Scenario {
 }
 
 /// The world every scenario starts in: the same apps, no icons, no session to restore.
+#[derive(Clone)]
 struct Setup {
+    /// The compositor measured.
+    bin: PathBuf,
+    /// Which of two compositors measured in turn this is, for the dumps' names.
+    side: Option<&'static str>,
+    /// `perf record`'s event and call graph arguments, and where each scenario's recording goes.
+    record: Option<(Vec<String>, PathBuf)>,
     data: PathBuf,
     gpu: bool,
     /// The CPUs the compositor runs on: the fastest cluster, so its time does not depend on
@@ -79,7 +92,7 @@ impl Setup {
         }
         // The child keeps the mask of the thread that starts it.
         let all_cpus = self.cpus.as_ref().map(|cpus| set_affinity(cpus));
-        let c = Compositor::new(size).args(&all).envs(&envs).config(config.unwrap_or("version = 1\n")).start();
+        let c = Compositor::new(size).bin(&self.bin).args(&all).envs(&envs).config(config.unwrap_or("version = 1\n")).start();
         if let Some(Some(before)) = all_cpus {
             set_affinity(&before);
         }
@@ -643,19 +656,24 @@ fn run(scenario: &Scenario, setup: &Setup, round: usize) -> BTreeMap<String, f64
     let pid = b.c.pid();
     perf(&b.c, PerfCommand::On);
     perf(&b.c, PerfCommand::Reset);
+    let recording = setup.record.as_ref().map(|(args, dir)| record(args, &dir.join(format!("{}.data", scenario.name)), pid));
     let cpu = cpu_ns(pid);
     let started = Instant::now();
     (scenario.body)(&b, &open);
     b.still();
     let wall = started.elapsed();
     let cpu = cpu_ns(pid) - cpu;
+    if let Some(recording) = recording {
+        stop_recording(recording);
+    }
     let status = perf(&b.c, PerfCommand::Status);
     let dump = b.c.dir().join("bench.jsonl");
     perf(&b.c, PerfCommand::Dump { path: dump.clone() });
     let (rss, hwm) = memory(pid);
     if let Some(dir) = &setup.dumps {
         let _ = std::fs::create_dir_all(dir);
-        let _ = std::fs::copy(&dump, dir.join(format!("{}-{}.jsonl", scenario.name, round + 1)));
+        let side = setup.side.map_or(String::new(), |s| format!("-{s}"));
+        let _ = std::fs::copy(&dump, dir.join(format!("{}{side}-{}.jsonl", scenario.name, round + 1)));
     }
     let frames: Vec<Value> = std::fs::read_to_string(&dump).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
     drop(open);
@@ -686,6 +704,19 @@ fn run(scenario: &Scenario, setup: &Setup, round: usize) -> BTreeMap<String, f64
     let n = frames.len().max(1) as f64;
     for (name, total) in parts {
         m.insert(format!("part_{name}_ms"), total / n);
+    }
+    let mut rasters: BTreeMap<String, f64> = BTreeMap::new();
+    for f in &frames {
+        for (kind, made) in f["rasters"].as_object().into_iter().flatten() {
+            *rasters.entry(kind.clone()).or_default() += made.as_u64().unwrap_or(0) as f64;
+        }
+    }
+    if frames.iter().any(|f| f["rasters"].is_object()) {
+        m.insert("rasters".into(), rasters.values().sum());
+        m.insert("raster_frames".into(), frames.iter().filter(|f| f["rasters"].as_object().is_some_and(|r| r.values().any(|v| v.as_u64() > Some(0)))).count() as f64);
+        for (kind, made) in rasters {
+            m.insert(format!("rasters_{kind}"), made);
+        }
     }
     m.insert("missed".into(), status.missed as f64);
     if let Some((lead, margin)) = status.lead_us {
@@ -745,6 +776,7 @@ const COLUMNS: &[(&str, &str)] = &[
     ("render_p90_ms", "render90"),
     ("gpu_p90_ms", "gpu90"),
     ("slow", "slow"),
+    ("rasters", "rasters"),
     ("cpu_ms", "cpu ms"),
     ("cpu_pct", "cpu %"),
     ("rss_mb", "rss MB"),
@@ -784,25 +816,39 @@ fn revision() -> String {
 }
 
 fn parse() -> Result<Options, String> {
-    let mut o = Options { runs: 1, only: Vec::new(), update: false, cpu: false, pin: true, dumps: None };
+    let mut o = Options { runs: None, only: Vec::new(), update: false, cpu: false, pin: true, dumps: None, bin: None, against: None, against_rev: None, record: None };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--bench" => {}
-            "--runs" => o.runs = args.next().and_then(|n| n.parse().ok()).filter(|&n| n > 0).ok_or("--runs N")?,
+            "--runs" => o.runs = Some(args.next().and_then(|n| n.parse().ok()).filter(|&n| n > 0).ok_or("--runs N")?),
             "--only" => o.only = args.next().ok_or("--only a,b")?.split(',').map(str::to_owned).collect(),
             "--update" => o.update = true,
             "--cpu" => o.cpu = true,
             "--no-pin" => o.pin = false,
             "--dumps" => o.dumps = Some(args.next().ok_or("--dumps DIR")?.into()),
+            "--bin" => o.bin = Some(args.next().ok_or("--bin PATH")?.into()),
+            "--against" => o.against = Some(args.next().ok_or("--against BIN")?.into()),
+            "--against-rev" => o.against_rev = Some(args.next().ok_or("--against-rev NAME")?),
+            "--record" => o.record = Some(args.next().ok_or("--record DIR")?.into()),
             "--list" => {
                 for s in scenarios() {
                     println!("{}", s.name);
                 }
                 std::process::exit(0);
             }
-            other => return Err(format!("unknown argument {other}; usage: bench [--runs N] [--only a,b] [--update] [--cpu] [--no-pin] [--dumps DIR] [--list]")),
+            other => {
+                return Err(format!(
+                    "unknown argument {other}; usage: bench [--runs N] [--only a,b] [--update] [--cpu] [--no-pin] [--dumps DIR] [--bin PATH] [--against BIN [--against-rev NAME]] [--record DIR] [--list]"
+                ));
+            }
         }
+    }
+    if o.update && (o.against.is_some() || o.record.is_some()) {
+        return Err("--update measures this compositor alone, unrecorded".into());
+    }
+    if o.against.is_some() && o.record.is_some() {
+        return Err("--against and --record go one at a time".into());
     }
     Ok(o)
 }
@@ -817,6 +863,13 @@ fn data_dir() -> PathBuf {
     }
     common::calendar::sample(&dir);
     dir
+}
+
+type Results = BTreeMap<String, Vec<BTreeMap<String, f64>>>;
+type Summary = BTreeMap<String, BTreeMap<String, Value>>;
+
+fn summaries(results: &Results) -> Summary {
+    results.iter().map(|(name, runs)| (name.clone(), summarize(runs))).collect()
 }
 
 fn main() {
@@ -835,41 +888,30 @@ fn main() {
     if cfg!(debug_assertions) {
         eprintln!("note: a debug build; use tools/bench.sh (cargo bench) for numbers to compare");
     }
+    let record = options.record.as_ref().map(|dir| match recorder(options.pin) {
+        Ok(args) => (args, dir.clone()),
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(2);
+        }
+    });
+    let runs = options.runs.unwrap_or(if options.against.is_some() { 3 } else { 1 });
     let cpus = if options.pin { fastest_cpus() } else { None };
-    let setup = Setup { data: data_dir(), gpu, cpus: cpus.clone(), dumps: options.dumps.clone() };
+    let bin = options.bin.clone().unwrap_or_else(common::binary);
+    let setup = Setup { bin, side: None, record, data: data_dir(), gpu, cpus: cpus.clone(), dumps: options.dumps.clone() };
     let chosen: Vec<Scenario> = scenarios().into_iter().filter(|s| options.only.is_empty() || options.only.iter().any(|o| o == s.name)).collect();
     if chosen.is_empty() {
         eprintln!("no such scenario; --list names them");
         std::process::exit(2);
     }
+    let chosen: Vec<&Scenario> = chosen.iter().collect();
 
     let flavor = if gpu { host() } else { format!("{}-cpu", host()) };
-    let baseline_path = root().join("perf/baseline").join(format!("{flavor}.json"));
-    let baseline: Option<Value> = std::fs::read_to_string(&baseline_path).ok().and_then(|t| serde_json::from_str(&t).ok());
-
-    let mut results: BTreeMap<String, Vec<BTreeMap<String, f64>>> = BTreeMap::new();
-    measure(&chosen.iter().collect::<Vec<_>>(), options.runs, &setup, &mut results);
-    // The machine now and then runs a whole round in another state (clocks, power): a scenario
-    // that fails is measured as many times again and judged on all its runs.
-    if !options.update
-        && let Some(baseline) = &baseline
-    {
-        let summary: BTreeMap<String, BTreeMap<String, Value>> = results.iter().map(|(name, runs)| (name.clone(), summarize(runs))).collect();
-        let failed = table(&summary, Some(baseline), false);
-        if !failed.is_empty() {
-            eprintln!("confirming {}", failed.join(", "));
-            let again: Vec<&Scenario> = chosen.iter().filter(|s| failed.iter().any(|f| f == s.name)).collect();
-            measure(&again, options.runs, &setup, &mut results);
-        }
-    }
-    let _ = std::fs::remove_dir_all(&setup.data);
-
-    let summary: BTreeMap<String, BTreeMap<String, Value>> = results.iter().map(|(name, runs)| (name.clone(), summarize(runs))).collect();
     let meta = json!({
         "host": host(),
         "renderer": if gpu { "gles" } else { "pixman" },
         "revision": revision(),
-        "runs": options.runs,
+        "runs": runs,
         "panel": PANEL,
         "cpus": cpus,
         "kernel": std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim(),
@@ -877,9 +919,62 @@ fn main() {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let runs_dir = root().join("perf/runs");
     let _ = std::fs::create_dir_all(&runs_dir);
+
+    if let Some(old_bin) = &options.against {
+        let old = Setup { bin: old_bin.clone(), side: Some("old"), ..setup.clone() };
+        let new = Setup { side: Some("new"), ..setup.clone() };
+        let mut results = [Results::new(), Results::new()];
+        measure(&chosen, runs, &[&old, &new], &mut results);
+        let _ = std::fs::remove_dir_all(&setup.data);
+        let [old_summary, new_summary] = [summaries(&results[0]), summaries(&results[1])];
+        let old_rev = options.against_rev.clone().unwrap_or_else(|| old_bin.display().to_string());
+        let meta = json!({ "against": old_rev, "against_bin": old_bin, "bin": setup.bin, "meta": meta });
+        let out = runs_dir.join(format!("{flavor}-{stamp}-against.json"));
+        let side = |s: &Summary, r: &Results| json!({ "summary": s, "runs": r });
+        std::fs::write(&out, serde_json::to_string_pretty(&json!({ "meta": meta, "old": side(&old_summary, &results[0]), "new": side(&new_summary, &results[1]) })).unwrap()).unwrap();
+        eprintln!("runs written to {}", out.display());
+        let worse = paired(&old_summary, &new_summary, &old_rev, &revision(), runs);
+        if worse.is_empty() {
+            eprintln!("no regression against {old_rev}");
+        } else {
+            eprintln!("worse than {old_rev}: {}", worse.join(", "));
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    let baseline_path = root().join("perf/baseline").join(format!("{flavor}.json"));
+    let baseline: Option<Value> = std::fs::read_to_string(&baseline_path).ok().and_then(|t| serde_json::from_str(&t).ok());
+
+    let mut results = [Results::new()];
+    measure(&chosen, runs, &[&setup], &mut results);
+    let [mut results] = results;
+    if let Some((_, dir)) = &setup.record {
+        let _ = std::fs::remove_dir_all(&setup.data);
+        // Numbers measured under perf, of another build: shown, not judged nor kept.
+        table(&summaries(&results), None, true);
+        profiles(dir, &chosen);
+        return;
+    }
+    // The machine now and then runs a whole round in another state (clocks, power): a scenario
+    // that fails is measured as many times again and judged on all its runs.
+    if !options.update
+        && let Some(baseline) = &baseline
+    {
+        let failed = table(&summaries(&results), Some(baseline), false);
+        if !failed.is_empty() {
+            eprintln!("confirming {}", failed.join(", "));
+            let again: Vec<&Scenario> = chosen.iter().copied().filter(|s| failed.iter().any(|f| f == s.name)).collect();
+            let mut more = [std::mem::take(&mut results)];
+            measure(&again, runs, &[&setup], &mut more);
+            [results] = more;
+        }
+    }
+    let _ = std::fs::remove_dir_all(&setup.data);
+
+    let summary = summaries(&results);
     let out = runs_dir.join(format!("{flavor}-{stamp}.json"));
-    let raw: BTreeMap<&String, &Vec<BTreeMap<String, f64>>> = results.iter().collect();
-    std::fs::write(&out, serde_json::to_string_pretty(&json!({ "meta": meta, "summary": summary, "runs": raw })).unwrap()).unwrap();
+    std::fs::write(&out, serde_json::to_string_pretty(&json!({ "meta": meta, "summary": summary, "runs": results })).unwrap()).unwrap();
     eprintln!("runs written to {}", out.display());
 
     let regressions = table(&summary, baseline.as_ref(), true).len();
@@ -904,24 +999,163 @@ fn main() {
     }
 }
 
-/// Runs each of `scenarios` `runs` times, round by round, adding to `results`.
-fn measure(scenarios: &[&Scenario], runs: usize, setup: &Setup, results: &mut BTreeMap<String, Vec<BTreeMap<String, f64>>>) {
+/// Runs each of `scenarios` `runs` times, round by round, on each of `sides` in turn, adding to
+/// that side's `results`. The sides take turns going first (old, new, new, old, …), so a machine
+/// that drifts over the run weighs on both alike.
+fn measure<const N: usize>(scenarios: &[&Scenario], runs: usize, sides: &[&Setup; N], results: &mut [Results; N]) {
     for round in 0..runs {
         for s in scenarios {
-            let started = Instant::now();
-            let m = run(s, setup, round);
-            eprintln!("run {}/{} {:<14} {:>5} frames  work p90 {:>6.2} ms  cpu {:>6.0} ms  ({:.1} s)", round + 1, runs, s.name, m["frames"], m["work_p90_ms"], m["cpu_ms"], started.elapsed().as_secs_f64());
-            if let Some(p90) = m.get("pen_p90_ms") {
-                let ms = |name: &str| m.get(name).copied().unwrap_or(0.0);
-                eprintln!(
-                    "    pen to screen p50 {:.2} p90 {:.2} p99 {:.2} ms ({:.2} / {:.2} / {:.2} frames); read>flush {:.2}, flush>commit {:.2}, commit>shown {:.2} ms at p50; missed {}",
-                    ms("pen_p50_ms"), p90, ms("pen_p99_ms"), ms("pen_p50_frames"), ms("pen_p90_frames"), ms("pen_p99_frames"), ms("in_flush_p50_ms"), ms("in_commit_p50_ms"), ms("in_shown_p50_ms"), ms("missed")
-                );
-                eprintln!("    a frame is begun {:.2} ms before its vblank (margin {:.2} ms)", ms("lead_ms"), ms("margin_ms"));
+            for k in 0..N {
+                let i = if round % 2 == 0 { k } else { N - 1 - k };
+                let setup = sides[i];
+                let started = Instant::now();
+                let m = run(s, setup, round);
+                let side = setup.side.map_or(String::new(), |s| format!(" {s}"));
+                eprintln!("run {}/{} {:<14}{side} {:>5} frames  work p90 {:>6.2} ms  cpu {:>6.0} ms  ({:.1} s)", round + 1, runs, s.name, m["frames"], m["work_p90_ms"], m["cpu_ms"], started.elapsed().as_secs_f64());
+                if let Some(p90) = m.get("pen_p90_ms") {
+                    let ms = |name: &str| m.get(name).copied().unwrap_or(0.0);
+                    eprintln!(
+                        "    pen to screen p50 {:.2} p90 {:.2} p99 {:.2} ms ({:.2} / {:.2} / {:.2} frames); read>flush {:.2}, flush>commit {:.2}, commit>shown {:.2} ms at p50; missed {}",
+                        ms("pen_p50_ms"), p90, ms("pen_p99_ms"), ms("pen_p50_frames"), ms("pen_p90_frames"), ms("pen_p99_frames"), ms("in_flush_p50_ms"), ms("in_commit_p50_ms"), ms("in_shown_p50_ms"), ms("missed")
+                    );
+                    eprintln!("    a frame is begun {:.2} ms before its vblank (margin {:.2} ms)", ms("lead_ms"), ms("margin_ms"));
+                }
+                results[i].entry(s.name.to_owned()).or_default().push(m);
             }
-            results.entry(s.name.to_owned()).or_default().push(m);
         }
     }
+}
+
+/// Each scenario's medians on the old compositor and the new, each side's range over its runs,
+/// and the change; a gated metric past its allowance from the old marked `!`, one better by as
+/// much `+`. Returns the scenarios that got worse.
+fn paired(old: &Summary, new: &Summary, old_rev: &str, new_rev: &str, runs: usize) -> Vec<String> {
+    let mut worse = Vec::new();
+    println!("old {old_rev} -> new {new_rev}, {runs} runs each, taking turns; median [min-max]");
+    for (scenario, before) in old {
+        let Some(after) = new.get(scenario) else { continue };
+        let get = |m: &BTreeMap<String, Value>, name: &str, key: &str| m.get(name).and_then(|v| v[key].as_f64());
+        let few = get(before, "frames", "median").is_none_or(|f| f < MIN_FRAMES);
+        let mut rows: Vec<(&str, String)> = COLUMNS.iter().map(|(n, h)| (*n, h.to_string())).collect();
+        rows.extend(GATES.iter().filter(|g| !COLUMNS.iter().any(|c| c.0 == g.0)).map(|g| (g.0, g.0.trim_end_matches("_ms").to_owned())));
+        let kinds: Vec<&String> = before.keys().chain(after.keys()).filter(|k| k.starts_with("rasters_")).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        rows.extend(kinds.into_iter().map(|k| (k.as_str(), k.replacen("rasters_", "  ", 1))));
+        println!("\n{scenario:<14} {:>24} {:>24} {:>9}", "old", "new", "change");
+        let mut moved = Vec::new();
+        for (name, heading) in rows {
+            let side = |m: &BTreeMap<String, Value>| -> Option<(f64, String)> {
+                let median = get(m, name, "median")?;
+                Some((median, format!("{median:.2} [{:.2}-{:.2}]", get(m, name, "min")?, get(m, name, "max")?)))
+            };
+            let (Some((was, a)), Some((now, b))) = (side(before), side(after)) else { continue };
+            let change = if was.abs() > 0.005 { format!("{:+.0}%", (now - was) / was * 100.0) } else { "-".into() };
+            let mark = match GATES.iter().find(|g| g.0 == name) {
+                Some(&(_, rel, abs)) if !(few && name.contains("_p")) => {
+                    let allowed = (was * (1.0 + rel)).max(was + abs);
+                    if now > allowed {
+                        moved.push(format!("  WORSE  {name}: {was:.2} -> {now:.2} (allowed {allowed:.2})"));
+                        "!"
+                    } else if now < (was * (1.0 - rel)).min(was - abs) {
+                        "+"
+                    } else {
+                        " "
+                    }
+                }
+                _ => " ",
+            };
+            println!("  {heading:<12} {a:>24} {b:>24} {change:>8}{mark}");
+        }
+        if !moved.is_empty() {
+            worse.push(scenario.clone());
+        }
+        for line in moved {
+            println!("{line}");
+        }
+    }
+    worse
+}
+
+/// `perf record`'s arguments for user-space cycles with call chains here: on a hybrid Intel CPU
+/// only the big cores' counter (where the compositor is pinned) and their branch records give
+/// user call chains; elsewhere DWARF unwinding. Tried once, so a missing or forbidden perf
+/// fails before anything is measured.
+fn recorder(pinned: bool) -> Result<Vec<String>, String> {
+    let hybrid = Path::new("/sys/bus/event_source/devices/cpu_core").exists();
+    let chains: &[&str] = if hybrid { &["-e", "cpu_core/cycles/u", "--call-graph", "lbr"] } else { &["-e", "cycles:u", "--call-graph", "dwarf"] };
+    let args: Vec<String> = chains.iter().chain(&["--user-callchains", "-F", "999", "-N", "-q"]).map(|a| a.to_string()).collect();
+    if hybrid && !pinned {
+        eprintln!("note: unpinned on a hybrid CPU: what runs on the small cores is not sampled");
+    }
+    let probe = std::env::temp_dir().join(format!("subline-bench-probe-{}.data", std::process::id()));
+    let out = Command::new("perf").arg("record").args(&args).arg("-o").arg(&probe).args(["--", "true"]).output();
+    let _ = std::fs::remove_file(&probe);
+    let paranoid = std::fs::read_to_string("/proc/sys/kernel/perf_event_paranoid").unwrap_or_default();
+    match out {
+        Err(err) => Err(format!("perf: {err}; --profile needs perf on PATH (linux-perf, linuxPackages.perf)")),
+        Ok(out) if !out.status.success() => Err(format!(
+            "perf record {} failed (perf_event_paranoid {}): {}",
+            args.join(" "),
+            paranoid.trim(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        )),
+        Ok(_) => Ok(args),
+    }
+}
+
+/// `perf record` attached to `pid`'s threads, writing `out`; begun once perf is attached.
+fn record(args: &[String], out: &Path, pid: u32) -> std::process::Child {
+    let _ = std::fs::create_dir_all(out.parent().unwrap());
+    let _ = std::fs::remove_file(out);
+    let child = Command::new("perf").arg("record").args(args).arg("-o").arg(out).arg("-p").arg(pid.to_string()).stdout(std::process::Stdio::null()).spawn().expect("perf record");
+    // perf writes the file's header once it has opened its events.
+    let since = Instant::now();
+    while !out.metadata().is_ok_and(|m| m.len() > 0) && since.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    child
+}
+
+fn stop_recording(mut perf: std::process::Child) {
+    // Safety: a signal to the child we started.
+    unsafe { libc::kill(perf.id() as i32, libc::SIGINT) };
+    match perf.wait() {
+        Ok(status) if status.success() => {}
+        other => eprintln!("perf record ended with {other:?}"),
+    }
+}
+
+/// Each scenario's recording: its functions by their own share of the compositor's cycles, and
+/// with what they called.
+fn profiles(dir: &Path, scenarios: &[&Scenario]) {
+    for s in scenarios {
+        let data = dir.join(format!("{}.data", s.name));
+        println!("\n{} ({})", s.name, data.display());
+        for (flag, title) in [("--no-children", "self"), ("--children", "with callees (children, self)")] {
+            let out = Command::new("perf")
+                .args(["report", "--stdio", "-q", "-g", "none", "--sort", "symbol", "--percent-limit", "0.2", flag, "-i"])
+                .arg(&data)
+                .stderr(std::process::Stdio::null())
+                .output();
+            let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+            println!("  by {title}:");
+            for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).take(15) {
+                let shares: Vec<&str> = line.split_whitespace().take_while(|w| w.ends_with('%')).collect();
+                let symbol = line.split_once("] ").map_or(line, |(_, s)| s);
+                println!("    {:<16} {}", shares.join(" "), short(symbol));
+            }
+        }
+    }
+}
+
+/// A symbol without its hash, cut to a line.
+fn short(symbol: &str) -> String {
+    let symbol = symbol.trim();
+    let symbol = match symbol.rfind("::h") {
+        Some(i) if symbol.len() - i == 19 && symbol[i + 3..].chars().all(|c| c.is_ascii_hexdigit()) => &symbol[..i],
+        _ => symbol,
+    };
+    if symbol.chars().count() > 120 { format!("{}…", symbol.chars().take(119).collect::<String>()) } else { symbol.to_owned() }
 }
 
 /// Prints each scenario's medians, a gated one that regressed marked `!` and one that got
