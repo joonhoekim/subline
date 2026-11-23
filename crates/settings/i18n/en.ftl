@@ -513,6 +513,28 @@ tile-color-picker = Color Picker
 tile-torch = Torch
 tile-hotspot = Hotspot
 tile-haptics = Vibration
+categories-about = Home's grid shows these, in this order, with the apps not in any last. An app may be in several.
+categories-none = No categories
+categories-new = New category
+categories-fill = Fill from Apps
+categories-fill-about = Puts the apps that are in no category yet into the categories they give themselves, adding those missing
+categories-filled = { $count } apps placed in categories
+categories-filled-none = Every app is in a category already, or gives none
+categories-count = { $count ->
+    [one] 1 app
+   *[other] { $count } apps
+}
+categories-name = Name
+categories-up = Move up
+categories-down = Move down
+categories-remove = Remove category
+categories-removed = { $name } removed
+categories-app-up = Move up
+categories-app-down = Move down
+categories-app-remove = Take out of this category
+categories-app-add = Add an app
+categories-app-choose = Add to the category
+
 pinned-title = Pinned to the Dock
 pinned-empty = No pinned apps
 pinned-about = Placed in this order before the dock's divider. Long-press and drag an icon in the dock to change it there too.

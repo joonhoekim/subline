@@ -11,6 +11,7 @@ mod apps;
 mod autostart;
 mod bluetooth;
 mod bus;
+mod categories;
 mod commands;
 mod datetime;
 mod display_page;
