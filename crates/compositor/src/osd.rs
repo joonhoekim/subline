@@ -79,6 +79,9 @@ impl Osd {
 
     fn fade(&self, now: Instant) -> f64 {
         let left = self.until.map_or(0.0, |u| u.saturating_duration_since(now).as_secs_f64());
+        if crate::motion::off() {
+            return if left > 0.0 { 1.0 } else { 0.0 };
+        }
         (left * crate::motion::pace() / FADE).min(1.0)
     }
 

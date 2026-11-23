@@ -459,7 +459,7 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-access-words"),
         groups: &[
             Group { title: || tr!("access-size"), keys: &["appearance.text_scale", "appearance.cursor_size"] },
-            Group { title: || tr!("access-motion"), keys: &["appearance.reduce_motion"] },
+            Group { title: || tr!("access-motion"), keys: &["appearance.motion"] },
             Group { title: || tr!("access-filters"), keys: &["color.grayscale", "color.invert"] },
         ],
         build: knobs::page,

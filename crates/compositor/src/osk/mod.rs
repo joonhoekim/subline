@@ -224,7 +224,7 @@ impl Shading {
 
     /// Whether time runs now, for a keyboard up and `moving` or not.
     fn awake(&self, now: Instant, up: bool, moving: bool) -> bool {
-        self.animated() && up && (self.always || moving || self.last_touch.is_some_and(|t| now.saturating_duration_since(t) < SHADER_AWAKE))
+        self.animated() && up && !crate::motion::off() && (self.always || moving || self.last_touch.is_some_and(|t| now.saturating_duration_since(t) < SHADER_AWAKE))
     }
 
     /// The time the shaders see now; the elements are drawn again whenever it moves.
@@ -283,8 +283,7 @@ impl Osk {
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
-        let pace = crate::motion::pace();
-        self.fades.retain(|f| now.saturating_duration_since(f.at).as_secs_f64() * pace < PRESS_FADE.max(PREVIEW_FADE).as_secs_f64());
+        self.fades.retain(|f| crate::motion::timed(now.saturating_duration_since(f.at).as_secs_f64()) < PRESS_FADE.max(PREVIEW_FADE).as_secs_f64());
         self.menu.tick(now);
         !self.slide.settled(now, crate::motion::SETTLED) || !self.fades.is_empty() || self.menu.is_moving()
     }

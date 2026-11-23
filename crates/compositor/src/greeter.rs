@@ -372,7 +372,7 @@ impl Greeter {
     /// How far sideways the dots are thrown by a wrong password, in widths of a dot.
     fn shake(&self, now: Instant) -> f64 {
         let Some(at) = self.wrong else { return 0.0 };
-        let t = now.saturating_duration_since(at).as_secs_f64() * crate::motion::pace() / SHAKE.as_secs_f64();
+        let t = crate::motion::timed(now.saturating_duration_since(at).as_secs_f64()) / SHAKE.as_secs_f64();
         if t >= 1.0 {
             return 0.0;
         }

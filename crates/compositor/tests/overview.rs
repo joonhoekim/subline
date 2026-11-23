@@ -511,3 +511,27 @@ fn where_there_is_no_stage_beyond_the_strips_left_pull_ends_at_the_overview() {
         assert_eq!((state.view, state.whole), (View::Overview, whole), "{config}: fitted, the overview is the whole grid");
     }
 }
+
+#[test]
+fn with_motion_off_the_overview_is_there_at_once() {
+    let compositor = Compositor::new("1520x952").config("version = 1\n[appearance]\nmotion = \"off\"\n").start();
+    let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    compositor.wait_still();
+    let zoom = || compositor.state().displays[0].zoom;
+    compositor.action(Action::Overview);
+    let first = zoom();
+    assert!(first < 1000, "already zoomed out: {first}");
+    compositor.wait_still();
+    assert_eq!(zoom(), first, "nothing left to move");
+    compositor.send(Request::KeyTap { code: 1 });
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    assert_eq!(zoom(), 1000, "and back at once");
+
+    compositor.configure("version = 1\n");
+    compositor.wait_still();
+    compositor.action(Action::Overview);
+    let first = zoom();
+    compositor.wait_still();
+    assert!(first > zoom() + 100, "with motion on it zooms out over frames: {first} then {}", zoom());
+}

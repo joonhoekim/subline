@@ -620,8 +620,8 @@ setting-appearance-text-scale = Text Size
 setting-appearance-text-scale-about = Scales the shell's text, and tells apps (GTK's text-scaling-factor) when apps follow the shell
 setting-appearance-cursor-size = Cursor Size
 setting-appearance-cursor-size-about = The pointer's size, for the shell's cursor and for apps (GTK's cursor-size, XCURSOR_SIZE for apps the shell starts)
-setting-appearance-reduce-motion = Reduce Motion
-setting-appearance-reduce-motion-about = Ends the shell's animations sooner (what follows a finger still does) and tells apps to turn theirs off
+setting-appearance-motion = Motion
+setting-appearance-motion-about = The shell's animations: full; reduced (sooner, without growing or swinging); or off (at once where they go; what follows a finger and a thrown scroll still move). Reduced or off tells apps to turn theirs off
 
 category-network = Internet
 category-office = Office

@@ -100,7 +100,7 @@ impl Resize {
     }
 
     fn faded(&self, now: Instant) -> f64 {
-        self.fade.map_or(0.0, |f| (now.duration_since(f).as_secs_f64() / FADE.as_secs_f64()).min(1.0))
+        self.fade.map_or(0.0, |f| (crate::motion::timed(now.duration_since(f).as_secs_f64()) / FADE.as_secs_f64()).min(1.0))
     }
 }
 

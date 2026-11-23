@@ -40,7 +40,7 @@ impl Subline {
             }
         }
         for fade in &self.osk.fades {
-            let t = now.saturating_duration_since(fade.at).as_secs_f64() * crate::motion::pace();
+            let t = crate::motion::timed(now.saturating_duration_since(fade.at).as_secs_f64());
             let press = (1.0 - t / PRESS_FADE.as_secs_f64()).max(0.0);
             pressed.push((fade.key, (press * press) as f32));
             if let Some((label, r, color)) = &fade.preview {

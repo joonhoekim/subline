@@ -49,7 +49,7 @@ subline에 있고 rift-grid에 없는 것이다. 주인이 Mac에 가져갈지 �
 | 기능 | subline | 메모 |
 | --- | --- | --- |
 | 칸 사이 이동이 손가락을 따르고 스프링으로 간다 | `layout_here`, `gesture.rs`, `subline-motion` | rift-grid의 이동은 240 ms 이징이다. 트랙패드 세 손가락 넘기기를 1:1로 따르게 하면 캡처 위에서도 같은 손맛이 된다 |
-| 움직임 줄이기 | `appearance.reduce_motion`(스프링 ×3, `subline_motion::set_pace`) | macOS의 "동작 줄이기"를 따를 수 있다. 이동 지도·미끄러짐에 걸면 된다 |
+| 움직임 줄이기 | `appearance.motion = "reduced"`(스프링 ×3, `subline_motion::set_pace`), `"off"`는 바로 그 자리로(`set_off`) | macOS의 "동작 줄이기"를 따를 수 있다. 이동 지도·미끄러짐에 걸면 된다 |
 | 움직이는 동안 나타나는 워크스페이스 목록 | `overview.rs`의 `workspace_move_alpha` | 이동 지도와 겹치는 일이라 목록(`overview.list`)을 기본으로 껐다 |
 | 칸 가득 키우기 | `maximize-tile`(Mod+Shift+F), `tiles_maximize` | |
 | 칸 안 경계 끌기, 1/6로 스프링 | `tiles.rs`의 `seam_at`, 경계 띠 | 마우스로 경계를 끌기 |

@@ -420,7 +420,7 @@ fn a_window_late_to_draw_its_new_size_covers_it_with_its_old_look_until_it_does(
 
 #[test]
 fn with_motion_reduced_a_late_window_is_left_as_it_draws() {
-    let compositor = Compositor::new("1520x952").config("version = 1\n[appearance]\nreduce_motion = true\n").start();
+    let compositor = Compositor::new("1520x952").config("version = 1\n[appearance]\nmotion = \"reduced\"\n").start();
     let _a = open_colored(&compositor, "test.a", RED.0);
     let b = open_colored(&compositor, "test.b", GREEN.0);
     compositor.wait_still();

@@ -194,7 +194,7 @@ fn the_screen_draws_back_while_it_moves_between_cells() {
     compositor.action(Action::FocusColumnLeft);
     compositor.wait_still();
     assert_eq!(display(&compositor).dips, dips, "flat when off");
-    compositor.configure("version = 1\n[moves]\nmap = false\n[appearance]\nreduce_motion = true\n");
+    compositor.configure("version = 1\n[moves]\nmap = false\n[appearance]\nmotion = \"reduced\"\n");
     compositor.action(Action::FocusColumnRight);
     compositor.wait_still();
     assert_eq!(display(&compositor).dips, dips, "nor with motion reduced");

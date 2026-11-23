@@ -620,8 +620,8 @@ setting-appearance-text-scale = 글자 크기
 setting-appearance-text-scale-about = 셸의 글자 크기 배율. 앱이 셸을 따르면 앱에도 알린다(GTK의 text-scaling-factor)
 setting-appearance-cursor-size = 커서 크기
 setting-appearance-cursor-size-about = 포인터의 크기. 셸의 커서와 앱(GTK의 cursor-size, 셸이 띄우는 앱의 XCURSOR_SIZE)에
-setting-appearance-reduce-motion = 움직임 줄이기
-setting-appearance-reduce-motion-about = 셸의 애니메이션을 짧게 끝낸다(손가락을 따라가는 것은 그대로). 앱에도 애니메이션을 끄라고 알린다
+setting-appearance-motion = 움직임
+setting-appearance-motion-about = 셸의 애니메이션: 전부, 줄이기(짧게, 커지거나 출렁이지 않게), 끄기(바로 그 자리로. 손가락을 따르는 것과 던진 스크롤은 그대로). 줄이기와 끄기는 앱에도 애니메이션을 끄라고 알린다
 
 category-network = 인터넷
 category-office = 사무

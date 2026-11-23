@@ -40,6 +40,9 @@ impl Ease {
     /// How far along (0..1) and how fast (per second) it is `elapsed` seconds in, sooner when
     /// motion is reduced; at the end it rests on 1.
     pub fn at(&self, elapsed: f64) -> (f64, f64) {
+        if off() {
+            return (1.0, 0.0);
+        }
         let seconds = self.seconds / pace();
         let x = elapsed.max(0.0) / seconds;
         if x >= 1.0 {
@@ -170,9 +173,26 @@ pub fn pace() -> f64 {
     f64::from_bits(PACE.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-/// Motion is reduced: what moves by itself may move less, not only sooner.
+static OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Motion turned off: what moves by itself is at its end at once; a thrown scroll still glides.
+pub fn set_off(off: bool) {
+    OFF.store(off, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn off() -> bool {
+    OFF.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `elapsed` seconds of something of a set length as far as it has got: sooner by the pace, and
+/// over at once with motion off.
+pub fn timed(elapsed: f64) -> f64 {
+    if off() { f64::INFINITY } else { elapsed * pace() }
+}
+
+/// Motion is reduced (or off): what moves by itself may move less, not only sooner.
 pub fn reduced() -> bool {
-    pace() > 1.0
+    pace() > 1.0 || off()
 }
 
 /// The damping ratio of what is let go of: 1 comes to rest without passing it, below swings past
@@ -245,6 +265,7 @@ impl Motion {
             (Self::Spring { spring, thrown: true, .. }, _) => {
                 Self::Spring { spring: Spring { offset: value, velocity, ..spring }, start: now, thrown: true }
             }
+            _ if off() => Self::Still,
             (_, Settle::Ease(ease)) => Self::Ease { from: value, velocity, start: now, ease: Ease { seconds: ease.seconds / pace(), ..ease } },
             (_, Settle::Spring(omega)) => Self::Spring { spring: Spring::new(omega * pace(), value, velocity), start: now, thrown: false },
         };
@@ -257,6 +278,15 @@ impl Motion {
 
     /// As `release`, with a damping ratio of its own.
     pub fn release_damped(&mut self, velocity: f64, now: Instant, omega: f64, zeta: f64) {
+        if off() {
+            *self = Self::Still;
+            return;
+        }
+        self.glide(velocity, now, omega, zeta);
+    }
+
+    /// As `release_damped`, even with motion off: a thrown scroll's glide is the hand's.
+    fn glide(&mut self, velocity: f64, now: Instant, omega: f64, zeta: f64) {
         *self = Self::Spring { spring: Spring::damped(omega * pace(), zeta, self.value(now), velocity), start: now, thrown: true };
     }
 
@@ -392,7 +422,10 @@ impl Scroller {
 
     pub fn fling(&mut self, velocity: f64, keep_velocity: bool, now: Instant, config: &Config) {
         let target = projected(self.slide.value(now), velocity, config.projection_decel_s).clamp(self.min, self.max);
-        self.slide.go(target, if keep_velocity { velocity } else { 0.0 }, now, config.spring_omega);
+        let value = self.slide.value(now);
+        self.slide.target = target;
+        self.slide.motion = Motion::Drag { offset: value - target };
+        self.slide.motion.glide(if keep_velocity { velocity } else { 0.0 }, now, config.spring_omega, damping());
     }
 
     /// A finger that held it without scrolling lifts: back within the ends.

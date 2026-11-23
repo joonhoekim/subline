@@ -418,7 +418,7 @@ pub static KNOBS: &[Knob] = &[
     flag("appearance.sync_apps", || tr!("setting-appearance-sync-apps"), true, || tr!("setting-appearance-sync-apps-about")),
     number("appearance.text_scale", || tr!("setting-appearance-text-scale"), 1.0, 0.8, 1.6, Unit::Times, || tr!("setting-appearance-text-scale-about")),
     number("appearance.cursor_size", || tr!("setting-appearance-cursor-size"), 24.0, 16.0, 96.0, Unit::Pixels, || tr!("setting-appearance-cursor-size-about")),
-    flag("appearance.reduce_motion", || tr!("setting-appearance-reduce-motion"), false, || tr!("setting-appearance-reduce-motion-about")),
+    choice("appearance.motion", || tr!("setting-appearance-motion"), &["full", "reduced", "off"], "full", || tr!("setting-appearance-motion-about")),
     choice("dock.backdrop", || tr!("setting-dock-backdrop"), &["light", "outline"], "light", || tr!("setting-dock-backdrop-about")),
     flag("focus.highlight", || tr!("setting-focus-highlight"), true, || tr!("setting-focus-highlight-about")),
     flag("focus.border", || tr!("setting-focus-border"), true, || tr!("setting-focus-border-about")),

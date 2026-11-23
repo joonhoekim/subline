@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use subline_gesture::VelocityTracker;
 
-use crate::motion::{Reveal, SETTLED, pace};
+use crate::motion::{Reveal, SETTLED};
 
 /// Longer than any password a person types; more is not kept.
 const MAX_BYTES: usize = 256;
@@ -263,7 +263,7 @@ impl Unlock {
     /// the pace (the stage still waits out `SHAKE`).
     pub fn shake(&self, now: Instant) -> f64 {
         let Stage::Wrong { at, .. } = self.stage else { return 0.0 };
-        let t = now.saturating_duration_since(at).as_secs_f64() * pace() / SHAKE.as_secs_f64();
+        let t = crate::motion::timed(now.saturating_duration_since(at).as_secs_f64()) / SHAKE.as_secs_f64();
         if t >= 1.0 {
             return 0.0;
         }

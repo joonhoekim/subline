@@ -174,7 +174,7 @@ fn text_size_cursor_size_and_reduced_motion_are_told_to_apps() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
     let config = dir.join("subline/config.toml");
-    fs::write(&config, "version = 1\n[appearance]\ntext_scale = 1.25\ncursor_size = 48\nreduce_motion = true\n").unwrap();
+    fs::write(&config, "version = 1\n[appearance]\ntext_scale = 1.25\ncursor_size = 48\nmotion = \"reduced\"\n").unwrap();
     let script = fake_gsettings(&dir, "blue");
     let log = dir.join("gsettings.log");
     let read = || fs::read_to_string(&log).unwrap_or_default();

@@ -10,6 +10,16 @@ use crate::*;
 /// so the file holds only what was changed.
 pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, String> {
     let knob = Knob::get(key).ok_or_else(|| tr!("config-unknown", key = key))?;
+    // The key it took the place of goes, or it would come back when this one is taken out.
+    let replaced;
+    let text = if key == "appearance.motion" {
+        let mut doc = document(text)?;
+        remove_in(&mut doc, "appearance", &["reduce_motion"]);
+        replaced = doc.to_string();
+        replaced.as_str()
+    } else {
+        text
+    };
     if let Some((_, tune)) = PER_LOOK.iter().find(|(k, _)| *k == key) {
         let doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
         let default = Knob::get("appearance.look").expect("a knob").default;

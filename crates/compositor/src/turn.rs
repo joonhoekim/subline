@@ -123,7 +123,7 @@ impl Turn {
     }
 
     pub fn is_done(&self, now: Instant) -> bool {
-        self.elapsed(now) * motion::pace() >= self.length()
+        motion::timed(self.elapsed(now)) >= self.length()
     }
 
     /// Draws the new layout into the live texture and returns the capture over it, as they stand now.

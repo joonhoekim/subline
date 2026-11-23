@@ -93,7 +93,7 @@ pub struct Settings {
 }
 
 /// What the power saver does to a knob while its own knob says so.
-pub(crate) const SAVER: [(&str, &str, Value); 3] = [("strip.monitor", "power.saver_monitor", Value::Bool(false)), ("appearance.reduce_motion", "power.saver_motion", Value::Bool(true)), ("haptics.enabled", "power.saver_haptics", Value::Bool(false))];
+pub(crate) const SAVER: [(&str, &str, Value); 3] = [("strip.monitor", "power.saver_monitor", Value::Bool(false)), ("appearance.motion", "power.saver_motion", Value::Choice("reduced")), ("haptics.enabled", "power.saver_haptics", Value::Bool(false))];
 
 /// Control center's tiles by their names in `[control_center]`, in their order where `order`
 /// does not put them.
@@ -351,6 +351,18 @@ impl Settings {
 
     /// A knob's value, or a table of knobs under `key` (`[gestures] three.left = ...`).
     fn read_knob(&mut self, key: String, value: &toml::Value, warnings: &mut Vec<String>) {
+        // Before `appearance.motion`: true is reduced, unless the file says otherwise.
+        if key == "appearance.reduce_motion" {
+            match value.as_bool() {
+                Some(true) if !self.given.contains("appearance.motion") => {
+                    self.values.insert("appearance.motion", Value::Choice("reduced"));
+                    self.given.insert("appearance.motion");
+                }
+                Some(_) => {}
+                None => warnings.push(tr!("warning-bad-value", key = key.as_str(), reason = tr!("value-not-bool"))),
+            }
+            return;
+        }
         let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
             let prefix = format!("{key}.");
             match value.as_table() {
@@ -418,10 +430,16 @@ impl Settings {
         matches!(self.values.get(own), Some(Value::Bool(true))).then_some(value)
     }
 
+    /// The power saver's choice goes only further than the one set (its list is in order of how
+    /// far): saving, motion is at least reduced, and off stays off.
     pub fn choice(&self, key: &str) -> &'static str {
-        match self.values.get(key) {
-            Some(Value::Choice(v)) => v,
+        let set = match self.values.get(key) {
+            Some(Value::Choice(v)) => *v,
             _ => panic!("no choice setting {key}"),
+        };
+        match (self.saved(key), Knob::get(key).map(|k| &k.kind)) {
+            (Some(Value::Choice(saved)), Some(Kind::Choice(list))) if list.iter().position(|c| c == saved) > list.iter().position(|c| *c == set) => saved,
+            _ => set,
         }
     }
 

@@ -3,7 +3,7 @@
 
 use crate::state::Subline;
 
-/// What `appearance.reduce_motion` makes of the shell's springs.
+/// What `appearance.motion = "reduced"` (and `"off"`, for what still moves) makes of the shell's springs.
 const REDUCED_PACE: f64 = 3.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -23,8 +23,10 @@ impl Subline {
     /// After the settings change: the shell follows at once, apps when told.
     pub fn access_apply(&mut self) {
         let s = &self.settings;
-        let (text_scale, cursor_size, reduce) = (s.number("appearance.text_scale"), s.number("appearance.cursor_size").round() as u32, s.flag("appearance.reduce_motion"));
+        let (text_scale, cursor_size, motion) = (s.number("appearance.text_scale"), s.number("appearance.cursor_size").round() as u32, s.choice("appearance.motion"));
+        let reduce = motion != "full";
         subline_motion::set_pace(if reduce { REDUCED_PACE } else { 1.0 });
+        subline_motion::set_off(motion == "off");
         if self.paint.set_text_scale(text_scale) {
             self.osk.baked.forget();
             self.home.forget_apps();

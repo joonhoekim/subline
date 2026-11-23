@@ -201,7 +201,7 @@ impl Subline {
     pub fn shader_configure(&mut self) {
         let names = self.settings.screen_shaders();
         let values = names.iter().map(|n| self.settings.shader_values(n).to_vec()).collect();
-        let wanted = Wanted { names, values, still: self.settings.flag("appearance.reduce_motion") };
+        let wanted = Wanted { names, values, still: self.settings.choice("appearance.motion") != "full" };
         if wanted == self.shader.wanted {
             return;
         }
