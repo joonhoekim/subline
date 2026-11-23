@@ -32,7 +32,7 @@ fn an_app_opened_from_home_has_its_tile_at_once_and_its_window_comes_into_it() {
     wait_for("home", || (c.state().view == View::Home).then_some(()));
 
     c.tap(icon(&c, "app-00"));
-    wait_for("the tile, on the ribbon", || (c.state().view == View::Ribbon && apps(&c) == [(Some("test.a".into()), false), (Some("app-00".into()), true)]).then_some(()));
+    wait_for("the tile, on the cell view", || (c.state().view == View::Cell && apps(&c) == [(Some("test.a".into()), false), (Some("app-00".into()), true)]).then_some(()));
     let tile = columns(&c)[1].clone();
     assert_eq!(tile.window.title.as_deref(), Some("App 00"));
     let state = c.state();
@@ -62,7 +62,7 @@ fn a_tile_closed_before_its_window_came_goes_and_a_window_after_is_a_window_of_i
     let c = Compositor::start("1520x952");
     wait_for("home", || (c.state().view == View::Home).then_some(()));
     c.tap(icon(&c, "app-00"));
-    wait_for("the tile", || (c.state().view == View::Ribbon && apps(&c) == [(Some("app-00".into()), true)]).then_some(()));
+    wait_for("the tile", || (c.state().view == View::Cell && apps(&c) == [(Some("app-00".into()), true)]).then_some(()));
 
     c.action(Action::CloseWindow);
     wait_for("home again", || (c.state().view == View::Home && apps(&c).is_empty()).then_some(()));
@@ -82,13 +82,13 @@ fn an_app_of_one_window_opened_again_while_it_loads_goes_to_its_tile() {
     c.action(Action::Home);
     wait_for("home", || (c.state().view == View::Home).then_some(()));
     c.tap(icon(&c, "test.one"));
-    wait_for("the tile", || (c.state().view == View::Ribbon && apps(&c) == [(Some("test.a".into()), false), (Some("test.one".into()), true)]).then_some(()));
+    wait_for("the tile", || (c.state().view == View::Cell && apps(&c) == [(Some("test.a".into()), false), (Some("test.one".into()), true)]).then_some(()));
     c.action(Action::FocusColumnLeft);
     c.action(Action::Home);
     wait_for("home", || (c.state().view == View::Home).then_some(()));
 
     c.tap(icon(&c, "test.one"));
-    wait_for("its tile again", || (c.state().view == View::Ribbon).then_some(()));
+    wait_for("its tile again", || (c.state().view == View::Cell).then_some(()));
     assert_eq!(apps(&c), [(Some("test.a".into()), false), (Some("test.one".into()), true)], "no second tile");
     let state = c.state();
     assert_eq!(state.workspaces[state.active_workspace].active_column, 1, "the tile has the focus");

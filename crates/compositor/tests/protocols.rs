@@ -577,7 +577,7 @@ fn with_find_by_pid_a_notification_goes_to_its_senders_window() {
     compositor.action(subline_ipc::Action::Notifications);
     compositor.wait_still();
     compositor.send(Request::KeyTap { code: 28 });
-    wait_for("its window", || (compositor.state().view == subline_ipc::View::Ribbon && compositor.focused_app()? == "test.sender").then_some(()));
+    wait_for("its window", || (compositor.state().view == subline_ipc::View::Cell && compositor.focused_app()? == "test.sender").then_some(()));
 }
 
 /// Home's icon for `id`, tapped.
@@ -616,10 +616,10 @@ fn opening_a_running_app_brings_its_window_forward() {
     tap_home_app(&compositor, "test.single");
     let token = wait_for("the launch", || token_of(&env)).expect("a token handed over");
     activate(&mut single, token, &window);
-    wait_for("its window forward", || (compositor.focused_app()? == "test.single" && compositor.state().view == subline_ipc::View::Ribbon).then_some(()));
+    wait_for("its window forward", || (compositor.focused_app()? == "test.single" && compositor.state().view == subline_ipc::View::Cell).then_some(()));
 
     tap_home_app(&compositor, "test.one");
-    wait_for("the one window forward", || (compositor.focused_app()? == "test.one" && compositor.state().view == subline_ipc::View::Ribbon).then_some(()));
+    wait_for("the one window forward", || (compositor.focused_app()? == "test.one" && compositor.state().view == subline_ipc::View::Cell).then_some(()));
     compositor.wait_still();
     assert!(!started.exists(), "SingleMainWindow is not started again");
 

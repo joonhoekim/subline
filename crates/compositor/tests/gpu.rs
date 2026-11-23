@@ -142,7 +142,7 @@ fn a_chain_of_shaders_runs_in_turn_with_its_knobs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// While the ribbon rests a shader is told of the tiles: where each is, its app's mark and the
+/// While the cell view rests a shader is told of the tiles: where each is, its app's mark and the
 /// focused one, so one shader can treat tiles apart.
 #[test]
 fn a_shader_is_told_of_the_tiles_their_marks_and_the_focus() {
@@ -540,7 +540,7 @@ fn a_window_drawn_smaller_keeps_its_edges() {
     let Some(compositor) = Compositor::new("1280x800").gpu() else { return };
     let _window = TestWindow::open_spec(&compositor.wayland, "test.a", 0xff40ff40, common::client::Spec { striped: true, ..Default::default() });
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
-    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
     compositor.action(Action::Overview);
     let shot = |sharp: bool| {
         compositor.configure(&format!("[display]\nsharp_scaling = {sharp}\n[overview]\nzoom = 0.85\n"));

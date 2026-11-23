@@ -28,7 +28,7 @@ pub enum TopStages {
     /// Peeking the strip, then a panel.
     #[default]
     Panel,
-    /// Out from the ribbon to the overview, then to the whole grid if there is one.
+    /// Out from the cell view to the overview, then to the whole grid if there is one.
     Zoom { whole: bool },
 }
 

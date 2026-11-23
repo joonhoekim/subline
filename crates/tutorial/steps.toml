@@ -7,7 +7,7 @@
 #   with: more actions taught with it, each shown with its name and key
 #   touch_ko, touch_en: the way a finger does it where that is no action's binding (a tap, a
 #         drag on the shell's own surfaces); the card tells it first on a touch display
-#   done: "view:home|overview|ribbon" (or "view:!overview", away from it), "whole", "panel:control-center|notifications",
+#   done: "view:home|overview|cell" (or "view:!overview", away from it), "whole", "panel:control-center|notifications",
 #         "detail", "osk", "!osk", "default", "capture", "picker", "more:windows", "fewer:windows",
 #         "changed:focused|workspace|grid|width|maximized|hangul|place|arrangement|sent"
 #   figure: "keys" draws the direction keys as bound, the step's own lit; "space" the grid's

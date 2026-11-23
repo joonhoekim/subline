@@ -45,7 +45,7 @@ pub fn clear() -> [f32; 4] {
 }
 
 impl Subline {
-    /// The overview is the ribbon (or the grid) seen from further away.
+    /// The overview is the cell view (or the grid) seen from further away.
     pub fn overview_zoom(&self) -> f64 {
         self.settings.number("overview.zoom")
     }
@@ -55,7 +55,7 @@ impl Subline {
         match self.scene() {
             Some(scene) => scene.camera_target(),
             None => match self.desk().shell.view {
-                View::Ribbon => (1.0, 1.0),
+                View::Cell => (1.0, 1.0),
                 View::Overview => (self.overview_zoom(), 1.0),
                 View::Home if self.home_panel().is_some() => (1.0, 0.0),
                 View::Home => (self.overview_zoom(), 0.0),
@@ -223,7 +223,7 @@ impl Subline {
         window_elements(renderer, window, origin, Scale::from(scale), alpha, zoom, sharp, cut(window, content, None))
     }
 
-    /// Behind all on display `here`, wherever the ribbon does not cover it.
+    /// Behind all on display `here`, wherever the cell view does not cover it.
     pub fn wallpaper_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, elements: &mut Vec<ShellElement<R>>, laps: &mut Laps)
     where
         R: crate::bake::Bake,
@@ -237,7 +237,7 @@ impl Subline {
         let Desk { shell, camera, motion, wallpaper, moves, .. } = &mut *displays.list[here.display].desk;
         let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
         let home = !crate::home::slots_in(grids.get(here.grid), view, overview, camera, motion, now).is_empty();
-        if !(shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || home || moves.fade.is_some()) {
+        if !(shell.view != View::Cell || zoom < 0.999 || alpha < 1.0 || home || moves.fade.is_some()) {
             return;
         }
         if background {

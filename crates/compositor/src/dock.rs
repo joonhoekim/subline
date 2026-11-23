@@ -91,7 +91,7 @@ pub struct Dock {
     ghost: Option<(Item, Point<f64, Logical>, Slide)>,
     /// 1 faded out while the cells move, 0 in place.
     hide: Reveal,
-    /// 1 up over the ribbon, 0 away; held by a pull from the bottom edge.
+    /// 1 up over the cell view, 0 away; held by a pull from the bottom edge.
     shown: Reveal,
     layout: Memo<(), Option<Rc<DockLayout>>>,
 }
@@ -267,7 +267,7 @@ pub fn cell_move(scene: &Scene, now: Instant) -> Option<(bool, f64)> {
 }
 
 impl Dock {
-    /// Pinned apps in their order, then running apps not pinned in ribbon order.
+    /// Pinned apps in their order, then running apps not pinned in tile order.
     fn items(&self, scene: &Scene, kit: &mut DockKit) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
         let pinned = match self.drag() {
@@ -413,7 +413,7 @@ impl Dock {
 
     /// A visual cue only: the bottom-edge gesture works along the whole edge.
     pub fn handle_element(&mut self, cx: &Cx, scene: &Scene, edge: bool, scale: f64) -> Option<SolidColorRenderElement> {
-        if !cx.settings.flag("hints.handle") || scene.view != View::Ribbon || scene.dock || edge {
+        if !cx.settings.flag("hints.handle") || scene.view != View::Cell || scene.dock || edge {
             return None;
         }
         let view = cx.viewport;
@@ -424,7 +424,7 @@ impl Dock {
     }
 
     pub fn keyboard_hint_element(&mut self, cx: &Cx, scene: &Scene, keyboard_up: bool, edge: bool, scale: f64) -> Option<SolidColorRenderElement> {
-        if !cx.settings.flag("hints.keyboard") || scene.view != View::Ribbon || keyboard_up || edge {
+        if !cx.settings.flag("hints.keyboard") || scene.view != View::Cell || keyboard_up || edge {
             return None;
         }
         let view = cx.viewport;
@@ -729,7 +729,7 @@ impl Dock {
     }
 
     /// Touches that start on the dock are the dock's, and so is every touch while its menu is
-    /// open; any other touch closes a dock shown over the ribbon and goes on to the app.
+    /// open; any other touch closes a dock shown over the cell view and goes on to the app.
     pub fn claims(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, event: TouchEvent) -> bool {
         match event {
             TouchEvent::Down { slot, x, y } => {
@@ -758,7 +758,7 @@ impl Dock {
                 }
                 self.menu = None;
                 let Some(hit) = self.item_at(cx, scene, kit, pos) else {
-                    if scene.dock && scene.view == View::Ribbon {
+                    if scene.dock && scene.view == View::Cell {
                         cx.fx.push(Fx::DockShown(false));
                     }
                     return false;
@@ -828,7 +828,7 @@ impl Dock {
                 let menu = matches!(self.touch.as_ref().map(|t| &t.target), Some(Target::Menu(_)));
                 if axis == Some(Axis::Vertical) && !menu && d.y > 2.0 * threshold {
                     self.touch = None;
-                    if scene.view == View::Ribbon {
+                    if scene.view == View::Cell {
                         cx.fx.push(Fx::DockShown(false));
                     }
                 }
@@ -1038,7 +1038,7 @@ impl Dock {
         if item.windows.is_empty() {
             let Some(app) = item.app else { return };
             tracing::info!(app = item.key, "dock launch");
-            if scene.view == View::Ribbon {
+            if scene.view == View::Cell {
                 cx.fx.push(Fx::DockShown(false));
             }
             cx.fx.push(Fx::Launch(app, Some(tile)));
@@ -1172,13 +1172,13 @@ impl Subline {
         self.with_dock(here, |dock, cx, scene, kit, _, _| dock.item_at(cx, scene, kit, pos).is_some())
     }
 
-    /// A press away from a dock up over the ribbon of the display under `at` puts it down, as a
+    /// A press away from a dock up over the cell view of the display under `at` puts it down, as a
     /// finger's does.
-    pub fn dock_away_over_ribbon(&mut self, at: Point<f64, Logical>) {
+    pub fn dock_away_over_cell_view(&mut self, at: Point<f64, Logical>) {
         let Some(output) = self.output_at(at) else { return };
         self.with_display(&output, |s| {
             let shell = &s.desk().shell;
-            if shell.dock && shell.view == View::Ribbon {
+            if shell.dock && shell.view == View::Cell {
                 s.desk_mut().shell.dock = false;
                 s.request_redraw();
             }
@@ -1202,7 +1202,7 @@ impl Subline {
         self.with_dock(here, |dock, cx, scene, kit, _, _| dock.touch(cx, scene, kit, t_us, event));
     }
 
-    /// How far the dock at hand is up over the ribbon.
+    /// How far the dock at hand is up over the cell view.
     pub fn dock_up(&self, now: Instant) -> f64 {
         match self.edge {
             Some((subline_gesture::Edge::Bottom, progress)) if !self.desk().shell.dock => raised(&self.recognizer.config, progress),

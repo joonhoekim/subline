@@ -121,7 +121,7 @@ struct Kept {
 }
 
 /// What a closed window left on `output`: its content's rectangle as drawn, at the camera's
-/// `zoom`, and the view's offset then, which it follows as the ribbon settles.
+/// `zoom`, and the view's offset then, which it follows as the cell view settles.
 pub struct Ghost {
     output: Output,
     rect: Rectangle<f64, Logical>,

@@ -66,7 +66,7 @@ fn four_fingers_pinching_on_the_touchpad_zoom_the_overview() {
     wait_for("the overview", || (compositor.state().view == View::Overview).then_some(()));
     compositor.wait_still();
     pinch(&compositor, 4, 2.0);
-    wait_for("back to work", || (compositor.state().view == View::Ribbon).then_some(()));
+    wait_for("back to work", || (compositor.state().view == View::Cell).then_some(()));
 }
 
 /// Two-finger pinches and holds are the app's, over pointer-gestures; three-finger swipes never
@@ -85,7 +85,7 @@ fn two_finger_pinches_and_holds_go_to_the_app() {
     swipe(&compositor, 3, (0.0, -20.0), 200);
     a.caught_up();
     assert_eq!(a.pointer.swipes.load(Ordering::Relaxed), 0, "the shell's");
-    assert_eq!(compositor.state().view, View::Ribbon, "and the shell did not zoom");
+    assert_eq!(compositor.state().view, View::Cell, "and the shell did not zoom");
 }
 
 /// The Type Cover's touchpad [mm].

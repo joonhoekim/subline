@@ -809,7 +809,7 @@ impl Live {
         self.perf(PerfCommand::Reset)?;
         self.settle();
         self.shot("start");
-        let found = [(state.view == View::Overview, "the overview"), (state.control_center, "control center"), (state.notifications, "the panel"), (state.dock && state.view == View::Ribbon, "the dock"), (state.osk_hangul && latin, "Hangul keys")];
+        let found = [(state.view == View::Overview, "the overview"), (state.control_center, "control center"), (state.notifications, "the panel"), (state.dock && state.view == View::Cell, "the dock"), (state.osk_hangul && latin, "Hangul keys")];
         let found: Vec<&str> = found.iter().filter(|(on, _)| *on).map(|(_, what)| *what).collect();
         self.initial = Some(state);
         let found = if found.is_empty() { String::new() } else { format!("; put away {}, back at the end", found.join(", ")) };
@@ -828,7 +828,7 @@ impl Live {
         }
         let s = self.state()?;
         match (s.control_center, s.notifications, s.view, s.dock) {
-            (false, false, View::Home | View::Ribbon, false) => Ok(()),
+            (false, false, View::Home | View::Cell, false) => Ok(()),
             (cc, panel, view, dock) => Err(format!("could not put away what was open: control center {cc}, panel {panel}, view {view:?}, dock {dock}")),
         }
     }
@@ -1013,10 +1013,10 @@ impl Live {
             return Err(format!("tapped {} at {x},{y}; no window opened in 20 s", app.name));
         };
         self.opened.push(window.id);
-        self.until("the ribbon", Duration::from_secs(3), |s| s.view().ok().filter(|v| *v == View::Ribbon))?;
+        self.until("the cell view", Duration::from_secs(3), |s| s.view().ok().filter(|v| *v == View::Cell))?;
         self.settle();
         self.shot("launched");
-        Ok(Done::Pass(format!("tapped {} in home: window {} ({:?}) opened in the ribbon", app.name, window.id, window.app_id)))
+        Ok(Done::Pass(format!("tapped {} in home: window {} ({:?}) opened in the cell view", app.name, window.id, window.app_id)))
     }
 
     fn column(&self, id: u64) -> Option<subline_ipc::Column> {
@@ -1201,8 +1201,8 @@ impl Live {
 
     fn d_pinch(&mut self) -> Step {
         let screen = self.screen()?;
-        if self.view()? != View::Ribbon {
-            return Ok(Done::Skip("not in the ribbon".into()));
+        if self.view()? != View::Cell {
+            return Ok(Done::Skip("not in the cell view".into()));
         }
         self.gesture("four-pinch-in", g::pinch(screen, 4, (0.5, 0.5), 40.0, 12.0, 300, 100))?;
         let got = self.until("the overview", Duration::from_secs(3), |s| s.view().ok().filter(|v| *v == View::Overview));
@@ -1247,9 +1247,9 @@ impl Live {
         // windows' icons; the bottom edge's do not.
         self.send(&Request::Action(Action::Home))?;
         self.settle();
-        if self.view()? == View::Ribbon {
+        if self.view()? == View::Cell {
             self.play(&dir.join("edge-bottom-dock-1.jsonl"))?;
-            self.until("the dock from the recorded pull", Duration::from_secs(3), |s| s.state().ok().filter(|st| st.dock && st.view == View::Ribbon))?;
+            self.until("the dock from the recorded pull", Duration::from_secs(3), |s| s.state().ok().filter(|st| st.dock && st.view == View::Cell))?;
             self.settle();
             self.shot("trace-dock");
             self.send(&Request::Action(Action::ToggleDock))?;
@@ -1477,7 +1477,7 @@ impl Live {
         let _ = self.send(&Request::Grid(initial.grid_index + 1));
         let _ = self.send(&Request::Workspace(initial.active_workspace + 1));
         self.settle();
-        if self.view()? != initial.view && matches!((initial.view, self.view()?), (View::Home, View::Ribbon) | (View::Ribbon, View::Home)) {
+        if self.view()? != initial.view && matches!((initial.view, self.view()?), (View::Home, View::Cell) | (View::Cell, View::Home)) {
             self.send(&Request::Action(Action::Home))?;
             self.settle();
         }
@@ -1493,7 +1493,7 @@ impl Live {
                 notes.push(format!("{what} open again"));
             }
         }
-        if initial.dock && initial.view == View::Ribbon && !self.state()?.dock {
+        if initial.dock && initial.view == View::Cell && !self.state()?.dock {
             let _ = self.send(&Request::Action(Action::ToggleDock));
             self.settle();
         }

@@ -1294,7 +1294,7 @@ impl Subline {
             return;
         }
         if !self.layout().active_is_empty() {
-            self.set_view(View::Ribbon);
+            self.set_view(View::Cell);
         } else if self.empty_content() == crate::empty::Content::Cover && !self.empty_shown() {
             self.empty_raise(false, 0.0);
         } else {
@@ -1665,7 +1665,7 @@ impl Subline {
     }
 }
 
-/// Home fades in as the ribbon fades out. It is the current cell's and what an empty one shows,
+/// Home fades in as the cell view fades out. It is the current cell's and what an empty one shows,
 /// so it rides the cells' motion, and an empty neighbor brought in by a swipe shows it too.
 pub fn slots(cx: &Cx, camera: &Camera, motion: &(Motion, Motion), now: Instant) -> Vec<HomeSlot> {
     slots_in(cx.layout, cx.viewport, cx.settings.number("overview.zoom"), camera, motion, now)

@@ -31,7 +31,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 | `zwp_pointer_gestures_v1` (v3) | 브라우저·이미지 보기의 핀치 줌, 문서의 두 손가락 끌기 | 터치패드의 두 손가락 핀치와 누르고 있기(hold)는 포인터 밑의 앱이 듣는다. 세 손가락 이상의 쓸기와 핀치는 셸의 것이라 앱에 가지 않는다([제스처](gestures.md)의 터치패드). 2026-10-14 \[잠정\] |
 | `ext_data_control_manager_v1`, `zwlr_data_control_manager_v1` | cliphist, `wl-paste --watch`, 셸의 클립보드 기록 | 창 없이 클립보드와 기본 선택(primary selection, 2026-10-14부터)을 읽고 쓴다 |
 | `zwp_primary_selection_device_manager_v1` | 터미널, 편집기, 브라우저 | 고른 글을 가운데 버튼으로 붙인다(X11의 PRIMARY). 클립보드처럼 키보드를 가진 앱만 지금 것을 듣는다. 2026-10-14 \[잠정\] |
-| `zwp_keyboard_shortcuts_inhibit_manager_v1` | 원격 데스크톱, 가상 머신 창(virt-manager, GNOME Boxes), 게임 | 청하면 늘 들어준다 \[잠정\]. 그 표면이 키보드를 갖고 리본이 보이는 동안 셸 단축키(바인딩, 창 바꾸기)가 그 앱에 간다. 시스템 키(VT 바꾸기, Ctrl+Alt+Backspace, 기기의 버튼과 기능 키)는 막지 못한다([단축키](keys.md)). 2026-10-14 |
+| `zwp_keyboard_shortcuts_inhibit_manager_v1` | 원격 데스크톱, 가상 머신 창(virt-manager, GNOME Boxes), 게임 | 청하면 늘 들어준다 \[잠정\]. 그 표면이 키보드를 갖고 칸 화면이 보이는 동안 셸 단축키(바인딩, 창 바꾸기)가 그 앱에 간다. 시스템 키(VT 바꾸기, Ctrl+Alt+Backspace, 기기의 버튼과 기능 키)는 막지 못한다([단축키](keys.md)). 2026-10-14 |
 | `ext_foreign_toplevel_list_v1` | 작업 표시줄, 창 캡처의 창 고르기 | 모든 창(대화상자 포함)의 제목과 app id |
 | `zwlr_foreign_toplevel_manager_v1` (v3) | DankMaterialShell, Waybar | 활성은 키보드 포커스를 가진 창 하나다. 활성화는 그 창의 격자를 보이고 포커스한다(대화상자면 부모). 닫기는 창에 닫기를 청한다. 전체 화면 켜기·끄기는 앱의 요청과 같은 길이고 상태(`fullscreen`)도 알린다([전체 화면](fullscreen.md), 2026-10-13). 최소화·최대화 요청은 타일링 셸에서 받지 않고 버린다 \[잠정\] |
 | `zwlr_gamma_control_manager_v1` | wlsunset, gammastep, redshift | 감마 LUT가 있는 디스플레이만 받는다(이 기기의 패널, headless는 곧바로 `failed`). 디스플레이마다 한 클라이언트. 램프는 LUT가 되고, 야간 조명이 LUT로 하는 디스플레이에서는 그 이득과 곱한다([화면 색](color.md)). 2026-10-15 \[잠정\] |

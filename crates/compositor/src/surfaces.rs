@@ -348,7 +348,7 @@ pub enum SurfaceId {
     Dock,
     /// Picture in picture: over every window, fullscreen ones too, under the shell.
     Pip,
-    /// Fullscreen windows, while their display rests in the ribbon: over the strip (which
+    /// Fullscreen windows, while their display rests in the cell view: over the strip (which
     /// gives way), the handle and top layer surfaces.
     Fullscreen,
     /// The handle and keyboard hints along the edges of a touch display.
@@ -359,7 +359,7 @@ pub enum SurfaceId {
     /// What an empty cell shows.
     Cover,
     Tiles,
-    /// The overview's chrome. Its finger is also home's: what the ribbon would give an app.
+    /// The overview's chrome. Its finger is also home's: what the cell view would give an app.
     Overview,
     Windows,
     /// layer-shell's bottom and background layers; a background replaces the wallpaper.

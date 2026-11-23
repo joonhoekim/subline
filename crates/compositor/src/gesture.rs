@@ -55,7 +55,7 @@ enum GestureBound {
     None,
     /// Towards the cell that way.
     Cell(Dir),
-    /// Out a level: the ribbon to the overview, the overview to the whole grid.
+    /// Out a level: the cell view to the overview, the overview to the whole grid.
     Overview,
     /// In a level.
     LeaveOverview,
@@ -84,7 +84,7 @@ pub(crate) fn axis_of(dir: Dir) -> (Axis, isize) {
 }
 
 /// `gain` turns the recognizer's delta into this motion's own: the fraction of the screen the
-/// ribbon has moved along `axis`.
+/// cell view has moved along `axis`.
 #[derive(Debug, Clone, Copy)]
 pub struct Drag {
     pub axis: Axis,
@@ -99,14 +99,14 @@ pub struct Drag {
     pub landing: isize,
 }
 
-/// A gesture the shell follows by itself rather than by moving the ribbon.
+/// A gesture the shell follows by itself rather than by moving the cell view.
 #[derive(Debug, Clone, Copy)]
 pub enum Swipe {
     Zoom(ZoomSwipe),
     Action(ActionSwipe),
 }
 
-/// A gesture moving the camera a level in or out: the ribbon, the overview, the whole grid.
+/// A gesture moving the camera a level in or out: the cell view, the overview, the whole grid.
 /// `gain` turns the recognizer's delta into half the zoom's change.
 #[derive(Debug, Clone, Copy)]
 pub struct ZoomSwipe {
@@ -120,7 +120,7 @@ pub struct ZoomSwipe {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Level {
-    Ribbon,
+    Cell,
     Overview,
     Whole,
 }
@@ -281,7 +281,7 @@ impl Subline {
                         if edge == Edge::Bottom && self.desk().shell.view == subline_ipc::View::Home {
                             self.empty_edge_drag(progress);
                         }
-                        if edge == Edge::Bottom && self.desk().shell.view == subline_ipc::View::Ribbon {
+                        if edge == Edge::Bottom && self.desk().shell.view == subline_ipc::View::Cell {
                             let (zoom, presence) = self.bottom_drag_camera(progress);
                             self.desk_mut().camera.drag(zoom, presence);
                         }
@@ -297,7 +297,7 @@ impl Subline {
                 Output::EdgeEnd { outcome, velocity } => {
                     let Some((edge, progress)) = self.edge.take() else { continue };
                     let zoom_velocity = match (edge, self.top_zone) {
-                        (Edge::Bottom, _) if self.desk().shell.view == View::Ribbon => carried(|p| Some(self.bottom_drag_camera(p).0), progress, velocity),
+                        (Edge::Bottom, _) if self.desk().shell.view == View::Cell => carried(|p| Some(self.bottom_drag_camera(p).0), progress, velocity),
                         (Edge::Top, Some(TopZone::Left { .. })) => carried(|p| self.left_pull_zoom(p), progress, velocity),
                         _ => 0.0,
                     };
@@ -401,15 +401,15 @@ impl Subline {
                 let from = match self.desk().shell.view {
                     View::Overview if self.desk().shell.whole && !self.overview_fits() => Level::Whole,
                     View::Overview => Level::Overview,
-                    _ => Level::Ribbon,
+                    _ => Level::Cell,
                 };
                 let to = match (from, bound) {
-                    (Level::Ribbon, _) => Level::Overview,
+                    (Level::Cell, _) => Level::Overview,
                     (Level::Overview, GestureBound::Overview) => Level::Whole,
-                    (Level::Overview, _) => Level::Ribbon,
+                    (Level::Overview, _) => Level::Cell,
                     (Level::Whole, _) => Level::Overview,
                 };
-                if to == Level::Whole || from == Level::Ribbon {
+                if to == Level::Whole || from == Level::Cell {
                     self.whole_pan_reset();
                 }
                 // A pinch keeps the content under the fingers whatever the screen's size.
@@ -425,10 +425,10 @@ impl Subline {
         }
     }
 
-    /// From an empty cell's home the neighbors come in as on the ribbon.
+    /// From an empty cell's home the neighbors come in as on the cell view.
     fn leave_empty_home(&mut self) {
         if self.desk().shell.view == View::Home && self.layout().active_is_empty() {
-            self.desk_mut().shell.view = View::Ribbon;
+            self.desk_mut().shell.view = View::Cell;
             self.shell_changed();
         }
     }
@@ -521,14 +521,14 @@ impl Subline {
 
     fn can_zoom_out(&self) -> bool {
         match self.desk().shell.view {
-            View::Ribbon | View::Home => true,
+            View::Cell | View::Home => true,
             View::Overview => !self.desk().shell.whole && self.whole_stage(),
         }
     }
 
     fn level_zoom(&self, level: Level) -> f64 {
         match level {
-            Level::Ribbon => 1.0,
+            Level::Cell => 1.0,
             Level::Overview => self.overview_rest(),
             Level::Whole => self.whole_zoom().unwrap_or(self.overview_zoom()),
         }
@@ -560,7 +560,7 @@ impl Subline {
         self.desk_mut().camera.release(2.0 * velocity, Instant::now(), omega);
         tracing::debug!(delta, velocity, projected, committed, ?level, "zoom swipe end");
         match level {
-            Level::Ribbon => self.set_view(View::Ribbon),
+            Level::Cell => self.set_view(View::Cell),
             Level::Overview => self.set_view(View::Overview),
             Level::Whole => self.set_whole(),
         }
@@ -573,8 +573,8 @@ impl Subline {
 
     /// Past the dock threshold, where it goes home, the window shrinks and fades as home's camera
     /// has it, all the way `HOME_REVEAL_MM` further on. With the overview stage the window shrinks
-    /// toward its ribbon place from the dock threshold, reaching the overview's zoom 10 mm short of
-    /// the home threshold; from there the ribbon fades out over 20 mm.
+    /// toward its place in the cell view from the dock threshold, reaching the overview's zoom 10 mm short of
+    /// the home threshold; from there the cell view fades out over 20 mm.
     fn bottom_drag_camera(&self, progress: f64) -> (f64, f64) {
         let config = &self.recognizer.config;
         let mm = progress * config.screen_mm.1;

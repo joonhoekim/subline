@@ -128,7 +128,7 @@ impl Subline {
             Target::Menu(Some(Some(choice))) => self.home_menu_choose(choice),
             Target::App { .. } | Target::Empty => {
                 if !self.home_tap(touch.track.last) {
-                    self.set_view(View::Ribbon);
+                    self.set_view(View::Cell);
                     self.relayout();
                 }
             }

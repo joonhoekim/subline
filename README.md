@@ -3,10 +3,10 @@
 a touch-first Wayland compositor, after mainline
 
 subline은 8.8인치 태블릿 Lenovo Legion Tab Y700 5세대(Y705)를 위한 Wayland 컴포지터다. Smithay(Rust) 기반이고,
-손가락을 1:1로 따라오는 제스처와 보이지 않는 가로 리본(niri식 스크롤링 타일링)을 중심으로 설계한다.
+손가락을 1:1로 따라오는 제스처와, 화면 크기의 칸들이 놓인 격자(칸 안의 창은 칸을 나눈 타일)를 중심으로 설계한다.
 
 이름에는 두 뜻이 있다. 메인라이닝(mainline) 뒤에 남은 사용자 경험을 채우는 "부(sub) 라인"이고,
-창들이 이어진 리본이라는 하나의 선(line)이다.
+처음 설계에서 창들이 이어져 있던 가로 리본이라는 하나의 선(line)이다(지금은 격자다).
 
 - 설계: [docs/design.md](docs/design.md) (v1.2)
 - 코드 구조: [docs/architecture.md](docs/architecture.md)

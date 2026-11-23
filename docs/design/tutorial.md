@@ -61,7 +61,7 @@ lock = "seen at a glance"
 - **`action`**: `subline_config::ACTIONS`의 이름, 또는 격자 키의 `grid:<n>`·`send-to-grid:<n>`(격자에는 동작이 따로 없다).
 - **`with`**: 함께 가르치는 동작들. 카드는 동작마다 이름과 키를 보인다("폭 바꾸기 Super+R · 넓히기 Super+Equal · …", 2026-11-05 사람 "한번에 묶어서 설명"). 빠짐 시험은 이것도 가르친 것으로 센다.
 - **`touch_ko`·`touch_en`**: 그 일을 손가락으로 하는 길. 동작에 묶인 제스처(`[gestures]`)와 가장자리는 카드가 설정에서 읽으므로 적지 않고, 묶이지 않은 것만 적는다. 둘 다 있거나 둘 다 없다. 지금 적힌 것: 격자 전체(스트립 왼쪽의 격자 번호), 터미널 두 단계(아래 가장자리를 밀어 올려 독이나 홈에서 앱 열기), 왼쪽 창으로(그 창 누르기), 크기(타일 사이 경계 끌기), 창을 데리고(오버뷰에서 길게 눌러 다른 칸에 놓기), 창 닫기(오버뷰에서 창 이름 줄 끝의 ✕). 적기 전에 코드에서 그 길을 확인한다.
-- **`done`**: `view:home|overview|ribbon`(`view:!overview`는 거기서 나왔다), `whole`, `panel:control-center|notifications`, `detail`, `osk`, `!osk`, `default`(기본 칸, 곧 가운데 칸), `capture`, `picker`, `more:windows`(창이 늘었다), `fewer:windows`(창이 줄었다), `changed:focused|workspace|grid|width|maximized|hangul|place|arrangement|sent`(단계가 시작될 때와 달라졌다. `width`는 타일이 나눈 몫, `arrangement`는 어느 창이든 칸·워크스페이스나 그 안의 차례가 바뀐 것, `sent`는 어느 창이든 다른 격자로 간 것).
+- **`done`**: `view:home|overview|cell`(`view:!overview`는 거기서 나왔다), `whole`, `panel:control-center|notifications`, `detail`, `osk`, `!osk`, `default`(기본 칸, 곧 가운데 칸), `capture`, `picker`, `more:windows`(창이 늘었다), `fewer:windows`(창이 줄었다), `changed:focused|workspace|grid|width|maximized|hangul|place|arrangement|sent`(단계가 시작될 때와 달라졌다. `width`는 타일이 나눈 몫, `arrangement`는 어느 창이든 칸·워크스페이스나 그 안의 차례가 바뀐 것, `sent`는 어느 창이든 다른 격자로 간 것).
 - **`read = true`**: 판정 없이 "다음"을 누르는 단계. `done`과 둘 중 하나만 있다.
 
 판정은 컴포지터가 프레임마다 만드는 작은 사실 묶음(`Facts`: 보기, 판, 창 수와 포커스, 디스플레이와 워크스페이스, 창들의 자리, 폭, 키보드, 입력 언어, 캡처 모드·피커)으로 한다. 둘러보기가 꺼져 있으면 아무것도 만들지 않는다. 사실과 걸음이 그대로면 카드의 글을 다시 만들지 않는다.

@@ -105,8 +105,8 @@ pub enum Fact {
 impl Cond {
     pub fn parse(text: &str) -> Option<Cond> {
         Some(match text.split_once(':') {
-            Some(("view", v @ ("home" | "overview" | "ribbon"))) => Cond::View(v.into()),
-            Some(("view", v @ ("!home" | "!overview" | "!ribbon"))) => Cond::NotView(v[1..].into()),
+            Some(("view", v @ ("home" | "overview" | "cell"))) => Cond::View(v.into()),
+            Some(("view", v @ ("!home" | "!overview" | "!cell"))) => Cond::NotView(v[1..].into()),
             Some(("panel", p @ ("control-center" | "notifications"))) => Cond::Panel(p.into()),
             Some(("more", "windows")) => Cond::MoreWindows,
             Some(("fewer", "windows")) => Cond::FewerWindows,
@@ -167,7 +167,7 @@ impl Cond {
 /// The shell as the tour reads it, made by the compositor from what its IPC state shows.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Facts {
-    /// "ribbon", "home" or "overview".
+    /// "cell", "home" or "overview".
     pub view: String,
     pub whole: bool,
     /// "control-center", "notifications", or another panel's name.
@@ -874,7 +874,7 @@ mod tests {
     use super::*;
 
     fn facts() -> Facts {
-        Facts { view: "ribbon".into(), windows: 1, focused: Some(1), place: Some((0, 0)), display: Some(0), ..Facts::default() }
+        Facts { view: "cell".into(), windows: 1, focused: Some(1), place: Some((0, 0)), display: Some(0), ..Facts::default() }
     }
 
     #[test]
@@ -1007,7 +1007,7 @@ mod tests {
         let mut moved = then.clone();
         moved.place = Some((0, 1));
         assert!(Cond::Changed(Fact::Place).met(&then, &moved));
-        assert!(Cond::View("ribbon".into()).met(&then, &then));
+        assert!(Cond::View("cell".into()).met(&then, &then));
         let below = Facts { workspace: (0, 1), ..then.clone() };
         assert!(Cond::Changed(Fact::Workspace).met(&then, &below));
         let elsewhere = Facts { display: Some(1), workspace: (1, 1), ..then.clone() };

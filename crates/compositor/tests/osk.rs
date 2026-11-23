@@ -446,13 +446,13 @@ fn esc_steps_out_of_the_overview_when_set() {
     wait_for("the overview", || (level(&compositor) == (View::Overview, false)).then_some(()));
     compositor.wait_still();
     compositor.tap(at(0, 0.5));
-    wait_for("the ribbon", || (level(&compositor) == (View::Ribbon, false)).then_some(()));
+    wait_for("the cell view", || (level(&compositor) == (View::Cell, false)).then_some(()));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.typing"));
     assert!(!w.text.keys.lock().unwrap().iter().any(|&(k, _)| k == ESC), "the shell kept both");
 
     compositor.wait_still();
     compositor.tap(at(0, 0.5));
-    wait_for("Esc on the ribbon to the app", || (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(()));
+    wait_for("Esc on the cell view to the app", || (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(()));
 }
 
 #[test]
@@ -466,7 +466,7 @@ fn esc_leaves_the_fitted_overview_at_once() {
     compositor.wait_still();
     assert_eq!(level(&compositor), (View::Overview, true), "the overview is the whole grid");
     compositor.tap(at(0, 0.5));
-    wait_for("the ribbon", || (level(&compositor) == (View::Ribbon, false)).then_some(()));
+    wait_for("the cell view", || (level(&compositor) == (View::Cell, false)).then_some(()));
 }
 
 #[test]

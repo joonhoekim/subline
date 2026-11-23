@@ -108,7 +108,7 @@ pub struct Inputs {
     pub presses: Vec<((f32, f32), f32)>,
     /// Seconds since the start, for the presses there have not been.
     pub never: f32,
-    /// The windows shown while the ribbon rests (none otherwise): left, bottom, width, height
+    /// The windows shown while the cell view rests (none otherwise): left, bottom, width, height
     /// across the display (y up), their app's mark (`[shaders] marks`), and whether focused.
     pub tiles: Vec<([f32; 4], f32, bool)>,
     pub tint: Tint,
@@ -354,11 +354,11 @@ impl Subline {
         self.caps.shader && self.shader_current().iter().any(|p| p.animated)
     }
 
-    /// The windows `output` shows while its ribbon rests, as a shader is told of them.
+    /// The windows `output` shows while its cell view rests, as a shader is told of them.
     fn shader_tiles(&self, output: &Output, view: Rectangle<i32, Logical>, now: Instant) -> Vec<([f32; 4], f32, bool)> {
         let Some(i) = self.displays.list.iter().position(|d| &d.output == output) else { return Vec::new() };
         let desk = &self.displays.list[i].desk;
-        if desk.shell.view != subline_ipc::View::Ribbon || (desk.camera.view_zoom(now) - 1.0).abs() > 1e-3 {
+        if desk.shell.view != subline_ipc::View::Cell || (desk.camera.view_zoom(now) - 1.0).abs() > 1e-3 {
             return Vec::new();
         }
         let focus = self.grids.get(self.grid_of_display(i)).active_window();

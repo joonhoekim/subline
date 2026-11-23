@@ -36,7 +36,7 @@
 - `CreateSession`은 늘 받는다. 세션은 그 app id의 것이고, 포털이 세션을 닫거나 버스를 떠나면 끝난다.
 - `BindShortcuts`는 묻지 않고 정한다. 단축키마다: 그 앱의 같은 id에 전에 묶은 키가 있으면 그것, 없으면 앱이 바란 키(`preferred_trigger`)가 비어 있을 때 그것이다. 비어 있다는 것은 subline의 바인딩(프리셋과 `[keys.bind]`), 다른 앱이 묶은 키, 시스템 키(VT 바꾸기, Ctrl+Alt+Backspace)가 아니라는 것이다. Ctrl·Alt·Mod 가운데 하나가 없는 키는 F1–F24만 받는다(글자를 빼앗지 않는다). 그 밖은 키 없이 적어 두고, 결과에는 키가 있는 것만 돌려준다. 확인하는 판은 없다(묶을 때 묻는 판을 둘지는 \[미결\]).
 - 키는 XDG shortcuts 형식(`CTRL+SHIFT+a`, `LOGO+F1`)으로 읽고, `LOGO`는 Mod(`keys.mod`)다. 앱에 돌려주는 설명(`trigger_description`)은 subline의 조합 글(`Ctrl+Shift+A`)이다.
-- 키 경로에서 앱 단축키는 subline의 바인딩, 창 바꾸기 줄, 화면 공유 고르기 다음이고 열린 패널·셸 입력칸·앱보다 먼저다. 잠긴 동안, 단축키를 막은 창(keyboard-shortcuts-inhibit)이 리본에서 키보드를 가진 동안은 듣지 않는다. 누르면 `Activated`, 떼면 `Deactivated`를 그 app id의 살아 있는 세션 모두에 보내고 키는 앱에 가지 않는다. 살아 있는 세션이 없으면 키는 그대로 앱에 간다.
+- 키 경로에서 앱 단축키는 subline의 바인딩, 창 바꾸기 줄, 화면 공유 고르기 다음이고 열린 패널·셸 입력칸·앱보다 먼저다. 잠긴 동안, 단축키를 막은 창(keyboard-shortcuts-inhibit)이 칸 화면에서 키보드를 가진 동안은 듣지 않는다. 누르면 `Activated`, 떼면 `Deactivated`를 그 app id의 살아 있는 세션 모두에 보내고 키는 앱에 가지 않는다. 살아 있는 세션이 없으면 키는 그대로 앱에 간다.
 - 묶은 키는 app id마다 `$XDG_STATE_HOME/subline/shortcuts.json`에 남는다. 설정 앱의 단축키 페이지에 "앱 단축키"(앱, 설명, 키)가 있고 지울 수 있다. 지우면 살아 있는 세션은 `ShortcutsChanged`를 듣는다. 키를 새로 정하거나 바꾸는 곳은 없다 \[미결\].
 - `ConfigureShortcuts`는 설정 앱의 단축키 페이지를 연다.
 - 샌드박스 밖의 앱은 포털에 등록하지 않았으면 app id가 비어 있다(포털의 동작): 그런 앱들은 한 이름(빈 app id)을 나눠 쓴다.

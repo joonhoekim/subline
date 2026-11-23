@@ -182,7 +182,7 @@ impl Subline {
         self.scene()?.rect_of(tile)
     }
 
-    /// The tile under `pos` on the ribbon, its window or the place kept for one.
+    /// The tile under `pos` on the cell view, its window or the place kept for one.
     pub fn tile_at(&self, pos: Point<f64, Logical>) -> Option<Tile> {
         if let Some(window) = self.window_at(pos).filter(|w| self.layout().windows().any(|r| r == w)) {
             return Some(Tile::Window(window));
@@ -190,10 +190,10 @@ impl Subline {
         self.scene()?.coming_tiles().into_iter().find(|(_, rect)| rect.contains(pos)).map(|(id, _)| Tile::Coming(id))
     }
 
-    /// On the ribbon at rest, the line under `pos` of the current cell's: the nearest whose
+    /// On the cell view at rest, the line under `pos` of the current cell's: the nearest whose
     /// finger-wide band holds it.
     pub fn seam_at(&self, pos: Point<f64, Logical>) -> Option<(usize, Seam)> {
-        if self.desk().shell.view != View::Ribbon || self.drag.is_some() || self.edge.is_some() {
+        if self.desk().shell.view != View::Cell || self.drag.is_some() || self.edge.is_some() {
             return None;
         }
         let moving = self.desk().motion.0.is_moving() || self.desk().motion.1.is_moving();
@@ -397,7 +397,7 @@ impl Subline {
 
     fn lift_move(&mut self, pos: Point<f64, Logical>) {
         let Some(tile) = self.lifted().cloned() else { return };
-        if self.desk().shell.view == View::Ribbon {
+        if self.desk().shell.view == View::Cell {
             self.lift_edge(pos);
         }
         let target = self.tile_target(pos, Some(&tile));
@@ -410,7 +410,7 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// Held at the screen's edge on the ribbon, the grid slides to the cell beyond it, as a
+    /// Held at the screen's edge on the cell view, the grid slides to the cell beyond it, as a
     /// swipe would; it does again only after the finger has left the edges.
     fn lift_edge(&mut self, pos: Point<f64, Logical>) {
         let Some(view) = self.viewport().map(|v| v.to_f64()) else { return };
@@ -482,7 +482,7 @@ impl Subline {
     /// drawn while the cells slide, and springs to its tile with them. Whether the layout
     /// changed and is still to be laid out.
     pub fn tiles_carry(&mut self, step: impl FnOnce(&mut Layout) -> bool) -> bool {
-        let carry = self.settings.flag("moves.carry") && self.desk().shell.view == View::Ribbon;
+        let carry = self.settings.flag("moves.carry") && self.desk().shell.view == View::Cell;
         let cell = self.layout().active_cell();
         let was = self.layout().active_window().filter(|_| carry).and_then(|w| Some((w.clone(), self.tile_rect(w)?.loc + self.tile_shift(&w.into()))));
         if !step(self.layout_mut()) {

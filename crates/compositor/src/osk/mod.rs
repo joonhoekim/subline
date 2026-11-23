@@ -88,7 +88,7 @@ const GAP: f64 = 0.06;
 const RADIUS: f64 = 0.14;
 /// Extra room between the lowest keys and the bottom-edge zone.
 const EDGE_GAP: i32 = 6;
-/// Space kept between the cursor and the keyboard when the ribbon shifts up.
+/// Space kept between the cursor and the keyboard when the cell view shifts up.
 const MARGIN: i32 = 12;
 const FONT: f32 = 20.0;
 /// 한/영, sent to an outside input method.

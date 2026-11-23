@@ -1,4 +1,4 @@
-//! Fullscreen: a window covers its whole display wherever its cell shows in the ribbon, over the
+//! Fullscreen: a window covers its whole display wherever its cell shows in the cell view, over the
 //! strip, the resting dock's handle and top layer surfaces, under what is pulled over it. The
 //! layout is not told; the window's tile stays where it was, and it goes back there.
 
@@ -97,27 +97,27 @@ impl Subline {
         });
     }
 
-    /// The view at hand went to or from the ribbon: fullscreen windows of its grid are laid out
+    /// The view at hand went to or from the cell view: fullscreen windows of its grid are laid out
     /// anew, whole or as their tiles.
     pub fn fullscreen_view_changed(&mut self) {
-        let ribbon = self.desk().shell.view == View::Ribbon;
-        if self.desk().fullscreen_laid != ribbon && self.layout().windows().any(|w| self.fullscreen.contains(w)) {
+        let cell_view = self.desk().shell.view == View::Cell;
+        if self.desk().fullscreen_laid != cell_view && self.layout().windows().any(|w| self.fullscreen.contains(w)) {
             for window in self.layout().windows().filter(|w| self.fullscreen.contains(w)).cloned().collect::<Vec<_>>() {
                 self.window_turn(&window);
             }
-            self.desk_mut().fullscreen_laid = ribbon;
+            self.desk_mut().fullscreen_laid = cell_view;
             self.loop_handle.insert_idle(|state| state.relayout());
         }
     }
 
     /// What display `i` draws over its shell, front first: the fullscreen windows laid out
-    /// there and their dialogs, while it rests in the ribbon.
+    /// there and their dialogs, while it rests in the cell view.
     pub fn fullscreen_in_front(&self, i: usize) -> Vec<Window> {
         let Some(display) = self.displays.list.get(i) else { return Vec::new() };
         let Some(view) = self.space.output_geometry(&display.output) else { return Vec::new() };
         let desk = &display.desk;
         let now = self.frame;
-        if self.fullscreen.is_empty() || desk.shell.view != View::Ribbon || desk.camera.zoom(now) < 0.999 || desk.camera.presence(now) < 0.999 {
+        if self.fullscreen.is_empty() || desk.shell.view != View::Cell || desk.camera.zoom(now) < 0.999 || desk.camera.presence(now) < 0.999 {
             return Vec::new();
         }
         let full = |w: &Window| self.fullscreen.contains(w) || parent_of(w).is_some_and(|p| self.fullscreen.iter().any(|f| f.toplevel().unwrap().wl_surface() == &p));
@@ -147,7 +147,7 @@ impl Subline {
             && self.fullscreen_in_front(i).iter().any(|w| self.fullscreen.contains(w) && self.space.element_geometry(w).is_some_and(|g| g.contains_rect(strip)))
     }
 
-    /// The fullscreen windows in front, as the ribbon draws its windows: faded with a grid
+    /// The fullscreen windows in front, as the cell view draws its windows: faded with a grid
     /// change, moved as they spring and turning; behind them what closed ones left.
     pub fn fullscreen_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where

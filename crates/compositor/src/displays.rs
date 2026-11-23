@@ -90,7 +90,7 @@ pub struct Desk {
     pub strip: crate::strip::Strip,
     pub empty: crate::empty::Empty,
     pub wallpaper: crate::wallpaper::Wallpaper,
-    /// The view was the ribbon when its grid was last laid out: fullscreen windows covered it.
+    /// The view was the cell view when its grid was last laid out: fullscreen windows covered it.
     pub fullscreen_laid: bool,
     pub moves: crate::moves::Moves,
 }
@@ -453,7 +453,7 @@ impl Subline {
         desk.motion.0.is_moving() || desk.motion.1.is_moving() || desk.camera.is_moving() || self.surfaces_display_animating(i)
     }
 
-    /// Moves every display's shell along to `now`; whether any display's ribbon was moving.
+    /// Moves every display's shell along to `now`; whether any display's cell view was moving.
     pub fn displays_tick(&mut self, now: std::time::Instant) -> bool {
         let mut moving = false;
         let mut rested = Vec::new();
@@ -469,7 +469,7 @@ impl Subline {
         }
         for i in rested {
             let layout = self.grids.get(self.grid_of_display(i));
-            if self.displays.list[i].desk.shell.view == View::Ribbon && layout.active_is_empty() {
+            if self.displays.list[i].desk.shell.view == View::Cell && layout.active_is_empty() {
                 self.with_display_at(i, |s| s.shell_changed());
             }
         }
@@ -492,7 +492,7 @@ impl Subline {
         crate::motion::Landing { within: s.number("gesture.zoom_settle_px") / edge, quicken: s.number("gesture.zoom_quicken_px") / edge, by: s.number("gesture.zoom_quicken") }
     }
 
-    /// Display `here`'s own motion; whether its ribbon was moving.
+    /// Display `here`'s own motion; whether its cell view was moving.
     fn display_tick(&mut self, here: &crate::surfaces::Here, now: std::time::Instant) -> bool {
         self.move_dip(here, now);
         let landing = self.camera_landing(here.viewport.size);
@@ -505,7 +505,7 @@ impl Subline {
         moving
     }
 
-    /// The camera draws back by `moves.zoom` while display `here`'s cells move on the ribbon,
+    /// The camera draws back by `moves.zoom` while display `here`'s cells move on the cell view,
     /// as far as they are from rest; with a finger on them it follows at once.
     fn move_dip(&mut self, here: &crate::surfaces::Here, now: std::time::Instant) {
         let omega = self.recognizer.config.spring_omega;
@@ -515,7 +515,7 @@ impl Subline {
         let (x, y) = &desk.motion;
         let size = here.viewport.size.to_f64();
         let remaining = (x.value(now).abs() / size.w.max(1.0)).max(y.value(now).abs() / size.h.max(1.0));
-        let to = if on && desk.shell.view == View::Ribbon { crate::motion::dip(depth, remaining) } else { 1.0 };
+        let to = if on && desk.shell.view == View::Cell { crate::motion::dip(depth, remaining) } else { 1.0 };
         let held = matches!(x, Motion::Drag { .. }) || matches!(y, Motion::Drag { .. });
         desk.camera.dip_to(to, held && to < 1.0, now, omega);
         let dipping = to < 1.0;
@@ -965,7 +965,7 @@ impl Subline {
         let Some(grid) = self.grid_of_window(window) else { return };
         self.show_grid(grid);
         self.layout_mut().focus_window(window);
-        self.set_view(View::Ribbon);
+        self.set_view(View::Cell);
         self.relayout();
     }
 

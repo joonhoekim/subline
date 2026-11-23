@@ -672,9 +672,9 @@ impl Subline {
         match target {
             StripTarget::Home => self.shell_action(Action::Home),
             StripTarget::Other(grid) => self.show_grid(grid),
-            StripTarget::Grid if whole => self.set_view(View::Ribbon),
+            StripTarget::Grid if whole => self.set_view(View::Cell),
             StripTarget::Grid if self.whole_stage() => self.set_whole(),
-            StripTarget::Grid | StripTarget::Cells if overview && (!whole || self.overview_fits()) => self.set_view(View::Ribbon),
+            StripTarget::Grid | StripTarget::Cells if overview && (!whole || self.overview_fits()) => self.set_view(View::Cell),
             StripTarget::Grid | StripTarget::Cells => self.set_view(View::Overview),
         }
         tracing::debug!(?target, shell = ?self.desk().shell, "strip click");

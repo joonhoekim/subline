@@ -390,7 +390,7 @@ impl Subline {
         let panel_open = [PanelKind::ControlCenter, PanelKind::Notifications, PanelKind::Clipboard].into_iter().find(|k| panel.is_open(*k));
         Facts {
             view: match self.desk().shell.view {
-                View::Ribbon => "ribbon",
+                View::Cell => "cell",
                 View::Home => "home",
                 View::Overview => "overview",
             }

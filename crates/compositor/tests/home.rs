@@ -47,8 +47,8 @@ fn esc_ends_the_search_and_then_leaves_home() {
     let compositor = Compositor::start("1520x952");
     let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
-    // The first window takes the ribbon once it has drawn.
-    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    // The first window takes the cell view once it has drawn.
+    wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
     compositor.wait_still();
     compositor.action(Action::Home);
     wait_for("home", || (compositor.state().view == View::Home).then_some(()));
@@ -65,11 +65,11 @@ fn esc_ends_the_search_and_then_leaves_home() {
     assert_eq!(compositor.state().view, View::Home, "the first Esc ends only the search");
 
     press(&compositor, ESC);
-    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
     press(&compositor, ESC);
     compositor.wait_still();
-    assert_eq!(compositor.state().view, View::Ribbon, "Esc on the ribbon is the app's");
+    assert_eq!(compositor.state().view, View::Cell, "Esc on the cell view is the app's");
 }
 
 #[test]
@@ -309,7 +309,7 @@ fn the_search_finds_open_windows() {
     wait_for("a", || (compositor.focused_app()? == "test.findme").then_some(()));
     let _b = TestWindow::open(&compositor.wayland, "test.other", 0xff606060);
     wait_for("b", || (compositor.focused_app()? == "test.other").then_some(()));
-    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
     compositor.wait_still();
     compositor.action(Action::Home);
     wait_for("home", || (compositor.state().view == View::Home).then_some(()));
@@ -319,7 +319,7 @@ fn the_search_finds_open_windows() {
     assert_eq!(found(&compositor).len(), 1, "only the window with every word");
     compositor.tap(compositor.at_px((row.rect[0] as f64 + 40.0, row.rect[1] as f64 + row.rect[3] as f64 / 2.0)));
     wait_for("its window", || (compositor.focused_app()? == "test.findme").then_some(()));
-    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
 }
 
 #[test]
@@ -346,8 +346,8 @@ fn apps_opened_come_first_in_a_row_of_their_own() {
     type_keys(&compositor, &[44, 44]);
     wait_for("the search", || (targets().len() == 2).then_some(()));
     open("test.zz2");
-    // The app has its tile on the ribbon at once; the row is home's.
-    wait_for("its tile", || (compositor.state().view == View::Ribbon).then_some(()));
+    // The app has its tile on the cell view at once; the row is home's.
+    wait_for("its tile", || (compositor.state().view == View::Cell).then_some(()));
     compositor.action(Action::Home);
     let frequent = || targets().into_iter().filter(|a| a.frequent).map(|a| a.id).collect::<Vec<_>>();
     wait_for("a frequent row", || (frequent() == ["test.zz2"]).then_some(()));
@@ -528,7 +528,7 @@ fn home_over_windows_is_a_panel_when_set_and_an_empty_cells_is_the_screen() {
     assert!(left < 320, "an empty cell's home is the whole screen: {left}");
 
     let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
-    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
     compositor.wait_still();
     compositor.action(Action::Home);
     wait_for("home", || (compositor.state().view == View::Home).then_some(()));
@@ -545,12 +545,12 @@ fn home_over_windows_is_a_panel_when_set_and_an_empty_cells_is_the_screen() {
 fn home_turned_into_a_panel_while_it_shows_brings_the_windows_back_to_their_size() {
     let compositor = Compositor::start("1600x1000");
     let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
-    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
     compositor.wait_still();
     compositor.action(Action::Home);
     wait_for("home", || (compositor.state().view == View::Home).then_some(()));
     compositor.wait_still();
-    assert!(compositor.state().displays[0].zoom < 1000, "the full screen home zooms the ribbon out");
+    assert!(compositor.state().displays[0].zoom < 1000, "the full screen home zooms the cell view out");
     // As the settings app's change lands while home is opening.
     compositor.configure("[home]\nstyle = \"window\"\n");
     wait_for("the windows at their size", || (compositor.state().displays[0].zoom == 1000).then_some(()));

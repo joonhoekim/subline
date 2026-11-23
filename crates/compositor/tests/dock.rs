@@ -153,7 +153,7 @@ fn a_pinned_app_that_is_not_running_launches() {
     compositor.tap(dock.tile(0));
     wait_for("the launch", || marker.exists().then_some(()));
     let state = compositor.state();
-    assert_eq!((state.view, state.dock), (View::Ribbon, false));
+    assert_eq!((state.view, state.dock), (View::Cell, false));
     let tiles: Vec<_> = state.workspaces[state.active_workspace].columns.iter().map(|c| (c.window.app_id.as_deref(), c.coming)).collect();
     assert_eq!(tiles, [(Some("test.a"), false), (Some("test.launcher"), true)], "a tile for its window beside the one there");
     let _ = fs::remove_dir_all(&data);
@@ -177,7 +177,7 @@ fn an_overflowing_dock_scrolls_and_still_swipes_away() {
     compositor.wait_still();
     compositor.replay_finger(&drag(dock.at(300, 646), dock.at(60, 646), 300));
     let state = compositor.state();
-    assert_eq!((state.view, state.dock), (View::Ribbon, true), "a sideways drag scrolls the dock");
+    assert_eq!((state.view, state.dock), (View::Cell, true), "a sideways drag scrolls the dock");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.5"), "and taps nothing");
     compositor.wait_still();
     compositor.tap(right);
@@ -361,11 +361,11 @@ fn a_swipe_that_begins_on_the_dock_leaves_it_working() {
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "the dock takes the next tap");
 }
 
-/// A dock brought up over the ribbon is the shell's for the mouse as for a finger: a click on it
+/// A dock brought up over the cell view is the shell's for the mouse as for a finger: a click on it
 /// goes where a tap does, the wheel and the right button never reach the window under it; a click
 /// away from it puts it away and reaches the app.
 #[test]
-fn the_mouse_on_a_dock_over_the_ribbon_never_reaches_the_window_under_it() {
+fn the_mouse_on_a_dock_over_the_cell_view_never_reaches_the_window_under_it() {
     let compositor = Compositor::start("1520x952");
     let windows = open(&compositor, &["test.a", "test.b"]);
     let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 0, edge_mm: 3.5 };

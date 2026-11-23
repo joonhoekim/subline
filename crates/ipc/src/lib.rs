@@ -898,7 +898,7 @@ pub enum Action {
     ToggleDock,
     Home,
     Overview,
-    /// To the whole grid from anywhere, and back to the ribbon.
+    /// To the whole grid from anywhere, and back to the cell view.
     OverviewWhole,
     ControlCenter,
     ToggleKeyboard,
@@ -1005,7 +1005,7 @@ pub struct ShellState {
     /// How much of the dock shows, in thousandths, out or not: below 1000 while cells move under it.
     #[serde(default)]
     pub dock_fade: u32,
-    /// How far the dock is up over the ribbon, in thousandths: following a pull from the bottom
+    /// How far the dock is up over the cell view, in thousandths: following a pull from the bottom
     /// edge, or springing out or away.
     #[serde(default)]
     pub dock_up: u32,
@@ -1589,7 +1589,7 @@ pub struct Notification {
 #[serde(rename_all = "kebab-case")]
 pub enum View {
     /// The windows at work in their cells.
-    Ribbon,
+    Cell,
     Home,
     Overview,
 }
@@ -1610,7 +1610,7 @@ pub struct Column {
     /// The window's tile within its cell: x, y, width, height in logical pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tile: Option<[i32; 4]>,
-    /// It covers its display while its cell shows in the ribbon.
+    /// It covers its display while its cell shows in the cell view.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fullscreen: bool,
     /// The tile is kept for a window its app has yet to open: `window` is the app, by the id

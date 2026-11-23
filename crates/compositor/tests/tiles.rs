@@ -147,7 +147,7 @@ fn a_tile_held_at_the_screens_edge_goes_into_the_next_cell() {
     compositor.replay_events(&[(events.last().unwrap().0 + 8_000, 0, "up", (0.5, 0.5))]);
     assert_eq!(cells(&compositor)[5], [("test.b".to_owned(), [0, 0, 1520, 920])], "it fills the empty cell");
     assert_eq!(apps(&compositor, 4), ["test.a"]);
-    assert_eq!((compositor.active_cell(), compositor.state().view), (5, View::Ribbon));
+    assert_eq!((compositor.active_cell(), compositor.state().view), (5, View::Cell));
 }
 
 #[test]
@@ -454,7 +454,7 @@ fn a_tile_waiting_for_its_window_is_pressed_held_and_dropped_as_one_with_a_windo
     wait_for("its tile", || (coming(&compositor) == [("test.a".into(), false), ("app-00".into(), true)]).then_some(()));
     compositor.wait_still();
 
-    // On the ribbon a press goes to the tile under it, with a window or not.
+    // On the cell view a press goes to the tile under it, with a window or not.
     compositor.tap(LEFT_HALF);
     wait_for("the window pressed", || (compositor.focused_app().as_deref() == Some("test.a")).then_some(()));
     compositor.tap(RIGHT_HALF);

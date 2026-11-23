@@ -72,11 +72,11 @@ impl Subline {
         match action {
             Action::ToggleDock => shell.dock = !shell.dock,
             Action::Home => {
-                shell.view = View::Ribbon;
+                shell.view = View::Cell;
                 shell.dock = false;
             }
             Action::Overview | Action::OverviewWhole => {
-                shell.view = if shell.view == View::Overview { View::Ribbon } else { View::Overview };
+                shell.view = if shell.view == View::Overview { View::Cell } else { View::Overview };
                 shell.dock = shell.view == View::Overview;
             }
             Action::ControlCenter => {
@@ -128,13 +128,13 @@ impl Subline {
     }
 
     pub fn shell_changed(&mut self) {
-        // A ribbon with no windows is home; so is a cell with none on it, once the cells have
+        // A cell view with no windows is home; so is a cell with none on it, once the cells have
         // come to rest so that what leaves slides away. The overview stays, empty or not.
         let empty = self.layout().active_is_empty();
-        let ribbon = self.desk().shell.view == View::Ribbon;
+        let cell_view = self.desk().shell.view == View::Cell;
         let (x, y) = &self.desk().motion;
         let still = !x.is_moving() && !y.is_moving();
-        if ribbon && (!self.has_windows() || (empty && still && self.drag.is_none() && !self.lifting())) {
+        if cell_view && (!self.has_windows() || (empty && still && self.drag.is_none() && !self.lifting())) {
             self.desk_mut().shell.view = View::Home;
             self.desk_mut().shell.dock = false;
         }
@@ -157,12 +157,12 @@ impl Subline {
         self.fullscreen_view_changed();
         self.request_redraw();
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        // An empty cell on the ribbon shows its home: between the two nothing moves.
+        // An empty cell on the cell view shows its home: between the two nothing moves.
         let (zoom, presence) = (self.desk().camera.view_zoom(now), self.desk().camera.presence(now));
         let alike = empty
             && match self.desk().shell.view {
                 View::Home => zoom > 0.99 && presence > 0.99,
-                View::Ribbon => presence < 0.01,
+                View::Cell => presence < 0.01,
                 View::Overview => false,
             };
         if alike {
@@ -212,7 +212,7 @@ impl Subline {
                 }
             }
             None if view == View::Overview => {
-                let back = shell.overview_from.take().unwrap_or(View::Ribbon);
+                let back = shell.overview_from.take().unwrap_or(View::Cell);
                 self.set_view(back);
                 if back == View::Home {
                     self.empty_raise_at_once();
@@ -222,11 +222,11 @@ impl Subline {
         }
     }
 
-    /// Home shown over an empty cell gives way to the ribbon once the cell at hand has windows:
+    /// Home shown over an empty cell gives way to the cell view once the cell at hand has windows:
     /// after going to another cell or grid, or windows coming to it.
     pub fn home_gives_way(&mut self) {
         if self.desk().shell.view == View::Home && !self.layout().active_is_empty() {
-            self.desk_mut().shell.view = View::Ribbon;
+            self.desk_mut().shell.view = View::Cell;
         }
         self.shell_changed();
     }
@@ -280,12 +280,12 @@ impl Subline {
         }
     }
 
-    /// The camera backs off with the finger from where it rested, never nearer: from the ribbon
+    /// The camera backs off with the finger from where it rested, never nearer: from the cell view
     /// to the overview, then on to the whole grid. None where it stays put.
     pub fn left_pull_zoom(&self, progress: f64) -> Option<f64> {
         let shell = &self.desk().shell;
         let rest = match shell.view {
-            View::Ribbon if self.has_windows() => 1.0,
+            View::Cell if self.has_windows() => 1.0,
             View::Overview if !shell.whole => self.overview_zoom(),
             _ => return None,
         };
@@ -336,7 +336,7 @@ impl Subline {
                 }
                 if let Some(tile) = self.strip_tile_at(x) {
                     self.layout_mut().focus_tile(&tile);
-                    self.set_view(View::Ribbon);
+                    self.set_view(View::Cell);
                     self.relayout();
                 }
             }

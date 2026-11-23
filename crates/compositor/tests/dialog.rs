@@ -27,7 +27,7 @@ fn a_dialog_sits_over_its_parent_not_beside_it() {
     wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
     let columns = || compositor.state().workspaces.iter().map(|ws| ws.columns.len()).sum::<usize>();
-    wait_for("the dialog off the ribbon", || (columns() == 1).then_some(()));
+    wait_for("the dialog off the cell view", || (columns() == 1).then_some(()));
     // The white 300x200 dialog's middle and left are over the parent's middle.
     wait_for("the dialog drawn over the middle", || [(400, 640), (260, 640)].iter().all(|&(x, y)| pixel(&compositor, x, y) == [255, 255, 255, 255]).then_some(()));
     assert_ne!(pixel(&compositor, 400, 300), [255, 255, 255, 255], "the parent around it");

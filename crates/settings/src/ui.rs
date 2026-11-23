@@ -44,7 +44,7 @@ impl Ui {
     }
 
     /// A dialog drawn inside the window: a separate one would be a window of its own on the
-    /// ribbon.
+    /// cell view.
     pub fn dialog(&self, heading: &str, body: &str) -> adw::AlertDialog {
         adw::AlertDialog::new(Some(heading), Some(body))
     }

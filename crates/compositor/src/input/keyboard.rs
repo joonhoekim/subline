@@ -208,7 +208,7 @@ impl Subline {
             self.lock_key(code.saturating_sub(8), mods, sym);
             return Press::Taken;
         }
-        if self.desk().shell.view == View::Ribbon
+        if self.desk().shell.view == View::Cell
             && let crate::keyboard_focus::KeyboardOwner::Window(Some(s)) | crate::keyboard_focus::KeyboardOwner::Layer(s) | crate::keyboard_focus::KeyboardOwner::Clicked(s) = &owner
             && self.shortcuts_inhibited(s)
         {

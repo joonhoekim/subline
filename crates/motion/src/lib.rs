@@ -1,5 +1,5 @@
 //! What moves on screen: values held by a finger or springing to rest, scrolls, reveals, and the
-//! camera over the ribbon.
+//! camera over the cell view.
 
 mod spring;
 
@@ -8,7 +8,7 @@ use std::time::Instant;
 pub use spring::Spring;
 use subline_gesture::{Config, projected, rubber_band};
 
-/// Visual offset of the ribbon from its settled layout along one axis, in logical pixels.
+/// Visual offset of the cell view from its settled layout along one axis, in logical pixels.
 #[derive(Debug, Clone, Copy, Default)]
 pub enum Motion {
     #[default]
@@ -536,8 +536,8 @@ impl Reveal {
     }
 }
 
-/// Camera over the ribbon: zoom 1.0 is the ribbon itself, smaller zooms out around the screen
-/// center; presence fades the ribbon out for home. Both spring between targets and can be held by
+/// Camera over the cell view: zoom 1.0 is the cell view itself, smaller zooms out around the screen
+/// center; presence fades the cell view out for home. Both spring between targets and can be held by
 /// a finger, so every transition continues from what is on screen.
 pub struct Camera {
     zoom: Slide,
@@ -566,7 +566,7 @@ impl Default for Landing {
 }
 
 impl Camera {
-    /// Still at `zoom`, the ribbon away.
+    /// Still at `zoom`, the cell view away.
     pub fn new(zoom: f64) -> Self {
         Self { zoom: Slide::at(zoom), presence: Slide::at(0.0), dip: Slide::at(1.0), quick: false }
     }

@@ -1,5 +1,5 @@
 //! Picture in picture: windows the rules or a hand float in a corner of their display, moved by
-//! the app's move requests and two fingers, staying as the ribbon changes.
+//! the app's move requests and two fingers, staying as the cell view changes.
 
 mod common;
 

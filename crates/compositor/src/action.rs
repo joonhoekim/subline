@@ -26,7 +26,7 @@ pub enum Bound {
     Grid(usize),
     /// The focused window to a grid, 1-based.
     SendToGrid(usize),
-    /// Esc in the overview: one level back towards the ribbon.
+    /// Esc in the overview: one level back towards the cell view.
     OverviewBack,
 }
 
@@ -259,7 +259,7 @@ impl Subline {
             }
             Bound::Grid(n) => self.show_grid(n - 1),
             Bound::SendToGrid(n) => self.send_to_grid(n - 1),
-            Bound::OverviewBack => self.set_view(if self.desk().shell.whole && !self.overview_fits() { View::Overview } else { View::Ribbon }),
+            Bound::OverviewBack => self.set_view(if self.desk().shell.whole && !self.overview_fits() { View::Overview } else { View::Cell }),
         }
     }
 

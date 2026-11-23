@@ -1,4 +1,4 @@
-//! Fullscreen: a window over its whole display in the ribbon, its tile kept underneath.
+//! Fullscreen: a window over its whole display in the cell view, its tile kept underneath.
 
 mod common;
 
@@ -96,7 +96,7 @@ fn closing_a_fullscreen_window_gives_its_tile_back() {
 }
 
 #[test]
-fn the_overview_shows_the_tile_and_the_ribbon_covers_again() {
+fn the_overview_shows_the_tile_and_the_cell_view_covers_again() {
     let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     let _a = compositor.open("test.a", RED.0);
     let b = compositor.open("test.b", GREEN.0);
@@ -108,7 +108,7 @@ fn the_overview_shows_the_tile_and_the_ribbon_covers_again() {
     assert!(fullscreen(&compositor, "test.b"), "still asked for");
     compositor.wait_still();
 
-    // Out to the whole grid, then back to the ribbon.
+    // Out to the whole grid, then back to the cell view.
     compositor.action(Action::Overview);
     compositor.action(Action::Overview);
     configured(&b, (1520, 952, true));
@@ -221,7 +221,7 @@ fn the_hidden_strip_takes_no_taps_but_the_pulls_stay() {
         compositor.replay_finger(&[(0, x / 1520.0, 8.0 / 952.0)]);
         compositor.wait_still();
         let state = compositor.state();
-        assert_eq!((state.view, state.notifications, state.control_center), (subline_ipc::View::Ribbon, false, false), "a tap at x {x} over the hidden strip");
+        assert_eq!((state.view, state.notifications, state.control_center), (subline_ipc::View::Cell, false, false), "a tap at x {x} over the hidden strip");
     }
 
     let pull = |x: f64| -> Vec<(u64, f64, f64)> { (0..8).map(|i| (i * 16_000, x, 0.002 + 0.06 * i as f64)).collect() };

@@ -351,7 +351,7 @@ impl Subline {
                 return;
             }
             Target::Settings => {
-                self.set_view(View::Ribbon);
+                self.set_view(View::Cell);
                 self.relayout();
                 self.open_settings(None);
                 return;
@@ -384,7 +384,7 @@ impl Subline {
             }
             Target::Empty => {}
         }
-        self.set_view(View::Ribbon);
+        self.set_view(View::Cell);
         self.relayout();
     }
 
@@ -583,7 +583,7 @@ impl Scene<'_> {
     /// Where the camera rests for the view: zoom and presence.
     pub fn camera_target(&self) -> (f64, f64) {
         match self.view {
-            View::Ribbon => (1.0, 1.0),
+            View::Cell => (1.0, 1.0),
             View::Overview if self.whole => (self.whole_zoom().unwrap_or(self.overview_zoom()), 1.0),
             View::Overview => (self.overview_rest(), 1.0),
             // A panel over the windows leaves them where they are.
@@ -777,7 +777,7 @@ impl Scene<'_> {
         if t > 0.0 { follow + self.whole_shift(t, now) } else { follow }
     }
 
-    /// The follow as far as it shows: all of it in the overview, none on the ribbon or at a glance.
+    /// The follow as far as it shows: all of it in the overview, none on the cell view or at a glance.
     fn follow_shown(&self, t: f64, now: Instant) -> Point<f64, Logical> {
         let zoom = self.camera.view_zoom(now);
         let away = ((1.0 - zoom) / (1.0 - self.overview_rest()).max(1e-6)).clamp(0.0, 1.0) * (1.0 - t);
@@ -845,7 +845,7 @@ impl Scene<'_> {
         (((w - area.size.w) / 2.0).max(0.0), ((h - area.size.h) / 2.0).max(0.0))
     }
 
-    /// Zooming out past the overview (from the ribbon on, when the overview fits the grid)
+    /// Zooming out past the overview (from the cell view on, when the overview fits the grid)
     /// brings the grid's middle to the area's, plus the pan; only the pan follows the current cell.
     fn whole_shift(&self, t: f64, now: Instant) -> Point<f64, Logical> {
         let area = self.whole_area();
@@ -858,7 +858,7 @@ impl Scene<'_> {
         (middle(area) + pan - drawn).upscale(t)
     }
 
-    /// Zoomed out, the cells stand the overview's gap apart instead of the ribbon's; in step with
+    /// Zoomed out, the cells stand the overview's gap apart instead of the cell view's; in step with
     /// the zoom so that entering the overview stays one motion. The zoom (horizontal, vertical) at
     /// which they are spaced.
     fn spread_zoom(&self, now: Instant) -> (f64, f64) {
@@ -1394,7 +1394,7 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// The fingers move the grid; past its edges it gives like the ribbon's ends.
+    /// The fingers move the grid; past its edges it gives like the cell view's ends.
     fn whole_pan_hold(&mut self, axis: Axis, value: f64) {
         let range = self.whole_pan_range(axis);
         let give = self.extent(axis) * crate::theme::GIVE;

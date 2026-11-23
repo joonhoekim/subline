@@ -1,5 +1,5 @@
 //! Launching. An app opened by its icon gets a tile at once, where its window will be: the
-//! view goes to the ribbon, and the tile shows the app's icon on a card until the window that
+//! view goes to the cell view, and the tile shows the app's icon on a card until the window that
 //! comes into it has drawn. A command with no icon to show (a shortcut's, the session's) is only
 //! waited for: home stays until its window has drawn.
 
@@ -39,7 +39,7 @@ const INITIAL_FONT: f32 = 28.0;
 pub struct Launch {
     started: Instant,
     window: Option<u64>,
-    /// When it ended: the window drew, or the wait ran out. Nothing pulls to the ribbon after.
+    /// When it ended: the window drew, or the wait ran out. Nothing pulls to the cell view after.
     end: Option<Instant>,
 }
 
@@ -194,7 +194,7 @@ impl Subline {
                         let grid = self.grid_at_hand();
                         self.tiles_change(grid, |s| s.layout_mut().add_coming(id));
                         if self.desk().shell.view == View::Home {
-                            self.set_view(View::Ribbon);
+                            self.set_view(View::Cell);
                         }
                         self.relayout();
                         return Some(id);
@@ -271,12 +271,12 @@ impl Subline {
         self.comings.iter().find(|c| !c.filled && c.card.app == app).map(|c| c.id)
     }
 
-    /// To the tile kept as `id`: its grid shown, the tile focused, on the ribbon.
+    /// To the tile kept as `id`: its grid shown, the tile focused, on the cell view.
     pub fn go_to_coming(&mut self, id: u64) {
         let Some(grid) = (0..self.grids.len()).find(|&g| self.grids.get(g).tiles().any(|t| *t == Tile::Coming(id))) else { return };
         self.show_grid(grid);
         self.layout_mut().focus_tile(&Tile::Coming(id));
-        self.set_view(View::Ribbon);
+        self.set_view(View::Cell);
         self.relayout();
     }
 
@@ -326,7 +326,7 @@ impl Subline {
             return;
         }
         launch.end = Some(Instant::now());
-        self.set_view(View::Ribbon);
+        self.set_view(View::Cell);
         self.relayout();
     }
 

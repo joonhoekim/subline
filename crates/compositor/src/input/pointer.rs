@@ -177,10 +177,10 @@ impl Subline {
         let on_shell = under.as_ref().is_some_and(|(_, id)| !self.surface_is_clients(*id));
         let greeter = self.modal() == Some(crate::surfaces::ModalKind::Greeter);
         let shell = pressed && ((on_shell && self.dnd.is_none()) || greeter);
-        // A dock up over the ribbon goes down at a press anywhere else, as at a finger's; the press
+        // A dock up over the cell view goes down at a press anywhere else, as at a finger's; the press
         // goes on to what is under it.
         if pressed && !self.shell_pointer && under.as_ref().is_some_and(|(_, id)| *id != crate::surfaces::SurfaceId::Dock) {
-            self.dock_away_over_ribbon(at);
+            self.dock_away_over_cell_view(at);
         }
         // The other buttons over the shell are its own or nothing's: never the window under it.
         if button != BTN_LEFT && !self.shell_pointer && on_shell && self.dnd.is_none() {

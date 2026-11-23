@@ -75,7 +75,7 @@ pub struct Subline {
     pub outputs: crate::outputs::Outputs,
     /// Windows with a parent (dialogs): over their parent's column, not columns of their own.
     pub dialogs: Vec<Window>,
-    /// Windows covering their whole display wherever their cell shows in the ribbon; their
+    /// Windows covering their whole display wherever their cell shows in the cell view; their
     /// tiles stay as they were underneath.
     pub fullscreen: Vec<Window>,
     /// Windows floating in a corner of their display, out of the grids.
@@ -451,7 +451,7 @@ impl Subline {
             .cloned()
     }
 
-    /// The client surface at `pos` as drawn in the ribbon: the overlay layer, picture in
+    /// The client surface at `pos` as drawn in the cell view: the overlay layer, picture in
     /// picture, the top layer, the windows (popups first), layer surfaces under them; while
     /// locked only lock surfaces.
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
@@ -466,14 +466,14 @@ impl Subline {
             .or_else(|| self.layer_surface_under(pos, crate::layers::UNDER_WINDOWS))
     }
 
-    /// Where the pointer is over a client: in the ribbon whatever is drawn there, in home and
+    /// Where the pointer is over a client: in the cell view whatever is drawn there, in home and
     /// the overview only layer surfaces above the shell and picture in picture; nothing over
     /// the greeter.
     pub fn pointer_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         match self.modal() {
             Some(crate::surfaces::ModalKind::Greeter) => None,
             Some(crate::surfaces::ModalKind::Lock) => self.lock_surface_under(pos),
-            None if self.desk_at(pos).shell.view == subline_ipc::View::Ribbon => self.surface_under(pos),
+            None if self.desk_at(pos).shell.view == subline_ipc::View::Cell => self.surface_under(pos),
             None => self.layer_surface_under(pos, &[Layer::Overlay]).or_else(|| self.pip_surface_under(pos)).or_else(|| self.layer_surface_under(pos, self.layers_over(pos))),
         }
     }
@@ -589,17 +589,17 @@ impl Subline {
     fn layout_here(&mut self, here: bool, rescale: bool, commit: bool) -> Laid {
         let Some(view) = self.viewport() else { return Laid::Done(Done::default()) };
         let insets = self.insets();
-        let ribbon = self.desk().shell.view == subline_ipc::View::Ribbon;
-        let covered = ribbon && self.layout().active_window().is_some_and(|a| self.fullscreen.contains(a));
+        let cell_view = self.desk().shell.view == subline_ipc::View::Cell;
+        let covered = cell_view && self.layout().active_window().is_some_and(|a| self.fullscreen.contains(a));
         if commit {
             self.recognizer_follow(here, view, covered);
         }
         let area = insets.area(view.size.w, view.size.h);
         let tiles: Vec<_> = self.layout_mut().arrange(view.size.w, view.size.h, area).into_iter().map(|(t, p)| (t.clone(), p)).collect();
         let mut placements: Vec<_> = tiles.iter().filter_map(|(t, p)| Some((t.window()?.clone(), *p))).collect();
-        self.desk_mut().fullscreen_laid = ribbon;
+        self.desk_mut().fullscreen_laid = cell_view;
         let keys = self.current_output().cloned().map_or(0, |o| self.osk_room_of(&o));
-        for (_, p) in placements.iter_mut().filter(|(w, _)| ribbon && self.fullscreen.contains(w)) {
+        for (_, p) in placements.iter_mut().filter(|(w, _)| cell_view && self.fullscreen.contains(w)) {
             // Its cell's whole view, over the strip and what layers keep clear, down to the
             // keyboard typed into it.
             (p.x, p.y, p.width, p.height) = (p.cell.x - area.x, p.cell.y - area.y, view.size.w, view.size.h - keys);
@@ -658,7 +658,7 @@ impl Subline {
         }
 
         if commit {
-            self.configure_tiles(&placements, here.then_some(active.as_ref()).flatten(), ribbon, rescale);
+            self.configure_tiles(&placements, here.then_some(active.as_ref()).flatten(), cell_view, rescale);
         }
         for (window, p) in &placements {
             self.space.map_element(window.clone(), view.loc + offset + Point::from((p.x, p.y)), false);
@@ -666,7 +666,7 @@ impl Subline {
         for window in self.layout().maximized_windows().cloned().collect::<Vec<_>>() {
             self.space.raise_element(&window, false);
         }
-        for (window, _) in placements.iter().filter(|(w, _)| ribbon && self.fullscreen.contains(w)) {
+        for (window, _) in placements.iter().filter(|(w, _)| cell_view && self.fullscreen.contains(w)) {
             self.space.raise_element(window, false);
         }
         if commit {
@@ -684,7 +684,7 @@ impl Subline {
         };
         self.highlight_update(visible);
 
-        let emptied = self.desk().shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
+        let emptied = self.desk().shell.view == subline_ipc::View::Cell && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
         let mapped = placements.into_iter().map(|(w, _)| w).chain(dialogs.into_iter().map(|(d, _)| d)).collect();
         Laid::Done(Done { mapped, active, went: moved || emptied })
     }
@@ -768,10 +768,10 @@ impl Subline {
 
     /// Each tile told its size and states (tiled on every side, or fullscreen; activated for
     /// `active`), and the scale to draw at when windows tell displays apart.
-    fn configure_tiles(&mut self, placements: &[(Window, crate::layout::Placement)], active: Option<&Window>, ribbon: bool, rescale: bool) {
+    fn configure_tiles(&mut self, placements: &[(Window, crate::layout::Placement)], active: Option<&Window>, cell_view: bool, rescale: bool) {
         for (window, p) in placements {
             let toplevel = window.toplevel().unwrap();
-            let full = ribbon && self.fullscreen.contains(window);
+            let full = cell_view && self.fullscreen.contains(window);
             let tile: Size<i32, Logical> = (p.width, p.height).into();
             // An app drawing no smaller than its minimum is asked for that and cut to its tile.
             let (min, _) = crate::pip::limits(window);

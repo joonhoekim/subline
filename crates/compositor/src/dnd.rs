@@ -282,7 +282,7 @@ impl Subline {
     fn dnd_dwell(&mut self, token: u64) {
         let _ = self.loop_handle.insert_source(Timer::from_duration(DWELL), move |_, _, state| {
             let Some(side) = state.dnd.as_ref().and_then(|d| d.dwell.due(token)) else { return TimeoutAction::Drop };
-            if state.modal().is_some() || state.desk().shell.view != View::Ribbon {
+            if state.modal().is_some() || state.desk().shell.view != View::Cell {
                 return TimeoutAction::ToDuration(DWELL);
             }
             tracing::debug!(?side, "drag held at the edge");

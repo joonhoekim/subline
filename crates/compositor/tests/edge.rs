@@ -17,7 +17,7 @@ fn reset(compositor: &Compositor) {
                 compositor.action(Action::Overview);
             }
         }
-        View::Ribbon => {}
+        View::Cell => {}
     }
     if compositor.state().dock {
         compositor.action(Action::ToggleDock);
@@ -31,7 +31,7 @@ fn with_window(compositor: &Compositor) -> common::client::TestWindow {
     use std::sync::atomic::Ordering;
     let w = common::client::TestWindow::open(&compositor.wayland, "test.plain", 0xff303030);
     common::wait_for("window drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-    common::wait_for("ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    common::wait_for("the cell", || (compositor.state().view == View::Cell).then_some(()));
     compositor.wait_still();
     w
 }
@@ -44,13 +44,13 @@ fn bottom_edge_dock_or_home() {
     let _w = with_window(&compositor);
     // Judged by distance: under 25 mm the dock, past it or a flick home.
     for (trace, view, dock) in [
-        ("edge-bottom-19mm.jsonl", View::Ribbon, true),
+        ("edge-bottom-19mm.jsonl", View::Cell, true),
         ("edge-bottom-45mm.jsonl", View::Home, false),
         ("edge-bottom-flick.jsonl", View::Home, false),
         ("edge-bottom-72mm-rest.jsonl", View::Home, false),
-        ("edge-bottom-back.jsonl", View::Ribbon, false),
-        ("edge-bottom-dock-1.jsonl", View::Ribbon, true),
-        ("edge-bottom-dock-2.jsonl", View::Ribbon, true),
+        ("edge-bottom-back.jsonl", View::Cell, false),
+        ("edge-bottom-dock-1.jsonl", View::Cell, true),
+        ("edge-bottom-dock-2.jsonl", View::Cell, true),
         ("edge-bottom-overview-1.jsonl", View::Home, false),
         ("edge-bottom-overview-2.jsonl", View::Home, false),
         ("edge-bottom-home-1.jsonl", View::Home, false),
@@ -71,13 +71,13 @@ fn bottom_edge_three_stages_with_the_overview_stage() {
     let _w = with_window(&compositor);
     // Judged by distance: under 25 mm the dock, 25-50 mm the overview, past 50 mm or a flick home.
     for (trace, view, dock) in [
-        ("edge-bottom-19mm.jsonl", View::Ribbon, true),
+        ("edge-bottom-19mm.jsonl", View::Cell, true),
         ("edge-bottom-45mm.jsonl", View::Overview, true),
         ("edge-bottom-flick.jsonl", View::Home, false),
         ("edge-bottom-72mm-rest.jsonl", View::Home, false),
-        ("edge-bottom-back.jsonl", View::Ribbon, false),
-        ("edge-bottom-dock-1.jsonl", View::Ribbon, true),
-        ("edge-bottom-dock-2.jsonl", View::Ribbon, true),
+        ("edge-bottom-back.jsonl", View::Cell, false),
+        ("edge-bottom-dock-1.jsonl", View::Cell, true),
+        ("edge-bottom-dock-2.jsonl", View::Cell, true),
         ("edge-bottom-overview-1.jsonl", View::Overview, true),
         ("edge-bottom-overview-2.jsonl", View::Overview, true),
         ("edge-bottom-home-1.jsonl", View::Home, false),
@@ -113,7 +113,7 @@ fn the_bottom_edge_is_swiped_beside_a_finger_held_on_a_window() {
 
     compositor.replay_events(&swipe_beside_a_held_finger(0.08));
     let state = compositor.state();
-    assert_eq!((state.view, state.dock), (View::Ribbon, true), "15 mm up: the dock");
+    assert_eq!((state.view, state.dock), (View::Cell, true), "15 mm up: the dock");
     common::wait_for("the held finger's lift in the app", || (seen(&w.touch.ups) == 1).then_some(()));
     assert_eq!((seen(&w.touch.downs), seen(&w.touch.cancels)), (1, 0), "the app saw one finger, and kept it");
     assert!(seen(&w.touch.motions) >= 1, "the held finger still moves in the app");
@@ -139,7 +139,7 @@ fn a_tap_on_the_bottom_edge_is_the_apps() {
     common::wait_for("the tap in the app", || (w.touch.ups.load(Ordering::Relaxed) == 1).then_some(()));
     assert_eq!(w.touch.cancels.load(Ordering::Relaxed), 0);
     let state = compositor.state();
-    assert_eq!((state.view, state.dock), (View::Ribbon, false), "no dock");
+    assert_eq!((state.view, state.dock), (View::Cell, false), "no dock");
 }
 
 #[test]
@@ -250,7 +250,7 @@ fn with_no_windows_the_overview_still_opens() {
     compositor.action(Action::Overview);
     assert!(compositor.state().whole, "and the whole grid after it");
     compositor.action(Action::Overview);
-    assert_eq!(compositor.state().view, View::Home, "the third Mod+O leaves, to home as the ribbon has nothing");
+    assert_eq!(compositor.state().view, View::Home, "the third Mod+O leaves, to home as the cell view has nothing");
     compositor.action(Action::Overview);
     compositor.wait_still();
     assert_eq!(compositor.state().view, View::Overview, "the shortcut opens it from home");
@@ -258,7 +258,7 @@ fn with_no_windows_the_overview_still_opens() {
     assert_eq!(compositor.state().view, View::Home, "a tap on the empty cell goes to it");
 
     let w = with_window(&compositor);
-    assert_eq!(compositor.state().view, View::Ribbon, "the first window takes the screen once drawn");
+    assert_eq!(compositor.state().view, View::Cell, "the first window takes the screen once drawn");
     drop(w);
     common::wait_for("home again", || (compositor.state().view == View::Home).then_some(()));
 }
@@ -292,7 +292,7 @@ fn the_strips_circle_is_filled_while_home_is_shown() {
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xff802020);
     wait_for("a drawn", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
-    assert_eq!(compositor.state().view, View::Ribbon);
+    assert_eq!(compositor.state().view, View::Cell);
     let shot = compositor.screenshot();
     assert_eq!((shot.pixel(middle), shot.pixel(ring)), ([0, 0, 0], light), "an outline over a window");
 
@@ -309,17 +309,17 @@ fn a_click_on_each_of_the_strips_left_does_its_own() {
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xff802020);
     wait_for("a drawn", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
-    assert_eq!(where_now(&compositor), (View::Ribbon, false));
+    assert_eq!(where_now(&compositor), (View::Cell, false));
     // One grid: the circle at x 16..36, the 3×3 cells at 46..68.
     click_at(&compositor, 26.0, 16.0);
     assert_eq!(where_now(&compositor), (View::Home, false), "the circle goes home");
     click_at(&compositor, 2.0, 30.0);
-    assert_eq!(where_now(&compositor), (View::Ribbon, false), "and again back; the corner is the circle's");
+    assert_eq!(where_now(&compositor), (View::Cell, false), "and again back; the corner is the circle's");
 
     click_at(&compositor, 57.0, 16.0);
     assert_eq!(where_now(&compositor), (View::Overview, false), "the cells open the overview");
     click_at(&compositor, 57.0, 16.0);
-    assert_eq!(where_now(&compositor), (View::Ribbon, false), "and again leave it");
+    assert_eq!(where_now(&compositor), (View::Cell, false), "and again leave it");
     click_at(&compositor, 42.0, 16.0);
     assert_eq!(where_now(&compositor), (View::Overview, false), "past halfway to the cells is theirs");
     click_at(&compositor, 26.0, 16.0);
@@ -328,14 +328,14 @@ fn a_click_on_each_of_the_strips_left_does_its_own() {
     compositor.wait_still();
 
     click_at(&compositor, 90.0, 16.0);
-    assert_eq!(where_now(&compositor), (View::Ribbon, false), "beside the cells nothing");
+    assert_eq!(where_now(&compositor), (View::Cell, false), "beside the cells nothing");
 
     let tap = |x: f64| {
         compositor.replay_finger(&[(0, x / 1520.0, 16.0 / 952.0)]);
         compositor.wait_still();
     };
     tap(90.0);
-    assert_eq!(where_now(&compositor), (View::Ribbon, false), "a finger beside the cells does nothing either");
+    assert_eq!(where_now(&compositor), (View::Cell, false), "a finger beside the cells does nothing either");
     tap(57.0);
     assert_eq!(where_now(&compositor), (View::Overview, false), "a finger on the cells is the click's");
     tap(26.0);
@@ -536,7 +536,7 @@ fn the_strip_shows_every_grid_of_its_display() {
     let middle = |g: &subline_ipc::StripGrid| (g.x + g.width - 8) as f64;
     click_at(&compositor, middle(&shown[0]), 16.0);
     assert_eq!(compositor.state().grid_index, 0, "a click on another grid's cells goes there");
-    assert_eq!(where_now(&compositor).0, View::Ribbon);
+    assert_eq!(where_now(&compositor).0, View::Cell);
     click_at(&compositor, (shown[1].x + 10) as f64, 16.0);
     assert_eq!(compositor.state().grid_index, 1, "and on its number");
     assert_eq!(strip_grids(&compositor).0, vec![(1, true, false), (2, true, true), (3, true, false)]);

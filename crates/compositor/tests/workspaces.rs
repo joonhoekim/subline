@@ -28,9 +28,9 @@ fn home_has_the_dock_until_the_keyboard_comes_up() {
     assert!(colorful(compositor.screenshot().pixel(DOCK_TILE)), "the dock is on home");
 
     let _a = open(&compositor, "test.a");
-    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
     compositor.wait_still();
-    assert_eq!(compositor.screenshot().pixel(DOCK_TILE), [0x80; 3], "not over the ribbon");
+    assert_eq!(compositor.screenshot().pixel(DOCK_TILE), [0x80; 3], "not over the cell view");
 
     go(&compositor, 1);
     compositor.wait_still();

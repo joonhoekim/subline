@@ -109,10 +109,10 @@ fn no_map_when_off_nor_in_the_overview() {
     compositor.action(Action::Overview);
     compositor.action(Action::Overview);
     compositor.wait_still();
-    assert_eq!(compositor.state().view, View::Ribbon);
+    assert_eq!(compositor.state().view, View::Cell);
     assert_eq!(display(&compositor).move_maps, 0, "nor coming back from it");
     compositor.send(Request::Workspace(6));
-    wait_for("on in the ribbon", || (display(&compositor).move_maps == 1).then_some(()));
+    wait_for("on in the cell view", || (display(&compositor).move_maps == 1).then_some(()));
 }
 
 #[test]

@@ -1,5 +1,5 @@
 //! Picture in picture: windows out of the grids, each floating in a corner of its display over
-//! the windows and under the shell, staying there whatever the ribbon does. Rules (the
+//! the windows and under the shell, staying there whatever the cell view does. Rules (the
 //! browsers' own and `[pip] rules`) or a hand make a window one. The app's move and resize
 //! requests, two fingers and a flick past an edge move it; it follows and then springs.
 
@@ -128,8 +128,8 @@ impl Subline {
         Some(rect)
     }
 
-    /// How much display `output` shows of its picture in picture: all over the ribbon and home
-    /// (an empty cell's too), less as its camera draws back from the ribbon to the overview.
+    /// How much display `output` shows of its picture in picture: all over the cell view and home
+    /// (an empty cell's too), less as its camera draws back from the cell view to the overview.
     pub fn pip_alpha(&self, output: &Output) -> f32 {
         let Some(desk) = self.displays.get(output).map(|d| &d.desk) else { return 0.0 };
         let now = self.frame;
@@ -363,7 +363,7 @@ impl Subline {
         recent.iter().find(same_client).or_else(|| recent.iter().find(|w| !app_id.is_empty() && names(w).0 == app_id)).cloned()
     }
 
-    /// Keys to `window` (a picture in picture), or back to the ribbon; whether that changed.
+    /// Keys to `window` (a picture in picture), or back to the cell view; whether that changed.
     pub fn pip_take_keys(&mut self, window: Option<Window>) -> bool {
         if self.pip.keys == window {
             return false;

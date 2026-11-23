@@ -39,7 +39,7 @@
 - IPC의 물음(state, outputs, perf status 등)은 다시 그리기를 부르지 않는다(`frames::questions_draw_nothing`). 전에는 시험이 상태를 물을 때마다 모든 디스플레이가 그려져, "다른 디스플레이는 가만히 있다"를 볼 수 없었다.
 - 소켓: IPC 소켓은 듣기 시작한 뒤에 제 이름이 보인다.
 - 키: 셸이 받는 키(홈 검색, 셸의 입력 칸)는 셸이 벽시계로 되풀이한다(`keyboard.repeat_delay_ms`, 기본 500 ms). 누름과 뗌을 따로 보내면(`Request::Key` 둘) 그 사이에 시험이 늦어질 때 되풀이가 먼저 든다: `>`가 `>>`가 되면 홈 검색에는 팔레트 대신 `>`를 실행할 줄 하나만 남는다(`home::a_command_palette_after_the_prompt`가 부하에서 실패했다). 누르고 떼는 키는 `Request::KeyTap`으로 보낸다: 한 번에 누르고 떼어 사이에 아무것도 오지 않는다. 누른 채로 두는 키(Shift, 단축키의 Mod)만 `Request::Key`로 보낸다.
-- 움직이는 그림: "아직 움직이기 전"의 스크린샷은 바쁜 기계에서 이미 움직인 뒤다(디버그 빌드의 스크린샷 한 장이 0.5초쯤 걸린다). 첫 프레임 하나를 보지 말고 움직임이 그리는 길을 본다: 움직이는 동안(`animating`) 찍은 모든 그림에서 그것이 처음 자리와 쉰 자리 사이에 있는지(`overview::a_scroll_on_the_current_ribbon_leaves_the_one_below_in_place`: 아래 줄은 보기를 따라갈 뿐 지금 줄의 미끄러짐을 타고 갔다 돌아오지 않는다). 늦게 찍힌 그림은 시험을 약하게 할 뿐 실패시키지 않는다. 잘못된 길을 잡을 틈을 넓히려면 `gesture.spring_omega = 8`(가장 느린 스프링)로 둔다.
+- 움직이는 그림: "아직 움직이기 전"의 스크린샷은 바쁜 기계에서 이미 움직인 뒤다(디버그 빌드의 스크린샷 한 장이 0.5초쯤 걸린다). 첫 프레임 하나를 보지 말고 움직임이 그리는 길을 본다: 움직이는 동안(`animating`) 찍은 모든 그림에서 그것이 처음 자리와 쉰 자리 사이에 있는지(`overview::a_scroll_on_the_current_cell_view_leaves_the_one_below_in_place`: 아래 줄은 보기를 따라갈 뿐 지금 줄의 미끄러짐을 타고 갔다 돌아오지 않는다). 늦게 찍힌 그림은 시험을 약하게 할 뿐 실패시키지 않는다. 잘못된 길을 잡을 틈을 넓히려면 `gesture.spring_omega = 8`(가장 느린 스프링)로 둔다.
 - 가짜 서비스와 프로그램: 셸은 탭에 바로 답하고(타일이 "켜는 중…") 서비스에는 그 뒤에 제 스레드에서 말한다. 시험이 가짜 서비스의 상태를 옮기기 전에 그 부름이 왔는지(`system.calls()`) 기다린다: 늦게 온 부름이 옮긴 상태를 덮어쓴다(`WirelessEnabled`가 장치를 내린다). 시험이 띄우는 가짜 프로그램은 시험이 기다리는 흔적(인자 파일)을 남기기 전에 받을 신호를 잡아 둔다(`trap ... INT`가 먼저).
 
 남은 `sleep`은 "그동안 아무 일도 없다"를 보는 것뿐이다(예: 잠금 너머로 클릭이 가지 않는다). 느린 기계에서는 통과만 하고 실패하지 않는다.
@@ -94,7 +94,7 @@ tools/device-check.sh --intrusive --skip vt,lock
 | inject | uinput 터치스크린과 키보드를 만든다 | libinput이 둘을 보고(`inputs`), 터치스크린이 내장 디스플레이에 닿는다 |
 | home | 아래 엣지에서 70 mm 끌기 | 홈, `edge-ended bottom home` |
 | search | 키보드로 c a l c(영문으로, control center와 패널이 닫힌 채) | 홈 아이콘이 줄고, 아래 빈 곳 탭에 다시 다 보인다 |
-| launch | `home-apps`가 준 자리의 GNOME 계산기(없으면 시계, 문자표, 글꼴)를 탭 | 새 창이 열리고 리본으로 간다 |
+| launch | `home-apps`가 준 자리의 GNOME 계산기(없으면 시계, 문자표, 글꼴)를 탭 | 새 창이 열리고 칸 화면으로 간다 |
 | mpv | `mpv --fs av://lavfi:testsrc`(소리 없음), F11 세 번 | 전체 화면 → 타일 → 전체 화면 → 타일 |
 | media | | 미디어 탭이 mpv(mpv-mpris)를 따른다 |
 | swipe | 세 손가락 왼쪽, 오른쪽 | 포커스가 옮겨 갔다 돌아온다(끝 칸이면 반대쪽) |
@@ -587,7 +587,7 @@ stress-ng CPU 12 + 디스크 쓰기 2를 120초 건 첫 측정(Surface Pro 9): �
 
 | 영역 | 단위 | headless | DRM(vkms) | 실기기 조용한 | 실기기 운전 | 남은 것 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 배치 모델(리본, 격자, BSP, 규칙) | 무작위 연산 | 무작위 시험, `verify_invariants` | live(창 열고 닫기) | 창 수(toplevels) | 창 열고 닫기 | |
+| 배치 모델(칸 화면, 격자, BSP, 규칙) | 무작위 연산 | 무작위 시험, `verify_invariants` | live(창 열고 닫기) | 창 수(toplevels) | 창 열고 닫기 | |
 | 제스처 인식(엣지, 세 ·네 손가락, 모으기, 탭) | 기록 재생 | `replay` | uinput 엣지, live의 합성 제스처 | | uinput 합성·기록 trace, `edge-ended` | 주인 손의 느낌(아래) |
 | 터치 → 디스플레이 매핑, 터치 회전 | 회전 좌표 | | 검사 시트의 uinput: 내장, USB(`[touch] output`) | `inputs` | uinput + `sensor` | 두 터치스크린 동시 |
 | 키 경로, 단축키, 한글 조합 | 두벌식 벡터 | IPC `key`, 입력기 시험 | uinput 키보드(홈 검색), live | | uinput 키보드(F11, 홈 검색) | |

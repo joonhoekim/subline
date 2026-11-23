@@ -147,7 +147,7 @@ fn home_lets_the_keyboard_go_to_another_display() {
     assert_eq!(pressed(&b), 0);
     compositor.send(Request::Grid(2));
     compositor.wait_still();
-    assert_eq!((compositor.state().view, compositor.focused_app().as_deref()), (View::Ribbon, Some("test.b")), "home went once left");
+    assert_eq!((compositor.state().view, compositor.focused_app().as_deref()), (View::Cell, Some("test.b")), "home went once left");
 }
 
 /// Mod+Ctrl+direction takes the keyboard to the display that way, to the window focused there
@@ -299,7 +299,7 @@ fn one_display_makes_grids_as_they_are_called() {
     compositor.send(Request::Grid(1));
     compositor.wait_still();
     let state = compositor.state();
-    assert_eq!((state.grid_index, state.active_workspace, state.view), (0, 4, View::Ribbon), "grid 1 as it was left");
+    assert_eq!((state.grid_index, state.active_workspace, state.view), (0, 4, View::Cell), "grid 1 as it was left");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
     wait_for("a drawn", || (compositor.screenshot().pixel((760, 500)) == [128, 128, 128]).then_some(()));
     assert_eq!(b.drawn_width.load(Ordering::Relaxed), 1520, "b keeps its size where it is not shown");
@@ -460,7 +460,7 @@ fn views(compositor: &Compositor) -> Vec<&'static str> {
     let name = |d: &subline_ipc::DisplayGrid| match (d.view.unwrap(), d.whole) {
         (View::Overview, true) => "whole",
         (View::Overview, false) => "overview",
-        (View::Ribbon, _) => "ribbon",
+        (View::Cell, _) => "cell",
         (View::Home, _) => "home",
     };
     compositor.state().displays.iter().map(name).collect()
@@ -471,9 +471,9 @@ fn the_overview_and_its_stage_follow_on_every_display_unless_told_not_to() {
     let compositor = Compositor::start("1520x952,1280x720");
     let _a = open(&compositor, "test.a");
     compositor.wait_still();
-    assert_eq!(views(&compositor), ["ribbon", "home"]);
+    assert_eq!(views(&compositor), ["cell", "home"]);
 
-    for (step, want) in [("overview", ["overview"; 2]), ("whole", ["whole"; 2]), ("closed", ["ribbon", "home"])] {
+    for (step, want) in [("overview", ["overview"; 2]), ("whole", ["whole"; 2]), ("closed", ["cell", "home"])] {
         compositor.action(Action::Overview);
         compositor.wait_still();
         assert_eq!(views(&compositor), want, "Mod+O to {step} on the panel steps the monitor too");
@@ -484,12 +484,12 @@ fn the_overview_and_its_stage_follow_on_every_display_unless_told_not_to() {
     compositor.action(Action::FocusDisplayRight);
     compositor.action(Action::Overview);
     compositor.wait_still();
-    assert_eq!(views(&compositor), ["ribbon", "home"], "closed from the monitor, each goes back to what it showed");
+    assert_eq!(views(&compositor), ["cell", "home"], "closed from the monitor, each goes back to what it showed");
 
     compositor.configure("[overview]\nall_displays = false\n");
     compositor.action(Action::Overview);
     compositor.wait_still();
-    assert_eq!(views(&compositor), ["ribbon", "overview"], "only where it was opened");
+    assert_eq!(views(&compositor), ["cell", "overview"], "only where it was opened");
 }
 
 #[test]

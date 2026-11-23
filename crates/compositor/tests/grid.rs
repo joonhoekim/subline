@@ -55,7 +55,7 @@ fn the_default_workspace_action_goes_to_the_middle_cell() {
     compositor.wait_still();
     assert_eq!(at(&compositor), (8, View::Home), "once the cells rest");
     compositor.action(Action::FocusDefaultWorkspace);
-    assert_eq!(at(&compositor), (4, View::Ribbon), "the middle of three by three");
+    assert_eq!(at(&compositor), (4, View::Cell), "the middle of three by three");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
 }
 
@@ -79,7 +79,7 @@ fn a_login_starts_on_the_middle_cell_and_windows_split_it() {
     assert_eq!(at(&compositor), (4, View::Home), "the middle of nine, empty: home");
 
     let _a = compositor.open("test.a", RED.0);
-    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
     assert_eq!(cells(&compositor)[4], [("test.a".to_owned(), [0, 0, 1520, 920])], "the first fills the cell under the strip");
 
     let b = compositor.open("test.b", BLUE.0);
@@ -120,7 +120,7 @@ fn moving_a_window_trades_tiles_then_crosses_into_the_next_cell() {
     assert_eq!(apps(&compositor, 4), ["test.a", "test.b"]);
 
     compositor.action(Action::MoveColumnRight);
-    assert_eq!(at(&compositor), (5, View::Ribbon), "the focus goes along");
+    assert_eq!(at(&compositor), (5, View::Cell), "the focus goes along");
     assert_eq!(cells(&compositor)[5], [("test.b".to_owned(), [0, 0, 1520, 920])], "filling the empty cell");
     assert_eq!(cells(&compositor)[4], [("test.a".to_owned(), [0, 0, 1520, 920])]);
     compositor.action(Action::MoveColumnRight);
@@ -130,7 +130,7 @@ fn moving_a_window_trades_tiles_then_crosses_into_the_next_cell() {
     compositor.action(Action::MoveColumnRight);
     assert_eq!(apps(&compositor, 5), ["test.b", "test.a"], "it shares the tile focused there");
     assert_eq!(cells(&compositor)[5][1].1, [760, 0, 760, 920]);
-    assert_eq!(at(&compositor), (5, View::Ribbon));
+    assert_eq!(at(&compositor), (5, View::Cell));
     compositor.send(Request::Workspace(5));
     compositor.wait_still();
     assert_eq!(at(&compositor), (4, View::Home), "the emptied cell shows home");
@@ -147,7 +147,7 @@ fn a_shadow_in_the_next_cell_stays_out_of_the_view() {
     wait_for("b fills its cell", || (b.drawn_width.load(Ordering::Relaxed) == 1520).then_some(()));
     compositor.action(Action::FocusColumnLeft);
     compositor.wait_still();
-    assert_eq!(at(&compositor), (4, View::Ribbon));
+    assert_eq!(at(&compositor), (4, View::Cell));
 
     // b's buffer reaches 12 px past its tile, into this cell's right edge.
     let shot = compositor.screenshot();
@@ -166,7 +166,7 @@ fn three_finger_swipes_go_cell_by_cell_and_stop_at_the_edges() {
     let steps = [
         ("three-finger-right.jsonl", (3, View::Home), "content follows the fingers: the cell to the left, empty"),
         ("three-finger-right.jsonl", (3, View::Home), "the grid's left edge"),
-        ("three-finger-left.jsonl", (4, View::Ribbon), "back, whichever tile"),
+        ("three-finger-left.jsonl", (4, View::Cell), "back, whichever tile"),
         ("three-finger-left.jsonl", (5, View::Home), ""),
         ("three-finger-left.jsonl", (5, View::Home), "the right edge"),
         ("three-finger-up.jsonl", (8, View::Home), "the row below"),
@@ -262,7 +262,7 @@ fn the_dock_on_an_empty_cells_home_goes_to_a_running_apps_cell() {
     assert_eq!(at(&compositor), (0, View::Home));
     let tile = (((1520 - 76) / 2 + 12 + 26) as f64 / 1520.0, (952.0 - 54.0) / 952.0);
     compositor.tap(tile);
-    assert_eq!(at(&compositor), (4, View::Ribbon));
+    assert_eq!(at(&compositor), (4, View::Cell));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
 }
 
@@ -303,7 +303,7 @@ fn restore(start: &str) -> (Compositor, Vec<TestWindow>, std::path::PathBuf) {
 fn a_restored_grid_comes_back_in_shape_on_the_default_cell() {
     let (compositor, _windows, dir) = restore("default");
     wait_for("the middle cell's b", || (compositor.focused_app()? == "test.b").then_some(()));
-    assert_eq!(at(&compositor), (4, View::Ribbon), "the default cell, with its focused tile");
+    assert_eq!(at(&compositor), (4, View::Cell), "the default cell, with its focused tile");
     let saved = || fs::read_to_string(dir.join("subline/session.json")).ok();
     wait_for("saved", || saved().filter(|t| t.contains("\"active\": 4") && t.contains("\"split\"")).map(drop));
     let text = saved().unwrap();
@@ -317,7 +317,7 @@ fn a_restored_grid_comes_back_in_shape_on_the_default_cell() {
 fn a_restored_grid_starts_where_it_was_left() {
     let (compositor, _windows, dir) = restore("last");
     wait_for("d's cell", || (compositor.focused_app()? == "test.d").then_some(()));
-    assert_eq!(at(&compositor), (5, View::Ribbon));
+    assert_eq!(at(&compositor), (5, View::Cell));
     drop(compositor);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -341,18 +341,18 @@ fn level(compositor: &Compositor) -> (View, bool) {
 }
 
 #[test]
-fn the_glance_action_goes_straight_to_the_whole_grid_and_back_to_the_ribbon() {
+fn the_glance_action_goes_straight_to_the_whole_grid_and_back_to_the_cell_view() {
     let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     let _windows = three_cells(&compositor);
-    assert_eq!(level(&compositor), (View::Ribbon, false));
+    assert_eq!(level(&compositor), (View::Cell, false));
     compositor.action(Action::OverviewWhole);
     compositor.wait_still();
-    assert_eq!(level(&compositor), (View::Overview, true), "from the ribbon, in one go");
+    assert_eq!(level(&compositor), (View::Overview, true), "from the cell view, in one go");
     let red = bounds(&compositor.screenshot(), RED.1).unwrap();
     assert!(red.2 - red.0 < 400, "at the whole grid's zoom: {red:?}");
     compositor.action(Action::OverviewWhole);
     compositor.wait_still();
-    assert_eq!(level(&compositor), (View::Ribbon, false), "again: back to the ribbon");
+    assert_eq!(level(&compositor), (View::Cell, false), "again: back to the cell view");
 
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -371,7 +371,7 @@ fn the_glance_action_is_the_overview_where_no_stage_lies_beyond_it() {
     assert_eq!(level(&compositor), (View::Overview, true), "fitted, the overview is the whole grid");
     compositor.action(Action::OverviewWhole);
     compositor.wait_still();
-    assert_eq!(level(&compositor), (View::Ribbon, false));
+    assert_eq!(level(&compositor), (View::Cell, false));
 }
 
 #[test]
@@ -405,7 +405,7 @@ fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
 
     // A tap on green's tile goes straight to it.
     compositor.tap((((c.0 + c.2) / 2) as f64 / 1520.0, ((c.1 + c.3) / 2) as f64 / 952.0));
-    assert_eq!((compositor.active_cell(), level(&compositor)), (2, (View::Ribbon, false)));
+    assert_eq!((compositor.active_cell(), level(&compositor)), (2, (View::Cell, false)));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
     compositor.wait_still();
 
@@ -421,7 +421,7 @@ fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
     compositor.action(Action::Overview);
     compositor.action(Action::Overview);
     compositor.action(Action::Overview);
-    assert_eq!(level(&compositor), (View::Ribbon, false), "a third time leaves");
+    assert_eq!(level(&compositor), (View::Cell, false), "a third time leaves");
 }
 
 #[test]
@@ -491,7 +491,7 @@ fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
     assert!((a.0 - b.2).abs_diff(39) <= 3 && (b.1 - a.3).abs_diff(39) <= 3, "the gap each way: {a:?} {b:?}");
     compositor.action(Action::Overview);
     compositor.wait_still();
-    assert_eq!(level(&compositor), (View::Ribbon, false), "Mod+O again leaves");
+    assert_eq!(level(&compositor), (View::Cell, false), "Mod+O again leaves");
 
     swipe(&compositor, four_pinch(0, (0.5, 0.5), 1.0, 0.4, 160, 0));
     assert_eq!(level(&compositor), (View::Overview, true), "gathering opens it");
@@ -500,7 +500,7 @@ fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
     assert_eq!(level(&compositor), (View::Overview, true), "and again goes no further");
     compositor.wait_still();
     swipe(&compositor, four_pinch(2_000_000, (0.5, 0.5), 0.5, 1.0, 160, 0));
-    assert_eq!(level(&compositor), (View::Ribbon, false), "spreading leaves it at once");
+    assert_eq!(level(&compositor), (View::Cell, false), "spreading leaves it at once");
     compositor.wait_still();
 
     // A grid that fits at the overview's zoom stays at it, the whole grid in sight.
@@ -539,7 +539,7 @@ fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a
     assert_eq!(level(&compositor), (View::Overview, false), "spreading: back to the overview");
     compositor.wait_still();
     swipe(&compositor, four_pinch(5_000_000, (0.5, 0.5), 0.5, 1.0, 160, 0));
-    assert_eq!(level(&compositor), (View::Ribbon, false), "and to the cell");
+    assert_eq!(level(&compositor), (View::Cell, false), "and to the cell");
     compositor.wait_still();
 
     swipe(&compositor, four_fingers(6_000_000, (0.5, 0.7), (0.5, 0.4), 160, 0));
@@ -551,7 +551,7 @@ fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a
     assert_eq!(level(&compositor), (View::Overview, false), "down a level");
     compositor.wait_still();
     swipe(&compositor, four_fingers(9_000_000, (0.5, 0.3), (0.5, 0.6), 160, 0));
-    assert_eq!((compositor.active_cell(), level(&compositor)), (start, (View::Ribbon, false)));
+    assert_eq!((compositor.active_cell(), level(&compositor)), (start, (View::Cell, false)));
 
     compositor.action(Action::Overview);
     compositor.action(Action::Overview);
@@ -587,7 +587,7 @@ fn the_strips_left_pulled_further_zooms_out_further() {
         width
     };
     let back = || {
-        while level(&compositor) != (View::Ribbon, false) {
+        while level(&compositor) != (View::Cell, false) {
             compositor.action(Action::Overview);
         }
         compositor.wait_still();
@@ -617,7 +617,7 @@ fn the_strips_left_pulled_further_zooms_out_further() {
     let width = pull(&[65.0, 4.0]).unwrap();
     assert!(width > 1300, "back up, the camera comes back with the finger: {width}");
     assert_eq!(ticks_to_release(&mut events), (4, EdgeOutcome::Cancel));
-    assert_eq!(level(&compositor), (View::Ribbon, false), "and letting go there cancels");
+    assert_eq!(level(&compositor), (View::Cell, false), "and letting go there cancels");
     compositor.wait_still();
     assert!(red_width().unwrap() > 1500);
 
@@ -765,7 +765,7 @@ fn a_grid_has_its_own_size_and_the_keys_keep_to_it() {
     compositor.send(Request::Grid(1));
     compositor.wait_still();
     let state = compositor.state();
-    assert_eq!((state.workspaces.len(), state.active_workspace, state.view), (9, 4, View::Ribbon), "grid 1 as it was");
+    assert_eq!((state.workspaces.len(), state.active_workspace, state.view), (9, 4, View::Cell), "grid 1 as it was");
 }
 
 #[test]
@@ -1065,7 +1065,7 @@ fn a_hand_pan_in_the_revealing_overview_lands_on_a_cell() {
     assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a), "red where it was, the middle");
     compositor.action(Action::Overview);
     compositor.wait_still();
-    assert_eq!(level(&compositor), (View::Ribbon, false));
+    assert_eq!(level(&compositor), (View::Cell, false));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
 }
 

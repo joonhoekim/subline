@@ -63,7 +63,7 @@ impl Subline {
         layout(&self.osk.arrangement, form, self.osk.board.shown_layer(), (rect.size.w as f64, rect.size.h as f64))
     }
 
-    /// How far the ribbon rises so a cursor of `cursor_bottom` (logical y) clears the keyboard.
+    /// How far the cell view rises so a cursor of `cursor_bottom` (logical y) clears the keyboard.
     pub fn osk_shift(&self, cursor_bottom: i32) -> f64 {
         let Some((_, full)) = self.osk_form() else { return 0.0 };
         let reveal = self.osk.reveal(self.frame);
@@ -72,17 +72,17 @@ impl Subline {
     }
 
     /// Whether the keyboard is to be up. An app's text input is behind the overview and home: the
-    /// keyboard waits for the ribbon. A shell field there types with it; the lock's panel calls
+    /// keyboard waits for the cell view. A shell field there types with it; the lock's panel calls
     /// it up when it follows.
     pub(super) fn osk_wanted(&self) -> bool {
         if self.input_pad_display().is_some() {
             return self.input_pad.keys;
         }
         let display = self.osk_display();
-        let on_ribbon = display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Ribbon);
+        let on_cell_view = display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Cell);
         // The clipboard panel's filter is typed with a keyboard there already: it calls none.
         let field = self.field.as_ref().is_some_and(|f| f.purpose != crate::field::Purpose::Filter);
-        let typing = field || (on_ribbon && self.text_inputs.active().is_some() && !self.lock.locked);
+        let typing = field || (on_cell_view && self.text_inputs.active().is_some() && !self.lock.locked);
         let lock = self.lock_wants_keys() && !self.osk.dismissed;
         // The own lock and the greeter have no other keyboard to be typed into.
         let own = self.greeter.is_some() || (self.lock.locked && self.lock.holder.own());
