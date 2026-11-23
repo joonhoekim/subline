@@ -67,7 +67,9 @@ fn a_dmabuf_window_is_drawn() {
 
 #[test]
 fn a_video_on_the_gpu_draws_every_refresh_and_waits_for_the_gpu() {
-    let Some(compositor) = Compositor::new("1280x800").gpu() else { return };
+    // Late latching tells a window whose frame is too late at the vblank, before its buffer is
+    // drawn, so a busy GPU drops buffers by design: a frame for every buffer holds only without.
+    let Some(compositor) = Compositor::new("1280x800").config("version = 1\n[display]\nlate_latch = false\n").gpu() else { return };
     let video = DmabufWindow::open(&compositor.wayland, "test.video", 0xff000000, true).unwrap();
     wait_for("the window", || (compositor.focused_app()? == "test.video").then_some(()));
     compositor.wait_still();
