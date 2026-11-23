@@ -235,13 +235,13 @@ impl Subline {
         }
     }
 
-    /// The wheel over a panel scrolls it, on whichever display; anywhere else it goes to the app
-    /// under the pointer.
+    /// The wheel over a panel scrolls it, on whichever display, and over home its grid; anywhere
+    /// else it goes to the app under the pointer.
     pub fn pointer_axis(&mut self, frame: AxisFrame, delta: Point<f64, Logical>) {
         let pointer = self.seat.get_pointer().unwrap();
         let at = pointer.current_location();
         let over = self.output_at(at).filter(|_| self.modal().is_none());
-        if over.is_some_and(|o| self.with_display(&o, |s| s.panel_scroll(at, delta)) == Some(true)) {
+        if over.is_some_and(|o| self.with_display(&o, |s| s.panel_scroll(at, delta) || s.home_wheel(delta)) == Some(true)) {
             return;
         }
         if pointer.current_focus() != self.pointer_under(at).map(|(s, _)| s) {

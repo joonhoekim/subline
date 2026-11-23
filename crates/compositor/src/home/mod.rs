@@ -1395,6 +1395,23 @@ impl Subline {
         }
     }
 
+    /// A wheel or two fingers on a touchpad over home: the grid scrolls by as much, within its ends,
+    /// each turn on from where the last one goes. Taken while home shows, so nothing under it gets it.
+    pub fn home_wheel(&mut self, delta: Point<f64, Logical>) -> bool {
+        if self.modal().is_some() || self.desk().shell.view != View::Home || self.empty_shown() {
+            return false;
+        }
+        if delta.y != 0.0
+            && let Some((sheet, _)) = self.home_sheet(0.0)
+        {
+            let target = (self.home.scroll.slide.target - delta.y).clamp(sheet.min, 0.0);
+            self.home_menu_close();
+            self.home.scroll.slide.aim(target, Instant::now(), self.recognizer.config.spring_omega);
+            self.request_redraw();
+        }
+        true
+    }
+
     fn home_offset(&self, now: Instant) -> f64 {
         self.home.scroll.value(now)
     }

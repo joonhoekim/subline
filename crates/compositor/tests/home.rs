@@ -556,3 +556,31 @@ fn home_turned_into_a_panel_while_it_shows_brings_the_windows_back_to_their_size
     wait_for("the windows at their size", || (compositor.state().displays[0].zoom == 1000).then_some(()));
     assert_eq!(compositor.state().view, View::Home);
 }
+
+#[test]
+fn the_wheel_scrolls_homes_grid() {
+    let compositor = Compositor::start("1600x1000");
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    for i in 0..80 {
+        fs::write(apps.join(format!("test.w{i:02}.desktop")), format!("[Desktop Entry]\nType=Application\nName=WWW {i:02}\nExec=true\n")).unwrap();
+    }
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let last = || match compositor.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps.into_iter().map(|a| a.id).filter(|id| id.starts_with("test.w")).max(),
+        other => panic!("unexpected {other:?}"),
+    };
+    wait_for("the apps", || last().filter(|id| id.as_str() > "test.w00"));
+    compositor.wait_still();
+    let before = last();
+    assert_ne!(before.as_deref(), Some("test.w79"), "the last app is out of sight");
+    for _ in 0..40 {
+        compositor.send(Request::PointerAxis { dx: 0.0, dy: 120.0 });
+    }
+    wait_for("the grid scrolled to its end", || (last().as_deref() == Some("test.w79")).then_some(()));
+    for _ in 0..40 {
+        compositor.send(Request::PointerAxis { dx: 0.0, dy: -120.0 });
+    }
+    compositor.wait_still();
+    assert_eq!(last(), before, "and back up");
+}
