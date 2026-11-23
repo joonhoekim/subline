@@ -1082,7 +1082,7 @@ fn paired(old: &Summary, new: &Summary, old_rev: &str, new_rev: &str, runs: usiz
 fn recorder(pinned: bool) -> Result<Vec<String>, String> {
     let hybrid = Path::new("/sys/bus/event_source/devices/cpu_core").exists();
     let chains: &[&str] = if hybrid { &["-e", "cpu_core/cycles/u", "--call-graph", "lbr"] } else { &["-e", "cycles:u", "--call-graph", "dwarf"] };
-    let args: Vec<String> = chains.iter().chain(&["--user-callchains", "-F", "999", "-N", "-q"]).map(|a| a.to_string()).collect();
+    let args: Vec<String> = chains.iter().chain(&["--user-callchains", "-F", "3999", "-N", "-q"]).map(|a| a.to_string()).collect();
     if hybrid && !pinned {
         eprintln!("note: unpinned on a hybrid CPU: what runs on the small cores is not sampled");
     }
@@ -1119,8 +1119,9 @@ fn record(args: &[String], out: &Path, pid: u32) -> std::process::Child {
 fn stop_recording(mut perf: std::process::Child) {
     // Safety: a signal to the child we started.
     unsafe { libc::kill(perf.id() as i32, libc::SIGINT) };
+    // perf ends by raising the signal it was stopped with, once it has written the file.
     match perf.wait() {
-        Ok(status) if status.success() => {}
+        Ok(status) if status.success() || std::os::unix::process::ExitStatusExt::signal(&status) == Some(libc::SIGINT) => {}
         other => eprintln!("perf record ended with {other:?}"),
     }
 }
@@ -1133,7 +1134,7 @@ fn profiles(dir: &Path, scenarios: &[&Scenario]) {
         println!("\n{} ({})", s.name, data.display());
         for (flag, title) in [("--no-children", "self"), ("--children", "with callees (children, self)")] {
             let out = Command::new("perf")
-                .args(["report", "--stdio", "-q", "-g", "none", "--sort", "symbol", "--percent-limit", "0.2", flag, "-i"])
+                .args(["report", "--stdio", "-q", "-g", "none", "--no-inline", "--sort", "symbol", "--percent-limit", "0.2", flag, "-i"])
                 .arg(&data)
                 .stderr(std::process::Stdio::null())
                 .output();
@@ -1141,7 +1142,8 @@ fn profiles(dir: &Path, scenarios: &[&Scenario]) {
             println!("  by {title}:");
             for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).take(15) {
                 let shares: Vec<&str> = line.split_whitespace().take_while(|w| w.ends_with('%')).collect();
-                let symbol = line.split_once("] ").map_or(line, |(_, s)| s);
+                // With call chains from branch records perf ends the line with empty columns ("-").
+                let symbol = line.split_once("] ").map_or(line, |(_, s)| s).trim_end_matches([' ', '-']);
                 println!("    {:<16} {}", shares.join(" "), short(symbol));
             }
         }
