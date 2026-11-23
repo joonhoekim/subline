@@ -585,7 +585,9 @@ impl Subline {
             return (1.0 - shrink * (1.0 - self.overview_rest()), 1.0 - fade);
         }
         let home = ((mm - config.dock_threshold_mm) / HOME_REVEAL_MM).clamp(0.0, 1.0);
-        (1.0 - home * (1.0 - self.overview_zoom()), 1.0 - home)
+        // Home as a panel comes over the windows where they are.
+        let zoom = if self.home_panel().is_some() { 1.0 } else { 1.0 - home * (1.0 - self.overview_zoom()) };
+        (zoom, 1.0 - home)
     }
 
     pub fn extent(&self, axis: Axis) -> f64 {

@@ -395,3 +395,27 @@ fn the_mouse_on_a_dock_over_the_cell_view_never_reaches_the_window_under_it() {
     wait_for("the dock put away", || (!compositor.state().dock).then_some(()));
     wait_for("the click on an app", || (reached().0 == 1).then_some(()));
 }
+
+/// Pulled up from the bottom edge, home as a panel comes over the windows where they are; the
+/// whole screen's home shrinks them as before.
+#[test]
+fn a_bottom_pull_to_a_panel_home_leaves_the_windows_at_their_size() {
+    let compositor = Compositor::new("1520x952").config("version = 1\n[home]\nstyle = \"window\"\n").start();
+    let _windows = open(&compositor, &["test.a"]);
+    compositor.wait_still();
+    let zoom = || compositor.state().displays[0].zoom;
+    let pull = bottom_pull(60.0);
+    compositor.replay_events(&pull);
+    assert_eq!(zoom(), 1000, "held past home's threshold");
+    compositor.replay_events(&common::lift(&pull));
+    compositor.wait_still();
+    assert_eq!((compositor.state().view, zoom()), (View::Home, 1000));
+
+    compositor.action(Action::Home);
+    compositor.configure("version = 1\n");
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Cell);
+    compositor.replay_events(&pull);
+    assert!(zoom() < 1000, "the whole screen's home shrinks them: {}", zoom());
+    compositor.replay_events(&common::lift(&pull));
+}
