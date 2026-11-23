@@ -481,7 +481,9 @@ fn a_close_button_held_fills_only_on_its_own_display() {
     compositor.wait_held();
     let held = compositor.screenshot_of(Some("headless-2"));
     compositor.replay_events(&[(400_000, 0, "up", (0.5, 0.05))]);
-    let differ = (0..952).step_by(2).flat_map(|y| (0..400).step_by(2).map(move |x| (x, y))).filter(|&p| before.pixel(p) != held.pixel(p)).count();
+    // A step of a colour is a blended edge still coming to rest, not the list filling.
+    let apart = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).any(|(a, b)| a.abs_diff(b) > 2);
+    let differ = (0..952).step_by(2).flat_map(|y| (0..400).step_by(2).map(move |x| (x, y))).filter(|&p| apart(before.pixel(p), held.pixel(p))).count();
     assert_eq!(differ, 0, "the other display's list stays as it was");
 }
 
