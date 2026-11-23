@@ -86,7 +86,8 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::ScreenPower { .. } | Request::Power { .. } | Request::CloseWindow { .. }
         | Request::FocusWindow { .. } | Request::Restart { .. } | Request::RestartInto { .. }
         | Request::ChooseShare { .. } | Request::PickColor { .. } | Request::Tutorial { .. }
-        | Request::AppShortcutRemove { .. } | Request::ClipboardClear { .. } | Request::ClipboardPick { .. } => Kind::Other,
+        | Request::AppShortcutRemove { .. } | Request::ClipboardClear { .. } | Request::ClipboardPick { .. }
+        | Request::SettingsWritten => Kind::Other,
     }
 }
 
@@ -279,6 +280,10 @@ impl Subline {
             Request::HomeApps => Ok(Response::HomeApps(self.home_targets())),
             Request::HomeMenu => Ok(Response::HomeMenu(self.home_menu_targets())),
             Request::HomeButtons => Ok(Response::HomeButtons(self.home_buttons())),
+            Request::SettingsWritten => {
+                self.settings_load(false);
+                Ok(Response::Handled)
+            }
             Request::HomeFound => Ok(Response::HomeFound(self.home_found_targets())),
             Request::CloseWindow(id) if self.coming(id).is_some_and(|c| !c.filled()) => {
                 self.coming_remove(id);

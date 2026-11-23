@@ -404,6 +404,13 @@ fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) ->
 /// The outline of a rounded rectangle, `width` px wide, nothing inside it.
 fn ring(size: Size<i32, Logical>, radius: i32, width: i32, color: [u8; 4], scale: f64) -> Label {
     let (w, h) = (((size.w as f64 * scale).round() as i32).max(1), ((size.h as f64 * scale).round() as i32).max(1));
+    let pixels = ring_pixels(w, h, radius, width, color, scale);
+    let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
+    Label { buffer, pixels: (w, h), size, pad: 0 }
+}
+
+/// A ring's pixels, `w` by `h`, in BGRA.
+fn ring_pixels(w: i32, h: i32, radius: i32, width: i32, color: [u8; 4], scale: f64) -> Vec<u8> {
     let (r, e) = (radius as f64 * scale, (width as f64 * scale).max(1.0));
     let outer = rounded_pixels(w, h, r, [255; 4]);
     let mut pixels = vec![0u8; (w * h * 4) as usize];
@@ -416,8 +423,36 @@ fn ring(size: Size<i32, Logical>, radius: i32, width: i32, color: [u8; 4], scale
             pixels[i..i + 4].copy_from_slice(&[cb, cg, cr, ca]);
         }
     }
-    let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
-    Label { buffer, pixels: (w, h), size, pad: 0 }
+    pixels
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Corner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// A ring twice `radius` square, cut to `corner`'s quarter.
+fn ring_corner(corner: Corner, radius: i32, width: i32, color: [u8; 4], scale: f64) -> Label {
+    let w = ((2 * radius) as f64 * scale).round().max(2.0) as i32;
+    let h = w;
+    let source = ring_pixels(w, h, radius, width, color, scale);
+    let (qw, qh) = (w / 2, h / 2);
+    let (x0, y0) = match corner {
+        Corner::TopLeft => (0, 0),
+        Corner::TopRight => (w - qw, 0),
+        Corner::BottomLeft => (0, h - qh),
+        Corner::BottomRight => (w - qw, h - qh),
+    };
+    let mut pixels = vec![0u8; (qw * qh * 4) as usize];
+    for y in 0..qh {
+        let from = (((y0 + y) * w + x0) * 4) as usize;
+        pixels[(y * qw * 4) as usize..((y + 1) * qw * 4) as usize].copy_from_slice(&source[from..from + (qw * 4) as usize]);
+    }
+    let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (qw, qh), 1, Transform::Normal, None);
+    Label { buffer, pixels: (qw, qh), size: (radius, radius).into(), pad: 0 }
 }
 
 /// How much of the pixel at (`x`, `y`) a rounded rectangle `w` by `h` from the origin covers.
@@ -508,7 +543,8 @@ pub struct Paint {
     text: Text,
     labels: HashMap<(String, u32, [u8; 4], u64, Block, [u8; 4]), (Label, u64)>,
     shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
-    rings: HashMap<((i32, i32, i32, [u8; 4], u64), i32), (Label, u64)>,
+    /// By shape and line width, and which corner alone (`Corner`) or none for the whole ring.
+    rings: HashMap<((i32, i32, i32, [u8; 4], u64), i32, Option<Corner>), (Label, u64)>,
     sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
     /// By glyph, scale and the look's generation: glyphs are drawn in its colours.
     glyphs: HashMap<(Glyph, u64, u64), (Label, u64)>,
@@ -652,9 +688,23 @@ impl Paint {
         let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
         let frame = self.stamp();
         let Self { rings, rasters, .. } = self;
-        let entry = rings.entry((key, width)).or_insert_with(|| {
+        let entry = rings.entry((key, width, None)).or_insert_with(|| {
             rasters[1] += 1;
             (ring(size, radius, width, color, scale), frame)
+        });
+        entry.1 = entry.1.max(frame);
+        &entry.0
+    }
+
+    /// One corner of a ring `radius` round, `radius` square: with straight lines, a ring of any
+    /// size that may leave a stretch out.
+    pub fn ring_corner(&mut self, corner: Corner, radius: i32, width: i32, color: [u8; 4], scale: f64) -> &Label {
+        let key = (radius, radius, radius, color, (scale * 100.0) as u64);
+        let frame = self.stamp();
+        let Self { rings, rasters, .. } = self;
+        let entry = rings.entry((key, width, Some(corner))).or_insert_with(|| {
+            rasters[1] += 1;
+            (ring_corner(corner, radius, width, color, scale), frame)
         });
         entry.1 = entry.1.max(frame);
         &entry.0

@@ -47,6 +47,16 @@ const ROW_ICON: i32 = 32;
 const HEAD_H: i32 = 32;
 /// Between the frequent apps and every app, a rule in the middle.
 const RULE_GAP: i32 = 12;
+/// A category on the grid: the row its name takes (the box's top line through its middle), the
+/// box's corners and the room under its apps and between boxes.
+const GROUP_TITLE: i32 = 30;
+const GROUP_RADIUS: i32 = 14;
+const GROUP_END: i32 = 6;
+const GROUP_GAP: i32 = 12;
+/// Between the box's line and its name, each side.
+const GROUP_NAME_GAP: i32 = 6;
+/// How far a box reaches past its cells each side; the grid leaves `PAD` on either side.
+const GROUP_OUT: i32 = 8;
 /// Home as a panel over windows: its corners, and how dark the windows around it go.
 const PANEL_RADIUS: i32 = 20;
 const PANEL_DIM: f64 = 0.5;
@@ -364,6 +374,13 @@ struct Cell {
     app: usize,
 }
 
+/// A category's box on the grid: its name, starting at `name_x` on the box's top line.
+struct GroupBox {
+    name: String,
+    rect: Rectangle<i32, Logical>,
+    name_x: i32,
+}
+
 /// A found row: where, and which of `HomeFacts::found`.
 struct Line {
     rect: Rectangle<i32, Logical>,
@@ -382,6 +399,8 @@ enum Pick {
 /// what can be picked with the line of the sheet it is on.
 struct Sheet {
     cells: Vec<Cell>,
+    /// The categories' boxes and names.
+    boxes: Vec<GroupBox>,
     lines: Vec<Line>,
     heads: Vec<(String, Point<i32, Logical>)>,
     rule: Option<Rectangle<i32, Logical>>,
@@ -431,6 +450,7 @@ impl Sheet {
         let spans = self.cells.iter().map(|c| { let r = Self::cell_hit(c); (r.loc.y, r.loc.y + r.size.h) })
             .chain(self.lines.iter().map(|l| (l.rect.loc.y, l.rect.loc.y + l.rect.size.h)))
             .chain(self.heads.iter().map(|(_, p)| (p.y, p.y + HEAD_H)))
+            .chain(self.boxes.iter().map(|b| (b.rect.loc.y - GROUP_TITLE / 2, b.rect.loc.y + b.rect.size.h + 1)))
             .chain(self.rule.iter().map(|r| (r.loc.y - RULE_GAP, r.loc.y + RULE_GAP)))
             .map(|(a, b)| (a - top, b - top))
             .filter(|(a, b)| a + offset < self.area.size.h && b + offset > 0);
@@ -580,7 +600,7 @@ impl Home {
         let bottom = frame.bottom(facts.keys);
         // A short display (800x600 at scale 2) leaves the apps no room under the clock.
         let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, (bottom - top).max(0)).into());
-        let mut sheet = Sheet { cells: Vec::new(), lines: Vec::new(), heads: Vec::new(), rule: None, picks: Vec::new(), area, min: 0.0, height: 0 };
+        let mut sheet = Sheet { cells: Vec::new(), boxes: Vec::new(), lines: Vec::new(), heads: Vec::new(), rule: None, picks: Vec::new(), area, min: 0.0, height: 0 };
         let top = top + offset.round() as i32;
         let (mut y, mut line) = (0, 0);
         let row = |y: i32| Rectangle::<i32, Logical>::new((left + 8, top + y).into(), (width - 16, ROW_H).into());
@@ -603,11 +623,15 @@ impl Home {
         let rows = |n: usize| (n as i32 + columns - 1) / columns;
         if facts.query.is_empty() && !facts.groups.is_empty() {
             for group in &facts.groups {
-                sheet.heads.push((group.name.clone(), Point::from((left + 16, top + y + 10))));
-                y += HEAD_H;
+                let line_y = top + y + GROUP_TITLE / 2;
+                y += GROUP_TITLE;
                 sheet.put_cells(&group.apps, left, top + y, columns, line);
                 let rows = rows(group.apps.len());
-                (y, line) = (y + rows * CELL.1, line + rows as usize);
+                (y, line) = (y + rows * CELL.1 + GROUP_END, line + rows as usize);
+                // A little wider than the cells, whose names reach their edges.
+                let rect = Rectangle::new((left - GROUP_OUT, line_y).into(), (width + 2 * GROUP_OUT, top + y - line_y).into());
+                sheet.boxes.push(GroupBox { name: group.name.clone(), rect, name_x: rect.loc.x + GROUP_RADIUS + GROUP_NAME_GAP });
+                y += GROUP_GAP;
             }
         } else {
             sheet.put_cells(&shown, left, top + y, columns, line);
@@ -944,6 +968,17 @@ impl Home {
             aligned.push((head.clone(), FONT_LABEL, pal().dim, Point::from((loc.x, loc.y + HEAD_H / 2 - 4)), false));
         }
         let mut rule = Vec::new();
+        for b in &sheet.boxes {
+            let rect = Rectangle::new(b.rect.loc + at_grid, b.rect.size);
+            if cull && !rect.overlaps(Rectangle::new(area.loc + at_grid, area.size)) {
+                continue;
+            }
+            let name = paint.fit(&b.name, FONT_BODY, rect.size.w - 2 * (GROUP_RADIUS + 2 * GROUP_NAME_GAP));
+            let w = paint.width(&name, FONT_BODY);
+            let x = b.name_x + at_grid.x;
+            aligned.push((name, FONT_BODY, pal().white, Point::from((x, rect.loc.y)), false));
+            rule.extend(group_box(paint, renderer, rect, (x - GROUP_NAME_GAP, x + w + GROUP_NAME_GAP), pal().edge, scale));
+        }
         if let Some(mut line) = sheet.rule {
             line.loc += at_grid;
             rule.extend(paint.rounded(line.size, 0, pal().edge, scale).shell(renderer, line.loc, scale, alpha));
@@ -976,6 +1011,32 @@ impl Home {
         grid.extend(rule);
         [elements, above, grid, search]
     }
+}
+
+/// A box's rounded outline, its top line left out between `gap`'s two x.
+fn group_box<R>(paint: &mut crate::text::Paint, renderer: &mut R, rect: Rectangle<i32, Logical>, gap: (i32, i32), color: [u8; 4], scale: f64) -> Vec<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    use crate::text::Corner::*;
+    let r = GROUP_RADIUS.min(rect.size.w / 2).min(rect.size.h / 2);
+    let (x0, y0, x1, y1) = (rect.loc.x, rect.loc.y, rect.loc.x + rect.size.w, rect.loc.y + rect.size.h);
+    let mut out = Vec::new();
+    for (corner, at) in [(TopLeft, (x0, y0)), (TopRight, (x1 - r, y0)), (BottomLeft, (x0, y1 - r)), (BottomRight, (x1 - r, y1 - r))] {
+        out.extend(paint.ring_corner(corner, r, 1, color, scale).shell(renderer, at.into(), scale, 1.0));
+    }
+    let mut line = |from: (i32, i32), size: (i32, i32)| {
+        if size.0 > 0 && size.1 > 0 {
+            out.extend(paint.rounded(size.into(), 0, color, scale).shell(renderer, from.into(), scale, 1.0));
+        }
+    };
+    line((x0 + r, y0), (gap.0 - x0 - r, 1));
+    line((gap.1, y0), (x1 - r - gap.1, 1));
+    line((x0 + r, y1 - 1), (x1 - x0 - 2 * r, 1));
+    line((x0, y0 + r), (1, y1 - y0 - 2 * r));
+    line((x1 - 1, y0 + r), (1, y1 - y0 - 2 * r));
+    out
 }
 
 /// Home's layers in one texture, top to bottom in their order front to back: the grid's icons

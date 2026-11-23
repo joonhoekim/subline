@@ -134,6 +134,8 @@ pub enum Request {
     HomeMenu,
     /// Home's buttons ("categories", by the search) from the display's corner, while it shows them.
     HomeButtons,
+    /// The settings file was just written: read it now rather than at the next look.
+    SettingsWritten,
     /// The rows home's search found besides apps, while it shows them.
     HomeFound,
     /// Asks window `id` to close, as close-window asks the focused one.

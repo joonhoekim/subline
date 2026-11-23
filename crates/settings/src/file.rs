@@ -193,6 +193,10 @@ impl File {
         };
         if let Err(err) = subline_config::file::write_atomic(&self.path, &text) {
             self.error(&tr!("file-write-failed", path = self.path.display().to_string(), err = err.to_string()));
+        } else {
+            // The compositor looks at the file once a second: a home opened right after a change
+            // would still have the old one.
+            glib::spawn_future_local(crate::ipc::ask_async(subline_ipc::Request::SettingsWritten));
         }
         let differs = *self.text.borrow() != text;
         self.text.replace(text);

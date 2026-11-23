@@ -7,7 +7,7 @@ use adw::prelude::*;
 use subline_i18n::tr;
 
 use crate::{
-    about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, keyboard, keys,
+    about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, home_page, keyboard, keys,
     knobs, locale, osk, pip, power, shaders, sound, tour, ui::Ui, users, wifi, workspaces,
 };
 
@@ -338,6 +338,19 @@ pub static PAGES: &[Page] = &[
         build: knobs::page,
     },
     Page {
+        id: "home",
+        section: Section::Shell,
+        title: || tr!("page-home"),
+        icon: "go-home-symbolic",
+        words: || tr!("page-home-words"),
+        groups: &[
+            Group { title: String::new, keys: &["home.frequent"] },
+            Group { title: || tr!("apps-categories"), keys: &["home.categorize"] },
+            Group { title: || tr!("apps-home-window"), keys: &["home.style", "home.window_width", "home.window_height"] },
+        ],
+        build: home_page::page,
+    },
+    Page {
         id: "pip",
         section: Section::Shell,
         title: || tr!("pip-title"),
@@ -435,7 +448,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-apps"),
         icon: "view-app-grid-symbolic",
         words: || tr!("page-apps-words"),
-        groups: &[Group { title: || tr!("apps-launch"), keys: &["launch.terminal", "launch.raise", "home.frequent"] }, Group { title: || tr!("apps-home-window"), keys: &["home.style", "home.window_width", "home.window_height"] }, Group { title: || tr!("apps-categories"), keys: &["home.categorize"] }],
+        groups: &[Group { title: || tr!("apps-launch"), keys: &["launch.terminal", "launch.raise"] }],
         build: apps::page,
     },
     Page {

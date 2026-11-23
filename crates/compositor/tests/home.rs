@@ -540,3 +540,19 @@ fn home_over_windows_is_a_panel_when_set_and_an_empty_cells_is_the_screen() {
     compositor.wait_still();
     assert!(span().0 < 320, "the whole screen again");
 }
+
+#[test]
+fn home_turned_into_a_panel_while_it_shows_brings_the_windows_back_to_their_size() {
+    let compositor = Compositor::start("1600x1000");
+    let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    compositor.wait_still();
+    compositor.action(Action::Home);
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    compositor.wait_still();
+    assert!(compositor.state().displays[0].zoom < 1000, "the full screen home zooms the ribbon out");
+    // As the settings app's change lands while home is opening.
+    compositor.configure("[home]\nstyle = \"window\"\n");
+    wait_for("the windows at their size", || (compositor.state().displays[0].zoom == 1000).then_some(()));
+    assert_eq!(compositor.state().view, View::Home);
+}

@@ -9,7 +9,7 @@ use adw::prelude::*;
 use gtk::gio;
 use subline_i18n::tr;
 
-use crate::{autostart, categories, commands, hidden, launchers, pages::PageCtx, pinned, ui::Ui, widgets};
+use crate::{autostart, launchers, pages::PageCtx, pinned, ui::Ui, widgets};
 
 pub struct FileKind {
     pub title: fn() -> String,
@@ -98,13 +98,8 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     }
     page.add(&defaults);
     ctx.add_groups(&page);
-    page.add(&categories::group(ui, file, &page));
     page.add(&pinned::group(ui, file, &page));
     page.add(&launchers::group(ui, &page));
-    page.add(&hidden::group(ui, file, &page));
-    for group in commands::groups(file) {
-        page.add(&group);
-    }
     page.add(&autostart::group(ui, &page));
     page
 }
