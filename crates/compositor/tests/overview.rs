@@ -464,7 +464,9 @@ fn four_fingers_open_the_overview_with_no_windows() {
 
 #[test]
 fn a_close_button_held_fills_only_on_its_own_display() {
-    let compositor = Compositor::start("1520x952,1520x952");
+    // The finger moves the keyboard to the first display, and the other's focus line fades as it
+    // goes; that is not what is looked for here.
+    let compositor = Compositor::new("1520x952,1520x952").config("version = 1\n[focus]\nborder = false\n").start();
     let _windows = three_tiles(&compositor);
     enter_overview(&compositor);
     compositor.send(subline_ipc::Request::Grid(2));
@@ -481,9 +483,7 @@ fn a_close_button_held_fills_only_on_its_own_display() {
     compositor.wait_held();
     let held = compositor.screenshot_of(Some("headless-2"));
     compositor.replay_events(&[(400_000, 0, "up", (0.5, 0.05))]);
-    // A step of a colour is a blended edge still coming to rest, not the list filling.
-    let apart = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).any(|(a, b)| a.abs_diff(b) > 2);
-    let differ = (0..952).step_by(2).flat_map(|y| (0..400).step_by(2).map(move |x| (x, y))).filter(|&p| apart(before.pixel(p), held.pixel(p))).count();
+    let differ = (0..952).step_by(2).flat_map(|y| (0..400).step_by(2).map(move |x| (x, y))).filter(|&p| before.pixel(p) != held.pixel(p)).count();
     assert_eq!(differ, 0, "the other display's list stays as it was");
 }
 
