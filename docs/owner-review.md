@@ -1619,3 +1619,13 @@ control center의 `hotspot`, `torch`, `color_picker` 타일([control center](des
 | --- | --- | --- |
 | 홈 그림 놓기 | 홈이 닫힌 지 얼마 뒤 구운 그림(57.6 MB)을 놓을 것인가(다시 열 때 한 번 굽기, 이 기계에서 1~2 ms) | 쥔다(다시 여는 빠르기가 더 값지다, 사람) |
 | 큰 할당 mmap | `GLIBC_TUNABLES` `trim_threshold`로 익명 24 MB를 줄이고 프레임 꼬리 몇 ms를 낼 것인가 | 넣지 않았다 |
+
+## 87 연산의 비효율
+
+perf와 짝 비교로 찾은 것을 고쳤다([연산의 비효율 잡기](proposals/performance.md)): 오버뷰 줌 동안 프레임마다 굽던 라벨 띠, 화면을 열 때마다 다시 굽던 빈 칸 그림. 재는 도구로 `tools/bench.sh --against`·`--profile`과 `perf status`의 made anew를 더했다.
+
+| 무엇 | 할 일 | 기대 결과 |
+| --- | --- | --- |
+| 오버뷰 라벨 띠 | 오버뷰를 여닫으며 타일 위 라벨 띠의 모서리를 본다 | 줌 동안에도 띠의 둥근 끝과 가운데 사이에 선이나 이음매가 없다 |
+
+사람이 데스크톱 세션에서 봤다: 라벨 띠에 어색함이 없다.
