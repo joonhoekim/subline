@@ -435,7 +435,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-apps"),
         icon: "view-app-grid-symbolic",
         words: || tr!("page-apps-words"),
-        groups: &[Group { title: || tr!("apps-launch"), keys: &["launch.terminal", "launch.raise", "home.frequent"] }],
+        groups: &[Group { title: || tr!("apps-launch"), keys: &["launch.terminal", "launch.raise", "home.frequent"] }, Group { title: || tr!("apps-categories"), keys: &["home.categorize"] }],
         build: apps::page,
     },
     Page {

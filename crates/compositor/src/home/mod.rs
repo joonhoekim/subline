@@ -77,6 +77,11 @@ pub struct Home {
     hidden: Vec<String>,
     /// Counts the changes to `hidden`, for the pictures to follow.
     hidden_changes: u64,
+    /// `[[home.categories]]`: each name with its apps' ids, lowercased, without `.desktop`.
+    categories: Vec<(String, Vec<String>)>,
+    categories_changes: u64,
+    /// The groups as worked out last, and what from.
+    groups: Option<((u64, u64, u64), Vec<Group>)>,
     /// The cell picked with the arrow keys, by its place among those shown, and the search it was
     /// picked in: typing more picks again. While a search has none picked, its first is.
     chosen: Option<(String, usize)>,
@@ -147,6 +152,56 @@ impl Home {
         self.hidden = hidden;
         self.hidden_changes += 1;
         true
+    }
+
+    /// Whether the categories changed.
+    pub fn set_categories(&mut self, categories: &[subline_config::categories::Category]) -> bool {
+        let key = |id: &String| { let id = id.to_lowercase(); id.strip_suffix(".desktop").map(str::to_owned).unwrap_or(id) };
+        let categories: Vec<(String, Vec<String>)> = categories.iter().map(|c| (c.name.clone(), c.apps.iter().map(key).collect())).collect();
+        if categories == self.categories {
+            return false;
+        }
+        self.categories = categories;
+        self.categories_changes += 1;
+        true
+    }
+
+    pub fn has_categories(&self) -> bool {
+        !self.categories.is_empty()
+    }
+
+    /// Every app shown without a search under the categories it is written in, in the order
+    /// written, then those in none under "other" by name; none when no category has an app shown.
+    fn groups(&mut self) -> Vec<Group> {
+        let from = (self.listed, self.hidden_changes, self.categories_changes);
+        if let Some((f, groups)) = &self.groups
+            && *f == from
+        {
+            return groups.clone();
+        }
+        let shown = self.shown("");
+        let apps = self.apps.as_deref().unwrap_or_default();
+        let by_id: HashMap<&str, usize> = shown.iter().map(|&i| (apps[i].id_lower.as_str(), i)).collect();
+        let mut placed = vec![false; apps.len()];
+        let mut groups: Vec<Group> = Vec::new();
+        for (name, ids) in &self.categories {
+            let mut members: Vec<usize> = Vec::new();
+            for &i in ids.iter().filter_map(|id| by_id.get(id.as_str())) {
+                if !members.contains(&i) {
+                    members.push(i);
+                    placed[i] = true;
+                }
+            }
+            if !members.is_empty() {
+                groups.push(Group { name: name.clone(), apps: members });
+            }
+        }
+        let rest: Vec<usize> = shown.iter().copied().filter(|&i| !placed[i]).collect();
+        if !groups.is_empty() && !rest.is_empty() {
+            groups.push(Group { name: tr!("home-category-other"), apps: rest });
+        }
+        self.groups = Some((from, groups.clone()));
+        groups
     }
 
     fn apps(&mut self) -> &[App] {
@@ -280,6 +335,13 @@ pub enum HomeChoice {
     Hide,
 }
 
+/// A category on home's grid: its name over its apps.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    pub name: String,
+    pub apps: Vec<usize>,
+}
+
 /// Home as drawn in one cell's place: how far across and down the screen and how strongly.
 #[derive(Debug, Clone, Copy)]
 pub struct HomeSlot {
@@ -408,6 +470,10 @@ pub struct HomeFacts {
     pub found: Vec<crate::found::Found>,
     /// The frequent apps' row, without a search.
     pub frequent: Vec<usize>,
+    /// The apps under their categories, shown without a search; none for one grid by name.
+    pub groups: Vec<Group>,
+    /// Whether the categories are on, when there are any to turn on: the button by the search.
+    pub categorize: Option<bool>,
 }
 
 /// Where home's parts sit under its top at a text size: the date, the search field and the
@@ -439,6 +505,13 @@ fn search_box(view: Rectangle<i32, Logical>, insets: crate::state::Insets, text:
     let w = SEARCH.0.min(view.size.w - 2 * PAD);
     let widget = widget(text);
     Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + insets.top + PAD + widget.search_top).into(), (w, widget.search_h).into())
+}
+
+/// The button at the search field's right end that turns the categories on and off.
+fn categories_button(view: Rectangle<i32, Logical>, insets: crate::state::Insets, text: f64) -> Rectangle<i32, Logical> {
+    let field = search_box(view, insets, text);
+    let side = field.size.h - 8;
+    Rectangle::new((field.loc.x + field.size.w - 4 - side, field.loc.y + 4).into(), (side, side).into())
 }
 
 impl Home {
@@ -474,9 +547,20 @@ impl Home {
             sheet.rule = Some(Rectangle::new((left + 8, top + y + RULE_GAP / 2).into(), (width - 16, 1).into()));
             y += RULE_GAP;
         }
-        sheet.put_cells(&shown, left, top + y, columns, line);
-        let rows = (shown.len() as i32 + columns - 1) / columns;
-        (y, line) = (y + rows * CELL.1, line + rows as usize);
+        let rows = |n: usize| (n as i32 + columns - 1) / columns;
+        if facts.query.is_empty() && !facts.groups.is_empty() {
+            for group in &facts.groups {
+                sheet.heads.push((group.name.clone(), Point::from((left + 16, top + y + 10))));
+                y += HEAD_H;
+                sheet.put_cells(&group.apps, left, top + y, columns, line);
+                let rows = rows(group.apps.len());
+                (y, line) = (y + rows * CELL.1, line + rows as usize);
+            }
+        } else {
+            sheet.put_cells(&shown, left, top + y, columns, line);
+            let rows = rows(shown.len());
+            (y, line) = (y + rows * CELL.1, line + rows as usize);
+        }
         let mut heading = None;
         for (i, f) in found(false) {
             let head = f.kind.heading();
@@ -510,6 +594,8 @@ impl Home {
                 hidden: self.hidden_changes,
                 found: facts.found.clone(),
                 frequent: facts.frequent.clone(),
+                groups: facts.groups.clone(),
+                categorize: facts.categorize,
                 icons: icons.generation,
                 text: cx.settings.number("appearance.text_scale").to_bits(),
                 look: crate::look::generation(),
@@ -711,6 +797,22 @@ impl Home {
             } else {
                 search.extend(paint.rounded(field.size, crate::parts::radius(field.size.h / 2), pal().field_bg, scale).shell(renderer, field.loc, scale, alpha));
             }
+            if let Some(on) = facts.categorize {
+                // In front of the field: first.
+                let button = categories_button(view, cx.insets, facts.text);
+                let button = Rectangle::new(button.loc + at_search, button.size);
+                let mut front = Vec::new();
+                let side = 20;
+                if let Some(icon) = icons.named("view-list-symbolic", (side as f64 * scale).round() as u32).ready() {
+                    let at = button.loc + Point::from(((button.size.w - side) / 2, (button.size.h - side) / 2));
+                    front.extend(icon.shell(renderer, Rectangle::new(at, (side, side).into()), scale, if on { 1.0 } else { 0.5 }));
+                }
+                if on {
+                    front.extend(paint.rounded(button.size, crate::parts::radius(button.size.h / 2), role(Role::HomeSelection), scale).shell(renderer, button.loc, scale, alpha));
+                }
+                front.append(&mut search);
+                search = front;
+            }
         }
         if sheet.picks.is_empty() && !query.is_empty() {
             texts.push((tr!("home-no-apps"), FONT_LABEL + 2.0, pal().dim, (center_x, area.loc.y + at_above.y + 24).into()));
@@ -870,7 +972,12 @@ impl Subline {
             false => Vec::new(),
         };
         let (field, keys, text) = (self.home_search().map(|f| f.selected), self.osk_rect().map(|(_, r)| r.loc.y), self.settings.number("appearance.text_scale"));
-        HomeFacts { query, field, keys, text, chosen, found, frequent }
+        let categorize = self.home.has_categories().then(|| self.settings.flag("home.categorize"));
+        let groups = match categorize {
+            Some(true) => self.home.groups(),
+            _ => Vec::new(),
+        };
+        HomeFacts { query, field, keys, text, chosen, found, frequent, groups, categorize }
     }
 
     /// Home's scrolling part on the display at hand, with what it was laid out from.
@@ -949,6 +1056,10 @@ impl Subline {
 
     pub fn home_search_tap(&mut self, pos: Point<f64, Logical>) -> bool {
         let text = self.settings.number("appearance.text_scale");
+        if self.home.has_categories() && self.viewport().is_some_and(|v| categories_button(v, self.insets(), text).to_f64().contains(pos)) {
+            self.home_categorize(!self.settings.flag("home.categorize"));
+            return true;
+        }
         if self.viewport().is_some_and(|v| search_box(v, self.insets(), text).to_f64().contains(pos)) {
             self.home_search_start();
             self.osk_wake();
@@ -959,6 +1070,26 @@ impl Subline {
             return true;
         }
         false
+    }
+
+    /// Home's grid under its categories or not, here and in the file.
+    pub fn home_categorize(&mut self, on: bool) {
+        tracing::info!(on, "home: categories");
+        self.home.scroll.slide.target = 0.0;
+        self.home.chosen = None;
+        self.settings_set(&[("home.categorize", subline_config::Value::Bool(on))]);
+        self.request_redraw();
+    }
+
+    /// The button that turns the categories on and off, from the display's corner, while home
+    /// shows it.
+    pub fn home_buttons(&mut self) -> Vec<subline_ipc::ControlHit> {
+        if self.desk().shell.view != View::Home || !self.home.has_categories() {
+            return Vec::new();
+        }
+        let Some(view) = self.viewport() else { return Vec::new() };
+        let r = categories_button(view, self.insets(), self.settings.number("appearance.text_scale"));
+        vec![subline_ipc::ControlHit { name: "categories".into(), rect: [r.loc.x - view.loc.x, r.loc.y - view.loc.y, r.size.w, r.size.h] }]
     }
 
     fn home_search_start(&mut self) {
@@ -1432,6 +1563,8 @@ pub struct LayerKey {
     hidden: u64,
     found: Vec<crate::found::Found>,
     frequent: Vec<usize>,
+    groups: Vec<Group>,
+    categorize: Option<bool>,
     icons: u64,
     text: u64,
     look: u64,

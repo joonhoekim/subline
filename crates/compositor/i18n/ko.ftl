@@ -198,6 +198,7 @@ home-search = 앱 검색
 home-no-apps = 찾는 앱이 없습니다
 home-unpin = 독에서 고정 해제
 home-hide = 홈에서 숨기기
+home-category-other = 그 밖
 home-found-windows = 열린 창
 home-found-settings = 설정
 home-found-mine = 내 명령

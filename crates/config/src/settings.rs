@@ -86,6 +86,8 @@ pub struct Settings {
     pub pip_rules: Vec<pip::Rule>,
     /// `[home] commands`, as written.
     pub commands: Vec<commands::Command>,
+    /// `[[home.categories]]`, as written.
+    pub home_categories: Vec<categories::Category>,
     /// The power saver is on: the knobs it covers read as it has them. Not in the file.
     saving: bool,
 }
@@ -127,7 +129,7 @@ fn control_center_shown(listed: Option<Vec<String>>, order: Vec<String>, hidden:
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), shader_chain: Vec::new(), shader_marks: Vec::new(), shader_values: BTreeMap::new(), shader_presets: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), shader_chain: Vec::new(), shader_marks: Vec::new(), shader_values: BTreeMap::new(), shader_presets: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), home_categories: Vec::new(), saving: false }
     }
 }
 
@@ -297,6 +299,10 @@ impl Settings {
                 }
                 if key == "home.commands" {
                     settings.commands = commands::read(value, &mut warnings);
+                    continue;
+                }
+                if key == "home.categories" {
+                    settings.home_categories = categories::read(value, &mut warnings);
                     continue;
                 }
                 if key == "touch.output" {

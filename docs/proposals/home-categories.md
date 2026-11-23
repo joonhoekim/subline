@@ -49,21 +49,21 @@
 
 ### A2. 홈의 단추
 
-검색 상자 오른쪽 끝의 작은 단추가 `home.categorize`를 켜고 끈다(설정 파일에 적는다). 분류가 하나도 적혀 있지 않으면 단추도 없다.
+검색 상자 오른쪽 끝의 작은 단추가 `home.categorize`를 켜고 끈다(설정 파일에 적는다). 분류가 하나도 적혀 있지 않으면 단추도 없다. 했다.
 
 ### A3. 저장
 
 ```toml
 [[home.categories]]
 name = "개발"
-apps = ["code.desktop", "dev.zed.Zed.desktop", "com.mitchellh.ghostty.desktop"]
+apps = ["code", "dev.zed.Zed", "com.mitchellh.ghostty"]
 
 [[home.categories]]
 name = "필기"
-apps = ["com.github.flxzt.rnote.desktop", "saber.desktop"]
+apps = ["com.github.flxzt.rnote", "saber"]
 ```
 
-- 분류 이름과 그 앱(데스크톱 id, 숨기기와 같이 대소문자 무시)을 차례대로 적는다.
+- 분류 이름과 그 앱(숨기기와 같은 데스크톱 id, `.desktop` 없이, 대소문자 무시)을 차례대로 적는다.
 - 지워진 앱의 id는 남겨 둔다(다시 설치하면 제자리로 온다). 설정 앱은 그 줄을 흐리게 보인다.
 
 ### A4. 앱이 주는 분류로 채우기

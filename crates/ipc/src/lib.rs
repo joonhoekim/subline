@@ -132,6 +132,8 @@ pub enum Request {
     HomeApps,
     /// The rows of the app menu open on home, by their words, from the display's corner.
     HomeMenu,
+    /// Home's buttons ("categories", by the search) from the display's corner, while it shows them.
+    HomeButtons,
     /// The rows home's search found besides apps, while it shows them.
     HomeFound,
     /// Asks window `id` to close, as close-window asks the focused one.
@@ -495,6 +497,7 @@ pub enum Response {
     Inputs(Vec<InputDevice>),
     HomeApps(Vec<HomeApp>),
     HomeMenu(Vec<ControlHit>),
+    HomeButtons(Vec<ControlHit>),
     HomeFound(Vec<HomeRow>),
     Chosen(Option<ShareTarget>),
     /// The colour picked, red, green, blue.

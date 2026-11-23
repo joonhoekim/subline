@@ -65,7 +65,7 @@ pub(super) enum Kind {
 pub(super) fn kind(request: &Request) -> Kind {
     match request {
         Request::Version { .. } | Request::State { .. } | Request::Bindings { .. } | Request::EventStream { .. }
-        | Request::Outputs { .. } | Request::Inputs { .. } | Request::HomeApps { .. } | Request::HomeMenu { .. }
+        | Request::Outputs { .. } | Request::Inputs { .. } | Request::HomeApps { .. } | Request::HomeMenu { .. } | Request::HomeButtons
         | Request::HomeFound { .. } | Request::AppShortcuts { .. } | Request::Shaders { .. }
         | Request::ClipboardList { .. } | Request::Mem => Kind::Question,
         Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. }) => Kind::Question,
@@ -278,6 +278,7 @@ impl Subline {
             Request::Inputs => Ok(Response::Inputs(self.inputs_state())),
             Request::HomeApps => Ok(Response::HomeApps(self.home_targets())),
             Request::HomeMenu => Ok(Response::HomeMenu(self.home_menu_targets())),
+            Request::HomeButtons => Ok(Response::HomeButtons(self.home_buttons())),
             Request::HomeFound => Ok(Response::HomeFound(self.home_found_targets())),
             Request::CloseWindow(id) if self.coming(id).is_some_and(|c| !c.filled()) => {
                 self.coming_remove(id);

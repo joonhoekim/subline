@@ -461,3 +461,41 @@ fn an_app_whose_command_fails_is_told_at_once() {
     assert_eq!((note.summary.as_str(), note.body.as_str()), ("열지 못했어요", "종료 코드 7"));
 }
 
+
+#[test]
+fn categories_group_the_grid_and_the_button_turns_them_off() {
+    let compositor = Compositor::start("952x1520");
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    for (id, name) in [("test.ca", "AAA One"), ("test.cb", "AAB Two"), ("test.cc", "AAC Three"), ("test.cd", "AAD Four")] {
+        fs::write(apps.join(format!("{id}.desktop")), format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n")).unwrap();
+    }
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    wait_for("the apps", || home_ids(&compositor).iter().any(|id| id == "test.cd").then_some(()));
+    let buttons = || match compositor.send(Request::HomeButtons) {
+        Response::HomeButtons(b) => b,
+        other => panic!("unexpected {other:?}"),
+    };
+    assert!(buttons().is_empty(), "no button without categories");
+    let ours = |ids: Vec<String>| ids.into_iter().filter(|id| id.starts_with("test.c")).collect::<Vec<_>>();
+
+    // Written order, an app in two, a hidden one left out, a name in no category last.
+    compositor.configure("[home]\nhidden = [\"test.cb\"]\n\n[[home.categories]]\nname = \"Mine\"\napps = [\"test.cc\", \"test.ca.desktop\", \"test.cb\", \"gone\"]\n\n[[home.categories]]\nname = \"Also\"\napps = [\"TEST.CA\"]\n\n[[home.categories]]\nname = \"Empty\"\napps = [\"test.cb\"]\n");
+    compositor.wait_still();
+    let ids = home_ids(&compositor);
+    assert_eq!(&ids[..3], ["test.cc", "test.ca", "test.ca"], "{ids:?}");
+    assert_eq!(ours(ids.clone()), ["test.cc", "test.ca", "test.ca", "test.cd"], "{ids:?}");
+
+    // A search is one list again.
+    type_keys(&compositor, &[30, 30]);
+    wait_for("the search", || (ours(home_ids(&compositor)) == ["test.ca", "test.cc", "test.cd"]).then_some(()));
+    compositor.send(Request::KeyTap { code: 1 });
+    wait_for("no search", || (home_ids(&compositor)[..3] == ["test.cc", "test.ca", "test.ca"]).then_some(()));
+
+    let button = buttons();
+    assert_eq!(button.len(), 1);
+    let r = button[0].rect;
+    compositor.tap(compositor.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0)));
+    wait_for("one list by name", || (ours(home_ids(&compositor)) == ["test.ca", "test.cc", "test.cd"]).then_some(()));
+    assert!(compositor.config_text().contains("categorize = false"), "{}", compositor.config_text());
+}

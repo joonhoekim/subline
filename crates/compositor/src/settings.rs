@@ -222,7 +222,7 @@ impl Subline {
         self.look_share();
         self.access_apply();
         self.fonts_apply();
-        if self.home.set_hidden(&self.settings.home_hidden) {
+        if self.home.set_hidden(&self.settings.home_hidden) | self.home.set_categories(&self.settings.home_categories) {
             self.request_redraw();
         }
         self.color_configure();

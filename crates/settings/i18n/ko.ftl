@@ -66,7 +66,7 @@ page-users-words = 계정 이름 사진 아바타 비밀번호 암호 관리자
 page-language = 언어와 지역
 page-language-words = 로케일 locale 형식 날짜 숫자 단위
 page-apps = 앱
-page-apps-words = 기본 앱 브라우저 메일 파일 텍스트 PDF 사진 동영상 음악 독 고정 순서 dock 자동 시작 로그인 autostart 명령 팔레트
+page-apps-words = 기본 앱 브라우저 메일 파일 텍스트 PDF 사진 동영상 음악 독 고정 순서 dock 자동 시작 로그인 autostart 명령 팔레트 분류 카테고리 categories
 page-about = 정보
 page-about-words = 버전 설정 파일 config.toml 기본값 되돌리기 초기화 항목 기기 모델 운영체제 커널 프로세서 메모리 저장 공간
 
@@ -518,6 +518,7 @@ pinned-not-installed = 설치된 앱에서 찾지 못했다
 pinned-unpinned = { $name }을(를) 고정 해제했다
 pinned-choose = 독에 고정할 앱
 apps-launch = 앱 열기
+apps-categories = 홈의 분류
 launchers-title = 직접 만든 앱
 launchers-empty = 만든 앱이 없다
 launchers-about = 명령으로 만든 앱. 홈에 보이고 독에 고정할 수 있다.

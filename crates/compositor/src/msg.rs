@@ -6,7 +6,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg mem [--json]   (where the compositor's memory is, now)
        subline msg pad-log on|off|status|dump [file.jsonl]   (the scrolls going on at the touchpad's edge)
        subline msg preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>|mv <name> <new name>   (grid arrangements kept by name)
-       subline msg inputs|home-apps|home-menu|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|rotation-lock on|off|toggle|switch lid|tablet-mode on|off|light <lux>|backlight [value]|input-pad on|off
+       subline msg inputs|home-apps|home-menu|home-buttons|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|rotation-lock on|off|toggle|switch lid|tablet-mode on|off|light <lux>|backlight [value]|input-pad on|off
        subline msg restart [binary]   (waits until the restarted compositor answers; into another binary if given)
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
        subline msg pick-color [hex|rgb|hsl|hsv]   (the colour picker; prints the colour picked, exit 1 if put away)
@@ -83,6 +83,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, on] if cmd == "input-pad" && (on == "on" || on == "off") => Request::InputPad(on == "on"),
         [cmd] if cmd == "home-apps" => Request::HomeApps,
         [cmd] if cmd == "home-menu" => Request::HomeMenu,
+        [cmd] if cmd == "home-buttons" => Request::HomeButtons,
         [cmd] if cmd == "home-found" => Request::HomeFound,
         [cmd] if cmd == "restart" => return restart(Request::Restart),
         [cmd, binary] if cmd == "restart" => return restart(Request::RestartInto { binary: std::path::absolute(binary)? }),

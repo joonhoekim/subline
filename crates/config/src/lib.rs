@@ -5,6 +5,7 @@
 
 mod actions;
 pub mod bind;
+pub mod categories;
 pub mod commands;
 pub mod displays;
 pub mod file;

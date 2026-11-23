@@ -198,6 +198,7 @@ home-search = Search apps
 home-no-apps = No apps found
 home-unpin = Unpin from dock
 home-hide = Hide from home
+home-category-other = Other
 home-found-windows = Open Windows
 home-found-settings = Settings
 home-found-mine = My Commands

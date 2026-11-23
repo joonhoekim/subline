@@ -66,7 +66,7 @@ page-users-words = account name picture avatar password administrator
 page-language = Language & Region
 page-language-words = locale formats dates numbers units region
 page-apps = Apps
-page-apps-words = default apps browser mail files text PDF photos videos music dock pinned order autostart login startup commands palette
+page-apps-words = default apps browser mail files text PDF photos videos music dock pinned order autostart login startup commands palette categories groups
 page-about = About
 page-about-words = version settings file config.toml defaults reset entries device model operating system kernel processor memory storage disk
 
@@ -524,6 +524,7 @@ pinned-not-installed = Not found among installed apps
 pinned-unpinned = Unpinned { $name }
 pinned-choose = Pin to the Dock
 apps-launch = Opening Apps
+apps-categories = Home Categories
 launchers-title = Your Own Apps
 launchers-empty = No apps made here yet
 launchers-about = Apps made from a command. They show on home and can be pinned to the dock.
