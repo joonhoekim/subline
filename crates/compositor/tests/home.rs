@@ -190,12 +190,15 @@ fn a_held_apps_menu_comes_and_goes_leaving_nothing() {
     fs::create_dir_all(&apps).unwrap();
     fs::write(apps.join("test.menu.desktop"), "[Desktop Entry]\nType=Application\nName=AAA Menu\nExec=true\n").unwrap();
     wait_for("home", || (compositor.state().view == View::Home).then_some(()));
-    let r = wait_for("the app", || match compositor.send(Request::HomeApps) {
+    let rect = || match compositor.send(Request::HomeApps) {
         Response::HomeApps(apps) => apps.into_iter().find(|a| a.id == "test.menu").map(|a| a.rect),
         _ => None,
-    });
-    let at = compositor.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0));
+    };
+    wait_for("the app", rect);
+    // Where it lies once the grid has taken it in, not while it does.
     compositor.wait_still();
+    let r = rect().unwrap();
+    let at = compositor.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0));
     let before = compositor.screenshot();
 
     compositor.replay_events(&[(0, 0, "down", at)]);
