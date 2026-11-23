@@ -89,7 +89,7 @@ fn a_held_swipe_holds_the_map_with_its_lit_cell_where_the_screen_is() {
     assert!(display(&compositor).move_map.is_some(), "held past its time, it stays");
     compositor.replay_events(&lift(&held));
     wait_for("gone after letting go", || display(&compositor).move_map.is_none().then_some(()));
-    assert_eq!(compositor.active_cell(), 4, "short of the commit: back");
+    assert_eq!(compositor.current_cell(), 4, "short of the commit: back");
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn a_window_carried_into_the_next_cell_stays_where_it_was() {
     compositor.wait_still();
     compositor.action(Action::MoveTileLeft);
     let carried = compositor.screenshot();
-    assert_eq!(compositor.active_cell(), 3);
+    assert_eq!(compositor.current_cell(), 3);
     assert_eq!(carried.pixel((1400, 500)), RED.1, "over the emptied cell sliding away under it");
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel((1400, 500)), RED.1);
@@ -160,7 +160,7 @@ fn a_window_carried_into_the_next_cell_stays_where_it_was() {
     compositor.configure("version = 1\n[gesture]\nspring_omega = 8\n[moves]\nmap = false\ncarry = false\n");
     compositor.action(Action::MoveTileRight);
     let riding = compositor.screenshot();
-    assert_eq!(compositor.active_cell(), 4);
+    assert_eq!(compositor.current_cell(), 4);
     assert_ne!(riding.pixel((200, 500)), RED.1, "off, it comes in with the new cell from the right");
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel((200, 500)), RED.1);
@@ -258,7 +258,7 @@ fn a_move_with_no_cell_beyond_ticks_lights_the_edge_and_nudges() {
     let d = display(&compositor);
     assert_eq!((tick.as_str(), d.blocks, d.edge_lit.as_deref()), ("tick", 1, Some("right")));
     compositor.wait_still();
-    assert_eq!((compositor.active_cell(), display(&compositor).edge_lit), (5, None), "still there, the light gone");
+    assert_eq!((compositor.current_cell(), display(&compositor).edge_lit), (5, None), "still there, the light gone");
     assert_eq!(compositor.screenshot().pixel(edge), before, "and the cells back where they were");
 
     // Off: told, but not lit.
@@ -275,12 +275,12 @@ fn a_move_with_no_cell_beyond_ticks_lights_the_edge_and_nudges() {
     assert_eq!(display(&compositor).blocks, 3);
     compositor.replay_events(&lift(&held));
     compositor.wait_still();
-    assert_eq!((display(&compositor).blocks, compositor.active_cell()), (3, 5));
+    assert_eq!((display(&compositor).blocks, compositor.current_cell()), (3, 5));
 
     // A move that goes is not blocked.
     compositor.action(Action::FocusLeft);
     compositor.wait_still();
-    assert_eq!((display(&compositor).blocks, compositor.active_cell()), (3, 4));
+    assert_eq!((display(&compositor).blocks, compositor.current_cell()), (3, 4));
 
     // The top row: lit under the top bar, at the work area's top. A shot counts only if the light
     // was still there after it was taken.

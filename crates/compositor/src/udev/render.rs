@@ -79,8 +79,8 @@ impl Udev {
             tracing::info!(name = output.name(), vrr = ?made, "variable refresh");
             crate::outputs::vrr_set(output, made);
         }
-        let look = sub.color.look(sub.frame);
-        surface.color.apply(drm, &look, sub.color.ramp(output), sub.color.is_fading(sub.frame), Instant::now());
+        let grade = sub.color.grade(sub.frame);
+        surface.color.apply(drm, &grade, sub.color.ramp(output), sub.color.is_fading(sub.frame), Instant::now());
         let GpuFrame { elements, build, shading, offscreen } = stages.frame(renderer, sub, output, &mut surface.turn);
         let rendering = Instant::now();
         let mut submit = None;

@@ -157,7 +157,7 @@ impl<W: PartialEq + Clone> Layout<W> {
         &self.cells
     }
 
-    pub fn active_cell(&self) -> usize {
+    pub fn current_cell(&self) -> usize {
         self.active
     }
 
@@ -366,7 +366,7 @@ impl<W: PartialEq + Clone> Layout<W> {
     }
 
     /// Goes to cell `index` (0-based, row by row), if there is one.
-    pub fn focus_cell(&mut self, index: usize) -> bool {
+    pub fn go_to_cell(&mut self, index: usize) -> bool {
         if index >= self.cells.len() || index == self.active {
             return false;
         }
@@ -614,7 +614,7 @@ mod tests {
     fn grid(rows: usize, columns: usize) -> Layout<u32> {
         let mut r = Layout::default();
         r.set_grid(rows, columns);
-        r.focus_cell(0);
+        r.go_to_cell(0);
         r.arrange(1200, 800, WHOLE);
         r
     }
@@ -639,7 +639,7 @@ mod tests {
     fn a_grid_of_cells_each_split_by_the_windows_it_gets() {
         let mut r = grid(3, 3);
         assert_eq!(r.cells().len(), 9);
-        assert!(r.focus_cell(4));
+        assert!(r.go_to_cell(4));
         assert_eq!(r.cell_of(4), (1, 1));
         r.add_window(1);
         assert_eq!(rects(&mut r), [(1, Rect::new(0, 0, 1200, 800))], "the first fills the cell");
@@ -649,13 +649,13 @@ mod tests {
         assert_eq!(r.active_window(), Some(&3));
         assert_eq!(r.cells().len(), 9, "nothing is added or moved elsewhere");
 
-        r.focus_cell(5);
+        r.go_to_cell(5);
         r.add_window(4);
         let placed = rects(&mut r);
         assert!(placed.contains(&(1, Rect::new(-1200, 0, 600, 800))), "the cell to the left, a screen away: {placed:?}");
         assert!(placed.contains(&(4, Rect::new(0, 0, 1200, 800))));
 
-        r.focus_cell(4);
+        r.go_to_cell(4);
         r.focus_window(&2);
         r.remove_window(&2);
         assert_eq!(r.active_window(), Some(&3), "the sibling takes the space and the focus");
@@ -669,16 +669,16 @@ mod tests {
     #[test]
     fn keys_go_tile_by_tile_then_into_the_next_cell() {
         let mut r = grid(3, 3);
-        r.focus_cell(4);
+        r.go_to_cell(4);
         for w in 1..=3 {
             r.add_window(w);
         }
-        r.focus_cell(5);
+        r.go_to_cell(5);
         r.add_window(4);
         r.add_window(5);
-        r.focus_cell(3);
+        r.go_to_cell(3);
         r.add_window(6);
-        r.focus_cell(4);
+        r.go_to_cell(4);
         r.focus_window(&1);
 
         assert!(r.focus(Dir::Right));
@@ -686,19 +686,19 @@ mod tests {
         assert!(r.focus(Dir::Down));
         assert_eq!(r.active_window(), Some(&3));
         assert!(r.focus(Dir::Right), "past the cell's right edge");
-        assert_eq!((r.active_cell(), r.active_window()), (5, Some(&4)), "4 has the left half of the next cell");
+        assert_eq!((r.current_cell(), r.active_window()), (5, Some(&4)), "4 has the left half of the next cell");
         assert!(r.focus(Dir::Right));
         assert_eq!(r.active_window(), Some(&5));
         assert!(!r.focus(Dir::Right), "nothing right of the last column");
 
         assert!(r.focus(Dir::Left));
         assert!(r.focus(Dir::Left));
-        assert_eq!((r.active_cell(), r.active_window()), (4, Some(&2)), "coming back at the upper half's height");
+        assert_eq!((r.current_cell(), r.active_window()), (4, Some(&2)), "coming back at the upper half's height");
         assert!(r.focus(Dir::Left));
         assert!(r.focus(Dir::Left));
-        assert_eq!((r.active_cell(), r.active_window()), (3, Some(&6)));
+        assert_eq!((r.current_cell(), r.active_window()), (3, Some(&6)));
         assert!(r.focus(Dir::Up), "up into an empty cell");
-        assert_eq!((r.active_cell(), r.active_window()), (0, None));
+        assert_eq!((r.current_cell(), r.active_window()), (0, None));
         assert!(!r.focus(Dir::Up));
         assert!(!r.focus(Dir::Left));
     }
@@ -706,17 +706,17 @@ mod tests {
     #[test]
     fn swipes_go_cell_by_cell_whatever_the_tiles() {
         let mut r = grid(3, 3);
-        r.focus_cell(4);
+        r.go_to_cell(4);
         r.add_window(1);
         r.add_window(2);
         r.focus_window(&1);
         assert!(r.has_cell(Dir::Right));
         assert!(r.go(Dir::Right));
-        assert_eq!(r.active_cell(), 5);
+        assert_eq!(r.current_cell(), 5);
         assert!(!r.has_cell(Dir::Right), "the grid ends");
         assert!(!r.go(Dir::Right));
         assert!(r.go(Dir::Down));
-        assert_eq!(r.active_cell(), 8);
+        assert_eq!(r.current_cell(), 8);
         assert!(!r.has_cell(Dir::Down));
         assert!(!r.go(Dir::Down));
         r.go(Dir::Up);
@@ -727,26 +727,26 @@ mod tests {
     #[test]
     fn moving_a_tile_swaps_within_and_splits_its_way_into_the_next_cell() {
         let mut r = grid(3, 3);
-        r.focus_cell(4);
+        r.go_to_cell(4);
         r.add_window(1);
         r.add_window(2);
         assert!(r.move_tile(Dir::Left));
         assert_eq!(order(&r, 4), [2, 1], "traded places");
         assert_eq!(r.active_window(), Some(&2));
-        r.focus_cell(5);
+        r.go_to_cell(5);
         r.add_window(3);
         r.focus_window(&1);
         assert!(r.move_tile(Dir::Right), "past the edge");
-        assert_eq!(r.active_cell(), 5);
+        assert_eq!(r.current_cell(), 5);
         assert_eq!(order(&r, 5), [3, 1]);
         assert_eq!(r.active_window(), Some(&1));
         assert!(rects(&mut r).contains(&(1, Rect::new(600, 0, 600, 800))), "it shares the tile focused there");
         assert_eq!(order(&r, 4), [2]);
         assert!(r.move_tile(Dir::Down));
-        assert_eq!((r.active_cell(), order(&r, 8)), (8, vec![1]), "down into the empty cell, filling it");
+        assert_eq!((r.current_cell(), order(&r, 8)), (8, vec![1]), "down into the empty cell, filling it");
         assert!(!r.move_tile(Dir::Down), "nothing below the last row");
         assert!(!r.move_tile(Dir::Right));
-        r.focus_cell(0);
+        r.go_to_cell(0);
         assert!(!r.move_tile(Dir::Right), "an empty cell has nothing to move");
     }
 
@@ -773,7 +773,7 @@ mod tests {
     fn a_smaller_grid_keeps_the_middle_and_moves_the_rest_to_the_nearest_cell() {
         let mut r = grid(3, 3);
         for (cell, w) in [(0, 1), (2, 2), (4, 3), (8, 4), (8, 5), (7, 6)] {
-            r.focus_cell(cell);
+            r.go_to_cell(cell);
             r.add_window(w);
         }
         r.focus_window(&4);
@@ -782,7 +782,7 @@ mod tests {
         assert_eq!(order(&r, 0), [1]);
         assert_eq!(order(&r, 1), [3, 6], "the middle row stays; the cells above and below join it");
         assert_eq!(order(&r, 2), [2, 4, 5]);
-        assert_eq!((r.active_cell(), r.active_window()), (2, Some(&4)), "the focused window keeps the focus");
+        assert_eq!((r.current_cell(), r.active_window()), (2, Some(&4)), "the focused window keeps the focus");
         r.set_grid(3, 3);
         assert_eq!(order(&r, 4), [3, 6], "back in the middle");
         assert!(order(&r, 1).is_empty());
@@ -833,13 +833,13 @@ mod tests {
 
         assert_eq!(r.drop_rect(Some(&1), &Landing::Into(2)), Some((2, Rect { x: 0, y: 0, w: 1200, h: 800 })));
         assert!(r.drop_window(&1, &Landing::Into(2)));
-        assert_eq!((r.active_cell(), order(&r, 0), order(&r, 2)), (2, vec![2], vec![1]));
+        assert_eq!((r.current_cell(), order(&r, 0), order(&r, 2)), (2, vec![2], vec![1]));
         assert!(!r.drop_window(&1, &Landing::Into(2)), "into its own cell: nothing");
 
         r.add_window(3);
         assert!(r.drop_window(&2, &Landing::Swap(1)), "across cells");
         assert_eq!((order(&r, 0), order(&r, 2)), (vec![1], vec![2, 3]));
-        assert_eq!((r.active_cell(), r.active_window()), (2, Some(&2)));
+        assert_eq!((r.current_cell(), r.active_window()), (2, Some(&2)));
         assert_eq!(r.drop_rect(None, &Landing::Share(3)), Some((2, Rect { x: 600, y: 400, w: 600, h: 400 })), "a new window shares as it would");
         assert!(r.drop_window(&1, &Landing::Share(3)));
         assert_eq!(order(&r, 2), [2, 3, 1]);
@@ -917,7 +917,7 @@ mod tests {
                         r.go(dir);
                     }
                     11 => {
-                        r.focus_cell(rng.below(r.cells().len() + 1));
+                        r.go_to_cell(rng.below(r.cells().len() + 1));
                     }
                     12 => {
                         match rng.below(3) {

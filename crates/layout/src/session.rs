@@ -177,7 +177,7 @@ impl<W: PartialEq + Clone> Session<W> {
         }
         if last {
             for (g, grid) in saved.grids.iter().enumerate() {
-                grids.get_mut(g).focus_cell(target(g, grid.active));
+                grids.get_mut(g).go_to_cell(target(g, grid.active));
             }
         }
         // The slots first, so the grids whose windows are coming back stay through the settling.
@@ -315,7 +315,7 @@ impl<W: PartialEq + Clone> Session<W> {
         if self.slots.iter().all(|s| s.taken.is_some()) {
             let slots = &self.slots;
             let focus: Vec<(usize, W)> = slots.iter().filter(|s| s.active && !s.focused).chain(slots.iter().filter(|s| s.focused)).filter_map(|s| Some((s.grid, s.taken.clone()?))).collect();
-            let starts: Vec<usize> = (0..grids.len()).map(|g| grids.get(g).active_cell()).collect();
+            let starts: Vec<usize> = (0..grids.len()).map(|g| grids.get(g).current_cell()).collect();
             for (grid, window) in focus {
                 if grids.get(grid).windows().any(|w| *w == window) {
                     grids.get_mut(grid).focus_window(&window);
@@ -323,7 +323,7 @@ impl<W: PartialEq + Clone> Session<W> {
             }
             if stay {
                 for (g, at) in starts.into_iter().enumerate() {
-                    grids.get_mut(g).focus_cell(at);
+                    grids.get_mut(g).go_to_cell(at);
                 }
             }
             // All are back; the slots stay until the wait is over for `retitled`.
@@ -383,7 +383,7 @@ impl<W: PartialEq + Clone> Session<W> {
             };
             let layout = grids.get(g);
             let (rows, columns) = layout.grid();
-            let mut grid = SavedGrid { active: layout.active_cell(), cells: Vec::new(), display: Some(home), size: Some([rows, columns]) };
+            let mut grid = SavedGrid { active: layout.current_cell(), cells: Vec::new(), display: Some(home), size: Some([rows, columns]) };
             for ws in layout.cells() {
                 let windows: Vec<SavedWindow> = ws.windows().iter().filter_map(|w| Some(SavedWindow { app_id: app_id(w)?, title: title(w) })).collect();
                 // A shape only fits when every window in it is saved.
@@ -453,7 +453,7 @@ mod tests {
             let row = || {
                 let mut layout = Layout::default();
                 layout.set_grid(1, 3);
-                layout.focus_cell(0);
+                layout.go_to_cell(0);
                 layout
             };
             Self((0..9).map(|_| (row(), None)).collect())

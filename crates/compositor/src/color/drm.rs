@@ -1,6 +1,6 @@
-//! A CRTC's colour properties: its CTM and gamma LUT, found once and set as the look and a
+//! A CRTC's colour properties: its CTM and gamma LUT, found once and set as the grade and a
 //! client's ramp ask. Setting one is a blocking commit of that property alone that waits about a
-//! refresh, so while the colour fades it goes at most `SPACING` apart; the look it comes to
+//! refresh, so while the colour fades it goes at most `SPACING` apart; the grade it comes to
 //! rest at always goes.
 //!
 //! The CTM is never cleared, only set to the identity: msm makes a full modeset (the screen
@@ -12,7 +12,7 @@ use std::{
 };
 
 use smithay::reexports::drm::control::{Device, crtc, property};
-use subline_color::{Look, Matrix};
+use subline_color::{Grade, Matrix};
 
 use super::{Hardware, Path};
 
@@ -67,13 +67,13 @@ impl Crtc {
         self.sent = None;
     }
 
-    /// Sends what `look` and the client's `ramp` ask of the CRTC; `moving` while it fades.
-    pub fn apply(&mut self, drm: &(impl Device + AsFd), look: &Look, ramp: Option<&[u16]>, moving: bool, now: Instant) -> Path {
+    /// Sends what `grade` and the client's `ramp` ask of the CRTC; `moving` while it fades.
+    pub fn apply(&mut self, drm: &(impl Device + AsFd), grade: &Grade, ramp: Option<&[u16]>, moving: bool, now: Instant) -> Path {
         let hardware = self.hardware();
-        let path = hardware.path(look);
-        let ctm = self.ctm.map(|_| if path == Path::Ctm { look.matrix } else { Matrix::IDENTITY });
+        let path = hardware.path(grade);
+        let ctm = self.ctm.map(|_| if path == Path::Ctm { grade.matrix } else { Matrix::IDENTITY });
         let lut = self.lut.and_then(|(_, size)| {
-            let gains = if path == Path::Lut { look.matrix.gains() } else { [1.0; 3] };
+            let gains = if path == Path::Lut { grade.matrix.gains() } else { [1.0; 3] };
             (path == Path::Lut || ramp.is_some()).then(|| subline_color::lut(size as usize, gains, ramp))
         });
         let want = Sent { ctm, lut };

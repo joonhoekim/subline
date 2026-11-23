@@ -162,27 +162,27 @@ impl Knobs {
     }
 
     /// The screen's colour at `now`: night light after grayscale after invert.
-    pub fn target(&self, now: Clock) -> Look {
+    pub fn target(&self, now: Clock) -> Grade {
         let night = if self.night_on(now) { Matrix::diagonal(temperature(self.kelvin)) } else { Matrix::IDENTITY };
         let gray = if self.grayscale { Matrix::grayscale() } else { Matrix::IDENTITY };
-        Look { matrix: night.mul(&gray), invert: if self.invert { 1.0 } else { 0.0 } }
+        Grade { matrix: night.mul(&gray), invert: if self.invert { 1.0 } else { 0.0 } }
     }
 }
 
 /// The screen's colour: `matrix · mix(c, 1 − c, invert)`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Look {
+pub struct Grade {
     pub matrix: Matrix,
     pub invert: f64,
 }
 
-impl Default for Look {
+impl Default for Grade {
     fn default() -> Self {
         Self { matrix: Matrix::IDENTITY, invert: 0.0 }
     }
 }
 
-impl Look {
+impl Grade {
     pub fn is_plain(&self) -> bool {
         self.matrix.is_identity() && self.invert == 0.0
     }
@@ -198,21 +198,21 @@ impl Look {
     }
 }
 
-/// The colour on its way from one look to another.
+/// The colour on its way from one grade to another.
 #[derive(Debug, Clone, Copy)]
 pub struct Fade {
-    from: Look,
-    to: Look,
+    from: Grade,
+    to: Grade,
     start: Instant,
     length: Duration,
 }
 
 impl Fade {
-    pub fn still(look: Look, now: Instant) -> Self {
-        Self { from: look, to: look, start: now, length: Duration::ZERO }
+    pub fn still(grade: Grade, now: Instant) -> Self {
+        Self { from: grade, to: grade, start: now, length: Duration::ZERO }
     }
 
-    pub fn value(&self, now: Instant) -> Look {
+    pub fn value(&self, now: Instant) -> Grade {
         let t = if self.length.is_zero() { 1.0 } else { (now.saturating_duration_since(self.start).as_secs_f64() / self.length.as_secs_f64()).clamp(0.0, 1.0) };
         if t >= 1.0 {
             return self.to;
@@ -220,7 +220,7 @@ impl Fade {
         self.from.lerp(&self.to, t * t * (3.0 - 2.0 * t))
     }
 
-    pub fn target(&self) -> Look {
+    pub fn target(&self) -> Grade {
         self.to
     }
 
@@ -229,7 +229,7 @@ impl Fade {
     }
 
     /// Off to `to` over `length`, from what shows at `now`; the same target keeps its way.
-    pub fn aim(&mut self, to: Look, length: Duration, now: Instant) {
+    pub fn aim(&mut self, to: Grade, length: Duration, now: Instant) {
         if to == self.to {
             return;
         }
@@ -326,9 +326,9 @@ mod tests {
     }
 
     #[test]
-    fn the_knobs_make_one_look() {
+    fn the_knobs_make_one_grade() {
         let mut k = Knobs { night: true, kelvin: 3500.0, ..Knobs::default() };
-        assert!(Look::default().is_plain());
+        assert!(Grade::default().is_plain());
         assert!(Knobs::default().target(Clock(0)).is_plain());
         let night = k.target(Clock(0));
         assert!(near(night.matrix.gains(), temperature(3500.0)) && night.matrix.is_diagonal());
@@ -336,10 +336,10 @@ mod tests {
         assert!(k.target(Clock::at(12, 0)).is_plain(), "out of its times");
         k.grayscale = true;
         k.invert = true;
-        let look = k.target(Clock::at(21, 0));
-        assert_eq!(look.invert, 1.0);
-        assert!(near(look.apply([1.0, 1.0, 1.0]), [0.0; 3]), "white turns black");
-        let black = look.apply([0.0, 0.0, 0.0]);
+        let grade = k.target(Clock::at(21, 0));
+        assert_eq!(grade.invert, 1.0);
+        assert!(near(grade.apply([1.0, 1.0, 1.0]), [0.0; 3]), "white turns black");
+        let black = grade.apply([0.0, 0.0, 0.0]);
         assert!(near(black, temperature(3500.0)), "black turns to night light's white: {black:?}");
     }
 
@@ -347,23 +347,23 @@ mod tests {
     fn a_fade_goes_smoothly_and_turns_back_from_where_it_is() {
         let t0 = Instant::now();
         let s = Duration::from_secs(1);
-        let warm = Look { matrix: Matrix::diagonal([1.0, 0.6, 0.2]), invert: 0.0 };
-        let mut fade = Fade::still(Look::default(), t0);
+        let warm = Grade { matrix: Matrix::diagonal([1.0, 0.6, 0.2]), invert: 0.0 };
+        let mut fade = Fade::still(Grade::default(), t0);
         assert!(!fade.is_moving(t0));
         fade.aim(warm, 2 * s, t0);
-        assert!(fade.is_moving(t0) && fade.value(t0) == Look::default());
+        assert!(fade.is_moving(t0) && fade.value(t0) == Grade::default());
         let mid = fade.value(t0 + s).matrix.gains();
         assert!(near(mid, [1.0, 0.8, 0.6]), "halfway at half time: {mid:?}");
         let early = fade.value(t0 + s / 10).matrix.gains()[2];
         assert!(early > 0.98, "slow to start: {early}");
         assert_eq!(fade.value(t0 + 3 * s), warm);
         assert!(!fade.is_moving(t0 + 2 * s));
-        fade.aim(Look::default(), 2 * s, t0 + s);
+        fade.aim(Grade::default(), 2 * s, t0 + s);
         assert!(near(fade.value(t0 + s).matrix.gains(), mid), "turns back from what shows");
         let again = fade;
-        fade.aim(Look::default(), 2 * s, t0 + s + s / 2);
+        fade.aim(Grade::default(), 2 * s, t0 + s + s / 2);
         assert_eq!(fade.value(t0 + 2 * s), again.value(t0 + 2 * s), "the same target keeps its way");
-        let mut instant = Fade::still(Look::default(), t0);
+        let mut instant = Fade::still(Grade::default(), t0);
         instant.aim(warm, Duration::ZERO, t0);
         assert_eq!(instant.value(t0), warm);
     }

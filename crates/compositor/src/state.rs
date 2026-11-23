@@ -542,7 +542,7 @@ impl Subline {
         self.pip_place();
         self.layouts_changed();
 
-        let focus_key = (self.layout().active_cell(), focus.as_ref().map(window_id));
+        let focus_key = (self.layout().current_cell(), focus.as_ref().map(window_id));
         if self.last_focus != Some(focus_key) {
             self.last_focus = Some(focus_key);
             self.pip_take_keys(None);
@@ -605,7 +605,7 @@ impl Subline {
             (p.x, p.y, p.width, p.height) = (p.cell.x - area.x, p.cell.y - area.y, view.size.w, view.size.h - keys);
         }
         let active = self.layout().active_window().cloned();
-        let cell = self.layout().active_cell();
+        let cell = self.layout().current_cell();
 
         let now = Instant::now();
         let Some(Rested { moved, follow }) = self.rest_follow(view, now, commit) else { return Laid::RestMoved };
@@ -710,7 +710,7 @@ impl Subline {
     /// motion by the jump, so the windows go there from where they were drawn. None without
     /// `commit` when the place changed, which only a relayout may take up.
     fn rest_follow(&mut self, view: Rectangle<i32, Logical>, now: Instant, commit: bool) -> Option<Rested> {
-        let cell = self.layout().active_cell();
+        let cell = self.layout().current_cell();
         let (row, column) = self.layout().cell_of(cell);
         let rest = crate::displays::Rest { along: column as i32 * view.size.w, row, cell, grid: self.layout().grid() };
         if !commit && self.desk().last_rest != Some(rest) {

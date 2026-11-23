@@ -124,7 +124,7 @@ fn moving_a_window_trades_tiles_then_crosses_into_the_next_cell() {
     assert_eq!(cells(&compositor)[5], [("test.b".to_owned(), [0, 0, 1520, 920])], "filling the empty cell");
     assert_eq!(cells(&compositor)[4], [("test.a".to_owned(), [0, 0, 1520, 920])]);
     compositor.action(Action::MoveTileRight);
-    assert_eq!(compositor.active_cell(), 5, "nothing right of the last column");
+    assert_eq!(compositor.current_cell(), 5, "nothing right of the last column");
 
     compositor.action(Action::FocusLeft);
     compositor.action(Action::MoveTileRight);
@@ -199,17 +199,17 @@ fn a_held_swipe_shows_the_next_cell_and_rubber_bands_at_the_edge() {
     assert_eq!(shot.pixel((1460, 500)), BLUE.1, "the next cell comes in beside it");
     compositor.replay_events(&lift(&held));
     compositor.wait_still();
-    assert_eq!(compositor.active_cell(), 4, "held and let go short of the commit: back");
+    assert_eq!(compositor.current_cell(), 4, "held and let go short of the commit: back");
 
     compositor.action(Action::FocusRight);
     compositor.wait_still();
-    assert_eq!(compositor.active_cell(), 5);
+    assert_eq!(compositor.current_cell(), 5);
     compositor.replay_events(&held);
     let shot = compositor.screenshot();
     assert_eq!(shot.pixel((1420, 500)), BLUE.1, "nothing beyond the last column: it hardly moves");
     compositor.replay_events(&lift(&held));
     compositor.wait_still();
-    assert_eq!(compositor.active_cell(), 5);
+    assert_eq!(compositor.current_cell(), 5);
 }
 
 #[test]
@@ -405,7 +405,7 @@ fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
 
     // A tap on green's tile goes straight to it.
     compositor.tap((((c.0 + c.2) / 2) as f64 / 1520.0, ((c.1 + c.3) / 2) as f64 / 952.0));
-    assert_eq!((compositor.active_cell(), level(&compositor)), (2, (View::Cell, false)));
+    assert_eq!((compositor.current_cell(), level(&compositor)), (2, (View::Cell, false)));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
     compositor.wait_still();
 
@@ -415,7 +415,7 @@ fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
     compositor.wait_still();
     let b = bounds(&compositor.screenshot(), BLUE.1).unwrap();
     compositor.tap((((b.0 + b.2) / 2 + pitch.0) as f64 / 1520.0, ((b.1 + b.3) / 2) as f64 / 952.0));
-    assert_eq!((compositor.active_cell(), compositor.state().view), (7, View::Home));
+    assert_eq!((compositor.current_cell(), compositor.state().view), (7, View::Home));
 
     compositor.send(Request::Cell(5));
     compositor.action(Action::Overview);
@@ -518,7 +518,7 @@ fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a
     let config = format!("{}[gesture]\nbottom_overview = true\n", common::TWO_STAGES);
     let compositor = Compositor::new("1520x952").config(&config).start();
     let _windows = three_cells(&compositor);
-    let start = compositor.active_cell();
+    let start = compositor.current_cell();
 
     swipe(&compositor, four_pinch(0, (0.5, 0.5), 1.0, 0.4, 160, 0));
     assert_eq!(level(&compositor), (View::Overview, false));
@@ -551,7 +551,7 @@ fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a
     assert_eq!(level(&compositor), (View::Overview, false), "down a level");
     compositor.wait_still();
     swipe(&compositor, four_fingers(9_000_000, (0.5, 0.3), (0.5, 0.6), 160, 0));
-    assert_eq!((compositor.active_cell(), level(&compositor)), (start, (View::Cell, false)));
+    assert_eq!((compositor.current_cell(), level(&compositor)), (start, (View::Cell, false)));
 
     compositor.action(Action::Overview);
     compositor.action(Action::Overview);
@@ -650,7 +650,7 @@ fn a_grid_too_big_for_the_screen_pans_in_the_whole_view() {
     compositor.wait_still();
     let moved = bounds(&compositor.screenshot(), RED.1).unwrap();
     assert!(moved.1 > a.1 + 20, "the grid follows the finger down: {a:?} {moved:?}");
-    assert_eq!((compositor.active_cell(), level(&compositor)), (40, (View::Overview, true)), "panning goes nowhere");
+    assert_eq!((compositor.current_cell(), level(&compositor)), (40, (View::Overview, true)), "panning goes nowhere");
 
     compositor.replay_finger(&common::drag((0.5, 0.12), (0.5, 0.9), 300));
     compositor.wait_still();
@@ -786,7 +786,7 @@ fn a_grids_size_changes_around_its_middle() {
     assert_eq!(apps(&compositor, 4), ["test.b"], "the middle stays the middle");
     assert_eq!(apps(&compositor, 0), ["test.c"], "a corner past the edge goes to the nearest cell");
     assert_eq!(apps(&compositor, 2), ["test.d"], "the cell beside the middle's corner keeps its place to it");
-    assert_eq!(compositor.active_cell(), 2, "the current cell goes with it");
+    assert_eq!(compositor.current_cell(), 2, "the current cell goes with it");
     assert_eq!(sizes(&compositor), [(1, Some([3, 3])), (2, Some([3, 3]))]);
 
     compositor.configure(&config("rows = 1\nsize_2 = \"5x5\"\n"));
@@ -945,7 +945,7 @@ fn at_a_glance_the_view_holds_still_unless_it_follows() {
     compositor.action(Action::FocusRight);
     compositor.wait_still();
     assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a), "still, the current cell off the screen or not");
-    assert_eq!(compositor.active_cell(), 6);
+    assert_eq!(compositor.current_cell(), 6);
 }
 
 #[test]
@@ -1015,7 +1015,7 @@ fn the_overview_revealing_keeps_its_view_while_the_current_cell_is_in_sight() {
     compositor.wait_still();
     keep_shot(&compositor, "reveal-after-right");
     assert!(close(red(), a) && close(bounds(&compositor.screenshot(), BLUE.1).unwrap(), b), "blue is in sight: the tiles stay");
-    assert_eq!(compositor.active_cell(), 5);
+    assert_eq!(compositor.current_cell(), 5);
 
     compositor.action(Action::FocusLeft);
     compositor.action(Action::FocusLeft);
@@ -1055,13 +1055,13 @@ fn a_hand_pan_in_the_revealing_overview_lands_on_a_cell() {
     // As three fingers: 9.5 mm, slowly, is short of the commit.
     compositor.replay_finger(&common::drag((0.5, 0.5), (0.55, 0.5), 600));
     compositor.wait_still();
-    assert_eq!(compositor.active_cell(), 5, "a short pan springs back");
+    assert_eq!(compositor.current_cell(), 5, "a short pan springs back");
 
     // The finger takes the sheet from where it is shown, past the commit (28 mm), and lets it land on
     // red, in the middle.
     compositor.replay_finger(&common::drag((0.5, 0.5), (0.65, 0.5), 600));
     compositor.wait_still();
-    assert_eq!(compositor.active_cell(), 4);
+    assert_eq!(compositor.current_cell(), 4);
     assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a), "red where it was, the middle");
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -1075,16 +1075,16 @@ fn a_swipe_out_of_a_cell_leaves_its_focus_where_it_was() {
     let _a = compositor.open("test.a", RED.0);
     let _b = compositor.open("test.b", BLUE.0);
     compositor.wait_still();
-    let cell = compositor.active_cell();
+    let cell = compositor.current_cell();
     assert_eq!(cells(&compositor)[cell][0].1[0], 0, "a on the left");
 
     // The first finger lands on a's tile.
     swipe(&compositor, common::three_fingers(1_000_000, (0.45, 0.5), (0.15, 0.5), 250));
     compositor.wait_still();
-    assert_eq!(compositor.active_cell(), cell + 1);
+    assert_eq!(compositor.current_cell(), cell + 1);
     assert_eq!(compositor.state().cells[cell].active_tile, 1, "b still focused there");
     swipe(&compositor, common::three_fingers(2_000_000, (0.45, 0.5), (0.75, 0.5), 250));
     compositor.wait_still();
-    assert_eq!(compositor.active_cell(), cell);
+    assert_eq!(compositor.current_cell(), cell);
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
 }

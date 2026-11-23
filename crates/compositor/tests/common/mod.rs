@@ -578,7 +578,7 @@ impl Compositor {
         self.send(Request::Replay { path });
     }
 
-    pub fn active_cell(&self) -> usize {
+    pub fn current_cell(&self) -> usize {
         self.state().current_cell
     }
 

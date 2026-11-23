@@ -34,7 +34,7 @@ impl Subline {
                     }
                 })
                 .collect(),
-            current_cell: self.layout().active_cell(),
+            current_cell: self.layout().current_cell(),
             grid: Some(self.layout().grid().into()),
             focused_window: self.layout().active_window().map(window_id),
             animating: self.is_animating(),

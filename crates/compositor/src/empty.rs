@@ -332,7 +332,7 @@ impl Subline {
     }
 
     pub fn empty_raise(&mut self, up: bool, velocity: f64) {
-        let (now, omega, active) = (Instant::now(), self.recognizer.config.spring_omega, self.layout().active_cell());
+        let (now, omega, active) = (Instant::now(), self.recognizer.config.spring_omega, self.layout().current_cell());
         self.desk_mut().empty.raise_to(up, velocity, active, now, omega);
         self.empty_raised(up);
     }
@@ -345,7 +345,7 @@ impl Subline {
     }
 
     pub fn empty_settle(&mut self) {
-        let (active, rest, overview) = (self.layout().active_cell(), at_rest(self.layout()), self.desk().shell.view == View::Overview);
+        let (active, rest, overview) = (self.layout().current_cell(), at_rest(self.layout()), self.desk().shell.view == View::Overview);
         self.desk_mut().empty.settle(active, rest, overview);
     }
 
@@ -363,7 +363,7 @@ impl Subline {
     /// `velocity`: the finger's, down positive, logical px/s.
     pub fn empty_drag_end(&mut self, velocity: f64) {
         let Some(view) = self.viewport() else { return };
-        let (config, active) = (self.recognizer.config.clone(), self.layout().active_cell());
+        let (config, active) = (self.recognizer.config.clone(), self.layout().current_cell());
         let px_per_mm = self.mm(1.0);
         let up = self.desk_mut().empty.release(velocity, view.size.h, px_per_mm, &config, active, Instant::now());
         self.empty_raised(up);

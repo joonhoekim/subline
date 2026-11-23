@@ -140,14 +140,14 @@ fn dropping_a_tile_back_on_itself_changes_nothing() {
 fn a_tile_held_at_the_screens_edge_goes_into_the_next_cell() {
     let (compositor, _a, _b) = two();
     let t = hold_and_move(&compositor, (0.51, 0.5), &[(0.998, 0.5)]);
-    assert_eq!(compositor.active_cell(), 5, "the grid slid to the cell beyond the edge");
+    assert_eq!(compositor.current_cell(), 5, "the grid slid to the cell beyond the edge");
     std::thread::sleep(Duration::from_millis(400));
     let events = path(t + 16_000, (0.998, 0.5), &[(0.5, 0.5)]);
     compositor.replay_events(&events);
     compositor.replay_events(&[(events.last().unwrap().0 + 8_000, 0, "up", (0.5, 0.5))]);
     assert_eq!(cells(&compositor)[5], [("test.b".to_owned(), [0, 0, 1520, 920])], "it fills the empty cell");
     assert_eq!(apps(&compositor, 4), ["test.a"]);
-    assert_eq!((compositor.active_cell(), compositor.state().view), (5, View::Cell));
+    assert_eq!((compositor.current_cell(), compositor.state().view), (5, View::Cell));
 }
 
 #[test]

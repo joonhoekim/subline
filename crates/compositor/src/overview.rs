@@ -357,13 +357,13 @@ impl Subline {
                 return;
             }
             Target::Row(index) => {
-                if self.layout_mut().focus_cell(index) {
+                if self.layout_mut().go_to_cell(index) {
                     self.relayout();
                 }
                 return;
             }
             Target::Cell(index) => {
-                self.layout_mut().focus_cell(index);
+                self.layout_mut().go_to_cell(index);
             }
             Target::Grid(grid) => {
                 self.show_grid(grid);
@@ -634,7 +634,7 @@ impl Scene<'_> {
             let (dx, dy) = if drag.axis == Axis::Horizontal { (drag.landing, 0) } else { (0, drag.landing) };
             layout.cell_beside(dx, dy)
         });
-        let current = landing.unwrap_or(layout.active_cell()).min(all.len().saturating_sub(1));
+        let current = landing.unwrap_or(layout.current_cell()).min(all.len().saturating_sub(1));
         all
             .iter()
             .zip(titles)
@@ -911,7 +911,7 @@ impl Scene<'_> {
     /// does: in the area's middle, or just in sight; never past the grid's edges.
     pub fn whole_follow_pan(&self, from: Point<f64, Logical>) -> Point<f64, Logical> {
         let (Some(zoom), Some(first), Some(last)) = (self.whole_zoom(), self.grid_cells.first(), self.grid_cells.last()) else { return Point::default() };
-        let Some(cell) = self.grid_cells.get(self.layout.active_cell()) else { return Point::default() };
+        let Some(cell) = self.grid_cells.get(self.layout.current_cell()) else { return Point::default() };
         let area = self.whole_area();
         let (grid, cell) = ((middle(first.to_f64()) + middle(last.to_f64())).downscale(2.0), cell.to_f64());
         let (sx, sy) = self.spread_at(zoom);
@@ -1456,7 +1456,7 @@ impl Subline {
         let menu = self.grid_menu_shown(here.display, here.viewport, pressed, here.frame);
         let grow = self.settings.number("gesture.menu_grow");
         self.parts(here, |p| {
-            let active = p.cx.layout.active_cell();
+            let active = p.cx.layout.current_cell();
             let (focused, zoom) = {
                 let scene = Scene::of(&p.cx, &*p.desk, p.drag, p.space, p.dialogs);
                 (scene.empty_cells().into_iter().find(|(i, _)| *i == active).map(|(_, r)| r), scene.camera.zoom(scene.frame))

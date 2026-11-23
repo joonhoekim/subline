@@ -389,8 +389,8 @@ fn a_shader_whose_motion_knob_is_at_zero_stands_still() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn through(look: &subline_color::Look, c: [u8; 3]) -> [u8; 3] {
-    look.apply(c.map(|v| v as f64 / 255.0)).map(|v| (v * 255.0).round() as u8)
+fn through(grade: &subline_color::Grade, c: [u8; 3]) -> [u8; 3] {
+    grade.apply(c.map(|v| v as f64 / 255.0)).map(|v| (v * 255.0).round() as u8)
 }
 
 #[test]
@@ -404,12 +404,12 @@ fn night_light_and_the_filters_go_through_the_shader_on_the_gpu() {
     wait_for("the window", || (compositor.screenshot().pixel(at) == [0x30, 0x60, 0xc0]).then_some(()));
     assert_eq!(compositor.state().color.displays[0].path, "shader", "no CTM here");
     let knobs = |grayscale, invert| subline_color::Knobs { night: true, kelvin: 3000.0, grayscale, invert, ..Default::default() };
-    let look = knobs(true, false).target(subline_color::Clock(0));
-    wait_for("a warm gray", || near(compositor.shown().pixel(at), through(&look, [0x30, 0x60, 0xc0]), 2).then_some(()));
+    let grade = knobs(true, false).target(subline_color::Clock(0));
+    wait_for("a warm gray", || near(compositor.shown().pixel(at), through(&grade, [0x30, 0x60, 0xc0]), 2).then_some(()));
 
     compositor.configure("version = 1\n[night]\nenabled = true\ntemperature = 3000\n[color]\ninvert = true\nfade = 0\n");
-    let look = knobs(false, true).target(subline_color::Clock(0));
-    wait_for("inverted and warm", || near(compositor.shown().pixel(at), through(&look, [0x30, 0x60, 0xc0]), 2).then_some(()));
+    let grade = knobs(false, true).target(subline_color::Clock(0));
+    wait_for("inverted and warm", || near(compositor.shown().pixel(at), through(&grade, [0x30, 0x60, 0xc0]), 2).then_some(()));
 
     // After the user's shader, in the same pass: its inverse inverted again, warmed.
     let dir = std::env::temp_dir().join(format!("subline-test-tint-{}", std::process::id()));
@@ -417,8 +417,8 @@ fn night_light_and_the_filters_go_through_the_shader_on_the_gpu() {
     let shader = dir.join("invert.frag");
     std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
     compositor.configure(&format!("version = 1\n[shaders]\nchain = [\"{}\"]\n[night]\nenabled = true\ntemperature = 3000\n[color]\ninvert = true\nfade = 0\n", shader.display()));
-    let look = knobs(false, false).target(subline_color::Clock(0));
-    wait_for("the user's, then the colour", || near(compositor.shown().pixel(at), through(&look, [0x30, 0x60, 0xc0]), 2).then_some(()));
+    let grade = knobs(false, false).target(subline_color::Clock(0));
+    wait_for("the user's, then the colour", || near(compositor.shown().pixel(at), through(&grade, [0x30, 0x60, 0xc0]), 2).then_some(()));
 
     compositor.configure("version = 1\n");
     wait_for("plain again", || near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));

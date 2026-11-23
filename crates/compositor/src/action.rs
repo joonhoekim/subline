@@ -253,7 +253,7 @@ impl Subline {
                 self.launch(&command, None);
             }
             Bound::Cell(n) => {
-                if self.layout_mut().focus_cell(n - 1) {
+                if self.layout_mut().go_to_cell(n - 1) {
                     self.relayout();
                 }
             }
@@ -272,7 +272,7 @@ impl Subline {
             Action::FocusDown => self.focus_towards(Dir::Down),
             Action::FocusDefaultCell => {
                 let start = self.start_cell();
-                self.layout_mut().focus_cell(start)
+                self.layout_mut().go_to_cell(start)
             }
             Action::MoveTileLeft => self.tiles_carry(|l| l.move_tile(Dir::Left)),
             Action::MoveTileRight => self.tiles_carry(|l| l.move_tile(Dir::Right)),

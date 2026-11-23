@@ -342,10 +342,10 @@ impl Subline {
     /// What the screen's colour asks of `output`'s pass: the matrix where its hardware does
     /// not take it, and the invert.
     fn shader_tint(&self, output: &Output) -> Tint {
-        let look = self.color.look(self.frame);
-        let path = self.color.path(output, &look, self.caps.shader);
-        let m = if path == crate::color::Path::Shader { look.matrix.0 } else { subline_color::Matrix::IDENTITY.0 };
-        Tint { rows: m.map(|row| row.map(|v| v as f32)), invert: look.invert as f32 }
+        let grade = self.color.grade(self.frame);
+        let path = self.color.path(output, &grade, self.caps.shader);
+        let m = if path == crate::color::Path::Shader { grade.matrix.0 } else { subline_color::Matrix::IDENTITY.0 };
+        Tint { rows: m.map(|row| row.map(|v| v as f32)), invert: grade.invert as f32 }
     }
 
     /// What `output`'s frame goes through, if a shader is on or the colour needs one.

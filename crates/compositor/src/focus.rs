@@ -99,7 +99,7 @@ impl Highlight {
         };
         let focus = match layout.active_tile() {
             Some(tile) => Some(Mark::Tile(tile.clone())),
-            None => (view == View::Overview).then(|| Mark::Cell(layout.active_cell())),
+            None => (view == View::Overview).then(|| Mark::Cell(layout.current_cell())),
         };
         let tiles: Vec<u64> = layout.tiles().map(Tile::id).collect();
         if self.shown.target != shown {

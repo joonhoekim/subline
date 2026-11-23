@@ -122,7 +122,7 @@ impl Subline {
         if first {
             for g in 0..self.grids.len() {
                 let start = default_cell(self.grids.get(g).grid());
-                self.grids.get_mut(g).focus_cell(start);
+                self.grids.get_mut(g).go_to_cell(start);
             }
             self.relayout();
         }

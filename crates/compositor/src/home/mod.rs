@@ -28,7 +28,7 @@ use crate::{
 };
 use crate::look::{Role, role};
 
-const CELL: (i32, i32) = (108, 116);
+const SLOT: (i32, i32) = (108, 116);
 const ICON: i32 = 60;
 const TILE_FONT: f32 = 28.0;
 const WIDGET_H: i32 = 168;
@@ -55,7 +55,7 @@ const GROUP_END: i32 = 6;
 const GROUP_GAP: i32 = 12;
 /// Between the box's line and its name, each side.
 const GROUP_NAME_GAP: i32 = 6;
-/// How far a box reaches past its cells each side; the grid leaves `PAD` on either side.
+/// How far a box reaches past its slots each side; the grid leaves `PAD` on either side.
 const GROUP_OUT: i32 = 8;
 /// Home as a panel over windows: its corners, and how dark the windows around it go.
 const PANEL_RADIUS: i32 = 20;
@@ -95,7 +95,7 @@ pub struct Home {
     categories_changes: u64,
     /// The groups as worked out last, and what from.
     groups: Option<((u64, u64, u64), Vec<Group>)>,
-    /// The cell picked with the arrow keys, by its place among those shown, and the search it was
+    /// The slot picked with the arrow keys, by its place among those shown, and the search it was
     /// picked in: typing more picks again. While a search has none picked, its first is.
     chosen: Option<(String, usize)>,
     menu: Option<HomeMenu>,
@@ -368,7 +368,7 @@ pub struct HomeSlot {
     pub rest: bool,
 }
 
-struct Cell {
+struct Slot {
     icon: Rectangle<i32, Logical>,
     label: Point<i32, Logical>,
     app: usize,
@@ -387,18 +387,18 @@ struct Line {
     found: usize,
 }
 
-/// What the keys pick: a cell or a row, by its place in the sheet.
+/// What the keys pick: a slot or a row, by its place in the sheet.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Pick {
-    Cell(usize),
+    Slot(usize),
     Line(usize),
 }
 
-/// Home's scrolling part laid out at an offset: the apps' cells (the frequent ones first), the
+/// Home's scrolling part laid out at an offset: the apps' slots (the frequent ones first), the
 /// rows found, the titles over them, the rule under the frequent apps, and in the keys' order
 /// what can be picked with the line of the sheet it is on.
 struct Sheet {
-    cells: Vec<Cell>,
+    slots: Vec<Slot>,
     /// The categories' boxes and names.
     boxes: Vec<GroupBox>,
     lines: Vec<Line>,
@@ -413,14 +413,14 @@ struct Sheet {
 }
 
 impl Sheet {
-    fn cell_hit(cell: &Cell) -> Rectangle<i32, Logical> {
-        Rectangle::new(cell.icon.loc - Point::from(((CELL.0 - ICON) / 2, 8)), CELL.into())
+    fn slot_hit(slot: &Slot) -> Rectangle<i32, Logical> {
+        Rectangle::new(slot.icon.loc - Point::from(((SLOT.0 - ICON) / 2, 8)), SLOT.into())
     }
 
     /// Where pick `at` is, on the screen.
     fn rect(&self, at: usize) -> Option<Rectangle<i32, Logical>> {
         match self.picks.get(at)?.0 {
-            Pick::Cell(i) => Some(Self::cell_hit(self.cells.get(i)?)),
+            Pick::Slot(i) => Some(Self::slot_hit(self.slots.get(i)?)),
             Pick::Line(i) => Some(self.lines.get(i)?.rect),
         }
     }
@@ -428,9 +428,9 @@ impl Sheet {
     /// The plate behind pick `at`.
     fn plate(&self, at: usize) -> Option<Rectangle<i32, Logical>> {
         match self.picks.get(at)?.0 {
-            Pick::Cell(i) => {
-                let icon = self.cells.get(i)?.icon;
-                Some(Rectangle::new(icon.loc - Point::from(((CELL.0 - ICON) / 2 - 6, 6)), (CELL.0 - 12, CELL.1 - 18).into()))
+            Pick::Slot(i) => {
+                let icon = self.slots.get(i)?.icon;
+                Some(Rectangle::new(icon.loc - Point::from(((SLOT.0 - ICON) / 2 - 6, 6)), (SLOT.0 - 12, SLOT.1 - 18).into()))
             }
             Pick::Line(i) => Some(self.lines.get(i)?.rect),
         }
@@ -447,7 +447,7 @@ impl Sheet {
     /// sheet laid out at none): what of the grid's bands is drawn.
     fn showing(&self, offset: i32) -> Option<(i32, i32)> {
         let top = self.area.loc.y;
-        let spans = self.cells.iter().map(|c| { let r = Self::cell_hit(c); (r.loc.y, r.loc.y + r.size.h) })
+        let spans = self.slots.iter().map(|c| { let r = Self::slot_hit(c); (r.loc.y, r.loc.y + r.size.h) })
             .chain(self.lines.iter().map(|l| (l.rect.loc.y, l.rect.loc.y + l.rect.size.h)))
             .chain(self.heads.iter().map(|(_, p)| (p.y, p.y + HEAD_H)))
             .chain(self.boxes.iter().map(|b| (b.rect.loc.y - GROUP_TITLE / 2, b.rect.loc.y + b.rect.size.h + 1)))
@@ -466,13 +466,13 @@ impl Sheet {
         on.get(col).or(on.last()).copied().unwrap_or(at)
     }
 
-    fn put_cells(&mut self, apps: &[usize], left: i32, top: i32, columns: i32, line: usize) {
+    fn put_slots(&mut self, apps: &[usize], left: i32, top: i32, columns: i32, line: usize) {
         for (i, &app) in apps.iter().enumerate() {
             let (col, row) = (i as i32 % columns, i as i32 / columns);
-            let x = left + col * CELL.0 + (CELL.0 - ICON) / 2;
-            let y = top + row * CELL.1 + 8;
-            self.picks.push((Pick::Cell(self.cells.len()), line + row as usize));
-            self.cells.push(Cell { icon: Rectangle::new((x, y).into(), (ICON, ICON).into()), label: (x + ICON / 2, y + ICON + 6).into(), app });
+            let x = left + col * SLOT.0 + (SLOT.0 - ICON) / 2;
+            let y = top + row * SLOT.1 + 8;
+            self.picks.push((Pick::Slot(self.slots.len()), line + row as usize));
+            self.slots.push(Slot { icon: Rectangle::new((x, y).into(), (ICON, ICON).into()), label: (x + ICON / 2, y + ICON + 6).into(), app });
         }
     }
 }
@@ -522,7 +522,7 @@ pub fn panel(settings: &subline_config::Settings, layout: &Layout) -> Option<(f6
     if settings.choice("home.style") != "window" {
         return None;
     }
-    (!layout.cells()[layout.active_cell()].windows().is_empty()).then(|| (settings.number("home.window_width"), settings.number("home.window_height")))
+    (!layout.cells()[layout.current_cell()].windows().is_empty()).then(|| (settings.number("home.window_width"), settings.number("home.window_height")))
 }
 
 /// Where home lays itself out on a display: the whole of it, under the top bar and over the dock,
@@ -545,7 +545,7 @@ pub fn frame(view: Rectangle<i32, Logical>, insets: crate::state::Insets, band: 
         return Frame { view, top: insets.top, end: view.loc.y + view.size.h - dock - 8, panel: false };
     };
     let area = Rectangle::<i32, Logical>::new((view.loc.x, view.loc.y + insets.top).into(), (view.size.w, (view.size.h - insets.top - dock).max(0)).into());
-    let w = ((view.size.w as f64 * w).round() as i32).max(3 * CELL.0 + 2 * PAD).min(area.size.w);
+    let w = ((view.size.w as f64 * w).round() as i32).max(3 * SLOT.0 + 2 * PAD).min(area.size.w);
     let h = ((view.size.h as f64 * h).round() as i32).min(area.size.h);
     let rect = Rectangle::new((area.loc.x + (area.size.w - w) / 2, area.loc.y + (area.size.h - h) / 2).into(), (w, h).into());
     Frame { view: rect, top: 0, end: rect.loc.y + rect.size.h - PAD, panel: true }
@@ -568,7 +568,7 @@ impl Frame {
     }
 
     fn columns(&self) -> i32 {
-        ((self.view.size.w - 2 * PAD) / CELL.0).max(3)
+        ((self.view.size.w - 2 * PAD) / SLOT.0).max(3)
     }
 }
 
@@ -594,13 +594,13 @@ impl Home {
         let view = frame.view;
         let shown = self.shown(&facts.query);
         let columns = frame.columns();
-        let width = columns * CELL.0;
+        let width = columns * SLOT.0;
         let left = view.loc.x + (view.size.w - width) / 2;
         let top = view.loc.y + frame.top + PAD + frame.parts(facts.text).grid;
         let bottom = frame.bottom(facts.keys);
         // A short display (800x600 at scale 2) leaves the apps no room under the clock.
         let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, (bottom - top).max(0)).into());
-        let mut sheet = Sheet { cells: Vec::new(), boxes: Vec::new(), lines: Vec::new(), heads: Vec::new(), rule: None, picks: Vec::new(), area, min: 0.0, height: 0 };
+        let mut sheet = Sheet { slots: Vec::new(), boxes: Vec::new(), lines: Vec::new(), heads: Vec::new(), rule: None, picks: Vec::new(), area, min: 0.0, height: 0 };
         let top = top + offset.round() as i32;
         let (mut y, mut line) = (0, 0);
         let row = |y: i32| Rectangle::<i32, Logical>::new((left + 8, top + y).into(), (width - 16, ROW_H).into());
@@ -615,8 +615,8 @@ impl Home {
         }
         if facts.query.is_empty() && !facts.frequent.is_empty() {
             let frequent = &facts.frequent[..facts.frequent.len().min(columns as usize)];
-            sheet.put_cells(frequent, left, top + y, columns, line);
-            (y, line) = (y + CELL.1, line + 1);
+            sheet.put_slots(frequent, left, top + y, columns, line);
+            (y, line) = (y + SLOT.1, line + 1);
             sheet.rule = Some(Rectangle::new((left + 8, top + y + RULE_GAP / 2).into(), (width - 16, 1).into()));
             y += RULE_GAP;
         }
@@ -625,18 +625,18 @@ impl Home {
             for group in &facts.groups {
                 let line_y = top + y + GROUP_TITLE / 2;
                 y += GROUP_TITLE;
-                sheet.put_cells(&group.apps, left, top + y, columns, line);
+                sheet.put_slots(&group.apps, left, top + y, columns, line);
                 let rows = rows(group.apps.len());
-                (y, line) = (y + rows * CELL.1 + GROUP_END, line + rows as usize);
-                // A little wider than the cells, whose names reach their edges.
+                (y, line) = (y + rows * SLOT.1 + GROUP_END, line + rows as usize);
+                // A little wider than the slots, whose names reach their edges.
                 let rect = Rectangle::new((left - GROUP_OUT, line_y).into(), (width + 2 * GROUP_OUT, top + y - line_y).into());
                 sheet.boxes.push(GroupBox { name: group.name.clone(), rect, name_x: rect.loc.x + GROUP_RADIUS + GROUP_NAME_GAP });
                 y += GROUP_GAP;
             }
         } else {
-            sheet.put_cells(&shown, left, top + y, columns, line);
+            sheet.put_slots(&shown, left, top + y, columns, line);
             let rows = rows(shown.len());
-            (y, line) = (y + rows * CELL.1, line + rows as usize);
+            (y, line) = (y + rows * SLOT.1, line + rows as usize);
         }
         let mut heading = None;
         for (i, f) in found(false) {
@@ -786,7 +786,7 @@ impl Home {
             self.bakes += 1;
         }
 
-        // The picked cell's plate goes behind the picture, never drawn into it.
+        // The picked slot's plate goes behind the picture, never drawn into it.
         let plate = facts.chosen.and_then(|at| sheet.plate(at)).map(|p| Rectangle::new(p.loc + Point::from((0, key.offset)), p.size)).filter(|p| area.contains_rect(*p));
         let mut elements = Vec::new();
         for (i, (slot, share)) in slots.iter().enumerate() {
@@ -837,7 +837,7 @@ impl Home {
         let alpha = 1.0;
         let view = frame.view;
         let sheet = self.sheet(frame, facts, offset);
-        let (cells, area) = (&sheet.cells, sheet.area);
+        let (slots, area) = (&sheet.slots, sheet.area);
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
         let [at_icons, at_above, at_grid, at_search] = at;
@@ -914,14 +914,14 @@ impl Home {
 
         let px = (ICON as f64 * scale).round() as u32;
         let mut tiles = Vec::new();
-        for cell in cells {
-            let place = cell.icon;
+        for slot in slots {
+            let place = slot.icon;
             if cull && (place.loc.y + ICON < area.loc.y || place.loc.y > area.loc.y + area.size.h) {
                 continue;
             }
             let icon = Rectangle::new(place.loc + at_icons, place.size);
             let tile = Rectangle::new(place.loc + at_grid, place.size);
-            let Some(app) = self.apps.as_ref().and_then(|a| a.get(cell.app)) else { continue };
+            let Some(app) = self.apps.as_ref().and_then(|a| a.get(slot.app)) else { continue };
             let name = &app.name;
             let lookup = match app.icon.as_deref() {
                 Some(n) => icons.named(n, px),
@@ -934,8 +934,8 @@ impl Home {
                 initials.push((crate::draw::initial_of(name), TILE_FONT, crate::theme::WHITE, tile.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
                 tiles.push((tile, crate::draw::app_tile_color(Some(name))));
             }
-            let label = self.fitted.entry(cell.app).or_insert_with(|| paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();
-            grid_texts.push((label, FONT_LABEL, pal().white, cell.label + at_grid));
+            let label = self.fitted.entry(slot.app).or_insert_with(|| paint.fit(name, FONT_LABEL, SLOT.0 - 8)).clone();
+            grid_texts.push((label, FONT_LABEL, pal().white, slot.label + at_grid));
         }
 
         // Rows and titles, by their left or right end and their middle.
@@ -1148,7 +1148,7 @@ impl Subline {
             .iter()
             .enumerate()
             .filter_map(|(at, (pick, _))| match pick {
-                Pick::Cell(i) => Some((at, *i, &sheet.cells[*i])),
+                Pick::Slot(i) => Some((at, *i, &sheet.slots[*i])),
                 Pick::Line(_) => None,
             })
             .filter(|(.., c)| sheet.area.contains_rect(c.icon))
@@ -1173,7 +1173,7 @@ impl Subline {
             .enumerate()
             .filter_map(|(at, (pick, _))| match pick {
                 Pick::Line(i) => Some((at, &sheet.lines[*i])),
-                Pick::Cell(_) => None,
+                Pick::Slot(_) => None,
             })
             .filter(|(_, l)| sheet.area.contains_rect(l.rect))
             .filter_map(|(at, l)| {
@@ -1323,9 +1323,9 @@ impl Subline {
         let offset = self.home_offset(self.frame);
         let Some((sheet, facts)) = self.home_sheet(offset) else { return };
         match sheet.picks.get(at).map(|p| p.0) {
-            Some(Pick::Cell(i)) => {
-                let cell = &sheet.cells[i];
-                self.app_launch(cell.app, Some(cell.icon));
+            Some(Pick::Slot(i)) => {
+                let slot = &sheet.slots[i];
+                self.app_launch(slot.app, Some(slot.icon));
                 self.home_search_end();
             }
             Some(Pick::Line(i)) => {
@@ -1337,7 +1337,7 @@ impl Subline {
         }
     }
 
-    /// The arrow keys pick a cell or a row, line by line and one by one, and the grid scrolls to
+    /// The arrow keys pick a slot or a row, line by line and one by one, and the grid scrolls to
     /// it; Enter opens it. In the search, or on home with no field.
     pub fn home_key(&mut self, sym: Keysym, mods: &ModifiersState) -> bool {
         if self.modal().is_some() || self.desk().shell.view != View::Home || self.empty_shown() || mods.ctrl || mods.alt || mods.logo {
@@ -1427,7 +1427,7 @@ impl Subline {
         let offset = self.home_offset(self.frame);
         let (sheet, _) = self.home_sheet(offset)?;
         match sheet.picks.get(sheet.pick_at(pos)?)?.0 {
-            Pick::Cell(i) => Some((sheet.cells[i].app, sheet.cells[i].icon)),
+            Pick::Slot(i) => Some((sheet.slots[i].app, sheet.slots[i].icon)),
             Pick::Line(_) => None,
         }
     }
@@ -1527,19 +1527,19 @@ impl Subline {
         Some((app.name.clone(), choices))
     }
 
-    /// The open menu on a display showing `view`: under the app's cell, or over it when the
+    /// The open menu on a display showing `view`: under the app's slot, or over it when the
     /// grid ends too soon under it. Its panel, title and rows.
     #[allow(clippy::type_complexity)]
     fn home_menu_on(&mut self, view: Rectangle<i32, Logical>, band: i32) -> Option<(Rectangle<i32, Logical>, String, Vec<(Rectangle<i32, Logical>, HomeChoice, String)>)> {
         let (title, choices) = self.home_menu_choices()?;
         let icon = self.home.menu.as_ref()?.icon;
-        let cell = Rectangle::<i32, Logical>::new(icon.loc - Point::from(((CELL.0 - ICON) / 2, 8)), CELL.into());
-        let x = (cell.loc.x + (cell.size.w - crate::draw::MENU_W) / 2).clamp(view.loc.x + PAD, view.loc.x + view.size.w - PAD - crate::draw::MENU_W);
+        let slot = Rectangle::<i32, Logical>::new(icon.loc - Point::from(((SLOT.0 - ICON) / 2, 8)), SLOT.into());
+        let x = (slot.loc.x + (slot.size.w - crate::draw::MENU_W) / 2).clamp(view.loc.x + PAD, view.loc.x + view.size.w - PAD - crate::draw::MENU_W);
         let facts = self.home_facts();
         let end = frame(view, self.insets(), band, facts.panel).bottom(facts.keys);
-        let (mut panel, mut rows) = crate::draw::menu_place(x, cell.loc.y + cell.size.h - 8, choices.len(), false);
+        let (mut panel, mut rows) = crate::draw::menu_place(x, slot.loc.y + slot.size.h - 8, choices.len(), false);
         if panel.loc.y + panel.size.h > end {
-            (panel, rows) = crate::draw::menu_place(x, cell.loc.y, choices.len(), true);
+            (panel, rows) = crate::draw::menu_place(x, slot.loc.y, choices.len(), true);
         }
         Some((panel, title, rows.into_iter().zip(choices).map(|(r, (c, t))| (r, c, t)).collect()))
     }
@@ -1676,7 +1676,7 @@ pub fn slots_in(layout: &Layout, view: Rectangle<i32, Logical>, overview: f64, c
     let zoomed_in = ((camera.view_zoom(now) - overview) / (1.0 - overview)).clamp(0.0, 1.0);
     let (w, h) = (view.size.w, view.size.h);
     let moved = (motion.0.value(now).round() as i32, motion.1.value(now).round() as i32);
-    let active = layout.active_cell();
+    let active = layout.current_cell();
     let (ar, ac) = layout.cell_of(active);
     let cells = layout.cells();
     [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)]
@@ -1807,7 +1807,7 @@ mod tests {
             assert!(search <= w.search_h, "{text}: the search text is taller than its field");
             assert!(w.search_top + w.search_h < w.grid, "{text}: the field reaches the grid");
             let label = h(&mut paint, "App", FONT_LABEL);
-            assert!(8 + ICON + 6 + label <= CELL.1, "{text}: an app's name reaches the next row");
+            assert!(8 + ICON + 6 + label <= SLOT.1, "{text}: an app's name reaches the next row");
         }
         assert_eq!(widget(1.0), widget(0.8), "never closer than at size 1");
     }

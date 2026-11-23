@@ -246,9 +246,9 @@ fn covers_are_drawn_once_and_moved() {
     swipe(0.2, 0.8);
     let drawn = bakes();
     swipe(0.8, 0.2);
-    assert_eq!(compositor.active_cell(), 5);
+    assert_eq!(compositor.current_cell(), 5);
     swipe(0.2, 0.8);
-    assert_eq!(compositor.active_cell(), 4);
+    assert_eq!(compositor.current_cell(), 4);
     assert_eq!(bakes(), drawn, "the cells moved their covers without drawing them again");
     assert_eq!(compositor.state().home_bakes, 0);
 }

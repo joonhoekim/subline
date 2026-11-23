@@ -200,7 +200,7 @@ impl Subline {
         if moving || self.desk().camera.zoom(Instant::now()) < 0.999 || self.over_popup(pos) || self.fullscreen_over(pos) {
             return None;
         }
-        let cell = self.layout().active_cell();
+        let cell = self.layout().current_cell();
         let origin = self.desk().grid_cells.get(cell)?.loc.to_f64();
         let half = self.mm(SEAM_MM) / 2.0;
         self.layout()
@@ -483,12 +483,12 @@ impl Subline {
     /// changed and is still to be laid out.
     pub fn tiles_carry(&mut self, step: impl FnOnce(&mut Layout) -> bool) -> bool {
         let carry = self.settings.flag("moves.carry") && self.desk().shell.view == View::Cell;
-        let cell = self.layout().active_cell();
+        let cell = self.layout().current_cell();
         let was = self.layout().active_window().filter(|_| carry).and_then(|w| Some((w.clone(), self.tile_rect(w)?.loc + self.tile_shift(&w.into()))));
         if !step(self.layout_mut()) {
             return false;
         }
-        let Some((window, at)) = was.filter(|(w, _)| self.layout().active_cell() != cell && self.layout().active_window() == Some(w)) else { return true };
+        let Some((window, at)) = was.filter(|(w, _)| self.layout().current_cell() != cell && self.layout().active_window() == Some(w)) else { return true };
         self.relayout();
         self.tiles_spring_from(vec![(Tile::Window(window.clone()), at, Point::default())]);
         let tiles = &mut self.desk_mut().tiles;

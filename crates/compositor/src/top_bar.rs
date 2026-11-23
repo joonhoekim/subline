@@ -181,7 +181,7 @@ fn left(here: &Here, layout: &Layout, settings: &subline_config::Settings, facts
     let view = here.viewport;
     let y = view.loc.y + (TOP_BAR_H - ICON) / 2;
     let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
-    let active = layout.active_cell();
+    let active = layout.current_cell();
     let after_home = home.loc.x + home.size.w + 10;
     let boxes_y = view.loc.y + (TOP_BAR_H - BOX) / 2;
     let others: Vec<&GridFacts> = match settings.choice("top_bar.grid_map") {
@@ -284,7 +284,7 @@ impl TopBar {
         let notes = facts.notes;
         let count_w = if notes > 0 { BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
-        let ws = &layout.cells()[layout.active_cell()];
+        let ws = &layout.cells()[layout.current_cell()];
         let windows: &[Tile] = if cx.settings.flag("top_bar.window_icons") { ws.windows() } else { &[] };
         let away = facts.waiting.iter().any(|w| !windows.iter().any(|t| t.window() == Some(w)));
         let dot = facts.attention || away;

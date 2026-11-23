@@ -563,7 +563,7 @@ impl Subline {
         let (rows, columns) = self.settings.grid_size(grid);
         layout.set_grid(rows, columns);
         let start = crate::settings::default_cell(layout.grid());
-        layout.focus_cell(start);
+        layout.go_to_cell(start);
         layout
     }
 
@@ -1112,7 +1112,7 @@ impl Subline {
                 subline_ipc::DisplayGrid {
                     output: self.displays.list[i].output.name(),
                     grid,
-                    cell: self.grids.get(grid).active_cell(),
+                    cell: self.grids.get(grid).current_cell(),
                     focused: Some(i) == current,
                     view: Some(self.displays.list[i].desk.shell.view),
                     whole: self.displays.list[i].desk.shell.whole,
@@ -1147,7 +1147,7 @@ impl Subline {
                     number: g + 1,
                     display: self.owner_of_grid(g).map(|i| self.displays.list[i].output.name()),
                     shown: self.display_of_grid(g).is_some(),
-                    current_cell: layout.active_cell(),
+                    current_cell: layout.current_cell(),
                     windows: layout.windows().map(crate::state::window_id).collect(),
                     size: Some(layout.grid().into()),
                 }

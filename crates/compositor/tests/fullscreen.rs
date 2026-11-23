@@ -122,9 +122,9 @@ fn a_fullscreen_window_moved_to_another_cell_stays_fullscreen() {
     let a = compositor.open("test.a", RED.0);
     a.ask(Ask::Fullscreen(None));
     configured(&a, (1520, 952, true));
-    let cell = compositor.active_cell();
+    let cell = compositor.current_cell();
     compositor.action(Action::MoveTileRight);
-    wait_for("the next cell", || (compositor.active_cell() == cell + 1).then_some(()));
+    wait_for("the next cell", || (compositor.current_cell() == cell + 1).then_some(()));
     assert!(fullscreen(&compositor, "test.a"));
     assert_eq!(a.configured(), (1520, 952, true));
     compositor.wait_still();

@@ -1,4 +1,4 @@
-//! The screen's colour: night light, grayscale and invert as one look that fades from one to the
+//! The screen's colour: night light, grayscale and invert as one grade that fades from one to the
 //! next, and where each display shows it: its CRTC's CTM or gamma LUT on the device, else the
 //! screen shader. Clients' gamma ramps (wlr-gamma-control) go to the LUTs of displays that have
 //! one.
@@ -11,7 +11,7 @@ use smithay::{
     output::Output,
     reexports::calloop::timer::{TimeoutAction, Timer},
 };
-use subline_color::{Clock, Fade, Knobs, Look, Schedule};
+use subline_color::{Clock, Fade, Knobs, Grade, Schedule};
 
 use crate::state::Subline;
 
@@ -49,12 +49,12 @@ pub struct Hardware {
 }
 
 impl Hardware {
-    pub fn path(&self, look: &Look) -> Path {
-        if look.matrix.is_identity() {
+    pub fn path(&self, grade: &Grade) -> Path {
+        if grade.matrix.is_identity() {
             Path::None
         } else if self.ctm {
             Path::Ctm
-        } else if self.lut.is_some() && look.matrix.is_diagonal() {
+        } else if self.lut.is_some() && grade.matrix.is_diagonal() {
             Path::Lut
         } else {
             Path::Shader
@@ -128,12 +128,12 @@ impl Color {
         self.display(output).ramp = ramp;
     }
 
-    pub fn look(&self, now: Instant) -> Look {
-        self.fade.map_or_else(Look::default, |f| f.value(now))
+    pub fn grade(&self, now: Instant) -> Grade {
+        self.fade.map_or_else(Grade::default, |f| f.value(now))
     }
 
-    pub fn target(&self) -> Look {
-        self.fade.map_or_else(Look::default, |f| f.target())
+    pub fn target(&self) -> Grade {
+        self.fade.map_or_else(Grade::default, |f| f.target())
     }
 
     pub fn is_fading(&self, now: Instant) -> bool {
@@ -141,8 +141,8 @@ impl Color {
     }
 
     /// Where `output` shows the matrix: the backend's choice, or on a GLES backend the shader.
-    pub fn path(&self, output: &Output, look: &Look, shader: bool) -> Path {
-        match self.hardware(output).path(look) {
+    pub fn path(&self, output: &Output, grade: &Grade, shader: bool) -> Path {
+        match self.hardware(output).path(grade) {
             Path::Shader if !shader => Path::None,
             path => path,
         }
@@ -175,7 +175,7 @@ impl Subline {
         }
     }
 
-    /// Fades to what the knobs ask for now; the first look (at start) shows at once.
+    /// Fades to what the knobs ask for now; the first grade (at start) shows at once.
     pub fn color_aim(&mut self) {
         let now = Instant::now();
         let target = self.color.knobs.target(clock_now());
@@ -207,21 +207,21 @@ impl Subline {
 
     pub fn color_state(&self) -> subline_ipc::ColorState {
         let now = self.frame;
-        let look = self.color.look(now);
+        let grade = self.color.grade(now);
         let outputs = self.displays.list.iter().map(|d| &d.output).chain(self.displays.mirrors.iter().map(|m| &m.output));
         subline_ipc::ColorState {
             night: self.night_on(),
             kelvin: self.color.knobs.kelvin.round() as u32,
-            matrix: look.matrix.thousandths(),
+            matrix: grade.matrix.thousandths(),
             target: self.color.target().matrix.thousandths(),
-            invert: (look.invert * 1000.0).round() as u32,
+            invert: (grade.invert * 1000.0).round() as u32,
             fading: self.color.is_fading(now),
             displays: outputs
                 .map(|o| {
                     let hardware = self.color.hardware(o);
                     subline_ipc::ColorDisplay {
                         name: o.name(),
-                        path: self.color.path(o, &look, self.caps.shader).name().to_owned(),
+                        path: self.color.path(o, &grade, self.caps.shader).name().to_owned(),
                         ctm: hardware.ctm,
                         lut: hardware.lut.unwrap_or(0),
                         ramp: self.color.ramp(o).is_some(),

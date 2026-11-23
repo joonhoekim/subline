@@ -384,7 +384,7 @@ impl Subline {
         let layout = self.layout();
         let active = layout.active_window();
         let cells = layout.cells();
-        let at = layout.active_cell();
+        let at = layout.current_cell();
         let ws = cells.get(at);
         let panel = &self.desk().shell.panel;
         let panel_open = [PanelKind::ControlCenter, PanelKind::Notifications, PanelKind::Clipboard].into_iter().find(|k| panel.is_open(*k));
@@ -422,7 +422,7 @@ impl Subline {
     /// The grid at hand as the space's figure draws it.
     fn tour_space(&self) -> subline_tutorial::Space {
         let layout = self.layout();
-        let at = layout.active_cell();
+        let at = layout.current_cell();
         let tiles = layout.cells().get(at).and_then(|ws| ws.tiles()).map_or_else(Vec::new, |tiles| {
             let (w, h) = (1600.0, 1000.0);
             tiles.rects(subline_layout::bsp::Rect::new(0, 0, w as i32, h as i32)).into_iter().map(|r| [r.x as f64 / w, r.y as f64 / h, r.w as f64 / w, r.h as f64 / h]).collect()
