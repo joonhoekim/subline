@@ -117,7 +117,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+N", "notifications"),
     ("Mod+C", "control-center"),
     ("Mod+Comma", "spawn:subline-settings"),
-    ("Mod+F", "maximize-tile"),
+    ("Mod+F", "toggle-fullscreen"),
+    ("Mod+Shift+F", "maximize-tile"),
     ("F11", "toggle-fullscreen"),
     ("Mod+Shift+S", "screenshot"),
     ("Mod+Shift+W", "screenshot-window"),
@@ -439,7 +440,8 @@ mod tests {
         assert_eq!(find(&b, a, mods(false, true, true), Keysym::Up), Some(Bound::Action(Action::MoveColumnToWorkspaceUp)));
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::q), Some(Bound::Action(Action::CloseWindow)));
         assert_eq!(find(&b, a, mods(false, false, false), Keysym::q), None);
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::MaximizeTile)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::ToggleFullscreen)), "as F11");
+        assert_eq!(find(&b, s, mods(true, false, true), Keysym::F), Some(Bound::Action(Action::MaximizeTile)));
         assert_eq!(find(&b, s, mods(false, false, false), Keysym::F11), Some(Bound::Action(Action::ToggleFullscreen)), "without Mod");
         assert_eq!(find(&b, a, mods(false, false, false), Keysym::F11), Some(Bound::Action(Action::ToggleFullscreen)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::F11), None);
@@ -483,7 +485,8 @@ mod tests {
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::minus), Some(Bound::Action(Action::NarrowColumn)));
         assert_eq!(find(&b, s, mods(true, false, true), Keysym::equal), Some(Bound::Action(Action::WidenColumn)), "Mod+Plus");
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::u), None);
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::MaximizeTile)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::ToggleFullscreen)), "as F11");
+        assert_eq!(find(&b, s, mods(true, false, true), Keysym::F), Some(Bound::Action(Action::MaximizeTile)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::FocusDefaultWorkspace)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)));
     }
