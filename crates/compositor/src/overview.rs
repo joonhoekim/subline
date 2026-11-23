@@ -1211,8 +1211,7 @@ impl Overview {
                     elements.extend(tile.shell(renderer, icon.loc, scale, alpha));
                 }
             }
-            let bar = paint.rounded(row.size, RADIUS_SMALL, role(Role::OverviewLabelOver), scale);
-            elements.extend(bar.shell(renderer, row.loc, scale, alpha));
+            elements.extend(crate::draw::rounded_band(paint, renderer, row, RADIUS_SMALL, role(Role::OverviewLabelOver), scale, alpha));
         }
         elements
     }

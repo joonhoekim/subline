@@ -348,6 +348,34 @@ where
     elements
 }
 
+/// `rect` filled with a shape rounded by `radius`, for one whose width keeps changing (a label
+/// row zooming with the overview): its ends are cut from shapes of its height and its middle is
+/// a straight column stretched, so no width is rasterized anew. Each piece is a shape of its own
+/// width, so that its buffer, and so its element id, is its own.
+#[allow(clippy::too_many_arguments)]
+pub fn rounded_band<R>(paint: &mut Paint, renderer: &mut R, rect: Rectangle<i32, Logical>, radius: i32, color: [u8; 4], scale: f64, alpha: f32) -> Vec<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let Size { w, h, .. } = rect.size;
+    let r = radius.min(h / 2);
+    if r <= 0 || w <= 2 * r + 2 {
+        return paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, alpha).into_iter().collect();
+    }
+    let cols = (r as f64 * scale).round() as i32;
+    let cap = Size::from((r, h));
+    let mut elements = Vec::new();
+    let left = paint.rounded((2 * r, h).into(), radius, color, scale);
+    elements.extend(left.element_columns(renderer, 0..cols, rect.loc, cap, scale, alpha).map(ShellElement::Memory));
+    let right = paint.rounded((2 * r + 1, h).into(), radius, color, scale);
+    let end = right.pixel_width();
+    elements.extend(right.element_columns(renderer, end - cols..end, rect.loc + Point::from((w - r, 0)), cap, scale, alpha).map(ShellElement::Memory));
+    let middle = paint.rounded((2 * r + 2, h).into(), radius, color, scale);
+    elements.extend(middle.element_columns(renderer, cols..cols + 1, rect.loc + Point::from((r, 0)), (w - 2 * r, h).into(), scale, alpha).map(ShellElement::Memory));
+    elements
+}
+
 /// A sparkline as bars `step` apart, the newest at the right: each of `values` (0..=`max`) a bar
 /// `bar` wide up from `rect`'s bottom, at least 1 px tall so a quiet stretch still shows; only as
 /// many of the latest as fit.

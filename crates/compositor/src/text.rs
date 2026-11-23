@@ -197,6 +197,29 @@ impl Label {
         MemoryRenderBufferRenderElement::from_buffer(renderer, loc.to_f64().to_physical(scale), &self.buffer, Some(alpha), Some(src), Some(size), Kind::Unspecified).ok()
     }
 
+    /// The columns `cols` (buffer pixels) of the picture, at `loc`, `size` big (logical).
+    pub fn element_columns<R>(
+        &self,
+        renderer: &mut R,
+        cols: std::ops::Range<i32>,
+        loc: Point<i32, Logical>,
+        size: Size<i32, Logical>,
+        scale: f64,
+        alpha: f32,
+    ) -> Option<MemoryRenderBufferRenderElement<R>>
+    where
+        R: Renderer + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let src = Rectangle::new((cols.start as f64, 0.0).into(), ((cols.end - cols.start) as f64, self.pixels.1 as f64).into());
+        MemoryRenderBufferRenderElement::from_buffer(renderer, loc.to_f64().to_physical(scale), &self.buffer, Some(alpha), Some(src), Some(size), Kind::Unspecified).ok()
+    }
+
+    /// Its width in buffer pixels.
+    pub fn pixel_width(&self) -> i32 {
+        self.pixels.0
+    }
+
     /// Its height in buffer pixels.
     pub fn pixel_height(&self) -> i32 {
         self.pixels.1
