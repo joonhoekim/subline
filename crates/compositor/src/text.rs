@@ -427,25 +427,49 @@ fn corner(dx: f64, dy: f64) -> f64 {
 /// `w` by `h` Argb8888 pixels of a rounded rectangle with corners `radius` px.
 fn rounded_pixels(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
     let r = radius.min(w.min(h) as f64 / 2.0);
-    let mut pixels = vec![0u8; (w * h * 4) as usize];
-    // Most pixels share their coverage with the one before.
-    let mut last = (f64::NAN, [0u8; 4]);
-    for y in 0..h {
-        for x in 0..w {
-            // Distance outside the corner circle, antialiased over one pixel.
-            let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
-            let dx = (r - px).max(px - (w as f64 - r)).max(0.0);
-            let dy = (r - py).max(py - (h as f64 - r)).max(0.0);
-            let coverage = (r + 0.5 - corner(dx, dy)).clamp(0.0, 1.0);
-            if coverage == 0.0 {
+    let (wu, hu) = (w.max(0) as usize, h.max(0) as usize);
+    let mut pixels = vec![0u8; wu * hu * 4];
+    let outside = |p: f64, side: f64| (r - p).max(p - (side - r)).max(0.0);
+    let tint = |coverage: f64| {
+        let [cr, cg, cb, ca] = color.map(|c| (c as f64 * coverage).round() as u8);
+        [cb, cg, cr, ca]
+    };
+    // Between the corners a row is one colour, and the rows between them are all the same.
+    let dxs: Vec<f64> = (0..w).map(|x| outside(x as f64 + 0.5, w as f64)).collect();
+    let middle = dxs.iter().position(|&d| d == 0.0).map(|a| (a, dxs.iter().rposition(|&d| d == 0.0).unwrap_or(a)));
+    let mut straight: Option<usize> = None;
+    for y in 0..hu {
+        let dy = outside(y as f64 + 0.5, h as f64);
+        let row = y * wu * 4;
+        if dy == 0.0
+            && let Some(first) = straight
+        {
+            pixels.copy_within(first..first + wu * 4, row);
+            continue;
+        }
+        let mut last = (f64::NAN, [0u8; 4]);
+        let mut x = 0;
+        while x < wu {
+            if let Some((a, b)) = middle.filter(|&(a, _)| x == a) {
+                let coverage = (r + 0.5 - dy).clamp(0.0, 1.0);
+                if coverage > 0.0 {
+                    let px = tint(coverage);
+                    pixels[row + a * 4..row + (b + 1) * 4].chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&px));
+                }
+                x = b + 1;
                 continue;
             }
-            if coverage != last.0 {
-                let [cr, cg, cb, ca] = color.map(|c| (c as f64 * coverage).round() as u8);
-                last = (coverage, [cb, cg, cr, ca]);
+            let coverage = (r + 0.5 - corner(dxs[x], dy)).clamp(0.0, 1.0);
+            if coverage > 0.0 {
+                if coverage != last.0 {
+                    last = (coverage, tint(coverage));
+                }
+                pixels[row + x * 4..row + x * 4 + 4].copy_from_slice(&last.1);
             }
-            let i = ((y * w + x) * 4) as usize;
-            pixels[i..i + 4].copy_from_slice(&last.1);
+            x += 1;
+        }
+        if dy == 0.0 {
+            straight = Some(row);
         }
     }
     pixels
@@ -753,6 +777,32 @@ fn give_back() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every pixel on its own, as the shape is defined.
+    fn rounded_pixel_by_pixel(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
+        let r = radius.min(w.min(h) as f64 / 2.0);
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                let dx = (r - px).max(px - (w as f64 - r)).max(0.0);
+                let dy = (r - py).max(py - (h as f64 - r)).max(0.0);
+                let coverage = (r + 0.5 - corner(dx, dy)).clamp(0.0, 1.0);
+                let [cr, cg, cb, ca] = color.map(|c| (c as f64 * coverage).round() as u8);
+                let i = ((y * w + x) * 4) as usize;
+                pixels[i..i + 4].copy_from_slice(&[cb, cg, cr, ca]);
+            }
+        }
+        pixels
+    }
+
+    #[test]
+    fn a_rounded_shape_is_the_same_as_drawn_pixel_by_pixel() {
+        let color = [200, 120, 40, 230];
+        for (w, h, r) in [(1, 1, 0.0), (6, 6, 3.0), (40, 12, 6.0), (961, 36, 9.0), (37, 80, 12.5), (20, 20, 0.0), (5, 30, 40.0), (100, 3, 1.5)] {
+            assert_eq!(rounded_pixels(w, h, r, color), rounded_pixel_by_pixel(w, h, r, color), "{w}x{h} r{r}");
+        }
+    }
 
     /// What `draw::rounded_slab` puts together: the ends of short shapes and a solid middle.
     #[test]
