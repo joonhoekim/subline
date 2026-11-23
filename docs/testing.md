@@ -363,6 +363,8 @@ tools/bench.sh --update             # 이번 결과를 기준선으로 (커밋�
 tools/bench.sh --cpu                # pixman으로 (기준선 <호스트>-cpu.json)
 tools/bench.sh --list
 tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리오>-<번>.jsonl로 남긴다
+tools/bench.sh --against main --only overview   # main의 컴포지터와 이 트리의 것을 번갈아(3번씩), main과 견준다
+tools/bench.sh --profile --only overview        # 시나리오마다 컴포지터의 perf record와 함수 순위
 ```
 
 `cargo bench -p subline --bench shell`(`crates/compositor/benches/shell.rs`, `harness = false`)을 부른다. release로 짓고, 시나리오의 각 번마다 새 `subline --headless=1904x3040@2 --gpu`(기기의 패널, 세로, 배율 2, 60 Hz)를 띄운다. 한 번 몸풀기로 돌린 뒤 `perf`를 켜고 비우고 다시 돌려 잰다.
@@ -388,7 +390,7 @@ tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리
 
 같은 결과를 내려고: 홈의 앱은 아이콘 없는 가짜 `.desktop` 60개(`XDG_DATA_DIRS`), 창은 정해진 단색, 제스처는 정해진 합성 경로나 기록한 trace를 실제 시간으로 넣는다. 컴포지터는 가장 빠른 CPU 묶음(cpufreq 정책의 최고 주파수, 이 태블릿은 6·7번)에 묶는다(`--no-pin`으로 끈다). 묶기 전에는 어느 코어에 앉느냐에 따라 CPU 시간이 두 갈래로 갈려 같은 시나리오가 296~553 ms로 흔들렸다.
 
-재는 것(시나리오의 한 번마다): `perf` 덤프의 프레임마다 build·render·GPU 기다림과 그 합(work)의 p50·p90·p99·최대, 프레임 수, 느린 프레임(work가 주사 간격을 넘김), 늦은 간격, 부분마다 평균, 둘째 디스플레이의 프레임과 render p90. 프로세스에서: CPU 시간(스레드마다 `/proc/<pid>/task/*/sched`의 `se.sum_exec_runtime`을 더함. 없으면 `stat`의 utime+stime), CPU %, `VmRSS`, `VmHWM`.
+재는 것(시나리오의 한 번마다): `perf` 덤프의 프레임마다 build·render·GPU 기다림과 그 합(work)의 p50·p90·p99·최대, 프레임 수, 느린 프레임(work가 주사 간격을 넘김), 늦은 간격, 부분마다 평균, 새로 래스터한 것의 수(`rasters`, 종류마다 `rasters_<종류>`, 그런 프레임 수 `raster_frames`, [아래](#프레임이-새로-래스터한-것)), 둘째 디스플레이의 프레임과 render p90. 프로세스에서: CPU 시간(스레드마다 `/proc/<pid>/task/*/sched`의 `se.sum_exec_runtime`을 더함. 없으면 `stat`의 utime+stime), CPU %, `VmRSS`, `VmHWM`.
 
 결과는 `perf/runs/<호스트>-<시각>.json`(커밋하지 않는다)에 번마다의 값과 요약을 쓴다. 기준선은 `perf/baseline/<호스트>.json`(커밋한다)이고, 지표마다 번들의 중앙값·최소·최대다. 판정은 중앙값을 기준선의 중앙값과 견주어, 허용 폭(상대와 절대 가운데 큰 것)을 넘으면 실패다 \[잠정\]:
 
@@ -405,7 +407,7 @@ tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리
 흐름:
 
 1. 그리기, 프레임, 셸 화면, 데이터 제공, IPC처럼 성능에 닿는 것을 바꾸면 `tools/bench.sh`를 돌린다(전체 약 12분, 고친 곳만 `--only`로).
-2. 실패하면 `perf/runs/`의 JSON에서 부분(`part_*`)과 번마다의 값을 보고 원인을 찾는다. 다시 돌려 같으면 진짜다.
+2. 실패하면 `perf/runs/`의 JSON에서 부분(`part_*`)과 번마다의 값을 보고 원인을 찾는다. 다시 돌려 같으면 진짜다. 고치지 않은 코드도 기준선과 어긋나면(기기의 상태가 기준선을 쓴 때와 다르다) 기준선 대신 고치기 전의 리비전과 번갈아 잰다(`--against`, [아래](#두-빌드를-번갈아---against)). 어디서 시간을 쓰는지는 `--profile`([아래](#프로파일---profile))과 래스터 수로 본다.
 3. 일부러 비용을 늘렸거나(새 기능) 줄였으면 `--update`로 기준선을 다시 쓰고, 커밋 메시지에 무엇이 왜 움직였는지 적는다.
 4. 다른 기기에서는 `perf/baseline/<그 호스트>.json`을 처음 `--update`로 만든다. 기준선은 기기마다 따로다.
 
@@ -451,6 +453,48 @@ tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리
 | | RSS | 140 MB | 127 MB |
 
 osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레임의 굽기다. 기기가 조용해지지 않아 기준선은 부하 아래 잰 한 바퀴(5번)로 고쳤다: home은 그 바퀴의 중앙값이 더 낮은 지표만 바꾸고(GPU p90 4.3 ms, 프레임 수는 그대로), osk-home·osk-window는 새로 넣었다. 그래서 두 새 시나리오의 GPU p90(약 6 ms)은 조용한 기기에서는 넉넉하다. 조용할 때 `--update --only osk-home,osk-window`로 다시 잰다.
+
+### 두 빌드를 번갈아: `--against`
+
+기준선은 그것을 쓴 때의 기기 상태(클럭, 열, 다른 부하)를 담는다. 상태가 바뀌면 같은 코드가 기준선보다 크게 다르게 나온다(Surface Pro 9에서 고치지 않은 dock의 CPU 시간이 한 번은 252 ms, 다음 번은 700 ms, render p90 0.39 → 1.09 ms). 바꾼 것을 판정할 때는 같은 때의 옛 컴포지터와 견준다:
+
+```sh
+tools/bench.sh --against REV [--runs N] [--only a,b] [--dumps DIR]
+```
+
+- `tools/bench.sh`가 REV를 대상 디렉터리(`CARGO_TARGET_DIR`, 없으면 `target/`) 아래 `against/src`의 git worktree로 꺼내 `against/target`에 release로 짓는다. 둘 다 남겨 두어 다음 번에는 바뀐 것만 짓는다. 처음에는 이 트리의 `release`를 복사해 의존성을 다시 짓지 않는다.
+- 같은 bench 바이너리(이 트리의 시나리오와 시험 도우미)가 시나리오마다 옛것과 새것(이 트리, 커밋하지 않은 것까지)을 번갈아 띄운다. 번마다 먼저 도는 쪽을 바꿔(옛·새, 새·옛, …) 도는 동안 기기가 변하는 것이 두 쪽에 고루 간다. `--runs`는 쪽마다의 번이고 기본 3이다. 컴포지터는 `Compositor::new(..).bin(경로)`로 고르고, 주지 않으면 `SUBLINE_BIN` 또는 cargo가 지은 것이다(`common::binary`).
+- 표는 시나리오마다 지표 한 줄씩 옛것과 새것의 중앙값과 번들의 범위(`[최소-최대]`), 바뀐 비율이다. 판정은 기준선과 같은 허용 폭으로 옛것의 중앙값과 견주고(`!` 나빠짐, `+` 좋아짐), 나빠진 시나리오가 있으면 끝 상태 1이다. 기준선 파일은 읽지도 쓰지도 않는다(`--update`와 함께 쓰지 않는다).
+- 번마다의 값은 `perf/runs/<호스트>-<시각>-against.json`(`old`, `new`), `--dumps`는 `DIR/<시나리오>-old|new-<번>.jsonl`이다.
+- 시나리오는 이 트리의 것이라 REV의 컴포지터가 모르는 IPC나 동작을 쓰면 돌지 않는다. 그때는 그 시나리오를 빼거나 더 가까운 REV를 고른다.
+
+### 프로파일: `--profile`
+
+```sh
+tools/bench.sh --profile [--only a,b]
+```
+
+- `[profile.profiling]`(release에 `debug = "line-tables-only"`)으로 컴포지터만 지어(`target/profiling/subline`, release와 따로라 다른 빌드가 덮어쓰지 않는다) 그것을 잰다. 시나리오마다 몸풀기 뒤 잰 번 동안만 그 프로세스(모든 스레드)에 `perf record -p`를 붙여 `perf/profiles/<시나리오>.data`(커밋하지 않는다)에 남기고, 끝에 시나리오마다 컴포지터의 함수를 제 몫(self)과 부른 것까지 친 몫(children) 순으로 15개씩 보인다. 더 보려면 `perf report -i perf/profiles/<시나리오>.data`.
+- 사건은 기기에 따라 고른다. 하이브리드 Intel CPU(`/sys/bus/event_source/devices/cpu_core`가 있다, Surface Pro 9)에서는 `-e cpu_core/cycles/u --call-graph lbr --user-callchains`만 된다(`perf_event_paranoid` 2에서 `cycles:u`의 호출 사슬은 cpu_atom에서 실패하고, dwarf·fp는 `--user-callchains` 없이 실패한다). 그래서 컴포지터가 큰 코어에 묶여 있어야 한다(bench의 기본, `--no-pin`이면 작은 코어의 표본은 빠진다). 다른 기기에서는 `-e cycles:u --call-graph dwarf --user-callchains`. 어느 쪽이든 `-F 3999`(999면 overview 한 번이 표본 500개쯤이다)이고 순위는 `perf report --no-inline`이다(인라인된 틀이 `{closure#2} (inlined)`처럼 이름 없이 위를 차지한다). 처음에 `perf record -- true`로 해 보고, perf가 없거나 막혀 있으면 그 까닭과 함께 끝난다.
+- LBR의 사슬은 32단쯤이라 깊은 스택의 바깥 함수(루프, `main`)의 children 몫은 실제보다 작다. self 순위와 안쪽 함수의 children이 믿을 만하다.
+- 숫자 표는 perf가 붙은 다른 빌드의 것이라 보이기만 하고 판정하거나 `perf/runs/`에 쓰지 않는다. `--runs`를 주면 마지막 번의 기록이 남는다.
+- 디버그 정보 없는 release를 손으로 잴 때 함수 이름이 엉뚱하게(zbus, hashbrown) 나오던 것은 기록한 뒤 바이너리가 다시 지어진 탓일 수 있다: perf는 report할 때 그 경로의 파일을 읽는다(`-N`으로 빌드 ID 캐시에 사본을 두지 않는다). 프로파일 빌드는 따로 있어 bench가 release를 다시 지어도 바뀌지 않는다.
+
+### 프레임이 새로 래스터한 것
+
+셸의 글자와 모양은 `Paint`가 내용으로 들고 있어, 바뀌지 않으면 다시 래스터하지 않는다. 열쇠가 프레임마다 바뀌면(애니메이션 동안 폭이 바뀌는 판처럼) 캐시는 한 번도 맞지 않고 프레임마다 래스터한다. `perf`는 주 디스플레이의 build마다 캐시가 새로 만든 것(맞지 않은 것)을 종류마다 센다:
+
+| 종류 | 세는 것 |
+| --- | --- |
+| labels | 글(`Paint::label`·`block`·`haloed`)의 래스터 |
+| shapes | 둥근 사각형(`rounded`)과 테(`ring`)의 래스터 |
+| glyphs | 스트립의 상태 그림(`glyph`) |
+| figures | 시스템 탭의 그림(`figure`) |
+| measures | 글의 크기 재기(`measure`·`width`·`fit`, 래스터는 아니지만 글을 짠다) |
+
+- 덤프의 프레임마다 `"rasters": {"labels": 0, ...}`, `subline msg perf status`에는 새로 만든 것이 있는 종류마다 한 프레임의 p50·p90·최대, 그런 프레임 수, 모두, 느린 프레임에서 만든 수가 나온다(`made anew in a build (cache misses)`). 느린 프레임의 수가 크면 그 프레임의 build는 래스터다. 프레임마다 0이 아닌 종류가 이어지면 열쇠가 프레임마다 바뀌는 것이다.
+- build 바깥(키보드의 글자를 미리 래스터하는 타이머)과 다른 디스플레이의 build에서 만든 것은 세지 않는다. 아이콘은 제 스레드에서 읽으므로 세지 않는다. 홈·커버·배경·키보드를 다시 구운 프레임은 따로 `re-baked frames`다.
+- bench는 번마다 `rasters`(모두), `rasters_<종류>`, `raster_frames`를 적고, 표의 `rasters` 칸이 모두다. 판정하지는 않는다.
 
 ### 펜에서 화면까지
 
