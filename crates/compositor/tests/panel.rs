@@ -338,3 +338,41 @@ fn nothing_under_the_panel_shows_through_it() {
     let seen = not_panel(&c.screenshot(), (240, 88), (712, 112));
     assert!(seen.is_empty(), "the window shows through the panel: {:?}", &seen[..seen.len().min(5)]);
 }
+
+/// Over the open panel the mouse is the panel's or nothing's: on every page neither the right
+/// button nor the wheel reach the window under it, and Esc closes the panel where the page does
+/// not use it.
+#[test]
+fn on_every_page_the_mouse_stays_with_the_panel_and_esc_closes_it() {
+    const ESC: u32 = 1;
+    let c = Compositor::start("952x1520");
+    let w = c.open("test.a", 0xff808080);
+    c.wait_still();
+    let reached = || (w.pointer.buttons.load(std::sync::atomic::Ordering::Relaxed), w.pointer.scrolls.load(std::sync::atomic::Ordering::Relaxed));
+    c.action(Action::Notifications);
+    c.wait_still();
+    let tabs: Vec<String> = c.state().panel_tabs.into_iter().map(|t| t.name).collect();
+    assert!(tabs.len() > 1, "{tabs:?}");
+    for tab in &tabs {
+        if !c.state().notifications {
+            c.action(Action::Notifications);
+            c.wait_still();
+        }
+        c.tap_tab(tab);
+        wait_tab(&c, tab);
+        c.wait_still();
+        c.pointer_to((0.5, 0.4));
+        c.click_secondary();
+        c.send(subline_ipc::Request::PointerAxis { dx: 0.0, dy: 40.0 });
+        c.wait_still();
+        assert_eq!(reached(), (0, 0), "on {tab}");
+        c.keys(&[ESC]);
+        wait_for(&format!("Esc closing the panel on {tab}"), || (!c.state().notifications).then_some(()));
+    }
+    c.action(Action::ControlCenter);
+    c.wait_still();
+    assert!(c.state().control.is_some());
+    c.keys(&[ESC]);
+    wait_for("Esc closing control center", || c.state().control.is_none().then_some(()));
+    assert_eq!(reached(), (0, 0));
+}

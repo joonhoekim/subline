@@ -10,7 +10,7 @@ use std::{cell::RefCell, time::Instant};
 
 use smithay::{
     output::Output,
-    utils::{Logical, Rectangle},
+    utils::{Logical, Point, Rectangle},
     wayland::shell::wlr_layer::Layer,
 };
 use subline_gesture::TouchEvent;
@@ -478,6 +478,89 @@ impl Subline {
                 }
             }
         }
+    }
+
+    /// What a mouse at `pos` on display `here` is over, as a finger landing there would be: the
+    /// first surface in the fingers' order that shows there. Asking changes nothing, as asking
+    /// `claims` would.
+    pub fn shell_surface_at(&mut self, here: &Here, pos: Point<f64, Logical>) -> SurfaceId {
+        let modal = self.modal().is_some();
+        claim_order().iter().copied().filter(|id| id.takes_part(modal)).find(|&id| self.surface_covers(here, id, pos)).unwrap_or(Windows)
+    }
+
+    fn surface_covers(&mut self, here: &Here, id: SurfaceId, pos: Point<f64, Logical>) -> bool {
+        let output = &here.output;
+        match id {
+            Chooser => self.chooser.up_on(output),
+            Capture => self.capture_mode.over(output),
+            Picker => self.picker.over(output),
+            Join => self.join.up_on(output) && !self.osk_under(pos),
+            Tour => self.tour.at(pos) && !self.panel_covers(here, pos),
+            Banner => self.banner_covers(here, pos),
+            Panel => {
+                let keys = self.join.up_on(output) || (self.osk_under(pos) && !self.panel_covers(here, pos));
+                !keys && self.displays.list[here.display].desk.shell.panel.kind.is_some()
+            }
+            Osk => self.osk_under(pos) || self.osk.menu.is_open(),
+            Dock => self.dock_takes(here, pos),
+            Pip => self.pip_at(pos).is_some(),
+            Tiles => self.seam_at(pos).is_some(),
+            Home => self.displays.list[here.display].desk.shell.view == View::Home,
+            Overview => self.displays.list[here.display].desk.shell.view == View::Overview,
+            Overlay => self.layer_surface_under(pos, &[Layer::Overlay]).is_some(),
+            Top => !self.fullscreen_over(pos) && self.layer_surface_under(pos, &[Layer::Top]).is_some(),
+            Modal | Windows => true,
+            _ => false,
+        }
+    }
+
+    /// Whether a surface's own (a client's) takes what the mouse does over it rather than the shell.
+    pub fn surface_is_clients(&self, id: SurfaceId) -> bool {
+        match id {
+            Overlay | Top | Pip | Windows => true,
+            Modal => self.modal() == Some(ModalKind::Lock) && self.lock.holder == crate::lock::Holder::Client,
+            _ => false,
+        }
+    }
+
+    /// The wheel over surface `id` of display `here`: true if the shell took it (whatever it
+    /// does with it, it never goes on to the window under it).
+    pub fn surface_wheel(&mut self, here: &Here, id: SurfaceId, pos: Point<f64, Logical>, delta: Point<f64, Logical>) -> bool {
+        if self.surface_is_clients(id) {
+            return false;
+        }
+        match id {
+            Panel => {
+                self.panel_scroll(pos, delta);
+            }
+            Home => {
+                self.home_wheel(delta);
+            }
+            Dock => self.dock_wheel(here, delta),
+            Overview => self.overview_wheel(pos, delta),
+            Modal => self.greeter_wheel(here, pos, delta),
+            _ => {}
+        }
+        true
+    }
+
+    /// The right button over surface `id` of display `here`: true if the shell took it.
+    pub fn surface_secondary(&mut self, here: &Here, id: SurfaceId, pos: Point<f64, Logical>) -> bool {
+        if self.surface_is_clients(id) {
+            return false;
+        }
+        match id {
+            Home => {
+                self.home_secondary(pos);
+            }
+            Overview => {
+                self.overview_secondary(pos);
+            }
+            Dock => self.dock_secondary(here, pos),
+            Panel => self.panel_secondary(pos),
+            _ => {}
+        }
+        true
     }
 
     fn surface_claims(&mut self, here: Option<&Here>, id: SurfaceId, event: TouchEvent) -> bool {

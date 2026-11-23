@@ -82,6 +82,8 @@ pub enum PageInput {
     Scroll { pos: Point<f64, Logical>, delta: Point<f64, Logical> },
     Key { sym: Keysym, mods: ModifiersState },
     KeyUp { sym: Keysym },
+    /// The right button: what holding a finger there opens, at once.
+    Secondary { pos: Point<f64, Logical> },
 }
 
 /// Where a finger landed on a panel.
@@ -316,7 +318,7 @@ impl Panel {
             (PageId::ControlCenter, PageInput::Scroll { delta, .. }) => self.cc_scroll(cx, kit, paint, delta.y),
             (PageId::ControlCenter, PageInput::Key { sym, mods }) => self.cc_key(cx, sym, mods),
             (PageId::ControlCenter, PageInput::KeyUp { sym }) => self.cc_key_up(cx, sym),
-            (PageId::Notifications, PageInput::KeyUp { .. }) => false,
+            (PageId::Notifications | PageId::ControlCenter, PageInput::KeyUp { .. } | PageInput::Secondary { .. }) => false,
         }
     }
 
@@ -588,7 +590,16 @@ impl Panel {
             return true;
         }
         let page = self.page_of(kind);
-        self.page_input(page, cx, kit, paint, PageInput::Key { sym, mods })
+        if self.page_input(page, cx, kit, paint, PageInput::Key { sym, mods }) {
+            return true;
+        }
+        // Esc a page does not use (it goes back a step itself, where it has steps) closes the panel.
+        if sym == Keysym::Escape && !(mods.ctrl || mods.alt || mods.logo || mods.shift) {
+            self.settle(kind, false, Instant::now(), cx.config.spring_omega);
+            cx.redraw();
+            return true;
+        }
+        false
     }
 
     pub fn render<R>(&mut self, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
@@ -755,6 +766,17 @@ impl Subline {
     /// The wheel over a panel is the panel's, whether or not its page scrolls.
     pub fn panel_scroll(&mut self, pos: Point<f64, Logical>, delta: Point<f64, Logical>) -> bool {
         self.with_panel_here(|panel, cx, kit, paint| panel.scroll(cx, kit, paint, pos, delta)).unwrap_or(false)
+    }
+
+    /// The right button on the panel at hand: its page's, if the page does anything with it.
+    pub fn panel_secondary(&mut self, pos: Point<f64, Logical>) {
+        self.with_panel_here(|panel, cx, kit, paint| {
+            let Some(kind) = panel.kind.filter(|k| panel.is_open(*k)) else { return };
+            let page = panel.page_of(kind);
+            if panel.page_rect(page, cx, kit, paint).is_some_and(|r| r.to_f64().contains(pos)) && panel.page_input(page, cx, kit, paint, PageInput::Secondary { pos }) {
+                cx.redraw();
+            }
+        });
     }
 
     /// A key goes to the panel shown on this display before the app.

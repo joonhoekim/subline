@@ -241,7 +241,7 @@ impl Subline {
 
     /// The surface under the pen, if its client bound the tool and the shell does not take a
     /// press there.
-    fn pen_target(&self, pos: Point<f64, Logical>, tool: &TabletToolHandle<Self>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    fn pen_target(&mut self, pos: Point<f64, Logical>, tool: &TabletToolHandle<Self>) -> Option<(WlSurface, Point<f64, Logical>)> {
         if self.press_on_shell(pos) {
             return None;
         }

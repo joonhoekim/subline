@@ -186,7 +186,7 @@ impl Panel {
                 true
             }
             PageInput::Key { sym, mods } => self.clip_key(cx, kit, sym, mods),
-            PageInput::KeyUp { .. } => false,
+            PageInput::KeyUp { .. } | PageInput::Secondary { .. } => false,
         }
     }
 

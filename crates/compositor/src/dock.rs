@@ -388,6 +388,29 @@ impl Dock {
         }).cloned())
     }
 
+    /// Over the dock or its open menu: a press there is the dock's.
+    pub fn covers(&self, cx: &Cx, scene: &Scene, kit: &mut DockKit, pos: Point<f64, Logical>) -> bool {
+        self.menu.is_some() || self.item_at(cx, scene, kit, pos).is_some()
+    }
+
+    /// The wheel over the dock: an overflowing row goes along, within its ends.
+    pub fn wheel(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, delta: Point<f64, Logical>) {
+        let Some(max) = self.layout(cx, scene, kit).map(|l| l.max_scroll).filter(|m| *m > 0.0) else { return };
+        let by = if delta.x != 0.0 { delta.x } else { delta.y };
+        let target = (self.scroll.slide.target + by).clamp(0.0, max);
+        self.scroll.slide.aim(target, Instant::now(), cx.config.spring_omega);
+        cx.redraw();
+    }
+
+    /// The right button on an icon opens its menu, as holding it does; elsewhere it closes one.
+    pub fn secondary(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, pos: Point<f64, Logical>) {
+        self.menu = match self.item_at(cx, scene, kit, pos) {
+            Some(Some((_, item))) if self.menu.as_ref() != Some(&item.key) => Some(item.key),
+            _ => None,
+        };
+        cx.redraw();
+    }
+
     /// A visual cue only: the bottom-edge gesture works along the whole edge.
     pub fn handle_element(&mut self, cx: &Cx, scene: &Scene, edge: bool, scale: f64) -> Option<SolidColorRenderElement> {
         if !cx.settings.flag("hints.handle") || scene.view != View::Ribbon || scene.dock || edge {
@@ -1147,6 +1170,32 @@ impl Subline {
     /// The dock at hand shows at `pos`.
     pub fn dock_covers(&mut self, here: &Here, pos: Point<f64, Logical>) -> bool {
         self.with_dock(here, |dock, cx, scene, kit, _, _| dock.item_at(cx, scene, kit, pos).is_some())
+    }
+
+    /// A press away from a dock up over the ribbon of the display under `at` puts it down, as a
+    /// finger's does.
+    pub fn dock_away_over_ribbon(&mut self, at: Point<f64, Logical>) {
+        let Some(output) = self.output_at(at) else { return };
+        self.with_display(&output, |s| {
+            let shell = &s.desk().shell;
+            if shell.dock && shell.view == View::Ribbon {
+                s.desk_mut().shell.dock = false;
+                s.request_redraw();
+            }
+        });
+    }
+
+    /// A press there is the dock's: over it or its open menu.
+    pub fn dock_takes(&mut self, here: &Here, pos: Point<f64, Logical>) -> bool {
+        self.with_dock(here, |dock, cx, scene, kit, _, _| dock.covers(cx, scene, kit, pos))
+    }
+
+    pub fn dock_wheel(&mut self, here: &Here, delta: Point<f64, Logical>) {
+        self.with_dock(here, |dock, cx, scene, kit, _, _| dock.wheel(cx, scene, kit, delta));
+    }
+
+    pub fn dock_secondary(&mut self, here: &Here, pos: Point<f64, Logical>) {
+        self.with_dock(here, |dock, cx, scene, kit, _, _| dock.secondary(cx, scene, kit, pos));
     }
 
     pub fn dock_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {

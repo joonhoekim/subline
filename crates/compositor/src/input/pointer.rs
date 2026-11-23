@@ -9,7 +9,6 @@ use smithay::{
 };
 
 use subline_gesture::{Output, TouchEvent};
-use subline_ipc::View;
 
 use super::POINTER_SLOT;
 use crate::state::Subline;
@@ -174,10 +173,23 @@ impl Subline {
         if button != BTN_LEFT && !self.shell_pointer && (self.osk_under(at) || self.osk.menu.is_open()) {
             return;
         }
-        let on_shell = self.press_on_shell(at);
+        let under = self.pointer_surface_at_hand(at);
+        let on_shell = under.as_ref().is_some_and(|(_, id)| !self.surface_is_clients(*id));
         let greeter = self.modal() == Some(crate::surfaces::ModalKind::Greeter);
-        let shell = pressed && ((on_shell && free) || greeter);
-        if shell && button == BTN_RIGHT && !self.shell_pointer && (self.home_secondary(at) || self.overview_secondary(at)) {
+        let shell = pressed && ((on_shell && self.dnd.is_none()) || greeter);
+        // A dock up over the ribbon goes down at a press anywhere else, as at a finger's; the press
+        // goes on to what is under it.
+        if pressed && !self.shell_pointer && under.as_ref().is_some_and(|(_, id)| *id != crate::surfaces::SurfaceId::Dock) {
+            self.dock_away_over_ribbon(at);
+        }
+        // The other buttons over the shell are its own or nothing's: never the window under it.
+        if button != BTN_LEFT && !self.shell_pointer && on_shell && self.dnd.is_none() {
+            if pressed
+                && button == BTN_RIGHT
+                && let Some((here, id)) = under
+            {
+                self.surface_secondary(&here, id, at);
+            }
             return;
         }
         if button == BTN_LEFT && (shell || self.shell_pointer) {
@@ -194,16 +206,30 @@ impl Subline {
         pointer.frame(self);
     }
 
-    /// A press here is the shell's: a view other than the ribbon, an open panel or a seam, not
-    /// a layer surface or picture in picture over them; or the on-screen keyboard and its menu.
-    pub(super) fn press_on_shell(&self, at: Point<f64, Logical>) -> bool {
-        let here = self.viewport().is_some_and(|v| v.to_f64().contains(at));
-        if here && (self.osk_under(at) || self.osk.menu.is_open()) {
-            return true;
+    /// The display under `at` and the surface there a finger landing at `at` would go to.
+    pub(super) fn pointer_surface(&mut self, at: Point<f64, Logical>) -> Option<(crate::surfaces::Here, crate::surfaces::SurfaceId)> {
+        let output = self.output_at(at)?;
+        self.with_display(&output, |s| {
+            let here = s.here_at_hand()?;
+            let id = s.shell_surface_at(&here, at);
+            Some((here, id))
+        })
+        .flatten()
+    }
+
+    /// As `pointer_surface`, on the display at hand only: a press is made a finger there
+    /// (`pointer_as_touch`), and a finger held on one display keeps it at hand while the mouse
+    /// presses on another.
+    fn pointer_surface_at_hand(&mut self, at: Point<f64, Logical>) -> Option<(crate::surfaces::Here, crate::surfaces::SurfaceId)> {
+        if !self.viewport().is_some_and(|v| v.to_f64().contains(at)) {
+            return None;
         }
-        let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some() || self.pip_at(at).is_some();
-        let sheet = self.output_at(at).is_some_and(|o| self.chooser.up_on(&o) || self.capture_mode.over(&o) || self.picker.over(&o)) || self.tour.at(at);
-        here && (sheet || (!on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some())))
+        self.pointer_surface(at)
+    }
+
+    /// A press here is the shell's, not a client's: the surface a finger would go to is.
+    pub(super) fn press_on_shell(&mut self, at: Point<f64, Logical>) -> bool {
+        self.pointer_surface_at_hand(at).is_some_and(|(_, id)| !self.surface_is_clients(id))
     }
 
     pub(super) fn pointer_axis_event<I: InputBackend>(&mut self, event: I::PointerAxisEvent) {
@@ -235,13 +261,14 @@ impl Subline {
         }
     }
 
-    /// The wheel over a panel scrolls it, on whichever display, and over home its grid; anywhere
-    /// else it goes to the app under the pointer.
+    /// The wheel goes to the surface a finger there would: the shell's own (a panel, home, the
+    /// dock, the whole grid, the greeter's list) never pass it on; a client's gets it.
     pub fn pointer_axis(&mut self, frame: AxisFrame, delta: Point<f64, Logical>) {
         let pointer = self.seat.get_pointer().unwrap();
         let at = pointer.current_location();
-        let over = self.output_at(at).filter(|_| self.modal().is_none());
-        if over.is_some_and(|o| self.with_display(&o, |s| s.panel_scroll(at, delta) || s.home_wheel(delta)) == Some(true)) {
+        if let Some((here, id)) = self.pointer_surface(at)
+            && self.with_display(&here.output, |s| s.surface_wheel(&here, id, at, delta)) == Some(true)
+        {
             return;
         }
         if pointer.current_focus() != self.pointer_under(at).map(|(s, _)| s) {

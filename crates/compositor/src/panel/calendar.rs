@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
+    input::keyboard::Keysym,
     utils::{Logical, Point, Rectangle, Size},
 };
 use subline_calendar::{Datelike, NaiveDate, Occurrence, WEEKS, add_months, grid_start};
@@ -189,7 +190,12 @@ pub struct CalendarView {
     touch: Option<CalendarTouch>,
     swipe: Option<VelocityTracker>,
     wake: Option<Instant>,
+    /// The wheel turned since it last moved a month, logical px.
+    wheel: f64,
 }
+
+/// How far the wheel turns for a month.
+const WHEEL_MONTH: f64 = 60.0;
 
 impl CalendarView {
     fn month(&self, today: NaiveDate) -> (i32, u32) {
@@ -351,7 +357,25 @@ impl super::Panel {
                 view.swipe = None;
                 true
             }
-            PageInput::Scroll { .. } | PageInput::Key { .. } | PageInput::KeyUp { .. } => false,
+            // Down or right is the next month, as a finger going left or up is.
+            PageInput::Scroll { delta, .. } => {
+                let view = &mut self.calendar;
+                view.wheel += if delta.y != 0.0 { delta.y } else { delta.x };
+                let months = (view.wheel / WHEEL_MONTH).trunc();
+                if months != 0.0 {
+                    view.wheel -= months * WHEEL_MONTH;
+                    let at = view.slide.target.round() + months.signum();
+                    view.go(cx, at, 0.0);
+                }
+                true
+            }
+            PageInput::Key { sym: sym @ (Keysym::Page_Up | Keysym::Page_Down), .. } => {
+                let view = &mut self.calendar;
+                let at = view.slide.target.round() + if sym == Keysym::Page_Down { 1.0 } else { -1.0 };
+                view.go(cx, at, 0.0);
+                true
+            }
+            PageInput::Key { .. } | PageInput::KeyUp { .. } | PageInput::Secondary { .. } => false,
         }
     }
 

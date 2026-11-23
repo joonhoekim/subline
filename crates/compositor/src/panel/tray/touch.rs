@@ -88,7 +88,25 @@ impl Panel {
             PageInput::Scroll { pos, delta } => self.tray_wheel(cx, kit, rect, pos, delta),
             PageInput::Key { sym, mods } => self.tray_key(cx, sym, mods),
             PageInput::KeyUp { .. } => false,
+            PageInput::Secondary { pos } => self.tray_secondary(cx, kit, rect, pos),
         }
+    }
+
+    /// The right button on an item does what holding it does: its menu slides in, or the app is
+    /// asked for its own.
+    fn tray_secondary(&mut self, cx: &mut Cx, kit: &mut PageKit, rect: Rectangle<i32, Logical>, pos: Point<f64, Logical>) -> bool {
+        let (now, omega) = (Instant::now(), cx.config.spring_omega);
+        let tray = kit.providers.tray.clone();
+        let Some(Hit::Item(key)) = self.tray_hit(&tray, rect, pos, now) else { return false };
+        let Some(item) = tray.item(&key) else { return false };
+        if item.menu.is_some() {
+            self.tray_open_menu(kit.providers, &key, now, omega);
+        } else {
+            kit.providers.tray_command(TrayCommand::ContextMenu { key, x: pos.x.round() as i32, y: pos.y.round() as i32 });
+            self.settle(PanelKind::Notifications, false, now, omega);
+        }
+        cx.redraw();
+        true
     }
 
     /// A step held by a finger that let go without pulling goes to the nearer step.

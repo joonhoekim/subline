@@ -354,3 +354,23 @@ fn a_glass_banner_is_dark_glass() {
     assert!(mid[2] > mid[0] + 30, "the blue window shows through: {mid:?}");
     assert!(sum(&mid) + 60 < sum(&window), "darker than the window around it: {mid:?}");
 }
+
+/// A click on a banner over a window does what a tap does, and the window under it gets nothing.
+#[test]
+fn a_click_on_a_banner_is_the_banners_not_the_windows_under_it() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let w = compositor.open("test.a", 0xff808080);
+    compositor.wait_still();
+    let mut monitor = bus.monitor();
+    let id = bus.notify(0, "Download finished", "report.pdf", "['default', 'Open']");
+    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    compositor.wait_still();
+    compositor.pointer_to((0.3, 0.05));
+    compositor.send(Request::PointerAxis { dx: 0.0, dy: 30.0 });
+    compositor.click();
+    signals(&mut monitor, &[&format!("ActionInvoked (uint32 {id}, 'default')")]);
+    compositor.wait_still();
+    assert_eq!(w.pointer.buttons.load(std::sync::atomic::Ordering::Relaxed), 0, "no click on the window");
+    assert_eq!(w.pointer.scrolls.load(std::sync::atomic::Ordering::Relaxed), 0, "nor the wheel");
+}

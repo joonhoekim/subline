@@ -229,6 +229,20 @@ impl Subline {
     }
 
     /// A finger on display `here` while the login screen is up.
+    /// The wheel on the greeter; the lock takes none.
+    pub fn greeter_wheel(&mut self, here: &Here, _pos: Point<f64, Logical>, delta: Point<f64, Logical>) {
+        if self.modal() != Some(crate::surfaces::ModalKind::Greeter) {
+            return;
+        }
+        let keys = self.greeter_keys(here);
+        self.parts(here, |p| {
+            let battery = p.providers.battery.is_some();
+            if let Some(greeter) = p.greeter.as_mut() {
+                greeter.wheel(&mut p.cx, keys, battery, delta);
+            }
+        });
+    }
+
     pub fn greeter_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
         let keys = self.greeter_keys(here);
         let picked = self.parts(here, |p| {
@@ -409,6 +423,17 @@ impl Greeter {
         } else if layout.password.to_f64().contains(pos) {
             cx.fx.push(Fx::OskShow);
         }
+        cx.redraw();
+    }
+
+    /// The wheel over an open list of users or sessions goes along it, within its ends.
+    pub fn wheel(&mut self, cx: &mut Cx, keys: Option<i32>, battery: bool, delta: Point<f64, Logical>) {
+        let view = cx.viewport;
+        let layout = Self::layout(view, keys, battery);
+        let Some((_, _, max)) = self.picker_panel(view, &layout, keys) else { return };
+        let Some(picker) = &mut self.picker else { return };
+        let target = (picker.scroll.slide.target + delta.y).clamp(0.0, max);
+        picker.scroll.slide.aim(target, Instant::now(), cx.config.spring_omega);
         cx.redraw();
     }
 

@@ -86,6 +86,14 @@
 - Q2: (a). 패널 위의 오른쪽 클릭을 패널이 쓰지 않으면 아무것도 하지 않는다("클릭이 그 위에 있으면 아무런 동작을 하지 않는게 맞지").
 - Q3: 틈 7도 함께 한다.
 
+## 한 것
+
+- P2·P3: `surfaces.rs`의 `shell_surface_at`(차지 순서로 `surface_covers`), `surface_is_clients`, `surface_wheel`, `surface_secondary`. `press_on_shell`과 `pointer_axis`가 이것을 쓴다. 독(`Dock::covers`·`wheel`·`secondary`), 배너(`banner_covers`), 홈, 오버뷰(전체 격자에서 휠로 팬, `overview_wheel`), 로그인 화면(목록 휠, `greeter_wheel`), 패널(오른쪽 버튼은 `PageInput::Secondary`, 트레이는 길게 누르기와 같다)이 갈래를 가진다. 잠금 화면(subline의 것)은 모달이 셸 표면이 되어 마우스를 받는다.
+- P4: `Panel::key`에서 페이지가 쓰지 않은 Esc는 패널을 닫는다.
+- 틈 7: 달력은 휠(60 px에 한 달)과 Page Up/Down으로 달을 넘긴다. 로그인 화면의 목록은 휠로 간다.
+- 하지 않은 것: 스위처의 포인터(행의 자리가 그리기 안에만 있다, Alt를 누른 채 누르는 흐름이라 값어치가 적다), 둘러보기의 Esc(Esc를 쓰는 단계와 부딪힌다). 오버뷰(전체 격자가 아닐 때)의 휠은 아무것도 하지 않는다: 손가락은 칸 사이를 옮기는데 휠의 작은 걸음과 맞지 않는다. `Scroller::nudge`는 두지 않았다(각자 한 줄이다).
+- 시험: `dock.rs`(독 위의 휠·오른쪽 버튼·클릭, 바깥 클릭), `notify.rs`(배너의 클릭과 휠), `panel.rs`(모든 페이지에서 오른쪽 버튼·휠이 창에 가지 않고 Esc가 닫는다, control center도).
+
 ## 정할 것 (물었던 것)
 
 - Q1. 리본 위에 독이 떠 있을 때 앱을 클릭하면: (a) 독이 내려가고 클릭은 앱으로 간다 \[제안\], (b) 독만 내려가고 클릭은 먹힌다. 터치가 지금 어느 쪽인지는 시험으로 보고 같게 한다.

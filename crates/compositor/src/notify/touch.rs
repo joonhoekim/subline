@@ -394,6 +394,11 @@ impl Subline {
         self.parts(here, |p| p.desk.shell.panel.banner_claims(&p.cx, p.notes, p.paint, event))
     }
 
+    /// The banner shows at `pos`.
+    pub fn banner_covers(&mut self, here: &Here, pos: Point<f64, Logical>) -> bool {
+        self.parts(here, |p| banner_layout(&p.cx, p.notes, p.paint).is_some_and(|(_, rect, _)| rect.to_f64().contains(pos)))
+    }
+
     pub fn banner_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
         self.parts(here, |p| p.desk.shell.panel.banner_touch(&mut p.cx, p.notes, p.paint, t_us, event));
     }

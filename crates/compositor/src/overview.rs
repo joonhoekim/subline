@@ -1375,6 +1375,25 @@ impl Subline {
         }
     }
 
+    /// The wheel over the whole grid pans it both ways, within its edges; over the overview it
+    /// does nothing (a finger there moves between cells, which a wheel's small steps would not).
+    pub fn overview_wheel(&mut self, _pos: Point<f64, Logical>, delta: Point<f64, Logical>) {
+        if !self.desk().shell.whole {
+            return;
+        }
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        for (axis, d) in [(Axis::Horizontal, delta.x), (Axis::Vertical, delta.y)] {
+            let range = self.whole_pan_range(axis);
+            if d == 0.0 || range <= 0.0 {
+                continue;
+            }
+            let pan = &mut self.whole_pan(axis).slide;
+            let target = (pan.target - d).clamp(-range, range);
+            pan.aim(target, now, omega);
+        }
+        self.request_redraw();
+    }
+
     /// The fingers move the grid; past its edges it gives like the ribbon's ends.
     fn whole_pan_hold(&mut self, axis: Axis, value: f64) {
         let range = self.whole_pan_range(axis);

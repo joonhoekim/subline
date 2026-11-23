@@ -360,3 +360,38 @@ fn a_swipe_that_begins_on_the_dock_leaves_it_working() {
     compositor.tap(dock.tile(0));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "the dock takes the next tap");
 }
+
+/// A dock brought up over the ribbon is the shell's for the mouse as for a finger: a click on it
+/// goes where a tap does, the wheel and the right button never reach the window under it; a click
+/// away from it puts it away and reaches the app.
+#[test]
+fn the_mouse_on_a_dock_over_the_ribbon_never_reaches_the_window_under_it() {
+    let compositor = Compositor::start("1520x952");
+    let windows = open(&compositor, &["test.a", "test.b"]);
+    let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 0, edge_mm: 3.5 };
+    compositor.wait_still();
+    compositor.action(Action::ToggleDock);
+    compositor.wait_still();
+    assert!(compositor.state().dock);
+    let reached = || windows.iter().fold((0, 0), |(b, s), w| (b + w.pointer.buttons.load(Ordering::Relaxed), s + w.pointer.scrolls.load(Ordering::Relaxed)));
+    compositor.pointer_to(dock.tile(0));
+    compositor.send(subline_ipc::Request::PointerAxis { dx: 0.0, dy: 30.0 });
+    compositor.click_secondary();
+    compositor.wait_still();
+    assert_eq!(reached(), (0, 0), "neither the wheel nor the right button");
+    // The right button opened the icon's menu; a click away from it closes it, as a tap does.
+    compositor.click();
+    compositor.wait_still();
+    assert!(compositor.state().dock, "the dock stays for its menu");
+    compositor.click();
+    wait_for("a, as a tap on its icon", || (compositor.focused_app()? == "test.a").then_some(()));
+    assert_eq!(reached(), (0, 0), "nor the click");
+
+    compositor.wait_still();
+    compositor.action(Action::ToggleDock);
+    compositor.wait_still();
+    compositor.pointer_to((0.25, 0.4));
+    compositor.click();
+    wait_for("the dock put away", || (!compositor.state().dock).then_some(()));
+    wait_for("the click on an app", || (reached().0 == 1).then_some(()));
+}
