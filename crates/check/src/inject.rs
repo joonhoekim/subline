@@ -128,6 +128,12 @@ impl Injector {
     }
 
     pub fn combo(&mut self, combo: &str) -> io::Result<()> {
+        if self.keyboard.grabbed_elsewhere() {
+            return Err(io::Error::other(format!(
+                "{} is held by another program (a key remapper such as keyd or kanata grabs every keyboard): its keys would go to the session it serves, not here. Leave out vendor:product 5355:0001 there",
+                self.keyboard.name
+            )));
+        }
         let codes = combo.split('+').map(|k| key_code(k).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("no key {k}")))).collect::<io::Result<Vec<_>>>()?;
         for &code in &codes {
             self.keyboard.key(code, true)?;

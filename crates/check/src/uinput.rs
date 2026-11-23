@@ -46,6 +46,7 @@ const UI_ABS_SETUP: libc::c_ulong = ioc(WRITE, b'U', 4, 28);
 const UI_SET_EVBIT: libc::c_ulong = ioc(WRITE, b'U', 100, 4);
 const UI_SET_KEYBIT: libc::c_ulong = ioc(WRITE, b'U', 101, 4);
 const UI_SET_ABSBIT: libc::c_ulong = ioc(WRITE, b'U', 103, 4);
+const EVIOCGRAB: libc::c_ulong = ioc(WRITE, b'E', 0x90, 4);
 const UI_SET_SWBIT: libc::c_ulong = ioc(WRITE, b'U', 109, 4);
 const UI_SET_PROPBIT: libc::c_ulong = ioc(WRITE, b'U', 110, 4);
 const fn ui_get_sysname(len: usize) -> libc::c_ulong {
@@ -162,6 +163,20 @@ impl Device {
             event_node(&Path::new("/sys/devices/virtual/input").join(sysname))
         });
         Ok(Self { file, node, name: name.to_owned() })
+    }
+
+    /// Whether another program holds the device to itself (EVIOCGRAB), as key remappers (keyd,
+    /// kanata) do with every keyboard: what is pressed then goes where they send it, the owner's
+    /// session, not to the compositor it was meant for. Unknown (no node, not readable) is false.
+    pub fn grabbed_elsewhere(&self) -> bool {
+        let Some(file) = self.node.as_ref().and_then(|n| File::open(n).ok()) else { return false };
+        match ioctl_int(&file, EVIOCGRAB, 1) {
+            Ok(()) => {
+                let _ = ioctl_int(&file, EVIOCGRAB, 0);
+                false
+            }
+            Err(e) => e.raw_os_error() == Some(libc::EBUSY),
+        }
     }
 
     /// A multitouch screen (protocol B) with the given axes, direct: libinput takes it for a
@@ -406,6 +421,7 @@ mod tests {
         assert_eq!(UI_SET_EVBIT, 0x40045564);
         assert_eq!(UI_SET_PROPBIT, 0x4004556e);
         assert_eq!(eviocgabs(ABS_MT_POSITION_X), 0x80184575);
+        assert_eq!(EVIOCGRAB, 0x40044590);
     }
 
     #[test]
