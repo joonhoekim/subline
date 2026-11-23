@@ -502,7 +502,7 @@ fn rounded_pixels(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
 /// once, kept while it is in use: an entry no display used in its last frame is dropped at a
 /// frame's end, so text that changes (the clock, a search, a message) does not pile up. What is drawn once and
 /// kept as pixels elsewhere (home, the keyboard) is held instead, by its owner, until that owner lets it go. The few big
-/// shapes used last (the overview's empty cells) stay a while unused, being slow to rasterize.
+/// shapes and figures used last (the overview's empty cells) stay a while unused, being slow to rasterize.
 #[derive(Default)]
 pub struct Paint {
     text: Text,
@@ -537,9 +537,16 @@ pub struct Paint {
 /// texts measured.
 pub const RASTER_KINDS: [&str; 5] = ["labels", "shapes", "glyphs", "figures", "measures"];
 
+/// A big picture kept unused a while, by its cache's key.
+#[derive(PartialEq)]
+enum Spare {
+    Shape((i32, i32, i32, [u8; 4], u64)),
+    Figure((u64, u64)),
+}
+
 /// A shape is big from this many pixels on.
 const BIG: i64 = 256 * 256;
-/// The most big shapes and their bytes kept unused.
+/// The most big shapes and figures, and their bytes, kept unused.
 const SPARE_SHAPES: usize = 6;
 const SPARE_BYTES: i64 = 48 << 20;
 /// Pixels dropped before the allocator gives back the free pages it keeps.
@@ -729,7 +736,9 @@ impl Paint {
             kept(e.1)
         };
         self.labels.retain(|_, e| keep(e));
-        let mut spare: Vec<_> = self.shapes.iter().filter(|(_, e)| !kept(e.1) && e.0.area() >= BIG).map(|(k, e)| (*k, e.1, e.0.area() * 4)).collect();
+        let shapes = self.shapes.iter().filter(|(_, e)| !kept(e.1) && e.0.area() >= BIG).map(|(k, e)| (Spare::Shape(*k), e.1, e.0.area() * 4));
+        let figures = self.figures.iter().filter(|(_, e)| !kept(e.1) && e.0.area() >= BIG).map(|(k, e)| (Spare::Figure(*k), e.1, e.0.area() * 4));
+        let mut spare: Vec<_> = shapes.chain(figures).collect();
         spare.sort_by_key(|s| std::cmp::Reverse(s.1));
         let mut bytes = 0;
         spare.retain(|s| {
@@ -737,10 +746,10 @@ impl Paint {
             bytes <= SPARE_BYTES
         });
         spare.truncate(SPARE_SHAPES);
-        self.shapes.retain(|k, e| spare.iter().any(|s| s.0 == *k) || keep(e));
+        self.shapes.retain(|k, e| spare.iter().any(|s| s.0 == Spare::Shape(*k)) || keep(e));
         self.rings.retain(|_, e| keep(e));
         self.glyphs.retain(|_, e| keep(e));
-        self.figures.retain(|_, e| keep(e));
+        self.figures.retain(|k, e| spare.iter().any(|s| s.0 == Spare::Figure(*k)) || keep(e));
         self.sizes.retain(|_, e| kept(e.1));
         self.dropped += dropped;
         self.frame += 1;
@@ -935,5 +944,20 @@ mod tests {
         assert_eq!(paint.big_shape_bakes, 10);
         paint.rounded((303, 300).into(), 8, [1, 2, 3, 255], 1.0);
         assert_eq!(paint.big_shape_bakes, 11);
+    }
+
+    #[test]
+    fn a_big_figure_stays_unused_a_while_and_a_small_one_does_not() {
+        let mut paint = Paint::default();
+        let pane = || Label::from_pixels(&vec![0; 300 * 300 * 4], (300, 300), (300, 300).into());
+        let dot = || Label::from_pixels(&[0; 4 * 4 * 4], (4, 4), (4, 4).into());
+        paint.figure(1, 1.0, pane);
+        paint.figure(2, 1.0, dot);
+        for _ in 0..3 {
+            paint.end_frame("a", &["a".into()]);
+        }
+        paint.figure(1, 1.0, pane);
+        paint.figure(2, 1.0, dot);
+        assert_eq!(paint.figure_bakes, 3, "the pane was kept, the dot made again");
     }
 }
