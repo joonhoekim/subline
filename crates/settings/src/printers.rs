@@ -1,6 +1,6 @@
 //! 프린터: the queues CUPS has, the printers found on the network to add, and the jobs waiting.
 //! CUPS is read with its own tools (see cups.rs) and changed through cups-pk-helper on the
-//! system bus, which asks polkit. Printers that need a driver picked are left to CUPS' own pages.
+//! system bus, which asks polkit. A printer that needs a driver gets the one CUPS has for it.
 
 mod cups;
 
@@ -19,7 +19,7 @@ use crate::{
     bus,
     pages::PageCtx,
     system::{self, System, SystemPage},
-    ui::{Row, Rows},
+    ui::{Choice, Row, Rows},
     widgets,
 };
 use cups::{Found, Job, Printer, State};
@@ -29,6 +29,8 @@ const HELPER: &str = "org.opensuse.CupsPkHelper.Mechanism";
 const CUPS_PAGES: &str = "http://localhost:631/";
 /// How long the network is listened to for printers.
 const FIND_SECONDS: &str = "3";
+/// No more of a maker's drivers than this are listed to pick from; HP alone has thousands.
+const DRIVERS_LISTED: usize = 600;
 
 /// How a queue's state reads, with what the printer reports of itself after it.
 pub fn state_line(printer: &Printer, default: bool, waiting: usize) -> String {
@@ -203,7 +205,7 @@ impl Page {
                     let Some(page) = weak.upgrade() else { return };
                     let found = page.seen.borrow().iter().find(|f| f.uri == uri).cloned();
                     if let Some(found) = found {
-                        page.add(found.name, found.uri);
+                        page.add(found);
                     }
                 });
                 row
@@ -225,10 +227,17 @@ impl Page {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let format = format!("%s{0}%s{0}%s\\n", "\\037");
-            let args = ["-T", FIND_SECONDS, "_ipp._tcp", "--exec", "printf", format.as_str(), "{service_name}", "{service_uri}", "{txt_ty}", ";"];
-            // It ends in an error where it finds none.
-            let text = cups::run("ippfind", &args, None).await.unwrap_or_default();
-            this.seen.replace(cups::found(&text));
+            let found = ["-T", FIND_SECONDS, "_ipp._tcp", "--exec", "printf", format.as_str(), "{service_name}", "{service_uri}", "{txt_ty}", ";"];
+            // Asked for the URI of one that takes raw output, ippfind falls over.
+            let raw = ["-T", FIND_SECONDS, "_pdl-datastream._tcp", "--exec", "printf", format.as_str(), "{service_name}", "{service_hostname}", "{service_port}", ";"];
+            // Either ends in an error where it finds none.
+            let (found, raw) = futures_util::join!(cups::run("ippfind", &found, None), cups::run("ippfind", &raw, None));
+            let sockets = cups::sockets(&raw.unwrap_or_default());
+            let mut seen = cups::found(&found.unwrap_or_default());
+            for printer in &mut seen {
+                printer.socket = sockets.iter().find(|(name, _)| *name == printer.name).map(|(_, uri)| uri.clone());
+            }
+            this.seen.replace(seen);
             this.looking.set(false);
             this.finding.set_spinning(false);
             if !this.down.is_visible() {
@@ -261,43 +270,88 @@ impl Page {
         });
     }
 
-    /// A queue for the printer at `uri`, which prints without a driver; the default where there
-    /// was none.
-    fn add(self: &Rc<Self>, called: String, uri: String) {
+    /// A queue for `printer`: one that prints without a driver where it does, else with the
+    /// driver CUPS has for what it calls itself, picked from a list where that is not plain.
+    /// The default where there was none.
+    fn add(self: &Rc<Self>, printer: Found) {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let taken: Vec<String> = this.known.borrow().iter().map(|p| p.name.clone()).collect();
-            let name = cups::queue_name(&called, &taken);
-            this.sys.ui.toast(&tr!("printers-adding", name = called.clone()));
+            let name = cups::queue_name(&printer.name, &taken);
+            this.sys.ui.toast(&tr!("printers-adding", name = printer.name.clone()));
             // CUPS makes the queue, then asks the printer what it prints, which may take half a
             // minute where the printer does not answer. A queue that came out with no driver
             // prints nothing.
-            let added = this.helper("PrinterAdd", &(name.as_str(), uri.as_str(), "everywhere", called.as_str(), "")).await;
-            let added = match added {
+            let added = this.helper("PrinterAdd", &(name.as_str(), printer.uri.as_str(), "everywhere", printer.name.as_str(), "")).await;
+            let mut added = match added {
                 Ok(()) => match cups::ask(cups::PRINTERS).await.map(|text| cups::printers(&text)) {
                     Ok(all) if all.iter().any(|p| p.name == name && p.model == cups::RAW) => {
                         let _ = this.helper("PrinterDelete", &(name.as_str(),)).await;
                         Err(tr!("printers-needs-driver"))
                     }
-                    _ => Ok(()),
+                    _ => Ok(String::new()),
                 },
                 // CUPS could not ask the printer anything.
                 Err(err) if err.contains("device-error") => Err(tr!("printers-not-answering")),
-                failed => failed,
+                Err(err) => Err(err),
             };
+            if added.is_err()
+                && let Some(driver) = this.driver_for(&printer).await
+            {
+                let device = printer.socket.as_deref().unwrap_or(&printer.uri);
+                added = this.helper("PrinterAdd", &(name.as_str(), device, driver.name.as_str(), printer.name.as_str(), "")).await.map(|()| driver.label);
+            }
             match added {
-                Ok(()) => {
+                Ok(driver) => {
                     let _ = this.helper("PrinterSetEnabled", &(name.as_str(), true)).await;
                     let _ = this.helper("PrinterSetAcceptJobs", &(name.as_str(), true, "")).await;
                     if this.is_default.borrow().is_none() {
                         let _ = this.helper("PrinterSetDefault", &(name.as_str(),)).await;
                     }
-                    this.sys.ui.toast(&tr!("printers-added", name = called));
+                    let said = if driver.is_empty() { tr!("printers-added", name = printer.name) } else { tr!("printers-added-driver", name = printer.name, driver = driver) };
+                    this.sys.ui.toast(&said);
                 }
                 Err(err) => this.sys.ui.report(&tr!("printers-add-failed"), err),
             }
             this.sys.kick();
         });
+    }
+
+    /// The driver for a printer that did not print without one: the one CUPS has for its
+    /// model where there is just one, else the person's pick among those of its maker, the
+    /// likely ones first. None where CUPS has none for the maker, or none was picked.
+    async fn driver_for(&self, printer: &Found) -> Option<cups::Driver> {
+        let all = cups::drivers(&cups::run("lpinfo", &["-m"], None).await.ok()?);
+        let model = if printer.model.is_empty() { &printer.name } else { &printer.model };
+        let likely = cups::matching(model, &all);
+        if let [only] = likely[..] {
+            return all.get(only).cloned();
+        }
+        let rest: Vec<usize> = cups::of_maker(model, &all).into_iter().filter(|i| !likely.contains(i)).take(DRIVERS_LISTED).collect();
+        let listed: Vec<usize> = likely.iter().copied().chain(rest).collect();
+        if listed.is_empty() {
+            return None;
+        }
+        let (mut rows, mut sections, mut texts) = (Vec::new(), Vec::new(), Vec::new());
+        for (at, &i) in listed.iter().enumerate() {
+            let row = adw::ActionRow::new();
+            row.set_use_markup(false);
+            row.set_title(&all[i].label);
+            rows.push(row);
+            sections.push(if at < likely.len() { tr!("printers-drivers-likely") } else { tr!("printers-drivers-maker") });
+            texts.push(all[i].label.clone());
+        }
+        let choice = Choice {
+            title: tr!("printers-driver-pick", name = printer.name.clone()),
+            placeholder: tr!("printers-driver-find"),
+            rows,
+            filter: widgets::fuzzy_filter(texts),
+            current: None,
+            sections,
+            found_only_from: None,
+        };
+        let picked = self.sys.ui.choose(choice).await?;
+        listed.get(picked).and_then(|&i| all.get(i)).cloned()
     }
 
     fn add_by_address(self: &Rc<Self>) {
@@ -321,7 +375,7 @@ impl Page {
                 return;
             };
             let host = uri.split("://").nth(1).and_then(|rest| rest.split(['/', ':']).next()).unwrap_or_default().to_owned();
-            this.add(host, uri);
+            this.add(Found { name: host, uri, model: String::new(), socket: None });
         });
     }
 

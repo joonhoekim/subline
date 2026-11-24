@@ -168,6 +168,9 @@ pub struct Found {
     pub name: String,
     pub uri: String,
     pub model: String,
+    /// Where it takes a driver's output raw (port 9100), if it says so: printers that need a
+    /// driver often answer IPP poorly.
+    pub socket: Option<String>,
 }
 
 /// `ippfind`'s lines of name, URI and model with `FIELD` between; the same printer found twice
@@ -180,9 +183,72 @@ pub fn found(text: &str) -> Vec<Found> {
         if name.is_empty() || uri.is_empty() || all.iter().any(|f| f.name == name) {
             continue;
         }
-        all.push(Found { name: name.to_owned(), uri: uri.to_owned(), model: fields.next().unwrap_or_default().to_owned() });
+        all.push(Found { name: name.to_owned(), uri: uri.to_owned(), model: fields.next().unwrap_or_default().to_owned(), socket: None });
     }
     all
+}
+
+/// `ippfind`'s lines of name, host and port of the printers that take raw output, as each one's
+/// name and `socket://` URI.
+pub fn sockets(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.split(FIELD).map(str::trim);
+            let (name, host, port) = (fields.next()?, fields.next()?, fields.next()?);
+            (!name.is_empty() && !host.is_empty() && port.parse::<u16>().is_ok()).then(|| (name.to_owned(), format!("socket://{host}:{port}")))
+        })
+        .collect()
+}
+
+/// A driver CUPS has: the name it is asked for by, and what it says it drives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Driver {
+    pub name: String,
+    pub label: String,
+}
+
+/// `lpinfo -m`'s lines: a driver's name, a space, what it drives. Not the one that needs none.
+pub fn drivers(text: &str) -> Vec<Driver> {
+    text.lines()
+        .filter_map(|line| line.trim().split_once(' '))
+        .filter(|(name, label)| *name != "everywhere" && !label.trim().is_empty())
+        .map(|(name, label)| Driver { name: name.to_owned(), label: label.trim().to_owned() })
+        .collect()
+}
+
+/// A model's or a driver's words to compare by: lower case, letters and digits only, without
+/// the words every model has.
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !["series", "printer", "the"].contains(w))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The drivers for a printer that calls itself `model`: those that name every word of it, the
+/// ones that begin with it first. None for a model of one word, which is only a maker's name.
+pub fn matching(model: &str, drivers: &[Driver]) -> Vec<usize> {
+    let wanted = words(model);
+    if wanted.len() < 2 {
+        return Vec::new();
+    }
+    let mut hits: Vec<(bool, usize)> = drivers
+        .iter()
+        .enumerate()
+        .filter_map(|(i, d)| {
+            let has = words(d.label.split(',').next().unwrap_or_default());
+            wanted.iter().all(|w| has.contains(w)).then(|| (has.len() != wanted.len(), i))
+        })
+        .collect();
+    hits.sort();
+    hits.into_iter().map(|(_, i)| i).collect()
+}
+
+/// The drivers of the maker `model` begins with.
+pub fn of_maker(model: &str, drivers: &[Driver]) -> Vec<usize> {
+    let Some(maker) = words(model).into_iter().next() else { return Vec::new() };
+    drivers.iter().enumerate().filter(|(_, d)| words(&d.label).first() == Some(&maker)).map(|(i, _)| i).collect()
 }
 
 /// A queue name for a printer called `wanted`: CUPS takes letters, digits, `-` and `_`, and
@@ -260,6 +326,25 @@ mod tests {
         let all = found(&text);
         assert_eq!(all.len(), 1);
         assert_eq!((all[0].uri.as_str(), all[0].model.as_str()), ("ipp://BRN.local:631/ipp/print", "Brother MFC-1910W series"));
+        let raw = sockets(&format!("Brother MFC-1910W series{FIELD}BRN.local{FIELD}9100\nbad{FIELD}{FIELD}x\n"));
+        assert_eq!(raw, [("Brother MFC-1910W series".to_owned(), "socket://BRN.local:9100".to_owned())]);
+    }
+
+    #[test]
+    fn a_printers_driver_is_found_by_what_it_calls_itself() {
+        let all = drivers(
+            "everywhere IPP Everywhere\n\
+             drv:///brlaser.drv/br1910.ppd Brother MFC-1910W series, using Owl-Maintain/brlaser v6.2.8\n\
+             drv:///brlaser.drv/br1910e.ppd Brother MFC-1910W series PCL, using something\n\
+             drv:///brlaser.drv/br7065.ppd Brother DCP-7065DN, using brlaser v6\n\
+             drv:///sample.drv/laserjet.ppd HP LaserJet Series PCL 4/5\n",
+        );
+        assert_eq!(all.len(), 4, "the one that needs no driver is not one to pick");
+        assert_eq!(matching("Brother MFC-1910W series", &all), [0, 1], "the one that says no more than the model first");
+        assert_eq!(matching("MFC-1910W series", &all), [0, 1]);
+        assert!(matching("Brother", &all).is_empty(), "a maker alone is no model");
+        assert!(matching("Canon LBP2900", &all).is_empty());
+        assert_eq!(of_maker("Brother MFC-1910W series", &all), [0, 1, 2]);
     }
 
     #[test]
