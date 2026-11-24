@@ -267,14 +267,17 @@ impl File {
 mod tests {
     use super::*;
 
-    /// The tests share the default main context, which one thread holds at a time.
-    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
+    /// The two share the default main context and leave timers and monitors in it, which only the
+    /// thread that made them may run: so one after the other, on one thread.
     #[test]
-    fn edits_are_replayed_on_the_file_as_it_is() {
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    fn the_file_is_written_and_read_through_the_main_context() {
         let context = glib::MainContext::default();
         let _owner = context.acquire().unwrap();
+        edits_are_replayed_on_the_file_as_it_is();
+        an_edit_of_a_symlinks_target_is_read(&context);
+    }
+
+    fn edits_are_replayed_on_the_file_as_it_is() {
         let dir = std::env::temp_dir().join(format!("subline-settings-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("config.toml");
@@ -315,11 +318,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn an_edit_of_a_symlinks_target_is_read() {
-        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        let context = glib::MainContext::default();
-        let _owner = context.acquire().unwrap();
+    fn an_edit_of_a_symlinks_target_is_read(context: &glib::MainContext) {
         let dir = std::env::temp_dir().join(format!("subline-settings-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (target, link) = (dir.join("dotfiles/config.toml"), dir.join("config/config.toml"));
