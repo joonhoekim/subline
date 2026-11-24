@@ -83,6 +83,9 @@ pub enum EdgeAction {
     /// The dock, then home (with the overview between if `bottom_overview`).
     DockHome,
     Keyboard,
+    /// Something done once, when the pull is let go of far enough in; which, the compositor
+    /// knows.
+    Once,
 }
 
 impl EdgeAction {

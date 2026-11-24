@@ -191,6 +191,15 @@ impl Subline {
             let last = s.number(&format!("edges.{}_start", name(subline_gesture::Zone::Last)));
             config.zones.0[edge as usize] = (first, last);
         }
+        for zone in subline_gesture::EdgeZone::ALL {
+            let (key, at) = (format!("edges.{}", zone.name()), (zone.edge as usize, zone.zone as usize));
+            let binding = crate::action::edge_binding(s.text(&key)).unwrap_or_else(|()| {
+                tracing::warn!(key, value = s.text(&key), "settings: no action of that name; the zone does nothing");
+                None
+            });
+            config.zone_actions[at.0][at.1] = binding.as_ref().map(|(action, _)| *action);
+            self.edge_bounds[at.0][at.1] = binding.and_then(|(_, bound)| bound);
+        }
         config.keyboard_mm = s.number("gesture.keyboard_mm");
         config.edges = s.flag("shell.edges");
         self.touchpad.pad.config.distance = s.number("touchpad.gesture_distance");

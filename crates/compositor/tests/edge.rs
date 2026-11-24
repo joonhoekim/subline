@@ -640,3 +640,44 @@ fn a_tap_on_the_top_bar_goes_to_what_it_shows_whatever_the_zone() {
     compositor.replay_finger(&pull);
     assert!(compositor.state().control_center, "a pull from there is the zone's");
 }
+
+#[test]
+fn the_edge_zones_do_what_the_settings_bind_them_to() {
+    let config = "version = 1\n[edges]\nleft.center = \"toggle-dock\"\nbottom.left = \"overview\"\nright.bottom = \"none\"\ntop.center = \"no-such-action\"\n";
+    let compositor = Compositor::new("952x1520").config(config).start();
+    let _w = with_window(&compositor);
+    let from_left = |y: f64, step: f64| -> Vec<(u64, f64, f64)> { (0..6).map(|i| (i * 16_000, 0.002 + step * i as f64, y)).chain([(400_000, 0.002 + step * 5.0, y)]).collect() };
+    let from_right = |y: f64| -> Vec<(u64, f64, f64)> { (0..6).map(|i| (i * 16_000, 0.998 - 0.03 * i as f64, y)).collect() };
+    let up = |x: f64| -> Vec<(u64, f64, f64)> { (0..8).map(|i| (i * 16_000, x, 0.998 - 0.01 * i as f64)).chain([(600_000, x, 0.928)]).collect() };
+
+    // 952 px are 123.7 mm across at this size's density: 0.02 a step is 2.5 mm.
+    compositor.replay_finger(&from_left(0.5, 0.01));
+    compositor.wait_still();
+    assert!(!compositor.state().dock, "let go of at rest short of gesture's 15 mm: nothing");
+    compositor.replay_finger(&from_left(0.5, 0.04));
+    compositor.wait_still();
+    assert!(compositor.state().dock, "the left edge's center does what it is bound to, once");
+    compositor.action(Action::ToggleDock);
+
+    compositor.replay_finger(&from_left(0.1, 0.04));
+    compositor.wait_still();
+    assert!(!compositor.state().dock, "the zone above it is bound to nothing");
+
+    compositor.replay_finger(&from_right(0.9));
+    compositor.wait_still();
+    assert!(!compositor.state().osk, "the keyboard's zone was unbound");
+
+    compositor.replay_finger(&up(0.1));
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Overview, "the overview's pull from the bottom left");
+    reset(&compositor);
+    compositor.wait_still();
+    compositor.replay_finger(&up(0.5));
+    compositor.wait_still();
+    assert_eq!((compositor.state().view, compositor.state().dock), (View::Cell, true), "the bottom's center is still the dock and home");
+
+    let pull: Vec<(u64, f64, f64)> = (0..8).map(|i| (i * 16_000, 0.5, 0.002 + 0.06 * i as f64)).collect();
+    compositor.replay_finger(&pull);
+    let state = compositor.state();
+    assert!(!state.notifications && !state.control_center, "a zone bound to no action there is does nothing");
+}

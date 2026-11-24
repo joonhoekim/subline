@@ -92,7 +92,7 @@ mod tests {
         assert_eq!(search("와이파이")[0].title, "Wi-Fi");
         assert!(search("없는말").is_empty());
         let place = &search("키보드 호출")[0].place;
-        assert_eq!(place, "엣지와 판정 › 키보드 엣지");
+        assert_eq!(place, "엣지 › 키보드 부르기");
         let hit = search("잠금 화면 모양").into_iter().find(|h| h.key == Some("lock.style")).expect("lock.style found");
         assert_eq!(PAGES[hit.page].id, "lock", "a moved knob is found on its new page");
         assert!(search("화면 속 화면").iter().any(|h| h.key.is_none() && PAGES[h.page].id == "pip"));

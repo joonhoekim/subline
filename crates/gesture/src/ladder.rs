@@ -108,6 +108,15 @@ impl Ladder {
     }
 }
 
+impl Ladder {
+    /// One stage: done once the release is carried `action_mm` in, as the three- and
+    /// four-finger gestures bound to such an action are.
+    pub fn once(config: &Config) -> Self {
+        let at = config.action_mm;
+        Self { stops: vec![Stop { at_mm: at, settle_mm: at, tick: true }], judge: Judge::Projected }
+    }
+}
+
 impl EdgeAction {
     /// What its pull goes through, before the compositor says what only it knows (`set_ladder`).
     pub fn ladder(self, config: &Config) -> Ladder {
@@ -116,6 +125,7 @@ impl EdgeAction {
             EdgeAction::Notifications | EdgeAction::ControlCenter => Ladder::panel(config),
             EdgeAction::DockHome => Ladder::dock_home(config),
             EdgeAction::Keyboard => Ladder::keyboard(config, true),
+            EdgeAction::Once => Ladder::once(config),
         }
     }
 }
@@ -162,5 +172,15 @@ mod tests {
         assert_eq!(calling.land(6.0, 20.0, &c), 1, "6 mm going 20 mm/s is carried to 14");
         assert_eq!(calling.land(6.0, 0.0, &c), 0);
         assert_eq!(Ladder::keyboard(&c, false).land(6.0, 20.0, &c), 0, "sent away by distance");
+    }
+
+    #[test]
+    fn something_done_once_is_done_where_the_release_is_carried_to() {
+        let c = Config::default();
+        let once = EdgeAction::Once.ladder(&c);
+        assert_eq!(once.land(16.0, 0.0, &c), 1);
+        assert_eq!(once.land(8.0, 0.0, &c), 0);
+        assert_eq!(once.land(8.0, 30.0, &c), 1, "8 mm going 30 mm/s is carried to 20");
+        assert_eq!((once.ticks_at(14.0), once.ticks_at(15.0)), (0, 1));
     }
 }

@@ -131,6 +131,25 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Alt+Shift+Tab", "cycle-windows-back"),
 ];
 
+/// What an edge zone bound to `text` does: the pull of the actions that have one (the overview's
+/// zoom, the panels, the dock and home, the keyboard), anything else once when let go of far
+/// enough in. Nothing for `none`; an error for what is no binding.
+pub fn edge_binding(text: &str) -> Result<Option<(subline_gesture::EdgeAction, Option<Bound>)>, ()> {
+    use subline_gesture::EdgeAction;
+    if text.trim() == "none" {
+        return Ok(None);
+    }
+    let bound = parse_bound(text).ok_or(())?;
+    Ok(Some(match bound {
+        Bound::Action(Action::Overview) => (EdgeAction::Zoom, None),
+        Bound::Action(Action::Notifications) => (EdgeAction::Notifications, None),
+        Bound::Action(Action::ControlCenter) => (EdgeAction::ControlCenter, None),
+        Bound::Action(Action::Home) => (EdgeAction::DockHome, None),
+        Bound::Action(Action::ToggleKeyboard) => (EdgeAction::Keyboard, None),
+        bound => (EdgeAction::Once, Some(bound)),
+    }))
+}
+
 fn parse_bound(text: &str) -> Option<Bound> {
     use subline_config::bind::Bound as Written;
     Some(match Written::parse(text)? {
@@ -391,6 +410,18 @@ impl Subline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edge_zone_pulls_what_has_a_pull_and_does_the_rest_once() {
+        use subline_gesture::EdgeAction;
+        assert_eq!(edge_binding("none"), Ok(None));
+        assert_eq!(edge_binding("overview"), Ok(Some((EdgeAction::Zoom, None))));
+        assert_eq!(edge_binding("home"), Ok(Some((EdgeAction::DockHome, None))));
+        assert_eq!(edge_binding("toggle-keyboard"), Ok(Some((EdgeAction::Keyboard, None))));
+        assert_eq!(edge_binding("toggle-fullscreen"), Ok(Some((EdgeAction::Once, Some(Bound::Action(Action::ToggleFullscreen))))));
+        assert_eq!(edge_binding("spawn:thunar ~"), Ok(Some((EdgeAction::Once, Some(Bound::Spawn("thunar ~".into()))))));
+        assert_eq!(edge_binding("no-such-action"), Err(()));
+    }
 
     #[test]
     fn apps_triggers_read_as_the_shells_combos() {

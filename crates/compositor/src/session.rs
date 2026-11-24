@@ -18,9 +18,17 @@ fn path() -> PathBuf {
     subline_config::file::state_dir().join("session.json")
 }
 
-/// The last session as saved, or nothing.
-fn load() -> Saved {
-    std::fs::read_to_string(path()).ok().and_then(|t| Saved::read(&t)).unwrap_or_default()
+/// The last session as saved, or nothing; and whether a file was there that could not be read
+/// (another build's form of it).
+fn load() -> (Saved, bool) {
+    let Ok(text) = std::fs::read_to_string(path()) else { return (Saved::default(), false) };
+    match Saved::read(&text) {
+        Some(saved) => (saved, false),
+        None => {
+            tracing::warn!(path = %path().display(), "session: the saved arrangement is not read; nothing comes back");
+            (Saved::default(), !text.trim().is_empty())
+        }
+    }
 }
 
 fn write(session: &mut Session) {
@@ -54,8 +62,11 @@ pub fn command_for(app_id: &str) -> Option<String> {
 
 impl Subline {
     pub fn session_start(&mut self, restore: bool) {
-        let saved = load();
+        let (saved, unread) = load();
         self.notes.quiet = saved.quiet;
+        if unread {
+            self.notes_post("subline", &subline_i18n::tr!("session-unread"), &subline_i18n::tr!("session-unread-body"), None);
+        }
         if let Some(rotation) = saved.rotation_lock.and_then(|q| crate::rotation::QUARTERS.get(q as usize)) {
             self.rotation.lock = true;
             self.set_rotation(*rotation);

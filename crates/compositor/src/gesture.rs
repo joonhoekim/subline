@@ -90,6 +90,7 @@ fn landed(action: EdgeAction, outcome: subline_gesture::EdgeOutcome, config: &su
         (EdgeAction::Notifications, _) => EdgeOutcome::Notifications,
         (EdgeAction::ControlCenter, _) => EdgeOutcome::ControlCenter,
         (EdgeAction::Keyboard, _) => EdgeOutcome::Keyboard,
+        (EdgeAction::Once, _) => EdgeOutcome::Action,
     }
 }
 
@@ -314,6 +315,7 @@ impl Subline {
                             EdgeAction::DockHome => {}
                             EdgeAction::Zoom | EdgeAction::Notifications | EdgeAction::ControlCenter => self.top_edge_drag(action, progress),
                             EdgeAction::Keyboard => self.osk_edge_drag(progress),
+                            EdgeAction::Once => {}
                         }
                     }
                 }
@@ -343,6 +345,16 @@ impl Subline {
                     }
                     if action == EdgeAction::DockHome {
                         self.dock_release(progress, velocity);
+                    }
+                    if outcome == EdgeOutcome::Action
+                        && let Some(bound) = self.edge_bounds[zone.edge as usize][zone.zone as usize].clone()
+                    {
+                        // Carried there without the finger crossing the stop: the tick it missed.
+                        let config = &self.recognizer.config;
+                        if progress * config.screen_mm.1 < config.action_mm {
+                            self.cue(crate::feedback::Cue::Tick);
+                        }
+                        self.perform_bound(bound);
                     }
                     self.emit(subline_ipc::Event::EdgeEnded {
                         edge: match zone.edge {

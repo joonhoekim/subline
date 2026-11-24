@@ -277,7 +277,7 @@ impl Subline {
                     self.desk_mut().shell.dock = true;
                 }
                 EdgeOutcome::Keyboard => self.osk_toggle_manual(true),
-                EdgeOutcome::Cancel | EdgeOutcome::Tap | EdgeOutcome::Whole | EdgeOutcome::TopBar | EdgeOutcome::Notifications | EdgeOutcome::ControlCenter => {}
+                EdgeOutcome::Cancel | EdgeOutcome::Tap | EdgeOutcome::Whole | EdgeOutcome::TopBar | EdgeOutcome::Notifications | EdgeOutcome::ControlCenter | EdgeOutcome::Action => {}
             },
         }
         tracing::debug!(?outcome, shell = ?self.desk().shell, "edge");
@@ -370,6 +370,6 @@ fn panel_of(action: EdgeAction) -> Option<PanelKind> {
     match action {
         EdgeAction::Notifications => Some(PanelKind::Notifications),
         EdgeAction::ControlCenter => Some(PanelKind::ControlCenter),
-        EdgeAction::Zoom | EdgeAction::DockHome | EdgeAction::Keyboard => None,
+        EdgeAction::Zoom | EdgeAction::DockHome | EdgeAction::Keyboard | EdgeAction::Once => None,
     }
 }

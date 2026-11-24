@@ -1672,6 +1672,8 @@ pub enum EdgeOutcome {
     Notifications,
     ControlCenter,
     Keyboard,
+    /// The action the zone is bound to was done.
+    Action,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

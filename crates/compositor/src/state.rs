@@ -103,6 +103,8 @@ pub struct Subline {
     pub top_zone: Option<crate::shell::TopZone>,
     /// The top bar was not drawn when the top edge's touch began: its tap is no one's.
     pub top_unseen: bool,
+    /// What the edge zones bound to something done once do, by edge and zone.
+    pub edge_bounds: [[Option<crate::action::Bound>; 3]; 4],
     pub shell_pointer: bool,
     /// Mouse buttons the pen holds where it is the pointer: (the pen's button or tip, the mouse's).
     pub pen: crate::input::Pen,
@@ -251,6 +253,7 @@ impl Subline {
             shell_touch: None,
             top_zone: None,
             top_unseen: false,
+            edge_bounds: Default::default(),
             shell_pointer: false,
             pen: Default::default(),
             synthetic_pen: Default::default(),
