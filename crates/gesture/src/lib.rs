@@ -1,5 +1,6 @@
 mod edge;
 mod edge_continue;
+mod ladder;
 mod recognizer;
 mod touchpad;
 mod trace;
@@ -7,6 +8,7 @@ mod velocity;
 mod zone;
 
 pub use edge::{Edge, EdgeChange, EdgeDrag, EdgeOutcome};
+pub use ladder::{Judge, Ladder, Stop};
 pub use edge_continue::{Contact, ContinueConfig, EdgeContinue, End, Note, Verdict};
 pub use recognizer::{Axis, Config, Output, Recognizer};
 pub use touchpad::{PadConfig, PadEvent, Touchpad};

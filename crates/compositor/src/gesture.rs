@@ -1,7 +1,7 @@
 use std::time::Instant;
 
-use subline_gesture::{Axis, Edge, EdgeAction, EdgeOutcome, EdgeZone, Output, TouchEvent, projected, rubber_band};
-use subline_ipc::{Action, View};
+use subline_gesture::{Axis, Edge, EdgeAction, EdgeZone, Ladder, Output, TouchEvent, projected, rubber_band};
+use subline_ipc::{Action, EdgeOutcome, View};
 
 use crate::bsp::Dir;
 use crate::{motion::Motion, state::Subline};
@@ -73,8 +73,25 @@ pub fn dir_of(axis: Axis, towards: isize) -> Dir {
     }
 }
 
-/// How far past the dock threshold a pull from the bottom edge shows home whole.
-const HOME_REVEAL_MM: f64 = 25.0;
+/// What the stage a pull landed on is, for the thing it pulls.
+fn landed(action: EdgeAction, outcome: subline_gesture::EdgeOutcome, config: &subline_gesture::Config) -> EdgeOutcome {
+    let stage = match outcome {
+        subline_gesture::EdgeOutcome::Tap => return EdgeOutcome::Tap,
+        subline_gesture::EdgeOutcome::Stage(stage) => stage,
+    };
+    match (action, stage) {
+        (_, 0) => EdgeOutcome::Cancel,
+        (EdgeAction::DockHome, 1) => EdgeOutcome::Dock,
+        (EdgeAction::DockHome, 2) if config.bottom_overview => EdgeOutcome::Overview,
+        (EdgeAction::DockHome, _) => EdgeOutcome::Home,
+        (EdgeAction::Zoom, 1) => EdgeOutcome::Overview,
+        (EdgeAction::Zoom, _) => EdgeOutcome::Whole,
+        (EdgeAction::Notifications | EdgeAction::ControlCenter, 1) => EdgeOutcome::TopBar,
+        (EdgeAction::Notifications, _) => EdgeOutcome::Notifications,
+        (EdgeAction::ControlCenter, _) => EdgeOutcome::ControlCenter,
+        (EdgeAction::Keyboard, _) => EdgeOutcome::Keyboard,
+    }
+}
 
 pub(crate) fn axis_of(dir: Dir) -> (Axis, isize) {
     match dir.delta() {
@@ -274,8 +291,11 @@ impl Subline {
                         self.top_zone = Some(self.top_zone_at(along));
                         self.top_unseen = !self.top_bar_shown_at_hand();
                     }
+                    if action == EdgeAction::Keyboard && self.osk.is_up() {
+                        self.recognizer.set_ladder(Ladder::keyboard(&self.recognizer.config, false));
+                    }
                     if action == EdgeAction::Zoom {
-                        self.recognizer.set_whole(self.whole_stage());
+                        self.recognizer.set_ladder(Ladder::zoom(&self.recognizer.config, self.whole_stage()));
                         if !self.desk().shell.whole {
                             self.whole_pan_reset();
                         }
@@ -306,9 +326,11 @@ impl Subline {
                         _ => 0.0,
                     };
                     self.displays.desk_mut().camera.release(zoom_velocity, Instant::now(), self.recognizer.config.spring_omega);
-                    let followed = if action == EdgeAction::Keyboard { self.osk_edge_let_go(progress, velocity) } else { None };
+                    let outcome = landed(action, outcome, &self.recognizer.config);
+                    // A keyboard that came in with the finger goes on from where it is, not toggled.
+                    let followed = action == EdgeAction::Keyboard && self.osk_edge_let_go(outcome == EdgeOutcome::Keyboard, velocity);
                     let view = self.desk().shell.view;
-                    self.edge_outcome(Some(action), if followed.is_some() { EdgeOutcome::Cancel } else { outcome }, progress, velocity);
+                    self.edge_outcome(Some(action), if followed { EdgeOutcome::Cancel } else { outcome }, progress, velocity);
                     // In another view the lifts of fingers resting beside the edge's would go to its
                     // surface, never to the app holding them. The cancel's motion skips the claims.
                     if self.desk().shell.view != view {
@@ -319,11 +341,6 @@ impl Subline {
                             }
                         }
                     }
-                    let outcome = match followed {
-                        Some(true) => EdgeOutcome::Keyboard,
-                        Some(false) => EdgeOutcome::Cancel,
-                        None => outcome,
-                    };
                     if action == EdgeAction::DockHome {
                         self.dock_release(progress, velocity);
                     }
@@ -335,17 +352,7 @@ impl Subline {
                             Edge::Right => subline_ipc::EdgeKind::Right,
                         },
                         zone: zone.name().to_owned(),
-                        outcome: match outcome {
-                            EdgeOutcome::Cancel => subline_ipc::EdgeOutcome::Cancel,
-                            EdgeOutcome::Tap => subline_ipc::EdgeOutcome::Tap,
-                            EdgeOutcome::Dock => subline_ipc::EdgeOutcome::Dock,
-                            EdgeOutcome::Home => subline_ipc::EdgeOutcome::Home,
-                            EdgeOutcome::Overview => subline_ipc::EdgeOutcome::Overview,
-                            EdgeOutcome::Whole => subline_ipc::EdgeOutcome::Whole,
-                            EdgeOutcome::TopBar => subline_ipc::EdgeOutcome::TopBar,
-                            EdgeOutcome::ControlCenter => subline_ipc::EdgeOutcome::ControlCenter,
-                            EdgeOutcome::Keyboard => subline_ipc::EdgeOutcome::Keyboard,
-                        },
+                        outcome,
                     });
                 }
             }
@@ -577,23 +584,20 @@ impl Subline {
         (self.extent(axis), self.layout().has_cell(dir_of(axis, towards)))
     }
 
-    /// Past the dock threshold, where it goes home, the window shrinks and fades as home's camera
-    /// has it, all the way `HOME_REVEAL_MM` further on. With the overview stage the window shrinks
-    /// toward its place in the cell view from the dock threshold, reaching the overview's zoom 10 mm short of
-    /// the home threshold; from there the cell view fades out over 20 mm.
+    /// The zoom and the presence of the windows a pull to the dock and home has come to. Past
+    /// the dock, where it goes home, the window shrinks and fades as home's camera has it. With
+    /// the overview stage it shrinks toward its place in the cell view until the overview has
+    /// settled, and from there the cell view fades out to home.
     fn bottom_drag_camera(&self, progress: f64) -> (f64, f64) {
         let config = &self.recognizer.config;
-        let mm = progress * config.screen_mm.1;
+        let depth = Ladder::dock_home(config).depth(progress * config.screen_mm.1);
+        let past = |stage: f64| (depth - stage).clamp(0.0, 1.0);
         if config.bottom_overview {
-            let settled = config.home_mm - 10.0;
-            let shrink = ((mm - config.dock_threshold_mm) / (settled - config.dock_threshold_mm)).clamp(0.0, 1.0);
-            let fade = ((mm - settled) / 20.0).clamp(0.0, 1.0);
-            return (1.0 - shrink * (1.0 - self.overview_rest()), 1.0 - fade);
+            return (1.0 - past(1.0) * (1.0 - self.overview_rest()), 1.0 - past(2.0));
         }
-        let home = ((mm - config.dock_threshold_mm) / HOME_REVEAL_MM).clamp(0.0, 1.0);
         // Home as a panel comes over the windows where they are.
-        let zoom = if self.home_panel().is_some() { 1.0 } else { 1.0 - home * (1.0 - self.overview_zoom()) };
-        (zoom, 1.0 - home)
+        let zoom = if self.home_panel().is_some() { 1.0 } else { 1.0 - past(1.0) * (1.0 - self.overview_zoom()) };
+        (zoom, 1.0 - past(1.0))
     }
 
     pub fn extent(&self, axis: Axis) -> f64 {

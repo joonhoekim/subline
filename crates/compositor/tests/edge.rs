@@ -593,3 +593,50 @@ fn a_brightness_key_held_keeps_stepping_until_let_go() {
     std::thread::sleep(std::time::Duration::from_millis(400));
     assert_eq!(level(), at, "no step after letting go");
 }
+
+#[test]
+fn the_edge_zones_meet_where_the_settings_put_them() {
+    let compositor = portrait();
+    let _w = with_window(&compositor);
+    let pull = |x: f64| -> Vec<(u64, f64, f64)> { (0..8).map(|i| (i * 16_000, x, 0.002 + 0.06 * i as f64)).collect() };
+    let inward = |y: f64| -> Vec<(u64, f64, f64)> { (0..6).map(|i| (i * 16_000, 0.998 - 0.03 * i as f64, y)).collect() };
+
+    compositor.replay_finger(&pull(0.6));
+    assert!(compositor.state().notifications, "0.6 along the top is its center third");
+    compositor.replay_finger(&[(0, 0.5, 0.8)]);
+    compositor.replay_finger(&inward(0.62));
+    compositor.wait_still();
+    assert!(!compositor.state().osk, "0.62 down the right edge is above its bottom third");
+
+    compositor.configure("version = 1\n[edges]\ntop.right_start = 0.5\nright.bottom_start = 0.6\n");
+    compositor.replay_finger(&pull(0.6));
+    let state = compositor.state();
+    assert!(state.control_center && !state.notifications, "the right zone starts at the middle now");
+    compositor.replay_finger(&[(0, 0.5, 0.8)]);
+    compositor.replay_finger(&inward(0.62));
+    compositor.wait_still();
+    assert!(compositor.state().osk, "and the keyboard's from 0.6 down");
+}
+
+#[test]
+fn a_tap_on_the_top_bar_goes_to_what_it_shows_whatever_the_zone() {
+    use common::{client::TestWindow, wait_for};
+    use std::sync::atomic::Ordering;
+    let compositor = Compositor::new("952x1520").config("version = 1\n[edges]\ntop.left_end = 0.2\ntop.right_start = 0.4\n").start();
+    let a = TestWindow::open(&compositor.wayland, "test.a", 0xff802020);
+    wait_for("a drawn", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    let b = TestWindow::open(&compositor.wayland, "test.b", 0xff208020);
+    wait_for("b drawn", || (b.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+
+    // test.a's icon is at x 452..472, in the top bar's center, where the zone is the right one.
+    compositor.replay_finger(&[(0, 462.0 / 952.0, 4.0 / 1520.0), (16_000, 462.0 / 952.0, 16.0 / 1520.0)]);
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "the tap is the icon's");
+    assert!(!state.control_center && !state.notifications, "and what the touch drew out is put back");
+
+    let pull: Vec<(u64, f64, f64)> = (0..8).map(|i| (i * 16_000, 462.0 / 952.0, 0.002 + 0.06 * i as f64)).collect();
+    compositor.replay_finger(&pull);
+    assert!(compositor.state().control_center, "a pull from there is the zone's");
+}

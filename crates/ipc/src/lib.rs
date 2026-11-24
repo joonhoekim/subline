@@ -1669,6 +1669,7 @@ pub enum EdgeOutcome {
     Overview,
     Whole,
     TopBar,
+    Notifications,
     ControlCenter,
     Keyboard,
 }

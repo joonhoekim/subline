@@ -1,7 +1,7 @@
 use std::time::Instant;
 
-use subline_gesture::{EdgeAction, EdgeOutcome};
-use subline_ipc::{Action, View};
+use subline_gesture::{EdgeAction, Ladder};
+use subline_ipc::{Action, EdgeOutcome, View};
 
 use crate::{
     panel::{Panel, PanelKind},
@@ -9,8 +9,6 @@ use crate::{
 };
 
 /// A pull from the top left this long reaches the overview, and this long the whole grid.
-const LEFT_OVERVIEW_MM: f64 = 30.0;
-const LEFT_WHOLE_MM: f64 = 70.0;
 
 #[derive(Debug)]
 pub struct Shell {
@@ -279,7 +277,7 @@ impl Subline {
                     self.desk_mut().shell.dock = true;
                 }
                 EdgeOutcome::Keyboard => self.osk_toggle_manual(true),
-                EdgeOutcome::Cancel | EdgeOutcome::Tap | EdgeOutcome::Whole | EdgeOutcome::TopBar | EdgeOutcome::ControlCenter => {}
+                EdgeOutcome::Cancel | EdgeOutcome::Tap | EdgeOutcome::Whole | EdgeOutcome::TopBar | EdgeOutcome::Notifications | EdgeOutcome::ControlCenter => {}
             },
         }
         tracing::debug!(?outcome, shell = ?self.desk().shell, "edge");
@@ -309,14 +307,12 @@ impl Subline {
             View::Overview if !shell.whole => self.overview_zoom(),
             _ => return None,
         };
-        let mm = progress * self.recognizer.config.screen_mm.1;
+        let config = &self.recognizer.config;
+        let depth = Ladder::zoom(config, self.whole_stage()).depth(progress * config.screen_mm.1);
         let overview = self.overview_rest();
-        let zoom = match self.whole_zoom().filter(|_| self.whole_stage()) {
-            Some(whole) if mm > LEFT_OVERVIEW_MM => {
-                let further = ((mm - LEFT_OVERVIEW_MM) / (LEFT_WHOLE_MM - LEFT_OVERVIEW_MM)).min(1.0);
-                overview - further * (overview - whole)
-            }
-            _ => 1.0 - (mm / LEFT_OVERVIEW_MM).clamp(0.0, 1.0) * (1.0 - overview),
+        let zoom = match self.whole_zoom() {
+            Some(whole) if depth > 1.0 => overview - (depth - 1.0) * (overview - whole),
+            _ => 1.0 - depth.min(1.0) * (1.0 - overview),
         };
         Some(zoom.min(rest))
     }

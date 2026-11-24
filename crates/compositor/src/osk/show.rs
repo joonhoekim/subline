@@ -148,23 +148,19 @@ impl Subline {
         self.osk_hold(value, true);
     }
 
-    /// The right edge let go of at `velocity` (progress/s). Whether the keyboard came in, if the
-    /// pull held it: it stays when the finger would have carried it `gesture.keyboard_mm` in.
-    /// Half the screen's width would be too far for a thumb at the edge.
-    pub fn osk_edge_let_go(&mut self, progress: f64, velocity: f64) -> Option<bool> {
+    /// The pull that calls the keyboard let go of at `velocity` (progress/s), landing `open` or
+    /// not. Whether the pull held the keyboard, which then goes on from where the finger left it.
+    pub fn osk_edge_let_go(&mut self, open: bool, velocity: f64) -> bool {
         if !(self.osk.slide.is_held() && self.osk.from_side) {
-            return None;
+            return false;
         }
-        let config = &self.recognizer.config;
-        let mm = config.screen_mm.1;
-        let open = subline_gesture::projected(progress * mm, velocity * mm, config.projection_decel_s) >= config.keyboard_mm;
         let velocity = velocity * self.osk_side_per_progress();
         if open {
             self.osk.manual = true;
             self.osk.dismissed = false;
         }
         self.osk_let_go(velocity);
-        Some(open)
+        true
     }
 
     /// Let go of by the finger: on to where it is wanted, at the finger's speed.

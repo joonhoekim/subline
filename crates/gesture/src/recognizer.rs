@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{Edge, EdgeAction, EdgeChange, EdgeDrag, EdgeOutcome, EdgeZone, Splits, TouchEvent, VelocityTracker, Zone};
+use crate::{Edge, EdgeAction, Ladder, EdgeChange, EdgeDrag, EdgeOutcome, EdgeZone, Splits, TouchEvent, VelocityTracker, Zone};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -194,13 +194,11 @@ impl Recognizer {
         self.fingers.keys().copied().collect()
     }
 
-    /// Whether the zoom under way has a whole grid to go out to; the compositor's to say on
-    /// `EdgeBegin`.
-    pub fn set_whole(&mut self, whole: bool) {
-        if let Some(EdgeFinger::Drag { drag, .. }) = &mut self.edge
-            && drag.action == EdgeAction::Zoom
-        {
-            drag.whole = whole;
+    /// The stages of the pull that has just begun, where the compositor knows of ones the
+    /// action's own ladder leaves out.
+    pub fn set_ladder(&mut self, ladder: Ladder) {
+        if let Some(EdgeFinger::Drag { drag, .. }) = &mut self.edge {
+            drag.set_ladder(ladder);
         }
     }
 
@@ -255,7 +253,7 @@ impl Recognizer {
         }
         match (self.edge.take(), event) {
             (Some(EdgeFinger::Drag { .. }), TouchEvent::Cancel) => {
-                out.push(Output::EdgeEnd { outcome: EdgeOutcome::Cancel, velocity: 0.0 });
+                out.push(Output::EdgeEnd { outcome: EdgeOutcome::Stage(0), velocity: 0.0 });
             }
             (Some(EdgeFinger::Candidate { .. }), TouchEvent::Cancel) => {}
             (Some(EdgeFinger::Drag { slot, mut drag }), TouchEvent::Motion { slot: s, x, y }) if s == slot => {
@@ -709,7 +707,7 @@ mod tests {
         let away = |o: &Output| matches!(o, Output::Forward(Motion { x, y, .. }) | Output::Late { event: Motion { x, y, .. }, .. } if (*x, *y) != (0.5, 0.995));
         assert!(!out[..cancel].iter().any(away), "the app saw the finger go nowhere: {out:?}");
         assert!(has(&out, |o| matches!(o, Output::EdgeBegin { edge: Edge::Bottom, along, .. } if (*along - 0.5).abs() < 1e-9)));
-        assert!(has(&out, |o| matches!(*o, Output::EdgeEnd { outcome: EdgeOutcome::Home, velocity } if velocity > 1.0)), "{out:?}");
+        assert!(has(&out, |o| matches!(*o, Output::EdgeEnd { outcome: EdgeOutcome::Stage(2), velocity } if velocity > 1.0)), "{out:?}");
         let out = feed(&mut r, &[(500_000, Down { slot: 0, x: 0.5, y: 0.5 }), (500_000, Frame)]);
         assert_eq!(out.len(), 2, "the next interior touch goes to the app");
     }
@@ -758,7 +756,7 @@ mod tests {
         assert!(has(&out, |o| *o == Output::CancelApp));
         assert!(has(&out, |o| matches!(o, Output::EdgeBegin { edge: Edge::Right, .. })));
         let out = feed(&mut r, &[(120_000, Up { slot: 0 }), (120_000, Frame)]);
-        assert!(has(&out, |o| matches!(*o, Output::EdgeEnd { outcome: EdgeOutcome::Keyboard, .. })), "{out:?}");
+        assert!(has(&out, |o| matches!(*o, Output::EdgeEnd { outcome: EdgeOutcome::Stage(1), .. })), "{out:?}");
     }
 
     /// A finger resting on an app, past the decision window.
@@ -794,7 +792,7 @@ mod tests {
         let out = feed(&mut r, &[(258_000, Motion { slot: 1, x: 0.3, y: 0.7 }), (258_000, Frame)]);
         assert!(matches!(out[..], [Output::EdgeChange(_), Output::EdgeUpdate { .. }]), "{out:?}");
         let out = feed(&mut r, &[(266_000, Up { slot: 1 }), (266_000, Frame)]);
-        assert!(matches!(out[..], [Output::EdgeEnd { outcome: EdgeOutcome::Home, .. }]), "{out:?}");
+        assert!(matches!(out[..], [Output::EdgeEnd { outcome: EdgeOutcome::Stage(2), .. }]), "{out:?}");
         let out = feed(&mut r, &[(300_000, Motion { slot: 0, x: 0.52, y: 0.5 }), (300_000, Frame), (310_000, Up { slot: 0 }), (310_000, Frame)]);
         assert_eq!(
             out,
@@ -852,7 +850,7 @@ mod tests {
         let out = feed(&mut r, &[(400_000, Down { slot: 1, x: 0.995, y: 0.8 }), (400_000, Frame), (450_000, Motion { slot: 1, x: 0.93, y: 0.8 }), (450_000, Frame)]);
         assert!(has(&out, |o| matches!(o, Output::EdgeBegin { edge: Edge::Right, .. })) && !of_slot(&out, 1), "{out:?}");
         let out = feed(&mut r, &[(460_000, Up { slot: 1 }), (460_000, Frame)]);
-        assert!(matches!(out[..], [Output::EdgeEnd { outcome: EdgeOutcome::Keyboard, .. }]), "{out:?}");
+        assert!(matches!(out[..], [Output::EdgeEnd { outcome: EdgeOutcome::Stage(1), .. }]), "{out:?}");
     }
 
     #[test]
@@ -862,7 +860,7 @@ mod tests {
         let out = feed(&mut r, &[(260_000, Up { slot: 0 }), (260_000, Frame)]);
         assert_eq!(out, [Output::Forward(Up { slot: 0 }), Output::Forward(Frame)]);
         let out = feed(&mut r, &[(270_000, Motion { slot: 1, x: 0.3, y: 0.85 }), (270_000, Frame), (280_000, Up { slot: 1 }), (280_000, Frame)]);
-        assert!(matches!(out[..], [Output::EdgeUpdate { .. }, Output::EdgeEnd { outcome: EdgeOutcome::Dock, .. }]), "{out:?}");
+        assert!(matches!(out[..], [Output::EdgeUpdate { .. }, Output::EdgeEnd { outcome: EdgeOutcome::Stage(1), .. }]), "{out:?}");
         let out = feed(&mut r, &[(500_000, Down { slot: 0, x: 0.5, y: 0.5 }), (500_000, Frame)]);
         assert_eq!(out.len(), 2, "the next touch goes to the app");
     }
@@ -883,7 +881,7 @@ mod tests {
         let mut r = resting();
         feed(&mut r, &[(200_000, Down { slot: 1, x: 0.3, y: 0.995 }), (200_000, Frame), (250_000, Motion { slot: 1, x: 0.3, y: 0.9 }), (250_000, Frame)]);
         let out = feed(&mut r, &[(260_000, Cancel)]);
-        let cancel = [Output::EdgeEnd { outcome: EdgeOutcome::Cancel, velocity: 0.0 }, Output::Forward(Motion { slot: 0, x: 0.5, y: 0.5 }), Output::Forward(Cancel)];
+        let cancel = [Output::EdgeEnd { outcome: EdgeOutcome::Stage(0), velocity: 0.0 }, Output::Forward(Motion { slot: 0, x: 0.5, y: 0.5 }), Output::Forward(Cancel)];
         assert_eq!(out, cancel, "the app's finger moves where it is first, or smithay cancels nothing");
         let out = feed(&mut r, &[(500_000, Down { slot: 0, x: 0.5, y: 0.5 }), (500_000, Frame)]);
         assert_eq!(out.len(), 2);
@@ -1114,7 +1112,7 @@ mod tests {
         config.zone_actions[Edge::Left as usize][Zone::Center as usize] = Some(EdgeAction::Keyboard);
         let out = swipe_in(&mut Recognizer::new(config), (0.005, 0.5), (0.07, 0.0));
         assert!(has(&out, |o| matches!(o, Output::EdgeBegin { edge: Edge::Left, zone: Zone::Center, action: EdgeAction::Keyboard, .. })), "{out:?}");
-        assert!(has(&out, |o| matches!(o, Output::EdgeEnd { outcome: EdgeOutcome::Keyboard, .. })), "{out:?}");
+        assert!(has(&out, |o| matches!(o, Output::EdgeEnd { outcome: EdgeOutcome::Stage(1), .. })), "{out:?}");
     }
 
     #[test]

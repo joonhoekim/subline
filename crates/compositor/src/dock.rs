@@ -246,9 +246,10 @@ fn rising(cx: &Cx, scene: &Scene, kit: &DockKit) -> Option<f64> {
     }
 }
 
-/// How far a pull from the bottom edge of `progress` raises the dock: all the way at its threshold.
+/// How far a pull to the dock and home of `progress` raises the dock: all the way where its
+/// stage settles.
 fn raised(config: &subline_gesture::Config, progress: f64) -> f64 {
-    (progress * config.screen_mm.1 / config.dock_threshold_mm).clamp(0.0, 1.0)
+    subline_gesture::Ladder::dock_home(config).depth(progress * config.screen_mm.1).min(1.0)
 }
 
 /// A cell move under way, outside the overview: whether a finger has it, and how far it is
