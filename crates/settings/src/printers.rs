@@ -268,7 +268,23 @@ impl Page {
         glib::spawn_future_local(async move {
             let taken: Vec<String> = this.known.borrow().iter().map(|p| p.name.clone()).collect();
             let name = cups::queue_name(&called, &taken);
+            this.sys.ui.toast(&tr!("printers-adding", name = called.clone()));
+            // CUPS makes the queue, then asks the printer what it prints, which may take half a
+            // minute where the printer does not answer. A queue that came out with no driver
+            // prints nothing.
             let added = this.helper("PrinterAdd", &(name.as_str(), uri.as_str(), "everywhere", called.as_str(), "")).await;
+            let added = match added {
+                Ok(()) => match cups::ask(cups::PRINTERS).await.map(|text| cups::printers(&text)) {
+                    Ok(all) if all.iter().any(|p| p.name == name && p.model == cups::RAW) => {
+                        let _ = this.helper("PrinterDelete", &(name.as_str(),)).await;
+                        Err(tr!("printers-needs-driver"))
+                    }
+                    _ => Ok(()),
+                },
+                // CUPS could not ask the printer anything.
+                Err(err) if err.contains("device-error") => Err(tr!("printers-not-answering")),
+                failed => failed,
+            };
             match added {
                 Ok(()) => {
                     let _ = this.helper("PrinterSetEnabled", &(name.as_str(), true)).await;

@@ -28,6 +28,8 @@
 
 - 도구는 PATH에서 찾는다(`ipptool`, `ippfind`, `lp`: CUPS와 함께 온다).
 - NixOS에서는 subline의 모듈이 cups-pk-helper를 넣는다. 인쇄 자체(`services.printing`, 찾기에 쓰는 avahi)를 켜는 것은 시스템의 일이다.
+- 추가는 CUPS가 대기열을 만든 다음 프린터에 무엇을 인쇄하는지 묻는 두 걸음이라, 답하지 않는 프린터에서는 반 분쯤 걸리고 그동안 멈춘 대기열이 보인다. 실패하면 cups-pk-helper가 그 대기열을 지우고, 페이지는 까닭(답하지 않음, 드라이버가 필요함)을 알린다. 드라이버 없는 대기열(`Local Raw Printer`)로 끝났으면 페이지가 지운다.
+- 찾은 프린터의 주소는 `.local` 이름이다. CUPS가 그 이름을 풀려면 시스템의 이름 찾기에 mDNS가 있어야 한다(NixOS: `services.avahi.nssmdns4 = true`). 없으면 찾기는 되는데 추가가 "답하지 않았어요"로 끝난다.
 - 작업의 이름과 주인은 CUPS가 묻는 이의 이름을 알아야 내준다(`requesting-user-name`).
 
 ## 남은 것

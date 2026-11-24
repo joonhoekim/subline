@@ -51,6 +51,9 @@ pub const JOBS: &str = r#"{
 }
 "#;
 
+/// What CUPS calls the model of a queue with no driver, which only passes on what it is sent.
+pub const RAW: &str = "Local Raw Printer";
+
 /// Between the fields `ippfind` is asked to print of each printer it finds.
 pub const FIELD: char = '\u{1f}';
 
