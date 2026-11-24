@@ -343,6 +343,8 @@ impl Page {
                 rows,
                 filter: Box::new(move |query| search(&all, query)),
                 current: zones.iter().position(|z| z.id == current),
+                sections: Vec::new(),
+                found_only_from: None,
             };
             if let Some(z) = self.sys.ui.choose(choice).await.and_then(|i| zones.get(i))
                 && z.id != current

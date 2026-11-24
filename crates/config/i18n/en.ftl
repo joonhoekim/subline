@@ -1,5 +1,10 @@
 ## Actions
 
+action-group-focus = Moving Around
+action-group-windows = Windows and Tiles
+action-group-shell = Shell
+action-group-tools = Tools
+action-group-system = System
 action-focus-left = Focus left
 action-focus-right = Focus right
 action-focus-up = Focus up

@@ -71,7 +71,7 @@ pub fn choice<'a>(title: String, apps: impl IntoIterator<Item = &'a gio::AppInfo
             (row, app.display_name().to_lowercase())
         })
         .unzip();
-    Choice { title, placeholder: tr!("apps-find"), rows, filter: widgets::words_filter(names), current: None }
+    Choice { title, placeholder: tr!("apps-find"), rows, filter: widgets::words_filter(names), current: None, sections: Vec::new(), found_only_from: None }
 }
 
 #[cfg(test)]

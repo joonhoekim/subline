@@ -254,6 +254,8 @@ impl Page {
                 rows,
                 filter: widgets::words_filter(found),
                 current: items.iter().position(|i| *i == chosen),
+                sections: Vec::new(),
+                found_only_from: None,
             };
             let Some(item) = self.sys.ui.choose(choice).await.and_then(|i| items.get(i).cloned()) else { return };
             if item == chosen {

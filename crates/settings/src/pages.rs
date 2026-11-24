@@ -7,7 +7,7 @@ use adw::prelude::*;
 use subline_i18n::tr;
 
 use crate::{
-    about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, grid_page, home_page, keyboard, keys,
+    about, apps, bluetooth, datetime, display_page, displays, edges, file::Shared, gestures, grid_page, home_page, keyboard, keys,
     knobs, locale, osk, pip, power, shaders, sound, tour, ui::Ui, users, wifi,
 };
 
@@ -299,7 +299,7 @@ pub static PAGES: &[Page] = &[
             Group { title: || tr!("gesture-keyboard-edge"), keys: &["gesture.keyboard_mm"] },
             Group { title: || tr!("display-hints"), keys: &["hints.handle", "hints.keyboard"] },
         ],
-        build: knobs::page,
+        build: edges::page,
     },
     Page {
         id: "motion",

@@ -133,6 +133,10 @@ pub struct Choice {
     pub filter: Box<dyn Fn(&str) -> Vec<usize>>,
     /// The row to scroll to, else the first.
     pub current: Option<usize>,
+    /// Each row's part of the list, named over its first row; empty for a list in one part.
+    pub sections: Vec<String>,
+    /// The rows from here on show only when a query finds them.
+    pub found_only_from: Option<usize>,
 }
 
 impl Ui {
@@ -149,26 +153,43 @@ impl Ui {
         list.add_css_class("boxed-list");
         list.set_selection_mode(gtk::SelectionMode::None);
         list.set_valign(gtk::Align::Start);
-        for row in &choice.rows {
+        let browsed = choice.found_only_from.unwrap_or(choice.rows.len());
+        for (i, row) in choice.rows.iter().enumerate() {
             row.set_activatable(true);
+            row.set_visible(i < browsed);
             list.append(row);
+        }
+        if !choice.sections.is_empty() {
+            let sections = choice.sections;
+            list.set_header_func(move |row, before| {
+                let of = |r: &gtk::ListBoxRow| usize::try_from(r.index()).ok().and_then(|i| sections.get(i)).cloned().unwrap_or_default();
+                let name = of(row);
+                let header = (!name.is_empty() && before.is_none_or(|b| of(b) != name)).then(|| {
+                    let label = gtk::Label::builder().label(&name).xalign(0.0).margin_start(12).margin_top(14).margin_bottom(6).build();
+                    label.add_css_class("heading");
+                    label.add_css_class("dim-label");
+                    label
+                });
+                row.set_header(header.as_ref());
+            });
         }
         let rows = std::rc::Rc::new(choice.rows);
         {
-            let rows = rows.clone();
+            let (rows, list) = (rows.clone(), list.clone());
             let filter = choice.filter;
             entry.connect_search_changed(move |entry| {
                 let query = entry.text();
                 if query.trim().is_empty() {
-                    rows.iter().for_each(|r| r.set_visible(true));
-                    return;
-                }
-                rows.iter().for_each(|r| r.set_visible(false));
-                for i in filter(&query) {
-                    if let Some(r) = rows.get(i) {
-                        r.set_visible(true);
+                    rows.iter().enumerate().for_each(|(i, r)| r.set_visible(i < browsed));
+                } else {
+                    rows.iter().for_each(|r| r.set_visible(false));
+                    for i in filter(&query) {
+                        if let Some(r) = rows.get(i) {
+                            r.set_visible(true);
+                        }
                     }
                 }
+                list.invalidate_headers();
             });
         }
         let (tx, rx) = async_channel::bounded::<Option<usize>>(1);

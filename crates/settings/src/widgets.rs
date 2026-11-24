@@ -174,6 +174,27 @@ pub fn words_filter(texts: Vec<String>) -> Box<dyn Fn(&str) -> Vec<usize>> {
     })
 }
 
+/// `word`'s letters are in `text` in their order, with others between: "ovw" in "overview".
+pub fn has_letters(text: &str, word: &str) -> bool {
+    let mut letters = text.chars();
+    word.chars().all(|c| letters.any(|t| t == c))
+}
+
+/// A list's filter that forgives typing: the texts that have every word of the query whole come
+/// first, then those that have each word's letters in order.
+pub fn fuzzy_filter(texts: Vec<String>) -> Box<dyn Fn(&str) -> Vec<usize>> {
+    let texts: Vec<String> = texts.iter().map(|t| t.to_lowercase()).collect();
+    Box::new(move |query| {
+        let words = words(query);
+        let whole = |t: &String| words.iter().all(|w| t.contains(w.as_str()));
+        let loose = |t: &String| words.iter().all(|w| t.contains(w.as_str()) || (w.chars().count() >= 2 && has_letters(t, w)));
+        let found = |by: &dyn Fn(&String) -> bool| -> Vec<usize> { texts.iter().enumerate().filter(|(_, t)| by(t)).map(|(i, _)| i).collect() };
+        let mut hits = found(&whole);
+        hits.extend(found(&loose).into_iter().filter(|i| !texts.get(*i).is_some_and(whole)));
+        hits
+    })
+}
+
 /// The widget or something in it has the keyboard focus: someone is typing into it.
 pub fn is_editing(widget: &impl IsA<gtk::Widget>) -> bool {
     widget.root().and_then(|w| w.focus()).is_some_and(|f| f.is_ancestor(widget) || &f == widget.upcast_ref())
@@ -182,6 +203,17 @@ pub fn is_editing(widget: &impl IsA<gtk::Widget>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fuzzy_filter_finds_letters_in_order_after_whole_words() {
+        let filter = fuzzy_filter(vec!["Overview".into(), "Move window left".into(), "Open Thunar".into(), "화면 끄기".into()]);
+        assert_eq!(filter("over"), [0]);
+        assert_eq!(filter("ovw"), [0, 1], "o-v-w in overview, and in mOVe Window");
+        assert_eq!(filter("thnr"), [2]);
+        assert_eq!(filter("win left"), [1]);
+        assert_eq!(filter("화끄"), [3]);
+        assert!(filter("xyz").is_empty());
+    }
 
     #[test]
     fn filtering_by_words() {

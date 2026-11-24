@@ -16,6 +16,7 @@ mod commands;
 mod datetime;
 mod display_page;
 mod displays;
+mod edges;
 mod file;
 mod gestures;
 mod grid_page;

@@ -227,8 +227,6 @@ struct Named {
     label: fn(&str) -> String,
     /// Each name is a font family, shown in itself.
     faces: bool,
-    /// The list is long enough to be searched.
-    search: bool,
 }
 
 /// The font families installed after the system's own choice (empty), only the fixed-width ones
@@ -283,55 +281,16 @@ fn skin_label(name: &str) -> String {
     if name.is_empty() { tr!("choice-skin-look") } else { tr!("choice-skin-user", name = name) }
 }
 
-/// The apps installed and the command each starts with, its field codes left out.
-fn app_commands() -> Vec<(String, String)> {
-    crate::installed::list()
-        .into_iter()
-        .filter_map(|app| {
-            let line = app.info.commandline()?;
-            let command: Vec<&str> = line.to_str()?.split_whitespace().filter(|word| !word.starts_with('%')).collect();
-            (!command.is_empty()).then(|| (app.info.display_name().to_string(), command.join(" ")))
-        })
-        .collect()
-}
-
-/// What an edge zone can be bound to: nothing, the shell's actions, then the apps installed.
-fn edge_actions() -> Vec<String> {
-    let actions = subline_config::ACTIONS.iter().map(|a| a.name.to_owned());
-    let apps = app_commands().into_iter().map(|(_, command)| format!("spawn:{command}"));
-    std::iter::once("none".to_owned()).chain(actions).chain(apps).collect()
-}
-
-fn edge_action_label(name: &str) -> String {
-    let Some(command) = name.strip_prefix("spawn:") else { return value_label(name) };
-    match app_commands().into_iter().find(|(_, c)| c == command) {
-        Some((app, _)) => tr!("edge-app", name = app),
-        None => tr!("edge-run", command = command),
-    }
-}
-
-const NAMED: [Named; 21] = [
-    Named { key: "edges.top.left", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "edges.top.center", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "edges.top.right", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "edges.bottom.left", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "edges.bottom.center", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "edges.bottom.right", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "edges.left.top", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "edges.left.center", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "edges.left.bottom", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "edges.right.top", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "edges.right.center", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "edges.right.bottom", names: edge_actions, label: edge_action_label, faces: false, search: true },
-    Named { key: "lock.style", names: lock_styles, label: lock_style_label, faces: false, search: false },
-    Named { key: "keyboard.osk_layout", names: osk_layouts, label: osk_layout_label, faces: false, search: false },
-    Named { key: "appearance.look", names: looks, label: look_label, faces: false, search: false },
-    Named { key: "launch.terminal", names: terminals, label: terminal_label, faces: false, search: false },
-    Named { key: "keyboard.sound_pack", names: sound_packs, label: sound_pack_label, faces: false, search: false },
-    Named { key: "keyboard.skin", names: skins, label: skin_label, faces: false, search: false },
-    Named { key: "appearance.fonts.sans", names: fonts, label: font_label, faces: true, search: true },
-    Named { key: "appearance.fonts.serif", names: fonts, label: font_label, faces: true, search: true },
-    Named { key: "appearance.fonts.mono", names: mono_fonts, label: font_label, faces: true, search: true },
+const NAMED: [Named; 9] = [
+    Named { key: "lock.style", names: lock_styles, label: lock_style_label, faces: false },
+    Named { key: "keyboard.osk_layout", names: osk_layouts, label: osk_layout_label, faces: false },
+    Named { key: "appearance.look", names: looks, label: look_label, faces: false },
+    Named { key: "launch.terminal", names: terminals, label: terminal_label, faces: false },
+    Named { key: "keyboard.sound_pack", names: sound_packs, label: sound_pack_label, faces: false },
+    Named { key: "keyboard.skin", names: skins, label: skin_label, faces: false },
+    Named { key: "appearance.fonts.sans", names: fonts, label: font_label, faces: true },
+    Named { key: "appearance.fonts.serif", names: fonts, label: font_label, faces: true },
+    Named { key: "appearance.fonts.mono", names: mono_fonts, label: font_label, faces: true },
 ];
 
 fn named(key: &str) -> Option<&'static Named> {
@@ -541,11 +500,9 @@ impl Control {
                 let labels: Vec<String> = names.iter().map(|n| (named.label)(n)).collect();
                 let list = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
                 let drop = gtk::DropDown::new(Some(list.clone()), None::<gtk::Expression>);
-                if named.search {
+                if named.faces {
                     drop.set_expression(Some(gtk::PropertyExpression::new(gtk::StringObject::static_type(), None::<gtk::Expression>, "string")));
                     drop.set_enable_search(true);
-                }
-                if named.faces {
                     let factory = gtk::SignalListItemFactory::new();
                     factory.connect_setup(|_, item| {
                         let label = gtk::Label::builder().xalign(0.0).build();

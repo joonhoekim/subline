@@ -1,5 +1,10 @@
 ## Actions
 
+action-group-focus = 이동
+action-group-windows = 창과 타일
+action-group-shell = 셸 화면
+action-group-tools = 도구
+action-group-system = 시스템
 action-focus-left = 왼쪽으로
 action-focus-right = 오른쪽으로
 action-focus-up = 위로
