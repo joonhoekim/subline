@@ -32,6 +32,8 @@ in
           pkgs.xwayland-satellite
           # Video in capture mode; without it, photos only.
           pkgs.wf-recorder
+          # Its polkit actions, for the settings app's printers page.
+          pkgs.cups-pk-helper
         ];
         services.displayManager.sessionPackages = [ cfg.package ];
         # subline-session.target, which subline starts and stops.
@@ -66,6 +68,10 @@ in
         };
 
         security.polkit.enable = true;
+        # The settings app's printers page changes CUPS' queues through this, which asks polkit.
+        # Printing itself (services.printing, avahi to find printers) is the system's to turn on;
+        # without it the page says the print service does not answer.
+        services.dbus.packages = [ pkgs.cups-pk-helper ];
         # The lock screen checks the account password through this service.
         security.pam.services.subline = { };
         # Debian starts mate-polkit from XDG autostart; here a unit does, under either target

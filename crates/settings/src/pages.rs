@@ -8,7 +8,7 @@ use subline_i18n::tr;
 
 use crate::{
     about, apps, bluetooth, datetime, display_page, displays, edges, file::Shared, gestures, grid_page, home_page, keyboard, keys,
-    knobs, locale, osk, pip, power, shaders, sound, tour, ui::Ui, users, wifi,
+    knobs, locale, osk, pip, power, printers, shaders, sound, tour, ui::Ui, users, wifi,
 };
 
 /// Knobs under a title. A page built of more than knob rows may show a knob its own way: the
@@ -141,6 +141,7 @@ pub static PAGES: &[Page] = &[
         groups: &[Group { title: || tr!("sound-feedback"), keys: &["sound.volume_feedback"] }],
         build: sound::page,
     },
+    Page { id: "printers", section: Section::Device, title: || tr!("page-printers"), icon: "printer-symbolic", words: || tr!("page-printers-words"), groups: &[], build: printers::page },
     Page {
         id: "power",
         section: Section::Device,

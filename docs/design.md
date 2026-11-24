@@ -58,6 +58,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 - [클립보드 기록](design/clipboard.md): 복사한 글을 셸이 기억하고 다시 고르기, 앱이 닫혀도 남기기 (구상, 2026-10-20)
 - [창 관리: 격자와 칸](design/grid.md)
 - [전체 화면](design/fullscreen.md)
+- [프린터](design/printers.md): 설정 앱의 프린터 페이지, CUPS를 보여 주고 부르기
 - [화면 속 화면](design/pip.md): 브라우저의 동영상 창을 구석에 띄우기, 규칙으로
 - [오버뷰](design/overview.md)
 - [화상 키보드(OSK)](design/osk.md)
