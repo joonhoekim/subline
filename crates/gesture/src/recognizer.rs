@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{Edge, EdgeChange, EdgeDrag, EdgeOutcome, TopStages, TouchEvent, VelocityTracker};
+use crate::{Edge, EdgeAction, EdgeChange, EdgeDrag, EdgeOutcome, EdgeZone, Splits, TouchEvent, VelocityTracker, Zone};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -37,8 +37,10 @@ pub struct Config {
     /// A zooming top-edge drag released past these opens the overview, then the whole grid.
     pub top_overview_mm: f64,
     pub top_whole_mm: f64,
-    /// The right edge calls the keyboard below this fraction of the height.
-    pub keyboard_edge_from: f64,
+    /// Where each edge's zones meet.
+    pub zones: Splits,
+    /// What each zone does, by edge and zone; a zone with none leaves its touches to the app.
+    pub zone_actions: [[Option<EdgeAction>; 3]; 4],
     pub keyboard_mm: f64,
     /// A gesture bound to a one-off action fires when released past this.
     pub action_mm: f64,
@@ -69,7 +71,8 @@ impl Default for Config {
             edge_flick_mm_s: 300.0,
             top_overview_mm: 10.0,
             top_whole_mm: 50.0,
-            keyboard_edge_from: 0.6,
+            zones: Splits::default(),
+            zone_actions: EdgeAction::defaults(),
             keyboard_mm: 10.0,
             action_mm: 15.0,
             edges: true,
@@ -78,6 +81,15 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn action_of(&self, zone: EdgeZone) -> Option<EdgeAction> {
+        self.zone_actions[zone.edge as usize][zone.zone as usize]
+    }
+
+    /// The zone of `edge` that `along` (0..1 from the left or the top) is in.
+    pub fn zone_at(&self, edge: Edge, along: f64) -> EdgeZone {
+        EdgeZone { edge, zone: self.zones.zone_at(edge, along) }
+    }
+
     /// The fraction of a drag `length_mm` long its projection must pass to commit.
     pub fn commit_of(&self, length_mm: f64) -> f64 {
         if length_mm > 0.0 { self.commit_fraction.min(self.commit_mm / length_mm) } else { self.commit_fraction }
@@ -108,8 +120,8 @@ pub enum Output {
     PinchBegin { fingers: usize, spread: f64 },
     SwipeUpdate { delta: f64 },
     SwipeEnd { delta: f64, velocity: f64 },
-    /// `along`: where it started along the edge (0..1), which picks the top edge's zone.
-    EdgeBegin { edge: Edge, along: f64 },
+    /// `along`: where it started along the edge (0..1 from the left or the top), in `zone`.
+    EdgeBegin { edge: Edge, zone: Zone, action: EdgeAction, along: f64 },
     /// Distance from the edge as a fraction of the screen height.
     EdgeUpdate { progress: f64 },
     EdgeChange(EdgeChange),
@@ -131,9 +143,8 @@ enum State {
     /// `spread`: the fingers' mean distance from `start`, in mm.
     Candidate { slots: Vec<u32>, start: (f64, f64), spread: f64, first_down_us: u64 },
     Swiping { slots: Vec<u32>, start: (f64, f64), measure: Measure, delta: f64, tracker: VelocityTracker },
-    /// A finger at the bottom edge or the keyboard's part of the right edge: the app's unless it
-    /// swipes inward.
-    SideCandidate { edge: Edge, slot: u32, start: (f64, f64), first_down_us: u64 },
+    /// A finger in a zone of an edge other than the top: the app's unless it swipes inward.
+    SideCandidate { zone: EdgeZone, slot: u32, start: (f64, f64), first_down_us: u64 },
     Draining,
     AppOnly,
 }
@@ -141,9 +152,9 @@ enum State {
 /// The one finger at an edge, whatever the others do.
 #[derive(Debug, Clone)]
 enum EdgeFinger {
-    /// Landed at the bottom edge or the keyboard's part of the right edge beside the app's
-    /// fingers. The app has not seen it, and does once it turns out not to swipe inward.
-    Candidate { edge: Edge, slot: u32, start: (f64, f64), at: (f64, f64), down_us: u64 },
+    /// Landed in a zone of an edge other than the top beside the app's fingers. The app has not
+    /// seen it, and does once it turns out not to swipe inward.
+    Candidate { zone: EdgeZone, slot: u32, start: (f64, f64), at: (f64, f64), down_us: u64 },
     Drag { slot: u32, drag: EdgeDrag },
 }
 
@@ -183,12 +194,13 @@ impl Recognizer {
         self.fingers.keys().copied().collect()
     }
 
-    /// What the top-edge drag under way goes through; the compositor's to say on `EdgeBegin`.
-    pub fn set_top_stages(&mut self, stages: TopStages) {
+    /// Whether the zoom under way has a whole grid to go out to; the compositor's to say on
+    /// `EdgeBegin`.
+    pub fn set_whole(&mut self, whole: bool) {
         if let Some(EdgeFinger::Drag { drag, .. }) = &mut self.edge
-            && drag.edge == Edge::Top
+            && drag.action == EdgeAction::Zoom
         {
-            drag.top = stages;
+            drag.whole = whole;
         }
     }
 
@@ -220,17 +232,21 @@ impl Recognizer {
                 _ => false,
             };
             match self.edge_at(x, y).filter(|_| self.edge.is_none()) {
-                Some(Edge::Top) if idle || beside => {
-                    let drag = EdgeDrag::new(Edge::Top, t_us, (x, y), &self.config);
-                    out.extend([Output::EdgeBegin { edge: Edge::Top, along: x }, Output::EdgeUpdate { progress: drag.progress(&self.config) }]);
+                Some(zone) if zone.edge == Edge::Top && (idle || beside) => {
+                    let Some(action) = self.config.action_of(zone) else { unreachable!() };
+                    let drag = EdgeDrag::new(Edge::Top, action, t_us, (x, y), &self.config);
+                    out.extend([
+                        Output::EdgeBegin { edge: Edge::Top, zone: zone.zone, action, along: x },
+                        Output::EdgeUpdate { progress: drag.progress(&self.config) },
+                    ]);
                     self.edge = Some(EdgeFinger::Drag { slot, drag });
                     if idle {
                         self.state = State::Draining;
                     }
                     return out;
                 }
-                Some(edge) if beside => {
-                    self.edge = Some(EdgeFinger::Candidate { edge, slot, start: (x, y), at: (x, y), down_us: t_us });
+                Some(zone) if beside => {
+                    self.edge = Some(EdgeFinger::Candidate { zone, slot, start: (x, y), at: (x, y), down_us: t_us });
                     return out;
                 }
                 edge if idle => side = edge,
@@ -253,8 +269,8 @@ impl Recognizer {
                 out.push(Output::EdgeEnd { outcome, velocity });
                 return out;
             }
-            (Some(EdgeFinger::Candidate { edge, slot, start, down_us, .. }), TouchEvent::Motion { slot: s, x, y }) if s == slot => {
-                self.edge = Some(EdgeFinger::Candidate { edge, slot, start, at: (x, y), down_us });
+            (Some(EdgeFinger::Candidate { zone, slot, start, down_us, .. }), TouchEvent::Motion { slot: s, x, y }) if s == slot => {
+                self.edge = Some(EdgeFinger::Candidate { zone, slot, start, at: (x, y), down_us });
                 return out;
             }
             (Some(finger @ EdgeFinger::Candidate { slot, .. }), TouchEvent::Up { slot: s }) if s == slot => {
@@ -264,14 +280,14 @@ impl Recognizer {
                 self.sent.remove(&slot);
                 return out;
             }
-            (Some(EdgeFinger::Candidate { edge, slot, start, at, down_us }), TouchEvent::Frame) => {
-                let (inward, along) = self.from_edge(edge, start, at);
+            (Some(EdgeFinger::Candidate { zone, slot, start, at, down_us }), TouchEvent::Frame) => {
+                let (inward, along) = self.from_edge(zone.edge, start, at);
                 let moved = inward.hypot(along) > self.config.move_threshold_mm;
                 if moved && inward > along.abs() {
-                    let drag = self.edge_drag(edge, down_us, start, t_us, at, &mut out);
+                    let drag = self.edge_drag(zone, down_us, start, t_us, at, &mut out);
                     self.edge = Some(EdgeFinger::Drag { slot, drag });
                 } else {
-                    self.edge = Some(EdgeFinger::Candidate { edge, slot, start, at, down_us });
+                    self.edge = Some(EdgeFinger::Candidate { zone, slot, start, at, down_us });
                     if moved {
                         self.candidate_to_app(&mut out);
                     }
@@ -295,19 +311,19 @@ impl Recognizer {
             }
             (_, TouchEvent::Cancel) => State::Idle,
 
-            (State::Idle, TouchEvent::Down { slot, x, y }) if let Some(edge) = side => {
-                State::SideCandidate { edge, slot, start: (x, y), first_down_us: t_us }
+            (State::Idle, TouchEvent::Down { slot, x, y }) if let Some(zone) = side => {
+                State::SideCandidate { zone, slot, start: (x, y), first_down_us: t_us }
             }
             (State::Idle, TouchEvent::Down { .. }) => self.after_down(t_us, t_us),
             (State::SideCandidate { first_down_us, .. }, TouchEvent::Down { .. }) => self.after_down(first_down_us, t_us),
-            (State::SideCandidate { edge, slot, start, first_down_us }, TouchEvent::Frame) => {
+            (State::SideCandidate { zone, slot, start, first_down_us }, TouchEvent::Frame) => {
                 let now = self.fingers.get(&slot).copied().unwrap_or(start);
-                let (inward, along) = self.from_edge(edge, start, now);
+                let (inward, along) = self.from_edge(zone.edge, start, now);
                 if inward.hypot(along) <= self.config.move_threshold_mm {
-                    State::SideCandidate { edge, slot, start, first_down_us }
+                    State::SideCandidate { zone, slot, start, first_down_us }
                 } else if inward > along.abs() {
                     self.take_from_app(&mut out);
-                    let drag = self.edge_drag(edge, first_down_us, start, t_us, now, &mut out);
+                    let drag = self.edge_drag(zone, first_down_us, start, t_us, now, &mut out);
                     self.edge = Some(EdgeFinger::Drag { slot, drag });
                     State::Draining
                 } else {
@@ -379,34 +395,44 @@ impl Recognizer {
         out
     }
 
-    fn edge_at(&self, x: f64, y: f64) -> Option<Edge> {
+    /// The zone a touch landed in, if it does something. Where bands meet at a corner the top
+    /// and the bottom come first.
+    fn edge_at(&self, x: f64, y: f64) -> Option<EdgeZone> {
         let (w, h) = self.config.screen_mm;
-        if !self.config.edges {
-            None
-        } else if y <= self.config.top_edge_mm.max(self.config.edge_mm) / h {
-            Some(Edge::Top)
-        } else if y >= 1.0 - self.config.edge_mm / h {
-            Some(Edge::Bottom)
+        let band = self.config.edge_mm;
+        let edge = if !self.config.edges {
+            return None;
+        } else if y <= self.config.top_edge_mm.max(band) / h {
+            Edge::Top
+        } else if y >= 1.0 - band / h {
+            Edge::Bottom
+        } else if x >= 1.0 - band / w {
+            Edge::Right
+        } else if x <= band / w {
+            Edge::Left
         } else {
-            (x >= 1.0 - self.config.edge_mm / w && y >= self.config.keyboard_edge_from).then_some(Edge::Right)
-        }
+            return None;
+        };
+        let zone = self.config.zone_at(edge, if edge.is_horizontal() { x } else { y });
+        self.config.action_of(zone).map(|_| zone)
     }
 
     /// How far a finger went in from `edge` and along it, in mm.
     fn from_edge(&self, edge: Edge, start: (f64, f64), now: (f64, f64)) -> (f64, f64) {
+        let (dx, dy) = self.mm(now.0 - start.0, now.1 - start.1);
         match edge {
-            Edge::Bottom => {
-                let (along, up) = self.mm(now.0 - start.0, start.1 - now.1);
-                (up, along)
-            }
-            _ => self.mm(start.0 - now.0, now.1 - start.1),
+            Edge::Top => (dy, dx),
+            Edge::Bottom => (-dy, dx),
+            Edge::Left => (dx, dy),
+            Edge::Right => (-dx, dy),
         }
     }
 
-    fn edge_drag(&self, edge: Edge, down_us: u64, start: (f64, f64), t_us: u64, now: (f64, f64), out: &mut Vec<Output>) -> EdgeDrag {
-        let mut drag = EdgeDrag::new(edge, down_us, start, &self.config);
-        let along = if edge == Edge::Bottom { start.0 } else { start.1 };
-        out.push(Output::EdgeBegin { edge, along });
+    fn edge_drag(&self, zone: EdgeZone, down_us: u64, start: (f64, f64), t_us: u64, now: (f64, f64), out: &mut Vec<Output>) -> EdgeDrag {
+        let Some(action) = self.config.action_of(zone) else { unreachable!("edge_at leaves out the zones with no action") };
+        let mut drag = EdgeDrag::new(zone.edge, action, down_us, start, &self.config);
+        let along = if zone.edge.is_horizontal() { start.0 } else { start.1 };
+        out.push(Output::EdgeBegin { edge: zone.edge, zone: zone.zone, action, along });
         out.extend(drag.update(t_us, now, &self.config).map(Output::EdgeChange));
         out.push(Output::EdgeUpdate { progress: drag.progress(&self.config) });
         drag
@@ -682,7 +708,7 @@ mod tests {
         assert!(!out[cancel..].iter().any(to_app), "{out:?}");
         let away = |o: &Output| matches!(o, Output::Forward(Motion { x, y, .. }) | Output::Late { event: Motion { x, y, .. }, .. } if (*x, *y) != (0.5, 0.995));
         assert!(!out[..cancel].iter().any(away), "the app saw the finger go nowhere: {out:?}");
-        assert!(has(&out, |o| matches!(o, Output::EdgeBegin { edge: Edge::Bottom, along } if (*along - 0.5).abs() < 1e-9)));
+        assert!(has(&out, |o| matches!(o, Output::EdgeBegin { edge: Edge::Bottom, along, .. } if (*along - 0.5).abs() < 1e-9)));
         assert!(has(&out, |o| matches!(*o, Output::EdgeEnd { outcome: EdgeOutcome::Home, velocity } if velocity > 1.0)), "{out:?}");
         let out = feed(&mut r, &[(500_000, Down { slot: 0, x: 0.5, y: 0.5 }), (500_000, Frame)]);
         assert_eq!(out.len(), 2, "the next interior touch goes to the app");
@@ -761,7 +787,7 @@ mod tests {
             &[(250_000, Motion { slot: 0, x: 0.51, y: 0.5 }), (250_000, Motion { slot: 1, x: 0.3, y: 0.8 }), (250_000, Frame)],
         );
         assert_eq!(out[0], Output::Forward(Motion { slot: 0, x: 0.51, y: 0.5 }));
-        assert!(matches!(out[1], Output::EdgeBegin { edge: Edge::Bottom, along } if (along - 0.3).abs() < 1e-9), "{out:?}");
+        assert!(matches!(out[1], Output::EdgeBegin { edge: Edge::Bottom, along, .. } if (along - 0.3).abs() < 1e-9), "{out:?}");
         assert_eq!(out.last(), Some(&Output::Forward(Frame)), "the resting finger's frame closes: {out:?}");
         assert!(has(&out, |o| matches!(o, Output::EdgeUpdate { progress } if *progress > 0.19)), "{out:?}");
         assert!(!has(&out, |o| *o == Output::CancelApp) && !of_slot(&out, 1), "{out:?}");
@@ -1065,5 +1091,49 @@ mod tests {
         assert!(out.iter().all(|o| matches!(o, Output::Forward(_))), "6 mm is under 8 mm: {out:?}");
         let out = feed(&mut r, &ring(108_000, motion, (0.5, 0.5), 21.0));
         assert!(has(&out, |o| matches!(o, Output::PinchBegin { .. })), "{out:?}");
+    }
+
+    fn swipe_in(r: &mut Recognizer, (x, y): (f64, f64), (dx, dy): (f64, f64)) -> Vec<Output> {
+        let mut out = feed(r, &[(0, Down { slot: 0, x, y }), (0, Frame)]);
+        out.extend(feed(r, &[(80_000, Motion { slot: 0, x: x + dx, y: y + dy }), (80_000, Frame)]));
+        out.extend(feed(r, &[(120_000, Up { slot: 0 }), (120_000, Frame)]));
+        out
+    }
+
+    #[test]
+    fn a_zone_with_no_action_is_the_apps() {
+        let out = swipe_in(&mut Recognizer::new(Config::default()), (0.995, 0.5), (-0.07, 0.0));
+        assert!(out.iter().all(to_app), "right.center does nothing: {out:?}");
+        let out = swipe_in(&mut Recognizer::new(Config::default()), (0.005, 0.8), (0.07, 0.0));
+        assert!(out.iter().all(to_app), "nor does the left edge: {out:?}");
+    }
+
+    #[test]
+    fn the_left_edge_swipes_inward_once_a_zone_has_an_action() {
+        let mut config = Config::default();
+        config.zone_actions[Edge::Left as usize][Zone::Center as usize] = Some(EdgeAction::Keyboard);
+        let out = swipe_in(&mut Recognizer::new(config), (0.005, 0.5), (0.07, 0.0));
+        assert!(has(&out, |o| matches!(o, Output::EdgeBegin { edge: Edge::Left, zone: Zone::Center, action: EdgeAction::Keyboard, .. })), "{out:?}");
+        assert!(has(&out, |o| matches!(o, Output::EdgeEnd { outcome: EdgeOutcome::Keyboard, .. })), "{out:?}");
+    }
+
+    #[test]
+    fn the_zone_follows_where_the_boundaries_are() {
+        let mut config = Config::default();
+        let out = swipe_in(&mut Recognizer::new(config.clone()), (0.995, 0.62), (-0.07, 0.0));
+        assert!(out.iter().all(to_app), "above the bottom third: {out:?}");
+        config.zones.0[Edge::Right as usize].1 = 0.6;
+        let out = swipe_in(&mut Recognizer::new(config), (0.995, 0.62), (-0.07, 0.0));
+        assert!(has(&out, |o| matches!(o, Output::EdgeBegin { zone: Zone::Last, action: EdgeAction::Keyboard, .. })), "{out:?}");
+    }
+
+    #[test]
+    fn the_top_edge_says_its_zone() {
+        let mut r = Recognizer::new(Config::default());
+        let out = feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.01 }), (0, Frame)]);
+        assert!(matches!(out[0], Output::EdgeBegin { edge: Edge::Top, zone: Zone::Center, action: EdgeAction::Notifications, .. }), "{out:?}");
+        let mut r = Recognizer::new(Config::default());
+        let out = feed(&mut r, &[(0, Down { slot: 0, x: 0.1, y: 0.01 }), (0, Frame)]);
+        assert!(matches!(out[0], Output::EdgeBegin { zone: Zone::First, action: EdgeAction::Zoom, .. }), "{out:?}");
     }
 }

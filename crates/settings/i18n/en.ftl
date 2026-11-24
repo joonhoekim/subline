@@ -236,6 +236,7 @@ gesture-three-fingers = Three Fingers
 gesture-four-fingers = Four Fingers
 gesture-recognition = Recognition
 gesture-bottom-edge = Bottom Edge
+gesture-edge-zones = Edge Zones
 gesture-keyboard-edge = Keyboard Edge
 gesture-touchpad = Touchpad
 gesture-motion = Motion

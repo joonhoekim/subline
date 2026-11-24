@@ -1637,7 +1637,8 @@ pub enum Event {
     WindowClosed { id: u64 },
     FocusChanged { cell: usize, window: Option<u64> },
     SwipeEnded { axis: SwipeAxis, committed: bool },
-    EdgeEnded { edge: EdgeKind, outcome: EdgeOutcome },
+    /// `zone`: where it began, as `top.left` or `right.bottom`.
+    EdgeEnded { edge: EdgeKind, zone: String, outcome: EdgeOutcome },
     /// A feedback sound or haptic pattern was due; `on` says whether the settings let it play.
     Feedback { kind: FeedbackKind, name: String, on: bool },
 }
@@ -1654,6 +1655,7 @@ pub enum FeedbackKind {
 pub enum EdgeKind {
     Top,
     Bottom,
+    Left,
     Right,
 }
 

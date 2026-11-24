@@ -236,6 +236,7 @@ gesture-three-fingers = 세 손가락
 gesture-four-fingers = 네 손가락
 gesture-recognition = 판정
 gesture-bottom-edge = 하단 엣지
+gesture-edge-zones = 엣지 구역
 gesture-keyboard-edge = 키보드 엣지
 gesture-touchpad = 터치패드
 gesture-motion = 움직임

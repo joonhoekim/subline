@@ -1,11 +1,19 @@
-use crate::{Config, VelocityTracker};
+use crate::{Config, EdgeAction, VelocityTracker};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The screen's sides as seen, whatever way the display is turned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Edge {
     Top,
     Bottom,
-    /// The lower part of the right edge, which calls up the keyboard.
+    Left,
     Right,
+}
+
+impl Edge {
+    /// Along the top and the bottom zones go left to right; along the sides, top to bottom.
+    pub fn is_horizontal(self) -> bool {
+        matches!(self, Edge::Top | Edge::Bottom)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,27 +30,19 @@ pub enum EdgeOutcome {
     Keyboard,
 }
 
-/// What a top-edge drag goes through, which the compositor picks from where it began.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TopStages {
-    /// Peeking the top bar, then a panel.
-    #[default]
-    Panel,
-    /// Out from the cell view to the overview, then to the whole grid if there is one.
-    Zoom { whole: bool },
-}
-
-/// One finger dragging in from the top or bottom edge. Distances are millimetres from that edge.
+/// One finger dragging in from an edge. Distances are millimetres from that edge.
 #[derive(Debug, Clone)]
 pub struct EdgeDrag {
     pub edge: Edge,
+    pub action: EdgeAction,
     start: (f64, f64),
     distance: f64,
     /// Furthest from where it started, in mm.
     travel: f64,
     velocity: VelocityTracker,
     stage: u8,
-    pub(crate) top: TopStages,
+    /// The zoom has a whole grid to go out to; the compositor's to say on `EdgeBegin`.
+    pub(crate) whole: bool,
 }
 
 /// The finger crossed into another stage (0 = the first); worth a haptic tick.
@@ -52,9 +52,17 @@ pub struct EdgeChange {
 }
 
 impl EdgeDrag {
-    pub fn new(edge: Edge, t_us: u64, (x, y): (f64, f64), config: &Config) -> Self {
-        let mut drag =
-            Self { edge, start: (x, y), distance: 0.0, travel: 0.0, velocity: VelocityTracker::new(config.velocity_window_us), stage: 0, top: TopStages::Panel };
+    pub fn new(edge: Edge, action: EdgeAction, t_us: u64, (x, y): (f64, f64), config: &Config) -> Self {
+        let mut drag = Self {
+            edge,
+            action,
+            start: (x, y),
+            distance: 0.0,
+            travel: 0.0,
+            velocity: VelocityTracker::new(config.velocity_window_us),
+            stage: 0,
+            whole: false,
+        };
         drag.distance = drag.inward((x, y), config);
         drag.velocity.push(t_us, drag.distance);
         drag
@@ -69,18 +77,17 @@ impl EdgeDrag {
         match self.edge {
             Edge::Top => from_top,
             Edge::Bottom => config.screen_mm.1 - from_top,
+            Edge::Left => (x - self.start.0) * config.screen_mm.0,
             Edge::Right => (self.start.0 - x) * config.screen_mm.0,
         }
     }
 
     fn stage_at(&self, distance: f64, config: &Config) -> u8 {
-        match self.edge {
-            Edge::Top => match self.top {
-                TopStages::Panel => (distance >= config.control_center_mm) as u8,
-                TopStages::Zoom { whole } => (distance >= config.top_overview_mm) as u8 + (whole && distance >= config.top_whole_mm) as u8,
-            },
-            Edge::Right => (distance >= config.keyboard_mm) as u8,
-            Edge::Bottom => (distance >= config.dock_threshold_mm) as u8 + (config.bottom_overview && distance >= config.home_mm) as u8,
+        match self.action {
+            EdgeAction::Notifications | EdgeAction::ControlCenter => (distance >= config.control_center_mm) as u8,
+            EdgeAction::Zoom => (distance >= config.top_overview_mm) as u8 + (self.whole && distance >= config.top_whole_mm) as u8,
+            EdgeAction::Keyboard => (distance >= config.keyboard_mm) as u8,
+            EdgeAction::DockHome => (distance >= config.dock_threshold_mm) as u8 + (config.bottom_overview && distance >= config.home_mm) as u8,
         }
     }
 
@@ -96,24 +103,26 @@ impl EdgeDrag {
         })
     }
 
-    /// Judged on release by distance alone, plus a flick for the bottom edge and the zoom; never
-    /// by time. Also the speed it was let go at, in progress (screen heights) per second.
+    /// Judged on release by distance alone, plus a flick for the dock and home and the zoom;
+    /// never by time. Also the speed it was let go at, in progress (screen heights) per second.
+    /// The top edge's touches are the shell's from the start, so one that hardly moved is a tap.
     pub fn release(&mut self, config: &Config) -> (EdgeOutcome, f64) {
         let (distance, velocity) = (self.distance, self.velocity.velocity());
-        let deepest = |whole| if whole { EdgeOutcome::Whole } else { EdgeOutcome::Overview };
-        let outcome = match (self.edge, self.top) {
-            (Edge::Bottom, _) if velocity <= -config.edge_flick_mm_s => EdgeOutcome::Cancel,
-            (Edge::Bottom, _) if config.bottom_overview && (distance >= config.home_mm || velocity >= config.edge_flick_mm_s) => EdgeOutcome::Home,
-            (Edge::Bottom, _) if config.bottom_overview && distance >= config.dock_threshold_mm => EdgeOutcome::Overview,
-            (Edge::Bottom, _) if distance >= config.dock_threshold_mm || velocity >= config.edge_flick_mm_s => EdgeOutcome::Home,
-            (Edge::Bottom, _) if distance >= config.edge_cancel_mm => EdgeOutcome::Dock,
-            (Edge::Top, _) if self.travel <= config.move_threshold_mm => EdgeOutcome::Tap,
-            (Edge::Top, TopStages::Zoom { .. }) if velocity <= -config.edge_flick_mm_s => EdgeOutcome::Cancel,
-            (Edge::Top, TopStages::Zoom { whole }) if distance >= config.top_whole_mm || velocity >= config.edge_flick_mm_s => deepest(whole),
-            (Edge::Top, TopStages::Zoom { .. }) if distance >= config.top_overview_mm => EdgeOutcome::Overview,
-            (Edge::Top, TopStages::Panel) if distance >= config.control_center_mm => EdgeOutcome::ControlCenter,
-            (Edge::Top, TopStages::Panel) if distance >= config.edge_cancel_mm => EdgeOutcome::TopBar,
-            (Edge::Right, _) if distance >= config.keyboard_mm => EdgeOutcome::Keyboard,
+        let deepest = if self.whole { EdgeOutcome::Whole } else { EdgeOutcome::Overview };
+        let flick = config.edge_flick_mm_s;
+        let outcome = match self.action {
+            _ if self.edge == Edge::Top && self.travel <= config.move_threshold_mm => EdgeOutcome::Tap,
+            EdgeAction::DockHome if velocity <= -flick => EdgeOutcome::Cancel,
+            EdgeAction::DockHome if config.bottom_overview && (distance >= config.home_mm || velocity >= flick) => EdgeOutcome::Home,
+            EdgeAction::DockHome if config.bottom_overview && distance >= config.dock_threshold_mm => EdgeOutcome::Overview,
+            EdgeAction::DockHome if distance >= config.dock_threshold_mm || velocity >= flick => EdgeOutcome::Home,
+            EdgeAction::DockHome if distance >= config.edge_cancel_mm => EdgeOutcome::Dock,
+            EdgeAction::Zoom if velocity <= -flick => EdgeOutcome::Cancel,
+            EdgeAction::Zoom if distance >= config.top_whole_mm || velocity >= flick => deepest,
+            EdgeAction::Zoom if distance >= config.top_overview_mm => EdgeOutcome::Overview,
+            EdgeAction::Notifications | EdgeAction::ControlCenter if distance >= config.control_center_mm => EdgeOutcome::ControlCenter,
+            EdgeAction::Notifications | EdgeAction::ControlCenter if distance >= config.edge_cancel_mm => EdgeOutcome::TopBar,
+            EdgeAction::Keyboard if distance >= config.keyboard_mm => EdgeOutcome::Keyboard,
             _ => EdgeOutcome::Cancel,
         };
         (outcome, velocity / config.screen_mm.1)
@@ -130,7 +139,7 @@ mod tests {
 
     fn drag(samples: &[(u64, f64)]) -> (EdgeDrag, Vec<EdgeChange>) {
         let c = Config::default();
-        let mut d = EdgeDrag::new(Edge::Bottom, samples[0].0, (0.5, up(samples[0].1)), &c);
+        let mut d = EdgeDrag::new(Edge::Bottom, EdgeAction::DockHome, samples[0].0, (0.5, up(samples[0].1)), &c);
         let changes = samples[1..].iter().filter_map(|&(t, mm)| d.update(t, (0.5, up(mm)), &c)).collect();
         (d, changes)
     }
@@ -160,7 +169,7 @@ mod tests {
     fn with_the_overview_stage_the_middle_is_the_overview() {
         let c = Config { bottom_overview: true, ..Config::default() };
         let run = |samples: &[(u64, f64)]| {
-            let mut d = EdgeDrag::new(Edge::Bottom, samples[0].0, (0.5, up(samples[0].1)), &c);
+            let mut d = EdgeDrag::new(Edge::Bottom, EdgeAction::DockHome, samples[0].0, (0.5, up(samples[0].1)), &c);
             let changes: Vec<_> = samples[1..].iter().filter_map(|&(t, mm)| d.update(t, (0.5, up(mm)), &c)).collect();
             (d.release(&c).0, changes)
         };
@@ -190,15 +199,15 @@ mod tests {
     #[test]
     fn top_edge_peeks_the_top_bar_or_opens_control_center() {
         let c = Config::default();
-        let mut d = EdgeDrag::new(Edge::Top, 0, (0.5, 0.5 / c.screen_mm.1), &c);
+        let mut d = EdgeDrag::new(Edge::Top, EdgeAction::ControlCenter, 0, (0.5, 0.5 / c.screen_mm.1), &c);
         d.update(100_000, (0.5, 15.0 / c.screen_mm.1), &c);
         d.update(300_000, (0.5, 15.0 / c.screen_mm.1), &c);
         assert_eq!(d.release(&c).0, EdgeOutcome::TopBar);
-        let mut d = EdgeDrag::new(Edge::Top, 0, (0.5, 0.5 / c.screen_mm.1), &c);
+        let mut d = EdgeDrag::new(Edge::Top, EdgeAction::ControlCenter, 0, (0.5, 0.5 / c.screen_mm.1), &c);
         d.update(100_000, (0.5, 50.0 / c.screen_mm.1), &c);
         d.update(300_000, (0.5, 50.0 / c.screen_mm.1), &c);
         assert_eq!(d.release(&c).0, EdgeOutcome::ControlCenter);
-        let mut d = EdgeDrag::new(Edge::Top, 0, (0.5, 4.0 / c.screen_mm.1), &c);
+        let mut d = EdgeDrag::new(Edge::Top, EdgeAction::ControlCenter, 0, (0.5, 4.0 / c.screen_mm.1), &c);
         d.update(100_000, (0.505, 4.5 / c.screen_mm.1), &c);
         assert_eq!(d.release(&c).0, EdgeOutcome::Tap);
     }
@@ -206,8 +215,8 @@ mod tests {
     fn zoom(whole: bool, samples: &[(u64, f64)]) -> (EdgeDrag, Vec<EdgeChange>) {
         let c = Config::default();
         let down = |mm: f64| (0.02, mm / c.screen_mm.1);
-        let mut d = EdgeDrag::new(Edge::Top, samples[0].0, down(samples[0].1), &c);
-        d.top = TopStages::Zoom { whole };
+        let mut d = EdgeDrag::new(Edge::Top, EdgeAction::Zoom, samples[0].0, down(samples[0].1), &c);
+        d.whole = whole;
         let changes = samples[1..].iter().filter_map(|&(t, mm)| d.update(t, down(mm), &c)).collect();
         (d, changes)
     }
@@ -254,11 +263,24 @@ mod tests {
     fn right_edge_calls_the_keyboard_inward() {
         let c = Config::default();
         let mm_x = |mm: f64| mm / c.screen_mm.0;
-        let mut d = EdgeDrag::new(Edge::Right, 0, (0.999, 0.8), &c);
+        let mut d = EdgeDrag::new(Edge::Right, EdgeAction::Keyboard, 0, (0.999, 0.8), &c);
         d.update(100_000, (0.999 - mm_x(12.0), 0.8), &c);
         assert_eq!(d.release(&c).0, EdgeOutcome::Keyboard, "inward");
-        let mut d = EdgeDrag::new(Edge::Right, 0, (0.999, 0.8), &c);
+        let mut d = EdgeDrag::new(Edge::Right, EdgeAction::Keyboard, 0, (0.999, 0.8), &c);
         d.update(100_000, (0.999 - mm_x(4.0), 0.8), &c);
         assert_eq!(d.release(&c).0, EdgeOutcome::Cancel, "too short");
+    }
+
+    #[test]
+    fn an_action_keeps_its_stages_on_another_edge() {
+        let c = Config::default();
+        let mm_x = |mm: f64| mm / c.screen_mm.0;
+        let mut d = EdgeDrag::new(Edge::Left, EdgeAction::Keyboard, 0, (0.001, 0.5), &c);
+        d.update(100_000, (0.001 + mm_x(12.0), 0.5), &c);
+        assert_eq!(d.release(&c).0, EdgeOutcome::Keyboard, "inward from the left");
+        let mut d = EdgeDrag::new(Edge::Right, EdgeAction::DockHome, 0, (0.999, 0.5), &c);
+        d.update(100_000, (0.999 - mm_x(15.0), 0.5), &c);
+        d.update(300_000, (0.999 - mm_x(15.0), 0.5), &c);
+        assert_eq!(d.release(&c).0, EdgeOutcome::Dock);
     }
 }

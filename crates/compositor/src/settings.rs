@@ -185,7 +185,12 @@ impl Subline {
         config.bottom_overview = s.flag("gesture.bottom_overview");
         config.home_mm = s.number("gesture.home_mm");
         config.edge_flick_mm_s = s.number("gesture.flick_mm_s");
-        config.keyboard_edge_from = s.number("gesture.keyboard_edge_from");
+        for edge in [subline_gesture::Edge::Top, subline_gesture::Edge::Bottom, subline_gesture::Edge::Left, subline_gesture::Edge::Right] {
+            let name = |zone| subline_gesture::EdgeZone { edge, zone }.name();
+            let first = s.number(&format!("edges.{}_end", name(subline_gesture::Zone::First)));
+            let last = s.number(&format!("edges.{}_start", name(subline_gesture::Zone::Last)));
+            config.zones.0[edge as usize] = (first, last);
+        }
         config.keyboard_mm = s.number("gesture.keyboard_mm");
         config.edges = s.flag("shell.edges");
         self.touchpad.pad.config.distance = s.number("touchpad.gesture_distance");

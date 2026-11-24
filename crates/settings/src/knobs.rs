@@ -756,7 +756,7 @@ mod tests {
     fn values_read_well_in_korean() {
         let k = |key| Knob::get(key).unwrap();
         assert_eq!(value_text(k("gesture.edge_mm"), Value::Number(3.5)), "3.5 mm");
-        assert_eq!(value_text(k("gesture.keyboard_edge_from"), Value::Number(0.6)), "60%");
+        assert_eq!(value_text(k("edges.right.bottom_start"), Value::Number(0.6)), "60%");
         assert_eq!(value_text(k("gesture.commit_mm"), Value::Number(50.0)), "50 mm");
         assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "켬");
         assert_eq!(value_text(k("display.rotation_animation"), Value::Choice("turn")), "함께 돌기");

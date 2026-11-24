@@ -1,10 +1,10 @@
 use std::time::Instant;
 
-use subline_gesture::{Axis, Edge, EdgeOutcome, Output, TopStages, TouchEvent, projected, rubber_band};
+use subline_gesture::{Axis, Edge, EdgeAction, EdgeOutcome, EdgeZone, Output, TouchEvent, projected, rubber_band};
 use subline_ipc::{Action, View};
 
 use crate::bsp::Dir;
-use crate::{motion::Motion, shell::TopZone, state::Subline};
+use crate::{motion::Motion, state::Subline};
 
 /// A three- or four-finger gesture, as `[gestures]` names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +81,14 @@ pub(crate) fn axis_of(dir: Dir) -> (Axis, isize) {
         (dx, 0) => (Axis::Horizontal, dx),
         (_, dy) => (Axis::Vertical, dy),
     }
+}
+
+/// A pull in from an edge zone under way: where it began, what it does and how far it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgePull {
+    pub zone: EdgeZone,
+    pub action: EdgeAction,
+    pub progress: f64,
 }
 
 /// `gain` turns the recognizer's delta into this motion's own: the fraction of the screen the
@@ -205,7 +213,7 @@ impl Subline {
                     Output::Late { t_us, event } => self.surfaces_touch(t_us, event),
                     Output::CancelApp => self.surfaces_touch(t_us, TouchEvent::Cancel),
                     // Only the bottom edge, and only to unlock: it brings up the keyboard.
-                    Output::EdgeBegin { edge: Edge::Bottom, .. } if lock => self.edge = Some((Edge::Bottom, 0.0)),
+                    Output::EdgeBegin { edge: edge @ Edge::Bottom, zone, action, .. } if lock => self.edge = Some(EdgePull { zone: EdgeZone { edge, zone }, action, progress: 0.0 }),
                     Output::EdgeUpdate { progress } if lock && self.edge.is_some() => self.lock_edge(t_us, Some(progress), false),
                     Output::EdgeEnd { .. } if lock && self.edge.take().is_some() => self.lock_edge(t_us, None, true),
                     Output::EdgeBegin { .. } | Output::SwipeBegin { .. } | Output::PinchBegin { .. } if lock => self.cue(crate::feedback::Cue::Refused),
@@ -260,51 +268,47 @@ impl Subline {
                     Some(Swipe::Action(_)) => self.action_swipe_end(delta, velocity),
                     None => self.swipe_end(delta, velocity),
                 },
-                Output::EdgeBegin { edge, along } => {
-                    self.edge = Some((edge, 0.0));
+                Output::EdgeBegin { edge, zone, action, along } => {
+                    self.edge = Some(EdgePull { zone: EdgeZone { edge, zone }, action, progress: 0.0 });
                     if edge == Edge::Top {
-                        let zone = self.top_zone_at(along);
-                        self.top_zone = Some(zone);
+                        self.top_zone = Some(self.top_zone_at(along));
                         self.top_unseen = !self.top_bar_shown_at_hand();
-                        if let TopZone::Left { .. } = zone {
-                            self.recognizer.set_top_stages(TopStages::Zoom { whole: self.whole_stage() });
-                            if !self.desk().shell.whole {
-                                self.whole_pan_reset();
-                            }
+                    }
+                    if action == EdgeAction::Zoom {
+                        self.recognizer.set_whole(self.whole_stage());
+                        if !self.desk().shell.whole {
+                            self.whole_pan_reset();
                         }
                     }
                 }
                 Output::EdgeUpdate { progress } => {
-                    if let Some((edge, p)) = &mut self.edge {
-                        *p = progress;
-                        let edge = *edge;
-                        if edge == Edge::Bottom && self.desk().shell.view == subline_ipc::View::Home {
-                            self.empty_edge_drag(progress);
-                        }
-                        if edge == Edge::Bottom && self.desk().shell.view == subline_ipc::View::Cell {
-                            let (zoom, presence) = self.bottom_drag_camera(progress);
-                            self.desk_mut().camera.drag(zoom, presence);
-                        }
-                        if edge == Edge::Top {
-                            self.top_edge_drag(progress);
-                        }
-                        if edge == Edge::Right {
-                            self.osk_edge_drag(progress);
+                    if let Some(pull) = &mut self.edge {
+                        pull.progress = progress;
+                        let action = pull.action;
+                        match action {
+                            EdgeAction::DockHome if self.desk().shell.view == View::Home => self.empty_edge_drag(progress),
+                            EdgeAction::DockHome if self.desk().shell.view == View::Cell => {
+                                let (zoom, presence) = self.bottom_drag_camera(progress);
+                                self.desk_mut().camera.drag(zoom, presence);
+                            }
+                            EdgeAction::DockHome => {}
+                            EdgeAction::Zoom | EdgeAction::Notifications | EdgeAction::ControlCenter => self.top_edge_drag(action, progress),
+                            EdgeAction::Keyboard => self.osk_edge_drag(progress),
                         }
                     }
                 }
                 Output::EdgeChange(_) => self.cue(crate::feedback::Cue::Tick),
                 Output::EdgeEnd { outcome, velocity } => {
-                    let Some((edge, progress)) = self.edge.take() else { continue };
-                    let zoom_velocity = match (edge, self.top_zone) {
-                        (Edge::Bottom, _) if self.desk().shell.view == View::Cell => carried(|p| Some(self.bottom_drag_camera(p).0), progress, velocity),
-                        (Edge::Top, Some(TopZone::Left { .. })) => carried(|p| self.left_pull_zoom(p), progress, velocity),
+                    let Some(EdgePull { zone, action, progress }) = self.edge.take() else { continue };
+                    let zoom_velocity = match action {
+                        EdgeAction::DockHome if self.desk().shell.view == View::Cell => carried(|p| Some(self.bottom_drag_camera(p).0), progress, velocity),
+                        EdgeAction::Zoom => carried(|p| self.left_pull_zoom(p), progress, velocity),
                         _ => 0.0,
                     };
                     self.displays.desk_mut().camera.release(zoom_velocity, Instant::now(), self.recognizer.config.spring_omega);
-                    let followed = if edge == Edge::Right { self.osk_edge_let_go(progress, velocity) } else { None };
+                    let followed = if action == EdgeAction::Keyboard { self.osk_edge_let_go(progress, velocity) } else { None };
                     let view = self.desk().shell.view;
-                    self.edge_outcome(if followed.is_some() { EdgeOutcome::Cancel } else { outcome }, progress, velocity);
+                    self.edge_outcome(Some(action), if followed.is_some() { EdgeOutcome::Cancel } else { outcome }, progress, velocity);
                     // In another view the lifts of fingers resting beside the edge's would go to its
                     // surface, never to the app holding them. The cancel's motion skips the claims.
                     if self.desk().shell.view != view {
@@ -320,15 +324,17 @@ impl Subline {
                         Some(false) => EdgeOutcome::Cancel,
                         None => outcome,
                     };
-                    if edge == Edge::Bottom {
+                    if action == EdgeAction::DockHome {
                         self.dock_release(progress, velocity);
                     }
                     self.emit(subline_ipc::Event::EdgeEnded {
-                        edge: match edge {
+                        edge: match zone.edge {
                             Edge::Top => subline_ipc::EdgeKind::Top,
                             Edge::Bottom => subline_ipc::EdgeKind::Bottom,
+                            Edge::Left => subline_ipc::EdgeKind::Left,
                             Edge::Right => subline_ipc::EdgeKind::Right,
                         },
+                        zone: zone.name().to_owned(),
                         outcome: match outcome {
                             EdgeOutcome::Cancel => subline_ipc::EdgeOutcome::Cancel,
                             EdgeOutcome::Tap => subline_ipc::EdgeOutcome::Tap,

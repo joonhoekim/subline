@@ -566,7 +566,7 @@ fn ticks_to_release(events: &mut Socket) -> (usize, EdgeOutcome) {
     loop {
         match events.read_event().unwrap() {
             Event::Feedback { kind: FeedbackKind::Haptic, name, .. } if name == "tick" => ticks += 1,
-            Event::EdgeEnded { edge: EdgeKind::Top, outcome } => return (ticks, outcome),
+            Event::EdgeEnded { edge: EdgeKind::Top, outcome, .. } => return (ticks, outcome),
             _ => {}
         }
     }

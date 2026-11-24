@@ -179,8 +179,8 @@ impl Subline {
                 if self.top_bar_reserve() == 0 || y > band {
                     return true;
                 }
-                let zone = self.with_display_at(pad, |s| s.top_zone_at(x));
-                matches!(zone, crate::shell::TopZone::Left { .. })
+                let config = &self.recognizer.config;
+                config.action_of(config.zone_at(subline_gesture::Edge::Top, x)) == Some(subline_gesture::EdgeAction::Zoom)
             }
             TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.input_pad.fingers.iter().any(|(s, _)| *s == slot),
             TouchEvent::Frame => !self.input_pad.fingers.is_empty(),

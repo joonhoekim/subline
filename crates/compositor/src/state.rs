@@ -194,7 +194,7 @@ pub struct Subline {
     /// Copies of displays and windows clients asked for, made at a display's frame.
     pub captures: crate::capture::Captures,
     pub shader: crate::shader::ScreenShader,
-    pub edge: Option<(subline_gesture::Edge, f64)>,
+    pub edge: Option<crate::gesture::EdgePull>,
     /// Every animation in a frame is read at this one time.
     pub frame: Instant,
     pub frames: crate::frame::Frames,

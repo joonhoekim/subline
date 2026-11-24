@@ -208,7 +208,7 @@ pub struct DockKit<'a> {
     pub keyboard: f64,
     pub keyboard_up: bool,
     /// A pull from an edge under way.
-    pub edge: Option<(subline_gesture::Edge, f64)>,
+    pub edge: Option<crate::gesture::EdgePull>,
     pub target: &'a mut Option<crate::tiles::Target>,
 }
 
@@ -241,7 +241,7 @@ fn others_pinned(kit: &mut DockKit, item: &Item) -> (Vec<String>, Option<String>
 /// How far a pull from the bottom edge has raised a dock not shown yet, 0..1.
 fn rising(cx: &Cx, scene: &Scene, kit: &DockKit) -> Option<f64> {
     match kit.edge {
-        Some((subline_gesture::Edge::Bottom, progress)) if !scene.dock => Some(raised(cx.config, progress)),
+        Some(crate::gesture::EdgePull { action: subline_gesture::EdgeAction::DockHome, progress, .. }) if !scene.dock => Some(raised(cx.config, progress)),
         _ => None,
     }
 }
@@ -427,10 +427,14 @@ impl Dock {
         if !cx.settings.flag("hints.keyboard") || scene.view != View::Cell || keyboard_up || edge {
             return None;
         }
+        let zone = subline_gesture::EdgeZone::RIGHT_BOTTOM;
+        if cx.config.action_of(zone) != Some(subline_gesture::EdgeAction::Keyboard) {
+            return None;
+        }
         let view = cx.viewport;
-        let from = cx.config.keyboard_edge_from;
+        let (from, to) = cx.config.zones.span(zone);
         let zone_top = view.loc.y + (view.size.h as f64 * from) as i32;
-        let zone_h = view.loc.y + view.size.h - zone_top;
+        let zone_h = (view.size.h as f64 * (to - from)) as i32;
         let loc: Point<i32, Logical> =
             (view.loc.x + view.size.w - HANDLE_GAP - KEYBOARD_HINT.0, zone_top + (zone_h - KEYBOARD_HINT.1) / 2).into();
         let buffer = self.keyboard_hint.get_or_insert_with(|| SolidColorBuffer::new(KEYBOARD_HINT, role_f32(Role::DockHandle)));
@@ -1205,7 +1209,7 @@ impl Subline {
     /// How far the dock at hand is up over the cell view.
     pub fn dock_up(&self, now: Instant) -> f64 {
         match self.edge {
-            Some((subline_gesture::Edge::Bottom, progress)) if !self.desk().shell.dock => raised(&self.recognizer.config, progress),
+            Some(crate::gesture::EdgePull { action: subline_gesture::EdgeAction::DockHome, progress, .. }) if !self.desk().shell.dock => raised(&self.recognizer.config, progress),
             _ => self.desk().dock.shown.value(now).clamp(0.0, 1.0),
         }
     }

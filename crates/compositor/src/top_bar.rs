@@ -649,7 +649,7 @@ impl Subline {
             }
             TopBarClick::Monitor => {
                 self.top_zone = Some(TopZone::Right);
-                self.edge_outcome(subline_gesture::EdgeOutcome::Tap, 0.0, 0.0);
+                self.edge_outcome(None, subline_gesture::EdgeOutcome::Tap, 0.0, 0.0);
             }
             TopBarClick::Clipboard => {
                 self.clipboard_toggle();
@@ -657,7 +657,7 @@ impl Subline {
             }
             TopBarClick::Edge(zone) => {
                 self.top_zone = Some(zone);
-                self.edge_outcome(subline_gesture::EdgeOutcome::Tap, 0.0, 0.0);
+                self.edge_outcome(None, subline_gesture::EdgeOutcome::Tap, 0.0, 0.0);
             }
         }
         true

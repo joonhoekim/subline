@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use subline_gesture::EdgeOutcome;
+use subline_gesture::{EdgeAction, EdgeOutcome};
 use subline_ipc::{Action, View};
 
 use crate::{
@@ -231,18 +231,42 @@ impl Subline {
         self.shell_changed();
     }
 
-    /// `progress` and `velocity` (progress/s): where the finger lifted and how fast it went.
-    pub fn edge_outcome(&mut self, outcome: EdgeOutcome, progress: f64, velocity: f64) {
+    /// `action`: what the zone pulled from does; none for a click on the top bar, which is a tap
+    /// where `top_zone` says. `progress` and `velocity` (progress/s): where the finger lifted and
+    /// how fast it went.
+    pub fn edge_outcome(&mut self, action: Option<EdgeAction>, outcome: EdgeOutcome, progress: f64, velocity: f64) {
         let pulled = self.desk().empty.raise.is_held();
         let raise_velocity = crate::gesture::carried(|p| Some(p.clamp(0.0, 1.0)), progress, velocity);
         if outcome != EdgeOutcome::Home && pulled && self.empty_shown() {
             self.empty_raise(false, raise_velocity);
         }
-        if let Some(zone) = self.top_zone.take() {
-            let outcome = if outcome == EdgeOutcome::Tap && self.top_unseen { EdgeOutcome::Cancel } else { outcome };
-            self.top_edge_outcome(zone, outcome, progress, velocity);
-        } else {
-            match outcome {
+        let zone = self.top_zone.take();
+        let outcome = if outcome == EdgeOutcome::Tap && zone.is_some() && self.top_unseen { EdgeOutcome::Cancel } else { outcome };
+        let action = action.or(zone.map(|zone| match zone {
+            TopZone::Left { .. } => EdgeAction::Zoom,
+            TopZone::Center { .. } => EdgeAction::Notifications,
+            TopZone::Right => EdgeAction::ControlCenter,
+        }));
+        match (outcome, zone, action) {
+            (EdgeOutcome::Tap, Some(zone), _) => self.top_tap(zone, action),
+            (_, _, Some(EdgeAction::Zoom)) => match outcome {
+                EdgeOutcome::Overview => self.set_view(View::Overview),
+                EdgeOutcome::Whole => self.set_whole(),
+                _ => {}
+            },
+            (_, _, Some(EdgeAction::Notifications | EdgeAction::ControlCenter)) => {
+                let Some(kind) = action.and_then(panel_of) else { unreachable!() };
+                let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+                if self.desk().shell.panel.shown(kind) {
+                    let height = self.extent(subline_gesture::Axis::Vertical);
+                    let reveal_velocity = crate::gesture::carried(|p| self.panel_reveal_at(kind, p * height), progress, velocity);
+                    let decel = self.recognizer.config.projection_decel_s;
+                    self.desk_mut().shell.panel.release(kind, reveal_velocity, now, decel, omega);
+                } else {
+                    self.desk_mut().shell.panel.settle(kind, false, now, omega);
+                }
+            }
+            _ => match outcome {
                 EdgeOutcome::Dock => self.desk_mut().shell.dock = true,
                 EdgeOutcome::Home if self.empty_shown() => self.empty_raise(true, raise_velocity),
                 EdgeOutcome::Home => {
@@ -256,23 +280,19 @@ impl Subline {
                 }
                 EdgeOutcome::Keyboard => self.osk_toggle_manual(true),
                 EdgeOutcome::Cancel | EdgeOutcome::Tap | EdgeOutcome::Whole | EdgeOutcome::TopBar | EdgeOutcome::ControlCenter => {}
-            }
+            },
         }
         tracing::debug!(?outcome, shell = ?self.desk().shell, "edge");
         self.shell_changed();
     }
 
-    pub fn top_edge_drag(&mut self, progress: f64) {
-        let kind = match self.top_zone {
-            Some(TopZone::Center { .. }) => PanelKind::Notifications,
-            Some(TopZone::Right) => PanelKind::ControlCenter,
-            Some(TopZone::Left { .. }) => {
-                if let Some(zoom) = self.left_pull_zoom(progress) {
-                    self.desk_mut().camera.drag(zoom, 1.0);
-                }
-                return;
+    /// A zoom or a panel following the finger of the pull that brings it.
+    pub fn top_edge_drag(&mut self, action: EdgeAction, progress: f64) {
+        let Some(kind) = panel_of(action) else {
+            if let Some(zoom) = self.left_pull_zoom(progress).filter(|_| action == EdgeAction::Zoom) {
+                self.desk_mut().camera.drag(zoom, 1.0);
             }
-            _ => return,
+            return;
         };
         let finger = progress * self.extent(subline_gesture::Axis::Vertical);
         if let Some(reveal) = self.panel_reveal_at(kind, finger) {
@@ -301,27 +321,31 @@ impl Subline {
         Some(zoom.min(rest))
     }
 
-    fn top_edge_outcome(&mut self, zone: TopZone, outcome: EdgeOutcome, progress: f64, velocity: f64) {
+    /// A tap on the top edge goes to what the top bar shows there. `pulled`: what the zone it
+    /// landed in does, a panel of which the touch may have drawn out a little.
+    fn top_tap(&mut self, zone: TopZone, pulled: Option<EdgeAction>) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let kind = match zone {
-            TopZone::Center { .. } => PanelKind::Notifications,
-            _ => PanelKind::ControlCenter,
+            TopZone::Left { .. } => None,
+            TopZone::Center { .. } => Some(PanelKind::Notifications),
+            TopZone::Right => Some(PanelKind::ControlCenter),
         };
-        let tapped_open = outcome == EdgeOutcome::Tap && !matches!(zone, TopZone::Center { .. });
-        match (zone, outcome) {
-            (TopZone::Left { x }, EdgeOutcome::Tap) => match self.top_bar_target_at(x) {
+        let panel = &self.desk().shell.panel;
+        if let Some(drawn) = pulled.and_then(panel_of).filter(|&drawn| Some(drawn) != kind && panel.shown(drawn) && !panel.is_open(drawn)) {
+            self.desk_mut().shell.panel.settle(drawn, false, now, omega);
+        }
+        match zone {
+            TopZone::Left { x } => match self.top_bar_target_at(x) {
                 Some(crate::top_bar::TopBarTarget::Home) if self.empty_shown() => self.empty_raise(true, 0.0),
                 Some(crate::top_bar::TopBarTarget::Home) => {
                     self.set_view(View::Home);
                     self.empty_raise_at_once();
                 }
                 Some(target) => self.top_bar_open(target),
-                None => self.shell_changed(),
+                None => {}
             },
-            (TopZone::Left { .. }, EdgeOutcome::Overview) => self.set_view(View::Overview),
-            (TopZone::Left { .. }, EdgeOutcome::Whole) => self.set_whole(),
-            (TopZone::Left { .. }, _) => self.shell_changed(),
-            (TopZone::Center { x }, EdgeOutcome::Tap) => {
+            TopZone::Center { x } => {
+                let kind = PanelKind::Notifications;
                 // The tap itself may have drawn the panel out a little.
                 if !self.desk().shell.panel.is_open(kind) && self.top_bar_count_at(x) {
                     self.panel_open_notifications();
@@ -340,13 +364,16 @@ impl Subline {
                     self.relayout();
                 }
             }
-            _ if !tapped_open && self.desk().shell.panel.shown(kind) => {
-                let height = self.extent(subline_gesture::Axis::Vertical);
-                let reveal_velocity = crate::gesture::carried(|p| self.panel_reveal_at(kind, p * height), progress, velocity);
-                let decel = self.recognizer.config.projection_decel_s;
-                self.desk_mut().shell.panel.release(kind, reveal_velocity, now, decel, omega);
-            }
-            _ => self.desk_mut().shell.panel.settle(kind, tapped_open, now, omega),
+            TopZone::Right => self.desk_mut().shell.panel.settle(PanelKind::ControlCenter, true, now, omega),
         }
+    }
+}
+
+/// The panel a pull brings down.
+fn panel_of(action: EdgeAction) -> Option<PanelKind> {
+    match action {
+        EdgeAction::Notifications => Some(PanelKind::Notifications),
+        EdgeAction::ControlCenter => Some(PanelKind::ControlCenter),
+        EdgeAction::Zoom | EdgeAction::DockHome | EdgeAction::Keyboard => None,
     }
 }

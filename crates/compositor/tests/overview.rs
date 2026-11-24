@@ -504,7 +504,7 @@ fn where_there_is_no_stage_beyond_the_top_bars_left_pull_ends_at_the_overview() 
         let outcome = loop {
             match events.read_event().unwrap() {
                 Event::Feedback { kind: FeedbackKind::Haptic, .. } => ticks += 1,
-                Event::EdgeEnded { edge: EdgeKind::Top, outcome } => break outcome,
+                Event::EdgeEnded { edge: EdgeKind::Top, outcome, .. } => break outcome,
                 _ => {}
             }
         };
