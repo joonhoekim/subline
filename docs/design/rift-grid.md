@@ -22,7 +22,7 @@ rift-grid의 많은 것이 subline에서 왔다. 같은 생각이 두 플랫폼�
 | 직전 창으로 | `focus_recent_window`(Alt+Tab, 줄 없이 곧바로) | `cycle-windows`(Alt+Tab, `switcher.rs`): 누른 채면 창 줄, 바로 떼면 곧바로 직전 창 | 같은 MRU다. subline은 줄로 더 먼 창도 고른다 |
 | 격자 지도 | 메뉴 막대의 3×3 지도(`ui/menu_bar/grid_map.rs`, `grid_maps = "all"`) | 상단 바 왼쪽(`top_bar.rs`, `top_bar.grid_map = "all"`) | 같다. rift-grid는 그 메뉴에 격자마다 창 수와 키를 적는다 |
 | 포커스 선이 미끄러진다 | `ui/borders.rs`(`animation_ms`, 이징) | `focus.rs`의 `Highlight`(스프링, 다른 창 위로 지나간다) | rift-grid는 빛(glow)과 포커스 없는 창의 테두리 색이 있다(아래) |
-| 설정 앱의 격자 페이지 | `ui/settings/grid_pages.rs` | `crates/settings`(워크스페이스·오버뷰·모양 페이지) | |
+| 설정 앱의 격자 페이지 | `ui/settings/grid_pages.rs` | `crates/settings`(격자·칸·오버뷰·포커스 페이지) | |
 | 실기기 검사 | `tools/live-check`(15초, macOS 업데이트 전후 비교) | `tools/device-check.sh`, `tools/drm-check.sh` | subline은 결과를 보고서와 스크린샷으로 남기고 업데이트 전후 비교는 하지 않는다(아래) |
 
 ## rift-grid에 있고 subline에 없던 것

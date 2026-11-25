@@ -285,7 +285,7 @@ fn haptics_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
             rows.push(Row::item(format!("{key}:{value}"), name(), format!("{}%", (value * 100.0).round()), mark, (!on).then_some(Act::Number(key, value)), on));
         }
     }
-    rows.push(Row::more("haptics"));
+    rows.push(Row::more("sound"));
     rows
 }
 

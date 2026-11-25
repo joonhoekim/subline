@@ -50,7 +50,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 
 **샌드박스**: 샌드박스(Flatpak)는 앱마다 제 소켓을 열어 security-context에 맡긴다. 그 소켓으로 들어온 클라이언트는 제한된 클라이언트이고, 특권 전역을 레지스트리에서 보지 못한다: 화면 캡처(wlr-screencopy, ext-image-copy-capture와 두 소스), 감마(wlr-gamma-control), 창 목록과 관리(ext-foreign-toplevel-list, wlr-foreign-toplevel-management), 클립보드 관리(ext·wlr data-control), 디스플레이 설정(wlr-output-management), 입력 넣기(input-method-v2, virtual-keyboard, virtual-pointer), 다른 셸의 표면(layer-shell, session-lock), security-context 자신. 나머지(창, 입력란, 클립보드 붙여넣기, 동영상 쪽 전역)는 보통 앱과 같다. 고른 목록은 niri와 같다 \[잠정\]. 유휴 알림(ext-idle-notify)은 막지 않는다 \[잠정\]: 샌드박스 앱이 사용자가 자리에 있는지 알 수 있지만, 채팅 앱(Flatpak으로 깐 Electron·Chromium 앱)이 "자리 비움" 표시에 쓰고 niri도 막지 않는다. 막으면 그 앱들은 유휴를 모른다. 샌드박스 밖의 클라이언트(포털, 셸)는 그대로 모두 본다.
 
-**셸 구성**: 다른 셸(DankMaterialShell)과 함께 쓸 때 subline의 셸 조각을 따로 끈다. 모두 기본 켜짐이고 설정 앱 화면 페이지의 "셸 구성"에 있다.
+**셸 구성**: 다른 셸(DankMaterialShell)과 함께 쓸 때 subline의 셸 조각을 따로 끈다. 모두 기본 켜짐이고 설정 앱의 "셸 구성" 페이지에 있다.
 
 | 설정 | 끄면 |
 | --- | --- |

@@ -23,7 +23,7 @@
 ## 규칙
 
 - **방향은 보이는 화면 기준이다.** 디스플레이를 돌리면 그때 오른쪽에 있는 변이 우측 엣지이고, 그 아래 구역이 `right.bottom`이다.
-- **경계**: 엣지마다 경계 둘을 엣지 길이에 대한 비율(가로 엣지는 왼쪽에서, 세로 엣지는 위에서 잰다)로 두고 설정으로 바꿀 수 있다: `edges.top.left_end`·`edges.top.right_start`, `edges.bottom.left_end`·`edges.bottom.right_start`, `edges.left.top_end`·`edges.left.bottom_start`, `edges.right.top_end`·`edges.right.bottom_start`(설정 앱 "엣지와 판정" 페이지의 "엣지 구역"). 기본은 3등분(1/3, 2/3)이다 \[잠정\]. 아래 경계를 위 경계보다 앞에 두면 가운데 구역이 없다. 우측 엣지의 아래 경계가 옛 `gesture.keyboard_edge_from`(기본 0.6, 아래 40%)을 대신하므로, 키보드 구역은 기본으로 아래 3분의 1이 된다.
+- **경계**: 엣지마다 경계 둘을 엣지 길이에 대한 비율(가로 엣지는 왼쪽에서, 세로 엣지는 위에서 잰다)로 두고 설정으로 바꿀 수 있다: `edges.top.left_end`·`edges.top.right_start`, `edges.bottom.left_end`·`edges.bottom.right_start`, `edges.left.top_end`·`edges.left.bottom_start`, `edges.right.top_end`·`edges.right.bottom_start`(설정 앱 엣지 페이지의 그림에서 구역 사이의 점을 끌거나 "엣지의 폭과 구역의 경계"의 접힌 줄에 적는다). 기본은 3등분(1/3, 2/3)이다 \[잠정\]. 아래 경계를 위 경계보다 앞에 두면 가운데 구역이 없다. 우측 엣지의 아래 경계가 옛 `gesture.keyboard_edge_from`(기본 0.6, 아래 40%)을 대신하므로, 키보드 구역은 기본으로 아래 3분의 1이 된다.
 - **구역은 손이 닿은 자리로 정하고**, 끄는 동안 바뀌지 않는다.
 - **띠의 폭**은 지금 그대로다: 엣지 띠는 `gesture.edge_mm`, 상단은 `gesture.top_edge_mm`과 그것 중 큰 쪽이다.
 - **모서리**에서 띠가 겹치면 가로 엣지(상단, 하단)가 먼저다. 지금의 판정 순서와 같다.
@@ -79,13 +79,13 @@
 
 ## 구역에 동작 묶기
 
-구역마다 하는 일을 설정으로 고른다 \[잠정\]. 설정 파일의 `[edges]`에 구역의 이름으로 적고(`right.top = "toggle-fullscreen"`), 설정 앱의 엣지 페이지 "엣지 구역의 동작"에서 고른다. 값은 단축키와 같은 말이다: 동작의 이름(`subline_ipc::Action`), `spawn:<명령>`, `cell:<n>`, `grid:<n>`, `send-to-grid:<n>`, `none`.
+구역마다 하는 일을 설정으로 고른다 \[잠정\]. 설정 파일의 `[edges]`에 구역의 이름으로 적고(`right.top = "toggle-fullscreen"`), 설정 앱의 엣지 페이지 "엣지 구역의 동작"의 그림에서 구역을 눌러 고른다. 값은 단축키와 같은 말이다: 동작의 이름(`subline_ipc::Action`), `spawn:<명령>`, `cell:<n>`, `grid:<n>`, `send-to-grid:<n>`, `none`.
 
 - **끌기가 있는 동작은 끌기로 한다**: `overview`는 줌, `notifications`와 `control-center`는 패널, `home`은 독과 홈, `toggle-keyboard`는 키보드의 사다리를 따른다. 세·네 손가락 제스처에서 이어지는 동작이 손가락을 따르는 것과 같은 규칙이다([제스처](gestures.md)).
 - **그 밖의 것은 한 번 한다**(`EdgeAction::Once`): 놓을 때 투영한 자리가 약 15 mm(`action_mm`, 세·네 손가락의 한 번 하는 동작과 같은 값)를 넘으면 한 번 하고, 그 경계를 지날 때 햅틱 틱을 준다. 앱 열기(`spawn:`)도 이것이다. `edge-ended`의 결과는 `action`이다.
 - `none`인 구역의 터치는 앱의 것이다. 없는 이름을 적으면 경고를 남기고 `none`으로 본다.
 - 기본값은 위 표 그대로다: `top.left = "overview"`, `top.center = "notifications"`, `top.right = "control-center"`, `bottom.* = "home"`, `right.bottom = "toggle-keyboard"`, 나머지는 `none`.
-- 설정 앱에서는 구역의 줄을 누르면 고르는 목록이 뜬다: 없음, 열기("앱 열기…"는 다음 단계에서 앱을 고르고 그 앱의 명령으로 `spawn:`을 적는다, "명령 실행…"은 명령을 적는다), 그리고 셸의 동작이 분류(`ActionGroup`: 셸 화면, 이동, 창과 타일, 도구, 시스템)마다 머리글 아래에 온다. 손가락을 따라오는 동작은 그렇게 적혀 있다. 위의 검색은 동작과 설치된 앱을 함께 찾고, 낱말이 통째로 없어도 글자가 차례로 들어 있으면 찾는다.
+- 설정 앱에서는 그림의 구역(또는 그 아래 접힌 목록의 줄)을 누르면 고르는 목록이 뜬다: 없음, 열기("앱 열기…"는 다음 단계에서 앱을 고르고 그 앱의 명령으로 `spawn:`을 적는다, "명령 실행…"은 명령을 적는다), 그리고 셸의 동작이 분류(`ActionGroup`: 셸 화면, 이동, 창과 타일, 도구, 시스템)마다 머리글 아래에 온다. 손가락을 따라오는 동작은 그렇게 적혀 있다. 위의 검색은 동작과 설치된 앱을 함께 찾고, 낱말이 통째로 없어도 글자가 차례로 들어 있으면 찾는다.
 - 잠금 화면에서는 전처럼 하단 엣지만 듣고(풀기), 무엇에 묶였든 상관없다.
 
 ## 남은 것

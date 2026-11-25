@@ -60,6 +60,8 @@ struct Page {
     apply: gtk::Button,
     reset: gtk::Button,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
+    /// The knob groups kept after the displays' own.
+    tail: Vec<adw::PreferencesGroup>,
     /// As the compositor has them.
     current: RefCell<Vec<Display>>,
     /// As they are being edited.
@@ -72,6 +74,21 @@ struct Page {
 pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let ui = ctx.ui;
     let page = adw::PreferencesPage::new();
+    let mut tail = Vec::new();
+    for group in ctx.page.groups {
+        if group.keys.contains(&"display.scale") {
+            continue;
+        }
+        let g = ctx.group(group);
+        if group.keys.contains(&"display.auto_brightness") {
+            g.add(&crate::display_page::very_dim_row(ui, ctx.file));
+        }
+        if group.keys.contains(&"display.auto_brightness") || group.keys.contains(&"night.enabled") {
+            page.add(&g);
+        } else {
+            tail.push(g);
+        }
+    }
     let arrangement = adw::PreferencesGroup::new();
     arrangement.set_title(&tr!("displays-arrangement"));
     arrangement.set_description(Some(&tr!("displays-arrangement-about")));
@@ -96,6 +113,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     status.set_visible(false);
     arrangement.add(&status);
     page.add(&arrangement);
+    for g in &tail {
+        page.add(g);
+    }
 
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     bar.set_valign(gtk::Align::End);
@@ -121,6 +141,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         apply: apply.clone(),
         reset: reset.clone(),
         groups: RefCell::default(),
+        tail,
         current: RefCell::default(),
         pending: RefCell::default(),
         drag: RefCell::default(),
@@ -279,6 +300,10 @@ impl Page {
             groups.push(g);
         }
         for g in &groups {
+            self.page.add(g);
+        }
+        for g in &self.tail {
+            self.page.remove(g);
             self.page.add(g);
         }
         self.groups.replace(groups);
@@ -604,7 +629,7 @@ impl Page {
     }
 }
 
-fn rounded(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+pub(crate) fn rounded(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
     let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
     let pi = std::f64::consts::PI;
     cr.new_sub_path();
@@ -615,7 +640,7 @@ fn rounded(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
     cr.close_path();
 }
 
-fn centred(cr: &gtk::cairo::Context, text: &str, x: f64, y: f64) {
+pub(crate) fn centred(cr: &gtk::cairo::Context, text: &str, x: f64, y: f64) {
     if let Ok(e) = cr.text_extents(text) {
         cr.move_to(x - e.width() / 2.0 - e.x_bearing(), y);
         let _ = cr.show_text(text);
