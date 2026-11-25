@@ -1,6 +1,7 @@
-//! A tile's detail, opened by its long press inside the panel: the Wi-Fi networks, the Bluetooth
-//! devices, the sound devices, the screen shader's presets, when the keyboard comes up. Each is a table row: its title, its switch, and the rows made
-//! from the providers' snapshot.
+//! A detail inside the panel, opened by a tile's long press or a slider's ›: the Wi-Fi networks,
+//! the Bluetooth devices, the sound devices, the screen shader's presets, when the keyboard
+//! comes up, what else makes the screen brighter or dimmer. Each is a table row: its title, its
+//! switch, and the rows made from the providers' snapshot.
 
 use smithay::utils::{Logical, Point, Rectangle};
 use subline_config::Settings;
@@ -28,6 +29,7 @@ pub enum Detail {
     Keyboard,
     Haptics,
     WhitePoint,
+    Brightness,
 }
 
 pub(super) struct DetailRow {
@@ -39,7 +41,7 @@ pub(super) struct DetailRow {
     pub rows: fn(&Providers, &Settings) -> Vec<Row>,
 }
 
-pub(super) static DETAILS: [DetailRow; 7] = [
+pub(super) static DETAILS: [DetailRow; 8] = [
     DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), rows: wifi_rows },
     DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), rows: bluetooth_rows },
     DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, rows: sound_rows },
@@ -47,6 +49,7 @@ pub(super) static DETAILS: [DetailRow; 7] = [
     DetailRow { detail: Detail::Keyboard, id: "keyboard", title: || tr!("control-keyboard"), switch: Some(Tile::Keyboard), rows: keyboard_rows },
     DetailRow { detail: Detail::Haptics, id: "haptics", title: || tr!("control-haptics"), switch: Some(Tile::Haptics), rows: haptics_rows },
     DetailRow { detail: Detail::WhitePoint, id: "white_point", title: || tr!("control-white-point"), switch: Some(Tile::WhitePoint), rows: white_rows },
+    DetailRow { detail: Detail::Brightness, id: "brightness", title: || tr!("control-brightness"), switch: None, rows: brightness_rows },
 ];
 
 impl Detail {
@@ -95,6 +98,8 @@ pub(super) enum Act {
     Choice(&'static str, &'static str),
     /// A number of the settings: its knob and value.
     Number(&'static str, f64),
+    /// A switch of the settings: its knob and what it is turned to.
+    Flag(&'static str, bool),
     /// The white point reduced to this level, turned on if it was off.
     White(f64),
     Settings(&'static str),
@@ -315,6 +320,25 @@ fn white_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
     rows
 }
 
+/// What changes how bright the screen looks besides the slider: each a switch of the settings,
+/// tapped on and off.
+fn brightness_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
+    let switches: [(&'static str, fn() -> String, fn(&Settings) -> String); 3] = [
+        ("display.auto_brightness", || tr!("control-auto-brightness"), |_| tr!("control-auto-brightness-about")),
+        ("night.enabled", || tr!("control-night-light"), |s| format!("{} K", s.number("night.temperature").round())),
+        ("white_point.enabled", || tr!("control-white-point"), |s| percent(s.number("white_point.level"))),
+    ];
+    let mut rows: Vec<Row> = switches
+        .into_iter()
+        .map(|(key, name, sub)| {
+            let on = settings.flag(key);
+            Row::item(key.to_owned(), name(), sub(settings), if on { Mark::Check } else { Mark::None }, Some(Act::Flag(key, !on)), on)
+        })
+        .collect();
+    rows.push(Row::more("displays"));
+    rows
+}
+
 const HEAD_H: i32 = 44;
 const BACK_W: i32 = 44;
 const ROW_H: i32 = 52;
@@ -459,6 +483,7 @@ impl crate::panel::Panel {
                     Act::Preset(name) => cx.fx.push(Fx::ShaderPreset(name)),
                     Act::Choice(key, value) => cx.fx.push(Fx::Settings(vec![(key, subline_config::Value::Choice(value))])),
                     Act::Number(key, value) => cx.fx.push(Fx::Settings(vec![(key, subline_config::Value::Number(value))])),
+                    Act::Flag(key, on) => cx.fx.push(Fx::Settings(vec![(key, subline_config::Value::Bool(on))])),
                     Act::White(level) => cx.fx.push(Fx::Settings(vec![("white_point.level", subline_config::Value::Number(level)), ("white_point.enabled", subline_config::Value::Bool(true))])),
                     Act::Settings(page) => {
                         self.cc_close(cx);

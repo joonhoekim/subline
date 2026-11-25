@@ -376,15 +376,6 @@ impl crate::panel::Panel {
         let icons = icons_layout(cx.settings);
         let per_row = if icons { ICONS_PER_ROW } else { 2 };
         let (pill_w, pill_h) = if icons { ((inner - (per_row as i32 - 1) * GAP) / per_row as i32, ICON_D + 6 + line_h(FONT_SMALL, ts)) } else { ((inner - GAP) / 2, two_lines_h(ts, PILL_H)) };
-        let tiles = &self.cc.tiles;
-        for (i, tile) in tiles.iter().enumerate() {
-            let rect = Rectangle::new((x + (i % per_row) as i32 * (pill_w + GAP), y).into(), (pill_w, pill_h).into());
-            body.hits.push((rect, Hit::Tile(*tile)));
-            if i % per_row != per_row - 1 && i != tiles.len() - 1 {
-                continue;
-            }
-            y += pill_h + GAP;
-        }
         let slider_h = SLIDER_H.max(line_h(FONT, ts) + 18);
         for row in &SLIDERS {
             let full = Rectangle::new((x, y).into(), (inner, slider_h).into());
@@ -403,8 +394,17 @@ impl crate::panel::Panel {
             body.hits.push((reach, Hit::Slider(row.slider)));
             y += slider_h;
         }
+        y += GAP;
+        let tiles = &self.cc.tiles;
+        for (i, tile) in tiles.iter().enumerate() {
+            let rect = Rectangle::new((x + (i % per_row) as i32 * (pill_w + GAP), y).into(), (pill_w, pill_h).into());
+            body.hits.push((rect, Hit::Tile(*tile)));
+            if i % per_row != per_row - 1 && i != tiles.len() - 1 {
+                continue;
+            }
+            y += pill_h + GAP;
+        }
         if providers.active_player().is_some() {
-            y += GAP;
             let card = Rectangle::new((x, y).into(), (inner, MEDIA_H).into());
             let mut bx = x + inner - GAP - MEDIA_BUTTON;
             for method in ["Next", "PlayPause", "Previous"] {

@@ -77,6 +77,9 @@ fn a_body_too_tall_scrolls_inside_the_panel() {
     let [max, at] = state.scroll;
     assert!(max > 0 && at == 0, "{:?}", state.scroll);
     assert!(state.rect[1] + state.rect[3] <= 480, "the panel stays on the screen: {:?}", state.rect);
+    let last = format!("tile:{}", state.tiles.last().unwrap().name);
+    let in_sight = |s: &ControlState| s.hits.iter().find(|h| h.name == last).is_some_and(|h| h.rect[1] + h.rect[3] <= s.rect[1] + s.rect[3] - 12);
+    assert!(!in_sight(&state), "the last tile is below the panel's end");
     let from = c.cc_at("tile:keyboard");
     let to = (from.0, from.1 - 150.0 / 480.0);
     c.replay_finger(&common::drag(from, to, 300));
@@ -84,7 +87,7 @@ fn a_body_too_tall_scrolls_inside_the_panel() {
     let state = c.cc();
     assert!(state.scroll[1] > 0 && state.scroll[1] <= state.scroll[0], "scrolled within its ends: {:?}", state.scroll);
     assert!(c.state().control_center, "the panel stays");
-    assert!(state.hits.iter().any(|h| h.name == "slider:volume"), "the sliders come into sight");
+    assert!(in_sight(&state), "the last tile comes into sight: {:?}", state.hits.iter().find(|h| h.name == last));
     c.keep_still("tiles-scrolled");
 }
 
@@ -304,6 +307,34 @@ fn a_radio_shows_its_way_and_takes_no_second_switch_meanwhile() {
 }
 
 #[test]
+fn the_sliders_are_over_the_tiles_and_brightness_has_its_switches() {
+    let c = Compositor::new("952x1520").config("version = 1\n[color]\nfade = 0\n").start();
+    let state = open(&c);
+    let rect = |name: &str| state.hits.iter().find(|h| h.name == name).unwrap().rect;
+    let (brightness, volume) = (rect("slider:brightness"), rect("slider:volume"));
+    let first = state.hits.iter().find(|h| h.name.starts_with("tile:")).unwrap().rect;
+    assert!(brightness[1] < volume[1] && volume[1] + volume[3] <= first[1], "{brightness:?} {volume:?} {first:?}");
+    c.keep_still("sliders-first");
+
+    c.cc_tap("more:brightness");
+    wait_for("the detail", || (detail(&c)? == "brightness").then_some(()));
+    c.wait_still();
+    let names: Vec<String> = c.cc().rows.into_iter().map(|r| r.name).collect();
+    assert_eq!(names, ["자동 밝기", "야간 조명", "화이트 포인트", "설정 앱에서 더 보기"]);
+    c.cc_tap("row:야간 조명");
+    wait_for("night light on", || c.state().color.night.then_some(()));
+    wait_for("its row lit", || row(&c, "야간 조명").filter(|r| r.on).map(|_| ()));
+    c.cc_tap("row:화이트 포인트");
+    wait_for("the white point reduced", || (c.state().color.white == 800).then_some(()));
+    c.cc_tap("row:야간 조명");
+    wait_for("night light off again", || (!c.state().color.night).then_some(()));
+    c.cc_tap("row:자동 밝기");
+    wait_for("automatic brightness written", || c.config_text().contains("auto_brightness = true").then_some(()));
+    assert!(row(&c, "화이트 포인트").is_some_and(|r| r.on && r.text == "80%"));
+    c.keep_still("brightness-detail");
+}
+
+#[test]
 fn sound_details_set_the_default_device() {
     let (c, system) = with_system("sound", "952x1520", &[]);
     open(&c);
@@ -342,10 +373,9 @@ fn a_tile_that_came_stays_when_it_cannot_be_used_any_more() {
     wait_for("the radio read: its tile comes", || (tile(&c, "airplane")?.0 == Some(false)).then_some(()));
     fs::remove_dir_all(&rfkill).unwrap();
     wait_for("dim, in its place", || (tile(&c, "airplane")?.0 == None).then_some(()));
-    let names: Vec<String> = c.cc().tiles.into_iter().map(|t| t.name).collect();
     c.action(Action::ControlCenter);
     c.wait_still();
-    assert_eq!(open(&c).tiles.into_iter().map(|t| t.name).collect::<Vec<_>>(), names, "still there when opened again");
+    assert_eq!(open(&c).tiles.into_iter().find(|t| t.name == "airplane").map(|t| t.on), Some(None), "still there when opened again");
 }
 
 #[test]
@@ -487,6 +517,7 @@ fn the_hotspot_is_made_once_then_started_and_stopped() {
     let c = Compositor::new("952x1520").args(&["--system-services"]).envs(&envs).start();
     open(&c);
     wait_for("NetworkManager read", || (tile(&c, "hotspot")? == (Some(false), "켜면 Wi-Fi 연결이 끊겨요".into())).then_some(()));
+    wait_for("the microphone's tile, which comes before it", || tile(&c, "microphone").map(|_| ()));
 
     c.cc_tap("tile:hotspot");
     wait_for("made", || system.called("AddAndActivateConnection ap subline-hotspot wpa-psk shared").then_some(()));

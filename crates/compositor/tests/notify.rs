@@ -101,6 +101,33 @@ fn replaced_closed_and_swiped_away() {
 }
 
 #[test]
+fn a_tap_on_the_panel_over_the_banner_is_the_panels() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    // Critical: it stays until tapped, however long the test takes.
+    let out = bus.gdbus("Notify", &["Files", "0", "''", "Download finished", "report.pdf", "['default', 'Open']", "{'urgency': <byte 2>}", "--", "-1"]).expect("Notify");
+    let id: u32 = out.trim_start_matches("(uint32 ").trim_end_matches(",)").parse().unwrap();
+    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    compositor.action(Action::ControlCenter);
+    compositor.wait_still();
+    let slider = compositor.cc().hits.into_iter().find(|h| h.name == "slider:brightness").unwrap().rect;
+    let at = (slider[0] as f64 + 30.0, slider[1] as f64 + 12.0);
+    compositor.action(Action::ControlCenter);
+    compositor.wait_still();
+    let bare = compositor.screenshot();
+    assert_ne!(bare.pixel((at.0 as usize, at.1 as usize)), bare.pixel((100, at.1 as usize)), "the banner lies where the slider's end will be");
+
+    compositor.action(Action::ControlCenter);
+    compositor.wait_still();
+    assert_eq!(compositor.state().banner, Some(id), "the banner stays under control center");
+    let before = compositor.screenshot();
+    compositor.tap(compositor.at_px(at));
+    wait_for("the slider took it", || (!compositor.screenshot().same(&before)).then_some(()));
+    assert_eq!(compositor.state().banner, Some(id), "the banner under the panel was not tapped");
+    assert!(compositor.state().control_center);
+}
+
+#[test]
 fn banner_pushed_up_stays_in_the_list() {
     let bus = Bus::start();
     let compositor = start(&bus);

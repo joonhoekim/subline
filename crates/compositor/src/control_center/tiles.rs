@@ -474,14 +474,13 @@ impl Subline {
         let list = self.settings.control_center_tiles.clone();
         let there: Vec<bool> = TILES.iter().map(|r| (r.there)(self)).collect();
         let mut tiles = shown(list.as_deref(), |t| there[t as usize]);
-        if !self.settings.flag("control_center.show_unavailable") {
-            // The screen shader's tile is the way to its presets while no shader is on.
-            tiles.retain(|&tile| {
-                let seen = self.cc_seen.0[tile as usize] || tile == Tile::ScreenShader || (tile.row().state)(self).0.is_some();
-                self.cc_seen.0[tile as usize] = seen;
-                seen
-            });
-        }
+        let all = self.settings.flag("control_center.show_unavailable");
+        // The screen shader's tile is the way to its presets while no shader is on.
+        tiles.retain(|&tile| {
+            let seen = self.cc_seen.0[tile as usize] || tile == Tile::ScreenShader || (tile.row().state)(self).0.is_some();
+            self.cc_seen.0[tile as usize] = seen;
+            all || seen
+        });
         if self.input_pad.on && !tiles.contains(&Tile::InputPad) {
             tiles.push(Tile::InputPad);
         }
