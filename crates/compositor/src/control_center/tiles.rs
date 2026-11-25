@@ -10,6 +10,7 @@ pub enum Tile {
     PowerSaver,
     DarkStyle,
     NightLight,
+    WhitePoint,
     ScreenShader,
     Microphone,
     Recording,
@@ -59,7 +60,7 @@ pub(super) struct TileRow {
     pub there: fn(&mut Subline) -> bool,
 }
 
-pub(super) const COUNT: usize = 20;
+pub(super) const COUNT: usize = 21;
 
 /// The tiles, two to a row in this order unless `control_center.tiles` says otherwise.
 pub(super) static TILES: [TileRow; COUNT] = [
@@ -208,6 +209,23 @@ pub(super) static TILES: [TileRow; COUNT] = [
         closes: false,
         radio: None,
         detail: None,
+        there: |_| true,
+    },
+    TileRow {
+        tile: Tile::WhitePoint,
+        id: "white_point",
+        name: || tr!("control-white-point"),
+        state: |s| {
+            let on = s.settings.flag("white_point.enabled");
+            (Some(on), if on { super::detail::percent(s.settings.number("white_point.level")) } else { word(Some(false)) })
+        },
+        tap: Tap::Shell(|s| {
+            let on = !s.settings.flag("white_point.enabled");
+            s.settings_set(&[("white_point.enabled", Value::Bool(on))]);
+        }),
+        closes: false,
+        radio: None,
+        detail: Some(Detail::WhitePoint),
         there: |_| true,
     },
     TileRow {

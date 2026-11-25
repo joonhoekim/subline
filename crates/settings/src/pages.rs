@@ -124,7 +124,7 @@ pub static PAGES: &[Page] = &[
         icon: "video-joined-displays-symbolic",
         words: || tr!("page-displays-words"),
         groups: &[
-            Group { title: || tr!("display-brightness"), keys: &["display.auto_brightness"] },
+            Group { title: || tr!("display-brightness"), keys: &["display.auto_brightness", "white_point.enabled", "white_point.level"] },
             Group { title: || tr!("display-night"), keys: &["night.enabled", "night.schedule", "night.from", "night.to", "night.temperature", "color.fade"] },
             Group { title: || tr!("displays-builtin"), keys: &["display.scale", "display.vrr"] },
             Group { title: || tr!("display-rotation"), keys: &["display.auto_rotate", "display.rotation_animation"] },

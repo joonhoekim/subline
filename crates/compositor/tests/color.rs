@@ -94,6 +94,46 @@ fn the_night_light_tile_turns_it_on_and_off() {
     assert!(!c.screenshot().same(&shot), "the tile shows it");
 }
 
+#[test]
+fn the_white_point_tile_turns_it_on_and_its_detail_sets_the_level() {
+    let c = Compositor::new("952x1520").config("version = 1\n[color]\nfade = 0\n").start();
+    assert_eq!((color(&c).white, color(&c).white_target), (1000, 1000));
+    c.action(subline_ipc::Action::ControlCenter);
+    c.wait_still();
+    let tile = |c: &Compositor| c.state().control.and_then(|s| s.tiles.into_iter().find(|t| t.name == "white_point")).map(|t| (t.on, t.text));
+    assert_eq!(tile(&c), Some((Some(false), "꺼짐".to_owned())));
+    c.cc_tap("tile:white_point");
+    wait_for("the white point reduced", || (color(&c).white == 800).then_some(()));
+    assert_eq!(tile(&c), Some((Some(true), "80%".to_owned())), "the level under the name");
+    assert_eq!(color(&c).displays[0].curve, "none", "nothing draws it here");
+    assert!(diagonal(color(&c).matrix) == [1000; 3], "the matrix is not its");
+    c.cc_tap("tile:white_point");
+    wait_for("off", || (color(&c).white == 1000).then_some(()));
+
+    c.cc_hold("tile:white_point");
+    wait_for("the detail", || (c.state().control?.detail? == "white_point").then_some(()));
+    c.wait_still();
+    let rows = || c.cc().rows;
+    assert_eq!(rows().iter().map(|r| r.name.clone()).collect::<Vec<_>>(), ["흰색의 밝기", "90%", "80%", "70%", "60%", "50%", "설정 앱에서 더 보기"]);
+    assert!(rows().iter().all(|r| !r.on), "off: no row is lit");
+    c.cc_tap("row:80%");
+    wait_for("on at the level it had", || (color(&c).white == 800).then_some(()));
+    assert!(!c.config_text().contains("level"), "the default level is not written: {}", c.config_text());
+    wait_for("its row lit", || rows().iter().any(|r| r.on && r.name == "80%").then_some(()));
+    c.cc_tap("row:60%");
+    wait_for("lower", || (color(&c).white == 600).then_some(()));
+    assert!(c.config_text().contains("level = 0.6") && c.config_text().contains("enabled = true"), "{}", c.config_text());
+    assert_eq!(rows().iter().filter(|r| r.on).map(|r| r.name.clone()).collect::<Vec<_>>(), ["60%"]);
+}
+
+#[test]
+fn the_white_point_comes_to_a_level_below_two_thirds() {
+    let c = Compositor::new("952x1520").config("version = 1\n[color]\nfade = 0.3\n").start();
+    c.configure("version = 1\n[color]\nfade = 0.3\n[white_point]\nenabled = true\nlevel = 0.3\n");
+    assert_eq!(color(&c).white_target, 300, "below two thirds too");
+    wait_for("there", || Some(color(&c)).filter(|s| !s.fading && s.white == 300));
+}
+
 /// A machine with a backlight, as the tests' own but for it.
 fn with_backlight(dir: &Path) -> std::path::PathBuf {
     let machine = dir.join("machine");

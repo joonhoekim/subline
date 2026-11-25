@@ -414,6 +414,41 @@ fn night_light_and_the_filters_go_through_the_shader_on_the_gpu() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn the_white_point_goes_through_the_shader_before_night_light() {
+    let Some(compositor) = Compositor::new("1280x800").config("version = 1\n[color]\nfade = 0\n").gpu() else { return };
+    let bright = [0xf0, 0xd0, 0x40];
+    let _window = TestWindow::open(&compositor.wayland, "test.a", 0xfff0d040);
+    wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    compositor.wait_still();
+    let at = (640, 400);
+    wait_for("the window", || (compositor.screenshot().pixel(at) == bright).then_some(()));
+
+    compositor.configure("version = 1\n[color]\nfade = 0\n[white_point]\nenabled = true\nlevel = 0.8\n");
+    let knobs = subline_color::Knobs { white: 0.8, ..Default::default() };
+    let grade = knobs.target(subline_color::Clock(0));
+    wait_for("bright channels bent down, the dark one kept", || common::near(compositor.shown().pixel(at), through(&grade, bright), 2).then_some(()));
+    assert_eq!(compositor.state().color.displays[0].curve, "shader");
+    assert_eq!(compositor.shown().pixel(at)[2], 0x40, "below the knee");
+    assert_eq!(compositor.screenshot().pixel(at), bright, "a screenshot is the frame before the colour");
+
+    compositor.configure("version = 1\n[color]\nfade = 0\n[night]\nenabled = true\ntemperature = 3000\n[white_point]\nenabled = true\nlevel = 0.8\n");
+    let grade = subline_color::Knobs { night: true, kelvin: 3000.0, ..knobs }.target(subline_color::Clock(0));
+    wait_for("then warmed", || common::near(compositor.shown().pixel(at), through(&grade, bright), 2).then_some(()));
+
+    compositor.configure("version = 1\n[color]\nfade = 0\ninvert = true\n[white_point]\nenabled = true\nlevel = 0.8\n");
+    let grade = subline_color::Knobs { invert: true, ..knobs }.target(subline_color::Clock(0));
+    wait_for("the inverse bent", || common::near(compositor.shown().pixel(at), through(&grade, bright), 2).then_some(()));
+
+    compositor.configure("version = 1\n[color]\nfade = 0\n[white_point]\nenabled = true\nlevel = 0.4\n");
+    let grade = subline_color::Knobs { white: 0.4, ..knobs }.target(subline_color::Clock(0));
+    wait_for("below two thirds, the dark channel with the rest", || common::near(compositor.shown().pixel(at), through(&grade, bright), 2).then_some(()));
+    assert!(compositor.shown().pixel(at)[2] < 0x40);
+
+    compositor.configure("version = 1\n");
+    wait_for("plain again", || common::near(compositor.shown().pixel(at), bright, 1).then_some(()));
+}
+
 /// The buffer, drawn damage by damage over many frames, ends up as a frame drawn whole would.
 fn the_buffer_holds_a_whole_frame(compositor: &Compositor) {
     let _windows: Vec<TestWindow> = ["test.a", "test.b", "test.c"]

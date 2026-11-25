@@ -285,6 +285,8 @@ pub static KNOBS: &[Knob] = &[
     text("night.to", || tr!("setting-night-to"), "07:00", || tr!("setting-night-to-about")),
     number("night.temperature", || tr!("setting-night-temperature"), 3500.0, 1500.0, 6500.0, Unit::Kelvin, || tr!("setting-night-temperature-about")),
     number("color.fade", || tr!("setting-color-fade"), 3.0, 0.0, 60.0, Unit::Seconds, || tr!("setting-color-fade-about")),
+    flag("white_point.enabled", || tr!("setting-white-point-enabled"), false, || tr!("setting-white-point-enabled-about")),
+    number("white_point.level", || tr!("setting-white-point-level"), 0.8, 0.1, 1.0, Unit::Fraction, || tr!("setting-white-point-level-about")),
     flag("color.grayscale", || tr!("setting-color-grayscale"), false, || tr!("setting-color-grayscale-about")),
     flag("color.invert", || tr!("setting-color-invert"), false, || tr!("setting-color-invert-about")),
     flag("lock.enabled", || tr!("setting-lock-enabled"), true, || tr!("setting-lock-enabled-about")),

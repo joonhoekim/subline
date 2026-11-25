@@ -81,7 +81,15 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         }
         let g = ctx.group(group);
         if group.keys.contains(&"display.auto_brightness") {
+            // The backlight's rows first, the white point's after them.
+            let after: Vec<adw::ActionRow> = group.keys.iter().filter(|key| **key != "display.auto_brightness").filter_map(|key| ctx.rows.get(key).cloned()).collect();
+            for row in &after {
+                g.remove(row);
+            }
             g.add(&crate::display_page::very_dim_row(ui, ctx.file));
+            for row in &after {
+                g.add(row);
+            }
         }
         if group.keys.contains(&"display.auto_brightness") || group.keys.contains(&"night.enabled") {
             page.add(&g);

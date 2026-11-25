@@ -3,7 +3,7 @@
 page-gesture = 제스처
 page-gesture-words = 터치 손가락 쓸기 스와이프 핀치 모으기 벌리기 세 네 터치패드 판정 임계 스프링 감쇠 쫀득 넘김 움직임 끌어 놓기 머물기 메뉴 창 바꾸기 열기 닫기
 page-displays = 디스플레이
-page-displays-words = 모니터 외부 화면 해상도 주사율 배율 회전 배치 켜기 끄기 HDMI DP USB-C 확장 야간 조명 블루라이트 색온도 따뜻하게 자동 밝기 아주 어둡게 최소 조도 센서 크기
+page-displays-words = 모니터 외부 화면 해상도 주사율 배율 회전 배치 켜기 끄기 HDMI DP USB-C 확장 야간 조명 블루라이트 색온도 따뜻하게 자동 밝기 아주 어둡게 최소 조도 센서 크기 화이트 포인트 줄이기 흰색 밝은 부분 눈
 page-shaders = 화면 셰이더
 page-shaders-words = 셰이더 효과 필터 CRT 브라운관 주사선 프리셋 GLSL frag 비상 키
 section-connect = 연결
@@ -605,6 +605,7 @@ tile-do-not-disturb = 방해 금지
 tile-power-saver = 절전
 tile-dark-style = 다크 모드
 tile-night-light = 야간 조명
+tile-white-point = 화이트 포인트
 tile-screen-shader = 화면 셰이더
 tile-microphone = 마이크
 tile-recording = 화면 녹화

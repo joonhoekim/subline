@@ -1464,6 +1464,10 @@ pub struct ColorState {
     pub target: [i32; 9],
     /// How inverted the colours are, in thousandths.
     pub invert: u32,
+    /// How bright white is shown now, in thousandths: 1000 with the white point not reduced.
+    pub white: u32,
+    /// The white level it is fading to.
+    pub white_target: u32,
     /// On its way from one look to another.
     pub fading: bool,
     pub displays: Vec<ColorDisplay>,
@@ -1474,8 +1478,12 @@ pub struct ColorDisplay {
     pub name: String,
     /// Where it shows the matrix: `ctm`, `lut`, `shader` or `none` (headless, which only says).
     pub path: String,
+    /// Where it shows the white point's curve: `degamma`, `lut`, `shader` or `none`.
+    pub curve: String,
     /// Its CRTC has a colour matrix.
     pub ctm: bool,
+    /// Entries of its degamma LUT; 0 without one.
+    pub degamma: u32,
     /// Entries per channel of its gamma LUT; 0 without one.
     pub lut: u32,
     /// A client (wlr-gamma-control) holds its ramp.
