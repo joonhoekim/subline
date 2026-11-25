@@ -63,6 +63,7 @@ fn name(tile: &str) -> String {
         "power_saver" => tr!("tile-power-saver"),
         "dark_style" => tr!("tile-dark-style"),
         "night_light" => tr!("tile-night-light"),
+        "white_point" => tr!("tile-white-point"),
         "screen_shader" => tr!("tile-screen-shader"),
         "microphone" => tr!("tile-microphone"),
         "recording" => tr!("tile-recording"),

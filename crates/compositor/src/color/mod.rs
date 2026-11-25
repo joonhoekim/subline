@@ -1,7 +1,7 @@
-//! The screen's colour: night light, grayscale and invert as one grade that fades from one to the
-//! next, and where each display shows it: its CRTC's CTM or gamma LUT on the device, else the
-//! screen shader. Clients' gamma ramps (wlr-gamma-control) go to the LUTs of displays that have
-//! one.
+//! The screen's colour: night light, grayscale, invert and the white point as one grade that
+//! fades from one to the next, and where each display shows it: its CRTC's CTM and LUTs on the
+//! device, else the screen shader. Clients' gamma ramps (wlr-gamma-control) go to the LUTs of
+//! displays that have one.
 
 pub mod drm;
 
@@ -40,12 +40,38 @@ impl Path {
     }
 }
 
+/// Where a display shows the white point's curve: always before the matrix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Curve {
+    /// No curve to show.
+    #[default]
+    None,
+    /// The degamma LUT, which the kernel applies before the CTM.
+    Degamma,
+    /// The gamma LUT, before the gains baked into it.
+    Lut,
+    Shader,
+}
+
+impl Curve {
+    pub fn name(self) -> &'static str {
+        match self {
+            Curve::None => "none",
+            Curve::Degamma => "degamma",
+            Curve::Lut => "lut",
+            Curve::Shader => "shader",
+        }
+    }
+}
+
 /// What a display can do with colour, as its backend found it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Hardware {
     pub ctm: bool,
     /// Entries per channel of its gamma LUT.
     pub lut: Option<u32>,
+    /// Entries of its degamma LUT.
+    pub degamma: Option<u32>,
 }
 
 impl Hardware {
@@ -58,6 +84,23 @@ impl Hardware {
             Path::Lut
         } else {
             Path::Shader
+        }
+    }
+
+    /// Where the curve goes so that it comes before the matrix on its `path`. The place follows
+    /// what the display has and whether the matrix is the shader's, not whether there is a
+    /// matrix now: night light coming on does not move the curve.
+    pub fn curve(&self, grade: &Grade) -> Curve {
+        if !grade.has_curve() {
+            Curve::None
+        } else if self.path(grade) == Path::Shader {
+            Curve::Shader
+        } else if self.degamma.is_some() && (self.ctm || self.lut.is_some()) {
+            Curve::Degamma
+        } else if !self.ctm && self.lut.is_some() {
+            Curve::Lut
+        } else {
+            Curve::Shader
         }
     }
 }
@@ -147,6 +190,14 @@ impl Color {
             path => path,
         }
     }
+
+    /// Where `output` shows the white point's curve, as `path` for the matrix.
+    pub fn curve(&self, output: &Output, grade: &Grade, shader: bool) -> Curve {
+        match self.hardware(output).curve(grade) {
+            Curve::Shader if !shader => Curve::None,
+            curve => curve,
+        }
+    }
 }
 
 impl Subline {
@@ -163,6 +214,7 @@ impl Subline {
             kelvin: s.number("night.temperature"),
             grayscale: s.flag("color.grayscale"),
             invert: s.flag("color.invert"),
+            white: if s.flag("white_point.enabled") { s.number("white_point.level") } else { 1.0 },
         };
         self.color.fade_length = Duration::from_secs_f64(s.number("color.fade").max(0.0));
         self.color_aim();
@@ -182,7 +234,7 @@ impl Subline {
         let length = self.color.fade_length;
         let fade = self.color.fade.get_or_insert_with(|| Fade::still(target, now));
         if fade.target() != target {
-            tracing::info!(night = self.color.knobs.night_on(clock_now()), grayscale = self.color.knobs.grayscale, invert = self.color.knobs.invert, "colour");
+            tracing::info!(night = self.color.knobs.night_on(clock_now()), grayscale = self.color.knobs.grayscale, invert = self.color.knobs.invert, white = self.color.knobs.white, "colour");
             fade.aim(target, length, now);
             self.request_redraw();
         }
@@ -215,6 +267,8 @@ impl Subline {
             matrix: grade.matrix.thousandths(),
             target: self.color.target().matrix.thousandths(),
             invert: (grade.invert * 1000.0).round() as u32,
+            white: (grade.white * 1000.0).round() as u32,
+            white_target: (self.color.target().white * 1000.0).round() as u32,
             fading: self.color.is_fading(now),
             displays: outputs
                 .map(|o| {
@@ -222,12 +276,39 @@ impl Subline {
                     subline_ipc::ColorDisplay {
                         name: o.name(),
                         path: self.color.path(o, &grade, self.caps.shader).name().to_owned(),
+                        curve: self.color.curve(o, &grade, self.caps.shader).name().to_owned(),
                         ctm: hardware.ctm,
+                        degamma: hardware.degamma.unwrap_or(0),
                         lut: hardware.lut.unwrap_or(0),
                         ramp: self.color.ramp(o).is_some(),
                     }
                 })
                 .collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use subline_color::Matrix;
+
+    #[test]
+    fn the_curve_goes_where_it_comes_before_the_matrix() {
+        let grade = |matrix| Grade { matrix, white: 0.8, ..Grade::default() };
+        let (plain, night, gray) = (grade(Matrix::IDENTITY), grade(Matrix::diagonal([1.0, 0.8, 0.6])), grade(Matrix::grayscale()));
+        let has = |ctm, lut: bool, degamma: bool| Hardware { ctm, lut: lut.then_some(256), degamma: degamma.then_some(129) };
+        let places = |h: Hardware| [&plain, &night, &gray].map(|g| h.curve(g));
+        assert_eq!(places(has(true, false, false)), [Curve::Shader; 3], "a CTM alone: the shader is before it");
+        assert_eq!(places(has(true, true, true)), [Curve::Degamma; 3]);
+        assert_eq!(places(has(false, true, false)), [Curve::Lut, Curve::Lut, Curve::Shader], "with the matrix in the shader, there too");
+        assert_eq!(places(has(false, true, true)), [Curve::Degamma, Curve::Degamma, Curve::Shader]);
+        assert_eq!(places(has(true, true, false)), [Curve::Shader; 3], "a gamma LUT is after the CTM");
+        assert_eq!(places(has(false, false, false)), [Curve::Shader; 3]);
+        assert_eq!(places(has(false, false, true)), [Curve::Shader; 3], "a degamma LUT alone: the matrix is always the shader's");
+        assert_eq!(has(true, true, true).curve(&Grade { matrix: Matrix::diagonal([1.0, 0.8, 0.6]), ..Grade::default() }), Curve::None, "no curve, nowhere");
+        for h in [has(true, false, false), has(true, true, true), has(false, true, false), has(true, true, false)] {
+            assert_eq!(h.path(&night), h.path(&Grade { white: 1.0, ..night }), "the white point leaves the matrix where it is");
         }
     }
 }

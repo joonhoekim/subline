@@ -3,7 +3,7 @@
 page-gesture = Gestures
 page-gesture-words = touch finger swipe pinch three fingers four fingers touchpad recognition threshold pinch spring damping bounce throw commit motion drag and drop dwell menu
 page-displays = Displays
-page-displays-words = monitor external screen resolution refresh rate scale rotation arrangement on off HDMI DP USB-C extend night light blue color temperature warm automatic brightness very dim minimum sensor size
+page-displays-words = monitor external screen resolution refresh rate scale rotation arrangement on off HDMI DP USB-C extend night light blue color temperature warm automatic brightness very dim minimum sensor size reduce white point level dim bright eyes
 page-shaders = Screen Shaders
 page-shaders-words = shader effect filter CRT scanlines retro preset GLSL frag emergency key
 section-connect = Connections
@@ -614,6 +614,7 @@ tile-do-not-disturb = Do not disturb
 tile-power-saver = Power saver
 tile-dark-style = Dark style
 tile-night-light = Night light
+tile-white-point = White point
 tile-screen-shader = Screen shader
 tile-microphone = Microphone
 tile-recording = Screen recording

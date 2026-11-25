@@ -1,7 +1,7 @@
-//! A CRTC's colour properties: its CTM and gamma LUT, found once and set as the grade and a
-//! client's ramp ask. Setting one is a blocking commit of that property alone that waits about a
-//! refresh, so while the colour fades it goes at most `SPACING` apart; the grade it comes to
-//! rest at always goes.
+//! A CRTC's colour properties: its CTM, gamma LUT and degamma LUT, found once and set as the
+//! grade and a client's ramp ask. Setting one is a blocking commit of that property alone that
+//! waits about a refresh, so while the colour fades it goes at most `SPACING` apart; the grade
+//! it comes to rest at always goes.
 //!
 //! The CTM is never cleared, only set to the identity: msm makes a full modeset (the screen
 //! blinks) when a CRTC's CTM goes between none and some, and none of it between blobs.
@@ -14,7 +14,7 @@ use std::{
 use smithay::reexports::drm::control::{Device, crtc, property};
 use subline_color::{Grade, Matrix};
 
-use super::{Hardware, Path};
+use super::{Curve, Hardware, Path};
 
 const SPACING: Duration = Duration::from_millis(50);
 
@@ -22,35 +22,40 @@ const SPACING: Duration = Duration::from_millis(50);
 struct Sent {
     ctm: Option<Matrix>,
     lut: Option<Vec<u16>>,
+    degamma: Option<Vec<u16>>,
 }
 
 pub struct Crtc {
     crtc: crtc::Handle,
     ctm: Option<property::Handle>,
     lut: Option<(property::Handle, u32)>,
+    degamma: Option<(property::Handle, u32)>,
     sent: Option<Sent>,
-    blobs: [Option<u64>; 2],
+    blobs: [Option<u64>; 3],
     at: Option<Instant>,
 }
 
 impl Crtc {
     /// Found, with an identity CTM already set so the first modeset turns the screen on with one.
     pub fn new(drm: &(impl Device + AsFd), crtc: crtc::Handle) -> Self {
-        let mut found = Self { crtc, ctm: None, lut: None, sent: None, blobs: [None; 2], at: None };
+        let mut found = Self { crtc, ctm: None, lut: None, degamma: None, sent: None, blobs: [None; 3], at: None };
         let Ok(props) = drm.get_properties(crtc) else { return found };
-        let mut lut_size = None;
-        let mut lut = None;
+        let (mut lut_size, mut degamma_size) = (None, None);
+        let (mut lut, mut degamma) = (None, None);
         for (prop, value) in props {
             let Ok(info) = drm.get_property(prop) else { continue };
             match info.name().to_str() {
                 Ok("CTM") if matches!(info.value_type(), property::ValueType::Blob) => found.ctm = Some(prop),
                 Ok("GAMMA_LUT") if matches!(info.value_type(), property::ValueType::Blob) => lut = Some(prop),
                 Ok("GAMMA_LUT_SIZE") => lut_size = u32::try_from(value).ok().filter(|n| *n >= 2),
+                Ok("DEGAMMA_LUT") if matches!(info.value_type(), property::ValueType::Blob) => degamma = Some(prop),
+                Ok("DEGAMMA_LUT_SIZE") => degamma_size = u32::try_from(value).ok().filter(|n| *n >= 2),
                 _ => {}
             }
         }
         found.lut = lut.zip(lut_size);
-        tracing::info!(?crtc, ctm = found.ctm.is_some(), lut = ?found.lut.map(|l| l.1), "colour properties");
+        found.degamma = degamma.zip(degamma_size);
+        tracing::info!(?crtc, ctm = found.ctm.is_some(), lut = ?found.lut.map(|l| l.1), degamma = ?found.degamma.map(|l| l.1), "colour properties");
         if let Some(prop) = found.ctm {
             found.blobs[0] = found.set(drm, prop, Some(bytes_of(&Matrix::IDENTITY.ctm())), None, "CTM");
         }
@@ -58,7 +63,7 @@ impl Crtc {
     }
 
     pub fn hardware(&self) -> Hardware {
-        Hardware { ctm: self.ctm.is_some(), lut: self.lut.map(|l| l.1) }
+        Hardware { ctm: self.ctm.is_some(), lut: self.lut.map(|l| l.1), degamma: self.degamma.map(|l| l.1) }
     }
 
     /// The session is back: what the CRTC holds is not known (another DRM master may have cleared
@@ -72,17 +77,20 @@ impl Crtc {
         let hardware = self.hardware();
         let path = hardware.path(grade);
         let ctm = self.ctm.map(|_| if path == Path::Ctm { grade.matrix } else { Matrix::IDENTITY });
+        let curve = hardware.curve(grade);
         let lut = self.lut.and_then(|(_, size)| {
             let gains = if path == Path::Lut { grade.matrix.gains() } else { [1.0; 3] };
-            (path == Path::Lut || ramp.is_some()).then(|| subline_color::lut(size as usize, gains, ramp))
+            let level = if curve == Curve::Lut { grade.white } else { 1.0 };
+            (path == Path::Lut || curve == Curve::Lut || ramp.is_some()).then(|| subline_color::lut(size as usize, gains, ramp, level))
         });
-        let want = Sent { ctm, lut };
+        let degamma = self.degamma.filter(|_| curve == Curve::Degamma).map(|(_, size)| subline_color::degamma(size as usize, grade.white));
+        let want = Sent { ctm, lut, degamma };
         if self.sent.as_ref() == Some(&want) || (moving && self.at.is_some_and(|at| now.duration_since(at) < SPACING)) {
             return path;
         }
-        let (ctm_changed, lut_changed) = match &self.sent {
-            Some(sent) => (sent.ctm != want.ctm, sent.lut != want.lut),
-            None => (true, true),
+        let (ctm_changed, lut_changed, degamma_changed) = match &self.sent {
+            Some(sent) => (sent.ctm != want.ctm, sent.lut != want.lut, sent.degamma != want.degamma),
+            None => (true, true, true),
         };
         if ctm_changed && let Some(prop) = self.ctm {
             let blob = want.ctm.map(|m| m.ctm());
@@ -94,6 +102,10 @@ impl Crtc {
                 (0..n).flat_map(|i| [lut[i], lut[n + i], lut[2 * n + i], 0]).collect()
             });
             self.blobs[1] = self.set(drm, prop, entries.as_deref().map(bytes_of_slice), self.blobs[1], "GAMMA_LUT");
+        }
+        if degamma_changed && let Some((prop, _)) = self.degamma {
+            let entries: Option<Vec<u16>> = want.degamma.as_ref().map(|lut| lut.iter().flat_map(|v| [*v, *v, *v, 0]).collect());
+            self.blobs[2] = self.set(drm, prop, entries.as_deref().map(bytes_of_slice), self.blobs[2], "DEGAMMA_LUT");
         }
         self.sent = Some(want);
         self.at = Some(now);

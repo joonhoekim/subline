@@ -61,12 +61,13 @@ pub fn uniform_names() -> Vec<UniformName<'static>> {
 const COLOR_ROWS: [&str; 3] = ["subline_r", "subline_g", "subline_b"];
 
 /// The shader with the screen's colour after it: its `main` runs first, then the frame's colour
-/// is inverted by `subline_invert` and put through the matrix.
+/// is inverted by `subline_invert`, bent by the white point's curve (`subline_white`, as
+/// `subline_color::white_curve` gives it) and put through the matrix.
 fn with_color(glsl: &str) -> String {
     let header = "varying vec2 v_coords;\n";
     let glsl = glsl.replacen(header, &format!("{header}#define main subline_main\n"), 1);
     format!(
-        "{glsl}\n#undef main\nuniform vec3 subline_r;\nuniform vec3 subline_g;\nuniform vec3 subline_b;\nuniform float subline_invert;\nvoid main() {{\n    subline_main();\n    vec3 c = mix(gl_FragColor.rgb, vec3(gl_FragColor.a) - gl_FragColor.rgb, subline_invert);\n    gl_FragColor = vec4(dot(subline_r, c), dot(subline_g, c), dot(subline_b, c), gl_FragColor.a);\n}}\n"
+        "{glsl}\n#undef main\nuniform vec3 subline_r;\nuniform vec3 subline_g;\nuniform vec3 subline_b;\nuniform float subline_invert;\nuniform vec4 subline_white;\nvoid main() {{\n    subline_main();\n    vec3 c = mix(gl_FragColor.rgb, vec3(gl_FragColor.a) - gl_FragColor.rgb, subline_invert);\n    vec3 t = clamp((c - vec3(subline_white.x)) * subline_white.y, 0.0, 1.0);\n    c = subline_white.w * (c - subline_white.z * t * t);\n    gl_FragColor = vec4(dot(subline_r, c), dot(subline_g, c), dot(subline_b, c), gl_FragColor.a);\n}}\n"
     )
 }
 
@@ -75,11 +76,13 @@ fn with_color(glsl: &str) -> String {
 pub struct Tint {
     pub rows: [[f32; 3]; 3],
     pub invert: f32,
+    /// The white point's curve as `subline_color::white_curve` gives it.
+    pub white: [f32; 4],
 }
 
 impl Default for Tint {
     fn default() -> Self {
-        Self { rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], invert: 0.0 }
+        Self { rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], invert: 0.0, white: [1.0, 0.0, 0.0, 1.0] }
     }
 }
 
@@ -147,6 +150,7 @@ impl Inputs {
             u.push(Uniform::new(name, (row[0], row[1], row[2])));
         }
         u.push(Uniform::new("subline_invert", self.tint.invert));
+        u.push(Uniform::new("subline_white", (self.tint.white[0], self.tint.white[1], self.tint.white[2], self.tint.white[3])));
         u
     }
 }
@@ -339,13 +343,14 @@ impl Subline {
         self.shader.presses.truncate(PRESSES);
     }
 
-    /// What the screen's colour asks of `output`'s pass: the matrix where its hardware does
-    /// not take it, and the invert.
+    /// What the screen's colour asks of `output`'s pass: the matrix and the white point's curve
+    /// where its hardware does not take them, and the invert.
     fn shader_tint(&self, output: &Output) -> Tint {
         let grade = self.color.grade(self.frame);
         let path = self.color.path(output, &grade, self.caps.shader);
         let m = if path == crate::color::Path::Shader { grade.matrix.0 } else { subline_color::Matrix::IDENTITY.0 };
-        Tint { rows: m.map(|row| row.map(|v| v as f32)), invert: grade.invert as f32 }
+        let level = if self.color.curve(output, &grade, self.caps.shader) == crate::color::Curve::Shader { grade.white } else { 1.0 };
+        Tint { rows: m.map(|row| row.map(|v| v as f32)), invert: grade.invert as f32, white: subline_color::white_curve(level).map(|v| v as f32) }
     }
 
     /// What `output`'s frame goes through, if a shader is on or the colour needs one.

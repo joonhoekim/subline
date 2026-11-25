@@ -27,6 +27,7 @@ pub enum Detail {
     Shaders,
     Keyboard,
     Haptics,
+    WhitePoint,
 }
 
 pub(super) struct DetailRow {
@@ -38,13 +39,14 @@ pub(super) struct DetailRow {
     pub rows: fn(&Providers, &Settings) -> Vec<Row>,
 }
 
-pub(super) static DETAILS: [DetailRow; 6] = [
+pub(super) static DETAILS: [DetailRow; 7] = [
     DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), rows: wifi_rows },
     DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), rows: bluetooth_rows },
     DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, rows: sound_rows },
     DetailRow { detail: Detail::Shaders, id: "shaders", title: || tr!("control-screen-shader"), switch: Some(Tile::ScreenShader), rows: shader_rows },
     DetailRow { detail: Detail::Keyboard, id: "keyboard", title: || tr!("control-keyboard"), switch: Some(Tile::Keyboard), rows: keyboard_rows },
     DetailRow { detail: Detail::Haptics, id: "haptics", title: || tr!("control-haptics"), switch: Some(Tile::Haptics), rows: haptics_rows },
+    DetailRow { detail: Detail::WhitePoint, id: "white_point", title: || tr!("control-white-point"), switch: Some(Tile::WhitePoint), rows: white_rows },
 ];
 
 impl Detail {
@@ -93,6 +95,8 @@ pub(super) enum Act {
     Choice(&'static str, &'static str),
     /// A number of the settings: its knob and value.
     Number(&'static str, f64),
+    /// The white point reduced to this level, turned on if it was off.
+    White(f64),
     Settings(&'static str),
 }
 
@@ -282,10 +286,32 @@ fn haptics_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
         for (value, name) in steps.into_iter().zip(names) {
             let on = (now - value).abs() < 0.005;
             let mark = if on { Mark::Check } else { Mark::None };
-            rows.push(Row::item(format!("{key}:{value}"), name(), format!("{}%", (value * 100.0).round()), mark, (!on).then_some(Act::Number(key, value)), on));
+            rows.push(Row::item(format!("{key}:{value}"), name(), percent(value), mark, (!on).then_some(Act::Number(key, value)), on));
         }
     }
     rows.push(Row::more("sound"));
+    rows
+}
+
+/// The levels white can be shown at from here, brightest first; any other is the settings
+/// app's.
+const WHITE_LEVELS: [f64; 5] = [0.9, 0.8, 0.7, 0.6, 0.5];
+
+/// A share as a whole percent.
+pub(super) fn percent(share: f64) -> String {
+    format!("{}%", (share * 100.0).round())
+}
+
+fn white_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
+    let (enabled, now) = (settings.flag("white_point.enabled"), settings.number("white_point.level"));
+    let mut rows = vec![Row::line(Kind::Section, tr!("control-white-level"))];
+    for level in WHITE_LEVELS {
+        let same = (now - level).abs() < 0.005;
+        let on = enabled && same;
+        let mark = if same { Mark::Check } else { Mark::None };
+        rows.push(Row::item(format!("white:{level}"), percent(level), String::new(), mark, (!on).then_some(Act::White(level)), on));
+    }
+    rows.push(Row::more("displays"));
     rows
 }
 
@@ -433,6 +459,7 @@ impl crate::panel::Panel {
                     Act::Preset(name) => cx.fx.push(Fx::ShaderPreset(name)),
                     Act::Choice(key, value) => cx.fx.push(Fx::Settings(vec![(key, subline_config::Value::Choice(value))])),
                     Act::Number(key, value) => cx.fx.push(Fx::Settings(vec![(key, subline_config::Value::Number(value))])),
+                    Act::White(level) => cx.fx.push(Fx::Settings(vec![("white_point.level", subline_config::Value::Number(level)), ("white_point.enabled", subline_config::Value::Bool(true))])),
                     Act::Settings(page) => {
                         self.cc_close(cx);
                         cx.fx.push(Fx::OpenSettings(Some(page)));

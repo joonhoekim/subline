@@ -635,6 +635,26 @@ fn colour_goes_to_the_gamma_lut_and_a_client_shares_it() {
         fs::write(&path, "version = 1\n[color]\nfade = 0\n").unwrap();
         wait_for("let go", || gamma_luts(setup)[0].is_empty().then_some(()));
         assert!(!shown(&drm.state()).ramp);
+
+        // The white point's curve is baked into the LUT before night light's gains; with the
+        // matrix in the shader the curve is the shader's too.
+        fs::write(&path, "version = 1\n[night]\nenabled = true\ntemperature = 3000\n[white_point]\nenabled = true\nlevel = 0.7\n[color]\nfade = 0\n").unwrap();
+        let curved = |i: usize| [0, 1, 2].map(|c| subline_color::white(i as f64 / 255.0, 0.7) * 65535.0 * gains[c]);
+        let close = |got: [u16; 3], want: [f64; 3]| got.iter().zip(want).all(|(g, w)| (*g as f64 - w).abs() <= 1.0);
+        wait_for("the curve in the LUT", || {
+            let luts = gamma_luts(setup);
+            (luts[0].len() == 256 && [20, 128, 255].into_iter().all(|i| close(luts[0][i], curved(i)))).then_some(())
+        });
+        let d = shown(&drm.state());
+        assert_eq!((d.path.as_str(), d.curve.as_str(), d.degamma), ("lut", "lut", 0));
+        note(setup, &format!("white point 0.7 under night light in vkms's GAMMA_LUT: white is {:?}", gamma_luts(setup)[0][255]));
+        fs::write(&path, "version = 1\n[white_point]\nenabled = true\nlevel = 0.7\n[color]\ngrayscale = true\nfade = 0\n").unwrap();
+        wait_for("both in the shader", || {
+            let d = shown(&drm.state());
+            (d.path == "shader" && d.curve == "shader" && gamma_luts(setup)[0].is_empty()).then_some(())
+        });
+        fs::write(&path, "version = 1\n[color]\nfade = 0\n").unwrap();
+        wait_for("plain again", || (shown(&drm.state()).curve == "none").then_some(()));
         let log = fs::read_to_string(drm.dir.join("log.txt")).unwrap_or_default();
         let digits = |l: &str| l.rsplit("took_us").next().map(|t| t.chars().rev().take_while(char::is_ascii_digit).collect::<Vec<_>>().into_iter().rev().collect::<String>());
         let took: Vec<String> = log.lines().filter(|l| l.contains("colour set")).filter_map(digits).collect();
