@@ -70,7 +70,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         name: || tr!("control-wifi"),
         state: |s| {
             let network = &s.providers.network;
-            let wifi = network.wifi;
+            let wifi = network.wifi.filter(|_| network.wireless);
             let line = match (s.providers.turning(Radio::Wifi), &network.connection) {
                 (Some(turn), _) => turning_line(turn),
                 (None, Some(name)) if wifi == Some(true) => name.clone(),
@@ -80,7 +80,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
             (wifi, line)
         },
         tap: Tap::Page(|kit| {
-            if let Some(on) = kit.providers.network.wifi {
+            if let Some(on) = kit.providers.network.wifi.filter(|_| kit.providers.network.wireless) {
                 kit.providers.turn(Radio::Wifi, !on);
             }
         }),
@@ -351,7 +351,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tile: Tile::Torch,
         id: "torch",
         name: || tr!("control-torch"),
-        // Shown where there is no torch, dim: hiding by what the machine has is not wanted yet.
         state: |s| match s.providers.torch {
             Some(_) => (Some(s.providers.torch_on), word(Some(s.providers.torch_on))),
             None => (None, word(None)),
@@ -389,7 +388,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
         detail: None,
         there: |_| true,
     },
-    // Shown on a machine without a motor too, dim: hiding tiles by the hardware is not wanted.
     TileRow {
         tile: Tile::Haptics,
         id: "haptics",
@@ -441,6 +439,17 @@ impl Tile {
     }
 }
 
+/// The tiles that have been usable (on or off, not neither) while control center was in sight,
+/// since the compositor started: a tile that came once stays, so none leaves from under a finger
+/// when its service is late to answer.
+pub struct Seen([bool; COUNT]);
+
+impl Default for Seen {
+    fn default() -> Self {
+        Self([false; COUNT])
+    }
+}
+
 /// The tiles shown, in order: the settings' list, or every tile; each only if it is there.
 pub(super) fn shown(list: Option<&[String]>, there: impl Fn(Tile) -> bool) -> Vec<Tile> {
     let all: Vec<Tile> = TILES.iter().filter(|r| !subline_config::CONTROL_CENTER_TILES_OFF.contains(&r.id)).map(|r| r.tile).collect();
@@ -465,6 +474,13 @@ impl Subline {
         let list = self.settings.control_center_tiles.clone();
         let there: Vec<bool> = TILES.iter().map(|r| (r.there)(self)).collect();
         let mut tiles = shown(list.as_deref(), |t| there[t as usize]);
+        let all = self.settings.flag("control_center.show_unavailable");
+        // The screen shader's tile is the way to its presets while no shader is on.
+        tiles.retain(|&tile| {
+            let seen = self.cc_seen.0[tile as usize] || tile == Tile::ScreenShader || (tile.row().state)(self).0.is_some();
+            self.cc_seen.0[tile as usize] = seen;
+            all || seen
+        });
         if self.input_pad.on && !tiles.contains(&Tile::InputPad) {
             tiles.push(Tile::InputPad);
         }

@@ -60,7 +60,10 @@ impl crate::panel::Panel {
             Some(Hit::Row(i)) => layout.bodies.get(1).and_then(|b| b.rows.get(i)).map(|(_, r)| r.key.clone()),
             _ => None,
         };
-        self.cc.touch = Some(CcTouch { track: TouchTrack::new(slot, pos, cx.config.velocity_window_us), from, depth, way: None, row, caught });
+        self.cc.touch = Some(CcTouch { track: TouchTrack::new(slot, pos, cx.config.velocity_window_us), from, depth, way: None, row, tile: match hit {
+            Some(Hit::Tile(tile)) => Some(tile),
+            _ => None,
+        }, caught });
         match hit {
             Some(Hit::Slider(slider)) => {
                 if let Some(v) = Self::slider_value(&layout, slider, pos.x) {
@@ -173,7 +176,8 @@ impl crate::panel::Panel {
         let Some(hit) = layout.hit(start) else { return true };
         match hit {
             Hit::Button(button) => (button.row().tap)(self, cx),
-            Hit::Tile(tile) => self.cc_tile_tap(cx, kit, tile),
+            Hit::Tile(tile) if touch.as_ref().and_then(|t| t.tile) == Some(tile) => self.cc_tile_tap(cx, kit, tile),
+            Hit::Tile(_) => {}
             Hit::Item(item) => match item.row().act {
                 Act::Now(event) => {
                     self.cc.power_menu = false;

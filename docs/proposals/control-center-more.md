@@ -7,7 +7,7 @@ Wi-Fi 핫스팟, 손전등, 깨어 있기를 타일로 더한다. 기기가 할 
 
 ## 한 것
 
-손전등(`torch`), 핫스팟(`hotspot`), 깨어 있기(`keep_awake`) 타일과, 머리줄에서 타일로 내려온 색 고르기(`color_picker`, 사람 결정)는 지었다. 지금의 설계는 [control center](../design/control-center.md#타일)의 표에 있다. 장치가 없어도 타일은 숨지 않고 흐리게 "없음"이다(사람).
+손전등(`torch`), 핫스팟(`hotspot`), 깨어 있기(`keep_awake`) 타일과, 머리줄에서 타일로 내려온 색 고르기(`color_picker`, 사람 결정)는 지었다. 지금의 설계는 [control center](../design/control-center.md#타일)의 표에 있다. 장치가 없는 타일은 그 뒤 [쓸 수 없는 타일](../design/control-center.md#쓸-수-없는-타일)이 되어 기본으로 숨는다.
 
 ## 남은 것
 

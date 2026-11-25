@@ -62,6 +62,8 @@ pub(super) struct CcTouch {
     pub way: Option<Way>,
     /// The detail row it landed on, by its key, so a list that changed under it taps nothing.
     pub row: Option<String>,
+    /// The tile it landed on: a tile that came meanwhile moves the others.
+    pub tile: Option<Tile>,
     /// It landed on a glide and stopped it: no tap.
     pub caught: bool,
 }
@@ -171,7 +173,7 @@ impl Subline {
         let screen = !self.power.display_off && !self.lock.locked;
         let shown = self.panels().filter(|p| p.shown(PanelKind::ControlCenter)).count();
         self.providers_watch(Consumer::ControlCenter, shown);
-        let tiles = self.cc_tiles();
+        let tiles = if shown > 0 { self.cc_tiles() } else { Vec::new() };
         let frame = self.frame;
         for panel in self.panels_mut() {
             let shown = panel.shown(PanelKind::ControlCenter);

@@ -72,7 +72,7 @@ fn a_look_file_of_ones_own_is_read_again_when_it_changes() {
 
 #[test]
 fn control_center_icons_go_four_to_a_row_and_a_detail_opens_on_a_long_press() {
-    let c = Compositor::new(SIZE).config("version = 1\n").start();
+    let c = Compositor::new(SIZE).config("version = 1\n[control_center]\nshow_unavailable = true\n").start();
     c.action(Action::ControlCenter);
     c.wait_still();
     let first: Vec<[i32; 4]> = ["wifi", "bluetooth", "airplane", "rotation_lock"].iter().map(|t| rect(&c, &format!("tile:{t}"))).collect();

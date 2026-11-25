@@ -403,7 +403,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-control-center"),
         icon: "input-dialpad-symbolic",
         words: || tr!("page-control-center-words"),
-        groups: &[Group { title: String::new, keys: &["control_center.layout"] }],
+        groups: &[Group { title: String::new, keys: &["control_center.layout", "control_center.show_unavailable"] }],
         build: display_page::page,
     },
     Page {
