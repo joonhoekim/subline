@@ -163,9 +163,8 @@ fn act(c: &Compositor, chapter: &str, step: &str, card: &TutorialState, windows:
             return;
         }
         ("top", "detail") => {
-            let tile = c.cc().tiles.first().map(|t| format!("tile:{}", t.name)).expect("a tile");
             c.wait_still();
-            return c.cc_hold(&tile);
+            return c.cc_hold("tile:keyboard");
         }
         ("keyboard", "hangul") => {
             c.send(Request::KeyTap { code: 122 });

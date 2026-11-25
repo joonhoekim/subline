@@ -175,6 +175,7 @@ pub struct Subline {
     pub edge_continue: crate::input::EdgeContinues,
     pub input_lag: crate::input::Lag,
     pub input_pad: crate::input_pad::InputPad,
+    pub cc_seen: crate::control_center::Seen,
     pub switcher: crate::switcher::Switcher,
     pub window_fades: crate::window_fades::WindowFades,
     /// The screen sharing picker, while it is up or going down.
@@ -302,6 +303,7 @@ impl Subline {
             edge_continue: Default::default(),
             input_lag: Default::default(),
             input_pad: Default::default(),
+            cc_seen: Default::default(),
             switcher: Default::default(),
             window_fades: Default::default(),
             chooser: Default::default(),

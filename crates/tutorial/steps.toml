@@ -265,8 +265,8 @@ en = "Open control center."
 [[chapter.step]]
 id = "detail"
 done = ["detail"]
-ko = "control center의 타일 하나를 길게 누르면 자세한 설정이 열려요. 해 보세요."
-en = "Hold a tile in control center to open its details. Try it."
+ko = "control center의 타일 가운데 화상 키보드 같은 것은 길게 누르면 자세한 설정이 열려요. 해 보세요."
+en = "Some tiles in control center, the on-screen keyboard's for one, open their details when held. Try it."
 
 [[chapter]]
 id = "keyboard"

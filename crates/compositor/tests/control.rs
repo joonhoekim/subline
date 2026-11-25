@@ -44,13 +44,21 @@ fn with_system(name: &str, size: &str, extra: &[(&str, &Path)]) -> (Compositor, 
 #[test]
 fn the_tiles_follow_the_settings_list_and_grow_with_the_text() {
     let c = Compositor::start("952x1520");
-    let all: Vec<String> = open(&c).tiles.into_iter().map(|t| t.name).collect();
+    let usable: Vec<String> = open(&c).tiles.into_iter().map(|t| t.name).collect();
     let mut expected: Vec<&str> = subline_config::control_center_tiles_default().collect();
     expected.retain(|t| !matches!(*t, "recording" | "screen_shader"));
-    assert_eq!(all, expected, "every tile but recording, which needs a recorder, and the screen shader's, which needs one set");
+    let cannot = ["wifi", "bluetooth", "airplane", "microphone", "torch", "hotspot", "haptics"];
+    assert_eq!(usable, expected.iter().copied().filter(|t| !cannot.contains(t)).collect::<Vec<_>>(), "what this machine cannot do is left out");
+    c.keep_still("tiles-usable");
+
+    c.configure("version = 1\n[control_center]\nshow_unavailable = true\n");
+    wait_for("the unavailable too", || (c.cc().tiles.len() == expected.len()).then_some(()));
+    let all = c.cc().tiles;
+    assert_eq!(all.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), expected, "every tile but recording, which needs a recorder, and the screen shader's, which needs one set");
+    assert!(all.iter().all(|t| t.on.is_none() == cannot.contains(&t.name.as_str())), "{all:?}");
     c.keep_still("tiles");
 
-    c.configure("version = 1\n[control_center]\nlayout = \"tiles\"\ntiles = [\"lock\", \"wifi\", \"airplane\"]\n[appearance]\ntext_scale = 1.5\n");
+    c.configure("version = 1\n[control_center]\nshow_unavailable = true\nlayout = \"tiles\"\ntiles = [\"lock\", \"wifi\", \"airplane\"]\n[appearance]\ntext_scale = 1.5\n");
     wait_for("the list", || (c.cc().tiles.len() == 3).then_some(()));
     let state = c.cc();
     assert_eq!(state.tiles.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["lock", "wifi", "airplane"]);
@@ -322,6 +330,25 @@ fn sound_details_set_the_default_device() {
 }
 
 #[test]
+fn a_tile_that_came_stays_when_it_cannot_be_used_any_more() {
+    let (c, _system) = with_system("radio-gone", "952x1520", &[]);
+    let rfkill = c.machine("sys/class/rfkill/rfkill0");
+    fs::create_dir_all(&rfkill).unwrap();
+    for (file, text) in [("type", "wlan"), ("soft", "0"), ("hard", "0")] {
+        fs::write(rfkill.join(file), format!("{text}\n")).unwrap();
+    }
+    open(&c);
+    assert_eq!(tile(&c, "torch"), None);
+    wait_for("the radio read: its tile comes", || (tile(&c, "airplane")?.0 == Some(false)).then_some(()));
+    fs::remove_dir_all(&rfkill).unwrap();
+    wait_for("dim, in its place", || (tile(&c, "airplane")?.0 == None).then_some(()));
+    let names: Vec<String> = c.cc().tiles.into_iter().map(|t| t.name).collect();
+    c.action(Action::ControlCenter);
+    c.wait_still();
+    assert_eq!(open(&c).tiles.into_iter().map(|t| t.name).collect::<Vec<_>>(), names, "still there when opened again");
+}
+
+#[test]
 fn airplane_mode_and_the_microphone() {
     let (c, system) = with_system("radios", "952x1520", &[]);
     for (radio, kind) in [("rfkill0", "wlan"), ("rfkill1", "bluetooth")] {
@@ -424,7 +451,9 @@ fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
 fn the_torch_lights_where_there_is_one() {
     let c = Compositor::start("952x1520");
     open(&c);
-    assert_eq!(tile(&c, "torch").map(|t| t.0), Some(None), "no torch: shown, dim");
+    assert_eq!(tile(&c, "torch"), None, "no torch, no tile");
+    c.configure("version = 1\n[control_center]\nshow_unavailable = true\n");
+    wait_for("shown, dim, when asked for", || (tile(&c, "torch")?.0 == None).then_some(()));
 
     let machine = std::env::temp_dir().join(format!("subline-torch-{}", std::process::id()));
     let led = machine.join("sys/class/leds/white:torch");
@@ -443,7 +472,9 @@ fn the_hotspot_is_dim_without_a_device_that_can_be_one() {
     let (c, _system) = with_system("no-hotspot", "952x1520", &[]);
     open(&c);
     wait_for("NetworkManager read", || (tile(&c, "wifi")? == (Some(true), "Home".into())).then_some(()));
-    assert_eq!(tile(&c, "hotspot"), Some((None, "없음".into())), "shown, dim");
+    assert_eq!(tile(&c, "hotspot"), None, "left out");
+    c.configure("version = 1\n[control_center]\nshow_unavailable = true\n");
+    wait_for("shown, dim, when asked for", || (tile(&c, "hotspot")? == (None, "없음".into())).then_some(()));
 }
 
 #[test]
@@ -477,7 +508,7 @@ fn the_hotspot_is_made_once_then_started_and_stopped() {
 
 #[test]
 fn the_vibration_tile_is_dim_without_a_motor_and_its_detail_sets_the_strengths() {
-    let c = Compositor::start("952x1520");
+    let c = Compositor::new("952x1520").config("version = 1\n[control_center]\nshow_unavailable = true\n").start();
     open(&c);
     assert_eq!(tile(&c, "haptics"), Some((None, "없음".to_owned())), "shown, dim, on a machine without a motor");
     c.cc_tap("tile:haptics");

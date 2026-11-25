@@ -172,7 +172,7 @@ fn do_not_disturb_and_the_rotation_lock_are_kept() {
     let dir = std::env::temp_dir().join(format!("subline-session-kept-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
-    fs::write(dir.join("subline/config.toml"), "version = 1\n").unwrap();
+    fs::write(dir.join("subline/config.toml"), "version = 1\n[tutorial]\noffer = false\n").unwrap();
     let start = || Compositor::new("952x1520").args(&["--session"]).envs(&[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]).start();
     let saved = || fs::read_to_string(dir.join("subline/session.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
     {

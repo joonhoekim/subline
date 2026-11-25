@@ -505,9 +505,9 @@ impl crate::panel::Panel {
                         _ => tile_icon(tile, on),
                     };
                     canvas.icons.push((icon, initial, glyph, if on.is_some() { faded } else { 0.4 }));
-                    // A radio says where it is (the network it is on, on its way) and a tile that
-                    // cannot be used says so, where the name would be: the icon tells which it is.
-                    let told = (row.radio.is_some() || on.is_none()) && !line.is_empty() && line != tr!("control-on") && line != tr!("control-off");
+                    // A radio says where it is (the network it is on, on its way) where the name
+                    // would be: the icon tells which it is.
+                    let told = row.radio.is_some() && on.is_some() && !line.is_empty() && line != tr!("control-on") && line != tr!("control-off");
                     let name = if told { line } else { name };
                     let name = paint.fit(&name, FONT_SMALL, rect.size.w + GAP);
                     let w = paint.width(&name, FONT_SMALL);

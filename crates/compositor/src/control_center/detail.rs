@@ -129,7 +129,7 @@ impl Row {
 fn wifi_rows(p: &Providers, _: &Settings) -> Vec<Row> {
     let list = &p.wifi_list;
     let mut rows = Vec::new();
-    match p.network.wifi {
+    match p.network.wifi.filter(|_| p.network.wireless) {
         Some(false) => rows.push(Row::line(Kind::Note, tr!("control-wifi-off"))),
         None => rows.push(Row::line(Kind::Note, tr!("control-unavailable"))),
         Some(true) if list.networks.is_empty() => rows.push(Row::line(Kind::Note, if list.looked { tr!("control-wifi-none") } else { tr!("control-looking") })),
