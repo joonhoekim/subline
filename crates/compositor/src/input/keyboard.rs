@@ -159,7 +159,8 @@ impl Subline {
                         state.keys.suppressed.push(code);
                         match taken {
                             Press::Typed => state.key_repeat_start(code, mods, sym),
-                            Press::Bound(bound) => return FilterResult::Intercept(Some(bound)),
+                            Press::Bound(bound) => return FilterResult::Intercept(Some(Then::Bound(bound))),
+                            Press::OverviewBack => return FilterResult::Intercept(Some(Then::OverviewBack)),
                             _ => {}
                         }
                         FilterResult::Intercept(None)
@@ -167,13 +168,15 @@ impl Subline {
                 }
             },
         );
-        if let Some(Some(bound)) = action {
-            self.perform_bound(bound);
+        match action {
+            Some(Some(Then::Bound(bound))) => self.perform_bound(bound),
+            Some(Some(Then::OverviewBack)) => self.set_view(if self.desk().shell.whole && !self.overview_fits() { View::Overview } else { View::Cell }),
+            _ => {}
         }
         self.field_submit_pending();
     }
 
-    fn key_released(&mut self, code: u32, mods: &ModifiersState, sym: Keysym, millis: u32) -> FilterResult<Option<Bound>> {
+    fn key_released(&mut self, code: u32, mods: &ModifiersState, sym: Keysym, millis: u32) -> FilterResult<Option<Then>> {
         self.switcher_released(mods);
         self.app_shortcut_released(code, millis);
         if self.keys.repeat.is_some_and(|r| r.code == code) {
@@ -293,7 +296,7 @@ impl Subline {
             return Some(Press::Typed);
         }
         if plain_esc && self.desk().shell.view == View::Overview && self.settings.flag("overview.esc") {
-            return Some(Press::Bound(Bound::OverviewBack));
+            return Some(Press::OverviewBack);
         }
         None
     }
@@ -374,8 +377,16 @@ enum Press {
     Typed,
     /// A binding's, done once the key has been handled.
     Bound(Bound),
+    /// Esc in the overview: one level back towards the cell view, once the key has been handled.
+    OverviewBack,
     /// The input method's grab, which gets its release too.
     Grabbed,
     /// The session ends; nothing more is done with it.
     Stop,
+}
+
+/// What is done once the key has been handled.
+enum Then {
+    Bound(Bound),
+    OverviewBack,
 }

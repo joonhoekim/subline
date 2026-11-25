@@ -3,9 +3,8 @@
 
 use smithay::input::keyboard::{Keysym, ModifiersState, xkb};
 
+pub use subline_config::bind::Bound;
 pub use subline_ipc::Action;
-
-use subline_ipc::View;
 
 use crate::bsp::Dir;
 use crate::state::Subline;
@@ -14,20 +13,6 @@ use crate::state::Subline;
 pub enum ModKey {
     Super,
     Alt,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Bound {
-    Action(Action),
-    Spawn(String),
-    /// 1-based, as on the keys.
-    Cell(usize),
-    /// A grid on the focused display, 1-based.
-    Grid(usize),
-    /// The focused window to a grid, 1-based.
-    SendToGrid(usize),
-    /// Esc in the overview: one level back towards the cell view.
-    OverviewBack,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,7 +124,7 @@ pub fn edge_binding(text: &str) -> Result<Option<(subline_gesture::EdgeAction, O
     if text.trim() == "none" {
         return Ok(None);
     }
-    let bound = parse_bound(text).ok_or(())?;
+    let bound = Bound::parse(text).filter(|b| *b != Bound::Unbind).ok_or(())?;
     Ok(Some(match bound {
         Bound::Action(Action::Overview) => (EdgeAction::Zoom, None),
         Bound::Action(Action::Notifications) => (EdgeAction::Notifications, None),
@@ -148,18 +133,6 @@ pub fn edge_binding(text: &str) -> Result<Option<(subline_gesture::EdgeAction, O
         Bound::Action(Action::ToggleKeyboard) => (EdgeAction::Keyboard, None),
         bound => (EdgeAction::Once, Some(bound)),
     }))
-}
-
-fn parse_bound(text: &str) -> Option<Bound> {
-    use subline_config::bind::Bound as Written;
-    Some(match Written::parse(text)? {
-        Written::Action(name) => Bound::Action(serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()?),
-        Written::Spawn(command) => Bound::Spawn(command),
-        Written::Cell(n) => Bound::Cell(n),
-        Written::Grid(n) => Bound::Grid(n),
-        Written::SendToGrid(n) => Bound::SendToGrid(n),
-        Written::Unbind => return None,
-    })
 }
 
 fn parse_combo(text: &str) -> Option<(Mods, Keysym)> {
@@ -187,10 +160,8 @@ pub fn bindings(user: &[(String, String)]) -> (Vec<Binding>, Vec<String>) {
             continue;
         };
         out.retain(|b| (b.mods, b.key) != (mods, key));
-        if action == "none" {
-            continue;
-        }
-        match parse_bound(&action) {
+        match Bound::parse(&action) {
+            Some(Bound::Unbind) => {}
             Some(bound) => out.push(Binding { combo, action, bound, mods, key }),
             None => warnings.push(format!("{combo}: unknown action {action}")),
         }
@@ -278,7 +249,7 @@ impl Subline {
             }
             Bound::Grid(n) => self.show_grid(n - 1),
             Bound::SendToGrid(n) => self.send_to_grid(n - 1),
-            Bound::OverviewBack => self.set_view(if self.desk().shell.whole && !self.overview_fits() { View::Overview } else { View::Cell }),
+            Bound::Unbind => {}
         }
     }
 
@@ -481,17 +452,6 @@ mod tests {
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)));
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)), "Mod is Alt: Alt+Esc");
         assert_eq!(find(&b, s, mods(false, false, false), Keysym::Escape), None, "Esc alone is the app's");
-    }
-
-    #[test]
-    fn every_action_the_settings_name_is_the_shells() {
-        let mut seen = Vec::new();
-        for action in subline_config::ACTIONS {
-            let Some(Bound::Action(parsed)) = parse_bound(action.name) else { panic!("{} is no ipc::Action", action.name) };
-            assert_eq!(serde_json::to_value(parsed).unwrap(), action.name, "{} reads back as itself", action.name);
-            assert!(!seen.contains(&parsed), "{} twice", action.name);
-            seen.push(parsed);
-        }
     }
 
     #[test]

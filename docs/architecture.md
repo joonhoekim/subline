@@ -10,8 +10,8 @@
 graph LR
   compositor["subline<br/>컴포지터"]
   settings["subline-settings<br/>GTK4 설정 앱"]
-  config["subline-config<br/>설정 표·동작 표 ACTIONS<br/>bind: 키에 묶인 것의 글 Bound·키 조합 Combo<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시, Folder·Chosen: 사용자 파일 폴더와 고른 파일<br/>pip: 화면 속 화면 규칙<br/>lock_style·osk_shape·look_file·osk_skin·sound_pack: 잠금 모양·키보드 모양·모양 묶음·키보드 스킨·사운드팩 파일"]
-  ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트<br/>소켓 이름 SocketName·newest_socket"]
+  config["subline-config<br/>설정 표·동작의 글 Label<br/>bind: 키에 묶인 것의 글 Bound·키 조합 Combo<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시, Folder·Chosen: 사용자 파일 폴더와 고른 파일<br/>pip: 화면 속 화면 규칙<br/>lock_style·osk_shape·look_file·osk_skin·sound_pack: 잠금 모양·키보드 모양·모양 묶음·키보드 스킨·사운드팩 파일"]
+  ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트<br/>동작 표 Action<br/>소켓 이름 SocketName·newest_socket"]
   gesture["subline-gesture<br/>터치 인식기·엣지·속도·스프링<br/>터치패드 Touchpad"]
   osk["subline-osk-layout<br/>OSK 배열·히트<br/>Arrangement: xkb keymap 따르기·모양 Shape<br/>shape: 모양 파일 읽기, layouts/: 내장 배열 TOML"]
   hangul["subline-hangul<br/>두벌식 오토마타"]
@@ -30,7 +30,7 @@ graph LR
   services["subline-services<br/>NetworkManager·BlueZ·pw-dump가 말하는 것<br/>Wi-Fi 망·블루투스 기기·소리 장치의 목록<br/>nm·bluez: 묻고 기다리는 호출(읽기·연결·페어링)"]
   compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & calendar & power & color & services & look
   settings --> config & ipc & sysinfo & i18n & desktop & services & look
-  config --> i18n & geom & osk
+  config --> ipc & i18n & geom & osk
   layoutc --> grid & geom
   grid --> geom
   motion --> gesture
@@ -267,7 +267,7 @@ classDiagram
 | 12 | 창이 놓이는 곳은 `work_area()`, 곧 손에 든 디스플레이의 보기에서 `insets()`(네 변)를 뺀 사각형이다. `Layout::arrange`는 이 사각형을 받아 칸 안의 타일을 나눈다. 격자의 칸은 보기 하나씩 떨어져 있으므로 그 간격(쉬는 자리 `Rest`, 스와이프 한 칸)과 손가락을 픽셀로 바꾸는 `extent`는 보기 크기다. | 약속, 시험 |
 | 13 | 프레임마다 레이아웃(`surfaces::Memo`: 독, 오버뷰의 칸 줄과 격자 단추, 알림 목록)은 그 프레임(`self.frame`)과 다시 그리기 요청 수(`layout_stamp`, 화면 안에서는 `Cx.stamp`)가 같은 동안만 쓴다. 다시 그리기를 부르지 않고 배치되는 것을 바꾸는 코드는 `layouts_changed()`를 부른다(알림 카드가 오고 갈 때, 틈이 닫힐 때). | 약속 |
 | 14 | 표면 표의 그리기·차지·틱 순서는 오늘 차례 그대로다(앞 틱이 옮긴 것을 뒤 틱이 읽는다). | 시험(`the_orders_are_todays`) |
-| 15 | 컴포지터가 읽는 설정 키는 모두 설정 표에 있다. 동작 표(`ACTIONS`)와 `ipc::Action`이 양쪽으로 맞는다. | 시험(`every_key_the_code_reads_is_a_knob`, 설정 앱 시험) |
+| 15 | 컴포지터가 읽는 설정 키는 모두 설정 표에 있다. 동작은 표 하나(`subline_ipc::Action`)에만 있다. | 시험(`every_key_the_code_reads_is_a_knob`), 동작은 타입(표가 enum이고 글은 빠짐없는 `match`) |
 | 16 | 셸이 프레임마다 하는 그리기는 바뀐 것만 래스터하거나 굽는다 \[잠정\]: 글자와 모양은 `Paint`가 내용으로 들고 있고(홈 글의 그림자도 글과 함께 한 번 래스터한다, `Paint::haloed`), 크기가 계속 바뀌는 큰 둥근 판(패널 배경)은 `draw::rounded_slab`(작은 모양에서 자른 두 끝과 단색 가운데)이라 크기마다 새로 래스터하지 않는다. 홈은 층을 한 번 굽고(`home::Bands`) 스크롤과 키보드는 그 띠를 옮기고 자르기만 한다. 화상 키보드는 판과 키, 글자를 두 텍스처로 굽고 눌린 키·미리보기·팝업만 요소로 그 위에 둔다(`osk::OskBaked`). 상단 바의 상태 그림(`status::Glyph`)은 SVG로 만들어 resvg로 래스터하고 `Paint`가 상태와 배율로 들고 있다. 굽기(`bake.rs`)는 damage 추적 없이 요소를 그대로 그리고, 구운 쪽이 쓴 글자는 `Paint`에서 그 주인(`text::Hold`)이 붙든다. | 시험(`the_panel_grows_with_its_page_without_rasterizing_it`, `home_is_drawn_once_and_moved_until_it_changes`, `the_keyboard_is_drawn_once_and_pressed_keys_go_over_it`, `glyphs_follow_the_machine_and_are_drawn_once`), `tools/bench.sh` |
 
 ## 흐름
@@ -412,7 +412,7 @@ graph TB
   knobs & custom --> file["file.rs<br/>config.toml 큐·감시"]
   system --> bus["bus.rs<br/>zbus 동적 프록시·watch"]
   custom --> ipcs["ipc.rs → subline-ipc<br/>Version·Bindings·Outputs"]
-  file --> config["subline-config<br/>설정 표·동작 표 ACTIONS"]
+  file --> config["subline-config<br/>설정 표·동작의 글"]
   window --> appstate["state.rs<br/>앱이 기억하는 것"]
 ```
 
@@ -421,7 +421,7 @@ graph TB
 - **시스템 페이지**: 시스템 버스를 읽는 여섯 페이지는 `system::page(ui, build)`로 만든다. `System`(ui, bus, page, kick, `fill()` 보호)과 `SystemPage`(보낼 서비스들, 늦춤, 보이는 동안의 주기, `refresh()`)가 "버스 없음" 자리, 한 번에 하나만 도는 watch, Weak로 멈추는 주기 타이머를 맡는다. 사람이 바꾸는 위젯을 채울 때는 읽기를 다 한 뒤 `fill()` 안에서 한 번에 `render`한다.
 - **모델과 뷰**: GTK 없이 계산하는 부분은 페이지 옆 하위 모듈에 시험과 함께 있다: `displays/model.rs`, `sound/graph.rs`, `wifi/nm.rs`, `power/battery.rs`, `autostart/entries.rs`.
 - **이름**: 핸들러에 넘기는 페이지는 `this`, 위젯을 채우는 동안의 표시는 `filling`, 읽고 보이기는 `refresh`, 보이기만은 `render`다. 실패는 `Ui::report(what, err)`가 stderr와 토스트로 알린다.
-- **동작 표**: 키와 제스처가 부르는 셸 동작은 `subline_config::ACTIONS`(이름, 한국어 이름, 제스처에 쓸 수 있는지) 하나이고 `GESTURE_ACTIONS`는 거기서 만든다.
+- **동작 표**: 키와 제스처와 IPC가 부르는 셸 동작은 `subline_ipc::Action` 하나다(`actions!`의 줄마다 이름, 묶음, 제스처에 쓸 수 있는지. `Action::ALL`이 설정 화면의 차례). 글은 `subline_config::Label`이 붙이고 `GESTURE_ACTIONS`는 표에서 만든다. 키·엣지에 적는 말(`bind::Bound`)도 컴포지터와 설정 앱이 같은 타입을 쓴다.
 
 - **다시 시작**: IPC `restart`나 동작 `restart` → `Subline::restart`(배치를 바로 쓰고 `restart_requested`, 루프를 멈춘다. 답은 그 앞에 나간다) → `main`이 루프가 끝난 뒤 `restart::run`: 도우미(`restart::helper`로 띄운 xwayland-satellite)를 끝내고, 상태를 버리고, 시트의 소스(`Backend::seat_source`)를 루프에서 빼 시트를 닫고, 디스크립터를 close-on-exec로 해서 처음의 명령줄·환경으로 설치된 파일을 exec한다. 새 이미지는 `restart::restarted()`로 알고 같은 Wayland 이름을 잡으며, udev는 시트를 다시 해 보고 첫 pageflip을 지켜본다. 자세한 것은 [시험과 검증](testing.md#제자리-다시-시작).
 

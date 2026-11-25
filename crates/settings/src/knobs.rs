@@ -303,7 +303,7 @@ fn value_label(value: &str) -> String {
         "turn" => tr!("choice-turn"),
         "super" => "Super".to_owned(),
         "alt" => "Alt".to_owned(),
-        other => subline_config::Action::get(other).map_or_else(|| other.to_owned(), |a| a.label()),
+        other => subline_config::Action::named(other).map_or_else(|| other.to_owned(), |a| subline_config::Label::label(&a)),
     }
 }
 

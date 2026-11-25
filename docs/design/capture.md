@@ -32,7 +32,7 @@
 | 동작 `screenshot-window` (`Mod+Shift+W`, `Alt+Print`) | 키보드 포커스가 있는 창을 바로 찍는다. 없으면 손에 든 디스플레이 |
 | IPC `subline msg shot …` | 캡처 모드 없이 찍는다(아래 [IPC](#ipc)) |
 
-- 동작들은 키와 제스처의 동작 표(`subline_config::ACTIONS`)에 있다. 단축키에만 둔다(제스처에는 없다).
+- 동작들은 키와 제스처의 동작 표(`subline_ipc::Action`)에 있다. 단축키에만 둔다(제스처에는 없다).
 - 손에 든 디스플레이는 키보드가 있는 디스플레이다([여러 디스플레이](multi-display.md)).
 
 ## 캡처 모드

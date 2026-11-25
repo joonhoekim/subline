@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 subline-geom = { path = "../geom" }
+subline-ipc = { path = "../ipc" }
 subline-i18n = { path = "../i18n" }
 subline-look = { path = "../look" }
 subline-osk-layout = { path = "../osk-layout" }

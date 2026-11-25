@@ -592,8 +592,8 @@ pub fn ways(step: &Step, bindings: &[(String, String)], main: &str, settings: &s
     }
     ways.extend(std::iter::once(action).chain(&step.with).filter_map(|a| {
         let key = key(a, bindings, main)?;
-        Some(match subline_config::Action::get(a) {
-            Some(named) => format!("{} {key}", named.label()),
+        Some(match subline_config::Action::named(a) {
+            Some(named) => format!("{} {key}", subline_config::Label::label(&named)),
             None => key,
         })
     }));
@@ -899,13 +899,13 @@ mod tests {
     #[test]
     fn every_action_is_taught_or_skipped() {
         let taught: Vec<&str> = chapters().iter().flat_map(|c| &c.steps).flat_map(|s| s.action.iter().chain(&s.with)).map(String::as_str).collect();
-        for action in subline_config::ACTIONS {
-            let skipped = tour().skip.get(action.name).is_some_and(|why| !why.trim().is_empty());
-            assert!(taught.contains(&action.name) || skipped, "{} is neither in a step of steps.toml nor in its [skip] with a reason", action.name);
-            assert!(!(taught.contains(&action.name) && skipped), "{} is taught and skipped", action.name);
+        for name in subline_config::Action::ALL.iter().map(|a| a.name()) {
+            let skipped = tour().skip.get(name).is_some_and(|why| !why.trim().is_empty());
+            assert!(taught.contains(&name) || skipped, "{name} is neither in a step of steps.toml nor in its [skip] with a reason");
+            assert!(!(taught.contains(&name) && skipped), "{name} is taught and skipped");
         }
         for name in tour().skip.keys() {
-            assert!(subline_config::Action::get(name).is_some(), "[skip] names no action {name}");
+            assert!(subline_config::Action::named(name).is_some(), "[skip] names no action {name}");
         }
     }
 

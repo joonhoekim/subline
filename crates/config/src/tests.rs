@@ -414,7 +414,7 @@ fn gesture_bindings() {
 #[test]
 fn words_in_either_language() {
     use subline_i18n::{Lang, with_lang};
-    let screenshot = Action::get("screenshot").unwrap();
+    let screenshot = Action::Screenshot;
     let edge = Knob::get("gesture.edge_mm").unwrap();
     let out_of_range = || Settings::parse("[gesture]\nedge_mm = 9.5\n").1;
     with_lang(Lang::Ko, || {
@@ -434,11 +434,11 @@ fn words_in_either_language() {
 #[test]
 fn gestures_take_the_actions_marked_for_them() {
     assert_eq!(GESTURE_ACTIONS[0], "none");
-    let marked: Vec<&str> = ACTIONS.iter().filter(|a| a.gesture).map(|a| a.name).collect();
+    let marked: Vec<&str> = Action::ALL.iter().filter(|a| a.gesture()).map(|a| a.name()).collect();
     assert_eq!(GESTURE_ACTIONS[1..], marked);
-    assert!(Action::get("screenshot").is_some_and(|a| !a.gesture));
-    for (i, a) in ACTIONS.iter().enumerate() {
-        assert!(ACTIONS[i + 1..].iter().all(|b| b.name != a.name), "{} twice", a.name);
+    assert!(!Action::Screenshot.gesture());
+    for (i, a) in Action::ALL.iter().enumerate() {
+        assert!(Action::ALL[i + 1..].iter().all(|b| b.name() != a.name()), "{} twice", a.name());
     }
 }
 

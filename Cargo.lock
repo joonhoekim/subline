@@ -2302,6 +2302,7 @@ dependencies = [
  "serde_json",
  "subline-geom",
  "subline-i18n",
+ "subline-ipc",
  "subline-look",
  "subline-osk-layout",
  "toml",

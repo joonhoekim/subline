@@ -7,8 +7,7 @@ use crate::Action;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Bound {
-    /// One of [`crate::ACTIONS`], by its name.
-    Action(&'static str),
+    Action(Action),
     Spawn(String),
     /// A cell of the grid at hand, 1-based (`cell:<n>`).
     Cell(usize),
@@ -39,7 +38,7 @@ impl Bound {
         if text.starts_with("send-to-grid:") {
             return numbered("send-to-grid:").map(Self::SendToGrid);
         }
-        Action::get(text).map(|a| Self::Action(a.name))
+        Action::named(text).map(Self::Action)
     }
 }
 
@@ -47,7 +46,7 @@ impl Bound {
 impl fmt::Display for Bound {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Action(name) => f.write_str(name),
+            Self::Action(action) => f.write_str(action.name()),
             Self::Spawn(command) => write!(f, "spawn:{command}"),
             Self::Cell(n) => write!(f, "cell:{n}"),
             Self::Grid(n) => write!(f, "grid:{n}"),

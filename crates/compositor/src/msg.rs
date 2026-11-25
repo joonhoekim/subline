@@ -1,6 +1,7 @@
 use subline_ipc::{PadLogCommand, PadLogStatus, PerfCommand, PerfStatus, PresetCommand, Request, Response, ShotTarget, Socket};
 
-const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot [--shown] <file.png> [display]|replay <trace.jsonl>|action <name>|cell <n>|grid <n>|send-to-grid <n>
+const USAGE: &str = "usage: subline msg help [--json]   (this; --json: the usage and the actions for a program to read)
+       subline msg version|state|bindings|events|outputs|screenshot [--shown] <file.png> [display]|replay <trace.jsonl>|action <name>|cell <n>|grid <n>|send-to-grid <n>
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
        subline msg mem [--json]   (where the compositor's memory is, now)
@@ -37,13 +38,35 @@ fn preset_command(rest: &[String]) -> Option<PresetCommand> {
 }
 
 fn usage() -> String {
-    let names: Vec<&str> = subline_config::ACTIONS.iter().map(|a| a.name).collect();
+    let names: Vec<&str> = subline_ipc::Action::ALL.iter().map(|a| a.name()).collect();
     let lines: Vec<String> = names.chunks(8).map(|c| c.join(" ")).collect();
     format!("{USAGE}\n  actions: {}", lines.join("\n           "))
 }
 
+/// The usage and every action (`subline msg action <name>`) with its words in the language at
+/// hand, for a program that drives the shell to read.
+fn help_json() -> serde_json::Value {
+    use subline_config::Label;
+    let actions: Vec<serde_json::Value> = subline_ipc::Action::ALL
+        .iter()
+        .map(|a| {
+            let about: Vec<&str> = a.about().lines().map(str::trim).collect();
+            serde_json::json!({ "name": a.name(), "label": a.label(), "group": a.group(), "gesture": a.gesture(), "about": about.join(" ") })
+        })
+        .collect();
+    serde_json::json!({ "usage": USAGE, "run": "subline msg action <name>", "actions": actions })
+}
+
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let request = match args {
+        [cmd] if cmd == "help" => {
+            println!("{}", usage());
+            return Ok(());
+        }
+        [cmd, flag] if cmd == "help" && flag == "--json" => {
+            println!("{}", serde_json::to_string_pretty(&help_json())?);
+            return Ok(());
+        }
         [cmd] if cmd == "version" => Request::Version,
         [cmd] if cmd == "state" => Request::State,
         [cmd] if cmd == "bindings" => Request::Bindings,
@@ -528,7 +551,22 @@ fn output_change(name: &str, words: &[String]) -> Option<subline_ipc::OutputChan
 mod tests {
     use subline_ipc::{Request, ShareTarget};
 
-    use super::{combo, key_code, share_line_is};
+    use super::{combo, help_json, key_code, share_line_is};
+
+    #[test]
+    fn the_help_a_program_reads_names_every_action() {
+        let help = subline_i18n::with_lang(subline_i18n::Lang::Ko, help_json);
+        let actions = help["actions"].as_array().unwrap();
+        assert_eq!(actions.len(), subline_ipc::Action::ALL.len());
+        let lock_hold = actions.iter().find(|a| a["name"] == "lock-hold").unwrap();
+        assert_eq!((lock_hold["group"].as_str(), lock_hold["gesture"].as_bool()), (Some("system"), Some(false)));
+        assert!(lock_hold["about"].as_str().unwrap().starts_with("Nothing locks by itself"), "{lock_hold}");
+        assert_eq!(actions.iter().find(|a| a["name"] == "overview").unwrap()["label"], "오버뷰");
+        for action in actions {
+            let named: subline_ipc::Action = serde_json::from_value(action["name"].clone()).unwrap();
+            assert_eq!(named.name(), action["name"], "the name on the wire is the name in the table");
+        }
+    }
 
     #[test]
     fn keys_are_named_or_typed_and_combos_wrap_the_key() {

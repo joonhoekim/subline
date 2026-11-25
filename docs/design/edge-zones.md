@@ -79,7 +79,7 @@
 
 ## 구역에 동작 묶기
 
-구역마다 하는 일을 설정으로 고른다 \[잠정\]. 설정 파일의 `[edges]`에 구역의 이름으로 적고(`right.top = "toggle-fullscreen"`), 설정 앱의 엣지 페이지 "엣지 구역의 동작"에서 고른다. 값은 단축키와 같은 말이다: 동작의 이름(`subline_config::ACTIONS`), `spawn:<명령>`, `cell:<n>`, `grid:<n>`, `send-to-grid:<n>`, `none`.
+구역마다 하는 일을 설정으로 고른다 \[잠정\]. 설정 파일의 `[edges]`에 구역의 이름으로 적고(`right.top = "toggle-fullscreen"`), 설정 앱의 엣지 페이지 "엣지 구역의 동작"에서 고른다. 값은 단축키와 같은 말이다: 동작의 이름(`subline_ipc::Action`), `spawn:<명령>`, `cell:<n>`, `grid:<n>`, `send-to-grid:<n>`, `none`.
 
 - **끌기가 있는 동작은 끌기로 한다**: `overview`는 줌, `notifications`와 `control-center`는 패널, `home`은 독과 홈, `toggle-keyboard`는 키보드의 사다리를 따른다. 세·네 손가락 제스처에서 이어지는 동작이 손가락을 따르는 것과 같은 규칙이다([제스처](gestures.md)).
 - **그 밖의 것은 한 번 한다**(`EdgeAction::Once`): 놓을 때 투영한 자리가 약 15 mm(`action_mm`, 세·네 손가락의 한 번 하는 동작과 같은 값)를 넘으면 한 번 하고, 그 경계를 지날 때 햅틱 틱을 준다. 앱 열기(`spawn:`)도 이것이다. `edge-ended`의 결과는 `action`이다.

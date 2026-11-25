@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
-use subline_config::{ACTIONS, ActionGroup, Kind, Knob, Value, bind::Bound};
+use subline_config::{Action, ActionGroup, Kind, Knob, Label, Value, bind::Bound};
 use subline_i18n::tr;
 
 use crate::{
@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// The actions whose pull follows the finger from an edge; the rest are done once.
-const FOLLOW: [&str; 5] = ["overview", "notifications", "control-center", "home", "toggle-keyboard"];
+const FOLLOW: [Action; 5] = [Action::Overview, Action::Notifications, Action::ControlCenter, Action::Home, Action::ToggleKeyboard];
 
 /// The command an installed app starts with, its field codes left out.
 fn command_of(app: &gtk::gio::AppInfo) -> Option<String> {
@@ -78,12 +78,12 @@ fn picks(apps: &[installed::App]) -> (Vec<Pick>, Choice) {
     add(Pick::App, tr!("edge-pick-app"), None, open.clone(), None);
     add(Pick::Command, tr!("edge-pick-command"), None, open, None);
     for group in ActionGroup::ALL {
-        for action in ACTIONS.iter().filter(|a| a.group == group) {
-            let follows = FOLLOW.contains(&action.name).then(|| tr!("edge-follows"));
-            add(Pick::Value(action.name.to_owned()), action.label(), follows, group.label(), None);
+        for action in Action::ALL.iter().filter(|a| a.group() == group) {
+            let follows = FOLLOW.contains(action).then(|| tr!("edge-follows"));
+            add(Pick::Value(action.name().to_owned()), action.label(), follows, group.label(), None);
         }
     }
-    let browsed = 3 + ACTIONS.len();
+    let browsed = 3 + Action::ALL.len();
     for app in apps {
         let Some(command) = command_of(&app.info) else { continue };
         let icon = widgets::app_icon(app.info.icon().as_ref(), None);
@@ -234,6 +234,5 @@ mod tests {
     fn the_zones_group_is_told_from_the_knobs() {
         let page = crate::pages::PAGES.iter().find(|p| p.id == "edges").unwrap();
         assert_eq!(page.groups.iter().filter(|g| is_zones(g)).count(), 1);
-        assert!(FOLLOW.iter().all(|name| subline_config::Action::get(name).is_some()));
     }
 }

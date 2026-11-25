@@ -3,14 +3,15 @@
 
 use smithay::{desktop::Window, reexports::calloop::channel};
 use subline_i18n::tr;
-use subline_ipc::SettingsEntry;
+use subline_config::Label;
+use subline_ipc::{Action, ActionGroup, SettingsEntry};
 
 use crate::state::Subline;
 
 const WINDOWS: usize = 5;
 const SETTINGS: usize = 4;
 /// Actions with no sense on home: home itself, and Alt+Tab's, which go by the held modifier.
-const NOT_IN_PALETTE: [&str; 3] = ["home", "cycle-windows", "cycle-windows-back"];
+const NOT_IN_PALETTE: [Action; 3] = [Action::Home, Action::CycleWindows, Action::CycleWindowsBack];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
@@ -27,8 +28,8 @@ pub enum FoundKind {
     Answer(String),
     /// `mine`: one of `[home] commands`, else the text typed after `>`.
     Run { command: String, terminal: bool, mine: bool },
-    /// A shell action by its name, done as its key would.
-    Action(String),
+    /// A shell action, done as its key would.
+    Action(Action),
     Window(u64),
     Setting { page: String, key: Option<String> },
 }
@@ -130,16 +131,16 @@ impl Subline {
             crate::action::ModKey::Alt => "Alt",
         };
         // The shell's own first; those that move the focused window after.
-        let of_window = |n: &str| n.starts_with("focus-") || n.starts_with("move-") || ["cycle-split", "grow-tile", "shrink-tile", "maximize-tile", "toggle-fullscreen", "close-window"].contains(&n);
-        let mut actions: Vec<_> = subline_config::ACTIONS.iter().filter(|a| !NOT_IN_PALETTE.contains(&a.name)).collect();
-        actions.sort_by_key(|a| of_window(a.name));
+        let of_window = |a: &Action| matches!(a.group(), ActionGroup::Focus | ActionGroup::Windows);
+        let mut actions: Vec<Action> = Action::ALL.iter().copied().filter(|a| !NOT_IN_PALETTE.contains(a)).collect();
+        actions.sort_by_key(of_window);
         for action in actions {
             let label = action.label();
-            if !keeps(format!("{label}\n{}", action.name)) {
+            if !keeps(format!("{label}\n{}", action.name())) {
                 continue;
             }
-            let key = self.keys.bindings.iter().find(|b| b.action == action.name).map(|b| b.combo.replace("Mod", main)).unwrap_or_default();
-            found.push(Found { kind: FoundKind::Action(action.name.to_owned()), title: label, note: key, icon: Some("applications-system-symbolic".to_owned()) });
+            let key = self.keys.bindings.iter().find(|b| b.action == action.name()).map(|b| b.combo.replace("Mod", main)).unwrap_or_default();
+            found.push(Found { kind: FoundKind::Action(action), title: label, note: key, icon: Some("applications-system-symbolic".to_owned()) });
         }
         if rest.is_empty() {
             return found;
@@ -243,10 +244,10 @@ impl Subline {
                 self.home_search_end();
                 self.launch(&command, None);
             }
-            FoundKind::Action(name) => {
-                let Ok(action) = serde_json::from_value::<subline_ipc::Action>(name.as_str().into()) else { return };
+            FoundKind::Action(action) => {
+                let action = *action;
                 self.home_search_end();
-                self.perform_bound(crate::action::Bound::Action(action));
+                self.perform(action);
             }
             FoundKind::Window(id) => {
                 let window = self.grids.windows().find(|w| crate::state::window_id(w) == *id).cloned();

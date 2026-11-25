@@ -9,22 +9,22 @@ use std::{
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use subline_config::{ACTIONS, Action, Combo, Settings, bind::Bound, edit_binding, same_combo};
+use subline_config::{Action, Combo, Label, Settings, bind::Bound, edit_binding, same_combo};
 use subline_i18n::tr;
 use subline_ipc::{Request, Response};
 
 use crate::{file::Shared, ipc, knobs, pages::PageCtx, ui::Ui, widgets};
 
 /// Entries of the dialog's action list after the named actions.
-const SPAWN_AT: usize = ACTIONS.len();
-const CELL_AT: usize = ACTIONS.len() + 1;
-const GRID_AT: usize = ACTIONS.len() + 2;
-const SEND_AT: usize = ACTIONS.len() + 3;
-const UNBIND_AT: usize = ACTIONS.len() + 4;
+const SPAWN_AT: usize = Action::ALL.len();
+const CELL_AT: usize = Action::ALL.len() + 1;
+const GRID_AT: usize = Action::ALL.len() + 2;
+const SEND_AT: usize = Action::ALL.len() + 3;
+const UNBIND_AT: usize = Action::ALL.len() + 4;
 
 fn label(bound: &Bound) -> String {
     match bound {
-        Bound::Action(name) => Action::get(name).map_or_else(|| (*name).to_owned(), |a| a.label()),
+        Bound::Action(action) => action.label(),
         Bound::Spawn(command) => tr!("keys-spawn", command = command.as_str()),
         Bound::Cell(n) => tr!("keys-cell", n = *n),
         Bound::Grid(n) => tr!("keys-grid", n = *n),
@@ -40,7 +40,7 @@ fn valid(bound: &Bound) -> bool {
 /// Its entry in the dialog's action list.
 fn index(bound: &Bound) -> usize {
     match bound {
-        Bound::Action(name) => ACTIONS.iter().position(|a| a.name == *name).unwrap_or(0),
+        Bound::Action(action) => Action::ALL.iter().position(|a| a == action).unwrap_or(0),
         Bound::Spawn(_) => SPAWN_AT,
         Bound::Cell(_) => CELL_AT,
         Bound::Grid(_) => GRID_AT,
@@ -455,7 +455,7 @@ impl BindingDialog {
             combo_row.set_text(c);
         }
         list.append(&combo_row);
-        let mut labels: Vec<String> = ACTIONS.iter().map(|a| a.label()).collect();
+        let mut labels: Vec<String> = Action::ALL.iter().map(|a| a.label()).collect();
         labels.extend([tr!("keys-action-spawn"), tr!("keys-action-cell"), tr!("keys-action-grid"), tr!("keys-action-send-to-grid"), tr!("keys-action-unbind")]);
         let action_row = widgets::combo_row(&tr!("keys-action"), &labels, None);
         list.append(&action_row);
@@ -591,7 +591,7 @@ impl BindingDialog {
             GRID_AT => Bound::Grid(self.number_row.value() as usize),
             SEND_AT => Bound::SendToGrid(self.number_row.value() as usize),
             UNBIND_AT => Bound::Unbind,
-            i => Bound::Action(ACTIONS.get(i).unwrap_or(&ACTIONS[0]).name),
+            i => Bound::Action(*Action::ALL.get(i).unwrap_or(&Action::ALL[0])),
         }
     }
 
@@ -676,82 +676,6 @@ impl BindingDialog {
 mod tests {
     use super::*;
 
-    /// Every action the compositor takes. A new one fails to compile in `listed` until it is
-    /// added there and here.
-    const EVERY: [subline_ipc::Action; 45] = {
-        use subline_ipc::Action::*;
-        [
-            FocusLeft,
-            FocusRight,
-            FocusUp,
-            FocusDown,
-            FocusDefaultCell,
-            CycleSplit,
-            GrowTile,
-            ShrinkTile,
-            CloseWindow,
-            ToggleDock,
-            Home,
-            Overview,
-            OverviewWhole,
-            ControlCenter,
-            ToggleKeyboard,
-            MoveTileLeft,
-            MoveTileRight,
-            MoveTileUp,
-            MoveTileDown,
-            Notifications,
-            Screenshot,
-            ScreenshotWindow,
-            PickColor,
-            Tutorial,
-            MaximizeTile,
-            FocusDisplayLeft,
-            FocusDisplayRight,
-            FocusDisplayUp,
-            FocusDisplayDown,
-            MoveWindowToDisplayLeft,
-            MoveWindowToDisplayRight,
-            MoveWindowToDisplayUp,
-            MoveWindowToDisplayDown,
-            Terminal,
-            ToggleFullscreen,
-            Restart,
-            CycleWindows,
-            CycleWindowsBack,
-            Lock,
-            Suspend,
-            PowerMenu,
-            Clipboard,
-            ToggleShaders,
-            LockHold,
-            KeepAwake,
-        ]
-    };
-
-    fn listed(action: subline_ipc::Action) -> bool {
-        use subline_ipc::Action::*;
-        match action {
-            FocusLeft | FocusRight | FocusUp | FocusDown | FocusDefaultCell | CycleSplit | GrowTile | ShrinkTile
-            | CloseWindow | ToggleDock | Home | Overview | OverviewWhole | ControlCenter | ToggleKeyboard | MoveTileLeft | MoveTileRight | MoveTileUp
-            | MoveTileDown | Notifications | Screenshot | MaximizeTile | FocusDisplayLeft | FocusDisplayRight | FocusDisplayUp | FocusDisplayDown | MoveWindowToDisplayLeft | MoveWindowToDisplayRight
-            | MoveWindowToDisplayUp | MoveWindowToDisplayDown | Terminal | ToggleFullscreen | Restart | CycleWindows | CycleWindowsBack | Lock | Suspend | PowerMenu | Clipboard | ToggleShaders | LockHold | KeepAwake | ScreenshotWindow | PickColor | Tutorial => EVERY.contains(&action),
-        }
-    }
-
-    #[test]
-    fn the_action_table_is_the_compositors() {
-        for a in ACTIONS {
-            let parsed: Result<subline_ipc::Action, _> = serde_json::from_value(serde_json::Value::String(a.name.to_owned()));
-            assert!(parsed.is_ok_and(listed), "{} is no action of the compositor's", a.name);
-        }
-        for action in EVERY {
-            let name = serde_json::to_value(action).unwrap();
-            assert!(ACTIONS.iter().any(|a| name == a.name), "{name} has no row in the action table");
-        }
-        subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_eq!(action_label("screenshot"), "화면 캡처"));
-    }
-
     #[test]
     fn actions_are_named_and_listed() {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
@@ -761,9 +685,10 @@ mod tests {
         });
         subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(action_label("cell:2"), "Go to cell 2"));
         assert!(!valid(&Bound::Spawn(String::new())));
-        for (i, a) in ACTIONS.iter().enumerate() {
-            assert_eq!(index(&Bound::Action(a.name)), i);
+        for (i, a) in Action::ALL.iter().enumerate() {
+            assert_eq!(index(&Bound::Action(*a)), i);
         }
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_eq!(action_label("screenshot"), "화면 캡처"));
         assert_eq!(index(&Bound::Unbind), UNBIND_AT);
     }
 
