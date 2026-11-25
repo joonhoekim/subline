@@ -1,9 +1,6 @@
 use std::{rc::Rc, time::Instant};
 
-use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
-    utils::{Logical, Point, Rectangle, Size},
-};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 use subline_i18n::tr;
 
 use crate::{theme::{FONT, FONT_BODY, FONT_LABEL, RADIUS}, look::pal};
@@ -158,8 +155,7 @@ pub(super) fn card_layout(note: &Note, paint: &mut Paint, width: i32, lines: usi
 #[allow(clippy::too_many_arguments)]
 pub(super) fn card_elements<R>(note: &mut Note, stamps: bool, draw: &mut Draw<R>, now: Instant, loc: Point<i32, Logical>, layout: &CardLayout, bg: [u8; 4], alpha: f32) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let Draw { renderer, paint, icons, scale } = draw;
     let (renderer, scale) = (&mut **renderer, *scale);
@@ -338,8 +334,7 @@ impl crate::panel::Panel {
 
     pub(crate) fn notes_elements<R>(&mut self, cx: &Cx, kit: &mut PageKit, draw: &mut Draw<R>, panel: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let mut elements = Vec::new();
         let scale = draw.scale;
@@ -448,8 +443,7 @@ impl Subline {
     /// The banner on display `here`, the keyboard's.
     pub fn banner_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         self.parts(here, |p| {
             let mut elements = Vec::new();
@@ -478,8 +472,7 @@ impl Subline {
 /// A window waiting for attention: its app's icon, its title, and its grid's number.
 fn attention_row<R>(draw: &mut Draw<R>, row: &crate::attention::Row, rect: Rectangle<i32, Logical>, alpha: f32) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let Draw { renderer, paint, icons, scale } = draw;
     let (renderer, scale) = (&mut **renderer, *scale);

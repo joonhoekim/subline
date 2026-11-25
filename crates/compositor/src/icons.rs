@@ -12,13 +12,10 @@ use std::{
 use smithay::{
     backend::{
         allocator::Fourcc,
-        renderer::{
-            ImportMem, Renderer,
-            element::{
+        renderer::element::{
                 Kind,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
             },
-        },
     },
     reexports::calloop::{LoopHandle, channel},
     utils::{Logical, Rectangle, Transform},
@@ -85,8 +82,7 @@ impl Icon {
         alpha: f32,
     ) -> Option<MemoryRenderBufferRenderElement<R>>
     where
-        R: Renderer + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let src = Rectangle::from_size((self.pixels.0 as f64, self.pixels.1 as f64).into());
         MemoryRenderBufferRenderElement::from_buffer(

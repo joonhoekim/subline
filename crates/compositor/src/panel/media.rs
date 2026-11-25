@@ -6,10 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
-    utils::{Logical, Point, Rectangle, Size},
-};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use subline_i18n::tr;
 
@@ -260,8 +257,7 @@ impl super::Panel {
 
     pub(super) fn media_elements<R>(&mut self, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let mut elements = Vec::new();
         let Some(player) = kit.providers.active_player().cloned() else {
@@ -378,8 +374,7 @@ impl super::Panel {
     /// The album art, else the player's icon, else its initial on its colour.
     fn media_art_elements<R>(&mut self, draw: &mut Draw<R>, player: &Player, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Some(art) = &player.art else { return app_mark_elements(draw, player, rect) };
         let scale = draw.scale;
@@ -401,8 +396,7 @@ impl super::Panel {
 
 fn app_mark_elements<R>(draw: &mut Draw<R>, player: &Player, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let scale = draw.scale;
     let px = (rect.size.w as f64 * scale).round() as u32;

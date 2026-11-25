@@ -3,7 +3,6 @@
 use std::time::{Duration, Instant};
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle},
 };
@@ -201,8 +200,7 @@ impl Osd {
 
     pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, providers: &Providers) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let now = cx.frame;
         if self.showing(now).is_none() {

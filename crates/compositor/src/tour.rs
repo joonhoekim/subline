@@ -5,7 +5,6 @@
 //! once a frame while a tour is under way.
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
     output::Output,
     utils::{Logical, Point, Rectangle},
 };
@@ -264,8 +263,7 @@ impl Tour {
 
     pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         if !self.here_is_mine(&cx.output) {
             return Vec::new();

@@ -66,7 +66,6 @@ impl Wallpaper {
     pub fn element<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, loop_handle: &LoopHandle<'static, State>, view: Rectangle<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
     where
         R: Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let path = settings.background_image.clone();
         if path.is_empty() {

@@ -115,10 +115,7 @@ impl<K> Default for Textures<K> {
 }
 
 /// Draws `content` into `kept`'s texture (reused when the size is the same) as showing `key`.
-pub fn bake_into<R: Bake, K: PartialEq + Picture>(renderer: &mut R, kept: &mut Option<Baked<R::TextureId, K>>, key: K, size: Size<i32, Physical>, scale: f64, content: &[ShellElement<R>]) -> bool
-where
-    R::TextureId: Clone + Send + 'static,
-{
+pub fn bake_into<R: Bake, K: PartialEq + Picture>(renderer: &mut R, kept: &mut Option<Baked<R::TextureId, K>>, key: K, size: Size<i32, Physical>, scale: f64, content: &[ShellElement<R>]) -> bool {
     let context = renderer.context_id();
     let reuse = kept.take().map(|b| b.texture);
     match renderer.bake(reuse, size, scale, content) {
@@ -134,7 +131,7 @@ where
 }
 
 /// A renderer shell pictures can be drawn into a texture with, and where that texture is kept for it.
-pub trait Bake: Renderer + ImportAll + ImportMem + Sized {
+pub trait Bake: Renderer<TextureId: Clone + Send + 'static> + ImportAll + ImportMem + Sized {
     fn kept<K>(textures: &mut Textures<K>) -> &mut Option<Baked<Self::TextureId, K>>;
     fn bake(&mut self, reuse: Option<Self::TextureId>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<Self::TextureId, String>;
     /// The picture a surface taken from a window had, as this renderer can draw it: the one it
@@ -249,7 +246,6 @@ impl Bake for PixmanRenderer {
 fn draw_all<R>(renderer: &mut R, target: &mut R::Framebuffer<'_>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<R>]) -> Result<(), String>
 where
     R: crate::bake::Bake,
-    R::TextureId: Clone + Send + 'static,
 {
     let output = Rectangle::from_size(size);
     let mut frame = renderer.render(target, size, Transform::Normal).map_err(|e| format!("{e:?}"))?;

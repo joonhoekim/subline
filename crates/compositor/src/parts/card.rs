@@ -1,9 +1,6 @@
 //! Cards: filled, or outlined in the look's edge; their corners round or square.
 
-use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
-    utils::{Logical, Point, Rectangle, Size},
-};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use crate::{
     look::{Card, pal, parts},
@@ -40,8 +37,7 @@ pub fn inside(rect: Rectangle<i32, Logical>, radius: i32) -> (Rectangle<i32, Log
 #[allow(clippy::too_many_arguments)]
 pub fn card<R>(paint: &mut Paint, renderer: &mut R, rect: Rectangle<i32, Logical>, radius: i32, fill: [u8; 4], scale: f64, alpha: f32) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     edged(paint, renderer, rect, radius, fill, pal().edge, scale, alpha)
 }
@@ -50,8 +46,7 @@ where
 #[allow(clippy::too_many_arguments)]
 pub fn edged<R>(paint: &mut Paint, renderer: &mut R, rect: Rectangle<i32, Logical>, radius: i32, fill: [u8; 4], edge: [u8; 4], scale: f64, alpha: f32) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let radius = self::radius(radius).min(rect.size.h / 2).min(rect.size.w / 2);
     let mut elements = Vec::new();

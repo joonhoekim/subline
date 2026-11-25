@@ -4,13 +4,10 @@
 //! button for each.
 
 use smithay::{
-    backend::renderer::{
-        ImportAll, ImportMem, Renderer,
-        element::{
+    backend::renderer::element::{
             Kind,
             solid::{SolidColorBuffer, SolidColorRenderElement},
         },
-    },
     input::keyboard::Keysym,
     output::Output,
     utils::{Logical, Point, Rectangle, Transform},
@@ -379,8 +376,7 @@ impl Picker {
 
     pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Some(open) = self.open.as_ref().filter(|o| o.output == cx.output) else { return Vec::new() };
         let Some(snap) = &open.snap else { return Vec::new() };

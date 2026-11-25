@@ -360,10 +360,7 @@ impl Subline {
 
     /// Makes `captures` as things are drawn now on `output`; those that wait for damage and see
     /// none wait for the next frame.
-    pub fn capture_with<R: ReadBack>(&mut self, renderer: &mut R, output: &Output, captures: Vec<Capture>)
-    where
-        R::TextureId: Clone + Send + 'static,
-    {
+    pub fn capture_with<R: ReadBack>(&mut self, renderer: &mut R, output: &Output, captures: Vec<Capture>) {
         let time = Duration::from(self.frames.clock.now());
         let (windows, ours): (Vec<_>, Vec<_>) = captures.into_iter().partition(|c| matches!(c.source, Source::Window(_)));
         if !ours.is_empty() {
@@ -374,10 +371,7 @@ impl Subline {
         }
     }
 
-    fn capture_output<R: ReadBack>(&mut self, renderer: &mut R, output: &Output, captures: Vec<Capture>, time: Duration)
-    where
-        R::TextureId: Clone + Send + 'static,
-    {
+    fn capture_output<R: ReadBack>(&mut self, renderer: &mut R, output: &Output, captures: Vec<Capture>, time: Duration) {
         let Some(mode) = output.current_mode() else {
             captures.into_iter().for_each(|c| c.reply.fail());
             return;
@@ -414,10 +408,7 @@ impl Subline {
         }
     }
 
-    fn capture_window<R: ReadBack>(&mut self, renderer: &mut R, capture: Capture, time: Duration)
-    where
-        R::TextureId: Clone + Send + 'static,
-    {
+    fn capture_window<R: ReadBack>(&mut self, renderer: &mut R, capture: Capture, time: Duration) {
         let Source::Window(window) = capture.source.clone() else { return };
         let Some(size) = self.capture_size(&capture.source) else {
             capture.reply.fail();

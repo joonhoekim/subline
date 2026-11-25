@@ -7,7 +7,7 @@ use std::{
 };
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer, element::solid::SolidColorBuffer},
+    backend::renderer::element::solid::SolidColorBuffer,
     utils::{Logical, Point, Rectangle},
 };
 use subline_gesture::{TouchEvent, VelocityTracker};
@@ -214,8 +214,7 @@ impl Subline {
     /// The login screen as drawn on display `here`; every display shows it.
     pub fn greeter_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let keys = self.greeter_keys(here);
         let typed = self.field.as_ref().map_or(0, |f| f.text.chars().count());
@@ -512,8 +511,7 @@ impl Greeter {
     /// The login screen on the display `cx` is, `typed` characters into the password.
     pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, keys: Option<i32>, typed: usize, battery: Option<(u8, bool)>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);

@@ -4,7 +4,6 @@
 use std::time::Duration;
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
     input::keyboard::{Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle, Size},
 };
@@ -214,8 +213,7 @@ impl Panel {
 
     pub(crate) fn clip_elements<R>(&mut self, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         self.clip_sync(cx, kit);
         let facts = facts(kit);

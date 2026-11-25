@@ -3,7 +3,6 @@ use std::time::Instant;
 use smithay::{
     desktop::Window,
     backend::renderer::{
-        ImportAll, ImportMem, Renderer,
         element::{
             Kind,
             solid::{SolidColorBuffer, SolidColorRenderElement},
@@ -432,8 +431,7 @@ impl TopBar {
     /// `out`: how far the notifications panel is out; `home_up`: home's own grid is up.
     pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &TopBarFacts, out: f64, home_up: bool) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
@@ -720,8 +718,7 @@ impl Subline {
     /// The top bar of display `here`, as drawn.
     pub fn top_bar_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         if self.top_bar_reserve() == 0 || self.top_bar_covered(here.display) {
             return Vec::new();

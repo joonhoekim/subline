@@ -6,13 +6,10 @@
 use std::time::Instant;
 
 use smithay::{
-    backend::renderer::{
-        ImportAll, ImportMem, Renderer,
-        element::{
+    backend::renderer::element::{
             Kind,
             solid::{SolidColorBuffer, SolidColorRenderElement},
         },
-    },
     input::keyboard::Keysym,
     output::Output,
     utils::{Logical, Point, Rectangle},
@@ -439,8 +436,7 @@ impl Subline {
 
     pub fn join_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Some(card) = self.join_card(here) else { return Vec::new() };
         let Some((name, password)) = self.join_typed() else { return Vec::new() };

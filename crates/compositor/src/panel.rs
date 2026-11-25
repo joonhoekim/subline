@@ -10,7 +10,6 @@ mod tray;
 use std::time::Instant;
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
     input::keyboard::{Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle, Size},
 };
@@ -324,8 +323,7 @@ impl Panel {
 
     fn page_elements<R>(&mut self, page: PageId, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         match page {
             PageId::Notifications => self.notes_elements(cx, kit, draw, rect),
@@ -604,8 +602,7 @@ impl Panel {
 
     pub fn render<R>(&mut self, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let mut elements = Vec::new();
         let Some(kind) = self.kind else { return elements };
@@ -796,8 +793,7 @@ impl Subline {
 
     pub fn panel_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let cc = self.displays.list[here.display].desk.shell.panel.page() == Some(PageId::ControlCenter);
         self.with_panel(here, cc, |panel, cx, kit, paint, icons| panel.render(cx, kit, &mut Draw { renderer, paint, icons, scale }))

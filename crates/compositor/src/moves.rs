@@ -5,7 +5,6 @@
 use std::time::{Duration, Instant};
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
     desktop::Window,
     utils::{Logical, Point, Rectangle, Size},
 };
@@ -159,8 +158,7 @@ impl MoveMap {
 
     pub fn render<R>(&self, cx: &Cx, draw: &mut Draw<R>, motion: &(Motion, Motion)) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Some(view) = self.view(cx.frame, cx.grid, cx.layout, motion, cx.viewport, cx.work_area()) else { return Vec::new() };
         let Draw { renderer, paint, scale, .. } = draw;
@@ -212,8 +210,7 @@ impl Blocked {
 
     pub fn render<R>(&self, cx: &Cx, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let lit = self.glow.value(cx.frame).clamp(0.0, 1.0);
         if lit < 0.01 {

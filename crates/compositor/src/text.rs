@@ -5,7 +5,6 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            ImportMem, Renderer,
             element::{
                 Kind,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
@@ -131,8 +130,7 @@ impl Label {
         alpha: f32,
     ) -> Option<MemoryRenderBufferRenderElement<R>>
     where
-        R: Renderer + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let src = Rectangle::from_size((self.pixels.0 as f64, self.pixels.1 as f64).into());
         let (loc, size) = (loc - Point::from((self.pad, self.pad)), self.size + Size::from((2 * self.pad, 2 * self.pad)));
@@ -161,8 +159,7 @@ impl Label {
         alpha: f32,
     ) -> Option<MemoryRenderBufferRenderElement<R>>
     where
-        R: Renderer + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let src = Rectangle::from_size((self.pixels.0 as f64, self.pixels.1 as f64).into());
         MemoryRenderBufferRenderElement::from_buffer(
@@ -190,8 +187,7 @@ impl Label {
         alpha: f32,
     ) -> Option<MemoryRenderBufferRenderElement<R>>
     where
-        R: Renderer + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let src = Rectangle::new((0.0, rows.start as f64).into(), (self.pixels.0 as f64, (rows.end - rows.start) as f64).into());
         MemoryRenderBufferRenderElement::from_buffer(renderer, loc.to_f64().to_physical(scale), &self.buffer, Some(alpha), Some(src), Some(size), Kind::Unspecified).ok()
@@ -208,8 +204,7 @@ impl Label {
         alpha: f32,
     ) -> Option<MemoryRenderBufferRenderElement<R>>
     where
-        R: Renderer + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let src = Rectangle::new((cols.start as f64, 0.0).into(), ((cols.end - cols.start) as f64, self.pixels.1 as f64).into());
         MemoryRenderBufferRenderElement::from_buffer(renderer, loc.to_f64().to_physical(scale), &self.buffer, Some(alpha), Some(src), Some(size), Kind::Unspecified).ok()

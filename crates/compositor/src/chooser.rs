@@ -5,14 +5,11 @@
 use std::time::Instant;
 
 use smithay::{
-    backend::renderer::{
-        ImportAll, ImportMem, Renderer,
-        element::{
+    backend::renderer::element::{
             Kind,
             solid::{SolidColorBuffer, SolidColorRenderElement},
             utils::RescaleRenderElement,
         },
-    },
     desktop::Window,
     input::keyboard::Keysym,
     output::Output,
@@ -285,8 +282,7 @@ impl Chooser {
 
     pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, home: &mut Home) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Some(open) = self.open.as_ref().filter(|o| o.output == cx.output && !self.hidden) else { return Vec::new() };
         let Draw { renderer, paint, icons, scale } = draw;
@@ -479,10 +475,7 @@ impl Subline {
     }
 
     /// `output` as it looks without the sheet, made small for its card.
-    pub fn chooser_thumb_with<R: ReadBack>(&mut self, renderer: &mut R, output: &Output)
-    where
-        R::TextureId: Clone + Send + 'static,
-    {
+    pub fn chooser_thumb_with<R: ReadBack>(&mut self, renderer: &mut R, output: &Output) {
         let Some(view) = self.space.output_geometry(output) else { return };
         let scale = output.current_scale().fractional_scale();
         self.chooser.hidden = true;

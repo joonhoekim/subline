@@ -9,8 +9,7 @@ use crate::{glass::GlassSlot, look::current, render::ShellElement};
 /// look's panels are, or as it is.
 pub fn glassed<R>(rect: Rectangle<i32, Logical>, radius: i32, tint: [u8; 4], scale: f64, alpha: f32, fill: Vec<ShellElement<R>>) -> Vec<ShellElement<R>>
 where
-    R: smithay::backend::renderer::ImportAll + smithay::backend::renderer::ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let Some(glass) = current().glass else { return fill };
     let mut elements = Vec::with_capacity(fill.len() + 1);

@@ -8,7 +8,6 @@ use std::time::Instant;
 
 use smithay::{
     backend::renderer::{
-        ImportAll, ImportMem, Renderer,
         element::{
             Kind,
             solid::{SolidColorBuffer, SolidColorRenderElement},
@@ -603,8 +602,7 @@ impl Tiles {
     /// The touched line, the lifted tile with its shadow, and where it (or a dock icon) would land.
     pub fn render<R>(&mut self, scene: &Scene, draw: &mut Draw<R>, blurred: Option<&crate::wallpaper::Blurred>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let now = scene.frame;
         let Draw { renderer, paint, scale, .. } = draw;
@@ -693,8 +691,7 @@ pub fn lifted_alpha(scale: f64) -> f32 {
 
 fn lifted_elements<R>(space: &Space<Window>, renderer: &mut R, window: &Window, rect: Rectangle<f64, Logical>, alpha: f32, scale: f64) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let Some(geometry) = space.element_geometry(window) else { return Vec::new() };
     let zoom = rect.size.w / geometry.size.w.max(1) as f64;
@@ -721,8 +718,7 @@ impl Subline {
 
     pub fn tiles_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         self.parts(here, |p| {
             let Desk { tiles, shell, camera, motion, cells, comings, grid_cells, overview, wallpaper, .. } = &mut *p.desk;

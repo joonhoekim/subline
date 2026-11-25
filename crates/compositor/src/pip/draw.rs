@@ -14,7 +14,6 @@ impl Subline {
     pub fn pip_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let alpha = self.pip_alpha(&here.output);
         if alpha <= 0.0 || self.pip.entries.is_empty() {

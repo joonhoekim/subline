@@ -9,13 +9,10 @@ use std::time::Duration;
 use smithay::{
     backend::{
         input::{Axis, AxisSource, ButtonState, InputTime},
-        renderer::{
-            ImportAll, ImportMem, Renderer,
-            element::{
+        renderer::element::{
                 Kind,
                 solid::{SolidColorBuffer, SolidColorRenderElement},
             },
-        },
     },
     input::pointer::AxisFrame,
     reexports::calloop::timer::{TimeoutAction, Timer},
@@ -399,8 +396,7 @@ impl Subline {
     /// The pad on display `here`, under the keyboard.
     pub fn input_pad_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let layout = self.input_pad_layout(here);
         let toggle_text = if self.input_pad.keys { tr!("input-pad-hide-keys") } else { tr!("input-pad-show-keys") };

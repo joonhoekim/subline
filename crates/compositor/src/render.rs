@@ -68,7 +68,6 @@ impl Subline {
     pub fn render_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let started = Instant::now();
         let bakes = self.bake_counts(here.display);
@@ -100,7 +99,6 @@ impl Subline {
     pub fn windows_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, elements: &mut Vec<ShellElement<R>>, laps: &mut Laps)
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let (popup_window, stamp) = (self.input_popup_window(), self.layout_stamp());
         let under_panel = crate::home::panel(&self.settings, self.grids.get(here.grid)).is_some();
@@ -202,7 +200,6 @@ impl Subline {
     pub fn carried_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let sharp = self.settings.flag("display.sharp_scaling") && renderer.sharpens();
         let Subline { displays, space, window_fades, .. } = self;
@@ -227,7 +224,6 @@ impl Subline {
     pub fn wallpaper_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, elements: &mut Vec<ShellElement<R>>, laps: &mut Laps)
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let now = here.frame;
         let view = here.viewport;
@@ -278,7 +274,6 @@ fn cut(window: &Window, content: Rectangle<f64, Logical>, cell: Option<Rectangle
 fn window_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32, zoom: f64, sharp: bool, cut: Option<Rectangle<f64, Logical>>) -> Vec<ShellElement<R>>
 where
     R: crate::bake::Bake,
-    R::TextureId: Clone + Send + 'static,
 {
     let rescale = |e| RescaleRenderElement::from_element(e, origin, zoom);
     let sharp = sharp && (zoom - 1.0).abs() > 1e-4;
@@ -313,7 +308,6 @@ where
 pub fn surface_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32) -> Vec<WaylandSurfaceRenderElement<R>>
 where
     R: crate::bake::Bake,
-    R::TextureId: Clone + Send + 'static,
 {
     let Some(toplevel) = window.toplevel() else { return window.render_elements(renderer, origin, scale, alpha) };
     let surface = toplevel.wl_surface();

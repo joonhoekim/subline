@@ -174,7 +174,6 @@ impl Subline {
     pub fn osk_menu_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let open = self.osk_menu_place().map(|(panel, rows, from)| {
             let marks = rows.iter().map(|(_, item)| item.mark(self)).collect();

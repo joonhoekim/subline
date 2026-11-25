@@ -8,7 +8,6 @@ use std::{
 
 use smithay::{
     backend::renderer::{
-        ImportAll, ImportMem, Renderer,
         element::{
             Kind,
             solid::{SolidColorBuffer, SolidColorRenderElement},
@@ -444,8 +443,7 @@ impl Dock {
 
     pub fn render<R>(&mut self, cx: &Cx, scene: &Scene, kit: &mut DockKit, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Some(layout) = self.layout(cx, scene, kit) else { return Vec::new() };
         let now = cx.frame;
@@ -510,8 +508,7 @@ impl Dock {
     /// and an app just dropped off the dock.
     fn lifted_elements<R>(&self, home: &mut Home, draw: &mut Draw<R>, now: Instant) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let mut elements = Vec::new();
         if let Some((item, center, size)) = self.ghost.clone() {
@@ -554,8 +551,7 @@ impl Dock {
 
     fn menu_elements<R>(&mut self, cx: &Cx, home: &mut Home, draw: &mut Draw<R>, layout: &DockLayout) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let open = self.menu(cx, layout).map(|(panel, item, rows)| self.menu_drawn(home, layout, panel, item, rows));
         let Some((menu, t)) = self.menu_fade.follow(open, cx.frame, cx.config.spring_omega) else { return Vec::new() };
@@ -1096,8 +1092,7 @@ fn name(home: &mut Home, item: &Item) -> String {
 /// shrinks below the pressed size.
 fn icon<R>(home: &mut Home, draw: &mut Draw<R>, item: &Item, center: Point<f64, Logical>, k: f64, fade: f32) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let Draw { renderer, paint, icons, scale } = draw;
     let scale = *scale;
@@ -1152,8 +1147,7 @@ impl Subline {
 
     pub fn dock_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         self.with_dock(here, |dock, cx, scene, kit, paint, icons| dock.render(cx, scene, kit, &mut Draw { renderer, paint, icons, scale }))
     }

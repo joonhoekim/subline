@@ -4,7 +4,6 @@ use std::{
 };
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
     desktop::{Space, Window},
     output::Output,
     utils::{Logical, Point, Rectangle, Size},
@@ -1056,8 +1055,7 @@ impl Overview {
     /// the tiles' labels.
     pub fn render<R>(scene: &Scene, draw: &mut Draw<R>, motion: &(Motion, Motion), held: Held, facts: Option<GridFacts>, blurred: Option<&crate::wallpaper::Blurred>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
@@ -1446,8 +1444,7 @@ impl Subline {
     /// The overview of display `here`.
     pub fn overview_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let held = self.overview_held(here.display);
         let overview = self.displays.list[here.display].desk.shell.view == View::Overview;

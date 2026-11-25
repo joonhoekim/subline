@@ -1,7 +1,6 @@
 //! The notifications panel's tabs: which there are, and their header.
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
     input::keyboard::{Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle},
 };
@@ -153,8 +152,7 @@ pub(super) fn stepped(index: usize, step: isize, wraps: bool, count: usize) -> u
 /// The tabs' names, and behind them a mark that goes where the tabs stand.
 pub(super) fn tab_header_elements<R>(paint: &mut Paint, renderer: &mut R, scale: f64, panel: Rectangle<i32, Logical>, tabs: &[PageId], pos: f64) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let mut elements = Vec::new();
     let cells = header_cells(paint, panel, tabs);

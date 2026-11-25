@@ -1066,7 +1066,6 @@ impl Subline {
     pub fn output_elements<R>(&mut self, renderer: &mut R, output: &Output, scale: f64) -> Vec<OutputElement<R>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         if let Some(source) = self.displays.mirror(output).map(|m| m.source.clone()) {
             return self.mirror_elements(renderer, output, &source);
@@ -1086,7 +1085,6 @@ impl Subline {
     fn mirror_elements<R>(&mut self, renderer: &mut R, output: &Output, source: &Output) -> Vec<OutputElement<R>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let (Some(view), Some(from), Some(to)) = (self.space.output_geometry(source), source.current_mode(), output.current_mode()) else { return Vec::new() };
         let scale = source.current_scale().fractional_scale();

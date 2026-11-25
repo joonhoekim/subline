@@ -170,10 +170,7 @@ impl Subline {
     }
 
     /// `shot` drawn by `renderer` as the screen is drawn now: RGBA rows from the top, and the size.
-    pub fn shot_with<R: ReadBack>(&mut self, renderer: &mut R, shot: &Shot) -> Result<(Vec<u8>, (u32, u32)), String>
-    where
-        R::TextureId: Clone + Send + 'static,
-    {
+    pub fn shot_with<R: ReadBack>(&mut self, renderer: &mut R, shot: &Shot) -> Result<(Vec<u8>, (u32, u32)), String> {
         let pixels = |rgba: Vec<u8>, size: Size<i32, Physical>| (rgba, (size.w as u32, size.h as u32));
         match shot {
             // Upright: a turned display's picture is its mode turned.

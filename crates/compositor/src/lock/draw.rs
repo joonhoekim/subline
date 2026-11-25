@@ -207,8 +207,7 @@ fn lock_size(size: f32, ts: f32) -> f32 {
 
 pub fn elements<R>(items: Items, tools: &mut Tools<'_, R>, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
 where
-    R: smithay::backend::renderer::Renderer + smithay::backend::renderer::ImportAll + smithay::backend::renderer::ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let mut out = Vec::new();
     let mut solid = 0;

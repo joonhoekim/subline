@@ -108,7 +108,6 @@ impl Subline {
     pub(super) fn lock_own_elements<R>(&mut self, output: &Output, view: Rectangle<i32, Logical>, renderer: &mut R, scale: f64, panel: Panel, alpha: f32) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let m = model(&self.lock_facts(), panel);
         // The next minute's clock, a count down's next step or a player's next second: one timer

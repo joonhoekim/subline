@@ -213,7 +213,6 @@ impl Empty {
     pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, content: Content, slots: Vec<HomeSlot>, seen: impl Fn(Rectangle<f64, Logical>) -> Rectangle<f64, Logical>) -> Vec<ShellElement<R>>
     where
         R: Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         if content != Content::Cover {
             self.covers.clear();
@@ -262,7 +261,6 @@ impl Empty {
 fn cover_content<R>(paint: &mut crate::text::Paint, renderer: &mut R, scale: f64, key: &CoverKey) -> Vec<ShellElement<R>>
 where
     R: Bake,
-    R::TextureId: Clone + Send + 'static,
 {
     let (w, h) = (key.view.w, key.view.h);
     let center_x = w / 2;
@@ -380,7 +378,6 @@ impl Subline {
     pub fn cover_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let content = self.empty_content();
         self.parts(here, |p| {

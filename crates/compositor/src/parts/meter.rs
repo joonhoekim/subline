@@ -1,9 +1,6 @@
 //! Meters: a bar, or a row of dots lit as far as the value.
 
-use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
-    utils::{Logical, Rectangle},
-};
+use smithay::utils::{Logical, Rectangle};
 
 use crate::{
     look::{Meter, pal, parts},
@@ -14,8 +11,7 @@ use crate::{
 /// A row of round dots across `rect`, one colour each.
 pub fn dots<R>(paint: &mut Paint, renderer: &mut R, rect: Rectangle<i32, Logical>, colors: &[[u8; 4]], scale: f64, alpha: f32) -> Option<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let label = paint.figure(super::figures::dots_key(rect.size, colors), scale, || super::figures::dots(rect.size, colors, scale));
     label.shell(renderer, rect.loc, scale, alpha)

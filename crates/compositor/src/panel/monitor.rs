@@ -6,10 +6,7 @@ mod dots;
 pub(crate) mod figure;
 mod graphs;
 
-use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
-    utils::{Logical, Point, Rectangle, Size},
-};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 use subline_i18n::tr;
 use subline_sysinfo::{Battery, Charge};
 
@@ -447,8 +444,7 @@ fn faded(color: [u8; 4], alpha: f64) -> [u8; 4] {
 
 pub(super) fn elements<R>(cx: &Cx, kit: &PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let Draw { renderer, paint, scale, .. } = draw;
     let (renderer, scale) = (&mut **renderer, *scale);

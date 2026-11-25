@@ -233,7 +233,6 @@ impl WindowFades {
     pub fn late_elements<R>(&mut self, renderer: &mut R, window: &Window, drawn: Rectangle<f64, Logical>, laid: Rectangle<f64, Logical>, scale: f64, alpha: f32, now: Instant) -> Option<(Rectangle<f64, Logical>, Vec<ShellElement<R>>)>
     where
         R: Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let r = self.resizing.iter_mut().find(|r| &r.window == window)?;
         if r.turn.is_none() {
@@ -315,10 +314,7 @@ impl WindowFades {
     /// it was then: under the camera's `presence`.
     /// Those `front` go over the top bar with the fullscreen windows.
     #[allow(clippy::too_many_arguments)]
-    pub fn ghost_elements<R: crate::bake::Bake>(&self, renderer: &R, output: &Output, front: bool, now: Instant, scale: f64, presence: f32, view: Point<f64, Logical>, grow: f64) -> Vec<ShellElement<R>>
-    where
-        R::TextureId: Clone + Send + 'static,
-    {
+    pub fn ghost_elements<R: crate::bake::Bake>(&self, renderer: &R, output: &Output, front: bool, now: Instant, scale: f64, presence: f32, view: Point<f64, Logical>, grow: f64) -> Vec<ShellElement<R>> {
         let mut elements = Vec::new();
         for ghost in self.closing.iter().filter(|g| &g.output == output && g.front == front) {
             let shown = ghost.reveal.value(now).clamp(0.0, 1.0);
@@ -387,7 +383,6 @@ impl crate::bake::Picture for () {
 fn picture<R>(renderer: &mut R, window: &Window, scale: f64, kept: &mut Option<crate::bake::Baked<R::TextureId, ()>>)
 where
     R: Bake,
-    R::TextureId: Clone + Send + 'static,
 {
     let geometry = window.geometry();
     let origin = Point::<i32, Logical>::default() - geometry.loc;
@@ -411,7 +406,6 @@ pub fn laid_size(window: &Window) -> smithay::utils::Size<f64, Logical> {
 pub fn turned_elements<R>(renderer: &mut R, window: &Window, rect: Rectangle<f64, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>
 where
     R: crate::bake::Bake,
-    R::TextureId: Clone + Send + 'static,
 {
     let geometry = window.geometry().to_f64();
     if geometry.size.w <= 0.0 || geometry.size.h <= 0.0 {

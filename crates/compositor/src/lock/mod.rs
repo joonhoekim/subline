@@ -366,7 +366,6 @@ impl Subline {
     pub fn lock_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         self.lock_check_client();
         let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
@@ -395,7 +394,6 @@ impl Subline {
     pub fn lock_leaving_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let Some(leaving) = &self.lock.leaving else { return Vec::new() };
         let Some(view) = self.space.output_geometry(output) else { return Vec::new() };

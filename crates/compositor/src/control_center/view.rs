@@ -1,9 +1,6 @@
 use std::time::Instant;
 
-use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
-    utils::{Logical, Point, Rectangle, Size},
-};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use crate::{theme::{FONT, FONT_SMALL, RADIUS_SMALL}, look::pal};
 use subline_i18n::tr;
@@ -225,8 +222,7 @@ impl Canvas {
 
     pub fn elements<R>(self, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
@@ -428,8 +424,7 @@ impl crate::panel::Panel {
 
     pub(crate) fn cc_elements<R>(&mut self, cx: &Cx, kit: &mut PageKit, draw: &mut Draw<R>, panel: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let lang = subline_i18n::lang();
         if self.cc.label_w.is_none_or(|(l, _)| l != lang) {

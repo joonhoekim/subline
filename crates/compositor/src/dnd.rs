@@ -18,14 +18,11 @@ use std::{
 use smithay::{
     backend::{
         input::InputTime,
-        renderer::{
-            ImportAll, Renderer,
-            element::{
+        renderer::element::{
                 Kind,
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
                 utils::RescaleRenderElement,
             },
-        },
     },
     input::{
         Seat,
@@ -339,8 +336,7 @@ impl Subline {
     /// The icon at the point the drag follows, on the display showing `view`.
     pub fn dnd_elements<R>(&self, renderer: &mut R, scale: f64, view: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + smithay::backend::renderer::ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Some(drag) = &self.dnd else { return Vec::new() };
         let Some(icon) = drag.icon.as_ref().filter(|i| i.alive()) else { return Vec::new() };

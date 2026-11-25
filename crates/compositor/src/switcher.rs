@@ -4,7 +4,6 @@
 use std::time::Instant;
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
     desktop::Window,
     input::keyboard::{Keysym, ModifiersState},
     utils::{IsAlive, Logical, Point, Rectangle, Size},
@@ -171,8 +170,7 @@ impl Switcher {
 
     pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, home: &mut Home) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let now = cx.frame;
         let Some(open) = self.open.as_ref().or(self.leaving.as_ref()) else { return Vec::new() };

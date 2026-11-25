@@ -74,7 +74,6 @@ impl Subline {
     pub fn layer_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64, layer: Layer, elements: &mut Vec<ShellElement<R>>)
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         for (surface, at) in self.layers_on(output, &[layer]) {
             let origin = at.to_physical_precise_round(scale);

@@ -1,12 +1,9 @@
 use smithay::{
-    backend::renderer::{
-        ImportAll, ImportMem, Renderer,
-        element::{
+    backend::renderer::element::{
             Kind,
             solid::{SolidColorBuffer, SolidColorRenderElement},
             utils::CropRenderElement,
         },
-    },
     utils::{Logical, Physical, Point, Rectangle, Size},
 };
 
@@ -15,16 +12,14 @@ use crate::{icons::Icon, render::ShellElement, text::{Label, Paint}};
 impl Label {
     pub fn shell<R>(&self, renderer: &mut R, loc: Point<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         self.element(renderer, loc, scale, alpha).map(ShellElement::Memory)
     }
 
     pub fn shell_sized<R>(&self, renderer: &mut R, loc: Point<i32, Logical>, size: Size<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         self.element_sized(renderer, loc, size, scale, alpha).map(ShellElement::Memory)
     }
@@ -38,8 +33,7 @@ impl Label {
 impl Icon {
     pub fn shell<R>(&self, renderer: &mut R, rect: Rectangle<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         self.element(renderer, rect, scale, alpha).map(ShellElement::Memory)
     }
@@ -49,8 +43,7 @@ impl Icon {
 #[allow(clippy::too_many_arguments)]
 pub fn centered<R>(paint: &mut Paint, renderer: &mut R, text: &str, font: f32, color: [u8; 4], rect: Rectangle<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let label = paint.label(text, font, color, scale);
     label.shell(renderer, label.centered_in(rect), scale, alpha)
@@ -66,8 +59,7 @@ pub fn premultiplied(c: [u8; 4]) -> [u8; 4] {
 #[allow(clippy::too_many_arguments)]
 pub fn pill<R>(paint: &mut Paint, renderer: &mut R, text: &str, font: f32, color: [u8; 4], bg: [u8; 4], rect: Rectangle<i32, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let mut elements: Vec<_> = centered(paint, renderer, text, font, color, rect, scale, alpha).into_iter().collect();
     elements.extend(paint.rounded(rect.size, rect.size.h / 2, bg, scale).shell(renderer, rect.loc, scale, alpha));
@@ -77,8 +69,7 @@ where
 /// A close button: × on a disc filling `circle`.
 pub fn close_disc<R>(paint: &mut Paint, renderer: &mut R, circle: Rectangle<i32, Logical>, font: f32, bg: [u8; 4], scale: f64, alpha: f32) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let mut elements: Vec<_> = centered(paint, renderer, "×", font, crate::look::pal().white, circle, scale, alpha).into_iter().collect();
     elements.extend(paint.rounded(circle.size, circle.size.w / 2, bg, scale).shell(renderer, circle.loc, scale, alpha));
@@ -176,8 +167,7 @@ impl<K: PartialEq> MenuFade<K> {
 /// faded as much.
 pub fn menu<R>(paint: &mut Paint, renderer: &mut R, menu: &Menu, t: f64, grow: f64, scale: f64) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     use crate::theme::{FONT, RADIUS};
     let Menu { panel, title, rows, marks, pressed, from } = menu;
@@ -243,8 +233,7 @@ pub fn app_tile_color(name: Option<&str>) -> [u8; 4] {
 #[allow(clippy::too_many_arguments)]
 pub fn app_mark<R>(paint: &mut Paint, renderer: &mut R, icon: Option<&Icon>, initial: Option<Initial>, rect: Rectangle<i32, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     if let Some(icon) = icon {
         return icon.shell(renderer, rect, scale, alpha).into_iter().collect();
@@ -261,8 +250,7 @@ where
 
 pub fn cropped<R>(elements: Vec<ShellElement<R>>, clip: Rectangle<i32, Physical>, scale: f64) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let crop = |e| match e {
         ShellElement::Memory(m) => CropRenderElement::from_element(m, scale, clip).map(ShellElement::Cropped),
@@ -302,8 +290,7 @@ pub fn progress_fill<R>(
     alpha: f32,
 ) -> Option<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let w = (rect.size.w as f64 * fraction.clamp(0.0, 1.0)).round() as i32;
     if w <= 0 {
@@ -321,8 +308,7 @@ where
 #[allow(clippy::too_many_arguments)]
 pub fn rounded_slab<R>(paint: &mut Paint, renderer: &mut R, middle: &mut SolidColorBuffer, rect: Rectangle<i32, Logical>, radius: i32, color: [u8; 4], scale: f64, alpha: f32) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let Size { w, h, .. } = rect.size;
     let small = (w as f64 * h as f64 * scale * scale) < (256 * 256) as f64;
@@ -355,8 +341,7 @@ where
 #[allow(clippy::too_many_arguments)]
 pub fn rounded_band<R>(paint: &mut Paint, renderer: &mut R, rect: Rectangle<i32, Logical>, radius: i32, color: [u8; 4], scale: f64, alpha: f32) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let Size { w, h, .. } = rect.size;
     let r = radius.min(h / 2);
@@ -395,8 +380,7 @@ pub fn spark_bars(values: impl DoubleEndedIterator<Item = f64>, max: f64, rect: 
 
 pub fn spark<R>(paint: &mut crate::text::Paint, renderer: &mut R, bars: &[Rectangle<i32, Logical>], color: [u8; 4], scale: f64) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     bars.iter().filter_map(|r| paint.rounded(r.size, 0, color, scale).element(renderer, r.loc, scale, 1.0).map(ShellElement::Memory)).collect()
 }

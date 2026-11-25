@@ -6,7 +6,6 @@ use std::{collections::HashMap, time::Instant};
 
 use smithay::{
     backend::renderer::{
-        ImportAll, ImportMem, Renderer,
         element::{Kind, solid::{SolidColorBuffer, SolidColorRenderElement}},
     },
     desktop::Window,
@@ -692,7 +691,6 @@ impl Home {
     pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, baked: &mut HomeBaked, facts: &HomeFacts, slots: Vec<(HomeSlot, f64)>, dim: f64) -> Vec<ShellElement<R>>
     where
         R: Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         if slots.is_empty() {
             return Vec::new();
@@ -831,8 +829,7 @@ impl Home {
     #[allow(clippy::too_many_arguments)]
     fn content<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, frame: &Frame, facts: &HomeFacts, at: [Point<i32, Logical>; 4], offset: f64, cull: bool) -> [Vec<ShellElement<R>>; 4]
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let alpha = 1.0;
         let view = frame.view;
@@ -1016,8 +1013,7 @@ impl Home {
 /// A box's rounded outline, its top line left out between `gap`'s two x.
 fn group_box<R>(paint: &mut crate::text::Paint, renderer: &mut R, rect: Rectangle<i32, Logical>, gap: (i32, i32), color: [u8; 4], scale: f64) -> Vec<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     use crate::text::Corner::*;
     let r = GROUP_RADIUS.min(rect.size.w / 2).min(rect.size.h / 2);
@@ -1620,7 +1616,6 @@ impl Subline {
     pub fn home_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let overview = self.overview_zoom();
         let open = match self.home.menu.as_ref().filter(|m| m.output == here.output).map(|m| (m.app, m.icon)) {

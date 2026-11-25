@@ -12,7 +12,6 @@ use std::{
 use smithay::{
     reexports::calloop::timer::{TimeoutAction, Timer},
     backend::renderer::{
-        ImportAll, ImportMem, Renderer,
         element::{
             Kind,
             solid::{SolidColorBuffer, SolidColorRenderElement},
@@ -374,8 +373,7 @@ impl Subline {
     /// labels as the windows are.
     pub fn coming_elements<R>(&mut self, here: &crate::surfaces::Here, renderer: &mut R, scale: f64, held: bool) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let (now, omega) = (here.frame, self.recognizer.config.spring_omega);
         // Each card where the camera shows its tile: sprung from where the tile was put from,

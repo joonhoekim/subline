@@ -5,15 +5,12 @@
 use smithay::{
     backend::{
         allocator::Fourcc,
-        renderer::{
-            ImportAll, ImportMem, Renderer,
-            element::{
+        renderer::element::{
                 Kind,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
                 utils::RescaleRenderElement,
             },
-        },
     },
     input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
     utils::{Logical, Physical, Point, Rectangle, Size, Transform},
@@ -52,8 +49,7 @@ impl Subline {
     /// The cursor on the display showing `view`, if the pointer is there.
     pub fn cursor_elements<R>(&mut self, renderer: &mut R, scale: f64, view: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let (pos, status) = match self.pen_cursor_shown() {
             Some(tool) => tool,

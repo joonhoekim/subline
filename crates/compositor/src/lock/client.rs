@@ -138,7 +138,6 @@ impl Subline {
     pub(super) fn lock_client_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64, alpha: f32) -> Option<Vec<ShellElement<R>>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let view = self.space.output_geometry(output)?;
         let origin = view.loc.to_physical_precise_round(scale);

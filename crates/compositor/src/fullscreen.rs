@@ -152,7 +152,6 @@ impl Subline {
     pub fn fullscreen_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let windows = self.fullscreen_in_front(here.display);
         let popup_window = self.input_popup_window();

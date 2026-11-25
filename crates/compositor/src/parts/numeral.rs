@@ -1,9 +1,6 @@
 //! Big numbers: in the shell's font, or as figures (dots or seven segments) where the look says.
 
-use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
-    utils::{Logical, Point, Size},
-};
+use smithay::utils::{Logical, Point, Size};
 
 use super::figures as figure;
 use crate::{
@@ -31,8 +28,7 @@ pub fn numeral_size(text: &str, pitch: f64) -> Size<i32, Logical> {
 #[allow(clippy::too_many_arguments)]
 pub fn numeral<R>(paint: &mut Paint, renderer: &mut R, text: &str, pitch: f64, color: [u8; 4], at: Point<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     let text = text.to_uppercase();
     let label = match parts().numbers {

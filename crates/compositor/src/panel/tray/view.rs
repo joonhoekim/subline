@@ -1,7 +1,4 @@
-use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
-    utils::{Logical, Point, Rectangle, Size},
-};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use super::*;
 use crate::picture::shrink;
@@ -16,8 +13,7 @@ use crate::{
 impl Panel {
     pub(crate) fn tray_elements<R>(&mut self, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let tray = kit.providers.tray.clone();
         let now = cx.frame;
@@ -44,8 +40,7 @@ impl Panel {
 
     fn tray_grid_elements<R>(&mut self, cx: &Cx, tray: &Tray, draw: &mut Draw<R>, loc: Point<i32, Logical>, width: i32) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let mut elements = Vec::new();
         let shown: Vec<&Item> = tray.shown().collect();
@@ -78,8 +73,7 @@ impl Panel {
 
     fn tray_icon_elements<R>(&mut self, draw: &mut Draw<R>, item: &Item, rect: Rectangle<i32, Logical>, px: u32) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let scale = draw.scale;
         let initial = || crate::draw::Initial { name: item.name(), font: 18.0, tile: Some((crate::draw::app_tile_color(Some(item.name())), rect.size.w / 5)) };
@@ -108,8 +102,7 @@ impl Panel {
 
     fn tray_menu_elements<R>(&self, tray: &Tray, level: usize, draw: &mut Draw<R>, loc: Point<i32, Logical>, width: i32) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);

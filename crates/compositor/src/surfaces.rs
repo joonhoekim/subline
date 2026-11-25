@@ -702,7 +702,6 @@ impl Subline {
     pub fn surfaces_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let view = here.viewport;
         let held = self.modal();

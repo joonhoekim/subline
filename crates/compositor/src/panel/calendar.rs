@@ -4,7 +4,6 @@
 use std::time::{Duration, Instant};
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
     input::keyboard::Keysym,
     utils::{Logical, Point, Rectangle, Size},
 };
@@ -410,8 +409,7 @@ impl super::Panel {
 
     pub(super) fn calendar_elements<R>(&mut self, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let today = today();
         let accent = super::monitor::accent(cx);

@@ -6,7 +6,6 @@ use smithay::{
     backend::{
         input::{InputTime, KeyState},
         renderer::{
-            ImportAll, ImportMem, Renderer,
             element::{
                 Kind,
                 solid::{SolidColorBuffer, SolidColorRenderElement},

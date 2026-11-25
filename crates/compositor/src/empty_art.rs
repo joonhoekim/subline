@@ -5,10 +5,7 @@
 
 use std::hash::{Hash, Hasher};
 
-use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
-    utils::{Logical, Rectangle, Size},
-};
+use smithay::utils::{Logical, Rectangle, Size};
 
 use crate::{
     render::ShellElement,
@@ -48,8 +45,7 @@ impl Pane<'_> {
     #[allow(clippy::too_many_arguments)]
     pub fn elements<R>(&self, paint: &mut Paint, renderer: &mut R, settings: &subline_config::Settings, view: Rectangle<i32, Logical>, rect: Rectangle<f64, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let (settled, at) = (self.settled, rect.to_i32_round::<i32>());
         let radius = RADIUS_SMALL.min(settled.w / 2).min(settled.h / 2);

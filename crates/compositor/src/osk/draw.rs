@@ -10,7 +10,6 @@ impl Subline {
     pub fn osk_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let Some((form, rect)) = self.osk_rect() else { return Vec::new() };
         let now = self.frame;
@@ -164,7 +163,6 @@ impl Subline {
     pub(super) fn osk_bake<R>(&mut self, renderer: &mut R, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, scale: f64, panel_fill: bool)
     where
         R: Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let hints = self.settings.flag("keyboard.long_press");
         let dark = self.lock.locked;
@@ -214,7 +212,6 @@ impl Subline {
     pub fn osk_bake_ahead<R>(&mut self, output: &smithay::output::Output, renderer: &mut R, scale: f64)
     where
         R: Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         if !self.osk.baked.ahead || !self.osk.baked.waiting.is_empty() {
             return;
@@ -501,8 +498,7 @@ pub(super) fn label_fonts(text: &str, w: f32, row_h: f32, hinted: bool, scale: f
 /// `marks` (front first) as elements; the solid ones take `buffers` from the `solids`th on.
 pub(super) fn draw_marks<R>(paint: &mut crate::text::Paint, buffers: &mut Vec<SolidColorBuffer>, renderer: &mut R, scale: f64, marks: &[Mark], elements: &mut Vec<ShellElement<R>>, solids: &mut usize)
 where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
+    R: crate::bake::Bake,
 {
     for mark in marks {
         match mark {

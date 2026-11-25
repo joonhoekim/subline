@@ -460,7 +460,6 @@ impl Subline {
     pub fn perf_overlay<R>(&mut self, view: Rectangle<i32, Logical>, renderer: &mut R, scene: &[ShellElement<R>], scale: f64) -> Vec<ShellElement<R>>
     where
         R: Bake,
-        R::TextureId: Clone + Send + 'static,
     {
         let refresh = self.refresh_interval();
         let s = Scale::from(scale);

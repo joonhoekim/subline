@@ -8,7 +8,6 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            ImportAll, ImportMem, Renderer,
             element::{Id, Kind, memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement}, solid::SolidColorRenderElement},
             utils::CommitCounter,
         },
@@ -156,8 +155,7 @@ impl Highlight {
     #[allow(clippy::too_many_arguments)]
     pub fn elements<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, now: Instant, window: u64, rect: Rectangle<f64, Logical>, zoom: f64, alpha: f32, scale: f64) -> (Vec<ShellElement<R>>, Option<ShellElement<R>>)
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let shown = self.shown.value(now).clamp(0.0, 1.0) as f32 * alpha;
         if shown < 0.002 {
@@ -187,8 +185,7 @@ impl Highlight {
     #[allow(clippy::too_many_arguments)]
     pub fn cell_elements<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, now: Instant, cell: usize, rect: Rectangle<f64, Logical>, zoom: f64, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let shown = self.shown.value(now).clamp(0.0, 1.0) as f32;
         if shown < 0.002 || self.focus != Some(Mark::Cell(cell)) {
@@ -201,8 +198,7 @@ impl Highlight {
     #[allow(clippy::too_many_arguments)]
     fn line<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, now: Instant, rect: Rectangle<f64, Logical>, zoom: f64, shown: f32, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         if !settings.flag("focus.border") {
             return Vec::new();
@@ -216,8 +212,7 @@ impl Highlight {
     /// `line`: its width and the curve of its inner corners, logical px.
     fn border_elements<R>(&mut self, renderer: &mut R, color: [u8; 3], rect: Rectangle<f64, Logical>, (border, inner): (f64, f64), alpha: f32, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
+        R: crate::bake::Bake,
     {
         let r = rect.to_physical_precise_round::<_, i32>(scale);
         let (x0, y0, x1, y1) = (r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h);
