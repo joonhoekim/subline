@@ -385,7 +385,8 @@ const fn row(id: SurfaceId, lap: Option<&'static str>, claim: Option<u8>, displa
 
 use SurfaceId::*;
 
-/// Front to back. A finger goes first to the banner, which is drawn under the panel.
+/// Front to back. A finger goes first to the banner, which is drawn under the panel: where the
+/// panel covers it the finger is the panel's.
 pub const SURFACES: &[Surface] = &[
     row(Cursor, None, None, None, None),
     row(DragIcon, None, None, None, None),
@@ -496,7 +497,7 @@ impl Subline {
             Picker => self.picker.over(output),
             Join => self.join.up_on(output) && !self.osk_under(pos),
             Tour => self.tour.at(pos) && !self.panel_covers(here, pos),
-            Banner => self.banner_covers(here, pos),
+            Banner => self.banner_covers(here, pos) && !self.panel_covers(here, pos),
             Panel => {
                 let keys = self.join.up_on(output) || (self.osk_under(pos) && !self.panel_covers(here, pos));
                 !keys && self.displays.list[here.display].desk.shell.panel.kind.is_some()
@@ -572,7 +573,9 @@ impl Subline {
             Tour => here.is_some_and(|here| {
                 self.tour.claims(here, event) && !matches!(event, TouchEvent::Down { x, y, .. } if self.panel_covers(here, here.at(x, y)))
             }),
-            Banner => here.is_some_and(|here| self.banner_claims(here, event)),
+            Banner => here.is_some_and(|here| {
+                self.banner_claims(here, event) && !matches!(event, TouchEvent::Down { x, y, .. } if self.panel_covers(here, here.at(x, y)))
+            }),
             // A new finger on the keyboard beside the panel is the keyboard's, not the panel's to
             // go away by; under the card that joins a network every one is.
             Panel => here.is_some_and(|here| {
