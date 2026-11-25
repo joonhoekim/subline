@@ -12,7 +12,7 @@ B1~B3은 2026-11-18 사람이 정하고 했다: TTS 크레이트(`crates/voice`)
 
 | # | 무엇 | 추정 | 비고 |
 | --- | --- | --- | --- |
-| A3 | control center와 트레이의 "안으로 들어가는 페이지"가 같은 코드 두 벌이다(`control_center/touch.rs`·`model.rs`와 `panel/tray/touch.rs`·`mod.rs`: 같은 `Way`, 같은 `BACK_PAST`). 패널 안 목록 스크롤 4벌, 옆으로 한 칸 넘기기 4벌(탭, 달, 트레이 깊이, control center 깊이)도 같은 모양 | 약 250~300줄 | 클립보드만 `Scroller`를 쓰지 않아 고무줄과 던지기가 없다. 합치면 생긴다 |
+| A3 | control center와 트레이의 "안으로 들어가는 페이지"는 방향 고르기(`panel::Way`)와 되돌아가는 문턱(`BACK_PAST`)만 한 벌로 했다. 누름·움직임·뗌의 몸은 아직 두 벌이다(깊이가 한쪽은 `Reveal`, 한쪽은 여러 단계의 `Slide`). 옆으로 한 칸 넘기기 4벌(탭, 달, 트레이 깊이, control center 깊이)도 같은 모양 | 약 150~200줄 | 손맛에 닿는 코드라 기기에서 견줘 보며 한다. 클립보드 목록은 `Scroller`로 옮겼다 |
 | A7 | 설정 앱이 `.desktop` 읽기를 다시 구현한다(`settings/src/installed.rs`, `autostart/entries.rs`). "app_id → 앱" 규칙이 4곳 | 약 85줄 | |
 | A8 | `providers/light.rs`와 `accel.rs`가 속성 이름만 다른 같은 파일이다. logind는 신호마다 스레드 하나(`bluez.rs`·트레이는 스레드 하나로 듣는다) | 약 70줄, 스레드 5개 | 기기 전용 길이라 headless 시험이 덮지 않는다 |
 | A9 | 표면 표의 틱 순서(표가 `match`를 먹인다, 40줄), 일꾼 스레드 틀 4벌(`wallpaper`·`screenshot`·`greetd`·`icons`, 30줄), 색 문자열 읽기 5벌(35줄), 배터리 경고 10초 타이머(`providers_update`가 이미 바뀔 때마다 돈다), `Sharp`와 `Shaded`가 같은 포장 요소(70줄), 한 손가락 주인의 뼈대(picker·capture mode·tour, 60줄), 손가락이 `Reveal`을 당기기 3벌(40줄) | 약 300줄 | |

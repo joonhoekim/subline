@@ -1,7 +1,7 @@
 //! The clipboard panel: the history in rows under a head with the filter typed and "Clear all".
 //! The arrows pick, Enter or a tap puts the entry on the clipboard, Esc closes.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use smithay::{
     input::keyboard::{Keysym, ModifiersState},
@@ -11,11 +11,13 @@ use subline_i18n::tr;
 
 use super::{PageInput, PageKit, Panel};
 use crate::clipboard::ClipFacts;
-use crate::{theme::{FONT, FONT_SMALL, RADIUS}, look::pal};
+use crate::{theme::{FONT, FONT_SMALL, GIVE, RADIUS}, look::pal};
 use crate::{
+    motion::Scroller,
     render::ShellElement,
     surfaces::{Cx, Draw, Fx},
     text::{Block, LINE, Paint},
+    touch::TouchTrack,
 };
 
 pub(super) const W: i32 = 380;
@@ -33,10 +35,11 @@ enum Hit {
     Filter,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct ClipTouch {
-    start: Point<f64, Logical>,
-    scroll: f64,
+    track: TouchTrack,
+    /// The scroll when it landed.
+    from: f64,
     hit: Option<Hit>,
     scrolling: bool,
 }
@@ -47,10 +50,22 @@ pub struct ClipView {
     /// The row picked, of those the filter shows.
     chosen: usize,
     /// Logical px the rows are scrolled by.
-    scroll: f64,
+    scroll: Scroller,
+    /// The pick moved by a key: the rows scroll to keep it in sight, once.
+    follow: bool,
     /// The filter the rows were last shown for: a new one picks the first again.
     filter: String,
     touch: Option<ClipTouch>,
+}
+
+impl ClipView {
+    pub fn animating(&self) -> bool {
+        self.scroll.slide.motion.is_moving()
+    }
+
+    pub(super) fn tick(&mut self, now: Instant) {
+        self.scroll.slide.settled(now, crate::motion::SETTLED_PX);
+    }
 }
 
 fn facts<'a>(kit: &'a PageKit) -> &'a ClipFacts {
@@ -80,20 +95,33 @@ impl Panel {
         Size::from((width, HEAD_H + rows_in_sight(cx, facts(kit).rows.len()) * ROW_H + PAD / 2))
     }
 
-    /// A new filter picks the first row; the pick stays among the rows and in sight.
+    /// A new filter picks the first row and shows the top. The pick stays among the rows; a key
+    /// that moved it brings it into sight, and a finger scrolls away from it freely. Rows that
+    /// went leave no scroll past the end.
     fn clip_sync(&mut self, cx: &Cx, kit: &PageKit) {
         let facts = facts(kit);
+        let (now, omega) = (Instant::now(), cx.config.spring_omega);
         let view = &mut self.clips;
         if view.filter != facts.filter {
             view.filter.clone_from(&facts.filter);
             view.chosen = 0;
-            view.scroll = 0.0;
+            view.scroll = Scroller::default();
         }
         view.chosen = view.chosen.min(facts.rows.len().saturating_sub(1));
         let sight = rows_in_sight(cx, facts.rows.len()) as f64 * ROW_H as f64;
         let max = (facts.rows.len() as f64 * ROW_H as f64 - sight).max(0.0);
-        let top = view.chosen as f64 * ROW_H as f64;
-        view.scroll = view.scroll.clamp((top + ROW_H as f64 - sight).max(0.0), top).clamp(0.0, max);
+        let give = view.scroll.give;
+        view.scroll.fit(0.0, max, give);
+        let slide = &mut view.scroll.slide;
+        if std::mem::take(&mut view.follow) {
+            let top = view.chosen as f64 * ROW_H as f64;
+            let target = slide.target.clamp((top + ROW_H as f64 - sight).max(0.0), top).clamp(0.0, max);
+            if target != slide.target {
+                slide.aim(target, now, omega);
+            }
+        } else if view.touch.is_none() && slide.target > max {
+            slide.aim(max, now, omega);
+        }
     }
 
     fn clip_max_scroll(&self, cx: &Cx, kit: &PageKit) -> f64 {
@@ -113,7 +141,7 @@ impl Panel {
             let clear = facts.total > 0 && self.clip_clear_rect(paint, rect, 1.0).to_f64().contains(pos);
             return Some(if clear { Hit::Clear } else { Hit::Filter });
         }
-        let y = pos.y - (rect.loc.y + HEAD_H) as f64 + self.clips.scroll;
+        let y = pos.y - (rect.loc.y + HEAD_H) as f64 + self.clips.scroll.value(Instant::now());
         let i = (y / ROW_H as f64).floor();
         (i >= 0.0 && (i as usize) < facts.rows.len()).then(|| Hit::Row(i as usize))
     }
@@ -135,16 +163,20 @@ impl Panel {
         let Some(rect) = self.page_rect(super::PageId::Clipboard, cx, kit, paint) else { return false };
         self.clip_sync(cx, kit);
         match input {
-            PageInput::Down { pos, .. } => {
-                let hit = self.clip_hit(kit, paint, rect, pos);
-                self.clips.touch = Some(ClipTouch { start: pos, scroll: self.clips.scroll, hit, scrolling: false });
+            PageInput::Down { slot, pos } => {
+                let max = self.clip_max_scroll(cx, kit);
+                let sight = (rect.size.h - HEAD_H) as f64;
+                let (from, gliding) = self.clips.scroll.fit(0.0, max, sight * GIVE).grab(Instant::now(), cx.mm(10.0));
+                let hit = if gliding { None } else { self.clip_hit(kit, paint, rect, pos) };
+                self.clips.touch = Some(ClipTouch { track: TouchTrack::new(slot, pos, cx.config.velocity_window_us), from, hit, scrolling: false });
                 true
             }
-            PageInput::Motion { pos, panel_moved, .. } => {
+            PageInput::Motion { t_us, pos, panel_moved } => {
                 let max = self.clip_max_scroll(cx, kit);
                 let threshold = cx.mm(cx.config.move_threshold_mm);
                 let Some(touch) = &mut self.clips.touch else { return false };
-                let d = pos - touch.start;
+                touch.track.last = pos;
+                let d = touch.track.moved();
                 if !touch.scrolling && !panel_moved && max > 0.0 && d.y.abs() > threshold && d.y.abs() >= d.x.abs() {
                     touch.scrolling = true;
                     touch.hit = None;
@@ -155,15 +187,21 @@ impl Panel {
                     }
                     return false;
                 }
-                self.clips.scroll = (touch.scroll - d.y).clamp(0.0, max);
+                let raw = touch.from - d.y;
+                touch.track.velocity.push(t_us, raw);
+                self.clips.scroll.drag(raw);
                 cx.redraw();
                 true
             }
             PageInput::Up { panel_moved, .. } => {
                 let Some(touch) = self.clips.touch.take() else { return false };
+                let (now, omega) = (Instant::now(), cx.config.spring_omega);
                 if touch.scrolling {
+                    self.clips.scroll.release(touch.track.velocity.velocity(), now, cx.config);
+                    cx.redraw();
                     return true;
                 }
+                self.clips.scroll.settle(now, omega);
                 match touch.hit.filter(|_| !panel_moved) {
                     Some(hit) => {
                         self.clip_act(cx, kit, hit);
@@ -174,6 +212,7 @@ impl Panel {
             }
             PageInput::Cancel => {
                 self.clips.touch = None;
+                self.clips.scroll.settle(Instant::now(), cx.config.spring_omega);
                 true
             }
             PageInput::Scroll { delta, .. } => {
@@ -181,7 +220,13 @@ impl Panel {
                 if max <= 0.0 || delta.y == 0.0 {
                     return false;
                 }
-                self.clips.scroll = (self.clips.scroll + delta.y).clamp(0.0, max);
+                if self.clips.touch.is_some() {
+                    return false;
+                }
+                let slide = &mut self.clips.scroll.slide;
+                let target = (slide.target + delta.y).clamp(0.0, max);
+                slide.aim(target, Instant::now(), cx.config.spring_omega);
+                cx.redraw();
                 true
             }
             PageInput::Key { sym, mods } => self.clip_key(cx, kit, sym, mods),
@@ -206,6 +251,7 @@ impl Panel {
             Keysym::Escape => cx.fx.push(Fx::ClipClose),
             _ => return false,
         }
+        self.clips.follow = true;
         self.clip_sync(cx, kit);
         cx.redraw();
         true
@@ -247,7 +293,7 @@ impl Panel {
         }
         let mut rows = Vec::new();
         let px = (ICON as f64 * scale).round() as u32;
-        let scroll = self.clips.scroll.round() as i32;
+        let scroll = self.clips.scroll.value(cx.frame).round() as i32;
         for (i, row) in facts.rows.iter().enumerate() {
             let r: Rectangle<i32, Logical> = Rectangle::new((list.loc.x, list.loc.y + i as i32 * ROW_H - scroll).into(), (list.size.w, ROW_H).into());
             if r.loc.y + r.size.h <= list.loc.y || r.loc.y >= list.loc.y + list.size.h {
@@ -287,7 +333,7 @@ impl Panel {
         let facts = facts(kit);
         let origin = cx.viewport.loc;
         let at = |r: Rectangle<i32, Logical>| [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h];
-        let scroll = self.clips.scroll.round() as i32;
+        let scroll = self.clips.scroll.value(Instant::now()).round() as i32;
         let top = rect.loc.y + HEAD_H;
         let bottom = rect.loc.y + rect.size.h;
         let rows = facts

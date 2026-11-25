@@ -9,7 +9,7 @@ use super::tiles::{COUNT, TILES, Tile};
 use super::Detail;
 use crate::{
     motion::{Reveal, Scroller},
-    panel::PanelKind,
+    panel::{PanelKind, Way},
     providers::{Consumer, SystemCommand},
     state::Subline,
     time::duration_words,
@@ -51,17 +51,6 @@ pub(super) struct Hold {
     pub press: LongPress,
     /// It came: the lift that follows is no tap.
     pub fired: bool,
-}
-
-/// Which way a finger on the page went, once it went far enough.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Way {
-    /// It scrolls the body.
-    Scroll,
-    /// From a detail back toward the tiles.
-    Back,
-    /// It is the panel's.
-    Panel,
 }
 
 #[derive(Debug, Clone)]

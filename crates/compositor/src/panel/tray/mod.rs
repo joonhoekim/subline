@@ -12,7 +12,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size},
 };
 
-use super::{PageId, PageKit, Panel, PanelKind};
+use super::{BACK_PAST, PageId, PageKit, Panel, PanelKind, Way};
 use crate::icons::Icon;
 use crate::picture::Pixels;
 use crate::providers::TrayCommand;
@@ -34,8 +34,6 @@ pub(super) const HEAD_H: i32 = 48;
 pub(super) const ROW_H: i32 = 44;
 const SEPARATOR_H: i32 = 9;
 const MARK: i32 = 18;
-/// Let go below this much of the way into a menu, it goes back a step.
-const BACK_PAST: f64 = 2.0 / 3.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Hit {
@@ -69,13 +67,6 @@ pub(super) fn rows(loc: Point<i32, Logical>, width: i32, node: Option<&Node>) ->
 
 pub(super) fn menu_h(node: Option<&Node>) -> i32 {
     HEAD_H + node.map_or(0, |n| n.children.iter().map(|c| if c.separator { SEPARATOR_H } else { ROW_H }).sum::<i32>()) + PAD / 2
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Way {
-    Back,
-    Scroll,
-    Panel,
 }
 
 struct TrayTouch {

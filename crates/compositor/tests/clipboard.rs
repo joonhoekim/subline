@@ -314,6 +314,36 @@ fn the_panel_filters_as_typed_and_keeps_the_keys_from_the_app() {
 }
 
 #[test]
+fn a_finger_scrolls_the_rows_away_from_the_pick_and_a_key_brings_it_back() {
+    let c = Compositor::start("952x1520");
+    let mut app = App::open(&c, "test.copier");
+    for i in 0..12 {
+        let t = format!("line {i}");
+        app.copy(&t, false);
+        app.serve(&t, |_| texts(&c).first().is_some_and(|f| *f == t));
+    }
+    c.action(Action::Clipboard);
+    let p = wait_for("the panel out", || Some(panel(&c)).filter(|p| p.open && p.rows.len() == 8));
+    assert!(p.rows[0].chosen && p.rows[0].entry == 0);
+    let mid = |r: [i32; 4]| c.at_px(((r[0] + r[2] / 2) as f64, (r[1] + r[3] / 2) as f64));
+    c.replay_finger(&common::drag(mid(p.rows[6].rect), mid(p.rows[2].rect), 400));
+    c.wait_still();
+    let p = panel(&c);
+    assert!(p.rows[0].entry >= 4, "the rows stay where the finger left them: {:?}", p.rows.iter().map(|r| r.entry).collect::<Vec<_>>());
+    assert!(p.rows.iter().all(|r| !r.chosen), "the pick is out of sight, where it was");
+    assert!(p.rows.last().unwrap().entry <= 11);
+
+    key(&c, 108);
+    c.wait_still();
+    let p = panel(&c);
+    assert_eq!((p.rows[0].entry, p.rows[0].chosen), (1, true), "the arrow's pick comes into sight");
+
+    c.replay_finger(&common::drag(mid(p.rows[1].rect), mid(p.rows[6].rect), 400));
+    c.wait_still();
+    assert_eq!(panel(&c).rows[0].entry, 0, "pulled past the top it comes back to it");
+}
+
+#[test]
 fn the_panel_calls_no_keyboard_and_a_key_touched_types_its_filter() {
     let c = Compositor::start("952x1520");
     let mut app = App::open(&c, "test.paster");

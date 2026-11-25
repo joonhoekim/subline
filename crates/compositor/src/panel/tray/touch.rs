@@ -154,13 +154,7 @@ impl Panel {
                 self.tray.hold = None;
             }
             let at_end = touch.from >= max - 0.5;
-            touch.way = Some(if level > 0 && d.x > 0.0 && d.x.abs() > d.y.abs() {
-                Way::Back
-            } else if d.y.abs() >= d.x.abs() && max > 0.0 && !(d.y < 0.0 && at_end) {
-                Way::Scroll
-            } else {
-                Way::Panel
-            });
+            touch.way = Some(Way::of(d, level > 0, max > 0.0, at_end));
         }
         if fired {
             return true;

@@ -6,13 +6,13 @@ use smithay::{
 };
 
 use super::items::{Act, Item, Slider};
-use super::model::{CcTouch, Hit, Hold, Way};
+use super::model::{CcTouch, Hit, Hold};
 use super::tiles::Tap;
 use super::view::CcLayout;
 use super::*;
 use crate::theme::{GIVE, LONG_PRESS};
 use crate::{
-    panel::PageKit,
+    panel::{BACK_PAST, PageKit, Way},
     providers::MediaCommand,
     surfaces::{Cx, Fx},
     text::Paint,
@@ -20,7 +20,6 @@ use crate::{
 };
 
 /// Let go below this much of the way in, a detail goes back to the tiles.
-const BACK_PAST: f64 = 2.0 / 3.0;
 
 impl crate::panel::Panel {
     fn cc_now(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Option<CcLayout> {
@@ -98,13 +97,8 @@ impl crate::panel::Panel {
                 self.cc.hold = None;
             }
             let at_end = touch.from >= layout.scroll_max[body] - 0.5;
-            touch.way = Some(if in_detail && d.x > 0.0 && d.x.abs() > d.y.abs() {
-                Way::Back
-            } else if d.y.abs() >= d.x.abs() && layout.scroll_max[body] > 0.0 && layout.clip.to_f64().contains(touch.track.start) && !(d.y < 0.0 && at_end) {
-                Way::Scroll
-            } else {
-                Way::Panel
-            });
+            let scrolls = layout.scroll_max[body] > 0.0 && layout.clip.to_f64().contains(touch.track.start);
+            touch.way = Some(Way::of(d, in_detail, scrolls, at_end));
         }
         let width = layout.clip.size.w.max(1) as f64;
         match touch.way {

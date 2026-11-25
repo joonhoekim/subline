@@ -85,6 +85,36 @@ pub enum PageInput {
     Secondary { pos: Point<f64, Logical> },
 }
 
+/// Which way a finger on a page that goes in a step (a detail, a menu) went, once it went far
+/// enough to tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// It scrolls the body.
+    Scroll,
+    /// From a step in, back out.
+    Back,
+    /// It is the panel's.
+    Panel,
+}
+
+/// Let go below this much of the way into a step, the page goes back out of it.
+pub const BACK_PAST: f64 = 2.0 / 3.0;
+
+impl Way {
+    /// `d` from where it landed: right goes back where the page is a step in (`deep`), up and
+    /// down scrolls a body that has more than shows (`scrolls`) unless it is at its end and
+    /// pulled further (`at_end`: the panel closes), the rest is the panel's.
+    pub fn of(d: Point<f64, Logical>, deep: bool, scrolls: bool, at_end: bool) -> Self {
+        if deep && d.x > 0.0 && d.x.abs() > d.y.abs() {
+            Way::Back
+        } else if d.y.abs() >= d.x.abs() && scrolls && !(d.y < 0.0 && at_end) {
+            Way::Scroll
+        } else {
+            Way::Panel
+        }
+    }
+}
+
 /// Where a finger landed on a panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Region {
@@ -701,6 +731,7 @@ impl Subline {
             panel.tabs_tick(&tabs, now);
             let in_sight = panel.sees_page(&tabs, PageId::Calendar, now);
             panel.calendar_tick(in_sight, now);
+            panel.clips.tick(now);
         }
         self.pages_watch(now);
         self.media_tick(now);
@@ -734,7 +765,7 @@ impl Subline {
     }
 
     pub fn pages_animating(&self) -> bool {
-        self.notes_animating() || self.cc_animating() || self.panels().any(|p| p.slide.motion.is_moving() || p.calendar.animating()) || self.tray_animating()
+        self.notes_animating() || self.cc_animating() || self.panels().any(|p| p.slide.motion.is_moving() || p.calendar.animating() || p.clips.animating()) || self.tray_animating()
     }
 
     /// `y` is logical.
