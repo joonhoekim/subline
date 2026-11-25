@@ -7,7 +7,7 @@ mod common;
 use std::time::Duration;
 
 use common::{Compositor, client::TestWindow, keys::{cell, letter}, wait_for};
-use subline_ipc::{PerfCommand, PerfStatus, Request, Response};
+use subline_ipc::PerfCommand;
 
 const RED_KEYS: &str = "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0) * texture2D(tex, v_texcoord).a; }\n";
 const GREEN: &str = "precision mediump float;\nvarying vec2 v_texcoord;\nvoid main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }\n";
@@ -72,31 +72,24 @@ fn the_cpu_draws_the_keyboard_without_them() {
     assert!(!reddish(shot.pixel(key)) && !greenish(shot.pixel(gap)), "as the skin has it, with its panel: {:?} {:?}", shot.pixel(key), shot.pixel(gap));
 }
 
-fn perf(c: &Compositor, command: PerfCommand) -> PerfStatus {
-    match c.send(Request::Perf(command)) {
-        Response::Perf(status) => status,
-        other => panic!("unexpected {other:?}"),
-    }
-}
-
 #[test]
 fn a_shaders_time_stands_still_a_moment_after_the_last_touch() {
     let Some(c) = Compositor::new("952x1520").gpu() else { return };
     skin(&c, "pulse", "keys = \"pulse.glsl\"\n", &[("pulse.glsl", PULSE)]);
     let _w = up(&c);
-    perf(&c, PerfCommand::On);
-    let still = perf(&c, PerfCommand::Status).frames;
+    c.perf(PerfCommand::On);
+    let still = c.perf(PerfCommand::Status).frames;
     std::thread::sleep(Duration::from_millis(300));
-    assert!(perf(&c, PerfCommand::Status).frames <= still + 1, "no touch, no frames");
+    assert!(c.perf(PerfCommand::Status).frames <= still + 1, "no touch, no frames");
     c.tap(letter('q'));
-    wait_for("frames while it runs", || (perf(&c, PerfCommand::Status).frames >= still + 20).then_some(()));
+    wait_for("frames while it runs", || (c.perf(PerfCommand::Status).frames >= still + 20).then_some(()));
     wait_for("it stands still a second after the touch", || {
-        let after = perf(&c, PerfCommand::Status).frames;
+        let after = c.perf(PerfCommand::Status).frames;
         std::thread::sleep(Duration::from_millis(400));
-        (perf(&c, PerfCommand::Status).frames <= after + 1).then_some(())
+        (c.perf(PerfCommand::Status).frames <= after + 1).then_some(())
     });
 
     skin(&c, "always", "keys = \"pulse.glsl\"\nanimate = \"always\"\n", &[("pulse.glsl", PULSE)]);
-    let now = perf(&c, PerfCommand::Status).frames;
-    wait_for("frames on and on", || (perf(&c, PerfCommand::Status).frames >= now + 30).then_some(()));
+    let now = c.perf(PerfCommand::Status).frames;
+    wait_for("frames on and on", || (c.perf(PerfCommand::Status).frames >= now + 30).then_some(()));
 }

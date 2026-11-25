@@ -6,13 +6,7 @@ mod common;
 
 use subline_ipc::{Action, CaptureKind, CaptureState, Request, ShotTarget};
 
-use common::{Compositor, Shot, client::TestWindow, wait_for};
-
-fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
-    let w = compositor.open(app, color);
-    compositor.wait_still();
-    w
-}
+use common::{Compositor, Shot, wait_for};
 
 fn same_part(part: &Shot, whole: &Shot, (x0, y0): (usize, usize)) -> bool {
     (0..part.height).all(|y| (0..part.width).all(|x| part.pixel((x, y)) == whole.pixel((x0 + x, y0 + y))))
@@ -21,7 +15,7 @@ fn same_part(part: &Shot, whole: &Shot, (x0, y0): (usize, usize)) -> bool {
 #[test]
 fn a_display_and_a_region_of_it_are_what_the_screenshot_sees() {
     let compositor = Compositor::start("1280x800");
-    let _w = open(&compositor, "test.shot", 0xff3366cc);
+    let _w = compositor.open_still("test.shot", 0xff3366cc);
     let whole = compositor.screenshot();
 
     let display = compositor.shot(ShotTarget::Display(None)).unwrap();
@@ -43,7 +37,7 @@ fn a_display_and_a_region_of_it_are_what_the_screenshot_sees() {
 #[test]
 fn a_region_of_a_turned_display_is_upright() {
     let compositor = Compositor::start("1280x800");
-    let _w = open(&compositor, "test.shot", 0xff3366cc);
+    let _w = compositor.open_still("test.shot", 0xff3366cc);
     compositor.send(Request::Sensor("left-up".into()));
     wait_for("turned", || (compositor.outputs().outputs[0].transform == "90").then_some(()));
     compositor.wait_still();
@@ -57,8 +51,8 @@ fn a_region_of_a_turned_display_is_upright() {
 #[test]
 fn a_window_alone() {
     let compositor = Compositor::start("1280x800");
-    let a = open(&compositor, "test.left", 0xff3366cc);
-    let _b = open(&compositor, "test.right", 0xffcc6633);
+    let a = compositor.open_still("test.left", 0xff3366cc);
+    let _b = compositor.open_still("test.right", 0xffcc6633);
     let id = compositor.state().focused_window.unwrap();
 
     let right = compositor.shot(ShotTarget::Window(None)).unwrap();
@@ -77,7 +71,7 @@ fn a_window_alone() {
 #[test]
 fn every_display_at_the_largest_scale() {
     let compositor = Compositor::start("1280x800,800x600@2");
-    let _w = open(&compositor, "test.shot", 0xff3366cc);
+    let _w = compositor.open_still("test.shot", 0xff3366cc);
     let outputs = compositor.outputs().outputs;
     let [a, b] = [&outputs[0], &outputs[1]];
     assert_eq!(b.scale, 2.0);
@@ -121,10 +115,6 @@ fn button(state: &CaptureState, name: &str) -> [i32; 4] {
     state.buttons.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("no {name} in {:?}", state.buttons)).rect
 }
 
-fn tap_rect(c: &Compositor, [x, y, w, h]: [i32; 4]) {
-    c.tap(c.at_px(((x + w / 2) as f64, (y + h / 2) as f64)));
-}
-
 fn drag_px(c: &Compositor, from: (f64, f64), to: (f64, f64)) {
     c.replay_finger(&common::drag(c.at_px(from), c.at_px(to), 300));
 }
@@ -155,7 +145,7 @@ fn home(name: &str) -> std::path::PathBuf {
 fn the_window_key_puts_the_focused_window_on_the_clipboard() {
     let home = home("window");
     let c = Compositor::new("1280x800").envs(&[("HOME", &home)]).start();
-    let w = open(&c, "test.shot", 0xff3366cc);
+    let w = c.open_still("test.shot", 0xff3366cc);
     let n = told(&c);
     c.action(Action::ScreenshotWindow);
     let shot = copied(&c, n);
@@ -170,7 +160,7 @@ fn the_window_key_puts_the_focused_window_on_the_clipboard() {
 fn a_drag_in_capture_mode_takes_the_region() {
     let home = home("drag");
     let c = Compositor::new("952x1520").envs(&[("HOME", &home)]).start();
-    let _w = open(&c, "test.shot", 0xff3366cc);
+    let _w = c.open_still("test.shot", 0xff3366cc);
     let before = c.screenshot();
     c.action(Action::Screenshot);
     let mode = mode_up(&c);
@@ -201,7 +191,7 @@ fn a_drag_in_capture_mode_takes_the_region() {
 fn a_tap_takes_the_window_lit_under_it() {
     let home = home("tap");
     let c = Compositor::new("1280x800").envs(&[("HOME", &home)]).start();
-    let w = open(&c, "test.shot", 0xff3366cc);
+    let w = c.open_still("test.shot", 0xff3366cc);
     c.action(Action::Screenshot);
     mode_up(&c);
     c.send(Request::PointerMotion { dx: 640.0, dy: 400.0 });
@@ -224,7 +214,7 @@ fn the_bar_takes_the_display_every_display_and_saves() {
     let mode = mode_up(&c);
     assert!(mode.buttons.iter().any(|b| b.name == "all"), "two displays");
     let n = told(&c);
-    tap_rect(&c, button(&mode, "display"));
+    c.tap_rect(button(&mode, "display"));
     let display = copied(&c, n);
     assert_eq!((display.width, display.height), (952, 1520));
 
@@ -238,7 +228,7 @@ fn the_bar_takes_the_display_every_display_and_saves() {
     // Saving, once on, stays on and writes the file as well.
     c.action(Action::Screenshot);
     let mode = mode_up(&c);
-    tap_rect(&c, button(&mode, "save"));
+    c.tap_rect(button(&mode, "save"));
     wait_for("saving on", || c.state().capture.filter(|m| m.save));
     let n = told(&c);
     c.key(ENTER);
@@ -262,7 +252,7 @@ fn a_video_records_the_region_the_window_or_the_display() {
     std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
     let envs: [(&str, &std::path::Path); 2] = [("SUBLINE_RECORDER", &recorder), ("HOME", &home)];
     let c = Compositor::new("952x1520").envs(&envs).start();
-    let w = open(&c, "test.shot", 0xff3366cc);
+    let w = c.open_still("test.shot", 0xff3366cc);
     let record = |what: &dyn Fn(), expect: &dyn Fn(&str) -> bool| {
         let _ = std::fs::remove_file(&args);
         c.action(Action::Screenshot);
@@ -275,7 +265,7 @@ fn a_video_records_the_region_the_window_or_the_display() {
         wait_for("the red dot", || c.state().status.iter().any(|s| s == "recording").then_some(()));
         c.action(Action::Screenshot);
         let mode = mode_up(&c);
-        tap_rect(&c, button(&mode, "stop"));
+        c.tap_rect(button(&mode, "stop"));
         wait_for("stopped", || (!c.state().status.iter().any(|s| s == "recording")).then_some(()));
     };
     record(&|| drag_px(&c, (100.0, 100.0), (500.0, 400.0)), &|a| a.starts_with("-g 100,100 400x300 "));

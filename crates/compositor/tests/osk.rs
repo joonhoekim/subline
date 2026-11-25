@@ -22,10 +22,6 @@ const KEY: [u8; 3] = [56, 59, 66];
 const KEY_PRESSED: [u8; 3] = [88, 92, 103];
 const PREVIEW: [u8; 3] = [100, 105, 117];
 
-fn near(a: [u8; 3], b: [u8; 3]) -> bool {
-    a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= 2)
-}
-
 fn typing_compositor() -> (Compositor, TestWindow) {
     let compositor = Compositor::start("952x1520");
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
@@ -269,17 +265,17 @@ fn a_pressed_key_lights_up_and_its_preview_follows_the_finger() {
     // Checked as soon as the finger is on h, before a long press could take it.
     compositor.replay_events(&[(0, 0, "down", g), (100_000, 0, "motion", h)]);
     let shot = compositor.screenshot();
-    assert!(near(shot.pixel(body(g_cell)), KEY), "g is let go");
-    assert!(!near(shot.pixel(preview(g_cell)), PREVIEW), "and has no preview");
-    assert!(near(shot.pixel(body(h_cell)), KEY_PRESSED), "h looks pressed");
-    assert!(near(shot.pixel(preview(h_cell)), PREVIEW), "h's preview is up");
+    assert!(common::near(shot.pixel(body(g_cell)), KEY, 2), "g is let go");
+    assert!(!common::near(shot.pixel(preview(g_cell)), PREVIEW, 2), "and has no preview");
+    assert!(common::near(shot.pixel(body(h_cell)), KEY_PRESSED, 2), "h looks pressed");
+    assert!(common::near(shot.pixel(preview(h_cell)), PREVIEW, 2), "h's preview is up");
 
     compositor.replay_events(&[(250_000, 0, "up", h)]);
     wait_for("preedit ㅗ", || (*w.text.preedit.lock().unwrap() == "ㅗ").then_some(()));
     compositor.wait_still();
     let shot = compositor.screenshot();
-    assert!(near(shot.pixel(body(h_cell)), KEY), "h fades back");
-    assert!(!near(shot.pixel(preview(h_cell)), PREVIEW), "and so does its preview");
+    assert!(common::near(shot.pixel(body(h_cell)), KEY, 2), "h fades back");
+    assert!(!common::near(shot.pixel(preview(h_cell)), PREVIEW, 2), "and so does its preview");
 }
 
 #[test]
@@ -434,19 +430,14 @@ fn in_the_whole_grid(config: &str) -> (Compositor, TestWindow) {
     (compositor, w)
 }
 
-fn level(compositor: &Compositor) -> (View, bool) {
-    let state = compositor.state();
-    (state.view, state.whole)
-}
-
 #[test]
 fn esc_steps_out_of_the_overview_when_set() {
     let (compositor, w) = in_the_whole_grid("version = 1\n[overview]\nfit = false\nesc = true\n");
     compositor.tap(at(0, 0.5));
-    wait_for("the overview", || (level(&compositor) == (View::Overview, false)).then_some(()));
+    wait_for("the overview", || (compositor.level() == (View::Overview, false)).then_some(()));
     compositor.wait_still();
     compositor.tap(at(0, 0.5));
-    wait_for("the cell view", || (level(&compositor) == (View::Cell, false)).then_some(()));
+    wait_for("the cell view", || (compositor.level() == (View::Cell, false)).then_some(()));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.typing"));
     assert!(!w.text.keys.lock().unwrap().iter().any(|&(k, _)| k == ESC), "the shell kept both");
 
@@ -464,9 +455,9 @@ fn esc_leaves_the_fitted_overview_at_once() {
     compositor.action(Action::ToggleKeyboard);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
-    assert_eq!(level(&compositor), (View::Overview, true), "the overview is the whole grid");
+    assert_eq!(compositor.level(), (View::Overview, true), "the overview is the whole grid");
     compositor.tap(at(0, 0.5));
-    wait_for("the cell view", || (level(&compositor) == (View::Cell, false)).then_some(()));
+    wait_for("the cell view", || (compositor.level() == (View::Cell, false)).then_some(()));
 }
 
 #[test]
@@ -474,7 +465,7 @@ fn esc_goes_to_the_app_in_the_overview_when_told() {
     let (compositor, w) = in_the_whole_grid(&format!("{}esc = false\n", common::TWO_STAGES));
     compositor.tap(at(0, 0.5));
     wait_for("Esc to the app", || (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(()));
-    assert_eq!(level(&compositor), (View::Overview, true), "still the whole grid");
+    assert_eq!(compositor.level(), (View::Overview, true), "still the whole grid");
 }
 
 #[test]

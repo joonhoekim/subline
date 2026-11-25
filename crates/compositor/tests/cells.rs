@@ -1,12 +1,8 @@
 mod common;
 
 
-use common::{Compositor, client::TestWindow, wait_for};
+use common::{Compositor, wait_for};
 use subline_ipc::{Request, View};
-
-fn open(compositor: &Compositor, app: &str) -> TestWindow {
-    compositor.open(app, 0xff808080)
-}
 
 fn go(compositor: &Compositor, n: usize) {
     compositor.send(Request::Cell(n));
@@ -27,7 +23,7 @@ fn home_has_the_dock_until_the_keyboard_comes_up() {
     compositor.wait_still();
     assert!(colorful(compositor.screenshot().pixel(DOCK_TILE)), "the dock is on home");
 
-    let _a = open(&compositor, "test.a");
+    let _a = compositor.window("test.a");
     wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel(DOCK_TILE), [0x80; 3], "not over the cell view");

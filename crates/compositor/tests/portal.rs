@@ -7,7 +7,6 @@ mod common;
 use std::{
     collections::HashMap,
     io::Write,
-    path::Path,
     process::{Command, Stdio},
     sync::atomic::Ordering,
 };
@@ -26,10 +25,6 @@ const PATH: &str = "/org/freedesktop/portal/desktop";
 const INHIBIT: &str = "org.freedesktop.impl.portal.Inhibit";
 const SHORTCUTS: &str = "org.freedesktop.impl.portal.GlobalShortcuts";
 
-fn start(bus: &Bus) -> Compositor {
-    Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start()
-}
-
 /// A connection to the bus, as the portal has, once the backend is on it.
 fn portal(bus: &Bus) -> Connection {
     let conn = zbus::blocking::connection::Builder::address(bus.address.as_str()).unwrap().build().unwrap();
@@ -40,10 +35,6 @@ fn portal(bus: &Bus) -> Connection {
 
 fn path(p: &str) -> ObjectPath<'_> {
     ObjectPath::try_from(p).unwrap()
-}
-
-fn advance(c: &Compositor, seconds: f64) {
-    c.send(Request::Power(PowerHook::Advance { ms: (seconds * 1000.0) as u64 }));
 }
 
 fn inhibit(conn: &Connection, handle: &str, app: &str, flags: u32) {
@@ -60,29 +51,29 @@ fn close(conn: &Connection, object: &str, iface: &str) {
 #[test]
 fn an_apps_inhibit_holds_the_idle_steps_while_its_request_lasts() {
     let bus = Bus::start();
-    let c = start(&bus);
+    let c = Compositor::on_bus(&bus);
     let conn = portal(&bus);
     inhibit(&conn, "/org/freedesktop/portal/desktop/request/1_1/video", "org.test.Video", 8);
     wait_for("the inhibit", || (c.state().power.inhibitors == ["org.test.Video: idle"]).then_some(()));
-    advance(&c, 3600.0);
+    c.advance(3600.0);
     let s = c.state();
     assert_eq!((s.power.screen.as_str(), s.locked, s.power.suspends), ("on", false, 0), "an hour, and nothing went");
     close(&conn, "/org/freedesktop/portal/desktop/request/1_1/video", "org.freedesktop.impl.portal.Request");
     wait_for("let go", || c.state().power.inhibitors.is_empty().then_some(()));
-    advance(&c, 1.0);
+    c.advance(1.0);
     assert!(c.state().screen_off, "long idle, once let go");
 
     c.pointer_by(4.0, 4.0);
     let slept = c.state().power.suspends;
     inhibit(&conn, "/org/freedesktop/portal/desktop/request/1_1/copy", "org.test.Copy", 4);
     wait_for("the inhibit", || (c.state().power.inhibitors == ["org.test.Copy: suspend"]).then_some(()));
-    advance(&c, 3600.0);
+    c.advance(3600.0);
     let s = c.state();
     assert!(s.screen_off && s.locked, "only sleeping is held off: {:?}", s.power);
     assert_eq!(s.power.suspends, slept);
     close(&conn, "/org/freedesktop/portal/desktop/request/1_1/copy", "org.freedesktop.impl.portal.Request");
     wait_for("asleep once let go", || {
-        advance(&c, 1.0);
+        c.advance(1.0);
         (c.state().power.suspends == slept + 1).then_some(())
     });
 }
@@ -91,7 +82,7 @@ fn an_apps_inhibit_holds_the_idle_steps_while_its_request_lasts() {
 #[test]
 fn inhibits_go_with_the_connection_and_monitors_hear_the_lock() {
     let bus = Bus::start();
-    let c = start(&bus);
+    let c = Compositor::on_bus(&bus);
     {
         let conn = portal(&bus);
         inhibit(&conn, "/org/freedesktop/portal/desktop/request/1_2/a", "org.test.A", 8 | 4 | 1);
@@ -131,10 +122,6 @@ fn bound(reply: zbus::Message) -> (u32, Vec<(String, String)>) {
     (response, list.into_iter().map(|(id, o)| (id, String::try_from(o["trigger_description"].try_clone().unwrap()).unwrap())).collect())
 }
 
-fn key(c: &Compositor, code: u32, pressed: bool) {
-    c.send(Request::Key { code, pressed });
-}
-
 const CTRL: u32 = 29;
 const ALT: u32 = 56;
 const R: u32 = 19;
@@ -144,7 +131,7 @@ const R: u32 = 19;
 #[test]
 fn an_apps_global_shortcut_is_heard_from_the_keys() {
     let bus = Bus::start();
-    let c = start(&bus);
+    let c = Compositor::on_bus(&bus);
     let w = TestWindow::open(&c.wayland, "test.other", 0xff3333cc);
     wait_for("the window", || (c.focused_app()? == "test.other").then_some(()));
     let conn = portal(&bus);
@@ -170,17 +157,17 @@ fn an_apps_global_shortcut_is_heard_from_the_keys() {
         (member, m)
     };
     let keys_before = w.text.keys.lock().unwrap().len();
-    key(&c, CTRL, true);
-    key(&c, ALT, true);
-    key(&c, R, true);
+    c.key_set(CTRL, true);
+    c.key_set(ALT, true);
+    c.key_set(R, true);
     let (member, m) = next();
     assert_eq!(member, "Activated");
     let (at, id, _, _): (zbus::zvariant::OwnedObjectPath, String, u64, HashMap<String, OwnedValue>) = m.body().deserialize().unwrap();
     assert_eq!((at.as_str(), id.as_str()), (session, "record"));
-    key(&c, R, false);
+    c.key_set(R, false);
     assert_eq!(next().0, "Deactivated");
-    key(&c, ALT, false);
-    key(&c, CTRL, false);
+    c.key_set(ALT, false);
+    c.key_set(CTRL, false);
     w.caught_up();
     let reached: Vec<u32> = w.text.keys.lock().unwrap()[keys_before..].iter().map(|(code, _)| *code).collect();
     assert!(!reached.contains(&R), "the app with the keyboard does not get it: {reached:?}");
@@ -196,7 +183,7 @@ fn an_apps_global_shortcut_is_heard_from_the_keys() {
     let (_, left): (zbus::zvariant::OwnedObjectPath, Vec<(String, HashMap<String, OwnedValue>)>) = m.body().deserialize().unwrap();
     assert!(left.is_empty(), "quit has no keys");
     for (code, pressed) in [(CTRL, true), (ALT, true), (R, true), (R, false), (ALT, false), (CTRL, false)] {
-        key(&c, code, pressed);
+        c.key_set(code, pressed);
     }
     w.caught_up();
     assert!(w.text.keys.lock().unwrap().iter().any(|(code, _)| *code == R), "taken away, the keys reach the app");
@@ -286,8 +273,8 @@ fn the_picker_put_away_answers_nothing() {
 
     let child = chooser(&c, None);
     up(&c);
-    key(&c, 1, true);
-    key(&c, 1, false);
+    c.key_set(1, true);
+    c.key_set(1, false);
     assert_eq!(printed(child), (false, String::new()));
 
     // A short pull springs back; a long one puts it away.

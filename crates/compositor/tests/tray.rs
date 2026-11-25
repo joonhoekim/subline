@@ -7,7 +7,7 @@ mod common;
 
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Mutex},
 };
 
@@ -234,10 +234,6 @@ impl Fake {
     }
 }
 
-fn start(bus: &Bus) -> Compositor {
-    Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start()
-}
-
 fn tray(c: &Compositor) -> Option<TrayState> {
     c.state().tray
 }
@@ -259,14 +255,6 @@ fn cell(c: &Compositor, id: &str) -> (f64, f64) {
     mid(wait_for(id, || tray(c)?.items.into_iter().find(|i| i.id == id)?.rect))
 }
 
-fn shot(c: &Compositor, name: &str) {
-    if let Some(dir) = std::env::var_os("SUBLINE_TRAY_SHOTS") {
-        let path = PathBuf::from(dir).join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        c.send(Request::Screenshot { path, output: None, shown: false });
-    }
-}
-
 fn pixmap(side: i32) -> Vec<(i32, i32, Vec<u8>)> {
     vec![(side, side, [255u8, 230, 120, 20].repeat((side * side) as usize))]
 }
@@ -284,7 +272,7 @@ fn items_register_by_name_and_by_path() {
         encoder.write_header().unwrap().write_image_data(&[40, 200, 90, 255].repeat(4)).unwrap();
     }
     std::fs::write(theme.join("fake-online.png"), png).unwrap();
-    let c = start(&bus);
+    let c = Compositor::on_bus(&bus);
     let named = Props { id: "named".into(), title: "Named".into(), icon_name: "fake-online".into(), theme_path: theme.to_string_lossy().into_owned(), ..Props::default() };
     let a = Fake::start(&bus, "org.kde.StatusNotifierItem-1-1", "/StatusNotifierItem", named, vec![], false);
     let pixels = Props { id: "pixels".into(), pixmap: pixmap(32), ..Props::default() };
@@ -304,7 +292,7 @@ fn items_register_by_name_and_by_path() {
     watcher.call_method("RegisterStatusNotifierItem", &("org.kde.StatusNotifierItem-1-1",)).unwrap();
     open_tab(&c);
     assert_eq!(tray(&c).unwrap().items.len(), 2);
-    shot(&c, "tray-tab.png");
+    c.keep("tray-tab");
     let _ = std::fs::remove_dir_all(theme);
 }
 
@@ -327,13 +315,13 @@ fn a_tab_whose_name_is_too_long_is_wider() {
     c.tap_tab("notifications");
     wait_for("the notifications tab", || (c.state().panel_tab == "notifications").then_some(()));
     c.wait_still();
-    shot(&c, "tabs-long-name.png");
+    c.keep("tabs-long-name");
 }
 
 #[test]
 fn status_changes_and_an_owner_leaving() {
     let bus = Bus::start();
-    let c = start(&bus);
+    let c = Compositor::on_bus(&bus);
     let item = Fake::start(&bus, "org.kde.StatusNotifierItem-2-1", "/StatusNotifierItem", Props { status: "Passive".into(), ..Props::default() }, vec![], false);
     wait_tray(&c, "the passive item", |t| t.items.len() == 1);
     c.action(Action::Notifications);
@@ -351,7 +339,7 @@ fn status_changes_and_an_owner_leaving() {
     // The top bar's dot, after the middle group, opens the tray tab.
     let shot = c.screenshot();
     let dot = (444..520).find(|&x| shot.pixel((x, 16)) == [229, 165, 10]).expect("an amber dot in the top bar");
-    self::shot(&c, "tray-attention-strip.png");
+    c.keep("tray-attention-strip");
     c.tap(at(dot as f64 + 4.0, 10.0));
     wait_for("the tray tab from the dot", || (c.state().panel_tab == "tray" && c.state().notifications).then_some(()));
     item.set(|p| p.icon_name = "changed".into(), "NewIcon", "");
@@ -365,7 +353,7 @@ fn status_changes_and_an_owner_leaving() {
 #[test]
 fn a_tap_activates_a_long_press_opens_the_menu_and_a_row_is_clicked() {
     let bus = Bus::start();
-    let c = start(&bus);
+    let c = Compositor::on_bus(&bus);
     let rows = vec![row(1, "_Open"), Row { id: 2, props: vec![("type", Value::from("separator"))], rows: vec![] }, row(3, "Wi-Fi").with("toggle-type", Value::from("checkmark")).with("toggle-state", Value::from(1)), row(4, "Off").with("enabled", Value::from(false)), row(5, "Quit")];
     let item = Fake::start(&bus, "org.kde.StatusNotifierItem-3-1", "/StatusNotifierItem", Props { title: "Applet".into(), pixmap: pixmap(64), ..Props::default() }, rows, false);
     let plain = Fake::start(&bus, "org.kde.StatusNotifierItem-3-2", "/StatusNotifierItem", Props { id: "plain".into(), menu: false, ..Props::default() }, vec![], false);
@@ -392,7 +380,7 @@ fn a_tap_activates_a_long_press_opens_the_menu_and_a_row_is_clicked() {
     assert_eq!(t.menu[2].toggle, "check:on");
     assert!(!t.menu[3].enabled);
     assert!(c.state().notifications, "the long press keeps the panel out");
-    shot(&c, "tray-menu.png");
+    c.keep("tray-menu");
     c.tap(mid(t.menu[3].rect));
     c.wait_still();
     assert!(!item.called("Event"), "a disabled row does nothing");
@@ -412,7 +400,7 @@ fn a_tap_activates_a_long_press_opens_the_menu_and_a_row_is_clicked() {
 #[test]
 fn the_wheel_scrolls_an_item() {
     let bus = Bus::start();
-    let c = start(&bus);
+    let c = Compositor::on_bus(&bus);
     let item = Fake::start(&bus, "org.kde.StatusNotifierItem-4-1", "/StatusNotifierItem", Props::default(), vec![], false);
     wait_tray(&c, "the item", |t| t.items.len() == 1);
     open_tab(&c);
@@ -426,7 +414,7 @@ fn the_wheel_scrolls_an_item() {
 #[test]
 fn submenus_go_in_and_back_and_follow_the_layout() {
     let bus = Bus::start();
-    let c = start(&bus);
+    let c = Compositor::on_bus(&bus);
     let more = Row { id: 10, props: vec![("label", Value::from("More"))], rows: vec![row(11, "Deep").with("toggle-type", Value::from("radio")).with("toggle-state", Value::from(1))] };
     let item = Fake::start(&bus, "org.kde.StatusNotifierItem-5-1", "/StatusNotifierItem", Props { item_is_menu: true, title: "Menu only".into(), ..Props::default() }, vec![row(1, "First"), more], false);
     wait_tray(&c, "the item", |t| t.items.len() == 1);
@@ -439,7 +427,7 @@ fn submenus_go_in_and_back_and_follow_the_layout() {
     let t = wait_tray(&c, "the submenu", |t| t.depth == 2 && t.menu.len() == 1);
     item.wait("AboutToShow 10");
     assert_eq!((t.title.as_str(), t.menu[0].label.as_str(), t.menu[0].toggle.as_str()), ("More", "Deep", "radio:on"));
-    shot(&c, "tray-submenu.png");
+    c.keep("tray-submenu");
     // Back by its head, then by pulling it right.
     c.tap(mid(t.back.unwrap()));
     let t = wait_tray(&c, "back to the menu", |t| t.depth == 1 && t.menu.len() == 2);
@@ -479,7 +467,7 @@ fn the_tab_can_be_turned_off() {
 fn another_watcher_is_left_alone() {
     let bus = Bus::start();
     let other = zbus::blocking::connection::Builder::address(bus.address.as_str()).unwrap().name("org.kde.StatusNotifierWatcher").unwrap().build().unwrap();
-    let mut c = start(&bus);
+    let mut c = Compositor::on_bus(&bus);
     let item = zbus::blocking::connection::Builder::address(bus.address.as_str()).unwrap().build().unwrap();
     let dbus = zbus::blocking::fdo::DBusProxy::new(&item).unwrap();
     let owner = dbus.get_name_owner("org.kde.StatusNotifierWatcher".try_into().unwrap()).unwrap();

@@ -179,10 +179,6 @@ fn tempfile() -> std::fs::File {
     file
 }
 
-fn open(compositor: &Compositor, app: &str) -> TestWindow {
-    compositor.open(app, 0xff808080)
-}
-
 #[test]
 fn version_lists_the_globals_served() {
     let compositor = Compositor::start("1280x800");
@@ -259,8 +255,8 @@ fn windows_are_told_the_server_decorates_them() {
 #[test]
 fn task_bars_list_activate_and_close_windows() {
     let compositor = Compositor::start("1280x800");
-    let a = open(&compositor, "test.a");
-    let _b = open(&compositor, "test.b");
+    let a = compositor.window("test.a");
+    let _b = compositor.window("test.b");
     let mut client = Client::connect(&compositor);
     let _wlr: ZwlrForeignToplevelManagerV1 = client.bind(3);
     let _ext: ExtForeignToplevelListV1 = client.bind(1);
@@ -498,17 +494,12 @@ fn the_notifications_tab_goes_to_a_window_waiting_for_attention() {
     activate(&mut chat, none, &room);
     wait_for("the chat waits", || (compositor.state().attention.len() == 1).then_some(()));
 
-    let shot = |name: &str| {
-        if let Some(dir) = std::env::var_os("SUBLINE_TEST_SHOTS") {
-            compositor.send(Request::Screenshot { path: std::path::Path::new(&dir).join(name), output: None, shown: false });
-        }
-    };
     compositor.wait_still();
-    shot("attention-strip.png");
+    compositor.keep("attention-strip");
     compositor.action(subline_ipc::Action::Notifications);
     compositor.send(Request::KeyTap { code: 108 });
     compositor.wait_still();
-    shot("attention.png");
+    compositor.keep("attention");
     compositor.send(Request::KeyTap { code: 28 });
     wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
     let state = compositor.state();

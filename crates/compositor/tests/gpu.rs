@@ -7,24 +7,13 @@ use std::{sync::atomic::Ordering, time::Duration};
 use common::{Compositor, Shot, client::TestWindow, dmabuf::DmabufWindow, wait_for};
 use subline_ipc::{Action, PerfCommand, PerfStatus, Request, Response, View};
 
-fn perf(compositor: &Compositor, command: PerfCommand) -> PerfStatus {
-    match compositor.send(Request::Perf(command)) {
-        Response::Perf(status) => status,
-        other => panic!("unexpected {other:?}"),
-    }
-}
-
-fn near(a: [u8; 3], b: [u8; 3], tolerance: u8) -> bool {
-    a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= tolerance)
-}
-
 /// The share of pixels further apart than `tolerance` in some channel.
 fn differ(a: &Shot, b: &Shot, tolerance: u8) -> f64 {
     assert_eq!((a.width, a.height), (b.width, b.height));
     let mut off = 0;
     for y in 0..a.height {
         for x in 0..a.width {
-            off += usize::from(!near(a.pixel((x, y)), b.pixel((x, y)), tolerance));
+            off += usize::from(!common::near(a.pixel((x, y)), b.pixel((x, y)), tolerance));
         }
     }
     off as f64 / (a.width * a.height) as f64
@@ -62,7 +51,7 @@ fn a_dmabuf_window_is_drawn() {
     wait_for("a buffer", || (window.commits.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
     assert!(!window.failed.load(Ordering::Relaxed), "the buffer was taken");
-    assert!(near(compositor.screenshot().pixel((640, 400)), [0x20, 0xa0, 0x40], 1));
+    assert!(common::near(compositor.screenshot().pixel((640, 400)), [0x20, 0xa0, 0x40], 1));
 }
 
 #[test]
@@ -73,17 +62,17 @@ fn a_video_on_the_gpu_draws_every_refresh_and_waits_for_the_gpu() {
     let video = DmabufWindow::open(&compositor.wayland, "test.video", 0xff000000, true).unwrap();
     wait_for("the window", || (compositor.focused_app()? == "test.video").then_some(()));
     compositor.wait_still();
-    perf(&compositor, PerfCommand::On);
+    compositor.perf(PerfCommand::On);
     let (before, start) = (video.commits.load(Ordering::Relaxed), std::time::Instant::now());
     // Each buffer is drawn, one a refresh at most: as many frames as buffers, never faster than
     // 60 Hz however slowly the machine goes.
     wait_for("sixty buffers", || (video.commits.load(Ordering::Relaxed) >= before + 60).then_some(()));
-    let status = perf(&compositor, PerfCommand::Status);
+    let status = compositor.perf(PerfCommand::Status);
     let (commits, seconds) = (video.commits.load(Ordering::Relaxed) - before, start.elapsed().as_secs_f64());
     assert!(status.frames.abs_diff(commits as u64) <= 3, "{} frames for {commits} buffers", status.frames);
     assert!(commits as f64 <= seconds * 66.0 + 2.0, "{commits} buffers in {seconds:.2} s");
     let path = compositor.dir().join("perf.jsonl");
-    perf(&compositor, PerfCommand::Dump { path: path.clone() });
+    compositor.perf(PerfCommand::Dump { path: path.clone() });
     let frames: Vec<serde_json::Value> = std::fs::read_to_string(&path).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert!(frames.iter().filter(|f| f["queued"] == true).all(|f| f["submit_us"].is_u64()), "a frame drawn waits for the GPU");
     assert!(!video.failed.load(Ordering::Relaxed));
@@ -102,7 +91,7 @@ fn a_screen_shader_runs_on_the_gpu() {
     compositor.wait_still();
     // A screenshot is taken before the shader; the screen shows it after.
     wait_for("the window", || (compositor.screenshot().pixel((640, 400)) == [0x30, 0x60, 0xc0]).then_some(()));
-    wait_for("the shader", || near(compositor.shown().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    wait_for("the shader", || common::near(compositor.shown().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -123,16 +112,16 @@ fn a_chain_of_shaders_runs_in_turn_with_its_knobs() {
     let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
     compositor.wait_still();
-    wait_for("the top red", || near(compositor.shown().pixel((640, 200)), [0xff, 0, 0], 1).then_some(()));
-    wait_for("the bottom inverted by the first", || near(compositor.shown().pixel((640, 600)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    wait_for("the top red", || common::near(compositor.shown().pixel((640, 200)), [0xff, 0, 0], 1).then_some(()));
+    wait_for("the bottom inverted by the first", || common::near(compositor.shown().pixel((640, 600)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
     compositor.configure(&config("0.5"));
-    wait_for("the knob", || near(compositor.shown().pixel((640, 200)), [0x80, 0, 0], 2).then_some(()));
+    wait_for("the knob", || common::near(compositor.shown().pixel((640, 200)), [0x80, 0, 0], 2).then_some(()));
 
     // One that does not compile is left out, and the others still run; the IPC says why.
     let broken = dir.join("broken.frag");
     std::fs::write(&broken, format!("{head}void main() {{ gl_FragColor = nothing; }}\n")).unwrap();
     compositor.configure(&format!("version = 1\n[shaders]\nchain = [\"{}\", \"{}\", \"missing\"]\n", broken.display(), invert.display()));
-    wait_for("the rest", || near(compositor.shown().pixel((640, 600)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    wait_for("the rest", || common::near(compositor.shown().pixel((640, 600)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
     let states = wait_for("the states", || match compositor.send(Request::Shaders) {
         Response::Shaders(s) if s.len() == 3 && s[0].error.is_some() => Some(s),
         _ => None,
@@ -177,9 +166,9 @@ void main() {
     let tiles = [&compositor.state().cells[compositor.state().current_cell]].iter().flat_map(|w| w.tiles.iter()).filter_map(|c| c.tile.map(|t| (c.window.app_id.clone().unwrap_or_default(), t))).collect::<Vec<_>>();
     let centre = |app: &str| tiles.iter().find(|(a, _)| a == app).map(|(_, t)| ((t[0] + t[2] / 2) as usize, (t[1] + t[3] / 2) as usize)).unwrap();
     let (marked, focused) = (centre("test.marked"), centre("test.b"));
-    wait_for("the marked tile green", || near(at(marked.0, marked.1), [0, 0xff, 0], 1).then_some(()));
-    assert!(near(at(focused.0, focused.1), [0xc0, 0x60, 0x30], 1), "the focused one as it is: {:?}", at(focused.0, focused.1));
-    assert!(near(at(640, 10), [0xff, 0, 0], 1), "outside the focus and the marks, red: {:?}", at(640, 10));
+    wait_for("the marked tile green", || common::near(at(marked.0, marked.1), [0, 0xff, 0], 1).then_some(()));
+    assert!(common::near(at(focused.0, focused.1), [0xc0, 0x60, 0x30], 1), "the focused one as it is: {:?}", at(focused.0, focused.1));
+    assert!(common::near(at(640, 10), [0xff, 0, 0], 1), "outside the focus and the marks, red: {:?}", at(640, 10));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -202,7 +191,7 @@ fn the_emergency_key_toggles_the_screen_shader() {
     compositor.wait_still();
     let at = (640, 400);
     let inverted = [0xcf, 0x9f, 0x3f];
-    wait_for("the shader", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
+    wait_for("the shader", || common::near(compositor.shown().pixel(at), inverted, 1).then_some(()));
     let chord = || {
         for code in [CTRL, ALT, SHIFT, ESC] {
             compositor.send(Request::Key { code, pressed: true });
@@ -213,29 +202,29 @@ fn the_emergency_key_toggles_the_screen_shader() {
     };
     chord();
     assert_eq!(compositor.state().osd.as_deref(), Some("shaders"));
-    wait_for("the shader set aside", || near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
+    wait_for("the shader set aside", || common::near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "the key is not the app's");
     chord();
-    wait_for("the shader back", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
+    wait_for("the shader back", || common::near(compositor.shown().pixel(at), inverted, 1).then_some(()));
     compositor.send(Request::Action(Action::ToggleShaders));
-    wait_for("set aside by the action", || near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
+    wait_for("set aside by the action", || common::near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
     assert!(compositor.config_text().contains("on = false"), "kept in the file: {}", compositor.config_text());
     compositor.send(Request::Action(Action::ToggleShaders));
-    wait_for("back by the action", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
+    wait_for("back by the action", || common::near(compositor.shown().pixel(at), inverted, 1).then_some(()));
     assert!(!compositor.config_text().contains("on = false"), "back to the default");
     compositor.configure(&format!("{config}on = false\n"));
-    wait_for("set aside by the file", || near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
+    wait_for("set aside by the file", || common::near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
     compositor.configure(&config);
-    wait_for("back by the file", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
+    wait_for("back by the file", || common::near(compositor.shown().pixel(at), inverted, 1).then_some(()));
     compositor.send(Request::Action(Action::Lock));
     wait_for("locked", || compositor.state().locked.then_some(()));
     compositor.wait_still();
     let through = |c: [u8; 3]| c.map(|v| 255 - v);
-    wait_for("the lock without the shader", || near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
+    wait_for("the lock without the shader", || common::near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
     compositor.configure(&format!("{config}[display]\nshader_lock = true\n"));
-    wait_for("the lock through the shader", || near(compositor.shown().pixel(at), through(compositor.screenshot().pixel(at)), 2).then_some(()));
+    wait_for("the lock through the shader", || common::near(compositor.shown().pixel(at), through(compositor.screenshot().pixel(at)), 2).then_some(()));
     chord();
-    wait_for("set aside on the lock", || near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
+    wait_for("set aside on the lock", || common::near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -256,16 +245,16 @@ fn control_centers_tile_toggles_the_screen_shader() {
     compositor.wait_still();
     let at = (40, 760);
     let through = |c: [u8; 3]| c.map(|v| 255 - v);
-    wait_for("the shader", || near(compositor.shown().pixel(at), through(compositor.screenshot().pixel(at)), 2).then_some(()));
+    wait_for("the shader", || common::near(compositor.shown().pixel(at), through(compositor.screenshot().pixel(at)), 2).then_some(()));
     compositor.cc_tap("tile:screen_shader");
     wait_for("the tile off", || (tile() == Some(Some(false))).then_some(()));
     assert_eq!(compositor.state().osd, None, "the tile says it itself");
     compositor.wait_still();
-    wait_for("set aside", || near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
+    wait_for("set aside", || common::near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
     compositor.cc_tap("tile:screen_shader");
     wait_for("the tile on", || (tile() == Some(Some(true))).then_some(()));
     compositor.wait_still();
-    wait_for("back", || near(compositor.shown().pixel(at), through(compositor.screenshot().pixel(at)), 2).then_some(()));
+    wait_for("back", || common::near(compositor.shown().pixel(at), through(compositor.screenshot().pixel(at)), 2).then_some(()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -357,8 +346,8 @@ fn a_screen_shader_that_reads_the_time_keeps_drawing() {
     std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nuniform float time;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(c.rgb * (0.75 + 0.25 * sin(time)), 1.0);\n}\n").unwrap();
     let config = format!("version = 1\n[shaders]\nchain = [\"{}\"]\n", shader.display());
     let Some(compositor) = Compositor::new("1280x800").config(&config).gpu() else { return };
-    perf(&compositor, PerfCommand::On);
-    wait_for("frames with nothing else moving", || (perf(&compositor, PerfCommand::Status).frames >= 30).then_some(()));
+    compositor.perf(PerfCommand::On);
+    wait_for("frames with nothing else moving", || (compositor.perf(PerfCommand::Status).frames >= 30).then_some(()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -382,8 +371,8 @@ fn a_shader_whose_motion_knob_is_at_zero_stands_still() {
     wait_for("still with the knob at 0", animated(false));
     compositor.configure(&config("1.0"));
     wait_for("drawing on with the knob up", animated(true));
-    perf(&compositor, PerfCommand::On);
-    wait_for("frames with nothing else moving", || (perf(&compositor, PerfCommand::Status).frames >= 30).then_some(()));
+    compositor.perf(PerfCommand::On);
+    wait_for("frames with nothing else moving", || (compositor.perf(PerfCommand::Status).frames >= 30).then_some(()));
     compositor.configure(&config("0.0"));
     wait_for("still again", animated(false));
     let _ = std::fs::remove_dir_all(&dir);
@@ -405,11 +394,11 @@ fn night_light_and_the_filters_go_through_the_shader_on_the_gpu() {
     assert_eq!(compositor.state().color.displays[0].path, "shader", "no CTM here");
     let knobs = |grayscale, invert| subline_color::Knobs { night: true, kelvin: 3000.0, grayscale, invert, ..Default::default() };
     let grade = knobs(true, false).target(subline_color::Clock(0));
-    wait_for("a warm gray", || near(compositor.shown().pixel(at), through(&grade, [0x30, 0x60, 0xc0]), 2).then_some(()));
+    wait_for("a warm gray", || common::near(compositor.shown().pixel(at), through(&grade, [0x30, 0x60, 0xc0]), 2).then_some(()));
 
     compositor.configure("version = 1\n[night]\nenabled = true\ntemperature = 3000\n[color]\ninvert = true\nfade = 0\n");
     let grade = knobs(false, true).target(subline_color::Clock(0));
-    wait_for("inverted and warm", || near(compositor.shown().pixel(at), through(&grade, [0x30, 0x60, 0xc0]), 2).then_some(()));
+    wait_for("inverted and warm", || common::near(compositor.shown().pixel(at), through(&grade, [0x30, 0x60, 0xc0]), 2).then_some(()));
 
     // After the user's shader, in the same pass: its inverse inverted again, warmed.
     let dir = std::env::temp_dir().join(format!("subline-test-tint-{}", std::process::id()));
@@ -418,10 +407,10 @@ fn night_light_and_the_filters_go_through_the_shader_on_the_gpu() {
     std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
     compositor.configure(&format!("version = 1\n[shaders]\nchain = [\"{}\"]\n[night]\nenabled = true\ntemperature = 3000\n[color]\ninvert = true\nfade = 0\n", shader.display()));
     let grade = knobs(false, false).target(subline_color::Clock(0));
-    wait_for("the user's, then the colour", || near(compositor.shown().pixel(at), through(&grade, [0x30, 0x60, 0xc0]), 2).then_some(()));
+    wait_for("the user's, then the colour", || common::near(compositor.shown().pixel(at), through(&grade, [0x30, 0x60, 0xc0]), 2).then_some(()));
 
     compositor.configure("version = 1\n");
-    wait_for("plain again", || near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
+    wait_for("plain again", || common::near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -473,7 +462,7 @@ fn a_local_shader_draws_only_the_damage_and_holds_a_whole_frame() {
     let mut off = 0;
     for y in 0..whole.height {
         for x in 0..whole.width {
-            off += usize::from(!near(shown.pixel((x, y)), whole.pixel((x, y)).map(|c| 255 - c), 2));
+            off += usize::from(!common::near(shown.pixel((x, y)), whole.pixel((x, y)).map(|c| 255 - c), 2));
         }
     }
     let off = off as f64 / (whole.width * whole.height) as f64;
@@ -497,7 +486,7 @@ fn a_turned_display(compositor: &Compositor) -> PerfStatus {
     let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
     compositor.wait_still();
-    perf(compositor, PerfCommand::On);
+    compositor.perf(PerfCommand::On);
     compositor.send(Request::Sensor("left-up".into()));
     wait_for("turned", || (compositor.outputs().outputs[0].transform == "90").then_some(()));
     compositor.wait_still();
@@ -506,7 +495,7 @@ fn a_turned_display(compositor: &Compositor) -> PerfStatus {
     assert_eq!(shot.pixel((400, 700)), [0x30, 0x60, 0xc0], "the window fills the turned display");
     let shown = compositor.shown();
     assert_eq!((shown.width, shown.height), (1280, 800));
-    perf(compositor, PerfCommand::Status)
+    compositor.perf(PerfCommand::Status)
 }
 
 #[test]
@@ -565,7 +554,7 @@ fn a_screenshot_takes_the_screen_shader_when_asked() {
     let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
     compositor.wait_still();
-    wait_for("the shader", || near(compositor.shown().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    wait_for("the shader", || common::near(compositor.shown().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
     let photo = |c: &Compositor| {
         let told = c.state().notification_list.len();
         c.send(Request::Action(subline_ipc::Action::Screenshot));
@@ -576,7 +565,7 @@ fn a_screenshot_takes_the_screen_shader_when_asked() {
     };
     assert_eq!(photo(&compositor).pixel((640, 400)), [0x30, 0x60, 0xc0], "without the shader");
     compositor.configure(&config(true));
-    assert!(near(photo(&compositor).pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1), "as the screen shows it");
+    assert!(common::near(photo(&compositor).pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1), "as the screen shows it");
     assert_eq!(compositor.screenshot().pixel((640, 400)), [0x30, 0x60, 0xc0], "the IPC's never");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -592,11 +581,11 @@ fn the_colour_picker_takes_the_apps_colour_under_the_screen_shader() {
     let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
     compositor.wait_still();
-    wait_for("the shader", || near(compositor.shown().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    wait_for("the shader", || common::near(compositor.shown().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
     compositor.pointer_to((0.5, 0.5));
     compositor.send(Request::Action(subline_ipc::Action::PickColor));
     let picker = wait_for("the picker's picture", || compositor.state().picker.filter(|p| p.ready));
     assert_eq!(picker.color, Some([0x30, 0x60, 0xc0]), "the app's colour, whatever capture.shader says");
-    wait_for("still shaded on screen", || near(compositor.shown().pixel((300, 600)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    wait_for("still shaded on screen", || common::near(compositor.shown().pixel((300, 600)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
     let _ = std::fs::remove_dir_all(&dir);
 }

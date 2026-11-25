@@ -88,9 +88,7 @@ fn a_pointer_drag_carries_the_data_to_the_other_window() {
     compositor.pointer_by(10.0, 10.0);
     wait_for("motion over b", || (n(&b.log.motions) > 0).then_some(()));
 
-    if let Some(dir) = std::env::var_os("SUBLINE_DND_SHOTS") {
-        compositor.send(Request::Screenshot { path: std::path::Path::new(&dir).join("pointer-drag.png"), output: None, shown: false });
-    }
+    compositor.keep("pointer-drag");
     assert!(icon_shown(&compositor), "the icon at the pointer");
 
     press(&compositor, false);
@@ -229,9 +227,7 @@ fn a_finger_drags_too_and_more_fingers_do_not_take_it() {
     }
     t += 200;
     wait_for("the drag over b", || (n(&b.log.enters) == 1).then_some(()));
-    if let Some(dir) = std::env::var_os("SUBLINE_DND_SHOTS") {
-        compositor.send(Request::Screenshot { path: std::path::Path::new(&dir).join("touch-drag.png"), output: None, shown: false });
-    }
+    compositor.keep("touch-drag");
     assert!(icon_shown(&compositor), "the icon at the finger");
 
     // Two more fingers come, well after the first, and move with it: a three-finger swipe if

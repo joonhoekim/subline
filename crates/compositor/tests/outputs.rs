@@ -2,20 +2,8 @@ mod common;
 
 use std::{fs, sync::atomic::Ordering};
 
-use common::{Compositor, client::TestWindow, wait_for};
-use subline_ipc::{OutputChange, OutputInfo, Request, Response, Socket};
-
-fn open(compositor: &Compositor, app: &str) -> TestWindow {
-    compositor.open(app, 0xff808080)
-}
-
-fn set(compositor: &Compositor, changes: Vec<OutputChange>) -> Result<Vec<OutputInfo>, String> {
-    match Socket::connect_to(&compositor.ipc).unwrap().send(&Request::OutputSet(changes)).unwrap() {
-        Ok(Response::Outputs(o)) => Ok(o.outputs),
-        Ok(other) => panic!("unexpected {other:?}"),
-        Err(err) => Err(err),
-    }
-}
+use common::{Compositor, wait_for};
+use subline_ipc::{OutputChange, OutputInfo, Request};
 
 fn change(name: &str) -> OutputChange {
     OutputChange { name: name.into(), ..Default::default() }
@@ -27,10 +15,6 @@ fn info<'a>(outputs: &'a [OutputInfo], name: &str) -> &'a OutputInfo {
 
 fn logical(compositor: &Compositor) -> Vec<(String, [i32; 4])> {
     compositor.outputs().outputs.into_iter().filter(|o| o.enabled).map(|o| (o.name, o.logical)).collect()
-}
-
-fn remembered(compositor: &Compositor) -> String {
-    fs::read_to_string(compositor.dir().join("subline/displays.toml")).unwrap_or_default()
 }
 
 /// The width of the focused display's first tile.
@@ -54,43 +38,43 @@ fn outputs_list_their_modes() {
 fn scale_and_place_change_and_the_windows_follow() {
     let compositor = Compositor::start("1520x952,1280x720");
     compositor.send(Request::Grid(2));
-    let w = open(&compositor, "test.m");
+    let w = compositor.window("test.m");
     assert_eq!(tile_width(&compositor), 1280);
 
-    let outputs = set(&compositor, vec![OutputChange { scale: Some(2.0), ..change("headless-2") }]).unwrap();
+    let outputs = compositor.output_set(vec![OutputChange { scale: Some(2.0), ..change("headless-2") }]).unwrap();
     assert_eq!(info(&outputs, "headless-2").logical, [1520, 0, 640, 360]);
     assert_eq!(tile_width(&compositor), 640, "laid out at the new size");
     wait_for("the window drawn at the new size", || (w.drawn_width.load(Ordering::Relaxed) == 640).then_some(()));
 
-    set(&compositor, vec![OutputChange { position: Some([-640, 100]), ..change("headless-2") }]).unwrap();
+    compositor.output_set(vec![OutputChange { position: Some([-640, 100]), ..change("headless-2") }]).unwrap();
     assert_eq!(logical(&compositor), [("headless".into(), [640, 0, 1520, 952]), ("headless-2".into(), [0, 100, 640, 360])], "left of the panel, the top left the origin");
     compositor.pointer_by(-5000.0, 0.0);
     compositor.pointer_by(0.0, 150.0);
     assert_eq!(compositor.outputs().pointer_output.as_deref(), Some("headless-2"), "the pointer goes left onto it");
 
-    set(&compositor, vec![OutputChange { position: Some([300, 300]), ..change("headless-2") }]).unwrap();
+    compositor.output_set(vec![OutputChange { position: Some([300, 300]), ..change("headless-2") }]).unwrap();
     let placed = logical(&compositor);
     assert_eq!(placed[0].1, [640, 0, 1520, 952], "the panel holds still");
     assert_eq!(placed[1].1, [0, 300, 640, 360], "an overlap settles at the nearest side");
 
-    let file = remembered(&compositor);
+    let file = compositor.remembered_displays();
     assert!(file.contains("id = \"subline|headless|1\"") && file.contains("scale = 2.0") && file.contains("position = [0, 300]"), "{file}");
 }
 
 #[test]
 fn a_mode_changes_and_a_bad_one_is_refused() {
     let compositor = Compositor::start("1520x952,1920x1080");
-    let outputs = set(&compositor, vec![OutputChange { mode: Some("1280x720".into()), ..change("headless-2") }]).unwrap();
+    let outputs = compositor.output_set(vec![OutputChange { mode: Some("1280x720".into()), ..change("headless-2") }]).unwrap();
     let monitor = info(&outputs, "headless-2");
     assert_eq!((monitor.mode, monitor.logical), ([1280, 720], [1520, 0, 1280, 720]));
-    set(&compositor, vec![OutputChange { mode: Some("1920x1080@30".into()), ..change("headless-2") }]).unwrap();
+    compositor.output_set(vec![OutputChange { mode: Some("1920x1080@30".into()), ..change("headless-2") }]).unwrap();
     assert_eq!(info(&compositor.outputs().outputs, "headless-2").refresh_mhz, 30000);
 
-    let err = set(&compositor, vec![OutputChange { mode: Some("800x600".into()), ..change("headless-2") }]).unwrap_err();
+    let err = compositor.output_set(vec![OutputChange { mode: Some("800x600".into()), ..change("headless-2") }]).unwrap_err();
     assert!(err.contains("no mode"), "{err}");
-    assert!(set(&compositor, vec![OutputChange { scale: Some(9.0), ..change("headless-2") }]).is_err());
-    assert!(set(&compositor, vec![OutputChange { transform: Some("flipped".into()), ..change("headless") }]).is_err(), "the panel only turns");
-    assert!(set(&compositor, vec![change("DP-9")]).is_err());
+    assert!(compositor.output_set(vec![OutputChange { scale: Some(9.0), ..change("headless-2") }]).is_err());
+    assert!(compositor.output_set(vec![OutputChange { transform: Some("flipped".into()), ..change("headless") }]).is_err(), "the panel only turns");
+    assert!(compositor.output_set(vec![change("DP-9")]).is_err());
     assert_eq!(info(&compositor.outputs().outputs, "headless-2").mode, [1920, 1080], "nothing changed by what was refused");
 }
 
@@ -98,16 +82,16 @@ fn a_mode_changes_and_a_bad_one_is_refused() {
 fn a_display_turned_off_stays_listed_and_comes_back() {
     let compositor = Compositor::start("1520x952,1280x720");
     compositor.send(Request::Grid(2));
-    let _w = open(&compositor, "test.m");
-    let outputs = set(&compositor, vec![OutputChange { enabled: Some(false), ..change("headless-2") }]).unwrap();
+    let _w = compositor.window("test.m");
+    let outputs = compositor.output_set(vec![OutputChange { enabled: Some(false), ..change("headless-2") }]).unwrap();
     assert!(!info(&outputs, "headless-2").enabled);
     assert_eq!(logical(&compositor), [("headless".into(), [0, 0, 1520, 952])]);
     let grids = compositor.state().grids;
     assert_eq!(grids.iter().find(|g| g.number == 2).and_then(|g| g.display.as_deref()), Some("headless"), "its grid waits on the panel");
 
-    assert!(set(&compositor, vec![OutputChange { enabled: Some(false), ..change("headless") }]).is_err(), "one display stays on");
+    assert!(compositor.output_set(vec![OutputChange { enabled: Some(false), ..change("headless") }]).is_err(), "one display stays on");
 
-    set(&compositor, vec![OutputChange { enabled: Some(true), transform: Some("90".into()), ..change("headless-2") }]).unwrap();
+    compositor.output_set(vec![OutputChange { enabled: Some(true), transform: Some("90".into()), ..change("headless-2") }]).unwrap();
     assert_eq!(logical(&compositor), [("headless".into(), [0, 0, 1520, 952]), ("headless-2".into(), [1520, 0, 720, 1280])], "on again, turned");
     let grids = compositor.state().grids;
     assert_eq!(grids.iter().find(|g| g.number == 2).and_then(|g| g.display.as_deref()), Some("headless-2"), "its grid went back");
@@ -117,7 +101,7 @@ fn a_display_turned_off_stays_listed_and_comes_back() {
 fn an_arrangement_comes_back_with_its_monitors() {
     let compositor = Compositor::start("1520x952");
     compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
-    set(&compositor, vec![OutputChange { scale: Some(2.0), position: Some([-640, 0]), ..change("headless-2") }]).unwrap();
+    compositor.output_set(vec![OutputChange { scale: Some(2.0), position: Some([-640, 0]), ..change("headless-2") }]).unwrap();
     assert_eq!(logical(&compositor)[1].1, [0, 0, 640, 360]);
 
     compositor.send(Request::OutputRemove { name: "headless-2".into() });
@@ -148,7 +132,7 @@ fn monitors_alike_keep_their_own_places() {
             OutputChange { position: Some([1520, 0]), ..change("headless-3") },
             OutputChange { position: Some([1520, 720]), ..change("headless-2") },
         ];
-        set(&compositor, placed).unwrap();
+        compositor.output_set(placed).unwrap();
         let sorted = || {
             let mut l = logical(&compositor);
             l.sort();
@@ -178,25 +162,25 @@ fn the_file_is_read_again_when_it_changes() {
 #[test]
 fn the_panels_scale_is_the_display_scale_knob() {
     let compositor = Compositor::new("1520x952").config("version = 1\n").start();
-    let outputs = set(&compositor, vec![OutputChange { scale: Some(1.5), ..change("headless") }]).unwrap();
+    let outputs = compositor.output_set(vec![OutputChange { scale: Some(1.5), ..change("headless") }]).unwrap();
     let [_, _, w, h] = info(&outputs, "headless").logical;
     assert!((1013..=1014).contains(&w) && (634..=635).contains(&h), "{w}x{h}");
     let config = fs::read_to_string(compositor.dir().join("subline/config.toml")).unwrap();
     assert!(config.contains("scale = 1.5"), "{config}");
-    assert!(!remembered(&compositor).contains("scale"), "not in the arrangement");
+    assert!(!compositor.remembered_displays().contains("scale"), "not in the arrangement");
 }
 
 #[test]
 fn the_panel_goes_below_one_to_hold_more() {
     let compositor = Compositor::new("1920x1080").config("version = 1\n").start();
-    let w = open(&compositor, "test.wide");
-    let outputs = set(&compositor, vec![OutputChange { scale: Some(0.75), ..change("headless") }]).unwrap();
+    let w = compositor.window("test.wide");
+    let outputs = compositor.output_set(vec![OutputChange { scale: Some(0.75), ..change("headless") }]).unwrap();
     assert_eq!(info(&outputs, "headless").logical, [0, 0, 2560, 1440]);
     let config = fs::read_to_string(compositor.dir().join("subline/config.toml")).unwrap();
     assert!(config.contains("scale = 0.75"), "{config}");
     wait_for("the window over the wider screen", || (w.drawn_width.load(Ordering::Relaxed) > 1920).then_some(()));
-    assert!(set(&compositor, vec![OutputChange { scale: Some(0.5), ..change("headless") }]).is_ok());
-    assert!(set(&compositor, vec![OutputChange { scale: Some(0.4), ..change("headless") }]).is_err());
+    assert!(compositor.output_set(vec![OutputChange { scale: Some(0.5), ..change("headless") }]).is_ok());
+    assert!(compositor.output_set(vec![OutputChange { scale: Some(0.4), ..change("headless") }]).is_err());
 }
 
 #[test]

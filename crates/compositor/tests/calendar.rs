@@ -34,10 +34,6 @@ fn day(i: usize) -> (f64, f64) {
     (GRID.0 + CELL.0 * ((i % 7) as f64 + 0.5), GRID.1 + CELL.1 * ((i / 7) as f64 + 0.5))
 }
 
-fn near(a: [u8; 3], b: [u8; 3]) -> bool {
-    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 12)
-}
-
 fn open(c: &Compositor) {
     c.action(Action::Notifications);
     c.wait_still();
@@ -63,7 +59,7 @@ fn shown(c: &Compositor, month: &str, day: &str) {
 fn has(c: &Compositor, (x, y): (f64, f64), r: usize, color: [u8; 3]) -> bool {
     let shot = c.screenshot();
     let (x, y) = (x as usize, y as usize);
-    (y - r..y + r).any(|y| (x - r..x + r).any(|x| near(shot.pixel((x, y)), color)))
+    (y - r..y + r).any(|y| (x - r..x + r).any(|x| common::near(shot.pixel((x, y)), color, 12)))
 }
 
 /// In sight, the provider reads the six weeks shown and the fortnight ahead: the stand-up five
@@ -142,11 +138,11 @@ fn without_calendars_the_month_is_still_there() {
 }
 
 /// Pictures of the tab for a person to look at, in Korean and English:
-/// `SUBLINE_CALENDAR_SHOTS=<dir> cargo test -p subline --test calendar -- --ignored`.
+/// `SUBLINE_CHECK_SHOTS=<dir> cargo test -p subline --test calendar -- --ignored`.
 #[test]
 #[ignore]
 fn pictures() {
-    let Some(out) = std::env::var_os("SUBLINE_CALENDAR_SHOTS") else { return };
+    let Some(out) = std::env::var_os("SUBLINE_CHECK_SHOTS") else { return };
     let out = Path::new(&out);
     std::fs::create_dir_all(out).unwrap();
     for lang in ["ko", "en"] {

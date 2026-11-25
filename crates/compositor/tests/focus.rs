@@ -26,10 +26,6 @@ fn split(config: &str) -> (Compositor, TestWindow, TestWindow) {
     (compositor, a, b)
 }
 
-fn near(a: [u8; 3], b: [u8; 3]) -> bool {
-    a.iter().zip(b).all(|(x, y)| (*x as i32 - y as i32).abs() <= 2)
-}
-
 fn all(shot: &common::Shot, color: [u8; 3]) -> Vec<(usize, usize)> {
     (0..1520).flat_map(|x| (40..940).map(move |y| (x, y))).filter(|&p| shot.pixel(p) == color).collect()
 }
@@ -91,7 +87,7 @@ fn dimming_darkens_the_other_tile_only() {
     let (compositor, _a, _b) = split("version = 1\n[focus]\ndim = true\n");
     let shot = compositor.screenshot();
     let dimmed = RED.1.map(|c| (c as f64 * 0.85).round() as u8);
-    assert!(near(shot.pixel((300, MID_Y)), dimmed), "a dimmed by 0.15: {:?}", shot.pixel((300, MID_Y)));
+    assert!(common::near(shot.pixel((300, MID_Y)), dimmed, 2), "a dimmed by 0.15: {:?}", shot.pixel((300, MID_Y)));
     assert_eq!(shot.pixel((1100, MID_Y)), BLUE.1, "the focused tile is not");
     assert_eq!(shot.pixel((761, MID_Y)), ACCENT, "the line stays with dimming on");
 
@@ -105,7 +101,7 @@ fn dimming_darkens_the_other_tile_only() {
 fn dimming_alone_without_a_border() {
     let (compositor, _a, _b) = split("version = 1\n[focus]\ndim = true\nborder = false\ndim_strength = 0.5\n");
     let shot = compositor.screenshot();
-    assert!(near(shot.pixel((300, MID_Y)), [0x60, 0x10, 0x10]), "{:?}", shot.pixel((300, MID_Y)));
+    assert!(common::near(shot.pixel((300, MID_Y)), [0x60, 0x10, 0x10], 2), "{:?}", shot.pixel((300, MID_Y)));
     assert_eq!(shot.pixel((761, MID_Y)), BLUE.1, "no line");
 }
 

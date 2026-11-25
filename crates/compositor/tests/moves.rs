@@ -1,7 +1,7 @@
 mod common;
 
 
-use common::{Compositor, Events, four_fingers, lift, wait_for};
+use common::{Compositor, lift, wait_for};
 use subline_ipc::{Action, DisplayGrid, MoveMap, Request, View};
 
 const RED: (u32, [u8; 3]) = (0xffc02020, [0xc0, 0x20, 0x20]);
@@ -23,11 +23,6 @@ fn cell_middle(map: &MoveMap, cell: (i32, i32), (column, row): (i32, i32)) -> (u
     let map_h = map.rows as i32 * cell.1 + (map.rows as i32 - 1) * 5;
     let (left, top) = (x + 14 + 26 + 8, y + (h - map_h) / 2);
     ((left + column * (cell.0 + 5) + cell.0 / 2) as usize, (top + row * (cell.1 + 5) + cell.1 / 2) as usize)
-}
-
-/// Three fingers moving from `from` to `to` and held there, not yet lifted.
-fn three_held(from: (f64, f64), to: (f64, f64)) -> Events {
-    four_fingers(0, from, to, 160, 200).into_iter().filter(|e| e.1 < 3).collect()
 }
 
 #[test]
@@ -80,7 +75,7 @@ fn a_held_swipe_holds_the_map_with_its_lit_cell_where_the_screen_is() {
     compositor.wait_still();
     // 15 mm to the left (0.08 of the width), held short of the commit: the cell to the right a
     // little way in.
-    let held = three_held((0.7, 0.5), (0.62, 0.5));
+    let held = common::three_held((0.7, 0.5), (0.62, 0.5));
     compositor.replay_events(&held);
     let map = shown(&compositor);
     assert_eq!(map.lit[1], 1000);
@@ -181,7 +176,7 @@ fn the_screen_draws_back_while_it_moves_between_cells() {
     assert_eq!((d.dips, d.zoom), (2, 1000), "drew back and came in again");
 
     // Three tenths of a cell pulled: drawn back with the fingers, at once.
-    let held = three_held((0.7, 0.5), (0.4, 0.5));
+    let held = common::three_held((0.7, 0.5), (0.4, 0.5));
     compositor.replay_events(&held);
     let zoom = wait_for("drawn back", || Some(display(&compositor).zoom).filter(|z| *z < 1000));
     assert!((900..970).contains(&zoom), "short of the whole tenth: {zoom}");
@@ -270,7 +265,7 @@ fn a_move_with_no_cell_beyond_ticks_lights_the_edge_and_nudges() {
     compositor.configure("version = 1\n[moves]\nmap = false\n");
 
     // Three fingers pushing past the end: once, however far they push.
-    let held = three_held((0.7, 0.5), (0.4, 0.5));
+    let held = common::three_held((0.7, 0.5), (0.4, 0.5));
     compositor.replay_events(&held);
     assert_eq!(display(&compositor).blocks, 3);
     compositor.replay_events(&lift(&held));

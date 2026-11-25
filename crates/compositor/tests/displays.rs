@@ -5,10 +5,6 @@ use std::sync::atomic::Ordering;
 use common::{Compositor, client::TestWindow, wait_for};
 use subline_ipc::{Action, PerfCommand, Request, Response, Socket, View};
 
-fn open(compositor: &Compositor, app: &str) -> TestWindow {
-    compositor.open(app, 0xff808080)
-}
-
 /// Each cell's windows and tiles, and the active cell, of the focused display's grid.
 fn cells(compositor: &Compositor) -> (Vec<Vec<(u64, Option<[i32; 4]>)>>, usize) {
     let state = compositor.state();
@@ -107,8 +103,8 @@ fn the_pointer_crosses_and_stays_on_the_displays() {
 #[test]
 fn touch_stays_on_the_panel() {
     let compositor = Compositor::start("1520x952,1920x1080");
-    let _a = open(&compositor, "test.a");
-    let _b = open(&compositor, "test.b");
+    let _a = compositor.window("test.a");
+    let _b = compositor.window("test.b");
     compositor.wait_still();
     compositor.tap((0.25, 0.5));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
@@ -121,7 +117,7 @@ fn touch_stays_on_the_panel() {
 #[test]
 fn home_lets_the_keyboard_go_to_another_display() {
     let compositor = Compositor::start("1520x952,1280x720");
-    let a = open(&compositor, "test.a");
+    let a = compositor.window("test.a");
     compositor.wait_still();
     let pressed = |w: &TestWindow| w.text.keys.lock().unwrap().iter().filter(|k| k.1).count();
     compositor.send(Request::Grid(2));
@@ -136,7 +132,7 @@ fn home_lets_the_keyboard_go_to_another_display() {
     compositor.send(Request::Grid(2));
     assert_eq!(compositor.state().view, View::Home, "an empty cell's home stays");
 
-    let b = open(&compositor, "test.b");
+    let b = compositor.window("test.b");
     compositor.wait_still();
     compositor.action(Action::Home);
     compositor.wait_still();
@@ -155,9 +151,9 @@ fn home_lets_the_keyboard_go_to_another_display() {
 #[test]
 fn the_keyboard_goes_to_the_display_that_way() {
     let compositor = Compositor::start("1520x952,1280x720");
-    let _a = open(&compositor, "test.a");
-    let _b = open(&compositor, "test.b");
-    let _c = open(&compositor, "test.c");
+    let _a = compositor.window("test.a");
+    let _b = compositor.window("test.b");
+    let _c = compositor.window("test.c");
     compositor.wait_still();
     const KEY_L: u32 = 38;
     const KEY_J: u32 = 36;
@@ -182,7 +178,7 @@ fn the_keyboard_goes_to_the_display_that_way() {
 #[test]
 fn a_finger_keeps_its_display_while_the_mouse_moves_away() {
     let compositor = Compositor::start("1520x952,1280x720");
-    let a = open(&compositor, "test.a");
+    let a = compositor.window("test.a");
     compositor.wait_still();
     compositor.replay_events(&[(0, 0, "down", (0.5, 0.5)), (16_000, 0, "motion", (0.5, 0.52))]);
     compositor.pointer_by(2000.0, 300.0);
@@ -200,8 +196,8 @@ fn a_finger_keeps_its_display_while_the_mouse_moves_away() {
 #[test]
 fn the_pointer_crossing_a_display_leaves_the_keyboard() {
     let compositor = Compositor::start("1520x952,1280x720");
-    let a = open(&compositor, "test.a");
-    let b = open(&compositor, "test.b");
+    let a = compositor.window("test.a");
+    let b = compositor.window("test.b");
     compositor.wait_still();
     compositor.action(Action::MoveWindowToDisplayRight);
     compositor.wait_still();
@@ -227,8 +223,8 @@ fn the_pointer_crossing_a_display_leaves_the_keyboard() {
 #[test]
 fn plugging_and_unplugging_moves_no_window() {
     let compositor = Compositor::start("1520x952");
-    let _a = open(&compositor, "test.a");
-    let _b = open(&compositor, "test.b");
+    let _a = compositor.window("test.a");
+    let _b = compositor.window("test.b");
     compositor.wait_still();
     let cells_before = cells(&compositor);
     let main = compositor.screenshot();
@@ -283,7 +279,7 @@ fn frames_are_timed_per_display() {
 fn one_display_makes_grids_as_they_are_called() {
     let compositor = Compositor::start("1520x952");
     assert_eq!(owners(&compositor), [(1, "headless")], "one grid to start");
-    let a = open(&compositor, "test.a");
+    let a = compositor.window("test.a");
     let a_id = compositor.window_id("test.a");
 
     compositor.send(Request::Grid(2));
@@ -292,7 +288,7 @@ fn one_display_makes_grids_as_they_are_called() {
     assert_eq!((state.grid_index, state.current_cell), (1, 4), "grid 2 made, on its middle cell");
     assert_eq!(state.view, View::Home, "nothing open there");
     assert_eq!(state.focused_window, None);
-    let b = open(&compositor, "test.b");
+    let b = compositor.window("test.b");
     let b_id = compositor.window_id("test.b");
     assert_eq!(grids(&compositor), vec![vec![a_id], vec![b_id]]);
 
@@ -311,7 +307,7 @@ fn one_display_makes_grids_as_they_are_called() {
     assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless")], "an empty grid made by calling it goes once left");
 
     compositor.send(Request::Grid(4));
-    let c = open(&compositor, "test.c");
+    let c = compositor.window("test.c");
     drop(c);
     wait_for("c gone", || compositor.state().focused_window.is_none().then_some(()));
     assert_eq!(owners(&compositor).len(), 3, "shown, it stays empty");
@@ -331,9 +327,9 @@ fn each_display_starts_with_a_grid_of_its_own() {
     assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2"), (3, "headless-3")]);
 
     let compositor = Compositor::start("1520x952");
-    let _a = open(&compositor, "test.a");
+    let _a = compositor.window("test.a");
     compositor.send(Request::Grid(2));
-    let _b = open(&compositor, "test.b");
+    let _b = compositor.window("test.b");
     compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
     assert_eq!(displays(&compositor).0, vec![1, 2], "the lowest number free");
     assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless"), (3, "headless-2")]);
@@ -352,9 +348,9 @@ fn a_grid_called_is_made_on_the_display_with_the_keyboard() {
 #[test]
 fn a_missing_grid_is_made_where_the_keyboard_is_not_where_the_pointer_is() {
     let compositor = Compositor::start("1520x952,1280x720");
-    let _a = open(&compositor, "test.a");
+    let _a = compositor.window("test.a");
     compositor.send(Request::Grid(3));
-    let c = open(&compositor, "test.c");
+    let c = compositor.window("test.c");
     compositor.send(Request::Grid(1));
     assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2"), (3, "headless")]);
     drop(c);
@@ -372,12 +368,12 @@ fn a_missing_grid_is_made_where_the_keyboard_is_not_where_the_pointer_is() {
 #[test]
 fn another_displays_grid_takes_the_keyboard_there_and_stays() {
     let compositor = Compositor::start("1520x952,1280x720");
-    let _a = open(&compositor, "test.a");
+    let _a = compositor.window("test.a");
     compositor.send(Request::Grid(2));
     assert_eq!(displays(&compositor), (vec![0, 1], 1), "grid 2 is the monitor's: the keyboard goes there, nothing moves");
-    let _b = open(&compositor, "test.b");
+    let _b = compositor.window("test.b");
     compositor.send(Request::Grid(5));
-    let _c = open(&compositor, "test.c");
+    let _c = compositor.window("test.c");
     compositor.send(Request::Grid(2));
     compositor.send(Request::Grid(1));
     assert_eq!(displays(&compositor), (vec![0, 1], 0));
@@ -391,8 +387,8 @@ fn another_displays_grid_takes_the_keyboard_there_and_stays() {
 #[test]
 fn windows_are_sent_to_other_grids() {
     let compositor = Compositor::start("1520x952,1280x720");
-    let _a = open(&compositor, "test.a");
-    let _b = open(&compositor, "test.b");
+    let _a = compositor.window("test.a");
+    let _b = compositor.window("test.b");
     let (a, b) = (compositor.window_id("test.a"), compositor.window_id("test.b"));
 
     compositor.action(Action::MoveWindowToDisplayRight);
@@ -418,12 +414,12 @@ fn windows_are_sent_to_other_grids() {
 #[test]
 fn an_unplugged_monitors_grids_wait_on_the_panel_and_go_back() {
     let compositor = Compositor::start("1520x952,1280x720");
-    let _a = open(&compositor, "test.a");
+    let _a = compositor.window("test.a");
     compositor.pointer_by(2000.0, 300.0);
     compositor.click();
-    let _b = open(&compositor, "test.b");
+    let _b = compositor.window("test.b");
     compositor.send(Request::Grid(4));
-    let _c = open(&compositor, "test.c");
+    let _c = compositor.window("test.c");
     compositor.send(Request::Grid(2));
     let b = compositor.window_id("test.b");
     compositor.wait_still();
@@ -469,7 +465,7 @@ fn views(compositor: &Compositor) -> Vec<&'static str> {
 #[test]
 fn the_overview_and_its_stage_follow_on_every_display_unless_told_not_to() {
     let compositor = Compositor::start("1520x952,1280x720");
-    let _a = open(&compositor, "test.a");
+    let _a = compositor.window("test.a");
     compositor.wait_still();
     assert_eq!(views(&compositor), ["cell", "home"]);
 
@@ -495,8 +491,8 @@ fn the_overview_and_its_stage_follow_on_every_display_unless_told_not_to() {
 #[test]
 fn in_the_overview_a_grid_is_given_to_another_display() {
     let compositor = Compositor::new("1520x952,1280x720").config("version = 1\n[overview]\nlist = true\n").start();
-    let _a = open(&compositor, "test.a");
-    let _b = open(&compositor, "test.b");
+    let _a = compositor.window("test.a");
+    let _b = compositor.window("test.b");
     compositor.send(Request::SendToGrid(3));
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -544,14 +540,14 @@ fn a_click_on_a_monitors_top_bar_opens_the_panel_there() {
 #[test]
 fn a_tap_on_a_monitors_dock_takes_the_keyboard_to_the_window() {
     let compositor = Compositor::start("1520x952,1280x720");
-    let _a = open(&compositor, "test.a");
+    let _a = compositor.window("test.a");
     // The monitor shows its own empty grid's home, with the dock and test.a its one tile.
     compositor.pointer_by(1520.0 + 640.0, 720.0 - 54.0);
     compositor.click();
     compositor.wait_still();
     assert_eq!(displays(&compositor), (vec![0, 1], 0), "the window's display has the keyboard");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
-    let _b = open(&compositor, "test.b");
+    let _b = compositor.window("test.b");
     assert_eq!(grids(&compositor)[0].len(), 2, "a new window goes to the keyboard's grid");
 }
 
@@ -584,7 +580,7 @@ fn a_small_display_draws_every_view() {
     // fit and home's grid on negative sizes.
     for size in ["1024x768@2", "800x600@2"] {
         let mut compositor = Compositor::start(size);
-        let _w = open(&compositor, "test.small");
+        let _w = compositor.window("test.small");
         compositor.wait_still();
         for action in [Action::Overview, Action::Home, Action::ToggleDock, Action::Notifications, Action::ControlCenter, Action::ToggleKeyboard] {
             compositor.action(action);

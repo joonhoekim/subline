@@ -170,15 +170,11 @@ fn system_tab(style: &str) -> Compositor {
 
 const ACCENT: [u8; 3] = [53, 132, 228];
 
-fn near(a: [u8; 3], b: [u8; 3]) -> bool {
-    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 8)
-}
-
 /// Waits until some pixel of the box from `from` to `to` is near `color`.
 fn wait_color(c: &Compositor, what: &str, from: (usize, usize), to: (usize, usize), color: [u8; 3]) {
     wait_for(what, || {
         let shot = c.screenshot();
-        (from.1..to.1).any(|y| (from.0..to.0).any(|x| near(shot.pixel((x, y)), color))).then_some(())
+        (from.1..to.1).any(|y| (from.0..to.0).any(|x| common::near(shot.pixel((x, y)), color, 8))).then_some(())
     });
 }
 
@@ -199,7 +195,7 @@ fn each_look_keeps_its_own_system_tab_style() {
     c.configure(&config("default"));
     wait_color(&c, "the black card of the look's own style", (640, 92), (660, 98), [17, 18, 20]);
     c.configure(&config("braun"));
-    wait_for("the list the file gives the looks without their own", || (!near(c.screenshot().pixel((650, 95)), [17, 18, 20])).then_some(()));
+    wait_for("the list the file gives the looks without their own", || (!common::near(c.screenshot().pixel((650, 95)), [17, 18, 20], 8)).then_some(()));
 }
 
 #[test]
@@ -209,8 +205,8 @@ fn the_cards_style_rings_the_battery() {
     // its right side at 80 %, and not at all where the memory's ring, at 48 %, ends left of its top.
     wait_color(&c, "the battery's ring", (545, 220), (552, 226), ACCENT);
     let shot = c.screenshot();
-    assert!(near(shot.pixel((531, 107)), ACCENT), "the memory's ring starts from its top");
-    assert!(!near(shot.pixel((509, 109)), ACCENT), "and stops short of it");
+    assert!(common::near(shot.pixel((531, 107)), ACCENT, 8), "the memory's ring starts from its top");
+    assert!(!common::near(shot.pixel((509, 109)), ACCENT, 8), "and stops short of it");
     assert!(c.state().figure_bakes > 0);
 }
 
@@ -228,9 +224,9 @@ fn the_dots_style_is_a_black_card() {
     wait_color(&c, "the black card", (640, 92), (660, 98), [17, 18, 20]);
     // The battery's tile, the third, lights eight of its ten dots.
     let shot = c.screenshot();
-    let dots: Vec<bool> = (0..10).map(|k| near(shot.pixel((574 + 12 * k, 277)), [242, 242, 242])).collect();
+    let dots: Vec<bool> = (0..10).map(|k| common::near(shot.pixel((574 + 12 * k, 277)), [242, 242, 242], 8)).collect();
     assert_eq!(dots, [true, true, true, true, true, true, true, true, false, false]);
-    assert!(near(shot.pixel((682, 277)), [42, 43, 46]), "the rest dark");
+    assert!(common::near(shot.pixel((682, 277)), [42, 43, 46], 8), "the rest dark");
     assert!(c.state().figure_bakes > 0);
 }
 

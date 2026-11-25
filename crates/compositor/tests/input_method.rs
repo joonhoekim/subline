@@ -6,7 +6,6 @@ mod common;
 use std::sync::atomic::Ordering;
 
 use common::{Compositor, client::TestWindow, input_method::InputMethod, wait_for};
-use subline_ipc::Request;
 
 const G: u32 = 34;
 const A: u32 = 30;
@@ -14,15 +13,6 @@ const D: u32 = 32;
 const SUPER: u32 = 125;
 const CTRL: u32 = 29;
 const CTRL_MASK: u32 = 4;
-
-fn key(compositor: &Compositor, code: u32, pressed: bool) {
-    compositor.send(Request::Key { code, pressed });
-}
-
-fn tap(compositor: &Compositor, code: u32) {
-    key(compositor, code, true);
-    key(compositor, code, false);
-}
 
 fn typing(config: &str) -> (Compositor, TestWindow) {
     let compositor = Compositor::new("1280x800").config(config).start();
@@ -44,7 +34,7 @@ fn the_input_method_takes_the_keys_and_composes_for_the_app() {
     let (compositor, w) = typing("version = 1\n");
     let im = active(&compositor);
 
-    tap(&compositor, G);
+    compositor.key_once(G);
     wait_for("g in the grab", || (*im.log.keys.lock().unwrap() == [(G, true), (G, false)]).then_some(()));
     assert!(w.text.keys.lock().unwrap().is_empty(), "the app heard no key");
     assert_eq!(*w.text.preedit.lock().unwrap(), "", "the built-in composition stayed out");
@@ -65,18 +55,18 @@ fn the_input_method_takes_the_keys_and_composes_for_the_app() {
 fn a_modifier_held_as_the_grab_goes_is_let_go_in_the_app() {
     let (compositor, w) = typing("version = 1\n");
     let im = active(&compositor);
-    key(&compositor, CTRL, true);
+    compositor.key_set(CTRL, true);
     wait_for("ctrl in the grab", || im.log.keys.lock().unwrap().contains(&(CTRL, true)).then_some(()));
     im.forward(CTRL, true);
     wait_for("ctrl in the app", || (w.text.mods.load(Ordering::Relaxed) & CTRL_MASK != 0).then_some(()));
 
     im.ungrab();
     wait_for("g past the grab", || {
-        tap(&compositor, G);
+        compositor.key_once(G);
         std::thread::sleep(std::time::Duration::from_millis(50));
         w.text.keys.lock().unwrap().contains(&(G, false)).then_some(())
     });
-    key(&compositor, CTRL, false);
+    compositor.key_set(CTRL, false);
     wait_for("ctrl let go in the app", || (w.text.mods.load(Ordering::Relaxed) & CTRL_MASK == 0).then_some(()));
 }
 
@@ -85,12 +75,12 @@ fn shortcuts_come_before_the_grab() {
     let (compositor, _w) = typing("version = 1\n");
     let im = active(&compositor);
     for code in [SUPER, D] {
-        key(&compositor, code, true);
+        compositor.key_set(code, true);
     }
     for code in [D, SUPER] {
-        key(&compositor, code, false);
+        compositor.key_set(code, false);
     }
-    tap(&compositor, G);
+    compositor.key_once(G);
     wait_for("g in the grab", || im.log.keys.lock().unwrap().contains(&(G, false)).then_some(()));
     let keys = im.log.keys.lock().unwrap().clone();
     assert!(!keys.iter().any(|&(k, _)| k == D), "the shortcut's key stayed with the shell: {keys:?}");
@@ -116,7 +106,7 @@ fn builtin_leaves_the_input_method_unavailable() {
     let (compositor, w) = typing("version = 1\n[keyboard]\ninput_method = \"builtin\"\n");
     let im = InputMethod::connect(&compositor.wayland);
     wait_for("unavailable", || im.log.unavailable.load(Ordering::Relaxed).then_some(()));
-    tap(&compositor, G);
+    compositor.key_once(G);
     wait_for("ㅎ composed by subline", || (*w.text.preedit.lock().unwrap() == "ㅎ").then_some(()));
     assert!(!im.log.active.load(Ordering::Relaxed));
     assert!(im.log.keys.lock().unwrap().is_empty());
@@ -129,7 +119,7 @@ fn the_built_in_composition_comes_back_when_the_input_method_goes() {
     drop(im);
     // The grab is gone once the key composes again.
     wait_for("ㅎ composed by subline", || {
-        tap(&compositor, G);
+        compositor.key_once(G);
         std::thread::sleep(std::time::Duration::from_millis(50));
         w.text.preedit.lock().unwrap().starts_with('ㅎ').then_some(())
     });

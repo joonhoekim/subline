@@ -6,7 +6,7 @@
 
 B1~B3은 2026-11-18 사람이 정하고 했다: TTS 크레이트(`crates/voice`)는 `subline-voice` 레포로 옮겼고, 중첩 winit 백엔드와 딸린 도구(`tools/drm.sh`, `tools/polkit`, `tools/gnome-no-touch-swipe`, `tools/tab.sh`)는 지웠다. B4도 같은 날 했다: 옛 형식(은퇴한 설정 키와 옮겨 적기, `display.shader`, 키보드 모양 버전 1, 격자 전의 세션 파일)은 읽지 않는다. B9도 같은 날 했다: Wi-Fi와 블루투스의 읽기·연결·페어링은 `subline-services`의 `nm`·`bluez`(막는 호출) 하나를 컴포지터와 설정 앱이 같이 쓴다. B7에서는 빈 칸 그림의 `pattern`·`cover`를 없애고(`hole`·`translucent`·`frosted`가 남는다) 사용자 파일을 읽는 틀 다섯을 `settings::picked` 하나로 했다.
 
-린트 수준의 죽은 코드는 거의 없다(`allow(dead_code)` 3곳, TODO 0개, 안 쓰는 의존성 없음, knob 251개 모두 읽히고 설정 앱에 나온다). 줄일 것은 같은 것을 두 번 쓴 곳(A)과 주인이 정할 선택지(B)다. 한 것은 여기서 지운다. A1(고르기 knob의 `choice()`), A5(설정 파일 고치기의 `document`·`set_value`·`remove_in`), A6(동작 표와 `Bound`는 한 벌이다: `subline_ipc::Action`, `subline_config::bind::Bound`), A10(안 쓰는 공개 함수 넷, 크레이트 안 `pub(crate)` 63개, `Spring`은 `subline-motion`으로)과, pip·portal 시험의 스크린샷(이제 `SUBLINE_CHECK_SHOTS`일 때만), `--drm --scale`(이제 `display.scale`보다 먼저)은 했다.
+린트 수준의 죽은 코드는 거의 없다(`allow(dead_code)` 3곳, TODO 0개, 안 쓰는 의존성 없음, knob 251개 모두 읽히고 설정 앱에 나온다). 줄일 것은 같은 것을 두 번 쓴 곳(A)과 주인이 정할 선택지(B)다. 한 것은 여기서 지운다. A1(고르기 knob의 `choice()`), A5(설정 파일 고치기의 `document`·`set_value`·`remove_in`), A6(동작 표와 `Bound`는 한 벌이다: `subline_ipc::Action`, `subline_config::bind::Bound`), A4(같은 몸의 시험 도우미는 `tests/common`에 하나씩: `perf`, `window`, `open_still`, `output_set`, `near` 등. 사람이 볼 그림은 모두 `SUBLINE_CHECK_SHOTS`), A10(안 쓰는 공개 함수 넷, 크레이트 안 `pub(crate)` 63개, `Spring`은 `subline-motion`으로)과, pip·portal 시험의 스크린샷(이제 `SUBLINE_CHECK_SHOTS`일 때만), `--drm --scale`(이제 `display.scale`보다 먼저)은 했다.
 
 ## A. 동작이 바뀌지 않는 정리
 
@@ -14,7 +14,6 @@ B1~B3은 2026-11-18 사람이 정하고 했다: TTS 크레이트(`crates/voice`)
 | --- | --- | --- | --- |
 | A2 | 렌더러 제약 `R::TextureId: Clone + Send + 'static`이 111번 반복된다. `Bake` 트레이트(`bake.rs`)에 실으면 `R: Bake` 하나다 | 약 300줄 | 컴파일은 해 봐야 안다 |
 | A3 | control center와 트레이의 "안으로 들어가는 페이지"가 같은 코드 두 벌이다(`control_center/touch.rs`·`model.rs`와 `panel/tray/touch.rs`·`mod.rs`: 같은 `Way`, 같은 `BACK_PAST`). 패널 안 목록 스크롤 4벌, 옆으로 한 칸 넘기기 4벌(탭, 달, 트레이 깊이, control center 깊이)도 같은 모양 | 약 250~300줄 | 클립보드만 `Scroller`를 쓰지 않아 고무줄과 던지기가 없다. 합치면 생긴다 |
-| A4 | 시험 도우미 중복: `perf()` 5벌, `near()` 6벌, `open()` 9벌 등 39개 이름이 두 파일 이상에 있다. 사람이 볼 스크린샷을 켜는 변수도 `SUBLINE_CHECK_SHOTS` 말고 일곱 가지다 | 150~250줄 | |
 | A7 | 설정 앱이 `.desktop` 읽기를 다시 구현한다(`settings/src/installed.rs`, `autostart/entries.rs`). "app_id → 앱" 규칙이 4곳 | 약 85줄 | |
 | A8 | `providers/light.rs`와 `accel.rs`가 속성 이름만 다른 같은 파일이다. logind는 신호마다 스레드 하나(`bluez.rs`·트레이는 스레드 하나로 듣는다) | 약 70줄, 스레드 5개 | 기기 전용 길이라 headless 시험이 덮지 않는다 |
 | A9 | 표면 표의 틱 순서(표가 `match`를 먹인다, 40줄), 일꾼 스레드 틀 4벌(`wallpaper`·`screenshot`·`greetd`·`icons`, 30줄), 색 문자열 읽기 5벌(35줄), 배터리 경고 10초 타이머(`providers_update`가 이미 바뀔 때마다 돈다), `Sharp`와 `Shaded`가 같은 포장 요소(70줄), 한 손가락 주인의 뼈대(picker·capture mode·tour, 60줄), 손가락이 `Reveal`을 당기기 3벌(40줄) | 약 300줄 | |

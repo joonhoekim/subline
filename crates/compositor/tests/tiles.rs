@@ -5,10 +5,6 @@ use std::{fs, sync::atomic::Ordering, time::Duration};
 use common::{Compositor, Events, client::{Ask, TestWindow}, drag, wait_for};
 use subline_ipc::{Action, Request, Response, View};
 
-fn open(compositor: &Compositor, app: &str) -> TestWindow {
-    compositor.open(app, 0xff808080)
-}
-
 /// Each cell's apps with their tiles.
 fn cells(compositor: &Compositor) -> Vec<Vec<(String, [i32; 4])>> {
     compositor
@@ -31,8 +27,8 @@ fn tile(compositor: &Compositor, cell: usize, app: &str) -> [i32; 4] {
 /// The overview of the middle cell at its zoom, the whole grid a stage beyond.
 fn two() -> (Compositor, TestWindow, TestWindow) {
     let compositor = Compositor::new("1520x952").config(&format!("{}list = true\n", common::TWO_STAGES)).start();
-    let a = open(&compositor, "test.a");
-    let b = open(&compositor, "test.b");
+    let a = compositor.window("test.a");
+    let b = compositor.window("test.b");
     compositor.wait_still();
     (compositor, a, b)
 }
@@ -92,11 +88,11 @@ fn dragging_the_line_between_tiles_follows_the_finger_then_snaps_to_a_sixth() {
 fn a_line_springing_into_place_stays_with_its_grid_when_the_display_shows_another() {
     let compositor = Compositor::start("1520x952");
     compositor.send(Request::Grid(2));
-    let _c = open(&compositor, "test.c");
-    let _d = open(&compositor, "test.d");
+    let _c = compositor.window("test.c");
+    let _d = compositor.window("test.d");
     compositor.send(Request::Grid(1));
-    let _a = open(&compositor, "test.a");
-    let _b = open(&compositor, "test.b");
+    let _a = compositor.window("test.a");
+    let _b = compositor.window("test.b");
     compositor.wait_still();
     let mut events: Events = vec![(0, 0, "down", (0.5, 0.5))];
     events.extend(path(16_000, (0.5, 0.5), &[(0.62, 0.5)]));
@@ -163,7 +159,7 @@ fn maximizing_a_tile_fills_its_cell_until_a_new_window_comes() {
     assert_eq!(tile(&compositor, 4, "test.b"), [760, 0, 760, 920]);
 
     compositor.action(Action::MaximizeTile);
-    let _c = open(&compositor, "test.c");
+    let _c = compositor.window("test.c");
     assert!(!compositor.state().cells[4].maximized, "a new window lets it go");
     assert_eq!(tile(&compositor, 4, "test.c"), [760, 460, 760, 460], "and shares b as ever");
     compositor.wait_still();
@@ -255,7 +251,7 @@ fn a_dock_icon_dropped_on_an_empty_cell_in_the_overview_opens_the_app_there() {
     fs::write(data.join("applications/test.launcher.desktop"), entry).unwrap();
     let compositor = Compositor::new("1520x952").envs(&[("XDG_DATA_HOME", &data)]).start();
     compositor.configure("[dock]\npinned = [\"test.launcher\"]\n");
-    let _a = open(&compositor, "test.a");
+    let _a = compositor.window("test.a");
     compositor.action(Action::Overview);
     compositor.wait_still();
 
@@ -306,7 +302,7 @@ fn id_of(compositor: &Compositor, app: &str) -> Option<u64> {
 #[test]
 fn a_second_window_fades_in_while_the_first_takes_its_half() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n").start();
-    let _a = open(&compositor, "test.a");
+    let _a = compositor.window("test.a");
     compositor.wait_still();
     let full = tile(&compositor, 4, "test.a");
 
@@ -344,7 +340,7 @@ fn closed_and_gone(close: impl FnOnce(&Compositor, TestWindow, u64)) {
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xffff0000);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
     wait_for("first buffer", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-    let _b = open(&compositor, "test.b");
+    let _b = compositor.window("test.b");
     compositor.wait_still();
     let [x, y, w, h] = tile(&compositor, 4, "test.a");
     let b = id_of(&compositor, "test.b").unwrap();
@@ -468,7 +464,7 @@ fn a_tile_waiting_for_its_window_is_pressed_held_and_dropped_as_one_with_a_windo
     hold_and_drop(&compositor, LEFT_HALF, &[(0.89, 0.509)]);
     wait_for("the tile in the cell beside", || (apps(&compositor, 5) == ["app-00"] && apps(&compositor, 4) == ["test.a"]).then_some(()));
 
-    let _b = open(&compositor, "test.b");
+    let _b = compositor.window("test.b");
     wait_for("the window in the tile where it was put", || (apps(&compositor, 5) == ["test.b"]).then_some(()));
     assert_eq!(apps(&compositor, 4), ["test.a"]);
 }

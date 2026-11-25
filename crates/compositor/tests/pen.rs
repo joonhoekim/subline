@@ -5,17 +5,10 @@ use common::{
     pen::{PenSpec, Told},
     wait_for,
 };
-use subline_ipc::{PenKind, PerfCommand, PerfStatus, Request, Response};
+use subline_ipc::{PenKind, PerfCommand, Request};
 
 fn pen_with(compositor: &Compositor, kind: PenKind, at: (f64, f64), tilt: [f64; 2], eraser: bool) {
     compositor.pen_with(subline_ipc::PenInput { kind, at: [at.0, at.1], pressure: 0.0, tilt, eraser, time_us: None });
-}
-
-fn perf(compositor: &Compositor, command: PerfCommand) -> PerfStatus {
-    match compositor.send(Request::Perf(command)) {
-        Response::Perf(status) => status,
-        other => panic!("unexpected {other:?}"),
-    }
 }
 
 /// A short stroke across the middle of the display: in, down, `n` motions, up, out.
@@ -35,7 +28,7 @@ fn a_pen_inks_in_a_window_that_takes_it_and_is_followed_to_the_screen() {
         let compositor = Compositor::start("1520x952");
         let window = compositor.open_pen("pen.ink", PenSpec { framed, ..Default::default() });
         compositor.wait_still();
-        perf(&compositor, PerfCommand::On);
+        compositor.perf(PerfCommand::On);
         stroke(&compositor, 20);
         let told = wait_for("the stroke told", || Some(window.told()).filter(|t| t.contains(&Told::Out(0))));
         assert_eq!(told[..2], [Told::TabletAdded("subline pen".into()), Told::ToolAdded { tool: 0, eraser: false }], "{told:?}");
@@ -49,7 +42,7 @@ fn a_pen_inks_in_a_window_that_takes_it_and_is_followed_to_the_screen() {
         assert!(samples.len() >= 20);
         assert!(samples.iter().all(|s| s.shown.unwrap() >= s.heard), "a dot is shown after its sample was heard");
 
-        let status = wait_for("the samples followed", || perf(&compositor, PerfCommand::Status).input.filter(|i| i.samples > 0));
+        let status = wait_for("the samples followed", || compositor.perf(PerfCommand::Status).input.filter(|i| i.samples > 0));
         assert!(status.total.p50_us >= status.shown.p50_us && status.total.max_us >= status.read.max_us, "{status:?}");
         assert!(status.total.max_us < 1_000_000, "{status:?}");
     }
@@ -72,13 +65,13 @@ fn a_hovering_pen_is_heard_at_once_and_draws_no_frame() {
     wait_for("in range", || window.told().contains(&Told::In(0)).then_some(()));
     compositor.wait_still();
     // Turning perf on draws a frame, as any request that may change the screen does.
-    perf(&compositor, PerfCommand::On);
-    let before = wait_for("that frame", || Some(perf(&compositor, PerfCommand::Status).frames).filter(|f| *f >= 1));
+    compositor.perf(PerfCommand::On);
+    let before = wait_for("that frame", || Some(compositor.perf(PerfCommand::Status).frames).filter(|f| *f >= 1));
     for i in 1..=30 {
         compositor.pen(PenKind::Motion, (0.4 + 0.005 * i as f64, 0.5), 0.0);
     }
     wait_for("every motion told", || (window.told().iter().filter(|t| matches!(t, Told::Motion(..))).count() >= 31).then_some(()));
-    assert_eq!(perf(&compositor, PerfCommand::Status).frames, before, "nothing was drawn for them");
+    assert_eq!(compositor.perf(PerfCommand::Status).frames, before, "nothing was drawn for them");
 }
 
 /// Where the pen stands in for the pointer its cursor shows, and goes when the pen does.
@@ -152,14 +145,14 @@ fn frames_are_begun_before_the_vblank_and_windows_keep_hearing() {
     let compositor = Compositor::start("1520x952");
     let window = compositor.open_pen("pen.paced", PenSpec { framed: true, ..Default::default() });
     compositor.wait_still();
-    perf(&compositor, PerfCommand::On);
+    compositor.perf(PerfCommand::On);
     for _ in 0..3 {
         stroke(&compositor, 30);
         wait_for("every sample shown", || Some(window.samples()).filter(|s| s.iter().all(|s| s.shown.is_some())));
     }
     let heard = window.log.lock().unwrap().heard.clone();
     assert!(heard.iter().filter(|callback| **callback).count() >= 3, "{heard:?}");
-    let status = wait_for("a lead told", || Some(perf(&compositor, PerfCommand::Status)).filter(|s| s.lead_us.is_some()));
+    let status = wait_for("a lead told", || Some(compositor.perf(PerfCommand::Status)).filter(|s| s.lead_us.is_some()));
     let (lead, margin) = status.lead_us.unwrap();
     assert!(margin >= 500 && lead >= margin && lead <= status.refresh_us, "{lead} {margin}");
 }

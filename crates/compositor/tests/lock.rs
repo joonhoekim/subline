@@ -479,11 +479,11 @@ fn b_works_the_player_without_unlocking() {
 /// Pictures of every style at the tablet's size in Korean, locked, pulled halfway and up with
 /// three characters typed, with the study's morning around it (today's calendars, Discord's two
 /// notifications that came while locked and Files' one from before, a song playing):
-/// `SUBLINE_LOCK_SHOTS=<dir> cargo test -p subline --test lock -- --ignored pictures`.
+/// `SUBLINE_CHECK_SHOTS=<dir> cargo test -p subline --test lock -- --ignored pictures`.
 #[test]
 #[ignore]
 fn pictures() {
-    let Some(out) = std::env::var_os("SUBLINE_LOCK_SHOTS") else { return };
+    let Some(out) = std::env::var_os("SUBLINE_CHECK_SHOTS") else { return };
     let out = Path::new(&out);
     std::fs::create_dir_all(out).unwrap();
     for style in STYLES.iter().chain(&["minimal"]) {

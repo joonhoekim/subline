@@ -7,13 +7,7 @@ use std::{sync::atomic::Ordering, time::Duration};
 
 use subline_ipc::Request;
 
-use common::{Compositor, Shot, capture::{Capturer, Copy}, client::TestWindow, shell::TestLock, wait_for};
-
-fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
-    let w = compositor.open(app, color);
-    compositor.wait_still();
-    w
-}
+use common::{Compositor, Shot, capture::{Capturer, Copy}, shell::TestLock, wait_for};
 
 /// How many pixels of the copy differ from the screenshot's `(x0, y0)`-based part by more
 /// than rounding.
@@ -33,7 +27,7 @@ fn differing(copy: &Copy, shot: &Shot, (x0, y0): (usize, usize)) -> usize {
 #[test]
 fn screencopy_sees_what_the_screenshot_sees() {
     let compositor = Compositor::start("1280x800");
-    let _w = open(&compositor, "test.copied", 0xff3366cc);
+    let _w = compositor.open_still("test.copied", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
     assert!(capturer.has_wlr());
 
@@ -51,14 +45,14 @@ fn screencopy_sees_what_the_screenshot_sees() {
 #[test]
 fn screencopy_with_damage_waits_for_a_change() {
     let compositor = Compositor::start("1280x800");
-    let _a = open(&compositor, "test.first", 0xff3366cc);
+    let _a = compositor.open_still("test.first", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
 
     let first = capturer.screencopy("headless", None, true, Duration::from_secs(5)).expect("the first copy comes at once");
     assert!(first.damage.contains(&(0, 0, 1280, 800)), "all of it is new: {:?}", first.damage);
     assert!(capturer.screencopy("headless", None, true, Duration::from_millis(500)).is_none(), "nothing changed");
 
-    let _b = open(&compositor, "test.second", 0xffcc6633);
+    let _b = compositor.open_still("test.second", 0xffcc6633);
     let next = capturer.screencopy("headless", None, true, Duration::from_secs(5)).expect("a copy once something changed");
     assert!(!next.damage.is_empty());
     let shown = (0..next.height).step_by(10).flat_map(|y| (0..next.width).step_by(10).map(move |x| (x, y))).filter(|&p| next.pixel(p) == [0xcc, 0x66, 0x33]).count();
@@ -68,7 +62,7 @@ fn screencopy_with_damage_waits_for_a_change() {
 #[test]
 fn image_copy_capture_sees_what_the_screenshot_sees() {
     let compositor = Compositor::start("1280x800,800x600");
-    let _w = open(&compositor, "test.copied", 0xff3366cc);
+    let _w = compositor.open_still("test.copied", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
 
     let copies = capturer.image_copy("headless", 2, Duration::from_millis(500));
@@ -89,7 +83,7 @@ fn image_copy_capture_sees_what_the_screenshot_sees() {
 #[test]
 fn a_window_copy_shows_nothing_while_locked() {
     let compositor = Compositor::start("1280x800");
-    let _w = open(&compositor, "test.copied", 0xff3366cc);
+    let _w = compositor.open_still("test.copied", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
     let copy = capturer.window_copy("test.copied", 1, Duration::from_secs(5)).remove(0).expect("a copy of the window");
     assert_eq!(copy.pixel((copy.width / 2, copy.height / 2)), [0x33, 0x66, 0xcc]);
@@ -116,7 +110,7 @@ fn screencopy_with_damage_sees_a_display_plugged_in_again() {
 #[test]
 fn a_copy_fails_while_the_screen_is_off() {
     let compositor = Compositor::start("1280x800");
-    let _w = open(&compositor, "test.copied", 0xff3366cc);
+    let _w = compositor.open_still("test.copied", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
     compositor.send(Request::ScreenPower(false));
     assert!(capturer.screencopy("headless", None, false, Duration::from_secs(30)).is_none());
@@ -137,7 +131,7 @@ fn copies_differ(a: &Copy, b: &Copy) -> usize {
 #[test]
 fn a_screencopy_into_a_dmabuf_is_what_shm_gets() {
     let Some(compositor) = Compositor::new("1280x800").gpu() else { return };
-    let _w = open(&compositor, "test.copied", 0xff3366cc);
+    let _w = compositor.open_still("test.copied", 0xff3366cc);
     let mut shm = Capturer::connect(&compositor.wayland);
     let mut dma = Capturer::connect(&compositor.wayland);
     dma.use_dmabuf();
@@ -164,13 +158,13 @@ fn a_screencopy_into_a_dmabuf_is_what_shm_gets() {
 #[test]
 fn a_screencopy_with_damage_into_a_dmabuf_waits_for_a_change() {
     let Some(compositor) = Compositor::new("1280x800").gpu() else { return };
-    let _a = open(&compositor, "test.first", 0xff3366cc);
+    let _a = compositor.open_still("test.first", 0xff3366cc);
     let mut capturer = Capturer::connect(&compositor.wayland);
     capturer.use_dmabuf();
     let first = capturer.screencopy("headless", None, true, Duration::from_secs(5)).expect("the first copy comes at once");
     assert!(first.dmabuf && first.damage.contains(&(0, 0, 1280, 800)), "all of it is new: {:?}", first.damage);
     assert!(capturer.screencopy("headless", None, true, Duration::from_millis(500)).is_none(), "nothing changed");
-    let _b = open(&compositor, "test.second", 0xffcc6633);
+    let _b = compositor.open_still("test.second", 0xffcc6633);
     let next = capturer.screencopy("headless", None, true, Duration::from_secs(5)).expect("a copy once something changed");
     let shown = (0..next.height).step_by(10).flat_map(|y| (0..next.width).step_by(10).map(move |x| (x, y))).filter(|&p| next.pixel(p) == [0xcc, 0x66, 0x33]).count();
     assert!(shown > 1000, "the new window is in the copy ({shown} samples)");
@@ -179,7 +173,7 @@ fn a_screencopy_with_damage_into_a_dmabuf_waits_for_a_change() {
 #[test]
 fn image_copy_capture_into_a_dmabuf_shows_the_display_and_a_window() {
     let Some(compositor) = Compositor::new("1280x800").gpu() else { return };
-    let _w = open(&compositor, "test.copied", 0xff3366cc);
+    let _w = compositor.open_still("test.copied", 0xff3366cc);
     let mut shm = Capturer::connect(&compositor.wayland);
     let mut dma = Capturer::connect(&compositor.wayland);
     dma.use_dmabuf();

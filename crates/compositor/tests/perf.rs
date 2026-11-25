@@ -3,28 +3,21 @@ mod common;
 use std::time::Duration;
 
 use common::{Compositor, wait_for};
-use subline_ipc::{Action, PerfCommand, PerfStatus, Request, Response, View};
-
-fn perf(compositor: &Compositor, command: PerfCommand) -> PerfStatus {
-    match compositor.send(Request::Perf(command)) {
-        Response::Perf(status) => status,
-        other => panic!("unexpected {other:?}"),
-    }
-}
+use subline_ipc::{Action, PerfCommand, Request, Response, View};
 
 #[test]
 fn records_frames_while_on() {
     let compositor = Compositor::start("1520x952");
-    let off = perf(&compositor, PerfCommand::Status);
+    let off = compositor.perf(PerfCommand::Status);
     assert!(!off.on);
     assert_eq!(off.frames, 0);
 
-    perf(&compositor, PerfCommand::On);
+    compositor.perf(PerfCommand::On);
     compositor.action(Action::Overview);
     compositor.wait_still();
     compositor.action(Action::Overview);
     compositor.wait_still();
-    let status = wait_for("frames", || Some(perf(&compositor, PerfCommand::Status)).filter(|s| s.frames >= 10));
+    let status = wait_for("frames", || Some(compositor.perf(PerfCommand::Status)).filter(|s| s.frames >= 10));
     assert!(status.on);
     assert_eq!(status.kept as u64, status.frames);
     assert_eq!(status.refresh_us, 16_666);
@@ -38,21 +31,21 @@ fn records_frames_while_on() {
     assert_eq!(status.rasters.iter().map(|r| r.kind.as_str()).collect::<Vec<_>>(), ["labels", "shapes", "glyphs", "figures", "measures"]);
 
     let path = compositor.dir().join("perf.jsonl");
-    let dumped = perf(&compositor, PerfCommand::Dump { path: path.clone() });
+    let dumped = compositor.perf(PerfCommand::Dump { path: path.clone() });
     let text = std::fs::read_to_string(&path).unwrap();
     let lines: Vec<serde_json::Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(lines.len(), dumped.kept);
     assert!(lines.iter().all(|l| l["build_us"].is_u64() && l["parts"]["top_bar"].is_u64() && l["queued"].is_boolean() && l["rasters"]["labels"].is_u64()));
     assert!(lines.iter().any(|l| l["render_us"].is_u64()));
 
-    let stopped = perf(&compositor, PerfCommand::Off);
+    let stopped = compositor.perf(PerfCommand::Off);
     assert!(!stopped.on);
     compositor.action(Action::Overview);
     compositor.wait_still();
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(perf(&compositor, PerfCommand::Status).frames, stopped.frames);
+    assert_eq!(compositor.perf(PerfCommand::Status).frames, stopped.frames);
 
-    assert_eq!(perf(&compositor, PerfCommand::Reset).frames, 0);
+    assert_eq!(compositor.perf(PerfCommand::Reset).frames, 0);
 }
 
 #[test]
@@ -62,14 +55,14 @@ fn overlay_draws_a_graph_in_the_corner() {
     let at = (1520 - 12 - 120, 32 + 12 + 8);
     let before = compositor.screenshot().pixel(at);
 
-    let status = perf(&compositor, PerfCommand::Overlay(true));
+    let status = compositor.perf(PerfCommand::Overlay(true));
     assert!(status.overlay && status.on);
     compositor.action(Action::Overview);
     compositor.wait_still();
     let with = compositor.screenshot().pixel(at);
     assert!(with.iter().zip(before).all(|(w, b)| *w <= b) && with != before, "{before:?} → {with:?}");
 
-    perf(&compositor, PerfCommand::Overlay(false));
+    compositor.perf(PerfCommand::Overlay(false));
     compositor.action(Action::Overview);
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel(at), before);
@@ -79,7 +72,7 @@ fn overlay_draws_a_graph_in_the_corner() {
 fn overview_empty_cells_are_rasterized_once() {
     let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     compositor.wait_still();
-    perf(&compositor, PerfCommand::On);
+    compositor.perf(PerfCommand::On);
     let step = |overview: bool, whole: bool| {
         compositor.action(Action::Overview);
         compositor.wait_still();
@@ -92,29 +85,29 @@ fn overview_empty_cells_are_rasterized_once() {
     let whole = step(true, true);
     assert!(whole > first, "the whole grid's cells are smaller");
     step(false, false);
-    let frames = perf(&compositor, PerfCommand::Status).frames;
+    let frames = compositor.perf(PerfCommand::Status).frames;
     assert_eq!(step(true, false), whole, "the second entry draws the cells from the cache");
     assert_eq!(step(true, true), whole);
-    assert!(perf(&compositor, PerfCommand::Status).frames > frames);
+    assert!(compositor.perf(PerfCommand::Status).frames > frames);
 }
 
 #[test]
 fn a_frame_that_rasterizes_is_counted() {
     let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
     compositor.wait_still();
-    perf(&compositor, PerfCommand::On);
+    compositor.perf(PerfCommand::On);
     let bakes = compositor.state().shape_bakes;
     compositor.action(Action::Overview);
     compositor.wait_still();
     let big = compositor.state().shape_bakes - bakes;
     assert!(big > 0, "the empty cells are big shapes");
-    let status = perf(&compositor, PerfCommand::Status);
+    let status = compositor.perf(PerfCommand::Status);
     let shapes = status.rasters.iter().find(|r| r.kind == "shapes").unwrap();
     assert!(shapes.total >= big && shapes.frames > 0 && shapes.max > 0, "{shapes:?}, {big} big");
     assert!(shapes.frames < status.kept as u64, "only the frames that drew a shape first: {shapes:?} of {}", status.kept);
 
     let path = compositor.dir().join("perf.jsonl");
-    perf(&compositor, PerfCommand::Dump { path: path.clone() });
+    compositor.perf(PerfCommand::Dump { path: path.clone() });
     let made: u64 = std::fs::read_to_string(&path).unwrap().lines().map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["rasters"]["shapes"].as_u64().unwrap()).sum();
     assert_eq!(made, shapes.total);
 }

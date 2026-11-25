@@ -11,10 +11,6 @@ fn q_body() -> (usize, usize) {
     ((c.0 + 12.0) as usize, (c.1 + 8.0) as usize)
 }
 
-fn near(a: [u8; 3], b: [u8; 3]) -> bool {
-    a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= 2)
-}
-
 const LOOK_KEY: [u8; 3] = [56, 59, 66];
 const MINT_KEY: [u8; 3] = [0x2a, 0x3b, 0x36];
 
@@ -28,17 +24,17 @@ fn a_skin_colours_the_keys_for_its_look_and_lets_go_when_broken() {
     let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
-    assert!(near(compositor.screenshot().pixel(q_body()), LOOK_KEY), "the look's keys");
+    assert!(common::near(compositor.screenshot().pixel(q_body()), LOOK_KEY, 2), "the look's keys");
 
     compositor.configure("version = 1\n[look.default]\nkeyboard = \"mint\"\n");
-    wait_for("mint keys", || near(compositor.screenshot().pixel(q_body()), MINT_KEY).then_some(()));
+    wait_for("mint keys", || common::near(compositor.screenshot().pixel(q_body()), MINT_KEY, 2).then_some(()));
 
     // Chosen for the default look only: the dots look keeps its own keyboard.
     compositor.configure("version = 1\n[appearance]\nlook = \"dots\"\n[look.default]\nkeyboard = \"mint\"\n");
-    wait_for("not mint in dots", || (!near(compositor.screenshot().pixel(q_body()), MINT_KEY)).then_some(()));
+    wait_for("not mint in dots", || (!common::near(compositor.screenshot().pixel(q_body()), MINT_KEY, 2)).then_some(()));
 
     compositor.configure("version = 1\n[look.default]\nkeyboard = \"mint\"\n");
-    wait_for("mint again", || near(compositor.screenshot().pixel(q_body()), MINT_KEY).then_some(()));
+    wait_for("mint again", || common::near(compositor.screenshot().pixel(q_body()), MINT_KEY, 2).then_some(()));
     std::fs::write(skins.join("mint.toml"), format!("{mint}\nsparkle = true\n")).unwrap();
-    wait_for("the look's keys again", || near(compositor.screenshot().pixel(q_body()), LOOK_KEY).then_some(()));
+    wait_for("the look's keys again", || common::near(compositor.screenshot().pixel(q_body()), LOOK_KEY, 2).then_some(()));
 }

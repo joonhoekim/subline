@@ -3,7 +3,7 @@ mod common;
 use std::sync::atomic::Ordering;
 
 use common::{Compositor, client::TestWindow, wait_for};
-use subline_ipc::{Action, OutputChange, PerfCommand, PerfStatus, Request, Response};
+use subline_ipc::{Action, OutputChange, PerfCommand, PerfStatus, Request};
 
 fn open(compositor: &Compositor, app: &str) -> TestWindow {
     let w = TestWindow::open_framed(&compositor.wayland, app, 0xff808080);
@@ -34,13 +34,6 @@ fn each_display_paces_the_windows_on_it() {
     assert!(p <= seconds * 63.0 + 2.0, "the panel's window at 60 Hz heard {p} in {seconds:.2} s");
     assert!(m <= seconds * 31.5 + 2.0, "the monitor's window at 30 Hz heard {m} in {seconds:.2} s");
     assert!(p >= m * 1.5, "the panel's window heard {p} to the monitor's {m}");
-}
-
-fn perf(compositor: &Compositor, command: PerfCommand) -> PerfStatus {
-    match compositor.send(Request::Perf(command)) {
-        Response::Perf(status) => status,
-        other => panic!("unexpected {other:?}"),
-    }
 }
 
 fn frames_of(status: &PerfStatus, name: &str) -> u64 {
@@ -80,11 +73,11 @@ fn a_window_redrawing_on_one_display_leaves_the_other_still() {
     let window = TestWindow::open_framed(&compositor.wayland, "test.framed", 0xff808080);
     wait_for("frames", || (window.frames.load(Ordering::Relaxed) > 5).then_some(()));
     compositor.wait_still();
-    perf(&compositor, PerfCommand::On);
-    let before = perf(&compositor, PerfCommand::Status);
+    compositor.perf(PerfCommand::On);
+    let before = compositor.perf(PerfCommand::Status);
     // However long thirty of the window's frames take, the monitor draws none of them.
     let after = wait_for("the window's display drawing as it commits", || {
-        let status = perf(&compositor, PerfCommand::Status);
+        let status = compositor.perf(PerfCommand::Status);
         (frames_of(&status, "headless") >= frames_of(&before, "headless") + 30).then_some(status)
     });
     let monitor = frames_of(&after, "headless-2") - frames_of(&before, "headless-2");
@@ -96,14 +89,14 @@ fn a_window_redrawing_on_one_display_leaves_the_other_still() {
 fn questions_draw_nothing() {
     let compositor = Compositor::start("1520x952,1280x720");
     compositor.wait_still();
-    perf(&compositor, PerfCommand::On);
-    let before = perf(&compositor, PerfCommand::Status);
+    compositor.perf(PerfCommand::On);
+    let before = compositor.perf(PerfCommand::Status);
     for _ in 0..50 {
         compositor.state();
         compositor.outputs();
-        perf(&compositor, PerfCommand::Status);
+        compositor.perf(PerfCommand::Status);
     }
-    let after = perf(&compositor, PerfCommand::Status);
+    let after = compositor.perf(PerfCommand::Status);
     for name in ["headless", "headless-2"] {
         let drawn = frames_of(&after, name) - frames_of(&before, name);
         assert!(drawn <= 1, "{name} drew {drawn} frames for questions");

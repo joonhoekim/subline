@@ -338,6 +338,71 @@ impl Compositor {
         }
     }
 
+    /// A key (evdev code) pressed or let go.
+    pub fn key_set(&self, code: u32, pressed: bool) {
+        self.send(Request::Key { code, pressed });
+    }
+
+    /// A key pressed, then let go, as two events.
+    pub fn key_once(&self, code: u32) {
+        self.key_set(code, true);
+        self.key_set(code, false);
+    }
+
+    pub fn perf(&self, command: subline_ipc::PerfCommand) -> subline_ipc::PerfStatus {
+        match self.send(Request::Perf(command)) {
+            Response::Perf(status) => status,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// The displays changed as `output-set` does: what they are after, or why not.
+    pub fn output_set(&self, changes: Vec<subline_ipc::OutputChange>) -> Result<Vec<subline_ipc::OutputInfo>, String> {
+        match Socket::connect_to(&self.ipc).unwrap().send(&Request::OutputSet(changes)).unwrap() {
+            Ok(Response::Outputs(o)) => Ok(o.outputs),
+            Ok(other) => panic!("unexpected {other:?}"),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// The arrangements of displays remembered, as the file has them.
+    pub fn remembered_displays(&self) -> String {
+        fs::read_to_string(self.dir().join("subline/displays.toml")).unwrap_or_default()
+    }
+
+    /// The power policy's clock moved on.
+    pub fn advance(&self, seconds: f64) {
+        self.send(Request::Power(subline_ipc::PowerHook::Advance { ms: (seconds * 1000.0) as u64 }));
+    }
+
+    /// The view and whether it is of the whole grid.
+    pub fn level(&self) -> (subline_ipc::View, bool) {
+        let state = self.state();
+        (state.view, state.whole)
+    }
+
+    /// A tap in the middle of a rectangle in logical px.
+    pub fn tap_rect(&self, [x, y, w, h]: [i32; 4]) {
+        self.tap(self.at_px(((x + w / 2) as f64, (y + h / 2) as f64)));
+    }
+
+    /// With the notification server and the portal, on `bus`.
+    pub fn on_bus(bus: &Bus) -> Compositor {
+        Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start()
+    }
+
+    /// A grey window of `app`, focused and drawn.
+    pub fn window(&self, app: &str) -> client::TestWindow {
+        self.open(app, 0xff808080)
+    }
+
+    /// A window of `app`, once nothing moves.
+    pub fn open_still(&self, app: &str, color: u32) -> client::TestWindow {
+        let w = self.open(app, color);
+        self.wait_still();
+        w
+    }
+
     /// A key (evdev code) pressed and let go at once, so no repeat comes between.
     pub fn key(&self, code: u32) {
         self.send(Request::KeyTap { code });
@@ -716,4 +781,14 @@ pub fn four_pinch(t0: u64, center: (f64, f64), from: f64, to: f64, ms: u64, hold
         events.extend((0..4).map(|s| (t0 + 100_000 + i * 8_000, s as u32, "motion", at(s, k))));
     }
     events
+}
+
+/// Whether two colours are within `tolerance` in every channel.
+pub fn near(a: [u8; 3], b: [u8; 3], tolerance: u8) -> bool {
+    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= tolerance)
+}
+
+/// Three fingers moved and held at the end.
+pub fn three_held(from: (f64, f64), to: (f64, f64)) -> Events {
+    four_fingers(0, from, to, 160, 200).into_iter().filter(|e| e.1 < 3).collect()
 }
