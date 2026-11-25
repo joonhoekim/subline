@@ -95,7 +95,15 @@ struct Pinned {
     pinned: RefCell<Vec<String>>,
 }
 
-pub fn group(ui: &Ui, file: &Shared, page: &adw::PreferencesPage) -> adw::PreferencesGroup {
+/// The dock page: its knobs, then the apps pinned to it.
+pub fn page(ctx: &mut crate::pages::PageCtx) -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::new();
+    page.add(&group(ctx.ui, ctx.file, &page));
+    ctx.add_groups(&page);
+    page
+}
+
+fn group(ui: &Ui, file: &Shared, page: &adw::PreferencesPage) -> adw::PreferencesGroup {
     let rows = Rows::new(&tr!("pinned-title"), &tr!("pinned-empty")).ordered();
     rows.group.set_description(Some(&tr!("pinned-about")));
     let add = icon_button("list-add-symbolic", &tr!("pinned-add"));

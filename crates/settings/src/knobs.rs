@@ -635,13 +635,45 @@ impl Control {
     }
 }
 
+/// A lead-in shorter than this many letters is kept with what its colon introduces.
+const LEAD: usize = 12;
+
+/// What a description says first, and what follows: its first sentence, or the words before a
+/// colon that lists what they introduce. A full stop or colon inside brackets or before
+/// anything but a space ends nothing.
+pub fn brief(text: &str) -> (&str, &str) {
+    let mut depth = 0i32;
+    let mut chars = text.char_indices().enumerate().peekable();
+    while let Some((n, (i, c))) = chars.next() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            '.' | ':' if depth <= 0 && chars.peek().is_some_and(|(_, (_, next))| *next == ' ') => {
+                let rest = text[i + 1..].trim_start();
+                if !rest.is_empty() && (c == '.' || n >= LEAD) {
+                    return (&text[..i], rest);
+                }
+            }
+            _ => {}
+        }
+    }
+    (text, "")
+}
+
 pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title(&knob.title());
-    row.set_subtitle(&glib::markup_escape_text(&knob.about()));
     row.set_subtitle_lines(0);
+    let more = gtk::ToggleButton::new();
+    more.set_icon_name("help-about-symbolic");
+    more.set_tooltip_text(Some(&tr!("knob-more")));
+    more.add_css_class("flat");
+    more.add_css_class("circular");
+    more.add_css_class("dim-label");
+    more.set_valign(gtk::Align::Center);
     let reset = reset_button(knob);
     row.add_suffix(&reset);
+    row.add_suffix(&more);
     let control = Rc::new(Control::new(knob));
     control.keep_steps(knob);
     let widget = control.widget();
@@ -676,10 +708,31 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     let row2 = row.clone();
     let reset_shown = reset.clone();
     let (weak_file, asked) = (Rc::downgrade(file), Rc::new(Cell::new(0u64)));
+    // What the row says, and whether it is the knob's own description: what a rule says of a
+    // dimmed row is shown whole, as the button of a dimmed row cannot be pressed.
+    let said: Rc<std::cell::RefCell<(String, bool)>> = Rc::default();
+    let say = {
+        let (row, more, said) = (row.clone(), more.clone(), said.clone());
+        move || {
+            let said = said.borrow();
+            let (text, own) = (said.0.as_str(), said.1);
+            let (first, rest) = brief(text);
+            more.set_visible(own && !rest.is_empty());
+            row.set_subtitle(&glib::markup_escape_text(if more.is_active() || !own { text } else { first }));
+        }
+    };
+    {
+        let say = say.clone();
+        more.connect_toggled(move |_| say());
+    }
     file.listen(move |settings| {
         let look = rules::look(knob, settings);
         row2.set_title(&look.title);
-        row2.set_subtitle(&glib::markup_escape_text(&look.subtitle));
+        let now = (look.subtitle, look.sensitive);
+        if *said.borrow() != now {
+            said.replace(now);
+            say();
+        }
         row2.set_sensitive(look.sensitive);
         if let Some(visible) = look.visible {
             row2.set_visible(visible);
@@ -717,7 +770,8 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 pub fn group(group: &Group, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesGroup {
     let g = adw::PreferencesGroup::new();
     let title = (group.title)();
-    if !title.is_empty() {
+    let whole = group.keys.iter().all(|key| crate::pages::FOLDED.contains(key));
+    if !whole && !title.is_empty() {
         g.set_title(&title);
     }
     let mut folded = None;
@@ -726,7 +780,10 @@ pub fn group(group: &Group, file: &Shared, rows: &mut HashMap<&'static str, adw:
         let r = row(knob, file);
         if crate::pages::FOLDED.contains(key) {
             let more = folded.get_or_insert_with(|| {
-                let more = adw::ExpanderRow::builder().title(tr!("group-folded")).build();
+                let more = adw::ExpanderRow::builder().title(if whole && !title.is_empty() { title.clone() } else { tr!("group-folded") }).build();
+                if whole {
+                    more.set_subtitle(&tr!("group-folded-count", count = group.keys.len()));
+                }
                 g.add(&more);
                 more
             });
@@ -742,6 +799,17 @@ pub fn group(group: &Group, file: &Shared, rows: &mut HashMap<&'static str, adw:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_description_is_cut_after_its_first_sentence() {
+        assert_eq!(brief("Locks by itself. Even when off"), ("Locks by itself", "Even when off"));
+        assert_eq!(brief("Shown at 0.1x (a guess. Really) and dragged"), ("Shown at 0.1x (a guess. Really) and dragged", ""));
+        assert_eq!(brief("One sentence."), ("One sentence.", ""));
+        assert_eq!(brief("한 줄이다. 나머지"), ("한 줄이다", "나머지"));
+        assert_eq!(brief("What an empty cell shows: home, none or a cover"), ("What an empty cell shows", "home, none or a cover"));
+        assert_eq!(brief("Bottom drag: an overview stage"), ("Bottom drag: an overview stage", ""), "too short a lead to stand alone");
+        assert_eq!(brief("창이 없는 칸에 보일 것: home(홈), none"), ("창이 없는 칸에 보일 것", "home(홈), none"));
+    }
 
     #[test]
     fn values_read_well() {

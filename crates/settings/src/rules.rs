@@ -54,6 +54,12 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("moves.map_ms", |s| !s.flag("moves.map"), || tr!("rule-no-map")),
     ("moves.duration_ms", |s| s.choice("moves.easing") == "spring", || tr!("rule-spring")),
     ("overview.labels_at", |s| !s.flag("overview.labels"), || tr!("rule-no-labels")),
+    ("lock.after_off", |s| !s.flag("lock.enabled"), || tr!("rule-no-lock")),
+    ("lock.on_sleep", |s| !s.flag("lock.enabled"), || tr!("rule-no-lock")),
+    ("haptics.strength", |s| !s.flag("haptics.enabled"), || tr!("rule-no-haptics")),
+    ("haptics.keys", |s| !s.flag("haptics.enabled"), || tr!("rule-no-haptics-elsewhere")),
+    ("haptics.key_strength", |s| !s.flag("haptics.enabled"), || tr!("rule-no-haptics-elsewhere")),
+    ("haptics.key_strength", |s| !s.flag("haptics.keys"), || tr!("rule-no-key-haptics")),
     ("overview.label_size", |s| !s.flag("overview.labels"), || tr!("rule-no-labels")),
 ];
 
@@ -64,6 +70,8 @@ const SHOWN: &[(&str, fn(&Settings) -> bool)] = &[
     ("overview.whole_zoom", |s| !s.flag("overview.fit") && !s.flag("overview.whole_fit")),
     ("focus.border_custom", |s| s.choice("focus.border_color") == "custom"),
     ("moves.curve", |s| s.choice("moves.easing") == "custom"),
+    ("night.from", |s| s.choice("night.schedule") == "times"),
+    ("night.to", |s| s.choice("night.schedule") == "times"),
 ];
 
 /// How a knob's row looks now.

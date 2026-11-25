@@ -1,7 +1,6 @@
 //! 앱: which app opens what (the default for a kind of file or link, kept by GIO in
-//! mimeapps.list), the apps pinned to the dock (pinned.rs), the apps made here (launchers.rs),
-//! the apps home leaves out (hidden.rs), one's own commands for home's palette (commands.rs),
-//! and the apps started at login (autostart.rs).
+//! mimeapps.list), how they are started, the apps made here (launchers.rs), and what a login
+//! brings back and starts (autostart.rs).
 
 use std::{cell::Cell, rc::Rc};
 
@@ -9,7 +8,7 @@ use adw::prelude::*;
 use gtk::gio;
 use subline_i18n::tr;
 
-use crate::{autostart, launchers, pages::PageCtx, pinned, ui::Ui, widgets};
+use crate::{autostart, launchers, pages::PageCtx, ui::Ui, widgets};
 
 pub struct FileKind {
     pub title: fn() -> String,
@@ -88,7 +87,6 @@ fn default_row(ui: &Ui, kind: &'static FileKind) -> adw::ComboRow {
 
 pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let ui = ctx.ui;
-    let file = ctx.file;
     let page = adw::PreferencesPage::new();
     let defaults = adw::PreferencesGroup::new();
     defaults.set_title(&tr!("apps-defaults"));
@@ -97,9 +95,10 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         defaults.add(&default_row(ui, kind));
     }
     page.add(&defaults);
-    ctx.add_groups(&page);
-    page.add(&pinned::group(ui, file, &page));
+    let [launch, login] = std::array::from_fn(|i| ctx.group(&ctx.page.groups[i]));
+    page.add(&launch);
     page.add(&launchers::group(ui, &page));
+    page.add(&login);
     page.add(&autostart::group(ui, &page));
     page
 }

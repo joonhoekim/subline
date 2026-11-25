@@ -1,11 +1,19 @@
-//! The gesture page: what each three- and four-finger gesture does, a list of actions per row,
-//! with a button per group that puts its gestures back to their defaults, then the tuning knobs.
+//! The gesture page: what each three- and four-finger gesture does, as a table with a row for
+//! each gesture and a column for each hand, a tap on one picking its action from a list, and a
+//! button that puts them all back to their defaults; then the page's knobs.
 
 use adw::prelude::*;
-use subline_config::{Knob, Value};
+use gtk::glib;
+use subline_config::{Kind, Knob, Value};
 use subline_i18n::tr;
 
-use crate::{file::Shared, pages::PageCtx, ui::Ui};
+use crate::{
+    file::Shared,
+    knobs::choice_label,
+    pages::{Group, PageCtx},
+    ui::{Choice, Ui},
+    widgets,
+};
 
 /// The knobs of a group that are off their defaults, with their values.
 pub fn changed(settings: &subline_config::Settings, keys: &[&'static str]) -> Vec<(&'static str, Value)> {
@@ -40,18 +48,113 @@ fn reset_button(ui: &Ui, file: &Shared, title: fn() -> String, keys: &'static [&
     button
 }
 
+/// The gestures a hand makes, as their knobs' keys end, each with the icon that draws it.
+const MOVES: [(&str, fn() -> String, &str); 6] = [
+    ("left", || tr!("gesture-swipe-left"), "go-previous-symbolic"),
+    ("right", || tr!("gesture-swipe-right"), "go-next-symbolic"),
+    ("up", || tr!("gesture-swipe-up"), "go-up-symbolic"),
+    ("down", || tr!("gesture-swipe-down"), "go-down-symbolic"),
+    ("pinch_in", || tr!("gesture-pinch"), "view-restore-symbolic"),
+    ("pinch_out", || tr!("gesture-spread"), "view-fullscreen-symbolic"),
+];
+
+/// The hands, as their knobs' keys say them, each a column of the table.
+const HANDS: [(&str, fn() -> String); 2] = [("three", || tr!("gesture-three-fingers")), ("four", || tr!("gesture-four-fingers"))];
+
+/// How many letters of an action's name a column shows before cutting it.
+const COLUMN_CHARS: i32 = 16;
+
+/// Asks what the gesture of `knob` is to do and writes it.
+async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
+    let Kind::Choice(actions) = knob.kind else { return };
+    let now = file.settings().choice(knob.key);
+    let (rows, names): (Vec<adw::ActionRow>, Vec<String>) = actions
+        .iter()
+        .map(|action| {
+            let row = adw::ActionRow::new();
+            row.set_use_markup(false);
+            let name = choice_label(knob.key, action);
+            row.set_title(&name);
+            if Value::Choice(action) == knob.default {
+                row.set_subtitle(&tr!("gesture-default"));
+            }
+            (row, name.to_lowercase())
+        })
+        .unzip();
+    let choice = Choice { title: knob.title(), placeholder: tr!("gesture-find"), rows, filter: widgets::words_filter(names), current: actions.iter().position(|a| *a == now), sections: Vec::new(), found_only_from: None };
+    let Some(&action) = ui.choose(choice).await.and_then(|i| actions.get(i)) else { return };
+    if action != now {
+        file.set(knob.key, Some(Value::Choice(action)));
+    }
+}
+
+/// One gesture of one hand: what it does now, and a tap to pick something else.
+fn cell(ui: &Ui, file: &Shared, knob: &'static Knob, column: &gtk::SizeGroup) -> gtk::Button {
+    let label = gtk::Label::new(None);
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    label.set_max_width_chars(COLUMN_CHARS);
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    let inside = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    inside.append(&label);
+    inside.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
+    let button = gtk::Button::new();
+    button.set_child(Some(&inside));
+    button.set_valign(gtk::Align::Center);
+    // The label fills its button; the button keeps to its column.
+    button.set_hexpand(false);
+    button.set_tooltip_text(Some(&knob.title()));
+    column.add_widget(&button);
+    {
+        let (ui, file) = (ui.clone(), file.clone());
+        button.connect_clicked(move |_| {
+            glib::spawn_future_local(pick(ui.clone(), file.clone(), knob));
+        });
+    }
+    file.listen(move |settings| label.set_text(&choice_label(knob.key, settings.choice(knob.key))));
+    button
+}
+
+/// The three- and four-finger gestures as one table: a row a gesture, a column a hand.
+fn table(ctx: &mut PageCtx, group: &Group) -> adw::PreferencesGroup {
+    let keys = group.keys;
+    let g = adw::PreferencesGroup::new();
+    g.set_title(&(group.title)());
+    g.set_description(Some(&tr!("gesture-about")));
+    g.set_header_suffix(Some(&reset_button(ctx.ui, ctx.file, group.title, keys)));
+    let columns = HANDS.map(|_| gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal));
+    let head = adw::ActionRow::new();
+    head.set_activatable(false);
+    head.add_css_class("dim-label");
+    for ((_, title), column) in HANDS.iter().zip(&columns) {
+        let label = gtk::Label::new(Some(&title()));
+        label.set_xalign(0.0);
+        label.add_css_class("caption-heading");
+        column.add_widget(&label);
+        head.add_suffix(&label);
+    }
+    g.add(&head);
+    for (ending, title, icon) in MOVES {
+        let row = adw::ActionRow::new();
+        row.set_title(&title());
+        row.add_prefix(&gtk::Image::from_icon_name(icon));
+        for ((hand, _), column) in HANDS.iter().zip(&columns) {
+            let Some(knob) = keys.iter().find(|key| **key == format!("gestures.{hand}.{ending}")).and_then(|key| Knob::get(key)) else { continue };
+            row.add_suffix(&cell(ctx.ui, ctx.file, knob, column));
+            ctx.rows.insert(knob.key, row.clone());
+        }
+        g.add(&row);
+    }
+    g
+}
+
 pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
-    let mut first = true;
     for group in ctx.page.groups {
-        let g = ctx.group(group);
-        if group.keys.iter().all(|k| k.starts_with("gestures.")) {
-            if std::mem::take(&mut first) {
-                g.set_description(Some(&tr!("gesture-about")));
-            }
-            g.set_header_suffix(Some(&reset_button(ctx.ui, ctx.file, group.title, group.keys)));
+        match group.keys.iter().all(|k| k.starts_with("gestures.")) {
+            true => page.add(&table(ctx, group)),
+            false => page.add(&ctx.group(group)),
         }
-        page.add(&g);
     }
     page
 }
@@ -59,6 +162,16 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_table_has_every_gesture_of_the_page() {
+        let page = crate::pages::PAGES.iter().find(|p| p.id == "gesture").unwrap();
+        let listed: Vec<&str> = page.groups.iter().flat_map(|g| g.keys).copied().filter(|k| k.starts_with("gestures.")).collect();
+        let mut drawn: Vec<String> = HANDS.iter().flat_map(|(hand, _)| MOVES.iter().map(move |(ending, ..)| format!("gestures.{hand}.{ending}"))).collect();
+        assert_eq!(drawn.len(), listed.len());
+        drawn.retain(|key| !listed.contains(&key.as_str()));
+        assert!(drawn.is_empty(), "{drawn:?}");
+    }
 
     #[test]
     fn changed_lists_what_is_off_its_default() {
