@@ -156,6 +156,7 @@ fn close_on_exec(inherited: &[(i32, u64, u64)]) {
 fn exec(socket: &OsString, locked: bool) -> ! {
     let Some(start) = START.get() else {
         tracing::error!("restart: the start was not remembered");
+        crate::log::flush();
         std::process::exit(1);
     };
     close_on_exec(&start.inherited);
@@ -169,8 +170,10 @@ fn exec(socket: &OsString, locked: bool) -> ! {
     if locked {
         command.env(RESTARTED_LOCKED, "1");
     }
+    crate::log::flush();
     let err = command.exec();
     tracing::error!(%err, binary = %binary.display(), "restart: exec failed");
+    crate::log::flush();
     std::process::exit(1);
 }
 

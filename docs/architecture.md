@@ -51,7 +51,7 @@ Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangu
 ```mermaid
 graph TB
   subgraph entry["진입"]
-    main["main.rs<br/>인자·루프·하위 명령"]
+    main["main.rs<br/>인자·루프·하위 명령<br/>log.rs: 로그를 제 스레드에서 쓴다"]
     msg["msg.rs<br/>subline msg: IPC 클라이언트"]
     record["record.rs<br/>subline record: 터치 기록"]
     restart["restart.rs<br/>제자리 다시 시작: 같은 PID로 exec<br/>도우미 프로세스"]

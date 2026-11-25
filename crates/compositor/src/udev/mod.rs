@@ -263,6 +263,7 @@ pub fn start(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
                 && udev.flips == 0
             {
                 tracing::error!("restart: no frame shown; exiting");
+                crate::log::flush();
                 std::process::exit(1);
             }
             TimeoutAction::Drop

@@ -577,6 +577,7 @@ CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않고, �
 
 - `tools/check/under-load.py [--seconds 120] [--load cpu|io|both|none] [--pid PID]`: 살아 있는 세션의 메인 스레드를 1초마다 적는다: 런큐 대기(`schedstat`), major fault, 100 Hz로 본 상태와 D 상태의 `wchan`, PSI, `/proc/meminfo`의 `Dirty`, `session.log`의 libinput `lagging behind` 줄과 컴포지터의 `input read late` 줄. `--load cpu|io|both`면 stress-ng를 빌드처럼 `system.slice`에서 띄우고(`sudo systemd-run`), `none`이면 그때 도는 것(진짜 빌드)을 잰다. 결과는 `~/subline-checks/<시각>-load/{samples.tsv,report.md}`다.
 - 컴포지터는 libinput 이벤트의 시각과 읽은 때의 차이가 100 ms를 넘으면 시작에 경고 한 줄(`input read late`, 장치와 지연), 따라잡으면 한 줄(`input caught up`, 최악과 늦은 이벤트 수)을 남긴다(`input/lag.rs`). 입력이 없는 동안의 멈춤은 보이지 않는다.
+- 로그는 메인 스레드가 쓰지 않는다(`log.rs`): 줄을 큐(4096줄)에 넣고 제 스레드가 stdout에 쓴다. 저널이 늦게 받아도 프레임이 서지 않는다. 큐가 차면 기다리지 않고 빠뜨린 수를 다음 줄 앞에 적는다(`log: N lines left out`). 끝날 때, 다시 exec하기 전, 패닉 줄 앞에서 큐를 비운다. 신호로 죽으면 큐에 남은 줄은 잃는다.
 - 같이 켜 둘 것: `subline msg perf on`(놓친 프레임, build/render 백분위), `~/.config/subline/rust_log`에 `subline=debug,subline::input=trace`(다시 로그인), `journalctl -f -k -u systemd-logind`(잠들기 전 `Filesystems sync`의 시간).
 - 할 것: 터미널에 같은 글자를 여러 번 치기(반복된 글자 수), 한 손 엄지로 5 cm 이하의 짧은 스크롤 열 번, 유휴 잠자기(배터리에서 `power.suspend_idle_min_battery = 1`), 잠금 풀기. 터치는 세 층을 견준다: `libinput record`(입력 데몬이 낸 시각), 컴포지터의 입력 trace, 앱이 받은 것(`WAYLAND_DEBUG=1`의 `wl_touch.motion` 시각).
 - 메모리 부하는 살아 있는 세션을 OOM으로 죽일 수 있어 인위로 걸지 않는다. 진짜 빌드 중 `--load none`으로 잰다.

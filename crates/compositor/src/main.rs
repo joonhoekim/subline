@@ -44,6 +44,7 @@ mod launch;
 mod launches;
 mod layers;
 mod lock;
+mod log;
 mod looks;
 mod mem;
 mod ipc;
@@ -156,11 +157,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     unsafe { restart::remember() };
     let args = Args::parse(args)?;
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        .init();
+    log::init();
+    let result = run(args);
+    log::flush();
+    result
+}
+
+fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(socket) = restart::restarted() {
         tracing::info!(socket, "restarted");
         restart::adopt();
