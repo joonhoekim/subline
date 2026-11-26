@@ -54,6 +54,12 @@
               libpulseaudio
             ]
           );
+          # What wrapGAppsHook4 puts on the settings app's XDG_DATA_DIRS: tools/dev/swap.sh gives a
+          # cargo build the same.
+          SUBLINE_SCHEMAS = pkgs.lib.concatMapStringsSep ":" (p: "${p}/share/gsettings-schemas/${p.name}") [
+            pkgs.gtk4
+            pkgs.gsettings-desktop-schemas
+          ];
         };
       });
     };

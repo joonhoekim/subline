@@ -13,7 +13,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 nixos=false
 [ -e /etc/NIXOS ] && nixos=true
-if $nixos && [ -z "${SUBLINE_RPATH:-}" ]; then
+if $nixos && { [ -z "${SUBLINE_RPATH:-}" ] || [ -z "${SUBLINE_SCHEMAS:-}" ]; }; then
     exec nix develop "$ROOT" -c "$0" "$@"
 fi
 [ "${1:-}" = --no-build ] || cargo build --release -p subline -p subline-settings
@@ -33,6 +33,10 @@ for bin in subline subline-settings; do
 done
 if $nixos; then
     patchelf --add-rpath "$SUBLINE_RPATH" "$out.new"
+    # What the package's wrapper gives the settings app: without GTK's schemas a colour dialog aborts.
+    mv -f "$dev/$rev/subline-settings.new" "$dev/$rev/.subline-settings-unwrapped"
+    printf '#!/bin/sh\nexport XDG_DATA_DIRS="%s${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"\nexec "%s" "$@"\n' "$SUBLINE_SCHEMAS" "$dev/$rev/.subline-settings-unwrapped" > "$dev/$rev/subline-settings.new"
+    chmod 755 "$dev/$rev/subline-settings.new"
 fi
 for bin in subline subline-settings; do
     mv -f "$dev/$rev/$bin.new" "$dev/$rev/$bin"
