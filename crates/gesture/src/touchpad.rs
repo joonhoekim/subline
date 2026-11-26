@@ -15,12 +15,16 @@ pub struct PadConfig {
 
 impl Default for PadConfig {
     fn default() -> Self {
-        Self {
-            distance: 400.0,
-            lock: 6.0,
-            velocity_window_us: 100_000,
-        }
+        Self::DEFAULT
     }
+}
+
+impl PadConfig {
+    pub const DEFAULT: Self = Self {
+        distance: 400.0,
+        lock: 6.0,
+        velocity_window_us: 100_000,
+    };
 }
 
 /// What libinput says of a touchpad gesture.

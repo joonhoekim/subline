@@ -11,6 +11,10 @@ pub enum Zone {
     Last,
 }
 
+impl Zone {
+    pub const ALL: [Self; 3] = [Self::First, Self::Center, Self::Last];
+}
+
 /// One of the twelve thirds of the screen's edges, as seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct EdgeZone {
@@ -128,7 +132,7 @@ pub enum EdgeAction {
 
 impl EdgeAction {
     /// The shell as it comes.
-    pub fn default_of(zone: EdgeZone) -> Option<Self> {
+    pub const fn default_of(zone: EdgeZone) -> Option<Self> {
         match zone {
             EdgeZone::TOP_LEFT => Some(Self::Zoom),
             EdgeZone::TOP_CENTER => Some(Self::Notifications),
@@ -141,10 +145,13 @@ impl EdgeAction {
         }
     }
 
-    pub fn defaults() -> [[Option<Self>; 3]; 4] {
+    pub const fn defaults() -> [[Option<Self>; 3]; 4] {
         let mut all = [[None; 3]; 4];
-        for zone in EdgeZone::ALL {
+        let mut i = 0;
+        while i < EdgeZone::ALL.len() {
+            let zone = EdgeZone::ALL[i];
             all[zone.edge as usize][zone.zone as usize] = Self::default_of(zone);
+            i += 1;
         }
         all
     }
@@ -157,11 +164,13 @@ pub struct Splits(pub [(f64, f64); 4]);
 
 impl Default for Splits {
     fn default() -> Self {
-        Self([(1.0 / 3.0, 2.0 / 3.0); 4])
+        Self::DEFAULT
     }
 }
 
 impl Splits {
+    pub const DEFAULT: Self = Self([(1.0 / 3.0, 2.0 / 3.0); 4]);
+
     /// `along` is 0..1 from the left or the top.
     pub fn zone_at(&self, edge: Edge, along: f64) -> Zone {
         let (first, last) = self.of(edge);

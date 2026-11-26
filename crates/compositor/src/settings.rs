@@ -209,35 +209,22 @@ impl Subline {
         config.bottom_overview = s.flag("gesture.bottom_overview");
         config.home_mm = s.number("gesture.home_mm");
         config.edge_flick_mm_s = s.number("gesture.flick_mm_s");
-        for edge in [
-            subline_gesture::Edge::Top,
-            subline_gesture::Edge::Bottom,
-            subline_gesture::Edge::Left,
-            subline_gesture::Edge::Right,
-        ] {
-            let name = |zone| subline_gesture::EdgeZone { edge, zone }.name();
-            let first = s.number(&format!("edges.{}_end", name(subline_gesture::Zone::First)));
-            let last = s.number(&format!(
-                "edges.{}_start",
-                name(subline_gesture::Zone::Last)
-            ));
-            config.zones.0[edge as usize] = (first, last);
-        }
-        for zone in subline_gesture::EdgeZone::ALL {
-            let (key, at) = (
-                format!("edges.{}", zone.name()),
-                (zone.edge as usize, zone.zone as usize),
-            );
-            let binding = crate::action::edge_binding(s.text(&key)).unwrap_or_else(|()| {
-                tracing::warn!(
-                    key,
-                    value = s.text(&key),
-                    "settings: no action of that name; the zone does nothing"
-                );
-                None
-            });
-            config.zone_actions[at.0][at.1] = binding.as_ref().map(|(action, _)| *action);
-            self.edge_bounds[at.0][at.1] = binding.and_then(|(_, bound)| bound);
+        for edge in subline_gesture::Edge::ALL {
+            let knobs = subline_config::EdgeKnobs::of(edge);
+            config.zones.0[edge as usize] = (s.number(knobs.bounds[0]), s.number(knobs.bounds[1]));
+            for (zone, key) in subline_gesture::Zone::ALL.into_iter().zip(knobs.zones) {
+                let binding = crate::action::edge_binding(s.text(key)).unwrap_or_else(|()| {
+                    tracing::warn!(
+                        key,
+                        value = s.text(key),
+                        "settings: no action of that name; the zone does nothing"
+                    );
+                    None
+                });
+                let at = (edge as usize, zone as usize);
+                config.zone_actions[at.0][at.1] = binding.as_ref().map(|(action, _)| *action);
+                self.edge_bounds[at.0][at.1] = binding.and_then(|(_, bound)| bound);
+            }
         }
         config.keyboard_mm = s.number("gesture.keyboard_mm");
         config.edges = s.flag("shell.edges");
@@ -325,112 +312,24 @@ pub fn default_cell((rows, columns): (usize, usize)) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use subline_config::Settings;
-    use subline_gesture::{Config, EdgeZone, PadConfig, Zone};
+    use subline_config::{EdgeKnobs, Settings};
+    use subline_gesture::{Config, Edge, EdgeZone, Zone};
 
     #[test]
-    fn the_recognizers_defaults_are_the_knobs_defaults() {
+    fn the_zones_default_words_are_the_recognizers_actions() {
         let (s, c) = (Settings::default(), Config::default());
-        let numbers = [
-            ("gesture.edge_mm", s.number("gesture.edge_mm"), c.edge_mm),
-            (
-                "gesture.decision_window_ms",
-                s.number("gesture.decision_window_ms") * 1000.0,
-                c.decision_window_us as f64,
-            ),
-            (
-                "gesture.move_threshold_mm",
-                s.number("gesture.move_threshold_mm"),
-                c.move_threshold_mm,
-            ),
-            (
-                "gesture.pinch_mm",
-                s.number("gesture.pinch_mm"),
-                c.pinch_threshold_mm,
-            ),
-            (
-                "gesture.spring_omega",
-                s.number("gesture.spring_omega"),
-                c.spring_omega,
-            ),
-            (
-                "gesture.projection_decel_s",
-                s.number("gesture.projection_decel_s"),
-                c.projection_decel_s,
-            ),
-            (
-                "gesture.commit_fraction",
-                s.number("gesture.commit_fraction"),
-                c.commit_fraction,
-            ),
-            (
-                "gesture.commit_mm",
-                s.number("gesture.commit_mm"),
-                c.commit_mm,
-            ),
-            (
-                "gesture.dock_mm",
-                s.number("gesture.dock_mm"),
-                c.dock_threshold_mm,
-            ),
-            ("gesture.home_mm", s.number("gesture.home_mm"), c.home_mm),
-            (
-                "gesture.flick_mm_s",
-                s.number("gesture.flick_mm_s"),
-                c.edge_flick_mm_s,
-            ),
-            (
-                "gesture.keyboard_mm",
-                s.number("gesture.keyboard_mm"),
-                c.keyboard_mm,
-            ),
-            (
-                "touchpad.gesture_distance",
-                s.number("touchpad.gesture_distance"),
-                PadConfig::default().distance,
-            ),
-        ];
-        let mut differ: Vec<String> = numbers
-            .iter()
-            .filter(|(_, knob, field)| (knob - field).abs() > 1e-9)
-            .map(|(key, knob, field)| format!("{key}: knob {knob}, recognizer {field}"))
-            .collect();
-        for (key, knob, field) in [
-            (
-                "gesture.bottom_overview",
-                s.flag("gesture.bottom_overview"),
-                c.bottom_overview,
-            ),
-            ("shell.edges", s.flag("shell.edges"), c.edges),
-        ] {
-            if knob != field {
-                differ.push(format!("{key}: knob {knob}, recognizer {field}"));
-            }
-        }
-        for zone in EdgeZone::ALL {
-            let (first, last) = c.zones.0[zone.edge as usize];
-            let bound = match zone.zone {
-                Zone::First => Some((format!("edges.{}_end", zone.name()), first)),
-                Zone::Last => Some((format!("edges.{}_start", zone.name()), last)),
-                Zone::Center => None,
-            };
-            if let Some((key, field)) = bound
-                && (s.number(&key) - field).abs() > 1e-9
-            {
-                differ.push(format!(
-                    "{key}: knob {}, recognizer {field}",
-                    s.number(&key)
-                ));
-            }
-            let key = format!("edges.{}", zone.name());
-            let knob =
-                crate::action::edge_binding(s.text(&key)).map(|b| b.map(|(action, _)| action));
-            if knob != Ok(c.action_of(zone)) {
-                differ.push(format!(
-                    "{key}: knob {:?} is {knob:?}, recognizer {:?}",
-                    s.text(&key),
-                    c.action_of(zone)
-                ));
+        let mut differ = Vec::new();
+        for edge in Edge::ALL {
+            for (zone, key) in Zone::ALL.into_iter().zip(EdgeKnobs::of(edge).zones) {
+                let knob =
+                    crate::action::edge_binding(s.text(key)).map(|b| b.map(|(action, _)| action));
+                let field = c.action_of(EdgeZone { edge, zone });
+                if knob != Ok(field) {
+                    differ.push(format!(
+                        "{key}: knob {:?} is {knob:?}, recognizer {field:?}",
+                        s.text(key)
+                    ));
+                }
             }
         }
         assert!(differ.is_empty(), "{differ:#?}");

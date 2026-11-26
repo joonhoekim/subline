@@ -10,7 +10,7 @@ mod zone;
 pub use edge::{Edge, EdgeChange, EdgeDrag, EdgeOutcome};
 pub use edge_continue::{Contact, ContinueConfig, EdgeContinue, End, Note, Verdict};
 pub use ladder::{Judge, Ladder, Stop};
-pub use recognizer::{Axis, Config, Output, Recognizer};
+pub use recognizer::{Axis, Config, Gesture, Output, Recognizer};
 pub use touchpad::{PadConfig, PadEvent, Touchpad};
 pub use trace::{Timed, TouchEvent, Trace, TraceHeader};
 pub use velocity::VelocityTracker;

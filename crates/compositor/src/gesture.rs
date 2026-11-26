@@ -1,55 +1,12 @@
 use std::time::Instant;
 
 use subline_gesture::{
-    Axis, Edge, EdgeAction, EdgeZone, Ladder, Output, TouchEvent, projected, rubber_band,
+    Axis, Edge, EdgeAction, EdgeZone, Gesture, Ladder, Output, TouchEvent, projected, rubber_band,
 };
 use subline_ipc::{Action, EdgeOutcome, View};
 
 use crate::bsp::Dir;
 use crate::{motion::Motion, state::Subline};
-
-/// A three- or four-finger gesture, as `[gestures]` names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Gesture {
-    Left,
-    Right,
-    Up,
-    Down,
-    PinchIn,
-    PinchOut,
-}
-
-impl Gesture {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Left => "left",
-            Self::Right => "right",
-            Self::Up => "up",
-            Self::Down => "down",
-            Self::PinchIn => "pinch_in",
-            Self::PinchOut => "pinch_out",
-        }
-    }
-
-    fn mirror(self) -> Self {
-        match self {
-            Self::Left => Self::Right,
-            Self::Right => Self::Left,
-            Self::Up => Self::Down,
-            Self::Down => Self::Up,
-            Self::PinchIn => Self::PinchOut,
-            Self::PinchOut => Self::PinchIn,
-        }
-    }
-
-    /// The sign of the recognizer's delta going this way.
-    fn sign(self) -> f64 {
-        match self {
-            Self::Left | Self::Up | Self::PinchIn => -1.0,
-            Self::Right | Self::Down | Self::PinchOut => 1.0,
-        }
-    }
-}
 
 /// What a gesture does where it began.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -840,45 +797,5 @@ pub fn carried(mut at: impl FnMut(f64) -> Option<f64>, progress: f64, velocity: 
     match (at(progress), at(progress + step)) {
         (Some(a), Some(b)) => (b - a) / step * velocity,
         _ => 0.0,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Gesture;
-
-    #[test]
-    fn every_gesture_key_built_is_a_choice_knob() {
-        let all = [
-            Gesture::Left,
-            Gesture::Right,
-            Gesture::Up,
-            Gesture::Down,
-            Gesture::PinchIn,
-            Gesture::PinchOut,
-        ];
-        for gesture in all {
-            // A gesture added fails to compile here until it is in `all` too.
-            match gesture {
-                Gesture::Left
-                | Gesture::Right
-                | Gesture::Up
-                | Gesture::Down
-                | Gesture::PinchIn
-                | Gesture::PinchOut => {}
-            }
-        }
-        let mut missing = Vec::new();
-        for count in ["three", "four"] {
-            for gesture in all.into_iter().chain(all.map(Gesture::mirror)) {
-                let key = format!("gestures.{count}.{}", gesture.name());
-                if !subline_config::Knob::get(&key)
-                    .is_some_and(|k| matches!(k.kind, subline_config::Kind::Choice(_)))
-                {
-                    missing.push(key);
-                }
-            }
-        }
-        assert!(missing.is_empty(), "{missing:?}");
     }
 }

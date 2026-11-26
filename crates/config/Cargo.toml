@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 subline-geom = { path = "../geom" }
+subline-gesture = { path = "../gesture" }
 subline-ipc = { path = "../ipc" }
 subline-i18n = { path = "../i18n" }
 subline-look = { path = "../look" }
@@ -14,6 +15,3 @@ subline-osk-layout = { path = "../osk-layout" }
 serde_json = "1"
 toml = { version = "1.1.7", features = ["preserve_order"] }
 toml_edit = "0.25"
-
-[dev-dependencies]
-subline-gesture = { path = "../gesture" }

@@ -53,37 +53,40 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self {
-            screen_mm: (189.5, 118.4),
-            shell_fingers: 3,
-            decision_window_us: 60_000,
-            move_threshold_mm: 3.0,
-            pinch_threshold_mm: 3.0,
-            velocity_window_us: 100_000,
-            projection_decel_s: 0.4,
-            commit_fraction: 0.5,
-            commit_mm: 20.0,
-            spring_omega: 20.0,
-            edge_mm: 3.5,
-            top_edge_mm: 5.0,
-            dock_threshold_mm: 25.0,
-            bottom_overview: false,
-            home_mm: 50.0,
-            control_center_mm: 40.0,
-            edge_cancel_mm: 2.0,
-            edge_flick_mm_s: 300.0,
-            top_overview_mm: 10.0,
-            top_whole_mm: 50.0,
-            zones: Splits::default(),
-            zone_actions: EdgeAction::defaults(),
-            keyboard_mm: 10.0,
-            action_mm: 15.0,
-            edges: true,
-        }
+        Self::DEFAULT
     }
 }
 
 impl Config {
+    /// The recognizer as it comes, which the settings' defaults are.
+    pub const DEFAULT: Self = Self {
+        screen_mm: (189.5, 118.4),
+        shell_fingers: 3,
+        decision_window_us: 60_000,
+        move_threshold_mm: 3.0,
+        pinch_threshold_mm: 3.0,
+        velocity_window_us: 100_000,
+        projection_decel_s: 0.4,
+        commit_fraction: 0.5,
+        commit_mm: 20.0,
+        spring_omega: 20.0,
+        edge_mm: 3.5,
+        top_edge_mm: 5.0,
+        dock_threshold_mm: 25.0,
+        bottom_overview: false,
+        home_mm: 50.0,
+        control_center_mm: 40.0,
+        edge_cancel_mm: 2.0,
+        edge_flick_mm_s: 300.0,
+        top_overview_mm: 10.0,
+        top_whole_mm: 50.0,
+        zones: Splits::DEFAULT,
+        zone_actions: EdgeAction::defaults(),
+        keyboard_mm: 10.0,
+        action_mm: 15.0,
+        edges: true,
+    };
+
     pub fn action_of(&self, zone: EdgeZone) -> Option<EdgeAction> {
         self.zone_actions[zone.edge as usize][zone.zone as usize]
     }
@@ -110,6 +113,58 @@ impl Config {
 pub enum Axis {
     Horizontal,
     Vertical,
+}
+
+/// A three- or four-finger gesture, as `[gestures]` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gesture {
+    Left,
+    Right,
+    Up,
+    Down,
+    PinchIn,
+    PinchOut,
+}
+
+impl Gesture {
+    pub const ALL: [Self; 6] = [
+        Self::Left,
+        Self::Right,
+        Self::Up,
+        Self::Down,
+        Self::PinchIn,
+        Self::PinchOut,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Up => "up",
+            Self::Down => "down",
+            Self::PinchIn => "pinch_in",
+            Self::PinchOut => "pinch_out",
+        }
+    }
+
+    pub fn mirror(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+            Self::Up => Self::Down,
+            Self::Down => Self::Up,
+            Self::PinchIn => Self::PinchOut,
+            Self::PinchOut => Self::PinchIn,
+        }
+    }
+
+    /// The sign of the recognizer's delta going this way.
+    pub fn sign(self) -> f64 {
+        match self {
+            Self::Left | Self::Up | Self::PinchIn => -1.0,
+            Self::Right | Self::Down | Self::PinchOut => 1.0,
+        }
+    }
 }
 
 /// At most this many motion samples are held back; the oldest go first.
@@ -874,6 +929,22 @@ mod tests {
 
     fn feed(r: &mut Recognizer, events: &[(u64, TouchEvent)]) -> Vec<Output> {
         events.iter().flat_map(|&(t, e)| r.handle(t, e)).collect()
+    }
+
+    #[test]
+    fn every_gesture_is_in_all_with_its_mirror() {
+        for gesture in Gesture::ALL {
+            match gesture {
+                Gesture::Left
+                | Gesture::Right
+                | Gesture::Up
+                | Gesture::Down
+                | Gesture::PinchIn
+                | Gesture::PinchOut => {}
+            }
+            assert!(Gesture::ALL.contains(&gesture.mirror()));
+        }
+        assert_eq!(Gesture::ALL.len(), 6, "a gesture added is added to ALL");
     }
 
     fn three_down(t: u64) -> Vec<(u64, TouchEvent)> {

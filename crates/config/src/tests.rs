@@ -1217,23 +1217,22 @@ fn every_list_the_file_holds_reads_back_as_written() {
 
 #[test]
 fn every_key_the_code_builds_is_a_knob() {
-    use subline_gesture::{EdgeZone, Zone};
     let mut built: Vec<(String, fn(&Kind) -> bool)> = Vec::new();
-    for zone in EdgeZone::ALL {
-        built.push((format!("edges.{}", zone.name()), |k| {
-            matches!(k, Kind::Text)
-        }));
-        let bound = match zone.zone {
-            Zone::First => Some(format!("edges.{}_end", zone.name())),
-            Zone::Last => Some(format!("edges.{}_start", zone.name())),
-            Zone::Center => None,
-        };
-        built.extend(bound.map(|key| {
-            (
-                key,
-                (|k| matches!(k, Kind::Number { .. })) as fn(&Kind) -> bool,
-            )
-        }));
+    for edge in subline_gesture::Edge::ALL {
+        let knobs = EdgeKnobs::of(edge);
+        for key in knobs.zones {
+            built.push((key.to_owned(), |k| matches!(k, Kind::Text)));
+        }
+        for key in knobs.bounds {
+            built.push((key.to_owned(), |k| matches!(k, Kind::Number { .. })));
+        }
+    }
+    for count in ["three", "four"] {
+        for gesture in subline_gesture::Gesture::ALL {
+            built.push((format!("gestures.{count}.{}", gesture.name()), |k| {
+                matches!(k, Kind::Choice(_))
+            }));
+        }
     }
     for class in sound_pack::Class::ALL {
         built.push((format!("keyboard.sound_{}", class.name()), |k| {
@@ -1243,7 +1242,7 @@ fn every_key_the_code_builds_is_a_knob() {
             matches!(k, Kind::Number { .. })
         }));
     }
-    assert_eq!(built.len(), 12 + 8 + 14);
+    assert_eq!(built.len(), 12 + 8 + 12 + 14);
     let wrong: Vec<&str> = built
         .iter()
         .filter(|(key, fits)| !Knob::get(key).is_some_and(|k| fits(&k.kind)))
@@ -1304,24 +1303,4 @@ fn every_literal_shaped_like_a_key_is_a_knob() {
     }
     assert!(seen > 300, "the scan found the keys ({seen})");
     assert!(unknown.is_empty(), "not in KNOBS: {unknown:?}");
-}
-
-#[test]
-fn the_edge_zones_are_the_recognizers() {
-    let recognizer: Vec<&str> = subline_gesture::EdgeZone::ALL
-        .iter()
-        .map(|z| z.name())
-        .collect();
-    assert_eq!(recognizer, bind::ZONES);
-    for zone in subline_gesture::EdgeZone::ALL {
-        assert_eq!(
-            subline_gesture::EdgeZone::from_name(zone.name()),
-            Some(zone)
-        );
-        assert!(
-            Knob::get(&format!("edges.{}", zone.name())).is_some(),
-            "{}",
-            zone.name()
-        );
-    }
 }

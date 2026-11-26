@@ -482,6 +482,8 @@ impl Subline {
 
 #[cfg(test)]
 mod tests {
+    use subline_gesture::EdgeZone;
+
     use super::*;
 
     #[test]
@@ -519,7 +521,10 @@ mod tests {
         );
         assert_eq!(
             edge_binding("drawer:left.top"),
-            Ok(Some((EdgeAction::Once, Some(Bound::DrawerAt("left.top"))))),
+            Ok(Some((
+                EdgeAction::Once,
+                Some(Bound::DrawerAt(EdgeZone::LEFT_TOP))
+            ))),
             "another zone's drawer is opened, not pulled"
         );
         assert_eq!(edge_binding("no-such-action"), Err(()));

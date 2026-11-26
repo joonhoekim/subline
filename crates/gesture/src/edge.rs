@@ -10,6 +10,13 @@ pub enum Edge {
 }
 
 impl Edge {
+    pub const ALL: [Self; 4] = [Self::Top, Self::Bottom, Self::Left, Self::Right];
+
+    /// At the top or the left; else at the bottom or the right.
+    pub fn is_first(self) -> bool {
+        matches!(self, Edge::Top | Edge::Left)
+    }
+
     /// Along the top and the bottom zones go left to right; along the sides, top to bottom.
     pub fn is_horizontal(self) -> bool {
         matches!(self, Edge::Top | Edge::Bottom)

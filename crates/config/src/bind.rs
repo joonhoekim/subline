@@ -5,23 +5,9 @@
 
 use std::fmt;
 
-use crate::Action;
+use subline_gesture::EdgeZone;
 
-/// The edge zones by name, an edge then its zone, as `[edges]` has them.
-pub const ZONES: [&str; 12] = [
-    "top.left",
-    "top.center",
-    "top.right",
-    "bottom.left",
-    "bottom.center",
-    "bottom.right",
-    "left.top",
-    "left.center",
-    "left.bottom",
-    "right.top",
-    "right.center",
-    "right.bottom",
-];
+use crate::Action;
 
 /// What is opened, as a window or in a drawer: the app the person has chosen for a kind of
 /// thing, so the binding follows that choice, or a command.
@@ -90,7 +76,7 @@ pub enum Bound {
     /// that makes.
     Drawer(Opens),
     /// The drawer of an edge zone, by the zone's name (`drawer:left.bottom`): for a key.
-    DrawerAt(&'static str),
+    DrawerAt(EdgeZone),
     /// `none`: the built-in binding for the keys is turned off.
     Unbind,
 }
@@ -122,10 +108,8 @@ impl Bound {
             return Some(Self::Drawer(Opens::Nothing));
         }
         if let Some(rest) = text.strip_prefix("drawer:") {
-            return ZONES
-                .iter()
-                .find(|z| **z == rest.trim())
-                .map(|z| Self::DrawerAt(z))
+            return EdgeZone::from_name(rest.trim())
+                .map(Self::DrawerAt)
                 .or_else(|| {
                     Opens::parse(rest)
                         .filter(|o| *o != Opens::Nothing)
@@ -151,7 +135,7 @@ impl fmt::Display for Bound {
             Self::Open(opens) => write!(f, "{opens}"),
             Self::Drawer(Opens::Nothing) => f.write_str("drawer"),
             Self::Drawer(opens) => write!(f, "drawer:{opens}"),
-            Self::DrawerAt(zone) => write!(f, "drawer:{zone}"),
+            Self::DrawerAt(zone) => write!(f, "drawer:{}", zone.name()),
             Self::Unbind => f.write_str("none"),
         }
     }
@@ -262,7 +246,7 @@ mod tests {
         );
         assert_eq!(
             Bound::parse("drawer:right.top"),
-            Some(Bound::DrawerAt("right.top"))
+            Some(Bound::DrawerAt(EdgeZone::RIGHT_TOP))
         );
         assert_eq!(
             Bound::parse("terminal"),

@@ -10,7 +10,7 @@ use std::{
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use subline_config::{
-    Action, Combo, Knob, Label, Settings,
+    Action, Combo, EdgeKnobs, Knob, Label, Settings,
     bind::{Bound, Opens},
     edit_binding, same_combo,
 };
@@ -61,8 +61,8 @@ fn label(bound: &Bound) -> String {
         Bound::Drawer(opens) => in_drawer(&opens_label(opens)),
         Bound::DrawerAt(zone) => tr!(
             "keys-drawer-at",
-            zone =
-                Knob::get(&format!("edges.{zone}")).map_or_else(|| zone.to_string(), |k| k.title())
+            zone = Knob::get(EdgeKnobs::of(zone.edge).zones[zone.zone as usize])
+                .map_or_else(|| zone.name().to_owned(), |k| k.title())
         ),
         Bound::Unbind => tr!("value-off"),
     }
@@ -92,7 +92,7 @@ fn command_text(bound: &Bound) -> String {
             command.clone()
         }
         Bound::Drawer(opens) => opens.to_string(),
-        Bound::DrawerAt(zone) => zone.to_string(),
+        Bound::DrawerAt(zone) => zone.name().to_owned(),
         _ => String::new(),
     }
 }
@@ -1039,7 +1039,7 @@ mod tests {
         );
         assert_eq!(
             picked(DRAWER_AT, "top.center", 1),
-            Some(Bound::DrawerAt("top.center"))
+            Some(Bound::DrawerAt(subline_config::EdgeZone::TOP_CENTER))
         );
         for unknown in ["foot", "2", "spawn:", "terminal:", "middle.left"] {
             assert_eq!(picked(DRAWER_AT, unknown, 1), None, "{unknown}");

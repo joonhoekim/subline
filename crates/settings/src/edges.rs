@@ -5,12 +5,13 @@
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    sync::LazyLock,
 };
 
 use adw::prelude::*;
 use gtk::glib;
 use subline_config::{
-    Action, ActionGroup, Kind, Knob, Label, Value,
+    Action, ActionGroup, EdgeKnobs, Kind, Knob, Label, Value,
     bind::{Bound, Opens},
 };
 use subline_i18n::tr;
@@ -433,13 +434,17 @@ struct Edge {
     first: bool,
 }
 
-#[rustfmt::skip]
-const EDGES: [Edge; 4] = [
-    Edge { zones: ["edges.top.left", "edges.top.center", "edges.top.right"], bounds: ["edges.top.left_end", "edges.top.right_start"], across: true, first: true },
-    Edge { zones: ["edges.bottom.left", "edges.bottom.center", "edges.bottom.right"], bounds: ["edges.bottom.left_end", "edges.bottom.right_start"], across: true, first: false },
-    Edge { zones: ["edges.left.top", "edges.left.center", "edges.left.bottom"], bounds: ["edges.left.top_end", "edges.left.bottom_start"], across: false, first: true },
-    Edge { zones: ["edges.right.top", "edges.right.center", "edges.right.bottom"], bounds: ["edges.right.top_end", "edges.right.bottom_start"], across: false, first: false },
-];
+static EDGES: LazyLock<[Edge; 4]> = LazyLock::new(|| {
+    subline_config::Edge::ALL.map(|edge| {
+        let EdgeKnobs { zones, bounds } = EdgeKnobs::of(edge);
+        Edge {
+            zones,
+            bounds,
+            across: edge.is_horizontal(),
+            first: edge.is_first(),
+        }
+    })
+});
 
 const MAP_HEIGHT: i32 = 320;
 /// How thick an edge is drawn, and how far in from it a press still takes its zone.
@@ -1031,29 +1036,6 @@ mod tests {
             assert!(
                 matches!(Knob::get(key).map(|k| k.kind), Some(Kind::Number { .. })),
                 "{key}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_picture_names_the_zones_in_their_order() {
-        let zones: Vec<String> = subline_config::bind::ZONES
-            .iter()
-            .map(|z| format!("edges.{z}"))
-            .collect();
-        let drawn: Vec<&str> = EDGES.iter().flat_map(|e| e.zones).collect();
-        assert_eq!(drawn, zones);
-        for (e, edge) in EDGES.iter().enumerate() {
-            let [first, _, last] = [0, 1, 2].map(|i| subline_config::bind::ZONES[e * 3 + i]);
-            assert_eq!(
-                edge.bounds,
-                [format!("edges.{first}_end"), format!("edges.{last}_start")],
-                "{first}"
-            );
-            assert_eq!(
-                (edge.across, edge.first),
-                (e < 2, e % 2 == 0),
-                "top, bottom, left, right: {first}"
             );
         }
     }

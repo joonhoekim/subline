@@ -28,6 +28,7 @@ pub use edit::*;
 pub use knobs::*;
 pub use schema::*;
 pub use settings::*;
+pub use subline_gesture::{Edge, EdgeZone, Zone};
 
 #[cfg(test)]
 mod tests;

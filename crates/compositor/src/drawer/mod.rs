@@ -506,7 +506,7 @@ impl Subline {
     /// one of the binding's own.
     pub fn drawer_of_bound(&mut self, bound: &Bound) -> Option<usize> {
         match bound {
-            Bound::DrawerAt(zone) => Some(self.drawer_of(Key::Zone(EdgeZone::from_name(zone)?))),
+            Bound::DrawerAt(zone) => Some(self.drawer_of(Key::Zone(*zone))),
             Bound::Drawer(_) => Some(self.drawer_of(Key::Bound(bound.to_string()))),
             _ => None,
         }

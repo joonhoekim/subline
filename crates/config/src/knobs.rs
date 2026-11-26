@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use subline_gesture::{Config, Edge, EdgeZone, PadConfig, Zone};
 use subline_i18n::tr;
 
 use crate::*;
@@ -250,27 +251,33 @@ pub(crate) const CLASS_SOUNDS: [&str; 9] = [
     "other",
 ];
 
+const RECOGNIZER: Config = Config::DEFAULT;
+
+const fn splits(edge: Edge) -> (f64, f64) {
+    RECOGNIZER.zones.0[edge as usize]
+}
+
 #[rustfmt::skip]
 pub static KNOBS: &[Knob] = &[
-    number("gesture.edge_mm", || tr!("setting-gesture-edge-mm"), 3.5, 2.0, 8.0, Unit::Mm, || tr!("setting-gesture-edge-mm-about")),
-    number("gesture.decision_window_ms", || tr!("setting-gesture-decision-window-ms"), 60.0, 20.0, 200.0, Unit::Ms, || tr!("setting-gesture-decision-window-ms-about")),
-    number("gesture.move_threshold_mm", || tr!("setting-gesture-move-threshold-mm"), 3.0, 1.0, 10.0, Unit::Mm, || tr!("setting-gesture-move-threshold-mm-about")),
-    number("gesture.pinch_mm", || tr!("setting-gesture-pinch-mm"), 3.0, 1.0, 10.0, Unit::Mm, || tr!("setting-gesture-pinch-mm-about")),
-    number("gesture.spring_omega", || tr!("setting-gesture-spring-omega"), 20.0, 8.0, 40.0, Unit::PerSecond, || tr!("setting-gesture-spring-omega-about")),
+    number("gesture.edge_mm", || tr!("setting-gesture-edge-mm"), RECOGNIZER.edge_mm, 2.0, 8.0, Unit::Mm, || tr!("setting-gesture-edge-mm-about")),
+    number("gesture.decision_window_ms", || tr!("setting-gesture-decision-window-ms"), RECOGNIZER.decision_window_us as f64 / 1000.0, 20.0, 200.0, Unit::Ms, || tr!("setting-gesture-decision-window-ms-about")),
+    number("gesture.move_threshold_mm", || tr!("setting-gesture-move-threshold-mm"), RECOGNIZER.move_threshold_mm, 1.0, 10.0, Unit::Mm, || tr!("setting-gesture-move-threshold-mm-about")),
+    number("gesture.pinch_mm", || tr!("setting-gesture-pinch-mm"), RECOGNIZER.pinch_threshold_mm, 1.0, 10.0, Unit::Mm, || tr!("setting-gesture-pinch-mm-about")),
+    number("gesture.spring_omega", || tr!("setting-gesture-spring-omega"), RECOGNIZER.spring_omega, 8.0, 40.0, Unit::PerSecond, || tr!("setting-gesture-spring-omega-about")),
     number("gesture.spring_damping", || tr!("setting-gesture-spring-damping"), 1.0, 0.5, 1.0, Unit::Plain, || tr!("setting-gesture-spring-damping-about")),
     number("gesture.zoom_settle_px", || tr!("setting-gesture-zoom-settle-px"), 1.5, 0.25, 8.0, Unit::Pixels, || tr!("setting-gesture-zoom-settle-px-about")),
     number("gesture.zoom_quicken_px", || tr!("setting-gesture-zoom-quicken-px"), 24.0, 0.0, 200.0, Unit::Pixels, || tr!("setting-gesture-zoom-quicken-px-about")),
     number("gesture.zoom_quicken", || tr!("setting-gesture-zoom-quicken"), 3.0, 1.0, 8.0, Unit::Times, || tr!("setting-gesture-zoom-quicken-about")),
-    number("gesture.projection_decel_s", || tr!("setting-gesture-projection-decel-s"), 0.4, 0.1, 1.0, Unit::Seconds, || tr!("setting-gesture-projection-decel-s-about")),
-    number("gesture.commit_fraction", || tr!("setting-gesture-commit-fraction"), 0.5, 0.2, 0.8, Unit::Fraction, || tr!("setting-gesture-commit-fraction-about")),
-    number("gesture.commit_mm", || tr!("setting-gesture-commit-mm"), 20.0, 10.0, 150.0, Unit::Mm, || tr!("setting-gesture-commit-mm-about")),
+    number("gesture.projection_decel_s", || tr!("setting-gesture-projection-decel-s"), RECOGNIZER.projection_decel_s, 0.1, 1.0, Unit::Seconds, || tr!("setting-gesture-projection-decel-s-about")),
+    number("gesture.commit_fraction", || tr!("setting-gesture-commit-fraction"), RECOGNIZER.commit_fraction, 0.2, 0.8, Unit::Fraction, || tr!("setting-gesture-commit-fraction-about")),
+    number("gesture.commit_mm", || tr!("setting-gesture-commit-mm"), RECOGNIZER.commit_mm, 10.0, 150.0, Unit::Mm, || tr!("setting-gesture-commit-mm-about")),
     number("gesture.menu_grow", || tr!("setting-gesture-menu-grow"), 0.85, 0.5, 1.0, Unit::Fraction, || tr!("setting-gesture-menu-grow-about")),
     number("gesture.switcher_grow", || tr!("setting-gesture-switcher-grow"), 0.94, 0.5, 1.0, Unit::Fraction, || tr!("setting-gesture-switcher-grow-about")),
     number("gesture.window_grow", || tr!("setting-gesture-window-grow"), 0.94, 0.5, 1.0, Unit::Fraction, || tr!("setting-gesture-window-grow-about")),
-    number("gesture.dock_mm", || tr!("setting-gesture-dock-mm"), 25.0, 10.0, 60.0, Unit::Mm, || tr!("setting-gesture-dock-mm-about")),
-    flag("gesture.bottom_overview", || tr!("setting-gesture-bottom-overview"), false, || tr!("setting-gesture-bottom-overview-about")),
-    number("gesture.home_mm", || tr!("setting-gesture-home-mm"), 50.0, 20.0, 100.0, Unit::Mm, || tr!("setting-gesture-home-mm-about")),
-    number("gesture.flick_mm_s", || tr!("setting-gesture-flick-mm-s"), 300.0, 100.0, 1000.0, Unit::MmPerSecond, || tr!("setting-gesture-flick-mm-s-about")),
+    number("gesture.dock_mm", || tr!("setting-gesture-dock-mm"), RECOGNIZER.dock_threshold_mm, 10.0, 60.0, Unit::Mm, || tr!("setting-gesture-dock-mm-about")),
+    flag("gesture.bottom_overview", || tr!("setting-gesture-bottom-overview"), RECOGNIZER.bottom_overview, || tr!("setting-gesture-bottom-overview-about")),
+    number("gesture.home_mm", || tr!("setting-gesture-home-mm"), RECOGNIZER.home_mm, 20.0, 100.0, Unit::Mm, || tr!("setting-gesture-home-mm-about")),
+    number("gesture.flick_mm_s", || tr!("setting-gesture-flick-mm-s"), RECOGNIZER.edge_flick_mm_s, 100.0, 1000.0, Unit::MmPerSecond, || tr!("setting-gesture-flick-mm-s-about")),
     text("edges.top.left", || tr!("setting-edges-top-left"), "overview", || tr!("setting-edges-zone-about")),
     text("edges.top.center", || tr!("setting-edges-top-center"), "notifications", || tr!("setting-edges-zone-about")),
     text("edges.top.right", || tr!("setting-edges-top-right"), "control-center", || tr!("setting-edges-zone-about")),
@@ -283,15 +290,15 @@ pub static KNOBS: &[Knob] = &[
     text("edges.right.top", || tr!("setting-edges-right-top"), "none", || tr!("setting-edges-zone-about")),
     text("edges.right.center", || tr!("setting-edges-right-center"), "none", || tr!("setting-edges-zone-about")),
     text("edges.right.bottom", || tr!("setting-edges-right-bottom"), "toggle-keyboard", || tr!("setting-edges-zone-about")),
-    number("edges.top.left_end", || tr!("setting-edges-top-left-end"), 1.0 / 3.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-top-left-end-about")),
-    number("edges.top.right_start", || tr!("setting-edges-top-right-start"), 2.0 / 3.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-top-right-start-about")),
-    number("edges.bottom.left_end", || tr!("setting-edges-bottom-left-end"), 1.0 / 3.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-bottom-left-end-about")),
-    number("edges.bottom.right_start", || tr!("setting-edges-bottom-right-start"), 2.0 / 3.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-bottom-right-start-about")),
-    number("edges.left.top_end", || tr!("setting-edges-left-top-end"), 1.0 / 3.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-left-top-end-about")),
-    number("edges.left.bottom_start", || tr!("setting-edges-left-bottom-start"), 2.0 / 3.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-left-bottom-start-about")),
-    number("edges.right.top_end", || tr!("setting-edges-right-top-end"), 1.0 / 3.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-right-top-end-about")),
-    number("edges.right.bottom_start", || tr!("setting-edges-right-bottom-start"), 2.0 / 3.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-right-bottom-start-about")),
-    number("gesture.keyboard_mm", || tr!("setting-gesture-keyboard-mm"), 10.0, 4.0, 30.0, Unit::Mm, || tr!("setting-gesture-keyboard-mm-about")),
+    number("edges.top.left_end", || tr!("setting-edges-top-left-end"), splits(Edge::Top).0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-top-left-end-about")),
+    number("edges.top.right_start", || tr!("setting-edges-top-right-start"), splits(Edge::Top).1, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-top-right-start-about")),
+    number("edges.bottom.left_end", || tr!("setting-edges-bottom-left-end"), splits(Edge::Bottom).0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-bottom-left-end-about")),
+    number("edges.bottom.right_start", || tr!("setting-edges-bottom-right-start"), splits(Edge::Bottom).1, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-bottom-right-start-about")),
+    number("edges.left.top_end", || tr!("setting-edges-left-top-end"), splits(Edge::Left).0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-left-top-end-about")),
+    number("edges.left.bottom_start", || tr!("setting-edges-left-bottom-start"), splits(Edge::Left).1, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-left-bottom-start-about")),
+    number("edges.right.top_end", || tr!("setting-edges-right-top-end"), splits(Edge::Right).0, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-right-top-end-about")),
+    number("edges.right.bottom_start", || tr!("setting-edges-right-bottom-start"), splits(Edge::Right).1, 0.0, 1.0, Unit::Fraction, || tr!("setting-edges-right-bottom-start-about")),
+    number("gesture.keyboard_mm", || tr!("setting-gesture-keyboard-mm"), RECOGNIZER.keyboard_mm, 4.0, 30.0, Unit::Mm, || tr!("setting-gesture-keyboard-mm-about")),
     gesture("gestures.three.left", || tr!("setting-gestures-three-left"), "focus-right", || tr!("setting-gestures-three-left-about")),
     gesture("gestures.three.right", || tr!("setting-gestures-three-right"), "focus-left", || tr!("setting-gestures-three-right-about")),
     gesture("gestures.three.up", || tr!("setting-gestures-three-up"), "focus-down", || tr!("setting-gestures-three-up-about")),
@@ -346,7 +353,7 @@ pub static KNOBS: &[Knob] = &[
     flag("touchpad.left_handed", || tr!("setting-touchpad-left-handed"), false, || tr!("setting-touchpad-left-handed-about")),
     number("touchpad.scroll_factor", || tr!("setting-touchpad-scroll-factor"), 1.0, 0.1, 5.0, Unit::Times, || tr!("setting-touchpad-scroll-factor-about")),
     flag("touchpad.tap", || tr!("setting-touchpad-tap"), true, || tr!("setting-touchpad-tap-about")),
-    number("touchpad.gesture_distance", || tr!("setting-touchpad-gesture-distance"), 400.0, 100.0, 2000.0, Unit::Plain, || tr!("setting-touchpad-gesture-distance-about")),
+    number("touchpad.gesture_distance", || tr!("setting-touchpad-gesture-distance"), PadConfig::DEFAULT.distance, 100.0, 2000.0, Unit::Plain, || tr!("setting-touchpad-gesture-distance-about")),
     flag("touchpad.tap_drag", || tr!("setting-touchpad-tap-drag"), true, || tr!("setting-touchpad-tap-drag-about")),
     choice("touchpad.click_method", || tr!("setting-touchpad-click-method"), &["default", "button_areas", "clickfinger"], "default", || tr!("setting-touchpad-click-method-about")),
     flag("touchpad.disable_while_typing", || tr!("setting-touchpad-disable-while-typing"), true, || tr!("setting-touchpad-disable-while-typing-about")),
@@ -450,7 +457,7 @@ pub static KNOBS: &[Knob] = &[
     flag("shell.top_bar", || tr!("setting-shell-top-bar"), true, || tr!("setting-shell-top-bar-about")),
     flag("shell.dock", || tr!("setting-shell-dock"), true, || tr!("setting-shell-dock-about")),
     flag("shell.osk", || tr!("setting-shell-osk"), true, || tr!("setting-shell-osk-about")),
-    flag("shell.edges", || tr!("setting-shell-edges"), true, || tr!("setting-shell-edges-about")),
+    flag("shell.edges", || tr!("setting-shell-edges"), RECOGNIZER.edges, || tr!("setting-shell-edges-about")),
     flag("tutorial.offer", || tr!("setting-tutorial-offer"), true, || tr!("setting-tutorial-offer-about")),
     flag("dnd.edge_dwell", || tr!("setting-dnd-edge-dwell"), false, || tr!("setting-dnd-edge-dwell-about")),
     flag("notifications.server", || tr!("setting-notifications-server"), true, || tr!("setting-notifications-server-about")),
@@ -553,5 +560,31 @@ pub static KNOBS: &[Knob] = &[
 impl Knob {
     pub fn get(key: &str) -> Option<&'static Knob> {
         KNOBS.iter().find(|k| k.key == key)
+    }
+}
+
+/// The `[edges]` knobs of an edge: what each of its zones does, and where the first ends and
+/// the last starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EdgeKnobs {
+    pub zones: [&'static str; 3],
+    pub bounds: [&'static str; 2],
+}
+
+impl EdgeKnobs {
+    pub fn of(edge: Edge) -> Self {
+        let name = |zone| EdgeZone { edge, zone }.name();
+        let key = |key: String| {
+            Knob::get(&key)
+                .map(|k| k.key)
+                .expect("every_key_the_code_builds_is_a_knob holds every edge's")
+        };
+        Self {
+            zones: Zone::ALL.map(|zone| key(format!("edges.{}", name(zone)))),
+            bounds: [
+                key(format!("edges.{}_end", name(Zone::First))),
+                key(format!("edges.{}_start", name(Zone::Last))),
+            ],
+        }
     }
 }
