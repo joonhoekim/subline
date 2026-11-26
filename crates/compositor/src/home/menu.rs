@@ -4,7 +4,7 @@ use subline_ipc::View;
 
 use super::layout::frame;
 use super::{HomeMenu, ICON, PAD, SLOT};
-use crate::state::Subline;
+use crate::{draw::PlacedMenu, state::Subline};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HomeChoice {
@@ -80,17 +80,12 @@ impl Subline {
     }
 
     /// The open menu on a display showing `view`: under the app's slot, or over it when the
-    /// grid ends too soon under it. Its panel, title and rows.
-    #[allow(clippy::type_complexity)]
+    /// grid ends too soon under it.
     pub(super) fn home_menu_on(
         &mut self,
         view: Rectangle<i32, Logical>,
         band: i32,
-    ) -> Option<(
-        Rectangle<i32, Logical>,
-        String,
-        Vec<(Rectangle<i32, Logical>, HomeChoice, String)>,
-    )> {
+    ) -> Option<PlacedMenu<HomeChoice>> {
         let (title, choices) = self.home_menu_choices()?;
         let icon = self.home.menu.as_ref()?.icon;
         let slot = Rectangle::<i32, Logical>::new(
@@ -103,47 +98,40 @@ impl Subline {
         );
         let facts = self.home_facts();
         let end = frame(view, self.insets(), band, facts.panel).bottom(facts.keys);
-        let (mut panel, mut rows) =
-            crate::draw::menu_place(x, slot.loc.y + slot.size.h - 8, choices.len(), false);
-        if panel.loc.y + panel.size.h > end {
-            (panel, rows) = crate::draw::menu_place(x, slot.loc.y, choices.len(), true);
-        }
-        Some((
-            panel,
+        Some(PlacedMenu::under_or_over(
+            x,
+            slot.loc.y + slot.size.h - 8,
+            slot.loc.y,
+            end,
+            icon.loc.x + icon.size.w / 2,
             title,
-            rows.into_iter()
-                .zip(choices)
-                .map(|(r, (c, t))| (r, c, t))
-                .collect(),
+            choices,
         ))
     }
 
     /// `Some` on the open menu: the choice under `pos`, if any.
     pub fn home_menu_hit(&mut self, pos: Point<f64, Logical>) -> Option<Option<HomeChoice>> {
         let view = self.viewport()?;
-        let (panel, _, rows) = self.home_menu_on(view, self.band())?;
-        panel.to_f64().contains(pos).then(|| {
-            rows.into_iter()
-                .find(|(r, ..)| r.to_f64().contains(pos))
-                .map(|(_, c, _)| c)
-        })
+        let menu = self.home_menu_on(view, self.band())?;
+        menu.contains(pos).then(|| menu.choice_at(pos))
     }
 
     pub fn home_menu_targets(&mut self) -> Vec<subline_ipc::ControlHit> {
         let Some(view) = self.viewport() else {
             return Vec::new();
         };
-        let Some((_, _, rows)) = self.home_menu_on(view, self.band()) else {
+        let Some(menu) = self.home_menu_on(view, self.band()) else {
             return Vec::new();
         };
-        rows.into_iter()
-            .map(|(r, _, name)| subline_ipc::ControlHit {
-                name,
+        menu.rows
+            .into_iter()
+            .map(|r| subline_ipc::ControlHit {
+                name: r.text,
                 rect: [
-                    r.loc.x - view.loc.x,
-                    r.loc.y - view.loc.y,
-                    r.size.w,
-                    r.size.h,
+                    r.rect.loc.x - view.loc.x,
+                    r.rect.loc.y - view.loc.y,
+                    r.rect.size.w,
+                    r.rect.size.h,
                 ],
             })
             .collect()

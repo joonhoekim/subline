@@ -3,12 +3,12 @@
 //! finger lifts, unless the finger slid onto a row; a row tapped does its thing, a tap anywhere
 //! else closes it.
 
-use smithay::utils::{Logical, Point, Rectangle};
+use smithay::utils::{Logical, Point};
 use subline_i18n::tr;
 use subline_osk_layout::Action;
 
 use crate::{
-    draw::{self, MENU_W},
+    draw::{self, MENU_W, PlacedMenu},
     render::ShellElement,
     state::Subline,
 };
@@ -96,14 +96,8 @@ impl Subline {
         ITEMS.into_iter().filter(|i| i.shown(self)).collect()
     }
 
-    /// The open menu's panel and rows, over the keyboard at the key it came from.
-    fn osk_menu_place(
-        &self,
-    ) -> Option<(
-        Rectangle<i32, Logical>,
-        Vec<(Rectangle<i32, Logical>, Item)>,
-        Point<i32, Logical>,
-    )> {
+    /// The open menu, over the keyboard at the key it came from.
+    fn osk_menu_place(&self) -> Option<PlacedMenu<Item>> {
         let open = self.osk.menu.open.as_ref()?;
         let (_, rect) = self.osk_rect()?;
         let view = self.osk_view()?;
@@ -111,14 +105,18 @@ impl Subline {
         let centre = rect.loc.x + (open.key.0 + open.key.2 / 2.0) as i32;
         let x = (centre - MENU_W / 2)
             .clamp(view.loc.x + SIDE, view.loc.x + view.size.w - SIDE - MENU_W);
-        let (panel, rows) = draw::menu_place(x, rect.loc.y, items.len(), true);
-        let from = Point::from((centre, panel.loc.y + panel.size.h));
-        Some((panel, rows.into_iter().zip(items).collect(), from))
+        let choices = items.into_iter().map(|i| (i, i.label())).collect();
+        Some(PlacedMenu::over(
+            x,
+            rect.loc.y,
+            centre,
+            tr!("osk-menu"),
+            choices,
+        ))
     }
 
     fn osk_menu_row_at(&self, pos: Point<f64, Logical>) -> Option<usize> {
-        let (_, rows, _) = self.osk_menu_place()?;
-        rows.iter().position(|(r, _)| r.to_f64().contains(pos))
+        self.osk_menu_place()?.row_at(pos)
     }
 
     /// Opens the menu from the key at `key` (keyboard-local), if it has rows here; whether it
@@ -157,11 +155,7 @@ impl Subline {
     /// The finger lifts at `pos`: a row there does its thing and the menu closes. Off the rows,
     /// the finger that opened it leaves it open; any other closes it.
     pub fn osk_menu_lift(&mut self, pos: Point<f64, Logical>, opener: bool) {
-        let item = self.osk_menu_place().and_then(|(_, rows, _)| {
-            rows.into_iter()
-                .find(|(r, _)| r.to_f64().contains(pos))
-                .map(|(_, i)| i)
-        });
+        let item = self.osk_menu_place().and_then(|menu| menu.choice_at(pos));
         if let Some(open) = &mut self.osk.menu.open {
             open.pressed = None;
         }
@@ -187,17 +181,18 @@ impl Subline {
 
     /// The rows where they are on the keyboard's display, for IPC.
     pub fn osk_menu_targets(&self) -> Vec<subline_ipc::ControlHit> {
-        let (Some((_, rows, _)), Some(view)) = (self.osk_menu_place(), self.osk_view()) else {
+        let (Some(menu), Some(view)) = (self.osk_menu_place(), self.osk_view()) else {
             return Vec::new();
         };
-        rows.into_iter()
-            .map(|(r, item)| subline_ipc::ControlHit {
-                name: item.name().to_owned(),
+        menu.rows
+            .into_iter()
+            .map(|r| subline_ipc::ControlHit {
+                name: r.choice.name().to_owned(),
                 rect: [
-                    r.loc.x - view.loc.x,
-                    r.loc.y - view.loc.y,
-                    r.size.w,
-                    r.size.h,
+                    r.rect.loc.x - view.loc.x,
+                    r.rect.loc.y - view.loc.y,
+                    r.rect.size.w,
+                    r.rect.size.h,
                 ],
             })
             .collect()
@@ -207,24 +202,12 @@ impl Subline {
     where
         R: crate::bake::Bake,
     {
-        let open = self.osk_menu_place().map(|(panel, rows, from)| {
-            let marks = rows.iter().map(|(_, item)| item.mark(self)).collect();
-            let rows = rows
-                .into_iter()
-                .map(|(r, item)| (r, item.label()))
-                .collect();
+        let open = self.osk_menu_place().map(|menu| {
+            let marks = menu.rows.iter().map(|r| r.choice.mark(self)).collect();
             let pressed = self.osk.menu.open.as_ref().and_then(|o| o.pressed);
-            (
-                self.osk.menu.opened,
-                draw::Menu {
-                    panel,
-                    title: tr!("osk-menu"),
-                    rows,
-                    marks,
-                    pressed,
-                    from,
-                },
-            )
+            let mut menu = menu.drawn(pressed);
+            menu.marks = marks;
+            (self.osk.menu.opened, menu)
         });
         let (now, omega, grow) = (
             self.frame,

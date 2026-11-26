@@ -7,7 +7,7 @@ use super::layout::DockLayout;
 use super::{Choice, DROP_KEY, Dock, DockKit, DockTouch, Item, PRESSED, TILE, Target};
 use crate::look::{Role, role};
 use crate::{
-    draw::{self, Initial, MENU_GAP, MENU_PAD, app_tile_color},
+    draw::{self, Initial, MENU_GAP, MENU_PAD, PlacedMenu, app_tile_color},
     home::Home,
     render::ShellElement,
     scene::Scene,
@@ -276,8 +276,10 @@ impl Dock {
         R: crate::bake::Bake,
     {
         let open = self
-            .menu(cx, layout)
-            .map(|(panel, item, rows)| self.menu_drawn(home, layout, panel, item, rows));
+            .menu
+            .clone()
+            .zip(self.menu(cx, layout, home))
+            .map(|(key, menu)| (key, self.menu_drawn(menu)));
         let Some((menu, t)) = self
             .menu_fade
             .follow(open, cx.frame, cx.config.spring_omega)
@@ -294,15 +296,8 @@ impl Dock {
         )
     }
 
-    /// The open menu as drawn, keyed by its app, growing from the app's icon.
-    fn menu_drawn(
-        &self,
-        home: &mut Home,
-        layout: &DockLayout,
-        panel: Rectangle<i32, Logical>,
-        item: Item,
-        rows: Vec<(Rectangle<i32, Logical>, Choice)>,
-    ) -> (String, draw::Menu) {
+    /// The open menu as drawn, keyed by its app.
+    fn menu_drawn(&self, menu: PlacedMenu<Choice>) -> draw::Menu {
         let pressed = match &self.touch {
             Some(DockTouch {
                 target: Target::Menu(Some(c)),
@@ -311,50 +306,13 @@ impl Dock {
             }) => Some(*c),
             _ => None,
         };
-        let title = item
-            .drawer
-            .as_ref()
-            .and_then(|_| crate::state::window_title(item.windows.first()?))
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| name(home, &item));
-        let pressed = pressed.and_then(|p| rows.iter().position(|(_, c)| *c == p));
-        let x = layout
-            .tiles
-            .iter()
-            .find(|(_, i)| i.key == item.key)
-            .map_or(panel.loc.x + panel.size.w / 2, |(r, _)| {
-                r.loc.x + r.size.w / 2
-            });
-        let from = Point::from((x, panel.loc.y + panel.size.h));
-        let rows: Vec<_> = rows
-            .into_iter()
-            .map(|(row, choice)| {
-                let text = match choice {
-                    Choice::CloseAll => tr!("dock-close-all"),
-                    Choice::Pin => tr!("dock-pin"),
-                    Choice::Unpin => tr!("dock-unpin"),
-                    Choice::TakeOut => tr!("dock-drawer-take-out"),
-                    Choice::Close => tr!("dock-drawer-close"),
-                };
-                (row, text)
-            })
-            .collect();
-        (
-            item.key,
-            draw::Menu {
-                panel,
-                title,
-                rows,
-                marks: Vec::new(),
-                pressed,
-                from,
-            },
-        )
+        let pressed = pressed.and_then(|p| menu.index_of(&p));
+        menu.drawn(pressed)
     }
 }
 
 /// The app's name as home shows it, else the app_id's last part.
-fn name(home: &mut Home, item: &Item) -> String {
+pub(super) fn name(home: &mut Home, item: &Item) -> String {
     match item.app.and_then(|i| home.app(i)) {
         Some(app) => app.name.clone(),
         None => item

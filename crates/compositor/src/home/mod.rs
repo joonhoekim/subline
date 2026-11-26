@@ -410,37 +410,12 @@ impl Subline {
             .menu
             .as_ref()
             .filter(|m| m.output == here.output)
-            .map(|m| (m.app, m.icon))
+            .map(|m| m.app)
         {
-            Some((app, icon)) => {
-                self.home_menu_on(here.viewport, here.band)
-                    .map(|(panel, title, rows)| {
-                        let pressed = self
-                            .home_menu_pressed()
-                            .and_then(|c| rows.iter().position(|(_, r, _)| *r == c));
-                        let below = panel.loc.y > icon.loc.y;
-                        let from = Point::from((
-                            icon.loc.x + icon.size.w / 2,
-                            if below {
-                                panel.loc.y
-                            } else {
-                                panel.loc.y + panel.size.h
-                            },
-                        ));
-                        let rows = rows.into_iter().map(|(r, _, t)| (r, t)).collect();
-                        (
-                            (here.output.clone(), app),
-                            crate::draw::Menu {
-                                panel,
-                                title,
-                                rows,
-                                marks: Vec::new(),
-                                pressed,
-                                from,
-                            },
-                        )
-                    })
-            }
+            Some(app) => self.home_menu_on(here.viewport, here.band).map(|menu| {
+                let pressed = self.home_menu_pressed().and_then(|c| menu.index_of(&c));
+                ((here.output.clone(), app), menu.drawn(pressed))
+            }),
             None => None,
         };
         let grow = self.settings.number("gesture.menu_grow");

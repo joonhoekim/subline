@@ -16,9 +16,10 @@ use std::{
 use common::{
     Bus, Compositor, Shot,
     client::{Spec, TestWindow},
-    wait_for,
+    keys, wait_for,
 };
-use subline_ipc::{Action, Request, View};
+use subline_ipc::{Action, Request, Response, View};
+use subline_osk_layout::Layer;
 
 const PORTRAIT: &str = "952x1520";
 const PASSWORD: &str = "qwe";
@@ -449,6 +450,86 @@ fn rotated_panel() {
     c.action(Action::Notifications);
     wait_for("the panel", || c.state().notifications.then_some(()));
     shoot(&c, &dir, "23-rotated-panel", None);
+}
+
+/// Holds `at` until the long press fires, then lifts there.
+fn hold(c: &Compositor, at: (f64, f64)) {
+    c.replay_events(&[(0, 0, "down", at)]);
+    c.wait_held();
+    c.replay_events(&[(700_000, 0, "up", at)]);
+}
+
+/// The middle of `rect`, from the display's corner in pixels.
+fn middle(c: &Compositor, rect: [i32; 4]) -> (f64, f64) {
+    c.at_px((
+        rect[0] as f64 + rect[2] as f64 / 2.0,
+        rect[1] as f64 + rect[3] as f64 / 2.0,
+    ))
+}
+
+#[test]
+fn home_menu() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let apps = c.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    fs::write(
+        apps.join("test.menu.desktop"),
+        "[Desktop Entry]\nType=Application\nName=AAA Menu\nExec=true\nActions=new;\n[Desktop Action new]\nName=New Thing\nExec=true\n",
+    )
+    .unwrap();
+    wait_for("home", || (c.state().view == View::Home).then_some(()));
+    let rect = wait_for("the app", || match c.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps
+            .into_iter()
+            .find(|a| a.id == "test.menu")
+            .map(|a| a.rect),
+        _ => None,
+    });
+    c.wait_still();
+    hold(&c, middle(&c, rect));
+    wait_for("the menu", || match c.send(Request::HomeMenu) {
+        Response::HomeMenu(rows) => (!rows.is_empty()).then_some(()),
+        _ => None,
+    });
+    shoot(&c, &dir, "24-home-menu", None);
+}
+
+#[test]
+fn overview_menu() {
+    let Some(dir) = kept() else { return };
+    let (c, _w) = two_cells();
+    c.action(Action::Overview);
+    wait_for("the overview", || {
+        (c.state().view == View::Overview).then_some(())
+    });
+    c.wait_still();
+    let chip = wait_for("the grid's button", || {
+        c.state()
+            .overview_hits
+            .into_iter()
+            .find(|h| h.name == "grid:1")
+    });
+    hold(&c, middle(&c, chip.rect));
+    wait_for("the menu", || {
+        c.state()
+            .overview_hits
+            .iter()
+            .any(|h| h.name.starts_with("menu:"))
+            .then_some(())
+    });
+    shoot(&c, &dir, "25-overview-menu", None);
+}
+
+#[test]
+fn osk_menu() {
+    let Some(dir) = kept() else { return };
+    let (c, _w) = keyboard_up("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n");
+    hold(&c, keys::mobile(Layer::Hangul, "한/영"));
+    wait_for("the menu", || {
+        (!c.state().osk_menu.is_empty()).then_some(())
+    });
+    shoot(&c, &dir, "26-osk-menu", None);
 }
 
 /// One pair's difference: pixels where any channel differs, the largest channel difference,

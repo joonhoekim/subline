@@ -144,12 +144,8 @@ impl Dock {
                 if self.menu.is_some()
                     && let Some(layout) = self.layout(cx, scene, kit)
                 {
-                    let target = match self.menu(cx, &layout) {
-                        Some((panel, _, rows)) if panel.to_f64().contains(pos) => Target::Menu(
-                            rows.into_iter()
-                                .find(|(r, _)| r.to_f64().contains(pos))
-                                .map(|(_, c)| c),
-                        ),
+                    let target = match self.menu(cx, &layout, kit.home) {
+                        Some(menu) if menu.contains(pos) => Target::Menu(menu.choice_at(pos)),
                         _ => {
                             self.menu = None;
                             Target::Menu(None)

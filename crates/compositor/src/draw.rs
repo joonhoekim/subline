@@ -174,7 +174,7 @@ pub fn menu_place(
     rows: usize,
     up: bool,
 ) -> (Rectangle<i32, Logical>, Vec<Rectangle<i32, Logical>>) {
-    let h = 2 * MENU_PAD + MENU_TITLE + rows as i32 * MENU_ROW;
+    let h = menu_height(rows);
     let top = if up { y - MENU_GAP - h } else { y + MENU_GAP };
     let panel = Rectangle::new((x, top).into(), (MENU_W, h).into());
     let rows = (0..rows as i32)
@@ -186,6 +186,105 @@ pub fn menu_place(
         })
         .collect();
     (panel, rows)
+}
+
+fn menu_height(rows: usize) -> i32 {
+    2 * MENU_PAD + MENU_TITLE + rows as i32 * MENU_ROW
+}
+
+/// A row of a placed menu: where it is, the choice it makes and its words.
+pub struct MenuRow<C> {
+    pub rect: Rectangle<i32, Logical>,
+    pub choice: C,
+    pub text: String,
+}
+
+/// A menu placed by what it is for: its panel, title and rows, and the point on its edge nearest
+/// what it belongs to, which it grows from.
+pub struct PlacedMenu<C> {
+    pub panel: Rectangle<i32, Logical>,
+    pub title: String,
+    pub rows: Vec<MenuRow<C>>,
+    pub from: Point<i32, Logical>,
+}
+
+impl<C> PlacedMenu<C> {
+    /// From `x` over the line `y`, growing from `from_x` on its bottom edge.
+    pub fn over(x: i32, y: i32, from_x: i32, title: String, choices: Vec<(C, String)>) -> Self {
+        Self::at(x, y, true, from_x, title, choices)
+    }
+
+    /// From `x` under the line `under`, or over the line `over` when it would end below `end`;
+    /// growing from `from_x` on the edge nearer what it is for.
+    pub fn under_or_over(
+        x: i32,
+        under: i32,
+        over: i32,
+        end: i32,
+        from_x: i32,
+        title: String,
+        choices: Vec<(C, String)>,
+    ) -> Self {
+        match under + MENU_GAP + menu_height(choices.len()) > end {
+            true => Self::at(x, over, true, from_x, title, choices),
+            false => Self::at(x, under, false, from_x, title, choices),
+        }
+    }
+
+    fn at(x: i32, y: i32, up: bool, from_x: i32, title: String, choices: Vec<(C, String)>) -> Self {
+        let (panel, rects) = menu_place(x, y, choices.len(), up);
+        let from_y = match up {
+            true => panel.loc.y + panel.size.h,
+            false => panel.loc.y,
+        };
+        let rows = rects
+            .into_iter()
+            .zip(choices)
+            .map(|(rect, (choice, text))| MenuRow { rect, choice, text })
+            .collect();
+        Self {
+            panel,
+            title,
+            rows,
+            from: Point::from((from_x, from_y)),
+        }
+    }
+
+    pub fn contains(&self, pos: Point<f64, Logical>) -> bool {
+        self.panel.to_f64().contains(pos)
+    }
+
+    /// The row under `pos`, if any.
+    pub fn row_at(&self, pos: Point<f64, Logical>) -> Option<usize> {
+        self.rows.iter().position(|r| r.rect.to_f64().contains(pos))
+    }
+
+    /// The choice under `pos`, if any.
+    pub fn choice_at(self, pos: Point<f64, Logical>) -> Option<C> {
+        self.rows
+            .into_iter()
+            .find(|r| r.rect.to_f64().contains(pos))
+            .map(|r| r.choice)
+    }
+
+    /// As drawn, row `pressed` under a finger, no row marked.
+    pub fn drawn(self, pressed: Option<usize>) -> Menu {
+        Menu {
+            panel: self.panel,
+            title: self.title,
+            rows: self.rows.into_iter().map(|r| (r.rect, r.text)).collect(),
+            marks: Vec::new(),
+            pressed,
+            from: self.from,
+        }
+    }
+}
+
+impl<C: PartialEq> PlacedMenu<C> {
+    /// The row of `choice`.
+    pub fn index_of(&self, choice: &C) -> Option<usize> {
+        self.rows.iter().position(|r| r.choice == *choice)
+    }
 }
 
 /// A menu placed by `menu_place` as drawn: its panel, title, rows' words and whether a row is a

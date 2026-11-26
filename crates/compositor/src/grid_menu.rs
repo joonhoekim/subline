@@ -4,7 +4,11 @@
 use smithay::utils::{Logical, Point, Rectangle};
 use subline_i18n::tr;
 
-use crate::{draw::Menu, feedback::Cue, state::Subline};
+use crate::{
+    draw::{Menu, PlacedMenu},
+    feedback::Cue,
+    state::Subline,
+};
 
 /// The presets offered, the latest first.
 const RECENT: usize = 5;
@@ -29,12 +33,6 @@ impl std::fmt::Debug for GridMenu {
             .finish()
     }
 }
-
-type Placed = (
-    Rectangle<i32, Logical>,
-    String,
-    Vec<(Rectangle<i32, Logical>, GridChoice, String)>,
-);
 
 impl Subline {
     /// Grid `grid`'s menu by its button `chip`, on the display at hand.
@@ -77,39 +75,30 @@ impl Subline {
 
     /// The menu open on the display at hand, within `view`: under the grid's button, or over it
     /// when it would run off the bottom.
-    fn grid_menu_on(&self, view: Rectangle<i32, Logical>) -> Option<Placed> {
+    fn grid_menu_on(&self, view: Rectangle<i32, Logical>) -> Option<PlacedMenu<GridChoice>> {
         let (grid, chip) = self.desk().overview.menu.open?;
-        let choices = Self::grid_menu_choices();
         let w = crate::draw::MENU_W;
         let x = (chip.loc.x + (chip.size.w - w) / 2).clamp(
             view.loc.x + 16,
             (view.loc.x + view.size.w - 16 - w).max(view.loc.x),
         );
-        let (mut panel, mut rows) =
-            crate::draw::menu_place(x, chip.loc.y + chip.size.h, choices.len(), false);
-        if panel.loc.y + panel.size.h > view.loc.y + view.size.h {
-            (panel, rows) = crate::draw::menu_place(x, chip.loc.y, choices.len(), true);
-        }
-        let title = tr!("preset-grid", grid = grid + 1);
-        Some((
-            panel,
-            title,
-            rows.into_iter()
-                .zip(choices)
-                .map(|(r, (c, t))| (r, c, t))
-                .collect(),
+        Some(PlacedMenu::under_or_over(
+            x,
+            chip.loc.y + chip.size.h,
+            chip.loc.y,
+            view.loc.y + view.size.h,
+            chip.loc.x + chip.size.w / 2,
+            tr!("preset-grid", grid = grid + 1),
+            Self::grid_menu_choices(),
         ))
     }
 
     /// `Some` while a menu is open: the choice under `pos`, none outside its rows (outside its
     /// panel too, which closes it).
     pub fn grid_menu_hit(&self, pos: Point<f64, Logical>) -> Option<Option<GridChoice>> {
-        let (panel, _, rows) = self.grid_menu_on(self.viewport()?)?;
-        let row = rows
-            .into_iter()
-            .find(|(r, ..)| r.to_f64().contains(pos))
-            .map(|(_, c, _)| c);
-        Some(row.filter(|_| panel.to_f64().contains(pos)))
+        let menu = self.grid_menu_on(self.viewport()?)?;
+        let inside = menu.contains(pos);
+        Some(menu.choice_at(pos).filter(|_| inside))
     }
 
     pub fn grid_menu_choose(&mut self, choice: GridChoice) {
@@ -194,10 +183,11 @@ impl Subline {
             .filter(|c| !c.new)
             .map(|c| hit(format!("grid:{}", c.grid + 1), c.rect))
             .collect();
-        if let Some((_, _, rows)) = self.grid_menu_on(view) {
+        if let Some(menu) = self.grid_menu_on(view) {
             hits.extend(
-                rows.into_iter()
-                    .map(|(r, _, t)| hit(format!("menu:{t}"), r)),
+                menu.rows
+                    .into_iter()
+                    .map(|r| hit(format!("menu:{}", r.text), r.rect)),
             );
         }
         hits
@@ -213,33 +203,13 @@ impl Subline {
     ) -> Option<(Menu, f64)> {
         let omega = self.recognizer.config.spring_omega;
         let open = (i == self.current_index()?)
-            .then(|| self.grid_menu_on(view))
-            .flatten()
-            .map(|(panel, title, rows)| {
-                let (grid, chip) = self.displays.list[i].desk.overview.menu.open.expect("open");
-                let pressed = pressed.and_then(|p| rows.iter().position(|(_, c, _)| *c == p));
-                let below = panel.loc.y >= chip.loc.y + chip.size.h;
-                let from = Point::from((
-                    chip.loc.x + chip.size.w / 2,
-                    if below {
-                        panel.loc.y
-                    } else {
-                        panel.loc.y + panel.size.h
-                    },
-                ));
-                let rows = rows.into_iter().map(|(r, _, t)| (r, t)).collect();
-                (
-                    grid,
-                    Menu {
-                        panel,
-                        title,
-                        rows,
-                        marks: Vec::new(),
-                        pressed,
-                        from,
-                    },
-                )
-            });
+            .then(|| {
+                let (grid, _) = self.displays.list[i].desk.overview.menu.open?;
+                let menu = self.grid_menu_on(view)?;
+                let pressed = pressed.and_then(|p| menu.index_of(&p));
+                Some((grid, menu.drawn(pressed)))
+            })
+            .flatten();
         let fade = &mut self.displays.list[i].desk.overview.menu.fade;
         if open.is_none() && fade.key().is_none() {
             return None;

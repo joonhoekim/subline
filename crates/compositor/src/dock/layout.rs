@@ -1,11 +1,14 @@
 use std::rc::Rc;
 
 use smithay::utils::{Logical, Point, Rectangle};
+use subline_i18n::tr;
 use subline_ipc::View;
 
+use super::draw::name;
 use super::{Choice, Dock, DockKit, GAP, Item, MARGIN, PAD, TILE, dock_key, lift, rising};
 use crate::{
-    draw::{self, MENU_W},
+    draw::{MENU_W, PlacedMenu},
+    home::Home,
     scene::Scene,
     surfaces::Cx,
 };
@@ -252,16 +255,14 @@ impl Dock {
         self.menu.is_some() || self.item_at(cx, scene, kit, pos).is_some()
     }
 
-    /// The open menu: its panel, its title's place, and its rows.
+    /// The open menu, over the dock at its app's icon: the window's title for a drawer, else the
+    /// app's name.
     pub(super) fn menu(
         &self,
         cx: &Cx,
         layout: &DockLayout,
-    ) -> Option<(
-        Rectangle<i32, Logical>,
-        Item,
-        Vec<(Rectangle<i32, Logical>, Choice)>,
-    )> {
+        home: &mut Home,
+    ) -> Option<PlacedMenu<Choice>> {
         let key = self.menu.clone()?;
         let view = cx.viewport;
         let (tile, item) = layout.tiles.iter().find(|(_, i)| i.key == key)?;
@@ -282,7 +283,31 @@ impl Dock {
             view.loc.x + MARGIN,
             view.loc.x + view.size.w - MARGIN - MENU_W,
         );
-        let (panel, rows) = draw::menu_place(x, layout.backdrop.loc.y, choices.len(), true);
-        Some((panel, item.clone(), rows.into_iter().zip(choices).collect()))
+        let title = item
+            .drawer
+            .as_ref()
+            .and_then(|_| crate::state::window_title(item.windows.first()?))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| name(home, item));
+        let choices = choices
+            .into_iter()
+            .map(|choice| {
+                let text = match choice {
+                    Choice::CloseAll => tr!("dock-close-all"),
+                    Choice::Pin => tr!("dock-pin"),
+                    Choice::Unpin => tr!("dock-unpin"),
+                    Choice::TakeOut => tr!("dock-drawer-take-out"),
+                    Choice::Close => tr!("dock-drawer-close"),
+                };
+                (choice, text)
+            })
+            .collect();
+        Some(PlacedMenu::over(
+            x,
+            layout.backdrop.loc.y,
+            tile.loc.x + tile.size.w / 2,
+            title,
+            choices,
+        ))
     }
 }
