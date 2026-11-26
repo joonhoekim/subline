@@ -81,8 +81,9 @@ pub enum Button {
 }
 
 impl Button {
-    /// Left to right.
-    pub const ALL: [Button; 4] = [Button::TakeOut, Button::Maximize, Button::Hide, Button::Close];
+    /// Left to right: closing the app alone at the bar's start, apart from what handles the
+    /// drawer; hiding, done most, in the corner.
+    pub const ALL: [Button; 4] = [Button::Close, Button::TakeOut, Button::Maximize, Button::Hide];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -218,13 +219,15 @@ impl Subline {
         Some(Rectangle::new((r.x.round() as i32, r.y.round() as i32).into(), (r.w.round() as i32, r.h.round() as i32).into()))
     }
 
-    /// The bar's buttons of a drawer lying at `rect`, left to right, each as wide as a finger.
+    /// The bar's buttons of a drawer lying at `rect`, left to right, each as wide as a finger:
+    /// close at its start, the others at its end, the title between.
     fn drawer_buttons(&self, output: &Output, rect: Rectangle<i32, Logical>) -> Vec<(Button, Rectangle<i32, Logical>)> {
         let mm = self.px_per_mm(output);
         let (w, gap, bar) = ((mm * BUTTON_MM).round() as i32, (mm * BUTTON_GAP_MM).round() as i32, (mm * BAR_MM).round() as i32);
-        let n = Button::ALL.len() as i32;
-        let left = rect.loc.x + rect.size.w - n * w - (n - 1) * gap - gap;
-        Button::ALL.into_iter().enumerate().map(|(k, b)| (b, Rectangle::new((left + k as i32 * (w + gap), rect.loc.y).into(), (w, bar).into()))).collect()
+        let n = Button::ALL.len() as i32 - 1;
+        let left = rect.loc.x + rect.size.w - n * w - (n - 1) * gap;
+        let at = |x: i32| Rectangle::new((x, rect.loc.y).into(), (w, bar).into());
+        Button::ALL.into_iter().enumerate().map(|(k, b)| (b, if b == Button::Close { at(rect.loc.x) } else { at(left + (k as i32 - 1) * (w + gap)) })).collect()
     }
 
     /// Drawers take fingers and the pointer on display `output`: nothing modal up, no overview.
@@ -242,7 +245,7 @@ impl Subline {
         shown.into_iter().find_map(|i| {
             let slot = &self.drawers.slots[i];
             let (rect, body) = self.drawer_drawn_in_space(i, now)?;
-            let reaches = |w: &Window, kinds| self.space.element_location(w).is_some_and(|at| w.surface_under(pos - (at - w.geometry().loc).to_f64(), kinds).is_some());
+            let reaches = |w: &Window, kinds| self.surface_origin(w).is_some_and(|origin| w.surface_under(pos - origin.to_f64(), kinds).is_some());
             if slot.window.as_ref().is_some_and(|w| reaches(w, WindowSurfaceType::POPUP)) || self.drawer_dialogs(i).iter().any(|d| reaches(d, WindowSurfaceType::ALL)) {
                 return Some((i, Part::Body));
             }
@@ -297,7 +300,7 @@ impl Subline {
         }
         let window = self.drawers.slots[i].window.as_ref()?;
         let under = |w: &Window, kinds| {
-            let origin = (self.space.element_location(w)? - w.geometry().loc).to_f64();
+            let origin = self.surface_origin(w)?.to_f64();
             w.surface_under(pos - origin, kinds).map(|(s, p)| (s, p.to_f64() + origin))
         };
         self.drawer_dialogs(i)
@@ -692,8 +695,6 @@ impl Subline {
                 self.drawer_configure(i);
             }
             let Some((_, body)) = self.drawer_drawn_in_space(i, now) else { continue };
-            // As a tile's, the place in the space is its content's corner: what hit-tests it and
-            // what draws it both take the surface to begin `geometry().loc` before that.
             self.space.map_element(window.clone(), body.loc, false);
             self.space.raise_element(&window, false);
             placed.push(window);

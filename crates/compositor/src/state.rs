@@ -452,6 +452,14 @@ impl Subline {
         Some(Rectangle::new((0, y - line / 2).into(), (1, line).into()))
     }
 
+    /// Where `window`'s surface begins in the space. A window's place in the space is its
+    /// content's corner (its geometry's), whatever it is: a tile, a dialog, a drawer's, a picture
+    /// in picture; the surface begins before that by any shadow the app draws around it. What
+    /// draws a window and what hit-tests it both start here.
+    pub fn surface_origin(&self, window: &Window) -> Option<Point<i32, Logical>> {
+        Some(self.space.element_location(window)? - window.geometry().loc)
+    }
+
     pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<Window> {
         self.space
             .elements()
@@ -497,7 +505,7 @@ impl Subline {
     }
 
     fn window_surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let origin = |w: &Window| self.space.element_location(w).map(|l| l - w.geometry().loc);
+        let origin = |w: &Window| self.surface_origin(w);
         // Popups may lie outside their window's tile.
         let popup = self.space.elements().rev().filter(|w| !self.pip.has(w) && !self.drawer_owns(w)).find_map(|w| {
             let o = origin(w)?;
@@ -984,7 +992,7 @@ impl Subline {
                 let size = dialog.geometry().size;
                 let x = area.x + ((area.w - size.w) / 2).max(0);
                 let y = area.y + ((bottom - area.y - size.h) / 2).max(0);
-                Some((dialog.clone(), view.loc + Point::from((x, y + slide)) - dialog.geometry().loc))
+                Some((dialog.clone(), view.loc + Point::from((x, y + slide))))
             })
             .collect()
     }

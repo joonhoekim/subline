@@ -410,7 +410,7 @@ impl Subline {
             .filter_map(|e| Some((e.window.clone(), self.pip_drawn_in_space(e, now).map(|r| r.loc.to_i32_round()).or_else(|| Some(self.space.output_geometry(&e.output)?.loc))?)))
             .collect();
         for (window, at) in placed {
-            self.space.map_element(window.clone(), at - window.geometry().loc, false);
+            self.space.map_element(window.clone(), at, false);
             self.space.raise_element(&window, false);
         }
     }

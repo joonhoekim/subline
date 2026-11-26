@@ -73,7 +73,7 @@ fn a_tile_goes_into_a_drawer_comes_out_over_the_windows_and_back_to_a_tile() {
     let inside = ((d.rect[0] + d.rect[2] / 2) as usize, (d.rect[1] + bar(&d) + 100) as usize);
     assert!(near(shot.pixel(inside), BLUE.1, 4), "the drawer's window over the tile: {:?}", shot.pixel(inside));
     assert!(near(shot.pixel((200, 500)), RED.1, 4), "the tile beside it");
-    assert!(!near(shot.pixel(((d.rect[0] + 40) as usize, (d.rect[1] + bar(&d) / 2) as usize)), RED.1, 40), "its bar is drawn over the tile");
+    assert!(!near(shot.pixel(((d.rect[0] + 200) as usize, (d.rect[1] + bar(&d) / 2) as usize)), RED.1, 40), "its bar is drawn over the tile");
 
     assert_eq!(c.send(Request::DrawerButton { drawer: 1, button: "hide".into() }), subline_ipc::Response::Handled);
     let d = settled(&c, 1);
@@ -101,11 +101,15 @@ fn the_bars_buttons_take_a_finger() {
     c.send(Request::Drawer(3));
     let d = settled(&c, 3);
     let names: Vec<&str> = d.buttons.iter().map(|b| b.name.as_str()).collect();
-    assert_eq!(names, ["take-out", "maximize", "hide", "close"], "left to right");
+    assert_eq!(names, ["close", "take-out", "maximize", "hide"], "left to right");
     for pair in d.buttons.windows(2) {
         let gap = pair[1].rect[0] - (pair[0].rect[0] + pair[0].rect[2]);
         assert!(gap >= 12 && pair[0].rect[2] >= 64, "buttons a finger wide with room between: {pair:?}");
     }
+    let [close, take_out, hide] = ["close", "take-out", "hide"].map(|name| button(&d, name));
+    assert_eq!(close[0], d.rect[0], "closing the app is at the bar's start");
+    assert!(take_out[0] - (close[0] + close[2]) > 200, "apart from the buttons that handle the drawer: {close:?} {take_out:?}");
+    assert_eq!(hide[0] + hide[2], d.rect[0] + d.rect[2], "hiding, done most, is in the corner");
     let area = c.state().work_area;
 
     c.tap_rect(button(&d, "maximize"));
@@ -158,7 +162,7 @@ fn a_press_outside_leaves_the_drawer_out_and_the_window_under_it_is_used() {
     assert!(settled(&c, 1).keys, "a press on it gives it the keys");
     assert_eq!(a.touch.downs.load(Ordering::Relaxed), 1, "not the tile under it");
 
-    c.tap(c.at_px(((d.rect[0] + 60) as f64, (d.rect[1] + bar(&d) / 2) as f64)));
+    c.tap(c.at_px(((d.rect[0] + 200) as f64, (d.rect[1] + bar(&d) / 2) as f64)));
     c.wait_still();
     assert_eq!((b.touch.downs.load(Ordering::Relaxed), a.touch.downs.load(Ordering::Relaxed)), (1, 1), "the bar is the shell's");
 
@@ -305,7 +309,7 @@ fn a_mouse_presses_the_drawers_window_and_its_bars_buttons() {
     assert!(settled(&c, 1).keys, "a click gives it the keys");
     assert_eq!(a.pointer.buttons.load(Ordering::Relaxed), 0, "not the tile under it");
 
-    c.pointer_to(c.at_px(((d.rect[0] + 60) as f64, (d.rect[1] + bar(&d) / 2) as f64)));
+    c.pointer_to(c.at_px(((d.rect[0] + 200) as f64, (d.rect[1] + bar(&d) / 2) as f64)));
     c.click();
     c.wait_still();
     assert_eq!((a.pointer.buttons.load(Ordering::Relaxed), b.pointer.buttons.load(Ordering::Relaxed)), (0, 1), "the bar is the shell's: no window hears the click");

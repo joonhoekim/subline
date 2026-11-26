@@ -58,7 +58,11 @@ impl Subline {
             let buttons = self.drawer_buttons(&here.output, rect);
             for (button, at) in &buttons {
                 let (button, at) = (*button, *at);
-                let color = if button == Button::TakeOut && window.is_none() { p.faint } else { p.white };
+                let color = match button {
+                    Button::TakeOut if window.is_none() => p.faint,
+                    Button::Close => p.muted,
+                    _ => p.white,
+                };
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 ("drawer-button", button.name(), maximized, color, side, crate::look::generation()).hash(&mut h);
                 let size: Size<i32, Logical> = (side, side).into();
@@ -71,7 +75,9 @@ impl Subline {
                 }
             }
             let pad = here.mm(2.5).round() as i32;
-            let room = buttons.first().map_or(bar.size.w, |(_, r)| r.loc.x - bar.loc.x) - 2 * pad;
+            let rect_of = |b: Button| buttons.iter().find(|(k, _)| *k == b).map(|(_, r)| *r);
+            let start = rect_of(Button::Close).map_or(bar.loc.x + pad, |r| r.loc.x + r.size.w);
+            let room = rect_of(Button::TakeOut).map_or(bar.loc.x + bar.size.w, |r| r.loc.x) - start - pad;
             let title = match &window {
                 Some(window) => crate::ipc::ipc_window(window).title.filter(|t| !t.is_empty()).or(crate::ipc::ipc_window(window).app_id).unwrap_or_default(),
                 None => tr!("drawer-empty-title", n = i + 1),
@@ -79,19 +85,21 @@ impl Subline {
             if room > 0 && !title.is_empty() {
                 let fitted = self.paint.fit(&title, FONT_LABEL, room);
                 let label = self.paint.label(&fitted, FONT_LABEL, if keys || window.is_none() { p.white } else { p.muted }, scale);
-                let loc = Point::from((bar.loc.x + pad, bar.loc.y + (bar.size.h - label.size.h) / 2));
+                let loc = Point::from((start, bar.loc.y + (bar.size.h - label.size.h) / 2));
                 elements.extend(label.shell(renderer, loc, scale, 1.0));
             }
             let s = Scale::from(scale);
             match &window {
                 Some(window) => {
                     for dialog in self.drawer_dialogs(i) {
-                        let Some(at) = self.space.element_location(&dialog) else { continue };
-                        let origin = (at - dialog.geometry().loc).to_physical_precise_round(s);
+                        let Some(origin) = self.surface_origin(&dialog) else { continue };
+                        let origin = origin.to_physical_precise_round(s);
                         elements.extend(crate::render::window_elements(renderer, &dialog, origin, s, 1.0, 1.0, false, None));
                     }
-                    if !window.geometry().is_empty() {
-                        let origin = (body.loc - window.geometry().loc).to_physical_precise_round(s);
+                    if !window.geometry().is_empty()
+                        && let Some(origin) = self.surface_origin(window)
+                    {
+                        let origin = origin.to_physical_precise_round(s);
                         if self.input_popup_window().as_ref() == Some(window) {
                             elements.extend(self.input_method.popup_elements(renderer, origin, s, 1.0, 1.0));
                         }

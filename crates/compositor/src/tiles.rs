@@ -230,7 +230,7 @@ impl Subline {
         let over_dialog = self.dialogs.iter().any(|d| self.space.element_geometry(d).is_some_and(|g| g.to_f64().contains(pos)));
         over_dialog
             || self.space.elements().any(|w| {
-                let Some(origin) = self.space.element_location(w).map(|l| l - w.geometry().loc) else { return false };
+                let Some(origin) = self.surface_origin(w) else { return false };
                 w.surface_under(pos - origin.to_f64(), WindowSurfaceType::POPUP).is_some()
             })
     }
