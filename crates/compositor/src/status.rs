@@ -14,6 +14,8 @@ use crate::{
 pub const LOW: u8 = 15;
 /// The share of the wedge left dim under the bars.
 const DIM: f64 = 0.3;
+/// How big the marks that are the shell's own icons are drawn.
+const OWN: i32 = 15;
 const GLYPH_GAP: i32 = 7;
 const PERCENT_GAP: i32 = 3;
 const CLOCK_GAP: i32 = 14;
@@ -150,6 +152,16 @@ pub enum Glyph {
     LockHeld,
     /// Kept awake: the screen does not go off by itself.
     Awake,
+    /// The microphone is muted.
+    MicMuted,
+    /// The power saver is on.
+    Saver,
+    /// This machine is up as a Wi-Fi access point.
+    Hotspot,
+    /// A VPN is up.
+    Vpn,
+    /// The sound: off, or how loud in 0..=3 waves.
+    Volume { level: u8, muted: bool },
     /// The screen being recorded.
     Recording,
     /// A remote desktop server drives the session (a virtual pointer is there).
@@ -202,6 +214,26 @@ pub fn bluetooth(bluetooth: &Bluetooth) -> Option<Glyph> {
     (bluetooth.on == Some(true)).then_some(Glyph::Bluetooth { connected: bluetooth.connected })
 }
 
+/// Hidden where the volume cannot be read.
+pub fn volume(audio: &crate::providers::Audio) -> Option<Glyph> {
+    let v = audio.volume?;
+    let level = if v <= 0.0 { 0 } else if v <= 1.0 / 3.0 { 1 } else if v <= 2.0 / 3.0 { 2 } else { 3 };
+    Some(Glyph::Volume { level, muted: audio.muted })
+}
+
+/// What a mouse's click on one of the right side's pieces opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spot {
+    Sound,
+    Wifi,
+    Bluetooth,
+    Vpn,
+    Power,
+    /// A mark with no detail of its own: control center, where its tile is.
+    Mark,
+    Clock,
+}
+
 pub fn battery(battery: &subline_sysinfo::Battery) -> Glyph {
     let power = match battery.charge {
         Charge::Charging => Power::Charging,
@@ -218,10 +250,8 @@ impl Glyph {
             Glyph::Battery { .. } => (26, 14),
             Glyph::Wifi(_) => (18, 14),
             Glyph::Bluetooth { .. } => (14, 16),
-            Glyph::Airplane => (16, 16),
-            Glyph::Quiet => (14, 14),
-            Glyph::LockHeld => (11, 14),
-            Glyph::Awake => (14, 14),
+            Glyph::Airplane | Glyph::Quiet | Glyph::LockHeld | Glyph::Awake | Glyph::MicMuted | Glyph::Saver | Glyph::Hotspot | Glyph::Vpn => (OWN, OWN),
+            Glyph::Volume { .. } => (17, 14),
             Glyph::Recording => (12, 12),
             Glyph::Remote => (16, 14),
             Glyph::Lock => (9, 11),
@@ -230,6 +260,34 @@ impl Glyph {
             Glyph::Globe { size, .. } => (size as i32, size as i32),
         }
         .into()
+    }
+
+    /// What a click on it opens; none for what has a click of its own (the clipboard) or none.
+    fn spot(self) -> Option<Spot> {
+        Some(match self {
+            Glyph::Volume { .. } | Glyph::MicMuted => Spot::Sound,
+            Glyph::Wifi(_) | Glyph::Hotspot => Spot::Wifi,
+            Glyph::Bluetooth { .. } => Spot::Bluetooth,
+            Glyph::Vpn => Spot::Vpn,
+            Glyph::Battery { .. } | Glyph::Saver => Spot::Power,
+            Glyph::Airplane | Glyph::Quiet | Glyph::LockHeld | Glyph::Awake | Glyph::Recording | Glyph::Remote => Spot::Mark,
+            _ => return None,
+        })
+    }
+
+    /// The shell's own icon it is, where control center's tile is the same drawing.
+    fn own(self) -> Option<&'static str> {
+        Some(match self {
+            Glyph::Airplane => "subline-airplane-symbolic",
+            Glyph::Quiet => "subline-quiet-symbolic",
+            Glyph::LockHeld => "subline-lock-hold-symbolic",
+            Glyph::Awake => "subline-keep-awake-symbolic",
+            Glyph::MicMuted => "subline-mic-muted-symbolic",
+            Glyph::Saver => "subline-saver-symbolic",
+            Glyph::Hotspot => "subline-hotspot-symbolic",
+            Glyph::Vpn => "subline-vpn-symbolic",
+            _ => return None,
+        })
     }
 
     pub fn low(self) -> bool {
@@ -257,6 +315,12 @@ impl Glyph {
             Glyph::Quiet => "quiet".into(),
             Glyph::LockHeld => "lock-held".into(),
             Glyph::Awake => "awake".into(),
+            Glyph::MicMuted => "mic-muted".into(),
+            Glyph::Saver => "saver".into(),
+            Glyph::Hotspot => "hotspot".into(),
+            Glyph::Vpn => "vpn".into(),
+            Glyph::Volume { muted: true, .. } => "volume-muted".into(),
+            Glyph::Volume { level, .. } => format!("volume-{level}"),
             Glyph::Recording => "recording".into(),
             Glyph::Remote => "remote".into(),
             Glyph::Lock => "lock".into(),
@@ -273,6 +337,9 @@ impl Glyph {
     pub fn svg(self) -> String {
         let white = rgb([pal().white[0], pal().white[1], pal().white[2]]);
         let dim = rgb3(pal().dim_cool);
+        if let Some(own) = self.own() {
+            return crate::icons::own_svg(own, OWN, &white).unwrap_or_default();
+        }
         let body = match self {
             Glyph::Battery { level, power } => {
                 let fill = match power {
@@ -316,12 +383,16 @@ impl Glyph {
                 let dots = if connected { format!(r#"<circle cx="1.3" cy="8" r="1.2" fill="{white}"/><circle cx="12.7" cy="8" r="1.2" fill="{white}"/>"#) } else { String::new() };
                 format!(r#"<path d="M3.5 4.75 10.5 11.25 7 14.5V1.5l3.5 3.25-7 6.5" fill="none" stroke="{white}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>{dots}"#)
             }
-            Glyph::Airplane => format!(r#"<path d="M8 1c.8 0 1.2.9 1.2 1.8V6l5.8 3.4v1.6L9.2 9.2v3.2l1.8 1.4V15L8 14.1 5 15v-1.2l1.8-1.4V9.2L1 11V9.4L6.8 6V2.8C6.8 1.9 7.2 1 8 1z" fill="{white}"/>"#),
-            Glyph::Quiet => format!(r#"<path d="M9.2 1.2A6 6 0 1 0 12.8 10 5 5 0 0 1 9.2 1.2z" fill="{white}"/>"#),
-            Glyph::LockHeld => format!(r#"<path d="M7 6.5V3.8a2.3 2.3 0 0 1 4.3-1.1" fill="none" stroke="{white}" stroke-width="1.5" stroke-linecap="round"/><rect x="0.5" y="6.5" width="9" height="7" rx="1.4" fill="{white}"/>"#),
-            Glyph::Awake => format!(
-                r#"<path d="M1.5 6h9v3.5a3.5 3.5 0 0 1-3.5 3.5h-2A3.5 3.5 0 0 1 1.5 9.5z" fill="{white}"/><path d="M10.5 7.2h.8a1.7 1.7 0 0 1 0 3.4h-1" fill="none" stroke="{white}" stroke-width="1.4"/><path d="M4.5 1.5c-.8 1 .8 1.6 0 3M7.5 1.5c-.8 1 .8 1.6 0 3" fill="none" stroke="{white}" stroke-width="1.1" stroke-linecap="round"/>"#
-            ),
+            Glyph::Airplane | Glyph::Quiet | Glyph::LockHeld | Glyph::Awake | Glyph::MicMuted | Glyph::Saver | Glyph::Hotspot | Glyph::Vpn => String::new(),
+            Glyph::Volume { level, muted } => {
+                let speaker = format!(r#"<path d="M1 4.800h2.600L7.500 1.500v11L3.600 9.200H1z" fill="{white}" stroke="{white}" stroke-width="1" stroke-linejoin="round"/>"#);
+                let wave = |i: u8, d: &str| format!(r#"<path d="{d}" fill="none" stroke="{white}" stroke-width="1.400" stroke-linecap="round" stroke-opacity="{}"/>"#, if i <= level { 1.0 } else { DIM });
+                if muted {
+                    format!(r#"{speaker}<path d="M10.500 4.500l5 5M15.500 4.500l-5 5" stroke="{white}" stroke-width="1.500" stroke-linecap="round"/>"#)
+                } else {
+                    format!("{speaker}{}{}{}", wave(1, "M9.800 5.200a2.600 2.600 0 0 1 0 3.600"), wave(2, "M11.800 3.400a5.200 5.200 0 0 1 0 7.200"), wave(3, "M13.800 1.600a7.800 7.800 0 0 1 0 10.800"))
+                }
+            }
             Glyph::Recording => format!(r#"<circle cx="6" cy="6" r="5" fill="{}"/>"#, rgb3(pal().red)),
             Glyph::Remote => {
                 let amber = rgb3(pal().amber);
@@ -381,6 +452,7 @@ pub struct Status {
     pub clipboard: bool,
     /// Before the rest: recording, a remote, airplane mode, do not disturb.
     pub marks: Vec<Glyph>,
+    pub volume: Option<Glyph>,
     pub bluetooth: Option<Glyph>,
     pub wifi: Option<Glyph>,
     pub battery: Option<(Glyph, String)>,
@@ -406,7 +478,14 @@ pub struct Marks {
     pub quiet: bool,
     pub lock_held: bool,
     pub awake: bool,
+    pub mic_muted: bool,
+    pub saver: bool,
+    pub hotspot: bool,
+    pub vpn: bool,
+    /// The sound's glyph is wanted.
+    pub volume: bool,
 }
+
 
 /// The top bar's numbers in dots: the clock, and the battery's percent.
 const CLOCK_PITCH: f64 = 2.2;
@@ -415,7 +494,7 @@ const PERCENT_PITCH: f64 = 1.8;
 impl Status {
     pub fn new(providers: &Providers, clock: String, shown: Marks, monitor: (Vec<Reading>, Frame), clipboard: bool) -> Self {
         let (monitor, frame) = monitor;
-        let Marks { recording, remote, quiet, lock_held, awake } = shown;
+        let Marks { recording, remote, quiet, lock_held, awake, mic_muted, saver, hotspot, vpn, volume: sound } = shown;
         let marks = recording
             .then_some(Glyph::Recording)
             .into_iter()
@@ -424,12 +503,17 @@ impl Status {
             .chain(quiet.then_some(Glyph::Quiet))
             .chain(lock_held.then_some(Glyph::LockHeld))
             .chain(awake.then_some(Glyph::Awake))
+            .chain(mic_muted.then_some(Glyph::MicMuted))
+            .chain(saver.then_some(Glyph::Saver))
+            .chain(hotspot.then_some(Glyph::Hotspot))
+            .chain(vpn.then_some(Glyph::Vpn))
             .collect();
         Self {
             monitor,
             frame,
             clipboard,
             marks,
+            volume: sound.then(|| volume(&providers.audio)).flatten(),
             bluetooth: bluetooth(&providers.bluetooth),
             wifi: wifi(&providers.network),
             battery: providers.battery.map(|b| (battery(&b), format!("{:.0}%", b.percent))),
@@ -439,7 +523,7 @@ impl Status {
 
     /// What each glyph shows, for IPC.
     pub fn names(&self) -> Vec<String> {
-        self.marks.iter().chain(&self.clipboard.then_some(Glyph::Clipboard)).chain(&self.bluetooth).chain(&self.wifi).chain(self.battery.as_ref().map(|(g, _)| g)).map(|g| g.name()).collect()
+        self.marks.iter().chain(&self.clipboard.then_some(Glyph::Clipboard)).chain(&self.volume).chain(&self.bluetooth).chain(&self.wifi).chain(self.battery.as_ref().map(|(g, _)| g)).map(|g| g.name()).collect()
     }
 
     /// Each piece and its box, left to right from 0, centered in a row `h` high from `y`, how wide
@@ -447,7 +531,7 @@ impl Status {
     /// them wider than `room` are left out, the last first.
     pub fn place(&self, paint: &mut Paint, y: i32, h: i32, room: i32) -> (Vec<(Piece<'_>, Rectangle<i32, Logical>)>, i32, i32) {
         let mut pieces: Vec<(Piece, i32)> = Vec::new();
-        for glyph in self.marks.iter().copied().chain(self.clipboard.then_some(Glyph::Clipboard)).chain([self.bluetooth, self.wifi].into_iter().flatten()) {
+        for glyph in self.marks.iter().copied().chain(self.clipboard.then_some(Glyph::Clipboard)).chain([self.volume, self.bluetooth, self.wifi].into_iter().flatten()) {
             pieces.push((Piece::Glyph(glyph), GLYPH_GAP));
         }
         if let Some((glyph, percent)) = &self.battery {
@@ -514,6 +598,25 @@ impl Status {
         let (pieces, width, monitor) = self.place(paint, 0, 0, room);
         (width, monitor, clipboard_at(&pieces))
     }
+}
+
+/// What a click opens among placed pieces, each from its left end to the next piece's: the
+/// battery's percent with its glyph, the clock last.
+pub fn spots(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Vec<(Spot, i32, i32)> {
+    let mut spots: Vec<(Spot, i32, i32)> = Vec::new();
+    let last = pieces.len().saturating_sub(1);
+    for (i, (piece, rect)) in pieces.iter().enumerate() {
+        let spot = match piece {
+            Piece::Glyph(glyph) => glyph.spot(),
+            Piece::Text(..) | Piece::Numeral(..) if i == last => Some(Spot::Clock),
+            Piece::Text(..) | Piece::Numeral(..) => spots.last().filter(|(s, _, end)| *s == Spot::Power && *end <= rect.loc.x && matches!(pieces[i - 1].0, Piece::Glyph(Glyph::Battery { .. }))).map(|_| Spot::Power),
+            _ => None,
+        };
+        if let Some(spot) = spot {
+            spots.push((spot, rect.loc.x, rect.loc.x + rect.size.w));
+        }
+    }
+    spots
 }
 
 /// The clipboard's button among placed pieces: x and width.

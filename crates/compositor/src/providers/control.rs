@@ -399,16 +399,24 @@ impl Services {
         let ap = conn.and_then(nm::ap_device);
         let hotspot = conn.filter(|_| ap.is_some()).and_then(nm::hotspot);
         let hotspot_path = hotspot.as_ref().map(|(path, _)| path);
-        let wifi_up = nm.as_ref().and_then(|p| p.get_property::<Vec<OwnedObjectPath>>("ActiveConnections").ok()).unwrap_or_default().iter().filter(|path| Some(*path) != hotspot_path).any(|path| {
-            active(path).is_some_and(|a| {
-                a.get_property::<String>("Type").is_ok_and(|t| t == "802-11-wireless") && a.get_property::<u32>("State").is_ok_and(|s| s == ACTIVE_ACTIVATED)
+        let up: Vec<String> = nm
+            .as_ref()
+            .and_then(|p| p.get_property::<Vec<OwnedObjectPath>>("ActiveConnections").ok())
+            .unwrap_or_default()
+            .iter()
+            .filter(|path| Some(*path) != hotspot_path)
+            .filter_map(|path| {
+                let a = active(path)?;
+                a.get_property::<u32>("State").is_ok_and(|s| s == ACTIVE_ACTIVATED).then(|| a.get_property::<String>("Type").ok())?
             })
-        });
+            .collect();
+        let wifi_up = up.iter().any(|kind| kind == "802-11-wireless");
+        let vpn = up.iter().any(|kind| kind == "vpn" || kind == "wireguard");
         let (wireless, signal, connecting) = self.wifi_device();
         let airplane = subline_sysinfo::rfkill::airplane(&super::root());
         let hotspot_on = ap.map(|_| hotspot.is_some());
         let hotspot_ssid = hotspot.map(|(_, ssid)| ssid);
-        Network { wifi: Some(wifi), connection, wifi_up, wireless, signal: signal.filter(|_| wifi_up), connecting: connecting && !wifi_up, airplane, hotspot: hotspot_on, hotspot_ssid }
+        Network { wifi: Some(wifi), connection, wifi_up, wireless, signal: signal.filter(|_| wifi_up), connecting: connecting && !wifi_up, airplane, hotspot: hotspot_on, hotspot_ssid, vpn }
     }
 
     /// Whether there is a Wi-Fi device, the signal of its access point, and whether it is on its

@@ -33,6 +33,9 @@ const HOME_D: i32 = 16;
 const HOME_RING: i32 = 2;
 /// Past the last of the left's targets, what still counts as a click on it.
 const CLICK_PAD: f64 = 5.0;
+/// The wheel over the sound's glyph steps the volume no more often than this: a touchpad sends
+/// many small scrolls.
+const WHEEL_STEP: std::time::Duration = std::time::Duration::from_millis(60);
 /// A grid's number's box in the top bar.
 const BOX: i32 = 20;
 /// A grid cell's square in the top bar at most, and between squares.
@@ -162,6 +165,8 @@ pub struct TopBar {
     pub monitor: Option<(i32, i32)>,
     /// Where the clipboard's button was last drawn, the same way.
     pub clipboard: Option<(i32, i32)>,
+    /// What a click opens among the status glyphs as last drawn, the same way.
+    pub spots: Vec<(crate::status::Spot, i32, i32)>,
 }
 
 /// The top bar's left: home's circle, then the display's grids.
@@ -415,6 +420,13 @@ impl TopBar {
         if zone == TopZone::Right && layout.clipboard.is_some_and(|r| (r.loc.x as f64 - CLICK_PAD..=(r.loc.x + r.size.w) as f64 + CLICK_PAD).contains(&pos.x)) {
             return Some(TopBarClick::Clipboard);
         }
+        if zone == TopZone::Right {
+            let (pieces, ..) = facts.status.place(paint, 0, 0, crate::status::room(cx.viewport.size.w));
+            let x = pos.x - layout.status.loc.x as f64;
+            if let Some((spot, ..)) = crate::status::spots(&pieces).into_iter().find(|(_, from, to)| (*from as f64 - CLICK_PAD..=*to as f64 + CLICK_PAD).contains(&x)) {
+                return Some(TopBarClick::Spot(spot));
+            }
+        }
         if let TopZone::Center { x } = zone
             && Self::tray_at(&layout, x)
         {
@@ -440,6 +452,7 @@ impl TopBar {
         let layout = Self::layout(cx, facts, (status_w, monitor_w, crate::status::clipboard_at(&status)));
         self.monitor = layout.monitor.map(|r| (r.loc.x - view.loc.x, r.size.w));
         self.clipboard = layout.clipboard.map(|r| (r.loc.x - view.loc.x, r.size.w));
+        self.spots = crate::status::spots(&status).into_iter().map(|(spot, from, to)| (spot, layout.status.loc.x - view.loc.x + from, to - from)).collect();
 
         let mut elements = Vec::new();
         let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
@@ -549,17 +562,26 @@ pub enum TopBarClick {
     Monitor,
     /// The clipboard's button, for a mouse; a finger there opens the control center.
     Clipboard,
+    /// A status glyph, for a mouse: where what it shows is changed.
+    Spot(crate::status::Spot),
     Edge(TopZone),
 }
 
 impl Subline {
     pub fn status_marks(&self) -> crate::status::Marks {
+        let wanted = self.settings.text("top_bar.marks");
+        let wanted = |mark: &str| wanted.split([',', ' ']).any(|w| w == mark);
         crate::status::Marks {
             recording: self.screencast.since().is_some(),
             remote: !self.remote_pointers.is_empty(),
-            quiet: self.notes.quiet,
-            lock_held: self.power.lock_hold,
-            awake: self.power.keep_awake,
+            quiet: self.notes.quiet && wanted("quiet"),
+            lock_held: self.power.lock_hold && wanted("lock_held"),
+            awake: self.power.keep_awake && wanted("awake"),
+            mic_muted: self.providers.audio.mic_muted == Some(true) && wanted("mic"),
+            saver: self.saving() && wanted("saver"),
+            hotspot: self.providers.network.hotspot == Some(true) && wanted("hotspot"),
+            vpn: self.providers.network.vpn && wanted("vpn"),
+            volume: wanted("volume"),
         }
     }
 
@@ -657,10 +679,46 @@ impl Subline {
                 self.clipboard_toggle();
                 self.request_redraw();
             }
+            TopBarClick::Spot(crate::status::Spot::Clock) if self.panel_tabs(PanelKind::Notifications).contains(&crate::panel::PageId::Calendar) => {
+                self.panel_open_tab(crate::panel::PageId::Calendar);
+                self.request_redraw();
+            }
+            TopBarClick::Spot(spot) => {
+                use crate::{control_center::Detail, status::Spot};
+                let detail = match spot {
+                    Spot::Sound => Some(Detail::Sound),
+                    Spot::Wifi => Some(Detail::Wifi),
+                    Spot::Bluetooth => Some(Detail::Bluetooth),
+                    Spot::Vpn => Some(Detail::Vpn),
+                    Spot::Power if self.providers.power.profile.is_some() => Some(Detail::PowerMode),
+                    Spot::Power | Spot::Mark | Spot::Clock => None,
+                };
+                self.cc_open_at(detail);
+                self.request_redraw();
+            }
             TopBarClick::Edge(zone) => {
                 self.top_zone = Some(zone);
                 self.edge_outcome(None, subline_ipc::EdgeOutcome::Tap, 0.0, 0.0);
             }
+        }
+        true
+    }
+
+    /// The wheel over the sound's glyph turns the volume, a step for a notch: true if it was
+    /// over it. The top bar is no surface a finger goes to, so the wheel asks here first.
+    pub fn top_bar_wheel(&mut self, pos: Point<f64, Logical>, delta: Point<f64, Logical>) -> bool {
+        let Some(here) = self.here_at_hand() else { return false };
+        if self.top_bar_covered(here.display) {
+            return false;
+        }
+        let (facts, reserve) = (self.top_bar_facts(), self.top_bar_reserve());
+        if self.parts(&here, |p| TopBar::click(&p.cx, &facts, p.paint, reserve, pos)) != Some(TopBarClick::Spot(crate::status::Spot::Sound)) {
+            return false;
+        }
+        let now = Instant::now();
+        if delta.y != 0.0 && !self.top_bar_wheeled.is_some_and(|at| now.duration_since(at) < WHEEL_STEP) {
+            self.top_bar_wheeled = Some(now);
+            self.volume_key(if delta.y < 0.0 { crate::input::DeviceKey::VolumeUp } else { crate::input::DeviceKey::VolumeDown });
         }
         true
     }

@@ -42,6 +42,8 @@ pub enum Consumer {
     TopBar,
     /// The top bar's readings.
     TopBarMonitor,
+    /// The top bar's sound glyph and its mark of a muted microphone.
+    TopBarAudio,
     ControlCenter,
     /// The panel's system monitor tab.
     Monitor,
@@ -63,9 +65,10 @@ pub enum Consumer {
 }
 
 impl Consumer {
-    const ALL: [Consumer; 12] = [
+    const ALL: [Consumer; 13] = [
         Consumer::TopBar,
         Consumer::TopBarMonitor,
+        Consumer::TopBarAudio,
         Consumer::ControlCenter,
         Consumer::Monitor,
         Consumer::Media,
@@ -84,6 +87,7 @@ impl Consumer {
         match self {
             Consumer::TopBar => (&[Battery, Backlight, Network, Bluetooth, Tray], Duration::from_secs(5)),
             Consumer::TopBarMonitor => (&[Monitor], Duration::from_secs(2)),
+            Consumer::TopBarAudio => (&[Audio], Duration::from_secs(5)),
             Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media, Vpn], Duration::from_secs(2)),
             Consumer::Monitor => (&[Monitor, Sensors, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),
@@ -258,6 +262,8 @@ pub struct Network {
     pub hotspot: Option<bool>,
     /// The name it is up as.
     pub hotspot_ssid: Option<String>,
+    /// A VPN or WireGuard connection is up.
+    pub vpn: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

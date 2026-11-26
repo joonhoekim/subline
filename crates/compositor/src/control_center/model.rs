@@ -198,6 +198,23 @@ impl Subline {
         self.providers.send(command);
     }
 
+    /// Control center opened on the display at hand, at `detail` if one is named; open already
+    /// (at that detail, or at the tiles for none), it goes in.
+    pub fn cc_open_at(&mut self, detail: Option<Detail>) {
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        let panel = &mut self.displays.desk_mut().shell.panel;
+        let open = panel.is_open(PanelKind::ControlCenter);
+        if open && panel.cc.detail_shown() == detail {
+            panel.settle(PanelKind::ControlCenter, false, now, omega);
+            return;
+        }
+        panel.settle(PanelKind::ControlCenter, true, now, omega);
+        match detail {
+            Some(detail) => panel.cc.open_detail(detail, now, omega),
+            None => panel.cc.back(None, now, omega),
+        }
+    }
+
     /// Each display's control center moves on, and what it shows is watched: the details' lists
     /// only while a detail is in sight.
     pub fn cc_tick(&mut self) {

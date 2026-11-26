@@ -631,6 +631,17 @@ fn settings_tiles_flip_what_the_file_says() {
     c.cc_tap("tile:reduce_motion");
     wait_for("written though the saver still holds it", || (!c.config_text().contains("motion = \"reduced\"")).then_some(()));
     wait_for("off, waiting for the saver", || (tile(&c, "reduce_motion")? == (Some(false), "절전".into())).then_some(()));
+    c.cc_tap("tile:power_saver");
+    wait_for("the saver off", || (tile(&c, "reduce_motion")? == (Some(false), "꺼짐".into())).then_some(()));
+
+    c.cc_hold("tile:reduce_motion");
+    wait_for("its detail", || (detail(&c)? == "motion").then_some(()));
+    c.wait_still();
+    assert_eq!(c.cc().rows.iter().map(|r| (r.name.as_str(), r.on)).collect::<Vec<_>>(), [("모두", true), ("줄임", false), ("없음", false), ("설정 앱에서 더 보기", false)]);
+    c.cc_tap("row:없음");
+    wait_for("no motion at all", || c.config_text().contains("motion = \"off\"").then_some(()));
+    wait_for("checked", || row(&c, "없음")?.on.then_some(()));
+    assert_eq!(tile(&c, "reduce_motion"), Some((Some(true), "없음".into())));
 }
 
 #[test]
@@ -650,6 +661,9 @@ fn the_power_mode_is_picked_in_its_detail() {
     c.cc_tap("row:절전");
     wait_for("the saver by its row", || system.called("ActiveProfile power-saver").then_some(()));
     wait_for("the shell saves too", || c.state().saving.then_some(()));
+    wait_for("the saver's mark on the top bar", || c.state().status.iter().any(|s| s == "saver").then_some(()));
+    c.configure("version = 1\n[top_bar]\nmarks = \"quiet vpn\"\n");
+    wait_for("left out of the marks", || (!c.state().status.iter().any(|s| s == "saver")).then_some(()));
 }
 
 #[test]
@@ -667,6 +681,7 @@ fn the_vpn_tile_brings_up_the_last_used_and_its_detail_each() {
     c.cc_tap("tile:vpn");
     wait_for("the last used", || system.called("ActivateConnection /org/freedesktop/NetworkManager/Settings/9").then_some(()));
     wait_for("up, by its name", || (tile(&c, "vpn")? == (Some(true), "Work".into())).then_some(()));
+    wait_for("its mark on the top bar", || c.state().status.iter().any(|s| s == "vpn").then_some(()));
     c.wait_still();
     c.cc_hold("tile:vpn");
     wait_for("its row at rest", || (row(&c, "Work")?.text == "연결됨").then_some(()));
@@ -714,3 +729,34 @@ fn a_vpn_that_does_not_come_up_is_told() {
     assert_eq!(told.app, "VPN", "{told:?}");
     wait_for("off again", || (tile(&c, "vpn")? == (Some(false), "꺼짐".into())).then_some(()));
 }
+
+#[test]
+fn a_click_on_a_status_glyph_opens_where_it_is_changed_and_the_wheel_turns_the_sound() {
+    let (c, system) = with_system("spots", "1280x800", &[]);
+    wait_for("the sound read for the top bar", || c.state().status.iter().any(|s| s == "volume-2").then_some(()));
+    c.wait_still();
+    let over = |name: &str| {
+        let (x, w) = wait_for(name, || c.state().displays[0].top_bar_spots.iter().find(|s| s.0 == name).map(|s| (s.1, s.2)));
+        let [px, py] = c.outputs().pointer;
+        c.pointer_by(x as f64 + w as f64 / 2.0 - px, 16.0 - py);
+    };
+    over("sound");
+    c.click();
+    wait_for("the sound's detail", || (detail(&c)? == "sound").then_some(()));
+    c.wait_still();
+    c.click();
+    wait_for("in again by the same click", || (!c.state().control_center && !c.state().animating).then_some(()));
+
+    c.send(subline_ipc::Request::PointerAxis { dx: 0.0, dy: -30.0 });
+    wait_for("a step up by the wheel", || system.wpctl_log().contains("set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+").then_some(()));
+    assert!(!c.state().control_center, "the wheel opens nothing");
+
+    over("wifi");
+    c.click();
+    wait_for("the networks", || (detail(&c)? == "wifi").then_some(()));
+    c.wait_still();
+    over("clock");
+    c.click();
+    wait_for("the calendar", || (c.state().notifications && c.state().panel_tab == "calendar").then_some(()));
+}
+

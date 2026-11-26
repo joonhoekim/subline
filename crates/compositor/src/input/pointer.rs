@@ -266,6 +266,9 @@ impl Subline {
     pub fn pointer_axis(&mut self, frame: AxisFrame, delta: Point<f64, Logical>) {
         let pointer = self.seat.get_pointer().unwrap();
         let at = pointer.current_location();
+        if self.output_at(at).and_then(|output| self.with_display(&output, |s| s.top_bar_wheel(at, delta))) == Some(true) {
+            return;
+        }
         if let Some((here, id)) = self.pointer_surface(at)
             && self.with_display(&here.output, |s| s.surface_wheel(&here, id, at, delta)) == Some(true)
         {

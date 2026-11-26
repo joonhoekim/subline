@@ -32,6 +32,7 @@ pub enum Detail {
     Brightness,
     PowerMode,
     Vpn,
+    Motion,
 }
 
 pub(super) struct DetailRow {
@@ -43,7 +44,7 @@ pub(super) struct DetailRow {
     pub rows: fn(&Providers, &Settings) -> Vec<Row>,
 }
 
-pub(super) static DETAILS: [DetailRow; 10] = [
+pub(super) static DETAILS: [DetailRow; 11] = [
     DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), rows: wifi_rows },
     DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), rows: bluetooth_rows },
     DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, rows: sound_rows },
@@ -54,6 +55,7 @@ pub(super) static DETAILS: [DetailRow; 10] = [
     DetailRow { detail: Detail::Brightness, id: "brightness", title: || tr!("control-brightness"), switch: None, rows: brightness_rows },
     DetailRow { detail: Detail::PowerMode, id: "power_mode", title: || tr!("control-power-mode"), switch: None, rows: profile_rows },
     DetailRow { detail: Detail::Vpn, id: "vpn", title: || tr!("control-vpn"), switch: Some(Tile::Vpn), rows: vpn_rows },
+    DetailRow { detail: Detail::Motion, id: "motion", title: || tr!("control-motion"), switch: None, rows: motion_rows },
 ];
 
 impl Detail {
@@ -316,6 +318,25 @@ fn vpn_rows(p: &Providers, _: &Settings) -> Vec<Row> {
             Row::item(vpn.path.clone(), vpn.name.clone(), sub, Mark::Icon("network-vpn-symbolic"), act, matches!(vpn.link, Link::Up(_)))
         })
         .collect()
+}
+
+/// `appearance.motion`'s choices, by what the file says: the power saver may hold it reduced.
+fn motion_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
+    let now = settings.value("appearance.motion");
+    let choices: [(&'static str, fn() -> String, fn() -> String); 3] = [
+        ("full", || tr!("control-motion-full"), || tr!("control-motion-full-about")),
+        ("reduced", || tr!("control-motion-reduced"), || tr!("control-motion-reduced-about")),
+        ("off", || tr!("control-motion-off"), || tr!("control-motion-off-about")),
+    ];
+    let mut rows: Vec<Row> = choices
+        .into_iter()
+        .map(|(value, name, about)| {
+            let on = now == Some(subline_config::Value::Choice(value));
+            Row::item(format!("motion:{value}"), name(), about(), if on { Mark::Check } else { Mark::None }, (!on).then_some(Act::Choice("appearance.motion", value)), on)
+        })
+        .collect();
+    rows.push(Row::more("access"));
+    rows
 }
 
 /// When the keyboard comes up by itself: `keyboard.show`'s choices.

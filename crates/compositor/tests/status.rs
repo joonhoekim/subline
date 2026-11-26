@@ -42,7 +42,8 @@ fn glyphs_follow_the_machine_and_are_drawn_once() {
     assert_eq!(c.state().glyph_bakes, bakes, "drawn once, not every frame");
 
     fs::write(c.machine("/sys/class/power_supply/BAT0/capacity"), "12\n").unwrap();
-    status(&c, &["wifi-4", "battery-12-low"]);
+    status(&c, &["saver", "wifi-4", "battery-12-low"]);
+    assert!(c.state().saving, "the low battery turned the saver on, which its mark tells");
     assert!(count(&c.screenshot(), red) > 0, "low is red");
     fs::write(c.machine("/sys/class/power_supply/BAT0/status"), "Charging\n").unwrap();
     status(&c, &["wifi-4", "battery-12-charging"]);

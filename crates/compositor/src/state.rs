@@ -101,6 +101,8 @@ pub struct Subline {
     pub shell_touch: Option<crate::overview::ShellTouch>,
     /// Where on the top bar a pull from the top began.
     pub top_zone: Option<crate::shell::TopZone>,
+    /// When the wheel last stepped the volume over the top bar.
+    pub top_bar_wheeled: Option<std::time::Instant>,
     /// The top bar was not drawn when the top edge's touch began: its tap is no one's.
     pub top_unseen: bool,
     /// What the edge zones bound to something done once do, by edge and zone.
@@ -253,6 +255,7 @@ impl Subline {
             settings_reads: 0,
             shell_touch: None,
             top_zone: None,
+            top_bar_wheeled: None,
             top_unseen: false,
             edge_bounds: Default::default(),
             shell_pointer: false,

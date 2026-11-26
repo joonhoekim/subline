@@ -1562,6 +1562,10 @@ pub struct DisplayGrid {
     /// Where its top bar last drew the clipboard's button, the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top_bar_clipboard: Option<(i32, i32)>,
+    /// What a mouse's click opens among its top bar's status glyphs ("sound", "wifi", "clock"
+    /// …): each with its x from the display's left and its width.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top_bar_spots: Vec<(String, i32, i32)>,
     /// The map of its grid shown for a moment after a move, while it shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_map: Option<MoveMap>,
