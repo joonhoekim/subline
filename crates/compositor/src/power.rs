@@ -285,13 +285,7 @@ impl Subline {
     /// What the policy hears from outside the input: inhibitors, the charger.
     fn power_sync(&mut self) {
         let now = self.power_now();
-        self.power.inhibitors.retain(|s| s.is_alive());
-        // Behind the lock no window is seen to keep the screen on, and the portal's idle
-        // inhibit, which apps take for the same video, holds as little.
-        let inhibited = (!self.power.inhibitors.is_empty()
-            || self.portal.inhibits.idle()
-            || self.power.keep_awake)
-            && !self.lock.locked;
+        let inhibited = self.power_inhibited();
         if inhibited != self.power.inhibited {
             self.power.inhibited = inhibited;
             let fx =
@@ -759,9 +753,13 @@ impl Subline {
         self.power.last_input.elapsed()
     }
 
-    /// A window or an app through the portal keeps the screen from going idle.
+    /// A window, an app through the portal or keep awake keeps the screen from going idle,
+    /// except behind the lock.
     pub fn power_inhibited(&mut self) -> bool {
         self.power.inhibitors.retain(|s| s.is_alive());
-        !self.power.inhibitors.is_empty() || self.portal.inhibits.idle()
+        // Behind the lock no window is seen to keep the screen on, and the portal's idle
+        // inhibit, which apps take for the same video, holds as little.
+        (!self.power.inhibitors.is_empty() || self.portal.inhibits.idle() || self.power.keep_awake)
+            && !self.lock.locked
     }
 }

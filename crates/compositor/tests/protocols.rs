@@ -1294,3 +1294,21 @@ impl Dispatch<WpSecurityContextV1, ()> for State {
     ) {
     }
 }
+
+#[test]
+fn kept_awake_idle_is_not_heard() {
+    let compositor = Compositor::start("1280x800");
+    compositor.action(subline_ipc::Action::KeepAwake);
+    assert!(compositor.state().power.keep_awake);
+    let mut client = Client::connect(&compositor);
+    let qh = client.queue.handle();
+    let notifier: ExtIdleNotifierV1 = client.bind(2);
+    let seat: wl_seat::WlSeat = client.bind(1);
+    let _n = notifier.get_idle_notification(100, &seat, &qh, ());
+    client.roundtrip();
+    std::thread::sleep(Duration::from_millis(500));
+    client.roundtrip();
+    assert!(client.state.idle.is_empty(), "{:?}", client.state.idle);
+    compositor.action(subline_ipc::Action::KeepAwake);
+    client.until("idled once let go", |s| s.idle == ["idled"]);
+}
