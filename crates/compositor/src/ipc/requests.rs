@@ -8,31 +8,44 @@ impl State {
         match request {
             Request::OutputAdd { size, scale } => {
                 self.request_redraw();
-                self.headless_add(size, scale).map(|()| Response::Outputs(self.outputs_state()))
+                self.headless_add(size, scale)
+                    .map(|()| Response::Outputs(self.outputs_state()))
             }
             Request::OutputAddTwin { of, mst } => {
                 self.request_redraw();
-                self.headless_add_twin(&of, mst).map(|()| Response::Outputs(self.outputs_state()))
+                self.headless_add_twin(&of, mst)
+                    .map(|()| Response::Outputs(self.outputs_state()))
             }
             Request::OutputRemove { name } => {
                 self.request_redraw();
-                self.headless_remove(&name).map(|()| Response::Outputs(self.outputs_state()))
+                self.headless_remove(&name)
+                    .map(|()| Response::Outputs(self.outputs_state()))
             }
             Request::OutputSet(changes) => {
                 self.request_redraw();
-                self.outputs_set(&changes, false).map(|()| Response::Outputs(self.outputs_state()))
+                self.outputs_set(&changes, false)
+                    .map(|()| Response::Outputs(self.outputs_state()))
             }
             // Drawn by the backend's renderer, as the screen is: windows' dmabufs show too.
-            Request::Screenshot { path, output, shown } => {
+            Request::Screenshot {
+                path,
+                output,
+                shown,
+            } => {
                 self.request_redraw();
                 let output = match output {
-                    Some(name) => self.displays.named(&name).ok_or_else(|| format!("no display {name}"))?,
+                    Some(name) => self
+                        .displays
+                        .named(&name)
+                        .ok_or_else(|| format!("no display {name}"))?,
                     None => self.main_output().ok_or("no output")?.clone(),
                 };
                 let State { backend, sub } = self;
                 match shown {
                     true => backend.shown(&output, &path),
-                    false => backend.shot(sub, &crate::screenshot::Shot::Display(output)).and_then(|(rgba, size)| crate::screenshot::save_png(&path, &rgba, size)),
+                    false => backend
+                        .shot(sub, &crate::screenshot::Shot::Display(output))
+                        .and_then(|(rgba, size)| crate::screenshot::save_png(&path, &rgba, size)),
                 }
                 .map(|()| Response::Handled)
             }
@@ -43,7 +56,10 @@ impl State {
                 let State { backend, sub } = self;
                 let (rgba, size) = backend.shot(sub, &shot)?;
                 crate::screenshot::save_png(&path, &rgba, size)?;
-                Ok(Response::Shot { path, size: [size.0, size.1] })
+                Ok(Response::Shot {
+                    path,
+                    size: [size.0, size.1],
+                })
             }
             request => self.sub.handle_request(request),
         }
@@ -64,10 +80,20 @@ pub(super) enum Kind {
 
 pub(super) fn kind(request: &Request) -> Kind {
     match request {
-        Request::Version { .. } | Request::State { .. } | Request::Bindings { .. } | Request::EventStream { .. }
-        | Request::Outputs { .. } | Request::Inputs { .. } | Request::HomeApps { .. } | Request::HomeMenu { .. } | Request::HomeButtons
-        | Request::HomeFound { .. } | Request::AppShortcuts { .. } | Request::Shaders { .. }
-        | Request::ClipboardList { .. } | Request::Mem => Kind::Question,
+        Request::Version { .. }
+        | Request::State { .. }
+        | Request::Bindings { .. }
+        | Request::EventStream { .. }
+        | Request::Outputs { .. }
+        | Request::Inputs { .. }
+        | Request::HomeApps { .. }
+        | Request::HomeMenu { .. }
+        | Request::HomeButtons
+        | Request::HomeFound { .. }
+        | Request::AppShortcuts { .. }
+        | Request::Shaders { .. }
+        | Request::ClipboardList { .. }
+        | Request::Mem => Kind::Question,
         Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. }) => Kind::Question,
         Request::Backlight(None) => Kind::Question,
         Request::Backlight(Some(_)) => Kind::Other,
@@ -77,16 +103,48 @@ pub(super) fn kind(request: &Request) -> Kind {
         Request::Preset(_) => Kind::Other,
         Request::Pen { .. } => Kind::Pen,
         Request::Action(Action::Lock | Action::Suspend) => Kind::Other,
-        Request::Action(_) | Request::Cell { .. } | Request::Grid { .. } | Request::SendToGrid { .. } | Request::Drawer(_) | Request::Perform(_) | Request::DrawerButton { .. } => Kind::Shell,
-        Request::Perf(_) | Request::Screenshot { .. } | Request::Shot { .. } | Request::Replay { .. }
-        | Request::OutputAdd { .. } | Request::OutputAddTwin { .. } | Request::OutputRemove { .. } | Request::OutputSet { .. }
-        | Request::InputPad { .. } | Request::PointerMotion { .. } | Request::PointerButton { .. }
-        | Request::PointerAxis { .. } | Request::PenTablet { .. } | Request::DeviceKey { .. } | Request::Key { .. } | Request::KeyTap { .. }
-        | Request::Sensor { .. } | Request::RotationLock { .. } | Request::Light { .. } | Request::Touchpad { .. } | Request::PadScroll { .. } | Request::PadContacts { .. } | Request::Switch { .. }
-        | Request::ScreenPower { .. } | Request::Power { .. } | Request::CloseWindow { .. }
-        | Request::FocusWindow { .. } | Request::Restart { .. } | Request::RestartInto { .. }
-        | Request::ChooseShare { .. } | Request::PickColor { .. } | Request::Tutorial { .. }
-        | Request::AppShortcutRemove { .. } | Request::ClipboardClear { .. } | Request::ClipboardPick { .. }
+        Request::Action(_)
+        | Request::Cell { .. }
+        | Request::Grid { .. }
+        | Request::SendToGrid { .. }
+        | Request::Drawer(_)
+        | Request::Perform(_)
+        | Request::DrawerButton { .. } => Kind::Shell,
+        Request::Perf(_)
+        | Request::Screenshot { .. }
+        | Request::Shot { .. }
+        | Request::Replay { .. }
+        | Request::OutputAdd { .. }
+        | Request::OutputAddTwin { .. }
+        | Request::OutputRemove { .. }
+        | Request::OutputSet { .. }
+        | Request::InputPad { .. }
+        | Request::PointerMotion { .. }
+        | Request::PointerButton { .. }
+        | Request::PointerAxis { .. }
+        | Request::PenTablet { .. }
+        | Request::DeviceKey { .. }
+        | Request::Key { .. }
+        | Request::KeyTap { .. }
+        | Request::Sensor { .. }
+        | Request::RotationLock { .. }
+        | Request::Light { .. }
+        | Request::Touchpad { .. }
+        | Request::PadScroll { .. }
+        | Request::PadContacts { .. }
+        | Request::Switch { .. }
+        | Request::ScreenPower { .. }
+        | Request::Power { .. }
+        | Request::CloseWindow { .. }
+        | Request::FocusWindow { .. }
+        | Request::Restart { .. }
+        | Request::RestartInto { .. }
+        | Request::ChooseShare { .. }
+        | Request::PickColor { .. }
+        | Request::Tutorial { .. }
+        | Request::AppShortcutRemove { .. }
+        | Request::ClipboardClear { .. }
+        | Request::ClipboardPick { .. }
         | Request::SettingsWritten => Kind::Other,
     }
 }
@@ -104,13 +162,26 @@ impl Subline {
             Request::Version => Ok(Response::Version {
                 schema: SCHEMA_VERSION,
                 compositor: env!("CARGO_PKG_VERSION").into(),
-                protocols: crate::protocols::GLOBALS.iter().copied().chain(self.caps.dmabuf.then_some("zwp_linux_dmabuf_v1")).map(str::to_owned).collect(),
+                protocols: crate::protocols::GLOBALS
+                    .iter()
+                    .copied()
+                    .chain(self.caps.dmabuf.then_some("zwp_linux_dmabuf_v1"))
+                    .map(str::to_owned)
+                    .collect(),
             }),
             Request::State => {
                 let mut state = self.shell_state();
                 // Out on the input pad, control center is told from there: the keyboard is elsewhere.
                 state.control = match self.input_pad_display() {
-                    Some(pad) if self.displays.list[pad].desk.shell.panel.is_open(crate::panel::PanelKind::ControlCenter) => self.with_display_at(pad, |s| s.cc_state()),
+                    Some(pad)
+                        if self.displays.list[pad]
+                            .desk
+                            .shell
+                            .panel
+                            .is_open(crate::panel::PanelKind::ControlCenter) =>
+                    {
+                        self.with_display_at(pad, |s| s.cc_state())
+                    }
                     _ => self.cc_state(),
                 };
                 state.tutorial = self.tour_state();
@@ -120,13 +191,23 @@ impl Subline {
                 state.clipboard = self.clipboard_state();
                 let (listed, drop) = self.dock_drawers_state();
                 for drawer in &mut state.drawers {
-                    drawer.dock = listed.iter().find(|(i, _)| i + 1 == drawer.drawer).map(|(_, r)| *r);
+                    drawer.dock = listed
+                        .iter()
+                        .find(|(i, _)| i + 1 == drawer.drawer)
+                        .map(|(_, r)| *r);
                 }
                 state.drawer_drop = drop;
                 Ok(Response::State(state))
             }
             Request::Bindings => Ok(Response::Bindings(
-                self.keys.bindings.iter().map(|b| subline_ipc::KeyBinding { combo: b.combo.clone(), action: b.action.clone() }).collect(),
+                self.keys
+                    .bindings
+                    .iter()
+                    .map(|b| subline_ipc::KeyBinding {
+                        combo: b.combo.clone(),
+                        action: b.action.clone(),
+                    })
+                    .collect(),
             )),
             Request::Action(action) => {
                 self.perform(action);
@@ -146,7 +227,9 @@ impl Subline {
                 self.perform_bound(crate::action::Bound::SendToGrid(n));
                 Ok(Response::Handled)
             }
-            Request::Drawer(n) | Request::DrawerButton { drawer: n, .. } if !self.drawers.is(n) => Err(format!("no drawer {n}")),
+            Request::Drawer(n) | Request::DrawerButton { drawer: n, .. } if !self.drawers.is(n) => {
+                Err(format!("no drawer {n}"))
+            }
             Request::Drawer(n) => {
                 self.drawer_toggle(n - 1);
                 Ok(Response::Handled)
@@ -159,26 +242,39 @@ impl Subline {
                 None => Err(format!("nothing a key is bound to: {binding}")),
             },
             Request::DrawerButton { drawer, button } => {
-                let button = crate::drawer::Button::named(&button).ok_or_else(|| format!("no drawer button {button}"))?;
-                if self.drawer_button(drawer - 1, button) { Ok(Response::Handled) } else { Err(format!("drawer {drawer} is not out")) }
+                let button = crate::drawer::Button::named(&button)
+                    .ok_or_else(|| format!("no drawer button {button}"))?;
+                if self.drawer_button(drawer - 1, button) {
+                    Ok(Response::Handled)
+                } else {
+                    Err(format!("drawer {drawer} is not out"))
+                }
             }
             Request::Outputs => Ok(Response::Outputs(self.outputs_state())),
             Request::AppShortcuts => Ok(Response::AppShortcuts(self.app_shortcuts_state())),
             Request::Shaders => Ok(Response::Shaders(self.shader_states())),
-            Request::AppShortcutRemove { app_id, id } => self.app_shortcut_remove(&app_id, &id).map(|()| Response::Handled),
+            Request::AppShortcutRemove { app_id, id } => self
+                .app_shortcut_remove(&app_id, &id)
+                .map(|()| Response::Handled),
             Request::ClipboardList => Ok(Response::Clipboard(self.clipboard_list())),
             Request::ClipboardClear => {
                 self.clipboard_clear();
                 Ok(Response::Handled)
             }
             Request::ClipboardPick(n) => self.clipboard_pick(n).map(|()| Response::Handled),
-            Request::OutputAdd { .. } | Request::OutputAddTwin { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } | Request::Shot { .. } => unreachable!("the backend's"),
+            Request::OutputAdd { .. }
+            | Request::OutputAddTwin { .. }
+            | Request::OutputRemove { .. }
+            | Request::OutputSet(_)
+            | Request::Screenshot { .. }
+            | Request::Shot { .. } => unreachable!("the backend's"),
             Request::ChooseShare { .. } | Request::PickColor => unreachable!("answered later"),
             Request::Tutorial(command) => {
                 match command {
                     subline_ipc::TutorialCommand::Start(None) => self.tour_start(),
                     subline_ipc::TutorialCommand::Start(Some(id)) => {
-                        let (chapter, step) = subline_tutorial::place(&id).ok_or_else(|| format!("no chapter or step {id}"))?;
+                        let (chapter, step) = subline_tutorial::place(&id)
+                            .ok_or_else(|| format!("no chapter or step {id}"))?;
                         self.tour_start_at(chapter, step);
                     }
                     subline_ipc::TutorialCommand::Next => self.tour_next(),
@@ -191,21 +287,32 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::PointerMotion { dx, dy } => {
-                let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+                let time = smithay::backend::input::InputTime::from_micros(
+                    self.start_time.elapsed().as_micros() as u64,
+                );
                 self.power_input();
                 self.pointer_by((dx, dy).into(), (dx, dy).into(), time);
                 Ok(Response::Handled)
             }
             Request::PointerButton { pressed, secondary } => {
-                let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
-                let state = if pressed { smithay::backend::input::ButtonState::Pressed } else { smithay::backend::input::ButtonState::Released };
+                let time = smithay::backend::input::InputTime::from_micros(
+                    self.start_time.elapsed().as_micros() as u64,
+                );
+                let state = if pressed {
+                    smithay::backend::input::ButtonState::Pressed
+                } else {
+                    smithay::backend::input::ButtonState::Released
+                };
                 self.pointer_button(if secondary { 0x111 } else { 0x110 }, state, time);
                 Ok(Response::Handled)
             }
             Request::PointerAxis { dx, dy } => {
                 use smithay::backend::input::{Axis, AxisSource};
-                let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
-                let mut frame = smithay::input::pointer::AxisFrame::new(time).source(AxisSource::Wheel);
+                let time = smithay::backend::input::InputTime::from_micros(
+                    self.start_time.elapsed().as_micros() as u64,
+                );
+                let mut frame =
+                    smithay::input::pointer::AxisFrame::new(time).source(AxisSource::Wheel);
                 let factor = crate::input::scroll_factor(&self.settings, AxisSource::Wheel);
                 let (dx, dy) = (dx * factor, dy * factor);
                 for (axis, amount) in [(Axis::Horizontal, dx), (Axis::Vertical, dy)] {
@@ -231,10 +338,14 @@ impl Subline {
                 self.device_key(code, false);
                 Ok(Response::Handled)
             }
-            Request::Key { code, pressed } if self.device_key(code, pressed) => Ok(Response::Handled),
+            Request::Key { code, pressed } if self.device_key(code, pressed) => {
+                Ok(Response::Handled)
+            }
             Request::Key { code, .. } | Request::KeyTap { code } => {
                 use smithay::backend::input::KeyState;
-                let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+                let time = smithay::backend::input::InputTime::from_micros(
+                    self.start_time.elapsed().as_micros() as u64,
+                );
                 let states: &[KeyState] = match request {
                     Request::Key { pressed: true, .. } => &[KeyState::Pressed],
                     Request::Key { .. } => &[KeyState::Released],
@@ -246,7 +357,9 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::Sensor(name) => {
-                let rotation = crate::rotation::Rotation::from_sensor(&name).ok_or_else(|| format!("{name} is no orientation: normal, left-up, bottom-up or right-up"))?;
+                let rotation = crate::rotation::Rotation::from_sensor(&name).ok_or_else(|| {
+                    format!("{name} is no orientation: normal, left-up, bottom-up or right-up")
+                })?;
                 self.sensor_rotation(rotation);
                 Ok(Response::Handled)
             }
@@ -258,28 +371,42 @@ impl Subline {
                 self.brightness_light(lux);
                 Ok(Response::Handled)
             }
-            Request::Backlight(set) => self.backlight_exact(set).ok_or_else(|| "no backlight".into()),
+            Request::Backlight(set) => self
+                .backlight_exact(set)
+                .ok_or_else(|| "no backlight".into()),
             Request::Touchpad { gesture, time_us } => {
                 let time = time_us.unwrap_or_else(|| self.start_time.elapsed().as_micros() as u64);
                 self.power_input();
-                self.pad_gesture(smithay::backend::input::InputTime::from_micros(time), gesture);
+                self.pad_gesture(
+                    smithay::backend::input::InputTime::from_micros(time),
+                    gesture,
+                );
                 Ok(Response::Handled)
             }
             Request::PadScroll { dx, dy } => {
                 use smithay::backend::input::{Axis, AxisSource};
                 let time = smithay::backend::input::InputTime::now();
-                let mut frame = smithay::input::pointer::AxisFrame::new(time).source(AxisSource::Finger);
+                let mut frame =
+                    smithay::input::pointer::AxisFrame::new(time).source(AxisSource::Finger);
                 let factor = crate::input::scroll_factor(&self.settings, AxisSource::Finger);
                 let (dx, dy) = (dx * factor, dy * factor);
                 let stopped = dx == 0.0 && dy == 0.0;
                 for (axis, amount) in [(Axis::Horizontal, dx), (Axis::Vertical, dy)] {
-                    frame = if stopped { frame.stop(axis) } else if amount != 0.0 { frame.value(axis, amount) } else { frame };
+                    frame = if stopped {
+                        frame.stop(axis)
+                    } else if amount != 0.0 {
+                        frame.value(axis, amount)
+                    } else {
+                        frame
+                    };
                 }
                 self.power_input();
                 self.finger_axis(frame, (dx, dy).into(), [stopped; 2]);
                 Ok(Response::Handled)
             }
-            Request::PadContacts { .. } if !self.caps.simulated => Err("touchpad contacts are headless only".into()),
+            Request::PadContacts { .. } if !self.caps.simulated => {
+                Err("touchpad contacts are headless only".into())
+            }
             Request::PadContacts { size, at } => {
                 self.edge_continue_contacts((size[0], size[1]), &at)?;
                 Ok(Response::Handled)
@@ -292,7 +419,9 @@ impl Subline {
                 self.power_event(subline_power::Event::Screen(on));
                 Ok(Response::Handled)
             }
-            Request::Power(_) if !self.caps.simulated => Err("power hooks are headless only".into()),
+            Request::Power(_) if !self.caps.simulated => {
+                Err("power hooks are headless only".into())
+            }
             Request::Power(hook) => {
                 self.power_hook(hook);
                 Ok(Response::Handled)
@@ -311,17 +440,30 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::CloseWindow(id) => {
-                let window = self.grids.windows().chain(self.pip.windows()).chain(self.drawers.windows()).find(|w| window_id(w) == id).cloned().ok_or_else(|| format!("no window {id}"))?;
+                let window = self
+                    .grids
+                    .windows()
+                    .chain(self.pip.windows())
+                    .chain(self.drawers.windows())
+                    .find(|w| window_id(w) == id)
+                    .cloned()
+                    .ok_or_else(|| format!("no window {id}"))?;
                 window.toplevel().unwrap().send_close();
                 Ok(Response::Handled)
             }
             Request::FocusWindow(id) => {
-                let window = self.grids.windows().find(|w| window_id(w) == id).cloned().ok_or_else(|| format!("no window {id}"))?;
+                let window = self
+                    .grids
+                    .windows()
+                    .find(|w| window_id(w) == id)
+                    .cloned()
+                    .ok_or_else(|| format!("no window {id}"))?;
                 self.go_to_window(&window);
                 Ok(Response::Handled)
             }
             Request::Replay { path } => {
-                let trace = subline_gesture::Trace::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                let trace = subline_gesture::Trace::read(&path)
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
                 for timed in trace.events {
                     self.on_touch(timed.t_us, timed.event);
                 }
@@ -335,7 +477,9 @@ impl Subline {
                 self.restart();
                 Ok(Response::Handled)
             }
-            Request::RestartInto { binary } => self.restart_into(&binary).map(|()| Response::Handled),
+            Request::RestartInto { binary } => {
+                self.restart_into(&binary).map(|()| Response::Handled)
+            }
             Request::EventStream => unreachable!("handled by the connection"),
         }
     }

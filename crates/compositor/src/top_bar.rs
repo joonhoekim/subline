@@ -1,28 +1,26 @@
 use std::time::Instant;
 
 use smithay::{
-    desktop::Window,
-    backend::renderer::{
-        element::{
-            Kind,
-            solid::{SolidColorBuffer, SolidColorRenderElement},
-        },
+    backend::renderer::element::{
+        Kind,
+        solid::{SolidColorBuffer, SolidColorRenderElement},
     },
+    desktop::Window,
     utils::{Logical, Point, Rectangle},
 };
 use subline_ipc::{Action, View};
 
-use crate::{theme::FONT_SMALL, look::pal};
+use crate::look::{Role, role, role_f32};
+use crate::{look::pal, theme::FONT_SMALL};
 use crate::{
-    render::ShellElement,
-    tile::{Layout, Tile},
     panel::PanelKind,
+    render::ShellElement,
     shell::TopZone,
     state::Subline,
     status::{Piece, Status},
     surfaces::{Cx, Draw, Here},
+    tile::{Layout, Tile},
 };
-use crate::look::{Role, role, role_f32};
 
 pub const TOP_BAR_H: i32 = 32;
 const PAD: i32 = 16;
@@ -111,7 +109,9 @@ pub struct GridFacts {
 /// A grid's squares' side in the top bar.
 fn cell_side(rows: i32, columns: i32) -> i32 {
     let room = TOP_BAR_H - 8;
-    ((room - (rows - 1) * CELL_GAP) / rows).min((room - (columns - 1) * CELL_GAP) / columns).clamp(2, CELL_MAX)
+    ((room - (rows - 1) * CELL_GAP) / rows)
+        .min((room - (columns - 1) * CELL_GAP) / columns)
+        .clamp(2, CELL_MAX)
 }
 
 fn map_width((rows, columns): (usize, usize)) -> i32 {
@@ -120,25 +120,48 @@ fn map_width((rows, columns): (usize, usize)) -> i32 {
 }
 
 /// The squares of a grid's cells from `x`, centred in the top bar from `top`.
-pub(crate) fn cells_at(x: i32, top: i32, (rows, columns): (usize, usize)) -> Vec<Rectangle<i32, Logical>> {
+pub(crate) fn cells_at(
+    x: i32,
+    top: i32,
+    (rows, columns): (usize, usize),
+) -> Vec<Rectangle<i32, Logical>> {
     let (rows, columns) = (rows as i32, columns as i32);
     let side = cell_side(rows, columns);
     let y = top + (TOP_BAR_H - rows * side - (rows - 1) * CELL_GAP) / 2;
-    (0..rows * columns).map(|i| Rectangle::new((x + (i % columns) * (side + CELL_GAP), y + (i / columns) * (side + CELL_GAP)).into(), (side, side).into())).collect()
+    (0..rows * columns)
+        .map(|i| {
+            Rectangle::new(
+                (
+                    x + (i % columns) * (side + CELL_GAP),
+                    y + (i / columns) * (side + CELL_GAP),
+                )
+                    .into(),
+                (side, side).into(),
+            )
+        })
+        .collect()
 }
 
 /// Which of the display's other grids show and whether with their cells: all with cells when
 /// they fit in `room` beside the current one's `current` width, else numbers only, as many as fit
 /// by number with room left for "+k".
 fn fit_others(others: &[&GridFacts], current: i32, room: i32) -> (usize, bool) {
-    let full: i32 = current + others.iter().map(|o| GRID_GAP + BOX + BADGE_GAP + map_width(o.size)).sum::<i32>();
+    let full: i32 = current
+        + others
+            .iter()
+            .map(|o| GRID_GAP + BOX + BADGE_GAP + map_width(o.size))
+            .sum::<i32>();
     if full <= room {
         return (others.len(), true);
     }
     let mut used = current;
     let mut kept = 0;
     for i in 0..others.len() {
-        let more = if i + 1 < others.len() { GRID_GAP + MORE_W } else { 0 };
+        let more = if i + 1 < others.len() {
+            GRID_GAP + MORE_W
+        } else {
+            0
+        };
         if used + GRID_GAP + BOX + more > room {
             break;
         }
@@ -181,7 +204,12 @@ struct Left {
     end: i32,
 }
 
-fn left(here: &Here, layout: &Layout, settings: &subline_config::Settings, facts: &TopBarFacts) -> Left {
+fn left(
+    here: &Here,
+    layout: &Layout,
+    settings: &subline_config::Settings,
+    facts: &TopBarFacts,
+) -> Left {
     let view = here.viewport;
     let y = view.loc.y + (TOP_BAR_H - ICON) / 2;
     let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
@@ -189,15 +217,28 @@ fn left(here: &Here, layout: &Layout, settings: &subline_config::Settings, facts
     let after_home = home.loc.x + home.size.w + 10;
     let boxes_y = view.loc.y + (TOP_BAR_H - BOX) / 2;
     let others: Vec<&GridFacts> = match settings.choice("top_bar.grid_map") {
-        "all" => facts.maps.iter().filter(|m| m.grid != here.grid && m.display == Some(here.display)).collect(),
+        "all" => facts
+            .maps
+            .iter()
+            .filter(|m| m.grid != here.grid && m.display == Some(here.display))
+            .collect(),
         _ => Vec::new(),
     };
     let badge_w = if facts.grids > 1 { BOX + BADGE_GAP } else { 0 };
     let current_w = badge_w + map_width(layout.grid());
-    let (kept, with_cells) = fit_others(&others, current_w, view.loc.x + view.size.w / 3 - after_home);
+    let (kept, with_cells) = fit_others(
+        &others,
+        current_w,
+        view.loc.x + view.size.w / 3 - after_home,
+    );
     let mut x = after_home;
     let mut here_x = after_home;
-    let mut placed: Vec<(usize, Option<&GridFacts>)> = others.iter().take(kept).map(|o| (o.grid, Some(*o))).chain([(here.grid, None)]).collect();
+    let mut placed: Vec<(usize, Option<&GridFacts>)> = others
+        .iter()
+        .take(kept)
+        .map(|o| (o.grid, Some(*o)))
+        .chain([(here.grid, None)])
+        .collect();
     placed.sort_by_key(|(grid, _)| *grid);
     let mut others_shown = Vec::new();
     for (grid, other) in placed {
@@ -209,7 +250,11 @@ fn left(here: &Here, layout: &Layout, settings: &subline_config::Settings, facts
             Some(o) => {
                 let badge = Rectangle::new((x, boxes_y).into(), (BOX, BOX).into());
                 let cells = match with_cells {
-                    true => cells_at(x + BOX + BADGE_GAP, view.loc.y, o.size).into_iter().zip(0..).map(|(r, i)| (r, o.used.get(i).copied().unwrap_or(false))).collect(),
+                    true => cells_at(x + BOX + BADGE_GAP, view.loc.y, o.size)
+                        .into_iter()
+                        .zip(0..)
+                        .map(|(r, i)| (r, o.used.get(i).copied().unwrap_or(false)))
+                        .collect(),
                     false => Vec::new(),
                 };
                 x = cells.last().map_or(x + BOX, |(r, _)| r.loc.x + r.size.w) + GRID_GAP;
@@ -217,21 +262,49 @@ fn left(here: &Here, layout: &Layout, settings: &subline_config::Settings, facts
             }
         }
     }
-    let grids_more = (kept < others.len()).then(|| (Rectangle::new((x, boxes_y).into(), (MORE_W, BOX).into()), others.len() - kept));
-    let badge = (facts.grids > 1).then(|| (Rectangle::new((here_x, boxes_y).into(), (BOX, BOX).into()), here.grid + 1));
+    let grids_more = (kept < others.len()).then(|| {
+        (
+            Rectangle::new((x, boxes_y).into(), (MORE_W, BOX).into()),
+            others.len() - kept,
+        )
+    });
+    let badge = (facts.grids > 1).then(|| {
+        (
+            Rectangle::new((here_x, boxes_y).into(), (BOX, BOX).into()),
+            here.grid + 1,
+        )
+    });
     let boxes_x = here_x + badge_w;
-    let boxes: Vec<_> = cells_at(boxes_x, view.loc.y, layout.grid()).into_iter().zip(0..).map(|(r, i)| (r, i == active)).collect();
-    let cells = layout.cells().iter().map(|ws| !ws.windows().is_empty()).collect();
+    let boxes: Vec<_> = cells_at(boxes_x, view.loc.y, layout.grid())
+        .into_iter()
+        .zip(0..)
+        .map(|(r, i)| (r, i == active))
+        .collect();
+    let cells = layout
+        .cells()
+        .iter()
+        .map(|ws| !ws.windows().is_empty())
+        .collect();
     let end = |r: Rectangle<i32, Logical>| r.loc.x + r.size.w;
     let left_end = [
         boxes.last().map_or(boxes_x, |(r, _)| end(*r)),
-        others_shown.last().map_or(0, |o| end(o.cells.last().map_or(o.badge, |(r, _)| *r))),
+        others_shown
+            .last()
+            .map_or(0, |o| end(o.cells.last().map_or(o.badge, |(r, _)| *r))),
         grids_more.map_or(0, |(r, _)| end(r)),
     ]
     .into_iter()
     .max()
     .unwrap_or(boxes_x);
-    Left { home, boxes, cells, grid: badge, others: others_shown, grids_more, end: left_end }
+    Left {
+        home,
+        boxes,
+        cells,
+        grid: badge,
+        others: others_shown,
+        grids_more,
+        end: left_end,
+    }
 }
 
 /// The grids a layout shows, as the IPC state tells them, from the display's left edge `left`.
@@ -241,14 +314,29 @@ fn shown(layout: &Left, left: i32) -> (Vec<subline_ipc::TopBarGrid>, usize) {
         .iter()
         .map(|o| {
             let last = o.cells.last().map_or(o.badge, |(r, _)| *r);
-            subline_ipc::TopBarGrid { number: o.grid + 1, x: o.badge.loc.x - left, width: last.loc.x + last.size.w - o.badge.loc.x, cells: !o.cells.is_empty(), current: false }
+            subline_ipc::TopBarGrid {
+                number: o.grid + 1,
+                x: o.badge.loc.x - left,
+                width: last.loc.x + last.size.w - o.badge.loc.x,
+                cells: !o.cells.is_empty(),
+                current: false,
+            }
         })
         .collect();
-    let first = layout.grid.map(|(r, _)| r).or(layout.boxes.first().map(|(r, _)| *r));
+    let first = layout
+        .grid
+        .map(|(r, _)| r)
+        .or(layout.boxes.first().map(|(r, _)| *r));
     let last = layout.boxes.last().map(|(r, _)| *r).or(first);
     if let (Some(first), Some(last)) = (first, last) {
         let number = layout.grid.map_or(0, |(_, n)| n);
-        grids.push(subline_ipc::TopBarGrid { number, x: first.loc.x - left, width: last.loc.x + last.size.w - first.loc.x, cells: !layout.cells.is_empty(), current: true });
+        grids.push(subline_ipc::TopBarGrid {
+            number,
+            x: first.loc.x - left,
+            width: last.loc.x + last.size.w - first.loc.x,
+            cells: !layout.cells.is_empty(),
+            current: true,
+        });
     }
     grids.sort_by_key(|g| g.x);
     (grids, layout.grids_more.map_or(0, |(_, k)| k))
@@ -275,43 +363,103 @@ pub struct TopBarFacts {
 impl TopBar {
     /// `status_w`: how wide the right side is, its readings first, and where in it the clipboard's
     /// button is.
-    pub fn layout(cx: &Cx, facts: &TopBarFacts, (status_w, monitor_w, clip): (i32, i32, Option<(i32, i32)>)) -> TopBarLayout {
+    pub fn layout(
+        cx: &Cx,
+        facts: &TopBarFacts,
+        (status_w, monitor_w, clip): (i32, i32, Option<(i32, i32)>),
+    ) -> TopBarLayout {
         let view = cx.viewport;
         let layout = cx.layout;
         let y = view.loc.y + (TOP_BAR_H - ICON) / 2;
         let boxes_y = view.loc.y + (TOP_BAR_H - BOX) / 2;
-        let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, TOP_BAR_H).into());
-        let monitor = (monitor_w > 0).then(|| Rectangle::new(status.loc, (monitor_w, TOP_BAR_H).into()));
-        let clipboard = clip.map(|(x, w)| Rectangle::new((status.loc.x + x, status.loc.y).into(), (w, TOP_BAR_H).into()));
-        let Left { home, boxes, cells, grid: badge, others, grids_more, end: left_end } = left(cx, layout, cx.settings, facts);
+        let status = Rectangle::new(
+            (view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(),
+            (status_w, TOP_BAR_H).into(),
+        );
+        let monitor =
+            (monitor_w > 0).then(|| Rectangle::new(status.loc, (monitor_w, TOP_BAR_H).into()));
+        let clipboard = clip.map(|(x, w)| {
+            Rectangle::new(
+                (status.loc.x + x, status.loc.y).into(),
+                (w, TOP_BAR_H).into(),
+            )
+        });
+        let Left {
+            home,
+            boxes,
+            cells,
+            grid: badge,
+            others,
+            grids_more,
+            end: left_end,
+        } = left(cx, layout, cx.settings, facts);
 
         let notes = facts.notes;
-        let count_w = if notes > 0 { BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
+        let count_w = if notes > 0 {
+            BOX.max(8 + 7 * notes.to_string().len() as i32)
+        } else {
+            0
+        };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
         let ws = &layout.cells()[layout.current_cell()];
-        let windows: &[Tile] = if cx.settings.flag("top_bar.window_icons") { ws.windows() } else { &[] };
-        let away = facts.waiting.iter().any(|w| !windows.iter().any(|t| t.window() == Some(w)));
+        let windows: &[Tile] = if cx.settings.flag("top_bar.window_icons") {
+            ws.windows()
+        } else {
+            &[]
+        };
+        let away = facts
+            .waiting
+            .iter()
+            .any(|w| !windows.iter().any(|t| t.window() == Some(w)));
         let dot = facts.attention || away;
         let dot_w = if dot { TRAY_DOT + 2 * ICON_GAP } else { 0 };
         let room = (status.loc.x - left_end - 4 * PAD - count_w - count_gap - dot_w).max(0);
         let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
         let active = ws.active_tile();
-        let first = active.saturating_sub(fit / 2).min(windows.len().saturating_sub(fit));
+        let first = active
+            .saturating_sub(fit / 2)
+            .min(windows.len().saturating_sub(fit));
         let shown_cols = &windows[first..windows.len().min(first + fit)];
         let n = shown_cols.len() as i32;
         let width = n * ICON + (n - 1).max(0) * ICON_GAP;
         let gap = if n > 0 { count_gap } else { 0 };
         let left = view.loc.x + (view.size.w - width - gap - count_w - dot_w) / 2;
-        let count = (count_w > 0).then(|| (Rectangle::new((left + width + gap, boxes_y).into(), (count_w, BOX).into()), notes));
+        let count = (count_w > 0).then(|| {
+            (
+                Rectangle::new((left + width + gap, boxes_y).into(), (count_w, BOX).into()),
+                notes,
+            )
+        });
         let after = left + width + gap + count_w;
-        let tray = dot.then(|| Rectangle::new((after + if n > 0 || count_w > 0 { 2 * ICON_GAP } else { 0 }, view.loc.y + (TOP_BAR_H - TRAY_DOT) / 2).into(), (TRAY_DOT, TRAY_DOT).into()));
+        let tray = dot.then(|| {
+            Rectangle::new(
+                (
+                    after
+                        + if n > 0 || count_w > 0 {
+                            2 * ICON_GAP
+                        } else {
+                            0
+                        },
+                    view.loc.y + (TOP_BAR_H - TRAY_DOT) / 2,
+                )
+                    .into(),
+                (TRAY_DOT, TRAY_DOT).into(),
+            )
+        });
         let icons: Vec<TopBarIcon> = shown_cols
             .iter()
             .zip(0..)
             .map(|(w, i)| TopBarIcon {
-                rect: Rectangle::new((left + i * (ICON + ICON_GAP), y).into(), (ICON, ICON).into()),
+                rect: Rectangle::new(
+                    (left + i * (ICON + ICON_GAP), y).into(),
+                    (ICON, ICON).into(),
+                ),
                 tile: w.clone(),
-                app: facts.coming.iter().find(|(id, _)| Tile::Coming(*id) == *w).map(|(_, app)| app.clone()),
+                app: facts
+                    .coming
+                    .iter()
+                    .find(|(id, _)| Tile::Coming(*id) == *w)
+                    .map(|(_, app)| app.clone()),
                 focused: first + i as usize == active,
                 waiting: w.window().is_some_and(|w| facts.waiting.contains(w)),
             })
@@ -329,14 +477,42 @@ impl TopBar {
             Some(r) => (from.min(r.loc.x as f64), (r.loc.x + r.size.w) as f64),
             None => (from, to),
         };
-        let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
+        let bounds = (
+            (left_end as f64 + from) / 2.0,
+            (to + status.loc.x as f64) / 2.0,
+        );
         let more = (first > 0, first + shown_cols.len() < windows.len());
-        TopBarLayout { home, boxes, cells, icons, more, count, tray, grid: badge, others, grids_more, status, monitor, clipboard, bounds }
+        TopBarLayout {
+            home,
+            boxes,
+            cells,
+            icons,
+            more,
+            count,
+            tray,
+            grid: badge,
+            others,
+            grids_more,
+            status,
+            monitor,
+            clipboard,
+            bounds,
+        }
     }
 
     /// As measured for a hit rather than drawn.
-    pub fn layout_measured(cx: &Cx, facts: &TopBarFacts, paint: &mut crate::text::Paint) -> TopBarLayout {
-        Self::layout(cx, facts, facts.status.width(paint, crate::status::room(cx.viewport.size.w)))
+    pub fn layout_measured(
+        cx: &Cx,
+        facts: &TopBarFacts,
+        paint: &mut crate::text::Paint,
+    ) -> TopBarLayout {
+        Self::layout(
+            cx,
+            facts,
+            facts
+                .status
+                .width(paint, crate::status::room(cx.viewport.size.w)),
+        )
     }
 
     /// `along` is 0..1 across the screen.
@@ -360,11 +536,17 @@ impl TopBar {
             targets.push((TopBarTarget::Grid, span(rect)));
         }
         if let (Some((first, _)), Some((last, _))) = (layout.boxes.first(), layout.boxes.last()) {
-            targets.push((TopBarTarget::Cells, (first.loc.x as f64, (last.loc.x + last.size.w) as f64)));
+            targets.push((
+                TopBarTarget::Cells,
+                (first.loc.x as f64, (last.loc.x + last.size.w) as f64),
+            ));
         }
         for other in &layout.others {
             let last = other.cells.last().map_or(other.badge, |(r, _)| *r);
-            targets.push((TopBarTarget::Other(other.grid), (other.badge.loc.x as f64, (last.loc.x + last.size.w) as f64)));
+            targets.push((
+                TopBarTarget::Other(other.grid),
+                (other.badge.loc.x as f64, (last.loc.x + last.size.w) as f64),
+            ));
         }
         if let Some((rect, _)) = layout.grids_more {
             targets.push((TopBarTarget::Grid, span(rect)));
@@ -372,7 +554,9 @@ impl TopBar {
         targets.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
         let mut from = cx.viewport.loc.x as f64;
         for (i, &(target, (_, right))) in targets.iter().enumerate() {
-            let to = targets.get(i + 1).map_or(right + CLICK_PAD, |(_, (left, _))| (right + left) / 2.0);
+            let to = targets
+                .get(i + 1)
+                .map_or(right + CLICK_PAD, |(_, (left, _))| (right + left) / 2.0);
             if (from..to).contains(&x) {
                 return Some(target);
             }
@@ -393,17 +577,27 @@ impl TopBar {
     }
 
     pub fn count_at(layout: &TopBarLayout, x: f64) -> bool {
-        layout.count.is_some_and(|(r, _)| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&x))
+        layout
+            .count
+            .is_some_and(|(r, _)| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&x))
     }
 
     pub fn tray_at(layout: &TopBarLayout, x: f64) -> bool {
-        layout.tray.is_some_and(|r| ((r.loc.x - TRAY_HIT) as f64..=(r.loc.x + r.size.w + TRAY_HIT) as f64).contains(&x))
+        layout.tray.is_some_and(|r| {
+            ((r.loc.x - TRAY_HIT) as f64..=(r.loc.x + r.size.w + TRAY_HIT) as f64).contains(&x)
+        })
     }
 
     /// A click on the top bar: on the left home's circle, the grid's number or its cells, each only
     /// where it is; beside the windows the notifications; elsewhere what a tap at the top edge
     /// there does. None off the top bar.
-    pub fn click(cx: &Cx, facts: &TopBarFacts, paint: &mut crate::text::Paint, reserve: i32, pos: Point<f64, Logical>) -> Option<TopBarClick> {
+    pub fn click(
+        cx: &Cx,
+        facts: &TopBarFacts,
+        paint: &mut crate::text::Paint,
+        reserve: i32,
+        pos: Point<f64, Logical>,
+    ) -> Option<TopBarClick> {
         let view = cx.viewport.to_f64();
         if !view.contains(pos) || pos.y >= view.loc.y + reserve as f64 {
             return None;
@@ -414,16 +608,34 @@ impl TopBar {
             return Some(TopBarClick::Left(Self::target_at(cx, &layout, pos.x)));
         }
         // A mouse cannot pull the notifications down: a click beside the windows opens them.
-        if zone == TopZone::Right && layout.monitor.is_some_and(|r| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&pos.x)) {
+        if zone == TopZone::Right
+            && layout
+                .monitor
+                .is_some_and(|r| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&pos.x))
+        {
             return Some(TopBarClick::Monitor);
         }
-        if zone == TopZone::Right && layout.clipboard.is_some_and(|r| (r.loc.x as f64 - CLICK_PAD..=(r.loc.x + r.size.w) as f64 + CLICK_PAD).contains(&pos.x)) {
+        if zone == TopZone::Right
+            && layout.clipboard.is_some_and(|r| {
+                (r.loc.x as f64 - CLICK_PAD..=(r.loc.x + r.size.w) as f64 + CLICK_PAD)
+                    .contains(&pos.x)
+            })
+        {
             return Some(TopBarClick::Clipboard);
         }
         if zone == TopZone::Right {
-            let (pieces, ..) = facts.status.place(paint, 0, 0, crate::status::room(cx.viewport.size.w));
+            let (pieces, ..) =
+                facts
+                    .status
+                    .place(paint, 0, 0, crate::status::room(cx.viewport.size.w));
             let x = pos.x - layout.status.loc.x as f64;
-            if let Some((spot, ..)) = crate::status::spots(&pieces).into_iter().find(|(_, from, to)| (*from as f64 - CLICK_PAD..=*to as f64 + CLICK_PAD).contains(&x)) {
+            if let Some((spot, ..)) =
+                crate::status::spots(&pieces)
+                    .into_iter()
+                    .find(|(_, from, to)| {
+                        (*from as f64 - CLICK_PAD..=*to as f64 + CLICK_PAD).contains(&x)
+                    })
+            {
                 return Some(TopBarClick::Spot(spot));
             }
         }
@@ -441,79 +653,210 @@ impl TopBar {
     }
 
     /// `out`: how far the notifications panel is out; `home_up`: home's own grid is up.
-    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &TopBarFacts, out: f64, home_up: bool) -> Vec<ShellElement<R>>
+    pub fn render<R>(
+        &mut self,
+        cx: &Cx,
+        draw: &mut Draw<R>,
+        facts: &TopBarFacts,
+        out: f64,
+        home_up: bool,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
-        let Draw { renderer, paint, icons, scale } = draw;
+        let Draw {
+            renderer,
+            paint,
+            icons,
+            scale,
+        } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let view = cx.viewport;
-        let (status, status_w, monitor_w) = facts.status.place(paint, view.loc.y, TOP_BAR_H, crate::status::room(view.size.w));
-        let layout = Self::layout(cx, facts, (status_w, monitor_w, crate::status::clipboard_at(&status)));
+        let (status, status_w, monitor_w) = facts.status.place(
+            paint,
+            view.loc.y,
+            TOP_BAR_H,
+            crate::status::room(view.size.w),
+        );
+        let layout = Self::layout(
+            cx,
+            facts,
+            (status_w, monitor_w, crate::status::clipboard_at(&status)),
+        );
         self.monitor = layout.monitor.map(|r| (r.loc.x - view.loc.x, r.size.w));
         self.clipboard = layout.clipboard.map(|r| (r.loc.x - view.loc.x, r.size.w));
-        self.spots = crate::status::spots(&status).into_iter().map(|(spot, from, to)| (spot, layout.status.loc.x - view.loc.x + from, to - from)).collect();
+        self.spots = crate::status::spots(&status)
+            .into_iter()
+            .map(|(spot, from, to)| (spot, layout.status.loc.x - view.loc.x + from, to - from))
+            .collect();
 
         let mut elements = Vec::new();
         let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
         for icon in &layout.icons {
-            let app_id = icon.tile.window().map_or(icon.app.clone(), crate::state::window_app_id);
+            let app_id = icon
+                .tile
+                .window()
+                .map_or(icon.app.clone(), crate::state::window_app_id);
             let px = (ICON as f64 * scale).round() as u32;
             match app_id.as_deref().and_then(|id| icons.get(id, px).ready()) {
                 Some(i) => elements.extend(i.shell(renderer, icon.rect, scale, 1.0)),
                 None => solids.push((icon.rect, crate::icons::app_color(app_id.as_deref()))),
             }
             if icon.waiting {
-                let mark = Rectangle::<i32, Logical>::new((icon.rect.loc.x + ICON - TRAY_DOT / 2 - 1, icon.rect.loc.y - TRAY_DOT / 2 + 1).into(), (TRAY_DOT, TRAY_DOT).into());
-                elements.extend(paint.rounded(mark.size, TRAY_DOT / 2, crate::look::pal().amber, scale).shell(renderer, mark.loc, scale, 1.0));
+                let mark = Rectangle::<i32, Logical>::new(
+                    (
+                        icon.rect.loc.x + ICON - TRAY_DOT / 2 - 1,
+                        icon.rect.loc.y - TRAY_DOT / 2 + 1,
+                    )
+                        .into(),
+                    (TRAY_DOT, TRAY_DOT).into(),
+                );
+                elements.extend(
+                    paint
+                        .rounded(mark.size, TRAY_DOT / 2, crate::look::pal().amber, scale)
+                        .shell(renderer, mark.loc, scale, 1.0),
+                );
             }
             if icon.focused {
-                let bar = Rectangle::new((icon.rect.loc.x, view.loc.y + TOP_BAR_H - 4).into(), (ICON, 2).into());
+                let bar = Rectangle::new(
+                    (icon.rect.loc.x, view.loc.y + TOP_BAR_H - 4).into(),
+                    (ICON, 2).into(),
+                );
                 solids.push((bar, role_f32(Role::TopBarFocusBar)));
             }
         }
         let lit = !layout.others.is_empty() || layout.grids_more.is_some();
-        let badges = layout.grid.map(|(rect, n)| (rect, n.to_string(), lit)).into_iter();
-        let badges = badges.chain(layout.others.iter().map(|o| (o.badge, (o.grid + 1).to_string(), false)));
-        let badges = badges.chain(layout.grids_more.map(|(rect, k)| (rect, format!("+{k}"), false)));
+        let badges = layout
+            .grid
+            .map(|(rect, n)| (rect, n.to_string(), lit))
+            .into_iter();
+        let badges = badges.chain(
+            layout
+                .others
+                .iter()
+                .map(|o| (o.badge, (o.grid + 1).to_string(), false)),
+        );
+        let badges = badges.chain(
+            layout
+                .grids_more
+                .map(|(rect, k)| (rect, format!("+{k}"), false)),
+        );
         for (rect, text, lit) in badges {
-            let (fg, bg) = if lit { (role(Role::TopBarBoxTextCurrent), role(Role::TopBarBoxCurrent)) } else { (pal().white, role(Role::TopBarGridBg)) };
-            let label = paint.block(&text, FONT_SMALL + 1.0, fg, scale, crate::text::Block { width: 0, lines: 1, bold: true });
+            let (fg, bg) = if lit {
+                (
+                    role(Role::TopBarBoxTextCurrent),
+                    role(Role::TopBarBoxCurrent),
+                )
+            } else {
+                (pal().white, role(Role::TopBarGridBg))
+            };
+            let label = paint.block(
+                &text,
+                FONT_SMALL + 1.0,
+                fg,
+                scale,
+                crate::text::Block {
+                    width: 0,
+                    lines: 1,
+                    bold: true,
+                },
+            );
             elements.extend(label.shell(renderer, label.centered_in(rect), scale, 1.0));
             let shape = paint.rounded(rect.size, 5, bg, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (rect, used) in layout.others.iter().flat_map(|o| &o.cells) {
-            let shape = paint.rounded(rect.size, 2, if *used { role(Role::TopBarCellUsed) } else { role(Role::TopBarBoxIdle) }, scale);
+            let shape = paint.rounded(
+                rect.size,
+                2,
+                if *used {
+                    role(Role::TopBarCellUsed)
+                } else {
+                    role(Role::TopBarBoxIdle)
+                },
+                scale,
+            );
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (i, (rect, current)) in layout.boxes.iter().enumerate() {
             let used = layout.cells[i];
-            let color = if *current { role(Role::TopBarBoxCurrent) } else if used { role(Role::TopBarCellUsed) } else { role(Role::TopBarBoxIdle) };
+            let color = if *current {
+                role(Role::TopBarBoxCurrent)
+            } else if used {
+                role(Role::TopBarCellUsed)
+            } else {
+                role(Role::TopBarBoxIdle)
+            };
             let shape = paint.rounded(rect.size, 2, color, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         if let Some((rect, n)) = layout.count.filter(|_| out < 1.0) {
             let alpha = (1.0 - out) as f32;
-            elements.extend(crate::draw::pill(paint, renderer, &n.to_string(), FONT_SMALL, pal().white, pal().accent, rect, scale, alpha));
+            elements.extend(crate::draw::pill(
+                paint,
+                renderer,
+                &n.to_string(),
+                FONT_SMALL,
+                pal().white,
+                pal().accent,
+                rect,
+                scale,
+                alpha,
+            ));
         }
         if let Some(rect) = layout.tray.filter(|_| out < 1.0) {
-            elements.extend(paint.rounded(rect.size, TRAY_DOT / 2, crate::look::pal().amber, scale).shell(renderer, rect.loc, scale, (1.0 - out) as f32));
+            elements.extend(
+                paint
+                    .rounded(rect.size, TRAY_DOT / 2, crate::look::pal().amber, scale)
+                    .shell(renderer, rect.loc, scale, (1.0 - out) as f32),
+            );
         }
         let shown: Vec<_> = layout.icons.iter().map(|i| i.rect).collect();
         if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
             let pad = ICON_GAP / 2;
-            solids.push((Rectangle::new((a.loc.x - pad, a.loc.y - pad).into(), (b.loc.x + ICON - a.loc.x + 2 * pad, ICON + 2 * pad).into()), role_f32(Role::TopBarShown)));
+            solids.push((
+                Rectangle::new(
+                    (a.loc.x - pad, a.loc.y - pad).into(),
+                    (b.loc.x + ICON - a.loc.x + 2 * pad, ICON + 2 * pad).into(),
+                ),
+                role_f32(Role::TopBarShown),
+            ));
         }
-        for (more, x) in [(layout.more.0, layout.icons.first().map(|i| i.rect.loc.x - ICON_GAP)), (layout.more.1, layout.icons.last().map(|i| i.rect.loc.x + ICON + ICON_GAP - 3))] {
+        for (more, x) in [
+            (
+                layout.more.0,
+                layout.icons.first().map(|i| i.rect.loc.x - ICON_GAP),
+            ),
+            (
+                layout.more.1,
+                layout
+                    .icons
+                    .last()
+                    .map(|i| i.rect.loc.x + ICON + ICON_GAP - 3),
+            ),
+        ] {
             if let (true, Some(x)) = (more, x) {
-                solids.push((Rectangle::new((x, view.loc.y + TOP_BAR_H / 2 - 1).into(), (3, 3).into()), role_f32(Role::TopBarDot)));
+                solids.push((
+                    Rectangle::new((x, view.loc.y + TOP_BAR_H / 2 - 1).into(), (3, 3).into()),
+                    role_f32(Role::TopBarDot),
+                ));
             }
         }
-        let circle = Rectangle::new(layout.home.loc + Point::from(((ICON - HOME_D) / 2, (ICON - HOME_D) / 2)), (HOME_D, HOME_D).into());
+        let circle = Rectangle::new(
+            layout.home.loc + Point::from(((ICON - HOME_D) / 2, (ICON - HOME_D) / 2)),
+            (HOME_D, HOME_D).into(),
+        );
         if !home_up {
-            let hole = Rectangle::new(circle.loc + Point::from((HOME_RING, HOME_RING)), (HOME_D - 2 * HOME_RING, HOME_D - 2 * HOME_RING).into());
-            let shape = paint.rounded(hole.size, hole.size.w / 2, role(Role::TopBarHomeHole), scale);
+            let hole = Rectangle::new(
+                circle.loc + Point::from((HOME_RING, HOME_RING)),
+                (HOME_D - 2 * HOME_RING, HOME_D - 2 * HOME_RING).into(),
+            );
+            let shape = paint.rounded(
+                hole.size,
+                hole.size.w / 2,
+                role(Role::TopBarHomeHole),
+                scale,
+            );
             elements.extend(shape.shell(renderer, hole.loc, scale, 1.0));
         }
         let shape = paint.rounded(circle.size, HOME_D / 2, role(Role::TopBarHomeRing), scale);
@@ -523,20 +866,35 @@ impl TopBar {
             let label = match piece {
                 Piece::Glyph(glyph) => paint.glyph(glyph, scale),
                 Piece::Text(text, font, color) => paint.label(text, font, color, scale),
-                Piece::Frame => paint.ring(rect.size, crate::parts::radius(crate::status::FRAME_R).min(rect.size.h / 2), crate::parts::edge(), role(Role::TopBarMonitorEdge), scale),
+                Piece::Frame => paint.ring(
+                    rect.size,
+                    crate::parts::radius(crate::status::FRAME_R).min(rect.size.h / 2),
+                    crate::parts::edge(),
+                    role(Role::TopBarMonitorEdge),
+                    scale,
+                ),
                 Piece::Rule => {
-                    solids.push((Rectangle::new(at, rect.size), role_f32(Role::TopBarMonitorEdge)));
+                    solids.push((
+                        Rectangle::new(at, rect.size),
+                        role_f32(Role::TopBarMonitorEdge),
+                    ));
                     continue;
                 }
                 Piece::Numeral(text, pitch, color) => {
-                    elements.extend(crate::parts::numeral(paint, renderer, text, pitch, color, at, scale, 1.0));
+                    elements.extend(crate::parts::numeral(
+                        paint, renderer, text, pitch, color, at, scale, 1.0,
+                    ));
                     continue;
                 }
             };
             elements.extend(label.shell(renderer, at, scale, 1.0));
         }
-        solids.push((Rectangle::new(view.loc, (view.size.w, TOP_BAR_H).into()), role_f32(Role::TopBarBg)));
-        self.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
+        solids.push((
+            Rectangle::new(view.loc, (view.size.w, TOP_BAR_H).into()),
+            role_f32(Role::TopBarBg),
+        ));
+        self.solids
+            .resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((rect, color), buffer) in solids.into_iter().zip(self.solids.iter_mut()) {
             buffer.update(rect.size, color);
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
@@ -586,7 +944,11 @@ impl Subline {
     }
 
     pub fn top_bar_reserve(&self) -> i32 {
-        if self.settings.flag("shell.top_bar") { TOP_BAR_H } else { 0 }
+        if self.settings.flag("shell.top_bar") {
+            TOP_BAR_H
+        } else {
+            0
+        }
     }
 
     pub fn top_bar_facts(&self) -> TopBarFacts {
@@ -595,17 +957,40 @@ impl Subline {
             .numbers()
             .map(|grid| {
                 let layout = self.grids.get(grid);
-                GridFacts { grid, display: self.owner_of_grid(grid), size: layout.grid(), used: layout.cells().iter().map(|ws| !ws.windows().is_empty()).collect() }
+                GridFacts {
+                    grid,
+                    display: self.owner_of_grid(grid),
+                    size: layout.grid(),
+                    used: layout
+                        .cells()
+                        .iter()
+                        .map(|ws| !ws.windows().is_empty())
+                        .collect(),
+                }
             })
             .collect();
         TopBarFacts {
-            status: Status::new(&self.providers, crate::time::clock(), self.status_marks(), (self.top_bar_readings(), crate::status::Frame::named(self.settings.choice("top_bar.monitor_frame"))), self.top_bar_clipboard()),
+            status: Status::new(
+                &self.providers,
+                crate::time::clock(),
+                self.status_marks(),
+                (
+                    self.top_bar_readings(),
+                    crate::status::Frame::named(self.settings.choice("top_bar.monitor_frame")),
+                ),
+                self.top_bar_clipboard(),
+            ),
             notes: self.notes.list.len(),
             grids: self.grid_count(),
             maps,
             attention: self.providers.tray.attention(),
             waiting: self.attention.clone(),
-            coming: self.comings.iter().filter(|c| !c.filled()).map(|c| (c.id, c.card.app.trim_end_matches(".desktop").to_owned())).collect(),
+            coming: self
+                .comings
+                .iter()
+                .filter(|c| !c.filled())
+                .map(|c| (c.id, c.card.app.trim_end_matches(".desktop").to_owned()))
+                .collect(),
         }
     }
 
@@ -618,7 +1003,11 @@ impl Subline {
     pub fn top_bar_readings(&self) -> Vec<crate::status::Reading> {
         let s = &self.settings;
         match &self.providers.monitor {
-            Some(sample) if s.flag("top_bar.monitor") => crate::status::readings(sample, s.text("top_bar.monitor_items"), s.choice("monitor.sensors") != "none"),
+            Some(sample) if s.flag("top_bar.monitor") => crate::status::readings(
+                sample,
+                s.text("top_bar.monitor_items"),
+                s.choice("monitor.sensors") != "none",
+            ),
             _ => Vec::new(),
         }
     }
@@ -631,12 +1020,17 @@ impl Subline {
     }
 
     pub fn top_bar_shown_at_hand(&self) -> bool {
-        self.top_bar_reserve() > 0 && self.here_at_hand().is_some_and(|here| !self.top_bar_covered(here.display))
+        self.top_bar_reserve() > 0
+            && self
+                .here_at_hand()
+                .is_some_and(|here| !self.top_bar_covered(here.display))
     }
 
     /// `along` is 0..1 across the screen.
     pub fn top_zone_at(&mut self, along: f64) -> TopZone {
-        let Some(here) = self.here_at_hand() else { return TopZone::Right };
+        let Some(here) = self.here_at_hand() else {
+            return TopZone::Right;
+        };
         let facts = self.top_bar_facts();
         self.parts(&here, |p| {
             let layout = TopBar::layout_measured(&p.cx, &facts, p.paint);
@@ -646,12 +1040,18 @@ impl Subline {
 
     /// A click on the top bar, on this display.
     pub fn top_bar_click(&mut self, pos: Point<f64, Logical>) -> bool {
-        let Some(here) = self.here_at_hand() else { return false };
+        let Some(here) = self.here_at_hand() else {
+            return false;
+        };
         if self.top_bar_covered(here.display) {
             return false;
         }
         let (facts, reserve) = (self.top_bar_facts(), self.top_bar_reserve());
-        let Some(click) = self.parts(&here, |p| TopBar::click(&p.cx, &facts, p.paint, reserve, pos)) else { return false };
+        let Some(click) = self.parts(&here, |p| {
+            TopBar::click(&p.cx, &facts, p.paint, reserve, pos)
+        }) else {
+            return false;
+        };
         match click {
             TopBarClick::Left(target) => {
                 if let Some(target) = target {
@@ -660,14 +1060,23 @@ impl Subline {
             }
             TopBarClick::Notifications => {
                 let open = !self.desk().shell.panel.is_open(PanelKind::Notifications);
-                self.displays.desk_mut().shell.panel.settle(PanelKind::Notifications, open, Instant::now(), self.recognizer.config.spring_omega);
+                self.displays.desk_mut().shell.panel.settle(
+                    PanelKind::Notifications,
+                    open,
+                    Instant::now(),
+                    self.recognizer.config.spring_omega,
+                );
                 self.request_redraw();
             }
             TopBarClick::Tray => {
                 self.panel_open_dot();
                 self.request_redraw();
             }
-            TopBarClick::Monitor if self.panel_tabs(PanelKind::Notifications).contains(&crate::panel::PageId::Monitor) => {
+            TopBarClick::Monitor
+                if self
+                    .panel_tabs(PanelKind::Notifications)
+                    .contains(&crate::panel::PageId::Monitor) =>
+            {
                 self.panel_open_tab(crate::panel::PageId::Monitor);
                 self.request_redraw();
             }
@@ -679,7 +1088,11 @@ impl Subline {
                 self.clipboard_toggle();
                 self.request_redraw();
             }
-            TopBarClick::Spot(crate::status::Spot::Clock) if self.panel_tabs(PanelKind::Notifications).contains(&crate::panel::PageId::Calendar) => {
+            TopBarClick::Spot(crate::status::Spot::Clock)
+                if self
+                    .panel_tabs(PanelKind::Notifications)
+                    .contains(&crate::panel::PageId::Calendar) =>
+            {
                 self.panel_open_tab(crate::panel::PageId::Calendar);
                 self.request_redraw();
             }
@@ -707,18 +1120,31 @@ impl Subline {
     /// The wheel over the sound's glyph turns the volume, a step for a notch: true if it was
     /// over it. The top bar is no surface a finger goes to, so the wheel asks here first.
     pub fn top_bar_wheel(&mut self, pos: Point<f64, Logical>, delta: Point<f64, Logical>) -> bool {
-        let Some(here) = self.here_at_hand() else { return false };
+        let Some(here) = self.here_at_hand() else {
+            return false;
+        };
         if self.top_bar_covered(here.display) {
             return false;
         }
         let (facts, reserve) = (self.top_bar_facts(), self.top_bar_reserve());
-        if self.parts(&here, |p| TopBar::click(&p.cx, &facts, p.paint, reserve, pos)) != Some(TopBarClick::Spot(crate::status::Spot::Sound)) {
+        if self.parts(&here, |p| {
+            TopBar::click(&p.cx, &facts, p.paint, reserve, pos)
+        }) != Some(TopBarClick::Spot(crate::status::Spot::Sound))
+        {
             return false;
         }
         let now = Instant::now();
-        if delta.y != 0.0 && !self.top_bar_wheeled.is_some_and(|at| now.duration_since(at) < WHEEL_STEP) {
+        if delta.y != 0.0
+            && !self
+                .top_bar_wheeled
+                .is_some_and(|at| now.duration_since(at) < WHEEL_STEP)
+        {
             self.top_bar_wheeled = Some(now);
-            self.volume_key(if delta.y < 0.0 { crate::input::DeviceKey::VolumeUp } else { crate::input::DeviceKey::VolumeDown });
+            self.volume_key(if delta.y < 0.0 {
+                crate::input::DeviceKey::VolumeUp
+            } else {
+                crate::input::DeviceKey::VolumeDown
+            });
         }
         true
     }
@@ -734,7 +1160,11 @@ impl Subline {
             TopBarTarget::Other(grid) => self.show_grid(grid),
             TopBarTarget::Grid if whole => self.set_view(View::Cell),
             TopBarTarget::Grid if self.whole_stage() => self.set_whole(),
-            TopBarTarget::Grid | TopBarTarget::Cells if overview && (!whole || self.overview_fits()) => self.set_view(View::Cell),
+            TopBarTarget::Grid | TopBarTarget::Cells
+                if overview && (!whole || self.overview_fits()) =>
+            {
+                self.set_view(View::Cell)
+            }
             TopBarTarget::Grid | TopBarTarget::Cells => self.set_view(View::Overview),
         }
         tracing::debug!(?target, shell = ?self.desk().shell, "top bar click");
@@ -742,8 +1172,18 @@ impl Subline {
 
     /// The grids on the left of display `i`'s top bar, and how many it had no room for.
     pub fn top_bar_grids(&self, i: usize) -> (Vec<subline_ipc::TopBarGrid>, usize) {
-        let Some(here) = self.here(i).filter(|_| self.top_bar_reserve() > 0) else { return Default::default() };
-        shown(&left(&here, self.grids.get(here.grid), &self.settings, &self.top_bar_facts()), here.viewport.loc.x)
+        let Some(here) = self.here(i).filter(|_| self.top_bar_reserve() > 0) else {
+            return Default::default();
+        };
+        shown(
+            &left(
+                &here,
+                self.grids.get(here.grid),
+                &self.settings,
+                &self.top_bar_facts(),
+            ),
+            here.viewport.loc.x,
+        )
     }
 
     pub fn top_bar_target_at(&mut self, x: f64) -> Option<TopBarTarget> {
@@ -761,7 +1201,8 @@ impl Subline {
     }
 
     pub fn top_bar_count_at(&mut self, x: f64) -> bool {
-        self.top_bar_layout_now().is_some_and(|l| TopBar::count_at(&l, x))
+        self.top_bar_layout_now()
+            .is_some_and(|l| TopBar::count_at(&l, x))
     }
 
     /// The dot after the count: the windows asking for attention first, then the tray.
@@ -774,11 +1215,17 @@ impl Subline {
     }
 
     pub fn top_bar_tray_at(&mut self, x: f64) -> bool {
-        self.top_bar_layout_now().is_some_and(|l| TopBar::tray_at(&l, x))
+        self.top_bar_layout_now()
+            .is_some_and(|l| TopBar::tray_at(&l, x))
     }
 
     /// The top bar of display `here`, as drawn.
-    pub fn top_bar_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn top_bar_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -787,10 +1234,27 @@ impl Subline {
         }
         let facts = self.top_bar_facts();
         let panel = &self.displays.list[here.display].desk.shell.panel;
-        let out = if panel.shown(PanelKind::Notifications) { panel.reveal(here.frame).min(1.0) } else { 0.0 };
+        let out = if panel.shown(PanelKind::Notifications) {
+            panel.reveal(here.frame).min(1.0)
+        } else {
+            0.0
+        };
         let desk = &self.displays.list[here.display].desk;
         let layout = self.grids.get(here.grid);
-        let home_up = desk.shell.view == View::Home && !desk.empty.shown(crate::empty::applies(desk.shell.view, layout, self.empty_content()));
-        self.parts(here, |p| p.desk.top_bar.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), &facts, out, home_up))
+        let home_up = desk.shell.view == View::Home
+            && !desk.empty.shown(crate::empty::applies(
+                desk.shell.view,
+                layout,
+                self.empty_content(),
+            ));
+        self.parts(here, |p| {
+            p.desk.top_bar.render(
+                &p.cx,
+                &mut crate::surfaces::draw!(p, renderer, scale),
+                &facts,
+                out,
+                home_up,
+            )
+        })
     }
 }

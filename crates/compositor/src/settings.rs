@@ -29,7 +29,9 @@ pub fn change(edit: impl FnOnce(&str) -> Result<String, String>) -> Result<(), S
 /// `subline config schema [--json] | check [file]`.
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     match args.first().map(String::as_str) {
-        Some("schema") if args.get(1).is_some_and(|a| a == "--json") => println!("{}", subline_config::schema_json()),
+        Some("schema") if args.get(1).is_some_and(|a| a == "--json") => {
+            println!("{}", subline_config::schema_json())
+        }
         Some("schema") => print!("{}", subline_config::schema_markdown()),
         Some("check") => {
             let file = args.get(1).map(PathBuf::from).unwrap_or_else(path);
@@ -48,7 +50,14 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 
 /// What `chosen` names for the setting `key`: `built_in` when it is one, else its file read
 /// through `load`. One that cannot be read is told once, with what stays instead (`then`).
-pub fn picked<T>(chosen: &mut subline_config::file::Chosen, key: &str, built_in: Option<T>, load: impl FnOnce(&std::path::Path) -> Result<T, String>, not_a_name: &str, then: &str) -> Option<T> {
+pub fn picked<T>(
+    chosen: &mut subline_config::file::Chosen,
+    key: &str,
+    built_in: Option<T>,
+    load: impl FnOnce(&std::path::Path) -> Result<T, String>,
+    not_a_name: &str,
+    then: &str,
+) -> Option<T> {
     let name = chosen.name().to_owned();
     let own = built_in.is_none();
     let read = match built_in {
@@ -88,7 +97,11 @@ impl Subline {
             state.osk_skin_poll();
             state.apps_poll();
             state.outputs_poll();
-            TimeoutAction::ToDuration(if state.power.display_off { POLL_DARK } else { POLL })
+            TimeoutAction::ToDuration(if state.power.display_off {
+                POLL_DARK
+            } else {
+                POLL
+            })
         });
     }
 
@@ -139,7 +152,13 @@ impl Subline {
         for &(key, value) in changes {
             self.settings.set(key, value);
         }
-        let result = change(|text| changes.iter().try_fold(text.to_owned(), |text, &(key, value)| subline_config::edit(&text, key, Some(value))));
+        let result = change(|text| {
+            changes
+                .iter()
+                .try_fold(text.to_owned(), |text, &(key, value)| {
+                    subline_config::edit(&text, key, Some(value))
+                })
+        });
         if let Err(err) = result {
             tracing::warn!(%err, "settings: not saved");
         }
@@ -169,8 +188,12 @@ impl Subline {
         self.osk_style_choose();
         self.key_sounds_choose();
         self.osk_skin_choose();
-        self.haptics.set_strengths(self.settings.number("haptics.strength"), self.settings.number("haptics.key_strength"));
-        self.providers.key_sounds_hold(self.osk.is_up() && self.settings.flag("keyboard.sound"));
+        self.haptics.set_strengths(
+            self.settings.number("haptics.strength"),
+            self.settings.number("haptics.key_strength"),
+        );
+        self.providers
+            .key_sounds_hold(self.osk.is_up() && self.settings.flag("keyboard.sound"));
         let s = &self.settings;
         let config = &mut self.recognizer.config;
         config.edge_mm = s.number("gesture.edge_mm");
@@ -186,16 +209,31 @@ impl Subline {
         config.bottom_overview = s.flag("gesture.bottom_overview");
         config.home_mm = s.number("gesture.home_mm");
         config.edge_flick_mm_s = s.number("gesture.flick_mm_s");
-        for edge in [subline_gesture::Edge::Top, subline_gesture::Edge::Bottom, subline_gesture::Edge::Left, subline_gesture::Edge::Right] {
+        for edge in [
+            subline_gesture::Edge::Top,
+            subline_gesture::Edge::Bottom,
+            subline_gesture::Edge::Left,
+            subline_gesture::Edge::Right,
+        ] {
             let name = |zone| subline_gesture::EdgeZone { edge, zone }.name();
             let first = s.number(&format!("edges.{}_end", name(subline_gesture::Zone::First)));
-            let last = s.number(&format!("edges.{}_start", name(subline_gesture::Zone::Last)));
+            let last = s.number(&format!(
+                "edges.{}_start",
+                name(subline_gesture::Zone::Last)
+            ));
             config.zones.0[edge as usize] = (first, last);
         }
         for zone in subline_gesture::EdgeZone::ALL {
-            let (key, at) = (format!("edges.{}", zone.name()), (zone.edge as usize, zone.zone as usize));
+            let (key, at) = (
+                format!("edges.{}", zone.name()),
+                (zone.edge as usize, zone.zone as usize),
+            );
             let binding = crate::action::edge_binding(s.text(&key)).unwrap_or_else(|()| {
-                tracing::warn!(key, value = s.text(&key), "settings: no action of that name; the zone does nothing");
+                tracing::warn!(
+                    key,
+                    value = s.text(&key),
+                    "settings: no action of that name; the zone does nothing"
+                );
                 None
             });
             config.zone_actions[at.0][at.1] = binding.as_ref().map(|(action, _)| *action);
@@ -205,7 +243,11 @@ impl Subline {
         config.edges = s.flag("shell.edges");
         self.touchpad.pad.config.distance = s.number("touchpad.gesture_distance");
         self.rotation.animate = self.caps.turn && s.choice("display.rotation_animation") == "turn";
-        self.keys.mod_key = if s.choice("keys.mod") == "alt" { crate::action::ModKey::Alt } else { crate::action::ModKey::Super };
+        self.keys.mod_key = if s.choice("keys.mod") == "alt" {
+            crate::action::ModKey::Alt
+        } else {
+            crate::action::ModKey::Super
+        };
         let (bindings, warnings) = crate::action::bindings(&s.bindings);
         for warning in &warnings {
             tracing::warn!("settings: {warning}");
@@ -218,12 +260,22 @@ impl Subline {
         self.rotation_follow_changed();
         // On the device; headless the command line's scale holds.
         if self.caps.drm {
-            let panel = self.outputs.heads.iter().find(|h| h.builtin).map(|h| ((h.preferred_mode().size.w, h.preferred_mode().size.h), h.size_mm));
-            let scale = panel.and_then(|(px, mm)| self.builtin_scale(px, mm)).unwrap_or(self.settings.number("display.scale"));
+            let panel = self.outputs.heads.iter().find(|h| h.builtin).map(|h| {
+                (
+                    (h.preferred_mode().size.w, h.preferred_mode().size.h),
+                    h.size_mm,
+                )
+            });
+            let scale = panel
+                .and_then(|(px, mm)| self.builtin_scale(px, mm))
+                .unwrap_or(self.settings.number("display.scale"));
             self.set_scale(scale);
         }
         let s = &self.settings;
-        let (rate, delay) = (s.number("keyboard.repeat_rate") as i32, s.number("keyboard.repeat_delay_ms") as i32);
+        let (rate, delay) = (
+            s.number("keyboard.repeat_rate") as i32,
+            s.number("keyboard.repeat_delay_ms") as i32,
+        );
         self.keyboard().change_repeat_info(rate, delay);
         self.keyboard_layout_apply();
         for g in 0..self.grids.len() {
@@ -237,7 +289,9 @@ impl Subline {
         self.look_share();
         self.access_apply();
         self.fonts_apply();
-        if self.home.set_hidden(&self.settings.home_hidden) | self.home.set_categories(&self.settings.home_categories) {
+        if self.home.set_hidden(&self.settings.home_hidden)
+            | self.home.set_categories(&self.settings.home_categories)
+        {
             self.request_redraw();
         }
         self.color_configure();

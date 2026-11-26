@@ -19,10 +19,10 @@ use smithay::{
     backend::{
         input::InputTime,
         renderer::element::{
-                Kind,
-                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-                utils::RescaleRenderElement,
-            },
+            Kind,
+            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            utils::RescaleRenderElement,
+        },
     },
     input::{
         Seat,
@@ -61,7 +61,11 @@ pub enum By {
 
 /// The edge of the display within `margin` of `pos` in `view`, along the sides first: the way
 /// the cells move for a drag waiting there.
-pub fn edge_of(view: Rectangle<f64, Logical>, pos: Point<f64, Logical>, margin: f64) -> Option<Dir> {
+pub fn edge_of(
+    view: Rectangle<f64, Logical>,
+    pos: Point<f64, Logical>,
+    margin: f64,
+) -> Option<Dir> {
     if !view.contains(pos) {
         return None;
     }
@@ -158,7 +162,14 @@ impl<S: Source> Source for Shared<S> {
 
 impl Subline {
     /// A client starts a drag from a press or a touch it has. Not while something modal is up.
-    pub fn dnd_start<S: Source>(&mut self, source: S, icon: Option<WlSurface>, seat: Seat<Self>, serial: Serial, by: GrabType) {
+    pub fn dnd_start<S: Source>(
+        &mut self,
+        source: S,
+        icon: Option<WlSurface>,
+        seat: Seat<Self>,
+        serial: Serial,
+        by: GrabType,
+    ) {
         if self.modal().is_some() || self.dnd.is_some() {
             source.cancel();
             return;
@@ -170,21 +181,38 @@ impl Subline {
         let (by, at) = match by {
             GrabType::Pointer => {
                 let pointer = seat.get_pointer().unwrap();
-                let Some(start) = pointer.grab_start_data() else { return source.cancel() };
+                let Some(start) = pointer.grab_start_data() else {
+                    return source.cancel();
+                };
                 let at = start.location;
-                pointer.set_grab(self, DnDGrab::new_pointer(&dh, start, source, seat), serial, Focus::Keep);
+                pointer.set_grab(
+                    self,
+                    DnDGrab::new_pointer(&dh, start, source, seat),
+                    serial,
+                    Focus::Keep,
+                );
                 (By::Pointer, at)
             }
             GrabType::Touch => {
                 let touch = seat.get_touch().unwrap();
-                let Some(start) = touch.grab_start_data() else { return source.cancel() };
+                let Some(start) = touch.grab_start_data() else {
+                    return source.cancel();
+                };
                 let (slot, at) = (i32::from(start.slot).max(0) as u32, start.location);
                 touch.set_grab(self, DnDGrab::new_touch(&dh, start, source, seat), serial);
                 (By::Touch(slot), at)
             }
         };
         tracing::debug!(?by, icon = icon.is_some(), "drag started");
-        self.dnd = Some(Drag { by, at, icon, offset: Point::default(), source: alive, target: None, dwell: Dwell::default() });
+        self.dnd = Some(Drag {
+            by,
+            at,
+            icon,
+            offset: Point::default(),
+            source: alive,
+            target: None,
+            dwell: Dwell::default(),
+        });
         self.request_redraw();
     }
 
@@ -196,17 +224,24 @@ impl Subline {
         }
         tracing::debug!("drag ended");
         self.request_redraw();
-        self.loop_handle.insert_idle(|state| state.pointer_refocus());
+        self.loop_handle
+            .insert_idle(|state| state.pointer_refocus());
     }
 
     /// Lets go of the drag under way, if there is one: its source hears it was cancelled.
     pub fn dnd_cancel(&mut self) {
-        let Some(by) = self.dnd.as_ref().map(|d| d.by) else { return };
+        let Some(by) = self.dnd.as_ref().map(|d| d.by) else {
+            return;
+        };
         tracing::debug!(?by, "drag cancelled");
         match by {
             By::Pointer => {
                 let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
-                self.seat.get_pointer().unwrap().unset_grab(self, SERIAL_COUNTER.next_serial(), time);
+                self.seat.get_pointer().unwrap().unset_grab(
+                    self,
+                    SERIAL_COUNTER.next_serial(),
+                    time,
+                );
             }
             By::Touch(_) => self.seat.get_touch().unwrap().unset_grab(self),
         }
@@ -228,11 +263,18 @@ impl Subline {
     }
 
     /// What `by` moving to `pos` is over, if a drag follows it; None if none does.
-    pub fn dnd_moved(&mut self, by: By, pos: Point<f64, Logical>) -> Option<Option<(WlSurface, Point<f64, Logical>)>> {
+    pub fn dnd_moved(
+        &mut self,
+        by: By,
+        pos: Point<f64, Logical>,
+    ) -> Option<Option<(WlSurface, Point<f64, Logical>)>> {
         let drag = self.dnd.as_mut().filter(|d| d.by == by)?;
         drag.at = pos;
         let dwells = self.settings.flag("dnd.edge_dwell");
-        let side = self.viewport().filter(|_| dwells).and_then(|view| edge_of(view.to_f64(), pos, self.mm(EDGE_MM)));
+        let side = self
+            .viewport()
+            .filter(|_| dwells)
+            .and_then(|view| edge_of(view.to_f64(), pos, self.mm(EDGE_MM)));
         if let Some(token) = self.dnd.as_mut().unwrap().dwell.at(side) {
             self.dnd_dwell(token);
         }
@@ -245,7 +287,11 @@ impl Subline {
             None
         } else if let Some(over) = self.layer_surface_under(pos, &[Layer::Overlay]) {
             Some(over)
-        } else if self.output_at(pos).and_then(|o| self.with_display(&o, |s| s.shell_covers(pos))).unwrap_or(true) {
+        } else if self
+            .output_at(pos)
+            .and_then(|o| self.with_display(&o, |s| s.shell_covers(pos)))
+            .unwrap_or(true)
+        {
             None
         } else {
             self.pointer_under(pos)
@@ -259,36 +305,57 @@ impl Subline {
     /// The shell's own surfaces at `pos`, on the display at hand (the one `pos` is on), those
     /// over the windows.
     fn shell_covers(&mut self, pos: Point<f64, Logical>) -> bool {
-        let Some(here) = self.here_at_hand() else { return true };
+        let Some(here) = self.here_at_hand() else {
+            return true;
+        };
         let view = here.viewport.to_f64();
         if self.desk().shell.panel.kind.is_some() {
             return true;
         }
-        if !self.top_bar_covered(here.display) && pos.y < view.loc.y + self.top_bar_reserve() as f64 {
+        if !self.top_bar_covered(here.display) && pos.y < view.loc.y + self.top_bar_reserve() as f64
+        {
             return true;
         }
-        if self.osk.is_up() && self.osk_rect().is_some_and(|(_, rect)| rect.to_f64().contains(pos)) {
+        if self.osk.is_up()
+            && self
+                .osk_rect()
+                .is_some_and(|(_, rect)| rect.to_f64().contains(pos))
+        {
             return true;
         }
-        let (x, y) = ((pos.x - view.loc.x) / view.size.w, (pos.y - view.loc.y) / view.size.h);
-        self.banner_claims(&here, TouchEvent::Down { slot: u32::MAX, x, y }) || self.dock_covers(&here, pos)
+        let (x, y) = (
+            (pos.x - view.loc.x) / view.size.w,
+            (pos.y - view.loc.y) / view.size.h,
+        );
+        self.banner_claims(
+            &here,
+            TouchEvent::Down {
+                slot: u32::MAX,
+                x,
+                y,
+            },
+        ) || self.dock_covers(&here, pos)
     }
 
     /// Waits at an edge for `token`'s time; still there then, the cells move that way and it
     /// waits again.
     fn dnd_dwell(&mut self, token: u64) {
-        let _ = self.loop_handle.insert_source(Timer::from_duration(DWELL), move |_, _, state| {
-            let Some(side) = state.dnd.as_ref().and_then(|d| d.dwell.due(token)) else { return TimeoutAction::Drop };
-            if state.modal().is_some() || state.desk().shell.view != View::Cell {
-                return TimeoutAction::ToDuration(DWELL);
-            }
-            tracing::debug!(?side, "drag held at the edge");
-            if state.layout_mut().go(side) {
-                state.relayout();
-                state.cue(crate::feedback::Cue::Tick);
-            }
-            TimeoutAction::ToDuration(DWELL)
-        });
+        let _ = self
+            .loop_handle
+            .insert_source(Timer::from_duration(DWELL), move |_, _, state| {
+                let Some(side) = state.dnd.as_ref().and_then(|d| d.dwell.due(token)) else {
+                    return TimeoutAction::Drop;
+                };
+                if state.modal().is_some() || state.desk().shell.view != View::Cell {
+                    return TimeoutAction::ToDuration(DWELL);
+                }
+                tracing::debug!(?side, "drag held at the edge");
+                if state.layout_mut().go(side) {
+                    state.relayout();
+                    state.cue(crate::feedback::Cue::Tick);
+                }
+                TimeoutAction::ToDuration(DWELL)
+            });
     }
 
     /// Once a frame: when the windows moved under a still drag, it hears it is over another.
@@ -307,12 +374,28 @@ impl Subline {
         match by {
             By::Pointer => {
                 let pointer = self.seat.get_pointer().unwrap();
-                pointer.motion(self, under, &MotionEvent { location: at, serial: SERIAL_COUNTER.next_serial(), time });
+                pointer.motion(
+                    self,
+                    under,
+                    &MotionEvent {
+                        location: at,
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time,
+                    },
+                );
                 pointer.frame(self);
             }
             By::Touch(slot) => {
                 let touch = self.seat.get_touch().unwrap();
-                touch.motion(self, under, &TouchMotionEvent { slot: Some(slot).into(), location: at, time });
+                touch.motion(
+                    self,
+                    under,
+                    &TouchMotionEvent {
+                        slot: Some(slot).into(),
+                        location: at,
+                        time,
+                    },
+                );
                 touch.frame(self);
             }
         }
@@ -320,8 +403,21 @@ impl Subline {
 
     /// The icon's commit moves it by the offset its buffer was attached at.
     pub fn dnd_commit(&mut self, surface: &WlSurface) -> bool {
-        let Some(drag) = self.dnd.as_mut().filter(|d| d.icon.as_ref() == Some(surface)) else { return false };
-        let delta = with_states(surface, |states| states.cached_state.get::<SurfaceAttributes>().current().buffer_delta.take());
+        let Some(drag) = self
+            .dnd
+            .as_mut()
+            .filter(|d| d.icon.as_ref() == Some(surface))
+        else {
+            return false;
+        };
+        let delta = with_states(surface, |states| {
+            states
+                .cached_state
+                .get::<SurfaceAttributes>()
+                .current()
+                .buffer_delta
+                .take()
+        });
         drag.offset += delta.unwrap_or_default();
         self.request_redraw();
         true
@@ -329,17 +425,28 @@ impl Subline {
 
     pub fn dnd_send_frames(&self, output: &Output, time: Duration) {
         if let Some(icon) = self.dnd.as_ref().and_then(|d| d.icon.as_ref()) {
-            smithay::desktop::utils::send_frames_surface_tree(icon, output, time, None, |_, _| Some(output.clone()));
+            smithay::desktop::utils::send_frames_surface_tree(icon, output, time, None, |_, _| {
+                Some(output.clone())
+            });
         }
     }
 
     /// The icon at the point the drag follows, on the display showing `view`.
-    pub fn dnd_elements<R>(&self, renderer: &mut R, scale: f64, view: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
+    pub fn dnd_elements<R>(
+        &self,
+        renderer: &mut R,
+        scale: f64,
+        view: Rectangle<i32, Logical>,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
-        let Some(drag) = &self.dnd else { return Vec::new() };
-        let Some(icon) = drag.icon.as_ref().filter(|i| i.alive()) else { return Vec::new() };
+        let Some(drag) = &self.dnd else {
+            return Vec::new();
+        };
+        let Some(icon) = drag.icon.as_ref().filter(|i| i.alive()) else {
+            return Vec::new();
+        };
         let at = match drag.by {
             By::Pointer => self.seat.get_pointer().unwrap().current_location(),
             By::Touch(_) => drag.at,
@@ -348,10 +455,17 @@ impl Subline {
             return Vec::new();
         }
         let origin = (at + drag.offset.to_f64()).to_physical_precise_round(scale);
-        render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(renderer, icon, origin, scale, 1.0, Kind::Unspecified)
-            .into_iter()
-            .map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, 1.0)))
-            .collect()
+        render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
+            renderer,
+            icon,
+            origin,
+            scale,
+            1.0,
+            Kind::Unspecified,
+        )
+        .into_iter()
+        .map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, 1.0)))
+        .collect()
     }
 }
 
@@ -366,11 +480,22 @@ mod tests {
     #[test]
     fn a_side_is_near_an_edge_and_the_sides_go_first() {
         assert_eq!(edge_of(view(), (5.0, 300.0).into(), 20.0), Some(Dir::Left));
-        assert_eq!(edge_of(view(), (990.0, 5.0).into(), 20.0), Some(Dir::Right), "a corner counts as the side");
+        assert_eq!(
+            edge_of(view(), (990.0, 5.0).into(), 20.0),
+            Some(Dir::Right),
+            "a corner counts as the side"
+        );
         assert_eq!(edge_of(view(), (500.0, 10.0).into(), 20.0), Some(Dir::Up));
-        assert_eq!(edge_of(view(), (500.0, 590.0).into(), 20.0), Some(Dir::Down));
+        assert_eq!(
+            edge_of(view(), (500.0, 590.0).into(), 20.0),
+            Some(Dir::Down)
+        );
         assert_eq!(edge_of(view(), (500.0, 300.0).into(), 20.0), None);
-        assert_eq!(edge_of(view(), (1500.0, 300.0).into(), 20.0), None, "off the display");
+        assert_eq!(
+            edge_of(view(), (1500.0, 300.0).into(), 20.0),
+            None,
+            "off the display"
+        );
     }
 
     #[test]
@@ -378,9 +503,17 @@ mod tests {
         let mut dwell = Dwell::default();
         assert_eq!(dwell.at(None), None);
         let token = dwell.at(Some(Dir::Right)).expect("a timer");
-        assert_eq!(dwell.at(Some(Dir::Right)), None, "staying is not a new wait");
+        assert_eq!(
+            dwell.at(Some(Dir::Right)),
+            None,
+            "staying is not a new wait"
+        );
         assert_eq!(dwell.due(token), Some(Dir::Right));
-        assert_eq!(dwell.due(token), Some(Dir::Right), "and again while it stays");
+        assert_eq!(
+            dwell.due(token),
+            Some(Dir::Right),
+            "and again while it stays"
+        );
         dwell.at(None);
         assert_eq!(dwell.due(token), None, "it left");
         let again = dwell.at(Some(Dir::Right)).unwrap();

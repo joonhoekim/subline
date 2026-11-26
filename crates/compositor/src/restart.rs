@@ -44,25 +44,44 @@ pub unsafe fn remember() {
         std::env::remove_var(RESTARTED);
         std::env::remove_var(RESTARTED_LOCKED);
     }
-    let inherited = open_fds().into_iter().filter_map(|fd| Some((fd, identity(fd)?))).map(|(fd, (dev, ino))| (fd, dev, ino)).collect();
-    let start = Start { args: std::env::args_os().collect(), env: std::env::vars_os().collect(), restarted, locked, inherited };
+    let inherited = open_fds()
+        .into_iter()
+        .filter_map(|fd| Some((fd, identity(fd)?)))
+        .map(|(fd, (dev, ino))| (fd, dev, ino))
+        .collect();
+    let start = Start {
+        args: std::env::args_os().collect(),
+        env: std::env::vars_os().collect(),
+        restarted,
+        locked,
+        inherited,
+    };
     let _ = START.set(start);
 }
 
 /// The Wayland display the image before had, when this one is a restart.
 pub fn restarted() -> Option<String> {
-    START.get()?.restarted.as_ref().map(|s| s.to_string_lossy().into_owned())
+    START
+        .get()?
+        .restarted
+        .as_ref()
+        .map(|s| s.to_string_lossy().into_owned())
 }
 
 /// The image before was locked when it restarted.
 pub fn restarted_locked() -> bool {
-    START.get().is_some_and(|s| s.restarted.is_some() && s.locked)
+    START
+        .get()
+        .is_some_and(|s| s.restarted.is_some() && s.locked)
 }
 
 /// Spawns a helper that goes when the compositor does, restarts included.
 pub fn helper(command: &mut Command) -> std::io::Result<Child> {
     let child = crate::launch::dies_with_us(command).spawn()?;
-    HELPERS.lock().unwrap_or_else(|e| e.into_inner()).push(child.id());
+    HELPERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(child.id());
     Ok(child)
 }
 
@@ -74,7 +93,9 @@ fn stop_helpers() {
     let deadline = Instant::now() + HELPERS_WAIT;
     let mut left = pids;
     while !left.is_empty() && Instant::now() < deadline {
-        left.retain(|&pid| unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) } == 0);
+        left.retain(
+            |&pid| unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) } == 0,
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     for pid in left {
@@ -92,7 +113,9 @@ pub fn fitting(path: &Path) -> Result<PathBuf, String> {
     if !path.is_absolute() {
         return Err(format!("{}: not an absolute path", path.display()));
     }
-    let file = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = path
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     let me = unsafe { libc::geteuid() };
     let owned = |p: &Path, what: &str| -> Result<std::fs::Metadata, String> {
         let meta = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -120,13 +143,26 @@ fn binary() -> PathBuf {
         return into;
     }
     let exe = PathBuf::from("/proc/self/exe");
-    let Ok(link) = std::fs::read_link(&exe) else { return exe };
-    let path = PathBuf::from(link.to_string_lossy().strip_suffix(" (deleted)").map(OsString::from).unwrap_or_else(|| link.clone().into_os_string()));
+    let Ok(link) = std::fs::read_link(&exe) else {
+        return exe;
+    };
+    let path = PathBuf::from(
+        link.to_string_lossy()
+            .strip_suffix(" (deleted)")
+            .map(OsString::from)
+            .unwrap_or_else(|| link.clone().into_os_string()),
+    );
     if path.is_file() { path } else { exe }
 }
 
 fn open_fds() -> Vec<i32> {
-    std::fs::read_dir("/proc/self/fd").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).filter(|&fd| fd > 2).collect()
+    std::fs::read_dir("/proc/self/fd")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .filter(|&fd| fd > 2)
+        .collect()
 }
 
 fn identity(fd: i32) -> Option<(u64, u64)> {
@@ -166,7 +202,11 @@ fn exec(socket: &OsString, locked: bool) -> ! {
     if let Some(arg0) = start.args.first() {
         command.arg0(arg0);
     }
-    command.args(start.args.iter().skip(1)).env_clear().envs(start.env.iter().cloned()).env(RESTARTED, socket);
+    command
+        .args(start.args.iter().skip(1))
+        .env_clear()
+        .envs(start.env.iter().cloned())
+        .env(RESTARTED, socket);
     if locked {
         command.env(RESTARTED_LOCKED, "1");
     }
@@ -206,20 +246,26 @@ pub fn adopt() {
         .filter(|&pid| {
             let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
             // The command name may hold spaces and parentheses; the fields follow the last ')'.
-            stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse::<u32>().ok()) == Some(me)
+            stat.rsplit_once(')')
+                .and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse::<u32>().ok())
+                == Some(me)
         })
         .collect();
     if children.is_empty() {
         return;
     }
     tracing::info!(?children, "restart: adopted");
-    let _ = std::thread::Builder::new().name("adopted".into()).spawn(move || {
-        let mut left = children;
-        while !left.is_empty() {
-            left.retain(|&pid| unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } == 0);
-            std::thread::sleep(Duration::from_secs(1));
-        }
-    });
+    let _ = std::thread::Builder::new()
+        .name("adopted".into())
+        .spawn(move || {
+            let mut left = children;
+            while !left.is_empty() {
+                left.retain(
+                    |&pid| unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } == 0,
+                );
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        });
 }
 
 impl crate::state::Subline {

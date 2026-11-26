@@ -46,7 +46,10 @@ impl GammaControls {
     }
 
     fn of(&self, control: &ZwlrGammaControlV1) -> Option<Output> {
-        self.held.iter().find(|(_, c)| c == control).map(|(o, _)| o.clone())
+        self.held
+            .iter()
+            .find(|(_, c)| c == control)
+            .map(|(o, _)| o.clone())
     }
 }
 
@@ -55,7 +58,14 @@ pub fn init(dh: &DisplayHandle) {
 }
 
 impl GlobalDispatch2<ZwlrGammaControlManagerV1, Subline> for GammaGlobal {
-    fn bind(&self, _: &mut Subline, _: &DisplayHandle, _: &Client, manager: New<ZwlrGammaControlManagerV1>, data_init: &mut DataInit<'_, Subline>) {
+    fn bind(
+        &self,
+        _: &mut Subline,
+        _: &DisplayHandle,
+        _: &Client,
+        manager: New<ZwlrGammaControlManagerV1>,
+        data_init: &mut DataInit<'_, Subline>,
+    ) {
         data_init.init(manager, ManagerData);
     }
 
@@ -65,10 +75,27 @@ impl GlobalDispatch2<ZwlrGammaControlManagerV1, Subline> for GammaGlobal {
 }
 
 impl Dispatch2<ZwlrGammaControlManagerV1, Subline> for ManagerData {
-    fn request(&self, state: &mut Subline, _: &Client, _: &ZwlrGammaControlManagerV1, request: zwlr_gamma_control_manager_v1::Request, _: &DisplayHandle, data_init: &mut DataInit<'_, Subline>) {
-        let zwlr_gamma_control_manager_v1::Request::GetGammaControl { id, output } = request else { return };
+    fn request(
+        &self,
+        state: &mut Subline,
+        _: &Client,
+        _: &ZwlrGammaControlManagerV1,
+        request: zwlr_gamma_control_manager_v1::Request,
+        _: &DisplayHandle,
+        data_init: &mut DataInit<'_, Subline>,
+    ) {
+        let zwlr_gamma_control_manager_v1::Request::GetGammaControl { id, output } = request else {
+            return;
+        };
         let output = Output::from_resource(&output);
-        let free = output.as_ref().filter(|o| !state.protocols.gamma_control.held.iter().any(|(held, _)| held == *o));
+        let free = output.as_ref().filter(|o| {
+            !state
+                .protocols
+                .gamma_control
+                .held
+                .iter()
+                .any(|(held, _)| held == *o)
+        });
         match free.and_then(|o| Some((o.clone(), state.color.hardware(o).lut?))) {
             Some((output, size)) => {
                 let control = data_init.init(id, ControlData(size));
@@ -82,15 +109,33 @@ impl Dispatch2<ZwlrGammaControlManagerV1, Subline> for ManagerData {
 }
 
 impl Dispatch2<ZwlrGammaControlV1, Subline> for ControlData {
-    fn request(&self, state: &mut Subline, _: &Client, control: &ZwlrGammaControlV1, request: zwlr_gamma_control_v1::Request, _: &DisplayHandle, _: &mut DataInit<'_, Subline>) {
-        let zwlr_gamma_control_v1::Request::SetGamma { fd } = request else { return };
-        let Some(output) = state.protocols.gamma_control.of(control) else { return };
+    fn request(
+        &self,
+        state: &mut Subline,
+        _: &Client,
+        control: &ZwlrGammaControlV1,
+        request: zwlr_gamma_control_v1::Request,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Subline>,
+    ) {
+        let zwlr_gamma_control_v1::Request::SetGamma { fd } = request else {
+            return;
+        };
+        let Some(output) = state.protocols.gamma_control.of(control) else {
+            return;
+        };
         let mut ramp = vec![0u16; self.0 as usize * 3];
         let file = File::from(fd);
         let read = {
             // Safety: u16s are plain bytes, and the slice covers exactly them.
-            let bytes = unsafe { std::slice::from_raw_parts_mut(ramp.as_mut_ptr().cast::<u8>(), std::mem::size_of_val(ramp.as_slice())) };
-            file.read_exact_at(bytes, 0).and_then(|()| file.read_at(&mut [0], bytes.len() as u64))
+            let bytes = unsafe {
+                std::slice::from_raw_parts_mut(
+                    ramp.as_mut_ptr().cast::<u8>(),
+                    std::mem::size_of_val(ramp.as_slice()),
+                )
+            };
+            file.read_exact_at(bytes, 0)
+                .and_then(|()| file.read_at(&mut [0], bytes.len() as u64))
         };
         match read {
             Ok(0) => {
@@ -98,9 +143,17 @@ impl Dispatch2<ZwlrGammaControlV1, Subline> for ControlData {
                 state.request_redraw();
             }
             other => {
-                tracing::warn!(?other, output = output.name(), "gamma control: not a ramp of its size");
+                tracing::warn!(
+                    ?other,
+                    output = output.name(),
+                    "gamma control: not a ramp of its size"
+                );
                 control.failed();
-                state.protocols.gamma_control.held.retain(|(_, c)| c != control);
+                state
+                    .protocols
+                    .gamma_control
+                    .held
+                    .retain(|(_, c)| c != control);
                 state.color.set_ramp(&output, None);
                 state.request_redraw();
             }
@@ -108,8 +161,14 @@ impl Dispatch2<ZwlrGammaControlV1, Subline> for ControlData {
     }
 
     fn destroyed(&self, state: &mut Subline, _: ClientId, control: &ZwlrGammaControlV1) {
-        let Some(output) = state.protocols.gamma_control.of(control) else { return };
-        state.protocols.gamma_control.held.retain(|(_, c)| c != control);
+        let Some(output) = state.protocols.gamma_control.of(control) else {
+            return;
+        };
+        state
+            .protocols
+            .gamma_control
+            .held
+            .retain(|(_, c)| c != control);
         state.color.set_ramp(&output, None);
         state.request_redraw();
     }

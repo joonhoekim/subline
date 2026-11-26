@@ -36,11 +36,30 @@ pub struct GlassSlot {
 
 impl GlassSlot {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(rect: Rectangle<i32, Logical>, radius: i32, tint: [u8; 4], alpha: f32, covers: usize, glass: Glass, scale: f64) -> Self {
+    pub fn new(
+        rect: Rectangle<i32, Logical>,
+        radius: i32,
+        tint: [u8; 4],
+        alpha: f32,
+        covers: usize,
+        glass: Glass,
+        scale: f64,
+    ) -> Self {
         let geometry = rect.to_physical_precise_round(scale);
         let [r, g, b, a] = tint.map(|c| c as f32 / 255.0);
         let k = if a > 0.0 { glass.opacity / a } else { 0.0 };
-        Self { id: Id::new(), rect, geometry, radius: (radius as f64 * scale) as f32, tint: [r * k, g * k, b * k, glass.opacity], alpha, covers, clip: None, glass, scale }
+        Self {
+            id: Id::new(),
+            rect,
+            geometry,
+            radius: (radius as f64 * scale) as f32,
+            tint: [r * k, g * k, b * k, glass.opacity],
+            alpha,
+            covers,
+            clip: None,
+            glass,
+            scale,
+        }
     }
 }
 

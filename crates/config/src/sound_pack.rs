@@ -29,7 +29,15 @@ pub enum Class {
 }
 
 impl Class {
-    pub const ALL: [Self; 7] = [Self::Letter, Self::Space, Self::Enter, Self::Backspace, Self::Modifier, Self::Layer, Self::Other];
+    pub const ALL: [Self; 7] = [
+        Self::Letter,
+        Self::Space,
+        Self::Enter,
+        Self::Backspace,
+        Self::Modifier,
+        Self::Layer,
+        Self::Other,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -89,14 +97,20 @@ impl Pack {
 
     /// A built-in pack by name.
     pub fn built_in(name: &str) -> Option<Self> {
-        let make = |f: fn(Class, u32) -> Vec<f32>| -> [Vec<Samples>; 7] { Class::ALL.map(|class| (0..3).map(|v| Samples::from(f(class, v))).collect()) };
+        let make = |f: fn(Class, u32) -> Vec<f32>| -> [Vec<Samples>; 7] {
+            Class::ALL.map(|class| (0..3).map(|v| Samples::from(f(class, v))).collect())
+        };
         let classes = match name {
             "soft" => make(soft),
             "click" => make(click),
             "typewriter" => make(typewriter),
             _ => return None,
         };
-        Some(Self { name: name.to_owned(), classes, keys: Vec::new() })
+        Some(Self {
+            name: name.to_owned(),
+            classes,
+            keys: Vec::new(),
+        })
     }
 }
 
@@ -109,29 +123,45 @@ pub fn load(path: &Path) -> Result<Pack, String> {
         if meta.len() > MAX_SOUND_BYTES {
             return Err(format!("{file}: bigger than {MAX_SOUND_BYTES} bytes"));
         }
-        wav(&std::fs::read(&at).map_err(|e| format!("{file}: {e}"))?).map_err(|e| format!("{file}: {e}"))
+        wav(&std::fs::read(&at).map_err(|e| format!("{file}: {e}"))?)
+            .map_err(|e| format!("{file}: {e}"))
     })
 }
 
 /// A sound's file name: a WAV beside the pack, no way out of its folder.
 fn file_name(value: &toml::Value, at: &str) -> Result<String, String> {
-    let name = value.as_str().ok_or_else(|| format!("{at}: a file name in quotes"))?;
-    let ok = name.len() <= 64 && name.ends_with(".wav") && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
-    ok.then(|| name.to_owned()).ok_or_else(|| format!("{at}: {name:?} is not a .wav file's name beside the pack"))
+    let name = value
+        .as_str()
+        .ok_or_else(|| format!("{at}: a file name in quotes"))?;
+    let ok = name.len() <= 64
+        && name.ends_with(".wav")
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    ok.then(|| name.to_owned())
+        .ok_or_else(|| format!("{at}: {name:?} is not a .wav file's name beside the pack"))
 }
 
 /// One file name or a list of them.
 fn file_names(value: &toml::Value, at: &str) -> Result<Vec<String>, String> {
     match value.as_array() {
-        Some(list) if !list.is_empty() && list.len() <= 8 => list.iter().map(|v| file_name(v, at)).collect(),
+        Some(list) if !list.is_empty() && list.len() <= 8 => {
+            list.iter().map(|v| file_name(v, at)).collect()
+        }
         Some(_) => Err(format!("{at}: one to eight files")),
         None => Ok(vec![file_name(value, at)?]),
     }
 }
 
 /// Reads a pack from its text, reading each sound it names with `read` (once each).
-pub fn parse(text: &str, mut read: impl FnMut(&str) -> Result<Vec<f32>, String>) -> Result<Pack, String> {
-    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("TOML: {}", e.message()))?;
+pub fn parse(
+    text: &str,
+    mut read: impl FnMut(&str) -> Result<Vec<f32>, String>,
+) -> Result<Pack, String> {
+    let table: toml::Table = text
+        .parse()
+        .map_err(|e: toml::de::Error| format!("TOML: {}", e.message()))?;
     let mut name = String::new();
     let mut classes: [Vec<String>; 7] = Default::default();
     let mut keys: Vec<(String, Vec<String>)> = Vec::new();
@@ -145,7 +175,15 @@ pub fn parse(text: &str, mut read: impl FnMut(&str) -> Result<Vec<f32>, String>)
             "name" => name = value.as_str().ok_or("name: text")?.to_owned(),
             "class" => {
                 for (class, files) in value.as_table().ok_or("class: written [class]")? {
-                    let c = Class::ALL.into_iter().find(|c| c.name() == class).ok_or_else(|| format!("class.{class}: not a class; {}", Class::ALL.map(Class::name).join(", ")))?;
+                    let c = Class::ALL
+                        .into_iter()
+                        .find(|c| c.name() == class)
+                        .ok_or_else(|| {
+                            format!(
+                                "class.{class}: not a class; {}",
+                                Class::ALL.map(Class::name).join(", ")
+                            )
+                        })?;
                     classes[c as usize] = file_names(files, &format!("class.{class}"))?;
                 }
             }
@@ -154,12 +192,19 @@ pub fn parse(text: &str, mut read: impl FnMut(&str) -> Result<Vec<f32>, String>)
                 for (key, files) in value.as_table().ok_or("key: written [key]")? {
                     let one_char = key.chars().count() == 1 && !key.chars().any(char::is_control);
                     if !one_char && !words.contains(&key.as_str()) {
-                        return Err(format!("key.{key}: not one character nor one of {}", words.join(", ")));
+                        return Err(format!(
+                            "key.{key}: not one character nor one of {}",
+                            words.join(", ")
+                        ));
                     }
                     keys.push((key.clone(), file_names(files, &format!("key.{key}"))?));
                 }
             }
-            other => return Err(format!("{other}: not a key of a sound pack; version, name, [class] or [key]")),
+            other => {
+                return Err(format!(
+                    "{other}: not a key of a sound pack; version, name, [class] or [key]"
+                ));
+            }
         }
     }
     if classes[Class::Letter as usize].is_empty() {
@@ -190,8 +235,15 @@ pub fn parse(text: &str, mut read: impl FnMut(&str) -> Result<Vec<f32>, String>)
             false => sounds(&classes[class as usize])?,
         };
     }
-    let keys = keys.into_iter().map(|(k, files)| Ok((k, sounds(&files)?))).collect::<Result<_, String>>()?;
-    Ok(Pack { name, classes: out, keys })
+    let keys = keys
+        .into_iter()
+        .map(|(k, files)| Ok((k, sounds(&files)?)))
+        .collect::<Result<_, String>>()?;
+    Ok(Pack {
+        name,
+        classes: out,
+        keys,
+    })
 }
 
 /// A WAV file's samples, mixed down to mono and brought to `RATE`: PCM of 8, 16, 24 or 32 bits
@@ -205,7 +257,9 @@ pub fn wav(bytes: &[u8]) -> Result<Vec<f32>, String> {
     while at + 8 <= bytes.len() {
         let id = &bytes[at..at + 4];
         let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize;
-        let body = bytes.get(at + 8..at + 8 + size).ok_or("a chunk runs past the end")?;
+        let body = bytes
+            .get(at + 8..at + 8 + size)
+            .ok_or("a chunk runs past the end")?;
         match id {
             b"fmt " if size >= 16 => format = Some(body),
             b"data" => data = Some(body),
@@ -238,13 +292,22 @@ pub fn wav(bytes: &[u8]) -> Result<Vec<f32>, String> {
     };
     let frame = width * channels;
     if sample(&[0; 4]).is_none() {
-        return Err(format!("format {tag} of {bits} bits; PCM of 8, 16, 24 or 32 bits or 32-bit float"));
+        return Err(format!(
+            "format {tag} of {bits} bits; PCM of 8, 16, 24 or 32 bits or 32-bit float"
+        ));
     }
     let frames = data.len() / frame;
     if frames as f64 / rate as f64 > MAX_SECONDS {
         return Err(format!("longer than {MAX_SECONDS} s"));
     }
-    let mono: Vec<f32> = (0..frames).map(|i| (0..channels).filter_map(|c| sample(&data[i * frame + c * width..])).sum::<f32>() / channels as f32).collect();
+    let mono: Vec<f32> = (0..frames)
+        .map(|i| {
+            (0..channels)
+                .filter_map(|c| sample(&data[i * frame + c * width..]))
+                .sum::<f32>()
+                / channels as f32
+        })
+        .collect();
     if rate == RATE {
         return Ok(mono);
     }
@@ -284,7 +347,9 @@ fn ping(t: f64, hz: f64, decay_ms: f64) -> f64 {
 /// `ms` long, from `f(t, noise)`, its peak at `peak`.
 fn shape(ms: f64, peak: f32, seed: u32, mut f: impl FnMut(f64, f32) -> f64) -> Vec<f32> {
     let mut n = noise(seed);
-    let mut out: Vec<f32> = (0..len(ms)).map(|i| f(i as f64 / RATE as f64, n()) as f32).collect();
+    let mut out: Vec<f32> = (0..len(ms))
+        .map(|i| f(i as f64 / RATE as f64, n()) as f32)
+        .collect();
     let top = out.iter().fold(0f32, |m, s| m.max(s.abs())).max(1e-6);
     let fade = len(2.0).min(out.len());
     let end = out.len();
@@ -308,7 +373,11 @@ fn soft(class: Class, variant: u32) -> Vec<f32> {
         Class::Other => (280.0, 24.0),
     };
     let hz = hz * (1.0 + 0.04 * variant as f64);
-    shape(ms, 0.5, variant, |t, n| ping(t, hz, 9.0) * 0.8 + ping(t, hz * 9.0, 1.2) * 0.25 + f64::from(n) * (-t * 1000.0 / 0.8).exp() * 0.2)
+    shape(ms, 0.5, variant, |t, n| {
+        ping(t, hz, 9.0) * 0.8
+            + ping(t, hz * 9.0, 1.2) * 0.25
+            + f64::from(n) * (-t * 1000.0 / 0.8).exp() * 0.2
+    })
 }
 
 /// A crisp click: a short burst of noise and a high tick.
@@ -318,17 +387,27 @@ fn click(class: Class, variant: u32) -> Vec<f32> {
         _ => (3800.0, 10.0),
     };
     let hz = hz * (1.0 + 0.05 * variant as f64);
-    shape(ms, 0.45, 7 + variant, |t, n| ping(t, hz, 1.5) * 0.6 + f64::from(n) * (-t * 1000.0 / 1.0).exp())
+    shape(ms, 0.45, 7 + variant, |t, n| {
+        ping(t, hz, 1.5) * 0.6 + f64::from(n) * (-t * 1000.0 / 1.0).exp()
+    })
 }
 
 /// A typebar striking, and a bell for Enter.
 fn typewriter(class: Class, variant: u32) -> Vec<f32> {
     match class {
-        Class::Enter => shape(420.0, 0.45, 31, |t, n| ping(t, 1760.0, 140.0) + ping(t, 2640.0, 90.0) * 0.5 + f64::from(n) * (-t * 1000.0 / 2.0).exp() * 0.6),
-        Class::Space => shape(45.0, 0.6, 17 + variant, |t, n| ping(t, 95.0, 14.0) + f64::from(n) * (-t * 1000.0 / 3.0).exp() * 0.5),
+        Class::Enter => shape(420.0, 0.45, 31, |t, n| {
+            ping(t, 1760.0, 140.0)
+                + ping(t, 2640.0, 90.0) * 0.5
+                + f64::from(n) * (-t * 1000.0 / 2.0).exp() * 0.6
+        }),
+        Class::Space => shape(45.0, 0.6, 17 + variant, |t, n| {
+            ping(t, 95.0, 14.0) + f64::from(n) * (-t * 1000.0 / 3.0).exp() * 0.5
+        }),
         _ => {
             let hz = 130.0 * (1.0 + 0.06 * variant as f64);
-            shape(38.0, 0.6, 23 + variant, |t, n| ping(t, hz, 10.0) * 0.7 + f64::from(n) * (-t * 1000.0 / 2.5).exp())
+            shape(38.0, 0.6, 23 + variant, |t, n| {
+                ping(t, hz, 10.0) * 0.7 + f64::from(n) * (-t * 1000.0 / 2.5).exp()
+            })
         }
     }
 }
@@ -345,9 +424,16 @@ mod tests {
                 let sounds = pack.sounds(class);
                 assert!(!sounds.is_empty(), "{name} {class:?}");
                 for s in sounds {
-                    assert!(s.len() > len(5.0) && s.len() <= len(500.0), "{name} {class:?}: {} samples", s.len());
+                    assert!(
+                        s.len() > len(5.0) && s.len() <= len(500.0),
+                        "{name} {class:?}: {} samples",
+                        s.len()
+                    );
                     assert!(s.iter().all(|x| x.abs() <= 0.61), "{name} {class:?} clips");
-                    assert!(s.last().unwrap().abs() < 0.05, "{name} {class:?} ends in a click");
+                    assert!(
+                        s.last().unwrap().abs() < 0.05,
+                        "{name} {class:?} ends in a click"
+                    );
                 }
             }
         }
@@ -356,7 +442,10 @@ mod tests {
 
     /// A WAV of `samples` (16-bit) at `rate` with `channels`, each frame the same in all.
     fn wav_of(samples: &[i16], rate: u32, channels: u16) -> Vec<u8> {
-        let data: Vec<u8> = samples.iter().flat_map(|s| std::iter::repeat_n(s.to_le_bytes(), channels as usize).flatten()).collect();
+        let data: Vec<u8> = samples
+            .iter()
+            .flat_map(|s| std::iter::repeat_n(s.to_le_bytes(), channels as usize).flatten())
+            .collect();
         let mut out = b"RIFF".to_vec();
         out.extend((36 + data.len() as u32).to_le_bytes());
         out.extend(b"WAVEfmt ");
@@ -379,7 +468,11 @@ mod tests {
         assert_eq!(s, [0.5, -0.5, 0.0], "stereo mixed down");
         let s = wav(&wav_of(&[0; 24_000], 24_000, 1)).unwrap();
         assert_eq!(s.len(), 48_000, "brought up to 48 kHz");
-        assert!(wav(&wav_of(&[0; 3 * 48_000], RATE, 1)).unwrap_err().contains("longer"));
+        assert!(
+            wav(&wav_of(&[0; 3 * 48_000], RATE, 1))
+                .unwrap_err()
+                .contains("longer")
+        );
         assert!(wav(b"RIFF....WAVEjunk").is_err());
         assert!(wav(b"OggS").unwrap_err().contains("not a WAV"));
     }
@@ -405,44 +498,97 @@ space = "bell.wav"
         .unwrap();
         assert_eq!(read, ["a.wav", "b.wav", "bell.wav"], "each file once");
         assert_eq!(pack.sounds(Class::Letter).len(), 2);
-        assert_eq!(pack.sounds(Class::Modifier).len(), 2, "a class not given has the letters'");
-        assert_eq!(pack.sounds_for(Class::Letter, Some(KeyId::Char('ㅂ')))[0][0], 2.0);
-        assert_eq!(pack.sounds_for(Class::Space, Some(KeyId::Word("space")))[0][0], 3.0);
-        assert_eq!(pack.sounds_for(Class::Letter, Some(KeyId::Char('q'))).len(), 2, "no sound of its own: the class's");
+        assert_eq!(
+            pack.sounds(Class::Modifier).len(),
+            2,
+            "a class not given has the letters'"
+        );
+        assert_eq!(
+            pack.sounds_for(Class::Letter, Some(KeyId::Char('ㅂ')))[0][0],
+            2.0
+        );
+        assert_eq!(
+            pack.sounds_for(Class::Space, Some(KeyId::Word("space")))[0][0],
+            3.0
+        );
+        assert_eq!(
+            pack.sounds_for(Class::Letter, Some(KeyId::Char('q'))).len(),
+            2,
+            "no sound of its own: the class's"
+        );
     }
 
     #[test]
     fn anything_unknown_breaks_a_pack_with_where() {
         let broken = |text: &str| parse(text, |_| Ok(vec![0.0])).unwrap_err();
-        assert!(broken("[class]
+        assert!(
+            broken(
+                "[class]
 space = \"a.wav\"
-").contains("letter"));
-        assert!(broken("[class]
+"
+            )
+            .contains("letter")
+        );
+        assert!(
+            broken(
+                "[class]
 letter = \"a.wav\"
 sparkle = \"b.wav\"
-").contains("sparkle"));
-        assert!(broken("[class]
+"
+            )
+            .contains("sparkle")
+        );
+        assert!(
+            broken(
+                "[class]
 letter = \"../a.wav\"
-").contains("beside the pack"));
-        assert!(broken("[class]
+"
+            )
+            .contains("beside the pack")
+        );
+        assert!(
+            broken(
+                "[class]
 letter = \"a.mp3\"
-").contains("a.mp3"));
-        assert!(broken("[class]
+"
+            )
+            .contains("a.mp3")
+        );
+        assert!(
+            broken(
+                "[class]
 letter = \"a.wav\"
 [key]
 jump = \"a.wav\"
-").contains("jump"));
-        assert!(broken("[class]
+"
+            )
+            .contains("jump")
+        );
+        assert!(
+            broken(
+                "[class]
 letter = \"a.wav\"
 colour = 1
-").contains("colour"));
-        assert!(broken("version = 2
+"
+            )
+            .contains("colour")
+        );
+        assert!(
+            broken(
+                "version = 2
 [class]
 letter = \"a.wav\"
-").contains("version"));
-        let missing = parse("[class]
+"
+            )
+            .contains("version")
+        );
+        let missing = parse(
+            "[class]
 letter = \"a.wav\"
-", |f| Err(format!("{f}: no such file"))).unwrap_err();
+",
+            |f| Err(format!("{f}: no such file")),
+        )
+        .unwrap_err();
         assert!(missing.contains("a.wav"));
     }
 

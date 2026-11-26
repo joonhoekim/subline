@@ -92,15 +92,25 @@ impl Resize {
         if self.drew.is_none() && drew_asked(&self.window) {
             self.drew = Some(now);
         }
-        let followed = || self.content.iter().all(|(surface, size)| !surface.alive() || surface_size(surface).is_none_or(|s| s != *size));
-        if self.drew.is_some_and(|d| now.duration_since(d) >= FOLLOW || followed()) {
+        let followed = || {
+            self.content.iter().all(|(surface, size)| {
+                !surface.alive() || surface_size(surface).is_none_or(|s| s != *size)
+            })
+        };
+        if self
+            .drew
+            .is_some_and(|d| now.duration_since(d) >= FOLLOW || followed())
+        {
             self.fade = Some(now);
             self.moving = true;
         }
     }
 
     fn faded(&self, now: Instant) -> f64 {
-        self.fade.map_or(0.0, |f| (crate::motion::timed(now.duration_since(f).as_secs_f64()) / FADE.as_secs_f64()).min(1.0))
+        self.fade.map_or(0.0, |f| {
+            (crate::motion::timed(now.duration_since(f).as_secs_f64()) / FADE.as_secs_f64())
+                .min(1.0)
+        })
     }
 }
 
@@ -136,7 +146,11 @@ pub struct Ghost {
 
 /// How big a window coming or going is drawn at `shown` (0..1), around its middle.
 pub fn grown(grow: f64, shown: f64) -> f64 {
-    if crate::motion::reduced() { 1.0 } else { grow + (1.0 - grow) * shown }
+    if crate::motion::reduced() {
+        1.0
+    } else {
+        grow + (1.0 - grow) * shown
+    }
 }
 
 impl WindowFades {
@@ -147,13 +161,21 @@ impl WindowFades {
 
     /// Whether `window` waits for its first frame to fade in.
     pub fn waits(&self, window: &Window) -> bool {
-        self.appearing.iter().any(|(w, r)| w == window && r.is_none())
+        self.appearing
+            .iter()
+            .any(|(w, r)| w == window && r.is_none())
     }
 
     /// `window` drew its first frame: it fades in, or with `shows` false (it went somewhere
     /// else than a grid) comes as it is.
     pub fn drew(&mut self, window: &Window, shows: bool, now: Instant, omega: f64) {
-        let Some(i) = self.appearing.iter().position(|(w, r)| w == window && r.is_none()) else { return };
+        let Some(i) = self
+            .appearing
+            .iter()
+            .position(|(w, r)| w == window && r.is_none())
+        else {
+            return;
+        };
         if !shows {
             self.appearing.remove(i);
             return;
@@ -178,12 +200,17 @@ impl WindowFades {
             None => w.alive(),
         });
         self.closing.retain_mut(|g| !g.reveal.settled(now, SETTLED));
-        self.turning.retain_mut(|t| t.window.alive() && !t.reveal.settled(now, SETTLED));
+        self.turning
+            .retain_mut(|t| t.window.alive() && !t.reveal.settled(now, SETTLED));
         self.resizing.retain_mut(|r| {
             r.follow(now);
-            let turned = r.turn.as_mut().is_some_and(|(_, reveal)| !reveal.settled(now, SETTLED));
+            let turned = r
+                .turn
+                .as_mut()
+                .is_some_and(|(_, reveal)| !reveal.settled(now, SETTLED));
             let fading = r.fade.is_some() && r.faded(now) < 1.0;
-            r.moving = turned || fading || (r.turn.is_some() && r.fade.is_none() && drew_asked(&r.window));
+            r.moving =
+                turned || fading || (r.turn.is_some() && r.fade.is_none() && drew_asked(&r.window));
             r.window.alive() && (r.moving || !drew_asked(&r.window))
         });
         self.kept.clear();
@@ -230,7 +257,16 @@ impl WindowFades {
     /// is late to draw its new size, and what shows there: its look when it turned covering the
     /// rectangle until its content drew the new size, then fading out over that.
     #[allow(clippy::too_many_arguments)]
-    pub fn late_elements<R>(&mut self, renderer: &mut R, window: &Window, drawn: Rectangle<f64, Logical>, laid: Rectangle<f64, Logical>, scale: f64, alpha: f32, now: Instant) -> Option<(Rectangle<f64, Logical>, Vec<ShellElement<R>>)>
+    pub fn late_elements<R>(
+        &mut self,
+        renderer: &mut R,
+        window: &Window,
+        drawn: Rectangle<f64, Logical>,
+        laid: Rectangle<f64, Logical>,
+        scale: f64,
+        alpha: f32,
+        now: Instant,
+    ) -> Option<(Rectangle<f64, Logical>, Vec<ShellElement<R>>)>
     where
         R: Bake,
     {
@@ -243,7 +279,12 @@ impl WindowFades {
             };
             let mut reveal = Reveal::at(0.0);
             reveal.aim(true, now, r.omega);
-            let off = [from.loc.x - laid.loc.x, from.loc.y - laid.loc.y, from.size.w - laid.size.w, from.size.h - laid.size.h];
+            let off = [
+                from.loc.x - laid.loc.x,
+                from.loc.y - laid.loc.y,
+                from.size.w - laid.size.w,
+                from.size.h - laid.size.h,
+            ];
             r.turn = Some((off, reveal));
             r.moving = true;
             r.size = window.geometry().size.to_f64();
@@ -251,17 +292,35 @@ impl WindowFades {
         }
         let (off, reveal) = r.turn.as_ref()?;
         let k = 1.0 - reveal.value(now);
-        let rect = Rectangle::new((laid.loc.x + off[0] * k, laid.loc.y + off[1] * k).into(), (laid.size.w + off[2] * k, laid.size.h + off[3] * k).into());
+        let rect = Rectangle::new(
+            (laid.loc.x + off[0] * k, laid.loc.y + off[1] * k).into(),
+            (laid.size.w + off[2] * k, laid.size.h + off[3] * k).into(),
+        );
         r.drawn = Some(rect);
         r.follow(now);
         let mut elements = Vec::new();
         let gone = r.faded(now);
-        if let (Some(kept), true) = (R::kept(&mut r.picture), gone < 1.0 && r.size.w > 0.0 && r.size.h > 0.0) {
+        if let (Some(kept), true) = (
+            R::kept(&mut r.picture),
+            gone < 1.0 && r.size.w > 0.0 && r.size.h > 0.0,
+        ) {
             let k = (rect.size.w / r.size.w).max(rect.size.h / r.size.h);
-            let part = Rectangle::new((r.size.upscale(k) - rect.size).downscale(2.0 * k).to_point(), rect.size.downscale(k));
+            let part = Rectangle::new(
+                (r.size.upscale(k) - rect.size)
+                    .downscale(2.0 * k)
+                    .to_point(),
+                rect.size.downscale(k),
+            );
             let src = part.upscale(scale);
             let loc = rect.loc.to_i32_round();
-            elements.push(kept.element_src(0, src, loc, rect.size.to_i32_round(), scale, (alpha * (1.0 - gone) as f32) as f64));
+            elements.push(kept.element_src(
+                0,
+                src,
+                loc,
+                rect.size.to_i32_round(),
+                scale,
+                (alpha * (1.0 - gone) as f32) as f64,
+            ));
         }
         elements.extend(turned_elements(renderer, window, rect, scale, alpha));
         Some((rect, elements))
@@ -269,10 +328,21 @@ impl WindowFades {
 
     /// How far the new look of each window of `windows` late to draw its new size has come in,
     /// in thousandths.
-    pub fn late_state<'a>(&self, windows: impl Iterator<Item = &'a Window>, now: Instant) -> Vec<subline_ipc::Appearing> {
+    pub fn late_state<'a>(
+        &self,
+        windows: impl Iterator<Item = &'a Window>,
+        now: Instant,
+    ) -> Vec<subline_ipc::Appearing> {
         windows
-            .filter_map(|w| self.resizing.iter().find(|r| &r.window == w && r.turn.is_some()))
-            .map(|r| subline_ipc::Appearing { id: crate::state::window_id(&r.window), shown: (r.faded(now) * 1000.0).round() as u32 })
+            .filter_map(|w| {
+                self.resizing
+                    .iter()
+                    .find(|r| &r.window == w && r.turn.is_some())
+            })
+            .map(|r| subline_ipc::Appearing {
+                id: crate::state::window_id(&r.window),
+                shown: (r.faded(now) * 1000.0).round() as u32,
+            })
             .collect()
     }
 
@@ -281,53 +351,103 @@ impl WindowFades {
     }
 
     /// Where `window`, laid out at `content` (screen, logical), is drawn while it turns.
-    pub fn turned(&self, window: &Window, content: Rectangle<f64, Logical>, now: Instant) -> Option<Rectangle<f64, Logical>> {
+    pub fn turned(
+        &self,
+        window: &Window,
+        content: Rectangle<f64, Logical>,
+        now: Instant,
+    ) -> Option<Rectangle<f64, Logical>> {
         let turn = self.turning.iter().find(|t| &t.window == window)?;
         let t = turn.reveal.value(now);
         let mix = |a: f64, b: f64| a + (b - a) * t;
         let (a, b) = (turn.from, content);
-        Some(Rectangle::new((mix(a.loc.x, b.loc.x), mix(a.loc.y, b.loc.y)).into(), (mix(a.size.w, b.size.w), mix(a.size.h, b.size.h)).into()))
+        Some(Rectangle::new(
+            (mix(a.loc.x, b.loc.x), mix(a.loc.y, b.loc.y)).into(),
+            (mix(a.size.w, b.size.w), mix(a.size.h, b.size.h)).into(),
+        ))
     }
 
     /// How far each window of `windows` turning is, in thousandths.
-    pub fn turning_state<'a>(&self, windows: impl Iterator<Item = &'a Window>, now: Instant) -> Vec<subline_ipc::Appearing> {
+    pub fn turning_state<'a>(
+        &self,
+        windows: impl Iterator<Item = &'a Window>,
+        now: Instant,
+    ) -> Vec<subline_ipc::Appearing> {
         windows
             .filter_map(|w| self.turning.iter().find(|t| &t.window == w))
-            .map(|t| subline_ipc::Appearing { id: crate::state::window_id(&t.window), shown: (t.reveal.value(now).clamp(0.0, 1.0) * 1000.0).round() as u32 })
+            .map(|t| subline_ipc::Appearing {
+                id: crate::state::window_id(&t.window),
+                shown: (t.reveal.value(now).clamp(0.0, 1.0) * 1000.0).round() as u32,
+            })
             .collect()
     }
 
     /// How much of each window still fading in on `windows` shows, in thousandths.
-    pub fn appearing_state<'a>(&self, windows: impl Iterator<Item = &'a Window>, now: Instant) -> Vec<subline_ipc::Appearing> {
+    pub fn appearing_state<'a>(
+        &self,
+        windows: impl Iterator<Item = &'a Window>,
+        now: Instant,
+    ) -> Vec<subline_ipc::Appearing> {
         windows
             .filter(|w| self.appearing.iter().any(|(a, _)| a == *w))
-            .map(|w| subline_ipc::Appearing { id: crate::state::window_id(w), shown: (self.shown(w, now) * 1000.0).round() as u32 })
+            .map(|w| subline_ipc::Appearing {
+                id: crate::state::window_id(w),
+                shown: (self.shown(w, now) * 1000.0).round() as u32,
+            })
             .collect()
     }
 
     /// How much of each closed window still shows on `output`, in thousandths.
     pub fn closing_state(&self, output: &Output, now: Instant) -> Vec<u32> {
-        self.closing.iter().filter(|g| &g.output == output).map(|g| (g.reveal.value(now).clamp(0.0, 1.0) * 1000.0).round() as u32).collect()
+        self.closing
+            .iter()
+            .filter(|g| &g.output == output)
+            .map(|g| (g.reveal.value(now).clamp(0.0, 1.0) * 1000.0).round() as u32)
+            .collect()
     }
 
     /// The closed windows on `output`, front first, moved by how far the view is now from where
     /// it was then: under the camera's `presence`.
     /// Those `front` go over the top bar with the fullscreen windows.
     #[allow(clippy::too_many_arguments)]
-    pub fn ghost_elements<R: crate::bake::Bake>(&self, renderer: &R, output: &Output, front: bool, now: Instant, scale: f64, presence: f32, view: Point<f64, Logical>, grow: f64) -> Vec<ShellElement<R>> {
+    pub fn ghost_elements<R: crate::bake::Bake>(
+        &self,
+        renderer: &R,
+        output: &Output,
+        front: bool,
+        now: Instant,
+        scale: f64,
+        presence: f32,
+        view: Point<f64, Logical>,
+        grow: f64,
+    ) -> Vec<ShellElement<R>> {
         let mut elements = Vec::new();
-        for ghost in self.closing.iter().filter(|g| &g.output == output && g.front == front) {
+        for ghost in self
+            .closing
+            .iter()
+            .filter(|g| &g.output == output && g.front == front)
+        {
             let shown = ghost.reveal.value(now).clamp(0.0, 1.0);
             if shown <= 0.0 {
                 continue;
             }
             let k = grown(grow, shown);
             let rect = ghost.rect;
-            let middle = rect.loc + rect.size.downscale(2.0).to_point() + (view - ghost.base).upscale(ghost.zoom);
+            let middle = rect.loc
+                + rect.size.downscale(2.0).to_point()
+                + (view - ghost.base).upscale(ghost.zoom);
             let zoom = ghost.zoom * k;
-            let origin = (middle - rect.size.upscale(k).downscale(2.0).to_point() - ghost.inset.upscale(zoom)).to_physical_precise_round(scale);
+            let origin = (middle
+                - rect.size.upscale(k).downscale(2.0).to_point()
+                - ghost.inset.upscale(zoom))
+            .to_physical_precise_round(scale);
             for surface in &ghost.surfaces {
-                let (Some(texture), Some(view)) = (renderer.kept_texture(&surface.state, surface.pixels.as_ref()), surface.state.view()) else { continue };
+                let (Some(texture), Some(view)) = (
+                    renderer.kept_texture(&surface.state, surface.pixels.as_ref()),
+                    surface.state.view(),
+                ) else {
+                    continue;
+                };
                 let element = TextureRenderElement::from_static_texture(
                     surface.id.clone(),
                     renderer.context_id(),
@@ -341,7 +461,9 @@ impl WindowFades {
                     None,
                     Kind::Unspecified,
                 );
-                elements.push(ShellElement::Kept(RescaleRenderElement::from_element(element, origin, zoom)));
+                elements.push(ShellElement::Kept(RescaleRenderElement::from_element(
+                    element, origin, zoom,
+                )));
             }
         }
         elements
@@ -350,8 +472,11 @@ impl WindowFades {
 
 /// Whether `window` drew the size it was last asked.
 fn drew_asked(window: &Window) -> bool {
-    let Some(toplevel) = window.toplevel() else { return true };
-    toplevel.with_pending_state(|s| s.size) == toplevel.with_committed_state(|s| s.and_then(|s| s.size))
+    let Some(toplevel) = window.toplevel() else {
+        return true;
+    };
+    toplevel.with_pending_state(|s| s.size)
+        == toplevel.with_committed_state(|s| s.and_then(|s| s.size))
 }
 
 /// `window`'s surfaces holding a quarter of its content or more, with their sizes.
@@ -380,30 +505,55 @@ impl crate::bake::Picture for () {
 }
 
 /// `window` drawn into a texture as it shows now, its content's rectangle at `scale`.
-fn picture<R>(renderer: &mut R, window: &Window, scale: f64, kept: &mut Option<crate::bake::Baked<R::TextureId, ()>>)
-where
+fn picture<R>(
+    renderer: &mut R,
+    window: &Window,
+    scale: f64,
+    kept: &mut Option<crate::bake::Baked<R::TextureId, ()>>,
+) where
     R: Bake,
 {
     let geometry = window.geometry();
     let origin = Point::<i32, Logical>::default() - geometry.loc;
     let origin = origin.to_physical_precise_round(scale);
     let elements: Vec<ShellElement<R>> = window
-        .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, Scale::from(scale), 1.0)
+        .render_elements::<WaylandSurfaceRenderElement<R>>(
+            renderer,
+            origin,
+            Scale::from(scale),
+            1.0,
+        )
         .into_iter()
         .map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, 1.0)))
         .collect();
-    crate::bake::bake_into(renderer, kept, (), geometry.size.to_physical_precise_round(scale), scale, &elements);
+    crate::bake::bake_into(
+        renderer,
+        kept,
+        (),
+        geometry.size.to_physical_precise_round(scale),
+        scale,
+        &elements,
+    );
 }
 
 /// The size `window` is laid out at: what it was last asked to be, before it draws it.
 pub fn laid_size(window: &Window) -> smithay::utils::Size<f64, Logical> {
-    let asked = window.toplevel().and_then(|t| t.with_pending_state(|s| s.size)).filter(|s| s.w > 0 && s.h > 0);
+    let asked = window
+        .toplevel()
+        .and_then(|t| t.with_pending_state(|s| s.size))
+        .filter(|s| s.w > 0 && s.h > 0);
     asked.unwrap_or(window.geometry().size).to_f64()
 }
 
 /// `window` drawn into `rect` (screen, logical) as it turns: its buffer covering the rectangle
 /// around its middle, cut to it.
-pub fn turned_elements<R>(renderer: &mut R, window: &Window, rect: Rectangle<f64, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>
+pub fn turned_elements<R>(
+    renderer: &mut R,
+    window: &Window,
+    rect: Rectangle<f64, Logical>,
+    scale: f64,
+    alpha: f32,
+) -> Vec<ShellElement<R>>
 where
     R: crate::bake::Bake,
 {
@@ -412,13 +562,27 @@ where
         return Vec::new();
     }
     let k = (rect.size.w / geometry.size.w).max(rect.size.h / geometry.size.h);
-    let content = rect.loc + (rect.size - geometry.size.upscale(k)).downscale(2.0).to_point();
+    let content = rect.loc
+        + (rect.size - geometry.size.upscale(k))
+            .downscale(2.0)
+            .to_point();
     let origin = (content - geometry.loc.upscale(k)).to_physical_precise_round(scale);
     let crop = rect.to_physical_precise_round(scale);
     window
-        .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, Scale::from(scale), alpha)
+        .render_elements::<WaylandSurfaceRenderElement<R>>(
+            renderer,
+            origin,
+            Scale::from(scale),
+            alpha,
+        )
         .into_iter()
-        .filter_map(|e| CropRenderElement::from_element(RescaleRenderElement::from_element(e, origin, k), scale, crop))
+        .filter_map(|e| {
+            CropRenderElement::from_element(
+                RescaleRenderElement::from_element(e, origin, k),
+                scale,
+                crop,
+            )
+        })
         .map(ShellElement::Turned)
         .collect()
 }
@@ -440,7 +604,9 @@ fn take(root: &WlSurface, copy: bool) -> Vec<Kept> {
     );
     // A surface on its way out has let go of its subsurfaces, itself among them.
     if kept.is_empty() {
-        kept.extend(with_states(root, |states| take_one(states, Point::default(), copy)));
+        kept.extend(with_states(root, |states| {
+            take_one(states, Point::default(), copy)
+        }));
     }
     kept
 }
@@ -456,8 +622,17 @@ fn take_one(states: &SurfaceData, at: Point<f64, Logical>, copy: bool) -> Option
     let mut guard = data.lock().unwrap();
     let view = guard.view()?;
     let state = std::mem::take(&mut *guard);
-    let pixels = if copy { state.buffer().and_then(|b| copy_shm(b)) } else { None };
-    Some(Kept { offset: at + view.offset.to_f64(), state, pixels, id: Id::new() })
+    let pixels = if copy {
+        state.buffer().and_then(|b| copy_shm(b))
+    } else {
+        None
+    };
+    Some(Kept {
+        offset: at + view.offset.to_f64(),
+        state,
+        pixels,
+        id: Id::new(),
+    })
 }
 
 fn copy_shm(buffer: &WlBuffer) -> Option<PixmanTexture> {
@@ -468,9 +643,27 @@ fn copy_shm(buffer: &WlBuffer) -> Option<PixmanTexture> {
         }
         let (w, h) = (data.width as usize, data.height as usize);
         // Safety: read only here, within the pool's mapping checked above.
-        let from = unsafe { Image::from_raw_mut(format, w, h, ptr.offset(data.offset as isize) as *mut u32, data.stride as usize, false) }.ok()?;
+        let from = unsafe {
+            Image::from_raw_mut(
+                format,
+                w,
+                h,
+                ptr.offset(data.offset as isize) as *mut u32,
+                data.stride as usize,
+                false,
+            )
+        }
+        .ok()?;
         let mut to = Image::new(format, w, h, false).ok()?;
-        to.composite32(Operation::Src, &from, None, (0, 0), (0, 0), (0, 0), (w as i32, h as i32));
+        to.composite32(
+            Operation::Src,
+            &from,
+            None,
+            (0, 0),
+            (0, 0),
+            (0, 0),
+            (w as i32, h as i32),
+        );
         Some(PixmanTexture::from(to))
     })
     .ok()
@@ -481,7 +674,9 @@ impl Subline {
     /// A window's surface goes: if its toplevel is still there (its client went at once), its
     /// last picture is taken now, while the surface still has it.
     pub fn window_surface_gone(&mut self, surface: &WlSurface) {
-        let Some(window) = self.window_for_surface(surface) else { return };
+        let Some(window) = self.window_for_surface(surface) else {
+            return;
+        };
         if self.drawn_grid(&window).is_none() {
             return;
         }
@@ -493,26 +688,63 @@ impl Subline {
     /// grid (a dialog's, its parent's), over the top bar if it was. Placed once the windows are laid
     /// out without it.
     pub fn window_ghost(&mut self, window: &Window) -> Option<(usize, Ghost)> {
-        let kept = self.window_fades.kept.iter().position(|(w, _)| w == window).map(|i| self.window_fades.kept.remove(i).1);
+        let kept = self
+            .window_fades
+            .kept
+            .iter()
+            .position(|(w, _)| w == window)
+            .map(|i| self.window_fades.kept.remove(i).1);
         let display = self.display_of_grid(self.drawn_grid(window)?)?;
         let front = self.fullscreen_in_front(display).contains(window);
-        let (rect, shift, zoom) = self.with_display_at(display, |s| Some((s.tile_rect(window)?, s.tile_shift(&window.into()), s.desk().camera.zoom(s.frame))))?;
-        let rect = self.window_fades.turned(window, Rectangle::new(rect.loc + shift, rect.size), Instant::now()).unwrap_or(Rectangle::new(rect.loc + shift, rect.size));
-        let surfaces = kept.unwrap_or_else(|| take(window.toplevel().unwrap().wl_surface(), !self.caps.shader));
+        let (rect, shift, zoom) = self.with_display_at(display, |s| {
+            Some((
+                s.tile_rect(window)?,
+                s.tile_shift(&window.into()),
+                s.desk().camera.zoom(s.frame),
+            ))
+        })?;
+        let rect = self
+            .window_fades
+            .turned(
+                window,
+                Rectangle::new(rect.loc + shift, rect.size),
+                Instant::now(),
+            )
+            .unwrap_or(Rectangle::new(rect.loc + shift, rect.size));
+        let surfaces = kept
+            .unwrap_or_else(|| take(window.toplevel().unwrap().wl_surface(), !self.caps.shader));
         let mut reveal = Reveal::at(self.window_fades.shown(window, Instant::now()));
         reveal.aim(false, Instant::now(), self.recognizer.config.spring_omega);
         self.window_fades.appearing.retain(|(w, _)| w != window);
         let output = self.displays.list[display].output.clone();
         self.window_fades.turning.retain(|t| &t.window != window);
         self.window_fades.resizing.retain(|r| &r.window != window);
-        Some((display, Ghost { output, rect, zoom, inset: window.geometry().loc.to_f64(), base: Point::default(), surfaces, reveal, front }))
+        Some((
+            display,
+            Ghost {
+                output,
+                rect,
+                zoom,
+                inset: window.geometry().loc.to_f64(),
+                base: Point::default(),
+                surfaces,
+                reveal,
+                front,
+            },
+        ))
     }
 
     /// The ghost of a closed window starts to fade, following the view from where it is now.
     pub fn window_ghost_placed(&mut self, (display, mut ghost): (usize, Ghost)) {
-        let Some(desk) = self.displays.list.get(display).map(|d| &d.desk) else { return };
+        let Some(desk) = self.displays.list.get(display).map(|d| &d.desk) else {
+            return;
+        };
         let now = Instant::now();
-        ghost.base = (desk.motion.0.value(now).round(), desk.motion.1.value(now).round()).into();
+        ghost.base = (
+            desk.motion.0.value(now).round(),
+            desk.motion.1.value(now).round(),
+        )
+            .into();
         self.window_fades.closing.push(ghost);
         self.request_redraw();
     }
@@ -520,14 +752,21 @@ impl Subline {
     /// `window` was asked a new size: it turns to it if it is late to draw it. Reduce motion
     /// leaves it as it is, and one not drawn yet or turning already has nothing to turn from.
     pub fn window_resized(&mut self, window: &Window) {
-        if crate::motion::reduced() || self.window_fades.turns(window) || self.window_fades.waits(window) || window.geometry().is_empty() {
+        if crate::motion::reduced()
+            || self.window_fades.turns(window)
+            || self.window_fades.waits(window)
+            || window.geometry().is_empty()
+        {
             return;
         }
-        self.window_fades.asked(window, Instant::now(), self.recognizer.config.spring_omega);
-        let _ = self.loop_handle.insert_source(Timer::from_duration(LATE), |_, _, state| {
-            state.request_redraw();
-            TimeoutAction::Drop
-        });
+        self.window_fades
+            .asked(window, Instant::now(), self.recognizer.config.spring_omega);
+        let _ = self
+            .loop_handle
+            .insert_source(Timer::from_duration(LATE), |_, _, state| {
+                state.request_redraw();
+                TimeoutAction::Drop
+            });
     }
 
     /// `window` is about to go fullscreen or back: it turns from where it is drawn now, on the
@@ -536,19 +775,34 @@ impl Subline {
         if crate::motion::reduced() {
             return;
         }
-        let Some(display) = self.drawn_grid(window).and_then(|g| self.display_of_grid(g)) else { return };
+        let Some(display) = self
+            .drawn_grid(window)
+            .and_then(|g| self.display_of_grid(g))
+        else {
+            return;
+        };
         let front = self.fullscreen_in_front(display).contains(window);
         let drawn = self.with_display_at(display, |s| match front {
             true => s.space.element_geometry(window).map(|g| g.to_f64()),
-            false => Some(Rectangle::new(s.tile_rect(window)?.loc + s.tile_shift(&window.into()), s.tile_rect(window)?.size)),
+            false => Some(Rectangle::new(
+                s.tile_rect(window)?.loc + s.tile_shift(&window.into()),
+                s.tile_rect(window)?.size,
+            )),
         });
         let Some(drawn) = drawn else { return };
         let now = Instant::now();
-        let from = self.window_fades.turned(window, drawn, now).unwrap_or(drawn);
+        let from = self
+            .window_fades
+            .turned(window, drawn, now)
+            .unwrap_or(drawn);
         let mut reveal = Reveal::at(0.0);
         reveal.aim(true, now, self.recognizer.config.spring_omega);
         self.window_fades.turning.retain(|t| &t.window != window);
-        self.window_fades.turning.push(Turn { window: window.clone(), from, reveal });
+        self.window_fades.turning.push(Turn {
+            window: window.clone(),
+            from,
+            reveal,
+        });
         self.request_redraw();
     }
 }

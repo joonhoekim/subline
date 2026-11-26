@@ -17,15 +17,21 @@ const CTRL_MASK: u32 = 4;
 fn typing(config: &str) -> (Compositor, TestWindow) {
     let compositor = Compositor::new("1280x800").config(config).start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
-    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
     compositor.wait_still();
     (compositor, w)
 }
 
 fn active(compositor: &Compositor) -> InputMethod {
     let im = InputMethod::connect(&compositor.wayland);
-    wait_for("input method activated", || im.log.active.load(Ordering::Relaxed).then_some(()));
-    wait_for("the grab's keymap", || im.log.keymap.load(Ordering::Relaxed).then_some(()));
+    wait_for("input method activated", || {
+        im.log.active.load(Ordering::Relaxed).then_some(())
+    });
+    wait_for("the grab's keymap", || {
+        im.log.keymap.load(Ordering::Relaxed).then_some(())
+    });
     im
 }
 
@@ -35,20 +41,35 @@ fn the_input_method_takes_the_keys_and_composes_for_the_app() {
     let im = active(&compositor);
 
     compositor.key_once(G);
-    wait_for("g in the grab", || (*im.log.keys.lock().unwrap() == [(G, true), (G, false)]).then_some(()));
-    assert!(w.text.keys.lock().unwrap().is_empty(), "the app heard no key");
-    assert_eq!(*w.text.preedit.lock().unwrap(), "", "the built-in composition stayed out");
+    wait_for("g in the grab", || {
+        (*im.log.keys.lock().unwrap() == [(G, true), (G, false)]).then_some(())
+    });
+    assert!(
+        w.text.keys.lock().unwrap().is_empty(),
+        "the app heard no key"
+    );
+    assert_eq!(
+        *w.text.preedit.lock().unwrap(),
+        "",
+        "the built-in composition stayed out"
+    );
 
     im.text(None, Some("ㅎ"));
-    wait_for("preedit ㅎ", || (*w.text.preedit.lock().unwrap() == "ㅎ").then_some(()));
+    wait_for("preedit ㅎ", || {
+        (*w.text.preedit.lock().unwrap() == "ㅎ").then_some(())
+    });
     im.text(Some("한"), None);
-    wait_for("한 committed", || (*w.text.committed.lock().unwrap() == "한").then_some(()));
+    wait_for("한 committed", || {
+        (*w.text.committed.lock().unwrap() == "한").then_some(())
+    });
     assert_eq!(*w.text.preedit.lock().unwrap(), "");
 
     // What the input method does not compose it gives back through a virtual keyboard.
     im.forward(A, true);
     im.forward(A, false);
-    wait_for("a in the app", || (*w.text.keys.lock().unwrap() == [(A, true), (A, false)]).then_some(()));
+    wait_for("a in the app", || {
+        (*w.text.keys.lock().unwrap() == [(A, true), (A, false)]).then_some(())
+    });
 }
 
 #[test]
@@ -56,18 +77,34 @@ fn a_modifier_held_as_the_grab_goes_is_let_go_in_the_app() {
     let (compositor, w) = typing("version = 1\n");
     let im = active(&compositor);
     compositor.key_set(CTRL, true);
-    wait_for("ctrl in the grab", || im.log.keys.lock().unwrap().contains(&(CTRL, true)).then_some(()));
+    wait_for("ctrl in the grab", || {
+        im.log
+            .keys
+            .lock()
+            .unwrap()
+            .contains(&(CTRL, true))
+            .then_some(())
+    });
     im.forward(CTRL, true);
-    wait_for("ctrl in the app", || (w.text.mods.load(Ordering::Relaxed) & CTRL_MASK != 0).then_some(()));
+    wait_for("ctrl in the app", || {
+        (w.text.mods.load(Ordering::Relaxed) & CTRL_MASK != 0).then_some(())
+    });
 
     im.ungrab();
     wait_for("g past the grab", || {
         compositor.key_once(G);
         std::thread::sleep(std::time::Duration::from_millis(50));
-        w.text.keys.lock().unwrap().contains(&(G, false)).then_some(())
+        w.text
+            .keys
+            .lock()
+            .unwrap()
+            .contains(&(G, false))
+            .then_some(())
     });
     compositor.key_set(CTRL, false);
-    wait_for("ctrl let go in the app", || (w.text.mods.load(Ordering::Relaxed) & CTRL_MASK == 0).then_some(()));
+    wait_for("ctrl let go in the app", || {
+        (w.text.mods.load(Ordering::Relaxed) & CTRL_MASK == 0).then_some(())
+    });
 }
 
 #[test]
@@ -81,10 +118,23 @@ fn shortcuts_come_before_the_grab() {
         compositor.key_set(code, false);
     }
     compositor.key_once(G);
-    wait_for("g in the grab", || im.log.keys.lock().unwrap().contains(&(G, false)).then_some(()));
+    wait_for("g in the grab", || {
+        im.log
+            .keys
+            .lock()
+            .unwrap()
+            .contains(&(G, false))
+            .then_some(())
+    });
     let keys = im.log.keys.lock().unwrap().clone();
-    assert!(!keys.iter().any(|&(k, _)| k == D), "the shortcut's key stayed with the shell: {keys:?}");
-    assert!(keys.contains(&(SUPER, true)) && keys.contains(&(SUPER, false)), "modifiers alone go to the grab: {keys:?}");
+    assert!(
+        !keys.iter().any(|&(k, _)| k == D),
+        "the shortcut's key stayed with the shell: {keys:?}"
+    );
+    assert!(
+        keys.contains(&(SUPER, true)) && keys.contains(&(SUPER, false)),
+        "modifiers alone go to the grab: {keys:?}"
+    );
 }
 
 #[test]
@@ -97,7 +147,14 @@ fn the_popup_stands_by_the_text_cursor() {
     assert_eq!(rect, (0, 0, 0, 0));
     wait_for("the popup drawn", || {
         let shot = compositor.screenshot();
-        (0..shot.height).step_by(2).any(|y| (0..shot.width).step_by(2).any(|x| shot.pixel((x, y)) == [255, 0, 0])).then_some(())
+        (0..shot.height)
+            .step_by(2)
+            .any(|y| {
+                (0..shot.width)
+                    .step_by(2)
+                    .any(|x| shot.pixel((x, y)) == [255, 0, 0])
+            })
+            .then_some(())
     });
 }
 
@@ -105,9 +162,13 @@ fn the_popup_stands_by_the_text_cursor() {
 fn builtin_leaves_the_input_method_unavailable() {
     let (compositor, w) = typing("version = 1\n[keyboard]\ninput_method = \"builtin\"\n");
     let im = InputMethod::connect(&compositor.wayland);
-    wait_for("unavailable", || im.log.unavailable.load(Ordering::Relaxed).then_some(()));
+    wait_for("unavailable", || {
+        im.log.unavailable.load(Ordering::Relaxed).then_some(())
+    });
     compositor.key_once(G);
-    wait_for("ㅎ composed by subline", || (*w.text.preedit.lock().unwrap() == "ㅎ").then_some(()));
+    wait_for("ㅎ composed by subline", || {
+        (*w.text.preedit.lock().unwrap() == "ㅎ").then_some(())
+    });
     assert!(!im.log.active.load(Ordering::Relaxed));
     assert!(im.log.keys.lock().unwrap().is_empty());
 }
@@ -121,7 +182,12 @@ fn the_built_in_composition_comes_back_when_the_input_method_goes() {
     wait_for("ㅎ composed by subline", || {
         compositor.key_once(G);
         std::thread::sleep(std::time::Duration::from_millis(50));
-        w.text.preedit.lock().unwrap().starts_with('ㅎ').then_some(())
+        w.text
+            .preedit
+            .lock()
+            .unwrap()
+            .starts_with('ㅎ')
+            .then_some(())
     });
 }
 
@@ -129,11 +195,24 @@ fn the_built_in_composition_comes_back_when_the_input_method_goes() {
 fn the_osk_types_keys_into_the_input_method() {
     let compositor = Compositor::start("952x1520");
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
-    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
     let im = active(&compositor);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
     compositor.tap(common::keys::letter('g'));
-    wait_for("g in the grab", || im.log.keys.lock().unwrap().contains(&(G, false)).then_some(()));
-    assert_eq!(*w.text.preedit.lock().unwrap(), "", "the OSK left composing to the input method");
+    wait_for("g in the grab", || {
+        im.log
+            .keys
+            .lock()
+            .unwrap()
+            .contains(&(G, false))
+            .then_some(())
+    });
+    assert_eq!(
+        *w.text.preedit.lock().unwrap(),
+        "",
+        "the OSK left composing to the input method"
+    );
 }

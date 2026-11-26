@@ -20,7 +20,16 @@ pub enum Transform {
 }
 
 impl Transform {
-    pub const ALL: [Self; 8] = [Self::Normal, Self::R90, Self::R180, Self::R270, Self::Flipped, Self::Flipped90, Self::Flipped180, Self::Flipped270];
+    pub const ALL: [Self; 8] = [
+        Self::Normal,
+        Self::R90,
+        Self::R180,
+        Self::R270,
+        Self::Flipped,
+        Self::Flipped90,
+        Self::Flipped180,
+        Self::Flipped270,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -52,7 +61,10 @@ impl Transform {
 
     /// Turned a quarter one way or the other: width and height trade places.
     pub fn sideways(self) -> bool {
-        matches!(self, Self::R90 | Self::R270 | Self::Flipped90 | Self::Flipped270)
+        matches!(
+            self,
+            Self::R90 | Self::R270 | Self::Flipped90 | Self::Flipped270
+        )
     }
 }
 
@@ -80,13 +92,23 @@ impl ModeSpec {
             }
             None => 0,
         };
-        (width > 0 && height > 0 && refresh_mhz >= 0).then_some(Self { width, height, refresh_mhz })
+        (width > 0 && height > 0 && refresh_mhz >= 0).then_some(Self {
+            width,
+            height,
+            refresh_mhz,
+        })
     }
 
     pub fn text(&self) -> String {
         match self.refresh_mhz {
             0 => format!("{}x{}", self.width, self.height),
-            r => format!("{}x{}@{}.{:03}", self.width, self.height, r / 1000, r % 1000),
+            r => format!(
+                "{}x{}@{}.{:03}",
+                self.width,
+                self.height,
+                r / 1000,
+                r % 1000
+            ),
         }
     }
 
@@ -122,7 +144,15 @@ pub struct Display {
 
 impl Display {
     pub fn new(id: &str) -> Self {
-        Self { id: id.to_owned(), enabled: true, mode: None, scale: None, transform: None, position: None, mirror: None }
+        Self {
+            id: id.to_owned(),
+            enabled: true,
+            mode: None,
+            scale: None,
+            transform: None,
+            position: None,
+            mirror: None,
+        }
     }
 }
 
@@ -184,7 +214,12 @@ impl Displays {
         let mut warnings = Vec::new();
         let table: toml::Table = match text.parse() {
             Ok(t) => t,
-            Err(err) => return (Self::default(), vec![format!("the displays file does not parse: {err}")]),
+            Err(err) => {
+                return (
+                    Self::default(),
+                    vec![format!("the displays file does not parse: {err}")],
+                );
+            }
         };
         let mut sets = Vec::new();
         for (name, value) in &table {
@@ -201,7 +236,10 @@ impl Displays {
                     warnings.push("a [[set]] without [[set.display]]".into());
                     continue;
                 };
-                let displays: Vec<Display> = displays.iter().filter_map(|d| read_display(d, &mut warnings)).collect();
+                let displays: Vec<Display> = displays
+                    .iter()
+                    .filter_map(|d| read_display(d, &mut warnings))
+                    .collect();
                 if !displays.is_empty() {
                     sets.push(Arrangement { displays });
                 }
@@ -259,24 +297,40 @@ fn read_display(value: &toml::Value, warnings: &mut Vec<String>) -> Option<Displ
         let ok = match key.as_str() {
             "id" => true,
             "enabled" => v.as_bool().map(|b| d.enabled = b).is_some(),
-            "mode" => v.as_str().and_then(ModeSpec::parse).map(|m| d.mode = Some(m)).is_some(),
+            "mode" => v
+                .as_str()
+                .and_then(ModeSpec::parse)
+                .map(|m| d.mode = Some(m))
+                .is_some(),
             "scale" => v
                 .as_float()
                 .or_else(|| v.as_integer().map(|i| i as f64))
                 .filter(|s| (0.25..=10.0).contains(s))
                 .map(|s| d.scale = Some(s))
                 .is_some(),
-            "transform" => v.as_str().and_then(Transform::parse).map(|t| d.transform = Some(t)).is_some(),
+            "transform" => v
+                .as_str()
+                .and_then(Transform::parse)
+                .map(|t| d.transform = Some(t))
+                .is_some(),
             "position" => v
                 .as_array()
                 .filter(|a| a.len() == 2)
                 .and_then(|a| {
-                    let at = |v: &toml::Value| v.as_integer().filter(|v| v.abs() <= arrange::LIMIT as i64).map(|v| v as i32);
+                    let at = |v: &toml::Value| {
+                        v.as_integer()
+                            .filter(|v| v.abs() <= arrange::LIMIT as i64)
+                            .map(|v| v as i32)
+                    };
                     Some((at(&a[0])?, at(&a[1])?))
                 })
                 .map(|p| d.position = Some(p))
                 .is_some(),
-            "mirror" => v.as_str().filter(|m| !m.is_empty() && *m != id).map(|m| d.mirror = Some(m.to_owned())).is_some(),
+            "mirror" => v
+                .as_str()
+                .filter(|m| !m.is_empty() && *m != id)
+                .map(|m| d.mirror = Some(m.to_owned()))
+                .is_some(),
             _ => {
                 warnings.push(format!("{id}: unknown entry {key}"));
                 true
@@ -306,23 +360,49 @@ pub mod arrange {
     pub fn snap(placed: &[Rect], r: Rect, align: i32) -> Rect {
         let near = |v: i32, lo: i32, hi: i32, lines: [i32; 2]| {
             let v = v.clamp(lo, hi);
-            lines.into_iter().filter(|l| (l - v).abs() <= align).min_by_key(|l| (l - v).abs()).unwrap_or(v)
+            lines
+                .into_iter()
+                .filter(|l| (l - v).abs() <= align)
+                .min_by_key(|l| (l - v).abs())
+                .unwrap_or(v)
         };
         let mut candidates = Vec::new();
         for p in placed {
             let y = near(r.y, p.y - r.h + 1, p.bottom() - 1, [p.y, p.bottom() - r.h]);
             let x = near(r.x, p.x - r.w + 1, p.right() - 1, [p.x, p.right() - r.w]);
-            candidates.push(Rect { x: p.right(), y, ..r });
-            candidates.push(Rect { x: p.x - r.w, y, ..r });
-            candidates.push(Rect { y: p.bottom(), x, ..r });
-            candidates.push(Rect { y: p.y - r.h, x, ..r });
+            candidates.push(Rect {
+                x: p.right(),
+                y,
+                ..r
+            });
+            candidates.push(Rect {
+                x: p.x - r.w,
+                y,
+                ..r
+            });
+            candidates.push(Rect {
+                y: p.bottom(),
+                x,
+                ..r
+            });
+            candidates.push(Rect {
+                y: p.y - r.h,
+                x,
+                ..r
+            });
         }
-        let distance = |c: &Rect| (c.x - r.x) as i64 * (c.x - r.x) as i64 + (c.y - r.y) as i64 * (c.y - r.y) as i64;
+        let distance = |c: &Rect| {
+            (c.x - r.x) as i64 * (c.x - r.x) as i64 + (c.y - r.y) as i64 * (c.y - r.y) as i64
+        };
         candidates
             .into_iter()
             .filter(|c| !placed.iter().any(|p| p.overlaps(c)))
             .min_by_key(distance)
-            .unwrap_or_else(|| Rect { x: placed.iter().map(Rect::right).max().unwrap_or(0), y: placed.iter().map(|p| p.y).min().unwrap_or(0), ..r })
+            .unwrap_or_else(|| Rect {
+                x: placed.iter().map(Rect::right).max().unwrap_or(0),
+                y: placed.iter().map(|p| p.y).min().unwrap_or(0),
+                ..r
+            })
     }
 
     /// Every display where it wants to be if it can be, else at the nearest place beside the
@@ -330,9 +410,18 @@ pub mod arrange {
     pub fn settle(wanted: &[Rect]) -> Vec<Rect> {
         let wanted: Vec<Rect> = wanted
             .iter()
-            .map(|r| Rect::new(r.x.clamp(-LIMIT, LIMIT), r.y.clamp(-LIMIT, LIMIT), r.w.clamp(0, LIMIT), r.h.clamp(0, LIMIT)))
+            .map(|r| {
+                Rect::new(
+                    r.x.clamp(-LIMIT, LIMIT),
+                    r.y.clamp(-LIMIT, LIMIT),
+                    r.w.clamp(0, LIMIT),
+                    r.h.clamp(0, LIMIT),
+                )
+            })
             .collect();
-        let Some(&first) = wanted.first() else { return Vec::new() };
+        let Some(&first) = wanted.first() else {
+            return Vec::new();
+        };
         let mut out = vec![None; wanted.len()];
         out[0] = Some(first);
         let mut placed = vec![first];
@@ -345,7 +434,11 @@ pub mod arrange {
                     .enumerate()
                     .map(|(k, &i)| {
                         let at = snap(&placed, wanted[i], 0);
-                        (k, at, (at.x - wanted[i].x).abs() as i64 + (at.y - wanted[i].y).abs() as i64)
+                        (
+                            k,
+                            at,
+                            (at.x - wanted[i].x).abs() as i64 + (at.y - wanted[i].y).abs() as i64,
+                        )
                     })
                     .min_by_key(|c| c.2)
                     .map(|(k, at, _)| (k, at))
@@ -366,14 +459,27 @@ pub mod arrange {
             return (1.0, (0.0, 0.0));
         }
         let k = (target.0 / source.0).min(target.1 / source.1);
-        (k, ((target.0 - source.0 * k) / 2.0, (target.1 - source.1 * k) / 2.0))
+        (
+            k,
+            (
+                (target.0 - source.0 * k) / 2.0,
+                (target.1 - source.1 * k) / 2.0,
+            ),
+        )
     }
 
     /// Moved so the top left of them all is the origin.
     pub fn normalize(rects: &[Rect]) -> Vec<Rect> {
         let x0 = rects.iter().map(|r| r.x).min().unwrap_or(0);
         let y0 = rects.iter().map(|r| r.y).min().unwrap_or(0);
-        rects.iter().map(|r| Rect { x: r.x - x0, y: r.y - y0, ..*r }).collect()
+        rects
+            .iter()
+            .map(|r| Rect {
+                x: r.x - x0,
+                y: r.y - y0,
+                ..*r
+            })
+            .collect()
     }
 }
 
@@ -396,11 +502,31 @@ mod tests {
 
     #[test]
     fn panel_scales() {
-        assert_eq!(panel_scale((2944, 1840), (189, 118)), Some(2.0), "Y705 as first measured");
-        assert_eq!(panel_scale((1904, 3040), (118, 190)), Some(2.0), "Y705's panel, portrait");
-        assert_eq!(panel_scale((2560, 1600), (251, 157)), Some(1.25), "an 11.6-inch tablet");
-        assert_eq!(panel_scale((1920, 1200), (302, 189)), Some(1.5), "a 14-inch laptop");
-        assert_eq!(panel_scale((1920, 1080), (344, 194)), Some(1.25), "a 15.6-inch laptop");
+        assert_eq!(
+            panel_scale((2944, 1840), (189, 118)),
+            Some(2.0),
+            "Y705 as first measured"
+        );
+        assert_eq!(
+            panel_scale((1904, 3040), (118, 190)),
+            Some(2.0),
+            "Y705's panel, portrait"
+        );
+        assert_eq!(
+            panel_scale((2560, 1600), (251, 157)),
+            Some(1.25),
+            "an 11.6-inch tablet"
+        );
+        assert_eq!(
+            panel_scale((1920, 1200), (302, 189)),
+            Some(1.5),
+            "a 14-inch laptop"
+        );
+        assert_eq!(
+            panel_scale((1920, 1080), (344, 194)),
+            Some(1.25),
+            "a 15.6-inch laptop"
+        );
         assert_eq!(panel_scale((1366, 768), (344, 194)), Some(1.0));
         assert_eq!(panel_scale((2880, 1800), (302, 189)), Some(2.25));
         assert_eq!(panel_scale((1920, 1080), (0, 0)), None);
@@ -409,14 +535,36 @@ mod tests {
     #[test]
     fn modes_read_and_written() {
         let m = ModeSpec::parse("3840x2160@59.997").unwrap();
-        assert_eq!(m, ModeSpec { width: 3840, height: 2160, refresh_mhz: 59997 });
+        assert_eq!(
+            m,
+            ModeSpec {
+                width: 3840,
+                height: 2160,
+                refresh_mhz: 59997
+            }
+        );
         assert_eq!(m.text(), "3840x2160@59.997");
         assert_eq!(ModeSpec::parse("1920x1080").unwrap().text(), "1920x1080");
-        assert_eq!(ModeSpec::parse("1920x1080@60Hz").unwrap().refresh_mhz, 60000);
+        assert_eq!(
+            ModeSpec::parse("1920x1080@60Hz").unwrap().refresh_mhz,
+            60000
+        );
         assert_eq!(ModeSpec::parse("1920 by 1080"), None);
-        let modes = [(1920, 1080, 60000), (1920, 1080, 144000), (1280, 720, 60000)];
-        assert_eq!(ModeSpec::parse("1920x1080").unwrap().pick(&modes), Some(1), "the highest refresh");
-        assert_eq!(ModeSpec::parse("1920x1080@59.94").unwrap().pick(&modes), Some(0), "the nearest");
+        let modes = [
+            (1920, 1080, 60000),
+            (1920, 1080, 144000),
+            (1280, 720, 60000),
+        ];
+        assert_eq!(
+            ModeSpec::parse("1920x1080").unwrap().pick(&modes),
+            Some(1),
+            "the highest refresh"
+        );
+        assert_eq!(
+            ModeSpec::parse("1920x1080@59.94").unwrap().pick(&modes),
+            Some(0),
+            "the nearest"
+        );
         assert_eq!(ModeSpec::parse("800x600").unwrap().pick(&modes), None);
     }
 
@@ -425,7 +573,11 @@ mod tests {
         for t in Transform::ALL {
             assert_eq!(Transform::parse(t.name()), Some(t));
         }
-        assert_eq!(Transform::parse("_90"), Some(Transform::R90), "smithay's own name");
+        assert_eq!(
+            Transform::parse("_90"),
+            Some(Transform::R90),
+            "smithay's own name"
+        );
         assert_eq!(Transform::parse("flipped270"), Some(Transform::Flipped270));
         assert_eq!(Transform::parse("sideways"), None);
     }
@@ -435,7 +587,11 @@ mod tests {
         let mut displays = Displays::default();
         displays.remember(Arrangement {
             displays: vec![
-                Display { position: Some((0, 0)), mode: ModeSpec::parse("2560x1600@164.000"), ..Display::new("BOE|panel|0") },
+                Display {
+                    position: Some((0, 0)),
+                    mode: ModeSpec::parse("2560x1600@164.000"),
+                    ..Display::new("BOE|panel|0")
+                },
                 Display {
                     enabled: true,
                     mode: ModeSpec::parse("3840x2160@60.000"),
@@ -446,9 +602,24 @@ mod tests {
                 },
             ],
         });
-        displays.remember(Arrangement { displays: vec![Display { enabled: false, ..Display::new("BOE|panel|0") }, Display::new("GSM|LG|1")] });
         displays.remember(Arrangement {
-            displays: vec![Display::new("BOE|panel|0"), Display { mirror: Some("BOE|panel|0".into()), mode: ModeSpec::parse("1920x1080@60.000"), ..Display::new("ACR|X|2") }],
+            displays: vec![
+                Display {
+                    enabled: false,
+                    ..Display::new("BOE|panel|0")
+                },
+                Display::new("GSM|LG|1"),
+            ],
+        });
+        displays.remember(Arrangement {
+            displays: vec![
+                Display::new("BOE|panel|0"),
+                Display {
+                    mirror: Some("BOE|panel|0".into()),
+                    mode: ModeSpec::parse("1920x1080@60.000"),
+                    ..Display::new("ACR|X|2")
+                },
+            ],
         });
         let text = displays.write();
         let (read, warnings) = Displays::parse(&text);
@@ -456,13 +627,19 @@ mod tests {
         assert_eq!(read, displays);
         for lang in subline_i18n::Lang::ALL {
             let text = subline_i18n::with_lang(lang, || displays.write());
-            assert!(text.lines().take(2).all(|l| l.starts_with("# ")) && text.lines().nth(2) == Some(""), "{text}");
+            assert!(
+                text.lines().take(2).all(|l| l.starts_with("# "))
+                    && text.lines().nth(2) == Some(""),
+                "{text}"
+            );
         }
     }
 
     #[test]
     fn sets_are_found_by_their_monitors_in_any_order() {
-        let a = |ids: &[&str]| Arrangement { displays: ids.iter().map(|id| Display::new(id)).collect() };
+        let a = |ids: &[&str]| Arrangement {
+            displays: ids.iter().map(|id| Display::new(id)).collect(),
+        };
         let mut displays = Displays::default();
         displays.remember(a(&["panel", "dell"]));
         displays.remember(a(&["panel", "lg"]));
@@ -474,15 +651,23 @@ mod tests {
         displays.remember(again);
         assert_eq!(displays.sets.len(), 2, "the same set replaced");
         assert_eq!(displays.latest("dell").unwrap().scale, Some(2.0));
-        assert_eq!(displays.sets.last().unwrap().key(), ids(&["dell", "panel"]), "arranged last at the end");
+        assert_eq!(
+            displays.sets.last().unwrap().key(),
+            ids(&["dell", "panel"]),
+            "arranged last at the end"
+        );
     }
 
     #[test]
     fn bad_entries_are_reported_and_skipped() {
-        let (d, warnings) = Displays::parse("[[set]]\n[[set.display]]\nid = \"a\"\nscale = \"big\"\ncolour = 1\n[[set.display]]\nmode = \"1x1\"\n");
+        let (d, warnings) = Displays::parse(
+            "[[set]]\n[[set.display]]\nid = \"a\"\nscale = \"big\"\ncolour = 1\n[[set.display]]\nmode = \"1x1\"\n",
+        );
         assert_eq!(d.sets[0].displays, vec![Display::new("a")]);
         assert_eq!(warnings.len(), 3, "{warnings:?}");
-        let (d, warnings) = Displays::parse("[[set]]\n[[set.display]]\nid = \"a\"\nmirror = \"a\"\n[[set.display]]\nid = \"b\"\nmirror = \"a\"\n");
+        let (d, warnings) = Displays::parse(
+            "[[set]]\n[[set.display]]\nid = \"a\"\nmirror = \"a\"\n[[set.display]]\nid = \"b\"\nmirror = \"a\"\n",
+        );
         assert_eq!(d.sets[0].displays[0].mirror, None, "not itself");
         assert_eq!(d.sets[0].displays[1].mirror.as_deref(), Some("a"));
         assert_eq!(warnings.len(), 1, "{warnings:?}");
@@ -491,10 +676,26 @@ mod tests {
     #[test]
     fn snapping_puts_a_display_beside_without_overlap() {
         let panel = Rect::new(0, 0, 1520, 952);
-        assert_eq!(snap(&[panel], Rect::new(1600, 30, 1920, 1080), 0), Rect::new(1520, 30, 1920, 1080), "pulled to the edge");
-        assert_eq!(snap(&[panel], Rect::new(1600, 30, 1920, 1080), 48), Rect::new(1520, 0, 1920, 1080), "tops lined up");
-        assert_eq!(snap(&[panel], Rect::new(200, 100, 1920, 1080), 0), Rect::new(200, 952, 1920, 1080), "out from under it the short way");
-        assert_eq!(snap(&[panel], Rect::new(-1900, 2000, 1920, 1080), 0), Rect::new(-1900, 952, 1920, 1080), "a corner still shares a stretch of edge");
+        assert_eq!(
+            snap(&[panel], Rect::new(1600, 30, 1920, 1080), 0),
+            Rect::new(1520, 30, 1920, 1080),
+            "pulled to the edge"
+        );
+        assert_eq!(
+            snap(&[panel], Rect::new(1600, 30, 1920, 1080), 48),
+            Rect::new(1520, 0, 1920, 1080),
+            "tops lined up"
+        );
+        assert_eq!(
+            snap(&[panel], Rect::new(200, 100, 1920, 1080), 0),
+            Rect::new(200, 952, 1920, 1080),
+            "out from under it the short way"
+        );
+        assert_eq!(
+            snap(&[panel], Rect::new(-1900, 2000, 1920, 1080), 0),
+            Rect::new(-1900, 952, 1920, 1080),
+            "a corner still shares a stretch of edge"
+        );
         let monitor = Rect::new(1520, 0, 1920, 1080);
         let third = snap(&[panel, monitor], Rect::new(1000, 900, 800, 600), 0);
         assert!(!third.overlaps(&panel) && !third.overlaps(&monitor));
@@ -505,30 +706,74 @@ mod tests {
     fn settling_keeps_what_fits_and_moves_the_rest() {
         let panel = Rect::new(0, 0, 1520, 952);
         let monitor = Rect::new(-1920, 0, 1920, 1080);
-        assert_eq!(settle(&[panel, monitor]), vec![Rect::new(1920, 0, 1520, 952), Rect::new(0, 0, 1920, 1080)], "left of the panel, the origin the top left");
+        assert_eq!(
+            settle(&[panel, monitor]),
+            vec![Rect::new(1920, 0, 1520, 952), Rect::new(0, 0, 1920, 1080)],
+            "left of the panel, the origin the top left"
+        );
         let turned = Rect::new(0, 0, 952, 1520);
-        assert_eq!(settle(&[turned, Rect::new(1520, 0, 1920, 1080)]), vec![turned, Rect::new(952, 0, 1920, 1080)], "a gap closed after the panel turned");
-        let chain = settle(&[panel, Rect::new(3440, 0, 1000, 800), Rect::new(1520, 0, 1920, 1080)]);
-        assert_eq!(chain[1], Rect::new(3440, 0, 1000, 800), "beside the one beside the panel");
-        assert_eq!(settle(&[panel, panel]), vec![panel, Rect::new(0, 952, 1520, 952)], "two in one place: the nearer side");
+        assert_eq!(
+            settle(&[turned, Rect::new(1520, 0, 1920, 1080)]),
+            vec![turned, Rect::new(952, 0, 1920, 1080)],
+            "a gap closed after the panel turned"
+        );
+        let chain = settle(&[
+            panel,
+            Rect::new(3440, 0, 1000, 800),
+            Rect::new(1520, 0, 1920, 1080),
+        ]);
+        assert_eq!(
+            chain[1],
+            Rect::new(3440, 0, 1000, 800),
+            "beside the one beside the panel"
+        );
+        assert_eq!(
+            settle(&[panel, panel]),
+            vec![panel, Rect::new(0, 952, 1520, 952)],
+            "two in one place: the nearer side"
+        );
     }
 
     #[test]
     fn far_off_places_neither_overflow_nor_are_read() {
-        let (d, warnings) = Displays::parse("[[set]]\n[[set.display]]\nid = \"a\"\nposition = [2147483000, 0]\n[[set.display]]\nid = \"b\"\nposition = [-1048576, 1048576]\n");
+        let (d, warnings) = Displays::parse(
+            "[[set]]\n[[set.display]]\nid = \"a\"\nposition = [2147483000, 0]\n[[set.display]]\nid = \"b\"\nposition = [-1048576, 1048576]\n",
+        );
         assert_eq!(d.sets[0].displays[0].position, None);
         assert_eq!(d.sets[0].displays[1].position, Some((-LIMIT, LIMIT)));
         assert_eq!(warnings.len(), 1, "{warnings:?}");
-        let far = settle(&[Rect::new(i32::MAX, i32::MIN, i32::MAX, 952), Rect::new(i32::MIN, i32::MAX, 1920, 1080)]);
+        let far = settle(&[
+            Rect::new(i32::MAX, i32::MIN, i32::MAX, 952),
+            Rect::new(i32::MIN, i32::MAX, 1920, 1080),
+        ]);
         assert_eq!(far.len(), 2);
-        assert!(!far[0].overlaps(&far[1]) && far[0].touches(&far[1]), "{far:?}");
+        assert!(
+            !far[0].overlaps(&far[1]) && far[0].touches(&far[1]),
+            "{far:?}"
+        );
     }
 
     #[test]
     fn a_mirror_fits_its_source_with_bars() {
-        assert_eq!(letterbox((1600.0, 1000.0), (1920.0, 1080.0)), (1.08, (96.0, 0.0)), "bars left and right");
-        assert_eq!(letterbox((952.0, 1520.0), (1920.0, 1080.0)).1 .1, 0.0, "a turned panel fills the height");
-        assert_eq!(letterbox((1920.0, 1080.0), (1280.0, 1024.0)), (2.0 / 3.0, (0.0, 152.0)), "bars above and below");
-        assert_eq!(letterbox((1280.0, 720.0), (1920.0, 1080.0)), (1.5, (0.0, 0.0)), "the same shape fills it");
+        assert_eq!(
+            letterbox((1600.0, 1000.0), (1920.0, 1080.0)),
+            (1.08, (96.0, 0.0)),
+            "bars left and right"
+        );
+        assert_eq!(
+            letterbox((952.0, 1520.0), (1920.0, 1080.0)).1.1,
+            0.0,
+            "a turned panel fills the height"
+        );
+        assert_eq!(
+            letterbox((1920.0, 1080.0), (1280.0, 1024.0)),
+            (2.0 / 3.0, (0.0, 152.0)),
+            "bars above and below"
+        );
+        assert_eq!(
+            letterbox((1280.0, 720.0), (1920.0, 1080.0)),
+            (1.5, (0.0, 0.0)),
+            "the same shape fills it"
+        );
     }
 }

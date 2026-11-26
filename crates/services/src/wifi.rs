@@ -28,7 +28,13 @@ pub fn phase(on: bool, enabled: bool, device: Option<u32>) -> Phase {
         _ if enabled != on => Phase::Turning,
         None => Phase::Done,
         Some(s) if s < DEVICE_UNAVAILABLE => Phase::Done,
-        Some(DEVICE_UNAVAILABLE) => if on { Phase::Turning } else { Phase::Done },
+        Some(DEVICE_UNAVAILABLE) => {
+            if on {
+                Phase::Turning
+            } else {
+                Phase::Done
+            }
+        }
         Some(_) if !on => Phase::Turning,
         Some(DEVICE_ACTIVATED) => Phase::Done,
         Some(s) if device_connecting(s) => Phase::Joining,
@@ -75,7 +81,10 @@ pub fn password_fits(security: Security, text: &str) -> bool {
     match security {
         Security::Psk => (8..=63).contains(&text.len()) || (text.len() == 64 && hex),
         // A WEP key: 5 or 13 characters, or as many bytes in hex.
-        Security::Wep => text.is_ascii() && (matches!(text.len(), 5 | 13) || (matches!(text.len(), 10 | 26) && hex)),
+        Security::Wep => {
+            text.is_ascii()
+                && (matches!(text.len(), 5 | 13) || (matches!(text.len(), 10 | 26) && hex))
+        }
         _ => !text.is_empty(),
     }
 }
@@ -110,7 +119,15 @@ impl Network {
     /// One that does not tell its name, as it was typed: no access point is known for it ("/",
     /// NetworkManager finds one).
     pub fn hidden(name: &str, security: Security) -> Self {
-        Self { ssid: name.as_bytes().to_vec(), name: name.to_owned(), strength: 0, security, ap: "/".into(), saved: None, hidden: true }
+        Self {
+            ssid: name.as_bytes().to_vec(),
+            name: name.to_owned(),
+            strength: 0,
+            security,
+            ap: "/".into(),
+            saved: None,
+            hidden: true,
+        }
     }
 }
 
@@ -139,7 +156,6 @@ pub fn networks(aps: &[Ap], saved: &HashMap<Vec<u8>, String>) -> Vec<Network> {
     list.sort_by(|a, b| b.strength.cmp(&a.strength).then(a.name.cmp(&b.name)));
     list
 }
-
 
 /// The connected network first, then the saved ones, then the rest, as `networks` had them.
 pub fn ordered(mut list: Vec<Network>, active: Option<&[u8]>) -> Vec<Network> {
@@ -187,11 +203,23 @@ impl Security {
 }
 
 /// The settings of a new connection to `network`, as AddAndActivateConnection takes them.
-pub fn connection(network: &Network, password: Option<&str>) -> HashMap<&'static str, HashMap<&'static str, zbus::zvariant::Value<'static>>> {
+pub fn connection(
+    network: &Network,
+    password: Option<&str>,
+) -> HashMap<&'static str, HashMap<&'static str, zbus::zvariant::Value<'static>>> {
     use zbus::zvariant::Value;
     let mut settings = HashMap::new();
-    settings.insert("connection", HashMap::from([("type", Value::from("802-11-wireless")), ("id", Value::from(network.name.clone()))]));
-    let mut wireless = HashMap::from([("ssid", Value::from(network.ssid.clone())), ("mode", Value::from("infrastructure"))]);
+    settings.insert(
+        "connection",
+        HashMap::from([
+            ("type", Value::from("802-11-wireless")),
+            ("id", Value::from(network.name.clone())),
+        ]),
+    );
+    let mut wireless = HashMap::from([
+        ("ssid", Value::from(network.ssid.clone())),
+        ("mode", Value::from("infrastructure")),
+    ]);
     if network.hidden {
         wireless.insert("hidden", Value::from(true));
     }
@@ -219,12 +247,34 @@ pub(crate) const HOTSPOT_ID: &str = "subline-hotspot";
 
 /// The hotspot's connection as AddAndActivateConnection takes it: an access point named `ssid`,
 /// WPA-PSK, the band left to NetworkManager, sharing this machine's network.
-pub fn hotspot(ssid: &str, password: &str) -> HashMap<&'static str, HashMap<&'static str, zbus::zvariant::Value<'static>>> {
+pub fn hotspot(
+    ssid: &str,
+    password: &str,
+) -> HashMap<&'static str, HashMap<&'static str, zbus::zvariant::Value<'static>>> {
     use zbus::zvariant::Value;
     HashMap::from([
-        ("connection", HashMap::from([("type", Value::from("802-11-wireless")), ("id", Value::from(HOTSPOT_ID)), ("autoconnect", Value::from(false))])),
-        ("802-11-wireless", HashMap::from([("ssid", Value::from(ssid.as_bytes().to_vec())), ("mode", Value::from("ap"))])),
-        ("802-11-wireless-security", HashMap::from([("key-mgmt", Value::from("wpa-psk")), ("psk", Value::from(password.to_owned()))])),
+        (
+            "connection",
+            HashMap::from([
+                ("type", Value::from("802-11-wireless")),
+                ("id", Value::from(HOTSPOT_ID)),
+                ("autoconnect", Value::from(false)),
+            ]),
+        ),
+        (
+            "802-11-wireless",
+            HashMap::from([
+                ("ssid", Value::from(ssid.as_bytes().to_vec())),
+                ("mode", Value::from("ap")),
+            ]),
+        ),
+        (
+            "802-11-wireless-security",
+            HashMap::from([
+                ("key-mgmt", Value::from("wpa-psk")),
+                ("psk", Value::from(password.to_owned())),
+            ]),
+        ),
         ("ipv4", HashMap::from([("method", Value::from("shared"))])),
         ("ipv6", HashMap::from([("method", Value::from("ignore"))])),
     ])
@@ -234,7 +284,10 @@ pub fn hotspot(ssid: &str, password: &str) -> HashMap<&'static str, HashMap<&'st
 /// (0 and O, 1, l and I).
 pub fn password(random: &[u8]) -> String {
     const LETTERS: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    random.iter().map(|b| LETTERS[*b as usize % LETTERS.len()] as char).collect()
+    random
+        .iter()
+        .map(|b| LETTERS[*b as usize % LETTERS.len()] as char)
+        .collect()
 }
 
 #[cfg(test)]
@@ -244,25 +297,57 @@ mod tests {
     #[test]
     fn a_hotspot_is_a_shared_wpa_access_point() {
         let settings = hotspot("tablet", "abcdefghjkmn");
-        assert_eq!(settings["802-11-wireless"]["mode"], zbus::zvariant::Value::from("ap"));
-        assert_eq!(settings["802-11-wireless"]["ssid"], zbus::zvariant::Value::from(b"tablet".to_vec()));
-        assert_eq!(settings["ipv4"]["method"], zbus::zvariant::Value::from("shared"));
-        assert_eq!(settings["connection"]["id"], zbus::zvariant::Value::from(HOTSPOT_ID));
+        assert_eq!(
+            settings["802-11-wireless"]["mode"],
+            zbus::zvariant::Value::from("ap")
+        );
+        assert_eq!(
+            settings["802-11-wireless"]["ssid"],
+            zbus::zvariant::Value::from(b"tablet".to_vec())
+        );
+        assert_eq!(
+            settings["ipv4"]["method"],
+            zbus::zvariant::Value::from("shared")
+        );
+        assert_eq!(
+            settings["connection"]["id"],
+            zbus::zvariant::Value::from(HOTSPOT_ID)
+        );
         let p = password(&[0, 255, 7, 33, 56, 57, 100, 128, 200, 13, 42, 99]);
         assert_eq!(p.len(), 12);
-        assert!(p.chars().all(|c| c.is_ascii_alphanumeric() && !"0O1lI".contains(c)), "{p}");
+        assert!(
+            p.chars()
+                .all(|c| c.is_ascii_alphanumeric() && !"0O1lI".contains(c)),
+            "{p}"
+        );
     }
 
     fn ap(path: &str, ssid: &str, strength: u8) -> Ap {
-        Ap { path: path.to_owned(), ssid: ssid.as_bytes().to_vec(), strength, security: Security::Psk }
+        Ap {
+            path: path.to_owned(),
+            ssid: ssid.as_bytes().to_vec(),
+            strength,
+            security: Security::Psk,
+        }
     }
 
     #[test]
     fn one_network_per_ssid_strongest_first() {
-        let aps = [ap("/1", "집", 40), ap("/2", "집", 70), ap("/3", "카페", 90), ap("/4", "", 99), ap("/5", "도서관", 70)];
+        let aps = [
+            ap("/1", "집", 40),
+            ap("/2", "집", 70),
+            ap("/3", "카페", 90),
+            ap("/4", "", 99),
+            ap("/5", "도서관", 70),
+        ];
         let saved = HashMap::from([(b"\xec\xa7\x91".to_vec(), "/c/1".to_owned())]);
         let list = networks(&aps, &saved);
-        assert_eq!(list.iter().map(|n| (n.name.as_str(), n.ap.as_str())).collect::<Vec<_>>(), [("카페", "/3"), ("도서관", "/5"), ("집", "/2")]);
+        assert_eq!(
+            list.iter()
+                .map(|n| (n.name.as_str(), n.ap.as_str()))
+                .collect::<Vec<_>>(),
+            [("카페", "/3"), ("도서관", "/5"), ("집", "/2")]
+        );
         assert_eq!(list[2].saved.as_deref(), Some("/c/1"));
         assert_eq!(list[0].saved, None);
     }
@@ -283,21 +368,41 @@ mod tests {
         let aps = [ap("/1", "a", 90), ap("/2", "b", 80), ap("/3", "c", 70)];
         let saved = HashMap::from([(b"c".to_vec(), "/c/3".to_owned())]);
         let list = ordered(networks(&aps, &saved), Some(b"b"));
-        assert_eq!(list.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["b", "c", "a"]);
-        assert!(Security::Psk.asks() && Security::Wep.asks() && !Security::Open.asks() && !Security::Enterprise.asks());
+        assert_eq!(
+            list.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(),
+            ["b", "c", "a"]
+        );
+        assert!(
+            Security::Psk.asks()
+                && Security::Wep.asks()
+                && !Security::Open.asks()
+                && !Security::Enterprise.asks()
+        );
         assert!(Security::Wep.joins() && !Security::Enterprise.joins());
     }
 
     #[test]
     fn the_phase_of_a_switch() {
-        assert_eq!(phase(true, false, Some(20)), Phase::Turning, "not enabled yet");
-        assert_eq!(phase(true, true, Some(20)), Phase::Turning, "enabled, the device not up yet");
+        assert_eq!(
+            phase(true, false, Some(20)),
+            Phase::Turning,
+            "not enabled yet"
+        );
+        assert_eq!(
+            phase(true, true, Some(20)),
+            Phase::Turning,
+            "enabled, the device not up yet"
+        );
         assert_eq!(phase(true, true, Some(30)), Phase::Looking);
         assert_eq!(phase(true, true, Some(50)), Phase::Joining);
         assert_eq!(phase(true, true, Some(100)), Phase::Done);
         assert_eq!(phase(true, true, None), Phase::Done, "no device to wait on");
         assert_eq!(phase(true, true, Some(10)), Phase::Done, "unmanaged");
-        assert_eq!(phase(false, false, Some(110)), Phase::Turning, "deactivating");
+        assert_eq!(
+            phase(false, false, Some(110)),
+            Phase::Turning,
+            "deactivating"
+        );
         assert_eq!(phase(false, false, Some(20)), Phase::Done);
     }
 
@@ -308,23 +413,49 @@ mod tests {
         assert!(password_fits(Security::Psk, &"a".repeat(64)));
         assert!(!password_fits(Security::Psk, &"g".repeat(64)));
         assert!(password_fits(Security::Sae, "x"));
-        assert!(password_fits(Security::Wep, "abcde") && password_fits(Security::Wep, "0123456789") && password_fits(Security::Wep, &"k".repeat(13)));
-        assert!(!password_fits(Security::Wep, "abcdef") && !password_fits(Security::Wep, "012345678g"));
+        assert!(
+            password_fits(Security::Wep, "abcde")
+                && password_fits(Security::Wep, "0123456789")
+                && password_fits(Security::Wep, &"k".repeat(13))
+        );
+        assert!(
+            !password_fits(Security::Wep, "abcdef") && !password_fits(Security::Wep, "012345678g")
+        );
     }
 
     #[test]
     fn a_hidden_network_is_probed_for_by_name_with_the_security_picked() {
         let str_of = |v: &zbus::zvariant::Value| String::try_from(v.try_clone().unwrap()).unwrap();
         let wpa3 = connection(&Network::hidden("숨은 망", Security::Sae), Some("secret"));
-        assert_eq!(wpa3["802-11-wireless"]["hidden"], zbus::zvariant::Value::from(true));
-        assert_eq!(wpa3["802-11-wireless"]["ssid"], zbus::zvariant::Value::from("숨은 망".as_bytes().to_vec()));
-        assert_eq!((str_of(&wpa3["802-11-wireless-security"]["key-mgmt"]), str_of(&wpa3["802-11-wireless-security"]["psk"])), ("sae".into(), "secret".into()));
+        assert_eq!(
+            wpa3["802-11-wireless"]["hidden"],
+            zbus::zvariant::Value::from(true)
+        );
+        assert_eq!(
+            wpa3["802-11-wireless"]["ssid"],
+            zbus::zvariant::Value::from("숨은 망".as_bytes().to_vec())
+        );
+        assert_eq!(
+            (
+                str_of(&wpa3["802-11-wireless-security"]["key-mgmt"]),
+                str_of(&wpa3["802-11-wireless-security"]["psk"])
+            ),
+            ("sae".into(), "secret".into())
+        );
         let wep = connection(&Network::hidden("old", Security::Wep), Some("abcde"));
-        assert_eq!((str_of(&wep["802-11-wireless-security"]["key-mgmt"]), str_of(&wep["802-11-wireless-security"]["wep-key0"])), ("none".into(), "abcde".into()));
+        assert_eq!(
+            (
+                str_of(&wep["802-11-wireless-security"]["key-mgmt"]),
+                str_of(&wep["802-11-wireless-security"]["wep-key0"])
+            ),
+            ("none".into(), "abcde".into())
+        );
         assert!(!wep["802-11-wireless-security"].contains_key("psk"));
         let open = connection(&Network::hidden("open", Security::Open), None);
         assert!(!open.contains_key("802-11-wireless-security"));
         let seen = networks(&[ap("/1", "a", 50)], &HashMap::new());
-        assert!(!connection(&seen[0], Some("longenough"))["802-11-wireless"].contains_key("hidden"));
+        assert!(
+            !connection(&seen[0], Some("longenough"))["802-11-wireless"].contains_key("hidden")
+        );
     }
 }

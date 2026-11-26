@@ -6,13 +6,13 @@ mod compositor;
 mod cursor_shape;
 mod data_control;
 mod dmabuf;
-pub mod gamma_control;
 pub mod foreign_toplevel;
 mod fractional_scale;
+pub mod gamma_control;
 mod idle_inhibit;
 mod idle_notify;
-pub mod input_method;
 pub mod image_copy_capture;
+pub mod input_method;
 mod layer_shell;
 pub mod output_management;
 mod primary_selection;
@@ -45,11 +45,13 @@ use smithay::{
         output::OutputManagerState,
         pointer_constraints::PointerConstraintsState,
         pointer_gestures::PointerGesturesState,
-        tablet_manager::TabletManagerState,
         presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
-        selection::{data_device::DataDeviceState, ext_data_control, primary_selection::PrimarySelectionState, wlr_data_control},
         security_context::SecurityContextState,
+        selection::{
+            data_device::DataDeviceState, ext_data_control,
+            primary_selection::PrimarySelectionState, wlr_data_control,
+        },
         session_lock::SessionLockManagerState,
         shell::{
             wlr_layer::WlrLayerShellState,
@@ -57,6 +59,7 @@ use smithay::{
         },
         shm::ShmState,
         single_pixel_buffer::SinglePixelBufferState,
+        tablet_manager::TabletManagerState,
         viewporter::ViewporterState,
         virtual_keyboard::VirtualKeyboardManagerState,
         virtual_pointer::VirtualPointerManagerState,
@@ -156,7 +159,10 @@ impl Protocols {
         IdleInhibitManagerState::new::<Subline>(dh);
         ViewporterState::new::<Subline>(dh);
         let activation = XdgActivationState::new::<Subline>(dh);
-        let presentation = PresentationState::new::<Subline>(dh, <smithay::utils::Monotonic as smithay::utils::ClockSource>::ID as u32);
+        let presentation = PresentationState::new::<Subline>(
+            dh,
+            <smithay::utils::Monotonic as smithay::utils::ClockSource>::ID as u32,
+        );
         output_management::init(dh);
         FractionalScaleManagerState::new::<Subline>(dh);
         dh.create_global::<Subline, ZwpTextInputManagerV3, _>(1, text_input::TextInputGlobal);
@@ -188,8 +194,16 @@ impl Protocols {
             _presentation: presentation,
             output_management: Default::default(),
             idle_notify: Default::default(),
-            ext_data_control: ext_data_control::DataControlState::new::<Subline, _>(dh, Some(&primary_selection), unrestricted),
-            wlr_data_control: wlr_data_control::DataControlState::new::<Subline, _>(dh, Some(&primary_selection), unrestricted),
+            ext_data_control: ext_data_control::DataControlState::new::<Subline, _>(
+                dh,
+                Some(&primary_selection),
+                unrestricted,
+            ),
+            wlr_data_control: wlr_data_control::DataControlState::new::<Subline, _>(
+                dh,
+                Some(&primary_selection),
+                unrestricted,
+            ),
             primary_selection,
             shortcuts_inhibit: KeyboardShortcutsInhibitState::new::<Subline>(dh),
             xdg_foreign: XdgForeignState::new::<Subline>(dh),

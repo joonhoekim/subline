@@ -4,9 +4,9 @@ use smithay::output::Output;
 use subline_i18n::tr;
 use subline_sysinfo::Charge;
 
+use super::Detail;
 use super::items::{Act, Button, Item, Slider};
 use super::tiles::{COUNT, TILES, Tile};
-use super::Detail;
 use crate::{
     motion::{Reveal, Scroller},
     panel::{PanelKind, Way},
@@ -121,9 +121,21 @@ pub struct CcView {
 
 impl CcView {
     /// Away, it forgets the power menu, the slider held and the detail.
-    fn tick(&mut self, shown: bool, tiles: Vec<Tile>, per_page: usize, has: Has, now: Instant, omega: f64) {
+    fn tick(
+        &mut self,
+        shown: bool,
+        tiles: Vec<Tile>,
+        per_page: usize,
+        has: Has,
+        now: Instant,
+        omega: f64,
+    ) {
         if !shown {
-            *self = CcView { label_w: self.label_w, has, ..CcView::default() };
+            *self = CcView {
+                label_w: self.label_w,
+                has,
+                ..CcView::default()
+            };
             return;
         }
         self.has = has;
@@ -147,13 +159,18 @@ impl CcView {
     /// The scale stepped to, once no step has come for a while or the panel is no longer shown:
     /// taken, to be set.
     pub(super) fn scale_due(&mut self, shown: bool, now: Instant) -> Option<f64> {
-        self.scale_wanted.take_if(|(_, at)| !shown || now.saturating_duration_since(*at) >= SCALE_SETTLE).map(|(scale, _)| scale)
+        self.scale_wanted
+            .take_if(|(_, at)| !shown || now.saturating_duration_since(*at) >= SCALE_SETTLE)
+            .map(|(scale, _)| scale)
     }
 
     /// Long press `press` held long enough: what it holds, if the press is still the one
     /// holding it.
     fn held(&mut self, press: LongPress) -> Option<Hit> {
-        let hold = self.hold.as_mut().filter(|h| h.press == press && !h.fired)?;
+        let hold = self
+            .hold
+            .as_mut()
+            .filter(|h| h.press == press && !h.fired)?;
         hold.fired = true;
         Some(hold.hit)
     }
@@ -169,7 +186,11 @@ impl CcView {
     /// A finger that held a turning page without turning it lifts: on to the nearer page.
     pub(super) fn page_settle(&mut self, now: Instant, omega: f64) {
         if self.page.slide.is_held() {
-            let to = self.page.value(now).round().clamp(0.0, self.pages.saturating_sub(1) as f64);
+            let to = self
+                .page
+                .value(now)
+                .round()
+                .clamp(0.0, self.pages.saturating_sub(1) as f64);
             self.page.slide.go(to, 0.0, now, omega);
         }
     }
@@ -190,7 +211,8 @@ impl CcView {
 
     /// The detail shown or coming, while it is.
     pub fn detail_shown(&self) -> Option<Detail> {
-        self.detail.filter(|_| self.depth.target() > 0.5 || self.depth.is_held())
+        self.detail
+            .filter(|_| self.depth.target() > 0.5 || self.depth.is_held())
     }
 
     /// Whose body a finger scrolls: the detail's once it is (coming) in.
@@ -246,9 +268,16 @@ impl Subline {
     /// only while a detail is in sight.
     pub fn cc_tick(&mut self) {
         let screen = !self.power.display_off && !self.lock.locked;
-        let shown = self.panels().filter(|p| p.shown(PanelKind::ControlCenter)).count();
+        let shown = self
+            .panels()
+            .filter(|p| p.shown(PanelKind::ControlCenter))
+            .count();
         self.providers_watch(Consumer::ControlCenter, shown);
-        let tiles = if shown > 0 { self.cc_tiles() } else { Vec::new() };
+        let tiles = if shown > 0 {
+            self.cc_tiles()
+        } else {
+            Vec::new()
+        };
         let (frame, omega) = (self.frame, self.recognizer.config.spring_omega);
         let per_page = super::view::per_page(&self.settings);
         let motors = self.haptics.has_motors();
@@ -258,24 +287,47 @@ impl Subline {
             let shown = panel.shown(PanelKind::ControlCenter);
             let due = panel.cc.scale_due(shown, frame);
             if let Some(scale) = due {
-                scales.push(subline_ipc::OutputChange { name: display.output.name(), scale: Some(scale), ..Default::default() });
+                scales.push(subline_ipc::OutputChange {
+                    name: display.output.name(),
+                    scale: Some(scale),
+                    ..Default::default()
+                });
             }
             // What was just asked for is shown until the display has it, a turn of the loop on.
-            let has = Has { motors, scale: due.unwrap_or_else(|| display.output.current_scale().fractional_scale()) };
-            panel.cc.tick(shown, tiles.clone(), per_page, has, frame, omega);
+            let has = Has {
+                motors,
+                scale: due.unwrap_or_else(|| display.output.current_scale().fractional_scale()),
+            };
+            panel
+                .cc
+                .tick(shown, tiles.clone(), per_page, has, frame, omega);
         }
         if !scales.is_empty() {
             use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
             // Setting a display up is the backend's: asked of it once this tick is over.
-            let _ = self.loop_handle.insert_source(Timer::immediate(), move |_, _, state| {
-                if let Err(err) = state.outputs_set(&scales, false) {
-                    tracing::warn!(%err, "control center: scale");
-                }
-                TimeoutAction::Drop
-            });
+            let _ = self
+                .loop_handle
+                .insert_source(Timer::immediate(), move |_, _, state| {
+                    if let Err(err) = state.outputs_set(&scales, false) {
+                        tracing::warn!(%err, "control center: scale");
+                    }
+                    TimeoutAction::Drop
+                });
         }
-        let seeing = |s: &Self, detail| if screen { s.panels().filter(|p| p.shown(PanelKind::ControlCenter) && p.cc.detail == Some(detail)).count() } else { 0 };
-        let (wifi, bluetooth, sound) = (seeing(self, Detail::Wifi), seeing(self, Detail::Bluetooth), seeing(self, Detail::Sound));
+        let seeing = |s: &Self, detail| {
+            if screen {
+                s.panels()
+                    .filter(|p| p.shown(PanelKind::ControlCenter) && p.cc.detail == Some(detail))
+                    .count()
+            } else {
+                0
+            }
+        };
+        let (wifi, bluetooth, sound) = (
+            seeing(self, Detail::Wifi),
+            seeing(self, Detail::Bluetooth),
+            seeing(self, Detail::Sound),
+        );
         self.providers_watch(Consumer::WifiDetail, wifi);
         self.providers_watch(Consumer::BluetoothDetail, bluetooth);
         self.providers_watch(Consumer::SoundDetail, sound);
@@ -286,12 +338,21 @@ impl Subline {
     pub(super) fn cc_battery(&self) -> Option<(String, String)> {
         let b = self.providers.battery?;
         let percent = format!("{:.0}%", b.percent);
-        let Some(times) = self.providers.power.upower else { return Some((percent, tr!("control-battery-word"))) };
+        let Some(times) = self.providers.power.upower else {
+            return Some((percent, tr!("control-battery-word")));
+        };
         let charging = b.charge == Charge::Charging;
-        let seconds = if charging { times.to_full } else { times.to_empty };
+        let seconds = if charging {
+            times.to_full
+        } else {
+            times.to_empty
+        };
         let rest = match b.charge {
             Charge::Full => tr!("control-battery-full-word"),
-            _ if charging && seconds > 0 => tr!("control-battery-charging-until-word", time = duration_words(seconds)),
+            _ if charging && seconds > 0 => tr!(
+                "control-battery-charging-until-word",
+                time = duration_words(seconds)
+            ),
             _ if charging => tr!("control-battery-charging-word"),
             _ if seconds > 0 => tr!("control-battery-left-word", time = duration_words(seconds)),
             _ => tr!("control-battery-word"),
@@ -301,7 +362,10 @@ impl Subline {
 
     /// What the keyboard tile shows: whether the keyboard is up, and when it comes by itself.
     pub(super) fn cc_keyboard_state(&self) -> (Option<bool>, String) {
-        let when = match (self.settings.choice("keyboard.show"), self.keyboard_attached) {
+        let when = match (
+            self.settings.choice("keyboard.show"),
+            self.keyboard_attached,
+        ) {
             ("auto", true) => tr!("control-keyboard-auto-attached"),
             ("auto", false) => tr!("control-keyboard-auto-detached"),
             ("typing", _) => tr!("control-keyboard-on-input"),
@@ -311,14 +375,24 @@ impl Subline {
     }
 
     pub fn cc_facts(&self) -> CcFacts {
-        CcFacts { battery: self.cc_battery(), tiles: TILES.iter().map(|row| (row.state)(self)).collect::<Vec<_>>() }
+        CcFacts {
+            battery: self.cc_battery(),
+            tiles: TILES
+                .iter()
+                .map(|row| (row.state)(self))
+                .collect::<Vec<_>>(),
+        }
     }
 
     /// A long press on display `output`'s control center held long enough: a power item does
     /// what it does, a tile opens its detail.
     pub(super) fn cc_held(&mut self, output: &Output, press: LongPress) {
-        let Some(i) = self.displays.index(output) else { return };
-        let Some(hit) = self.displays.list[i].desk.shell.panel.cc.held(press) else { return };
+        let Some(i) = self.displays.index(output) else {
+            return;
+        };
+        let Some(hit) = self.displays.list[i].desk.shell.panel.cc.held(press) else {
+            return;
+        };
         self.cue(crate::feedback::Cue::Tick);
         match hit {
             Hit::Item(item) => {
@@ -349,7 +423,11 @@ impl Subline {
     }
 
     pub fn cc_animating(&self) -> bool {
-        let turning = self.providers.turning.iter().any(Option::is_some) && self.providers.watching(crate::providers::Consumer::ControlCenter) > 0;
+        let turning = self.providers.turning.iter().any(Option::is_some)
+            && self
+                .providers
+                .watching(crate::providers::Consumer::ControlCenter)
+                > 0;
         turning || self.panels().any(|p| p.cc.animating())
     }
 }
@@ -366,32 +444,72 @@ mod tests {
     #[test]
     fn a_stepped_scale_waits_for_the_steps_to_stop() {
         let at = Instant::now();
-        let mut cc = CcView { scale_wanted: Some((1.25, at)), ..CcView::default() };
-        assert_eq!(cc.scale_due(true, at + SCALE_SETTLE - Duration::from_millis(1)), None, "another step may come");
+        let mut cc = CcView {
+            scale_wanted: Some((1.25, at)),
+            ..CcView::default()
+        };
+        assert_eq!(
+            cc.scale_due(true, at + SCALE_SETTLE - Duration::from_millis(1)),
+            None,
+            "another step may come"
+        );
         cc.scale_wanted = Some((1.5, at + Duration::from_millis(400)));
-        assert_eq!(cc.scale_due(true, at + SCALE_SETTLE), None, "a step in between starts the wait again");
-        assert_eq!(cc.scale_due(true, at + Duration::from_millis(400) + SCALE_SETTLE), Some(1.5));
-        assert_eq!(cc.scale_due(true, at + Duration::from_secs(9)), None, "taken once");
+        assert_eq!(
+            cc.scale_due(true, at + SCALE_SETTLE),
+            None,
+            "a step in between starts the wait again"
+        );
+        assert_eq!(
+            cc.scale_due(true, at + Duration::from_millis(400) + SCALE_SETTLE),
+            Some(1.5)
+        );
+        assert_eq!(
+            cc.scale_due(true, at + Duration::from_secs(9)),
+            None,
+            "taken once"
+        );
         cc.scale_wanted = Some((2.0, at));
-        assert_eq!(cc.scale_due(false, at), Some(2.0), "at once when the panel goes");
+        assert_eq!(
+            cc.scale_due(false, at),
+            Some(2.0),
+            "at once when the panel goes"
+        );
     }
 
     #[test]
     fn only_the_press_holding_an_item_lets_it_go() {
         let mut cc = CcView::default();
-        let press = LongPress { at: Instant::now(), after: Duration::from_millis(500) };
-        let other = LongPress { at: press.at + Duration::from_millis(1), ..press };
-        cc.hold = Some(Hold { hit: Hit::Item(Item::Reboot), press, fired: false });
+        let press = LongPress {
+            at: Instant::now(),
+            after: Duration::from_millis(500),
+        };
+        let other = LongPress {
+            at: press.at + Duration::from_millis(1),
+            ..press
+        };
+        cc.hold = Some(Hold {
+            hit: Hit::Item(Item::Reboot),
+            press,
+            fired: false,
+        });
         assert_eq!(cc.held(other), None, "an older press");
         assert_eq!(cc.held(press), Some(Hit::Item(Item::Reboot)));
         assert_eq!(cc.held(press), None, "once");
-        assert!(cc.hold.is_some_and(|h| h.fired), "kept, so its lift is no tap");
+        assert!(
+            cc.hold.is_some_and(|h| h.fired),
+            "kept, so its lift is no tap"
+        );
     }
 
     #[test]
     fn away_it_forgets_the_menus_and_the_detail() {
         let now = Instant::now();
-        let mut cc = CcView { power_menu: true, keys: true, slider: Some((Slider::Volume, 0.5)), ..CcView::default() };
+        let mut cc = CcView {
+            power_menu: true,
+            keys: true,
+            slider: Some((Slider::Volume, 0.5)),
+            ..CcView::default()
+        };
         cc.open_detail(Detail::Wifi, now, 20.0);
         cc.tick(true, Vec::new(), 12, Has::default(), now, 20.0);
         assert!(cc.power_menu || cc.detail.is_some());
@@ -412,7 +530,14 @@ mod tests {
         assert_eq!(cc.body(), 0);
         cc.tick(true, Vec::new(), 12, Has::default(), later, 20.0);
         assert_eq!(cc.detail, Some(Detail::Bluetooth), "still sliding away");
-        cc.tick(true, Vec::new(), 12, Has::default(), later + Duration::from_secs(5), 20.0);
+        cc.tick(
+            true,
+            Vec::new(),
+            12,
+            Has::default(),
+            later + Duration::from_secs(5),
+            20.0,
+        );
         assert_eq!(cc.detail, None);
     }
 
@@ -425,9 +550,16 @@ mod tests {
         let (value, velocity) = (cc.depth.value(soon), cc.depth.slide.motion.velocity(soon));
         assert!(velocity > 1.0);
         cc.back(None, soon, 20.0);
-        assert!((cc.depth.value(soon) - value).abs() < 1e-9 && (cc.depth.slide.motion.velocity(soon) - velocity).abs() < 1e-9, "no jump in place or speed");
+        assert!(
+            (cc.depth.value(soon) - value).abs() < 1e-9
+                && (cc.depth.slide.motion.velocity(soon) - velocity).abs() < 1e-9,
+            "no jump in place or speed"
+        );
         assert_eq!(cc.depth.target(), 0.0);
         cc.open_detail(Detail::Wifi, soon, 20.0);
-        assert!((cc.depth.slide.motion.velocity(soon) - velocity).abs() < 1e-9, "nor turning in again");
+        assert!(
+            (cc.depth.slide.motion.velocity(soon) - velocity).abs() < 1e-9,
+            "nor turning in again"
+        );
     }
 }

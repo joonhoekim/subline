@@ -47,12 +47,18 @@ pub enum Kind {
     Clock,
     Date,
     /// As text ("80%") or a row of 24 dots.
-    Battery { row: bool },
+    Battery {
+        row: bool,
+    },
     /// The day's 24 hours as dots.
     Today,
-    Next { title: bool },
+    Next {
+        title: bool,
+    },
     /// The count, or each app's dots and name.
-    Notifications { apps: bool },
+    Notifications {
+        apps: bool,
+    },
     Text(String),
 }
 
@@ -87,9 +93,14 @@ pub fn load(path: &Path) -> Result<Style, String> {
 }
 
 pub(crate) fn color(value: &toml::Value, key: &str) -> Result<[u8; 4], String> {
-    let text = value.as_str().ok_or_else(|| format!("{key}: a colour is \"#rrggbb\" or \"#rrggbbaa\""))?;
+    let text = value
+        .as_str()
+        .ok_or_else(|| format!("{key}: a colour is \"#rrggbb\" or \"#rrggbbaa\""))?;
     let hex = text.trim().strip_prefix('#').unwrap_or(text.trim());
-    let byte = |i: usize| hex.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok());
+    let byte = |i: usize| {
+        hex.get(i..i + 2)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+    };
     match (hex.len(), hex.is_ascii()) {
         (6, true) => Some([byte(0), byte(2), byte(4), Some(255)]),
         (8, true) => Some([byte(0), byte(2), byte(4), byte(6)]),
@@ -100,11 +111,17 @@ pub(crate) fn color(value: &toml::Value, key: &str) -> Result<[u8; 4], String> {
 }
 
 fn word<'a>(value: &'a toml::Value, key: &str, words: &[&str]) -> Result<&'a str, String> {
-    value.as_str().filter(|w| words.contains(w)).ok_or_else(|| format!("{key}: one of {}", words.join(", ")))
+    value
+        .as_str()
+        .filter(|w| words.contains(w))
+        .ok_or_else(|| format!("{key}: one of {}", words.join(", ")))
 }
 
 fn share(value: &toml::Value, key: &str, min: f64, max: f64) -> Result<f64, String> {
-    let v = value.as_float().or_else(|| value.as_integer().map(|i| i as f64)).ok_or_else(|| format!("{key}: a number"))?;
+    let v = value
+        .as_float()
+        .or_else(|| value.as_integer().map(|i| i as f64))
+        .ok_or_else(|| format!("{key}: a number"))?;
     if !(min..=max).contains(&v) {
         return Err(format!("{key}: from {min} to {max}"));
     }
@@ -127,11 +144,29 @@ fn anchor(text: &str) -> Option<Anchor> {
     Some(Anchor { h, v })
 }
 
-const ANCHORS: [&str; 9] = ["top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right"];
+const ANCHORS: [&str; 9] = [
+    "top-left",
+    "top",
+    "top-right",
+    "left",
+    "center",
+    "right",
+    "bottom-left",
+    "bottom",
+    "bottom-right",
+];
 
 pub fn parse(text: &str) -> Result<Style, String> {
-    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("TOML: {}", e.message()))?;
-    let mut style = Style { background: Background::Black, color: [0, 0, 0, 255], panel: Panel::Field, accent: [0x35, 0x84, 0xe4, 255], items: Vec::new() };
+    let table: toml::Table = text
+        .parse()
+        .map_err(|e: toml::de::Error| format!("TOML: {}", e.message()))?;
+    let mut style = Style {
+        background: Background::Black,
+        color: [0, 0, 0, 255],
+        panel: Panel::Field,
+        accent: [0x35, 0x84, 0xe4, 255],
+        items: Vec::new(),
+    };
     let mut font = Font::Shell;
     let mut items = None;
     for (key, value) in &table {
@@ -142,7 +177,8 @@ pub fn parse(text: &str) -> Result<Style, String> {
                 }
             }
             "background" => {
-                style.background = match word(value, key, &["black", "wallpaper", "dim", "color"])? {
+                style.background = match word(value, key, &["black", "wallpaper", "dim", "color"])?
+                {
                     "wallpaper" => Background::Wallpaper,
                     "dim" => Background::Dim,
                     "color" => Background::Color,
@@ -150,8 +186,20 @@ pub fn parse(text: &str) -> Result<Style, String> {
                 }
             }
             "color" => style.color = color(value, key)?,
-            "font" => font = if word(value, key, &["shell", "dots"])? == "dots" { Font::Dots } else { Font::Shell },
-            "panel" => style.panel = if word(value, key, &["field", "dots"])? == "dots" { Panel::Dots } else { Panel::Field },
+            "font" => {
+                font = if word(value, key, &["shell", "dots"])? == "dots" {
+                    Font::Dots
+                } else {
+                    Font::Shell
+                }
+            }
+            "panel" => {
+                style.panel = if word(value, key, &["field", "dots"])? == "dots" {
+                    Panel::Dots
+                } else {
+                    Panel::Field
+                }
+            }
             "accent" => style.accent = color(value, key)?,
             "item" => items = Some(value.as_array().ok_or("item: written [[item]]")?),
             other => return Err(format!("{other}: not a key of a lock style")),
@@ -162,7 +210,9 @@ pub fn parse(text: &str) -> Result<Style, String> {
         return Err(format!("more than {MAX_ITEMS} items"));
     }
     for (n, item) in items.iter().enumerate() {
-        style.items.push(parse_item(item, font).map_err(|e| format!("item {}: {e}", n + 1))?);
+        style
+            .items
+            .push(parse_item(item, font).map_err(|e| format!("item {}: {e}", n + 1))?);
     }
     Ok(style)
 }
@@ -170,8 +220,29 @@ pub fn parse(text: &str) -> Result<Style, String> {
 fn parse_item(value: &toml::Value, font: Font) -> Result<Item, String> {
     let table = value.as_table().ok_or("a table")?;
     let kind = table.get("kind").ok_or("kind: missing")?;
-    let kind = word(kind, "kind", &["clock", "date", "battery", "today", "next", "notifications", "text"])?;
-    let mut item = Item { kind: Kind::Clock, anchor: Anchor { h: -1, v: -1 }, x: 0.0, y: 0.0, size: 0.03, width: 0.86, color: [242, 242, 242, 255], font };
+    let kind = word(
+        kind,
+        "kind",
+        &[
+            "clock",
+            "date",
+            "battery",
+            "today",
+            "next",
+            "notifications",
+            "text",
+        ],
+    )?;
+    let mut item = Item {
+        kind: Kind::Clock,
+        anchor: Anchor { h: -1, v: -1 },
+        x: 0.0,
+        y: 0.0,
+        size: 0.03,
+        width: 0.86,
+        color: [242, 242, 242, 255],
+        font,
+    };
     let (mut form, mut title, mut text) = (None, None, None);
     for (key, value) in table {
         match key.as_str() {
@@ -182,9 +253,17 @@ fn parse_item(value: &toml::Value, font: Font) -> Result<Item, String> {
             "size" => item.size = share(value, key, 0.005, 0.5)?,
             "width" => item.width = share(value, key, 0.05, 2.0)?,
             "color" => item.color = color(value, key)?,
-            "font" => item.font = if word(value, key, &["shell", "dots"])? == "dots" { Font::Dots } else { Font::Shell },
+            "font" => {
+                item.font = if word(value, key, &["shell", "dots"])? == "dots" {
+                    Font::Dots
+                } else {
+                    Font::Shell
+                }
+            }
             "form" if matches!(kind, "battery" | "notifications") => form = Some(value),
-            "title" if kind == "next" => title = Some(value.as_bool().ok_or("title: true or false")?),
+            "title" if kind == "next" => {
+                title = Some(value.as_bool().ok_or("title: true or false")?)
+            }
             "text" if kind == "text" => {
                 let t = value.as_str().ok_or("text: a string")?;
                 if t.chars().count() > MAX_TEXT {
@@ -201,10 +280,22 @@ fn parse_item(value: &toml::Value, font: Font) -> Result<Item, String> {
     item.kind = match kind {
         "clock" => Kind::Clock,
         "date" => Kind::Date,
-        "battery" => Kind::Battery { row: form.map(|f| word(f, "form", &["text", "row"])).transpose()? == Some("row") },
+        "battery" => Kind::Battery {
+            row: form
+                .map(|f| word(f, "form", &["text", "row"]))
+                .transpose()?
+                == Some("row"),
+        },
         "today" => Kind::Today,
-        "next" => Kind::Next { title: title.unwrap_or(false) },
-        "notifications" => Kind::Notifications { apps: form.map(|f| word(f, "form", &["count", "apps"])).transpose()? == Some("apps") },
+        "next" => Kind::Next {
+            title: title.unwrap_or(false),
+        },
+        "notifications" => Kind::Notifications {
+            apps: form
+                .map(|f| word(f, "form", &["count", "apps"]))
+                .transpose()?
+                == Some("apps"),
+        },
         _ => Kind::Text(text.ok_or("text: missing")?),
     };
     Ok(item)
@@ -218,9 +309,27 @@ mod tests {
     fn a_style_reads_with_its_defaults() {
         let s = parse("version = 1\nbackground = \"dim\"\nfont = \"dots\"\n[[item]]\nkind = \"clock\"\nanchor = \"bottom-left\"\nx = 0.07\ny = 0.3\nsize = 0.14\ncolor = \"#c9ccd2\"\n[[item]]\nkind = \"battery\"\nform = \"row\"\nfont = \"shell\"\n[[item]]\nkind = \"text\"\ntext = \"hi\"\ncolor = \"#11223344\"\n").unwrap();
         assert_eq!(s.background, Background::Dim);
-        assert_eq!(s.items[0], Item { kind: Kind::Clock, anchor: Anchor { h: -1, v: 1 }, x: 0.07, y: 0.3, size: 0.14, width: 0.86, color: [0xc9, 0xcc, 0xd2, 255], font: Font::Dots });
-        assert_eq!((s.items[1].kind.clone(), s.items[1].font), (Kind::Battery { row: true }, Font::Shell));
-        assert_eq!((s.items[2].kind.clone(), s.items[2].color), (Kind::Text("hi".into()), [0x11, 0x22, 0x33, 0x44]));
+        assert_eq!(
+            s.items[0],
+            Item {
+                kind: Kind::Clock,
+                anchor: Anchor { h: -1, v: 1 },
+                x: 0.07,
+                y: 0.3,
+                size: 0.14,
+                width: 0.86,
+                color: [0xc9, 0xcc, 0xd2, 255],
+                font: Font::Dots
+            }
+        );
+        assert_eq!(
+            (s.items[1].kind.clone(), s.items[1].font),
+            (Kind::Battery { row: true }, Font::Shell)
+        );
+        assert_eq!(
+            (s.items[2].kind.clone(), s.items[2].color),
+            (Kind::Text("hi".into()), [0x11, 0x22, 0x33, 0x44])
+        );
     }
 
     #[test]
@@ -229,11 +338,20 @@ mod tests {
             ("[[item]\n", "TOML"),
             ("version = 1\n", "no [[item]]"),
             ("version = 2\n[[item]]\nkind = \"clock\"\n", "version"),
-            ("command = \"rm -rf ~\"\n[[item]]\nkind = \"clock\"\n", "command"),
+            (
+                "command = \"rm -rf ~\"\n[[item]]\nkind = \"clock\"\n",
+                "command",
+            ),
             ("[[item]]\nkind = \"picture\"\n", "kind"),
-            ("[[item]]\nkind = \"clock\"\npath = \"/etc/passwd\"\n", "path"),
+            (
+                "[[item]]\nkind = \"clock\"\npath = \"/etc/passwd\"\n",
+                "path",
+            ),
             ("[[item]]\nkind = \"clock\"\ntext = \"x\"\n", "text"),
-            ("[[item]]\nkind = \"notifications\"\nform = \"summary\"\n", "form"),
+            (
+                "[[item]]\nkind = \"notifications\"\nform = \"summary\"\n",
+                "form",
+            ),
             ("[[item]]\nkind = \"clock\"\ncolor = \"red\"\n", "color"),
             ("[[item]]\nkind = \"clock\"\nsize = 3\n", "size"),
             ("[[item]]\nkind = \"text\"\n", "text"),
@@ -252,7 +370,12 @@ mod tests {
             assert!(FOLDER.path(name).is_none(), "{name}");
         }
         assert!(FOLDER.path("e").is_none(), "built in");
-        assert!(FOLDER.path("my-style_2").unwrap().ends_with("lock/my-style_2.toml"));
+        assert!(
+            FOLDER
+                .path("my-style_2")
+                .unwrap()
+                .ends_with("lock/my-style_2.toml")
+        );
     }
 
     #[test]

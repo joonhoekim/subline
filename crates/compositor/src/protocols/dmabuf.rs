@@ -10,7 +10,12 @@ impl DmabufHandler for Subline {
         &mut self.protocols.dmabuf
     }
 
-    fn dmabuf_imported(&mut self, _global: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
+    fn dmabuf_imported(
+        &mut self,
+        _global: &DmabufGlobal,
+        dmabuf: Dmabuf,
+        notifier: ImportNotifier,
+    ) {
         // The renderer is the backend's: the import is tried once this dispatch is done.
         self.loop_handle.insert_idle(move |state| {
             if state.backend.import_dmabuf(&dmabuf) {

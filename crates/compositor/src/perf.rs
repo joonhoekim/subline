@@ -11,20 +11,17 @@ use std::{
 
 use smithay::{
     backend::renderer::{
-        element::{Element, Id, Kind, solid::{SolidColorBuffer, SolidColorRenderElement}},
+        element::{
+            Element, Id, Kind,
+            solid::{SolidColorBuffer, SolidColorRenderElement},
+        },
         utils::CommitCounter,
     },
     utils::{Logical, Physical, Point, Rectangle, Scale},
 };
 use subline_ipc::{PartStat, PerfCommand, PerfStatus, RasterStat, Spread};
 
-use crate::{
-    bake::Bake,
-    geom::inside,
-    render::ShellElement,
-    state::Subline,
-    text::RASTER_KINDS,
-};
+use crate::{bake::Bake, geom::inside, render::ShellElement, state::Subline, text::RASTER_KINDS};
 
 pub const RING: usize = 2000;
 /// A gap longer than this follows idle time, not a missed frame.
@@ -42,7 +39,10 @@ pub struct Laps {
 
 impl Laps {
     pub fn new(start: Instant) -> Self {
-        Self { mark: start, spent: Vec::with_capacity(16) }
+        Self {
+            mark: start,
+            spent: Vec::with_capacity(16),
+        }
     }
 
     pub fn lap(&mut self, name: &'static str) {
@@ -54,7 +54,8 @@ impl Laps {
     /// A lap of which `inner`, measured on its own, is shown as a part of its own.
     pub fn lap_without(&mut self, name: &'static str, inner_name: &'static str, inner: Duration) {
         let now = Instant::now();
-        self.spent.push((name, (now - self.mark).saturating_sub(inner)));
+        self.spent
+            .push((name, (now - self.mark).saturating_sub(inner)));
         self.spent.push((inner_name, inner));
         self.mark = now;
     }
@@ -72,14 +73,23 @@ pub struct Scanout {
 }
 
 impl Scanout {
-    pub fn of<'a>(ids: impl Iterator<Item = &'a smithay::backend::renderer::element::Id>, states: &smithay::backend::renderer::element::RenderElementStates) -> Self {
-        use smithay::backend::renderer::element::{RenderElementPresentationState as P, RenderingReason as R};
+    pub fn of<'a>(
+        ids: impl Iterator<Item = &'a smithay::backend::renderer::element::Id>,
+        states: &smithay::backend::renderer::element::RenderElementStates,
+    ) -> Self {
+        use smithay::backend::renderer::element::{
+            RenderElementPresentationState as P, RenderingReason as R,
+        };
         let mut s = Self::default();
         for state in ids.filter_map(|id| states.element_render_state(id.clone())) {
             match state.presentation_state {
                 P::ZeroCopy => s.planes += 1,
-                P::Rendering { reason: Some(R::FormatUnsupported) } => s.unsuited += 1,
-                P::Rendering { reason: Some(R::ScanoutFailed) } => s.failed += 1,
+                P::Rendering {
+                    reason: Some(R::FormatUnsupported),
+                } => s.unsuited += 1,
+                P::Rendering {
+                    reason: Some(R::ScanoutFailed),
+                } => s.failed += 1,
                 _ => {}
             }
         }
@@ -111,7 +121,10 @@ impl Frame {
     /// The part, render or submit that took longest.
     fn culprit(&self) -> &'static str {
         let mut worst = ("build", Duration::ZERO);
-        for (name, d) in self.parts.iter().copied().chain([("render", self.render.unwrap_or_default()), ("submit", self.submit.unwrap_or_default())]) {
+        for (name, d) in self.parts.iter().copied().chain([
+            ("render", self.render.unwrap_or_default()),
+            ("submit", self.submit.unwrap_or_default()),
+        ]) {
             if d > worst.1 {
                 worst = (name, d);
             }
@@ -121,9 +134,22 @@ impl Frame {
 
     fn json(&self) -> serde_json::Value {
         let us = |d: Duration| d.as_micros() as u64;
-        let parts: serde_json::Map<String, serde_json::Value> = self.parts.iter().map(|(n, d)| (n.to_string(), us(*d).into())).collect();
-        let baked: Vec<&str> = BAKES.iter().zip(self.baked).filter(|(_, b)| *b).map(|(n, _)| *n).collect();
-        let rasters: serde_json::Map<String, serde_json::Value> = RASTER_KINDS.iter().zip(self.rasters).map(|(n, c)| (n.to_string(), c.into())).collect();
+        let parts: serde_json::Map<String, serde_json::Value> = self
+            .parts
+            .iter()
+            .map(|(n, d)| (n.to_string(), us(*d).into()))
+            .collect();
+        let baked: Vec<&str> = BAKES
+            .iter()
+            .zip(self.baked)
+            .filter(|(_, b)| *b)
+            .map(|(n, _)| *n)
+            .collect();
+        let rasters: serde_json::Map<String, serde_json::Value> = RASTER_KINDS
+            .iter()
+            .zip(self.rasters)
+            .map(|(n, c)| (n.to_string(), c.into()))
+            .collect();
         serde_json::json!({
             "t_ms": self.at.as_micros() as f64 / 1000.0,
             "build_us": us(self.build),
@@ -179,7 +205,10 @@ fn gap_buckets(gaps: impl Iterator<Item = Duration>) -> [u64; 4] {
     let mut buckets = [0; 4];
     for gap in gaps {
         let ms = gap.as_secs_f64() * 1000.0;
-        buckets[[8.4, 16.7, 33.4].iter().position(|&limit| ms <= limit).unwrap_or(3)] += 1;
+        buckets[[8.4, 16.7, 33.4]
+            .iter()
+            .position(|&limit| ms <= limit)
+            .unwrap_or(3)] += 1;
     }
     buckets
 }
@@ -188,12 +217,23 @@ pub fn spread(mut v: Vec<Duration>) -> Option<Spread> {
     let us = |d: Duration| d.as_micros() as u64;
     v.sort();
     let at = |q: f64| us(v[((v.len() - 1) as f64 * q).round() as usize]);
-    (!v.is_empty()).then(|| Spread { p50_us: at(0.5), p90_us: at(0.9), p99_us: at(0.99), max_us: at(1.0) })
+    (!v.is_empty()).then(|| Spread {
+        p50_us: at(0.5),
+        p90_us: at(0.9),
+        p99_us: at(0.99),
+        max_us: at(1.0),
+    })
 }
 
 impl Perf {
     /// The build `render_elements` just finished; the backend's `frame` completes it.
-    pub fn built(&mut self, build: Duration, parts: Vec<(&'static str, Duration)>, baked: [bool; 4], rasters: [u32; 5]) {
+    pub fn built(
+        &mut self,
+        build: Duration,
+        parts: Vec<(&'static str, Duration)>,
+        baked: [bool; 4],
+        rasters: [u32; 5],
+    ) {
         self.built = Some((build, parts, baked, rasters));
     }
 
@@ -205,14 +245,20 @@ impl Perf {
         if !self.on {
             return;
         }
-        let gap = self.last_shown.replace(at).map(|t| at.saturating_sub(t)).filter(|g| *g < IDLE);
+        let gap = self
+            .last_shown
+            .replace(at)
+            .map(|t| at.saturating_sub(t))
+            .filter(|g| *g < IDLE);
         if let Some(frame) = self.frames.iter_mut().rev().find(|f| f.queued) {
             frame.gap = frame.gap.or(gap);
         }
     }
 
     pub fn frame(&mut self, presented: Presented) {
-        let Some((build, parts, baked, rasters)) = self.built.take() else { return };
+        let Some((build, parts, baked, rasters)) = self.built.take() else {
+            return;
+        };
         if !self.on {
             return;
         }
@@ -240,7 +286,10 @@ impl Perf {
         match self.others.iter().position(|o| o.name == name) {
             Some(i) => &mut self.others[i],
             None => {
-                self.others.push(OtherFrames { name: name.to_owned(), ..Default::default() });
+                self.others.push(OtherFrames {
+                    name: name.to_owned(),
+                    ..Default::default()
+                });
                 self.others.last_mut().unwrap()
             }
         }
@@ -252,7 +301,11 @@ impl Perf {
             return;
         }
         let other = self.other(name);
-        let gap = other.last_shown.replace(at).map(|t| at.saturating_sub(t)).filter(|g| *g < IDLE);
+        let gap = other
+            .last_shown
+            .replace(at)
+            .map(|t| at.saturating_sub(t))
+            .filter(|g| *g < IDLE);
         if let Some(frame) = other.frames.iter_mut().rev().find(|f| f.2) {
             frame.1 = frame.1.or(gap);
         }
@@ -300,7 +353,11 @@ impl Perf {
                     p.total_us += us(*d);
                     p.worst_us = p.worst_us.max(us(*d));
                 }
-                None => parts.push(PartStat { name: name.to_string(), total_us: us(*d), worst_us: us(*d) }),
+                None => parts.push(PartStat {
+                    name: name.to_string(),
+                    total_us: us(*d),
+                    worst_us: us(*d),
+                }),
             }
         }
         parts.sort_by_key(|p| std::cmp::Reverse(p.total_us));
@@ -326,11 +383,21 @@ impl Perf {
             parts,
             slow: slow.len() as u64,
             culprits,
-            scanout: [|s: &Scanout| s.planes > 0, |s: &Scanout| s.unsuited > 0, |s: &Scanout| s.failed > 0].map(|f| self.frames.iter().filter(|fr| f(&fr.scanout)).count() as u64),
+            scanout: [
+                |s: &Scanout| s.planes > 0,
+                |s: &Scanout| s.unsuited > 0,
+                |s: &Scanout| s.failed > 0,
+            ]
+            .map(|f| self.frames.iter().filter(|fr| f(&fr.scanout)).count() as u64),
             bakes: BAKES
                 .iter()
                 .enumerate()
-                .map(|(i, name)| (name.to_string(), self.frames.iter().filter(|f| f.baked[i]).count() as u64))
+                .map(|(i, name)| {
+                    (
+                        name.to_string(),
+                        self.frames.iter().filter(|f| f.baked[i]).count() as u64,
+                    )
+                })
                 .collect(),
             rasters: RASTER_KINDS
                 .iter()
@@ -338,7 +405,11 @@ impl Perf {
                 .map(|(i, kind)| {
                     let mut made: Vec<u32> = self.frames.iter().map(|f| f.rasters[i]).collect();
                     made.sort_unstable();
-                    let at = |q: f64| made.get(((made.len().max(1) - 1) as f64 * q).round() as usize).copied().unwrap_or(0);
+                    let at = |q: f64| {
+                        made.get(((made.len().max(1) - 1) as f64 * q).round() as usize)
+                            .copied()
+                            .unwrap_or(0)
+                    };
                     RasterStat {
                         kind: kind.to_string(),
                         p50: at(0.5),
@@ -397,7 +468,9 @@ impl Default for Graph {
         Self {
             back: SolidColorBuffer::new((w, GRAPH_H), [0.0, 0.0, 0.0, 0.6]),
             limit: SolidColorBuffer::new((w, 1), [1.0, 1.0, 1.0, 0.5]),
-            bars: (0..BARS).map(|_| (SolidColorBuffer::new((BAR_W, 1), [0.0; 4]), 0)).collect(),
+            bars: (0..BARS)
+                .map(|_| (SolidColorBuffer::new((BAR_W, 1), [0.0; 4]), 0))
+                .collect(),
             next: 0,
             drawn: 0,
             scene: Vec::new(),
@@ -409,7 +482,8 @@ impl Default for Graph {
 impl Subline {
     /// One refresh of the first output.
     pub fn refresh_interval(&self) -> Duration {
-        self.main_output().map_or(Duration::from_nanos(16_666_666), |o| self.refresh_of(o))
+        self.main_output()
+            .map_or(Duration::from_nanos(16_666_666), |o| self.refresh_of(o))
     }
 
     /// A frame of `output` reached the screen.
@@ -426,14 +500,20 @@ impl Subline {
         if self.is_main(output) {
             self.perf.frame(presented);
         } else {
-            self.perf.other_frame(&output.name(), presented.render, presented.queued);
+            self.perf
+                .other_frame(&output.name(), presented.render, presented.queued);
         }
     }
 
     /// How many times home, display `i`'s covers and its background have been drawn anew.
     pub fn bake_counts(&self, i: usize) -> [u64; 4] {
         let desk = &self.displays.list[i].desk;
-        [self.home.bakes, desk.empty.bakes, desk.wallpaper.bakes, self.osk.baked.bakes]
+        [
+            self.home.bakes,
+            desk.empty.bakes,
+            desk.wallpaper.bakes,
+            self.osk.baked.bakes,
+        ]
     }
 
     pub fn perf_request(&mut self, command: PerfCommand) -> Result<PerfStatus, String> {
@@ -447,33 +527,67 @@ impl Subline {
             PerfCommand::Off => self.perf.on = false,
             PerfCommand::Status => {}
             PerfCommand::Reset => self.perf.reset(),
-            PerfCommand::Dump { path } => self.perf.dump(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+            PerfCommand::Dump { path } => self
+                .perf
+                .dump(&path)
+                .map_err(|e| format!("{}: {e}", path.display()))?,
             PerfCommand::Overlay(on) => self.perf.overlay = on,
         }
         let main = self.main_output().cloned();
-        let mut status = self.perf.status(self.refresh_interval(), &main.as_ref().map(|o| o.name()).unwrap_or_default());
-        status.lead_us = main.and_then(|o| self.frame_lead(&o)).map(|(lead, margin)| (lead.as_micros() as u64, margin.as_micros() as u64));
+        let mut status = self.perf.status(
+            self.refresh_interval(),
+            &main.as_ref().map(|o| o.name()).unwrap_or_default(),
+        );
+        status.lead_us = main
+            .and_then(|o| self.frame_lead(&o))
+            .map(|(lead, margin)| (lead.as_micros() as u64, margin.as_micros() as u64));
         Ok(status)
     }
 
     /// The graph over `scene` (front first), updated only if `scene` differs from the last frame's.
-    pub fn perf_overlay<R>(&mut self, view: Rectangle<i32, Logical>, renderer: &mut R, scene: &[ShellElement<R>], scale: f64) -> Vec<ShellElement<R>>
+    pub fn perf_overlay<R>(
+        &mut self,
+        view: Rectangle<i32, Logical>,
+        renderer: &mut R,
+        scene: &[ShellElement<R>],
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: Bake,
     {
         let refresh = self.refresh_interval();
         let s = Scale::from(scale);
         let now = Instant::now();
-        let signature: Vec<_> = scene.iter().map(|e| (e.id().clone(), e.current_commit(), e.geometry(s), e.alpha().to_bits())).collect();
+        let signature: Vec<_> = scene
+            .iter()
+            .map(|e| {
+                (
+                    e.id().clone(),
+                    e.current_commit(),
+                    e.geometry(s),
+                    e.alpha().to_bits(),
+                )
+            })
+            .collect();
         let graph = &mut self.perf.graph;
         if signature != graph.scene {
             graph.scene = signature;
             let new = (self.perf.total - graph.drawn).min(self.perf.frames.len() as u64) as usize;
             graph.drawn = self.perf.total;
-            for frame in self.perf.frames.iter().skip(self.perf.frames.len() - new).filter(|f| f.queued) {
+            for frame in self
+                .perf
+                .frames
+                .iter()
+                .skip(self.perf.frames.len() - new)
+                .filter(|f| f.queued)
+            {
                 let work = frame.work();
-                let h = ((work.as_secs_f64() / (3.0 * refresh.as_secs_f64())) * GRAPH_H as f64).clamp(1.0, GRAPH_H as f64) as i32;
-                let color = if frame.gap.is_some_and(|g| g.as_secs_f64() > 1.5 * refresh.as_secs_f64()) {
+                let h = ((work.as_secs_f64() / (3.0 * refresh.as_secs_f64())) * GRAPH_H as f64)
+                    .clamp(1.0, GRAPH_H as f64) as i32;
+                let color = if frame
+                    .gap
+                    .is_some_and(|g| g.as_secs_f64() > 1.5 * refresh.as_secs_f64())
+                {
                     [0.95, 0.25, 0.2, 1.0]
                 } else if work > refresh {
                     [0.95, 0.7, 0.15, 1.0]
@@ -484,9 +598,18 @@ impl Subline {
                 graph.bars[graph.next].1 = h;
                 graph.next = (graph.next + 1) % BARS;
             }
-            let stale = graph.worst.1.is_none_or(|t| now - t > Duration::from_millis(500));
+            let stale = graph
+                .worst
+                .1
+                .is_none_or(|t| now - t > Duration::from_millis(500));
             if stale {
-                let recent = self.perf.frames.iter().rev().take(BARS).filter(|f| f.queued);
+                let recent = self
+                    .perf
+                    .frames
+                    .iter()
+                    .rev()
+                    .take(BARS)
+                    .filter(|f| f.queued);
                 graph.worst = (recent.map(Frame::work).max().unwrap_or_default(), Some(now));
             }
         }
@@ -501,30 +624,77 @@ impl Subline {
         let label = self.paint.label(&label, 11.0, [255, 255, 255, 220], scale);
         elements.extend(label.shell(renderer, origin + Point::from((4, 2)), scale, 1.0));
         let limit_y = GRAPH_H - GRAPH_H / 3;
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&graph.limit, at(origin + Point::from((0, limit_y))), s, 1.0, Kind::Unspecified)));
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+            &graph.limit,
+            at(origin + Point::from((0, limit_y))),
+            s,
+            1.0,
+            Kind::Unspecified,
+        )));
         for (i, (bar, h)) in graph.bars.iter().enumerate() {
             let h = *h;
             if h > 0 {
                 let loc = origin + Point::from((i as i32 * BAR_W, GRAPH_H - h));
-                elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(bar, at(loc), s, 1.0, Kind::Unspecified)));
+                elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+                    bar,
+                    at(loc),
+                    s,
+                    1.0,
+                    Kind::Unspecified,
+                )));
             }
         }
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&graph.back, at(origin), s, 1.0, Kind::Unspecified)));
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+            &graph.back,
+            at(origin),
+            s,
+            1.0,
+            Kind::Unspecified,
+        )));
         elements
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use smithay::backend::renderer::element::{Id, RenderElementPresentationState as P, RenderElementState, RenderElementStates, RenderingReason as R};
+    use smithay::backend::renderer::element::{
+        Id, RenderElementPresentationState as P, RenderElementState, RenderElementStates,
+        RenderingReason as R,
+    };
 
     use super::Scanout;
 
     #[test]
     fn scanout_counts_planes_and_why_elements_were_drawn() {
         let ids: Vec<Id> = (0..5).map(|_| Id::new()).collect();
-        let states = [P::ZeroCopy, P::ZeroCopy, P::Rendering { reason: Some(R::FormatUnsupported) }, P::Rendering { reason: Some(R::ScanoutFailed) }, P::Rendering { reason: None }];
-        let states = RenderElementStates { states: ids.iter().cloned().zip(states).map(|(id, presentation_state)| (id, RenderElementState { visible_area: 1, presentation_state, needs_capture: false })).collect() };
+        let states = [
+            P::ZeroCopy,
+            P::ZeroCopy,
+            P::Rendering {
+                reason: Some(R::FormatUnsupported),
+            },
+            P::Rendering {
+                reason: Some(R::ScanoutFailed),
+            },
+            P::Rendering { reason: None },
+        ];
+        let states = RenderElementStates {
+            states: ids
+                .iter()
+                .cloned()
+                .zip(states)
+                .map(|(id, presentation_state)| {
+                    (
+                        id,
+                        RenderElementState {
+                            visible_area: 1,
+                            presentation_state,
+                            needs_capture: false,
+                        },
+                    )
+                })
+                .collect(),
+        };
         let s = Scanout::of(ids.iter(), &states);
         assert_eq!((s.planes, s.unsuited, s.failed), (2, 1, 1));
         let s = Scanout::of(ids[2..].iter(), &states);

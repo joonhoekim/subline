@@ -43,7 +43,16 @@ pub struct Pane<'a> {
 impl Pane<'_> {
     /// At `rect` on the screen `view`, front first.
     #[allow(clippy::too_many_arguments)]
-    pub fn elements<R>(&self, paint: &mut Paint, renderer: &mut R, settings: &subline_config::Settings, view: Rectangle<i32, Logical>, rect: Rectangle<f64, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>
+    pub fn elements<R>(
+        &self,
+        paint: &mut Paint,
+        renderer: &mut R,
+        settings: &subline_config::Settings,
+        view: Rectangle<i32, Logical>,
+        rect: Rectangle<f64, Logical>,
+        scale: f64,
+        alpha: f32,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -53,17 +62,42 @@ impl Pane<'_> {
         if self.style == Style::Frosted
             && let Some(blurred) = self.blurred
         {
-            let (dark, light) = (settings.number("overview.frost_dark"), settings.number("overview.frost_light"));
-            elements.extend(rim(paint, settled, radius, scale, dark, light).shell_sized(renderer, at.loc, at.size, scale, alpha));
+            let (dark, light) = (
+                settings.number("overview.frost_dark"),
+                settings.number("overview.frost_light"),
+            );
+            elements.extend(
+                rim(paint, settled, radius, scale, dark, light)
+                    .shell_sized(renderer, at.loc, at.size, scale, alpha),
+            );
             // Cut anew wherever it is, finer once it rests: the glass stays over what lies under it.
             let place = Rectangle::new(rect.loc - view.loc.to_f64(), rect.size);
             let key = {
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 let p = place.to_i32_round::<i32>();
-                ("frosted", blurred.id, (p.loc.x, p.loc.y, p.size.w, p.size.h), (settled.w, settled.h), self.resting).hash(&mut h);
+                (
+                    "frosted",
+                    blurred.id,
+                    (p.loc.x, p.loc.y, p.size.w, p.size.h),
+                    (settled.w, settled.h),
+                    self.resting,
+                )
+                    .hash(&mut h);
                 h.finish()
             };
-            elements.extend(frosted(paint, key, blurred, place, settled, self.resting, radius, scale).shell_sized(renderer, at.loc, at.size, scale, alpha));
+            elements.extend(
+                frosted(
+                    paint,
+                    key,
+                    blurred,
+                    place,
+                    settled,
+                    self.resting,
+                    radius,
+                    scale,
+                )
+                .shell_sized(renderer, at.loc, at.size, scale, alpha),
+            );
             return elements;
         }
         let slot = match self.style {
@@ -76,10 +110,26 @@ impl Pane<'_> {
 }
 
 /// The style's picture at `size`, drawn once per look.
-pub fn label<'a>(paint: &'a mut Paint, style: Style, size: Size<i32, Logical>, radius: i32, scale: f64) -> &'a Label {
+pub fn label<'a>(
+    paint: &'a mut Paint,
+    style: Style,
+    size: Size<i32, Logical>,
+    radius: i32,
+    scale: f64,
+) -> &'a Label {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    ("empty-art", style, size.w, size.h, radius, crate::look::generation()).hash(&mut h);
-    paint.figure(h.finish(), scale, || Label::from_svg(&svg(style, size, radius), size, scale))
+    (
+        "empty-art",
+        style,
+        size.w,
+        size.h,
+        radius,
+        crate::look::generation(),
+    )
+        .hash(&mut h);
+    paint.figure(h.finish(), scale, || {
+        Label::from_svg(&svg(style, size, radius), size, scale)
+    })
 }
 
 pub fn svg(style: Style, size: Size<i32, Logical>, radius: i32) -> String {
@@ -99,11 +149,31 @@ fn translucent(w: f64, h: f64, r: i32, dark: f64) -> String {
 
 /// The rim and sheen over frosted glass at `size`, darkened by `dark` and lit by `light`
 /// (`overview.frost_dark`, `overview.frost_light`).
-pub fn rim<'a>(paint: &'a mut Paint, size: Size<i32, Logical>, radius: i32, scale: f64, dark: f64, light: f64) -> &'a Label {
+pub fn rim<'a>(
+    paint: &'a mut Paint,
+    size: Size<i32, Logical>,
+    radius: i32,
+    scale: f64,
+    dark: f64,
+    light: f64,
+) -> &'a Label {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    ("frost-rim", size.w, size.h, radius, (dark * 1000.0) as i64, (light * 1000.0) as i64).hash(&mut h);
+    (
+        "frost-rim",
+        size.w,
+        size.h,
+        radius,
+        (dark * 1000.0) as i64,
+        (light * 1000.0) as i64,
+    )
+        .hash(&mut h);
     paint.figure(h.finish(), scale, || {
-        let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{}</svg>"#, size.w, size.h, frost_rim(size.w as f64, size.h as f64, radius, dark, light));
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{}</svg>"#,
+            size.w,
+            size.h,
+            frost_rim(size.w as f64, size.h as f64, radius, dark, light)
+        );
         Label::from_svg(&svg, size, scale)
     })
 }
@@ -126,19 +196,51 @@ fn frost_rim(w: f64, h: f64, r: i32, dark: f64, light: f64) -> String {
 /// The blurred picture under a cell at `cell` (logical, from the screen's top left) on a screen
 /// drawn at `scale`, rounded, at half the logical size of `size` (`fine`) or a quarter while it
 /// moves: blurred, it needs no more. Kept by `key`, which is to tell the place.
-pub fn frosted<'a>(paint: &'a mut Paint, key: u64, blurred: &crate::wallpaper::Blurred, cell: Rectangle<f64, Logical>, size: Size<i32, Logical>, fine: bool, radius: i32, scale: f64) -> &'a Label {
-    use resvg::tiny_skia::{FillRule, FilterQuality, Paint as Brush, Pattern, Pixmap, Rect, SpreadMode, Transform, PathBuilder};
+pub fn frosted<'a>(
+    paint: &'a mut Paint,
+    key: u64,
+    blurred: &crate::wallpaper::Blurred,
+    cell: Rectangle<f64, Logical>,
+    size: Size<i32, Logical>,
+    fine: bool,
+    radius: i32,
+    scale: f64,
+) -> &'a Label {
+    use resvg::tiny_skia::{
+        FillRule, FilterQuality, Paint as Brush, PathBuilder, Pattern, Pixmap, Rect, SpreadMode,
+        Transform,
+    };
     paint.figure(key, 1.0, || {
         let div = if fine { 2 } else { 4 };
         let (bw, bh) = ((size.w / div).max(1) as u32, (size.h / div).max(1) as u32);
-        let Some(mut pixmap) = Pixmap::new(bw, bh) else { return Label::from_svg("<svg/>", size, 1.0) };
-        let (kx, ky) = (bw as f64 / cell.size.w.max(1.0), bh as f64 / cell.size.h.max(1.0));
+        let Some(mut pixmap) = Pixmap::new(bw, bh) else {
+            return Label::from_svg("<svg/>", size, 1.0);
+        };
+        let (kx, ky) = (
+            bw as f64 / cell.size.w.max(1.0),
+            bh as f64 / cell.size.h.max(1.0),
+        );
         let k = blurred.step / scale;
-        let transform = Transform::from_row((k * kx) as f32, 0.0, 0.0, (k * ky) as f32, (-cell.loc.x * kx) as f32, (-cell.loc.y * ky) as f32);
+        let transform = Transform::from_row(
+            (k * kx) as f32,
+            0.0,
+            0.0,
+            (k * ky) as f32,
+            (-cell.loc.x * kx) as f32,
+            (-cell.loc.y * ky) as f32,
+        );
         let mut brush = Brush::default();
-        brush.shader = Pattern::new(blurred.pixmap.as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, 1.0, transform);
+        brush.shader = Pattern::new(
+            blurred.pixmap.as_ref(),
+            SpreadMode::Pad,
+            FilterQuality::Bilinear,
+            1.0,
+            transform,
+        );
         brush.anti_alias = true;
-        let r = (radius as f32 / div as f32).min(bw as f32 / 2.0).min(bh as f32 / 2.0);
+        let r = (radius as f32 / div as f32)
+            .min(bw as f32 / 2.0)
+            .min(bh as f32 / 2.0);
         let (w, h) = (bw as f32, bh as f32);
         let mut path = PathBuilder::new();
         path.move_to(r, 0.0);
@@ -152,9 +254,19 @@ pub fn frosted<'a>(paint: &'a mut Paint, key: u64, blurred: &crate::wallpaper::B
         path.quad_to(0.0, 0.0, r, 0.0);
         path.close();
         if let (Some(path), Some(_)) = (path.finish(), Rect::from_xywh(0.0, 0.0, w, h)) {
-            pixmap.fill_path(&path, &brush, FillRule::Winding, Transform::identity(), None);
+            pixmap.fill_path(
+                &path,
+                &brush,
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
         }
-        let bgra: Vec<u8> = pixmap.data().chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+        let bgra: Vec<u8> = pixmap
+            .data()
+            .chunks_exact(4)
+            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+            .collect();
         Label::from_pixels(&bgra, (bw as i32, bh as i32), size)
     })
 }
@@ -168,7 +280,10 @@ mod tests {
         let size = Size::from((320, 200));
         for style in [Style::Translucent, Style::Frosted] {
             let svg = svg(style, size, 12);
-            assert!(resvg::usvg::Tree::from_str(&svg, &Default::default()).is_ok(), "{style:?}: {svg}");
+            assert!(
+                resvg::usvg::Tree::from_str(&svg, &Default::default()).is_ok(),
+                "{style:?}: {svg}"
+            );
         }
     }
 }

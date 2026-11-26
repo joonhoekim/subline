@@ -41,7 +41,11 @@ impl Inhibits {
     }
 
     pub(super) fn of_caller(&self, caller: &str) -> Vec<OwnedObjectPath> {
-        self.0.iter().filter(|i| i.caller == caller).map(|i| i.handle.clone()).collect()
+        self.0
+            .iter()
+            .filter(|i| i.caller == caller)
+            .map(|i| i.handle.clone())
+            .collect()
     }
 
     /// Whether there was one at `path`.
@@ -56,11 +60,16 @@ impl Inhibits {
         self.0
             .iter()
             .map(|i| {
-                let flags: Vec<&str> = [(IDLE, "idle"), (SUSPEND, "suspend"), (LOGOUT, "logout"), (USER_SWITCH, "user-switch")]
-                    .into_iter()
-                    .filter(|(f, _)| i.flags & f != 0)
-                    .map(|(_, n)| n)
-                    .collect();
+                let flags: Vec<&str> = [
+                    (IDLE, "idle"),
+                    (SUSPEND, "suspend"),
+                    (LOGOUT, "logout"),
+                    (USER_SWITCH, "user-switch"),
+                ]
+                .into_iter()
+                .filter(|(f, _)| i.flags & f != 0)
+                .map(|(_, n)| n)
+                .collect();
                 format!("{}: {}", i.app_id, flags.join(", "))
             })
             .collect()
@@ -82,7 +91,12 @@ impl Backend {
         #[zbus(object_server)] server: &ObjectServer,
     ) {
         if hold(server, &handle, super::Request(self.0.clone())).await {
-            self.0.send(Message::Inhibit(Inhibit { handle, caller: sender(&header), app_id, flags }));
+            self.0.send(Message::Inhibit(Inhibit {
+                handle,
+                caller: sender(&header),
+                app_id,
+                flags,
+            }));
         }
     }
 
@@ -98,7 +112,10 @@ impl Backend {
         if !hold(server, &session_handle, super::Session(self.0.clone())).await {
             return 2;
         }
-        self.0.send(Message::Monitor { session: session_handle, caller: sender(&header) });
+        self.0.send(Message::Monitor {
+            session: session_handle,
+            caller: sender(&header),
+        });
         0
     }
 
@@ -112,7 +129,11 @@ impl Backend {
 
 impl Subline {
     pub(super) fn portal_inhibit(&mut self, inhibit: Inhibit) {
-        tracing::info!(app_id = inhibit.app_id, flags = inhibit.flags, "portal inhibit");
+        tracing::info!(
+            app_id = inhibit.app_id,
+            flags = inhibit.flags,
+            "portal inhibit"
+        );
         self.portal.inhibits.0.push(inhibit);
         self.power_event(subline_power::Event::Tick);
     }

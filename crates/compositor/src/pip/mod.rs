@@ -13,7 +13,10 @@ use std::time::Instant;
 use smithay::{
     desktop::{Window, WindowSurfaceType},
     output::Output,
-    reexports::{wayland_protocols::xdg::shell::server::xdg_toplevel, wayland_server::protocol::wl_surface::WlSurface},
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_server::protocol::wl_surface::WlSurface,
+    },
     utils::{Logical, Point, Rectangle},
     wayland::{compositor::with_states, shell::xdg::SurfaceCachedState},
 };
@@ -80,7 +83,14 @@ impl Pip {
     }
 
     pub fn animating(&self) -> bool {
-        !self.fingers.is_empty() || self.entries.iter().any(|e| e.held || e.x.is_moving() || e.y.is_moving() || e.w.motion.is_moving() || e.h.motion.is_moving())
+        !self.fingers.is_empty()
+            || self.entries.iter().any(|e| {
+                e.held
+                    || e.x.is_moving()
+                    || e.y.is_moving()
+                    || e.w.motion.is_moving()
+                    || e.h.motion.is_moving()
+            })
     }
 }
 
@@ -117,7 +127,10 @@ impl Subline {
         let bounds = self.pip_bounds(&e.output)?;
         let size = (e.w.value(now), e.h.value(now));
         let (x, y) = bounds.rest(e.corner, e.free, e.stashed, size);
-        Some(Rectangle::new((x + e.x.value(now), y + e.y.value(now)).into(), size.into()))
+        Some(Rectangle::new(
+            (x + e.x.value(now), y + e.y.value(now)).into(),
+            size.into(),
+        ))
     }
 
     /// Where `e` is drawn in the space.
@@ -131,22 +144,43 @@ impl Subline {
     /// How much display `output` shows of its picture in picture: all over the cell view and home
     /// (an empty cell's too), less as its camera draws back from the cell view to the overview.
     pub fn pip_alpha(&self, output: &Output) -> f32 {
-        let Some(desk) = self.displays.get(output).map(|d| &d.desk) else { return 0.0 };
+        let Some(desk) = self.displays.get(output).map(|d| &d.desk) else {
+            return 0.0;
+        };
         let now = self.frame;
         let far = self.overview_zoom();
-        let near = if far < 1.0 { ((desk.camera.view_zoom(now) - far) / (1.0 - far)).clamp(0.0, 1.0) } else { 1.0 };
+        let near = if far < 1.0 {
+            ((desk.camera.view_zoom(now) - far) / (1.0 - far)).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         (1.0 - desk.camera.presence(now).clamp(0.0, 1.0) * (1.0 - near)) as f32
     }
 
     /// Its picture in picture takes fingers and the pointer: shown whole, nothing modal up.
     fn pip_live(&self, output: &Output) -> bool {
-        self.modal().is_none() && self.displays.get(output).is_some_and(|d| d.desk.shell.view != View::Overview) && self.pip_alpha(output) > 0.99
+        self.modal().is_none()
+            && self
+                .displays
+                .get(output)
+                .is_some_and(|d| d.desk.shell.view != View::Overview)
+            && self.pip_alpha(output) > 0.99
     }
 
     /// The window drawn at `pos`, front first, while it takes input.
     pub fn pip_at(&self, pos: Point<f64, Logical>) -> Option<Window> {
         let now = self.frame;
-        self.pip.entries.iter().rev().find(|e| self.pip_live(&e.output) && self.pip_drawn_in_space(e, now).is_some_and(|r| self.pip_reach(e, r).contains(pos))).map(|e| e.window.clone())
+        self.pip
+            .entries
+            .iter()
+            .rev()
+            .find(|e| {
+                self.pip_live(&e.output)
+                    && self
+                        .pip_drawn_in_space(e, now)
+                        .is_some_and(|r| self.pip_reach(e, r).contains(pos))
+            })
+            .map(|e| e.window.clone())
     }
 
     /// Where a finger takes it: one put away is taken a finger's width in from its tab, which
@@ -155,13 +189,24 @@ impl Subline {
         if e.stashed.is_none() {
             return drawn;
         }
-        let more = (self.px_per_mm(&e.output) * STASHED_REACH_MM - drawn.size.w.min(self.px_per_mm(&e.output) * self.settings.number("pip.tab_mm"))).max(0.0);
-        Rectangle::new((drawn.loc.x - more, drawn.loc.y).into(), (drawn.size.w + 2.0 * more, drawn.size.h).into())
+        let more = (self.px_per_mm(&e.output) * STASHED_REACH_MM
+            - drawn
+                .size
+                .w
+                .min(self.px_per_mm(&e.output) * self.settings.number("pip.tab_mm")))
+        .max(0.0);
+        Rectangle::new(
+            (drawn.loc.x - more, drawn.loc.y).into(),
+            (drawn.size.w + 2.0 * more, drawn.size.h).into(),
+        )
     }
 
     /// The client surface of a picture in picture at `pos`, and its origin as this point sees
     /// it through the window's scale. Nothing over one put away: its tab is the shell's.
-    pub fn pip_surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    pub fn pip_surface_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let window = self.pip_at(pos)?;
         let e = self.pip.get(&window)?;
         if e.stashed.is_some() {
@@ -172,8 +217,12 @@ impl Subline {
         if geo.is_empty() {
             return None;
         }
-        let (sx, sy) = (drawn.size.w / geo.size.w as f64, drawn.size.h / geo.size.h as f64);
-        let local = Point::from(((pos.x - drawn.loc.x) / sx, (pos.y - drawn.loc.y) / sy)) + geo.loc.to_f64();
+        let (sx, sy) = (
+            drawn.size.w / geo.size.w as f64,
+            drawn.size.h / geo.size.h as f64,
+        );
+        let local = Point::from(((pos.x - drawn.loc.x) / sx, (pos.y - drawn.loc.y) / sy))
+            + geo.loc.to_f64();
         let (surface, at) = window.surface_under(local, WindowSurfaceType::ALL)?;
         Some((surface, pos - (local - at.to_f64())))
     }
@@ -181,7 +230,10 @@ impl Subline {
     /// Rules have their say on a window's first commit (true: it is picture in picture now)
     /// and whenever its title or app_id changes later, once.
     pub fn pip_rules_check(&mut self, window: &Window) -> bool {
-        if self.pip.has(window) || parent_of(window).is_some() || window.user_data().get::<Picked>().is_some() {
+        if self.pip.has(window)
+            || parent_of(window).is_some()
+            || window.user_data().get::<Picked>().is_some()
+        {
             return false;
         }
         let (app_id, title) = names(window);
@@ -196,7 +248,9 @@ impl Subline {
 
     /// A toplevel's title or app_id changed.
     pub fn pip_named(&mut self, surface: &WlSurface) {
-        let Some(window) = self.window_for_surface(surface) else { return };
+        let Some(window) = self.window_for_surface(surface) else {
+            return;
+        };
         if window.toplevel().unwrap().is_initial_configure_sent() {
             self.pip_rules_check(&window);
         }
@@ -206,21 +260,59 @@ impl Subline {
     fn pip_make(&mut self, window: &Window) {
         let now = Instant::now();
         let omega = self.recognizer.config.spring_omega;
-        let Some(output) = self.output_of(window).or_else(|| self.current_output().cloned()) else { return };
-        let was = self.space.element_geometry(window).zip(self.space.output_geometry(&output)).map(|(g, v)| {
-            let mut g = g.to_f64();
-            g.loc -= v.loc.to_f64();
-            g
-        });
+        let Some(output) = self
+            .output_of(window)
+            .or_else(|| self.current_output().cloned())
+        else {
+            return;
+        };
+        let was = self
+            .space
+            .element_geometry(window)
+            .zip(self.space.output_geometry(&output))
+            .map(|(g, v)| {
+                let mut g = g.to_f64();
+                g.loc -= v.loc.to_f64();
+                g
+            });
         self.fullscreen_forget(window);
         self.remove_window_anywhere(window);
         self.drawer_drop(window);
-        let taken: Vec<Corner> = self.pip.entries.iter().filter(|e| e.output == output && e.stashed.is_none()).map(|e| e.corner).collect();
-        let corner = Corner::ORDER.into_iter().find(|c| !taken.contains(c)).unwrap_or(Corner::BottomRight);
-        let mut e = Entry { window: window.clone(), output: output.clone(), corner, free: None, stashed: None, paused: false, size: None, w: Slide::at(0.0), h: Slide::at(0.0), x: Motion::Still, y: Motion::Still, held: false };
-        if let (Some(was), Some(bounds)) = (was.filter(|_| !window.geometry().is_empty()), self.pip_bounds(&output)) {
+        let taken: Vec<Corner> = self
+            .pip
+            .entries
+            .iter()
+            .filter(|e| e.output == output && e.stashed.is_none())
+            .map(|e| e.corner)
+            .collect();
+        let corner = Corner::ORDER
+            .into_iter()
+            .find(|c| !taken.contains(c))
+            .unwrap_or(Corner::BottomRight);
+        let mut e = Entry {
+            window: window.clone(),
+            output: output.clone(),
+            corner,
+            free: None,
+            stashed: None,
+            paused: false,
+            size: None,
+            w: Slide::at(0.0),
+            h: Slide::at(0.0),
+            x: Motion::Still,
+            y: Motion::Still,
+            held: false,
+        };
+        if let (Some(was), Some(bounds)) = (
+            was.filter(|_| !window.geometry().is_empty()),
+            self.pip_bounds(&output),
+        ) {
             let (min, max) = limits(window);
-            let aspect = if min.0 > 0 && min.1 > 0 { min.0 as f64 / min.1 as f64 } else { 16.0 / 9.0 };
+            let aspect = if min.0 > 0 && min.1 > 0 {
+                min.0 as f64 / min.1 as f64
+            } else {
+                16.0 / 9.0
+            };
             let w = bounds.first_width(aspect, min, max);
             let size = (w.round() as i32, (w / aspect).round() as i32);
             e.size = Some(size);
@@ -231,8 +323,12 @@ impl Subline {
             e.w.motion.release(0.0, now, omega);
             e.h.motion.release(0.0, now, omega);
             let (rx, ry) = bounds.rest(corner, None, None, (was.size.w, was.size.h));
-            e.x = Motion::Drag { offset: was.loc.x - rx };
-            e.y = Motion::Drag { offset: was.loc.y - ry };
+            e.x = Motion::Drag {
+                offset: was.loc.x - rx,
+            };
+            e.y = Motion::Drag {
+                offset: was.loc.y - ry,
+            };
             e.x.release(0.0, now, omega);
             e.y.release(0.0, now, omega);
         }
@@ -240,7 +336,14 @@ impl Subline {
         let toplevel = window.toplevel().unwrap();
         toplevel.with_pending_state(|state| {
             state.size = None;
-            for s in [xdg_toplevel::State::TiledLeft, xdg_toplevel::State::TiledRight, xdg_toplevel::State::TiledTop, xdg_toplevel::State::TiledBottom, xdg_toplevel::State::Fullscreen, xdg_toplevel::State::Activated] {
+            for s in [
+                xdg_toplevel::State::TiledLeft,
+                xdg_toplevel::State::TiledRight,
+                xdg_toplevel::State::TiledTop,
+                xdg_toplevel::State::TiledBottom,
+                xdg_toplevel::State::Fullscreen,
+                xdg_toplevel::State::Activated,
+            ] {
                 state.states.unset(s);
             }
         });
@@ -263,7 +366,11 @@ impl Subline {
 
     fn pip_scale(&self, window: &Window, output: &Output) {
         let scale = output.current_scale().fractional_scale();
-        window.with_surfaces(|_, states| smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale)));
+        window.with_surfaces(|_, states| {
+            smithay::wayland::fractional_scale::with_fractional_scale(states, |f| {
+                f.set_preferred_scale(scale)
+            })
+        });
     }
 
     /// A picture in picture window committed: its first buffer gives its shape and so its
@@ -277,7 +384,13 @@ impl Subline {
         let omega = self.recognizer.config.spring_omega;
         let (min, max) = limits(window);
         let aspect = geo.size.w as f64 / geo.size.h as f64;
-        let Some(bounds) = self.pip.get(window).and_then(|e| self.pip_bounds(&e.output)) else { return };
+        let Some(bounds) = self
+            .pip
+            .get(window)
+            .and_then(|e| self.pip_bounds(&e.output))
+        else {
+            return;
+        };
         let e = self.pip.get_mut(window).unwrap();
         if e.size.is_none() {
             let w = bounds.first_width(aspect, min, max);
@@ -300,7 +413,13 @@ impl Subline {
     /// Tells the app its window is suspended (it may stop drawing), or not any more.
     fn pip_suspend(&self, window: &Window, suspended: bool) {
         let toplevel = window.toplevel().unwrap();
-        let changed = toplevel.with_pending_state(|state| if suspended { state.states.set(xdg_toplevel::State::Suspended) } else { state.states.unset(xdg_toplevel::State::Suspended) });
+        let changed = toplevel.with_pending_state(|state| {
+            if suspended {
+                state.states.set(xdg_toplevel::State::Suspended)
+            } else {
+                state.states.unset(xdg_toplevel::State::Suspended)
+            }
+        });
         if changed && toplevel.is_initial_configure_sent() {
             toplevel.send_pending_configure();
         }
@@ -341,11 +460,20 @@ impl Subline {
 
     /// The app's window went: true if it was picture in picture.
     pub fn pip_gone(&mut self, surface: &WlSurface) -> bool {
-        let Some(window) = self.pip.windows().find(|w| w.toplevel().unwrap().wl_surface() == surface).cloned() else { return false };
+        let Some(window) = self
+            .pip
+            .windows()
+            .find(|w| w.toplevel().unwrap().wl_surface() == surface)
+            .cloned()
+        else {
+            return false;
+        };
         self.pip.entries.retain(|e| e.window != window);
         self.pip_forget(&window);
         self.space.unmap_elem(&window);
-        self.emit(subline_ipc::Event::WindowClosed { id: crate::state::window_id(&window) });
+        self.emit(subline_ipc::Event::WindowClosed {
+            id: crate::state::window_id(&window),
+        });
         match self.pip_owner(&window) {
             Some(owner) => self.go_to_window(&owner),
             None => self.relayout(),
@@ -356,12 +484,33 @@ impl Subline {
     /// The window of `pip`'s app that had the keyboard last: of its client, else of its app_id.
     fn pip_owner(&self, pip: &Window) -> Option<Window> {
         use smithay::reexports::wayland_server::Resource;
-        let client = pip.toplevel().unwrap().wl_surface().client().map(|c| c.id());
+        let client = pip
+            .toplevel()
+            .unwrap()
+            .wl_surface()
+            .client()
+            .map(|c| c.id());
         let app_id = names(pip).0;
-        let all: Vec<Window> = self.grids.windows().filter(|w| parent_of(w).is_none()).cloned().collect();
+        let all: Vec<Window> = self
+            .grids
+            .windows()
+            .filter(|w| parent_of(w).is_none())
+            .cloned()
+            .collect();
         let recent = crate::switcher::by_recent(self.switcher.recent(), &all);
-        let same_client = |w: &&Window| client.is_some() && w.toplevel().unwrap().wl_surface().client().map(|c| c.id()) == client;
-        recent.iter().find(same_client).or_else(|| recent.iter().find(|w| !app_id.is_empty() && names(w).0 == app_id)).cloned()
+        let same_client = |w: &&Window| {
+            client.is_some()
+                && w.toplevel().unwrap().wl_surface().client().map(|c| c.id()) == client
+        };
+        recent
+            .iter()
+            .find(same_client)
+            .or_else(|| {
+                recent
+                    .iter()
+                    .find(|w| !app_id.is_empty() && names(w).0 == app_id)
+            })
+            .cloned()
     }
 
     /// Keys to `window` (a picture in picture), or back to the cell view; whether that changed.
@@ -374,7 +523,10 @@ impl Subline {
     }
 
     pub fn pip_keys_surface(&self) -> Option<WlSurface> {
-        self.pip.keys.as_ref().map(|w| w.toplevel().unwrap().wl_surface().clone())
+        self.pip
+            .keys
+            .as_ref()
+            .map(|w| w.toplevel().unwrap().wl_surface().clone())
     }
 
     /// Each window where it is drawn, in front of every other window; one whose display went
@@ -383,7 +535,11 @@ impl Subline {
         if self.pip.entries.is_empty() {
             return;
         }
-        let fallback = self.keyboard_index().or(Some(0)).and_then(|i| self.displays.list.get(i)).map(|d| d.output.clone());
+        let fallback = self
+            .keyboard_index()
+            .or(Some(0))
+            .and_then(|i| self.displays.list.get(i))
+            .map(|d| d.output.clone());
         let mut moved = Vec::new();
         for e in &mut self.pip.entries {
             if self.displays.index(&e.output).is_none()
@@ -407,7 +563,14 @@ impl Subline {
             .pip
             .entries
             .iter()
-            .filter_map(|e| Some((e.window.clone(), self.pip_drawn_in_space(e, now).map(|r| r.loc.to_i32_round()).or_else(|| Some(self.space.output_geometry(&e.output)?.loc))?)))
+            .filter_map(|e| {
+                Some((
+                    e.window.clone(),
+                    self.pip_drawn_in_space(e, now)
+                        .map(|r| r.loc.to_i32_round())
+                        .or_else(|| Some(self.space.output_geometry(&e.output)?.loc))?,
+                ))
+            })
             .collect();
         for (window, at) in placed {
             self.space.map_element(window.clone(), at, false);
@@ -433,8 +596,16 @@ impl Subline {
     /// has.
     fn pip_hold(&mut self, window: &Window, loc: (f64, f64), size: Option<(f64, f64)>) {
         let now = self.frame;
-        let Some(bounds) = self.pip.get(window).and_then(|e| self.pip_bounds(&e.output)) else { return };
-        let Some(e) = self.pip.get_mut(window) else { return };
+        let Some(bounds) = self
+            .pip
+            .get(window)
+            .and_then(|e| self.pip_bounds(&e.output))
+        else {
+            return;
+        };
+        let Some(e) = self.pip.get_mut(window) else {
+            return;
+        };
         e.held = true;
         let (w, h) = size.unwrap_or((e.w.value(now), e.h.value(now)));
         e.w.hold(w);
@@ -454,13 +625,26 @@ impl Subline {
         let omega = self.recognizer.config.spring_omega;
         let decel = self.recognizer.config.projection_decel_s;
         let snap = self.settings.flag("pip.snap");
-        let Some(drawn) = self.pip.get(window).and_then(|e| self.pip_drawn(e, now)) else { return };
-        let Some(bounds) = self.pip.get(window).and_then(|e| self.pip_bounds(&e.output)) else { return };
-        let thrown = (drawn.loc.x + velocity.0 * decel, drawn.loc.y + velocity.1 * decel);
+        let Some(drawn) = self.pip.get(window).and_then(|e| self.pip_drawn(e, now)) else {
+            return;
+        };
+        let Some(bounds) = self
+            .pip
+            .get(window)
+            .and_then(|e| self.pip_bounds(&e.output))
+        else {
+            return;
+        };
+        let thrown = (
+            drawn.loc.x + velocity.0 * decel,
+            drawn.loc.y + velocity.1 * decel,
+        );
         let middle = (thrown.0 + drawn.size.w / 2.0, thrown.1 + drawn.size.h / 2.0);
         let (corner, stashed) = bounds.landing(middle);
         let resting = size.unwrap_or((drawn.size.w, drawn.size.h));
-        let Some(e) = self.pip.get_mut(window) else { return };
+        let Some(e) = self.pip.get_mut(window) else {
+            return;
+        };
         e.held = false;
         e.corner = match stashed {
             Some(side) => Corner::of(side == Side::Right, corner.bottom()),
@@ -478,14 +662,22 @@ impl Subline {
             e.size = Some((w.round() as i32, h.round() as i32));
             e.w.target = w;
             e.h.target = h;
-            e.w.motion = Motion::Drag { offset: drawn.size.w - w };
-            e.h.motion = Motion::Drag { offset: drawn.size.h - h };
+            e.w.motion = Motion::Drag {
+                offset: drawn.size.w - w,
+            };
+            e.h.motion = Motion::Drag {
+                offset: drawn.size.h - h,
+            };
         }
         e.w.motion.release(0.0, now, omega);
         e.h.motion.release(0.0, now, omega);
         let (rx, ry) = bounds.rest(e.corner, e.free, e.stashed, (drawn.size.w, drawn.size.h));
-        e.x = Motion::Drag { offset: drawn.loc.x - rx };
-        e.y = Motion::Drag { offset: drawn.loc.y - ry };
+        e.x = Motion::Drag {
+            offset: drawn.loc.x - rx,
+        };
+        e.y = Motion::Drag {
+            offset: drawn.loc.y - ry,
+        };
         e.x.release(velocity.0, now, omega);
         e.y.release(velocity.1, now, omega);
         tracing::debug!(corner = e.corner.name(), free = ?e.free, stashed = ?e.stashed.map(Side::name), "picture in picture let go");
@@ -500,16 +692,30 @@ impl Subline {
     fn pip_unstash(&mut self, window: &Window) {
         let now = self.frame;
         let omega = self.recognizer.config.spring_omega;
-        let Some(drawn) = self.pip.get(window).and_then(|e| self.pip_drawn(e, now)) else { return };
-        let Some(bounds) = self.pip.get(window).and_then(|e| self.pip_bounds(&e.output)) else { return };
-        let Some(e) = self.pip.get_mut(window) else { return };
+        let Some(drawn) = self.pip.get(window).and_then(|e| self.pip_drawn(e, now)) else {
+            return;
+        };
+        let Some(bounds) = self
+            .pip
+            .get(window)
+            .and_then(|e| self.pip_bounds(&e.output))
+        else {
+            return;
+        };
+        let Some(e) = self.pip.get_mut(window) else {
+            return;
+        };
         e.held = false;
         e.stashed = None;
         e.w.motion.release(0.0, now, omega);
         e.h.motion.release(0.0, now, omega);
         let (rx, ry) = bounds.rest(e.corner, e.free, None, (drawn.size.w, drawn.size.h));
-        e.x = Motion::Drag { offset: drawn.loc.x - rx };
-        e.y = Motion::Drag { offset: drawn.loc.y - ry };
+        e.x = Motion::Drag {
+            offset: drawn.loc.x - rx,
+        };
+        e.y = Motion::Drag {
+            offset: drawn.loc.y - ry,
+        };
         e.x.release(0.0, now, omega);
         e.y.release(0.0, now, omega);
         self.pip_pause_follow();
@@ -518,7 +724,12 @@ impl Subline {
 
     /// A click on the tab of a window put away brings it out, and goes no further.
     pub fn pip_tab_click(&mut self, pos: Point<f64, Logical>) -> bool {
-        let Some(window) = self.pip_at(pos).filter(|w| self.pip.get(w).is_some_and(|e| e.stashed.is_some())) else { return false };
+        let Some(window) = self
+            .pip_at(pos)
+            .filter(|w| self.pip.get(w).is_some_and(|e| e.stashed.is_some()))
+        else {
+            return false;
+        };
         self.pip_unstash(&window);
         true
     }
@@ -526,7 +737,14 @@ impl Subline {
     /// What IPC tells of each window.
     pub fn pip_state(&self) -> Vec<subline_ipc::PipState> {
         let now = self.frame;
-        let rect = |r: Rectangle<f64, Logical>| [r.loc.x.round() as i32, r.loc.y.round() as i32, r.size.w.round() as i32, r.size.h.round() as i32];
+        let rect = |r: Rectangle<f64, Logical>| {
+            [
+                r.loc.x.round() as i32,
+                r.loc.y.round() as i32,
+                r.size.w.round() as i32,
+                r.size.h.round() as i32,
+            ]
+        };
         self.pip
             .entries
             .iter()
@@ -550,7 +768,11 @@ impl Subline {
                     min: [min.0, min.1],
                     max: [max.0, max.1],
                     keys: self.pip.keys.as_ref() == Some(&e.window),
-                    moving: e.held || e.x.is_moving() || e.y.is_moving() || e.w.motion.is_moving() || e.h.motion.is_moving(),
+                    moving: e.held
+                        || e.x.is_moving()
+                        || e.y.is_moving()
+                        || e.w.motion.is_moving()
+                        || e.h.motion.is_moving(),
                 }
             })
             .collect()
@@ -569,13 +791,18 @@ impl Subline {
                 broken.push(format!("window {id} both picture in picture and in a grid"));
             }
             if self.dialogs.contains(&e.window) || self.fullscreen.contains(&e.window) {
-                broken.push(format!("window {id} both picture in picture and a dialog or fullscreen"));
+                broken.push(format!(
+                    "window {id} both picture in picture and a dialog or fullscreen"
+                ));
             }
         }
         if let Some(keys) = &self.pip.keys
             && !self.pip.has(keys)
         {
-            broken.push(format!("keys to window {}, which is not picture in picture", crate::state::window_id(keys)));
+            broken.push(format!(
+                "keys to window {}, which is not picture in picture",
+                crate::state::window_id(keys)
+            ));
         }
         broken
     }

@@ -5,8 +5,8 @@
 use std::{cell::RefCell, rc::Rc};
 
 use adw::prelude::*;
-use subline_i18n::tr;
 use subline_config::look_file;
+use subline_i18n::tr;
 use subline_look::{Look, Tune};
 
 use crate::{
@@ -63,7 +63,10 @@ struct Shown {
 pub fn group(file: &Shared) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     for (key, _) in subline_config::PER_LOOK {
-        group.add(&knobs::row(subline_config::Knob::get(key).expect("PER_LOOK names knobs"), file));
+        group.add(&knobs::row(
+            subline_config::Knob::get(key).expect("PER_LOOK names knobs"),
+            file,
+        ));
     }
     let shown: Rc<RefCell<Shown>> = Rc::default();
     let rows: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::default();
@@ -91,20 +94,36 @@ pub fn group(file: &Shared) -> adw::PreferencesGroup {
         for r in &now.rows {
             let turned = settings.look_number(name, r.tune.name);
             r.reset.set_visible(turned.is_some());
-            r.scale.set_value(turned.unwrap_or(r.tune.value as f64).clamp(0.0, r.tune.max as f64));
+            r.scale.set_value(
+                turned
+                    .unwrap_or(r.tune.value as f64)
+                    .clamp(0.0, r.tune.max as f64),
+            );
         }
     });
     group
 }
 
-fn row(look: &str, tune: Tune, file: &std::rc::Weak<crate::file::File>) -> (adw::ActionRow, TuneRow) {
+fn row(
+    look: &str,
+    tune: Tune,
+    file: &std::rc::Weak<crate::file::File>,
+) -> (adw::ActionRow, TuneRow) {
     let row = adw::ActionRow::new();
     row.set_title(&title(tune.name));
     row.set_subtitle(&about(tune.name));
     row.set_subtitle_lines(0);
-    let reset = icon_button("edit-undo-symbolic", &tr!("knob-reset", value = value_text(&tune, tune.value as f64)));
+    let reset = icon_button(
+        "edit-undo-symbolic",
+        &tr!("knob-reset", value = value_text(&tune, tune.value as f64)),
+    );
     reset.set_valign(gtk::Align::Center);
-    let scale = crate::widgets::no_scroll(gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, tune.max as f64, tune.step as f64));
+    let scale = crate::widgets::no_scroll(gtk::Scale::with_range(
+        gtk::Orientation::Horizontal,
+        0.0,
+        tune.max as f64,
+        tune.step as f64,
+    ));
     scale.set_width_request(200);
     scale.set_valign(gtk::Align::Center);
     scale.set_draw_value(true);
@@ -121,7 +140,14 @@ fn row(look: &str, tune: Tune, file: &std::rc::Weak<crate::file::File>) -> (adw:
                 return;
             }
             let (look, value) = (look.clone(), scale.value());
-            file.change(move |text| subline_config::edit_look_tune(text, &look, tune.name, Some(subline_config::Turned::Number(value))));
+            file.change(move |text| {
+                subline_config::edit_look_tune(
+                    text,
+                    &look,
+                    tune.name,
+                    Some(subline_config::Turned::Number(value)),
+                )
+            });
         });
     }
     {
@@ -142,9 +168,17 @@ mod tests {
     #[test]
     fn a_tunes_value_reads_as_a_share_or_a_length() {
         let tunes = subline_look::built_in("glass").unwrap().tunes();
-        assert_eq!(tunes.iter().map(|t| value_text(t, t.value as f64)).collect::<Vec<_>>(), ["45%", "6 px", "18 px", "70%"]);
+        assert_eq!(
+            tunes
+                .iter()
+                .map(|t| value_text(t, t.value as f64))
+                .collect::<Vec<_>>(),
+            ["45%", "6 px", "18 px", "70%"]
+        );
         for tune in &tunes {
-            subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_ne!(title(tune.name), tune.name, "{} has words", tune.name));
+            subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+                assert_ne!(title(tune.name), tune.name, "{} has words", tune.name)
+            });
         }
     }
 }

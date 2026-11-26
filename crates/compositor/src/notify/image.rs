@@ -27,7 +27,11 @@ impl NoteImage {
 
 /// The spec's (iiibiiay) image: width, height, rowstride, has_alpha, bits_per_sample, channels, data.
 pub(super) fn image_data(value: &Value) -> Option<NoteImage> {
-    let (w, h, stride, alpha, bits, channels, data) = <(i32, i32, i32, bool, i32, i32, Vec<u8>)>::try_from(value).ok()?;
+    let (w, h, stride, alpha, bits, channels, data) =
+        <(i32, i32, i32, bool, i32, i32, Vec<u8>)>::try_from(value).ok()?;
     let (pixels, w, h) = image_pixels(w, h, stride, alpha, bits, channels, &data)?;
-    Some(NoteImage { pixels: shrink(&pixels, w, h, IMAGE_KEPT), shown: None })
+    Some(NoteImage {
+        pixels: shrink(&pixels, w, h, IMAGE_KEPT),
+        shown: None,
+    })
 }

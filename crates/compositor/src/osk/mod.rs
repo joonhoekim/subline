@@ -5,27 +5,31 @@ use std::time::{Duration, Instant};
 use smithay::{
     backend::{
         input::{InputTime, KeyState},
-        renderer::{
-            element::{
-                Kind,
-                solid::{SolidColorBuffer, SolidColorRenderElement},
-            },
+        renderer::element::{
+            Kind,
+            solid::{SolidColorBuffer, SolidColorRenderElement},
         },
     },
     input::keyboard::{Keycode, Keysym, ModifiersState, xkb},
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
-use subline_gesture::{TouchEvent, VelocityTracker};
-use subline_hangul::Automaton;
 use subline_config::{
     file::Chosen,
     osk_shape,
     sound_pack::{Class, KeyId},
 };
-use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Style, alternates, code, hints, hit, layout, us_char};
+use subline_gesture::{TouchEvent, VelocityTracker};
+use subline_hangul::Automaton;
+use subline_osk_layout::{
+    Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Style, alternates, code, hints,
+    hit, layout, us_char,
+};
 
-use crate::{theme::{FONT_SMALL, OSK_LONG_PRESS}, look::pal, input::POINTER_SLOT, status::Glyph};
+use crate::look::{
+    Role,
+    skin::{KeyStyle, Skin},
+};
 use crate::{
     bake::{Bake, Textures, bake_into},
     motion::Slide,
@@ -33,9 +37,11 @@ use crate::{
     state::Subline,
     text::Hold,
 };
-use crate::look::{
-    Role,
-    skin::{KeyStyle, Skin},
+use crate::{
+    input::POINTER_SLOT,
+    look::pal,
+    status::Glyph,
+    theme::{FONT_SMALL, OSK_LONG_PRESS},
 };
 
 mod draw;
@@ -49,7 +55,8 @@ pub use draw::OskBaked;
 
 /// A keyboard colour: the skin's if it gives one, else the look's.
 fn skinned(skin: Option<&Skin>, role: Role) -> [u8; 4] {
-    skin.and_then(|s| s.color(role)).unwrap_or_else(|| crate::look::role(role))
+    skin.and_then(|s| s.color(role))
+        .unwrap_or_else(|| crate::look::role(role))
 }
 
 /// What a key's sound is for.
@@ -76,7 +83,11 @@ fn key_id(key: &Key) -> Option<KeyId> {
 }
 
 fn layer_of(action: Action) -> Layer {
-    if action == Action::Function { Layer::Function } else { Layer::Symbols }
+    if action == Action::Function {
+        Layer::Function
+    } else {
+        Layer::Symbols
+    }
 }
 
 const ROW_H: f64 = 50.0;
@@ -218,12 +229,22 @@ impl Shading {
     }
 
     fn animated(&self) -> bool {
-        [&self.background, &self.keys].into_iter().flatten().any(|s| s.prepared.animated)
+        [&self.background, &self.keys]
+            .into_iter()
+            .flatten()
+            .any(|s| s.prepared.animated)
     }
 
     /// Whether time runs now, for a keyboard up and `moving` or not.
     fn awake(&self, now: Instant, up: bool, moving: bool) -> bool {
-        self.animated() && up && !crate::motion::off() && (self.always || moving || self.last_touch.is_some_and(|t| now.saturating_duration_since(t) < SHADER_AWAKE))
+        self.animated()
+            && up
+            && !crate::motion::off()
+            && (self.always
+                || moving
+                || self
+                    .last_touch
+                    .is_some_and(|t| now.saturating_duration_since(t) < SHADER_AWAKE))
     }
 
     /// The time the shaders see now; the elements are drawn again whenever it moves.
@@ -236,7 +257,10 @@ impl Shading {
             }
             _ => {}
         }
-        let time = self.run + self.since.map_or(0.0, |s| now.saturating_duration_since(s).as_secs_f32());
+        let time = self.run
+            + self
+                .since
+                .map_or(0.0, |s| now.saturating_duration_since(s).as_secs_f32());
         if time != self.time {
             self.time = time;
             self.commit.increment();
@@ -282,9 +306,14 @@ impl Osk {
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
-        self.fades.retain(|f| crate::motion::timed(now.saturating_duration_since(f.at).as_secs_f64()) < PRESS_FADE.max(PREVIEW_FADE).as_secs_f64());
+        self.fades.retain(|f| {
+            crate::motion::timed(now.saturating_duration_since(f.at).as_secs_f64())
+                < PRESS_FADE.max(PREVIEW_FADE).as_secs_f64()
+        });
         self.menu.tick(now);
-        !self.slide.settled(now, crate::motion::SETTLED) || !self.fades.is_empty() || self.menu.is_moving()
+        !self.slide.settled(now, crate::motion::SETTLED)
+            || !self.fades.is_empty()
+            || self.menu.is_moving()
     }
 
     pub fn is_up(&self) -> bool {
@@ -310,18 +339,42 @@ impl Geometry {
         let row_h = size.h as f64 / rows;
         let keys = skin.map(|s| s.keys).unwrap_or_default();
         let gap = keys.gap.map_or(row_h * GAP, |g| row_h * g / 2.0).max(1.0);
-        Self { row_h, gap, radius: ((row_h - 2.0 * gap) * keys.radius.unwrap_or(RADIUS)).round() as i32 }
+        Self {
+            row_h,
+            gap,
+            radius: ((row_h - 2.0 * gap) * keys.radius.unwrap_or(RADIUS)).round() as i32,
+        }
     }
 
-    fn on_screen(&self, origin: Point<f64, Logical>, r: Rectangle<f64, Logical>) -> Rectangle<i32, Logical> {
+    fn on_screen(
+        &self,
+        origin: Point<f64, Logical>,
+        r: Rectangle<f64, Logical>,
+    ) -> Rectangle<i32, Logical> {
         let (x0, y0) = ((origin.x + r.loc.x).round(), (origin.y + r.loc.y).round());
-        let (x1, y1) = ((origin.x + r.loc.x + r.size.w).round(), (origin.y + r.loc.y + r.size.h).round());
-        Rectangle::new((x0 as i32, y0 as i32).into(), (((x1 - x0) as i32).max(1), ((y1 - y0) as i32).max(1)).into())
+        let (x1, y1) = (
+            (origin.x + r.loc.x + r.size.w).round(),
+            (origin.y + r.loc.y + r.size.h).round(),
+        );
+        Rectangle::new(
+            (x0 as i32, y0 as i32).into(),
+            (((x1 - x0) as i32).max(1), ((y1 - y0) as i32).max(1)).into(),
+        )
     }
 
-    fn key_rect(&self, origin: Point<f64, Logical>, (x, y, w, h): (f64, f64, f64, f64)) -> Rectangle<i32, Logical> {
+    fn key_rect(
+        &self,
+        origin: Point<f64, Logical>,
+        (x, y, w, h): (f64, f64, f64, f64),
+    ) -> Rectangle<i32, Logical> {
         let gap = self.gap;
-        self.on_screen(origin, Rectangle::new((x + gap, y + gap).into(), (w - 2.0 * gap, h - 2.0 * gap).into()))
+        self.on_screen(
+            origin,
+            Rectangle::new(
+                (x + gap, y + gap).into(),
+                (w - 2.0 * gap, h - 2.0 * gap).into(),
+            ),
+        )
     }
 }
 
@@ -337,7 +390,11 @@ impl Touch {
     /// Where its key is: where it landed if the key acted then or was long-pressed, else where
     /// the finger is now (a character is the key under the lift).
     fn pressed_at(&self) -> Point<f64, Logical> {
-        if self.done || self.popup.is_some() { self.start } else { self.at }
+        if self.done || self.popup.is_some() {
+            self.start
+        } else {
+            self.at
+        }
     }
 }
 
@@ -359,7 +416,10 @@ fn popup_rect((x, y, w, h): (f64, f64, f64, f64), n: usize, width: f64) -> Recta
 
 fn popup_cell_rect(r: Rectangle<f64, Logical>, n: usize, i: usize) -> Rectangle<f64, Logical> {
     let cw = r.size.w / n as f64;
-    Rectangle::new((r.loc.x + cw * i as f64, r.loc.y).into(), (cw, r.size.h).into())
+    Rectangle::new(
+        (r.loc.x + cw * i as f64, r.loc.y).into(),
+        (cw, r.size.h).into(),
+    )
 }
 
 fn popup_cell(popup: &Popup, i: usize) -> Rectangle<f64, Logical> {

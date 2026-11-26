@@ -15,11 +15,15 @@ pub fn objects(conn: &Connection) -> zbus::Result<ManagedObjects> {
 }
 
 pub fn connect(conn: &Connection, device: &str) -> zbus::Result<()> {
-    proxy(conn, BLUEZ, device, DEVICE)?.call_method("Connect", &()).map(drop)
+    proxy(conn, BLUEZ, device, DEVICE)?
+        .call_method("Connect", &())
+        .map(drop)
 }
 
 pub fn disconnect(conn: &Connection, device: &str) -> zbus::Result<()> {
-    proxy(conn, BLUEZ, device, DEVICE)?.call_method("Disconnect", &()).map(drop)
+    proxy(conn, BLUEZ, device, DEVICE)?
+        .call_method("Disconnect", &())
+        .map(drop)
 }
 
 /// What of pairing did not work.
@@ -33,10 +37,15 @@ pub enum PairError {
 /// Pairs `device`, trusts it and connects it. One paired already is only trusted and
 /// connected. `paired` is called once it is paired, before the rest. Untrusted it still
 /// connects now, only coming back by itself needs it: that error is given back with success.
-pub fn pair(conn: &Connection, device: &str, paired: impl FnOnce()) -> Result<Option<zbus::Error>, PairError> {
+pub fn pair(
+    conn: &Connection,
+    device: &str,
+    paired: impl FnOnce(),
+) -> Result<Option<zbus::Error>, PairError> {
     let p = proxy(conn, BLUEZ, device, DEVICE).map_err(PairError::Pair)?;
     match p.call_method("Pair", &()) {
-        Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == "org.bluez.Error.AlreadyExists" => {}
+        Err(zbus::Error::MethodError(name, _, _))
+            if name.as_str() == "org.bluez.Error.AlreadyExists" => {}
         other => drop(other.map_err(PairError::Pair)?),
     }
     paired();

@@ -89,14 +89,18 @@ impl<N: Coord> Rect<N> {
 
     #[inline]
     pub fn overlaps(&self, other: &Self) -> bool {
-        self.x < other.right() && other.x < self.right() && self.y < other.bottom() && other.y < self.bottom()
+        self.x < other.right()
+            && other.x < self.right()
+            && self.y < other.bottom()
+            && other.y < self.bottom()
     }
 
     /// They share a stretch of edge, not just a corner.
     pub fn touches(&self, other: &Self) -> bool {
         let across = self.y < other.bottom() && other.y < self.bottom();
         let along = self.x < other.right() && other.x < self.right();
-        (across && (self.right() == other.x || other.right() == self.x)) || (along && (self.bottom() == other.y || other.bottom() == self.y))
+        (across && (self.right() == other.x || other.right() == self.x))
+            || (along && (self.bottom() == other.y || other.bottom() == self.y))
     }
 }
 
@@ -106,7 +110,10 @@ impl Rect<i32> {
     }
 
     pub fn center(&self) -> Point<f64> {
-        Point::new(self.x as f64 + self.w as f64 / 2.0, self.y as f64 + self.h as f64 / 2.0)
+        Point::new(
+            self.x as f64 + self.w as f64 / 2.0,
+            self.y as f64 + self.h as f64 / 2.0,
+        )
     }
 }
 
@@ -122,7 +129,12 @@ pub struct Insets {
 impl Insets {
     #[inline]
     pub fn shrink(self, r: Rect) -> Rect {
-        Rect::new(r.x + self.left, r.y + self.top, r.w - self.horizontal(), r.h - self.vertical())
+        Rect::new(
+            r.x + self.left,
+            r.y + self.top,
+            r.w - self.horizontal(),
+            r.h - self.vertical(),
+        )
     }
 
     /// The area inside a `w` × `h` view, from the view's corner.
@@ -152,7 +164,12 @@ pub enum Rotation {
 }
 
 impl Rotation {
-    pub const ALL: [Rotation; 4] = [Rotation::Normal, Rotation::Rot90, Rotation::Rot180, Rotation::Rot270];
+    pub const ALL: [Rotation; 4] = [
+        Rotation::Normal,
+        Rotation::Rot90,
+        Rotation::Rot180,
+        Rotation::Rot270,
+    ];
 
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
@@ -208,14 +225,25 @@ mod tests {
         assert!(a.touches(&Rect::new(100, 50, 10, 10)));
         assert!(!a.touches(&Rect::new(100, 100, 10, 10)), "corner to corner");
         assert!(!a.touches(&Rect::new(101, 0, 10, 10)), "a gap");
-        assert!(!a.overlaps(&Rect::new(100, 50, 10, 10)), "touching is not overlapping");
+        assert!(
+            !a.overlaps(&Rect::new(100, 50, 10, 10)),
+            "touching is not overlapping"
+        );
         assert!(a.overlaps(&Rect::new(99, 99, 10, 10)));
     }
 
     #[test]
     fn insets_shrink_from_each_side() {
-        let insets = Insets { top: 32, right: 4, bottom: 8, left: 2 };
-        assert_eq!(insets.shrink(Rect::new(100, 0, 1000, 800)), Rect::new(102, 32, 994, 760));
+        let insets = Insets {
+            top: 32,
+            right: 4,
+            bottom: 8,
+            left: 2,
+        };
+        assert_eq!(
+            insets.shrink(Rect::new(100, 0, 1000, 800)),
+            Rect::new(102, 32, 994, 760)
+        );
         assert_eq!(insets.area(1000, 800), Rect::new(2, 32, 994, 760));
     }
 
@@ -229,6 +257,10 @@ mod tests {
             p = Rotation::Rot90.to_screen(p.0, p.1);
         }
         assert!((p.0 - 0.2).abs() < 1e-12 && (p.1 - 0.7).abs() < 1e-12);
-        assert_eq!(Rotation::Rot90.to_screen(0.0, 0.0), (1.0, 0.0), "the top left goes to the top right");
+        assert_eq!(
+            Rotation::Rot90.to_screen(0.0, 0.0),
+            (1.0, 0.0),
+            "the top left goes to the top right"
+        );
     }
 }

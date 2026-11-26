@@ -33,7 +33,9 @@ pub fn choice_label(key: &str, value: &str) -> String {
     match (key, value) {
         (k, "pack") if k.starts_with("keyboard.sound_") => tr!("choice-sound-pack"),
         (k, "none") if k.starts_with("keyboard.sound_") => tr!("choice-sound-none"),
-        (k, class) if k.starts_with("keyboard.sound_") => tr!("choice-sound-as", class = class_label(class)),
+        (k, class) if k.starts_with("keyboard.sound_") => {
+            tr!("choice-sound-as", class = class_label(class))
+        }
         ("capture.video_format", format) => format.to_uppercase(),
         ("monitor.sensors", "auto") => tr!("choice-sensors-auto"),
         ("keyboard.input_method", "auto") => tr!("choice-input-method-auto"),
@@ -72,7 +74,9 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("keyboard.show", "auto") => tr!("choice-osk-show-auto"),
         ("keyboard.show", "typing") => tr!("choice-osk-show-typing"),
         ("keyboard.show", "manual") => tr!("choice-osk-show-manual"),
-        ("keyboard.style_portrait" | "keyboard.style_landscape", "mobile") => tr!("choice-osk-mobile"),
+        ("keyboard.style_portrait" | "keyboard.style_landscape", "mobile") => {
+            tr!("choice-osk-mobile")
+        }
         ("keyboard.style_portrait" | "keyboard.style_landscape", "full") => tr!("choice-osk-full"),
         ("pen.button" | "pen.button2", "right") => tr!("choice-pen-right"),
         ("pen.button" | "pen.button2", "middle") => tr!("choice-pen-middle"),
@@ -135,7 +139,9 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("power.key_logind", "auto") => tr!("choice-key-logind-auto"),
         ("power.key_logind", "take") => tr!("choice-key-logind-take"),
         ("power.key_logind", "leave") => tr!("choice-key-logind-leave"),
-        ("mouse.accel_profile" | "touchpad.accel_profile", "adaptive") => tr!("choice-accel-adaptive"),
+        ("mouse.accel_profile" | "touchpad.accel_profile", "adaptive") => {
+            tr!("choice-accel-adaptive")
+        }
         ("mouse.accel_profile" | "touchpad.accel_profile", "flat") => tr!("choice-accel-flat"),
         ("touchpad.click_method", "default") => tr!("choice-click-default"),
         ("touchpad.click_method", "button_areas") => tr!("choice-click-areas"),
@@ -171,12 +177,20 @@ pub fn lock_style_label(name: &str) -> String {
 /// The lock styles there are: the built-in five, then the files in the lock folder.
 fn lock_styles() -> Vec<String> {
     use subline_config::lock_style;
-    lock_style::BUILT_IN.iter().map(|s| s.to_string()).chain(lock_style::FOLDER.found()).collect()
+    lock_style::BUILT_IN
+        .iter()
+        .map(|s| s.to_string())
+        .chain(lock_style::FOLDER.found())
+        .collect()
 }
 
 /// The looks there are: the built-in ones, then the files in the look folder.
 fn looks() -> Vec<String> {
-    subline_look::BUILT_IN.iter().map(|s| s.to_string()).chain(subline_config::look_file::FOLDER.found()).collect()
+    subline_look::BUILT_IN
+        .iter()
+        .map(|s| s.to_string())
+        .chain(subline_config::look_file::FOLDER.found())
+        .collect()
 }
 
 pub fn look_label(name: &str) -> String {
@@ -196,22 +210,36 @@ pub fn look_label(name: &str) -> String {
 
 /// The keyboard shapes there are: the built-in one (empty), then the files in the osk folder.
 fn osk_layouts() -> Vec<String> {
-    std::iter::once(String::new()).chain(subline_config::osk_shape::FOLDER.found()).collect()
+    std::iter::once(String::new())
+        .chain(subline_config::osk_shape::FOLDER.found())
+        .collect()
 }
 
 pub fn osk_layout_label(name: &str) -> String {
-    if name.is_empty() { tr!("choice-osk-built-in") } else { tr!("choice-osk-user", name = name) }
+    if name.is_empty() {
+        tr!("choice-osk-built-in")
+    } else {
+        tr!("choice-osk-user", name = name)
+    }
 }
 
 /// Found on its own (empty), then the known terminals installed.
 fn terminals() -> Vec<String> {
-    std::iter::once(String::new()).chain(subline_desktop::terminal::installed().into_iter().map(str::to_owned)).collect()
+    std::iter::once(String::new())
+        .chain(
+            subline_desktop::terminal::installed()
+                .into_iter()
+                .map(str::to_owned),
+        )
+        .collect()
 }
 
 /// A terminal by its app's name, the program's own when no app runs it.
 fn terminal_label(program: &str) -> String {
     let named = |program: &str| {
-        let file = std::path::Path::new(program).file_name().unwrap_or_default();
+        let file = std::path::Path::new(program)
+            .file_name()
+            .unwrap_or_default();
         // An entry with no Exec (quickshell's, only there for its icon) has a NULL executable,
         // which gio-rs reads as a string anyway and crashes; such an entry has no commandline.
         gtk::gio::AppInfo::all()
@@ -263,13 +291,21 @@ fn mono_fonts() -> Vec<String> {
 }
 
 fn font_label(name: &str) -> String {
-    if name.is_empty() { tr!("choice-font-system") } else { name.to_owned() }
+    if name.is_empty() {
+        tr!("choice-font-system")
+    } else {
+        name.to_owned()
+    }
 }
 
 /// The key sound packs there are: the built-in ones, then the folders in osk-sounds.
 fn sound_packs() -> Vec<String> {
     use subline_config::sound_pack::{BUILT_IN, FOLDER};
-    BUILT_IN.iter().map(|s| s.to_string()).chain(FOLDER.found()).collect()
+    BUILT_IN
+        .iter()
+        .map(|s| s.to_string())
+        .chain(FOLDER.found())
+        .collect()
 }
 
 fn sound_pack_label(name: &str) -> String {
@@ -283,23 +319,74 @@ fn sound_pack_label(name: &str) -> String {
 
 /// The keyboard skins there are: the look's own keyboard (empty), then the files in osk-skin.
 fn skins() -> Vec<String> {
-    std::iter::once(String::new()).chain(subline_config::osk_skin::FOLDER.found()).collect()
+    std::iter::once(String::new())
+        .chain(subline_config::osk_skin::FOLDER.found())
+        .collect()
 }
 
 fn skin_label(name: &str) -> String {
-    if name.is_empty() { tr!("choice-skin-look") } else { tr!("choice-skin-user", name = name) }
+    if name.is_empty() {
+        tr!("choice-skin-look")
+    } else {
+        tr!("choice-skin-user", name = name)
+    }
 }
 
 const NAMED: [Named; 9] = [
-    Named { key: "lock.style", names: lock_styles, label: lock_style_label, faces: false },
-    Named { key: "keyboard.osk_layout", names: osk_layouts, label: osk_layout_label, faces: false },
-    Named { key: "appearance.look", names: looks, label: look_label, faces: false },
-    Named { key: "launch.terminal", names: terminals, label: terminal_label, faces: false },
-    Named { key: "keyboard.sound_pack", names: sound_packs, label: sound_pack_label, faces: false },
-    Named { key: "keyboard.skin", names: skins, label: skin_label, faces: false },
-    Named { key: "appearance.fonts.sans", names: fonts, label: font_label, faces: true },
-    Named { key: "appearance.fonts.serif", names: fonts, label: font_label, faces: true },
-    Named { key: "appearance.fonts.mono", names: mono_fonts, label: font_label, faces: true },
+    Named {
+        key: "lock.style",
+        names: lock_styles,
+        label: lock_style_label,
+        faces: false,
+    },
+    Named {
+        key: "keyboard.osk_layout",
+        names: osk_layouts,
+        label: osk_layout_label,
+        faces: false,
+    },
+    Named {
+        key: "appearance.look",
+        names: looks,
+        label: look_label,
+        faces: false,
+    },
+    Named {
+        key: "launch.terminal",
+        names: terminals,
+        label: terminal_label,
+        faces: false,
+    },
+    Named {
+        key: "keyboard.sound_pack",
+        names: sound_packs,
+        label: sound_pack_label,
+        faces: false,
+    },
+    Named {
+        key: "keyboard.skin",
+        names: skins,
+        label: skin_label,
+        faces: false,
+    },
+    Named {
+        key: "appearance.fonts.sans",
+        names: fonts,
+        label: font_label,
+        faces: true,
+    },
+    Named {
+        key: "appearance.fonts.serif",
+        names: fonts,
+        label: font_label,
+        faces: true,
+    },
+    Named {
+        key: "appearance.fonts.mono",
+        names: mono_fonts,
+        label: font_label,
+        faces: true,
+    },
 ];
 
 fn named(key: &str) -> Option<&'static Named> {
@@ -312,7 +399,8 @@ fn value_label(value: &str) -> String {
         "turn" => tr!("choice-turn"),
         "super" => "Super".to_owned(),
         "alt" => "Alt".to_owned(),
-        other => subline_config::Action::named(other).map_or_else(|| other.to_owned(), |a| subline_config::Label::label(&a)),
+        other => subline_config::Action::named(other)
+            .map_or_else(|| other.to_owned(), |a| subline_config::Label::label(&a)),
     }
 }
 
@@ -340,15 +428,37 @@ pub struct Shown {
 }
 
 pub fn shown(knob: &Knob) -> Shown {
-    let Kind::Number { min, max } = knob.kind else { return Shown { scale: 1.0, unit: String::new(), step: 1.0, digits: 0 } };
+    let Kind::Number { min, max } = knob.kind else {
+        return Shown {
+            scale: 1.0,
+            unit: String::new(),
+            step: 1.0,
+            digits: 0,
+        };
+    };
     if matches!(knob.unit, Unit::ScreenHeight | Unit::Fraction) {
-        return Shown { scale: 100.0, unit: "%".to_owned(), step: 5.0, digits: 0 };
+        return Shown {
+            scale: 100.0,
+            unit: "%".to_owned(),
+            step: 5.0,
+            digits: 0,
+        };
     }
     if knob.unit == Unit::ShorterSide {
-        return Shown { scale: 100.0, unit: "%".to_owned(), step: 0.5, digits: 1 };
+        return Shown {
+            scale: 100.0,
+            unit: "%".to_owned(),
+            step: 0.5,
+            digits: 1,
+        };
     }
     if matches!(knob.unit, Unit::Count | Unit::Ordinal) {
-        return Shown { scale: 1.0, unit: knob.unit.text(), step: 1.0, digits: 0 };
+        return Shown {
+            scale: 1.0,
+            unit: knob.unit.text(),
+            step: 1.0,
+            digits: 0,
+        };
     }
     let span = max - min;
     let (step, digits) = if span <= 2.0 {
@@ -360,7 +470,12 @@ pub fn shown(knob: &Knob) -> Shown {
     } else {
         (10.0, 0)
     };
-    Shown { scale: 1.0, unit: knob.unit.text(), step, digits }
+    Shown {
+        scale: 1.0,
+        unit: knob.unit.text(),
+        step,
+        digits,
+    }
 }
 
 /// A number already formatted, with its unit after it as the unit wants.
@@ -407,8 +522,15 @@ fn worked_out(key: &str) -> bool {
 /// What the shell has worked out for such a knob now.
 async fn worked_out_value(key: &str) -> Option<Value> {
     match key {
-        "display.scale" => match crate::ipc::ask_async(subline_ipc::Request::Outputs).await.ok()? {
-            subline_ipc::Response::Outputs(o) => o.outputs.into_iter().find(|o| o.builtin).map(|o| Value::Number(o.scale)),
+        "display.scale" => match crate::ipc::ask_async(subline_ipc::Request::Outputs)
+            .await
+            .ok()?
+        {
+            subline_ipc::Response::Outputs(o) => o
+                .outputs
+                .into_iter()
+                .find(|o| o.builtin)
+                .map(|o| Value::Number(o.scale)),
             _ => None,
         },
         _ => None,
@@ -432,12 +554,17 @@ fn text_of(widget: &gtk::Widget) -> Option<gtk::Text> {
 /// A tap on the -/+ of a spin button focuses its text, which brings up the on-screen keyboard.
 /// The text takes the focus only when it is tapped itself, for typing a value.
 pub fn touch_spin(spin: &gtk::SpinButton) {
-    let Some(text) = text_of(spin.upcast_ref()) else { return };
+    let Some(text) = text_of(spin.upcast_ref()) else {
+        return;
+    };
     text.set_focusable(false);
     let tap = gtk::GestureClick::new();
     tap.set_propagation_phase(gtk::PropagationPhase::Capture);
     tap.connect_pressed(|gesture, _, _, _| {
-        if let Some(text) = gesture.widget().and_then(|w| w.downcast::<gtk::Text>().ok()) {
+        if let Some(text) = gesture
+            .widget()
+            .and_then(|w| w.downcast::<gtk::Text>().ok())
+        {
             text.set_focusable(true);
             text.grab_focus();
         }
@@ -454,14 +581,25 @@ pub fn touch_spin(spin: &gtk::SpinButton) {
 
 /// The control at the end of a knob's row, of the knob's kind.
 enum Control {
-    Number { spin: gtk::SpinButton, scale: f64 },
+    Number {
+        spin: gtk::SpinButton,
+        scale: f64,
+    },
     Bool(gtk::Switch),
-    Choice { drop: gtk::DropDown, choices: &'static [&'static str] },
+    Choice {
+        drop: gtk::DropDown,
+        choices: &'static [&'static str],
+    },
     Color(gtk::ColorDialogButton),
     /// Written to the file when Enter is pressed or the focus leaves it.
     Text(gtk::Entry),
     /// Text picked from names that may grow: lock styles and keyboard shapes, built in and found.
-    Named { named: &'static Named, drop: gtk::DropDown, names: std::cell::RefCell<Vec<String>>, list: gtk::StringList },
+    Named {
+        named: &'static Named,
+        drop: gtk::DropDown,
+        names: std::cell::RefCell<Vec<String>>,
+        list: gtk::StringList,
+    },
 }
 
 fn rgba([r, g, b]: [u8; 3]) -> gtk::gdk::RGBA {
@@ -477,7 +615,11 @@ impl Control {
         match knob.kind {
             Kind::Number { min, max } => {
                 let s = shown(knob);
-                let spin = crate::widgets::no_scroll(gtk::SpinButton::with_range(min * s.scale, max * s.scale, s.step));
+                let spin = crate::widgets::no_scroll(gtk::SpinButton::with_range(
+                    min * s.scale,
+                    max * s.scale,
+                    s.step,
+                ));
                 spin.set_digits(s.digits);
                 spin.set_numeric(false);
                 spin.set_width_chars(8);
@@ -492,34 +634,62 @@ impl Control {
                 });
                 spin.connect_input(|spin| {
                     let text = spin.text();
-                    let number: String = text.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-').collect();
+                    let number: String = text
+                        .trim()
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
+                        .collect();
                     Some(number.parse::<f64>().map_err(|_| ()))
                 });
-                Control::Number { spin, scale: s.scale }
+                Control::Number {
+                    spin,
+                    scale: s.scale,
+                }
             }
             Kind::Bool => Control::Bool(gtk::Switch::new()),
             Kind::Choice(choices) => {
-                let labels: Vec<String> = choices.iter().map(|c| choice_label(knob.key, c)).collect();
+                let labels: Vec<String> =
+                    choices.iter().map(|c| choice_label(knob.key, c)).collect();
                 let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-                Control::Choice { drop: gtk::DropDown::from_strings(&labels), choices }
+                Control::Choice {
+                    drop: gtk::DropDown::from_strings(&labels),
+                    choices,
+                }
             }
-            Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title()).build()))),
+            Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(
+                gtk::ColorDialog::builder()
+                    .with_alpha(false)
+                    .title(knob.title())
+                    .build(),
+            ))),
             Kind::Text if let Some(named) = named(knob.key) => {
                 let names = (named.names)();
                 let labels: Vec<String> = names.iter().map(|n| (named.label)(n)).collect();
-                let list = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+                let list =
+                    gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
                 let drop = gtk::DropDown::new(Some(list.clone()), None::<gtk::Expression>);
                 if named.faces {
-                    drop.set_expression(Some(gtk::PropertyExpression::new(gtk::StringObject::static_type(), None::<gtk::Expression>, "string")));
+                    drop.set_expression(Some(gtk::PropertyExpression::new(
+                        gtk::StringObject::static_type(),
+                        None::<gtk::Expression>,
+                        "string",
+                    )));
                     drop.set_enable_search(true);
                     let factory = gtk::SignalListItemFactory::new();
                     factory.connect_setup(|_, item| {
                         let label = gtk::Label::builder().xalign(0.0).build();
-                        item.downcast_ref::<gtk::ListItem>().unwrap().set_child(Some(&label));
+                        item.downcast_ref::<gtk::ListItem>()
+                            .unwrap()
+                            .set_child(Some(&label));
                     });
                     factory.connect_bind(|_, item| {
                         let item = item.downcast_ref::<gtk::ListItem>().unwrap();
-                        let (Some(label), Some(name)) = (item.child().and_downcast::<gtk::Label>(), item.item().and_downcast::<gtk::StringObject>()) else { return };
+                        let (Some(label), Some(name)) = (
+                            item.child().and_downcast::<gtk::Label>(),
+                            item.item().and_downcast::<gtk::StringObject>(),
+                        ) else {
+                            return;
+                        };
                         let attrs = gtk::pango::AttrList::new();
                         attrs.insert(gtk::pango::AttrString::new_family(&name.string()));
                         label.set_attributes(Some(&attrs));
@@ -527,7 +697,12 @@ impl Control {
                     });
                     drop.set_factory(Some(&factory));
                 }
-                Control::Named { named, drop, names: names.into(), list }
+                Control::Named {
+                    named,
+                    drop,
+                    names: names.into(),
+                    list,
+                }
             }
             Kind::Text => {
                 let entry = gtk::Entry::new();
@@ -553,10 +728,15 @@ impl Control {
         match self {
             Control::Number { spin, scale, .. } => Some(Value::Number(spin.value() / scale)),
             Control::Bool(switch) => Some(Value::Bool(switch.is_active())),
-            Control::Choice { drop, choices } => choices.get(drop.selected() as usize).map(|c| Value::Choice(c)),
+            Control::Choice { drop, choices } => choices
+                .get(drop.selected() as usize)
+                .map(|c| Value::Choice(c)),
             Control::Color(button) => Some(Value::Color(bytes(&button.rgba()))),
             Control::Text(entry) => Some(Value::Text(subline_config::intern(entry.text().trim()))),
-            Control::Named { drop, names, .. } => names.borrow().get(drop.selected() as usize).map(|n| Value::Text(subline_config::intern(n))),
+            Control::Named { drop, names, .. } => names
+                .borrow()
+                .get(drop.selected() as usize)
+                .map(|n| Value::Text(subline_config::intern(n))),
         }
     }
 
@@ -590,9 +770,20 @@ impl Control {
                     entry.set_text(t);
                 }
             }
-            (Control::Named { named, drop, names, list }, Value::Text(t)) => {
+            (
+                Control::Named {
+                    named,
+                    drop,
+                    names,
+                    list,
+                },
+                Value::Text(t),
+            ) => {
                 // Files put in the folder since, and a name the file gives that is not there.
-                for name in (named.names)().into_iter().chain(std::iter::once(t.to_owned())) {
+                for name in (named.names)()
+                    .into_iter()
+                    .chain(std::iter::once(t.to_owned()))
+                {
                     if !names.borrow().contains(&name) {
                         list.append(&(named.label)(&name));
                         names.borrow_mut().push(name);
@@ -698,12 +889,18 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     {
         let (file, weak, set_reset) = (file.clone(), Rc::downgrade(&control), set_reset.clone());
         control.connect_changed(move || {
-            let Some(control) = weak.upgrade() else { return };
+            let Some(control) = weak.upgrade() else {
+                return;
+            };
             if file.updating() {
                 return;
             }
             let Some(v) = control.value() else { return };
-            if matches!(*control, Control::Color(_) | Control::Text(_) | Control::Named { .. }) && Some(v) == file.settings().value(knob.key) {
+            if matches!(
+                *control,
+                Control::Color(_) | Control::Text(_) | Control::Named { .. }
+            ) && Some(v) == file.settings().value(knob.key)
+            {
                 return;
             }
             set_reset(v);
@@ -727,7 +924,11 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
             let (text, own) = (said.0.as_str(), said.1);
             let (first, rest) = brief(text);
             more.set_visible(own && !rest.is_empty());
-            row.set_subtitle(&glib::markup_escape_text(if more.is_active() || !own { text } else { first }));
+            row.set_subtitle(&glib::markup_escape_text(if more.is_active() || !own {
+                text
+            } else {
+                first
+            }));
         }
     };
     {
@@ -754,9 +955,16 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
         }
         control.render(value);
         if worked_out(knob.key) && !settings.is_set(knob.key) {
-            let (control, file, asked, now) = (control.clone(), weak_file.clone(), asked.clone(), asked.get());
+            let (control, file, asked, now) = (
+                control.clone(),
+                weak_file.clone(),
+                asked.clone(),
+                asked.get(),
+            );
             glib::spawn_future_local(async move {
-                let Some(value) = worked_out_value(knob.key).await else { return };
+                let Some(value) = worked_out_value(knob.key).await else {
+                    return;
+                };
                 if let Some(file) = file.upgrade()
                     && asked.get() == now
                 {
@@ -776,10 +984,17 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 }
 
 /// A group of knob rows; each row is also put in `rows` by key, for search to find.
-pub fn group(group: &Group, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesGroup {
+pub fn group(
+    group: &Group,
+    file: &Shared,
+    rows: &mut HashMap<&'static str, adw::ActionRow>,
+) -> adw::PreferencesGroup {
     let g = adw::PreferencesGroup::new();
     let title = (group.title)();
-    let whole = group.keys.iter().all(|key| crate::pages::FOLDED.contains(key));
+    let whole = group
+        .keys
+        .iter()
+        .all(|key| crate::pages::FOLDED.contains(key));
     if !whole && !title.is_empty() {
         g.set_title(&title);
     }
@@ -789,7 +1004,13 @@ pub fn group(group: &Group, file: &Shared, rows: &mut HashMap<&'static str, adw:
         let r = row(knob, file);
         if crate::pages::FOLDED.contains(key) {
             let more = folded.get_or_insert_with(|| {
-                let more = adw::ExpanderRow::builder().title(if whole && !title.is_empty() { title.clone() } else { tr!("group-folded") }).build();
+                let more = adw::ExpanderRow::builder()
+                    .title(if whole && !title.is_empty() {
+                        title.clone()
+                    } else {
+                        tr!("group-folded")
+                    })
+                    .build();
                 if whole {
                     more.set_subtitle(&tr!("group-folded-count", count = group.keys.len()));
                 }
@@ -811,13 +1032,29 @@ mod tests {
 
     #[test]
     fn a_description_is_cut_after_its_first_sentence() {
-        assert_eq!(brief("Locks by itself. Even when off"), ("Locks by itself", "Even when off"));
-        assert_eq!(brief("Shown at 0.1x (a guess. Really) and dragged"), ("Shown at 0.1x (a guess. Really) and dragged", ""));
+        assert_eq!(
+            brief("Locks by itself. Even when off"),
+            ("Locks by itself", "Even when off")
+        );
+        assert_eq!(
+            brief("Shown at 0.1x (a guess. Really) and dragged"),
+            ("Shown at 0.1x (a guess. Really) and dragged", "")
+        );
         assert_eq!(brief("One sentence."), ("One sentence.", ""));
         assert_eq!(brief("한 줄이다. 나머지"), ("한 줄이다", "나머지"));
-        assert_eq!(brief("What an empty cell shows: home, none or a cover"), ("What an empty cell shows", "home, none or a cover"));
-        assert_eq!(brief("Bottom drag: an overview stage"), ("Bottom drag: an overview stage", ""), "too short a lead to stand alone");
-        assert_eq!(brief("창이 없는 칸에 보일 것: home(홈), none"), ("창이 없는 칸에 보일 것", "home(홈), none"));
+        assert_eq!(
+            brief("What an empty cell shows: home, none or a cover"),
+            ("What an empty cell shows", "home, none or a cover")
+        );
+        assert_eq!(
+            brief("Bottom drag: an overview stage"),
+            ("Bottom drag: an overview stage", ""),
+            "too short a lead to stand alone"
+        );
+        assert_eq!(
+            brief("창이 없는 칸에 보일 것: home(홈), none"),
+            ("창이 없는 칸에 보일 것", "home(홈), none")
+        );
     }
 
     #[test]
@@ -826,33 +1063,74 @@ mod tests {
         let k = |key| Knob::get(key).unwrap();
         subline_i18n::with_lang(subline_i18n::Lang::En, || {
             assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "On");
-            assert_eq!(value_text(k("panel.system_style"), Value::Choice("dots")), "Dot matrix");
+            assert_eq!(
+                value_text(k("panel.system_style"), Value::Choice("dots")),
+                "Dot matrix"
+            );
         });
     }
 
     fn values_read_well_in_korean() {
         let k = |key| Knob::get(key).unwrap();
-        assert_eq!(value_text(k("gesture.edge_mm"), Value::Number(3.5)), "3.5 mm");
-        assert_eq!(value_text(k("edges.right.bottom_start"), Value::Number(0.6)), "60%");
-        assert_eq!(value_text(k("gesture.commit_mm"), Value::Number(50.0)), "50 mm");
+        assert_eq!(
+            value_text(k("gesture.edge_mm"), Value::Number(3.5)),
+            "3.5 mm"
+        );
+        assert_eq!(
+            value_text(k("edges.right.bottom_start"), Value::Number(0.6)),
+            "60%"
+        );
+        assert_eq!(
+            value_text(k("gesture.commit_mm"), Value::Number(50.0)),
+            "50 mm"
+        );
         assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "켬");
-        assert_eq!(value_text(k("display.rotation_animation"), Value::Choice("turn")), "함께 돌기");
-        assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
+        assert_eq!(
+            value_text(k("display.rotation_animation"), Value::Choice("turn")),
+            "함께 돌기"
+        );
+        assert_eq!(
+            value_text(k("gestures.four.pinch_in"), Value::Choice("overview")),
+            "오버뷰"
+        );
         assert_eq!(value_text(k("grid.rows"), Value::Number(3.0)), "3개");
-        assert_eq!(value_text(k("grid.start"), Value::Choice("default")), "가운데 칸");
-        assert_eq!(value_text(k("focus.dim_strength"), Value::Number(0.15)), "15%");
-        assert_eq!(value_text(k("focus.border_custom"), Value::Color([0x35, 0x84, 0xe4])), "#3584e4");
-        assert_eq!(value_text(k("panel.system_style"), Value::Choice("graphs")), "그래프");
+        assert_eq!(
+            value_text(k("grid.start"), Value::Choice("default")),
+            "가운데 칸"
+        );
+        assert_eq!(
+            value_text(k("focus.dim_strength"), Value::Number(0.15)),
+            "15%"
+        );
+        assert_eq!(
+            value_text(k("focus.border_custom"), Value::Color([0x35, 0x84, 0xe4])),
+            "#3584e4"
+        );
+        assert_eq!(
+            value_text(k("panel.system_style"), Value::Choice("graphs")),
+            "그래프"
+        );
         assert_eq!(lock_style_label("e"), "E · 점");
         assert_eq!(lock_style_label("mine"), "mine (사용자 스타일)");
         let mut bare = Vec::new();
         for knob in subline_config::KNOBS {
-            let Kind::Choice(choices) = knob.kind else { continue };
-            bare.extend(choices.iter().filter(|c| choice_label(knob.key, c) == **c).map(|c| format!("{} {c}", knob.key)));
+            let Kind::Choice(choices) = knob.kind else {
+                continue;
+            };
+            bare.extend(
+                choices
+                    .iter()
+                    .filter(|c| choice_label(knob.key, c) == **c)
+                    .map(|c| format!("{} {c}", knob.key)),
+            );
         }
         assert!(bare.is_empty(), "choices with no words: {bare:?}");
         for action in subline_config::GESTURE_ACTIONS {
-            assert_ne!(choice_label("gestures.three.up", action), *action, "{action} has words");
+            assert_ne!(
+                choice_label("gestures.three.up", action),
+                *action,
+                "{action} has words"
+            );
         }
     }
 }

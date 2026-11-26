@@ -65,9 +65,17 @@ fn with_base(config: &str) -> String {
     for (section, key, value) in BASE.iter().copied().chain(asked) {
         let header = format!("[{section}]");
         let start = lines.iter().position(|l| l.trim() == header);
-        let end = |from: usize| lines[from..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| from + i);
+        let end = |from: usize| {
+            lines[from..]
+                .iter()
+                .position(|l| l.trim_start().starts_with('['))
+                .map_or(lines.len(), |i| from + i)
+        };
         match start {
-            Some(at) if lines[at + 1..end(at + 1)].iter().any(|l| l.split('=').next().map(str::trim) == Some(key)) => {}
+            Some(at)
+                if lines[at + 1..end(at + 1)]
+                    .iter()
+                    .any(|l| l.split('=').next().map(str::trim) == Some(key)) => {}
             Some(at) => lines.insert(at + 1, format!("{key} = {value}")),
             None => lines.extend([header, format!("{key} = {value}")]),
         }
@@ -111,19 +119,37 @@ pub fn isolated(dir: &Path) -> Vec<(&'static str, std::ffi::OsString)> {
 
 /// The compositor the tests run: `SUBLINE_BIN`, else the one cargo built with them.
 pub fn binary() -> PathBuf {
-    std::env::var_os("SUBLINE_BIN").map_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_subline")), PathBuf::from)
+    std::env::var_os("SUBLINE_BIN").map_or_else(
+        || PathBuf::from(env!("CARGO_BIN_EXE_subline")),
+        PathBuf::from,
+    )
 }
 
 /// The Wayland and IPC sockets a subline made in `dir`, once both are there.
 pub fn sockets(dir: &Path) -> Option<(PathBuf, PathBuf)> {
-    let names: Vec<_> = fs::read_dir(dir).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
-    let find = |pred: &dyn Fn(&str) -> bool| names.iter().find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(pred)).cloned();
-    Some((find(&|n| n.starts_with("wayland-") && !n.ends_with(".lock"))?, find(&|n| n.starts_with("subline.") && n.ends_with(".sock"))?))
+    let names: Vec<_> = fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .collect();
+    let find = |pred: &dyn Fn(&str) -> bool| {
+        names
+            .iter()
+            .find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(pred))
+            .cloned()
+    };
+    Some((
+        find(&|n| n.starts_with("wayland-") && !n.ends_with(".lock"))?,
+        find(&|n| n.starts_with("subline.") && n.ends_with(".sock"))?,
+    ))
 }
 
 /// The tile of `app`'s window, in whichever cell it is.
 pub fn tile_of<'a>(state: &'a ShellState, app: &str) -> Option<&'a subline_ipc::TileState> {
-    state.cells.iter().flat_map(|w| &w.tiles).find(|c| c.window.app_id.as_deref() == Some(app))
+    state
+        .cells
+        .iter()
+        .flat_map(|w| &w.tiles)
+        .find(|c| c.window.app_id.as_deref() == Some(app))
 }
 
 /// How a test's compositor starts: `Compositor::new(size)`, what differs, then `start()` (or
@@ -168,7 +194,14 @@ impl<'a> Start<'a> {
 
     pub fn start(self) -> Compositor {
         let bin = self.bin.map_or_else(binary, Path::to_owned);
-        Compositor::launch(&bin, self.size, self.rotation, &self.args, &self.envs, self.config)
+        Compositor::launch(
+            &bin,
+            self.size,
+            self.rotation,
+            &self.args,
+            &self.envs,
+            self.config,
+        )
     }
 
     /// Drawn on the GPU's render node (`--gpu`); None where there is none.
@@ -184,7 +217,14 @@ impl<'a> Start<'a> {
 
 impl Compositor {
     pub fn new(size: &str) -> Start<'_> {
-        Start { size, rotation: 0, args: Vec::new(), envs: Vec::new(), config: None, bin: None }
+        Start {
+            size,
+            rotation: 0,
+            args: Vec::new(),
+            envs: Vec::new(),
+            config: None,
+            bin: None,
+        }
     }
 
     pub fn start(size: &str) -> Self {
@@ -216,7 +256,9 @@ impl Compositor {
         let changed = fs::read_to_string(&path).ok().as_deref() != Some(config.as_str());
         fs::write(&path, config).unwrap();
         if changed {
-            wait_for("the settings read", || (self.state().settings_reads > reads).then_some(()));
+            wait_for("the settings read", || {
+                (self.state().settings_reads > reads).then_some(())
+            });
         }
     }
 
@@ -230,10 +272,19 @@ impl Compositor {
     /// Waits, a finger down, until every long press armed has come due: held for as long as the
     /// compositor takes a hold to be, however slowly it runs.
     pub fn wait_held(&self) {
-        wait_for("the long press", || (self.state().long_presses_waiting == 0).then_some(()));
+        wait_for("the long press", || {
+            (self.state().long_presses_waiting == 0).then_some(())
+        });
     }
 
-    fn launch(bin: &Path, size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {
+    fn launch(
+        bin: &Path,
+        size: &str,
+        rotation: u32,
+        args: &[&str],
+        envs: &[(&str, &Path)],
+        config: Option<&str>,
+    ) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
             "subline-test-{}-{}",
@@ -243,19 +294,36 @@ impl Compositor {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::create_dir_all(dir.join("subline")).unwrap();
-        fs::write(dir.join("subline/config.toml"), with_base(config.unwrap_or("version = 1\n"))).unwrap();
+        fs::write(
+            dir.join("subline/config.toml"),
+            with_base(config.unwrap_or("version = 1\n")),
+        )
+        .unwrap();
         let data = dir.join("data");
         fs::create_dir_all(data.join("applications")).unwrap();
         for i in 0..34 {
-            fs::write(data.join(format!("applications/app-{i:02}.desktop")), format!("[Desktop Entry]\nType=Application\nName=App {i:02}\nExec=true\n")).unwrap();
+            fs::write(
+                data.join(format!("applications/app-{i:02}.desktop")),
+                format!("[Desktop Entry]\nType=Application\nName=App {i:02}\nExec=true\n"),
+            )
+            .unwrap();
         }
         // A machine that stays as it is: a battery at 80 % and Wi-Fi up, as the top bar has here,
         // and something for each of the monitor's rows.
         let machine = dir.join("machine");
         for (path, text) in [
-            ("proc/stat", "cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 50 0 50 350 50 0 0 0 0 0\ncpu1 50 0 50 350 50 0 0 0 0 0\n"),
-            ("proc/meminfo", "MemTotal: 15498212 kB\nMemFree: 1000 kB\nMemAvailable: 8000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"),
-            ("proc/diskstats", " 259 0 nvme0n1 100 0 2000 10 50 0 4000 20 0 30 30 0 0 0 0 0 0\n"),
+            (
+                "proc/stat",
+                "cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 50 0 50 350 50 0 0 0 0 0\ncpu1 50 0 50 350 50 0 0 0 0 0\n",
+            ),
+            (
+                "proc/meminfo",
+                "MemTotal: 15498212 kB\nMemFree: 1000 kB\nMemAvailable: 8000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n",
+            ),
+            (
+                "proc/diskstats",
+                " 259 0 nvme0n1 100 0 2000 10 50 0 4000 20 0 30 30 0 0 0 0 0 0\n",
+            ),
             ("sys/class/hwmon/hwmon0/name", "cpu\n"),
             ("sys/class/hwmon/hwmon0/temp1_input", "45000\n"),
             ("sys/class/devfreq/gpu/cur_freq", "300000000\n"),
@@ -264,13 +332,19 @@ impl Compositor {
             ("sys/class/power_supply/BAT0/capacity", "80\n"),
             ("sys/class/power_supply/BAT0/status", "Discharging\n"),
             ("sys/class/net/wlan0/operstate", "up\n"),
-            ("proc/net/dev", "Inter-|   Receive\n face |bytes\n wlan0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"),
+            (
+                "proc/net/dev",
+                "Inter-|   Receive\n face |bytes\n wlan0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n",
+            ),
         ] {
             fs::create_dir_all(machine.join(path).parent().unwrap()).unwrap();
             fs::write(machine.join(path), text).unwrap();
         }
         // The machine's icon themes (the cursor, symbolic icons) without its apps.
-        let system = std::env::var("XDG_DATA_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        let system = std::env::var("XDG_DATA_DIRS")
+            .ok()
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
         let mut data_dirs = vec![data.clone()];
         for (i, share) in system.split(':').enumerate() {
             let icons = Path::new(share).join("icons");
@@ -294,11 +368,23 @@ impl Compositor {
             .envs(envs.iter().copied())
             .env_remove("WAYLAND_DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)
-            .env("RUST_LOG", std::env::var("SUBLINE_TEST_LOG").unwrap_or_else(|_| "warn".into()))
-            .stdout(if std::env::var_os("SUBLINE_TEST_LOG").is_some() { Stdio::inherit() } else { Stdio::null() })
+            .env(
+                "RUST_LOG",
+                std::env::var("SUBLINE_TEST_LOG").unwrap_or_else(|_| "warn".into()),
+            )
+            .stdout(if std::env::var_os("SUBLINE_TEST_LOG").is_some() {
+                Stdio::inherit()
+            } else {
+                Stdio::null()
+            })
             .spawn()
             .unwrap();
-        let mut compositor = Self { child, dir, wayland: PathBuf::new(), ipc: PathBuf::new() };
+        let mut compositor = Self {
+            child,
+            dir,
+            wayland: PathBuf::new(),
+            ipc: PathBuf::new(),
+        };
         let (wayland, ipc) = wait_for("sockets", || sockets(&compositor.dir));
         compositor.wayland = wayland;
         compositor.ipc = ipc;
@@ -306,7 +392,11 @@ impl Compositor {
     }
 
     pub fn send(&self, request: Request) -> Response {
-        Socket::connect_to(&self.ipc).unwrap().send(&request).unwrap().unwrap()
+        Socket::connect_to(&self.ipc)
+            .unwrap()
+            .send(&request)
+            .unwrap()
+            .unwrap()
     }
 
     pub fn state(&self) -> ShellState {
@@ -318,7 +408,10 @@ impl Compositor {
 
     /// The id of `app`'s window.
     pub fn window_id(&self, app: &str) -> u64 {
-        tile_of(&self.state(), app).unwrap_or_else(|| panic!("no window of {app}")).window.id
+        tile_of(&self.state(), app)
+            .unwrap_or_else(|| panic!("no window of {app}"))
+            .window
+            .id
     }
 
     /// With SUBLINE_CHECK_SHOTS set, the screen as it is now kept there as `name`.png.
@@ -326,7 +419,11 @@ impl Compositor {
         if let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") {
             let dir = PathBuf::from(dir);
             fs::create_dir_all(&dir).unwrap();
-            self.send(Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
+            self.send(Request::Screenshot {
+                path: dir.join(format!("{name}.png")),
+                output: None,
+                shown: false,
+            });
         }
     }
 
@@ -357,8 +454,15 @@ impl Compositor {
     }
 
     /// The displays changed as `output-set` does: what they are after, or why not.
-    pub fn output_set(&self, changes: Vec<subline_ipc::OutputChange>) -> Result<Vec<subline_ipc::OutputInfo>, String> {
-        match Socket::connect_to(&self.ipc).unwrap().send(&Request::OutputSet(changes)).unwrap() {
+    pub fn output_set(
+        &self,
+        changes: Vec<subline_ipc::OutputChange>,
+    ) -> Result<Vec<subline_ipc::OutputInfo>, String> {
+        match Socket::connect_to(&self.ipc)
+            .unwrap()
+            .send(&Request::OutputSet(changes))
+            .unwrap()
+        {
             Ok(Response::Outputs(o)) => Ok(o.outputs),
             Ok(other) => panic!("unexpected {other:?}"),
             Err(err) => Err(err),
@@ -372,7 +476,9 @@ impl Compositor {
 
     /// The power policy's clock moved on.
     pub fn advance(&self, seconds: f64) {
-        self.send(Request::Power(subline_ipc::PowerHook::Advance { ms: (seconds * 1000.0) as u64 }));
+        self.send(Request::Power(subline_ipc::PowerHook::Advance {
+            ms: (seconds * 1000.0) as u64,
+        }));
     }
 
     /// The view and whether it is of the whole grid.
@@ -388,7 +494,10 @@ impl Compositor {
 
     /// With the notification server and the portal, on `bus`.
     pub fn on_bus(bus: &Bus) -> Compositor {
-        Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start()
+        Compositor::new("952x1520")
+            .args(&["--notifications"])
+            .envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
+            .start()
     }
 
     /// A grey window of `app`, focused and drawn.
@@ -411,10 +520,16 @@ impl Compositor {
     /// Keys pressed in order and let go in reverse: a shortcut.
     pub fn keys(&self, codes: &[u32]) {
         for &code in codes {
-            self.send(Request::Key { code, pressed: true });
+            self.send(Request::Key {
+                code,
+                pressed: true,
+            });
         }
         for &code in codes.iter().rev() {
-            self.send(Request::Key { code, pressed: false });
+            self.send(Request::Key {
+                code,
+                pressed: false,
+            });
         }
     }
 
@@ -430,7 +545,10 @@ impl Compositor {
 
     /// The middle of the open notifications panel's tab `name`, in logical pixels.
     pub fn tab_middle(&self, name: &str) -> (f64, f64) {
-        let [x, y, w, h] = wait_for(name, || self.state().panel_tabs.into_iter().find(|t| t.name == name)).rect;
+        let [x, y, w, h] = wait_for(name, || {
+            self.state().panel_tabs.into_iter().find(|t| t.name == name)
+        })
+        .rect;
         ((x + w / 2) as f64, (y + h / 2) as f64)
     }
 
@@ -449,7 +567,9 @@ impl Compositor {
     /// The page of the tiles `name` (a tile) is on turned to, by its dot. Looked at anew each
     /// time: a tile that comes late moves the others on.
     fn cc_turn_to(&self, name: &str) {
-        let Some(tile) = name.strip_prefix("tile:") else { return };
+        let Some(tile) = name.strip_prefix("tile:") else {
+            return;
+        };
         wait_for(name, || {
             let state = self.state().control?;
             let place = state.tiles.iter().position(|t| t.name == tile)?;
@@ -459,7 +579,10 @@ impl Compositor {
             }
             let dot = format!("page:{page}");
             let r = state.hits.into_iter().find(|h| h.name == dot)?.rect;
-            self.tap(self.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0)));
+            self.tap(self.at_px((
+                r[0] as f64 + r[2] as f64 / 2.0,
+                r[1] as f64 + r[3] as f64 / 2.0,
+            )));
             self.wait_still();
             None
         });
@@ -468,8 +591,18 @@ impl Compositor {
     /// The middle of what is called `name` in control center, waited for.
     pub fn cc_at(&self, name: &str) -> (f64, f64) {
         self.cc_turn_to(name);
-        let r = wait_for(name, || self.state().control?.hits.into_iter().find(|h| h.name == name).map(|h| h.rect));
-        self.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0))
+        let r = wait_for(name, || {
+            self.state()
+                .control?
+                .hits
+                .into_iter()
+                .find(|h| h.name == name)
+                .map(|h| h.rect)
+        });
+        self.at_px((
+            r[0] as f64 + r[2] as f64 / 2.0,
+            r[1] as f64 + r[3] as f64 / 2.0,
+        ))
     }
 
     pub fn cc_tap(&self, name: &str) {
@@ -478,8 +611,18 @@ impl Compositor {
 
     /// Taps what is called `name` on the card that joins a Wi-Fi network, waited for.
     pub fn join_tap(&self, name: &str) {
-        let r = wait_for(name, || self.state().join?.hits.into_iter().find(|h| h.name == name).map(|h| h.rect));
-        self.tap(self.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0)));
+        let r = wait_for(name, || {
+            self.state()
+                .join?
+                .hits
+                .into_iter()
+                .find(|h| h.name == name)
+                .map(|h| h.rect)
+        });
+        self.tap(self.at_px((
+            r[0] as f64 + r[2] as f64 / 2.0,
+            r[1] as f64 + r[3] as f64 / 2.0,
+        )));
     }
 
     /// Held until its long press comes, then let go.
@@ -498,13 +641,22 @@ impl Compositor {
     pub fn open(&self, app: &str, color: u32) -> client::TestWindow {
         let w = client::TestWindow::open(&self.wayland, app, color);
         wait_for(app, || (self.focused_app()? == app).then_some(()));
-        wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+        wait_for("first buffer", || {
+            (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+        });
         w
     }
 
     /// A pen's event at `at` (0..1 of the built-in display), stamped now; the stamp [us].
     pub fn pen(&self, kind: subline_ipc::PenKind, at: (f64, f64), pressure: f64) -> u64 {
-        self.pen_with(subline_ipc::PenInput { kind, at: [at.0, at.1], pressure, tilt: [0.0; 2], eraser: false, time_us: None })
+        self.pen_with(subline_ipc::PenInput {
+            kind,
+            at: [at.0, at.1],
+            pressure,
+            tilt: [0.0; 2],
+            eraser: false,
+            time_us: None,
+        })
     }
 
     pub fn pen_with(&self, mut input: subline_ipc::PenInput) -> u64 {
@@ -522,17 +674,24 @@ impl Compositor {
     }
 
     pub fn wait_still(&self) {
-        wait_for("animations to settle", || (!self.state().animating).then_some(()));
+        wait_for("animations to settle", || {
+            (!self.state().animating).then_some(())
+        });
     }
 
     /// Replays a one-finger trace given in screen-normalized points, (t_us, x, y), down to up.
     pub fn replay_finger(&self, points: &[(u64, f64, f64)]) {
         static N: AtomicU32 = AtomicU32::new(0);
-        let path = self.dir.join(format!("finger-{}.jsonl", N.fetch_add(1, Ordering::Relaxed)));
+        let path = self.dir.join(format!(
+            "finger-{}.jsonl",
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let mut lines = vec![r#"{"subline_trace":1,"device":"test","size_mm":null}"#.to_owned()];
         for (i, &(t, x, y)) in points.iter().enumerate() {
             let kind = if i == 0 { "down" } else { "motion" };
-            lines.push(format!(r#"{{"t_us":{t},"type":"{kind}","slot":0,"x":{x},"y":{y}}}"#));
+            lines.push(format!(
+                r#"{{"t_us":{t},"type":"{kind}","slot":0,"x":{x},"y":{y}}}"#
+            ));
             lines.push(format!(r#"{{"t_us":{t},"type":"frame"}}"#));
         }
         let t = points.last().unwrap().0 + 8000;
@@ -545,7 +704,10 @@ impl Compositor {
     /// Replays touch events given as (t_us, slot, "down" | "motion" | "up", (x, y)), each in its own frame.
     pub fn replay_events(&self, events: &[(u64, u32, &str, (f64, f64))]) {
         static N: AtomicU32 = AtomicU32::new(0);
-        let path = self.dir.join(format!("events-{}.jsonl", N.fetch_add(1, Ordering::Relaxed)));
+        let path = self.dir.join(format!(
+            "events-{}.jsonl",
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let mut lines = vec![r#"{"subline_trace":1,"device":"test","size_mm":null}"#.to_owned()];
         for &(t, slot, kind, (x, y)) in events {
             lines.push(match kind {
@@ -576,23 +738,42 @@ impl Compositor {
 
     fn take(&self, output: Option<&str>, shown: bool) -> Shot {
         let path = self.shot_path();
-        self.send(Request::Screenshot { path: path.clone(), output: output.map(str::to_owned), shown });
+        self.send(Request::Screenshot {
+            path: path.clone(),
+            output: output.map(str::to_owned),
+            shown,
+        });
         Shot::read(&path)
     }
 
     fn shot_path(&self) -> std::path::PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
-        self.dir.join(format!("shot-{}.png", N.fetch_add(1, Ordering::Relaxed)))
+        self.dir
+            .join(format!("shot-{}.png", N.fetch_add(1, Ordering::Relaxed)))
     }
 
     /// `subline msg shot`: a picture of `target`, its size as answered.
     pub fn shot(&self, target: subline_ipc::ShotTarget) -> Result<Shot, String> {
         let path = self.shot_path();
-        match Socket::connect_to(&self.ipc).unwrap().send(&Request::Shot { target, path: Some(path.clone()) }).unwrap() {
-            Ok(Response::Shot { path: written, size }) => {
+        match Socket::connect_to(&self.ipc)
+            .unwrap()
+            .send(&Request::Shot {
+                target,
+                path: Some(path.clone()),
+            })
+            .unwrap()
+        {
+            Ok(Response::Shot {
+                path: written,
+                size,
+            }) => {
                 assert_eq!(written, path);
                 let shot = Shot::read(&path);
-                assert_eq!([shot.width as u32, shot.height as u32], size, "the size answered");
+                assert_eq!(
+                    [shot.width as u32, shot.height as u32],
+                    size,
+                    "the size answered"
+                );
                 Ok(shot)
             }
             Ok(other) => panic!("unexpected {other:?}"),
@@ -614,14 +795,26 @@ impl Compositor {
 
     /// Clicks the left button where the pointer is.
     pub fn click(&self) {
-        self.send(Request::PointerButton { pressed: true, secondary: false });
-        self.send(Request::PointerButton { pressed: false, secondary: false });
+        self.send(Request::PointerButton {
+            pressed: true,
+            secondary: false,
+        });
+        self.send(Request::PointerButton {
+            pressed: false,
+            secondary: false,
+        });
     }
 
     /// Clicks the right button where the pointer is.
     pub fn click_secondary(&self) {
-        self.send(Request::PointerButton { pressed: true, secondary: true });
-        self.send(Request::PointerButton { pressed: false, secondary: true });
+        self.send(Request::PointerButton {
+            pressed: true,
+            secondary: true,
+        });
+        self.send(Request::PointerButton {
+            pressed: false,
+            secondary: true,
+        });
     }
 
     /// Puts the pointer at `at`, a fraction of the display as `tap` takes it, as a mouse moves.
@@ -659,7 +852,9 @@ impl Compositor {
     }
 
     pub fn replay(&self, trace: &str) {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../traces").join(trace);
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../traces")
+            .join(trace);
         self.send(Request::Replay { path });
     }
 
@@ -670,7 +865,14 @@ impl Compositor {
     pub fn focused_app(&self) -> Option<String> {
         let state = self.state();
         let id = state.focused_window?;
-        state.cells.iter().flat_map(|w| &w.tiles).find(|c| c.window.id == id)?.window.app_id.clone()
+        state
+            .cells
+            .iter()
+            .flat_map(|w| &w.tiles)
+            .find(|c| c.window.id == id)?
+            .window
+            .app_id
+            .clone()
     }
 }
 
@@ -694,10 +896,16 @@ impl Shot {
     }
 
     pub fn decode(png: &[u8]) -> Self {
-        let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+            .read_info()
+            .unwrap();
         let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut rgba).unwrap();
-        Shot { width: info.width as usize, height: info.height as usize, rgba }
+        Shot {
+            width: info.width as usize,
+            height: info.height as usize,
+            rgba,
+        }
     }
 
     /// The opacity of one pixel.
@@ -732,7 +940,11 @@ pub fn drag(from: (f64, f64), to: (f64, f64), ms: u64) -> Vec<(u64, f64, f64)> {
     (0..=n)
         .map(|i| {
             let f = i as f64 / n as f64;
-            (i * 16_000, from.0 + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f)
+            (
+                i * 16_000,
+                from.0 + (to.0 - from.0) * f,
+                from.1 + (to.1 - from.1) * f,
+            )
         })
         .collect()
 }
@@ -749,7 +961,12 @@ pub fn left_pull(mm: &[f64]) -> Events {
         let steps = ((to - from).abs() / 2.0).ceil().max(1.0) as u64;
         for i in 1..=steps {
             t += 16_000;
-            events.push((t, 0, "motion", at(from + (to - from) * i as f64 / steps as f64)));
+            events.push((
+                t,
+                0,
+                "motion",
+                at(from + (to - from) * i as f64 / steps as f64),
+            ));
         }
         from = to;
     }
@@ -763,8 +980,15 @@ pub fn left_pull(mm: &[f64]) -> Events {
 /// Four fingers landing together at `from`, moving to `to` over `ms`, then held there for `hold_ms`.
 pub fn four_fingers(t0: u64, from: (f64, f64), to: (f64, f64), ms: u64, hold_ms: u64) -> Events {
     let offsets = [-0.15, -0.05, 0.05, 0.15];
-    let at = |s: usize, f: f64| (from.0 + offsets[s] + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f);
-    let mut events: Events = (0..4).map(|s| (t0 + s as u64 * 8_000, s as u32, "down", at(s, 0.0))).collect();
+    let at = |s: usize, f: f64| {
+        (
+            from.0 + offsets[s] + (to.0 - from.0) * f,
+            from.1 + (to.1 - from.1) * f,
+        )
+    };
+    let mut events: Events = (0..4)
+        .map(|s| (t0 + s as u64 * 8_000, s as u32, "down", at(s, 0.0)))
+        .collect();
     let steps = ms / 8;
     for i in 1..=steps + hold_ms / 8 {
         let f = i.min(steps) as f64 / steps as f64;
@@ -786,15 +1010,27 @@ pub fn swipe(compositor: &Compositor, events: Events) {
 
 /// Three fingers landing together at `from` and moving to `to` over `ms`.
 pub fn three_fingers(t0: u64, from: (f64, f64), to: (f64, f64), ms: u64) -> Events {
-    four_fingers(t0, from, to, ms, 0).into_iter().filter(|e| e.1 < 3).collect()
+    four_fingers(t0, from, to, ms, 0)
+        .into_iter()
+        .filter(|e| e.1 < 3)
+        .collect()
 }
 
 /// Four fingers around `center` whose distance from it goes from `from` to `to` times the
 /// starting one over `ms`, then held for `hold_ms`.
-pub fn four_pinch(t0: u64, center: (f64, f64), from: f64, to: f64, ms: u64, hold_ms: u64) -> Events {
+pub fn four_pinch(
+    t0: u64,
+    center: (f64, f64),
+    from: f64,
+    to: f64,
+    ms: u64,
+    hold_ms: u64,
+) -> Events {
     let offsets = [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)];
     let at = |s: usize, k: f64| (center.0 + offsets[s].0 * k, center.1 + offsets[s].1 * k);
-    let mut events: Events = (0..4).map(|s| (t0 + s as u64 * 8_000, s as u32, "down", at(s, from))).collect();
+    let mut events: Events = (0..4)
+        .map(|s| (t0 + s as u64 * 8_000, s as u32, "down", at(s, from)))
+        .collect();
     let steps = ms / 8;
     for i in 1..=steps + hold_ms / 8 {
         let k = from + (to - from) * i.min(steps) as f64 / steps as f64;
@@ -810,5 +1046,8 @@ pub fn near(a: [u8; 3], b: [u8; 3], tolerance: u8) -> bool {
 
 /// Three fingers moved and held at the end.
 pub fn three_held(from: (f64, f64), to: (f64, f64)) -> Events {
-    four_fingers(0, from, to, 160, 200).into_iter().filter(|e| e.1 < 3).collect()
+    four_fingers(0, from, to, 160, 200)
+        .into_iter()
+        .filter(|e| e.1 < 3)
+        .collect()
 }

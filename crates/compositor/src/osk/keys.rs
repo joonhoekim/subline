@@ -15,7 +15,9 @@ impl Subline {
     /// A physical key on its way to the app: the OSK's Hangul state and automaton serve the
     /// physical keyboard too, by key position. Returns whether the key was taken.
     pub fn compose_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
-        if sym == Keysym::Hangul && (self.lock.locked || self.field.as_ref().is_some_and(|f| f.secret())) {
+        if sym == Keysym::Hangul
+            && (self.lock.locked || self.field.as_ref().is_some_and(|f| f.secret()))
+        {
             return true;
         }
         if sym == Keysym::Hangul {
@@ -39,7 +41,10 @@ impl Subline {
                 self.type_text(&commit, &step.preedit);
                 true
             }
-            _ if evdev == code::BACKSPACE && !self.osk.automaton.is_empty() && !(mods.ctrl || mods.alt) => {
+            _ if evdev == code::BACKSPACE
+                && !self.osk.automaton.is_empty()
+                && !(mods.ctrl || mods.alt) =>
+            {
                 let preedit = self.osk.automaton.backspace().preedit;
                 self.type_text("", &preedit);
                 true
@@ -55,20 +60,32 @@ impl Subline {
     /// room by resizing (`keyboard.adjust`): only while it is up there for an app, not for a
     /// shell field nor behind the lock.
     pub fn osk_room_of(&self, output: &smithay::output::Output) -> i32 {
-        if self.settings.choice("keyboard.adjust") != "resize" || !self.osk.is_up() || self.lock.locked || self.field.as_ref().is_some_and(|f| f.purpose != crate::field::Purpose::Filter) {
+        if self.settings.choice("keyboard.adjust") != "resize"
+            || !self.osk.is_up()
+            || self.lock.locked
+            || self
+                .field
+                .as_ref()
+                .is_some_and(|f| f.purpose != crate::field::Purpose::Filter)
+        {
             return 0;
         }
         let Some(i) = self.osk_shown() else { return 0 };
         if &self.displays.list[i].output != output {
             return 0;
         }
-        let (Some(view), Some(top)) = (self.space.output_geometry(output), self.osk_top()) else { return 0 };
+        let (Some(view), Some(top)) = (self.space.output_geometry(output), self.osk_top()) else {
+            return 0;
+        };
         (view.loc.y + view.size.h - top).max(0)
     }
 
     /// Whether `pos` is on the keyboard, up.
     pub fn osk_under(&self, pos: Point<f64, Logical>) -> bool {
-        self.osk.is_up() && self.osk_rect().is_some_and(|(_, rect)| rect.to_f64().contains(pos))
+        self.osk.is_up()
+            && self
+                .osk_rect()
+                .is_some_and(|(_, rect)| rect.to_f64().contains(pos))
     }
 
     /// `from_side`: called by the right-edge swipe, so it slides in and out sideways.
@@ -85,11 +102,24 @@ impl Subline {
     pub fn osk_claims(&mut self, event: TouchEvent) -> bool {
         match event {
             TouchEvent::Down { slot, x, y } => {
-                let Some(pos) = self.denormalized(x, y) else { return false };
+                let Some(pos) = self.denormalized(x, y) else {
+                    return false;
+                };
                 // An open menu takes every touch: its rows, or a tap anywhere to close it.
                 if self.osk.menu.is_open() {
                     let now = Instant::now();
-                    self.osk.touches.push(Touch { slot, start: pos, at: pos, since: now, held: Vec::new(), done: true, swiped: false, away: None, popup: None, menu: Some(false) });
+                    self.osk.touches.push(Touch {
+                        slot,
+                        start: pos,
+                        at: pos,
+                        since: now,
+                        held: Vec::new(),
+                        done: true,
+                        swiped: false,
+                        away: None,
+                        popup: None,
+                        menu: Some(false),
+                    });
                     self.osk_menu_touch(pos);
                     return true;
                 }
@@ -111,7 +141,9 @@ impl Subline {
                 self.osk_land(slot);
                 true
             }
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.osk.touches.iter().any(|t| t.slot == slot),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
+                self.osk.touches.iter().any(|t| t.slot == slot)
+            }
             TouchEvent::Frame | TouchEvent::Cancel => !self.osk.touches.is_empty(),
         }
     }
@@ -125,7 +157,9 @@ impl Subline {
     /// Repeating keys, modifiers and layer keys act when the finger lands; everything else waits
     /// for the lift.
     pub(super) fn osk_land(&mut self, slot: u32) {
-        let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot) else { return };
+        let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot) else {
+            return;
+        };
         let (since, at) = (t.since, t.at);
         self.osk_shader_press(at);
         let key = self.osk_key_at(at);
@@ -133,7 +167,9 @@ impl Subline {
         if let Some(key) = &key {
             let cue = match self.osk_secret() {
                 // A password's keys are not told apart by their sound.
-                true if matches!(key.action, Action::Char(_) | Action::Space) => crate::feedback::Cue::Key(Class::Letter, None),
+                true if matches!(key.action, Action::Char(_) | Action::Space) => {
+                    crate::feedback::Cue::Key(Class::Letter, None)
+                }
                 true => crate::feedback::Cue::Key(class_of(key.action), None),
                 false => crate::feedback::Cue::Key(class_of(key.action), key_id(key)),
             };
@@ -149,7 +185,9 @@ impl Subline {
                 Some(Action::Mod(m)) => {
                     self.osk.board.mods.tap(m);
                     // Latched on the function page, it is for a letter: the letters come back.
-                    if self.osk.board.locked == Some(Layer::Function) && self.osk.board.mods.get(m) == Latch::Latched {
+                    if self.osk.board.locked == Some(Layer::Function)
+                        && self.osk.board.mods.get(m) == Latch::Latched
+                    {
                         self.osk.board.locked = None;
                     }
                 }
@@ -162,8 +200,15 @@ impl Subline {
             self.osk.touch(slot).done = true;
             return;
         }
-        if matches!(action, Some(Action::Language | Action::Page(None))) || matches!(action, Some(Action::Char(_))) && self.settings.flag("keyboard.long_press") {
-            crate::touch::LongPress::arm(&self.loop_handle, OSK_LONG_PRESS, (slot, since), |state, _, (slot, since)| state.osk_long_press(slot, since));
+        if matches!(action, Some(Action::Language | Action::Page(None)))
+            || matches!(action, Some(Action::Char(_))) && self.settings.flag("keyboard.long_press")
+        {
+            crate::touch::LongPress::arm(
+                &self.loop_handle,
+                OSK_LONG_PRESS,
+                (slot, since),
+                |state, _, (slot, since)| state.osk_long_press(slot, since),
+            );
         }
         self.osk.board.hold_used = true;
         let code = match action {
@@ -198,32 +243,52 @@ impl Subline {
     /// so the keyboard takes the syllable apart at the key repeat pace, then keeps deleting.
     pub(super) fn osk_compose_repeat(&mut self, slot: u32, since: Instant) {
         let delay = Duration::from_millis(self.settings.number("keyboard.repeat_delay_ms") as u64);
-        let every = Duration::from_secs_f64(1.0 / self.settings.number("keyboard.repeat_rate").max(1.0));
-        let _ = self.loop_handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
-            if !state.osk.touches.iter().any(|t| t.slot == slot && t.since == since && !t.swiped) || !state.osk.is_up() {
-                return TimeoutAction::Drop;
-            }
-            if state.osk.automaton.is_empty() {
-                state.osk_send(code::BACKSPACE, KeyState::Pressed);
-                state.osk_send(code::BACKSPACE, KeyState::Released);
-            } else {
-                let preedit = state.osk.automaton.backspace().preedit;
-                state.type_text("", &preedit);
-            }
-            state.request_redraw();
-            TimeoutAction::ToDuration(every)
-        });
+        let every =
+            Duration::from_secs_f64(1.0 / self.settings.number("keyboard.repeat_rate").max(1.0));
+        let _ = self
+            .loop_handle
+            .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                if !state
+                    .osk
+                    .touches
+                    .iter()
+                    .any(|t| t.slot == slot && t.since == since && !t.swiped)
+                    || !state.osk.is_up()
+                {
+                    return TimeoutAction::Drop;
+                }
+                if state.osk.automaton.is_empty() {
+                    state.osk_send(code::BACKSPACE, KeyState::Pressed);
+                    state.osk_send(code::BACKSPACE, KeyState::Released);
+                } else {
+                    let preedit = state.osk.automaton.backspace().preedit;
+                    state.type_text("", &preedit);
+                }
+                state.request_redraw();
+                TimeoutAction::ToDuration(every)
+            });
     }
 
     /// A character key still under the finger that landed on it at `since`: its alternates come
     /// up above it.
     pub(super) fn osk_long_press(&mut self, slot: u32, since: Instant) {
-        let Some((form, rect)) = self.osk_rect() else { return };
-        let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot && t.since == since) else { return };
+        let Some((form, rect)) = self.osk_rect() else {
+            return;
+        };
+        let Some(t) = self
+            .osk
+            .touches
+            .iter()
+            .find(|t| t.slot == slot && t.since == since)
+        else {
+            return;
+        };
         if t.done || t.popup.is_some() {
             return;
         }
-        let (Some(landed), Some(now)) = (self.osk_key_at(t.start), self.osk_key_at(t.at)) else { return };
+        let (Some(landed), Some(now)) = (self.osk_key_at(t.start), self.osk_key_at(t.at)) else {
+            return;
+        };
         if landed.rect != now.rect {
             return;
         }
@@ -235,28 +300,52 @@ impl Subline {
             return;
         }
         let size = (rect.size.w as f64, rect.size.h as f64);
-        let cells = alternates(&self.osk.arrangement, form, self.osk.board.shown_layer(), size, &landed);
+        let cells = alternates(
+            &self.osk.arrangement,
+            form,
+            self.osk.board.shown_layer(),
+            size,
+            &landed,
+        );
         if cells.is_empty() {
             return;
         }
         let popup = popup_rect(landed.rect, cells.len(), size.0);
-        let t = self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap();
-        t.popup = Some(Popup { cells, rect: popup, picked: Some(0) });
-        self.cue_felt(crate::feedback::Cue::Key(Class::Letter, None), slot != POINTER_SLOT);
+        let t = self
+            .osk
+            .touches
+            .iter_mut()
+            .find(|t| t.slot == slot)
+            .unwrap();
+        t.popup = Some(Popup {
+            cells,
+            rect: popup,
+            picked: Some(0),
+        });
+        self.cue_felt(
+            crate::feedback::Cue::Key(Class::Letter, None),
+            slot != POINTER_SLOT,
+        );
         self.request_redraw();
     }
 
     pub fn osk_touch(&mut self, t_us: u64, event: TouchEvent) {
         match event {
             TouchEvent::Motion { slot, x, y } => {
-                let Some(pos) = self.denormalized(x, y) else { return };
+                let Some(pos) = self.denormalized(x, y) else {
+                    return;
+                };
                 let threshold = self.mm(4.0 * self.recognizer.config.move_threshold_mm);
-                let origin = self.osk_rect().map_or(Point::default(), |(_, r)| r.loc.to_f64());
+                let origin = self
+                    .osk_rect()
+                    .map_or(Point::default(), |(_, r)| r.loc.to_f64());
                 let travel = self.osk_travel();
                 let pad = self.input_pad_display().is_some();
                 let window_us = self.recognizer.config.velocity_window_us;
                 let reveal = self.osk.reveal(Instant::now());
-                let Some(t) = self.osk.touches.iter_mut().find(|t| t.slot == slot) else { return };
+                let Some(t) = self.osk.touches.iter_mut().find(|t| t.slot == slot) else {
+                    return;
+                };
                 t.at = pos;
                 if t.menu.is_some() {
                     self.osk_menu_touch(pos);
@@ -268,7 +357,14 @@ impl Subline {
                     return;
                 }
                 if let Some(away) = &mut t.away {
-                    let (right, gone) = (away.right, if away.right { (pos.x - away.from.x) / travel.0 } else { (pos.y - away.from.y) / travel.1 });
+                    let (right, gone) = (
+                        away.right,
+                        if away.right {
+                            (pos.x - away.from.x) / travel.0
+                        } else {
+                            (pos.y - away.from.y) / travel.1
+                        },
+                    );
                     let value = (away.reveal - gone).clamp(0.0, away.reveal);
                     away.speed.push(t_us, value);
                     self.osk_hold(value, right);
@@ -286,7 +382,12 @@ impl Subline {
                 if !pad {
                     let mut speed = VelocityTracker::new(window_us);
                     speed.push(t_us, reveal);
-                    t.away = Some(Away { right, from: pos, reveal, speed });
+                    t.away = Some(Away {
+                        right,
+                        from: pos,
+                        reveal,
+                        speed,
+                    });
                 }
                 for code in held.into_iter().rev() {
                     self.osk_send(code, KeyState::Released);
@@ -298,7 +399,9 @@ impl Subline {
                 }
             }
             TouchEvent::Up { slot } => {
-                let Some(i) = self.osk.touches.iter().position(|t| t.slot == slot) else { return };
+                let Some(i) = self.osk.touches.iter().position(|t| t.slot == slot) else {
+                    return;
+                };
                 let t = self.osk.touches.remove(i);
                 if let Some(opener) = t.menu {
                     self.osk_menu_lift(t.at, opener);
@@ -320,29 +423,47 @@ impl Subline {
                     let velocity = away.speed.velocity();
                     let config = &self.recognizer.config;
                     let value = self.osk.reveal(Instant::now());
-                    if subline_gesture::projected(value, velocity, config.projection_decel_s) <= config.commit_fraction {
+                    if subline_gesture::projected(value, velocity, config.projection_decel_s)
+                        <= config.commit_fraction
+                    {
                         self.osk_dismiss(away.right);
                     }
                     self.osk_let_go(velocity);
                     return;
                 }
-                let key = (!t.swiped).then(|| self.osk_key_at(t.pressed_at())).flatten();
+                let key = (!t.swiped)
+                    .then(|| self.osk_key_at(t.pressed_at()))
+                    .flatten();
                 let mut preview = None;
                 if let Some(popup) = &t.popup {
                     if let Some(i) = popup.picked {
-                        preview = Some((popup.cells[i].label.clone(), popup_cell(popup, i), self.osk_color(Role::OskPreviewPicked)));
+                        preview = Some((
+                            popup.cells[i].label.clone(),
+                            popup_cell(popup, i),
+                            self.osk_color(Role::OskPreviewPicked),
+                        ));
                         self.osk_press(popup.cells[i].action);
                     }
                 } else if !t.done
                     && let Some(key) = &key
                 {
-                    if matches!(key.action, Action::Char(_)) && self.settings.flag("keyboard.preview") {
-                        preview = Some((key.label.clone(), preview_rect(key.rect, self.osk_width()), self.osk_color(Role::OskPreview)));
+                    if matches!(key.action, Action::Char(_))
+                        && self.settings.flag("keyboard.preview")
+                    {
+                        preview = Some((
+                            key.label.clone(),
+                            preview_rect(key.rect, self.osk_width()),
+                            self.osk_color(Role::OskPreview),
+                        ));
                     }
                     self.osk_press(key.action);
                 }
                 if let Some(key) = key {
-                    self.osk.fades.push(Fade { key: key.rect, preview, at: Instant::now() });
+                    self.osk.fades.push(Fade {
+                        key: key.rect,
+                        preview,
+                        at: Instant::now(),
+                    });
                 }
             }
             TouchEvent::Cancel => {
@@ -363,7 +484,10 @@ impl Subline {
     pub(super) fn osk_travel(&self) -> (f64, f64) {
         let view = self.osk_view().unwrap_or_default();
         let top = self.osk_form().map_or(view.loc.y, |(_, r)| r.loc.y);
-        (view.size.w.max(1) as f64, (view.loc.y + view.size.h - top).max(1) as f64)
+        (
+            view.size.w.max(1) as f64,
+            (view.loc.y + view.size.h - top).max(1) as f64,
+        )
     }
 
     pub(super) fn osk_width(&self) -> f64 {
@@ -390,7 +514,11 @@ impl Subline {
     pub(crate) fn osk_press(&mut self, action: Action) {
         // A password is typed in Latin letters: no Hangul behind the lock, nor for a secret field.
         // Nor where the letters go out as keys: there Latin is what is typed.
-        if action == Action::Language && (self.lock.locked || self.field.as_ref().is_some_and(|f| f.secret()) || self.osk.board.latin_only) {
+        if action == Action::Language
+            && (self.lock.locked
+                || self.field.as_ref().is_some_and(|f| f.secret())
+                || self.osk.board.latin_only)
+        {
             return;
         }
         // The outside input method composes from keys: characters go to it as their keys.
@@ -405,12 +533,19 @@ impl Subline {
         }
         match action {
             // With a modifier on, or nothing to type into, a character goes out as its key.
-            Action::Char(c) if (osk.board.mods.any() || !typing) && osk.arrangement.keymap.key(c).is_some() => {
+            Action::Char(c)
+                if (osk.board.mods.any() || !typing) && osk.arrangement.keymap.key(c).is_some() =>
+            {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
                 key = osk.arrangement.keymap.key(c);
             }
-            Action::Char(c) if composing && osk.board.hold.is_none() && osk.board.locked.is_none() && matches!(osk.board.layer, Layer::Hangul | Layer::HangulShift) => {
+            Action::Char(c)
+                if composing
+                    && osk.board.hold.is_none()
+                    && osk.board.locked.is_none()
+                    && matches!(osk.board.layer, Layer::Hangul | Layer::HangulShift) =>
+            {
                 let step = osk.automaton.key(c);
                 commit = step.commit;
                 if !step.consumed {
@@ -433,7 +568,12 @@ impl Subline {
                 preedit = Some(String::new());
             }
             Action::Page(page) => osk.board.locked = page,
-            Action::Backspace | Action::Key(_) | Action::Mod(_) | Action::Symbols | Action::Function | Action::Shift => {}
+            Action::Backspace
+            | Action::Key(_)
+            | Action::Mod(_)
+            | Action::Symbols
+            | Action::Function
+            | Action::Shift => {}
             Action::Enter => {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
@@ -483,6 +623,11 @@ impl Subline {
     pub(super) fn osk_send(&mut self, evdev: u32, state: KeyState) {
         tracing::debug!(evdev, ?state, "osk key");
         let time = self.start_time.elapsed().as_micros() as u64;
-        self.key_input(Keycode::new(evdev + 8), state, InputTime::from_micros(time), false);
+        self.key_input(
+            Keycode::new(evdev + 8),
+            state,
+            InputTime::from_micros(time),
+            false,
+        );
     }
 }

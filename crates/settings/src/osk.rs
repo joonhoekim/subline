@@ -29,18 +29,33 @@ fn try_it() -> adw::PreferencesGroup {
 fn look_now(file: &Shared) -> Look {
     let settings = file.settings();
     let name = settings.text("appearance.look");
-    subline_look::built_in(name).or_else(|| subline_config::look_file::load(&subline_config::look_file::FOLDER.path(name)?).ok()).unwrap_or_else(subline_look::default)
+    subline_look::built_in(name)
+        .or_else(|| {
+            subline_config::look_file::load(&subline_config::look_file::FOLDER.path(name)?).ok()
+        })
+        .unwrap_or_else(subline_look::default)
 }
 
 /// A look keeps its colours premultiplied; a skin writes them straight.
 fn straight(c: [u8; 4]) -> [u8; 4] {
     let a = u32::from(c[3]);
-    let up = |v: u8| if a == 0 { 0 } else { (u32::from(v) * 255 / a).min(255) as u8 };
+    let up = |v: u8| {
+        if a == 0 {
+            0
+        } else {
+            (u32::from(v) * 255 / a).min(255) as u8
+        }
+    };
     [up(c[0]), up(c[1]), up(c[2]), c[3]]
 }
 
 fn rgba(c: [u8; 4]) -> gtk::gdk::RGBA {
-    gtk::gdk::RGBA::new(c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, c[3] as f32 / 255.0)
+    gtk::gdk::RGBA::new(
+        c[0] as f32 / 255.0,
+        c[1] as f32 / 255.0,
+        c[2] as f32 / 255.0,
+        c[3] as f32 / 255.0,
+    )
 }
 
 fn bytes(c: &gtk::gdk::RGBA) -> [u8; 4] {
@@ -72,8 +87,12 @@ fn role_title(name: &str) -> String {
 
 /// Reads skin `name`, changes it with `f` and writes it back.
 fn change(name: &str, f: impl FnOnce(&mut Skin)) {
-    let Some(path) = osk_skin::FOLDER.path(name) else { return };
-    let Ok(mut skin) = osk_skin::load(&path) else { return };
+    let Some(path) = osk_skin::FOLDER.path(name) else {
+        return;
+    };
+    let Ok(mut skin) = osk_skin::load(&path) else {
+        return;
+    };
     f(&mut skin);
     if let Err(err) = osk_skin::save(name, &skin) {
         eprintln!("subline-settings: skin {name}: {err}");
@@ -84,12 +103,21 @@ fn change(name: &str, f: impl FnOnce(&mut Skin)) {
 fn make(file: &Shared) {
     let look = look_now(file);
     let name = osk_skin::fresh_name(&osk_skin::FOLDER.found());
-    let skin = Skin { name: tr!("skin-new-name"), colors: skin::roles().map(|(role, _)| (role, straight(look.role(role)))).collect(), ..Default::default() };
+    let skin = Skin {
+        name: tr!("skin-new-name"),
+        colors: skin::roles()
+            .map(|(role, _)| (role, straight(look.role(role))))
+            .collect(),
+        ..Default::default()
+    };
     if let Err(err) = osk_skin::save(&name, &skin) {
         eprintln!("subline-settings: a new skin: {err}");
         return;
     }
-    file.set("keyboard.skin", Some(Value::Text(subline_config::intern(&name))));
+    file.set(
+        "keyboard.skin",
+        Some(Value::Text(subline_config::intern(&name))),
+    );
 }
 
 /// The rows that change the skin chosen, made anew when another is chosen.
@@ -118,11 +146,26 @@ fn editor(file: &Shared) -> adw::PreferencesGroup {
             g.remove(&row);
         }
         now.0 = name.clone();
-        let Some(skin) = osk_skin::FOLDER.path(&name).and_then(|p| osk_skin::load(&p).ok()) else { return };
+        let Some(skin) = osk_skin::FOLDER
+            .path(&name)
+            .and_then(|p| osk_skin::load(&p).ok())
+        else {
+            return;
+        };
         let Some(file) = weak.upgrade() else { return };
         let look = look_now(&file);
         for (role, role_name) in skin::roles() {
-            now.1.push(color_row(&name, role, role_name, skin.color(role).map(straight).unwrap_or_else(|| straight(look.role(role)))).upcast());
+            now.1.push(
+                color_row(
+                    &name,
+                    role,
+                    role_name,
+                    skin.color(role)
+                        .map(straight)
+                        .unwrap_or_else(|| straight(look.role(role))),
+                )
+                .upcast(),
+            );
         }
         now.1.extend(shape_rows(&name, &skin));
         for row in &now.1 {
@@ -135,7 +178,12 @@ fn editor(file: &Shared) -> adw::PreferencesGroup {
 fn color_row(skin: &str, role: Role, name: &str, color: [u8; 4]) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title(&role_title(name));
-    let button = gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(true).title(role_title(name)).build()));
+    let button = gtk::ColorDialogButton::new(Some(
+        gtk::ColorDialog::builder()
+            .with_alpha(true)
+            .title(role_title(name))
+            .build(),
+    ));
     button.set_rgba(&rgba(color));
     button.set_valign(gtk::Align::Center);
     row.add_suffix(&button);
@@ -154,11 +202,22 @@ fn color_row(skin: &str, role: Role, name: &str, color: [u8; 4]) -> adw::ActionR
 fn shape_rows(name: &str, skin: &Skin) -> Vec<gtk::Widget> {
     let keys = skin.keys;
     let mut rows: Vec<gtk::Widget> = Vec::new();
-    let styles = [(KeyStyle::Fill, tr!("skin-style-fill")), (KeyStyle::Outline, tr!("skin-style-outline")), (KeyStyle::Flat, tr!("skin-style-flat"))];
+    let styles = [
+        (KeyStyle::Fill, tr!("skin-style-fill")),
+        (KeyStyle::Outline, tr!("skin-style-outline")),
+        (KeyStyle::Flat, tr!("skin-style-flat")),
+    ];
     let style = adw::ComboRow::new();
     style.set_title(&tr!("skin-style"));
-    style.set_model(Some(&gtk::StringList::new(&styles.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>())));
-    style.set_selected(styles.iter().position(|(s, _)| Some(*s) == keys.style.or(Some(KeyStyle::Fill))).unwrap_or(0) as u32);
+    style.set_model(Some(&gtk::StringList::new(
+        &styles.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>(),
+    )));
+    style.set_selected(
+        styles
+            .iter()
+            .position(|(s, _)| Some(*s) == keys.style.or(Some(KeyStyle::Fill)))
+            .unwrap_or(0) as u32,
+    );
     {
         let name = name.to_owned();
         style.connect_selected_notify(move |row| {
@@ -170,10 +229,42 @@ fn shape_rows(name: &str, skin: &Skin) -> Vec<gtk::Widget> {
     type Get = fn(&skin::Keys) -> Option<f64>;
     type Set = fn(&mut skin::Keys, f64);
     let numbers: [(String, f64, f64, f64, f64, Get, Set); 4] = [
-        (tr!("skin-radius"), 0.0, 0.5, 0.01, 0.14, |k| k.radius, |k, v| k.radius = Some(v)),
-        (tr!("skin-gap"), 0.0, 0.25, 0.01, 0.12, |k| k.gap, |k, v| k.gap = Some(v)),
-        (tr!("skin-outline"), 1.0, 4.0, 1.0, 1.0, |k| k.outline.map(f64::from), |k, v| k.outline = Some(v.round() as u8)),
-        (tr!("skin-text-scale"), 0.8, 1.3, 0.05, 1.0, |k| k.text_scale, |k, v| k.text_scale = Some(v)),
+        (
+            tr!("skin-radius"),
+            0.0,
+            0.5,
+            0.01,
+            0.14,
+            |k| k.radius,
+            |k, v| k.radius = Some(v),
+        ),
+        (
+            tr!("skin-gap"),
+            0.0,
+            0.25,
+            0.01,
+            0.12,
+            |k| k.gap,
+            |k, v| k.gap = Some(v),
+        ),
+        (
+            tr!("skin-outline"),
+            1.0,
+            4.0,
+            1.0,
+            1.0,
+            |k| k.outline.map(f64::from),
+            |k, v| k.outline = Some(v.round() as u8),
+        ),
+        (
+            tr!("skin-text-scale"),
+            0.8,
+            1.3,
+            0.05,
+            1.0,
+            |k| k.text_scale,
+            |k, v| k.text_scale = Some(v),
+        ),
     ];
     for (title, min, max, step, default, get, set) in numbers {
         let row = adw::SpinRow::with_range(min, max, step);

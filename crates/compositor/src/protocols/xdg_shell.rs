@@ -12,7 +12,9 @@ use smithay::{
     utils::Serial,
     wayland::{
         compositor::add_destruction_hook,
-        shell::xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
+        shell::xdg::{
+            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+        },
     },
 };
 
@@ -30,8 +32,14 @@ impl XdgShellHandler for Subline {
         let first = !self.has_windows() || self.layout().active_is_empty();
         let window = Window::new_wayland_window(surface);
         // Before the renderer's own hook, which lets go of the surface's picture.
-        add_destruction_hook::<Self, _>(window.toplevel().unwrap().wl_surface(), |sub, surface| sub.window_surface_gone(surface));
-        let pid = smithay::reexports::wayland_server::Resource::client(window.toplevel().unwrap().wl_surface()).and_then(|c| c.get_credentials(&self.display_handle).ok()).map(|c| c.pid as u32);
+        add_destruction_hook::<Self, _>(window.toplevel().unwrap().wl_surface(), |sub, surface| {
+            sub.window_surface_gone(surface)
+        });
+        let pid = smithay::reexports::wayland_server::Resource::client(
+            window.toplevel().unwrap().wl_surface(),
+        )
+        .and_then(|c| c.get_credentials(&self.display_handle).ok())
+        .map(|c| c.pid as u32);
         if self.session.awaiting() == 0
             && let Some(drawer) = self.drawer_waiting()
         {
@@ -65,7 +73,11 @@ impl XdgShellHandler for Subline {
         if self.pip_gone(surface.wl_surface()) || self.drawer_gone(surface.wl_surface()) {
             return;
         }
-        if let Some(i) = self.dialogs.iter().position(|d| d.toplevel().unwrap().wl_surface() == surface.wl_surface()) {
+        if let Some(i) = self
+            .dialogs
+            .iter()
+            .position(|d| d.toplevel().unwrap().wl_surface() == surface.wl_surface())
+        {
             let ghost = self.window_ghost(&self.dialogs[i].clone());
             self.dialogs.remove(i);
             self.relayout();
@@ -75,7 +87,9 @@ impl XdgShellHandler for Subline {
             return;
         }
         if let Some(window) = self.window_for_surface(surface.wl_surface()) {
-            self.emit(Event::WindowClosed { id: window_id(&window) });
+            self.emit(Event::WindowClosed {
+                id: window_id(&window),
+            });
             self.launch_window_gone(window_id(&window));
             self.attention_drop(&window);
             let ghost = self.window_ghost(&window);
@@ -93,7 +107,12 @@ impl XdgShellHandler for Subline {
         let _ = self.popups.track_popup(PopupKind::Xdg(surface));
     }
 
-    fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {
+    fn reposition_request(
+        &mut self,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
+    ) {
         surface.with_pending_state(|state| {
             state.geometry = positioner.get_geometry();
             state.positioner = positioner;
@@ -102,9 +121,17 @@ impl XdgShellHandler for Subline {
         surface.send_repositioned(token);
     }
 
-    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<wl_output::WlOutput>) {
+    fn fullscreen_request(
+        &mut self,
+        surface: ToplevelSurface,
+        output: Option<wl_output::WlOutput>,
+    ) {
         match self.window_for_surface(surface.wl_surface()) {
-            Some(window) => self.set_fullscreen(&window, true, output.as_ref().and_then(Output::from_resource)),
+            Some(window) => self.set_fullscreen(
+                &window,
+                true,
+                output.as_ref().and_then(Output::from_resource),
+            ),
             None if surface.is_initial_configure_sent() => {
                 surface.send_configure();
             }
@@ -144,7 +171,13 @@ impl XdgShellHandler for Subline {
         self.pip_move_request(surface.wl_surface(), serial);
     }
 
-    fn resize_request(&mut self, surface: ToplevelSurface, _seat: wl_seat::WlSeat, serial: Serial, edges: xdg_toplevel::ResizeEdge) {
+    fn resize_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: wl_seat::WlSeat,
+        serial: Serial,
+        edges: xdg_toplevel::ResizeEdge,
+    ) {
         self.pip_resize_request(surface.wl_surface(), serial, edges);
     }
 }
@@ -155,10 +188,18 @@ impl smithay::wayland::shell::xdg::dialog::XdgDialogHandler for Subline {}
 impl Subline {
     /// Where a popup on `output` is kept: the display, down to the keyboard up on it, which is
     /// drawn over the windows.
-    pub fn popup_room(&self, output: &smithay::output::Output) -> Option<smithay::utils::Rectangle<i32, smithay::utils::Logical>> {
+    pub fn popup_room(
+        &self,
+        output: &smithay::output::Output,
+    ) -> Option<smithay::utils::Rectangle<i32, smithay::utils::Logical>> {
         let mut room = self.space.output_geometry(output)?;
-        let here = self.osk_shown().is_some_and(|i| &self.displays.list[i].output == output);
-        if here && self.osk.is_up() && let Some(top) = self.osk_top().filter(|top| *top > room.loc.y) {
+        let here = self
+            .osk_shown()
+            .is_some_and(|i| &self.displays.list[i].output == output);
+        if here
+            && self.osk.is_up()
+            && let Some(top) = self.osk_top().filter(|top| *top > room.loc.y)
+        {
             room.size.h = room.size.h.min(top - room.loc.y);
         }
         Some(room)
@@ -174,10 +215,15 @@ impl Subline {
         let Some(window_geo) = self.space.element_geometry(&window) else {
             return;
         };
-        let Some(output) = self.output_of(&window).or_else(|| self.main_output().cloned()) else {
+        let Some(output) = self
+            .output_of(&window)
+            .or_else(|| self.main_output().cloned())
+        else {
             return;
         };
-        let Some(mut target) = self.popup_room(&output) else { return };
+        let Some(mut target) = self.popup_room(&output) else {
+            return;
+        };
         target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
         target.loc -= window_geo.loc;
         popup.with_pending_state(|state| {

@@ -47,7 +47,11 @@ pub struct Follow {
 
 impl Follow {
     pub fn new(now: Instant) -> Self {
-        Self { start: now, up: None, scanned: None }
+        Self {
+            start: now,
+            up: None,
+            scanned: None,
+        }
     }
 
     /// `phase` as read now, and the time of the device's last scan where there is one (Wi-Fi's
@@ -62,8 +66,15 @@ impl Follow {
                 if self.scanned.is_none() && last_scan.is_some() && last_scan != scan {
                     self.scanned = Some(now);
                 }
-                let nothing = phase == Phase::Looking && self.scanned.is_some_and(|t| now.duration_since(t) >= SETTLE);
-                if nothing || now.duration_since(up) > JOIN_LIMIT { Step::Done } else { Step::Wait(phase) }
+                let nothing = phase == Phase::Looking
+                    && self
+                        .scanned
+                        .is_some_and(|t| now.duration_since(t) >= SETTLE);
+                if nothing || now.duration_since(up) > JOIN_LIMIT {
+                    Step::Done
+                } else {
+                    Step::Wait(phase)
+                }
             }
         }
     }
@@ -77,8 +88,14 @@ mod tests {
     fn a_radio_that_never_turns_fails_at_the_limit() {
         let t = Instant::now();
         let mut f = Follow::new(t);
-        assert_eq!(f.step(Phase::Turning, None, t + Duration::from_secs(1)), Step::Wait(Phase::Turning));
-        assert_eq!(f.step(Phase::Turning, None, t + TURN_LIMIT + POLL), Step::Failed);
+        assert_eq!(
+            f.step(Phase::Turning, None, t + Duration::from_secs(1)),
+            Step::Wait(Phase::Turning)
+        );
+        assert_eq!(
+            f.step(Phase::Turning, None, t + TURN_LIMIT + POLL),
+            Step::Failed
+        );
         assert_eq!(Follow::new(t).step(Phase::Done, None, t + POLL), Step::Done);
     }
 
@@ -87,10 +104,24 @@ mod tests {
         let t = Instant::now();
         let at = |ms: u64| t + Duration::from_millis(ms);
         let mut f = Follow::new(t);
-        assert_eq!(f.step(Phase::Turning, Some(5), at(100)), Step::Wait(Phase::Turning));
-        assert_eq!(f.step(Phase::Looking, Some(5), at(200)), Step::Wait(Phase::Looking));
-        assert_eq!(f.step(Phase::Looking, Some(5), at(5000)), Step::Wait(Phase::Looking), "the old scan says nothing");
-        assert_eq!(f.step(Phase::Looking, Some(9), at(7000)), Step::Wait(Phase::Looking), "a new scan, a moment to join from it");
+        assert_eq!(
+            f.step(Phase::Turning, Some(5), at(100)),
+            Step::Wait(Phase::Turning)
+        );
+        assert_eq!(
+            f.step(Phase::Looking, Some(5), at(200)),
+            Step::Wait(Phase::Looking)
+        );
+        assert_eq!(
+            f.step(Phase::Looking, Some(5), at(5000)),
+            Step::Wait(Phase::Looking),
+            "the old scan says nothing"
+        );
+        assert_eq!(
+            f.step(Phase::Looking, Some(9), at(7000)),
+            Step::Wait(Phase::Looking),
+            "a new scan, a moment to join from it"
+        );
         assert_eq!(f.step(Phase::Looking, Some(9), at(8100)), Step::Done);
     }
 
@@ -99,10 +130,23 @@ mod tests {
         let t = Instant::now();
         let at = |ms: u64| t + Duration::from_millis(ms);
         let mut f = Follow::new(t);
-        assert_eq!(f.step(Phase::Looking, Some(1), at(0)), Step::Wait(Phase::Looking));
-        assert_eq!(f.step(Phase::Joining, Some(2), at(7000)), Step::Wait(Phase::Joining));
-        assert_eq!(f.step(Phase::Joining, Some(2), at(9000)), Step::Wait(Phase::Joining));
+        assert_eq!(
+            f.step(Phase::Looking, Some(1), at(0)),
+            Step::Wait(Phase::Looking)
+        );
+        assert_eq!(
+            f.step(Phase::Joining, Some(2), at(7000)),
+            Step::Wait(Phase::Joining)
+        );
+        assert_eq!(
+            f.step(Phase::Joining, Some(2), at(9000)),
+            Step::Wait(Phase::Joining)
+        );
         assert_eq!(f.step(Phase::Done, Some(2), at(10000)), Step::Done);
-        assert_eq!(f.step(Phase::Joining, Some(2), at(0) + JOIN_LIMIT + POLL), Step::Done, "left to join on its own");
+        assert_eq!(
+            f.step(Phase::Joining, Some(2), at(0) + JOIN_LIMIT + POLL),
+            Step::Done,
+            "left to join on its own"
+        );
     }
 }

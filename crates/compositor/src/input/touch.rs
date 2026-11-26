@@ -1,5 +1,7 @@
 use smithay::{
-    backend::input::{AbsolutePositionEvent, Event, InputBackend, InputTime, TouchEvent as _, TouchSlot},
+    backend::input::{
+        AbsolutePositionEvent, Event, InputBackend, InputTime, TouchEvent as _, TouchSlot,
+    },
     input::touch::{DownEvent, MotionEvent as TouchMotionEvent, UpEvent},
     utils::{Logical, Point, SERIAL_COUNTER},
 };
@@ -21,7 +23,14 @@ pub struct Touches {
 impl Subline {
     pub(super) fn touch_down<I: InputBackend>(&mut self, event: I::TouchDownEvent) {
         let (x, y) = self.normalized(&event);
-        self.on_touch(event.time().micros(), TouchEvent::Down { slot: slot_id(event.slot()), x, y });
+        self.on_touch(
+            event.time().micros(),
+            TouchEvent::Down {
+                slot: slot_id(event.slot()),
+                x,
+                y,
+            },
+        );
         if let Some(at) = self.denormalized(x, y) {
             self.shader_press(at);
         }
@@ -29,11 +38,23 @@ impl Subline {
 
     pub(super) fn touch_motion<I: InputBackend>(&mut self, event: I::TouchMotionEvent) {
         let (x, y) = self.normalized(&event);
-        self.on_touch(event.time().micros(), TouchEvent::Motion { slot: slot_id(event.slot()), x, y });
+        self.on_touch(
+            event.time().micros(),
+            TouchEvent::Motion {
+                slot: slot_id(event.slot()),
+                x,
+                y,
+            },
+        );
     }
 
     pub(super) fn touch_up<I: InputBackend>(&mut self, event: I::TouchUpEvent) {
-        self.on_touch(event.time().micros(), TouchEvent::Up { slot: slot_id(event.slot()) });
+        self.on_touch(
+            event.time().micros(),
+            TouchEvent::Up {
+                slot: slot_id(event.slot()),
+            },
+        );
     }
 
     pub(super) fn touch_cancel<I: InputBackend>(&mut self, event: I::TouchCancelEvent) {
@@ -49,7 +70,13 @@ impl Subline {
                     return;
                 };
                 self.compose_flush();
-                if self.touches.focus_was.is_none() || self.recognizer.fingers().iter().all(|&s| s == slot || s == POINTER_SLOT) {
+                if self.touches.focus_was.is_none()
+                    || self
+                        .recognizer
+                        .fingers()
+                        .iter()
+                        .all(|&s| s == slot || s == POINTER_SLOT)
+                {
                     self.touches.focus_was = Some(self.layout().active_window().cloned());
                 }
                 // Another finger during a drag is the drag's, which takes no more.
@@ -61,7 +88,12 @@ impl Subline {
                 touch.down(
                     self,
                     under,
-                    &DownEvent { slot: Some(slot).into(), location: pos, serial: SERIAL_COUNTER.next_serial(), time },
+                    &DownEvent {
+                        slot: Some(slot).into(),
+                        location: pos,
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time,
+                    },
                 );
                 self.touches.pending = true;
             }
@@ -76,11 +108,26 @@ impl Subline {
                     None if touch.is_grabbed() => self.surface_under(pos),
                     None => None,
                 };
-                touch.motion(self, under, &TouchMotionEvent { slot: Some(slot).into(), location: pos, time });
+                touch.motion(
+                    self,
+                    under,
+                    &TouchMotionEvent {
+                        slot: Some(slot).into(),
+                        location: pos,
+                        time,
+                    },
+                );
                 self.touches.pending = true;
             }
             TouchEvent::Up { slot } => {
-                touch.up(self, &UpEvent { slot: Some(slot).into(), serial: SERIAL_COUNTER.next_serial(), time });
+                touch.up(
+                    self,
+                    &UpEvent {
+                        slot: Some(slot).into(),
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time,
+                    },
+                );
                 self.touches.pending = true;
                 if !self.touching() {
                     self.touches.focus_was = None;
@@ -126,7 +173,10 @@ impl Subline {
     /// A finger is down. The display it went down on stays at hand until the last lifts: its
     /// moves are points of that display.
     pub fn touching(&self) -> bool {
-        self.recognizer.fingers().iter().any(|&slot| slot != POINTER_SLOT)
+        self.recognizer
+            .fingers()
+            .iter()
+            .any(|&slot| slot != POINTER_SLOT)
     }
 }
 

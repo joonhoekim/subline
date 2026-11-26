@@ -8,8 +8,14 @@ use wayland_client::{
     globals::{GlobalListContents, registry_queue_init},
     protocol::{wl_output::WlOutput, wl_pointer, wl_registry::WlRegistry, wl_seat::WlSeat},
 };
-use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1, zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1};
-use wayland_protocols_wlr::virtual_pointer::v1::client::{zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1, zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1};
+use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
+    zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1,
+    zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
+};
+use wayland_protocols_wlr::virtual_pointer::v1::client::{
+    zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1,
+    zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
+};
 
 pub struct State;
 
@@ -27,22 +33,38 @@ impl Remote {
         let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
         let qh = queue.handle();
         let seat: WlSeat = globals.bind(&qh, 1..=7, ()).unwrap();
-        let manager: ZwlrVirtualPointerManagerV1 = globals.bind(&qh, 1..=2, ()).expect("zwlr_virtual_pointer_manager_v1");
+        let manager: ZwlrVirtualPointerManagerV1 = globals
+            .bind(&qh, 1..=2, ())
+            .expect("zwlr_virtual_pointer_manager_v1");
         let pointer = match nth {
             None => manager.create_virtual_pointer(Some(&seat), &qh, ()),
             Some(n) => {
-                let name = globals.contents().clone_list().into_iter().filter(|g| g.interface == "wl_output").nth(n).expect("that display").name;
+                let name = globals
+                    .contents()
+                    .clone_list()
+                    .into_iter()
+                    .filter(|g| g.interface == "wl_output")
+                    .nth(n)
+                    .expect("that display")
+                    .name;
                 let output: WlOutput = globals.registry().bind(name, 4, &qh, ());
                 manager.create_virtual_pointer_with_output(Some(&seat), Some(&output), &qh, ())
             }
         };
-        let keyboards: ZwpVirtualKeyboardManagerV1 = globals.bind(&qh, 1..=1, ()).expect("zwp_virtual_keyboard_manager_v1");
+        let keyboards: ZwpVirtualKeyboardManagerV1 = globals
+            .bind(&qh, 1..=1, ())
+            .expect("zwp_virtual_keyboard_manager_v1");
         let keyboard = keyboards.create_virtual_keyboard(&seat, &qh, ());
         // No keymap of its own: its keys are read with the seat's.
         let none = std::fs::File::open("/dev/null").unwrap();
         keyboard.keymap(0, none.as_fd(), 0);
         queue.roundtrip(&mut State).unwrap();
-        Self { queue, pointer, keyboard, time: 0 }
+        Self {
+            queue,
+            pointer,
+            keyboard,
+            time: 0,
+        }
     }
 
     fn tick(&mut self) -> u32 {
@@ -63,7 +85,10 @@ impl Remote {
     }
 
     pub fn click(&mut self) {
-        for state in [wl_pointer::ButtonState::Pressed, wl_pointer::ButtonState::Released] {
+        for state in [
+            wl_pointer::ButtonState::Pressed,
+            wl_pointer::ButtonState::Released,
+        ] {
             let t = self.tick();
             self.pointer.button(t, 0x110, state);
             self.pointer.frame();
@@ -86,7 +111,15 @@ impl Remote {
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for State {
-    fn event(_: &mut Self, _: &WlRegistry, _: wayland_client::protocol::wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: wayland_client::protocol::wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 macro_rules! ignore {
@@ -96,4 +129,11 @@ macro_rules! ignore {
         }
     )*};
 }
-ignore!(WlSeat, WlOutput, ZwlrVirtualPointerManagerV1, ZwlrVirtualPointerV1, ZwpVirtualKeyboardManagerV1, ZwpVirtualKeyboardV1);
+ignore!(
+    WlSeat,
+    WlOutput,
+    ZwlrVirtualPointerManagerV1,
+    ZwlrVirtualPointerV1,
+    ZwpVirtualKeyboardManagerV1,
+    ZwpVirtualKeyboardV1
+);

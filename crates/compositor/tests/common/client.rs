@@ -24,21 +24,26 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
-use wayland_protocols::wp::presentation_time::client::{wp_presentation::WpPresentation, wp_presentation_feedback::{self, WpPresentationFeedback}};
+use wayland_client::{
+    Connection, QueueHandle,
+    globals::registry_queue_init,
+    protocol::{
+        wl_callback, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch,
+    },
+};
 use wayland_protocols::wp::pointer_gestures::zv1::client::{
     zwp_pointer_gesture_hold_v1::{self, ZwpPointerGestureHoldV1},
     zwp_pointer_gesture_pinch_v1::{self, ZwpPointerGesturePinchV1},
     zwp_pointer_gesture_swipe_v1::{self, ZwpPointerGestureSwipeV1},
     zwp_pointer_gestures_v1::{self, ZwpPointerGesturesV1},
 };
+use wayland_protocols::wp::presentation_time::client::{
+    wp_presentation::WpPresentation,
+    wp_presentation_feedback::{self, WpPresentationFeedback},
+};
 use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
     zwp_text_input_v3::{self, ZwpTextInputV3},
-};
-use wayland_client::{
-    Connection, QueueHandle,
-    globals::registry_queue_init,
-    protocol::{wl_callback, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch},
 };
 
 /// What the compositor typed into this window: text-input-v3 text and wl_keyboard keys.
@@ -169,18 +174,42 @@ impl TestWindow {
     }
 
     pub fn open_typing(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::open_spec(wayland_socket, app_id, color, Spec { typing: true, ..Spec::default() })
+        Self::open_spec(
+            wayland_socket,
+            app_id,
+            color,
+            Spec {
+                typing: true,
+                ..Spec::default()
+            },
+        )
     }
 
     /// A window and, once it is up, a 300x200 dialog of its own.
     pub fn open_with_dialog(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::open_spec(wayland_socket, app_id, color, Spec { dialog: Some((300, 200)), ..Spec::default() })
+        Self::open_spec(
+            wayland_socket,
+            app_id,
+            color,
+            Spec {
+                dialog: Some((300, 200)),
+                ..Spec::default()
+            },
+        )
     }
 
     /// A window that, like a video player, asks for the next frame each time it hears of one and
     /// commits again with nothing new.
     pub fn open_framed(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::open_spec(wayland_socket, app_id, color, Spec { framed: true, ..Spec::default() })
+        Self::open_spec(
+            wayland_socket,
+            app_id,
+            color,
+            Spec {
+                framed: true,
+                ..Spec::default()
+            },
+        )
     }
 
     pub fn open_spec(wayland_socket: &Path, app_id: &str, color: u32, spec: Spec) -> Self {
@@ -191,8 +220,34 @@ impl TestWindow {
             let (app_id, logs, stop) = (app_id.to_owned(), logs.clone(), stop.clone());
             std::thread::spawn(move || run(stream, &app_id, color, spec, logs, stop))
         };
-        let Logs { configured, ask, drawn_width, drawn, closed, touch, text, frames, suspended, presented, pointer } = logs;
-        Self { configured, ask, drawn_width, drawn, closed, touch, text, frames, suspended, presented, pointer, stop, thread: Some(thread) }
+        let Logs {
+            configured,
+            ask,
+            drawn_width,
+            drawn,
+            closed,
+            touch,
+            text,
+            frames,
+            suspended,
+            presented,
+            pointer,
+        } = logs;
+        Self {
+            configured,
+            ask,
+            drawn_width,
+            drawn,
+            closed,
+            touch,
+            text,
+            frames,
+            suspended,
+            presented,
+            pointer,
+            stop,
+            thread: Some(thread),
+        }
     }
 
     pub fn ask(&self, ask: Ask) {
@@ -202,7 +257,9 @@ impl TestWindow {
     /// Asks, and waits until the window has taken the ask up (one waits at a time).
     pub fn ask_now(&self, ask: Ask) {
         self.ask(ask);
-        super::wait_for("the ask taken", || self.ask.lock().unwrap().is_none().then_some(()));
+        super::wait_for("the ask taken", || {
+            self.ask.lock().unwrap().is_none().then_some(())
+        });
     }
 
     pub fn configured(&self) -> (u32, u32, bool) {
@@ -218,10 +275,13 @@ impl TestWindow {
     pub fn caught_up(&self) {
         let done = Arc::new(AtomicBool::new(false));
         self.ask(Ask::Sync(done.clone()));
-        super::wait_for("a round trip", || done.load(Ordering::Relaxed).then_some(()));
-        super::wait_for("the last configure drawn", || (self.drawn() == self.configured()).then_some(()));
+        super::wait_for("a round trip", || {
+            done.load(Ordering::Relaxed).then_some(())
+        });
+        super::wait_for("the last configure drawn", || {
+            (self.drawn() == self.configured()).then_some(())
+        });
     }
-
 }
 
 /// What the window's thread tells the test, shared with it.
@@ -289,9 +349,34 @@ struct State {
     held: Option<Option<(u32, u32)>>,
 }
 
-fn run(stream: UnixStream, app_id: &str, color: u32, spec: Spec, logs: Logs, stop: Arc<AtomicBool>) {
-    let Spec { shadow, typing, dialog, feedback, .. } = spec;
-    let Logs { configured, ask, drawn_width, drawn, closed, touch, text, frames, suspended, presented, pointer } = logs;
+fn run(
+    stream: UnixStream,
+    app_id: &str,
+    color: u32,
+    spec: Spec,
+    logs: Logs,
+    stop: Arc<AtomicBool>,
+) {
+    let Spec {
+        shadow,
+        typing,
+        dialog,
+        feedback,
+        ..
+    } = spec;
+    let Logs {
+        configured,
+        ask,
+        drawn_width,
+        drawn,
+        closed,
+        touch,
+        text,
+        frames,
+        suspended,
+        presented,
+        pointer,
+    } = logs;
     let frames = spec.framed.then_some(frames);
     let presented = feedback.then_some(presented);
     let conn = Connection::from_socket(stream).unwrap();
@@ -353,12 +438,19 @@ fn run(stream: UnixStream, app_id: &str, color: u32, spec: Spec, logs: Logs, sto
         configured,
         moves: spec.moves,
         striped: spec.striped,
-        natural: if spec.min.is_some() { (480, 270) } else { (256, 256) },
+        natural: if spec.min.is_some() {
+            (480, 270)
+        } else {
+            (256, 256)
+        },
         min: spec.min.map_or((0, 0), |(w, h)| (w as u32, h as u32)),
         held: None,
     };
     if let Some(presented) = presented {
-        state.presentation = Some((globals.bind(&qh, 1..=2, ()).expect("wp_presentation"), presented));
+        state.presentation = Some((
+            globals.bind(&qh, 1..=2, ()).expect("wp_presentation"),
+            presented,
+        ));
     }
     let manager: Option<ZwpTextInputManagerV3> = globals.bind(&qh, 1..=1, TextInputData).ok();
     if let (true, Some(manager), Some(seat)) = (typing, manager, state.seat.seats().next()) {
@@ -367,11 +459,18 @@ fn run(stream: UnixStream, app_id: &str, color: u32, spec: Spec, logs: Logs, sto
     while !stop.load(Ordering::Relaxed) && !state.closed.load(Ordering::Relaxed) {
         match ask.lock().unwrap().take() {
             Some(Ask::Fullscreen(name)) => {
-                let output = name.and_then(|n| state.output.outputs().find(|o| state.output.info(o).and_then(|i| i.name).as_deref() == Some(&n)));
+                let output = name.and_then(|n| {
+                    state
+                        .output
+                        .outputs()
+                        .find(|o| state.output.info(o).and_then(|i| i.name).as_deref() == Some(&n))
+                });
                 state.window.set_fullscreen(output.as_ref());
             }
             Some(Ask::Unfullscreen) => state.window.unset_fullscreen(),
-            Some(Ask::Sync(done)) => Synced::then(&conn, &qh, move || done.store(true, Ordering::Relaxed)),
+            Some(Ask::Sync(done)) => {
+                Synced::then(&conn, &qh, move || done.store(true, Ordering::Relaxed))
+            }
             Some(Ask::Title(title)) => state.window.set_title(title),
             Some(Ask::Enable) => {
                 if let Some(input) = &state.text_input {
@@ -386,7 +485,8 @@ fn run(stream: UnixStream, app_id: &str, color: u32, spec: Spec, logs: Logs, sto
                 }
             }
             Some(Ask::Second(title)) => {
-                let second = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
+                let second =
+                    xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
                 second.set_app_id("");
                 second.set_title(title);
                 second.commit();
@@ -403,7 +503,11 @@ fn run(stream: UnixStream, app_id: &str, color: u32, spec: Spec, logs: Logs, sto
         }
         queue.flush().unwrap();
         if let Some(guard) = queue.prepare_read() {
-            let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let mut pfd = libc::pollfd {
+                fd: guard.connection_fd().as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
             // Safety: one valid pollfd for the duration of the call.
             if unsafe { libc::poll(&mut pfd, 1, 20) } > 0 {
                 let _ = guard.read();
@@ -435,7 +539,10 @@ impl State {
     fn draw(&mut self, conn: &Connection, qh: &QueueHandle<Self>, width: u32, height: u32) {
         let m = self.shadow;
         let (bw, bh) = (width as i32 + 2 * m, height as i32 + 2 * m);
-        let (buffer, canvas) = self.pool.create_buffer(bw, bh, bw * 4, wl_shm::Format::Argb8888).unwrap();
+        let (buffer, canvas) = self
+            .pool
+            .create_buffer(bw, bh, bw * 4, wl_shm::Format::Argb8888)
+            .unwrap();
         for (i, px) in canvas.chunks_exact_mut(4).enumerate() {
             let black = self.striped && (i as i32 % bw) / 3 % 2 == 1;
             px.copy_from_slice(&if black { 0xff000000 } else { self.color }.to_le_bytes());
@@ -444,10 +551,15 @@ impl State {
         buffer.attach_to(surface).unwrap();
         surface.damage_buffer(0, 0, bw, bh);
         if m > 0 {
-            self.window.set_window_geometry(m as u32, m as u32, width, height);
+            self.window
+                .set_window_geometry(m as u32, m as u32, width, height);
         }
         self.window.commit();
-        let (configured, drawn, drawn_width) = (*self.configured.lock().unwrap(), self.drawn.clone(), self.drawn_width.clone());
+        let (configured, drawn, drawn_width) = (
+            *self.configured.lock().unwrap(),
+            self.drawn.clone(),
+            self.drawn_width.clone(),
+        );
         Synced::then(conn, qh, move || {
             *drawn.lock().unwrap() = configured;
             drawn_width.store(configured.0, Ordering::Relaxed);
@@ -460,10 +572,23 @@ impl WindowHandler for State {
         self.closed.store(true, Ordering::Relaxed);
     }
 
-    fn configure(&mut self, conn: &Connection, qh: &QueueHandle<Self>, window: &Window, configure: WindowConfigure, _: u32) {
+    fn configure(
+        &mut self,
+        conn: &Connection,
+        qh: &QueueHandle<Self>,
+        window: &Window,
+        configure: WindowConfigure,
+        _: u32,
+    ) {
         if self.dialog.as_ref() == Some(window) {
-            let (w, h) = (configure.new_size.0.map_or(self.dialog_size.0, |v| v.get()), configure.new_size.1.map_or(self.dialog_size.1, |v| v.get()));
-            let (buffer, canvas) = self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888).unwrap();
+            let (w, h) = (
+                configure.new_size.0.map_or(self.dialog_size.0, |v| v.get()),
+                configure.new_size.1.map_or(self.dialog_size.1, |v| v.get()),
+            );
+            let (buffer, canvas) = self
+                .pool
+                .create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888)
+                .unwrap();
             canvas.fill(0xff);
             // A red edge two pixels wide, so where the dialog ends can be seen.
             for (i, px) in canvas.chunks_exact_mut(4).enumerate() {
@@ -481,10 +606,18 @@ impl WindowHandler for State {
         let height = configure.new_size.1.map_or(self.natural.1, |v| v.get());
         *self.configured.lock().unwrap() = (width, height, configure.is_fullscreen());
         let (width, height) = (width.max(self.min.0), height.max(self.min.1));
-        self.suspended.store(configure.state.contains(smithay_client_toolkit::reexports::csd_frame::WindowState::SUSPENDED), Ordering::Relaxed);
+        self.suspended.store(
+            configure
+                .state
+                .contains(smithay_client_toolkit::reexports::csd_frame::WindowState::SUSPENDED),
+            Ordering::Relaxed,
+        );
         if self.frames.is_some() && !std::mem::replace(&mut self.framing, true) {
             let surface = self.window.wl_surface();
-            surface.frame(qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));
+            surface.frame(
+                qh,
+                smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()),
+            );
         }
         if let Some(held) = &mut self.held {
             *held = Some((width, height));
@@ -498,7 +631,14 @@ impl WindowHandler for State {
 }
 
 impl CompositorHandler for State {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: i32,
+    ) {
+    }
     fn transform_changed(
         &mut self,
         _: &Connection,
@@ -507,15 +647,38 @@ impl CompositorHandler for State {
         _: wl_output::Transform,
     ) {
     }
-    fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, surface: &wl_surface::WlSurface, _: u32) {
+    fn frame(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        _: u32,
+    ) {
         if let Some(frames) = &self.frames {
             frames.fetch_add(1, Ordering::Relaxed);
-            surface.frame(qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));
+            surface.frame(
+                qh,
+                smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()),
+            );
             surface.commit();
         }
     }
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
-    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
 }
 
 impl OutputHandler for State {
@@ -545,7 +708,13 @@ impl SeatHandler for State {
         &mut self.seat
     }
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
-    fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
         if capability == Capability::Touch && self.wl_touch.is_none() {
             self.wl_touch = self.seat.get_touch(qh, &seat).ok();
         }
@@ -564,7 +733,14 @@ impl SeatHandler for State {
             self.wl_pointer = Some(pointer);
         }
     }
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, _: Capability) {}
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        _: Capability,
+    ) {
+    }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
 }
 
@@ -583,15 +759,48 @@ impl TouchHandler for State {
         self.touch.downs.fetch_add(1, Ordering::Relaxed);
         self.move_from(serial);
     }
-    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, _: i32) {
+    fn up(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: u32,
+        _: u32,
+        _: i32,
+    ) {
         self.touch.ups.fetch_add(1, Ordering::Relaxed);
     }
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, time: u32, _: i32, _: (f64, f64)) {
+    fn motion(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        time: u32,
+        _: i32,
+        _: (f64, f64),
+    ) {
         self.touch.motions.fetch_add(1, Ordering::Relaxed);
         self.touch.motion_times.lock().unwrap().push(time);
     }
-    fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
-    fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
+    fn shape(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: i32,
+        _: f64,
+        _: f64,
+    ) {
+    }
+    fn orientation(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: i32,
+        _: f64,
+    ) {
+    }
     fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
         self.touch.cancels.fetch_add(1, Ordering::Relaxed);
     }
@@ -600,13 +809,27 @@ impl TouchHandler for State {
 struct KeyboardData;
 
 impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, KeyboardData> for State {
-    fn event(state: &mut Self, _: &wl_keyboard::WlKeyboard, event: wl_keyboard::Event, _: &KeyboardData, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &KeyboardData,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
-            wl_keyboard::Event::Key { key, state: key_state, .. } => {
-                let pressed = key_state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed);
+            wl_keyboard::Event::Key {
+                key,
+                state: key_state,
+                ..
+            } => {
+                let pressed =
+                    key_state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed);
                 state.text.keys.lock().unwrap().push((key, pressed));
             }
-            wl_keyboard::Event::Modifiers { mods_depressed, .. } => state.text.mods.store(mods_depressed, Ordering::Relaxed),
+            wl_keyboard::Event::Modifiers { mods_depressed, .. } => {
+                state.text.mods.store(mods_depressed, Ordering::Relaxed)
+            }
             _ => {}
         }
     }
@@ -615,21 +838,48 @@ impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, KeyboardData> for State {
 struct PointerData;
 
 impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
-    fn event(state: &mut Self, _: &wl_pointer::WlPointer, event: wl_pointer::Event, _: &PointerData, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        _: &PointerData,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
-            wl_pointer::Event::Button { state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed), serial, .. } => {
+            wl_pointer::Event::Button {
+                state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed),
+                serial,
+                ..
+            } => {
                 state.pointer.buttons.fetch_add(1, Ordering::Relaxed);
                 state.move_from(serial);
             }
-            wl_pointer::Event::Enter { surface_x, surface_y, .. } | wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
+            wl_pointer::Event::Enter {
+                surface_x,
+                surface_y,
+                ..
+            }
+            | wl_pointer::Event::Motion {
+                surface_x,
+                surface_y,
+                ..
+            } => {
                 *state.pointer.at.lock().unwrap() = (surface_x, surface_y);
             }
             wl_pointer::Event::Axis { time, axis, value } => {
                 state.pointer.scrolls.fetch_add(1, Ordering::Relaxed);
                 if axis == wayland_client::WEnum::Value(wl_pointer::Axis::VerticalScroll) {
-                    state.pointer.scrolled.fetch_add((value * 1000.0).round() as i64, Ordering::Relaxed);
+                    state
+                        .pointer
+                        .scrolled
+                        .fetch_add((value * 1000.0).round() as i64, Ordering::Relaxed);
                     let mut frame = state.pointer.scroll_frame.lock().unwrap();
-                    *frame = Some((time, frame.map_or(0.0, |f| f.1) + value, frame.is_some_and(|f| f.2)));
+                    *frame = Some((
+                        time,
+                        frame.map_or(0.0, |f| f.1) + value,
+                        frame.is_some_and(|f| f.2),
+                    ));
                 }
             }
             wl_pointer::Event::Frame => {
@@ -637,10 +887,15 @@ impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
                     state.pointer.scroll_frames.lock().unwrap().push(frame);
                 }
             }
-            wl_pointer::Event::AxisSource { axis_source: wayland_client::WEnum::Value(wl_pointer::AxisSource::Finger) } => {
+            wl_pointer::Event::AxisSource {
+                axis_source: wayland_client::WEnum::Value(wl_pointer::AxisSource::Finger),
+            } => {
                 state.pointer.finger_scrolls.fetch_add(1, Ordering::Relaxed);
             }
-            wl_pointer::Event::AxisStop { time, axis: wayland_client::WEnum::Value(wl_pointer::Axis::VerticalScroll) } => {
+            wl_pointer::Event::AxisStop {
+                time,
+                axis: wayland_client::WEnum::Value(wl_pointer::Axis::VerticalScroll),
+            } => {
                 state.pointer.scroll_stops.fetch_add(1, Ordering::Relaxed);
                 let mut frame = state.pointer.scroll_frame.lock().unwrap();
                 *frame = Some((time, frame.map_or(0.0, |f| f.1), true));
@@ -651,11 +906,26 @@ impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
 }
 
 impl wayland_client::Dispatch<ZwpPointerGesturesV1, ()> for State {
-    fn event(_: &mut Self, _: &ZwpPointerGesturesV1, _: zwp_pointer_gestures_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &ZwpPointerGesturesV1,
+        _: zwp_pointer_gestures_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl wayland_client::Dispatch<ZwpPointerGestureSwipeV1, ()> for State {
-    fn event(state: &mut Self, _: &ZwpPointerGestureSwipeV1, event: zwp_pointer_gesture_swipe_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ZwpPointerGestureSwipeV1,
+        event: zwp_pointer_gesture_swipe_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let zwp_pointer_gesture_swipe_v1::Event::Begin { .. } = event {
             state.pointer.swipes.fetch_add(1, Ordering::Relaxed);
         }
@@ -663,19 +933,36 @@ impl wayland_client::Dispatch<ZwpPointerGestureSwipeV1, ()> for State {
 }
 
 impl wayland_client::Dispatch<ZwpPointerGesturePinchV1, ()> for State {
-    fn event(state: &mut Self, _: &ZwpPointerGesturePinchV1, event: zwp_pointer_gesture_pinch_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ZwpPointerGesturePinchV1,
+        event: zwp_pointer_gesture_pinch_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
             zwp_pointer_gesture_pinch_v1::Event::Begin { .. } => {
                 state.pointer.pinches.fetch_add(1, Ordering::Relaxed);
             }
-            zwp_pointer_gesture_pinch_v1::Event::Update { scale, .. } => state.pointer.pinch_scale.store((scale * 1000.0).round() as u32, Ordering::Relaxed),
+            zwp_pointer_gesture_pinch_v1::Event::Update { scale, .. } => state
+                .pointer
+                .pinch_scale
+                .store((scale * 1000.0).round() as u32, Ordering::Relaxed),
             _ => {}
         }
     }
 }
 
 impl wayland_client::Dispatch<ZwpPointerGestureHoldV1, ()> for State {
-    fn event(state: &mut Self, _: &ZwpPointerGestureHoldV1, event: zwp_pointer_gesture_hold_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ZwpPointerGestureHoldV1,
+        event: zwp_pointer_gesture_hold_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let zwp_pointer_gesture_hold_v1::Event::Begin { .. } = event {
             state.pointer.holds.fetch_add(1, Ordering::Relaxed);
         }
@@ -685,7 +972,15 @@ impl wayland_client::Dispatch<ZwpPointerGestureHoldV1, ()> for State {
 struct TextInputData;
 
 impl wayland_client::Dispatch<ZwpTextInputManagerV3, TextInputData> for State {
-    fn event(_: &mut Self, _: &ZwpTextInputManagerV3, _: zwp_text_input_manager_v3::Event, _: &TextInputData, _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &ZwpTextInputManagerV3,
+        _: zwp_text_input_manager_v3::Event,
+        _: &TextInputData,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
@@ -703,8 +998,12 @@ impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
                 ti.commit();
                 state.text.entered.store(true, Ordering::Relaxed);
             }
-            zwp_text_input_v3::Event::PreeditString { text, .. } => state.pending_text.1 = text.unwrap_or_default(),
-            zwp_text_input_v3::Event::CommitString { text } => state.pending_text.0 += &text.unwrap_or_default(),
+            zwp_text_input_v3::Event::PreeditString { text, .. } => {
+                state.pending_text.1 = text.unwrap_or_default()
+            }
+            zwp_text_input_v3::Event::CommitString { text } => {
+                state.pending_text.0 += &text.unwrap_or_default()
+            }
             zwp_text_input_v3::Event::Done { .. } => {
                 let (commit, preedit) = std::mem::take(&mut state.pending_text);
                 state.text.committed.lock().unwrap().push_str(&commit);
@@ -736,17 +1035,39 @@ impl Synced {
 }
 
 impl wayland_client::Dispatch<wl_callback::WlCallback, Synced> for State {
-    fn event(_: &mut Self, _: &wl_callback::WlCallback, event: wl_callback::Event, synced: &Synced, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        _: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        synced: &Synced,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         synced.done(event);
     }
 }
 
 impl wayland_client::Dispatch<WpPresentation, ()> for State {
-    fn event(_: &mut Self, _: &WpPresentation, _: <WpPresentation as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &WpPresentation,
+        _: <WpPresentation as wayland_client::Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl wayland_client::Dispatch<WpPresentationFeedback, Arc<AtomicU32>> for State {
-    fn event(_: &mut Self, _: &WpPresentationFeedback, event: wp_presentation_feedback::Event, presented: &Arc<AtomicU32>, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        _: &mut Self,
+        _: &WpPresentationFeedback,
+        event: wp_presentation_feedback::Event,
+        presented: &Arc<AtomicU32>,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let wp_presentation_feedback::Event::Presented { .. } = event {
             presented.fetch_add(1, Ordering::Relaxed);
         }

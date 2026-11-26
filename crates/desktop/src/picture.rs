@@ -7,16 +7,40 @@ use std::path::PathBuf;
 pub type Pixels = (Vec<u8>, u32, u32);
 
 /// 8-bit RGB or RGBA rows, `stride` bytes apart.
-pub fn image_pixels(w: i32, h: i32, stride: i32, alpha: bool, bits: i32, channels: i32, data: &[u8]) -> Option<Pixels> {
-    let (w, h, stride, n) = (usize::try_from(w).ok()?, usize::try_from(h).ok()?, usize::try_from(stride).ok()?, usize::try_from(channels).ok()?);
-    if bits != 8 || n != if alpha { 4 } else { 3 } || w == 0 || h == 0 || stride < w * n || data.len() < (h - 1) * stride + w * n {
+pub fn image_pixels(
+    w: i32,
+    h: i32,
+    stride: i32,
+    alpha: bool,
+    bits: i32,
+    channels: i32,
+    data: &[u8],
+) -> Option<Pixels> {
+    let (w, h, stride, n) = (
+        usize::try_from(w).ok()?,
+        usize::try_from(h).ok()?,
+        usize::try_from(stride).ok()?,
+        usize::try_from(channels).ok()?,
+    );
+    if bits != 8
+        || n != if alpha { 4 } else { 3 }
+        || w == 0
+        || h == 0
+        || stride < w * n
+        || data.len() < (h - 1) * stride + w * n
+    {
         return None;
     }
     let mut out = Vec::with_capacity(w * h * 4);
     for row in data.chunks(stride).take(h) {
         for p in row[..w * n].chunks_exact(n) {
             let a = if alpha { p[3] as u32 } else { 255 };
-            out.extend_from_slice(&[(p[2] as u32 * a / 255) as u8, (p[1] as u32 * a / 255) as u8, (p[0] as u32 * a / 255) as u8, a as u8]);
+            out.extend_from_slice(&[
+                (p[2] as u32 * a / 255) as u8,
+                (p[1] as u32 * a / 255) as u8,
+                (p[0] as u32 * a / 255) as u8,
+                a as u8,
+            ]);
         }
     }
     Some((out, w as u32, h as u32))
@@ -32,7 +56,12 @@ pub fn argb32_pixels(w: i32, h: i32, data: &[u8]) -> Option<Pixels> {
         .chunks_exact(4)
         .flat_map(|p| {
             let a = p[0] as u32;
-            [(p[3] as u32 * a / 255) as u8, (p[2] as u32 * a / 255) as u8, (p[1] as u32 * a / 255) as u8, p[0]]
+            [
+                (p[3] as u32 * a / 255) as u8,
+                (p[2] as u32 * a / 255) as u8,
+                (p[1] as u32 * a / 255) as u8,
+                p[0],
+            ]
         })
         .collect();
     Some((out, w as u32, h as u32))
@@ -44,7 +73,10 @@ pub fn shrink(pixels: &[u8], w: u32, h: u32, px: u32) -> Pixels {
         return (pixels.to_vec(), w, h);
     }
     let k = px as f64 / w.max(h) as f64;
-    let (nw, nh) = (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1));
+    let (nw, nh) = (
+        ((w as f64 * k).round() as u32).max(1),
+        ((h as f64 * k).round() as u32).max(1),
+    );
     let mut out = Vec::with_capacity((nw * nh * 4) as usize);
     for y in 0..nh {
         let (y0, y1) = (y * h / nh, ((y + 1) * h / nh).max(y * h / nh + 1));
@@ -77,7 +109,11 @@ pub fn local_path(url: &str) -> Option<PathBuf> {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        match (bytes[i], path.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())) {
+        match (
+            bytes[i],
+            path.get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok()),
+        ) {
             (b'%', Some(byte)) => {
                 out.push(byte);
                 i += 3;
@@ -94,9 +130,13 @@ pub fn local_path(url: &str) -> Option<PathBuf> {
 
 /// A PNG, JPEG or WebP file at `url`, at most `px` on its longer side. Slow: off the frame path.
 pub fn open(url: &str, px: u32) -> Option<Pixels> {
-    let image = image::open(local_path(url)?).inspect_err(|err| tracing::debug!(%err, url, "picture")).ok()?.into_rgba8();
+    let image = image::open(local_path(url)?)
+        .inspect_err(|err| tracing::debug!(%err, url, "picture"))
+        .ok()?
+        .into_rgba8();
     let (w, h) = image.dimensions();
-    let (pixels, w, h) = image_pixels(w as i32, h as i32, w as i32 * 4, true, 8, 4, image.as_raw())?;
+    let (pixels, w, h) =
+        image_pixels(w as i32, h as i32, w as i32 * 4, true, 8, 4, image.as_raw())?;
     Some(shrink(&pixels, w, h, px))
 }
 
@@ -110,15 +150,29 @@ mod tests {
         let rgba = [255, 0, 0, 128, 0, 0, 255, 255, 0, 255, 0, 255, 9, 9, 9, 0];
         let (px, w, h) = image_pixels(2, 2, 8, true, 8, 4, &rgba).unwrap();
         assert_eq!((w, h), (2, 2));
-        assert_eq!(px, [0, 0, 128, 128, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 0]);
+        assert_eq!(
+            px,
+            [0, 0, 128, 128, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 0]
+        );
         // RGB rows padded to 8 bytes.
-        let rgb = [10, 20, 30, 40, 50, 60, 0, 0, 70, 80, 90, 100, 110, 120, 0, 0];
+        let rgb = [
+            10, 20, 30, 40, 50, 60, 0, 0, 70, 80, 90, 100, 110, 120, 0, 0,
+        ];
         let (px, _, _) = image_pixels(2, 2, 8, false, 8, 3, &rgb).unwrap();
         assert_eq!(px[..8], [30, 20, 10, 255, 60, 50, 40, 255]);
         assert_eq!(px[8..], [90, 80, 70, 255, 120, 110, 100, 255]);
-        assert!(image_pixels(2, 2, 8, false, 8, 4, &rgb).is_none(), "channels must match alpha");
-        assert!(image_pixels(2, 2, 8, true, 8, 4, &rgba[..12]).is_none(), "short data");
-        assert!(image_pixels(2, 2, 8, true, 16, 4, &rgba).is_none(), "8 bits a sample only");
+        assert!(
+            image_pixels(2, 2, 8, false, 8, 4, &rgb).is_none(),
+            "channels must match alpha"
+        );
+        assert!(
+            image_pixels(2, 2, 8, true, 8, 4, &rgba[..12]).is_none(),
+            "short data"
+        );
+        assert!(
+            image_pixels(2, 2, 8, true, 16, 4, &rgba).is_none(),
+            "8 bits a sample only"
+        );
     }
 
     #[test]
@@ -126,25 +180,47 @@ mod tests {
         let argb = [255, 255, 0, 0, 128, 0, 0, 255, 0, 9, 9, 9, 255, 10, 20, 30];
         let (px, w, h) = argb32_pixels(2, 2, &argb).unwrap();
         assert_eq!((w, h), (2, 2));
-        assert_eq!(px, [0, 0, 255, 255, 128, 0, 0, 128, 0, 0, 0, 0, 30, 20, 10, 255]);
+        assert_eq!(
+            px,
+            [0, 0, 255, 255, 128, 0, 0, 128, 0, 0, 0, 0, 30, 20, 10, 255]
+        );
         assert!(argb32_pixels(2, 2, &argb[..12]).is_none(), "short data");
         assert!(argb32_pixels(0, 2, &argb).is_none());
     }
 
     #[test]
     fn large_images_shrink_by_averaging() {
-        let px: Vec<u8> = [[0u8, 0, 0, 255], [200, 100, 50, 255], [100, 100, 100, 255], [100, 100, 100, 255]].concat();
+        let px: Vec<u8> = [
+            [0u8, 0, 0, 255],
+            [200, 100, 50, 255],
+            [100, 100, 100, 255],
+            [100, 100, 100, 255],
+        ]
+        .concat();
         let (out, w, h) = shrink(&px, 4, 1, 2);
         assert_eq!((w, h), (2, 1));
         assert_eq!(out, [100, 50, 25, 255, 100, 100, 100, 255]);
-        assert_eq!(shrink(&px, 4, 1, 8), (px.clone(), 4, 1), "small enough stays");
+        assert_eq!(
+            shrink(&px, 4, 1, 8),
+            (px.clone(), 4, 1),
+            "small enough stays"
+        );
     }
 
     #[test]
     fn file_urls() {
-        assert_eq!(local_path("file:///home/a/My%20Art.png"), Some(PathBuf::from("/home/a/My Art.png")));
-        assert_eq!(local_path("file://localhost/tmp/x.jpg"), Some(PathBuf::from("/tmp/x.jpg")));
-        assert_eq!(local_path("/tmp/100%.png"), Some(PathBuf::from("/tmp/100%.png")));
+        assert_eq!(
+            local_path("file:///home/a/My%20Art.png"),
+            Some(PathBuf::from("/home/a/My Art.png"))
+        );
+        assert_eq!(
+            local_path("file://localhost/tmp/x.jpg"),
+            Some(PathBuf::from("/tmp/x.jpg"))
+        );
+        assert_eq!(
+            local_path("/tmp/100%.png"),
+            Some(PathBuf::from("/tmp/100%.png"))
+        );
         assert_eq!(local_path("https://example.com/a.png"), None);
     }
 
@@ -153,7 +229,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("subline-picture-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("art.png");
-        image::RgbaImage::from_pixel(8, 4, image::Rgba([255, 0, 0, 255])).save(&path).unwrap();
+        image::RgbaImage::from_pixel(8, 4, image::Rgba([255, 0, 0, 255]))
+            .save(&path)
+            .unwrap();
         let (px, w, h) = open(&format!("file://{}", path.display()), 4).unwrap();
         assert_eq!((w, h), (4, 2));
         assert_eq!(px[..4], [0, 0, 255, 255]);

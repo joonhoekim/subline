@@ -45,7 +45,12 @@ impl Subline {
     /// never from the shell's own lock: that would unlock it without the password.
     pub fn lock_request(&mut self, locker: SessionLocker) {
         let holder = self.lock.holder;
-        let free = !self.lock.locked || matches!(holder, Holder::Waiting | Holder::StandingIn | Holder::Broken) || (holder == Holder::Client && !self.lock.client.alive());
+        let free = !self.lock.locked
+            || matches!(
+                holder,
+                Holder::Waiting | Holder::StandingIn | Holder::Broken
+            )
+            || (holder == Holder::Client && !self.lock.client.alive());
         if !free {
             tracing::info!(?holder, "a lock client was refused: the lock is held");
             return;
@@ -83,17 +88,26 @@ impl Subline {
     }
 
     pub fn lock_surface_added(&mut self, surface: LockSurface, output: Output) {
-        if !self.lock.locked || self.lock.client.owner.as_ref() != Some(surface.ext_session_lock()) {
+        if !self.lock.locked || self.lock.client.owner.as_ref() != Some(surface.ext_session_lock())
+        {
             return;
         }
         let scale = output.current_scale();
         let wl = surface.wl_surface();
         output.enter(wl);
         with_states(wl, |states| {
-            send_surface_state(wl, states, scale.integer_scale(), output.current_transform());
+            send_surface_state(
+                wl,
+                states,
+                scale.integer_scale(),
+                output.current_transform(),
+            );
             with_fractional_scale(states, |f| f.set_preferred_scale(scale.fractional_scale()));
         });
-        self.lock.client.surfaces.retain(|(o, s)| s.alive() && *o != output);
+        self.lock
+            .client
+            .surfaces
+            .retain(|(o, s)| s.alive() && *o != output);
         self.lock.client.surfaces.push((output, surface));
         self.lock_configure();
         self.request_redraw();
@@ -103,8 +117,12 @@ impl Subline {
     /// Each lock surface the size of its display.
     pub fn lock_configure(&mut self) {
         for (output, surface) in &self.lock.client.surfaces {
-            let Some(view) = self.space.output_geometry(output) else { continue };
-            surface.with_pending_state(|state| state.size = Some((view.size.w.max(1) as u32, view.size.h.max(1) as u32).into()));
+            let Some(view) = self.space.output_geometry(output) else {
+                continue;
+            };
+            surface.with_pending_state(|state| {
+                state.size = Some((view.size.w.max(1) as u32, view.size.h.max(1) as u32).into())
+            });
             surface.send_configure();
         }
     }
@@ -113,7 +131,12 @@ impl Subline {
         if self.lock.holder != Holder::Client {
             return None;
         }
-        self.lock.client.surfaces.iter().find(|(o, s)| o == output && s.alive()).map(|(_, s)| s.wl_surface().clone())
+        self.lock
+            .client
+            .surfaces
+            .iter()
+            .find(|(o, s)| o == output && s.alive())
+            .map(|(_, s)| s.wl_surface().clone())
     }
 
     /// The lock surface for the keyboard: the display at hand's, else any.
@@ -123,33 +146,72 @@ impl Subline {
         }
         self.current_output()
             .and_then(|o| self.lock_surface_of(o))
-            .or_else(|| self.lock.client.surfaces.iter().find(|(_, s)| s.alive()).map(|(_, s)| s.wl_surface().clone()))
+            .or_else(|| {
+                self.lock
+                    .client
+                    .surfaces
+                    .iter()
+                    .find(|(_, s)| s.alive())
+                    .map(|(_, s)| s.wl_surface().clone())
+            })
     }
 
-    pub fn lock_surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    pub fn lock_surface_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let output = self.output_at(pos)?;
         let view = self.space.output_geometry(&output)?;
         let surface = self.lock_surface_of(&output)?;
-        smithay::desktop::utils::under_from_surface_tree(&surface, pos - view.loc.to_f64(), (0, 0), smithay::desktop::WindowSurfaceType::ALL)
-            .map(|(s, p)| (s, (p + view.loc).to_f64()))
+        smithay::desktop::utils::under_from_surface_tree(
+            &surface,
+            pos - view.loc.to_f64(),
+            (0, 0),
+            smithay::desktop::WindowSurfaceType::ALL,
+        )
+        .map(|(s, p)| (s, (p + view.loc).to_f64()))
     }
 
     /// The client's lock surface on `output`, if it has made one.
-    pub(super) fn lock_client_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64, alpha: f32) -> Option<Vec<ShellElement<R>>>
+    pub(super) fn lock_client_elements<R>(
+        &mut self,
+        output: &Output,
+        renderer: &mut R,
+        scale: f64,
+        alpha: f32,
+    ) -> Option<Vec<ShellElement<R>>>
     where
         R: crate::bake::Bake,
     {
         let view = self.space.output_geometry(output)?;
         let origin = view.loc.to_physical_precise_round(scale);
         let surface = self.lock_surface_of(output)?;
-        let parts: Vec<WaylandSurfaceRenderElement<R>> = render_elements_from_surface_tree(renderer, &surface, origin, Scale::from(scale), alpha, Kind::Unspecified);
-        Some(parts.into_iter().map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, 1.0))).collect())
+        let parts: Vec<WaylandSurfaceRenderElement<R>> = render_elements_from_surface_tree(
+            renderer,
+            &surface,
+            origin,
+            Scale::from(scale),
+            alpha,
+            Kind::Unspecified,
+        );
+        Some(
+            parts
+                .into_iter()
+                .map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, 1.0)))
+                .collect(),
+        )
     }
 
     /// Frame callbacks for `output`'s lock surface.
     pub fn lock_send_frames(&self, output: &Output, time: std::time::Duration) {
         if let Some(surface) = self.lock_surface_of(output) {
-            smithay::desktop::utils::send_frames_surface_tree(&surface, output, time, None, |_, _| Some(output.clone()));
+            smithay::desktop::utils::send_frames_surface_tree(
+                &surface,
+                output,
+                time,
+                None,
+                |_, _| Some(output.clone()),
+            );
         }
     }
 }

@@ -23,15 +23,24 @@ pub fn prepare(source: &str) -> Result<Prepared, String> {
     }
     let animated = identifiers(&code).any(|w| w == "time" || w == "pointer_pressed_times");
     let mut extensions = String::new();
-    if identifiers(&code).any(|w| matches!(w, "dFdx" | "dFdy" | "fwidth")) && !code.contains("GL_OES_standard_derivatives") {
+    if identifiers(&code).any(|w| matches!(w, "dFdx" | "dFdy" | "fwidth"))
+        && !code.contains("GL_OES_standard_derivatives")
+    {
         extensions.push_str("#extension GL_OES_standard_derivatives : enable\n");
     }
     let mut out_name = None;
     let mut body = String::new();
     for line in code.lines() {
-        let words: Vec<&str> = line.split(|c: char| c.is_whitespace() || c == ';').filter(|w| !w.is_empty()).collect();
+        let words: Vec<&str> = line
+            .split(|c: char| c.is_whitespace() || c == ';')
+            .filter(|w| !w.is_empty())
+            .collect();
         let decl = |qualifier: &str| {
-            let rest = words.iter().skip_while(|w| **w != qualifier).skip(1).filter(|w| !matches!(**w, "highp" | "mediump" | "lowp"));
+            let rest = words
+                .iter()
+                .skip_while(|w| **w != qualifier)
+                .skip(1)
+                .filter(|w| !matches!(**w, "highp" | "mediump" | "lowp"));
             let rest: Vec<&&str> = rest.collect();
             (rest.len() == 2 && words.iter().any(|w| *w == qualifier)).then(|| (*rest[0], *rest[1]))
         };
@@ -53,8 +62,12 @@ pub fn prepare(source: &str) -> Result<Prepared, String> {
         }
     }
     let squeezed: String = body.chars().filter(|c| !c.is_whitespace()).collect();
-    let local = !identifiers(&code).any(|w| matches!(w, "dFdx" | "dFdy" | "fwidth")) && squeezed.matches("texture2D(").count() == squeezed.matches("texture2D(tex,v_texcoord)").count();
-    let mut out = out_name.map_or(String::new(), |name| format!("#define {name} gl_FragColor\n"));
+    let local = !identifiers(&code).any(|w| matches!(w, "dFdx" | "dFdy" | "fwidth"))
+        && squeezed.matches("texture2D(").count()
+            == squeezed.matches("texture2D(tex,v_texcoord)").count();
+    let mut out = out_name.map_or(String::new(), |name| {
+        format!("#define {name} gl_FragColor\n")
+    });
     // ES 3.00's textureSize is gone in 1.00; the only texture is the screen.
     if identifiers(&code).any(|w| w == "textureSize") {
         out.push_str("uniform vec2 subline_texture_size;\n#define textureSize(s, l) ivec2(subline_texture_size)\n");
@@ -62,7 +75,11 @@ pub fn prepare(source: &str) -> Result<Prepared, String> {
     let glsl = format!(
         "#version 100\n//_DEFINES_\n{extensions}#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 v_coords;\n#define v_texcoord vec2(v_coords.x, 1.0 - v_coords.y)\n{out}{body}"
     );
-    Ok(Prepared { glsl, animated, local })
+    Ok(Prepared {
+        glsl,
+        animated,
+        local,
+    })
 }
 
 /// Comments blanked out, lines kept where they were.
@@ -97,7 +114,8 @@ fn strip_comments(source: &str) -> String {
 }
 
 fn identifiers(code: &str) -> impl Iterator<Item = &str> {
-    code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| w.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
+    code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|w| w.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
 }
 
 /// `texture(` as `texture2D(`.
@@ -134,7 +152,10 @@ pub fn reads_time(renderer: &mut GlesRenderer, glsl: &str) -> Option<bool> {
                 gl.CompileShader(s);
                 s
             };
-            let (v, f) = (shader(ffi::VERTEX_SHADER, VERTEX.as_ptr().cast()), shader(ffi::FRAGMENT_SHADER, fragment.as_ptr()));
+            let (v, f) = (
+                shader(ffi::VERTEX_SHADER, VERTEX.as_ptr().cast()),
+                shader(ffi::FRAGMENT_SHADER, fragment.as_ptr()),
+            );
             let program = gl.CreateProgram();
             gl.AttachShader(program, v);
             gl.AttachShader(program, f);
@@ -142,7 +163,8 @@ pub fn reads_time(renderer: &mut GlesRenderer, glsl: &str) -> Option<bool> {
             let mut linked = 0;
             gl.GetProgramiv(program, ffi::LINK_STATUS, &mut linked);
             let active = |name: &[u8]| gl.GetUniformLocation(program, name.as_ptr().cast()) >= 0;
-            let reads = (linked != 0).then(|| active(b"time\0") || active(b"pointer_pressed_times\0"));
+            let reads =
+                (linked != 0).then(|| active(b"time\0") || active(b"pointer_pressed_times\0"));
             gl.DeleteProgram(program);
             gl.DeleteShader(v);
             gl.DeleteShader(f);
@@ -188,24 +210,51 @@ void main() {
         assert!(!prepare(blur).unwrap().local, "a neighbour read");
         assert!(prepare(HYPRLAND_300).unwrap().local);
         let sized = prepare("#version 300 es\nprecision highp float;\nin vec2 v_texcoord;\nuniform sampler2D tex;\nout vec4 o;\nvoid main() { vec2 px = 1.0 / vec2(textureSize(tex, 0)); o = texture(tex, v_texcoord + px); }\n").unwrap();
-        assert!(sized.glsl.contains("#define textureSize(s, l) ivec2(subline_texture_size)"), "{}", sized.glsl);
-        assert!(!prepare(HYPRLAND_100).unwrap().glsl.contains("subline_texture_size"));
+        assert!(
+            sized
+                .glsl
+                .contains("#define textureSize(s, l) ivec2(subline_texture_size)"),
+            "{}",
+            sized.glsl
+        );
+        assert!(
+            !prepare(HYPRLAND_100)
+                .unwrap()
+                .glsl
+                .contains("subline_texture_size")
+        );
     }
 
     #[test]
     fn a_glsl_300_shader_is_brought_down_to_100() {
         let p = prepare(HYPRLAND_300).unwrap();
         assert!(!p.animated, "`time` only in a comment");
-        assert!(p.glsl.starts_with("#version 100\n//_DEFINES_\n"), "{}", p.glsl);
+        assert!(
+            p.glsl.starts_with("#version 100\n//_DEFINES_\n"),
+            "{}",
+            p.glsl
+        );
         assert!(p.glsl.contains("#define fragColor gl_FragColor"));
-        assert!(p.glsl.contains("vec4 c = texture2D(tex, v_texcoord);"), "{}", p.glsl);
+        assert!(
+            p.glsl.contains("vec4 c = texture2D(tex, v_texcoord);"),
+            "{}",
+            p.glsl
+        );
         assert!(!p.glsl.contains("#version 300"));
         assert!(!p.glsl.contains("in vec2 v_texcoord"));
         assert!(!p.glsl.contains("out vec4"));
         assert!(!p.glsl.contains("comment"));
         assert_eq!(p.glsl.matches("#version").count(), 1);
-        let body = p.glsl.split("#define fragColor gl_FragColor\n").nth(1).unwrap();
-        assert_eq!(body.lines().count(), HYPRLAND_300.lines().count(), "the user's lines stay where they were");
+        let body = p
+            .glsl
+            .split("#define fragColor gl_FragColor\n")
+            .nth(1)
+            .unwrap();
+        assert_eq!(
+            body.lines().count(),
+            HYPRLAND_300.lines().count(),
+            "the user's lines stay where they were"
+        );
     }
 
     #[test]
@@ -215,12 +264,17 @@ void main() {
         assert!(p.glsl.contains("gl_FragColor = texture2D(tex, v_texcoord)"));
         assert!(!p.glsl.contains("texture2D2D"));
         assert!(!p.glsl.contains("varying vec2 v_texcoord"));
-        assert!(p.glsl.contains("varying vec2 v_coords;\n#define v_texcoord vec2(v_coords.x, 1.0 - v_coords.y)"));
+        assert!(p.glsl.contains(
+            "varying vec2 v_coords;\n#define v_texcoord vec2(v_coords.x, 1.0 - v_coords.y)"
+        ));
     }
 
     #[test]
     fn extensions_go_before_the_precision() {
-        let p = prepare("#version 300 es\n#extension GL_OES_standard_derivatives : enable\nvoid main() {}\n").unwrap();
+        let p = prepare(
+            "#version 300 es\n#extension GL_OES_standard_derivatives : enable\nvoid main() {}\n",
+        )
+        .unwrap();
         let ext = p.glsl.find("#extension").unwrap();
         assert!(ext < p.glsl.find("precision").unwrap());
         assert_eq!(p.glsl.matches("#extension").count(), 1);
@@ -234,7 +288,10 @@ void main() {
 
     #[test]
     fn texture_is_renamed_only_as_a_call() {
-        assert_eq!(texture_calls("vec4 a = texture (tex, uv); float texture_size; mytexture(x);"), "vec4 a = texture2D (tex, uv); float texture_size; mytexture(x);");
+        assert_eq!(
+            texture_calls("vec4 a = texture (tex, uv); float texture_size; mytexture(x);"),
+            "vec4 a = texture2D (tex, uv); float texture_size; mytexture(x);"
+        );
     }
 
     #[test]
@@ -242,9 +299,12 @@ void main() {
         let p = prepare(include_str!("../tests/shaders/crt.frag")).unwrap();
         assert!(p.animated);
         assert!(p.glsl.contains("#define fragColor gl_FragColor"));
-        assert!(p.glsl.contains("#extension GL_OES_standard_derivatives : enable"), "it calls fwidth");
+        assert!(
+            p.glsl
+                .contains("#extension GL_OES_standard_derivatives : enable"),
+            "it calls fwidth"
+        );
         assert!(!p.glsl.contains(" texture("));
         assert!(!p.glsl.contains("in vec2 v_texcoord"));
     }
-
 }

@@ -9,7 +9,11 @@ impl Subline {
         #[cfg(debug_assertions)]
         {
             let broken = self.broken_invariants();
-            assert!(broken.is_empty(), "invariants broken:\n  {}", broken.join("\n  "));
+            assert!(
+                broken.is_empty(),
+                "invariants broken:\n  {}",
+                broken.join("\n  ")
+            );
         }
     }
 
@@ -28,7 +32,10 @@ impl Subline {
         if let Some(current) = self.current_index()
             && self.displays.keyboard.as_ref() != Some(&list[current].output)
         {
-            broken.push(format!("display {current} at hand, the keyboard on {:?}", self.displays.keyboard.as_ref().map(|o| o.name())));
+            broken.push(format!(
+                "display {current} at hand, the keyboard on {:?}",
+                self.displays.keyboard.as_ref().map(|o| o.name())
+            ));
         }
 
         if self.grid_at_hand() >= grids {
@@ -46,7 +53,10 @@ impl Subline {
             } else if !self.grid_exists(g) {
                 broken.push(format!("display {i} shows grid {g}, which no display has"));
             } else if self.owner_of_grid(g) != Some(i) {
-                broken.push(format!("display {i} shows grid {g}, which is display {:?}'s", self.owner_of_grid(g)));
+                broken.push(format!(
+                    "display {i} shows grid {g}, which is display {:?}'s",
+                    self.owner_of_grid(g)
+                ));
             }
         }
 
@@ -74,10 +84,18 @@ impl Subline {
                 broken.push(format!("window {} in two grids", window_id(w)));
             }
             if self.dialogs.contains(w) {
-                broken.push(format!("window {} both a dialog and in a grid", window_id(w)));
+                broken.push(format!(
+                    "window {} both a dialog and in a grid",
+                    window_id(w)
+                ));
             }
         }
-        if let Some(w) = self.space.elements().find(|w| !windows.contains(w) && !self.dialogs.contains(w) && !self.pip.has(w) && !self.drawers.has(w)) {
+        if let Some(w) = self.space.elements().find(|w| {
+            !windows.contains(w)
+                && !self.dialogs.contains(w)
+                && !self.pip.has(w)
+                && !self.drawers.has(w)
+        }) {
             broken.push(format!("window {} mapped but in no grid", window_id(w)));
         }
         broken.extend(self.pip_broken());
@@ -88,12 +106,19 @@ impl Subline {
                 broken.push(format!("display {} listed twice", s.output.name()));
             }
             if self.displays.mirror(&s.output).is_some() {
-                broken.push(format!("display {} both placed and a mirror", s.output.name()));
+                broken.push(format!(
+                    "display {} both placed and a mirror",
+                    s.output.name()
+                ));
             }
         }
         for m in &self.displays.mirrors {
             if !list.is_empty() && !list.iter().any(|s| s.output == m.source) {
-                broken.push(format!("mirror {} shows {}, which is not placed", m.output.name(), m.source.name()));
+                broken.push(format!(
+                    "mirror {} shows {}, which is not placed",
+                    m.output.name(),
+                    m.source.name()
+                ));
             }
         }
         let remembered = self.grids.all_remembered();

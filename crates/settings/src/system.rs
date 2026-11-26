@@ -70,18 +70,30 @@ pub trait SystemPage: 'static {
 /// The page, or one that says the bus could not be reached. `make` adds the widgets and
 /// connects them; the page's state lives as long as the window.
 pub fn page<P: SystemPage>(ui: &Ui, make: impl FnOnce(System) -> Rc<P>) -> adw::PreferencesPage {
-    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(&tr!("no-bus")) };
+    let Some(bus) = ui.bus.clone() else {
+        return widgets::no_bus_page(&tr!("no-bus"));
+    };
     let page = adw::PreferencesPage::new();
-    let system = System { ui: ui.clone(), bus: bus.clone(), page: page.clone(), kick: OnceCell::new(), filling: Cell::new(false) };
+    let system = System {
+        ui: ui.clone(),
+        bus: bus.clone(),
+        page: page.clone(),
+        kick: OnceCell::new(),
+        filling: Cell::new(false),
+    };
     let this = make(system);
     let kick = {
         let this = this.clone();
-        bus::watch(&bus, P::SENDERS, &page, P::DELAY, move || this.clone().refresh())
+        bus::watch(&bus, P::SENDERS, &page, P::DELAY, move || {
+            this.clone().refresh()
+        })
     };
     if let Some(every) = P::EVERY {
         let weak = Rc::downgrade(&this);
         glib::timeout_add_local(every, move || {
-            let Some(this) = weak.upgrade() else { return glib::ControlFlow::Break };
+            let Some(this) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
             if this.system().page.is_mapped() {
                 this.system().kick();
             }

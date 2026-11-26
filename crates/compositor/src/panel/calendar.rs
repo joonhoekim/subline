@@ -14,7 +14,10 @@ use subline_i18n::tr;
 use super::{PageInput, PageKit};
 use crate::motion::Slide;
 use crate::providers::Agenda;
-use crate::{theme::{FONT, FONT_BODY, FONT_SMALL}, look::pal};
+use crate::{
+    look::pal,
+    theme::{FONT, FONT_BODY, FONT_SMALL},
+};
 use crate::{
     render::ShellElement,
     surfaces::{Cx, Draw, Fx},
@@ -69,7 +72,10 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32) -> CalendarLayout {
     let (x, inner) = (loc.x + PAD, width - 2 * PAD);
     let mut y = loc.y + PAD / 2;
     let previous = Rectangle::new((x, y + (HEAD_H - ARROW) / 2).into(), (ARROW, ARROW).into());
-    let next = Rectangle::new((x + inner - ARROW, previous.loc.y).into(), (ARROW, ARROW).into());
+    let next = Rectangle::new(
+        (x + inner - ARROW, previous.loc.y).into(),
+        (ARROW, ARROW).into(),
+    );
     let title = Rectangle::new((x + ARROW, y).into(), (inner - 2 * ARROW, HEAD_H).into());
     let top = y;
     y += HEAD_H;
@@ -81,9 +87,21 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32) -> CalendarLayout {
     y += LIST_GAP;
     let list_head = Rectangle::new((x, y).into(), (inner, LIST_HEAD_H).into());
     y += LIST_HEAD_H;
-    let rows = (0..ROWS as i32).map(|i| Rectangle::new((x, y + i * ROW_H).into(), (inner, ROW_H).into())).collect();
+    let rows = (0..ROWS as i32)
+        .map(|i| Rectangle::new((x, y + i * ROW_H).into(), (inner, ROW_H).into()))
+        .collect();
     y += ROW_H * ROWS as i32 + PAD;
-    CalendarLayout { size: (width, y - loc.y).into(), title, previous, next, weekdays, grid, slides, list_head, rows }
+    CalendarLayout {
+        size: (width, y - loc.y).into(),
+        title,
+        previous,
+        next,
+        weekdays,
+        grid,
+        slides,
+        list_head,
+        rows,
+    }
 }
 
 /// Day `i` of the grid, rows of seven from the top left.
@@ -91,7 +109,10 @@ pub(super) fn cell(grid: Rectangle<i32, Logical>, i: usize) -> Rectangle<i32, Lo
     let (col, row) = ((i % 7) as i32, (i / 7) as i32);
     let x0 = grid.loc.x + grid.size.w * col / 7;
     let x1 = grid.loc.x + grid.size.w * (col + 1) / 7;
-    Rectangle::new((x0, grid.loc.y + row * CELL_H).into(), (x1 - x0, CELL_H).into())
+    Rectangle::new(
+        (x0, grid.loc.y + row * CELL_H).into(),
+        (x1 - x0, CELL_H).into(),
+    )
 }
 
 impl CalendarLayout {
@@ -105,14 +126,18 @@ impl CalendarLayout {
         if self.title.to_f64().contains(pos) {
             return Some(Hit::Title);
         }
-        (0..WEEKS * 7).find(|i| cell(self.grid, *i).to_f64().contains(pos)).map(Hit::Day)
+        (0..WEEKS * 7)
+            .find(|i| cell(self.grid, *i).to_f64().contains(pos))
+            .map(Hit::Day)
     }
 }
 
 /// The month a slide comes to rest on, counted from where it began: where it was let go,
 /// carried on by its speed [months/s], one month at most.
 pub(super) fn snap_month(from: f64, pos: f64, velocity: f64, decel_s: f64) -> f64 {
-    projected(pos, velocity, decel_s).round().clamp(from - 1.0, from + 1.0)
+    projected(pos, velocity, decel_s)
+        .round()
+        .clamp(from - 1.0, from + 1.0)
 }
 
 /// What a row's time says, on `day`: the start, or "~end" on the last day of one that began
@@ -134,7 +159,10 @@ pub(super) fn time_of(o: &Occurrence, day: NaiveDate) -> String {
 #[derive(Debug, PartialEq)]
 pub(super) enum List<'a> {
     /// The day's events; `more` past those shown.
-    Day { events: Vec<&'a Occurrence>, more: usize },
+    Day {
+        events: Vec<&'a Occurrence>,
+        more: usize,
+    },
     /// Nothing today: what comes next.
     Upcoming(Vec<&'a Occurrence>),
     Nothing,
@@ -144,15 +172,30 @@ pub(super) fn list<'a>(agenda: &'a Agenda, day: NaiveDate, today: NaiveDate) -> 
     let mut events: Vec<&Occurrence> = agenda.on(day).collect();
     events.sort_by_key(|o| (!o.all_day && o.start.date() == day, o.start));
     if events.is_empty() && day == today {
-        let from = (today + subline_calendar::Duration::days(1)).and_time(subline_calendar::NaiveTime::MIN);
-        let until = (today + subline_calendar::Duration::days(AHEAD_DAYS)).and_time(subline_calendar::NaiveTime::MIN);
-        let next: Vec<_> = agenda.occurrences.iter().filter(|o| o.start >= from && o.start < until).take(UPCOMING).collect();
-        return if next.is_empty() { List::Nothing } else { List::Upcoming(next) };
+        let from = (today + subline_calendar::Duration::days(1))
+            .and_time(subline_calendar::NaiveTime::MIN);
+        let until = (today + subline_calendar::Duration::days(AHEAD_DAYS))
+            .and_time(subline_calendar::NaiveTime::MIN);
+        let next: Vec<_> = agenda
+            .occurrences
+            .iter()
+            .filter(|o| o.start >= from && o.start < until)
+            .take(UPCOMING)
+            .collect();
+        return if next.is_empty() {
+            List::Nothing
+        } else {
+            List::Upcoming(next)
+        };
     }
     if events.is_empty() {
         return List::Nothing;
     }
-    let more = if events.len() > ROWS { events.len() - (ROWS - 1) } else { 0 };
+    let more = if events.len() > ROWS {
+        events.len() - (ROWS - 1)
+    } else {
+        0
+    };
     events.truncate(if more > 0 { ROWS - 1 } else { ROWS });
     List::Day { events, more }
 }
@@ -218,7 +261,8 @@ impl CalendarView {
         let months = self.sliding(now, today);
         let (first, last) = (months[0].1, months[months.len() - 1].1);
         let from = grid_start(first.0, first.1).min(today);
-        let to = (grid_start(last.0, last.1) + subline_calendar::Duration::days(7 * WEEKS as i64)).max(today + subline_calendar::Duration::days(AHEAD_DAYS));
+        let to = (grid_start(last.0, last.1) + subline_calendar::Duration::days(7 * WEEKS as i64))
+            .max(today + subline_calendar::Duration::days(AHEAD_DAYS));
         (from, to)
     }
 
@@ -228,7 +272,10 @@ impl CalendarView {
 
     /// Settled on another month, that month is the one at 0.
     fn tick(&mut self, now: Instant) {
-        if self.slide.settled(now, crate::motion::SETTLED) && self.slide.target != 0.0 && self.touch.as_ref().is_none_or(|t| t.sliding.is_none()) {
+        if self.slide.settled(now, crate::motion::SETTLED)
+            && self.slide.target != 0.0
+            && self.touch.as_ref().is_none_or(|t| t.sliding.is_none())
+        {
             let today = today();
             let (y, m) = self.month(today);
             let (y, m) = add_months(y, m, self.slide.target as i32);
@@ -242,7 +289,8 @@ impl CalendarView {
     }
 
     fn go(&mut self, cx: &mut Cx, target: f64, velocity: f64) {
-        self.slide.go(target, velocity, Instant::now(), cx.config.spring_omega);
+        self.slide
+            .go(target, velocity, Instant::now(), cx.config.spring_omega);
         cx.redraw();
     }
 
@@ -276,18 +324,31 @@ pub(super) fn size(cx: &Cx) -> Size<i32, Logical> {
 }
 
 impl super::Panel {
-    fn calendar_layout(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut crate::text::Paint) -> Option<CalendarLayout> {
+    fn calendar_layout(
+        &mut self,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut crate::text::Paint,
+    ) -> Option<CalendarLayout> {
         let rect = self.page_rect(super::PageId::Calendar, cx, kit, paint)?;
         Some(layout(rect.loc, rect.size.w))
     }
 
     /// True while it keeps the finger: sideways over the month it slides the months; a tap acts
     /// on lifting; up or down is the panel's.
-    pub(super) fn calendar_input(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut crate::text::Paint, input: PageInput) -> bool {
+    pub(super) fn calendar_input(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        paint: &mut crate::text::Paint,
+        input: PageInput,
+    ) -> bool {
         let now = Instant::now();
         match input {
             PageInput::Down { pos, .. } => {
-                let Some(layout) = self.calendar_layout(cx, kit, paint) else { return false };
+                let Some(layout) = self.calendar_layout(cx, kit, paint) else {
+                    return false;
+                };
                 let view = &mut self.calendar;
                 let caught = view.slide.motion.is_moving();
                 if caught {
@@ -295,18 +356,40 @@ impl super::Panel {
                     view.slide.hold(at);
                 }
                 let hit = layout.hit(pos);
-                view.touch = Some(CalendarTouch { start: pos, hit, moved: false, sliding: None, caught });
+                view.touch = Some(CalendarTouch {
+                    start: pos,
+                    hit,
+                    moved: false,
+                    sliding: None,
+                    caught,
+                });
                 true
             }
-            PageInput::Motion { t_us, pos, panel_moved } => {
+            PageInput::Motion {
+                t_us,
+                pos,
+                panel_moved,
+            } => {
                 let threshold = cx.mm(cx.config.move_threshold_mm);
-                let Some(layout) = self.calendar_layout(cx, kit, paint) else { return false };
+                let Some(layout) = self.calendar_layout(cx, kit, paint) else {
+                    return false;
+                };
                 let width = layout.grid.size.w.max(1) as f64;
-                let slides = self.calendar.touch.as_ref().is_some_and(|t| layout.slides.to_f64().contains(t.start));
+                let slides = self
+                    .calendar
+                    .touch
+                    .as_ref()
+                    .is_some_and(|t| layout.slides.to_f64().contains(t.start));
                 let view = &mut self.calendar;
-                let Some(touch) = &mut view.touch else { return false };
+                let Some(touch) = &mut view.touch else {
+                    return false;
+                };
                 let d = pos - touch.start;
-                if touch.sliding.is_none() && !touch.moved && !panel_moved && d.x.hypot(d.y) > threshold {
+                if touch.sliding.is_none()
+                    && !touch.moved
+                    && !panel_moved
+                    && d.x.hypot(d.y) > threshold
+                {
                     if slides && d.x.abs() > d.y.abs() {
                         touch.sliding = Some(view.slide.value(now));
                         view.swipe = Some(VelocityTracker::new(cx.config.velocity_window_us));
@@ -314,7 +397,9 @@ impl super::Panel {
                         touch.moved = true;
                     }
                 }
-                let Some(from) = touch.sliding else { return false };
+                let Some(from) = touch.sliding else {
+                    return false;
+                };
                 let pulled = from - d.x / width;
                 if let Some(swipe) = &mut view.swipe {
                     swipe.push(t_us, pulled);
@@ -325,10 +410,17 @@ impl super::Panel {
             }
             PageInput::Up { panel_moved, .. } => {
                 let view = &mut self.calendar;
-                let Some(touch) = view.touch.take() else { return false };
+                let Some(touch) = view.touch.take() else {
+                    return false;
+                };
                 if let Some(from) = touch.sliding {
                     let velocity = view.swipe.take().map_or(0.0, |s| s.velocity());
-                    let target = snap_month(from.round(), view.slide.value(now), velocity, cx.config.projection_decel_s);
+                    let target = snap_month(
+                        from.round(),
+                        view.slide.value(now),
+                        velocity,
+                        cx.config.projection_decel_s,
+                    );
                     view.go(cx, target, velocity);
                     return true;
                 }
@@ -349,7 +441,11 @@ impl super::Panel {
             }
             PageInput::Cancel => {
                 let view = &mut self.calendar;
-                if view.touch.take().is_some_and(|t| t.sliding.is_some() || t.caught) {
+                if view
+                    .touch
+                    .take()
+                    .is_some_and(|t| t.sliding.is_some() || t.caught)
+                {
                     let at = view.slide.value(now).round();
                     view.go(cx, at, 0.0);
                 }
@@ -368,9 +464,13 @@ impl super::Panel {
                 }
                 true
             }
-            PageInput::Key { sym: sym @ (Keysym::Page_Up | Keysym::Page_Down), .. } => {
+            PageInput::Key {
+                sym: sym @ (Keysym::Page_Up | Keysym::Page_Down),
+                ..
+            } => {
                 let view = &mut self.calendar;
-                let at = view.slide.target.round() + if sym == Keysym::Page_Down { 1.0 } else { -1.0 };
+                let at =
+                    view.slide.target.round() + if sym == Keysym::Page_Down { 1.0 } else { -1.0 };
                 view.go(cx, at, 0.0);
                 true
             }
@@ -381,8 +481,14 @@ impl super::Panel {
     /// Out of sight it goes back to today's month and today; a settled slide moves the month on.
     pub fn calendar_tick(&mut self, in_sight: bool, now: Instant) {
         if !in_sight {
-            if self.calendar.month.is_some() || self.calendar.chosen.is_some() || self.calendar.slide.target != 0.0 {
-                self.calendar = CalendarView { wake: self.calendar.wake, ..Default::default() };
+            if self.calendar.month.is_some()
+                || self.calendar.chosen.is_some()
+                || self.calendar.slide.target != 0.0
+            {
+                self.calendar = CalendarView {
+                    wake: self.calendar.wake,
+                    ..Default::default()
+                };
             }
             self.calendar.touch = None;
             return;
@@ -407,7 +513,13 @@ impl super::Panel {
         self.calendar.days(now, today())
     }
 
-    pub(super) fn calendar_elements<R>(&mut self, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
+    pub(super) fn calendar_elements<R>(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        draw: &mut Draw<R>,
+        rect: Rectangle<i32, Logical>,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -430,16 +542,47 @@ impl super::Panel {
         let (paint, renderer, scale) = (&mut *draw.paint, &mut *draw.renderer, draw.scale);
 
         let near = add_months(y0, m0, pos.round() as i32);
-        let bold = Block { width: l.title.size.w, lines: 1, bold: true };
-        let title = paint.block(&time::month_title(near.0, near.1), FONT_BODY, pal().white, scale, bold);
+        let bold = Block {
+            width: l.title.size.w,
+            lines: 1,
+            bold: true,
+        };
+        let title = paint.block(
+            &time::month_title(near.0, near.1),
+            FONT_BODY,
+            pal().white,
+            scale,
+            bold,
+        );
         elements.extend(title.shell(renderer, title.centered_in(l.title), scale, 1.0));
         for (r, mark) in [(l.previous, "‹"), (l.next, "›")] {
-            elements.extend(crate::draw::centered(paint, renderer, mark, 22.0, pal().white, r, scale, 1.0));
+            elements.extend(crate::draw::centered(
+                paint,
+                renderer,
+                mark,
+                22.0,
+                pal().white,
+                r,
+                scale,
+                1.0,
+            ));
             shapes.push((r, r.size.w / 2, pal().raised));
         }
         for i in 0..7 {
-            let c = Rectangle::new((cell(l.grid, i).loc.x, l.weekdays.loc.y).into(), (cell(l.grid, i).size.w, WEEKDAYS_H).into());
-            elements.extend(crate::draw::centered(paint, renderer, &time::weekday_short(i as u32), FONT_SMALL, pal().muted, c, scale, 1.0));
+            let c = Rectangle::new(
+                (cell(l.grid, i).loc.x, l.weekdays.loc.y).into(),
+                (cell(l.grid, i).size.w, WEEKDAYS_H).into(),
+            );
+            elements.extend(crate::draw::centered(
+                paint,
+                renderer,
+                &time::weekday_short(i as u32),
+                FONT_SMALL,
+                pal().muted,
+                c,
+                scale,
+                1.0,
+            ));
         }
 
         let mut grid_elements = Vec::new();
@@ -452,16 +595,27 @@ impl super::Panel {
                 let mut c = cell(l.grid, i);
                 c.loc.x += dx;
                 let mid = c.loc + Point::from((c.size.w / 2, c.size.h / 2));
-                let circle = Rectangle::new((mid.x - DAY / 2, mid.y - DAY / 2 - 2).into(), (DAY, DAY).into());
+                let circle = Rectangle::new(
+                    (mid.x - DAY / 2, mid.y - DAY / 2 - 2).into(),
+                    (DAY, DAY).into(),
+                );
                 let inside = day.month() == m;
-                let color = if inside || day == today { pal().white } else { pal().faint_cool };
+                let color = if inside || day == today {
+                    pal().white
+                } else {
+                    pal().faint_cool
+                };
                 let number = paint.label(&day.day().to_string(), FONT, color, scale);
-                let at = Point::from((mid.x - number.size.w / 2, circle.loc.y + (DAY - number.size.h) / 2));
+                let at = Point::from((
+                    mid.x - number.size.w / 2,
+                    circle.loc.y + (DAY - number.size.h) / 2,
+                ));
                 grid_elements.extend(number.shell(renderer, at, scale, 1.0));
                 if day == today {
                     grid_shapes.push((circle, DAY / 2, accent));
                 } else if day == chosen && inside {
-                    let inner = Rectangle::new(circle.loc + Point::from((2, 2)), (DAY - 4, DAY - 4).into());
+                    let inner =
+                        Rectangle::new(circle.loc + Point::from((2, 2)), (DAY - 4, DAY - 4).into());
                     grid_shapes.push((inner, DAY / 2 - 2, pal().panel_bg));
                     grid_shapes.push((circle, DAY / 2, accent));
                 }
@@ -475,17 +629,32 @@ impl super::Panel {
                 let n = colors.len() as i32;
                 let x0 = mid.x - (n * DOT + (n - 1).max(0) * 3) / 2;
                 for (j, color) in colors.into_iter().enumerate() {
-                    let dot = Rectangle::new((x0 + j as i32 * (DOT + 3), circle.loc.y + DAY + 2).into(), (DOT, DOT).into());
-                    let color = if inside { color } else { [color[0], color[1], color[2], 110] };
+                    let dot = Rectangle::new(
+                        (x0 + j as i32 * (DOT + 3), circle.loc.y + DAY + 2).into(),
+                        (DOT, DOT).into(),
+                    );
+                    let color = if inside {
+                        color
+                    } else {
+                        [color[0], color[1], color[2], 110]
+                    };
                     grid_shapes.push((dot, DOT / 2, color));
                 }
             }
         }
         for (r, radius, color) in grid_shapes {
-            grid_elements.extend(paint.rounded(r.size, radius, color, scale).shell(renderer, r.loc, scale, 1.0));
+            grid_elements.extend(
+                paint
+                    .rounded(r.size, radius, color, scale)
+                    .shell(renderer, r.loc, scale, 1.0),
+            );
         }
         if let Some(clip) = clip {
-            elements.extend(crate::draw::cropped(grid_elements, clip.to_physical_precise_round(scale), scale));
+            elements.extend(crate::draw::cropped(
+                grid_elements,
+                clip.to_physical_precise_round(scale),
+                scale,
+            ));
         }
 
         let list = list(&agenda, chosen, today);
@@ -495,11 +664,17 @@ impl super::Panel {
             _ => time::date_of(chosen.year(), chosen.month(), chosen.day()),
         };
         let h = paint.label(&head, FONT_SMALL, pal().muted, scale);
-        let at = Point::from((l.list_head.loc.x, l.list_head.loc.y + (l.list_head.size.h - h.size.h) / 2));
+        let at = Point::from((
+            l.list_head.loc.x,
+            l.list_head.loc.y + (l.list_head.size.h - h.size.h) / 2,
+        ));
         elements.extend(h.shell(renderer, at, scale, 1.0));
         let rows: Vec<(Option<&Occurrence>, String, String)> = match &list {
             List::Day { events, more } => {
-                let mut rows: Vec<_> = events.iter().map(|o| (Some(*o), time_of(o, chosen), o.title.clone())).collect();
+                let mut rows: Vec<_> = events
+                    .iter()
+                    .map(|o| (Some(*o), time_of(o, chosen), o.title.clone()))
+                    .collect();
                 if *more > 0 {
                     rows.push((None, String::new(), tr!("calendar-more", n = *more as i64)));
                 }
@@ -508,32 +683,77 @@ impl super::Panel {
             List::Upcoming(next) => next
                 .iter()
                 .map(|o| {
-                    let when = if o.all_day { tr!("calendar-all-day") } else { o.start.format("%H:%M").to_string() };
-                    (Some(*o), format!("{}/{} {when}", o.start.month(), o.start.day()), o.title.clone())
+                    let when = if o.all_day {
+                        tr!("calendar-all-day")
+                    } else {
+                        o.start.format("%H:%M").to_string()
+                    };
+                    (
+                        Some(*o),
+                        format!("{}/{} {when}", o.start.month(), o.start.day()),
+                        o.title.clone(),
+                    )
                 })
                 .collect(),
             List::Nothing => Vec::new(),
         };
         if rows.is_empty() {
-            let area = Rectangle::new(l.rows[0].loc, (l.rows[0].size.w, ROW_H * ROWS as i32).into());
-            elements.extend(crate::draw::centered(paint, renderer, &tr!("calendar-nothing"), FONT, pal().dim_cool, area, scale, 1.0));
+            let area = Rectangle::new(
+                l.rows[0].loc,
+                (l.rows[0].size.w, ROW_H * ROWS as i32).into(),
+            );
+            elements.extend(crate::draw::centered(
+                paint,
+                renderer,
+                &tr!("calendar-nothing"),
+                FONT,
+                pal().dim_cool,
+                area,
+                scale,
+                1.0,
+            ));
         }
         for ((o, when, title), r) in rows.into_iter().zip(&l.rows) {
             let mid = r.loc.y + r.size.h / 2;
             let t = paint.label(&when, FONT_SMALL, pal().muted, scale);
-            elements.extend(t.shell(renderer, Point::from((r.loc.x + BAR_W + 10, mid - t.size.h / 2)), scale, 1.0));
-            let title = if title.is_empty() && o.is_some() { tr!("calendar-untitled") } else { title };
+            elements.extend(t.shell(
+                renderer,
+                Point::from((r.loc.x + BAR_W + 10, mid - t.size.h / 2)),
+                scale,
+                1.0,
+            ));
+            let title = if title.is_empty() && o.is_some() {
+                tr!("calendar-untitled")
+            } else {
+                title
+            };
             let x = r.loc.x + BAR_W + 10 + TIME_W;
-            let one = Block { width: r.loc.x + r.size.w - x, lines: 1, bold: false };
-            let color = if o.is_some() { pal().white } else { pal().dim_cool };
+            let one = Block {
+                width: r.loc.x + r.size.w - x,
+                lines: 1,
+                bold: false,
+            };
+            let color = if o.is_some() {
+                pal().white
+            } else {
+                pal().dim_cool
+            };
             let t = paint.block(&title, FONT, color, scale, one);
             elements.extend(t.shell(renderer, Point::from((x, mid - t.size.h / 2)), scale, 1.0));
             if let Some(o) = o {
-                shapes.push((Rectangle::new((r.loc.x, r.loc.y + 7).into(), (BAR_W, r.size.h - 14).into()), BAR_W / 2, agenda.color(o)));
+                shapes.push((
+                    Rectangle::new((r.loc.x, r.loc.y + 7).into(), (BAR_W, r.size.h - 14).into()),
+                    BAR_W / 2,
+                    agenda.color(o),
+                ));
             }
         }
         for (r, radius, color) in shapes {
-            elements.extend(paint.rounded(r.size, radius, color, scale).shell(renderer, r.loc, scale, 1.0));
+            elements.extend(
+                paint
+                    .rounded(r.size, radius, color, scale)
+                    .shell(renderer, r.loc, scale, 1.0),
+            );
         }
         let midnight = Instant::now() + Duration::from_secs(time::to_midnight());
         if self.calendar.wake.is_none_or(|w| w <= now) {
@@ -554,23 +774,43 @@ mod tests {
     }
 
     fn o(title: &str, start: &str, end: &str, all_day: bool) -> Occurrence {
-        Occurrence { calendar: 0, title: title.into(), start: at(start), end: at(end), all_day }
+        Occurrence {
+            calendar: 0,
+            title: title.into(),
+            start: at(start),
+            end: at(end),
+            all_day,
+        }
     }
 
     #[test]
     fn the_tab_lays_out_top_down() {
         let l = layout(Point::from((224, 82)), 504);
-        assert!(l.title.loc.x > l.previous.loc.x + ARROW - 1 && l.next.loc.x >= l.title.loc.x + l.title.size.w);
+        assert!(
+            l.title.loc.x > l.previous.loc.x + ARROW - 1
+                && l.next.loc.x >= l.title.loc.x + l.title.size.w
+        );
         assert_eq!(l.grid.loc.y, l.weekdays.loc.y + WEEKDAYS_H);
         assert_eq!(cell(l.grid, 0).loc, l.grid.loc);
         let last = cell(l.grid, WEEKS * 7 - 1);
-        assert_eq!((last.loc.x + last.size.w, last.loc.y + last.size.h), (l.grid.loc.x + l.grid.size.w, l.grid.loc.y + l.grid.size.h), "the days fill the grid");
+        assert_eq!(
+            (last.loc.x + last.size.w, last.loc.y + last.size.h),
+            (l.grid.loc.x + l.grid.size.w, l.grid.loc.y + l.grid.size.h),
+            "the days fill the grid"
+        );
         assert!(l.list_head.loc.y >= l.grid.loc.y + l.grid.size.h);
         assert_eq!(l.size.h, l.rows[ROWS - 1].loc.y + ROW_H + PAD - 82);
         assert_eq!(l.hit(Point::from((250.0, 110.0))), Some(Hit::Previous));
-        assert_eq!(l.hit(cell(l.grid, 10).to_f64().loc + Point::from((5.0, 5.0))), Some(Hit::Day(10)));
+        assert_eq!(
+            l.hit(cell(l.grid, 10).to_f64().loc + Point::from((5.0, 5.0))),
+            Some(Hit::Day(10))
+        );
         assert_eq!(l.hit(l.rows[0].to_f64().loc), None);
-        assert!(l.slides.contains(l.title.loc) && l.slides.contains(cell(l.grid, 41).loc) && !l.slides.contains(l.list_head.loc));
+        assert!(
+            l.slides.contains(l.title.loc)
+                && l.slides.contains(cell(l.grid, 41).loc)
+                && !l.slides.contains(l.list_head.loc)
+        );
     }
 
     #[test]
@@ -578,19 +818,40 @@ mod tests {
         let decel = 0.15;
         assert_eq!(snap_month(0.0, 0.4, 0.0, decel), 0.0);
         assert_eq!(snap_month(0.0, 0.6, 0.0, decel), 1.0);
-        assert_eq!(snap_month(0.0, -0.2, -5.0, decel), -1.0, "a flick carries it");
+        assert_eq!(
+            snap_month(0.0, -0.2, -5.0, decel),
+            -1.0,
+            "a flick carries it"
+        );
         assert_eq!(snap_month(0.0, 2.3, 0.0, decel), 1.0);
-        assert_eq!(snap_month(3.0, 3.1, 9.0, decel), 4.0, "from where it began, with no end");
+        assert_eq!(
+            snap_month(3.0, 3.1, 9.0, decel),
+            4.0,
+            "from where it began, with no end"
+        );
     }
 
     #[test]
     fn rows_say_when() {
         let day = NaiveDate::from_ymd_opt(2026, 10, 14).unwrap();
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
-            assert_eq!(time_of(&o("a", "2026-10-14 09:30", "2026-10-14 10:00", false), day), "09:30");
-            assert_eq!(time_of(&o("b", "2026-10-13 22:00", "2026-10-14 02:00", false), day), "~02:00");
-            assert_eq!(time_of(&o("c", "2026-10-12 22:00", "2026-10-16 02:00", false), day), "종일", "a middle day");
-            assert_eq!(time_of(&o("d", "2026-10-14 00:00", "2026-10-15 00:00", true), day), "종일");
+            assert_eq!(
+                time_of(&o("a", "2026-10-14 09:30", "2026-10-14 10:00", false), day),
+                "09:30"
+            );
+            assert_eq!(
+                time_of(&o("b", "2026-10-13 22:00", "2026-10-14 02:00", false), day),
+                "~02:00"
+            );
+            assert_eq!(
+                time_of(&o("c", "2026-10-12 22:00", "2026-10-16 02:00", false), day),
+                "종일",
+                "a middle day"
+            );
+            assert_eq!(
+                time_of(&o("d", "2026-10-14 00:00", "2026-10-15 00:00", true), day),
+                "종일"
+            );
         });
     }
 
@@ -609,20 +870,31 @@ mod tests {
             ],
             ..Agenda::default()
         };
-        let titles = |events: &[&Occurrence]| events.iter().map(|o| o.title.clone()).collect::<Vec<_>>();
+        let titles =
+            |events: &[&Occurrence]| events.iter().map(|o| o.title.clone()).collect::<Vec<_>>();
         match list(&agenda, day(14), today) {
             List::Day { events, more } => {
-                assert_eq!(titles(&events), ["trip", "one", "two"], "all day first; the last row says how many more");
+                assert_eq!(
+                    titles(&events),
+                    ["trip", "one", "two"],
+                    "all day first; the last row says how many more"
+                );
                 assert_eq!(more, 2);
             }
             other => panic!("{other:?}"),
         }
         match list(&agenda, day(15), today) {
-            List::Day { events, more } => assert_eq!((titles(&events), more), (vec!["trip".to_owned()], 0)),
+            List::Day { events, more } => {
+                assert_eq!((titles(&events), more), (vec!["trip".to_owned()], 0))
+            }
             other => panic!("{other:?}"),
         }
         match list(&agenda, today, today) {
-            List::Upcoming(next) => assert_eq!(titles(&next), ["trip", "one", "two"], "nothing today: what comes next, not too far"),
+            List::Upcoming(next) => assert_eq!(
+                titles(&next),
+                ["trip", "one", "two"],
+                "nothing today: what comes next, not too far"
+            ),
             other => panic!("{other:?}"),
         }
         assert_eq!(list(&agenda, day(20), today), List::Nothing);

@@ -13,9 +13,13 @@ use std::{
 
 use smithay::{
     desktop::Window,
-    reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
+    reexports::calloop::{
+        Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic,
+    },
 };
-use subline_ipc::{Action, Event, PerfCommand, PresetCommand, Reply, Request, Response, SCHEMA_VERSION};
+use subline_ipc::{
+    Action, Event, PerfCommand, PresetCommand, Reply, Request, Response, SCHEMA_VERSION,
+};
 
 use crate::state::{State, Subline, window_id};
 
@@ -38,17 +42,26 @@ impl Drop for IpcServer {
 }
 
 impl IpcServer {
-    pub fn start(handle: &LoopHandle<'static, State>, wayland_socket: &str) -> std::io::Result<Self> {
+    pub fn start(
+        handle: &LoopHandle<'static, State>,
+        wayland_socket: &str,
+    ) -> std::io::Result<Self> {
         let dir = subline_ipc::socket_dir();
         // Sockets left by sessions that were killed: the pid in the name is gone.
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             if let Some(name) = subline_ipc::SocketName::parse(&entry.file_name().to_string_lossy())
-                && !std::path::Path::new("/proc").join(name.pid.to_string()).exists()
+                && !std::path::Path::new("/proc")
+                    .join(name.pid.to_string())
+                    .exists()
             {
                 let _ = std::fs::remove_file(entry.path());
             }
         }
-        let name = subline_ipc::SocketName { wayland: wayland_socket.to_owned(), pid: std::process::id() }.file_name();
+        let name = subline_ipc::SocketName {
+            wayland: wayland_socket.to_owned(),
+            pid: std::process::id(),
+        }
+        .file_name();
         let path = dir.join(&name);
         // Bound under another name and renamed once listening: whoever sees the name can connect.
         let bound = dir.join(format!(".{name}"));
@@ -59,26 +72,34 @@ impl IpcServer {
 
         let client_handle = handle.clone();
         handle
-            .insert_source(Generic::new(listener, Interest::READ, Mode::Level), move |_, listener, _| {
-                loop {
-                    match listener.accept() {
-                        Ok((stream, _)) => accept(&client_handle, stream),
-                        Err(e) if e.kind() == ErrorKind::WouldBlock => break,
-                        Err(e) => tracing::warn!(%e, "ipc accept"),
+            .insert_source(
+                Generic::new(listener, Interest::READ, Mode::Level),
+                move |_, listener, _| {
+                    loop {
+                        match listener.accept() {
+                            Ok((stream, _)) => accept(&client_handle, stream),
+                            Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                            Err(e) => tracing::warn!(%e, "ipc accept"),
+                        }
                     }
-                }
-                Ok(PostAction::Continue)
-            })
+                    Ok(PostAction::Continue)
+                },
+            )
             .map_err(|e| e.error)?;
 
-        Ok(Self { path, handle: handle.clone(), subscribers: Vec::new() })
+        Ok(Self {
+            path,
+            handle: handle.clone(),
+            subscribers: Vec::new(),
+        })
     }
 
     pub fn broadcast(&mut self, event: &Event) {
         let mut line = serde_json::to_vec(event).unwrap();
         line.push(b'\n');
         let handle = &self.handle;
-        self.subscribers.retain(|conn| send(handle, conn, line.clone()));
+        self.subscribers
+            .retain(|conn| send(handle, conn, line.clone()));
     }
 }
 
@@ -132,7 +153,12 @@ struct Conn {
 
 impl Conn {
     fn new(stream: &UnixStream) -> io::Result<Rc<RefCell<Self>>> {
-        Ok(Rc::new(RefCell::new(Self { stream: stream.try_clone()?, outbox: Outbox::default(), writer: None, gone: false })))
+        Ok(Rc::new(RefCell::new(Self {
+            stream: stream.try_clone()?,
+            outbox: Outbox::default(),
+            writer: None,
+            gone: false,
+        })))
     }
 
     fn end(&mut self) {
@@ -143,7 +169,11 @@ impl Conn {
 }
 
 /// Sends a line without waiting on the client; false once the client is let go.
-fn send<D: 'static>(handle: &LoopHandle<'static, D>, conn: &Rc<RefCell<Conn>>, line: Vec<u8>) -> bool {
+fn send<D: 'static>(
+    handle: &LoopHandle<'static, D>,
+    conn: &Rc<RefCell<Conn>>,
+    line: Vec<u8>,
+) -> bool {
     let mut c = conn.borrow_mut();
     if c.gone {
         return false;
@@ -163,20 +193,25 @@ fn send<D: 'static>(handle: &LoopHandle<'static, D>, conn: &Rc<RefCell<Conn>>, l
             return false;
         };
         let weak = Rc::downgrade(conn);
-        let token = handle.insert_source(Generic::new(fd, Interest::WRITE, Mode::Level), move |_, _, _| {
-            let Some(conn) = weak.upgrade() else { return Ok(PostAction::Remove) };
-            let mut c = conn.borrow_mut();
-            let Conn { stream, outbox, .. } = &mut *c;
-            let result = outbox.flush(&*stream);
-            if result.is_ok() && !c.outbox.lines.is_empty() {
-                return Ok(PostAction::Continue);
-            }
-            c.writer = None;
-            if result.is_err() {
-                c.end();
-            }
-            Ok(PostAction::Remove)
-        });
+        let token = handle.insert_source(
+            Generic::new(fd, Interest::WRITE, Mode::Level),
+            move |_, _, _| {
+                let Some(conn) = weak.upgrade() else {
+                    return Ok(PostAction::Remove);
+                };
+                let mut c = conn.borrow_mut();
+                let Conn { stream, outbox, .. } = &mut *c;
+                let result = outbox.flush(&*stream);
+                if result.is_ok() && !c.outbox.lines.is_empty() {
+                    return Ok(PostAction::Continue);
+                }
+                c.writer = None;
+                if result.is_err() {
+                    c.end();
+                }
+                Ok(PostAction::Remove)
+            },
+        );
         match token {
             Ok(token) => c.writer = Some(token),
             Err(_) => {
@@ -189,69 +224,79 @@ fn send<D: 'static>(handle: &LoopHandle<'static, D>, conn: &Rc<RefCell<Conn>>, l
 }
 
 fn accept(handle: &LoopHandle<'static, State>, stream: UnixStream) {
-    let conn = match stream.set_nonblocking(true).and_then(|()| Conn::new(&stream)) {
+    let conn = match stream
+        .set_nonblocking(true)
+        .and_then(|()| Conn::new(&stream))
+    {
         Ok(conn) => conn,
         Err(e) => return tracing::warn!(%e, "ipc client"),
     };
     let writer = handle.clone();
     let mut buf = Vec::new();
     let who = Rc::as_ptr(&conn) as usize;
-    let result = handle.insert_source(Generic::new(stream, Interest::READ, Mode::Level), move |_, stream, state| {
-        let mut chunk = [0; 4096];
-        let n = match (&**stream).read(&mut chunk) {
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => return Ok(PostAction::Continue),
-            Ok(0) | Err(_) => {
-                state.chooser_gone(who);
-                return Ok(PostAction::Remove);
-            }
-            Ok(n) => n,
-        };
-        buf.extend_from_slice(&chunk[..n]);
-        while let Some(end) = buf.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = buf.drain(..=end).collect();
-            let reply: Reply = match serde_json::from_slice::<Request>(&line) {
-                Ok(Request::EventStream) => {
-                    if let Some(ipc) = &mut state.ipc {
-                        ipc.subscribers.push(conn.clone());
-                    }
-                    Ok(Response::Handled)
+    let result = handle.insert_source(
+        Generic::new(stream, Interest::READ, Mode::Level),
+        move |_, stream, state| {
+            let mut chunk = [0; 4096];
+            let n = match (&**stream).read(&mut chunk) {
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {
+                    return Ok(PostAction::Continue);
                 }
-                // Answered once the person picks.
-                Ok(Request::ChooseShare { displays, windows }) => {
-                    let (writer, conn) = (writer.clone(), conn.clone());
-                    let answer = Box::new(move |target| {
-                        let mut out = serde_json::to_vec(&Reply::Ok(Response::Chosen(target))).unwrap();
-                        out.push(b'\n');
-                        send(&writer, &conn, out);
-                    });
-                    match state.chooser_open(displays, windows, answer, who) {
-                        Ok(()) => continue,
-                        Err(e) => Err(e),
-                    }
+                Ok(0) | Err(_) => {
+                    state.chooser_gone(who);
+                    return Ok(PostAction::Remove);
                 }
-                Ok(Request::PickColor) => {
-                    let (writer, conn) = (writer.clone(), conn.clone());
-                    let answer = Box::new(move |color| {
-                        let mut out = serde_json::to_vec(&Reply::Ok(Response::Color(color))).unwrap();
-                        out.push(b'\n');
-                        send(&writer, &conn, out);
-                    });
-                    match state.picker_open(Some(answer)) {
-                        Ok(()) => continue,
-                        Err(e) => Err(e),
-                    }
-                }
-                Ok(request) => state.handle_request(request),
-                Err(e) => Err(format!("bad request: {e}")),
+                Ok(n) => n,
             };
-            let mut out = serde_json::to_vec(&reply).unwrap();
-            out.push(b'\n');
-            if !send(&writer, &conn, out) {
-                return Ok(PostAction::Remove);
+            buf.extend_from_slice(&chunk[..n]);
+            while let Some(end) = buf.iter().position(|&b| b == b'\n') {
+                let line: Vec<u8> = buf.drain(..=end).collect();
+                let reply: Reply = match serde_json::from_slice::<Request>(&line) {
+                    Ok(Request::EventStream) => {
+                        if let Some(ipc) = &mut state.ipc {
+                            ipc.subscribers.push(conn.clone());
+                        }
+                        Ok(Response::Handled)
+                    }
+                    // Answered once the person picks.
+                    Ok(Request::ChooseShare { displays, windows }) => {
+                        let (writer, conn) = (writer.clone(), conn.clone());
+                        let answer = Box::new(move |target| {
+                            let mut out =
+                                serde_json::to_vec(&Reply::Ok(Response::Chosen(target))).unwrap();
+                            out.push(b'\n');
+                            send(&writer, &conn, out);
+                        });
+                        match state.chooser_open(displays, windows, answer, who) {
+                            Ok(()) => continue,
+                            Err(e) => Err(e),
+                        }
+                    }
+                    Ok(Request::PickColor) => {
+                        let (writer, conn) = (writer.clone(), conn.clone());
+                        let answer = Box::new(move |color| {
+                            let mut out =
+                                serde_json::to_vec(&Reply::Ok(Response::Color(color))).unwrap();
+                            out.push(b'\n');
+                            send(&writer, &conn, out);
+                        });
+                        match state.picker_open(Some(answer)) {
+                            Ok(()) => continue,
+                            Err(e) => Err(e),
+                        }
+                    }
+                    Ok(request) => state.handle_request(request),
+                    Err(e) => Err(format!("bad request: {e}")),
+                };
+                let mut out = serde_json::to_vec(&reply).unwrap();
+                out.push(b'\n');
+                if !send(&writer, &conn, out) {
+                    return Ok(PostAction::Remove);
+                }
             }
-        }
-        Ok(PostAction::Continue)
-    });
+            Ok(PostAction::Continue)
+        },
+    );
     if let Err(e) = result {
         tracing::warn!(error = %e.error, "ipc client source");
     }
@@ -266,7 +311,11 @@ impl Subline {
 }
 
 pub fn ipc_window(window: &Window) -> subline_ipc::Window {
-    subline_ipc::Window { id: window_id(window), app_id: crate::state::window_app_id(window), title: crate::state::window_title(window) }
+    subline_ipc::Window {
+        id: window_id(window),
+        app_id: crate::state::window_app_id(window),
+        title: crate::state::window_title(window),
+    }
 }
 
 #[cfg(test)]
@@ -290,15 +339,27 @@ mod tests {
             sent += 1;
             assert!(sent < 1_000_000, "never let go");
         }
-        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
         assert!(sent > BEHIND, "the socket holds some");
-        assert!(!send(&event_loop.handle(), &conn, line.clone()), "stays gone");
+        assert!(
+            !send(&event_loop.handle(), &conn, line.clone()),
+            "stays gone"
+        );
         event_loop.dispatch(Some(Duration::ZERO), &mut ()).unwrap();
         drop(ours);
-        theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        theirs
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         let mut got = Vec::new();
         theirs.read_to_end(&mut got).unwrap();
-        assert!(got.len() >= (sent - BEHIND) * line.len(), "what the socket took, then the end");
+        assert!(
+            got.len() >= (sent - BEHIND) * line.len(),
+            "what the socket took, then the end"
+        );
     }
 
     #[test]
@@ -321,13 +382,24 @@ mod tests {
         });
         let total = 2000;
         for n in 0..total {
-            assert!(send(&event_loop.handle(), &conn, format!("{n:0>4000}\n").into_bytes()), "line {n}");
+            assert!(
+                send(
+                    &event_loop.handle(),
+                    &conn,
+                    format!("{n:0>4000}\n").into_bytes()
+                ),
+                "line {n}"
+            );
             while conn.borrow().outbox.lines.len() > BEHIND / 2 {
-                event_loop.dispatch(Some(Duration::from_millis(100)), &mut ()).unwrap();
+                event_loop
+                    .dispatch(Some(Duration::from_millis(100)), &mut ())
+                    .unwrap();
             }
         }
         while conn.borrow().writer.is_some() {
-            event_loop.dispatch(Some(Duration::from_millis(100)), &mut ()).unwrap();
+            event_loop
+                .dispatch(Some(Duration::from_millis(100)), &mut ())
+                .unwrap();
         }
         assert!(conn.borrow().outbox.lines.is_empty());
         drop(conn);

@@ -34,12 +34,21 @@ impl Instance {
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)
-            .env("RUST_LOG", std::env::var("SUBLINE_TEST_LOG").unwrap_or_else(|_| "info".into()))
+            .env(
+                "RUST_LOG",
+                std::env::var("SUBLINE_TEST_LOG").unwrap_or_else(|_| "info".into()),
+            )
             .stdout(log.try_clone().unwrap())
             .stderr(log)
             .spawn()
             .unwrap();
-        let mut instance = Self { child, dir: dir.to_owned(), bin, wayland: PathBuf::new(), ipc: PathBuf::new() };
+        let mut instance = Self {
+            child,
+            dir: dir.to_owned(),
+            bin,
+            wayland: PathBuf::new(),
+            ipc: PathBuf::new(),
+        };
         (instance.wayland, instance.ipc) = instance.sockets();
         instance.answering();
         instance
@@ -48,9 +57,20 @@ impl Instance {
     /// Up to its first answer: a fresh start under load may take longer than one reply's wait.
     fn answering(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(30);
-        while !matches!(self.try_send(&Request::Version), Some(Response::Version { .. })) {
-            assert!(self.child.try_wait().unwrap().is_none(), "subline exited:\n{}", self.log());
-            assert!(Instant::now() < deadline, "no first answer:\n{}", self.log());
+        while !matches!(
+            self.try_send(&Request::Version),
+            Some(Response::Version { .. })
+        ) {
+            assert!(
+                self.child.try_wait().unwrap().is_none(),
+                "subline exited:\n{}",
+                self.log()
+            );
+            assert!(
+                Instant::now() < deadline,
+                "no first answer:\n{}",
+                self.log()
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -58,7 +78,11 @@ impl Instance {
     fn sockets(&mut self) -> (PathBuf, PathBuf) {
         let dir = self.dir.clone();
         wait_for("sockets", || {
-            assert!(self.child.try_wait().unwrap().is_none(), "subline exited:\n{}", self.log());
+            assert!(
+                self.child.try_wait().unwrap().is_none(),
+                "subline exited:\n{}",
+                self.log()
+            );
             common::sockets(&dir)
         })
     }
@@ -82,29 +106,54 @@ impl Instance {
         self.state()
             .cells
             .iter()
-            .map(|w| w.tiles.iter().map(|c| c.window.app_id.clone().unwrap_or_default()).collect::<Vec<_>>())
+            .map(|w| {
+                w.tiles
+                    .iter()
+                    .map(|c| c.window.app_id.clone().unwrap_or_default())
+                    .collect::<Vec<_>>()
+            })
             .filter(|w| !w.is_empty())
             .collect()
     }
 
     fn exe(&self) -> String {
-        fs::read_link(format!("/proc/{}/exe", self.child.id())).unwrap().to_string_lossy().into_owned()
+        fs::read_link(format!("/proc/{}/exe", self.child.id()))
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
     }
 
     fn fds(&self) -> usize {
-        fs::read_dir(format!("/proc/{}/fd", self.child.id())).unwrap().count()
+        fs::read_dir(format!("/proc/{}/fd", self.child.id()))
+            .unwrap()
+            .count()
     }
 
     /// Restarts it and waits for the new image to answer.
     fn restart(&mut self) {
-        assert_eq!(self.try_send(&Request::Restart), Some(Response::Handled), "answered before it goes");
+        assert_eq!(
+            self.try_send(&Request::Restart),
+            Some(Response::Handled),
+            "answered before it goes"
+        );
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
-            assert!(self.child.try_wait().unwrap().is_none(), "subline exited on restart:\n{}", self.log());
-            if matches!(self.try_send(&Request::Version), Some(Response::Version { .. })) {
+            assert!(
+                self.child.try_wait().unwrap().is_none(),
+                "subline exited on restart:\n{}",
+                self.log()
+            );
+            if matches!(
+                self.try_send(&Request::Version),
+                Some(Response::Version { .. })
+            ) {
                 break;
             }
-            assert!(Instant::now() < deadline, "no answer after the restart:\n{}", self.log());
+            assert!(
+                Instant::now() < deadline,
+                "no answer after the restart:\n{}",
+                self.log()
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -139,7 +188,11 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
     fs::create_dir_all(dir.join("applications")).unwrap();
     fs::write(dir.join("subline/config.toml"), "version = 1\n").unwrap();
     for app in ["a", "b"] {
-        fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
+        fs::write(
+            dir.join(format!("applications/test.{app}.desktop")),
+            "[Desktop Entry]\nType=Application\nName=T\nExec=true\n",
+        )
+        .unwrap();
     }
     let mut sl = Instance::start(&dir);
     let pid = sl.child.id();
@@ -154,7 +207,13 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
     sl.try_send(&Request::Cell(9));
     sl.try_send(&Request::Action(subline_ipc::Action::FocusDisplayLeft));
     sl.try_send(&Request::Cell(1));
-    let cells = |sl: &Instance| sl.state().displays.iter().map(|d| d.cell).collect::<Vec<_>>();
+    let cells = |sl: &Instance| {
+        sl.state()
+            .displays
+            .iter()
+            .map(|d| d.cell)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(cells(&sl), [0, 8]);
     let mut windows = Vec::new();
     for (n, app) in ["test.a", "test.b"].into_iter().enumerate() {
@@ -168,29 +227,57 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
     sl.restart();
     // Saved at once, not a second later as a change is.
     let saved = fs::read_to_string(dir.join("subline/session.json")).unwrap();
-    assert!(saved.contains("test.a") && saved.contains("test.b"), "{saved}");
+    assert!(
+        saved.contains("test.a") && saved.contains("test.b"),
+        "{saved}"
+    );
     assert_eq!(sl.child.id(), pid);
     assert_eq!(sl.exe(), sl.bin.to_string_lossy(), "the replaced file runs");
-    assert_eq!(sl.sockets(), (wayland.clone(), ipc.clone()), "the same display and IPC socket");
+    assert_eq!(
+        sl.sockets(),
+        (wayland.clone(), ipc.clone()),
+        "the same display and IPC socket"
+    );
     let log = sl.log();
     assert!(log.contains("restarted"), "{log}");
-    assert!(sl.fds() <= fds + 3, "descriptors leaked across exec: {} before, {} after", fds, sl.fds());
+    assert!(
+        sl.fds() <= fds + 3,
+        "descriptors leaked across exec: {} before, {} after",
+        fds,
+        sl.fds()
+    );
     drop(windows);
 
     // The apps are started again; their windows go back where they were, whatever the order.
     assert!(sl.apps().is_empty(), "{:?}", sl.apps());
-    let windows: Vec<TestWindow> = ["test.b", "test.a"].into_iter().map(|app| TestWindow::open(&wayland, app, 0xff303030)).collect();
+    let windows: Vec<TestWindow> = ["test.b", "test.a"]
+        .into_iter()
+        .map(|app| TestWindow::open(&wayland, app, 0xff303030))
+        .collect();
     for w in &windows {
-        wait_for("drawn again", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+        wait_for("drawn again", || {
+            (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+        });
     }
-    wait_for("the arrangement back", || (sl.apps() == before).then_some(()));
-    assert_eq!(cells(&sl), [0, 8], "each display on the cell it was on, whatever grid.start says");
+    wait_for("the arrangement back", || {
+        (sl.apps() == before).then_some(())
+    });
+    assert_eq!(
+        cells(&sl),
+        [0, 8],
+        "each display on the cell it was on, whatever grid.start says"
+    );
     drop(windows);
 
     // Again: the new image restarts as the first did.
     sl.restart();
     assert_eq!(sl.sockets(), (wayland, ipc));
-    assert!(sl.fds() <= fds + 3, "descriptors leaked across two execs: {} before, {} after", fds, sl.fds());
+    assert!(
+        sl.fds() <= fds + 3,
+        "descriptors leaked across two execs: {} before, {} after",
+        fds,
+        sl.fds()
+    );
 }
 
 #[test]
@@ -199,15 +286,23 @@ fn a_locked_session_comes_back_locked() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
     let mut sl = Instance::start(&dir);
-    assert_eq!(sl.try_send(&Request::Action(subline_ipc::Action::Lock)), Some(Response::Handled));
+    assert_eq!(
+        sl.try_send(&Request::Action(subline_ipc::Action::Lock)),
+        Some(Response::Handled)
+    );
     wait_for("locked", || sl.state().locked.then_some(()));
     sl.restart();
     sl.sockets();
-    let s = wait_for("locked again", || Some(sl.state()).filter(|s| s.locked && s.power.lock == "locked"));
+    let s = wait_for("locked again", || {
+        Some(sl.state()).filter(|s| s.locked && s.power.lock == "locked")
+    });
     assert_eq!(s.power.holder.as_deref(), Some("own"));
 
     // Unlocked, the next restart comes back unlocked (the lock is taken before the first answer).
-    assert_eq!(sl.try_send(&Request::Power(subline_ipc::PowerHook::Unlock)), Some(Response::Handled));
+    assert_eq!(
+        sl.try_send(&Request::Power(subline_ipc::PowerHook::Unlock)),
+        Some(Response::Handled)
+    );
     wait_for("unlocked", || (!sl.state().locked).then_some(()));
     sl.restart();
     sl.sockets();
@@ -225,12 +320,23 @@ fn a_restart_goes_into_another_binary_that_fits() {
     fs::create_dir_all(dir.join("subline")).unwrap();
     let mut sl = Instance::start(&dir);
     let pid = sl.child.id();
-    let send = |sl: &Instance, binary: &Path| Socket::connect_to(&sl.ipc).unwrap().send(&Request::RestartInto { binary: binary.to_owned() }).unwrap();
+    let send = |sl: &Instance, binary: &Path| {
+        Socket::connect_to(&sl.ipc)
+            .unwrap()
+            .send(&Request::RestartInto {
+                binary: binary.to_owned(),
+            })
+            .unwrap()
+    };
 
     let loose = dir.join("loose/subline");
     install(&loose);
     fs::set_permissions(&loose, fs::Permissions::from_mode(0o777)).unwrap();
-    for refused in [loose.as_path(), Path::new("relative/subline"), &dir.join("missing")] {
+    for refused in [
+        loose.as_path(),
+        Path::new("relative/subline"),
+        &dir.join("missing"),
+    ] {
         let answer = send(&sl, refused);
         assert!(answer.is_err(), "{} was taken", refused.display());
     }
@@ -239,10 +345,22 @@ fn a_restart_goes_into_another_binary_that_fits() {
 
     let other = dir.join("dev/subline");
     install(&other);
-    assert_eq!(send(&sl, &other), Ok(Response::Handled), "answered before it goes");
+    assert_eq!(
+        send(&sl, &other),
+        Ok(Response::Handled),
+        "answered before it goes"
+    );
     wait_for("the new image", || {
-        assert!(sl.child.try_wait().unwrap().is_none(), "subline exited on restart:\n{}", sl.log());
-        matches!(sl.try_send(&Request::Version), Some(Response::Version { .. })).then_some(())
+        assert!(
+            sl.child.try_wait().unwrap().is_none(),
+            "subline exited on restart:\n{}",
+            sl.log()
+        );
+        matches!(
+            sl.try_send(&Request::Version),
+            Some(Response::Version { .. })
+        )
+        .then_some(())
     });
     assert_eq!(sl.child.id(), pid);
     assert_eq!(sl.exe(), other.to_string_lossy());

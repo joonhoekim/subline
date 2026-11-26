@@ -9,7 +9,10 @@ pub struct VelocityTracker {
 
 impl VelocityTracker {
     pub fn new(window_us: u64) -> Self {
-        Self { window_us, samples: VecDeque::new() }
+        Self {
+            window_us,
+            samples: VecDeque::new(),
+        }
     }
 
     pub fn push(&mut self, t_us: u64, value: f64) {
@@ -17,7 +20,11 @@ impl VelocityTracker {
             self.samples.clear();
         }
         self.samples.push_back((t_us, value));
-        while self.samples.front().is_some_and(|&(t, _)| t + self.window_us < t_us) {
+        while self
+            .samples
+            .front()
+            .is_some_and(|&(t, _)| t + self.window_us < t_us)
+        {
             self.samples.pop_front();
         }
     }

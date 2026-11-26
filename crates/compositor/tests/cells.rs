@@ -1,6 +1,5 @@
 mod common;
 
-
 use common::{Compositor, wait_for};
 use subline_ipc::{Request, View};
 
@@ -21,20 +20,35 @@ fn home_has_the_dock_until_the_keyboard_comes_up() {
     let config = "version = 1\n[dock]\npinned = [\"test.p\"]\n";
     let compositor = Compositor::new("1520x952").config(config).start();
     compositor.wait_still();
-    assert!(colorful(compositor.screenshot().pixel(DOCK_TILE)), "the dock is on home");
+    assert!(
+        colorful(compositor.screenshot().pixel(DOCK_TILE)),
+        "the dock is on home"
+    );
 
     let _a = compositor.window("test.a");
-    wait_for("the cell view", || (compositor.state().view == View::Cell).then_some(()));
+    wait_for("the cell view", || {
+        (compositor.state().view == View::Cell).then_some(())
+    });
     compositor.wait_still();
-    assert_eq!(compositor.screenshot().pixel(DOCK_TILE), [0x80; 3], "not over the cell view");
+    assert_eq!(
+        compositor.screenshot().pixel(DOCK_TILE),
+        [0x80; 3],
+        "not over the cell view"
+    );
 
     go(&compositor, 1);
     compositor.wait_still();
-    assert!(colorful(compositor.screenshot().pixel(DOCK_TILE)), "an empty cell's home has it too");
+    assert!(
+        colorful(compositor.screenshot().pixel(DOCK_TILE)),
+        "an empty cell's home has it too"
+    );
 
     // Home search brings the keyboard up over it.
     compositor.tap((0.5, 176.0 / 952.0));
     wait_for("the keyboard", || compositor.state().osk.then_some(()));
     compositor.wait_still();
-    assert!(!colorful(compositor.screenshot().pixel(DOCK_TILE)), "the dock is behind the keyboard");
+    assert!(
+        !colorful(compositor.screenshot().pixel(DOCK_TILE)),
+        "the dock is behind the keyboard"
+    );
 }

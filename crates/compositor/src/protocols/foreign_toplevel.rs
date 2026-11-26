@@ -21,7 +21,9 @@ use smithay::{
     wayland::{
         Dispatch2, GlobalDispatch2,
         compositor::with_states,
-        foreign_toplevel_list::{ForeignToplevelHandle, ForeignToplevelListHandler, ForeignToplevelListState},
+        foreign_toplevel_list::{
+            ForeignToplevelHandle, ForeignToplevelListHandler, ForeignToplevelListState,
+        },
         shell::xdg::XdgToplevelSurfaceData,
     },
 };
@@ -61,7 +63,13 @@ pub struct WlrHandleData(WlSurface);
 impl ForeignToplevels {
     pub fn new(dh: &DisplayHandle) -> Self {
         dh.create_global::<Subline, ZwlrForeignToplevelManagerV1, _>(WLR_VERSION, WlrGlobal);
-        Self { list: ForeignToplevelListState::new_with_filter::<Subline>(dh, super::unrestricted), managers: Vec::new(), toplevels: Vec::new(), refreshed: None, behind: false }
+        Self {
+            list: ForeignToplevelListState::new_with_filter::<Subline>(dh, super::unrestricted),
+            managers: Vec::new(),
+            toplevels: Vec::new(),
+            refreshed: None,
+            behind: false,
+        }
     }
 }
 
@@ -72,23 +80,49 @@ impl ForeignToplevelListHandler for Subline {
 }
 
 fn title_and_app_id(window: &Window) -> (String, String) {
-    let Some(toplevel) = window.toplevel() else { return Default::default() };
+    let Some(toplevel) = window.toplevel() else {
+        return Default::default();
+    };
     with_states(toplevel.wl_surface(), |states| {
-        let data = states.data_map.get::<XdgToplevelSurfaceData>().map(|d| d.lock().unwrap());
-        data.map(|d| (d.title.clone().unwrap_or_default(), d.app_id.clone().unwrap_or_default())).unwrap_or_default()
+        let data = states
+            .data_map
+            .get::<XdgToplevelSurfaceData>()
+            .map(|d| d.lock().unwrap());
+        data.map(|d| {
+            (
+                d.title.clone().unwrap_or_default(),
+                d.app_id.clone().unwrap_or_default(),
+            )
+        })
+        .unwrap_or_default()
     })
 }
 
 fn wlr_states(activated: bool, fullscreen: bool) -> Vec<u8> {
     use zwlr_foreign_toplevel_handle_v1::State;
-    let states = [(activated, State::Activated), (fullscreen, State::Fullscreen)];
-    states.iter().filter(|(on, _)| *on).flat_map(|(_, s)| (*s as u32).to_ne_bytes()).collect()
+    let states = [
+        (activated, State::Activated),
+        (fullscreen, State::Fullscreen),
+    ];
+    states
+        .iter()
+        .filter(|(on, _)| *on)
+        .flat_map(|(_, s)| (*s as u32).to_ne_bytes())
+        .collect()
 }
 
 /// Tells `handle` which of its client's outputs the window is on, if that changed.
-fn send_outputs(handle: &ZwlrForeignToplevelHandleV1, told: &mut Vec<WlOutput>, output: Option<&Output>) -> bool {
-    let Some(client) = handle.client() else { return false };
-    let now: Vec<WlOutput> = output.map(|o| o.client_outputs(&client).collect()).unwrap_or_default();
+fn send_outputs(
+    handle: &ZwlrForeignToplevelHandleV1,
+    told: &mut Vec<WlOutput>,
+    output: Option<&Output>,
+) -> bool {
+    let Some(client) = handle.client() else {
+        return false;
+    };
+    let now: Vec<WlOutput> = output
+        .map(|o| o.client_outputs(&client).collect())
+        .unwrap_or_default();
     told.retain(|o| o.is_alive());
     if *told == now {
         return false;
@@ -105,9 +139,17 @@ fn send_outputs(handle: &ZwlrForeignToplevelHandleV1, told: &mut Vec<WlOutput>, 
 
 impl Toplevel {
     fn add_wlr(&mut self, dh: &DisplayHandle, manager: &ZwlrForeignToplevelManagerV1) {
-        let Some(client) = manager.client() else { return };
+        let Some(client) = manager.client() else {
+            return;
+        };
         let surface = self.window.toplevel().unwrap().wl_surface().clone();
-        let Ok(handle) = client.create_resource::<ZwlrForeignToplevelHandleV1, _, Subline>(dh, manager.version(), WlrHandleData(surface)) else { return };
+        let Ok(handle) = client.create_resource::<ZwlrForeignToplevelHandleV1, _, Subline>(
+            dh,
+            manager.version(),
+            WlrHandleData(surface),
+        ) else {
+            return;
+        };
         manager.toplevel(&handle);
         handle.title(self.title.clone());
         handle.app_id(self.app_id.clone());
@@ -129,7 +171,11 @@ impl Subline {
     pub fn foreign_toplevels_tick(&mut self) {
         let now = std::time::Instant::now();
         let ft = &mut self.protocols.foreign_toplevels;
-        if self.frames.ticked() || ft.refreshed.is_none_or(|at| now.duration_since(at) >= REFRESH) {
+        if self.frames.ticked()
+            || ft
+                .refreshed
+                .is_none_or(|at| now.duration_since(at) >= REFRESH)
+        {
             ft.refreshed = Some(now);
             self.foreign_toplevels_refresh();
         } else if !std::mem::replace(&mut ft.behind, true) {
@@ -148,7 +194,14 @@ impl Subline {
     /// Brings task bars up to date with the windows.
     pub fn foreign_toplevels_refresh(&mut self) {
         let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
-        let windows: Vec<Window> = self.all_windows().chain(self.dialogs.iter()).chain(self.pip.windows()).chain(self.drawers.windows()).filter(|w| w.toplevel().is_some()).cloned().collect();
+        let windows: Vec<Window> = self
+            .all_windows()
+            .chain(self.dialogs.iter())
+            .chain(self.pip.windows())
+            .chain(self.drawers.windows())
+            .filter(|w| w.toplevel().is_some())
+            .cloned()
+            .collect();
         let dh = self.display_handle.clone();
 
         let ft = &mut self.protocols.foreign_toplevels;
@@ -182,9 +235,20 @@ impl Subline {
             let output = self.output_of(window);
             let ft = &mut self.protocols.foreign_toplevels;
             let Some(t) = ft.toplevels.iter_mut().find(|t| &t.window == window) else {
-                let ext = ft.list.new_toplevel::<Subline>(title.clone(), app_id.clone());
+                let ext = ft
+                    .list
+                    .new_toplevel::<Subline>(title.clone(), app_id.clone());
                 ext.user_data().insert_if_missing(|| window.clone());
-                let mut t = Toplevel { window: window.clone(), title, app_id, activated, fullscreen, output, ext, wlr: Vec::new() };
+                let mut t = Toplevel {
+                    window: window.clone(),
+                    title,
+                    app_id,
+                    activated,
+                    fullscreen,
+                    output,
+                    ext,
+                    wlr: Vec::new(),
+                };
                 for manager in &ft.managers {
                     t.add_wlr(&dh, manager);
                 }
@@ -222,7 +286,8 @@ impl Subline {
                 }
             }
             sent |= title_changed || app_id_changed;
-            (t.title, t.app_id, t.activated, t.fullscreen, t.output) = (title, app_id, activated, fullscreen, output);
+            (t.title, t.app_id, t.activated, t.fullscreen, t.output) =
+                (title, app_id, activated, fullscreen, output);
         }
         // The loop runs this after dispatching; what changed goes out without waiting for a frame.
         if sent {
@@ -232,7 +297,12 @@ impl Subline {
 
     /// Each window task bars know of, with its ext-foreign-toplevel-list identifier.
     pub fn foreign_toplevel_ids(&self) -> Vec<(Window, String)> {
-        self.protocols.foreign_toplevels.toplevels.iter().map(|t| (t.window.clone(), t.ext.identifier())).collect()
+        self.protocols
+            .foreign_toplevels
+            .toplevels
+            .iter()
+            .map(|t| (t.window.clone(), t.ext.identifier()))
+            .collect()
     }
 
     /// The window a foreign-toplevel-list handle stands for.
@@ -242,7 +312,14 @@ impl Subline {
 }
 
 impl GlobalDispatch2<ZwlrForeignToplevelManagerV1, Subline> for WlrGlobal {
-    fn bind(&self, state: &mut Subline, dh: &DisplayHandle, _: &Client, manager: New<ZwlrForeignToplevelManagerV1>, data_init: &mut DataInit<'_, Subline>) {
+    fn bind(
+        &self,
+        state: &mut Subline,
+        dh: &DisplayHandle,
+        _: &Client,
+        manager: New<ZwlrForeignToplevelManagerV1>,
+        data_init: &mut DataInit<'_, Subline>,
+    ) {
         let manager = data_init.init(manager, WlrManagerData);
         let ft = &mut state.protocols.foreign_toplevels;
         for t in &mut ft.toplevels {
@@ -257,29 +334,66 @@ impl GlobalDispatch2<ZwlrForeignToplevelManagerV1, Subline> for WlrGlobal {
 }
 
 impl Dispatch2<ZwlrForeignToplevelManagerV1, Subline> for WlrManagerData {
-    fn request(&self, state: &mut Subline, _: &Client, manager: &ZwlrForeignToplevelManagerV1, request: zwlr_foreign_toplevel_manager_v1::Request, _: &DisplayHandle, _: &mut DataInit<'_, Subline>) {
+    fn request(
+        &self,
+        state: &mut Subline,
+        _: &Client,
+        manager: &ZwlrForeignToplevelManagerV1,
+        request: zwlr_foreign_toplevel_manager_v1::Request,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Subline>,
+    ) {
         if let zwlr_foreign_toplevel_manager_v1::Request::Stop = request {
             manager.finished();
-            state.protocols.foreign_toplevels.managers.retain(|m| m != manager);
+            state
+                .protocols
+                .foreign_toplevels
+                .managers
+                .retain(|m| m != manager);
         }
     }
 
     fn destroyed(&self, state: &mut Subline, _: ClientId, manager: &ZwlrForeignToplevelManagerV1) {
-        state.protocols.foreign_toplevels.managers.retain(|m| m != manager);
+        state
+            .protocols
+            .foreign_toplevels
+            .managers
+            .retain(|m| m != manager);
     }
 }
 
 impl Dispatch2<ZwlrForeignToplevelHandleV1, Subline> for WlrHandleData {
-    fn request(&self, state: &mut Subline, _: &Client, _: &ZwlrForeignToplevelHandleV1, request: zwlr_foreign_toplevel_handle_v1::Request, _: &DisplayHandle, _: &mut DataInit<'_, Subline>) {
-        let Some(window) = state.window_for_surface(&self.0) else { return };
+    fn request(
+        &self,
+        state: &mut Subline,
+        _: &Client,
+        _: &ZwlrForeignToplevelHandleV1,
+        request: zwlr_foreign_toplevel_handle_v1::Request,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Subline>,
+    ) {
+        let Some(window) = state.window_for_surface(&self.0) else {
+            return;
+        };
         match request {
             zwlr_foreign_toplevel_handle_v1::Request::Activate { .. } => {
-                let target = crate::state::parent_of(&window).and_then(|p| state.window_for_surface(&p)).unwrap_or(window);
+                let target = crate::state::parent_of(&window)
+                    .and_then(|p| state.window_for_surface(&p))
+                    .unwrap_or(window);
                 state.go_to_window(&target);
             }
-            zwlr_foreign_toplevel_handle_v1::Request::Close => window.toplevel().unwrap().send_close(),
-            zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { output } => state.set_fullscreen(&window, true, output.as_ref().and_then(Output::from_resource)),
-            zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => state.set_fullscreen(&window, false, None),
+            zwlr_foreign_toplevel_handle_v1::Request::Close => {
+                window.toplevel().unwrap().send_close()
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { output } => state
+                .set_fullscreen(
+                    &window,
+                    true,
+                    output.as_ref().and_then(Output::from_resource),
+                ),
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => {
+                state.set_fullscreen(&window, false, None)
+            }
             _ => {}
         }
     }

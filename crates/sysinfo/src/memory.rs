@@ -23,12 +23,29 @@ pub fn parse(meminfo: &str) -> Option<Memory> {
     let field = |key: &str| {
         meminfo.lines().find_map(|l| {
             let (name, rest) = l.split_once(':')?;
-            (name == key).then(|| rest.split_whitespace().next()?.parse::<u64>().ok().map(|kib| kib * 1024)).flatten()
+            (name == key)
+                .then(|| {
+                    rest.split_whitespace()
+                        .next()?
+                        .parse::<u64>()
+                        .ok()
+                        .map(|kib| kib * 1024)
+                })
+                .flatten()
         })
     };
     let total = field("MemTotal")?;
-    let available = field("MemAvailable").or_else(|| Some(field("MemFree")? + field("Buffers").unwrap_or(0) + field("Cached").unwrap_or(0))).unwrap_or(0);
-    Some(Memory { total, available, swap_total: field("SwapTotal").unwrap_or(0), swap_free: field("SwapFree").unwrap_or(0) })
+    let available = field("MemAvailable")
+        .or_else(|| {
+            Some(field("MemFree")? + field("Buffers").unwrap_or(0) + field("Cached").unwrap_or(0))
+        })
+        .unwrap_or(0);
+    Some(Memory {
+        total,
+        available,
+        swap_total: field("SwapTotal").unwrap_or(0),
+        swap_free: field("SwapFree").unwrap_or(0),
+    })
 }
 
 impl Sampler for Memory {

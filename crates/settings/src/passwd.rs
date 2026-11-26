@@ -34,11 +34,20 @@ enum Prompt {
 
 /// The prompt the output ends with, as passwd and PAM ask in the C locale.
 fn prompt(tail: &str) -> Option<Prompt> {
-    let last = tail.trim_end().rsplit(['\n', '\r']).next().unwrap_or_default().to_lowercase();
+    let last = tail
+        .trim_end()
+        .rsplit(['\n', '\r'])
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
     if !last.ends_with(':') || !last.contains("password") {
         return None;
     }
-    if last.contains("current") || last.contains("old") || last.starts_with("password") || last.contains("(current)") {
+    if last.contains("current")
+        || last.contains("old")
+        || last.starts_with("password")
+        || last.contains("(current)")
+    {
         Some(Prompt::Current)
     } else if last.contains("retype") || last.contains("re-enter") || last.contains("again") {
         Some(Prompt::Again)
@@ -64,7 +73,10 @@ fn classify(output: &str, success: bool, answered_new: bool) -> Outcome {
     let lower = output.to_lowercase();
     if success {
         Outcome::Changed
-    } else if !answered_new && (lower.contains("authentication token manipulation error") || lower.contains("authentication failure")) {
+    } else if !answered_new
+        && (lower.contains("authentication token manipulation error")
+            || lower.contains("authentication failure"))
+    {
         Outcome::WrongCurrent
     } else if lower.contains("bad password") || lower.contains("maximum number of retries") {
         Outcome::Rejected(reason(output))
@@ -75,7 +87,15 @@ fn classify(output: &str, success: bool, answered_new: bool) -> Outcome {
 
 fn pty() -> std::io::Result<(OwnedFd, OwnedFd)> {
     let (mut master, mut slave) = (0, 0);
-    let r = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), std::ptr::null()) };
+    let r = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
     if r != 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -97,8 +117,14 @@ pub fn change(program: &[&str], current: &str, new: &str) -> Outcome {
 fn run(program: &[&str], current: &str, new: &str) -> std::io::Result<Outcome> {
     let (master, slave) = pty()?;
     let mut command = Command::new(program[0]);
-    command.args(&program[1..]).env("LC_ALL", "C").env("LANGUAGE", "C");
-    command.stdin(Stdio::from(slave.try_clone()?)).stdout(Stdio::from(slave.try_clone()?)).stderr(Stdio::from(slave.try_clone()?));
+    command
+        .args(&program[1..])
+        .env("LC_ALL", "C")
+        .env("LANGUAGE", "C");
+    command
+        .stdin(Stdio::from(slave.try_clone()?))
+        .stdout(Stdio::from(slave.try_clone()?))
+        .stderr(Stdio::from(slave.try_clone()?));
     unsafe {
         command.pre_exec(|| {
             if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
@@ -138,7 +164,9 @@ fn run(program: &[&str], current: &str, new: &str) -> std::io::Result<Outcome> {
             // EIO: the other end closed.
             Err(_) => break None,
         }
-        let Some(p) = prompt(&output[since..]) else { continue };
+        let Some(p) = prompt(&output[since..]) else {
+            continue;
+        };
         let answer = match p {
             Prompt::Current if !asked_current && !asked_new => {
                 asked_current = true;
@@ -199,7 +227,10 @@ echo 'passwd: password updated successfully'
 
     #[test]
     fn prompts() {
-        assert_eq!(prompt("Changing password for x.\nCurrent password: "), Some(Prompt::Current));
+        assert_eq!(
+            prompt("Changing password for x.\nCurrent password: "),
+            Some(Prompt::Current)
+        );
         assert_eq!(prompt("(current) UNIX password: "), Some(Prompt::Current));
         assert_eq!(prompt("New password: "), Some(Prompt::New));
         assert_eq!(prompt("Retype new password: "), Some(Prompt::Again));
@@ -210,16 +241,35 @@ echo 'passwd: password updated successfully'
     fn through_a_pty() {
         assert_eq!(fake("old", "long enough"), Outcome::Changed);
         assert_eq!(fake("wrong", "long enough"), Outcome::WrongCurrent);
-        assert_eq!(fake("old", "short"), Outcome::Rejected("BAD PASSWORD: The password is shorter than 8 characters".into()));
+        assert_eq!(
+            fake("old", "short"),
+            Outcome::Rejected("BAD PASSWORD: The password is shorter than 8 characters".into())
+        );
     }
 
     #[test]
     fn outcomes_from_output() {
-        assert_eq!(classify("passwd: password updated successfully", true, true), Outcome::Changed);
+        assert_eq!(
+            classify("passwd: password updated successfully", true, true),
+            Outcome::Changed
+        );
         let refused = "passwd: Authentication token manipulation error\npasswd: password unchanged";
         assert_eq!(classify(refused, false, false), Outcome::WrongCurrent);
-        assert_eq!(classify(refused, false, true), Outcome::Failed("password unchanged".into()));
-        assert_eq!(classify("passwd: Have exhausted maximum number of retries for service\n", false, true), Outcome::Rejected("Have exhausted maximum number of retries for service".into()));
-        assert!(matches!(classify("something odd", false, true), Outcome::Failed(_)));
+        assert_eq!(
+            classify(refused, false, true),
+            Outcome::Failed("password unchanged".into())
+        );
+        assert_eq!(
+            classify(
+                "passwd: Have exhausted maximum number of retries for service\n",
+                false,
+                true
+            ),
+            Outcome::Rejected("Have exhausted maximum number of retries for service".into())
+        );
+        assert!(matches!(
+            classify("something odd", false, true),
+            Outcome::Failed(_)
+        ));
     }
 }

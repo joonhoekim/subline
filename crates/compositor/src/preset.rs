@@ -22,7 +22,9 @@ fn path(name: &str) -> Result<PathBuf, String> {
 
 /// The presets by name, the latest saved first.
 pub(crate) fn list() -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir()) else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(dir()) else {
+        return Vec::new();
+    };
     let mut found: Vec<(std::time::SystemTime, String)> = entries
         .flatten()
         .filter_map(|e| {
@@ -50,14 +52,21 @@ fn app_rule(window: &mut PresetWindow, terminals: &mut Option<Vec<(String, Strin
                 window.cwd = Some(cwd.clone());
             }
             let name = quoted(session);
-            window.command = Some(format!("subline-terminal attach {name} || subline-terminal new {name}"));
+            window.command = Some(format!(
+                "subline-terminal attach {name} || subline-terminal new {name}"
+            ));
         }
         "code" | "code-url-handler" | "Code" => {
             // "<what is open> - <folder> - Visual Studio Code"; the folder by its name among
             // the windows the editor keeps.
             let mut parts = title.rsplit(" - ");
-            let (Some(_), Some(folder)) = (parts.next(), parts.next()) else { return };
-            if let Some(path) = code_folders().into_iter().find(|p| p.rsplit('/').next() == Some(folder)) {
+            let (Some(_), Some(folder)) = (parts.next(), parts.next()) else {
+                return;
+            };
+            if let Some(path) = code_folders()
+                .into_iter()
+                .find(|p| p.rsplit('/').next() == Some(folder))
+            {
                 window.command = Some(format!("code {}", quoted(&path)));
                 window.cwd = Some(path);
             }
@@ -68,18 +77,44 @@ fn app_rule(window: &mut PresetWindow, terminals: &mut Option<Vec<(String, Strin
 
 /// The terminal's sessions by name, with the directory each is in.
 fn terminal_sessions() -> Vec<(String, String)> {
-    let Ok(out) = std::process::Command::new("subline-terminal").args(["ls", "--json"]).output() else { return Vec::new() };
-    let Ok(list) = serde_json::from_slice::<Vec<serde_json::Value>>(&out.stdout) else { return Vec::new() };
-    list.iter().filter_map(|s| Some((s.get("name")?.as_str()?.to_owned(), s.get("cwd")?.as_str()?.to_owned()))).collect()
+    let Ok(out) = std::process::Command::new("subline-terminal")
+        .args(["ls", "--json"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    let Ok(list) = serde_json::from_slice::<Vec<serde_json::Value>>(&out.stdout) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|s| {
+            Some((
+                s.get("name")?.as_str()?.to_owned(),
+                s.get("cwd")?.as_str()?.to_owned(),
+            ))
+        })
+        .collect()
 }
 
 /// The folders VS Code has open, from its own record of its windows.
 fn code_folders() -> Vec<String> {
-    let path = subline_config::file::config_dir().with_file_name("Code/User/globalStorage/storage.json");
-    let Some(state) = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return Vec::new() };
+    let path =
+        subline_config::file::config_dir().with_file_name("Code/User/globalStorage/storage.json");
+    let Some(state) = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return Vec::new();
+    };
     let windows = &state["windowsState"];
-    let opened = windows["openedWindows"].as_array().into_iter().flatten().chain(std::iter::once(&windows["lastActiveWindow"]));
-    opened.filter_map(|w| w["folder"].as_str()?.strip_prefix("file://").map(unescape)).collect()
+    let opened = windows["openedWindows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(std::iter::once(&windows["lastActiveWindow"]));
+    opened
+        .filter_map(|w| w["folder"].as_str()?.strip_prefix("file://").map(unescape))
+        .collect()
 }
 
 /// A URI's path with its %XX escapes undone.
@@ -88,7 +123,11 @@ fn unescape(path: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        match (bytes[i], path.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())) {
+        match (
+            bytes[i],
+            path.get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok()),
+        ) {
             (b'%', Some(b)) => {
                 out.push(b);
                 i += 3;
@@ -104,14 +143,23 @@ fn unescape(path: &str) -> String {
 
 /// The number after the highest a preset is named by.
 fn next_name() -> String {
-    (list().iter().filter_map(|n| n.parse::<u32>().ok()).max().unwrap_or(0) + 1).to_string()
+    (list()
+        .iter()
+        .filter_map(|n| n.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0)
+        + 1)
+    .to_string()
 }
 
 /// A grid counted from 1, or the one at hand.
 fn grid_number(grid: Option<usize>) -> Result<Option<usize>, String> {
     match grid {
         Some(0) => Err("grids count from 1".into()),
-        Some(n) if n > crate::grids::MAX_GRIDS => Err(format!("there are at most {} grids", crate::grids::MAX_GRIDS)),
+        Some(n) if n > crate::grids::MAX_GRIDS => Err(format!(
+            "there are at most {} grids",
+            crate::grids::MAX_GRIDS
+        )),
         n => Ok(n.map(|n| n - 1)),
     }
 }
@@ -126,7 +174,8 @@ impl Subline {
             }
             PresetCommand::Load { name, grid } => {
                 let grid = grid_number(grid)?;
-                self.preset_load(&name, grid).map(|g| vec![(g + 1).to_string()])
+                self.preset_load(&name, grid)
+                    .map(|g| vec![(g + 1).to_string()])
             }
             PresetCommand::Remove { name } => {
                 std::fs::remove_file(path(&name)?).map_err(|e| format!("{name}: {e}"))?;
@@ -156,8 +205,16 @@ impl Subline {
                 .iter()
                 .filter_map(|tile| {
                     let window = tile.window()?;
-                    let cwd = self.window_pid(window).and_then(|pid| std::fs::read_link(format!("/proc/{pid}/cwd")).ok()).and_then(|p| p.to_str().map(str::to_owned));
-                    let mut kept = PresetWindow { app_id: crate::state::window_app_id(window)?, title: crate::state::window_title(window), command: None, cwd };
+                    let cwd = self
+                        .window_pid(window)
+                        .and_then(|pid| std::fs::read_link(format!("/proc/{pid}/cwd")).ok())
+                        .and_then(|p| p.to_str().map(str::to_owned));
+                    let mut kept = PresetWindow {
+                        app_id: crate::state::window_app_id(window)?,
+                        title: crate::state::window_title(window),
+                        command: None,
+                        cwd,
+                    };
                     app_rule(&mut kept, &mut terminals);
                     Some(kept)
                 })
@@ -166,11 +223,23 @@ impl Subline {
                 continue;
             }
             // A shape only fits when every window in it is kept.
-            let tiles = cell.tiles().filter(|_| windows.len() == cell.windows().len()).map(|t| t.shape());
+            let tiles = cell
+                .tiles()
+                .filter(|_| windows.len() == cell.windows().len())
+                .map(|t| t.shape());
             let active = cell.active_tile().min(windows.len() - 1);
-            cells.push(PresetCell { at, active, tiles, windows });
+            cells.push(PresetCell {
+                at,
+                active,
+                tiles,
+                windows,
+            });
         }
-        Preset { version: VERSION, size: [rows, columns], cells }
+        Preset {
+            version: VERSION,
+            size: [rows, columns],
+            cells,
+        }
     }
 
     fn preset_save(&mut self, name: Option<String>, grid: usize) -> Result<String, String> {
@@ -184,7 +253,8 @@ impl Subline {
         let name = name.unwrap_or_else(next_name);
         let path = path(&name)?;
         let _ = std::fs::create_dir_all(dir());
-        subline_config::file::write_atomic(&path, &preset.write()).map_err(|e| format!("{}: {e}", path.display()))?;
+        subline_config::file::write_atomic(&path, &preset.write())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         tracing::info!(name, windows = preset.windows().count(), "preset saved");
         Ok(name)
     }
@@ -195,7 +265,8 @@ impl Subline {
         let path = path(name)?;
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;
         let preset = Preset::read(&text).map_err(|e| format!("{name}: {e}"))?;
-        let empty = |s: &Self, g: usize| !s.grid_exists(g) || s.grids.get(g).windows().next().is_none();
+        let empty =
+            |s: &Self, g: usize| !s.grid_exists(g) || s.grids.get(g).windows().next().is_none();
         let at_hand = self.grid_at_hand();
         let grid = match grid {
             Some(g) => g,
@@ -209,7 +280,9 @@ impl Subline {
         if !self.grid_exists(grid) {
             return Err(format!("grid {} cannot be shown", grid + 1));
         }
-        let commands = self.session.start_preset(&preset, grid, &self.grids, crate::session::command_for);
+        let commands =
+            self.session
+                .start_preset(&preset, grid, &self.grids, crate::session::command_for);
         tracing::info!(name, grid, windows = self.session.awaiting(), "preset");
         for command in commands {
             self.launch(&command, None);
@@ -225,15 +298,26 @@ mod tests {
     use super::*;
 
     fn window(app_id: &str, title: &str) -> PresetWindow {
-        PresetWindow { app_id: app_id.into(), title: Some(title.into()), command: None, cwd: Some("/home".into()) }
+        PresetWindow {
+            app_id: app_id.into(),
+            title: Some(title.into()),
+            command: None,
+            cwd: Some("/home".into()),
+        }
     }
 
     #[test]
     fn a_terminal_window_comes_back_to_its_session() {
-        let mut terminals = Some(vec![("sp9 build".to_owned(), "/home/jh/git/lab".to_owned())]);
+        let mut terminals = Some(vec![(
+            "sp9 build".to_owned(),
+            "/home/jh/git/lab".to_owned(),
+        )]);
         let mut w = window("io.github.joonhoekim.SublineTerminal", "sp9 build — ◐ make");
         app_rule(&mut w, &mut terminals);
-        assert_eq!(w.command.as_deref(), Some("subline-terminal attach 'sp9 build' || subline-terminal new 'sp9 build'"));
+        assert_eq!(
+            w.command.as_deref(),
+            Some("subline-terminal attach 'sp9 build' || subline-terminal new 'sp9 build'")
+        );
         assert_eq!(w.cwd.as_deref(), Some("/home/jh/git/lab"));
     }
 
@@ -242,6 +326,9 @@ mod tests {
         let mut w = window("foot", "x - y - z");
         app_rule(&mut w, &mut None);
         assert_eq!((w.command, w.cwd.as_deref()), (None, Some("/home")));
-        assert_eq!(unescape("/home/jh/my%20code/%ED%95%9C"), "/home/jh/my code/한");
+        assert_eq!(
+            unescape("/home/jh/my%20code/%ED%95%9C"),
+            "/home/jh/my code/한"
+        );
     }
 }

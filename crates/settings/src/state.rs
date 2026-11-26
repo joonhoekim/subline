@@ -24,11 +24,16 @@ impl State {
     }
 
     pub fn text(&self) -> String {
-        self.page.as_ref().map(|p| format!("page={p}\n")).unwrap_or_default()
+        self.page
+            .as_ref()
+            .map(|p| format!("page={p}\n"))
+            .unwrap_or_default()
     }
 
     pub fn load() -> Self {
-        std::fs::read_to_string(path()).map(|t| Self::parse(&t)).unwrap_or_default()
+        std::fs::read_to_string(path())
+            .map(|t| Self::parse(&t))
+            .unwrap_or_default()
     }
 
     pub fn save(&self) {
@@ -49,10 +54,17 @@ mod tests {
 
     #[test]
     fn round_trip_and_junk() {
-        let state = State { page: Some("keys".into()) };
+        let state = State {
+            page: Some("keys".into()),
+        };
         assert_eq!(State::parse(&state.text()), state);
         assert_eq!(State::parse(""), State::default());
-        assert_eq!(State::parse("nonsense\nother=1\npage = gesture \n"), State { page: Some("gesture".into()) });
+        assert_eq!(
+            State::parse("nonsense\nother=1\npage = gesture \n"),
+            State {
+                page: Some("gesture".into())
+            }
+        );
         assert_eq!(State::parse("page=\n"), State::default());
         assert_eq!(State::default().text(), "");
     }

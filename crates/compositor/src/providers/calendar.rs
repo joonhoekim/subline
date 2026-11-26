@@ -31,7 +31,10 @@ impl Agenda {
     }
 
     pub fn color(&self, o: &Occurrence) -> [u8; 4] {
-        let [r, g, b] = self.calendars.get(o.calendar).map_or([128, 128, 128], |c| c.color);
+        let [r, g, b] = self
+            .calendars
+            .get(o.calendar)
+            .map_or([128, 128, 128], |c| c.color);
         [r, g, b, 255]
     }
 }
@@ -44,7 +47,11 @@ pub enum Message {
 
 /// Where calendars are: `$XDG_DATA_HOME/calendars`, as vdirsyncer and khal keep them.
 pub fn roots() -> Vec<PathBuf> {
-    subline_desktop::data_dirs().into_iter().take(1).map(|d| d.join("calendars")).collect()
+    subline_desktop::data_dirs()
+        .into_iter()
+        .take(1)
+        .map(|d| d.join("calendars"))
+        .collect()
 }
 
 pub fn start(out: channel::Sender<Update>) -> mpsc::Sender<Message> {
@@ -106,7 +113,11 @@ fn run(rx: &mpsc::Receiver<Message>, me: &mpsc::Sender<Message>, out: &channel::
         if rescan {
             vdir.scan();
         }
-        let agenda = Agenda { calendars: vdir.calendars(), occurrences: vdir.occurrences(from, to, Tz::LOCAL), days: want };
+        let agenda = Agenda {
+            calendars: vdir.calendars(),
+            occurrences: vdir.occurrences(from, to, Tz::LOCAL),
+            days: want,
+        };
         if agenda != sent {
             sent = agenda.clone();
             if out.send(Update::Calendar(Arc::new(agenda))).is_err() {

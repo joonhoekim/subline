@@ -19,18 +19,54 @@ pub struct EdgeZone {
 }
 
 impl EdgeZone {
-    pub const TOP_LEFT: Self = Self { edge: Edge::Top, zone: Zone::First };
-    pub const TOP_CENTER: Self = Self { edge: Edge::Top, zone: Zone::Center };
-    pub const TOP_RIGHT: Self = Self { edge: Edge::Top, zone: Zone::Last };
-    pub const BOTTOM_LEFT: Self = Self { edge: Edge::Bottom, zone: Zone::First };
-    pub const BOTTOM_CENTER: Self = Self { edge: Edge::Bottom, zone: Zone::Center };
-    pub const BOTTOM_RIGHT: Self = Self { edge: Edge::Bottom, zone: Zone::Last };
-    pub const LEFT_TOP: Self = Self { edge: Edge::Left, zone: Zone::First };
-    pub const LEFT_CENTER: Self = Self { edge: Edge::Left, zone: Zone::Center };
-    pub const LEFT_BOTTOM: Self = Self { edge: Edge::Left, zone: Zone::Last };
-    pub const RIGHT_TOP: Self = Self { edge: Edge::Right, zone: Zone::First };
-    pub const RIGHT_CENTER: Self = Self { edge: Edge::Right, zone: Zone::Center };
-    pub const RIGHT_BOTTOM: Self = Self { edge: Edge::Right, zone: Zone::Last };
+    pub const TOP_LEFT: Self = Self {
+        edge: Edge::Top,
+        zone: Zone::First,
+    };
+    pub const TOP_CENTER: Self = Self {
+        edge: Edge::Top,
+        zone: Zone::Center,
+    };
+    pub const TOP_RIGHT: Self = Self {
+        edge: Edge::Top,
+        zone: Zone::Last,
+    };
+    pub const BOTTOM_LEFT: Self = Self {
+        edge: Edge::Bottom,
+        zone: Zone::First,
+    };
+    pub const BOTTOM_CENTER: Self = Self {
+        edge: Edge::Bottom,
+        zone: Zone::Center,
+    };
+    pub const BOTTOM_RIGHT: Self = Self {
+        edge: Edge::Bottom,
+        zone: Zone::Last,
+    };
+    pub const LEFT_TOP: Self = Self {
+        edge: Edge::Left,
+        zone: Zone::First,
+    };
+    pub const LEFT_CENTER: Self = Self {
+        edge: Edge::Left,
+        zone: Zone::Center,
+    };
+    pub const LEFT_BOTTOM: Self = Self {
+        edge: Edge::Left,
+        zone: Zone::Last,
+    };
+    pub const RIGHT_TOP: Self = Self {
+        edge: Edge::Right,
+        zone: Zone::First,
+    };
+    pub const RIGHT_CENTER: Self = Self {
+        edge: Edge::Right,
+        zone: Zone::Center,
+    };
+    pub const RIGHT_BOTTOM: Self = Self {
+        edge: Edge::Right,
+        zone: Zone::Last,
+    };
 
     pub const ALL: [Self; 12] = [
         Self::TOP_LEFT,
@@ -97,7 +133,9 @@ impl EdgeAction {
             EdgeZone::TOP_LEFT => Some(Self::Zoom),
             EdgeZone::TOP_CENTER => Some(Self::Notifications),
             EdgeZone::TOP_RIGHT => Some(Self::ControlCenter),
-            EdgeZone { edge: Edge::Bottom, .. } => Some(Self::DockHome),
+            EdgeZone {
+                edge: Edge::Bottom, ..
+            } => Some(Self::DockHome),
             EdgeZone::RIGHT_BOTTOM => Some(Self::Keyboard),
             _ => None,
         }
@@ -189,6 +227,16 @@ mod tests {
         assert_eq!(of(EdgeZone::RIGHT_BOTTOM), Some(EdgeAction::Keyboard));
         assert_eq!(of(EdgeZone::BOTTOM_LEFT), Some(EdgeAction::DockHome));
         assert_eq!(of(EdgeZone::TOP_CENTER), Some(EdgeAction::Notifications));
-        assert!([EdgeZone::LEFT_TOP, EdgeZone::LEFT_CENTER, EdgeZone::LEFT_BOTTOM, EdgeZone::RIGHT_TOP, EdgeZone::RIGHT_CENTER].iter().all(|&z| of(z).is_none()));
+        assert!(
+            [
+                EdgeZone::LEFT_TOP,
+                EdgeZone::LEFT_CENTER,
+                EdgeZone::LEFT_BOTTOM,
+                EdgeZone::RIGHT_TOP,
+                EdgeZone::RIGHT_CENTER
+            ]
+            .iter()
+            .all(|&z| of(z).is_none())
+        );
     }
 }

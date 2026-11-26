@@ -30,7 +30,11 @@ fn perf(command: PerfCommand) -> Result<PerfStatus, Box<dyn std::error::Error>> 
 }
 
 fn quantile(sorted: &[f64], q: f64) -> f64 {
-    if sorted.is_empty() { 0.0 } else { sorted[((sorted.len() - 1) as f64 * q).round() as usize] }
+    if sorted.is_empty() {
+        0.0
+    } else {
+        sorted[((sorted.len() - 1) as f64 * q).round() as usize]
+    }
 }
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
@@ -50,19 +54,40 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         modes = vec![true, false];
     }
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("no XDG_RUNTIME_DIR")?;
-    let wayland = PathBuf::from(runtime).join(std::env::var_os("WAYLAND_DISPLAY").ok_or("no WAYLAND_DISPLAY")?);
+    let wayland = PathBuf::from(runtime)
+        .join(std::env::var_os("WAYLAND_DISPLAY").ok_or("no WAYLAND_DISPLAY")?);
     let pen = |kind: PenKind, at: (f64, f64), pressure: f64| {
         let stamp = window::monotonic().as_micros() as u64;
-        let _ = send(Request::Pen(PenInput { kind, at: [at.0, at.1], pressure, tilt: [0.0; 2], eraser: false, time_us: Some(stamp) }));
+        let _ = send(Request::Pen(PenInput {
+            kind,
+            at: [at.0, at.1],
+            pressure,
+            tilt: [0.0; 2],
+            eraser: false,
+            time_us: Some(stamp),
+        }));
         stamp
     };
     for framed in modes {
         let app = "subline-check.pen";
-        let window = PenWindow::open(&wayland, app, 0xffffffff, PenSpec { framed, fullscreen: true, ..Default::default() });
+        let window = PenWindow::open(
+            &wayland,
+            app,
+            0xffffffff,
+            PenSpec {
+                framed,
+                fullscreen: true,
+                ..Default::default()
+            },
+        );
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         loop {
-            let Response::State(state) = send(Request::State)? else { return Err("no state".into()) };
-            let focused = state.cells.iter().flat_map(|w| &w.tiles).any(|c| Some(c.window.id) == state.focused_window && c.window.app_id.as_deref() == Some(app));
+            let Response::State(state) = send(Request::State)? else {
+                return Err("no state".into());
+            };
+            let focused = state.cells.iter().flat_map(|w| &w.tiles).any(|c| {
+                Some(c.window.id) == state.focused_window && c.window.app_id.as_deref() == Some(app)
+            });
             if focused && !state.animating {
                 break;
             }
@@ -92,19 +117,54 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             );
             continue;
         }
-        println!("pen, a window that inks {}: {} samples at {hz} Hz, refresh {refresh:.2} ms", if framed { "at its frame callbacks" } else { "as each sample comes" }, took.len());
-        println!("  sent > shown   p50 {:>6.2}  p90 {:>6.2}  p99 {:>6.2}  max {:>6.2} ms   ({:.2} / {:.2} / {:.2} frames)", q(0.5), q(0.9), q(0.99), q(1.0), q(0.5) / refresh, q(0.9) / refresh, q(0.99) / refresh);
+        println!(
+            "pen, a window that inks {}: {} samples at {hz} Hz, refresh {refresh:.2} ms",
+            if framed {
+                "at its frame callbacks"
+            } else {
+                "as each sample comes"
+            },
+            took.len()
+        );
+        println!(
+            "  sent > shown   p50 {:>6.2}  p90 {:>6.2}  p99 {:>6.2}  max {:>6.2} ms   ({:.2} / {:.2} / {:.2} frames)",
+            q(0.5),
+            q(0.9),
+            q(0.99),
+            q(1.0),
+            q(0.5) / refresh,
+            q(0.9) / refresh,
+            q(0.99) / refresh
+        );
         if let Some(i) = &status.input {
             let ms = |us: u64| us as f64 / 1000.0;
-            for (name, p) in [("event>read", &i.read), ("read>flush", &i.flush), ("flush>commit", &i.commit), ("commit>shown", &i.shown)] {
-                println!("  {name:<13}  p50 {:>6.2}  p90 {:>6.2}  p99 {:>6.2}  max {:>6.2} ms", ms(p.p50_us), ms(p.p90_us), ms(p.p99_us), ms(p.max_us));
+            for (name, p) in [
+                ("event>read", &i.read),
+                ("read>flush", &i.flush),
+                ("flush>commit", &i.commit),
+                ("commit>shown", &i.shown),
+            ] {
+                println!(
+                    "  {name:<13}  p50 {:>6.2}  p90 {:>6.2}  p99 {:>6.2}  max {:>6.2} ms",
+                    ms(p.p50_us),
+                    ms(p.p90_us),
+                    ms(p.p99_us),
+                    ms(p.max_us)
+                );
             }
         }
         let lead = match status.lead_us {
-            Some((lead, margin)) => format!("a frame is begun {:.2} ms before its vblank (margin {:.2} ms)", lead as f64 / 1000.0, margin as f64 / 1000.0),
+            Some((lead, margin)) => format!(
+                "a frame is begun {:.2} ms before its vblank (margin {:.2} ms)",
+                lead as f64 / 1000.0,
+                margin as f64 / 1000.0
+            ),
             None => "no lead told".into(),
         };
-        println!("  frames {}, missed {}, on a plane {} (direct scanout); gaps {:?}; {lead}", status.frames, status.missed, status.scanout[0], status.gaps);
+        println!(
+            "  frames {}, missed {}, on a plane {} (direct scanout); gaps {:?}; {lead}",
+            status.frames, status.missed, status.scanout[0], status.gaps
+        );
     }
     Ok(())
 }

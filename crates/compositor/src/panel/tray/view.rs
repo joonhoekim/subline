@@ -3,15 +3,20 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use super::*;
 use crate::picture::shrink;
 use crate::providers::tray::{Toggle, TrayIcon};
-use crate::{theme::{FONT, FONT_SMALL, RADIUS}, look::pal};
 use crate::{
-    render::ShellElement,
-    surfaces::Draw,
-    text::Block,
+    look::pal,
+    theme::{FONT, FONT_SMALL, RADIUS},
 };
+use crate::{render::ShellElement, surfaces::Draw, text::Block};
 
 impl Panel {
-    pub(crate) fn tray_elements<R>(&mut self, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
+    pub(crate) fn tray_elements<R>(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        draw: &mut Draw<R>,
+        rect: Rectangle<i32, Logical>,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -28,117 +33,291 @@ impl Panel {
             }
             let x = rect.loc.x + (off * width as f64).round() as i32;
             if level == 0 {
-                elements.extend(self.tray_grid_elements(cx, &tray, draw, Point::from((x, rect.loc.y)), width));
+                elements.extend(self.tray_grid_elements(
+                    cx,
+                    &tray,
+                    draw,
+                    Point::from((x, rect.loc.y)),
+                    width,
+                ));
             } else {
-                let scrolled = if level == self.tray.level() { self.tray.scroll.value(now).round() as i32 } else { 0 };
-                elements.extend(self.tray_menu_elements(&tray, level, draw, Point::from((x, rect.loc.y - scrolled)), width));
+                let scrolled = if level == self.tray.level() {
+                    self.tray.scroll.value(now).round() as i32
+                } else {
+                    0
+                };
+                elements.extend(self.tray_menu_elements(
+                    &tray,
+                    level,
+                    draw,
+                    Point::from((x, rect.loc.y - scrolled)),
+                    width,
+                ));
             }
         }
         let clip = rect.to_physical_precise_round(draw.scale);
         crate::draw::cropped(elements, clip, draw.scale)
     }
 
-    fn tray_grid_elements<R>(&mut self, cx: &Cx, tray: &Tray, draw: &mut Draw<R>, loc: Point<i32, Logical>, width: i32) -> Vec<ShellElement<R>>
+    fn tray_grid_elements<R>(
+        &mut self,
+        cx: &Cx,
+        tray: &Tray,
+        draw: &mut Draw<R>,
+        loc: Point<i32, Logical>,
+        width: i32,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
         let mut elements = Vec::new();
         let shown: Vec<&Item> = tray.shown().collect();
-        let hold = self.tray.hold.as_ref().filter(|h| !h.fired).map(|h| (h.key.clone(), h.press.fraction(cx.frame)));
+        let hold = self
+            .tray
+            .hold
+            .as_ref()
+            .filter(|h| !h.fired)
+            .map(|h| (h.key.clone(), h.press.fraction(cx.frame)));
         let scale = draw.scale;
         let px = (ICON as f64 * scale).round() as u32;
         let mut shapes = Vec::new();
         for (cell, item) in cells(loc, width, shown.len()).into_iter().zip(shown) {
-            let icon = Rectangle::new((cell.loc.x + (cell.size.w - ICON) / 2, cell.loc.y + 10).into(), (ICON, ICON).into());
+            let icon = Rectangle::new(
+                (cell.loc.x + (cell.size.w - ICON) / 2, cell.loc.y + 10).into(),
+                (ICON, ICON).into(),
+            );
             let name = item.name().to_owned();
-            let block = Block { width: cell.size.w - 8, lines: 1, bold: false };
-            let label = draw.paint.block(&name, FONT_SMALL, pal().white, scale, block);
-            let at = Point::from((cell.loc.x + (cell.size.w - label.size.w) / 2, icon.loc.y + ICON + 8));
+            let block = Block {
+                width: cell.size.w - 8,
+                lines: 1,
+                bold: false,
+            };
+            let label = draw
+                .paint
+                .block(&name, FONT_SMALL, pal().white, scale, block);
+            let at = Point::from((
+                cell.loc.x + (cell.size.w - label.size.w) / 2,
+                icon.loc.y + ICON + 8,
+            ));
             elements.extend(label.shell(&mut *draw.renderer, at, scale, 1.0));
             if item.status == crate::providers::tray::Status::NeedsAttention {
-                shapes.push((Rectangle::new((icon.loc.x + ICON - DOT / 2, icon.loc.y - DOT / 2).into(), (DOT, DOT).into()), DOT / 2, pal().amber));
+                shapes.push((
+                    Rectangle::new(
+                        (icon.loc.x + ICON - DOT / 2, icon.loc.y - DOT / 2).into(),
+                        (DOT, DOT).into(),
+                    ),
+                    DOT / 2,
+                    pal().amber,
+                ));
             }
             elements.extend(self.tray_icon_elements(draw, item, icon, px));
-            let back = Rectangle::new((cell.loc.x + 3, cell.loc.y + 3).into(), (cell.size.w - 6, cell.size.h - 6).into());
+            let back = Rectangle::new(
+                (cell.loc.x + 3, cell.loc.y + 3).into(),
+                (cell.size.w - 6, cell.size.h - 6).into(),
+            );
             if let Some((_, p)) = hold.as_ref().filter(|(k, _)| *k == item.key) {
-                elements.extend(crate::draw::progress_fill(draw.paint, &mut *draw.renderer, back, RADIUS, pal().accent, *p, scale, 1.0));
+                elements.extend(crate::draw::progress_fill(
+                    draw.paint,
+                    &mut *draw.renderer,
+                    back,
+                    RADIUS,
+                    pal().accent,
+                    *p,
+                    scale,
+                    1.0,
+                ));
             }
             shapes.push((back, RADIUS, pal().raised));
         }
         for (r, radius, color) in shapes {
-            elements.extend(draw.paint.rounded(r.size, radius, color, scale).shell(&mut *draw.renderer, r.loc, scale, 1.0));
+            elements.extend(draw.paint.rounded(r.size, radius, color, scale).shell(
+                &mut *draw.renderer,
+                r.loc,
+                scale,
+                1.0,
+            ));
         }
         elements
     }
 
-    fn tray_icon_elements<R>(&mut self, draw: &mut Draw<R>, item: &Item, rect: Rectangle<i32, Logical>, px: u32) -> Vec<ShellElement<R>>
+    fn tray_icon_elements<R>(
+        &mut self,
+        draw: &mut Draw<R>,
+        item: &Item,
+        rect: Rectangle<i32, Logical>,
+        px: u32,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
         let scale = draw.scale;
-        let initial = || crate::draw::Initial { name: item.name(), font: 18.0, tile: Some((crate::draw::app_tile_color(Some(item.name())), rect.size.w / 5)) };
+        let initial = || crate::draw::Initial {
+            name: item.name(),
+            font: 18.0,
+            tile: Some((
+                crate::draw::app_tile_color(Some(item.name())),
+                rect.size.w / 5,
+            )),
+        };
         match item.icon_now() {
             TrayIcon::Named(name) => {
                 let icon = draw.icons.named(name, px).ready();
-                crate::draw::app_mark(&mut *draw.paint, &mut *draw.renderer, icon, Some(initial()), rect, scale, 1.0)
+                crate::draw::app_mark(
+                    &mut *draw.paint,
+                    &mut *draw.renderer,
+                    icon,
+                    Some(initial()),
+                    rect,
+                    scale,
+                    1.0,
+                )
             }
             TrayIcon::Pixels(pixels) => {
-                let kept = self.tray.pixmaps.get(&item.key).is_some_and(|(p, at, _)| Arc::ptr_eq(p, pixels) && *at == px);
+                let kept = self
+                    .tray
+                    .pixmaps
+                    .get(&item.key)
+                    .is_some_and(|(p, at, _)| Arc::ptr_eq(p, pixels) && *at == px);
                 if !kept {
                     let (bgra, w, h) = &**pixels;
                     let (bgra, w, h) = shrink(bgra, *w, *h, px);
-                    self.tray.pixmaps.insert(item.key.clone(), (pixels.clone(), px, Icon::from_pixels(&bgra, w, h)));
+                    self.tray.pixmaps.insert(
+                        item.key.clone(),
+                        (pixels.clone(), px, Icon::from_pixels(&bgra, w, h)),
+                    );
                 }
                 let icon = &self.tray.pixmaps[&item.key].2;
                 let (w, h) = icon.pixels();
                 let k = rect.size.w as f64 / w.max(h).max(1) as f64;
-                let size = Size::from(((w as f64 * k).round() as i32, (h as f64 * k).round() as i32));
-                let at = rect.loc + Point::from(((rect.size.w - size.w) / 2, (rect.size.h - size.h) / 2));
-                icon.shell(&mut *draw.renderer, Rectangle::new(at, size), scale, 1.0).into_iter().collect()
+                let size =
+                    Size::from(((w as f64 * k).round() as i32, (h as f64 * k).round() as i32));
+                let at = rect.loc
+                    + Point::from(((rect.size.w - size.w) / 2, (rect.size.h - size.h) / 2));
+                icon.shell(&mut *draw.renderer, Rectangle::new(at, size), scale, 1.0)
+                    .into_iter()
+                    .collect()
             }
-            TrayIcon::None => crate::draw::app_mark(&mut *draw.paint, &mut *draw.renderer, None, Some(initial()), rect, scale, 1.0),
+            TrayIcon::None => crate::draw::app_mark(
+                &mut *draw.paint,
+                &mut *draw.renderer,
+                None,
+                Some(initial()),
+                rect,
+                scale,
+                1.0,
+            ),
         }
     }
 
-    fn tray_menu_elements<R>(&self, tray: &Tray, level: usize, draw: &mut Draw<R>, loc: Point<i32, Logical>, width: i32) -> Vec<ShellElement<R>>
+    fn tray_menu_elements<R>(
+        &self,
+        tray: &Tray,
+        level: usize,
+        draw: &mut Draw<R>,
+        loc: Point<i32, Logical>,
+        width: i32,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
-        let Draw { renderer, paint, icons, scale } = draw;
+        let Draw {
+            renderer,
+            paint,
+            icons,
+            scale,
+        } = draw;
         let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
         let mut elements = Vec::new();
         let node = self.tray.node(tray, level);
         let (head, rows) = rows(loc, width, node);
         let mut marks: Vec<(&str, Rectangle<i32, Logical>, f32)> = Vec::new();
         let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
-        let mid = |r: &Rectangle<i32, Logical>, side: i32, x: i32| Rectangle::new((x, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
-        marks.push(("pan-start-symbolic", mid(&head, MARK, head.loc.x + PAD), 1.0));
+        let mid = |r: &Rectangle<i32, Logical>, side: i32, x: i32| {
+            Rectangle::new(
+                (x, r.loc.y + (r.size.h - side) / 2).into(),
+                (side, side).into(),
+            )
+        };
+        marks.push((
+            "pan-start-symbolic",
+            mid(&head, MARK, head.loc.x + PAD),
+            1.0,
+        ));
         let title = self.tray.title(tray, level);
-        let block = Block { width: width - 3 * PAD - MARK, lines: 1, bold: true };
+        let block = Block {
+            width: width - 3 * PAD - MARK,
+            lines: 1,
+            bold: true,
+        };
         let l = paint.block(&title, FONT, pal().white, scale, block);
-        elements.extend(l.shell(renderer, Point::from((head.loc.x + 2 * PAD + MARK - 4, head.loc.y + (HEAD_H - l.size.h) / 2)), scale, 1.0));
-        shapes.push((Rectangle::new((head.loc.x + PAD, head.loc.y + HEAD_H - 1).into(), (width - 2 * PAD, 1).into()), 0, pal().track));
+        elements.extend(l.shell(
+            renderer,
+            Point::from((
+                head.loc.x + 2 * PAD + MARK - 4,
+                head.loc.y + (HEAD_H - l.size.h) / 2,
+            )),
+            scale,
+            1.0,
+        ));
+        shapes.push((
+            Rectangle::new(
+                (head.loc.x + PAD, head.loc.y + HEAD_H - 1).into(),
+                (width - 2 * PAD, 1).into(),
+            ),
+            0,
+            pal().track,
+        ));
         let Some(node) = node else { return elements };
-        let marked = node.children.iter().any(|c| c.toggle != Toggle::None || c.icon.is_some());
+        let marked = node
+            .children
+            .iter()
+            .any(|c| c.toggle != Toggle::None || c.icon.is_some());
         let text_x = loc.x + PAD + if marked { MARK + 12 } else { 0 };
         for (r, i) in &rows {
             let child = &node.children[*i];
             if child.separator {
-                shapes.push((Rectangle::new((r.loc.x + PAD, r.loc.y + r.size.h / 2).into(), (width - 2 * PAD, 1).into()), 0, pal().track));
+                shapes.push((
+                    Rectangle::new(
+                        (r.loc.x + PAD, r.loc.y + r.size.h / 2).into(),
+                        (width - 2 * PAD, 1).into(),
+                    ),
+                    0,
+                    pal().track,
+                ));
                 continue;
             }
-            let color = if child.enabled { pal().white } else { pal().faint_cool };
+            let color = if child.enabled {
+                pal().white
+            } else {
+                pal().faint_cool
+            };
             let right = if child.submenu { MARK + 2 * PAD } else { PAD };
-            let block = Block { width: (r.loc.x + width - right - text_x).max(1), lines: 1, bold: false };
+            let block = Block {
+                width: (r.loc.x + width - right - text_x).max(1),
+                lines: 1,
+                bold: false,
+            };
             let l = paint.block(&child.label, FONT, color, scale, block);
-            elements.extend(l.shell(renderer, Point::from((text_x, r.loc.y + (r.size.h - l.size.h) / 2)), scale, 1.0));
+            elements.extend(l.shell(
+                renderer,
+                Point::from((text_x, r.loc.y + (r.size.h - l.size.h) / 2)),
+                scale,
+                1.0,
+            ));
             let alpha = if child.enabled { 1.0 } else { 0.5 };
             let at = mid(r, MARK, r.loc.x + PAD);
             match child.toggle {
                 Toggle::Check(true) => marks.push(("object-select-symbolic", at, alpha)),
                 Toggle::Radio(on) => {
-                    let dot = Rectangle::new((at.loc.x + 4, at.loc.y + 4).into(), (MARK - 8, MARK - 8).into());
-                    shapes.push((dot, dot.size.w / 2, if on { pal().accent } else { pal().track }));
+                    let dot = Rectangle::new(
+                        (at.loc.x + 4, at.loc.y + 4).into(),
+                        (MARK - 8, MARK - 8).into(),
+                    );
+                    shapes.push((
+                        dot,
+                        dot.size.w / 2,
+                        if on { pal().accent } else { pal().track },
+                    ));
                 }
                 _ => {
                     if let Some(icon) = &child.icon {
@@ -150,7 +329,11 @@ impl Panel {
                 }
             }
             if child.submenu {
-                marks.push(("pan-end-symbolic", mid(r, MARK, r.loc.x + width - PAD - MARK), alpha));
+                marks.push((
+                    "pan-end-symbolic",
+                    mid(r, MARK, r.loc.x + width - PAD - MARK),
+                    alpha,
+                ));
             }
         }
         let px = (MARK as f64 * scale).round() as u32;
@@ -160,7 +343,11 @@ impl Panel {
             }
         }
         for (r, radius, color) in shapes {
-            elements.extend(paint.rounded(r.size, radius, color, scale).shell(renderer, r.loc, scale, 1.0));
+            elements.extend(
+                paint
+                    .rounded(r.size, radius, color, scale)
+                    .shell(renderer, r.loc, scale, 1.0),
+            );
         }
         elements
     }

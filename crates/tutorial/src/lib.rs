@@ -152,14 +152,28 @@ impl Cond {
             Cond::MoreWindows => now.windows > then.windows,
             Cond::FewerWindows => now.windows < then.windows,
             Cond::Changed(Fact::Focused) => now.focused.is_some() && now.focused != then.focused,
-            Cond::Changed(Fact::Cell) => now.display == then.display && now.cell.0 == then.cell.0 && now.cell.1 != then.cell.1,
+            Cond::Changed(Fact::Cell) => {
+                now.display == then.display
+                    && now.cell.0 == then.cell.0
+                    && now.cell.1 != then.cell.1
+            }
             Cond::Changed(Fact::Grid) => now.display == then.display && now.cell.0 != then.cell.0,
-            Cond::Changed(Fact::Sent) => now.homes.iter().any(|(id, grid)| then.homes.iter().any(|(was, before)| was == id && before != grid)),
-            Cond::Changed(Fact::Arrangement) => now.arrangement.iter().any(|(id, at)| then.arrangement.iter().any(|(was, before)| was == id && before != at)),
+            Cond::Changed(Fact::Sent) => now.homes.iter().any(|(id, grid)| {
+                then.homes
+                    .iter()
+                    .any(|(was, before)| was == id && before != grid)
+            }),
+            Cond::Changed(Fact::Arrangement) => now.arrangement.iter().any(|(id, at)| {
+                then.arrangement
+                    .iter()
+                    .any(|(was, before)| was == id && before != at)
+            }),
             Cond::Changed(Fact::Width) => now.focused == then.focused && now.width != then.width,
             Cond::Changed(Fact::Maximized) => now.maximized != then.maximized,
             Cond::Changed(Fact::Hangul) => now.hangul != then.hangul,
-            Cond::Changed(Fact::Place) => now.focused.is_some() && now.focused == then.focused && now.place != then.place,
+            Cond::Changed(Fact::Place) => {
+                now.focused.is_some() && now.focused == then.focused && now.place != then.place
+            }
         }
     }
 }
@@ -249,7 +263,10 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
                 }
             }
             if s.done.is_empty() != s.read {
-                problems.push(format!("{}.{}: a step is read or has something to do, one of the two", c.id, s.id));
+                problems.push(format!(
+                    "{}.{}: a step is read or has something to do, one of the two",
+                    c.id, s.id
+                ));
             }
             for action in s.action.iter().chain(&s.with) {
                 if !is_action(action) {
@@ -263,10 +280,15 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
                 problems.push(format!("{}.{}: a text in each language", c.id, s.id));
             }
             let touch = match (s.touch_ko, s.touch_en) {
-                (Some(ko), Some(en)) if !ko.trim().is_empty() && !en.trim().is_empty() => Some((ko, en)),
+                (Some(ko), Some(en)) if !ko.trim().is_empty() && !en.trim().is_empty() => {
+                    Some((ko, en))
+                }
                 (None, None) => None,
                 _ => {
-                    problems.push(format!("{}.{}: the finger's way in each language", c.id, s.id));
+                    problems.push(format!(
+                        "{}.{}: the finger's way in each language",
+                        c.id, s.id
+                    ));
                     None
                 }
             };
@@ -283,24 +305,47 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
                     None
                 }
             };
-            steps.push(Step { id: s.id, ko: s.ko, en: s.en, touch, action: s.action, with: s.with, done, read: s.read, figure });
+            steps.push(Step {
+                id: s.id,
+                ko: s.ko,
+                en: s.en,
+                touch,
+                action: s.action,
+                with: s.with,
+                done,
+                read: s.read,
+                figure,
+            });
         }
-        chapters.push(Chapter { id: c.id, ko: c.ko, en: c.en, steps });
+        chapters.push(Chapter {
+            id: c.id,
+            ko: c.ko,
+            en: c.en,
+            steps,
+        });
     }
-    if problems.is_empty() { Ok((chapters, data.skip)) } else { Err(problems) }
+    if problems.is_empty() {
+        Ok((chapters, data.skip))
+    } else {
+        Err(problems)
+    }
 }
 
 /// An action's name, or a key's `grid:<n>` or `send-to-grid:<n>` (the grids have no action of
 /// their own).
 fn is_action(name: &str) -> bool {
     use subline_config::bind::Bound;
-    matches!(Bound::parse(name), Some(Bound::Action(_) | Bound::Grid(_) | Bound::SendToGrid(_)))
+    matches!(
+        Bound::parse(name),
+        Some(Bound::Action(_) | Bound::Grid(_) | Bound::SendToGrid(_))
+    )
 }
 
 fn tour() -> &'static Tour {
     static TOUR: OnceLock<Tour> = OnceLock::new();
     TOUR.get_or_init(|| {
-        let (chapters, skip) = parse(include_str!("../steps.toml")).unwrap_or_else(|problems| panic!("steps.toml: {}", problems.join("; ")));
+        let (chapters, skip) = parse(include_str!("../steps.toml"))
+            .unwrap_or_else(|problems| panic!("steps.toml: {}", problems.join("; ")));
         Tour { chapters, skip }
     })
 }
@@ -370,7 +415,10 @@ pub enum Stage {
 
 /// Every step of every chapter in order, as (chapter, step).
 fn places() -> impl DoubleEndedIterator<Item = (usize, usize)> {
-    chapters().iter().enumerate().flat_map(|(c, ch)| (0..ch.steps.len()).map(move |s| (c, s)))
+    chapters()
+        .iter()
+        .enumerate()
+        .flat_map(|(c, ch)| (0..ch.steps.len()).map(move |s| (c, s)))
 }
 
 /// A tour under way: one step of the steps of every chapter laid end to end.
@@ -393,7 +441,13 @@ impl Walk {
 
     /// At step `step` of `chapter`, or the first after it that applies.
     pub fn start_at(chapter: usize, step: usize, facts: &Facts, now: Instant) -> Walk {
-        let mut walk = Walk { chapter, step, stage: Stage::End, already: false, returned: false };
+        let mut walk = Walk {
+            chapter,
+            step,
+            stage: Stage::End,
+            already: false,
+            returned: false,
+        };
         walk.forward((chapter, step), true, facts, now);
         walk
     }
@@ -440,7 +494,9 @@ impl Walk {
                 (self.already, self.returned) = (false, false);
                 false
             }
-            Stage::Step(_, since) if now.duration_since(*since) >= SHOWN && !(self.returned && self.already) => {
+            Stage::Step(_, since)
+                if now.duration_since(*since) >= SHOWN && !(self.returned && self.already) =>
+            {
                 self.stage = Stage::Passed(now, !self.already);
                 true
             }
@@ -478,7 +534,12 @@ impl Walk {
     pub fn dots(&self, progress: &Progress) -> Vec<(bool, bool)> {
         let chapter = self.chapter();
         (0..chapter.steps.len())
-            .map(|i| (progress.has(&chapter.id, &chapter.steps[i].id), self.stage != Stage::End && i == self.step))
+            .map(|i| {
+                (
+                    progress.has(&chapter.id, &chapter.steps[i].id),
+                    self.stage != Stage::End && i == self.step,
+                )
+            })
             .collect()
     }
 }
@@ -503,7 +564,12 @@ impl Progress {
     pub fn load(path: &Path) -> Option<Progress> {
         let text = std::fs::read_to_string(path).ok()?;
         let mut progress: Progress = serde_json::from_str(&text).unwrap_or_default();
-        let old: Vec<String> = progress.done.iter().filter(|d| !d.contains('.')).cloned().collect();
+        let old: Vec<String> = progress
+            .done
+            .iter()
+            .filter(|d| !d.contains('.'))
+            .cloned()
+            .collect();
         progress.done.retain(|d| d.contains('.'));
         for id in old {
             if let Some(c) = chapters().iter().find(|c| c.id == id) {
@@ -533,7 +599,9 @@ impl Progress {
     }
 
     pub fn has(&self, chapter: &str, step: &str) -> bool {
-        self.done.iter().any(|d| d.split_once('.') == Some((chapter, step)))
+        self.done
+            .iter()
+            .any(|d| d.split_once('.') == Some((chapter, step)))
     }
 
     /// Every step of the chapter done.
@@ -544,19 +612,31 @@ impl Progress {
     /// Steps done, of all.
     pub fn count(&self) -> (usize, usize) {
         let all: Vec<(usize, usize)> = places().collect();
-        (all.iter().filter(|&&(c, s)| self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).count(), all.len())
+        (
+            all.iter()
+                .filter(|&&(c, s)| self.has(&chapters()[c].id, &chapters()[c].steps[s].id))
+                .count(),
+            all.len(),
+        )
     }
 
     /// The first step not done, or the first.
     pub fn next_place(&self) -> (usize, usize) {
-        places().find(|&(c, s)| !self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).unwrap_or((0, 0))
+        places()
+            .find(|&(c, s)| !self.has(&chapters()[c].id, &chapters()[c].steps[s].id))
+            .unwrap_or((0, 0))
     }
 }
 
 /// The ways `action` is done, as the person's settings bind them: its keys (`bindings` as
 /// combo and action, `main` the Mod key's name) and its gestures. A gesture to the column beside
 /// moves to the cell beside, not to the tile: not told there.
-pub fn how(action: &str, bindings: &[(String, String)], main: &str, settings: &subline_config::Settings) -> Vec<String> {
+pub fn how(
+    action: &str,
+    bindings: &[(String, String)],
+    main: &str,
+    settings: &subline_config::Settings,
+) -> Vec<String> {
     let mut ways: Vec<String> = Vec::new();
     if let Some(combo) = key(action, bindings, main) {
         ways.push(combo);
@@ -567,7 +647,10 @@ pub fn how(action: &str, bindings: &[(String, String)], main: &str, settings: &s
         ways.push(edge);
     }
     let beside = matches!(action, "focus-left" | "focus-right");
-    for knob in subline_config::KNOBS.iter().filter(|k| k.key.starts_with("gestures.")) {
+    for knob in subline_config::KNOBS
+        .iter()
+        .filter(|k| k.key.starts_with("gestures."))
+    {
         if !beside && settings.choice(knob.key) == action {
             ways.push(knob.title());
         }
@@ -578,14 +661,39 @@ pub fn how(action: &str, bindings: &[(String, String)], main: &str, settings: &s
 /// The first key bound to `action`, its Mod named `main`.
 fn key(action: &str, bindings: &[(String, String)], main: &str) -> Option<String> {
     let (combo, _) = bindings.iter().find(|(_, a)| a == action)?;
-    Some(combo.split('+').map(|p| if p.eq_ignore_ascii_case("mod") { main } else { p }).collect::<Vec<_>>().join("+"))
+    Some(
+        combo
+            .split('+')
+            .map(|p| {
+                if p.eq_ignore_ascii_case("mod") {
+                    main
+                } else {
+                    p
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("+"),
+    )
 }
 
 /// The ways `step` is done, as the card tells them. A step teaching several actions names each
 /// with its key. On a touch display (`touch`) the finger's way comes first.
-pub fn ways(step: &Step, bindings: &[(String, String)], main: &str, settings: &subline_config::Settings, touch: bool) -> Vec<String> {
-    let mut ways: Vec<String> = step.touch().filter(|_| touch).map(str::to_owned).into_iter().collect();
-    let Some(action) = &step.action else { return ways };
+pub fn ways(
+    step: &Step,
+    bindings: &[(String, String)],
+    main: &str,
+    settings: &subline_config::Settings,
+    touch: bool,
+) -> Vec<String> {
+    let mut ways: Vec<String> = step
+        .touch()
+        .filter(|_| touch)
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
+    let Some(action) = &step.action else {
+        return ways;
+    };
     if step.with.is_empty() {
         ways.extend(how(action, bindings, main, settings));
         return ways;
@@ -636,14 +744,25 @@ const WAYS: [(Dir, &str, &str); 4] = [
 /// The direction keys as `bindings` bind them (the first "Mod+<one key>" of each way), an
 /// inverted T after the Mod key (`main` its name), Shift over it when the step carries the
 /// window; the keys `action` presses lit. None when a way has no such key.
-pub fn keys(bindings: &[(String, String)], action: Option<&str>, main: &str) -> Option<(Vec<Cap>, (i32, i32))> {
+pub fn keys(
+    bindings: &[(String, String)],
+    action: Option<&str>,
+    main: &str,
+) -> Option<(Vec<Cap>, (i32, i32))> {
     let key_of = |name: &str| {
         bindings.iter().find_map(|(c, a)| {
             let parts: Vec<&str> = c.split('+').collect();
-            (a == name && parts.len() == 2 && parts[0].eq_ignore_ascii_case("mod") && parts[1].chars().count() == 1).then(|| parts[1].to_uppercase())
+            (a == name
+                && parts.len() == 2
+                && parts[0].eq_ignore_ascii_case("mod")
+                && parts[1].chars().count() == 1)
+                .then(|| parts[1].to_uppercase())
         })
     };
-    let labels: Vec<String> = WAYS.iter().map(|(_, go, _)| key_of(go)).collect::<Option<_>>()?;
+    let labels: Vec<String> = WAYS
+        .iter()
+        .map(|(_, go, _)| key_of(go))
+        .collect::<Option<_>>()?;
     let carry = WAYS.iter().any(|(_, _, carry)| Some(*carry) == action);
     let lit = |i: usize| Some(WAYS[i].1) == action || Some(WAYS[i].2) == action;
     let any = (0..4).any(lit);
@@ -651,12 +770,35 @@ pub fn keys(bindings: &[(String, String)], action: Option<&str>, main: &str) -> 
     let row = CAP + CAP_GAP;
     let mut caps = Vec::new();
     if carry {
-        caps.push(Cap { label: "Shift".into(), at: (0, 0), size: (WIDE, CAP), arrow: None, lit: true });
+        caps.push(Cap {
+            label: "Shift".into(),
+            at: (0, 0),
+            size: (WIDE, CAP),
+            arrow: None,
+            lit: true,
+        });
     }
-    caps.push(Cap { label: main.into(), at: (0, row), size: (WIDE, CAP), arrow: None, lit: any });
-    let places = [(x0 + row, 0), (x0, row), (x0 + row, row), (x0 + 2 * row, row)];
+    caps.push(Cap {
+        label: main.into(),
+        at: (0, row),
+        size: (WIDE, CAP),
+        arrow: None,
+        lit: any,
+    });
+    let places = [
+        (x0 + row, 0),
+        (x0, row),
+        (x0 + row, row),
+        (x0 + 2 * row, row),
+    ];
     for (i, (dir, _, _)) in WAYS.iter().enumerate() {
-        caps.push(Cap { label: labels[i].clone(), at: places[i], size: (CAP, CAP), arrow: Some(*dir), lit: lit(i) });
+        caps.push(Cap {
+            label: labels[i].clone(),
+            at: places[i],
+            size: (CAP, CAP),
+            arrow: Some(*dir),
+            lit: lit(i),
+        });
     }
     Some((caps, (x0 + 3 * CAP + 2 * CAP_GAP, 2 * CAP + CAP_GAP)))
 }
@@ -705,27 +847,61 @@ pub fn space(space: &Space, figure: Figure) -> (Vec<Shape>, (i32, i32), String) 
     let cw = ((FIGURE_W - CELL_GAP * (cols as i32 - 1)) / cols as i32).min(60);
     let ch = cw * 5 / 8;
     for i in 0..rows * cols {
-        let at = ((i % cols) as i32 * (cw + CELL_GAP), (i / cols) as i32 * (ch + CELL_GAP));
+        let at = (
+            (i % cols) as i32 * (cw + CELL_GAP),
+            (i / cols) as i32 * (ch + CELL_GAP),
+        );
         let here = i == space.at;
-        shapes.push(shape(at, (cw, ch), if here { ShapeKind::Here } else { ShapeKind::Cell }));
+        shapes.push(shape(
+            at,
+            (cw, ch),
+            if here {
+                ShapeKind::Here
+            } else {
+                ShapeKind::Cell
+            },
+        ));
         if here {
             // An empty cell shows how it splits.
             let example = [[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 1.0]];
-            let tiles = if space.tiles.is_empty() { &example[..] } else { &space.tiles[..] };
+            let tiles = if space.tiles.is_empty() {
+                &example[..]
+            } else {
+                &space.tiles[..]
+            };
             let (iw, ih) = ((cw - 4) as f64, (ch - 4) as f64);
             for [x, y, w, h] in tiles {
-                let (x0, y0) = (at.0 + 2 + (x * iw).round() as i32, at.1 + 2 + (y * ih).round() as i32);
-                let (x1, y1) = (at.0 + 2 + ((x + w) * iw).round() as i32, at.1 + 2 + ((y + h) * ih).round() as i32);
-                shapes.push(shape((x0 + 1, y0 + 1), ((x1 - x0 - 2).max(1), (y1 - y0 - 2).max(1)), ShapeKind::Tile));
+                let (x0, y0) = (
+                    at.0 + 2 + (x * iw).round() as i32,
+                    at.1 + 2 + (y * ih).round() as i32,
+                );
+                let (x1, y1) = (
+                    at.0 + 2 + ((x + w) * iw).round() as i32,
+                    at.1 + 2 + ((y + h) * ih).round() as i32,
+                );
+                shapes.push(shape(
+                    (x0 + 1, y0 + 1),
+                    ((x1 - x0 - 2).max(1), (y1 - y0 - 2).max(1)),
+                    ShapeKind::Tile,
+                ));
             }
         }
     }
-    let all = (cols as i32 * (cw + CELL_GAP) - CELL_GAP, rows as i32 * (ch + CELL_GAP) - CELL_GAP);
-    let here = (((space.at % cols) as i32) * (cw + CELL_GAP), ((space.at / cols) as i32) * (ch + CELL_GAP));
+    let all = (
+        cols as i32 * (cw + CELL_GAP) - CELL_GAP,
+        rows as i32 * (ch + CELL_GAP) - CELL_GAP,
+    );
+    let here = (
+        ((space.at % cols) as i32) * (cw + CELL_GAP),
+        ((space.at / cols) as i32) * (ch + CELL_GAP),
+    );
     let frame = match (figure, space.zoom) {
         (Figure::Whole, _) | (Figure::Overview, None) => Some(((-3, -3), (all.0 + 6, all.1 + 6))),
         (Figure::Overview, Some(zoom)) => {
-            let (w, h) = ((cw as f64 / zoom).round() as i32, (ch as f64 / zoom).round() as i32);
+            let (w, h) = (
+                (cw as f64 / zoom).round() as i32,
+                (ch as f64 / zoom).round() as i32,
+            );
             Some(((here.0 + cw / 2 - w / 2, here.1 + ch / 2 - h / 2), (w, h)))
         }
         _ => None,
@@ -736,11 +912,15 @@ pub fn space(space: &Space, figure: Figure) -> (Vec<Shape>, (i32, i32), String) 
         _ => tr!("tutorial-space-grid", rows = rows, columns = cols),
     };
     // From the corner: a frame may reach out past the cells.
-    let (x0, y0) = shapes.iter().fold((0, 0), |(x, y), s| (x.min(s.at.0), y.min(s.at.1)));
+    let (x0, y0) = shapes
+        .iter()
+        .fold((0, 0), |(x, y), s| (x.min(s.at.0), y.min(s.at.1)));
     for s in &mut shapes {
         s.at = (s.at.0 - x0, s.at.1 - y0);
     }
-    let size = shapes.iter().fold((0, 0), |(w, h), s| (w.max(s.at.0 + s.size.0), h.max(s.at.1 + s.size.1)));
+    let size = shapes.iter().fold((0, 0), |(w, h), s| {
+        (w.max(s.at.0 + s.size.0), h.max(s.at.1 + s.size.1))
+    });
     // Narrow ones in the middle of room enough for the caption.
     let room = size.0.max(FIGURE_MIN_W);
     for s in &mut shapes {
@@ -782,7 +962,10 @@ const LINE: i32 = 15;
 pub fn grids(shelves: &[Shelf], figure: Figure) -> (Vec<Shape>, Labels, (i32, i32), String) {
     let mut shapes = Vec::new();
     let mut words = Vec::new();
-    let mut rows: Vec<(String, &[GridBox])> = shelves.iter().map(|s| (s.name.clone(), &s.grids[..])).collect();
+    let mut rows: Vec<(String, &[GridBox])> = shelves
+        .iter()
+        .map(|s| (s.name.clone(), &s.grids[..]))
+        .collect();
     let other = figure == Figure::Displays && rows.len() < 2;
     if other {
         rows.push((tr!("tutorial-grids-other"), &[]));
@@ -795,26 +978,52 @@ pub fn grids(shelves: &[Shelf], figure: Figure) -> (Vec<Shape>, Labels, (i32, i3
             words.push(((2, y), name.clone()));
             y += LINE + 2;
         }
-        let tallest = boxes.iter().map(|b| b.shape.0 as i32 * (MINI_CELL.1 + MINI_GAP) - MINI_GAP).max().unwrap_or(3 * (MINI_CELL.1 + MINI_GAP) - MINI_GAP);
+        let tallest = boxes
+            .iter()
+            .map(|b| b.shape.0 as i32 * (MINI_CELL.1 + MINI_GAP) - MINI_GAP)
+            .max()
+            .unwrap_or(3 * (MINI_CELL.1 + MINI_GAP) - MINI_GAP);
         let mut x = 6;
         for b in boxes.iter() {
             let (rows, cols) = (b.shape.0.max(1), b.shape.1.max(1));
             words.push(((x, y + 4 + (tallest - LINE) / 2), b.number.to_string()));
             x += 12;
-            let (w, h) = (cols as i32 * (MINI_CELL.0 + MINI_GAP) - MINI_GAP, rows as i32 * (MINI_CELL.1 + MINI_GAP) - MINI_GAP);
+            let (w, h) = (
+                cols as i32 * (MINI_CELL.0 + MINI_GAP) - MINI_GAP,
+                rows as i32 * (MINI_CELL.1 + MINI_GAP) - MINI_GAP,
+            );
             let top = y + 5 + (tallest - h) / 2;
             if b.shown {
-                shapes.push(Shape { at: (x - 2, top - 2), size: (w + 4, h + 4), kind: ShapeKind::Here });
+                shapes.push(Shape {
+                    at: (x - 2, top - 2),
+                    size: (w + 4, h + 4),
+                    kind: ShapeKind::Here,
+                });
             }
             for i in 0..rows * cols {
-                let at = (x + (i % cols) as i32 * (MINI_CELL.0 + MINI_GAP), top + (i / cols) as i32 * (MINI_CELL.1 + MINI_GAP));
-                let kind = if b.used.get(i).copied().unwrap_or(false) { ShapeKind::Tile } else { ShapeKind::Cell };
-                shapes.push(Shape { at, size: MINI_CELL, kind });
+                let at = (
+                    x + (i % cols) as i32 * (MINI_CELL.0 + MINI_GAP),
+                    top + (i / cols) as i32 * (MINI_CELL.1 + MINI_GAP),
+                );
+                let kind = if b.used.get(i).copied().unwrap_or(false) {
+                    ShapeKind::Tile
+                } else {
+                    ShapeKind::Cell
+                };
+                shapes.push(Shape {
+                    at,
+                    size: MINI_CELL,
+                    kind,
+                });
             }
             x += w + 10;
         }
         let row_w = x.max(120);
-        shapes.push(Shape { at: (0, y), size: (row_w, tallest + 10), kind: ShapeKind::Frame });
+        shapes.push(Shape {
+            at: (0, y),
+            size: (row_w, tallest + 10),
+            kind: ShapeKind::Frame,
+        });
         widest = widest.max(row_w);
         y += tallest + 10 + 6;
     }
@@ -874,7 +1083,14 @@ mod tests {
     use super::*;
 
     fn facts() -> Facts {
-        Facts { view: "cell".into(), windows: 1, focused: Some(1), place: Some((0, 0)), display: Some(0), ..Facts::default() }
+        Facts {
+            view: "cell".into(),
+            windows: 1,
+            focused: Some(1),
+            place: Some((0, 0)),
+            display: Some(0),
+            ..Facts::default()
+        }
     }
 
     #[test]
@@ -898,14 +1114,31 @@ mod tests {
     /// its step fails here.
     #[test]
     fn every_action_is_taught_or_skipped() {
-        let taught: Vec<&str> = chapters().iter().flat_map(|c| &c.steps).flat_map(|s| s.action.iter().chain(&s.with)).map(String::as_str).collect();
+        let taught: Vec<&str> = chapters()
+            .iter()
+            .flat_map(|c| &c.steps)
+            .flat_map(|s| s.action.iter().chain(&s.with))
+            .map(String::as_str)
+            .collect();
         for name in subline_config::Action::ALL.iter().map(|a| a.name()) {
-            let skipped = tour().skip.get(name).is_some_and(|why| !why.trim().is_empty());
-            assert!(taught.contains(&name) || skipped, "{name} is neither in a step of steps.toml nor in its [skip] with a reason");
-            assert!(!(taught.contains(&name) && skipped), "{name} is taught and skipped");
+            let skipped = tour()
+                .skip
+                .get(name)
+                .is_some_and(|why| !why.trim().is_empty());
+            assert!(
+                taught.contains(&name) || skipped,
+                "{name} is neither in a step of steps.toml nor in its [skip] with a reason"
+            );
+            assert!(
+                !(taught.contains(&name) && skipped),
+                "{name} is taught and skipped"
+            );
         }
         for name in tour().skip.keys() {
-            assert!(subline_config::Action::named(name).is_some(), "[skip] names no action {name}");
+            assert!(
+                subline_config::Action::named(name).is_some(),
+                "[skip] names no action {name}"
+            );
         }
     }
 
@@ -922,74 +1155,211 @@ mod tests {
 
     #[test]
     fn the_direction_keys_are_the_bindings() {
-        let ijkl: Vec<(String, String)> = [("Mod+I", "focus-up"), ("Mod+J", "focus-left"), ("Mod+Left", "focus-left"), ("Mod+K", "focus-down"), ("Mod+L", "focus-right"), ("Mod+Shift+K", "move-tile-down")]
-            .map(|(c, a)| (c.to_owned(), a.to_owned()))
-            .into();
+        let ijkl: Vec<(String, String)> = [
+            ("Mod+I", "focus-up"),
+            ("Mod+J", "focus-left"),
+            ("Mod+Left", "focus-left"),
+            ("Mod+K", "focus-down"),
+            ("Mod+L", "focus-right"),
+            ("Mod+Shift+K", "move-tile-down"),
+        ]
+        .map(|(c, a)| (c.to_owned(), a.to_owned()))
+        .into();
         let labels = |caps: &[Cap]| caps.iter().map(|c| c.label.clone()).collect::<Vec<_>>();
-        let lit = |caps: &[Cap]| caps.iter().filter(|c| c.lit).map(|c| c.label.clone()).collect::<Vec<_>>();
+        let lit = |caps: &[Cap]| {
+            caps.iter()
+                .filter(|c| c.lit)
+                .map(|c| c.label.clone())
+                .collect::<Vec<_>>()
+        };
         let (caps, size) = keys(&ijkl, Some("focus-left"), "Super").unwrap();
         assert_eq!(labels(&caps), ["Super", "I", "J", "K", "L"]);
         assert_eq!(lit(&caps), ["Super", "J"], "Mod goes with the arrow");
         assert_eq!(caps[1].at, (WIDE + CAP_GAP + CAP + CAP_GAP, 0), "I above K");
-        assert_eq!(size, (WIDE + CAP_GAP + 3 * CAP + 2 * CAP_GAP, 2 * CAP + CAP_GAP));
+        assert_eq!(
+            size,
+            (WIDE + CAP_GAP + 3 * CAP + 2 * CAP_GAP, 2 * CAP + CAP_GAP)
+        );
         let (carry, _) = keys(&ijkl, Some("move-tile-down"), "Alt").unwrap();
         assert_eq!(lit(&carry), ["Shift", "Alt", "K"]);
         assert_eq!(carry[0].at, (0, 0), "Shift over Mod");
         let (none, _) = keys(&ijkl, None, "Super").unwrap();
         assert!(lit(&none).is_empty());
-        let wasd: Vec<(String, String)> = [("Mod+W", "focus-up"), ("Mod+A", "focus-left"), ("Mod+S", "focus-down"), ("Mod+D", "focus-right")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
-        assert_eq!(labels(&keys(&wasd, None, "Super").unwrap().0), ["Super", "W", "A", "S", "D"], "rebound, the figure follows");
-        assert!(keys(&ijkl[..2], None, "Super").is_none(), "a way without a key: no figure");
+        let wasd: Vec<(String, String)> = [
+            ("Mod+W", "focus-up"),
+            ("Mod+A", "focus-left"),
+            ("Mod+S", "focus-down"),
+            ("Mod+D", "focus-right"),
+        ]
+        .map(|(c, a)| (c.to_owned(), a.to_owned()))
+        .into();
+        assert_eq!(
+            labels(&keys(&wasd, None, "Super").unwrap().0),
+            ["Super", "W", "A", "S", "D"],
+            "rebound, the figure follows"
+        );
+        assert!(
+            keys(&ijkl[..2], None, "Super").is_none(),
+            "a way without a key: no figure"
+        );
     }
 
     #[test]
     fn the_space_is_the_persons_grid_with_the_tiles_at_hand() {
         let kinds = |shapes: &[Shape], kind| shapes.iter().filter(|s| s.kind == kind).count();
-        let grid = Space { grid: (3, 3), at: 4, tiles: vec![[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]], zoom: Some(0.5) };
+        let grid = Space {
+            grid: (3, 3),
+            at: 4,
+            tiles: vec![
+                [0.0, 0.0, 0.5, 1.0],
+                [0.5, 0.0, 0.5, 0.5],
+                [0.5, 0.5, 0.5, 0.5],
+            ],
+            zoom: Some(0.5),
+        };
         let (shapes, size, _) = space(&grid, Figure::Space);
-        assert_eq!((kinds(&shapes, ShapeKind::Cell), kinds(&shapes, ShapeKind::Here), kinds(&shapes, ShapeKind::Tile), kinds(&shapes, ShapeKind::Frame)), (8, 1, 3, 0));
-        assert!(size.0 <= FIGURE_W && shapes.iter().all(|s| s.at.0 >= 0 && s.at.1 >= 0 && s.at.0 + s.size.0 <= size.0 && s.at.1 + s.size.1 <= size.1));
+        assert_eq!(
+            (
+                kinds(&shapes, ShapeKind::Cell),
+                kinds(&shapes, ShapeKind::Here),
+                kinds(&shapes, ShapeKind::Tile),
+                kinds(&shapes, ShapeKind::Frame)
+            ),
+            (8, 1, 3, 0)
+        );
+        assert!(
+            size.0 <= FIGURE_W
+                && shapes.iter().all(|s| s.at.0 >= 0
+                    && s.at.1 >= 0
+                    && s.at.0 + s.size.0 <= size.0
+                    && s.at.1 + s.size.1 <= size.1)
+        );
         let here = shapes.iter().find(|s| s.kind == ShapeKind::Here).unwrap();
         for tile in shapes.iter().filter(|s| s.kind == ShapeKind::Tile) {
-            assert!(tile.at.0 >= here.at.0 && tile.at.0 + tile.size.0 <= here.at.0 + here.size.0, "the tiles in the cell at hand");
+            assert!(
+                tile.at.0 >= here.at.0 && tile.at.0 + tile.size.0 <= here.at.0 + here.size.0,
+                "the tiles in the cell at hand"
+            );
         }
-        let empty = Space { tiles: Vec::new(), ..grid.clone() };
-        assert_eq!(kinds(&space(&empty, Figure::Space).0, ShapeKind::Tile), 2, "an empty cell shows how it splits");
+        let empty = Space {
+            tiles: Vec::new(),
+            ..grid.clone()
+        };
+        assert_eq!(
+            kinds(&space(&empty, Figure::Space).0, ShapeKind::Tile),
+            2,
+            "an empty cell shows how it splits"
+        );
         let (seen, seen_size, _) = space(&grid, Figure::Overview);
         let frame = seen.iter().find(|s| s.kind == ShapeKind::Frame).unwrap();
-        assert!(frame.size.0 < seen_size.0 && frame.size.0 > here.size.0, "the overview sees the cell and around it: {frame:?}");
+        assert!(
+            frame.size.0 < seen_size.0 && frame.size.0 > here.size.0,
+            "the overview sees the cell and around it: {frame:?}"
+        );
         let (whole, whole_size, _) = space(&grid, Figure::Whole);
-        assert_eq!(whole.iter().find(|s| s.kind == ShapeKind::Frame).unwrap().size, whole_size, "the whole grid framed");
-        let wide = Space { grid: (1, 9), ..empty };
-        assert!(space(&wide, Figure::Space).1.0 <= FIGURE_W, "nine across fit");
+        assert_eq!(
+            whole
+                .iter()
+                .find(|s| s.kind == ShapeKind::Frame)
+                .unwrap()
+                .size,
+            whole_size,
+            "the whole grid framed"
+        );
+        let wide = Space {
+            grid: (1, 9),
+            ..empty
+        };
+        assert!(
+            space(&wide, Figure::Space).1.0 <= FIGURE_W,
+            "nine across fit"
+        );
     }
 
     #[test]
     fn the_grids_are_a_row_a_display_the_one_shown_lit() {
-        let grid = |number, shown, used: &[usize]| GridBox { number, shape: (3, 3), used: (0..9).map(|i| used.contains(&i)).collect(), shown };
-        let one = [Shelf { name: "eDP-1".into(), grids: vec![grid(1, true, &[4]), grid(2, false, &[0, 4])] }];
+        let grid = |number, shown, used: &[usize]| GridBox {
+            number,
+            shape: (3, 3),
+            used: (0..9).map(|i| used.contains(&i)).collect(),
+            shown,
+        };
+        let one = [Shelf {
+            name: "eDP-1".into(),
+            grids: vec![grid(1, true, &[4]), grid(2, false, &[0, 4])],
+        }];
         let kinds = |shapes: &[Shape], kind| shapes.iter().filter(|s| s.kind == kind).count();
         let (shapes, words, size, _) = grids(&one, Figure::Grids);
-        assert_eq!((kinds(&shapes, ShapeKind::Cell), kinds(&shapes, ShapeKind::Tile), kinds(&shapes, ShapeKind::Here), kinds(&shapes, ShapeKind::Frame)), (15, 3, 1, 1));
-        assert_eq!(words.iter().map(|(_, w)| w.as_str()).collect::<Vec<_>>(), ["1", "2"], "one display, no names");
-        assert!(shapes.iter().all(|s| s.at.0 >= 0 && s.at.1 >= 0 && s.at.0 + s.size.0 <= size.0 && s.at.1 + s.size.1 <= size.1), "{size:?} {shapes:?}");
+        assert_eq!(
+            (
+                kinds(&shapes, ShapeKind::Cell),
+                kinds(&shapes, ShapeKind::Tile),
+                kinds(&shapes, ShapeKind::Here),
+                kinds(&shapes, ShapeKind::Frame)
+            ),
+            (15, 3, 1, 1)
+        );
+        assert_eq!(
+            words.iter().map(|(_, w)| w.as_str()).collect::<Vec<_>>(),
+            ["1", "2"],
+            "one display, no names"
+        );
+        assert!(
+            shapes.iter().all(|s| s.at.0 >= 0
+                && s.at.1 >= 0
+                && s.at.0 + s.size.0 <= size.0
+                && s.at.1 + s.size.1 <= size.1),
+            "{size:?} {shapes:?}"
+        );
         let (shapes, words, _, _) = grids(&one, Figure::Displays);
-        assert_eq!(kinds(&shapes, ShapeKind::Frame), 2, "another display beside");
+        assert_eq!(
+            kinds(&shapes, ShapeKind::Frame),
+            2,
+            "another display beside"
+        );
         assert_eq!(words.len(), 4, "named rows: {words:?}");
-        let two = [one[0].clone(), Shelf { name: "DP-1".into(), grids: vec![grid(3, true, &[])] }];
-        assert_eq!(kinds(&grids(&two, Figure::Displays).0, ShapeKind::Frame), 2, "two displays, none made up");
+        let two = [
+            one[0].clone(),
+            Shelf {
+                name: "DP-1".into(),
+                grids: vec![grid(3, true, &[])],
+            },
+        ];
+        assert_eq!(
+            kinds(&grids(&two, Figure::Displays).0, ShapeKind::Frame),
+            2,
+            "two displays, none made up"
+        );
     }
 
     #[test]
     fn bad_data_is_told() {
         let bad = "[[chapter]]\nid = \"a\"\nko = \"가\"\nen = \"A\"\n[[chapter.step]]\nid = \"s\"\nko = \"가\"\nen = \"\"\naction = \"spin\"\ndone = [\"view:moon\"]\n[skip]\n";
         let problems = parse(bad).unwrap_err();
-        assert!(problems.iter().any(|p| p.contains("no condition view:moon")), "{problems:?}");
-        assert!(problems.iter().any(|p| p.contains("no action spin")), "{problems:?}");
-        assert!(problems.iter().any(|p| p.contains("a text in each language")), "{problems:?}");
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("no condition view:moon")),
+            "{problems:?}"
+        );
+        assert!(
+            problems.iter().any(|p| p.contains("no action spin")),
+            "{problems:?}"
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("a text in each language")),
+            "{problems:?}"
+        );
         let half = bad.replace("en = \"\"", "en = \"A\"\ntouch_ko = \"가\"");
         let problems = parse(&half).unwrap_err();
-        assert!(problems.iter().any(|p| p.contains("the finger's way in each language")), "{problems:?}");
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("the finger's way in each language")),
+            "{problems:?}"
+        );
     }
 
     #[test]
@@ -998,27 +1368,61 @@ mod tests {
         let mut now = then.clone();
         assert!(!Cond::MoreWindows.met(&then, &now));
         now.windows = 3;
-        assert!(Cond::MoreWindows.met(&then, &now), "however many there were");
+        assert!(
+            Cond::MoreWindows.met(&then, &now),
+            "however many there were"
+        );
         assert!(!Cond::FewerWindows.met(&then, &now) && Cond::FewerWindows.met(&now, &then));
         assert!(!Cond::Changed(Fact::Focused).met(&then, &now));
         now.focused = Some(2);
         assert!(Cond::Changed(Fact::Focused).met(&then, &now));
-        assert!(!Cond::Changed(Fact::Place).met(&then, &now), "another window is no move");
+        assert!(
+            !Cond::Changed(Fact::Place).met(&then, &now),
+            "another window is no move"
+        );
         let mut moved = then.clone();
         moved.place = Some((0, 1));
         assert!(Cond::Changed(Fact::Place).met(&then, &moved));
         assert!(Cond::View("cell".into()).met(&then, &then));
-        let below = Facts { cell: (0, 1), ..then.clone() };
+        let below = Facts {
+            cell: (0, 1),
+            ..then.clone()
+        };
         assert!(Cond::Changed(Fact::Cell).met(&then, &below));
-        let elsewhere = Facts { display: Some(1), cell: (1, 1), ..then.clone() };
-        assert!(!Cond::Changed(Fact::Cell).met(&then, &elsewhere), "the hand on another display is no move down");
+        let elsewhere = Facts {
+            display: Some(1),
+            cell: (1, 1),
+            ..then.clone()
+        };
+        assert!(
+            !Cond::Changed(Fact::Cell).met(&then, &elsewhere),
+            "the hand on another display is no move down"
+        );
         assert!(!Cond::Changed(Fact::Grid).met(&then, &elsewhere));
-        assert!(Cond::Changed(Fact::Grid).met(&then, &Facts { cell: (1, 0), ..then.clone() }));
-        let two = Facts { arrangement: vec![(1, (0, 0)), (2, (0, 1))], ..then.clone() };
-        let traded = Facts { arrangement: vec![(2, (0, 0)), (1, (0, 1))], ..then.clone() };
-        let more = Facts { arrangement: vec![(1, (0, 0)), (2, (0, 1)), (3, (0, 2))], ..then.clone() };
+        assert!(Cond::Changed(Fact::Grid).met(
+            &then,
+            &Facts {
+                cell: (1, 0),
+                ..then.clone()
+            }
+        ));
+        let two = Facts {
+            arrangement: vec![(1, (0, 0)), (2, (0, 1))],
+            ..then.clone()
+        };
+        let traded = Facts {
+            arrangement: vec![(2, (0, 0)), (1, (0, 1))],
+            ..then.clone()
+        };
+        let more = Facts {
+            arrangement: vec![(1, (0, 0)), (2, (0, 1)), (3, (0, 2))],
+            ..then.clone()
+        };
         assert!(Cond::Changed(Fact::Arrangement).met(&two, &traded));
-        assert!(!Cond::Changed(Fact::Arrangement).met(&two, &more), "a window added moves none");
+        assert!(
+            !Cond::Changed(Fact::Arrangement).met(&two, &more),
+            "a window added moves none"
+        );
     }
 
     #[test]
@@ -1030,12 +1434,19 @@ mod tests {
         assert_eq!(walk.step().unwrap().id, "osk");
         f.osk = true;
         assert!(walk.tick(&f, t + SHOWN));
-        assert_eq!(walk.stage, Stage::Passed(t + SHOWN, true), "done here: kept as done");
+        assert_eq!(
+            walk.stage,
+            Stage::Passed(t + SHOWN, true),
+            "done here: kept as done"
+        );
         assert!(walk.tick(&f, t + SHOWN + PASSED));
         assert_eq!(walk.step().unwrap().id, "hangul");
         walk.back(&f, t);
         assert_eq!(walk.step().unwrap().id, "osk");
-        assert!(!walk.tick(&f, t + SHOWN * 3), "back at a step already done, it stays to be seen");
+        assert!(
+            !walk.tick(&f, t + SHOWN * 3),
+            "back at a step already done, it stays to be seen"
+        );
         f.osk = false;
         assert!(!walk.tick(&f, t + SHOWN * 3));
         f.osk = true;
@@ -1045,7 +1456,11 @@ mod tests {
         let mut skipped = Walk::start_at(c, s, &facts(), t);
         assert_eq!(skipped.chapter, space);
         assert!(skipped.tick(&facts(), t + SHOWN));
-        assert_eq!(skipped.stage, Stage::Passed(t + SHOWN, false), "away from the overview already: on, not done");
+        assert_eq!(
+            skipped.stage,
+            Stage::Passed(t + SHOWN, false),
+            "away from the overview already: on, not done"
+        );
     }
 
     #[test]
@@ -1063,11 +1478,22 @@ mod tests {
         let t = t + SHOWN;
         assert!(walk.tick(&f, t));
         assert!(matches!(walk.stage, Stage::Passed(..)));
-        assert!(!walk.tick(&f, t + Duration::from_millis(100)), "shown done a moment");
+        assert!(
+            !walk.tick(&f, t + Duration::from_millis(100)),
+            "shown done a moment"
+        );
         assert!(walk.tick(&f, t + PASSED));
-        assert_eq!((walk.chapter, walk.step().unwrap().id.as_str()), (screen + 1, chapters()[screen + 1].steps[0].id.as_str()), "on into the next chapter");
+        assert_eq!(
+            (walk.chapter, walk.step().unwrap().id.as_str()),
+            (screen + 1, chapters()[screen + 1].steps[0].id.as_str()),
+            "on into the next chapter"
+        );
         walk.back(&f, t);
-        assert_eq!((walk.chapter, walk.step().unwrap().id.as_str()), (screen, "home"), "back across the chapters");
+        assert_eq!(
+            (walk.chapter, walk.step().unwrap().id.as_str()),
+            (screen, "home"),
+            "back across the chapters"
+        );
         let first = Walk::start(0, &f, t);
         assert!(!first.can_go_back());
         let mut last = Walk::start(chapters().len() - 1, &f, t);
@@ -1085,7 +1511,10 @@ mod tests {
         let path = dir.join("subline/tutorial.json");
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(Progress::load(&path), None);
-        let mut p = Progress { offered: true, ..Progress::default() };
+        let mut p = Progress {
+            offered: true,
+            ..Progress::default()
+        };
         let space = &chapters()[0];
         p.mark(&space.id, &space.steps[0].id);
         p.mark(&space.id, &space.steps[0].id);
@@ -1097,12 +1526,21 @@ mod tests {
         assert!(!back.chapter_done(space));
         assert_eq!(back.count(), (1, places().count()));
         std::fs::write(&path, r#"{"done":["space.why","space.directions","space.overview","space.whole","space.back"],"offered":true}"#).unwrap();
-        assert!(Progress::load(&path).unwrap().chapter_done(space), "every step there is");
+        assert!(
+            Progress::load(&path).unwrap().chapter_done(space),
+            "every step there is"
+        );
         std::fs::write(&path, r#"{"done":["space"],"offered":true}"#).unwrap();
         let old = Progress::load(&path).unwrap();
-        assert!(old.chapter_done(space), "a chapter id of before is all its steps");
+        assert!(
+            old.chapter_done(space),
+            "a chapter id of before is all its steps"
+        );
         assert_eq!(old.next_place(), (1, 0));
-        assert!(!path.with_extension("json.new").exists(), "written beside and moved over");
+        assert!(
+            !path.with_extension("json.new").exists(),
+            "written beside and moved over"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1112,21 +1550,53 @@ mod tests {
         let bindings = vec![("Mod+O".to_owned(), "overview".to_owned())];
         let ways = how("overview", &bindings, "Super", &settings);
         assert_eq!(ways[0], "Super+O");
-        assert!(ways.len() >= 2, "the edge and the four fingers too: {ways:?}");
+        assert!(
+            ways.len() >= 2,
+            "the edge and the four fingers too: {ways:?}"
+        );
         let off = subline_config::Settings::parse("version = 1\n[shell]\nedges = false\n[gestures.four]\nup = \"none\"\npinch_in = \"none\"\n").0;
         assert_eq!(how("overview", &bindings, "Alt", &off), ["Alt+O"]);
         assert!(how("pick-color", &[], "Super", &settings).is_empty());
         let left = vec![("Mod+J".to_owned(), "focus-left".to_owned())];
-        assert_eq!(how("focus-left", &left, "Super", &settings), ["Super+J"], "the fingers go to the cell beside");
-        let size = chapters().iter().flat_map(|c| &c.steps).find(|s| s.id == "size").unwrap();
-        let keys: Vec<(String, String)> = [("Mod+R", "cycle-split"), ("Mod+Equal", "grow-tile"), ("Mod+Minus", "shrink-tile")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
+        assert_eq!(
+            how("focus-left", &left, "Super", &settings),
+            ["Super+J"],
+            "the fingers go to the cell beside"
+        );
+        let size = chapters()
+            .iter()
+            .flat_map(|c| &c.steps)
+            .find(|s| s.id == "size")
+            .unwrap();
+        let keys: Vec<(String, String)> = [
+            ("Mod+R", "cycle-split"),
+            ("Mod+Equal", "grow-tile"),
+            ("Mod+Minus", "shrink-tile"),
+        ]
+        .map(|(c, a)| (c.to_owned(), a.to_owned()))
+        .into();
         let told = super::ways(size, &keys, "Super", &settings, false);
         assert_eq!(told.len(), 3);
-        assert!(told[0].ends_with(" Super+R") && told[1].ends_with(" Super+Equal"), "each with its name: {told:?}");
+        assert!(
+            told[0].ends_with(" Super+R") && told[1].ends_with(" Super+Equal"),
+            "each with its name: {told:?}"
+        );
         let touched = super::ways(size, &keys, "Super", &settings, true);
-        assert_eq!((touched[0].as_str(), &touched[1..]), (size.touch().expect("the seam"), &told[..]), "the finger's way first on a touch display");
-        let close = chapters().iter().flat_map(|c| &c.steps).find(|s| s.id == "close").unwrap();
-        assert_eq!(super::ways(close, &[], "Super", &settings, true), [close.touch().unwrap()], "with no key bound the finger's way is still told");
+        assert_eq!(
+            (touched[0].as_str(), &touched[1..]),
+            (size.touch().expect("the seam"), &told[..]),
+            "the finger's way first on a touch display"
+        );
+        let close = chapters()
+            .iter()
+            .flat_map(|c| &c.steps)
+            .find(|s| s.id == "close")
+            .unwrap();
+        assert_eq!(
+            super::ways(close, &[], "Super", &settings, true),
+            [close.touch().unwrap()],
+            "with no key bound the finger's way is still told"
+        );
         assert!(super::ways(close, &[], "Super", &settings, false).is_empty());
     }
 }

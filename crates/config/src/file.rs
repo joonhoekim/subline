@@ -9,9 +9,15 @@ use std::{
 };
 
 fn base(var: &str, fallback: &str) -> PathBuf {
-    std::env::var_os(var).filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
-        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(fallback)
-    })
+    std::env::var_os(var)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_default()
+                .join(fallback)
+        })
 }
 
 /// `$XDG_CONFIG_HOME/subline`.
@@ -53,9 +59,14 @@ pub fn read_or_empty(path: &Path) -> io::Result<String> {
 pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     use std::io::Write;
     let path = resolve(path);
-    let dir = path.parent().ok_or_else(|| io::Error::other("no directory"))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| io::Error::other("no directory"))?;
     std::fs::create_dir_all(dir)?;
-    let name = path.file_name().ok_or_else(|| io::Error::other("no file name"))?.to_string_lossy();
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::other("no file name"))?
+        .to_string_lossy();
     let temporary = dir.join(format!(".{name}.{}.subline", std::process::id()));
     let written = (|| {
         let mut file = std::fs::File::create(&temporary)?;
@@ -83,7 +94,9 @@ fn resolve(path: &Path) -> PathBuf {
     }
     let mut path = path.to_owned();
     for _ in 0..40 {
-        let Ok(target) = std::fs::read_link(&path) else { break };
+        let Ok(target) = std::fs::read_link(&path) else {
+            break;
+        };
         path = match path.parent() {
             Some(dir) => dir.join(target),
             None => target,
@@ -107,7 +120,12 @@ impl Stamp {
     pub fn of(path: &Path) -> Option<Self> {
         let target = std::fs::canonicalize(path).ok()?;
         let meta = std::fs::metadata(&target).ok()?;
-        Some(Self { target, inode: meta.ino(), modified: meta.modified().ok(), len: meta.len() })
+        Some(Self {
+            target,
+            inode: meta.ino(),
+            modified: meta.modified().ok(),
+            len: meta.len(),
+        })
     }
 }
 
@@ -160,22 +178,52 @@ const MAX_NAME: usize = 64;
 
 impl Folder {
     pub const fn new(sub: &'static str, built_in: &'static [&'static str]) -> Self {
-        Self { sub, built_in, max_bytes: 64 * 1024, inner: None, loose: false }
+        Self {
+            sub,
+            built_in,
+            max_bytes: 64 * 1024,
+            inner: None,
+            loose: false,
+        }
     }
 
     /// Each one a folder named for it, read through its `file`.
-    pub(crate) const fn of_folders(sub: &'static str, built_in: &'static [&'static str], file: &'static str) -> Self {
-        Self { sub, built_in, max_bytes: 64 * 1024, inner: Some(file), loose: false }
+    pub(crate) const fn of_folders(
+        sub: &'static str,
+        built_in: &'static [&'static str],
+        file: &'static str,
+    ) -> Self {
+        Self {
+            sub,
+            built_in,
+            max_bytes: 64 * 1024,
+            inner: Some(file),
+            loose: false,
+        }
     }
 
     /// Each one a `<name>.toml`, or a folder named for it with `file` in it (and what else that
     /// file names beside it).
-    pub(crate) const fn of_either(sub: &'static str, built_in: &'static [&'static str], file: &'static str) -> Self {
-        Self { sub, built_in, max_bytes: 64 * 1024, inner: Some(file), loose: true }
+    pub(crate) const fn of_either(
+        sub: &'static str,
+        built_in: &'static [&'static str],
+        file: &'static str,
+    ) -> Self {
+        Self {
+            sub,
+            built_in,
+            max_bytes: 64 * 1024,
+            inner: Some(file),
+            loose: true,
+        }
     }
 
     pub(crate) fn valid_name(name: &str) -> bool {
-        !name.is_empty() && name.len() <= MAX_NAME && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        !name.is_empty()
+            && name.len() <= MAX_NAME
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     }
 
     /// `$XDG_CONFIG_HOME/subline/<sub>`.
@@ -191,7 +239,9 @@ impl Folder {
     /// The file `name` reads, if it can be one.
     pub fn path(&self, name: &str) -> Option<PathBuf> {
         self.takes(name).then(|| match self.inner {
-            Some(file) if self.loose && !self.dir().join(name).join(file).is_file() => self.dir().join(format!("{name}.toml")),
+            Some(file) if self.loose && !self.dir().join(name).join(file).is_file() => {
+                self.dir().join(format!("{name}.toml"))
+            }
             None => self.dir().join(format!("{name}.toml")),
             Some(file) => self.dir().join(name).join(file),
         })
@@ -210,7 +260,9 @@ impl Folder {
             .filter_map(|e| {
                 let path = e.ok()?.path();
                 let name = match self.inner {
-                    Some(file) if path.join(file).is_file() => path.file_name()?.to_str()?.to_owned(),
+                    Some(file) if path.join(file).is_file() => {
+                        path.file_name()?.to_str()?.to_owned()
+                    }
                     Some(_) if !self.loose => return None,
                     _ => {
                         (path.extension()? == "toml" && path.is_file()).then_some(())?;
@@ -275,7 +327,11 @@ impl Chosen {
     }
 
     /// The picked file read through `load`; a name no file can have is `not_a_name`.
-    pub fn read<T>(&self, load: impl FnOnce(&Path) -> Result<T, String>, not_a_name: &str) -> Result<T, String> {
+    pub fn read<T>(
+        &self,
+        load: impl FnOnce(&Path) -> Result<T, String>,
+        not_a_name: &str,
+    ) -> Result<T, String> {
         match &self.watch {
             None => Err(not_a_name.to_owned()),
             Some(watch) => load(&watch.path).map_err(|e| format!("{}: {e}", watch.path.display())),
@@ -303,7 +359,8 @@ mod tests {
     use super::*;
 
     fn dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("subline-config-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("subline-config-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -311,7 +368,8 @@ mod tests {
 
     fn set_mtime(path: &Path, secs: u64) {
         let file = std::fs::File::options().write(true).open(path).unwrap();
-        file.set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs)).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+            .unwrap();
     }
 
     #[test]
@@ -366,14 +424,28 @@ mod tests {
         let link = dir.join("config.toml");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         write_atomic(&link, "new\n").unwrap();
-        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "new\n");
         let fresh = dir.join("sub/displays.toml");
         write_atomic(&fresh, "a\n").unwrap();
         assert_eq!(read_or_empty(&fresh).unwrap(), "a\n");
         assert_eq!(read_or_empty(&dir.join("none")).unwrap(), "");
-        let names = |d: &Path| std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
-        assert!(names(real.parent().unwrap()).iter().all(|n| !n.starts_with('.')));
+        let names = |d: &Path| {
+            std::fs::read_dir(d)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            names(real.parent().unwrap())
+                .iter()
+                .all(|n| !n.starts_with('.'))
+        );
         assert!(names(&dir.join("sub")).iter().all(|n| !n.starts_with('.')));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -385,8 +457,16 @@ mod tests {
         let link = dir.join("config.toml");
         std::os::unix::fs::symlink("dotfiles/config.toml", &link).unwrap();
         write_atomic(&link, "new\n").unwrap();
-        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
-        assert_eq!(std::fs::read_to_string(dir.join("dotfiles/config.toml")).unwrap(), "new\n");
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("dotfiles/config.toml")).unwrap(),
+            "new\n"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -398,7 +478,10 @@ mod tests {
         std::fs::write(&path, "old\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         write_atomic(&path, "new\n").unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -408,20 +491,39 @@ mod tests {
         for name in ["mine.toml", "a.toml", "bad name.toml", "notes.txt"] {
             std::fs::write(d.join(name), "x").unwrap();
         }
-        let folder = Folder { sub: "lock", built_in: &["a"], max_bytes: 4, inner: None, loose: false };
+        let folder = Folder {
+            sub: "lock",
+            built_in: &["a"],
+            max_bytes: 4,
+            inner: None,
+            loose: false,
+        };
         assert_eq!(folder.found_in(&d), ["mine"]);
         assert!(folder.path("a").is_none() && folder.path("../x").is_none());
-        assert!(folder.path("mine").is_some_and(|p| p.ends_with("lock/mine.toml")));
+        assert!(
+            folder
+                .path("mine")
+                .is_some_and(|p| p.ends_with("lock/mine.toml"))
+        );
         assert_eq!(folder.read(&d.join("mine.toml")).unwrap(), "x");
         std::fs::write(d.join("big.toml"), "12345").unwrap();
-        assert!(folder.read(&d.join("big.toml")).unwrap_err().contains("bigger"));
+        assert!(
+            folder
+                .read(&d.join("big.toml"))
+                .unwrap_err()
+                .contains("bigger")
+        );
         assert!(folder.read(&d).unwrap_err().contains("not a file"));
     }
 
     #[test]
     fn a_folder_of_folders_finds_those_with_their_file() {
         let d = dir("folders");
-        for (name, file) in [("mine", Some("pack.toml")), ("empty", None), ("soft", Some("pack.toml"))] {
+        for (name, file) in [
+            ("mine", Some("pack.toml")),
+            ("empty", None),
+            ("soft", Some("pack.toml")),
+        ] {
             std::fs::create_dir_all(d.join(name)).unwrap();
             if let Some(file) = file {
                 std::fs::write(d.join(name).join(file), "x").unwrap();
@@ -430,9 +532,23 @@ mod tests {
         std::fs::write(d.join("loose.toml"), "x").unwrap();
         let folder = Folder::of_folders("osk-sounds", &["soft"], "pack.toml");
         assert_eq!(folder.found_in(&d), ["mine"]);
-        assert!(folder.path("mine").is_some_and(|p| p.ends_with("osk-sounds/mine/pack.toml")));
-        let either = Folder { sub: "x", built_in: &[], max_bytes: 4, inner: Some("pack.toml"), loose: true };
-        assert_eq!(either.found_in(&d), ["loose", "mine", "soft"], "folders with their file and lone files");
+        assert!(
+            folder
+                .path("mine")
+                .is_some_and(|p| p.ends_with("osk-sounds/mine/pack.toml"))
+        );
+        let either = Folder {
+            sub: "x",
+            built_in: &[],
+            max_bytes: 4,
+            inner: Some("pack.toml"),
+            loose: true,
+        };
+        assert_eq!(
+            either.found_in(&d),
+            ["loose", "mine", "soft"],
+            "folders with their file and lone files"
+        );
     }
 
     #[test]
@@ -441,9 +557,20 @@ mod tests {
         let mut chosen = Chosen::default();
         assert!(chosen.choose("x y", &folder));
         assert!(!chosen.choose("x y", &folder), "the same name again");
-        assert_eq!(chosen.settle(chosen.read(|_| Ok(1), "no such name")), Err(Some("no such name".into())));
-        assert_eq!(chosen.settle(chosen.read(|_| Ok(1), "no such name")), Err(None), "told once");
+        assert_eq!(
+            chosen.settle(chosen.read(|_| Ok(1), "no such name")),
+            Err(Some("no such name".into()))
+        );
+        assert_eq!(
+            chosen.settle(chosen.read(|_| Ok(1), "no such name")),
+            Err(None),
+            "told once"
+        );
         assert_eq!(chosen.settle(Ok::<_, String>(2)), Ok(2));
-        assert_eq!(chosen.settle(chosen.read(|_| Ok(1), "no such name")), Err(Some("no such name".into())), "told again after a good read");
+        assert_eq!(
+            chosen.settle(chosen.read(|_| Ok(1), "no such name")),
+            Err(Some("no such name".into())),
+            "told again after a good read"
+        );
     }
 }

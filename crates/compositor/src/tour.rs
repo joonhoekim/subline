@@ -115,7 +115,11 @@ struct Content {
 enum Picture {
     Keys(Vec<subline_tutorial::Cap>),
     /// The space's or the grids' shapes, their labels, and the caption under them.
-    Space(Vec<subline_tutorial::Shape>, subline_tutorial::Labels, String),
+    Space(
+        Vec<subline_tutorial::Shape>,
+        subline_tutorial::Labels,
+        String,
+    ),
 }
 
 #[derive(Default)]
@@ -152,23 +156,44 @@ struct Card {
 }
 
 fn block(width: i32, lines: usize) -> Block {
-    Block { width, lines, bold: false }
+    Block {
+        width,
+        lines,
+        bold: false,
+    }
 }
 
 fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card {
     let area = here.work_area();
-    let w = WIDTH.min(area.size.w - 2 * MARGIN).max(2 * PAD + BUTTON.0 * 2 + MAIN_W);
+    let w = WIDTH
+        .min(area.size.w - 2 * MARGIN)
+        .max(2 * PAD + BUTTON.0 * 2 + MAIN_W);
     let picture = content.figure.as_ref().map_or((0, 0), |(_, size)| *size);
     let keys = picture.0 > 0 && w - 2 * PAD - picture.0 - PAD >= MIN_WORDS;
     let caption = match &content.figure {
-        Some((Picture::Space(_, _, caption), (cw, _))) if keys => paint.measure(caption, FONT_SMALL, block(*cw, CAPTION_LINES)).h,
+        Some((Picture::Space(_, _, caption), (cw, _))) if keys => {
+            paint
+                .measure(caption, FONT_SMALL, block(*cw, CAPTION_LINES))
+                .h
+        }
         _ => 0,
     };
-    let figure = if keys { (picture.0, picture.1 + if caption > 0 { GAP + caption } else { 0 }) } else { (0, 0) };
+    let figure = if keys {
+        (
+            picture.0,
+            picture.1 + if caption > 0 { GAP + caption } else { 0 },
+        )
+    } else {
+        (0, 0)
+    };
     let inner = w - 2 * PAD - if keys { figure.0 + PAD } else { 0 };
     let title_h = CLOSE;
     let text = paint.measure(&content.text, FONT, block(inner, 8));
-    let how = if content.how.is_empty() { (0, 0).into() } else { paint.measure(&content.how, FONT_SMALL, block(inner, HOW_LINES)) };
+    let how = if content.how.is_empty() {
+        (0, 0).into()
+    } else {
+        paint.measure(&content.how, FONT_SMALL, block(inner, HOW_LINES))
+    };
     let words = text.h + if how.h > 0 { GAP + how.h } else { 0 };
     let h = PAD + title_h + GAP + words.max(figure.1) + PAD + BUTTON.1 + PAD;
     let x = area.loc.x + (area.size.w - w) / 2;
@@ -177,17 +202,32 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     let text_at = Point::from((x + PAD, y + PAD + title_h + GAP));
     let how_at = Point::from((x + PAD, text_at.y + text.h + GAP));
     let row = y + h - PAD - BUTTON.1;
-    let right: Vec<Button> = content.buttons.iter().map(|(b, _)| *b).filter(|b| matches!(b, Button::Back | Button::Next | Button::Skip | Button::Done)).collect();
+    let right: Vec<Button> = content
+        .buttons
+        .iter()
+        .map(|(b, _)| *b)
+        .filter(|b| matches!(b, Button::Back | Button::Next | Button::Skip | Button::Done))
+        .collect();
     let n = right.len() as i32;
     let mut buttons = Vec::new();
     for (b, _) in &content.buttons {
         let r = match b {
-            Button::Close => Rectangle::new((x + w - PAD - CLOSE + 6, y + PAD - 6).into(), (CLOSE, CLOSE).into()),
+            Button::Close => Rectangle::new(
+                (x + w - PAD - CLOSE + 6, y + PAD - 6).into(),
+                (CLOSE, CLOSE).into(),
+            ),
             Button::Contents => Rectangle::new((x + PAD, row).into(), BUTTON.into()),
             _ => {
                 let main = if content.main_key { MAIN_W } else { BUTTON.0 };
                 let i = right.iter().position(|r| r == b).unwrap_or(0) as i32;
-                let (bx, bw) = if i == n - 1 { (x + w - PAD - main, main) } else { (x + w - PAD - main - (n - 1 - i) * (BUTTON.0 + GAP), BUTTON.0) };
+                let (bx, bw) = if i == n - 1 {
+                    (x + w - PAD - main, main)
+                } else {
+                    (
+                        x + w - PAD - main - (n - 1 - i) * (BUTTON.0 + GAP),
+                        BUTTON.0,
+                    )
+                };
                 Rectangle::new((bx, row).into(), (bw, BUTTON.1).into())
             }
         };
@@ -196,7 +236,17 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     let keys_at = Point::from((x + w - PAD - figure.0, text_at.y));
     let caption_at = Point::from((keys_at.x, keys_at.y + picture.1 + GAP));
     let check_at = Point::from((x + PAD + BUTTON.0 + GAP + 4, row + (BUTTON.1 - CHECK) / 2));
-    Card { rect, text_at, how_at, inner, keys, keys_at, caption_at, check_at, buttons }
+    Card {
+        rect,
+        text_at,
+        how_at,
+        inner,
+        keys,
+        keys_at,
+        caption_at,
+        check_at,
+        buttons,
+    }
 }
 
 /// The space's caption's lines at most.
@@ -212,8 +262,15 @@ impl Tour {
 
     /// The right-hand button (next, skip or done), for Alt+Enter, while the card is up.
     pub fn main_button(&self) -> Option<Button> {
-        let content = self.content.as_ref().filter(|c| !self.hidden && c.main_key)?;
-        content.buttons.iter().map(|(b, _)| *b).rfind(|b| matches!(b, Button::Next | Button::Skip | Button::Done))
+        let content = self
+            .content
+            .as_ref()
+            .filter(|c| !self.hidden && c.main_key)?;
+        content
+            .buttons
+            .iter()
+            .map(|(b, _)| *b)
+            .rfind(|b| matches!(b, Button::Next | Button::Skip | Button::Done))
     }
 
     pub fn press(&mut self, button: Button) {
@@ -226,27 +283,58 @@ impl Tour {
 
     pub fn claims(&self, here: &Here, event: TouchEvent) -> bool {
         match event {
-            TouchEvent::Down { x, y, .. } => self.hold.is_none() && self.here_is_mine(&here.output) && self.drawn.is_some_and(|r| r.to_f64().contains(here.at(x, y))),
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.hold.is_some_and(|(s, _)| s == slot),
+            TouchEvent::Down { x, y, .. } => {
+                self.hold.is_none()
+                    && self.here_is_mine(&here.output)
+                    && self
+                        .drawn
+                        .is_some_and(|r| r.to_f64().contains(here.at(x, y)))
+            }
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
+                self.hold.is_some_and(|(s, _)| s == slot)
+            }
             TouchEvent::Cancel => self.hold.is_some(),
             TouchEvent::Frame => false,
         }
     }
 
     pub fn touch(&mut self, cx: &mut Cx, paint: &mut crate::text::Paint, event: TouchEvent) {
-        let Some(content) = self.content.clone() else { return };
+        let Some(content) = self.content.clone() else {
+            return;
+        };
         let card = card(&content, cx, paint);
-        let on = |x: f64, y: f64| card.buttons.iter().find(|(_, r)| r.to_f64().contains(cx.at(x, y))).map(|(b, _)| *b);
+        let on = |x: f64, y: f64| {
+            card.buttons
+                .iter()
+                .find(|(_, r)| r.to_f64().contains(cx.at(x, y)))
+                .map(|(b, _)| *b)
+        };
         match event {
-            TouchEvent::Down { slot, x, y } => self.hold = Some((slot, Hold { button: on(x, y), inside: true })),
+            TouchEvent::Down { slot, x, y } => {
+                self.hold = Some((
+                    slot,
+                    Hold {
+                        button: on(x, y),
+                        inside: true,
+                    },
+                ))
+            }
             TouchEvent::Motion { x, y, .. } => {
                 if let Some((_, hold)) = &mut self.hold {
                     hold.inside = hold.button.is_some() && hold.button == on(x, y);
                 }
             }
             TouchEvent::Up { .. } => {
-                if let Some((_, Hold { button: Some(button), inside: true })) = self.hold.take() {
-                    cx.fx.push(crate::surfaces::Fx::Cue(crate::feedback::Cue::Tap));
+                if let Some((
+                    _,
+                    Hold {
+                        button: Some(button),
+                        inside: true,
+                    },
+                )) = self.hold.take()
+                {
+                    cx.fx
+                        .push(crate::surfaces::Fx::Cue(crate::feedback::Cue::Tap));
                     self.pressed = Some(button);
                     cx.redraw();
                 }
@@ -258,7 +346,9 @@ impl Tour {
 
     /// Whether `at` (in the space) is on the card.
     pub fn at(&self, at: Point<f64, Logical>) -> bool {
-        !self.hidden && self.content.is_some() && self.drawn.is_some_and(|r| r.to_f64().contains(at))
+        !self.hidden
+            && self.content.is_some()
+            && self.drawn.is_some_and(|r| r.to_f64().contains(at))
     }
 
     pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
@@ -268,15 +358,30 @@ impl Tour {
         if !self.here_is_mine(&cx.output) {
             return Vec::new();
         }
-        let Some(content) = &self.content else { return Vec::new() };
-        let Draw { renderer, paint, scale, .. } = draw;
+        let Some(content) = &self.content else {
+            return Vec::new();
+        };
+        let Draw {
+            renderer,
+            paint,
+            scale,
+            ..
+        } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let card = card(content, cx, paint);
         self.drawn = Some(card.rect);
         let inner = card.inner;
         let mut elements = Vec::new();
-        if let Some((Picture::Space(shapes, labels, caption), (w, _))) = content.figure.as_ref().filter(|_| card.keys) {
-            let words = paint.block(caption, FONT_SMALL, pal().dim, scale, block(*w, CAPTION_LINES));
+        if let Some((Picture::Space(shapes, labels, caption), (w, _))) =
+            content.figure.as_ref().filter(|_| card.keys)
+        {
+            let words = paint.block(
+                caption,
+                FONT_SMALL,
+                pal().dim,
+                scale,
+                block(*w, CAPTION_LINES),
+            );
             elements.extend(words.shell(renderer, card.caption_at, scale, 1.0));
             for (at, text) in labels {
                 let label = paint.label(text, KEY_FONT, pal().dim, scale);
@@ -288,7 +393,11 @@ impl Tour {
                 let (w, h) = shape.size;
                 match shape.kind {
                     subline_tutorial::ShapeKind::Frame => {
-                        elements.extend(paint.ring((w, h).into(), 4, 2, pal().white, scale).shell(renderer, at, scale, 1.0));
+                        elements.extend(
+                            paint
+                                .ring((w, h).into(), 4, 2, pal().white, scale)
+                                .shell(renderer, at, scale, 1.0),
+                        );
                     }
                     kind => {
                         let (fill, most) = match kind {
@@ -298,7 +407,11 @@ impl Tour {
                         };
                         // Small ones (the grids' cells) stay squares, not ovals.
                         let radius = (w.min(h) / 4).clamp(1, most);
-                        elements.extend(paint.rounded((w, h).into(), radius, fill, scale).shell(renderer, at, scale, 1.0));
+                        elements.extend(
+                            paint
+                                .rounded((w, h).into(), radius, fill, scale)
+                                .shell(renderer, at, scale, 1.0),
+                        );
                     }
                 }
             }
@@ -310,10 +423,28 @@ impl Tour {
                 let label = paint.label(&cap.label, FONT, ink, scale);
                 elements.extend(label.shell(renderer, rect.loc + Point::from((7, 5)), scale, 1.0));
                 if let Some(dir) = cap.arrow {
-                    let arrow = paint.figure(0x6172_726f_7710 + dir as u64 * 2 + cap.lit as u64, scale, || Label::from_svg(&arrow_svg(dir, ink), (ARROW, ARROW).into(), scale));
-                    elements.extend(arrow.shell(renderer, rect.loc + Point::from((rect.size.w - ARROW - 6, rect.size.h - ARROW - 6)), scale, 1.0));
+                    let arrow = paint.figure(
+                        0x6172_726f_7710 + dir as u64 * 2 + cap.lit as u64,
+                        scale,
+                        || Label::from_svg(&arrow_svg(dir, ink), (ARROW, ARROW).into(), scale),
+                    );
+                    elements.extend(arrow.shell(
+                        renderer,
+                        rect.loc + Point::from((rect.size.w - ARROW - 6, rect.size.h - ARROW - 6)),
+                        scale,
+                        1.0,
+                    ));
                 }
-                elements.extend(paint.rounded(rect.size, 7, if cap.lit { pal().accent } else { pal().raised }, scale).shell(renderer, rect.loc, scale, 1.0));
+                elements.extend(
+                    paint
+                        .rounded(
+                            rect.size,
+                            7,
+                            if cap.lit { pal().accent } else { pal().raised },
+                            scale,
+                        )
+                        .shell(renderer, rect.loc, scale, 1.0),
+                );
             }
         }
         for ((button, label), (_, rect)) in content.buttons.iter().zip(&card.buttons) {
@@ -322,13 +453,22 @@ impl Tour {
                 Button::Next | Button::Done => (FONT_SMALL, pal().accent),
                 _ => (FONT_SMALL, pal().raised),
             };
-            let main = content.main_key && matches!(button, Button::Next | Button::Skip | Button::Done);
+            let main =
+                content.main_key && matches!(button, Button::Next | Button::Skip | Button::Done);
             if main {
                 // The word, then its keys as small caps a shade under the button.
                 let lit = *button != Button::Skip;
-                let (cap_back, cap_ink) = if lit { ([0, 0, 0, 70], [225, 236, 255, 255]) } else { ([22, 22, 22, 22], pal().dim) };
-                let caps: Vec<_> = MAIN_KEYS.iter().map(|k| paint.label(k, KEY_FONT, cap_ink, scale).size).collect();
-                let caps_w: i32 = caps.iter().map(|s| s.w + 10).sum::<i32>() + 3 * (caps.len() as i32 - 1);
+                let (cap_back, cap_ink) = if lit {
+                    ([0, 0, 0, 70], [225, 236, 255, 255])
+                } else {
+                    ([22, 22, 22, 22], pal().dim)
+                };
+                let caps: Vec<_> = MAIN_KEYS
+                    .iter()
+                    .map(|k| paint.label(k, KEY_FONT, cap_ink, scale).size)
+                    .collect();
+                let caps_w: i32 =
+                    caps.iter().map(|s| s.w + 10).sum::<i32>() + 3 * (caps.len() as i32 - 1);
                 let text = paint.label(label, font, pal().white, scale);
                 let word_w = text.size.w;
                 let total = word_w + 10 + caps_w;
@@ -341,21 +481,37 @@ impl Tour {
                     let cap = Rectangle::new((cx, cy).into(), (size.w + 10, KEY_H).into());
                     let key = paint.label(k, KEY_FONT, cap_ink, scale);
                     elements.extend(key.shell(renderer, key.centered_in(cap), scale, 1.0));
-                    elements.extend(paint.rounded(cap.size, 4, cap_back, scale).shell(renderer, cap.loc, scale, 1.0));
+                    elements.extend(
+                        paint
+                            .rounded(cap.size, 4, cap_back, scale)
+                            .shell(renderer, cap.loc, scale, 1.0),
+                    );
                     cx += cap.size.w + 3;
                 }
             } else {
                 let text = paint.label(label, font, pal().white, scale);
                 elements.extend(text.shell(renderer, text.centered_in(*rect), scale, 1.0));
             }
-            elements.extend(paint.rounded(rect.size, rect.size.h / 2, back, scale).shell(renderer, rect.loc, scale, 1.0));
+            elements.extend(
+                paint
+                    .rounded(rect.size, rect.size.h / 2, back, scale)
+                    .shell(renderer, rect.loc, scale, 1.0),
+            );
         }
         if content.passed {
-            let check = paint.figure(0x7075_7273_6564, scale, || Label::from_svg(CHECK_SVG, (CHECK, CHECK).into(), scale));
+            let check = paint.figure(0x7075_7273_6564, scale, || {
+                Label::from_svg(CHECK_SVG, (CHECK, CHECK).into(), scale)
+            });
             elements.extend(check.shell(renderer, card.check_at, scale, 1.0));
         }
         if !content.how.is_empty() {
-            let how = paint.block(&content.how, FONT_SMALL, pal().accent, scale, block(inner, HOW_LINES));
+            let how = paint.block(
+                &content.how,
+                FONT_SMALL,
+                pal().accent,
+                scale,
+                block(inner, HOW_LINES),
+            );
             elements.extend(how.shell(renderer, card.how_at, scale, 1.0));
         }
         let text = paint.block(&content.text, FONT, pal().white, scale, block(inner, 8));
@@ -363,15 +519,34 @@ impl Tour {
         let title = paint.label(&content.title, FONT_SMALL, pal().dim, scale);
         let title_y = card.rect.loc.y + PAD + (CLOSE - title.size.h) / 2;
         let mut x = card.rect.loc.x + PAD + title.size.w + GAP * 2;
-        elements.extend(title.shell(renderer, Point::from((card.rect.loc.x + PAD, title_y)), scale, 1.0));
+        elements.extend(title.shell(
+            renderer,
+            Point::from((card.rect.loc.x + PAD, title_y)),
+            scale,
+            1.0,
+        ));
         let dot_y = card.rect.loc.y + PAD + (CLOSE - DOT) / 2;
         for &(done, here) in &content.dots {
-            let color = if here { pal().accent } else if done { pal().white } else { pal().faint };
-            elements.extend(paint.rounded((DOT, DOT).into(), DOT / 2, color, scale).shell(renderer, Point::from((x, dot_y)), scale, 1.0));
+            let color = if here {
+                pal().accent
+            } else if done {
+                pal().white
+            } else {
+                pal().faint
+            };
+            elements.extend(
+                paint
+                    .rounded((DOT, DOT).into(), DOT / 2, color, scale)
+                    .shell(renderer, Point::from((x, dot_y)), scale, 1.0),
+            );
             x += DOT + 5;
         }
         let [r, g, b, _] = pal().card_bg;
-        elements.extend(paint.rounded(card.rect.size, RADIUS_LARGE, [r, g, b, 255], scale).shell(renderer, card.rect.loc, scale, 1.0));
+        elements.extend(
+            paint
+                .rounded(card.rect.size, RADIUS_LARGE, [r, g, b, 255], scale)
+                .shell(renderer, card.rect.loc, scale, 1.0),
+        );
         elements
     }
 }
@@ -385,7 +560,13 @@ impl Subline {
         let at = layout.current_cell();
         let ws = cells.get(at);
         let panel = &self.desk().shell.panel;
-        let panel_open = [PanelKind::ControlCenter, PanelKind::Notifications, PanelKind::Clipboard].into_iter().find(|k| panel.is_open(*k));
+        let panel_open = [
+            PanelKind::ControlCenter,
+            PanelKind::Notifications,
+            PanelKind::Clipboard,
+        ]
+        .into_iter()
+        .find(|k| panel.is_open(*k));
         Facts {
             view: match self.desk().shell.view {
                 View::Cell => "cell",
@@ -409,10 +590,31 @@ impl Subline {
             display: self.current_index(),
             cell: (self.grid_at_hand(), at),
             default: at == self.start_cell(),
-            homes: self.grids.numbers().flat_map(|g| self.grids.get(g).windows().map(move |w| (window_id(w), g))).collect(),
-            arrangement: cells.iter().enumerate().flat_map(|(i, ws)| ws.windows().iter().enumerate().filter_map(move |(n, t)| Some((window_id(t.window()?), (i, n))))).collect(),
-            place: active.and_then(|w| cells.iter().position(|ws| ws.windows().iter().any(|t| t.window() == Some(w)))).map(|i| (self.grid_at_hand(), i)),
-            width: ws.and_then(|ws| ws.tiles()?.share(ws.active_tile())).map(|share| format!("{share:.3}")),
+            homes: self
+                .grids
+                .numbers()
+                .flat_map(|g| self.grids.get(g).windows().map(move |w| (window_id(w), g)))
+                .collect(),
+            arrangement: cells
+                .iter()
+                .enumerate()
+                .flat_map(|(i, ws)| {
+                    ws.windows()
+                        .iter()
+                        .enumerate()
+                        .filter_map(move |(n, t)| Some((window_id(t.window()?), (i, n))))
+                })
+                .collect(),
+            place: active
+                .and_then(|w| {
+                    cells
+                        .iter()
+                        .position(|ws| ws.windows().iter().any(|t| t.window() == Some(w)))
+                })
+                .map(|i| (self.grid_at_hand(), i)),
+            width: ws
+                .and_then(|ws| ws.tiles()?.share(ws.active_tile()))
+                .map(|share| format!("{share:.3}")),
             maximized: ws.is_some_and(|ws| ws.maximized()),
         }
     }
@@ -421,15 +623,31 @@ impl Subline {
     fn tour_space(&self) -> subline_tutorial::Space {
         let layout = self.layout();
         let at = layout.current_cell();
-        let tiles = layout.cells().get(at).and_then(|ws| ws.tiles()).map_or_else(Vec::new, |tiles| {
-            let (w, h) = (1600.0, 1000.0);
-            tiles.rects(subline_layout::bsp::Rect::new(0, 0, w as i32, h as i32)).into_iter().map(|r| [r.x as f64 / w, r.y as f64 / h, r.w as f64 / w, r.h as f64 / h]).collect()
-        });
+        let tiles = layout
+            .cells()
+            .get(at)
+            .and_then(|ws| ws.tiles())
+            .map_or_else(Vec::new, |tiles| {
+                let (w, h) = (1600.0, 1000.0);
+                tiles
+                    .rects(subline_layout::bsp::Rect::new(0, 0, w as i32, h as i32))
+                    .into_iter()
+                    .map(|r| {
+                        [
+                            r.x as f64 / w,
+                            r.y as f64 / h,
+                            r.w as f64 / w,
+                            r.h as f64 / h,
+                        ]
+                    })
+                    .collect()
+            });
         subline_tutorial::Space {
             grid: layout.grid(),
             at,
             tiles,
-            zoom: (!self.settings.flag("overview.fit")).then(|| self.settings.number("overview.zoom")),
+            zoom: (!self.settings.flag("overview.fit"))
+                .then(|| self.settings.number("overview.zoom")),
         }
     }
 
@@ -447,7 +665,11 @@ impl Subline {
                         subline_tutorial::GridBox {
                             number: g + 1,
                             shape: layout.grid(),
-                            used: layout.cells().iter().map(|ws| !ws.windows().is_empty()).collect(),
+                            used: layout
+                                .cells()
+                                .iter()
+                                .map(|ws| !ws.windows().is_empty())
+                                .collect(),
                             shown: self.display_of_grid(g) == Some(i),
                         }
                     })
@@ -458,18 +680,27 @@ impl Subline {
 
     /// The tour from the first step not done, on the display at hand.
     pub fn tour_start(&mut self) {
-        let (chapter, step) = Progress::load(&Progress::path()).unwrap_or_default().next_place();
+        let (chapter, step) = Progress::load(&Progress::path())
+            .unwrap_or_default()
+            .next_place();
         self.tour_start_at(chapter, step);
     }
 
     /// The tour at step `step` of `chapter`, to look at one step alone or go on from it.
     pub fn tour_start_at(&mut self, chapter: usize, step: usize) {
-        let Some(output) = self.current_output().or(self.main_output()).cloned() else { return };
+        let Some(output) = self.current_output().or(self.main_output()).cloned() else {
+            return;
+        };
         tracing::info!(chapter = chapters()[chapter].id, step, "tour");
         // Taken now, the first login's offer has nothing more to offer.
         self.notes_withdraw_asking(&subline_tutorial::words().offer);
         let facts = self.tour_facts();
-        self.tour.walk = Some(Walk::start_at(chapter, step, &facts, std::time::Instant::now()));
+        self.tour.walk = Some(Walk::start_at(
+            chapter,
+            step,
+            &facts,
+            std::time::Instant::now(),
+        ));
         self.tour.progress = Progress::load(&Progress::path()).unwrap_or_default();
         self.tour.output = Some(output);
         self.tour.hold = None;
@@ -481,13 +712,16 @@ impl Subline {
     /// Alt+Enter: the right-hand button, while the card is up on the display at hand, Alt is not
     /// the Mod key, and the keys are a window's that has not asked to keep the shell's shortcuts.
     pub fn tour_key(&mut self) -> bool {
-        let Some(button) = self.tour.main_button() else { return false };
+        let Some(button) = self.tour.main_button() else {
+            return false;
+        };
         if self.modal().is_some() || self.tour.output.as_ref() != self.current_output() {
             return false;
         }
         match self.keyboard_owner() {
             crate::keyboard_focus::KeyboardOwner::Window(None) => {}
-            crate::keyboard_focus::KeyboardOwner::Window(Some(s)) if !self.shortcuts_inhibited(&s) => {}
+            crate::keyboard_focus::KeyboardOwner::Window(Some(s))
+                if !self.shortcuts_inhibited(&s) => {}
             _ => return false,
         }
         self.tour.press(button);
@@ -503,12 +737,21 @@ impl Subline {
 
     /// The action: up, or away again.
     pub fn tour_toggle(&mut self) {
-        if self.tour.is_on() { self.tour_stop() } else { self.tour_start() }
+        if self.tour.is_on() {
+            self.tour_stop()
+        } else {
+            self.tour_start()
+        }
     }
 
     /// Past the step at hand, as its right-hand button: "Next" on a read step, else "Skip".
     pub fn tour_next(&mut self) {
-        let read = self.tour.walk.as_ref().and_then(|w| w.step()).is_some_and(|s| s.read);
+        let read = self
+            .tour
+            .walk
+            .as_ref()
+            .and_then(|w| w.step())
+            .is_some_and(|s| s.read);
         self.tour.pressed = Some(if read { Button::Next } else { Button::Skip });
         self.tour_tick(std::time::Instant::now());
         self.request_redraw();
@@ -520,11 +763,22 @@ impl Subline {
         if !self.settings.flag("tutorial.offer") || Progress::load(&path).is_some() {
             return;
         }
-        if let Err(err) = (Progress { offered: true, ..Progress::default() }).save(&path) {
+        if let Err(err) = (Progress {
+            offered: true,
+            ..Progress::default()
+        })
+        .save(&path)
+        {
             tracing::warn!(%err, "tour progress");
         }
         let words = subline_tutorial::words();
-        self.notes_post_asking(&words.offer_app, &words.offer, &words.offer_body, vec![("start".into(), words.offer_start)], |s, _| s.tour_start());
+        self.notes_post_asking(
+            &words.offer_app,
+            &words.offer,
+            &words.offer_body,
+            vec![("start".into(), words.offer_start)],
+            |s, _| s.tour_start(),
+        );
     }
 
     /// The step at hand kept as done.
@@ -574,11 +828,18 @@ impl Subline {
             self.tour.hold = None;
             self.request_redraw();
         }
-        if self.tour.output.as_ref().is_none_or(|o| self.displays.index(o).is_none()) {
+        if self
+            .tour
+            .output
+            .as_ref()
+            .is_none_or(|o| self.displays.index(o).is_none())
+        {
             self.tour.output = self.current_output().or(self.main_output()).cloned();
         }
         let facts = self.tour_facts();
-        let Some(walk) = &mut self.tour.walk else { return };
+        let Some(walk) = &mut self.tour.walk else {
+            return;
+        };
         if walk.tick(&facts, now)
             && let Stage::Passed(_, earned) = walk.stage
         {
@@ -588,18 +849,37 @@ impl Subline {
             }
         }
         let space = self.tour_space();
-        let touch = self.tour.output.as_ref().and_then(|o| self.displays.index(o)).is_some_and(|i| self.touch_displays().contains(&i));
+        let touch = self
+            .tour
+            .output
+            .as_ref()
+            .and_then(|o| self.displays.index(o))
+            .is_some_and(|i| self.touch_displays().contains(&i));
         let Some(walk) = &self.tour.walk else { return };
-        let made_from = (walk.clone(), facts.clone(), self.tour.output.clone(), self.tour.progress.done.len(), self.settings_reads, touch);
+        let made_from = (
+            walk.clone(),
+            facts.clone(),
+            self.tour.output.clone(),
+            self.tour.progress.done.len(),
+            self.settings_reads,
+            touch,
+        );
         if self.tour.made_from.as_ref() == Some(&made_from) {
             return;
         }
         let words = subline_tutorial::words();
-        let back = walk.can_go_back().then(|| (Button::Back, words.back.clone()));
+        let back = walk
+            .can_go_back()
+            .then(|| (Button::Back, words.back.clone()));
         let dots = walk.dots(&self.tour.progress);
         let content = match walk.step() {
             Some(step) => {
-                let bindings: Vec<(String, String)> = self.keys.bindings.iter().map(|b| (b.combo.clone(), b.action.clone())).collect();
+                let bindings: Vec<(String, String)> = self
+                    .keys
+                    .bindings
+                    .iter()
+                    .map(|b| (b.combo.clone(), b.action.clone()))
+                    .collect();
                 let main = match self.keys.mod_key {
                     crate::action::ModKey::Super => "Super",
                     crate::action::ModKey::Alt => "Alt",
@@ -610,12 +890,31 @@ impl Subline {
                     _ => ways.join(" · "),
                 };
                 let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
-                let go = if step.read { (Button::Next, words.next.clone()) } else { (Button::Skip, words.skip.clone()) };
-                let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some(go)].into_iter().flatten().collect();
+                let go = if step.read {
+                    (Button::Next, words.next.clone())
+                } else {
+                    (Button::Skip, words.skip.clone())
+                };
+                let buttons = [
+                    Some((Button::Close, "✕".to_owned())),
+                    Some((Button::Contents, words.contents.clone())),
+                    back,
+                    Some(go),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
                 let figure = match step.figure {
-                    Some(subline_tutorial::Figure::Keys) => subline_tutorial::keys(&bindings, step.action.as_deref(), main).map(|(caps, size)| (Picture::Keys(caps), size)),
-                    Some(figure @ (subline_tutorial::Figure::Grids | subline_tutorial::Figure::Displays)) => {
-                        let (shapes, labels, size, caption) = subline_tutorial::grids(&self.tour_shelves(), figure);
+                    Some(subline_tutorial::Figure::Keys) => {
+                        subline_tutorial::keys(&bindings, step.action.as_deref(), main)
+                            .map(|(caps, size)| (Picture::Keys(caps), size))
+                    }
+                    Some(
+                        figure @ (subline_tutorial::Figure::Grids
+                        | subline_tutorial::Figure::Displays),
+                    ) => {
+                        let (shapes, labels, size, caption) =
+                            subline_tutorial::grids(&self.tour_shelves(), figure);
                         Some((Picture::Space(shapes, labels, caption), size))
                     }
                     Some(figure) => {
@@ -624,17 +923,49 @@ impl Subline {
                     }
                     None => None,
                 };
-                Content { title: walk.chapter().title().to_owned(), dots, text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), figure, main_key }
+                Content {
+                    title: walk.chapter().title().to_owned(),
+                    dots,
+                    text: step.text().to_owned(),
+                    how,
+                    buttons,
+                    passed: matches!(walk.stage, Stage::Passed(..)),
+                    figure,
+                    main_key,
+                }
             }
             None => {
                 let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
-                let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some((Button::Done, words.done.clone()))].into_iter().flatten().collect();
-                Content { title: walk.chapter().title().to_owned(), dots, text: words.all_done.clone(), how: String::new(), buttons, passed: false, figure: None, main_key }
+                let buttons = [
+                    Some((Button::Close, "✕".to_owned())),
+                    Some((Button::Contents, words.contents.clone())),
+                    back,
+                    Some((Button::Done, words.done.clone())),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                Content {
+                    title: walk.chapter().title().to_owned(),
+                    dots,
+                    text: words.all_done.clone(),
+                    how: String::new(),
+                    buttons,
+                    passed: false,
+                    figure: None,
+                    main_key,
+                }
             }
         };
         self.tour.made_from = Some(made_from);
         // Where it lies is known before it is drawn: a press may come first.
-        self.tour.drawn = self.tour.output.clone().and_then(|o| self.displays.index(&o)).and_then(|i| self.here(i)).map(|here| card(&content, &here, &mut self.paint).rect);
+        self.tour.drawn = self
+            .tour
+            .output
+            .clone()
+            .and_then(|o| self.displays.index(&o))
+            .and_then(|i| self.here(i))
+            .map(|here| card(&content, &here, &mut self.paint).rect);
         if self.tour.content.as_ref() != Some(&content) {
             self.tour.content = Some(content);
             self.request_redraw();
@@ -646,7 +977,9 @@ impl Subline {
     pub fn tour_animating(&self) -> bool {
         self.tour.walk.as_ref().is_some_and(|w| match &w.stage {
             Stage::Passed(..) => true,
-            Stage::Step(_, since) => since.elapsed() < subline_tutorial::SHOWN + std::time::Duration::from_millis(50),
+            Stage::Step(_, since) => {
+                since.elapsed() < subline_tutorial::SHOWN + std::time::Duration::from_millis(50)
+            }
             Stage::End => false,
         })
     }
@@ -661,19 +994,31 @@ impl Subline {
         let here = self.displays.index(&output).and_then(|i| self.here(i))?;
         let card = card(&content, &here, &mut self.paint);
         let corner = here.viewport.loc;
-        let local = |r: Rectangle<i32, Logical>| [r.loc.x - corner.x, r.loc.y - corner.y, r.size.w, r.size.h];
+        let local = |r: Rectangle<i32, Logical>| {
+            [r.loc.x - corner.x, r.loc.y - corner.y, r.size.w, r.size.h]
+        };
         Some(TutorialState {
             chapter: walk.chapter().id.clone(),
             step: walk.step().map(|s| s.id.clone()),
             passed: content.passed,
             hidden: self.tour.hidden,
             met,
-            dots: [content.dots.iter().filter(|(done, _)| *done).count(), content.dots.len()],
+            dots: [
+                content.dots.iter().filter(|(done, _)| *done).count(),
+                content.dots.len(),
+            ],
             text: content.text,
             how: content.how,
             bound,
             rect: local(card.rect),
-            buttons: card.buttons.into_iter().map(|(b, r)| ButtonRect { name: b.name().into(), rect: local(r) }).collect(),
+            buttons: card
+                .buttons
+                .into_iter()
+                .map(|(b, r)| ButtonRect {
+                    name: b.name().into(),
+                    rect: local(r),
+                })
+                .collect(),
         })
     }
 }

@@ -19,7 +19,13 @@ use crate::{
 const LOCALE: &str = "org.freedesktop.locale1";
 const LOCALE_PATH: &str = "/org/freedesktop/locale1";
 /// What "형식" sets: how dates, numbers, money, units and paper look.
-const FORMATS: &[&str] = &["LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_MEASUREMENT", "LC_PAPER"];
+const FORMATS: &[&str] = &[
+    "LC_TIME",
+    "LC_NUMERIC",
+    "LC_MONETARY",
+    "LC_MEASUREMENT",
+    "LC_PAPER",
+];
 
 /// Languages by their own names.
 const LANGUAGES: &[(&str, &str)] = &[
@@ -96,13 +102,19 @@ pub fn title(locale: &str) -> String {
 
 fn words(locale: &str) -> String {
     let lang = locale.split(['_', '.', '@']).next().unwrap_or_default();
-    let korean = KOREAN.iter().find(|(c, _)| *c == lang).map_or("", |(_, w)| w);
+    let korean = KOREAN
+        .iter()
+        .find(|(c, _)| *c == lang)
+        .map_or("", |(_, w)| w);
     format!("{locale} {} {korean}", title(locale)).to_lowercase()
 }
 
 /// `NAME=value` pairs.
 pub fn vars(list: &[String]) -> BTreeMap<String, String> {
-    list.iter().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
+    list.iter()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect()
 }
 
 /// The list to give SetLocale, which replaces all of it: LANG set to `lang`, and the formats
@@ -134,7 +146,14 @@ fn installed() -> Vec<String> {
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -164,7 +183,12 @@ fn build(sys: System) -> Rc<Page> {
     let lang = row(tr!("language-language"));
     let formats = row(tr!("language-formats"));
     page.add(&group);
-    let this = Rc::new(Page { sys, lang, formats, current: Default::default() });
+    let this = Rc::new(Page {
+        sys,
+        lang,
+        formats,
+        current: Default::default(),
+    });
     {
         let weak = Rc::downgrade(&this);
         this.lang.connect_activated(move |_| {
@@ -203,11 +227,15 @@ impl SystemPage for Page {
         };
         let v = vars(&list);
         let lang = v.get("LANG").cloned().unwrap_or_else(|| "C".into());
-        self.lang.set_subtitle(&glib::markup_escape_text(&format!("{} · {lang}", title(&lang))));
-        self.formats.set_subtitle(&glib::markup_escape_text(&match v.get("LC_TIME") {
-            Some(f) if *f != lang => format!("{} · {f}", title(f)),
-            _ => tr!("language-same"),
-        }));
+        self.lang.set_subtitle(&glib::markup_escape_text(&format!(
+            "{} · {lang}",
+            title(&lang)
+        )));
+        self.formats
+            .set_subtitle(&glib::markup_escape_text(&match v.get("LC_TIME") {
+                Some(f) if *f != lang => format!("{} · {f}", title(f)),
+                _ => tr!("language-same"),
+            }));
         self.current.replace(list);
     }
 }
@@ -224,7 +252,13 @@ impl Page {
             let current = self.current.borrow().clone();
             let v = vars(&current);
             let lang = v.get("LANG").cloned();
-            let chosen = if formats { v.get("LC_TIME").cloned().filter(|f| Some(f) != lang.as_ref()) } else { lang.clone() };
+            let chosen = if formats {
+                v.get("LC_TIME")
+                    .cloned()
+                    .filter(|f| Some(f) != lang.as_ref())
+            } else {
+                lang.clone()
+            };
             let mut items: Vec<Option<String>> = locales.into_iter().map(Some).collect();
             if formats {
                 items.insert(0, None);
@@ -247,9 +281,20 @@ impl Page {
                     row
                 })
                 .collect();
-            let found: Vec<String> = items.iter().map(|i| i.as_deref().map(words).unwrap_or_else(|| tr!("language-same").to_lowercase())).collect();
+            let found: Vec<String> = items
+                .iter()
+                .map(|i| {
+                    i.as_deref()
+                        .map(words)
+                        .unwrap_or_else(|| tr!("language-same").to_lowercase())
+                })
+                .collect();
             let choice = Choice {
-                title: if formats { tr!("language-formats") } else { tr!("language-language") },
+                title: if formats {
+                    tr!("language-formats")
+                } else {
+                    tr!("language-language")
+                },
                 placeholder: tr!("language-search"),
                 rows,
                 filter: widgets::words_filter(found),
@@ -257,13 +302,36 @@ impl Page {
                 sections: Vec::new(),
                 found_only_from: None,
             };
-            let Some(item) = self.sys.ui.choose(choice).await.and_then(|i| items.get(i).cloned()) else { return };
+            let Some(item) = self
+                .sys
+                .ui
+                .choose(choice)
+                .await
+                .and_then(|i| items.get(i).cloned())
+            else {
+                return;
+            };
             if item == chosen {
                 return;
             }
-            let list = if formats { with(&current, None, Some(item.as_deref())) } else { with(&current, item.as_deref(), None) };
-            if let Err(err) = bus::call_auth(&self.sys.bus, LOCALE, LOCALE_PATH, LOCALE, "SetLocale", &(list, true)).await {
-                self.sys.ui.report(&tr!("language-failed"), bus::error_name(&err));
+            let list = if formats {
+                with(&current, None, Some(item.as_deref()))
+            } else {
+                with(&current, item.as_deref(), None)
+            };
+            if let Err(err) = bus::call_auth(
+                &self.sys.bus,
+                LOCALE,
+                LOCALE_PATH,
+                LOCALE,
+                "SetLocale",
+                &(list, true),
+            )
+            .await
+            {
+                self.sys
+                    .ui
+                    .report(&tr!("language-failed"), bus::error_name(&err));
             } else {
                 self.sys.ui.toast(&tr!("language-next-login"));
             }
@@ -292,12 +360,33 @@ mod tests {
     #[test]
     fn locale_lists() {
         let now = s(&["LANG=en_US.UTF-8"]);
-        assert_eq!(with(&now, Some("ko_KR.UTF-8"), None), s(&["LANG=ko_KR.UTF-8"]));
+        assert_eq!(
+            with(&now, Some("ko_KR.UTF-8"), None),
+            s(&["LANG=ko_KR.UTF-8"])
+        );
         let formats = with(&now, None, Some(Some("ko_KR.UTF-8")));
-        assert_eq!(formats, s(&["LANG=en_US.UTF-8", "LC_MEASUREMENT=ko_KR.UTF-8", "LC_MONETARY=ko_KR.UTF-8", "LC_NUMERIC=ko_KR.UTF-8", "LC_PAPER=ko_KR.UTF-8", "LC_TIME=ko_KR.UTF-8"]));
+        assert_eq!(
+            formats,
+            s(&[
+                "LANG=en_US.UTF-8",
+                "LC_MEASUREMENT=ko_KR.UTF-8",
+                "LC_MONETARY=ko_KR.UTF-8",
+                "LC_NUMERIC=ko_KR.UTF-8",
+                "LC_PAPER=ko_KR.UTF-8",
+                "LC_TIME=ko_KR.UTF-8"
+            ])
+        );
         assert_eq!(with(&formats, None, Some(None)), now);
-        assert_eq!(with(&formats, Some("ko_KR.UTF-8"), None), s(&["LANG=ko_KR.UTF-8"]), "formats equal to the language go");
+        assert_eq!(
+            with(&formats, Some("ko_KR.UTF-8"), None),
+            s(&["LANG=ko_KR.UTF-8"]),
+            "formats equal to the language go"
+        );
         let other = s(&["LANG=en_US.UTF-8", "LC_COLLATE=C.UTF-8"]);
-        assert_eq!(with(&other, Some("de_DE.UTF-8"), None), s(&["LANG=de_DE.UTF-8", "LC_COLLATE=C.UTF-8"]), "others stay");
+        assert_eq!(
+            with(&other, Some("de_DE.UTF-8"), None),
+            s(&["LANG=de_DE.UTF-8", "LC_COLLATE=C.UTF-8"]),
+            "others stay"
+        );
     }
 }

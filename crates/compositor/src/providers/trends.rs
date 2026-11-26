@@ -17,7 +17,11 @@ pub struct Trend {
 
 impl Default for Trend {
     fn default() -> Self {
-        Self { values: [f32::NAN; HISTORY], len: 0, next: 0 }
+        Self {
+            values: [f32::NAN; HISTORY],
+            len: 0,
+            next: 0,
+        }
     }
 }
 
@@ -74,7 +78,11 @@ pub struct Trends {
 impl Trends {
     pub fn push(&mut self, s: &MonitorSample) {
         self.cpu.push(s.cpu.as_ref().and_then(|c| c.total.percent));
-        self.memory.push(s.memory.as_ref().map(|m| m.used() as f64 / m.total.max(1) as f64));
+        self.memory.push(
+            s.memory
+                .as_ref()
+                .map(|m| m.used() as f64 / m.total.max(1) as f64),
+        );
         let gpu = s.gpu_device().and_then(|d| match (d.busy, d.hz, d.max_hz) {
             (Some(busy), ..) => Some((busy / 100.0, true)),
             (None, Some(hz), Some(max)) if max > 0 => Some((hz as f64 / max as f64, true)),
@@ -92,7 +100,15 @@ impl Trends {
     }
 
     pub fn clear(&mut self) {
-        for t in [&mut self.cpu, &mut self.memory, &mut self.gpu, &mut self.down, &mut self.up, &mut self.read, &mut self.write] {
+        for t in [
+            &mut self.cpu,
+            &mut self.memory,
+            &mut self.gpu,
+            &mut self.down,
+            &mut self.up,
+            &mut self.read,
+            &mut self.write,
+        ] {
             t.clear();
         }
     }
@@ -115,7 +131,10 @@ mod tests {
         assert!(t.get(HISTORY).is_nan());
         assert_eq!(t.iter().next_back(), Some((HISTORY + 4) as f32));
         t.push(None);
-        assert!(t.iter().next_back().unwrap().is_nan(), "a gap where there was no reading");
+        assert!(
+            t.iter().next_back().unwrap().is_nan(),
+            "a gap where there was no reading"
+        );
         assert_eq!(t.max(), (HISTORY + 4) as f32);
         t.clear();
         assert_eq!(t.iter().count(), 0);

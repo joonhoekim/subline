@@ -11,18 +11,18 @@ use smithay::{
 
 use subline_ipc::View;
 
+use crate::look::{Role, role};
 use crate::{
     bsp::Dir,
     feedback::Cue,
-    tile::Layout,
-    state::Subline,
-    surfaces::Here,
+    look::pal,
     motion::{Motion, SETTLED, SETTLED_PX, Slide},
     render::ShellElement,
+    state::Subline,
+    surfaces::Here,
     surfaces::{Cx, Draw},
-    look::pal,
+    tile::Layout,
 };
-use crate::look::{Role, role};
 
 const CELL_W: f64 = 34.0;
 const CELL_GAP: i32 = 5;
@@ -87,10 +87,15 @@ impl MoveMap {
         let key = (n.grid, n.layout.current_cell(), shape);
         let last = self.seen.replace(key);
         if !n.allowed {
-            *self = Self { seen: self.seen, shows: self.shows, ..Self::default() };
+            *self = Self {
+                seen: self.seen,
+                shows: self.shows,
+                ..Self::default()
+            };
             return None;
         }
-        let held = matches!(n.motion.0, Motion::Drag { .. }) || matches!(n.motion.1, Motion::Drag { .. });
+        let held =
+            matches!(n.motion.0, Motion::Drag { .. }) || matches!(n.motion.1, Motion::Drag { .. });
         let changed = last.is_some_and(|l| l != key);
         if changed || held {
             if self.presence.target < 0.5 {
@@ -101,7 +106,12 @@ impl MoveMap {
         }
         if let Some(l) = last.filter(|l| l.0 != n.grid && !crate::motion::reduced()) {
             let from = if n.grid > l.0 { SIDE } else { -SIDE };
-            self.side = Slide { target: 0.0, motion: Motion::Drag { offset: from + self.side.value(now) } };
+            self.side = Slide {
+                target: 0.0,
+                motion: Motion::Drag {
+                    offset: from + self.side.value(now),
+                },
+            };
             self.side.motion.release(0.0, now, n.omega);
         }
         let mut wake = None;
@@ -130,57 +140,146 @@ impl MoveMap {
 
     /// Where it is drawn on a display with `viewport` and `area` for windows, the screen off
     /// its rest by `motion`; none while it does not show.
-    pub fn view(&self, now: Instant, grid: usize, layout: &Layout, motion: &(Motion, Motion), viewport: Rectangle<i32, Logical>, area: Rectangle<i32, Logical>) -> Option<MapView> {
+    pub fn view(
+        &self,
+        now: Instant,
+        grid: usize,
+        layout: &Layout,
+        motion: &(Motion, Motion),
+        viewport: Rectangle<i32, Logical>,
+        area: Rectangle<i32, Logical>,
+    ) -> Option<MapView> {
         let alpha = self.presence.value(now).clamp(0.0, 1.0);
         let (rows, columns) = layout.grid();
         if alpha < 0.01 {
             return None;
         }
         let aspect = viewport.size.w as f64 / viewport.size.h.max(1) as f64;
-        let cell = Size::from((CELL_W.round() as i32, (CELL_W / aspect).round().max(4.0) as i32));
+        let cell = Size::from((
+            CELL_W.round() as i32,
+            (CELL_W / aspect).round().max(4.0) as i32,
+        ));
         let map_w = columns as i32 * cell.w + (columns as i32 - 1) * CELL_GAP;
         let map_h = rows as i32 * cell.h + (rows as i32 - 1) * CELL_GAP;
-        let size = Size::from((2 * PAD + NUMBER_W + NUMBER_GAP + map_w, 2 * PAD + map_h.max(30)));
+        let size = Size::from((
+            2 * PAD + NUMBER_W + NUMBER_GAP + map_w,
+            2 * PAD + map_h.max(30),
+        ));
         let side = self.side.value(now).round() as i32;
-        let loc = Point::from((area.loc.x + (area.size.w - size.w) / 2, area.loc.y + (area.size.h as f64 * DOWN).round() as i32 - size.h));
+        let loc = Point::from((
+            area.loc.x + (area.size.w - size.w) / 2,
+            area.loc.y + (area.size.h as f64 * DOWN).round() as i32 - size.h,
+        ));
         let top = loc.y + (size.h - map_h) / 2;
         let left = loc.x + PAD + NUMBER_W + NUMBER_GAP + side;
         let cells = (0..rows * columns)
-            .map(|i| Rectangle::new((left + (i % columns) as i32 * (cell.w + CELL_GAP), top + (i / columns) as i32 * (cell.h + CELL_GAP)).into(), cell))
+            .map(|i| {
+                Rectangle::new(
+                    (
+                        left + (i % columns) as i32 * (cell.w + CELL_GAP),
+                        top + (i / columns) as i32 * (cell.h + CELL_GAP),
+                    )
+                        .into(),
+                    cell,
+                )
+            })
             .collect();
         let (r, c) = layout.cell_of(layout.current_cell());
         let dx = motion.0.value(now) / viewport.size.w.max(1) as f64;
         let dy = motion.1.value(now) / viewport.size.h.max(1) as f64;
-        let lit = ((c as f64 - dx).clamp(0.0, columns as f64 - 1.0), (r as f64 - dy).clamp(0.0, rows as f64 - 1.0));
-        let number = Rectangle::new((loc.x + PAD + side, loc.y + (size.h - 30) / 2).into(), (NUMBER_W, 30).into());
-        Some(MapView { grid, shape: (rows, columns), lit, rect: Rectangle::new(loc, size), number, cells, cell, alpha })
+        let lit = (
+            (c as f64 - dx).clamp(0.0, columns as f64 - 1.0),
+            (r as f64 - dy).clamp(0.0, rows as f64 - 1.0),
+        );
+        let number = Rectangle::new(
+            (loc.x + PAD + side, loc.y + (size.h - 30) / 2).into(),
+            (NUMBER_W, 30).into(),
+        );
+        Some(MapView {
+            grid,
+            shape: (rows, columns),
+            lit,
+            rect: Rectangle::new(loc, size),
+            number,
+            cells,
+            cell,
+            alpha,
+        })
     }
 
-    pub fn render<R>(&self, cx: &Cx, draw: &mut Draw<R>, motion: &(Motion, Motion)) -> Vec<ShellElement<R>>
+    pub fn render<R>(
+        &self,
+        cx: &Cx,
+        draw: &mut Draw<R>,
+        motion: &(Motion, Motion),
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
-        let Some(view) = self.view(cx.frame, cx.grid, cx.layout, motion, cx.viewport, cx.work_area()) else { return Vec::new() };
-        let Draw { renderer, paint, scale, .. } = draw;
+        let Some(view) = self.view(
+            cx.frame,
+            cx.grid,
+            cx.layout,
+            motion,
+            cx.viewport,
+            cx.work_area(),
+        ) else {
+            return Vec::new();
+        };
+        let Draw {
+            renderer,
+            paint,
+            scale,
+            ..
+        } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let alpha = view.alpha as f32;
         let mut elements = Vec::new();
-        let label = paint.block(&(view.grid + 1).to_string(), NUMBER_FONT, pal().white, scale, crate::text::Block { width: 0, lines: 1, bold: true });
+        let label = paint.block(
+            &(view.grid + 1).to_string(),
+            NUMBER_FONT,
+            pal().white,
+            scale,
+            crate::text::Block {
+                width: 0,
+                lines: 1,
+                bold: true,
+            },
+        );
         elements.extend(label.shell(renderer, label.centered_in(view.number), scale, alpha));
         let [r, g, b] = cx.settings.accent();
         let first = view.cells[0].loc;
         let step = (view.cell.w + CELL_GAP, view.cell.h + CELL_GAP);
-        let lit = Point::from((first.x + (view.lit.0 * step.0 as f64).round() as i32, first.y + (view.lit.1 * step.1 as f64).round() as i32));
+        let lit = Point::from((
+            first.x + (view.lit.0 * step.0 as f64).round() as i32,
+            first.y + (view.lit.1 * step.1 as f64).round() as i32,
+        ));
         // The screen: a frame round the cell it is on, over the tiles.
         let ring = Size::from((view.cell.w + 2 * FRAME, view.cell.h + 2 * FRAME));
-        elements.extend(paint.ring(ring, CELL_RADIUS + FRAME, FRAME, [r, g, b, 255], scale).shell(renderer, lit - Point::from((FRAME, FRAME)), scale, alpha));
+        elements.extend(
+            paint
+                .ring(ring, CELL_RADIUS + FRAME, FRAME, [r, g, b, 255], scale)
+                .shell(renderer, lit - Point::from((FRAME, FRAME)), scale, alpha),
+        );
         for (i, rect) in view.cells.iter().enumerate() {
             for tile in tiles_in(&**cx.layout, i, *rect) {
-                elements.extend(paint.rounded(tile.size, CELL_RADIUS.min(2), role(Role::MovesUsed), scale).shell(renderer, tile.loc, scale, alpha));
+                elements.extend(
+                    paint
+                        .rounded(tile.size, CELL_RADIUS.min(2), role(Role::MovesUsed), scale)
+                        .shell(renderer, tile.loc, scale, alpha),
+                );
             }
-            elements.extend(paint.rounded(rect.size, CELL_RADIUS, role(Role::MovesIdle), scale).shell(renderer, rect.loc, scale, alpha));
+            elements.extend(
+                paint
+                    .rounded(rect.size, CELL_RADIUS, role(Role::MovesIdle), scale)
+                    .shell(renderer, rect.loc, scale, alpha),
+            );
         }
-        elements.extend(paint.rounded(view.rect.size, RADIUS, role(Role::MovesBg), scale).shell(renderer, view.rect.loc, scale, alpha));
+        elements.extend(
+            paint
+                .rounded(view.rect.size, RADIUS, role(Role::MovesBg), scale)
+                .shell(renderer, view.rect.loc, scale, alpha),
+        );
         elements
     }
 }
@@ -216,42 +315,79 @@ impl Blocked {
         if lit < 0.01 {
             return Vec::new();
         }
-        let Draw { renderer, paint, scale, .. } = draw;
+        let Draw {
+            renderer,
+            paint,
+            scale,
+            ..
+        } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let [r, g, b] = cx.settings.accent();
         // The work area's edges: the top bar and the keyboard are drawn over this surface.
         let view = cx.work_area();
-        let (x0, y0, x1, y1) = (view.loc.x, view.loc.y, view.loc.x + view.size.w, view.loc.y + view.size.h);
+        let (x0, y0, x1, y1) = (
+            view.loc.x,
+            view.loc.y,
+            view.loc.x + view.size.w,
+            view.loc.y + view.size.h,
+        );
         (0..GLOW_BANDS)
             .filter_map(|i| {
                 let d = i * GLOW_BAND;
                 let rect: Rectangle<i32, Logical> = match self.dir {
-                    Dir::Left => Rectangle::new((x0 + d, y0).into(), (GLOW_BAND, view.size.h).into()),
-                    Dir::Right => Rectangle::new((x1 - d - GLOW_BAND, y0).into(), (GLOW_BAND, view.size.h).into()),
+                    Dir::Left => {
+                        Rectangle::new((x0 + d, y0).into(), (GLOW_BAND, view.size.h).into())
+                    }
+                    Dir::Right => Rectangle::new(
+                        (x1 - d - GLOW_BAND, y0).into(),
+                        (GLOW_BAND, view.size.h).into(),
+                    ),
                     Dir::Up => Rectangle::new((x0, y0 + d).into(), (view.size.w, GLOW_BAND).into()),
-                    Dir::Down => Rectangle::new((x0, y1 - d - GLOW_BAND).into(), (view.size.w, GLOW_BAND).into()),
+                    Dir::Down => Rectangle::new(
+                        (x0, y1 - d - GLOW_BAND).into(),
+                        (view.size.w, GLOW_BAND).into(),
+                    ),
                 };
                 let fade = 1.0 - i as f64 / GLOW_BANDS as f64;
-                paint.rounded(rect.size, 0, [r, g, b, 255], scale).shell(renderer, rect.loc, scale, (lit * 0.6 * fade * fade) as f32)
+                paint.rounded(rect.size, 0, [r, g, b, 255], scale).shell(
+                    renderer,
+                    rect.loc,
+                    scale,
+                    (lit * 0.6 * fade * fade) as f32,
+                )
             })
             .collect()
     }
 }
 
 /// Cell `i`'s tiles as they lie, drawn within `rect` (a pixel in from its edge, a pixel apart).
-pub fn tiles_in<W: PartialEq + Clone>(layout: &crate::layout::Layout<W>, i: usize, rect: Rectangle<i32, Logical>) -> Vec<Rectangle<i32, Logical>> {
-    let Some(cell) = layout.cells().get(i) else { return Vec::new() };
+pub fn tiles_in<W: PartialEq + Clone>(
+    layout: &crate::layout::Layout<W>,
+    i: usize,
+    rect: Rectangle<i32, Logical>,
+) -> Vec<Rectangle<i32, Logical>> {
+    let Some(cell) = layout.cells().get(i) else {
+        return Vec::new();
+    };
     let tiles = layout.tile_rects(cell);
     // The tiles fill their cell: their extent is its size.
-    let (cw, ch) = tiles.iter().fold((1, 1), |(w, h), t| (w.max(t.x + t.w), h.max(t.y + t.h)));
-    let inner = Rectangle::<i32, Logical>::new((rect.loc.x + 2, rect.loc.y + 2).into(), (rect.size.w - 4, rect.size.h - 4).into());
+    let (cw, ch) = tiles
+        .iter()
+        .fold((1, 1), |(w, h), t| (w.max(t.x + t.w), h.max(t.y + t.h)));
+    let inner = Rectangle::<i32, Logical>::new(
+        (rect.loc.x + 2, rect.loc.y + 2).into(),
+        (rect.size.w - 4, rect.size.h - 4).into(),
+    );
     let x = |v: i32| inner.loc.x + (v as f64 * inner.size.w as f64 / cw as f64).round() as i32;
     let y = |v: i32| inner.loc.y + (v as f64 * inner.size.h as f64 / ch as f64).round() as i32;
     tiles
         .iter()
         .map(|t| {
             let (x0, y0, x1, y1) = (x(t.x), y(t.y), x(t.x + t.w), y(t.y + t.h));
-            Rectangle::new((x0 + 1, y0 + 1).into(), ((x1 - x0 - 2).max(1), (y1 - y0 - 2).max(1)).into())
+            Rectangle::new(
+                (x0 + 1, y0 + 1).into(),
+                ((x1 - x0 - 2).max(1), (y1 - y0 - 2).max(1)).into(),
+            )
         })
         .collect()
 }
@@ -267,10 +403,19 @@ pub struct GridFade {
 }
 
 impl GridFade {
-    pub fn new(left: Vec<(Window, Point<f64, Logical>)>, forward: bool, now: Instant, omega: f64) -> Self {
+    pub fn new(
+        left: Vec<(Window, Point<f64, Logical>)>,
+        forward: bool,
+        now: Instant,
+        omega: f64,
+    ) -> Self {
         let mut progress = Slide::at(0.0);
         progress.aim(1.0, now, omega);
-        Self { left, forward, progress }
+        Self {
+            left,
+            forward,
+            progress,
+        }
     }
 
     /// 0 at the start, 1 when the grid come to is all there is.
@@ -300,17 +445,35 @@ impl Subline {
         let on = self.settings.flag("moves.map") && self.modal().is_none();
         let hold = Duration::from_millis(self.settings.number("moves.map_ms").round() as u64);
         let omega = self.recognizer.config.spring_omega;
-        let Subline { displays, grids, .. } = self;
+        let Subline {
+            displays, grids, ..
+        } = self;
         let desk = &mut *displays.list[here.display].desk;
         let layout = grids.get(here.grid);
         let moves = &mut desk.moves;
-        moves.overview = desk.shell.view == View::Overview || (moves.overview && desk.camera.is_moving());
+        moves.overview =
+            desk.shell.view == View::Overview || (moves.overview && desk.camera.is_moving());
         let allowed = on && !moves.overview;
-        let wake = desk.moves.map.tick(now, Now { grid: here.grid, layout, motion: &desk.motion, allowed, hold, omega });
+        let wake = desk.moves.map.tick(
+            now,
+            Now {
+                grid: here.grid,
+                layout,
+                motion: &desk.motion,
+                allowed,
+                hold,
+                omega,
+            },
+        );
         if desk.moves.fade.as_mut().is_some_and(|f| f.tick(now)) {
             desk.moves.fade = None;
         }
-        if desk.moves.blocked.as_mut().is_some_and(|b| b.glow.settled(now, SETTLED)) {
+        if desk
+            .moves
+            .blocked
+            .as_mut()
+            .is_some_and(|b| b.glow.settled(now, SETTLED))
+        {
             desk.moves.blocked = None;
         }
         if let Some(at) = wake {
@@ -321,14 +484,29 @@ impl Subline {
     pub fn move_map_state(&self, i: usize) -> Option<subline_ipc::MoveMap> {
         let here = self.here(i)?;
         let desk = &self.displays.list[i].desk;
-        let view = desk.moves.map.view(self.frame, here.grid, self.grids.get(here.grid), &desk.motion, here.viewport, here.work_area())?;
+        let view = desk.moves.map.view(
+            self.frame,
+            here.grid,
+            self.grids.get(here.grid),
+            &desk.motion,
+            here.viewport,
+            here.work_area(),
+        )?;
         let rect = view.rect;
         Some(subline_ipc::MoveMap {
             number: view.grid + 1,
             rows: view.shape.0,
             columns: view.shape.1,
-            lit: [(view.lit.0 * 1000.0).round() as i32, (view.lit.1 * 1000.0).round() as i32],
-            rect: [rect.loc.x - here.viewport.loc.x, rect.loc.y - here.viewport.loc.y, rect.size.w, rect.size.h],
+            lit: [
+                (view.lit.0 * 1000.0).round() as i32,
+                (view.lit.1 * 1000.0).round() as i32,
+            ],
+            rect: [
+                rect.loc.x - here.viewport.loc.x,
+                rect.loc.y - here.viewport.loc.y,
+                rect.size.w,
+                rect.size.h,
+            ],
             alpha: (view.alpha * 1000.0).round() as u32,
         })
     }
@@ -337,7 +515,10 @@ impl Subline {
     /// where its grid changes at once.
     pub fn moves_leaving(&self) -> Option<Vec<(Window, Point<f64, Logical>)>> {
         let desk = self.desk();
-        if !self.settings.flag("moves.grid_fade") || desk.shell.view == View::Overview || desk.moves.overview {
+        if !self.settings.flag("moves.grid_fade")
+            || desk.shell.view == View::Overview
+            || desk.moves.overview
+        {
             return None;
         }
         let view = self.viewport()?;
@@ -346,7 +527,8 @@ impl Subline {
             .iter()
             .filter_map(|(w, _)| {
                 let g = self.space.element_geometry(w)?;
-                g.overlaps(view).then(|| (w.clone(), (g.loc - w.geometry().loc).to_f64()))
+                g.overlaps(view)
+                    .then(|| (w.clone(), (g.loc - w.geometry().loc).to_f64()))
             })
             .collect();
         Some(left)
@@ -367,8 +549,10 @@ impl Subline {
         if bump && !crate::motion::reduced() {
             let (axis, towards) = crate::gesture::axis_of(dir);
             // Critically damped from rest, a spring thrown at v peaks at v / (omega e).
-            let velocity = -(towards as f64) * BUMP * self.extent(axis) * omega * std::f64::consts::E;
-            self.motion_mut(axis).release_damped(velocity, now, omega, 1.0);
+            let velocity =
+                -(towards as f64) * BUMP * self.extent(axis) * omega * std::f64::consts::E;
+            self.motion_mut(axis)
+                .release_damped(velocity, now, omega, 1.0);
         }
         self.request_redraw();
     }
@@ -438,15 +622,30 @@ mod tests {
         let cell = Rectangle::new((100, 50).into(), (34, 21).into());
         let tiles = tiles_in(&layout, at, cell);
         assert_eq!(tiles.len(), 2);
-        let inside = |t: &Rectangle<i32, Logical>| t.loc.x >= 102 && t.loc.y >= 52 && t.loc.x + t.size.w <= 132 && t.loc.y + t.size.h <= 69;
+        let inside = |t: &Rectangle<i32, Logical>| {
+            t.loc.x >= 102 && t.loc.y >= 52 && t.loc.x + t.size.w <= 132 && t.loc.y + t.size.h <= 69
+        };
         assert!(tiles.iter().all(inside), "{tiles:?}");
-        assert!(tiles[0].loc.x + tiles[0].size.w < tiles[1].loc.x, "side by side, apart: {tiles:?}");
-        assert!(tiles.iter().all(|t| t.size.h >= 13), "each the cell's height: {tiles:?}");
+        assert!(
+            tiles[0].loc.x + tiles[0].size.w < tiles[1].loc.x,
+            "side by side, apart: {tiles:?}"
+        );
+        assert!(
+            tiles.iter().all(|t| t.size.h >= 13),
+            "each the cell's height: {tiles:?}"
+        );
         assert!(tiles_in(&layout, at + 1, cell).is_empty());
     }
 
     fn now<'a>(layout: &'a Layout, motion: &'a (Motion, Motion), grid: usize) -> Now<'a> {
-        Now { grid, layout, motion, allowed: true, hold: Duration::from_millis(700), omega: 20.0 }
+        Now {
+            grid,
+            layout,
+            motion,
+            allowed: true,
+            hold: Duration::from_millis(700),
+            omega: 20.0,
+        }
     }
 
     #[test]
@@ -455,7 +654,11 @@ mod tests {
         let still = (Motion::Still, Motion::Still);
         let mut map = MoveMap::default();
         let t = Instant::now();
-        assert_eq!(map.tick(t, now(&layout, &still, 0)), None, "the first look is not a move");
+        assert_eq!(
+            map.tick(t, now(&layout, &still, 0)),
+            None,
+            "the first look is not a move"
+        );
         assert_eq!(map.shows, 0);
         let mut moved = grid();
         moved.go_to_cell(5);
@@ -464,7 +667,10 @@ mod tests {
         assert_eq!(wake, Some(t + Duration::from_millis(700)), "woken to go");
         let later = t + Duration::from_millis(800);
         map.tick(later, now(&moved, &still, 0));
-        assert!(map.presence.target < 0.5, "gone after it rested long enough");
+        assert!(
+            map.presence.target < 0.5,
+            "gone after it rested long enough"
+        );
     }
 
     #[test]
@@ -479,7 +685,11 @@ mod tests {
         let v = map.view(t, 0, &layout, &half, view, view).unwrap();
         assert_eq!(v.lit, (1.5, 1.0), "half way back to the middle");
         let past = (Motion::Drag { offset: -900.0 }, Motion::Still);
-        assert_eq!(map.view(t, 0, &layout, &past, view, view).unwrap().lit, (2.0, 1.0), "not past the grid's edge");
+        assert_eq!(
+            map.view(t, 0, &layout, &past, view, view).unwrap().lit,
+            (2.0, 1.0),
+            "not past the grid's edge"
+        );
         assert_eq!(v.cells.len(), 9);
         assert!(v.rect.loc.y + v.rect.size.h <= 492, "its bottom 82% down");
     }

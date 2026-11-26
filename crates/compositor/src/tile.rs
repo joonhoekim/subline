@@ -74,7 +74,8 @@ impl Layout {
 
     /// `window` came: it takes the place kept for it.
     pub fn fill(&mut self, id: u64, window: Window) -> bool {
-        self.0.replace_window(&Tile::Coming(id), Tile::Window(window))
+        self.0
+            .replace_window(&Tile::Coming(id), Tile::Window(window))
     }
 
     pub fn remove_coming(&mut self, id: u64) -> bool {
@@ -122,12 +123,21 @@ impl Layout {
         self.0.drop_window(tile, drop)
     }
 
-    pub fn drop_rect(&self, tile: Option<&Tile>, drop: &Landing<Tile>) -> Option<(usize, layout::bsp::Rect)> {
+    pub fn drop_rect(
+        &self,
+        tile: Option<&Tile>,
+        drop: &Landing<Tile>,
+    ) -> Option<(usize, layout::bsp::Rect)> {
         self.0.drop_rect(tile, drop)
     }
 
     /// Where each tile is, in the model's order.
-    pub fn arrange(&mut self, view_width: i32, view_height: i32, area: layout::bsp::Rect) -> Vec<(&Tile, Placement)> {
+    pub fn arrange(
+        &mut self,
+        view_width: i32,
+        view_height: i32,
+        area: layout::bsp::Rect,
+    ) -> Vec<(&Tile, Placement)> {
         self.0.arrange(view_width, view_height, area)
     }
 }

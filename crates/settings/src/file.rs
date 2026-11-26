@@ -178,11 +178,18 @@ impl File {
         let disk = match read(&self.path) {
             Ok(text) => text,
             Err(err) => {
-                self.error(&tr!("file-read-failed", path = self.path.display().to_string(), err = err.to_string()));
+                self.error(&tr!(
+                    "file-read-failed",
+                    path = self.path.display().to_string(),
+                    err = err.to_string()
+                ));
                 return;
             }
         };
-        let text = match edits.iter().try_fold(disk.clone(), |text, edit| edit(&text)) {
+        let text = match edits
+            .iter()
+            .try_fold(disk.clone(), |text, edit| edit(&text))
+        {
             Ok(text) => text,
             Err(err) => {
                 self.error(&tr!("file-changed-meanwhile", err = err));
@@ -192,7 +199,11 @@ impl File {
             }
         };
         if let Err(err) = subline_config::file::write_atomic(&self.path, &text) {
-            self.error(&tr!("file-write-failed", path = self.path.display().to_string(), err = err.to_string()));
+            self.error(&tr!(
+                "file-write-failed",
+                path = self.path.display().to_string(),
+                err = err.to_string()
+            ));
         } else {
             // The compositor looks at the file once a second: a home opened right after a change
             // would still have the old one.
@@ -208,8 +219,13 @@ impl File {
     /// Watches the file's directory, and when the file is a symlink its target's as well, for an
     /// edit of the target made there. A link pointed elsewhere is watched anew.
     fn watch(self: &Rc<Self>) {
-        let target = std::fs::canonicalize(&self.path).ok().filter(|t| *t != self.path);
-        let monitors = std::iter::once(&self.path).chain(&target).filter_map(|path| self.monitor(path)).collect();
+        let target = std::fs::canonicalize(&self.path)
+            .ok()
+            .filter(|t| *t != self.path);
+        let monitors = std::iter::once(&self.path)
+            .chain(&target)
+            .filter_map(|path| self.monitor(path))
+            .collect();
         self.monitors.replace(monitors);
         self.target.replace(target);
     }
@@ -217,7 +233,9 @@ impl File {
     fn monitor(self: &Rc<Self>, path: &Path) -> Option<gio::FileMonitor> {
         let (dir, name) = (path.parent()?, path.file_name()?);
         let _ = std::fs::create_dir_all(dir);
-        let monitor = match gio::File::for_path(dir).monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) {
+        let monitor = match gio::File::for_path(dir)
+            .monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
+        {
             Ok(m) => m,
             Err(err) => {
                 eprintln!("subline-settings: cannot watch {}: {err}", dir.display());
@@ -227,7 +245,10 @@ impl File {
         let name = name.to_owned();
         let me: Weak<File> = Rc::downgrade(self);
         monitor.connect_changed(move |_, file, other, _| {
-            let ours = |f: Option<&gio::File>| f.and_then(|f| f.basename()).is_some_and(|b| b.as_os_str() == name);
+            let ours = |f: Option<&gio::File>| {
+                f.and_then(|f| f.basename())
+                    .is_some_and(|b| b.as_os_str() == name)
+            };
             if !ours(Some(file)) && !ours(other) {
                 return;
             }
@@ -239,7 +260,11 @@ impl File {
             let id = glib::timeout_add_local_once(READ_AFTER, move || {
                 if let Some(me) = weak.upgrade() {
                     me.read.replace(None);
-                    if std::fs::canonicalize(&me.path).ok().filter(|t| *t != me.path) != *me.target.borrow() {
+                    if std::fs::canonicalize(&me.path)
+                        .ok()
+                        .filter(|t| *t != me.path)
+                        != *me.target.borrow()
+                    {
                         me.watch();
                     }
                     me.reload();
@@ -278,7 +303,8 @@ mod tests {
     }
 
     fn edits_are_replayed_on_the_file_as_it_is() {
-        let dir = std::env::temp_dir().join(format!("subline-settings-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("subline-settings-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("config.toml");
         let file = File::open(path.clone());
@@ -288,15 +314,31 @@ mod tests {
             file.listen(move |_| seen.set(seen.get() + 1));
         }
         file.set("gesture.edge_mm", Some(Value::Number(5.0)));
-        assert_eq!(file.settings().number("gesture.edge_mm"), 5.0, "shown at once");
+        assert_eq!(
+            file.settings().number("gesture.edge_mm"),
+            5.0,
+            "shown at once"
+        );
         assert!(!path.exists(), "written a moment later");
         std::fs::write(&path, "version = 1\n# by hand\n[haptics]\nkeys = false\n").unwrap();
         file.reload();
-        assert_eq!(file.settings().number("gesture.edge_mm"), 5.0, "not read over edits waiting");
+        assert_eq!(
+            file.settings().number("gesture.edge_mm"),
+            5.0,
+            "not read over edits waiting"
+        );
         file.flush();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("# by hand") && text.contains("keys = false") && text.contains("edge_mm = 5"), "{text}");
-        assert!(!file.settings().flag("haptics.keys"), "the change made meanwhile shows");
+        assert!(
+            text.contains("# by hand")
+                && text.contains("keys = false")
+                && text.contains("edge_mm = 5"),
+            "{text}"
+        );
+        assert!(
+            !file.settings().flag("haptics.keys"),
+            "the change made meanwhile shows"
+        );
         std::fs::write(&path, "version = 1\n[gesture]\ncommit_mm = 60\n").unwrap();
         file.reload();
         assert_eq!(file.settings().number("gesture.commit_mm"), 60.0);
@@ -319,9 +361,13 @@ mod tests {
     }
 
     fn an_edit_of_a_symlinks_target_is_read(context: &glib::MainContext) {
-        let dir = std::env::temp_dir().join(format!("subline-settings-link-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("subline-settings-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let (target, link) = (dir.join("dotfiles/config.toml"), dir.join("config/config.toml"));
+        let (target, link) = (
+            dir.join("dotfiles/config.toml"),
+            dir.join("config/config.toml"),
+        );
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::create_dir_all(link.parent().unwrap()).unwrap();
         std::fs::write(&target, "version = 1\n").unwrap();
@@ -329,7 +375,9 @@ mod tests {
         let file = File::open(link);
         std::fs::write(&target, "version = 1\n[gesture]\ncommit_mm = 60\n").unwrap();
         let until = std::time::Instant::now() + Duration::from_secs(5);
-        while file.settings().number("gesture.commit_mm") != 60.0 && std::time::Instant::now() < until {
+        while file.settings().number("gesture.commit_mm") != 60.0
+            && std::time::Instant::now() < until
+        {
             context.iteration(false);
             std::thread::sleep(Duration::from_millis(10));
         }

@@ -6,6 +6,7 @@ use smithay::{
 };
 use subline_gesture::{Axis, TouchEvent};
 
+use super::*;
 use crate::{
     panel::{PageKit, PanelKind},
     state::Subline,
@@ -13,7 +14,6 @@ use crate::{
     text::Paint,
     touch::TouchTrack,
 };
-use super::*;
 
 /// A banner let go of goes the other way once carried past this share of the way.
 const BANNER_TURNS: f64 = 0.25;
@@ -30,34 +30,67 @@ pub(super) struct NoteTouch {
 }
 
 impl crate::panel::Panel {
-    pub fn banner_claims(&mut self, cx: &Cx, notes: &Notes, paint: &mut Paint, event: TouchEvent) -> bool {
+    pub fn banner_claims(
+        &mut self,
+        cx: &Cx,
+        notes: &Notes,
+        paint: &mut Paint,
+        event: TouchEvent,
+    ) -> bool {
         match event {
             TouchEvent::Down { x, y, .. } => {
                 let pos = cx.at(x, y);
-                banner_layout(cx, notes, paint).is_some_and(|(_, rect, _)| rect.to_f64().contains(pos))
+                banner_layout(cx, notes, paint)
+                    .is_some_and(|(_, rect, _)| rect.to_f64().contains(pos))
             }
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.notes.touch.as_ref().is_some_and(|t| t.banner && t.track.slot == slot),
-            TouchEvent::Frame | TouchEvent::Cancel => self.notes.touch.as_ref().is_some_and(|t| t.banner),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self
+                .notes
+                .touch
+                .as_ref()
+                .is_some_and(|t| t.banner && t.track.slot == slot),
+            TouchEvent::Frame | TouchEvent::Cancel => {
+                self.notes.touch.as_ref().is_some_and(|t| t.banner)
+            }
         }
     }
 
-    pub fn banner_touch(&mut self, cx: &mut Cx, notes: &mut Notes, paint: &mut Paint, t_us: u64, event: TouchEvent) {
+    pub fn banner_touch(
+        &mut self,
+        cx: &mut Cx,
+        notes: &mut Notes,
+        paint: &mut Paint,
+        t_us: u64,
+        event: TouchEvent,
+    ) {
         let now = Instant::now();
         let omega = cx.config.spring_omega;
         match event {
             TouchEvent::Down { slot, x, y } => {
                 let pos = cx.at(x, y);
-                let Some((index, _, _)) = banner_layout(cx, notes, paint) else { return };
+                let Some((index, _, _)) = banner_layout(cx, notes, paint) else {
+                    return;
+                };
                 let id = notes.list[index].id;
                 let from = notes.banner.as_mut().map_or(1.0, |b| b.reveal.grab(now).0);
                 let track = TouchTrack::new(slot, pos, cx.config.velocity_window_us);
-                self.notes.touch = Some(NoteTouch { track, id: Some(id), stack: None, row: None, banner: true, from });
+                self.notes.touch = Some(NoteTouch {
+                    track,
+                    id: Some(id),
+                    stack: None,
+                    row: None,
+                    banner: true,
+                    from,
+                });
             }
             TouchEvent::Motion { x, y, .. } => {
                 let pos = cx.at(x, y);
                 let threshold = cx.mm(cx.config.move_threshold_mm);
-                let height = banner_layout(cx, notes, paint).map_or(1.0, |(_, _, l)| (cx.insets.top + LIST_PAD / 2 + l.size.h) as f64);
-                let Some(touch) = &mut self.notes.touch else { return };
+                let height = banner_layout(cx, notes, paint).map_or(1.0, |(_, _, l)| {
+                    (cx.insets.top + LIST_PAD / 2 + l.size.h) as f64
+                });
+                let Some(touch) = &mut self.notes.touch else {
+                    return;
+                };
                 touch.track.last = pos;
                 touch.track.lock_axis(threshold, Axis::Vertical);
                 let d = touch.track.moved();
@@ -80,7 +113,9 @@ impl crate::panel::Panel {
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some(touch) = self.notes.touch.take() else { return };
+                let Some(touch) = self.notes.touch.take() else {
+                    return;
+                };
                 let Some(id) = touch.id else { return };
                 let velocity = touch.track.velocity.velocity();
                 let banner = notes.banner.as_mut().filter(|b| b.id == id);
@@ -93,14 +128,24 @@ impl crate::panel::Panel {
                     None => {
                         let key = banner_layout(cx, notes, paint).and_then(|(_, rect, layout)| {
                             let local = touch.track.start - rect.loc.to_f64();
-                            layout.actions.iter().find(|(r, _, _)| r.to_f64().contains(local)).map(|(_, k, _)| k.clone())
+                            layout
+                                .actions
+                                .iter()
+                                .find(|(r, _, _)| r.to_f64().contains(local))
+                                .map(|(_, k, _)| k.clone())
                         });
                         cx.fx.push(Fx::NoteActivate(id, key));
                     }
                     Some(Axis::Horizontal) => swipe_end(cx, notes, id, velocity, now),
                     Some(Axis::Vertical) => {
                         if let Some(b) = notes.banner.as_mut().filter(|b| b.id == id) {
-                            let stays = b.reveal.release(velocity, now, cx.config.projection_decel_s, BANNER_TURNS, omega);
+                            let stays = b.reveal.release(
+                                velocity,
+                                now,
+                                cx.config.projection_decel_s,
+                                BANNER_TURNS,
+                                omega,
+                            );
                             if stays && b.until.is_some() {
                                 b.until = Some(now + BANNER_TIME);
                                 cx.fx.push(Fx::WakeAt(now + BANNER_TIME));
@@ -119,29 +164,71 @@ impl crate::panel::Panel {
         }
     }
 
-    pub(crate) fn notes_down(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint, slot: u32, pos: Point<f64, Logical>) {
+    pub(crate) fn notes_down(
+        &mut self,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        slot: u32,
+        pos: Point<f64, Logical>,
+    ) {
         let now = Instant::now();
-        let Some((_, layout)) = self.notes_now(cx, kit, paint, now) else { return };
+        let Some((_, layout)) = self.notes_now(cx, kit, paint, now) else {
+            return;
+        };
         let gliding = cx.mm(10.0);
         let (from, gliding) = self.notes.scroll.grab(now, gliding);
-        let under = layout.cards.iter().find(|c| c.hit.is_some_and(|r| r.to_f64().contains(pos))).filter(|_| !gliding && layout.list.to_f64().contains(pos));
+        let under = layout
+            .cards
+            .iter()
+            .find(|c| c.hit.is_some_and(|r| r.to_f64().contains(pos)))
+            .filter(|_| !gliding && layout.list.to_f64().contains(pos));
         let id = under.map(|c| kit.notes.list[c.index].id);
-        let stack = under.and_then(|c| c.stack.as_ref()).filter(|s| s.stacked).map(|s| s.key.clone());
-        let row = layout.rows.iter().position(|r| r.to_f64().contains(pos)).filter(|_| cx.settings.flag("attention.swipe"));
+        let stack = under
+            .and_then(|c| c.stack.as_ref())
+            .filter(|s| s.stacked)
+            .map(|s| s.key.clone());
+        let row = layout
+            .rows
+            .iter()
+            .position(|r| r.to_f64().contains(pos))
+            .filter(|_| cx.settings.flag("attention.swipe"));
         let track = TouchTrack::new(slot, pos, cx.config.velocity_window_us);
-        self.notes.touch = Some(NoteTouch { track, id, stack, row, banner: false, from });
+        self.notes.touch = Some(NoteTouch {
+            track,
+            id,
+            stack,
+            row,
+            banner: false,
+            from,
+        });
     }
 
     /// True if the finger swipes a card or scrolls the list rather than moving the panel.
-    pub(crate) fn notes_motion(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, t_us: u64, pos: Point<f64, Logical>, panel_moved: bool) -> bool {
+    pub(crate) fn notes_motion(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        t_us: u64,
+        pos: Point<f64, Logical>,
+        panel_moved: bool,
+    ) -> bool {
         let threshold = cx.mm(cx.config.move_threshold_mm);
-        let Some((_, layout)) = self.notes_now(cx, kit, paint, Instant::now()) else { return false };
-        let Some(touch) = &mut self.notes.touch else { return false };
+        let Some((_, layout)) = self.notes_now(cx, kit, paint, Instant::now()) else {
+            return false;
+        };
+        let Some(touch) = &mut self.notes.touch else {
+            return false;
+        };
         touch.track.last = pos;
         let d = touch.track.moved();
         if touch.track.axis.is_none() && !panel_moved {
             let at_end = touch.from >= layout.scroll_max - 0.5;
-            if (touch.id.is_some() || touch.row.is_some()) && d.x.abs() > threshold && d.x.abs() > d.y.abs() {
+            if (touch.id.is_some() || touch.row.is_some())
+                && d.x.abs() > threshold
+                && d.x.abs() > d.y.abs()
+            {
                 touch.track.axis = Some(Axis::Horizontal);
             } else if d.y.abs() > threshold
                 && d.y.abs() >= d.x.abs()
@@ -169,7 +256,14 @@ impl crate::panel::Panel {
             Some(Axis::Vertical) => {
                 let raw = touch.from - d.y;
                 touch.track.velocity.push(t_us, raw);
-                self.notes.scroll.fit(0.0, layout.scroll_max, layout.list.size.h as f64 * crate::theme::GIVE).drag(raw);
+                self.notes
+                    .scroll
+                    .fit(
+                        0.0,
+                        layout.scroll_max,
+                        layout.list.size.h as f64 * crate::theme::GIVE,
+                    )
+                    .drag(raw);
                 cx.redraw();
             }
             None => return false,
@@ -178,11 +272,26 @@ impl crate::panel::Panel {
     }
 
     /// The panel's finger lifted; true if a card swipe, a scroll or a tap took it.
-    pub(crate) fn notes_up(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, panel_moved: bool) -> bool {
+    pub(crate) fn notes_up(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        panel_moved: bool,
+    ) -> bool {
         let now = Instant::now();
-        let Some(touch) = self.notes.touch.take() else { return false };
-        let Some((panel, layout)) = self.notes_now(cx, kit, paint, now) else { return false };
-        if self.notes_scroll_release(cx, &layout, (touch.track.axis == Some(Axis::Vertical)).then(|| touch.track.velocity.velocity()), now) {
+        let Some(touch) = self.notes.touch.take() else {
+            return false;
+        };
+        let Some((panel, layout)) = self.notes_now(cx, kit, paint, now) else {
+            return false;
+        };
+        if self.notes_scroll_release(
+            cx,
+            &layout,
+            (touch.track.axis == Some(Axis::Vertical)).then(|| touch.track.velocity.velocity()),
+            now,
+        ) {
             return true;
         }
         if touch.track.axis == Some(Axis::Horizontal)
@@ -190,7 +299,8 @@ impl crate::panel::Panel {
         {
             let velocity = touch.track.velocity.velocity();
             let x = self.notes.row_x.take().map_or(0.0, |(_, x)| x);
-            let flick = velocity.abs() / cx.mm(1.0) > cx.config.edge_flick_mm_s && velocity.signum() == x.signum();
+            let flick = velocity.abs() / cx.mm(1.0) > cx.config.edge_flick_mm_s
+                && velocity.signum() == x.signum();
             if (x.abs() > note_w(cx.viewport) as f64 / 3.0 || flick)
                 && let Some(r) = kit.attention.get(row)
             {
@@ -221,20 +331,34 @@ impl crate::panel::Panel {
             cx.fx.push(Fx::NotesClear);
             return true;
         }
-        if let Some((key, ..)) = layout.folds.iter().find(|(_, _, rect, _)| rect.to_f64().contains(start)) {
-            self.notes.open_group(key.clone(), false, Instant::now(), cx.config.spring_omega);
+        if let Some((key, ..)) = layout
+            .folds
+            .iter()
+            .find(|(_, _, rect, _)| rect.to_f64().contains(start))
+        {
+            self.notes
+                .open_group(key.clone(), false, Instant::now(), cx.config.spring_omega);
             return true;
         }
         let Some(id) = touch.id else { return false };
-        let key = layout.cards.iter().find(|c| kit.notes.list[c.index].id == id).and_then(|c| {
-            let local = start - c.at.to_f64();
-            c.layout.actions.iter().find(|(r, _, _)| r.to_f64().contains(local)).map(|(_, k, _)| k.clone())
-        });
+        let key = layout
+            .cards
+            .iter()
+            .find(|c| kit.notes.list[c.index].id == id)
+            .and_then(|c| {
+                let local = start - c.at.to_f64();
+                c.layout
+                    .actions
+                    .iter()
+                    .find(|(r, _, _)| r.to_f64().contains(local))
+                    .map(|(_, k, _)| k.clone())
+            });
         // A stacked group's buttons are its top card's; anywhere else, a tap opens it.
         if key.is_none()
             && let Some(group) = touch.stack
         {
-            self.notes.open_group(group, true, Instant::now(), cx.config.spring_omega);
+            self.notes
+                .open_group(group, true, Instant::now(), cx.config.spring_omega);
             return true;
         }
         cx.fx.push(Fx::NoteActivate(id, key));
@@ -243,13 +367,22 @@ impl crate::panel::Panel {
 
     /// The arrows choose among the attention rows and the cards, Enter does what a tap would,
     /// Delete lets the one chosen go, Esc puts the panel in.
-    pub(crate) fn notes_key(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, sym: Keysym, mods: ModifiersState) -> bool {
+    pub(crate) fn notes_key(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        sym: Keysym,
+        mods: ModifiersState,
+    ) -> bool {
         if mods.ctrl || mods.alt || mods.logo {
             return false;
         }
         let now = Instant::now();
         let omega = cx.config.spring_omega;
-        let Some((_, layout)) = self.notes_now(cx, kit, paint, now) else { return false };
+        let Some((_, layout)) = self.notes_now(cx, kit, paint, now) else {
+            return false;
+        };
         let picks = layout.picks();
         let last = picks.len().saturating_sub(1);
         let chosen = self.notes.chosen.map(|c| c.min(last));
@@ -262,18 +395,28 @@ impl crate::panel::Panel {
                     self.notes_pick(cx, kit, &layout, pick);
                 }
             }
-            Keysym::Delete => match chosen.and_then(|c| picks.get(c)) {
-                Some(&Pick::Row(i)) => cx.fx.push(Fx::AttentionDrop(kit.attention[i].window.clone())),
-                Some(&Pick::Card(i)) => {
-                    let w = note_w(cx.viewport) as f64 + 2.0 * LIST_PAD as f64;
-                    let group = layout.cards[i].stack.as_ref().filter(|s| s.stacked).map(|s| s.key.clone());
-                    let id = kit.notes.list[layout.cards[i].index].id;
-                    for note in kit.notes.list.iter_mut().filter(|n| n.id == id || group.as_ref().is_some_and(|g| n.group() == *g)) {
-                        note.x.go(w, 0.0, now, omega);
+            Keysym::Delete => {
+                match chosen.and_then(|c| picks.get(c)) {
+                    Some(&Pick::Row(i)) => cx
+                        .fx
+                        .push(Fx::AttentionDrop(kit.attention[i].window.clone())),
+                    Some(&Pick::Card(i)) => {
+                        let w = note_w(cx.viewport) as f64 + 2.0 * LIST_PAD as f64;
+                        let group = layout.cards[i]
+                            .stack
+                            .as_ref()
+                            .filter(|s| s.stacked)
+                            .map(|s| s.key.clone());
+                        let id = kit.notes.list[layout.cards[i].index].id;
+                        for note in kit.notes.list.iter_mut().filter(|n| {
+                            n.id == id || group.as_ref().is_some_and(|g| n.group() == *g)
+                        }) {
+                            note.x.go(w, 0.0, now, omega);
+                        }
                     }
+                    None => {}
                 }
-                None => {}
-            },
+            }
             Keysym::Escape => {
                 self.notes.chosen = None;
                 self.settle(PanelKind::Notifications, false, now, omega);
@@ -289,7 +432,12 @@ impl crate::panel::Panel {
                 ((rect.loc.y + rect.size.h) - (list.loc.y + list.size.h)).max(0) as f64
             };
             if past != 0.0 {
-                self.notes.scroll.fit(0.0, layout.scroll_max, 0.0).slide.go((scroll + past).clamp(0.0, layout.scroll_max), 0.0, now, omega);
+                self.notes.scroll.fit(0.0, layout.scroll_max, 0.0).slide.go(
+                    (scroll + past).clamp(0.0, layout.scroll_max),
+                    0.0,
+                    now,
+                    omega,
+                );
             }
         }
         cx.redraw();
@@ -303,15 +451,26 @@ impl crate::panel::Panel {
             Pick::Row(i) => {
                 cx.fx.push(Fx::GoToWindow(kit.attention[i].window.clone()));
                 self.notes.chosen = None;
-                self.settle(PanelKind::Notifications, false, Instant::now(), cx.config.spring_omega);
+                self.settle(
+                    PanelKind::Notifications,
+                    false,
+                    Instant::now(),
+                    cx.config.spring_omega,
+                );
             }
             Pick::Card(i) => {
                 let card = &layout.cards[i];
                 match card.stack.as_ref().filter(|s| s.stacked) {
-                    Some(stack) => self.notes.open_group(stack.key.clone(), true, Instant::now(), cx.config.spring_omega),
+                    Some(stack) => self.notes.open_group(
+                        stack.key.clone(),
+                        true,
+                        Instant::now(),
+                        cx.config.spring_omega,
+                    ),
                     None => {
                         self.notes.chosen = None;
-                        cx.fx.push(Fx::NoteActivate(kit.notes.list[card.index].id, None));
+                        cx.fx
+                            .push(Fx::NoteActivate(kit.notes.list[card.index].id, None));
                     }
                 }
             }
@@ -320,7 +479,13 @@ impl crate::panel::Panel {
     }
 
     /// True if the list was scrolling and glides on; otherwise it springs back within its ends.
-    fn notes_scroll_release(&mut self, cx: &Cx, layout: &PanelLayout, velocity: Option<f64>, now: Instant) -> bool {
+    fn notes_scroll_release(
+        &mut self,
+        cx: &Cx,
+        layout: &PanelLayout,
+        velocity: Option<f64>,
+        now: Instant,
+    ) -> bool {
         let scroll = &mut self.notes.scroll;
         let give = scroll.give;
         scroll.fit(0.0, layout.scroll_max, give);
@@ -337,9 +502,18 @@ impl crate::panel::Panel {
     }
 
     /// The wheel scrolls the list within its ends, unless a finger has it.
-    pub(crate) fn notes_scroll(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint, pos: Point<f64, Logical>, dy: f64) -> bool {
+    pub(crate) fn notes_scroll(
+        &mut self,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        pos: Point<f64, Logical>,
+        dy: f64,
+    ) -> bool {
         let now = Instant::now();
-        let Some((_, layout)) = self.notes_now(cx, kit, paint, now) else { return false };
+        let Some((_, layout)) = self.notes_now(cx, kit, paint, now) else {
+            return false;
+        };
         let held = self.notes.touch.as_ref().is_some_and(|t| !t.banner);
         if held || dy == 0.0 || layout.scroll_max <= 0.0 || !layout.list.to_f64().contains(pos) {
             return false;
@@ -366,13 +540,22 @@ impl crate::panel::Panel {
     }
 
     /// A list scrolled past its end since it shrank comes back within it.
-    pub(crate) fn notes_clamp(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint, now: Instant) {
+    pub(crate) fn notes_clamp(
+        &mut self,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        now: Instant,
+    ) {
         if self.shown(crate::panel::PanelKind::Notifications)
             && self.notes.touch.as_ref().is_none_or(|t| t.banner)
             && let Some((_, layout)) = self.notes_now(cx, kit, paint, now)
             && self.notes.scroll.slide.target > layout.scroll_max
         {
-            self.notes.scroll.slide.go(layout.scroll_max, 0.0, now, cx.config.spring_omega);
+            self.notes
+                .scroll
+                .slide
+                .go(layout.scroll_max, 0.0, now, cx.config.spring_omega);
         }
     }
 }
@@ -381,25 +564,44 @@ impl crate::panel::Panel {
 fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, velocity: f64, now: Instant) {
     let (omega, w) = (cx.config.spring_omega, note_w(cx.viewport) as f64);
     let fast = velocity.abs() / cx.mm(1.0) > cx.config.edge_flick_mm_s;
-    let Some(note) = notes.list.iter_mut().find(|n| n.id == id) else { return };
+    let Some(note) = notes.list.iter_mut().find(|n| n.id == id) else {
+        return;
+    };
     let x = note.x.value(now);
     let flick = fast && velocity.signum() == x.signum();
-    let target = if x.abs() > w / 3.0 || flick { x.signum() * (w + 2.0 * LIST_PAD as f64) } else { 0.0 };
+    let target = if x.abs() > w / 3.0 || flick {
+        x.signum() * (w + 2.0 * LIST_PAD as f64)
+    } else {
+        0.0
+    };
     note.x.go(target, velocity, now, omega);
 }
 
 /// The banner's fingers on display `here`, the one they landed on.
 impl Subline {
     pub fn banner_claims(&mut self, here: &Here, event: TouchEvent) -> bool {
-        self.parts(here, |p| p.desk.shell.panel.banner_claims(&p.cx, p.notes, p.paint, event))
+        self.parts(here, |p| {
+            p.desk
+                .shell
+                .panel
+                .banner_claims(&p.cx, p.notes, p.paint, event)
+        })
     }
 
     /// The banner shows at `pos`.
     pub fn banner_covers(&mut self, here: &Here, pos: Point<f64, Logical>) -> bool {
-        self.parts(here, |p| banner_layout(&p.cx, p.notes, p.paint).is_some_and(|(_, rect, _)| rect.to_f64().contains(pos)))
+        self.parts(here, |p| {
+            banner_layout(&p.cx, p.notes, p.paint)
+                .is_some_and(|(_, rect, _)| rect.to_f64().contains(pos))
+        })
     }
 
     pub fn banner_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
-        self.parts(here, |p| p.desk.shell.panel.banner_touch(&mut p.cx, p.notes, p.paint, t_us, event));
+        self.parts(here, |p| {
+            p.desk
+                .shell
+                .panel
+                .banner_touch(&mut p.cx, p.notes, p.paint, t_us, event)
+        });
     }
 }

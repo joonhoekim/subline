@@ -64,10 +64,29 @@ fn layout(view: Rectangle<i32, Logical>) -> Layout {
     let d = px(7.0 * u).max(44);
     let right = view.loc.x + view.size.w - px(4.0 * u);
     let button = Rectangle::new((right - d, view.loc.y + px(8.0 * u)).into(), (d, d).into());
-    let (w, row_h, pad) = (px(40.0 * u).max(220).min(view.size.w - px(8.0 * u)), px(8.0 * u).max(52), px(1.2 * u).max(6));
+    let (w, row_h, pad) = (
+        px(40.0 * u).max(220).min(view.size.w - px(8.0 * u)),
+        px(8.0 * u).max(52),
+        px(1.2 * u).max(6),
+    );
     let top = button.loc.y + d + pad;
-    let rows: Vec<_> = ACTS.iter().enumerate().map(|(i, act)| (*act, Rectangle::new((right - w + pad, top + pad + i as i32 * (row_h + pad)).into(), (w - 2 * pad, row_h).into()))).collect();
-    let card = Rectangle::new((right - w, top).into(), (w, 2 * pad + ACTS.len() as i32 * (row_h + pad) - pad).into());
+    let rows: Vec<_> = ACTS
+        .iter()
+        .enumerate()
+        .map(|(i, act)| {
+            (
+                *act,
+                Rectangle::new(
+                    (right - w + pad, top + pad + i as i32 * (row_h + pad)).into(),
+                    (w - 2 * pad, row_h).into(),
+                ),
+            )
+        })
+        .collect();
+    let card = Rectangle::new(
+        (right - w, top).into(),
+        (w, 2 * pad + ACTS.len() as i32 * (row_h + pad) - pad).into(),
+    );
     Layout { button, card, rows }
 }
 
@@ -88,23 +107,82 @@ pub fn items(menu: &PowerMenu, view: Rectangle<i32, Logical>, now: Instant, alph
         t = s as f64 * 0.26,
         h = s as f64 * 0.5,
     );
-    items.push((Item::Picture { rect: l.button, svg: svg(l.button.size, &glyph), detail: 1.0 }, alpha));
-    items.push((Item::Round { rect: l.button, radius: s / 2, color: if menu.open { ACCENT } else { FIELD } }, alpha * 0.85));
+    items.push((
+        Item::Picture {
+            rect: l.button,
+            svg: svg(l.button.size, &glyph),
+            detail: 1.0,
+        },
+        alpha,
+    ));
+    items.push((
+        Item::Round {
+            rect: l.button,
+            radius: s / 2,
+            color: if menu.open { ACCENT } else { FIELD },
+        },
+        alpha * 0.85,
+    ));
     if !menu.open {
         return items;
     }
     for (act, rect) in &l.rows {
         let mid = rect.loc.y + rect.size.h / 2;
-        items.push((Item::Text { text: act.name(), size: (2.8 * u).max(15.0) as f32, color: FG, x: rect.loc.x + px(2.5 * u), mid, align: Align::Left }, alpha));
-        items.push((Item::Text { text: tr!("control-hold"), size: (2.2 * u).max(12.0) as f32, color: MUTED, x: rect.loc.x + rect.size.w - px(2.5 * u), mid, align: Align::Right }, alpha));
+        items.push((
+            Item::Text {
+                text: act.name(),
+                size: (2.8 * u).max(15.0) as f32,
+                color: FG,
+                x: rect.loc.x + px(2.5 * u),
+                mid,
+                align: Align::Left,
+            },
+            alpha,
+        ));
+        items.push((
+            Item::Text {
+                text: tr!("control-hold"),
+                size: (2.2 * u).max(12.0) as f32,
+                color: MUTED,
+                x: rect.loc.x + rect.size.w - px(2.5 * u),
+                mid,
+                align: Align::Right,
+            },
+            alpha,
+        ));
         if let Some((_, press)) = menu.hold.filter(|(held, _)| held == act) {
             let w = (rect.size.w as f64 * press.fraction(now)).round() as i32;
-            let color = if *act == Act::PowerOff { [192, 57, 43, 255] } else { ACCENT };
-            items.push((Item::Round { rect: Rectangle::new(rect.loc, (w.max(rect.size.h), rect.size.h).into()), radius: rect.size.h / 2, color }, alpha));
+            let color = if *act == Act::PowerOff {
+                [192, 57, 43, 255]
+            } else {
+                ACCENT
+            };
+            items.push((
+                Item::Round {
+                    rect: Rectangle::new(rect.loc, (w.max(rect.size.h), rect.size.h).into()),
+                    radius: rect.size.h / 2,
+                    color,
+                },
+                alpha,
+            ));
         }
-        items.push((Item::Round { rect: *rect, radius: rect.size.h / 2, color: FIELD }, alpha));
+        items.push((
+            Item::Round {
+                rect: *rect,
+                radius: rect.size.h / 2,
+                color: FIELD,
+            },
+            alpha,
+        ));
     }
-    items.push((Item::Round { rect: l.card, radius: px(3.0 * u).max(16), color: [24, 26, 30, 255] }, alpha * 0.96));
+    items.push((
+        Item::Round {
+            rect: l.card,
+            radius: px(3.0 * u).max(16),
+            color: [24, 26, 30, 255],
+        },
+        alpha * 0.96,
+    ));
     items
 }
 
@@ -131,7 +209,10 @@ impl Subline {
                 } else if !self.lock.power.open {
                     return false;
                 } else if let Some((act, _)) = l.rows.iter().find(|(_, r)| on(r)) {
-                    let press = LongPress::arm(&self.loop_handle, HOLD, *act, |state, press, act| state.lock_power_held(press, act));
+                    let press =
+                        LongPress::arm(&self.loop_handle, HOLD, *act, |state, press, act| {
+                            state.lock_power_held(press, act)
+                        });
                     self.lock.power.hold = Some((*act, press));
                 } else if !on(&l.card) {
                     self.lock.power.open = false;
@@ -145,7 +226,10 @@ impl Subline {
                 // Off its row, it lets go.
                 let at = here.at(x, y);
                 if let Some((act, _)) = self.lock.power.hold
-                    && !l.rows.iter().any(|(a, r)| *a == act && r.to_f64().contains(at))
+                    && !l
+                        .rows
+                        .iter()
+                        .any(|(a, r)| *a == act && r.to_f64().contains(at))
                 {
                     self.lock.power.hold = None;
                 }
@@ -193,10 +277,23 @@ impl Subline {
         }
         let view = self.viewport()?;
         let l = layout(view);
-        let at = |r: Rectangle<i32, Logical>| [r.loc.x - view.loc.x, r.loc.y - view.loc.y, r.size.w, r.size.h];
-        let mut hits = vec![subline_ipc::ControlHit { name: "button".into(), rect: at(l.button) }];
+        let at = |r: Rectangle<i32, Logical>| {
+            [
+                r.loc.x - view.loc.x,
+                r.loc.y - view.loc.y,
+                r.size.w,
+                r.size.h,
+            ]
+        };
+        let mut hits = vec![subline_ipc::ControlHit {
+            name: "button".into(),
+            rect: at(l.button),
+        }];
         if self.lock.power.open {
-            hits.extend(l.rows.iter().map(|(act, r)| subline_ipc::ControlHit { name: format!("{act:?}").to_lowercase(), rect: at(*r) }));
+            hits.extend(l.rows.iter().map(|(act, r)| subline_ipc::ControlHit {
+                name: format!("{act:?}").to_lowercase(),
+                rect: at(*r),
+            }));
         }
         Some(hits)
     }
@@ -211,9 +308,21 @@ mod tests {
         for (w, h) in [(952, 1520), (1520, 952), (800, 480), (360, 640)] {
             let view = Rectangle::new((0, 0).into(), (w, h).into());
             let l = layout(view);
-            assert!(view.contains_rect(l.button) && view.contains_rect(l.card), "{w}x{h}: {l:?}");
-            assert!(l.button.size.w >= 44 && l.rows.iter().all(|(_, r)| r.size.h >= 52 && l.card.contains_rect(*r)), "{w}x{h}");
-            assert!(l.card.loc.y >= l.button.loc.y + l.button.size.h, "under the button");
+            assert!(
+                view.contains_rect(l.button) && view.contains_rect(l.card),
+                "{w}x{h}: {l:?}"
+            );
+            assert!(
+                l.button.size.w >= 44
+                    && l.rows
+                        .iter()
+                        .all(|(_, r)| r.size.h >= 52 && l.card.contains_rect(*r)),
+                "{w}x{h}"
+            );
+            assert!(
+                l.card.loc.y >= l.button.loc.y + l.button.size.h,
+                "under the button"
+            );
             assert_eq!(l.rows.iter().map(|(a, _)| *a).collect::<Vec<_>>(), ACTS);
         }
     }

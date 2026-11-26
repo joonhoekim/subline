@@ -50,7 +50,9 @@ impl Switches {
 
 impl Subline {
     pub(super) fn switch_toggle<I: InputBackend>(&mut self, event: InputEvent<I>) {
-        let InputEvent::SwitchToggle { event } = event else { return };
+        let InputEvent::SwitchToggle { event } = event else {
+            return;
+        };
         let kind = match event.switch() {
             Some(Switch::Lid) => SwitchKind::Lid,
             Some(Switch::TabletMode) => SwitchKind::TabletMode,
@@ -64,7 +66,8 @@ impl Subline {
         match self.switches.set(kind, on) {
             Some(SwitchEffect::Displays) => {
                 // Turning a display off and on is the backend's.
-                self.loop_handle.insert_idle(|state| state.switches_displays());
+                self.loop_handle
+                    .insert_idle(|state| state.switches_displays());
             }
             Some(SwitchEffect::Keyboard) => {
                 self.keyboard_attached_update();
@@ -83,7 +86,10 @@ impl State {
             tracing::warn!(%err, "displays after the lid");
         }
         let (closed, held) = (self.switches.lid_closed, self.switches.panel_held);
-        self.power_event(subline_power::Event::Lid { closed, others_on: held });
+        self.power_event(subline_power::Event::Lid {
+            closed,
+            others_on: held,
+        });
     }
 }
 
@@ -98,7 +104,10 @@ mod tests {
         assert_eq!(s.set(SwitchKind::Lid, true), None, "the same again");
         assert!(s.holds_panel(true) && !s.holds_panel(false));
         assert!(!s.tablet_switch);
-        assert_eq!(s.set(SwitchKind::TabletMode, true), Some(SwitchEffect::Keyboard));
+        assert_eq!(
+            s.set(SwitchKind::TabletMode, true),
+            Some(SwitchEffect::Keyboard)
+        );
         assert!(s.tablet_switch);
         assert_eq!(s.set(SwitchKind::Lid, false), Some(SwitchEffect::Displays));
         assert!(!s.holds_panel(true));

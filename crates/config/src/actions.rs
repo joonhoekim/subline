@@ -105,4 +105,3 @@ pub static GESTURE_ACTIONS: &[&str] = &GESTURE_LIST;
 
 /// What a pen button does where the pen is the pointer: that mouse button, or nothing.
 pub(crate) static PEN_BUTTONS: &[&str] = &["right", "middle", "none"];
-

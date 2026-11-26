@@ -11,7 +11,10 @@ use smithay_client_toolkit::{
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
-    session_lock::{SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface, SessionLockSurfaceConfigure},
+    session_lock::{
+        SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface,
+        SessionLockSurfaceConfigure,
+    },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
 use wayland_client::{
@@ -62,12 +65,18 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     };
     let manager = SessionLockState::new(&globals, &qh);
     queue.roundtrip(&mut client)?;
-    let session = manager.lock(&qh).map_err(|_| "no ext_session_lock_manager_v1")?;
+    let session = manager
+        .lock(&qh)
+        .map_err(|_| "no ext_session_lock_manager_v1")?;
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         queue.flush()?;
         if let Some(guard) = queue.prepare_read() {
-            let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let mut pfd = libc::pollfd {
+                fd: guard.connection_fd().as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
             // Safety: one valid pollfd for the duration of the call.
             if unsafe { libc::poll(&mut pfd, 1, 20) } > 0 {
                 guard.read()?;
@@ -92,7 +101,12 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 impl Client {
     fn fill(&mut self, surface: &wl_surface::WlSurface, w: u32, h: u32) {
         let (w, h) = (w.max(1) as i32, h.max(1) as i32);
-        let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
+        let Ok((buffer, canvas)) = self
+            .pool
+            .create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)
+        else {
+            return;
+        };
         for px in canvas.chunks_exact_mut(4) {
             px.copy_from_slice(&COLOR.to_le_bytes());
         }
@@ -107,7 +121,8 @@ impl SessionLockHandler for Client {
         self.locked = Some(Instant::now());
         for output in self.output.outputs() {
             let surface = self.compositor.create_surface(qh);
-            self.surfaces.push(session.create_lock_surface(surface, &output, qh));
+            self.surfaces
+                .push(session.create_lock_surface(surface, &output, qh));
         }
     }
 
@@ -115,7 +130,14 @@ impl SessionLockHandler for Client {
         self.finished = true;
     }
 
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: SessionLockSurface, configure: SessionLockSurfaceConfigure, _: u32) {
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        surface: SessionLockSurface,
+        configure: SessionLockSurfaceConfigure,
+        _: u32,
+    ) {
         let (w, h) = configure.new_size;
         let wl = surface.wl_surface().clone();
         self.fill(&wl, w, h);
@@ -125,11 +147,39 @@ impl SessionLockHandler for Client {
 }
 
 impl CompositorHandler for Client {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
-    fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: i32,
+    ) {
+    }
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
-    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
 }
 
 impl OutputHandler for Client {

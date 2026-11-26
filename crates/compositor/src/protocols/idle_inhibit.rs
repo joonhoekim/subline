@@ -1,4 +1,7 @@
-use smithay::{reexports::wayland_server::protocol::wl_surface::WlSurface, wayland::idle_inhibit::IdleInhibitHandler};
+use smithay::{
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    wayland::idle_inhibit::IdleInhibitHandler,
+};
 
 use crate::state::Subline;
 

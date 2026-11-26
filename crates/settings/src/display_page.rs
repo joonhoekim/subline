@@ -46,7 +46,9 @@ fn picture_row(ui: &Ui, file: &Shared) -> adw::ActionRow {
     row.set_activatable_widget(Some(&choose));
     {
         let file = file.clone();
-        clear.connect_clicked(move |_| file.change(|text| subline_config::edit_background_image(text, "")));
+        clear.connect_clicked(move |_| {
+            file.change(|text| subline_config::edit_background_image(text, ""))
+        });
     }
     {
         let (ui, file) = (ui.clone(), file.clone());
@@ -57,7 +59,11 @@ fn picture_row(ui: &Ui, file: &Shared) -> adw::ActionRow {
         file.listen(move |settings| {
             let path = settings.background_image.as_str();
             clear.set_visible(!path.is_empty());
-            row.set_subtitle(&glib::markup_escape_text(&if path.is_empty() { tr!("display-no-picture") } else { path.to_owned() }));
+            row.set_subtitle(&glib::markup_escape_text(&if path.is_empty() {
+                tr!("display-no-picture")
+            } else {
+                path.to_owned()
+            }));
         });
     }
     row
@@ -71,9 +77,16 @@ fn pick(ui: &Ui, file: &Shared) {
     }
     let filters = gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
-    let dialog = gtk::FileDialog::builder().title(tr!("display-picture-dialog")).modal(true).filters(&filters).build();
+    let dialog = gtk::FileDialog::builder()
+        .title(tr!("display-picture-dialog"))
+        .modal(true)
+        .filters(&filters)
+        .build();
     let current = file.settings().background_image;
-    match std::path::Path::new(&current).parent().filter(|_| !current.is_empty()) {
+    match std::path::Path::new(&current)
+        .parent()
+        .filter(|_| !current.is_empty())
+    {
         Some(dir) => dialog.set_initial_folder(Some(&gio::File::for_path(dir))),
         None => {
             if let Some(pictures) = glib::user_special_dir(glib::UserDirectory::Pictures) {
@@ -83,7 +96,9 @@ fn pick(ui: &Ui, file: &Shared) {
     }
     let (window, file) = (ui.window.clone(), file.clone());
     glib::spawn_future_local(async move {
-        let Ok(chosen) = dialog.open_future(Some(&window)).await else { return };
+        let Ok(chosen) = dialog.open_future(Some(&window)).await else {
+            return;
+        };
         let Some(path) = chosen.path() else { return };
         let path = path.to_string_lossy().into_owned();
         file.change(move |text| subline_config::edit_background_image(text, &path));
@@ -111,13 +126,30 @@ pub fn very_dim_row(ui: &Ui, file: &Shared) -> adw::ActionRow {
         move |auto: bool| {
             let (dimmest, max) = range.get();
             row.set_sensitive(!auto);
-            row.set_subtitle(&if auto { tr!("display-very-dim-auto") } else { tr!("display-very-dim-about", dimmest = dimmest, max = max) });
+            row.set_subtitle(&if auto {
+                tr!("display-very-dim-auto")
+            } else {
+                tr!("display-very-dim-about", dimmest = dimmest, max = max)
+            });
         }
     };
     {
-        let (row, spin, range, about, file) = (row.clone(), spin.clone(), range.clone(), about.clone(), file.clone());
+        let (row, spin, range, about, file) = (
+            row.clone(),
+            spin.clone(),
+            range.clone(),
+            about.clone(),
+            file.clone(),
+        );
         glib::spawn_future_local(async move {
-            let Ok(Response::Backlight { value, dimmest, max }) = ipc::ask_async(Request::Backlight(None)).await else { return };
+            let Ok(Response::Backlight {
+                value,
+                dimmest,
+                max,
+            }) = ipc::ask_async(Request::Backlight(None)).await
+            else {
+                return;
+            };
             range.set((dimmest, max));
             spin.set_range(0.0, dimmest.saturating_sub(1) as f64);
             spin.set_value(value.min(dimmest.saturating_sub(1)) as f64);

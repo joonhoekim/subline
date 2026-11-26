@@ -41,8 +41,12 @@ impl Secret {
 
     /// The last character taken back.
     pub fn pop(&mut self) {
-        let Ok(text) = std::str::from_utf8(&self.0) else { return self.clear() };
-        let Some((at, _)) = text.char_indices().next_back() else { return };
+        let Ok(text) = std::str::from_utf8(&self.0) else {
+            return self.clear();
+        };
+        let Some((at, _)) = text.char_indices().next_back() else {
+            return;
+        };
         wipe(&mut self.0[at..]);
         self.0.truncate(at);
     }
@@ -102,8 +106,13 @@ pub enum Stage {
     Typing,
     Checking,
     /// Shaking from `at`, then typing again, or waiting until `wait`.
-    Wrong { at: Instant, wait: Option<Instant> },
-    Waiting { until: Instant },
+    Wrong {
+        at: Instant,
+        wait: Option<Instant>,
+    },
+    Waiting {
+        until: Instant,
+    },
 }
 
 /// A finger pulling the panel up or down, in logical px.
@@ -129,7 +138,14 @@ pub struct Unlock {
 
 impl Default for Unlock {
     fn default() -> Self {
-        Self { stage: Stage::Locked, secret: Secret::default(), checked: 0, pull: Reveal::at(0.0), tries: 0, drag: None }
+        Self {
+            stage: Stage::Locked,
+            secret: Secret::default(),
+            checked: 0,
+            pull: Reveal::at(0.0),
+            tries: 0,
+            drag: None,
+        }
     }
 }
 
@@ -139,7 +155,10 @@ pub enum Pulled {
     /// Followed it to this, 0..1.
     To(f64),
     /// Let go: open or not, and how fast it went (per second, 0..1 units).
-    Released { open: bool, velocity: f64 },
+    Released {
+        open: bool,
+        velocity: f64,
+    },
     /// Let go without moving.
     Tapped,
     Nothing,
@@ -225,7 +244,10 @@ impl Unlock {
     pub fn wrong(&mut self, now: Instant, retry: u32, wait: Duration) {
         self.tries += 1;
         let waits = retry > 0 && self.tries % retry == 0 && !wait.is_zero();
-        self.stage = Stage::Wrong { at: now, wait: waits.then(|| now + wait) };
+        self.stage = Stage::Wrong {
+            at: now,
+            wait: waits.then(|| now + wait),
+        };
         self.secret.clear();
     }
 
@@ -240,7 +262,13 @@ impl Unlock {
                     _ => Stage::Typing,
                 };
             }
-            Stage::Waiting { until } if now >= until => self.stage = if self.is_open() { Stage::Typing } else { Stage::Locked },
+            Stage::Waiting { until } if now >= until => {
+                self.stage = if self.is_open() {
+                    Stage::Typing
+                } else {
+                    Stage::Locked
+                }
+            }
             _ => {}
         }
         let moving = !self.pull.settled(now, SETTLED);
@@ -262,8 +290,11 @@ impl Unlock {
     /// Sideways offset of the dots, as a share of their size: a shake that dies down, sooner by
     /// the pace (the stage still waits out `SHAKE`).
     pub fn shake(&self, now: Instant) -> f64 {
-        let Stage::Wrong { at, .. } = self.stage else { return 0.0 };
-        let t = crate::motion::timed(now.saturating_duration_since(at).as_secs_f64()) / SHAKE.as_secs_f64();
+        let Stage::Wrong { at, .. } = self.stage else {
+            return 0.0;
+        };
+        let t = crate::motion::timed(now.saturating_duration_since(at).as_secs_f64())
+            / SHAKE.as_secs_f64();
         if t >= 1.0 {
             return 0.0;
         }
@@ -273,7 +304,10 @@ impl Unlock {
     /// Seconds left to wait, rounded up.
     pub fn waiting(&self, now: Instant) -> Option<u64> {
         match self.stage {
-            Stage::Waiting { until } | Stage::Wrong { wait: Some(until), .. } => Some(until.saturating_duration_since(now).as_secs_f64().ceil() as u64),
+            Stage::Waiting { until }
+            | Stage::Wrong {
+                wait: Some(until), ..
+            } => Some(until.saturating_duration_since(now).as_secs_f64().ceil() as u64),
             _ => None,
         }
     }
@@ -294,16 +328,33 @@ impl Unlock {
 
     /// A finger lands: the panel stops where it is drawn, and the finger may pull it by `travel`
     /// px for the whole way.
-    pub fn grab(&mut self, slot: u32, y: f64, travel: f64, now: Instant, window_us: u64, t_us: u64) {
+    pub fn grab(
+        &mut self,
+        slot: u32,
+        y: f64,
+        travel: f64,
+        now: Instant,
+        window_us: u64,
+        t_us: u64,
+    ) {
         let base = self.pull.grab(now).0.clamp(0.0, 1.0);
         let mut velocity = VelocityTracker::new(window_us);
         velocity.push(t_us, base);
-        self.drag = Some(Drag { slot, from: y, base, travel: travel.max(1.0), moved: false, velocity });
+        self.drag = Some(Drag {
+            slot,
+            from: y,
+            base,
+            travel: travel.max(1.0),
+            moved: false,
+            velocity,
+        });
     }
 
     /// The finger at `y`; past `threshold` px it pulls.
     pub fn drag_to(&mut self, slot: u32, y: f64, threshold: f64, t_us: u64) -> Pulled {
-        let Some(drag) = self.drag.as_mut().filter(|d| d.slot == slot) else { return Pulled::Nothing };
+        let Some(drag) = self.drag.as_mut().filter(|d| d.slot == slot) else {
+            return Pulled::Nothing;
+        };
         if !drag.moved && (y - drag.from).abs() < threshold {
             return Pulled::Nothing;
         }
@@ -316,23 +367,37 @@ impl Unlock {
 
     /// The finger lifts: open if its throw carries the panel past the commit; without moving it,
     /// the panel goes on where it was going. `px_per_mm`: the display's logical px in a millimetre.
-    pub fn release(&mut self, slot: u32, now: Instant, config: &subline_gesture::Config, px_per_mm: f64) -> Pulled {
+    pub fn release(
+        &mut self,
+        slot: u32,
+        now: Instant,
+        config: &subline_gesture::Config,
+        px_per_mm: f64,
+    ) -> Pulled {
         let omega = config.spring_omega;
-        let Some(drag) = self.drag.take_if(|d| d.slot == slot) else { return Pulled::Nothing };
+        let Some(drag) = self.drag.take_if(|d| d.slot == slot) else {
+            return Pulled::Nothing;
+        };
         if !drag.moved {
             self.pull.aim(self.pull.is_open(), now, omega);
             return Pulled::Tapped;
         }
         let velocity = drag.velocity.velocity();
         let commit = config.commit_of(drag.travel / px_per_mm);
-        let open = self.pull.release(velocity, now, config.projection_decel_s, commit, omega);
+        let open = self
+            .pull
+            .release(velocity, now, config.projection_decel_s, commit, omega);
         self.opened(open);
         Pulled::Released { open, velocity }
     }
 
     pub fn cancel(&mut self, now: Instant, omega: f64) {
         if let Some(drag) = self.drag.take() {
-            if drag.moved { self.aim(self.is_open(), now, omega) } else { self.pull.aim(self.pull.is_open(), now, omega) }
+            if drag.moved {
+                self.aim(self.is_open(), now, omega)
+            } else {
+                self.pull.aim(self.pull.is_open(), now, omega)
+            }
         }
     }
 }
@@ -350,16 +415,27 @@ mod tests {
         assert_eq!(s.chars(), 3);
         s.pop();
         assert_eq!(s.bytes(), b"pa");
-        assert!(!s.push(&"x".repeat(MAX_BYTES)), "never past what it reserved");
+        assert!(
+            !s.push(&"x".repeat(MAX_BYTES)),
+            "never past what it reserved"
+        );
         assert_eq!(s.0.capacity(), MAX_BYTES);
         let raw = s.0.as_ptr();
         s.clear();
         // Safety: the buffer is still allocated: clear keeps the capacity.
-        assert_eq!(unsafe { std::slice::from_raw_parts(raw, 2) }, [0, 0], "overwritten, not only emptied");
+        assert_eq!(
+            unsafe { std::slice::from_raw_parts(raw, 2) },
+            [0, 0],
+            "overwritten, not only emptied"
+        );
         assert!(Secret::from_text("abc").matches(&Secret::from_text("abc")));
         assert!(!Secret::from_text("abc").matches(&Secret::from_text("abd")));
         assert!(!Secret::from_text("abc").matches(&Secret::from_text("ab")));
-        assert_eq!(format!("{:?}", Secret::from_text("hunter2")), "Secret(7 chars)", "never shown");
+        assert_eq!(
+            format!("{:?}", Secret::from_text("hunter2")),
+            "Secret(7 chars)",
+            "never shown"
+        );
     }
 
     #[test]
@@ -398,19 +474,33 @@ mod tests {
         let now = Instant::now();
         let mut u = Unlock::default();
         u.grab(0, 1000.0, 400.0, now, 100_000, 0);
-        assert_eq!(u.drag_to(0, 995.0, 10.0, 10_000), Pulled::Nothing, "under the threshold");
+        assert_eq!(
+            u.drag_to(0, 995.0, 10.0, 10_000),
+            Pulled::Nothing,
+            "under the threshold"
+        );
         assert_eq!(u.drag_to(0, 800.0, 10.0, 20_000), Pulled::To(0.5));
         assert_eq!(u.reveal(now), 0.5, "held where the finger is");
         assert_eq!(u.drag_to(0, 700.0, 10.0, 200_000), Pulled::To(0.75));
-        assert!(matches!(u.release(0, now, &Config::default(), 100.0), Pulled::Released { open: true, .. }));
+        assert!(matches!(
+            u.release(0, now, &Config::default(), 100.0),
+            Pulled::Released { open: true, .. }
+        ));
         assert!(u.is_open() && u.stage == Stage::Typing);
         u.grab(1, 700.0, 400.0, now, 100_000, 300_000);
         assert_eq!(u.release(1, now, &Config::default(), 100.0), Pulled::Tapped);
         u.type_text("q");
         u.grab(2, 600.0, 400.0, now, 100_000, 400_000);
         u.drag_to(2, 1000.0, 10.0, 1_000_000);
-        assert!(matches!(u.release(2, now, &Config::default(), 100.0), Pulled::Released { open: false, .. }));
-        assert_eq!((u.stage, u.typed()), (Stage::Locked, 0), "pulled down, the password goes");
+        assert!(matches!(
+            u.release(2, now, &Config::default(), 100.0),
+            Pulled::Released { open: false, .. }
+        ));
+        assert_eq!(
+            (u.stage, u.typed()),
+            (Stage::Locked, 0),
+            "pulled down, the password goes"
+        );
     }
 
     #[test]
@@ -422,10 +512,20 @@ mod tests {
         let drawn = u.reveal(soon);
         assert!(drawn > 0.05 && drawn < 0.95);
         u.grab(0, 500.0, 400.0, soon, 100_000, 0);
-        assert_eq!(u.reveal(soon + Duration::from_secs(1)), drawn, "held where it was drawn");
-        assert_eq!(u.release(0, soon, &Config::default(), 100.0), Pulled::Tapped);
+        assert_eq!(
+            u.reveal(soon + Duration::from_secs(1)),
+            drawn,
+            "held where it was drawn"
+        );
+        assert_eq!(
+            u.release(0, soon, &Config::default(), 100.0),
+            Pulled::Tapped
+        );
         assert!(u.is_open());
-        assert!(u.reveal(soon + Duration::from_millis(30)) > drawn, "on its way up again");
+        assert!(
+            u.reveal(soon + Duration::from_millis(30)) > drawn,
+            "on its way up again"
+        );
     }
 
     #[test]
@@ -435,13 +535,25 @@ mod tests {
         u.grab(0, 1000.0, 400.0, now, 100_000, 0);
         u.drag_to(0, 920.0, 10.0, 100_000);
         assert_eq!(u.drag_to(0, 880.0, 10.0, 200_000), Pulled::To(0.3));
-        assert!(matches!(u.release(0, now, &Config::default(), 100.0), Pulled::Released { open: true, .. }), "0.3 thrown at 1/s carries past half");
+        assert!(
+            matches!(
+                u.release(0, now, &Config::default(), 100.0),
+                Pulled::Released { open: true, .. }
+            ),
+            "0.3 thrown at 1/s carries past half"
+        );
 
         let mut u = Unlock::default();
         u.grab(0, 1000.0, 400.0, now, 100_000, 0);
         u.drag_to(0, 880.0, 10.0, 100_000);
         u.drag_to(0, 880.0, 10.0, 300_000);
         u.drag_to(0, 880.0, 10.0, 400_000);
-        assert!(matches!(u.release(0, now, &Config::default(), 100.0), Pulled::Released { open: false, .. }), "held still at 0.3 it falls back");
+        assert!(
+            matches!(
+                u.release(0, now, &Config::default(), 100.0),
+                Pulled::Released { open: false, .. }
+            ),
+            "held still at 0.3 it falls back"
+        );
     }
 }

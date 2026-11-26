@@ -18,6 +18,7 @@ pub struct FileKind {
     pub more: &'static [&'static str],
 }
 
+#[rustfmt::skip]
 pub const KINDS: &[FileKind] = &[
     FileKind { title: || tr!("apps-browser"), main: "x-scheme-handler/https", more: &["x-scheme-handler/http", "text/html", "application/xhtml+xml"] },
     FileKind { title: || tr!("apps-mail"), main: "x-scheme-handler/mailto", more: &[] },
@@ -36,12 +37,26 @@ pub const KINDS: &[FileKind] = &[
 /// The types an app becomes the default for: the main one, and the others it says it takes
 /// (exactly, or as `image/*`).
 pub fn targets(kind: &FileKind, supported: &[String]) -> Vec<&'static str> {
-    let takes = |t: &str| supported.iter().any(|s| s == t || s.strip_suffix("/*").is_some_and(|p| t.split('/').next() == Some(p)));
-    std::iter::once(kind.main).chain(kind.more.iter().copied().filter(|t| takes(t))).collect()
+    let takes = |t: &str| {
+        supported.iter().any(|s| {
+            s == t
+                || s.strip_suffix("/*")
+                    .is_some_and(|p| t.split('/').next() == Some(p))
+        })
+    };
+    std::iter::once(kind.main)
+        .chain(kind.more.iter().copied().filter(|t| takes(t)))
+        .collect()
 }
 
 fn default_row(ui: &Ui, kind: &'static FileKind) -> adw::ComboRow {
-    let apps: Vec<gio::AppInfo> = gio::AppInfo::all_for_type(kind.main).into_iter().filter(|a| a.should_show() || gio::AppInfo::default_for_type(kind.main, false).is_some_and(|d| d.equal(a))).collect();
+    let apps: Vec<gio::AppInfo> = gio::AppInfo::all_for_type(kind.main)
+        .into_iter()
+        .filter(|a| {
+            a.should_show()
+                || gio::AppInfo::default_for_type(kind.main, false).is_some_and(|d| d.equal(a))
+        })
+        .collect();
     let names: Vec<String> = apps.iter().map(|a| a.display_name().to_string()).collect();
     let row = widgets::combo_row(&(kind.title)(), &names, None);
     row.set_sensitive(!apps.is_empty());
@@ -67,11 +82,21 @@ fn default_row(ui: &Ui, kind: &'static FileKind) -> adw::ComboRow {
             if filling.get() {
                 return;
             }
-            let Some(app) = apps.get(row.selected() as usize) else { return };
-            let supported: Vec<String> = app.supported_types().iter().map(|s| s.to_string()).collect();
+            let Some(app) = apps.get(row.selected() as usize) else {
+                return;
+            };
+            let supported: Vec<String> = app
+                .supported_types()
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
             for t in targets(kind, &supported) {
                 if let Err(err) = app.set_as_default_for_type(t) {
-                    ui.toast(&tr!("apps-default-failed", kind = (kind.title)(), err = err.to_string()));
+                    ui.toast(&tr!(
+                        "apps-default-failed",
+                        kind = (kind.title)(),
+                        err = err.to_string()
+                    ));
                     show();
                     return;
                 }
@@ -114,10 +139,34 @@ mod tests {
     #[test]
     fn types_set_with_the_main_one() {
         let browser = &KINDS[0];
-        assert_eq!(targets(browser, &s(&["text/html", "x-scheme-handler/http", "x-scheme-handler/https"])), ["x-scheme-handler/https", "x-scheme-handler/http", "text/html"]);
+        assert_eq!(
+            targets(
+                browser,
+                &s(&[
+                    "text/html",
+                    "x-scheme-handler/http",
+                    "x-scheme-handler/https"
+                ])
+            ),
+            [
+                "x-scheme-handler/https",
+                "x-scheme-handler/http",
+                "text/html"
+            ]
+        );
         let photos = KINDS.iter().find(|k| k.main == "image/png").unwrap();
-        assert_eq!(targets(photos, &s(&["image/png", "image/jpeg"])), ["image/png", "image/jpeg"]);
-        assert_eq!(targets(photos, &s(&["image/*"])).len(), 1 + photos.more.len());
-        assert_eq!(targets(photos, &s(&[])), ["image/png"], "the main type even when the app does not say");
+        assert_eq!(
+            targets(photos, &s(&["image/png", "image/jpeg"])),
+            ["image/png", "image/jpeg"]
+        );
+        assert_eq!(
+            targets(photos, &s(&["image/*"])).len(),
+            1 + photos.more.len()
+        );
+        assert_eq!(
+            targets(photos, &s(&[])),
+            ["image/png"],
+            "the main type even when the app does not say"
+        );
     }
 }

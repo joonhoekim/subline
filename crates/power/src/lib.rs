@@ -186,7 +186,10 @@ pub enum Event {
     /// The screen turned off (as by the power key, then locking as idle does) or on, from outside.
     Screen(bool),
     /// `others_on`: another display shows a picture of its own.
-    Lid { closed: bool, others_on: bool },
+    Lid {
+        closed: bool,
+        others_on: bool,
+    },
     /// logind's PrepareForSleep.
     PrepareForSleep(bool),
     /// logind's Lock and Unlock of the session (`loginctl lock-session`).
@@ -304,7 +307,14 @@ impl Policy {
             Event::Ac(on) => self.on_ac = on,
             // The key that wakes the machine only wakes it: it may come before the sleep is
             // known to be over, or just after.
-            Event::PowerKey if self.sleep != Sleep::Awake || self.woke_at.is_some_and(|at| now.saturating_duration_since(at) < WAKE_KEY) => self.wake(now, &mut fx),
+            Event::PowerKey
+                if self.sleep != Sleep::Awake
+                    || self
+                        .woke_at
+                        .is_some_and(|at| now.saturating_duration_since(at) < WAKE_KEY) =>
+            {
+                self.wake(now, &mut fx)
+            }
             Event::PowerKey => match (self.screen, knobs.key) {
                 (Screen::Off, _) => self.wake(now, &mut fx),
                 (_, KeyAction::OffLock) => {
@@ -318,13 +328,19 @@ impl Policy {
             },
             Event::Screen(true) => self.wake(now, &mut fx),
             Event::Screen(false) => self.off(now, &mut fx),
-            Event::Lid { closed: true, others_on: true } => {
+            Event::Lid {
+                closed: true,
+                others_on: true,
+            } => {
                 if !self.panel_held {
                     self.panel_held = true;
                     fx.push(Effect::PanelOff);
                 }
             }
-            Event::Lid { closed: true, others_on: false } => match knobs.lid {
+            Event::Lid {
+                closed: true,
+                others_on: false,
+            } => match knobs.lid {
                 LidAction::Suspend => self.suspend(now, knobs, &mut fx),
                 LidAction::Off => self.off(now, &mut fx),
                 LidAction::Nothing => {}
@@ -346,7 +362,9 @@ impl Policy {
                 }
             }
             Event::BatteryEmpty(empty) => {
-                self.empty_since = (empty && !self.empty).then_some(now).or(self.empty_since.filter(|_| empty));
+                self.empty_since = (empty && !self.empty)
+                    .then_some(now)
+                    .or(self.empty_since.filter(|_| empty));
                 self.empty = empty;
             }
             Event::SuspendFailed => {
@@ -394,7 +412,10 @@ impl Policy {
             return None;
         }
         let mut due: Vec<Instant> = Vec::new();
-        if let Some(since) = self.empty_since.filter(|_| knobs.empty != EmptyAction::Nothing) {
+        if let Some(since) = self
+            .empty_since
+            .filter(|_| knobs.empty != EmptyAction::Nothing)
+        {
             due.push(since + EMPTY_WAIT);
         }
         if self.lock != Lock::Unlocked {
@@ -428,17 +449,27 @@ impl Policy {
     }
 
     fn suspend_after(&self, knobs: &Knobs) -> Option<Duration> {
-        if self.suspend_asked || self.suspend_inhibited || (self.idle_inhibited && self.lock == Lock::Unlocked) {
+        if self.suspend_asked
+            || self.suspend_inhibited
+            || (self.idle_inhibited && self.lock == Lock::Unlocked)
+        {
             return None;
         }
-        if self.on_ac { knobs.suspend_ac } else { knobs.suspend_battery }
+        if self.on_ac {
+            knobs.suspend_ac
+        } else {
+            knobs.suspend_battery
+        }
     }
 
     fn idle(&mut self, now: Instant, knobs: &Knobs, fx: &mut Vec<Effect>) {
         if self.sleep != Sleep::Awake {
             return;
         }
-        if self.empty_since.is_some_and(|since| now.saturating_duration_since(since) >= EMPTY_WAIT) {
+        if self
+            .empty_since
+            .is_some_and(|since| now.saturating_duration_since(since) >= EMPTY_WAIT)
+        {
             self.empty_since = None;
             match knobs.empty {
                 EmptyAction::Suspend => self.suspend(now, knobs, fx),
@@ -449,13 +480,18 @@ impl Policy {
         let idle = self.idle_for(now);
         if self.lock != Lock::Unlocked {
             let untouched = now.saturating_duration_since(self.last_input.max(self.locked_at));
-            if self.screen != Screen::Off && knobs.locked_off_after.is_some_and(|d| untouched >= d) {
+            if self.screen != Screen::Off && knobs.locked_off_after.is_some_and(|d| untouched >= d)
+            {
                 self.off(now, fx);
             }
         } else if !self.idle_inhibited
             && let Some(off) = knobs.off_after
         {
-            if self.screen == Screen::On && !knobs.dim_before.is_zero() && idle >= off.saturating_sub(knobs.dim_before) && idle < off {
+            if self.screen == Screen::On
+                && !knobs.dim_before.is_zero()
+                && idle >= off.saturating_sub(knobs.dim_before)
+                && idle < off
+            {
                 self.screen = Screen::Dim;
                 fx.push(Effect::Dim);
             }
@@ -466,11 +502,15 @@ impl Policy {
         if self.screen == Screen::Off
             && self.lock == Lock::Unlocked
             && knobs.lock
-            && self.off_since.is_some_and(|since| now.saturating_duration_since(since) >= knobs.lock_after_off)
+            && self
+                .off_since
+                .is_some_and(|since| now.saturating_duration_since(since) >= knobs.lock_after_off)
         {
             self.start_lock(now, fx);
         }
-        let again = self.suspend_failed.is_none_or(|at| now.saturating_duration_since(at) >= SUSPEND_AGAIN);
+        let again = self
+            .suspend_failed
+            .is_none_or(|at| now.saturating_duration_since(at) >= SUSPEND_AGAIN);
         if again && self.suspend_after(knobs).is_some_and(|d| idle >= d) {
             self.suspend(now, knobs, fx);
         }
@@ -542,7 +582,11 @@ mod tests {
             let start = Instant::now();
             let mut policy = Policy::new(start);
             policy.knobs_changed(&knobs);
-            Self { start, policy, knobs }
+            Self {
+                start,
+                policy,
+                knobs,
+            }
         }
 
         fn at(&self, s: f64) -> Instant {
@@ -559,7 +603,9 @@ mod tests {
         }
 
         fn due(&self) -> Option<f64> {
-            self.policy.next_due(&self.knobs).map(|t| t.duration_since(self.start).as_secs_f64())
+            self.policy
+                .next_due(&self.knobs)
+                .map(|t| t.duration_since(self.start).as_secs_f64())
         }
     }
 
@@ -570,16 +616,29 @@ mod tests {
         for key in [KeyAction::OffLock, KeyAction::Suspend] {
             // The key heard before the sleep is known to be over, and just after it.
             for (key_at, awake_at) in [(10.0_f64, 10.2_f64), (10.5, 10.0)] {
-                let mut bench = Clock::new(Knobs { key, ..Knobs::default() });
+                let mut bench = Clock::new(Knobs {
+                    key,
+                    ..Knobs::default()
+                });
                 bench.on(1.0, Event::Suspend);
                 bench.on(2.0, Event::PrepareForSleep(true));
-                let (first, second) = if key_at < awake_at { (Event::PowerKey, Event::PrepareForSleep(false)) } else { (Event::PrepareForSleep(false), Event::PowerKey) };
+                let (first, second) = if key_at < awake_at {
+                    (Event::PowerKey, Event::PrepareForSleep(false))
+                } else {
+                    (Event::PrepareForSleep(false), Event::PowerKey)
+                };
                 let mut fx = bench.on(key_at.min(awake_at), first);
                 fx.extend(bench.on(key_at.max(awake_at), second));
-                assert!(!fx.contains(&ScreenOff) && !fx.contains(&Suspend), "{key:?} {key_at} {awake_at}: {fx:?}");
+                assert!(
+                    !fx.contains(&ScreenOff) && !fx.contains(&Suspend),
+                    "{key:?} {key_at} {awake_at}: {fx:?}"
+                );
                 assert_eq!(bench.policy.screen, Screen::On);
                 let fx = bench.on(20.0, Event::PowerKey);
-                assert!(fx.contains(&ScreenOff) || fx.contains(&Suspend), "later it is the power key again: {fx:?}");
+                assert!(
+                    fx.contains(&ScreenOff) || fx.contains(&Suspend),
+                    "later it is the power key again: {fx:?}"
+                );
             }
         }
     }
@@ -587,38 +646,69 @@ mod tests {
     #[test]
     fn an_all_but_empty_battery_sleeps_after_its_warning_unless_the_charger_comes() {
         let mut c = Clock::new(Knobs::default());
-        assert!(!c.on(1.0, Event::BatteryEmpty(true)).contains(&Suspend), "told first");
+        assert!(
+            !c.on(1.0, Event::BatteryEmpty(true)).contains(&Suspend),
+            "told first"
+        );
         assert_eq!(c.due().map(|d| d.round()), Some(31.0));
         assert!(!c.on(20.0, Event::Input).contains(&Suspend));
-        assert!(c.on(31.5, Event::Tick).contains(&Suspend), "whatever the person does meanwhile");
+        assert!(
+            c.on(31.5, Event::Tick).contains(&Suspend),
+            "whatever the person does meanwhile"
+        );
         c.on(32.0, Event::PrepareForSleep(true));
         c.on(100.0, Event::PrepareForSleep(false));
-        assert!(c.on(131.0, Event::Tick).contains(&Suspend), "woken still empty, back to sleep");
+        assert!(
+            c.on(131.0, Event::Tick).contains(&Suspend),
+            "woken still empty, back to sleep"
+        );
 
         let mut c = Clock::new(Knobs::default());
         c.on(1.0, Event::BatteryEmpty(true));
         c.on(10.0, Event::BatteryEmpty(false));
-        assert!(!c.on(40.0, Event::Tick).contains(&Suspend), "the charger came");
+        assert!(
+            !c.on(40.0, Event::Tick).contains(&Suspend),
+            "the charger came"
+        );
 
-        let mut c = Clock::new(Knobs { empty: EmptyAction::PowerOff, ..Knobs::default() });
+        let mut c = Clock::new(Knobs {
+            empty: EmptyAction::PowerOff,
+            ..Knobs::default()
+        });
         c.on(1.0, Event::BatteryEmpty(true));
         assert!(c.on(31.5, Event::Tick).contains(&PowerOff));
-        let mut c = Clock::new(Knobs { empty: EmptyAction::Nothing, ..Knobs::default() });
+        let mut c = Clock::new(Knobs {
+            empty: EmptyAction::Nothing,
+            ..Knobs::default()
+        });
         c.on(1.0, Event::BatteryEmpty(true));
         assert_eq!(c.on(31.5, Event::Tick), []);
     }
 
     #[test]
     fn a_suspend_turned_down_is_tried_again_after_a_while() {
-        let mut bench = Clock::new(Knobs { suspend_battery: Some(Duration::from_secs(60)), ..Knobs::default() });
+        let mut bench = Clock::new(Knobs {
+            suspend_battery: Some(Duration::from_secs(60)),
+            ..Knobs::default()
+        });
         bench.on(0.0, Event::Ac(false));
         let fx = bench.on(61.0, Event::Tick);
         assert!(fx.contains(&Suspend), "{fx:?}");
-        assert!(!bench.on(62.0, Event::Tick).contains(&Suspend), "asked once");
+        assert!(
+            !bench.on(62.0, Event::Tick).contains(&Suspend),
+            "asked once"
+        );
         bench.on(63.0, Event::SuspendFailed);
-        assert!(!bench.on(64.0, Event::Tick).contains(&Suspend), "not at once");
+        assert!(
+            !bench.on(64.0, Event::Tick).contains(&Suspend),
+            "not at once"
+        );
         let again = 63.0 + SUSPEND_AGAIN.as_secs_f64();
-        assert!(bench.due().is_some_and(|d| d <= again + 0.01), "{:?}", bench.due());
+        assert!(
+            bench.due().is_some_and(|d| d <= again + 0.01),
+            "{:?}",
+            bench.due()
+        );
         assert!(bench.on(again + 1.0, Event::Tick).contains(&Suspend));
     }
 
@@ -626,7 +716,10 @@ mod tests {
     fn the_power_key_is_taken_from_logind_only_where_logind_would_act_on_it() {
         assert_eq!(KeyLogind::of("auto"), Some(KeyLogind::Auto));
         assert_eq!(KeyLogind::of("grab"), None);
-        assert!(!KeyLogind::Auto.takes(Some("ignore")), "this tablet: logind leaves the short press, its long press stays");
+        assert!(
+            !KeyLogind::Auto.takes(Some("ignore")),
+            "this tablet: logind leaves the short press, its long press stays"
+        );
         assert!(KeyLogind::Auto.takes(Some("poweroff")));
         assert!(KeyLogind::Auto.takes(Some("suspend")));
         assert!(KeyLogind::Auto.takes(None), "unread, as logind's default");
@@ -637,12 +730,20 @@ mod tests {
     #[test]
     fn idle_dims_then_goes_off_then_locks() {
         let mut c = Clock::new(Knobs::default());
-        assert_eq!(c.due(), Some(270.0), "dimmed thirty seconds before going off");
+        assert_eq!(
+            c.due(),
+            Some(270.0),
+            "dimmed thirty seconds before going off"
+        );
         assert!(c.tick(269.0).is_empty());
         assert_eq!(c.tick(270.0), [Dim]);
         assert_eq!(c.policy.screen, Screen::Dim);
         assert_eq!(c.due(), Some(300.0));
-        assert_eq!(c.tick(300.0), [ScreenOff, Undim], "off, then the brightness back behind it");
+        assert_eq!(
+            c.tick(300.0),
+            [ScreenOff, Undim],
+            "off, then the brightness back behind it"
+        );
         assert_eq!(c.due(), Some(305.0));
         assert!(c.tick(304.0).is_empty());
         assert_eq!(c.tick(305.0), [Lock]);
@@ -660,7 +761,11 @@ mod tests {
         assert_eq!(c.due(), Some(551.0), "idle counts again from the input");
         c.tick(581.0);
         assert_eq!(c.policy.screen, Screen::Off);
-        assert_eq!(c.on(584.0, Event::Input), [ScreenOn], "within lock.after_off");
+        assert_eq!(
+            c.on(584.0, Event::Input),
+            [ScreenOn],
+            "within lock.after_off"
+        );
         assert_eq!(c.policy.lock, super::Lock::Unlocked);
     }
 
@@ -670,14 +775,25 @@ mod tests {
         c.on(0.0, Event::IdleInhibit(true));
         assert_eq!(c.due(), None);
         assert!(c.tick(3600.0).is_empty(), "no dim, off, lock or sleep");
-        assert_eq!(c.on(3600.0, Event::IdleInhibit(false)), [ScreenOff, Lock, Suspend], "long idle once let go");
+        assert_eq!(
+            c.on(3600.0, Event::IdleInhibit(false)),
+            [ScreenOff, Lock, Suspend],
+            "long idle once let go"
+        );
     }
 
     #[test]
     fn no_dimming_when_it_is_zero_and_no_off_when_idle_off_is_never() {
-        let mut c = Clock::new(Knobs { dim_before: Duration::ZERO, ..Knobs::default() });
+        let mut c = Clock::new(Knobs {
+            dim_before: Duration::ZERO,
+            ..Knobs::default()
+        });
         assert_eq!(c.tick(300.0), [ScreenOff]);
-        let mut c = Clock::new(Knobs { off_after: None, suspend_battery: None, ..Knobs::default() });
+        let mut c = Clock::new(Knobs {
+            off_after: None,
+            suspend_battery: None,
+            ..Knobs::default()
+        });
         assert_eq!(c.due(), None);
         assert!(c.tick(10_000.0).is_empty());
     }
@@ -687,7 +803,11 @@ mod tests {
         let mut c = Clock::new(Knobs::default());
         c.on(10.0, Event::Lock);
         c.on(10.0, Event::LockShown);
-        assert_eq!(c.due(), Some(40.0), "lock.idle_off from the lock, not from the input before it");
+        assert_eq!(
+            c.due(),
+            Some(40.0),
+            "lock.idle_off from the lock, not from the input before it"
+        );
         assert_eq!(c.tick(40.0), [ScreenOff]);
         assert_eq!(c.on(50.0, Event::Input), [ScreenOn]);
         assert_eq!(c.tick(80.0), [ScreenOff], "and again once woken");
@@ -703,22 +823,47 @@ mod tests {
         assert_eq!(c.on(1.1, Event::LockShown), [LockedHint(true)]);
         assert_eq!(c.on(2.0, Event::PowerKey), [ScreenOn], "the lock screen");
         assert_eq!(c.policy.lock, super::Lock::Locked);
-        let mut c = Clock::new(Knobs { key: KeyAction::Off, ..Knobs::default() });
+        let mut c = Clock::new(Knobs {
+            key: KeyAction::Off,
+            ..Knobs::default()
+        });
         assert_eq!(c.on(1.0, Event::PowerKey), [ScreenOff]);
-        assert_eq!(c.tick(6.0), [Lock], "then locks after lock.after_off like idle");
-        let mut c = Clock::new(Knobs { key: KeyAction::Suspend, ..Knobs::default() });
+        assert_eq!(
+            c.tick(6.0),
+            [Lock],
+            "then locks after lock.after_off like idle"
+        );
+        let mut c = Clock::new(Knobs {
+            key: KeyAction::Suspend,
+            ..Knobs::default()
+        });
         assert_eq!(c.on(1.0, Event::PowerKey), [Lock, Suspend]);
-        let mut c = Clock::new(Knobs { lock: false, ..Knobs::default() });
-        assert_eq!(c.on(1.0, Event::PowerKey), [ScreenOff], "nothing locks by itself");
+        let mut c = Clock::new(Knobs {
+            lock: false,
+            ..Knobs::default()
+        });
+        assert_eq!(
+            c.on(1.0, Event::PowerKey),
+            [ScreenOff],
+            "nothing locks by itself"
+        );
         assert!(c.tick(100.0).is_empty());
-        assert_eq!(c.on(101.0, Event::Lock), [Lock], "but a lock asked for still does");
+        assert_eq!(
+            c.on(101.0, Event::Lock),
+            [Lock],
+            "but a lock asked for still does"
+        );
     }
 
     #[test]
     fn the_screen_turned_off_from_outside_locks_as_idle_does() {
         let mut c = Clock::new(Knobs::default());
         assert_eq!(c.on(1.0, Event::Screen(false)), [ScreenOff]);
-        assert_eq!(c.on(3.0, Event::Screen(true)), [ScreenOn], "on again in time");
+        assert_eq!(
+            c.on(3.0, Event::Screen(true)),
+            [ScreenOn],
+            "on again in time"
+        );
         c.on(4.0, Event::Screen(false));
         assert_eq!(c.tick(9.0), [Lock]);
     }
@@ -726,14 +871,74 @@ mod tests {
     #[test]
     fn the_lid_turns_the_panel_off_beside_another_display_or_does_its_knob() {
         let mut c = Clock::new(Knobs::default());
-        assert_eq!(c.on(1.0, Event::Lid { closed: true, others_on: true }), [PanelOff]);
-        assert_eq!(c.on(2.0, Event::Lid { closed: false, others_on: true }), [PanelOn]);
-        assert_eq!(c.on(3.0, Event::Lid { closed: true, others_on: false }), [Lock, Suspend]);
-        let mut c = Clock::new(Knobs { lid: LidAction::Off, ..Knobs::default() });
-        assert_eq!(c.on(1.0, Event::Lid { closed: true, others_on: false }), [ScreenOff]);
-        assert_eq!(c.on(2.0, Event::Lid { closed: false, others_on: false }), [ScreenOn]);
-        let mut c = Clock::new(Knobs { lid: LidAction::Nothing, ..Knobs::default() });
-        assert!(c.on(1.0, Event::Lid { closed: true, others_on: false }).is_empty());
+        assert_eq!(
+            c.on(
+                1.0,
+                Event::Lid {
+                    closed: true,
+                    others_on: true
+                }
+            ),
+            [PanelOff]
+        );
+        assert_eq!(
+            c.on(
+                2.0,
+                Event::Lid {
+                    closed: false,
+                    others_on: true
+                }
+            ),
+            [PanelOn]
+        );
+        assert_eq!(
+            c.on(
+                3.0,
+                Event::Lid {
+                    closed: true,
+                    others_on: false
+                }
+            ),
+            [Lock, Suspend]
+        );
+        let mut c = Clock::new(Knobs {
+            lid: LidAction::Off,
+            ..Knobs::default()
+        });
+        assert_eq!(
+            c.on(
+                1.0,
+                Event::Lid {
+                    closed: true,
+                    others_on: false
+                }
+            ),
+            [ScreenOff]
+        );
+        assert_eq!(
+            c.on(
+                2.0,
+                Event::Lid {
+                    closed: false,
+                    others_on: false
+                }
+            ),
+            [ScreenOn]
+        );
+        let mut c = Clock::new(Knobs {
+            lid: LidAction::Nothing,
+            ..Knobs::default()
+        });
+        assert!(
+            c.on(
+                1.0,
+                Event::Lid {
+                    closed: true,
+                    others_on: false
+                }
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -742,10 +947,21 @@ mod tests {
         assert!(c.policy.delay);
         assert_eq!(c.on(1.0, Event::PrepareForSleep(true)), [Lock]);
         assert_eq!(c.policy.sleep, Sleep::Preparing);
-        assert!(c.tick(400.0).is_empty(), "no idle steps on the way to sleep");
-        assert_eq!(c.on(400.0, Event::LockShown), [LockedHint(true), ScreenOff, ReleaseDelay], "off before it sleeps");
+        assert!(
+            c.tick(400.0).is_empty(),
+            "no idle steps on the way to sleep"
+        );
+        assert_eq!(
+            c.on(400.0, Event::LockShown),
+            [LockedHint(true), ScreenOff, ReleaseDelay],
+            "off before it sleeps"
+        );
         assert_eq!(c.policy.sleep, Sleep::Asleep);
-        assert_eq!(c.on(500.0, Event::PrepareForSleep(false)), [ScreenOn, TakeDelay], "awake: on again, locked");
+        assert_eq!(
+            c.on(500.0, Event::PrepareForSleep(false)),
+            [ScreenOn, TakeDelay],
+            "awake: on again, locked"
+        );
         assert_eq!(c.policy.lock, super::Lock::Locked);
     }
 
@@ -754,8 +970,14 @@ mod tests {
         let mut c = Clock::new(Knobs::default());
         c.on(1.0, Event::Lock);
         c.on(1.0, Event::LockShown);
-        assert_eq!(c.on(2.0, Event::PrepareForSleep(true)), [ScreenOff, ReleaseDelay]);
-        let mut c = Clock::new(Knobs { lock_on_sleep: false, ..Knobs::default() });
+        assert_eq!(
+            c.on(2.0, Event::PrepareForSleep(true)),
+            [ScreenOff, ReleaseDelay]
+        );
+        let mut c = Clock::new(Knobs {
+            lock_on_sleep: false,
+            ..Knobs::default()
+        });
         assert!(!c.policy.delay);
         assert_eq!(c.on(2.0, Event::PrepareForSleep(true)), [ScreenOff]);
         assert_eq!(c.policy.sleep, Sleep::Asleep);
@@ -767,18 +989,31 @@ mod tests {
         c.on(1.0, Event::PowerKey);
         c.on(1.0, Event::LockShown);
         c.on(2.0, Event::PrepareForSleep(true));
-        assert_eq!(c.on(9.0, Event::PrepareForSleep(false)), [ScreenOn, TakeDelay]);
+        assert_eq!(
+            c.on(9.0, Event::PrepareForSleep(false)),
+            [ScreenOn, TakeDelay]
+        );
     }
 
     #[test]
     fn idle_sleep_goes_by_the_charger() {
-        let mut c = Clock::new(Knobs { off_after: None, ..Knobs::default() });
+        let mut c = Clock::new(Knobs {
+            off_after: None,
+            ..Knobs::default()
+        });
         assert_eq!(c.due(), Some(900.0));
         assert_eq!(c.tick(900.0), [Lock, Suspend]);
         assert!(c.tick(901.0).is_empty(), "asked once");
         c.on(902.0, Event::PrepareForSleep(true));
-        assert_eq!(c.on(902.1, Event::LockShown), [LockedHint(true), ScreenOff, ReleaseDelay], "a lit screen goes off before it sleeps");
-        let mut c = Clock::new(Knobs { off_after: None, ..Knobs::default() });
+        assert_eq!(
+            c.on(902.1, Event::LockShown),
+            [LockedHint(true), ScreenOff, ReleaseDelay],
+            "a lit screen goes off before it sleeps"
+        );
+        let mut c = Clock::new(Knobs {
+            off_after: None,
+            ..Knobs::default()
+        });
         c.on(0.0, Event::Ac(true));
         assert_eq!(c.due(), None, "never on the charger by default");
         c.on(0.0, Event::SuspendInhibit(true));
@@ -792,14 +1027,23 @@ mod tests {
         assert_eq!(c.on(1.0, Event::SessionLock), [Lock]);
         assert!(c.on(1.5, Event::SessionLock).is_empty(), "once");
         assert_eq!(c.on(2.0, Event::SessionUnlock), [Unlock]);
-        assert!(c.on(2.1, Event::Unlocked).is_empty(), "never shown, so never hinted");
-        assert!(c.on(3.0, Event::SessionUnlock).is_empty(), "nothing to unlock");
+        assert!(
+            c.on(2.1, Event::Unlocked).is_empty(),
+            "never shown, so never hinted"
+        );
+        assert!(
+            c.on(3.0, Event::SessionUnlock).is_empty(),
+            "nothing to unlock"
+        );
     }
 
     #[test]
     fn the_delay_follows_the_knobs() {
         let mut c = Clock::new(Knobs::default());
-        let off = Knobs { lock_on_sleep: false, ..Knobs::default() };
+        let off = Knobs {
+            lock_on_sleep: false,
+            ..Knobs::default()
+        };
         assert_eq!(c.policy.knobs_changed(&off), [ReleaseDelay]);
         assert!(c.policy.knobs_changed(&off).is_empty());
         assert_eq!(c.policy.knobs_changed(&Knobs::default()), [TakeDelay]);

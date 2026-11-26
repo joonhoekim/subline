@@ -28,7 +28,11 @@ pub struct HomeTouch {
 enum Target {
     Empty,
     /// An app by its icon; `held` once its menu opened.
-    App { app: usize, icon: Rectangle<i32, Logical>, held: bool },
+    App {
+        app: usize,
+        icon: Rectangle<i32, Logical>,
+        held: bool,
+    },
     /// On the open menu, the choice under the finger if any; `None` outside it, which only
     /// closes it.
     Menu(Option<Option<HomeChoice>>),
@@ -46,10 +50,17 @@ enum HomePan {
 impl Subline {
     /// Home's while it is the view, and the finger it has after.
     pub fn home_claims(&self, event: TouchEvent) -> bool {
-        let mine = |slot: u32| self.home.touch.as_ref().is_some_and(|t| t.track.slot == slot);
+        let mine = |slot: u32| {
+            self.home
+                .touch
+                .as_ref()
+                .is_some_and(|t| t.track.slot == slot)
+        };
         match event {
             TouchEvent::Down { .. } | TouchEvent::Frame => self.desk().shell.view == View::Home,
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.desk().shell.view == View::Home || mine(slot),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
+                self.desk().shell.view == View::Home || mine(slot)
+            }
             TouchEvent::Cancel => self.desk().shell.view == View::Home || self.home.touch.is_some(),
         }
     }
@@ -57,18 +68,27 @@ impl Subline {
     pub fn home_touch(&mut self, t_us: u64, event: TouchEvent) {
         match event {
             TouchEvent::Down { slot, x, y } if self.home.touch.is_none() => {
-                let Some(pos) = self.denormalized(x, y) else { return };
+                let Some(pos) = self.denormalized(x, y) else {
+                    return;
+                };
                 self.home_touch_down(slot, pos);
             }
             TouchEvent::Motion { slot, x, y } => {
-                let Some(pos) = self.denormalized(x, y) else { return };
-                let Some(mut touch) = self.home.touch.take().filter(|t| t.track.slot == slot) else { return };
+                let Some(pos) = self.denormalized(x, y) else {
+                    return;
+                };
+                let Some(mut touch) = self.home.touch.take().filter(|t| t.track.slot == slot)
+                else {
+                    return;
+                };
                 if self.home_touch_moved(&mut touch, pos, t_us) {
                     self.home.touch = Some(touch);
                 }
             }
             TouchEvent::Up { slot } => {
-                let Some(touch) = self.home.touch.take().filter(|t| t.track.slot == slot) else { return };
+                let Some(touch) = self.home.touch.take().filter(|t| t.track.slot == slot) else {
+                    return;
+                };
                 self.home_touch_up(touch);
             }
             TouchEvent::Cancel => {
@@ -82,17 +102,33 @@ impl Subline {
 
     fn home_touch_down(&mut self, slot: u32, pos: Point<f64, Logical>) {
         let target = self.home_target(pos);
-        let press = matches!(target, Target::App { .. }).then(|| LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.home_app_held(press)));
+        let press = matches!(target, Target::App { .. }).then(|| {
+            LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| {
+                state.home_app_held(press)
+            })
+        });
         let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
-        self.home.touch = Some(HomeTouch { track, target, pan: None, press });
+        self.home.touch = Some(HomeTouch {
+            track,
+            target,
+            pan: None,
+            press,
+        });
     }
 
     /// Whether home keeps the finger: an app's icon lifted to the dock is the dock's.
-    fn home_touch_moved(&mut self, touch: &mut HomeTouch, pos: Point<f64, Logical>, t_us: u64) -> bool {
+    fn home_touch_moved(
+        &mut self,
+        touch: &mut HomeTouch,
+        pos: Point<f64, Logical>,
+        t_us: u64,
+    ) -> bool {
         touch.track.last = pos;
         let threshold = self.mm(self.recognizer.config.move_threshold_mm);
         // Moved on, the finger that opened an app's menu takes the app to the dock.
-        if let Target::App { app, held: true, .. } = touch.target
+        if let Target::App {
+            app, held: true, ..
+        } = touch.target
             && touch.track.past(threshold)
             && let Some(icon) = self.home_lifted(app)
             && self.dock_adopt(touch.track.clone(), app, icon)
@@ -145,7 +181,11 @@ impl Subline {
             return Target::Menu(hit);
         }
         match self.home_app_at(pos).filter(|_| !self.empty_shown()) {
-            Some((app, icon)) => Target::App { app, icon, held: false },
+            Some((app, icon)) => Target::App {
+                app,
+                icon,
+                held: false,
+            },
             None => Target::Empty,
         }
     }
@@ -154,7 +194,15 @@ impl Subline {
         if self.desk().shell.view != View::Home {
             return;
         }
-        let Some(HomeTouch { target: Target::App { app, icon, held }, track: TouchTrack { axis: None, .. }, press: since, .. }) = &mut self.home.touch else { return };
+        let Some(HomeTouch {
+            target: Target::App { app, icon, held },
+            track: TouchTrack { axis: None, .. },
+            press: since,
+            ..
+        }) = &mut self.home.touch
+        else {
+            return;
+        };
         if *since != Some(press) || *held {
             return;
         }
@@ -166,19 +214,28 @@ impl Subline {
     /// The choice a finger is on on home's menu, not moved.
     pub fn home_menu_pressed(&self) -> Option<HomeChoice> {
         match &self.home.touch {
-            Some(HomeTouch { target: Target::Menu(Some(choice)), track: TouchTrack { axis: None, .. }, .. }) => *choice,
+            Some(HomeTouch {
+                target: Target::Menu(Some(choice)),
+                track: TouchTrack { axis: None, .. },
+                ..
+            }) => *choice,
             _ => None,
         }
     }
 
     /// `down`: the finger's first move is downward.
     fn home_pan_begin(&mut self, axis: Axis, down: bool) -> HomePan {
-        if axis == Axis::Vertical && let Some(base) = self.empty_drag_begin(down) {
+        if axis == Axis::Vertical
+            && let Some(base) = self.empty_drag_begin(down)
+        {
             return HomePan::Raise(base);
         }
         let from = self.home.scroll.value(Instant::now());
         self.home.scroll.slide.hold(from);
-        HomePan::Scroll { from, vertical: axis == Axis::Vertical }
+        HomePan::Scroll {
+            from,
+            vertical: axis == Axis::Vertical,
+        }
     }
 
     fn home_pan_move(&mut self, pan: HomePan, track: &mut TouchTrack, t_us: u64) {
@@ -188,13 +245,27 @@ impl Subline {
                 track.velocity.push(t_us, dy);
                 self.empty_drag(base, dy);
             }
-            HomePan::Scroll { from, vertical: true } => {
+            HomePan::Scroll {
+                from,
+                vertical: true,
+            } => {
                 track.velocity.push(t_us, dy);
-                let Some((sheet, _)) = self.home_sheet(0.0) else { return };
-                self.home.scroll.fit(sheet.min, 0.0, sheet.area.size.h as f64 * crate::theme::GIVE).drag(from + dy);
+                let Some((sheet, _)) = self.home_sheet(0.0) else {
+                    return;
+                };
+                self.home
+                    .scroll
+                    .fit(
+                        sheet.min,
+                        0.0,
+                        sheet.area.size.h as f64 * crate::theme::GIVE,
+                    )
+                    .drag(from + dy);
                 self.request_redraw();
             }
-            HomePan::Scroll { vertical: false, .. } => {}
+            HomePan::Scroll {
+                vertical: false, ..
+            } => {}
         }
     }
 
@@ -203,10 +274,16 @@ impl Subline {
         match pan {
             HomePan::Raise(_) => self.empty_drag_end(velocity),
             HomePan::Scroll { vertical, .. } => {
-                let Some((sheet, _)) = self.home_sheet(0.0) else { return };
+                let Some((sheet, _)) = self.home_sheet(0.0) else {
+                    return;
+                };
                 let (min, give) = (sheet.min, self.home.scroll.give);
                 let velocity = if vertical { velocity } else { 0.0 };
-                self.home.scroll.fit(min, 0.0, give).release(velocity, Instant::now(), &self.recognizer.config);
+                self.home.scroll.fit(min, 0.0, give).release(
+                    velocity,
+                    Instant::now(),
+                    &self.recognizer.config,
+                );
                 self.request_redraw();
             }
         }

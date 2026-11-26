@@ -22,57 +22,216 @@ fn edge_continue_off(s: &Settings) -> bool {
 
 /// Knobs other settings decide for or leave unused: (knob, when, what the row says then).
 const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
-    ("empty.content", |s| s.flag("empty.follow_physical"), || tr!("rule-empty-follows")),
-    ("top_bar.window_icons", |s| !s.flag("shell.top_bar"), || tr!("rule-no-top-bar")),
-    ("notifications.time_format", |s| !s.flag("notifications.server"), || tr!("rule-no-notifications")),
-    ("input_pad.ask", |s| s.flag("input_pad.auto"), || tr!("rule-input-pad-auto")),
-    ("overview.frost_blur", |s| s.choice("overview.empty_style") != "frosted" && s.choice("overview.lifted_style") != "frosted", || tr!("rule-not-frosted")),
-    ("overview.frost_dark", |s| s.choice("overview.empty_style") != "frosted" && s.choice("overview.lifted_style") != "frosted", || tr!("rule-not-frosted")),
-    ("overview.frost_light", |s| s.choice("overview.empty_style") != "frosted" && s.choice("overview.lifted_style") != "frosted", || tr!("rule-not-frosted")),
-    ("top_bar.grid_map", |s| !s.flag("shell.top_bar"), || tr!("rule-no-top-bar")),
-    ("top_bar.clipboard", |s| !s.flag("shell.top_bar"), || tr!("rule-no-top-bar")),
-    ("top_bar.clipboard", |s| s.number("clipboard.history") < 1.0, || tr!("rule-no-clipboard")),
-    ("top_bar.monitor", |s| !s.flag("shell.top_bar"), || tr!("rule-no-top-bar")),
-    ("control_center.page_rows", |s| !s.flag("control_center.pages"), || tr!("rule-no-pages")),
-    ("top_bar.marks", |s| !s.flag("shell.top_bar"), || tr!("rule-no-top-bar")),
-    ("top_bar.monitor_frame", |s| !s.flag("shell.top_bar"), || tr!("rule-no-top-bar")),
-    ("top_bar.monitor_frame", |s| !s.flag("top_bar.monitor"), || tr!("rule-no-monitor")),
-    ("top_bar.monitor_items", |s| !s.flag("shell.top_bar"), || tr!("rule-no-top-bar")),
-    ("top_bar.monitor_items", |s| !s.flag("top_bar.monitor"), || tr!("rule-no-monitor")),
+    (
+        "empty.content",
+        |s| s.flag("empty.follow_physical"),
+        || tr!("rule-empty-follows"),
+    ),
+    (
+        "top_bar.window_icons",
+        |s| !s.flag("shell.top_bar"),
+        || tr!("rule-no-top-bar"),
+    ),
+    (
+        "notifications.time_format",
+        |s| !s.flag("notifications.server"),
+        || tr!("rule-no-notifications"),
+    ),
+    (
+        "input_pad.ask",
+        |s| s.flag("input_pad.auto"),
+        || tr!("rule-input-pad-auto"),
+    ),
+    (
+        "overview.frost_blur",
+        |s| {
+            s.choice("overview.empty_style") != "frosted"
+                && s.choice("overview.lifted_style") != "frosted"
+        },
+        || tr!("rule-not-frosted"),
+    ),
+    (
+        "overview.frost_dark",
+        |s| {
+            s.choice("overview.empty_style") != "frosted"
+                && s.choice("overview.lifted_style") != "frosted"
+        },
+        || tr!("rule-not-frosted"),
+    ),
+    (
+        "overview.frost_light",
+        |s| {
+            s.choice("overview.empty_style") != "frosted"
+                && s.choice("overview.lifted_style") != "frosted"
+        },
+        || tr!("rule-not-frosted"),
+    ),
+    (
+        "top_bar.grid_map",
+        |s| !s.flag("shell.top_bar"),
+        || tr!("rule-no-top-bar"),
+    ),
+    (
+        "top_bar.clipboard",
+        |s| !s.flag("shell.top_bar"),
+        || tr!("rule-no-top-bar"),
+    ),
+    (
+        "top_bar.clipboard",
+        |s| s.number("clipboard.history") < 1.0,
+        || tr!("rule-no-clipboard"),
+    ),
+    (
+        "top_bar.monitor",
+        |s| !s.flag("shell.top_bar"),
+        || tr!("rule-no-top-bar"),
+    ),
+    (
+        "control_center.page_rows",
+        |s| !s.flag("control_center.pages"),
+        || tr!("rule-no-pages"),
+    ),
+    (
+        "top_bar.marks",
+        |s| !s.flag("shell.top_bar"),
+        || tr!("rule-no-top-bar"),
+    ),
+    (
+        "top_bar.monitor_frame",
+        |s| !s.flag("shell.top_bar"),
+        || tr!("rule-no-top-bar"),
+    ),
+    (
+        "top_bar.monitor_frame",
+        |s| !s.flag("top_bar.monitor"),
+        || tr!("rule-no-monitor"),
+    ),
+    (
+        "top_bar.monitor_items",
+        |s| !s.flag("shell.top_bar"),
+        || tr!("rule-no-top-bar"),
+    ),
+    (
+        "top_bar.monitor_items",
+        |s| !s.flag("top_bar.monitor"),
+        || tr!("rule-no-monitor"),
+    ),
     ("keyboard.show", |s| !s.flag("shell.osk"), no_osk),
     ("keyboard.adjust", |s| !s.flag("shell.osk"), no_osk),
     ("keyboard.preview", |s| !s.flag("shell.osk"), no_osk),
     ("keyboard.long_press", |s| !s.flag("shell.osk"), no_osk),
     ("focus.border", |s| !s.flag("focus.highlight"), no_highlight),
-    ("focus.border_color", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), || tr!("rule-no-border")),
-    ("focus.border_width", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), || tr!("rule-no-border")),
-    ("focus.border_radius", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), || tr!("rule-no-border")),
+    (
+        "focus.border_color",
+        |s| !s.flag("focus.highlight") || !s.flag("focus.border"),
+        || tr!("rule-no-border"),
+    ),
+    (
+        "focus.border_width",
+        |s| !s.flag("focus.highlight") || !s.flag("focus.border"),
+        || tr!("rule-no-border"),
+    ),
+    (
+        "focus.border_radius",
+        |s| !s.flag("focus.highlight") || !s.flag("focus.border"),
+        || tr!("rule-no-border"),
+    ),
     ("focus.dim", |s| !s.flag("focus.highlight"), no_highlight),
-    ("focus.dim_strength", |s| !s.flag("focus.highlight") || !s.flag("focus.dim"), || tr!("rule-no-dim")),
+    (
+        "focus.dim_strength",
+        |s| !s.flag("focus.highlight") || !s.flag("focus.dim"),
+        || tr!("rule-no-dim"),
+    ),
     ("focus.away", |s| !s.flag("focus.highlight"), no_highlight),
-    ("touchpad.tap_drag", |s| !s.flag("touchpad.tap"), || tr!("rule-no-tap")),
-    ("touchpad.edge_continue_lines_s", edge_continue_off, no_edge_continue),
-    ("touchpad.edge_continue_zone_mm", edge_continue_off, no_edge_continue),
-    ("touchpad.edge_continue_wait_ms", edge_continue_off, no_edge_continue),
-    ("touchpad.edge_continue_hold_mm", edge_continue_off, no_edge_continue),
-    ("moves.map_ms", |s| !s.flag("moves.map"), || tr!("rule-no-map")),
-    ("moves.duration_ms", |s| s.choice("moves.easing") == "spring", || tr!("rule-spring")),
-    ("overview.labels_at", |s| !s.flag("overview.labels"), || tr!("rule-no-labels")),
-    ("lock.after_off", |s| !s.flag("lock.enabled"), || tr!("rule-no-lock")),
-    ("lock.on_sleep", |s| !s.flag("lock.enabled"), || tr!("rule-no-lock")),
-    ("haptics.strength", |s| !s.flag("haptics.enabled"), || tr!("rule-no-haptics")),
-    ("haptics.keys", |s| !s.flag("haptics.enabled"), || tr!("rule-no-haptics-elsewhere")),
-    ("haptics.key_strength", |s| !s.flag("haptics.enabled"), || tr!("rule-no-haptics-elsewhere")),
-    ("haptics.key_strength", |s| !s.flag("haptics.keys"), || tr!("rule-no-key-haptics")),
-    ("overview.label_size", |s| !s.flag("overview.labels"), || tr!("rule-no-labels")),
+    (
+        "touchpad.tap_drag",
+        |s| !s.flag("touchpad.tap"),
+        || tr!("rule-no-tap"),
+    ),
+    (
+        "touchpad.edge_continue_lines_s",
+        edge_continue_off,
+        no_edge_continue,
+    ),
+    (
+        "touchpad.edge_continue_zone_mm",
+        edge_continue_off,
+        no_edge_continue,
+    ),
+    (
+        "touchpad.edge_continue_wait_ms",
+        edge_continue_off,
+        no_edge_continue,
+    ),
+    (
+        "touchpad.edge_continue_hold_mm",
+        edge_continue_off,
+        no_edge_continue,
+    ),
+    (
+        "moves.map_ms",
+        |s| !s.flag("moves.map"),
+        || tr!("rule-no-map"),
+    ),
+    (
+        "moves.duration_ms",
+        |s| s.choice("moves.easing") == "spring",
+        || tr!("rule-spring"),
+    ),
+    (
+        "overview.labels_at",
+        |s| !s.flag("overview.labels"),
+        || tr!("rule-no-labels"),
+    ),
+    (
+        "lock.after_off",
+        |s| !s.flag("lock.enabled"),
+        || tr!("rule-no-lock"),
+    ),
+    (
+        "lock.on_sleep",
+        |s| !s.flag("lock.enabled"),
+        || tr!("rule-no-lock"),
+    ),
+    (
+        "haptics.strength",
+        |s| !s.flag("haptics.enabled"),
+        || tr!("rule-no-haptics"),
+    ),
+    (
+        "haptics.keys",
+        |s| !s.flag("haptics.enabled"),
+        || tr!("rule-no-haptics-elsewhere"),
+    ),
+    (
+        "haptics.key_strength",
+        |s| !s.flag("haptics.enabled"),
+        || tr!("rule-no-haptics-elsewhere"),
+    ),
+    (
+        "haptics.key_strength",
+        |s| !s.flag("haptics.keys"),
+        || tr!("rule-no-key-haptics"),
+    ),
+    (
+        "overview.label_size",
+        |s| !s.flag("overview.labels"),
+        || tr!("rule-no-labels"),
+    ),
 ];
 
 /// Knobs that mean something only while other knobs are set so: (knob, when it is shown).
 const SHOWN: &[(&str, fn(&Settings) -> bool)] = &[
-    ("appearance.accent_color", |s| s.choice("appearance.accent") == "custom"),
+    ("appearance.accent_color", |s| {
+        s.choice("appearance.accent") == "custom"
+    }),
     ("overview.whole_fit", |s| !s.flag("overview.fit")),
-    ("overview.whole_zoom", |s| !s.flag("overview.fit") && !s.flag("overview.whole_fit")),
-    ("focus.border_custom", |s| s.choice("focus.border_color") == "custom"),
+    ("overview.whole_zoom", |s| {
+        !s.flag("overview.fit") && !s.flag("overview.whole_fit")
+    }),
+    ("focus.border_custom", |s| {
+        s.choice("focus.border_color") == "custom"
+    }),
     ("moves.curve", |s| s.choice("moves.easing") == "custom"),
     ("night.from", |s| s.choice("night.schedule") == "times"),
     ("night.to", |s| s.choice("night.schedule") == "times"),
@@ -94,7 +253,10 @@ pub fn look(knob: &Knob, settings: &Settings) -> Look {
         title: knob.title(),
         subtitle: ruled.map(|r| (r.2)()).unwrap_or_else(|| knob.about()),
         sensitive: ruled.is_none(),
-        visible: SHOWN.iter().find(|r| r.0 == knob.key).map(|r| (r.1)(settings)),
+        visible: SHOWN
+            .iter()
+            .find(|r| r.0 == knob.key)
+            .map(|r| (r.1)(settings)),
     }
 }
 
@@ -122,9 +284,14 @@ mod tests {
     #[test]
     fn the_rows_and_columns_step_by_odd_numbers() {
         let count = knob("grid.rows");
-        let rows = subline_i18n::with_lang(subline_i18n::Lang::Ko, || look(count, &Settings::default()));
+        let rows =
+            subline_i18n::with_lang(subline_i18n::Lang::Ko, || look(count, &Settings::default()));
         assert_eq!((rows.title.as_str(), rows.sensitive), ("줄 수", true));
-        assert_eq!(subline_i18n::with_lang(subline_i18n::Lang::En, || look(count, &Settings::default())).title, "Rows");
+        assert_eq!(
+            subline_i18n::with_lang(subline_i18n::Lang::En, || look(count, &Settings::default()))
+                .title,
+            "Rows"
+        );
         assert_eq!(steps(count), Some(2.0));
         assert_eq!(steps(knob("grid.columns")), Some(2.0));
     }

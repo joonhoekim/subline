@@ -1,11 +1,14 @@
-mod access;
 mod accent;
-mod attention;
+mod access;
 mod action;
+mod attention;
 mod backend;
 mod bake;
 mod brightness;
 mod capture;
+mod capture_mode;
+mod chooser;
+mod clipboard;
 mod color;
 mod control_center;
 mod cursor;
@@ -13,32 +16,34 @@ mod displays;
 mod dnd;
 mod dock;
 mod draw;
+mod drawer;
 mod empty;
 mod empty_art;
-mod gesture;
-mod geom;
-mod glass;
 mod feedback;
 mod field;
 mod focus;
 mod fonts;
 mod found;
 mod frame;
-mod gpu;
 mod fullscreen;
+mod geom;
+mod gesture;
+mod glass;
+mod gpu;
 mod greetd;
 mod greeter;
 mod grid_menu;
 mod grids;
 mod haptics;
-mod i18n;
-mod home;
-mod icons;
 mod headless;
+mod home;
+mod i18n;
+mod icons;
 mod input;
 mod input_pad;
-mod keyboard_focus;
 mod invariants;
+mod ipc;
+mod keyboard_focus;
 mod latency;
 mod launch;
 mod launches;
@@ -47,7 +52,6 @@ mod lock;
 mod log;
 mod looks;
 mod mem;
-mod ipc;
 mod moves;
 mod msg;
 mod notify;
@@ -59,51 +63,47 @@ mod pacing;
 mod panel;
 mod parts;
 mod perf;
-mod drawer;
+mod picker;
 mod pip;
 mod portal;
-mod record;
-mod render;
-mod restart;
 mod power;
 mod preset;
 mod protocols;
 mod providers;
+mod record;
+mod render;
+mod restart;
 mod rotation;
 mod screencast;
 mod screenshot;
 mod session;
 mod session_env;
+mod settings;
 mod shader;
 mod sharp;
-mod user_shader;
-mod settings;
 mod shell;
-mod top_bar;
+mod state;
+mod status;
 mod surfaces;
 mod switcher;
-mod chooser;
-mod capture_mode;
-mod picker;
-mod tour;
-mod clipboard;
 mod text;
 mod tile;
 mod tiles;
+mod top_bar;
 mod touch;
+mod tour;
 mod transform;
 mod turn;
-mod state;
-mod status;
 mod udev;
+mod user_shader;
 mod wallpaper;
 mod window_fades;
 mod xwayland;
 
 use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 use subline_desktop::{self as desktop, picture, terminal, theme, time};
-use subline_look as look;
 use subline_layout::{self as layout, bsp};
+use subline_look as look;
 use subline_motion as motion;
 
 use crate::{
@@ -123,15 +123,25 @@ const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] [--gpu[=/
 /// # Safety
 /// As `std::env::set_var`: while nothing else runs.
 unsafe fn beside_on_path() {
-    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(std::path::Path::to_path_buf)) else { return };
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(std::path::Path::to_path_buf))
+    else {
+        return;
+    };
     if !dir.join("subline-settings").is_file() {
         return;
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
-    if std::env::split_paths(&path).next().is_some_and(|first| first == dir) {
+    if std::env::split_paths(&path)
+        .next()
+        .is_some_and(|first| first == dir)
+    {
         return;
     }
-    if let Ok(joined) = std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&path))) {
+    if let Ok(joined) =
+        std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&path)))
+    {
         unsafe { std::env::set_var("PATH", joined) };
     }
 }
@@ -181,16 +191,29 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let seat = args.place.seat.clone().unwrap_or_else(|| "seat0".into());
     let backend = match &args.headless {
         Some(_) => match &args.gpu {
-            Some(node) => Backend::Headless(headless::Headless::gpu(&mut sub, &headless::render_node(node.as_deref())?)?),
+            Some(node) => Backend::Headless(headless::Headless::gpu(
+                &mut sub,
+                &headless::render_node(node.as_deref())?,
+            )?),
             None => Backend::Headless(Default::default()),
         },
-        None => udev::init(&mut event_loop, &mut sub, args.place.clone(), args.rotation, args.scale.unwrap_or(2.0))?,
+        None => udev::init(
+            &mut event_loop,
+            &mut sub,
+            args.place.clone(),
+            args.rotation,
+            args.scale.unwrap_or(2.0),
+        )?,
     };
     sub.caps = backend.caps();
     // A glass look waits to know whether the GPU draws.
     sub.look_follow();
     if sub.caps.haptics {
-        sub.haptics = haptics::Haptics::open(&seat, sub.settings.number("haptics.strength"), sub.settings.number("haptics.key_strength"));
+        sub.haptics = haptics::Haptics::open(
+            &seat,
+            sub.settings.number("haptics.strength"),
+            sub.settings.number("haptics.key_strength"),
+        );
     }
     let mut state = State { backend, sub };
     match &args.headless {
@@ -200,7 +223,11 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let manager = start_shell(&mut state, &event_loop, &args)?;
 
     for command in &args.commands {
-        if let Err(err) = std::process::Command::new("sh").arg("-c").arg(command).spawn() {
+        if let Err(err) = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(command)
+            .spawn()
+        {
             tracing::warn!(%command, %err, "spawn failed");
         }
     }
@@ -236,7 +263,11 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
 /// settings and system values, the IPC socket and the environment that names it, notifications
 /// and the portal, power, the login screen or the session and its arrangement. The session's
 /// environment manager, if this is a session.
-fn start_shell(state: &mut State, event_loop: &EventLoop<'static, State>, args: &Args) -> Result<Option<session_env::Manager>, Box<dyn std::error::Error>> {
+fn start_shell(
+    state: &mut State,
+    event_loop: &EventLoop<'static, State>,
+    args: &Args,
+) -> Result<Option<session_env::Manager>, Box<dyn std::error::Error>> {
     let handle = event_loop.handle();
     state.settings_watch(&handle);
     state.providers_start(&handle);
@@ -279,7 +310,10 @@ fn start_shell(state: &mut State, event_loop: &EventLoop<'static, State>, args: 
     }
     if !args.greeter {
         // A second instance on a seat of its own (a check on vkms) leaves logind to the session's.
-        state.power_start(args.drm || args.headless.is_some(), args.drm && args.place.seat.is_none());
+        state.power_start(
+            args.drm || args.headless.is_some(),
+            args.drm && args.place.seat.is_none(),
+        );
         if restart::restarted_locked() {
             state.power_event(subline_power::Event::Lock);
         }
@@ -340,10 +374,19 @@ impl Args {
             let flag = args.remove(0);
             match flag.split_once('=').unwrap_or((&flag, "")) {
                 ("--headless", "") => a.headless = Some(vec![((1520, 952), None)]),
-                ("--headless", sizes) => a.headless = Some(sizes.split(',').map(parse_display).collect::<Result<_, _>>()?),
+                ("--headless", sizes) => {
+                    a.headless = Some(
+                        sizes
+                            .split(',')
+                            .map(parse_display)
+                            .collect::<Result<_, _>>()?,
+                    )
+                }
                 ("--gpu", "") => a.gpu = Some(None),
                 ("--gpu", node) => a.gpu = Some(Some(node.to_owned())),
-                ("--touch-rotation", r) => a.touch_rotation = Some(rotation::Rotation::parse(r).ok_or(USAGE)?),
+                ("--touch-rotation", r) => {
+                    a.touch_rotation = Some(rotation::Rotation::parse(r).ok_or(USAGE)?)
+                }
                 ("--scale", s) => a.scale = Some(s.parse().map_err(|_| USAGE)?),
                 ("--drm", "") => a.drm = true,
                 ("--greeter", "") => a.greeter = true,
@@ -364,8 +407,13 @@ impl Args {
         if a.headless.is_none() && !a.drm && !a.greeter {
             return Err(USAGE.into());
         }
-        if a.headless.is_some() && a.system_services && std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_none() {
-            return Err("--system-services headless needs DBUS_SYSTEM_BUS_ADDRESS: a bus of its own".into());
+        if a.headless.is_some()
+            && a.system_services
+            && std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_none()
+        {
+            return Err(
+                "--system-services headless needs DBUS_SYSTEM_BUS_ADDRESS: a bus of its own".into(),
+            );
         }
         a.commands = args;
         Ok(a)
@@ -375,15 +423,23 @@ impl Args {
 /// `WxH` or `WxH@scale`.
 fn parse_display(s: &str) -> Result<((i32, i32), Option<f64>), String> {
     let (size, scale) = match s.split_once('@') {
-        Some((size, scale)) => (size, Some(scale.parse().map_err(|_| format!("bad scale {scale}"))?)),
+        Some((size, scale)) => (
+            size,
+            Some(scale.parse().map_err(|_| format!("bad scale {scale}"))?),
+        ),
         None => (s, None),
     };
     Ok((parse_size(size)?, scale))
 }
 
 fn parse_size(s: &str) -> Result<(i32, i32), String> {
-    let (w, h) = s.split_once('x').ok_or_else(|| format!("bad size {s}, want WxH"))?;
-    Ok((w.parse().map_err(|_| format!("bad width {w}"))?, h.parse().map_err(|_| format!("bad height {h}"))?))
+    let (w, h) = s
+        .split_once('x')
+        .ok_or_else(|| format!("bad size {s}, want WxH"))?;
+    Ok((
+        w.parse().map_err(|_| format!("bad width {w}"))?,
+        h.parse().map_err(|_| format!("bad height {h}"))?,
+    ))
 }
 
 #[cfg(test)]
@@ -396,12 +452,31 @@ mod tests {
 
     #[test]
     fn the_command_line_is_read() {
-        let a = parse("--headless=1520x952,1920x1080@1.5 --gpu --session --touch-rotation=90 foot -e htop").unwrap();
-        assert_eq!(a.headless, Some(vec![((1520, 952), None), ((1920, 1080), Some(1.5))]));
-        assert_eq!((a.gpu.clone(), a.session, a.touch_rotation), (Some(None), true, Some(rotation::Rotation::Rot90)));
-        assert_eq!(a.commands, ["foot", "-e", "htop"], "what follows the flags is to run");
+        let a = parse(
+            "--headless=1520x952,1920x1080@1.5 --gpu --session --touch-rotation=90 foot -e htop",
+        )
+        .unwrap();
+        assert_eq!(
+            a.headless,
+            Some(vec![((1520, 952), None), ((1920, 1080), Some(1.5))])
+        );
+        assert_eq!(
+            (a.gpu.clone(), a.session, a.touch_rotation),
+            (Some(None), true, Some(rotation::Rotation::Rot90))
+        );
+        assert_eq!(
+            a.commands,
+            ["foot", "-e", "htop"],
+            "what follows the flags is to run"
+        );
         let a = parse("--greeter --seat=seat-check --drm-device=/dev/dri/card9").unwrap();
-        assert_eq!((a.place.seat.as_deref(), a.place.device.as_deref()), (Some("seat-check"), Some(std::path::Path::new("/dev/dri/card9"))));
+        assert_eq!(
+            (a.place.seat.as_deref(), a.place.device.as_deref()),
+            (
+                Some("seat-check"),
+                Some(std::path::Path::new("/dev/dri/card9"))
+            )
+        );
         assert!(parse("--gpu").is_err(), "a GPU only headless");
         assert!(parse("--scale=big").is_err());
         assert!(parse("--fly").is_err());

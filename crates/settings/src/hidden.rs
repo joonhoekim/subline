@@ -34,7 +34,18 @@ struct Hidden {
 
 /// The installed apps by their desktop file ids without `.desktop`.
 fn installed() -> Vec<(String, gio::AppInfo)> {
-    installed::list().into_iter().map(|app| (app.id.strip_suffix(".desktop").unwrap_or(&app.id).to_owned(), app.info)).collect()
+    installed::list()
+        .into_iter()
+        .map(|app| {
+            (
+                app.id
+                    .strip_suffix(".desktop")
+                    .unwrap_or(&app.id)
+                    .to_owned(),
+                app.info,
+            )
+        })
+        .collect()
 }
 
 /// `hidden` with `id` in it, or `None` when it already is.
@@ -53,7 +64,13 @@ pub fn group(ui: &Ui, file: &Shared, page: &adw::PreferencesPage) -> adw::Prefer
     let add = icon_button("list-add-symbolic", &tr!("hidden-add"));
     rows.group.set_header_suffix(Some(&add));
     let group = rows.group.clone();
-    let this = Rc::new(Hidden { ui: ui.clone(), file: file.clone(), rows, apps: Default::default(), hidden: Default::default() });
+    let this = Rc::new(Hidden {
+        ui: ui.clone(),
+        file: file.clone(),
+        rows,
+        apps: Default::default(),
+        hidden: Default::default(),
+    });
     {
         let this = this.clone();
         file.listen(move |settings| {
@@ -77,7 +94,11 @@ pub fn group(ui: &Ui, file: &Shared, page: &adw::PreferencesPage) -> adw::Prefer
 
 impl Hidden {
     fn app(&self, id: &str) -> Option<gio::AppInfo> {
-        self.apps.borrow().iter().find(|(a, _)| a.eq_ignore_ascii_case(id)).map(|(_, info)| info.clone())
+        self.apps
+            .borrow()
+            .iter()
+            .find(|(a, _)| a.eq_ignore_ascii_case(id))
+            .map(|(_, info)| info.clone())
     }
 
     fn render(self: &Rc<Self>) {
@@ -102,7 +123,11 @@ impl Hidden {
             }
             None => {
                 r.row.set_title(id);
-                r.row.set_subtitle(&if none { String::new() } else { tr!("pinned-not-installed") });
+                r.row.set_subtitle(&if none {
+                    String::new()
+                } else {
+                    tr!("pinned-not-installed")
+                });
                 widgets::set_app_icon(&r.icon, None, None);
             }
         };
@@ -110,24 +135,34 @@ impl Hidden {
     }
 
     fn write(self: &Rc<Self>, list: Vec<String>) {
-        self.file.change(move |text| subline_config::edit_home_hidden(text, &list));
+        self.file
+            .change(move |text| subline_config::edit_home_hidden(text, &list));
     }
 
     fn remove(self: &Rc<Self>, id: &str) {
         let before = self.hidden.borrow().clone();
-        let name = self.app(id).map_or_else(|| id.to_owned(), |a| a.display_name().to_string());
+        let name = self
+            .app(id)
+            .map_or_else(|| id.to_owned(), |a| a.display_name().to_string());
         self.write(before.iter().filter(|h| *h != id).cloned().collect());
         let this = self.clone();
-        self.ui.toast_undo(&tr!("hidden-shown", name = name), move || this.write(before.clone()));
+        self.ui
+            .toast_undo(&tr!("hidden-shown", name = name), move || {
+                this.write(before.clone())
+            });
     }
 
     fn add(self: Rc<Self>) {
         let apps = installed();
         let hidden = self.hidden.borrow().clone();
-        let offered: Vec<usize> = (0..apps.len()).filter(|&i| added(&hidden, &apps[i].0).is_some()).collect();
+        let offered: Vec<usize> = (0..apps.len())
+            .filter(|&i| added(&hidden, &apps[i].0).is_some())
+            .collect();
         let choice = installed::choice(tr!("hidden-choose"), offered.iter().map(|&i| &apps[i].1));
         glib::spawn_future_local(async move {
-            let Some(&app) = self.ui.choose(choice).await.and_then(|i| offered.get(i)) else { return };
+            let Some(&app) = self.ui.choose(choice).await.and_then(|i| offered.get(i)) else {
+                return;
+            };
             let hidden = self.hidden.borrow().clone();
             if let Some(list) = added(&hidden, &apps[app].0) {
                 self.write(list);

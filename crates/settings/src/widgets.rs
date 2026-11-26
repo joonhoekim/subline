@@ -56,7 +56,12 @@ impl RadioRow {
         switch.set_valign(gtk::Align::Center);
         row.add_suffix(&switch);
         row.set_activatable_widget(Some(&switch));
-        Self { row, switch, spinner, showing: Default::default() }
+        Self {
+            row,
+            switch,
+            spinner,
+            showing: Default::default(),
+        }
     }
 
     /// `f` gets each switch the user makes; the state stays until `show` moves it.
@@ -110,7 +115,11 @@ pub fn value_row(title: &str) -> (adw::ActionRow, gtk::Label) {
 }
 
 /// A row to pick one of `labels`; its model is a `gtk::StringList`.
-pub fn combo_row(title: &str, labels: &[impl AsRef<str>], selected: Option<usize>) -> adw::ComboRow {
+pub fn combo_row(
+    title: &str,
+    labels: &[impl AsRef<str>],
+    selected: Option<usize>,
+) -> adw::ComboRow {
     let row = adw::ComboRow::new();
     row.set_title(title);
     let labels: Vec<&str> = labels.iter().map(AsRef::as_ref).collect();
@@ -123,7 +132,9 @@ pub fn combo_row(title: &str, labels: &[impl AsRef<str>], selected: Option<usize
 
 /// The combo row's list, to change in place.
 pub fn combo_list(row: &adw::ComboRow) -> gtk::StringList {
-    row.model().and_downcast().expect("combo_row's model is a StringList")
+    row.model()
+        .and_downcast()
+        .expect("combo_row's model is a StringList")
 }
 
 /// An app's icon: its own, the named one if the theme has it, else a generic one.
@@ -133,7 +144,10 @@ pub fn set_app_icon(image: &gtk::Image, gicon: Option<&gio::Icon>, name: Option<
         return;
     }
     let theme = gtk::IconTheme::for_display(&image.display());
-    image.set_icon_name(Some(name.filter(|n| !n.is_empty() && theme.has_icon(n)).unwrap_or("application-x-executable")));
+    image.set_icon_name(Some(
+        name.filter(|n| !n.is_empty() && theme.has_icon(n))
+            .unwrap_or("application-x-executable"),
+    ));
 }
 
 /// An image for an app's icon, at the size app rows show it.
@@ -163,14 +177,21 @@ pub fn words(query: &str) -> Vec<String> {
 /// Every word is in one of the fields.
 pub fn has_words(words: &[String], fields: &[&str]) -> bool {
     let fields: Vec<String> = fields.iter().map(|f| f.to_lowercase()).collect();
-    words.iter().all(|w| fields.iter().any(|f| f.contains(w.as_str())))
+    words
+        .iter()
+        .all(|w| fields.iter().any(|f| f.contains(w.as_str())))
 }
 
 /// A list's filter: the indices of the texts that have every word of the query.
 pub fn words_filter(texts: Vec<String>) -> Box<dyn Fn(&str) -> Vec<usize>> {
     Box::new(move |query| {
         let words = words(query);
-        texts.iter().enumerate().filter(|(_, t)| has_words(&words, &[t])).map(|(i, _)| i).collect()
+        texts
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| has_words(&words, &[t]))
+            .map(|(i, _)| i)
+            .collect()
     })
 }
 
@@ -187,17 +208,35 @@ pub fn fuzzy_filter(texts: Vec<String>) -> Box<dyn Fn(&str) -> Vec<usize>> {
     Box::new(move |query| {
         let words = words(query);
         let whole = |t: &String| words.iter().all(|w| t.contains(w.as_str()));
-        let loose = |t: &String| words.iter().all(|w| t.contains(w.as_str()) || (w.chars().count() >= 2 && has_letters(t, w)));
-        let found = |by: &dyn Fn(&String) -> bool| -> Vec<usize> { texts.iter().enumerate().filter(|(_, t)| by(t)).map(|(i, _)| i).collect() };
+        let loose = |t: &String| {
+            words
+                .iter()
+                .all(|w| t.contains(w.as_str()) || (w.chars().count() >= 2 && has_letters(t, w)))
+        };
+        let found = |by: &dyn Fn(&String) -> bool| -> Vec<usize> {
+            texts
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| by(t))
+                .map(|(i, _)| i)
+                .collect()
+        };
         let mut hits = found(&whole);
-        hits.extend(found(&loose).into_iter().filter(|i| !texts.get(*i).is_some_and(whole)));
+        hits.extend(
+            found(&loose)
+                .into_iter()
+                .filter(|i| !texts.get(*i).is_some_and(whole)),
+        );
         hits
     })
 }
 
 /// The widget or something in it has the keyboard focus: someone is typing into it.
 pub fn is_editing(widget: &impl IsA<gtk::Widget>) -> bool {
-    widget.root().and_then(|w| w.focus()).is_some_and(|f| f.is_ancestor(widget) || &f == widget.upcast_ref())
+    widget
+        .root()
+        .and_then(|w| w.focus())
+        .is_some_and(|f| f.is_ancestor(widget) || &f == widget.upcast_ref())
 }
 
 #[cfg(test)]
@@ -206,9 +245,18 @@ mod tests {
 
     #[test]
     fn a_fuzzy_filter_finds_letters_in_order_after_whole_words() {
-        let filter = fuzzy_filter(vec!["Overview".into(), "Move window left".into(), "Open Thunar".into(), "화면 끄기".into()]);
+        let filter = fuzzy_filter(vec![
+            "Overview".into(),
+            "Move window left".into(),
+            "Open Thunar".into(),
+            "화면 끄기".into(),
+        ]);
         assert_eq!(filter("over"), [0]);
-        assert_eq!(filter("ovw"), [0, 1], "o-v-w in overview, and in mOVe Window");
+        assert_eq!(
+            filter("ovw"),
+            [0, 1],
+            "o-v-w in overview, and in mOVe Window"
+        );
         assert_eq!(filter("thnr"), [2]);
         assert_eq!(filter("win left"), [1]);
         assert_eq!(filter("화끄"), [3]);
@@ -217,11 +265,18 @@ mod tests {
 
     #[test]
     fn filtering_by_words() {
-        let filter = words_filter(vec!["Firefox Web Browser".into(), "Files".into(), "Text Editor".into()]);
+        let filter = words_filter(vec![
+            "Firefox Web Browser".into(),
+            "Files".into(),
+            "Text Editor".into(),
+        ]);
         assert_eq!(filter("fi"), [0, 1]);
         assert_eq!(filter("WEB fire"), [0]);
         assert_eq!(filter("  "), [0, 1, 2]);
-        assert!(has_words(&words("los ang"), &["America/Los_Angeles", "Los Angeles"]));
+        assert!(has_words(
+            &words("los ang"),
+            &["America/Los_Angeles", "Los Angeles"]
+        ));
         assert!(!has_words(&words("seoul"), &["Tokyo"]));
     }
 }
@@ -234,7 +289,16 @@ mod scroll_tests {
         let mut count = 0;
         let mut stack = vec![widget.clone()];
         while let Some(w) = stack.pop() {
-            count += w.observe_controllers().into_iter().flatten().filter(|c| c.is::<gtk::EventControllerScroll>() && c.downcast_ref::<gtk::EventController>().is_some_and(|c| c.propagation_phase() != gtk::PropagationPhase::None)).count();
+            count += w
+                .observe_controllers()
+                .into_iter()
+                .flatten()
+                .filter(|c| {
+                    c.is::<gtk::EventControllerScroll>()
+                        && c.downcast_ref::<gtk::EventController>()
+                            .is_some_and(|c| c.propagation_phase() != gtk::PropagationPhase::None)
+                })
+                .count();
             let mut child = w.first_child();
             while let Some(c) = child {
                 child = c.next_sibling();
@@ -250,10 +314,22 @@ mod scroll_tests {
         if gtk::init().is_err() || adw::init().is_err() {
             return;
         }
-        let made: [gtk::Widget; 2] = [gtk::SpinButton::with_range(0.0, 9.0, 1.0).upcast(), gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.1).upcast()];
+        let made: [gtk::Widget; 2] = [
+            gtk::SpinButton::with_range(0.0, 9.0, 1.0).upcast(),
+            gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.1).upcast(),
+        ];
         for widget in made {
-            assert!(scrolls(&widget) > 0, "{} takes the wheel as GTK makes it", widget.type_().name());
-            assert_eq!(scrolls(&no_scroll(widget.clone())), 0, "{}", widget.type_().name());
+            assert!(
+                scrolls(&widget) > 0,
+                "{} takes the wheel as GTK makes it",
+                widget.type_().name()
+            );
+            assert_eq!(
+                scrolls(&no_scroll(widget.clone())),
+                0,
+                "{}",
+                widget.type_().name()
+            );
         }
     }
 }

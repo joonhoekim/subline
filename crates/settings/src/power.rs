@@ -23,11 +23,29 @@ const UPOWER: &str = "org.freedesktop.UPower";
 const UPOWER_PATH: &str = "/org/freedesktop/UPower";
 const DEVICE: &str = "org.freedesktop.UPower.Device";
 /// power-profiles-daemon under its new name, then its old one.
-const PROFILES: [(&str, &str); 2] = [("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"), ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles")];
+const PROFILES: [(&str, &str); 2] = [
+    (
+        "org.freedesktop.UPower.PowerProfiles",
+        "/org/freedesktop/UPower/PowerProfiles",
+    ),
+    ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
+];
 const PROFILE_NAMES: [(&str, fn() -> String, fn() -> String); 3] = [
-    ("power-saver", || tr!("power-saver"), || tr!("power-saver-about")),
-    ("balanced", || tr!("power-balanced"), || tr!("power-balanced-about")),
-    ("performance", || tr!("power-performance"), || tr!("power-performance-about")),
+    (
+        "power-saver",
+        || tr!("power-saver"),
+        || tr!("power-saver-about"),
+    ),
+    (
+        "balanced",
+        || tr!("power-balanced"),
+        || tr!("power-balanced-about"),
+    ),
+    (
+        "performance",
+        || tr!("power-performance"),
+        || tr!("power-performance-about"),
+    ),
 ];
 
 struct Page {
@@ -192,19 +210,29 @@ impl SystemPage for Page {
 }
 
 impl Page {
-
     async fn read(&self) -> Reading {
-        let devices: Vec<OwnedObjectPath> = match bus::proxy(&self.sys.bus, UPOWER, UPOWER_PATH, UPOWER).await {
-            Ok(p) => p.call("EnumerateDevices", &()).await.unwrap_or_default(),
-            Err(_) => Vec::new(),
-        };
+        let devices: Vec<OwnedObjectPath> =
+            match bus::proxy(&self.sys.bus, UPOWER, UPOWER_PATH, UPOWER).await {
+                Ok(p) => p.call("EnumerateDevices", &()).await.unwrap_or_default(),
+                Err(_) => Vec::new(),
+            };
         let mut found = None;
         let mut plugged = None;
         for path in devices {
-            let Ok(props) = bus::props(&self.sys.bus, UPOWER, &path, DEVICE).await else { continue };
+            let Ok(props) = bus::props(&self.sys.bus, UPOWER, &path, DEVICE).await else {
+                continue;
+            };
             match bus::get::<u32>(&props, "Type") {
-                Some(1) => plugged = Some(plugged.unwrap_or(false) || bus::get(&props, "Online").unwrap_or(false)),
-                Some(2) if found.is_none() && bus::get(&props, "PowerSupply").unwrap_or(false) && bus::get(&props, "IsPresent").unwrap_or(false) => {
+                Some(1) => {
+                    plugged = Some(
+                        plugged.unwrap_or(false) || bus::get(&props, "Online").unwrap_or(false),
+                    )
+                }
+                Some(2)
+                    if found.is_none()
+                        && bus::get(&props, "PowerSupply").unwrap_or(false)
+                        && bus::get(&props, "IsPresent").unwrap_or(false) =>
+                {
                     found = Some((path.to_string(), props));
                 }
                 _ => {}
@@ -215,11 +243,17 @@ impl Page {
             let sysfs = if native.is_empty() || native.contains('/') {
                 HashMap::new()
             } else {
-                std::fs::read_to_string(format!("/sys/class/power_supply/{native}/uevent")).map(|t| uevent(&t)).unwrap_or_default()
+                std::fs::read_to_string(format!("/sys/class/power_supply/{native}/uevent"))
+                    .map(|t| uevent(&t))
+                    .unwrap_or_default()
             };
             (path, battery(&props, &sysfs))
         });
-        Reading { battery, plugged, profiles: self.find_profiles().await }
+        Reading {
+            battery,
+            plugged,
+            profiles: self.find_profiles().await,
+        }
     }
 
     fn render(&self, reading: Reading) {
@@ -230,18 +264,30 @@ impl Page {
             self.render_battery(&battery);
         }
         self.plugged.0.set_visible(reading.plugged.is_some());
-        self.plugged.1.set_text(&if reading.plugged == Some(true) { tr!("power-plugged-in") } else { tr!("power-unplugged") });
+        self.plugged.1.set_text(&if reading.plugged == Some(true) {
+            tr!("power-plugged-in")
+        } else {
+            tr!("power-unplugged")
+        });
         self.render_profiles(reading.profiles);
     }
 
     fn render_battery(&self, b: &Battery) {
-        self.icon.set_icon_name(Some(if b.icon.is_empty() { "battery-symbolic" } else { &b.icon }));
+        self.icon.set_icon_name(Some(if b.icon.is_empty() {
+            "battery-symbolic"
+        } else {
+            &b.icon
+        }));
         self.level.set_title(&state_text(b.state));
         self.percent.set_text(&format!("{:.0}%", b.percent));
         self.bar.set_value(b.percent);
         self.left.0.set_visible(b.left.is_some());
         if let Some(s) = b.left {
-            self.left.0.set_title(&if b.state == 1 { tr!("power-time-to-full") } else { tr!("power-time-left") });
+            self.left.0.set_title(&if b.state == 1 {
+                tr!("power-time-to-full")
+            } else {
+                tr!("power-time-left")
+            });
             self.left.1.set_text(&duration_text(s));
         }
         let set = |row: &(adw::ActionRow, gtk::Label), text: Option<String>| {
@@ -250,11 +296,20 @@ impl Page {
         };
         set(&self.health, b.health.map(|h| format!("{h:.0}%")));
         set(&self.cycles, b.cycles.map(|c| tr!("power-cycles-n", n = c)));
-        set(&self.temperature, b.temperature.map(|t| format!("{t:.1} °C")));
-        set(&self.limits, b.limits.filter(|_| b.limit_on.is_none()).map(|(s, e)| format!("{s}–{e}%")));
+        set(
+            &self.temperature,
+            b.temperature.map(|t| format!("{t:.1} °C")),
+        );
+        set(
+            &self.limits,
+            b.limits
+                .filter(|_| b.limit_on.is_none())
+                .map(|(s, e)| format!("{s}–{e}%")),
+        );
         self.limit_switch.set_visible(b.limit_on.is_some());
         if let (Some(on), Some((s, e))) = (b.limit_on, b.limits) {
-            self.limit_switch.set_subtitle(&tr!("power-limit-on-about", start = s, end = e));
+            self.limit_switch
+                .set_subtitle(&tr!("power-limit-on-about", start = s, end = e));
             if self.limit_switch.is_active() != on {
                 self.limit_switch.set_active(on);
             }
@@ -280,8 +335,14 @@ impl Page {
         self.modes.set_visible(true);
         let active: String = bus::get(&props, "ActiveProfile").unwrap_or_default();
         let available: Vec<Props> = bus::get(&props, "Profiles").unwrap_or_default();
-        let names: Vec<String> = available.iter().filter_map(|p| bus::get::<String>(p, "Profile")).collect();
-        let placeholder = !available.is_empty() && available.iter().all(|p| bus::get::<String>(p, "Driver").as_deref() == Some("placeholder"));
+        let names: Vec<String> = available
+            .iter()
+            .filter_map(|p| bus::get::<String>(p, "Profile"))
+            .collect();
+        let placeholder = !available.is_empty()
+            && available
+                .iter()
+                .all(|p| bus::get::<String>(p, "Driver").as_deref() == Some("placeholder"));
         let degraded: String = bus::get(&props, "PerformanceDegraded").unwrap_or_default();
         self.modes.set_description(
             if placeholder {
@@ -302,25 +363,43 @@ impl Page {
     }
 
     fn set_profile(self: &Rc<Self>, name: &'static str) {
-        let Some((dest, path)) = *self.profiles.borrow() else { return };
+        let Some((dest, path)) = *self.profiles.borrow() else {
+            return;
+        };
         let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::set_auth(&this.sys.bus, dest, path, dest, "ActiveProfile", name).await {
-                this.sys.ui.report(&tr!("power-mode-failed"), bus::error_name(&err));
+            if let Err(err) =
+                bus::set_auth(&this.sys.bus, dest, path, dest, "ActiveProfile", name).await
+            {
+                this.sys
+                    .ui
+                    .report(&tr!("power-mode-failed"), bus::error_name(&err));
                 this.sys.kick();
             }
         });
     }
 
     fn set_limit(self: &Rc<Self>, on: bool) {
-        let Some(path) = self.battery_path.borrow().clone() else { return };
+        let Some(path) = self.battery_path.borrow().clone() else {
+            return;
+        };
         let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::call_auth(&this.sys.bus, UPOWER, &path, DEVICE, "EnableChargeThreshold", &(on,)).await {
-                this.sys.ui.report(&tr!("power-limit-failed"), bus::error_name(&err));
+            if let Err(err) = bus::call_auth(
+                &this.sys.bus,
+                UPOWER,
+                &path,
+                DEVICE,
+                "EnableChargeThreshold",
+                &(on,),
+            )
+            .await
+            {
+                this.sys
+                    .ui
+                    .report(&tr!("power-limit-failed"), bus::error_name(&err));
                 this.sys.kick();
             }
         });
     }
 }
-

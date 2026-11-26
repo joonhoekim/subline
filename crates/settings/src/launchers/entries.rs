@@ -25,18 +25,33 @@ pub fn user_dir() -> PathBuf {
 
 /// A desktop entry's string, escaped (`\\`, `\n`, `\t`, `\r`).
 fn escape(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t").replace('\r', "\\r")
+    value
+        .replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\t', "\\t")
+        .replace('\r', "\\r")
 }
 
 /// The characters an Exec argument has to be quoted for.
-const RESERVED: &[char] = &['"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(', ')', '`'];
+const RESERVED: &[char] = &[
+    '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(', ')', '`',
+];
 
 /// The command as an Exec value: its words as they are when none needs quoting, else handed
 /// to `sh -c` in one quoted argument. `%` is doubled, not a field code.
 pub fn exec_of(command: &str) -> String {
     let command = command.trim();
     let exec = if command.contains(RESERVED) {
-        let quoted: String = command.chars().flat_map(|c| if matches!(c, '"' | '`' | '$' | '\\') { vec!['\\', c] } else { vec![c] }).collect();
+        let quoted: String = command
+            .chars()
+            .flat_map(|c| {
+                if matches!(c, '"' | '`' | '$' | '\\') {
+                    vec!['\\', c]
+                } else {
+                    vec![c]
+                }
+            })
+            .collect();
         format!("sh -c \"{quoted}\"")
     } else {
         command.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -47,7 +62,12 @@ pub fn exec_of(command: &str) -> String {
 /// The command an Exec value written by [`exec_of`] came from.
 pub fn command_of(exec: &str) -> String {
     let exec = exec.replace("%%", "%");
-    let Some(inner) = exec.strip_prefix("sh -c \"").and_then(|e| e.strip_suffix('"')) else { return exec };
+    let Some(inner) = exec
+        .strip_prefix("sh -c \"")
+        .and_then(|e| e.strip_suffix('"'))
+    else {
+        return exec;
+    };
     let mut out = String::new();
     let mut chars = inner.chars().peekable();
     while let Some(c) = chars.next() {
@@ -62,12 +82,19 @@ pub fn command_of(exec: &str) -> String {
 /// The keys this page writes; an entry's other keys (StartupWMClass, Comment) are kept.
 fn ours(key: &str) -> bool {
     let base = key.split('[').next().unwrap_or(key);
-    matches!(base, "Type" | "Name" | "Exec" | "Icon" | "Terminal" | "TryExec") || base == MARK
+    matches!(
+        base,
+        "Type" | "Name" | "Exec" | "Icon" | "Terminal" | "TryExec"
+    ) || base == MARK
 }
 
 /// The entry for `l`, keeping what `old` (the entry it replaces) had besides.
 pub fn to_entry(l: &Launcher, old: Option<&str>) -> String {
-    let mut text = format!("[Desktop Entry]\nType=Application\nName={}\nExec={}\n", escape(l.name.trim()), escape(&exec_of(&l.command)));
+    let mut text = format!(
+        "[Desktop Entry]\nType=Application\nName={}\nExec={}\n",
+        escape(l.name.trim()),
+        escape(&exec_of(&l.command))
+    );
     if !l.icon.trim().is_empty() {
         text.push_str(&format!("Icon={}\n", escape(l.icon.trim())));
     }
@@ -83,7 +110,9 @@ pub fn to_entry(l: &Launcher, old: Option<&str>) -> String {
         }
         match group {
             Some(false) => groups.push_str(&format!("{line}\n")),
-            Some(true) if t.split_once('=').is_some_and(|(k, _)| !ours(k.trim())) => kept.push_str(&format!("{line}\n")),
+            Some(true) if t.split_once('=').is_some_and(|(k, _)| !ours(k.trim())) => {
+                kept.push_str(&format!("{line}\n"))
+            }
             _ => {}
         }
     }
@@ -101,24 +130,56 @@ pub fn from_entry(text: &str) -> Option<Launcher> {
     if keys.get(MARK).is_none_or(|v| v != "true") {
         return None;
     }
-    let get = |k: &str| keys.get(k).map(|v| subline_desktop::unescape(v)).unwrap_or_default();
-    Some(Launcher { name: get("Name"), command: command_of(&get("Exec")), icon: get("Icon"), terminal: get("Terminal") == "true" })
+    let get = |k: &str| {
+        keys.get(k)
+            .map(|v| subline_desktop::unescape(v))
+            .unwrap_or_default()
+    };
+    Some(Launcher {
+        name: get("Name"),
+        command: command_of(&get("Exec")),
+        icon: get("Icon"),
+        terminal: get("Terminal") == "true",
+    })
 }
 
 /// A file name for a new launcher, from its name's letters and digits, not one of `taken`.
 pub fn file_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
-    let words: Vec<String> = name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
-    let stem = if words.is_empty() { "app".to_owned() } else { words.join("-") };
-    (1..).map(|n| if n == 1 { format!("own-{stem}.desktop") } else { format!("own-{stem}-{n}.desktop") }).find(|f| !taken(f)).expect("a free name")
+    let words: Vec<String> = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let stem = if words.is_empty() {
+        "app".to_owned()
+    } else {
+        words.join("-")
+    };
+    (1..)
+        .map(|n| {
+            if n == 1 {
+                format!("own-{stem}.desktop")
+            } else {
+                format!("own-{stem}-{n}.desktop")
+            }
+        })
+        .find(|f| !taken(f))
+        .expect("a free name")
 }
 
 /// The launchers in `dir`, by file name.
 pub fn list(dir: &Path) -> Vec<(String, Launcher)> {
-    let Ok(files) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(files) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut found: Vec<(String, Launcher)> = files
         .flatten()
         .filter_map(|f| {
-            let file = f.file_name().into_string().ok().filter(|n| n.ends_with(".desktop"))?;
+            let file = f
+                .file_name()
+                .into_string()
+                .ok()
+                .filter(|n| n.ends_with(".desktop"))?;
             Some((file, from_entry(&std::fs::read_to_string(f.path()).ok()?)?))
         })
         .collect();
@@ -128,7 +189,9 @@ pub fn list(dir: &Path) -> Vec<(String, Launcher)> {
 
 /// Whether the command's program is there to run: on PATH, or a file at its path.
 pub fn runnable(command: &str) -> bool {
-    let Some(program) = command.split_whitespace().next() else { return false };
+    let Some(program) = command.split_whitespace().next() else {
+        return false;
+    };
     if program.contains('/') {
         return Path::new(&expand_home(program)).is_file();
     }
@@ -148,7 +211,10 @@ mod tests {
 
     #[test]
     fn plain_commands_stay_as_typed() {
-        assert_eq!(exec_of("  foot   --app-id=x shpool attach main "), "foot --app-id=x shpool attach main");
+        assert_eq!(
+            exec_of("  foot   --app-id=x shpool attach main "),
+            "foot --app-id=x shpool attach main"
+        );
         assert_eq!(exec_of("htop"), "htop");
         assert_eq!(exec_of("echo 100%"), "echo 100%%");
         assert_eq!(command_of(&exec_of("echo 100%")), "echo 100%");
@@ -156,7 +222,12 @@ mod tests {
 
     #[test]
     fn shell_commands_go_through_sh() {
-        for command in ["cd ~/src && foot", "echo \"$HOME\" | wl-copy", "a `b` c\\d", "a; b"] {
+        for command in [
+            "cd ~/src && foot",
+            "echo \"$HOME\" | wl-copy",
+            "a `b` c\\d",
+            "a; b",
+        ] {
             let exec = exec_of(command);
             assert!(exec.starts_with("sh -c \""), "{exec}");
             assert_eq!(command_of(&exec), command);
@@ -166,22 +237,48 @@ mod tests {
 
     #[test]
     fn an_entry_round_trips_and_others_are_not_ours() {
-        let l = Launcher { name: "foot 터미널".into(), command: "cd ~ && foot".into(), icon: "foot".into(), terminal: false };
+        let l = Launcher {
+            name: "foot 터미널".into(),
+            command: "cd ~ && foot".into(),
+            icon: "foot".into(),
+            terminal: false,
+        };
         let text = to_entry(&l, None);
         assert!(text.contains("Exec=sh -c \"cd ~ && foot\"\n"), "{text}");
         assert_eq!(from_entry(&text), Some(l));
-        let t = Launcher { name: "top".into(), command: "htop".into(), icon: String::new(), terminal: true };
+        let t = Launcher {
+            name: "top".into(),
+            command: "htop".into(),
+            icon: String::new(),
+            terminal: true,
+        };
         assert_eq!(from_entry(&to_entry(&t, None)), Some(t));
-        assert_eq!(from_entry("[Desktop Entry]\nType=Application\nName=A\nExec=a\n"), None);
-        let backslash = Launcher { command: "printf 'a\\nb'".into(), ..Launcher::default() };
-        assert!(to_entry(&backslash, None).contains("\\\\\\\\n"), "the quote's backslash, escaped in the file");
-        assert_eq!(from_entry(&to_entry(&backslash, None)).unwrap().command, backslash.command);
+        assert_eq!(
+            from_entry("[Desktop Entry]\nType=Application\nName=A\nExec=a\n"),
+            None
+        );
+        let backslash = Launcher {
+            command: "printf 'a\\nb'".into(),
+            ..Launcher::default()
+        };
+        assert!(
+            to_entry(&backslash, None).contains("\\\\\\\\n"),
+            "the quote's backslash, escaped in the file"
+        );
+        assert_eq!(
+            from_entry(&to_entry(&backslash, None)).unwrap().command,
+            backslash.command
+        );
     }
 
     #[test]
     fn a_change_keeps_the_keys_not_written_here() {
         let old = "[Desktop Entry]\nType=Application\nName=Old\nName[ko]=옛\nExec=old\nStartupWMClass=foot-x\nComment=c\nX-Subline-Own=true\n\n[Desktop Action new]\nName=New\nExec=old --new\n";
-        let l = Launcher { name: "New name".into(), command: "foot".into(), ..Default::default() };
+        let l = Launcher {
+            name: "New name".into(),
+            command: "foot".into(),
+            ..Default::default()
+        };
         let text = to_entry(&l, Some(old));
         assert_eq!(
             text,
@@ -192,9 +289,15 @@ mod tests {
 
     #[test]
     fn file_names() {
-        assert_eq!(file_name("Foot (shpool)", |_| false), "own-foot-shpool.desktop");
+        assert_eq!(
+            file_name("Foot (shpool)", |_| false),
+            "own-foot-shpool.desktop"
+        );
         assert_eq!(file_name("터미널", |_| false), "own-app.desktop");
-        assert_eq!(file_name("htop", |f| f == "own-htop.desktop"), "own-htop-2.desktop");
+        assert_eq!(
+            file_name("htop", |f| f == "own-htop.desktop"),
+            "own-htop-2.desktop"
+        );
     }
 
     #[test]
@@ -202,12 +305,30 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("subline-launchers-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let b = Launcher { name: "B".into(), command: "b".into(), ..Default::default() };
-        let a = Launcher { name: "a".into(), command: "a".into(), ..Default::default() };
+        let b = Launcher {
+            name: "B".into(),
+            command: "b".into(),
+            ..Default::default()
+        };
+        let a = Launcher {
+            name: "a".into(),
+            command: "a".into(),
+            ..Default::default()
+        };
         std::fs::write(dir.join("own-b.desktop"), to_entry(&b, None)).unwrap();
         std::fs::write(dir.join("own-a.desktop"), to_entry(&a, None)).unwrap();
-        std::fs::write(dir.join("other.desktop"), "[Desktop Entry]\nType=Application\nName=O\nExec=o\n").unwrap();
-        assert_eq!(list(&dir), [("own-a.desktop".to_owned(), a), ("own-b.desktop".to_owned(), b)]);
+        std::fs::write(
+            dir.join("other.desktop"),
+            "[Desktop Entry]\nType=Application\nName=O\nExec=o\n",
+        )
+        .unwrap();
+        assert_eq!(
+            list(&dir),
+            [
+                ("own-a.desktop".to_owned(), a),
+                ("own-b.desktop".to_owned(), b)
+            ]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

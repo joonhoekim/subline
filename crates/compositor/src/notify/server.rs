@@ -10,8 +10,8 @@ use std::{
 use smithay::reexports::calloop::{LoopHandle, channel};
 use zbus::zvariant::OwnedValue;
 
-use crate::{motion::Slide, panel::PageId, state::Subline};
 use super::*;
+use crate::{motion::Slide, panel::PageId, state::Subline};
 
 pub(super) const PATH: &str = "/org/freedesktop/Notifications";
 pub(super) const IFACE: &str = "org.freedesktop.Notifications";
@@ -50,15 +50,38 @@ impl Server {
     ) -> u32 {
         // Asked now, while the sender (notify-send, say) is still there.
         let pid = match (header.sender(), zbus::fdo::DBusProxy::new(conn).await) {
-            (Some(sender), Ok(bus)) => bus.get_connection_unix_process_id(sender.clone().into()).await.ok(),
+            (Some(sender), Ok(bus)) => bus
+                .get_connection_unix_process_id(sender.clone().into())
+                .await
+                .ok(),
             _ => None,
         };
-        let id = if replaces_id != 0 { replaces_id } else { self.next.fetch_add(1, Ordering::Relaxed) };
-        let text = |key: &str| hints.get(key).and_then(|v| v.downcast_ref::<&str>().ok()).filter(|s| !s.is_empty()).map(str::to_owned);
-        let flag = |key: &str| hints.get(key).and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false);
+        let id = if replaces_id != 0 {
+            replaces_id
+        } else {
+            self.next.fetch_add(1, Ordering::Relaxed)
+        };
+        let text = |key: &str| {
+            hints
+                .get(key)
+                .and_then(|v| v.downcast_ref::<&str>().ok())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        let flag = |key: &str| {
+            hints
+                .get(key)
+                .and_then(|v| v.downcast_ref::<bool>().ok())
+                .unwrap_or(false)
+        };
         let now = Instant::now();
-        let image = ["image-data", "image_data", "icon_data"].iter().find_map(|key| hints.get(*key)).and_then(|v| image_data(v));
-        let icon = text("image-path").or_else(|| text("image_path")).or(Some(app_icon).filter(|s| !s.is_empty()));
+        let image = ["image-data", "image_data", "icon_data"]
+            .iter()
+            .find_map(|key| hints.get(*key))
+            .and_then(|v| image_data(v));
+        let icon = text("image-path")
+            .or_else(|| text("image_path"))
+            .or(Some(app_icon).filter(|s| !s.is_empty()));
         let note = Note {
             id,
             app: app_name,
@@ -68,12 +91,19 @@ impl Server {
             pid,
             summary: plain(&summary),
             body: plain(&body),
-            actions: actions.chunks_exact(2).map(|p| (p[0].clone(), p[1].clone())).collect(),
-            critical: hints.get("urgency").and_then(|v| v.downcast_ref::<u8>().ok()) == Some(2),
+            actions: actions
+                .chunks_exact(2)
+                .map(|p| (p[0].clone(), p[1].clone()))
+                .collect(),
+            critical: hints
+                .get("urgency")
+                .and_then(|v| v.downcast_ref::<u8>().ok())
+                == Some(2),
             transient: flag("transient"),
             resident: flag("resident"),
             urgent: false,
-            expires: (expire_timeout > 0).then(|| now + Duration::from_millis(expire_timeout as u64)),
+            expires: (expire_timeout > 0)
+                .then(|| now + Duration::from_millis(expire_timeout as u64)),
             arrived: now,
             came: subline_desktop::time::epoch(),
             answer: None,
@@ -98,7 +128,10 @@ impl Subline {
     /// hold up the frames; another server holding it is left alone.
     fn notes_start(&mut self, handle: &LoopHandle<'static, crate::state::State>) {
         let (tx, rx) = channel::channel();
-        let server = Server { next: AtomicU32::new(1), tx: Mutex::new(tx.clone()) };
+        let server = Server {
+            next: AtomicU32::new(1),
+            tx: Mutex::new(tx.clone()),
+        };
         if handle
             .insert_source(rx, |event, _, state| {
                 if let channel::Event::Msg(message) = event {
@@ -110,10 +143,15 @@ impl Subline {
             return;
         }
         self.note_bus.starting = true;
-        let spawned = std::thread::Builder::new().name("notifications".into()).spawn(move || {
-            let conn = zbus::blocking::connection::Builder::session().and_then(|b| b.serve_at(PATH, server)).and_then(|b| b.name(IFACE)).and_then(|b| b.build());
-            let _ = tx.send(Message::Served(conn));
-        });
+        let spawned = std::thread::Builder::new()
+            .name("notifications".into())
+            .spawn(move || {
+                let conn = zbus::blocking::connection::Builder::session()
+                    .and_then(|b| b.serve_at(PATH, server))
+                    .and_then(|b| b.name(IFACE))
+                    .and_then(|b| b.build());
+                let _ = tx.send(Message::Served(conn));
+            });
         if spawned.is_err() {
             self.note_bus.starting = false;
         }
@@ -156,7 +194,10 @@ impl Subline {
                 let id = note.id;
                 tracing::debug!(id, app = note.app, summary = note.summary, "notification");
                 let wake = note.expires;
-                let show = self.notes.shows(note.critical || note.urgent, self.desk().shell.panel.showing(PageId::Notifications));
+                let show = self.notes.shows(
+                    note.critical || note.urgent,
+                    self.desk().shell.panel.showing(PageId::Notifications),
+                );
                 let critical = note.critical;
                 let was = self.notes_places(now);
                 for gone in self.notes.add(note) {
@@ -167,7 +208,10 @@ impl Subline {
                     self.notes_slide_from(was);
                 }
                 if show {
-                    if let Some(until) = self.notes.banner_up(id, critical, now, self.recognizer.config.spring_omega) {
+                    if let Some(until) =
+                        self.notes
+                            .banner_up(id, critical, now, self.recognizer.config.spring_omega)
+                    {
                         self.wake_at(until);
                     }
                 } else if self.notes.list[0].transient {
@@ -185,7 +229,13 @@ impl Subline {
 
     pub(super) fn notes_closed(&self, id: u32, reason: u32) {
         if let Some(conn) = &self.note_bus.conn
-            && let Err(err) = conn.emit_signal(None::<&str>, PATH, IFACE, "NotificationClosed", &(id, reason))
+            && let Err(err) = conn.emit_signal(
+                None::<&str>,
+                PATH,
+                IFACE,
+                "NotificationClosed",
+                &(id, reason),
+            )
         {
             tracing::warn!(%err, "NotificationClosed");
         }

@@ -6,7 +6,10 @@
 mod menu;
 mod watcher;
 
-use std::{collections::HashMap, sync::{Arc, mpsc}};
+use std::{
+    collections::HashMap,
+    sync::{Arc, mpsc},
+};
 
 use zbus::zvariant::OwnedValue;
 
@@ -62,7 +65,10 @@ pub struct Item {
 
 impl Item {
     pub fn name(&self) -> &str {
-        [&self.title, &self.tooltip, &self.id].into_iter().find(|s| !s.is_empty()).map_or("", |s| s.as_str())
+        [&self.title, &self.tooltip, &self.id]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .map_or("", |s| s.as_str())
     }
 
     pub fn shown(&self) -> bool {
@@ -103,7 +109,9 @@ impl Tray {
     }
 
     pub fn attention(&self) -> bool {
-        self.items.iter().any(|i| i.status == Status::NeedsAttention)
+        self.items
+            .iter()
+            .any(|i| i.status == Status::NeedsAttention)
     }
 
     pub fn item(&self, key: &str) -> Option<&Item> {
@@ -112,22 +120,43 @@ impl Tray {
 
     /// The menu of `key`, if that is the one read.
     pub fn menu_of(&self, key: &str) -> Option<&Node> {
-        self.menu.as_ref().filter(|m| m.item == key).map(|m| &m.root)
+        self.menu
+            .as_ref()
+            .filter(|m| m.item == key)
+            .map(|m| &m.root)
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TrayCommand {
     /// At this point on the screen.
-    Activate { key: String, x: i32, y: i32 },
-    ContextMenu { key: String, x: i32, y: i32 },
-    Scroll { key: String, delta: i32, horizontal: bool },
+    Activate {
+        key: String,
+        x: i32,
+        y: i32,
+    },
+    ContextMenu {
+        key: String,
+        x: i32,
+        y: i32,
+    },
+    Scroll {
+        key: String,
+        delta: i32,
+        horizontal: bool,
+    },
     /// Its menu read, and kept read while it is open.
     OpenMenu(String),
     CloseMenu,
     /// A submenu about to be shown, which some apps fill only now.
-    AboutToShow { key: String, id: i32 },
-    Clicked { key: String, id: i32 },
+    AboutToShow {
+        key: String,
+        id: i32,
+    },
+    Clicked {
+        key: String,
+        id: i32,
+    },
 }
 
 /// Where the tray thread takes commands.
@@ -147,23 +176,44 @@ const KEPT_PX: u32 = 128;
 /// The spec's a(iiay), picked and made premultiplied.
 fn pixmap(value: &OwnedValue) -> Option<Arc<Pixels>> {
     let list = <Vec<(i32, i32, Vec<u8>)>>::try_from(value.try_clone().ok()?).ok()?;
-    pick(&list).and_then(|(w, h, data)| argb32_pixels(*w, *h, data)).map(|(px, w, h)| Arc::new(crate::picture::shrink(&px, w, h, KEPT_PX)))
+    pick(&list)
+        .and_then(|(w, h, data)| argb32_pixels(*w, *h, data))
+        .map(|(px, w, h)| Arc::new(crate::picture::shrink(&px, w, h, KEPT_PX)))
 }
 
 fn pick(list: &[(i32, i32, Vec<u8>)]) -> Option<&(i32, i32, Vec<u8>)> {
-    let ok = || list.iter().filter(|(w, h, d)| *w > 0 && *h > 0 && d.len() >= (*w as usize) * (*h as usize) * 4);
-    ok().filter(|(w, h, _)| (*w).max(*h) >= PIXMAP_PX).min_by_key(|(w, h, _)| (*w).max(*h)).or_else(|| ok().max_by_key(|(w, h, _)| (*w).max(*h)))
+    let ok = || {
+        list.iter()
+            .filter(|(w, h, d)| *w > 0 && *h > 0 && d.len() >= (*w as usize) * (*h as usize) * 4)
+    };
+    ok().filter(|(w, h, _)| (*w).max(*h) >= PIXMAP_PX)
+        .min_by_key(|(w, h, _)| (*w).max(*h))
+        .or_else(|| ok().max_by_key(|(w, h, _)| (*w).max(*h)))
 }
 
 fn text(props: &HashMap<String, OwnedValue>, key: &str) -> String {
     props
         .get(key)
-        .and_then(|v| v.downcast_ref::<&str>().ok().map(str::to_owned).or_else(|| v.downcast_ref::<zbus::zvariant::ObjectPath>().ok().map(|p| p.to_string())))
+        .and_then(|v| {
+            v.downcast_ref::<&str>()
+                .ok()
+                .map(str::to_owned)
+                .or_else(|| {
+                    v.downcast_ref::<zbus::zvariant::ObjectPath>()
+                        .ok()
+                        .map(|p| p.to_string())
+                })
+        })
         .unwrap_or_default()
 }
 
 /// The name found where it is, else the pixmap, else the name for the app icons to try.
-fn icon(props: &HashMap<String, OwnedValue>, name_key: &str, pixmap_key: &str, theme_path: &str) -> TrayIcon {
+fn icon(
+    props: &HashMap<String, OwnedValue>,
+    name_key: &str,
+    pixmap_key: &str,
+    theme_path: &str,
+) -> TrayIcon {
     let name = text(props, name_key);
     if let Some(path) = crate::icons::status_icon_path(&name, theme_path) {
         return TrayIcon::Named(path.to_string_lossy().into_owned());
@@ -171,7 +221,11 @@ fn icon(props: &HashMap<String, OwnedValue>, name_key: &str, pixmap_key: &str, t
     if let Some(pixels) = props.get(pixmap_key).and_then(pixmap) {
         return TrayIcon::Pixels(pixels);
     }
-    if name.is_empty() { TrayIcon::None } else { TrayIcon::Named(name) }
+    if name.is_empty() {
+        TrayIcon::None
+    } else {
+        TrayIcon::Named(name)
+    }
 }
 
 /// What GetAll of org.kde.StatusNotifierItem says, into the item.
@@ -185,20 +239,34 @@ pub fn read_props(item: &mut Item, props: &HashMap<String, OwnedValue>) {
         _ => Status::Active,
     };
     item.icon = icon(props, "IconName", "IconPixmap", &theme_path);
-    item.attention = icon(props, "AttentionIconName", "AttentionIconPixmap", &theme_path);
+    item.attention = icon(
+        props,
+        "AttentionIconName",
+        "AttentionIconPixmap",
+        &theme_path,
+    );
     item.tooltip = props
         .get("ToolTip")
-        .and_then(|v| <(String, Vec<(i32, i32, Vec<u8>)>, String, String)>::try_from(v.try_clone().ok()?).ok())
+        .and_then(|v| {
+            <(String, Vec<(i32, i32, Vec<u8>)>, String, String)>::try_from(v.try_clone().ok()?).ok()
+        })
         .map(|(_, _, title, _)| title)
         .unwrap_or_default();
-    item.item_is_menu = props.get("ItemIsMenu").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false);
+    item.item_is_menu = props
+        .get("ItemIsMenu")
+        .and_then(|v| v.downcast_ref::<bool>().ok())
+        .unwrap_or(false);
     item.menu = Some(text(props, "Menu")).filter(|m| !m.is_empty() && m != "/");
 }
 
 /// Where a registration points: a bus name means its /StatusNotifierItem; a path (as Ayatana
 /// sends it) is on the bus name that called.
 pub fn registered(service: &str, sender: &str) -> (String, String) {
-    if service.starts_with('/') { (sender.to_owned(), service.to_owned()) } else { (service.to_owned(), "/StatusNotifierItem".to_owned()) }
+    if service.starts_with('/') {
+        (sender.to_owned(), service.to_owned())
+    } else {
+        (service.to_owned(), "/StatusNotifierItem".to_owned())
+    }
 }
 
 #[cfg(test)]
@@ -207,14 +275,29 @@ mod tests {
     use zbus::zvariant::Value;
 
     fn props(pairs: Vec<(&str, Value)>) -> HashMap<String, OwnedValue> {
-        pairs.into_iter().map(|(k, v)| (k.to_owned(), OwnedValue::try_from(v).unwrap())).collect()
+        pairs
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), OwnedValue::try_from(v).unwrap()))
+            .collect()
     }
 
     #[test]
     fn a_registration_is_a_name_or_a_path() {
-        assert_eq!(registered("org.kde.StatusNotifierItem-5-1", ":1.9"), ("org.kde.StatusNotifierItem-5-1".into(), "/StatusNotifierItem".into()));
-        assert_eq!(registered(":1.7", ":1.7"), (":1.7".into(), "/StatusNotifierItem".into()));
-        assert_eq!(registered("/org/ayatana/NotificationItem/nm", ":1.9"), (":1.9".into(), "/org/ayatana/NotificationItem/nm".into()));
+        assert_eq!(
+            registered("org.kde.StatusNotifierItem-5-1", ":1.9"),
+            (
+                "org.kde.StatusNotifierItem-5-1".into(),
+                "/StatusNotifierItem".into()
+            )
+        );
+        assert_eq!(
+            registered(":1.7", ":1.7"),
+            (":1.7".into(), "/StatusNotifierItem".into())
+        );
+        assert_eq!(
+            registered("/org/ayatana/NotificationItem/nm", ":1.9"),
+            (":1.9".into(), "/org/ayatana/NotificationItem/nm".into())
+        );
     }
 
     #[test]
@@ -229,21 +312,45 @@ mod tests {
                 ("Status", Value::from("NeedsAttention")),
                 ("IconName", Value::from("subline-no-such-icon")),
                 ("AttentionIconPixmap", Value::from(vec![small.clone(), big])),
-                ("ToolTip", Value::from(("", Vec::<(i32, i32, Vec<u8>)>::new(), "Tip", "body"))),
+                (
+                    "ToolTip",
+                    Value::from(("", Vec::<(i32, i32, Vec<u8>)>::new(), "Tip", "body")),
+                ),
                 ("ItemIsMenu", Value::from(true)),
-                ("Menu", Value::from(zbus::zvariant::ObjectPath::try_from("/MenuBar").unwrap())),
+                (
+                    "Menu",
+                    Value::from(zbus::zvariant::ObjectPath::try_from("/MenuBar").unwrap()),
+                ),
             ]),
         );
-        assert_eq!((item.id.as_str(), item.name(), item.status), ("app", "Tip", Status::NeedsAttention));
-        assert_eq!(item.icon, TrayIcon::Named("subline-no-such-icon".into()), "not found: left for the app icons");
-        let TrayIcon::Pixels(p) = item.icon_now() else { panic!("{:?}", item.icon_now()) };
+        assert_eq!(
+            (item.id.as_str(), item.name(), item.status),
+            ("app", "Tip", Status::NeedsAttention)
+        );
+        assert_eq!(
+            item.icon,
+            TrayIcon::Named("subline-no-such-icon".into()),
+            "not found: left for the app icons"
+        );
+        let TrayIcon::Pixels(p) = item.icon_now() else {
+            panic!("{:?}", item.icon_now())
+        };
         assert_eq!((p.1, p.2), (64, 64), "the smallest at least 64");
         assert!(item.item_is_menu);
         assert_eq!(item.menu.as_deref(), Some("/MenuBar"));
-        read_props(&mut item, &props(vec![("Status", Value::from("Passive")), ("Title", Value::from("T")), ("IconPixmap", Value::from(vec![small]))]));
+        read_props(
+            &mut item,
+            &props(vec![
+                ("Status", Value::from("Passive")),
+                ("Title", Value::from("T")),
+                ("IconPixmap", Value::from(vec![small])),
+            ]),
+        );
         assert!(!item.shown());
         assert_eq!(item.name(), "T");
-        let TrayIcon::Pixels(p) = item.icon_now() else { panic!() };
+        let TrayIcon::Pixels(p) = item.icon_now() else {
+            panic!()
+        };
         assert_eq!(p.1, 16, "else the biggest");
         assert_eq!(item.menu, None);
     }

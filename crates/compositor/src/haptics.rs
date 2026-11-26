@@ -9,7 +9,8 @@ use std::{
 /// `struct ff_effect` on 64-bit Linux: 48 bytes, the union at offset 16.
 const FF_EFFECT_SIZE: usize = 48;
 /// `_IOW('E', 0x80, struct ff_effect)`.
-const EVIOCSFF: libc::c_ulong = 0x4000_0000 | ((FF_EFFECT_SIZE as libc::c_ulong) << 16) | (0x45 << 8) | 0x80;
+const EVIOCSFF: libc::c_ulong =
+    0x4000_0000 | ((FF_EFFECT_SIZE as libc::c_ulong) << 16) | (0x45 << 8) | 0x80;
 const EV_FF: u16 = 0x15;
 const FF_RUMBLE: u16 = 0x50;
 
@@ -57,7 +58,11 @@ pub fn magnitude(strength: f64) -> u16 {
 /// The (length in ms, strong magnitude) of each pulse a motor holds, from the tick's and the
 /// key's magnitudes.
 fn pulses((tick, key): (u16, u16)) -> [(u16, u16); 3] {
-    [(TICK_MS, tick), (KEY_MS, key), (BUZZ_MS, (f64::from(tick) * BUZZ_OF_TICK).round() as u16)]
+    [
+        (TICK_MS, tick),
+        (KEY_MS, key),
+        (BUZZ_MS, (f64::from(tick) * BUZZ_OF_TICK).round() as u16),
+    ]
 }
 
 impl Haptics {
@@ -66,7 +71,11 @@ impl Haptics {
         let magnitudes = (magnitude(strength), magnitude(key_strength));
         let [tick, key, buzz] = pulses(magnitudes);
         let mut motors = Vec::new();
-        for entry in fs::read_dir("/sys/class/input").into_iter().flatten().flatten() {
+        for entry in fs::read_dir("/sys/class/input")
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if !name.starts_with("event") {
@@ -77,10 +86,23 @@ impl Haptics {
                 continue;
             }
             let path = format!("/dev/input/{name}");
-            let motor = OpenOptions::new().read(true).write(true).open(&path).and_then(|file| {
-                let (tick, key, buzz) = (upload(&file, tick, None)?, upload(&file, key, None)?, upload(&file, buzz, None)?);
-                Ok(Motor { file, tick, key, buzz })
-            });
+            let motor = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&path)
+                .and_then(|file| {
+                    let (tick, key, buzz) = (
+                        upload(&file, tick, None)?,
+                        upload(&file, key, None)?,
+                        upload(&file, buzz, None)?,
+                    );
+                    Ok(Motor {
+                        file,
+                        tick,
+                        key,
+                        buzz,
+                    })
+                });
             match motor {
                 Ok(motor) => motors.push(motor),
                 Err(err) => tracing::warn!(path, %err, "haptics motor"),
@@ -105,7 +127,11 @@ impl Haptics {
         self.magnitudes = magnitudes;
         let pulses = pulses(magnitudes);
         for motor in &mut self.motors {
-            for (pulse, id) in pulses.into_iter().zip([&mut motor.tick, &mut motor.key, &mut motor.buzz]) {
+            for (pulse, id) in
+                pulses
+                    .into_iter()
+                    .zip([&mut motor.tick, &mut motor.key, &mut motor.buzz])
+            {
                 match upload(&motor.file, pulse, Some(*id)) {
                     Ok(new) => *id = new,
                     Err(err) => tracing::warn!(%err, "haptics: a pulse not changed"),
@@ -137,7 +163,10 @@ impl Haptics {
 fn seat_of(event_node: &str) -> String {
     smithay::reexports::udev::Device::from_subsystem_sysname("input".into(), event_node.into())
         .ok()
-        .and_then(|d| d.property_value("ID_SEAT").map(|s| s.to_string_lossy().into_owned()))
+        .and_then(|d| {
+            d.property_value("ID_SEAT")
+                .map(|s| s.to_string_lossy().into_owned())
+        })
         .unwrap_or_else(|| "seat0".into())
 }
 
@@ -170,7 +199,10 @@ mod tests {
 
     #[test]
     fn the_buzz_follows_the_tick() {
-        assert_eq!(super::pulses((0xffff, 0x9000)), [(18, 0xffff), (10, 0x9000), (60, 0x6666)]);
+        assert_eq!(
+            super::pulses((0xffff, 0x9000)),
+            [(18, 0xffff), (10, 0x9000), (60, 0x6666)]
+        );
         assert_eq!(super::pulses((0x8000, 0x9000))[2], (60, 0x3333));
     }
 }

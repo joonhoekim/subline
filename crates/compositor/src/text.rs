@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 
-use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap};
+use cosmic_text::{
+    Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap,
+};
 use smithay::{
     backend::{
         allocator::Fourcc,
-        renderer::{
-            element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
+        renderer::element::{
+            Kind,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
         },
     },
     utils::{Logical, Point, Rectangle, Size, Transform},
@@ -32,13 +32,23 @@ impl Default for Text {
         families(&mut db, system_family);
         monospaced_only(&mut db, &system_monospaced());
         let locale = sys_locale::get_locale().unwrap_or_else(|| "en-US".into());
-        Self { fonts: FontSystem::new_with_locale_and_db(locale, db), cache: SwashCache::new(), mono: false }
+        Self {
+            fonts: FontSystem::new_with_locale_and_db(locale, db),
+            cache: SwashCache::new(),
+            mono: false,
+        }
     }
 }
 
 /// The first families of fontconfig's order for monospace.
 fn system_monospaced() -> Vec<String> {
-    let Ok(out) = std::process::Command::new("fc-match").args(["-s", "-f", "%{family[0]}\\n", "monospace"]).stdin(std::process::Stdio::null()).output() else { return Vec::new() };
+    let Ok(out) = std::process::Command::new("fc-match")
+        .args(["-s", "-f", "%{family[0]}\\n", "monospace"])
+        .stdin(std::process::Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
     let mut names: Vec<String> = Vec::new();
     for name in String::from_utf8_lossy(&out.stdout).lines() {
         if names.len() == MONOSPACED_KEPT {
@@ -56,9 +66,19 @@ const MONOSPACED_KEPT: usize = 4;
 /// Only the monospace family and `keep` stay monospaced. cosmic-text opens, and keeps open, every
 /// monospaced face to rank them for a word its monospace family can't show whole.
 fn monospaced_only(db: &mut cosmic_text::fontdb::Database, keep: &[String]) {
-    let mono = db.family_name(&cosmic_text::fontdb::Family::Monospace).to_owned();
-    let kept = |f: &cosmic_text::fontdb::FaceInfo| f.families.iter().any(|(n, _)| *n == mono || keep.contains(n));
-    let others: Vec<_> = db.faces().filter(|f| f.monospaced && !kept(f)).cloned().collect();
+    let mono = db
+        .family_name(&cosmic_text::fontdb::Family::Monospace)
+        .to_owned();
+    let kept = |f: &cosmic_text::fontdb::FaceInfo| {
+        f.families
+            .iter()
+            .any(|(n, _)| *n == mono || keep.contains(n))
+    };
+    let others: Vec<_> = db
+        .faces()
+        .filter(|f| f.monospaced && !kept(f))
+        .cloned()
+        .collect();
     for mut face in others {
         db.remove_face(face.id);
         face.monospaced = false;
@@ -69,7 +89,11 @@ fn monospaced_only(db: &mut cosmic_text::fontdb::Database, keep: &[String]) {
 /// The family fontconfig gives for `alias`: its rules (bindings, priorities, conditions) are more
 /// than the font database reads of them.
 fn system_family(alias: &str) -> Option<String> {
-    let out = std::process::Command::new("fc-match").args(["-f", "%{family[0]}", alias]).stdin(std::process::Stdio::null()).output().ok()?;
+    let out = std::process::Command::new("fc-match")
+        .args(["-f", "%{family[0]}", alias])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
     let name = String::from_utf8(out.stdout).ok()?.trim().to_owned();
     (out.status.success() && !name.is_empty()).then_some(name)
 }
@@ -79,7 +103,10 @@ fn system_family(alias: &str) -> Option<String> {
 /// monospaced one is missing, the first monospaced family there is, or text falls back to a
 /// proportional one.
 fn families(db: &mut cosmic_text::fontdb::Database, system: impl Fn(&str) -> Option<String>) {
-    let have = |db: &cosmic_text::fontdb::Database, name: &str| db.faces().any(|f| f.families.iter().any(|(n, _)| n == name));
+    let have = |db: &cosmic_text::fontdb::Database, name: &str| {
+        db.faces()
+            .any(|f| f.families.iter().any(|(n, _)| n == name))
+    };
     if let Some(name) = system("sans-serif").filter(|n| have(db, n)) {
         db.set_sans_serif_family(name);
     }
@@ -87,11 +114,17 @@ fn families(db: &mut cosmic_text::fontdb::Database, system: impl Fn(&str) -> Opt
         db.set_monospace_family(name);
         return;
     }
-    let wanted = db.family_name(&cosmic_text::fontdb::Family::Monospace).to_owned();
+    let wanted = db
+        .family_name(&cosmic_text::fontdb::Family::Monospace)
+        .to_owned();
     if have(db, &wanted) {
         return;
     }
-    let found = db.faces().filter(|f| f.monospaced && !f.post_script_name.contains("Emoji")).filter_map(|f| f.families.first().map(|(n, _)| n.clone())).min();
+    let found = db
+        .faces()
+        .filter(|f| f.monospaced && !f.post_script_name.contains("Emoji"))
+        .filter_map(|f| f.families.first().map(|(n, _)| n.clone()))
+        .min();
     if let Some(name) = found {
         db.set_monospace_family(name);
     }
@@ -105,7 +138,11 @@ pub struct Block {
     pub bold: bool,
 }
 
-pub const LINE: Block = Block { width: 0, lines: 1, bold: false };
+pub const LINE: Block = Block {
+    width: 0,
+    lines: 1,
+    bold: false,
+};
 
 pub struct Label {
     buffer: MemoryRenderBuffer,
@@ -133,7 +170,10 @@ impl Label {
         R: crate::bake::Bake,
     {
         let src = Rectangle::from_size((self.pixels.0 as f64, self.pixels.1 as f64).into());
-        let (loc, size) = (loc - Point::from((self.pad, self.pad)), self.size + Size::from((2 * self.pad, 2 * self.pad)));
+        let (loc, size) = (
+            loc - Point::from((self.pad, self.pad)),
+            self.size + Size::from((2 * self.pad, 2 * self.pad)),
+        );
         MemoryRenderBufferRenderElement::from_buffer(
             renderer,
             loc.to_f64().to_physical(scale),
@@ -189,8 +229,20 @@ impl Label {
     where
         R: crate::bake::Bake,
     {
-        let src = Rectangle::new((0.0, rows.start as f64).into(), (self.pixels.0 as f64, (rows.end - rows.start) as f64).into());
-        MemoryRenderBufferRenderElement::from_buffer(renderer, loc.to_f64().to_physical(scale), &self.buffer, Some(alpha), Some(src), Some(size), Kind::Unspecified).ok()
+        let src = Rectangle::new(
+            (0.0, rows.start as f64).into(),
+            (self.pixels.0 as f64, (rows.end - rows.start) as f64).into(),
+        );
+        MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            loc.to_f64().to_physical(scale),
+            &self.buffer,
+            Some(alpha),
+            Some(src),
+            Some(size),
+            Kind::Unspecified,
+        )
+        .ok()
     }
 
     /// The columns `cols` (buffer pixels) of the picture, at `loc`, `size` big (logical).
@@ -206,8 +258,20 @@ impl Label {
     where
         R: crate::bake::Bake,
     {
-        let src = Rectangle::new((cols.start as f64, 0.0).into(), ((cols.end - cols.start) as f64, self.pixels.1 as f64).into());
-        MemoryRenderBufferRenderElement::from_buffer(renderer, loc.to_f64().to_physical(scale), &self.buffer, Some(alpha), Some(src), Some(size), Kind::Unspecified).ok()
+        let src = Rectangle::new(
+            (cols.start as f64, 0.0).into(),
+            ((cols.end - cols.start) as f64, self.pixels.1 as f64).into(),
+        );
+        MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            loc.to_f64().to_physical(scale),
+            &self.buffer,
+            Some(alpha),
+            Some(src),
+            Some(size),
+            Kind::Unspecified,
+        )
+        .ok()
     }
 
     /// Its width in buffer pixels.
@@ -231,7 +295,11 @@ impl Text {
         let wrap = block.width > 0;
         buffer.set_wrap(if wrap { Wrap::WordOrGlyph } else { Wrap::None });
         buffer.set_size(wrap.then_some(block.width as f32), None);
-        let weight = if block.bold { Weight::BOLD } else { Weight::NORMAL };
+        let weight = if block.bold {
+            Weight::BOLD
+        } else {
+            Weight::NORMAL
+        };
         let joined;
         let text = if wrap {
             joined = keep_words(text);
@@ -239,58 +307,121 @@ impl Text {
         } else {
             text
         };
-        let family = if self.mono { Family::Monospace } else { Family::SansSerif };
-        buffer.set_text(text, &Attrs::new().family(family).weight(weight), Shaping::Advanced, None);
+        let family = if self.mono {
+            Family::Monospace
+        } else {
+            Family::SansSerif
+        };
+        buffer.set_text(
+            text,
+            &Attrs::new().family(family).weight(weight),
+            Shaping::Advanced,
+            None,
+        );
         buffer.shape_until_scroll(&mut self.fonts, false);
-        let (w, lines) = buffer.layout_runs().take(block.lines.max(1)).fold((0.0f32, 0), |(w, n), run| (w.max(run.line_w), n + 1));
+        let (w, lines) = buffer
+            .layout_runs()
+            .take(block.lines.max(1))
+            .fold((0.0f32, 0), |(w, n), run| (w.max(run.line_w), n + 1));
         (buffer, w, lines)
     }
 
     pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
         let (_, w, lines) = self.shape(text, size, block);
-        Size::from((w.ceil() as i32, lines.max(1) as i32 * (size * 1.25).ceil() as i32))
+        Size::from((
+            w.ceil() as i32,
+            lines.max(1) as i32 * (size * 1.25).ceil() as i32,
+        ))
     }
 
     /// `size` is the font size in logical pixels; the buffer is drawn at `scale` for sharpness.
     /// A `halo` (premultiplied) with any alpha is a soft shadow of that colour around the glyphs.
-    fn render(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64, block: Block, halo: [u8; 4]) -> Label {
+    fn render(
+        &mut self,
+        text: &str,
+        size: f32,
+        color: [u8; 4],
+        scale: f64,
+        block: Block,
+        halo: [u8; 4],
+    ) -> Label {
         let px = size * scale as f32;
-        let scaled = Block { width: (block.width as f64 * scale).round() as i32, ..block };
+        let scaled = Block {
+            width: (block.width as f64 * scale).round() as i32,
+            ..block
+        };
         let (mut buffer, w, lines) = self.shape(text, px, scaled);
         let width = (w.ceil() as i32).max(1);
         let height = ((lines.max(1) as f32 * (px * 1.25).ceil()) as i32).max(1);
         let mut pixels = vec![0u8; (width * height * 4) as usize];
         let [r, g, b, a] = color;
-        buffer.draw(&mut self.fonts, &mut self.cache, Color::rgba(r, g, b, a), |x, y, w, h, c| {
-            for dy in 0..h as i32 {
-                for dx in 0..w as i32 {
-                    let (px_x, px_y) = (x + dx, y + dy);
-                    if px_x < 0 || px_y < 0 || px_x >= width || px_y >= height {
-                        continue;
+        buffer.draw(
+            &mut self.fonts,
+            &mut self.cache,
+            Color::rgba(r, g, b, a),
+            |x, y, w, h, c| {
+                for dy in 0..h as i32 {
+                    for dx in 0..w as i32 {
+                        let (px_x, px_y) = (x + dx, y + dy);
+                        if px_x < 0 || px_y < 0 || px_x >= width || px_y >= height {
+                            continue;
+                        }
+                        let i = ((px_y * width + px_x) * 4) as usize;
+                        let alpha = c.a() as u32;
+                        if alpha <= pixels[i + 3] as u32 {
+                            continue;
+                        }
+                        // Argb8888 is B, G, R, A in memory, premultiplied.
+                        pixels[i] = (c.b() as u32 * alpha / 255) as u8;
+                        pixels[i + 1] = (c.g() as u32 * alpha / 255) as u8;
+                        pixels[i + 2] = (c.r() as u32 * alpha / 255) as u8;
+                        pixels[i + 3] = alpha as u8;
                     }
-                    let i = ((px_y * width + px_x) * 4) as usize;
-                    let alpha = c.a() as u32;
-                    if alpha <= pixels[i + 3] as u32 {
-                        continue;
-                    }
-                    // Argb8888 is B, G, R, A in memory, premultiplied.
-                    pixels[i] = (c.b() as u32 * alpha / 255) as u8;
-                    pixels[i + 1] = (c.g() as u32 * alpha / 255) as u8;
-                    pixels[i + 2] = (c.r() as u32 * alpha / 255) as u8;
-                    pixels[i + 3] = alpha as u8;
                 }
-            }
-        });
+            },
+        );
 
-        let logical = Size::from(((width as f64 / scale).round() as i32, (height as f64 / scale).round() as i32));
+        let logical = Size::from((
+            (width as f64 / scale).round() as i32,
+            (height as f64 / scale).round() as i32,
+        ));
         if halo[3] == 0 {
-            let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (width, height), 1, Transform::Normal, None);
-            return Label { buffer, pixels: (width, height), size: logical, pad: 0 };
+            let buffer = MemoryRenderBuffer::from_slice(
+                &pixels,
+                Fourcc::Argb8888,
+                (width, height),
+                1,
+                Transform::Normal,
+                None,
+            );
+            return Label {
+                buffer,
+                pixels: (width, height),
+                size: logical,
+                pad: 0,
+            };
         }
         let pad = (size * 0.3).ceil().max(2.0) as i32;
-        let (pixels, (width, height)) = haloed(&pixels, (width, height), (pad as f64 * scale).round() as i32, halo);
-        let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (width, height), 1, Transform::Normal, None);
-        Label { buffer, pixels: (width, height), size: logical, pad }
+        let (pixels, (width, height)) = haloed(
+            &pixels,
+            (width, height),
+            (pad as f64 * scale).round() as i32,
+            halo,
+        );
+        let buffer = MemoryRenderBuffer::from_slice(
+            &pixels,
+            Fourcc::Argb8888,
+            (width, height),
+            1,
+            Transform::Normal,
+            None,
+        );
+        Label {
+            buffer,
+            pixels: (width, height),
+            size: logical,
+            pad,
+        }
     }
 }
 
@@ -301,7 +432,8 @@ fn haloed(pixels: &[u8], (w, h): (i32, i32), pad: i32, halo: [u8; 4]) -> (Vec<u8
     let mut mask = vec![0f32; (pw * ph) as usize];
     for y in 0..h {
         for x in 0..w {
-            mask[((y + pad) * pw + x + pad) as usize] = pixels[((y * w + x) * 4 + 3) as usize] as f32 / 255.0;
+            mask[((y + pad) * pw + x + pad) as usize] =
+                pixels[((y * w + x) * 4 + 3) as usize] as f32 / 255.0;
         }
     }
     let r = (pad / 2).max(1);
@@ -332,7 +464,13 @@ fn haloed(pixels: &[u8], (w, h): (i32, i32), pad: i32, halo: [u8; 4]) -> (Vec<u8
 /// A box blur `r` px each way along rows (`across`) or columns, in place.
 fn blur(mask: &mut [f32], w: i32, h: i32, r: i32, across: bool) {
     let (len, lines) = if across { (w, h) } else { (h, w) };
-    let at = |line: i32, i: i32| if across { (line * w + i) as usize } else { (i * w + line) as usize };
+    let at = |line: i32, i: i32| {
+        if across {
+            (line * w + i) as usize
+        } else {
+            (i * w + line) as usize
+        }
+    };
     let mut row = vec![0f32; len as usize];
     let n = (2 * r + 1) as f32;
     for line in 0..lines {
@@ -371,37 +509,90 @@ fn keep_words(text: &str) -> String {
 impl Label {
     /// Argb8888 pixels (premultiplied) shown `size` big (logical).
     pub fn from_pixels(bgra: &[u8], pixels: (i32, i32), size: Size<i32, Logical>) -> Self {
-        let buffer = MemoryRenderBuffer::from_slice(bgra, Fourcc::Argb8888, pixels, 1, Transform::Normal, None);
-        Label { buffer, pixels, size, pad: 0 }
+        let buffer = MemoryRenderBuffer::from_slice(
+            bgra,
+            Fourcc::Argb8888,
+            pixels,
+            1,
+            Transform::Normal,
+            None,
+        );
+        Label {
+            buffer,
+            pixels,
+            size,
+            pad: 0,
+        }
     }
 
     /// An SVG drawn `size` big (logical, its view box) at `scale`.
     pub fn from_svg(svg: &str, size: Size<i32, Logical>, scale: f64) -> Self {
-        let (w, h) = (((size.w as f64 * scale).round() as u32).max(1), ((size.h as f64 * scale).round() as u32).max(1));
+        let (w, h) = (
+            ((size.w as f64 * scale).round() as u32).max(1),
+            ((size.h as f64 * scale).round() as u32).max(1),
+        );
         let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).expect("svg size");
         if let Ok(tree) = resvg::usvg::Tree::from_str(svg, &Default::default()) {
             let (kx, ky) = (w as f32 / size.w as f32, h as f32 / size.h as f32);
-            resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(kx, ky), &mut pixmap.as_mut());
+            resvg::render(
+                &tree,
+                resvg::tiny_skia::Transform::from_scale(kx, ky),
+                &mut pixmap.as_mut(),
+            );
         }
-        let bgra: Vec<u8> = pixmap.data().chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+        let bgra: Vec<u8> = pixmap
+            .data()
+            .chunks_exact(4)
+            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+            .collect();
         Label::from_pixels(&bgra, (w as i32, h as i32), size)
     }
 }
 
 /// A filled rounded rectangle (`radius` and `size` logical, `color` premultiplied RGBA).
 fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) -> Label {
-    let (w, h) = (((size.w as f64 * scale).round() as i32).max(1), ((size.h as f64 * scale).round() as i32).max(1));
+    let (w, h) = (
+        ((size.w as f64 * scale).round() as i32).max(1),
+        ((size.h as f64 * scale).round() as i32).max(1),
+    );
     let pixels = rounded_pixels(w, h, radius as f64 * scale, color);
-    let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
-    Label { buffer, pixels: (w, h), size, pad: 0 }
+    let buffer = MemoryRenderBuffer::from_slice(
+        &pixels,
+        Fourcc::Argb8888,
+        (w, h),
+        1,
+        Transform::Normal,
+        None,
+    );
+    Label {
+        buffer,
+        pixels: (w, h),
+        size,
+        pad: 0,
+    }
 }
 
 /// The outline of a rounded rectangle, `width` px wide, nothing inside it.
 fn ring(size: Size<i32, Logical>, radius: i32, width: i32, color: [u8; 4], scale: f64) -> Label {
-    let (w, h) = (((size.w as f64 * scale).round() as i32).max(1), ((size.h as f64 * scale).round() as i32).max(1));
+    let (w, h) = (
+        ((size.w as f64 * scale).round() as i32).max(1),
+        ((size.h as f64 * scale).round() as i32).max(1),
+    );
     let pixels = ring_pixels(w, h, radius, width, color, scale);
-    let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
-    Label { buffer, pixels: (w, h), size, pad: 0 }
+    let buffer = MemoryRenderBuffer::from_slice(
+        &pixels,
+        Fourcc::Argb8888,
+        (w, h),
+        1,
+        Transform::Normal,
+        None,
+    );
+    Label {
+        buffer,
+        pixels: (w, h),
+        size,
+        pad: 0,
+    }
 }
 
 /// A ring's pixels, `w` by `h`, in BGRA.
@@ -412,7 +603,13 @@ fn ring_pixels(w: i32, h: i32, radius: i32, width: i32, color: [u8; 4], scale: f
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            let inner = coverage(x as f64 - e, y as f64 - e, w as f64 - 2.0 * e, h as f64 - 2.0 * e, (r - e).max(0.0));
+            let inner = coverage(
+                x as f64 - e,
+                y as f64 - e,
+                w as f64 - 2.0 * e,
+                h as f64 - 2.0 * e,
+                (r - e).max(0.0),
+            );
             let c = (outer[i + 3] as f64 / 255.0 - inner).max(0.0);
             let [cr, cg, cb, ca] = color.map(|v| (v as f64 * c).round() as u8);
             pixels[i..i + 4].copy_from_slice(&[cb, cg, cr, ca]);
@@ -444,10 +641,23 @@ fn ring_corner(corner: Corner, radius: i32, width: i32, color: [u8; 4], scale: f
     let mut pixels = vec![0u8; (qw * qh * 4) as usize];
     for y in 0..qh {
         let from = (((y0 + y) * w + x0) * 4) as usize;
-        pixels[(y * qw * 4) as usize..((y + 1) * qw * 4) as usize].copy_from_slice(&source[from..from + (qw * 4) as usize]);
+        pixels[(y * qw * 4) as usize..((y + 1) * qw * 4) as usize]
+            .copy_from_slice(&source[from..from + (qw * 4) as usize]);
     }
-    let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (qw, qh), 1, Transform::Normal, None);
-    Label { buffer, pixels: (qw, qh), size: (radius, radius).into(), pad: 0 }
+    let buffer = MemoryRenderBuffer::from_slice(
+        &pixels,
+        Fourcc::Argb8888,
+        (qw, qh),
+        1,
+        Transform::Normal,
+        None,
+    );
+    Label {
+        buffer,
+        pixels: (qw, qh),
+        size: (radius, radius).into(),
+        pad: 0,
+    }
 }
 
 /// How much of the pixel at (`x`, `y`) a rounded rectangle `w` by `h` from the origin covers.
@@ -489,7 +699,10 @@ fn rounded_pixels(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
     };
     // Between the corners a row is one colour, and the rows between them are all the same.
     let dxs: Vec<f64> = (0..w).map(|x| outside(x as f64 + 0.5, w as f64)).collect();
-    let middle = dxs.iter().position(|&d| d == 0.0).map(|a| (a, dxs.iter().rposition(|&d| d == 0.0).unwrap_or(a)));
+    let middle = dxs
+        .iter()
+        .position(|&d| d == 0.0)
+        .map(|a| (a, dxs.iter().rposition(|&d| d == 0.0).unwrap_or(a)));
     let mut straight: Option<usize> = None;
     for y in 0..hu {
         let dy = outside(y as f64 + 0.5, h as f64);
@@ -507,7 +720,9 @@ fn rounded_pixels(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
                 let coverage = (r + 0.5 - dy).clamp(0.0, 1.0);
                 if coverage > 0.0 {
                     let px = tint(coverage);
-                    pixels[row + a * 4..row + (b + 1) * 4].chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&px));
+                    pixels[row + a * 4..row + (b + 1) * 4]
+                        .chunks_exact_mut(4)
+                        .for_each(|p| p.copy_from_slice(&px));
                 }
                 x = b + 1;
                 continue;
@@ -613,7 +828,10 @@ impl Paint {
 
     /// The system's families changed: they are asked for again, and what was drawn is let go.
     pub fn fonts_changed(&mut self) {
-        self.text = Text { mono: self.text.mono, ..Text::default() };
+        self.text = Text {
+            mono: self.text.mono,
+            ..Text::default()
+        };
         self.labels.clear();
         self.sizes.clear();
     }
@@ -632,28 +850,63 @@ impl Paint {
 
     /// What text sizes are multiplied by.
     pub fn text_scale(&self) -> f32 {
-        if self.text_scale == 0.0 { 1.0 } else { self.text_scale }
+        if self.text_scale == 0.0 {
+            1.0
+        } else {
+            self.text_scale
+        }
     }
 
     fn sized(&self, size: f32) -> f32 {
-        if self.text_scale == 0.0 { size } else { size * self.text_scale }
+        if self.text_scale == 0.0 {
+            size
+        } else {
+            size * self.text_scale
+        }
     }
 
     pub fn label(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64) -> &Label {
         self.block(text, size, color, scale, LINE)
     }
 
-    pub fn block(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64, block: Block) -> &Label {
+    pub fn block(
+        &mut self,
+        text: &str,
+        size: f32,
+        color: [u8; 4],
+        scale: f64,
+        block: Block,
+    ) -> &Label {
         self.haloed(text, size, color, scale, block, [0; 4])
     }
 
     /// A label over a soft shadow in `halo` (premultiplied; its alpha the shadow's strength), for text on a
     /// picture of any brightness. It is drawn at its place like any label; the shadow reaches past.
-    pub fn haloed(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64, block: Block, halo: [u8; 4]) -> &Label {
-        let key = (text.to_owned(), (size * 100.0) as u32, color, (scale * 100.0) as u64, block, halo);
+    pub fn haloed(
+        &mut self,
+        text: &str,
+        size: f32,
+        color: [u8; 4],
+        scale: f64,
+        block: Block,
+        halo: [u8; 4],
+    ) -> &Label {
+        let key = (
+            text.to_owned(),
+            (size * 100.0) as u32,
+            color,
+            (scale * 100.0) as u64,
+            block,
+            halo,
+        );
         let frame = self.stamp();
         let sized = self.sized(size);
-        let Self { text: raster, labels, rasters, .. } = self;
+        let Self {
+            text: raster,
+            labels,
+            rasters,
+            ..
+        } = self;
         let entry = labels.entry(key).or_insert_with(|| {
             rasters[0] += 1;
             (raster.render(text, sized, color, scale, block, halo), frame)
@@ -662,10 +915,21 @@ impl Paint {
         &entry.0
     }
 
-    pub fn rounded(&mut self, size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) -> &Label {
+    pub fn rounded(
+        &mut self,
+        size: Size<i32, Logical>,
+        radius: i32,
+        color: [u8; 4],
+        scale: f64,
+    ) -> &Label {
         let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
         let frame = self.stamp();
-        let Self { shapes, big_shape_bakes, rasters, .. } = self;
+        let Self {
+            shapes,
+            big_shape_bakes,
+            rasters,
+            ..
+        } = self;
         let entry = shapes.entry(key).or_insert_with(|| {
             rasters[1] += 1;
             let label = rounded(size, radius, color, scale);
@@ -679,7 +943,14 @@ impl Paint {
     }
 
     /// A rounded rectangle's outline alone, for a card whose fill lets what is under it show.
-    pub fn ring(&mut self, size: Size<i32, Logical>, radius: i32, width: i32, color: [u8; 4], scale: f64) -> &Label {
+    pub fn ring(
+        &mut self,
+        size: Size<i32, Logical>,
+        radius: i32,
+        width: i32,
+        color: [u8; 4],
+        scale: f64,
+    ) -> &Label {
         let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
         let frame = self.stamp();
         let Self { rings, rasters, .. } = self;
@@ -693,7 +964,14 @@ impl Paint {
 
     /// One corner of a ring `radius` round, `radius` square: with straight lines, a ring of any
     /// size that may leave a stretch out.
-    pub fn ring_corner(&mut self, corner: Corner, radius: i32, width: i32, color: [u8; 4], scale: f64) -> &Label {
+    pub fn ring_corner(
+        &mut self,
+        corner: Corner,
+        radius: i32,
+        width: i32,
+        color: [u8; 4],
+        scale: f64,
+    ) -> &Label {
         let key = (radius, radius, radius, color, (scale * 100.0) as u64);
         let frame = self.stamp();
         let Self { rings, rasters, .. } = self;
@@ -707,12 +985,19 @@ impl Paint {
 
     pub fn glyph(&mut self, glyph: Glyph, scale: f64) -> &Label {
         let frame = self.stamp();
-        let Self { glyphs, glyph_bakes, rasters, .. } = self;
-        let entry = glyphs.entry((glyph, (scale * 100.0) as u64, crate::look::generation())).or_insert_with(|| {
-            *glyph_bakes += 1;
-            rasters[2] += 1;
-            (glyph.raster(scale), frame)
-        });
+        let Self {
+            glyphs,
+            glyph_bakes,
+            rasters,
+            ..
+        } = self;
+        let entry = glyphs
+            .entry((glyph, (scale * 100.0) as u64, crate::look::generation()))
+            .or_insert_with(|| {
+                *glyph_bakes += 1;
+                rasters[2] += 1;
+                (glyph.raster(scale), frame)
+            });
         entry.1 = entry.1.max(frame);
         &entry.0
     }
@@ -720,12 +1005,19 @@ impl Paint {
     /// A picture drawn by `make` at `scale`, kept by `key`: whatever tells it from every other.
     pub fn figure(&mut self, key: u64, scale: f64, make: impl FnOnce() -> Label) -> &Label {
         let frame = self.stamp();
-        let Self { figures, figure_bakes, rasters, .. } = self;
-        let entry = figures.entry((key, (scale * 100.0) as u64)).or_insert_with(|| {
-            *figure_bakes += 1;
-            rasters[3] += 1;
-            (make(), frame)
-        });
+        let Self {
+            figures,
+            figure_bakes,
+            rasters,
+            ..
+        } = self;
+        let entry = figures
+            .entry((key, (scale * 100.0) as u64))
+            .or_insert_with(|| {
+                *figure_bakes += 1;
+                rasters[3] += 1;
+                (make(), frame)
+            });
         entry.1 = entry.1.max(frame);
         &entry.0
     }
@@ -757,11 +1049,18 @@ impl Paint {
     pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
         let frame = self.stamp();
         let sized = self.sized(size);
-        let Self { text: raster, sizes, rasters, .. } = self;
-        let entry = sizes.entry((text.to_owned(), (size * 100.0) as u32, block)).or_insert_with(|| {
-            rasters[4] += 1;
-            (raster.measure(text, sized, block), frame)
-        });
+        let Self {
+            text: raster,
+            sizes,
+            rasters,
+            ..
+        } = self;
+        let entry = sizes
+            .entry((text.to_owned(), (size * 100.0) as u32, block))
+            .or_insert_with(|| {
+                rasters[4] += 1;
+                (raster.measure(text, sized, block), frame)
+            });
         entry.1 = entry.1.max(frame);
         entry.0
     }
@@ -769,7 +1068,8 @@ impl Paint {
     /// The frame of the display `name` is done; `displays` are those there are.
     pub fn end_frame(&mut self, name: &str, displays: &[String]) {
         let now = self.frame;
-        self.drawn.retain(|(n, _)| n != name && displays.contains(n));
+        self.drawn
+            .retain(|(n, _)| n != name && displays.contains(n));
         self.drawn.push((name.to_owned(), now));
         let frame = self.drawn.iter().map(|(_, f)| *f).min().unwrap_or(now);
         let kept = |stamp: u64| stamp >= frame;
@@ -781,8 +1081,16 @@ impl Paint {
             kept(e.1)
         };
         self.labels.retain(|_, e| keep(e));
-        let shapes = self.shapes.iter().filter(|(_, e)| !kept(e.1) && e.0.area() >= BIG).map(|(k, e)| (Spare::Shape(*k), e.1, e.0.area() * 4));
-        let figures = self.figures.iter().filter(|(_, e)| !kept(e.1) && e.0.area() >= BIG).map(|(k, e)| (Spare::Figure(*k), e.1, e.0.area() * 4));
+        let shapes = self
+            .shapes
+            .iter()
+            .filter(|(_, e)| !kept(e.1) && e.0.area() >= BIG)
+            .map(|(k, e)| (Spare::Shape(*k), e.1, e.0.area() * 4));
+        let figures = self
+            .figures
+            .iter()
+            .filter(|(_, e)| !kept(e.1) && e.0.area() >= BIG)
+            .map(|(k, e)| (Spare::Figure(*k), e.1, e.0.area() * 4));
         let mut spare: Vec<_> = shapes.chain(figures).collect();
         spare.sort_by_key(|s| std::cmp::Reverse(s.1));
         let mut bytes = 0;
@@ -791,10 +1099,12 @@ impl Paint {
             bytes <= SPARE_BYTES
         });
         spare.truncate(SPARE_SHAPES);
-        self.shapes.retain(|k, e| spare.iter().any(|s| s.0 == Spare::Shape(*k)) || keep(e));
+        self.shapes
+            .retain(|k, e| spare.iter().any(|s| s.0 == Spare::Shape(*k)) || keep(e));
         self.rings.retain(|_, e| keep(e));
         self.glyphs.retain(|_, e| keep(e));
-        self.figures.retain(|k, e| spare.iter().any(|s| s.0 == Spare::Figure(*k)) || keep(e));
+        self.figures
+            .retain(|k, e| spare.iter().any(|s| s.0 == Spare::Figure(*k)) || keep(e));
         self.sizes.retain(|_, e| kept(e.1));
         self.dropped += dropped;
         self.frame += 1;
@@ -802,17 +1112,39 @@ impl Paint {
 
     /// What each cache keeps, for `subline msg mem`: the measured sizes as their entries' bytes.
     pub fn memory(&self) -> Vec<subline_ipc::MemRow> {
-        fn row<'a>(name: &str, entries: impl Iterator<Item = &'a (Label, u64)>) -> subline_ipc::MemRow {
-            let (count, bytes) = entries.fold((0, 0), |(n, b), e| (n + 1, b + e.0.area() as u64 * 4));
-            subline_ipc::MemRow { name: name.to_owned(), count, bytes, gpu: false }
+        fn row<'a>(
+            name: &str,
+            entries: impl Iterator<Item = &'a (Label, u64)>,
+        ) -> subline_ipc::MemRow {
+            let (count, bytes) =
+                entries.fold((0, 0), |(n, b), e| (n + 1, b + e.0.area() as u64 * 4));
+            subline_ipc::MemRow {
+                name: name.to_owned(),
+                count,
+                bytes,
+                gpu: false,
+            }
         }
-        let sizes = self.sizes.keys().map(|k| (k.0.len() + std::mem::size_of::<((String, u32, Block), (Size<i32, Logical>, u64))>()) as u64).sum();
+        let sizes = self
+            .sizes
+            .keys()
+            .map(|k| {
+                (k.0.len()
+                    + std::mem::size_of::<((String, u32, Block), (Size<i32, Logical>, u64))>())
+                    as u64
+            })
+            .sum();
         vec![
             row("labels", self.labels.values()),
             row("shapes", self.shapes.values().chain(self.rings.values())),
             row("glyphs", self.glyphs.values()),
             row("figures", self.figures.values()),
-            subline_ipc::MemRow { name: "text sizes".into(), count: self.sizes.len() as u64, bytes: sizes, gpu: false },
+            subline_ipc::MemRow {
+                name: "text sizes".into(),
+                count: self.sizes.len() as u64,
+                bytes: sizes,
+                gpu: false,
+            },
         ]
     }
 
@@ -845,7 +1177,15 @@ impl Paint {
     /// What `hold` holds goes at the frame's end unless used.
     pub fn release(&mut self, hold: Hold) {
         let (held, frame) = (hold.stamp(), self.frame);
-        for e in self.labels.values_mut().map(|e| &mut e.1).chain(self.shapes.values_mut().map(|e| &mut e.1)).chain(self.sizes.values_mut().map(|e| &mut e.1)).chain(self.glyphs.values_mut().map(|e| &mut e.1)).chain(self.figures.values_mut().map(|e| &mut e.1)) {
+        for e in self
+            .labels
+            .values_mut()
+            .map(|e| &mut e.1)
+            .chain(self.shapes.values_mut().map(|e| &mut e.1))
+            .chain(self.sizes.values_mut().map(|e| &mut e.1))
+            .chain(self.glyphs.values_mut().map(|e| &mut e.1))
+            .chain(self.figures.values_mut().map(|e| &mut e.1))
+        {
             if *e == held {
                 *e = frame;
             }
@@ -895,8 +1235,21 @@ mod tests {
     #[test]
     fn a_rounded_shape_is_the_same_as_drawn_pixel_by_pixel() {
         let color = [200, 120, 40, 230];
-        for (w, h, r) in [(1, 1, 0.0), (6, 6, 3.0), (40, 12, 6.0), (961, 36, 9.0), (37, 80, 12.5), (20, 20, 0.0), (5, 30, 40.0), (100, 3, 1.5)] {
-            assert_eq!(rounded_pixels(w, h, r, color), rounded_pixel_by_pixel(w, h, r, color), "{w}x{h} r{r}");
+        for (w, h, r) in [
+            (1, 1, 0.0),
+            (6, 6, 3.0),
+            (40, 12, 6.0),
+            (961, 36, 9.0),
+            (37, 80, 12.5),
+            (20, 20, 0.0),
+            (5, 30, 40.0),
+            (100, 3, 1.5),
+        ] {
+            assert_eq!(
+                rounded_pixels(w, h, r, color),
+                rounded_pixel_by_pixel(w, h, r, color),
+                "{w}x{h} r{r}"
+            );
         }
     }
 
@@ -911,10 +1264,17 @@ mod tests {
             let whole = rounded_pixels(w, h, r, color);
             for y in 0..12 {
                 assert_eq!(row(&whole, y), row(&top, y), "top row {y} at {h}");
-                assert_eq!(row(&whole, h - 1 - y), row(&bottom, 24 - y), "bottom row {y} at {h}");
+                assert_eq!(
+                    row(&whole, h - 1 - y),
+                    row(&bottom, 24 - y),
+                    "bottom row {y} at {h}"
+                );
             }
             for y in 12..h - 12 {
-                assert!(row(&whole, y).chunks(4).all(|p| p == [41, 36, 33, 247]), "middle row {y} at {h} is solid");
+                assert!(
+                    row(&whole, y).chunks(4).all(|p| p == [41, 36, 33, 247]),
+                    "middle row {y} at {h} is solid"
+                );
             }
         }
     }
@@ -928,19 +1288,43 @@ mod tests {
         assert_eq!(haloed.size, size, "laid out as the text alone");
         let pad = haloed.pad;
         assert!(pad > 0 && haloed.pixels == (pixels.0 + 2 * pad, pixels.1 + 2 * pad));
-        assert!(paint.haloed("Mm", 13.0, [255; 4], 1.0, LINE, [0; 4]).pad == 0, "no halo without alpha");
+        assert!(
+            paint.haloed("Mm", 13.0, [255; 4], 1.0, LINE, [0; 4]).pad == 0,
+            "no halo without alpha"
+        );
     }
 
     #[test]
     fn text_is_in_the_systems_families_where_they_are_installed() {
         use cosmic_text::fontdb::Family;
         let mut db = FontSystem::new().into_locale_and_db().1;
-        let (sans, mono) = (db.family_name(&Family::SansSerif).to_owned(), db.family_name(&Family::Monospace).to_owned());
-        let Some(other) = db.faces().filter_map(|f| f.families.first().map(|(n, _)| n.clone())).find(|n| *n != sans && *n != mono) else { return };
-        families(&mut db, |alias| Some(if alias == "monospace" { other.clone() } else { "none such".into() }));
+        let (sans, mono) = (
+            db.family_name(&Family::SansSerif).to_owned(),
+            db.family_name(&Family::Monospace).to_owned(),
+        );
+        let Some(other) = db
+            .faces()
+            .filter_map(|f| f.families.first().map(|(n, _)| n.clone()))
+            .find(|n| *n != sans && *n != mono)
+        else {
+            return;
+        };
+        families(&mut db, |alias| {
+            Some(if alias == "monospace" {
+                other.clone()
+            } else {
+                "none such".into()
+            })
+        });
         assert_eq!(db.family_name(&Family::Monospace), other);
-        assert_eq!(db.family_name(&Family::SansSerif), sans, "one not installed is not taken");
-        families(&mut db, |alias| (alias == "sans-serif").then(|| other.clone()));
+        assert_eq!(
+            db.family_name(&Family::SansSerif),
+            sans,
+            "one not installed is not taken"
+        );
+        families(&mut db, |alias| {
+            (alias == "sans-serif").then(|| other.clone())
+        });
         assert_eq!(db.family_name(&Family::SansSerif), other);
     }
 
@@ -948,15 +1332,27 @@ mod tests {
     fn only_the_monospace_family_and_those_kept_stay_monospaced() {
         use cosmic_text::fontdb::Family;
         let mut db = FontSystem::new().into_locale_and_db().1;
-        let mut names = db.faces().filter(|f| f.monospaced).filter_map(|f| f.families.first().map(|(n, _)| n.clone())).collect::<Vec<_>>();
+        let mut names = db
+            .faces()
+            .filter(|f| f.monospaced)
+            .filter_map(|f| f.families.first().map(|(n, _)| n.clone()))
+            .collect::<Vec<_>>();
         names.sort();
         names.dedup();
         let [mono, kept, ..] = &names[..] else { return };
         db.set_monospace_family(mono);
         let faces = db.len();
         monospaced_only(&mut db, std::slice::from_ref(kept));
-        assert_eq!(db.len(), faces, "the others are still there to fall back to");
-        assert!(db.faces().filter(|f| f.monospaced).all(|f| f.families.iter().any(|(n, _)| n == mono || n == kept)));
+        assert_eq!(
+            db.len(),
+            faces,
+            "the others are still there to fall back to"
+        );
+        assert!(
+            db.faces()
+                .filter(|f| f.monospaced)
+                .all(|f| f.families.iter().any(|(n, _)| n == mono || n == kept))
+        );
         assert!(db.faces().any(|f| f.monospaced && f.families[0].0 == *kept));
         assert_eq!(db.family_name(&Family::Monospace), mono);
     }
@@ -967,8 +1363,15 @@ mod tests {
         let sans = paint.measure("iiii", 20.0, LINE).w;
         assert!(paint.set_mono(true) && !paint.set_mono(true));
         let mono = paint.measure("iiii", 20.0, LINE).w;
-        assert_eq!(mono, paint.measure("WWWW", 20.0, LINE).w, "every letter as wide");
-        assert!(mono > sans, "narrow letters are wider monospaced: {mono} > {sans}");
+        assert_eq!(
+            mono,
+            paint.measure("WWWW", 20.0, LINE).w,
+            "every letter as wide"
+        );
+        assert!(
+            mono > sans,
+            "narrow letters are wider monospaced: {mono} > {sans}"
+        );
         assert!(paint.set_mono(false));
         assert_eq!(paint.measure("iiii", 20.0, LINE).w, sans);
     }
@@ -983,7 +1386,11 @@ mod tests {
             paint.end_frame("a", &["a".into()]);
         }
         assert_eq!(paint.big_shape_bakes, 10);
-        assert_eq!(paint.shapes.len(), SPARE_SHAPES, "only the big ones used last, and no small one");
+        assert_eq!(
+            paint.shapes.len(),
+            SPARE_SHAPES,
+            "only the big ones used last, and no small one"
+        );
         paint.rounded((309, 300).into(), 8, [1, 2, 3, 255], 1.0);
         paint.rounded((304, 300).into(), 8, [1, 2, 3, 255], 1.0);
         assert_eq!(paint.big_shape_bakes, 10);
@@ -1003,6 +1410,9 @@ mod tests {
         }
         paint.figure(1, 1.0, pane);
         paint.figure(2, 1.0, dot);
-        assert_eq!(paint.figure_bakes, 3, "the pane was kept, the dot made again");
+        assert_eq!(
+            paint.figure_bakes, 3,
+            "the pane was kept, the dot made again"
+        );
     }
 }

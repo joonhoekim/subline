@@ -9,11 +9,20 @@ use crate::{
 };
 
 /// A row of round dots across `rect`, one colour each.
-pub fn dots<R>(paint: &mut Paint, renderer: &mut R, rect: Rectangle<i32, Logical>, colors: &[[u8; 4]], scale: f64, alpha: f32) -> Option<ShellElement<R>>
+pub fn dots<R>(
+    paint: &mut Paint,
+    renderer: &mut R,
+    rect: Rectangle<i32, Logical>,
+    colors: &[[u8; 4]],
+    scale: f64,
+    alpha: f32,
+) -> Option<ShellElement<R>>
 where
     R: crate::bake::Bake,
 {
-    let label = paint.figure(super::figures::dots_key(rect.size, colors), scale, || super::figures::dots(rect.size, colors, scale));
+    let label = paint.figure(super::figures::dots_key(rect.size, colors), scale, || {
+        super::figures::dots(rect.size, colors, scale)
+    });
     label.shell(renderer, rect.loc, scale, alpha)
 }
 
@@ -21,7 +30,9 @@ where
 pub fn lit(n: usize, fraction: f64) -> Vec<[u8; 4]> {
     let p = pal();
     let on = (fraction.clamp(0.0, 1.0) * n as f64).round() as usize;
-    (0..n).map(|i| if i < on { p.lit } else { p.unlit }).collect()
+    (0..n)
+        .map(|i| if i < on { p.lit } else { p.unlit })
+        .collect()
 }
 
 /// How many dots a meter `w` wide has, each `pitch` apart.

@@ -10,8 +10,13 @@ use smithay::{
     utils::{Logical, Point},
 };
 
-use crate::{motion::{Reveal, Scroller, Slide}, panel::{PageId, PanelKind}, state::Subline, surfaces::Memo};
 use super::*;
+use crate::{
+    motion::{Reveal, Scroller, Slide},
+    panel::{PageId, PanelKind},
+    state::Subline,
+    surfaces::Memo,
+};
 
 pub(super) const REVEAL_SETTLED: f64 = 0.002;
 pub(super) const BANNER_TIME: Duration = Duration::from_secs(5);
@@ -48,7 +53,10 @@ pub struct Note {
 
 impl Note {
     pub(super) fn buttons(&self) -> impl Iterator<Item = &(String, String)> {
-        self.actions.iter().filter(|(key, _)| key != "default").take(3)
+        self.actions
+            .iter()
+            .filter(|(key, _)| key != "default")
+            .take(3)
     }
 
     pub(super) fn group(&self) -> String {
@@ -106,7 +114,13 @@ impl Notes {
 
     /// The banner shows note `id`, coming on from where the last one was; it goes by itself
     /// after a while unless critical. When it goes, if it does.
-    pub(super) fn banner_up(&mut self, id: u32, critical: bool, now: Instant, omega: f64) -> Option<Instant> {
+    pub(super) fn banner_up(
+        &mut self,
+        id: u32,
+        critical: bool,
+        now: Instant,
+        omega: f64,
+    ) -> Option<Instant> {
         let reveal = match self.banner.take() {
             Some(b) if b.id == id => b.reveal,
             Some(b) => {
@@ -115,7 +129,11 @@ impl Notes {
             }
             None => Reveal::at(0.0),
         };
-        let mut banner = Banner { id, reveal, until: (!critical).then(|| now + BANNER_TIME) };
+        let mut banner = Banner {
+            id,
+            reveal,
+            until: (!critical).then(|| now + BANNER_TIME),
+        };
         banner.reveal.aim(true, now, omega);
         let until = banner.until;
         self.banner = Some(banner);
@@ -124,8 +142,18 @@ impl Notes {
 
     /// The banner goes away when its time is up or the panel shows, unless a finger holds it.
     /// The note it showed, once it is gone, if that was transient.
-    pub(super) fn banner_tick(&mut self, held: bool, panel: bool, now: Instant, omega: f64) -> Option<u32> {
-        if self.leaving.as_mut().is_some_and(|l| l.reveal.settled(now, REVEAL_SETTLED)) {
+    pub(super) fn banner_tick(
+        &mut self,
+        held: bool,
+        panel: bool,
+        now: Instant,
+        omega: f64,
+    ) -> Option<u32> {
+        if self
+            .leaving
+            .as_mut()
+            .is_some_and(|l| l.reveal.settled(now, REVEAL_SETTLED))
+        {
             self.leaving = None;
         }
         let banner = self.banner.as_mut()?;
@@ -135,7 +163,11 @@ impl Notes {
         if banner.reveal.settled(now, REVEAL_SETTLED) && banner.reveal.target() == 0.0 {
             let id = banner.id;
             self.banner = None;
-            return self.list.iter().any(|n| n.id == id && n.transient).then_some(id);
+            return self
+                .list
+                .iter()
+                .any(|n| n.id == id && n.transient)
+                .then_some(id);
         }
         None
     }
@@ -143,21 +175,32 @@ impl Notes {
     /// `banner` goes up and out from where it is, drawing `note` once that is gone from the list.
     fn banner_leaves(&mut self, mut banner: Banner, note: Option<Note>, now: Instant, omega: f64) {
         banner.reveal.aim(false, now, omega);
-        self.leaving = Some(Leaving { id: banner.id, note, reveal: banner.reveal });
+        self.leaving = Some(Leaving {
+            id: banner.id,
+            note,
+            reveal: banner.reveal,
+        });
     }
 
     /// Note `id` is gone from the list: a banner showing it leaves with it.
     fn banner_gone(&mut self, note: Note, now: Instant, omega: f64) {
         if let Some(banner) = self.banner.take_if(|b| b.id == note.id) {
             self.banner_leaves(banner, Some(note), now, omega);
-        } else if let Some(leaving) = self.leaving.as_mut().filter(|l| l.id == note.id && l.note.is_none()) {
+        } else if let Some(leaving) = self
+            .leaving
+            .as_mut()
+            .filter(|l| l.id == note.id && l.note.is_none())
+        {
             leaving.note = Some(note);
         }
     }
 
     pub(super) fn leaving_note(&self) -> Option<&Note> {
         let leaving = self.leaving.as_ref()?;
-        leaving.note.as_ref().or_else(|| self.list.iter().find(|n| n.id == leaving.id))
+        leaving
+            .note
+            .as_ref()
+            .or_else(|| self.list.iter().find(|n| n.id == leaving.id))
     }
 
     pub(super) fn leaving_note_mut(&mut self) -> Option<&mut Note> {
@@ -170,18 +213,30 @@ impl Notes {
     }
 
     pub(super) fn expired(&self, now: Instant) -> Vec<u32> {
-        self.list.iter().filter(|n| n.expires.is_some_and(|e| e <= now)).map(|n| n.id).collect()
+        self.list
+            .iter()
+            .filter(|n| n.expires.is_some_and(|e| e <= now))
+            .map(|n| n.id)
+            .collect()
     }
 
     /// The notes swiped all the way off.
     pub(super) fn swiped_off(&mut self, now: Instant, settled: f64) -> Vec<u32> {
-        self.list.iter_mut().filter_map(|n| (n.x.settled(now, settled) && n.x.target != 0.0).then_some(n.id)).collect()
+        self.list
+            .iter_mut()
+            .filter_map(|n| (n.x.settled(now, settled) && n.x.target != 0.0).then_some(n.id))
+            .collect()
     }
 
     /// Each app's notes, as the lock screen tells them without what they say: its name, its
     /// entry, how many, how many came after `since`, how long since the last; the last one's
     /// title only when `titles`. In the panel's order.
-    pub fn per_app(&self, since: Instant, now: Instant, titles: bool) -> Vec<crate::lock::AppNotes> {
+    pub fn per_app(
+        &self,
+        since: Instant,
+        now: Instant,
+        titles: bool,
+    ) -> Vec<crate::lock::AppNotes> {
         groups(self)
             .into_iter()
             .map(|(_, members)| {
@@ -190,17 +245,27 @@ impl Notes {
                     app: first.app.clone(),
                     desktop: first.desktop.clone(),
                     count: members.len(),
-                    new: members.iter().filter(|&&i| self.list[i].arrived > since).count(),
+                    new: members
+                        .iter()
+                        .filter(|&&i| self.list[i].arrived > since)
+                        .count(),
                     ago: now.saturating_duration_since(first.arrived).as_secs(),
                     came: self.stamps.then_some(first.came),
-                    summary: titles.then(|| plain(&first.summary).replace(['\n', '\r'], " ")).filter(|s| !s.is_empty()),
+                    summary: titles
+                        .then(|| plain(&first.summary).replace(['\n', '\r'], " "))
+                        .filter(|s| !s.is_empty()),
                 }
             })
             .collect()
     }
 
     pub(super) fn animating(&self) -> bool {
-        self.banner.as_ref().is_some_and(|b| b.reveal.is_moving()) || self.leaving.is_some() || self.list.iter().any(|n| n.x.motion.is_moving() || n.y.motion.is_moving())
+        self.banner.as_ref().is_some_and(|b| b.reveal.is_moving())
+            || self.leaving.is_some()
+            || self
+                .list
+                .iter()
+                .any(|n| n.x.motion.is_moving() || n.y.motion.is_moving())
     }
 }
 
@@ -229,7 +294,13 @@ pub(super) fn plain(text: &str) -> String {
             _ => {}
         }
     }
-    out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&").trim().to_owned()
+    out.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+        .trim()
+        .to_owned()
 }
 
 /// A display's notification panel as it is shown and touched there.
@@ -256,24 +327,43 @@ pub struct NotesView {
 impl NotesView {
     /// The notes the finger swipes: its card, or its stack's.
     pub(super) fn swiped(&self, notes: &Notes) -> Vec<u32> {
-        let Some(touch) = &self.touch else { return Vec::new() };
+        let Some(touch) = &self.touch else {
+            return Vec::new();
+        };
         match &touch.stack {
-            Some(group) => notes.list.iter().filter(|n| n.group() == *group).map(|n| n.id).collect(),
+            Some(group) => notes
+                .list
+                .iter()
+                .filter(|n| n.group() == *group)
+                .map(|n| n.id)
+                .collect(),
             None => touch.id.into_iter().collect(),
         }
     }
 
     /// A group opened (laid out) or folded back into its stack.
     pub(super) fn open_group(&mut self, key: String, open: bool, now: Instant, omega: f64) {
-        self.groups.entry(key).or_insert_with(|| Slide::at(0.0)).aim(if open { 1.0 } else { 0.0 }, now, omega);
+        self.groups
+            .entry(key)
+            .or_insert_with(|| Slide::at(0.0))
+            .aim(if open { 1.0 } else { 0.0 }, now, omega);
     }
 
     /// Groups the panel no longer shows, or that folded back or went down to one card, are
     /// forgotten; a panel not shown is scrolled back to the top.
-    pub(super) fn tick_groups(&mut self, shown: bool, groups: &[(String, Vec<usize>)], now: Instant) {
+    pub(super) fn tick_groups(
+        &mut self,
+        shown: bool,
+        groups: &[(String, Vec<usize>)],
+        now: Instant,
+    ) {
         self.groups.retain(|key, open| {
             let settled = open.settled(now, REVEAL_SETTLED);
-            shown && !(settled && open.target == 0.0) && groups.iter().any(|(k, members)| k == key && members.len() > 1)
+            shown
+                && !(settled && open.target == 0.0)
+                && groups
+                    .iter()
+                    .any(|(k, members)| k == key && members.len() > 1)
         });
         if !shown {
             self.scroll = Scroller::default();
@@ -281,7 +371,9 @@ impl NotesView {
     }
 
     pub(super) fn animating(&self) -> bool {
-        self.scroll.slide.motion.is_moving() || self.groups.values().any(|g| g.motion.is_moving()) || self.height.motion.is_moving()
+        self.scroll.slide.motion.is_moving()
+            || self.groups.values().any(|g| g.motion.is_moving())
+            || self.height.motion.is_moving()
     }
 }
 
@@ -301,19 +393,26 @@ impl Subline {
     pub(super) fn notes_remove(&mut self, id: u32, reason: u32) {
         let now = Instant::now();
         let was = self.notes_places(now);
-        let Some(at) = self.notes.list.iter().position(|n| n.id == id) else { return };
+        let Some(at) = self.notes.list.iter().position(|n| n.id == id) else {
+            return;
+        };
         let note = self.notes.list.remove(at);
         self.layouts_changed();
         if let Some(was) = was {
             self.notes_slide_from(was);
         }
-        self.notes.banner_gone(note, now, self.recognizer.config.spring_omega);
+        self.notes
+            .banner_gone(note, now, self.recognizer.config.spring_omega);
         self.notes_closed(id, reason);
     }
 
     pub(super) fn notes_places(&mut self, now: Instant) -> Option<(HashMap<u32, f64>, f64)> {
         let (panel, layout) = self.notes_panel_now(now)?;
-        let places = layout.cards.iter().map(|c| (self.notes.list[c.index].id, c.at.y as f64)).collect();
+        let places = layout
+            .cards
+            .iter()
+            .map(|c| (self.notes.list[c.index].id, c.at.y as f64))
+            .collect();
         Some((places, panel.size.h as f64))
     }
 
@@ -322,8 +421,13 @@ impl Subline {
     pub(super) fn notes_slide_from(&mut self, (was, was_h): (HashMap<u32, f64>, f64)) {
         let now = Instant::now();
         let omega = self.recognizer.config.spring_omega;
-        let Some((places, h)) = self.notes_places(now) else { return };
-        let pushed = places.iter().filter_map(|(id, new)| was.get(id).map(|old| new - old)).fold(0.0, f64::max);
+        let Some((places, h)) = self.notes_places(now) else {
+            return;
+        };
+        let pushed = places
+            .iter()
+            .filter_map(|(id, new)| was.get(id).map(|old| new - old))
+            .fold(0.0, f64::max);
         for note in &mut self.notes.list {
             match (was.get(&note.id), places.get(&note.id)) {
                 (Some(old), Some(new)) => note.y.motion.shift(old - new, now, omega),
@@ -331,19 +435,47 @@ impl Subline {
                 _ => {}
             }
         }
-        self.desk_mut().shell.panel.notes.height.motion.shift(was_h - h, now, omega);
+        self.desk_mut()
+            .shell
+            .panel
+            .notes
+            .height
+            .motion
+            .shift(was_h - h, now, omega);
         self.layouts_changed();
     }
 
     /// The shell asks: a button for each of `actions` (key, label), and `answer` does what the
     /// one pressed says. It stays until answered or put away.
-    pub fn notes_post_asking(&mut self, app: &str, summary: &str, body: &str, actions: Vec<(String, String)>, answer: fn(&mut Subline, &str)) {
-        self.notes_post_with(app, summary, body, None, actions, Some(answer), Level::Plain);
+    pub fn notes_post_asking(
+        &mut self,
+        app: &str,
+        summary: &str,
+        body: &str,
+        actions: Vec<(String, String)>,
+        answer: fn(&mut Subline, &str),
+    ) {
+        self.notes_post_with(
+            app,
+            summary,
+            body,
+            None,
+            actions,
+            Some(answer),
+            Level::Plain,
+        );
     }
 
     /// The shell's own question `summary` put away, answered elsewhere.
     pub fn notes_withdraw_asking(&mut self, summary: &str) {
-        for id in self.notes.list.iter().filter(|n| n.summary == summary && n.answer.is_some()).map(|n| n.id).collect::<Vec<_>>() {
+        for id in self
+            .notes
+            .list
+            .iter()
+            .filter(|n| n.summary == summary && n.answer.is_some())
+            .map(|n| n.id)
+            .collect::<Vec<_>>()
+        {
             self.notes_remove(id, 3);
         }
     }
@@ -359,9 +491,26 @@ impl Subline {
     }
 
     /// As `notes_warn`, with a button to the settings app's page where it is put right.
-    pub fn notes_warn_settings(&mut self, app: &str, summary: &str, body: &str, page: &'static str) {
-        let actions = vec![(page.to_owned(), subline_i18n::tr!("notification-open-settings"))];
-        self.notes_post_with(app, summary, body, None, actions, Some(|s, page| s.open_settings(Some(page))), Level::Urgent);
+    pub fn notes_warn_settings(
+        &mut self,
+        app: &str,
+        summary: &str,
+        body: &str,
+        page: &'static str,
+    ) {
+        let actions = vec![(
+            page.to_owned(),
+            subline_i18n::tr!("notification-open-settings"),
+        )];
+        self.notes_post_with(
+            app,
+            summary,
+            body,
+            None,
+            actions,
+            Some(|s, page| s.open_settings(Some(page))),
+            Level::Urgent,
+        );
     }
 
     /// What cannot wait: shown even while quiet, and it stays.
@@ -370,7 +519,16 @@ impl Subline {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn notes_post_with(&mut self, app: &str, summary: &str, body: &str, icon: Option<String>, actions: Vec<(String, String)>, answer: Option<fn(&mut Subline, &str)>, level: Level) {
+    fn notes_post_with(
+        &mut self,
+        app: &str,
+        summary: &str,
+        body: &str,
+        icon: Option<String>,
+        actions: Vec<(String, String)>,
+        answer: Option<fn(&mut Subline, &str)>,
+        level: Level,
+    ) {
         static NEXT: AtomicU32 = AtomicU32::new(1 << 31);
         let now = Instant::now();
         let note = Note {
@@ -404,32 +562,73 @@ impl Subline {
     }
 
     pub fn notes_activate(&mut self, id: u32, key: Option<String>) {
-        let Some(note) = self.notes.list.iter().find(|n| n.id == id) else { return };
-        let key = key.or_else(|| note.actions.iter().any(|(k, _)| k == "default").then(|| "default".to_owned()));
+        let Some(note) = self.notes.list.iter().find(|n| n.id == id) else {
+            return;
+        };
+        let key = key.or_else(|| {
+            note.actions
+                .iter()
+                .any(|(k, _)| k == "default")
+                .then(|| "default".to_owned())
+        });
         let resident = note.resident;
         match (key, note.answer) {
             (Some(key), Some(answer)) => answer(self, &key),
             (None, Some(_)) => {}
             (Some(key), None) => {
                 // Sent first so the app can bring its window forward when it acts.
-                let token = self.protocols.activation.create_external_token(None).0.to_string();
+                let token = self
+                    .protocols
+                    .activation
+                    .create_external_token(None)
+                    .0
+                    .to_string();
                 if let Some(conn) = &self.note_bus.conn
-                    && let Err(err) = conn.emit_signal(None::<&str>, PATH, IFACE, "ActivationToken", &(id, token.as_str()))
+                    && let Err(err) = conn.emit_signal(
+                        None::<&str>,
+                        PATH,
+                        IFACE,
+                        "ActivationToken",
+                        &(id, token.as_str()),
+                    )
                 {
                     tracing::warn!(%err, "ActivationToken");
                 }
                 if let Some(conn) = &self.note_bus.conn
-                    && let Err(err) = conn.emit_signal(None::<&str>, PATH, IFACE, "ActionInvoked", &(id, key.as_str()))
+                    && let Err(err) = conn.emit_signal(
+                        None::<&str>,
+                        PATH,
+                        IFACE,
+                        "ActionInvoked",
+                        &(id, key.as_str()),
+                    )
                 {
                     tracing::warn!(%err, "ActionInvoked");
                 }
             }
             (None, None) => {
-                let names: Vec<String> = [note.desktop.as_deref(), Some(note.app.as_str())].into_iter().flatten().map(str::to_lowercase).collect();
-                let named = |w: &&Window| crate::state::window_app_id(w).map(|a| a.to_lowercase()).is_some_and(|a| names.iter().any(|n| *n == a || a.rsplit('.').next() == Some(n)));
-                let pid = note.pid.filter(|_| self.settings.flag("notifications.find_by_pid"));
+                let names: Vec<String> = [note.desktop.as_deref(), Some(note.app.as_str())]
+                    .into_iter()
+                    .flatten()
+                    .map(str::to_lowercase)
+                    .collect();
+                let named = |w: &&Window| {
+                    crate::state::window_app_id(w)
+                        .map(|a| a.to_lowercase())
+                        .is_some_and(|a| {
+                            names
+                                .iter()
+                                .any(|n| *n == a || a.rsplit('.').next() == Some(n))
+                        })
+                };
+                let pid = note
+                    .pid
+                    .filter(|_| self.settings.flag("notifications.find_by_pid"));
                 let sent = |w: &&Window| pid.is_some() && self.window_pid(w) == pid;
-                let window = self.all_windows().find(sent).or_else(|| self.all_windows().find(named));
+                let window = self
+                    .all_windows()
+                    .find(sent)
+                    .or_else(|| self.all_windows().find(named));
                 if let Some(window) = window.cloned() {
                     self.go_to_window(&window);
                 }
@@ -439,7 +638,12 @@ impl Subline {
             self.notes_remove(id, 2);
         }
         if self.desk().shell.panel.shown(PanelKind::Notifications) {
-            self.displays.desk_mut().shell.panel.settle(PanelKind::Notifications, false, Instant::now(), self.recognizer.config.spring_omega);
+            self.displays.desk_mut().shell.panel.settle(
+                PanelKind::Notifications,
+                false,
+                Instant::now(),
+                self.recognizer.config.spring_omega,
+            );
         }
     }
 
@@ -457,9 +661,14 @@ impl Subline {
         for id in self.notes.swiped_off(now, crate::motion::SETTLED_PX) {
             self.notes_remove(id, 2);
         }
-        let held = self.panels().any(|p| p.notes.touch.as_ref().is_some_and(|t| t.banner));
+        let held = self
+            .panels()
+            .any(|p| p.notes.touch.as_ref().is_some_and(|t| t.banner));
         // Banners come up on the display with the keyboard.
-        let panel = self.keyboard_index().map_or(&self.desk().shell.panel, |k| self.panel_of_display(k)).showing(PageId::Notifications);
+        let panel = self
+            .keyboard_index()
+            .map_or(&self.desk().shell.panel, |k| self.panel_of_display(k))
+            .showing(PageId::Notifications);
         if let Some(id) = self.notes.banner_tick(held, panel, now, omega) {
             self.notes_remove(id, 1);
         }
@@ -471,12 +680,21 @@ impl Subline {
             panel.notes.tick_groups(shown, &groups, now);
         }
         if open {
-            for here in (0..self.displays.list.len()).filter_map(|i| self.here(i)).collect::<Vec<_>>() {
-                self.with_panel(&here, false, |panel, cx, kit, paint, _| panel.notes_clamp(cx, kit, paint, now));
+            for here in (0..self.displays.list.len())
+                .filter_map(|i| self.here(i))
+                .collect::<Vec<_>>()
+            {
+                self.with_panel(&here, false, |panel, cx, kit, paint, _| {
+                    panel.notes_clamp(cx, kit, paint, now)
+                });
             }
         }
         for panel in self.panels_mut() {
-            panel.notes.scroll.slide.settled(now, crate::motion::SETTLED_PX);
+            panel
+                .notes
+                .scroll
+                .slide
+                .settled(now, crate::motion::SETTLED_PX);
         }
     }
 
@@ -485,8 +703,25 @@ impl Subline {
     }
 
     pub fn notes_state(&self) -> (Vec<subline_ipc::Notification>, Option<u32>) {
-        let list = self.notes.list.iter().map(|n| subline_ipc::Notification { id: n.id, app: n.app.clone(), summary: n.summary.clone(), body: n.body.clone() }).collect();
-        (list, self.notes.banner.as_ref().filter(|b| b.reveal.is_open()).map(|b| b.id))
+        let list = self
+            .notes
+            .list
+            .iter()
+            .map(|n| subline_ipc::Notification {
+                id: n.id,
+                app: n.app.clone(),
+                summary: n.summary.clone(),
+                body: n.body.clone(),
+            })
+            .collect();
+        (
+            list,
+            self.notes
+                .banner
+                .as_ref()
+                .filter(|b| b.reveal.is_open())
+                .map(|b| b.id),
+        )
     }
 }
 
@@ -521,7 +756,10 @@ mod tests {
 
     #[test]
     fn markup_is_shown_as_text() {
-        assert_eq!(plain("<b>Done</b> &amp; saved to <i>~/a&lt;b&gt;</i> "), "Done & saved to ~/a<b>");
+        assert_eq!(
+            plain("<b>Done</b> &amp; saved to <i>~/a&lt;b&gt;</i> "),
+            "Done & saved to ~/a<b>"
+        );
     }
 
     #[test]
@@ -534,7 +772,10 @@ mod tests {
         again.summary = "again".into();
         assert!(notes.add(again).is_empty());
         assert_eq!(notes.list.len(), KEPT);
-        assert_eq!((notes.list[0].id, notes.list[0].summary.as_str()), (3, "again"));
+        assert_eq!(
+            (notes.list[0].id, notes.list[0].summary.as_str()),
+            (3, "again")
+        );
         let gone = notes.add(note(100, "a"));
         assert_eq!(gone.iter().map(|n| n.id).collect::<Vec<_>>(), [0]);
     }
@@ -548,7 +789,13 @@ mod tests {
         let mut entry = note(4, "Mail");
         entry.desktop = Some("Chat".into());
         notes.add(entry);
-        assert_eq!(groups(&notes), [("chat".to_owned(), vec![0, 2]), ("mail".to_owned(), vec![1, 3])]);
+        assert_eq!(
+            groups(&notes),
+            [
+                ("chat".to_owned(), vec![0, 2]),
+                ("mail".to_owned(), vec![1, 3])
+            ]
+        );
     }
 
     #[test]
@@ -569,7 +816,10 @@ mod tests {
         let t1 = t0 + Duration::from_secs(2);
         assert_eq!(notes.banner_tick(false, false, t1, omega), None);
         notes.banner_up(1, true, t1, omega);
-        assert!(notes.leaving.is_none(), "the same note again stays where it is");
+        assert!(
+            notes.leaving.is_none(),
+            "the same note again stays where it is"
+        );
         notes.add(note(2, "a"));
         notes.banner_up(2, true, t1, omega);
         let leaving = notes.leaving.as_ref().expect("the first leaves");
@@ -577,7 +827,10 @@ mod tests {
         assert!(leaving.reveal.value(t1) > 0.99, "from where it was");
         let banner = notes.banner.as_ref().unwrap();
         assert_eq!(banner.id, 2);
-        assert!(banner.reveal.value(t1) < 0.01, "the new one comes from above");
+        assert!(
+            banner.reveal.value(t1) < 0.01,
+            "the new one comes from above"
+        );
         let t2 = t1 + Duration::from_secs(2);
         notes.banner_tick(false, false, t2, omega);
         assert!(notes.leaving.is_none());
@@ -595,7 +848,11 @@ mod tests {
         let gone = notes.list.remove(0);
         notes.banner_gone(gone, t1, omega);
         assert!(notes.banner.is_none());
-        assert_eq!(notes.leaving_note().map(|n| n.id), Some(1), "still drawn on its way out");
+        assert_eq!(
+            notes.leaving_note().map(|n| n.id),
+            Some(1),
+            "still drawn on its way out"
+        );
         assert!(notes.leaving.as_ref().unwrap().reveal.value(t1) > 0.99);
         assert!(notes.animating());
         notes.banner_tick(false, false, t1 + Duration::from_secs(2), omega);

@@ -20,11 +20,27 @@ impl Subline {
                             .filter_map(|(i, t)| {
                                 let tile = tiles.get(i).map(|t| [t.x, t.y, t.w, t.h]);
                                 Some(match t {
-                                    crate::tile::Tile::Window(w) => subline_ipc::TileState { window: ipc_window(w), tile, fullscreen: self.is_fullscreen(w), coming: false },
+                                    crate::tile::Tile::Window(w) => subline_ipc::TileState {
+                                        window: ipc_window(w),
+                                        tile,
+                                        fullscreen: self.is_fullscreen(w),
+                                        coming: false,
+                                    },
                                     crate::tile::Tile::Coming(id) => {
                                         let card = &self.coming(*id)?.card;
-                                        let window = subline_ipc::Window { id: *id, app_id: Some(card.app.trim_end_matches(".desktop").to_owned()), title: Some(card.name.clone()) };
-                                        subline_ipc::TileState { window, tile, fullscreen: false, coming: true }
+                                        let window = subline_ipc::Window {
+                                            id: *id,
+                                            app_id: Some(
+                                                card.app.trim_end_matches(".desktop").to_owned(),
+                                            ),
+                                            title: Some(card.name.clone()),
+                                        };
+                                        subline_ipc::TileState {
+                                            window,
+                                            tile,
+                                            fullscreen: false,
+                                            coming: true,
+                                        }
                                     }
                                 })
                             })
@@ -43,8 +59,16 @@ impl Subline {
             dock: self.desk().shell.dock,
             dock_fade: (self.dock_fade(std::time::Instant::now()) * 1000.0).round() as u32,
             dock_up: (self.dock_up(std::time::Instant::now()) * 1000.0).round() as u32,
-            control_center: self.desk().shell.panel.is_open(crate::panel::PanelKind::ControlCenter),
-            notifications: self.desk().shell.panel.is_open(crate::panel::PanelKind::Notifications),
+            control_center: self
+                .desk()
+                .shell
+                .panel
+                .is_open(crate::panel::PanelKind::ControlCenter),
+            notifications: self
+                .desk()
+                .shell
+                .panel
+                .is_open(crate::panel::PanelKind::Notifications),
             osk: self.osk.is_up(),
             osk_hangul: self.osk_hangul(),
             osk_latin_only: self.osk_latin_only(),
@@ -79,24 +103,47 @@ impl Subline {
             screen_off: self.power.display_off,
             rotation_lock: self.rotation.lock,
             auto_rotate: self.rotation_follows(),
-            long_presses_waiting: crate::touch::LONG_PRESSES_WAITING.load(std::sync::atomic::Ordering::Relaxed),
+            long_presses_waiting: crate::touch::LONG_PRESSES_WAITING
+                .load(std::sync::atomic::Ordering::Relaxed),
             settings_reads: self.settings_reads,
-            status: crate::status::Status::new(&self.providers, String::new(), self.status_marks(), (Vec::new(), crate::status::Frame::None), self.top_bar_clipboard()).names(),
+            status: crate::status::Status::new(
+                &self.providers,
+                String::new(),
+                self.status_marks(),
+                (Vec::new(), crate::status::Frame::None),
+                self.top_bar_clipboard(),
+            )
+            .names(),
             input_pad: self.input_pad_state(),
-            top_bar_monitor: self.top_bar_readings().into_iter().map(|r| format!("{} {}", r.name, r.text)).collect(),
+            top_bar_monitor: self
+                .top_bar_readings()
+                .into_iter()
+                .map(|r| format!("{} {}", r.name, r.text))
+                .collect(),
             saving: self.saving(),
             glyph_bakes: self.paint.glyph_bakes,
             figure_bakes: self.paint.figure_bakes,
-            switcher: self.switcher.state(std::time::Instant::now()).map(|(windows, picked, shown, pick)| subline_ipc::Switcher {
-                windows: windows.into_iter().map(window_id).collect(),
-                picked,
-                shown: (shown * 1000.0).round() as u32,
-                pick: (pick * 1000.0).round() as u32,
-            }),
-            osd: self.osd.showing(std::time::Instant::now()).map(|k| k.name().to_owned()),
+            switcher: self.switcher.state(std::time::Instant::now()).map(
+                |(windows, picked, shown, pick)| subline_ipc::Switcher {
+                    windows: windows.into_iter().map(window_id).collect(),
+                    picked,
+                    shown: (shown * 1000.0).round() as u32,
+                    pick: (pick * 1000.0).round() as u32,
+                },
+            ),
+            osd: self
+                .osd
+                .showing(std::time::Instant::now())
+                .map(|k| k.name().to_owned()),
             osd_shown: (self.osd.shown(std::time::Instant::now()) * 1000.0).round() as u32,
-            osd_level: self.osd.level(std::time::Instant::now()).map(|l| (l * 1000.0).round() as u32),
-            brightness: self.providers.brightness().map(|b| (b * 1000.0).round() as u32),
+            osd_level: self
+                .osd
+                .level(std::time::Instant::now())
+                .map(|l| (l * 1000.0).round() as u32),
+            brightness: self
+                .providers
+                .brightness()
+                .map(|b| (b * 1000.0).round() as u32),
             color: self.color_state(),
             auto_brightness: self.brightness_state(),
             control: None,

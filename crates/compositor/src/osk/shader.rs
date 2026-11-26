@@ -9,7 +9,10 @@ use std::{cell::RefCell, collections::HashMap, sync::Arc};
 use smithay::{
     backend::renderer::{
         element::{Element, Id, Kind, RenderElement, UnderlyingStorage},
-        gles::{GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType},
+        gles::{
+            GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, Uniform,
+            UniformName, UniformType,
+        },
         utils::{CommitCounter, DamageSet, OpaqueRegions},
     },
     utils::{Buffer, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
@@ -36,11 +39,18 @@ impl Shader {
         // upside down as the screen's frame is, so what reads them reads them turned back.
         if texture {
             let at = "#define v_texcoord vec2(v_coords.x, 1.0 - v_coords.y)\n";
-            prepared.glsl = prepared.glsl.replacen(at, &format!("{at}#define texture2D(s, p) texture2D(s, vec2((p).x, 1.0 - (p).y))\n"), 1);
+            prepared.glsl = prepared.glsl.replacen(
+                at,
+                &format!("{at}#define texture2D(s, p) texture2D(s, vec2((p).x, 1.0 - (p).y))\n"),
+                1,
+            );
         }
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (texture, &prepared.glsl).hash(&mut h);
-        Self { key: h.finish(), prepared: Arc::new(prepared) }
+        Self {
+            key: h.finish(),
+            prepared: Arc::new(prepared),
+        }
     }
 }
 
@@ -69,11 +79,20 @@ pub fn uniform_names() -> Vec<UniformName<'static>> {
         UniformName::new("subline_osk_pressed_count", UniformType::_1i),
     ];
     for i in 0..PRESSES {
-        names.push(UniformName::new(format!("pointer_pressed_positions[{i}]"), UniformType::_2f));
-        names.push(UniformName::new(format!("pointer_pressed_times[{i}]"), UniformType::_1f));
+        names.push(UniformName::new(
+            format!("pointer_pressed_positions[{i}]"),
+            UniformType::_2f,
+        ));
+        names.push(UniformName::new(
+            format!("pointer_pressed_times[{i}]"),
+            UniformType::_1f,
+        ));
     }
     for i in 0..PRESSED {
-        names.push(UniformName::new(format!("subline_osk_pressed[{i}]"), UniformType::_4f));
+        names.push(UniformName::new(
+            format!("subline_osk_pressed[{i}]"),
+            UniformType::_4f,
+        ));
     }
     names
 }
@@ -88,16 +107,26 @@ impl Inputs {
             Uniform::new("subline_osk_size", self.size),
             Uniform::new("subline_osk_reveal", self.reveal),
             Uniform::new("subline_osk_layer", layer),
-            Uniform::new("subline_osk_pressed_count", self.pressed.len().min(PRESSED) as i32),
+            Uniform::new(
+                "subline_osk_pressed_count",
+                self.pressed.len().min(PRESSED) as i32,
+            ),
         ];
         for i in 0..PRESSES {
-            let (at, age) = self.presses.get(i).copied().unwrap_or(((-1.0, -1.0), 1000.0));
+            let (at, age) = self
+                .presses
+                .get(i)
+                .copied()
+                .unwrap_or(((-1.0, -1.0), 1000.0));
             u.push(Uniform::new(format!("pointer_pressed_positions[{i}]"), at));
             u.push(Uniform::new(format!("pointer_pressed_times[{i}]"), age));
         }
         for i in 0..PRESSED {
             let r = self.pressed.get(i).copied().unwrap_or([0.0; 4]);
-            u.push(Uniform::new(format!("subline_osk_pressed[{i}]"), (r[0], r[1], r[2], r[3])));
+            u.push(Uniform::new(
+                format!("subline_osk_pressed[{i}]"),
+                (r[0], r[1], r[2], r[3]),
+            ));
         }
         u
     }
@@ -115,21 +144,45 @@ enum Program {
 
 /// Compiles `shader` on `renderer` the first time: whether it can be drawn with, or why not.
 pub fn compile(renderer: &mut GlesRenderer, shader: &Shader, texture: bool) -> Result<(), String> {
-    renderer.egl_context().user_data().insert_if_missing(Programs::default);
-    let known = renderer.egl_context().user_data().get::<Programs>().and_then(|p| p.0.borrow().get(&shader.key).cloned());
+    renderer
+        .egl_context()
+        .user_data()
+        .insert_if_missing(Programs::default);
+    let known = renderer
+        .egl_context()
+        .user_data()
+        .get::<Programs>()
+        .and_then(|p| p.0.borrow().get(&shader.key).cloned());
     let compiled = match known {
         Some(known) => known,
         None => {
             let glsl = &shader.prepared.glsl;
             let made = match texture {
-                true => renderer.compile_custom_texture_shader(glsl, &uniform_names()).map(Program::Texture),
-                false => renderer.compile_custom_pixel_shader(glsl.strip_prefix("#version 100\n").unwrap_or(glsl), &uniform_names()).map(Program::Pixel),
+                true => renderer
+                    .compile_custom_texture_shader(glsl, &uniform_names())
+                    .map(Program::Texture),
+                false => renderer
+                    .compile_custom_pixel_shader(
+                        glsl.strip_prefix("#version 100\n").unwrap_or(glsl),
+                        &uniform_names(),
+                    )
+                    .map(Program::Pixel),
             };
             let made = made.map_err(|e| e.to_string());
             if let Err(why) = &made {
-                tracing::warn!(why, "keyboard shader: does not compile, the keyboard is drawn without it");
+                tracing::warn!(
+                    why,
+                    "keyboard shader: does not compile, the keyboard is drawn without it"
+                );
             }
-            renderer.egl_context().user_data().get::<Programs>().expect("inserted").0.borrow_mut().insert(shader.key, made.clone());
+            renderer
+                .egl_context()
+                .user_data()
+                .get::<Programs>()
+                .expect("inserted")
+                .0
+                .borrow_mut()
+                .insert(shader.key, made.clone());
             made
         }
     };
@@ -137,12 +190,27 @@ pub fn compile(renderer: &mut GlesRenderer, shader: &Shader, texture: bool) -> R
 }
 
 fn program(frame: &GlesFrame<'_, '_>, key: u64) -> Option<Program> {
-    frame.egl_context().user_data().get::<Programs>()?.0.borrow().get(&key)?.clone().ok()
+    frame
+        .egl_context()
+        .user_data()
+        .get::<Programs>()?
+        .0
+        .borrow()
+        .get(&key)?
+        .clone()
+        .ok()
 }
 
 /// `draw` with the texture program `key` as the frame's, if it compiled.
-pub fn through<'a, 'b>(frame: &mut GlesFrame<'a, 'b>, key: u64, uniforms: &[Uniform<'static>], draw: impl FnOnce(&mut GlesFrame<'a, 'b>) -> Result<(), GlesError>) -> Result<(), GlesError> {
-    let Some(Program::Texture(program)) = program(frame, key) else { return draw(frame) };
+pub fn through<'a, 'b>(
+    frame: &mut GlesFrame<'a, 'b>,
+    key: u64,
+    uniforms: &[Uniform<'static>],
+    draw: impl FnOnce(&mut GlesFrame<'a, 'b>) -> Result<(), GlesError>,
+) -> Result<(), GlesError> {
+    let Some(Program::Texture(program)) = program(frame, key) else {
+        return draw(frame);
+    };
     frame.override_default_tex_program(program, uniforms.to_vec());
     let drawn = draw(frame);
     frame.clear_tex_program_override();
@@ -150,10 +218,26 @@ pub fn through<'a, 'b>(frame: &mut GlesFrame<'a, 'b>, key: u64, uniforms: &[Unif
 }
 
 /// The pixel program `key` over `dst`, where `damage` says.
-pub fn shade(frame: &mut GlesFrame<'_, '_>, key: u64, uniforms: &[Uniform<'static>], dst: Rectangle<i32, Physical>, damage: &[Rectangle<i32, Physical>]) -> Result<(), GlesError> {
-    let Some(Program::Pixel(program)) = program(frame, key) else { return Ok(()) };
+pub fn shade(
+    frame: &mut GlesFrame<'_, '_>,
+    key: u64,
+    uniforms: &[Uniform<'static>],
+    dst: Rectangle<i32, Physical>,
+    damage: &[Rectangle<i32, Physical>],
+) -> Result<(), GlesError> {
+    let Some(Program::Pixel(program)) = program(frame, key) else {
+        return Ok(());
+    };
     let size = Size::from((dst.size.w, dst.size.h));
-    frame.render_pixel_shader_to(&program, Rectangle::from_size((dst.size.w as f64, dst.size.h as f64).into()), dst, size, Some(damage), 1.0, uniforms)
+    frame.render_pixel_shader_to(
+        &program,
+        Rectangle::from_size((dst.size.w as f64, dst.size.h as f64).into()),
+        dst,
+        size,
+        Some(damage),
+        1.0,
+        uniforms,
+    )
 }
 
 /// `inner` (a picture of the keyboard) drawn through the keys' shader. Under its own id and
@@ -169,9 +253,20 @@ pub struct Shaded<E> {
 const NAMESPACE: usize = 0x4f53_4b53;
 
 impl<E: Element> Shaded<E> {
-    pub fn new(inner: E, key: u64, uniforms: Arc<Vec<Uniform<'static>>>, commit: CommitCounter) -> Self {
+    pub fn new(
+        inner: E,
+        key: u64,
+        uniforms: Arc<Vec<Uniform<'static>>>,
+        commit: CommitCounter,
+    ) -> Self {
         let id = inner.id().namespaced(NAMESPACE);
-        Self { inner, key, uniforms, id, commit }
+        Self {
+            inner,
+            key,
+            uniforms,
+            id,
+            commit,
+        }
     }
 }
 
@@ -194,7 +289,11 @@ impl<E: Element> Element for Shaded<E> {
     fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
         self.inner.geometry(scale)
     }
-    fn damage_since(&self, scale: Scale<f64>, commit: Option<CommitCounter>) -> DamageSet<i32, Physical> {
+    fn damage_since(
+        &self,
+        scale: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
         match commit == Some(self.commit) {
             true => DamageSet::default(),
             false => DamageSet::from_slice(&[Rectangle::from_size(self.geometry(scale).size)]),
@@ -212,8 +311,18 @@ impl<E: Element> Element for Shaded<E> {
 }
 
 impl<R: Bake, E: RenderElement<R>> RenderElement<R> for Shaded<E> {
-    fn draw(&self, frame: &mut R::Frame<'_, '_>, src: Rectangle<f64, Buffer>, dst: Rectangle<i32, Physical>, damage: &[Rectangle<i32, Physical>], opaque: &[Rectangle<i32, Physical>], cache: Option<&UserDataMap>) -> Result<(), R::Error> {
-        R::through(frame, self.key, &self.uniforms, |frame| self.inner.draw(frame, src, dst, damage, opaque, cache))
+    fn draw(
+        &self,
+        frame: &mut R::Frame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque: &[Rectangle<i32, Physical>],
+        cache: Option<&UserDataMap>,
+    ) -> Result<(), R::Error> {
+        R::through(frame, self.key, &self.uniforms, |frame| {
+            self.inner.draw(frame, src, dst, damage, opaque, cache)
+        })
     }
 
     fn underlying_storage(&self, _: &mut R) -> Option<UnderlyingStorage<'_>> {
@@ -231,8 +340,20 @@ pub struct ShadedFill {
 }
 
 impl ShadedFill {
-    pub fn new(id: Id, geometry: Rectangle<i32, Physical>, key: u64, uniforms: Arc<Vec<Uniform<'static>>>, commit: CommitCounter) -> Self {
-        Self { id, geometry, key, uniforms, commit }
+    pub fn new(
+        id: Id,
+        geometry: Rectangle<i32, Physical>,
+        key: u64,
+        uniforms: Arc<Vec<Uniform<'static>>>,
+        commit: CommitCounter,
+    ) -> Self {
+        Self {
+            id,
+            geometry,
+            key,
+            uniforms,
+            commit,
+        }
     }
 }
 
@@ -249,7 +370,11 @@ impl Element for ShadedFill {
     fn geometry(&self, _: Scale<f64>) -> Rectangle<i32, Physical> {
         self.geometry
     }
-    fn damage_since(&self, _: Scale<f64>, commit: Option<CommitCounter>) -> DamageSet<i32, Physical> {
+    fn damage_since(
+        &self,
+        _: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
         match commit == Some(self.commit) {
             true => DamageSet::default(),
             false => DamageSet::from_slice(&[Rectangle::from_size(self.geometry.size)]),
@@ -264,7 +389,15 @@ impl Element for ShadedFill {
 }
 
 impl<R: Bake> RenderElement<R> for ShadedFill {
-    fn draw(&self, frame: &mut R::Frame<'_, '_>, _: Rectangle<f64, Buffer>, dst: Rectangle<i32, Physical>, damage: &[Rectangle<i32, Physical>], _: &[Rectangle<i32, Physical>], _: Option<&UserDataMap>) -> Result<(), R::Error> {
+    fn draw(
+        &self,
+        frame: &mut R::Frame<'_, '_>,
+        _: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        _: &[Rectangle<i32, Physical>],
+        _: Option<&UserDataMap>,
+    ) -> Result<(), R::Error> {
         R::shade(frame, self.key, &self.uniforms, dst, damage)
     }
 }

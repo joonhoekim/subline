@@ -10,10 +10,13 @@ use smithay::{
     wayland::{
         foreign_toplevel_list::ForeignToplevelHandle,
         image_capture_source::{
-            ImageCaptureSource, ImageCaptureSourceHandler, OutputCaptureSourceHandler, OutputCaptureSourceState, ToplevelCaptureSourceHandler,
-            ToplevelCaptureSourceState,
+            ImageCaptureSource, ImageCaptureSourceHandler, OutputCaptureSourceHandler,
+            OutputCaptureSourceState, ToplevelCaptureSourceHandler, ToplevelCaptureSourceState,
         },
-        image_copy_capture::{BufferConstraints, Frame, FrameRef, ImageCopyCaptureHandler, ImageCopyCaptureState, Session, SessionRef},
+        image_copy_capture::{
+            BufferConstraints, Frame, FrameRef, ImageCopyCaptureHandler, ImageCopyCaptureState,
+            Session, SessionRef,
+        },
     },
 };
 
@@ -37,8 +40,14 @@ impl ImageCopyCapture {
     pub fn new(dh: &smithay::reexports::wayland_server::DisplayHandle) -> Self {
         Self {
             copy: ImageCopyCaptureState::new_with_filter::<Subline, _>(dh, super::unrestricted),
-            outputs: OutputCaptureSourceState::new_with_filter::<Subline, _>(dh, super::unrestricted),
-            toplevels: ToplevelCaptureSourceState::new_with_filter::<Subline, _>(dh, super::unrestricted),
+            outputs: OutputCaptureSourceState::new_with_filter::<Subline, _>(
+                dh,
+                super::unrestricted,
+            ),
+            toplevels: ToplevelCaptureSourceState::new_with_filter::<Subline, _>(
+                dh,
+                super::unrestricted,
+            ),
             sessions: Vec::new(),
         }
     }
@@ -46,19 +55,36 @@ impl ImageCopyCapture {
 
 impl Subline {
     fn capture_source(source: &ImageCaptureSource) -> Option<Source> {
-        if let Some(output) = source.user_data().get::<WeakOutput>().and_then(|o| o.upgrade()) {
+        if let Some(output) = source
+            .user_data()
+            .get::<WeakOutput>()
+            .and_then(|o| o.upgrade())
+        {
             return Some(Source::Output(output));
         }
-        source.user_data().get::<ForeignToplevelHandle>().and_then(Subline::foreign_toplevel_window).filter(|w| w.alive()).map(Source::Window)
+        source
+            .user_data()
+            .get::<ForeignToplevelHandle>()
+            .and_then(Subline::foreign_toplevel_window)
+            .filter(|w| w.alive())
+            .map(Source::Window)
     }
 
     /// Sessions whose display or window is gone are stopped.
     pub fn image_capture_drop_gone(&mut self) {
-        let outputs: Vec<Output> = self.displays.list.iter().map(|d| d.output.clone()).chain(self.displays.mirrors.iter().map(|m| m.output.clone())).collect();
-        self.protocols.image_copy_capture.sessions.retain(|s| match Subline::capture_source(&s.source()) {
-            Some(Source::Output(o)) => outputs.contains(&o),
-            Some(Source::Window(_)) => true,
-            None => false,
+        let outputs: Vec<Output> = self
+            .displays
+            .list
+            .iter()
+            .map(|d| d.output.clone())
+            .chain(self.displays.mirrors.iter().map(|m| m.output.clone()))
+            .collect();
+        self.protocols.image_copy_capture.sessions.retain(|s| {
+            match Subline::capture_source(&s.source()) {
+                Some(Source::Output(o)) => outputs.contains(&o),
+                Some(Source::Window(_)) => true,
+                None => false,
+            }
         });
     }
 }
@@ -71,7 +97,9 @@ impl OutputCaptureSourceHandler for Subline {
     }
 
     fn output_source_created(&mut self, source: ImageCaptureSource, output: &Output) {
-        source.user_data().insert_if_missing_threadsafe(|| output.downgrade());
+        source
+            .user_data()
+            .insert_if_missing_threadsafe(|| output.downgrade());
     }
 }
 
@@ -80,7 +108,11 @@ impl ToplevelCaptureSourceHandler for Subline {
         &mut self.protocols.image_copy_capture.toplevels
     }
 
-    fn toplevel_source_created(&mut self, source: ImageCaptureSource, toplevel: ForeignToplevelHandle) {
+    fn toplevel_source_created(
+        &mut self,
+        source: ImageCaptureSource,
+        toplevel: ForeignToplevelHandle,
+    ) {
         source.user_data().insert_if_missing(|| toplevel);
     }
 }
@@ -129,6 +161,9 @@ impl ImageCopyCaptureHandler for Subline {
         if let Some(key) = session.user_data().get::<SessionKey>() {
             self.captures.forget(key.0);
         }
-        self.protocols.image_copy_capture.sessions.retain(|s| **s != session);
+        self.protocols
+            .image_copy_capture
+            .sessions
+            .retain(|s| **s != session);
     }
 }

@@ -40,7 +40,13 @@ struct Kind {
 
 impl Default for Pace {
     fn default() -> Self {
-        Self { kinds: [(); 2].map(|()| Kind { work: VecDeque::new(), margin: MARGIN_START, on_time: 0 }) }
+        Self {
+            kinds: [(); 2].map(|()| Kind {
+                work: VecDeque::new(),
+                margin: MARGIN_START,
+                on_time: 0,
+            }),
+        }
     }
 }
 
@@ -107,8 +113,19 @@ impl Pace {
     /// vblank after, with whatever comes until then. A display whose refresh varies (not
     /// `fixed`) has no vblank after to wait for: `vblank` is the soonest it shows another frame,
     /// and past the lead the frame is begun at once.
-    pub fn begin(&self, moving: bool, now: Duration, vblank: Option<Duration>, refresh: Duration, fixed: bool) -> Begin {
-        let (Some(vblank), Some(lead), Some(work)) = (vblank, self.lead(moving, refresh), self.work(moving)) else { return Begin::Now };
+    pub fn begin(
+        &self,
+        moving: bool,
+        now: Duration,
+        vblank: Option<Duration>,
+        refresh: Duration,
+        fixed: bool,
+    ) -> Begin {
+        let (Some(vblank), Some(lead), Some(work)) =
+            (vblank, self.lead(moving, refresh), self.work(moving))
+        else {
+            return Begin::Now;
+        };
         if lead >= refresh {
             return Begin::Now;
         }
@@ -123,7 +140,13 @@ impl Pace {
     }
 
     /// The vblank a frame begun at `now` is for: the next it can make.
-    pub fn target(&self, moving: bool, now: Duration, vblank: Duration, refresh: Duration) -> Duration {
+    pub fn target(
+        &self,
+        moving: bool,
+        now: Duration,
+        vblank: Duration,
+        refresh: Duration,
+    ) -> Duration {
         match self.work(moving) {
             Some(work) if now + work > vblank => vblank + refresh,
             _ => vblank,
@@ -151,28 +174,76 @@ mod tests {
 
     #[test]
     fn a_frame_is_begun_its_work_and_the_margin_before_the_vblank() {
-        assert_eq!(Pace::default().begin(false, us(1000), Some(us(8333)), REFRESH, true), Begin::Now, "nothing known yet");
+        assert_eq!(
+            Pace::default().begin(false, us(1000), Some(us(8333)), REFRESH, true),
+            Begin::Now,
+            "nothing known yet"
+        );
         let pace = paced(1000);
         assert_eq!(pace.lead(false, REFRESH), Some(us(2500)));
-        assert_eq!(pace.begin(false, us(100), None, REFRESH, true), Begin::Now, "a display whose vblanks are not known");
-        assert_eq!(pace.begin(false, us(100), Some(us(8333)), REFRESH, true), Begin::At(us(5833)));
-        assert_eq!(pace.begin(false, us(6500), Some(us(8333)), REFRESH, true), Begin::Now, "past the lead, but it can make it");
-        assert_eq!(pace.begin(false, us(7500), Some(us(8333)), REFRESH, true), Begin::At(us(8333 + 5833)), "too late: before the next, with what comes until then");
-        assert_eq!((pace.target(false, us(6500), us(8333), REFRESH), pace.target(false, us(7500), us(8333), REFRESH)), (us(8333), us(16666)));
-        assert_eq!(pace.begin(false, us(100), Some(us(8333)), REFRESH, false), Begin::At(us(5833)), "a refresh that varies: as late before the soonest it shows");
-        assert_eq!(pace.begin(false, us(7500), Some(us(8333)), REFRESH, false), Begin::Now, "and past that at once: it shows when it is ready");
-        assert_eq!(paced(9000).begin(false, us(100), Some(us(8333)), REFRESH, true), Begin::Now, "frames that take a refresh are begun at the flip");
+        assert_eq!(
+            pace.begin(false, us(100), None, REFRESH, true),
+            Begin::Now,
+            "a display whose vblanks are not known"
+        );
+        assert_eq!(
+            pace.begin(false, us(100), Some(us(8333)), REFRESH, true),
+            Begin::At(us(5833))
+        );
+        assert_eq!(
+            pace.begin(false, us(6500), Some(us(8333)), REFRESH, true),
+            Begin::Now,
+            "past the lead, but it can make it"
+        );
+        assert_eq!(
+            pace.begin(false, us(7500), Some(us(8333)), REFRESH, true),
+            Begin::At(us(8333 + 5833)),
+            "too late: before the next, with what comes until then"
+        );
+        assert_eq!(
+            (
+                pace.target(false, us(6500), us(8333), REFRESH),
+                pace.target(false, us(7500), us(8333), REFRESH)
+            ),
+            (us(8333), us(16666))
+        );
+        assert_eq!(
+            pace.begin(false, us(100), Some(us(8333)), REFRESH, false),
+            Begin::At(us(5833)),
+            "a refresh that varies: as late before the soonest it shows"
+        );
+        assert_eq!(
+            pace.begin(false, us(7500), Some(us(8333)), REFRESH, false),
+            Begin::Now,
+            "and past that at once: it shows when it is ready"
+        );
+        assert_eq!(
+            paced(9000).begin(false, us(100), Some(us(8333)), REFRESH, true),
+            Begin::Now,
+            "frames that take a refresh are begun at the flip"
+        );
     }
 
     #[test]
     fn frames_drawn_while_the_shell_moves_are_given_more() {
         let mut pace = paced(1000);
-        assert_eq!(pace.begin(true, us(100), Some(us(8333)), REFRESH, true), Begin::Now, "none of them drawn yet");
+        assert_eq!(
+            pace.begin(true, us(100), Some(us(8333)), REFRESH, true),
+            Begin::Now,
+            "none of them drawn yet"
+        );
         for _ in 0..ENOUGH {
             pace.worked(true, us(3000));
         }
-        assert_eq!(pace.lead(true, REFRESH), Some(us(3000 + 1500) + REFRESH / 4));
-        assert_eq!(pace.work(false), Some(us(1000)), "the resting frames are counted apart");
+        assert_eq!(
+            pace.lead(true, REFRESH),
+            Some(us(3000 + 1500) + REFRESH / 4)
+        );
+        assert_eq!(
+            pace.work(false),
+            Some(us(1000)),
+            "the resting frames are counted apart"
+        );
     }
 
     #[test]
@@ -184,11 +255,19 @@ mod tests {
         assert_eq!(pace.work(false), Some(us(1000)));
         pace.missed(false, REFRESH);
         pace.missed(false, REFRESH);
-        assert_eq!((pace.margin(false), pace.margin(true)), (us(2500), us(1500)), "frames of the other kind keep theirs");
+        assert_eq!(
+            (pace.margin(false), pace.margin(true)),
+            (us(2500), us(1500)),
+            "frames of the other kind keep theirs"
+        );
         for _ in 0..QUIET * 3 {
             pace.made(false);
         }
-        assert_eq!(pace.margin(false), us(2350), "and narrows while frames are on time");
+        assert_eq!(
+            pace.margin(false),
+            us(2350),
+            "and narrows while frames are on time"
+        );
         for _ in 0..QUIET * 100 {
             pace.made(false);
         }
@@ -196,6 +275,10 @@ mod tests {
         for _ in 0..100 {
             pace.missed(false, REFRESH);
         }
-        assert_eq!(pace.margin(false), REFRESH, "never more than a refresh: then every frame is begun at the flip");
+        assert_eq!(
+            pace.margin(false),
+            REFRESH,
+            "never more than a refresh: then every frame is begun at the flip"
+        );
     }
 }

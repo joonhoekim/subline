@@ -13,9 +13,9 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
+            Kind,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+        },
     },
     reexports::calloop::{LoopHandle, channel},
     utils::{Logical, Rectangle, Transform},
@@ -52,7 +52,18 @@ pub fn app_color(app_id: Option<&str>) -> [f32; 4] {
 
 impl Icon {
     pub fn from_pixels(bgra: &[u8], w: u32, h: u32) -> Self {
-        Self { buffer: MemoryRenderBuffer::from_slice(bgra, Fourcc::Argb8888, (w as i32, h as i32), 1, Transform::Normal, None), pixels: (w as i32, h as i32), ink: None }
+        Self {
+            buffer: MemoryRenderBuffer::from_slice(
+                bgra,
+                Fourcc::Argb8888,
+                (w as i32, h as i32),
+                1,
+                Transform::Normal,
+                None,
+            ),
+            pixels: (w as i32, h as i32),
+            ink: None,
+        }
     }
 
     /// A symbolic icon from its coverage, drawn in `tint` until told another.
@@ -63,10 +74,19 @@ impl Icon {
     }
 
     fn tint(&mut self, tint: [u8; 4]) {
-        let Some((coverage, now)) = &mut self.ink else { return };
+        let Some((coverage, now)) = &mut self.ink else {
+            return;
+        };
         if *now != tint {
             *now = tint;
-            self.buffer = MemoryRenderBuffer::from_slice(&inked(coverage, tint), Fourcc::Argb8888, self.pixels, 1, Transform::Normal, None);
+            self.buffer = MemoryRenderBuffer::from_slice(
+                &inked(coverage, tint),
+                Fourcc::Argb8888,
+                self.pixels,
+                1,
+                Transform::Normal,
+                None,
+            );
         }
     }
 
@@ -142,8 +162,19 @@ impl Icons {
             Slot::Ready(icon) => Some(icon),
             _ => None,
         });
-        let (count, bytes) = ready.fold((0, 0), |(n, b), i| (n + 1, b + i.pixels.0 as u64 * i.pixels.1 as u64 * 4 + i.ink.as_ref().map_or(0, |ink| ink.0.len() as u64)));
-        subline_ipc::MemRow { name: "icons".into(), count, bytes, gpu: false }
+        let (count, bytes) = ready.fold((0, 0), |(n, b), i| {
+            (
+                n + 1,
+                b + i.pixels.0 as u64 * i.pixels.1 as u64 * 4
+                    + i.ink.as_ref().map_or(0, |ink| ink.0.len() as u64),
+            )
+        });
+        subline_ipc::MemRow {
+            name: "icons".into(),
+            count,
+            bytes,
+            gpu: false,
+        }
     }
 
     pub fn start(&mut self, handle: &LoopHandle<'static, State>) {
@@ -152,7 +183,14 @@ impl Icons {
         let inserted = handle.insert_source(source, |event, _, state| {
             if let channel::Event::Msg((key, pixels)) = event {
                 let slot = match pixels {
-                    Some((bgra, w, h)) if key.0.ends_with("-symbolic") => Slot::Ready(Icon::symbolic(bgra.chunks_exact(4).map(|p| p[3]).collect(), w, h, crate::look::pal().icon)),
+                    Some((bgra, w, h)) if key.0.ends_with("-symbolic") => {
+                        Slot::Ready(Icon::symbolic(
+                            bgra.chunks_exact(4).map(|p| p[3]).collect(),
+                            w,
+                            h,
+                            crate::look::pal().icon,
+                        ))
+                    }
                     Some((bgra, w, h)) => Slot::Ready(Icon::from_pixels(&bgra, w, h)),
                     None => Slot::Missing,
                 };
@@ -168,10 +206,27 @@ impl Icons {
             for (name, px, radius) in pending {
                 let path = icon_path(&name);
                 tracing::debug!(name, ?path, "icon");
-                let own = OWN.iter().find(|(own, _)| *own == name).and_then(|(_, data)| svg(data.as_bytes(), px)).map(|(rgba, w, h)| (rgba.chunks_exact(4).flat_map(|p| [p[3]; 4]).collect(), w, h));
-                let pixels = own
-                    .or_else(|| path.and_then(|p| decode(&p, px)))
-                    .map(|(bgra, w, h)| (round_corners(bgra, w, h, radius as f64 * w.min(h) as f64 / px as f64), w, h));
+                let own = OWN
+                    .iter()
+                    .find(|(own, _)| *own == name)
+                    .and_then(|(_, data)| svg(data.as_bytes(), px))
+                    .map(|(rgba, w, h)| {
+                        (rgba.chunks_exact(4).flat_map(|p| [p[3]; 4]).collect(), w, h)
+                    });
+                let pixels =
+                    own.or_else(|| path.and_then(|p| decode(&p, px)))
+                        .map(|(bgra, w, h)| {
+                            (
+                                round_corners(
+                                    bgra,
+                                    w,
+                                    h,
+                                    radius as f64 * w.min(h) as f64 / px as f64,
+                                ),
+                                w,
+                                h,
+                            )
+                        });
                 if done.send(((name, px, radius), pixels)).is_err() {
                     break;
                 }
@@ -197,7 +252,11 @@ impl Icons {
     pub fn name_of(&mut self, app_id: &str) -> String {
         let index = self.index.get_or_insert_with(index);
         let lower = app_id.to_lowercase();
-        index.get(&lower).or_else(|| index.get(lower.rsplit('.').next().unwrap_or(&lower))).cloned().unwrap_or_else(|| app_id.to_owned())
+        index
+            .get(&lower)
+            .or_else(|| index.get(lower.rsplit('.').next().unwrap_or(&lower)))
+            .cloned()
+            .unwrap_or_else(|| app_id.to_owned())
     }
 
     pub fn named(&mut self, name: &str, px: u32) -> Lookup<'_> {
@@ -208,8 +267,18 @@ impl Icons {
     pub fn rounded(&mut self, name: &str, px: u32, radius: u32) -> Lookup<'_> {
         let key = (name.to_owned(), px, radius);
         if !self.loaded.contains_key(&key) {
-            let requested = self.worker.as_ref().is_some_and(|w| w.send(key.clone()).is_ok());
-            self.loaded.insert(key.clone(), if requested { Slot::Pending } else { Slot::Missing });
+            let requested = self
+                .worker
+                .as_ref()
+                .is_some_and(|w| w.send(key.clone()).is_ok());
+            self.loaded.insert(
+                key.clone(),
+                if requested {
+                    Slot::Pending
+                } else {
+                    Slot::Missing
+                },
+            );
         }
         match self.loaded.get_mut(&key).expect("inserted") {
             Slot::Ready(icon) => {
@@ -225,10 +294,14 @@ impl Icons {
 fn index() -> HashMap<String, String> {
     let mut index = HashMap::new();
     for (id, entry) in desktop::applications() {
-        let Some(icon) = entry.get("Icon").map(str::to_owned) else { continue };
+        let Some(icon) = entry.get("Icon").map(str::to_owned) else {
+            continue;
+        };
         let id = id.to_lowercase();
         if let Some(class) = entry.get("StartupWMClass") {
-            index.entry(class.to_lowercase()).or_insert_with(|| icon.clone());
+            index
+                .entry(class.to_lowercase())
+                .or_insert_with(|| icon.clone());
         }
         if let Some(last) = id.rsplit('.').next() {
             index.entry(last.to_owned()).or_insert_with(|| icon.clone());
@@ -241,37 +314,86 @@ fn index() -> HashMap<String, String> {
 /// The shell's own symbolic icons, for what Adwaita has no picture of and for what the top bar
 /// marks too: a tile and its mark are one drawing.
 const OWN: [(&str, &str); 15] = [
-    ("subline-resource-monitor-symbolic", include_str!("../icons/resource-monitor.svg")),
-    ("subline-grayscale-symbolic", include_str!("../icons/grayscale.svg")),
-    ("subline-invert-colors-symbolic", include_str!("../icons/invert-colors.svg")),
-    ("subline-reduce-motion-symbolic", include_str!("../icons/reduce-motion.svg")),
-    ("subline-focus-dim-symbolic", include_str!("../icons/focus-dim.svg")),
-    ("subline-charge-limit-symbolic", include_str!("../icons/charge-limit.svg")),
-    ("subline-keep-awake-symbolic", include_str!("../icons/keep-awake.svg")),
+    (
+        "subline-resource-monitor-symbolic",
+        include_str!("../icons/resource-monitor.svg"),
+    ),
+    (
+        "subline-grayscale-symbolic",
+        include_str!("../icons/grayscale.svg"),
+    ),
+    (
+        "subline-invert-colors-symbolic",
+        include_str!("../icons/invert-colors.svg"),
+    ),
+    (
+        "subline-reduce-motion-symbolic",
+        include_str!("../icons/reduce-motion.svg"),
+    ),
+    (
+        "subline-focus-dim-symbolic",
+        include_str!("../icons/focus-dim.svg"),
+    ),
+    (
+        "subline-charge-limit-symbolic",
+        include_str!("../icons/charge-limit.svg"),
+    ),
+    (
+        "subline-keep-awake-symbolic",
+        include_str!("../icons/keep-awake.svg"),
+    ),
     ("subline-torch-symbolic", include_str!("../icons/torch.svg")),
     ("subline-quiet-symbolic", include_str!("../icons/quiet.svg")),
-    ("subline-mic-muted-symbolic", include_str!("../icons/mic-muted.svg")),
+    (
+        "subline-mic-muted-symbolic",
+        include_str!("../icons/mic-muted.svg"),
+    ),
     ("subline-saver-symbolic", include_str!("../icons/saver.svg")),
-    ("subline-hotspot-symbolic", include_str!("../icons/hotspot.svg")),
+    (
+        "subline-hotspot-symbolic",
+        include_str!("../icons/hotspot.svg"),
+    ),
     ("subline-vpn-symbolic", include_str!("../icons/vpn.svg")),
-    ("subline-lock-hold-symbolic", include_str!("../icons/lock-hold.svg")),
-    ("subline-airplane-symbolic", include_str!("../icons/airplane.svg")),
+    (
+        "subline-lock-hold-symbolic",
+        include_str!("../icons/lock-hold.svg"),
+    ),
+    (
+        "subline-airplane-symbolic",
+        include_str!("../icons/airplane.svg"),
+    ),
 ];
 
 /// One of the shell's own icons drawn `px` square in `ink`, as an SVG of its own: the top bar's
 /// marks are these.
 pub fn own_svg(name: &str, px: i32, ink: &str) -> Option<String> {
     let (_, data) = OWN.iter().find(|(own, _)| *own == name)?;
-    Some(data.replacen(r#"width="16" height="16""#, &format!(r#"width="{px}" height="{px}""#), 1).replace("#2e3436", ink))
+    Some(
+        data.replacen(
+            r#"width="16" height="16""#,
+            &format!(r#"width="{px}" height="{px}""#),
+            1,
+        )
+        .replace("#2e3436", ink),
+    )
 }
 
 fn icon_path(name: &str) -> Option<PathBuf> {
     if Path::new(name).is_absolute() {
         return Some(PathBuf::from(name)).filter(|p| p.is_file());
     }
-    let bases: Vec<PathBuf> = desktop::data_dirs().into_iter().map(|d| d.join("icons")).collect();
+    let bases: Vec<PathBuf> = desktop::data_dirs()
+        .into_iter()
+        .map(|d| d.join("icons"))
+        .collect();
     if name.ends_with("-symbolic") {
-        return bases.iter().flat_map(|b| ["actions", "devices", "categories", "status", "ui", "legacy"].map(|c| b.join(format!("Adwaita/symbolic/{c}/{name}.svg")))).find(|p| p.is_file());
+        return bases
+            .iter()
+            .flat_map(|b| {
+                ["actions", "devices", "categories", "status", "ui", "legacy"]
+                    .map(|c| b.join(format!("Adwaita/symbolic/{c}/{name}.svg")))
+            })
+            .find(|p| p.is_file());
     }
     for theme in THEMES {
         for base in &bases {
@@ -288,7 +410,10 @@ fn icon_path(name: &str) -> Option<PathBuf> {
             }
         }
     }
-    desktop::system_data_dirs().iter().flat_map(|d| ["svg", "png"].map(|ext| d.join(format!("pixmaps/{name}.{ext}")))).find(|p| p.is_file())
+    desktop::system_data_dirs()
+        .iter()
+        .flat_map(|d| ["svg", "png"].map(|ext| d.join(format!("pixmaps/{name}.{ext}"))))
+        .find(|p| p.is_file())
 }
 
 /// A tray item's icon by name: under the item's own theme path (flat, or laid out as hicolor),
@@ -303,7 +428,11 @@ pub fn status_icon_path(name: &str, theme_path: &str) -> Option<PathBuf> {
     let mut themes: Vec<PathBuf> = Vec::new();
     if !theme_path.is_empty() {
         let own = PathBuf::from(theme_path);
-        if let Some(p) = ["svg", "png"].iter().map(|ext| own.join(format!("{name}.{ext}"))).find(|p| p.is_file()) {
+        if let Some(p) = ["svg", "png"]
+            .iter()
+            .map(|ext| own.join(format!("{name}.{ext}")))
+            .find(|p| p.is_file())
+        {
             return Some(p);
         }
         themes.push(own.join("hicolor"));
@@ -312,8 +441,15 @@ pub fn status_icon_path(name: &str, theme_path: &str) -> Option<PathBuf> {
     if let Some(p) = icon_path(name) {
         return Some(p);
     }
-    let bases: Vec<PathBuf> = desktop::data_dirs().into_iter().map(|d| d.join("icons")).collect();
-    themes.extend(THEMES.iter().flat_map(|t| bases.iter().map(move |b| b.join(t))));
+    let bases: Vec<PathBuf> = desktop::data_dirs()
+        .into_iter()
+        .map(|d| d.join("icons"))
+        .collect();
+    themes.extend(
+        THEMES
+            .iter()
+            .flat_map(|t| bases.iter().map(move |b| b.join(t))),
+    );
     const KINDS: [&str; 5] = ["status", "apps", "devices", "panel", "notifications"];
     for dir in &themes {
         for kind in KINDS {
@@ -334,10 +470,28 @@ pub fn status_icon_path(name: &str, theme_path: &str) -> Option<PathBuf> {
 
 /// Pixels for an Argb8888 buffer: B, G, R, A in memory, premultiplied (resvg already is).
 fn decode(path: &Path, px: u32) -> Option<(Vec<u8>, u32, u32)> {
-    let (rgba, w, h) = if path.extension().is_some_and(|e| e == "svg") { svg(&fs::read(path).ok()?, px)? } else { at_most(png(path)?, px) };
+    let (rgba, w, h) = if path.extension().is_some_and(|e| e == "svg") {
+        svg(&fs::read(path).ok()?, px)?
+    } else {
+        at_most(png(path)?, px)
+    };
     // Symbolic icons are drawn in the theme's dark ink; the shell shows them white.
-    let white = path.file_stem().is_some_and(|s| s.to_string_lossy().ends_with("-symbolic"));
-    Some((rgba.chunks_exact(4).flat_map(|p| if white { [p[3]; 4] } else { [p[2], p[1], p[0], p[3]] }).collect(), w, h))
+    let white = path
+        .file_stem()
+        .is_some_and(|s| s.to_string_lossy().ends_with("-symbolic"));
+    Some((
+        rgba.chunks_exact(4)
+            .flat_map(|p| {
+                if white {
+                    [p[3]; 4]
+                } else {
+                    [p[2], p[1], p[0], p[3]]
+                }
+            })
+            .collect(),
+        w,
+        h,
+    ))
 }
 
 /// A picture bigger than `px` made `px` on its longer side: the theme's largest PNG is found first.
@@ -345,10 +499,19 @@ fn at_most((rgba, w, h): (Vec<u8>, u32, u32), px: u32) -> (Vec<u8>, u32, u32) {
     if px == 0 || w.max(h) <= px {
         return (rgba, w, h);
     }
-    let Some(image) = image::RgbaImage::from_raw(w, h, rgba) else { return (Vec::new(), 0, 0) };
+    let Some(image) = image::RgbaImage::from_raw(w, h, rgba) else {
+        return (Vec::new(), 0, 0);
+    };
     let k = px as f64 / w.max(h) as f64;
-    let (sw, sh) = (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1));
-    (image::imageops::resize(&image, sw, sh, image::imageops::FilterType::CatmullRom).into_raw(), sw, sh)
+    let (sw, sh) = (
+        ((w as f64 * k).round() as u32).max(1),
+        ((h as f64 * k).round() as u32).max(1),
+    );
+    (
+        image::imageops::resize(&image, sw, sh, image::imageops::FilterType::CatmullRom).into_raw(),
+        sw,
+        sh,
+    )
 }
 
 /// Argb8888 pixels of `coverage` in `tint`, premultiplied.
@@ -398,7 +561,11 @@ fn svg(data: &[u8], px: u32) -> Option<(Vec<u8>, u32, u32)> {
     let mut pixmap = resvg::tiny_skia::Pixmap::new(px, px)?;
     let dx = (px as f32 - size.width() * k) / 2.0;
     let dy = (px as f32 - size.height() * k) / 2.0;
-    resvg::render(&tree, resvg::tiny_skia::Transform::from_row(k, 0.0, 0.0, k, dx, dy), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_row(k, 0.0, 0.0, k, dx, dy),
+        &mut pixmap.as_mut(),
+    );
     Some((pixmap.take(), px, px))
 }
 
@@ -411,8 +578,14 @@ fn png(path: &Path) -> Option<(Vec<u8>, u32, u32)> {
     let pixels = &buf[..info.buffer_size()];
     let rgba: Vec<u8> = match info.color_type {
         png::ColorType::Rgba => pixels.to_vec(),
-        png::ColorType::Rgb => pixels.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
-        png::ColorType::GrayscaleAlpha => pixels.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        png::ColorType::Rgb => pixels
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        png::ColorType::GrayscaleAlpha => pixels
+            .chunks_exact(2)
+            .flat_map(|p| [p[0], p[0], p[0], p[1]])
+            .collect(),
         png::ColorType::Grayscale => pixels.iter().flat_map(|&g| [g, g, g, 255]).collect(),
         png::ColorType::Indexed => return None,
     };
@@ -420,7 +593,12 @@ fn png(path: &Path) -> Option<(Vec<u8>, u32, u32)> {
         .chunks_exact(4)
         .flat_map(|p| {
             let a = p[3] as u32;
-            [(p[0] as u32 * a / 255) as u8, (p[1] as u32 * a / 255) as u8, (p[2] as u32 * a / 255) as u8, p[3]]
+            [
+                (p[0] as u32 * a / 255) as u8,
+                (p[1] as u32 * a / 255) as u8,
+                (p[2] as u32 * a / 255) as u8,
+                p[3],
+            ]
         })
         .collect();
     Some((premultiplied, info.width, info.height))
@@ -435,22 +613,39 @@ mod tests {
         let (rgba, w, h) = at_most((vec![255; 512 * 256 * 4], 512, 256), 64);
         assert_eq!((w, h, rgba.len()), (64, 32, 64 * 32 * 4));
         assert!(rgba.iter().all(|&c| c == 255));
-        assert_eq!(at_most((vec![0; 16 * 4], 4, 4), 64).1, 4, "a small one stays");
+        assert_eq!(
+            at_most((vec![0; 16 * 4], 4, 4), 64).1,
+            4,
+            "a small one stays"
+        );
     }
 
     #[test]
     fn symbolic_icons_take_the_looks_ink() {
         let coverage = [0, 128, 255];
-        assert_eq!(inked(&coverage, [255, 255, 255, 255]), [0, 0, 0, 0, 128, 128, 128, 128, 255, 255, 255, 255], "white is as before looks");
-        assert_eq!(inked(&coverage, [51, 255, 102, 255])[8..], [102, 255, 51, 255]);
+        assert_eq!(
+            inked(&coverage, [255, 255, 255, 255]),
+            [0, 0, 0, 0, 128, 128, 128, 128, 255, 255, 255, 255],
+            "white is as before looks"
+        );
+        assert_eq!(
+            inked(&coverage, [51, 255, 102, 255])[8..],
+            [102, 255, 51, 255]
+        );
     }
 
     #[test]
     fn corners_are_cut_round() {
         let out = round_corners(vec![255; 20 * 20 * 4], 20, 20, 6.0);
         let alpha = |x: usize, y: usize| out[(y * 20 + x) * 4 + 3];
-        assert_eq!((alpha(0, 0), alpha(19, 19), alpha(19, 0), alpha(0, 19)), (0, 0, 0, 0));
-        assert_eq!((alpha(10, 0), alpha(0, 10), alpha(10, 10), alpha(3, 3)), (255, 255, 255, 255));
+        assert_eq!(
+            (alpha(0, 0), alpha(19, 19), alpha(19, 0), alpha(0, 19)),
+            (0, 0, 0, 0)
+        );
+        assert_eq!(
+            (alpha(10, 0), alpha(0, 10), alpha(10, 10), alpha(3, 3)),
+            (255, 255, 255, 255)
+        );
         assert!(alpha(1, 1) < 255, "the curve is antialiased");
         assert_eq!(out[0..3], [0, 0, 0], "color goes with alpha, premultiplied");
     }
@@ -463,7 +658,10 @@ mod tests {
         fs::write(dir.join("hicolor/22x22/status/laid-out.png"), b"").unwrap();
         let theme = dir.to_str().unwrap();
         assert_eq!(status_icon_path("flat", theme), Some(dir.join("flat.png")));
-        assert_eq!(status_icon_path("laid-out", theme), Some(dir.join("hicolor/22x22/status/laid-out.png")));
+        assert_eq!(
+            status_icon_path("laid-out", theme),
+            Some(dir.join("hicolor/22x22/status/laid-out.png"))
+        );
         assert_eq!(status_icon_path("subline-no-such-icon", theme), None);
         assert_eq!(status_icon_path("", theme), None);
         let _ = fs::remove_dir_all(dir);

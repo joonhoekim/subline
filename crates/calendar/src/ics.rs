@@ -36,7 +36,9 @@ impl When {
     pub fn parse(value: &str, tzid: Option<&str>) -> Option<Self> {
         let value = value.trim();
         if value.len() == 8 {
-            return NaiveDate::parse_from_str(value, "%Y%m%d").ok().map(When::Date);
+            return NaiveDate::parse_from_str(value, "%Y%m%d")
+                .ok()
+                .map(When::Date);
         }
         let (naive, utc) = match value.strip_suffix('Z') {
             Some(v) => (v, true),
@@ -59,13 +61,14 @@ impl When {
     /// For the rrule crate: dates and floating times on the device's clock, in `zone`.
     fn instant(&self, zone: Tz) -> Option<DateTime<Tz>> {
         match *self {
-            When::Date(d) => zone.from_local_datetime(&d.and_hms_opt(0, 0, 0)?).earliest(),
+            When::Date(d) => zone
+                .from_local_datetime(&d.and_hms_opt(0, 0, 0)?)
+                .earliest(),
             When::Floating(at) => zone.from_local_datetime(&at).earliest(),
             When::Utc(at) => Some(Tz::UTC.from_utc_datetime(&at)),
             When::Zoned(at, tz) => Tz::Tz(tz).from_local_datetime(&at).earliest(),
         }
     }
-
 }
 
 /// One VEVENT: an event, or (with `recurrence_id`) one changed occurrence of another.
@@ -125,32 +128,53 @@ pub fn duration(text: &str) -> Option<Duration> {
 }
 
 fn param<'a>(prop: &'a Property, key: &str) -> Option<&'a str> {
-    prop.params.iter().find(|p| p.key.as_str().eq_ignore_ascii_case(key)).and_then(|p| p.val.as_ref()).map(|v| v.as_str())
+    prop.params
+        .iter()
+        .find(|p| p.key.as_str().eq_ignore_ascii_case(key))
+        .and_then(|p| p.val.as_ref())
+        .map(|v| v.as_str())
 }
 
 /// RDATE and EXDATE hold lists; a PERIOD counts from its start.
 fn whens(prop: &Property) -> impl Iterator<Item = When> {
     let tzid = param(prop, "TZID").map(str::to_owned);
     let value = prop.val.as_str().to_owned();
-    value.split(',').filter_map(|v| When::parse(v.split('/').next().unwrap_or(v), tzid.as_deref())).collect::<Vec<_>>().into_iter()
+    value
+        .split(',')
+        .filter_map(|v| When::parse(v.split('/').next().unwrap_or(v), tzid.as_deref()))
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 fn event(c: &Component) -> Option<Event> {
-    let prop = |name: &str| c.properties.iter().find(|p| p.name.as_str().eq_ignore_ascii_case(name));
-    let all = |name: &'static str| c.properties.iter().filter(move |p| p.name.as_str().eq_ignore_ascii_case(name));
+    let prop = |name: &str| {
+        c.properties
+            .iter()
+            .find(|p| p.name.as_str().eq_ignore_ascii_case(name))
+    };
+    let all = |name: &'static str| {
+        c.properties
+            .iter()
+            .filter(move |p| p.name.as_str().eq_ignore_ascii_case(name))
+    };
     let when = |p: &Property| When::parse(p.val.as_str(), param(p, "TZID"));
     let start = when(prop("DTSTART")?)?;
     Some(Event {
-        uid: prop("UID").map(|p| p.val.as_str().to_owned()).unwrap_or_default(),
+        uid: prop("UID")
+            .map(|p| p.val.as_str().to_owned())
+            .unwrap_or_default(),
         recurrence_id: prop("RECURRENCE-ID").and_then(when),
-        title: prop("SUMMARY").map(|p| p.val.clone().unescape_text().as_str().trim().to_owned()).unwrap_or_default(),
+        title: prop("SUMMARY")
+            .map(|p| p.val.clone().unescape_text().as_str().trim().to_owned())
+            .unwrap_or_default(),
         start,
         end: prop("DTEND").and_then(when),
         duration: prop("DURATION").and_then(|p| duration(p.val.as_str())),
         rrules: all("RRULE").map(|p| p.val.as_str().to_owned()).collect(),
         rdates: all("RDATE").flat_map(whens).collect(),
         exdates: all("EXDATE").flat_map(whens).collect(),
-        cancelled: prop("STATUS").is_some_and(|p| p.val.as_str().trim().eq_ignore_ascii_case("CANCELLED")),
+        cancelled: prop("STATUS")
+            .is_some_and(|p| p.val.as_str().trim().eq_ignore_ascii_case("CANCELLED")),
     })
 }
 
@@ -196,21 +220,41 @@ impl Event {
         if self.start.is_date() {
             let day = start.naive_local().date();
             let days = length.num_days().max(1);
-            return Some(Span { start: day.and_hms_opt(0, 0, 0)?, end: (day + Duration::days(days)).and_hms_opt(0, 0, 0)?, all_day: true });
+            return Some(Span {
+                start: day.and_hms_opt(0, 0, 0)?,
+                end: (day + Duration::days(days)).and_hms_opt(0, 0, 0)?,
+                all_day: true,
+            });
         }
         let local = |at: DateTime<Tz>| match self.start {
             When::Floating(_) => at.naive_local(),
             _ => at.with_timezone(&zone).naive_local(),
         };
-        Some(Span { start: local(start), end: local(start + length), all_day: false })
+        Some(Span {
+            start: local(start),
+            end: local(start + length),
+            all_day: false,
+        })
     }
 
     /// Its starts from `after` until `before`; `skip` are those changed or cancelled elsewhere.
-    fn starts(&self, after: DateTime<Tz>, before: DateTime<Tz>, skip: &[When], zone: Tz) -> Vec<DateTime<Tz>> {
-        let Some(dtstart) = self.start.instant(zone) else { return Vec::new() };
+    fn starts(
+        &self,
+        after: DateTime<Tz>,
+        before: DateTime<Tz>,
+        skip: &[When],
+        zone: Tz,
+    ) -> Vec<DateTime<Tz>> {
+        let Some(dtstart) = self.start.instant(zone) else {
+            return Vec::new();
+        };
         if self.rrules.is_empty() && self.rdates.is_empty() {
             let skipped = skip.iter().any(|s| s.instant(zone) == Some(dtstart));
-            return if skipped || dtstart < after || dtstart >= before { Vec::new() } else { vec![dtstart] };
+            return if skipped || dtstart < after || dtstart >= before {
+                Vec::new()
+            } else {
+                vec![dtstart]
+            };
         }
         let mut set = RRuleSet::new(dtstart);
         for text in &self.rrules {
@@ -233,7 +277,12 @@ impl Event {
         for at in self.rdates.iter().filter_map(|w| w.instant(zone)) {
             set = set.rdate(at);
         }
-        for at in self.exdates.iter().chain(skip).filter_map(|w| w.instant(zone)) {
+        for at in self
+            .exdates
+            .iter()
+            .chain(skip)
+            .filter_map(|w| w.instant(zone))
+        {
             set = set.exdate(at);
         }
         let mut starts = set.after(after).before(before).all(2000).dates;
@@ -245,8 +294,18 @@ impl Event {
 /// Where each event of `events` (index, span) falls in `from..to` on the device's clock, whose
 /// zone is `zone` (`Tz::LOCAL` but in tests). A changed occurrence (RECURRENCE-ID) stands for
 /// the one it replaces; cancelled events and occurrences are left out.
-pub fn occurrences(events: &[Event], from: NaiveDateTime, to: NaiveDateTime, zone: Tz) -> Vec<(usize, Span)> {
-    let (Some(from_at), Some(to_at)) = (zone.from_local_datetime(&from).earliest(), zone.from_local_datetime(&to).earliest()) else { return Vec::new() };
+pub fn occurrences(
+    events: &[Event],
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+    zone: Tz,
+) -> Vec<(usize, Span)> {
+    let (Some(from_at), Some(to_at)) = (
+        zone.from_local_datetime(&from).earliest(),
+        zone.from_local_datetime(&to).earliest(),
+    ) else {
+        return Vec::new();
+    };
     let mut changed: HashMap<&str, Vec<When>> = HashMap::new();
     for e in events {
         if let Some(id) = e.recurrence_id {
@@ -260,12 +319,23 @@ pub fn occurrences(events: &[Event], from: NaiveDateTime, to: NaiveDateTime, zon
         }
         let length = e.length(zone);
         // An all-day event's day is the device's, so a day more is looked at either side.
-        let slack = if e.start.is_date() { Duration::days(1) } else { Duration::zero() };
-        let skip: &[When] = if e.recurrence_id.is_none() { changed.get(e.uid.as_str()).map_or(&[], |v| v.as_slice()) } else { &[] };
+        let slack = if e.start.is_date() {
+            Duration::days(1)
+        } else {
+            Duration::zero()
+        };
+        let skip: &[When] = if e.recurrence_id.is_none() {
+            changed.get(e.uid.as_str()).map_or(&[], |v| v.as_slice())
+        } else {
+            &[]
+        };
         let after = from_at - length - slack;
         for start in e.starts(after, to_at + slack, skip, zone) {
-            let Some(span) = e.span(start, length, zone) else { continue };
-            let inside = span.start < to && (span.end > from || (span.end == span.start && span.start >= from));
+            let Some(span) = e.span(start, length, zone) else {
+                continue;
+            };
+            let inside = span.start < to
+                && (span.end > from || (span.end == span.start && span.start >= from));
             if inside {
                 out.push((i, span));
             }
@@ -294,12 +364,31 @@ mod tests {
 
     #[test]
     fn times_as_files_write_them() {
-        assert_eq!(When::parse("20261014", None), Some(When::Date(day("2026-10-14"))));
-        assert_eq!(When::parse("20261014T090000Z", None), Some(When::Utc(at("2026-10-14 09:00"))));
-        assert_eq!(When::parse("20261014T090000", None), Some(When::Floating(at("2026-10-14 09:00"))));
-        assert_eq!(When::parse("20261014T090000", Some("Asia/Seoul")), Some(When::Zoned(at("2026-10-14 09:00"), chrono_tz::Asia::Seoul)));
-        assert_eq!(zone("/freeassociation.sourceforge.net/Tzfile/Europe/Berlin"), Some(chrono_tz::Europe::Berlin));
-        assert_eq!(When::parse("20261014T090000", Some("W. Europe Standard Time")), Some(When::Floating(at("2026-10-14 09:00"))), "an unknown zone floats");
+        assert_eq!(
+            When::parse("20261014", None),
+            Some(When::Date(day("2026-10-14")))
+        );
+        assert_eq!(
+            When::parse("20261014T090000Z", None),
+            Some(When::Utc(at("2026-10-14 09:00")))
+        );
+        assert_eq!(
+            When::parse("20261014T090000", None),
+            Some(When::Floating(at("2026-10-14 09:00")))
+        );
+        assert_eq!(
+            When::parse("20261014T090000", Some("Asia/Seoul")),
+            Some(When::Zoned(at("2026-10-14 09:00"), chrono_tz::Asia::Seoul))
+        );
+        assert_eq!(
+            zone("/freeassociation.sourceforge.net/Tzfile/Europe/Berlin"),
+            Some(chrono_tz::Europe::Berlin)
+        );
+        assert_eq!(
+            When::parse("20261014T090000", Some("W. Europe Standard Time")),
+            Some(When::Floating(at("2026-10-14 09:00"))),
+            "an unknown zone floats"
+        );
         assert_eq!(When::parse("2026-10-14", None), None);
         assert_eq!(duration("PT1H30M"), Some(Duration::minutes(90)));
         assert_eq!(duration("P1W"), Some(Duration::days(7)));
@@ -321,9 +410,19 @@ mod tests {
         ));
         let events = parse(&text).unwrap();
         assert_eq!(events[0].title, "Stand, up");
-        let got: Vec<_> = occurrences(&events, at("2026-09-01 00:00"), at("2026-12-01 00:00"), UTC).into_iter().map(|(i, s)| (i, s.start)).collect();
+        let got: Vec<_> = occurrences(&events, at("2026-09-01 00:00"), at("2026-12-01 00:00"), UTC)
+            .into_iter()
+            .map(|(i, s)| (i, s.start))
+            .collect();
         // 09:00 in Seoul is midnight UTC.
-        assert_eq!(got, [(0, at("2026-10-01 00:00")), (0, at("2026-10-08 00:00")), (1, at("2026-10-22 02:00"))]);
+        assert_eq!(
+            got,
+            [
+                (0, at("2026-10-01 00:00")),
+                (0, at("2026-10-08 00:00")),
+                (1, at("2026-10-22 02:00"))
+            ]
+        );
         let one = occurrences(&events, at("2026-10-08 00:00"), at("2026-10-09 00:00"), UTC);
         assert_eq!(one[0].1.end, at("2026-10-08 00:30"));
     }
@@ -339,11 +438,39 @@ mod tests {
         let events = parse(&text).unwrap();
         let got = occurrences(&events, at("2026-10-14 00:00"), at("2026-10-15 00:00"), UTC);
         assert_eq!(got.len(), 2);
-        assert_eq!(got[0], (0, Span { start: at("2026-10-13 00:00"), end: at("2026-10-16 00:00"), all_day: true }), "three days, one of them today");
-        assert_eq!(got[1], (2, Span { start: at("2026-10-14 12:00"), end: at("2026-10-14 13:00"), all_day: false }));
+        assert_eq!(
+            got[0],
+            (
+                0,
+                Span {
+                    start: at("2026-10-13 00:00"),
+                    end: at("2026-10-16 00:00"),
+                    all_day: true
+                }
+            ),
+            "three days, one of them today"
+        );
+        assert_eq!(
+            got[1],
+            (
+                2,
+                Span {
+                    start: at("2026-10-14 12:00"),
+                    end: at("2026-10-14 13:00"),
+                    all_day: false
+                }
+            )
+        );
         let bday = occurrences(&events, at("2026-10-01 00:00"), at("2026-11-01 00:00"), UTC);
-        assert!(bday.iter().any(|(i, s)| *i == 1 && s.start == at("2026-10-20 00:00") && s.all_day), "the 26th birthday");
-        assert!(occurrences(&events, at("2026-10-16 00:00"), at("2026-10-17 00:00"), UTC).is_empty(), "the trip's DTEND is the day after");
+        assert!(
+            bday.iter()
+                .any(|(i, s)| *i == 1 && s.start == at("2026-10-20 00:00") && s.all_day),
+            "the 26th birthday"
+        );
+        assert!(
+            occurrences(&events, at("2026-10-16 00:00"), at("2026-10-17 00:00"), UTC).is_empty(),
+            "the trip's DTEND is the day after"
+        );
     }
 
     #[test]

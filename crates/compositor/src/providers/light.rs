@@ -62,17 +62,37 @@ pub fn start(out: channel::Sender<f64>) -> mpsc::Sender<Command> {
 /// Each `LightLevel` the proxy tells, sent on.
 fn listen(conn: &Connection, out: channel::Sender<f64>) {
     let conn = conn.clone();
-    let spawned = std::thread::Builder::new().name("light-level".into()).spawn(move || {
-        let Ok(props) = Proxy::new(&conn, NAME, PATH, "org.freedesktop.DBus.Properties") else { return };
-        let Ok(signals) = props.receive_signal("PropertiesChanged").inspect_err(|err| tracing::warn!(%err, "light: signal")) else { return };
-        for message in signals {
-            let Ok((_, changed, _)) = message.body().deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>() else { continue };
-            let Some(level) = changed.get("LightLevel").and_then(|v| f64::try_from(v).ok()) else { continue };
-            if out.send(level).is_err() {
+    let spawned = std::thread::Builder::new()
+        .name("light-level".into())
+        .spawn(move || {
+            let Ok(props) = Proxy::new(&conn, NAME, PATH, "org.freedesktop.DBus.Properties") else {
                 return;
+            };
+            let Ok(signals) = props
+                .receive_signal("PropertiesChanged")
+                .inspect_err(|err| tracing::warn!(%err, "light: signal"))
+            else {
+                return;
+            };
+            for message in signals {
+                let Ok((_, changed, _)) =
+                    message
+                        .body()
+                        .deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
+                else {
+                    continue;
+                };
+                let Some(level) = changed
+                    .get("LightLevel")
+                    .and_then(|v| f64::try_from(v).ok())
+                else {
+                    continue;
+                };
+                if out.send(level).is_err() {
+                    return;
+                }
             }
-        }
-    });
+        });
     if spawned.is_err() {
         tracing::warn!("light: no listening thread");
     }

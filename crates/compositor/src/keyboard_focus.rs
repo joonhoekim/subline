@@ -5,10 +5,8 @@
 //! even while the cursor is hidden, since the last touch may have left it on another surface.
 
 use smithay::{
-    backend::input::InputTime,
-    input::pointer::MotionEvent,
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::SERIAL_COUNTER,
+    backend::input::InputTime, input::pointer::MotionEvent,
+    reexports::wayland_server::protocol::wl_surface::WlSurface, utils::SERIAL_COUNTER,
 };
 
 use crate::state::Subline;
@@ -45,10 +43,17 @@ impl Subline {
         if self.field.is_some() {
             return KeyboardOwner::Field;
         }
-        if let Some(surface) = self.layer_focus.as_ref().filter(|s| self.layer_takes_keys(s)) {
+        if let Some(surface) = self
+            .layer_focus
+            .as_ref()
+            .filter(|s| self.layer_takes_keys(s))
+        {
             return KeyboardOwner::Clicked(surface.clone());
         }
-        if let Some(surface) = self.pip_keys_surface().or_else(|| self.drawer_keys_surface()) {
+        if let Some(surface) = self
+            .pip_keys_surface()
+            .or_else(|| self.drawer_keys_surface())
+        {
             return KeyboardOwner::Window(Some(surface));
         }
         KeyboardOwner::Window(self.window_focus.clone())
@@ -81,14 +86,24 @@ impl Subline {
     /// The pointer's focus as the surface under it now, shown or not: what a press, the wheel or
     /// a lock goes by. Not while a button is held (the press keeps its surface).
     pub fn pointer_retarget(&mut self) {
-        let Some(pointer) = self.seat.get_pointer() else { return };
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
         if pointer.is_grabbed() || self.shell_pointer {
             return;
         }
         let location = pointer.current_location();
         let under = self.pointer_under(location);
         let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
-        pointer.motion(self, under, &MotionEvent { location, serial: SERIAL_COUNTER.next_serial(), time });
+        pointer.motion(
+            self,
+            under,
+            &MotionEvent {
+                location,
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            },
+        );
         pointer.frame(self);
     }
 }

@@ -36,32 +36,53 @@ impl Core {
 fn line(line: &str) -> Option<Core> {
     let mut words = line.split_whitespace();
     let name = words.next()?.strip_prefix("cpu")?;
-    let id = if name.is_empty() { None } else { Some(name.parse().ok()?) };
+    let id = if name.is_empty() {
+        None
+    } else {
+        Some(name.parse().ok()?)
+    };
     let n: Vec<u64> = words.take(8).map(|w| w.parse().unwrap_or(0)).collect();
     if n.len() < 4 {
         return None;
     }
     let all: u64 = n.iter().sum();
     let idle = n[3] + n.get(4).copied().unwrap_or(0);
-    Some(Core { id, busy: all - idle, all, percent: None, khz: None })
+    Some(Core {
+        id,
+        busy: all - idle,
+        all,
+        percent: None,
+        khz: None,
+    })
 }
 
 pub fn parse(stat: &str) -> Option<Cpu> {
-    let mut cores = stat.lines().filter(|l| l.starts_with("cpu")).filter_map(line);
+    let mut cores = stat
+        .lines()
+        .filter(|l| l.starts_with("cpu"))
+        .filter_map(line);
     let total = cores.next().filter(|c| c.id.is_none())?;
-    Some(Cpu { total, cores: cores.collect() })
+    Some(Cpu {
+        total,
+        cores: cores.collect(),
+    })
 }
 
 impl Sampler for Cpu {
     fn probe(root: &Root) -> Availability {
-        root.read("/proc/stat").and_then(|s| parse(&s)).is_some().into()
+        root.read("/proc/stat")
+            .and_then(|s| parse(&s))
+            .is_some()
+            .into()
     }
 
     fn sample(root: &Root, prev: Option<&Self>, _at: Instant) -> Option<Self> {
         let mut cpu = parse(&root.read("/proc/stat")?)?;
         for core in &mut cpu.cores {
             let id = core.id.unwrap_or(0);
-            core.khz = root.number(format!("/sys/devices/system/cpu/cpu{id}/cpufreq/scaling_cur_freq"));
+            core.khz = root.number(format!(
+                "/sys/devices/system/cpu/cpu{id}/cpufreq/scaling_cur_freq"
+            ));
         }
         if let Some(prev) = prev {
             cpu.total.since(&prev.total);
@@ -86,7 +107,10 @@ mod tests {
     #[test]
     fn use_since_the_last_sample() {
         let tree = Tree::new();
-        tree.file("/proc/stat", STAT).file("/sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq", "1804800\n");
+        tree.file("/proc/stat", STAT).file(
+            "/sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq",
+            "1804800\n",
+        );
         let root = tree.root();
         assert_eq!(Cpu::probe(&root), Availability::Available);
         let at = Instant::now();

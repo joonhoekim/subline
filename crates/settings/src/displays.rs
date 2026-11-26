@@ -82,7 +82,12 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         let g = ctx.group(group);
         if group.keys.contains(&"display.auto_brightness") {
             // The backlight's rows first, the white point's after them.
-            let after: Vec<adw::ActionRow> = group.keys.iter().filter(|key| **key != "display.auto_brightness").filter_map(|key| ctx.rows.get(key).cloned()).collect();
+            let after: Vec<adw::ActionRow> = group
+                .keys
+                .iter()
+                .filter(|key| **key != "display.auto_brightness")
+                .filter_map(|key| ctx.rows.get(key).cloned())
+                .collect();
             for row in &after {
                 g.remove(row);
             }
@@ -91,7 +96,8 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
                 g.add(row);
             }
         }
-        if group.keys.contains(&"display.auto_brightness") || group.keys.contains(&"night.enabled") {
+        if group.keys.contains(&"display.auto_brightness") || group.keys.contains(&"night.enabled")
+        {
             page.add(&g);
         } else {
             tail.push(g);
@@ -197,7 +203,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
                 return;
             }
             let ways = joins(&this.pending.borrow());
-            let Some(&way) = ways.get(row.selected() as usize) else { return };
+            let Some(&way) = ways.get(row.selected() as usize) else {
+                return;
+            };
             if join_of(&this.pending.borrow()) == Some(way) {
                 return;
             }
@@ -212,8 +220,16 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
             if this.filling.get() {
                 return;
             }
-            let Some(output) = this.touch_outputs.borrow().get(row.selected() as usize).cloned() else { return };
-            this.file.change(move |text| subline_config::edit_touch_output(text, &output));
+            let Some(output) = this
+                .touch_outputs
+                .borrow()
+                .get(row.selected() as usize)
+                .cloned()
+            else {
+                return;
+            };
+            this.file
+                .change(move |text| subline_config::edit_touch_output(text, &output));
         });
     }
     {
@@ -243,8 +259,14 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     {
         let weak = Rc::downgrade(&this);
         glib::timeout_add_local(REFRESH_EVERY, move || {
-            let Some(this) = weak.upgrade() else { return glib::ControlFlow::Break };
-            if this.page.is_mapped() && !this.asking.get() && !this.edited() && this.drag.borrow().is_none() {
+            let Some(this) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if this.page.is_mapped()
+                && !this.asking.get()
+                && !this.edited()
+                && this.drag.borrow().is_none()
+            {
                 this.refresh();
             }
             glib::ControlFlow::Continue
@@ -279,7 +301,10 @@ impl Page {
                 }
             }
             Err(err) => {
-                self.status.set_subtitle(&glib::markup_escape_text(&tr!("displays-ask-failed", err = err)));
+                self.status.set_subtitle(&glib::markup_escape_text(&tr!(
+                    "displays-ask-failed",
+                    err = err
+                )));
                 self.status.set_visible(true);
             }
         }
@@ -334,7 +359,8 @@ impl Page {
         if self.touch.selected() != at {
             self.touch.set_selected(at);
         }
-        self.touch.set_visible(current.len() > 1 || !wanted.is_empty());
+        self.touch
+            .set_visible(current.len() > 1 || !wanted.is_empty());
         self.touch_outputs.replace(outputs);
         self.filling.set(false);
     }
@@ -398,26 +424,59 @@ impl Page {
         if let Some(source) = &s.mirror {
             let shows = adw::ActionRow::new();
             shows.set_title(&tr!("displays-join-mirror"));
-            let title = self.pending.borrow().iter().find(|o| o.name == *source).map_or_else(|| source.clone(), Display::title);
-            shows.set_subtitle(&glib::markup_escape_text(&tr!("displays-mirrors", display = title)));
+            let title = self
+                .pending
+                .borrow()
+                .iter()
+                .find(|o| o.name == *source)
+                .map_or_else(|| source.clone(), Display::title);
+            shows.set_subtitle(&glib::markup_escape_text(&tr!(
+                "displays-mirrors",
+                display = title
+            )));
             g.add(&shows);
         }
 
         let sizes = sizes(&s.modes);
-        let preferred: Vec<[i32; 2]> = s.modes.iter().filter(|m| m.preferred).map(|m| m.size).collect();
-        let labels: Vec<String> = sizes.iter().map(|z| if preferred.contains(z) { tr!("displays-size-preferred", width = z[0], height = z[1]) } else { format!("{} × {}", z[0], z[1]) }).collect();
-        let resolution = combo_row(&tr!("displays-resolution"), &labels, sizes.iter().position(|z| *z == s.mode));
+        let preferred: Vec<[i32; 2]> = s
+            .modes
+            .iter()
+            .filter(|m| m.preferred)
+            .map(|m| m.size)
+            .collect();
+        let labels: Vec<String> = sizes
+            .iter()
+            .map(|z| {
+                if preferred.contains(z) {
+                    tr!("displays-size-preferred", width = z[0], height = z[1])
+                } else {
+                    format!("{} × {}", z[0], z[1])
+                }
+            })
+            .collect();
+        let resolution = combo_row(
+            &tr!("displays-resolution"),
+            &labels,
+            sizes.iter().position(|z| *z == s.mode),
+        );
         {
             let this = self.clone();
             resolution.connect_selected_notify(move |row| {
-                let Some(&size) = sizes.get(row.selected() as usize) else { return };
+                let Some(&size) = sizes.get(row.selected() as usize) else {
+                    return;
+                };
                 let mut pending = this.pending.borrow_mut();
                 if pending[i].mode == size {
                     return;
                 }
                 let rates = rates(&pending[i].modes, size);
                 let refresh = pending[i].refresh;
-                pending[i].refresh = rates.iter().copied().find(|&r| r == refresh).or(rates.first().copied()).unwrap_or(refresh);
+                pending[i].refresh = rates
+                    .iter()
+                    .copied()
+                    .find(|&r| r == refresh)
+                    .or(rates.first().copied())
+                    .unwrap_or(refresh);
                 pending[i].mode = size;
                 drop(pending);
                 this.edited_now(true);
@@ -426,13 +485,22 @@ impl Page {
         g.add(&resolution);
 
         let rates = rates(&s.modes, s.mode);
-        let labels: Vec<String> = rates.iter().map(|r| format!("{:.2} Hz", *r as f64 / 1000.0)).collect();
-        let refresh = combo_row(&tr!("displays-refresh"), &labels, rates.iter().position(|r| *r == s.refresh));
+        let labels: Vec<String> = rates
+            .iter()
+            .map(|r| format!("{:.2} Hz", *r as f64 / 1000.0))
+            .collect();
+        let refresh = combo_row(
+            &tr!("displays-refresh"),
+            &labels,
+            rates.iter().position(|r| *r == s.refresh),
+        );
         refresh.set_sensitive(rates.len() > 1);
         {
             let this = self.clone();
             refresh.connect_selected_notify(move |row| {
-                let Some(&rate) = rates.get(row.selected() as usize) else { return };
+                let Some(&rate) = rates.get(row.selected() as usize) else {
+                    return;
+                };
                 if this.pending.borrow()[i].refresh == rate {
                     return;
                 }
@@ -451,21 +519,33 @@ impl Page {
             let this = self.clone();
             vrr.connect_active_notify(move |row| {
                 if this.file.settings().flag("display.vrr") != row.is_active() {
-                    this.file.set("display.vrr", Some(subline_config::Value::Bool(row.is_active())));
+                    this.file.set(
+                        "display.vrr",
+                        Some(subline_config::Value::Bool(row.is_active())),
+                    );
                 }
             });
             g.add(&vrr);
         }
 
         let scales = scales(s.scale);
-        let labels: Vec<String> = scales.iter().map(|x| format!("{}%", (x * 100.0).round())).collect();
-        let scale = combo_row(&tr!("displays-scale"), &labels, scales.iter().position(|x| (x - s.scale).abs() < 1e-6));
+        let labels: Vec<String> = scales
+            .iter()
+            .map(|x| format!("{}%", (x * 100.0).round()))
+            .collect();
+        let scale = combo_row(
+            &tr!("displays-scale"),
+            &labels,
+            scales.iter().position(|x| (x - s.scale).abs() < 1e-6),
+        );
         scale.set_subtitle(&tr!("displays-scale-about"));
         scale.set_visible(s.mirror.is_none());
         {
             let this = self.clone();
             scale.connect_selected_notify(move |row| {
-                let Some(&x) = scales.get(row.selected() as usize) else { return };
+                let Some(&x) = scales.get(row.selected() as usize) else {
+                    return;
+                };
                 if (this.pending.borrow()[i].scale - x).abs() < 1e-6 {
                     return;
                 }
@@ -485,16 +565,29 @@ impl Page {
                 "normal" => tr!("displays-rotation-none"),
                 n => format!("{n}°"),
             };
-            let mut turns: Vec<(String, String)> = TURNS.iter().map(|n| (n.to_string(), label(n))).collect();
+            let mut turns: Vec<(String, String)> =
+                TURNS.iter().map(|n| (n.to_string(), label(n))).collect();
             if !turns.iter().any(|(n, _)| *n == s.transform) {
-                turns.push((s.transform.clone(), tr!("displays-rotation-flipped", transform = s.transform.as_str())));
+                turns.push((
+                    s.transform.clone(),
+                    tr!(
+                        "displays-rotation-flipped",
+                        transform = s.transform.as_str()
+                    ),
+                ));
             }
             let labels: Vec<String> = turns.iter().map(|(_, l)| l.clone()).collect();
-            let turn = combo_row(&tr!("displays-rotation"), &labels, turns.iter().position(|(n, _)| *n == s.transform));
+            let turn = combo_row(
+                &tr!("displays-rotation"),
+                &labels,
+                turns.iter().position(|(n, _)| *n == s.transform),
+            );
             {
                 let this = self.clone();
                 turn.connect_selected_notify(move |row| {
-                    let Some((name, _)) = turns.get(row.selected() as usize) else { return };
+                    let Some((name, _)) = turns.get(row.selected() as usize) else {
+                        return;
+                    };
                     if this.pending.borrow()[i].transform == *name {
                         return;
                     }
@@ -508,17 +601,30 @@ impl Page {
     }
 
     fn fit(&self, width: f64, height: f64) -> Fit {
-        let rects: Vec<Rect> = self.pending.borrow().iter().filter(|s| s.placed()).map(Display::rect).collect();
+        let rects: Vec<Rect> = self
+            .pending
+            .borrow()
+            .iter()
+            .filter(|s| s.placed())
+            .map(Display::rect)
+            .collect();
         Fit::new(&rects, width, height, 24.0)
     }
 
     fn draw(&self, area: &gtk::DrawingArea, cr: &gtk::cairo::Context, width: f64, height: f64) {
-        let fit = self.drag.borrow().as_ref().map(|d| d.fit).unwrap_or_else(|| self.fit(width, height));
+        let fit = self
+            .drag
+            .borrow()
+            .as_ref()
+            .map(|d| d.fit)
+            .unwrap_or_else(|| self.fit(width, height));
         let fg = area.color();
         let (r, g, b) = (fg.red() as f64, fg.green() as f64, fg.blue() as f64);
         let dragged = self.drag.borrow().as_ref().map(|d| d.i);
         let pending = self.pending.borrow();
-        let mut order: Vec<usize> = (0..pending.len()).filter(|&i| pending[i].placed()).collect();
+        let mut order: Vec<usize> = (0..pending.len())
+            .filter(|&i| pending[i].placed())
+            .collect();
         order.sort_by_key(|&i| Some(i) == dragged);
         for i in order {
             let s = &pending[i];
@@ -537,13 +643,37 @@ impl Page {
             cr.set_line_width(2.0);
             let _ = cr.stroke();
             cr.set_source_rgba(r, g, b, 0.9);
-            cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
+            cr.select_font_face(
+                "Sans",
+                gtk::cairo::FontSlant::Normal,
+                gtk::cairo::FontWeight::Bold,
+            );
             cr.set_font_size(15.0);
-            let mirrors = pending.iter().filter(|m| m.enabled && m.mirror.as_ref() == Some(&s.name)).map(|m| m.name.as_str());
-            centred(cr, &std::iter::once(s.name.as_str()).chain(mirrors).collect::<Vec<_>>().join(" = "), x + w / 2.0, y + h / 2.0 - 4.0);
-            cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
+            let mirrors = pending
+                .iter()
+                .filter(|m| m.enabled && m.mirror.as_ref() == Some(&s.name))
+                .map(|m| m.name.as_str());
+            centred(
+                cr,
+                &std::iter::once(s.name.as_str())
+                    .chain(mirrors)
+                    .collect::<Vec<_>>()
+                    .join(" = "),
+                x + w / 2.0,
+                y + h / 2.0 - 4.0,
+            );
+            cr.select_font_face(
+                "Sans",
+                gtk::cairo::FontSlant::Normal,
+                gtk::cairo::FontWeight::Normal,
+            );
             cr.set_font_size(12.0);
-            centred(cr, &format!("{}×{}", s.mode[0], s.mode[1]), x + w / 2.0, y + h / 2.0 + 14.0);
+            centred(
+                cr,
+                &format!("{}×{}", s.mode[0], s.mode[1]),
+                x + w / 2.0,
+                y + h / 2.0 + 14.0,
+            );
         }
     }
 
@@ -553,24 +683,42 @@ impl Page {
         }
         let fit = self.fit(self.canvas.width() as f64, self.canvas.height() as f64);
         let pending = self.pending.borrow();
-        let hit = (0..pending.len()).rev().filter(|&i| pending[i].placed()).find(|&i| {
-            let (sx, sy, w, h) = fit.to_screen(&pending[i].rect());
-            x >= sx && x <= sx + w && y >= sy && y <= sy + h
-        });
+        let hit = (0..pending.len())
+            .rev()
+            .filter(|&i| pending[i].placed())
+            .find(|&i| {
+                let (sx, sy, w, h) = fit.to_screen(&pending[i].rect());
+                x >= sx && x <= sx + w && y >= sy && y <= sy + h
+            });
         if pending.iter().filter(|s| s.placed()).count() < 2 {
             return;
         }
         if let Some(i) = hit {
-            self.drag.replace(Some(Drag { i, start: pending[i].position, fit }));
+            self.drag.replace(Some(Drag {
+                i,
+                start: pending[i].position,
+                fit,
+            }));
         }
     }
 
     fn drag_to(&self, dx: f64, dy: f64, end: bool) {
-        let Some((i, start, fit)) = self.drag.borrow().as_ref().map(|d| (d.i, d.start, d.fit)) else { return };
-        let at = ((start[0] as f64 + dx / fit.scale).round() as i32, (start[1] as f64 + dy / fit.scale).round() as i32);
+        let Some((i, start, fit)) = self.drag.borrow().as_ref().map(|d| (d.i, d.start, d.fit))
+        else {
+            return;
+        };
+        let at = (
+            (start[0] as f64 + dx / fit.scale).round() as i32,
+            (start[1] as f64 + dy / fit.scale).round() as i32,
+        );
         if end {
             self.drag.replace(None);
-            drop_at(&mut self.pending.borrow_mut(), i, at, (ALIGN_PX / fit.scale).round() as i32);
+            drop_at(
+                &mut self.pending.borrow_mut(),
+                i,
+                at,
+                (ALIGN_PX / fit.scale).round() as i32,
+            );
             self.buttons();
         } else {
             self.pending.borrow_mut()[i].position = [at.0, at.1];
@@ -617,23 +765,27 @@ impl Page {
             }
         };
         let this = self.clone();
-        self.ui.keep_or_revert(&tr!("displays-keep-heading"), quit_back, move |keep, settled| {
-            this.asking.set(false);
-            if keep {
-                this.buttons();
-                return;
-            }
-            let (back, this) = (back.clone(), this.clone());
-            glib::spawn_future_local(async move {
-                let result = outputs(Request::OutputSet(back)).await;
-                settled();
-                if let Err(err) = &result {
-                    this.ui.report(&tr!("displays-revert-failed"), err);
+        self.ui.keep_or_revert(
+            &tr!("displays-keep-heading"),
+            quit_back,
+            move |keep, settled| {
+                this.asking.set(false);
+                if keep {
+                    this.buttons();
+                    return;
                 }
-                this.current.replace(Vec::new());
-                this.clone().refresh();
-            });
-        });
+                let (back, this) = (back.clone(), this.clone());
+                glib::spawn_future_local(async move {
+                    let result = outputs(Request::OutputSet(back)).await;
+                    settled();
+                    if let Err(err) = &result {
+                        this.ui.report(&tr!("displays-revert-failed"), err);
+                    }
+                    this.current.replace(Vec::new());
+                    this.clone().refresh();
+                });
+            },
+        );
     }
 }
 
@@ -654,4 +806,3 @@ pub(crate) fn centred(cr: &gtk::cairo::Context, text: &str, x: f64, y: f64) {
         let _ = cr.show_text(text);
     }
 }
-

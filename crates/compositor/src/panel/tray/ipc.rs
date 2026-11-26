@@ -16,11 +16,18 @@ impl Subline {
             TrayIcon::Pixels(p) => format!("pixels:{}x{}", p.1, p.2),
             TrayIcon::None => "none".into(),
         };
-        let shown = self.desk().shell.panel.showing(PageId::Tray) && self.desk().shell.panel.is_open(PanelKind::Notifications);
+        let shown = self.desk().shell.panel.showing(PageId::Tray)
+            && self.desk().shell.panel.is_open(PanelKind::Notifications);
         self.with_panel(&here, false, |panel, cx, kit, paint, _| {
             let origin = cx.viewport.loc;
-            let at = |r: Rectangle<i32, Logical>| [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h];
-            let rect = if shown { panel.tray_rect(cx, kit, paint) } else { None };
+            let at = |r: Rectangle<i32, Logical>| {
+                [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h]
+            };
+            let rect = if shown {
+                panel.tray_rect(cx, kit, paint)
+            } else {
+                None
+            };
             let level = panel.tray.level();
             let settled = !panel.tray.depth.motion.is_moving();
             let rects: Vec<_> = match rect.filter(|_| level == 0 && settled) {
@@ -51,7 +58,8 @@ impl Subline {
             let mut back = None;
             if let (Some(rect), true, true) = (rect, level > 0, settled) {
                 let node = panel.tray.node(&tray, level);
-                let top = rect.loc - Point::from((0, panel.tray.scroll.value(cx.frame).round() as i32));
+                let top =
+                    rect.loc - Point::from((0, panel.tray.scroll.value(cx.frame).round() as i32));
                 let (head, rows) = rows(top, rect.size.w, node);
                 back = Some(at(head));
                 if let Some(node) = node {
@@ -64,11 +72,29 @@ impl Subline {
                             Toggle::Radio(true) => "radio:on",
                             Toggle::Radio(false) => "radio:off",
                         };
-                        menu.push(subline_ipc::TrayRow { id: c.id, label: if c.separator { "-".into() } else { c.label.clone() }, enabled: c.enabled, submenu: c.submenu, toggle: toggle.into(), rect: at(r) });
+                        menu.push(subline_ipc::TrayRow {
+                            id: c.id,
+                            label: if c.separator {
+                                "-".into()
+                            } else {
+                                c.label.clone()
+                            },
+                            enabled: c.enabled,
+                            submenu: c.submenu,
+                            toggle: toggle.into(),
+                            rect: at(r),
+                        });
                     }
                 }
             }
-            Some(subline_ipc::TrayState { items, depth: level, title: panel.tray.title(&tray, level), back, menu, attention: tray.attention() })
+            Some(subline_ipc::TrayState {
+                items,
+                depth: level,
+                title: panel.tray.title(&tray, level),
+                back,
+                menu,
+                attention: tray.attention(),
+            })
         })
     }
 }

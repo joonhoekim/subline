@@ -15,7 +15,10 @@ use subline_ipc::{Request, Response};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, event_created_child,
     globals::{GlobalList, GlobalListContents, registry_queue_init},
-    protocol::{wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface},
+    protocol::{
+        wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
+        wl_shm_pool, wl_surface,
+    },
 };
 use wayland_protocols::{
     ext::{
@@ -39,19 +42,22 @@ use wayland_protocols::{
             zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
             zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
         },
+        pointer_constraints::zv1::client::{
+            zwp_locked_pointer_v1::{self, ZwpLockedPointerV1},
+            zwp_pointer_constraints_v1::{Lifetime, ZwpPointerConstraintsV1},
+        },
         primary_selection::zv1::client::{
             zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
             zwp_primary_selection_device_v1::{self, ZwpPrimarySelectionDeviceV1},
             zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1,
         },
-        pointer_constraints::zv1::client::{
-            zwp_locked_pointer_v1::{self, ZwpLockedPointerV1},
-            zwp_pointer_constraints_v1::{Lifetime, ZwpPointerConstraintsV1},
-        },
-        security_context::v1::client::{wp_security_context_manager_v1::WpSecurityContextManagerV1, wp_security_context_v1::WpSecurityContextV1},
         relative_pointer::zv1::client::{
             zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
             zwp_relative_pointer_v1::{self, ZwpRelativePointerV1},
+        },
+        security_context::v1::client::{
+            wp_security_context_manager_v1::WpSecurityContextManagerV1,
+            wp_security_context_v1::WpSecurityContextV1,
         },
     },
     xdg::{
@@ -113,16 +119,24 @@ struct Client {
 
 impl Client {
     fn connect(compositor: &Compositor) -> Self {
-        let conn = Connection::from_socket(UnixStream::connect(&compositor.wayland).unwrap()).unwrap();
+        let conn =
+            Connection::from_socket(UnixStream::connect(&compositor.wayland).unwrap()).unwrap();
         let (globals, queue) = registry_queue_init::<State>(&conn).unwrap();
-        Self { _conn: conn, queue, state: State::default(), globals }
+        Self {
+            _conn: conn,
+            queue,
+            state: State::default(),
+            globals,
+        }
     }
 
     fn bind<I: Proxy + 'static>(&self, version: u32) -> I
     where
         State: Dispatch<I, ()>,
     {
-        self.globals.bind(&self.queue.handle(), 1..=version, ()).unwrap_or_else(|_| panic!("{}", I::interface().name))
+        self.globals
+            .bind(&self.queue.handle(), 1..=version, ())
+            .unwrap_or_else(|_| panic!("{}", I::interface().name))
     }
 
     fn until(&mut self, what: &str, done: impl Fn(&State) -> bool) {
@@ -131,7 +145,11 @@ impl Client {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             self.queue.flush().unwrap();
             if let Some(guard) = self.queue.prepare_read() {
-                let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+                let mut pfd = libc::pollfd {
+                    fd: guard.connection_fd().as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
                 // Safety: one valid pollfd for the duration of the call.
                 if unsafe { libc::poll(&mut pfd, 1, 20) } > 0 {
                     let _ = guard.read();
@@ -173,8 +191,18 @@ impl Client {
 
 fn tempfile() -> std::fs::File {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let path = std::env::temp_dir().join(format!("subline-proto-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    let file = std::fs::File::options().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+    let path = std::env::temp_dir().join(format!(
+        "subline-proto-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)
+        .unwrap();
     let _ = std::fs::remove_file(&path);
     file
 }
@@ -182,16 +210,30 @@ fn tempfile() -> std::fs::File {
 #[test]
 fn version_lists_the_globals_served() {
     let compositor = Compositor::start("1280x800");
-    let Response::Version { protocols, .. } = compositor.send(Request::Version) else { panic!() };
+    let Response::Version { protocols, .. } = compositor.send(Request::Version) else {
+        panic!()
+    };
     let client = Client::connect(&compositor);
-    let served: Vec<String> = client.globals.contents().clone_list().into_iter().map(|g| g.interface).collect();
+    let served: Vec<String> = client
+        .globals
+        .contents()
+        .clone_list()
+        .into_iter()
+        .map(|g| g.interface)
+        .collect();
     for p in &protocols {
         assert!(served.contains(p), "{p} is listed but not served");
     }
     for p in &served {
         assert!(protocols.contains(p), "{p} is served but not listed");
     }
-    for p in ["zwlr_screencopy_manager_v1", "ext_image_copy_capture_manager_v1", "zxdg_decoration_manager_v1", "ext_idle_notifier_v1", "zwlr_foreign_toplevel_manager_v1"] {
+    for p in [
+        "zwlr_screencopy_manager_v1",
+        "ext_image_copy_capture_manager_v1",
+        "zxdg_decoration_manager_v1",
+        "ext_idle_notifier_v1",
+        "zwlr_foreign_toplevel_manager_v1",
+    ] {
         assert!(protocols.iter().any(|g| g == p), "{p}");
     }
 }
@@ -204,7 +246,12 @@ fn a_sandboxed_client_sees_no_privileged_globals() {
     let path = compositor.dir().join("sandbox.sock");
     let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
     let (_close, close_peer) = UnixStream::pair().unwrap();
-    let context = manager.create_listener(listener.as_fd(), close_peer.as_fd(), &client.queue.handle(), ());
+    let context = manager.create_listener(
+        listener.as_fd(),
+        close_peer.as_fd(),
+        &client.queue.handle(),
+        (),
+    );
     context.set_sandbox_engine("org.flatpak".into());
     context.set_app_id("org.example.App".into());
     context.commit();
@@ -212,8 +259,21 @@ fn a_sandboxed_client_sees_no_privileged_globals() {
 
     let conn = Connection::from_socket(UnixStream::connect(&path).unwrap()).unwrap();
     let (globals, _queue) = registry_queue_init::<State>(&conn).unwrap();
-    let seen: Vec<String> = globals.contents().clone_list().into_iter().map(|g| g.interface).collect();
-    for p in ["wl_compositor", "xdg_wm_base", "wl_seat", "wl_output", "zwp_text_input_manager_v3", "wl_data_device_manager", "zwp_tablet_manager_v2"] {
+    let seen: Vec<String> = globals
+        .contents()
+        .clone_list()
+        .into_iter()
+        .map(|g| g.interface)
+        .collect();
+    for p in [
+        "wl_compositor",
+        "xdg_wm_base",
+        "wl_seat",
+        "wl_output",
+        "zwp_text_input_manager_v3",
+        "wl_data_device_manager",
+        "zwp_tablet_manager_v2",
+    ] {
         assert!(seen.iter().any(|g| g == p), "{p} is for every app");
     }
     for p in [
@@ -249,7 +309,11 @@ fn windows_are_told_the_server_decorates_them() {
     decoration.set_mode(Mode::ClientSide);
     surface.commit();
     client.until("configure", |s| s.configured.is_some());
-    assert_eq!(client.state.decoration, Some(Mode::ServerSide), "asked for client side, told server side");
+    assert_eq!(
+        client.state.decoration,
+        Some(Mode::ServerSide),
+        "asked for client side, told server side"
+    );
 }
 
 #[test]
@@ -260,21 +324,54 @@ fn task_bars_list_activate_and_close_windows() {
     let mut client = Client::connect(&compositor);
     let _wlr: ZwlrForeignToplevelManagerV1 = client.bind(3);
     let _ext: ExtForeignToplevelListV1 = client.bind(1);
-    client.until("both windows listed", |s| s.wlr.iter().filter(|(_, t)| t.app_id.starts_with("test.")).count() == 2 && s.ext.len() == 2);
-    let app = |s: &State, id: &str| s.wlr.iter().find(|(_, t)| t.app_id == id).unwrap().1.clone();
-    assert!(app(&client.state, "test.b").activated && !app(&client.state, "test.a").activated, "the focused window is the activated one");
+    client.until("both windows listed", |s| {
+        s.wlr
+            .iter()
+            .filter(|(_, t)| t.app_id.starts_with("test."))
+            .count()
+            == 2
+            && s.ext.len() == 2
+    });
+    let app = |s: &State, id: &str| {
+        s.wlr
+            .iter()
+            .find(|(_, t)| t.app_id == id)
+            .unwrap()
+            .1
+            .clone()
+    };
+    assert!(
+        app(&client.state, "test.b").activated && !app(&client.state, "test.a").activated,
+        "the focused window is the activated one"
+    );
     assert!(client.state.ext.iter().any(|(_, t)| t.app_id == "test.a"));
 
     let seat: wl_seat::WlSeat = client.bind(1);
-    let handle = client.state.wlr.iter().find(|(_, t)| t.app_id == "test.a").unwrap().0.clone();
+    let handle = client
+        .state
+        .wlr
+        .iter()
+        .find(|(_, t)| t.app_id == "test.a")
+        .unwrap()
+        .0
+        .clone();
     handle.activate(&seat);
-    client.until("a activated", |s| s.wlr.iter().any(|(_, t)| t.app_id == "test.a" && t.activated));
+    client.until("a activated", |s| {
+        s.wlr
+            .iter()
+            .any(|(_, t)| t.app_id == "test.a" && t.activated)
+    });
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
 
     handle.close();
     client.roundtrip();
-    wait_for("a closes", || a.closed.load(Ordering::Relaxed).then_some(()));
-    client.until("a gone from the lists", |s| s.wlr.iter().any(|(_, t)| t.app_id == "test.a" && t.closed) && s.ext.iter().any(|(_, t)| t.app_id == "test.a" && t.closed));
+    wait_for("a closes", || {
+        a.closed.load(Ordering::Relaxed).then_some(())
+    });
+    client.until("a gone from the lists", |s| {
+        s.wlr.iter().any(|(_, t)| t.app_id == "test.a" && t.closed)
+            && s.ext.iter().any(|(_, t)| t.app_id == "test.a" && t.closed)
+    });
 }
 
 #[test]
@@ -312,8 +409,17 @@ fn clipboard_managers_set_and_read_the_clipboard() {
     let _device = manager.get_data_device(&seat, &qh, ());
     reader.until("the selection", |s| s.selection.is_some());
     let offer = reader.state.selection.clone().unwrap();
-    let mimes = reader.state.offers.iter().find(|(o, _)| *o == offer).map(|(_, m)| m.clone()).unwrap_or_default();
-    assert!(mimes.iter().any(|m| m == "text/plain;charset=utf-8"), "{mimes:?}");
+    let mimes = reader
+        .state
+        .offers
+        .iter()
+        .find(|(o, _)| *o == offer)
+        .map(|(_, m)| m.clone())
+        .unwrap_or_default();
+    assert!(
+        mimes.iter().any(|m| m == "text/plain;charset=utf-8"),
+        "{mimes:?}"
+    );
 
     let (mut rx, tx) = std::io::pipe().unwrap();
     offer.receive("text/plain;charset=utf-8".into(), tx.as_fd());
@@ -385,19 +491,27 @@ fn an_inhibitor_takes_the_shortcuts_while_it_lives() {
     app.until("granted", |s| s.inhibited == Some(true));
     press(&compositor);
     app.until("the keys", |s| s.keys.contains(&C));
-    assert!(!compositor.state().control_center, "the shortcut is the window's");
+    assert!(
+        !compositor.state().control_center,
+        "the shortcut is the window's"
+    );
 
     inhibitor.destroy();
     app.roundtrip();
     app.state.keys.clear();
     press(&compositor);
-    wait_for("the shortcut again", || compositor.state().control_center.then_some(()));
+    wait_for("the shortcut again", || {
+        compositor.state().control_center.then_some(())
+    });
     app.roundtrip();
     assert!(!app.state.keys.contains(&C));
 }
 
 /// A raw client with one window, mapped, and its keyboard.
-fn keyed_window(compositor: &Compositor, app_id: &str) -> (Client, wl_surface::WlSurface, wl_seat::WlSeat) {
+fn keyed_window(
+    compositor: &Compositor,
+    app_id: &str,
+) -> (Client, wl_surface::WlSurface, wl_seat::WlSeat) {
     let mut client = Client::connect(compositor);
     let qh = client.queue.handle();
     let seat: wl_seat::WlSeat = client.bind(5);
@@ -412,7 +526,12 @@ fn keyed_window(compositor: &Compositor, app_id: &str) -> (Client, wl_surface::W
 }
 
 /// An xdg-activation token asked for by `client` for `surface`, with `serial` if any.
-fn token(client: &mut Client, surface: &wl_surface::WlSurface, seat: &wl_seat::WlSeat, serial: Option<u32>) -> String {
+fn token(
+    client: &mut Client,
+    surface: &wl_surface::WlSurface,
+    seat: &wl_seat::WlSeat,
+    serial: Option<u32>,
+) -> String {
     let qh = client.queue.handle();
     let activation: XdgActivationV1 = client.bind(1);
     let token = activation.get_activation_token(&qh, ());
@@ -439,22 +558,32 @@ fn activate(client: &mut Client, token: String, surface: &wl_surface::WlSurface)
 fn only_the_app_with_the_keyboard_hands_out_tokens_that_activate() {
     let compositor = Compositor::start("1280x800");
     let (mut browser, page, _) = keyed_window(&compositor, "test.browser");
-    wait_for("the browser focused", || (compositor.focused_app()? == "test.browser").then_some(()));
+    wait_for("the browser focused", || {
+        (compositor.focused_app()? == "test.browser").then_some(())
+    });
     let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
-    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    wait_for("the chat focused", || {
+        (compositor.focused_app()? == "test.chat").then_some(())
+    });
     chat.until("chat keyboard", |s| s.keyboard_enter.is_some());
     let entered = chat.state.keyboard_enter.unwrap();
 
     let link = token(&mut chat, &room, &chat_seat, Some(entered));
     activate(&mut browser, link, &page);
-    wait_for("the browser forward", || (compositor.focused_app()? == "test.browser").then_some(()));
+    wait_for("the browser forward", || {
+        (compositor.focused_app()? == "test.browser").then_some(())
+    });
 
     let stale = token(&mut chat, &room, &chat_seat, Some(entered));
     activate(&mut chat, stale, &room);
     let none = token(&mut chat, &room, &chat_seat, None);
     activate(&mut chat, none, &room);
     std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.browser"), "the chat in the background stays there");
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.browser"),
+        "the chat in the background stays there"
+    );
 }
 
 /// An app in the background that calls its window without the right to waits for attention, until
@@ -463,20 +592,34 @@ fn only_the_app_with_the_keyboard_hands_out_tokens_that_activate() {
 fn a_window_called_without_the_right_asks_for_attention() {
     let compositor = Compositor::start("1280x800");
     let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
-    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    wait_for("the chat focused", || {
+        (compositor.focused_app()? == "test.chat").then_some(())
+    });
     let chat_id = compositor.state().focused_window.unwrap();
     let (_browser, _page, _) = keyed_window(&compositor, "test.browser");
-    wait_for("the browser focused", || (compositor.focused_app()? == "test.browser").then_some(()));
+    wait_for("the browser focused", || {
+        (compositor.focused_app()? == "test.browser").then_some(())
+    });
     assert!(compositor.state().attention.is_empty());
 
     let none = token(&mut chat, &room, &chat_seat, None);
     activate(&mut chat, none, &room);
-    wait_for("the chat waits", || (compositor.state().attention == [chat_id]).then_some(()));
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.browser"), "it does not come forward");
+    wait_for("the chat waits", || {
+        (compositor.state().attention == [chat_id]).then_some(())
+    });
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.browser"),
+        "it does not come forward"
+    );
 
     compositor.action(subline_ipc::Action::FocusLeft);
-    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
-    wait_for("seen", || compositor.state().attention.is_empty().then_some(()));
+    wait_for("the chat focused", || {
+        (compositor.focused_app()? == "test.chat").then_some(())
+    });
+    wait_for("seen", || {
+        compositor.state().attention.is_empty().then_some(())
+    });
 }
 
 /// The notifications tab lists the windows waiting for attention above the notifications; the
@@ -485,14 +628,20 @@ fn a_window_called_without_the_right_asks_for_attention() {
 fn the_notifications_tab_goes_to_a_window_waiting_for_attention() {
     let compositor = Compositor::start("1280x800");
     let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
-    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    wait_for("the chat focused", || {
+        (compositor.focused_app()? == "test.chat").then_some(())
+    });
     compositor.send(Request::SendToGrid(2));
     compositor.send(Request::Grid(1));
     let (_browser, _page, _) = keyed_window(&compositor, "test.browser");
-    wait_for("the browser focused", || (compositor.focused_app()? == "test.browser").then_some(()));
+    wait_for("the browser focused", || {
+        (compositor.focused_app()? == "test.browser").then_some(())
+    });
     let none = token(&mut chat, &room, &chat_seat, None);
     activate(&mut chat, none, &room);
-    wait_for("the chat waits", || (compositor.state().attention.len() == 1).then_some(()));
+    wait_for("the chat waits", || {
+        (compositor.state().attention.len() == 1).then_some(())
+    });
 
     compositor.wait_still();
     compositor.keep("attention-strip");
@@ -501,7 +650,9 @@ fn the_notifications_tab_goes_to_a_window_waiting_for_attention() {
     compositor.wait_still();
     compositor.keep("attention");
     compositor.send(Request::KeyTap { code: 28 });
-    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    wait_for("the chat focused", || {
+        (compositor.focused_app()? == "test.chat").then_some(())
+    });
     let state = compositor.state();
     assert_eq!(state.displays[0].grid, 1, "on its grid");
     assert!(state.attention.is_empty());
@@ -510,34 +661,54 @@ fn the_notifications_tab_goes_to_a_window_waiting_for_attention() {
 /// With `attention.raise` a window called without the right comes forward all the same.
 #[test]
 fn with_attention_raise_a_window_comes_forward_anyway() {
-    let compositor = Compositor::new("1280x800").config("version = 1\n[attention]\nraise = true\n").start();
+    let compositor = Compositor::new("1280x800")
+        .config("version = 1\n[attention]\nraise = true\n")
+        .start();
     let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
-    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    wait_for("the chat focused", || {
+        (compositor.focused_app()? == "test.chat").then_some(())
+    });
     let (_browser, _page, _) = keyed_window(&compositor, "test.browser");
-    wait_for("the browser focused", || (compositor.focused_app()? == "test.browser").then_some(()));
+    wait_for("the browser focused", || {
+        (compositor.focused_app()? == "test.browser").then_some(())
+    });
     let none = token(&mut chat, &room, &chat_seat, None);
     activate(&mut chat, none, &room);
-    wait_for("the chat forward", || (compositor.focused_app()? == "test.chat").then_some(()));
+    wait_for("the chat forward", || {
+        (compositor.focused_app()? == "test.chat").then_some(())
+    });
     assert!(compositor.state().attention.is_empty());
 }
 
 /// With `attention.swipe` a row swiped sideways leaves the list; the window stays where it is.
 #[test]
 fn with_attention_swipe_a_row_swiped_away_leaves() {
-    let compositor = Compositor::new("1280x800").config("version = 1\n[attention]\nswipe = true\n").start();
+    let compositor = Compositor::new("1280x800")
+        .config("version = 1\n[attention]\nswipe = true\n")
+        .start();
     let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
-    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    wait_for("the chat focused", || {
+        (compositor.focused_app()? == "test.chat").then_some(())
+    });
     let (_browser, _page, _) = keyed_window(&compositor, "test.browser");
-    wait_for("the browser focused", || (compositor.focused_app()? == "test.browser").then_some(()));
+    wait_for("the browser focused", || {
+        (compositor.focused_app()? == "test.browser").then_some(())
+    });
     let none = token(&mut chat, &room, &chat_seat, None);
     activate(&mut chat, none, &room);
-    wait_for("the chat waits", || (compositor.state().attention.len() == 1).then_some(()));
+    wait_for("the chat waits", || {
+        (compositor.state().attention.len() == 1).then_some(())
+    });
     compositor.action(subline_ipc::Action::Notifications);
     compositor.wait_still();
     // The row lies under the tab header and "Attention", at y 130 to 174 of 800.
-    let swipe: Vec<_> = (0..12).map(|i| (i * 8000, 0.4 + i as f64 * 0.03, 152.0 / 800.0)).collect();
+    let swipe: Vec<_> = (0..12)
+        .map(|i| (i * 8000, 0.4 + i as f64 * 0.03, 152.0 / 800.0))
+        .collect();
     compositor.replay_finger(&swipe);
-    wait_for("swiped away", || compositor.state().attention.is_empty().then_some(()));
+    wait_for("swiped away", || {
+        compositor.state().attention.is_empty().then_some(())
+    });
     assert_eq!(compositor.focused_app().as_deref(), Some("test.browser"));
 }
 
@@ -546,29 +717,58 @@ fn with_attention_swipe_a_row_swiped_away_leaves() {
 #[test]
 fn with_find_by_pid_a_notification_goes_to_its_senders_window() {
     let bus = common::Bus::start();
-    let compositor = Compositor::new("1280x800").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", std::path::Path::new(&bus.address))]).config("version = 1\n[notifications]\nfind_by_pid = true\n").start();
+    let compositor = Compositor::new("1280x800")
+        .args(&["--notifications"])
+        .envs(&[(
+            "DBUS_SESSION_BUS_ADDRESS",
+            std::path::Path::new(&bus.address),
+        )])
+        .config("version = 1\n[notifications]\nfind_by_pid = true\n")
+        .start();
     let (_sender, _surface, _) = keyed_window(&compositor, "test.sender");
-    wait_for("the sender focused", || (compositor.focused_app()? == "test.sender").then_some(()));
+    wait_for("the sender focused", || {
+        (compositor.focused_app()? == "test.sender").then_some(())
+    });
     compositor.action(subline_ipc::Action::Home);
-    wait_for("home", || (compositor.state().view == subline_ipc::View::Home).then_some(()));
+    wait_for("home", || {
+        (compositor.state().view == subline_ipc::View::Home).then_some(())
+    });
 
-    let conn = zbus::blocking::connection::Builder::address(bus.address.as_str()).unwrap().build().unwrap();
+    let conn = zbus::blocking::connection::Builder::address(bus.address.as_str())
+        .unwrap()
+        .build()
+        .unwrap();
     let notify = || {
         conn.call_method(
             Some("org.freedesktop.Notifications"),
             "/org/freedesktop/Notifications",
             Some("org.freedesktop.Notifications"),
             "Notify",
-            &("Somebody", 0u32, "", "Hello", "", Vec::<String>::new(), std::collections::HashMap::<String, zbus::zvariant::Value>::new(), -1i32),
+            &(
+                "Somebody",
+                0u32,
+                "",
+                "Hello",
+                "",
+                Vec::<String>::new(),
+                std::collections::HashMap::<String, zbus::zvariant::Value>::new(),
+                -1i32,
+            ),
         )
         .ok()
     };
     wait_for("notified", notify);
-    wait_for("listed", || (compositor.state().notification_list.len() == 1).then_some(()));
+    wait_for("listed", || {
+        (compositor.state().notification_list.len() == 1).then_some(())
+    });
     compositor.action(subline_ipc::Action::Notifications);
     compositor.wait_still();
     compositor.send(Request::KeyTap { code: 28 });
-    wait_for("its window", || (compositor.state().view == subline_ipc::View::Cell && compositor.focused_app()? == "test.sender").then_some(()));
+    wait_for("its window", || {
+        (compositor.state().view == subline_ipc::View::Cell
+            && compositor.focused_app()? == "test.sender")
+            .then_some(())
+    });
 }
 
 /// Home's icon for `id`, tapped.
@@ -576,13 +776,19 @@ fn tap_home_app(compositor: &Compositor, id: &str) {
     if compositor.state().view != subline_ipc::View::Home {
         compositor.action(subline_ipc::Action::Home);
     }
-    wait_for("home", || (compositor.state().view == subline_ipc::View::Home).then_some(()));
+    wait_for("home", || {
+        (compositor.state().view == subline_ipc::View::Home).then_some(())
+    });
     compositor.wait_still();
     let apps = match compositor.send(Request::HomeApps) {
         Response::HomeApps(apps) => apps,
         other => panic!("unexpected {other:?}"),
     };
-    let [x, y, w, h] = apps.iter().find(|a| a.id == id).expect("the app among home's icons").rect;
+    let [x, y, w, h] = apps
+        .iter()
+        .find(|a| a.id == id)
+        .expect("the app among home's icons")
+        .rect;
     compositor.tap(compositor.at_px(((x + w / 2) as f64, (y + h / 2) as f64)));
 }
 
@@ -601,23 +807,43 @@ fn opening_a_running_app_brings_its_window_forward() {
     let (mut single, window, _) = keyed_window(&compositor, "test.single");
     let (_one, _, _) = keyed_window(&compositor, "test.one");
     let _b = TestWindow::open(&compositor.wayland, "test.b", 0xff808080);
-    wait_for("b focused", || (compositor.focused_app()? == "test.b").then_some(()));
-    let token_of = |env: &std::path::Path| std::fs::read_to_string(env).ok().map(|t| t.lines().find_map(|l| l.strip_prefix("XDG_ACTIVATION_TOKEN=")).map(str::to_owned));
+    wait_for("b focused", || {
+        (compositor.focused_app()? == "test.b").then_some(())
+    });
+    let token_of = |env: &std::path::Path| {
+        std::fs::read_to_string(env).ok().map(|t| {
+            t.lines()
+                .find_map(|l| l.strip_prefix("XDG_ACTIVATION_TOKEN="))
+                .map(str::to_owned)
+        })
+    };
 
     tap_home_app(&compositor, "test.single");
     let token = wait_for("the launch", || token_of(&env)).expect("a token handed over");
     activate(&mut single, token, &window);
-    wait_for("its window forward", || (compositor.focused_app()? == "test.single" && compositor.state().view == subline_ipc::View::Cell).then_some(()));
+    wait_for("its window forward", || {
+        (compositor.focused_app()? == "test.single"
+            && compositor.state().view == subline_ipc::View::Cell)
+            .then_some(())
+    });
 
     tap_home_app(&compositor, "test.one");
-    wait_for("the one window forward", || (compositor.focused_app()? == "test.one" && compositor.state().view == subline_ipc::View::Cell).then_some(()));
+    wait_for("the one window forward", || {
+        (compositor.focused_app()? == "test.one"
+            && compositor.state().view == subline_ipc::View::Cell)
+            .then_some(())
+    });
     compositor.wait_still();
     assert!(!started.exists(), "SingleMainWindow is not started again");
 
     compositor.configure("[launch]\nraise = false\n");
     std::fs::remove_file(&env).unwrap();
     tap_home_app(&compositor, "test.single");
-    assert_eq!(wait_for("the launch", || token_of(&env)), None, "no token when off");
+    assert_eq!(
+        wait_for("the launch", || token_of(&env)),
+        None,
+        "no token when off"
+    );
 }
 
 #[test]
@@ -636,7 +862,9 @@ fn a_locked_pointer_stays_and_its_window_hears_the_motion() {
     let size = client.state.configured.unwrap().1;
     client.draw(&surface, size);
     client.roundtrip();
-    wait_for("the game focused", || (compositor.focused_app()? == "test.game").then_some(()));
+    wait_for("the game focused", || {
+        (compositor.focused_app()? == "test.game").then_some(())
+    });
     compositor.wait_still();
     let [x, y] = compositor.outputs().pointer;
     compositor.pointer_by(640.0 - x, 400.0 - y);
@@ -648,15 +876,34 @@ fn a_locked_pointer_stays_and_its_window_hears_the_motion() {
     let before = compositor.outputs().pointer;
     compositor.pointer_by(40.0, -25.0);
     client.until("relative motion", |s| s.relative == (40.0, -25.0));
-    assert_eq!(compositor.outputs().pointer, before, "the pointer stays where it was locked");
+    assert_eq!(
+        compositor.outputs().pointer,
+        before,
+        "the pointer stays where it was locked"
+    );
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
-    fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl Dispatch<xdg_wm_base::XdgWmBase, ()> for State {
-    fn event(_: &mut Self, wm: &xdg_wm_base::XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        _: &mut Self,
+        wm: &xdg_wm_base::XdgWmBase,
+        event: xdg_wm_base::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let xdg_wm_base::Event::Ping { serial } = event {
             wm.pong(serial);
         }
@@ -664,7 +911,14 @@ impl Dispatch<xdg_wm_base::XdgWmBase, ()> for State {
 }
 
 impl Dispatch<xdg_surface::XdgSurface, ()> for State {
-    fn event(state: &mut Self, xdg: &xdg_surface::XdgSurface, event: xdg_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        xdg: &xdg_surface::XdgSurface,
+        event: xdg_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let xdg_surface::Event::Configure { serial } = event {
             xdg.ack_configure(serial);
             let size = state.configured.map_or((640, 480), |c| c.1);
@@ -674,7 +928,14 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for State {
 }
 
 impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
-    fn event(state: &mut Self, _: &xdg_toplevel::XdgToplevel, event: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &xdg_toplevel::XdgToplevel,
+        event: xdg_toplevel::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let xdg_toplevel::Event::Configure { width, height, .. } = event
             && width > 0
             && height > 0
@@ -685,15 +946,32 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
 }
 
 impl Dispatch<ZxdgToplevelDecorationV1, ()> for State {
-    fn event(state: &mut Self, _: &ZxdgToplevelDecorationV1, event: zxdg_toplevel_decoration_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        if let zxdg_toplevel_decoration_v1::Event::Configure { mode: WEnum::Value(mode) } = event {
+    fn event(
+        state: &mut Self,
+        _: &ZxdgToplevelDecorationV1,
+        event: zxdg_toplevel_decoration_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zxdg_toplevel_decoration_v1::Event::Configure {
+            mode: WEnum::Value(mode),
+        } = event
+        {
             state.decoration = Some(mode);
         }
     }
 }
 
 impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for State {
-    fn event(state: &mut Self, _: &ZwlrForeignToplevelManagerV1, event: zwlr_foreign_toplevel_manager_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ZwlrForeignToplevelManagerV1,
+        event: zwlr_foreign_toplevel_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let zwlr_foreign_toplevel_manager_v1::Event::Toplevel { toplevel } = event {
             state.wlr.push((toplevel, Toplevel::default()));
         }
@@ -703,14 +981,25 @@ impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for State {
 }
 
 impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
-    fn event(state: &mut Self, handle: &ZwlrForeignToplevelHandleV1, event: zwlr_foreign_toplevel_handle_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        let Some((_, t)) = state.wlr.iter_mut().find(|(h, _)| h == handle) else { return };
+    fn event(
+        state: &mut Self,
+        handle: &ZwlrForeignToplevelHandleV1,
+        event: zwlr_foreign_toplevel_handle_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let Some((_, t)) = state.wlr.iter_mut().find(|(h, _)| h == handle) else {
+            return;
+        };
         match event {
             zwlr_foreign_toplevel_handle_v1::Event::Title { title } => t.title = title,
             zwlr_foreign_toplevel_handle_v1::Event::AppId { app_id } => t.app_id = app_id,
             zwlr_foreign_toplevel_handle_v1::Event::State { state } => {
                 let activated = zwlr_foreign_toplevel_handle_v1::State::Activated as u32;
-                t.activated = state.chunks_exact(4).any(|s| u32::from_ne_bytes(s.try_into().unwrap()) == activated);
+                t.activated = state
+                    .chunks_exact(4)
+                    .any(|s| u32::from_ne_bytes(s.try_into().unwrap()) == activated);
             }
             zwlr_foreign_toplevel_handle_v1::Event::Closed => t.closed = true,
             _ => {}
@@ -719,7 +1008,14 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
 }
 
 impl Dispatch<ExtForeignToplevelListV1, ()> for State {
-    fn event(state: &mut Self, _: &ExtForeignToplevelListV1, event: ext_foreign_toplevel_list_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ExtForeignToplevelListV1,
+        event: ext_foreign_toplevel_list_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } = event {
             state.ext.push((toplevel, Toplevel::default()));
         }
@@ -729,8 +1025,17 @@ impl Dispatch<ExtForeignToplevelListV1, ()> for State {
 }
 
 impl Dispatch<ExtForeignToplevelHandleV1, ()> for State {
-    fn event(state: &mut Self, handle: &ExtForeignToplevelHandleV1, event: ext_foreign_toplevel_handle_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        let Some((_, t)) = state.ext.iter_mut().find(|(h, _)| h == handle) else { return };
+    fn event(
+        state: &mut Self,
+        handle: &ExtForeignToplevelHandleV1,
+        event: ext_foreign_toplevel_handle_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let Some((_, t)) = state.ext.iter_mut().find(|(h, _)| h == handle) else {
+            return;
+        };
         match event {
             ext_foreign_toplevel_handle_v1::Event::Title { title } => t.title = title,
             ext_foreign_toplevel_handle_v1::Event::AppId { app_id } => t.app_id = app_id,
@@ -741,7 +1046,14 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for State {
 }
 
 impl Dispatch<ExtIdleNotificationV1, ()> for State {
-    fn event(state: &mut Self, _: &ExtIdleNotificationV1, event: ext_idle_notification_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ExtIdleNotificationV1,
+        event: ext_idle_notification_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
             ext_idle_notification_v1::Event::Idled => state.idle.push("idled"),
             ext_idle_notification_v1::Event::Resumed => state.idle.push("resumed"),
@@ -751,7 +1063,14 @@ impl Dispatch<ExtIdleNotificationV1, ()> for State {
 }
 
 impl Dispatch<wl_pointer::WlPointer, ()> for State {
-    fn event(state: &mut Self, _: &wl_pointer::WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let wl_pointer::Event::Enter { .. } = event {
             state.entered = true;
         }
@@ -759,17 +1078,35 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
 }
 
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
-    fn event(state: &mut Self, _: &wl_keyboard::WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
             wl_keyboard::Event::Enter { serial, .. } => state.keyboard_enter = Some(serial),
-            wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => state.keys.push(key),
+            wl_keyboard::Event::Key {
+                key,
+                state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+                ..
+            } => state.keys.push(key),
             _ => {}
         }
     }
 }
 
 impl Dispatch<XdgActivationTokenV1, ()> for State {
-    fn event(state: &mut Self, _: &XdgActivationTokenV1, event: xdg_activation_token_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &XdgActivationTokenV1,
+        event: xdg_activation_token_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let xdg_activation_token_v1::Event::Done { token } = event {
             state.token = Some(token);
         }
@@ -777,7 +1114,14 @@ impl Dispatch<XdgActivationTokenV1, ()> for State {
 }
 
 impl Dispatch<ZwpLockedPointerV1, ()> for State {
-    fn event(state: &mut Self, _: &ZwpLockedPointerV1, event: zwp_locked_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ZwpLockedPointerV1,
+        event: zwp_locked_pointer_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
             zwp_locked_pointer_v1::Event::Locked => state.locked = true,
             zwp_locked_pointer_v1::Event::Unlocked => state.locked = false,
@@ -787,7 +1131,14 @@ impl Dispatch<ZwpLockedPointerV1, ()> for State {
 }
 
 impl Dispatch<ZwpRelativePointerV1, ()> for State {
-    fn event(state: &mut Self, _: &ZwpRelativePointerV1, event: zwp_relative_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ZwpRelativePointerV1,
+        event: zwp_relative_pointer_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let zwp_relative_pointer_v1::Event::RelativeMotion { dx, dy, .. } = event {
             state.relative.0 += dx;
             state.relative.1 += dy;
@@ -796,11 +1147,22 @@ impl Dispatch<ZwpRelativePointerV1, ()> for State {
 }
 
 impl Dispatch<ExtDataControlDeviceV1, ()> for State {
-    fn event(state: &mut Self, _: &ExtDataControlDeviceV1, event: ext_data_control_device_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ExtDataControlDeviceV1,
+        event: ext_data_control_device_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
-            ext_data_control_device_v1::Event::DataOffer { id } => state.offers.push((id, Vec::new())),
+            ext_data_control_device_v1::Event::DataOffer { id } => {
+                state.offers.push((id, Vec::new()))
+            }
             ext_data_control_device_v1::Event::Selection { id } => state.selection = id,
-            ext_data_control_device_v1::Event::PrimarySelection { id } => state.control_primary = id,
+            ext_data_control_device_v1::Event::PrimarySelection { id } => {
+                state.control_primary = id
+            }
             _ => {}
         }
     }
@@ -809,7 +1171,14 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for State {
 }
 
 impl Dispatch<ExtDataControlOfferV1, ()> for State {
-    fn event(state: &mut Self, offer: &ExtDataControlOfferV1, event: ext_data_control_offer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        offer: &ExtDataControlOfferV1,
+        event: ext_data_control_offer_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let ext_data_control_offer_v1::Event::Offer { mime_type } = event
             && let Some((_, mimes)) = state.offers.iter_mut().find(|(o, _)| o == offer)
         {
@@ -819,18 +1188,38 @@ impl Dispatch<ExtDataControlOfferV1, ()> for State {
 }
 
 impl Dispatch<ExtDataControlSourceV1, ()> for State {
-    fn event(state: &mut Self, _: &ExtDataControlSourceV1, event: ext_data_control_source_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ExtDataControlSourceV1,
+        event: ext_data_control_source_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let ext_data_control_source_v1::Event::Send { mime_type, fd } = event {
-            std::io::Write::write_all(&mut std::fs::File::from(fd), b"copied by a clipboard manager").unwrap();
+            std::io::Write::write_all(
+                &mut std::fs::File::from(fd),
+                b"copied by a clipboard manager",
+            )
+            .unwrap();
             state.sent.push(mime_type);
         }
     }
 }
 
 impl Dispatch<ZwpPrimarySelectionDeviceV1, ()> for State {
-    fn event(state: &mut Self, _: &ZwpPrimarySelectionDeviceV1, event: zwp_primary_selection_device_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ZwpPrimarySelectionDeviceV1,
+        event: zwp_primary_selection_device_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
-            zwp_primary_selection_device_v1::Event::DataOffer { offer } => state.primary_offers.push(offer),
+            zwp_primary_selection_device_v1::Event::DataOffer { offer } => {
+                state.primary_offers.push(offer)
+            }
             zwp_primary_selection_device_v1::Event::Selection { id } => state.primary = id,
             _ => {}
         }
@@ -840,7 +1229,14 @@ impl Dispatch<ZwpPrimarySelectionDeviceV1, ()> for State {
 }
 
 impl Dispatch<ZwpKeyboardShortcutsInhibitorV1, ()> for State {
-    fn event(state: &mut Self, _: &ZwpKeyboardShortcutsInhibitorV1, event: zwp_keyboard_shortcuts_inhibitor_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ZwpKeyboardShortcutsInhibitorV1,
+        event: zwp_keyboard_shortcuts_inhibitor_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
             zwp_keyboard_shortcuts_inhibitor_v1::Event::Active => state.inhibited = Some(true),
             zwp_keyboard_shortcuts_inhibitor_v1::Event::Inactive => state.inhibited = Some(false),
@@ -876,9 +1272,25 @@ ignore!(
 );
 
 impl Dispatch<WpSecurityContextManagerV1, ()> for State {
-    fn event(_: &mut Self, _: &WpSecurityContextManagerV1, _: <WpSecurityContextManagerV1 as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &WpSecurityContextManagerV1,
+        _: <WpSecurityContextManagerV1 as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl Dispatch<WpSecurityContextV1, ()> for State {
-    fn event(_: &mut Self, _: &WpSecurityContextV1, _: <WpSecurityContextV1 as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &WpSecurityContextV1,
+        _: <WpSecurityContextV1 as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }

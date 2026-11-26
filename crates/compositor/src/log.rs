@@ -65,12 +65,20 @@ fn write(lines: mpsc::Receiver<Line>) {
 /// `RUST_LOG`'s levels, `info` without it. A panic's lines come after the ones before it.
 pub fn init() {
     let (queue, lines) = mpsc::sync_channel(QUEUE);
-    if std::thread::Builder::new().name("log".into()).spawn(move || write(lines)).is_ok() {
+    if std::thread::Builder::new()
+        .name("log".into())
+        .spawn(move || write(lines))
+        .is_ok()
+    {
         let _ = QUEUED.set(queue);
     }
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    let filter =
+        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     if QUEUED.get().is_some() {
-        tracing_subscriber::fmt().with_env_filter(filter).with_writer(|| Queued).init();
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_writer(|| Queued)
+            .init();
     } else {
         tracing_subscriber::fmt().with_env_filter(filter).init();
     }

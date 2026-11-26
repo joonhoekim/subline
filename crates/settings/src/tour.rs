@@ -29,7 +29,15 @@ pub fn page(ctx: &mut PageCtx) -> PreferencesPage {
     row.set_title(&tr!("tour-go-on"));
     let (c, st) = progress.next_place();
     let (done, all) = progress.count();
-    row.set_subtitle(&format!("{} · {} ({done}/{all})", chapters()[c].title(), chapters()[c].steps[st].text().chars().take(40).collect::<String>()));
+    row.set_subtitle(&format!(
+        "{} · {} ({done}/{all})",
+        chapters()[c].title(),
+        chapters()[c].steps[st]
+            .text()
+            .chars()
+            .take(40)
+            .collect::<String>()
+    ));
     let button = gtk::Button::with_label(&tr!("tour-start"));
     button.add_css_class("suggested-action");
     button.set_valign(gtk::Align::Center);

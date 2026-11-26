@@ -49,10 +49,24 @@ fn failure(err: &zbus::Error) -> String {
 
 /// What the agent asks the window.
 enum Ask {
-    Confirm { device: String, passkey: Option<u32>, reply: async_channel::Sender<bool> },
-    Passkey { device: String, reply: async_channel::Sender<Option<u32>> },
-    PinCode { device: String, reply: async_channel::Sender<Option<String>> },
-    Display { device: String, code: String, entered: Option<u16> },
+    Confirm {
+        device: String,
+        passkey: Option<u32>,
+        reply: async_channel::Sender<bool>,
+    },
+    Passkey {
+        device: String,
+        reply: async_channel::Sender<Option<u32>>,
+    },
+    PinCode {
+        device: String,
+        reply: async_channel::Sender<Option<String>>,
+    },
+    Display {
+        device: String,
+        code: String,
+        entered: Option<u16>,
+    },
     Cancel,
 }
 
@@ -70,9 +84,15 @@ struct Agent {
 }
 
 impl Agent {
-    async fn ask<T>(&self, make: impl FnOnce(async_channel::Sender<T>) -> Ask) -> Result<T, AgentError> {
+    async fn ask<T>(
+        &self,
+        make: impl FnOnce(async_channel::Sender<T>) -> Ask,
+    ) -> Result<T, AgentError> {
         let (tx, rx) = async_channel::bounded(1);
-        self.asks.send(make(tx)).await.map_err(|_| AgentError::Canceled)?;
+        self.asks
+            .send(make(tx))
+            .await
+            .map_err(|_| AgentError::Canceled)?;
         rx.recv().await.map_err(|_| AgentError::Canceled)
     }
 }
@@ -83,30 +103,74 @@ impl Agent {
 
     async fn request_pin_code(&self, device: OwnedObjectPath) -> Result<String, AgentError> {
         let device = device.to_string();
-        self.ask(|reply| Ask::PinCode { device, reply }).await?.ok_or(AgentError::Rejected)
+        self.ask(|reply| Ask::PinCode { device, reply })
+            .await?
+            .ok_or(AgentError::Rejected)
     }
 
     async fn display_pin_code(&self, device: OwnedObjectPath, pincode: String) {
-        let _ = self.asks.send(Ask::Display { device: device.to_string(), code: pincode, entered: None }).await;
+        let _ = self
+            .asks
+            .send(Ask::Display {
+                device: device.to_string(),
+                code: pincode,
+                entered: None,
+            })
+            .await;
     }
 
     async fn request_passkey(&self, device: OwnedObjectPath) -> Result<u32, AgentError> {
         let device = device.to_string();
-        self.ask(|reply| Ask::Passkey { device, reply }).await?.ok_or(AgentError::Rejected)
+        self.ask(|reply| Ask::Passkey { device, reply })
+            .await?
+            .ok_or(AgentError::Rejected)
     }
 
     async fn display_passkey(&self, device: OwnedObjectPath, passkey: u32, entered: u16) {
-        let _ = self.asks.send(Ask::Display { device: device.to_string(), code: format!("{passkey:06}"), entered: Some(entered) }).await;
+        let _ = self
+            .asks
+            .send(Ask::Display {
+                device: device.to_string(),
+                code: format!("{passkey:06}"),
+                entered: Some(entered),
+            })
+            .await;
     }
 
-    async fn request_confirmation(&self, device: OwnedObjectPath, passkey: u32) -> Result<(), AgentError> {
+    async fn request_confirmation(
+        &self,
+        device: OwnedObjectPath,
+        passkey: u32,
+    ) -> Result<(), AgentError> {
         let device = device.to_string();
-        if self.ask(|reply| Ask::Confirm { device, passkey: Some(passkey), reply }).await? { Ok(()) } else { Err(AgentError::Rejected) }
+        if self
+            .ask(|reply| Ask::Confirm {
+                device,
+                passkey: Some(passkey),
+                reply,
+            })
+            .await?
+        {
+            Ok(())
+        } else {
+            Err(AgentError::Rejected)
+        }
     }
 
     async fn request_authorization(&self, device: OwnedObjectPath) -> Result<(), AgentError> {
         let device = device.to_string();
-        if self.ask(|reply| Ask::Confirm { device, passkey: None, reply }).await? { Ok(()) } else { Err(AgentError::Rejected) }
+        if self
+            .ask(|reply| Ask::Confirm {
+                device,
+                passkey: None,
+                reply,
+            })
+            .await?
+        {
+            Ok(())
+        } else {
+            Err(AgentError::Rejected)
+        }
     }
 
     async fn authorize_service(&self, _device: OwnedObjectPath, _uuid: String) {}
@@ -150,7 +214,9 @@ fn build(sys: System) -> Rc<Page> {
     page.add(&top);
     let mine = Rows::new(&tr!("bluetooth-mine"), &tr!("bluetooth-mine-empty"));
     let others = Rows::new(&tr!("bluetooth-others"), &tr!("bluetooth-searching"));
-    others.group.set_description(Some(&tr!("bluetooth-others-about")));
+    others
+        .group
+        .set_description(Some(&tr!("bluetooth-others-about")));
     let searching = gtk::Spinner::new();
     others.group.set_header_suffix(Some(&searching));
     page.add(&mine.group);
@@ -182,8 +248,16 @@ fn build(sys: System) -> Rc<Page> {
         let weak = Rc::downgrade(&this);
         this.name.connect_activated(move |row| {
             let Some(this) = weak.upgrade() else { return };
-            let Some(adapter) = this.adapter.borrow().clone() else { return };
-            this.rename(adapter.path, ADAPTER, tr!("bluetooth-adapter-name"), tr!("bluetooth-adapter-name-about"), row.subtitle().map(|s| s.to_string()).unwrap_or_default());
+            let Some(adapter) = this.adapter.borrow().clone() else {
+                return;
+            };
+            this.rename(
+                adapter.path,
+                ADAPTER,
+                tr!("bluetooth-adapter-name"),
+                tr!("bluetooth-adapter-name-about"),
+                row.subtitle().map(|s| s.to_string()).unwrap_or_default(),
+            );
         });
     }
     {
@@ -208,9 +282,15 @@ impl SystemPage for Page {
 
     async fn refresh(self: Rc<Self>) {
         let conn = self.sys.blocking();
-        let objects: ManagedObjects = gio::spawn_blocking(move || bluez::objects(&conn)).await.ok().and_then(Result::ok).unwrap_or_default();
+        let objects: ManagedObjects = gio::spawn_blocking(move || bluez::objects(&conn))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
         let (adapter, devices) = read(&objects);
-        let alias = adapter.as_ref().and_then(|a| adapter_alias(&objects, &a.path));
+        let alias = adapter
+            .as_ref()
+            .and_then(|a| adapter_alias(&objects, &a.path));
         self.name.set_subtitle(alias.as_deref().unwrap_or_default());
         self.name.set_visible(alias.is_some());
         self.render(adapter, devices);
@@ -220,7 +300,9 @@ impl SystemPage for Page {
 /// The adapter's Alias: the name it shows other devices.
 fn adapter_alias(objects: &ManagedObjects, adapter: &str) -> Option<String> {
     let (_, interfaces) = objects.iter().find(|(path, _)| path.as_str() == adapter)?;
-    let (_, props) = interfaces.iter().find(|(name, _)| name.as_str() == ADAPTER)?;
+    let (_, props) = interfaces
+        .iter()
+        .find(|(name, _)| name.as_str() == ADAPTER)?;
     props.get("Alias")?.try_clone().ok()?.try_into().ok()
 }
 
@@ -244,13 +326,21 @@ pub async fn shutdown(bus: &Connection) {
     if AGENT.replace(false)
         && let Ok(p) = bus::proxy(bus, BLUEZ, "/org/bluez", "org.bluez.AgentManager1").await
     {
-        let _ = p.call_method("UnregisterAgent", &(OwnedObjectPath::try_from(AGENT_PATH).unwrap(),)).await;
+        let _ = p
+            .call_method(
+                "UnregisterAgent",
+                &(OwnedObjectPath::try_from(AGENT_PATH).unwrap(),),
+            )
+            .await;
     }
 }
 
 impl Page {
     fn render(self: &Rc<Self>, adapter: Option<Adapter>, devices: Vec<Device>) {
-        let shown = self.turning.get().unwrap_or(adapter.as_ref().is_some_and(|a| a.powered));
+        let shown = self
+            .turning
+            .get()
+            .unwrap_or(adapter.as_ref().is_some_and(|a| a.powered));
         self.adapter.replace(adapter.clone());
         self.power.row.set_sensitive(adapter.is_some());
         self.show_power();
@@ -265,7 +355,8 @@ impl Page {
         {
             self.close_prompt(&device);
         }
-        self.devices.replace(devices.into_iter().map(|d| (d.path.clone(), d)).collect());
+        self.devices
+            .replace(devices.into_iter().map(|d| (d.path.clone(), d)).collect());
         self.render_rows(&mine, &others);
         self.sync_discovery();
     }
@@ -275,16 +366,28 @@ impl Page {
             let row = adw::ActionRow::new();
             row.set_use_markup(false);
             row.set_activatable(true);
-            let icon = self.devices.borrow().get(key).map(|d| d.icon.clone()).unwrap_or_else(|| "bluetooth-symbolic".to_owned());
+            let icon = self
+                .devices
+                .borrow()
+                .get(key)
+                .map(|d| d.icon.clone())
+                .unwrap_or_else(|| "bluetooth-symbolic".to_owned());
             row.add_prefix(&gtk::Image::from_icon_name(&icon));
             let key = key.to_owned();
             if forget {
-                let rename = widgets::icon_button("document-edit-symbolic", &tr!("bluetooth-rename"));
+                let rename =
+                    widgets::icon_button("document-edit-symbolic", &tr!("bluetooth-rename"));
                 {
                     let (this, key) = (self.clone(), key.clone());
                     rename.connect_clicked(move |_| {
                         let alias = this.name(&key);
-                        this.rename(key.clone(), DEVICE, tr!("bluetooth-rename"), tr!("bluetooth-rename-about"), alias);
+                        this.rename(
+                            key.clone(),
+                            DEVICE,
+                            tr!("bluetooth-rename"),
+                            tr!("bluetooth-rename-about"),
+                            alias,
+                        );
                     });
                 }
                 row.add_suffix(&rename);
@@ -316,7 +419,9 @@ impl Page {
     /// connection, which discovery slows down.
     fn sync_discovery(self: &Rc<Self>) {
         let adapter = self.adapter.borrow().clone();
-        let want = self.sys.page.is_mapped() && adapter.as_ref().is_some_and(|a| a.powered) && self.busy.borrow().is_empty();
+        let want = self.sys.page.is_mapped()
+            && adapter.as_ref().is_some_and(|a| a.powered)
+            && self.busy.borrow().is_empty();
         self.searching.set_spinning(want);
         if want == self.discovering.get() {
             return;
@@ -325,7 +430,9 @@ impl Page {
         self.discovering.set(want);
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let Ok(p) = bus::proxy(&this.sys.bus, BLUEZ, &adapter.path, ADAPTER).await else { return };
+            let Ok(p) = bus::proxy(&this.sys.bus, BLUEZ, &adapter.path, ADAPTER).await else {
+                return;
+            };
             if want {
                 DISCOVERED_ON.replace(Some(adapter.path.clone()));
                 if let Err(err) = p.call_method("StartDiscovery", &()).await {
@@ -347,13 +454,20 @@ impl Page {
             (None, false) => tr!("bluetooth-no-adapter"),
             (None, true) => String::new(),
         };
-        self.power.show(adapter.as_ref().is_some_and(|a| a.powered), turning, false, &line);
+        self.power.show(
+            adapter.as_ref().is_some_and(|a| a.powered),
+            turning,
+            false,
+            &line,
+        );
     }
 
     /// BlueZ answers once the adapter is there, which takes a moment; until then the switch shows
     /// the wait and takes no second switch.
     fn set_powered(self: &Rc<Self>, on: bool) {
-        let Some(adapter) = self.adapter.borrow().clone() else { return };
+        let Some(adapter) = self.adapter.borrow().clone() else {
+            return;
+        };
         if self.turning.get().is_some() {
             return;
         }
@@ -367,7 +481,14 @@ impl Page {
                         a.powered = on;
                     }
                 }
-                Err(err) => this.sys.ui.report(&if on { tr!("bluetooth-on-failed") } else { tr!("bluetooth-off-failed") }, bus::error_name(&err)),
+                Err(err) => this.sys.ui.report(
+                    &if on {
+                        tr!("bluetooth-on-failed")
+                    } else {
+                        tr!("bluetooth-off-failed")
+                    },
+                    bus::error_name(&err),
+                ),
             }
             this.turning.set(None);
             this.show_power();
@@ -376,12 +497,24 @@ impl Page {
     }
 
     fn name(&self, path: &str) -> String {
-        self.devices.borrow().get(path).map(|d| d.alias.clone()).unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).trim_start_matches("dev_").replace('_', ":"))
+        self.devices
+            .borrow()
+            .get(path)
+            .map(|d| d.alias.clone())
+            .unwrap_or_else(|| {
+                path.rsplit('/')
+                    .next()
+                    .unwrap_or(path)
+                    .trim_start_matches("dev_")
+                    .replace('_', ":")
+            })
     }
 
     /// Paired: connect or disconnect. Not paired: pair, trust, connect.
     fn tap(self: &Rc<Self>, path: &str) {
-        let Some(device) = self.devices.borrow().get(path).cloned() else { return };
+        let Some(device) = self.devices.borrow().get(path).cloned() else {
+            return;
+        };
         if !self.busy.borrow_mut().insert(path.to_owned()) {
             return;
         }
@@ -393,7 +526,12 @@ impl Page {
             this.close_prompt(&device.path);
             this.busy.borrow_mut().remove(&device.path);
             if let Err((what, err)) = result {
-                this.sys.ui.toast(&tr!("bluetooth-failed", device = device.alias.as_str(), what = what, why = failure(&err)));
+                this.sys.ui.toast(&tr!(
+                    "bluetooth-failed",
+                    device = device.alias.as_str(),
+                    what = what,
+                    why = failure(&err)
+                ));
             }
             this.sys.kick();
         });
@@ -403,8 +541,24 @@ impl Page {
         let (conn, path) = (self.sys.blocking(), device.path.clone());
         if device.paired {
             let connected = device.connected;
-            let done = gio::spawn_blocking(move || if connected { bluez::disconnect(&conn, &path) } else { bluez::connect(&conn, &path) }).await;
-            return done.unwrap_or(Ok(())).map_err(|e| (if connected { tr!("bluetooth-disconnect-failed") } else { tr!("bluetooth-connect-failed") }, e));
+            let done = gio::spawn_blocking(move || {
+                if connected {
+                    bluez::disconnect(&conn, &path)
+                } else {
+                    bluez::connect(&conn, &path)
+                }
+            })
+            .await;
+            return done.unwrap_or(Ok(())).map_err(|e| {
+                (
+                    if connected {
+                        tr!("bluetooth-disconnect-failed")
+                    } else {
+                        tr!("bluetooth-connect-failed")
+                    },
+                    e,
+                )
+            });
         }
         // The passkey prompt goes once it is paired, while it still connects.
         let (paired, is_paired) = async_channel::bounded::<()>(1);
@@ -416,13 +570,19 @@ impl Page {
                 }
             });
         }
-        let done = gio::spawn_blocking(move || bluez::pair(&conn, &path, || {
-            let _ = paired.send_blocking(());
-        })).await;
+        let done = gio::spawn_blocking(move || {
+            bluez::pair(&conn, &path, || {
+                let _ = paired.send_blocking(());
+            })
+        })
+        .await;
         match done.unwrap_or(Ok(None)) {
             Ok(None) => Ok(()),
             Ok(Some(err)) => {
-                self.sys.ui.report(&tr!("bluetooth-trust-failed", device = device.alias.as_str()), bus::error_name(&err));
+                self.sys.ui.report(
+                    &tr!("bluetooth-trust-failed", device = device.alias.as_str()),
+                    bus::error_name(&err),
+                );
                 Ok(())
             }
             Err(PairError::Pair(err)) => Err((tr!("bluetooth-pair-failed"), err)),
@@ -432,7 +592,14 @@ impl Page {
 
     /// Asks for a name and sets it as the Alias of a device or of the adapter; an empty one
     /// gives BlueZ's own name back (the device's, the system's).
-    fn rename(self: &Rc<Self>, path: String, iface: &'static str, heading: String, about: String, current: String) {
+    fn rename(
+        self: &Rc<Self>,
+        path: String,
+        iface: &'static str,
+        heading: String,
+        about: String,
+        current: String,
+    ) {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let dialog = this.sys.ui.dialog(&heading, &about);
@@ -443,7 +610,10 @@ impl Page {
             entry.set_activates_default(true);
             group.add(&entry);
             dialog.set_extra_child(Some(&group));
-            dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("ok", &tr!("bluetooth-rename-verb"))]);
+            dialog.add_responses(&[
+                ("cancel", &tr!("ui-cancel")),
+                ("ok", &tr!("bluetooth-rename-verb")),
+            ]);
             dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
             dialog.set_default_response(Some("ok"));
             dialog.set_close_response("cancel");
@@ -456,34 +626,57 @@ impl Page {
                 return;
             }
             if let Err(err) = bus::set(&this.sys.bus, BLUEZ, &path, iface, "Alias", name).await {
-                this.sys.ui.report(&tr!("bluetooth-rename-failed"), bus::error_name(&err));
+                this.sys
+                    .ui
+                    .report(&tr!("bluetooth-rename-failed"), bus::error_name(&err));
             }
             this.sys.kick();
         });
     }
 
     fn forget(self: &Rc<Self>, path: &str) {
-        let Some(adapter) = self.adapter.borrow().clone() else { return };
+        let Some(adapter) = self.adapter.borrow().clone() else {
+            return;
+        };
         let (this, path) = (self.clone(), path.to_owned());
         glib::spawn_future_local(async move {
             let name = this.name(&path);
-            if !this.sys.ui.confirm(&tr!("bluetooth-forget-heading", name = name.as_str()), &tr!("bluetooth-forget-body"), &tr!("bluetooth-forget")).await {
+            if !this
+                .sys
+                .ui
+                .confirm(
+                    &tr!("bluetooth-forget-heading", name = name.as_str()),
+                    &tr!("bluetooth-forget-body"),
+                    &tr!("bluetooth-forget"),
+                )
+                .await
+            {
                 return;
             }
-            let Ok(device) = OwnedObjectPath::try_from(path.as_str()) else { return };
+            let Ok(device) = OwnedObjectPath::try_from(path.as_str()) else {
+                return;
+            };
             let result = match bus::proxy(&this.sys.bus, BLUEZ, &adapter.path, ADAPTER).await {
                 Ok(p) => p.call_method("RemoveDevice", &(device,)).await.map(|_| ()),
                 Err(e) => Err(e),
             };
             if let Err(err) = result {
-                this.sys.ui.toast(&tr!("bluetooth-forget-failed", name = name.as_str(), why = bus::error_name(&err)));
+                this.sys.ui.toast(&tr!(
+                    "bluetooth-forget-failed",
+                    name = name.as_str(),
+                    why = bus::error_name(&err)
+                ));
             }
             this.sys.kick();
         });
     }
 
     fn close_prompt(&self, device: &str) {
-        let open = self.prompt.borrow().as_ref().is_some_and(|(d, _)| d == device);
+        let open = self
+            .prompt
+            .borrow()
+            .as_ref()
+            .is_some_and(|(d, _)| d == device);
         if open && let Some((_, dialog)) = self.prompt.take() {
             dialog.close();
         }
@@ -503,21 +696,38 @@ impl Page {
     /// Serves the agent and makes it BlueZ's default, unless SUBLINE_SETTINGS_NO_AGENT is set
     /// (tests that must not take pairing over from the session's agent).
     async fn register(&self, asks: async_channel::Sender<Ask>) -> zbus::Result<()> {
-        self.sys.bus.object_server().at(AGENT_PATH, Agent { asks }).await?;
+        self.sys
+            .bus
+            .object_server()
+            .at(AGENT_PATH, Agent { asks })
+            .await?;
         if std::env::var_os("SUBLINE_SETTINGS_NO_AGENT").is_some() {
             return Ok(());
         }
-        let manager = bus::proxy(&self.sys.bus, BLUEZ, "/org/bluez", "org.bluez.AgentManager1").await?;
+        let manager = bus::proxy(
+            &self.sys.bus,
+            BLUEZ,
+            "/org/bluez",
+            "org.bluez.AgentManager1",
+        )
+        .await?;
         let path = OwnedObjectPath::try_from(AGENT_PATH).unwrap();
-        manager.call_method("RegisterAgent", &(&path, "KeyboardDisplay")).await?;
+        manager
+            .call_method("RegisterAgent", &(&path, "KeyboardDisplay"))
+            .await?;
         AGENT.set(true);
-        manager.call_method("RequestDefaultAgent", &(&path,)).await?;
+        manager
+            .call_method("RequestDefaultAgent", &(&path,))
+            .await?;
         Ok(())
     }
 
     fn answer(self: &Rc<Self>, ask: Ask) {
         let device = match &ask {
-            Ask::Confirm { device, .. } | Ask::Passkey { device, .. } | Ask::PinCode { device, .. } | Ask::Display { device, .. } => device.clone(),
+            Ask::Confirm { device, .. }
+            | Ask::Passkey { device, .. }
+            | Ask::PinCode { device, .. }
+            | Ask::Display { device, .. } => device.clone(),
             Ask::Cancel => {
                 if let Some((_, dialog)) = self.prompt.take() {
                     dialog.close();
@@ -526,10 +736,25 @@ impl Page {
             }
         };
         let name = glib::markup_escape_text(&self.name(&device)).to_string();
-        let big = |code: &str| format!("<span size=\"xx-large\" weight=\"bold\" letter_spacing=\"4000\">{code}</span>");
+        let big = |code: &str| {
+            format!("<span size=\"xx-large\" weight=\"bold\" letter_spacing=\"4000\">{code}</span>")
+        };
         if let Ask::Display { code, entered, .. } = &ask {
-            let typed = entered.map(|n| format!("\n\n{}", (0..code.len()).map(|i| if i < n as usize { '●' } else { '○' }).collect::<String>())).unwrap_or_default();
-            let body = format!("{}\n\n{}{typed}", tr!("bluetooth-type-code", name = name.as_str()), big(code));
+            let typed = entered
+                .map(|n| {
+                    format!(
+                        "\n\n{}",
+                        (0..code.len())
+                            .map(|i| if i < n as usize { '●' } else { '○' })
+                            .collect::<String>()
+                    )
+                })
+                .unwrap_or_default();
+            let body = format!(
+                "{}\n\n{}{typed}",
+                tr!("bluetooth-type-code", name = name.as_str()),
+                big(code)
+            );
             if let Some((d, dialog)) = &*self.prompt.borrow()
                 && d == &device
                 && dialog.is_mapped()
@@ -541,7 +766,11 @@ impl Page {
             dialog.add_responses(&[("cancel", &tr!("ui-cancel"))]);
             let (this, path) = (self.clone(), device.clone());
             dialog.connect_response(None, move |dialog, _| {
-                let mine = this.prompt.borrow().as_ref().is_some_and(|(_, d)| d == dialog);
+                let mine = this
+                    .prompt
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|(_, d)| d == dialog);
                 if mine {
                     this.prompt.take();
                     let this = this.clone();
@@ -559,8 +788,20 @@ impl Page {
         match ask {
             Ask::Confirm { passkey, reply, .. } => {
                 let (body, no, yes) = match passkey {
-                    Some(k) => (format!("{}\n\n{}", tr!("bluetooth-same-code", name = name.as_str()), big(&format!("{k:06}"))), tr!("bluetooth-code-differs"), tr!("bluetooth-code-same")),
-                    None => (tr!("bluetooth-wants-to-connect", name = name.as_str()), tr!("bluetooth-deny"), tr!("bluetooth-allow")),
+                    Some(k) => (
+                        format!(
+                            "{}\n\n{}",
+                            tr!("bluetooth-same-code", name = name.as_str()),
+                            big(&format!("{k:06}"))
+                        ),
+                        tr!("bluetooth-code-differs"),
+                        tr!("bluetooth-code-same"),
+                    ),
+                    None => (
+                        tr!("bluetooth-wants-to-connect", name = name.as_str()),
+                        tr!("bluetooth-deny"),
+                        tr!("bluetooth-allow"),
+                    ),
                 };
                 let dialog = self.prompt_dialog(&device, &body);
                 dialog.add_responses(&[("no", &no), ("yes", &yes)]);
@@ -572,14 +813,28 @@ impl Page {
                 self.sys.ui.present(&dialog);
             }
             Ask::Passkey { reply, .. } => {
-                let (dialog, entry) = self.entry_dialog(&device, &tr!("bluetooth-enter-code", name = name.as_str()), gtk::InputPurpose::Digits, |t| t.len() <= 6 && t.parse::<u32>().is_ok());
+                let (dialog, entry) = self.entry_dialog(
+                    &device,
+                    &tr!("bluetooth-enter-code", name = name.as_str()),
+                    gtk::InputPurpose::Digits,
+                    |t| t.len() <= 6 && t.parse::<u32>().is_ok(),
+                );
                 dialog.connect_response(None, move |_, r| {
-                    let _ = reply.try_send(if r == "ok" { entry.text().parse().ok() } else { None });
+                    let _ = reply.try_send(if r == "ok" {
+                        entry.text().parse().ok()
+                    } else {
+                        None
+                    });
                 });
                 self.sys.ui.present(&dialog);
             }
             Ask::PinCode { reply, .. } => {
-                let (dialog, entry) = self.entry_dialog(&device, &tr!("bluetooth-enter-pin", name = name.as_str()), gtk::InputPurpose::FreeForm, |t| (1..=16).contains(&t.len()));
+                let (dialog, entry) = self.entry_dialog(
+                    &device,
+                    &tr!("bluetooth-enter-pin", name = name.as_str()),
+                    gtk::InputPurpose::FreeForm,
+                    |t| (1..=16).contains(&t.len()),
+                );
                 dialog.connect_response(None, move |_, r| {
                     let _ = reply.try_send((r == "ok").then(|| entry.text().to_string()));
                 });
@@ -597,17 +852,27 @@ impl Page {
         let dialog = self.sys.ui.dialog(&tr!("bluetooth-pairing"), "");
         dialog.set_body_use_markup(true);
         dialog.set_body(body);
-        self.prompt.replace(Some((device.to_owned(), dialog.clone())));
+        self.prompt
+            .replace(Some((device.to_owned(), dialog.clone())));
         dialog
     }
 
-    fn entry_dialog(&self, device: &str, body: &str, purpose: gtk::InputPurpose, valid: fn(&str) -> bool) -> (adw::AlertDialog, gtk::Entry) {
+    fn entry_dialog(
+        &self,
+        device: &str,
+        body: &str,
+        purpose: gtk::InputPurpose,
+        valid: fn(&str) -> bool,
+    ) -> (adw::AlertDialog, gtk::Entry) {
         let dialog = self.prompt_dialog(device, body);
         let entry = gtk::Entry::new();
         entry.set_input_purpose(purpose);
         entry.set_activates_default(true);
         dialog.set_extra_child(Some(&entry));
-        dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("ok", &tr!("bluetooth-connect"))]);
+        dialog.add_responses(&[
+            ("cancel", &tr!("ui-cancel")),
+            ("ok", &tr!("bluetooth-connect")),
+        ]);
         dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("ok"));
         dialog.set_close_response("cancel");

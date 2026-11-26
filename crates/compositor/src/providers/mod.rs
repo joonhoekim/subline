@@ -10,14 +10,14 @@ pub mod accel;
 mod bluez;
 pub mod calendar;
 pub mod control;
+pub mod keysound;
 pub mod light;
 pub mod logind;
 pub mod media;
-pub mod keysound;
 mod sampler;
 pub mod sound;
-mod trends;
 pub mod tray;
+mod trends;
 
 use std::{
     sync::{Arc, mpsc},
@@ -32,8 +32,8 @@ pub use calendar::Agenda;
 pub use control::{BluetoothOp, SystemCommand};
 pub use media::{Media, MediaCommand, Player};
 pub use sampler::MonitorSample;
-pub use trends::{HISTORY, Trends};
 pub use tray::{Tray, TrayCommand};
+pub use trends::{HISTORY, Trends};
 
 use crate::state::Subline;
 
@@ -85,10 +85,18 @@ impl Consumer {
     fn wants(self) -> (&'static [Domain], Duration) {
         use Domain::*;
         match self {
-            Consumer::TopBar => (&[Battery, Backlight, Network, Bluetooth, Tray], Duration::from_secs(5)),
+            Consumer::TopBar => (
+                &[Battery, Backlight, Network, Bluetooth, Tray],
+                Duration::from_secs(5),
+            ),
             Consumer::TopBarMonitor => (&[Monitor], Duration::from_secs(2)),
             Consumer::TopBarAudio => (&[Audio], Duration::from_secs(5)),
-            Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media, Vpn], Duration::from_secs(2)),
+            Consumer::ControlCenter => (
+                &[
+                    Battery, Backlight, Network, Bluetooth, Audio, Power, Media, Vpn,
+                ],
+                Duration::from_secs(2),
+            ),
             Consumer::Monitor => (&[Monitor, Sensors, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),
             Consumer::Calendar => (&[Calendar], Duration::from_secs(60)),
@@ -164,19 +172,30 @@ pub struct Interest {
 impl Interest {
     /// Whether that changed anything.
     pub fn set(&mut self, consumer: Consumer, count: usize) -> bool {
-        let i = Consumer::ALL.iter().position(|c| *c == consumer).unwrap_or(0);
+        let i = Consumer::ALL
+            .iter()
+            .position(|c| *c == consumer)
+            .unwrap_or(0);
         std::mem::replace(&mut self.counts[i], count) != count
     }
 
     pub fn count(&self, consumer: Consumer) -> usize {
-        Consumer::ALL.iter().position(|c| *c == consumer).map_or(0, |i| self.counts[i])
+        Consumer::ALL
+            .iter()
+            .position(|c| *c == consumer)
+            .map_or(0, |i| self.counts[i])
     }
 
     pub fn period(&self, domain: Domain) -> Option<Duration> {
-        Consumer::ALL.iter().zip(self.counts).filter(|(_, n)| *n > 0).filter_map(|(c, _)| {
-            let (domains, period) = c.wants();
-            domains.contains(&domain).then_some(period)
-        }).min()
+        Consumer::ALL
+            .iter()
+            .zip(self.counts)
+            .filter(|(_, n)| *n > 0)
+            .filter_map(|(c, _)| {
+                let (domains, period) = c.wants();
+                domains.contains(&domain).then_some(period)
+            })
+            .min()
     }
 
     pub fn watched(&self, domain: Domain) -> bool {
@@ -220,7 +239,9 @@ impl Schedule {
 
     /// How long a worker may sleep; long when nothing is watched.
     pub fn wait(&self, now: Instant) -> Duration {
-        self.next().map_or(Duration::from_secs(3600), |t| t.saturating_duration_since(now))
+        self.next().map_or(Duration::from_secs(3600), |t| {
+            t.saturating_duration_since(now)
+        })
     }
 
     /// The domains due by `now`, each then put off by its period.
@@ -369,7 +390,10 @@ pub enum Update {
     /// How a radio's switch is going.
     Turn(Radio, Step),
     /// The hotspot's connection was made: its name and password, to be told.
-    HotspotMade { ssid: String, password: String },
+    HotspotMade {
+        ssid: String,
+        password: String,
+    },
 }
 
 impl Update {
@@ -389,16 +413,32 @@ impl Update {
             Update::Vpns(_) => Domain::Vpn,
             Update::Tray(_) => Domain::Tray,
             Update::Sound(_) => Domain::Sound,
-            Update::Busy(..) | Update::Failed(_) | Update::Turn(..) | Update::HotspotMade { .. } => return None,
+            Update::Busy(..)
+            | Update::Failed(_)
+            | Update::Turn(..)
+            | Update::HotspotMade { .. } => return None,
         })
     }
 }
 
 /// The domains each thread reads. Without the control thread (headless, the greeter) the sampler
 /// reads the network and Bluetooth from sysfs; with it, Bluetooth comes by BlueZ's signals.
-const CONTROL: [Domain; 6] = [Domain::Network, Domain::Audio, Domain::Power, Domain::WifiList, Domain::Sound, Domain::Vpn];
+const CONTROL: [Domain; 6] = [
+    Domain::Network,
+    Domain::Audio,
+    Domain::Power,
+    Domain::WifiList,
+    Domain::Sound,
+    Domain::Vpn,
+];
 const SAMPLER: [Domain; 3] = [Domain::Battery, Domain::Backlight, Domain::Monitor];
-const SAMPLER_ALONE: [Domain; 5] = [Domain::Battery, Domain::Backlight, Domain::Monitor, Domain::Network, Domain::Bluetooth];
+const SAMPLER_ALONE: [Domain; 5] = [
+    Domain::Battery,
+    Domain::Backlight,
+    Domain::Monitor,
+    Domain::Network,
+    Domain::Bluetooth,
+];
 
 pub struct Providers {
     pub battery: Option<sysinfo::Battery>,
@@ -493,7 +533,9 @@ impl Providers {
 
     /// Whether there is a control thread to take it.
     pub fn send(&self, command: SystemCommand) -> bool {
-        self.control.as_ref().is_some_and(|tx| tx.send(control::Message::Command(command)).is_ok())
+        self.control
+            .as_ref()
+            .is_some_and(|tx| tx.send(control::Message::Command(command)).is_ok())
     }
 
     pub fn turning(&self, radio: Radio) -> Option<Turn> {
@@ -503,19 +545,29 @@ impl Providers {
     /// Switches a radio and shows it on its way, unless it is still turning from the last switch
     /// or nothing takes the command.
     pub fn turn(&mut self, radio: Radio, on: bool) -> bool {
-        if self.turning(radio).is_some_and(|t| t.phase == Phase::Turning) {
+        if self
+            .turning(radio)
+            .is_some_and(|t| t.phase == Phase::Turning)
+        {
             return false;
         }
         let command = match radio {
             Radio::Wifi => SystemCommand::Wifi(on),
             // Turned on from its detail, it looks for devices as the detail does.
-            Radio::Bluetooth => SystemCommand::Bluetooth { on, scan: on && self.watching(Consumer::BluetoothDetail) > 0 },
+            Radio::Bluetooth => SystemCommand::Bluetooth {
+                on,
+                scan: on && self.watching(Consumer::BluetoothDetail) > 0,
+            },
             Radio::Hotspot => SystemCommand::Hotspot(on),
         };
         if !self.send(command) {
             return false;
         }
-        self.turning[radio as usize] = Some(Turn { on, phase: Phase::Turning, since: Instant::now() });
+        self.turning[radio as usize] = Some(Turn {
+            on,
+            phase: Phase::Turning,
+            since: Instant::now(),
+        });
         match radio {
             Radio::Wifi => self.network.wifi = Some(on),
             Radio::Bluetooth => {
@@ -529,7 +581,8 @@ impl Providers {
 
     /// The player shown and commanded.
     pub fn active_player(&self) -> Option<&Player> {
-        self.media.active_with(self.chosen.as_ref().map(|(p, at)| (p.as_str(), *at)))
+        self.media
+            .active_with(self.chosen.as_ref().map(|(p, at)| (p.as_str(), *at)))
     }
 
     /// Made the active player until another starts playing.
@@ -546,7 +599,11 @@ impl Providers {
 
     pub fn media_command_to(&self, player: &Player, command: MediaCommand) {
         if let Some(tx) = &self.media_calls {
-            let _ = tx.send(media::Call { player: player.player.clone(), track: player.track.clone(), command });
+            let _ = tx.send(media::Call {
+                player: player.player.clone(),
+                track: player.track.clone(),
+                command,
+            });
         }
     }
 
@@ -558,7 +615,10 @@ impl Providers {
     }
 
     /// The days the calendar tab shows anywhere, `from..to`; None while it is not in sight.
-    pub fn calendar_want(&mut self, days: Option<(subline_calendar::NaiveDate, subline_calendar::NaiveDate)>) {
+    pub fn calendar_want(
+        &mut self,
+        days: Option<(subline_calendar::NaiveDate, subline_calendar::NaiveDate)>,
+    ) {
         if self.calendar_days == days {
             return;
         }
@@ -582,7 +642,10 @@ impl Providers {
     pub fn set_torch(&mut self, on: bool) {
         let Some(torch) = &self.torch else { return };
         self.torch_on = on;
-        let command = SystemCommand::Torch { name: torch.name.clone(), value: if on { torch.max } else { 0 } };
+        let command = SystemCommand::Torch {
+            name: torch.name.clone(),
+            value: if on { torch.max } else { 0 },
+        };
         self.send(command);
     }
 
@@ -598,7 +661,11 @@ impl Providers {
             let _ = tx.send(control::Message::Periods(self.interest.periods(&CONTROL)));
         }
         if let Some(tx) = &self.sampler {
-            let _ = tx.send(self.interest.periods(if self.control.is_some() { &SAMPLER } else { &SAMPLER_ALONE }));
+            let _ = tx.send(self.interest.periods(if self.control.is_some() {
+                &SAMPLER
+            } else {
+                &SAMPLER_ALONE
+            }));
         }
     }
 
@@ -612,7 +679,10 @@ impl Providers {
         match update {
             Update::Battery(b) => put(&mut self.battery, b),
             Update::Backlight(b) => {
-                if self.backlight_set.is_some_and(|t| t.elapsed() < BRIGHTNESS_HOLD) {
+                if self
+                    .backlight_set
+                    .is_some_and(|t| t.elapsed() < BRIGHTNESS_HOLD)
+                {
                     return false;
                 }
                 self.backlight_set = None;
@@ -620,7 +690,10 @@ impl Providers {
             }
             Update::Network(mut n) => {
                 // Until the radio is there, the switch shows where it is going.
-                if let Some(t) = self.turning(Radio::Wifi).filter(|t| t.phase == Phase::Turning) {
+                if let Some(t) = self
+                    .turning(Radio::Wifi)
+                    .filter(|t| t.phase == Phase::Turning)
+                {
                     n.wifi = Some(t.on);
                 }
                 if let Some(t) = self.turning(Radio::Hotspot).filter(|_| n.hotspot.is_some()) {
@@ -643,7 +716,8 @@ impl Providers {
                 changed
             }
             Update::WifiList(mut w) => {
-                w.looked = self.wifi_list.device.is_some() && (self.wifi_list.looked || w.last_scan != self.wifi_list.last_scan);
+                w.looked = self.wifi_list.device.is_some()
+                    && (self.wifi_list.looked || w.last_scan != self.wifi_list.last_scan);
                 put(&mut self.wifi_list, w)
             }
             Update::Vpns(v) => put(&mut self.vpns, v),
@@ -668,7 +742,9 @@ impl Providers {
             Update::Turn(radio, step) => {
                 let slot = &mut self.turning[radio as usize];
                 match step {
-                    Step::Wait(phase) => slot.as_mut().is_some_and(|t| std::mem::replace(&mut t.phase, phase) != phase),
+                    Step::Wait(phase) => slot
+                        .as_mut()
+                        .is_some_and(|t| std::mem::replace(&mut t.phase, phase) != phase),
                     Step::Done => slot.take().is_some(),
                     Step::Failed => {
                         if let Some(t) = slot.take() {
@@ -732,7 +808,10 @@ impl Subline {
         let root = root();
         // TODO(미결): a torch plugged in later (udev's leds) is not looked for.
         self.providers.torch = sysinfo::leds::torch(&root);
-        for update in [Domain::Battery, Domain::Backlight, Domain::Network].into_iter().filter_map(|d| sampler::read(&root, d)) {
+        for update in [Domain::Battery, Domain::Backlight, Domain::Network]
+            .into_iter()
+            .filter_map(|d| sampler::read(&root, d))
+        {
             self.providers.apply(update);
         }
         self.providers.sampler = Some(sampler::start(root, tx));
@@ -773,14 +852,23 @@ impl Subline {
     fn providers_update(&mut self, update: Update) {
         let domain = update.domain();
         // Read for the top bar alone, a sample shows only as its readings: the same ones draw nothing.
-        let top_bar_only = domain == Some(Domain::Monitor) && self.providers.watching(Consumer::Monitor) == 0;
+        let top_bar_only =
+            domain == Some(Domain::Monitor) && self.providers.watching(Consumer::Monitor) == 0;
         let before = top_bar_only.then(|| self.top_bar_readings());
         if let Update::HotspotMade { ssid, password } = &update {
             use subline_i18n::tr;
-            self.notes_post(&tr!("control-hotspot"), &tr!("control-hotspot-made", ssid = ssid.as_str()), &tr!("control-hotspot-password", password = password.as_str()), None);
+            self.notes_post(
+                &tr!("control-hotspot"),
+                &tr!("control-hotspot-made", ssid = ssid.as_str()),
+                &tr!("control-hotspot-password", password = password.as_str()),
+                None,
+            );
         }
         let changed = self.providers.apply(update);
-        if changed && domain.is_none_or(|d| self.providers.interest.watched(d)) && before.is_none_or(|b| b != self.top_bar_readings()) {
+        if changed
+            && domain.is_none_or(|d| self.providers.interest.watched(d))
+            && before.is_none_or(|b| b != self.top_bar_readings())
+        {
             self.request_redraw();
         }
         match domain {
@@ -794,14 +882,33 @@ impl Subline {
         for failure in std::mem::take(&mut self.providers.failures) {
             use subline_i18n::tr;
             match failure {
-                Failure::Wifi(name) => self.notes_warn_settings(&tr!("control-wifi"), &tr!("control-connect-failed", name = name.as_str()), &tr!("control-connect-failed-wifi-about"), "wifi"),
+                Failure::Wifi(name) => self.notes_warn_settings(
+                    &tr!("control-wifi"),
+                    &tr!("control-connect-failed", name = name.as_str()),
+                    &tr!("control-connect-failed-wifi-about"),
+                    "wifi",
+                ),
                 Failure::Bluetooth(name, op) => {
                     let (summary, body) = match op {
-                        BluetoothOp::Connect => (tr!("control-connect-failed", name = name.as_str()), String::new()),
-                        BluetoothOp::Disconnect => (tr!("control-disconnect-failed", name = name.as_str()), String::new()),
-                        BluetoothOp::Pair => (tr!("control-pair-failed", name = name.as_str()), tr!("control-pair-failed-about")),
+                        BluetoothOp::Connect => (
+                            tr!("control-connect-failed", name = name.as_str()),
+                            String::new(),
+                        ),
+                        BluetoothOp::Disconnect => (
+                            tr!("control-disconnect-failed", name = name.as_str()),
+                            String::new(),
+                        ),
+                        BluetoothOp::Pair => (
+                            tr!("control-pair-failed", name = name.as_str()),
+                            tr!("control-pair-failed-about"),
+                        ),
                     };
-                    self.notes_warn_settings(&tr!("control-bluetooth"), &summary, &body, "bluetooth");
+                    self.notes_warn_settings(
+                        &tr!("control-bluetooth"),
+                        &summary,
+                        &body,
+                        "bluetooth",
+                    );
                 }
                 Failure::Turn(radio, on) => {
                     let app = match radio {
@@ -809,8 +916,16 @@ impl Subline {
                         Radio::Bluetooth => tr!("control-bluetooth"),
                         Radio::Hotspot => tr!("control-hotspot"),
                     };
-                    let summary = if on { tr!("control-turn-on-failed") } else { tr!("control-turn-off-failed") };
-                    let body = if radio == Radio::Hotspot && on { tr!("control-hotspot-failed-about") } else { String::new() };
+                    let summary = if on {
+                        tr!("control-turn-on-failed")
+                    } else {
+                        tr!("control-turn-off-failed")
+                    };
+                    let body = if radio == Radio::Hotspot && on {
+                        tr!("control-hotspot-failed-about")
+                    } else {
+                        String::new()
+                    };
                     self.notes_warn(&app, &summary, &body);
                 }
                 Failure::Command(what) => {
@@ -820,12 +935,18 @@ impl Subline {
                         "airplane" => (tr!("control-airplane"), tr!("control-change-failed")),
                         "power-mode" => (tr!("control-power-saver"), tr!("control-change-failed")),
                         "microphone" => (tr!("control-microphone"), tr!("control-change-failed")),
-                        "charge-limit" => (tr!("control-charge-limit"), tr!("control-change-failed")),
+                        "charge-limit" => {
+                            (tr!("control-charge-limit"), tr!("control-change-failed"))
+                        }
                         "vpn" => (tr!("control-vpn"), tr!("control-vpn-failed")),
                         _ => (tr!("control-sound"), tr!("control-change-failed")),
                     };
                     // What holds a shutdown back is named, where it says who it is.
-                    let body = if matches!(what, "power-off" | "reboot") { self.portal.inhibits.names().join(", ") } else { String::new() };
+                    let body = if matches!(what, "power-off" | "reboot") {
+                        self.portal.inhibits.names().join(", ")
+                    } else {
+                        String::new()
+                    };
                     if matches!(what, "power-off" | "reboot") {
                         self.power.system = None;
                     }
@@ -851,15 +972,26 @@ mod tests {
         let mut interest = Interest::default();
         assert_eq!(interest.period(Domain::Battery), None);
         assert!(interest.set(Consumer::TopBar, 1));
-        assert!(!interest.set(Consumer::TopBar, 1), "the same again changes nothing");
+        assert!(
+            !interest.set(Consumer::TopBar, 1),
+            "the same again changes nothing"
+        );
         assert_eq!(interest.period(Domain::Battery), S(5));
-        assert_eq!(interest.period(Domain::Audio), None, "the top bar does not show it");
+        assert_eq!(
+            interest.period(Domain::Audio),
+            None,
+            "the top bar does not show it"
+        );
         interest.set(Consumer::ControlCenter, 2);
         assert_eq!(interest.period(Domain::Battery), S(2));
         assert_eq!(interest.period(Domain::Bluetooth), S(2));
         interest.set(Consumer::ControlCenter, 0);
         assert_eq!(interest.period(Domain::Battery), S(5));
-        assert_eq!(interest.period(Domain::Monitor), None, "the monitor is off unless watched");
+        assert_eq!(
+            interest.period(Domain::Monitor),
+            None,
+            "the monitor is off unless watched"
+        );
         interest.set(Consumer::Monitor, 1);
         assert_eq!(interest.period(Domain::Monitor), S(1));
         let periods = interest.periods(&CONTROL);
@@ -877,17 +1009,34 @@ mod tests {
         schedule.set(interest.periods(&SAMPLER), now);
         assert_eq!(schedule.take_due(now), [Domain::Battery, Domain::Backlight]);
         assert!(schedule.take_due(now + Duration::from_secs(4)).is_empty());
-        assert_eq!(schedule.wait(now + Duration::from_secs(4)), Duration::from_secs(1));
-        assert_eq!(schedule.take_due(now + Duration::from_secs(5)), [Domain::Battery, Domain::Backlight]);
+        assert_eq!(
+            schedule.wait(now + Duration::from_secs(4)),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            schedule.take_due(now + Duration::from_secs(5)),
+            [Domain::Battery, Domain::Backlight]
+        );
 
         let later = now + Duration::from_secs(6);
         interest.set(Consumer::ControlCenter, 1);
         schedule.set(interest.periods(&SAMPLER), later);
-        assert_eq!(schedule.take_due(later), [Domain::Battery, Domain::Backlight], "the panel opened");
+        assert_eq!(
+            schedule.take_due(later),
+            [Domain::Battery, Domain::Backlight],
+            "the panel opened"
+        );
         interest.set(Consumer::ControlCenter, 0);
         schedule.set(interest.periods(&SAMPLER), later);
-        assert_eq!(schedule.take_due(later + Duration::from_secs(2)).len(), 2, "what was due still is");
-        assert!(schedule.take_due(later + Duration::from_secs(6)).is_empty(), "then the top bar's pace");
+        assert_eq!(
+            schedule.take_due(later + Duration::from_secs(2)).len(),
+            2,
+            "what was due still is"
+        );
+        assert!(
+            schedule.take_due(later + Duration::from_secs(6)).is_empty(),
+            "then the top bar's pace"
+        );
         assert_eq!(schedule.take_due(later + Duration::from_secs(7)).len(), 2);
 
         interest.set(Consumer::TopBar, 0);
@@ -903,13 +1052,24 @@ mod tests {
         p.watch(Consumer::Monitor, 1);
         p.apply(Update::Monitor(Box::default()));
         p.apply(Update::Monitor(Box::default()));
-        assert_eq!((p.monitor.is_some(), p.trends.cpu.len(), p.trends.down.len()), (true, 2, 2));
+        assert_eq!(
+            (p.monitor.is_some(), p.trends.cpu.len(), p.trends.down.len()),
+            (true, 2, 2)
+        );
         p.watch(Consumer::Monitor, 0);
-        assert_eq!((p.monitor.is_some(), p.trends.cpu.len()), (false, 0), "forgotten when nobody watches");
+        assert_eq!(
+            (p.monitor.is_some(), p.trends.cpu.len()),
+            (false, 0),
+            "forgotten when nobody watches"
+        );
         p.apply(Update::Monitor(Box::default()));
         assert_eq!(p.trends.cpu.len(), 0, "nothing is kept while hidden");
         p.watch(Consumer::Monitor, 1);
-        assert_eq!((p.monitor.is_some(), p.trends.cpu.len()), (false, 0), "opened again, it starts empty");
+        assert_eq!(
+            (p.monitor.is_some(), p.trends.cpu.len()),
+            (false, 0),
+            "opened again, it starts empty"
+        );
         p.apply(Update::Monitor(Box::default()));
         assert_eq!(p.trends.cpu.len(), 1);
     }

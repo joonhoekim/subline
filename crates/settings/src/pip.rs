@@ -26,7 +26,10 @@ pub fn typed(app_id: &str, title: &str) -> Option<Rule> {
         "\"\"" => Some(String::new()),
         s => Some(s.to_owned()),
     };
-    let rule = Rule { app_id: field(app_id), title: field(title) };
+    let rule = Rule {
+        app_id: field(app_id),
+        title: field(title),
+    };
     (rule.app_id.is_some() || rule.title.is_some()).then_some(rule)
 }
 
@@ -82,13 +85,22 @@ fn groups(file: &Shared) -> [adw::PreferencesGroup; 3] {
             let list = settings.pip_rules.clone();
             let keys: Vec<String> = list.iter().map(key).collect();
             let make = |k: &str| {
-                let rule = list.iter().find(|r| key(r) == k).cloned().unwrap_or_default();
+                let rule = list
+                    .iter()
+                    .find(|r| key(r) == k)
+                    .cloned()
+                    .unwrap_or_default();
                 let row = adw::ActionRow::new();
                 row.set_title(&line(&rule));
                 let remove = icon_button("list-remove-symbolic", &tr!("pip-remove"));
                 let (rules, file) = (rules.clone(), file.clone());
                 remove.connect_clicked(move |_| {
-                    let left: Vec<Rule> = rules.borrow().iter().filter(|r| **r != rule).cloned().collect();
+                    let left: Vec<Rule> = rules
+                        .borrow()
+                        .iter()
+                        .filter(|r| **r != rule)
+                        .cloned()
+                        .collect();
                     file.change(move |text| subline_config::pip::edit(text, &left));
                 });
                 row.add_suffix(&remove);
@@ -108,7 +120,9 @@ fn groups(file: &Shared) -> [adw::PreferencesGroup; 3] {
     {
         let (app_id, title, file) = (app_id.clone(), title.clone(), file.clone());
         add.connect_clicked(move |_| {
-            let Some(rule) = typed(&app_id.text(), &title.text()) else { return };
+            let Some(rule) = typed(&app_id.text(), &title.text()) else {
+                return;
+            };
             let all = added(&rules.borrow(), rule);
             file.change(move |text| subline_config::pip::edit(text, &all));
             app_id.set_text("");
@@ -130,7 +144,10 @@ mod tests {
     #[test]
     fn what_is_typed_is_a_rule() {
         assert_eq!(typed(" mpv ", ""), Some(Rule::new(Some("mpv"), None)));
-        assert_eq!(typed("\"\"", "Mini*"), Some(Rule::new(Some(""), Some("Mini*"))));
+        assert_eq!(
+            typed("\"\"", "Mini*"),
+            Some(Rule::new(Some(""), Some("Mini*")))
+        );
         assert_eq!(typed("", "  "), None, "nothing typed is no rule");
         let one = added(&[], Rule::new(Some("mpv"), None));
         assert_eq!(added(&one, Rule::new(Some("mpv"), None)), one, "not twice");
@@ -139,7 +156,10 @@ mod tests {
     #[test]
     fn a_rule_reads_as_a_line() {
         subline_i18n::with_lang(subline_i18n::Lang::En, || {
-            assert_eq!(describe(&Rule::new(Some(""), Some("PIP 모드"))), (tr!("pip-empty"), "PIP 모드".to_owned()));
+            assert_eq!(
+                describe(&Rule::new(Some(""), Some("PIP 모드"))),
+                (tr!("pip-empty"), "PIP 모드".to_owned())
+            );
             assert_eq!(describe(&Rule::new(None, Some("x"))).0, "*");
         });
     }

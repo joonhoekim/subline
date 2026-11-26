@@ -31,7 +31,15 @@ pub struct Keys {
 
 impl Default for Keys {
     fn default() -> Self {
-        Self { suppressed: Vec::new(), grabbed: Vec::new(), repeat: None, device_repeat: None, mod_key: ModKey::Super, bindings: crate::action::bindings(&[]).0, xkb: XKB_START }
+        Self {
+            suppressed: Vec::new(),
+            grabbed: Vec::new(),
+            repeat: None,
+            device_repeat: None,
+            mod_key: ModKey::Super,
+            bindings: crate::action::bindings(&[]).0,
+            xkb: XKB_START,
+        }
     }
 }
 
@@ -78,7 +86,15 @@ pub struct KeyRepeat {
 pub const XKB_START: [&str; 3] = ["", "", "korean:ralt_hangul"];
 
 fn repeats(sym: Keysym) -> bool {
-    !matches!(sym, Keysym::Return | Keysym::KP_Enter | Keysym::Escape | Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::Hangul)
+    !matches!(
+        sym,
+        Keysym::Return
+            | Keysym::KP_Enter
+            | Keysym::Escape
+            | Keysym::Tab
+            | Keysym::ISO_Left_Tab
+            | Keysym::Hangul
+    )
 }
 
 impl Subline {
@@ -97,12 +113,21 @@ impl Subline {
     /// A new keymap from `keyboard.xkb_*` when they changed; one xkb cannot make leaves the old.
     pub fn keyboard_layout_apply(&mut self) {
         let s = &self.settings;
-        let xkb = [s.text("keyboard.xkb_layout"), s.text("keyboard.xkb_variant"), s.text("keyboard.xkb_options")];
+        let xkb = [
+            s.text("keyboard.xkb_layout"),
+            s.text("keyboard.xkb_variant"),
+            s.text("keyboard.xkb_options"),
+        ];
         if xkb == self.keys.xkb {
             return;
         }
         let [layout, variant, options] = xkb;
-        let config = smithay::input::keyboard::XkbConfig { layout, variant, options: (!options.is_empty()).then(|| options.to_owned()), ..Default::default() };
+        let config = smithay::input::keyboard::XkbConfig {
+            layout,
+            variant,
+            options: (!options.is_empty()).then(|| options.to_owned()),
+            ..Default::default()
+        };
         let keyboard = self.keyboard();
         match keyboard.set_xkb_config(self, config) {
             Ok(()) => {
@@ -110,7 +135,13 @@ impl Subline {
                 self.osk_follow_keymap(layout, variant, options);
                 self.keys.xkb = xkb;
             }
-            Err(err) => tracing::warn!(layout, variant, options, ?err, "keymap: xkb could not make it; the one before stays"),
+            Err(err) => tracing::warn!(
+                layout,
+                variant,
+                options,
+                ?err,
+                "keymap: xkb could not make it; the one before stays"
+            ),
         }
     }
 
@@ -129,7 +160,13 @@ impl Subline {
     /// The one key path: a release goes where its press went, a press as `key_pressed` sorts
     /// it. `compose` is false for the keys the OSK sends, which composes on its own and never
     /// starts a search.
-    pub fn key_input(&mut self, keycode: Keycode, key_state: KeyState, time: InputTime, compose: bool) {
+    pub fn key_input(
+        &mut self,
+        keycode: Keycode,
+        key_state: KeyState,
+        time: InputTime,
+        compose: bool,
+    ) {
         let code = keycode.raw();
         let pressed = key_state == KeyState::Pressed;
         let millis = time.millis();
@@ -159,8 +196,12 @@ impl Subline {
                         state.keys.suppressed.push(code);
                         match taken {
                             Press::Typed => state.key_repeat_start(code, mods, sym),
-                            Press::Bound(bound) => return FilterResult::Intercept(Some(Then::Bound(bound))),
-                            Press::OverviewBack => return FilterResult::Intercept(Some(Then::OverviewBack)),
+                            Press::Bound(bound) => {
+                                return FilterResult::Intercept(Some(Then::Bound(bound)));
+                            }
+                            Press::OverviewBack => {
+                                return FilterResult::Intercept(Some(Then::OverviewBack));
+                            }
                             _ => {}
                         }
                         FilterResult::Intercept(None)
@@ -170,13 +211,25 @@ impl Subline {
         );
         match action {
             Some(Some(Then::Bound(bound))) => self.perform_bound(bound),
-            Some(Some(Then::OverviewBack)) => self.set_view(if self.desk().shell.whole && !self.overview_fits() { View::Overview } else { View::Cell }),
+            Some(Some(Then::OverviewBack)) => {
+                self.set_view(if self.desk().shell.whole && !self.overview_fits() {
+                    View::Overview
+                } else {
+                    View::Cell
+                })
+            }
             _ => {}
         }
         self.field_submit_pending();
     }
 
-    fn key_released(&mut self, code: u32, mods: &ModifiersState, sym: Keysym, millis: u32) -> FilterResult<Option<Then>> {
+    fn key_released(
+        &mut self,
+        code: u32,
+        mods: &ModifiersState,
+        sym: Keysym,
+        millis: u32,
+    ) -> FilterResult<Option<Then>> {
         self.switcher_released(mods);
         self.app_shortcut_released(code, millis);
         if self.keys.repeat.is_some_and(|r| r.code == code) {
@@ -198,7 +251,15 @@ impl Subline {
     /// Who takes a pressed key, in this order: the system's keys, a lock, a surface inhibiting
     /// the shell's shortcuts, a sheet open over the shell, apps' global shortcuts, the shell's
     /// bindings and keys, and last the text input.
-    fn key_pressed(&mut self, code: u32, mods: &ModifiersState, sym: Keysym, unshifted: Keysym, compose: bool, millis: u32) -> Press {
+    fn key_pressed(
+        &mut self,
+        code: u32,
+        mods: &ModifiersState,
+        sym: Keysym,
+        unshifted: Keysym,
+        compose: bool,
+        millis: u32,
+    ) -> Press {
         if let Some(press) = self.system_key(mods, sym) {
             return press;
         }
@@ -212,12 +273,15 @@ impl Subline {
             return Press::Taken;
         }
         if self.desk().shell.view == View::Cell
-            && let crate::keyboard_focus::KeyboardOwner::Window(Some(s)) | crate::keyboard_focus::KeyboardOwner::Layer(s) | crate::keyboard_focus::KeyboardOwner::Clicked(s) = &owner
+            && let crate::keyboard_focus::KeyboardOwner::Window(Some(s))
+            | crate::keyboard_focus::KeyboardOwner::Layer(s)
+            | crate::keyboard_focus::KeyboardOwner::Clicked(s) = &owner
             && self.shortcuts_inhibited(s)
         {
             return Press::Forward;
         }
-        let found = lookup(&self.keys.bindings, self.keys.mod_key, mods, unshifted).map(|b| b.bound.clone());
+        let found = lookup(&self.keys.bindings, self.keys.mod_key, mods, unshifted)
+            .map(|b| b.bound.clone());
         if let Some(press) = self.sheet_key(found.as_ref(), mods, sym) {
             return press;
         }
@@ -225,7 +289,9 @@ impl Subline {
             None if self.app_shortcut_pressed(code, mods, unshifted, millis) => Press::Taken,
             Some(bound) => Press::Bound(bound),
             None if owner.is_layer() => Press::Forward,
-            None => self.shell_key(mods, sym).unwrap_or_else(|| self.text_key(code, mods, sym, compose, millis)),
+            None => self
+                .shell_key(mods, sym)
+                .unwrap_or_else(|| self.text_key(code, mods, sym, compose, millis)),
         }
     }
 
@@ -259,15 +325,31 @@ impl Subline {
     /// A sheet open over the shell takes the keys it knows, and lets the rest through to the
     /// app: the window switcher (but its own cycling keys), the tour's card (Alt+Enter), the
     /// colour picker, capture mode and the screen sharing chooser. A binding goes past them.
-    fn sheet_key(&mut self, found: Option<&Bound>, mods: &ModifiersState, sym: Keysym) -> Option<Press> {
+    fn sheet_key(
+        &mut self,
+        found: Option<&Bound>,
+        mods: &ModifiersState,
+        sym: Keysym,
+    ) -> Option<Press> {
         let taken = |took: bool| Some(if took { Press::Taken } else { Press::Forward });
-        if self.switcher.is_open() && !matches!(found, Some(Bound::Action(Action::CycleWindows | Action::CycleWindowsBack))) {
+        if self.switcher.is_open()
+            && !matches!(
+                found,
+                Some(Bound::Action(
+                    Action::CycleWindows | Action::CycleWindowsBack
+                ))
+            )
+        {
             return taken(self.switcher_key(sym));
         }
         if found.is_some() {
             return None;
         }
-        if mods.alt && !(mods.ctrl || mods.shift || mods.logo) && matches!(sym, Keysym::Return | Keysym::KP_Enter) && self.tour_key() {
+        if mods.alt
+            && !(mods.ctrl || mods.shift || mods.logo)
+            && matches!(sym, Keysym::Return | Keysym::KP_Enter)
+            && self.tour_key()
+        {
             return Some(Press::Taken);
         }
         if self.picker.is_open() {
@@ -288,14 +370,18 @@ impl Subline {
     /// The shell's own keys when no binding has the key: the open panel's, Esc putting home or
     /// the overview away, and home's arrows and Enter.
     fn shell_key(&mut self, mods: &ModifiersState, sym: Keysym) -> Option<Press> {
-        let plain_esc = sym == Keysym::Escape && !(mods.ctrl || mods.alt || mods.logo || mods.shift);
+        let plain_esc =
+            sym == Keysym::Escape && !(mods.ctrl || mods.alt || mods.logo || mods.shift);
         if self.panel_key(sym, *mods) || (plain_esc && self.home_escape()) {
             return Some(Press::Taken);
         }
         if self.home_key(sym, mods) {
             return Some(Press::Typed);
         }
-        if plain_esc && self.desk().shell.view == View::Overview && self.settings.flag("overview.esc") {
+        if plain_esc
+            && self.desk().shell.view == View::Overview
+            && self.settings.flag("overview.esc")
+        {
             return Some(Press::OverviewBack);
         }
         None
@@ -303,10 +389,18 @@ impl Subline {
 
     /// A key no one else took goes to who owns text input (`text_owner`): a shell field, a
     /// search typed on home, the input method's grab, the built-in composition; else the app.
-    fn text_key(&mut self, code: u32, mods: &ModifiersState, sym: Keysym, compose: bool, millis: u32) -> Press {
+    fn text_key(
+        &mut self,
+        code: u32,
+        mods: &ModifiersState,
+        sym: Keysym,
+        compose: bool,
+        millis: u32,
+    ) -> Press {
         let evdev = code.saturating_sub(8);
         let owner = self.text_owner();
-        let field = owner == TextOwner::Field || (compose && self.home_type_to_search(evdev, mods, sym));
+        let field =
+            owner == TextOwner::Field || (compose && self.home_type_to_search(evdev, mods, sym));
         if field {
             if compose && self.greeter.is_some() && self.osk_shown().is_some() {
                 self.osk_put_away();
@@ -327,42 +421,60 @@ impl Subline {
             return;
         }
         let started = self.start_time.elapsed().as_micros() as u64;
-        self.keys.repeat = Some(KeyRepeat { code, mods: *mods, sym, started });
+        self.keys.repeat = Some(KeyRepeat {
+            code,
+            mods: *mods,
+            sym,
+            started,
+        });
         let delay = Duration::from_millis(self.settings.number("keyboard.repeat_delay_ms") as u64);
         let every = Duration::from_secs_f64(1.0 / self.settings.number("keyboard.repeat_rate"));
-        let _ = self.loop_handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
-            let Some(repeat) = state.keys.repeat.filter(|r| r.started == started) else { return TimeoutAction::Drop };
-            let evdev = repeat.code.saturating_sub(8);
-            let taken = state.home_key(repeat.sym, &repeat.mods)
-                || match state.field.is_some() {
-                    true => {
-                        state.field_key(evdev, &repeat.mods, repeat.sym);
-                        true
-                    }
-                    false => state.compose_key(evdev, &repeat.mods, repeat.sym),
+        let _ = self
+            .loop_handle
+            .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                let Some(repeat) = state.keys.repeat.filter(|r| r.started == started) else {
+                    return TimeoutAction::Drop;
                 };
-            if !taken {
-                state.keys.repeat = None;
-                if repeat.sym == Keysym::BackSpace && state.field.is_none() {
-                    state.key_hand_to_app(repeat.code);
+                let evdev = repeat.code.saturating_sub(8);
+                let taken = state.home_key(repeat.sym, &repeat.mods)
+                    || match state.field.is_some() {
+                        true => {
+                            state.field_key(evdev, &repeat.mods, repeat.sym);
+                            true
+                        }
+                        false => state.compose_key(evdev, &repeat.mods, repeat.sym),
+                    };
+                if !taken {
+                    state.keys.repeat = None;
+                    if repeat.sym == Keysym::BackSpace && state.field.is_none() {
+                        state.key_hand_to_app(repeat.code);
+                    }
+                    return TimeoutAction::Drop;
                 }
-                return TimeoutAction::Drop;
-            }
-            state.request_redraw();
-            TimeoutAction::ToDuration(every)
-        });
+                state.request_redraw();
+                TimeoutAction::ToDuration(every)
+            });
     }
 
     /// A key still held that the shell has nothing more to do with (⌫ with the syllable taken
     /// apart) goes on to the app as pressed now, its release after it: the app's own repeat
     /// keeps on from here.
     fn key_hand_to_app(&mut self, code: u32) {
-        let Some(i) = self.keys.suppressed.iter().position(|&k| k == code) else { return };
+        let Some(i) = self.keys.suppressed.iter().position(|&k| k == code) else {
+            return;
+        };
         self.keys.suppressed.swap_remove(i);
         tracing::debug!(code, "key: held on to the app");
         let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
         let keyboard = self.keyboard();
-        keyboard.input_forward(self, Keycode::new(code), KeyState::Pressed, SERIAL_COUNTER.next_serial(), time, false);
+        keyboard.input_forward(
+            self,
+            Keycode::new(code),
+            KeyState::Pressed,
+            SERIAL_COUNTER.next_serial(),
+            time,
+            false,
+        );
         self.flush_clients();
     }
 }

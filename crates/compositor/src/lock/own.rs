@@ -19,8 +19,9 @@ use subline_osk_layout::code;
 use subline_sysinfo::Charge;
 
 use super::{
-    Holder, draw, notes,
+    Holder, draw,
     model::{Event, Facts, Panel, Playing, model, panel_note},
+    notes,
     unlock::{Pulled, Stage},
 };
 use crate::{render::ShellElement, state::Subline, surfaces::Here};
@@ -40,13 +41,31 @@ fn person() -> String {
             let mut pw = std::mem::zeroed::<libc::passwd>();
             let mut buf = vec![0 as libc::c_char; 4096];
             let mut out = std::ptr::null_mut();
-            if libc::getpwuid_r(libc::getuid(), &mut pw, buf.as_mut_ptr(), buf.len(), &mut out) != 0 || out.is_null() {
+            if libc::getpwuid_r(
+                libc::getuid(),
+                &mut pw,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut out,
+            ) != 0
+                || out.is_null()
+            {
                 return String::new();
             }
-            let text = |p: *const libc::c_char| if p.is_null() { String::new() } else { std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned() };
+            let text = |p: *const libc::c_char| {
+                if p.is_null() {
+                    String::new()
+                } else {
+                    std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+                }
+            };
             let gecos = text(pw.pw_gecos);
             let name = gecos.split(',').next().unwrap_or("").trim().to_owned();
-            if name.is_empty() { text(pw.pw_name) } else { name }
+            if name.is_empty() {
+                text(pw.pw_name)
+            } else {
+                name
+            }
         }
     })
     .clone()
@@ -58,25 +77,51 @@ impl Subline {
     fn lock_facts(&self) -> Facts {
         let now = crate::time::now();
         let notes_style = self.lock.style.notes();
-        let battery = self.providers.battery.map(|b| (b.percent, b.charge != Charge::Discharging));
+        let battery = self
+            .providers
+            .battery
+            .map(|b| (b.percent, b.charge != Charge::Discharging));
         let mut events = Vec::new();
         if let Some(day) = NaiveDate::from_ymd_opt(now.year, now.month, now.day) {
-            let minutes = |t: NaiveTime| t.signed_duration_since(NaiveTime::MIN).num_minutes().clamp(0, 1440) as u32;
+            let minutes = |t: NaiveTime| {
+                t.signed_duration_since(NaiveTime::MIN)
+                    .num_minutes()
+                    .clamp(0, 1440) as u32
+            };
             let agenda = &self.providers.calendar;
             for o in agenda.on(day) {
-                let start = if o.start.date() < day { 0 } else { minutes(o.start.time()) };
-                let end = if o.end.date() > day { 1440 } else { minutes(o.end.time()) };
-                events.push(Event { start, end, all_day: o.all_day, title: o.title.clone(), color: agenda.color(o) });
+                let start = if o.start.date() < day {
+                    0
+                } else {
+                    minutes(o.start.time())
+                };
+                let end = if o.end.date() > day {
+                    1440
+                } else {
+                    minutes(o.end.time())
+                };
+                events.push(Event {
+                    start,
+                    end,
+                    all_day: o.all_day,
+                    title: o.title.clone(),
+                    color: agenda.color(o),
+                });
             }
         }
         let titles = notes_style && self.settings.flag("lock.notification_summary");
-        let media = self.providers.active_player().filter(|_| notes_style).filter(|p| !p.title.is_empty()).map(|p| Playing {
-            title: p.title.clone(),
-            artist: p.artist.clone(),
-            position: (p.position(Instant::now()).max(0) / 1_000_000) as u64,
-            length: p.length.filter(|l| *l > 0).map(|l| (l / 1_000_000) as u64),
-            playing: p.playing(),
-        });
+        let media = self
+            .providers
+            .active_player()
+            .filter(|_| notes_style)
+            .filter(|p| !p.title.is_empty())
+            .map(|p| Playing {
+                title: p.title.clone(),
+                artist: p.artist.clone(),
+                position: (p.position(Instant::now()).max(0) / 1_000_000) as u64,
+                length: p.length.filter(|l| *l > 0).map(|l| (l / 1_000_000) as u64),
+                playing: p.playing(),
+            });
         Facts {
             hour: now.hour,
             minute: now.minute,
@@ -105,7 +150,15 @@ impl Subline {
     }
 
     /// The own lock with the unlock panel as `panel`, at `alpha`.
-    pub(super) fn lock_own_elements<R>(&mut self, output: &Output, view: Rectangle<i32, Logical>, renderer: &mut R, scale: f64, panel: Panel, alpha: f32) -> Vec<ShellElement<R>>
+    pub(super) fn lock_own_elements<R>(
+        &mut self,
+        output: &Output,
+        view: Rectangle<i32, Logical>,
+        renderer: &mut R,
+        scale: f64,
+        panel: Panel,
+        alpha: f32,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -113,7 +166,10 @@ impl Subline {
         // The next minute's clock, a count down's next step or a player's next second: one timer
         // at a time.
         let now = Instant::now();
-        let next = match (self.lock.unlock.waiting(self.frame), m.media.as_ref().is_some_and(|p| p.playing)) {
+        let next = match (
+            self.lock.unlock.waiting(self.frame),
+            m.media.as_ref().is_some_and(|p| p.playing),
+        ) {
             (Some(_), _) => now + Duration::from_millis(250),
             (None, true) => now + Duration::from_secs(1),
             (None, false) => now + Duration::from_secs(60 - crate::time::now().second as u64),
@@ -129,16 +185,44 @@ impl Subline {
             menu.append(&mut items);
             items = menu;
         }
-        let items = items.into_iter().map(|(item, a)| (item, a * alpha)).collect();
-        let Subline { paint, icons, lock, displays, settings, loop_handle, .. } = self;
-        let desk = displays.list.iter_mut().find(|d| d.output == *output).map(|d| &mut d.desk.wallpaper);
-        let mut wallpaper = desk.map(|w| move |renderer: &mut R, rect: Rectangle<i32, Logical>, alpha: f32| w.element(renderer, settings, loop_handle, rect, scale, alpha));
+        let items = items
+            .into_iter()
+            .map(|(item, a)| (item, a * alpha))
+            .collect();
+        let Subline {
+            paint,
+            icons,
+            lock,
+            displays,
+            settings,
+            loop_handle,
+            ..
+        } = self;
+        let desk = displays
+            .list
+            .iter_mut()
+            .find(|d| d.output == *output)
+            .map(|d| &mut d.desk.wallpaper);
+        let mut wallpaper = desk.map(|w| {
+            move |renderer: &mut R, rect: Rectangle<i32, Logical>, alpha: f32| {
+                w.element(renderer, settings, loop_handle, rect, scale, alpha)
+            }
+        });
         let mut none = |_: &mut R, _: Rectangle<i32, Logical>, _: f32| None;
-        let wallpaper: &mut dyn FnMut(&mut R, Rectangle<i32, Logical>, f32) -> Option<ShellElement<R>> = match wallpaper.as_mut() {
+        let wallpaper: &mut dyn FnMut(
+            &mut R,
+            Rectangle<i32, Logical>,
+            f32,
+        ) -> Option<ShellElement<R>> = match wallpaper.as_mut() {
             Some(w) => w,
             None => &mut none,
         };
-        let mut tools = draw::Tools { paint, icons, solids: &mut lock.solids, wallpaper };
+        let mut tools = draw::Tools {
+            paint,
+            icons,
+            solids: &mut lock.solids,
+            wallpaper,
+        };
         draw::elements(items, &mut tools, renderer, scale)
     }
 
@@ -170,7 +254,13 @@ impl Subline {
 
     /// Whether the keyboard is wanted up for the lock: its panel is up.
     pub fn lock_wants_keys(&self) -> bool {
-        self.lock.locked && self.lock.unlock.is_open() && self.lock_keys_follow() && matches!(self.lock.holder, Holder::Own | Holder::StandingIn | Holder::Client)
+        self.lock.locked
+            && self.lock.unlock.is_open()
+            && self.lock_keys_follow()
+            && matches!(
+                self.lock.holder,
+                Holder::Own | Holder::StandingIn | Holder::Client
+            )
     }
 
     /// A finger on the lock, not on the keyboard.
@@ -179,7 +269,9 @@ impl Subline {
             Holder::Client => self.forward_touch(t_us, event),
             Holder::Own | Holder::StandingIn => {
                 if let Some(here) = here {
-                    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.lock_own_touch(here, t_us, event)));
+                    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        self.lock_own_touch(here, t_us, event)
+                    }));
                     if done.is_err() {
                         self.lock_broke("a touch");
                     }
@@ -195,7 +287,11 @@ impl Subline {
             return;
         }
         let now = Instant::now();
-        let (window, omega, threshold) = (self.recognizer.config.velocity_window_us, self.recognizer.config.spring_omega, here.mm(self.recognizer.config.move_threshold_mm));
+        let (window, omega, threshold) = (
+            self.recognizer.config.velocity_window_us,
+            self.recognizer.config.spring_omega,
+            here.mm(self.recognizer.config.move_threshold_mm),
+        );
         match event {
             TouchEvent::Down { slot, x, y } => {
                 if self.lock.unlock.dragging() {
@@ -207,11 +303,17 @@ impl Subline {
                 self.lock.unlock.grab(slot, at.y, travel, now, window, t_us);
             }
             TouchEvent::Motion { slot, x, y } => {
-                let pulled = self.lock.unlock.drag_to(slot, here.at(x, y).y, threshold, t_us);
+                let pulled = self
+                    .lock
+                    .unlock
+                    .drag_to(slot, here.at(x, y).y, threshold, t_us);
                 self.lock_pulled(pulled);
             }
             TouchEvent::Up { slot } => {
-                let pulled = self.lock.unlock.release(slot, now, &self.recognizer.config, here.mm(1.0));
+                let pulled =
+                    self.lock
+                        .unlock
+                        .release(slot, now, &self.recognizer.config, here.mm(1.0));
                 if pulled == Pulled::Tapped && !self.lock.unlock.is_open() {
                     if !self.lock_media_tap(here.viewport) {
                         self.lock_open();
@@ -238,12 +340,17 @@ impl Subline {
     /// A tap on a player's control in a style that shows it: the player told, the lock left as
     /// it is.
     fn lock_media_tap(&mut self, view: Rectangle<i32, Logical>) -> bool {
-        let Some(at) = self.lock.down_at.take() else { return false };
+        let Some(at) = self.lock.down_at.take() else {
+            return false;
+        };
         if !self.lock.style.notes() {
             return false;
         }
         let m = model(&self.lock_facts(), self.lock_panel());
-        let hit = notes::media_hits(&m, view).into_iter().find(|(r, _)| r.to_f64().contains(at)).map(|(_, c)| c);
+        let hit = notes::media_hits(&m, view)
+            .into_iter()
+            .find(|(r, _)| r.to_f64().contains(at))
+            .map(|(_, c)| c);
         let Some(command) = hit else { return false };
         self.providers.media_command(command);
         true
@@ -282,7 +389,10 @@ impl Subline {
 
     /// The bottom edge pulled while locked: the panel follows, over a client only the keyboard.
     pub fn lock_edge(&mut self, t_us: u64, progress: Option<f64>, end: bool) {
-        if !matches!(self.lock.holder, Holder::Own | Holder::StandingIn | Holder::Client) {
+        if !matches!(
+            self.lock.holder,
+            Holder::Own | Holder::StandingIn | Holder::Client
+        ) {
             return;
         }
         let Some(view) = self.viewport() else { return };
@@ -293,7 +403,10 @@ impl Subline {
         let window = config.velocity_window_us;
         if end {
             let px_per_mm = self.mm(1.0);
-            let pulled = self.lock.unlock.release(EDGE_SLOT, now, &self.recognizer.config, px_per_mm);
+            let pulled =
+                self.lock
+                    .unlock
+                    .release(EDGE_SLOT, now, &self.recognizer.config, px_per_mm);
             if pulled == Pulled::Tapped {
                 self.lock_open();
             } else {
@@ -303,7 +416,9 @@ impl Subline {
             let y = bottom - progress * view.size.h as f64;
             if !self.lock.unlock.dragging() {
                 let travel = self.lock_travel(view);
-                self.lock.unlock.grab(EDGE_SLOT, bottom, travel, now, window, t_us);
+                self.lock
+                    .unlock
+                    .grab(EDGE_SLOT, bottom, travel, now, window, t_us);
             }
             let pulled = self.lock.unlock.drag_to(EDGE_SLOT, y, 0.5, t_us);
             self.lock_pulled(pulled);
@@ -334,7 +449,9 @@ impl Subline {
         if !self.lock.holder.own() {
             return;
         }
-        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.lock_own_key(evdev, mods, sym)));
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.lock_own_key(evdev, mods, sym)
+        }));
         if done.is_err() {
             self.lock_broke("a key");
         }
@@ -371,7 +488,9 @@ impl Subline {
 
     /// Enter: the password goes to be checked, never the compositor thread.
     fn lock_submit(&mut self) {
-        let Some(secret) = self.lock.unlock.submit() else { return };
+        let Some(secret) = self.lock.unlock.submit() else {
+            return;
+        };
         let since = self.lock.since;
         let answers = self.lock_answers();
         // Each check answers once on its own channel, tagged with its lock.
@@ -397,7 +516,10 @@ impl Subline {
 
     /// The answer for the lock begun at `since`: right unlocks, wrong shakes once.
     fn lock_checked(&mut self, since: Instant, ok: bool) {
-        if !self.lock.locked || self.lock.since != since || self.lock.unlock.stage != Stage::Checking {
+        if !self.lock.locked
+            || self.lock.since != since
+            || self.lock.unlock.stage != Stage::Checking
+        {
             return;
         }
         if ok {
@@ -405,7 +527,10 @@ impl Subline {
             self.lock_release();
             return;
         }
-        let (retry, wait) = (self.settings.number("lock.retry") as u32, Duration::from_secs_f64(self.settings.number("lock.retry_wait")));
+        let (retry, wait) = (
+            self.settings.number("lock.retry") as u32,
+            Duration::from_secs_f64(self.settings.number("lock.retry_wait")),
+        );
         self.lock.unlock.wrong(Instant::now(), retry, wait);
         self.cue(crate::feedback::Cue::Refused);
         self.request_redraw();
@@ -416,13 +541,22 @@ impl Subline {
             self.osk_aim();
         }
         self.lock.shown.settled(now, crate::motion::SETTLED);
-        if self.lock.leaving.as_mut().is_some_and(|l| l.reveal.settled(now, crate::motion::SETTLED)) {
+        if self
+            .lock
+            .leaving
+            .as_mut()
+            .is_some_and(|l| l.reveal.settled(now, crate::motion::SETTLED))
+        {
             self.lock.leaving = None;
         }
     }
 
     pub fn lock_animating(&self) -> bool {
-        (self.lock.locked && (self.lock.unlock.animating() || self.lock.shown.is_moving() || self.lock.power.holding())) || self.lock.leaving.is_some()
+        (self.lock.locked
+            && (self.lock.unlock.animating()
+                || self.lock.shown.is_moving()
+                || self.lock.power.holding()))
+            || self.lock.leaving.is_some()
     }
 
     /// The power menu is drawn on the lock that still holds, not on one fading away.
@@ -442,23 +576,29 @@ impl Subline {
     }
 
     fn lock_panel_arm(&mut self) {
-        let Some(idle) = self.lock_panel_idle_for() else { return };
+        let Some(idle) = self.lock_panel_idle_for() else {
+            return;
+        };
         if self.lock.panel_timer {
             return;
         }
         let left = (self.lock.panel_touched + idle).saturating_duration_since(self.power_now());
         self.lock.panel_timer = true;
-        let _ = self.loop_handle.insert_source(Timer::from_duration(left), |_, _, state| {
-            state.lock.panel_timer = false;
-            state.lock_panel_idle();
-            TimeoutAction::Drop
-        });
+        let _ = self
+            .loop_handle
+            .insert_source(Timer::from_duration(left), |_, _, state| {
+                state.lock.panel_timer = false;
+                state.lock_panel_idle();
+                TimeoutAction::Drop
+            });
     }
 
     /// The panel left up and untouched for `lock.panel_idle` goes down, and what was typed with
     /// it; not while a password is being checked or shaken off.
     pub fn lock_panel_idle(&mut self) {
-        let Some(idle) = self.lock_panel_idle_for() else { return };
+        let Some(idle) = self.lock_panel_idle_for() else {
+            return;
+        };
         let unlock = &self.lock.unlock;
         if !self.lock.locked || !self.lock.holder.own() || !unlock.is_open() || unlock.dragging() {
             return;

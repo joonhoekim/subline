@@ -10,7 +10,11 @@ use subline_sysinfo::{Memory, Root, Sampler};
 /// PRETTY_NAME (or NAME) from os-release.
 pub fn os_name(os_release: &str) -> Option<String> {
     let field = |key: &str| {
-        os_release.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(|v| v.trim().trim_matches('"').to_owned()).filter(|v| !v.is_empty())
+        os_release
+            .lines()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+            .map(|v| v.trim().trim_matches('"').to_owned())
+            .filter(|v| !v.is_empty())
     };
     field("PRETTY_NAME").or_else(|| field("NAME"))
 }
@@ -18,7 +22,10 @@ pub fn os_name(os_release: &str) -> Option<String> {
 /// The system on chip from the device tree's compatible list (its last entry), "Qualcomm
 /// kaanapali".
 pub fn soc(compatible: &[u8]) -> Option<String> {
-    let last = compatible.split(|b| *b == 0).filter(|s| !s.is_empty()).last()?;
+    let last = compatible
+        .split(|b| *b == 0)
+        .filter(|s| !s.is_empty())
+        .last()?;
     let text = String::from_utf8_lossy(last);
     let (vendor, chip) = text.split_once(',').unwrap_or(("", &text));
     let vendor = match vendor {
@@ -36,7 +43,13 @@ pub fn soc(compatible: &[u8]) -> Option<String> {
 }
 
 fn file(path: &str) -> Option<String> {
-    read_to_string(path).ok().map(|s| s.trim_matches(|c: char| c.is_whitespace() || c == '\0').to_owned()).filter(|s| !s.is_empty())
+    read_to_string(path)
+        .ok()
+        .map(|s| {
+            s.trim_matches(|c: char| c.is_whitespace() || c == '\0')
+                .to_owned()
+        })
+        .filter(|s| !s.is_empty())
 }
 
 fn model() -> Option<String> {
@@ -50,10 +63,19 @@ fn model() -> Option<String> {
 }
 
 fn processor() -> Option<String> {
-    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0);
-    let name = std::fs::read("/sys/firmware/devicetree/base/compatible").ok().and_then(|c| soc(&c)).or_else(|| {
-        read_to_string("/proc/cpuinfo").ok()?.lines().find_map(|l| l.strip_prefix("model name")?.split_once(':').map(|(_, v)| v.trim().to_owned()))
-    });
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(0);
+    let name = std::fs::read("/sys/firmware/devicetree/base/compatible")
+        .ok()
+        .and_then(|c| soc(&c))
+        .or_else(|| {
+            read_to_string("/proc/cpuinfo").ok()?.lines().find_map(|l| {
+                l.strip_prefix("model name")?
+                    .split_once(':')
+                    .map(|(_, v)| v.trim().to_owned())
+            })
+        });
     match (name, cores) {
         (Some(n), 0) => Some(n),
         (Some(n), c) => Some(format!("{n} · {}", tr!("device-cores", n = c))),
@@ -77,14 +99,33 @@ pub fn group() -> adw::PreferencesGroup {
     let mut rows: Vec<(String, Option<String>)> = vec![
         (tr!("device-model"), model()),
         (tr!("device-name"), file("/proc/sys/kernel/hostname")),
-        (tr!("device-os"), read_to_string("/etc/os-release").or_else(|_| read_to_string("/usr/lib/os-release")).ok().and_then(|t| os_name(&t))),
-        (tr!("device-kernel"), file("/proc/sys/kernel/osrelease").map(|r| format!("Linux {r}"))),
+        (
+            tr!("device-os"),
+            read_to_string("/etc/os-release")
+                .or_else(|_| read_to_string("/usr/lib/os-release"))
+                .ok()
+                .and_then(|t| os_name(&t)),
+        ),
+        (
+            tr!("device-kernel"),
+            file("/proc/sys/kernel/osrelease").map(|r| format!("Linux {r}")),
+        ),
         (tr!("device-processor"), processor()),
-        (tr!("device-memory"), Memory::sample(&Root::default(), None, Instant::now()).map(|m| glib::format_size(m.total).to_string())),
+        (
+            tr!("device-memory"),
+            Memory::sample(&Root::default(), None, Instant::now())
+                .map(|m| glib::format_size(m.total).to_string()),
+        ),
     ];
     if let Some(space) = subline_sysinfo::disk::space("/") {
-        let (total, free) = (glib::format_size(space.total).to_string(), glib::format_size(space.available).to_string());
-        rows.push((tr!("device-storage"), Some(tr!("device-storage-free", free = free, total = total))));
+        let (total, free) = (
+            glib::format_size(space.total).to_string(),
+            glib::format_size(space.available).to_string(),
+        );
+        rows.push((
+            tr!("device-storage"),
+            Some(tr!("device-storage-free", free = free, total = total)),
+        ));
     }
     for (title, value) in rows {
         if let Some(value) = value {
@@ -100,10 +141,17 @@ mod tests {
 
     #[test]
     fn reading() {
-        assert_eq!(os_name("NAME=\"Debian GNU/Linux\"\nPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\n").as_deref(), Some("Debian GNU/Linux 13 (trixie)"));
+        assert_eq!(
+            os_name("NAME=\"Debian GNU/Linux\"\nPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\n")
+                .as_deref(),
+            Some("Debian GNU/Linux 13 (trixie)")
+        );
         assert_eq!(os_name("NAME=Arch\n").as_deref(), Some("Arch"));
         assert_eq!(os_name("").as_deref(), None);
-        assert_eq!(soc(b"lenovo,baldur\0qcom,kaanapali\0").as_deref(), Some("Qualcomm kaanapali"));
+        assert_eq!(
+            soc(b"lenovo,baldur\0qcom,kaanapali\0").as_deref(),
+            Some("Qualcomm kaanapali")
+        );
         assert_eq!(soc(b"").as_deref(), None);
     }
 }

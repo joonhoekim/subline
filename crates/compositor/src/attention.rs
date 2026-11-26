@@ -41,8 +41,15 @@ impl Subline {
 
     /// The window the keyboard went to waits no longer.
     pub fn attention_seen(&mut self) {
-        let Some(surface) = self.keyboard().current_focus() else { return };
-        if let Some(window) = self.attention.iter().find(|w| w.toplevel().is_some_and(|t| *t.wl_surface() == surface)).cloned() {
+        let Some(surface) = self.keyboard().current_focus() else {
+            return;
+        };
+        if let Some(window) = self
+            .attention
+            .iter()
+            .find(|w| w.toplevel().is_some_and(|t| *t.wl_surface() == surface))
+            .cloned()
+        {
             self.attention_drop(&window);
         }
     }
@@ -50,7 +57,10 @@ impl Subline {
     /// The process `window`'s client runs in.
     pub fn window_pid(&self, window: &Window) -> Option<u32> {
         let client = window.toplevel()?.wl_surface().client()?;
-        client.get_credentials(&self.display_handle).ok().map(|c| c.pid as u32)
+        client
+            .get_credentials(&self.display_handle)
+            .ok()
+            .map(|c| c.pid as u32)
     }
 
     pub fn attention_rows(&self) -> Vec<Row> {
@@ -59,7 +69,15 @@ impl Subline {
             .iter()
             .map(|window| {
                 let w = ipc_window(window);
-                Row { window: window.clone(), app_id: w.app_id, title: w.title.unwrap_or_default(), grid: self.grid_of_window(window).filter(|_| numbered).map(|g| g + 1) }
+                Row {
+                    window: window.clone(),
+                    app_id: w.app_id,
+                    title: w.title.unwrap_or_default(),
+                    grid: self
+                        .grid_of_window(window)
+                        .filter(|_| numbered)
+                        .map(|g| g + 1),
+                }
             })
             .collect()
     }

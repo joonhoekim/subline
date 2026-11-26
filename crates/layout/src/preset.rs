@@ -48,7 +48,10 @@ impl Preset {
     pub fn read(text: &str) -> Result<Self, String> {
         let preset: Self = toml::from_str(text).map_err(|e| e.message().to_owned())?;
         if preset.version != VERSION {
-            return Err(format!("version {} (this subline reads {VERSION})", preset.version));
+            return Err(format!(
+                "version {} (this subline reads {VERSION})",
+                preset.version
+            ));
         }
         Ok(preset)
     }
@@ -86,10 +89,25 @@ mod tests {
             cells: vec![PresetCell {
                 at: 7,
                 active: 1,
-                tiles: Some(Shape::Split { ratio: 0.5, flip: false, first: Box::new(Shape::Leaf), second: Box::new(Shape::Leaf) }),
+                tiles: Some(Shape::Split {
+                    ratio: 0.5,
+                    flip: false,
+                    first: Box::new(Shape::Leaf),
+                    second: Box::new(Shape::Leaf),
+                }),
                 windows: vec![
-                    PresetWindow { app_id: "code".into(), title: Some("subline — Visual Studio Code".into()), command: Some("code /home/jh/git/subline".into()), cwd: Some("/home/jh/git/subline".into()) },
-                    PresetWindow { app_id: "foot".into(), title: None, command: None, cwd: Some("/tmp/it's".into()) },
+                    PresetWindow {
+                        app_id: "code".into(),
+                        title: Some("subline — Visual Studio Code".into()),
+                        command: Some("code /home/jh/git/subline".into()),
+                        cwd: Some("/home/jh/git/subline".into()),
+                    },
+                    PresetWindow {
+                        app_id: "foot".into(),
+                        title: None,
+                        command: None,
+                        cwd: Some("/tmp/it's".into()),
+                    },
                 ],
             }],
         }
@@ -111,7 +129,10 @@ mod tests {
 
     #[test]
     fn the_directory_is_quoted_for_the_shell() {
-        assert_eq!(in_dir("foot", Some("/tmp/it's")), r"cd '/tmp/it'\''s' && foot");
+        assert_eq!(
+            in_dir("foot", Some("/tmp/it's")),
+            r"cd '/tmp/it'\''s' && foot"
+        );
         assert_eq!(in_dir("foot", None), "foot");
     }
 }

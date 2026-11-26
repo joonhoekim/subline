@@ -32,7 +32,14 @@ pub fn find(apps: &[Known], entry: &str) -> Option<usize> {
     let ids: Vec<String> = apps.iter().map(|a| a.id.to_lowercase()).collect();
     let by = |f: &dyn Fn(usize) -> bool| (0..apps.len()).find(|&i| f(i));
     by(&|i| ids[i] == lower)
-        .or_else(|| by(&|i| apps[i].wm_class.as_deref().is_some_and(|c| c.to_lowercase() == lower)))
+        .or_else(|| {
+            by(&|i| {
+                apps[i]
+                    .wm_class
+                    .as_deref()
+                    .is_some_and(|c| c.to_lowercase() == lower)
+            })
+        })
         .or_else(|| by(&|i| last(&ids[i]) == lower || ids[i] == last(&lower)))
         .or_else(|| by(&|i| last(&ids[i]) == last(&lower)))
 }
@@ -67,7 +74,11 @@ fn installed() -> Vec<(Known, gio::AppInfo)> {
     installed::list()
         .into_iter()
         .map(|app| {
-            let id = app.id.strip_suffix(".desktop").unwrap_or(&app.id).to_owned();
+            let id = app
+                .id
+                .strip_suffix(".desktop")
+                .unwrap_or(&app.id)
+                .to_owned();
             let wm_class = app.path.as_deref().and_then(wm_class);
             (Known { id, wm_class }, app.info)
         })
@@ -109,7 +120,13 @@ fn group(ui: &Ui, file: &Shared, page: &adw::PreferencesPage) -> adw::Preference
     let add = icon_button("list-add-symbolic", &tr!("pinned-add"));
     rows.group.set_header_suffix(Some(&add));
     let group = rows.group.clone();
-    let this = Rc::new(Pinned { ui: ui.clone(), file: file.clone(), rows, apps: Default::default(), pinned: Default::default() });
+    let this = Rc::new(Pinned {
+        ui: ui.clone(),
+        file: file.clone(),
+        rows,
+        apps: Default::default(),
+        pinned: Default::default(),
+    });
     {
         let this = this.clone();
         file.listen(move |settings| {
@@ -139,7 +156,11 @@ impl Pinned {
             row.set_use_markup(false);
             let icon = widgets::app_icon(None, None);
             row.add_prefix(&icon);
-            let (up, down, remove) = (icon_button("go-up-symbolic", &tr!("pinned-up")), icon_button("go-down-symbolic", &tr!("pinned-down")), icon_button("user-trash-symbolic", &tr!("pinned-unpin")));
+            let (up, down, remove) = (
+                icon_button("go-up-symbolic", &tr!("pinned-up")),
+                icon_button("go-down-symbolic", &tr!("pinned-down")),
+                icon_button("user-trash-symbolic", &tr!("pinned-unpin")),
+            );
             for b in [&up, &down, &remove] {
                 row.add_suffix(b);
             }
@@ -151,7 +172,12 @@ impl Pinned {
                 let (this, entry) = (self.clone(), entry.to_owned());
                 remove.connect_clicked(move |_| this.remove(&entry));
             }
-            PinRow { row, icon, up, down }
+            PinRow {
+                row,
+                icon,
+                up,
+                down,
+            }
         };
         let apps = self.apps.borrow();
         let known: Vec<Known> = apps.iter().map(|(k, _)| k.clone()).collect();
@@ -168,7 +194,11 @@ impl Pinned {
                 }
                 None => {
                     r.row.set_title(entry);
-                    r.row.set_subtitle(&if apps.is_empty() { String::new() } else { tr!("pinned-not-installed") });
+                    r.row.set_subtitle(&if apps.is_empty() {
+                        String::new()
+                    } else {
+                        tr!("pinned-not-installed")
+                    });
                     widgets::set_app_icon(&r.icon, None, None);
                 }
             }
@@ -177,12 +207,15 @@ impl Pinned {
     }
 
     fn write(self: &Rc<Self>, list: Vec<String>) {
-        self.file.change(move |text| subline_config::edit_dock_pinned(text, &list));
+        self.file
+            .change(move |text| subline_config::edit_dock_pinned(text, &list));
     }
 
     fn shift(self: &Rc<Self>, entry: &str, up: bool) {
         let pinned = self.pinned.borrow().clone();
-        let Some(i) = pinned.iter().position(|p| p == entry) else { return };
+        let Some(i) = pinned.iter().position(|p| p == entry) else {
+            return;
+        };
         self.write(moved(&pinned, i, up));
     }
 
@@ -191,23 +224,33 @@ impl Pinned {
         let name = self.name_of(entry);
         self.write(before.iter().filter(|p| *p != entry).cloned().collect());
         let this = self.clone();
-        self.ui.toast_undo(&tr!("pinned-unpinned", name = name), move || this.write(before.clone()));
+        self.ui
+            .toast_undo(&tr!("pinned-unpinned", name = name), move || {
+                this.write(before.clone())
+            });
     }
 
     fn name_of(&self, entry: &str) -> String {
         let apps = self.apps.borrow();
         let known: Vec<Known> = apps.iter().map(|(k, _)| k.clone()).collect();
-        find(&known, entry).map_or_else(|| entry.to_owned(), |a| apps[a].1.display_name().to_string())
+        find(&known, entry).map_or_else(
+            || entry.to_owned(),
+            |a| apps[a].1.display_name().to_string(),
+        )
     }
 
     fn add(self: Rc<Self>) {
         let apps = installed();
         let known: Vec<Known> = apps.iter().map(|(k, _)| k.clone()).collect();
         let pinned = self.pinned.borrow().clone();
-        let offered: Vec<usize> = (0..apps.len()).filter(|&i| added(&pinned, &known, i).is_some()).collect();
+        let offered: Vec<usize> = (0..apps.len())
+            .filter(|&i| added(&pinned, &known, i).is_some())
+            .collect();
         let choice = installed::choice(tr!("pinned-choose"), offered.iter().map(|&i| &apps[i].1));
         glib::spawn_future_local(async move {
-            let Some(&app) = self.ui.choose(choice).await.and_then(|i| offered.get(i)) else { return };
+            let Some(&app) = self.ui.choose(choice).await.and_then(|i| offered.get(i)) else {
+                return;
+            };
             let pinned = self.pinned.borrow().clone();
             if let Some(list) = added(&pinned, &known, app) {
                 self.write(list);
@@ -228,9 +271,18 @@ mod tests {
 
     fn apps() -> Vec<Known> {
         vec![
-            Known { id: "org.gnome.Nautilus".into(), wm_class: None },
-            Known { id: "firefox".into(), wm_class: Some("Firefox".into()) },
-            Known { id: "foot".into(), wm_class: None },
+            Known {
+                id: "org.gnome.Nautilus".into(),
+                wm_class: None,
+            },
+            Known {
+                id: "firefox".into(),
+                wm_class: Some("Firefox".into()),
+            },
+            Known {
+                id: "foot".into(),
+                wm_class: None,
+            },
         ]
     }
 
@@ -241,10 +293,17 @@ mod tests {
         assert_eq!(find(&apps, "ORG.GNOME.NAUTILUS"), Some(0));
         assert_eq!(find(&apps, "firefox"), Some(1), "by id before the class");
         assert_eq!(find(&apps, "Nautilus"), Some(0), "the id's last segment");
-        assert_eq!(find(&apps, "org.codeberg.dnkl.foot"), Some(2), "the app_id's last segment");
+        assert_eq!(
+            find(&apps, "org.codeberg.dnkl.foot"),
+            Some(2),
+            "the app_id's last segment"
+        );
         assert_eq!(find(&apps, "gedit"), None);
         assert_eq!(find(&apps, ""), None);
-        let classed = vec![Known { id: "org.mozilla.firefox".into(), wm_class: Some("Navigator".into()) }];
+        let classed = vec![Known {
+            id: "org.mozilla.firefox".into(),
+            wm_class: Some("Navigator".into()),
+        }];
         assert_eq!(find(&classed, "navigator"), Some(0));
     }
 
@@ -261,14 +320,27 @@ mod tests {
     #[test]
     fn adding_is_by_desktop_id_and_once() {
         let apps = apps();
-        assert_eq!(added(&s(&["foot"]), &apps, 0), Some(s(&["foot", "org.gnome.Nautilus"])));
-        assert_eq!(added(&s(&["nautilus"]), &apps, 0), None, "an app_id already stands for it");
+        assert_eq!(
+            added(&s(&["foot"]), &apps, 0),
+            Some(s(&["foot", "org.gnome.Nautilus"]))
+        );
+        assert_eq!(
+            added(&s(&["nautilus"]), &apps, 0),
+            None,
+            "an app_id already stands for it"
+        );
         assert_eq!(added(&s(&["Firefox"]), &apps, 1), None);
         assert_eq!(added(&[], &apps, 9), None);
         let text = "# mine\n[dock]\npinned = [\"foot\"] # mine\n";
         let list = added(&s(&["foot"]), &apps, 1).unwrap();
         let out = subline_config::edit_dock_pinned(text, &moved(&list, 1, true)).unwrap();
-        assert_eq!(subline_config::Settings::parse(&out).0.dock_pinned, ["firefox", "foot"]);
-        assert!(out.contains("# mine\n[dock]") && out.ends_with("# mine\n"), "comments stay: {out}");
+        assert_eq!(
+            subline_config::Settings::parse(&out).0.dock_pinned,
+            ["firefox", "foot"]
+        );
+        assert!(
+            out.contains("# mine\n[dock]") && out.ends_with("# mine\n"),
+            "comments stay: {out}"
+        );
     }
 }

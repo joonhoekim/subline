@@ -10,9 +10,9 @@ use smithay::{
     backend::{
         input::{Axis, AxisSource, ButtonState, InputTime},
         renderer::element::{
-                Kind,
-                solid::{SolidColorBuffer, SolidColorRenderElement},
-            },
+            Kind,
+            solid::{SolidColorBuffer, SolidColorRenderElement},
+        },
     },
     input::pointer::AxisFrame,
     reexports::calloop::timer::{TimeoutAction, Timer},
@@ -84,7 +84,12 @@ struct PadLayout {
 }
 
 fn relative(r: Rectangle<i32, Logical>, view: Rectangle<i32, Logical>) -> [i32; 4] {
-    [r.loc.x - view.loc.x, r.loc.y - view.loc.y, r.size.w, r.size.h]
+    [
+        r.loc.x - view.loc.x,
+        r.loc.y - view.loc.y,
+        r.size.w,
+        r.size.h,
+    ]
 }
 
 impl Subline {
@@ -100,8 +105,16 @@ impl Subline {
     /// The display the pad serves: the pointer's, else the keyboard's, else the first other one.
     pub fn input_pad_target(&self) -> Option<usize> {
         let pad = self.input_pad_display()?;
-        let pointer = self.seat.get_pointer().and_then(|p| self.output_at(p.current_location())).and_then(|o| self.displays.index(&o));
-        [pointer, self.keyboard_index()].into_iter().flatten().find(|&i| i != pad).or_else(|| (0..self.displays.list.len()).find(|&i| i != pad))
+        let pointer = self
+            .seat
+            .get_pointer()
+            .and_then(|p| self.output_at(p.current_location()))
+            .and_then(|o| self.displays.index(&o));
+        [pointer, self.keyboard_index()]
+            .into_iter()
+            .flatten()
+            .find(|&i| i != pad)
+            .or_else(|| (0..self.displays.list.len()).find(|&i| i != pad))
     }
 
     /// Up or down, as the tile or a notification's button asks.
@@ -123,9 +136,14 @@ impl Subline {
                 self.focus_display(to);
             }
             let pointer = self.seat.get_pointer().map(|p| p.current_location());
-            if pointer.and_then(|p| self.output_at(p)).is_some_and(|o| o == self.displays.list[pad].output)
+            if pointer
+                .and_then(|p| self.output_at(p))
+                .is_some_and(|o| o == self.displays.list[pad].output)
                 && let Some(view) = self.space.output_geometry(&self.displays.list[to].output)
-                && let Some(global) = self.global_of(Point::from((view.loc.x as f64 + view.size.w as f64 / 2.0, view.loc.y as f64 + view.size.h as f64 / 2.0)))
+                && let Some(global) = self.global_of(Point::from((
+                    view.loc.x as f64 + view.size.w as f64 / 2.0,
+                    view.loc.y as f64 + view.size.h as f64 / 2.0,
+                )))
             {
                 self.pointer_warp(global);
             }
@@ -137,14 +155,24 @@ impl Subline {
 
     /// Another display came: the pad comes up by itself, or asks, as the settings say.
     pub fn input_pad_display_came(&mut self, builtin: bool) {
-        if builtin || self.input_pad.on || self.touch_displays().is_empty() || self.displays.list.len() < 2 {
+        if builtin
+            || self.input_pad.on
+            || self.touch_displays().is_empty()
+            || self.displays.list.len() < 2
+        {
             return;
         }
         if self.settings.flag("input_pad.auto") {
             self.input_pad_set(true);
         } else if self.settings.flag("input_pad.ask") {
             let actions = vec![("input-pad".to_owned(), tr!("input-pad-ask-yes"))];
-            self.notes_post_asking(&tr!("input-pad-title"), &tr!("input-pad-ask"), &tr!("input-pad-ask-body"), actions, |s, _| s.input_pad_set(true));
+            self.notes_post_asking(
+                &tr!("input-pad-title"),
+                &tr!("input-pad-ask"),
+                &tr!("input-pad-ask-body"),
+                actions,
+                |s, _| s.input_pad_set(true),
+            );
         }
     }
 
@@ -161,7 +189,9 @@ impl Subline {
     /// top bar's middle and right keep their pulls (2026-10-18 owner: "상단바는 기존의 엣지 제스처를
     /// 지원하는 상단바를 그대로 유지해줘"), and a panel out on the pad takes the fingers as anywhere.
     pub fn input_pad_takes(&mut self, event: TouchEvent) -> bool {
-        let Some(pad) = self.input_pad_display() else { return false };
+        let Some(pad) = self.input_pad_display() else {
+            return false;
+        };
         match event {
             TouchEvent::Down { .. } => {
                 if self.touched_display() != Some(pad) {
@@ -170,16 +200,25 @@ impl Subline {
                 if self.displays.list[pad].desk.shell.panel.kind.is_some() {
                     return false;
                 }
-                let TouchEvent::Down { x, y, .. } = self.turned_touch(pad, event) else { return true };
-                let Some(here) = self.here(pad) else { return true };
-                let band = (self.top_bar_reserve() as f64).max(here.mm(self.recognizer.config.edge_mm)) / here.viewport.size.h as f64;
+                let TouchEvent::Down { x, y, .. } = self.turned_touch(pad, event) else {
+                    return true;
+                };
+                let Some(here) = self.here(pad) else {
+                    return true;
+                };
+                let band = (self.top_bar_reserve() as f64)
+                    .max(here.mm(self.recognizer.config.edge_mm))
+                    / here.viewport.size.h as f64;
                 if self.top_bar_reserve() == 0 || y > band {
                     return true;
                 }
                 let config = &self.recognizer.config;
-                config.action_of(config.zone_at(subline_gesture::Edge::Top, x)) == Some(subline_gesture::EdgeAction::Zoom)
+                config.action_of(config.zone_at(subline_gesture::Edge::Top, x))
+                    == Some(subline_gesture::EdgeAction::Zoom)
             }
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.input_pad.fingers.iter().any(|(s, _)| *s == slot),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
+                self.input_pad.fingers.iter().any(|(s, _)| *s == slot)
+            }
             TouchEvent::Frame => !self.input_pad.fingers.is_empty(),
             TouchEvent::Cancel => false,
         }
@@ -187,7 +226,10 @@ impl Subline {
 
     /// The display the touchscreen of the finger now landing lies on.
     fn touched_display(&self) -> Option<usize> {
-        self.touch_device.as_ref().and_then(|d| self.touch_display_of(d)).or_else(|| self.touch_displays().first().copied())
+        self.touch_device
+            .as_ref()
+            .and_then(|d| self.touch_display_of(d))
+            .or_else(|| self.touch_displays().first().copied())
     }
 
     /// The pad's display when a finger on it is its top bar's or a panel's, not the pad's.
@@ -237,20 +279,35 @@ impl Subline {
     /// A finger on the pad: the keyboard's, the row's, or the touchpad's. The display it is on
     /// never takes the keyboard or the pointer.
     pub fn input_pad_touch(&mut self, t_us: u64, event: TouchEvent) {
-        let Some(pad) = self.input_pad_display() else { return };
+        let Some(pad) = self.input_pad_display() else {
+            return;
+        };
         let Some(here) = self.here(pad) else { return };
         if matches!(event, TouchEvent::Down { .. }) {
             self.touch_device = None;
         }
         let event = self.turned_touch(pad, event);
-        let mm = |p: Point<f64, Logical>| ((p.x - here.viewport.loc.x as f64) / here.mm(1.0), (p.y - here.viewport.loc.y as f64) / here.mm(1.0));
-        let part_of = |s: &Self, slot: u32| s.input_pad.fingers.iter().find(|(f, _)| *f == slot).map(|(_, p)| *p);
+        let mm = |p: Point<f64, Logical>| {
+            (
+                (p.x - here.viewport.loc.x as f64) / here.mm(1.0),
+                (p.y - here.viewport.loc.y as f64) / here.mm(1.0),
+            )
+        };
+        let part_of = |s: &Self, slot: u32| {
+            s.input_pad
+                .fingers
+                .iter()
+                .find(|(f, _)| *f == slot)
+                .map(|(_, p)| *p)
+        };
         let config = self.input_pad_config();
         let actions = match event {
             TouchEvent::Down { slot, x, y } => {
                 let at = here.at(x, y);
                 let layout = self.input_pad_layout(&here);
-                let part = if layout.keys.is_some_and(|k| k.to_f64().contains(at)) && self.with_display_at(pad, |s| s.osk_claims(event)) {
+                let part = if layout.keys.is_some_and(|k| k.to_f64().contains(at))
+                    && self.with_display_at(pad, |s| s.osk_claims(event))
+                {
                     Part::Keys
                 } else if layout.toggle.to_f64().contains(at) {
                     Part::Toggle
@@ -262,17 +319,28 @@ impl Subline {
                     Part::Nothing
                 };
                 if matches!(part, Part::Toggle | Part::Grid(_)) {
-                    self.cue(crate::feedback::Cue::Key(subline_config::sound_pack::Class::Layer, None));
+                    self.cue(crate::feedback::Cue::Key(
+                        subline_config::sound_pack::Class::Layer,
+                        None,
+                    ));
                 }
                 self.input_pad.fingers.push((slot, part));
-                if part == Part::Touchpad { self.input_pad.trackpad.down(slot, mm(at), t_us) } else { Vec::new() }
+                if part == Part::Touchpad {
+                    self.input_pad.trackpad.down(slot, mm(at), t_us)
+                } else {
+                    Vec::new()
+                }
             }
             TouchEvent::Motion { slot, x, y } => match part_of(self, slot) {
                 Some(Part::Keys) => {
                     self.with_display_at(pad, |s| s.osk_touch(t_us, event));
                     Vec::new()
                 }
-                Some(Part::Touchpad) => self.input_pad.trackpad.motion(slot, mm(here.at(x, y)), t_us, &config),
+                Some(Part::Touchpad) => {
+                    self.input_pad
+                        .trackpad
+                        .motion(slot, mm(here.at(x, y)), t_us, &config)
+                }
                 _ => Vec::new(),
             },
             TouchEvent::Up { slot } => {
@@ -321,7 +389,15 @@ impl Subline {
             tracing::trace!(?action, "input pad");
             match action {
                 PadAction::Move(dx, dy) => self.pointer_by((dx, dy).into(), (dx, dy).into(), time),
-                PadAction::Button(button, pressed) => self.pointer_button(button, if pressed { ButtonState::Pressed } else { ButtonState::Released }, time),
+                PadAction::Button(button, pressed) => self.pointer_button(
+                    button,
+                    if pressed {
+                        ButtonState::Pressed
+                    } else {
+                        ButtonState::Released
+                    },
+                    time,
+                ),
                 PadAction::Scroll(dx, dy) => {
                     let mut frame = AxisFrame::new(time).source(AxisSource::Finger);
                     for (axis, amount) in [(Axis::Horizontal, dx), (Axis::Vertical, dy)] {
@@ -331,7 +407,13 @@ impl Subline {
                     }
                     self.pointer_axis(frame, (dx, dy).into());
                 }
-                PadAction::ScrollStop => self.pointer_axis(AxisFrame::new(time).source(AxisSource::Finger).stop(Axis::Horizontal).stop(Axis::Vertical), Point::default()),
+                PadAction::ScrollStop => self.pointer_axis(
+                    AxisFrame::new(time)
+                        .source(AxisSource::Finger)
+                        .stop(Axis::Horizontal)
+                        .stop(Axis::Vertical),
+                    Point::default(),
+                ),
                 PadAction::Gesture(gesture) => match self.input_pad_target() {
                     Some(to) => self.with_display_at(to, |s| s.pad_gesture(time, gesture)),
                     None => self.pad_gesture(time, gesture),
@@ -339,32 +421,53 @@ impl Subline {
             }
         }
         if let Some(until) = self.input_pad.trackpad.deadline() {
-            let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_micros(self.input_pad_config().drag_us)), move |_, _, state| {
-                let actions = state.input_pad.trackpad.tick(until);
-                state.input_pad_act(actions);
-                TimeoutAction::Drop
-            });
+            let _ = self.loop_handle.insert_source(
+                Timer::from_duration(Duration::from_micros(self.input_pad_config().drag_us)),
+                move |_, _, state| {
+                    let actions = state.input_pad.trackpad.tick(until);
+                    state.input_pad_act(actions);
+                    TimeoutAction::Drop
+                },
+            );
         }
     }
 
     fn input_pad_layout(&self, here: &Here) -> PadLayout {
         let view = here.viewport;
         let row_y = view.loc.y + self.top_bar_reserve();
-        let toggle = Rectangle::new((view.loc.x + view.size.w - MARGIN - TOGGLE_W, row_y + (ROW_H - TOGGLE_H) / 2).into(), (TOGGLE_W, TOGGLE_H).into());
+        let toggle = Rectangle::new(
+            (
+                view.loc.x + view.size.w - MARGIN - TOGGLE_W,
+                row_y + (ROW_H - TOGGLE_H) / 2,
+            )
+                .into(),
+            (TOGGLE_W, TOGGLE_H).into(),
+        );
         let keys = self.input_pad.keys.then(|| self.osk_form_in(view).1);
         let bottom = keys.map_or(view.loc.y + view.size.h, |k| k.loc.y);
-        let touchpad = Rectangle::new((view.loc.x + MARGIN, row_y + ROW_H).into(), (view.size.w - 2 * MARGIN, bottom - MARGIN - row_y - ROW_H).into());
+        let touchpad = Rectangle::new(
+            (view.loc.x + MARGIN, row_y + ROW_H).into(),
+            (view.size.w - 2 * MARGIN, bottom - MARGIN - row_y - ROW_H).into(),
+        );
         let target = self.input_pad_target();
         let mut x = view.loc.x + MARGIN;
         let mut grids = Vec::new();
         for grid in self.grids.numbers() {
             let layout = self.grids.get(grid);
             let badge = Rectangle::new((x, row_y + (ROW_H - BOX) / 2).into(), (BOX, BOX).into());
-            let cells: Vec<_> = crate::top_bar::cells_at(x + BOX + BADGE_GAP, row_y + (ROW_H - crate::top_bar::TOP_BAR_H) / 2, layout.grid())
-                .into_iter()
-                .zip(layout.cells().iter().map(|ws| !ws.windows().is_empty()))
-                .collect();
-            let end = cells.iter().map(|(r, _)| r.loc.x + r.size.w).max().unwrap_or(badge.loc.x + BOX);
+            let cells: Vec<_> = crate::top_bar::cells_at(
+                x + BOX + BADGE_GAP,
+                row_y + (ROW_H - crate::top_bar::TOP_BAR_H) / 2,
+                layout.grid(),
+            )
+            .into_iter()
+            .zip(layout.cells().iter().map(|ws| !ws.windows().is_empty()))
+            .collect();
+            let end = cells
+                .iter()
+                .map(|(r, _)| r.loc.x + r.size.w)
+                .max()
+                .unwrap_or(badge.loc.x + BOX);
             if end > toggle.loc.x - GRID_GAP {
                 break;
             }
@@ -373,10 +476,21 @@ impl Subline {
                 Some(d) if Some(d) != self.input_pad_display() => Shown::Elsewhere,
                 _ => Shown::Hidden,
             };
-            grids.push(RowGrid { grid, rect: Rectangle::new((x, row_y).into(), (end - x, ROW_H).into()), badge, cells, shown });
+            grids.push(RowGrid {
+                grid,
+                rect: Rectangle::new((x, row_y).into(), (end - x, ROW_H).into()),
+                badge,
+                cells,
+                shown,
+            });
             x = end + GRID_GAP;
         }
-        PadLayout { toggle, touchpad, keys, grids }
+        PadLayout {
+            toggle,
+            touchpad,
+            keys,
+            grids,
+        }
     }
 
     pub fn input_pad_state(&self) -> Option<subline_ipc::InputPad> {
@@ -389,42 +503,109 @@ impl Subline {
             keys: self.input_pad.keys,
             touchpad: relative(layout.touchpad, view),
             toggle: relative(layout.toggle, view),
-            grids: layout.grids.iter().map(|g| (g.grid + 1, relative(g.rect, view))).collect(),
+            grids: layout
+                .grids
+                .iter()
+                .map(|g| (g.grid + 1, relative(g.rect, view)))
+                .collect(),
         })
     }
 
     /// The pad on display `here`, under the keyboard.
-    pub fn input_pad_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn input_pad_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
         let layout = self.input_pad_layout(here);
-        let toggle_text = if self.input_pad.keys { tr!("input-pad-hide-keys") } else { tr!("input-pad-show-keys") };
+        let toggle_text = if self.input_pad.keys {
+            tr!("input-pad-hide-keys")
+        } else {
+            tr!("input-pad-show-keys")
+        };
         let paint = &mut self.paint;
         let mut elements = Vec::new();
         for g in &layout.grids {
             let (fg, bg) = match g.shown {
-                Shown::Here => (role(Role::TopBarBoxTextCurrent), role(Role::TopBarBoxCurrent)),
+                Shown::Here => (
+                    role(Role::TopBarBoxTextCurrent),
+                    role(Role::TopBarBoxCurrent),
+                ),
                 Shown::Elsewhere => (pal().white, pal().raised),
                 Shown::Hidden => (pal().dim_cool, pal().card_bg),
             };
-            elements.extend(crate::draw::centered(paint, renderer, &(g.grid + 1).to_string(), FONT_LABEL, fg, g.badge, scale, 1.0));
-            elements.extend(paint.rounded(g.badge.size, 6, bg, scale).shell(renderer, g.badge.loc, scale, 1.0));
+            elements.extend(crate::draw::centered(
+                paint,
+                renderer,
+                &(g.grid + 1).to_string(),
+                FONT_LABEL,
+                fg,
+                g.badge,
+                scale,
+                1.0,
+            ));
+            elements.extend(paint.rounded(g.badge.size, 6, bg, scale).shell(
+                renderer,
+                g.badge.loc,
+                scale,
+                1.0,
+            ));
             for (rect, used) in &g.cells {
-                let color = if *used { role(Role::TopBarCellUsed) } else { role(Role::TopBarBoxIdle) };
-                elements.extend(paint.rounded(rect.size, 2, color, scale).shell(renderer, rect.loc, scale, 1.0));
+                let color = if *used {
+                    role(Role::TopBarCellUsed)
+                } else {
+                    role(Role::TopBarBoxIdle)
+                };
+                elements.extend(
+                    paint
+                        .rounded(rect.size, 2, color, scale)
+                        .shell(renderer, rect.loc, scale, 1.0),
+                );
             }
         }
-        elements.extend(crate::draw::pill(paint, renderer, &toggle_text, FONT_SMALL, pal().white, pal().raised, layout.toggle, scale, 1.0));
+        elements.extend(crate::draw::pill(
+            paint,
+            renderer,
+            &toggle_text,
+            FONT_SMALL,
+            pal().white,
+            pal().raised,
+            layout.toggle,
+            scale,
+            1.0,
+        ));
         let t = layout.touchpad;
         if t.size.h > 0 {
-            elements.extend(crate::draw::centered(paint, renderer, &tr!("input-pad-touchpad"), FONT_LABEL, pal().faint, t, scale, 1.0));
-            elements.extend(paint.rounded(t.size, RADIUS, pal().card_bg, scale).shell(renderer, t.loc, scale, 1.0));
+            elements.extend(crate::draw::centered(
+                paint,
+                renderer,
+                &tr!("input-pad-touchpad"),
+                FONT_LABEL,
+                pal().faint,
+                t,
+                scale,
+                1.0,
+            ));
+            elements.extend(
+                paint
+                    .rounded(t.size, RADIUS, pal().card_bg, scale)
+                    .shell(renderer, t.loc, scale, 1.0),
+            );
         }
         let solids = &mut self.input_pad.solids;
         solids.resize_with(1, || SolidColorBuffer::new((1, 1), [0.0; 4]));
         solids[0].update(here.viewport.size, crate::look::role_f32(Role::TopBarBg));
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&solids[0], here.viewport.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+            &solids[0],
+            here.viewport.loc.to_physical_precise_round(scale),
+            scale,
+            1.0,
+            Kind::Unspecified,
+        )));
         elements
     }
 }

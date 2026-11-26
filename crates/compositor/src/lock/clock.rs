@@ -26,10 +26,27 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
         draw::avatar(&mut items, m, cx, y, d, near);
         y += d + px(2.4 * u);
         let who = 3.4 * u;
-        items.push((Item::Text { text: m.user.clone(), size: who as f32, color: FG, x: cx, mid: mid_of(y, who), align: Align::Centre }, near));
+        items.push((
+            Item::Text {
+                text: m.user.clone(),
+                size: who as f32,
+                color: FG,
+                x: cx,
+                mid: mid_of(y, who),
+                align: Align::Centre,
+            },
+            near,
+        ));
         y += px(who * 1.25) + px(2.4 * u);
         let (w, fh) = (px(62.0 * u), px(9.0 * u));
-        draw::field(&mut items, &m.panel, Rectangle::new((cx - w / 2, y).into(), (w, fh).into()), u, ACCENT, near);
+        draw::field(
+            &mut items,
+            &m.panel,
+            Rectangle::new((cx - w / 2, y).into(), (w, fh).into()),
+            u,
+            ACCENT,
+            near,
+        );
     }
 
     if away > 0.0 {
@@ -37,16 +54,53 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
         draw::status_row(&mut items, m, view, false, away);
         let mut y = view.loc.y + px(0.15 * h) + lift;
         let clock = 22.0 * u;
-        items.push((Item::Text { text: m.clock.clone(), size: clock as f32, color: FG, x: cx, mid: y + px(clock / 2.0), align: Align::Centre }, away));
+        items.push((
+            Item::Text {
+                text: m.clock.clone(),
+                size: clock as f32,
+                color: FG,
+                x: cx,
+                mid: y + px(clock / 2.0),
+                align: Align::Centre,
+            },
+            away,
+        ));
         y += px(clock) + px(1.6 * u);
         let date = 3.4 * u;
-        items.push((Item::Text { text: m.date_words.clone(), size: date as f32, color: [235, 235, 235, 204], x: cx, mid: mid_of(y, date), align: Align::Centre }, away));
+        items.push((
+            Item::Text {
+                text: m.date_words.clone(),
+                size: date as f32,
+                color: [235, 235, 235, 204],
+                x: cx,
+                mid: mid_of(y, date),
+                align: Align::Centre,
+            },
+            away,
+        ));
         y += px(date * 1.25) + px(1.6 * u);
         if m.notes > 0 {
             let small = 2.4 * u;
-            items.push((Item::Text { text: tr!("lock-note-count", count = m.notes), size: small as f32, color: MUTED, x: cx, mid: mid_of(y, small), align: Align::Centre }, away));
+            items.push((
+                Item::Text {
+                    text: tr!("lock-note-count", count = m.notes),
+                    size: small as f32,
+                    color: MUTED,
+                    x: cx,
+                    mid: mid_of(y, small),
+                    align: Align::Centre,
+                },
+                away,
+            ));
         }
-        draw::hint(&mut items, view, tr!("lock-swipe-to-unlock"), MUTED, [235, 235, 235, 153], away);
+        draw::hint(
+            &mut items,
+            view,
+            tr!("lock-swipe-to-unlock"),
+            MUTED,
+            [235, 235, 235, 153],
+            away,
+        );
     }
 
     draw::backdrop(&mut items, view, 0.45 * near);
@@ -64,10 +118,35 @@ mod tests {
             let view = Rectangle::new((0, 0).into(), (952, 1520).into());
             let items = layout(&model(&facts(), Panel::default()), view);
             let texts = draw::texts(&items);
-            assert_eq!(texts, ["80%", "09:41", "10월 14일 수요일", "알림 3개", "위로 밀어 풀기"]);
-            let up = layout(&model(&facts(), Panel { reveal: 1.0, typed: 3, ..Panel::default() }), view);
+            assert_eq!(
+                texts,
+                [
+                    "80%",
+                    "09:41",
+                    "10월 14일 수요일",
+                    "알림 3개",
+                    "위로 밀어 풀기"
+                ]
+            );
+            let up = layout(
+                &model(
+                    &facts(),
+                    Panel {
+                        reveal: 1.0,
+                        typed: 3,
+                        ..Panel::default()
+                    },
+                ),
+                view,
+            );
             assert_eq!(draw::texts(&up), ["09:41", "80%", "J", "Joonhoe Kim"]);
-            let dots = up.iter().find_map(|(i, _)| if let Item::Dots { colors, .. } = i { Some(colors.len()) } else { None });
+            let dots = up.iter().find_map(|(i, _)| {
+                if let Item::Dots { colors, .. } = i {
+                    Some(colors.len())
+                } else {
+                    None
+                }
+            });
             assert_eq!(dots, Some(3), "a dot a character");
         });
     }

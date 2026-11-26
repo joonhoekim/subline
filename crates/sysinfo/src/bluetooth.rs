@@ -13,7 +13,9 @@ pub struct Bluetooth {
 
 impl Bluetooth {
     fn adapter(root: &Root) -> Option<String> {
-        root.entries("/sys/class/bluetooth").into_iter().find(|n| n.starts_with("hci") && !n.contains(':'))
+        root.entries("/sys/class/bluetooth")
+            .into_iter()
+            .find(|n| n.starts_with("hci") && !n.contains(':'))
     }
 }
 
@@ -29,8 +31,16 @@ impl Sampler for Bluetooth {
             .entries(&dir)
             .iter()
             .filter(|n| n.starts_with("rfkill"))
-            .all(|n| ["soft", "hard"].iter().all(|k| root.value(format!("{dir}/{n}/{k}")).is_none_or(|v| v == "0")));
-        let connected = root.entries("/sys/class/bluetooth").iter().any(|n| n.starts_with(&format!("{adapter}:")));
+            .all(|n| {
+                ["soft", "hard"].iter().all(|k| {
+                    root.value(format!("{dir}/{n}/{k}"))
+                        .is_none_or(|v| v == "0")
+                })
+            });
+        let connected = root
+            .entries("/sys/class/bluetooth")
+            .iter()
+            .any(|n| n.starts_with(&format!("{adapter}:")));
         Some(Bluetooth { on, connected })
     }
 }
@@ -44,12 +54,25 @@ mod tests {
     fn radio_and_links() {
         let tree = Tree::new();
         assert_eq!(Bluetooth::sample(&tree.root(), None, Instant::now()), None);
-        tree.file("/sys/class/bluetooth/hci0/rfkill0/soft", "0\n").file("/sys/class/bluetooth/hci0/rfkill0/hard", "0\n");
+        tree.file("/sys/class/bluetooth/hci0/rfkill0/soft", "0\n")
+            .file("/sys/class/bluetooth/hci0/rfkill0/hard", "0\n");
         let root = tree.root();
         assert_eq!(Bluetooth::probe(&root), Availability::Available);
-        assert_eq!(Bluetooth::sample(&root, None, Instant::now()), Some(Bluetooth { on: true, connected: false }));
+        assert_eq!(
+            Bluetooth::sample(&root, None, Instant::now()),
+            Some(Bluetooth {
+                on: true,
+                connected: false
+            })
+        );
         tree.dir("/sys/class/bluetooth/hci0:256");
-        assert_eq!(Bluetooth::sample(&root, None, Instant::now()), Some(Bluetooth { on: true, connected: true }));
+        assert_eq!(
+            Bluetooth::sample(&root, None, Instant::now()),
+            Some(Bluetooth {
+                on: true,
+                connected: true
+            })
+        );
         tree.file("/sys/class/bluetooth/hci0/rfkill0/soft", "1\n");
         assert!(!Bluetooth::sample(&root, None, Instant::now()).unwrap().on);
     }

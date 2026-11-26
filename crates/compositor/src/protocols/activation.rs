@@ -1,7 +1,9 @@
 use smithay::{
     input::Seat,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    wayland::xdg_activation::{XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData},
+    wayland::xdg_activation::{
+        XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
+    },
 };
 
 use crate::state::Subline;
@@ -23,22 +25,33 @@ impl XdgActivationHandler for Subline {
         }
         tracing::debug!(valid, app = data.app_id, "activation token");
         let now = std::time::Instant::now();
-        self.protocols.activation.retain_tokens(|_, d| now.duration_since(d.timestamp) < KEPT);
+        self.protocols
+            .activation
+            .retain_tokens(|_, d| now.duration_since(d.timestamp) < KEPT);
         true
     }
 
     /// An app asks for one of its windows to come forward (a link opened elsewhere, a
     /// notification's action): it does, from a token that counts at most ten seconds old.
     /// Otherwise the window asks for attention, unless `attention.raise` lets it come anyway.
-    fn request_activation(&mut self, token: XdgActivationToken, data: XdgActivationTokenData, surface: WlSurface) {
+    fn request_activation(
+        &mut self,
+        token: XdgActivationToken,
+        data: XdgActivationTokenData,
+        surface: WlSurface,
+    ) {
         self.protocols.activation.remove_token(&token);
         let given = token.to_string();
-        let Some(window) = self.window_for_surface(&surface) else { return };
-        let target = match crate::state::parent_of(&window).and_then(|p| self.window_for_surface(&p)) {
-            Some(parent) => parent,
-            None => window,
+        let Some(window) = self.window_for_surface(&surface) else {
+            return;
         };
-        let earned = data.user_data.get::<Unearned>().is_none() && data.timestamp.elapsed() <= std::time::Duration::from_secs(10);
+        let target =
+            match crate::state::parent_of(&window).and_then(|p| self.window_for_surface(&p)) {
+                Some(parent) => parent,
+                None => window,
+            };
+        let earned = data.user_data.get::<Unearned>().is_none()
+            && data.timestamp.elapsed() <= std::time::Duration::from_secs(10);
         if !earned && !self.settings.flag("attention.raise") {
             self.attention_ask(target);
             return;
@@ -56,11 +69,23 @@ const KEPT: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Subline {
     fn token_counts(data: &XdgActivationTokenData) -> bool {
-        let Some(keyboard) = data.serial.as_ref().and_then(|(_, seat)| Seat::<Self>::from_resource(seat)).and_then(|seat| seat.get_keyboard()) else {
+        let Some(keyboard) = data
+            .serial
+            .as_ref()
+            .and_then(|(_, seat)| Seat::<Self>::from_resource(seat))
+            .and_then(|seat| seat.get_keyboard())
+        else {
             return false;
         };
-        let recent = data.serial.as_ref().zip(keyboard.last_enter()).is_some_and(|((serial, _), enter)| serial.is_no_older_than(&enter));
-        let holder = keyboard.current_focus().and_then(|surface| surface.client()).map(|client| client.id());
+        let recent = data
+            .serial
+            .as_ref()
+            .zip(keyboard.last_enter())
+            .is_some_and(|((serial, _), enter)| serial.is_no_older_than(&enter));
+        let holder = keyboard
+            .current_focus()
+            .and_then(|surface| surface.client())
+            .map(|client| client.id());
         recent && holder.is_some() && holder == data.client_id
     }
 }

@@ -5,9 +5,9 @@
 
 use smithay::{
     backend::renderer::element::{
-            Kind,
-            solid::{SolidColorBuffer, SolidColorRenderElement},
-        },
+        Kind,
+        solid::{SolidColorBuffer, SolidColorRenderElement},
+    },
     input::keyboard::Keysym,
     output::Output,
     utils::{Logical, Point, Rectangle, Transform},
@@ -77,7 +77,10 @@ pub enum Pick {
 }
 
 /// The bar, and each of its buttons where it lies.
-type Bar = (Rectangle<i32, Logical>, Vec<(Button, Rectangle<i32, Logical>)>);
+type Bar = (
+    Rectangle<i32, Logical>,
+    Vec<(Button, Rectangle<i32, Logical>)>,
+);
 
 struct Open {
     output: Output,
@@ -109,14 +112,29 @@ pub struct CaptureMode {
 
 fn rounded(r: Rectangle<f64, Logical>) -> Rectangle<i32, Logical> {
     let (x0, y0) = (r.loc.x.round() as i32, r.loc.y.round() as i32);
-    let (x1, y1) = ((r.loc.x + r.size.w).round() as i32, (r.loc.y + r.size.h).round() as i32);
+    let (x1, y1) = (
+        (r.loc.x + r.size.w).round() as i32,
+        (r.loc.y + r.size.h).round() as i32,
+    );
     Rectangle::new((x0, y0).into(), (x1 - x0, y1 - y0).into())
 }
 
-fn spanning(a: Point<f64, Logical>, b: Point<f64, Logical>, view: Rectangle<f64, Logical>) -> Rectangle<f64, Logical> {
-    let clamp = |p: Point<f64, Logical>| -> Point<f64, Logical> { Point::from((p.x.clamp(view.loc.x, view.loc.x + view.size.w), p.y.clamp(view.loc.y, view.loc.y + view.size.h))) };
+fn spanning(
+    a: Point<f64, Logical>,
+    b: Point<f64, Logical>,
+    view: Rectangle<f64, Logical>,
+) -> Rectangle<f64, Logical> {
+    let clamp = |p: Point<f64, Logical>| -> Point<f64, Logical> {
+        Point::from((
+            p.x.clamp(view.loc.x, view.loc.x + view.size.w),
+            p.y.clamp(view.loc.y, view.loc.y + view.size.h),
+        ))
+    };
     let (a, b) = (clamp(a), clamp(b));
-    Rectangle::new((a.x.min(b.x), a.y.min(b.y)).into(), ((a.x - b.x).abs(), (a.y - b.y).abs()).into())
+    Rectangle::new(
+        (a.x.min(b.x), a.y.min(b.y)).into(),
+        ((a.x - b.x).abs(), (a.y - b.y).abs()).into(),
+    )
 }
 
 impl Open {
@@ -141,8 +159,27 @@ impl Open {
         let w = n * BUTTON.0 + (n - 1) * GAP + 2 * PAD;
         let h = BUTTON.1 + 2 * PAD;
         let area = here.work_area();
-        let bar = Rectangle::new((area.loc.x + (area.size.w - w) / 2, area.loc.y + area.size.h - MARGIN - h).into(), (w, h).into());
-        let rects = buttons.into_iter().enumerate().map(|(i, b)| (b, Rectangle::new(bar.loc + Point::from((PAD + i as i32 * (BUTTON.0 + GAP), PAD)), BUTTON.into()))).collect();
+        let bar = Rectangle::new(
+            (
+                area.loc.x + (area.size.w - w) / 2,
+                area.loc.y + area.size.h - MARGIN - h,
+            )
+                .into(),
+            (w, h).into(),
+        );
+        let rects = buttons
+            .into_iter()
+            .enumerate()
+            .map(|(i, b)| {
+                (
+                    b,
+                    Rectangle::new(
+                        bar.loc + Point::from((PAD + i as i32 * (BUTTON.0 + GAP), PAD)),
+                        BUTTON.into(),
+                    ),
+                )
+            })
+            .collect();
         (bar, rects)
     }
 
@@ -214,7 +251,10 @@ impl CaptureMode {
             Button::Video => open.kind = CaptureKind::Video,
             Button::Save => {
                 open.save = !open.save;
-                cx.fx.push(Fx::Settings(vec![("capture.save", subline_config::Value::Bool(open.save))]));
+                cx.fx.push(Fx::Settings(vec![(
+                    "capture.save",
+                    subline_config::Value::Bool(open.save),
+                )]));
             }
             Button::Close => self.cancel(),
         }
@@ -224,7 +264,9 @@ impl CaptureMode {
         let Some(open) = &self.open else { return false };
         match event {
             TouchEvent::Down { .. } => open.hold.is_none() && &open.output == output,
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => open.hold.is_some_and(|(s, _, _)| s == slot),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
+                open.hold.is_some_and(|(s, _, _)| s == slot)
+            }
             TouchEvent::Cancel => open.hold.is_some(),
             TouchEvent::Frame => false,
         }
@@ -248,7 +290,9 @@ impl CaptureMode {
             }
             TouchEvent::Motion { x, y, .. } => {
                 let at = cx.at(x, y);
-                let Some((_, hold, last)) = &mut open.hold else { return };
+                let Some((_, hold, last)) = &mut open.hold else {
+                    return;
+                };
                 *last = at;
                 if let Hold::Draw(from, drawing) = hold {
                     *drawing |= (at.x - from.x).hypot(at.y - from.y) > threshold;
@@ -259,17 +303,31 @@ impl CaptureMode {
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some((_, hold, last)) = open.hold.take() else { return };
+                let Some((_, hold, last)) = open.hold.take() else {
+                    return;
+                };
                 cx.redraw();
                 match hold {
                     Hold::Button(button) => {
-                        if open.bar(cx).1.iter().any(|(b, r)| *b == button && r.to_f64().contains(last)) {
+                        if open
+                            .bar(cx)
+                            .1
+                            .iter()
+                            .any(|(b, r)| *b == button && r.to_f64().contains(last))
+                        {
                             cx.fx.push(Fx::Cue(crate::feedback::Cue::Tap));
                             self.press(button, cx);
                         }
                     }
-                    Hold::Draw(_, true) => match open.rect.take().map(rounded).filter(|r| r.size.w > 0 && r.size.h > 0) {
-                        Some(r) => self.pick(Pick::Region(Rectangle::new(r.loc - view.loc, r.size))),
+                    Hold::Draw(_, true) => match open
+                        .rect
+                        .take()
+                        .map(rounded)
+                        .filter(|r| r.size.w > 0 && r.size.h > 0)
+                    {
+                        Some(r) => {
+                            self.pick(Pick::Region(Rectangle::new(r.loc - view.loc, r.size)))
+                        }
                         None => open.rect = None,
                     },
                     Hold::Draw(at, false) => open.tapped = Some(at),
@@ -295,7 +353,11 @@ impl CaptureMode {
             Keysym::v | Keysym::V if open.video && !open.recording => Some(Button::Video),
             Keysym::p | Keysym::P if open.video && !open.recording => Some(Button::Photo),
             Keysym::s | Keysym::S => Some(Button::Save),
-            sym if (Keysym::Shift_L.raw()..=Keysym::Hyper_R.raw()).contains(&sym.raw()) || sym == Keysym::ISO_Level3_Shift => return false,
+            sym if (Keysym::Shift_L.raw()..=Keysym::Hyper_R.raw()).contains(&sym.raw())
+                || sym == Keysym::ISO_Level3_Shift =>
+            {
+                return false;
+            }
             _ => None,
         };
         if let Some(button) = button {
@@ -309,8 +371,15 @@ impl CaptureMode {
     where
         R: crate::bake::Bake,
     {
-        let Some(open) = self.open.as_ref().filter(|o| o.output == cx.output) else { return Vec::new() };
-        let Draw { renderer, paint, scale, .. } = draw;
+        let Some(open) = self.open.as_ref().filter(|o| o.output == cx.output) else {
+            return Vec::new();
+        };
+        let Draw {
+            renderer,
+            paint,
+            scale,
+            ..
+        } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let view = cx.viewport;
         let mut elements = Vec::new();
@@ -321,12 +390,24 @@ impl CaptureMode {
             (CaptureKind::Video, false) => tr!("capture-hint-video"),
         };
         let hint = paint.label(&hint, FONT_SMALL, pal().white, scale);
-        let at = Point::from((bar.loc.x + (bar.size.w - hint.size.w) / 2, bar.loc.y - HINT_GAP - hint.size.h));
+        let at = Point::from((
+            bar.loc.x + (bar.size.w - hint.size.w) / 2,
+            bar.loc.y - HINT_GAP - hint.size.h,
+        ));
         elements.extend(hint.shell(renderer, at, scale, 1.0));
         let mut backs = Vec::new();
         for (button, rect) in &buttons {
             let lit = open.lit(*button);
-            let label = paint.label(&open.label(*button), FONT_SMALL, if lit || matches!(button, Button::Display | Button::All | Button::Stop) { pal().white } else { pal().faint }, scale);
+            let label = paint.label(
+                &open.label(*button),
+                FONT_SMALL,
+                if lit || matches!(button, Button::Display | Button::All | Button::Stop) {
+                    pal().white
+                } else {
+                    pal().faint
+                },
+                scale,
+            );
             elements.extend(label.shell(renderer, label.centered_in(*rect), scale, 1.0));
             let color = match button {
                 _ if lit => pal().accent,
@@ -336,11 +417,22 @@ impl CaptureMode {
             backs.push((*rect, color));
         }
         for (rect, color) in backs {
-            elements.extend(paint.rounded(rect.size, rect.size.h / 2, color, scale).shell(renderer, rect.loc, scale, 1.0));
+            elements.extend(
+                paint
+                    .rounded(rect.size, rect.size.h / 2, color, scale)
+                    .shell(renderer, rect.loc, scale, 1.0),
+            );
         }
-        elements.extend(paint.rounded(bar.size, RADIUS_LARGE, pal().osd_bg, scale).shell(renderer, bar.loc, scale, 1.0));
+        elements.extend(
+            paint
+                .rounded(bar.size, RADIUS_LARGE, pal().osd_bg, scale)
+                .shell(renderer, bar.loc, scale, 1.0),
+        );
 
-        let lit = open.rect.map(rounded).or(open.under.and_then(|u| u.intersection(view)));
+        let lit = open
+            .rect
+            .map(rounded)
+            .or(open.under.and_then(|u| u.intersection(view)));
         let shade = [0.0, 0.0, 0.0, open.shade];
         let white = [1.0, 1.0, 1.0, 0.9];
         let mut solids = [None; 8];
@@ -348,15 +440,47 @@ impl CaptureMode {
             None => solids[4] = Some((view, shade)),
             Some(r) => {
                 let (x0, y0, x1, y1) = (r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h);
-                let (vx0, vy0, vx1, vy1) = (view.loc.x, view.loc.y, view.loc.x + view.size.w, view.loc.y + view.size.h);
-                solids[0] = Some((Rectangle::new((x0 - EDGE, y0 - EDGE).into(), (r.size.w + 2 * EDGE, EDGE).into()), white));
-                solids[1] = Some((Rectangle::new((x0 - EDGE, y1).into(), (r.size.w + 2 * EDGE, EDGE).into()), white));
-                solids[2] = Some((Rectangle::new((x0 - EDGE, y0).into(), (EDGE, r.size.h).into()), white));
-                solids[3] = Some((Rectangle::new((x1, y0).into(), (EDGE, r.size.h).into()), white));
-                solids[4] = Some((Rectangle::new((vx0, vy0).into(), (view.size.w, y0 - vy0).into()), shade));
-                solids[5] = Some((Rectangle::new((vx0, y1).into(), (view.size.w, vy1 - y1).into()), shade));
-                solids[6] = Some((Rectangle::new((vx0, y0).into(), (x0 - vx0, r.size.h).into()), shade));
-                solids[7] = Some((Rectangle::new((x1, y0).into(), (vx1 - x1, r.size.h).into()), shade));
+                let (vx0, vy0, vx1, vy1) = (
+                    view.loc.x,
+                    view.loc.y,
+                    view.loc.x + view.size.w,
+                    view.loc.y + view.size.h,
+                );
+                solids[0] = Some((
+                    Rectangle::new(
+                        (x0 - EDGE, y0 - EDGE).into(),
+                        (r.size.w + 2 * EDGE, EDGE).into(),
+                    ),
+                    white,
+                ));
+                solids[1] = Some((
+                    Rectangle::new((x0 - EDGE, y1).into(), (r.size.w + 2 * EDGE, EDGE).into()),
+                    white,
+                ));
+                solids[2] = Some((
+                    Rectangle::new((x0 - EDGE, y0).into(), (EDGE, r.size.h).into()),
+                    white,
+                ));
+                solids[3] = Some((
+                    Rectangle::new((x1, y0).into(), (EDGE, r.size.h).into()),
+                    white,
+                ));
+                solids[4] = Some((
+                    Rectangle::new((vx0, vy0).into(), (view.size.w, y0 - vy0).into()),
+                    shade,
+                ));
+                solids[5] = Some((
+                    Rectangle::new((vx0, y1).into(), (view.size.w, vy1 - y1).into()),
+                    shade,
+                ));
+                solids[6] = Some((
+                    Rectangle::new((vx0, y0).into(), (x0 - vx0, r.size.h).into()),
+                    shade,
+                ));
+                solids[7] = Some((
+                    Rectangle::new((x1, y0).into(), (vx1 - x1, r.size.h).into()),
+                    shade,
+                ));
             }
         }
         while self.shade.len() < solids.len() {
@@ -364,9 +488,17 @@ impl CaptureMode {
         }
         // Each rectangle keeps its own buffer from frame to frame.
         for (solid, buffer) in solids.iter().zip(&mut self.shade) {
-            let Some((rect, color)) = solid.filter(|(r, _)| r.size.w > 0 && r.size.h > 0) else { continue };
+            let Some((rect, color)) = solid.filter(|(r, _)| r.size.w > 0 && r.size.h > 0) else {
+                continue;
+            };
             buffer.update(rect.size, color);
-            elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(buffer, rect.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
+            elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+                buffer,
+                rect.loc.to_physical_precise_round(scale),
+                scale,
+                1.0,
+                Kind::Unspecified,
+            )));
         }
         elements
     }
@@ -374,14 +506,24 @@ impl CaptureMode {
     pub fn state(&self, here: &Here) -> Option<CaptureState> {
         let open = self.open.as_ref().filter(|o| o.output == here.output)?;
         let corner = here.viewport.loc;
-        let local = |r: Rectangle<i32, Logical>| [r.loc.x - corner.x, r.loc.y - corner.y, r.size.w, r.size.h];
+        let local = |r: Rectangle<i32, Logical>| {
+            [r.loc.x - corner.x, r.loc.y - corner.y, r.size.w, r.size.h]
+        };
         Some(CaptureState {
             output: open.output.name(),
             kind: open.kind,
             save: open.save,
             rect: open.rect.map(|r| local(rounded(r))),
             under: open.under.map(local),
-            buttons: open.bar(here).1.into_iter().map(|(b, r)| ButtonRect { name: b.name().into(), rect: local(r) }).collect(),
+            buttons: open
+                .bar(here)
+                .1
+                .into_iter()
+                .map(|(b, r)| ButtonRect {
+                    name: b.name().into(),
+                    rect: local(r),
+                })
+                .collect(),
         })
     }
 }
@@ -397,11 +539,17 @@ impl Subline {
         if self.lock.locked || self.chooser.is_open() || self.picker.is_open() {
             return;
         }
-        let Some(output) = self.current_output().or(self.main_output()).cloned() else { return };
+        let Some(output) = self.current_output().or(self.main_output()).cloned() else {
+            return;
+        };
         self.switcher_cancel();
         let recording = self.screencast.since().is_some();
         let video = self.screencast.available();
-        let kind = if recording || !video { CaptureKind::Photo } else { kind };
+        let kind = if recording || !video {
+            CaptureKind::Photo
+        } else {
+            kind
+        };
         self.capture_mode.open = Some(Open {
             turn: output.current_transform(),
             output: output.clone(),
@@ -422,23 +570,46 @@ impl Subline {
     /// Once a frame: what is under the finger or the pointer is lit, and capture mode leaves
     /// when its display does, turns, or the session locks.
     pub fn capture_mode_tick(&mut self) {
-        let tapped = self.capture_mode.open.as_mut().and_then(|o| o.tapped.take());
+        let tapped = self
+            .capture_mode
+            .open
+            .as_mut()
+            .and_then(|o| o.tapped.take());
         if let Some(at) = tapped
-            && let Some(window) = self.space.element_under(at).and_then(|(w, _)| self.space.element_geometry(w))
+            && let Some(window) = self
+                .space
+                .element_under(at)
+                .and_then(|(w, _)| self.space.element_geometry(w))
         {
             self.capture_mode.pick(Pick::Window(window));
         }
         self.capture_mode_take();
-        let Some(open) = &self.capture_mode.open else { return };
+        let Some(open) = &self.capture_mode.open else {
+            return;
+        };
         let output = open.output.clone();
-        if self.lock.locked || self.displays.index(&output).is_none() || output.current_transform() != open.turn {
+        if self.lock.locked
+            || self.displays.index(&output).is_none()
+            || output.current_transform() != open.turn
+        {
             self.capture_mode.cancel();
             self.request_redraw();
             return;
         }
-        let pointer = self.seat.get_pointer().map(|p| p.current_location()).filter(|&at| self.output_at(at).as_ref() == Some(&output));
-        let at = if open.hold.is_some() { open.probe() } else { pointer };
-        let under = at.and_then(|at| self.space.element_under(at)).and_then(|(w, _)| self.space.element_geometry(w)).filter(|_| open.rect.is_none());
+        let pointer = self
+            .seat
+            .get_pointer()
+            .map(|p| p.current_location())
+            .filter(|&at| self.output_at(at).as_ref() == Some(&output));
+        let at = if open.hold.is_some() {
+            open.probe()
+        } else {
+            pointer
+        };
+        let under = at
+            .and_then(|at| self.space.element_under(at))
+            .and_then(|(w, _)| self.space.element_geometry(w))
+            .filter(|_| open.rect.is_none());
         if let Some(open) = &mut self.capture_mode.open
             && open.under != under
         {
@@ -451,20 +622,36 @@ impl Subline {
     fn capture_mode_take(&mut self) {
         if let Some((output, pick, kind, save)) = self.capture_mode.picked() {
             self.request_redraw();
-            let Some(view) = self.space.output_geometry(&output) else { return };
-            let local = |r: Rectangle<i32, Logical>| r.intersection(view).map(|r| Rectangle::new(r.loc - view.loc, r.size));
+            let Some(view) = self.space.output_geometry(&output) else {
+                return;
+            };
+            let local = |r: Rectangle<i32, Logical>| {
+                r.intersection(view)
+                    .map(|r| Rectangle::new(r.loc - view.loc, r.size))
+            };
             match (pick, kind) {
                 (Pick::Stop, _) => self.screencast_stop(),
                 (Pick::Display, CaptureKind::Photo) => self.shot_soon(Shot::Display(output), save),
                 (Pick::Display, CaptureKind::Video) => self.screencast_start_region(output, None),
                 (Pick::All, _) => self.shot_soon(Shot::All, save),
-                (Pick::Region(r), CaptureKind::Photo) => self.shot_soon(Shot::Region(output, r), save),
-                (Pick::Region(r), CaptureKind::Video) => self.screencast_start_region(output, Some(r)),
+                (Pick::Region(r), CaptureKind::Photo) => {
+                    self.shot_soon(Shot::Region(output, r), save)
+                }
+                (Pick::Region(r), CaptureKind::Video) => {
+                    self.screencast_start_region(output, Some(r))
+                }
                 (Pick::Window(r), CaptureKind::Photo) => {
-                    let window = self.space.elements().find(|w| self.space.element_geometry(w) == Some(r)).cloned();
+                    let window = self
+                        .space
+                        .elements()
+                        .find(|w| self.space.element_geometry(w) == Some(r))
+                        .cloned();
                     match window {
                         Some(window) => self.shot_soon(Shot::Window(window), save),
-                        None => self.shot_soon(Shot::Region(output.clone(), local(r).unwrap_or_default()), save),
+                        None => self.shot_soon(
+                            Shot::Region(output.clone(), local(r).unwrap_or_default()),
+                            save,
+                        ),
                     }
                 }
                 (Pick::Window(r), CaptureKind::Video) => {
@@ -482,8 +669,12 @@ impl Subline {
 
     /// A key while capture mode is up; whether it is taken.
     pub fn capture_mode_key(&mut self, sym: Keysym) -> bool {
-        let Some(output) = self.capture_mode.output() else { return false };
-        let Some(here) = self.displays.index(&output).and_then(|i| self.here(i)) else { return false };
+        let Some(output) = self.capture_mode.output() else {
+            return false;
+        };
+        let Some(here) = self.displays.index(&output).and_then(|i| self.here(i)) else {
+            return false;
+        };
         self.parts(&here, |p| p.capture_mode.key(sym, &mut p.cx))
     }
 

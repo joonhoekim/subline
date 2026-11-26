@@ -1,6 +1,5 @@
 //! Changes to the settings file as text: one key, a list, a binding, every knob back to its default; the rest of the file, comments and order, as it was.
 
-
 use subline_i18n::tr;
 
 use crate::*;
@@ -21,9 +20,16 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
         text
     };
     if let Some((_, tune)) = PER_LOOK.iter().find(|(k, _)| *k == key) {
-        let doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+        let doc: toml_edit::DocumentMut = text
+            .parse()
+            .map_err(|e: toml_edit::TomlError| e.to_string())?;
         let default = Knob::get("appearance.look").expect("a knob").default;
-        let look = doc.get("appearance").and_then(|t| t.get("look")).and_then(|l| l.as_str()).map(str::trim).map(str::to_owned);
+        let look = doc
+            .get("appearance")
+            .and_then(|t| t.get("look"))
+            .and_then(|l| l.as_str())
+            .map(str::trim)
+            .map(str::to_owned);
         let look = look.unwrap_or_else(|| match default {
             Value::Text(t) => t.to_owned(),
             _ => unreachable!("appearance.look is text"),
@@ -58,7 +64,12 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
                     dotted.set_dotted(true);
                     table.insert(part, toml_edit::Item::Table(dotted));
                 }
-                table = table.get_mut(part).and_then(|t| t.as_table_like_mut()).ok_or_else(|| tr!("config-key-not-table", key = format!("{section}.{part}")))?;
+                table = table
+                    .get_mut(part)
+                    .and_then(|t| t.as_table_like_mut())
+                    .ok_or_else(|| {
+                        tr!("config-key-not-table", key = format!("{section}.{part}"))
+                    })?;
             }
             set_value(table, name, new);
         }
@@ -68,16 +79,23 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
 }
 
 /// The top-level table `name`, made when it is not there; one written inline stays inline.
-pub(crate) fn section_mut<'a>(doc: &'a mut toml_edit::DocumentMut, name: &str) -> Result<&'a mut dyn toml_edit::TableLike, String> {
+pub(crate) fn section_mut<'a>(
+    doc: &'a mut toml_edit::DocumentMut,
+    name: &str,
+) -> Result<&'a mut dyn toml_edit::TableLike, String> {
     if !doc.contains_key(name) {
         doc[name] = toml_edit::table();
     }
-    doc[name].as_table_like_mut().ok_or_else(|| tr!("config-section-not-table", section = name))
+    doc[name]
+        .as_table_like_mut()
+        .ok_or_else(|| tr!("config-section-not-table", section = name))
 }
 
 /// The file parsed, with `version` written when it is not there.
 pub(crate) fn document(text: &str) -> Result<toml_edit::DocumentMut, String> {
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let mut doc: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.to_string())?;
     if !doc.contains_key("version") {
         doc["version"] = toml_edit::value(VERSION);
     }
@@ -137,7 +155,10 @@ pub fn edit_cell_names(text: &str, grid: usize, names: &[String]) -> Result<Stri
         g => format!("names_{}", g + 1),
     };
     let mut doc = document(text)?;
-    let keep = names.iter().rposition(|n| !n.trim().is_empty()).map_or(0, |i| i + 1);
+    let keep = names
+        .iter()
+        .rposition(|n| !n.trim().is_empty())
+        .map_or(0, |i| i + 1);
     if keep == 0 {
         remove_in(&mut doc, "grid", &[&key]);
     } else {
@@ -150,7 +171,12 @@ pub fn edit_cell_names(text: &str, grid: usize, names: &[String]) -> Result<Stri
 /// `"5x3"`: 5 columns and 3 rows, as (rows, columns), each 1 to 9.
 pub(crate) fn parse_grid_size(text: &str) -> Option<(usize, usize)> {
     let (columns, rows) = text.trim().split_once(['x', 'X', '×'])?;
-    let n = |t: &str| t.trim().parse::<usize>().ok().filter(|n| (1..=9).contains(n));
+    let n = |t: &str| {
+        t.trim()
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=9).contains(n))
+    };
     Some((n(rows)?, n(columns)?))
 }
 
@@ -160,7 +186,11 @@ pub(crate) fn grid_size_text((rows, columns): (usize, usize)) -> String {
 
 /// `text` with grid `grid`'s (counted from 0) own size set, or taken out for none; the rest of
 /// the file as it was.
-pub fn edit_grid_size(text: &str, grid: usize, size: Option<(usize, usize)>) -> Result<String, String> {
+pub fn edit_grid_size(
+    text: &str,
+    grid: usize,
+    size: Option<(usize, usize)>,
+) -> Result<String, String> {
     if grid > 8 {
         return Err(tr!("config-no-grid", grid = grid + 1));
     }
@@ -193,15 +223,43 @@ pub fn edit_control_center_tiles(text: &str, tiles: Option<&[String]>) -> Result
         let text = edit_list(&text, "control_center", "hidden", None)?;
         return edit_list(&text, "control_center", "order", None);
     };
-    let hidden: Vec<String> = crate::CONTROL_CENTER_TILES.iter().filter(|t| !tiles.iter().any(|s| s == *t)).map(|t| t.to_string()).collect();
-    let default_hidden = hidden.iter().map(String::as_str).eq(crate::CONTROL_CENTER_TILES_OFF);
-    let in_order = tiles.iter().map(String::as_str).eq(crate::CONTROL_CENTER_TILES.iter().copied().filter(|t| tiles.iter().any(|s| s == t)));
-    let text = edit_list(&text, "control_center", "hidden", (!default_hidden).then_some(&hidden[..]))?;
-    edit_list(&text, "control_center", "order", (!in_order).then_some(tiles))
+    let hidden: Vec<String> = crate::CONTROL_CENTER_TILES
+        .iter()
+        .filter(|t| !tiles.iter().any(|s| s == *t))
+        .map(|t| t.to_string())
+        .collect();
+    let default_hidden = hidden
+        .iter()
+        .map(String::as_str)
+        .eq(crate::CONTROL_CENTER_TILES_OFF);
+    let in_order = tiles
+        .iter()
+        .map(String::as_str)
+        .eq(crate::CONTROL_CENTER_TILES
+            .iter()
+            .copied()
+            .filter(|t| tiles.iter().any(|s| s == t)));
+    let text = edit_list(
+        &text,
+        "control_center",
+        "hidden",
+        (!default_hidden).then_some(&hidden[..]),
+    )?;
+    edit_list(
+        &text,
+        "control_center",
+        "order",
+        (!in_order).then_some(tiles),
+    )
 }
 
 /// `text` with a list of strings set, or taken out (and its section with it once empty).
-pub(crate) fn edit_list(text: &str, section: &str, key: &str, items: Option<&[String]>) -> Result<String, String> {
+pub(crate) fn edit_list(
+    text: &str,
+    section: &str,
+    key: &str,
+    items: Option<&[String]>,
+) -> Result<String, String> {
     let mut doc = document(text)?;
     let Some(items) = items else {
         remove_in(&mut doc, section, &[key]);
@@ -214,7 +272,12 @@ pub(crate) fn edit_list(text: &str, section: &str, key: &str, items: Option<&[St
 }
 
 /// `text` with look `look`'s tune `tune` set, or taken out (and its tables with it once empty).
-pub fn edit_look_tune(text: &str, look: &str, tune: &str, value: Option<Turned>) -> Result<String, String> {
+pub fn edit_look_tune(
+    text: &str,
+    look: &str,
+    tune: &str,
+    value: Option<Turned>,
+) -> Result<String, String> {
     let mut doc = document(text)?;
     let Some(value) = value else {
         remove_in(&mut doc, "look", &[look, tune]);
@@ -225,15 +288,24 @@ pub fn edit_look_tune(text: &str, look: &str, tune: &str, value: Option<Turned>)
         looks.set_implicit(true);
         doc["look"] = toml_edit::Item::Table(looks);
     }
-    let looks = doc["look"].as_table_like_mut().ok_or_else(|| tr!("config-section-not-table", section = "look"))?;
+    let looks = doc["look"]
+        .as_table_like_mut()
+        .ok_or_else(|| tr!("config-section-not-table", section = "look"))?;
     if looks.get(look).is_none() {
         looks.insert(look, toml_edit::table());
     }
-    let table = looks.get_mut(look).and_then(|t| t.as_table_like_mut()).ok_or_else(|| tr!("config-key-not-table", key = format!("look.{look}")))?;
+    let table = looks
+        .get_mut(look)
+        .and_then(|t| t.as_table_like_mut())
+        .ok_or_else(|| tr!("config-key-not-table", key = format!("look.{look}")))?;
     let new: toml_edit::Value = match value {
         Turned::Number(v) => {
             let v = (v * 1000.0).round() / 1000.0;
-            if v.fract() == 0.0 { (v as i64).into() } else { v.into() }
+            if v.fract() == 0.0 {
+                (v as i64).into()
+            } else {
+                v.into()
+            }
         }
         Turned::Word(w) => w.into(),
     };
@@ -272,11 +344,18 @@ fn edit_text(text: &str, section: &str, key: &str, new: &str) -> Result<String, 
 /// is the one changed, keeping its place and comment; further ones for the same keys go.
 pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<String, String> {
     let mut doc = document(text)?;
-    let bind = doc.get_mut("keys").and_then(|k| k.get_mut("bind")).and_then(|b| b.as_table_like_mut());
+    let bind = doc
+        .get_mut("keys")
+        .and_then(|k| k.get_mut("bind"))
+        .and_then(|b| b.as_table_like_mut());
     let mut done = false;
     let mut emptied = false;
     if let Some(bind) = bind {
-        let same: Vec<String> = bind.iter().map(|(k, _)| k.to_owned()).filter(|k| same_combo(k, combo)).collect();
+        let same: Vec<String> = bind
+            .iter()
+            .map(|(k, _)| k.to_owned())
+            .filter(|k| same_combo(k, combo))
+            .collect();
         for (i, key) in same.iter().enumerate() {
             match (i, action) {
                 (0, Some(action)) => {
@@ -301,11 +380,16 @@ pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<Str
             keys.set_implicit(true);
             doc["keys"] = toml_edit::Item::Table(keys);
         }
-        let keys = doc["keys"].as_table_like_mut().ok_or_else(|| tr!("config-section-not-table", section = "keys"))?;
+        let keys = doc["keys"]
+            .as_table_like_mut()
+            .ok_or_else(|| tr!("config-section-not-table", section = "keys"))?;
         if keys.get("bind").is_none() {
             keys.insert("bind", toml_edit::table());
         }
-        let bind = keys.get_mut("bind").and_then(|b| b.as_table_like_mut()).ok_or_else(|| tr!("config-section-not-table", section = "keys.bind"))?;
+        let bind = keys
+            .get_mut("bind")
+            .and_then(|b| b.as_table_like_mut())
+            .ok_or_else(|| tr!("config-section-not-table", section = "keys.bind"))?;
         bind.insert(combo.trim(), toml_edit::value(action));
     }
     Ok(doc.to_string())
@@ -314,5 +398,7 @@ pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<Str
 /// `text` with every knob at its default (taken out of the file); key bindings, cell
 /// names, pinned and hidden apps and the background picture stay.
 pub fn reset_knobs(text: &str) -> Result<String, String> {
-    KNOBS.iter().try_fold(text.to_owned(), |text, knob| edit(&text, knob.key, None))
+    KNOBS
+        .iter()
+        .try_fold(text.to_owned(), |text, knob| edit(&text, knob.key, None))
 }

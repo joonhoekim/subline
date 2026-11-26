@@ -14,7 +14,10 @@ use subline_ipc::{Action, ClipboardEntry, ClipboardState, PowerHook, Request, Re
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, event_created_child,
     globals::{GlobalList, GlobalListContents, registry_queue_init},
-    protocol::{wl_buffer, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer, wl_data_source, wl_keyboard, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface},
+    protocol::{
+        wl_buffer, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer,
+        wl_data_source, wl_keyboard, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    },
 };
 use wayland_protocols::{
     ext::data_control::v1::client::{
@@ -52,16 +55,24 @@ struct Client {
 
 impl Client {
     fn connect(compositor: &Compositor) -> Self {
-        let conn = Connection::from_socket(UnixStream::connect(&compositor.wayland).unwrap()).unwrap();
+        let conn =
+            Connection::from_socket(UnixStream::connect(&compositor.wayland).unwrap()).unwrap();
         let (globals, queue) = registry_queue_init::<State>(&conn).unwrap();
-        Self { _conn: conn, queue, state: State::default(), globals }
+        Self {
+            _conn: conn,
+            queue,
+            state: State::default(),
+            globals,
+        }
     }
 
     fn bind<I: Proxy + 'static>(&self, version: u32) -> I
     where
         State: Dispatch<I, ()>,
     {
-        self.globals.bind(&self.queue.handle(), 1..=version, ()).unwrap_or_else(|_| panic!("{}", I::interface().name))
+        self.globals
+            .bind(&self.queue.handle(), 1..=version, ())
+            .unwrap_or_else(|_| panic!("{}", I::interface().name))
     }
 
     fn until(&mut self, what: &str, mut done: impl FnMut(&State) -> bool) {
@@ -76,7 +87,11 @@ impl Client {
     fn pump(&mut self) {
         self.queue.flush().unwrap();
         if let Some(guard) = self.queue.prepare_read() {
-            let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let mut pfd = libc::pollfd {
+                fd: guard.connection_fd().as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
             // Safety: one valid pollfd for the duration of the call.
             if unsafe { libc::poll(&mut pfd, 1, 20) } > 0 {
                 let _ = guard.read();
@@ -125,7 +140,12 @@ impl App {
         surface.damage_buffer(0, 0, w, h);
         surface.commit();
         client.until("the keyboard", |s| s.entered > 0);
-        Self { client, device, manager, _surface: surface }
+        Self {
+            client,
+            device,
+            manager,
+            _surface: surface,
+        }
     }
 
     /// Copies `text`, offered as plain text and, if `secret`, with a password manager's hint.
@@ -150,8 +170,18 @@ impl App {
 
 fn tempfile() -> std::fs::File {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let path = std::env::temp_dir().join(format!("subline-clip-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    let file = std::fs::File::options().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+    let path = std::env::temp_dir().join(format!(
+        "subline-clip-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)
+        .unwrap();
     let _ = std::fs::remove_file(&path);
     file
 }
@@ -208,11 +238,19 @@ fn what_an_app_copies_is_kept_and_chosen_again() {
     app.copy("first", false);
     app.serve("the same text rises", |_| texts(&c) == ["first", "second"]);
     let entries = list(&c);
-    assert_eq!(entries[0].app_id.as_deref(), Some("test.copier"), "the window that copied");
+    assert_eq!(
+        entries[0].app_id.as_deref(),
+        Some("test.copier"),
+        "the window that copied"
+    );
     c.send(Request::ClipboardPick(1));
     assert_eq!(texts(&c), ["second", "first"], "a pick goes to the top");
     assert_eq!(clipboard_text(&c), "second");
-    assert_eq!(texts(&c), ["second", "first"], "what the shell puts on the clipboard is not recorded again");
+    assert_eq!(
+        texts(&c),
+        ["second", "first"],
+        "what the shell puts on the clipboard is not recorded again"
+    );
 }
 
 #[test]
@@ -231,7 +269,9 @@ fn a_password_managers_secret_is_not_kept() {
 
 #[test]
 fn ignored_apps_and_the_lock_keep_nothing() {
-    let c = Compositor::new("1280x800").config("version = 1\n[clipboard]\nignore = \"org.keepassxc.*, test.ignored\"\n").start();
+    let c = Compositor::new("1280x800")
+        .config("version = 1\n[clipboard]\nignore = \"org.keepassxc.*, test.ignored\"\n")
+        .start();
     let mut app = App::open(&c, "test.ignored");
     app.copy("from an ignored app", false);
     app.copy("again", false);
@@ -288,16 +328,26 @@ fn the_panel_filters_as_typed_and_keeps_the_keys_from_the_app() {
     }
     let entered = app.client.state.entered;
     c.action(Action::Clipboard);
-    wait_for("the panel out", || Some(panel(&c)).filter(|p| p.open && p.rows.len() == 3));
+    wait_for("the panel out", || {
+        Some(panel(&c)).filter(|p| p.open && p.rows.len() == 3)
+    });
     assert!(panel(&c).rows[0].chosen, "the newest is picked");
     // The built-in input method types 2-bul Hangul: d k s is 안, still being composed.
     for code in [32, 37, 31] {
         key(&c, code);
     }
-    let p = wait_for("filtered", || Some(panel(&c)).filter(|p| p.filter == "안" && p.rows.len() == 2));
+    let p = wait_for("filtered", || {
+        Some(panel(&c)).filter(|p| p.filter == "안" && p.rows.len() == 2)
+    });
     assert_eq!(p.rows.iter().map(|r| r.entry).collect::<Vec<_>>(), [0, 2]);
     key(&c, 108);
-    wait_for("the next row picked", || panel(&c).rows.get(1).is_some_and(|r| r.chosen).then_some(()));
+    wait_for("the next row picked", || {
+        panel(&c)
+            .rows
+            .get(1)
+            .is_some_and(|r| r.chosen)
+            .then_some(())
+    });
     // A key that types nothing in the filter is the panel's too.
     key(&c, 59);
     key(&c, 28);
@@ -306,8 +356,15 @@ fn the_panel_filters_as_typed_and_keeps_the_keys_from_the_app() {
     for _ in 0..10 {
         app.client.pump();
     }
-    assert!(app.client.state.keys.is_empty(), "the app heard {:?}", app.client.state.keys);
-    assert_eq!(app.client.state.entered, entered, "the window kept the keyboard focus all along");
+    assert!(
+        app.client.state.keys.is_empty(),
+        "the app heard {:?}",
+        app.client.state.keys
+    );
+    assert_eq!(
+        app.client.state.entered, entered,
+        "the window kept the keyboard focus all along"
+    );
     assert_eq!(c.focused_app().as_deref(), Some("test.paster"));
     assert_eq!(panel(&c).filter, "", "the filter goes with the panel");
     assert_eq!(clipboard_text(&c), "안녕 세상");
@@ -323,24 +380,41 @@ fn a_finger_scrolls_the_rows_away_from_the_pick_and_a_key_brings_it_back() {
         app.serve(&t, |_| texts(&c).first().is_some_and(|f| *f == t));
     }
     c.action(Action::Clipboard);
-    let p = wait_for("the panel out", || Some(panel(&c)).filter(|p| p.open && p.rows.len() == 8));
+    let p = wait_for("the panel out", || {
+        Some(panel(&c)).filter(|p| p.open && p.rows.len() == 8)
+    });
     assert!(p.rows[0].chosen && p.rows[0].entry == 0);
     let mid = |r: [i32; 4]| c.at_px(((r[0] + r[2] / 2) as f64, (r[1] + r[3] / 2) as f64));
     c.replay_finger(&common::drag(mid(p.rows[6].rect), mid(p.rows[2].rect), 400));
     c.wait_still();
     let p = panel(&c);
-    assert!(p.rows[0].entry >= 4, "the rows stay where the finger left them: {:?}", p.rows.iter().map(|r| r.entry).collect::<Vec<_>>());
-    assert!(p.rows.iter().all(|r| !r.chosen), "the pick is out of sight, where it was");
+    assert!(
+        p.rows[0].entry >= 4,
+        "the rows stay where the finger left them: {:?}",
+        p.rows.iter().map(|r| r.entry).collect::<Vec<_>>()
+    );
+    assert!(
+        p.rows.iter().all(|r| !r.chosen),
+        "the pick is out of sight, where it was"
+    );
     assert!(p.rows.last().unwrap().entry <= 11);
 
     key(&c, 108);
     c.wait_still();
     let p = panel(&c);
-    assert_eq!((p.rows[0].entry, p.rows[0].chosen), (1, true), "the arrow's pick comes into sight");
+    assert_eq!(
+        (p.rows[0].entry, p.rows[0].chosen),
+        (1, true),
+        "the arrow's pick comes into sight"
+    );
 
     c.replay_finger(&common::drag(mid(p.rows[1].rect), mid(p.rows[6].rect), 400));
     c.wait_still();
-    assert_eq!(panel(&c).rows[0].entry, 0, "pulled past the top it comes back to it");
+    assert_eq!(
+        panel(&c).rows[0].entry,
+        0,
+        "pulled past the top it comes back to it"
+    );
 }
 
 #[test]
@@ -352,15 +426,22 @@ fn the_panel_calls_no_keyboard_and_a_key_touched_types_its_filter() {
         app.serve(t, |_| texts(&c).first().is_some_and(|f| f == t));
     }
     c.action(Action::Clipboard);
-    wait_for("the panel out", || Some(panel(&c)).filter(|p| p.open && p.rows.len() == 2));
+    wait_for("the panel out", || {
+        Some(panel(&c)).filter(|p| p.open && p.rows.len() == 2)
+    });
     c.wait_still();
     assert!(!c.state().osk, "picking from the list needs no keyboard");
     c.action(Action::ToggleKeyboard);
     wait_for("the keyboard called", || c.state().osk.then_some(()));
     c.wait_still();
     // A key beside the panel is the keyboard's: the panel stays and filters.
-    c.tap(common::keys::key_where(subline_osk_layout::Layer::Latin, |_, a| a == subline_osk_layout::Action::Char('b')));
-    let p = wait_for("filtered by touch", || Some(panel(&c)).filter(|p| !p.filter.is_empty()));
+    c.tap(common::keys::key_where(
+        subline_osk_layout::Layer::Latin,
+        |_, a| a == subline_osk_layout::Action::Char('b'),
+    ));
+    let p = wait_for("filtered by touch", || {
+        Some(panel(&c)).filter(|p| !p.filter.is_empty())
+    });
     assert!(p.open, "{p:?}");
 }
 
@@ -376,17 +457,35 @@ fn esc_closes_the_panel_and_clear_all_forgets() {
     wait_for("closed", || (!panel(&c).open).then_some(()));
     c.action(Action::Clipboard);
     let clear = wait_for("clear all", || panel(&c).clear.filter(|_| panel(&c).open));
-    c.tap(c.at_px((clear[0] as f64 + clear[2] as f64 / 2.0, clear[1] as f64 + clear[3] as f64 / 2.0)));
+    c.tap(c.at_px((
+        clear[0] as f64 + clear[2] as f64 / 2.0,
+        clear[1] as f64 + clear[3] as f64 / 2.0,
+    )));
     wait_for("forgotten", || texts(&c).is_empty().then_some(()));
     assert!(panel(&c).open, "clearing leaves the panel out");
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
-    fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl Dispatch<xdg_wm_base::XdgWmBase, ()> for State {
-    fn event(_: &mut Self, wm: &xdg_wm_base::XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        _: &mut Self,
+        wm: &xdg_wm_base::XdgWmBase,
+        event: xdg_wm_base::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let xdg_wm_base::Event::Ping { serial } = event {
             wm.pong(serial);
         }
@@ -394,7 +493,14 @@ impl Dispatch<xdg_wm_base::XdgWmBase, ()> for State {
 }
 
 impl Dispatch<xdg_surface::XdgSurface, ()> for State {
-    fn event(state: &mut Self, xdg: &xdg_surface::XdgSurface, event: xdg_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        xdg: &xdg_surface::XdgSurface,
+        event: xdg_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let xdg_surface::Event::Configure { serial } = event {
             xdg.ack_configure(serial);
             state.configured.get_or_insert((640, 480));
@@ -403,7 +509,14 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for State {
 }
 
 impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
-    fn event(state: &mut Self, _: &xdg_toplevel::XdgToplevel, event: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &xdg_toplevel::XdgToplevel,
+        event: xdg_toplevel::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let xdg_toplevel::Event::Configure { width, height, .. } = event
             && width > 0
             && height > 0
@@ -414,21 +527,43 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
 }
 
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
-    fn event(state: &mut Self, _: &wl_keyboard::WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
             wl_keyboard::Event::Enter { .. } => state.entered += 1,
-            wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => state.keys.push(key),
+            wl_keyboard::Event::Key {
+                key,
+                state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+                ..
+            } => state.keys.push(key),
             _ => {}
         }
     }
 }
 
 impl Dispatch<wl_data_source::WlDataSource, ()> for State {
-    fn event(state: &mut Self, source: &wl_data_source::WlDataSource, event: wl_data_source::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        source: &wl_data_source::WlDataSource,
+        event: wl_data_source::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let wl_data_source::Event::Send { mime_type, fd } = event
             && let Some((_, text)) = state.sources.iter().find(|(s, _)| s == source)
         {
-            let body = if mime_type == HINT { "secret" } else { text.as_str() };
+            let body = if mime_type == HINT {
+                "secret"
+            } else {
+                text.as_str()
+            };
             let _ = std::io::Write::write_all(&mut std::fs::File::from(fd), body.as_bytes());
             state.asked.push(mime_type);
         }
@@ -436,7 +571,14 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for State {
 }
 
 impl Dispatch<ExtDataControlSourceV1, ()> for State {
-    fn event(state: &mut Self, source: &ExtDataControlSourceV1, event: ext_data_control_source_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        source: &ExtDataControlSourceV1,
+        event: ext_data_control_source_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let ext_data_control_source_v1::Event::Send { fd, .. } = event
             && let Some((_, text)) = state.control.iter().find(|(s, _)| s == source)
         {
@@ -446,7 +588,14 @@ impl Dispatch<ExtDataControlSourceV1, ()> for State {
 }
 
 impl Dispatch<ExtDataControlDeviceV1, ()> for State {
-    fn event(state: &mut Self, _: &ExtDataControlDeviceV1, event: ext_data_control_device_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ExtDataControlDeviceV1,
+        event: ext_data_control_device_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let ext_data_control_device_v1::Event::Selection { id } = event {
             state.selection = id;
         }
@@ -456,7 +605,15 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for State {
 }
 
 impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
-    fn event(_: &mut Self, _: &wl_data_device::WlDataDevice, _: wl_data_device::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &wl_data_device::WlDataDevice,
+        _: wl_data_device::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 
     event_created_child!(State, wl_data_device::WlDataDevice, [wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ())]);
 }
@@ -486,18 +643,30 @@ ignore!(
 fn a_click_on_the_top_bars_button_opens_the_history() {
     let c = Compositor::new("1280x800").config("version = 1\n").start();
     c.wait_still();
-    let (x, w) = wait_for("the clipboard's button drawn", || c.state().displays[0].top_bar_clipboard);
+    let (x, w) = wait_for("the clipboard's button drawn", || {
+        c.state().displays[0].top_bar_clipboard
+    });
     assert!(x > 640 && x + w < 1280, "on the right: {x} {w}");
-    assert_eq!(c.state().status.first().map(String::as_str), Some("clipboard"));
+    assert_eq!(
+        c.state().status.first().map(String::as_str),
+        Some("clipboard")
+    );
     let [px, py] = c.outputs().pointer;
     c.pointer_by(x as f64 + w as f64 / 2.0 - px, 16.0 - py);
     c.click();
     wait_for("the history open", || panel(&c).open.then_some(()));
     c.click();
-    wait_for("the history closed", || (!panel(&c).open && !c.state().animating).then_some(()));
+    wait_for("the history closed", || {
+        (!panel(&c).open && !c.state().animating).then_some(())
+    });
 
     c.configure("version = 1\n\n[clipboard]\nhistory = 0\n");
-    wait_for("no button drawn", || c.state().displays[0].top_bar_clipboard.is_none().then_some(()));
+    wait_for("no button drawn", || {
+        c.state().displays[0]
+            .top_bar_clipboard
+            .is_none()
+            .then_some(())
+    });
     assert!(!c.state().status.iter().any(|s| s == "clipboard"));
 }
 
@@ -508,14 +677,19 @@ fn control_centers_button_hands_over_to_the_history() {
     c.cc();
     c.wait_still();
     c.cc_tap("button:clipboard");
-    wait_for("the history in its place", || (panel(&c).open && c.state().control.is_none()).then_some(()));
+    wait_for("the history in its place", || {
+        (panel(&c).open && c.state().control.is_none()).then_some(())
+    });
     key(&c, 1);
     wait_for("the history closed", || (!panel(&c).open).then_some(()));
 
     c.configure("version = 1\n\n[clipboard]\nhistory = 0\n");
     c.action(Action::ControlCenter);
     c.wait_still();
-    assert!(!c.cc().hits.iter().any(|h| h.name == "button:clipboard"), "hidden while nothing is kept");
+    assert!(
+        !c.cc().hits.iter().any(|h| h.name == "button:clipboard"),
+        "hidden while nothing is kept"
+    );
 }
 
 #[test]
@@ -527,9 +701,19 @@ fn a_screenshot_goes_on_the_clipboard_too() {
     c.send(Request::Action(subline_ipc::Action::Screenshot));
     wait_for("capture mode", || c.state().capture);
     key(&c, 28);
-    wait_for("copied and told", || c.state().notification_list.iter().any(|n| n.summary == "스크린샷을 클립보드에 복사했어요").then_some(()));
+    wait_for("copied and told", || {
+        c.state()
+            .notification_list
+            .iter()
+            .any(|n| n.summary == "스크린샷을 클립보드에 복사했어요")
+            .then_some(())
+    });
     let png = clipboard_read(&c, "image/png");
-    let info = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap().info().clone();
+    let info = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .unwrap()
+        .info()
+        .clone();
     assert_eq!((info.width, info.height), (952, 1520));
     assert!(texts(&c).is_empty(), "a picture is not kept in the history");
     let _ = std::fs::remove_dir_all(&home);

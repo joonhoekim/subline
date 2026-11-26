@@ -1,6 +1,5 @@
 //! The settings table written out for people (Markdown) and tools (JSON).
 
-
 use subline_i18n::tr;
 
 use crate::*;
@@ -26,7 +25,12 @@ pub fn schema_markdown() -> String {
             Value::Color(c) => format!("\"{}\"", color_text(c)),
             Value::Text(t) => format!("\"{t}\""),
         };
-        out.push_str(&format!("| `{}` | {} | {} | {range} | {default} |\n", knob.key, knob.about(), knob.unit.text()));
+        out.push_str(&format!(
+            "| `{}` | {} | {} | {range} | {default} |\n",
+            knob.key,
+            knob.about(),
+            knob.unit.text()
+        ));
     }
     out
 }
@@ -54,7 +58,8 @@ pub fn schema_json() -> String {
             v
         })
         .collect();
-    serde_json::to_string_pretty(&serde_json::json!({ "version": VERSION, "knobs": knobs })).unwrap()
+    serde_json::to_string_pretty(&serde_json::json!({ "version": VERSION, "knobs": knobs }))
+        .unwrap()
 }
 
 pub(crate) fn value_json(value: Value) -> serde_json::Value {

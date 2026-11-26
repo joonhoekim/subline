@@ -51,7 +51,9 @@ impl Subline {
     /// the volume and the player still hear theirs (music plays on behind it) and nothing wakes;
     /// with it on they say the person is there, as any key.
     pub fn device_key(&mut self, code: u32, pressed: bool) -> bool {
-        let Some(key) = DeviceKey::of(code) else { return false };
+        let Some(key) = DeviceKey::of(code) else {
+            return false;
+        };
         if !pressed {
             if self.keys.device_repeat.is_some_and(|(k, _)| k == key) {
                 self.keys.device_repeat = None;
@@ -63,12 +65,20 @@ impl Subline {
             self.power_event(subline_power::Event::PowerKey);
             return true;
         }
-        if matches!(key, DeviceKey::VolumeUp | DeviceKey::VolumeDown | DeviceKey::BrightnessUp | DeviceKey::BrightnessDown) {
+        if matches!(
+            key,
+            DeviceKey::VolumeUp
+                | DeviceKey::VolumeDown
+                | DeviceKey::BrightnessUp
+                | DeviceKey::BrightnessDown
+        ) {
             self.device_repeat_start(key);
         }
         if self.power.display_off {
             match key {
-                DeviceKey::VolumeUp | DeviceKey::VolumeDown | DeviceKey::Mute => self.volume_key(key),
+                DeviceKey::VolumeUp | DeviceKey::VolumeDown | DeviceKey::Mute => {
+                    self.volume_key(key)
+                }
                 DeviceKey::Media(command) => self.providers.media_command(command),
                 _ => {}
             }
@@ -79,7 +89,9 @@ impl Subline {
         match key {
             DeviceKey::Power => {}
             DeviceKey::VolumeUp | DeviceKey::VolumeDown | DeviceKey::Mute => self.volume_key(key),
-            DeviceKey::BrightnessUp | DeviceKey::BrightnessDown | DeviceKey::BrightnessCycle => self.brightness_key(key),
+            DeviceKey::BrightnessUp | DeviceKey::BrightnessDown | DeviceKey::BrightnessCycle => {
+                self.brightness_key(key)
+            }
             DeviceKey::MicMute => self.mic_key(),
             DeviceKey::Media(command) => self.providers.media_command(command),
         }
@@ -91,18 +103,24 @@ impl Subline {
         let started = self.start_time.elapsed().as_micros() as u64;
         self.keys.device_repeat = Some((key, started));
         let delay = Duration::from_millis(self.settings.number("keyboard.repeat_delay_ms") as u64);
-        let _ = self.loop_handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
-            if state.keys.device_repeat != Some((key, started)) {
-                return TimeoutAction::Drop;
-            }
-            match key {
-                DeviceKey::BrightnessUp | DeviceKey::BrightnessDown if !state.power.display_off => state.brightness_key(key),
-                DeviceKey::VolumeUp | DeviceKey::VolumeDown => state.volume_key(key),
-                _ => {}
-            }
-            state.request_redraw();
-            TimeoutAction::ToDuration(STEP_EVERY)
-        });
+        let _ = self
+            .loop_handle
+            .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                if state.keys.device_repeat != Some((key, started)) {
+                    return TimeoutAction::Drop;
+                }
+                match key {
+                    DeviceKey::BrightnessUp | DeviceKey::BrightnessDown
+                        if !state.power.display_off =>
+                    {
+                        state.brightness_key(key)
+                    }
+                    DeviceKey::VolumeUp | DeviceKey::VolumeDown => state.volume_key(key),
+                    _ => {}
+                }
+                state.request_redraw();
+                TimeoutAction::ToDuration(STEP_EVERY)
+            });
     }
 }
 
@@ -115,7 +133,10 @@ mod tests {
         assert_eq!(DeviceKey::of(116), Some(DeviceKey::Power));
         assert_eq!(DeviceKey::of(225), Some(DeviceKey::BrightnessUp));
         assert_eq!(DeviceKey::of(248), Some(DeviceKey::MicMute));
-        assert_eq!(DeviceKey::of(164), Some(DeviceKey::Media(MediaCommand::PlayPause)));
+        assert_eq!(
+            DeviceKey::of(164),
+            Some(DeviceKey::Media(MediaCommand::PlayPause))
+        );
         assert_eq!(DeviceKey::of(30), None, "a letter is no system key");
     }
 }

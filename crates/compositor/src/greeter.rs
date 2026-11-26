@@ -42,7 +42,9 @@ const SHAKE: Duration = Duration::from_millis(450);
 enum Stage {
     Idle,
     /// create_session sent; the password goes with the first prompt.
-    Authenticating { answered: bool },
+    Authenticating {
+        answered: bool,
+    },
     Starting,
     Cancelling,
 }
@@ -79,7 +81,12 @@ struct Picker {
 
 impl Picker {
     fn new(sessions: bool, window_us: u64) -> Self {
-        Self { sessions, scroll: Scroller::default(), drag: None, velocity: VelocityTracker::new(window_us) }
+        Self {
+            sessions,
+            scroll: Scroller::default(),
+            drag: None,
+            velocity: VelocityTracker::new(window_us),
+        }
     }
 }
 
@@ -105,12 +112,19 @@ struct GreeterLayout {
 }
 
 impl Greeter {
-    pub fn new(handle: &smithay::reexports::calloop::LoopHandle<'static, crate::state::State>) -> Self {
-        let greetd = Greetd::connect(handle).map_err(|err| tracing::warn!(%err, "greetd")).ok();
+    pub fn new(
+        handle: &smithay::reexports::calloop::LoopHandle<'static, crate::state::State>,
+    ) -> Self {
+        let greetd = Greetd::connect(handle)
+            .map_err(|err| tracing::warn!(%err, "greetd"))
+            .ok();
         let users = users();
         let sessions = sessions();
         let (last_user, last_session) = remembered();
-        let user = users.iter().position(|u| Some(u) == last_user.as_ref()).unwrap_or(0);
+        let user = users
+            .iter()
+            .position(|u| Some(u) == last_user.as_ref())
+            .unwrap_or(0);
         let session = sessions
             .iter()
             .position(|s| Some(&s.0) == last_session.as_ref())
@@ -147,15 +161,27 @@ fn users() -> Vec<String> {
             if pw.is_null() {
                 break;
             }
-            let name = std::ffi::CStr::from_ptr((*pw).pw_name).to_string_lossy().into_owned();
-            let shell = if (*pw).pw_shell.is_null() { String::new() } else { std::ffi::CStr::from_ptr((*pw).pw_shell).to_string_lossy().into_owned() };
+            let name = std::ffi::CStr::from_ptr((*pw).pw_name)
+                .to_string_lossy()
+                .into_owned();
+            let shell = if (*pw).pw_shell.is_null() {
+                String::new()
+            } else {
+                std::ffi::CStr::from_ptr((*pw).pw_shell)
+                    .to_string_lossy()
+                    .into_owned()
+            };
             if is_login((*pw).pw_uid, &shell) && !users.contains(&name) {
                 users.push(name);
             }
         }
         libc::endpwent();
     }
-    if users.is_empty() { vec!["root".to_owned()] } else { users }
+    if users.is_empty() {
+        vec!["root".to_owned()]
+    } else {
+        users
+    }
 }
 
 fn is_login(uid: u32, shell: &str) -> bool {
@@ -164,23 +190,37 @@ fn is_login(uid: u32, shell: &str) -> bool {
 
 /// The wayland session entries of every data directory.
 fn sessions() -> Vec<(String, String, Vec<String>)> {
-    let mut sessions: Vec<(String, String, Vec<String>)> = crate::desktop::files_in(&crate::desktop::system_data_dirs(), "wayland-sessions", "desktop")
-        .into_iter()
-        .filter_map(|path| {
-            let entry = crate::desktop::Entry::read(&path)?;
-            Some((entry.get("Name")?.to_owned(), entry.get("Exec")?.to_owned(), crate::desktop::session_env(&path, &entry)))
-        })
-        .collect();
+    let mut sessions: Vec<(String, String, Vec<String>)> = crate::desktop::files_in(
+        &crate::desktop::system_data_dirs(),
+        "wayland-sessions",
+        "desktop",
+    )
+    .into_iter()
+    .filter_map(|path| {
+        let entry = crate::desktop::Entry::read(&path)?;
+        Some((
+            entry.get("Name")?.to_owned(),
+            entry.get("Exec")?.to_owned(),
+            crate::desktop::session_env(&path, &entry),
+        ))
+    })
+    .collect();
     sessions.sort();
     sessions.dedup_by(|a, b| a.0 == b.0);
     if sessions.is_empty() {
-        sessions.push(("subline".to_owned(), "subline-session".to_owned(), Vec::new()));
+        sessions.push((
+            "subline".to_owned(),
+            "subline-session".to_owned(),
+            Vec::new(),
+        ));
     }
     sessions
 }
 
 fn state_file() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/tmp".into());
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "/tmp".into());
     home.join(".local/state/subline/greeter")
 }
 
@@ -208,11 +248,18 @@ impl Subline {
     /// The top of the on-screen keyboard while it is up on display `here`, which the login card
     /// there stays above.
     pub fn greeter_keys(&self, here: &Here) -> Option<i32> {
-        self.osk_rect().filter(|_| self.osk_shown() == Some(here.display)).map(|(_, r)| r.loc.y)
+        self.osk_rect()
+            .filter(|_| self.osk_shown() == Some(here.display))
+            .map(|(_, r)| r.loc.y)
     }
 
     /// The login screen as drawn on display `here`; every display shows it.
-    pub fn greeter_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn greeter_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -221,7 +268,13 @@ impl Subline {
         self.parts(here, |p| match &mut p.greeter {
             Some(greeter) => {
                 let battery = battery(p.providers);
-                greeter.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), keys, typed, battery)
+                greeter.render(
+                    &p.cx,
+                    &mut crate::surfaces::draw!(p, renderer, scale),
+                    keys,
+                    typed,
+                    battery,
+                )
             }
             None => Vec::new(),
         })
@@ -229,7 +282,12 @@ impl Subline {
 
     /// A finger on display `here` while the login screen is up.
     /// The wheel on the greeter; the lock takes none.
-    pub fn greeter_wheel(&mut self, here: &Here, _pos: Point<f64, Logical>, delta: Point<f64, Logical>) {
+    pub fn greeter_wheel(
+        &mut self,
+        here: &Here,
+        _pos: Point<f64, Logical>,
+        delta: Point<f64, Logical>,
+    ) {
         if self.modal() != Some(crate::surfaces::ModalKind::Greeter) {
             return;
         }
@@ -260,9 +318,17 @@ impl Subline {
     }
     pub fn greetd_response(&mut self, response: std::io::Result<Response>) {
         tracing::debug!(?response, "greetd");
-        let password = self.field.as_ref().map(|f| f.text.clone()).unwrap_or_default();
-        let Some(greeter) = &mut self.greeter else { return };
-        let Some(greetd) = &greeter.greetd else { return };
+        let password = self
+            .field
+            .as_ref()
+            .map(|f| f.text.clone())
+            .unwrap_or_default();
+        let Some(greeter) = &mut self.greeter else {
+            return;
+        };
+        let Some(greetd) = &greeter.greetd else {
+            return;
+        };
         let fail = |greeter: &mut Greeter, message: String| {
             greeter.message = Some(message);
             greeter.stage = Stage::Cancelling;
@@ -278,27 +344,51 @@ impl Subline {
                 greeter.message = Some(tr!("greeter-error", error = err.to_string()));
                 greeter.stage = Stage::Idle;
             }
-            (Stage::Authenticating { answered: false }, Ok(Response::AuthMessage { info: false, .. })) => {
+            (
+                Stage::Authenticating { answered: false },
+                Ok(Response::AuthMessage { info: false, .. }),
+            ) => {
                 greeter.stage = Stage::Authenticating { answered: true };
-                greetd.request(Request::PostAuthMessageResponse { response: Some(password) });
+                greetd.request(Request::PostAuthMessageResponse {
+                    response: Some(password),
+                });
             }
-            (Stage::Authenticating { .. }, Ok(Response::AuthMessage { info: true, message, .. })) => {
+            (
+                Stage::Authenticating { .. },
+                Ok(Response::AuthMessage {
+                    info: true,
+                    message,
+                    ..
+                }),
+            ) => {
                 greeter.message = Some(message);
                 greetd.request(Request::PostAuthMessageResponse { response: None });
             }
             // A second prompt (another factor) is beyond this screen.
-            (Stage::Authenticating { answered: true }, Ok(Response::AuthMessage { message, .. })) => fail(greeter, message),
+            (
+                Stage::Authenticating { answered: true },
+                Ok(Response::AuthMessage { message, .. }),
+            ) => fail(greeter, message),
             (Stage::Authenticating { .. }, Ok(Response::Success)) => {
                 greeter.stage = Stage::Starting;
                 let (_, exec, env) = &greeter.sessions[greeter.session];
-                greetd.request(Request::StartSession { cmd: vec!["/bin/sh".into(), "-c".into(), exec.clone()], env: env.clone() });
+                greetd.request(Request::StartSession {
+                    cmd: vec!["/bin/sh".into(), "-c".into(), exec.clone()],
+                    env: env.clone(),
+                });
             }
             (Stage::Starting, Ok(Response::Success)) => {
                 let file = state_file();
                 if let Some(dir) = file.parent() {
                     let _ = fs::create_dir_all(dir);
                 }
-                let _ = fs::write(&file, format!("{}\n{}\n", greeter.users[greeter.user], greeter.sessions[greeter.session].0));
+                let _ = fs::write(
+                    &file,
+                    format!(
+                        "{}\n{}\n",
+                        greeter.users[greeter.user], greeter.sessions[greeter.session].0
+                    ),
+                );
                 // greetd starts the session once its greeter is gone.
                 self.loop_signal.stop();
                 return;
@@ -307,12 +397,25 @@ impl Subline {
                 if auth {
                     greeter.wrong = Some(Instant::now());
                 }
-                let message = if auth { tr!("greeter-wrong-password") } else { description };
+                let message = if auth {
+                    tr!("greeter-wrong-password")
+                } else {
+                    description
+                };
                 fail(greeter, message);
             }
             (_, Ok(other)) => tracing::debug!(?other, "greetd: unexpected"),
         }
-        if self.greeter.as_ref().is_some_and(|g| g.stage == Stage::Cancelling || g.stage == Stage::Idle) && self.greeter.as_ref().and_then(|g| g.message.as_ref()).is_some() {
+        if self
+            .greeter
+            .as_ref()
+            .is_some_and(|g| g.stage == Stage::Cancelling || g.stage == Stage::Idle)
+            && self
+                .greeter
+                .as_ref()
+                .and_then(|g| g.message.as_ref())
+                .is_some()
+        {
             if let Some(field) = &mut self.field {
                 field.text.clear();
             }
@@ -323,7 +426,12 @@ impl Subline {
 
 /// The battery as the login screen shows it: percent, and whether it charges.
 fn battery(providers: &crate::providers::Providers) -> Option<(u8, bool)> {
-    providers.battery.map(|b| (b.percent.round().clamp(0.0, 100.0) as u8, b.charge != subline_sysinfo::Charge::Discharging))
+    providers.battery.map(|b| {
+        (
+            b.percent.round().clamp(0.0, 100.0) as u8,
+            b.charge != subline_sysinfo::Charge::Discharging,
+        )
+    })
 }
 
 impl Greeter {
@@ -333,21 +441,38 @@ impl Greeter {
         let u = view.size.w.min(view.size.h) as f64 / 100.0;
         let px = |v: f64| v.round() as i32;
         let margin = px(14.0 * u);
-        let inner = if view.size.w > view.size.h { px(64.0 * u).min(view.size.w - margin) } else { view.size.w - margin };
+        let inner = if view.size.w > view.size.h {
+            px(64.0 * u).min(view.size.w - margin)
+        } else {
+            view.size.w - margin
+        };
         let x0 = view.loc.x + (view.size.w - inner) / 2;
         let row_h = px(7.0 * u).max(40);
         let dot = px(3.2 * u);
         let button_h = px(7.0 * u).max(44);
         let battery_h = row_h + inner / BATTERY_DOTS as i32 + px(2.0 * u);
-        let rest = px(2.4 * u) + px(6.0 * u) + 2 * row_h + if battery { battery_h } else { 0 } + px(3.0 * u) + row_h + dot + px(9.0 * u) + button_h;
+        let rest = px(2.4 * u)
+            + px(6.0 * u)
+            + 2 * row_h
+            + if battery { battery_h } else { 0 }
+            + px(3.0 * u)
+            + row_h
+            + dot
+            + px(9.0 * u)
+            + button_h;
         let floor = keys.unwrap_or(view.loc.y + view.size.h) - px(4.0 * u);
         let top = view.loc.y + px(0.10 * view.size.h as f64).max(px(6.0 * u));
         // The clock and the date under it: seven pitches each.
-        let clock_pitch = ((floor - top - rest) as f64 / 7.0 / (1.0 + DATE_SHARE) / u).clamp(CLOCK_PITCH.1, CLOCK_PITCH.0) * u;
-        let clock_pitch = clock_pitch.min(inner as f64 / crate::parts::numeral_size("00:00", 1.0).w.max(1) as f64);
+        let clock_pitch = ((floor - top - rest) as f64 / 7.0 / (1.0 + DATE_SHARE) / u)
+            .clamp(CLOCK_PITCH.1, CLOCK_PITCH.0)
+            * u;
+        let clock_pitch = clock_pitch
+            .min(inner as f64 / crate::parts::numeral_size("00:00", 1.0).w.max(1) as f64);
         let clock_h = px(7.0 * clock_pitch);
         let date_h = px(7.0 * DATE_SHARE * clock_pitch);
-        let top = top.min(floor - rest - clock_h - date_h).max(view.loc.y + px(2.0 * u));
+        let top = top
+            .min(floor - rest - clock_h - date_h)
+            .max(view.loc.y + px(2.0 * u));
 
         let mut y = top + clock_h + px(2.4 * u);
         let date_top = y;
@@ -367,25 +492,54 @@ impl Greeter {
         let note = y + px(3.0 * u);
         y += px(9.0 * u);
         let button = Rectangle::new((x0, y).into(), (inner, button_h).into());
-        GreeterLayout { u, x0, inner, row_h, clock_pitch, clock_top: top, date_top, user, session, battery, password, dots, note, button }
+        GreeterLayout {
+            u,
+            x0,
+            inner,
+            row_h,
+            clock_pitch,
+            clock_top: top,
+            date_top,
+            user,
+            session,
+            battery,
+            password,
+            dots,
+            note,
+            button,
+        }
     }
 
-    fn picker_panel(&self, view: Rectangle<i32, Logical>, layout: &GreeterLayout, keys: Option<i32>) -> Option<(Rectangle<i32, Logical>, usize, f64)> {
+    fn picker_panel(
+        &self,
+        view: Rectangle<i32, Logical>,
+        layout: &GreeterLayout,
+        keys: Option<i32>,
+    ) -> Option<(Rectangle<i32, Logical>, usize, f64)> {
         let picker = self.picker.as_ref()?;
-        let (row, count) = if picker.sessions { (layout.session, self.sessions.len()) } else { (layout.user, self.users.len()) };
+        let (row, count) = if picker.sessions {
+            (layout.session, self.sessions.len())
+        } else {
+            (layout.user, self.users.len())
+        };
         let pad = (2.0 * layout.u).round() as i32;
         let floor = keys.unwrap_or(view.loc.y + view.size.h) - pad;
         let room = (floor - view.loc.y - pad).max(layout.row_h);
         let h = (count as i32 * layout.row_h).min(room);
         let top = row.loc.y.min(floor - h).max(view.loc.y + pad);
         let panel = Rectangle::new((row.loc.x, top).into(), (row.size.w, h).into());
-        Some((panel, count, (count as i32 * layout.row_h - h).max(0) as f64))
+        Some((
+            panel,
+            count,
+            (count as i32 * layout.row_h - h).max(0) as f64,
+        ))
     }
 
     /// How far sideways the dots are thrown by a wrong password, in widths of a dot.
     fn shake(&self, now: Instant) -> f64 {
         let Some(at) = self.wrong else { return 0.0 };
-        let t = crate::motion::timed(now.saturating_duration_since(at).as_secs_f64()) / SHAKE.as_secs_f64();
+        let t = crate::motion::timed(now.saturating_duration_since(at).as_secs_f64())
+            / SHAKE.as_secs_f64();
         if t >= 1.0 {
             return 0.0;
         }
@@ -393,7 +547,14 @@ impl Greeter {
     }
 
     /// A finger on the display `cx` is.
-    pub fn touch(&mut self, cx: &mut Cx, keys: Option<i32>, battery: bool, t_us: u64, event: TouchEvent) {
+    pub fn touch(
+        &mut self,
+        cx: &mut Cx,
+        keys: Option<i32>,
+        battery: bool,
+        t_us: u64,
+        event: TouchEvent,
+    ) {
         let view = cx.viewport;
         let layout = Self::layout(view, keys, battery);
         if self.picker.is_some() {
@@ -406,7 +567,9 @@ impl Greeter {
             }
             return;
         };
-        let Some(pos) = self.pressed.take() else { return };
+        let Some(pos) = self.pressed.take() else {
+            return;
+        };
         if self.stage != Stage::Idle {
             return;
         }
@@ -426,17 +589,38 @@ impl Greeter {
     }
 
     /// The wheel over an open list of users or sessions goes along it, within its ends.
-    pub fn wheel(&mut self, cx: &mut Cx, keys: Option<i32>, battery: bool, delta: Point<f64, Logical>) {
+    pub fn wheel(
+        &mut self,
+        cx: &mut Cx,
+        keys: Option<i32>,
+        battery: bool,
+        delta: Point<f64, Logical>,
+    ) {
         let view = cx.viewport;
         let layout = Self::layout(view, keys, battery);
-        let Some((_, _, max)) = self.picker_panel(view, &layout, keys) else { return };
-        let Some(picker) = &mut self.picker else { return };
+        let Some((_, _, max)) = self.picker_panel(view, &layout, keys) else {
+            return;
+        };
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
         let target = (picker.scroll.slide.target + delta.y).clamp(0.0, max);
-        picker.scroll.slide.aim(target, Instant::now(), cx.config.spring_omega);
+        picker
+            .scroll
+            .slide
+            .aim(target, Instant::now(), cx.config.spring_omega);
         cx.redraw();
     }
 
-    fn picker_touch(&mut self, cx: &mut Cx, view: Rectangle<i32, Logical>, layout: &GreeterLayout, keys: Option<i32>, t_us: u64, event: TouchEvent) {
+    fn picker_touch(
+        &mut self,
+        cx: &mut Cx,
+        view: Rectangle<i32, Logical>,
+        layout: &GreeterLayout,
+        keys: Option<i32>,
+        t_us: u64,
+        event: TouchEvent,
+    ) {
         let panel = self.picker_panel(view, layout, keys);
         let row_h = layout.row_h as f64;
         let (threshold, gliding) = (cx.mm(cx.config.move_threshold_mm), cx.mm(10.0));
@@ -446,7 +630,9 @@ impl Greeter {
         };
         let now = Instant::now();
         let config = cx.config;
-        let Some(picker) = &mut self.picker else { return };
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
         match (event, pos, panel) {
             (TouchEvent::Down { .. }, Some(pos), _) => {
                 self.pressed = Some(pos);
@@ -467,16 +653,27 @@ impl Greeter {
             }
             (TouchEvent::Up { .. }, _, Some((rect, count, max))) => {
                 let moved = picker.drag.take().is_some_and(|d| d.1);
-                let Some(pos) = self.pressed.take() else { return };
+                let Some(pos) = self.pressed.take() else {
+                    return;
+                };
                 if moved {
-                    picker.scroll.fit(0.0, max, 0.0).release(picker.velocity.velocity(), now, config);
+                    picker.scroll.fit(0.0, max, 0.0).release(
+                        picker.velocity.velocity(),
+                        now,
+                        config,
+                    );
                     cx.redraw();
                     return;
                 }
                 if rect.to_f64().contains(pos) {
-                    let index = ((pos.y - rect.loc.y as f64 + picker.scroll.value(now)) / row_h) as usize;
+                    let index =
+                        ((pos.y - rect.loc.y as f64 + picker.scroll.value(now)) / row_h) as usize;
                     if index < count {
-                        if picker.sessions { self.session = index } else { self.user = index }
+                        if picker.sessions {
+                            self.session = index
+                        } else {
+                            self.user = index
+                        }
                     }
                 }
                 self.picker = None;
@@ -493,7 +690,10 @@ impl Greeter {
     }
 
     pub fn animating(&self) -> bool {
-        self.picker.as_ref().is_some_and(|p| p.scroll.slide.is_springing()) || self.shake(Instant::now()) != 0.0
+        self.picker
+            .as_ref()
+            .is_some_and(|p| p.scroll.slide.is_springing())
+            || self.shake(Instant::now()) != 0.0
     }
 
     /// Asks greetd for a session for the user picked; false if one is under way already.
@@ -501,19 +701,35 @@ impl Greeter {
         if self.stage != Stage::Idle {
             return false;
         }
-        let Some(greetd) = &self.greetd else { return false };
+        let Some(greetd) = &self.greetd else {
+            return false;
+        };
         self.message = None;
         self.stage = Stage::Authenticating { answered: false };
-        greetd.request(Request::CreateSession { username: self.users[self.user].clone() });
+        greetd.request(Request::CreateSession {
+            username: self.users[self.user].clone(),
+        });
         true
     }
 
     /// The login screen on the display `cx` is, `typed` characters into the password.
-    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, keys: Option<i32>, typed: usize, battery: Option<(u8, bool)>) -> Vec<ShellElement<R>>
+    pub fn render<R>(
+        &mut self,
+        cx: &Cx,
+        draw: &mut Draw<R>,
+        keys: Option<i32>,
+        typed: usize,
+        battery: Option<(u8, bool)>,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
-        let Draw { renderer, paint, icons, scale } = draw;
+        let Draw {
+            renderer,
+            paint,
+            icons,
+            scale,
+        } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let view = cx.viewport;
         let l = Self::layout(view, keys, battery.is_some());
@@ -523,48 +739,182 @@ impl Greeter {
         let busy = self.stage != Stage::Idle;
         let (label_size, value_size) = ((2.2 * u) as f32, (2.6 * u) as f32);
         let mut items: Items = Vec::new();
-        let text = |text: String, size: f32, color: [u8; 4], x: i32, mid: i32, align: Align| (Item::Text { text, size, color, x, mid, align }, 1.0);
+        let text = |text: String, size: f32, color: [u8; 4], x: i32, mid: i32, align: Align| {
+            (
+                Item::Text {
+                    text,
+                    size,
+                    color,
+                    x,
+                    mid,
+                    align,
+                },
+                1.0,
+            )
+        };
 
         let now = crate::time::now();
         if crate::parts::figured() {
-            items.push((Item::Figures { text: crate::time::clock(), pitch: l.clock_pitch, color: p.lit, x: x0, top: l.clock_top, align: Align::Left }, 1.0));
-            items.push((Item::Numeral { text: short_date(now.weekday, now.day, now.month), pitch: DATE_SHARE * l.clock_pitch, color: p.faint, x: x0, top: l.date_top, align: Align::Left }, 1.0));
+            items.push((
+                Item::Figures {
+                    text: crate::time::clock(),
+                    pitch: l.clock_pitch,
+                    color: p.lit,
+                    x: x0,
+                    top: l.clock_top,
+                    align: Align::Left,
+                },
+                1.0,
+            ));
+            items.push((
+                Item::Numeral {
+                    text: short_date(now.weekday, now.day, now.month),
+                    pitch: DATE_SHARE * l.clock_pitch,
+                    color: p.faint,
+                    x: x0,
+                    top: l.date_top,
+                    align: Align::Left,
+                },
+                1.0,
+            ));
         } else {
             let size = 5.6 * l.clock_pitch;
-            items.push(text(crate::time::clock(), size as f32, p.white, x0, l.clock_top + px(size * 1.25 / 2.0), Align::Left));
-            items.push(text(crate::time::date(), label_size, p.faint, x0, l.date_top + px(DATE_SHARE * l.clock_pitch * 3.5), Align::Left));
+            items.push(text(
+                crate::time::clock(),
+                size as f32,
+                p.white,
+                x0,
+                l.clock_top + px(size * 1.25 / 2.0),
+                Align::Left,
+            ));
+            items.push(text(
+                crate::time::date(),
+                label_size,
+                p.faint,
+                x0,
+                l.date_top + px(DATE_SHARE * l.clock_pitch * 3.5),
+                Align::Left,
+            ));
         }
 
         let mid = |r: Rectangle<i32, Logical>| r.loc.y + l.row_h / 2;
         let more = |n: usize| if n > 1 { " ▾" } else { "" };
         for (rect, label, value) in [
-            (l.user, tr!("greeter-user"), format!("{}{}", self.users[self.user], more(self.users.len()))),
-            (l.session, tr!("greeter-session-label"), format!("{}{}", self.sessions[self.session].0, more(self.sessions.len()))),
+            (
+                l.user,
+                tr!("greeter-user"),
+                format!("{}{}", self.users[self.user], more(self.users.len())),
+            ),
+            (
+                l.session,
+                tr!("greeter-session-label"),
+                format!(
+                    "{}{}",
+                    self.sessions[self.session].0,
+                    more(self.sessions.len())
+                ),
+            ),
         ] {
-            items.push(text(label.to_uppercase(), label_size, p.faint, x0, mid(rect), Align::Left));
-            items.push(text(value, value_size, p.white, right, mid(rect), Align::Right));
+            items.push(text(
+                label.to_uppercase(),
+                label_size,
+                p.faint,
+                x0,
+                mid(rect),
+                Align::Left,
+            ));
+            items.push(text(
+                value,
+                value_size,
+                p.white,
+                right,
+                mid(rect),
+                Align::Right,
+            ));
         }
         if let (Some(rect), Some((percent, charging))) = (l.battery, battery) {
-            items.push(text(tr!("lock-battery").to_uppercase(), label_size, p.faint, x0, mid(rect), Align::Left));
+            items.push(text(
+                tr!("lock-battery").to_uppercase(),
+                label_size,
+                p.faint,
+                x0,
+                mid(rect),
+                Align::Left,
+            ));
             let value = percent.to_string();
             let pitch = 0.5 * u;
             let top = mid(rect) - crate::parts::numeral_size(&value, pitch).h / 2;
-            items.push((Item::Figures { text: value, pitch, color: p.lit, x: right, top, align: Align::Right }, 1.0));
+            items.push((
+                Item::Figures {
+                    text: value,
+                    pitch,
+                    color: p.lit,
+                    x: right,
+                    top,
+                    align: Align::Right,
+                },
+                1.0,
+            ));
             let pitch = l.inner / BATTERY_DOTS as i32;
             let lit = ((percent as usize * BATTERY_DOTS + 50) / 100).min(BATTERY_DOTS);
-            let color = if percent <= LOW && !charging { p.red } else { p.lit };
-            let dots = Rectangle::new((x0 + (l.inner - pitch * BATTERY_DOTS as i32) / 2, rect.loc.y + l.row_h).into(), (pitch * BATTERY_DOTS as i32, pitch).into());
-            items.push((Item::Dots { rect: dots, colors: (0..BATTERY_DOTS).map(|i| if i < lit { color } else { p.unlit }).collect() }, 1.0));
+            let color = if percent <= LOW && !charging {
+                p.red
+            } else {
+                p.lit
+            };
+            let dots = Rectangle::new(
+                (
+                    x0 + (l.inner - pitch * BATTERY_DOTS as i32) / 2,
+                    rect.loc.y + l.row_h,
+                )
+                    .into(),
+                (pitch * BATTERY_DOTS as i32, pitch).into(),
+            );
+            items.push((
+                Item::Dots {
+                    rect: dots,
+                    colors: (0..BATTERY_DOTS)
+                        .map(|i| if i < lit { color } else { p.unlit })
+                        .collect(),
+                },
+                1.0,
+            ));
         }
 
-        items.push(text(tr!("lock-password").to_uppercase(), label_size, p.faint, x0, mid(l.password), Align::Left));
+        items.push(text(
+            tr!("lock-password").to_uppercase(),
+            label_size,
+            p.faint,
+            x0,
+            mid(l.password),
+            Align::Left,
+        ));
         let (dot, gap) = (l.dots.size.h, px(2.6 * u));
         let fits = ((l.inner + gap) / (dot + gap)).max(1) as usize;
         let shown = typed.max(6).min(fits);
         let lit = typed.min(shown);
-        let colors = (0..shown).map(|i| if i < lit { p.lit } else if i == lit && !busy { p.accent } else { p.unlit }).collect();
+        let colors = (0..shown)
+            .map(|i| {
+                if i < lit {
+                    p.lit
+                } else if i == lit && !busy {
+                    p.accent
+                } else {
+                    p.unlit
+                }
+            })
+            .collect();
         let shake = px(self.shake(cx.frame) * 1.5 * dot as f64);
-        items.push((Item::Dots { rect: Rectangle::new((x0 + shake, l.dots.loc.y).into(), (shown as i32 * (dot + gap), dot).into()), colors }, 1.0));
+        items.push((
+            Item::Dots {
+                rect: Rectangle::new(
+                    (x0 + shake, l.dots.loc.y).into(),
+                    (shown as i32 * (dot + gap), dot).into(),
+                ),
+                colors,
+            },
+            1.0,
+        ));
         let note = match (&self.message, busy) {
             (_, true) => Some((tr!("greeter-checking"), p.faint)),
             (Some(message), false) => Some((message.clone(), role(Role::GreeterWarn))),
@@ -575,36 +925,100 @@ impl Greeter {
         }
 
         let b = l.button;
-        items.push(text(tr!("greeter-log-in").to_uppercase(), (2.4 * u) as f32, if busy { p.faint } else { p.ground }, b.loc.x + b.size.w / 2, b.loc.y + b.size.h / 2, Align::Centre));
-        items.push((Item::Bar { rect: b, color: if busy { role(Role::GreeterBusy) } else { p.lit } }, 1.0));
-        items.push((Item::Solid { rect: view, color: role(Role::GreeterBg) }, 1.0));
+        items.push(text(
+            tr!("greeter-log-in").to_uppercase(),
+            (2.4 * u) as f32,
+            if busy { p.faint } else { p.ground },
+            b.loc.x + b.size.w / 2,
+            b.loc.y + b.size.h / 2,
+            Align::Centre,
+        ));
+        items.push((
+            Item::Bar {
+                rect: b,
+                color: if busy { role(Role::GreeterBusy) } else { p.lit },
+            },
+            1.0,
+        ));
+        items.push((
+            Item::Solid {
+                rect: view,
+                color: role(Role::GreeterBg),
+            },
+            1.0,
+        ));
 
         let mut elements = Vec::new();
         let frame = cx.frame;
         let picker = self.picker.as_ref().map(|picker| {
-            let names: Vec<String> = if picker.sessions { self.sessions.iter().map(|s| s.0.clone()).collect() } else { self.users.clone() };
-            (picker.scroll.value(frame), names, if picker.sessions { self.session } else { self.user })
+            let names: Vec<String> = if picker.sessions {
+                self.sessions.iter().map(|s| s.0.clone()).collect()
+            } else {
+                self.users.clone()
+            };
+            (
+                picker.scroll.value(frame),
+                names,
+                if picker.sessions {
+                    self.session
+                } else {
+                    self.user
+                },
+            )
         });
-        if let (Some((offset, names, chosen)), Some((panel, ..))) = (picker, self.picker_panel(view, &l, keys)) {
+        if let (Some((offset, names, chosen)), Some((panel, ..))) =
+            (picker, self.picker_panel(view, &l, keys))
+        {
             let radius = (1.4 * u).round() as i32;
             for (i, name) in names.iter().enumerate() {
                 let y = panel.loc.y + i as i32 * l.row_h - offset.round() as i32;
                 if y < panel.loc.y || y + l.row_h > panel.loc.y + panel.size.h {
                     continue;
                 }
-                let row = Rectangle::<i32, Logical>::new((panel.loc.x, y).into(), (panel.size.w, l.row_h).into());
-                let label = paint.label(name, value_size, if i == chosen { p.white } else { p.faint }, scale);
-                let loc = Point::from((row.loc.x + (row.size.w - label.size.w) / 2, row.loc.y + (row.size.h - label.size.h) / 2));
+                let row = Rectangle::<i32, Logical>::new(
+                    (panel.loc.x, y).into(),
+                    (panel.size.w, l.row_h).into(),
+                );
+                let label = paint.label(
+                    name,
+                    value_size,
+                    if i == chosen { p.white } else { p.faint },
+                    scale,
+                );
+                let loc = Point::from((
+                    row.loc.x + (row.size.w - label.size.w) / 2,
+                    row.loc.y + (row.size.h - label.size.h) / 2,
+                ));
                 elements.extend(label.shell(renderer, loc, scale, 1.0));
                 if i == chosen {
-                    let mark = Rectangle::<i32, Logical>::new((row.loc.x + 6, row.loc.y + 4).into(), (row.size.w - 12, row.size.h - 8).into());
-                    elements.extend(paint.rounded(mark.size, radius, p.accent, scale).shell(renderer, mark.loc, scale, 1.0));
+                    let mark = Rectangle::<i32, Logical>::new(
+                        (row.loc.x + 6, row.loc.y + 4).into(),
+                        (row.size.w - 12, row.size.h - 8).into(),
+                    );
+                    elements.extend(
+                        paint
+                            .rounded(mark.size, radius, p.accent, scale)
+                            .shell(renderer, mark.loc, scale, 1.0),
+                    );
                 }
             }
-            elements.extend(crate::parts::card(paint, renderer, panel, radius + 4, role(Role::GreeterPicker), scale, 1.0));
+            elements.extend(crate::parts::card(
+                paint,
+                renderer,
+                panel,
+                radius + 4,
+                role(Role::GreeterPicker),
+                scale,
+                1.0,
+            ));
         }
         let mut none = |_: &mut R, _: Rectangle<i32, Logical>, _: f32| None;
-        let mut tools = draw::Tools { paint, icons, solids: &mut self.solids, wallpaper: &mut none };
+        let mut tools = draw::Tools {
+            paint,
+            icons,
+            solids: &mut self.solids,
+            wallpaper: &mut none,
+        };
         elements.extend(draw::elements(items, &mut tools, renderer, scale));
         elements
     }

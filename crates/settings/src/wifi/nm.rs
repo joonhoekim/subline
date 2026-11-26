@@ -29,7 +29,12 @@ pub type Saved = HashMap<String, HashMap<String, OwnedValue>>;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ipv4 {
     Auto,
-    Manual { address: Ipv4Addr, prefix: u32, gateway: Option<Ipv4Addr>, dns: Vec<Ipv4Addr> },
+    Manual {
+        address: Ipv4Addr,
+        prefix: u32,
+        gateway: Option<Ipv4Addr>,
+        dns: Vec<Ipv4Addr>,
+    },
     /// A method not offered here (shared, link-local, disabled), left as it is.
     Other(String),
 }
@@ -55,28 +60,49 @@ fn to_wire(a: &Ipv4Addr) -> u32 {
 pub fn profile(saved: &Saved) -> Profile {
     let connection = saved.get("connection");
     let ipv4 = saved.get("ipv4");
-    let method = ipv4.and_then(|v| bus::get::<String>(v, "method")).unwrap_or_else(|| "auto".into());
-    let first = ipv4.and_then(|v| bus::get::<Vec<HashMap<String, OwnedValue>>>(v, "address-data")).and_then(|a| a.into_iter().next());
-    let address = first.as_ref().and_then(|a| bus::get::<String>(a, "address")).and_then(|a| a.parse().ok());
+    let method = ipv4
+        .and_then(|v| bus::get::<String>(v, "method"))
+        .unwrap_or_else(|| "auto".into());
+    let first = ipv4
+        .and_then(|v| bus::get::<Vec<HashMap<String, OwnedValue>>>(v, "address-data"))
+        .and_then(|a| a.into_iter().next());
+    let address = first
+        .as_ref()
+        .and_then(|a| bus::get::<String>(a, "address"))
+        .and_then(|a| a.parse().ok());
     let ipv4 = match (method.as_str(), address) {
         ("auto", _) => Ipv4::Auto,
         ("manual", Some(address)) => Ipv4::Manual {
             address,
-            prefix: first.as_ref().and_then(|a| bus::get(a, "prefix")).unwrap_or(24),
-            gateway: ipv4.and_then(|v| bus::get::<String>(v, "gateway")).and_then(|g| g.parse().ok()),
-            dns: ipv4.and_then(|v| bus::get::<Vec<u32>>(v, "dns")).unwrap_or_default().into_iter().map(from_wire).collect(),
+            prefix: first
+                .as_ref()
+                .and_then(|a| bus::get(a, "prefix"))
+                .unwrap_or(24),
+            gateway: ipv4
+                .and_then(|v| bus::get::<String>(v, "gateway"))
+                .and_then(|g| g.parse().ok()),
+            dns: ipv4
+                .and_then(|v| bus::get::<Vec<u32>>(v, "dns"))
+                .unwrap_or_default()
+                .into_iter()
+                .map(from_wire)
+                .collect(),
         },
         _ => Ipv4::Other(method),
     };
     Profile {
-        autoconnect: connection.and_then(|c| bus::get(c, "autoconnect")).unwrap_or(true),
+        autoconnect: connection
+            .and_then(|c| bus::get(c, "autoconnect"))
+            .unwrap_or(true),
         metered: connection.and_then(|c| bus::get(c, "metered")).unwrap_or(0),
         ipv4,
     }
 }
 
 fn owned(value: Value<'_>) -> OwnedValue {
-    value.try_to_owned().expect("no file descriptors in a connection's settings")
+    value
+        .try_to_owned()
+        .expect("no file descriptors in a connection's settings")
 }
 
 /// Writes `to` into `saved`, touching only what differs from what is there: everything else of
@@ -102,15 +128,26 @@ pub fn apply(saved: &mut Saved, to: &Profile) {
         Ipv4::Auto => {
             ipv4.insert("method".into(), owned(Value::from("auto")));
         }
-        Ipv4::Manual { address, prefix, gateway, dns } => {
+        Ipv4::Manual {
+            address,
+            prefix,
+            gateway,
+            dns,
+        } => {
             ipv4.insert("method".into(), owned(Value::from("manual")));
-            let entry: HashMap<&str, Value> = HashMap::from([("address", Value::from(address.to_string())), ("prefix", Value::from(*prefix))]);
+            let entry: HashMap<&str, Value> = HashMap::from([
+                ("address", Value::from(address.to_string())),
+                ("prefix", Value::from(*prefix)),
+            ]);
             ipv4.insert("address-data".into(), owned(Value::from(vec![entry])));
             if let Some(gateway) = gateway {
                 ipv4.insert("gateway".into(), owned(Value::from(gateway.to_string())));
             }
             if !dns.is_empty() {
-                ipv4.insert("dns".into(), owned(Value::from(dns.iter().map(to_wire).collect::<Vec<u32>>())));
+                ipv4.insert(
+                    "dns".into(),
+                    owned(Value::from(dns.iter().map(to_wire).collect::<Vec<u32>>())),
+                );
             }
         }
         Ipv4::Other(_) => {}
@@ -133,8 +170,17 @@ pub fn manual(address: &str, prefix: u32, gateway: &str, dns: &str) -> Result<Ip
         "" => None,
         g => Some(g.parse().map_err(|_| Bad::Gateway)?),
     };
-    let dns = dns.split([',', ' ']).filter(|d| !d.is_empty()).map(|d| d.parse().map_err(|_| Bad::Dns)).collect::<Result<_, _>>()?;
-    Ok(Ipv4::Manual { address, prefix: prefix.clamp(1, 32), gateway, dns })
+    let dns = dns
+        .split([',', ' '])
+        .filter(|d| !d.is_empty())
+        .map(|d| d.parse().map_err(|_| Bad::Dns))
+        .collect::<Result<_, _>>()?;
+    Ok(Ipv4::Manual {
+        address,
+        prefix: prefix.clamp(1, 32),
+        gateway,
+        dns,
+    })
 }
 
 /// The settings that can hold secrets, which GetSettings leaves out.
@@ -171,13 +217,37 @@ pub struct Addresses {
 }
 
 pub async fn addresses(bus: &Connection, device: &str) -> zbus::Result<Addresses> {
-    let config = bus::get::<OwnedObjectPath>(&bus::props(bus, NM, device, DEVICE).await?, "Ip4Config").map(|p| p.to_string()).filter(|p| p != "/");
-    let Some(config) = config else { return Ok(Addresses::default()) };
+    let config =
+        bus::get::<OwnedObjectPath>(&bus::props(bus, NM, device, DEVICE).await?, "Ip4Config")
+            .map(|p| p.to_string())
+            .filter(|p| p != "/");
+    let Some(config) = config else {
+        return Ok(Addresses::default());
+    };
     let props = bus::props(bus, NM, &config, IP4_CONFIG).await?;
-    let list = |key: &str| bus::get::<Vec<HashMap<String, OwnedValue>>>(&props, key).unwrap_or_default();
-    let address = list("AddressData").iter().filter_map(|a| Some(format!("{}/{}", bus::get::<String>(a, "address")?, bus::get::<u32>(a, "prefix")?))).collect::<Vec<_>>().join(", ");
-    let dns = list("NameserverData").iter().filter_map(|a| bus::get::<String>(a, "address")).collect::<Vec<_>>().join(", ");
-    Ok(Addresses { address, gateway: bus::get(&props, "Gateway").unwrap_or_default(), dns })
+    let list =
+        |key: &str| bus::get::<Vec<HashMap<String, OwnedValue>>>(&props, key).unwrap_or_default();
+    let address = list("AddressData")
+        .iter()
+        .filter_map(|a| {
+            Some(format!(
+                "{}/{}",
+                bus::get::<String>(a, "address")?,
+                bus::get::<u32>(a, "prefix")?
+            ))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let dns = list("NameserverData")
+        .iter()
+        .filter_map(|a| bus::get::<String>(a, "address"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(Addresses {
+        address,
+        gateway: bus::get(&props, "Gateway").unwrap_or_default(),
+        dns,
+    })
 }
 
 #[cfg(test)]
@@ -185,36 +255,117 @@ mod tests {
     use super::*;
 
     fn saved(settings: &[(&str, &[(&str, Value<'static>)])]) -> Saved {
-        settings.iter().map(|(name, values)| ((*name).to_owned(), values.iter().map(|(k, v)| ((*k).to_owned(), owned(v.clone()))).collect())).collect()
+        settings
+            .iter()
+            .map(|(name, values)| {
+                (
+                    (*name).to_owned(),
+                    values
+                        .iter()
+                        .map(|(k, v)| ((*k).to_owned(), owned(v.clone())))
+                        .collect(),
+                )
+            })
+            .collect()
     }
 
     #[test]
     fn a_profile_read_and_written() {
         let mut home = saved(&[
-            ("connection", &[("id", Value::from("home")), ("type", Value::from("802-11-wireless"))]),
-            ("802-11-wireless-security", &[("key-mgmt", Value::from("wpa-psk")), ("psk", Value::from("secret"))]),
-            ("ipv4", &[("method", Value::from("auto")), ("dns", Value::from(vec![to_wire(&Ipv4Addr::new(9, 9, 9, 9))]))]),
+            (
+                "connection",
+                &[
+                    ("id", Value::from("home")),
+                    ("type", Value::from("802-11-wireless")),
+                ],
+            ),
+            (
+                "802-11-wireless-security",
+                &[
+                    ("key-mgmt", Value::from("wpa-psk")),
+                    ("psk", Value::from("secret")),
+                ],
+            ),
+            (
+                "ipv4",
+                &[
+                    ("method", Value::from("auto")),
+                    (
+                        "dns",
+                        Value::from(vec![to_wire(&Ipv4Addr::new(9, 9, 9, 9))]),
+                    ),
+                ],
+            ),
         ]);
         let was = profile(&home);
-        assert_eq!(was, Profile { autoconnect: true, metered: 0, ipv4: Ipv4::Auto });
+        assert_eq!(
+            was,
+            Profile {
+                autoconnect: true,
+                metered: 0,
+                ipv4: Ipv4::Auto
+            }
+        );
 
         let untouched = home.clone();
         apply(&mut home, &was);
         assert_eq!(home, untouched, "nothing changed, nothing written");
 
-        apply(&mut home, &Profile { autoconnect: false, metered: 1, ipv4: Ipv4::Auto });
-        assert_eq!(profile(&home), Profile { autoconnect: false, metered: 1, ipv4: Ipv4::Auto });
-        assert_eq!(home["ipv4"], untouched["ipv4"], "the addresses were not changed: a name server set elsewhere stays");
-        assert_eq!(home["802-11-wireless-security"], untouched["802-11-wireless-security"], "the password goes back with the rest");
+        apply(
+            &mut home,
+            &Profile {
+                autoconnect: false,
+                metered: 1,
+                ipv4: Ipv4::Auto,
+            },
+        );
+        assert_eq!(
+            profile(&home),
+            Profile {
+                autoconnect: false,
+                metered: 1,
+                ipv4: Ipv4::Auto
+            }
+        );
+        assert_eq!(
+            home["ipv4"], untouched["ipv4"],
+            "the addresses were not changed: a name server set elsewhere stays"
+        );
+        assert_eq!(
+            home["802-11-wireless-security"], untouched["802-11-wireless-security"],
+            "the password goes back with the rest"
+        );
 
         let fixed = manual(" 192.168.1.50 ", 24, "192.168.1.1", "1.1.1.1, 8.8.8.8").unwrap();
-        apply(&mut home, &Profile { autoconnect: false, metered: 1, ipv4: fixed.clone() });
+        apply(
+            &mut home,
+            &Profile {
+                autoconnect: false,
+                metered: 1,
+                ipv4: fixed.clone(),
+            },
+        );
         assert_eq!(profile(&home).ipv4, fixed);
-        assert_eq!(bus::get::<Vec<u32>>(&home["ipv4"], "dns").unwrap()[0].to_ne_bytes(), [1, 1, 1, 1], "network byte order");
+        assert_eq!(
+            bus::get::<Vec<u32>>(&home["ipv4"], "dns").unwrap()[0].to_ne_bytes(),
+            [1, 1, 1, 1],
+            "network byte order"
+        );
 
-        apply(&mut home, &Profile { autoconnect: false, metered: 1, ipv4: Ipv4::Auto });
+        apply(
+            &mut home,
+            &Profile {
+                autoconnect: false,
+                metered: 1,
+                ipv4: Ipv4::Auto,
+            },
+        );
         assert_eq!(profile(&home).ipv4, Ipv4::Auto);
-        assert_eq!(home["ipv4"].len(), 1, "the manual address, gateway and name servers go with the method");
+        assert_eq!(
+            home["ipv4"].len(),
+            1,
+            "the manual address, gateway and name servers go with the method"
+        );
     }
 
     #[test]
@@ -222,14 +373,29 @@ mod tests {
         let mut shared = saved(&[("ipv4", &[("method", Value::from("shared"))])]);
         assert_eq!(profile(&shared).ipv4, Ipv4::Other("shared".into()));
         let untouched = shared["ipv4"].clone();
-        apply(&mut shared, &Profile { autoconnect: false, metered: 0, ipv4: Ipv4::Other("shared".into()) });
+        apply(
+            &mut shared,
+            &Profile {
+                autoconnect: false,
+                metered: 0,
+                ipv4: Ipv4::Other("shared".into()),
+            },
+        );
         assert_eq!(shared["ipv4"], untouched);
         assert!(!profile(&shared).autoconnect);
     }
 
     #[test]
     fn typed_addresses() {
-        assert_eq!(manual("10.0.0.2", 8, "", ""), Ok(Ipv4::Manual { address: Ipv4Addr::new(10, 0, 0, 2), prefix: 8, gateway: None, dns: vec![] }));
+        assert_eq!(
+            manual("10.0.0.2", 8, "", ""),
+            Ok(Ipv4::Manual {
+                address: Ipv4Addr::new(10, 0, 0, 2),
+                prefix: 8,
+                gateway: None,
+                dns: vec![]
+            })
+        );
         assert_eq!(manual("10.0.0", 8, "", ""), Err(Bad::Address));
         assert_eq!(manual("10.0.0.2", 8, "gw", ""), Err(Bad::Gateway));
         assert_eq!(manual("10.0.0.2", 8, "", "1.1.1.1 x"), Err(Bad::Dns));
@@ -237,11 +403,13 @@ mod tests {
 
     #[test]
     fn signal_icons() {
-        assert_eq!(signal_icon(100), "network-wireless-signal-excellent-symbolic");
+        assert_eq!(
+            signal_icon(100),
+            "network-wireless-signal-excellent-symbolic"
+        );
         assert_eq!(signal_icon(60), "network-wireless-signal-good-symbolic");
         assert_eq!(signal_icon(40), "network-wireless-signal-ok-symbolic");
         assert_eq!(signal_icon(10), "network-wireless-signal-weak-symbolic");
         assert_eq!(signal_icon(0), "network-wireless-signal-none-symbolic");
     }
-
 }

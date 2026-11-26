@@ -17,7 +17,9 @@ use smithay::reexports::{
 };
 use subline_i18n::tr;
 use subline_ipc::PowerHook;
-use subline_power::{Effect, Event, KeyAction, KeyLogind, Knobs, LidAction, Lock, Policy, Screen, Sleep};
+use subline_power::{
+    Effect, Event, KeyAction, KeyLogind, Knobs, LidAction, Lock, Policy, Screen, Sleep,
+};
 use subline_sysinfo::Charge;
 
 use crate::{
@@ -165,7 +167,8 @@ fn knobs(s: &subline_config::Settings, idle: bool) -> Knobs {
         suspend_ac: minutes("power.suspend_idle_min_ac").filter(|_| idle),
         lid: LidAction::of(s.choice("power.lid")).unwrap_or(LidAction::Suspend),
         key: KeyAction::of(s.choice("power.key")).unwrap_or(KeyAction::OffLock),
-        empty: subline_power::EmptyAction::of(s.choice("power.critical_action")).unwrap_or(subline_power::EmptyAction::Suspend),
+        empty: subline_power::EmptyAction::of(s.choice("power.critical_action"))
+            .unwrap_or(subline_power::EmptyAction::Suspend),
     }
 }
 
@@ -183,10 +186,13 @@ impl Subline {
             });
             self.power.logind = Some(logind::start(tx));
             self.providers_watch(Consumer::BatteryWarning, 1);
-            let _ = self.loop_handle.insert_source(Timer::from_duration(BATTERY_CHECK), |_, _, state| {
-                state.power_battery_check();
-                TimeoutAction::ToDuration(BATTERY_CHECK)
-            });
+            let _ = self.loop_handle.insert_source(
+                Timer::from_duration(BATTERY_CHECK),
+                |_, _, state| {
+                    state.power_battery_check();
+                    TimeoutAction::ToDuration(BATTERY_CHECK)
+                },
+            );
         }
         self.power_settings();
     }
@@ -195,8 +201,16 @@ impl Subline {
     /// locks, and with `logind` the sleep is heard so the key that wakes the machine only wakes it.
     pub fn power_greeter(&mut self, logind: bool) {
         let k = knobs(&self.settings, false);
-        let key = if k.key == KeyAction::OffLock { KeyAction::Off } else { k.key };
-        self.power.knobs = Knobs { lock: false, key, ..k };
+        let key = if k.key == KeyAction::OffLock {
+            KeyAction::Off
+        } else {
+            k.key
+        };
+        self.power.knobs = Knobs {
+            lock: false,
+            key,
+            ..k
+        };
         if logind {
             let tx = crate::state::to_loop(&self.loop_handle, |state, signal| {
                 state.power_logind(signal);
@@ -214,7 +228,8 @@ impl Subline {
         if self.power.lock_hold {
             self.power.knobs.lock = false;
         }
-        let key = KeyLogind::of(self.settings.choice("power.key_logind")).unwrap_or(KeyLogind::Auto);
+        let key =
+            KeyLogind::of(self.settings.choice("power.key_logind")).unwrap_or(KeyLogind::Auto);
         if self.power.logind.is_some() && self.power.key_logind != Some(key) {
             self.power.key_logind = Some(key);
             self.power_logind_do(logind::Command::PowerKey(key));
@@ -253,10 +268,12 @@ impl Subline {
             return None;
         }
         let after = Duration::from_secs_f64(minutes * 60.0);
-        let _ = self.loop_handle.insert_source(Timer::from_duration(after), |_, _, state| {
-            state.power_event(Event::Tick);
-            TimeoutAction::Drop
-        });
+        let _ = self
+            .loop_handle
+            .insert_source(Timer::from_duration(after), |_, _, state| {
+                state.power_event(Event::Tick);
+                TimeoutAction::Drop
+            });
         Some(self.power_now() + after)
     }
 
@@ -271,22 +288,38 @@ impl Subline {
         self.power.inhibitors.retain(|s| s.is_alive());
         // Behind the lock no window is seen to keep the screen on, and the portal's idle
         // inhibit, which apps take for the same video, holds as little.
-        let inhibited = (!self.power.inhibitors.is_empty() || self.portal.inhibits.idle() || self.power.keep_awake) && !self.lock.locked;
+        let inhibited = (!self.power.inhibitors.is_empty()
+            || self.portal.inhibits.idle()
+            || self.power.keep_awake)
+            && !self.lock.locked;
         if inhibited != self.power.inhibited {
             self.power.inhibited = inhibited;
-            let fx = self.power.policy.handle(now, Event::IdleInhibit(inhibited), &self.power.knobs);
+            let fx =
+                self.power
+                    .policy
+                    .handle(now, Event::IdleInhibit(inhibited), &self.power.knobs);
             self.power_do(fx);
         }
         let suspend = self.portal.inhibits.suspend() || self.power.keep_awake;
         if suspend != self.power.suspend_inhibited {
             self.power.suspend_inhibited = suspend;
-            let fx = self.power.policy.handle(now, Event::SuspendInhibit(suspend), &self.power.knobs);
+            let fx =
+                self.power
+                    .policy
+                    .handle(now, Event::SuspendInhibit(suspend), &self.power.knobs);
             self.power_do(fx);
         }
-        let ac = self.power.ac_told.unwrap_or_else(|| self.providers.battery.is_none_or(|b| b.charge != Charge::Discharging));
+        let ac = self.power.ac_told.unwrap_or_else(|| {
+            self.providers
+                .battery
+                .is_none_or(|b| b.charge != Charge::Discharging)
+        });
         if self.power.on_ac != Some(ac) {
             self.power.on_ac = Some(ac);
-            let fx = self.power.policy.handle(now, Event::Ac(ac), &self.power.knobs);
+            let fx = self
+                .power
+                .policy
+                .handle(now, Event::Ac(ac), &self.power.knobs);
             self.power_do(fx);
         }
     }
@@ -299,16 +332,26 @@ impl Subline {
         if self.power.keep_awake_until.is_some_and(|u| now >= u) {
             self.keep_awake_set(false);
         }
-        if matches!(event, Event::Lock | Event::SessionLock) && self.power.lock_hold && self.settings.flag("lock.hold_ends_on_lock") {
+        if matches!(event, Event::Lock | Event::SessionLock)
+            && self.power.lock_hold
+            && self.settings.flag("lock.hold_ends_on_lock")
+        {
             self.lock_hold_set(false);
         }
         self.power_sync();
         let now = self.power_now();
         let fx = self.power.policy.handle(now, event, &self.power.knobs);
-        if fx.iter().any(|e| matches!(e, Effect::Lock | Effect::Suspend)) && self.providers.torch_on {
+        if fx
+            .iter()
+            .any(|e| matches!(e, Effect::Lock | Effect::Suspend))
+            && self.providers.torch_on
+        {
             self.providers.set_torch(false);
         }
-        if fx.iter().any(|e| matches!(e, Effect::Lock | Effect::Suspend | Effect::PowerOff)) {
+        if fx
+            .iter()
+            .any(|e| matches!(e, Effect::Lock | Effect::Suspend | Effect::PowerOff))
+        {
             let idle_s = self.power.policy.idle_for(now).as_secs();
             tracing::info!(?event, idle_s, ac = ?self.power.on_ac, ?fx, "power");
         } else if !fx.is_empty() {
@@ -325,7 +368,8 @@ impl Subline {
                 Effect::Dim => {
                     if let Some(b) = self.providers.brightness() {
                         self.power.dimmed_from = Some(b);
-                        self.providers.set_brightness((b * DIM).max(subline_power::DIMMEST.min(b)));
+                        self.providers
+                            .set_brightness((b * DIM).max(subline_power::DIMMEST.min(b)));
                         self.request_redraw();
                     }
                 }
@@ -399,19 +443,26 @@ impl Subline {
     /// A timer for the next idle step. One already set for sooner stays: when it fires it sees
     /// what is due then.
     fn power_arm(&mut self) {
-        let Some(due) = self.power.policy.next_due(&self.power.knobs) else { return };
-        let at = due.checked_sub(self.power.ahead).unwrap_or_else(Instant::now).max(Instant::now());
+        let Some(due) = self.power.policy.next_due(&self.power.knobs) else {
+            return;
+        };
+        let at = due
+            .checked_sub(self.power.ahead)
+            .unwrap_or_else(Instant::now)
+            .max(Instant::now());
         if self.power.armed.is_some_and(|(armed, _)| armed <= at) {
             return;
         }
         if let Some((_, token)) = self.power.armed.take() {
             self.loop_handle.remove(token);
         }
-        let token = self.loop_handle.insert_source(Timer::from_deadline(at), |_, _, state| {
-            state.power.armed = None;
-            state.power_event(Event::Tick);
-            TimeoutAction::Drop
-        });
+        let token = self
+            .loop_handle
+            .insert_source(Timer::from_deadline(at), |_, _, state| {
+                state.power.armed = None;
+                state.power_event(Event::Tick);
+                TimeoutAction::Drop
+            });
         self.power.armed = token.ok().map(|t| (at, t));
     }
 
@@ -442,7 +493,14 @@ impl Subline {
 
     pub fn power_state(&self) -> subline_ipc::PowerState {
         let p = &self.power.policy;
-        let crate::lock::LockState { holder, unlock, typed, tries, style, texts } = self.lock_state();
+        let crate::lock::LockState {
+            holder,
+            unlock,
+            typed,
+            tries,
+            style,
+            texts,
+        } = self.lock_state();
         subline_ipc::PowerState {
             screen: match p.screen {
                 Screen::On => "on",
@@ -480,7 +538,9 @@ impl Subline {
     }
 
     fn power_battery_check(&mut self) {
-        let Some(battery) = self.providers.battery else { return };
+        let Some(battery) = self.providers.battery else {
+            return;
+        };
         let level = battery.percent.round() as u8;
         if battery.charge != Charge::Discharging {
             self.power.warned = None;
@@ -490,11 +550,25 @@ impl Subline {
         if let Some(w) = due.filter(|w| self.power.warned.is_none_or(|warned| *w < warned)) {
             self.power.warned = Some(w);
             let summary = tr!("power-battery-left", level = level);
-            let body = if w <= 5 { tr!("power-charge-now") } else { tr!("power-charge") };
-            if w <= 5 {
-                self.notes_alarm(&tr!("power-battery"), &summary, &body, Some("battery-caution-symbolic".into()));
+            let body = if w <= 5 {
+                tr!("power-charge-now")
             } else {
-                self.notes_post(&tr!("power-battery"), &summary, &body, Some("battery-caution-symbolic".into()));
+                tr!("power-charge")
+            };
+            if w <= 5 {
+                self.notes_alarm(
+                    &tr!("power-battery"),
+                    &summary,
+                    &body,
+                    Some("battery-caution-symbolic".into()),
+                );
+            } else {
+                self.notes_post(
+                    &tr!("power-battery"),
+                    &summary,
+                    &body,
+                    Some("battery-caution-symbolic".into()),
+                );
             }
         }
     }
@@ -547,9 +621,15 @@ impl Subline {
     /// which may be read later), and when the pick changes. What is set by hand in between stays
     /// until then.
     pub fn profile_follow(&mut self) {
-        let Some(battery) = self.providers.battery.filter(|_| self.power.on) else { return };
+        let Some(battery) = self.providers.battery.filter(|_| self.power.on) else {
+            return;
+        };
         let on_battery = battery.charge == Charge::Discharging;
-        let pick = self.settings.choice(if on_battery { "power.profile_battery" } else { "power.profile_ac" });
+        let pick = self.settings.choice(if on_battery {
+            "power.profile_battery"
+        } else {
+            "power.profile_ac"
+        });
         let daemon = self.providers.power.saver.is_some();
         if self.power.profile_told == Some((on_battery, pick, daemon)) {
             return;
@@ -572,9 +652,12 @@ impl Subline {
     /// Below `power.critical_percent` while discharging: the arrangement is saved, the person is
     /// told, and the policy does `power.critical_action` half a minute on unless the charger comes.
     fn battery_empty_follow(&mut self) {
-        let Some(battery) = self.providers.battery.filter(|_| self.power.on) else { return };
+        let Some(battery) = self.providers.battery.filter(|_| self.power.on) else {
+            return;
+        };
         let limit = self.settings.number("power.critical_percent") * 100.0;
-        let empty = limit > 0.0 && battery.charge == Charge::Discharging && battery.percent <= limit;
+        let empty =
+            limit > 0.0 && battery.charge == Charge::Discharging && battery.percent <= limit;
         if std::mem::replace(&mut self.power.empty, empty) == empty {
             return;
         }
@@ -585,7 +668,12 @@ impl Subline {
                 "poweroff" => tr!("power-empty-poweroff"),
                 _ => tr!("power-charge-now"),
             };
-            self.notes_alarm(&tr!("power-battery"), &tr!("power-battery-left", level = battery.percent.round() as u8), &body, Some("battery-caution-symbolic".into()));
+            self.notes_alarm(
+                &tr!("power-battery"),
+                &tr!("power-battery-left", level = battery.percent.round() as u8),
+                &body,
+                Some("battery-caution-symbolic".into()),
+            );
         }
         self.power_event(Event::BatteryEmpty(empty));
     }
@@ -595,7 +683,9 @@ impl Subline {
     pub fn saver_battery(&mut self) {
         self.profile_follow();
         self.battery_empty_follow();
-        let Some(battery) = self.providers.battery.filter(|_| self.power.on) else { return };
+        let Some(battery) = self.providers.battery.filter(|_| self.power.on) else {
+            return;
+        };
         if battery.charge != Charge::Discharging {
             self.power.saver_low = false;
             if std::mem::take(&mut self.power.saver_auto) && self.saving() {
@@ -612,7 +702,12 @@ impl Subline {
             self.power.saver_auto = true;
             self.saver_set(true);
             let level = battery.percent.round() as u8;
-            self.notes_post(&tr!("power-battery"), &tr!("power-saver-on"), &tr!("power-battery-left", level = level), Some("power-profile-power-saver-symbolic".into()));
+            self.notes_post(
+                &tr!("power-battery"),
+                &tr!("power-saver-on"),
+                &tr!("power-battery-left", level = level),
+                Some("power-profile-power-saver-symbolic".into()),
+            );
         }
     }
 

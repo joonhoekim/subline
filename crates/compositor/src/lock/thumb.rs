@@ -39,12 +39,34 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
         let fh = px(9.0 * u);
         let small = 2.4 * u;
         let label = px(small * 1.25) + px(2.4 * u);
-        let rest = m.panel.keys_top.filter(|t| *t < bottom).unwrap_or(bottom - px(0.4 * view.size.h as f64)) - px(3.0 * u);
+        let rest = m
+            .panel
+            .keys_top
+            .filter(|t| *t < bottom)
+            .unwrap_or(bottom - px(0.4 * view.size.h as f64))
+            - px(3.0 * u);
         // Up from under the screen's edge with the keyboard.
         let field_bottom = rest + px((bottom + label + fh - rest) as f64 * (1.0 - reveal));
         let top = field_bottom - fh;
-        items.push((Item::Text { text: tr!("lock-password"), size: small as f32, color: MUTED, x: x0, mid: mid_of(top - label, small), align: Align::Left }, near));
-        draw::field(&mut items, &m.panel, Rectangle::new((x0, top).into(), (inner, fh).into()), u, ACCENT, near);
+        items.push((
+            Item::Text {
+                text: tr!("lock-password"),
+                size: small as f32,
+                color: MUTED,
+                x: x0,
+                mid: mid_of(top - label, small),
+                align: Align::Left,
+            },
+            near,
+        ));
+        draw::field(
+            &mut items,
+            &m.panel,
+            Rectangle::new((x0, top).into(), (inner, fh).into()),
+            u,
+            ACCENT,
+            near,
+        );
     }
 
     if away > 0.0 {
@@ -54,15 +76,57 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
         y -= px(small * 1.25);
         let dot = px(1.6 * u).max(2);
         let mid = mid_of(y, small);
-        items.push((Item::Text { text: line(m), size: small as f32, color: SOFT, x: x0 + dot + px(2.2 * u), mid, align: Align::Left }, away));
-        items.push((Item::Dots { rect: Rectangle::new((x0, mid - dot / 2).into(), (dot, dot).into()), colors: vec![ACCENT] }, away));
+        items.push((
+            Item::Text {
+                text: line(m),
+                size: small as f32,
+                color: SOFT,
+                x: x0 + dot + px(2.2 * u),
+                mid,
+                align: Align::Left,
+            },
+            away,
+        ));
+        items.push((
+            Item::Dots {
+                rect: Rectangle::new((x0, mid - dot / 2).into(), (dot, dot).into()),
+                colors: vec![ACCENT],
+            },
+            away,
+        ));
         y -= px(3.0 * u) + px(date * 1.25);
-        items.push((Item::Text { text: format!("{} · {}", m.weekday_short, m.month_day), size: date as f32, color: SOFT, x: x0, mid: mid_of(y, date), align: Align::Left }, away));
+        items.push((
+            Item::Text {
+                text: format!("{} · {}", m.weekday_short, m.month_day),
+                size: date as f32,
+                color: SOFT,
+                x: x0,
+                mid: mid_of(y, date),
+                align: Align::Left,
+            },
+            away,
+        ));
         y -= px(u) + px(clock);
-        items.push((Item::Text { text: m.clock.clone(), size: clock as f32, color: CLOCK, x: x0, mid: y + px(clock / 2.0), align: Align::Left }, away));
+        items.push((
+            Item::Text {
+                text: m.clock.clone(),
+                size: clock as f32,
+                color: CLOCK,
+                x: x0,
+                mid: y + px(clock / 2.0),
+                align: Align::Left,
+            },
+            away,
+        ));
     }
 
-    items.push((Item::Solid { rect: view, color: NIGHT }, 1.0));
+    items.push((
+        Item::Solid {
+            rect: view,
+            color: NIGHT,
+        },
+        1.0,
+    ));
     items
 }
 
@@ -76,15 +140,44 @@ mod tests {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
             let view = Rectangle::new((0, 0).into(), (952, 1520).into());
             let items = layout(&model(&facts(), Panel::default()), view);
-            assert_eq!(draw::texts(&items), ["알림 3  ·  80%  ·  10:30 디자인 리뷰", "수 · 10월 14일", "09:41"]);
+            assert_eq!(
+                draw::texts(&items),
+                [
+                    "알림 3  ·  80%  ·  10:30 디자인 리뷰",
+                    "수 · 10월 14일",
+                    "09:41"
+                ]
+            );
             for (item, _) in &items {
                 if let Item::Text { mid, x, .. } = item {
                     assert!(*mid > 1000 && *x < 200, "low on the left: {item:?}");
                 }
             }
-            let up = layout(&model(&facts(), Panel { reveal: 1.0, keys_top: Some(1000), ..Panel::default() }), view);
-            let field = up.iter().find_map(|(i, _)| if let Item::Bar { rect, .. } = i { Some(*rect) } else { None }).unwrap();
-            assert!(field.loc.y + field.size.h <= 1000 && field.loc.y + field.size.h > 950, "right above the keyboard: {field:?}");
+            let up = layout(
+                &model(
+                    &facts(),
+                    Panel {
+                        reveal: 1.0,
+                        keys_top: Some(1000),
+                        ..Panel::default()
+                    },
+                ),
+                view,
+            );
+            let field = up
+                .iter()
+                .find_map(|(i, _)| {
+                    if let Item::Bar { rect, .. } = i {
+                        Some(*rect)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap();
+            assert!(
+                field.loc.y + field.size.h <= 1000 && field.loc.y + field.size.h > 950,
+                "right above the keyboard: {field:?}"
+            );
         });
     }
 }

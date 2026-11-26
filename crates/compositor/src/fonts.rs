@@ -5,7 +5,11 @@ use std::path::PathBuf;
 
 use crate::state::Subline;
 
-const ROLES: [(&str, &str); 3] = [("appearance.fonts.sans", "sans-serif"), ("appearance.fonts.serif", "serif"), ("appearance.fonts.mono", "monospace")];
+const ROLES: [(&str, &str); 3] = [
+    ("appearance.fonts.sans", "sans-serif"),
+    ("appearance.fonts.serif", "serif"),
+    ("appearance.fonts.mono", "monospace"),
+];
 
 #[derive(Default)]
 pub struct Fonts {
@@ -15,12 +19,18 @@ pub struct Fonts {
 /// `$XDG_CONFIG_HOME/fontconfig/conf.d/50-subline.conf`: before the distribution's own aliases
 /// (60 and on), which a strong binding wins over anyway.
 fn path() -> PathBuf {
-    subline_config::file::config_dir().with_file_name("fontconfig").join("conf.d/50-subline.conf")
+    subline_config::file::config_dir()
+        .with_file_name("fontconfig")
+        .join("conf.d/50-subline.conf")
 }
 
 /// The file that makes each named family the first for its role; none when no family is named.
 fn conf(names: [&str; 3]) -> Option<String> {
-    let escaped = |name: &str| name.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let escaped = |name: &str| {
+        name.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
     let aliases: String = ROLES
         .iter()
         .zip(names)
@@ -47,7 +57,10 @@ impl Subline {
             return;
         }
         let written = match &now {
-            Some(text) => path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| subline_config::file::write_atomic(&path, text)),
+            Some(text) => path
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| subline_config::file::write_atomic(&path, text)),
             None => std::fs::remove_file(&path),
         };
         if let Err(err) = written {
@@ -71,7 +84,18 @@ mod tests {
         assert_eq!(conf(["", "", ""]), None);
         let text = conf(["", "", "A & B Mono"]).unwrap();
         assert_eq!(text.matches("<alias").count(), 1);
-        assert!(text.contains("<family>monospace</family><prefer><family>A &amp; B Mono</family></prefer>"), "{text}");
-        assert_eq!(conf(["Sans", "Serif", "Mono"]).unwrap().matches("<alias").count(), 3);
+        assert!(
+            text.contains(
+                "<family>monospace</family><prefer><family>A &amp; B Mono</family></prefer>"
+            ),
+            "{text}"
+        );
+        assert_eq!(
+            conf(["Sans", "Serif", "Mono"])
+                .unwrap()
+                .matches("<alias")
+                .count(),
+            3
+        );
     }
 }

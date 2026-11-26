@@ -18,7 +18,7 @@ use subline_config::{
 use subline_ipc::{ModeInfo, OutputChange, OutputInfo};
 
 use crate::{
-    displays::{is_builtin, display_key},
+    displays::{display_key, is_builtin},
     state::{State, Subline},
     transform::{of_transform, rotation_of, rotation_transform, to_transform},
 };
@@ -70,7 +70,10 @@ impl Head {
     /// connector name: which of the arrangement's entries for that id is its.
     fn twin_index<'a>(&self, heads: impl IntoIterator<Item = &'a Head>) -> usize {
         let id = self.id();
-        heads.into_iter().filter(|h| h.id() == id && h.name < self.name).count()
+        heads
+            .into_iter()
+            .filter(|h| h.id() == id && h.name < self.name)
+            .count()
     }
 
     pub fn preferred_mode(&self) -> Mode {
@@ -78,13 +81,20 @@ impl Head {
     }
 
     fn mode_of(&self, spec: &ModeSpec) -> Option<Mode> {
-        let list: Vec<(i32, i32, i32)> = self.modes.iter().map(|m| (m.size.w, m.size.h, m.refresh)).collect();
+        let list: Vec<(i32, i32, i32)> = self
+            .modes
+            .iter()
+            .map(|m| (m.size.w, m.size.h, m.refresh))
+            .collect();
         spec.pick(&list).map(|i| self.modes[i])
     }
 
     pub fn of_output(output: &Output, builtin: bool) -> Self {
         let p = output.physical_properties();
-        let mode = output.current_mode().unwrap_or(Mode { size: (0, 0).into(), refresh: 60_000 });
+        let mode = output.current_mode().unwrap_or(Mode {
+            size: (0, 0).into(),
+            refresh: 60_000,
+        });
         let base = format!("{}|{}|{}|", p.make, p.model, p.serial_number);
         let place = display_key(output).strip_prefix(&base).map(str::to_owned);
         Self {
@@ -129,7 +139,9 @@ pub fn path() -> PathBuf {
 }
 
 fn read() -> Displays {
-    let Ok(text) = std::fs::read_to_string(path()) else { return Displays::default() };
+    let Ok(text) = std::fs::read_to_string(path()) else {
+        return Displays::default();
+    };
     let (displays, warnings) = Displays::parse(&text);
     for warning in &warnings {
         tracing::warn!(path = %path().display(), "displays: {warning}");
@@ -146,11 +158,19 @@ fn write(displays: &Displays) -> Result<(), String> {
 struct Vrr(std::sync::Mutex<Option<bool>>);
 
 pub fn vrr_of(output: &Output) -> Option<bool> {
-    output.user_data().get::<Vrr>().and_then(|v| *v.0.lock().unwrap_or_else(|e| e.into_inner()))
+    output
+        .user_data()
+        .get::<Vrr>()
+        .and_then(|v| *v.0.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 pub fn vrr_set(output: &Output, state: Option<bool>) {
-    *output.user_data().get_or_insert_threadsafe(|| Vrr(std::sync::Mutex::new(None))).0.lock().unwrap_or_else(|e| e.into_inner()) = state;
+    *output
+        .user_data()
+        .get_or_insert_threadsafe(|| Vrr(std::sync::Mutex::new(None)))
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = state;
 }
 
 fn head_info(head: &Head, mode: Mode, scale: f64, transform: Transform) -> OutputInfo {
@@ -175,12 +195,20 @@ fn head_info(head: &Head, mode: Mode, scale: f64, transform: Transform) -> Outpu
 }
 
 fn spec(mode: Mode) -> ModeSpec {
-    ModeSpec { width: mode.size.w, height: mode.size.h, refresh_mhz: mode.refresh }
+    ModeSpec {
+        width: mode.size.w,
+        height: mode.size.h,
+        refresh_mhz: mode.refresh,
+    }
 }
 
 impl Outputs {
     pub fn load() -> Self {
-        Self { file: read(), watch: Some(Watch::new(path())), ..Default::default() }
+        Self {
+            file: read(),
+            watch: Some(Watch::new(path())),
+            ..Default::default()
+        }
     }
 }
 
@@ -191,17 +219,26 @@ impl Subline {
         if let Some(head) = self.outputs.heads.iter_mut().find(|h| h.builtin) {
             head.scale = scale;
         }
-        let Some(i) = self.displays.list.iter().position(|s| s.builtin) else { return };
+        let Some(i) = self.displays.list.iter().position(|s| s.builtin) else {
+            return;
+        };
         let output = self.displays.list[i].output.clone();
         if (output.current_scale().fractional_scale() - scale).abs() < 1e-6 {
             return;
         }
         tracing::info!(scale, "output scale");
-        output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
+        output.change_current_state(
+            None,
+            None,
+            Some(smithay::output::Scale::Fractional(scale)),
+            None,
+        );
         let main = self.grid_of_display(i);
         for window in self.grids.get(main).windows().chain(&self.dialogs) {
             window.with_surfaces(|_, states| {
-                smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale));
+                smithay::wayland::fractional_scale::with_fractional_scale(states, |f| {
+                    f.set_preferred_scale(scale)
+                });
             });
         }
         self.relayout();
@@ -209,15 +246,28 @@ impl Subline {
 
     /// A monitor connected; it is not shown until `outputs_plugged`.
     pub fn head_added(&mut self, head: Head) {
-        tracing::info!(name = head.name, id = head.id(), modes = head.modes.len(), "display connected");
+        tracing::info!(
+            name = head.name,
+            id = head.id(),
+            modes = head.modes.len(),
+            "display connected"
+        );
         self.outputs.heads.retain(|h| h.name != head.name);
-        let at = if head.builtin { 0 } else { self.outputs.heads.len() };
+        let at = if head.builtin {
+            0
+        } else {
+            self.outputs.heads.len()
+        };
         self.outputs.heads.insert(at, head);
     }
 
     /// A connected monitor reported other modes (a USB-C link coming up fully, for one).
     pub fn head_modes_changed(&mut self, head: Head) {
-        tracing::info!(name = head.name, modes = head.modes.len(), "display modes changed");
+        tracing::info!(
+            name = head.name,
+            modes = head.modes.len(),
+            "display modes changed"
+        );
         if let Some(h) = self.outputs.heads.iter_mut().find(|h| h.name == head.name) {
             h.modes = head.modes;
             h.preferred = head.preferred;
@@ -234,21 +284,37 @@ impl Subline {
     }
 
     fn display_index(&self, name: &str) -> Option<usize> {
-        self.displays.list.iter().position(|s| s.output.name() == name)
+        self.displays
+            .list
+            .iter()
+            .position(|s| s.output.name() == name)
     }
 
     /// The display a mirror shows, by name.
     fn mirror_source(&self, name: &str) -> Option<String> {
-        self.displays.mirrors.iter().find(|m| m.output.name() == name).map(|m| m.source.name())
+        self.displays
+            .mirrors
+            .iter()
+            .find(|m| m.output.name() == name)
+            .map(|m| m.source.name())
     }
 
     /// An output shown: a screen of its own, or a mirror of one of the screens with its own
     /// scale put aside; a mirror whose source is not shown gets a place of its own.
     fn show(&mut self, output: Output, head: &Head, target: &Target) {
-        let source = target.mirror.as_ref().and_then(|name| self.display_index(name)).map(|i| self.displays.list[i].output.clone());
+        let source = target
+            .mirror
+            .as_ref()
+            .and_then(|name| self.display_index(name))
+            .map(|i| self.displays.list[i].output.clone());
         match source {
             Some(source) => {
-                output.change_current_state(None, None, Some(Scale::Fractional(target.scale)), None);
+                output.change_current_state(
+                    None,
+                    None,
+                    Some(Scale::Fractional(target.scale)),
+                    None,
+                );
                 self.add_mirror(output, source);
             }
             None => {
@@ -264,7 +330,11 @@ impl Subline {
             .heads
             .iter()
             .map(|h| {
-                let mirror = self.displays.mirrors.iter().find(|m| m.output.name() == h.name);
+                let mirror = self
+                    .displays
+                    .mirrors
+                    .iter()
+                    .find(|m| m.output.name() == h.name);
                 let target = match (self.display_index(&h.name), mirror) {
                     (Some(i), _) => {
                         let s = &self.displays.list[i];
@@ -285,7 +355,10 @@ impl Subline {
                         position: None,
                         mirror: Some(m.source.name()),
                     },
-                    (None, None) => Target { enabled: !h.off, ..self.outputs_fresh(h) },
+                    (None, None) => Target {
+                        enabled: !h.off,
+                        ..self.outputs_fresh(h)
+                    },
                 };
                 (h.clone(), target)
             })
@@ -299,11 +372,18 @@ impl Subline {
         let sensor = self.rotation_wanted().map(rotation_transform);
         let (scale, transform) = match h.builtin {
             true => (h.scale, sensor.unwrap_or(h.transform)),
-            false => (last.and_then(|d| d.scale).unwrap_or(h.scale), last.and_then(|d| d.transform).map_or(Transform::Normal, to_transform)),
+            false => (
+                last.and_then(|d| d.scale).unwrap_or(h.scale),
+                last.and_then(|d| d.transform)
+                    .map_or(Transform::Normal, to_transform),
+            ),
         };
         Target {
             enabled: true,
-            mode: last.and_then(|d| d.mode).and_then(|m| h.mode_of(&m)).unwrap_or(h.preferred_mode()),
+            mode: last
+                .and_then(|d| d.mode)
+                .and_then(|m| h.mode_of(&m))
+                .unwrap_or(h.preferred_mode()),
             scale,
             transform,
             position: None,
@@ -323,24 +403,39 @@ impl Subline {
             .into_iter()
             .map(|(h, mut now)| {
                 now.enabled |= restore && h.builtin;
-                let Some(d) = arrangement.and_then(|a| a.get_nth(&h.id(), h.twin_index(&heads))) else { return (h, now) };
+                let Some(d) = arrangement.and_then(|a| a.get_nth(&h.id(), h.twin_index(&heads)))
+                else {
+                    return (h, now);
+                };
                 let mut t = now.clone();
                 t.enabled = d.enabled;
-                t.mode = d.mode.and_then(|m| h.mode_of(&m)).unwrap_or(h.preferred_mode());
+                t.mode = d
+                    .mode
+                    .and_then(|m| h.mode_of(&m))
+                    .unwrap_or(h.preferred_mode());
                 if !h.builtin {
                     t.scale = d.scale.unwrap_or(h.scale);
                     t.transform = d.transform.map_or(Transform::Normal, to_transform);
                 }
                 t.position = d.position.map(Point::from);
-                t.mirror = d.mirror.as_ref().and_then(|id| self.outputs.heads.iter().find(|m| m.id() == *id)).map(|m| m.name.clone());
+                t.mirror = d
+                    .mirror
+                    .as_ref()
+                    .and_then(|id| self.outputs.heads.iter().find(|m| m.id() == *id))
+                    .map(|m| m.name.clone());
                 (h, t)
             })
             .collect();
         for err in mirrors_check(&mut targets) {
             tracing::warn!(%err, "displays: not mirrored");
         }
-        let panel = targets.iter().find(|(h, _)| h.builtin).map(|(h, _)| h.name.clone());
-        let others_on = targets.iter().any(|(h, t)| !h.builtin && t.enabled && (t.mirror.is_none() || t.mirror != panel));
+        let panel = targets
+            .iter()
+            .find(|(h, _)| h.builtin)
+            .map(|(h, _)| h.name.clone());
+        let others_on = targets
+            .iter()
+            .any(|(h, t)| !h.builtin && t.enabled && (t.mirror.is_none() || t.mirror != panel));
         if self.switches.holds_panel(others_on) {
             for (_, t) in targets.iter_mut().filter(|(h, _)| h.builtin) {
                 t.enabled = false;
@@ -353,7 +448,6 @@ impl Subline {
         }
         targets
     }
-
 }
 
 impl State {
@@ -391,7 +485,9 @@ impl State {
         // the picture goes first; the connector stays driven unless it goes off.
         let mut kept = Vec::new();
         for (head, target) in &targets {
-            let Some(output) = self.displays.named(&head.name) else { continue };
+            let Some(output) = self.displays.named(&head.name) else {
+                continue;
+            };
             if target.enabled && self.mirror_source(&head.name) == target.mirror {
                 continue;
             }
@@ -416,7 +512,14 @@ impl State {
         let remade = self.outputs_modes(&targets, &mut lowered, &mut errors);
         // Those with a place first, so mirrors find what they show.
         for mirrors in [false, true] {
-            let on: Vec<&(Head, Target)> = targets.iter().filter(|(h, t)| t.enabled && t.mirror.is_some() == mirrors && self.displays.named(&h.name).is_none()).collect();
+            let on: Vec<&(Head, Target)> = targets
+                .iter()
+                .filter(|(h, t)| {
+                    t.enabled
+                        && t.mirror.is_some() == mirrors
+                        && self.displays.named(&h.name).is_none()
+                })
+                .collect();
             for (head, target) in on {
                 if let Some(k) = kept.iter().position(|o| o.name() == head.name) {
                     let output = kept.remove(k);
@@ -454,19 +557,32 @@ impl State {
         }
 
         for (head, target) in targets.iter().filter(|(_, t)| t.enabled) {
-            if let Some(m) = self.displays.mirrors.iter_mut().find(|m| m.output.name() == head.name) {
+            if let Some(m) = self
+                .displays
+                .mirrors
+                .iter_mut()
+                .find(|m| m.output.name() == head.name)
+            {
                 m.scale = target.scale;
                 if m.output.current_transform() != target.transform {
-                    m.output.change_current_state(None, Some(target.transform), None, None);
+                    m.output
+                        .change_current_state(None, Some(target.transform), None, None);
                 }
                 continue;
             }
-            let Some(i) = self.display_index(&head.name) else { continue };
+            let Some(i) = self.display_index(&head.name) else {
+                continue;
+            };
             let output = self.displays.list[i].output.clone();
             self.displays.list[i].place = target.position;
             if (output.current_scale().fractional_scale() - target.scale).abs() > 1e-6 {
                 tracing::info!(name = head.name, scale = target.scale, "display scale");
-                output.change_current_state(None, None, Some(Scale::Fractional(target.scale)), None);
+                output.change_current_state(
+                    None,
+                    None,
+                    Some(Scale::Fractional(target.scale)),
+                    None,
+                );
                 if head.builtin
                     && let Some(h) = self.outputs.heads.iter_mut().find(|h| h.name == head.name)
                 {
@@ -476,8 +592,12 @@ impl State {
             if output.current_transform() != target.transform {
                 match (head.builtin, rotation_of(target.transform)) {
                     (true, Some(rotation)) => self.apply_rotation(rotation),
-                    (true, None) => errors.push(format!("{}: the built-in display only turns", head.name)),
-                    (false, _) => output.change_current_state(None, Some(target.transform), None, None),
+                    (true, None) => {
+                        errors.push(format!("{}: the built-in display only turns", head.name))
+                    }
+                    (false, _) => {
+                        output.change_current_state(None, Some(target.transform), None, None)
+                    }
                 }
             }
         }
@@ -495,10 +615,17 @@ impl State {
 
     /// The displays shown take their targets' modes; a monitor short of room makes some. True if
     /// any was given a new one.
-    fn outputs_modes(&mut self, targets: &[(Head, Target)], lowered: &mut bool, errors: &mut Vec<String>) -> bool {
+    fn outputs_modes(
+        &mut self,
+        targets: &[(Head, Target)],
+        lowered: &mut bool,
+        errors: &mut Vec<String>,
+    ) -> bool {
         let mut remade = false;
         for (head, target) in targets.iter().filter(|(_, t)| t.enabled) {
-            let Some(output) = self.displays.named(&head.name) else { continue };
+            let Some(output) = self.displays.named(&head.name) else {
+                continue;
+            };
             let old = output.current_mode();
             if old == Some(target.mode) || head.builtin && *lowered {
                 continue;
@@ -512,25 +639,46 @@ impl State {
             }
             if let Err(err) = result {
                 tracing::warn!(name = head.name, mode = ?target.mode, ?old, %err, "mode failed; the one before stays");
-                errors.push(format!("{}: {}: {err}", head.name, spec(target.mode).text()));
+                errors.push(format!(
+                    "{}: {}: {err}",
+                    head.name,
+                    spec(target.mode).text()
+                ));
             }
         }
         remade
     }
 
     /// `head` on in `target`'s mode, or else its preferred one; what failed goes to `errors`.
-    fn outputs_enable(&mut self, head: &Head, target: &Target, errors: &mut Vec<String>) -> Option<Output> {
+    fn outputs_enable(
+        &mut self,
+        head: &Head,
+        target: &Target,
+        errors: &mut Vec<String>,
+    ) -> Option<Output> {
         let err = match self.backend.enable(head, target) {
             Ok(output) => return Some(output),
             Err(err) => err,
         };
         let preferred = head.preferred_mode();
         tracing::warn!(name = head.name, mode = ?target.mode, %err, "mode failed; the preferred one instead");
-        errors.push(format!("{}: {}: {err}", head.name, spec(target.mode).text()));
+        errors.push(format!(
+            "{}: {}: {err}",
+            head.name,
+            spec(target.mode).text()
+        ));
         if preferred == target.mode {
             return None;
         }
-        self.backend.enable(head, &Target { mode: preferred, ..target.clone() }).ok()
+        self.backend
+            .enable(
+                head,
+                &Target {
+                    mode: preferred,
+                    ..target.clone()
+                },
+            )
+            .ok()
     }
 
     /// The built-in panel gives up display hardware for display `for_name`: first it draws in a
@@ -538,15 +686,39 @@ impl State {
     /// gen9 parts one display buffer out by the pipes' widths, and beside a 4K monitor a 4K
     /// panel's compressed Y-tiled plane is left too little. False if it has nothing more to give.
     fn outputs_make_room(&mut self, for_name: &str) -> bool {
-        let Some(panel) = self.outputs.heads.iter().find(|h| h.builtin && h.name != for_name).cloned() else { return false };
-        let Some(output) = self.displays.named(&panel.name) else { return false };
+        let Some(panel) = self
+            .outputs
+            .heads
+            .iter()
+            .find(|h| h.builtin && h.name != for_name)
+            .cloned()
+        else {
+            return false;
+        };
+        let Some(output) = self.displays.named(&panel.name) else {
+            return false;
+        };
         if self.backend.redo_lean(&output, None) {
-            tracing::warn!(panel = panel.name, display = for_name, "displays: the panel draws leaner to make room");
+            tracing::warn!(
+                panel = panel.name,
+                display = for_name,
+                "displays: the panel draws leaner to make room"
+            );
             return true;
         }
-        let Some(now) = output.current_mode() else { return false };
+        let Some(now) = output.current_mode() else {
+            return false;
+        };
         let area = |m: &Mode| m.size.w as i64 * m.size.h as i64;
-        let Some(smaller) = panel.modes.iter().filter(|m| area(m) < area(&now)).max_by_key(|m| (area(m), m.refresh)).copied() else { return false };
+        let Some(smaller) = panel
+            .modes
+            .iter()
+            .filter(|m| area(m) < area(&now))
+            .max_by_key(|m| (area(m), m.refresh))
+            .copied()
+        else {
+            return false;
+        };
         match self.backend.set_mode(&output, smaller) {
             Ok(()) => {
                 tracing::warn!(panel = panel.name, from = ?now.size, to = ?smaller.size, display = for_name, "displays: the panel steps down to make room");
@@ -563,7 +735,9 @@ impl State {
     /// or off if it was coming on, and a monitor tries again with the panel stepped down.
     pub fn outputs_unfit(&mut self, output: &Output, proving: Proving) {
         let name = output.name();
-        let Some(head) = self.head(&name).cloned() else { return };
+        let Some(head) = self.head(&name).cloned() else {
+            return;
+        };
         if self.backend.redo_lean(output, Some(proving)) {
             return;
         }
@@ -595,18 +769,21 @@ impl State {
     /// its CRTC is being remade, and either misjudges the room.
     fn outputs_retry_soon(&mut self, name: &str, mode: Mode) {
         let name = name.to_owned();
-        let _ = self.loop_handle.insert_source(Timer::from_duration(ROOM_SETTLES), move |_, _, state| {
-            let mut targets = state.outputs_current();
-            if let Some((_, t)) = targets.iter_mut().find(|(h, _)| h.name == name) {
-                t.enabled = true;
-                t.mode = mode;
-            }
-            match state.outputs_apply(targets) {
-                Ok(()) => state.outputs_remember(),
-                Err(err) => tracing::warn!(name, %err, "displays: not even with the room made"),
-            }
-            TimeoutAction::Drop
-        });
+        let _ = self.loop_handle.insert_source(
+            Timer::from_duration(ROOM_SETTLES),
+            move |_, _, state| {
+                let mut targets = state.outputs_current();
+                if let Some((_, t)) = targets.iter_mut().find(|(h, _)| h.name == name) {
+                    t.enabled = true;
+                    t.mode = mode;
+                }
+                match state.outputs_apply(targets) {
+                    Ok(()) => state.outputs_remember(),
+                    Err(err) => tracing::warn!(name, %err, "displays: not even with the room made"),
+                }
+                TimeoutAction::Drop
+            },
+        );
     }
 
     /// Changes asked for (IPC, wlr-output-management), applied together and then remembered for
@@ -631,13 +808,21 @@ impl State {
                 t.enabled = on;
             }
             if let Some(text) = &change.mode {
-                let spec = ModeSpec::parse(text).ok_or_else(|| format!("bad mode {text}, want WxH or WxH@Hz"))?;
-                t.mode = head.mode_of(&spec).ok_or_else(|| format!("{} has no mode {text}", head.name))?;
+                let spec = ModeSpec::parse(text)
+                    .ok_or_else(|| format!("bad mode {text}, want WxH or WxH@Hz"))?;
+                t.mode = head
+                    .mode_of(&spec)
+                    .ok_or_else(|| format!("{} has no mode {text}", head.name))?;
             }
             if let Some(scale) = change.scale {
                 let range = if head.builtin { 0.5..=3.0 } else { 0.5..=4.0 };
                 if !range.contains(&scale) {
-                    return Err(format!("{}: scale {scale} is not within {}–{}", head.name, range.start(), range.end()));
+                    return Err(format!(
+                        "{}: scale {scale} is not within {}–{}",
+                        head.name,
+                        range.start(),
+                        range.end()
+                    ));
                 }
                 t.scale = scale;
                 if head.builtin {
@@ -645,22 +830,31 @@ impl State {
                 }
             }
             if let Some(text) = &change.transform {
-                let transform = conf::Transform::parse(text).ok_or_else(|| format!("bad transform {text}"))?;
+                let transform =
+                    conf::Transform::parse(text).ok_or_else(|| format!("bad transform {text}"))?;
                 if head.builtin && rotation_of(to_transform(transform)).is_none() {
-                    return Err(format!("{}: the built-in display only turns, it does not flip", head.name));
+                    return Err(format!(
+                        "{}: the built-in display only turns, it does not flip",
+                        head.name
+                    ));
                 }
                 t.transform = to_transform(transform);
             }
             if let Some([x, y]) = change.position {
                 let limit = conf::arrange::LIMIT;
                 if x.abs() > limit || y.abs() > limit {
-                    return Err(format!("{}: position {x},{y} is beyond ±{limit}", head.name));
+                    return Err(format!(
+                        "{}: position {x},{y} is beyond ±{limit}",
+                        head.name
+                    ));
                 }
                 t.position = Some((x, y).into());
             }
             match change.mirror.as_deref() {
                 Some("") => t.mirror = None,
-                Some(name) if !names.iter().any(|n| n == name) => return Err(format!("no display {name} to mirror")),
+                Some(name) if !names.iter().any(|n| n == name) => {
+                    return Err(format!("no display {name} to mirror"));
+                }
                 Some(name) => t.mirror = Some(name.to_owned()),
                 None => {}
             }
@@ -683,13 +877,16 @@ impl State {
         }
         result
     }
-
 }
 
 impl Subline {
     /// Keeps the arrangement of the monitors plugged in now, as it is.
     pub fn outputs_remember(&mut self) {
-        let before = self.outputs.file.find(&self.outputs.heads.iter().map(Head::id).collect::<Vec<_>>()).cloned();
+        let before = self
+            .outputs
+            .file
+            .find(&self.outputs.heads.iter().map(Head::id).collect::<Vec<_>>())
+            .cloned();
         let mut heads = self.outputs.heads.clone();
         heads.sort_by(|a, b| a.name.cmp(&b.name));
         let displays = heads
@@ -697,8 +894,15 @@ impl Subline {
             .map(|h| {
                 let id = h.id();
                 let nth = h.twin_index(&heads);
-                if let Some(m) = self.displays.mirrors.iter().find(|m| m.output.name() == h.name) {
-                    let source = self.head(&m.source.name()).map_or_else(|| display_key(&m.source), Head::id);
+                if let Some(m) = self
+                    .displays
+                    .mirrors
+                    .iter()
+                    .find(|m| m.output.name() == h.name)
+                {
+                    let source = self
+                        .head(&m.source.name())
+                        .map_or_else(|| display_key(&m.source), Head::id);
                     return conf::Display {
                         id,
                         enabled: true,
@@ -726,10 +930,18 @@ impl Subline {
                         }
                     }
                     None => {
-                        let was = before.as_ref().and_then(|a| a.get_nth(&id, nth)).cloned().unwrap_or_else(|| conf::Display::new(&id));
+                        let was = before
+                            .as_ref()
+                            .and_then(|a| a.get_nth(&id, nth))
+                            .cloned()
+                            .unwrap_or_else(|| conf::Display::new(&id));
                         // Off under a closed lid is for now, not to be remembered.
                         let enabled = h.builtin && self.switches.panel_held && was.enabled;
-                        conf::Display { enabled, mirror: None, ..was }
+                        conf::Display {
+                            enabled,
+                            mirror: None,
+                            ..was
+                        }
                     }
                 }
             })
@@ -751,8 +963,13 @@ impl Subline {
         let mut out = Vec::new();
         for (i, s) in self.displays.list.iter().enumerate() {
             let o = &s.output;
-            let (Some(mode), Some(view)) = (o.current_mode(), self.space.output_geometry(o)) else { continue };
-            let head = self.head(&o.name()).cloned().unwrap_or_else(|| Head::of_output(o, s.builtin));
+            let (Some(mode), Some(view)) = (o.current_mode(), self.space.output_geometry(o)) else {
+                continue;
+            };
+            let head = self
+                .head(&o.name())
+                .cloned()
+                .unwrap_or_else(|| Head::of_output(o, s.builtin));
             let at = o.current_location();
             out.push(OutputInfo {
                 name: o.name(),
@@ -761,14 +978,30 @@ impl Subline {
                 logical: [at.x, at.y, view.size.w, view.size.h],
                 enabled: true,
                 vrr: vrr_of(o),
-                ..head_info(&head, mode, o.current_scale().fractional_scale(), o.current_transform())
+                ..head_info(
+                    &head,
+                    mode,
+                    o.current_scale().fractional_scale(),
+                    o.current_transform(),
+                )
             });
         }
         for m in &self.displays.mirrors {
             let o = &m.output;
-            let Some(mode) = o.current_mode() else { continue };
-            let Some(logical) = out.iter().find(|s| s.name == m.source.name()).map(|s| s.logical) else { continue };
-            let head = self.head(&o.name()).cloned().unwrap_or_else(|| Head::of_output(o, false));
+            let Some(mode) = o.current_mode() else {
+                continue;
+            };
+            let Some(logical) = out
+                .iter()
+                .find(|s| s.name == m.source.name())
+                .map(|s| s.logical)
+            else {
+                continue;
+            };
+            let head = self
+                .head(&o.name())
+                .cloned()
+                .unwrap_or_else(|| Head::of_output(o, false));
             out.push(OutputInfo {
                 name: o.name(),
                 logical,
@@ -778,7 +1011,12 @@ impl Subline {
                 ..head_info(&head, mode, m.scale, o.current_transform())
             });
         }
-        for h in self.outputs.heads.iter().filter(|h| self.displays.named(&h.name).is_none()) {
+        for h in self
+            .outputs
+            .heads
+            .iter()
+            .filter(|h| self.displays.named(&h.name).is_none())
+        {
             let t = self.outputs_fresh(h);
             out.push(head_info(h, t.mode, t.scale, t.transform));
         }
@@ -790,7 +1028,11 @@ impl Subline {
 /// place of its own, not itself; the built-in panel does not mirror, as its touches would have
 /// nowhere to go.
 fn mirrors_check(targets: &mut [(Head, Target)]) -> Vec<String> {
-    let placed: Vec<String> = targets.iter().filter(|(_, t)| t.enabled && t.mirror.is_none()).map(|(h, _)| h.name.clone()).collect();
+    let placed: Vec<String> = targets
+        .iter()
+        .filter(|(_, t)| t.enabled && t.mirror.is_none())
+        .map(|(h, _)| h.name.clone())
+        .collect();
     let mut errors = Vec::new();
     for (h, t) in targets.iter_mut() {
         let Some(source) = &t.mirror else { continue };
@@ -812,5 +1054,13 @@ fn mirrors_check(targets: &mut [(Head, Target)]) -> Vec<String> {
 }
 
 fn modes_info(head: &Head) -> Vec<ModeInfo> {
-    head.modes.iter().enumerate().map(|(i, m)| ModeInfo { size: [m.size.w, m.size.h], refresh_mhz: m.refresh, preferred: i == head.preferred }).collect()
+    head.modes
+        .iter()
+        .enumerate()
+        .map(|(i, m)| ModeInfo {
+            size: [m.size.w, m.size.h],
+            refresh_mhz: m.refresh,
+            preferred: i == head.preferred,
+        })
+        .collect()
 }

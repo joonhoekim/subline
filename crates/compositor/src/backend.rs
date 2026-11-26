@@ -70,7 +70,17 @@ pub struct Rendered {
 
 impl Rendered {
     pub fn skipped() -> Self {
-        Self { outcome: Outcome::Skipped, build: Duration::ZERO, render: None, submit: None, elements: 0, states: None, turning: false, scanout: Default::default(), feedback: None }
+        Self {
+            outcome: Outcome::Skipped,
+            build: Duration::ZERO,
+            render: None,
+            submit: None,
+            elements: 0,
+            states: None,
+            turning: false,
+            scanout: Default::default(),
+            feedback: None,
+        }
     }
 }
 
@@ -86,9 +96,16 @@ pub fn make_output(head: &Head, target: &Target) -> Output {
             serial_number: head.serial.clone(),
         },
     );
-    output.change_current_state(Some(target.mode), Some(target.transform), Some(Scale::Fractional(target.scale)), None);
+    output.change_current_state(
+        Some(target.mode),
+        Some(target.transform),
+        Some(Scale::Fractional(target.scale)),
+        None,
+    );
     output.set_preferred(head.preferred_mode());
-    output.user_data().insert_if_missing(|| crate::displays::DisplayId(head.id()));
+    output
+        .user_data()
+        .insert_if_missing(|| crate::displays::DisplayId(head.id()));
     output
 }
 
@@ -103,9 +120,26 @@ impl Backend {
 
     pub fn caps(&self) -> BackendCaps {
         match self {
-            Self::Udev(_) => BackendCaps { drm: true, libinput: true, turn: true, shader: true, dmabuf: true, haptics: true, ..Default::default() },
-            Self::Headless(Headless::Gpu(_)) => BackendCaps { simulated: true, turn: true, shader: true, dmabuf: true, ..Default::default() },
-            Self::Headless(_) => BackendCaps { simulated: true, ..Default::default() },
+            Self::Udev(_) => BackendCaps {
+                drm: true,
+                libinput: true,
+                turn: true,
+                shader: true,
+                dmabuf: true,
+                haptics: true,
+                ..Default::default()
+            },
+            Self::Headless(Headless::Gpu(_)) => BackendCaps {
+                simulated: true,
+                turn: true,
+                shader: true,
+                dmabuf: true,
+                ..Default::default()
+            },
+            Self::Headless(_) => BackendCaps {
+                simulated: true,
+                ..Default::default()
+            },
         }
     }
 
@@ -191,7 +225,11 @@ impl Backend {
 
     /// `shot` as the screen is drawn now, with the renderer that draws it: RGBA rows from the
     /// top, and its size.
-    pub fn shot(&mut self, sub: &mut Subline, shot: &crate::screenshot::Shot) -> Result<(Vec<u8>, (u32, u32)), String> {
+    pub fn shot(
+        &mut self,
+        sub: &mut Subline,
+        shot: &crate::screenshot::Shot,
+    ) -> Result<(Vec<u8>, (u32, u32)), String> {
         match self {
             Self::Udev(udev) => sub.shot_with(udev.renderer(), shot),
             Self::Headless(headless) => match headless.renderer() {
@@ -203,7 +241,11 @@ impl Backend {
 
     /// As `shot`, through the frame's last stage: the screen shader shows as on the screen.
     /// Without a shader on the GPU, as `shot`.
-    pub fn shot_shaded(&mut self, sub: &mut Subline, shot: &crate::screenshot::Shot) -> Result<(Vec<u8>, (u32, u32)), String> {
+    pub fn shot_shaded(
+        &mut self,
+        sub: &mut Subline,
+        shot: &crate::screenshot::Shot,
+    ) -> Result<(Vec<u8>, (u32, u32)), String> {
         let staged = match self {
             Self::Udev(udev) => Some(udev.staged()),
             Self::Headless(headless) => headless.staged(),
@@ -237,7 +279,12 @@ impl Backend {
     }
 
     /// Copies clients asked for, made with the renderer that draws `output`.
-    pub fn capture(&mut self, sub: &mut Subline, output: &Output, captures: Vec<crate::capture::Capture>) {
+    pub fn capture(
+        &mut self,
+        sub: &mut Subline,
+        output: &Output,
+        captures: Vec<crate::capture::Capture>,
+    ) {
         match self {
             Self::Udev(udev) => sub.capture_with(udev.renderer(), output, captures),
             Self::Headless(headless) => match headless.renderer() {

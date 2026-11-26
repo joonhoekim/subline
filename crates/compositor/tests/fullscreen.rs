@@ -2,7 +2,6 @@
 
 mod common;
 
-
 use common::{
     Compositor,
     client::{Ask, TestWindow},
@@ -17,7 +16,9 @@ const F11: u32 = 87;
 
 /// Configured so and drawn: the compositor has the buffer.
 fn configured(w: &TestWindow, want: (u32, u32, bool)) {
-    wait_for(&format!("drawn as configured {want:?}"), || (w.drawn() == want).then_some(()));
+    wait_for(&format!("drawn as configured {want:?}"), || {
+        (w.drawn() == want).then_some(())
+    });
 }
 
 /// Whether the focused display's window of `app` is fullscreen, as IPC tells it.
@@ -30,7 +31,15 @@ fn fullscreen(compositor: &Compositor, app: &str) -> bool {
 fn a_window_asking_covers_its_display_over_the_top_bar_and_a_bar() {
     let compositor = Compositor::start("1520x952");
     let a = compositor.open("test.a", RED.0);
-    let spec = LayerSpec { layer: Layer::Top, anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, size: (0, 40), exclusive: 40, keyboard: KeyboardInteractivity::None, color: GREEN.0, popup: false };
+    let spec = LayerSpec {
+        layer: Layer::Top,
+        anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT,
+        size: (0, 40),
+        exclusive: 40,
+        keyboard: KeyboardInteractivity::None,
+        color: GREEN.0,
+        popup: false,
+    };
     let bar = TestLayer::open(&compositor.wayland, spec);
     wait_for("the bar", || (bar.size() == (1520, 40)).then_some(()));
     configured(&a, (1520, 880, false));
@@ -39,13 +48,19 @@ fn a_window_asking_covers_its_display_over_the_top_bar_and_a_bar() {
     configured(&a, (1520, 952, true));
     assert!(fullscreen(&compositor, "test.a"));
     // The tile was as wide already: only the picture says the taller buffer has come.
-    wait_for("drawn whole", || (compositor.screenshot().pixel((760, 940)) == RED.1).then_some(()));
+    wait_for("drawn whole", || {
+        (compositor.screenshot().pixel((760, 940)) == RED.1).then_some(())
+    });
     compositor.wait_still();
     let shot = compositor.screenshot();
     assert_eq!(shot.pixel((760, 10)), RED.1, "over the top bar");
     assert_eq!(shot.pixel((760, 50)), RED.1, "over the bar");
     assert_eq!(shot.pixel((760, 940)), RED.1, "over the handle");
-    assert_eq!(compositor.state().work_area, [0, 72, 1520, 880], "the others' room is as it was");
+    assert_eq!(
+        compositor.state().work_area,
+        [0, 72, 1520, 880],
+        "the others' room is as it was"
+    );
 
     a.ask(Ask::Unfullscreen);
     configured(&a, (1520, 880, false));
@@ -66,9 +81,16 @@ fn f11_toggles_the_focused_window_and_focus_moving_on_lets_go() {
     compositor.key(F11);
     configured(&b, (1520, 952, true));
     assert_eq!(a.configured(), (760, 920, false), "the other tile stays");
-    assert!(!b.text.keys.lock().unwrap().contains(&(F11, true)), "the shell's key, not the app's");
+    assert!(
+        !b.text.keys.lock().unwrap().contains(&(F11, true)),
+        "the shell's key, not the app's"
+    );
     compositor.wait_still();
-    assert_eq!(compositor.screenshot().pixel((100, 500)), GREEN.1, "over the other tile");
+    assert_eq!(
+        compositor.screenshot().pixel((100, 500)),
+        GREEN.1,
+        "over the other tile"
+    );
 
     compositor.key(F11);
     configured(&b, (760, 920, false));
@@ -92,12 +114,18 @@ fn closing_a_fullscreen_window_gives_its_tile_back() {
     configured(&a, (1520, 920, false));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
     compositor.wait_still();
-    assert_ne!(compositor.screenshot().pixel((760, 10)), RED.1, "the top bar");
+    assert_ne!(
+        compositor.screenshot().pixel((760, 10)),
+        RED.1,
+        "the top bar"
+    );
 }
 
 #[test]
 fn the_overview_shows_the_tile_and_the_cell_view_covers_again() {
-    let compositor = Compositor::new("1520x952").config(common::TWO_STAGES).start();
+    let compositor = Compositor::new("1520x952")
+        .config(common::TWO_STAGES)
+        .start();
     let _a = compositor.open("test.a", RED.0);
     let b = compositor.open("test.b", GREEN.0);
     b.ask(Ask::Fullscreen(None));
@@ -124,7 +152,9 @@ fn a_fullscreen_window_moved_to_another_cell_stays_fullscreen() {
     configured(&a, (1520, 952, true));
     let cell = compositor.current_cell();
     compositor.action(Action::MoveTileRight);
-    wait_for("the next cell", || (compositor.current_cell() == cell + 1).then_some(()));
+    wait_for("the next cell", || {
+        (compositor.current_cell() == cell + 1).then_some(())
+    });
     assert!(fullscreen(&compositor, "test.a"));
     assert_eq!(a.configured(), (1520, 952, true));
     compositor.wait_still();
@@ -138,11 +168,26 @@ fn fullscreen_on_another_display_goes_to_its_grid() {
     let b = compositor.open("test.b", RED.0);
     b.ask(Ask::Fullscreen(Some("headless-2".into())));
     configured(&b, (1280, 720, true));
-    let grids: Vec<usize> = compositor.state().grids.iter().map(|g| g.windows.len()).collect();
+    let grids: Vec<usize> = compositor
+        .state()
+        .grids
+        .iter()
+        .map(|g| g.windows.len())
+        .collect();
     assert_eq!(grids, [1, 1], "one window on each display");
     compositor.wait_still();
-    assert_eq!(compositor.screenshot_of(Some("headless-2")).pixel((640, 10)), RED.1, "over the monitor's top bar");
-    assert_ne!(compositor.screenshot().pixel((760, 10)), GREEN.1, "the panel's top bar stays");
+    assert_eq!(
+        compositor
+            .screenshot_of(Some("headless-2"))
+            .pixel((640, 10)),
+        RED.1,
+        "over the monitor's top bar"
+    );
+    assert_ne!(
+        compositor.screenshot().pixel((760, 10)),
+        GREEN.1,
+        "the panel's top bar stays"
+    );
 }
 
 #[test]
@@ -156,8 +201,16 @@ fn a_panel_pulled_over_a_fullscreen_window_brings_the_top_bar() {
 
     compositor.action(Action::Notifications);
     compositor.wait_still();
-    assert_ne!(compositor.screenshot().pixel((760, 10)), RED.1, "the top bar over it with the panel");
-    assert_eq!(a.configured(), (1520, 952, true), "the window stays as it is");
+    assert_ne!(
+        compositor.screenshot().pixel((760, 10)),
+        RED.1,
+        "the top bar over it with the panel"
+    );
+    assert_eq!(
+        a.configured(),
+        (1520, 952, true),
+        "the window stays as it is"
+    );
 
     compositor.action(Action::Notifications);
     compositor.wait_still();
@@ -166,7 +219,9 @@ fn a_panel_pulled_over_a_fullscreen_window_brings_the_top_bar() {
 
 #[test]
 fn going_fullscreen_and_back_turns_from_the_tile_and_back_to_it() {
-    let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n").start();
+    let compositor = Compositor::new("1520x952")
+        .config("version = 1\n[gesture]\nspring_omega = 8\n")
+        .start();
     let _a = compositor.open("test.a", RED.0);
     let b = compositor.open("test.b", GREEN.0);
     configured(&b, (760, 920, false));
@@ -174,7 +229,13 @@ fn going_fullscreen_and_back_turns_from_the_tile_and_back_to_it() {
     let id = compositor.window_id("test.b");
 
     compositor.key(F11);
-    let turning = wait_for("b turning to the whole display", || compositor.state().displays[0].turning.iter().find(|t| t.id == id).cloned());
+    let turning = wait_for("b turning to the whole display", || {
+        compositor.state().displays[0]
+            .turning
+            .iter()
+            .find(|t| t.id == id)
+            .cloned()
+    });
     assert!(turning.shown < 1000, "{turning:?}");
     configured(&b, (1520, 952, true));
     compositor.wait_still();
@@ -184,17 +245,29 @@ fn going_fullscreen_and_back_turns_from_the_tile_and_back_to_it() {
     assert_eq!(shot.pixel((760, 10)), GREEN.1, "over the top bar");
 
     compositor.key(F11);
-    let turning = wait_for("b turning back to its tile", || compositor.state().displays[0].turning.iter().find(|t| t.id == id).cloned());
+    let turning = wait_for("b turning back to its tile", || {
+        compositor.state().displays[0]
+            .turning
+            .iter()
+            .find(|t| t.id == id)
+            .cloned()
+    });
     assert!(turning.shown < 1000, "{turning:?}");
     configured(&b, (760, 920, false));
     compositor.wait_still();
     assert_eq!(compositor.state().displays[0].turning, []);
-    assert_eq!(compositor.screenshot().pixel((100, 500)), RED.1, "a's tile shows again");
+    assert_eq!(
+        compositor.screenshot().pixel((100, 500)),
+        RED.1,
+        "a's tile shows again"
+    );
 }
 
 #[test]
 fn a_closed_fullscreen_window_fades_over_the_top_bar() {
-    let compositor = Compositor::new("1520x952").config("version = 1\n[gesture]\nspring_omega = 8\n").start();
+    let compositor = Compositor::new("1520x952")
+        .config("version = 1\n[gesture]\nspring_omega = 8\n")
+        .start();
     let _a = compositor.open("test.a", RED.0);
     let b = compositor.open("test.b", GREEN.0);
     b.ask(Ask::Fullscreen(None));
@@ -202,11 +275,20 @@ fn a_closed_fullscreen_window_fades_over_the_top_bar() {
     compositor.wait_still();
 
     drop(b);
-    let closing = wait_for("b's ghost", || Some(compositor.state().displays[0].closing.clone()).filter(|c| !c.is_empty()));
+    let closing = wait_for("b's ghost", || {
+        Some(compositor.state().displays[0].closing.clone()).filter(|c| !c.is_empty())
+    });
     assert!(closing.iter().all(|&c| c > 0 && c <= 1000), "{closing:?}");
     compositor.wait_still();
-    assert!(compositor.state().displays[0].closing.is_empty(), "the ghost is gone");
-    assert_ne!(compositor.screenshot().pixel((760, 10)), GREEN.1, "the top bar");
+    assert!(
+        compositor.state().displays[0].closing.is_empty(),
+        "the ghost is gone"
+    );
+    assert_ne!(
+        compositor.screenshot().pixel((760, 10)),
+        GREEN.1,
+        "the top bar"
+    );
 }
 
 #[test]
@@ -221,10 +303,21 @@ fn the_hidden_top_bar_takes_no_taps_but_the_pulls_stay() {
         compositor.replay_finger(&[(0, x / 1520.0, 8.0 / 952.0)]);
         compositor.wait_still();
         let state = compositor.state();
-        assert_eq!((state.view, state.notifications, state.control_center), (subline_ipc::View::Cell, false, false), "a tap at x {x} over the hidden top bar");
+        assert_eq!(
+            (state.view, state.notifications, state.control_center),
+            (subline_ipc::View::Cell, false, false),
+            "a tap at x {x} over the hidden top bar"
+        );
     }
 
-    let pull = |x: f64| -> Vec<(u64, f64, f64)> { (0..8).map(|i| (i * 16_000, x, 0.002 + 0.06 * i as f64)).collect() };
+    let pull = |x: f64| -> Vec<(u64, f64, f64)> {
+        (0..8)
+            .map(|i| (i * 16_000, x, 0.002 + 0.06 * i as f64))
+            .collect()
+    };
     compositor.replay_finger(&pull(0.95));
-    assert!(compositor.state().control_center, "a pull still brings the control center");
+    assert!(
+        compositor.state().control_center,
+        "a pull still brings the control center"
+    );
 }

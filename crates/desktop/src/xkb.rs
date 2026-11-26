@@ -28,14 +28,27 @@ pub fn layouts() -> Vec<Layout> {
             Some(from_xkbcli(&String::from_utf8_lossy(&out.stdout)))
         });
     let mut layouts = found.unwrap_or_default();
-    layouts.sort_by(|a, b| a.description.to_lowercase().cmp(&b.description.to_lowercase()));
+    layouts.sort_by(|a, b| {
+        a.description
+            .to_lowercase()
+            .cmp(&b.description.to_lowercase())
+    });
     layouts.dedup();
     layouts
 }
 
 fn rules_file() -> Option<PathBuf> {
-    let roots = std::env::var_os("XKB_CONFIG_ROOT").map(PathBuf::from).into_iter().chain(crate::system_data_dirs().into_iter().map(|d| d.join("X11/xkb")));
-    roots.map(|root| root.join("rules/evdev.xml")).find(|p| Path::is_file(p))
+    let roots = std::env::var_os("XKB_CONFIG_ROOT")
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(
+            crate::system_data_dirs()
+                .into_iter()
+                .map(|d| d.join("X11/xkb")),
+        );
+    roots
+        .map(|root| root.join("rules/evdev.xml"))
+        .find(|p| Path::is_file(p))
 }
 
 /// Where the first `<tag>` (or `<tag attributes>`) of `text` starts, and where its body does.
@@ -74,21 +87,38 @@ fn blocks<'a>(text: &'a str, tag: &str) -> Vec<&'a str> {
 }
 
 fn unescape(text: &str) -> String {
-    text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 /// The layouts of an xkeyboard-config rules file.
 pub(crate) fn from_rules(xml: &str) -> Vec<Layout> {
-    let Some(list) = inner(xml, "layoutList") else { return Vec::new() };
+    let Some(list) = inner(xml, "layoutList") else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for layout in blocks(list, "layout") {
         let item = inner(layout, "configItem").unwrap_or("");
-        let (Some(name), Some(description)) = (inner(item, "name"), inner(item, "description")) else { continue };
-        out.push(Layout { name: name.to_owned(), variant: String::new(), description: unescape(description) });
+        let (Some(name), Some(description)) = (inner(item, "name"), inner(item, "description"))
+        else {
+            continue;
+        };
+        out.push(Layout {
+            name: name.to_owned(),
+            variant: String::new(),
+            description: unescape(description),
+        });
         for variant in blocks(inner(layout, "variantList").unwrap_or(""), "variant") {
             let item = inner(variant, "configItem").unwrap_or("");
             if let (Some(v), Some(d)) = (inner(item, "name"), inner(item, "description")) {
-                out.push(Layout { name: name.to_owned(), variant: v.to_owned(), description: unescape(d) });
+                out.push(Layout {
+                    name: name.to_owned(),
+                    variant: v.to_owned(),
+                    description: unescape(d),
+                });
             }
         }
     }
@@ -99,7 +129,11 @@ pub(crate) fn from_rules(xml: &str) -> Vec<Layout> {
 /// `description:` lines.
 pub(crate) fn from_xkbcli(text: &str) -> Vec<Layout> {
     let value = |line: &str, key: &str| -> Option<String> {
-        let rest = line.trim_start_matches(['-', ' ']).strip_prefix(key)?.strip_prefix(':')?.trim();
+        let rest = line
+            .trim_start_matches(['-', ' '])
+            .strip_prefix(key)?
+            .strip_prefix(':')?
+            .trim();
         Some(rest.trim_matches(['\'', '"']).replace("''", "'"))
     };
     let mut out: Vec<Layout> = Vec::new();
@@ -113,7 +147,11 @@ pub(crate) fn from_xkbcli(text: &str) -> Vec<Layout> {
             continue;
         }
         if let Some(name) = value(line, "layout") {
-            out.push(Layout { name, variant: String::new(), description: String::new() });
+            out.push(Layout {
+                name,
+                variant: String::new(),
+                description: String::new(),
+            });
         } else if let (Some(v), Some(last)) = (value(line, "variant"), out.last_mut()) {
             last.variant = v;
         } else if let (Some(d), Some(last)) = (value(line, "description"), out.last_mut()) {
@@ -152,14 +190,32 @@ mod tests {
   <optionList><group><configItem><name>korean</name><description>Korean Hangul/Hanja keys</description></configItem></group></optionList>
 </xkbConfigRegistry>"#;
         let l = from_rules(xml);
-        let names: Vec<(&str, &str, &str)> = l.iter().map(|l| (l.name.as_str(), l.variant.as_str(), l.description.as_str())).collect();
-        assert_eq!(names, [("us", "", "English (US)"), ("us", "dvorak", "English (Dvorak)"), ("kr", "", "Korean"), ("in", "", "Indian & more")]);
+        let names: Vec<(&str, &str, &str)> = l
+            .iter()
+            .map(|l| (l.name.as_str(), l.variant.as_str(), l.description.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("us", "", "English (US)"),
+                ("us", "dvorak", "English (Dvorak)"),
+                ("kr", "", "Korean"),
+                ("in", "", "Indian & more")
+            ]
+        );
     }
 
     #[test]
     fn the_machines_layouts_include_us_if_it_has_any() {
         let layouts = layouts();
-        assert!(layouts.is_empty() || layouts.iter().any(|l| l.name == "us" && l.variant.is_empty()), "{} layouts", layouts.len());
+        assert!(
+            layouts.is_empty()
+                || layouts
+                    .iter()
+                    .any(|l| l.name == "us" && l.variant.is_empty()),
+            "{} layouts",
+            layouts.len()
+        );
     }
 
     #[test]
@@ -167,6 +223,13 @@ mod tests {
         let text = "models:\n- name: 'pc105'\n  description: 'Generic'\n\nlayouts:\n- layout: 'us'\n  variant: ''\n  brief: 'en'\n  description: 'English (US)'\n- layout: 'us'\n  variant: 'dvorak'\n  brief: 'en'\n  description: 'English (Dvorak)'\n\noptions:\n- name: 'korean:ralt_hangul'\n  description: 'Right Alt as Hangul'\n";
         let l = from_xkbcli(text);
         assert_eq!(l.len(), 2);
-        assert_eq!((l[1].name.as_str(), l[1].variant.as_str(), l[1].description.as_str()), ("us", "dvorak", "English (Dvorak)"));
+        assert_eq!(
+            (
+                l[1].name.as_str(),
+                l[1].variant.as_str(),
+                l[1].description.as_str()
+            ),
+            ("us", "dvorak", "English (Dvorak)")
+        );
     }
 }

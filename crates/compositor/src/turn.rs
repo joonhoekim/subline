@@ -10,7 +10,10 @@ use smithay::{
             Bind, Offscreen, Renderer,
             damage::OutputDamageTracker,
             element::{Id, Kind, texture::TextureRenderElement},
-            gles::{GlesError, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType, element::TextureShaderElement},
+            gles::{
+                GlesError, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName,
+                UniformType, element::TextureShaderElement,
+            },
         },
     },
     output::Output,
@@ -92,11 +95,14 @@ impl Turn {
         let mode = output.current_mode().unwrap().size;
         let old_size = output.current_transform().transform_size(mode);
         let elements = state.output_elements(renderer, output, scale);
-        let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (old_size.w, old_size.h).into())?;
+        let mut texture: GlesTexture =
+            renderer.create_buffer(Fourcc::Abgr8888, (old_size.w, old_size.h).into())?;
         {
             let mut target = renderer.bind(&mut texture)?;
             let mut damage = OutputDamageTracker::new(old_size, scale, Transform::Normal);
-            damage.render_output(renderer, &mut target, 0, &elements, clear()).map_err(|_| GlesError::FramebufferBindingError)?;
+            damage
+                .render_output(renderer, &mut target, 0, &elements, clear())
+                .map_err(|_| GlesError::FramebufferBindingError)?;
         }
         let mut degrees = (state.rotation.current.degrees() - to.degrees()) as f64;
         if degrees > 180.0 {
@@ -104,7 +110,14 @@ impl Turn {
         } else if degrees <= -180.0 {
             degrees += 360.0;
         }
-        Ok(Self { texture, old_size, live: None, from: degrees.to_radians(), captured: Instant::now(), start: None })
+        Ok(Self {
+            texture,
+            old_size,
+            live: None,
+            from: degrees.to_radians(),
+            captured: Instant::now(),
+            start: None,
+        })
     }
 
     pub fn begin_when(&mut self, settled: bool, now: Instant) {
@@ -115,7 +128,9 @@ impl Turn {
 
     /// Seconds since it began; 0 until then.
     fn elapsed(&self, now: Instant) -> f64 {
-        self.start.map_or(0.0, |start| now.saturating_duration_since(start).as_secs_f64())
+        self.start.map_or(0.0, |start| {
+            now.saturating_duration_since(start).as_secs_f64()
+        })
     }
 
     fn length(&self) -> f64 {
@@ -141,22 +156,36 @@ impl Turn {
     {
         let physical = size.to_f64().to_physical(scale).to_i32_round();
         if self.live.as_ref().is_none_or(|l| l.1 != physical) {
-            let texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (physical.w, physical.h).into())?;
+            let texture: GlesTexture =
+                renderer.create_buffer(Fourcc::Abgr8888, (physical.w, physical.h).into())?;
             self.live = Some((texture, physical));
         }
         let (live, _) = self.live.as_mut().unwrap();
         {
             let mut target = renderer.bind(live)?;
             let mut damage = OutputDamageTracker::new(physical, scale, Transform::Normal);
-            damage.render_output(renderer, &mut target, 0, elements, clear()).map_err(|_| GlesError::FramebufferBindingError)?;
+            damage
+                .render_output(renderer, &mut target, 0, elements, clear())
+                .map_err(|_| GlesError::FramebufferBindingError)?;
         }
         let live = live.clone();
 
         let (elapsed, length) = (self.elapsed(now), self.length());
         // Fast at first, a long settle (Android's screen_rotation interpolator).
-        let turned = Ease { curve: Curve::Bezier([0.2, 0.0, 0.0, 1.0]), seconds: length }.at(elapsed).0;
+        let turned = Ease {
+            curve: Curve::Bezier([0.2, 0.0, 0.0, 1.0]),
+            seconds: length,
+        }
+        .at(elapsed)
+        .0;
         let angle = (self.from * (1.0 - turned)) as f32;
-        let old_alpha = 1.0 - Ease { curve: Curve::Bezier([0.57, 0.0, 0.71, 0.43]), seconds: length * FADE_BY }.at(elapsed).0;
+        let old_alpha = 1.0
+            - Ease {
+                curve: Curve::Bezier([0.57, 0.0, 0.71, 0.43]),
+                seconds: length * FADE_BY,
+            }
+            .at(elapsed)
+            .0;
         let screen = physical.to_f64();
         let old = self.old_size.to_f64();
         let layer = |texture: &GlesTexture, tex_size: Size<f64, Physical>, alpha: f64| {
@@ -184,6 +213,9 @@ impl Turn {
                 ],
             )
         };
-        Ok([layer(&self.texture, old, old_alpha), layer(&live, screen, 1.0)])
+        Ok([
+            layer(&self.texture, old, old_alpha),
+            layer(&live, screen, 1.0),
+        ])
     }
 }

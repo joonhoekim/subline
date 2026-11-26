@@ -21,7 +21,11 @@ pub(crate) fn hash(what: impl Hash) -> u64 {
 }
 
 pub(crate) fn svg(size: Size<i32, Logical>, body: &str) -> String {
-    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{body}</svg>"#, w = size.w, h = size.h)
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{body}</svg>"#,
+        w = size.w,
+        h = size.h
+    )
 }
 
 /// A row of round dots, one colour each, spread across the width.
@@ -36,7 +40,13 @@ pub fn dots(size: Size<i32, Logical>, colors: &[[u8; 4]], scale: f64) -> Label {
     let cy = size.h as f64 / 2.0;
     let mut body = String::new();
     for (i, c) in colors.iter().enumerate() {
-        let _ = write!(body, r#"<circle cx="{:.2}" cy="{cy}" r="{r:.2}" fill="{}" fill-opacity="{:.3}"/>"#, pitch * (i as f64 + 0.5), rgb(*c), c[3] as f64 / 255.0);
+        let _ = write!(
+            body,
+            r#"<circle cx="{:.2}" cy="{cy}" r="{r:.2}" fill="{}" fill-opacity="{:.3}"/>"#,
+            pitch * (i as f64 + 0.5),
+            rgb(*c),
+            c[3] as f64 / 255.0
+        );
     }
     Label::from_svg(&svg(size, &body), size, scale)
 }
@@ -44,48 +54,120 @@ pub fn dots(size: Size<i32, Logical>, colors: &[[u8; 4]], scale: f64) -> Label {
 /// A 5×7 dot font: each row of a glyph, `#` lit; glyphs may be narrower than five.
 fn glyph(c: char) -> Option<[&'static str; 7]> {
     Some(match c {
-        '0' => [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
-        '1' => ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
-        '2' => [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
-        '3' => ["#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."],
-        '4' => ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
-        '5' => ["#####", "#....", "####.", "....#", "....#", "#...#", ".###."],
-        '6' => ["..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."],
-        '7' => ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
-        '8' => [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
-        '9' => [".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.."],
-        '%' => ["##...", "##..#", "...#.", "..#..", ".#...", "#..##", "...##"],
+        '0' => [
+            ".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###.",
+        ],
+        '1' => [
+            "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###.",
+        ],
+        '2' => [
+            ".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####",
+        ],
+        '3' => [
+            "#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###.",
+        ],
+        '4' => [
+            "...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#.",
+        ],
+        '5' => [
+            "#####", "#....", "####.", "....#", "....#", "#...#", ".###.",
+        ],
+        '6' => [
+            "..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###.",
+        ],
+        '7' => [
+            "#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#...",
+        ],
+        '8' => [
+            ".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###.",
+        ],
+        '9' => [
+            ".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##..",
+        ],
+        '%' => [
+            "##...", "##..#", "...#.", "..#..", ".#...", "#..##", "...##",
+        ],
         '.' => ["..", "..", "..", "..", "..", "##", "##"],
         '-' => ["....", "....", "....", "####", "....", "....", "...."],
         '°' => [".##.", "#..#", "#..#", ".##.", "....", "....", "...."],
         ' ' => ["..", "..", "..", "..", "..", "..", ".."],
-        'B' => ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
-        'C' => [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."],
-        'G' => [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####"],
-        'K' => ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
-        'M' => ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
-        'T' => ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
+        'B' => [
+            "####.", "#...#", "#...#", "####.", "#...#", "#...#", "####.",
+        ],
+        'C' => [
+            ".###.", "#...#", "#....", "#....", "#....", "#...#", ".###.",
+        ],
+        'G' => [
+            ".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####",
+        ],
+        'K' => [
+            "#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#",
+        ],
+        'M' => [
+            "#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#",
+        ],
+        'T' => [
+            "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#..",
+        ],
         ':' => [".", ".", "#", ".", "#", ".", "."],
-        'A' => [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-        'D' => ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
-        'E' => ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
-        'F' => ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
-        'H' => ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+        'A' => [
+            ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#",
+        ],
+        'D' => [
+            "####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####.",
+        ],
+        'E' => [
+            "#####", "#....", "#....", "####.", "#....", "#....", "#####",
+        ],
+        'F' => [
+            "#####", "#....", "#....", "####.", "#....", "#....", "#....",
+        ],
+        'H' => [
+            "#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#",
+        ],
         'I' => ["###", ".#.", ".#.", ".#.", ".#.", ".#.", "###"],
-        'J' => ["..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."],
-        'L' => ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
-        'N' => ["#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#"],
-        'O' => [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-        'P' => ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
-        'R' => ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
-        'S' => [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
-        'U' => ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-        'V' => ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
-        'W' => ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."],
-        'Y' => ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
-        'Q' => [".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"],
-        'X' => ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
-        'Z' => ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"],
+        'J' => [
+            "..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##..",
+        ],
+        'L' => [
+            "#....", "#....", "#....", "#....", "#....", "#....", "#####",
+        ],
+        'N' => [
+            "#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#",
+        ],
+        'O' => [
+            ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.",
+        ],
+        'P' => [
+            "####.", "#...#", "#...#", "####.", "#....", "#....", "#....",
+        ],
+        'R' => [
+            "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#",
+        ],
+        'S' => [
+            ".####", "#....", "#....", ".###.", "....#", "....#", "####.",
+        ],
+        'U' => [
+            "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.",
+        ],
+        'V' => [
+            "#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#..",
+        ],
+        'W' => [
+            "#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#.",
+        ],
+        'Y' => [
+            "#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#..",
+        ],
+        'Q' => [
+            ".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#",
+        ],
+        'X' => [
+            "#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#",
+        ],
+        'Z' => [
+            "#####", "....#", "...#.", "..#..", ".#...", "#....", "#####",
+        ],
         _ => return None,
     })
 }
@@ -98,7 +180,10 @@ fn columns(text: &str) -> usize {
 
 /// The size of `text` in dots `pitch` apart.
 pub fn numeral_size(text: &str, pitch: f64) -> Size<i32, Logical> {
-    Size::from(((columns(text) as f64 * pitch).ceil() as i32, (7.0 * pitch).ceil() as i32))
+    Size::from((
+        (columns(text) as f64 * pitch).ceil() as i32,
+        (7.0 * pitch).ceil() as i32,
+    ))
 }
 
 pub fn numeral_key(text: &str, pitch: f64, color: [u8; 4]) -> u64 {
@@ -113,7 +198,13 @@ pub fn numeral(text: &str, pitch: f64, color: [u8; 4], scale: f64) -> Label {
     for g in text.chars().filter_map(glyph) {
         for (y, row) in g.iter().enumerate() {
             for (x, _) in row.char_indices().filter(|(_, c)| *c == '#') {
-                let _ = write!(body, r#"<circle cx="{:.2}" cy="{:.2}" r="{r:.2}" fill="{}"/>"#, (left + x) as f64 * pitch + pitch / 2.0, y as f64 * pitch + pitch / 2.0, rgb(color));
+                let _ = write!(
+                    body,
+                    r#"<circle cx="{:.2}" cy="{:.2}" r="{r:.2}" fill="{}"/>"#,
+                    (left + x) as f64 * pitch + pitch / 2.0,
+                    y as f64 * pitch + pitch / 2.0,
+                    rgb(color)
+                );
             }
         }
         left += g[0].len() + 1;
@@ -157,7 +248,10 @@ fn segment_width(c: char) -> Option<usize> {
 pub fn segment_size(text: &str, pitch: f64) -> Size<i32, Logical> {
     let widths: Vec<usize> = text.chars().filter_map(segment_width).collect();
     let columns = widths.iter().sum::<usize>() + widths.len().saturating_sub(1);
-    Size::from(((columns as f64 * pitch).ceil() as i32, (7.0 * pitch).ceil() as i32))
+    Size::from((
+        (columns as f64 * pitch).ceil() as i32,
+        (7.0 * pitch).ceil() as i32,
+    ))
 }
 
 pub fn segment_key(text: &str, pitch: f64, color: [u8; 4], ghost: Option<[u8; 4]>) -> u64 {
@@ -166,7 +260,13 @@ pub fn segment_key(text: &str, pitch: f64, color: [u8; 4], ghost: Option<[u8; 4]
 
 /// `text` in rounded seven-segment bars; a digit's dark bars are drawn in `ghost`, as a display
 /// shows them.
-pub fn segment(text: &str, pitch: f64, color: [u8; 4], ghost: Option<[u8; 4]>, scale: f64) -> Label {
+pub fn segment(
+    text: &str,
+    pitch: f64,
+    color: [u8; 4],
+    ghost: Option<[u8; 4]>,
+    scale: f64,
+) -> Label {
     let size = segment_size(text, pitch);
     let t = pitch * 0.7;
     // Far enough from a corner that two round ends meeting there leave a gap.
@@ -174,13 +274,30 @@ pub fn segment(text: &str, pitch: f64, color: [u8; 4], ghost: Option<[u8; 4]>, s
     let (top, mid, bottom) = (t / 2.0, 7.0 * pitch / 2.0, 7.0 * pitch - t / 2.0);
     let mut body = String::new();
     let bar = |body: &mut String, (x1, y1): (f64, f64), (x2, y2): (f64, f64), c: [u8; 4]| {
-        let _ = write!(body, r#"<line x1="{x1:.2}" y1="{y1:.2}" x2="{x2:.2}" y2="{y2:.2}" stroke="{}" stroke-opacity="{:.3}" stroke-width="{t:.2}" stroke-linecap="round"/>"#, rgb(c), c[3] as f64 / 255.0);
+        let _ = write!(
+            body,
+            r#"<line x1="{x1:.2}" y1="{y1:.2}" x2="{x2:.2}" y2="{y2:.2}" stroke="{}" stroke-opacity="{:.3}" stroke-width="{t:.2}" stroke-linecap="round"/>"#,
+            rgb(c),
+            c[3] as f64 / 255.0
+        );
     };
     let ring = |body: &mut String, cx: f64, cy: f64, r: f64| {
-        let _ = write!(body, r#"<circle cx="{cx:.2}" cy="{cy:.2}" r="{r:.2}" fill="none" stroke="{}" stroke-opacity="{:.3}" stroke-width="{:.2}"/>"#, rgb(color), color[3] as f64 / 255.0, t * 0.75);
+        let _ = write!(
+            body,
+            r#"<circle cx="{cx:.2}" cy="{cy:.2}" r="{r:.2}" fill="none" stroke="{}" stroke-opacity="{:.3}" stroke-width="{:.2}"/>"#,
+            rgb(color),
+            color[3] as f64 / 255.0,
+            t * 0.75
+        );
     };
     let dot = |body: &mut String, cx: f64, cy: f64| {
-        let _ = write!(body, r#"<circle cx="{cx:.2}" cy="{cy:.2}" r="{:.2}" fill="{}" fill-opacity="{:.3}"/>"#, t / 2.0, rgb(color), color[3] as f64 / 255.0);
+        let _ = write!(
+            body,
+            r#"<circle cx="{cx:.2}" cy="{cy:.2}" r="{:.2}" fill="{}" fill-opacity="{:.3}"/>"#,
+            t / 2.0,
+            rgb(color),
+            color[3] as f64 / 255.0
+        );
     };
     let mut left = 0.0;
     for c in text.chars() {
@@ -192,11 +309,26 @@ pub fn segment(text: &str, pitch: f64, color: [u8; 4], ghost: Option<[u8; 4]>, s
                 dot(&mut body, left + pitch / 2.0, mid + 1.4 * pitch);
             }
             '.' => dot(&mut body, left + pitch, bottom),
-            '-' => bar(&mut body, (l + pitch * 0.4, mid), (r - pitch * 0.4, mid), color),
-            '°' => ring(&mut body, left + 2.0 * pitch, top + 1.1 * pitch, 1.1 * pitch),
+            '-' => bar(
+                &mut body,
+                (l + pitch * 0.4, mid),
+                (r - pitch * 0.4, mid),
+                color,
+            ),
+            '°' => ring(
+                &mut body,
+                left + 2.0 * pitch,
+                top + 1.1 * pitch,
+                1.1 * pitch,
+            ),
             '%' => {
                 ring(&mut body, left + 1.2 * pitch, 1.4 * pitch, 0.9 * pitch);
-                ring(&mut body, r + t / 2.0 - 1.2 * pitch, 7.0 * pitch - 1.4 * pitch, 0.9 * pitch);
+                ring(
+                    &mut body,
+                    r + t / 2.0 - 1.2 * pitch,
+                    7.0 * pitch - 1.4 * pitch,
+                    0.9 * pitch,
+                );
                 bar(&mut body, (r, top), (l, bottom), color);
             }
             _ if let Some(lit) = segments(c) => {
@@ -232,7 +364,10 @@ mod tests {
     fn the_dot_font_has_what_the_tab_writes() {
         for c in "0123456789%.-° :ABCDEFGHIJKLMNOPQRSTUVWXYZ".chars() {
             let g = glyph(c).unwrap_or_else(|| panic!("{c:?}"));
-            assert!(g.iter().all(|row| row.len() == g[0].len()), "{c:?} rows alike");
+            assert!(
+                g.iter().all(|row| row.len() == g[0].len()),
+                "{c:?} rows alike"
+            );
         }
         assert_eq!(columns("07"), 11);
         assert_eq!(columns("3.0"), 14);
@@ -244,7 +379,11 @@ mod tests {
         for text in ["12:34", "80%", "3.0", "-5", "07", "21°"] {
             assert_eq!(segment_size(text, 2.2), numeral_size(text, 2.2), "{text}");
         }
-        assert_eq!(segment_size("12 PM", 2.0), segment_size("12 ", 2.0), "letters take no room");
+        assert_eq!(
+            segment_size("12 PM", 2.0),
+            segment_size("12 ", 2.0),
+            "letters take no room"
+        );
         assert_eq!(segments('1'), Some(0b0000110), "the two on the right");
         assert_eq!(segments('7'), Some(0b0000111));
         assert_eq!(segments('8').map(u8::count_ones), Some(7));

@@ -22,7 +22,12 @@ pub struct Cell<W> {
 
 impl<W> Default for Cell<W> {
     fn default() -> Self {
-        Self { windows: Vec::new(), active: 0, tiles: None, maximized: false }
+        Self {
+            windows: Vec::new(),
+            active: 0,
+            tiles: None,
+            maximized: false,
+        }
     }
 }
 
@@ -57,7 +62,11 @@ impl<W> Cell<W> {
 
     /// Each tile's rectangle in `area`, the maximized one filling it.
     fn tile_rects(&self, area: Rect) -> Vec<Rect> {
-        let mut rects = self.tiles.as_ref().map(|t| t.rects(area)).unwrap_or_default();
+        let mut rects = self
+            .tiles
+            .as_ref()
+            .map(|t| t.rects(area))
+            .unwrap_or_default();
         if self.maximized
             && let Some(r) = rects.get_mut(self.active)
         {
@@ -69,7 +78,12 @@ impl<W> Cell<W> {
 
 impl<W: Clone> Cell<W> {
     fn sync(&mut self) {
-        self.windows = self.tiles.iter().flat_map(|t| t.leaves()).cloned().collect();
+        self.windows = self
+            .tiles
+            .iter()
+            .flat_map(|t| t.leaves())
+            .cloned()
+            .collect();
         self.active = self.active.min(self.windows.len().saturating_sub(1));
     }
 
@@ -145,7 +159,13 @@ pub struct Layout<W> {
 
 impl<W> Default for Layout<W> {
     fn default() -> Self {
-        Self { cells: vec![Cell::default()], active: 0, rows: 1, columns: 1, cell: (1600, 1000) }
+        Self {
+            cells: vec![Cell::default()],
+            active: 0,
+            rows: 1,
+            columns: 1,
+            cell: (1600, 1000),
+        }
     }
 }
 
@@ -172,7 +192,12 @@ impl<W: PartialEq + Clone> Layout<W> {
     }
 
     fn cell_area(&self) -> Rect {
-        Rect { x: 0, y: 0, w: self.cell.0, h: self.cell.1 }
+        Rect {
+            x: 0,
+            y: 0,
+            w: self.cell.0,
+            h: self.cell.1,
+        }
     }
 
     /// The cell `dx` columns and `dy` rows from the current one, if there is one.
@@ -199,7 +224,11 @@ impl<W: PartialEq + Clone> Layout<W> {
         for (i, ws) in std::mem::take(&mut self.cells).into_iter().enumerate() {
             let cell = &mut cells[target(i)];
             if cell.windows.is_empty() {
-                *cell = Cell { tiles: ws.tiles, active: ws.active, ..Cell::default() };
+                *cell = Cell {
+                    tiles: ws.tiles,
+                    active: ws.active,
+                    ..Cell::default()
+                };
                 cell.sync();
                 continue;
             }
@@ -229,7 +258,10 @@ impl<W: PartialEq + Clone> Layout<W> {
 
     /// The tiles filling their cells, in front of the others there.
     pub fn maximized_windows(&self) -> impl Iterator<Item = &W> {
-        self.cells.iter().filter(|ws| ws.maximized).filter_map(|ws| ws.active_window())
+        self.cells
+            .iter()
+            .filter(|ws| ws.maximized)
+            .filter_map(|ws| ws.active_window())
     }
 
     /// Sharing the focused tile of the current cell.
@@ -252,11 +284,32 @@ impl<W: PartialEq + Clone> Layout<W> {
     /// Cell `index`'s tiles laid out again as `shape`, filled with `windows` in order; those not
     /// in the cell give their place up, and any other window there is added after. The focus
     /// goes to the `active`-th, or the nearest before it that is there.
-    pub(crate) fn restore_cell(&mut self, index: usize, shape: &Shape, windows: &[Option<W>], active: usize) {
-        let Some(ws) = self.cells.get_mut(index) else { return };
-        let present: Vec<Option<W>> = windows.iter().map(|w| w.clone().filter(|w| ws.windows.contains(w))).collect();
-        let others: Vec<W> = ws.windows.iter().filter(|w| !present.contains(&Some((*w).clone()))).cloned().collect();
-        let focus = present.iter().take(active + 1).filter(|w| w.is_some()).count().saturating_sub(1);
+    pub(crate) fn restore_cell(
+        &mut self,
+        index: usize,
+        shape: &Shape,
+        windows: &[Option<W>],
+        active: usize,
+    ) {
+        let Some(ws) = self.cells.get_mut(index) else {
+            return;
+        };
+        let present: Vec<Option<W>> = windows
+            .iter()
+            .map(|w| w.clone().filter(|w| ws.windows.contains(w)))
+            .collect();
+        let others: Vec<W> = ws
+            .windows
+            .iter()
+            .filter(|w| !present.contains(&Some((*w).clone())))
+            .cloned()
+            .collect();
+        let focus = present
+            .iter()
+            .take(active + 1)
+            .filter(|w| w.is_some())
+            .count()
+            .saturating_sub(1);
         ws.tiles = Node::from_shape(shape, &mut present.into_iter());
         ws.active = focus;
         ws.maximized = false;
@@ -278,15 +331,21 @@ impl<W: PartialEq + Clone> Layout<W> {
 
     /// `new` stands where `old` stood: its cell and tile.
     pub fn replace_window(&mut self, old: &W, new: W) -> bool {
-        let Some(at) = self.locate(old) else { return false };
+        let Some(at) = self.locate(old) else {
+            return false;
+        };
         self.set_window_at(at, new);
         true
     }
 
     /// `a` and `b` trade places, each taking the other's cell and tile.
     pub(crate) fn swap_windows(&mut self, a: &W, b: &W) -> bool {
-        let Some(at_a) = self.locate(a) else { return false };
-        let Some(at_b) = self.locate(b) else { return false };
+        let Some(at_a) = self.locate(a) else {
+            return false;
+        };
+        let Some(at_b) = self.locate(b) else {
+            return false;
+        };
         self.set_window_at(at_a, b.clone());
         self.set_window_at(at_b, a.clone());
         true
@@ -301,7 +360,9 @@ impl<W: PartialEq + Clone> Layout<W> {
     }
 
     pub fn focus_window(&mut self, window: &W) -> bool {
-        let Some((wi, index)) = self.locate(window) else { return false };
+        let Some((wi, index)) = self.locate(window) else {
+            return false;
+        };
         self.cells[wi].set_active(index);
         self.active = wi;
         true
@@ -324,7 +385,11 @@ impl<W: PartialEq + Clone> Layout<W> {
         let area = self.cell_area();
         let sideways = matches!(dir, Dir::Left | Dir::Right);
         let ws = &mut self.cells[self.active];
-        let mut along = if sideways { area.h as f64 / 2.0 } else { area.w as f64 / 2.0 };
+        let mut along = if sideways {
+            area.h as f64 / 2.0
+        } else {
+            area.w as f64 / 2.0
+        };
         if let Some(tiles) = &ws.tiles {
             let rects = tiles.rects(area);
             if let Some(next) = subline_grid::neighbor(&rects, ws.active, dir) {
@@ -332,13 +397,24 @@ impl<W: PartialEq + Clone> Layout<W> {
                 return true;
             }
             let r = rects[ws.active];
-            along = if sideways { r.y as f64 + r.h as f64 / 2.0 } else { r.x as f64 + r.w as f64 / 2.0 };
+            along = if sideways {
+                r.y as f64 + r.h as f64 / 2.0
+            } else {
+                r.x as f64 + r.w as f64 / 2.0
+            };
         }
-        let Some(target) = self.cell_towards(dir) else { return false };
+        let Some(target) = self.cell_towards(dir) else {
+            return false;
+        };
         self.active = target;
         let to = &mut self.cells[target];
         // A maximized tile covers its whole cell: that is the one come into.
-        if let Some(entered) = to.tiles.as_ref().filter(|_| !to.maximized).and_then(|t| subline_grid::entered(&t.rects(area), area, dir, along)) {
+        if let Some(entered) = to
+            .tiles
+            .as_ref()
+            .filter(|_| !to.maximized)
+            .and_then(|t| subline_grid::entered(&t.rects(area), area, dir, along))
+        {
             to.active = entered;
         }
         true
@@ -350,7 +426,9 @@ impl<W: PartialEq + Clone> Layout<W> {
         let area = self.cell_area();
         let target = self.cell_towards(dir);
         let ws = &mut self.cells[self.active];
-        let Some(tiles) = &mut ws.tiles else { return false };
+        let Some(tiles) = &mut ws.tiles else {
+            return false;
+        };
         if let Some(next) = subline_grid::neighbor(&tiles.rects(area), ws.active, dir) {
             tiles.swap(ws.active, next);
             ws.active = next;
@@ -359,7 +437,9 @@ impl<W: PartialEq + Clone> Layout<W> {
             return true;
         }
         let Some(target) = target else { return false };
-        let Some(window) = ws.tile_remove(ws.active) else { return false };
+        let Some(window) = ws.tile_remove(ws.active) else {
+            return false;
+        };
         self.cells[target].tile_add(window);
         self.active = target;
         true
@@ -377,17 +457,28 @@ impl<W: PartialEq + Clone> Layout<W> {
     /// The focused tile's next share of its split.
     pub fn cycle_share(&mut self) -> bool {
         let ws = &mut self.cells[self.active];
-        let Some(tiles) = &mut ws.tiles else { return false };
-        let Some(share) = tiles.share(ws.active) else { return false };
-        let next = SHARES.into_iter().find(|s| *s > share + 1e-6).unwrap_or(SHARES[0]);
+        let Some(tiles) = &mut ws.tiles else {
+            return false;
+        };
+        let Some(share) = tiles.share(ws.active) else {
+            return false;
+        };
+        let next = SHARES
+            .into_iter()
+            .find(|s| *s > share + 1e-6)
+            .unwrap_or(SHARES[0]);
         tiles.set_share(ws.active, next)
     }
 
     /// A sixth more or less of the focused tile's split.
     pub fn resize_active(&mut self, delta: i32) -> bool {
         let ws = &mut self.cells[self.active];
-        let Some(tiles) = &mut ws.tiles else { return false };
-        let Some(share) = tiles.share(ws.active) else { return false };
+        let Some(tiles) = &mut ws.tiles else {
+            return false;
+        };
+        let Some(share) = tiles.share(ws.active) else {
+            return false;
+        };
         tiles.set_share(ws.active, ((share * 6.0).round() + delta as f64) / 6.0)
     }
 
@@ -405,7 +496,11 @@ impl<W: PartialEq + Clone> Layout<W> {
     /// The lines between cell `index`'s tiles, in the cell; none while one is maximized.
     pub fn seams(&self, index: usize) -> Vec<bsp::Seam> {
         match self.cells.get(index) {
-            Some(ws) if !ws.maximized => ws.tiles.as_ref().map(|t| t.seams(self.cell_area())).unwrap_or_default(),
+            Some(ws) if !ws.maximized => ws
+                .tiles
+                .as_ref()
+                .map(|t| t.seams(self.cell_area()))
+                .unwrap_or_default(),
             _ => Vec::new(),
         }
     }
@@ -415,27 +510,47 @@ impl<W: PartialEq + Clone> Layout<W> {
     }
 
     pub fn set_seam_ratio(&mut self, index: usize, split: usize, ratio: f64) -> bool {
-        self.cells.get_mut(index).and_then(|ws| ws.tiles.as_mut()).is_some_and(|t| t.set_ratio(split, ratio))
+        self.cells
+            .get_mut(index)
+            .and_then(|ws| ws.tiles.as_mut())
+            .is_some_and(|t| t.set_ratio(split, ratio))
     }
 
     /// The cell and the tile `window` is in.
     pub fn locate(&self, window: &W) -> Option<(usize, usize)> {
-        self.cells.iter().enumerate().find_map(|(wi, ws)| ws.windows.iter().position(|w| w == window).map(|ti| (wi, ti)))
+        self.cells.iter().enumerate().find_map(|(wi, ws)| {
+            ws.windows
+                .iter()
+                .position(|w| w == window)
+                .map(|ti| (wi, ti))
+        })
     }
 
     /// `window` put where `drop` says; it keeps the focus and its cell becomes the current one.
     /// False if nothing would change.
     pub fn drop_window(&mut self, window: &W, drop: &Landing<W>) -> bool {
-        let Some((from, at)) = self.locate(window) else { return false };
+        let Some((from, at)) = self.locate(window) else {
+            return false;
+        };
         match drop {
             Landing::Swap(target) => {
-                let Some((to, ti)) = self.locate(target).filter(|_| target != window) else { return false };
+                let Some((to, ti)) = self.locate(target).filter(|_| target != window) else {
+                    return false;
+                };
                 if from == to {
                     let ws = &mut self.cells[to];
                     ws.tiles.as_mut().expect("tiles").swap(at, ti);
                 } else {
-                    *self.cells[from].tiles.as_mut().and_then(|t| t.leaf_mut(at)).expect("tile") = target.clone();
-                    *self.cells[to].tiles.as_mut().and_then(|t| t.leaf_mut(ti)).expect("tile") = window.clone();
+                    *self.cells[from]
+                        .tiles
+                        .as_mut()
+                        .and_then(|t| t.leaf_mut(at))
+                        .expect("tile") = target.clone();
+                    *self.cells[to]
+                        .tiles
+                        .as_mut()
+                        .and_then(|t| t.leaf_mut(ti))
+                        .expect("tile") = window.clone();
                     self.cells[from].maximized = false;
                     self.cells[from].sync();
                 }
@@ -500,7 +615,10 @@ impl<W: PartialEq + Clone> Layout<W> {
                 Some((wi, at)) if wi == cell => tiles.remove(at).0?,
                 _ => tiles,
             };
-            let index = tiles.leaves().iter().position(|w| w.as_ref() == Some(target))?;
+            let index = tiles
+                .leaves()
+                .iter()
+                .position(|w| w.as_ref() == Some(target))?;
             Some((tiles, index))
         };
         match drop {
@@ -523,7 +641,9 @@ impl<W: PartialEq + Clone> Layout<W> {
             }
             Landing::Into(cell) => {
                 let ws = self.cells.get(*cell)?;
-                let Some(tiles) = &ws.tiles else { return Some((*cell, area)) };
+                let Some(tiles) = &ws.tiles else {
+                    return Some((*cell, area));
+                };
                 let (tiles, index) = tiles.clone().map(&mut |w| Some(w)).split(ws.active, None);
                 Some((*cell, tiles.rects(area)[index]))
             }
@@ -532,7 +652,12 @@ impl<W: PartialEq + Clone> Layout<W> {
 
     /// Every cell a view apart with its windows in `area`, the part of the view the shell leaves
     /// them.
-    pub fn arrange(&mut self, view_width: i32, view_height: i32, area: Rect) -> Vec<(&W, Placement)> {
+    pub fn arrange(
+        &mut self,
+        view_width: i32,
+        view_height: i32,
+        area: Rect,
+    ) -> Vec<(&W, Placement)> {
         self.cell = (area.w, area.h);
         let columns = self.columns;
         let cell_area = self.cell_area();
@@ -542,9 +667,25 @@ impl<W: PartialEq + Clone> Layout<W> {
             .enumerate()
             .flat_map(|(i, ws)| {
                 let (r, c) = ((i / columns) as i32, (i % columns) as i32);
-                let cell = Rect { x: (c - ac as i32) * view_width + area.x, y: (r - ar as i32) * view_height + area.y, w: area.w, h: area.h };
+                let cell = Rect {
+                    x: (c - ac as i32) * view_width + area.x,
+                    y: (r - ar as i32) * view_height + area.y,
+                    w: area.w,
+                    h: area.h,
+                };
                 let rects = ws.tile_rects(cell_area);
-                ws.windows.iter().zip(rects).map(move |(window, t)| (window, Placement { x: cell.x + t.x, y: cell.y + t.y, width: t.w, height: t.h, cell }))
+                ws.windows.iter().zip(rects).map(move |(window, t)| {
+                    (
+                        window,
+                        Placement {
+                            x: cell.x + t.x,
+                            y: cell.y + t.y,
+                            width: t.w,
+                            height: t.h,
+                            cell,
+                        },
+                    )
+                })
             })
             .collect()
     }
@@ -562,7 +703,10 @@ impl<W: PartialEq + Clone> Layout<W> {
             return Err(format!("active cell {} of {n}", self.active));
         }
         if n != self.rows * self.columns {
-            return Err(format!("{n} cells in a {}x{} grid", self.rows, self.columns));
+            return Err(format!(
+                "{n} cells in a {}x{} grid",
+                self.rows, self.columns
+            ));
         }
         let windows: Vec<&W> = self.windows().collect();
         if (1..windows.len()).any(|i| windows[..i].contains(&windows[i])) {
@@ -570,19 +714,29 @@ impl<W: PartialEq + Clone> Layout<W> {
         }
         for (i, ws) in self.cells.iter().enumerate() {
             if !ws.windows.is_empty() && ws.active >= ws.windows.len() {
-                return Err(format!("cell {i}: active tile {} of {}", ws.active, ws.windows.len()));
+                return Err(format!(
+                    "cell {i}: active tile {} of {}",
+                    ws.active,
+                    ws.windows.len()
+                ));
             }
             if ws.maximized && ws.tiles.is_none() {
                 return Err(format!("cell {i}: maximized without tiles"));
             }
             match &ws.tiles {
-                None if !ws.windows.is_empty() => return Err(format!("cell {i}: windows without tiles")),
+                None if !ws.windows.is_empty() => {
+                    return Err(format!("cell {i}: windows without tiles"));
+                }
                 Some(tiles) => {
                     let leaves = tiles.leaves();
-                    if leaves.len() != ws.windows.len() || leaves.iter().zip(&ws.windows).any(|(l, w)| *l != w) {
+                    if leaves.len() != ws.windows.len()
+                        || leaves.iter().zip(&ws.windows).any(|(l, w)| *l != w)
+                    {
                         return Err(format!("cell {i}: windows out of step with the tiles"));
                     }
-                    tiles.check(self.cell_area()).map_err(|e| format!("cell {i}: {e}"))?;
+                    tiles
+                        .check(self.cell_area())
+                        .map_err(|e| format!("cell {i}: {e}"))?;
                 }
                 None => {}
             }
@@ -595,7 +749,12 @@ mod tests {
 
     use super::*;
 
-    const WHOLE: Rect = Rect { x: 0, y: 0, w: 1200, h: 800 };
+    const WHOLE: Rect = Rect {
+        x: 0,
+        y: 0,
+        w: 1200,
+        h: 800,
+    };
 
     fn order(r: &Layout<u32>, ws: usize) -> Vec<u32> {
         r.cells()[ws].windows().iter().copied().collect()
@@ -606,8 +765,17 @@ mod tests {
         let mut r: Layout<u32> = Layout::default();
         r.set_grid(2, 2);
         r.add_window(1);
-        let area = Rect { x: 10, y: 32, w: 1180, h: 760 };
-        let placed: Vec<_> = r.arrange(1200, 800, area).iter().map(|(_, p)| (p.rect(), p.cell)).collect();
+        let area = Rect {
+            x: 10,
+            y: 32,
+            w: 1180,
+            h: 760,
+        };
+        let placed: Vec<_> = r
+            .arrange(1200, 800, area)
+            .iter()
+            .map(|(_, p)| (p.rect(), p.cell))
+            .collect();
         assert_eq!(placed, [(area, area)]);
     }
 
@@ -620,7 +788,10 @@ mod tests {
     }
 
     fn rects(r: &mut Layout<u32>) -> Vec<(u32, Rect)> {
-        r.arrange(1200, 800, WHOLE).into_iter().map(|(w, p)| (*w, p.rect())).collect()
+        r.arrange(1200, 800, WHOLE)
+            .into_iter()
+            .map(|(w, p)| (*w, p.rect()))
+            .collect()
     }
 
     #[test]
@@ -642,23 +813,41 @@ mod tests {
         assert!(r.go_to_cell(4));
         assert_eq!(r.cell_of(4), (1, 1));
         r.add_window(1);
-        assert_eq!(rects(&mut r), [(1, Rect::new(0, 0, 1200, 800))], "the first fills the cell");
+        assert_eq!(
+            rects(&mut r),
+            [(1, Rect::new(0, 0, 1200, 800))],
+            "the first fills the cell"
+        );
         r.add_window(2);
         r.add_window(3);
-        assert_eq!(rects(&mut r), [(1, Rect::new(0, 0, 600, 800)), (2, Rect::new(600, 0, 600, 400)), (3, Rect::new(600, 400, 600, 400))]);
+        assert_eq!(
+            rects(&mut r),
+            [
+                (1, Rect::new(0, 0, 600, 800)),
+                (2, Rect::new(600, 0, 600, 400)),
+                (3, Rect::new(600, 400, 600, 400))
+            ]
+        );
         assert_eq!(r.active_window(), Some(&3));
         assert_eq!(r.cells().len(), 9, "nothing is added or moved elsewhere");
 
         r.go_to_cell(5);
         r.add_window(4);
         let placed = rects(&mut r);
-        assert!(placed.contains(&(1, Rect::new(-1200, 0, 600, 800))), "the cell to the left, a screen away: {placed:?}");
+        assert!(
+            placed.contains(&(1, Rect::new(-1200, 0, 600, 800))),
+            "the cell to the left, a screen away: {placed:?}"
+        );
         assert!(placed.contains(&(4, Rect::new(0, 0, 1200, 800))));
 
         r.go_to_cell(4);
         r.focus_window(&2);
         r.remove_window(&2);
-        assert_eq!(r.active_window(), Some(&3), "the sibling takes the space and the focus");
+        assert_eq!(
+            r.active_window(),
+            Some(&3),
+            "the sibling takes the space and the focus"
+        );
         assert!(rects(&mut r).contains(&(3, Rect::new(600, 0, 600, 800))));
         r.remove_window(&1);
         r.remove_window(&3);
@@ -682,18 +871,30 @@ mod tests {
         r.focus_window(&1);
 
         assert!(r.focus(Dir::Right));
-        assert_eq!(r.active_window(), Some(&2), "the upper of the two on the right");
+        assert_eq!(
+            r.active_window(),
+            Some(&2),
+            "the upper of the two on the right"
+        );
         assert!(r.focus(Dir::Down));
         assert_eq!(r.active_window(), Some(&3));
         assert!(r.focus(Dir::Right), "past the cell's right edge");
-        assert_eq!((r.current_cell(), r.active_window()), (5, Some(&4)), "4 has the left half of the next cell");
+        assert_eq!(
+            (r.current_cell(), r.active_window()),
+            (5, Some(&4)),
+            "4 has the left half of the next cell"
+        );
         assert!(r.focus(Dir::Right));
         assert_eq!(r.active_window(), Some(&5));
         assert!(!r.focus(Dir::Right), "nothing right of the last column");
 
         assert!(r.focus(Dir::Left));
         assert!(r.focus(Dir::Left));
-        assert_eq!((r.current_cell(), r.active_window()), (4, Some(&2)), "coming back at the upper half's height");
+        assert_eq!(
+            (r.current_cell(), r.active_window()),
+            (4, Some(&2)),
+            "coming back at the upper half's height"
+        );
         assert!(r.focus(Dir::Left));
         assert!(r.focus(Dir::Left));
         assert_eq!((r.current_cell(), r.active_window()), (3, Some(&6)));
@@ -740,14 +941,24 @@ mod tests {
         assert_eq!(r.current_cell(), 5);
         assert_eq!(order(&r, 5), [3, 1]);
         assert_eq!(r.active_window(), Some(&1));
-        assert!(rects(&mut r).contains(&(1, Rect::new(600, 0, 600, 800))), "it shares the tile focused there");
+        assert!(
+            rects(&mut r).contains(&(1, Rect::new(600, 0, 600, 800))),
+            "it shares the tile focused there"
+        );
         assert_eq!(order(&r, 4), [2]);
         assert!(r.move_tile(Dir::Down));
-        assert_eq!((r.current_cell(), order(&r, 8)), (8, vec![1]), "down into the empty cell, filling it");
+        assert_eq!(
+            (r.current_cell(), order(&r, 8)),
+            (8, vec![1]),
+            "down into the empty cell, filling it"
+        );
         assert!(!r.move_tile(Dir::Down), "nothing below the last row");
         assert!(!r.move_tile(Dir::Right));
         r.go_to_cell(0);
-        assert!(!r.move_tile(Dir::Right), "an empty cell has nothing to move");
+        assert!(
+            !r.move_tile(Dir::Right),
+            "an empty cell has nothing to move"
+        );
     }
 
     #[test]
@@ -780,9 +991,17 @@ mod tests {
         r.set_grid(1, 3);
         assert_eq!(r.cells().len(), 3);
         assert_eq!(order(&r, 0), [1]);
-        assert_eq!(order(&r, 1), [3, 6], "the middle row stays; the cells above and below join it");
+        assert_eq!(
+            order(&r, 1),
+            [3, 6],
+            "the middle row stays; the cells above and below join it"
+        );
         assert_eq!(order(&r, 2), [2, 4, 5]);
-        assert_eq!((r.current_cell(), r.active_window()), (2, Some(&4)), "the focused window keeps the focus");
+        assert_eq!(
+            (r.current_cell(), r.active_window()),
+            (2, Some(&4)),
+            "the focused window keeps the focus"
+        );
         r.set_grid(3, 3);
         assert_eq!(order(&r, 4), [3, 6], "back in the middle");
         assert!(order(&r, 1).is_empty());
@@ -797,19 +1016,34 @@ mod tests {
         assert!(r.toggle_maximize());
         assert!(r.cells()[0].maximized());
         assert!(rects(&mut r).contains(&(2, Rect::new(0, 0, 1200, 800))));
-        assert!(rects(&mut r).contains(&(1, Rect::new(0, 0, 600, 800))), "the other stays behind in its place");
-        assert!(r.seams(0).is_empty(), "no lines to drag while it is maximized");
+        assert!(
+            rects(&mut r).contains(&(1, Rect::new(0, 0, 600, 800))),
+            "the other stays behind in its place"
+        );
+        assert!(
+            r.seams(0).is_empty(),
+            "no lines to drag while it is maximized"
+        );
         assert!(r.toggle_maximize());
-        assert!(rects(&mut r).contains(&(2, Rect::new(600, 0, 600, 800))), "back in the split");
+        assert!(
+            rects(&mut r).contains(&(2, Rect::new(600, 0, 600, 800))),
+            "back in the split"
+        );
         r.toggle_maximize();
         r.focus(Dir::Left);
-        assert!(!r.cells()[0].maximized(), "focus going to another tile lets it go");
+        assert!(
+            !r.cells()[0].maximized(),
+            "focus going to another tile lets it go"
+        );
         r.toggle_maximize();
         r.add_window(3);
         assert!(!r.cells()[0].maximized(), "so does a new window");
         r.toggle_maximize();
         r.focus(Dir::Right);
-        assert!(r.cells()[1].tiles().is_none(), "past the edge into the next cell");
+        assert!(
+            r.cells()[1].tiles().is_none(),
+            "past the edge into the next cell"
+        );
         r.focus(Dir::Left);
         assert!(!r.cells()[0].maximized());
     }
@@ -822,25 +1056,81 @@ mod tests {
         assert!(r.drop_window(&1, &Landing::Swap(2)));
         assert_eq!(order(&r, 0), [2, 1]);
         assert_eq!(r.active_window(), Some(&1), "the moved one keeps the focus");
-        assert!(!r.drop_window(&1, &Landing::Swap(1)), "onto itself: nothing");
+        assert!(
+            !r.drop_window(&1, &Landing::Swap(1)),
+            "onto itself: nothing"
+        );
 
-        assert_eq!(r.drop_rect(Some(&1), &Landing::Beside(2, Dir::Down)), Some((0, Rect { x: 0, y: 400, w: 1200, h: 400 })), "2 alone fills the cell, 1 goes under it");
+        assert_eq!(
+            r.drop_rect(Some(&1), &Landing::Beside(2, Dir::Down)),
+            Some((
+                0,
+                Rect {
+                    x: 0,
+                    y: 400,
+                    w: 1200,
+                    h: 400
+                }
+            )),
+            "2 alone fills the cell, 1 goes under it"
+        );
         assert!(r.drop_window(&1, &Landing::Beside(2, Dir::Down)));
         assert_eq!(order(&r, 0), [2, 1]);
-        assert_eq!(rects(&mut r), [(2, Rect::new(0, 0, 1200, 400)), (1, Rect::new(0, 400, 1200, 400))]);
+        assert_eq!(
+            rects(&mut r),
+            [
+                (2, Rect::new(0, 0, 1200, 400)),
+                (1, Rect::new(0, 400, 1200, 400))
+            ]
+        );
         assert!(r.drop_window(&2, &Landing::Beside(1, Dir::Left)));
-        assert_eq!(rects(&mut r), [(2, Rect::new(0, 0, 600, 800)), (1, Rect::new(600, 0, 600, 800))]);
+        assert_eq!(
+            rects(&mut r),
+            [
+                (2, Rect::new(0, 0, 600, 800)),
+                (1, Rect::new(600, 0, 600, 800))
+            ]
+        );
 
-        assert_eq!(r.drop_rect(Some(&1), &Landing::Into(2)), Some((2, Rect { x: 0, y: 0, w: 1200, h: 800 })));
+        assert_eq!(
+            r.drop_rect(Some(&1), &Landing::Into(2)),
+            Some((
+                2,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: 1200,
+                    h: 800
+                }
+            ))
+        );
         assert!(r.drop_window(&1, &Landing::Into(2)));
-        assert_eq!((r.current_cell(), order(&r, 0), order(&r, 2)), (2, vec![2], vec![1]));
-        assert!(!r.drop_window(&1, &Landing::Into(2)), "into its own cell: nothing");
+        assert_eq!(
+            (r.current_cell(), order(&r, 0), order(&r, 2)),
+            (2, vec![2], vec![1])
+        );
+        assert!(
+            !r.drop_window(&1, &Landing::Into(2)),
+            "into its own cell: nothing"
+        );
 
         r.add_window(3);
         assert!(r.drop_window(&2, &Landing::Swap(1)), "across cells");
         assert_eq!((order(&r, 0), order(&r, 2)), (vec![1], vec![2, 3]));
         assert_eq!((r.current_cell(), r.active_window()), (2, Some(&2)));
-        assert_eq!(r.drop_rect(None, &Landing::Share(3)), Some((2, Rect { x: 600, y: 400, w: 600, h: 400 })), "a new window shares as it would");
+        assert_eq!(
+            r.drop_rect(None, &Landing::Share(3)),
+            Some((
+                2,
+                Rect {
+                    x: 600,
+                    y: 400,
+                    w: 600,
+                    h: 400
+                }
+            )),
+            "a new window shares as it would"
+        );
         assert!(r.drop_window(&1, &Landing::Share(3)));
         assert_eq!(order(&r, 2), [2, 3, 1]);
     }
@@ -858,8 +1148,16 @@ mod tests {
         back.add_window(9);
         back.add_window(1);
         back.restore_cell(0, &shape, &[Some(1), Some(2), Some(3)], 2);
-        assert_eq!(order(&back, 0), [1, 3, 9], "2 is not back yet; 9 was not in it");
-        assert_eq!(back.active_window(), Some(&9), "the one added after takes the focus");
+        assert_eq!(
+            order(&back, 0),
+            [1, 3, 9],
+            "2 is not back yet; 9 was not in it"
+        );
+        assert_eq!(
+            back.active_window(),
+            Some(&9),
+            "the one added after takes the focus"
+        );
         back.add_window(2);
         back.restore_cell(0, &shape, &[Some(1), Some(2), Some(3)], 2);
         let want = rects(&mut r);
@@ -883,7 +1181,9 @@ mod tests {
             let mut windows: Vec<u32> = Vec::new();
             let mut next = 0;
             for step in 0..150 {
-                let pick = |rng: &mut crate::bsp::tests::Rng, windows: &[u32]| windows.get(rng.below(windows.len())).copied();
+                let pick = |rng: &mut crate::bsp::tests::Rng, windows: &[u32]| {
+                    windows.get(rng.below(windows.len())).copied()
+                };
                 let dir = [Dir::Left, Dir::Right, Dir::Up, Dir::Down][rng.below(4)];
                 let op = rng.below(20);
                 match op {
@@ -901,7 +1201,11 @@ mod tests {
                     5 => {
                         if let Some(w) = pick(&mut rng, &windows) {
                             assert!(r.focus_window(&w));
-                            assert_eq!(r.active_window(), Some(&w), "seed {seed} step {step}: focused");
+                            assert_eq!(
+                                r.active_window(),
+                                Some(&w),
+                                "seed {seed} step {step}: focused"
+                            );
                         }
                     }
                     6 => {
@@ -936,7 +1240,11 @@ mod tests {
                         }
                     }
                     16 | 17 => {
-                        let (Some(w), Some(target)) = (pick(&mut rng, &windows), pick(&mut rng, &windows)) else { continue };
+                        let (Some(w), Some(target)) =
+                            (pick(&mut rng, &windows), pick(&mut rng, &windows))
+                        else {
+                            continue;
+                        };
                         let landing = match rng.below(4) {
                             0 => Landing::Swap(target),
                             1 => Landing::Beside(target, dirs[rng.below(4)]),
@@ -946,7 +1254,10 @@ mod tests {
                         let rect = r.drop_rect(Some(&w), &landing);
                         r.drop_window(&w, &landing);
                         if let Some((cell, _)) = rect {
-                            assert!(cell < r.cells().len(), "seed {seed} step {step}: drop rect cell");
+                            assert!(
+                                cell < r.cells().len(),
+                                "seed {seed} step {step}: drop rect cell"
+                            );
                         }
                     }
                     18 => {
@@ -957,7 +1268,11 @@ mod tests {
                     19 => {
                         let index = rng.below(r.cells().len());
                         if let Some(shape) = r.cells()[index].tiles().map(|t| t.shape()) {
-                            let mut cell: Vec<Option<u32>> = r.cells()[index].windows().iter().map(|w| Some(*w)).collect();
+                            let mut cell: Vec<Option<u32>> = r.cells()[index]
+                                .windows()
+                                .iter()
+                                .map(|w| Some(*w))
+                                .collect();
                             cell.reverse();
                             if rng.chance(2) {
                                 cell[0] = None;
@@ -967,8 +1282,24 @@ mod tests {
                         }
                     }
                     _ => {
-                        let (w, h) = if rng.chance(2) { (1600, 1000) } else { (800, 1280) };
-                        { let top = rng.below(2) as i32 * 40; r.arrange(w, h, crate::bsp::Rect { x: 0, y: top, w, h: h - top }); }
+                        let (w, h) = if rng.chance(2) {
+                            (1600, 1000)
+                        } else {
+                            (800, 1280)
+                        };
+                        {
+                            let top = rng.below(2) as i32 * 40;
+                            r.arrange(
+                                w,
+                                h,
+                                crate::bsp::Rect {
+                                    x: 0,
+                                    y: top,
+                                    w,
+                                    h: h - top,
+                                },
+                            );
+                        }
                     }
                 }
                 if let Err(err) = r.check() {
@@ -976,7 +1307,10 @@ mod tests {
                 }
                 let mut held: Vec<u32> = r.windows().copied().collect();
                 held.sort_unstable();
-                assert_eq!(held, windows, "seed {seed} step {step} op {op}: the windows");
+                assert_eq!(
+                    held, windows,
+                    "seed {seed} step {step} op {op}: the windows"
+                );
             }
         }
     }

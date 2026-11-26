@@ -8,7 +8,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use subline_gesture::{Trace, TouchEvent};
+use subline_gesture::{TouchEvent, Trace};
 
 use crate::uinput::{Axes, Device, NAME_PREFIX, Pen, Touch};
 
@@ -81,11 +81,27 @@ impl Injector {
             (false, _) => NAME_PREFIX.to_owned(),
         };
         let panel = crate::uinput::panel_touchscreen();
-        let like = panel.as_ref().map(|(path, name, _)| format!("{name} ({})", path.display()));
-        let axes = panel.map(|(_, _, axes)| axes).or(axes).unwrap_or(Axes::pixels(1904, 3040));
-        let touch = Touch::new(Device::touchscreen(&format!("{prefix} touchscreen"), axes)?, axes);
+        let like = panel
+            .as_ref()
+            .map(|(path, name, _)| format!("{name} ({})", path.display()));
+        let axes = panel
+            .map(|(_, _, axes)| axes)
+            .or(axes)
+            .unwrap_or(Axes::pixels(1904, 3040));
+        let touch = Touch::new(
+            Device::touchscreen(&format!("{prefix} touchscreen"), axes)?,
+            axes,
+        );
         let keyboard = Device::keyboard(&format!("{prefix} keyboard"))?;
-        Ok(Self { touch, keyboard, like, pen: None, tablet_switch: None, prefix, axes })
+        Ok(Self {
+            touch,
+            keyboard,
+            like,
+            pen: None,
+            tablet_switch: None,
+            prefix,
+            axes,
+        })
     }
 
     pub fn ready(&self) -> Ready {
@@ -99,7 +115,9 @@ impl Injector {
     }
 
     pub fn play(&mut self, trace: &Trace) -> io::Result<()> {
-        let Some(first) = trace.events.first().map(|e| e.t_us) else { return Ok(()) };
+        let Some(first) = trace.events.first().map(|e| e.t_us) else {
+            return Ok(());
+        };
         let start = Instant::now();
         let mut pending = false;
         for timed in &trace.events {
@@ -134,7 +152,14 @@ impl Injector {
                 self.keyboard.name
             )));
         }
-        let codes = combo.split('+').map(|k| key_code(k).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("no key {k}")))).collect::<io::Result<Vec<_>>>()?;
+        let codes = combo
+            .split('+')
+            .map(|k| {
+                key_code(k).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, format!("no key {k}"))
+                })
+            })
+            .collect::<io::Result<Vec<_>>>()?;
         for &code in &codes {
             self.keyboard.key(code, true)?;
             std::thread::sleep(Duration::from_millis(25));
@@ -148,7 +173,9 @@ impl Injector {
 
     pub fn text(&mut self, text: &str) -> io::Result<()> {
         for c in text.chars() {
-            let combo = char_combo(c).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("cannot type {c:?}")))?;
+            let combo = char_combo(c).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, format!("cannot type {c:?}"))
+            })?;
             self.combo(&combo)?;
         }
         Ok(())
@@ -157,21 +184,33 @@ impl Injector {
     /// The pen's tablet, made if it is not there; libinput is given a moment to take a new one.
     fn pen(&mut self) -> io::Result<&mut Pen> {
         if self.pen.is_none() {
-            self.pen = Some(Pen { device: Device::pen(&format!("{} pen", self.prefix), self.axes)?, axes: self.axes });
+            self.pen = Some(Pen {
+                device: Device::pen(&format!("{} pen", self.prefix), self.axes)?,
+                axes: self.axes,
+            });
             std::thread::sleep(Duration::from_millis(500));
         }
         Ok(self.pen.as_mut().unwrap())
     }
 
-    pub fn pen_stroke(&mut self, points: &[(f64, f64)], hz: f64, eraser: bool, stays: bool) -> io::Result<()> {
-        let Some(&(x, y)) = points.first() else { return Ok(()) };
+    pub fn pen_stroke(
+        &mut self,
+        points: &[(f64, f64)],
+        hz: f64,
+        eraser: bool,
+        stays: bool,
+    ) -> io::Result<()> {
+        let Some(&(x, y)) = points.first() else {
+            return Ok(());
+        };
         let pen = self.pen()?;
         pen.range(x, y, eraser, true)?;
         std::thread::sleep(Duration::from_millis(30));
         pen.tip(x, y, 0.5)?;
         let start = Instant::now();
         for (i, &(x, y)) in points.iter().enumerate().skip(1) {
-            if let Some(wait) = Duration::from_secs_f64(i as f64 / hz).checked_sub(start.elapsed()) {
+            if let Some(wait) = Duration::from_secs_f64(i as f64 / hz).checked_sub(start.elapsed())
+            {
                 std::thread::sleep(wait);
             }
             pen.motion(x, y)?;
@@ -193,11 +232,19 @@ impl Injector {
                 self.pen = None;
                 Ok(())
             }
-            Command::PenStroke { points, hz, eraser, stays } => self.pen_stroke(points, *hz, *eraser, *stays),
+            Command::PenStroke {
+                points,
+                hz,
+                eraser,
+                stays,
+            } => self.pen_stroke(points, *hz, *eraser, *stays),
             Command::TabletMode(on) => match &mut self.tablet_switch {
                 Some(switch) => switch.tablet_mode(*on),
                 None => {
-                    self.tablet_switch = Some(Device::tablet_switch(&format!("{} tablet mode switch", self.prefix), *on)?);
+                    self.tablet_switch = Some(Device::tablet_switch(
+                        &format!("{} tablet mode switch", self.prefix),
+                        *on,
+                    )?);
                     Ok(())
                 }
             },
@@ -211,7 +258,12 @@ impl Injector {
 /// Evdev codes by the names xkb and humans use.
 pub fn key_code(name: &str) -> Option<u16> {
     let lower = name.to_ascii_lowercase();
-    const ROWS: [(&str, u16); 4] = [("1234567890", 2), ("qwertyuiop", 16), ("asdfghjkl", 30), ("zxcvbnm", 44)];
+    const ROWS: [(&str, u16); 4] = [
+        ("1234567890", 2),
+        ("qwertyuiop", 16),
+        ("asdfghjkl", 30),
+        ("zxcvbnm", 44),
+    ];
     if lower.chars().count() == 1 {
         let c = lower.chars().next()?;
         for (row, first) in ROWS {
@@ -297,7 +349,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         return serve(&mut injector);
     }
     let ready = injector.ready();
-    eprintln!("touch {} at {:?}, keyboard at {:?}", ready.touch, ready.touch_node, ready.keyboard_node);
+    eprintln!(
+        "touch {} at {:?}, keyboard at {:?}",
+        ready.touch, ready.touch_node, ready.keyboard_node
+    );
     if !isolated {
         crate::live::wait_for_inputs(&ready, Duration::from_secs(5));
     } else {
@@ -305,7 +360,13 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
     let f = |s: &String| s.parse::<f64>().map_err(|_| USAGE);
     let n = |s: &String| s.parse::<u64>().map_err(|_| USAGE);
-    let screen = || crate::live::panel_screen().unwrap_or(crate::gestures::Screen::new([0, 0, 952, 1520], [0, 0], "normal"));
+    let screen = || {
+        crate::live::panel_screen().unwrap_or(crate::gestures::Screen::new(
+            [0, 0, 952, 1520],
+            [0, 0],
+            "normal",
+        ))
+    };
     use crate::gestures::{self as g, Edge};
     match args.as_slice() {
         [cmd, files @ ..] if cmd == "trace" && !files.is_empty() => {
@@ -315,8 +376,17 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         [cmd, x, y] if cmd == "tap" => injector.play(&g::tap(screen(), (f(x)?, f(y)?)))?,
-        [cmd, x, y, ms] if cmd == "long-press" => injector.play(&g::long_press(screen(), (f(x)?, f(y)?), n(ms)?))?,
-        [cmd, fingers, x0, y0, x1, y1, ms] if cmd == "swipe" => injector.play(&g::swipe(screen(), n(fingers)? as usize, (f(x0)?, f(y0)?), (f(x1)?, f(y1)?), n(ms)?, 0))?,
+        [cmd, x, y, ms] if cmd == "long-press" => {
+            injector.play(&g::long_press(screen(), (f(x)?, f(y)?), n(ms)?))?
+        }
+        [cmd, fingers, x0, y0, x1, y1, ms] if cmd == "swipe" => injector.play(&g::swipe(
+            screen(),
+            n(fingers)? as usize,
+            (f(x0)?, f(y0)?),
+            (f(x1)?, f(y1)?),
+            n(ms)?,
+            0,
+        ))?,
         [cmd, edge, along, mm, ms, rest @ ..] if cmd == "edge" && rest.len() <= 1 => {
             let edge = match edge.as_str() {
                 "top" => Edge::Top,
@@ -328,7 +398,15 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             let rest = rest.first().map(n).transpose()?.unwrap_or(0);
             injector.play(&g::edge(screen(), edge, f(along)?, f(mm)?, n(ms)?, rest))?
         }
-        [cmd, fingers, x, y, from, to, ms] if cmd == "pinch" => injector.play(&g::pinch(screen(), n(fingers)? as usize, (f(x)?, f(y)?), f(from)?, f(to)?, n(ms)?, 0))?,
+        [cmd, fingers, x, y, from, to, ms] if cmd == "pinch" => injector.play(&g::pinch(
+            screen(),
+            n(fingers)? as usize,
+            (f(x)?, f(y)?),
+            f(from)?,
+            f(to)?,
+            n(ms)?,
+            0,
+        ))?,
         [cmd, text] if cmd == "text" => injector.text(text)?,
         [cmd, combo] if cmd == "key" => injector.combo(combo)?,
         _ => return Err(USAGE.into()),
@@ -348,7 +426,9 @@ fn serve(injector: &mut Injector) -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
         let reply = match serde_json::from_str::<Command>(&line) {
-            Ok(command) => injector.run(&command).map_or_else(|e| format!("error: {e}"), |()| "ok".into()),
+            Ok(command) => injector
+                .run(&command)
+                .map_or_else(|e| format!("error: {e}"), |()| "ok".into()),
             Err(e) => format!("error: {e}"),
         };
         writeln!(out, "{reply}")?;
@@ -377,7 +457,13 @@ mod tests {
 
     #[test]
     fn commands_on_the_wire() {
-        assert_eq!(serde_json::to_string(&Command::Keys(vec!["alt+F11".into()])).unwrap(), r#"{"keys":["alt+F11"]}"#);
-        assert!(matches!(serde_json::from_str::<Command>(r#"{"play":"/tmp/x.jsonl"}"#).unwrap(), Command::Play(_)));
+        assert_eq!(
+            serde_json::to_string(&Command::Keys(vec!["alt+F11".into()])).unwrap(),
+            r#"{"keys":["alt+F11"]}"#
+        );
+        assert!(matches!(
+            serde_json::from_str::<Command>(r#"{"play":"/tmp/x.jsonl"}"#).unwrap(),
+            Command::Play(_)
+        ));
     }
 }

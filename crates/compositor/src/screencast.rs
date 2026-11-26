@@ -83,7 +83,11 @@ impl Subline {
 
     /// Recording starts on `output`, or the part of it from its corner, once nothing of the
     /// shell's is over it.
-    pub fn screencast_start_region(&mut self, output: Output, rect: Option<Rectangle<i32, Logical>>) {
+    pub fn screencast_start_region(
+        &mut self,
+        output: Output,
+        rect: Option<Rectangle<i32, Logical>>,
+    ) {
         if self.screencast.since().is_some() || !self.screencast.available() {
             return;
         }
@@ -92,29 +96,53 @@ impl Subline {
     }
 
     pub fn screencast_tick(&mut self) {
-        let shown = self.panels().any(|p| p.shown(crate::panel::PanelKind::ControlCenter));
+        let shown = self
+            .panels()
+            .any(|p| p.shown(crate::panel::PanelKind::ControlCenter));
         if let Some(running) = self.screencast.running.as_mut().filter(|_| shown)
             && running.wake.is_none_or(|w| w <= Instant::now())
         {
-            let next = running.since + std::time::Duration::from_secs(running.since.elapsed().as_secs() + 1);
+            let next = running.since
+                + std::time::Duration::from_secs(running.since.elapsed().as_secs() + 1);
             running.wake = Some(next);
             self.wake_at(next);
         }
-        let Some((output, rect)) = self.screencast.soon.clone() else { return };
-        if self.displays.index(&output).is_some_and(|i| self.panel_of_display(i).kind.is_some()) || self.capture_mode.over(&output) {
+        let Some((output, rect)) = self.screencast.soon.clone() else {
+            return;
+        };
+        if self
+            .displays
+            .index(&output)
+            .is_some_and(|i| self.panel_of_display(i).kind.is_some())
+            || self.capture_mode.over(&output)
+        {
             return;
         }
         self.screencast.soon = None;
-        let Some(Some(program)) = self.screencast.program.clone() else { return };
+        let Some(Some(program)) = self.screencast.program.clone() else {
+            return;
+        };
         let video = Video::from_settings(&self.settings);
-        let path = crate::desktop::user_dir("VIDEOS", "Videos").join("Screencasts").join(format!("Screencast from {}.{}", crate::time::stamp(), video.format));
+        let path = crate::desktop::user_dir("VIDEOS", "Videos")
+            .join("Screencasts")
+            .join(format!(
+                "Screencast from {}.{}",
+                crate::time::stamp(),
+                video.format
+            ));
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         let mut command = std::process::Command::new(&program);
         match rect {
             // wf-recorder's geometry is in the layout's logical pixels, as slurp gives it.
-            Some(r) => command.arg("-g").arg(format!("{},{} {}x{}", output.current_location().x + r.loc.x, output.current_location().y + r.loc.y, r.size.w, r.size.h)),
+            Some(r) => command.arg("-g").arg(format!(
+                "{},{} {}x{}",
+                output.current_location().x + r.loc.x,
+                output.current_location().y + r.loc.y,
+                r.size.w,
+                r.size.h
+            )),
             None => command.arg("-o").arg(output.name()),
         };
         let audio = match video.audio {
@@ -123,7 +151,12 @@ impl Subline {
             "microphone" => Some(None),
             _ => None,
         };
-        let child = command.args(video.args(audio)).arg("-f").arg(&path).stdin(std::process::Stdio::null()).spawn();
+        let child = command
+            .args(video.args(audio))
+            .arg("-f")
+            .arg(&path)
+            .stdin(std::process::Stdio::null())
+            .spawn();
         let mut child = match child {
             Ok(child) => child,
             Err(err) => {
@@ -134,7 +167,11 @@ impl Subline {
         };
         tracing::info!(path = %path.display(), "screencast");
         let pid = child.id();
-        self.screencast.running = Some(Running { pid, since: Instant::now(), wake: None });
+        self.screencast.running = Some(Running {
+            pid,
+            since: Instant::now(),
+            wake: None,
+        });
         let tx = crate::state::to_loop(&self.loop_handle, move |state, (path, ok)| {
             // Stopped and started again before it ended: the new one runs on.
             state.screencast.running.take_if(|r| r.pid == pid);
@@ -148,8 +185,15 @@ impl Subline {
     }
 
     fn screencast_done(&mut self, path: PathBuf, ok: bool) {
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let summary = if ok && path.exists() { tr!("screencast-saved") } else { tr!("screencast-failed") };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let summary = if ok && path.exists() {
+            tr!("screencast-saved")
+        } else {
+            tr!("screencast-failed")
+        };
         self.notes_post(&tr!("screencast-app"), &summary, &name, None);
         self.request_redraw();
     }
@@ -191,11 +235,29 @@ impl Video {
         };
         let mut args: Vec<String> = if webm {
             // Real time: VP9 at its default speed cannot keep up with a screen.
-            ["-c", "libvpx-vp9", "-p", "deadline=realtime", "-p", "cpu-used=8", "-p", "b=0"].map(String::from).to_vec()
+            [
+                "-c",
+                "libvpx-vp9",
+                "-p",
+                "deadline=realtime",
+                "-p",
+                "cpu-used=8",
+                "-p",
+                "b=0",
+            ]
+            .map(String::from)
+            .to_vec()
         } else {
-            ["-c", "libx264", "-p", "preset=veryfast"].map(String::from).to_vec()
+            ["-c", "libx264", "-p", "preset=veryfast"]
+                .map(String::from)
+                .to_vec()
         };
-        args.extend(["-x".into(), "yuv420p".into(), "-p".into(), format!("crf={crf}")]);
+        args.extend([
+            "-x".into(),
+            "yuv420p".into(),
+            "-p".into(),
+            format!("crf={crf}"),
+        ]);
         if self.fps > 0 {
             args.extend(["-r".into(), self.fps.to_string()]);
         }
@@ -216,14 +278,39 @@ mod tests {
 
     #[test]
     fn the_settings_make_wf_recorders_arguments() {
-        let video = Video { format: "mp4", quality: "normal", fps: 0, audio: "none" };
-        assert_eq!(video.args(None).join(" "), "-c libx264 -p preset=veryfast -x yuv420p -p crf=23");
-        let video = Video { format: "webm", quality: "high", fps: 30, audio: "system" };
+        let video = Video {
+            format: "mp4",
+            quality: "normal",
+            fps: 0,
+            audio: "none",
+        };
         assert_eq!(
-            video.args(Some(Some("alsa_output.pci.monitor".into()))).join(" "),
+            video.args(None).join(" "),
+            "-c libx264 -p preset=veryfast -x yuv420p -p crf=23"
+        );
+        let video = Video {
+            format: "webm",
+            quality: "high",
+            fps: 30,
+            audio: "system",
+        };
+        assert_eq!(
+            video
+                .args(Some(Some("alsa_output.pci.monitor".into())))
+                .join(" "),
             "-c libvpx-vp9 -p deadline=realtime -p cpu-used=8 -p b=0 -x yuv420p -p crf=24 -r 30 --audio=alsa_output.pci.monitor -C libopus"
         );
-        let video = Video { format: "mkv", quality: "small", fps: 0, audio: "microphone" };
-        assert!(video.args(Some(None)).join(" ").ends_with("-p crf=28 --audio -C aac"));
+        let video = Video {
+            format: "mkv",
+            quality: "small",
+            fps: 0,
+            audio: "microphone",
+        };
+        assert!(
+            video
+                .args(Some(None))
+                .join(" ")
+                .ends_with("-p crf=28 --audio -C aac")
+        );
     }
 }

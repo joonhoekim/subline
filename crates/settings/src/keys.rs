@@ -59,7 +59,11 @@ fn label(bound: &Bound) -> String {
         Bound::Open(opens) => opens_label(opens),
         Bound::Drawer(Opens::Nothing) => tr!("keys-drawer"),
         Bound::Drawer(opens) => in_drawer(&opens_label(opens)),
-        Bound::DrawerAt(zone) => tr!("keys-drawer-at", zone = Knob::get(&format!("edges.{zone}")).map_or_else(|| zone.to_string(), |k| k.title())),
+        Bound::DrawerAt(zone) => tr!(
+            "keys-drawer-at",
+            zone =
+                Knob::get(&format!("edges.{zone}")).map_or_else(|| zone.to_string(), |k| k.title())
+        ),
         Bound::Unbind => tr!("value-off"),
     }
 }
@@ -84,7 +88,9 @@ fn index(bound: &Bound) -> usize {
 /// What the dialog's command row holds for it: for a drawer, what is written after `drawer:`.
 fn command_text(bound: &Bound) -> String {
     match bound {
-        Bound::Spawn(command) | Bound::Open(Opens::Terminal(command) | Opens::Spawn(command)) => command.clone(),
+        Bound::Spawn(command) | Bound::Open(Opens::Terminal(command) | Opens::Spawn(command)) => {
+            command.clone()
+        }
         Bound::Drawer(opens) => opens.to_string(),
         Bound::DrawerAt(zone) => zone.to_string(),
         _ => String::new(),
@@ -107,12 +113,17 @@ fn picked(index: usize, command: &str, number: usize) -> Option<Bound> {
         BROWSER_AT => Some(Bound::Open(Opens::Browser)),
         TERMINAL_RUN_AT => needed().map(|c| Bound::Open(Opens::Terminal(c))),
         UNBIND_AT => Some(Bound::Unbind),
-        i => Some(Bound::Action(*Action::ALL.get(i).unwrap_or(&Action::ALL[0]))),
+        i => Some(Bound::Action(
+            *Action::ALL.get(i).unwrap_or(&Action::ALL[0]),
+        )),
     }
 }
 
 pub fn action_label(action: &str) -> String {
-    Bound::parse(action).map_or_else(|| tr!("keys-unknown-action", action = action), |c| label(&c))
+    Bound::parse(action).map_or_else(
+        || tr!("keys-unknown-action", action = action),
+        |c| label(&c),
+    )
 }
 
 /// A key name as bindings write it: letters upper case ("J"), xkb's lower-case names with a
@@ -120,7 +131,9 @@ pub fn action_label(action: &str) -> String {
 pub fn key_text(name: &str) -> String {
     let mut chars = name.chars();
     match chars.next() {
-        Some(first) if name.chars().all(|c| c.is_ascii_lowercase()) => first.to_ascii_uppercase().to_string() + chars.as_str(),
+        Some(first) if name.chars().all(|c| c.is_ascii_lowercase()) => {
+            first.to_ascii_uppercase().to_string() + chars.as_str()
+        }
         _ => name.to_owned(),
     }
 }
@@ -128,8 +141,18 @@ pub fn key_text(name: &str) -> String {
 /// The combination for a key pressed with modifiers, where `mod_key` ("super" or "alt") is
 /// the Mod key. With Alt as Mod, Super is not a modifier of bindings, as in the compositor.
 pub fn captured(mod_key: &str, logo: bool, alt: bool, ctrl: bool, shift: bool, key: &str) -> Combo {
-    let (main, alt) = if mod_key == "alt" { (alt, false) } else { (logo, alt) };
-    Combo { main, shift, ctrl, alt, key: key_text(key) }
+    let (main, alt) = if mod_key == "alt" {
+        (alt, false)
+    } else {
+        (logo, alt)
+    };
+    Combo {
+        main,
+        shift,
+        ctrl,
+        alt,
+        key: key_text(key),
+    }
 }
 
 /// A typed or recorded combination made ready for the file, or why it cannot be bound.
@@ -149,14 +172,32 @@ pub fn check(text: &str, known_key: impl Fn(&str) -> bool) -> Result<String, Str
 }
 
 const MODIFIER_KEYS: &[&str] = &[
-    "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Super_L", "Super_R", "Meta_L", "Meta_R", "Hyper_L",
-    "Hyper_R", "ISO_Level3_Shift", "ISO_Level5_Shift", "Caps_Lock", "Num_Lock",
+    "Shift_L",
+    "Shift_R",
+    "Control_L",
+    "Control_R",
+    "Alt_L",
+    "Alt_R",
+    "Super_L",
+    "Super_R",
+    "Meta_L",
+    "Meta_R",
+    "Hyper_L",
+    "Hyper_R",
+    "ISO_Level3_Shift",
+    "ISO_Level5_Shift",
+    "Caps_Lock",
+    "Num_Lock",
 ];
 
 fn known_key(name: &str) -> bool {
-    [name.to_owned(), name.to_lowercase(), key_text(&name.to_lowercase())]
-        .iter()
-        .any(|n| gdk::Key::from_name(n).is_some_and(|k| k != gdk::Key::VoidSymbol))
+    [
+        name.to_owned(),
+        name.to_lowercase(),
+        key_text(&name.to_lowercase()),
+    ]
+    .iter()
+    .any(|n| gdk::Key::from_name(n).is_some_and(|k| k != gdk::Key::VoidSymbol))
 }
 
 fn keycap(text: &str) -> gtk::Label {
@@ -214,7 +255,12 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let mine = adw::PreferencesGroup::new();
     mine.set_title(&tr!("keys-mine"));
     let add = gtk::Button::new();
-    add.set_child(Some(&adw::ButtonContent::builder().icon_name("list-add-symbolic").label(tr!("keys-add-button")).build()));
+    add.set_child(Some(
+        &adw::ButtonContent::builder()
+            .icon_name("list-add-symbolic")
+            .label(tr!("keys-add-button"))
+            .build(),
+    ));
     add.add_css_class("flat");
     add.add_css_class("touch");
     mine.set_header_suffix(Some(&add));
@@ -260,7 +306,11 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 
 impl Keys {
     fn mod_name(settings: &Settings) -> String {
-        knobs::choice_label("keys.mod", settings.choice("keys.mod")).split(' ').next().unwrap_or("Super").to_owned()
+        knobs::choice_label("keys.mod", settings.choice("keys.mod"))
+            .split(' ')
+            .next()
+            .unwrap_or("Super")
+            .to_owned()
     }
 
     fn render_mine(self: &Rc<Self>, settings: &Settings) {
@@ -269,7 +319,12 @@ impl Keys {
             self.mine.remove(&row);
         }
         let key = Self::mod_name(settings);
-        self.mine.set_description(Some(&if settings.bindings.is_empty() { tr!("keys-mine-about-none", key = key) } else { tr!("keys-mine-about", key = key) }));
+        self.mine
+            .set_description(Some(&if settings.bindings.is_empty() {
+                tr!("keys-mine-about-none", key = key)
+            } else {
+                tr!("keys-mine-about", key = key)
+            }));
         for (combo, action) in &settings.bindings {
             let row = adw::ActionRow::new();
             row.set_title(&glib::markup_escape_text(&action_label(action)));
@@ -282,7 +337,9 @@ impl Keys {
             widgets::navigable(&row);
             {
                 let (this, combo, action) = (self.clone(), combo.clone(), action.clone());
-                row.connect_activated(move |_| this.edit(Origin::Mine(combo.clone()), Some(action.clone())));
+                row.connect_activated(move |_| {
+                    this.edit(Origin::Mine(combo.clone()), Some(action.clone()))
+                });
             }
             {
                 let (this, combo, action) = (self.clone(), combo.clone(), action.clone());
@@ -343,7 +400,8 @@ impl Keys {
                 return;
             }
         };
-        self.effect.set_description(Some(&tr!("keys-in-effect-about")));
+        self.effect
+            .set_description(Some(&tr!("keys-in-effect-about")));
         let mine = self.file.settings().bindings;
         for (combo, action) in &list {
             let row = adw::ActionRow::new();
@@ -357,7 +415,11 @@ impl Keys {
             }
             row.add_suffix(&keycap(combo));
             widgets::navigable(&row);
-            let origin = if own { Origin::Mine(combo.clone()) } else { Origin::BuiltIn(combo.clone()) };
+            let origin = if own {
+                Origin::Mine(combo.clone())
+            } else {
+                Origin::BuiltIn(combo.clone())
+            };
             let (this, action) = (self.clone(), action.clone());
             row.connect_activated(move |_| this.edit(origin.clone(), Some(action.clone())));
             self.effect.add(&row);
@@ -372,13 +434,29 @@ impl Keys {
             self.apps.remove(&row);
         }
         let list = result.unwrap_or_default();
-        self.apps.set_description(Some(&if list.is_empty() { tr!("keys-apps-none") } else { tr!("keys-apps-about") }));
+        self.apps.set_description(Some(&if list.is_empty() {
+            tr!("keys-apps-none")
+        } else {
+            tr!("keys-apps-about")
+        }));
         for s in list {
             let row = adw::ActionRow::new();
-            let description = if s.description.is_empty() { s.id.clone() } else { s.description.clone() };
+            let description = if s.description.is_empty() {
+                s.id.clone()
+            } else {
+                s.description.clone()
+            };
             row.set_title(&glib::markup_escape_text(&description));
-            let app = if s.app_id.is_empty() { tr!("keys-apps-unnamed") } else { s.app_id.clone() };
-            row.set_subtitle(&glib::markup_escape_text(&if s.live { app } else { tr!("keys-apps-not-running", app = app) }));
+            let app = if s.app_id.is_empty() {
+                tr!("keys-apps-unnamed")
+            } else {
+                s.app_id.clone()
+            };
+            row.set_subtitle(&glib::markup_escape_text(&if s.live {
+                app
+            } else {
+                tr!("keys-apps-not-running", app = app)
+            }));
             match &s.trigger {
                 Some(trigger) => row.add_suffix(&keycap(trigger)),
                 None => {
@@ -392,7 +470,13 @@ impl Keys {
             {
                 let this = self.clone();
                 remove.connect_clicked(move |_| {
-                    let (this, request) = (this.clone(), Request::AppShortcutRemove { app_id: s.app_id.clone(), id: s.id.clone() });
+                    let (this, request) = (
+                        this.clone(),
+                        Request::AppShortcutRemove {
+                            app_id: s.app_id.clone(),
+                            id: s.id.clone(),
+                        },
+                    );
                     glib::spawn_future_local(async move {
                         if let Err(err) = ipc::ask_async(request).await {
                             this.ui.report(&tr!("keys-apps-remove-failed"), &err);
@@ -412,19 +496,22 @@ impl Keys {
                 let c = combo.clone();
                 self.file.change(move |text| edit_binding(text, &c, None));
                 let (file, action) = (self.file.clone(), action.to_owned());
-                self.ui.toast_undo(&tr!("keys-removed", combo = combo.as_str()), move || {
-                    let (combo, action) = (combo.clone(), action.clone());
-                    file.change(move |text| edit_binding(text, &combo, Some(&action)));
-                });
+                self.ui
+                    .toast_undo(&tr!("keys-removed", combo = combo.as_str()), move || {
+                        let (combo, action) = (combo.clone(), action.clone());
+                        file.change(move |text| edit_binding(text, &combo, Some(&action)));
+                    });
             }
             Origin::BuiltIn(combo) => {
                 let c = combo.clone();
-                self.file.change(move |text| edit_binding(text, &c, Some("none")));
+                self.file
+                    .change(move |text| edit_binding(text, &c, Some("none")));
                 let file = self.file.clone();
-                self.ui.toast_undo(&tr!("keys-turned-off", combo = combo.as_str()), move || {
-                    let combo = combo.clone();
-                    file.change(move |text| edit_binding(text, &combo, None));
-                });
+                self.ui
+                    .toast_undo(&tr!("keys-turned-off", combo = combo.as_str()), move || {
+                        let combo = combo.clone();
+                        file.change(move |text| edit_binding(text, &combo, None));
+                    });
             }
             Origin::New => {}
         }
@@ -453,7 +540,9 @@ impl Keys {
             let Some(editor) = weak.upgrade() else { return };
             match response {
                 "save" => {
-                    if let (Ok(combo), Some(bound)) = (check(&editor.combo_row.text(), known_key), editor.action()) {
+                    if let (Ok(combo), Some(bound)) =
+                        (check(&editor.combo_row.text(), known_key), editor.action())
+                    {
                         this.save(&editor.origin, combo, bound.to_string());
                     }
                 }
@@ -470,8 +559,18 @@ impl Keys {
 
 /// The action bound to `combo` now, when saving would take it over: not when it is the
 /// binding being edited (`editing`, its old keys) or it already does `action`.
-pub fn conflict<'a>(in_effect: &'a [(String, String)], combo: &str, editing: Option<&str>, action: &str) -> Option<&'a str> {
-    in_effect.iter().find(|(c, a)| same_combo(c, combo) && !editing.is_some_and(|o| same_combo(o, c)) && a != action).map(|(_, a)| a.as_str())
+pub fn conflict<'a>(
+    in_effect: &'a [(String, String)],
+    combo: &str,
+    editing: Option<&str>,
+    action: &str,
+) -> Option<&'a str> {
+    in_effect
+        .iter()
+        .find(|(c, a)| {
+            same_combo(c, combo) && !editing.is_some_and(|o| same_combo(o, c)) && a != action
+        })
+        .map(|(_, a)| a.as_str())
 }
 
 /// The dialog that records a key combination and picks what it does.
@@ -499,7 +598,10 @@ impl BindingDialog {
             Origin::Mine(_) => (tr!("keys-change"), Some(tr!("keys-remove"))),
             Origin::BuiltIn(_) => (tr!("keys-change"), Some(tr!("keys-turn-off"))),
         };
-        let dialog = adw::AlertDialog::new(Some(&heading), Some(&tr!("keys-dialog-about", key = Keys::mod_name(&settings))));
+        let dialog = adw::AlertDialog::new(
+            Some(&heading),
+            Some(&tr!("keys-dialog-about", key = Keys::mod_name(&settings))),
+        );
         let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
         let capture = gtk::ToggleButton::new();
         capture.add_css_class("capture");
@@ -518,7 +620,17 @@ impl BindingDialog {
         }
         list.append(&combo_row);
         let mut labels: Vec<String> = Action::ALL.iter().map(|a| a.label()).collect();
-        labels.extend([tr!("keys-action-spawn"), tr!("keys-action-cell"), tr!("keys-action-grid"), tr!("keys-action-send-to-grid"), tr!("keys-action-drawer"), tr!("keys-open-files"), tr!("keys-open-browser"), tr!("keys-action-terminal-run"), tr!("keys-action-unbind")]);
+        labels.extend([
+            tr!("keys-action-spawn"),
+            tr!("keys-action-cell"),
+            tr!("keys-action-grid"),
+            tr!("keys-action-send-to-grid"),
+            tr!("keys-action-drawer"),
+            tr!("keys-open-files"),
+            tr!("keys-open-browser"),
+            tr!("keys-action-terminal-run"),
+            tr!("keys-action-unbind"),
+        ]);
         let action_row = widgets::combo_row(&tr!("keys-action"), &labels, None);
         list.append(&action_row);
         let command_row = adw::EntryRow::new();
@@ -535,7 +647,9 @@ impl BindingDialog {
         body.append(&status);
         dialog.set_extra_child(Some(&body));
 
-        let start = action.and_then(Bound::parse).unwrap_or(Bound::Spawn(String::new()));
+        let start = action
+            .and_then(Bound::parse)
+            .unwrap_or(Bound::Spawn(String::new()));
         action_row.set_selected(index(&start) as u32);
         command_row.set_text(&command_text(&start));
         if let Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) = &start {
@@ -636,7 +750,15 @@ impl BindingDialog {
 
     /// Keeps the compositor from running its bindings on the keys pressed while recording.
     fn hold_shortcuts(&self, hold: bool) {
-        let Some(toplevel) = self.keys.ui.window.surface().and_then(|s| s.downcast::<gdk::Toplevel>().ok()) else { return };
+        let Some(toplevel) = self
+            .keys
+            .ui
+            .window
+            .surface()
+            .and_then(|s| s.downcast::<gdk::Toplevel>().ok())
+        else {
+            return;
+        };
         if hold {
             toplevel.inhibit_system_shortcuts(None::<&gdk::Event>);
         } else {
@@ -646,36 +768,69 @@ impl BindingDialog {
 
     /// What the rows pick.
     fn action(&self) -> Option<Bound> {
-        picked(self.action_row.selected() as usize, &self.command_row.text(), self.number_row.value() as usize)
+        picked(
+            self.action_row.selected() as usize,
+            &self.command_row.text(),
+            self.number_row.value() as usize,
+        )
     }
 
     fn validate(&self) {
         let entry = self.action_row.selected() as usize;
         let picked = self.action();
         let drawer = entry == DRAWER_AT;
-        self.command_row.set_visible(matches!(entry, SPAWN_AT | DRAWER_AT | TERMINAL_RUN_AT));
-        self.command_row.set_title(&if drawer { tr!("keys-drawer-opens") } else { tr!("keys-command") });
-        self.number_row.set_visible(matches!(entry, CELL_AT | GRID_AT | SEND_AT));
+        self.command_row
+            .set_visible(matches!(entry, SPAWN_AT | DRAWER_AT | TERMINAL_RUN_AT));
+        self.command_row.set_title(&if drawer {
+            tr!("keys-drawer-opens")
+        } else {
+            tr!("keys-command")
+        });
+        self.number_row
+            .set_visible(matches!(entry, CELL_AT | GRID_AT | SEND_AT));
         let checked = check(&self.combo_row.text(), known_key);
         let text = self.combo_row.text();
-        self.shown.set_text(&match (self.capture.is_active(), self.partial.borrow().as_ref()) {
-            (true, Some(p)) => format!("{p}…"),
-            (true, None) => tr!("keys-press"),
-            (false, _) if text.trim().is_empty() => tr!("keys-tap-to-record"),
-            (false, _) => checked.clone().unwrap_or_else(|_| text.trim().to_owned()),
-        });
+        self.shown.set_text(
+            &match (self.capture.is_active(), self.partial.borrow().as_ref()) {
+                (true, Some(p)) => format!("{p}…"),
+                (true, None) => tr!("keys-press"),
+                (false, _) if text.trim().is_empty() => tr!("keys-tap-to-record"),
+                (false, _) => checked.clone().unwrap_or_else(|_| text.trim().to_owned()),
+            },
+        );
         let (message, bad) = match &checked {
             Err(why) => (why.clone(), !text.trim().is_empty()),
-            Ok(_) if picked.is_none() => (if drawer { tr!("keys-drawer-opens-about") } else { tr!("keys-command-needed") }, false),
+            Ok(_) if picked.is_none() => (
+                if drawer {
+                    tr!("keys-drawer-opens-about")
+                } else {
+                    tr!("keys-command-needed")
+                },
+                false,
+            ),
             Ok(combo) => {
                 let editing = match &self.origin {
                     Origin::Mine(c) | Origin::BuiltIn(c) => Some(c.as_str()),
                     Origin::New => None,
                 };
                 let in_effect = self.keys.effect_list.borrow();
-                match conflict(&in_effect, combo, editing, &picked.as_ref().map(Bound::to_string).unwrap_or_default()) {
-                    Some(other) => (tr!("keys-conflict", combo = combo.as_str(), action = action_label(other)), true),
-                    None if drawer && self.command_row.text().trim().is_empty() => (tr!("keys-drawer-opens-about"), false),
+                match conflict(
+                    &in_effect,
+                    combo,
+                    editing,
+                    &picked.as_ref().map(Bound::to_string).unwrap_or_default(),
+                ) {
+                    Some(other) => (
+                        tr!(
+                            "keys-conflict",
+                            combo = combo.as_str(),
+                            action = action_label(other)
+                        ),
+                        true,
+                    ),
+                    None if drawer && self.command_row.text().trim().is_empty() => {
+                        (tr!("keys-drawer-opens-about"), false)
+                    }
                     None => (String::new(), false),
                 }
             }
@@ -689,12 +844,19 @@ impl BindingDialog {
             self.status.remove_css_class("warning");
             self.status.add_css_class("dim-label");
         }
-        self.dialog.set_response_enabled("save", checked.is_ok() && picked.is_some());
+        self.dialog
+            .set_response_enabled("save", checked.is_ok() && picked.is_some());
     }
 
     /// A key pressed while recording: modifiers show as they are held, the first other key
     /// makes the combination.
-    fn record(&self, ctl: &gtk::EventControllerKey, keyval: gdk::Key, keycode: u32, state: gdk::ModifierType) -> glib::Propagation {
+    fn record(
+        &self,
+        ctl: &gtk::EventControllerKey,
+        keyval: gdk::Key,
+        keycode: u32,
+        state: gdk::ModifierType,
+    ) -> glib::Propagation {
         if !self.capture.is_active() {
             return glib::Propagation::Proceed;
         }
@@ -713,17 +875,27 @@ impl BindingDialog {
             self.capture.set_active(false);
             return glib::Propagation::Stop;
         }
-        let layout = ctl.current_event().and_then(|e| e.downcast::<gdk::KeyEvent>().ok()).map_or(0, |e| e.layout());
+        let layout = ctl
+            .current_event()
+            .and_then(|e| e.downcast::<gdk::KeyEvent>().ok())
+            .map_or(0, |e| e.layout());
         let base = ctl
             .widget()
-            .and_then(|w| w.display().translate_key(keycode, gdk::ModifierType::empty(), layout as i32))
+            .and_then(|w| {
+                w.display()
+                    .translate_key(keycode, gdk::ModifierType::empty(), layout as i32)
+            })
             .map_or(keyval, |(k, ..)| k)
             .to_lower();
         let key = base.name().map(|n| n.to_string()).unwrap_or(name);
         let combo = captured(self.mod_key, logo, alt, ctrl, shift, &key);
         self.combo_row.set_text(&combo.text());
         self.capture.set_active(false);
-        if matches!(self.action_row.selected() as usize, SPAWN_AT | TERMINAL_RUN_AT) && self.command_row.text().is_empty() {
+        if matches!(
+            self.action_row.selected() as usize,
+            SPAWN_AT | TERMINAL_RUN_AT
+        ) && self.command_row.text().is_empty()
+        {
             self.command_row.grab_focus();
         }
         glib::Propagation::Stop
@@ -741,12 +913,16 @@ mod tests {
             assert_eq!(action_label("cell:2"), "칸 2로");
             assert_eq!(action_label("fly"), "모르는 동작 (fly)");
         });
-        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(action_label("cell:2"), "Go to cell 2"));
+        subline_i18n::with_lang(subline_i18n::Lang::En, || {
+            assert_eq!(action_label("cell:2"), "Go to cell 2")
+        });
         assert_eq!(picked(SPAWN_AT, " ", 1), None, "a command is needed");
         for (i, a) in Action::ALL.iter().enumerate() {
             assert_eq!(index(&Bound::Action(*a)), i);
         }
-        subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_eq!(action_label("screenshot"), "화면 캡처"));
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(action_label("screenshot"), "화면 캡처")
+        });
         assert_eq!(index(&Bound::Unbind), UNBIND_AT);
     }
 
@@ -755,10 +931,16 @@ mod tests {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
             assert_eq!(action_label("drawer"), "서랍");
             assert_eq!(action_label("drawer:terminal"), "터미널 (서랍)");
-            assert_eq!(action_label("drawer:terminal:htop -d 5"), "터미널: htop -d 5 (서랍)");
+            assert_eq!(
+                action_label("drawer:terminal:htop -d 5"),
+                "터미널: htop -d 5 (서랍)"
+            );
             assert_eq!(action_label("drawer:files"), "기본 파일 관리자 (서랍)");
             assert_eq!(action_label("drawer:browser"), "기본 웹 브라우저 (서랍)");
-            assert_eq!(action_label("drawer:spawn:foot -e htop"), "foot -e htop (서랍)");
+            assert_eq!(
+                action_label("drawer:spawn:foot -e htop"),
+                "foot -e htop (서랍)"
+            );
             assert_eq!(action_label("drawer:left.bottom"), "서랍: 좌측 아래");
             assert_eq!(action_label("files"), "기본 파일 관리자");
             assert_eq!(action_label("browser"), "기본 웹 브라우저");
@@ -768,10 +950,19 @@ mod tests {
         subline_i18n::with_lang(subline_i18n::Lang::En, || {
             assert_eq!(action_label("drawer"), "Drawer");
             assert_eq!(action_label("drawer:terminal"), "Terminal, in a drawer");
-            assert_eq!(action_label("drawer:terminal:htop"), "Terminal: htop, in a drawer");
-            assert_eq!(action_label("drawer:files"), "Default file manager, in a drawer");
+            assert_eq!(
+                action_label("drawer:terminal:htop"),
+                "Terminal: htop, in a drawer"
+            );
+            assert_eq!(
+                action_label("drawer:files"),
+                "Default file manager, in a drawer"
+            );
             assert_eq!(action_label("drawer:spawn:foot"), "foot, in a drawer");
-            assert_eq!(action_label("drawer:left.bottom"), "Drawer: Left Edge, Bottom");
+            assert_eq!(
+                action_label("drawer:left.bottom"),
+                "Drawer: Left Edge, Bottom"
+            );
             assert_eq!(action_label("browser"), "Default web browser");
             assert_eq!(action_label("terminal:htop"), "Terminal: htop");
             assert_eq!(action_label("toggle-drawer"), Action::ToggleDrawer.label());
@@ -782,8 +973,25 @@ mod tests {
     #[test]
     fn the_dialogs_rows_give_back_what_they_were_filled_from() {
         let written = [
-            "focus-left", "terminal", "toggle-drawer", "send-to-drawer", "spawn:foot -e htop", "cell:3", "grid:2", "send-to-grid:9", "drawer", "drawer:terminal", "drawer:terminal:htop -d 5",
-            "drawer:files", "drawer:browser", "drawer:spawn:nautilus --new-window", "drawer:left.bottom", "files", "browser", "terminal:htop", "none",
+            "focus-left",
+            "terminal",
+            "toggle-drawer",
+            "send-to-drawer",
+            "spawn:foot -e htop",
+            "cell:3",
+            "grid:2",
+            "send-to-grid:9",
+            "drawer",
+            "drawer:terminal",
+            "drawer:terminal:htop -d 5",
+            "drawer:files",
+            "drawer:browser",
+            "drawer:spawn:nautilus --new-window",
+            "drawer:left.bottom",
+            "files",
+            "browser",
+            "terminal:htop",
+            "none",
         ];
         for text in written {
             let bound = Bound::parse(text).unwrap();
@@ -791,38 +999,94 @@ mod tests {
                 Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) => n,
                 _ => 1,
             };
-            assert_eq!(picked(index(&bound), &command_text(&bound), number).map(|b| b.to_string()).as_deref(), Some(text));
+            assert_eq!(
+                picked(index(&bound), &command_text(&bound), number)
+                    .map(|b| b.to_string())
+                    .as_deref(),
+                Some(text)
+            );
         }
-        for (text, entry) in [("drawer", DRAWER_AT), ("drawer:files", DRAWER_AT), ("drawer:right.top", DRAWER_AT), ("files", FILES_AT), ("browser", BROWSER_AT), ("terminal:htop", TERMINAL_RUN_AT), ("spawn:foot", SPAWN_AT)] {
+        for (text, entry) in [
+            ("drawer", DRAWER_AT),
+            ("drawer:files", DRAWER_AT),
+            ("drawer:right.top", DRAWER_AT),
+            ("files", FILES_AT),
+            ("browser", BROWSER_AT),
+            ("terminal:htop", TERMINAL_RUN_AT),
+            ("spawn:foot", SPAWN_AT),
+        ] {
             assert_eq!(index(&Bound::parse(text).unwrap()), entry, "{text}");
         }
-        assert!(matches!(index(&Bound::parse("toggle-drawer").unwrap()), i if i < SPAWN_AT), "the plain actions keep their entries");
+        assert!(
+            matches!(index(&Bound::parse("toggle-drawer").unwrap()), i if i < SPAWN_AT),
+            "the plain actions keep their entries"
+        );
     }
 
     #[test]
     fn a_drawer_takes_no_command_and_the_others_need_one() {
-        assert_eq!(picked(DRAWER_AT, "  ", 1), Some(Bound::Drawer(Opens::Nothing)));
-        assert_eq!(picked(DRAWER_AT, " terminal ", 1), Some(Bound::Drawer(Opens::Terminal(String::new()))));
-        assert_eq!(picked(DRAWER_AT, "spawn: foot", 1), Some(Bound::Drawer(Opens::Spawn("foot".into()))));
-        assert_eq!(picked(DRAWER_AT, "top.center", 1), Some(Bound::DrawerAt("top.center")));
+        assert_eq!(
+            picked(DRAWER_AT, "  ", 1),
+            Some(Bound::Drawer(Opens::Nothing))
+        );
+        assert_eq!(
+            picked(DRAWER_AT, " terminal ", 1),
+            Some(Bound::Drawer(Opens::Terminal(String::new())))
+        );
+        assert_eq!(
+            picked(DRAWER_AT, "spawn: foot", 1),
+            Some(Bound::Drawer(Opens::Spawn("foot".into())))
+        );
+        assert_eq!(
+            picked(DRAWER_AT, "top.center", 1),
+            Some(Bound::DrawerAt("top.center"))
+        );
         for unknown in ["foot", "2", "spawn:", "terminal:", "middle.left"] {
             assert_eq!(picked(DRAWER_AT, unknown, 1), None, "{unknown}");
         }
         assert_eq!(picked(TERMINAL_RUN_AT, "", 1), None);
-        assert_eq!(picked(TERMINAL_RUN_AT, " htop ", 1), Some(Bound::Open(Opens::Terminal("htop".into()))));
-        assert_eq!(picked(FILES_AT, "left over", 1), Some(Bound::Open(Opens::Files)));
-        assert_eq!(picked(SPAWN_AT, " foot ", 1), Some(Bound::Spawn("foot".into())));
+        assert_eq!(
+            picked(TERMINAL_RUN_AT, " htop ", 1),
+            Some(Bound::Open(Opens::Terminal("htop".into())))
+        );
+        assert_eq!(
+            picked(FILES_AT, "left over", 1),
+            Some(Bound::Open(Opens::Files))
+        );
+        assert_eq!(
+            picked(SPAWN_AT, " foot ", 1),
+            Some(Bound::Spawn("foot".into()))
+        );
         assert_eq!(picked(GRID_AT, "", 4), Some(Bound::Grid(4)));
         assert_eq!(picked(UNBIND_AT, "", 1), Some(Bound::Unbind));
     }
 
     #[test]
     fn conflicts() {
-        let in_effect: Vec<(String, String)> = [("Mod+J", "focus-left"), ("Mod+Shift+Q", "close-window")].iter().map(|(c, a)| (c.to_string(), a.to_string())).collect();
-        assert_eq!(conflict(&in_effect, "Mod+J", None, "home"), Some("focus-left"));
-        assert_eq!(conflict(&in_effect, "mod+j", None, "home"), Some("focus-left"), "compared by keys");
-        assert_eq!(conflict(&in_effect, "Mod+J", Some("Mod+J"), "home"), None, "the binding being edited");
-        assert_eq!(conflict(&in_effect, "Mod+J", Some("Mod+K"), "focus-left"), None, "already does it");
+        let in_effect: Vec<(String, String)> =
+            [("Mod+J", "focus-left"), ("Mod+Shift+Q", "close-window")]
+                .iter()
+                .map(|(c, a)| (c.to_string(), a.to_string()))
+                .collect();
+        assert_eq!(
+            conflict(&in_effect, "Mod+J", None, "home"),
+            Some("focus-left")
+        );
+        assert_eq!(
+            conflict(&in_effect, "mod+j", None, "home"),
+            Some("focus-left"),
+            "compared by keys"
+        );
+        assert_eq!(
+            conflict(&in_effect, "Mod+J", Some("Mod+J"), "home"),
+            None,
+            "the binding being edited"
+        );
+        assert_eq!(
+            conflict(&in_effect, "Mod+J", Some("Mod+K"), "focus-left"),
+            None,
+            "already does it"
+        );
         assert_eq!(conflict(&in_effect, "Mod+K", None, "home"), None);
     }
 
@@ -833,15 +1097,32 @@ mod tests {
         assert_eq!(key_text("Return"), "Return");
         assert_eq!(key_text("KP_Add"), "KP_Add");
         assert_eq!(key_text("F5"), "F5");
-        assert_eq!(captured("super", true, false, false, true, "j").text(), "Mod+Shift+J");
-        assert_eq!(captured("super", true, true, false, false, "Left").text(), "Mod+Alt+Left");
-        assert_eq!(captured("alt", true, true, false, false, "Left").text(), "Mod+Left", "with Alt as Mod, Super is no modifier");
-        assert_eq!(captured("alt", false, false, true, false, "q").text(), "Ctrl+Q");
+        assert_eq!(
+            captured("super", true, false, false, true, "j").text(),
+            "Mod+Shift+J"
+        );
+        assert_eq!(
+            captured("super", true, true, false, false, "Left").text(),
+            "Mod+Alt+Left"
+        );
+        assert_eq!(
+            captured("alt", true, true, false, false, "Left").text(),
+            "Mod+Left",
+            "with Alt as Mod, Super is no modifier"
+        );
+        assert_eq!(
+            captured("alt", false, false, true, false, "q").text(),
+            "Ctrl+Q"
+        );
     }
 
     #[test]
     fn checks() {
-        let known = |k: &str| ["J", "Return", "Comma"].iter().any(|n| n.eq_ignore_ascii_case(k));
+        let known = |k: &str| {
+            ["J", "Return", "Comma"]
+                .iter()
+                .any(|n| n.eq_ignore_ascii_case(k))
+        };
         assert_eq!(check("mod+shift+j", known), Ok("Mod+Shift+J".to_owned()));
         assert_eq!(check("Super+Return", known), Ok("Mod+Return".to_owned()));
         assert!(check("Ctrl+J", known).is_err(), "Mod is needed");

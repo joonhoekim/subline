@@ -43,7 +43,10 @@ impl Ladder {
 
     /// The ticking stops passed at `mm`.
     pub fn ticks_at(&self, mm: f64) -> u8 {
-        self.stops.iter().filter(|s| s.tick && mm >= s.at_mm).count() as u8
+        self.stops
+            .iter()
+            .filter(|s| s.tick && mm >= s.at_mm)
+            .count() as u8
     }
 
     /// How far along the stages what follows the finger is at `mm`: 1.0 where the first has
@@ -53,7 +56,12 @@ impl Ladder {
         for (i, stop) in self.stops.iter().enumerate() {
             if mm < stop.settle_mm {
                 let span = stop.settle_mm - from;
-                return i as f64 + if span > 0.0 { ((mm - from) / span).max(0.0) } else { 1.0 };
+                return i as f64
+                    + if span > 0.0 {
+                        ((mm - from) / span).max(0.0)
+                    } else {
+                        1.0
+                    };
             }
             from = stop.settle_mm;
         }
@@ -64,7 +72,9 @@ impl Ladder {
     pub fn land(&self, mm: f64, velocity: f64, config: &Config) -> u8 {
         match self.judge {
             Judge::Distance { flick: true } if velocity <= -config.edge_flick_mm_s => 0,
-            Judge::Distance { flick: true } if velocity >= config.edge_flick_mm_s => self.stops.len() as u8,
+            Judge::Distance { flick: true } if velocity >= config.edge_flick_mm_s => {
+                self.stops.len() as u8
+            }
             Judge::Distance { .. } => self.stage_at(mm),
             Judge::Projected => self.stage_at(projected(mm, velocity, config.projection_decel_s)),
         }
@@ -73,38 +83,93 @@ impl Ladder {
     /// The dock, then home; with `bottom_overview` the overview between them.
     pub fn dock_home(config: &Config) -> Self {
         let dock = config.dock_threshold_mm;
-        let mut stops = vec![Stop { at_mm: config.edge_cancel_mm, settle_mm: dock, tick: false }];
+        let mut stops = vec![Stop {
+            at_mm: config.edge_cancel_mm,
+            settle_mm: dock,
+            tick: false,
+        }];
         if config.bottom_overview {
-            stops.push(Stop { at_mm: dock, settle_mm: config.home_mm - 10.0, tick: true });
-            stops.push(Stop { at_mm: config.home_mm, settle_mm: config.home_mm + 10.0, tick: true });
+            stops.push(Stop {
+                at_mm: dock,
+                settle_mm: config.home_mm - 10.0,
+                tick: true,
+            });
+            stops.push(Stop {
+                at_mm: config.home_mm,
+                settle_mm: config.home_mm + 10.0,
+                tick: true,
+            });
         } else {
-            stops.push(Stop { at_mm: dock, settle_mm: dock + HOME_SETTLE_MM, tick: true });
+            stops.push(Stop {
+                at_mm: dock,
+                settle_mm: dock + HOME_SETTLE_MM,
+                tick: true,
+            });
         }
-        Self { stops, judge: Judge::Distance { flick: true } }
+        Self {
+            stops,
+            judge: Judge::Distance { flick: true },
+        }
     }
 
     /// The overview, then the whole grid where there is one to go out to.
     pub fn zoom(config: &Config, whole: bool) -> Self {
-        let mut stops = vec![Stop { at_mm: config.top_overview_mm, settle_mm: ZOOM_OVERVIEW_SETTLE_MM, tick: true }];
+        let mut stops = vec![Stop {
+            at_mm: config.top_overview_mm,
+            settle_mm: ZOOM_OVERVIEW_SETTLE_MM,
+            tick: true,
+        }];
         if whole {
-            stops.push(Stop { at_mm: config.top_whole_mm, settle_mm: ZOOM_WHOLE_SETTLE_MM, tick: true });
+            stops.push(Stop {
+                at_mm: config.top_whole_mm,
+                settle_mm: ZOOM_WHOLE_SETTLE_MM,
+                tick: true,
+            });
         }
-        Self { stops, judge: Judge::Distance { flick: true } }
+        Self {
+            stops,
+            judge: Judge::Distance { flick: true },
+        }
     }
 
     /// The top bar peeked, then the panel. The panel is as tall as what it holds, so where its
     /// release lands is the compositor's to say; these stops are the tick and the peek.
     pub fn panel(config: &Config) -> Self {
         let open = config.control_center_mm;
-        let stops = vec![Stop { at_mm: config.edge_cancel_mm, settle_mm: config.edge_cancel_mm, tick: false }, Stop { at_mm: open, settle_mm: open, tick: true }];
-        Self { stops, judge: Judge::Distance { flick: false } }
+        let stops = vec![
+            Stop {
+                at_mm: config.edge_cancel_mm,
+                settle_mm: config.edge_cancel_mm,
+                tick: false,
+            },
+            Stop {
+                at_mm: open,
+                settle_mm: open,
+                tick: true,
+            },
+        ];
+        Self {
+            stops,
+            judge: Judge::Distance { flick: false },
+        }
     }
 
     /// `calling`: the keyboard is down and comes in with the finger, so the release is carried
     /// on; one that is up is sent away by distance alone.
     pub fn keyboard(config: &Config, calling: bool) -> Self {
         let at = config.keyboard_mm;
-        Self { stops: vec![Stop { at_mm: at, settle_mm: at, tick: true }], judge: if calling { Judge::Projected } else { Judge::Distance { flick: false } } }
+        Self {
+            stops: vec![Stop {
+                at_mm: at,
+                settle_mm: at,
+                tick: true,
+            }],
+            judge: if calling {
+                Judge::Projected
+            } else {
+                Judge::Distance { flick: false }
+            },
+        }
     }
 }
 
@@ -113,7 +178,14 @@ impl Ladder {
     /// four-finger gestures bound to such an action are.
     pub fn once(config: &Config) -> Self {
         let at = config.action_mm;
-        Self { stops: vec![Stop { at_mm: at, settle_mm: at, tick: true }], judge: Judge::Projected }
+        Self {
+            stops: vec![Stop {
+                at_mm: at,
+                settle_mm: at,
+                tick: true,
+            }],
+            judge: Judge::Projected,
+        }
     }
 }
 
@@ -145,16 +217,29 @@ mod tests {
         assert_eq!(zoom.depth(90.0), 2.0, "no further than the last");
         assert_eq!(Ladder::zoom(&c, false).depth(90.0), 1.0);
         let home = Ladder::dock_home(&c);
-        assert_eq!((home.depth(12.5), home.depth(25.0), home.depth(37.5)), (0.5, 1.0, 1.5));
-        let three = Ladder::dock_home(&Config { bottom_overview: true, ..c });
-        assert_eq!((three.depth(40.0), three.depth(50.0), three.depth(60.0)), (2.0, 2.5, 3.0));
+        assert_eq!(
+            (home.depth(12.5), home.depth(25.0), home.depth(37.5)),
+            (0.5, 1.0, 1.5)
+        );
+        let three = Ladder::dock_home(&Config {
+            bottom_overview: true,
+            ..c
+        });
+        assert_eq!(
+            (three.depth(40.0), three.depth(50.0), three.depth(60.0)),
+            (2.0, 2.5, 3.0)
+        );
     }
 
     #[test]
     fn the_stops_tick_where_they_say() {
         let c = Config::default();
         let home = Ladder::dock_home(&c);
-        assert_eq!((home.stage_at(10.0), home.ticks_at(10.0)), (1, 0), "the dock comes without a tick");
+        assert_eq!(
+            (home.stage_at(10.0), home.ticks_at(10.0)),
+            (1, 0),
+            "the dock comes without a tick"
+        );
         assert_eq!((home.stage_at(30.0), home.ticks_at(30.0)), (2, 1));
         assert_eq!(Ladder::zoom(&c, true).ticks_at(12.0), 1);
     }
@@ -163,15 +248,27 @@ mod tests {
     fn a_release_lands_by_distance_a_flick_or_where_it_was_going() {
         let c = Config::default();
         let home = Ladder::dock_home(&c);
-        assert_eq!(home.land(15.0, 150.0, &c), 1, "a dock let go of fast is still the dock");
+        assert_eq!(
+            home.land(15.0, 150.0, &c),
+            1,
+            "a dock let go of fast is still the dock"
+        );
         assert_eq!(home.land(15.0, 320.0, &c), 2, "a flick goes deepest");
         assert_eq!(home.land(60.0, -320.0, &c), 0, "thrown back");
         let panel = Ladder::panel(&c);
         assert_eq!(panel.land(15.0, 900.0, &c), 1, "no flick");
         let calling = Ladder::keyboard(&c, true);
-        assert_eq!(calling.land(6.0, 20.0, &c), 1, "6 mm going 20 mm/s is carried to 14");
+        assert_eq!(
+            calling.land(6.0, 20.0, &c),
+            1,
+            "6 mm going 20 mm/s is carried to 14"
+        );
         assert_eq!(calling.land(6.0, 0.0, &c), 0);
-        assert_eq!(Ladder::keyboard(&c, false).land(6.0, 20.0, &c), 0, "sent away by distance");
+        assert_eq!(
+            Ladder::keyboard(&c, false).land(6.0, 20.0, &c),
+            0,
+            "sent away by distance"
+        );
     }
 
     #[test]
@@ -180,7 +277,11 @@ mod tests {
         let once = EdgeAction::Once.ladder(&c);
         assert_eq!(once.land(16.0, 0.0, &c), 1);
         assert_eq!(once.land(8.0, 0.0, &c), 0);
-        assert_eq!(once.land(8.0, 30.0, &c), 1, "8 mm going 30 mm/s is carried to 20");
+        assert_eq!(
+            once.land(8.0, 30.0, &c),
+            1,
+            "8 mm going 30 mm/s is carried to 20"
+        );
         assert_eq!((once.ticks_at(14.0), once.ticks_at(15.0)), (0, 1));
     }
 }

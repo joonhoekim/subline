@@ -9,7 +9,13 @@ use subline_config::{KNOBS, Kind, Knob, Value};
 use subline_i18n::tr;
 use subline_ipc::{Request, Response};
 
-use crate::{file::Shared, ipc, knobs, pages::{PAGES, PageCtx}, ui::Ui, widgets};
+use crate::{
+    file::Shared,
+    ipc, knobs,
+    pages::{PAGES, PageCtx},
+    ui::Ui,
+    widgets,
+};
 
 fn value_row(title: &str, value: &str) -> (adw::ActionRow, gtk::Label) {
     let (row, label) = widgets::value_row(title);
@@ -52,7 +58,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     page.connect_map(move |_| {
         let label = shell_label.clone();
         glib::spawn_future_local(async move {
-            let text = compositor_version().await.unwrap_or_else(|_| tr!("about-not-running"));
+            let text = compositor_version()
+                .await
+                .unwrap_or_else(|_| tr!("about-not-running"));
             label.set_text(&text);
         });
     });
@@ -61,7 +69,11 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     files.set_title(&tr!("about-file"));
     files.set_description(Some(&tr!("about-file-about")));
     let path = file.path.clone();
-    let open = link_row(&path.display().to_string(), &tr!("about-file-open"), "document-edit-symbolic");
+    let open = link_row(
+        &path.display().to_string(),
+        &tr!("about-file-open"),
+        "document-edit-symbolic",
+    );
     {
         let path = path.clone();
         let ui = ui.clone();
@@ -142,8 +154,15 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 
 fn reset_all(ui: &Ui, file: &Shared) {
     let settings = file.settings();
-    let before: Vec<(&'static str, Value)> =
-        KNOBS.iter().filter_map(|k| settings.value(k.key).filter(|v| *v != k.default || k.key == "display.scale" && settings.is_set(k.key)).map(|v| (k.key, v))).collect();
+    let before: Vec<(&'static str, Value)> = KNOBS
+        .iter()
+        .filter_map(|k| {
+            settings
+                .value(k.key)
+                .filter(|v| *v != k.default || k.key == "display.scale" && settings.is_set(k.key))
+                .map(|v| (k.key, v))
+        })
+        .collect();
     if before.is_empty() {
         ui.toast(&tr!("about-reset-nothing"));
         return;
@@ -151,7 +170,10 @@ fn reset_all(ui: &Ui, file: &Shared) {
     let (ui, file) = (ui.clone(), file.clone());
     glib::spawn_future_local(async move {
         let body = tr!("about-reset-body", n = before.len());
-        if !ui.confirm(&tr!("about-reset-all"), &body, &tr!("about-reset-verb")).await {
+        if !ui
+            .confirm(&tr!("about-reset-all"), &body, &tr!("about-reset-verb"))
+            .await
+        {
             return;
         }
         file.change(subline_config::reset_knobs);
@@ -159,14 +181,24 @@ fn reset_all(ui: &Ui, file: &Shared) {
         let undo_file = file.clone();
         ui.toast_undo(&tr!("about-reset-done", n = before.len()), move || {
             let before = before.clone();
-            undo_file.change(move |text| before.iter().try_fold(text.to_owned(), |text, (key, value)| subline_config::edit(&text, key, Some(*value))));
+            undo_file.change(move |text| {
+                before
+                    .iter()
+                    .try_fold(text.to_owned(), |text, (key, value)| {
+                        subline_config::edit(&text, key, Some(*value))
+                    })
+            });
         });
     });
 }
 
 fn range_text(knob: &Knob) -> String {
     match knob.kind {
-        Kind::Number { min, max } => format!("{} ~ {}", knobs::value_text(knob, Value::Number(min)), knobs::value_text(knob, Value::Number(max))),
+        Kind::Number { min, max } => format!(
+            "{} ~ {}",
+            knobs::value_text(knob, Value::Number(min)),
+            knobs::value_text(knob, Value::Number(max))
+        ),
         Kind::Bool => format!("{}, {}", tr!("value-on"), tr!("value-off")),
         Kind::Choice(choices) => choices.join(", "),
         Kind::Color => "#rrggbb".to_owned(),
@@ -185,12 +217,25 @@ fn schema_dialog(ui: &Ui) {
         for group in p.groups {
             let g = adw::PreferencesGroup::new();
             let title = (group.title)();
-            g.set_title(&if title.is_empty() { (p.title)() } else { format!("{} › {}", (p.title)(), title) });
+            g.set_title(&if title.is_empty() {
+                (p.title)()
+            } else {
+                format!("{} › {}", (p.title)(), title)
+            });
             for key in group.keys {
                 let Some(knob) = Knob::get(key) else { continue };
                 let row = adw::ActionRow::new();
                 row.set_title(&knob.title());
-                row.set_subtitle(&glib::markup_escape_text(&format!("{}\n{}\n{}", knob.key, knob.about(), tr!("about-schema-range", range = range_text(knob), default = knobs::value_text(knob, knob.default)))));
+                row.set_subtitle(&glib::markup_escape_text(&format!(
+                    "{}\n{}\n{}",
+                    knob.key,
+                    knob.about(),
+                    tr!(
+                        "about-schema-range",
+                        range = range_text(knob),
+                        default = knobs::value_text(knob, knob.default)
+                    )
+                )));
                 row.set_subtitle_lines(6);
                 row.set_subtitle_selectable(true);
                 g.add(&row);

@@ -25,7 +25,9 @@ fn main() {
         Some("lock") => lock::run(&args[1..]),
         Some("pen") if args.get(1).is_some_and(|a| a == "--help") => Err(pen::USAGE.into()),
         Some("pen") => pen::run(&args[1..]),
-        Some("toplevels") => toplevels::list().map(|t| println!("{}", serde_json::to_string_pretty(&t).unwrap())),
+        Some("toplevels") => {
+            toplevels::list().map(|t| println!("{}", serde_json::to_string_pretty(&t).unwrap()))
+        }
         _ => Err(USAGE.into()),
     };
     if let Err(err) = result {

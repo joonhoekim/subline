@@ -91,7 +91,12 @@ pub(super) static TILES: [TileRow; COUNT] = [
             (wifi, line)
         },
         tap: Tap::Page(|kit| {
-            if let Some(on) = kit.providers.network.wifi.filter(|_| kit.providers.network.wireless) {
+            if let Some(on) = kit
+                .providers
+                .network
+                .wifi
+                .filter(|_| kit.providers.network.wireless)
+            {
                 kit.providers.turn(Radio::Wifi, !on);
             }
         }),
@@ -106,7 +111,12 @@ pub(super) static TILES: [TileRow; COUNT] = [
         name: || tr!("control-bluetooth"),
         state: |s| {
             let on = s.providers.bluetooth.on;
-            (on, s.providers.turning(Radio::Bluetooth).map_or_else(|| word(on), turning_line))
+            (
+                on,
+                s.providers
+                    .turning(Radio::Bluetooth)
+                    .map_or_else(|| word(on), turning_line),
+            )
         },
         tap: Tap::Page(|kit| {
             if let Some(on) = kit.providers.bluetooth.on {
@@ -122,7 +132,12 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tile: Tile::Airplane,
         id: "airplane",
         name: || tr!("control-airplane"),
-        state: |s| (s.providers.network.airplane, word(s.providers.network.airplane)),
+        state: |s| {
+            (
+                s.providers.network.airplane,
+                word(s.providers.network.airplane),
+            )
+        },
         tap: Tap::Page(|kit| {
             let s = &mut *kit.providers;
             if let Some(on) = s.network.airplane {
@@ -228,7 +243,14 @@ pub(super) static TILES: [TileRow; COUNT] = [
         name: || tr!("control-white-point"),
         state: |s| {
             let on = s.settings.flag("white_point.enabled");
-            (Some(on), if on { super::detail::percent(s.settings.number("white_point.level")) } else { word(Some(false)) })
+            (
+                Some(on),
+                if on {
+                    super::detail::percent(s.settings.number("white_point.level"))
+                } else {
+                    word(Some(false))
+                },
+            )
         },
         tap: Tap::Shell(|s| {
             let on = !s.settings.flag("white_point.enabled");
@@ -259,7 +281,14 @@ pub(super) static TILES: [TileRow; COUNT] = [
         id: "microphone",
         name: || tr!("control-microphone"),
         state: |s| match s.providers.audio.mic_muted {
-            Some(muted) => (Some(!muted), if muted { tr!("control-muted") } else { tr!("control-on") }),
+            Some(muted) => (
+                Some(!muted),
+                if muted {
+                    tr!("control-muted")
+                } else {
+                    tr!("control-on")
+                },
+            ),
             None => (None, word(None)),
         },
         tap: Tap::Page(|kit| {
@@ -282,7 +311,10 @@ pub(super) static TILES: [TileRow; COUNT] = [
             Some(Some(since)) => {
                 let secs = since.elapsed().as_secs();
                 let time = format!("{}:{:02}", secs / 60, secs % 60);
-                (Some(true), tr!("control-recording-for", time = time.as_str()))
+                (
+                    Some(true),
+                    tr!("control-recording-for", time = time.as_str()),
+                )
             }
             Some(None) => (Some(true), tr!("control-recording-soon")),
             None => (Some(false), tr!("control-recording-start")),
@@ -316,7 +348,8 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Shell(|s| {
             let on = !s.input_pad.on;
             if s.displays.list.len() > 1 {
-                s.loop_handle.insert_idle(move |state| state.input_pad_set(on));
+                s.loop_handle
+                    .insert_idle(move |state| state.input_pad_set(on));
             }
         }),
         closes: true,
@@ -379,7 +412,11 @@ pub(super) static TILES: [TileRow; COUNT] = [
         state: |s| {
             let network = &s.providers.network;
             let on = network.hotspot;
-            let line = match (s.providers.turning(Radio::Hotspot), on, &network.hotspot_ssid) {
+            let line = match (
+                s.providers.turning(Radio::Hotspot),
+                on,
+                &network.hotspot_ssid,
+            ) {
                 (Some(turn), _, _) => turning_line(turn),
                 (None, Some(true), Some(ssid)) => ssid.clone(),
                 // TODO(미결): how to warn that Wi-Fi drops; for now the line under the name.
@@ -404,7 +441,10 @@ pub(super) static TILES: [TileRow; COUNT] = [
         id: "haptics",
         name: || tr!("control-haptics"),
         state: |s| {
-            let on = s.haptics.has_motors().then(|| s.settings.flag("haptics.enabled"));
+            let on = s
+                .haptics
+                .has_motors()
+                .then(|| s.settings.flag("haptics.enabled"));
             (on, word(on))
         },
         // TODO(미결): under the power saver haptics.enabled reads off whatever the file says, so
@@ -442,7 +482,10 @@ pub(super) static TILES: [TileRow; COUNT] = [
         id: "power_mode",
         name: || tr!("control-power-mode"),
         state: |s| match &s.providers.power.profile {
-            Some(profile) => (Some(profile == "performance"), super::detail::profile_name(profile)),
+            Some(profile) => (
+                Some(profile == "performance"),
+                super::detail::profile_name(profile),
+            ),
             None => (None, word(None)),
         },
         tap: Tap::Detail,
@@ -455,7 +498,12 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tile: Tile::Grayscale,
         id: "grayscale",
         name: || tr!("control-grayscale"),
-        state: |s| (Some(s.settings.flag("color.grayscale")), word(Some(s.settings.flag("color.grayscale")))),
+        state: |s| {
+            (
+                Some(s.settings.flag("color.grayscale")),
+                word(Some(s.settings.flag("color.grayscale"))),
+            )
+        },
         tap: Tap::Shell(|s| {
             let on = !s.settings.flag("color.grayscale");
             s.settings_set(&[("color.grayscale", Value::Bool(on))]);
@@ -469,7 +517,12 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tile: Tile::InvertColors,
         id: "invert_colors",
         name: || tr!("control-invert-colors"),
-        state: |s| (Some(s.settings.flag("color.invert")), word(Some(s.settings.flag("color.invert")))),
+        state: |s| {
+            (
+                Some(s.settings.flag("color.invert")),
+                word(Some(s.settings.flag("color.invert"))),
+            )
+        },
         tap: Tap::Shell(|s| {
             let on = !s.settings.flag("color.invert");
             s.settings_set(&[("color.invert", Value::Bool(on))]);
@@ -486,13 +539,19 @@ pub(super) static TILES: [TileRow; COUNT] = [
         name: || tr!("control-vpn"),
         state: |s| {
             let vpns = &s.providers.vpns;
-            let coming = |v: &&Vpn| matches!(v.link, Link::Coming(_)) || v.link == Link::Down && s.providers.busy.contains(&v.path);
+            let coming = |v: &&Vpn| {
+                matches!(v.link, Link::Coming(_))
+                    || v.link == Link::Down && s.providers.busy.contains(&v.path)
+            };
             if let Some(up) = vpns.iter().find(|v| matches!(v.link, Link::Up(_))) {
                 (Some(true), up.name.clone())
             } else if vpns.iter().any(|v| coming(&v)) {
                 (Some(true), tr!("control-connecting"))
             } else {
-                ((!vpns.is_empty()).then_some(false), word((!vpns.is_empty()).then_some(false)))
+                (
+                    (!vpns.is_empty()).then_some(false),
+                    word((!vpns.is_empty()).then_some(false)),
+                )
             }
         },
         tap: Tap::Shell(|s| s.vpn_toggle()),
@@ -528,12 +587,21 @@ pub(super) static TILES: [TileRow; COUNT] = [
         name: || tr!("control-reduce-motion"),
         state: |s| {
             let on = s.settings.value("appearance.motion") != Some(Value::Choice("full"));
-            let line = if s.settings.saving() && s.settings.flag("power.saver_motion") { tr!("control-power-saver") } else if s.settings.value("appearance.motion") == Some(Value::Choice("off")) { tr!("control-motion-off") } else { word(Some(on)) };
+            let line = if s.settings.saving() && s.settings.flag("power.saver_motion") {
+                tr!("control-power-saver")
+            } else if s.settings.value("appearance.motion") == Some(Value::Choice("off")) {
+                tr!("control-motion-off")
+            } else {
+                word(Some(on))
+            };
             (Some(on), line)
         },
         tap: Tap::Shell(|s| {
             let full = s.settings.value("appearance.motion") == Some(Value::Choice("full"));
-            s.settings_set(&[("appearance.motion", Value::Choice(if full { "reduced" } else { "full" }))]);
+            s.settings_set(&[(
+                "appearance.motion",
+                Value::Choice(if full { "reduced" } else { "full" }),
+            )]);
         }),
         closes: false,
         radio: None,
@@ -553,7 +621,10 @@ pub(super) static TILES: [TileRow; COUNT] = [
             if s.settings.flag("focus.highlight") && s.settings.flag("focus.dim") {
                 s.settings_set(&[("focus.dim", Value::Bool(false))]);
             } else {
-                s.settings_set(&[("focus.highlight", Value::Bool(true)), ("focus.dim", Value::Bool(true))]);
+                s.settings_set(&[
+                    ("focus.highlight", Value::Bool(true)),
+                    ("focus.dim", Value::Bool(true)),
+                ]);
             }
         }),
         closes: false,
@@ -566,7 +637,11 @@ pub(super) static TILES: [TileRow; COUNT] = [
 /// The line under a tile whose setting the power saver covers (`covers`), from what the file
 /// says: the saver's name while it holds the setting, so a tap is seen to wait for it.
 fn saved_word(s: &Subline, on: bool, covers: &str) -> String {
-    if s.settings.saving() && s.settings.flag(covers) { tr!("control-power-saver") } else { word(Some(on)) }
+    if s.settings.saving() && s.settings.flag(covers) {
+        tr!("control-power-saver")
+    } else {
+        word(Some(on))
+    }
 }
 
 /// The line under a radio's name while it is on its way.
@@ -610,9 +685,16 @@ impl Default for Seen {
 
 /// The tiles shown, in order: the settings' list, or every tile; each only if it is there.
 pub(super) fn shown(list: Option<&[String]>, there: impl Fn(Tile) -> bool) -> Vec<Tile> {
-    let all: Vec<Tile> = TILES.iter().filter(|r| !subline_config::CONTROL_CENTER_TILES_OFF.contains(&r.id)).map(|r| r.tile).collect();
+    let all: Vec<Tile> = TILES
+        .iter()
+        .filter(|r| !subline_config::CONTROL_CENTER_TILES_OFF.contains(&r.id))
+        .map(|r| r.tile)
+        .collect();
     let chosen = match list {
-        Some(names) => names.iter().filter_map(|n| TILES.iter().find(|r| r.id == n).map(|r| r.tile)).collect(),
+        Some(names) => names
+            .iter()
+            .filter_map(|n| TILES.iter().find(|r| r.id == n).map(|r| r.tile))
+            .collect(),
         None => all,
     };
     chosen.into_iter().filter(|t| there(*t)).collect()
@@ -630,9 +712,20 @@ impl Subline {
     pub(super) fn vpn_toggle(&mut self) {
         let vpns = self.providers.vpns.clone();
         let up: Vec<&Vpn> = vpns.iter().filter(|v| v.active().is_some()).collect();
-        let turn = if up.is_empty() { subline_services::nm::vpn_to_use(&vpns).into_iter().collect() } else { up };
+        let turn = if up.is_empty() {
+            subline_services::nm::vpn_to_use(&vpns)
+                .into_iter()
+                .collect()
+        } else {
+            up
+        };
         for vpn in turn {
-            if !self.providers.busy.contains(&vpn.path) && self.providers.send(SystemCommand::Vpn { path: vpn.path.clone(), active: vpn.active().map(str::to_owned) }) {
+            if !self.providers.busy.contains(&vpn.path)
+                && self.providers.send(SystemCommand::Vpn {
+                    path: vpn.path.clone(),
+                    active: vpn.active().map(str::to_owned),
+                })
+            {
                 self.providers.busy.push(vpn.path.clone());
             }
         }
@@ -647,7 +740,9 @@ impl Subline {
         let all = self.settings.flag("control_center.show_unavailable");
         // The screen shader's tile is the way to its presets while no shader is on.
         tiles.retain(|&tile| {
-            let seen = self.cc_seen.0[tile as usize] || tile == Tile::ScreenShader || (tile.row().state)(self).0.is_some();
+            let seen = self.cc_seen.0[tile as usize]
+                || tile == Tile::ScreenShader
+                || (tile.row().state)(self).0.is_some();
             self.cc_seen.0[tile as usize] = seen;
             all || seen
         });
@@ -679,10 +774,22 @@ mod tests {
     #[test]
     fn the_list_orders_and_hides() {
         assert_eq!(shown(None, |_| true).len(), COUNT - 2);
-        assert!(!shown(None, |_| true).contains(&Tile::InputPad), "the input pad only where the list names it");
-        assert!(!shown(None, |_| true).contains(&Tile::Lock), "the lock is in the power menu");
-        assert_eq!(shown(Some(&["input_pad".to_owned()]), |_| true), [Tile::InputPad]);
-        assert!(!shown(None, |t| t != Tile::Recording).contains(&Tile::Recording), "a tile not there is hidden");
+        assert!(
+            !shown(None, |_| true).contains(&Tile::InputPad),
+            "the input pad only where the list names it"
+        );
+        assert!(
+            !shown(None, |_| true).contains(&Tile::Lock),
+            "the lock is in the power menu"
+        );
+        assert_eq!(
+            shown(Some(&["input_pad".to_owned()]), |_| true),
+            [Tile::InputPad]
+        );
+        assert!(
+            !shown(None, |t| t != Tile::Recording).contains(&Tile::Recording),
+            "a tile not there is hidden"
+        );
         let list = ["lock".to_owned(), "nothing".to_owned(), "wifi".to_owned()];
         assert_eq!(shown(Some(&list), |_| true), [Tile::Lock, Tile::Wifi]);
     }

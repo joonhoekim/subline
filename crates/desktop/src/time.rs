@@ -73,7 +73,11 @@ pub fn to_midnight() -> u64 {
 pub(crate) fn weekday_of(year: i32, month: u32, day: u32) -> u32 {
     const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
     let y = if month < 3 { year - 1 } else { year };
-    (y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + T[(month as usize - 1) % 12] + day as i32).rem_euclid(7) as u32
+    (y + y.div_euclid(4) - y.div_euclid(100)
+        + y.div_euclid(400)
+        + T[(month as usize - 1) % 12]
+        + day as i32)
+        .rem_euclid(7) as u32
 }
 
 pub fn date() -> String {
@@ -88,7 +92,11 @@ pub fn date_of(year: i32, month: u32, day: u32) -> String {
 
 /// "2026년 10월", "October 2026".
 pub fn month_title(year: i32, month: u32) -> String {
-    tr!("month-year", year = year.to_string(), month = month_name(month))
+    tr!(
+        "month-year",
+        year = year.to_string(),
+        month = month_name(month)
+    )
 }
 
 /// "일" .. "토", "Sun" .. "Sat"; 0 is Sunday.
@@ -141,19 +149,40 @@ pub fn month_day(month: u32, day: u32) -> String {
 
 /// "10월 14일 수요일", "Wednesday, October 14".
 pub fn date_words(weekday: u32, month: u32, day: u32) -> String {
-    tr!("date", weekday = weekday_name(weekday), month = month_name(month), day = day)
+    tr!(
+        "date",
+        weekday = weekday_name(weekday),
+        month = month_name(month),
+        day = day
+    )
 }
 
 /// `2026-10-13 09-05-00`, for file names.
 pub fn stamp() -> String {
     let tm = local_now();
-    format!("{}-{:02}-{:02} {:02}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
+    format!(
+        "{}-{:02}-{:02} {:02}-{:02}-{:02}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec
+    )
 }
 
 /// `261018-140327`: when `epoch` was on the device's clock, as a notification tells when it came.
 pub fn stamp_at(epoch: i64) -> String {
     let tm = local_at(epoch);
-    format!("{:02}{:02}{:02}-{:02}{:02}{:02}", tm.tm_year % 100, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
+    format!(
+        "{:02}{:02}{:02}-{:02}{:02}{:02}",
+        tm.tm_year % 100,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec
+    )
 }
 
 pub fn duration_words(seconds: i64) -> String {
@@ -190,7 +219,14 @@ mod tests {
     fn a_stamp_is_six_digits_a_dash_and_six() {
         let stamp = stamp_at(epoch());
         assert_eq!(stamp.len(), 13, "{stamp}");
-        assert!(stamp.chars().enumerate().all(|(i, c)| if i == 6 { c == '-' } else { c.is_ascii_digit() }), "{stamp}");
+        assert!(
+            stamp.chars().enumerate().all(|(i, c)| if i == 6 {
+                c == '-'
+            } else {
+                c.is_ascii_digit()
+            }),
+            "{stamp}"
+        );
     }
 
     #[test]
@@ -200,6 +236,8 @@ mod tests {
             assert_eq!(duration_words(2 * 3600), "2시간");
             assert_eq!(duration_words(4800), "1시간 20분");
         });
-        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(duration_words(4800), "1 h 20 min"));
+        subline_i18n::with_lang(subline_i18n::Lang::En, || {
+            assert_eq!(duration_words(4800), "1 h 20 min")
+        });
     }
 }

@@ -79,7 +79,9 @@ fn build(sys: System) -> Rc<Page> {
     page.add(&top);
     let current = Rows::new(&tr!("wifi-current"), &tr!("wifi-current-empty"));
     let others = Rows::new(&tr!("wifi-others"), &tr!("wifi-searching"));
-    others.group.set_description(Some(&tr!("wifi-others-about")));
+    others
+        .group
+        .set_description(Some(&tr!("wifi-others-about")));
     let hidden = widgets::icon_button("list-add-symbolic", &tr!("wifi-hidden"));
     others.group.set_header_suffix(Some(&hidden));
     let away = Rows::new(&tr!("wifi-away"), "");
@@ -155,7 +157,9 @@ impl Page {
         self.hardware.set(snap.hardware);
         self.state.set(snap.state);
         self.device.replace(snap.device.clone());
-        self.power.row.set_sensitive(snap.device.is_some() && snap.hardware);
+        self.power
+            .row
+            .set_sensitive(snap.device.is_some() && snap.hardware);
         self.show_power();
         let on = self.turning.get().map_or(snap.enabled, |(on, _)| on) && snap.device.is_some();
         self.current.group.set_visible(on);
@@ -163,19 +167,33 @@ impl Page {
 
         let list = networks(&snap.aps, &snap.saved);
         let active_ssid = snap.active_ssid();
-        let current: Vec<String> = list.iter().filter(|n| Some(&n.ssid) == active_ssid.as_ref()).map(Network::key).collect();
-        let others: Vec<String> = list.iter().filter(|n| Some(&n.ssid) != active_ssid.as_ref()).map(Network::key).collect();
+        let current: Vec<String> = list
+            .iter()
+            .filter(|n| Some(&n.ssid) == active_ssid.as_ref())
+            .map(Network::key)
+            .collect();
+        let others: Vec<String> = list
+            .iter()
+            .filter(|n| Some(&n.ssid) != active_ssid.as_ref())
+            .map(Network::key)
+            .collect();
         let mut away: Vec<Network> = snap
             .saved
             .iter()
             .filter(|(ssid, _)| !ssid.is_empty() && !list.iter().any(|n| n.ssid == **ssid))
-            .map(|(ssid, path)| Network { ssid: ssid.clone(), saved: Some(path.clone()), hidden: false, ..Network::hidden(&String::from_utf8_lossy(ssid), Security::Open) })
+            .map(|(ssid, path)| Network {
+                ssid: ssid.clone(),
+                saved: Some(path.clone()),
+                hidden: false,
+                ..Network::hidden(&String::from_utf8_lossy(ssid), Security::Open)
+            })
             .collect();
         away.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         let away_keys: Vec<String> = away.iter().map(Network::key).collect();
         self.away.group.set_visible(!away.is_empty());
         self.current_key.replace(current.first().cloned());
-        self.networks.replace(list.into_iter().chain(away).map(|n| (n.key(), n)).collect());
+        self.networks
+            .replace(list.into_iter().chain(away).map(|n| (n.key(), n)).collect());
         self.render_rows(&current, &others, &away_keys);
     }
 
@@ -191,19 +209,26 @@ impl Page {
             None if !self.hardware.get() => tr!("wifi-hardware-off"),
             None => String::new(),
         };
-        let to = turning.filter(|(_, phase)| *phase == Phase::Turning).map(|(on, _)| on);
-        self.power.show(self.enabled.get(), to, turning.is_some(), &line);
+        let to = turning
+            .filter(|(_, phase)| *phase == Phase::Turning)
+            .map(|(on, _)| on);
+        self.power
+            .show(self.enabled.get(), to, turning.is_some(), &line);
     }
 
     /// Looks for networks every so often while they are shown.
     fn scan(&self, snap: &Wifi) {
-        let Some(device) = snap.device.clone().filter(|_| snap.enabled) else { return };
+        let Some(device) = snap.device.clone().filter(|_| snap.enabled) else {
+            return;
+        };
         if self.scanned.get().is_some_and(|t| t.elapsed() < SCAN_EVERY) {
             return;
         }
         self.scanned.set(Some(Instant::now()));
         let conn = self.sys.blocking();
-        drop(gio::spawn_blocking(move || subline_services::nm::scan(&conn, &device)));
+        drop(gio::spawn_blocking(move || {
+            subline_services::nm::scan(&conn, &device)
+        }));
     }
 
     fn render_rows(self: &Rc<Self>, current: &[String], others: &[String], away: &[String]) {
@@ -229,7 +254,13 @@ impl Page {
             row.add_suffix(&forget);
             let (this, key) = (self.clone(), key.to_owned());
             row.connect_activated(move |_| this.tap(&key));
-            NetRow { row, signal, lock, detail, forget }
+            NetRow {
+                row,
+                signal,
+                lock,
+                detail,
+                forget,
+            }
         };
         let update = |key: &str, r: &NetRow| {
             let row = &r.row;
@@ -251,8 +282,13 @@ impl Page {
                 String::new()
             });
             row.set_activatable(!is_current && in_range);
-            r.signal.set_icon_name(Some(if in_range { signal_icon(n.strength) } else { "network-wireless-offline-symbolic" }));
-            r.lock.set_visible(!matches!(n.security, Security::Open | Security::Owe));
+            r.signal.set_icon_name(Some(if in_range {
+                signal_icon(n.strength)
+            } else {
+                "network-wireless-offline-symbolic"
+            }));
+            r.lock
+                .set_visible(!matches!(n.security, Security::Open | Security::Owe));
             r.detail.set_visible(n.saved.is_some());
             r.forget.set_visible(n.saved.is_some());
         };
@@ -264,7 +300,11 @@ impl Page {
     /// Switches the radio and follows it until it is there; while it is still turning, a
     /// second switch is not taken (the switch is insensitive).
     fn set_enabled(self: &Rc<Self>, on: bool) {
-        if self.turning.get().is_some_and(|(_, phase)| phase == Phase::Turning) {
+        if self
+            .turning
+            .get()
+            .is_some_and(|(_, phase)| phase == Phase::Turning)
+        {
             return;
         }
         let switch = self.switches.get() + 1;
@@ -273,8 +313,13 @@ impl Page {
         self.show_power();
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let failed = if on { tr!("wifi-on-failed") } else { tr!("wifi-off-failed") };
-            if let Err(err) = bus::set(&this.sys.bus, NM, NM_PATH, NM, "WirelessEnabled", on).await {
+            let failed = if on {
+                tr!("wifi-on-failed")
+            } else {
+                tr!("wifi-off-failed")
+            };
+            if let Err(err) = bus::set(&this.sys.bus, NM, NM_PATH, NM, "WirelessEnabled", on).await
+            {
                 this.sys.ui.report(&failed, bus::error_name(&err));
             } else if !this.follow_switch(on, switch).await {
                 this.sys.ui.toast(&failed);
@@ -292,7 +337,10 @@ impl Page {
         let mut follow = Follow::new(Instant::now());
         loop {
             let conn = self.sys.blocking();
-            let (phase, last_scan) = gio::spawn_blocking(move || subline_services::nm::phase(&conn, on)).await.unwrap_or((Phase::Turning, None));
+            let (phase, last_scan) =
+                gio::spawn_blocking(move || subline_services::nm::phase(&conn, on))
+                    .await
+                    .unwrap_or((Phase::Turning, None));
             if self.switches.get() != switch {
                 return true;
             }
@@ -310,13 +358,19 @@ impl Page {
     }
 
     fn tap(self: &Rc<Self>, key: &str) {
-        let Some(net) = self.networks.borrow().get(key).cloned() else { return };
-        let Some(device) = self.device.borrow().clone() else { return };
+        let Some(net) = self.networks.borrow().get(key).cloned() else {
+            return;
+        };
+        let Some(device) = self.device.borrow().clone() else {
+            return;
+        };
         if self.busy.borrow().contains(key) {
             return;
         }
         if net.saved.is_none() && !net.security.joins() {
-            self.sys.ui.toast(&tr!("wifi-unsupported", name = net.name.as_str()));
+            self.sys
+                .ui
+                .toast(&tr!("wifi-unsupported", name = net.name.as_str()));
             return;
         }
         let this = self.clone();
@@ -345,10 +399,15 @@ impl Page {
     /// A network that does not tell its name: its name, its security picked by hand, and its
     /// password if that kind takes one.
     fn join_hidden(self: &Rc<Self>) {
-        let Some(device) = self.device.borrow().clone() else { return };
+        let Some(device) = self.device.borrow().clone() else {
+            return;
+        };
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let dialog = this.sys.ui.dialog(&tr!("wifi-hidden"), &tr!("wifi-hidden-about"));
+            let dialog = this
+                .sys
+                .ui
+                .dialog(&tr!("wifi-hidden"), &tr!("wifi-hidden-about"));
             let group = adw::PreferencesGroup::new();
             let name = adw::EntryRow::new();
             name.set_title(&tr!("wifi-hidden-name"));
@@ -356,13 +415,31 @@ impl Page {
             let kind = adw::ComboRow::new();
             kind.set_title(&tr!("wifi-security"));
             let none = tr!("wifi-security-none");
-            let labels: Vec<&str> = Security::PICKED.iter().map(|s| if *s == Security::Open { none.as_str() } else { s.label() }).collect();
+            let labels: Vec<&str> = Security::PICKED
+                .iter()
+                .map(|s| {
+                    if *s == Security::Open {
+                        none.as_str()
+                    } else {
+                        s.label()
+                    }
+                })
+                .collect();
             kind.set_model(Some(&gtk::StringList::new(&labels)));
-            kind.set_selected(Security::PICKED.iter().position(|s| *s == Security::Psk).unwrap_or(0) as u32);
+            kind.set_selected(
+                Security::PICKED
+                    .iter()
+                    .position(|s| *s == Security::Psk)
+                    .unwrap_or(0) as u32,
+            );
             let password = adw::PasswordEntryRow::new();
             password.set_title(&tr!("wifi-password-title"));
             password.set_activates_default(true);
-            for row in [name.upcast_ref::<gtk::Widget>(), kind.upcast_ref(), password.upcast_ref()] {
+            for row in [
+                name.upcast_ref::<gtk::Widget>(),
+                kind.upcast_ref(),
+                password.upcast_ref(),
+            ] {
                 group.add(row);
             }
             dialog.set_extra_child(Some(&group));
@@ -373,15 +450,28 @@ impl Page {
             dialog.set_response_enabled("ok", false);
             let picked = {
                 let kind = kind.clone();
-                move || Security::PICKED.get(kind.selected() as usize).copied().unwrap_or(Security::Psk)
+                move || {
+                    Security::PICKED
+                        .get(kind.selected() as usize)
+                        .copied()
+                        .unwrap_or(Security::Psk)
+                }
             };
             let check = {
-                let (d, name, password, picked) = (dialog.clone(), name.clone(), password.clone(), picked.clone());
+                let (d, name, password, picked) = (
+                    dialog.clone(),
+                    name.clone(),
+                    password.clone(),
+                    picked.clone(),
+                );
                 move || {
                     let security = picked();
                     password.set_visible(security.asks());
                     let named = !name.text().trim().is_empty() && name.text().trim().len() <= 32;
-                    d.set_response_enabled("ok", named && (!security.asks() || password_fits(security, &password.text())));
+                    d.set_response_enabled(
+                        "ok",
+                        named && (!security.asks() || password_fits(security, &password.text())),
+                    );
                 }
             };
             name.connect_changed({
@@ -400,9 +490,15 @@ impl Page {
             let security = picked();
             let typed = name.text().trim().to_owned();
             // One in sight by that name is that one, with its saved connection.
-            let seen = this.networks.borrow().values().find(|n| n.ssid == typed.as_bytes() && n.saved.is_some()).cloned();
+            let seen = this
+                .networks
+                .borrow()
+                .values()
+                .find(|n| n.ssid == typed.as_bytes() && n.saved.is_some())
+                .cloned();
             let net = seen.unwrap_or_else(|| Network::hidden(&typed, security));
-            let secret = (net.saved.is_none() && net.security.asks()).then(|| password.text().to_string());
+            let secret =
+                (net.saved.is_none() && net.security.asks()).then(|| password.text().to_string());
             if this.busy.borrow().contains(&net.key()) {
                 return;
             }
@@ -423,37 +519,77 @@ impl Page {
         dialog.set_response_enabled("ok", false);
         {
             let (d, security) = (dialog.clone(), net.security);
-            entry.connect_changed(move |e| d.set_response_enabled("ok", password_fits(security, &e.text())));
+            entry.connect_changed(move |e| {
+                d.set_response_enabled("ok", password_fits(security, &e.text()))
+            });
         }
         entry.grab_focus();
-        (dialog.choose_future(Some(&self.sys.ui.window)).await == "ok").then(|| entry.text().to_string())
+        (dialog.choose_future(Some(&self.sys.ui.window)).await == "ok")
+            .then(|| entry.text().to_string())
     }
 
     /// Joins it and says how it went.
     async fn activate(&self, net: &Network, device: &str, password: Option<String>) {
-        let waiting = self.sys.ui.toast(&tr!("wifi-connecting-to", name = net.name.as_str()));
-        let (conn, network, on, secret) = (self.sys.blocking(), net.clone(), device.to_owned(), password.clone());
-        let joined = gio::spawn_blocking(move || subline_services::nm::join(&conn, &network, &on, secret.as_deref())).await.unwrap_or(Err(JoinError::Down));
+        let waiting = self
+            .sys
+            .ui
+            .toast(&tr!("wifi-connecting-to", name = net.name.as_str()));
+        let (conn, network, on, secret) = (
+            self.sys.blocking(),
+            net.clone(),
+            device.to_owned(),
+            password.clone(),
+        );
+        let joined = gio::spawn_blocking(move || {
+            subline_services::nm::join(&conn, &network, &on, secret.as_deref())
+        })
+        .await
+        .unwrap_or(Err(JoinError::Down));
         waiting.dismiss();
         match joined {
             Ok(()) => {
-                self.sys.ui.toast(&tr!("wifi-connected-to", name = net.name.as_str()));
+                self.sys
+                    .ui
+                    .toast(&tr!("wifi-connected-to", name = net.name.as_str()));
                 return;
             }
-            Err(JoinError::Refused(err)) => eprintln!("subline-settings: activate {}: {err}", net.name),
+            Err(JoinError::Refused(err)) => {
+                eprintln!("subline-settings: activate {}: {err}", net.name)
+            }
             Err(JoinError::Down) => {}
         }
-        self.sys.ui.toast(&if password.is_some() { tr!("wifi-connect-failed-password", name = net.name.as_str()) } else { tr!("wifi-connect-failed", name = net.name.as_str()) });
+        self.sys.ui.toast(&if password.is_some() {
+            tr!("wifi-connect-failed-password", name = net.name.as_str())
+        } else {
+            tr!("wifi-connect-failed", name = net.name.as_str())
+        });
     }
 
     fn forget(self: &Rc<Self>, key: &str) {
-        let Some(net) = self.networks.borrow().get(key).cloned() else { return };
-        let Some(saved) = net.saved.clone() else { return };
+        let Some(net) = self.networks.borrow().get(key).cloned() else {
+            return;
+        };
+        let Some(saved) = net.saved.clone() else {
+            return;
+        };
         let is_current = self.current_key.borrow().as_deref() == Some(key);
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let body = if is_current { tr!("wifi-forget-current") } else { tr!("wifi-forget-body") };
-            if !this.sys.ui.confirm(&tr!("wifi-forget-heading", name = net.name.as_str()), &body, &tr!("wifi-forget")).await {
+            let body = if is_current {
+                tr!("wifi-forget-current")
+            } else {
+                tr!("wifi-forget-body")
+            };
+            if !this
+                .sys
+                .ui
+                .confirm(
+                    &tr!("wifi-forget-heading", name = net.name.as_str()),
+                    &body,
+                    &tr!("wifi-forget"),
+                )
+                .await
+            {
                 return;
             }
             let result = match bus::proxy(&this.sys.bus, NM, &saved, CONNECTION).await {
@@ -461,10 +597,13 @@ impl Page {
                 Err(e) => Err(e),
             };
             if let Err(err) = result {
-                this.sys.ui.toast(&tr!("wifi-forget-failed", name = net.name.as_str(), why = bus::error_name(&err)));
+                this.sys.ui.toast(&tr!(
+                    "wifi-forget-failed",
+                    name = net.name.as_str(),
+                    why = bus::error_name(&err)
+                ));
             }
             this.sys.kick();
         });
     }
 }
-

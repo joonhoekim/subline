@@ -39,22 +39,47 @@ impl Drop for Counted {
 
 fn pictures() -> Vec<MemRow> {
     let pictures = PICTURES.lock().unwrap_or_else(|e| e.into_inner());
-    pictures.iter().filter(|(_, n)| n.0 > 0).map(|(&(kind, gpu), &(count, bytes))| MemRow { name: kind.to_owned(), count, bytes, gpu }).collect()
+    pictures
+        .iter()
+        .filter(|(_, n)| n.0 > 0)
+        .map(|(&(kind, gpu), &(count, bytes))| MemRow {
+            name: kind.to_owned(),
+            count,
+            bytes,
+            gpu,
+        })
+        .collect()
 }
 
 impl Subline {
     pub fn mem_status(&self) -> MemStatus {
         let mut caches = self.paint.memory();
         caches.push(self.icons.memory());
-        MemStatus { process: process(), pictures: pictures(), caches }
+        MemStatus {
+            process: process(),
+            pictures: pictures(),
+            caches,
+        }
     }
 }
 
 fn process() -> ProcessMem {
     let mut mem = ProcessMem::default();
-    for line in fs::read_to_string("/proc/self/status").unwrap_or_default().lines() {
-        let Some((name, value)) = line.split_once(':') else { continue };
-        let kb = || value.trim().trim_end_matches("kB").trim().parse().unwrap_or(0);
+    for line in fs::read_to_string("/proc/self/status")
+        .unwrap_or_default()
+        .lines()
+    {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let kb = || {
+            value
+                .trim()
+                .trim_end_matches("kB")
+                .trim()
+                .parse()
+                .unwrap_or(0)
+        };
         match name {
             "VmRSS" => mem.rss_kb = kb(),
             "RssAnon" => mem.anon_kb = kb(),
@@ -64,7 +89,10 @@ fn process() -> ProcessMem {
             _ => {}
         }
     }
-    smaps(&fs::read_to_string("/proc/self/smaps").unwrap_or_default(), &mut mem);
+    smaps(
+        &fs::read_to_string("/proc/self/smaps").unwrap_or_default(),
+        &mut mem,
+    );
     (mem.gpu_total_kb, mem.gpu_resident_kb) = gpu();
     mem
 }
@@ -87,7 +115,11 @@ fn smaps(smaps: &str, mem: &mut ProcessMem) {
             continue;
         }
         // A mapping's header: range, perms, offset, device, inode, then the path if any.
-        path = line.splitn(6, char::is_whitespace).nth(5).map(str::trim).unwrap_or("");
+        path = line
+            .splitn(6, char::is_whitespace)
+            .nth(5)
+            .map(str::trim)
+            .unwrap_or("");
         if font_file(path) {
             fonts.insert(path.to_owned());
         }
@@ -97,21 +129,34 @@ fn smaps(smaps: &str, mem: &mut ProcessMem) {
 
 fn font_file(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
-    [".ttf", ".otf", ".ttc", ".otc"].iter().any(|ext| lower.ends_with(ext))
+    [".ttf", ".otf", ".ttc", ".otc"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
 }
 
 /// Summed over the DRM clients the process has open, each once however many descriptors it has.
 fn gpu() -> (Option<u64>, Option<u64>) {
     let mut clients = BTreeMap::new();
-    for entry in fs::read_dir("/proc/self/fd").into_iter().flatten().flatten() {
+    for entry in fs::read_dir("/proc/self/fd")
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let is_drm = fs::read_link(entry.path()).is_ok_and(|target| target.starts_with("/dev/dri"));
         if !is_drm {
             continue;
         }
-        let Ok(info) = fs::read_to_string(format!("/proc/self/fdinfo/{}", entry.file_name().to_string_lossy())) else { continue };
+        let Ok(info) = fs::read_to_string(format!(
+            "/proc/self/fdinfo/{}",
+            entry.file_name().to_string_lossy()
+        )) else {
+            continue;
+        };
         let (mut id, mut total, mut resident) = (None, None, None);
         for line in info.lines() {
-            let Some((name, value)) = line.split_once(':') else { continue };
+            let Some((name, value)) = line.split_once(':') else {
+                continue;
+            };
             let add = |sum: &mut Option<u64>| *sum = Some(sum.unwrap_or(0) + kib(value));
             if name == "drm-client-id" {
                 id = Some(value.trim().to_owned());
@@ -125,7 +170,9 @@ fn gpu() -> (Option<u64>, Option<u64>) {
             clients.insert(id, (total, resident));
         }
     }
-    let sum = |each: fn(&(Option<u64>, Option<u64>)) -> Option<u64>| clients.values().filter_map(each).reduce(|a, b| a + b);
+    let sum = |each: fn(&(Option<u64>, Option<u64>)) -> Option<u64>| {
+        clients.values().filter_map(each).reduce(|a, b| a + b)
+    };
     (sum(|c| c.0), sum(|c| c.1))
 }
 
@@ -174,9 +221,18 @@ Rss:                 100 kB
 
     #[test]
     fn counted_pictures_come_and_go() {
-        let before = pictures().iter().find(|r| r.name == "test").map_or(0, |r| r.count);
+        let before = pictures()
+            .iter()
+            .find(|r| r.name == "test")
+            .map_or(0, |r| r.count);
         let a = Counted::new("test", false, 400);
-        assert_eq!(pictures().iter().find(|r| r.name == "test").map(|r| (r.count, r.bytes)), Some((before + 1, 400)));
+        assert_eq!(
+            pictures()
+                .iter()
+                .find(|r| r.name == "test")
+                .map(|r| (r.count, r.bytes)),
+            Some((before + 1, 400))
+        );
         drop(a);
         assert!(pictures().iter().all(|r| r.name != "test"));
     }

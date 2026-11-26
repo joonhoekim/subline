@@ -1,7 +1,11 @@
 //! The windows a taskbar sees, through wlr-foreign-toplevel-management.
 
 use serde::Serialize;
-use wayland_client::{Connection, Dispatch, QueueHandle, event_created_child, globals::{GlobalListContents, registry_queue_init}, protocol::wl_registry};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle, event_created_child,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::wl_registry,
+};
 use wayland_protocols_wlr::foreign_toplevel::v1::client::{
     zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
     zwlr_foreign_toplevel_manager_v1::{self, ZwlrForeignToplevelManagerV1},
@@ -30,15 +34,35 @@ pub fn list() -> Result<Vec<Toplevel>, Box<dyn std::error::Error>> {
     for _ in 0..3 {
         queue.roundtrip(&mut listing)?;
     }
-    Ok(listing.handles.into_iter().filter(|(_, _, done)| *done).map(|(_, t, _)| t).collect())
+    Ok(listing
+        .handles
+        .into_iter()
+        .filter(|(_, _, done)| *done)
+        .map(|(_, t, _)| t)
+        .collect())
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Listing {
-    fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for Listing {
-    fn event(state: &mut Self, _: &ZwlrForeignToplevelManagerV1, event: zwlr_foreign_toplevel_manager_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ZwlrForeignToplevelManagerV1,
+        event: zwlr_foreign_toplevel_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let zwlr_foreign_toplevel_manager_v1::Event::Toplevel { toplevel } = event {
             state.handles.push((toplevel, Toplevel::default(), false));
         }
@@ -50,15 +74,27 @@ impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for Listing {
 }
 
 impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for Listing {
-    fn event(state: &mut Self, handle: &ZwlrForeignToplevelHandleV1, event: zwlr_foreign_toplevel_handle_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        handle: &ZwlrForeignToplevelHandleV1,
+        event: zwlr_foreign_toplevel_handle_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         use zwlr_foreign_toplevel_handle_v1::{Event, State};
-        let Some(i) = state.handles.iter().position(|(h, _, _)| h == handle) else { return };
+        let Some(i) = state.handles.iter().position(|(h, _, _)| h == handle) else {
+            return;
+        };
         let entry = &mut state.handles[i];
         match event {
             Event::AppId { app_id } => entry.1.app_id = app_id,
             Event::Title { title } => entry.1.title = title,
             Event::State { state: bytes } => {
-                let states: Vec<u32> = bytes.chunks_exact(4).map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]])).collect();
+                let states: Vec<u32> = bytes
+                    .chunks_exact(4)
+                    .map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect();
                 entry.1.activated = states.contains(&(State::Activated as u32));
                 entry.1.fullscreen = states.contains(&(State::Fullscreen as u32));
             }

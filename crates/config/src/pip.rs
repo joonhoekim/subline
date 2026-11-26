@@ -14,7 +14,10 @@ pub struct Rule {
 
 impl Rule {
     pub fn new(app_id: Option<&str>, title: Option<&str>) -> Self {
-        Self { app_id: app_id.map(str::to_owned), title: title.map(str::to_owned) }
+        Self {
+            app_id: app_id.map(str::to_owned),
+            title: title.map(str::to_owned),
+        }
     }
 
     pub fn matches(&self, app_id: &str, title: &str) -> bool {
@@ -28,13 +31,17 @@ impl Rule {
 /// main window's. Their titles follow the browser's language.
 pub fn builtin() -> Vec<Rule> {
     let chromium = ["Picture in picture", "PIP 모드"].map(|t| Rule::new(Some(""), Some(t)));
-    let firefox = ["Picture-in-Picture", "화면 속 화면"].map(|t| Rule::new(Some("*firefox*"), Some(t)));
+    let firefox =
+        ["Picture-in-Picture", "화면 속 화면"].map(|t| Rule::new(Some("*firefox*"), Some(t)));
     chromium.into_iter().chain(firefox).collect()
 }
 
 /// Whether a window of `app_id` and `title` is picture in picture by the built-in rules or `rules`.
 pub fn picks(rules: &[Rule], app_id: &str, title: &str) -> bool {
-    builtin().iter().chain(rules).any(|r| r.matches(app_id, title))
+    builtin()
+        .iter()
+        .chain(rules)
+        .any(|r| r.matches(app_id, title))
 }
 
 /// `*` and `?` over the whole text, without case.
@@ -78,7 +85,11 @@ pub fn read(value: &toml::Value, warnings: &mut Vec<String>) -> Vec<Rule> {
             warnings.push(tr!("warning-pip-rules"));
             continue;
         };
-        let field = |name: &str| table.get(name).map(|v| v.as_str().map(str::to_owned).ok_or(()));
+        let field = |name: &str| {
+            table
+                .get(name)
+                .map(|v| v.as_str().map(str::to_owned).ok_or(()))
+        };
         match (field("app_id").transpose(), field("title").transpose()) {
             (Ok(app_id), Ok(title)) if table.keys().all(|k| k == "app_id" || k == "title") => {
                 let rule = Rule { app_id, title };
@@ -141,7 +152,10 @@ mod tests {
     fn the_browsers_windows_are_picked_out() {
         assert!(picks(&[], "", "Picture in picture"));
         assert!(picks(&[], "", "PIP 모드"));
-        assert!(!picks(&[], "chromium", "Picture in picture"), "Chromium's has no app_id");
+        assert!(
+            !picks(&[], "chromium", "Picture in picture"),
+            "Chromium's has no app_id"
+        );
         assert!(!picks(&[], "", "Some page - Chromium"));
         for app in ["firefox-esr", "firefox", "org.mozilla.firefox"] {
             assert!(picks(&[], app, "Picture-in-Picture"), "{app}");
@@ -153,21 +167,38 @@ mod tests {
 
     #[test]
     fn a_rule_of_ones_own_and_what_it_leaves_out() {
-        let rules = [Rule::new(Some("mpv"), None), Rule::new(None, Some("* - mini"))];
+        let rules = [
+            Rule::new(Some("mpv"), None),
+            Rule::new(None, Some("* - mini")),
+        ];
         assert!(picks(&rules, "mpv", "anything"));
         assert!(picks(&rules, "foot", "x - mini"));
         assert!(!picks(&rules, "foot", "x"));
-        assert!(!Rule::default().matches("", ""), "a rule of nothing picks nothing");
+        assert!(
+            !Rule::default().matches("", ""),
+            "a rule of nothing picks nothing"
+        );
     }
 
     #[test]
     fn rules_are_read_and_written() {
         let text = "[pip]\nrules = [{ app_id = \"mpv\" }, { app_id = \"\", title = \"Mini*\" }, { app_id = \"mpv\" }, {}, { title = 3 }, \"x\", { app = \"y\" }]\n";
         let (settings, warnings) = crate::Settings::parse(text);
-        assert_eq!(settings.pip_rules, [Rule::new(Some("mpv"), None), Rule::new(Some(""), Some("Mini*"))], "one of the same twice");
+        assert_eq!(
+            settings.pip_rules,
+            [
+                Rule::new(Some("mpv"), None),
+                Rule::new(Some(""), Some("Mini*"))
+            ],
+            "one of the same twice"
+        );
         assert_eq!(warnings.len(), 4, "{warnings:?}");
         let out = edit("version = 1\n", &settings.pip_rules).unwrap();
-        assert_eq!(crate::Settings::parse(&out).0.pip_rules, settings.pip_rules, "{out}");
+        assert_eq!(
+            crate::Settings::parse(&out).0.pip_rules,
+            settings.pip_rules,
+            "{out}"
+        );
         assert_eq!(edit(&out, &[]).unwrap(), "version = 1\n");
         let (_, warnings) = crate::Settings::parse("[pip]\nrules = 1\n");
         assert_eq!(warnings.len(), 1);

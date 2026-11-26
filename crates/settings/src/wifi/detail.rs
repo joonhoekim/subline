@@ -41,9 +41,14 @@ struct Detail {
 
 impl Page {
     pub(super) fn detail(self: &Rc<Self>, key: &str) {
-        let Some(net) = self.networks.borrow().get(key).cloned() else { return };
-        let Some(path) = net.saved.clone() else { return };
-        let connected = self.current_key.borrow().as_deref() == Some(key) && self.state.get() == DEVICE_ACTIVATED;
+        let Some(net) = self.networks.borrow().get(key).cloned() else {
+            return;
+        };
+        let Some(path) = net.saved.clone() else {
+            return;
+        };
+        let connected = self.current_key.borrow().as_deref() == Some(key)
+            && self.state.get() == DEVICE_ACTIVATED;
         let device = self.device.borrow().clone().filter(|_| connected);
         let this = self.clone();
         glib::spawn_future_local(async move {
@@ -55,7 +60,11 @@ impl Page {
             let was = match saved {
                 Ok(saved) => profile(&saved),
                 Err(err) => {
-                    this.sys.ui.toast(&tr!("wifi-detail-read-failed", name = net.name.as_str(), why = bus::error_name(&err)));
+                    this.sys.ui.toast(&tr!(
+                        "wifi-detail-read-failed",
+                        name = net.name.as_str(),
+                        why = bus::error_name(&err)
+                    ));
                     return;
                 }
             };
@@ -69,9 +78,20 @@ impl Page {
 }
 
 impl Detail {
-    fn open(page: Rc<Page>, path: String, name: String, was: Profile, addresses: Option<Addresses>) {
+    fn open(
+        page: Rc<Page>,
+        path: String,
+        name: String,
+        was: Profile,
+        addresses: Option<Addresses>,
+    ) {
         let column = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        for margin in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_bottom, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
+        for margin in [
+            gtk::Widget::set_margin_top,
+            gtk::Widget::set_margin_bottom,
+            gtk::Widget::set_margin_start,
+            gtk::Widget::set_margin_end,
+        ] {
             margin(column.upcast_ref(), 12);
         }
         if let Some(a) = addresses.filter(|a| !a.address.is_empty()) {
@@ -95,7 +115,11 @@ impl Detail {
         joining.add(&autoconnect);
         let metered = widgets::combo_row(
             &tr!("wifi-detail-metered"),
-            &[tr!("wifi-detail-metered-auto"), tr!("wifi-detail-metered-yes"), tr!("wifi-detail-metered-no")],
+            &[
+                tr!("wifi-detail-metered-auto"),
+                tr!("wifi-detail-metered-yes"),
+                tr!("wifi-detail-metered-no"),
+            ],
             Some(METERED.iter().position(|m| *m == was.metered).unwrap_or(0)),
         );
         metered.set_subtitle(&tr!("wifi-detail-metered-about"));
@@ -129,11 +153,22 @@ impl Detail {
         prefix.set_value(24.0);
         let gateway = field(tr!("wifi-detail-gateway"));
         let dns = field(tr!("wifi-detail-dns-field"));
-        if let Ipv4::Manual { address: a, prefix: p, gateway: g, dns: d } = &was.ipv4 {
+        if let Ipv4::Manual {
+            address: a,
+            prefix: p,
+            gateway: g,
+            dns: d,
+        } = &was.ipv4
+        {
             address.set_text(&a.to_string());
             prefix.set_value(*p as f64);
             gateway.set_text(&g.map(|g| g.to_string()).unwrap_or_default());
-            dns.set_text(&d.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", "));
+            dns.set_text(
+                &d.iter()
+                    .map(|d| d.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
         }
         ipv4.add(&address);
         ipv4.add(&prefix);
@@ -161,13 +196,34 @@ impl Detail {
         clamp.set_child(Some(&column));
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
-        view.set_content(Some(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(&clamp).build()));
+        view.set_content(Some(
+            &gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .propagate_natural_height(true)
+                .child(&clamp)
+                .build(),
+        ));
         let dialog = adw::Dialog::new();
         dialog.set_title(&name);
         dialog.set_content_width(480);
         dialog.set_child(Some(&view));
 
-        let this = Rc::new(Detail { page, path, name, was, dialog, autoconnect, metered, method, address, prefix, gateway, dns, hint, save });
+        let this = Rc::new(Detail {
+            page,
+            path,
+            name,
+            was,
+            dialog,
+            autoconnect,
+            metered,
+            method,
+            address,
+            prefix,
+            gateway,
+            dns,
+            hint,
+            save,
+        });
         {
             let dialog = this.dialog.downgrade();
             cancel.connect_clicked(move |_| {
@@ -216,19 +272,37 @@ impl Detail {
     fn picked(&self) -> Result<Profile, Bad> {
         let ipv4 = match self.method.selected() {
             0 => Ipv4::Auto,
-            1 => manual(&self.address.text(), self.prefix.value() as u32, &self.gateway.text(), &self.dns.text())?,
+            1 => manual(
+                &self.address.text(),
+                self.prefix.value() as u32,
+                &self.gateway.text(),
+                &self.dns.text(),
+            )?,
             _ => self.was.ipv4.clone(),
         };
-        Ok(Profile { autoconnect: self.autoconnect.is_active(), metered: METERED[(self.metered.selected() as usize).min(2)], ipv4 })
+        Ok(Profile {
+            autoconnect: self.autoconnect.is_active(),
+            metered: METERED[(self.metered.selected() as usize).min(2)],
+            ipv4,
+        })
     }
 
     fn check(&self) {
         let by_hand = self.method.selected() == 1;
-        for row in [self.address.upcast_ref::<gtk::Widget>(), self.prefix.upcast_ref(), self.gateway.upcast_ref(), self.dns.upcast_ref()] {
+        for row in [
+            self.address.upcast_ref::<gtk::Widget>(),
+            self.prefix.upcast_ref(),
+            self.gateway.upcast_ref(),
+            self.dns.upcast_ref(),
+        ] {
             row.set_visible(by_hand);
         }
         let picked = self.picked();
-        for (row, bad) in [(&self.address, Bad::Address), (&self.gateway, Bad::Gateway), (&self.dns, Bad::Dns)] {
+        for (row, bad) in [
+            (&self.address, Bad::Address),
+            (&self.gateway, Bad::Gateway),
+            (&self.dns, Bad::Dns),
+        ] {
             let wrong = picked.as_ref().err() == Some(&bad) && !row.text().is_empty();
             if wrong {
                 row.add_css_class("error");
@@ -256,13 +330,17 @@ impl Detail {
             match result {
                 Ok(()) => {
                     self.dialog.close();
-                    self.page.sys.ui.toast(&tr!("wifi-detail-saved", name = self.name.as_str()));
+                    self.page
+                        .sys
+                        .ui
+                        .toast(&tr!("wifi-detail-saved", name = self.name.as_str()));
                     self.page.sys.kick();
                 }
                 Err(err) => {
                     eprintln!("subline-settings: update {}: {err}", self.name);
                     self.check();
-                    self.hint.set_text(&tr!("wifi-detail-save-failed", why = bus::error_name(&err)));
+                    self.hint
+                        .set_text(&tr!("wifi-detail-save-failed", why = bus::error_name(&err)));
                     self.hint.set_visible(true);
                 }
             }

@@ -108,10 +108,22 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
 
 /// The login screen's: PrepareForSleep only, and no inhibitors.
 pub fn watch_sleep(out: channel::Sender<Signal>) {
-    let spawned = std::thread::Builder::new().name("logind".into()).spawn(move || {
-        let Ok(conn) = Connection::system().inspect_err(|err| tracing::warn!(%err, "logind: no system bus")) else { return };
-        listen(&conn, MANAGER_PATH.to_owned(), MANAGER, "PrepareForSleep", out);
-    });
+    let spawned = std::thread::Builder::new()
+        .name("logind".into())
+        .spawn(move || {
+            let Ok(conn) = Connection::system()
+                .inspect_err(|err| tracing::warn!(%err, "logind: no system bus"))
+            else {
+                return;
+            };
+            listen(
+                &conn,
+                MANAGER_PATH.to_owned(),
+                MANAGER,
+                "PrepareForSleep",
+                out,
+            );
+        });
     if spawned.is_err() {
         tracing::warn!("logind: no thread");
     }
@@ -131,27 +143,45 @@ fn inhibit(conn: &Connection, what: &str, mode: &str) -> Option<OwnedFd> {
 }
 
 /// `member` of `interface` at `path`, each one sent on as a Signal, on a thread of its own.
-fn listen(conn: &Connection, path: String, interface: &'static str, member: &'static str, out: channel::Sender<Signal>) {
+fn listen(
+    conn: &Connection,
+    path: String,
+    interface: &'static str,
+    member: &'static str,
+    out: channel::Sender<Signal>,
+) {
     let conn = conn.clone();
-    let spawned = std::thread::Builder::new().name(format!("logind-{member}")).spawn(move || {
-        let Ok(proxy) = Proxy::new(&conn, LOGIN, path.as_str(), interface) else { return };
-        let Ok(signals) = proxy.receive_signal(member).inspect_err(|err| tracing::warn!(%err, member, "logind: signal")) else { return };
-        for message in signals {
-            let signal = match member {
-                "PrepareForSleep" | "PrepareForShutdown" => match message.body().deserialize::<bool>() {
-                    Ok(going) if member == "PrepareForSleep" => Signal::PrepareForSleep(going),
-                    Ok(going) => Signal::PrepareForShutdown(going),
-                    Err(_) => continue,
-                },
-                "Lock" => Signal::Lock,
-                _ => Signal::Unlock,
-            };
-            tracing::info!(?signal, "logind");
-            if out.send(signal).is_err() {
+    let spawned = std::thread::Builder::new()
+        .name(format!("logind-{member}"))
+        .spawn(move || {
+            let Ok(proxy) = Proxy::new(&conn, LOGIN, path.as_str(), interface) else {
                 return;
+            };
+            let Ok(signals) = proxy
+                .receive_signal(member)
+                .inspect_err(|err| tracing::warn!(%err, member, "logind: signal"))
+            else {
+                return;
+            };
+            for message in signals {
+                let signal = match member {
+                    "PrepareForSleep" | "PrepareForShutdown" => match message
+                        .body()
+                        .deserialize::<bool>()
+                    {
+                        Ok(going) if member == "PrepareForSleep" => Signal::PrepareForSleep(going),
+                        Ok(going) => Signal::PrepareForShutdown(going),
+                        Err(_) => continue,
+                    },
+                    "Lock" => Signal::Lock,
+                    _ => Signal::Unlock,
+                };
+                tracing::info!(?signal, "logind");
+                if out.send(signal).is_err() {
+                    return;
+                }
             }
-        }
-    });
+        });
     if spawned.is_err() {
         tracing::warn!(member, "logind: no thread");
     }

@@ -30,7 +30,10 @@ pub enum Request {
     /// name).
     Perform(String),
     /// What a button of the open drawer's bar does: "take-out", "maximize", "hide" or "close".
-    DrawerButton { drawer: usize, button: String },
+    DrawerButton {
+        drawer: usize,
+        button: String,
+    },
     /// The main display, or the one named.
     Screenshot {
         path: PathBuf,
@@ -47,7 +50,9 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<PathBuf>,
     },
-    Replay { path: PathBuf },
+    Replay {
+        path: PathBuf,
+    },
     EventStream,
     Perf(PerfCommand),
     PadLog(PadLogCommand),
@@ -68,7 +73,9 @@ pub enum Request {
         mst: Option<String>,
     },
     /// Headless only: a display unplugged; the main one cannot be.
-    OutputRemove { name: String },
+    OutputRemove {
+        name: String,
+    },
     /// Sets displays up, all at once; what a change leaves out stays as it is. The arrangement
     /// is remembered for the monitors plugged in.
     OutputSet(Vec<OutputChange>),
@@ -76,7 +83,10 @@ pub enum Request {
     /// center's tile does.
     InputPad(bool),
     /// The pointer moved by this much, as a mouse moves it.
-    PointerMotion { dx: f64, dy: f64 },
+    PointerMotion {
+        dx: f64,
+        dy: f64,
+    },
     /// The left button (or the right, `secondary`) pressed or let go, as a mouse does.
     PointerButton {
         pressed: bool,
@@ -84,7 +94,10 @@ pub enum Request {
         secondary: bool,
     },
     /// The wheel turned by this much where the pointer is, logical pixels (down and right positive).
-    PointerAxis { dx: f64, dy: f64 },
+    PointerAxis {
+        dx: f64,
+        dy: f64,
+    },
     /// A pen's event, as a tablet's tool tells it: for tests and for measuring the way from the
     /// pen to the screen where no tablet is.
     Pen(PenInput),
@@ -94,12 +107,19 @@ pub enum Request {
     /// One of the system's keys (evdev `code`: the device's power 116 and volume 115, 114, 113,
     /// a keyboard's brightness 225, 224, 243, mic mute 248, media 164, 163, 165, 166, 200, 201)
     /// pressed and let go, as the hardware does.
-    DeviceKey { code: u32 },
+    DeviceKey {
+        code: u32,
+    },
     /// A keyboard key (evdev `code`) pressed or let go, as a physical keyboard sends it.
-    Key { code: u32, pressed: bool },
+    Key {
+        code: u32,
+        pressed: bool,
+    },
     /// A keyboard key pressed and let go with nothing between: no repeat can come in, however
     /// long the press takes.
-    KeyTap { code: u32 },
+    KeyTap {
+        code: u32,
+    },
     /// An accelerometer reading in iio-sensor-proxy's names (`normal`, `left-up`, `bottom-up`,
     /// `right-up`), taken as the accelerometer's: the built-in panel turns while it follows the
     /// sensor (`auto_rotate` in the state).
@@ -122,13 +142,22 @@ pub enum Request {
     },
     /// A two-finger scroll on a touchpad going on by this much, as libinput tells it (logical
     /// pixels, natural scrolling already in the sign); both none is its stop: the fingers lifted.
-    PadScroll { dx: f64, dy: f64 },
+    PadScroll {
+        dx: f64,
+        dy: f64,
+    },
     /// Headless only: the fingers on a touchpad `size` mm wide and tall, each x and y mm from its
     /// top left corner, as its event node tells them frame by frame; none have lifted. Needs
     /// `touchpad.edge_continue`.
-    PadContacts { size: [f64; 2], at: Vec<[f64; 2]> },
+    PadContacts {
+        size: [f64; 2],
+        at: Vec<[f64; 2]>,
+    },
     /// A switch turned, as libinput tells it: the lid closed (on) or opened, tablet mode on or off.
-    Switch { switch: SwitchKind, on: bool },
+    Switch {
+        switch: SwitchKind,
+        on: bool,
+    },
     /// The screen blanked (false) or lit (true), as the power key and idle do.
     ScreenPower(bool),
     /// Headless only: what the power policy hears from outside, without the outside.
@@ -156,7 +185,9 @@ pub enum Request {
     /// As `Restart`, into `binary` instead: an executable file at an absolute path, the
     /// compositor's user's or root's, in a directory of theirs, neither writable by others.
     /// Refused otherwise, and nothing happens. Later restarts run it again.
-    RestartInto { binary: PathBuf },
+    RestartInto {
+        binary: PathBuf,
+    },
     /// Shows the screen sharing picker and answers with what was picked, once it is (no
     /// time limit), or none when it was put away. Only the kinds asked for are offered;
     /// refused while locked or while one is up.
@@ -178,7 +209,10 @@ pub enum Request {
     /// The screen shaders the settings name, in order, and whether each runs.
     Shaders,
     /// Forgets an app's shortcut; its live sessions hear the change.
-    AppShortcutRemove { app_id: String, id: String },
+    AppShortcutRemove {
+        app_id: String,
+        id: String,
+    },
     /// The clipboard history, newest first.
     ClipboardList,
     /// Forgets the clipboard history.
@@ -340,15 +374,35 @@ pub struct ChooserCard {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PadGesture {
-    SwipeBegin { fingers: u32 },
-    SwipeUpdate { dx: f64, dy: f64 },
-    SwipeEnd { cancelled: bool },
-    PinchBegin { fingers: u32 },
+    SwipeBegin {
+        fingers: u32,
+    },
+    SwipeUpdate {
+        dx: f64,
+        dy: f64,
+    },
+    SwipeEnd {
+        cancelled: bool,
+    },
+    PinchBegin {
+        fingers: u32,
+    },
     /// `scale` against the begin's spread, `rotation` in degrees clockwise since the last update.
-    PinchUpdate { dx: f64, dy: f64, scale: f64, rotation: f64 },
-    PinchEnd { cancelled: bool },
-    HoldBegin { fingers: u32 },
-    HoldEnd { cancelled: bool },
+    PinchUpdate {
+        dx: f64,
+        dy: f64,
+        scale: f64,
+        rotation: f64,
+    },
+    PinchEnd {
+        cancelled: bool,
+    },
+    HoldBegin {
+        fingers: u32,
+    },
+    HoldEnd {
+        cancelled: bool,
+    },
 }
 
 /// Headless only: the clock the power policy reads, logind's signals, and the shell's own lock
@@ -357,7 +411,9 @@ pub enum PadGesture {
 #[serde(rename_all = "kebab-case")]
 pub enum PowerHook {
     /// The policy's clock moves on this many milliseconds, as if nobody touched anything.
-    Advance { ms: u64 },
+    Advance {
+        ms: u64,
+    },
     PrepareForSleep(bool),
     PrepareForShutdown(bool),
     /// logind's Lock and Unlock of the session.
@@ -443,7 +499,9 @@ pub enum PerfCommand {
     Status,
     Reset,
     /// Writes the kept frames as JSON lines.
-    Dump { path: PathBuf },
+    Dump {
+        path: PathBuf,
+    },
     Overlay(bool),
 }
 
@@ -457,7 +515,9 @@ pub enum PadLogCommand {
     Status,
     /// Writes the kept events as JSON lines: the fingers' every frame, the fingers' own scroll,
     /// each rest judged, each scroll sent on, what ended it and how the app heard the stop.
-    Dump { path: PathBuf },
+    Dump {
+        path: PathBuf,
+    },
 }
 
 /// Grids are counted from 1; none is the grid at hand.
@@ -479,8 +539,13 @@ pub enum PresetCommand {
         grid: Option<usize>,
     },
     List,
-    Remove { name: String },
-    Rename { from: String, to: String },
+    Remove {
+        name: String,
+    },
+    Rename {
+        from: String,
+        to: String,
+    },
 }
 
 pub type Reply = Result<Response, String>;
@@ -515,11 +580,18 @@ pub enum Response {
     Shaders(Vec<ShaderState>),
     Clipboard(Vec<ClipboardEntry>),
     /// A picture written, and its size in pixels.
-    Shot { path: PathBuf, size: [u32; 2] },
+    Shot {
+        path: PathBuf,
+        size: [u32; 2],
+    },
     Mem(MemStatus),
     /// The backlight now, the dimmest the slider and keys reach, and its range's top, in its own
     /// units.
-    Backlight { value: u64, dimmest: u64, max: u64 },
+    Backlight {
+        value: u64,
+        dimmest: u64,
+        max: u64,
+    },
 }
 
 /// What a picture is of.
@@ -716,7 +788,10 @@ pub enum PenKind {
     Down,
     Up,
     /// A button of the pen (evdev code: 0x14b the first, 0x14c the second) pressed or let go.
-    Button { code: u32, pressed: bool },
+    Button {
+        code: u32,
+        pressed: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -904,7 +979,13 @@ pub enum ActionGroup {
 }
 
 impl ActionGroup {
-    pub const ALL: [Self; 5] = [Self::Shell, Self::Focus, Self::Windows, Self::Tools, Self::System];
+    pub const ALL: [Self; 5] = [
+        Self::Shell,
+        Self::Focus,
+        Self::Windows,
+        Self::Tools,
+        Self::System,
+    ];
 }
 
 macro_rules! takes_gesture {
@@ -1791,14 +1872,32 @@ pub struct Window {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Event {
-    WindowOpened { window: Window },
-    WindowClosed { id: u64 },
-    FocusChanged { cell: usize, window: Option<u64> },
-    SwipeEnded { axis: SwipeAxis, committed: bool },
+    WindowOpened {
+        window: Window,
+    },
+    WindowClosed {
+        id: u64,
+    },
+    FocusChanged {
+        cell: usize,
+        window: Option<u64>,
+    },
+    SwipeEnded {
+        axis: SwipeAxis,
+        committed: bool,
+    },
     /// `zone`: where it began, as `top.left` or `right.bottom`.
-    EdgeEnded { edge: EdgeKind, zone: String, outcome: EdgeOutcome },
+    EdgeEnded {
+        edge: EdgeKind,
+        zone: String,
+        outcome: EdgeOutcome,
+    },
     /// A feedback sound or haptic pattern was due; `on` says whether the settings let it play.
-    Feedback { kind: FeedbackKind, name: String, on: bool },
+    Feedback {
+        kind: FeedbackKind,
+        name: String,
+        on: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1856,7 +1955,9 @@ impl Socket {
     }
 
     pub fn connect_to(path: impl AsRef<Path>) -> io::Result<Self> {
-        Ok(Self { stream: BufReader::new(UnixStream::connect(path)?) })
+        Ok(Self {
+            stream: BufReader::new(UnixStream::connect(path)?),
+        })
     }
 
     pub fn send(&mut self, request: &Request) -> io::Result<Reply> {
@@ -1864,7 +1965,11 @@ impl Socket {
     }
 
     /// `send`, waiting for the reply as long as it takes (none: for ever): a person's answer.
-    pub fn send_within(&mut self, request: &Request, within: Option<Duration>) -> io::Result<Reply> {
+    pub fn send_within(
+        &mut self,
+        request: &Request,
+        within: Option<Duration>,
+    ) -> io::Result<Reply> {
         self.exchange(request, within)
     }
 
@@ -1873,7 +1978,11 @@ impl Socket {
         self.exchange(request, Some(REPLY_WITHIN))
     }
 
-    fn exchange<T: for<'de> Deserialize<'de>>(&mut self, request: &Request, within: Option<Duration>) -> io::Result<T> {
+    fn exchange<T: for<'de> Deserialize<'de>>(
+        &mut self,
+        request: &Request,
+        within: Option<Duration>,
+    ) -> io::Result<T> {
         let mut line = serde_json::to_string(request)?;
         line.push('\n');
         let stream = self.stream.get_mut();
@@ -1907,7 +2016,9 @@ pub fn socket_path() -> io::Result<PathBuf> {
 }
 
 pub fn socket_dir() -> PathBuf {
-    env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(env::temp_dir)
+    env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(env::temp_dir)
 }
 
 /// A compositor's socket in [`socket_dir`]: `subline.<wayland display>.<pid>.sock`.
@@ -1923,8 +2034,14 @@ impl SocketName {
     }
 
     pub fn parse(file_name: &str) -> Option<Self> {
-        let (wayland, pid) = file_name.strip_prefix("subline.")?.strip_suffix(".sock")?.rsplit_once('.')?;
-        Some(Self { wayland: wayland.to_owned(), pid: pid.parse().ok()? })
+        let (wayland, pid) = file_name
+            .strip_prefix("subline.")?
+            .strip_suffix(".sock")?
+            .rsplit_once('.')?;
+        Some(Self {
+            wayland: wayland.to_owned(),
+            pid: pid.parse().ok()?,
+        })
     }
 }
 
@@ -1936,7 +2053,12 @@ pub fn newest_socket() -> io::Result<PathBuf> {
         .filter(|e| UnixStream::connect(e.path()).is_ok())
         .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
         .map(|e| e.path())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{SOCKET_ENV} unset and no live subline socket")))
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{SOCKET_ENV} unset and no live subline socket"),
+            )
+        })
 }
 
 #[cfg(test)]
@@ -1945,21 +2067,47 @@ mod tests {
 
     #[test]
     fn socket_names_are_read_back() {
-        let name = SocketName { wayland: "wayland-1".into(), pid: 4242 };
+        let name = SocketName {
+            wayland: "wayland-1".into(),
+            pid: 4242,
+        };
         assert_eq!(name.file_name(), "subline.wayland-1.4242.sock");
         assert_eq!(SocketName::parse(&name.file_name()), Some(name));
-        assert_eq!(SocketName::parse(".subline.wayland-1.4242.sock"), None, "one still being bound");
+        assert_eq!(
+            SocketName::parse(".subline.wayland-1.4242.sock"),
+            None,
+            "one still being bound"
+        );
         assert_eq!(SocketName::parse("subline.wayland-1.sock"), None);
     }
 
     #[test]
     fn wire_format_is_stable() {
-        assert_eq!(serde_json::to_string(&Request::Action(Action::FocusLeft)).unwrap(), r#"{"action":"focus-left"}"#);
-        assert_eq!(serde_json::to_string(&Request::State).unwrap(), r#""state""#);
-        assert_eq!(serde_json::to_string(&Request::Cell(3)).unwrap(), r#"{"cell":3}"#);
-        let set = Request::OutputSet(vec![OutputChange { name: "DP-1".into(), scale: Some(1.5), ..Default::default() }]);
-        assert_eq!(serde_json::to_string(&set).unwrap(), r#"{"output-set":[{"name":"DP-1","scale":1.5}]}"#);
+        assert_eq!(
+            serde_json::to_string(&Request::Action(Action::FocusLeft)).unwrap(),
+            r#"{"action":"focus-left"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Request::State).unwrap(),
+            r#""state""#
+        );
+        assert_eq!(
+            serde_json::to_string(&Request::Cell(3)).unwrap(),
+            r#"{"cell":3}"#
+        );
+        let set = Request::OutputSet(vec![OutputChange {
+            name: "DP-1".into(),
+            scale: Some(1.5),
+            ..Default::default()
+        }]);
+        assert_eq!(
+            serde_json::to_string(&set).unwrap(),
+            r#"{"output-set":[{"name":"DP-1","scale":1.5}]}"#
+        );
         let reply: Reply = Ok(Response::Handled);
-        assert_eq!(serde_json::to_string(&reply).unwrap(), r#"{"Ok":"handled"}"#);
+        assert_eq!(
+            serde_json::to_string(&reply).unwrap(),
+            r#"{"Ok":"handled"}"#
+        );
     }
 }

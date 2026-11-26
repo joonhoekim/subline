@@ -11,7 +11,9 @@ use smithay::{
             zwlr_screencopy_frame_v1::{self, ZwlrScreencopyFrameV1},
             zwlr_screencopy_manager_v1::{self, ZwlrScreencopyManagerV1},
         },
-        wayland_server::{Client, DataInit, DisplayHandle, New, Resource, backend::ClientId, protocol::wl_shm},
+        wayland_server::{
+            Client, DataInit, DisplayHandle, New, Resource, backend::ClientId, protocol::wl_shm,
+        },
     },
     utils::{Buffer, Logical, Point, Rectangle, Size},
     wayland::{Dispatch2, GlobalDispatch2},
@@ -31,7 +33,12 @@ pub struct ManagerData(u64);
 
 pub enum FrameData {
     Failed,
-    Pending { output: Output, region: Rectangle<i32, Buffer>, manager: u64, copied: AtomicBool },
+    Pending {
+        output: Output,
+        region: Rectangle<i32, Buffer>,
+        manager: u64,
+        copied: AtomicBool,
+    },
 }
 
 pub fn init(dh: &DisplayHandle) {
@@ -39,7 +46,14 @@ pub fn init(dh: &DisplayHandle) {
 }
 
 impl GlobalDispatch2<ZwlrScreencopyManagerV1, Subline> for ScreencopyGlobal {
-    fn bind(&self, state: &mut Subline, _: &DisplayHandle, _: &Client, manager: New<ZwlrScreencopyManagerV1>, data_init: &mut DataInit<'_, Subline>) {
+    fn bind(
+        &self,
+        state: &mut Subline,
+        _: &DisplayHandle,
+        _: &Client,
+        manager: New<ZwlrScreencopyManagerV1>,
+        data_init: &mut DataInit<'_, Subline>,
+    ) {
         data_init.init(manager, ManagerData(state.captures.key()));
     }
 
@@ -49,14 +63,24 @@ impl GlobalDispatch2<ZwlrScreencopyManagerV1, Subline> for ScreencopyGlobal {
 }
 
 /// `rect` (logical, from the display's corner) as a region of its buffer, or none if it misses.
-fn region(output: &Output, rect: Option<Rectangle<i32, Logical>>) -> Option<Rectangle<i32, Buffer>> {
+fn region(
+    output: &Output,
+    rect: Option<Rectangle<i32, Logical>>,
+) -> Option<Rectangle<i32, Buffer>> {
     let mode = output.current_mode()?.size;
     let transform = output.current_transform();
     let geo = transform.transform_size(mode);
-    let Some(rect) = rect else { return Some(Rectangle::from_size((mode.w, mode.h).into())) };
-    let physical = rect.to_f64().to_physical(output.current_scale().fractional_scale()).to_i32_round();
+    let Some(rect) = rect else {
+        return Some(Rectangle::from_size((mode.w, mode.h).into()));
+    };
+    let physical = rect
+        .to_f64()
+        .to_physical(output.current_scale().fractional_scale())
+        .to_i32_round();
     let clamped = physical.intersection(Rectangle::from_size(geo))?;
-    Some(buffer_rect(transform.invert().transform_rect_in(clamped, &geo)))
+    Some(buffer_rect(
+        transform.invert().transform_rect_in(clamped, &geo),
+    ))
 }
 
 impl Dispatch2<ZwlrScreencopyManagerV1, Subline> for ManagerData {
@@ -70,19 +94,44 @@ impl Dispatch2<ZwlrScreencopyManagerV1, Subline> for ManagerData {
         data_init: &mut DataInit<'_, Subline>,
     ) {
         let (frame, output, rect) = match request {
-            zwlr_screencopy_manager_v1::Request::CaptureOutput { frame, output, .. } => (frame, output, None),
-            zwlr_screencopy_manager_v1::Request::CaptureOutputRegion { frame, output, x, y, width, height, .. } => {
-                (frame, output, Some(Rectangle::new(Point::from((x, y)), Size::from((width, height)))))
+            zwlr_screencopy_manager_v1::Request::CaptureOutput { frame, output, .. } => {
+                (frame, output, None)
             }
+            zwlr_screencopy_manager_v1::Request::CaptureOutputRegion {
+                frame,
+                output,
+                x,
+                y,
+                width,
+                height,
+                ..
+            } => (
+                frame,
+                output,
+                Some(Rectangle::new(
+                    Point::from((x, y)),
+                    Size::from((width, height)),
+                )),
+            ),
             _ => return,
         };
         let empty = rect.is_some_and(|r| r.size.w <= 0 || r.size.h <= 0);
-        let found = Output::from_resource(&output).filter(|_| !empty).and_then(|o| Some((region(&o, rect)?, o)));
+        let found = Output::from_resource(&output)
+            .filter(|_| !empty)
+            .and_then(|o| Some((region(&o, rect)?, o)));
         let Some((region, output)) = found.filter(|(r, _)| r.size.w > 0 && r.size.h > 0) else {
             data_init.init(frame, FrameData::Failed).failed();
             return;
         };
-        let frame = data_init.init(frame, FrameData::Pending { output, region, manager: self.0, copied: AtomicBool::new(false) });
+        let frame = data_init.init(
+            frame,
+            FrameData::Pending {
+                output,
+                region,
+                manager: self.0,
+                copied: AtomicBool::new(false),
+            },
+        );
         let (w, h) = (region.size.w as u32, region.size.h as u32);
         frame.buffer(wl_shm::Format::Xrgb8888, w, h, w * 4);
         if frame.version() >= 3 {
@@ -113,13 +162,27 @@ impl Dispatch2<ZwlrScreencopyFrameV1, Subline> for FrameData {
             zwlr_screencopy_frame_v1::Request::CopyWithDamage { buffer } => (buffer, true),
             _ => return,
         };
-        let Self::Pending { output, region, manager, copied } = self else { return };
+        let Self::Pending {
+            output,
+            region,
+            manager,
+            copied,
+        } = self
+        else {
+            return;
+        };
         if copied.swap(true, Ordering::Relaxed) {
-            frame.post_error(zwlr_screencopy_frame_v1::Error::AlreadyUsed, "copy was already requested");
+            frame.post_error(
+                zwlr_screencopy_frame_v1::Error::AlreadyUsed,
+                "copy was already requested",
+            );
             return;
         }
         if !state.captures.fits(&buffer, region.size) {
-            frame.post_error(zwlr_screencopy_frame_v1::Error::InvalidBuffer, "not a buffer of the size and format offered");
+            frame.post_error(
+                zwlr_screencopy_frame_v1::Error::InvalidBuffer,
+                "not a buffer of the size and format offered",
+            );
             return;
         }
         state.capture(Capture {

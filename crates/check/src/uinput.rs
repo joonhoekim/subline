@@ -81,12 +81,25 @@ pub struct Axes {
 
 impl Axes {
     pub fn pixels(w: i32, h: i32) -> Self {
-        Self { x: AbsInfo { min: 0, max: w - 1, resolution: 0 }, y: AbsInfo { min: 0, max: h - 1, resolution: 0 } }
+        Self {
+            x: AbsInfo {
+                min: 0,
+                max: w - 1,
+                resolution: 0,
+            },
+            y: AbsInfo {
+                min: 0,
+                max: h - 1,
+                resolution: 0,
+            },
+        }
     }
 
     /// From native 0..1 to the device's units.
     pub fn at(&self, x: f64, y: f64) -> (i32, i32) {
-        let along = |a: &AbsInfo, f: f64| a.min + (f.clamp(0.0, 1.0) * (a.max - a.min) as f64).round() as i32;
+        let along = |a: &AbsInfo, f: f64| {
+            a.min + (f.clamp(0.0, 1.0) * (a.max - a.min) as f64).round() as i32
+        };
         (along(&self.x, x), along(&self.y, y))
     }
 }
@@ -109,13 +122,21 @@ fn ioctl_ptr(file: &File, request: libc::c_ulong, data: *mut u8) -> io::Result<(
 
 /// The first direct-touch multitouch device under /dev/input that is not ours: the panel.
 pub fn panel_touchscreen() -> Option<(PathBuf, String, Axes)> {
-    let mut paths: Vec<PathBuf> = fs::read_dir("/dev/input").ok()?.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("event"))).collect();
+    let mut paths: Vec<PathBuf> = fs::read_dir("/dev/input")
+        .ok()?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("event"))
+        })
+        .collect();
     paths.sort();
     paths.into_iter().find_map(|path| {
         let file = File::open(&path).ok()?;
         let mut name = [0u8; 256];
         ioctl_ptr(&file, eviocgname(name.len()), name.as_mut_ptr()).ok()?;
-        let name = String::from_utf8_lossy(&name[..name.iter().position(|&b| b == 0).unwrap_or(0)]).into_owned();
+        let name = String::from_utf8_lossy(&name[..name.iter().position(|&b| b == 0).unwrap_or(0)])
+            .into_owned();
         if name.starts_with(NAME_PREFIX) {
             return None;
         }
@@ -127,9 +148,20 @@ pub fn panel_touchscreen() -> Option<(PathBuf, String, Axes)> {
         let abs = |code: u16| {
             let mut info = [0i32; 6];
             ioctl_ptr(&file, eviocgabs(code), info.as_mut_ptr().cast()).ok()?;
-            (info[2] > info[1]).then_some(AbsInfo { min: info[1], max: info[2], resolution: info[5] })
+            (info[2] > info[1]).then_some(AbsInfo {
+                min: info[1],
+                max: info[2],
+                resolution: info[5],
+            })
         };
-        Some((path.clone(), name, Axes { x: abs(ABS_MT_POSITION_X)?, y: abs(ABS_MT_POSITION_Y)? }))
+        Some((
+            path.clone(),
+            name,
+            Axes {
+                x: abs(ABS_MT_POSITION_X)?,
+                y: abs(ABS_MT_POSITION_Y)?,
+            },
+        ))
     })
 }
 
@@ -158,18 +190,29 @@ impl Device {
         ioctl_ptr(&file, UI_DEV_SETUP, setup.as_mut_ptr())?;
         ioctl_ptr(&file, UI_DEV_CREATE, std::ptr::null_mut())?;
         let mut sysname = [0u8; 64];
-        let node = ioctl_ptr(&file, ui_get_sysname(sysname.len()), sysname.as_mut_ptr()).ok().and_then(|()| {
-            let sysname = String::from_utf8_lossy(&sysname[..sysname.iter().position(|&b| b == 0).unwrap_or(0)]).into_owned();
-            event_node(&Path::new("/sys/devices/virtual/input").join(sysname))
-        });
-        Ok(Self { file, node, name: name.to_owned() })
+        let node = ioctl_ptr(&file, ui_get_sysname(sysname.len()), sysname.as_mut_ptr())
+            .ok()
+            .and_then(|()| {
+                let sysname = String::from_utf8_lossy(
+                    &sysname[..sysname.iter().position(|&b| b == 0).unwrap_or(0)],
+                )
+                .into_owned();
+                event_node(&Path::new("/sys/devices/virtual/input").join(sysname))
+            });
+        Ok(Self {
+            file,
+            node,
+            name: name.to_owned(),
+        })
     }
 
     /// Whether another program holds the device to itself (EVIOCGRAB), as key remappers (keyd,
     /// kanata) do with every keyboard: what is pressed then goes where they send it, the owner's
     /// session, not to the compositor it was meant for. Unknown (no node, not readable) is false.
     pub fn grabbed_elsewhere(&self) -> bool {
-        let Some(file) = self.node.as_ref().and_then(|n| File::open(n).ok()) else { return false };
+        let Some(file) = self.node.as_ref().and_then(|n| File::open(n).ok()) else {
+            return false;
+        };
         match ioctl_int(&file, EVIOCGRAB, 1) {
             Ok(()) => {
                 let _ = ioctl_int(&file, EVIOCGRAB, 0);
@@ -188,13 +231,31 @@ impl Device {
         ioctl_int(&file, UI_SET_KEYBIT, BTN_TOUCH)?;
         ioctl_int(&file, UI_SET_EVBIT, EV_ABS)?;
         ioctl_int(&file, UI_SET_PROPBIT, INPUT_PROP_DIRECT)?;
-        let tracking = AbsInfo { min: 0, max: 65535, resolution: 0 };
-        let slots = AbsInfo { min: 0, max: SLOTS - 1, resolution: 0 };
-        for (code, info) in [(ABS_X, axes.x), (ABS_Y, axes.y), (ABS_MT_POSITION_X, axes.x), (ABS_MT_POSITION_Y, axes.y), (ABS_MT_SLOT, slots), (ABS_MT_TRACKING_ID, tracking)] {
+        let tracking = AbsInfo {
+            min: 0,
+            max: 65535,
+            resolution: 0,
+        };
+        let slots = AbsInfo {
+            min: 0,
+            max: SLOTS - 1,
+            resolution: 0,
+        };
+        for (code, info) in [
+            (ABS_X, axes.x),
+            (ABS_Y, axes.y),
+            (ABS_MT_POSITION_X, axes.x),
+            (ABS_MT_POSITION_Y, axes.y),
+            (ABS_MT_SLOT, slots),
+            (ABS_MT_TRACKING_ID, tracking),
+        ] {
             ioctl_int(&file, UI_SET_ABSBIT, code)?;
             let mut setup = [0u8; 28];
             setup[0..2].copy_from_slice(&code.to_ne_bytes());
-            for (i, v) in [0, info.min, info.max, 0, 0, info.resolution].into_iter().enumerate() {
+            for (i, v) in [0, info.min, info.max, 0, 0, info.resolution]
+                .into_iter()
+                .enumerate()
+            {
                 setup[4 + i * 4..8 + i * 4].copy_from_slice(&v.to_ne_bytes());
             }
             ioctl_ptr(&file, UI_ABS_SETUP, setup.as_mut_ptr())?;
@@ -213,14 +274,34 @@ impl Device {
         }
         ioctl_int(&file, UI_SET_EVBIT, EV_ABS)?;
         ioctl_int(&file, UI_SET_PROPBIT, INPUT_PROP_DIRECT)?;
-        let with_resolution = |a: AbsInfo| AbsInfo { resolution: a.resolution.max(10), ..a };
-        let tilt = AbsInfo { min: -9000, max: 9000, resolution: 5730 };
-        let pressure = AbsInfo { min: 0, max: PRESSURE_MAX, resolution: 0 };
-        for (code, info) in [(ABS_X, with_resolution(axes.x)), (ABS_Y, with_resolution(axes.y)), (ABS_PRESSURE, pressure), (ABS_TILT_X, tilt), (ABS_TILT_Y, tilt)] {
+        let with_resolution = |a: AbsInfo| AbsInfo {
+            resolution: a.resolution.max(10),
+            ..a
+        };
+        let tilt = AbsInfo {
+            min: -9000,
+            max: 9000,
+            resolution: 5730,
+        };
+        let pressure = AbsInfo {
+            min: 0,
+            max: PRESSURE_MAX,
+            resolution: 0,
+        };
+        for (code, info) in [
+            (ABS_X, with_resolution(axes.x)),
+            (ABS_Y, with_resolution(axes.y)),
+            (ABS_PRESSURE, pressure),
+            (ABS_TILT_X, tilt),
+            (ABS_TILT_Y, tilt),
+        ] {
             ioctl_int(&file, UI_SET_ABSBIT, code)?;
             let mut setup = [0u8; 28];
             setup[0..2].copy_from_slice(&code.to_ne_bytes());
-            for (i, v) in [0, info.min, info.max, 0, 0, info.resolution].into_iter().enumerate() {
+            for (i, v) in [0, info.min, info.max, 0, 0, info.resolution]
+                .into_iter()
+                .enumerate()
+            {
                 setup[4 + i * 4..8 + i * 4].copy_from_slice(&v.to_ne_bytes());
             }
             ioctl_ptr(&file, UI_ABS_SETUP, setup.as_mut_ptr())?;
@@ -283,7 +364,12 @@ impl Drop for Device {
 
 fn event_node(sys: &Path) -> Option<PathBuf> {
     for _ in 0..200 {
-        if let Some(name) = fs::read_dir(sys).ok()?.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).find(|n| n.starts_with("event")) {
+        if let Some(name) = fs::read_dir(sys)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .find(|n| n.starts_with("event"))
+        {
             return Some(Path::new("/dev/input").join(name));
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -302,7 +388,13 @@ pub struct Touch {
 
 impl Touch {
     pub fn new(device: Device, axes: Axes) -> Self {
-        Self { device, axes, slot: -1, next_id: 1, down: [false; SLOTS as usize] }
+        Self {
+            device,
+            axes,
+            slot: -1,
+            next_id: 1,
+            down: [false; SLOTS as usize],
+        }
     }
 
     fn select(&mut self, slot: u32) -> io::Result<i32> {
@@ -391,15 +483,28 @@ impl Pen {
     /// Native coordinates, 0..1 of the panel as it is mounted.
     pub fn range(&mut self, x: f64, y: f64, eraser: bool, within: bool) -> io::Result<()> {
         self.at(x, y)?;
-        self.device.emit(EV_KEY, if eraser { BTN_TOOL_RUBBER } else { BTN_TOOL_PEN }, within as i32)?;
+        self.device.emit(
+            EV_KEY,
+            if eraser {
+                BTN_TOOL_RUBBER
+            } else {
+                BTN_TOOL_PEN
+            },
+            within as i32,
+        )?;
         self.device.syn()
     }
 
     /// The tip pressed with `pressure` (0..1; none lifts it).
     pub fn tip(&mut self, x: f64, y: f64, pressure: f64) -> io::Result<()> {
         self.at(x, y)?;
-        self.device.emit(EV_ABS, ABS_PRESSURE, (pressure.clamp(0.0, 1.0) * PRESSURE_MAX as f64) as i32)?;
-        self.device.emit(EV_KEY, BTN_TOUCH, (pressure > 0.0) as i32)?;
+        self.device.emit(
+            EV_ABS,
+            ABS_PRESSURE,
+            (pressure.clamp(0.0, 1.0) * PRESSURE_MAX as f64) as i32,
+        )?;
+        self.device
+            .emit(EV_KEY, BTN_TOUCH, (pressure > 0.0) as i32)?;
         self.device.syn()
     }
 
@@ -426,7 +531,18 @@ mod tests {
 
     #[test]
     fn native_fractions_span_the_axes() {
-        let axes = Axes { x: AbsInfo { min: 0, max: 19039, resolution: 0 }, y: AbsInfo { min: 0, max: 30399, resolution: 0 } };
+        let axes = Axes {
+            x: AbsInfo {
+                min: 0,
+                max: 19039,
+                resolution: 0,
+            },
+            y: AbsInfo {
+                min: 0,
+                max: 30399,
+                resolution: 0,
+            },
+        };
         assert_eq!(axes.at(0.0, 1.0), (0, 30399));
         assert_eq!(axes.at(0.5, 0.5), (9520, 15200));
         assert_eq!(axes.at(-1.0, 2.0), (0, 30399));

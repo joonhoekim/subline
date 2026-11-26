@@ -33,7 +33,8 @@ use crate::{
     turn::Turn,
 };
 
-pub type Compositor = DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+pub type Compositor =
+    DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
 
 /// A connected connector and the drm modes its head's modes stand for.
 #[derive(Clone)]
@@ -64,7 +65,6 @@ pub struct Surface {
     pub vrr: Option<bool>,
 }
 
-
 impl Surface {
     /// The session is back: what the CRTC shows is not known.
     pub fn reset(&mut self) {
@@ -82,20 +82,35 @@ impl Surface {
 pub fn scan(state: &mut State) {
     let (gone, removed, added, updated) = {
         let State { backend, sub } = state;
-        let crate::backend::Backend::Udev(backend) = backend else { return };
+        let crate::backend::Backend::Udev(backend) = backend else {
+            return;
+        };
         let state = &*sub;
-        let Ok(resources) = backend.drm.resource_handles() else { return };
+        let Ok(resources) = backend.drm.resource_handles() else {
+            return;
+        };
         let mut connected: Vec<(connector::Handle, connector::Info)> = resources
             .connectors()
             .iter()
             .filter_map(|c| Some((*c, backend.drm.get_connector(*c, true).ok()?)))
-            .filter(|(_, info)| info.state() == connector::State::Connected && !info.modes().is_empty())
+            .filter(|(_, info)| {
+                info.state() == connector::State::Connected && !info.modes().is_empty()
+            })
             .collect();
-        connected.sort_by_key(|(_, info)| !displays::is_builtin(&format!("{}-{}", info.interface().as_str(), info.interface_id())));
+        connected.sort_by_key(|(_, info)| {
+            !displays::is_builtin(&format!(
+                "{}-{}",
+                info.interface().as_str(),
+                info.interface_id()
+            ))
+        });
 
         let mut gone = Vec::new();
         for i in (0..backend.surfaces.len()).rev() {
-            if !connected.iter().any(|(c, _)| *c == backend.surfaces[i].connector) {
+            if !connected
+                .iter()
+                .any(|(c, _)| *c == backend.surfaces[i].connector)
+            {
                 let mut surface = backend.surfaces.remove(i);
                 let _ = surface.compositor.clear();
                 backend.stages.shader.forget(&surface.output);
@@ -103,8 +118,15 @@ pub fn scan(state: &mut State) {
                 gone.push(surface.output);
             }
         }
-        let removed: Vec<String> = backend.connectors.iter().filter(|c| !connected.iter().any(|(h, _)| *h == c.handle)).map(|c| c.name.clone()).collect();
-        backend.connectors.retain(|c| connected.iter().any(|(h, _)| *h == c.handle));
+        let removed: Vec<String> = backend
+            .connectors
+            .iter()
+            .filter(|c| !connected.iter().any(|(h, _)| *h == c.handle))
+            .map(|c| c.name.clone())
+            .collect();
+        backend
+            .connectors
+            .retain(|c| connected.iter().any(|(h, _)| *h == c.handle));
         let mut added = Vec::new();
         let mut updated = Vec::new();
         for (handle, info) in &connected {
@@ -118,7 +140,12 @@ pub fn scan(state: &mut State) {
                 continue;
             }
             let (head, modes) = head_of(&backend, state, *handle, info);
-            backend.connectors.push(Connector { handle: *handle, name: head.name.clone(), modes, probed: info.modes().to_vec() });
+            backend.connectors.push(Connector {
+                handle: *handle,
+                name: head.name.clone(),
+                modes,
+                probed: info.modes().to_vec(),
+            });
             added.push(head);
         }
         (gone, removed, added, updated)
@@ -146,21 +173,31 @@ pub fn scan(state: &mut State) {
     }
     // A USB-C display reports its first modes before its link is up; the full list comes later.
     if rescan {
-        let _ = state.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(2)), |_, _, state| {
-            scan(state);
-            TimeoutAction::Drop
-        });
+        let _ = state.loop_handle.insert_source(
+            Timer::from_duration(Duration::from_secs(2)),
+            |_, _, state| {
+                scan(state);
+                TimeoutAction::Drop
+            },
+        );
     }
 }
 
 /// A connector as a head: its EDID, its modes (progressive, each size and refresh once) and
 /// the drm modes they stand for.
-fn head_of(backend: &Udev, state: &Subline, handle: connector::Handle, info: &connector::Info) -> (Head, Vec<control::Mode>) {
+fn head_of(
+    backend: &Udev,
+    state: &Subline,
+    handle: connector::Handle,
+    info: &connector::Info,
+) -> (Head, Vec<control::Mode>) {
     let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
     let builtin = displays::is_builtin(&name);
     let mut drm_modes: Vec<control::Mode> = Vec::new();
     for m in info.modes() {
-        if m.flags().contains(control::ModeFlags::INTERLACE) || drm_modes.iter().any(|d| Mode::from(*d) == Mode::from(*m)) {
+        if m.flags().contains(control::ModeFlags::INTERLACE)
+            || drm_modes.iter().any(|d| Mode::from(*d) == Mode::from(*m))
+        {
             continue;
         }
         drm_modes.push(*m);
@@ -168,9 +205,15 @@ fn head_of(backend: &Udev, state: &Subline, handle: connector::Handle, info: &co
     if drm_modes.is_empty() {
         drm_modes = info.modes().to_vec();
     }
-    let preferred = drm_modes.iter().position(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).unwrap_or(0);
+    let preferred = drm_modes
+        .iter()
+        .position(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
+        .unwrap_or(0);
     let (w_mm, h_mm) = info.size().unwrap_or((0, 0));
-    let (w_mm, h_mm) = displays::real_size_mm(Mode::from(drm_modes[preferred]).size.into(), (w_mm as i32, h_mm as i32));
+    let (w_mm, h_mm) = displays::real_size_mm(
+        Mode::from(drm_modes[preferred]).size.into(),
+        (w_mm as i32, h_mm as i32),
+    );
     let (make, model, serial) = match edid(&backend.drm, handle) {
         Some(e) => e,
         None if builtin => ("subline".into(), "panel".into(), "0".into()),
@@ -179,9 +222,17 @@ fn head_of(backend: &Udev, state: &Subline, handle: connector::Handle, info: &co
     let (scale, transform) = match builtin {
         true => {
             let px = Mode::from(drm_modes[preferred]).size;
-            (state.builtin_scale((px.w, px.h), (w_mm, h_mm)).unwrap_or(backend.scale), crate::transform::rotation_transform(state.rotation.current))
+            (
+                state
+                    .builtin_scale((px.w, px.h), (w_mm, h_mm))
+                    .unwrap_or(backend.scale),
+                crate::transform::rotation_transform(state.rotation.current),
+            )
         }
-        false => (displays::guess_scale(drm_modes[preferred].size().0 as i32, w_mm), Transform::Normal),
+        false => (
+            displays::guess_scale(drm_modes[preferred].size().0 as i32, w_mm),
+            Transform::Normal,
+        ),
     };
     tracing::info!(name, make, model, serial, modes = drm_modes.len(), preferred = ?drm_modes[preferred].size(), "display connected");
     let head = Head {
@@ -202,7 +253,13 @@ fn head_of(backend: &Udev, state: &Subline, handle: connector::Handle, info: &co
 }
 
 /// Drives a connector in `mode`: a free CRTC and a compositor for it.
-fn connect(backend: &mut Udev, connector: &Connector, mode: control::Mode, head: &Head, target: &Target) -> Result<Surface, Box<dyn std::error::Error>> {
+fn connect(
+    backend: &mut Udev,
+    connector: &Connector,
+    mode: control::Mode,
+    head: &Head,
+    target: &Target,
+) -> Result<Surface, Box<dyn std::error::Error>> {
     let resources = backend.drm.resource_handles()?;
     let info = backend.drm.get_connector(connector.handle, false)?;
     let used: Vec<crtc::Handle> = backend.surfaces.iter().map(|s| s.crtc).collect();
@@ -216,10 +273,26 @@ fn connect(backend: &mut Udev, connector: &Connector, mode: control::Mode, head:
     tracing::info!(name = head.name, ?crtc, mode = ?mode.size(), refresh = mode.vrefresh(), "display");
 
     let output = make_output(head, target);
-    let (compositor, feedback, lean) = compositor(backend, crtc, connector.handle, mode, &output, 0)?;
+    let (compositor, feedback, lean) =
+        compositor(backend, crtc, connector.handle, mode, &output, 0)?;
     let color = crate::color::drm::Crtc::new(&backend.drm, crtc);
-    let proving = Some(Proving { mode: Mode::from(mode), before: None });
-    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color, feedback, proving, lean, vrr: None })
+    let proving = Some(Proving {
+        mode: Mode::from(mode),
+        before: None,
+    });
+    Ok(Surface {
+        connector: connector.handle,
+        crtc,
+        output,
+        compositor,
+        blanked: false,
+        turn: None,
+        color,
+        feedback,
+        proving,
+        lean,
+        vrr: None,
+    })
 }
 
 /// Leaner layouts than the one gbm picks, in the order a display falls back to them: they take
@@ -230,14 +303,29 @@ const LEAN: [Modifier; 2] = [Modifier::I915_x_tiled, Modifier::Linear];
 
 /// A compositor driving `crtc` in `mode` in the leanest layout it needs, from `lean` on (0: the
 /// one gbm picks, n: `LEAN[n - 1]`), and that layout.
-fn compositor(backend: &mut Udev, crtc: crtc::Handle, connector: connector::Handle, mode: control::Mode, output: &Output, lean: usize) -> Result<(Compositor, Option<crate::gpu::Feedback>, usize), Box<dyn std::error::Error>> {
-    let render_formats = backend.renderer.egl_context().dmabuf_render_formats().clone();
+fn compositor(
+    backend: &mut Udev,
+    crtc: crtc::Handle,
+    connector: connector::Handle,
+    mode: control::Mode,
+    output: &Output,
+    lean: usize,
+) -> Result<(Compositor, Option<crate::gpu::Feedback>, usize), Box<dyn std::error::Error>> {
+    let render_formats = backend
+        .renderer
+        .egl_context()
+        .dmabuf_render_formats()
+        .clone();
     let mut tries: Vec<(FormatSet, usize)> = Vec::new();
     if lean == 0 {
         tries.push((render_formats.clone(), 0));
     }
     for (i, modifier) in LEAN.iter().enumerate().filter(|(i, _)| i + 1 >= lean) {
-        let only: FormatSet = render_formats.iter().filter(|f| f.modifier == *modifier).copied().collect();
+        let only: FormatSet = render_formats
+            .iter()
+            .filter(|f| f.modifier == *modifier)
+            .copied()
+            .collect();
         if only.iter().next().is_some() {
             tries.push((only, i + 1));
         }
@@ -245,10 +333,27 @@ fn compositor(backend: &mut Udev, crtc: crtc::Handle, connector: connector::Hand
     let last = tries.len().checked_sub(1).ok_or("no formats to try")?;
     for (i, (formats, lean)) in tries.into_iter().enumerate() {
         let drm_surface = backend.drm.create_surface(crtc, mode, &[connector])?;
-        let feedback = crate::gpu::Feedback::for_surface(&backend.renderer, backend.drm.device_id(), &drm_surface);
-        let allocator = GbmAllocator::new(backend.gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+        let feedback = crate::gpu::Feedback::for_surface(
+            &backend.renderer,
+            backend.drm.device_id(),
+            &drm_surface,
+        );
+        let allocator = GbmAllocator::new(
+            backend.gbm.clone(),
+            GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
+        );
         let exporter = GbmFramebufferExporter::new(backend.gbm.clone(), NodeFilter::All);
-        match DrmCompositor::new(output, drm_surface, None, allocator, exporter, [Fourcc::Argb8888, Fourcc::Xrgb8888], formats, backend.drm.cursor_size(), Some(backend.gbm.clone())) {
+        match DrmCompositor::new(
+            output,
+            drm_surface,
+            None,
+            allocator,
+            exporter,
+            [Fourcc::Argb8888, Fourcc::Xrgb8888],
+            formats,
+            backend.drm.cursor_size(),
+            Some(backend.gbm.clone()),
+        ) {
             Ok(compositor) => {
                 if lean > 0 {
                     tracing::warn!(name = output.name(), mode = ?mode.size(), layout = ?LEAN[lean - 1], "display drawn in leaner buffers: the ones gbm picks do not fit");
@@ -256,7 +361,9 @@ fn compositor(backend: &mut Udev, crtc: crtc::Handle, connector: connector::Hand
                 return Ok((compositor, feedback, lean));
             }
             Err(err) if i == last => return Err(err.into()),
-            Err(err) => tracing::info!(name = output.name(), mode = ?mode.size(), %err, "display: buffers failed; a leaner layout next"),
+            Err(err) => {
+                tracing::info!(name = output.name(), mode = ?mode.size(), %err, "display: buffers failed; a leaner layout next")
+            }
         }
     }
     unreachable!()
@@ -266,8 +373,18 @@ fn compositor(backend: &mut Udev, crtc: crtc::Handle, connector: connector::Hand
 /// the panel among them, go on as they were.
 impl Udev {
     pub fn enable(&mut self, head: &Head, target: &Target) -> Result<Output, String> {
-        let connector = self.connectors.iter().find(|c| c.name == head.name).cloned().ok_or("not connected")?;
-        let mode = connector.modes.iter().copied().find(|m| Mode::from(*m) == target.mode).ok_or("no such mode")?;
+        let connector = self
+            .connectors
+            .iter()
+            .find(|c| c.name == head.name)
+            .cloned()
+            .ok_or("not connected")?;
+        let mode = connector
+            .modes
+            .iter()
+            .copied()
+            .find(|m| Mode::from(*m) == target.mode)
+            .ok_or("no such mode")?;
         let surface = connect(self, &connector, mode, head, target).map_err(|e| e.to_string())?;
         let output = surface.output.clone();
         self.surfaces.push(surface);
@@ -275,11 +392,16 @@ impl Udev {
     }
 
     pub fn color_hardware(&self, output: &Output) -> crate::color::Hardware {
-        self.surfaces.iter().find(|s| &s.output == output).map_or_else(Default::default, |s| s.color.hardware())
+        self.surfaces
+            .iter()
+            .find(|s| &s.output == output)
+            .map_or_else(Default::default, |s| s.color.hardware())
     }
 
     pub fn disable(&mut self, name: &str) {
-        let Some(i) = self.surfaces.iter().position(|s| s.output.name() == name) else { return };
+        let Some(i) = self.surfaces.iter().position(|s| s.output.name() == name) else {
+            return;
+        };
         let mut surface = self.surfaces.remove(i);
         let _ = surface.compositor.clear();
         self.stages.shader.forget(&surface.output);
@@ -291,15 +413,27 @@ impl Udev {
     pub fn redo_lean(&mut self, output: &Output, proving: Option<Proving>) -> bool {
         let gbm = self.gbm.clone();
         let formats = self.renderer.egl_context().dmabuf_render_formats().clone();
-        let Some(surface) = self.surfaces.iter_mut().find(|s| &s.output == output) else { return false };
+        let Some(surface) = self.surfaces.iter_mut().find(|s| &s.output == output) else {
+            return false;
+        };
         for lean in surface.lean + 1..=LEAN.len() {
             let modifier = LEAN[lean - 1];
             for code in [Fourcc::Argb8888, Fourcc::Xrgb8888] {
-                if !formats.iter().any(|f| f.code == code && f.modifier == modifier) {
+                if !formats
+                    .iter()
+                    .any(|f| f.code == code && f.modifier == modifier)
+                {
                     continue;
                 }
-                let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
-                if surface.compositor.set_format(allocator, code, [modifier]).is_ok() {
+                let allocator = GbmAllocator::new(
+                    gbm.clone(),
+                    GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
+                );
+                if surface
+                    .compositor
+                    .set_format(allocator, code, [modifier])
+                    .is_ok()
+                {
                     surface.lean = lean;
                     surface.proving = proving;
                     tracing::warn!(name = output.name(), layout = ?modifier, "display drawn in leaner buffers from now");
@@ -320,12 +454,29 @@ impl Udev {
         for surface in self.surfaces.iter_mut().filter(|s| s.lean > 0) {
             let mode = Mode::from(surface.compositor.pending_mode());
             for code in [Fourcc::Argb8888, Fourcc::Xrgb8888] {
-                let modifiers: Vec<Modifier> = formats.iter().filter(|f| f.code == code).map(|f| f.modifier).collect();
-                let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
-                if surface.compositor.set_format(allocator, code, modifiers).is_ok() {
+                let modifiers: Vec<Modifier> = formats
+                    .iter()
+                    .filter(|f| f.code == code)
+                    .map(|f| f.modifier)
+                    .collect();
+                let allocator = GbmAllocator::new(
+                    gbm.clone(),
+                    GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
+                );
+                if surface
+                    .compositor
+                    .set_format(allocator, code, modifiers)
+                    .is_ok()
+                {
                     surface.lean = 0;
-                    surface.proving = Some(Proving { mode, before: Some(mode) });
-                    tracing::info!(name = surface.output.name(), "display drawn in the buffers gbm picks again");
+                    surface.proving = Some(Proving {
+                        mode,
+                        before: Some(mode),
+                    });
+                    tracing::info!(
+                        name = surface.output.name(),
+                        "display drawn in the buffers gbm picks again"
+                    );
                     break;
                 }
             }
@@ -334,27 +485,71 @@ impl Udev {
 
     pub fn set_mode(&mut self, output: &Output, mode: Mode) -> Result<(), String> {
         let name = output.name();
-        let drm_mode = self.connectors.iter().find(|c| c.name == name).and_then(|c| c.modes.iter().copied().find(|m| Mode::from(*m) == mode)).ok_or("no such mode")?;
-        let i = self.surfaces.iter().position(|s| s.output.name() == name).ok_or("not shown")?;
+        let drm_mode = self
+            .connectors
+            .iter()
+            .find(|c| c.name == name)
+            .and_then(|c| c.modes.iter().copied().find(|m| Mode::from(*m) == mode))
+            .ok_or("no such mode")?;
+        let i = self
+            .surfaces
+            .iter()
+            .position(|s| s.output.name() == name)
+            .ok_or("not shown")?;
         let old = self.surfaces[i].compositor.pending_mode();
         if drm_mode == old {
             return Ok(());
         }
         // `use_mode` tests with a linear dumb buffer, which can fit where the frames' buffers do
         // not; a compositor made anew tests with those. Its plane is free once the old one is gone.
-        let Surface { connector, crtc, output: shown, compositor: before, turn, mut color, .. } = self.surfaces.remove(i);
+        let Surface {
+            connector,
+            crtc,
+            output: shown,
+            compositor: before,
+            turn,
+            mut color,
+            ..
+        } = self.surfaces.remove(i);
         drop(before);
         color.forget();
         let (result, made) = match compositor(self, crtc, connector, drm_mode, &shown, 0) {
             Ok(made) => (Ok(()), Some(made)),
-            Err(err) => (Err(err.to_string()), compositor(self, crtc, connector, old, &shown, 0).ok()),
+            Err(err) => (
+                Err(err.to_string()),
+                compositor(self, crtc, connector, old, &shown, 0).ok(),
+            ),
         };
         let Some((compositor, feedback, lean)) = made else {
-            tracing::error!(name, "display lost: neither its new mode nor the one before came back");
-            return Err(format!("{}; the mode before failed too", result.err().unwrap_or_default()));
+            tracing::error!(
+                name,
+                "display lost: neither its new mode nor the one before came back"
+            );
+            return Err(format!(
+                "{}; the mode before failed too",
+                result.err().unwrap_or_default()
+            ));
         };
-        let proving = result.is_ok().then_some(Proving { mode, before: Some(Mode::from(old)) });
-        self.surfaces.insert(i, Surface { connector, crtc, output: shown, compositor, blanked: false, turn, color, feedback, proving, lean, vrr: None });
+        let proving = result.is_ok().then_some(Proving {
+            mode,
+            before: Some(Mode::from(old)),
+        });
+        self.surfaces.insert(
+            i,
+            Surface {
+                connector,
+                crtc,
+                output: shown,
+                compositor,
+                blanked: false,
+                turn,
+                color,
+                feedback,
+                proving,
+                lean,
+                vrr: None,
+            },
+        );
         if result.is_ok() {
             output.change_current_state(Some(mode), None, None, None);
             tracing::info!(name, mode = ?drm_mode.size(), refresh = drm_mode.vrefresh(), "display mode");
@@ -375,7 +570,9 @@ fn blob(drm: &DrmDevice, connector: connector::Handle, name: &[u8]) -> Option<Ve
     let (handles, values) = props.as_props_and_values();
     let blob = handles.iter().zip(values).find_map(|(h, v)| {
         let info = drm.get_property(*h).ok()?;
-        (info.name().to_bytes() == name).then(|| info.value_type().convert_value(*v).as_blob()).flatten()
+        (info.name().to_bytes() == name)
+            .then(|| info.value_type().convert_value(*v).as_blob())
+            .flatten()
     })?;
     drm.get_property_blob(blob).ok()
 }
@@ -393,17 +590,36 @@ fn parse_edid(data: &[u8]) -> Option<(String, String, String)> {
         return None;
     }
     let id = u16::from_be_bytes([data[8], data[9]]);
-    let make: String = [10, 5, 0].iter().map(|s| (b'A' - 1 + ((id >> s) & 0x1f) as u8) as char).collect();
+    let make: String = [10, 5, 0]
+        .iter()
+        .map(|s| (b'A' - 1 + ((id >> s) & 0x1f) as u8) as char)
+        .collect();
     let product = u16::from_le_bytes([data[10], data[11]]);
     let number = u32::from_le_bytes([data[12], data[13], data[14], data[15]]);
     let text = |tag: u8| {
-        (0..4).map(|i| &data[54 + i * 18..72 + i * 18]).find(|d| d[..3] == [0, 0, 0] && d[3] == tag).map(|d| {
-            let s: String = d[5..].iter().take_while(|&&c| c != b'\n' && c != 0).filter(|c| c.is_ascii_graphic() || **c == b' ').map(|&c| c as char).collect();
-            s.trim().to_owned()
-        })
+        (0..4)
+            .map(|i| &data[54 + i * 18..72 + i * 18])
+            .find(|d| d[..3] == [0, 0, 0] && d[3] == tag)
+            .map(|d| {
+                let s: String = d[5..]
+                    .iter()
+                    .take_while(|&&c| c != b'\n' && c != 0)
+                    .filter(|c| c.is_ascii_graphic() || **c == b' ')
+                    .map(|&c| c as char)
+                    .collect();
+                s.trim().to_owned()
+            })
     };
-    let model = text(0xfc).filter(|s| !s.is_empty()).unwrap_or_else(|| format!("0x{product:04x}"));
-    let serial = text(0xff).filter(|s| !s.is_empty()).unwrap_or_else(|| if number != 0 { number.to_string() } else { String::new() });
+    let model = text(0xfc)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("0x{product:04x}"));
+    let serial = text(0xff).filter(|s| !s.is_empty()).unwrap_or_else(|| {
+        if number != 0 {
+            number.to_string()
+        } else {
+            String::new()
+        }
+    });
     Some((make, model, serial))
 }
 
@@ -438,10 +654,16 @@ mod tests {
         edid.extend(name);
         edid.extend(serial);
         edid.resize(128, 0);
-        assert_eq!(parse_edid(&edid), Some(("DEL".into(), "DELL U2720Q".into(), "ABC123".into())));
+        assert_eq!(
+            parse_edid(&edid),
+            Some(("DEL".into(), "DELL U2720Q".into(), "ABC123".into()))
+        );
         edid[54 + 3] = 0x10;
         edid[72 + 3] = 0x10;
-        assert_eq!(parse_edid(&edid), Some(("DEL".into(), "0xa0b1".into(), "1234".into())));
+        assert_eq!(
+            parse_edid(&edid),
+            Some(("DEL".into(), "0xa0b1".into(), "1234".into()))
+        );
         assert_eq!(parse_edid(&edid[..100]), None);
         // a Realtek MST hub fills its name with NULs: none may reach wl_output
         edid[54 + 3] = 0xfc;

@@ -6,8 +6,13 @@
 use smithay::{
     backend::renderer::{
         ImportAll, Texture,
-        element::{Element, Id, Kind, RenderElement, UnderlyingStorage, surface::{WaylandSurfaceRenderElement, WaylandSurfaceTexture}},
-        gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType},
+        element::{
+            Element, Id, Kind, RenderElement, UnderlyingStorage,
+            surface::{WaylandSurfaceRenderElement, WaylandSurfaceTexture},
+        },
+        gles::{
+            GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType,
+        },
         utils::{CommitCounter, DamageSet, OpaqueRegions},
     },
     utils::{Buffer, Physical, Point, Rectangle, Scale, Transform, user_data::UserDataMap},
@@ -80,19 +85,47 @@ struct Program(Option<GlesTexProgram>);
 
 /// Whether `renderer` can draw sharply, compiling the program the first time.
 pub fn ready(renderer: &mut GlesRenderer) -> bool {
-    if renderer.egl_context().user_data().get::<Program>().is_none() {
+    if renderer
+        .egl_context()
+        .user_data()
+        .get::<Program>()
+        .is_none()
+    {
         let program = renderer
             .compile_custom_texture_shader(SHADER, &[UniformName::new("texel", UniformType::_2f)])
-            .inspect_err(|err| tracing::warn!(?err, "sharp scaling: does not compile, windows scale linearly"))
+            .inspect_err(|err| {
+                tracing::warn!(
+                    ?err,
+                    "sharp scaling: does not compile, windows scale linearly"
+                )
+            })
             .ok();
-        renderer.egl_context().user_data().insert_if_missing(|| Program(program));
+        renderer
+            .egl_context()
+            .user_data()
+            .insert_if_missing(|| Program(program));
     }
-    renderer.egl_context().user_data().get::<Program>().is_some_and(|p| p.0.is_some())
+    renderer
+        .egl_context()
+        .user_data()
+        .get::<Program>()
+        .is_some_and(|p| p.0.is_some())
 }
 
 /// `draw` with the sharp program as the frame's texture program.
-pub fn draw<'a, 'b>(frame: &mut GlesFrame<'a, 'b>, texel: [f32; 2], draw: impl FnOnce(&mut GlesFrame<'a, 'b>) -> Result<(), GlesError>) -> Result<(), GlesError> {
-    let Some(program) = frame.egl_context().user_data().get::<Program>().and_then(|p| p.0.clone()) else { return draw(frame) };
+pub fn draw<'a, 'b>(
+    frame: &mut GlesFrame<'a, 'b>,
+    texel: [f32; 2],
+    draw: impl FnOnce(&mut GlesFrame<'a, 'b>) -> Result<(), GlesError>,
+) -> Result<(), GlesError> {
+    let Some(program) = frame
+        .egl_context()
+        .user_data()
+        .get::<Program>()
+        .and_then(|p| p.0.clone())
+    else {
+        return draw(frame);
+    };
     frame.override_default_tex_program(program, vec![Uniform::new("texel", (texel[0], texel[1]))]);
     let drawn = draw(frame);
     frame.clear_tex_program_override();
@@ -101,7 +134,9 @@ pub fn draw<'a, 'b>(frame: &mut GlesFrame<'a, 'b>, texel: [f32; 2], draw: impl F
 
 /// One texel of `element`'s picture in texture coordinates; None for a solid colour.
 pub fn texel<R: ImportAll>(element: &WaylandSurfaceRenderElement<R>) -> Option<[f32; 2]> {
-    let WaylandSurfaceTexture::Texture(texture) = element.texture() else { return None };
+    let WaylandSurfaceTexture::Texture(texture) = element.texture() else {
+        return None;
+    };
     let size = texture.size();
     (size.w > 0 && size.h > 0).then(|| [1.0 / size.w as f32, 1.0 / size.h as f32])
 }
@@ -143,7 +178,11 @@ impl<E: Element> Element for Sharp<E> {
     fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
         self.inner.geometry(scale)
     }
-    fn damage_since(&self, scale: Scale<f64>, commit: Option<CommitCounter>) -> DamageSet<i32, Physical> {
+    fn damage_since(
+        &self,
+        scale: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
         self.inner.damage_since(scale, commit)
     }
     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
@@ -167,7 +206,10 @@ impl<R: Bake, E: RenderElement<R>> RenderElement<R> for Sharp<E> {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), R::Error> {
-        R::sharply(frame, self.texel, |frame| self.inner.draw(frame, src, dst, damage, opaque_regions, cache))
+        R::sharply(frame, self.texel, |frame| {
+            self.inner
+                .draw(frame, src, dst, damage, opaque_regions, cache)
+        })
     }
 
     fn underlying_storage(&self, renderer: &mut R) -> Option<UnderlyingStorage<'_>> {

@@ -26,13 +26,22 @@ fn diagonal(m: [i32; 9]) -> [i32; 3] {
 
 #[test]
 fn night_light_fades_in_and_out() {
-    let c = Compositor::new("800x600").config("version = 1\n[night]\nenabled = true\ntemperature = 3000\n").start();
+    let c = Compositor::new("800x600")
+        .config("version = 1\n[night]\nenabled = true\ntemperature = 3000\n")
+        .start();
     let s = color(&c);
     assert!(s.night && !s.fading, "on from the start, at once: {s:?}");
     assert_eq!(diagonal(s.matrix), night_gains(3000.0));
     assert_eq!(s.displays.len(), 1);
-    let path = if Compositor::on_gpu() { "shader" } else { "none" };
-    assert_eq!(s.displays[0].path, path, "headless has no CTM: the GPU draws it in its shader, the CPU only says");
+    let path = if Compositor::on_gpu() {
+        "shader"
+    } else {
+        "none"
+    };
+    assert_eq!(
+        s.displays[0].path, path,
+        "headless has no CTM: the GPU draws it in its shader, the CPU only says"
+    );
 
     c.configure("version = 1\n[night]\nenabled = false\n[color]\nfade = 1\n");
     let s = color(&c);
@@ -45,13 +54,19 @@ fn night_light_fades_in_and_out() {
     c.wait_still();
 
     c.configure("version = 1\n[night]\nenabled = true\n[color]\nfade = 0\n");
-    assert_eq!(diagonal(color(&c).matrix), night_gains(3500.0), "no fade: at once, at the default warmth");
+    assert_eq!(
+        diagonal(color(&c).matrix),
+        night_gains(3500.0),
+        "no fade: at once, at the default warmth"
+    );
 }
 
 #[test]
 fn night_light_keeps_its_times() {
     // The tests' clock stands at 09:41 UTC.
-    let c = Compositor::new("800x600").config("version = 1\n[night]\nenabled = true\nschedule = \"times\"\n[color]\nfade = 0\n").start();
+    let c = Compositor::new("800x600")
+        .config("version = 1\n[night]\nenabled = true\nschedule = \"times\"\n[color]\nfade = 0\n")
+        .start();
     assert!(!color(&c).night, "20:00 to 07:00 by default");
     assert_eq!(color(&c).matrix, IDENTITY);
     c.configure("version = 1\n[night]\nenabled = true\nschedule = \"times\"\nfrom = \"09:00\"\nto = \"10:00\"\n[color]\nfade = 0\n");
@@ -68,7 +83,9 @@ fn grayscale_and_invert_go_with_night_light() {
     let s = color(&c);
     let gains = subline_color::temperature(3500.0);
     let luma = [0.2126, 0.7152, 0.0722];
-    let want: Vec<i32> = (0..9).map(|i| (gains[i / 3] * luma[i % 3] * 1000.0).round() as i32).collect();
+    let want: Vec<i32> = (0..9)
+        .map(|i| (gains[i / 3] * luma[i % 3] * 1000.0).round() as i32)
+        .collect();
     assert_eq!(s.matrix.to_vec(), want, "a warm gray");
     assert_eq!(s.invert, 1000);
     c.configure("version = 1\n[color]\ninvert = true\nfade = 0\n");
@@ -80,64 +97,131 @@ fn grayscale_and_invert_go_with_night_light() {
 
 #[test]
 fn the_night_light_tile_turns_it_on_and_off() {
-    let c = Compositor::new("952x1520").config("version = 1\n[color]\nfade = 0\n").start();
+    let c = Compositor::new("952x1520")
+        .config("version = 1\n[color]\nfade = 0\n")
+        .start();
     c.action(subline_ipc::Action::ControlCenter);
     c.wait_still();
     c.cc_tap("tile:night_light");
     wait_for("night light on", || color(&c).night.then_some(()));
-    assert!(c.config_text().contains("enabled = true"), "{}", c.config_text());
+    assert!(
+        c.config_text().contains("enabled = true"),
+        "{}",
+        c.config_text()
+    );
     assert!(c.state().control_center, "a setting: the panel stays");
     let shot = c.screenshot();
     c.cc_tap("tile:night_light");
     wait_for("night light off", || (!color(&c).night).then_some(()));
-    assert!(!c.config_text().contains("enabled = true"), "{}", c.config_text());
+    assert!(
+        !c.config_text().contains("enabled = true"),
+        "{}",
+        c.config_text()
+    );
     assert!(!c.screenshot().same(&shot), "the tile shows it");
 }
 
 #[test]
 fn the_white_point_tile_turns_it_on_and_its_detail_sets_the_level() {
-    let c = Compositor::new("952x1520").config("version = 1\n[color]\nfade = 0\n").start();
+    let c = Compositor::new("952x1520")
+        .config("version = 1\n[color]\nfade = 0\n")
+        .start();
     assert_eq!((color(&c).white, color(&c).white_target), (1000, 1000));
     c.action(subline_ipc::Action::ControlCenter);
     c.wait_still();
-    let tile = |c: &Compositor| c.state().control.and_then(|s| s.tiles.into_iter().find(|t| t.name == "white_point")).map(|t| (t.on, t.text));
+    let tile = |c: &Compositor| {
+        c.state()
+            .control
+            .and_then(|s| s.tiles.into_iter().find(|t| t.name == "white_point"))
+            .map(|t| (t.on, t.text))
+    };
     assert_eq!(tile(&c), Some((Some(false), "꺼짐".to_owned())));
     c.cc_tap("tile:white_point");
-    wait_for("the white point reduced", || (color(&c).white == 800).then_some(()));
-    assert_eq!(tile(&c), Some((Some(true), "80%".to_owned())), "the level under the name");
+    wait_for("the white point reduced", || {
+        (color(&c).white == 800).then_some(())
+    });
+    assert_eq!(
+        tile(&c),
+        Some((Some(true), "80%".to_owned())),
+        "the level under the name"
+    );
     assert_eq!(color(&c).displays[0].curve, "none", "nothing draws it here");
-    assert!(diagonal(color(&c).matrix) == [1000; 3], "the matrix is not its");
+    assert!(
+        diagonal(color(&c).matrix) == [1000; 3],
+        "the matrix is not its"
+    );
     c.cc_tap("tile:white_point");
     wait_for("off", || (color(&c).white == 1000).then_some(()));
 
     c.cc_hold("tile:white_point");
-    wait_for("the detail", || (c.state().control?.detail? == "white_point").then_some(()));
+    wait_for("the detail", || {
+        (c.state().control?.detail? == "white_point").then_some(())
+    });
     c.wait_still();
     let rows = || c.cc().rows;
-    assert_eq!(rows().iter().map(|r| r.name.clone()).collect::<Vec<_>>(), ["흰색의 밝기", "90%", "80%", "70%", "60%", "50%", "설정 앱에서 더 보기"]);
+    assert_eq!(
+        rows().iter().map(|r| r.name.clone()).collect::<Vec<_>>(),
+        [
+            "흰색의 밝기",
+            "90%",
+            "80%",
+            "70%",
+            "60%",
+            "50%",
+            "설정 앱에서 더 보기"
+        ]
+    );
     assert!(rows().iter().all(|r| !r.on), "off: no row is lit");
     c.cc_tap("row:80%");
-    wait_for("on at the level it had", || (color(&c).white == 800).then_some(()));
-    assert!(!c.config_text().contains("level"), "the default level is not written: {}", c.config_text());
-    wait_for("its row lit", || rows().iter().any(|r| r.on && r.name == "80%").then_some(()));
+    wait_for("on at the level it had", || {
+        (color(&c).white == 800).then_some(())
+    });
+    assert!(
+        !c.config_text().contains("level"),
+        "the default level is not written: {}",
+        c.config_text()
+    );
+    wait_for("its row lit", || {
+        rows().iter().any(|r| r.on && r.name == "80%").then_some(())
+    });
     c.cc_tap("row:60%");
     wait_for("lower", || (color(&c).white == 600).then_some(()));
-    assert!(c.config_text().contains("level = 0.6") && c.config_text().contains("enabled = true"), "{}", c.config_text());
-    assert_eq!(rows().iter().filter(|r| r.on).map(|r| r.name.clone()).collect::<Vec<_>>(), ["60%"]);
+    assert!(
+        c.config_text().contains("level = 0.6") && c.config_text().contains("enabled = true"),
+        "{}",
+        c.config_text()
+    );
+    assert_eq!(
+        rows()
+            .iter()
+            .filter(|r| r.on)
+            .map(|r| r.name.clone())
+            .collect::<Vec<_>>(),
+        ["60%"]
+    );
 }
 
 #[test]
 fn the_white_point_comes_to_a_level_below_two_thirds() {
-    let c = Compositor::new("952x1520").config("version = 1\n[color]\nfade = 0.3\n").start();
+    let c = Compositor::new("952x1520")
+        .config("version = 1\n[color]\nfade = 0.3\n")
+        .start();
     c.configure("version = 1\n[color]\nfade = 0.3\n[white_point]\nenabled = true\nlevel = 0.3\n");
     assert_eq!(color(&c).white_target, 300, "below two thirds too");
-    wait_for("there", || Some(color(&c)).filter(|s| !s.fading && s.white == 300));
+    wait_for("there", || {
+        Some(color(&c)).filter(|s| !s.fading && s.white == 300)
+    });
 }
 
 /// A machine with a backlight, as the tests' own but for it.
 fn with_backlight(dir: &Path) -> std::path::PathBuf {
     let machine = dir.join("machine");
-    for (path, text) in [("sys/class/backlight/panel/max_brightness", "1000\n"), ("sys/class/backlight/panel/brightness", "500\n"), ("sys/class/power_supply/BAT0/type", "Battery\n"), ("sys/class/power_supply/BAT0/capacity", "80\n")] {
+    for (path, text) in [
+        ("sys/class/backlight/panel/max_brightness", "1000\n"),
+        ("sys/class/backlight/panel/brightness", "500\n"),
+        ("sys/class/power_supply/BAT0/type", "Battery\n"),
+        ("sys/class/power_supply/BAT0/capacity", "80\n"),
+    ] {
         fs::create_dir_all(machine.join(path).parent().unwrap()).unwrap();
         fs::write(machine.join(path), text).unwrap();
     }
@@ -149,13 +233,18 @@ fn automatic_brightness_follows_the_light_and_keeps_the_owners_change() {
     let dir = std::env::temp_dir().join(format!("subline-light-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let machine = with_backlight(&dir);
-    let c = Compositor::new("800x600").envs(&[("SUBLINE_SYSINFO_ROOT", &machine)]).config("version = 1\n[display]\nauto_brightness = true\n").start();
+    let c = Compositor::new("800x600")
+        .envs(&[("SUBLINE_SYSINFO_ROOT", &machine)])
+        .config("version = 1\n[display]\nauto_brightness = true\n")
+        .start();
     assert_eq!(c.state().brightness, Some(500));
     let auto = c.state().auto_brightness.expect("on");
     assert_eq!((auto.lux, auto.target), (None, None), "nothing heard yet");
 
     c.send(Request::Light(2000.0));
-    wait_for("full brightness", || (c.state().brightness == Some(1000)).then_some(()));
+    wait_for("full brightness", || {
+        (c.state().brightness == Some(1000)).then_some(())
+    });
     assert_eq!(c.state().auto_brightness.unwrap().lux, Some(2000));
 
     // The owner turns it down with a key: a little under what the light asks, from now on.
@@ -174,7 +263,11 @@ fn automatic_brightness_follows_the_light_and_keeps_the_owners_change() {
     assert_eq!(c.state().auto_brightness, None);
     c.send(Request::Light(2000.0));
     std::thread::sleep(std::time::Duration::from_millis(300));
-    assert_eq!(c.state().brightness, Some(level), "off: the light does nothing");
+    assert_eq!(
+        c.state().brightness,
+        Some(level),
+        "off: the light does nothing"
+    );
     drop(c);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -184,14 +277,21 @@ fn gamma_control_fails_without_a_lut() {
     let c = Compositor::start("800x600");
     let mut gamma = Gamma::connect(&c.wayland);
     let name = c.outputs().outputs[0].name.clone();
-    assert_eq!(gamma.take(&name), None, "headless displays have no gamma LUT");
+    assert_eq!(
+        gamma.take(&name),
+        None,
+        "headless displays have no gamma LUT"
+    );
     assert!(!color(&c).displays[0].ramp);
 }
 
 /// Pixels within `r` of `at` that differ between the two.
 fn changed(a: &common::Shot, b: &common::Shot, at: (usize, usize), r: usize) -> usize {
     let (x0, y0) = (at.0.saturating_sub(r), at.1.saturating_sub(r));
-    (y0..(at.1 + r).min(a.height)).flat_map(|y| (x0..(at.0 + r).min(a.width)).map(move |x| (x, y))).filter(|p| a.pixel(*p) != b.pixel(*p)).count()
+    (y0..(at.1 + r).min(a.height))
+        .flat_map(|y| (x0..(at.0 + r).min(a.width)).map(move |x| (x, y)))
+        .filter(|p| a.pixel(*p) != b.pixel(*p))
+        .count()
 }
 
 #[test]

@@ -215,7 +215,12 @@ impl Subline {
         let mut seat = protocols.seat.new_wl_seat(&dh, "seat0");
         // Right Alt is 한/영, as on Korean keyboards.
         let [layout, variant, options] = crate::input::XKB_START;
-        let xkb = smithay::input::keyboard::XkbConfig { layout, variant, options: Some(options.into()), ..Default::default() };
+        let xkb = smithay::input::keyboard::XkbConfig {
+            layout,
+            variant,
+            options: Some(options.into()),
+            ..Default::default()
+        };
         // Key repeat after 500 ms at 30 per second, GNOME's defaults; quick OSK taps on arrows
         // must not reach the delay.
         seat.add_keyboard(xkb, 500, 30).unwrap();
@@ -337,34 +342,47 @@ impl Subline {
         state
     }
 
-    fn init_wayland_listener(display: Display<Self>, event_loop: &mut EventLoop<State>) -> OsString {
+    fn init_wayland_listener(
+        display: Display<Self>,
+        event_loop: &mut EventLoop<State>,
+    ) -> OsString {
         // A restart takes the display name back, so the session's environment still holds.
-        let again = crate::restart::restarted().and_then(|name| ListeningSocketSource::with_name(&name).inspect_err(|err| tracing::warn!(%err, name, "restart: the display name is taken")).ok());
+        let again = crate::restart::restarted().and_then(|name| {
+            ListeningSocketSource::with_name(&name)
+                .inspect_err(|err| tracing::warn!(%err, name, "restart: the display name is taken"))
+                .ok()
+        });
         let listening_socket = again.unwrap_or_else(|| ListeningSocketSource::new_auto().unwrap());
         let socket_name = listening_socket.socket_name().to_os_string();
         let handle = event_loop.handle();
 
         handle
             .insert_source(listening_socket, |stream, _, state| {
-                if let Err(err) = state.display_handle.insert_client(stream, Arc::new(crate::protocols::ClientState::default())) {
+                if let Err(err) = state
+                    .display_handle
+                    .insert_client(stream, Arc::new(crate::protocols::ClientState::default()))
+                {
                     tracing::warn!(%err, "a client not taken");
                 }
             })
             .expect("wayland listening socket");
 
         handle
-            .insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, state| {
-                // Safety: the display is never dropped while the source is alive.
-                unsafe {
-                    display.get_mut().dispatch_clients(&mut state.sub).unwrap();
-                }
-                state.dnd_check();
-                state.lock_check_client();
-                state.clipboard_check();
-                // Replies (a roundtrip's callback) must go out even when no frame is drawn.
-                state.flush_clients();
-                Ok(PostAction::Continue)
-            })
+            .insert_source(
+                Generic::new(display, Interest::READ, Mode::Level),
+                |_, display, state| {
+                    // Safety: the display is never dropped while the source is alive.
+                    unsafe {
+                        display.get_mut().dispatch_clients(&mut state.sub).unwrap();
+                    }
+                    state.dnd_check();
+                    state.lock_check_client();
+                    state.clipboard_check();
+                    // Replies (a roundtrip's callback) must go out even when no frame is drawn.
+                    state.flush_clients();
+                    Ok(PostAction::Continue)
+                },
+            )
             .unwrap();
 
         socket_name
@@ -378,23 +396,37 @@ impl Subline {
 
     /// What the shell keeps of each side of the display at hand.
     pub fn insets(&self) -> Insets {
-        self.current_output().or(self.main_output()).map_or(Insets { top: self.top_bar_reserve(), ..Default::default() }, |o| self.insets_of(o))
+        self.current_output().or(self.main_output()).map_or(
+            Insets {
+                top: self.top_bar_reserve(),
+                ..Default::default()
+            },
+            |o| self.insets_of(o),
+        )
     }
 
     /// The bottom edge's band on the display at hand.
     pub fn band(&self) -> i32 {
-        self.current_output().or(self.main_output()).map_or(0, |o| self.bottom_band(o))
+        self.current_output()
+            .or(self.main_output())
+            .map_or(0, |o| self.bottom_band(o))
     }
 
     /// What the shell keeps of each side of display `output`.
     pub fn insets_of(&self, output: &smithay::output::Output) -> Insets {
         let layers = self.layer_insets_of(output);
-        Insets { top: self.top_bar_reserve() + layers.top, bottom: layers.bottom.max(self.osk_room_of(output)), ..layers }
+        Insets {
+            top: self.top_bar_reserve() + layers.top,
+            bottom: layers.bottom.max(self.osk_room_of(output)),
+            ..layers
+        }
     }
 
     /// Logical pixels for `mm` on the display at hand.
     pub fn mm(&self, mm: f64) -> f64 {
-        let Some(output) = self.current_output().or(self.main_output()) else { return 0.0 };
+        let Some(output) = self.current_output().or(self.main_output()) else {
+            return 0.0;
+        };
         mm * self.px_per_mm(output)
     }
 
@@ -402,7 +434,11 @@ impl Subline {
     pub fn px_per_mm(&self, output: &smithay::output::Output) -> f64 {
         self.space.output_geometry(output).map_or(0.0, |v| {
             let (long, short) = crate::displays::size_mm(output);
-            let across = if v.size.w >= v.size.h { long.max(short) } else { long.min(short) };
+            let across = if v.size.w >= v.size.h {
+                long.max(short)
+            } else {
+                long.min(short)
+            };
             v.size.w as f64 / across
         })
     }
@@ -411,11 +447,18 @@ impl Subline {
     /// logical px, as the recognizer measures it there; none where no touchscreen lies.
     pub fn bottom_band(&self, output: &smithay::output::Output) -> i32 {
         let config = &self.recognizer.config;
-        let touch = self.displays.index(output).is_some_and(|i| self.touch_displays().contains(&i));
+        let touch = self
+            .displays
+            .index(output)
+            .is_some_and(|i| self.touch_displays().contains(&i));
         match self.space.output_geometry(output) {
             Some(v) if config.edges && touch => {
                 let (long, short) = crate::displays::size_mm(output);
-                let tall = if v.size.w >= v.size.h { long.min(short) } else { long.max(short) };
+                let tall = if v.size.w >= v.size.h {
+                    long.min(short)
+                } else {
+                    long.max(short)
+                };
                 (config.edge_mm * v.size.h as f64 / tall).ceil() as i32
             }
             _ => 0,
@@ -423,10 +466,12 @@ impl Subline {
     }
 
     pub fn wake_at(&self, at: Instant) {
-        let _ = self.loop_handle.insert_source(Timer::from_deadline(at), |_, _, state| {
-            state.request_redraw();
-            TimeoutAction::Drop
-        });
+        let _ = self
+            .loop_handle
+            .insert_source(Timer::from_deadline(at), |_, _, state| {
+                state.request_redraw();
+                TimeoutAction::Drop
+            });
     }
 
     /// Whether the grid at hand has a tile, with its window or waiting for it.
@@ -436,7 +481,11 @@ impl Subline {
 
     /// A turn counts from its request, before the frame that starts it.
     pub fn is_animating(&self) -> bool {
-        self.displays_animating() || self.surfaces_animating() || self.color_fading() || self.rotation.turning || self.rotation.request.is_some()
+        self.displays_animating()
+            || self.surfaces_animating()
+            || self.color_fading()
+            || self.rotation.turning
+            || self.rotation.request.is_some()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {
@@ -472,12 +521,21 @@ impl Subline {
     /// The client surface at `pos` as drawn in the cell view: the overlay layer, picture in
     /// picture, the top layer, the windows (popups first), layer surfaces under them; while
     /// locked only lock surfaces.
-    pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    pub fn surface_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
         if self.lock.locked {
             return self.lock_surface_under(pos);
         }
-        let top: &[Layer] = if self.layers_over(pos).contains(&Layer::Top) { &[Layer::Top] } else { &[] };
-        let over = self.layer_surface_under(pos, &[Layer::Overlay]).or_else(|| self.pip_surface_under(pos));
+        let top: &[Layer] = if self.layers_over(pos).contains(&Layer::Top) {
+            &[Layer::Top]
+        } else {
+            &[]
+        };
+        let over = self
+            .layer_surface_under(pos, &[Layer::Overlay])
+            .or_else(|| self.pip_surface_under(pos));
         if over.is_none() && self.drawer_at(pos).is_some() {
             return self.drawer_surface_under(pos);
         }
@@ -489,13 +547,20 @@ impl Subline {
     /// Where the pointer is over a client: in the cell view whatever is drawn there, in home and
     /// the overview only layer surfaces above the shell and picture in picture; nothing over
     /// the greeter.
-    pub fn pointer_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    pub fn pointer_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
         match self.modal() {
             Some(crate::surfaces::ModalKind::Greeter) => None,
             Some(crate::surfaces::ModalKind::Lock) => self.lock_surface_under(pos),
-            None if self.desk_at(pos).shell.view == subline_ipc::View::Cell => self.surface_under(pos),
+            None if self.desk_at(pos).shell.view == subline_ipc::View::Cell => {
+                self.surface_under(pos)
+            }
             None => {
-                let over = self.layer_surface_under(pos, &[Layer::Overlay]).or_else(|| self.pip_surface_under(pos));
+                let over = self
+                    .layer_surface_under(pos, &[Layer::Overlay])
+                    .or_else(|| self.pip_surface_under(pos));
                 if over.is_none() && self.drawer_at(pos).is_some() {
                     return self.drawer_surface_under(pos);
                 }
@@ -504,18 +569,30 @@ impl Subline {
         }
     }
 
-    fn window_surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    fn window_surface_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let origin = |w: &Window| self.surface_origin(w);
         // Popups may lie outside their window's tile.
-        let popup = self.space.elements().rev().filter(|w| !self.pip.has(w) && !self.drawer_owns(w)).find_map(|w| {
-            let o = origin(w)?;
-            w.surface_under(pos - o.to_f64(), WindowSurfaceType::POPUP).map(|(s, p)| (s, (p + o).to_f64()))
-        });
+        let popup = self
+            .space
+            .elements()
+            .rev()
+            .filter(|w| !self.pip.has(w) && !self.drawer_owns(w))
+            .find_map(|w| {
+                let o = origin(w)?;
+                w.surface_under(pos - o.to_f64(), WindowSurfaceType::POPUP)
+                    .map(|(s, p)| (s, (p + o).to_f64()))
+            });
         popup.or_else(|| {
             let window = self.window_at(pos)?;
             let o = origin(&window)?;
             window
-                .surface_under(pos - o.to_f64(), WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE)
+                .surface_under(
+                    pos - o.to_f64(),
+                    WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE,
+                )
                 .map(|(s, p)| (s, (p + o).to_f64()))
         })
     }
@@ -552,7 +629,14 @@ impl Subline {
         let mut moved = Vec::new();
         for output in self.displays.outputs() {
             let here = current.as_ref() == Some(&output);
-            let Some(Laid::Done(Done { mapped: laid, active, went })) = self.with_display(&output, |s| s.layout_here(here, rescale, true)) else { continue };
+            let Some(Laid::Done(Done {
+                mapped: laid,
+                active,
+                went,
+            })) = self.with_display(&output, |s| s.layout_here(here, rescale, true))
+            else {
+                continue;
+            };
             mapped.extend(laid);
             if here {
                 focus = active;
@@ -563,7 +647,12 @@ impl Subline {
         }
         mapped.extend(self.pip.windows().cloned());
         mapped.extend(self.drawers_place());
-        let stale: Vec<_> = self.space.elements().filter(|e| !mapped.contains(e)).cloned().collect();
+        let stale: Vec<_> = self
+            .space
+            .elements()
+            .filter(|e| !mapped.contains(e))
+            .cloned()
+            .collect();
         for window in stale {
             self.space.unmap_elem(&window);
         }
@@ -575,7 +664,10 @@ impl Subline {
             self.last_focus = Some(focus_key);
             self.pip_take_keys(None);
             self.drawer_take_keys(None);
-            self.emit(subline_ipc::Event::FocusChanged { cell: focus_key.0, window: focus_key.1 });
+            self.emit(subline_ipc::Event::FocusChanged {
+                cell: focus_key.0,
+                window: focus_key.1,
+            });
         }
 
         self.switcher.focused(focus.as_ref());
@@ -595,7 +687,9 @@ impl Subline {
         let current = self.current_output().cloned();
         for output in self.displays.outputs() {
             let here = current.as_ref() == Some(&output);
-            if let Some(Laid::RestMoved) = self.with_display(&output, |s| s.layout_here(here, false, false)) {
+            if let Some(Laid::RestMoved) =
+                self.with_display(&output, |s| s.layout_here(here, false, false))
+            {
                 self.relayout();
                 return;
             }
@@ -607,8 +701,14 @@ impl Subline {
     /// How the cells go home after a move that no finger threw: `moves.easing`.
     fn cell_settle(&self) -> crate::motion::Settle {
         let spring = crate::motion::Settle::Spring(self.recognizer.config.spring_omega);
-        match crate::motion::named_curve(self.settings.choice("moves.easing"), self.settings.text("moves.curve")) {
-            Some(curve) => crate::motion::Settle::Ease(crate::motion::Ease { curve, seconds: self.settings.number("moves.duration_ms") / 1000.0 }),
+        match crate::motion::named_curve(
+            self.settings.choice("moves.easing"),
+            self.settings.text("moves.curve"),
+        ) {
+            Some(curve) => crate::motion::Settle::Ease(crate::motion::Ease {
+                curve,
+                seconds: self.settings.number("moves.duration_ms") / 1000.0,
+            }),
             None => spring,
         }
     }
@@ -616,30 +716,60 @@ impl Subline {
     /// The display at hand's grid laid out around its view. Only the display with the keyboard
     /// (`here`) shows a window active. Without `commit` only the windows move.
     fn layout_here(&mut self, here: bool, rescale: bool, commit: bool) -> Laid {
-        let Some(view) = self.viewport() else { return Laid::Done(Done::default()) };
+        let Some(view) = self.viewport() else {
+            return Laid::Done(Done::default());
+        };
         let insets = self.insets();
         let cell_view = self.desk().shell.view == subline_ipc::View::Cell;
-        let covered = cell_view && self.layout().active_window().is_some_and(|a| self.fullscreen.contains(a));
+        let covered = cell_view
+            && self
+                .layout()
+                .active_window()
+                .is_some_and(|a| self.fullscreen.contains(a));
         if commit {
             self.recognizer_follow(here, view, covered);
         }
         let area = insets.area(view.size.w, view.size.h);
-        let tiles: Vec<_> = self.layout_mut().arrange(view.size.w, view.size.h, area).into_iter().map(|(t, p)| (t.clone(), p)).collect();
-        let mut placements: Vec<_> = tiles.iter().filter_map(|(t, p)| Some((t.window()?.clone(), *p))).collect();
+        let tiles: Vec<_> = self
+            .layout_mut()
+            .arrange(view.size.w, view.size.h, area)
+            .into_iter()
+            .map(|(t, p)| (t.clone(), p))
+            .collect();
+        let mut placements: Vec<_> = tiles
+            .iter()
+            .filter_map(|(t, p)| Some((t.window()?.clone(), *p)))
+            .collect();
         self.desk_mut().fullscreen_laid = cell_view;
-        let keys = self.current_output().cloned().map_or(0, |o| self.osk_room_of(&o));
-        for (_, p) in placements.iter_mut().filter(|(w, _)| cell_view && self.fullscreen.contains(w)) {
+        let keys = self
+            .current_output()
+            .cloned()
+            .map_or(0, |o| self.osk_room_of(&o));
+        for (_, p) in placements
+            .iter_mut()
+            .filter(|(w, _)| cell_view && self.fullscreen.contains(w))
+        {
             // Its cell's whole view, over the top bar and what layers keep clear, down to the
             // keyboard typed into it.
-            (p.x, p.y, p.width, p.height) = (p.cell.x - area.x, p.cell.y - area.y, view.size.w, view.size.h - keys);
+            (p.x, p.y, p.width, p.height) = (
+                p.cell.x - area.x,
+                p.cell.y - area.y,
+                view.size.w,
+                view.size.h - keys,
+            );
         }
         let active = self.layout().active_window().cloned();
         let cell = self.layout().current_cell();
 
         let now = Instant::now();
-        let Some(Rested { moved, follow }) = self.rest_follow(view, now, commit) else { return Laid::RestMoved };
+        let Some(Rested { moved, follow }) = self.rest_follow(view, now, commit) else {
+            return Laid::RestMoved;
+        };
         self.dock_fade_tick(now);
-        let mut offset = Point::from((self.desk().motion.0.value(now).round() as i32, self.desk().motion.1.value(now).round() as i32));
+        let mut offset = Point::from((
+            self.desk().motion.0.value(now).round() as i32,
+            self.desk().motion.1.value(now).round() as i32,
+        ));
         let slide = offset.y;
         offset.y -= self.text_lift_for(&placements, view, offset);
         if commit {
@@ -654,7 +784,10 @@ impl Subline {
         }
 
         let dialogs = self.dialog_placements(&placements, view, insets, slide);
-        self.desk_mut().cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + offset))).collect();
+        self.desk_mut().cells = placements
+            .iter()
+            .map(|(w, p)| (w.clone(), place(p.cell, view.loc + offset)))
+            .collect();
         let carded = tiles
             .iter()
             .filter_map(|(t, p)| Some((t, p, &self.coming(t.id())?.card)))
@@ -662,7 +795,10 @@ impl Subline {
                 id: t.id(),
                 app: card.app.trim_end_matches(".desktop").to_owned(),
                 name: card.name.clone(),
-                rect: Rectangle::new(view.loc + offset + Point::from((p.x, p.y)), (p.width, p.height).into()),
+                rect: Rectangle::new(
+                    view.loc + offset + Point::from((p.x, p.y)),
+                    (p.width, p.height).into(),
+                ),
                 cell: place(p.cell, view.loc + offset),
                 waiting: t.window().is_none(),
             })
@@ -673,13 +809,22 @@ impl Subline {
         self.desk_mut().grid_cells = (0..rows * columns)
             .map(|i| {
                 let (r, c) = self.layout().cell_of(i);
-                let loc = ((c as i32 - ac as i32) * view.size.w + area.x, (r as i32 - ar as i32) * view.size.h + area.y);
-                Rectangle::new(view.loc + offset + Point::from(loc), (area.w, area.h).into())
+                let loc = (
+                    (c as i32 - ac as i32) * view.size.w + area.x,
+                    (r as i32 - ar as i32) * view.size.h + area.y,
+                );
+                Rectangle::new(
+                    view.loc + offset + Point::from(loc),
+                    (area.w, area.h).into(),
+                )
             })
             .collect();
         match follow {
             Some(jump) => {
-                let rest = Rectangle::new(view.loc + Point::from((area.x, area.y)), (area.w, area.h).into());
+                let rest = Rectangle::new(
+                    view.loc + Point::from((area.x, area.y)),
+                    (area.w, area.h).into(),
+                );
                 self.overview_follow(jump, rest.to_f64());
             }
             None if commit => self.desk_mut().overview.landing = false,
@@ -687,15 +832,32 @@ impl Subline {
         }
 
         if commit {
-            self.configure_tiles(&placements, here.then_some(active.as_ref()).flatten(), cell_view, rescale);
+            self.configure_tiles(
+                &placements,
+                here.then_some(active.as_ref()).flatten(),
+                cell_view,
+                rescale,
+            );
         }
         for (window, p) in &placements {
-            self.space.map_element(window.clone(), view.loc + offset + Point::from((p.x, p.y)), false);
+            self.space.map_element(
+                window.clone(),
+                view.loc + offset + Point::from((p.x, p.y)),
+                false,
+            );
         }
-        for window in self.layout().maximized_windows().cloned().collect::<Vec<_>>() {
+        for window in self
+            .layout()
+            .maximized_windows()
+            .cloned()
+            .collect::<Vec<_>>()
+        {
             self.space.raise_element(&window, false);
         }
-        for (window, _) in placements.iter().filter(|(w, _)| cell_view && self.fullscreen.contains(w)) {
+        for (window, _) in placements
+            .iter()
+            .filter(|(w, _)| cell_view && self.fullscreen.contains(w))
+        {
             self.space.raise_element(window, false);
         }
         if commit {
@@ -704,44 +866,91 @@ impl Subline {
         for (dialog, loc) in &dialogs {
             self.space.map_element(dialog.clone(), *loc, true);
         }
-        let active = dialogs.iter().rev().map(|(d, _)| d).find(|d| active.as_ref().is_some_and(|a| parent_of(d).as_ref() == Some(a.toplevel().unwrap().wl_surface()))).cloned().or(active);
+        let active = dialogs
+            .iter()
+            .rev()
+            .map(|(d, _)| d)
+            .find(|d| {
+                active.as_ref().is_some_and(|a| {
+                    parent_of(d).as_ref() == Some(a.toplevel().unwrap().wl_surface())
+                })
+            })
+            .cloned()
+            .or(active);
 
         let screen = Rect::new(0, 0, view.size.w, view.size.h);
         let visible = match covered {
             true => 1,
-            false => tiles.iter().filter(|(_, p)| p.rect().overlaps(&screen)).count(),
+            false => tiles
+                .iter()
+                .filter(|(_, p)| p.rect().overlaps(&screen))
+                .count(),
         };
         self.highlight_update(visible);
 
-        let emptied = self.desk().shell.view == subline_ipc::View::Cell && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
-        let mapped = placements.into_iter().map(|(w, _)| w).chain(dialogs.into_iter().map(|(d, _)| d)).collect();
-        Laid::Done(Done { mapped, active, went: moved || emptied })
+        let emptied = self.desk().shell.view == subline_ipc::View::Cell
+            && self.layout().active_is_empty()
+            && self.drag.is_none()
+            && !self.lifting();
+        let mapped = placements
+            .into_iter()
+            .map(|(w, _)| w)
+            .chain(dialogs.into_iter().map(|(d, _)| d))
+            .collect();
+        Laid::Done(Done {
+            mapped,
+            active,
+            went: moved || emptied,
+        })
     }
 
     /// The recognizer told this display's size and how far down its top edge reaches: the touch
     /// display's, or with the keyboard on none of them, the one laid out for the keyboard.
     fn recognizer_follow(&mut self, here: bool, view: Rectangle<i32, Logical>, covered: bool) {
-        let keyboard_touch = self.keyboard_index().is_some_and(|k| self.touch_displays().contains(&k));
+        let keyboard_touch = self
+            .keyboard_index()
+            .is_some_and(|k| self.touch_displays().contains(&k));
         if !self.on_touch_display() || !(here || !keyboard_touch) {
             return;
         }
-        let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::displays::size_mm);
+        let (long, short) = self.current_output().map_or(
+            subline_gesture::Config::default().screen_mm,
+            crate::displays::size_mm,
+        );
         let (long, short) = (long.max(short), long.min(short));
-        let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
+        let screen = if view.size.w >= view.size.h {
+            (long, short)
+        } else {
+            (short, long)
+        };
         // A tap anywhere on the top bar is the shell's, with a millimetre to spare; over a
         // fullscreen window there is no top bar to tap.
         let top_bar = if covered { 0 } else { self.top_bar_reserve() };
-        let top_edge = self.recognizer.config.edge_mm.max(top_bar as f64 * screen.1 / view.size.h as f64 + 1.0);
+        let top_edge = self
+            .recognizer
+            .config
+            .edge_mm
+            .max(top_bar as f64 * screen.1 / view.size.h as f64 + 1.0);
         self.recognizer.set_screen(screen, top_edge);
     }
 
     /// Where the view rests now against where it last did: a different place moves the view's
     /// motion by the jump, so the windows go there from where they were drawn. None without
     /// `commit` when the place changed, which only a relayout may take up.
-    fn rest_follow(&mut self, view: Rectangle<i32, Logical>, now: Instant, commit: bool) -> Option<Rested> {
+    fn rest_follow(
+        &mut self,
+        view: Rectangle<i32, Logical>,
+        now: Instant,
+        commit: bool,
+    ) -> Option<Rested> {
         let cell = self.layout().current_cell();
         let (row, column) = self.layout().cell_of(cell);
-        let rest = crate::displays::Rest { along: column as i32 * view.size.w, row, cell, grid: self.layout().grid() };
+        let rest = crate::displays::Rest {
+            along: column as i32 * view.size.w,
+            row,
+            cell,
+            grid: self.layout().grid(),
+        };
         if !commit && self.desk().last_rest != Some(rest) {
             return None;
         }
@@ -773,21 +982,30 @@ impl Subline {
     /// How far (px) the windows rise so the focused text cursor clears the on-screen keyboard,
     /// with `keyboard.adjust` at pan; laid out display by display, only the keyboard's (or any,
     /// while it shows on none) says.
-    fn text_lift_for(&mut self, placements: &[(Window, crate::layout::Placement)], view: Rectangle<i32, Logical>, offset: Point<i32, Logical>) -> i32 {
+    fn text_lift_for(
+        &mut self,
+        placements: &[(Window, crate::layout::Placement)],
+        view: Rectangle<i32, Logical>,
+        offset: Point<i32, Logical>,
+    ) -> i32 {
         if self.on_osk_display() || self.osk_shown().is_none() {
             self.text_lift = None;
         }
         if self.on_osk_display()
             && self.settings.choice("keyboard.adjust") == "pan"
-            && let (Some(focus), Some((_, told))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
-            && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
+            && let (Some(focus), Some((_, told))) =
+                (self.text_inputs.focus().cloned(), self.text_inputs.active())
+            && let Some((window, p)) = placements
+                .iter()
+                .find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
             && let Some(cursor) = told.or_else(|| self.pressed_cursor(window))
         {
             let origin_y = view.loc.y + offset.y + p.y - window.geometry().loc.y;
             // A cursor outside the window (a terminal looking back in its history) is lifted no
             // further than the window's own bottom: more would not bring it into sight.
             let geometry = window.geometry();
-            let bottom = (cursor.loc.y + cursor.size.h).clamp(geometry.loc.y, geometry.loc.y + geometry.size.h);
+            let bottom = (cursor.loc.y + cursor.size.h)
+                .clamp(geometry.loc.y, geometry.loc.y + geometry.size.h);
             let lift = self.osk_shift(origin_y + bottom).round() as i32;
             self.text_lift = Some(lift);
             return lift;
@@ -797,21 +1015,40 @@ impl Subline {
 
     /// Each tile told its size and states (tiled on every side, or fullscreen; activated for
     /// `active`), and the scale to draw at when windows tell displays apart.
-    fn configure_tiles(&mut self, placements: &[(Window, crate::layout::Placement)], active: Option<&Window>, cell_view: bool, rescale: bool) {
+    fn configure_tiles(
+        &mut self,
+        placements: &[(Window, crate::layout::Placement)],
+        active: Option<&Window>,
+        cell_view: bool,
+        rescale: bool,
+    ) {
         for (window, p) in placements {
             let toplevel = window.toplevel().unwrap();
             let full = cell_view && self.fullscreen.contains(window);
             let tile: Size<i32, Logical> = (p.width, p.height).into();
             // An app drawing no smaller than its minimum is asked for that and cut to its tile.
             let (min, _) = crate::pip::limits(window);
-            let laid = if full { tile } else { (tile.w.max(min.0), tile.h.max(min.1)).into() };
+            let laid = if full {
+                tile
+            } else {
+                (tile.w.max(min.0), tile.h.max(min.1)).into()
+            };
             set_tile_cut(window, (laid != tile).then_some(tile));
             let size = Some(laid);
-            let resized = toplevel.is_initial_configure_sent() && toplevel.with_pending_state(|s| s.size) != size;
+            let resized = toplevel.is_initial_configure_sent()
+                && toplevel.with_pending_state(|s| s.size) != size;
             toplevel.with_pending_state(|state| {
                 state.size = size;
-                let tiled = [xdg_toplevel::State::TiledLeft, xdg_toplevel::State::TiledRight, xdg_toplevel::State::TiledTop, xdg_toplevel::State::TiledBottom];
-                let shown = tiled.map(|s| (s, !full)).into_iter().chain([(xdg_toplevel::State::Fullscreen, full), (xdg_toplevel::State::Activated, active == Some(window))]);
+                let tiled = [
+                    xdg_toplevel::State::TiledLeft,
+                    xdg_toplevel::State::TiledRight,
+                    xdg_toplevel::State::TiledTop,
+                    xdg_toplevel::State::TiledBottom,
+                ];
+                let shown = tiled.map(|s| (s, !full)).into_iter().chain([
+                    (xdg_toplevel::State::Fullscreen, full),
+                    (xdg_toplevel::State::Activated, active == Some(window)),
+                ]);
                 for (s, on) in shown {
                     if on {
                         state.states.set(s);
@@ -828,7 +1065,11 @@ impl Subline {
             }
             if rescale && let Some(output) = self.current_output().cloned() {
                 let scale = output.current_scale().fractional_scale();
-                window.with_surfaces(|_, states| smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale)));
+                window.with_surfaces(|_, states| {
+                    smithay::wayland::fractional_scale::with_fractional_scale(states, |f| {
+                        f.set_preferred_scale(scale)
+                    })
+                });
             }
         }
     }
@@ -880,7 +1121,10 @@ struct WindowId(u64);
 
 /// A sender from any thread whose messages `f` takes on the event loop. Should the loop not take
 /// the channel, what is sent is dropped.
-pub fn to_loop<T: 'static>(handle: &LoopHandle<'static, State>, mut f: impl FnMut(&mut State, T) + 'static) -> smithay::reexports::calloop::channel::Sender<T> {
+pub fn to_loop<T: 'static>(
+    handle: &LoopHandle<'static, State>,
+    mut f: impl FnMut(&mut State, T) + 'static,
+) -> smithay::reexports::calloop::channel::Sender<T> {
     use smithay::reexports::calloop::channel;
     let (tx, rx) = channel::channel();
     let inserted = handle.insert_source(rx, move |event, _, state| {
@@ -897,7 +1141,10 @@ pub fn to_loop<T: 'static>(handle: &LoopHandle<'static, State>, mut f: impl FnMu
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 pub fn window_id(window: &Window) -> u64 {
-    window.user_data().get_or_insert_threadsafe(|| WindowId(NEXT_ID.fetch_add(1, Ordering::Relaxed))).0
+    window
+        .user_data()
+        .get_or_insert_threadsafe(|| WindowId(NEXT_ID.fetch_add(1, Ordering::Relaxed)))
+        .0
 }
 
 /// An id for a tile with no window yet; the window that comes into it takes it
@@ -908,7 +1155,11 @@ pub fn tile_id() -> u64 {
 
 /// `window` is known by `id` from now on, if it has not been asked its id before.
 pub fn window_id_take(window: &Window, id: u64) -> bool {
-    window.user_data().get_or_insert_threadsafe(|| WindowId(id)).0 == id
+    window
+        .user_data()
+        .get_or_insert_threadsafe(|| WindowId(id))
+        .0
+        == id
 }
 
 /// The app id the window's client gave, if it gave one.
@@ -920,9 +1171,19 @@ pub fn window_title(window: &Window) -> Option<String> {
     toplevel_data(window, |data| data.title.clone())
 }
 
-fn toplevel_data<T>(window: &Window, f: impl FnOnce(&smithay::wayland::shell::xdg::XdgToplevelSurfaceRoleAttributes) -> T) -> T {
+fn toplevel_data<T>(
+    window: &Window,
+    f: impl FnOnce(&smithay::wayland::shell::xdg::XdgToplevelSurfaceRoleAttributes) -> T,
+) -> T {
     let toplevel = window.toplevel().expect("windows here are xdg toplevels");
-    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| f(&states.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>().expect("a toplevel's role data").lock().unwrap()))
+    smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+        f(&states
+            .data_map
+            .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
+            .expect("a toplevel's role data")
+            .lock()
+            .unwrap())
+    })
 }
 
 fn place(rect: Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {
@@ -933,7 +1194,9 @@ fn place(rect: Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {
 struct TileCut(std::cell::Cell<Option<Size<i32, Logical>>>);
 
 fn set_tile_cut(window: &Window, cut: Option<Size<i32, Logical>>) {
-    window.user_data().insert_if_missing(|| TileCut(std::cell::Cell::new(None)));
+    window
+        .user_data()
+        .insert_if_missing(|| TileCut(std::cell::Cell::new(None)));
     window.user_data().get::<TileCut>().unwrap().0.set(cut);
 }
 
@@ -959,7 +1222,9 @@ struct MinSize(std::cell::Cell<(i32, i32)>);
 /// Whether `window`'s app asked for another minimum size since last seen: its tile may have to grow.
 pub fn min_size_changed(window: &Window) -> bool {
     let (min, _) = crate::pip::limits(window);
-    window.user_data().insert_if_missing(|| MinSize(std::cell::Cell::new((0, 0))));
+    window
+        .user_data()
+        .insert_if_missing(|| MinSize(std::cell::Cell::new((0, 0))));
     window.user_data().get::<MinSize>().unwrap().0.replace(min) != min
 }
 
@@ -968,8 +1233,16 @@ struct DialogSize(std::cell::Cell<Size<i32, Logical>>);
 /// Whether `dialog` drew at another size than when last asked: it is placed by its size.
 pub fn dialog_resized(dialog: &Window) -> bool {
     let size = dialog.geometry().size;
-    dialog.user_data().insert_if_missing(|| DialogSize(std::cell::Cell::new(Size::default())));
-    dialog.user_data().get::<DialogSize>().unwrap().0.replace(size) != size
+    dialog
+        .user_data()
+        .insert_if_missing(|| DialogSize(std::cell::Cell::new(Size::default())));
+    dialog
+        .user_data()
+        .get::<DialogSize>()
+        .unwrap()
+        .0
+        .replace(size)
+        != size
 }
 
 pub fn parent_of(window: &Window) -> Option<WlSurface> {
@@ -980,15 +1253,27 @@ impl Subline {
     /// In the middle of what the shell leaves of the display (and above the keyboard while it is
     /// up), whatever tile its parent has; one too big for it shows its top left. A dialog whose
     /// parent is not laid out (another cell) is not shown. `slide`: the cells' slide.
-    fn dialog_placements(&self, placements: &[(Window, crate::layout::Placement)], view: Rectangle<i32, Logical>, insets: Insets, slide: i32) -> Vec<(Window, Point<i32, Logical>)> {
+    fn dialog_placements(
+        &self,
+        placements: &[(Window, crate::layout::Placement)],
+        view: Rectangle<i32, Logical>,
+        insets: Insets,
+        slide: i32,
+    ) -> Vec<(Window, Point<i32, Logical>)> {
         let area = insets.area(view.size.w, view.size.h);
-        let keys = self.on_osk_display().then(|| self.osk_rect()).flatten().map(|(_, keys)| keys.loc.y - view.loc.y - 8);
+        let keys = self
+            .on_osk_display()
+            .then(|| self.osk_rect())
+            .flatten()
+            .map(|(_, keys)| keys.loc.y - view.loc.y - 8);
         let bottom = keys.map_or(area.bottom(), |k| k.min(area.bottom()));
         self.dialogs
             .iter()
             .filter_map(|dialog| {
                 let parent = parent_of(dialog)?;
-                placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &parent)?;
+                placements
+                    .iter()
+                    .find(|(w, _)| w.toplevel().unwrap().wl_surface() == &parent)?;
                 let size = dialog.geometry().size;
                 let x = area.x + ((area.w - size.w) / 2).max(0);
                 let y = area.y + ((bottom - area.y - size.h) / 2).max(0);
@@ -1000,12 +1285,15 @@ impl Subline {
     /// The window `window` sits over, if it is a dialog: where it is drawn follows that one's.
     pub fn dialog_parent(&self, window: &Window) -> Option<Window> {
         let parent = parent_of(window).filter(|_| self.dialogs.contains(window))?;
-        self.all_windows().find(|w| w.toplevel().unwrap().wl_surface() == &parent).cloned()
+        self.all_windows()
+            .find(|w| w.toplevel().unwrap().wl_surface() == &parent)
+            .cloned()
     }
 
     /// The grid `window` is drawn with: its own, or its dialog parent's.
     pub fn drawn_grid(&self, window: &Window) -> Option<usize> {
-        self.grid_of_window(window).or_else(|| self.grid_of_window(&self.dialog_parent(window)?))
+        self.grid_of_window(window)
+            .or_else(|| self.grid_of_window(&self.dialog_parent(window)?))
     }
 
     pub fn dialog_parent_changed(&mut self, window: &Window) {
@@ -1029,7 +1317,9 @@ impl Subline {
     /// Takes `window` out of whichever grid it is in and lays out anew; the display showing that
     /// grid, if any, sees it go and its other windows spring to their places.
     pub fn remove_window_anywhere(&mut self, window: &Window) -> bool {
-        let Some(grid) = self.grid_of_window(window) else { return false };
+        let Some(grid) = self.grid_of_window(window) else {
+            return false;
+        };
         self.tiles_change(grid, |s| {
             s.grids.get_mut(grid).remove_window(window);
             if let Some(i) = s.display_of_grid(grid) {

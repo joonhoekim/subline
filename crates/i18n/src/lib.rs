@@ -40,7 +40,11 @@ impl Lang {
         if let Some(lang) = var("LANGUAGE").and_then(|list| list.split(':').find_map(Lang::parse)) {
             return lang;
         }
-        ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(var).and_then(|l| Lang::parse(&l)).unwrap_or(Lang::En)
+        ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .into_iter()
+            .find_map(var)
+            .and_then(|l| Lang::parse(&l))
+            .unwrap_or(Lang::En)
     }
 
     /// What `parse` reads back: "en", "ko".
@@ -66,7 +70,10 @@ static CHOSEN: AtomicU8 = AtomicU8::new(0);
 /// person chose in the settings, else the session's.
 pub fn lang() -> Lang {
     static SESSION: OnceLock<Lang> = OnceLock::new();
-    OVERRIDE.get().or_else(chosen).unwrap_or_else(|| *SESSION.get_or_init(Lang::from_env))
+    OVERRIDE
+        .get()
+        .or_else(chosen)
+        .unwrap_or_else(|| *SESSION.get_or_init(Lang::from_env))
 }
 
 /// The language the person chose over the session's, or `None` to follow the session.
@@ -75,7 +82,9 @@ pub fn choose(lang: Option<Lang>) {
 }
 
 pub fn chosen() -> Option<Lang> {
-    Lang::ALL.get((CHOSEN.load(Ordering::Relaxed) as usize).checked_sub(1)?).copied()
+    Lang::ALL
+        .get((CHOSEN.load(Ordering::Relaxed) as usize).checked_sub(1)?)
+        .copied()
 }
 
 /// Runs `f` with words in `lang` on this thread; for tests that look at words.
@@ -93,7 +102,10 @@ pub struct Catalog {
 
 impl Catalog {
     pub const fn new(en: &'static str, ko: &'static str) -> Self {
-        Self { sources: [en, ko], bundles: OnceLock::new() }
+        Self {
+            sources: [en, ko],
+            bundles: OnceLock::new(),
+        }
     }
 
     fn bundles(&self) -> &[FluentBundle<FluentResource>] {
@@ -110,7 +122,8 @@ impl Catalog {
                     let mut bundle = FluentBundle::new_concurrent(vec![id]);
                     // The isolation marks around arguments would be drawn as boxes.
                     bundle.set_use_isolating(false);
-                    let resource = FluentResource::try_new(self.sources[lang.index()].to_owned()).unwrap_or_else(|(res, _)| res);
+                    let resource = FluentResource::try_new(self.sources[lang.index()].to_owned())
+                        .unwrap_or_else(|(res, _)| res);
                     let _ = bundle.add_resource(resource);
                     bundle
                 })
@@ -128,7 +141,9 @@ impl Catalog {
         for bundle in [&bundles[lang.index()], &bundles[Lang::En.index()]] {
             if let Some(pattern) = bundle.get_message(key).and_then(|m| m.value()) {
                 let mut errors = Vec::new();
-                return bundle.format_pattern(pattern, args, &mut errors).into_owned();
+                return bundle
+                    .format_pattern(pattern, args, &mut errors)
+                    .into_owned();
             }
         }
         key.to_owned()
@@ -165,7 +180,11 @@ impl Catalog {
         for key in keys[0].difference(&used) {
             problems.push(format!("{key} is not used"));
         }
-        if problems.is_empty() { Ok(()) } else { Err(problems) }
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems)
+        }
     }
 }
 
@@ -181,7 +200,9 @@ fn message_ids(resource: &FluentResource) -> BTreeSet<String> {
 
 /// The keys `tr!("…"` names in the `.rs` files under `dir`.
 fn names_in(dir: &Path, keys: &mut BTreeSet<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -259,22 +280,36 @@ mod tests {
         let catalog = Catalog::new(EN, KO);
         let mut args = FluentArgs::new();
         args.set("name", "준회");
-        assert_eq!(catalog.get_in(Lang::Ko, "hello", Some(&args)), "준회님, 안녕");
-        assert_eq!(catalog.get_in(Lang::En, "hello", Some(&args)), "Hello, 준회");
+        assert_eq!(
+            catalog.get_in(Lang::Ko, "hello", Some(&args)),
+            "준회님, 안녕"
+        );
+        assert_eq!(
+            catalog.get_in(Lang::En, "hello", Some(&args)),
+            "Hello, 준회"
+        );
         assert_eq!(catalog.get_in(Lang::Ko, "only-en", None), "English");
         assert_eq!(catalog.get_in(Lang::Ko, "nothing", None), "nothing");
         let mut args = FluentArgs::new();
         args.set("n", 1);
-        assert_eq!(catalog.get_in(Lang::En, "windows", Some(&args)), "one window");
+        assert_eq!(
+            catalog.get_in(Lang::En, "windows", Some(&args)),
+            "one window"
+        );
         args.set("n", 3);
-        assert_eq!(catalog.get_in(Lang::En, "windows", Some(&args)), "3 windows");
+        assert_eq!(
+            catalog.get_in(Lang::En, "windows", Some(&args)),
+            "3 windows"
+        );
         assert_eq!(catalog.get_in(Lang::Ko, "windows", Some(&args)), "창 3개");
     }
 
     #[test]
     fn a_thread_can_hold_a_language() {
         let catalog = Catalog::new(EN, KO);
-        with_lang(Lang::Ko, || assert_eq!(catalog.get("only-en", None), "English"));
+        with_lang(Lang::Ko, || {
+            assert_eq!(catalog.get("only-en", None), "English")
+        });
         assert_eq!(with_lang(Lang::En, lang), Lang::En);
         assert_eq!(with_lang(Lang::Ko, || with_lang(Lang::En, lang)), Lang::En);
         assert_eq!(with_lang(Lang::Ko, lang), Lang::Ko);
@@ -297,9 +332,21 @@ mod tests {
     fn verify_finds_what_is_missing() {
         let dir = std::env::temp_dir().join(format!("subline-i18n-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("a.rs"), "let a = tr!(\"hello\", name = x); let b = tr!( \"gone\"); include_str!(\"x\");").unwrap();
+        std::fs::write(
+            dir.join("a.rs"),
+            "let a = tr!(\"hello\", name = x); let b = tr!( \"gone\"); include_str!(\"x\");",
+        )
+        .unwrap();
         let problems = Catalog::new(EN, KO).verify(&dir).unwrap_err();
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(problems, ["Ko lacks only-en", "no message gone", "only-en is not used", "windows is not used"]);
+        assert_eq!(
+            problems,
+            [
+                "Ko lacks only-en",
+                "no message gone",
+                "only-en is not used",
+                "windows is not used"
+            ]
+        );
     }
 }

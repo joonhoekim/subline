@@ -39,7 +39,12 @@ pub struct ContinueConfig {
 
 impl Default for ContinueConfig {
     fn default() -> Self {
-        Self { edge_mm: 4.0, speed: 40.0, delay_us: 250_000, leave_mm: 1.5 }
+        Self {
+            edge_mm: 4.0,
+            speed: 40.0,
+            delay_us: 250_000,
+            leave_mm: 1.5,
+        }
     }
 }
 
@@ -112,7 +117,12 @@ struct Rest {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
     Idle,
-    Going { since: u64, last: u64, speed: f64, sent: f64 },
+    Going {
+        since: u64,
+        last: u64,
+        speed: f64,
+        sent: f64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -148,7 +158,18 @@ fn places(p: &Pair) -> [(f64, f64); 2] {
 
 impl EdgeContinue {
     pub fn new(config: ContinueConfig) -> Self {
-        Self { config, size: (0.0, 0.0), seen: None, rest: None, heading: (0.0, 0.0), scrolls: VecDeque::new(), phase: Phase::Idle, vertical: true, out: 0.0, notes: None }
+        Self {
+            config,
+            size: (0.0, 0.0),
+            seen: None,
+            rest: None,
+            heading: (0.0, 0.0),
+            scrolls: VecDeque::new(),
+            phase: Phase::Idle,
+            vertical: true,
+            out: 0.0,
+            notes: None,
+        }
     }
 
     /// The scroll is going on by itself.
@@ -187,8 +208,17 @@ impl EdgeContinue {
             && let Some(notes) = &mut self.notes
         {
             let fingers = self.seen.map(|(_, p)| p);
-            let moved = fingers.zip(self.rest).map_or(0.0, |(p, rest)| apart(&p, &rest.at));
-            notes.push(Note::End { at, why, fingers: fingers.map(|p| places(&p)), moved, ran_us: at.saturating_sub(since), sent });
+            let moved = fingers
+                .zip(self.rest)
+                .map_or(0.0, |(p, rest)| apart(&p, &rest.at));
+            notes.push(Note::End {
+                at,
+                why,
+                fingers: fingers.map(|p| places(&p)),
+                moved,
+                ran_us: at.saturating_sub(since),
+                sent,
+            });
         }
     }
 
@@ -196,15 +226,29 @@ impl EdgeContinue {
     pub fn contacts(&mut self, t_us: u64, size: (f64, f64), contacts: &[Contact]) {
         self.size = size;
         let &[a, b] = contacts else {
-            self.end(t_us, if contacts.len() < 2 { End::Lifted } else { End::Extra });
+            self.end(
+                t_us,
+                if contacts.len() < 2 {
+                    End::Lifted
+                } else {
+                    End::Extra
+                },
+            );
             (self.seen, self.rest) = (None, None);
             return;
         };
         let cur = if a.id <= b.id { [a, b] } else { [b, a] };
-        let Some(rest) = self.rest.filter(|r| r.at[0].id == cur[0].id && r.at[1].id == cur[1].id) else {
+        let Some(rest) = self
+            .rest
+            .filter(|r| r.at[0].id == cur[0].id && r.at[1].id == cur[1].id)
+        else {
             self.end(t_us, End::Lifted);
             self.seen = Some((t_us, cur));
-            self.rest = Some(Rest { at: cur, since: t_us, judged: false });
+            self.rest = Some(Rest {
+                at: cur,
+                since: t_us,
+                judged: false,
+            });
             self.heading = (0.0, 0.0);
             return;
         };
@@ -228,10 +272,18 @@ impl EdgeContinue {
             let step = (to.0 - from.0, to.1 - from.1);
             let turned = step.0 * self.heading.0 + step.1 * self.heading.1 < 0.0;
             // Only the stroke that came to rest tells the edge: not the one before a rest or a turn.
-            self.heading = if rest.judged || turned { step } else { (self.heading.0 * 0.5 + step.0, self.heading.1 * 0.5 + step.1) };
+            self.heading = if rest.judged || turned {
+                step
+            } else {
+                (self.heading.0 * 0.5 + step.0, self.heading.1 * 0.5 + step.1)
+            };
             self.rest = Some(Rest { at, ..rest });
             self.end(t_us, End::Moved);
-            self.rest = Some(Rest { at: cur, since: t_us, judged: false });
+            self.rest = Some(Rest {
+                at: cur,
+                since: t_us,
+                judged: false,
+            });
         } else {
             self.rest = Some(Rest { at, ..rest });
         }
@@ -239,7 +291,11 @@ impl EdgeContinue {
 
     /// How far a finger is from the edge the fingers went towards.
     fn to_edge(&self, c: &Contact) -> Option<f64> {
-        let (at, size, toward) = if self.vertical { (c.y, self.size.1, self.heading.1) } else { (c.x, self.size.0, self.heading.0) };
+        let (at, size, toward) = if self.vertical {
+            (c.y, self.size.1, self.heading.1)
+        } else {
+            (c.x, self.size.0, self.heading.0)
+        };
         (toward != 0.0).then(|| (if toward > 0.0 { size - at } else { at }).max(0.0))
     }
 
@@ -251,29 +307,52 @@ impl EdgeContinue {
             rest.at = now;
         }
         let (since, pair) = (rest.since, rest.at);
-        let stroke = self.scrolls.iter().filter(|s| s.0 + STROKE_US >= since && s.0 <= since + SLACK_US);
+        let stroke = self
+            .scrolls
+            .iter()
+            .filter(|s| s.0 + STROKE_US >= since && s.0 <= since + SLACK_US);
         let (dx, dy) = stroke.fold((0.0, 0.0), |(dx, dy), s| (dx + s.1, dy + s.2));
         self.vertical = dy.abs() >= dx.abs();
         let along = if self.vertical { dy } else { dx };
-        let to_edge = self.to_edge(&pair[0]).zip(self.to_edge(&pair[1])).map(|(a, b)| a.min(b));
+        let to_edge = self
+            .to_edge(&pair[0])
+            .zip(self.to_edge(&pair[1]))
+            .map(|(a, b)| a.min(b));
         let verdict = match to_edge {
-            Some(mm) if along != 0.0 && mm <= self.config.edge_mm + 1e-9 => Verdict::Goes { speed: self.config.speed },
+            Some(mm) if along != 0.0 && mm <= self.config.edge_mm + 1e-9 => Verdict::Goes {
+                speed: self.config.speed,
+            },
             Some(_) if along != 0.0 => Verdict::Outside,
             _ => Verdict::NoScroll,
         };
         if let Verdict::Goes { speed } = verdict {
             self.out = along.signum();
-            self.phase = Phase::Going { since: at, last: at, speed, sent: 0.0 };
+            self.phase = Phase::Going {
+                since: at,
+                last: at,
+                speed,
+                sent: 0.0,
+            };
         }
         if let Some(notes) = &mut self.notes {
-            notes.push(Note::Rest { at, since, fingers: places(&pair), vertical: self.vertical, to_edge, verdict });
+            notes.push(Note::Rest {
+                at,
+                since,
+                fingers: places(&pair),
+                vertical: self.vertical,
+                to_edge,
+                verdict,
+            });
         }
     }
 
     /// When `tick` is due next; none while only input can change anything.
     pub fn deadline(&self) -> Option<u64> {
         match self.phase {
-            Phase::Idle => self.rest.filter(|r| !r.judged && !self.scrolls.is_empty()).map(|r| r.since + self.config.delay_us),
+            Phase::Idle => self
+                .rest
+                .filter(|r| !r.judged && !self.scrolls.is_empty())
+                .map(|r| r.since + self.config.delay_us),
             Phase::Going { last, .. } => Some(last + PERIOD_US),
         }
     }
@@ -284,7 +363,15 @@ impl EdgeContinue {
             self.judge(t_us);
             return None;
         }
-        let Phase::Going { since, last, speed, sent } = &mut self.phase else { return None };
+        let Phase::Going {
+            since,
+            last,
+            speed,
+            sent,
+        } = &mut self.phase
+        else {
+            return None;
+        };
         if t_us <= *last {
             return None;
         }
@@ -293,7 +380,11 @@ impl EdgeContinue {
         let amount = self.out * *speed * ramp * us as f64 / 1e6;
         *last = t_us;
         *sent += amount;
-        Some(if self.vertical { (0.0, amount) } else { (amount, 0.0) })
+        Some(if self.vertical {
+            (0.0, amount)
+        } else {
+            (amount, 0.0)
+        })
     }
 }
 
@@ -317,7 +408,11 @@ mod tests {
         fn new() -> Self {
             let mut pad = EdgeContinue::new(ContinueConfig::default());
             pad.noting(true);
-            Self { pad, t: 0, scrolled: 0.0 }
+            Self {
+                pad,
+                t: 0,
+                scrolled: 0.0,
+            }
         }
 
         /// Every tick due until `to`.
@@ -334,7 +429,11 @@ mod tests {
         /// A frame of fingers at these places, 10 ms after the last.
         fn frame(&mut self, at: &[(f64, f64)]) {
             self.until(self.t + 10 * MS);
-            let contacts: Vec<Contact> = at.iter().enumerate().map(|(i, &(x, y))| Contact { id: i as i32, x, y }).collect();
+            let contacts: Vec<Contact> = at
+                .iter()
+                .enumerate()
+                .map(|(i, &(x, y))| Contact { id: i as i32, x, y })
+                .collect();
             self.pad.contacts(self.t, PAD, &contacts);
         }
 
@@ -347,7 +446,8 @@ mod tests {
                 let y = from + (to - from) * i as f64 / steps as f64;
                 self.frame(&[(40.0, y), (55.0, y - back)]);
                 if i > 0 {
-                    self.pad.scrolled(self.t, 0.0, sign * PER_MM * (to - from) / steps as f64);
+                    self.pad
+                        .scrolled(self.t, 0.0, sign * PER_MM * (to - from) / steps as f64);
                 }
             }
         }
@@ -365,7 +465,10 @@ mod tests {
 
         fn speed(&mut self) -> Option<f64> {
             self.pad.notes().iter().rev().find_map(|n| match n {
-                Note::Rest { verdict: Verdict::Goes { speed }, .. } => Some(*speed),
+                Note::Rest {
+                    verdict: Verdict::Goes { speed },
+                    ..
+                } => Some(*speed),
                 _ => None,
             })
         }
@@ -390,7 +493,10 @@ mod tests {
         run.lift();
         assert_eq!(run.rest(500), 0.0, "lifted");
         let notes = run.pad.notes();
-        assert!(matches!(notes[..], [.., Note::End { why: End::Lifted, moved, .. }] if (moved - 0.4).abs() < 0.02), "and how far the fingers had crept is kept: {notes:?}");
+        assert!(
+            matches!(notes[..], [.., Note::End { why: End::Lifted, moved, .. }] if (moved - 0.4).abs() < 0.02),
+            "and how far the fingers had crept is kept: {notes:?}"
+        );
     }
 
     #[test]
@@ -400,11 +506,17 @@ mod tests {
         run.rest(250);
         let first = run.rest(100);
         let whole = run.rest(100);
-        assert!(first > 0.0 && first < 0.25 * 4.0, "a sixth of the speed over the first 100 ms: {first}");
+        assert!(
+            first > 0.0 && first < 0.25 * 4.0,
+            "a sixth of the speed over the first 100 ms: {first}"
+        );
         assert!(first < whole);
         run.rest(100);
         let whole = run.rest(100);
-        assert!((whole - 4.0).abs() < 0.4, "40 a second from 300 ms on: {whole}");
+        assert!(
+            (whole - 4.0).abs() < 0.4,
+            "40 a second from 300 ms on: {whole}"
+        );
     }
 
     #[test]
@@ -412,7 +524,10 @@ mod tests {
         for sign in [1.0, -1.0] {
             let mut run = Run::new();
             run.stroke(20.0, 51.0, 60.0, sign);
-            assert!(run.rest(800) * sign > 0.0, "natural scrolling or not, as before");
+            assert!(
+                run.rest(800) * sign > 0.0,
+                "natural scrolling or not, as before"
+            );
             let mut up = Run::new();
             up.stroke(30.0, 1.0, 60.0, sign);
             assert!(up.rest(800) * sign < 0.0, "towards the top edge");
@@ -430,10 +545,16 @@ mod tests {
         };
         for mm_s in [5.0, 30.0, 100.0, 500.0] {
             let (speed, px) = went(mm_s, 40.0);
-            assert!(speed == 40.0 && (px - 40.0).abs() < 1.0, "{mm_s} mm/s: {speed}, {px}");
+            assert!(
+                speed == 40.0 && (px - 40.0).abs() < 1.0,
+                "{mm_s} mm/s: {speed}, {px}"
+            );
         }
         let (speed, px) = went(100.0, 400.0);
-        assert!(speed == 400.0 && (px - 400.0).abs() < 4.0, "as set: {speed}, {px}");
+        assert!(
+            speed == 400.0 && (px - 400.0).abs() < 4.0,
+            "as set: {speed}, {px}"
+        );
     }
 
     #[test]
@@ -460,7 +581,9 @@ mod tests {
         let mut run = Run::new();
         run.stroke(20.0, 47.5, 60.0, 1.0);
         assert_eq!(run.rest(1000), 0.0, "4.9 mm from the edge");
-        assert!(matches!(run.pad.notes()[..], [Note::Rest { verdict: Verdict::Outside, to_edge: Some(mm), .. }] if (mm - 4.9).abs() < 0.01));
+        assert!(
+            matches!(run.pad.notes()[..], [Note::Rest { verdict: Verdict::Outside, to_edge: Some(mm), .. }] if (mm - 4.9).abs() < 0.01)
+        );
     }
 
     #[test]
@@ -498,7 +621,11 @@ mod tests {
             let y = 20.0 + 31.0 * i as f64 / 20.0;
             run.frame(&[(40.0, y), (55.0, y)]);
         }
-        assert_eq!(run.rest(1000), 0.0, "two fingers libinput did not scroll with: a pinch");
+        assert_eq!(
+            run.rest(1000),
+            0.0,
+            "two fingers libinput did not scroll with: a pinch"
+        );
         assert_eq!(run.pad.deadline(), None);
 
         let mut run = Run::new();
@@ -516,7 +643,11 @@ mod tests {
         let mut run = Run::new();
         run.stroke(20.0, 51.0, 60.0, 1.0);
         run.pad.ended(run.t, End::Taken);
-        assert_eq!(run.rest(1000), 0.0, "a press or a gesture took the touchpad");
+        assert_eq!(
+            run.rest(1000),
+            0.0,
+            "a press or a gesture took the touchpad"
+        );
     }
 
     #[test]
@@ -539,7 +670,10 @@ mod tests {
         assert!(run.pad.going(), "1 mm back");
         // Drifting 3 mm over 12 s.
         for i in 1..=1200 {
-            run.frame(&[(40.0 + 0.0025 * i as f64, 49.0), (55.0 + 0.0025 * i as f64, 43.0)]);
+            run.frame(&[
+                (40.0 + 0.0025 * i as f64, 49.0),
+                (55.0 + 0.0025 * i as f64, 43.0),
+            ]);
         }
         assert!(run.pad.going(), "0.25 mm/s for 12 s");
         assert_eq!(run.ended(), None);
@@ -549,8 +683,14 @@ mod tests {
             run.frame(&[(43.0, 49.0 - 0.2 * i as f64), (58.0, 43.0 - 0.2 * i as f64)]);
         }
         assert!(!run.pad.going());
-        assert!(matches!(run.pad.notes()[..], [Note::End { why: End::Moved, moved, .. }] if moved > 1.5 && moved < 1.8));
-        assert_eq!(run.rest(1000), 0.0, "and resting there after going back is no scroll towards the edge");
+        assert!(
+            matches!(run.pad.notes()[..], [Note::End { why: End::Moved, moved, .. }] if moved > 1.5 && moved < 1.8)
+        );
+        assert_eq!(
+            run.rest(1000),
+            0.0,
+            "and resting there after going back is no scroll towards the edge"
+        );
     }
 
     #[test]
@@ -559,7 +699,11 @@ mod tests {
         run.stroke(20.0, 50.0, 60.0, 1.0);
         assert!(run.rest(5000) > 0.0, "no frame for 5 s");
         run.frame(&[(40.0, 48.0), (55.0, 42.0)]);
-        assert_eq!(run.ended(), Some(End::Moved), "2 mm in the first frame after");
+        assert_eq!(
+            run.ended(),
+            Some(End::Moved),
+            "2 mm in the first frame after"
+        );
     }
 
     #[test]
@@ -571,7 +715,11 @@ mod tests {
         run.stroke(50.0, 52.0, 10.0, 1.0);
         assert_eq!(run.ended(), Some(End::Moved));
         run.rest(300);
-        assert_eq!(run.speed(), Some(40.0), "at the same speed after a nudge as after a sweep");
+        assert_eq!(
+            run.speed(),
+            Some(40.0),
+            "at the same speed after a nudge as after a sweep"
+        );
     }
 
     #[test]
@@ -610,6 +758,9 @@ mod tests {
             run.pad.scrolled(run.t, -21.0, 0.0);
         }
         let went = run.rest(1250);
-        assert!((went + 40.0 * 0.85).abs() < 1.0, "towards the right edge, the way libinput scrolled: {went}");
+        assert!(
+            (went + 40.0 * 0.85).abs() < 1.0,
+            "towards the right edge, the way libinput scrolled: {went}"
+        );
     }
 }

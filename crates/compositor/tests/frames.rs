@@ -8,7 +8,9 @@ use subline_ipc::{Action, OutputChange, PerfCommand, PerfStatus, Request};
 fn open(compositor: &Compositor, app: &str) -> TestWindow {
     let w = TestWindow::open_framed(&compositor.wayland, app, 0xff808080);
     wait_for(app, || (compositor.focused_app()? == app).then_some(()));
-    wait_for("frames", || (w.frames.load(Ordering::Relaxed) > 0).then_some(()));
+    wait_for("frames", || {
+        (w.frames.load(Ordering::Relaxed) > 0).then_some(())
+    });
     w
 }
 
@@ -19,7 +21,11 @@ fn each_display_paces_the_windows_on_it() {
     compositor.pointer_by(2000.0, 300.0);
     compositor.click();
     let monitor = open(&compositor, "test.monitor");
-    let slow = OutputChange { name: "headless-2".into(), mode: Some("1280x720@30".into()), ..Default::default() };
+    let slow = OutputChange {
+        name: "headless-2".into(),
+        mode: Some("1280x720@30".into()),
+        ..Default::default()
+    };
     compositor.send(Request::OutputSet(vec![slow]));
     compositor.wait_still();
 
@@ -27,17 +33,34 @@ fn each_display_paces_the_windows_on_it() {
     // however long forty of the monitor's take, and the panel's twice as often or near it.
     let before = [&panel, &monitor].map(|w| w.frames.load(Ordering::Relaxed));
     let start = std::time::Instant::now();
-    wait_for("forty on the monitor", || (monitor.frames.load(Ordering::Relaxed) >= before[1] + 40).then_some(()));
+    wait_for("forty on the monitor", || {
+        (monitor.frames.load(Ordering::Relaxed) >= before[1] + 40).then_some(())
+    });
     let seconds = start.elapsed().as_secs_f64();
-    let [p, m] = [&panel, &monitor].map(|w| w.frames.load(Ordering::Relaxed)).map(|n| n as f64);
+    let [p, m] = [&panel, &monitor]
+        .map(|w| w.frames.load(Ordering::Relaxed))
+        .map(|n| n as f64);
     let (p, m) = (p - before[0] as f64, m - before[1] as f64);
-    assert!(p <= seconds * 63.0 + 2.0, "the panel's window at 60 Hz heard {p} in {seconds:.2} s");
-    assert!(m <= seconds * 31.5 + 2.0, "the monitor's window at 30 Hz heard {m} in {seconds:.2} s");
-    assert!(p >= m * 1.5, "the panel's window heard {p} to the monitor's {m}");
+    assert!(
+        p <= seconds * 63.0 + 2.0,
+        "the panel's window at 60 Hz heard {p} in {seconds:.2} s"
+    );
+    assert!(
+        m <= seconds * 31.5 + 2.0,
+        "the monitor's window at 30 Hz heard {m} in {seconds:.2} s"
+    );
+    assert!(
+        p >= m * 1.5,
+        "the panel's window heard {p} to the monitor's {m}"
+    );
 }
 
 fn frames_of(status: &PerfStatus, name: &str) -> u64 {
-    status.outputs.iter().find(|o| o.name == name).map_or(0, |o| o.frames)
+    status
+        .outputs
+        .iter()
+        .find(|o| o.name == name)
+        .map_or(0, |o| o.frames)
 }
 
 #[test]
@@ -45,15 +68,25 @@ fn a_screenshot_is_taken_of_the_display_with_the_keyboard() {
     let home = std::env::temp_dir().join(format!("subline-test-home-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
-    let compositor = Compositor::new("1520x952,1280x720").envs(&[("HOME", &home)]).start();
+    let compositor = Compositor::new("1520x952,1280x720")
+        .envs(&[("HOME", &home)])
+        .start();
     compositor.send(Request::Grid(2));
-    assert!(compositor.state().displays[1].focused, "grid 2 is the monitor's: the keyboard goes there");
+    assert!(
+        compositor.state().displays[1].focused,
+        "grid 2 is the monitor's: the keyboard goes there"
+    );
     compositor.wait_still();
     compositor.action(Action::Screenshot);
     let mode = wait_for("capture mode", || compositor.state().capture);
-    assert_eq!(mode.output, "headless-2", "on the display with the keyboard");
+    assert_eq!(
+        mode.output, "headless-2",
+        "on the display with the keyboard"
+    );
     compositor.send(Request::KeyTap { code: 28 });
-    let png = wait_for("the picture", || common::clip::read(&compositor.wayland, "image/png"));
+    let png = wait_for("the picture", || {
+        common::clip::read(&compositor.wayland, "image/png")
+    });
     let shot = common::Shot::decode(&png);
     let size = (shot.width as u32, shot.height as u32);
     assert_eq!(size, (1280, 720), "the monitor's frame, not the panel's");
@@ -63,15 +96,27 @@ fn a_screenshot_is_taken_of_the_display_with_the_keyboard() {
 #[test]
 fn a_window_hears_when_its_buffer_was_shown() {
     let compositor = Compositor::start("1520x952");
-    let window = TestWindow::open_spec(&compositor.wayland, "test.shown", 0xff808080, common::client::Spec { feedback: true, ..Default::default() });
-    wait_for("presented", || (window.presented.load(Ordering::Relaxed) > 0).then_some(()));
+    let window = TestWindow::open_spec(
+        &compositor.wayland,
+        "test.shown",
+        0xff808080,
+        common::client::Spec {
+            feedback: true,
+            ..Default::default()
+        },
+    );
+    wait_for("presented", || {
+        (window.presented.load(Ordering::Relaxed) > 0).then_some(())
+    });
 }
 
 #[test]
 fn a_window_redrawing_on_one_display_leaves_the_other_still() {
     let compositor = Compositor::start("1520x952,1280x720");
     let window = TestWindow::open_framed(&compositor.wayland, "test.framed", 0xff808080);
-    wait_for("frames", || (window.frames.load(Ordering::Relaxed) > 5).then_some(()));
+    wait_for("frames", || {
+        (window.frames.load(Ordering::Relaxed) > 5).then_some(())
+    });
     compositor.wait_still();
     compositor.perf(PerfCommand::On);
     let before = compositor.perf(PerfCommand::Status);

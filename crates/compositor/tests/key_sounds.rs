@@ -11,7 +11,10 @@ use subline_osk_layout::Layer;
 
 fn listen(compositor: &Compositor) -> Socket {
     let mut events = Socket::connect_to(&compositor.ipc).unwrap();
-    assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
+    assert_eq!(
+        events.send(&Request::EventStream).unwrap(),
+        Ok(Response::Handled)
+    );
     events
 }
 
@@ -19,7 +22,11 @@ fn listen(compositor: &Compositor) -> Socket {
 fn heard(events: &mut Socket, n: usize) -> Vec<(String, bool)> {
     let mut heard = Vec::new();
     while heard.len() < n {
-        if let Event::Feedback { kind: FeedbackKind::Sound, name, on } = events.read_event().unwrap()
+        if let Event::Feedback {
+            kind: FeedbackKind::Sound,
+            name,
+            on,
+        } = events.read_event().unwrap()
             && name.starts_with("key-")
         {
             heard.push((name, on));
@@ -38,14 +45,26 @@ fn a_class_sounds_as_its_setting_says() {
     let mut events = listen(&compositor);
     compositor.tap(keys::letter('q'));
     compositor.tap(keys::key(Layer::Hangul, "Ctrl"));
-    compositor.tap(keys::key_where(Layer::Hangul, |_, a| a == subline_osk_layout::Action::Space));
+    compositor.tap(keys::key_where(Layer::Hangul, |_, a| {
+        a == subline_osk_layout::Action::Space
+    }));
     let on = |name: &str, on: bool| (name.to_owned(), on);
-    assert_eq!(heard(&mut events, 3), [on("key-letter", true), on("key-modifier", false), on("key-space", false)]);
+    assert_eq!(
+        heard(&mut events, 3),
+        [
+            on("key-letter", true),
+            on("key-modifier", false),
+            on("key-space", false)
+        ]
+    );
 }
 
 #[test]
 fn a_password_sounds_the_same_for_every_character() {
-    let compositor = Compositor::new("952x1520").envs(&[("SUBLINE_TEST_PASSWORD", Path::new("qwe"))]).config("version = 1\n[keyboard]\nsound = true\n").start();
+    let compositor = Compositor::new("952x1520")
+        .envs(&[("SUBLINE_TEST_PASSWORD", Path::new("qwe"))])
+        .config("version = 1\n[keyboard]\nsound = true\n")
+        .start();
     compositor.action(Action::Lock);
     wait_for("locked", || compositor.state().locked.then_some(()));
     compositor.tap((0.5, 0.45));
@@ -53,9 +72,14 @@ fn a_password_sounds_the_same_for_every_character() {
     compositor.wait_still();
     let mut events = listen(&compositor);
     compositor.tap(keys::letter('q'));
-    compositor.tap(keys::key_where(Layer::Latin, |_, a| a == subline_osk_layout::Action::Space));
+    compositor.tap(keys::key_where(Layer::Latin, |_, a| {
+        a == subline_osk_layout::Action::Space
+    }));
     compositor.tap(keys::key(Layer::Latin, "1"));
     compositor.tap(keys::key(Layer::Latin, "⌫"));
     let names: Vec<String> = heard(&mut events, 4).into_iter().map(|(n, _)| n).collect();
-    assert_eq!(names, ["key-letter", "key-letter", "key-letter", "key-backspace"]);
+    assert_eq!(
+        names,
+        ["key-letter", "key-letter", "key-letter", "key-backspace"]
+    );
 }

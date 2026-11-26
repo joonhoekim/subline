@@ -8,7 +8,11 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            element::{Id, Kind, memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement}, solid::SolidColorRenderElement},
+            element::{
+                Id, Kind,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+                solid::SolidColorRenderElement,
+            },
             utils::CommitCounter,
         },
     },
@@ -18,10 +22,10 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::{
-    tile::{Layout, Tile},
     motion::{Motion, SETTLED, SETTLED_PX, Slide},
     render::ShellElement,
     state::Subline,
+    tile::{Layout, Tile},
 };
 
 /// A solid piece whose colour (alpha included) counts as a change for damage tracking.
@@ -33,17 +37,31 @@ struct Piece {
 
 impl Default for Piece {
     fn default() -> Self {
-        Self { id: Id::new(), commit: CommitCounter::default(), color: [0.0; 4] }
+        Self {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            color: [0.0; 4],
+        }
     }
 }
 
 impl Piece {
-    fn element(&mut self, geometry: Rectangle<i32, Physical>, color: [f32; 4]) -> SolidColorRenderElement {
+    fn element(
+        &mut self,
+        geometry: Rectangle<i32, Physical>,
+        color: [f32; 4],
+    ) -> SolidColorRenderElement {
         if color != self.color {
             self.color = color;
             self.commit.increment();
         }
-        SolidColorRenderElement::new(self.id.clone(), geometry, self.commit, color, Kind::Unspecified)
+        SolidColorRenderElement::new(
+            self.id.clone(),
+            geometry,
+            self.commit,
+            color,
+            Kind::Unspecified,
+        )
     }
 }
 
@@ -55,10 +73,20 @@ enum Mark {
 }
 
 /// Where a mark is laid out in the space: its window's place, the place kept for one, or the cell's.
-fn laid(space: &Space<Window>, comings: &[crate::launch::Carded], cells: &[Rectangle<i32, Logical>], mark: &Mark) -> Option<Rectangle<f64, Logical>> {
+fn laid(
+    space: &Space<Window>,
+    comings: &[crate::launch::Carded],
+    cells: &[Rectangle<i32, Logical>],
+    mark: &Mark,
+) -> Option<Rectangle<f64, Logical>> {
     match mark {
-        Mark::Tile(Tile::Window(window)) => crate::state::tile_geometry(space, window).map(|g| g.to_f64()),
-        Mark::Tile(Tile::Coming(id)) => comings.iter().find(|c| c.id == *id).map(|c| c.rect.to_f64()),
+        Mark::Tile(Tile::Window(window)) => {
+            crate::state::tile_geometry(space, window).map(|g| g.to_f64())
+        }
+        Mark::Tile(Tile::Coming(id)) => comings
+            .iter()
+            .find(|c| c.id == *id)
+            .map(|c| c.rect.to_f64()),
         Mark::Cell(i) => cells.get(*i).map(|c| c.to_f64()),
     }
 }
@@ -86,11 +114,23 @@ impl Highlight {
     /// Called with each layout: `visible` is how many windows the view shows once at rest;
     /// `away`, the keyboard is on another display.
     #[allow(clippy::too_many_arguments)]
-    pub fn update(&mut self, visible: usize, away: bool, view: View, layout: &Layout, space: &Space<Window>, comings: &[crate::launch::Carded], cells: &[Rectangle<i32, Logical>], settings: &subline_config::Settings, omega: f64) {
+    pub fn update(
+        &mut self,
+        visible: usize,
+        away: bool,
+        view: View,
+        layout: &Layout,
+        space: &Space<Window>,
+        comings: &[crate::launch::Carded],
+        cells: &[Rectangle<i32, Logical>],
+        settings: &subline_config::Settings,
+        omega: f64,
+    ) {
         let now = Instant::now();
         self.visible = visible;
         let many = view == View::Overview || visible >= 2;
-        let wanted = settings.flag("focus.highlight") && (settings.flag("focus.border") || settings.flag("focus.dim"));
+        let wanted = settings.flag("focus.highlight")
+            && (settings.flag("focus.border") || settings.flag("focus.dim"));
         let shown = match (wanted && many, away) {
             (false, _) => 0.0,
             (true, false) => 1.0,
@@ -106,10 +146,16 @@ impl Highlight {
         }
 
         if focus != self.focus {
-            let geometry = |m: &Option<Mark>| m.as_ref().and_then(|m| laid(space, comings, cells, m));
+            let geometry =
+                |m: &Option<Mark>| m.as_ref().and_then(|m| laid(space, comings, cells, m));
             match (geometry(&self.focus).or(self.at), geometry(&focus)) {
                 (Some(old), Some(new)) => {
-                    let delta = [old.loc.x - new.loc.x, old.loc.y - new.loc.y, old.size.w - new.size.w, old.size.h - new.size.h];
+                    let delta = [
+                        old.loc.x - new.loc.x,
+                        old.loc.y - new.loc.y,
+                        old.size.w - new.size.w,
+                        old.size.h - new.size.h,
+                    ];
                     for (m, d) in self.rect.iter_mut().zip(delta) {
                         m.shift(d, now, omega);
                     }
@@ -130,7 +176,9 @@ impl Highlight {
             match self.dims.iter_mut().find(|(w, ..)| *w == window) {
                 Some((_, slide, _)) if slide.target != target => slide.aim(target, now, omega),
                 Some(_) => {}
-                None => self.dims.push((window, Slide::at(target), Piece::default())),
+                None => self
+                    .dims
+                    .push((window, Slide::at(target), Piece::default())),
             }
         }
     }
@@ -146,14 +194,26 @@ impl Highlight {
     }
 
     pub fn animating(&self) -> bool {
-        self.shown.motion.is_moving() || self.rect.iter().any(Motion::is_moving) || self.dims.iter().any(|(_, s, _)| s.motion.is_moving())
+        self.shown.motion.is_moving()
+            || self.rect.iter().any(Motion::is_moving)
+            || self.dims.iter().any(|(_, s, _)| s.motion.is_moving())
     }
 
     /// What goes over tile `window`, whose content the camera shows at `rect`: the line if it has
     /// focus (to go over every window, as it slides over others), and its dimming. `alpha` is
     /// the window's own fade.
     #[allow(clippy::too_many_arguments)]
-    pub fn elements<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, now: Instant, window: u64, rect: Rectangle<f64, Logical>, zoom: f64, alpha: f32, scale: f64) -> (Vec<ShellElement<R>>, Option<ShellElement<R>>)
+    pub fn elements<R>(
+        &mut self,
+        renderer: &mut R,
+        settings: &subline_config::Settings,
+        now: Instant,
+        window: u64,
+        rect: Rectangle<f64, Logical>,
+        zoom: f64,
+        alpha: f32,
+        scale: f64,
+    ) -> (Vec<ShellElement<R>>, Option<ShellElement<R>>)
     where
         R: crate::bake::Bake,
     {
@@ -174,7 +234,9 @@ impl Highlight {
                 let a = (slide.value(now).clamp(0.0, 1.0) * strength * near) as f32 * shown;
                 if a > 0.002 {
                     let geometry = rect.to_physical_precise_round(scale);
-                    dim = Some(ShellElement::Solid(piece.element(geometry, [0.0, 0.0, 0.0, a])));
+                    dim = Some(ShellElement::Solid(
+                        piece.element(geometry, [0.0, 0.0, 0.0, a]),
+                    ));
                 }
             }
         }
@@ -183,7 +245,16 @@ impl Highlight {
 
     /// The line around empty cell `cell`, drawn at `rect`, if the focus is there.
     #[allow(clippy::too_many_arguments)]
-    pub fn cell_elements<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, now: Instant, cell: usize, rect: Rectangle<f64, Logical>, zoom: f64, scale: f64) -> Vec<ShellElement<R>>
+    pub fn cell_elements<R>(
+        &mut self,
+        renderer: &mut R,
+        settings: &subline_config::Settings,
+        now: Instant,
+        cell: usize,
+        rect: Rectangle<f64, Logical>,
+        zoom: f64,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -196,7 +267,16 @@ impl Highlight {
 
     /// The line around `rect`, offset by where it is still sliding from.
     #[allow(clippy::too_many_arguments)]
-    fn line<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, now: Instant, rect: Rectangle<f64, Logical>, zoom: f64, shown: f32, scale: f64) -> Vec<ShellElement<R>>
+    fn line<R>(
+        &mut self,
+        renderer: &mut R,
+        settings: &subline_config::Settings,
+        now: Instant,
+        rect: Rectangle<f64, Logical>,
+        zoom: f64,
+        shown: f32,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -204,20 +284,43 @@ impl Highlight {
             return Vec::new();
         }
         let [x, y, w, h] = self.rect.map(|m| m.value(now) * zoom);
-        let at = Rectangle::new(rect.loc + smithay::utils::Point::from((x, y)), ((rect.size.w + w).max(0.0), (rect.size.h + h).max(0.0)).into());
-        let (width, radius) = (settings.number("focus.border_width"), settings.number("focus.border_radius"));
-        self.border_elements(renderer, settings.focus_border_color(), at, (width, radius), shown, scale)
+        let at = Rectangle::new(
+            rect.loc + smithay::utils::Point::from((x, y)),
+            ((rect.size.w + w).max(0.0), (rect.size.h + h).max(0.0)).into(),
+        );
+        let (width, radius) = (
+            settings.number("focus.border_width"),
+            settings.number("focus.border_radius"),
+        );
+        self.border_elements(
+            renderer,
+            settings.focus_border_color(),
+            at,
+            (width, radius),
+            shown,
+            scale,
+        )
     }
 
     /// `line`: its width and the curve of its inner corners, logical px.
-    fn border_elements<R>(&mut self, renderer: &mut R, color: [u8; 3], rect: Rectangle<f64, Logical>, (border, inner): (f64, f64), alpha: f32, scale: f64) -> Vec<ShellElement<R>>
+    fn border_elements<R>(
+        &mut self,
+        renderer: &mut R,
+        color: [u8; 3],
+        rect: Rectangle<f64, Logical>,
+        (border, inner): (f64, f64),
+        alpha: f32,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
         let r = rect.to_physical_precise_round::<_, i32>(scale);
         let (x0, y0, x1, y1) = (r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h);
         let width = ((border * scale).round() as i32).max(1);
-        let side = (((border + inner) * scale).round() as i32).min(r.size.w / 2).min(r.size.h / 2);
+        let side = (((border + inner) * scale).round() as i32)
+            .min(r.size.w / 2)
+            .min(r.size.h / 2);
         if side < width {
             return Vec::new();
         }
@@ -230,21 +333,43 @@ impl Highlight {
         let mut elements = Vec::new();
         let edges = [
             Rectangle::new((x0 + side, y0).into(), (x1 - x0 - 2 * side, width).into()),
-            Rectangle::new((x0 + side, y1 - width).into(), (x1 - x0 - 2 * side, width).into()),
+            Rectangle::new(
+                (x0 + side, y1 - width).into(),
+                (x1 - x0 - 2 * side, width).into(),
+            ),
             Rectangle::new((x0, y0 + side).into(), (width, y1 - y0 - 2 * side).into()),
-            Rectangle::new((x1 - width, y0 + side).into(), (width, y1 - y0 - 2 * side).into()),
+            Rectangle::new(
+                (x1 - width, y0 + side).into(),
+                (width, y1 - y0 - 2 * side).into(),
+            ),
         ];
         for (piece, edge) in self.edges.iter_mut().zip(edges) {
             if edge.size.w > 0 && edge.size.h > 0 {
                 elements.push(ShellElement::Solid(piece.element(edge, solid)));
             }
         }
-        let size: Size<i32, Logical> = Size::from(((side as f64 / scale).round() as i32, (side as f64 / scale).round() as i32));
+        let size: Size<i32, Logical> = Size::from((
+            (side as f64 / scale).round() as i32,
+            (side as f64 / scale).round() as i32,
+        ));
         let src = Rectangle::from_size((side as f64, side as f64).into());
-        let at = [(x0, y0), (x1 - side, y0), (x0, y1 - side), (x1 - side, y1 - side)];
+        let at = [
+            (x0, y0),
+            (x1 - side, y0),
+            (x0, y1 - side),
+            (x1 - side, y1 - side),
+        ];
         for (buffer, (x, y)) in self.corners.as_ref().unwrap().1.iter().zip(at) {
             let loc = smithay::utils::Point::<f64, Physical>::from((x as f64, y as f64));
-            if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, buffer, Some(alpha), Some(src), Some(size), Kind::Unspecified) {
+            if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                loc,
+                buffer,
+                Some(alpha),
+                Some(src),
+                Some(size),
+                Kind::Unspecified,
+            ) {
                 elements.push(ShellElement::Memory(e));
             }
         }
@@ -257,12 +382,32 @@ impl Subline {
     /// another display.
     pub fn highlight_update(&mut self, visible: usize) {
         let omega = self.recognizer.config.spring_omega;
-        let away = self.displays.keyboard.as_ref().is_some_and(|k| self.current_output() != Some(k));
+        let away = self
+            .displays
+            .keyboard
+            .as_ref()
+            .is_some_and(|k| self.current_output() != Some(k));
         let view = self.desk().shell.view;
         let grid = self.grid_at_hand();
-        let Subline { displays, grids, space, settings, .. } = self;
+        let Subline {
+            displays,
+            grids,
+            space,
+            settings,
+            ..
+        } = self;
         let desk = displays.desk_mut();
-        desk.highlight.update(visible, away, view, grids.get(grid), space, &desk.comings, &desk.grid_cells, settings, omega);
+        desk.highlight.update(
+            visible,
+            away,
+            view,
+            grids.get(grid),
+            space,
+            &desk.comings,
+            &desk.grid_cells,
+            settings,
+            omega,
+        );
     }
 
     /// The view changed without a new layout: the overview marks the focus however many windows.
@@ -279,7 +424,10 @@ fn corners(color: [u8; 3], side: i32, width: i32) -> [MemoryRenderBuffer; 4] {
     let mut top_left = vec![0.0f64; n * n];
     for y in 0..n {
         for x in 0..n {
-            let (dx, dy) = (side as f64 - (x as f64 + 0.5), side as f64 - (y as f64 + 0.5));
+            let (dx, dy) = (
+                side as f64 - (x as f64 + 0.5),
+                side as f64 - (y as f64 + 0.5),
+            );
             top_left[y * n + x] = (dx.hypot(dy) - radius + 0.5).clamp(0.0, 1.0);
         }
     }
@@ -287,14 +435,29 @@ fn corners(color: [u8; 3], side: i32, width: i32) -> [MemoryRenderBuffer; 4] {
         let mut pixels = vec![0u8; n * n * 4];
         for y in 0..n {
             for x in 0..n {
-                let (sx, sy) = (if flip_x { n - 1 - x } else { x }, if flip_y { n - 1 - y } else { y });
+                let (sx, sy) = (
+                    if flip_x { n - 1 - x } else { x },
+                    if flip_y { n - 1 - y } else { y },
+                );
                 let coverage = top_left[sy * n + sx];
                 let [r, g, b] = color.map(|c| (c as f64 * coverage).round() as u8);
                 let i = (y * n + x) * 4;
                 pixels[i..i + 4].copy_from_slice(&[b, g, r, (255.0 * coverage).round() as u8]);
             }
         }
-        MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (side, side), 1, Transform::Normal, None)
+        MemoryRenderBuffer::from_slice(
+            &pixels,
+            Fourcc::Argb8888,
+            (side, side),
+            1,
+            Transform::Normal,
+            None,
+        )
     };
-    [make(false, false), make(true, false), make(false, true), make(true, true)]
+    [
+        make(false, false),
+        make(true, false),
+        make(false, true),
+        make(true, true),
+    ]
 }

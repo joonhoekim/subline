@@ -184,26 +184,38 @@ impl Subline {
         self.lock.power.close();
         self.lock.leaving = None;
         self.lock.shown = crate::motion::Reveal::at(0.0);
-        self.lock.shown.aim(true, Instant::now(), self.recognizer.config.spring_omega);
+        self.lock
+            .shown
+            .aim(true, Instant::now(), self.recognizer.config.spring_omega);
         if command.is_empty() {
             tracing::info!("session locked");
             self.lock.holder = Holder::Own;
         } else {
             tracing::info!(command, "session locked: waiting for the lock client");
             self.lock.holder = Holder::Waiting;
-            match std::process::Command::new("sh").arg("-c").arg(&command).spawn() {
+            match std::process::Command::new("sh")
+                .arg("-c")
+                .arg(&command)
+                .spawn()
+            {
                 Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
                 Err(err) => tracing::warn!(%err, command, "lock.command"),
             }
             let since = self.lock.since;
-            let _ = self.loop_handle.insert_source(smithay::reexports::calloop::timer::Timer::from_duration(CLIENT_WAIT), move |_, _, state| {
-                if state.lock.locked && state.lock.holder == Holder::Waiting && state.lock.since == since {
-                    tracing::warn!("the lock client did not lock: the own lock stands in");
-                    state.lock.holder = Holder::StandingIn;
-                    state.request_redraw();
-                }
-                smithay::reexports::calloop::timer::TimeoutAction::Drop
-            });
+            let _ = self.loop_handle.insert_source(
+                smithay::reexports::calloop::timer::Timer::from_duration(CLIENT_WAIT),
+                move |_, _, state| {
+                    if state.lock.locked
+                        && state.lock.holder == Holder::Waiting
+                        && state.lock.since == since
+                    {
+                        tracing::warn!("the lock client did not lock: the own lock stands in");
+                        state.lock.holder = Holder::StandingIn;
+                        state.request_redraw();
+                    }
+                    smithay::reexports::calloop::timer::TimeoutAction::Drop
+                },
+            );
         }
         self.lock_await();
         self.osk.manual = false;
@@ -272,16 +284,33 @@ impl Subline {
         tracing::info!(holder = ?self.lock.holder, "session unlocked");
         let hangul = self.lock.hangul;
         let auth = std::mem::replace(&mut self.lock.auth, Authenticator::Refuse);
-        let (style, solids, answers, panel_timer) = (std::mem::take(&mut self.lock.style), std::mem::take(&mut self.lock.solids), self.lock.answers.take(), self.lock.panel_timer);
+        let (style, solids, answers, panel_timer) = (
+            std::mem::take(&mut self.lock.style),
+            std::mem::take(&mut self.lock.solids),
+            self.lock.answers.take(),
+            self.lock.panel_timer,
+        );
         // A client's own picture goes with its surfaces.
         let leaving = (self.lock.holder != Holder::Client).then(|| {
             let now = Instant::now();
             let mut reveal = crate::motion::Reveal::at(self.lock.shown.value(now).clamp(0.0, 1.0));
             reveal.aim(false, now, self.recognizer.config.spring_omega);
-            Leaving { panel: self.lock.holder.own().then(|| self.lock_panel()), reveal }
+            Leaving {
+                panel: self.lock.holder.own().then(|| self.lock_panel()),
+                reveal,
+            }
         });
         let since = self.lock.since;
-        self.lock = Lock { auth, style, solids, answers, panel_timer, leaving, since, ..Lock::default() };
+        self.lock = Lock {
+            auth,
+            style,
+            solids,
+            answers,
+            panel_timer,
+            leaving,
+            since,
+            ..Lock::default()
+        };
         self.osk.manual = false;
         self.osk_latin(!hangul);
         self.request_redraw();
@@ -321,7 +350,14 @@ impl Subline {
         if !self.lock.drawn.contains(output) {
             self.lock.drawn.push(output.clone());
         }
-        if self.displays.list.iter().map(|d| &d.output).chain(self.displays.mirrors.iter().map(|m| &m.output)).all(|o| self.lock.drawn.contains(o)) {
+        if self
+            .displays
+            .list
+            .iter()
+            .map(|d| &d.output)
+            .chain(self.displays.mirrors.iter().map(|m| &m.output))
+            .all(|o| self.lock.drawn.contains(o))
+        {
             self.lock_confirm();
         }
     }
@@ -347,7 +383,10 @@ impl Subline {
 
     /// The own lock failed: it stays locked, black, and takes no more input.
     fn lock_broke(&mut self, what: &str) {
-        tracing::error!(what, "the lock screen failed: the session stays locked, black");
+        tracing::error!(
+            what,
+            "the lock screen failed: the session stays locked, black"
+        );
         self.lock.holder = Holder::Broken;
         self.lock.unlock.reset();
         self.osk.manual = false;
@@ -363,18 +402,29 @@ impl Subline {
     }
 
     /// Display `output` while locked: the lock client's surface, the own lock screen, or black.
-    pub fn lock_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn lock_elements<R>(
+        &mut self,
+        output: &Output,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
         self.lock_check_client();
-        let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
+        let Some(view) = self.space.output_geometry(output) else {
+            return Vec::new();
+        };
         let shown = self.lock.shown.value(self.frame).clamp(0.0, 1.0) as f32;
         let mut elements = match self.lock.holder {
-            Holder::Client => self.lock_client_elements(output, renderer, scale, shown).unwrap_or_default(),
+            Holder::Client => self
+                .lock_client_elements(output, renderer, scale, shown)
+                .unwrap_or_default(),
             Holder::Own | Holder::StandingIn => {
                 let panel = self.lock_panel();
-                let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.lock_own_elements(output, view, renderer, scale, panel, shown)));
+                let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.lock_own_elements(output, view, renderer, scale, panel, shown)
+                }));
                 match drawn {
                     Ok(elements) => elements,
                     Err(_) => {
@@ -386,20 +436,37 @@ impl Subline {
             Holder::Waiting | Holder::Broken => Vec::new(),
         };
         self.lock.black.update(view.size, [0.0, 0.0, 0.0, 1.0]);
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&self.lock.black, view.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+            &self.lock.black,
+            view.loc.to_physical_precise_round(scale),
+            scale,
+            1.0,
+            Kind::Unspecified,
+        )));
         elements
     }
 
     /// Display `output` just unlocked: the lock as it was, fading away over the session.
-    pub fn lock_leaving_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn lock_leaving_elements<R>(
+        &mut self,
+        output: &Output,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
-        let Some(leaving) = &self.lock.leaving else { return Vec::new() };
-        let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
+        let Some(leaving) = &self.lock.leaving else {
+            return Vec::new();
+        };
+        let Some(view) = self.space.output_geometry(output) else {
+            return Vec::new();
+        };
         let shown = leaving.reveal.value(self.frame).clamp(0.0, 1.0) as f32;
         let mut elements = match leaving.panel.clone() {
-            Some(panel) => match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.lock_own_elements(output, view, renderer, scale, panel, shown))) {
+            Some(panel) => match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.lock_own_elements(output, view, renderer, scale, panel, shown)
+            })) {
                 Ok(elements) => elements,
                 Err(_) => {
                     self.lock.leaving = None;
@@ -409,7 +476,13 @@ impl Subline {
             None => Vec::new(),
         };
         self.lock.black.update(view.size, [0.0, 0.0, 0.0, 1.0]);
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&self.lock.black, view.loc.to_physical_precise_round(scale), scale, shown, Kind::Unspecified)));
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+            &self.lock.black,
+            view.loc.to_physical_precise_round(scale),
+            scale,
+            shown,
+            Kind::Unspecified,
+        )));
         elements
     }
 
@@ -433,7 +506,11 @@ impl Subline {
     pub fn lock_state(&self) -> LockState {
         let style = self.lock.style.name();
         if !self.lock.locked {
-            return LockState { tries: self.lock.unlock.tries, style, ..LockState::default() };
+            return LockState {
+                tries: self.lock.unlock.tries,
+                style,
+                ..LockState::default()
+            };
         }
         let own = self.lock.holder.own();
         LockState {
@@ -442,7 +519,11 @@ impl Subline {
             typed: self.lock.unlock.typed(),
             tries: self.lock.unlock.tries,
             style,
-            texts: if own { self.lock.texts.clone() } else { Vec::new() },
+            texts: if own {
+                self.lock.texts.clone()
+            } else {
+                Vec::new()
+            },
         }
     }
 

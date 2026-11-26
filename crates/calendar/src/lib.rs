@@ -72,7 +72,10 @@ pub struct Occurrence {
 impl Occurrence {
     /// Some of it is on `day`; one without length is on the day it starts.
     pub fn on(&self, day: NaiveDate) -> bool {
-        let (from, to) = (day.and_time(NaiveTime::MIN), (day + Duration::days(1)).and_time(NaiveTime::MIN));
+        let (from, to) = (
+            day.and_time(NaiveTime::MIN),
+            (day + Duration::days(1)).and_time(NaiveTime::MIN),
+        );
         self.start < to && (self.end > from || (self.end == self.start && self.start >= from))
     }
 }
@@ -88,7 +91,11 @@ struct Stamp {
 impl Stamp {
     fn of(path: &Path) -> Option<Self> {
         let meta = std::fs::metadata(path).ok()?;
-        Some(Self { modified: meta.modified().ok(), len: meta.len(), inode: meta.ino() })
+        Some(Self {
+            modified: meta.modified().ok(),
+            len: meta.len(),
+            inode: meta.ino(),
+        })
     }
 }
 
@@ -113,8 +120,17 @@ pub struct Vdir {
 }
 
 fn sorted(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut paths: Vec<PathBuf> = entries.filter_map(|e| Some(e.ok()?.path())).filter(|p| !p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.'))).collect();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| {
+            !p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with('.'))
+        })
+        .collect();
     paths.sort();
     paths
 }
@@ -127,7 +143,10 @@ fn first_line(path: &Path) -> Option<String> {
 
 impl Vdir {
     pub fn new(roots: Vec<PathBuf>) -> Self {
-        Self { roots, dirs: Vec::new() }
+        Self {
+            roots,
+            dirs: Vec::new(),
+        }
     }
 
     pub fn roots(&self) -> &[PathBuf] {
@@ -142,12 +161,23 @@ impl Vdir {
     pub fn scan(&mut self) -> bool {
         let mut old: Vec<Dir> = std::mem::take(&mut self.dirs);
         let mut changed = false;
-        let paths: Vec<PathBuf> = self.roots.iter().flat_map(|r| sorted(r)).filter(|p| p.is_dir()).collect();
+        let paths: Vec<PathBuf> = self
+            .roots
+            .iter()
+            .flat_map(|r| sorted(r))
+            .filter(|p| p.is_dir())
+            .collect();
         for (i, path) in paths.into_iter().enumerate() {
-            let fallback = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+            let fallback = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+                .to_owned();
             let calendar = Calendar {
                 name: first_line(&path.join("displayname")).unwrap_or(fallback),
-                color: first_line(&path.join("color")).and_then(|c| color(&c)).unwrap_or(PALETTE[i % PALETTE.len()]),
+                color: first_line(&path.join("color"))
+                    .and_then(|c| color(&c))
+                    .unwrap_or(PALETTE[i % PALETTE.len()]),
             };
             let (mut kept, was) = match old.iter().position(|d| d.path == path) {
                 Some(i) => {
@@ -158,15 +188,23 @@ impl Vdir {
             };
             changed |= was.as_ref() != Some(&calendar);
             let mut files = BTreeMap::new();
-            for file in sorted(&path).into_iter().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ics"))) {
-                let Some(stamp) = Stamp::of(&file) else { continue };
+            for file in sorted(&path)
+                .into_iter()
+                .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ics")))
+            {
+                let Some(stamp) = Stamp::of(&file) else {
+                    continue;
+                };
                 match kept.remove(&file) {
                     Some(f) if f.stamp == stamp => {
                         files.insert(file, f);
                     }
                     _ => {
                         changed = true;
-                        let events = match std::fs::read_to_string(&file).map_err(|e| e.to_string()).and_then(|t| ics::parse(&t)) {
+                        let events = match std::fs::read_to_string(&file)
+                            .map_err(|e| e.to_string())
+                            .and_then(|t| ics::parse(&t))
+                        {
                             Ok(events) => events,
                             Err(err) => {
                                 tracing::debug!(file = %file.display(), %err, "an event file not read");
@@ -178,7 +216,11 @@ impl Vdir {
                 }
             }
             changed |= !kept.is_empty();
-            self.dirs.push(Dir { path, calendar, files });
+            self.dirs.push(Dir {
+                path,
+                calendar,
+                files,
+            });
         }
         changed |= !old.is_empty();
         changed
@@ -192,7 +234,13 @@ impl Vdir {
         for (c, dir) in self.dirs.iter().enumerate() {
             for file in dir.files.values() {
                 for (i, span) in ics::occurrences(&file.events, from, to, zone) {
-                    out.push(Occurrence { calendar: c, title: file.events[i].title.clone(), start: span.start, end: span.end, all_day: span.all_day });
+                    out.push(Occurrence {
+                        calendar: c,
+                        title: file.events[i].title.clone(),
+                        start: span.start,
+                        end: span.end,
+                        all_day: span.all_day,
+                    });
                 }
             }
         }
@@ -211,8 +259,16 @@ mod tests {
 
     #[test]
     fn months_are_shown_from_their_first_sunday() {
-        assert_eq!(grid_start(2026, 10), day(2026, 9, 27), "October 2026 starts on a Thursday");
-        assert_eq!(grid_start(2026, 11), day(2026, 11, 1), "and November on a Sunday");
+        assert_eq!(
+            grid_start(2026, 10),
+            day(2026, 9, 27),
+            "October 2026 starts on a Thursday"
+        );
+        assert_eq!(
+            grid_start(2026, 11),
+            day(2026, 11, 1),
+            "and November on a Sunday"
+        );
         assert_eq!(add_months(2026, 12, 1), (2027, 1));
         assert_eq!(add_months(2026, 1, -1), (2025, 12));
         assert_eq!(add_months(2026, 10, -22), (2024, 12));
@@ -227,27 +283,61 @@ mod tests {
     }
 
     fn event(uid: &str, summary: &str, start: &str) -> String {
-        format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:{summary}\r\nDTSTART:{start}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:{summary}\r\nDTSTART:{start}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
     }
 
     #[test]
     fn a_vdir_is_read_once_and_again_where_it_changed() {
         let root = std::env::temp_dir().join(format!("subline-vdir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        write(&root.join("work/a.ics"), &event("a", "Review", "20261014T100000Z"));
+        write(
+            &root.join("work/a.ics"),
+            &event("a", "Review", "20261014T100000Z"),
+        );
         write(&root.join("work/displayname"), "Work\n");
         write(&root.join("work/color"), "#ff0000\n");
-        write(&root.join("home/b.ics"), &event("b", "Dinner", "20261014T190000Z"));
-        write(&root.join("home/broken.ics"), "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n");
+        write(
+            &root.join("home/b.ics"),
+            &event("b", "Dinner", "20261014T190000Z"),
+        );
+        write(
+            &root.join("home/broken.ics"),
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n",
+        );
         write(&root.join("home/notes.txt"), "not an event");
         let mut vdir = Vdir::new(vec![root.clone(), root.join("missing")]);
         assert!(vdir.scan());
-        assert_eq!(vdir.calendars(), [Calendar { name: "home".into(), color: PALETTE[0] }, Calendar { name: "Work".into(), color: [255, 0, 0] }]);
-        let today = |v: &Vdir| v.occurrences(day(2026, 10, 14), day(2026, 10, 15), Tz::UTC).into_iter().map(|o| (o.calendar, o.title)).collect::<Vec<_>>();
-        assert_eq!(today(&vdir), [(1, "Review".to_owned()), (0, "Dinner".to_owned())]);
+        assert_eq!(
+            vdir.calendars(),
+            [
+                Calendar {
+                    name: "home".into(),
+                    color: PALETTE[0]
+                },
+                Calendar {
+                    name: "Work".into(),
+                    color: [255, 0, 0]
+                }
+            ]
+        );
+        let today = |v: &Vdir| {
+            v.occurrences(day(2026, 10, 14), day(2026, 10, 15), Tz::UTC)
+                .into_iter()
+                .map(|o| (o.calendar, o.title))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            today(&vdir),
+            [(1, "Review".to_owned()), (0, "Dinner".to_owned())]
+        );
         assert!(!vdir.scan(), "nothing changed");
 
-        write(&root.join("home/b.ics"), &event("b", "Late dinner", "20261014T200000Z"));
+        write(
+            &root.join("home/b.ics"),
+            &event("b", "Late dinner", "20261014T200000Z"),
+        );
         std::fs::remove_file(root.join("work/a.ics")).unwrap();
         assert!(vdir.scan());
         assert_eq!(today(&vdir), [(0, "Late dinner".to_owned())]);
@@ -262,11 +352,24 @@ mod tests {
     #[test]
     fn an_occurrence_is_on_the_days_it_touches() {
         let at = |d: u32, h: u32| day(2026, 10, d).and_hms_opt(h, 0, 0).unwrap();
-        let o = |start, end, all_day| Occurrence { calendar: 0, title: String::new(), start, end, all_day };
+        let o = |start, end, all_day| Occurrence {
+            calendar: 0,
+            title: String::new(),
+            start,
+            end,
+            all_day,
+        };
         let night = o(at(14, 22), at(15, 2), false);
-        assert!(night.on(day(2026, 10, 14)) && night.on(day(2026, 10, 15)) && !night.on(day(2026, 10, 16)));
+        assert!(
+            night.on(day(2026, 10, 14))
+                && night.on(day(2026, 10, 15))
+                && !night.on(day(2026, 10, 16))
+        );
         let trip = o(at(13, 0), at(16, 0), true);
-        assert!(trip.on(day(2026, 10, 15)) && !trip.on(day(2026, 10, 16)), "the end is the midnight after");
+        assert!(
+            trip.on(day(2026, 10, 15)) && !trip.on(day(2026, 10, 16)),
+            "the end is the midnight after"
+        );
         let reminder = o(at(14, 0), at(14, 0), false);
         assert!(reminder.on(day(2026, 10, 14)) && !reminder.on(day(2026, 10, 13)));
     }

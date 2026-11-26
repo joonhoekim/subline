@@ -69,7 +69,11 @@ pub struct DndLog {
 pub enum DndAsk {
     /// A drag of `payload` from the last touch (or else the last press), with a square icon of
     /// that colour if one is given.
-    Drag { touch: bool, icon: Option<u32>, payload: String },
+    Drag {
+        touch: bool,
+        icon: Option<u32>,
+        payload: String,
+    },
     /// The source destroyed mid-drag, as an app that gave up.
     DropSource,
 }
@@ -86,10 +90,28 @@ pub struct DndWindow {
 impl DndWindow {
     pub fn open(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
         let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
-        let (log, drawn, ask, stop) = (Arc::new(DndLog::default()), Arc::new(AtomicU32::new(0)), Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)));
-        let (log2, drawn2, ask2, stop2, app_id) = (log.clone(), drawn.clone(), ask.clone(), stop.clone(), app_id.to_owned());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, log2, drawn2, ask2, stop2));
-        Self { log, drawn, ask, stop, thread: Some(thread) }
+        let (log, drawn, ask, stop) = (
+            Arc::new(DndLog::default()),
+            Arc::new(AtomicU32::new(0)),
+            Arc::new(Mutex::new(None)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let (log2, drawn2, ask2, stop2, app_id) = (
+            log.clone(),
+            drawn.clone(),
+            ask.clone(),
+            stop.clone(),
+            app_id.to_owned(),
+        );
+        let thread =
+            std::thread::spawn(move || run(stream, &app_id, color, log2, drawn2, ask2, stop2));
+        Self {
+            log,
+            drawn,
+            ask,
+            stop,
+            thread: Some(thread),
+        }
     }
 
     pub fn ask(&self, ask: DndAsk) {
@@ -97,7 +119,11 @@ impl DndWindow {
     }
 
     pub fn drag(&self, touch: bool, icon: Option<u32>, payload: &str) {
-        self.ask(DndAsk::Drag { touch, icon, payload: payload.to_owned() });
+        self.ask(DndAsk::Drag {
+            touch,
+            icon,
+            payload: payload.to_owned(),
+        });
     }
 
     pub fn received(&self) -> Option<String> {
@@ -140,14 +166,24 @@ struct State {
     kinds: Vec<String>,
 }
 
-fn run(stream: UnixStream, app_id: &str, color: u32, log: Arc<DndLog>, drawn: Arc<AtomicU32>, ask: Arc<Mutex<Option<DndAsk>>>, stop: Arc<AtomicBool>) {
+fn run(
+    stream: UnixStream,
+    app_id: &str,
+    color: u32,
+    log: Arc<DndLog>,
+    drawn: Arc<AtomicU32>,
+    ask: Arc<Mutex<Option<DndAsk>>>,
+    stop: Arc<AtomicBool>,
+) {
     let conn = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
     let qh = queue.handle();
     let compositor = CompositorState::bind(&globals, &qh).unwrap();
     let xdg = XdgShell::bind(&globals, &qh).unwrap();
     let shm = Shm::bind(&globals, &qh).unwrap();
-    let manager: WlDataDeviceManager = globals.bind(&qh, 3..=3, Manager).expect("wl_data_device_manager");
+    let manager: WlDataDeviceManager = globals
+        .bind(&qh, 3..=3, Manager)
+        .expect("wl_data_device_manager");
     let window = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
     window.set_app_id(app_id);
     window.commit();
@@ -177,7 +213,11 @@ fn run(stream: UnixStream, app_id: &str, color: u32, log: Arc<DndLog>, drawn: Ar
         }
         queue.flush().unwrap();
         if let Some(guard) = queue.prepare_read() {
-            let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let mut pfd = libc::pollfd {
+                fd: guard.connection_fd().as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
             // Safety: one valid pollfd for the duration of the call.
             if unsafe { libc::poll(&mut pfd, 1, 20) } > 0 {
                 let _ = guard.read();
@@ -194,17 +234,35 @@ fn run(stream: UnixStream, app_id: &str, color: u32, log: Arc<DndLog>, drawn: Ar
 impl State {
     fn asked(&mut self, ask: DndAsk, qh: &QueueHandle<Self>) {
         match ask {
-            DndAsk::Drag { touch, icon, payload } => {
-                let Some(device) = &self.device else { panic!("no data device") };
+            DndAsk::Drag {
+                touch,
+                icon,
+                payload,
+            } => {
+                let Some(device) = &self.device else {
+                    panic!("no data device")
+                };
                 let source = self.manager.create_data_source(qh, Source);
                 source.offer(TEXT.to_owned());
                 source.offer("text/plain".to_owned());
                 source.set_actions(DndAction::Copy | DndAction::Move);
-                let serial = if touch { self.log.touch.load(Ordering::Relaxed) } else { self.log.press.load(Ordering::Relaxed) };
+                let serial = if touch {
+                    self.log.touch.load(Ordering::Relaxed)
+                } else {
+                    self.log.press.load(Ordering::Relaxed)
+                };
                 let icon = icon.map(|color| (self.compositor.create_surface(qh), color));
-                device.start_drag(Some(&source), self.window.wl_surface(), icon.as_ref().map(|(s, _)| s), serial);
+                device.start_drag(
+                    Some(&source),
+                    self.window.wl_surface(),
+                    icon.as_ref().map(|(s, _)| s),
+                    serial,
+                );
                 if let Some((surface, color)) = icon {
-                    let (buffer, canvas) = self.pool.create_buffer(32, 32, 32 * 4, wl_shm::Format::Argb8888).unwrap();
+                    let (buffer, canvas) = self
+                        .pool
+                        .create_buffer(32, 32, 32 * 4, wl_shm::Format::Argb8888)
+                        .unwrap();
                     for px in canvas.chunks_exact_mut(4) {
                         px.copy_from_slice(&color.to_le_bytes());
                     }
@@ -224,7 +282,15 @@ impl State {
     }
 
     fn draw(&mut self, width: u32, height: u32) {
-        let (buffer, canvas) = self.pool.create_buffer(width as i32, height as i32, width as i32 * 4, wl_shm::Format::Argb8888).unwrap();
+        let (buffer, canvas) = self
+            .pool
+            .create_buffer(
+                width as i32,
+                height as i32,
+                width as i32 * 4,
+                wl_shm::Format::Argb8888,
+            )
+            .unwrap();
         for px in canvas.chunks_exact_mut(4) {
             px.copy_from_slice(&self.color.to_le_bytes());
         }
@@ -239,7 +305,14 @@ impl State {
 impl WindowHandler for State {
     fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {}
 
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window, configure: WindowConfigure, _: u32) {
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &Window,
+        configure: WindowConfigure,
+        _: u32,
+    ) {
         let width = configure.new_size.0.map_or(256, |v| v.get());
         let height = configure.new_size.1.map_or(256, |v| v.get());
         self.draw(width, height);
@@ -247,11 +320,39 @@ impl WindowHandler for State {
 }
 
 impl CompositorHandler for State {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
-    fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: i32,
+    ) {
+    }
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
-    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
 }
 
 impl OutputHandler for State {
@@ -281,7 +382,13 @@ impl SeatHandler for State {
         &mut self.seat
     }
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
-    fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
         if self.device.is_none() {
             self.device = Some(self.manager.get_data_device(&seat, qh, Device));
         }
@@ -292,7 +399,14 @@ impl SeatHandler for State {
             self.touch = Some(seat.get_touch(qh, Touch));
         }
     }
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, _: Capability) {}
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        _: Capability,
+    ) {
+    }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
 }
 
@@ -304,25 +418,53 @@ struct Pointer;
 struct Touch;
 
 impl Dispatch<WlDataDeviceManager, Manager> for State {
-    fn event(_: &mut Self, _: &WlDataDeviceManager, _: <WlDataDeviceManager as wayland_client::Proxy>::Event, _: &Manager, _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &WlDataDeviceManager,
+        _: <WlDataDeviceManager as wayland_client::Proxy>::Event,
+        _: &Manager,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl Dispatch<wl_pointer::WlPointer, Pointer> for State {
-    fn event(state: &mut Self, _: &wl_pointer::WlPointer, event: wl_pointer::Event, _: &Pointer, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        _: &Pointer,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
             wl_pointer::Event::Enter { .. } => {
                 state.log.pointer_enters.fetch_add(1, Ordering::Relaxed);
             }
-            wl_pointer::Event::Button { serial, state: WEnum::Value(wl_pointer::ButtonState::Pressed), .. } => state.log.press.store(serial, Ordering::Relaxed),
+            wl_pointer::Event::Button {
+                serial,
+                state: WEnum::Value(wl_pointer::ButtonState::Pressed),
+                ..
+            } => state.log.press.store(serial, Ordering::Relaxed),
             _ => {}
         }
     }
 }
 
 impl Dispatch<wl_touch::WlTouch, Touch> for State {
-    fn event(state: &mut Self, _: &wl_touch::WlTouch, event: wl_touch::Event, _: &Touch, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        _: &Touch,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
-            wl_touch::Event::Down { serial, .. } => state.log.touch.store(serial, Ordering::Relaxed),
+            wl_touch::Event::Down { serial, .. } => {
+                state.log.touch.store(serial, Ordering::Relaxed)
+            }
             wl_touch::Event::Cancel => {
                 state.log.touch_cancels.fetch_add(1, Ordering::Relaxed);
             }
@@ -332,7 +474,14 @@ impl Dispatch<wl_touch::WlTouch, Touch> for State {
 }
 
 impl Dispatch<WlDataDevice, Device> for State {
-    fn event(state: &mut Self, _: &WlDataDevice, event: wl_data_device::Event, _: &Device, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &WlDataDevice,
+        event: wl_data_device::Event,
+        _: &Device,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         let log = state.log.clone();
         match event {
             wl_data_device::Event::DataOffer { .. } => state.kinds.clear(),
@@ -384,7 +533,14 @@ impl Dispatch<WlDataDevice, Device> for State {
 }
 
 impl Dispatch<WlDataOffer, Offer> for State {
-    fn event(state: &mut Self, _: &WlDataOffer, event: wl_data_offer::Event, _: &Offer, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &WlDataOffer,
+        event: wl_data_offer::Event,
+        _: &Offer,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let wl_data_offer::Event::Offer { mime_type } = event {
             state.kinds.push(mime_type);
         }
@@ -392,12 +548,23 @@ impl Dispatch<WlDataOffer, Offer> for State {
 }
 
 impl Dispatch<WlDataSource, Source> for State {
-    fn event(state: &mut Self, source: &WlDataSource, event: wl_data_source::Event, _: &Source, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        source: &WlDataSource,
+        event: wl_data_source::Event,
+        _: &Source,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         let log = &state.log;
         match event {
             wl_data_source::Event::Send { fd, .. } => {
                 log.sends.fetch_add(1, Ordering::Relaxed);
-                let payload = state.source.as_ref().map(|(_, p)| p.clone()).unwrap_or_default();
+                let payload = state
+                    .source
+                    .as_ref()
+                    .map(|(_, p)| p.clone())
+                    .unwrap_or_default();
                 let _ = std::fs::File::from(fd).write_all(payload.as_bytes());
             }
             wl_data_source::Event::Cancelled => {

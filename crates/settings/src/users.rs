@@ -119,7 +119,11 @@ fn build(sys: System) -> Rc<Page> {
         this.real_name.connect_apply(move |row| {
             let Some(this) = weak.upgrade() else { return };
             if !this.sys.filling() {
-                this.call("SetRealName", row.text().trim().to_owned(), tr!("users-name-failed"));
+                this.call(
+                    "SetRealName",
+                    row.text().trim().to_owned(),
+                    tr!("users-name-failed"),
+                );
             }
         });
     }
@@ -129,7 +133,13 @@ fn build(sys: System) -> Rc<Page> {
     }
     {
         let this = this.clone();
-        remove.connect_clicked(move |_| this.call("SetIconFile", String::new(), tr!("users-picture-remove-failed")));
+        remove.connect_clicked(move |_| {
+            this.call(
+                "SetIconFile",
+                String::new(),
+                tr!("users-picture-remove-failed"),
+            )
+        });
     }
     {
         let this = this.clone();
@@ -163,14 +173,18 @@ impl SystemPage for Page {
         let real: String = bus::get(&props, "RealName").unwrap_or_default();
         let icon: String = bus::get(&props, "IconFile").unwrap_or_default();
         self.user_name.set_text(&login);
-        self.avatar.set_text(Some(if real.is_empty() { &login } else { &real }));
-        let texture = (!icon.is_empty()).then(|| gdk::Texture::from_filename(&icon).ok()).flatten();
+        self.avatar
+            .set_text(Some(if real.is_empty() { &login } else { &real }));
+        let texture = (!icon.is_empty())
+            .then(|| gdk::Texture::from_filename(&icon).ok())
+            .flatten();
         self.avatar.set_custom_image(texture.as_ref());
         self.remove.set_visible(texture.is_some());
         if !widgets::is_editing(&self.real_name) && self.real_name.text() != real {
             self.sys.fill(|| self.real_name.set_text(&real));
         }
-        self.kind.set_subtitle(&account_type(bus::get(&props, "AccountType").unwrap_or(0)));
+        self.kind
+            .set_subtitle(&account_type(bus::get(&props, "AccountType").unwrap_or(0)));
     }
 }
 
@@ -180,7 +194,10 @@ impl Page {
             return Ok(p.clone());
         }
         let uid = unsafe { libc::getuid() } as i64;
-        let path: OwnedObjectPath = bus::proxy(&self.sys.bus, ACCOUNTS, ACCOUNTS_PATH, ACCOUNTS).await?.call("FindUserById", &(uid,)).await?;
+        let path: OwnedObjectPath = bus::proxy(&self.sys.bus, ACCOUNTS, ACCOUNTS_PATH, ACCOUNTS)
+            .await?
+            .call("FindUserById", &(uid,))
+            .await?;
         self.path.replace(Some(path.clone()));
         Ok(path)
     }
@@ -189,7 +206,17 @@ impl Page {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let result = match this.user().await {
-                Ok(path) => bus::call_auth(&this.sys.bus, ACCOUNTS, &path, USER, method, &(arg.as_str(),)).await,
+                Ok(path) => {
+                    bus::call_auth(
+                        &this.sys.bus,
+                        ACCOUNTS,
+                        &path,
+                        USER,
+                        method,
+                        &(arg.as_str(),),
+                    )
+                    .await
+                }
                 Err(e) => Err(e),
             };
             if let Err(err) = result {
@@ -205,16 +232,26 @@ impl Page {
         filter.add_pixbuf_formats();
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
-        let dialog = gtk::FileDialog::builder().title(tr!("users-picture-dialog")).modal(true).filters(&filters).build();
+        let dialog = gtk::FileDialog::builder()
+            .title(tr!("users-picture-dialog"))
+            .modal(true)
+            .filters(&filters)
+            .build();
         if let Some(pictures) = glib::user_special_dir(glib::UserDirectory::Pictures) {
             dialog.set_initial_folder(Some(&gio::File::for_path(pictures)));
         }
         let window = self.sys.ui.window.clone();
         glib::spawn_future_local(async move {
-            let Ok(file) = dialog.open_future(Some(&window)).await else { return };
+            let Ok(file) = dialog.open_future(Some(&window)).await else {
+                return;
+            };
             let Some(path) = file.path() else { return };
             match picture(&path) {
-                Ok(made) => self.call("SetIconFile", made.to_string_lossy().into_owned(), tr!("users-picture-failed")),
+                Ok(made) => self.call(
+                    "SetIconFile",
+                    made.to_string_lossy().into_owned(),
+                    tr!("users-picture-failed"),
+                ),
                 Err(err) => self.sys.ui.report(&tr!("users-picture-read-failed"), err),
             }
         });
@@ -285,7 +322,12 @@ impl PasswordDialog {
         buttons.append(&cancel);
         buttons.append(&change);
         let column = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        for margin in [gtk::Widget::set_margin_top, gtk::Widget::set_margin_bottom, gtk::Widget::set_margin_start, gtk::Widget::set_margin_end] {
+        for margin in [
+            gtk::Widget::set_margin_top,
+            gtk::Widget::set_margin_bottom,
+            gtk::Widget::set_margin_start,
+            gtk::Widget::set_margin_end,
+        ] {
             margin(column.upcast_ref(), 12);
         }
         column.append(&about);
@@ -294,14 +336,33 @@ impl PasswordDialog {
         column.append(&buttons);
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
-        view.set_content(Some(&gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(&column).build()));
+        view.set_content(Some(
+            &gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .propagate_natural_height(true)
+                .child(&column)
+                .build(),
+        ));
         let dialog = adw::Dialog::new();
         dialog.set_title(&tr!("users-password-change"));
         dialog.set_content_width(440);
         dialog.set_child(Some(&view));
         dialog.set_default_widget(Some(&change));
 
-        let this = Rc::new(PasswordDialog { ui, dialog, fields, current, new, again, hint, spinner, cancel, change, refused: RefCell::default(), running: Cell::new(false) });
+        let this = Rc::new(PasswordDialog {
+            ui,
+            dialog,
+            fields,
+            current,
+            new,
+            again,
+            hint,
+            spinner,
+            cancel,
+            change,
+            refused: RefCell::default(),
+            running: Cell::new(false),
+        });
         for row in [&this.current, &this.new, &this.again] {
             let weak = Rc::downgrade(&this);
             row.connect_changed(move |_| {
@@ -336,7 +397,11 @@ impl PasswordDialog {
     /// typed, else what is still missing.
     fn show(&self) {
         let running = self.running.get();
-        let problem = if self.current.text().is_empty() { Some(tr!("users-password-current-needed")) } else { new_password_problem(&self.new.text(), &self.again.text()) };
+        let problem = if self.current.text().is_empty() {
+            Some(tr!("users-password-current-needed"))
+        } else {
+            new_password_problem(&self.new.text(), &self.again.text())
+        };
         let refused = self.refused.borrow().clone();
         if refused.is_some() {
             self.hint.remove_css_class("dim-label");
@@ -366,7 +431,9 @@ impl PasswordDialog {
         self.show();
         let (old, new) = (self.current.text().to_string(), self.new.text().to_string());
         glib::spawn_future_local(async move {
-            let outcome = gio::spawn_blocking(move || passwd::change(&["passwd"], &old, &new)).await.unwrap_or_else(|_| passwd::Outcome::Failed(tr!("users-passwd-failed")));
+            let outcome = gio::spawn_blocking(move || passwd::change(&["passwd"], &old, &new))
+                .await
+                .unwrap_or_else(|_| passwd::Outcome::Failed(tr!("users-passwd-failed")));
             let (why, emptied): (String, &[&adw::PasswordEntryRow]) = match outcome {
                 passwd::Outcome::Changed => {
                     self.dialog.set_can_close(true);
@@ -375,7 +442,10 @@ impl PasswordDialog {
                     return;
                 }
                 passwd::Outcome::WrongCurrent => (tr!("users-password-wrong"), &[&self.current]),
-                passwd::Outcome::Rejected(why) => (tr!("users-password-rejected-why", why = why), &[&self.new, &self.again]),
+                passwd::Outcome::Rejected(why) => (
+                    tr!("users-password-rejected-why", why = why),
+                    &[&self.new, &self.again],
+                ),
                 passwd::Outcome::Failed(why) => (tr!("users-password-failed", why = why), &[]),
             };
             for row in emptied {
@@ -399,7 +469,9 @@ fn picture(path: &std::path::Path) -> Result<PathBuf, String> {
     let (x, y, side) = square(pixbuf.width(), pixbuf.height());
     let cut = pixbuf.new_subpixbuf(x, y, side, side);
     let size = side.min(PICTURE);
-    let scaled = cut.scale_simple(size, size, gdk_pixbuf::InterpType::Bilinear).ok_or_else(|| tr!("users-picture-scale-failed"))?;
+    let scaled = cut
+        .scale_simple(size, size, gdk_pixbuf::InterpType::Bilinear)
+        .ok_or_else(|| tr!("users-picture-scale-failed"))?;
     let dir = glib::user_cache_dir().join("subline-settings");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let out = dir.join("face.png");
@@ -421,13 +493,24 @@ mod tests {
     #[test]
     fn password_checks() {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
-            assert_eq!(new_password_problem("", "").as_deref(), Some("새 비밀번호를 적는다"));
-            assert_eq!(new_password_problem("abc", "").as_deref(), Some("한 번 더 적는다"));
-            assert_eq!(new_password_problem("abc", "abd").as_deref(), Some("두 비밀번호가 다르다"));
+            assert_eq!(
+                new_password_problem("", "").as_deref(),
+                Some("새 비밀번호를 적는다")
+            );
+            assert_eq!(
+                new_password_problem("abc", "").as_deref(),
+                Some("한 번 더 적는다")
+            );
+            assert_eq!(
+                new_password_problem("abc", "abd").as_deref(),
+                Some("두 비밀번호가 다르다")
+            );
             assert_eq!(account_type(1), "관리자");
             assert_eq!(account_type(0), "일반 사용자");
         });
-        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(account_type(1), "Administrator"));
+        subline_i18n::with_lang(subline_i18n::Lang::En, || {
+            assert_eq!(account_type(1), "Administrator")
+        });
         assert_eq!(new_password_problem("abc", "abc"), None);
     }
 }

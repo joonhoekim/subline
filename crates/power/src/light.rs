@@ -16,7 +16,8 @@ pub const STEP: Duration = Duration::from_millis(100);
 
 /// The backlight `lux` asks for, 0.05..1.
 pub fn level(lux: f64) -> f64 {
-    (FLOOR + (1.0 - FLOOR) * (1.0 + lux.max(0.0)).log10() / (1.0 + FULL_LUX).log10()).clamp(FLOOR, 1.0)
+    (FLOOR + (1.0 - FLOOR) * (1.0 + lux.max(0.0)).log10() / (1.0 + FULL_LUX).log10())
+        .clamp(FLOOR, 1.0)
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -40,7 +41,8 @@ impl Auto {
 
     /// Where it is going, with the owner's adjustment.
     pub fn target(&self) -> Option<f64> {
-        self.lux.map(|lux| (level(lux) + self.offset).clamp(crate::DIMMEST, 1.0))
+        self.lux
+            .map(|lux| (level(lux) + self.offset).clamp(crate::DIMMEST, 1.0))
     }
 
     pub fn is_moving(&self) -> bool {
@@ -55,7 +57,9 @@ impl Auto {
     /// The backlight to set at `now`, given what it is (`None` without one); `held` while the
     /// screen is dimmed or off, when nothing moves and nothing is learned.
     pub fn step(&mut self, backlight: Option<f64>, held: bool, now: Instant) -> Option<f64> {
-        let (Some(current), Some(lux)) = (backlight, self.lux) else { return None };
+        let (Some(current), Some(lux)) = (backlight, self.lux) else {
+            return None;
+        };
         if held {
             self.ramp = None;
             return None;
@@ -122,7 +126,11 @@ mod tests {
     fn it_ramps_to_the_light_and_keeps_the_owners_adjustment() {
         let mut now = Instant::now();
         let mut auto = Auto::default();
-        assert_eq!(auto.step(Some(0.5), false, now), None, "nothing without a reading");
+        assert_eq!(
+            auto.step(Some(0.5), false, now),
+            None,
+            "nothing without a reading"
+        );
         auto.light(10.0);
         let first = auto.step(Some(0.5), false, now);
         assert_eq!(first, None, "the ramp starts where the backlight is");
@@ -154,7 +162,11 @@ mod tests {
         assert_eq!(auto.step(Some(b), false, now), None, "a flicker of light");
         assert!(!auto.is_moving());
         auto.light(1000.0);
-        assert_eq!(auto.step(Some(b * 0.4), true, now), None, "dimmed: neither moved nor learned");
+        assert_eq!(
+            auto.step(Some(b * 0.4), true, now),
+            None,
+            "dimmed: neither moved nor learned"
+        );
         assert_eq!(auto.offset, 0.0);
         auto.step(Some(b), false, now);
         assert!(auto.is_moving(), "undimmed, it follows the light again");

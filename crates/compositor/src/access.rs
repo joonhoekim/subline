@@ -23,7 +23,11 @@ impl Subline {
     /// After the settings change: the shell follows at once, apps when told.
     pub fn access_apply(&mut self) {
         let s = &self.settings;
-        let (text_scale, cursor_size, motion) = (s.number("appearance.text_scale"), s.number("appearance.cursor_size").round() as u32, s.choice("appearance.motion"));
+        let (text_scale, cursor_size, motion) = (
+            s.number("appearance.text_scale"),
+            s.number("appearance.cursor_size").round() as u32,
+            s.choice("appearance.motion"),
+        );
         let reduce = motion != "full";
         subline_motion::set_pace(if reduce { REDUCED_PACE } else { 1.0 });
         subline_motion::set_off(motion == "off");
@@ -38,15 +42,25 @@ impl Subline {
         if !self.accent.tell || !self.settings.flag("appearance.sync_apps") {
             return;
         }
-        let told = Told { text_scale, cursor_size, animations: !reduce };
+        let told = Told {
+            text_scale,
+            cursor_size,
+            animations: !reduce,
+        };
         if self.access.told == Some(told) {
             return;
         }
         self.access.told = Some(told);
         std::thread::spawn(move || {
-            crate::accent::gsettings_set("text-scaling-factor", &format!("{:?}", (told.text_scale * 100.0).round() / 100.0));
+            crate::accent::gsettings_set(
+                "text-scaling-factor",
+                &format!("{:?}", (told.text_scale * 100.0).round() / 100.0),
+            );
             crate::accent::gsettings_set("cursor-size", &told.cursor_size.to_string());
-            crate::accent::gsettings_set("enable-animations", if told.animations { "true" } else { "false" });
+            crate::accent::gsettings_set(
+                "enable-animations",
+                if told.animations { "true" } else { "false" },
+            );
         });
     }
 }

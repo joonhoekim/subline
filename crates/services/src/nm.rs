@@ -30,22 +30,37 @@ const DEVICE_WIFI: u32 = 2;
 
 /// The Wi-Fi devices and their states.
 pub fn wifi_devices(conn: &Connection) -> Vec<(u32, OwnedObjectPath)> {
-    let paths: Vec<OwnedObjectPath> = proxy(conn, NM, NM_PATH, NM).and_then(|p| p.call("GetDevices", &())).unwrap_or_default();
+    let paths: Vec<OwnedObjectPath> = proxy(conn, NM, NM_PATH, NM)
+        .and_then(|p| p.call("GetDevices", &()))
+        .unwrap_or_default();
     paths
         .into_iter()
         .filter_map(|path| {
             let device = proxy(conn, NM, path.clone(), DEVICE).ok()?;
-            (device.get_property::<u32>("DeviceType").ok()? == DEVICE_WIFI).then(|| (device.get_property::<u32>("State").unwrap_or(0), path))
+            (device.get_property::<u32>("DeviceType").ok()? == DEVICE_WIFI)
+                .then(|| (device.get_property::<u32>("State").unwrap_or(0), path))
         })
         .collect()
 }
 
 /// Where Wi-Fi switched to `on` is, and its device's last scan: the little a switch is followed by.
 pub fn phase(conn: &Connection, on: bool) -> (Phase, Option<i64>) {
-    let enabled = proxy(conn, NM, NM_PATH, NM).and_then(|p| p.get_property::<bool>("WirelessEnabled")).unwrap_or(!on);
-    let device = wifi_devices(conn).into_iter().max_by_key(|(state, _)| *state);
-    let last_scan = device.as_ref().and_then(|(_, path)| proxy(conn, NM, path.clone(), WIRELESS).ok()?.get_property::<i64>("LastScan").ok());
-    (wifi::phase(on, enabled, device.map(|(state, _)| state)), last_scan)
+    let enabled = proxy(conn, NM, NM_PATH, NM)
+        .and_then(|p| p.get_property::<bool>("WirelessEnabled"))
+        .unwrap_or(!on);
+    let device = wifi_devices(conn)
+        .into_iter()
+        .max_by_key(|(state, _)| *state);
+    let last_scan = device.as_ref().and_then(|(_, path)| {
+        proxy(conn, NM, path.clone(), WIRELESS)
+            .ok()?
+            .get_property::<i64>("LastScan")
+            .ok()
+    });
+    (
+        wifi::phase(on, enabled, device.map(|(state, _)| state)),
+        last_scan,
+    )
 }
 
 /// Wi-Fi as NetworkManager has it now.
@@ -68,7 +83,10 @@ impl Wifi {
     /// The name of the network in use.
     pub fn active_ssid(&self) -> Option<Vec<u8>> {
         let active = self.active_ap.as_ref()?;
-        self.aps.iter().find(|a| &a.path == active).map(|a| a.ssid.clone())
+        self.aps
+            .iter()
+            .find(|a| &a.path == active)
+            .map(|a| a.ssid.clone())
     }
 }
 
@@ -76,26 +94,59 @@ impl Wifi {
 /// is left empty.
 pub fn read(conn: &Connection) -> zbus::Result<Wifi> {
     let nm = proxy(conn, NM, NM_PATH, NM)?;
-    let mut wifi = Wifi { enabled: nm.get_property("WirelessEnabled")?, hardware: nm.get_property("WirelessHardwareEnabled").unwrap_or(true), ..Wifi::default() };
+    let mut wifi = Wifi {
+        enabled: nm.get_property("WirelessEnabled")?,
+        hardware: nm.get_property("WirelessHardwareEnabled").unwrap_or(true),
+        ..Wifi::default()
+    };
     if let Some((state, path)) = wifi_devices(conn).into_iter().next() {
         wifi.state = state;
         wifi.device = Some(path.to_string());
         if let Ok(wireless) = proxy(conn, NM, path, WIRELESS) {
-            wifi.active_ap = wireless.get_property::<OwnedObjectPath>("ActiveAccessPoint").ok().map(|p| p.to_string()).filter(|p| p != "/");
+            wifi.active_ap = wireless
+                .get_property::<OwnedObjectPath>("ActiveAccessPoint")
+                .ok()
+                .map(|p| p.to_string())
+                .filter(|p| p != "/");
             wifi.last_scan = wireless.get_property("LastScan").unwrap_or(0);
-            for path in wireless.get_property::<Vec<OwnedObjectPath>>("AccessPoints").unwrap_or_default() {
-                let Ok(p) = proxy(conn, NM, path.clone(), AP) else { continue };
-                let Ok(ssid) = p.get_property("Ssid") else { continue };
+            for path in wireless
+                .get_property::<Vec<OwnedObjectPath>>("AccessPoints")
+                .unwrap_or_default()
+            {
+                let Ok(p) = proxy(conn, NM, path.clone(), AP) else {
+                    continue;
+                };
+                let Ok(ssid) = p.get_property("Ssid") else {
+                    continue;
+                };
                 let flag = |name| p.get_property::<u32>(name).unwrap_or(0);
-                wifi.aps.push(Ap { path: path.to_string(), ssid, strength: p.get_property("Strength").unwrap_or(0), security: wifi::security(flag("Flags"), flag("WpaFlags"), flag("RsnFlags")) });
+                wifi.aps.push(Ap {
+                    path: path.to_string(),
+                    ssid,
+                    strength: p.get_property("Strength").unwrap_or(0),
+                    security: wifi::security(flag("Flags"), flag("WpaFlags"), flag("RsnFlags")),
+                });
             }
         }
     }
-    let connections: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS).and_then(|p| p.call("ListConnections", &())).unwrap_or_default();
+    let connections: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS)
+        .and_then(|p| p.call("ListConnections", &()))
+        .unwrap_or_default();
     for path in connections {
-        let Ok(p) = proxy(conn, NM, path.clone(), CONNECTION) else { continue };
-        let Ok(settings) = p.call::<_, _, HashMap<String, HashMap<String, OwnedValue>>>("GetSettings", &()) else { continue };
-        if let Some(ssid) = settings.get("802-11-wireless").and_then(|w| w.get("ssid")).and_then(|v| v.try_clone().ok()).and_then(|v| Vec::<u8>::try_from(v).ok()) {
+        let Ok(p) = proxy(conn, NM, path.clone(), CONNECTION) else {
+            continue;
+        };
+        let Ok(settings) =
+            p.call::<_, _, HashMap<String, HashMap<String, OwnedValue>>>("GetSettings", &())
+        else {
+            continue;
+        };
+        if let Some(ssid) = settings
+            .get("802-11-wireless")
+            .and_then(|w| w.get("ssid"))
+            .and_then(|v| v.try_clone().ok())
+            .and_then(|v| Vec::<u8>::try_from(v).ok())
+        {
             wifi.saved.entry(ssid).or_insert_with(|| path.to_string());
         }
     }
@@ -106,7 +157,10 @@ pub fn read(conn: &Connection) -> zbus::Result<Wifi> {
 /// one; the list it has will do.
 pub fn scan(conn: &Connection, device: &str) {
     if let Ok(wireless) = proxy(conn, NM, device, WIRELESS) {
-        let _ = wireless.call_method("RequestScan", &(HashMap::<&str, zbus::zvariant::Value>::new(),));
+        let _ = wireless.call_method(
+            "RequestScan",
+            &(HashMap::<&str, zbus::zvariant::Value>::new(),),
+        );
     }
 }
 
@@ -121,16 +175,25 @@ pub enum JoinError {
 /// Joins `network` on `device`: its saved connection activated, or one added with `password`
 /// and activated, then followed to its end. A connection added here that does not come up is
 /// taken away again, so the next try asks anew.
-pub fn join(conn: &Connection, network: &Network, device: &str, password: Option<&str>) -> Result<(), JoinError> {
+pub fn join(
+    conn: &Connection,
+    network: &Network,
+    device: &str,
+    password: Option<&str>,
+) -> Result<(), JoinError> {
     let started = || -> zbus::Result<(OwnedObjectPath, Option<OwnedObjectPath>)> {
         let path = |p: &str| OwnedObjectPath::try_from(p).map_err(zbus::Error::from);
         let (device, ap) = (path(device)?, path(&network.ap)?);
         let nm = proxy(conn, NM, NM_PATH, NM)?;
         match &network.saved {
-            Some(saved) => Ok((nm.call("ActivateConnection", &(path(saved)?, &device, &ap))?, None)),
+            Some(saved) => Ok((
+                nm.call("ActivateConnection", &(path(saved)?, &device, &ap))?,
+                None,
+            )),
             None => {
                 let settings = wifi::connection(network, password);
-                let (added, active): (OwnedObjectPath, OwnedObjectPath) = nm.call("AddAndActivateConnection", &(settings, &device, &ap))?;
+                let (added, active): (OwnedObjectPath, OwnedObjectPath) =
+                    nm.call("AddAndActivateConnection", &(settings, &device, &ap))?;
                 Ok((active, Some(added)))
             }
         }
@@ -150,32 +213,57 @@ const CAP_AP: u32 = 0x40;
 
 /// The first Wi-Fi device that can be an access point.
 pub fn ap_device(conn: &Connection) -> Option<OwnedObjectPath> {
-    wifi_devices(conn).into_iter().map(|(_, path)| path).find(|path| {
-        let caps = proxy(conn, NM, path.clone(), WIRELESS).ok().and_then(|w| w.get_property::<u32>("WirelessCapabilities").ok());
-        caps.is_some_and(|c| c & CAP_AP != 0)
-    })
+    wifi_devices(conn)
+        .into_iter()
+        .map(|(_, path)| path)
+        .find(|path| {
+            let caps = proxy(conn, NM, path.clone(), WIRELESS)
+                .ok()
+                .and_then(|w| w.get_property::<u32>("WirelessCapabilities").ok());
+            caps.is_some_and(|c| c & CAP_AP != 0)
+        })
 }
 
 /// A saved connection's settings.
-fn settings(conn: &Connection, path: &OwnedObjectPath) -> Option<HashMap<String, HashMap<String, OwnedValue>>> {
-    proxy(conn, NM, path.clone(), CONNECTION).ok()?.call("GetSettings", &()).ok()
+fn settings(
+    conn: &Connection,
+    path: &OwnedObjectPath,
+) -> Option<HashMap<String, HashMap<String, OwnedValue>>> {
+    proxy(conn, NM, path.clone(), CONNECTION)
+        .ok()?
+        .call("GetSettings", &())
+        .ok()
 }
 
-fn text(settings: &HashMap<String, HashMap<String, OwnedValue>>, group: &str, key: &str) -> Option<String> {
+fn text(
+    settings: &HashMap<String, HashMap<String, OwnedValue>>,
+    group: &str,
+    key: &str,
+) -> Option<String> {
     String::try_from(settings.get(group)?.get(key)?.try_clone().ok()?).ok()
 }
 
 /// The access point this machine is up as: its active connection and its SSID.
 pub fn hotspot(conn: &Connection) -> Option<(OwnedObjectPath, String)> {
-    let actives: Vec<OwnedObjectPath> = proxy(conn, NM, NM_PATH, NM).ok()?.get_property("ActiveConnections").ok()?;
+    let actives: Vec<OwnedObjectPath> = proxy(conn, NM, NM_PATH, NM)
+        .ok()?
+        .get_property("ActiveConnections")
+        .ok()?;
     actives.into_iter().find_map(|path| {
         let active = proxy(conn, NM, path.clone(), ACTIVE).ok()?;
-        if active.get_property::<String>("Type").ok()? != "802-11-wireless" || active.get_property::<u32>("State").ok()? != ACTIVE_ACTIVATED {
+        if active.get_property::<String>("Type").ok()? != "802-11-wireless"
+            || active.get_property::<u32>("State").ok()? != ACTIVE_ACTIVATED
+        {
             return None;
         }
         let settings = settings(conn, &active.get_property("Connection").ok()?)?;
         (text(&settings, "802-11-wireless", "mode")?.as_str() == "ap").then_some(())?;
-        let ssid = settings.get("802-11-wireless")?.get("ssid")?.try_clone().ok().and_then(|v| Vec::<u8>::try_from(v).ok())?;
+        let ssid = settings
+            .get("802-11-wireless")?
+            .get("ssid")?
+            .try_clone()
+            .ok()
+            .and_then(|v| Vec::<u8>::try_from(v).ok())?;
         Some((path, String::from_utf8_lossy(&ssid).into_owned()))
     })
 }
@@ -192,16 +280,35 @@ pub enum HotspotError {
 /// Brings the hotspot up on the device that can: its saved connection, else one made named
 /// `ssid` with `password` (which comes back, to be told: NetworkManager keeps it, not the
 /// shell). One made that does not come up is taken away again.
-pub fn hotspot_start(conn: &Connection, ssid: &str, password: &str) -> Result<Option<String>, HotspotError> {
+pub fn hotspot_start(
+    conn: &Connection,
+    ssid: &str,
+    password: &str,
+) -> Result<Option<String>, HotspotError> {
     let device = ap_device(conn).ok_or(HotspotError::NoDevice)?;
     let none = OwnedObjectPath::try_from("/").map_err(|e| HotspotError::Refused(e.into()))?;
     let nm = proxy(conn, NM, NM_PATH, NM).map_err(HotspotError::Refused)?;
-    let saved: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS).and_then(|p| p.call("ListConnections", &())).unwrap_or_default();
-    let saved = saved.into_iter().find(|path| settings(conn, path).and_then(|s| text(&s, "connection", "id")).is_some_and(|id| id == wifi::HOTSPOT_ID));
+    let saved: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS)
+        .and_then(|p| p.call("ListConnections", &()))
+        .unwrap_or_default();
+    let saved = saved.into_iter().find(|path| {
+        settings(conn, path)
+            .and_then(|s| text(&s, "connection", "id"))
+            .is_some_and(|id| id == wifi::HOTSPOT_ID)
+    });
     let (active, added) = match saved {
-        Some(saved) => (nm.call("ActivateConnection", &(saved, &device, &none)).map_err(HotspotError::Refused)?, None),
+        Some(saved) => (
+            nm.call("ActivateConnection", &(saved, &device, &none))
+                .map_err(HotspotError::Refused)?,
+            None,
+        ),
         None => {
-            let (added, active): (OwnedObjectPath, OwnedObjectPath) = nm.call("AddAndActivateConnection", &(wifi::hotspot(ssid, password), &device, &none)).map_err(HotspotError::Refused)?;
+            let (added, active): (OwnedObjectPath, OwnedObjectPath) = nm
+                .call(
+                    "AddAndActivateConnection",
+                    &(wifi::hotspot(ssid, password), &device, &none),
+                )
+                .map_err(HotspotError::Refused)?;
             (active, Some(added))
         }
     };
@@ -217,14 +324,20 @@ pub fn hotspot_start(conn: &Connection, ssid: &str, password: &str) -> Result<Op
 /// Takes the hotspot down; the network the device was on comes back by NetworkManager's
 /// autoconnect.
 pub fn hotspot_stop(conn: &Connection) -> zbus::Result<()> {
-    let Some((active, _)) = hotspot(conn) else { return Ok(()) };
-    proxy(conn, NM, NM_PATH, NM)?.call_method("DeactivateConnection", &(active,)).map(|_| ())
+    let Some((active, _)) = hotspot(conn) else {
+        return Ok(());
+    };
+    proxy(conn, NM, NM_PATH, NM)?
+        .call_method("DeactivateConnection", &(active,))
+        .map(|_| ())
 }
 
 /// Whether an active connection comes up (true) or goes (false), `limit` at most.
 fn follow(conn: &Connection, active: &OwnedObjectPath, limit: Duration) -> bool {
     for _ in 0..limit.as_millis() / 500 {
-        let state = proxy(conn, NM, active.clone(), ACTIVE).ok().and_then(|p| p.get_property::<u32>("State").ok());
+        let state = proxy(conn, NM, active.clone(), ACTIVE)
+            .ok()
+            .and_then(|p| p.get_property::<u32>("State").ok());
         match state {
             Some(ACTIVE_ACTIVATED) => return true,
             Some(s) if active_gone(s) => return false,
@@ -276,12 +389,16 @@ const ACTIVE_ACTIVATING: u32 = 1;
 /// `others` remembers the saved connections found to be of another kind, which are not asked
 /// again: a machine keeps many Wi-Fi networks and this is read while control center shows.
 pub fn vpns(conn: &Connection, others: &mut std::collections::HashSet<String>) -> Vec<Vpn> {
-    let actives: Vec<OwnedObjectPath> = proxy(conn, NM, NM_PATH, NM).and_then(|p| p.get_property("ActiveConnections")).unwrap_or_default();
+    let actives: Vec<OwnedObjectPath> = proxy(conn, NM, NM_PATH, NM)
+        .and_then(|p| p.get_property("ActiveConnections"))
+        .unwrap_or_default();
     let links: Vec<(OwnedObjectPath, Link)> = actives
         .into_iter()
         .filter_map(|path| {
             let active = proxy(conn, NM, path.clone(), ACTIVE).ok()?;
-            VPN_TYPES.contains(&active.get_property::<String>("Type").ok()?.as_str()).then_some(())?;
+            VPN_TYPES
+                .contains(&active.get_property::<String>("Type").ok()?.as_str())
+                .then_some(())?;
             let link = match active.get_property::<u32>("State").ok()? {
                 ACTIVE_ACTIVATED => Link::Up(path.to_string()),
                 ACTIVE_ACTIVATING => Link::Coming(path.to_string()),
@@ -290,7 +407,9 @@ pub fn vpns(conn: &Connection, others: &mut std::collections::HashSet<String>) -
             Some((active.get_property("Connection").ok()?, link))
         })
         .collect();
-    let saved: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS).and_then(|p| p.call("ListConnections", &())).unwrap_or_default();
+    let saved: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS)
+        .and_then(|p| p.call("ListConnections", &()))
+        .unwrap_or_default();
     let mut vpns: Vec<Vpn> = saved
         .into_iter()
         .filter(|path| !others.contains(path.as_str()))
@@ -298,13 +417,28 @@ pub fn vpns(conn: &Connection, others: &mut std::collections::HashSet<String>) -
         .into_iter()
         .filter_map(|path| {
             let settings = settings(conn, &path)?;
-            if !text(&settings, "connection", "type").is_some_and(|kind| VPN_TYPES.contains(&kind.as_str())) {
+            if !text(&settings, "connection", "type")
+                .is_some_and(|kind| VPN_TYPES.contains(&kind.as_str()))
+            {
                 others.insert(path.to_string());
                 return None;
             }
-            let last = settings.get("connection").and_then(|c| c.get("timestamp")).and_then(|v| v.try_clone().ok()).and_then(|v| u64::try_from(v).ok()).unwrap_or(0);
-            let link = links.iter().find(|(saved, _)| *saved == path).map_or(Link::Down, |(_, link)| link.clone());
-            Some(Vpn { path: path.to_string(), name: text(&settings, "connection", "id")?, last, link })
+            let last = settings
+                .get("connection")
+                .and_then(|c| c.get("timestamp"))
+                .and_then(|v| v.try_clone().ok())
+                .and_then(|v| u64::try_from(v).ok())
+                .unwrap_or(0);
+            let link = links
+                .iter()
+                .find(|(saved, _)| *saved == path)
+                .map_or(Link::Down, |(_, link)| link.clone());
+            Some(Vpn {
+                path: path.to_string(),
+                name: text(&settings, "connection", "id")?,
+                last,
+                link,
+            })
         })
         .collect();
     vpns.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.path.cmp(&b.path)));
@@ -317,7 +451,9 @@ pub fn vpn_up(conn: &Connection, path: &str, patience: Duration) -> Result<(), S
     let saved = OwnedObjectPath::try_from(path).map_err(|e| e.to_string())?;
     let none = OwnedObjectPath::try_from("/").map_err(|e| e.to_string())?;
     let nm = proxy(conn, NM, NM_PATH, NM).map_err(|e| e.to_string())?;
-    let active: OwnedObjectPath = nm.call("ActivateConnection", &(saved, none.clone(), none)).map_err(|e| e.to_string())?;
+    let active: OwnedObjectPath = nm
+        .call("ActivateConnection", &(saved, none.clone(), none))
+        .map_err(|e| e.to_string())?;
     if follow(conn, &active, patience) {
         return Ok(());
     }
@@ -328,7 +464,9 @@ pub fn vpn_up(conn: &Connection, path: &str, patience: Duration) -> Result<(), S
 
 pub fn vpn_down(conn: &Connection, active: &str) -> Result<(), String> {
     let active = OwnedObjectPath::try_from(active).map_err(|e| e.to_string())?;
-    proxy(conn, NM, NM_PATH, NM).and_then(|p| p.call::<_, _, ()>("DeactivateConnection", &(active,))).map_err(|e| e.to_string())
+    proxy(conn, NM, NM_PATH, NM)
+        .and_then(|p| p.call::<_, _, ()>("DeactivateConnection", &(active,)))
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -337,9 +475,21 @@ mod vpn_tests {
 
     #[test]
     fn a_switch_brings_up_the_last_used_or_the_first() {
-        let vpn = |name: &str, last| Vpn { path: format!("/{name}"), name: name.into(), last, link: Link::Down };
+        let vpn = |name: &str, last| Vpn {
+            path: format!("/{name}"),
+            name: name.into(),
+            last,
+            link: Link::Down,
+        };
         assert_eq!(vpn_to_use(&[]), None);
-        assert_eq!(vpn_to_use(&[vpn("a", 0), vpn("b", 0)]).map(|v| v.name.as_str()), Some("a"), "none used: the first");
-        assert_eq!(vpn_to_use(&[vpn("a", 5), vpn("b", 9), vpn("c", 0)]).map(|v| v.name.as_str()), Some("b"));
+        assert_eq!(
+            vpn_to_use(&[vpn("a", 0), vpn("b", 0)]).map(|v| v.name.as_str()),
+            Some("a"),
+            "none used: the first"
+        );
+        assert_eq!(
+            vpn_to_use(&[vpn("a", 5), vpn("b", 9), vpn("c", 0)]).map(|v| v.name.as_str()),
+            Some("b")
+        );
     }
 }

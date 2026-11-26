@@ -33,10 +33,19 @@ use graph::*;
 fn wpctl(args: Vec<String>) {
     glib::spawn_future_local(async move {
         let shown = args.join(" ");
-        let result = gio::spawn_blocking(move || Command::new("wpctl").args(&args).stdin(Stdio::null()).output()).await;
+        let result = gio::spawn_blocking(move || {
+            Command::new("wpctl")
+                .args(&args)
+                .stdin(Stdio::null())
+                .output()
+        })
+        .await;
         match result {
             Ok(Ok(out)) if out.status.success() => {}
-            Ok(Ok(out)) => eprintln!("subline-settings: wpctl {shown}: {}", String::from_utf8_lossy(&out.stderr).trim()),
+            Ok(Ok(out)) => eprintln!(
+                "subline-settings: wpctl {shown}: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
             Ok(Err(err)) => eprintln!("subline-settings: wpctl {shown}: {err}"),
             Err(_) => {}
         }
@@ -61,7 +70,12 @@ struct Slider {
 
 impl Slider {
     fn new(direction: Direction) -> Rc<Self> {
-        let scale = crate::widgets::no_scroll(gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.01));
+        let scale = crate::widgets::no_scroll(gtk::Scale::with_range(
+            gtk::Orientation::Horizontal,
+            0.0,
+            1.0,
+            0.01,
+        ));
         scale.set_hexpand(true);
         scale.set_draw_value(false);
         scale.set_valign(gtk::Align::Center);
@@ -89,7 +103,11 @@ impl Slider {
             this.scale.connect_value_changed(move |scale| {
                 let Some(this) = weak.upgrade() else { return };
                 this.label.set_text(&percent(scale.value()));
-                this.mute.set_icon_name(volume_icon(scale.value(), this.muted.get(), this.direction));
+                this.mute.set_icon_name(volume_icon(
+                    scale.value(),
+                    this.muted.get(),
+                    this.direction,
+                ));
                 if this.filling.get() {
                     return;
                 }
@@ -105,9 +123,14 @@ impl Slider {
                 let Some(id) = this.target.get() else { return };
                 let mute = !this.muted.get();
                 this.muted.set(mute);
-                this.mute.set_icon_name(volume_icon(this.scale.value(), mute, this.direction));
+                this.mute
+                    .set_icon_name(volume_icon(this.scale.value(), mute, this.direction));
                 this.touched.set(Some(Instant::now()));
-                wpctl(vec!["set-mute".into(), id.to_string(), if mute { "1" } else { "0" }.into()]);
+                wpctl(vec![
+                    "set-mute".into(),
+                    id.to_string(),
+                    if mute { "1" } else { "0" }.into(),
+                ]);
             });
         }
         this
@@ -118,9 +141,15 @@ impl Slider {
             return;
         }
         let Some(id) = self.target.get() else { return };
-        let Some(volume) = self.pending.take() else { return };
+        let Some(volume) = self.pending.take() else {
+            return;
+        };
         self.sending.set(true);
-        wpctl(vec!["set-volume".into(), id.to_string(), format!("{volume:.3}")]);
+        wpctl(vec![
+            "set-volume".into(),
+            id.to_string(),
+            format!("{volume:.3}"),
+        ]);
         let this = self.clone();
         glib::timeout_add_local_once(Duration::from_millis(60), move || {
             this.sending.set(false);
@@ -134,7 +163,12 @@ impl Slider {
         self.mute.set_sensitive(id.is_some());
         let switched = self.target.get() != id;
         self.target.set(id);
-        if !switched && self.touched.get().is_some_and(|t| t.elapsed() < Duration::from_millis(800)) {
+        if !switched
+            && self
+                .touched
+                .get()
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(800))
+        {
             return;
         }
         self.muted.set(mute);
@@ -144,8 +178,13 @@ impl Slider {
         }
         self.filling.set(false);
         self.label.set_text(&percent(volume));
-        self.mute.set_icon_name(volume_icon(volume, mute, self.direction));
-        self.mute.set_tooltip_text(Some(&if mute { tr!("sound-unmute") } else { tr!("sound-mute") }));
+        self.mute
+            .set_icon_name(volume_icon(volume, mute, self.direction));
+        self.mute.set_tooltip_text(Some(&if mute {
+            tr!("sound-unmute")
+        } else {
+            tr!("sound-mute")
+        }));
     }
 
     fn row(&self, title: &str) -> adw::ActionRow {
@@ -182,7 +221,15 @@ impl Side {
         group.add(&choice);
         let slider = Slider::new(direction);
         group.add(&slider.row(&tr!("sound-volume")));
-        let this = Rc::new(Side { direction, group, choice, names, ids: RefCell::default(), slider, filling: Cell::new(false) });
+        let this = Rc::new(Side {
+            direction,
+            group,
+            choice,
+            names,
+            ids: RefCell::default(),
+            slider,
+            filling: Cell::new(false),
+        });
         {
             let weak = Rc::downgrade(&this);
             this.choice.connect_selected_notify(move |row| {
@@ -202,24 +249,34 @@ impl Side {
         let ids: Vec<u32> = devices.iter().map(|d| d.id).collect();
         self.filling.set(true);
         let titles: Vec<String> = devices.iter().map(|d| d.title.clone()).collect();
-        let shown: Vec<String> = (0..self.names.n_items()).filter_map(|i| self.names.string(i)).map(|s| s.to_string()).collect();
+        let shown: Vec<String> = (0..self.names.n_items())
+            .filter_map(|i| self.names.string(i))
+            .map(|s| s.to_string())
+            .collect();
         if shown != titles || *self.ids.borrow() != ids {
             let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
             self.names.splice(0, self.names.n_items(), &refs);
             self.ids.replace(ids.clone());
         }
         let selected = default.and_then(|d| ids.iter().position(|&i| i == d));
-        self.choice.set_selected(selected.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
+        self.choice
+            .set_selected(selected.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
         self.filling.set(false);
         self.choice.set_sensitive(!devices.is_empty());
-        self.choice.set_subtitle(&match (devices.is_empty(), selected.is_none(), self.direction) {
-            (true, _, Direction::Sink) => tr!("sound-no-output"),
-            (true, _, Direction::Source) => tr!("sound-no-input"),
-            (false, true, _) => tr!("sound-none-chosen"),
-            _ => String::new(),
-        });
+        self.choice.set_subtitle(
+            &match (devices.is_empty(), selected.is_none(), self.direction) {
+                (true, _, Direction::Sink) => tr!("sound-no-output"),
+                (true, _, Direction::Source) => tr!("sound-no-input"),
+                (false, true, _) => tr!("sound-none-chosen"),
+                _ => String::new(),
+            },
+        );
         let device = selected.map(|i| &devices[i]);
-        self.slider.render(device.map(|d| d.id), device.map_or(0.0, |d| d.volume), device.is_some_and(|d| d.mute));
+        self.slider.render(
+            device.map(|d| d.id),
+            device.map_or(0.0, |d| d.volume),
+            device.is_some_and(|d| d.mute),
+        );
     }
 }
 
@@ -259,12 +316,26 @@ pub fn cards(graph: &Graph) -> Vec<Card> {
                 .as_array()?
                 .iter()
                 .filter_map(|p| {
-                    let name = p.get("description").or(p.get("name")).and_then(Value::as_str)?;
-                    Some(Profile { index: index(p)?, title: name.to_owned(), available: p.get("available").and_then(Value::as_str) != Some("no") })
+                    let name = p
+                        .get("description")
+                        .or(p.get("name"))
+                        .and_then(Value::as_str)?;
+                    Some(Profile {
+                        index: index(p)?,
+                        title: name.to_owned(),
+                        available: p.get("available").and_then(Value::as_str) != Some("no"),
+                    })
                 })
                 .collect();
-            let title = ["device.description", "device.nick", "device.name"].iter().find_map(|k| props.get(*k).and_then(Value::as_str))?;
-            Some(Card { id: o.get("id")?.as_u64()? as u32, title: title.to_owned(), profiles, current: params.get("Profile").and_then(|p| p.get(0)).and_then(index) })
+            let title = ["device.description", "device.nick", "device.name"]
+                .iter()
+                .find_map(|k| props.get(*k).and_then(Value::as_str))?;
+            Some(Card {
+                id: o.get("id")?.as_u64()? as u32,
+                title: title.to_owned(),
+                profiles,
+                current: params.get("Profile").and_then(|p| p.get(0)).and_then(index),
+            })
         })
         .filter(|c| c.profiles.len() > 1)
         .collect();
@@ -287,19 +358,41 @@ impl Cards {
         group.set_title(&tr!("sound-cards"));
         group.set_description(Some(&tr!("sound-cards-about")));
         group.set_visible(false);
-        Cards { group, rows: RefCell::default(), shown: Rc::default(), filling: Rc::default() }
+        Cards {
+            group,
+            rows: RefCell::default(),
+            shown: Rc::default(),
+            filling: Rc::default(),
+        }
     }
 
     fn render(&self, cards: Vec<Card>) {
-        let same = |a: &Card, b: &Card| a.id == b.id && a.title == b.title && a.profiles == b.profiles;
-        let kept = self.shown.borrow().len() == cards.len() && self.shown.borrow().iter().zip(&cards).all(|(a, b)| same(a, b));
+        let same =
+            |a: &Card, b: &Card| a.id == b.id && a.title == b.title && a.profiles == b.profiles;
+        let kept = self.shown.borrow().len() == cards.len()
+            && self
+                .shown
+                .borrow()
+                .iter()
+                .zip(&cards)
+                .all(|(a, b)| same(a, b));
         self.filling.set(true);
         if !kept {
             for row in self.rows.borrow_mut().drain(..) {
                 self.group.remove(&row);
             }
             for (at, card) in cards.iter().enumerate() {
-                let labels: Vec<String> = card.profiles.iter().map(|p| if p.available { p.title.clone() } else { tr!("sound-profile-unplugged", profile = p.title.as_str()) }).collect();
+                let labels: Vec<String> = card
+                    .profiles
+                    .iter()
+                    .map(|p| {
+                        if p.available {
+                            p.title.clone()
+                        } else {
+                            tr!("sound-profile-unplugged", profile = p.title.as_str())
+                        }
+                    })
+                    .collect();
                 let row = widgets::combo_row(&card.title, &labels, None);
                 row.set_use_markup(false);
                 row.set_use_subtitle(true);
@@ -311,7 +404,11 @@ impl Cards {
                     let shown = shown.borrow();
                     let Some(card) = shown.get(at) else { return };
                     if let Some(profile) = card.profiles.get(row.selected() as usize) {
-                        wpctl(vec!["set-profile".into(), card.id.to_string(), profile.index.to_string()]);
+                        wpctl(vec![
+                            "set-profile".into(),
+                            card.id.to_string(),
+                            profile.index.to_string(),
+                        ]);
                     }
                 });
                 self.group.add(&row);
@@ -319,7 +416,9 @@ impl Cards {
             }
         }
         for (row, card) in self.rows.borrow().iter().zip(&cards) {
-            let at = card.current.and_then(|c| card.profiles.iter().position(|p| p.index == c));
+            let at = card
+                .current
+                .and_then(|c| card.profiles.iter().position(|p| p.index == c));
             row.set_selected(at.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
         }
         self.group.set_visible(!cards.is_empty());
@@ -396,7 +495,11 @@ impl Page {
         let run = self.run.get();
         let (tx, rx) = async_channel::unbounded::<Vec<Value>>();
         let mut command = Command::new("pw-dump");
-        command.args(["--monitor", "--no-colors"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        command
+            .args(["--monitor", "--no-colors"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
         // pw-dump only notices a closed pipe on its next write, which may be long after we quit.
         unsafe {
             command.pre_exec(|| {
@@ -416,7 +519,8 @@ impl Page {
         let stdout = child.stdout.take().expect("piped");
         self.child.replace(Some(child));
         std::thread::spawn(move || {
-            let chunks = serde_json::Deserializer::from_reader(BufReader::new(stdout)).into_iter::<Vec<Value>>();
+            let chunks = serde_json::Deserializer::from_reader(BufReader::new(stdout))
+                .into_iter::<Vec<Value>>();
             for chunk in chunks {
                 let Ok(chunk) = chunk else { break };
                 if tx.send_blocking(chunk).is_err() {
@@ -469,7 +573,11 @@ impl Page {
         self.inputs.render(&audio.sources, audio.default_source);
         self.cards.render(cards(&self.graph.borrow()));
         let keys: Vec<String> = audio.streams.iter().map(|s| s.id.to_string()).collect();
-        let streams: BTreeMap<String, &Stream> = audio.streams.iter().map(|s| (s.id.to_string(), s)).collect();
+        let streams: BTreeMap<String, &Stream> = audio
+            .streams
+            .iter()
+            .map(|s| (s.id.to_string(), s))
+            .collect();
         let make = |_: &str| {
             let slider = Slider::new(Direction::Sink);
             let row = slider.row("");
@@ -488,7 +596,6 @@ impl Page {
         self.apps.show(&keys, make, update);
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -518,9 +625,23 @@ mod tests {
         let mut graph = Graph::new();
         apply(&mut graph, dump.as_array().unwrap().clone());
         let cards = cards(&graph);
-        assert_eq!(cards.len(), 1, "a card with one profile, a camera and a node are no choice: {cards:?}");
-        assert_eq!((cards[0].id, cards[0].title.as_str(), cards[0].current), (89, "Built-in Audio", Some(1)));
-        assert_eq!(cards[0].profiles.iter().map(|p| (p.index, p.available)).collect::<Vec<_>>(), [(0, true), (1, true), (4, false)]);
+        assert_eq!(
+            cards.len(),
+            1,
+            "a card with one profile, a camera and a node are no choice: {cards:?}"
+        );
+        assert_eq!(
+            (cards[0].id, cards[0].title.as_str(), cards[0].current),
+            (89, "Built-in Audio", Some(1))
+        );
+        assert_eq!(
+            cards[0]
+                .profiles
+                .iter()
+                .map(|p| (p.index, p.available))
+                .collect::<Vec<_>>(),
+            [(0, true), (1, true), (4, false)]
+        );
         assert_eq!(cards[0].profiles[2].title, "Digital Stereo (HDMI) Output");
     }
 }

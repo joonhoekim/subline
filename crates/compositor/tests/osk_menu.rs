@@ -22,8 +22,15 @@ fn hold(compositor: &Compositor, at: (f64, f64)) {
 }
 
 fn row(s: &ShellState, name: &str) -> (f64, f64) {
-    let ControlHit { rect, .. } = s.osk_menu.iter().find(|r| r.name == name).unwrap_or_else(|| panic!("no {name} in {:?}", s.osk_menu));
-    ((rect[0] + rect[2] / 2) as f64 / 952.0, (rect[1] + rect[3] / 2) as f64 / 1520.0)
+    let ControlHit { rect, .. } = s
+        .osk_menu
+        .iter()
+        .find(|r| r.name == name)
+        .unwrap_or_else(|| panic!("no {name} in {:?}", s.osk_menu));
+    (
+        (rect[0] + rect[2] / 2) as f64 / 952.0,
+        (rect[1] + rect[3] / 2) as f64 / 1520.0,
+    )
 }
 
 fn names(s: &ShellState) -> Vec<&str> {
@@ -32,38 +39,66 @@ fn names(s: &ShellState) -> Vec<&str> {
 
 #[test]
 fn the_language_key_held_opens_the_input_methods_and_the_settings() {
-    let compositor = Compositor::new("952x1520").config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n").start();
+    let compositor = Compositor::new("952x1520")
+        .config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n")
+        .start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
-    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
     up(&compositor);
     assert!(compositor.state().osk_hangul);
     hold(&compositor, keys::mobile(Layer::Hangul, "한/영"));
-    let s = wait_for("the menu open", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
+    let s = wait_for("the menu open", || {
+        Some(compositor.state()).filter(|s| !s.osk_menu.is_empty())
+    });
     assert_eq!(names(&s), ["hangul", "latin", "settings"]);
     assert!(s.osk_hangul, "held, the language key does not switch");
     let rows: Vec<i32> = s.osk_menu.iter().map(|r| r.rect[1] + r.rect[3]).collect();
-    assert!(rows.iter().all(|&bottom| bottom <= 1520 - 35 - 250), "over the keys: {rows:?}");
+    assert!(
+        rows.iter().all(|&bottom| bottom <= 1520 - 35 - 250),
+        "over the keys: {rows:?}"
+    );
 
     compositor.tap(row(&s, "latin"));
     wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
     assert!(compositor.state().osk_menu.is_empty(), "a row closes it");
     compositor.wait_still();
     compositor.tap(keys::mobile_char(Layer::Latin, 'q'));
-    wait_for("q", || w.text.committed.lock().unwrap().ends_with('q').then_some(()));
+    wait_for("q", || {
+        w.text
+            .committed
+            .lock()
+            .unwrap()
+            .ends_with('q')
+            .then_some(())
+    });
 
     // The one in use does nothing; a tap elsewhere closes it and types nothing.
     hold(&compositor, keys::mobile(Layer::Latin, "한/영"));
-    let s = wait_for("open again", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
+    let s = wait_for("open again", || {
+        Some(compositor.state()).filter(|s| !s.osk_menu.is_empty())
+    });
     compositor.tap(row(&s, "latin"));
-    wait_for("closed", || compositor.state().osk_menu.is_empty().then_some(()));
+    wait_for("closed", || {
+        compositor.state().osk_menu.is_empty().then_some(())
+    });
     assert!(!compositor.state().osk_hangul);
     hold(&compositor, keys::mobile(Layer::Latin, "한/영"));
-    wait_for("open again", || (!compositor.state().osk_menu.is_empty()).then_some(()));
+    wait_for("open again", || {
+        (!compositor.state().osk_menu.is_empty()).then_some(())
+    });
     let typed = w.text.committed.lock().unwrap().clone();
     compositor.tap(keys::mobile_char(Layer::Latin, 'w'));
-    wait_for("closed", || compositor.state().osk_menu.is_empty().then_some(()));
+    wait_for("closed", || {
+        compositor.state().osk_menu.is_empty().then_some(())
+    });
     compositor.wait_still();
-    assert_eq!(*w.text.committed.lock().unwrap(), typed, "the tap that closes it types nothing");
+    assert_eq!(
+        *w.text.committed.lock().unwrap(),
+        typed,
+        "the tap that closes it types nothing"
+    );
 
     // A tap still switches.
     compositor.tap(keys::mobile(Layer::Latin, "한/영"));
@@ -72,17 +107,23 @@ fn the_language_key_held_opens_the_input_methods_and_the_settings() {
 
 #[test]
 fn abc_held_on_a_symbol_page_opens_it_too() {
-    let compositor = Compositor::new("952x1520").config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n").start();
+    let compositor = Compositor::new("952x1520")
+        .config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n")
+        .start();
     let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     up(&compositor);
     compositor.tap(keys::mobile(Layer::Hangul, "123"));
     hold(&compositor, keys::mobile(Layer::Symbols, "ABC"));
-    wait_for("the menu open", || (!compositor.state().osk_menu.is_empty()).then_some(()));
+    wait_for("the menu open", || {
+        (!compositor.state().osk_menu.is_empty()).then_some(())
+    });
 }
 
 #[test]
 fn behind_the_lock_there_is_no_menu() {
-    let compositor = Compositor::new("952x1520").envs(&[("SUBLINE_TEST_PASSWORD", Path::new("qwe"))]).start();
+    let compositor = Compositor::new("952x1520")
+        .envs(&[("SUBLINE_TEST_PASSWORD", Path::new("qwe"))])
+        .start();
     compositor.action(Action::Lock);
     wait_for("locked", || compositor.state().locked.then_some(()));
     compositor.tap((0.5, 0.45));
@@ -90,6 +131,9 @@ fn behind_the_lock_there_is_no_menu() {
     hold(&compositor, keys::key(Layer::Latin, "한/영"));
     compositor.wait_still();
     let s = compositor.state();
-    assert!(s.osk_menu.is_empty(), "no input method to choose, nor the settings app");
+    assert!(
+        s.osk_menu.is_empty(),
+        "no input method to choose, nor the settings app"
+    );
     assert!(!s.osk_hangul);
 }

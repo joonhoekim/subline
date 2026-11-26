@@ -112,7 +112,11 @@ pub fn touch_choices(displays: &[Display], wanted: &str) -> (Vec<String>, Vec<St
     let mut labels = vec![tr!("displays-touch-auto")];
     for d in displays {
         outputs.push(d.name.clone());
-        labels.push(if d.title() == d.name { d.name.clone() } else { format!("{} ({})", d.title(), d.name) });
+        labels.push(if d.title() == d.name {
+            d.name.clone()
+        } else {
+            format!("{} ({})", d.title(), d.name)
+        });
     }
     if !outputs.iter().any(|o| o == wanted) {
         outputs.push(wanted.to_owned());
@@ -135,7 +139,11 @@ pub fn sizes(modes: &[ModeInfo]) -> Vec<[i32; 2]> {
 
 /// The refresh rates it can show at `size`, highest first.
 pub fn rates(modes: &[ModeInfo], size: [i32; 2]) -> Vec<i32> {
-    let mut rates: Vec<i32> = modes.iter().filter(|m| m.size == size).map(|m| m.refresh_mhz).collect();
+    let mut rates: Vec<i32> = modes
+        .iter()
+        .filter(|m| m.size == size)
+        .map(|m| m.refresh_mhz)
+        .collect();
     rates.sort_unstable_by(|a, b| b.cmp(a));
     rates.dedup();
     rates
@@ -152,20 +160,33 @@ pub fn scales(current: f64) -> Vec<f64> {
 }
 
 fn mode_text(size: [i32; 2], refresh: i32) -> String {
-    format!("{}x{}@{}.{:03}", size[0], size[1], refresh / 1000, refresh % 1000)
+    format!(
+        "{}x{}@{}.{:03}",
+        size[0],
+        size[1],
+        refresh / 1000,
+        refresh % 1000
+    )
 }
 
 /// The displays with a place of their own, settled side by side without overlap; the main one
 /// holds still and the top left of them all is the origin, as the compositor will have them. A
 /// mirror lies where what it shows does.
 pub fn settle(screens: &mut [Display]) {
-    let on: Vec<usize> = (0..screens.len()).filter(|&i| screens[i].placed()).collect();
+    let on: Vec<usize> = (0..screens.len())
+        .filter(|&i| screens[i].placed())
+        .collect();
     let rects: Vec<Rect> = on.iter().map(|&i| screens[i].rect()).collect();
     for (&i, r) in on.iter().zip(arrange::settle(&rects)) {
         screens[i].position = [r.x, r.y];
     }
     for i in 0..screens.len() {
-        if let Some(at) = screens[i].mirror.as_ref().and_then(|m| screens.iter().find(|s| s.name == *m)).map(|s| s.position) {
+        if let Some(at) = screens[i]
+            .mirror
+            .as_ref()
+            .and_then(|m| screens.iter().find(|s| s.name == *m))
+            .map(|s| s.position)
+        {
             screens[i].position = at;
         }
     }
@@ -174,16 +195,33 @@ pub fn settle(screens: &mut [Display]) {
 /// Display `i` let go at `at`: at the nearest place beside the others, edges within `align`
 /// lined up with a neighbour's.
 pub fn drop_at(screens: &mut [Display], i: usize, at: (i32, i32), align: i32) {
-    let others: Vec<Rect> = (0..screens.len()).filter(|&j| j != i && screens[j].placed()).map(|j| screens[j].rect()).collect();
-    let r = Rect { x: at.0, y: at.1, ..screens[i].rect() };
-    let r = if others.is_empty() { r } else { arrange::snap(&others, r, align) };
+    let others: Vec<Rect> = (0..screens.len())
+        .filter(|&j| j != i && screens[j].placed())
+        .map(|j| screens[j].rect())
+        .collect();
+    let r = Rect {
+        x: at.0,
+        y: at.1,
+        ..screens[i].rect()
+    };
+    let r = if others.is_empty() {
+        r
+    } else {
+        arrange::snap(&others, r, align)
+    };
     screens[i].position = [r.x, r.y];
     settle(screens);
 }
 
 /// A display turned on, or no longer mirroring, comes right of the others.
 pub fn turn_on(screens: &mut [Display], i: usize) {
-    let right = screens.iter().filter(|s| s.placed()).map(|s| s.rect()).map(|r| r.x + r.w).max().unwrap_or(0);
+    let right = screens
+        .iter()
+        .filter(|s| s.placed())
+        .map(|s| s.rect())
+        .map(|r| r.x + r.w)
+        .max()
+        .unwrap_or(0);
     screens[i].enabled = true;
     screens[i].mirror = None;
     screens[i].position = [right, 0];
@@ -210,7 +248,11 @@ pub fn join_of(screens: &[Display]) -> Option<Join> {
     }
     Some(match () {
         _ if screens.iter().any(|s| s.enabled && s.mirror.is_some()) => Join::Mirror,
-        _ if screens.iter().any(|s| s.builtin && !s.enabled) && screens.iter().any(|s| !s.builtin && s.enabled) => Join::External,
+        _ if screens.iter().any(|s| s.builtin && !s.enabled)
+            && screens.iter().any(|s| !s.builtin && s.enabled) =>
+        {
+            Join::External
+        }
         _ => Join::Extend,
     })
 }
@@ -219,18 +261,27 @@ pub fn join_of(screens: &[Display]) -> Option<Join> {
 pub fn joins(screens: &[Display]) -> Vec<Join> {
     match screens.len() < 2 {
         true => Vec::new(),
-        false => Join::ALL.into_iter().filter(|j| *j != Join::External || screens.iter().any(|s| s.builtin)).collect(),
+        false => Join::ALL
+            .into_iter()
+            .filter(|j| *j != Join::External || screens.iter().any(|s| s.builtin))
+            .collect(),
     }
 }
 
 /// The display the others mirror: the built-in panel, else the main display.
 fn main_display(screens: &[Display]) -> Option<usize> {
-    screens.iter().position(|s| s.builtin).or_else(|| screens.iter().position(|s| s.primary)).or((!screens.is_empty()).then_some(0))
+    screens
+        .iter()
+        .position(|s| s.builtin)
+        .or_else(|| screens.iter().position(|s| s.primary))
+        .or((!screens.is_empty()).then_some(0))
 }
 
 /// Every display set up to go together as `join` asks.
 pub fn join(screens: &mut [Display], join: Join) {
-    let Some(main) = main_display(screens) else { return };
+    let Some(main) = main_display(screens) else {
+        return;
+    };
     match join {
         Join::Extend | Join::External => {
             for i in 0..screens.len() {
@@ -262,12 +313,20 @@ pub fn join(screens: &mut [Display], join: Join) {
 /// What to ask of the compositor to go from `before` to `after`. Once one display moves,
 /// every display that is on is given its place.
 pub fn changes(before: &[Display], after: &[Display]) -> Vec<OutputChange> {
-    let moved = after.iter().filter(|a| a.placed()).any(|a| before.iter().find(|b| b.name == a.name).is_none_or(|b| !b.placed() || b.position != a.position));
+    let moved = after.iter().filter(|a| a.placed()).any(|a| {
+        before
+            .iter()
+            .find(|b| b.name == a.name)
+            .is_none_or(|b| !b.placed() || b.position != a.position)
+    });
     after
         .iter()
         .filter_map(|a| {
             let b = before.iter().find(|b| b.name == a.name)?;
-            let mut c = OutputChange { name: a.name.clone(), ..Default::default() };
+            let mut c = OutputChange {
+                name: a.name.clone(),
+                ..Default::default()
+            };
             if a.enabled != b.enabled {
                 c.enabled = Some(a.enabled);
             }
@@ -288,7 +347,11 @@ pub fn changes(before: &[Display], after: &[Display]) -> Vec<OutputChange> {
                     c.position = Some(a.position);
                 }
             }
-            (c != OutputChange { name: a.name.clone(), ..Default::default() }).then_some(c)
+            (c != OutputChange {
+                name: a.name.clone(),
+                ..Default::default()
+            })
+            .then_some(c)
         })
         .collect()
 }
@@ -323,12 +386,23 @@ impl Fit {
         let y0 = rects.iter().map(|r| r.y).min().unwrap_or(0) as f64;
         let w = (rects.iter().map(|r| r.x + r.w).max().unwrap_or(1) as f64 - x0).max(1.0);
         let h = (rects.iter().map(|r| r.y + r.h).max().unwrap_or(1) as f64 - y0).max(1.0);
-        let scale = ((width - 2.0 * margin) / w).min((height - 2.0 * margin) / h).max(0.01);
-        Self { scale, x: (width - w * scale) / 2.0 - x0 * scale, y: (height - h * scale) / 2.0 - y0 * scale }
+        let scale = ((width - 2.0 * margin) / w)
+            .min((height - 2.0 * margin) / h)
+            .max(0.01);
+        Self {
+            scale,
+            x: (width - w * scale) / 2.0 - x0 * scale,
+            y: (height - h * scale) / 2.0 - y0 * scale,
+        }
     }
 
     pub fn to_screen(&self, r: &Rect) -> (f64, f64, f64, f64) {
-        (self.x + r.x as f64 * self.scale, self.y + r.y as f64 * self.scale, r.w as f64 * self.scale, r.h as f64 * self.scale)
+        (
+            self.x + r.x as f64 * self.scale,
+            self.y + r.y as f64 * self.scale,
+            r.w as f64 * self.scale,
+            r.h as f64 * self.scale,
+        )
     }
 }
 
@@ -338,18 +412,33 @@ mod tests {
 
     #[test]
     fn a_touchscreens_display_is_picked_from_those_here() {
-        let here = [screen("DSI-1", [1200, 1920], 2.0, [0, 0]), Display { make: "Dell".into(), model: "U2720Q".into(), ..screen("DP-1", [3840, 2160], 1.5, [600, 0]) }];
+        let here = [
+            screen("DSI-1", [1200, 1920], 2.0, [0, 0]),
+            Display {
+                make: "Dell".into(),
+                model: "U2720Q".into(),
+                ..screen("DP-1", [3840, 2160], 1.5, [600, 0])
+            },
+        ];
         let (outputs, labels) = touch_choices(&here, "");
         assert_eq!(outputs, ["", "DSI-1", "DP-1"]);
         assert_eq!(labels[1..], ["DSI-1", "Dell U2720Q (DP-1)"]);
         assert_eq!(touch_choices(&here, "DP-1").0.len(), 3);
         let (outputs, labels) = touch_choices(&here, "Dell|U2720Q");
-        assert_eq!(outputs.last().map(String::as_str), Some("Dell|U2720Q"), "what the file names stays to be picked");
+        assert_eq!(
+            outputs.last().map(String::as_str),
+            Some("Dell|U2720Q"),
+            "what the file names stays to be picked"
+        );
         assert_eq!(labels.len(), 4);
     }
 
     fn mode(w: i32, h: i32, hz: i32, preferred: bool) -> ModeInfo {
-        ModeInfo { size: [w, h], refresh_mhz: hz * 1000, preferred }
+        ModeInfo {
+            size: [w, h],
+            refresh_mhz: hz * 1000,
+            preferred,
+        }
     }
 
     fn screen(name: &str, mode: [i32; 2], scale: f64, position: [i32; 2]) -> Display {
@@ -372,12 +461,22 @@ mod tests {
     }
 
     fn mode_info(size: [i32; 2]) -> ModeInfo {
-        ModeInfo { size, refresh_mhz: 60000, preferred: true }
+        ModeInfo {
+            size,
+            refresh_mhz: 60000,
+            preferred: true,
+        }
     }
 
     #[test]
     fn modes_group_by_size_then_rate() {
-        let modes = [mode(1920, 1080, 60, true), mode(3840, 2160, 30, false), mode(1920, 1080, 144, false), mode(1280, 720, 60, false), mode(3840, 2160, 60, false)];
+        let modes = [
+            mode(1920, 1080, 60, true),
+            mode(3840, 2160, 30, false),
+            mode(1920, 1080, 144, false),
+            mode(1280, 720, 60, false),
+            mode(3840, 2160, 60, false),
+        ];
         assert_eq!(sizes(&modes), [[3840, 2160], [1920, 1080], [1280, 720]]);
         assert_eq!(rates(&modes, [1920, 1080]), [144000, 60000]);
         assert_eq!(rates(&modes, [800, 600]), Vec::<i32>::new());
@@ -407,14 +506,28 @@ mod tests {
 
     #[test]
     fn a_display_let_go_snaps_beside_without_overlap() {
-        let mut screens = vec![screen("eDP-1", [1520, 952], 1.0, [0, 0]), screen("DP-1", [1920, 1080], 1.0, [1520, 0])];
+        let mut screens = vec![
+            screen("eDP-1", [1520, 952], 1.0, [0, 0]),
+            screen("DP-1", [1920, 1080], 1.0, [1520, 0]),
+        ];
         screens[0].primary = true;
         drop_at(&mut screens, 1, (-1900, 30), 48);
-        assert_eq!(screens[1].position, [0, 0], "left of the panel, tops lined up, the origin its top left");
+        assert_eq!(
+            screens[1].position,
+            [0, 0],
+            "left of the panel, tops lined up, the origin its top left"
+        );
         assert_eq!(screens[0].position, [1920, 0]);
-        let mut screens = vec![screen("eDP-1", [1520, 952], 1.0, [0, 0]), screen("DP-1", [1920, 1080], 1.0, [1520, 0])];
+        let mut screens = vec![
+            screen("eDP-1", [1520, 952], 1.0, [0, 0]),
+            screen("DP-1", [1920, 1080], 1.0, [1520, 0]),
+        ];
         drop_at(&mut screens, 1, (1400, 200), 0);
-        assert_eq!(screens[1].position, [1520, 200], "over the panel: out to its nearest side");
+        assert_eq!(
+            screens[1].position,
+            [1520, 200],
+            "over the panel: out to its nearest side"
+        );
         assert_eq!(screens[0].position, [0, 0]);
         let r = (screens[0].rect(), screens[1].rect());
         assert!(!r.0.overlaps(&r.1) && r.0.touches(&r.1));
@@ -422,17 +535,30 @@ mod tests {
 
     #[test]
     fn a_scale_change_keeps_them_side_by_side() {
-        let mut screens = vec![screen("eDP-1", [1520, 952], 1.0, [0, 0]), screen("DP-1", [1920, 1080], 1.0, [1520, 0])];
+        let mut screens = vec![
+            screen("eDP-1", [1520, 952], 1.0, [0, 0]),
+            screen("DP-1", [1920, 1080], 1.0, [1520, 0]),
+        ];
         screens[0].scale = 0.5;
         settle(&mut screens);
         let (panel, monitor) = (screens[0].rect(), screens[1].rect());
-        assert!(!panel.overlaps(&monitor) && panel.touches(&monitor), "{panel:?} {monitor:?}");
-        assert_eq!((monitor.x, monitor.y + monitor.h), (1520, panel.y), "out of the way of the bigger panel at its nearest side, above");
+        assert!(
+            !panel.overlaps(&monitor) && panel.touches(&monitor),
+            "{panel:?} {monitor:?}"
+        );
+        assert_eq!(
+            (monitor.x, monitor.y + monitor.h),
+            (1520, panel.y),
+            "out of the way of the bigger panel at its nearest side, above"
+        );
     }
 
     #[test]
     fn turned_on_it_comes_right_of_the_others() {
-        let mut screens = vec![screen("eDP-1", [1520, 952], 1.0, [0, 0]), screen("DP-1", [1920, 1080], 1.0, [0, 0])];
+        let mut screens = vec![
+            screen("eDP-1", [1520, 952], 1.0, [0, 0]),
+            screen("DP-1", [1920, 1080], 1.0, [0, 0]),
+        ];
         screens[1].enabled = false;
         turn_on(&mut screens, 1);
         assert_eq!(screens[1].position, [1520, 0]);
@@ -440,33 +566,66 @@ mod tests {
 
     #[test]
     fn only_what_changed_is_asked() {
-        let before = vec![screen("eDP-1", [1520, 952], 1.0, [0, 0]), screen("DP-1", [1920, 1080], 1.0, [1520, 0])];
+        let before = vec![
+            screen("eDP-1", [1520, 952], 1.0, [0, 0]),
+            screen("DP-1", [1920, 1080], 1.0, [1520, 0]),
+        ];
         assert!(changes(&before, &before).is_empty());
         let mut after = before.clone();
         after[1].scale = 1.5;
-        assert_eq!(changes(&before, &after), [OutputChange { name: "DP-1".into(), scale: Some(1.5), ..Default::default() }]);
+        assert_eq!(
+            changes(&before, &after),
+            [OutputChange {
+                name: "DP-1".into(),
+                scale: Some(1.5),
+                ..Default::default()
+            }]
+        );
         after[1].position = [0, 952];
         let asked = changes(&before, &after);
         assert_eq!(asked.len(), 2, "a move places every display");
         assert_eq!(asked[0].position, Some([0, 0]));
         after[1].enabled = false;
-        assert_eq!(changes(&before, &after), [OutputChange { name: "DP-1".into(), enabled: Some(false), ..Default::default() }]);
+        assert_eq!(
+            changes(&before, &after),
+            [OutputChange {
+                name: "DP-1".into(),
+                enabled: Some(false),
+                ..Default::default()
+            }]
+        );
     }
 
     #[test]
     fn going_back_sets_everything_as_it_was() {
-        let mut before = vec![screen("eDP-1", [1520, 952], 2.0, [0, 0]), screen("DP-1", [1920, 1080], 1.0, [760, 0])];
+        let mut before = vec![
+            screen("eDP-1", [1520, 952], 2.0, [0, 0]),
+            screen("DP-1", [1920, 1080], 1.0, [760, 0]),
+        ];
         before[0].builtin = true;
         before[1].enabled = false;
         let back = restore(&before);
-        assert_eq!(back[0].transform, None, "the panel's rotation is the sensor's");
+        assert_eq!(
+            back[0].transform, None,
+            "the panel's rotation is the sensor's"
+        );
         assert_eq!(back[0].mode.as_deref(), Some("1520x952@60.000"));
         assert_eq!(back[0].scale, Some(2.0));
-        assert_eq!(back[1], OutputChange { name: "DP-1".into(), enabled: Some(false), ..Default::default() });
+        assert_eq!(
+            back[1],
+            OutputChange {
+                name: "DP-1".into(),
+                enabled: Some(false),
+                ..Default::default()
+            }
+        );
     }
 
     fn tablet() -> Vec<Display> {
-        let mut screens = vec![screen("eDP-1", [1520, 952], 1.0, [0, 0]), screen("DP-1", [1920, 1080], 1.0, [1520, 0])];
+        let mut screens = vec![
+            screen("eDP-1", [1520, 952], 1.0, [0, 0]),
+            screen("DP-1", [1920, 1080], 1.0, [1520, 0]),
+        ];
         screens[0].builtin = true;
         screens[0].primary = true;
         screens
@@ -480,8 +639,15 @@ mod tests {
         assert_eq!(join_of(&alone), None);
         assert_eq!(joins(&tablet()), Join::ALL);
         assert_eq!(join_of(&tablet()), Some(Join::Extend));
-        let desk = vec![screen("DP-1", [1920, 1080], 1.0, [0, 0]), screen("DP-2", [1920, 1080], 1.0, [1920, 0])];
-        assert_eq!(joins(&desk), [Join::Extend, Join::Mirror], "the monitors alone only beside a panel");
+        let desk = vec![
+            screen("DP-1", [1920, 1080], 1.0, [0, 0]),
+            screen("DP-2", [1920, 1080], 1.0, [1920, 0]),
+        ];
+        assert_eq!(
+            joins(&desk),
+            [Join::Extend, Join::Mirror],
+            "the monitors alone only beside a panel"
+        );
     }
 
     #[test]
@@ -492,8 +658,19 @@ mod tests {
         assert_eq!(join_of(&after), Some(Join::Mirror));
         assert_eq!(after[1].mirror.as_deref(), Some("eDP-1"));
         assert_eq!(after[1].position, [0, 0], "it lies where the panel does");
-        assert_eq!(changes(&before, &after), [OutputChange { name: "DP-1".into(), mirror: Some("eDP-1".into()), ..Default::default() }]);
-        assert_eq!(restore(&before)[1].mirror.as_deref(), Some(""), "going back stops it mirroring");
+        assert_eq!(
+            changes(&before, &after),
+            [OutputChange {
+                name: "DP-1".into(),
+                mirror: Some("eDP-1".into()),
+                ..Default::default()
+            }]
+        );
+        assert_eq!(
+            restore(&before)[1].mirror.as_deref(),
+            Some(""),
+            "going back stops it mirroring"
+        );
 
         let mirrored = after.clone();
         join(&mut after, Join::Extend);
@@ -510,10 +687,20 @@ mod tests {
         assert!(!after[0].enabled && after[1].enabled);
         assert_eq!(after[1].position, [0, 0], "the monitor alone at the origin");
         let asked = changes(&before, &after);
-        assert_eq!(asked[0], OutputChange { name: "eDP-1".into(), enabled: Some(false), ..Default::default() });
+        assert_eq!(
+            asked[0],
+            OutputChange {
+                name: "eDP-1".into(),
+                enabled: Some(false),
+                ..Default::default()
+            }
+        );
         assert_eq!(asked[1].position, Some([0, 0]));
         join(&mut after, Join::Mirror);
-        assert!(after[0].enabled && after[1].mirror.as_deref() == Some("eDP-1"), "mirroring brings the panel back");
+        assert!(
+            after[0].enabled && after[1].mirror.as_deref() == Some("eDP-1"),
+            "mirroring brings the panel back"
+        );
     }
 
     #[test]
@@ -524,7 +711,10 @@ mod tests {
         screens[0].builtin = false;
         turn_off(&mut screens, 0);
         assert!(screens[1].placed() && screens[2].placed());
-        assert_eq!((screens[1].position, screens[2].position), ([0, 0], [1920, 0]));
+        assert_eq!(
+            (screens[1].position, screens[2].position),
+            ([0, 0], [1920, 0])
+        );
     }
 
     #[test]
@@ -532,7 +722,11 @@ mod tests {
         let rects = [Rect::new(0, 0, 1000, 500), Rect::new(1000, 0, 1000, 500)];
         let fit = Fit::new(&rects, 420.0, 300.0, 10.0);
         assert_eq!(fit.scale, 0.2);
-        assert_eq!(fit.to_screen(&rects[0]), (10.0, 100.0, 200.0, 100.0), "centred top to bottom");
+        assert_eq!(
+            fit.to_screen(&rects[0]),
+            (10.0, 100.0, 200.0, 100.0),
+            "centred top to bottom"
+        );
         assert_eq!(fit.to_screen(&rects[1]).0, 210.0);
     }
 }

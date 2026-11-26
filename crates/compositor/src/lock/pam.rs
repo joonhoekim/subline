@@ -10,7 +10,10 @@ use smithay::reexports::calloop::channel;
 use super::unlock::Secret;
 
 pub enum Authenticator {
-    Pam { service: &'static str, user: CString },
+    Pam {
+        service: &'static str,
+        user: CString,
+    },
     /// A test's stand-in: this password and no other.
     Fixed(Secret),
     /// No way to check: every password is wrong.
@@ -24,7 +27,8 @@ impl Authenticator {
     /// PAM for a real session; headless, the test's password or none.
     pub fn for_session(simulated: bool) -> Self {
         if simulated {
-            return std::env::var(TEST_PASSWORD).map_or(Self::Refuse, |p| Self::Fixed(Secret::from_text(&p)));
+            return std::env::var(TEST_PASSWORD)
+                .map_or(Self::Refuse, |p| Self::Fixed(Secret::from_text(&p)));
         }
         let Some(user) = user() else {
             tracing::warn!("lock: no account name for this user; the lock screen cannot unlock");
@@ -40,11 +44,13 @@ impl Authenticator {
         match self {
             Self::Pam { service, user } => {
                 let (service, user) = (*service, user.clone());
-                let spawned = std::thread::Builder::new().name("unlock".into()).spawn(move || {
-                    let ok = pam_check(service, &user, &secret);
-                    drop(secret);
-                    let _ = done.send(ok);
-                });
+                let spawned = std::thread::Builder::new()
+                    .name("unlock".into())
+                    .spawn(move || {
+                        let ok = pam_check(service, &user, &secret);
+                        drop(secret);
+                        let _ = done.send(ok);
+                    });
                 if spawned.is_err() {
                     tracing::warn!("lock: no thread to check the password on");
                 }
@@ -62,7 +68,14 @@ impl Authenticator {
 /// `subline` if the system has that PAM service, else `login`.
 fn service() -> &'static str {
     let dirs = ["/etc/pam.d"];
-    if dirs.iter().any(|d| std::path::Path::new(d).join("subline").exists()) { "subline" } else { "login" }
+    if dirs
+        .iter()
+        .any(|d| std::path::Path::new(d).join("subline").exists())
+    {
+        "subline"
+    } else {
+        "login"
+    }
 }
 
 fn user() -> Option<CString> {
@@ -71,7 +84,15 @@ fn user() -> Option<CString> {
         let mut pw = std::mem::zeroed::<libc::passwd>();
         let mut buf = vec![0 as c_char; 4096];
         let mut out = std::ptr::null_mut();
-        if libc::getpwuid_r(libc::getuid(), &mut pw, buf.as_mut_ptr(), buf.len(), &mut out) != 0 || out.is_null() {
+        if libc::getpwuid_r(
+            libc::getuid(),
+            &mut pw,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut out,
+        ) != 0
+            || out.is_null()
+        {
             return None;
         }
         Some(CStr::from_ptr(pw.pw_name).to_owned())
@@ -99,7 +120,12 @@ struct PamResponse {
     resp_retcode: c_int,
 }
 
-type Conv = unsafe extern "C" fn(c_int, *mut *const PamMessage, *mut *mut PamResponse, *mut c_void) -> c_int;
+type Conv = unsafe extern "C" fn(
+    c_int,
+    *mut *const PamMessage,
+    *mut *mut PamResponse,
+    *mut c_void,
+) -> c_int;
 
 #[repr(C)]
 struct PamConv {
@@ -107,20 +133,31 @@ struct PamConv {
     appdata_ptr: *mut c_void,
 }
 
-type Start = unsafe extern "C" fn(*const c_char, *const c_char, *const PamConv, *mut *mut c_void) -> c_int;
+type Start =
+    unsafe extern "C" fn(*const c_char, *const c_char, *const PamConv, *mut *mut c_void) -> c_int;
 type Authenticate = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
 type End = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
 
 /// Answers every prompt with the password; PAM frees (and pam_unix wipes) what it is given.
-unsafe extern "C" fn converse(n: c_int, messages: *mut *const PamMessage, responses: *mut *mut PamResponse, data: *mut c_void) -> c_int {
-    if !(1..=PAM_MAX_NUM_MSG).contains(&n) || messages.is_null() || responses.is_null() || data.is_null() {
+unsafe extern "C" fn converse(
+    n: c_int,
+    messages: *mut *const PamMessage,
+    responses: *mut *mut PamResponse,
+    data: *mut c_void,
+) -> c_int {
+    if !(1..=PAM_MAX_NUM_MSG).contains(&n)
+        || messages.is_null()
+        || responses.is_null()
+        || data.is_null()
+    {
         return PAM_CONV_ERR;
     }
     // Safety: PAM hands n messages and a place for the answers; `data` is the Secret given to
     // pam_start, alive for the whole call.
     unsafe {
         let secret = &*(data as *const Secret);
-        let replies = libc::calloc(n as usize, std::mem::size_of::<PamResponse>()) as *mut PamResponse;
+        let replies =
+            libc::calloc(n as usize, std::mem::size_of::<PamResponse>()) as *mut PamResponse;
         if replies.is_null() {
             return PAM_BUF_ERR;
         }
@@ -175,7 +212,11 @@ fn pam_check(service: &'static str, user: &CStr, secret: &Secret) -> bool {
             return false;
         }
         let symbol = |name: &CStr| libc::dlsym(lib, name.as_ptr());
-        let (start, authenticate, end) = (symbol(c"pam_start"), symbol(c"pam_authenticate"), symbol(c"pam_end"));
+        let (start, authenticate, end) = (
+            symbol(c"pam_start"),
+            symbol(c"pam_authenticate"),
+            symbol(c"pam_end"),
+        );
         if start.is_null() || authenticate.is_null() || end.is_null() {
             tracing::warn!("lock: libpam lacks what it should have");
             libc::dlclose(lib);
@@ -184,7 +225,10 @@ fn pam_check(service: &'static str, user: &CStr, secret: &Secret) -> bool {
         let start: Start = std::mem::transmute(start);
         let authenticate: Authenticate = std::mem::transmute(authenticate);
         let end: End = std::mem::transmute(end);
-        let conv = PamConv { conv: converse, appdata_ptr: secret as *const Secret as *mut c_void };
+        let conv = PamConv {
+            conv: converse,
+            appdata_ptr: secret as *const Secret as *mut c_void,
+        };
         let service = CString::new(service).expect("no NUL");
         let mut handle = std::ptr::null_mut();
         let mut status = start(service.as_ptr(), user.as_ptr(), &conv, &mut handle);
@@ -210,25 +254,61 @@ mod tests {
     #[test]
     fn the_conversation_answers_prompts_with_the_password_only() {
         let secret = Secret::from_text("pw");
-        let prompt = PamMessage { msg_style: PAM_PROMPT_ECHO_OFF, msg: c"Password: ".as_ptr() };
-        let info = PamMessage { msg_style: PAM_TEXT_INFO, msg: c"hello".as_ptr() };
+        let prompt = PamMessage {
+            msg_style: PAM_PROMPT_ECHO_OFF,
+            msg: c"Password: ".as_ptr(),
+        };
+        let info = PamMessage {
+            msg_style: PAM_TEXT_INFO,
+            msg: c"hello".as_ptr(),
+        };
         let mut messages = [&prompt as *const PamMessage, &info as *const PamMessage];
         let mut replies: *mut PamResponse = std::ptr::null_mut();
         // Safety: two messages and their answers, freed below as PAM would.
         unsafe {
-            assert_eq!(converse(2, messages.as_mut_ptr(), &mut replies, &secret as *const Secret as *mut c_void), PAM_SUCCESS);
+            assert_eq!(
+                converse(
+                    2,
+                    messages.as_mut_ptr(),
+                    &mut replies,
+                    &secret as *const Secret as *mut c_void
+                ),
+                PAM_SUCCESS
+            );
             assert_eq!(CStr::from_ptr((*replies).resp).to_bytes(), b"pw");
             assert!((*replies.add(1)).resp.is_null(), "nothing for a notice");
             free_replies(replies, 2);
-            let odd = PamMessage { msg_style: 99, msg: std::ptr::null() };
+            let odd = PamMessage {
+                msg_style: 99,
+                msg: std::ptr::null(),
+            };
             let mut one = [&odd as *const PamMessage];
-            assert_eq!(converse(1, one.as_mut_ptr(), &mut replies, &secret as *const Secret as *mut c_void), PAM_CONV_ERR);
-            assert_eq!(converse(0, one.as_mut_ptr(), &mut replies, &secret as *const Secret as *mut c_void), PAM_CONV_ERR);
+            assert_eq!(
+                converse(
+                    1,
+                    one.as_mut_ptr(),
+                    &mut replies,
+                    &secret as *const Secret as *mut c_void
+                ),
+                PAM_CONV_ERR
+            );
+            assert_eq!(
+                converse(
+                    0,
+                    one.as_mut_ptr(),
+                    &mut replies,
+                    &secret as *const Secret as *mut c_void
+                ),
+                PAM_CONV_ERR
+            );
         }
     }
 
     #[test]
     fn a_test_says_the_password_and_headless_never_asks_pam() {
-        assert!(matches!(Authenticator::for_session(true), Authenticator::Fixed(_) | Authenticator::Refuse));
+        assert!(matches!(
+            Authenticator::for_session(true),
+            Authenticator::Fixed(_) | Authenticator::Refuse
+        ));
     }
 }

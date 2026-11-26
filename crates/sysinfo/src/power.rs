@@ -27,9 +27,14 @@ impl Battery {
             .into_iter()
             .map(|name| format!("/sys/class/power_supply/{name}"))
             .find(|dir| {
-                root.value(format!("{dir}/type")).is_some_and(|t| t == "Battery")
-                    && root.value(format!("{dir}/scope")).is_none_or(|s| s != "Device")
-                    && root.value(format!("{dir}/present")).is_none_or(|p| p != "0")
+                root.value(format!("{dir}/type"))
+                    .is_some_and(|t| t == "Battery")
+                    && root
+                        .value(format!("{dir}/scope"))
+                        .is_none_or(|s| s != "Device")
+                    && root
+                        .value(format!("{dir}/present"))
+                        .is_none_or(|p| p != "0")
             })
     }
 }
@@ -47,7 +52,10 @@ impl Sampler for Battery {
             Some("Full") => Charge::Full,
             _ => Charge::NotCharging,
         };
-        Some(Battery { percent: root.number(format!("{dir}/capacity"))?, charge })
+        Some(Battery {
+            percent: root.number(format!("{dir}/capacity"))?,
+            charge,
+        })
     }
 }
 
@@ -81,7 +89,11 @@ impl Sampler for Backlight {
     fn sample(root: &Root, _prev: Option<&Self>, _at: Instant) -> Option<Self> {
         let name = root.entries("/sys/class/backlight").into_iter().next()?;
         let dir = format!("/sys/class/backlight/{name}");
-        Some(Backlight { brightness: root.number(format!("{dir}/brightness"))?, max: root.number(format!("{dir}/max_brightness"))?, name })
+        Some(Backlight {
+            brightness: root.number(format!("{dir}/brightness"))?,
+            max: root.number(format!("{dir}/max_brightness"))?,
+            name,
+        })
     }
 }
 
@@ -94,28 +106,61 @@ mod tests {
     fn the_battery_among_supplies() {
         let tree = Tree::new();
         tree.file("/sys/class/power_supply/AC/type", "Mains\n")
-            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/type", "Battery\n")
-            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/scope", "Device\n")
-            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/capacity", "40\n")
+            .file(
+                "/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/type",
+                "Battery\n",
+            )
+            .file(
+                "/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/scope",
+                "Device\n",
+            )
+            .file(
+                "/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/capacity",
+                "40\n",
+            )
             .file("/sys/class/power_supply/hidpp_battery_0/type", "Battery\n")
             .file("/sys/class/power_supply/hidpp_battery_0/present", "0\n")
             .file("/sys/class/power_supply/qcom-battmgr-bat/type", "Battery\n")
             .file("/sys/class/power_supply/qcom-battmgr-bat/capacity", "73\n")
-            .file("/sys/class/power_supply/qcom-battmgr-bat/status", "Discharging\n");
+            .file(
+                "/sys/class/power_supply/qcom-battmgr-bat/status",
+                "Discharging\n",
+            );
         let root = tree.root();
         assert_eq!(Battery::probe(&root), Availability::Available);
-        assert_eq!(Battery::sample(&root, None, Instant::now()), Some(Battery { percent: 73.0, charge: Charge::Discharging }));
-        tree.file("/sys/class/power_supply/qcom-battmgr-bat/status", "Not charging\n");
-        assert_eq!(Battery::sample(&root, None, Instant::now()).unwrap().charge, Charge::NotCharging);
+        assert_eq!(
+            Battery::sample(&root, None, Instant::now()),
+            Some(Battery {
+                percent: 73.0,
+                charge: Charge::Discharging
+            })
+        );
+        tree.file(
+            "/sys/class/power_supply/qcom-battmgr-bat/status",
+            "Not charging\n",
+        );
+        assert_eq!(
+            Battery::sample(&root, None, Instant::now()).unwrap().charge,
+            Charge::NotCharging
+        );
     }
 
     #[test]
     fn no_battery() {
         let tree = Tree::new();
         tree.file("/sys/class/power_supply/AC/type", "Mains\n")
-            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/type", "Battery\n")
-            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/scope", "Device\n")
-            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/capacity", "40\n");
+            .file(
+                "/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/type",
+                "Battery\n",
+            )
+            .file(
+                "/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/scope",
+                "Device\n",
+            )
+            .file(
+                "/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/capacity",
+                "40\n",
+            );
         assert_eq!(Battery::probe(&tree.root()), Availability::Unavailable);
         assert_eq!(Battery::sample(&tree.root(), None, Instant::now()), None);
     }
@@ -123,12 +168,25 @@ mod tests {
     #[test]
     fn backlight() {
         let tree = Tree::new();
-        tree.file("/sys/class/backlight/aw99706-backlight/brightness", "1024\n").file("/sys/class/backlight/aw99706-backlight/max_brightness", "4095\n");
+        tree.file(
+            "/sys/class/backlight/aw99706-backlight/brightness",
+            "1024\n",
+        )
+        .file(
+            "/sys/class/backlight/aw99706-backlight/max_brightness",
+            "4095\n",
+        );
         let root = tree.root();
         let b = Backlight::sample(&root, None, Instant::now()).unwrap();
         assert_eq!(b.name, "aw99706-backlight");
         assert!((b.fraction() - 1024.0 / 4095.0).abs() < 1e-9);
-        assert_eq!(Backlight::value_for(&root, 0.5), Some(("aw99706-backlight".to_owned(), 2048)));
-        assert_eq!(Backlight::probe(&Tree::new().root()), Availability::Unavailable);
+        assert_eq!(
+            Backlight::value_for(&root, 0.5),
+            Some(("aw99706-backlight".to_owned(), 2048))
+        );
+        assert_eq!(
+            Backlight::probe(&Tree::new().root()),
+            Availability::Unavailable
+        );
     }
 }

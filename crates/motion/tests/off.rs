@@ -26,7 +26,10 @@ fn off_puts_what_moves_by_itself_at_its_end_and_lets_a_thrown_scroll_glide() {
     reveal.aim(true, now, 20.0);
     assert_eq!(reveal.slide.value(now), 1.0);
 
-    let ease = Ease { curve: named_curve("smooth", "").unwrap(), seconds: 0.3 };
+    let ease = Ease {
+        curve: named_curve("smooth", "").unwrap(),
+        seconds: 0.3,
+    };
     assert_eq!(ease.at(0.0), (1.0, 0.0));
 
     let config = Config::default();
@@ -35,6 +38,9 @@ fn off_puts_what_moves_by_itself_at_its_end_and_lets_a_thrown_scroll_glide() {
     scroll.drag(-100.0);
     scroll.release(-2000.0, now, &config);
     let later = scroll.value(now + Duration::from_millis(50));
-    assert!(later < -100.0 && later > scroll.slide.target, "a throw still glides: {later}");
+    assert!(
+        later < -100.0 && later > scroll.slide.target,
+        "a throw still glides: {later}"
+    );
     set_off(false);
 }

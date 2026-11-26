@@ -104,7 +104,15 @@ impl Frames {
 
 impl Default for Frames {
     fn default() -> Self {
-        Self { ticked: false, wake: None, outputs: Vec::new(), clock: Clock::new(), layouts: 0, relayout: false, input: false }
+        Self {
+            ticked: false,
+            wake: None,
+            outputs: Vec::new(),
+            clock: Clock::new(),
+            layouts: 0,
+            relayout: false,
+            input: false,
+        }
     }
 }
 
@@ -146,7 +154,11 @@ impl Frames {
     }
 
     fn due(&self) -> Vec<Output> {
-        self.outputs.iter().filter(|f| f.due && !f.flipping).map(|f| f.output.clone()).collect()
+        self.outputs
+            .iter()
+            .filter(|f| f.due && !f.flipping)
+            .map(|f| f.output.clone())
+            .collect()
     }
 }
 
@@ -173,7 +185,11 @@ impl State {
             sub.apply_rotation(rotation);
         }
         if let Some((shot, path)) = sub.screenshot_due(output) {
-            let taken = if sub.settings.flag("capture.shader") { backend.shot_shaded(sub, &shot) } else { backend.shot(sub, &shot) };
+            let taken = if sub.settings.flag("capture.shader") {
+                backend.shot_shaded(sub, &shot)
+            } else {
+                backend.shot(sub, &shot)
+            };
             match taken {
                 Ok((rgba, size)) => sub.screenshot_save(path, rgba, size),
                 Err(err) => sub.screenshot_done(path, Err(err)),
@@ -212,7 +228,13 @@ impl Subline {
     /// `output` draws again soon, and every display mirroring it.
     pub fn queue_redraw(&mut self, output: &Output) {
         self.frames.layouts += 1;
-        let mirrors: Vec<Output> = self.displays.mirrors.iter().filter(|m| &m.source == output).map(|m| m.output.clone()).collect();
+        let mirrors: Vec<Output> = self
+            .displays
+            .mirrors
+            .iter()
+            .filter(|m| &m.source == output)
+            .map(|m| m.output.clone())
+            .collect();
         for o in std::iter::once(output).chain(&mirrors) {
             self.frames.of(o).wanted = true;
             self.frame_schedule(o);
@@ -247,7 +269,10 @@ impl Subline {
         // A window that took longer than a refresh to draw heard of its last frame that long
         // ago: it hears now, not at the flip of the frame this one will be in, or it would draw
         // every other refresh.
-        if f.idle_vblank.is_none() && f.told.is_none_or(|told| now.saturating_sub(told) >= refresh) {
+        if f.idle_vblank.is_none()
+            && f.told
+                .is_none_or(|told| now.saturating_sub(told) >= refresh)
+        {
             self.frames_told(output);
         }
         let f = self.frames.of(output);
@@ -264,13 +289,22 @@ impl Subline {
         }
         if let Begin::At(at) = begin {
             let waiting = output.clone();
-            let token = self.loop_handle.insert_source(Timer::from_duration(at.saturating_sub(now)), move |_, _, state| {
-                if let Some(f) = state.sub.frames.outputs.iter_mut().find(|f| f.output == waiting) {
-                    f.latch = None;
-                    f.due = true;
-                }
-                TimeoutAction::Drop
-            });
+            let token = self.loop_handle.insert_source(
+                Timer::from_duration(at.saturating_sub(now)),
+                move |_, _, state| {
+                    if let Some(f) = state
+                        .sub
+                        .frames
+                        .outputs
+                        .iter_mut()
+                        .find(|f| f.output == waiting)
+                    {
+                        f.latch = None;
+                        f.due = true;
+                    }
+                    TimeoutAction::Drop
+                },
+            );
             if let Ok(token) = token {
                 self.frames.of(output).latch = Some(token);
                 return;
@@ -287,11 +321,14 @@ impl Subline {
         let moving = self.frame_moving(output);
         let (now, refresh) = (self.monotonic(), self.refresh_of(output));
         // A refresh that varies shows a late frame late by as much, not a vblank later: no target.
-        let vblank = self.next_vblank(output).filter(|_| crate::outputs::vrr_of(output) != Some(true));
+        let vblank = self
+            .next_vblank(output)
+            .filter(|_| crate::outputs::vrr_of(output) != Some(true));
         let f = self.frames.of(output);
         f.moving = moving;
         f.began = now;
-        f.late = vblank.is_some_and(|vblank| vblank.saturating_sub(now) + Duration::from_millis(1) < refresh);
+        f.late = vblank
+            .is_some_and(|vblank| vblank.saturating_sub(now) + Duration::from_millis(1) < refresh);
         f.target = vblank.map(|vblank| f.pace.target(moving, now, vblank, refresh));
     }
 
@@ -309,7 +346,16 @@ impl Subline {
             return None;
         }
         let at = self.space.element_location(window)?;
-        self.displays.list.iter().map(|d| &d.output).find(|o| self.space.output_geometry(o).is_some_and(|v| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2)).cloned()
+        self.displays
+            .list
+            .iter()
+            .map(|d| &d.output)
+            .find(|o| {
+                self.space
+                    .output_geometry(o)
+                    .is_some_and(|v| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2)
+            })
+            .cloned()
     }
 
     /// Every display draws again soon.
@@ -320,9 +366,23 @@ impl Subline {
             self.request_redraw();
             return;
         }
-        let pointer = self.seat.get_pointer().and_then(|p| self.output_at(p.current_location()));
-        let shown = |i: Option<usize>| i.and_then(|i| self.displays.list.get(i)).map(|d| d.output.clone());
-        let mut outputs: Vec<Output> = [self.current_output().cloned(), pointer, shown(self.osk_shown()), shown(self.input_pad_display())].into_iter().flatten().collect();
+        let pointer = self
+            .seat
+            .get_pointer()
+            .and_then(|p| self.output_at(p.current_location()));
+        let shown = |i: Option<usize>| {
+            i.and_then(|i| self.displays.list.get(i))
+                .map(|d| d.output.clone())
+        };
+        let mut outputs: Vec<Output> = [
+            self.current_output().cloned(),
+            pointer,
+            shown(self.osk_shown()),
+            shown(self.input_pad_display()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         outputs.dedup();
         for output in &outputs {
             self.queue_redraw(output);
@@ -330,7 +390,13 @@ impl Subline {
     }
 
     pub fn request_redraw(&mut self) {
-        let outputs: Vec<Output> = self.displays.list.iter().map(|d| d.output.clone()).chain(self.displays.mirrors.iter().map(|m| m.output.clone())).collect();
+        let outputs: Vec<Output> = self
+            .displays
+            .list
+            .iter()
+            .map(|d| d.output.clone())
+            .chain(self.displays.mirrors.iter().map(|m| m.output.clone()))
+            .collect();
         let loop_handle = &self.loop_handle;
         self.frames.outputs.retain(|f| {
             let known = outputs.contains(&f.output);
@@ -415,7 +481,11 @@ impl Subline {
     /// The turn a rotation request asks of `output`, if it is the display that turns and can.
     fn turn_due(&mut self, output: &Output) -> Option<crate::rotation::Rotation> {
         let turns = self.caps.turn && self.displays.get(output).is_some_and(|d| d.builtin);
-        if turns { self.rotation.request.take() } else { None }
+        if turns {
+            self.rotation.request.take()
+        } else {
+            None
+        }
     }
 
     /// Whether the turn is still on the screen that turns; a frame it skips shows none.
@@ -449,24 +519,45 @@ impl Subline {
             queued = shown,
             "frame"
         );
-        self.perf_frame(output, Presented { render: rendered.render, submit: rendered.submit, elements: rendered.elements, scanout: rendered.scanout, queued: shown });
-        let displays: Vec<String> = self.displays.list.iter().map(|d| d.output.name()).chain(self.displays.mirrors.iter().map(|m| m.output.name())).collect();
+        self.perf_frame(
+            output,
+            Presented {
+                render: rendered.render,
+                submit: rendered.submit,
+                elements: rendered.elements,
+                scanout: rendered.scanout,
+                queued: shown,
+            },
+        );
+        let displays: Vec<String> = self
+            .displays
+            .list
+            .iter()
+            .map(|d| d.output.name())
+            .chain(self.displays.mirrors.iter().map(|m| m.output.name()))
+            .collect();
         self.paint.end_frame(&output.name(), &displays);
         // Giving memory back walks every arena: not inside a frame, only once things rest.
         if self.paint.trim_wanted() {
-            let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, state| {
-                if state.sub.is_animating() {
-                    return TimeoutAction::ToDuration(Duration::from_secs(1));
-                }
-                state.sub.paint.trim();
-                TimeoutAction::Drop
-            });
+            let _ = self.loop_handle.insert_source(
+                Timer::from_duration(Duration::from_secs(1)),
+                |_, _, state| {
+                    if state.sub.is_animating() {
+                        return TimeoutAction::ToDuration(Duration::from_secs(1));
+                    }
+                    state.sub.paint.trim();
+                    TimeoutAction::Drop
+                },
+            );
         }
         self.turning_shown(output, rendered.turning);
 
         if shown {
             self.lock_queued(output);
-            let feedback = rendered.states.as_ref().map(|states| self.take_feedback(output, states));
+            let feedback = rendered
+                .states
+                .as_ref()
+                .map(|states| self.take_feedback(output, states));
             if let (Some(states), Some(dmabuf)) = (&rendered.states, &rendered.feedback) {
                 self.send_dmabuf_feedback(output, states, dmabuf);
             }
@@ -503,7 +594,8 @@ impl Subline {
     /// The first frame in a mode just set failed: the displays decide what now, after this frame.
     pub fn display_unfit(&mut self, output: &Output, proving: crate::outputs::Proving) {
         let output = output.clone();
-        self.loop_handle.insert_idle(move |state| state.outputs_unfit(&output, proving));
+        self.loop_handle
+            .insert_idle(move |state| state.outputs_unfit(&output, proving));
     }
 
     pub fn frame_failed(&mut self, output: &Output) {
@@ -516,13 +608,21 @@ impl Subline {
             return;
         }
         let again = output.clone();
-        let _ = self.loop_handle.insert_source(Timer::from_duration(after), move |_, _, state| {
-            if let Some(f) = state.sub.frames.outputs.iter_mut().find(|f| f.output == again) {
-                f.retry = false;
-                state.sub.queue_redraw(&again);
-            }
-            TimeoutAction::Drop
-        });
+        let _ = self
+            .loop_handle
+            .insert_source(Timer::from_duration(after), move |_, _, state| {
+                if let Some(f) = state
+                    .sub
+                    .frames
+                    .outputs
+                    .iter_mut()
+                    .find(|f| f.output == again)
+                {
+                    f.retry = false;
+                    state.sub.queue_redraw(&again);
+                }
+                TimeoutAction::Drop
+            });
     }
 
     /// `output`'s windows hear of a frame `after` from now, at a vblank that shows none, unless
@@ -532,16 +632,20 @@ impl Subline {
             return;
         }
         let waiting = output.clone();
-        let token = self.loop_handle.insert_source(Timer::from_duration(after), move |_, _, state| {
-            state.sub.idle_vblank(&waiting);
-            TimeoutAction::Drop
-        });
+        let token =
+            self.loop_handle
+                .insert_source(Timer::from_duration(after), move |_, _, state| {
+                    state.sub.idle_vblank(&waiting);
+                    TimeoutAction::Drop
+                });
         self.frames.of(output).idle_vblank = token.ok();
     }
 
     /// The vblank a display that drew nothing new would have had.
     fn idle_vblank(&mut self, output: &Output) {
-        let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
+        let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else {
+            return;
+        };
         f.idle_vblank = None;
         self.frames_told(output);
         self.flush_clients();
@@ -560,12 +664,18 @@ impl Subline {
     /// moves on its own (not otherwise: a client drawing at 60 Hz on a faster panel would be
     /// built for twice).
     pub fn frame_shown(&mut self, output: &Output, shown: Option<Shown>) {
-        let shown = shown.unwrap_or_else(|| Shown { time: self.frames.clock.now().into(), seq: 0, flags: wp_presentation_feedback::Kind::empty() });
+        let shown = shown.unwrap_or_else(|| Shown {
+            time: self.frames.clock.now().into(),
+            seq: 0,
+            flags: wp_presentation_feedback::Kind::empty(),
+        });
         self.perf_shown(output, shown.time.into());
         self.lock_shown(output);
         let refresh = self.refresh_of(output);
         let moving = self.frame_moving(output);
-        let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
+        let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else {
+            return;
+        };
         f.vblank = Some(shown.time);
         let missed = f.target.take().map(|target| {
             let missed = shown.time > target + refresh / 2;
@@ -590,7 +700,11 @@ impl Subline {
         }
         if let Some(mut feedback) = f.feedback.take() {
             // With variable refresh the mode's rate is the fastest the display goes.
-            let rate = if crate::outputs::vrr_of(output) == Some(true) { Refresh::Variable(refresh) } else { Refresh::fixed(refresh) };
+            let rate = if crate::outputs::vrr_of(output) == Some(true) {
+                Refresh::Variable(refresh)
+            } else {
+                Refresh::fixed(refresh)
+            };
             feedback.presented::<_, Monotonic>(shown.time, rate, shown.seq, shown.flags);
         }
         let flipped = std::mem::take(&mut f.flipping);
@@ -613,24 +727,38 @@ impl Subline {
 
     /// The presentation feedback of the windows laid out around `output`'s view whose surfaces
     /// were in its frame.
-    fn take_feedback(&self, output: &Output, states: &RenderElementStates) -> OutputPresentationFeedback {
+    fn take_feedback(
+        &self,
+        output: &Output,
+        states: &RenderElementStates,
+    ) -> OutputPresentationFeedback {
         let mut feedback = OutputPresentationFeedback::new(output);
         let view = self.space.output_geometry(output);
         for window in self.space.elements() {
-            let here = view.zip(self.space.element_location(window)).is_some_and(|(v, at)| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2);
+            let here = view
+                .zip(self.space.element_location(window))
+                .is_some_and(|(v, at)| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2);
             if !here {
                 continue;
             }
             window.take_presentation_feedback(
                 &mut feedback,
-                |surface, _| states.element_render_state(Id::from(surface)).map(|_| output.clone()),
+                |surface, _| {
+                    states
+                        .element_render_state(Id::from(surface))
+                        .map(|_| output.clone())
+                },
                 |surface, _| surface_presentation_feedback_flags_from_states(surface, None, states),
             );
         }
         for layer in smithay::desktop::layer_map_for_output(output).layers() {
             layer.take_presentation_feedback(
                 &mut feedback,
-                |surface, _| states.element_render_state(Id::from(surface)).map(|_| output.clone()),
+                |surface, _| {
+                    states
+                        .element_render_state(Id::from(surface))
+                        .map(|_| output.clone())
+                },
                 |surface, _| surface_presentation_feedback_flags_from_states(surface, None, states),
             );
         }
@@ -639,15 +767,33 @@ impl Subline {
 
     /// The windows laid out around `output`'s view are told the buffers that would put them on
     /// a plane while they are on one or could be, else the render node's.
-    fn send_dmabuf_feedback(&self, output: &Output, states: &RenderElementStates, feedback: &crate::gpu::Feedback) {
+    fn send_dmabuf_feedback(
+        &self,
+        output: &Output,
+        states: &RenderElementStates,
+        feedback: &crate::gpu::Feedback,
+    ) {
         let view = self.space.output_geometry(output);
         for window in self.space.elements() {
-            let here = view.zip(self.space.element_location(window)).is_some_and(|(v, at)| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2);
+            let here = view
+                .zip(self.space.element_location(window))
+                .is_some_and(|(v, at)| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2);
             if here {
                 window.send_dmabuf_feedback(
                     output,
-                    |surface, _| states.element_render_state(Id::from(surface)).map(|_| output.clone()),
-                    |surface, _| smithay::backend::renderer::element::utils::select_dmabuf_feedback(surface, states, &feedback.render, &feedback.scanout),
+                    |surface, _| {
+                        states
+                            .element_render_state(Id::from(surface))
+                            .map(|_| output.clone())
+                    },
+                    |surface, _| {
+                        smithay::backend::renderer::element::utils::select_dmabuf_feedback(
+                            surface,
+                            states,
+                            &feedback.render,
+                            &feedback.scanout,
+                        )
+                    },
                 );
             }
         }
@@ -659,8 +805,12 @@ impl Subline {
         let time = self.start_time.elapsed();
         let view = self.space.output_geometry(output);
         for window in self.space.elements().filter(|w| !self.pip_paused(w)) {
-            let here = view.zip(self.space.element_location(window)).is_some_and(|(v, at)| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2);
-            window.send_frame(output, time, Some(THROTTLE), |_, _| here.then(|| output.clone()));
+            let here = view
+                .zip(self.space.element_location(window))
+                .is_some_and(|(v, at)| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2);
+            window.send_frame(output, time, Some(THROTTLE), |_, _| {
+                here.then(|| output.clone())
+            });
         }
         self.input_popup_frames(output, time, THROTTLE);
         self.layers_send_frames(output, time, THROTTLE);

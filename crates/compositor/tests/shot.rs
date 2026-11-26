@@ -3,13 +3,13 @@
 
 mod common;
 
-
 use subline_ipc::{Action, CaptureKind, CaptureState, Request, ShotTarget};
 
 use common::{Compositor, Shot, wait_for};
 
 fn same_part(part: &Shot, whole: &Shot, (x0, y0): (usize, usize)) -> bool {
-    (0..part.height).all(|y| (0..part.width).all(|x| part.pixel((x, y)) == whole.pixel((x0 + x, y0 + y))))
+    (0..part.height)
+        .all(|y| (0..part.width).all(|x| part.pixel((x, y)) == whole.pixel((x0 + x, y0 + y))))
 }
 
 #[test]
@@ -19,19 +19,58 @@ fn a_display_and_a_region_of_it_are_what_the_screenshot_sees() {
     let whole = compositor.screenshot();
 
     let display = compositor.shot(ShotTarget::Display(None)).unwrap();
-    assert!(display.same(&whole), "the display at hand is the screenshot");
-    let named = compositor.shot(ShotTarget::Display(Some("headless".into()))).unwrap();
+    assert!(
+        display.same(&whole),
+        "the display at hand is the screenshot"
+    );
+    let named = compositor
+        .shot(ShotTarget::Display(Some("headless".into())))
+        .unwrap();
     assert!(named.same(&whole));
 
-    let part = compositor.shot(ShotTarget::Region { output: "headless".into(), rect: [100, 200, 64, 48] }).unwrap();
+    let part = compositor
+        .shot(ShotTarget::Region {
+            output: "headless".into(),
+            rect: [100, 200, 64, 48],
+        })
+        .unwrap();
     assert_eq!((part.width, part.height), (64, 48));
     assert!(same_part(&part, &whole, (100, 200)));
 
-    let clipped = compositor.shot(ShotTarget::Region { output: "headless".into(), rect: [1200, 760, 200, 200] }).unwrap();
-    assert_eq!((clipped.width, clipped.height), (80, 40), "kept on the display");
-    assert!(compositor.shot(ShotTarget::Region { output: "headless".into(), rect: [2000, 0, 10, 10] }).is_err(), "off the display");
-    assert!(compositor.shot(ShotTarget::Region { output: "headless".into(), rect: [0, 0, 0, 10] }).is_err(), "empty");
-    assert!(compositor.shot(ShotTarget::Display(Some("nowhere".into()))).is_err());
+    let clipped = compositor
+        .shot(ShotTarget::Region {
+            output: "headless".into(),
+            rect: [1200, 760, 200, 200],
+        })
+        .unwrap();
+    assert_eq!(
+        (clipped.width, clipped.height),
+        (80, 40),
+        "kept on the display"
+    );
+    assert!(
+        compositor
+            .shot(ShotTarget::Region {
+                output: "headless".into(),
+                rect: [2000, 0, 10, 10]
+            })
+            .is_err(),
+        "off the display"
+    );
+    assert!(
+        compositor
+            .shot(ShotTarget::Region {
+                output: "headless".into(),
+                rect: [0, 0, 0, 10]
+            })
+            .is_err(),
+        "empty"
+    );
+    assert!(
+        compositor
+            .shot(ShotTarget::Display(Some("nowhere".into())))
+            .is_err()
+    );
 }
 
 #[test]
@@ -39,11 +78,18 @@ fn a_region_of_a_turned_display_is_upright() {
     let compositor = Compositor::start("1280x800");
     let _w = compositor.open_still("test.shot", 0xff3366cc);
     compositor.send(Request::Sensor("left-up".into()));
-    wait_for("turned", || (compositor.outputs().outputs[0].transform == "90").then_some(()));
+    wait_for("turned", || {
+        (compositor.outputs().outputs[0].transform == "90").then_some(())
+    });
     compositor.wait_still();
     let whole = compositor.screenshot();
     assert_eq!((whole.width, whole.height), (800, 1280));
-    let part = compositor.shot(ShotTarget::Region { output: "headless".into(), rect: [10, 600, 300, 50] }).unwrap();
+    let part = compositor
+        .shot(ShotTarget::Region {
+            output: "headless".into(),
+            rect: [10, 600, 300, 50],
+        })
+        .unwrap();
     assert_eq!((part.width, part.height), (300, 50));
     assert!(same_part(&part, &whole, (10, 600)));
 }
@@ -57,13 +103,36 @@ fn a_window_alone() {
 
     let right = compositor.shot(ShotTarget::Window(None)).unwrap();
     let (w, h, _) = *_b.drawn.lock().unwrap();
-    assert_eq!((right.width as u32, right.height as u32), (w, h), "the window's own size");
-    assert!((0..right.height).step_by(7).all(|y| (0..right.width).step_by(7).all(|x| right.pixel((x, y)) == [0xcc, 0x66, 0x33])), "nothing but the window");
-    assert!(compositor.shot(ShotTarget::Window(Some(id))).unwrap().same(&right));
+    assert_eq!(
+        (right.width as u32, right.height as u32),
+        (w, h),
+        "the window's own size"
+    );
+    assert!(
+        (0..right.height).step_by(7).all(|y| (0..right.width)
+            .step_by(7)
+            .all(|x| right.pixel((x, y)) == [0xcc, 0x66, 0x33])),
+        "nothing but the window"
+    );
+    assert!(
+        compositor
+            .shot(ShotTarget::Window(Some(id)))
+            .unwrap()
+            .same(&right)
+    );
 
-    let other = compositor.state().grids.iter().flat_map(|g| g.windows.clone()).find(|&w| w != id).unwrap();
+    let other = compositor
+        .state()
+        .grids
+        .iter()
+        .flat_map(|g| g.windows.clone())
+        .find(|&w| w != id)
+        .unwrap();
     let left = compositor.shot(ShotTarget::Window(Some(other))).unwrap();
-    assert_eq!(left.pixel((left.width / 2, left.height / 2)), [0x33, 0x66, 0xcc]);
+    assert_eq!(
+        left.pixel((left.width / 2, left.height / 2)),
+        [0x33, 0x66, 0xcc]
+    );
     drop(a);
     assert!(compositor.shot(ShotTarget::Window(Some(999_999))).is_err());
 }
@@ -81,20 +150,46 @@ fn every_display_at_the_largest_scale() {
     let bottom = (a.logical[1] + a.logical[3]).max(b.logical[1] + b.logical[3]);
 
     let all = compositor.shot(ShotTarget::All).unwrap();
-    assert_eq!((all.width as i32, all.height as i32), ((right - left) * 2, (bottom - top) * 2), "the layout's bounds at scale 2");
+    assert_eq!(
+        (all.width as i32, all.height as i32),
+        ((right - left) * 2, (bottom - top) * 2),
+        "the layout's bounds at scale 2"
+    );
 
     let first = compositor.screenshot_of(Some(&a.name));
-    let at = |o: &subline_ipc::OutputInfo, (x, y): (i32, i32)| (((o.logical[0] - left + x) * 2) as usize, ((o.logical[1] - top + y) * 2) as usize);
-    assert_eq!(all.pixel(at(a, (640, 400))), first.pixel((640, 400)), "the window in the middle of the first display");
+    let at = |o: &subline_ipc::OutputInfo, (x, y): (i32, i32)| {
+        (
+            ((o.logical[0] - left + x) * 2) as usize,
+            ((o.logical[1] - top + y) * 2) as usize,
+        )
+    };
+    assert_eq!(
+        all.pixel(at(a, (640, 400))),
+        first.pixel((640, 400)),
+        "the window in the middle of the first display"
+    );
     let second = compositor.screenshot_of(Some(&b.name));
-    assert_eq!(all.pixel(at(b, (5, 150))), second.pixel((10, 300)), "the second display at its own scale");
+    assert_eq!(
+        all.pixel(at(b, (5, 150))),
+        second.pixel((10, 300)),
+        "the second display at its own scale"
+    );
     if b.logical[3] < a.logical[3] {
-        assert_eq!(all.alpha(at(b, (5, b.logical[3] + 10))), 0, "no display there");
+        assert_eq!(
+            all.alpha(at(b, (5, b.logical[3] + 10))),
+            0,
+            "no display there"
+        );
     }
 
-    compositor.send(Request::OutputRemove { name: b.name.clone() });
+    compositor.send(Request::OutputRemove {
+        name: b.name.clone(),
+    });
     let one = compositor.shot(ShotTarget::All).unwrap();
-    assert!(one.same(&compositor.screenshot()), "one display: that display");
+    assert!(
+        one.same(&compositor.screenshot()),
+        "one display: that display"
+    );
 }
 
 const ESC: u32 = 1;
@@ -108,11 +203,18 @@ fn mode_up(c: &Compositor) -> CaptureState {
 }
 
 fn mode_gone(c: &Compositor) {
-    wait_for("capture mode gone", || c.state().capture.is_none().then_some(()));
+    wait_for("capture mode gone", || {
+        c.state().capture.is_none().then_some(())
+    });
 }
 
 fn button(state: &CaptureState, name: &str) -> [i32; 4] {
-    state.buttons.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("no {name} in {:?}", state.buttons)).rect
+    state
+        .buttons
+        .iter()
+        .find(|b| b.name == name)
+        .unwrap_or_else(|| panic!("no {name} in {:?}", state.buttons))
+        .rect
 }
 
 fn drag_px(c: &Compositor, from: (f64, f64), to: (f64, f64)) {
@@ -121,7 +223,9 @@ fn drag_px(c: &Compositor, from: (f64, f64), to: (f64, f64)) {
 
 /// What a clipboard manager reads as a PNG once the picture is told of.
 fn copied(c: &Compositor, told: usize) -> Shot {
-    wait_for("told", || (c.state().notification_list.len() > told).then_some(()));
+    wait_for("told", || {
+        (c.state().notification_list.len() > told).then_some(())
+    });
     let png = common::clip::read(&c.wayland, "image/png").expect("a picture on the clipboard");
     Shot::decode(&png)
 }
@@ -131,7 +235,14 @@ fn told(c: &Compositor) -> usize {
 }
 
 fn pictures(home: &std::path::Path) -> Vec<std::path::PathBuf> {
-    std::fs::read_dir(home.join("Pictures/Screenshots")).map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "png")).collect()).unwrap_or_default()
+    std::fs::read_dir(home.join("Pictures/Screenshots"))
+        .map(|d| {
+            d.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "png"))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn home(name: &str) -> std::path::PathBuf {
@@ -150,8 +261,17 @@ fn the_window_key_puts_the_focused_window_on_the_clipboard() {
     c.action(Action::ScreenshotWindow);
     let shot = copied(&c, n);
     let (width, height, _) = *w.drawn.lock().unwrap();
-    assert_eq!((shot.width as u32, shot.height as u32), (width, height), "the window, not the display");
-    assert!(c.state().notification_list.iter().any(|n| n.summary == "스크린샷을 클립보드에 복사했어요"));
+    assert_eq!(
+        (shot.width as u32, shot.height as u32),
+        (width, height),
+        "the window, not the display"
+    );
+    assert!(
+        c.state()
+            .notification_list
+            .iter()
+            .any(|n| n.summary == "스크린샷을 클립보드에 복사했어요")
+    );
     assert!(pictures(&home).is_empty(), "no file unless saving is on");
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -164,15 +284,25 @@ fn a_drag_in_capture_mode_takes_the_region() {
     let before = c.screenshot();
     c.action(Action::Screenshot);
     let mode = mode_up(&c);
-    assert_eq!((mode.kind, mode.save, mode.rect), (CaptureKind::Photo, false, None));
+    assert_eq!(
+        (mode.kind, mode.save, mode.rect),
+        (CaptureKind::Photo, false, None)
+    );
     let names: Vec<&str> = mode.buttons.iter().map(|b| b.name.as_str()).collect();
-    assert_eq!(names, ["display", "save", "close"], "one display, no recorder");
+    assert_eq!(
+        names,
+        ["display", "save", "close"],
+        "one display, no recorder"
+    );
 
     let n = told(&c);
     drag_px(&c, (100.0, 200.0), (400.0, 500.0));
     let shot = copied(&c, n);
     assert_eq!((shot.width, shot.height), (300, 300));
-    assert!(same_part(&shot, &before, (100, 200)), "the screen there, without the shade");
+    assert!(
+        same_part(&shot, &before, (100, 200)),
+        "the screen there, without the shade"
+    );
     assert!(c.state().capture.is_none(), "taken, capture mode is over");
 
     // Again, the key leaves it; so does Esc.
@@ -194,22 +324,32 @@ fn a_tap_takes_the_window_lit_under_it() {
     let w = c.open_still("test.shot", 0xff3366cc);
     c.action(Action::Screenshot);
     mode_up(&c);
-    c.send(Request::PointerMotion { dx: 640.0, dy: 400.0 });
-    let lit = wait_for("the window under the pointer lit", || c.state().capture?.under);
+    c.send(Request::PointerMotion {
+        dx: 640.0,
+        dy: 400.0,
+    });
+    let lit = wait_for("the window under the pointer lit", || {
+        c.state().capture?.under
+    });
     let (width, height, _) = *w.drawn.lock().unwrap();
     assert_eq!([lit[2], lit[3]], [width as i32, height as i32]);
     let n = told(&c);
     c.tap(c.at_px((640.0, 400.0)));
     let shot = copied(&c, n);
     assert_eq!((shot.width as u32, shot.height as u32), (width, height));
-    assert_eq!(shot.pixel((shot.width / 2, shot.height / 2)), [0x33, 0x66, 0xcc]);
+    assert_eq!(
+        shot.pixel((shot.width / 2, shot.height / 2)),
+        [0x33, 0x66, 0xcc]
+    );
     let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]
 fn the_bar_takes_the_display_every_display_and_saves() {
     let home = home("bar");
-    let c = Compositor::new("952x1520,1280x720").envs(&[("HOME", &home)]).start();
+    let c = Compositor::new("952x1520,1280x720")
+        .envs(&[("HOME", &home)])
+        .start();
     c.action(Action::Screenshot);
     let mode = mode_up(&c);
     assert!(mode.buttons.iter().any(|b| b.name == "all"), "two displays");
@@ -233,7 +373,9 @@ fn the_bar_takes_the_display_every_display_and_saves() {
     let n = told(&c);
     c.key(ENTER);
     copied(&c, n);
-    let files = wait_for("the file", || Some(pictures(&home)).filter(|p| !p.is_empty()));
+    let files = wait_for("the file", || {
+        Some(pictures(&home)).filter(|p| !p.is_empty())
+    });
     assert_eq!(Shot::read(&files[0]).width, 952);
     c.action(Action::Screenshot);
     assert!(mode_up(&c).save, "remembered");
@@ -258,19 +400,37 @@ fn a_video_records_the_region_the_window_or_the_display() {
         c.action(Action::Screenshot);
         mode_up(&c);
         c.key(V);
-        wait_for("video", || c.state().capture.filter(|m| m.kind == CaptureKind::Video));
+        wait_for("video", || {
+            c.state().capture.filter(|m| m.kind == CaptureKind::Video)
+        });
         what();
-        let started = wait_for("the recorder", || std::fs::read_to_string(&args).ok().filter(|a| !a.is_empty()));
+        let started = wait_for("the recorder", || {
+            std::fs::read_to_string(&args)
+                .ok()
+                .filter(|a| !a.is_empty())
+        });
         assert!(expect(&started), "{started}");
-        wait_for("the red dot", || c.state().status.iter().any(|s| s == "recording").then_some(()));
+        wait_for("the red dot", || {
+            c.state()
+                .status
+                .iter()
+                .any(|s| s == "recording")
+                .then_some(())
+        });
         c.action(Action::Screenshot);
         let mode = mode_up(&c);
         c.tap_rect(button(&mode, "stop"));
-        wait_for("stopped", || (!c.state().status.iter().any(|s| s == "recording")).then_some(()));
+        wait_for("stopped", || {
+            (!c.state().status.iter().any(|s| s == "recording")).then_some(())
+        });
     };
-    record(&|| drag_px(&c, (100.0, 100.0), (500.0, 400.0)), &|a| a.starts_with("-g 100,100 400x300 "));
+    record(&|| drag_px(&c, (100.0, 100.0), (500.0, 400.0)), &|a| {
+        a.starts_with("-g 100,100 400x300 ")
+    });
     let (width, height, _) = *w.drawn.lock().unwrap();
-    record(&|| c.tap(c.at_px((476.0, 760.0))), &|a| a.starts_with("-g ") && a.contains(&format!(" {width}x{height} ")));
+    record(&|| c.tap(c.at_px((476.0, 760.0))), &|a| {
+        a.starts_with("-g ") && a.contains(&format!(" {width}x{height} "))
+    });
     record(&|| c.key(ENTER), &|a| a.starts_with("-o headless "));
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -284,14 +444,29 @@ fn the_settings_choose_the_videos_format_quality_and_rate() {
     std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
     let envs: [(&str, &std::path::Path); 2] = [("SUBLINE_RECORDER", &recorder), ("HOME", &home)];
     let config = "version = 1\n[capture]\nvideo_format = \"webm\"\nvideo_quality = \"high\"\nvideo_fps = 30\n";
-    let c = Compositor::new("952x1520").envs(&envs).config(config).start();
+    let c = Compositor::new("952x1520")
+        .envs(&envs)
+        .config(config)
+        .start();
     c.action(Action::Screenshot);
     mode_up(&c);
     c.key(V);
-    wait_for("video", || c.state().capture.filter(|m| m.kind == CaptureKind::Video));
+    wait_for("video", || {
+        c.state().capture.filter(|m| m.kind == CaptureKind::Video)
+    });
     c.key(ENTER);
-    let started = wait_for("the recorder", || std::fs::read_to_string(&args).ok().filter(|a| !a.is_empty()));
-    assert!(started.starts_with("-o headless -c libvpx-vp9 "), "{started}");
-    assert!(started.contains(" -p crf=24 -r 30 -f ") && started.trim_end().ends_with(".webm"), "{started}");
+    let started = wait_for("the recorder", || {
+        std::fs::read_to_string(&args)
+            .ok()
+            .filter(|a| !a.is_empty())
+    });
+    assert!(
+        started.starts_with("-o headless -c libvpx-vp9 "),
+        "{started}"
+    );
+    assert!(
+        started.contains(" -p crf=24 -r 30 -f ") && started.trim_end().ends_with(".webm"),
+        "{started}"
+    );
     let _ = std::fs::remove_dir_all(&home);
 }

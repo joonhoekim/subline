@@ -70,7 +70,10 @@ impl Run {
 
     fn fail(&mut self, what: &str) -> ! {
         let alive = self.compositor.alive();
-        panic!("{what} (alive: {alive}) after:\n  {}", self.log.join("\n  "));
+        panic!(
+            "{what} (alive: {alive}) after:\n  {}",
+            self.log.join("\n  ")
+        );
     }
 
     fn state(&mut self) -> ShellState {
@@ -82,7 +85,9 @@ impl Run {
 
     fn outputs(&mut self) -> Vec<String> {
         match Socket::connect_to(&self.compositor.ipc).and_then(|mut s| s.send(&Request::Outputs)) {
-            Ok(Ok(subline_ipc::Response::Outputs(o))) => o.outputs.into_iter().map(|o| o.name).collect(),
+            Ok(Ok(subline_ipc::Response::Outputs(o))) => {
+                o.outputs.into_iter().map(|o| o.name).collect()
+            }
             _ => self.fail("no outputs"),
         }
     }
@@ -95,7 +100,9 @@ impl Run {
                 let app = format!("random-{}", self.opened);
                 self.log.push(format!("open {app}"));
                 let window = TestWindow::open(&self.compositor.wayland, &app, 0xff808080);
-                wait_for("the window drawn", || (window.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+                wait_for("the window drawn", || {
+                    (window.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+                });
                 self.windows.push(window);
             }
             3 => self.send(Request::Action(Action::CloseWindow)),
@@ -126,7 +133,11 @@ impl Run {
             12 => {
                 let name = self.rng.pick(&outputs).clone();
                 let enabled = self.rng.below(2) == 0;
-                self.send(Request::OutputSet(vec![OutputChange { name, enabled: Some(enabled), ..Default::default() }]));
+                self.send(Request::OutputSet(vec![OutputChange {
+                    name,
+                    enabled: Some(enabled),
+                    ..Default::default()
+                }]));
             }
             13 if outputs.len() > 1 => {
                 let name = self.rng.pick(&outputs).clone();
@@ -134,16 +145,28 @@ impl Run {
                     0 => String::new(),
                     _ => self.rng.pick(&outputs).clone(),
                 };
-                self.send(Request::OutputSet(vec![OutputChange { name, mirror: Some(source), ..Default::default() }]));
+                self.send(Request::OutputSet(vec![OutputChange {
+                    name,
+                    mirror: Some(source),
+                    ..Default::default()
+                }]));
             }
             15 => {
                 let name = self.rng.pick(&outputs).clone();
                 let transform = Some(self.rng.pick(&["normal", "90", "180", "270"]).to_string());
                 let scale = Some(*self.rng.pick(&[1.0, 1.25, 2.0]));
-                self.send(Request::OutputSet(vec![OutputChange { name, transform, scale, ..Default::default() }]));
+                self.send(Request::OutputSet(vec![OutputChange {
+                    name,
+                    transform,
+                    scale,
+                    ..Default::default()
+                }]));
             }
             14 => {
-                let (dx, dy) = (self.rng.below(4001) as f64 - 2000.0, self.rng.below(2001) as f64 - 1000.0);
+                let (dx, dy) = (
+                    self.rng.below(4001) as f64 - 2000.0,
+                    self.rng.below(2001) as f64 - 1000.0,
+                );
                 self.send(Request::PointerMotion { dx, dy });
             }
             _ => {
@@ -167,13 +190,24 @@ impl Run {
                 break state;
             }
             if std::time::Instant::now() > deadline {
-                let grids: Vec<_> = state.grids.iter().map(|g| (g.number, g.windows.clone())).collect();
-                self.fail(&format!("{held} windows in the grids {grids:?}, {} open", self.windows.len()));
+                let grids: Vec<_> = state
+                    .grids
+                    .iter()
+                    .map(|g| (g.number, g.windows.clone()))
+                    .collect();
+                self.fail(&format!(
+                    "{held} windows in the grids {grids:?}, {} open",
+                    self.windows.len()
+                ));
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
         let mut problems = Vec::new();
-        let mut ids: Vec<u64> = state.grids.iter().flat_map(|g| g.windows.iter().copied()).collect();
+        let mut ids: Vec<u64> = state
+            .grids
+            .iter()
+            .flat_map(|g| g.windows.iter().copied())
+            .collect();
         ids.sort_unstable();
         if ids.windows(2).any(|w| w[0] == w[1]) {
             problems.push("a window in two grids".to_owned());
@@ -213,7 +247,13 @@ const ONE: &str = "version = 1\n[grid]\nrows = 1\ncolumns = 1\n";
 fn run(size: &str, configs: [&str; 2], seeds: std::ops::Range<u64>, steps: usize) {
     for seed in seeds {
         let compositor = Compositor::new(size).config(configs[0]).start();
-        let mut run = Run { windows: Vec::new(), compositor, opened: 0, rng: Rng::new(seed), log: vec![format!("seed {seed}")] };
+        let mut run = Run {
+            windows: Vec::new(),
+            compositor,
+            opened: 0,
+            rng: Rng::new(seed),
+            log: vec![format!("seed {seed}")],
+        };
         for step in 0..steps {
             if step == steps / 2 {
                 run.log.push(format!("configure {:?}", configs[1]));

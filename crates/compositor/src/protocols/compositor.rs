@@ -5,14 +5,16 @@ use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     desktop::PopupKind,
     reexports::wayland_server::{
-        Client,
+        Client, Resource,
         backend::{ClientData, ClientId, DisconnectReason},
-        Resource,
         protocol::{wl_buffer, wl_surface::WlSurface},
     },
     wayland::{
         buffer::BufferHandler,
-        compositor::{CompositorClientState, CompositorHandler, CompositorState, get_parent, is_sync_subsurface},
+        compositor::{
+            CompositorClientState, CompositorHandler, CompositorState, get_parent,
+            is_sync_subsurface,
+        },
         shm::{ShmHandler, ShmState},
     },
 };
@@ -34,7 +36,9 @@ pub struct ClientState {
 /// Whether `client` may see the privileged globals (capture, clipboard, input injection, other
 /// shells' surfaces, display settings).
 pub fn unrestricted(client: &Client) -> bool {
-    client.get_data::<ClientState>().is_none_or(|c| !c.restricted)
+    client
+        .get_data::<ClientState>()
+        .is_none_or(|c| !c.restricted)
 }
 
 impl ClientData for ClientState {
@@ -70,7 +74,11 @@ impl CompositorHandler for Subline {
         if self.perf.on
             && let Some(client) = surface.client()
         {
-            self.perf.input.committed(&client.id(), shown_on.as_ref().map(|o| o.name()), self.monotonic());
+            self.perf.input.committed(
+                &client.id(),
+                shown_on.as_ref().map(|o| o.name()),
+                self.monotonic(),
+            );
         }
         match shown_on {
             Some(output) => self.queue_redraw(&output),
@@ -84,7 +92,10 @@ impl CompositorHandler for Subline {
             self.pip_commit(&w);
             if self.dialogs.contains(&w) && crate::state::dialog_resized(&w) {
                 self.relayout();
-            } else if crate::state::min_size_changed(&w) && !self.pip.has(&w) && w.toplevel().is_some_and(|t| t.is_initial_configure_sent()) {
+            } else if crate::state::min_size_changed(&w)
+                && !self.pip.has(&w)
+                && w.toplevel().is_some_and(|t| t.is_initial_configure_sent())
+            {
                 self.relayout_soon();
             }
             // Focus came with the window when it was added; a later window may have taken it
@@ -93,7 +104,12 @@ impl CompositorHandler for Subline {
                 self.launch_window_drew(window_id(&w));
                 if self.window_fades.waits(&w) {
                     let shows = self.drawn_grid(&w).is_some();
-                    self.window_fades.drew(&w, shows, std::time::Instant::now(), self.recognizer.config.spring_omega);
+                    self.window_fades.drew(
+                        &w,
+                        shows,
+                        std::time::Instant::now(),
+                        self.recognizer.config.spring_omega,
+                    );
                 }
             }
             window = (root == *surface).then_some(w);
@@ -109,7 +125,9 @@ impl CompositorHandler for Subline {
                     self.session_window_ready(&window);
                 }
                 toplevel.send_configure();
-                self.emit(Event::WindowOpened { window: ipc_window(&window) });
+                self.emit(Event::WindowOpened {
+                    window: ipc_window(&window),
+                });
             }
         }
 

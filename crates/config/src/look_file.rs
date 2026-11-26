@@ -22,6 +22,10 @@ mod tests {
     #[test]
     fn built_in_names_are_no_files() {
         assert!(BUILT_IN.iter().all(|n| FOLDER.path(n).is_none()) && FOLDER.path("../x").is_none());
-        assert!(FOLDER.path("night").is_some_and(|p| p.ends_with("look/night.toml")));
+        assert!(
+            FOLDER
+                .path("night")
+                .is_some_and(|p| p.ends_with("look/night.toml"))
+        );
     }
 }

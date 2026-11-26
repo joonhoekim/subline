@@ -46,7 +46,11 @@ impl Subline {
             self.brightness.sensor = Some(light::start(tx));
         }
         if let Some(sensor) = &self.brightness.sensor {
-            let _ = sensor.send(if want { light::Command::Claim } else { light::Command::Release });
+            let _ = sensor.send(if want {
+                light::Command::Claim
+            } else {
+                light::Command::Release
+            });
         }
     }
 
@@ -62,20 +66,26 @@ impl Subline {
     /// One step toward where the light asks; steps on while it moves.
     fn brightness_step(&mut self) {
         let held = !self.power.screen_on();
-        if let Some(level) = self.brightness.auto.step(self.providers.brightness(), held, std::time::Instant::now()) {
+        if let Some(level) =
+            self.brightness
+                .auto
+                .step(self.providers.brightness(), held, std::time::Instant::now())
+        {
             self.brightness.sets += 1;
             self.providers.set_brightness(level);
             self.request_redraw();
         }
         if self.brightness.auto.is_moving() && !self.brightness.stepping {
             self.brightness.stepping = true;
-            let _ = self.loop_handle.insert_source(Timer::from_duration(STEP), |_, _, state| {
-                state.brightness.stepping = false;
-                if state.brightness.on {
-                    state.brightness_step();
-                }
-                TimeoutAction::Drop
-            });
+            let _ = self
+                .loop_handle
+                .insert_source(Timer::from_duration(STEP), |_, _, state| {
+                    state.brightness.stepping = false;
+                    if state.brightness.on {
+                        state.brightness_step();
+                    }
+                    TimeoutAction::Drop
+                });
         }
     }
 
@@ -94,7 +104,11 @@ impl Subline {
     /// and keys reach, 0 included) if asked; nothing without a backlight.
     pub fn backlight_exact(&mut self, set: Option<u64>) -> Option<subline_ipc::Response> {
         use subline_sysinfo::Sampler;
-        let now = subline_sysinfo::Backlight::sample(&crate::providers::root(), None, std::time::Instant::now())?;
+        let now = subline_sysinfo::Backlight::sample(
+            &crate::providers::root(),
+            None,
+            std::time::Instant::now(),
+        )?;
         let max = now.max.max(1);
         let value = match set {
             Some(value) => {
@@ -103,9 +117,16 @@ impl Subline {
                 self.request_redraw();
                 value
             }
-            None => self.providers.brightness().map_or(now.brightness, |b| (b * max as f64).round() as u64),
+            None => self
+                .providers
+                .brightness()
+                .map_or(now.brightness, |b| (b * max as f64).round() as u64),
         };
         let dimmest = (subline_power::DIMMEST * max as f64).round() as u64;
-        Some(subline_ipc::Response::Backlight { value, dimmest, max })
+        Some(subline_ipc::Response::Backlight {
+            value,
+            dimmest,
+            max,
+        })
     }
 }

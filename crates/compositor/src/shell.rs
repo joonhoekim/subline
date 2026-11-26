@@ -40,16 +40,21 @@ impl Default for Shell {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TopZone {
     /// `x` (logical) picks what of the left a tap is on.
-    Left { x: f64 },
+    Left {
+        x: f64,
+    },
     /// `x` (logical) picks the column whose icon a tap goes to.
-    Center { x: f64 },
+    Center {
+        x: f64,
+    },
     Right,
 }
 
 impl Subline {
     pub fn shell_action(&mut self, action: Action) {
         let shell = &self.desk().shell;
-        let further = action == Action::OverviewWhole || (action == Action::Overview && shell.view == View::Overview);
+        let further = action == Action::OverviewWhole
+            || (action == Action::Overview && shell.view == View::Overview);
         if further && !shell.whole && self.whole_stage() {
             self.set_whole();
             return;
@@ -74,23 +79,43 @@ impl Subline {
                 shell.dock = false;
             }
             Action::Overview | Action::OverviewWhole => {
-                shell.view = if shell.view == View::Overview { View::Cell } else { View::Overview };
+                shell.view = if shell.view == View::Overview {
+                    View::Cell
+                } else {
+                    View::Overview
+                };
                 shell.dock = shell.view == View::Overview;
             }
             Action::ControlCenter => {
                 let open = !shell.panel.is_open(PanelKind::ControlCenter);
-                shell.panel.settle(PanelKind::ControlCenter, open, Instant::now(), self.recognizer.config.spring_omega);
+                shell.panel.settle(
+                    PanelKind::ControlCenter,
+                    open,
+                    Instant::now(),
+                    self.recognizer.config.spring_omega,
+                );
             }
             Action::PowerMenu => {
-                let open = !(shell.panel.is_open(PanelKind::ControlCenter) && shell.panel.cc.power_menu_shown());
+                let open = !(shell.panel.is_open(PanelKind::ControlCenter)
+                    && shell.panel.cc.power_menu_shown());
                 if open {
                     shell.panel.cc.power_menu_by_keys();
                 }
-                shell.panel.settle(PanelKind::ControlCenter, open, Instant::now(), self.recognizer.config.spring_omega);
+                shell.panel.settle(
+                    PanelKind::ControlCenter,
+                    open,
+                    Instant::now(),
+                    self.recognizer.config.spring_omega,
+                );
             }
             Action::Notifications => {
                 let open = !shell.panel.is_open(PanelKind::Notifications);
-                shell.panel.settle(PanelKind::Notifications, open, Instant::now(), self.recognizer.config.spring_omega);
+                shell.panel.settle(
+                    PanelKind::Notifications,
+                    open,
+                    Instant::now(),
+                    self.recognizer.config.spring_omega,
+                );
             }
             _ => return,
         }
@@ -132,7 +157,9 @@ impl Subline {
         let cell_view = self.desk().shell.view == View::Cell;
         let (x, y) = &self.desk().motion;
         let still = !x.is_moving() && !y.is_moving();
-        if cell_view && (!self.has_windows() || (empty && still && self.drag.is_none() && !self.lifting())) {
+        if cell_view
+            && (!self.has_windows() || (empty && still && self.drag.is_none() && !self.lifting()))
+        {
             self.desk_mut().shell.view = View::Home;
             self.desk_mut().shell.dock = false;
         }
@@ -156,7 +183,10 @@ impl Subline {
         self.request_redraw();
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         // An empty cell on the cell view shows its home: between the two nothing moves.
-        let (zoom, presence) = (self.desk().camera.view_zoom(now), self.desk().camera.presence(now));
+        let (zoom, presence) = (
+            self.desk().camera.view_zoom(now),
+            self.desk().camera.presence(now),
+        );
         let alike = empty
             && match self.desk().shell.view {
                 View::Home => zoom > 0.99 && presence > 0.99,
@@ -232,14 +262,25 @@ impl Subline {
     /// `action`: what the zone pulled from does; none for a click on the top bar, which is a tap
     /// where `top_zone` says. `progress` and `velocity` (progress/s): where the finger lifted and
     /// how fast it went.
-    pub fn edge_outcome(&mut self, action: Option<EdgeAction>, outcome: EdgeOutcome, progress: f64, velocity: f64) {
+    pub fn edge_outcome(
+        &mut self,
+        action: Option<EdgeAction>,
+        outcome: EdgeOutcome,
+        progress: f64,
+        velocity: f64,
+    ) {
         let pulled = self.desk().empty.raise.is_held();
-        let raise_velocity = crate::gesture::carried(|p| Some(p.clamp(0.0, 1.0)), progress, velocity);
+        let raise_velocity =
+            crate::gesture::carried(|p| Some(p.clamp(0.0, 1.0)), progress, velocity);
         if outcome != EdgeOutcome::Home && pulled && self.empty_shown() {
             self.empty_raise(false, raise_velocity);
         }
         let zone = self.top_zone.take();
-        let outcome = if outcome == EdgeOutcome::Tap && zone.is_some() && self.top_unseen { EdgeOutcome::Cancel } else { outcome };
+        let outcome = if outcome == EdgeOutcome::Tap && zone.is_some() && self.top_unseen {
+            EdgeOutcome::Cancel
+        } else {
+            outcome
+        };
         let action = action.or(zone.map(|zone| match zone {
             TopZone::Left { .. } => EdgeAction::Zoom,
             TopZone::Center { .. } => EdgeAction::Notifications,
@@ -253,13 +294,22 @@ impl Subline {
                 _ => {}
             },
             (_, _, Some(EdgeAction::Notifications | EdgeAction::ControlCenter)) => {
-                let Some(kind) = action.and_then(panel_of) else { unreachable!() };
+                let Some(kind) = action.and_then(panel_of) else {
+                    unreachable!()
+                };
                 let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
                 if self.desk().shell.panel.shown(kind) {
                     let height = self.extent(subline_gesture::Axis::Vertical);
-                    let reveal_velocity = crate::gesture::carried(|p| self.panel_reveal_at(kind, p * height), progress, velocity);
+                    let reveal_velocity = crate::gesture::carried(
+                        |p| self.panel_reveal_at(kind, p * height),
+                        progress,
+                        velocity,
+                    );
                     let decel = self.recognizer.config.projection_decel_s;
-                    self.desk_mut().shell.panel.release(kind, reveal_velocity, now, decel, omega);
+                    self.desk_mut()
+                        .shell
+                        .panel
+                        .release(kind, reveal_velocity, now, decel, omega);
                 } else {
                     self.desk_mut().shell.panel.settle(kind, false, now, omega);
                 }
@@ -277,7 +327,14 @@ impl Subline {
                     self.desk_mut().shell.dock = true;
                 }
                 EdgeOutcome::Keyboard => self.osk_toggle_manual(true),
-                EdgeOutcome::Cancel | EdgeOutcome::Tap | EdgeOutcome::Whole | EdgeOutcome::TopBar | EdgeOutcome::Notifications | EdgeOutcome::ControlCenter | EdgeOutcome::Action | EdgeOutcome::Drawer => {}
+                EdgeOutcome::Cancel
+                | EdgeOutcome::Tap
+                | EdgeOutcome::Whole
+                | EdgeOutcome::TopBar
+                | EdgeOutcome::Notifications
+                | EdgeOutcome::ControlCenter
+                | EdgeOutcome::Action
+                | EdgeOutcome::Drawer => {}
             },
         }
         tracing::debug!(?outcome, shell = ?self.desk().shell, "edge");
@@ -287,7 +344,10 @@ impl Subline {
     /// A zoom or a panel following the finger of the pull that brings it.
     pub fn top_edge_drag(&mut self, action: EdgeAction, progress: f64) {
         let Some(kind) = panel_of(action) else {
-            if let Some(zoom) = self.left_pull_zoom(progress).filter(|_| action == EdgeAction::Zoom) {
+            if let Some(zoom) = self
+                .left_pull_zoom(progress)
+                .filter(|_| action == EdgeAction::Zoom)
+            {
                 self.desk_mut().camera.drag(zoom, 1.0);
             }
             return;
@@ -327,12 +387,17 @@ impl Subline {
             TopZone::Right => Some(PanelKind::ControlCenter),
         };
         let panel = &self.desk().shell.panel;
-        if let Some(drawn) = pulled.and_then(panel_of).filter(|&drawn| Some(drawn) != kind && panel.shown(drawn) && !panel.is_open(drawn)) {
+        if let Some(drawn) = pulled
+            .and_then(panel_of)
+            .filter(|&drawn| Some(drawn) != kind && panel.shown(drawn) && !panel.is_open(drawn))
+        {
             self.desk_mut().shell.panel.settle(drawn, false, now, omega);
         }
         match zone {
             TopZone::Left { x } => match self.top_bar_target_at(x) {
-                Some(crate::top_bar::TopBarTarget::Home) if self.empty_shown() => self.empty_raise(true, 0.0),
+                Some(crate::top_bar::TopBarTarget::Home) if self.empty_shown() => {
+                    self.empty_raise(true, 0.0)
+                }
                 Some(crate::top_bar::TopBarTarget::Home) => {
                     self.set_view(View::Home);
                     self.empty_raise_at_once();
@@ -360,7 +425,12 @@ impl Subline {
                     self.relayout();
                 }
             }
-            TopZone::Right => self.desk_mut().shell.panel.settle(PanelKind::ControlCenter, true, now, omega),
+            TopZone::Right => {
+                self.desk_mut()
+                    .shell
+                    .panel
+                    .settle(PanelKind::ControlCenter, true, now, omega)
+            }
         }
     }
 }
@@ -370,6 +440,10 @@ fn panel_of(action: EdgeAction) -> Option<PanelKind> {
     match action {
         EdgeAction::Notifications => Some(PanelKind::Notifications),
         EdgeAction::ControlCenter => Some(PanelKind::ControlCenter),
-        EdgeAction::Zoom | EdgeAction::DockHome | EdgeAction::Keyboard | EdgeAction::Drawer | EdgeAction::Once => None,
+        EdgeAction::Zoom
+        | EdgeAction::DockHome
+        | EdgeAction::Keyboard
+        | EdgeAction::Drawer
+        | EdgeAction::Once => None,
     }
 }

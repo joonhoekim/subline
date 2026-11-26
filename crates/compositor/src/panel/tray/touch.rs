@@ -13,7 +13,13 @@ use crate::providers::Providers;
 use crate::theme::{GIVE, LONG_PRESS, PANEL_GIVE};
 
 impl Panel {
-    pub(super) fn tray_open_menu(&mut self, providers: &Providers, key: &str, now: Instant, omega: f64) {
+    pub(super) fn tray_open_menu(
+        &mut self,
+        providers: &Providers,
+        key: &str,
+        now: Instant,
+        omega: f64,
+    ) {
         self.tray.menu = Some((key.to_owned(), Vec::new()));
         self.tray.go(1, None, now, omega);
         providers.tray_command(TrayCommand::OpenMenu(key.to_owned()));
@@ -28,7 +34,12 @@ impl Panel {
 
     fn tray_close(&mut self, cx: &mut Cx) {
         self.tray.away = true;
-        self.settle(PanelKind::Notifications, false, Instant::now(), cx.config.spring_omega);
+        self.settle(
+            PanelKind::Notifications,
+            false,
+            Instant::now(),
+            cx.config.spring_omega,
+        );
     }
 
     fn tray_tap(&mut self, cx: &mut Cx, kit: &mut PageKit, hit: Hit, pos: Point<f64, Logical>) {
@@ -40,24 +51,37 @@ impl Panel {
                 if item.item_is_menu && item.menu.is_some() {
                     self.tray_open_menu(kit.providers, &key, now, omega);
                 } else {
-                    kit.providers.tray_command(TrayCommand::Activate { key, x: pos.x.round() as i32, y: pos.y.round() as i32 });
+                    kit.providers.tray_command(TrayCommand::Activate {
+                        key,
+                        x: pos.x.round() as i32,
+                        y: pos.y.round() as i32,
+                    });
                     self.tray_close(cx);
                 }
             }
             Hit::Back => self.tray_back(None, now, omega),
             Hit::Row(id) => {
                 let level = self.tray.level();
-                let Some(row) = self.tray.node(&tray, level).and_then(|n| n.children.iter().find(|c| c.id == id)) else { return };
+                let Some(row) = self
+                    .tray
+                    .node(&tray, level)
+                    .and_then(|n| n.children.iter().find(|c| c.id == id))
+                else {
+                    return;
+                };
                 if !row.enabled {
                     return;
                 }
-                let Some((key, path)) = &mut self.tray.menu else { return };
+                let Some((key, path)) = &mut self.tray.menu else {
+                    return;
+                };
                 let key = key.clone();
                 if row.submenu {
                     path.truncate(level - 1);
                     path.push(id);
                     self.tray.go(level + 1, None, now, omega);
-                    kit.providers.tray_command(TrayCommand::AboutToShow { key, id });
+                    kit.providers
+                        .tray_command(TrayCommand::AboutToShow { key, id });
                 } else {
                     kit.providers.tray_command(TrayCommand::Clicked { key, id });
                     self.tray_close(cx);
@@ -68,14 +92,26 @@ impl Panel {
     }
 
     /// True while it keeps the finger: a menu pulled back or scrolled, an item held, a tap.
-    pub(crate) fn tray_input(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, input: PageInput) -> bool {
-        let Some(rect) = self.tray_rect(cx, kit, paint) else { return false };
+    pub(crate) fn tray_input(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        input: PageInput,
+    ) -> bool {
+        let Some(rect) = self.tray_rect(cx, kit, paint) else {
+            return false;
+        };
         match input {
             PageInput::Down { slot, pos } => {
                 self.tray_down(cx, kit, rect, slot, pos);
                 true
             }
-            PageInput::Motion { t_us, pos, panel_moved } => self.tray_motion(cx, kit, rect, t_us, pos, panel_moved),
+            PageInput::Motion {
+                t_us,
+                pos,
+                panel_moved,
+            } => self.tray_motion(cx, kit, rect, t_us, pos, panel_moved),
             PageInput::Up { start, panel_moved } => self.tray_up(cx, kit, rect, start, panel_moved),
             PageInput::Cancel => {
                 let (now, omega) = (Instant::now(), cx.config.spring_omega);
@@ -94,15 +130,29 @@ impl Panel {
 
     /// The right button on an item does what holding it does: its menu slides in, or the app is
     /// asked for its own.
-    fn tray_secondary(&mut self, cx: &mut Cx, kit: &mut PageKit, rect: Rectangle<i32, Logical>, pos: Point<f64, Logical>) -> bool {
+    fn tray_secondary(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        rect: Rectangle<i32, Logical>,
+        pos: Point<f64, Logical>,
+    ) -> bool {
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         let tray = kit.providers.tray.clone();
-        let Some(Hit::Item(key)) = self.tray_hit(&tray, rect, pos, now) else { return false };
-        let Some(item) = tray.item(&key) else { return false };
+        let Some(Hit::Item(key)) = self.tray_hit(&tray, rect, pos, now) else {
+            return false;
+        };
+        let Some(item) = tray.item(&key) else {
+            return false;
+        };
         if item.menu.is_some() {
             self.tray_open_menu(kit.providers, &key, now, omega);
         } else {
-            kit.providers.tray_command(TrayCommand::ContextMenu { key, x: pos.x.round() as i32, y: pos.y.round() as i32 });
+            kit.providers.tray_command(TrayCommand::ContextMenu {
+                key,
+                x: pos.x.round() as i32,
+                y: pos.y.round() as i32,
+            });
             self.settle(PanelKind::Notifications, false, now, omega);
         }
         cx.redraw();
@@ -118,7 +168,14 @@ impl Panel {
     }
 
     /// A slide or a glide stops under the finger, and it taps nothing; an item starts its hold.
-    fn tray_down(&mut self, cx: &mut Cx, kit: &mut PageKit, rect: Rectangle<i32, Logical>, slot: u32, pos: Point<f64, Logical>) {
+    fn tray_down(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        rect: Rectangle<i32, Logical>,
+        slot: u32,
+        pos: Point<f64, Logical>,
+    ) {
         let now = Instant::now();
         let tray = kit.providers.tray.clone();
         let sliding = self.tray.depth.motion.is_moving();
@@ -127,26 +184,63 @@ impl Panel {
             self.tray.depth.hold(depth);
         }
         let max = self.tray_scroll_max(&tray, rect);
-        let (from, gliding) = self.tray.scroll.fit(0.0, max, rect.size.h as f64 * GIVE).grab(now, cx.mm(10.0));
+        let (from, gliding) = self
+            .tray
+            .scroll
+            .fit(0.0, max, rect.size.h as f64 * GIVE)
+            .grab(now, cx.mm(10.0));
         let caught = sliding || gliding;
-        let hit = if caught { None } else { self.tray_hit(&tray, rect, pos, now) };
+        let hit = if caught {
+            None
+        } else {
+            self.tray_hit(&tray, rect, pos, now)
+        };
         if let Some(Hit::Item(key)) = &hit
-            && tray.item(key).is_some_and(|i| i.menu.is_some() || !i.item_is_menu)
+            && tray
+                .item(key)
+                .is_some_and(|i| i.menu.is_some() || !i.item_is_menu)
         {
-            let press = LongPress::arm(cx.loop_handle, LONG_PRESS, cx.output.clone(), |state, press, output: Output| state.tray_held(&output, press));
-            self.tray.hold = Some(Hold { key: key.clone(), pos, press, fired: false });
+            let press = LongPress::arm(
+                cx.loop_handle,
+                LONG_PRESS,
+                cx.output.clone(),
+                |state, press, output: Output| state.tray_held(&output, press),
+            );
+            self.tray.hold = Some(Hold {
+                key: key.clone(),
+                pos,
+                press,
+                fired: false,
+            });
         }
-        self.tray.touch = Some(TrayTouch { track: TouchTrack::new(slot, pos, cx.config.velocity_window_us), hit, way: None, depth, from, caught });
+        self.tray.touch = Some(TrayTouch {
+            track: TouchTrack::new(slot, pos, cx.config.velocity_window_us),
+            hit,
+            way: None,
+            depth,
+            from,
+            caught,
+        });
     }
 
     /// Past the threshold the finger picks its way: right in a menu goes back, up and down a
     /// long menu scrolls, anything else is the panel's.
-    fn tray_motion(&mut self, cx: &mut Cx, kit: &mut PageKit, rect: Rectangle<i32, Logical>, t_us: u64, pos: Point<f64, Logical>, panel_moved: bool) -> bool {
+    fn tray_motion(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        rect: Rectangle<i32, Logical>,
+        t_us: u64,
+        pos: Point<f64, Logical>,
+        panel_moved: bool,
+    ) -> bool {
         let threshold = cx.mm(cx.config.move_threshold_mm);
         let level = self.tray.level();
         let max = self.tray_scroll_max(&kit.providers.tray, rect);
         let fired = self.tray.hold.as_ref().is_some_and(|h| h.fired);
-        let Some(touch) = &mut self.tray.touch else { return false };
+        let Some(touch) = &mut self.tray.touch else {
+            return false;
+        };
         touch.track.last = pos;
         let d = touch.track.moved();
         if touch.way.is_none() && !panel_moved && d.x.hypot(d.y) > threshold {
@@ -164,12 +258,17 @@ impl Panel {
                 let raw = touch.depth - d.x / rect.size.w.max(1) as f64;
                 touch.track.velocity.push(t_us, raw);
                 let top = level as f64;
-                self.tray.depth.hold(crate::motion::banded(raw, top - 1.0, top, PANEL_GIVE));
+                self.tray
+                    .depth
+                    .hold(crate::motion::banded(raw, top - 1.0, top, PANEL_GIVE));
             }
             Some(Way::Scroll) => {
                 let raw = touch.from - d.y;
                 touch.track.velocity.push(t_us, raw);
-                self.tray.scroll.fit(0.0, max, rect.size.h as f64 * GIVE).drag(raw);
+                self.tray
+                    .scroll
+                    .fit(0.0, max, rect.size.h as f64 * GIVE)
+                    .drag(raw);
             }
             Some(Way::Panel) | None => return false,
         }
@@ -179,7 +278,14 @@ impl Panel {
 
     /// A pull back goes a step out if it was pulled or thrown far enough; a scroll glides on; a
     /// tap acts.
-    fn tray_up(&mut self, cx: &mut Cx, kit: &mut PageKit, rect: Rectangle<i32, Logical>, start: Point<f64, Logical>, panel_moved: bool) -> bool {
+    fn tray_up(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        rect: Rectangle<i32, Logical>,
+        start: Point<f64, Logical>,
+        panel_moved: bool,
+    ) -> bool {
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         let touch = self.tray.touch.take();
         let hold = self.tray.hold.take();
@@ -192,7 +298,11 @@ impl Panel {
             Some(Way::Back) => {
                 let velocity = touch.track.velocity.velocity();
                 let top = self.tray.level() as f64;
-                let into = projected(self.tray.depth.value(now), velocity, cx.config.projection_decel_s) - (top - 1.0);
+                let into = projected(
+                    self.tray.depth.value(now),
+                    velocity,
+                    cx.config.projection_decel_s,
+                ) - (top - 1.0);
                 if into > BACK_PAST {
                     self.tray.depth.go(top, velocity, now, omega);
                 } else {
@@ -225,15 +335,28 @@ impl Panel {
     }
 
     /// Over an item the wheel is the app's; over a long menu it scrolls it.
-    fn tray_wheel(&mut self, cx: &mut Cx, kit: &mut PageKit, rect: Rectangle<i32, Logical>, pos: Point<f64, Logical>, delta: Point<f64, Logical>) -> bool {
+    fn tray_wheel(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        rect: Rectangle<i32, Logical>,
+        pos: Point<f64, Logical>,
+        delta: Point<f64, Logical>,
+    ) -> bool {
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         let tray = kit.providers.tray.clone();
         if self.tray.level() == 0 {
-            let Some(Hit::Item(key)) = self.tray_hit(&tray, rect, pos, now) else { return false };
+            let Some(Hit::Item(key)) = self.tray_hit(&tray, rect, pos, now) else {
+                return false;
+            };
             let horizontal = delta.x.abs() > delta.y.abs();
             let delta = if horizontal { delta.x } else { delta.y }.round() as i32;
             if delta != 0 {
-                kit.providers.tray_command(TrayCommand::Scroll { key, delta, horizontal });
+                kit.providers.tray_command(TrayCommand::Scroll {
+                    key,
+                    delta,
+                    horizontal,
+                });
             }
             return false;
         }

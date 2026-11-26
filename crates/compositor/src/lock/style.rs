@@ -53,8 +53,18 @@ impl Styles {
             "e" => Some(Drawn::Dots),
             _ => None,
         };
-        let own = |path: &std::path::Path| lock_style::load(path).map(|s| Drawn::User(name.clone(), Box::new(s)));
-        let drawn = crate::settings::picked(&mut self.chosen, "lock.style", built_in, own, "not a style: a, b, c, d, e or a file's name of letters, digits, - and _", "the lock screen shows e").unwrap_or_default();
+        let own = |path: &std::path::Path| {
+            lock_style::load(path).map(|s| Drawn::User(name.clone(), Box::new(s)))
+        };
+        let drawn = crate::settings::picked(
+            &mut self.chosen,
+            "lock.style",
+            built_in,
+            own,
+            "not a style: a, b, c, d, e or a file's name of letters, digits, - and _",
+            "the lock screen shows e",
+        )
+        .unwrap_or_default();
         let changed = drawn != self.drawn;
         self.drawn = drawn;
         changed
@@ -99,9 +109,21 @@ mod tests {
 
     /// Every style, built in or not, from the same model.
     fn all() -> Vec<Drawn> {
-        let user = lock_style::parse(include_str!("../../../../tools/lock-styles/thumb-dots.toml")).unwrap();
-        let minimal = lock_style::parse(include_str!("../../../../tools/lock-styles/minimal.toml")).unwrap();
-        vec![Drawn::Clock, Drawn::Notes, Drawn::Thumb, Drawn::Glance, Drawn::Dots, Drawn::User("thumb-dots".into(), Box::new(user)), Drawn::User("minimal".into(), Box::new(minimal))]
+        let user = lock_style::parse(include_str!(
+            "../../../../tools/lock-styles/thumb-dots.toml"
+        ))
+        .unwrap();
+        let minimal =
+            lock_style::parse(include_str!("../../../../tools/lock-styles/minimal.toml")).unwrap();
+        vec![
+            Drawn::Clock,
+            Drawn::Notes,
+            Drawn::Thumb,
+            Drawn::Glance,
+            Drawn::Dots,
+            Drawn::User("thumb-dots".into(), Box::new(user)),
+            Drawn::User("minimal".into(), Box::new(minimal)),
+        ]
     }
 
     #[test]
@@ -112,14 +134,35 @@ mod tests {
             subline_i18n::with_lang(lang, || {
                 let view = Rectangle::new((0, 0).into(), (952, 1520).into());
                 for drawn in all() {
-                    let styles = Styles { drawn: drawn.clone(), ..Styles::default() };
+                    let styles = Styles {
+                        drawn: drawn.clone(),
+                        ..Styles::default()
+                    };
                     let mut f = facts();
                     // What lock_facts gathers: the title only for the style that shows it.
                     f.notes[0].summary = styles.notes().then(|| TITLE.to_owned());
                     for reveal in [0.0, 0.5, 1.0] {
-                        let texts = draw::texts(&styles.layout(&model(&f, Panel { reveal, typed: 2, ..Panel::default() }), view)).join("\n");
-                        assert!(!texts.contains(BODY) && !texts.contains("7F3A"), "{drawn:?}");
-                        assert_eq!(texts.contains(TITLE), styles.notes() && reveal < 1.0, "{drawn:?} at {reveal}");
+                        let texts = draw::texts(&styles.layout(
+                            &model(
+                                &f,
+                                Panel {
+                                    reveal,
+                                    typed: 2,
+                                    ..Panel::default()
+                                },
+                            ),
+                            view,
+                        ))
+                        .join("\n");
+                        assert!(
+                            !texts.contains(BODY) && !texts.contains("7F3A"),
+                            "{drawn:?}"
+                        );
+                        assert_eq!(
+                            texts.contains(TITLE),
+                            styles.notes() && reveal < 1.0,
+                            "{drawn:?} at {reveal}"
+                        );
                     }
                 }
             });
@@ -132,9 +175,17 @@ mod tests {
         assert!(s.choose("a"));
         assert_eq!(s.name(), "a");
         s.choose("../../etc/passwd");
-        assert_eq!((s.name().as_str(), s.chosen.path().is_none()), ("e", true), "never a path");
+        assert_eq!(
+            (s.name().as_str(), s.chosen.path().is_none()),
+            ("e", true),
+            "never a path"
+        );
         s.choose("no-such-style-here");
         assert_eq!(s.name(), "e");
-        assert!(s.chosen.path().is_some_and(|p| p.ends_with("lock/no-such-style-here.toml")));
+        assert!(
+            s.chosen
+                .path()
+                .is_some_and(|p| p.ends_with("lock/no-such-style-here.toml"))
+        );
     }
 }

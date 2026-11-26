@@ -18,7 +18,11 @@ pub struct Bus {
 impl Bus {
     pub fn start() -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!("subline-bus-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "subline-bus-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let mut daemon = Command::new("dbus-daemon")
@@ -29,8 +33,14 @@ impl Bus {
             .spawn()
             .expect("dbus-daemon");
         let mut address = String::new();
-        BufReader::new(daemon.stdout.take().unwrap()).read_line(&mut address).unwrap();
-        Self { daemon, dir, address: address.trim().to_owned() }
+        BufReader::new(daemon.stdout.take().unwrap())
+            .read_line(&mut address)
+            .unwrap();
+        Self {
+            daemon,
+            dir,
+            address: address.trim().to_owned(),
+        }
     }
 }
 

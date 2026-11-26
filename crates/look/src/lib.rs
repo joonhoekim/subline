@@ -10,8 +10,8 @@ use std::sync::{
 
 mod builtin;
 pub mod file;
-pub mod skin;
 mod roles;
+pub mod skin;
 
 pub use builtin::{BUILT_IN, built_in};
 pub use roles::{ROLES, Role};
@@ -156,7 +156,12 @@ impl Eq for Glass {}
 impl Glass {
     /// Its numbers by name, as a look file and the tunes name them: the most each may be, and
     /// the step the settings app turns it by.
-    pub(crate) const NUMBERS: [(&'static str, f32, f32); 4] = [("opacity", 1.0, 0.05), ("blur", 40.0, 1.0), ("refraction", 40.0, 1.0), ("rim", 1.0, 0.05)];
+    pub(crate) const NUMBERS: [(&'static str, f32, f32); 4] = [
+        ("opacity", 1.0, 0.05),
+        ("blur", 40.0, 1.0),
+        ("refraction", 40.0, 1.0),
+        ("rim", 1.0, 0.05),
+    ];
 
     pub(crate) fn number(&mut self, name: &str) -> Option<&mut f32> {
         Some(match name {
@@ -207,15 +212,27 @@ impl Look {
 
     /// The numbers it lets one turn.
     pub fn tunes(&self) -> Vec<Tune> {
-        let Some(mut glass) = self.glass else { return Vec::new() };
-        Glass::NUMBERS.iter().map(|&(name, max, step)| Tune { name, max, step, value: *glass.number(name).expect("glass has its numbers") }).collect()
+        let Some(mut glass) = self.glass else {
+            return Vec::new();
+        };
+        Glass::NUMBERS
+            .iter()
+            .map(|&(name, max, step)| Tune {
+                name,
+                max,
+                step,
+                value: *glass.number(name).expect("glass has its numbers"),
+            })
+            .collect()
     }
 
     /// The look with the tunes `values` names turned, held in range; a name it has no tune of
     /// is left.
     pub fn tuned<'a>(mut self, values: impl IntoIterator<Item = (&'a str, f64)>) -> Look {
         for (name, value) in values {
-            let Some(&(_, max, _)) = Glass::NUMBERS.iter().find(|(n, ..)| *n == name) else { continue };
+            let Some(&(_, max, _)) = Glass::NUMBERS.iter().find(|(n, ..)| *n == name) else {
+                continue;
+            };
             if let Some(number) = self.glass.as_mut().and_then(|g| g.number(name)) {
                 *number = (value as f32).clamp(0.0, max);
             }
@@ -247,7 +264,12 @@ impl Look {
 /// `c` premultiplied by its alpha, rounded.
 pub(crate) fn premultiply(c: [u8; 4]) -> [u8; 4] {
     let a = c[3] as f64 / 255.0;
-    [(c[0] as f64 * a).round() as u8, (c[1] as f64 * a).round() as u8, (c[2] as f64 * a).round() as u8, c[3]]
+    [
+        (c[0] as f64 * a).round() as u8,
+        (c[1] as f64 * a).round() as u8,
+        (c[2] as f64 * a).round() as u8,
+        c[3],
+    ]
 }
 
 /// The shell as it was drawn before looks.
@@ -260,7 +282,10 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// The look in use.
 pub fn current() -> Look {
-    CURRENT.read().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(default)
+    CURRENT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(default)
 }
 
 /// The look's shared colours, premultiplied by their alpha as the shell's shapes take them (the
@@ -308,8 +333,34 @@ impl Palette {
     }
 
     fn colors_mut(&mut self) -> [&mut [u8; 4]; 22] {
-        let Palette { white, dim, muted, faint, dim_cool, faint_cool, accent, amber, red, panel_bg, osd_bg, card_bg, raised, field_bg, track, hole, edge, lit, unlit, ground, icon, scrim } = self;
-        [white, dim, muted, faint, dim_cool, faint_cool, accent, amber, red, panel_bg, osd_bg, card_bg, raised, field_bg, track, hole, edge, lit, unlit, ground, icon, scrim]
+        let Palette {
+            white,
+            dim,
+            muted,
+            faint,
+            dim_cool,
+            faint_cool,
+            accent,
+            amber,
+            red,
+            panel_bg,
+            osd_bg,
+            card_bg,
+            raised,
+            field_bg,
+            track,
+            hole,
+            edge,
+            lit,
+            unlit,
+            ground,
+            icon,
+            scrim,
+        } = self;
+        [
+            white, dim, muted, faint, dim_cool, faint_cool, accent, amber, red, panel_bg, osd_bg,
+            card_bg, raised, field_bg, track, hole, edge, lit, unlit, ground, icon, scrim,
+        ]
     }
 
     /// The colour of `name` in a look file, to be set.
@@ -342,7 +393,6 @@ impl Palette {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,12 +405,63 @@ mod tests {
     #[test]
     fn the_default_look_is_the_theme_the_shell_had() {
         let p = default().palette.premultiplied();
-        assert_eq!([p.white, p.dim, p.muted, p.faint, p.dim_cool, p.faint_cool], [theme::WHITE, theme::DIM, theme::MUTED, theme::FAINT, theme::DIM_COOL, theme::FAINT_COOL]);
-        assert_eq!([p.accent, p.amber, p.red, p.panel_bg, p.osd_bg, p.card_bg, p.raised, p.field_bg, p.track, p.hole], [theme::ACCENT, theme::AMBER, theme::RED, theme::PANEL_BG, theme::OSD_BG, theme::CARD_BG, theme::RAISED, theme::FIELD_BG, theme::TRACK, theme::HOLE]);
-        assert_eq!((p.edge, p.lit, p.unlit, p.ground, p.icon), (theme::RAISED, theme::WHITE, theme::TRACK, [28, 31, 36, 255], [255; 4]));
-        assert_eq!(default().parts, Parts { numbers: Numbers::Shell, meter: Meter::Bar, toggle: Toggle::Fill, card: Card::Fill, edge: 1, corners: Corners::Round, font: Font::Shell });
+        assert_eq!(
+            [p.white, p.dim, p.muted, p.faint, p.dim_cool, p.faint_cool],
+            [
+                theme::WHITE,
+                theme::DIM,
+                theme::MUTED,
+                theme::FAINT,
+                theme::DIM_COOL,
+                theme::FAINT_COOL
+            ]
+        );
+        assert_eq!(
+            [
+                p.accent, p.amber, p.red, p.panel_bg, p.osd_bg, p.card_bg, p.raised, p.field_bg,
+                p.track, p.hole
+            ],
+            [
+                theme::ACCENT,
+                theme::AMBER,
+                theme::RED,
+                theme::PANEL_BG,
+                theme::OSD_BG,
+                theme::CARD_BG,
+                theme::RAISED,
+                theme::FIELD_BG,
+                theme::TRACK,
+                theme::HOLE
+            ]
+        );
+        assert_eq!(
+            (p.edge, p.lit, p.unlit, p.ground, p.icon),
+            (
+                theme::RAISED,
+                theme::WHITE,
+                theme::TRACK,
+                [28, 31, 36, 255],
+                [255; 4]
+            )
+        );
+        assert_eq!(
+            default().parts,
+            Parts {
+                numbers: Numbers::Shell,
+                meter: Meter::Bar,
+                toggle: Toggle::Fill,
+                card: Card::Fill,
+                edge: 1,
+                corners: Corners::Round,
+                font: Font::Shell
+            }
+        );
         assert_eq!(current(), default(), "the default until one is set");
-        assert_eq!(pal().osd_bg, theme::OSD_BG, "premultiplied, the same as the shell drew it");
+        assert_eq!(
+            pal().osd_bg,
+            theme::OSD_BG,
+            "premultiplied, the same as the shell drew it"
+        );
     }
 
     #[test]
@@ -368,11 +469,43 @@ mod tests {
         for name in BUILT_IN {
             assert_eq!(look(name).base, name);
         }
-        assert_eq!(BUILT_IN.map(|n| look(n).system), [System::List, System::Dots, System::Dots, System::Dots, System::Dots, System::List, System::List, System::List, System::List]);
-        assert_eq!(BUILT_IN.map(|n| look(n).apps == Tone::Light), [false, false, false, false, false, false, true, false, false]);
-        assert_eq!((look("segment").parts.numbers, look("terminal").parts.font, look("contrast").parts.edge), (Numbers::Segment, Font::Mono, 2));
-        assert_eq!(BUILT_IN.map(|n| look(n).glass.is_some()), [false, false, false, false, false, false, false, false, true]);
-        assert!(BUILT_IN.iter().filter_map(|n| look(n).glass).all(|g| look(g.fallback).glass.is_none()), "a glass look falls back to one that is not");
+        assert_eq!(
+            BUILT_IN.map(|n| look(n).system),
+            [
+                System::List,
+                System::Dots,
+                System::Dots,
+                System::Dots,
+                System::Dots,
+                System::List,
+                System::List,
+                System::List,
+                System::List
+            ]
+        );
+        assert_eq!(
+            BUILT_IN.map(|n| look(n).apps == Tone::Light),
+            [false, false, false, false, false, false, true, false, false]
+        );
+        assert_eq!(
+            (
+                look("segment").parts.numbers,
+                look("terminal").parts.font,
+                look("contrast").parts.edge
+            ),
+            (Numbers::Segment, Font::Mono, 2)
+        );
+        assert_eq!(
+            BUILT_IN.map(|n| look(n).glass.is_some()),
+            [false, false, false, false, false, false, false, false, true]
+        );
+        assert!(
+            BUILT_IN
+                .iter()
+                .filter_map(|n| look(n).glass)
+                .all(|g| look(g.fallback).glass.is_none()),
+            "a glass look falls back to one that is not"
+        );
         let mut p = default().palette;
         *p.slot("lit").unwrap() = [1, 2, 3, 255];
         assert_eq!(p.lit, [1, 2, 3, 255]);
@@ -382,7 +515,13 @@ mod tests {
     #[test]
     fn square_corners_are_small_and_round_ones_as_asked() {
         assert_eq!(default().parts.radius(20), 20);
-        assert_eq!((look("terminal").parts.radius(20), look("terminal").parts.radius(2)), (SQUARE, 2));
+        assert_eq!(
+            (
+                look("terminal").parts.radius(20),
+                look("terminal").parts.radius(2)
+            ),
+            (SQUARE, 2)
+        );
     }
 
     /// WCAG's contrast ratio of two colours.
@@ -390,7 +529,11 @@ mod tests {
         let lum = |c: [u8; 4]| {
             let lin = |v: u8| {
                 let v = v as f64 / 255.0;
-                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
             };
             0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
         };
@@ -401,82 +544,260 @@ mod tests {
     #[test]
     fn the_high_contrast_look_reads() {
         let p = look("contrast").palette;
-        for (what, text) in [("text", p.white), ("dim", p.dim), ("muted", p.muted), ("faint", p.faint), ("amber", p.amber), ("red", p.red)] {
-            assert!(contrast(text, p.panel_bg) >= 7.0, "{what} on the panel: {:.1}", contrast(text, p.panel_bg));
+        for (what, text) in [
+            ("text", p.white),
+            ("dim", p.dim),
+            ("muted", p.muted),
+            ("faint", p.faint),
+            ("amber", p.amber),
+            ("red", p.red),
+        ] {
+            assert!(
+                contrast(text, p.panel_bg) >= 7.0,
+                "{what} on the panel: {:.1}",
+                contrast(text, p.panel_bg)
+            );
         }
-        assert!(contrast(p.unlit, p.panel_bg) >= 3.0 && contrast(p.lit, p.unlit) >= 3.0, "a dot off still shows, and differs from one on");
-        assert!(contrast(p.accent, p.ground) >= 4.5 && contrast(p.white, p.accent) >= 4.5, "the accent on black, and text on the accent");
+        assert!(
+            contrast(p.unlit, p.panel_bg) >= 3.0 && contrast(p.lit, p.unlit) >= 3.0,
+            "a dot off still shows, and differs from one on"
+        );
+        assert!(
+            contrast(p.accent, p.ground) >= 4.5 && contrast(p.white, p.accent) >= 4.5,
+            "the accent on black, and text on the accent"
+        );
         assert_eq!(p.edge, [255, 255, 255, 255]);
     }
 
     #[test]
     fn a_look_file_starts_from_its_base_and_sets_what_it_says() {
         assert_eq!(file::parse(""), Ok(default()));
-        let mine = file::parse("base = \"dots\"\n[colors]\nlit = \"#ffb000\"\n[parts]\nmeter = \"bar\"\n").unwrap();
-        assert_eq!((mine.base, mine.palette.lit, mine.palette.unlit, mine.parts.meter, mine.parts.toggle, mine.system), ("dots", [255, 176, 0, 255], look("dots").palette.unlit, Meter::Bar, Toggle::Dot, System::Dots));
-        assert_eq!(file::parse("[follow]\nsystem = \"graphs\"\n").map(|l| l.system), Ok(System::Graphs));
-        assert_eq!(file::parse("[parts]\nnumbers = \"segment\"\n[follow]\nsystem = \"dots\"\n").map(|l| (l.base, l.parts.numbers, l.system)), Ok(("default", Numbers::Segment, System::Dots)));
+        let mine =
+            file::parse("base = \"dots\"\n[colors]\nlit = \"#ffb000\"\n[parts]\nmeter = \"bar\"\n")
+                .unwrap();
+        assert_eq!(
+            (
+                mine.base,
+                mine.palette.lit,
+                mine.palette.unlit,
+                mine.parts.meter,
+                mine.parts.toggle,
+                mine.system
+            ),
+            (
+                "dots",
+                [255, 176, 0, 255],
+                look("dots").palette.unlit,
+                Meter::Bar,
+                Toggle::Dot,
+                System::Dots
+            )
+        );
+        assert_eq!(
+            file::parse("[follow]\nsystem = \"graphs\"\n").map(|l| l.system),
+            Ok(System::Graphs)
+        );
+        assert_eq!(
+            file::parse("[parts]\nnumbers = \"segment\"\n[follow]\nsystem = \"dots\"\n").map(|l| (
+                l.base,
+                l.parts.numbers,
+                l.system
+            )),
+            Ok(("default", Numbers::Segment, System::Dots))
+        );
         assert_eq!(file::parse("base = \"segment\"\n"), Ok(look("segment")));
-        assert!(file::parse("[parts]\nnumbers = \"segments\"\n").is_err_and(|e| e.contains("shell, dots, segment")));
+        assert!(
+            file::parse("[parts]\nnumbers = \"segments\"\n")
+                .is_err_and(|e| e.contains("shell, dots, segment"))
+        );
         let mono = file::parse("[parts]\ncorners = \"square\"\nfont = \"mono\"\nedge = 2\n[colors]\nicon = \"#33ff66\"\n").unwrap();
-        assert_eq!((mono.parts.edge, mono.parts.corners, mono.parts.font, mono.palette.icon), (2, Corners::Square, Font::Mono, [0x33, 0xff, 0x66, 255]));
-        for broken in ["base = \"crystal\"", "[colors]\nlitt = \"#fff000\"", "[colors]\nlit = \"red\"", "[parts]\nmeter = \"ring\"", "[parts]\nicons = \"mono\"", "layout = 1", "[[colors]]", "[parts]\nedge = 3", "[parts]\nedge = \"2\"", "[parts]\ncorners = \"bevel\"", "[parts]\nfont = 1", "[follow]\nsystem = \"pie\"", "[follow]\nlock = \"e\"", "[glass]\nblur = 41", "[glass]\nmaterial = \"water\"", "[glass]\nfallback = \"glass\"", "[glass]\nshine = 1"] {
+        assert_eq!(
+            (
+                mono.parts.edge,
+                mono.parts.corners,
+                mono.parts.font,
+                mono.palette.icon
+            ),
+            (2, Corners::Square, Font::Mono, [0x33, 0xff, 0x66, 255])
+        );
+        for broken in [
+            "base = \"crystal\"",
+            "[colors]\nlitt = \"#fff000\"",
+            "[colors]\nlit = \"red\"",
+            "[parts]\nmeter = \"ring\"",
+            "[parts]\nicons = \"mono\"",
+            "layout = 1",
+            "[[colors]]",
+            "[parts]\nedge = 3",
+            "[parts]\nedge = \"2\"",
+            "[parts]\ncorners = \"bevel\"",
+            "[parts]\nfont = 1",
+            "[follow]\nsystem = \"pie\"",
+            "[follow]\nlock = \"e\"",
+            "[glass]\nblur = 41",
+            "[glass]\nmaterial = \"water\"",
+            "[glass]\nfallback = \"glass\"",
+            "[glass]\nshine = 1",
+        ] {
             assert!(file::parse(broken).is_err(), "{broken}");
         }
     }
 
     #[test]
     fn a_glass_look_file_sets_what_differs_from_its_base() {
-        let frosted = file::parse("base = \"glass\"\n[glass]\nmaterial = \"frosted\"\nblur = 20\n").unwrap();
+        let frosted =
+            file::parse("base = \"glass\"\n[glass]\nmaterial = \"frosted\"\nblur = 20\n").unwrap();
         let glass = look("glass").glass.unwrap();
-        assert_eq!(frosted.glass, Some(Glass { material: Material::Frosted, blur: 20.0, ..glass }));
-        let mine = file::parse("base = \"dots\"\n[glass]\nrim = 0.5\nfallback = \"dots\"\n").unwrap().glass.unwrap();
-        assert_eq!((mine.material, mine.rim, mine.fallback), (Material::Frosted, 0.5, "dots"), "glass over a look that had none");
+        assert_eq!(
+            frosted.glass,
+            Some(Glass {
+                material: Material::Frosted,
+                blur: 20.0,
+                ..glass
+            })
+        );
+        let mine = file::parse("base = \"dots\"\n[glass]\nrim = 0.5\nfallback = \"dots\"\n")
+            .unwrap()
+            .glass
+            .unwrap();
+        assert_eq!(
+            (mine.material, mine.rim, mine.fallback),
+            (Material::Frosted, 0.5, "dots"),
+            "glass over a look that had none"
+        );
     }
 
     #[test]
     fn a_glass_look_turns_its_numbers_and_writes_them_down() {
         let glass = look("glass");
-        assert_eq!(glass.tunes().iter().map(|t| (t.name, t.value)).collect::<Vec<_>>(), [("opacity", 0.45), ("blur", 6.0), ("refraction", 18.0), ("rim", 0.7)]);
+        assert_eq!(
+            glass
+                .tunes()
+                .iter()
+                .map(|t| (t.name, t.value))
+                .collect::<Vec<_>>(),
+            [
+                ("opacity", 0.45),
+                ("blur", 6.0),
+                ("refraction", 18.0),
+                ("rim", 0.7)
+            ]
+        );
         assert!(look("dots").tunes().is_empty());
         let tuned = glass.tuned([("opacity", 0.2), ("blur", 90.0), ("shine", 1.0)]);
-        assert_eq!(tuned.glass.map(|g| (g.opacity, g.blur, g.refraction)), Some((0.2, 40.0, 18.0)), "held in range, an unknown one left");
+        assert_eq!(
+            tuned.glass.map(|g| (g.opacity, g.blur, g.refraction)),
+            Some((0.2, 40.0, 18.0)),
+            "held in range, an unknown one left"
+        );
         assert_eq!(look("dots").tuned([("opacity", 0.2)]), look("dots"));
-        assert_eq!(file::with_tunes("base = \"glass\"\n", &tuned).and_then(|t| file::parse(&t)), Ok(tuned));
+        assert_eq!(
+            file::with_tunes("base = \"glass\"\n", &tuned).and_then(|t| file::parse(&t)),
+            Ok(tuned)
+        );
         let mine = "base = \"dots\"\n[glass]\nrim = 0.5\n";
         let turned = file::parse(mine).unwrap().tuned([("rim", 0.25)]);
-        assert_eq!(file::with_tunes(mine, &turned).and_then(|t| file::parse(&t)), Ok(turned), "over the file's own glass");
-        assert_eq!(file::with_tunes("base = \"dots\"\n", &look("dots")).as_deref(), Ok("base = \"dots\"\n"));
+        assert_eq!(
+            file::with_tunes(mine, &turned).and_then(|t| file::parse(&t)),
+            Ok(turned),
+            "over the file's own glass"
+        );
+        assert_eq!(
+            file::with_tunes("base = \"dots\"\n", &look("dots")).as_deref(),
+            Ok("base = \"dots\"\n")
+        );
     }
 
     #[test]
     fn surfaces_take_their_own_colours_or_follow_the_shared_ones() {
         let all = (1u128 << roles::COUNT) - 1;
-        assert_eq!(default().given, all, "the default gives every surface's colours");
-        assert_eq!((default().role(Role::TopBarBg), default().role(Role::OskPanel)), ([0, 0, 0, 255], [20, 23, 26, 255]));
-        let seen_through = [Role::DockBackdrop, Role::DockOutline, Role::OverviewButton, Role::OverviewRaised, Role::OverviewCurrent, Role::MovesBg, Role::CcKeyCap, Role::WindowsPipHandle, Role::DockHandle];
-        assert_eq!(seen_through.map(|r| default().role(r)), [[30, 33, 38, 235], [80, 80, 80, 80], [24, 24, 26, 220], [66, 67, 72, 240], [52, 92, 150, 235], [11, 11, 14, 158], [40, 40, 40, 40], [210, 210, 210, 230], [84, 84, 84, 153]], "written straight, kept premultiplied as the shell drew them");
+        assert_eq!(
+            default().given,
+            all,
+            "the default gives every surface's colours"
+        );
+        assert_eq!(
+            (
+                default().role(Role::TopBarBg),
+                default().role(Role::OskPanel)
+            ),
+            ([0, 0, 0, 255], [20, 23, 26, 255])
+        );
+        let seen_through = [
+            Role::DockBackdrop,
+            Role::DockOutline,
+            Role::OverviewButton,
+            Role::OverviewRaised,
+            Role::OverviewCurrent,
+            Role::MovesBg,
+            Role::CcKeyCap,
+            Role::WindowsPipHandle,
+            Role::DockHandle,
+        ];
+        assert_eq!(
+            seen_through.map(|r| default().role(r)),
+            [
+                [30, 33, 38, 235],
+                [80, 80, 80, 80],
+                [24, 24, 26, 220],
+                [66, 67, 72, 240],
+                [52, 92, 150, 235],
+                [11, 11, 14, 158],
+                [40, 40, 40, 40],
+                [210, 210, 210, 230],
+                [84, 84, 84, 153]
+            ],
+            "written straight, kept premultiplied as the shell drew them"
+        );
         let dots = look("dots");
         assert_eq!(dots.given, 0);
-        assert_eq!((dots.role(Role::TopBarBoxCurrent), dots.role(Role::OskLocked)), (dots.palette.lit, dots.palette.accent));
-        let mine = file::parse("base = \"dots\"\n[colors]\nlit = \"#ffb000\"\n[colors.top_bar]\nbg = \"#102030\"\n").unwrap();
-        assert_eq!((mine.role(Role::TopBarBg), mine.role(Role::TopBarBoxCurrent)), ([16, 32, 48, 255], [255, 176, 0, 255]), "what it gives, and what follows its lit");
-        assert!(file::parse("[colors.top_bar]\nbgg = \"#000000\"\n").is_err_and(|e| e.contains("colors.top_bar.bgg")));
+        assert_eq!(
+            (
+                dots.role(Role::TopBarBoxCurrent),
+                dots.role(Role::OskLocked)
+            ),
+            (dots.palette.lit, dots.palette.accent)
+        );
+        let mine = file::parse(
+            "base = \"dots\"\n[colors]\nlit = \"#ffb000\"\n[colors.top_bar]\nbg = \"#102030\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            (mine.role(Role::TopBarBg), mine.role(Role::TopBarBoxCurrent)),
+            ([16, 32, 48, 255], [255, 176, 0, 255]),
+            "what it gives, and what follows its lit"
+        );
+        assert!(
+            file::parse("[colors.top_bar]\nbgg = \"#000000\"\n")
+                .is_err_and(|e| e.contains("colors.top_bar.bgg"))
+        );
         assert!(file::parse("[colors.dock]\nbg = \"#000000\"\n").is_err());
-        assert_eq!((default().apps, file::parse("[follow]\napps = \"light\"\n").map(|l| l.apps)), (Tone::Dark, Ok(Tone::Light)));
+        assert_eq!(
+            (
+                default().apps,
+                file::parse("[follow]\napps = \"light\"\n").map(|l| l.apps)
+            ),
+            (Tone::Dark, Ok(Tone::Light))
+        );
         assert!(file::parse("[follow]\napps = \"grey\"\n").is_err());
         assert_eq!(ROLES.len(), roles::COUNT);
     }
 
     #[test]
     fn a_built_in_look_gives_everything() {
-        assert!(file::parse_built_in("x", "[colors]\ntext = \"#ffffff\"\n").is_err_and(|e| e.contains("colors.dim")));
+        assert!(
+            file::parse_built_in("x", "[colors]\ntext = \"#ffffff\"\n")
+                .is_err_and(|e| e.contains("colors.dim"))
+        );
         assert!(file::parse_built_in("x", "base = \"dots\"\n").is_err());
     }
 
     #[test]
     fn the_examples_are_good_looks() {
-        for text in [include_str!("../../../tools/looks/amber.toml"), include_str!("../../../tools/looks/soft.toml")] {
+        for text in [
+            include_str!("../../../tools/looks/amber.toml"),
+            include_str!("../../../tools/looks/soft.toml"),
+        ] {
             assert!(file::parse(text).is_ok(), "{text}");
         }
     }

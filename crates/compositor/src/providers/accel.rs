@@ -27,59 +27,76 @@ pub use super::light::Command;
 
 pub fn start(out: channel::Sender<Rotation>) -> mpsc::Sender<Command> {
     let (tx, rx) = mpsc::channel();
-    let spawned = std::thread::Builder::new().name("accel".into()).spawn(move || {
-        let Ok(conn) = Connection::system().inspect_err(|err| tracing::warn!(%err, "accelerometer: no system bus")) else { return };
-        let Ok(proxy) = Proxy::new(&conn, NAME, PATH, NAME) else { return };
-        let mut listening = false;
-        let mut claimed = false;
-        let mut read_at: Option<Instant> = None;
-        loop {
-            let command = match read_at {
-                None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
-                Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
+    let spawned = std::thread::Builder::new()
+        .name("accel".into())
+        .spawn(move || {
+            let Ok(conn) = Connection::system()
+                .inspect_err(|err| tracing::warn!(%err, "accelerometer: no system bus"))
+            else {
+                return;
             };
-            let command = match command {
-                Ok(command) => command,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    read_at = None;
-                    if let Some(rotation) = proxy.get_property::<String>("AccelerometerOrientation").ok().and_then(|o| Rotation::from_sensor(&o)) {
-                        let _ = out.send(rotation);
-                    }
-                    continue;
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            let Ok(proxy) = Proxy::new(&conn, NAME, PATH, NAME) else {
+                return;
             };
-            match command {
-                Command::Claim if !claimed => {
-                    if !proxy.get_property::<bool>("HasAccelerometer").unwrap_or(false) {
-                        tracing::info!("accelerometer: none (iio-sensor-proxy); auto-rotate is off");
+            let mut listening = false;
+            let mut claimed = false;
+            let mut read_at: Option<Instant> = None;
+            loop {
+                let command = match read_at {
+                    None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+                    Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
+                };
+                let command = match command {
+                    Ok(command) => command,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        read_at = None;
+                        if let Some(rotation) = proxy
+                            .get_property::<String>("AccelerometerOrientation")
+                            .ok()
+                            .and_then(|o| Rotation::from_sensor(&o))
+                        {
+                            let _ = out.send(rotation);
+                        }
                         continue;
                     }
-                    if !listening {
-                        listening = true;
-                        listen(&conn, out.clone());
-                    }
-                    match proxy.call_method("ClaimAccelerometer", &()) {
-                        Ok(_) => {
-                            claimed = true;
-                            read_at = Some(Instant::now() + FRESH_AFTER);
-                            tracing::debug!("accelerometer: claimed");
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                };
+                match command {
+                    Command::Claim if !claimed => {
+                        if !proxy
+                            .get_property::<bool>("HasAccelerometer")
+                            .unwrap_or(false)
+                        {
+                            tracing::info!(
+                                "accelerometer: none (iio-sensor-proxy); auto-rotate is off"
+                            );
+                            continue;
                         }
-                        Err(err) => tracing::warn!(%err, "accelerometer: not claimed"),
+                        if !listening {
+                            listening = true;
+                            listen(&conn, out.clone());
+                        }
+                        match proxy.call_method("ClaimAccelerometer", &()) {
+                            Ok(_) => {
+                                claimed = true;
+                                read_at = Some(Instant::now() + FRESH_AFTER);
+                                tracing::debug!("accelerometer: claimed");
+                            }
+                            Err(err) => tracing::warn!(%err, "accelerometer: not claimed"),
+                        }
                     }
-                }
-                Command::Release if claimed => {
-                    claimed = false;
-                    read_at = None;
-                    tracing::debug!("accelerometer: released");
-                    if let Err(err) = proxy.call_method("ReleaseAccelerometer", &()) {
-                        tracing::debug!(%err, "accelerometer: release");
+                    Command::Release if claimed => {
+                        claimed = false;
+                        read_at = None;
+                        tracing::debug!("accelerometer: released");
+                        if let Err(err) = proxy.call_method("ReleaseAccelerometer", &()) {
+                            tracing::debug!(%err, "accelerometer: release");
+                        }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
-        }
-    });
+        });
     if spawned.is_err() {
         tracing::warn!("accelerometer: no thread");
     }
@@ -89,17 +106,38 @@ pub fn start(out: channel::Sender<Rotation>) -> mpsc::Sender<Command> {
 /// Each orientation the proxy tells, sent on.
 fn listen(conn: &Connection, out: channel::Sender<Rotation>) {
     let conn = conn.clone();
-    let spawned = std::thread::Builder::new().name("accel-orientation".into()).spawn(move || {
-        let Ok(props) = Proxy::new(&conn, NAME, PATH, "org.freedesktop.DBus.Properties") else { return };
-        let Ok(signals) = props.receive_signal("PropertiesChanged").inspect_err(|err| tracing::warn!(%err, "accelerometer: signal")) else { return };
-        for message in signals {
-            let Ok((_, changed, _)) = message.body().deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>() else { continue };
-            let Some(rotation) = changed.get("AccelerometerOrientation").and_then(|v| String::try_from(v.clone()).ok()).and_then(|o| Rotation::from_sensor(&o)) else { continue };
-            if out.send(rotation).is_err() {
+    let spawned = std::thread::Builder::new()
+        .name("accel-orientation".into())
+        .spawn(move || {
+            let Ok(props) = Proxy::new(&conn, NAME, PATH, "org.freedesktop.DBus.Properties") else {
                 return;
+            };
+            let Ok(signals) = props
+                .receive_signal("PropertiesChanged")
+                .inspect_err(|err| tracing::warn!(%err, "accelerometer: signal"))
+            else {
+                return;
+            };
+            for message in signals {
+                let Ok((_, changed, _)) =
+                    message
+                        .body()
+                        .deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
+                else {
+                    continue;
+                };
+                let Some(rotation) = changed
+                    .get("AccelerometerOrientation")
+                    .and_then(|v| String::try_from(v.clone()).ok())
+                    .and_then(|o| Rotation::from_sensor(&o))
+                else {
+                    continue;
+                };
+                if out.send(rotation).is_err() {
+                    return;
+                }
             }
-        }
-    });
+        });
     if spawned.is_err() {
         tracing::warn!("accelerometer: no listening thread");
     }

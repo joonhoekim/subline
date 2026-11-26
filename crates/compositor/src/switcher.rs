@@ -12,11 +12,12 @@ use smithay::{
 use crate::{
     draw::{Initial, app_mark, app_tile_color},
     home::Home,
+    look::pal,
     motion::{Reveal, SETTLED, Slide},
     render::ShellElement,
     state::Subline,
     surfaces::{Cx, Draw},
-    theme::{FONT_SMALL, RADIUS_LARGE, RADIUS_SMALL}, look::pal,
+    theme::{FONT_SMALL, RADIUS_LARGE, RADIUS_SMALL},
 };
 
 const CARD: i32 = 112;
@@ -36,7 +37,11 @@ pub struct Held {
 
 impl Held {
     pub fn of(mods: &ModifiersState) -> Self {
-        Self { alt: mods.alt, logo: mods.logo, ctrl: mods.ctrl }
+        Self {
+            alt: mods.alt,
+            logo: mods.logo,
+            ctrl: mods.ctrl,
+        }
     }
 
     fn any(self) -> bool {
@@ -115,7 +120,11 @@ pub fn key_while_open(sym: Keysym) -> SwitcherKey {
         Keysym::Return | Keysym::KP_Enter => SwitcherKey::Pick,
         Keysym::Left | Keysym::ISO_Left_Tab => SwitcherKey::Step(-1),
         Keysym::Right | Keysym::Tab => SwitcherKey::Step(1),
-        sym if (Keysym::Shift_L.raw()..=Keysym::Hyper_R.raw()).contains(&sym.raw()) || sym == Keysym::ISO_Level3_Shift => SwitcherKey::Pass,
+        sym if (Keysym::Shift_L.raw()..=Keysym::Hyper_R.raw()).contains(&sym.raw())
+            || sym == Keysym::ISO_Level3_Shift =>
+        {
+            SwitcherKey::Pass
+        }
         _ => SwitcherKey::Swallow,
     }
 }
@@ -142,7 +151,14 @@ impl Switcher {
     /// The windows listed, the one picked, how much of the strip shows and where the highlight
     /// is (in cards), while it is up.
     pub fn state(&self, now: Instant) -> Option<(Vec<&Window>, usize, f64, f64)> {
-        self.open.as_ref().map(|o| (o.windows.iter().collect(), o.at, o.reveal.value(now), o.pick.value(now)))
+        self.open.as_ref().map(|o| {
+            (
+                o.windows.iter().collect(),
+                o.at,
+                o.reveal.value(now),
+                o.pick.value(now),
+            )
+        })
     }
 
     /// Down at once for the keys; the strip fades. The window picked.
@@ -155,7 +171,11 @@ impl Switcher {
     }
 
     pub fn animating(&self) -> bool {
-        self.leaving.is_some() || self.open.as_ref().is_some_and(|o| o.reveal.is_moving() || o.pick.motion.is_moving())
+        self.leaving.is_some()
+            || self
+                .open
+                .as_ref()
+                .is_some_and(|o| o.reveal.is_moving() || o.pick.motion.is_moving())
     }
 
     pub fn tick(&mut self, now: Instant) {
@@ -163,38 +183,74 @@ impl Switcher {
             open.reveal.settled(now, SETTLED);
             open.pick.settled(now, SETTLED);
         }
-        if self.leaving.as_mut().is_some_and(|l| l.reveal.settled(now, SETTLED)) {
+        if self
+            .leaving
+            .as_mut()
+            .is_some_and(|l| l.reveal.settled(now, SETTLED))
+        {
             self.leaving = None;
         }
     }
 
-    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, home: &mut Home) -> Vec<ShellElement<R>>
+    pub fn render<R>(
+        &mut self,
+        cx: &Cx,
+        draw: &mut Draw<R>,
+        home: &mut Home,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
         let now = cx.frame;
-        let Some(open) = self.open.as_ref().or(self.leaving.as_ref()) else { return Vec::new() };
+        let Some(open) = self.open.as_ref().or(self.leaving.as_ref()) else {
+            return Vec::new();
+        };
         let t = open.reveal.value(now).clamp(0.0, 1.0);
         if t <= 0.0 {
             return Vec::new();
         }
         let alpha = t as f32;
-        let grow = if crate::motion::reduced() { 1.0 } else { cx.settings.number("gesture.switcher_grow") };
+        let grow = if crate::motion::reduced() {
+            1.0
+        } else {
+            cx.settings.number("gesture.switcher_grow")
+        };
         let k = grow + (1.0 - grow) * t;
-        let Draw { renderer, paint, icons, scale } = draw;
+        let Draw {
+            renderer,
+            paint,
+            icons,
+            scale,
+        } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let area = cx.work_area();
         let fits = ((area.size.w - 2 * MARGIN - 2 * PAD + GAP) / (CARD + GAP)).max(1) as usize;
         let (first, count) = shown(open.windows.len(), open.at, fits);
         let width = count as i32 * (CARD + GAP) - GAP + 2 * PAD;
         let height = CARD_H + 2 * PAD;
-        let panel = Rectangle::<i32, Logical>::new((area.loc.x + (area.size.w - width) / 2, area.loc.y + (area.size.h - height) / 2).into(), (width, height).into());
+        let panel = Rectangle::<i32, Logical>::new(
+            (
+                area.loc.x + (area.size.w - width) / 2,
+                area.loc.y + (area.size.h - height) / 2,
+            )
+                .into(),
+            (width, height).into(),
+        );
         let middle = panel.loc.to_f64() + panel.size.to_f64().to_point().downscale(2.0);
         let place = |r: Rectangle<i32, Logical>| {
             let at = |v: i32, o: f64| (o + (v as f64 - o) * k).round() as i32;
-            Rectangle::<i32, Logical>::new((at(r.loc.x, middle.x), at(r.loc.y, middle.y)).into(), ((r.size.w as f64 * k).round() as i32, (r.size.h as f64 * k).round() as i32).into())
+            Rectangle::<i32, Logical>::new(
+                (at(r.loc.x, middle.x), at(r.loc.y, middle.y)).into(),
+                (
+                    (r.size.w as f64 * k).round() as i32,
+                    (r.size.h as f64 * k).round() as i32,
+                )
+                    .into(),
+            )
         };
-        let put = |label: &crate::text::Label, renderer: &mut R, loc: Point<i32, Logical>| match k >= 0.999 {
+        let put = |label: &crate::text::Label, renderer: &mut R, loc: Point<i32, Logical>| match k
+            >= 0.999
+        {
             true => label.shell(renderer, loc, scale, alpha),
             false => {
                 let r = place(Rectangle::new(loc, label.size));
@@ -206,27 +262,73 @@ impl Switcher {
             if !window.alive() {
                 continue;
             }
-            let card = Rectangle::<i32, Logical>::new(panel.loc + Point::from((PAD + (n - first) as i32 * (CARD + GAP), PAD)), (CARD, CARD_H).into());
+            let card = Rectangle::<i32, Logical>::new(
+                panel.loc + Point::from((PAD + (n - first) as i32 * (CARD + GAP), PAD)),
+                (CARD, CARD_H).into(),
+            );
             let info = crate::ipc::ipc_window(window);
             let app_id = info.app_id.unwrap_or_default();
             let app = home.find(&app_id).and_then(|i| home.app(i));
-            let name = app.map(|a| a.name.clone()).unwrap_or_else(|| app_id.clone());
-            let icon = app.and_then(|a| a.icon.clone()).or_else(|| (!app_id.is_empty()).then(|| icons.name_of(&app_id)));
+            let name = app
+                .map(|a| a.name.clone())
+                .unwrap_or_else(|| app_id.clone());
+            let icon = app
+                .and_then(|a| a.icon.clone())
+                .or_else(|| (!app_id.is_empty()).then(|| icons.name_of(&app_id)));
             let px = (ICON as f64 * scale).round() as u32;
-            let ready = icon.as_deref().and_then(|i| icons.rounded(i, px, (RADIUS_SMALL as f64 * scale).round() as u32).ready());
-            let icon_rect = Rectangle::new(card.loc + Point::from(((CARD - ICON) / 2, 12)), (ICON, ICON).into());
-            let initial = Initial { name: &name, font: 26.0, tile: Some((app_tile_color(Some(&name)), RADIUS_SMALL)) };
-            elements.extend(app_mark(paint, renderer, ready, Some(initial), place(icon_rect), scale, alpha));
+            let ready = icon.as_deref().and_then(|i| {
+                icons
+                    .rounded(i, px, (RADIUS_SMALL as f64 * scale).round() as u32)
+                    .ready()
+            });
+            let icon_rect = Rectangle::new(
+                card.loc + Point::from(((CARD - ICON) / 2, 12)),
+                (ICON, ICON).into(),
+            );
+            let initial = Initial {
+                name: &name,
+                font: 26.0,
+                tile: Some((app_tile_color(Some(&name)), RADIUS_SMALL)),
+            };
+            elements.extend(app_mark(
+                paint,
+                renderer,
+                ready,
+                Some(initial),
+                place(icon_rect),
+                scale,
+                alpha,
+            ));
             let title = info.title.filter(|t| !t.is_empty()).unwrap_or(name);
             let title = paint.fit(&title, FONT_SMALL, CARD - 12);
             let label = paint.label(&title, FONT_SMALL, pal().white, scale);
-            let at = Point::from((card.loc.x + (CARD - label.size.w) / 2, icon_rect.loc.y + ICON + 12));
+            let at = Point::from((
+                card.loc.x + (CARD - label.size.w) / 2,
+                icon_rect.loc.y + ICON + 12,
+            ));
             elements.extend(put(label, renderer, at));
         }
-        let pick = open.pick.value(now).clamp(first as f64, (first + count - 1) as f64) - first as f64;
+        let pick = open
+            .pick
+            .value(now)
+            .clamp(first as f64, (first + count - 1) as f64)
+            - first as f64;
         let x = panel.loc.x + PAD + (pick * (CARD + GAP) as f64).round() as i32;
-        elements.extend(put(paint.rounded(Size::from((CARD, CARD_H)), RADIUS_SMALL, pal().raised, scale), renderer, Point::from((x, panel.loc.y + PAD))));
-        elements.extend(put(paint.rounded(panel.size, RADIUS_LARGE, pal().osd_bg, scale), renderer, panel.loc));
+        elements.extend(put(
+            paint.rounded(
+                Size::from((CARD, CARD_H)),
+                RADIUS_SMALL,
+                pal().raised,
+                scale,
+            ),
+            renderer,
+            Point::from((x, panel.loc.y + PAD)),
+        ));
+        elements.extend(put(
+            paint.rounded(panel.size, RADIUS_LARGE, pal().osd_bg, scale),
+            renderer,
+            panel.loc,
+        ));
         elements
     }
 }
@@ -248,11 +350,21 @@ impl Subline {
         }
         let at = if back { windows.len() - 1 } else { 1 };
         let held = Held::of(&self.keyboard().modifier_state());
-        let mut reveal = self.switcher.leaving.take().map_or_else(|| Reveal::at(0.0), |l| l.reveal);
+        let mut reveal = self
+            .switcher
+            .leaving
+            .take()
+            .map_or_else(|| Reveal::at(0.0), |l| l.reveal);
         if held.any() {
             reveal.aim(true, now, omega);
         }
-        self.switcher.open = Some(Open { windows, at, held, reveal, pick: Slide::at(at as f64) });
+        self.switcher.open = Some(Open {
+            windows,
+            at,
+            held,
+            reveal,
+            pick: Slide::at(at as f64),
+        });
         if !held.any() {
             self.switcher_pick();
         }
@@ -284,14 +396,20 @@ impl Subline {
 
     /// A key let go: the strip goes to its pick once the modifiers that brought it are up.
     pub fn switcher_released(&mut self, mods: &ModifiersState) {
-        if self.switcher.open.as_ref().is_some_and(|o| !o.held.still(mods)) {
+        if self
+            .switcher
+            .open
+            .as_ref()
+            .is_some_and(|o| !o.held.still(mods))
+        {
             self.switcher_pick();
         }
     }
 
     pub fn switcher_cancel(&mut self) {
         if self.switcher.is_open() {
-            self.switcher.close(Instant::now(), self.recognizer.config.spring_omega);
+            self.switcher
+                .close(Instant::now(), self.recognizer.config.spring_omega);
             self.request_redraw();
         }
     }
@@ -300,7 +418,9 @@ impl Subline {
         if !self.switcher.is_open() {
             return;
         }
-        let picked = self.switcher.close(Instant::now(), self.recognizer.config.spring_omega);
+        let picked = self
+            .switcher
+            .close(Instant::now(), self.recognizer.config.spring_omega);
         self.request_redraw();
         if let Some(window) = picked.filter(|w| w.alive()) {
             tracing::debug!(app = ?crate::state::window_app_id(&window), "switch to");
@@ -315,7 +435,11 @@ mod tests {
 
     #[test]
     fn recent_first_then_the_rest_in_order() {
-        assert_eq!(by_recent(&[3, 9, 1], &[1, 2, 3, 4]), [3, 1, 2, 4], "a window gone is left out");
+        assert_eq!(
+            by_recent(&[3, 9, 1], &[1, 2, 3, 4]),
+            [3, 1, 2, 4],
+            "a window gone is left out"
+        );
         assert_eq!(by_recent::<u8>(&[], &[1, 2]), [1, 2]);
     }
 

@@ -132,6 +132,9 @@ pub(crate) const FOLLOWS: &[(Role, Role)] = &[
 
 impl Role {
     pub(crate) fn by_name(section: &str, name: &str) -> Option<Role> {
-        ROLES.iter().position(|r| *r == (section, name)).map(|i| ALL[i])
+        ROLES
+            .iter()
+            .position(|r| *r == (section, name))
+            .map(|i| ALL[i])
     }
 }

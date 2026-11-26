@@ -57,7 +57,12 @@ fn hit_row(hit: &Hit) -> gtk::ListBoxRow {
 
 /// The section's heading over the first page of each.
 fn section_header(row: &gtk::ListBoxRow, before: Option<&gtk::ListBoxRow>) {
-    let section = |row: &gtk::ListBoxRow| usize::try_from(row.index()).ok().and_then(|i| PAGES.get(i)).map(|p| p.section);
+    let section = |row: &gtk::ListBoxRow| {
+        usize::try_from(row.index())
+            .ok()
+            .and_then(|i| PAGES.get(i))
+            .map(|p| p.section)
+    };
     let Some(this) = section(row) else { return };
     if before.and_then(section) == Some(this) {
         row.set_header(None::<&gtk::Widget>);
@@ -86,17 +91,33 @@ struct Stack {
 }
 
 fn stack(ui: &Ui, file: &Shared) -> Stack {
-    let mut stack = Stack { rows: Vec::new(), navs: Vec::new(), banners: Vec::new(), knob_rows: HashMap::new() };
+    let mut stack = Stack {
+        rows: Vec::new(),
+        navs: Vec::new(),
+        banners: Vec::new(),
+        knob_rows: HashMap::new(),
+    };
     for page in PAGES {
         stack.rows.push(sidebar_row(&(page.title)(), page.icon));
-        let content = (page.build)(&mut PageCtx { ui, file, page, rows: &mut stack.knob_rows });
+        let content = (page.build)(&mut PageCtx {
+            ui,
+            file,
+            page,
+            rows: &mut stack.knob_rows,
+        });
         let banner = adw::Banner::new(&tr!("window-unreadable"));
         banner.set_button_label(Some(&tr!("window-details")));
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
         view.add_top_bar(&banner);
         view.set_content(Some(&content));
-        stack.navs.push(adw::NavigationPage::builder().title((page.title)()).tag(page.id).child(&view).build());
+        stack.navs.push(
+            adw::NavigationPage::builder()
+                .title((page.title)())
+                .tag(page.id)
+                .child(&view)
+                .build(),
+        );
         stack.banners.push(banner);
     }
     stack
@@ -121,14 +142,27 @@ fn side(sidebar: &gtk::ListBox) -> Side {
     let button = gtk::ToggleButton::new();
     button.set_icon_name("system-search-symbolic");
     button.set_tooltip_text(Some(&tr!("window-search-tooltip")));
-    button.bind_property("active", &bar, "search-mode-enabled").bidirectional().sync_create().build();
+    button
+        .bind_property("active", &bar, "search-mode-enabled")
+        .bidirectional()
+        .sync_create()
+        .build();
     let results = gtk::ListBox::new();
     results.add_css_class("navigation-sidebar");
     results.set_selection_mode(gtk::SelectionMode::None);
-    let nothing = adw::StatusPage::builder().icon_name("system-search-symbolic").title(tr!("window-nothing-found")).build();
+    let nothing = adw::StatusPage::builder()
+        .icon_name("system-search-symbolic")
+        .title(tr!("window-nothing-found"))
+        .build();
     nothing.add_css_class("compact");
     let stack = gtk::Stack::new();
-    let scroll = |child: &gtk::Widget| gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(child).vexpand(true).build();
+    let scroll = |child: &gtk::Widget| {
+        gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(child)
+            .vexpand(true)
+            .build()
+    };
     stack.add_named(&scroll(sidebar.upcast_ref()), Some("pages"));
     stack.add_named(&scroll(results.upcast_ref()), Some("results"));
     stack.add_named(&nothing, Some("nothing"));
@@ -139,15 +173,34 @@ fn side(sidebar: &gtk::ListBox) -> Side {
     view.add_top_bar(&header);
     view.add_top_bar(&bar);
     view.set_content(Some(&stack));
-    let page = adw::NavigationPage::builder().title(tr!("window-title")).child(&view).build();
-    Side { page, entry, bar, results, stack }
+    let page = adw::NavigationPage::builder()
+        .title(tr!("window-title"))
+        .child(&view)
+        .build();
+    Side {
+        page,
+        entry,
+        bar,
+        results,
+        stack,
+    }
 }
 
 impl Window {
     /// `start`: the page to open on, and on it `key`'s row to pick out.
-    pub fn build(app: &adw::Application, bus: Option<zbus::Connection>, start: Option<usize>, key: Option<&'static str>, slot: &Slot) {
+    pub fn build(
+        app: &adw::Application,
+        bus: Option<zbus::Connection>,
+        start: Option<usize>,
+        key: Option<&'static str>,
+        slot: &Slot,
+    ) {
         let window = adw::ApplicationWindow::new(app);
-        let ui = Ui { window: window.clone(), toasts: adw::ToastOverlay::new(), bus };
+        let ui = Ui {
+            window: window.clone(),
+            toasts: adw::ToastOverlay::new(),
+            bus,
+        };
         let file = File::open(default_path());
         subline_i18n::choose(file.settings().language());
         {
@@ -161,7 +214,12 @@ impl Window {
         sidebar.add_css_class("navigation-sidebar");
         sidebar.set_selection_mode(gtk::SelectionMode::Single);
         sidebar.set_header_func(section_header);
-        let Stack { rows, navs, banners, knob_rows } = stack(&ui, &file);
+        let Stack {
+            rows,
+            navs,
+            banners,
+            knob_rows,
+        } = stack(&ui, &file);
         for row in &rows {
             sidebar.append(row);
         }
@@ -184,11 +242,18 @@ impl Window {
         window.set_default_size(960, 720);
         ui.toasts.set_child(Some(&split));
         window.set_content(Some(&ui.toasts));
-        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 640sp").unwrap());
+        let narrow =
+            adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 640sp").unwrap());
         narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
         window.add_breakpoint(narrow);
 
-        let this = Rc::new(Window { file: file.clone(), split: split.clone(), sidebar: sidebar.clone(), rows, knob_rows });
+        let this = Rc::new(Window {
+            file: file.clone(),
+            split: split.clone(),
+            sidebar: sidebar.clone(),
+            rows,
+            knob_rows,
+        });
         this.follow_sidebar(navs);
         this.follow_warnings(banners);
         this.follow_search(&side);
@@ -221,11 +286,19 @@ impl Window {
             let split = self.split.clone();
             self.sidebar.connect_row_selected(move |_, row| {
                 let Some(row) = row else { return };
-                let Some(i) = usize::try_from(row.index()).ok().filter(|&i| i < PAGES.len()) else { return };
+                let Some(i) = usize::try_from(row.index())
+                    .ok()
+                    .filter(|&i| i < PAGES.len())
+                else {
+                    return;
+                };
                 if split.content().as_ref() != Some(&navs[i]) {
                     split.set_content(Some(&navs[i]));
                 }
-                State { page: Some(PAGES[i].id.to_owned()) }.save();
+                State {
+                    page: Some(PAGES[i].id.to_owned()),
+                }
+                .save();
             });
         }
         let split = self.split.clone();
@@ -255,8 +328,15 @@ impl Window {
     }
 
     /// Another language chosen: the window is built again in it, on the same page.
-    fn follow_language(&self, app: &adw::Application, bus: Option<zbus::Connection>, window: &adw::ApplicationWindow, slot: &Slot) {
-        let (app, window, file, slot) = (app.clone(), window.clone(), self.file.clone(), slot.clone());
+    fn follow_language(
+        &self,
+        app: &adw::Application,
+        bus: Option<zbus::Connection>,
+        window: &adw::ApplicationWindow,
+        slot: &Slot,
+    ) {
+        let (app, window, file, slot) =
+            (app.clone(), window.clone(), self.file.clone(), slot.clone());
         let built = subline_i18n::lang();
         let gone = std::cell::Cell::new(false);
         self.file.listen(move |settings| {
@@ -265,7 +345,13 @@ impl Window {
                 return;
             }
             gone.set(true);
-            let (app, window, file, bus, slot) = (app.clone(), window.clone(), file.clone(), bus.clone(), slot.clone());
+            let (app, window, file, bus, slot) = (
+                app.clone(),
+                window.clone(),
+                file.clone(),
+                bus.clone(),
+                slot.clone(),
+            );
             glib::idle_add_local_once(move || {
                 file.close();
                 let page = State::load().page.and_then(|id| crate::pages::find(&id));
@@ -300,7 +386,9 @@ impl Window {
             let this = self.clone();
             side.results.set_activate_on_single_click(true);
             side.results.connect_row_activated(move |_, row| {
-                let hit = usize::try_from(row.index()).ok().and_then(|i| hits.borrow().get(i).cloned());
+                let hit = usize::try_from(row.index())
+                    .ok()
+                    .and_then(|i| hits.borrow().get(i).cloned());
                 if let Some(hit) = hit {
                     this.open(hit.page, hit.key);
                 }
@@ -337,7 +425,9 @@ impl Window {
     }
 
     fn select(&self, page: usize, forward: bool) {
-        let Some(row) = self.rows.get(page) else { return };
+        let Some(row) = self.rows.get(page) else {
+            return;
+        };
         if self.sidebar.selected_row().as_ref() != Some(row) {
             self.sidebar.select_row(Some(row));
         }
@@ -352,11 +442,16 @@ impl Window {
     /// Shows a page, and on it a knob's row, picked out for a moment.
     pub fn open(&self, page: usize, key: Option<&str>) {
         self.select(page, true);
-        let Some(row) = key.and_then(|k| self.knob_rows.get(k)).cloned() else { return };
+        let Some(row) = key.and_then(|k| self.knob_rows.get(k)).cloned() else {
+            return;
+        };
         // A row folded away is opened to first, and taken once it has slid open.
         let (mut up, mut wait) = (row.parent(), 150);
         while let Some(widget) = up {
-            if let Some(folded) = widget.downcast_ref::<adw::ExpanderRow>().filter(|f| !f.is_expanded()) {
+            if let Some(folded) = widget
+                .downcast_ref::<adw::ExpanderRow>()
+                .filter(|f| !f.is_expanded())
+            {
                 folded.set_expanded(true);
                 wait = 500;
             }
@@ -365,7 +460,9 @@ impl Window {
         glib::timeout_add_local_once(Duration::from_millis(wait), move || {
             row.grab_focus();
             row.add_css_class("found");
-            glib::timeout_add_local_once(Duration::from_millis(1600), move || row.remove_css_class("found"));
+            glib::timeout_add_local_once(Duration::from_millis(1600), move || {
+                row.remove_css_class("found")
+            });
         });
     }
 }

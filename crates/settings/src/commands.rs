@@ -12,11 +12,18 @@ use crate::{file::Shared, ui::Rows, widgets::icon_button};
 /// The command typed in the fields, when both have something.
 pub fn typed(name: &str, run: &str, terminal: bool) -> Option<Command> {
     let (name, run) = (name.trim(), run.trim());
-    (!name.is_empty() && !run.is_empty()).then(|| Command { name: name.to_owned(), run: run.to_owned(), terminal })
+    (!name.is_empty() && !run.is_empty()).then(|| Command {
+        name: name.to_owned(),
+        run: run.to_owned(),
+        terminal,
+    })
 }
 
 fn key(command: &Command) -> String {
-    format!("{}\u{1f}{}\u{1f}{}", command.name, command.run, command.terminal)
+    format!(
+        "{}\u{1f}{}\u{1f}{}",
+        command.name, command.run, command.terminal
+    )
 }
 
 /// The commands, and under them the fields for a new one.
@@ -33,15 +40,28 @@ pub fn groups(file: &Shared) -> [adw::PreferencesGroup; 2] {
             let list = settings.commands.clone();
             let keys: Vec<String> = list.iter().map(key).collect();
             let make = |k: &str| {
-                let command = list.iter().find(|c| key(c) == k).cloned().unwrap_or_default();
+                let command = list
+                    .iter()
+                    .find(|c| key(c) == k)
+                    .cloned()
+                    .unwrap_or_default();
                 let row = adw::ActionRow::new();
                 row.set_title(&command.name);
-                let subtitle = if command.terminal { tr!("commands-in-terminal", run = command.run.as_str()) } else { command.run.clone() };
+                let subtitle = if command.terminal {
+                    tr!("commands-in-terminal", run = command.run.as_str())
+                } else {
+                    command.run.clone()
+                };
                 row.set_subtitle(&subtitle);
                 let remove = icon_button("list-remove-symbolic", &tr!("commands-remove"));
                 let (commands, file) = (commands.clone(), file.clone());
                 remove.connect_clicked(move |_| {
-                    let left: Vec<Command> = commands.borrow().iter().filter(|c| **c != command).cloned().collect();
+                    let left: Vec<Command> = commands
+                        .borrow()
+                        .iter()
+                        .filter(|c| **c != command)
+                        .cloned()
+                        .collect();
                     file.change(move |text| subline_config::commands::edit(text, &left));
                 });
                 row.add_suffix(&remove);
@@ -61,9 +81,12 @@ pub fn groups(file: &Shared) -> [adw::PreferencesGroup; 2] {
     add.set_valign(gtk::Align::Center);
     run.add_suffix(&add);
     {
-        let (name, run, terminal, file) = (name.clone(), run.clone(), terminal.clone(), file.clone());
+        let (name, run, terminal, file) =
+            (name.clone(), run.clone(), terminal.clone(), file.clone());
         add.connect_clicked(move |_| {
-            let Some(command) = typed(&name.text(), &run.text(), terminal.is_active()) else { return };
+            let Some(command) = typed(&name.text(), &run.text(), terminal.is_active()) else {
+                return;
+            };
             let mut all = commands.borrow().clone();
             all.push(command);
             file.change(move |text| subline_config::commands::edit(text, &all));
@@ -86,7 +109,14 @@ mod tests {
 
     #[test]
     fn what_is_typed_is_a_command() {
-        assert_eq!(typed(" NAS ", " ssh nas ", true), Some(Command { name: "NAS".into(), run: "ssh nas".into(), terminal: true }));
+        assert_eq!(
+            typed(" NAS ", " ssh nas ", true),
+            Some(Command {
+                name: "NAS".into(),
+                run: "ssh nas".into(),
+                terminal: true
+            })
+        );
         assert_eq!(typed("", "x", false), None);
         assert_eq!(typed("x", "  ", false), None);
     }

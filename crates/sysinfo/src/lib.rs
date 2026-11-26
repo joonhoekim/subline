@@ -67,7 +67,11 @@ impl Root {
     /// Entry names of a directory, sorted so the first of a kind is always the same one.
     fn entries(&self, path: impl AsRef<Path>) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(self.path(path))
-            .map(|dir| dir.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+            .map(|dir| {
+                dir.filter_map(Result::ok)
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
             .unwrap_or_default();
         names.sort_by(|a, b| natural(a, b));
         names
@@ -91,7 +95,11 @@ pub enum Availability {
 
 impl From<bool> for Availability {
     fn from(available: bool) -> Self {
-        if available { Self::Available } else { Self::Unavailable }
+        if available {
+            Self::Available
+        } else {
+            Self::Unavailable
+        }
     }
 }
 
@@ -126,7 +134,11 @@ pub(crate) mod fixture {
     impl Tree {
         pub fn new() -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let dir = std::env::temp_dir().join(format!("subline-sysinfo-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            let dir = std::env::temp_dir().join(format!(
+                "subline-sysinfo-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Self(dir)
@@ -164,14 +176,23 @@ mod tests {
     fn paths_stay_below_the_root() {
         let root = Root::new("/tmp/x");
         assert_eq!(root.path("/proc/stat"), PathBuf::from("/tmp/x/proc/stat"));
-        assert_eq!(Root::default().path("/proc/stat"), PathBuf::from("/proc/stat"));
+        assert_eq!(
+            Root::default().path("/proc/stat"),
+            PathBuf::from("/proc/stat")
+        );
     }
 
     #[test]
     fn entries_in_natural_order() {
         let tree = fixture::Tree::new();
-        tree.dir("d/cpu10").dir("d/cpu2").dir("d/cpu1").dir("d/cpufreq");
-        assert_eq!(tree.root().entries("/d"), ["cpu1", "cpu2", "cpu10", "cpufreq"]);
+        tree.dir("d/cpu10")
+            .dir("d/cpu2")
+            .dir("d/cpu1")
+            .dir("d/cpufreq");
+        assert_eq!(
+            tree.root().entries("/d"),
+            ["cpu1", "cpu2", "cpu10", "cpufreq"]
+        );
         assert!(tree.root().entries("/missing").is_empty());
     }
 

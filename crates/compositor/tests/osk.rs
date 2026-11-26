@@ -34,23 +34,33 @@ fn typing_compositor() -> (Compositor, TestWindow) {
 fn typing_hangul_on_the_osk() {
     let compositor = Compositor::start("952x1520");
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
-    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
 
     for c in "gksrmf".chars() {
         compositor.tap(letter(c));
     }
-    wait_for("한 committed", || (*w.text.committed.lock().unwrap() == "한").then_some(()));
+    wait_for("한 committed", || {
+        (*w.text.committed.lock().unwrap() == "한").then_some(())
+    });
     // 한 is committed two keys before the last one lands in the preedit.
-    wait_for("preedit 글", || (*w.text.preedit.lock().unwrap() == "글").then_some(()));
+    wait_for("preedit 글", || {
+        (*w.text.preedit.lock().unwrap() == "글").then_some(())
+    });
 
     // Backspace edits the composing syllable before anything else.
     compositor.tap(at(BACKSPACE.0, BACKSPACE.1));
-    wait_for("preedit 그", || (*w.text.preedit.lock().unwrap() == "그").then_some(()));
+    wait_for("preedit 그", || {
+        (*w.text.preedit.lock().unwrap() == "그").then_some(())
+    });
 
     compositor.tap(at(SPACE.0, SPACE.1));
-    wait_for("한그 committed", || (*w.text.committed.lock().unwrap() == "한그 ").then_some(()));
+    wait_for("한그 committed", || {
+        (*w.text.committed.lock().unwrap() == "한그 ").then_some(())
+    });
     assert_eq!(*w.text.preedit.lock().unwrap(), "");
 }
 
@@ -58,18 +68,27 @@ fn typing_hangul_on_the_osk() {
 fn right_edge_swipe_calls_the_keyboard_and_taps_stay_with_the_app() {
     let compositor = Compositor::start("952x1520");
     let w = TestWindow::open(&compositor.wayland, "test.plain", 0xff202020);
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    wait_for("first buffer", || {
+        (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+    });
     compositor.wait_still();
     assert!(!compositor.state().osk);
 
     // A tap on the keyboard's part of the right edge is still the app's.
     compositor.tap((0.998, 0.8));
-    wait_for("tap reaches the app", || (w.touch.ups.load(Ordering::Relaxed) == 1).then_some(()));
+    wait_for("tap reaches the app", || {
+        (w.touch.ups.load(Ordering::Relaxed) == 1).then_some(())
+    });
     assert!(!compositor.state().osk);
 
-    let swipe: Vec<_> = (0..8).map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8)).collect();
+    let swipe: Vec<_> = (0..8)
+        .map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8))
+        .collect();
     compositor.replay_finger(&swipe);
-    assert!(compositor.state().osk, "an inward swipe calls the keyboard up regardless of focus");
+    assert!(
+        compositor.state().osk,
+        "an inward swipe calls the keyboard up regardless of focus"
+    );
     compositor.wait_still();
     compositor.replay_finger(&swipe);
     assert!(!compositor.state().osk, "and the same swipe puts it away");
@@ -89,7 +108,9 @@ fn right_pull(from: f64, xs: &[f64]) -> Vec<(u64, u32, &'static str, (f64, f64))
 fn the_right_edge_pulls_the_keyboard_in_with_the_finger_and_a_flick_carries_it() {
     let compositor = Compositor::start("952x1520");
     let w = TestWindow::open(&compositor.wayland, "test.plain", 0xff202020);
-    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    wait_for("first buffer", || {
+        (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+    });
     compositor.wait_still();
 
     // Pulled slowly 6% of the way in (7.1 mm) and held: in that far, not yet called.
@@ -97,26 +118,43 @@ fn the_right_edge_pulls_the_keyboard_in_with_the_finger_and_a_flick_carries_it()
     let pull = right_pull(0.998, &xs);
     compositor.replay_events(&pull);
     let state = compositor.state();
-    assert!((40..80).contains(&state.osk_reveal), "in with the finger: {}", state.osk_reveal);
+    assert!(
+        (40..80).contains(&state.osk_reveal),
+        "in with the finger: {}",
+        state.osk_reveal
+    );
     assert!(!state.osk);
 
     // Let go of short of gesture.keyboard_mm (10 mm) without speed: back out.
     compositor.replay_events(&[(pull.last().unwrap().0 + 8_000, 0, "up", (0.0, 0.0))]);
     compositor.wait_still();
-    assert_eq!((compositor.state().osk, compositor.state().osk_reveal), (false, 0), "a slow pull short of half goes back");
+    assert_eq!(
+        (compositor.state().osk, compositor.state().osk_reveal),
+        (false, 0),
+        "a slow pull short of half goes back"
+    );
 
     // As far, quickly, it carries on in.
-    let flick: Vec<_> = (0..4).map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8)).collect();
+    let flick: Vec<_> = (0..4)
+        .map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8))
+        .collect();
     compositor.replay_finger(&flick);
     compositor.wait_still();
-    assert_eq!((compositor.state().osk, compositor.state().osk_reveal), (true, 1000), "a flick calls it");
+    assert_eq!(
+        (compositor.state().osk, compositor.state().osk_reveal),
+        (true, 1000),
+        "a flick calls it"
+    );
 }
 
 #[test]
 fn a_swipe_down_on_the_keys_moves_the_keyboard_and_back_up_keeps_it() {
     let (compositor, w) = typing_compositor();
     let from = letter('g');
-    let ys: Vec<f64> = (1..=8).map(|i| from.1 + 0.01 * i as f64).chain((0..8).rev().map(|i| from.1 + 0.01 * i as f64)).collect();
+    let ys: Vec<f64> = (1..=8)
+        .map(|i| from.1 + 0.01 * i as f64)
+        .chain((0..8).rev().map(|i| from.1 + 0.01 * i as f64))
+        .collect();
     let mut events = vec![(0, 0, "down", from)];
     let mut t = 0;
     for (i, &y) in ys.iter().enumerate() {
@@ -126,7 +164,10 @@ fn a_swipe_down_on_the_keys_moves_the_keyboard_and_back_up_keeps_it() {
             compositor.replay_events(&events);
             events.clear();
             let reveal = compositor.state().osk_reveal;
-            assert!((100..950).contains(&reveal), "down with the finger: {reveal}");
+            assert!(
+                (100..950).contains(&reveal),
+                "down with the finger: {reveal}"
+            );
         }
     }
     for _ in 0..10 {
@@ -136,7 +177,11 @@ fn a_swipe_down_on_the_keys_moves_the_keyboard_and_back_up_keeps_it() {
     events.push((t + 8_000, 0, "up", from));
     compositor.replay_events(&events);
     compositor.wait_still();
-    assert_eq!((compositor.state().osk, compositor.state().osk_reveal), (true, 1000), "brought back, it stays");
+    assert_eq!(
+        (compositor.state().osk, compositor.state().osk_reveal),
+        (true, 1000),
+        "brought back, it stays"
+    );
     assert_eq!(*w.text.preedit.lock().unwrap(), "", "a swipe types nothing");
     assert_eq!(*w.text.committed.lock().unwrap(), "");
 }
@@ -167,24 +212,38 @@ fn modifiers_arrows_and_numbers_are_on_the_keyboard() {
 
     let left = at(LEFT_ARROW.0, LEFT_ARROW.1);
     compositor.replay_finger(&[(0, left.0, left.1), (300_000, left.0, left.1)]);
-    wait_for("← tapped", || (keys() == [(LEFT, true), (LEFT, false)]).then_some(()));
+    wait_for("← tapped", || {
+        (keys() == [(LEFT, true), (LEFT, false)]).then_some(())
+    });
 
     // Ctrl latches; ㅊ sits on c.
     compositor.tap(at(CTRL.0, CTRL.1));
     compositor.tap(letter('c'));
     wait_for("Ctrl+C", || (keys().len() == 6).then_some(()));
-    assert_eq!(keys()[2..], [(CTRL_KEY, true), (C, true), (C, false), (CTRL_KEY, false)]);
+    assert_eq!(
+        keys()[2..],
+        [(CTRL_KEY, true), (C, true), (C, false), (CTRL_KEY, false)]
+    );
     assert_eq!(*w.text.committed.lock().unwrap(), "");
 
     // The latch is used up: the next ㅊ is Hangul again.
     compositor.tap(letter('c'));
-    wait_for("preedit ㅊ", || (*w.text.preedit.lock().unwrap() == "ㅊ").then_some(()));
+    wait_for("preedit ㅊ", || {
+        (*w.text.preedit.lock().unwrap() == "ㅊ").then_some(())
+    });
 
     // The number row types digits; holding 123 turns q and w into · and … for as long as it is down.
     compositor.tap(at(0, 3.5));
-    chord(&compositor, at(SYMBOLS.0, SYMBOLS.1), &[letter('q'), letter('w')]);
+    chord(
+        &compositor,
+        at(SYMBOLS.0, SYMBOLS.1),
+        &[letter('q'), letter('w')],
+    );
     compositor.tap(letter('q'));
-    wait_for("ㅊ3·… then ㅂ", || (*w.text.committed.lock().unwrap() == "ㅊ3·…" && *w.text.preedit.lock().unwrap() == "ㅂ").then_some(()));
+    wait_for("ㅊ3·… then ㅂ", || {
+        (*w.text.committed.lock().unwrap() == "ㅊ3·…" && *w.text.preedit.lock().unwrap() == "ㅂ")
+            .then_some(())
+    });
 }
 
 #[test]
@@ -196,7 +255,9 @@ fn a_character_is_the_key_under_the_lift() {
 
     let (from, to) = (letter('g'), letter('h'));
     compositor.replay_finger(&[(0, from.0, from.1), (50_000, to.0, to.1)]);
-    wait_for("preedit ㅗ", || (*w.text.preedit.lock().unwrap() == "ㅗ").then_some(()));
+    wait_for("preedit ㅗ", || {
+        (*w.text.preedit.lock().unwrap() == "ㅗ").then_some(())
+    });
 }
 
 #[test]
@@ -212,18 +273,31 @@ fn held_shift_selects_with_arrows_and_a_swipe_right_puts_the_keyboard_away() {
     // Shift held by one thumb lasts for every arrow the other taps, then lets go.
     let left = at(LEFT_ARROW.0, LEFT_ARROW.1);
     chord(&compositor, at(SHIFT.0, SHIFT.1), &[left, left]);
-    let shifted_left = [(SHIFT_KEY, true), (LEFT, true), (LEFT, false), (SHIFT_KEY, false)];
+    let shifted_left = [
+        (SHIFT_KEY, true),
+        (LEFT, true),
+        (LEFT, false),
+        (SHIFT_KEY, false),
+    ];
     wait_for("Shift+← twice", || (keys().len() == 8).then_some(()));
     assert_eq!(keys()[..4], shifted_left);
     assert_eq!(keys()[4..], shifted_left);
     compositor.tap(letter('r'));
-    wait_for("ㄱ, not ㄲ", || (*w.text.preedit.lock().unwrap() == "ㄱ").then_some(()));
+    wait_for("ㄱ, not ㄲ", || {
+        (*w.text.preedit.lock().unwrap() == "ㄱ").then_some(())
+    });
 
     // Tapped, Shift lasts one key.
     compositor.tap(at(SHIFT.0, SHIFT.1));
     compositor.tap(letter('r'));
     compositor.tap(letter('r'));
-    let text = || format!("{}{}", w.text.committed.lock().unwrap(), w.text.preedit.lock().unwrap());
+    let text = || {
+        format!(
+            "{}{}",
+            w.text.committed.lock().unwrap(),
+            w.text.preedit.lock().unwrap()
+        )
+    };
     wait_for("ㄱㄲㄱ", || (text() == "ㄱㄲㄱ").then_some(()));
 
     // Tapped twice, it locks; a third tap lets go.
@@ -233,12 +307,19 @@ fn held_shift_selects_with_arrows_and_a_swipe_right_puts_the_keyboard_away() {
     compositor.tap(letter('r'));
     compositor.tap(at(SHIFT.0, SHIFT.1));
     compositor.tap(letter('r'));
-    wait_for("ㄱㄲㄱㄲㄲㄱ", || (text() == "ㄱㄲㄱㄲㄲㄱ").then_some(()));
+    wait_for("ㄱㄲㄱㄲㄲㄱ", || {
+        (text() == "ㄱㄲㄱㄲㄲㄱ").then_some(())
+    });
 
     let from = at(2, 5.0);
-    let swipe: Vec<_> = (0..8).map(|i| (i * 16_000, from.0 + 0.05 * i as f64, from.1)).collect();
+    let swipe: Vec<_> = (0..8)
+        .map(|i| (i * 16_000, from.0 + 0.05 * i as f64, from.1))
+        .collect();
     compositor.replay_finger(&swipe);
-    assert!(!compositor.state().osk, "a swipe right pushes the keyboard back in");
+    assert!(
+        !compositor.state().osk,
+        "a swipe right pushes the keyboard back in"
+    );
 }
 
 #[test]
@@ -265,23 +346,49 @@ fn a_pressed_key_lights_up_and_its_preview_follows_the_finger() {
     // Checked as soon as the finger is on h, before a long press could take it.
     compositor.replay_events(&[(0, 0, "down", g), (100_000, 0, "motion", h)]);
     let shot = compositor.screenshot();
-    assert!(common::near(shot.pixel(body(g_cell)), KEY, 2), "g is let go");
-    assert!(!common::near(shot.pixel(preview(g_cell)), PREVIEW, 2), "and has no preview");
-    assert!(common::near(shot.pixel(body(h_cell)), KEY_PRESSED, 2), "h looks pressed");
-    assert!(common::near(shot.pixel(preview(h_cell)), PREVIEW, 2), "h's preview is up");
+    assert!(
+        common::near(shot.pixel(body(g_cell)), KEY, 2),
+        "g is let go"
+    );
+    assert!(
+        !common::near(shot.pixel(preview(g_cell)), PREVIEW, 2),
+        "and has no preview"
+    );
+    assert!(
+        common::near(shot.pixel(body(h_cell)), KEY_PRESSED, 2),
+        "h looks pressed"
+    );
+    assert!(
+        common::near(shot.pixel(preview(h_cell)), PREVIEW, 2),
+        "h's preview is up"
+    );
 
     compositor.replay_events(&[(250_000, 0, "up", h)]);
-    wait_for("preedit ㅗ", || (*w.text.preedit.lock().unwrap() == "ㅗ").then_some(()));
+    wait_for("preedit ㅗ", || {
+        (*w.text.preedit.lock().unwrap() == "ㅗ").then_some(())
+    });
     compositor.wait_still();
     let shot = compositor.screenshot();
-    assert!(common::near(shot.pixel(body(h_cell)), KEY, 2), "h fades back");
-    assert!(!common::near(shot.pixel(preview(h_cell)), PREVIEW, 2), "and so does its preview");
+    assert!(
+        common::near(shot.pixel(body(h_cell)), KEY, 2),
+        "h fades back"
+    );
+    assert!(
+        !common::near(shot.pixel(preview(h_cell)), PREVIEW, 2),
+        "and so does its preview"
+    );
 }
 
 #[test]
 fn a_long_press_offers_the_shifted_key_and_the_symbol() {
     let (compositor, w) = typing_compositor();
-    let text = || format!("{}{}", w.text.committed.lock().unwrap(), w.text.preedit.lock().unwrap());
+    let text = || {
+        format!(
+            "{}{}",
+            w.text.committed.lock().unwrap(),
+            w.text.preedit.lock().unwrap()
+        )
+    };
     let (r, t) = (letter('r'), letter('t'));
     let hold = |events: &[(u64, u32, &str, (f64, f64))]| {
         compositor.replay_events(&events[..1]);
@@ -293,7 +400,11 @@ fn a_long_press_offers_the_shifted_key_and_the_symbol() {
     hold(&[(0, 0, "down", r), (700_000, 0, "up", r)]);
     wait_for("ㄲ", || (text() == "ㄲ").then_some(()));
     // Slid one cell along, the second.
-    hold(&[(0, 0, "down", r), (700_000, 0, "motion", t), (750_000, 0, "up", t)]);
+    hold(&[
+        (0, 0, "down", r),
+        (700_000, 0, "motion", t),
+        (750_000, 0, "up", t),
+    ]);
     wait_for("ㄲ₩", || (text() == "ㄲ₩").then_some(()));
     // A quick tap is the key itself.
     compositor.tap(r);
@@ -307,13 +418,24 @@ fn backspace_held_takes_the_syllable_apart_and_keeps_deleting() {
     for c in "gks".chars() {
         compositor.tap(letter(c));
     }
-    wait_for("preedit 한", || (*w.text.preedit.lock().unwrap() == "한").then_some(()));
+    wait_for("preedit 한", || {
+        (*w.text.preedit.lock().unwrap() == "한").then_some(())
+    });
 
     let bs = at(BACKSPACE.0, BACKSPACE.1);
     compositor.replay_events(&[(0, 0, "down", bs)]);
-    wait_for("preedit 하", || (*w.text.preedit.lock().unwrap() == "하").then_some(()));
+    wait_for("preedit 하", || {
+        (*w.text.preedit.lock().unwrap() == "하").then_some(())
+    });
     // After the repeat delay: ㅎ, nothing, then ⌫ to the app.
-    wait_for("⌫ sent", || w.text.keys.lock().unwrap().contains(&(BACKSPACE_KEY, false)).then_some(()));
+    wait_for("⌫ sent", || {
+        w.text
+            .keys
+            .lock()
+            .unwrap()
+            .contains(&(BACKSPACE_KEY, false))
+            .then_some(())
+    });
     compositor.replay_events(&[(2_000_000, 0, "up", bs)]);
     assert_eq!(*w.text.preedit.lock().unwrap(), "");
     assert_eq!(*w.text.committed.lock().unwrap(), "");
@@ -334,7 +456,10 @@ const SEARCH: (f64, f64) = (476.0 / 952.0, 176.0 / 1520.0);
 fn shown_manually_the_keyboard_comes_only_when_called() {
     let compositor = Compositor::start("952x1520");
     compositor.tap(SEARCH);
-    assert!(compositor.state().osk, "home's search brings the keyboard up by default");
+    assert!(
+        compositor.state().osk,
+        "home's search brings the keyboard up by default"
+    );
     compositor.tap((0.5, 0.5));
     compositor.wait_still();
     assert!(!compositor.state().osk);
@@ -342,15 +467,25 @@ fn shown_manually_the_keyboard_comes_only_when_called() {
     write_config(&compositor, "[keyboard]\nshow = \"manual\"\n");
     compositor.tap(SEARCH);
     compositor.wait_still();
-    assert!(!compositor.state().osk, "the shell's own field follows the setting too");
+    assert!(
+        !compositor.state().osk,
+        "the shell's own field follows the setting too"
+    );
     compositor.tap((0.5, 0.5));
 
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
-    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
     compositor.wait_still();
-    assert!(!compositor.state().osk, "an app's text input leaves it down");
+    assert!(
+        !compositor.state().osk,
+        "an app's text input leaves it down"
+    );
 
-    let swipe: Vec<_> = (0..8).map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8)).collect();
+    let swipe: Vec<_> = (0..8)
+        .map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8))
+        .collect();
     compositor.replay_finger(&swipe);
     assert!(compositor.state().osk, "the right edge still calls it");
 }
@@ -363,20 +498,40 @@ fn control_center(compositor: &Compositor) {
 
 #[test]
 fn the_keyboard_tile_brings_the_keyboard_up_and_down() {
-    let compositor = Compositor::new("952x1520").args(&["--physical-keyboard"]).start();
+    let compositor = Compositor::new("952x1520")
+        .args(&["--physical-keyboard"])
+        .start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
-    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
     compositor.wait_still();
-    assert!(!compositor.state().osk, "a physical keyboard is there: no keyboard by itself");
+    assert!(
+        !compositor.state().osk,
+        "a physical keyboard is there: no keyboard by itself"
+    );
 
     control_center(&compositor);
-    let tile = |c: &Compositor| c.cc().tiles.into_iter().find(|t| t.name == "keyboard").map(|t| t.on).unwrap();
+    let tile = |c: &Compositor| {
+        c.cc()
+            .tiles
+            .into_iter()
+            .find(|t| t.name == "keyboard")
+            .map(|t| t.on)
+            .unwrap()
+    };
     assert_eq!(tile(&compositor), Some(false));
     compositor.cc_tap("tile:keyboard");
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
-    assert!(compositor.state().control_center, "a tile like the others: the panel stays");
+    assert!(
+        compositor.state().control_center,
+        "a tile like the others: the panel stays"
+    );
     wait_for("lit", || (tile(&compositor) == Some(true)).then_some(()));
-    assert!(!config(&compositor).contains("show"), "nothing is chosen for later");
+    assert!(
+        !config(&compositor).contains("show"),
+        "nothing is chosen for later"
+    );
 
     compositor.cc_tap("tile:keyboard");
     wait_for("keyboard down", || (!compositor.state().osk).then_some(()));
@@ -392,24 +547,54 @@ fn the_keyboard_tile_brings_the_keyboard_up_and_down() {
 
 #[test]
 fn the_keyboard_tiles_detail_chooses_when_it_comes_by_itself() {
-    let compositor = Compositor::new("952x1520").args(&["--physical-keyboard"]).start();
+    let compositor = Compositor::new("952x1520")
+        .args(&["--physical-keyboard"])
+        .start();
     control_center(&compositor);
     compositor.cc_hold("tile:keyboard");
-    wait_for("its detail", || (compositor.cc().detail.as_deref() == Some("keyboard")).then_some(()));
+    wait_for("its detail", || {
+        (compositor.cc().detail.as_deref() == Some("keyboard")).then_some(())
+    });
     compositor.wait_still();
-    let choices = |c: &Compositor| c.cc().rows.into_iter().filter(|r| r.kind == "item").take(3).collect::<Vec<_>>();
+    let choices = |c: &Compositor| {
+        c.cc()
+            .rows
+            .into_iter()
+            .filter(|r| r.kind == "item")
+            .take(3)
+            .collect::<Vec<_>>()
+    };
     let rows = choices(&compositor);
-    assert_eq!(compositor.cc().rows.iter().filter(|r| r.kind == "item").map(|r| r.name.as_str()).skip(3).collect::<Vec<_>>(), ["키 소리", "누른 키 크게 보기"], "then the keyboard's switches; no key vibration without a motor");
+    assert_eq!(
+        compositor
+            .cc()
+            .rows
+            .iter()
+            .filter(|r| r.kind == "item")
+            .map(|r| r.name.as_str())
+            .skip(3)
+            .collect::<Vec<_>>(),
+        ["키 소리", "누른 키 크게 보기"],
+        "then the keyboard's switches; no key vibration without a motor"
+    );
     assert!(rows[0].on && !rows[1].on && !rows[2].on, "auto by default");
 
     compositor.cc_tap(&format!("row:{}", rows[1].name));
-    wait_for("written", || config(&compositor).contains("show = \"typing\"").then_some(()));
+    wait_for("written", || {
+        config(&compositor)
+            .contains("show = \"typing\"")
+            .then_some(())
+    });
     wait_for("checked", || choices(&compositor)[1].on.then_some(()));
     compositor.action(subline_ipc::Action::ControlCenter);
     compositor.wait_still();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
-    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
-    wait_for("up with a physical keyboard there too", || compositor.state().osk.then_some(()));
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
+    wait_for("up with a physical keyboard there too", || {
+        compositor.state().osk.then_some(())
+    });
 }
 
 const ESC: u32 = 1;
@@ -434,38 +619,61 @@ fn in_the_whole_grid(config: &str) -> (Compositor, TestWindow) {
 fn esc_steps_out_of_the_overview_when_set() {
     let (compositor, w) = in_the_whole_grid("version = 1\n[overview]\nfit = false\nesc = true\n");
     compositor.tap(at(0, 0.5));
-    wait_for("the overview", || (compositor.level() == (View::Overview, false)).then_some(()));
+    wait_for("the overview", || {
+        (compositor.level() == (View::Overview, false)).then_some(())
+    });
     compositor.wait_still();
     compositor.tap(at(0, 0.5));
-    wait_for("the cell view", || (compositor.level() == (View::Cell, false)).then_some(()));
+    wait_for("the cell view", || {
+        (compositor.level() == (View::Cell, false)).then_some(())
+    });
     assert_eq!(compositor.focused_app().as_deref(), Some("test.typing"));
-    assert!(!w.text.keys.lock().unwrap().iter().any(|&(k, _)| k == ESC), "the shell kept both");
+    assert!(
+        !w.text.keys.lock().unwrap().iter().any(|&(k, _)| k == ESC),
+        "the shell kept both"
+    );
 
     compositor.wait_still();
     compositor.tap(at(0, 0.5));
-    wait_for("Esc on the cell view to the app", || (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(()));
+    wait_for("Esc on the cell view to the app", || {
+        (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(())
+    });
 }
 
 #[test]
 fn esc_leaves_the_fitted_overview_at_once() {
-    let compositor = Compositor::new("952x1520").config("version = 1\n[overview]\nesc = true\nfit = true\n").start();
+    let compositor = Compositor::new("952x1520")
+        .config("version = 1\n[overview]\nesc = true\nfit = true\n")
+        .start();
     let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.action(Action::Overview);
     compositor.action(Action::ToggleKeyboard);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
-    assert_eq!(compositor.level(), (View::Overview, true), "the overview is the whole grid");
+    assert_eq!(
+        compositor.level(),
+        (View::Overview, true),
+        "the overview is the whole grid"
+    );
     compositor.tap(at(0, 0.5));
-    wait_for("the cell view", || (compositor.level() == (View::Cell, false)).then_some(()));
+    wait_for("the cell view", || {
+        (compositor.level() == (View::Cell, false)).then_some(())
+    });
 }
 
 #[test]
 fn esc_goes_to_the_app_in_the_overview_when_told() {
     let (compositor, w) = in_the_whole_grid(&format!("{}esc = false\n", common::TWO_STAGES));
     compositor.tap(at(0, 0.5));
-    wait_for("Esc to the app", || (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(()));
-    assert_eq!(compositor.level(), (View::Overview, true), "still the whole grid");
+    wait_for("Esc to the app", || {
+        (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(())
+    });
+    assert_eq!(
+        compositor.level(),
+        (View::Overview, true),
+        "still the whole grid"
+    );
 }
 
 #[test]
@@ -476,13 +684,22 @@ fn the_keyboard_is_drawn_once_and_pressed_keys_go_over_it() {
     for c in "gk".chars() {
         compositor.tap(letter(c));
     }
-    wait_for("preedit 하", || (*w.text.preedit.lock().unwrap() == "하").then_some(()));
+    wait_for("preedit 하", || {
+        (*w.text.preedit.lock().unwrap() == "하").then_some(())
+    });
     compositor.wait_still();
-    assert_eq!(compositor.state().osk_bakes, bakes, "typed keys light up over the keyboard as it was drawn");
+    assert_eq!(
+        compositor.state().osk_bakes,
+        bakes,
+        "typed keys light up over the keyboard as it was drawn"
+    );
 
     compositor.tap(at(SHIFT.0, SHIFT.1));
     compositor.wait_still();
-    assert!(compositor.state().osk_bakes > bakes, "the shifted layer is drawn anew");
+    assert!(
+        compositor.state().osk_bakes > bakes,
+        "the shifted layer is drawn anew"
+    );
 }
 
 const LANGUAGE: (usize, f64) = (4, 3.875);
@@ -500,7 +717,9 @@ fn latin(config: &str) -> (Compositor, TestWindow) {
 }
 
 fn typed(w: &TestWindow, want: &str) {
-    wait_for(want, || (*w.text.committed.lock().unwrap() == want).then_some(()));
+    wait_for(want, || {
+        (*w.text.committed.lock().unwrap() == want).then_some(())
+    });
 }
 
 #[test]
@@ -530,7 +749,9 @@ fn latin_keys_follow_an_azerty_keymap() {
     compositor.wait_still();
     compositor.keep("osk-fr-hangul");
     compositor.tap(letter('q'));
-    wait_for("2-bul where it was", || (*w.text.preedit.lock().unwrap() == "ㅂ").then_some(()));
+    wait_for("2-bul where it was", || {
+        (*w.text.preedit.lock().unwrap() == "ㅂ").then_some(())
+    });
 }
 
 #[test]
@@ -539,7 +760,8 @@ fn a_shape_of_ones_own_takes_the_latin_keys_and_a_broken_one_leaves_the_built_in
     let built_in = compositor.screenshot();
     let dir = compositor.dir().join("subline/osk");
     std::fs::create_dir_all(&dir).unwrap();
-    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/osk-layouts/colemak.toml");
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/osk-layouts/colemak.toml");
     std::fs::copy(&example, dir.join("colemak.toml")).unwrap();
     let changed = |from: &common::Shot| {
         compositor.wait_still();
@@ -562,7 +784,9 @@ fn a_shape_of_ones_own_takes_the_latin_keys_and_a_broken_one_leaves_the_built_in
 
 #[test]
 fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
-    let compositor = Compositor::new("952x1520").config("version = 1\n[keyboard]\nadjust = \"pan\"\n").start();
+    let compositor = Compositor::new("952x1520")
+        .config("version = 1\n[keyboard]\nadjust = \"pan\"\n")
+        .start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -572,7 +796,9 @@ fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
         w.ask_now(common::client::Ask::Cursor(rect.0, rect.1, rect.2, rect.3));
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         w.ask(common::client::Ask::Sync(done.clone()));
-        wait_for("the cursor told", || done.load(Ordering::Relaxed).then_some(()));
+        wait_for("the cursor told", || {
+            done.load(Ordering::Relaxed).then_some(())
+        });
         compositor.wait_still();
         // To the middle of the display's upper half, wiggled so the window hears it there.
         let now = compositor.outputs().pointer;
@@ -580,17 +806,25 @@ fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
         *w.pointer.at.lock().unwrap() = (-1.0, -1.0);
         compositor.pointer_by(1.0, 0.0);
         compositor.pointer_by(-1.0, 0.0);
-        wait_for("the pointer heard", || (w.pointer.at.lock().unwrap().0 == 476.0).then_some(()));
+        wait_for("the pointer heard", || {
+            (w.pointer.at.lock().unwrap().0 == 476.0).then_some(())
+        });
         w.pointer.at.lock().unwrap().1
     };
     let at_top = place((0, 0, 10, 20));
     let at_bottom = place((0, height as i32 - 20, 10, 20));
-    assert!(at_bottom > at_top, "a cursor behind the keyboard lifts the window: {at_top} {at_bottom}");
+    assert!(
+        at_bottom > at_top,
+        "a cursor behind the keyboard lifts the window: {at_top} {at_bottom}"
+    );
     // A terminal looking back in its history has its cursor far below the rows it shows.
     let far = place((0, height as i32 * 3, 10, 20));
     assert_eq!(far, at_bottom);
 
-    let text = compositor.state().text_input.expect("a surface has the focus");
+    let text = compositor
+        .state()
+        .text_input
+        .expect("a surface has the focus");
     assert_eq!(text.app_id.as_deref(), Some("test.typing"));
     assert!(text.enabled && text.inputs == 1, "{text:?}");
     assert_eq!(text.cursor, Some([0, height as i32 * 3, 10, 20]));
@@ -601,36 +835,72 @@ fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
 fn a_mouse_types_on_the_keyboard_heard_but_not_felt() {
     let compositor = Compositor::start("952x1520");
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
-    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
     let mut events = Socket::connect_to(&compositor.ipc).unwrap();
-    assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
+    assert_eq!(
+        events.send(&Request::EventStream).unwrap(),
+        Ok(Response::Handled)
+    );
 
     compositor.pointer_to(keys::letter('q'));
     compositor.click();
-    wait_for("ㅂ", || (*w.text.preedit.lock().unwrap() == "ㅂ").then_some(()));
-    let haptic = wait_for("the key's haptic event", || match events.read_event().ok()? {
-        Event::Feedback { kind: FeedbackKind::Haptic, name, on } if name == "key" => Some(on),
-        _ => None,
+    wait_for("ㅂ", || {
+        (*w.text.preedit.lock().unwrap() == "ㅂ").then_some(())
+    });
+    let haptic = wait_for("the key's haptic event", || {
+        match events.read_event().ok()? {
+            Event::Feedback {
+                kind: FeedbackKind::Haptic,
+                name,
+                on,
+            } if name == "key" => Some(on),
+            _ => None,
+        }
     });
     assert!(!haptic, "a mouse is not felt");
-    assert_eq!(w.pointer.buttons.load(Ordering::Relaxed), 0, "the window beneath has no click");
+    assert_eq!(
+        w.pointer.buttons.load(Ordering::Relaxed),
+        0,
+        "the window beneath has no click"
+    );
 
     compositor.pointer_to(keys::letter('w'));
     compositor.click_secondary();
     compositor.wait_still();
-    assert_eq!(*w.text.preedit.lock().unwrap(), "ㅂ", "the right button types nothing");
-    assert_eq!(w.pointer.buttons.load(Ordering::Relaxed), 0, "nor goes to the window");
+    assert_eq!(
+        *w.text.preedit.lock().unwrap(),
+        "ㅂ",
+        "the right button types nothing"
+    );
+    assert_eq!(
+        w.pointer.buttons.load(Ordering::Relaxed),
+        0,
+        "nor goes to the window"
+    );
 
     // Held, the language key opens the menu; a row is clicked.
     compositor.pointer_to(keys::key(Layer::Hangul, "한/영"));
-    compositor.send(Request::PointerButton { pressed: true, secondary: false });
+    compositor.send(Request::PointerButton {
+        pressed: true,
+        secondary: false,
+    });
     compositor.wait_held();
-    compositor.send(Request::PointerButton { pressed: false, secondary: false });
-    let s = wait_for("the menu open", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
+    compositor.send(Request::PointerButton {
+        pressed: false,
+        secondary: false,
+    });
+    let s = wait_for("the menu open", || {
+        Some(compositor.state()).filter(|s| !s.osk_menu.is_empty())
+    });
     let latin = s.osk_menu.iter().find(|r| r.name == "latin").unwrap().rect;
-    compositor.pointer_to(((latin[0] + latin[2] / 2) as f64 / 952.0, (latin[1] + latin[3] / 2) as f64 / 1520.0));
+    compositor.pointer_to((
+        (latin[0] + latin[2] / 2) as f64 / 952.0,
+        (latin[1] + latin[3] / 2) as f64 / 1520.0,
+    ));
     compositor.click();
     wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
 }
@@ -640,7 +910,13 @@ fn windows_make_room_for_the_keyboard_by_resizing() {
     let (compositor, w) = typing_compositor();
     w.caught_up();
     let (_, up, _) = w.configured();
-    assert!(compositor.state().text_input.is_some_and(|t| t.lift.is_none()), "nothing lifted");
+    assert!(
+        compositor
+            .state()
+            .text_input
+            .is_some_and(|t| t.lift.is_none()),
+        "nothing lifted"
+    );
     compositor.action(Action::ToggleKeyboard);
     wait_for("keyboard down", || (!compositor.state().osk).then_some(()));
     let down = wait_for("its whole height back", || {
@@ -652,9 +928,13 @@ fn windows_make_room_for_the_keyboard_by_resizing() {
 
 #[test]
 fn panning_for_an_app_that_tells_no_cursor_brings_up_where_it_was_pressed() {
-    let compositor = Compositor::new("952x1520").config("version = 1\n[keyboard]\nadjust = \"pan\"\nshow = \"manual\"\n").start();
+    let compositor = Compositor::new("952x1520")
+        .config("version = 1\n[keyboard]\nadjust = \"pan\"\nshow = \"manual\"\n")
+        .start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
-    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
     compositor.wait_still();
     let lift = |c: &Compositor| c.state().text_input.and_then(|t| t.lift);
 
@@ -662,7 +942,11 @@ fn panning_for_an_app_that_tells_no_cursor_brings_up_where_it_was_pressed() {
     compositor.action(Action::ToggleKeyboard);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
-    assert_eq!(lift(&compositor), Some(0), "pressed above the keyboard: nothing to lift");
+    assert_eq!(
+        lift(&compositor),
+        Some(0),
+        "pressed above the keyboard: nothing to lift"
+    );
 
     compositor.action(Action::ToggleKeyboard);
     wait_for("keyboard down", || (!compositor.state().osk).then_some(()));
@@ -688,12 +972,21 @@ fn a_key_the_right_edge_takes_over_is_let_go_of() {
     events.push((100_000, 0, "up", (0.0, 0.0)));
     compositor.replay_events(&events);
     compositor.tap(letter('g'));
-    wait_for("preedit ㅎ", || (*w.text.preedit.lock().unwrap() == "ㅎ").then_some(()));
+    wait_for("preedit ㅎ", || {
+        (*w.text.preedit.lock().unwrap() == "ㅎ").then_some(())
+    });
     // Keys come to the app on the connection its preedit came on, so they are all in by now.
     let keys = w.text.keys.lock().unwrap().clone();
-    assert!(keys.contains(&(BACKSPACE_KEY, true)), "⌫ acts as it lands: {keys:?}");
+    assert!(
+        keys.contains(&(BACKSPACE_KEY, true)),
+        "⌫ acts as it lands: {keys:?}"
+    );
     let last = keys.iter().rev().find(|(k, _)| *k == BACKSPACE_KEY);
-    assert_eq!(last, Some(&(BACKSPACE_KEY, false)), "⌫ is not left pressed: {keys:?}");
+    assert_eq!(
+        last,
+        Some(&(BACKSPACE_KEY, false)),
+        "⌫ is not left pressed: {keys:?}"
+    );
 }
 
 #[test]
@@ -702,9 +995,14 @@ fn a_keyboard_put_away_comes_back_when_the_field_is_tapped_again() {
     compositor.action(subline_ipc::Action::ToggleKeyboard);
     wait_for("put away", || (!compositor.state().osk).then_some(()));
     compositor.wait_still();
-    assert!(compositor.state().text_input.is_some_and(|t| t.enabled), "the field is still typed into");
+    assert!(
+        compositor.state().text_input.is_some_and(|t| t.enabled),
+        "the field is still typed into"
+    );
     w.ask_now(common::client::Ask::Enable);
-    wait_for("called back by the field", || compositor.state().osk.then_some(()));
+    wait_for("called back by the field", || {
+        compositor.state().osk.then_some(())
+    });
 }
 
 #[test]
@@ -712,11 +1010,14 @@ fn a_fullscreen_window_ends_at_the_keyboard_typed_into_it() {
     let (compositor, w) = typing_compositor();
     w.ask_now(common::client::Ask::Fullscreen(None));
     let top = common::keys::TOP as u32;
-    wait_for("fullscreen down to the keys", || (w.drawn() == (952, top, true)).then_some(()));
+    wait_for("fullscreen down to the keys", || {
+        (w.drawn() == (952, top, true)).then_some(())
+    });
     compositor.action(subline_ipc::Action::ToggleKeyboard);
-    wait_for("the whole display once the keyboard is away", || (w.drawn() == (952, 1520, true)).then_some(()));
+    wait_for("the whole display once the keyboard is away", || {
+        (w.drawn() == (952, 1520, true)).then_some(())
+    });
 }
-
 
 #[test]
 fn a_physical_backspace_held_takes_the_syllable_apart_then_the_app_deletes_on() {
@@ -725,14 +1026,45 @@ fn a_physical_backspace_held_takes_the_syllable_apart_then_the_app_deletes_on() 
     for code in [34, 37, 31] {
         compositor.key(code);
     }
-    wait_for("preedit 한", || (*w.text.preedit.lock().unwrap() == "한").then_some(()));
-    compositor.send(Request::Key { code: BACKSPACE_KEY, pressed: true });
-    wait_for("preedit 하", || (*w.text.preedit.lock().unwrap() == "하").then_some(()));
-    wait_for("the held key goes on to the app", || w.text.keys.lock().unwrap().contains(&(BACKSPACE_KEY, true)).then_some(()));
+    wait_for("preedit 한", || {
+        (*w.text.preedit.lock().unwrap() == "한").then_some(())
+    });
+    compositor.send(Request::Key {
+        code: BACKSPACE_KEY,
+        pressed: true,
+    });
+    wait_for("preedit 하", || {
+        (*w.text.preedit.lock().unwrap() == "하").then_some(())
+    });
+    wait_for("the held key goes on to the app", || {
+        w.text
+            .keys
+            .lock()
+            .unwrap()
+            .contains(&(BACKSPACE_KEY, true))
+            .then_some(())
+    });
     assert_eq!(*w.text.preedit.lock().unwrap(), "");
-    assert!(!w.text.keys.lock().unwrap().contains(&(BACKSPACE_KEY, false)), "still held");
-    compositor.send(Request::Key { code: BACKSPACE_KEY, pressed: false });
-    wait_for("and its release", || w.text.keys.lock().unwrap().contains(&(BACKSPACE_KEY, false)).then_some(()));
+    assert!(
+        !w.text
+            .keys
+            .lock()
+            .unwrap()
+            .contains(&(BACKSPACE_KEY, false)),
+        "still held"
+    );
+    compositor.send(Request::Key {
+        code: BACKSPACE_KEY,
+        pressed: false,
+    });
+    wait_for("and its release", || {
+        w.text
+            .keys
+            .lock()
+            .unwrap()
+            .contains(&(BACKSPACE_KEY, false))
+            .then_some(())
+    });
 }
 
 /// Typing into a window that takes no composed text (no text-input), the keyboard's letters go
@@ -742,25 +1074,46 @@ fn a_physical_backspace_held_takes_the_syllable_apart_then_the_app_deletes_on() 
 fn where_only_keys_go_the_keyboard_shows_what_they_type() {
     let compositor = Compositor::start("952x1520");
     let plain = TestWindow::open(&compositor.wayland, "test.plain", 0xff202020);
-    wait_for("first buffer", || (plain.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    wait_for("first buffer", || {
+        (plain.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+    });
     compositor.wait_still();
-    let swipe: Vec<_> = (0..8).map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8)).collect();
+    let swipe: Vec<_> = (0..8)
+        .map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8))
+        .collect();
     compositor.replay_finger(&swipe);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
     let state = compositor.state();
-    assert!(state.osk_hangul && state.osk_latin_only, "Hangul picked, Latin shown over a window that takes keys only");
+    assert!(
+        state.osk_hangul && state.osk_latin_only,
+        "Hangul picked, Latin shown over a window that takes keys only"
+    );
     compositor.tap(letter('q'));
-    wait_for("q as its key", || plain.text.keys.lock().unwrap().contains(&(16, true)).then_some(()));
+    wait_for("q as its key", || {
+        plain
+            .text
+            .keys
+            .lock()
+            .unwrap()
+            .contains(&(16, true))
+            .then_some(())
+    });
     compositor.wait_still();
     assert!(compositor.state().osk_latin_only);
 
     let typing = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
-    wait_for("text input entered", || typing.text.entered.load(Ordering::Relaxed).then_some(()));
-    wait_for("Hangul again", || (!compositor.state().osk_latin_only).then_some(()));
+    wait_for("text input entered", || {
+        typing.text.entered.load(Ordering::Relaxed).then_some(())
+    });
+    wait_for("Hangul again", || {
+        (!compositor.state().osk_latin_only).then_some(())
+    });
     compositor.wait_still();
     for c in "gks".chars() {
         compositor.tap(letter(c));
     }
-    wait_for("한 composing", || (*typing.text.preedit.lock().unwrap() == "한").then_some(()));
+    wait_for("한 composing", || {
+        (*typing.text.preedit.lock().unwrap() == "한").then_some(())
+    });
 }

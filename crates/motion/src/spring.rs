@@ -10,16 +10,31 @@ pub struct Spring {
 
 impl Spring {
     pub fn new(omega: f64, offset: f64, velocity: f64) -> Self {
-        Self { omega, offset, velocity, zeta: 1.0 }
+        Self {
+            omega,
+            offset,
+            velocity,
+            zeta: 1.0,
+        }
     }
 
     pub fn damped(omega: f64, zeta: f64, offset: f64, velocity: f64) -> Self {
-        Self { omega, offset, velocity, zeta: zeta.clamp(0.05, 1.0) }
+        Self {
+            omega,
+            offset,
+            velocity,
+            zeta: zeta.clamp(0.05, 1.0),
+        }
     }
 
     /// The swing's angular frequency and the decay rate, when it swings.
     fn swing(&self) -> Option<(f64, f64)> {
-        (self.zeta < 1.0).then(|| (self.omega * (1.0 - self.zeta * self.zeta).sqrt(), self.zeta * self.omega))
+        (self.zeta < 1.0).then(|| {
+            (
+                self.omega * (1.0 - self.zeta * self.zeta).sqrt(),
+                self.zeta * self.omega,
+            )
+        })
     }
 
     pub fn value(&self, t: f64) -> f64 {
@@ -33,7 +48,9 @@ impl Spring {
     pub(crate) fn velocity_at(&self, t: f64) -> f64 {
         if let Some((wd, decay)) = self.swing() {
             let b = (self.velocity + decay * self.offset) / wd;
-            return (self.velocity * (wd * t).cos() - (decay * b + self.offset * wd) * (wd * t).sin()) * (-decay * t).exp();
+            return (self.velocity * (wd * t).cos()
+                - (decay * b + self.offset * wd) * (wd * t).sin())
+                * (-decay * t).exp();
         }
         let b = self.velocity + self.omega * self.offset;
         (b - self.omega * (self.offset + b * t)) * (-self.omega * t).exp()
@@ -68,10 +85,16 @@ mod tests {
 
     #[test]
     fn critical_damping_is_the_plain_spring() {
-        let (plain, damped) = (Spring::new(20.0, 100.0, -300.0), Spring::damped(20.0, 1.0, 100.0, -300.0));
+        let (plain, damped) = (
+            Spring::new(20.0, 100.0, -300.0),
+            Spring::damped(20.0, 1.0, 100.0, -300.0),
+        );
         for t in [0.0, 0.013, 0.1, 0.37] {
             assert_eq!(plain.value(t).to_bits(), damped.value(t).to_bits());
-            assert_eq!(plain.velocity_at(t).to_bits(), damped.velocity_at(t).to_bits());
+            assert_eq!(
+                plain.velocity_at(t).to_bits(),
+                damped.velocity_at(t).to_bits()
+            );
         }
     }
 
@@ -96,7 +119,11 @@ mod tests {
         for t in [0.0, 0.02, 0.05, 0.11, 0.3] {
             let h = 1e-6;
             let slope = (s.value(t + h) - s.value(t - h)) / (2.0 * h);
-            assert!((slope - s.velocity_at(t)).abs() < 1e-3 * slope.abs().max(1.0), "{t}: {slope} against {}", s.velocity_at(t));
+            assert!(
+                (slope - s.velocity_at(t)).abs() < 1e-3 * slope.abs().max(1.0),
+                "{t}: {slope} against {}",
+                s.velocity_at(t)
+            );
         }
     }
 }

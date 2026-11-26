@@ -29,16 +29,41 @@ pub fn index() -> Vec<(Hit, Vec<String>)> {
     for (i, page) in PAGES.iter().enumerate() {
         let title = (page.title)();
         let fields = vec![title.clone(), (page.words)(), page.id.to_owned()];
-        all.push((Hit { page: i, key: None, title, place: tr!("search-page") }, fields));
+        all.push((
+            Hit {
+                page: i,
+                key: None,
+                title,
+                place: tr!("search-page"),
+            },
+            fields,
+        ));
     }
     for (i, page) in PAGES.iter().enumerate() {
         for group in page.groups {
             let group_title = (group.title)();
             for key in group.keys {
                 let Some(knob) = Knob::get(key) else { continue };
-                let fields = vec![knob.title(), knob.about(), knob.key.to_owned(), group_title.clone()];
-                let place = if group_title.is_empty() { (page.title)() } else { format!("{} › {}", (page.title)(), group_title) };
-                all.push((Hit { page: i, key: Some(knob.key), title: knob.title(), place }, fields));
+                let fields = vec![
+                    knob.title(),
+                    knob.about(),
+                    knob.key.to_owned(),
+                    group_title.clone(),
+                ];
+                let place = if group_title.is_empty() {
+                    (page.title)()
+                } else {
+                    format!("{} › {}", (page.title)(), group_title)
+                };
+                all.push((
+                    Hit {
+                        page: i,
+                        key: Some(knob.key),
+                        title: knob.title(),
+                        place,
+                    },
+                    fields,
+                ));
             }
         }
     }
@@ -47,7 +72,16 @@ pub fn index() -> Vec<(Hit, Vec<String>)> {
 
 pub fn search(query: &str) -> Vec<Hit> {
     let words = words(query);
-    index().into_iter().filter(|(_, fields)| matches(&words, &fields.iter().map(String::as_str).collect::<Vec<_>>())).map(|(hit, _)| hit).collect()
+    index()
+        .into_iter()
+        .filter(|(_, fields)| {
+            matches(
+                &words,
+                &fields.iter().map(String::as_str).collect::<Vec<_>>(),
+            )
+        })
+        .map(|(hit, _)| hit)
+        .collect()
 }
 
 /// The index as home's search reads it: `subline-settings --search-index`.
@@ -86,15 +120,32 @@ mod tests {
         assert_eq!(hits[0].key, None, "the page first");
         assert!(hits.iter().any(|h| h.key == Some("haptics.keys")));
         let hits = search("하단 홈");
-        assert!(hits.iter().any(|h| h.key == Some("gesture.dock_mm")), "{hits:?}");
+        assert!(
+            hits.iter().any(|h| h.key == Some("gesture.dock_mm")),
+            "{hits:?}"
+        );
         assert!(hits.iter().all(|h| h.key.is_some()));
-        assert!(search("EDGE_MM").iter().any(|h| h.key == Some("gesture.edge_mm")));
+        assert!(
+            search("EDGE_MM")
+                .iter()
+                .any(|h| h.key == Some("gesture.edge_mm"))
+        );
         assert_eq!(search("와이파이")[0].title, "Wi-Fi");
         assert!(search("없는말").is_empty());
         let place = &search("키보드 호출")[0].place;
         assert_eq!(place, "엣지 › 키보드 부르기");
-        let hit = search("잠금 화면 모양").into_iter().find(|h| h.key == Some("lock.style")).expect("lock.style found");
-        assert_eq!(PAGES[hit.page].id, "lock", "a moved knob is found on its new page");
-        assert!(search("화면 속 화면").iter().any(|h| h.key.is_none() && PAGES[h.page].id == "pip"));
+        let hit = search("잠금 화면 모양")
+            .into_iter()
+            .find(|h| h.key == Some("lock.style"))
+            .expect("lock.style found");
+        assert_eq!(
+            PAGES[hit.page].id, "lock",
+            "a moved knob is found on its new page"
+        );
+        assert!(
+            search("화면 속 화면")
+                .iter()
+                .any(|h| h.key.is_none() && PAGES[h.page].id == "pip")
+        );
     }
 }

@@ -14,7 +14,12 @@ use crate::{
 pub use subline_geom::Rotation;
 
 /// The rotations by quarter turns, as a session keeps the locked one.
-pub const QUARTERS: [Rotation; 4] = [Rotation::Normal, Rotation::Rot90, Rotation::Rot180, Rotation::Rot270];
+pub const QUARTERS: [Rotation; 4] = [
+    Rotation::Normal,
+    Rotation::Rot90,
+    Rotation::Rot180,
+    Rotation::Rot270,
+];
 /// How long after the last finger lifts a turn held back for it is made.
 const AFTER_TOUCH: std::time::Duration = std::time::Duration::from_millis(300);
 
@@ -55,7 +60,9 @@ pub struct Turning {
 }
 
 /// The accelerometer's orientations into `sensor_rotation`; claimed by `rotation_sensor_follow`.
-pub fn watch(handle: &LoopHandle<'static, State>) -> std::sync::mpsc::Sender<crate::providers::accel::Command> {
+pub fn watch(
+    handle: &LoopHandle<'static, State>,
+) -> std::sync::mpsc::Sender<crate::providers::accel::Command> {
     let tx = crate::state::to_loop(handle, |state, rotation| {
         state.sensor_rotation(rotation);
     });
@@ -70,7 +77,11 @@ pub fn turns(display: usize) -> bool {
 impl Subline {
     /// A touch on display `display` in its screen's terms: turned as the panel is, if it turns.
     pub fn turned_touch(&self, display: usize, event: TouchEvent) -> TouchEvent {
-        if turns(display) { to_screen(self.rotation.current, event) } else { event }
+        if turns(display) {
+            to_screen(self.rotation.current, event)
+        } else {
+            event
+        }
     }
 
     /// Whether the accelerometer turns the built-in panel: unlocked, and as `display.auto_rotate`
@@ -108,23 +119,27 @@ impl Subline {
 
     /// The panel turned to where it is wanted, once no finger and no pen is on it.
     fn rotation_turn(&mut self) {
-        let Some(rotation) = self.rotation_wanted() else { return };
+        let Some(rotation) = self.rotation_wanted() else {
+            return;
+        };
         // Under a finger or a pen the screen stays as it is: a stroke, a key, a drag are not
         // turned in the middle.
         if !(self.touching() || self.rotation.pen_down) {
             self.set_rotation(rotation);
         } else if !std::mem::replace(&mut self.rotation.waiting, true) {
             use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-            let _ = self.loop_handle.insert_source(Timer::from_duration(AFTER_TOUCH), |_, _, state| {
-                if state.touching() || state.rotation.pen_down {
-                    return TimeoutAction::ToDuration(AFTER_TOUCH);
-                }
-                state.rotation.waiting = false;
-                if let Some(rotation) = state.rotation_wanted() {
-                    state.set_rotation(rotation);
-                }
-                TimeoutAction::Drop
-            });
+            let _ =
+                self.loop_handle
+                    .insert_source(Timer::from_duration(AFTER_TOUCH), |_, _, state| {
+                        if state.touching() || state.rotation.pen_down {
+                            return TimeoutAction::ToDuration(AFTER_TOUCH);
+                        }
+                        state.rotation.waiting = false;
+                        if let Some(rotation) = state.rotation_wanted() {
+                            state.set_rotation(rotation);
+                        }
+                        TimeoutAction::Drop
+                    });
         }
     }
 
@@ -136,7 +151,12 @@ impl Subline {
         if std::mem::replace(&mut self.rotation.followed, follows) == follows {
             return;
         }
-        tracing::info!(follows, lock = self.rotation.lock, tablet_mode = self.switches.tablet_mode, "auto-rotate");
+        tracing::info!(
+            follows,
+            lock = self.rotation.lock,
+            tablet_mode = self.switches.tablet_mode,
+            "auto-rotate"
+        );
         if !follows && !self.rotation.lock {
             self.rotation.sensor = None;
         }
@@ -146,7 +166,9 @@ impl Subline {
 
     /// The built-in panel turns, when it is on; off, it takes the sensor's turn when it comes on.
     pub fn set_rotation(&mut self, rotation: Rotation) {
-        if self.rotation.current == rotation && self.rotation.request.is_none() || !self.displays.list.iter().any(|s| s.builtin) {
+        if self.rotation.current == rotation && self.rotation.request.is_none()
+            || !self.displays.list.iter().any(|s| s.builtin)
+        {
             return;
         }
         self.wallpaper_ahead(rotation);
@@ -160,31 +182,58 @@ impl Subline {
 
     /// The background fitted for the turned panel while the turn plays, so it shows at once.
     fn wallpaper_ahead(&mut self, rotation: Rotation) {
-        let Some(display) = self.displays.list.iter_mut().find(|s| s.builtin) else { return };
-        let Some(mode) = display.output.current_mode() else { return };
+        let Some(display) = self.displays.list.iter_mut().find(|s| s.builtin) else {
+            return;
+        };
+        let Some(mode) = display.output.current_mode() else {
+            return;
+        };
         let size = rotation_transform(rotation).transform_size(mode.size);
-        display.desk.wallpaper.prepare(&self.settings, &self.loop_handle, (size.w, size.h));
+        display
+            .desk
+            .wallpaper
+            .prepare(&self.settings, &self.loop_handle, (size.w, size.h));
     }
 
     /// The built-in panel turned; a monitor never turns with the tablet.
     pub fn apply_rotation(&mut self, rotation: Rotation) {
-        let Some(output) = self.displays.list.iter().find(|s| s.builtin).map(|s| s.output.clone()) else { return };
-        if self.rotation.current == rotation && output.current_transform() == rotation_transform(rotation) {
+        let Some(output) = self
+            .displays
+            .list
+            .iter()
+            .find(|s| s.builtin)
+            .map(|s| s.output.clone())
+        else {
+            return;
+        };
+        if self.rotation.current == rotation
+            && output.current_transform() == rotation_transform(rotation)
+        {
             return;
         }
         output.change_current_state(None, Some(rotation_transform(rotation)), None, None);
         self.rotation.current = rotation;
-        if let Some(head) = self.outputs.heads.iter_mut().find(|h| h.name == output.name()) {
+        if let Some(head) = self
+            .outputs
+            .heads
+            .iter_mut()
+            .find(|h| h.name == output.name())
+        {
             head.transform = rotation_transform(rotation);
         }
         self.relayout();
     }
 
     pub fn windows_settled(&self) -> bool {
-        self.space.elements().filter(|w| !self.pip.has(w) && !self.drawers.has(w)).all(|w| {
-            let toplevel = w.toplevel().unwrap();
-            toplevel.with_pending_state(|s| s.size).is_none_or(|size| w.geometry().size == size)
-        })
+        self.space
+            .elements()
+            .filter(|w| !self.pip.has(w) && !self.drawers.has(w))
+            .all(|w| {
+                let toplevel = w.toplevel().unwrap();
+                toplevel
+                    .with_pending_state(|s| s.size)
+                    .is_none_or(|size| w.geometry().size == size)
+            })
     }
 
     pub fn toggle_rotation_lock(&mut self) {
@@ -207,7 +256,11 @@ impl Subline {
     pub fn rotation_sensor_follow(&mut self) {
         let want = !self.power.display_off && self.rotation_follows();
         if let Some(accel) = &self.rotation.accel {
-            let _ = accel.send(if want { crate::providers::accel::Command::Claim } else { crate::providers::accel::Command::Release });
+            let _ = accel.send(if want {
+                crate::providers::accel::Command::Claim
+            } else {
+                crate::providers::accel::Command::Release
+            });
         }
     }
 }

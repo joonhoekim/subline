@@ -24,14 +24,39 @@ pub struct Automaton {
 /// The QWERTY key of the 2-bul layout to its jamo; shift gives the doubled consonants and ㅒ ㅖ.
 pub fn keymap(key: char) -> Option<u32> {
     let jamo = match key {
-        'q' => 0x1107, 'w' => 0x110c, 'e' => 0x1103, 'r' => 0x1100, 't' => 0x1109,
-        'y' => 0x116d, 'u' => 0x1167, 'i' => 0x1163, 'o' => 0x1162, 'p' => 0x1166,
-        'a' => 0x1106, 's' => 0x1102, 'd' => 0x110b, 'f' => 0x1105, 'g' => 0x1112,
-        'h' => 0x1169, 'j' => 0x1165, 'k' => 0x1161, 'l' => 0x1175,
-        'z' => 0x110f, 'x' => 0x1110, 'c' => 0x110e, 'v' => 0x1111, 'b' => 0x1172,
-        'n' => 0x116e, 'm' => 0x1173,
-        'Q' => 0x1108, 'W' => 0x110d, 'E' => 0x1104, 'R' => 0x1101, 'T' => 0x110a,
-        'O' => 0x1164, 'P' => 0x1168,
+        'q' => 0x1107,
+        'w' => 0x110c,
+        'e' => 0x1103,
+        'r' => 0x1100,
+        't' => 0x1109,
+        'y' => 0x116d,
+        'u' => 0x1167,
+        'i' => 0x1163,
+        'o' => 0x1162,
+        'p' => 0x1166,
+        'a' => 0x1106,
+        's' => 0x1102,
+        'd' => 0x110b,
+        'f' => 0x1105,
+        'g' => 0x1112,
+        'h' => 0x1169,
+        'j' => 0x1165,
+        'k' => 0x1161,
+        'l' => 0x1175,
+        'z' => 0x110f,
+        'x' => 0x1110,
+        'c' => 0x110e,
+        'v' => 0x1111,
+        'b' => 0x1172,
+        'n' => 0x116e,
+        'm' => 0x1173,
+        'Q' => 0x1108,
+        'W' => 0x110d,
+        'E' => 0x1104,
+        'R' => 0x1101,
+        'T' => 0x110a,
+        'O' => 0x1164,
+        'P' => 0x1168,
         'A'..='Z' => return keymap(key.to_ascii_lowercase()),
         _ => return None,
     };
@@ -49,16 +74,23 @@ fn is_jong(c: u32) -> bool {
 }
 
 const CHO_TO_JONG: [u32; 19] = [
-    0x11a8, 0x11a9, 0x11ab, 0x11ae, 0, 0x11af, 0x11b7, 0x11b8, 0, 0x11ba, 0x11bb, 0x11bc, 0x11bd, 0,
-    0x11be, 0x11bf, 0x11c0, 0x11c1, 0x11c2,
+    0x11a8, 0x11a9, 0x11ab, 0x11ae, 0, 0x11af, 0x11b7, 0x11b8, 0, 0x11ba, 0x11bb, 0x11bc, 0x11bd,
+    0, 0x11be, 0x11bf, 0x11c0, 0x11c1, 0x11c2,
 ];
 
 fn cho_to_jong(c: u32) -> u32 {
-    if is_cho(c) { CHO_TO_JONG[(c - 0x1100) as usize] } else { 0 }
+    if is_cho(c) {
+        CHO_TO_JONG[(c - 0x1100) as usize]
+    } else {
+        0
+    }
 }
 
 fn jong_to_cho(c: u32) -> u32 {
-    CHO_TO_JONG.iter().position(|&j| j == c && j != 0).map_or(0, |i| 0x1100 + i as u32)
+    CHO_TO_JONG
+        .iter()
+        .position(|&j| j == c && j != 0)
+        .map_or(0, |i| 0x1100 + i as u32)
 }
 
 /// For a compound jongseong, the consonant that moves on to the next syllable.
@@ -112,13 +144,13 @@ fn combine(first: u32, second: u32) -> u32 {
 /// Compatibility jamo (U+3131..) for a lone jamo, as composing text shows it.
 fn compat(c: u32) -> char {
     const CHO: [u32; 19] = [
-        0x3131, 0x3132, 0x3134, 0x3137, 0x3138, 0x3139, 0x3141, 0x3142, 0x3143, 0x3145, 0x3146, 0x3147,
-        0x3148, 0x3149, 0x314a, 0x314b, 0x314c, 0x314d, 0x314e,
+        0x3131, 0x3132, 0x3134, 0x3137, 0x3138, 0x3139, 0x3141, 0x3142, 0x3143, 0x3145, 0x3146,
+        0x3147, 0x3148, 0x3149, 0x314a, 0x314b, 0x314c, 0x314d, 0x314e,
     ];
     const JONG: [u32; 27] = [
-        0x3131, 0x3132, 0x3133, 0x3134, 0x3135, 0x3136, 0x3137, 0x3139, 0x313a, 0x313b, 0x313c, 0x313d,
-        0x313e, 0x313f, 0x3140, 0x3141, 0x3142, 0x3144, 0x3145, 0x3146, 0x3147, 0x3148, 0x314a, 0x314b,
-        0x314c, 0x314d, 0x314e,
+        0x3131, 0x3132, 0x3133, 0x3134, 0x3135, 0x3136, 0x3137, 0x3139, 0x313a, 0x313b, 0x313c,
+        0x313d, 0x313e, 0x313f, 0x3140, 0x3141, 0x3142, 0x3144, 0x3145, 0x3146, 0x3147, 0x3148,
+        0x314a, 0x314b, 0x314c, 0x314d, 0x314e,
     ];
     let code = if is_cho(c) {
         CHO[(c - 0x1100) as usize]
@@ -153,7 +185,12 @@ impl Automaton {
             (0, 0, jong) => s.push(compat(jong)),
             (cho, jung, jong) => {
                 // Not reachable from 2-bul keys; spell the parts out rather than lose them.
-                s.extend([cho, jung, jong].into_iter().filter(|&c| c != 0).map(compat));
+                s.extend(
+                    [cho, jung, jong]
+                        .into_iter()
+                        .filter(|&c| c != 0)
+                        .map(compat),
+                );
             }
         }
         s
@@ -174,7 +211,9 @@ impl Automaton {
     }
 
     pub fn backspace(&mut self) -> Step {
-        let Some(top) = self.stack.pop() else { return self.step(false) };
+        let Some(top) = self.stack.pop() else {
+            return self.step(false);
+        };
         match self.stack.last().copied() {
             None => (self.cho, self.jung, self.jong) = (0, 0, 0),
             Some(below) => {
@@ -198,7 +237,11 @@ impl Automaton {
     }
 
     fn step(&mut self, consumed: bool) -> Step {
-        Step { consumed, commit: std::mem::take(&mut self.commit), preedit: self.preedit() }
+        Step {
+            consumed,
+            commit: std::mem::take(&mut self.commit),
+            preedit: self.preedit(),
+        }
     }
 
     fn clear(&mut self) {

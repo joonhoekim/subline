@@ -58,9 +58,7 @@ impl Dock {
 
 fn open(compositor: &Compositor, apps: &[&str]) -> Vec<TestWindow> {
     apps.iter()
-        .map(|app| {
-            compositor.open(app, 0xff808080)
-        })
+        .map(|app| compositor.open(app, 0xff808080))
         .collect()
 }
 
@@ -78,19 +76,36 @@ fn config(compositor: &Compositor) -> String {
 fn the_menu_pins_unpins_and_closes() {
     let compositor = Compositor::start("1520x952");
     let windows = open(&compositor, &["test.a", "test.b", "test.c"]);
-    let mut dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 0, edge_mm: 3.5 };
+    let mut dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 3,
+        pinned: 0,
+        edge_mm: 3.5,
+    };
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
     long_press(&compositor, dock.tile(2));
     compositor.tap((0.5, 0.3));
-    assert!(compositor.state().dock, "a tap outside the menu only closes it");
+    assert!(
+        compositor.state().dock,
+        "a tap outside the menu only closes it"
+    );
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
 
     long_press(&compositor, dock.tile(2));
     compositor.tap(dock.menu_row(2, 0));
-    assert!(config(&compositor).contains("[dock]\npinned = [\"test.c\"]\n"), "{}", config(&compositor));
+    assert!(
+        config(&compositor).contains("[dock]\npinned = [\"test.c\"]\n"),
+        "{}",
+        config(&compositor)
+    );
     assert!(compositor.state().dock, "choosing keeps the dock");
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.c"), "and does not tap the app under it");
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.c"),
+        "and does not tap the app under it"
+    );
 
     // Past the settings file's next read, c is still first: c | a b.
     std::thread::sleep(Duration::from_millis(1500));
@@ -108,12 +123,20 @@ fn the_menu_pins_unpins_and_closes() {
     compositor.wait_still();
     long_press(&compositor, dock.tile(2));
     compositor.tap(dock.menu_row(2, 1));
-    wait_for("b to close", || windows[1].closed.load(Ordering::Relaxed).then_some(()));
-    assert!(!windows[0].closed.load(Ordering::Relaxed) && !windows[2].closed.load(Ordering::Relaxed));
+    wait_for("b to close", || {
+        windows[1].closed.load(Ordering::Relaxed).then_some(())
+    });
+    assert!(
+        !windows[0].closed.load(Ordering::Relaxed) && !windows[2].closed.load(Ordering::Relaxed)
+    );
 
     long_press(&compositor, dock.tile(0));
     compositor.tap(dock.menu_row(0, 0));
-    assert!(!config(&compositor).contains("pinned"), "{}", config(&compositor));
+    assert!(
+        !config(&compositor).contains("pinned"),
+        "{}",
+        config(&compositor)
+    );
 }
 
 #[test]
@@ -121,12 +144,22 @@ fn the_dock_stands_above_the_bottom_edge() {
     let compositor = Compositor::start("1520x952");
     compositor.configure("[gesture]\nedge_mm = 8.0\n");
     let _windows = open(&compositor, &["test.a", "test.b"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 0, edge_mm: 8.0 };
+    let dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 2,
+        pinned: 0,
+        edge_mm: 8.0,
+    };
     assert_eq!(dock.lift(), 65);
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
     compositor.tap(dock.tile_up(0, 3));
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "low on the icon is the icon's");
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.a"),
+        "low on the icon is the icon's"
+    );
     compositor.wait_still();
 
     compositor.action(Action::ToggleDock);
@@ -141,21 +174,40 @@ fn a_pinned_app_that_is_not_running_launches() {
     let _ = fs::remove_dir_all(&data);
     fs::create_dir_all(data.join("applications")).unwrap();
     let marker = data.join("launched");
-    let entry = format!("[Desktop Entry]\nType=Application\nName=Launcher\nExec=touch {}\n", marker.display());
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName=Launcher\nExec=touch {}\n",
+        marker.display()
+    );
     fs::write(data.join("applications/test.launcher.desktop"), entry).unwrap();
-    let compositor = Compositor::new("1520x952").envs(&[("XDG_DATA_HOME", &data)]).start();
+    let compositor = Compositor::new("1520x952")
+        .envs(&[("XDG_DATA_HOME", &data)])
+        .start();
     compositor.configure("[dock]\npinned = [\"test.launcher\"]\n");
     let _windows = open(&compositor, &["test.a"]);
 
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
-    let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 1, edge_mm: 3.5 };
+    let dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 2,
+        pinned: 1,
+        edge_mm: 3.5,
+    };
     compositor.tap(dock.tile(0));
     wait_for("the launch", || marker.exists().then_some(()));
     let state = compositor.state();
     assert_eq!((state.view, state.dock), (View::Cell, false));
-    let tiles: Vec<_> = state.cells[state.current_cell].tiles.iter().map(|c| (c.window.app_id.as_deref(), c.coming)).collect();
-    assert_eq!(tiles, [(Some("test.a"), false), (Some("test.launcher"), true)], "a tile for its window beside the one there");
+    let tiles: Vec<_> = state.cells[state.current_cell]
+        .tiles
+        .iter()
+        .map(|c| (c.window.app_id.as_deref(), c.coming))
+        .collect();
+    assert_eq!(
+        tiles,
+        [(Some("test.a"), false), (Some("test.launcher"), true)],
+        "a tile for its window beside the one there"
+    );
     let _ = fs::remove_dir_all(&data);
 }
 
@@ -163,25 +215,50 @@ fn a_pinned_app_that_is_not_running_launches() {
 fn an_overflowing_dock_scrolls_and_still_swipes_away() {
     let compositor = Compositor::start("400x700");
     let apps: Vec<String> = (0..8).map(|i| format!("test.{i}")).collect();
-    let _windows = open(&compositor, &apps.iter().map(String::as_str).collect::<Vec<_>>());
-    let dock = Dock { w: 400, h: 700, tiles: 8, pinned: 0, edge_mm: 3.5 };
+    let _windows = open(
+        &compositor,
+        &apps.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    let dock = Dock {
+        w: 400,
+        h: 700,
+        tiles: 8,
+        pinned: 0,
+        edge_mm: 3.5,
+    };
     let right = dock.at(360, 646);
 
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
     compositor.tap(right);
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.5"), "the sixth tile is under x 360 at first");
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.5"),
+        "the sixth tile is under x 360 at first"
+    );
     compositor.wait_still();
 
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
     compositor.replay_finger(&drag(dock.at(300, 646), dock.at(60, 646), 300));
     let state = compositor.state();
-    assert_eq!((state.view, state.dock), (View::Cell, true), "a sideways drag scrolls the dock");
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.5"), "and taps nothing");
+    assert_eq!(
+        (state.view, state.dock),
+        (View::Cell, true),
+        "a sideways drag scrolls the dock"
+    );
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.5"),
+        "and taps nothing"
+    );
     compositor.wait_still();
     compositor.tap(right);
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.7"), "scrolled to its end");
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.7"),
+        "scrolled to its end"
+    );
     compositor.wait_still();
 
     compositor.action(Action::ToggleDock);
@@ -198,9 +275,19 @@ fn hold_and_drag(compositor: &Compositor, from: (f64, f64), to: &[(f64, f64)]) {
     let mut path = vec![from];
     for &next in to {
         let last = *path.last().unwrap();
-        path.extend(drag(last, next, 160).into_iter().skip(1).map(|(_, x, y)| (x, y)));
+        path.extend(
+            drag(last, next, 160)
+                .into_iter()
+                .skip(1)
+                .map(|(_, x, y)| (x, y)),
+        );
     }
-    let mut events: Vec<_> = path.iter().skip(1).zip(0..).map(|(&p, i)| (700_000 + i * 16_000, 0, "motion", p)).collect();
+    let mut events: Vec<_> = path
+        .iter()
+        .skip(1)
+        .zip(0..)
+        .map(|(&p, i)| (700_000 + i * 16_000, 0, "motion", p))
+        .collect();
     let end = events.last().map_or(700_000, |e| e.0) + 8000;
     events.push((end, 0, "up", *path.last().unwrap()));
     compositor.replay_events(&events);
@@ -222,70 +309,152 @@ fn above(at: (f64, f64), px: f64) -> (f64, f64) {
 
 #[test]
 fn dragging_a_pinned_app_reorders_the_pinned_ones() {
-    let (compositor, _windows) = with_pinned(&["test.a", "test.b", "test.c"], &["test.a", "test.b", "test.c"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 3, edge_mm: 3.5 };
+    let (compositor, _windows) = with_pinned(
+        &["test.a", "test.b", "test.c"],
+        &["test.a", "test.b", "test.c"],
+    );
+    let dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 3,
+        pinned: 3,
+        edge_mm: 3.5,
+    };
     hold_and_drag(&compositor, dock.tile(0), &[dock.tile(2)]);
-    assert!(config(&compositor).contains("pinned = [\"test.b\", \"test.c\", \"test.a\"]"), "{}", config(&compositor));
+    assert!(
+        config(&compositor).contains("pinned = [\"test.b\", \"test.c\", \"test.a\"]"),
+        "{}",
+        config(&compositor)
+    );
     assert!(compositor.state().dock, "the dock stays");
     compositor.wait_still();
 
     compositor.tap(dock.tile(2));
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "a is last now, and the drag left no menu open");
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.a"),
+        "a is last now, and the drag left no menu open"
+    );
 }
 
 #[test]
 fn the_pinned_apps_follow_the_file_while_running() {
-    let (compositor, _windows) = with_pinned(&["test.a", "test.b"], &["test.a", "test.b", "test.c"]);
+    let (compositor, _windows) =
+        with_pinned(&["test.a", "test.b"], &["test.a", "test.b", "test.c"]);
     let path = compositor.dir().join("subline/config.toml");
     let text = fs::read_to_string(&path).unwrap();
-    let list = ["test.c".to_owned(), "test.a".to_owned(), "test.b".to_owned()];
+    let list = [
+        "test.c".to_owned(),
+        "test.a".to_owned(),
+        "test.b".to_owned(),
+    ];
     compositor.configure(&subline_config::edit_dock_pinned(&text, &list).unwrap());
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 3, edge_mm: 3.5 };
+    let dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 3,
+        pinned: 3,
+        edge_mm: 3.5,
+    };
     compositor.tap(dock.tile(0));
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.c"), "c is pinned first now");
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.c"),
+        "c is pinned first now"
+    );
 }
 
 #[test]
 fn dropping_a_running_app_among_the_pinned_pins_it_there() {
     let (compositor, _windows) = with_pinned(&["test.a"], &["test.a", "test.b", "test.c"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 1, edge_mm: 3.5 };
+    let dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 3,
+        pinned: 1,
+        edge_mm: 3.5,
+    };
     hold_and_drag(&compositor, dock.tile(2), &[dock.tile(0)]);
-    assert!(config(&compositor).contains("pinned = [\"test.c\", \"test.a\"]"), "{}", config(&compositor));
+    assert!(
+        config(&compositor).contains("pinned = [\"test.c\", \"test.a\"]"),
+        "{}",
+        config(&compositor)
+    );
 }
 
 #[test]
 fn dragging_a_pinned_app_off_the_dock_or_past_the_separator_unpins_it() {
-    let (compositor, _windows) = with_pinned(&["test.a", "test.b"], &["test.a", "test.b", "test.c"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 2, edge_mm: 3.5 };
+    let (compositor, _windows) =
+        with_pinned(&["test.a", "test.b"], &["test.a", "test.b", "test.c"]);
+    let dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 3,
+        pinned: 2,
+        edge_mm: 3.5,
+    };
     hold_and_drag(&compositor, dock.tile(1), &[above(dock.tile(1), 150.0)]);
-    assert!(config(&compositor).contains("pinned = [\"test.a\"]\n"), "{}", config(&compositor));
+    assert!(
+        config(&compositor).contains("pinned = [\"test.a\"]\n"),
+        "{}",
+        config(&compositor)
+    );
     compositor.wait_still();
 
     let dock = Dock { pinned: 1, ..dock };
     hold_and_drag(&compositor, dock.tile(0), &[dock.tile(2)]);
-    assert!(!config(&compositor).contains("pinned"), "{}", config(&compositor));
+    assert!(
+        !config(&compositor).contains("pinned"),
+        "{}",
+        config(&compositor)
+    );
 }
 
 #[test]
 fn dragging_back_onto_the_dock_cancels_the_unpin() {
     let (compositor, _windows) = with_pinned(&["test.a", "test.b"], &["test.c"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 2, edge_mm: 3.5 };
+    let dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 3,
+        pinned: 2,
+        edge_mm: 3.5,
+    };
     let before = config(&compositor);
-    hold_and_drag(&compositor, dock.tile(1), &[above(dock.tile(1), 150.0), dock.tile(1)]);
+    hold_and_drag(
+        &compositor,
+        dock.tile(1),
+        &[above(dock.tile(1), 150.0), dock.tile(1)],
+    );
     compositor.wait_still();
     assert_eq!(config(&compositor), before);
 
     // A long press that barely moves still leaves the menu up.
-    hold_and_drag(&compositor, dock.tile(1), &[(dock.tile(1).0 + 1.0 / 1520.0, dock.tile(1).1)]);
+    hold_and_drag(
+        &compositor,
+        dock.tile(1),
+        &[(dock.tile(1).0 + 1.0 / 1520.0, dock.tile(1).1)],
+    );
     compositor.tap(dock.menu_row(1, 0));
-    assert!(config(&compositor).contains("pinned = [\"test.a\"]\n"), "{}", config(&compositor));
+    assert!(
+        config(&compositor).contains("pinned = [\"test.a\"]\n"),
+        "{}",
+        config(&compositor)
+    );
 }
 
 /// One finger up from the bottom edge of a 952 px tall display (118.4 mm) to `mm` above it, held.
 fn bottom_pull(mm: f64) -> common::Events {
     let at = |mm: f64| (0.5, 1.0 - mm / 118.4);
     let mut events: common::Events = vec![(0, 0, "down", at(0.3))];
-    events.extend((1..=20u64).map(|i| (i * 16_000, 0, "motion", at(0.3 + (mm - 0.3) * i as f64 / 20.0))));
+    events.extend((1..=20u64).map(|i| {
+        (
+            i * 16_000,
+            0,
+            "motion",
+            at(0.3 + (mm - 0.3) * i as f64 / 20.0),
+        )
+    }));
     events.extend((21..=30u64).map(|i| (i * 16_000, 0, "motion", at(mm))));
     events
 }
@@ -299,10 +468,18 @@ fn the_dock_follows_the_bottom_edge_and_springs_out_or_back() {
     let pull = bottom_pull(12.5);
     compositor.replay_events(&pull);
     let state = compositor.state();
-    assert!(!state.dock && (450..=550).contains(&state.dock_up), "half way to its threshold, half up: {}", state.dock_up);
+    assert!(
+        !state.dock && (450..=550).contains(&state.dock_up),
+        "half way to its threshold, half up: {}",
+        state.dock_up
+    );
     compositor.replay_events(&common::lift(&pull));
     compositor.wait_still();
-    assert_eq!((compositor.state().dock, up()), (true, 1000), "let go before the threshold, it comes the rest of the way");
+    assert_eq!(
+        (compositor.state().dock, up()),
+        (true, 1000),
+        "let go before the threshold, it comes the rest of the way"
+    );
 
     compositor.action(Action::ToggleDock);
     assert!(!compositor.state().dock);
@@ -311,12 +488,23 @@ fn the_dock_follows_the_bottom_edge_and_springs_out_or_back() {
 
     let mut pull = bottom_pull(12.5);
     let t = pull.last().unwrap().0;
-    pull.extend((1..=3u64).map(|i| (t + i * 8_000, 0, "motion", (0.5, 1.0 - (12.5 - 4.0 * i as f64) / 118.4))));
+    pull.extend((1..=3u64).map(|i| {
+        (
+            t + i * 8_000,
+            0,
+            "motion",
+            (0.5, 1.0 - (12.5 - 4.0 * i as f64) / 118.4),
+        )
+    }));
     compositor.replay_events(&pull);
     assert!(up() < 500, "it follows the finger back down");
     compositor.replay_events(&common::lift(&pull));
     compositor.wait_still();
-    assert_eq!((compositor.state().dock, up()), (false, 0), "flicked back down, it goes away");
+    assert_eq!(
+        (compositor.state().dock, up()),
+        (false, 0),
+        "flicked back down, it goes away"
+    );
 
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
@@ -327,7 +515,13 @@ fn the_dock_follows_the_bottom_edge_and_springs_out_or_back() {
 fn the_menu_comes_and_goes_leaving_nothing() {
     let compositor = Compositor::start("1520x952");
     let _windows = open(&compositor, &["test.a", "test.b"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 0, edge_mm: 3.5 };
+    let dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 2,
+        pinned: 0,
+        edge_mm: 3.5,
+    };
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
     let before = compositor.screenshot();
@@ -337,20 +531,32 @@ fn the_menu_comes_and_goes_leaving_nothing() {
     compositor.tap((0.5, 0.3));
     compositor.wait_still();
     assert!(compositor.state().dock);
-    assert!(compositor.screenshot().same(&before), "faded out all the way, nothing of it is left");
+    assert!(
+        compositor.screenshot().same(&before),
+        "faded out all the way, nothing of it is left"
+    );
 }
 
 #[test]
 fn a_swipe_that_begins_on_the_dock_leaves_it_working() {
     let compositor = Compositor::start("1520x952");
     let _windows = open(&compositor, &["test.a", "test.b", "test.c"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 0, edge_mm: 3.5 };
+    let dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 3,
+        pinned: 0,
+        edge_mm: 3.5,
+    };
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
 
     // The first of three fingers lands on the dock's first tile.
     let from = (dock.tile(0).0 + 0.15, dock.tile(0).1);
-    common::swipe(&compositor, common::three_fingers(0, from, (from.0 - 0.3, from.1), 160));
+    common::swipe(
+        &compositor,
+        common::three_fingers(0, from, (from.0 - 0.3, from.1), 160),
+    );
     compositor.wait_still();
     // A swipe to another column puts the dock away; it is called back.
     if !compositor.state().dock {
@@ -358,7 +564,11 @@ fn a_swipe_that_begins_on_the_dock_leaves_it_working() {
         compositor.wait_still();
     }
     compositor.tap(dock.tile(0));
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "the dock takes the next tap");
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.a"),
+        "the dock takes the next tap"
+    );
 }
 
 /// A dock brought up over the cell view is the shell's for the mouse as for a finger: a click on it
@@ -368,12 +578,25 @@ fn a_swipe_that_begins_on_the_dock_leaves_it_working() {
 fn the_mouse_on_a_dock_over_the_cell_view_never_reaches_the_window_under_it() {
     let compositor = Compositor::start("1520x952");
     let windows = open(&compositor, &["test.a", "test.b"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 0, edge_mm: 3.5 };
+    let dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 2,
+        pinned: 0,
+        edge_mm: 3.5,
+    };
     compositor.wait_still();
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
     assert!(compositor.state().dock);
-    let reached = || windows.iter().fold((0, 0), |(b, s), w| (b + w.pointer.buttons.load(Ordering::Relaxed), s + w.pointer.scrolls.load(Ordering::Relaxed)));
+    let reached = || {
+        windows.iter().fold((0, 0), |(b, s), w| {
+            (
+                b + w.pointer.buttons.load(Ordering::Relaxed),
+                s + w.pointer.scrolls.load(Ordering::Relaxed),
+            )
+        })
+    };
     compositor.pointer_to(dock.tile(0));
     compositor.send(subline_ipc::Request::PointerAxis { dx: 0.0, dy: 30.0 });
     compositor.click_secondary();
@@ -384,7 +607,9 @@ fn the_mouse_on_a_dock_over_the_cell_view_never_reaches_the_window_under_it() {
     compositor.wait_still();
     assert!(compositor.state().dock, "the dock stays for its menu");
     compositor.click();
-    wait_for("a, as a tap on its icon", || (compositor.focused_app()? == "test.a").then_some(()));
+    wait_for("a, as a tap on its icon", || {
+        (compositor.focused_app()? == "test.a").then_some(())
+    });
     assert_eq!(reached(), (0, 0), "nor the click");
 
     compositor.wait_still();
@@ -392,7 +617,9 @@ fn the_mouse_on_a_dock_over_the_cell_view_never_reaches_the_window_under_it() {
     compositor.wait_still();
     compositor.pointer_to((0.25, 0.4));
     compositor.click();
-    wait_for("the dock put away", || (!compositor.state().dock).then_some(()));
+    wait_for("the dock put away", || {
+        (!compositor.state().dock).then_some(())
+    });
     wait_for("the click on an app", || (reached().0 == 1).then_some(()));
 }
 
@@ -400,7 +627,9 @@ fn the_mouse_on_a_dock_over_the_cell_view_never_reaches_the_window_under_it() {
 /// whole screen's home shrinks them as before.
 #[test]
 fn a_bottom_pull_to_a_panel_home_leaves_the_windows_at_their_size() {
-    let compositor = Compositor::new("1520x952").config("version = 1\n[home]\nstyle = \"window\"\n").start();
+    let compositor = Compositor::new("1520x952")
+        .config("version = 1\n[home]\nstyle = \"window\"\n")
+        .start();
     let _windows = open(&compositor, &["test.a"]);
     compositor.wait_still();
     let zoom = || compositor.state().displays[0].zoom;
@@ -416,6 +645,10 @@ fn a_bottom_pull_to_a_panel_home_leaves_the_windows_at_their_size() {
     compositor.wait_still();
     assert_eq!(compositor.state().view, View::Cell);
     compositor.replay_events(&pull);
-    assert!(zoom() < 1000, "the whole screen's home shrinks them: {}", zoom());
+    assert!(
+        zoom() < 1000,
+        "the whole screen's home shrinks them: {}",
+        zoom()
+    );
     compositor.replay_events(&common::lift(&pull));
 }

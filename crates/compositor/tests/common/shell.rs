@@ -14,10 +14,14 @@ use std::{
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     output::{OutputHandler, OutputState},
+    registry::SimpleGlobal,
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{Capability, SeatHandler, SeatState, touch::TouchHandler},
-    session_lock::{SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface, SessionLockSurfaceConfigure},
+    session_lock::{
+        SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface,
+        SessionLockSurfaceConfigure,
+    },
     shell::{
         WaylandSurface,
         wlr_layer::{LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
@@ -26,15 +30,16 @@ use smithay_client_toolkit::{
             popup::{Popup, PopupConfigure, PopupHandler},
         },
     },
-    registry::SimpleGlobal,
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
-use wayland_protocols::xdg::shell::client::{xdg_positioner, xdg_wm_base};
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
-    protocol::{wl_callback, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch},
+    protocol::{
+        wl_callback, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch,
+    },
 };
+use wayland_protocols::xdg::shell::client::{xdg_positioner, xdg_wm_base};
 
 use super::client::Synced;
 
@@ -83,7 +88,13 @@ impl TestLayer {
         let frames = Arc::new(AtomicU32::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let popup_drawn = Arc::new(AtomicBool::new(false));
-        let (size2, input2, frames2, stop2, popup2) = (size.clone(), input.clone(), frames.clone(), stop.clone(), popup_drawn.clone());
+        let (size2, input2, frames2, stop2, popup2) = (
+            size.clone(),
+            input.clone(),
+            frames.clone(),
+            stop.clone(),
+            popup_drawn.clone(),
+        );
         let thread = std::thread::spawn(move || {
             let conn = Connection::from_socket(stream).unwrap();
             let (globals, mut queue) = registry_queue_init::<Client>(&conn).unwrap();
@@ -91,7 +102,13 @@ impl TestLayer {
             let compositor = CompositorState::bind(&globals, &qh).unwrap();
             let shell = LayerShell::bind(&globals, &qh).expect("zwlr_layer_shell_v1");
             let shm = Shm::bind(&globals, &qh).unwrap();
-            let layer = shell.create_layer_surface(&qh, compositor.create_surface(&qh), spec.layer, Some("test"), None);
+            let layer = shell.create_layer_surface(
+                &qh,
+                compositor.create_surface(&qh),
+                spec.layer,
+                Some("test"),
+                None,
+            );
             layer.set_anchor(spec.anchor);
             layer.set_size(spec.size.0, spec.size.1);
             layer.set_exclusive_zone(spec.exclusive);
@@ -100,13 +117,30 @@ impl TestLayer {
             let mut client = Client::new(&globals, &qh, shm, spec.color, input2);
             client.layer = Some((layer, size2, frames2));
             if spec.popup {
-                let wm_base: xdg_wm_base::XdgWmBase = globals.bind(&qh, 1..=5, smithay_client_toolkit::globals::GlobalData).unwrap();
-                let xdg = (SimpleGlobal::from_bound(wm_base.clone()), SimpleGlobal::from_bound(wm_base));
-                client.menu = Some(Menu { xdg, compositor, popup: None, drawn: popup2 });
+                let wm_base: xdg_wm_base::XdgWmBase = globals
+                    .bind(&qh, 1..=5, smithay_client_toolkit::globals::GlobalData)
+                    .unwrap();
+                let xdg = (
+                    SimpleGlobal::from_bound(wm_base.clone()),
+                    SimpleGlobal::from_bound(wm_base),
+                );
+                client.menu = Some(Menu {
+                    xdg,
+                    compositor,
+                    popup: None,
+                    drawn: popup2,
+                });
             }
             run(&conn, &mut queue, &mut client, &stop2, |_| {});
         });
-        Self { size, input, frames, popup_drawn, stop, thread: Some(thread) }
+        Self {
+            size,
+            input,
+            frames,
+            popup_drawn,
+            stop,
+            thread: Some(thread),
+        }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -145,7 +179,14 @@ impl TestLock {
         let input = Arc::new(InputLog::default());
         let unlock = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
-        let (locked2, finished2, drawn2, input2, unlock2, stop2) = (locked.clone(), finished.clone(), drawn.clone(), input.clone(), unlock.clone(), stop.clone());
+        let (locked2, finished2, drawn2, input2, unlock2, stop2) = (
+            locked.clone(),
+            finished.clone(),
+            drawn.clone(),
+            input.clone(),
+            unlock.clone(),
+            stop.clone(),
+        );
         let thread = std::thread::spawn(move || {
             let conn = Connection::from_socket(stream).unwrap();
             let (globals, mut queue) = registry_queue_init::<Client>(&conn).unwrap();
@@ -157,7 +198,14 @@ impl TestLock {
             // The outputs are known once the registry's first events are in.
             queue.roundtrip(&mut client).unwrap();
             let session = manager.lock(&qh).expect("ext_session_lock_manager_v1");
-            client.lock = Some(LockState { compositor, session: session.clone(), surfaces: Vec::new(), locked: locked2, finished: finished2, drawn: drawn2 });
+            client.lock = Some(LockState {
+                compositor,
+                session: session.clone(),
+                surfaces: Vec::new(),
+                locked: locked2,
+                finished: finished2,
+                drawn: drawn2,
+            });
             run(&conn, &mut queue, &mut client, &stop2, |client| {
                 if unlock2.swap(false, Ordering::Relaxed)
                     && let Some(lock) = &client.lock
@@ -167,7 +215,15 @@ impl TestLock {
                 }
             });
         });
-        Self { locked, finished, drawn, input, unlock, stop, thread: Some(thread) }
+        Self {
+            locked,
+            finished,
+            drawn,
+            input,
+            unlock,
+            stop,
+            thread: Some(thread),
+        }
     }
 
     pub fn unlock(&self) {
@@ -219,14 +275,23 @@ struct Client {
 
 struct Menu {
     /// xdg_wm_base as the positioner and the popup each ask for it.
-    xdg: (SimpleGlobal<xdg_wm_base::XdgWmBase, 6>, SimpleGlobal<xdg_wm_base::XdgWmBase, 5>),
+    xdg: (
+        SimpleGlobal<xdg_wm_base::XdgWmBase, 6>,
+        SimpleGlobal<xdg_wm_base::XdgWmBase, 5>,
+    ),
     compositor: CompositorState,
     popup: Option<Popup>,
     drawn: Arc<AtomicBool>,
 }
 
 impl Client {
-    fn new(globals: &wayland_client::globals::GlobalList, qh: &QueueHandle<Self>, shm: Shm, color: u32, input: Arc<InputLog>) -> Self {
+    fn new(
+        globals: &wayland_client::globals::GlobalList,
+        qh: &QueueHandle<Self>,
+        shm: Shm,
+        color: u32,
+        input: Arc<InputLog>,
+    ) -> Self {
         Self {
             registry: RegistryState::new(globals),
             output: OutputState::new(globals, qh),
@@ -246,7 +311,10 @@ impl Client {
 
     fn fill(&mut self, surface: &wl_surface::WlSurface, w: u32, h: u32) {
         let (w, h) = (w.max(1) as i32, h.max(1) as i32);
-        let (buffer, canvas) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888).unwrap();
+        let (buffer, canvas) = self
+            .pool
+            .create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)
+            .unwrap();
         for px in canvas.chunks_exact_mut(4) {
             px.copy_from_slice(&self.color.to_le_bytes());
         }
@@ -255,12 +323,22 @@ impl Client {
     }
 }
 
-fn run(conn: &Connection, queue: &mut wayland_client::EventQueue<Client>, client: &mut Client, stop: &AtomicBool, mut each: impl FnMut(&mut Client)) {
+fn run(
+    conn: &Connection,
+    queue: &mut wayland_client::EventQueue<Client>,
+    client: &mut Client,
+    stop: &AtomicBool,
+    mut each: impl FnMut(&mut Client),
+) {
     while !stop.load(Ordering::Relaxed) {
         each(client);
         queue.flush().unwrap();
         if let Some(guard) = queue.prepare_read() {
-            let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let mut pfd = libc::pollfd {
+                fd: guard.connection_fd().as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
             // Safety: one valid pollfd for the duration of the call.
             if unsafe { libc::poll(&mut pfd, 1, 20) } > 0 {
                 let _ = guard.read();
@@ -279,10 +357,31 @@ impl LayerShellHandler for Client {
         self.layer = None;
     }
 
-    fn configure(&mut self, conn: &Connection, qh: &QueueHandle<Self>, layer: &LayerSurface, configure: LayerSurfaceConfigure, _: u32) {
-        let (w, h) = (if configure.new_size.0 == 0 { 64 } else { configure.new_size.0 }, if configure.new_size.1 == 0 { 64 } else { configure.new_size.1 });
+    fn configure(
+        &mut self,
+        conn: &Connection,
+        qh: &QueueHandle<Self>,
+        layer: &LayerSurface,
+        configure: LayerSurfaceConfigure,
+        _: u32,
+    ) {
+        let (w, h) = (
+            if configure.new_size.0 == 0 {
+                64
+            } else {
+                configure.new_size.0
+            },
+            if configure.new_size.1 == 0 {
+                64
+            } else {
+                configure.new_size.1
+            },
+        );
         let surface = layer.wl_surface().clone();
-        surface.frame(qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));
+        surface.frame(
+            qh,
+            smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()),
+        );
         self.fill(&surface, w, h);
         layer.commit();
         if let Some((_, size, _)) = &self.layer {
@@ -297,7 +396,14 @@ impl LayerShellHandler for Client {
             positioner.set_anchor_rect(0, 0, w as i32, h as i32);
             positioner.set_anchor(xdg_positioner::Anchor::Bottom);
             positioner.set_gravity(xdg_positioner::Gravity::Bottom);
-            let popup = Popup::from_surface(None, &positioner, qh, menu.compositor.create_surface(qh), &menu.xdg.1).unwrap();
+            let popup = Popup::from_surface(
+                None,
+                &positioner,
+                qh,
+                menu.compositor.create_surface(qh),
+                &menu.xdg.1,
+            )
+            .unwrap();
             layer.get_popup(popup.xdg_popup());
             popup.wl_surface().commit();
             menu.popup = Some(popup);
@@ -306,7 +412,13 @@ impl LayerShellHandler for Client {
 }
 
 impl PopupHandler for Client {
-    fn configure(&mut self, conn: &Connection, qh: &QueueHandle<Self>, popup: &Popup, config: PopupConfigure) {
+    fn configure(
+        &mut self,
+        conn: &Connection,
+        qh: &QueueHandle<Self>,
+        popup: &Popup,
+        config: PopupConfigure,
+    ) {
         let (w, h) = (config.width.max(1) as u32, config.height.max(1) as u32);
         let surface = popup.wl_surface().clone();
         let color = std::mem::replace(&mut self.color, 0xffffffff);
@@ -328,7 +440,8 @@ impl SessionLockHandler for Client {
         lock.locked.store(true, Ordering::Relaxed);
         for output in self.output.outputs() {
             let surface = lock.compositor.create_surface(qh);
-            lock.surfaces.push(session.create_lock_surface(surface, &output, qh));
+            lock.surfaces
+                .push(session.create_lock_surface(surface, &output, qh));
         }
     }
 
@@ -338,7 +451,14 @@ impl SessionLockHandler for Client {
         }
     }
 
-    fn configure(&mut self, conn: &Connection, qh: &QueueHandle<Self>, surface: SessionLockSurface, configure: SessionLockSurfaceConfigure, _: u32) {
+    fn configure(
+        &mut self,
+        conn: &Connection,
+        qh: &QueueHandle<Self>,
+        surface: SessionLockSurface,
+        configure: SessionLockSurfaceConfigure,
+        _: u32,
+    ) {
         let (w, h) = configure.new_size;
         let wl = surface.wl_surface().clone();
         self.fill(&wl, w, h);
@@ -353,21 +473,56 @@ impl SessionLockHandler for Client {
 }
 
 impl wayland_client::Dispatch<wl_callback::WlCallback, Synced> for Client {
-    fn event(_: &mut Self, _: &wl_callback::WlCallback, event: wl_callback::Event, synced: &Synced, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        _: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        synced: &Synced,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         synced.done(event);
     }
 }
 
 impl CompositorHandler for Client {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
-    fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: i32,
+    ) {
+    }
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         if let Some((_, _, frames)) = &self.layer {
             frames.fetch_add(1, Ordering::Relaxed);
         }
     }
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
-    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
 }
 
 impl OutputHandler for Client {
@@ -397,7 +552,13 @@ impl SeatHandler for Client {
         &mut self.seat
     }
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
-    fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
         if capability == Capability::Touch && self.wl_touch.is_none() {
             self.wl_touch = self.seat.get_touch(qh, &seat).ok();
         }
@@ -408,32 +569,100 @@ impl SeatHandler for Client {
             self.wl_pointer = Some(seat.get_pointer(qh, ShellPointer));
         }
     }
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, _: Capability) {}
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        _: Capability,
+    ) {
+    }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
 }
 
 impl TouchHandler for Client {
-    fn down(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, _: wl_surface::WlSurface, _: i32, _: (f64, f64)) {
+    fn down(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: u32,
+        _: u32,
+        _: wl_surface::WlSurface,
+        _: i32,
+        _: (f64, f64),
+    ) {
         self.input.touches.fetch_add(1, Ordering::Relaxed);
     }
-    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, _: i32) {}
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: i32, _: (f64, f64)) {}
-    fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
-    fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
+    fn up(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: u32,
+        _: u32,
+        _: i32,
+    ) {
+    }
+    fn motion(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: u32,
+        _: i32,
+        _: (f64, f64),
+    ) {
+    }
+    fn shape(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: i32,
+        _: f64,
+        _: f64,
+    ) {
+    }
+    fn orientation(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: i32,
+        _: f64,
+    ) {
+    }
     fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {}
 }
 
 struct ShellKeyboard;
 
 impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, ShellKeyboard> for Client {
-    fn event(state: &mut Self, _: &wl_keyboard::WlKeyboard, event: wl_keyboard::Event, _: &ShellKeyboard, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &ShellKeyboard,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match event {
-            wl_keyboard::Event::Key { key, state: key_state, .. } => {
-                let pressed = key_state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed);
+            wl_keyboard::Event::Key {
+                key,
+                state: key_state,
+                ..
+            } => {
+                let pressed =
+                    key_state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed);
                 state.input.keys.lock().unwrap().push((key, pressed));
             }
-            wl_keyboard::Event::Enter { .. } => state.input.keyboard_entered.store(true, Ordering::Relaxed),
-            wl_keyboard::Event::Leave { .. } => state.input.keyboard_entered.store(false, Ordering::Relaxed),
+            wl_keyboard::Event::Enter { .. } => {
+                state.input.keyboard_entered.store(true, Ordering::Relaxed)
+            }
+            wl_keyboard::Event::Leave { .. } => {
+                state.input.keyboard_entered.store(false, Ordering::Relaxed)
+            }
             _ => {}
         }
     }
@@ -442,8 +671,19 @@ impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, ShellKeyboard> for Client
 struct ShellPointer;
 
 impl wayland_client::Dispatch<wl_pointer::WlPointer, ShellPointer> for Client {
-    fn event(state: &mut Self, _: &wl_pointer::WlPointer, event: wl_pointer::Event, _: &ShellPointer, _: &Connection, _: &QueueHandle<Self>) {
-        if let wl_pointer::Event::Button { state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed), .. } = event {
+    fn event(
+        state: &mut Self,
+        _: &wl_pointer::WlPointer,
+        event: wl_pointer::Event,
+        _: &ShellPointer,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_pointer::Event::Button {
+            state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed),
+            ..
+        } = event
+        {
             state.input.buttons.fetch_add(1, Ordering::Relaxed);
         }
     }

@@ -28,9 +28,16 @@ pub fn start(out: channel::Sender<Update>) {
 fn read(conn: &Connection) -> Bluetooth {
     let objects = subline_services::bluez::objects(conn).unwrap_or_default();
     let (adapter, devices) = subline_services::bluetooth::read(&objects);
-    let Some(adapter) = adapter else { return Bluetooth::default() };
+    let Some(adapter) = adapter else {
+        return Bluetooth::default();
+    };
     let on = adapter.powered;
-    Bluetooth { on: Some(on), connected: on && devices.iter().any(|d| d.connected), devices, adapter: Some(adapter.path) }
+    Bluetooth {
+        on: Some(on),
+        connected: on && devices.iter().any(|d| d.connected),
+        devices,
+        adapter: Some(adapter.path),
+    }
 }
 
 fn run(out: &channel::Sender<Update>) -> zbus::Result<()> {
@@ -38,9 +45,23 @@ fn run(out: &channel::Sender<Update>) -> zbus::Result<()> {
     let conn = Connection::system()?;
     let calls = Connection::system()?;
     let rules = [
-        MatchRule::builder().msg_type(Type::Signal).sender(BLUEZ)?.interface("org.freedesktop.DBus.ObjectManager")?.build(),
-        MatchRule::builder().msg_type(Type::Signal).sender(BLUEZ)?.interface("org.freedesktop.DBus.Properties")?.member("PropertiesChanged")?.build(),
-        MatchRule::builder().msg_type(Type::Signal).sender("org.freedesktop.DBus")?.member("NameOwnerChanged")?.arg(0, BLUEZ)?.build(),
+        MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender(BLUEZ)?
+            .interface("org.freedesktop.DBus.ObjectManager")?
+            .build(),
+        MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender(BLUEZ)?
+            .interface("org.freedesktop.DBus.Properties")?
+            .member("PropertiesChanged")?
+            .build(),
+        MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender("org.freedesktop.DBus")?
+            .member("NameOwnerChanged")?
+            .arg(0, BLUEZ)?
+            .build(),
     ];
     let messages = MessageIterator::from(&conn);
     let matches = DBusProxy::new(&conn)?;
@@ -48,7 +69,8 @@ fn run(out: &channel::Sender<Update>) -> zbus::Result<()> {
         matches.add_match_rule(rule)?;
     }
     let mut sent = read(&calls);
-    out.send(Update::Bluetooth(sent.clone())).map_err(|_| zbus::Error::InvalidReply)?;
+    out.send(Update::Bluetooth(sent.clone()))
+        .map_err(|_| zbus::Error::InvalidReply)?;
     let (tx, rx) = std::sync::mpsc::channel::<()>();
     // Signals come in bursts (a scan, a connection's many properties): one read after each lull.
     std::thread::Builder::new()

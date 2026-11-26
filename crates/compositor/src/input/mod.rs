@@ -39,15 +39,24 @@ use crate::state::Subline;
 fn wakes<I: InputBackend>(event: &InputEvent<I>) -> bool {
     use smithay::backend::input::{ButtonState, KeyState, KeyboardKeyEvent};
     match event {
-        InputEvent::Keyboard { event } => event.state() == KeyState::Pressed && DeviceKey::of(event.key_code().raw().saturating_sub(8)).is_none(),
+        InputEvent::Keyboard { event } => {
+            event.state() == KeyState::Pressed
+                && DeviceKey::of(event.key_code().raw().saturating_sub(8)).is_none()
+        }
         InputEvent::PointerButton { event } => event.state() == ButtonState::Pressed,
-        InputEvent::PointerMotion { .. } | InputEvent::PointerMotionAbsolute { .. } | InputEvent::PointerAxis { .. } | InputEvent::TouchDown { .. } | InputEvent::TouchMotion { .. } => true,
+        InputEvent::PointerMotion { .. }
+        | InputEvent::PointerMotionAbsolute { .. }
+        | InputEvent::PointerAxis { .. }
+        | InputEvent::TouchDown { .. }
+        | InputEvent::TouchMotion { .. } => true,
         InputEvent::GestureSwipeBegin { .. }
         | InputEvent::GestureSwipeUpdate { .. }
         | InputEvent::GesturePinchBegin { .. }
         | InputEvent::GesturePinchUpdate { .. }
         | InputEvent::GestureHoldBegin { .. } => true,
-        InputEvent::TabletToolAxis { .. } | InputEvent::TabletToolTip { .. } | InputEvent::TabletToolButton { .. } => true,
+        InputEvent::TabletToolAxis { .. }
+        | InputEvent::TabletToolTip { .. }
+        | InputEvent::TabletToolButton { .. } => true,
         _ => false,
     }
 }
@@ -71,7 +80,10 @@ impl Subline {
             "tap" => true,
             "double-tap" if down => {
                 let now = std::time::Instant::now();
-                self.power.tapped_off.replace(now).is_some_and(|before| now.duration_since(before) <= DOUBLE_TAP)
+                self.power
+                    .tapped_off
+                    .replace(now)
+                    .is_some_and(|before| now.duration_since(before) <= DOUBLE_TAP)
             }
             _ => false,
         }
@@ -82,14 +94,26 @@ impl Subline {
         if !self.caps.libinput {
             return;
         }
-        let Some((micros, device)) = lag::stamp(event) else { return };
-        let lag = self.monotonic().saturating_sub(std::time::Duration::from_micros(micros));
+        let Some((micros, device)) = lag::stamp(event) else {
+            return;
+        };
+        let lag = self
+            .monotonic()
+            .saturating_sub(std::time::Duration::from_micros(micros));
         match self.input_lag.heard(lag) {
             Some(lag::Told::Began) => {
                 use smithay::backend::input::Device;
-                tracing::warn!(lag_ms = lag.as_millis() as u64, device = device.name(), "input read late: the main loop was held up");
+                tracing::warn!(
+                    lag_ms = lag.as_millis() as u64,
+                    device = device.name(),
+                    "input read late: the main loop was held up"
+                );
             }
-            Some(lag::Told::Ended { worst, events }) => tracing::info!(worst_ms = worst.as_millis() as u64, events, "input caught up"),
+            Some(lag::Told::Ended { worst, events }) => tracing::info!(
+                worst_ms = worst.as_millis() as u64,
+                events,
+                "input caught up"
+            ),
             None => {}
         }
     }
@@ -114,7 +138,13 @@ impl Subline {
                 | InputEvent::TouchFrame { .. }
         );
         // A pen over an app that takes it changes nothing the shell draws: it says when it does.
-        let pen = matches!(event, InputEvent::TabletToolAxis { .. } | InputEvent::TabletToolProximity { .. } | InputEvent::TabletToolTip { .. } | InputEvent::TabletToolButton { .. });
+        let pen = matches!(
+            event,
+            InputEvent::TabletToolAxis { .. }
+                | InputEvent::TabletToolProximity { .. }
+                | InputEvent::TabletToolTip { .. }
+                | InputEvent::TabletToolButton { .. }
+        );
         if local {
             self.redraw_where_input_is();
         } else if !pen {
@@ -130,19 +160,30 @@ impl Subline {
         // What wakes the screen does nothing else: no touch reaches an app unseen. Keys still go
         // on, for the system's (the power key); a pen's nearness too, or it would wake the screen
         // out of reach until lifted away and back.
-        if off && !matches!(event, InputEvent::Keyboard { .. } | InputEvent::TabletToolProximity { .. }) {
+        if off
+            && !matches!(
+                event,
+                InputEvent::Keyboard { .. } | InputEvent::TabletToolProximity { .. }
+            )
+        {
             return;
         }
         match event {
             InputEvent::Keyboard { event } => self.on_key::<I>(event, off),
             InputEvent::PointerMotionAbsolute { event } => self.pointer_motion_absolute::<I>(event),
-            InputEvent::PointerMotion { event } => self.pointer_by(event.delta(), event.delta_unaccel(), event.time()),
-            InputEvent::PointerButton { event } => self.pointer_button(event.button_code(), event.state(), event.time()),
+            InputEvent::PointerMotion { event } => {
+                self.pointer_by(event.delta(), event.delta_unaccel(), event.time())
+            }
+            InputEvent::PointerButton { event } => {
+                self.pointer_button(event.button_code(), event.state(), event.time())
+            }
             InputEvent::PointerAxis { event } => self.pointer_axis_event::<I>(event),
             InputEvent::TouchDown { event } => self.touch_down::<I>(event),
             InputEvent::TouchMotion { event } => self.touch_motion::<I>(event),
             InputEvent::TouchUp { event } => self.touch_up::<I>(event),
-            InputEvent::TouchFrame { event } => self.on_touch(event.time().micros(), TouchEvent::Frame),
+            InputEvent::TouchFrame { event } => {
+                self.on_touch(event.time().micros(), TouchEvent::Frame)
+            }
             InputEvent::TouchCancel { event } => self.touch_cancel::<I>(event),
             event @ (InputEvent::GestureSwipeBegin { .. }
             | InputEvent::GestureSwipeUpdate { .. }
@@ -153,13 +194,18 @@ impl Subline {
             | InputEvent::GestureHoldBegin { .. }
             | InputEvent::GestureHoldEnd { .. }) => self.touchpad_gesture(event),
             event @ InputEvent::SwitchToggle { .. } => self.switch_toggle(event),
-            event @ (InputEvent::TabletToolAxis { .. } | InputEvent::TabletToolProximity { .. } | InputEvent::TabletToolTip { .. } | InputEvent::TabletToolButton { .. }) => {
-                self.tablet_tool(event)
-            }
-            InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. } | InputEvent::Special(_) => {}
+            event @ (InputEvent::TabletToolAxis { .. }
+            | InputEvent::TabletToolProximity { .. }
+            | InputEvent::TabletToolTip { .. }
+            | InputEvent::TabletToolButton { .. }) => self.tablet_tool(event),
+            InputEvent::DeviceAdded { .. }
+            | InputEvent::DeviceRemoved { .. }
+            | InputEvent::Special(_) => {}
         }
         if std::mem::take(&mut self.pen.redraw)
-            && let Some(output) = self.touch_display_on(false).map(|i| self.displays.list[i].output.clone())
+            && let Some(output) = self
+                .touch_display_on(false)
+                .map(|i| self.displays.list[i].output.clone())
         {
             self.queue_redraw(&output);
             self.redraw_where_input_is();
@@ -175,7 +221,11 @@ impl Subline {
             return;
         }
         let pip = self.pip_at(pos);
-        let drawer = if pip.is_some() { None } else { self.drawer_at(pos) };
+        let drawer = if pip.is_some() {
+            None
+        } else {
+            self.drawer_at(pos)
+        };
         let drawn = drawer.and_then(|_| self.drawer_window_at(pos));
         if self.pip_take_keys(pip.clone()) | self.drawer_take_keys(drawn) {
             self.keyboard_focus_update();
@@ -189,11 +239,23 @@ impl Subline {
             }
             return;
         }
-        let layer = |s: &Self, layers| s.layer_surface_under(pos, layers).and_then(|(surface, _)| s.layer_of(&surface)).map(|(_, l)| l);
-        let on_layer = layer(self, crate::layers::ABOVE_WINDOWS).or_else(|| self.window_at(pos).is_none().then(|| layer(self, crate::layers::UNDER_WINDOWS)).flatten());
+        let layer = |s: &Self, layers| {
+            s.layer_surface_under(pos, layers)
+                .and_then(|(surface, _)| s.layer_of(&surface))
+                .map(|(_, l)| l)
+        };
+        let on_layer = layer(self, crate::layers::ABOVE_WINDOWS).or_else(|| {
+            self.window_at(pos)
+                .is_none()
+                .then(|| layer(self, crate::layers::UNDER_WINDOWS))
+                .flatten()
+        });
         let was = self.layer_focus.take();
         if let Some(layer) = on_layer {
-            self.layer_focus = layer.can_receive_keyboard_focus().then(|| layer.wl_surface().clone()).or(was);
+            self.layer_focus = layer
+                .can_receive_keyboard_focus()
+                .then(|| layer.wl_surface().clone())
+                .or(was);
             self.keyboard_focus_update();
             return;
         }

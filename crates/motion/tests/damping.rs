@@ -33,7 +33,10 @@ fn what_is_let_go_of_swings_by_the_damping_unless_motion_is_reduced() {
     aimed.aim(1.0, now, 20.0);
     let mut t = Duration::ZERO;
     while t < Duration::from_secs(1) {
-        assert!(aimed.value(now + t) <= 1.0 + 1e-9, "aimed, it stays critical");
+        assert!(
+            aimed.value(now + t) <= 1.0 + 1e-9,
+            "aimed, it stays critical"
+        );
         t += Duration::from_millis(1);
     }
 
@@ -43,7 +46,10 @@ fn what_is_let_go_of_swings_by_the_damping_unless_motion_is_reduced() {
     camera.aim((1.0, 1.0), now, 20.0);
     let mut t = Duration::ZERO;
     while t < Duration::from_secs(1) {
-        assert!(camera.view_zoom(now + t) <= 1.0 + 1e-9, "the camera stays critical");
+        assert!(
+            camera.view_zoom(now + t) <= 1.0 + 1e-9,
+            "the camera stays critical"
+        );
         t += Duration::from_millis(1);
     }
 
@@ -56,7 +62,10 @@ fn what_is_let_go_of_swings_by_the_damping_unless_motion_is_reduced() {
         furthest = furthest.max(reveal.value(now + t));
         t += Duration::from_millis(1);
     }
-    assert!(furthest > 1.05, "a panel let go swings past open: {furthest}");
+    assert!(
+        furthest > 1.05,
+        "a panel let go swings past open: {furthest}"
+    );
 
     set_pace(3.0);
     assert_eq!(damping(), 1.0, "reduced motion forces critical");

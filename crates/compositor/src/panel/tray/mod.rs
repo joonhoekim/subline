@@ -43,9 +43,24 @@ pub(super) enum Hit {
 }
 
 /// The items' cells, side by side and row under row, from `loc`.
-pub(super) fn cells(loc: Point<i32, Logical>, width: i32, count: usize) -> Vec<Rectangle<i32, Logical>> {
+pub(super) fn cells(
+    loc: Point<i32, Logical>,
+    width: i32,
+    count: usize,
+) -> Vec<Rectangle<i32, Logical>> {
     let w = (width - 2 * PAD) / COLUMNS;
-    (0..count as i32).map(|i| Rectangle::new((loc.x + PAD + (i % COLUMNS) * w, loc.y + PAD + (i / COLUMNS) * CELL_H).into(), (w, CELL_H).into())).collect()
+    (0..count as i32)
+        .map(|i| {
+            Rectangle::new(
+                (
+                    loc.x + PAD + (i % COLUMNS) * w,
+                    loc.y + PAD + (i / COLUMNS) * CELL_H,
+                )
+                    .into(),
+                (w, CELL_H).into(),
+            )
+        })
+        .collect()
 }
 
 pub(super) fn grid_h(count: usize) -> i32 {
@@ -53,7 +68,14 @@ pub(super) fn grid_h(count: usize) -> i32 {
 }
 
 /// A menu's head (back, and its name), then a row for each entry, from `loc`.
-pub(super) fn rows(loc: Point<i32, Logical>, width: i32, node: Option<&Node>) -> (Rectangle<i32, Logical>, Vec<(Rectangle<i32, Logical>, usize)>) {
+pub(super) fn rows(
+    loc: Point<i32, Logical>,
+    width: i32,
+    node: Option<&Node>,
+) -> (
+    Rectangle<i32, Logical>,
+    Vec<(Rectangle<i32, Logical>, usize)>,
+) {
     let head = Rectangle::new(loc, (width, HEAD_H).into());
     let mut y = loc.y + HEAD_H;
     let mut out = Vec::new();
@@ -66,7 +88,14 @@ pub(super) fn rows(loc: Point<i32, Logical>, width: i32, node: Option<&Node>) ->
 }
 
 pub(super) fn menu_h(node: Option<&Node>) -> i32 {
-    HEAD_H + node.map_or(0, |n| n.children.iter().map(|c| if c.separator { SEPARATOR_H } else { ROW_H }).sum::<i32>()) + PAD / 2
+    HEAD_H
+        + node.map_or(0, |n| {
+            n.children
+                .iter()
+                .map(|c| if c.separator { SEPARATOR_H } else { ROW_H })
+                .sum::<i32>()
+        })
+        + PAD / 2
 }
 
 struct TrayTouch {
@@ -124,16 +153,30 @@ impl TrayView {
     }
 
     fn title(&self, tray: &Tray, level: usize) -> String {
-        let Some((key, path)) = &self.menu else { return String::new() };
+        let Some((key, path)) = &self.menu else {
+            return String::new();
+        };
         if level <= 1 {
-            return tray.item(key).map_or_else(String::new, |i| i.name().to_owned());
+            return tray
+                .item(key)
+                .map_or_else(String::new, |i| i.name().to_owned());
         }
         let parent = self.node(tray, level - 1);
-        parent.and_then(|p| p.children.iter().find(|c| Some(c.id) == path.get(level - 2).copied())).map_or_else(String::new, |c| c.label.clone())
+        parent
+            .and_then(|p| {
+                p.children
+                    .iter()
+                    .find(|c| Some(c.id) == path.get(level - 2).copied())
+            })
+            .map_or_else(String::new, |c| c.label.clone())
     }
 
     fn level_h(&self, tray: &Tray, level: usize) -> i32 {
-        if level == 0 { grid_h(tray.shown().count()) } else { menu_h(self.node(tray, level)) }
+        if level == 0 {
+            grid_h(tray.shown().count())
+        } else {
+            menu_h(self.node(tray, level))
+        }
     }
 
     pub fn animating(&self) -> bool {
@@ -195,7 +238,13 @@ impl TrayView {
 }
 
 impl Panel {
-    pub(crate) fn tray_size(&mut self, cx: &Cx, kit: &mut PageKit, _paint: &mut Paint, max_h: i32) -> Size<i32, Logical> {
+    pub(crate) fn tray_size(
+        &mut self,
+        cx: &Cx,
+        kit: &mut PageKit,
+        _paint: &mut Paint,
+        max_h: i32,
+    ) -> Size<i32, Logical> {
         let width = crate::notify::notes_width(cx.viewport);
         let tray = &*kit.providers.tray;
         let pos = self.tray.depth.value(cx.frame).max(0.0);
@@ -207,7 +256,12 @@ impl Panel {
         (width, (h.round() as i32).min(max_h)).into()
     }
 
-    pub(super) fn tray_rect(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Option<Rectangle<i32, Logical>> {
+    pub(super) fn tray_rect(
+        &mut self,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+    ) -> Option<Rectangle<i32, Logical>> {
         self.page_rect(PageId::Tray, cx, kit, paint)
     }
 
@@ -220,11 +274,21 @@ impl Panel {
         (menu_h(self.tray.node(tray, level)) - rect.size.h).max(0) as f64
     }
 
-    pub(super) fn tray_hit(&self, tray: &Tray, rect: Rectangle<i32, Logical>, pos: Point<f64, Logical>, now: Instant) -> Option<Hit> {
+    pub(super) fn tray_hit(
+        &self,
+        tray: &Tray,
+        rect: Rectangle<i32, Logical>,
+        pos: Point<f64, Logical>,
+        now: Instant,
+    ) -> Option<Hit> {
         let level = self.tray.level();
         if level == 0 {
             let shown: Vec<&Item> = tray.shown().collect();
-            return cells(rect.loc, rect.size.w, shown.len()).iter().zip(shown).find(|(r, _)| r.to_f64().contains(pos)).map(|(_, i)| Hit::Item(i.key.clone()));
+            return cells(rect.loc, rect.size.w, shown.len())
+                .iter()
+                .zip(shown)
+                .find(|(r, _)| r.to_f64().contains(pos))
+                .map(|(_, i)| Hit::Item(i.key.clone()));
         }
         let node = self.tray.node(tray, level);
         let top = rect.loc - Point::from((0, self.tray.scroll.value(now).round() as i32));
@@ -233,7 +297,11 @@ impl Panel {
             return Some(Hit::Back);
         }
         let node = node?;
-        rows.iter().find(|(r, _)| r.to_f64().contains(pos)).map(|(_, i)| &node.children[*i]).filter(|c| !c.separator).map(|c| Hit::Row(c.id))
+        rows.iter()
+            .find(|(r, _)| r.to_f64().contains(pos))
+            .map(|(_, i)| &node.children[*i])
+            .filter(|c| !c.separator)
+            .map(|c| Hit::Row(c.id))
     }
 }
 
@@ -241,19 +309,34 @@ impl Panel {
 impl Subline {
     /// A held item's long press come due: its menu slides in, or the app is asked for its own.
     fn tray_held(&mut self, output: &Output, press: LongPress) {
-        let Some(i) = self.displays.index(output) else { return };
+        let Some(i) = self.displays.index(output) else {
+            return;
+        };
         let panel = &mut self.displays.list[i].desk.shell.panel;
-        let Some(hold) = panel.tray.hold.as_mut().filter(|h| h.press == press && !h.fired) else { return };
+        let Some(hold) = panel
+            .tray
+            .hold
+            .as_mut()
+            .filter(|h| h.press == press && !h.fired)
+        else {
+            return;
+        };
         hold.fired = true;
         let (key, pos) = (hold.key.clone(), hold.pos);
-        let Some(item) = self.providers.tray.item(&key).cloned() else { return };
+        let Some(item) = self.providers.tray.item(&key).cloned() else {
+            return;
+        };
         self.cue(crate::feedback::Cue::Tick);
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let panel = &mut self.displays.list[i].desk.shell.panel;
         if item.menu.is_some() {
             panel.tray_open_menu(&self.providers, &key, now, omega);
         } else {
-            self.providers.tray_command(TrayCommand::ContextMenu { key, x: pos.x.round() as i32, y: pos.y.round() as i32 });
+            self.providers.tray_command(TrayCommand::ContextMenu {
+                key,
+                x: pos.x.round() as i32,
+                y: pos.y.round() as i32,
+            });
             panel.settle(PanelKind::Notifications, false, now, omega);
         }
         self.request_redraw();
@@ -293,18 +376,46 @@ mod tests {
         assert_eq!(c[3].loc.x, 112 + 3 * 120);
         assert_eq!(c[4].loc, Point::from((112, 62 + CELL_H)));
         assert_eq!(grid_h(6), 2 * PAD + 2 * CELL_H);
-        assert_eq!(grid_h(0), 2 * PAD + CELL_H, "never nothing while it slides away");
+        assert_eq!(
+            grid_h(0),
+            2 * PAD + CELL_H,
+            "never nothing while it slides away"
+        );
     }
 
     #[test]
     fn a_menu_is_its_head_and_rows() {
-        let sep = Node { id: 2, separator: true, ..Node::default() };
-        let row = |id| Node { id, label: "x".into(), enabled: true, ..Node::default() };
-        let node = Node { children: vec![row(1), sep, row(3)], ..Node::default() };
+        let sep = Node {
+            id: 2,
+            separator: true,
+            ..Node::default()
+        };
+        let row = |id| Node {
+            id,
+            label: "x".into(),
+            enabled: true,
+            ..Node::default()
+        };
+        let node = Node {
+            children: vec![row(1), sep, row(3)],
+            ..Node::default()
+        };
         let (head, rows) = rows(Point::from((0, 10)), 300, Some(&node));
         assert_eq!(head, Rectangle::new((0, 10).into(), (300, HEAD_H).into()));
-        assert_eq!(rows.iter().map(|(r, _)| (r.loc.y, r.size.h)).collect::<Vec<_>>(), [(10 + HEAD_H, ROW_H), (10 + HEAD_H + ROW_H, SEPARATOR_H), (10 + HEAD_H + ROW_H + SEPARATOR_H, ROW_H)]);
-        assert_eq!(menu_h(Some(&node)), HEAD_H + 2 * ROW_H + SEPARATOR_H + PAD / 2);
+        assert_eq!(
+            rows.iter()
+                .map(|(r, _)| (r.loc.y, r.size.h))
+                .collect::<Vec<_>>(),
+            [
+                (10 + HEAD_H, ROW_H),
+                (10 + HEAD_H + ROW_H, SEPARATOR_H),
+                (10 + HEAD_H + ROW_H + SEPARATOR_H, ROW_H)
+            ]
+        );
+        assert_eq!(
+            menu_h(Some(&node)),
+            HEAD_H + 2 * ROW_H + SEPARATOR_H + PAD / 2
+        );
         assert_eq!(menu_h(None), HEAD_H + PAD / 2, "not read yet");
     }
 }

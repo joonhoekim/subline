@@ -8,7 +8,10 @@ pub fn answer(text: &str) -> Option<String> {
     if !tokens.iter().any(|t| matches!(t, Token::Op(_))) {
         return None;
     }
-    let mut parser = Parser { tokens: &tokens, at: 0 };
+    let mut parser = Parser {
+        tokens: &tokens,
+        at: 0,
+    };
     let value = parser.sum()?;
     (parser.at == tokens.len() && value.is_finite()).then(|| written(value))
 }
@@ -139,7 +142,11 @@ fn written(value: f64) -> String {
     let digits = (11 - value.abs().log10().floor() as i32).clamp(0, 15) as usize;
     let text = format!("{value:.digits$}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text.is_empty() || text == "-0" { "0".to_owned() } else { text.to_owned() }
+    if text.is_empty() || text == "-0" {
+        "0".to_owned()
+    } else {
+        text.to_owned()
+    }
 }
 
 #[cfg(test)]
@@ -165,7 +172,9 @@ mod tests {
 
     #[test]
     fn not_arithmetic() {
-        for t in ["", "42", "firefox", "1/0", "(1+2", "1+", "1..2+1", "*2", "2 3+1"] {
+        for t in [
+            "", "42", "firefox", "1/0", "(1+2", "1+", "1..2+1", "*2", "2 3+1",
+        ] {
             assert_eq!(answer(t), None, "{t:?}");
         }
     }

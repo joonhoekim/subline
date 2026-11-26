@@ -7,8 +7,9 @@
 use std::{
     process::Command,
     sync::{
-        Arc, mpsc,
+        Arc,
         atomic::{AtomicU64, Ordering},
+        mpsc,
     },
     time::{Duration, Instant},
 };
@@ -27,7 +28,9 @@ use zbus::{
     zvariant::OwnedObjectPath,
 };
 
-use super::{Audio, Domain, Failure, Network, Periods, Power, Radio, Schedule, Times, Update, WifiList};
+use super::{
+    Audio, Domain, Failure, Network, Periods, Power, Radio, Schedule, Times, Update, WifiList,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BluetoothOp {
@@ -44,12 +47,23 @@ pub enum SystemCommand {
     /// NetworkManager is asked to look for networks.
     WifiScan,
     /// Onto a network: its saved connection, or a new one with the password given.
-    WifiConnect { network: subline_services::wifi::Network, device: String, password: Option<String> },
+    WifiConnect {
+        network: subline_services::wifi::Network,
+        device: String,
+        password: Option<String>,
+    },
     /// The adapter's power, and whether to look for devices once it is on.
-    Bluetooth { on: bool, scan: bool },
+    Bluetooth {
+        on: bool,
+        scan: bool,
+    },
     /// The adapter looks for devices, or stops.
     BluetoothScan(bool),
-    BluetoothDevice { path: String, name: String, op: BluetoothOp },
+    BluetoothDevice {
+        path: String,
+        name: String,
+        op: BluetoothOp,
+    },
     /// The Wi-Fi device up as an access point, or back.
     Hotspot(bool),
     /// Every radio blocked by software, or let go.
@@ -62,11 +76,17 @@ pub enum SystemCommand {
     /// The battery held at its charge limit, or charged full.
     ChargeLimit(bool),
     /// A saved VPN connection brought up, or taken down by its active connection.
-    Vpn { path: String, active: Option<String> },
+    Vpn {
+        path: String,
+        active: Option<String>,
+    },
     /// 0..1 of the backlight's range.
     Brightness(f64),
     /// A LED in /sys/class/leds set to `value`.
-    Torch { name: String, value: u32 },
+    Torch {
+        name: String,
+        value: u32,
+    },
     Volume(f64),
     VolumeStep(f64),
     ToggleMute,
@@ -96,14 +116,27 @@ impl SystemCommand {
     /// The control domain whose reading it changes.
     fn domain(&self) -> Option<Domain> {
         match self {
-            SystemCommand::Wifi(_) | SystemCommand::Hotspot(_) | SystemCommand::Airplane(_) => Some(Domain::Network),
+            SystemCommand::Wifi(_) | SystemCommand::Hotspot(_) | SystemCommand::Airplane(_) => {
+                Some(Domain::Network)
+            }
             SystemCommand::WifiScan | SystemCommand::WifiConnect { .. } => Some(Domain::WifiList),
             SystemCommand::DefaultNode(_) => Some(Domain::Sound),
-            SystemCommand::Bluetooth { .. } | SystemCommand::BluetoothScan(_) | SystemCommand::BluetoothDevice { .. } => None,
-            SystemCommand::PowerSaver(_) | SystemCommand::PowerProfile(_) | SystemCommand::ChargeLimit(_) => Some(Domain::Power),
+            SystemCommand::Bluetooth { .. }
+            | SystemCommand::BluetoothScan(_)
+            | SystemCommand::BluetoothDevice { .. } => None,
+            SystemCommand::PowerSaver(_)
+            | SystemCommand::PowerProfile(_)
+            | SystemCommand::ChargeLimit(_) => Some(Domain::Power),
             SystemCommand::Vpn { .. } => Some(Domain::Vpn),
-            SystemCommand::Volume(_) | SystemCommand::VolumeStep(_) | SystemCommand::ToggleMute | SystemCommand::ToggleMicMute => Some(Domain::Audio),
-            SystemCommand::Brightness(_) | SystemCommand::Torch { .. } | SystemCommand::Sound(_) | SystemCommand::Reboot | SystemCommand::PowerOff => None,
+            SystemCommand::Volume(_)
+            | SystemCommand::VolumeStep(_)
+            | SystemCommand::ToggleMute
+            | SystemCommand::ToggleMicMute => Some(Domain::Audio),
+            SystemCommand::Brightness(_)
+            | SystemCommand::Torch { .. }
+            | SystemCommand::Sound(_)
+            | SystemCommand::Reboot
+            | SystemCommand::PowerOff => None,
         }
     }
 }
@@ -206,7 +239,11 @@ const LOGIN: &str = "org.freedesktop.login1";
 fn bluetooth_adapter(conn: &Connection) -> Option<(String, Vec<OwnedObjectPath>)> {
     let objects = bluez::objects(conn).ok()?;
     let (adapter, devices) = subline_services::bluetooth::read(&objects);
-    let connected = devices.into_iter().filter(|d| d.connected).filter_map(|d| OwnedObjectPath::try_from(d.path).ok()).collect();
+    let connected = devices
+        .into_iter()
+        .filter(|d| d.connected)
+        .filter_map(|d| OwnedObjectPath::try_from(d.path).ok())
+        .collect();
     Some((adapter?.path, connected))
 }
 
@@ -218,8 +255,12 @@ fn bluetooth_reconnect(conn: &Connection, devices: Vec<OwnedObjectPath>) {
         std::thread::spawn(move || {
             for _ in 0..5 {
                 std::thread::sleep(Duration::from_secs(2));
-                let Ok(device) = proxy(&conn, BLUEZ, path.as_str(), bluez::DEVICE) else { return };
-                if device.get_property::<bool>("Connected").unwrap_or(false) || device.call_method("Connect", &()).is_ok() {
+                let Ok(device) = proxy(&conn, BLUEZ, path.as_str(), bluez::DEVICE) else {
+                    return;
+                };
+                if device.get_property::<bool>("Connected").unwrap_or(false)
+                    || device.call_method("Connect", &()).is_ok()
+                {
                     return;
                 }
             }
@@ -230,15 +271,37 @@ fn bluetooth_reconnect(conn: &Connection, devices: Vec<OwnedObjectPath>) {
 
 impl Services {
     fn connect(out: channel::Sender<Update>) -> Self {
-        let system = Connection::system().inspect_err(|err| tracing::warn!(%err, "system bus")).ok();
-        Self { system, out, reconnect: Vec::new(), wifi_switches: Arc::default(), wifi_joins: Arc::default(), wifi_scanned: Arc::default(), battery: Default::default(), profiles: Default::default(), not_vpns: Default::default() }
+        let system = Connection::system()
+            .inspect_err(|err| tracing::warn!(%err, "system bus"))
+            .ok();
+        Self {
+            system,
+            out,
+            reconnect: Vec::new(),
+            wifi_switches: Arc::default(),
+            wifi_joins: Arc::default(),
+            wifi_scanned: Arc::default(),
+            battery: Default::default(),
+            profiles: Default::default(),
+            not_vpns: Default::default(),
+        }
     }
 
-    fn proxy<'a>(conn: &'a Option<Connection>, dest: &'static str, path: &'static str, iface: &'static str) -> Option<Proxy<'a>> {
+    fn proxy<'a>(
+        conn: &'a Option<Connection>,
+        dest: &'static str,
+        path: &'static str,
+        iface: &'static str,
+    ) -> Option<Proxy<'a>> {
         proxy(conn.as_ref()?, dest, path, iface).ok()
     }
 
-    fn sys(&self, dest: &'static str, path: &'static str, iface: &'static str) -> Option<Proxy<'_>> {
+    fn sys(
+        &self,
+        dest: &'static str,
+        path: &'static str,
+        iface: &'static str,
+    ) -> Option<Proxy<'_>> {
         Self::proxy(&self.system, dest, path, iface)
     }
 
@@ -247,7 +310,11 @@ impl Services {
         let result: Result<(), String> = match command {
             SystemCommand::Wifi(on) => self.wifi(on),
             SystemCommand::WifiScan => self.wifi_scan(),
-            SystemCommand::WifiConnect { network, device, password } => self.wifi_connect(network, device, password),
+            SystemCommand::WifiConnect {
+                network,
+                device,
+                password,
+            } => self.wifi_connect(network, device, password),
             SystemCommand::Hotspot(on) => self.hotspot(on),
             SystemCommand::BluetoothScan(on) => self.bluetooth_scan(on),
             SystemCommand::BluetoothDevice { path, name, op } => {
@@ -255,10 +322,25 @@ impl Services {
                 Ok(())
             }
             SystemCommand::Airplane(on) => airplane(on),
-            SystemCommand::DefaultNode(id) => run(&tool("SUBLINE_WPCTL", "wpctl"), &["set-default", &id.to_string()]),
+            SystemCommand::DefaultNode(id) => run(
+                &tool("SUBLINE_WPCTL", "wpctl"),
+                &["set-default", &id.to_string()],
+            ),
             SystemCommand::Bluetooth { on, scan } => self.bluetooth(on, scan),
-            SystemCommand::PowerSaver(on) => self.set(PROFILES, "/net/hadess/PowerProfiles", PROFILES, "ActiveProfile", if on { "power-saver" } else { "balanced" }),
-            SystemCommand::PowerProfile(profile) => self.set(PROFILES, "/net/hadess/PowerProfiles", PROFILES, "ActiveProfile", profile),
+            SystemCommand::PowerSaver(on) => self.set(
+                PROFILES,
+                "/net/hadess/PowerProfiles",
+                PROFILES,
+                "ActiveProfile",
+                if on { "power-saver" } else { "balanced" },
+            ),
+            SystemCommand::PowerProfile(profile) => self.set(
+                PROFILES,
+                "/net/hadess/PowerProfiles",
+                PROFILES,
+                "ActiveProfile",
+                profile,
+            ),
             SystemCommand::ChargeLimit(on) => self.charge_limit(on),
             SystemCommand::Vpn { path, active } => self.vpn(path, active),
             SystemCommand::Brightness(fraction) => brightness(self, fraction),
@@ -267,23 +349,53 @@ impl Services {
                 if step > 0.0 {
                     unmute();
                 }
-                let arg = format!("{:.0}%{}", step.abs() * 100.0, if step > 0.0 { "+" } else { "-" });
-                run(&wpctl(), &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &arg])
+                let arg = format!(
+                    "{:.0}%{}",
+                    step.abs() * 100.0,
+                    if step > 0.0 { "+" } else { "-" }
+                );
+                run(
+                    &wpctl(),
+                    &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &arg],
+                )
             }
-            SystemCommand::ToggleMute => run(&wpctl(), &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
-            SystemCommand::ToggleMicMute => run(&wpctl(), &["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]),
+            SystemCommand::ToggleMute => {
+                run(&wpctl(), &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+            }
+            SystemCommand::ToggleMicMute => {
+                run(&wpctl(), &["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"])
+            }
             SystemCommand::Volume(v) => {
                 if v > 0.0 {
                     unmute();
                 }
-                run(&wpctl(), &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", v.clamp(0.0, 1.0))])
+                run(
+                    &wpctl(),
+                    &[
+                        "set-volume",
+                        "@DEFAULT_AUDIO_SINK@",
+                        &format!("{:.2}", v.clamp(0.0, 1.0)),
+                    ],
+                )
             }
             SystemCommand::Sound(name) => {
                 super::sound::play(name);
                 Ok(())
             }
-            SystemCommand::Reboot => self.call(LOGIN, "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "Reboot", false),
-            SystemCommand::PowerOff => self.call(LOGIN, "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PowerOff", false),
+            SystemCommand::Reboot => self.call(
+                LOGIN,
+                "/org/freedesktop/login1",
+                "org.freedesktop.login1.Manager",
+                "Reboot",
+                false,
+            ),
+            SystemCommand::PowerOff => self.call(
+                LOGIN,
+                "/org/freedesktop/login1",
+                "org.freedesktop.login1.Manager",
+                "PowerOff",
+                false,
+            ),
         };
         if let Err(err) = result {
             tracing::warn!(%err, "system");
@@ -293,7 +405,14 @@ impl Services {
         }
     }
 
-    fn set<T>(&self, dest: &'static str, path: &'static str, iface: &'static str, name: &str, value: T) -> Result<(), String>
+    fn set<T>(
+        &self,
+        dest: &'static str,
+        path: &'static str,
+        iface: &'static str,
+        name: &str,
+        value: T,
+    ) -> Result<(), String>
     where
         T: Into<zbus::zvariant::Value<'static>> + 'static,
     {
@@ -306,7 +425,13 @@ impl Services {
     fn wifi(&self, on: bool) -> Result<(), String> {
         let switch = self.wifi_switches.fetch_add(1, Ordering::SeqCst) + 1;
         self.wifi_joins.fetch_add(1, Ordering::SeqCst);
-        let result = self.set(NM, "/org/freedesktop/NetworkManager", NM, "WirelessEnabled", on);
+        let result = self.set(
+            NM,
+            "/org/freedesktop/NetworkManager",
+            NM,
+            "WirelessEnabled",
+            on,
+        );
         let (Ok(()), Some(conn)) = (&result, self.system.clone()) else {
             let _ = self.out.send(Update::Turn(Radio::Wifi, Step::Failed));
             return result;
@@ -314,7 +439,17 @@ impl Services {
         let (out, switches) = (self.out.clone(), self.wifi_switches.clone());
         let (joins, scanned) = (self.wifi_joins.clone(), self.wifi_scanned.clone());
         std::thread::spawn(move || {
-            let reader = Services { system: Some(conn.clone()), out: out.clone(), reconnect: Vec::new(), wifi_switches: switches.clone(), wifi_joins: joins, wifi_scanned: scanned, battery: Default::default(), profiles: Default::default(), not_vpns: Default::default() };
+            let reader = Services {
+                system: Some(conn.clone()),
+                out: out.clone(),
+                reconnect: Vec::new(),
+                wifi_switches: switches.clone(),
+                wifi_joins: joins,
+                wifi_scanned: scanned,
+                battery: Default::default(),
+                profiles: Default::default(),
+                not_vpns: Default::default(),
+            };
             let mut follow = Follow::new(Instant::now());
             let mut shown = None;
             loop {
@@ -348,15 +483,29 @@ impl Services {
         if !on {
             self.reconnect = connected;
         }
-        let reconnect = if on { std::mem::take(&mut self.reconnect) } else { Vec::new() };
+        let reconnect = if on {
+            std::mem::take(&mut self.reconnect)
+        } else {
+            Vec::new()
+        };
         let out = self.out.clone();
         std::thread::spawn(move || {
             let adapter = proxy(&conn, BLUEZ, adapter, ADAPTER);
-            let result = adapter.as_ref().map_err(Clone::clone).and_then(|p| p.set_property("Powered", on).map_err(zbus::Error::from));
+            let result = adapter
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|p| p.set_property("Powered", on).map_err(zbus::Error::from));
             if let Err(err) = &result {
                 tracing::warn!(%err, on, "bluetooth power");
             }
-            let _ = out.send(Update::Turn(Radio::Bluetooth, if result.is_ok() { Step::Done } else { Step::Failed }));
+            let _ = out.send(Update::Turn(
+                Radio::Bluetooth,
+                if result.is_ok() {
+                    Step::Done
+                } else {
+                    Step::Failed
+                },
+            ));
             if let (Ok(()), Ok(adapter), true) = (result, adapter, on) {
                 if scan && let Err(err) = adapter.call_method("StartDiscovery", &()) {
                     tracing::warn!(%err, "bluetooth discovery");
@@ -367,9 +516,19 @@ impl Services {
         Ok(())
     }
 
-    fn call(&self, dest: &'static str, path: &'static str, iface: &'static str, method: &str, arg: bool) -> Result<(), String> {
+    fn call(
+        &self,
+        dest: &'static str,
+        path: &'static str,
+        iface: &'static str,
+        method: &str,
+        arg: bool,
+    ) -> Result<(), String> {
         let proxy = self.sys(dest, path, iface).ok_or("no system bus")?;
-        proxy.call_method(method, &(arg,)).map(|_| ()).map_err(|e| e.to_string())
+        proxy
+            .call_method(method, &(arg,))
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     fn read(&self, domain: Domain) -> Option<Update> {
@@ -379,10 +538,25 @@ impl Services {
             Domain::Sound => Update::Sound(sound()?),
             Domain::Audio => {
                 let mic_muted = level("@DEFAULT_AUDIO_SOURCE@").map(|(_, muted)| muted);
-                Update::Audio(level("@DEFAULT_AUDIO_SINK@").map_or(Audio { mic_muted, ..Audio::default() }, |(v, muted)| Audio { volume: Some(v), muted, mic_muted }))
+                Update::Audio(level("@DEFAULT_AUDIO_SINK@").map_or(
+                    Audio {
+                        mic_muted,
+                        ..Audio::default()
+                    },
+                    |(v, muted)| Audio {
+                        volume: Some(v),
+                        muted,
+                        mic_muted,
+                    },
+                ))
             }
             Domain::Power => Update::Power(self.power()),
-            Domain::Vpn => Update::Vpns(self.system.as_ref().map(|conn| nm::vpns(conn, &mut self.not_vpns.lock().unwrap())).unwrap_or_default()),
+            Domain::Vpn => Update::Vpns(
+                self.system
+                    .as_ref()
+                    .map(|conn| nm::vpns(conn, &mut self.not_vpns.lock().unwrap()))
+                    .unwrap_or_default(),
+            ),
             _ => return None,
         })
     }
@@ -390,24 +564,44 @@ impl Services {
     /// NetworkManager's view; without it, whether a wireless interface is up.
     fn network(&self) -> Network {
         let nm = self.sys(NM, "/org/freedesktop/NetworkManager", NM);
-        let Some(wifi) = nm.as_ref().and_then(|p| p.get_property::<bool>("WirelessEnabled").ok()) else {
+        let Some(wifi) = nm
+            .as_ref()
+            .and_then(|p| p.get_property::<bool>("WirelessEnabled").ok())
+        else {
             return super::sampler::network(&super::root());
         };
         let conn = self.system.as_ref();
-        let active = |path: &OwnedObjectPath| -> Option<Proxy<'_>> { proxy(conn?, NM, path.clone(), "org.freedesktop.NetworkManager.Connection.Active").ok() };
-        let connection = nm.as_ref().and_then(|p| p.get_property::<OwnedObjectPath>("PrimaryConnection").ok()).filter(|p| p.as_str() != "/").and_then(|path| active(&path)?.get_property::<String>("Id").ok());
+        let active = |path: &OwnedObjectPath| -> Option<Proxy<'_>> {
+            proxy(
+                conn?,
+                NM,
+                path.clone(),
+                "org.freedesktop.NetworkManager.Connection.Active",
+            )
+            .ok()
+        };
+        let connection = nm
+            .as_ref()
+            .and_then(|p| p.get_property::<OwnedObjectPath>("PrimaryConnection").ok())
+            .filter(|p| p.as_str() != "/")
+            .and_then(|path| active(&path)?.get_property::<String>("Id").ok());
         let ap = conn.and_then(nm::ap_device);
         let hotspot = conn.filter(|_| ap.is_some()).and_then(nm::hotspot);
         let hotspot_path = hotspot.as_ref().map(|(path, _)| path);
         let up: Vec<String> = nm
             .as_ref()
-            .and_then(|p| p.get_property::<Vec<OwnedObjectPath>>("ActiveConnections").ok())
+            .and_then(|p| {
+                p.get_property::<Vec<OwnedObjectPath>>("ActiveConnections")
+                    .ok()
+            })
             .unwrap_or_default()
             .iter()
             .filter(|path| Some(*path) != hotspot_path)
             .filter_map(|path| {
                 let a = active(path)?;
-                a.get_property::<u32>("State").is_ok_and(|s| s == ACTIVE_ACTIVATED).then(|| a.get_property::<String>("Type").ok())?
+                a.get_property::<u32>("State")
+                    .is_ok_and(|s| s == ACTIVE_ACTIVATED)
+                    .then(|| a.get_property::<String>("Type").ok())?
             })
             .collect();
         let wifi_up = up.iter().any(|kind| kind == "802-11-wireless");
@@ -416,25 +610,52 @@ impl Services {
         let airplane = subline_sysinfo::rfkill::airplane(&super::root());
         let hotspot_on = ap.map(|_| hotspot.is_some());
         let hotspot_ssid = hotspot.map(|(_, ssid)| ssid);
-        Network { wifi: Some(wifi), connection, wifi_up, wireless, signal: signal.filter(|_| wifi_up), connecting: connecting && !wifi_up, airplane, hotspot: hotspot_on, hotspot_ssid, vpn }
+        Network {
+            wifi: Some(wifi),
+            connection,
+            wifi_up,
+            wireless,
+            signal: signal.filter(|_| wifi_up),
+            connecting: connecting && !wifi_up,
+            airplane,
+            hotspot: hotspot_on,
+            hotspot_ssid,
+            vpn,
+        }
     }
 
     /// Whether there is a Wi-Fi device, the signal of its access point, and whether it is on its
     /// way up; the one that is up, else one that is coming up, else the first.
     fn wifi_device(&self) -> (bool, Option<u8>, bool) {
-        let Some(conn) = self.system.as_ref() else { return (false, None, false) };
-        let Some((state, path)) = nm::wifi_devices(conn).into_iter().max_by_key(|(state, _)| *state) else { return (false, None, false) };
+        let Some(conn) = self.system.as_ref() else {
+            return (false, None, false);
+        };
+        let Some((state, path)) = nm::wifi_devices(conn)
+            .into_iter()
+            .max_by_key(|(state, _)| *state)
+        else {
+            return (false, None, false);
+        };
         let signal = proxy(conn, NM, path, WIRELESS)
             .ok()
             .and_then(|w| w.get_property::<OwnedObjectPath>("ActiveAccessPoint").ok())
             .filter(|ap| ap.as_str() != "/")
-            .and_then(|ap| proxy(conn, NM, ap, "org.freedesktop.NetworkManager.AccessPoint").ok()?.get_property::<u8>("Strength").ok());
+            .and_then(|ap| {
+                proxy(conn, NM, ap, "org.freedesktop.NetworkManager.AccessPoint")
+                    .ok()?
+                    .get_property::<u8>("Strength")
+                    .ok()
+            });
         (true, signal, device_connecting(state))
     }
 
     fn wifi_scan(&self) -> Result<(), String> {
-        let Some(conn) = self.system.as_ref() else { return Ok(()) };
-        let Some((_, device)) = nm::wifi_devices(conn).into_iter().next() else { return Ok(()) };
+        let Some(conn) = self.system.as_ref() else {
+            return Ok(());
+        };
+        let Some((_, device)) = nm::wifi_devices(conn).into_iter().next() else {
+            return Ok(());
+        };
         *self.wifi_scanned.lock().unwrap() = Some(Instant::now());
         nm::scan(conn, device.as_str());
         Ok(())
@@ -443,22 +664,49 @@ impl Services {
     /// The access points as networks, the saved connections, and the device's state.
     fn wifi_list(&self) -> WifiList {
         use subline_services::wifi::{networks, ordered};
-        let Some(wifi) = self.system.as_ref().and_then(|conn| nm::read(conn).ok()).filter(|w| w.device.is_some()) else { return WifiList::default() };
+        let Some(wifi) = self
+            .system
+            .as_ref()
+            .and_then(|conn| nm::read(conn).ok())
+            .filter(|w| w.device.is_some())
+        else {
+            return WifiList::default();
+        };
         // The list is read only while it is shown: looked for again every so often meanwhile.
-        if self.wifi_scanned.lock().unwrap().is_none_or(|at| at.elapsed() >= WIFI_SCAN_EVERY) {
+        if self
+            .wifi_scanned
+            .lock()
+            .unwrap()
+            .is_none_or(|at| at.elapsed() >= WIFI_SCAN_EVERY)
+        {
             let _ = self.wifi_scan();
         }
         let active = wifi.active_ssid();
         let networks = ordered(networks(&wifi.aps, &wifi.saved), active.as_deref());
-        WifiList { device: wifi.device, networks, active, state: wifi.state, last_scan: wifi.last_scan, looked: false }
+        WifiList {
+            device: wifi.device,
+            networks,
+            active,
+            state: wifi.state,
+            last_scan: wifi.last_scan,
+            looked: false,
+        }
     }
 
     /// Joined and followed to its end on a thread of its own.
-    fn wifi_connect(&self, network: subline_services::wifi::Network, device: String, password: Option<String>) -> Result<(), String> {
+    fn wifi_connect(
+        &self,
+        network: subline_services::wifi::Network,
+        device: String,
+        password: Option<String>,
+    ) -> Result<(), String> {
         let conn = self.system.clone().ok_or("no system bus")?;
         let key = network.key();
         let out = self.out.clone();
-        let (joins, join) = (self.wifi_joins.clone(), self.wifi_joins.fetch_add(1, Ordering::SeqCst) + 1);
+        let (joins, join) = (
+            self.wifi_joins.clone(),
+            self.wifi_joins.fetch_add(1, Ordering::SeqCst) + 1,
+        );
         let _ = out.send(Update::Busy(key.clone(), true));
         std::thread::spawn(move || {
             let joined = nm::join(&conn, &network, &device, password.as_deref());
@@ -487,15 +735,34 @@ impl Services {
             return Err("no system bus".into());
         };
         let out = self.out.clone();
-        let reader = Services { system: Some(conn.clone()), out: out.clone(), reconnect: Vec::new(), wifi_switches: Arc::default(), wifi_joins: Arc::default(), wifi_scanned: Arc::default(), battery: Default::default(), profiles: Default::default(), not_vpns: Default::default() };
+        let reader = Services {
+            system: Some(conn.clone()),
+            out: out.clone(),
+            reconnect: Vec::new(),
+            wifi_switches: Arc::default(),
+            wifi_joins: Arc::default(),
+            wifi_scanned: Arc::default(),
+            battery: Default::default(),
+            profiles: Default::default(),
+            not_vpns: Default::default(),
+        };
         std::thread::spawn(move || {
             let result = if on {
                 // TODO(미결): the name and password; the simplest for now, the host's name and a random one.
-                let ssid = std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| h.trim().to_owned()).ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "subline".into());
+                let ssid = std::fs::read_to_string("/proc/sys/kernel/hostname")
+                    .map(|h| h.trim().to_owned())
+                    .ok()
+                    .filter(|h| !h.is_empty())
+                    .unwrap_or_else(|| "subline".into());
                 let mut random = [0u8; 12];
-                let read = std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut random));
+                let read = std::fs::File::open("/dev/urandom")
+                    .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut random));
                 let password = subline_services::wifi::password(&random);
-                match read.map_err(|e| format!("no random password: {e}")).and_then(|()| nm::hotspot_start(&conn, &ssid, &password).map_err(|e| format!("{e:?}"))) {
+                match read
+                    .map_err(|e| format!("no random password: {e}"))
+                    .and_then(|()| {
+                        nm::hotspot_start(&conn, &ssid, &password).map_err(|e| format!("{e:?}"))
+                    }) {
                     Ok(made) => {
                         if let Some(password) = made {
                             let _ = out.send(Update::HotspotMade { ssid, password });
@@ -505,22 +772,31 @@ impl Services {
                     Err(err) => Err(err),
                 }
             } else {
-                nm::hotspot_stop(&conn).map_err(|e| e.to_string()).and_then(|()| {
-                    let start = Instant::now();
-                    while nm::hotspot(&conn).is_some() {
-                        if start.elapsed() > radio::TURN_LIMIT {
-                            return Err("still up".into());
+                nm::hotspot_stop(&conn)
+                    .map_err(|e| e.to_string())
+                    .and_then(|()| {
+                        let start = Instant::now();
+                        while nm::hotspot(&conn).is_some() {
+                            if start.elapsed() > radio::TURN_LIMIT {
+                                return Err("still up".into());
+                            }
+                            std::thread::sleep(radio::POLL);
                         }
-                        std::thread::sleep(radio::POLL);
-                    }
-                    Ok(())
-                })
+                        Ok(())
+                    })
             };
             if let Err(err) = &result {
                 tracing::warn!(%err, on, "hotspot");
             }
             let _ = out.send(Update::Network(reader.network()));
-            let _ = out.send(Update::Turn(Radio::Hotspot, if result.is_ok() { Step::Done } else { Step::Failed }));
+            let _ = out.send(Update::Turn(
+                Radio::Hotspot,
+                if result.is_ok() {
+                    Step::Done
+                } else {
+                    Step::Failed
+                },
+            ));
         });
         Ok(())
     }
@@ -533,12 +809,24 @@ impl Services {
         if !adapter.get_property::<bool>("Powered").unwrap_or(false) {
             return Ok(());
         }
-        adapter.call_method(if on { "StartDiscovery" } else { "StopDiscovery" }, &()).map(|_| ()).map_err(|e| e.to_string())
+        adapter
+            .call_method(
+                if on {
+                    "StartDiscovery"
+                } else {
+                    "StopDiscovery"
+                },
+                &(),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     /// Each call waits until the device answers, so on a thread of its own.
     fn bluetooth_device(&self, path: String, name: String, op: BluetoothOp) {
-        let Some(conn) = self.system.clone() else { return };
+        let Some(conn) = self.system.clone() else {
+            return;
+        };
         let out = self.out.clone();
         std::thread::spawn(move || {
             let _ = out.send(Update::Busy(path.clone(), true));
@@ -589,10 +877,19 @@ impl Services {
     fn battery(&self) -> Option<String> {
         let mut known = self.battery.lock().unwrap();
         if known.is_none() {
-            let devices: Vec<OwnedObjectPath> = self.sys(UPOWER, "/org/freedesktop/UPower", UPOWER)?.call("EnumerateDevices", &()).ok()?;
+            let devices: Vec<OwnedObjectPath> = self
+                .sys(UPOWER, "/org/freedesktop/UPower", UPOWER)?
+                .call("EnumerateDevices", &())
+                .ok()?;
             *known = devices.into_iter().map(|d| d.to_string()).find(|path| {
-                let device = self.system.as_ref().and_then(|c| proxy(c, UPOWER, path.as_str(), UPOWER_DEVICE).ok());
-                device.is_some_and(|d| d.get_property::<u32>("Type").ok() == Some(UPOWER_BATTERY) && d.get_property::<bool>("PowerSupply").unwrap_or(false))
+                let device = self
+                    .system
+                    .as_ref()
+                    .and_then(|c| proxy(c, UPOWER, path.as_str(), UPOWER_DEVICE).ok());
+                device.is_some_and(|d| {
+                    d.get_property::<u32>("Type").ok() == Some(UPOWER_BATTERY)
+                        && d.get_property::<bool>("PowerSupply").unwrap_or(false)
+                })
             });
         }
         known.clone()
@@ -600,13 +897,21 @@ impl Services {
 
     fn charge_limit(&self, on: bool) -> Result<(), String> {
         let path = self.battery().ok_or("no battery")?;
-        let device = self.system.as_ref().and_then(|c| proxy(c, UPOWER, path.as_str(), UPOWER_DEVICE).ok()).ok_or("no system bus")?;
-        device.call::<_, _, ()>("EnableChargeThreshold", &(on,)).map_err(|e| e.to_string())
+        let device = self
+            .system
+            .as_ref()
+            .and_then(|c| proxy(c, UPOWER, path.as_str(), UPOWER_DEVICE).ok())
+            .ok_or("no system bus")?;
+        device
+            .call::<_, _, ()>("EnableChargeThreshold", &(on,))
+            .map_err(|e| e.to_string())
     }
 
     fn power(&self) -> Power {
         let ppd = self.sys(PROFILES, "/net/hadess/PowerProfiles", PROFILES);
-        let profile = ppd.as_ref().and_then(|p| p.get_property::<String>("ActiveProfile").ok());
+        let profile = ppd
+            .as_ref()
+            .and_then(|p| p.get_property::<String>("ActiveProfile").ok());
         // The daemon's profiles do not change while it runs: read until there are some.
         let mut profiles = self.profiles.lock().unwrap();
         if profiles.is_empty() {
@@ -615,20 +920,44 @@ impl Services {
                 .map(|list| list.iter().filter_map(|p| String::try_from(p.get("Profile")?.try_clone().ok()?).ok()).collect())
                 .unwrap_or_default();
         }
-        let profiles = if profile.is_some() { profiles.clone() } else { Vec::new() };
+        let profiles = if profile.is_some() {
+            profiles.clone()
+        } else {
+            Vec::new()
+        };
         let charge_limit = self.battery().and_then(|path| {
             let d = proxy(self.system.as_ref()?, UPOWER, path.as_str(), UPOWER_DEVICE).ok()?;
-            d.get_property::<bool>("ChargeThresholdSupported").ok()?.then_some(())?;
-            Some((d.get_property("ChargeThresholdEnabled").unwrap_or(false), d.get_property("ChargeEndThreshold").unwrap_or(100)))
+            d.get_property::<bool>("ChargeThresholdSupported")
+                .ok()?
+                .then_some(())?;
+            Some((
+                d.get_property("ChargeThresholdEnabled").unwrap_or(false),
+                d.get_property("ChargeEndThreshold").unwrap_or(100),
+            ))
         });
         let saver = profile.as_deref().map(|p| p == "power-saver");
-        let upower = self.sys(UPOWER, "/org/freedesktop/UPower/devices/DisplayDevice", "org.freedesktop.UPower.Device").and_then(|p| {
-            if !p.get_property::<bool>("IsPresent").ok()? {
-                return None;
-            }
-            Some(Times { to_empty: p.get_property("TimeToEmpty").unwrap_or(0), to_full: p.get_property("TimeToFull").unwrap_or(0) })
-        });
-        Power { saver, upower, profile, profiles, charge_limit }
+        let upower = self
+            .sys(
+                UPOWER,
+                "/org/freedesktop/UPower/devices/DisplayDevice",
+                "org.freedesktop.UPower.Device",
+            )
+            .and_then(|p| {
+                if !p.get_property::<bool>("IsPresent").ok()? {
+                    return None;
+                }
+                Some(Times {
+                    to_empty: p.get_property("TimeToEmpty").unwrap_or(0),
+                    to_full: p.get_property("TimeToFull").unwrap_or(0),
+                })
+            });
+        Power {
+            saver,
+            upower,
+            profile,
+            profiles,
+            charge_limit,
+        }
     }
 }
 
@@ -637,19 +966,39 @@ impl Services {
 fn brightness(services: &Services, fraction: f64) -> Result<(), String> {
     let root = super::root();
     let (name, value) = Backlight::value_for(&root, fraction).ok_or("no backlight")?;
-    let proxy = services.sys(LOGIN, "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session").ok_or("no system bus")?;
+    let proxy = services
+        .sys(
+            LOGIN,
+            "/org/freedesktop/login1/session/auto",
+            "org.freedesktop.login1.Session",
+        )
+        .ok_or("no system bus")?;
     match proxy.call_method("SetBrightness", &("backlight", name.as_str(), value as u32)) {
         Ok(_) => Ok(()),
-        Err(_) => std::fs::write(root.path(format!("/sys/class/backlight/{name}/brightness")), value.to_string()).map_err(|e| e.to_string()),
+        Err(_) => std::fs::write(
+            root.path(format!("/sys/class/backlight/{name}/brightness")),
+            value.to_string(),
+        )
+        .map_err(|e| e.to_string()),
     }
 }
 
 /// Through logind as the backlight is, else the file.
 fn led(services: &Services, name: &str, value: u32) -> Result<(), String> {
-    let proxy = services.sys(LOGIN, "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session").ok_or("no system bus")?;
+    let proxy = services
+        .sys(
+            LOGIN,
+            "/org/freedesktop/login1/session/auto",
+            "org.freedesktop.login1.Session",
+        )
+        .ok_or("no system bus")?;
     match proxy.call_method("SetBrightness", &("leds", name, value)) {
         Ok(_) => Ok(()),
-        Err(_) => std::fs::write(super::root().path(format!("/sys/class/leds/{name}/brightness")), value.to_string()).map_err(|e| e.to_string()),
+        Err(_) => std::fs::write(
+            super::root().path(format!("/sys/class/leds/{name}/brightness")),
+            value.to_string(),
+        )
+        .map_err(|e| e.to_string()),
     }
 }
 
@@ -669,7 +1018,10 @@ fn wpctl() -> std::ffi::OsString {
 /// PipeWire's sinks and sources, from one pw-dump.
 fn sound() -> Option<subline_services::audio::Audio> {
     use subline_services::audio;
-    let out = Command::new(tool("SUBLINE_PW_DUMP", "pw-dump")).output().ok().filter(|o| o.status.success())?;
+    let out = Command::new(tool("SUBLINE_PW_DUMP", "pw-dump"))
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
     let mut graph = audio::Graph::new();
     audio::apply(&mut graph, serde_json::from_slice(&out.stdout).ok()?);
     Some(audio::audio(&graph))
@@ -680,19 +1032,33 @@ fn airplane(on: bool) -> Result<(), String> {
     use std::io::Write;
     let path = tool("SUBLINE_RFKILL", "/dev/rfkill");
     let event = [0, 0, 0, 0, 0, 3, on as u8, 0];
-    std::fs::OpenOptions::new().write(true).open(&path).and_then(|mut f| f.write_all(&event)).map_err(|e| format!("{}: {e}", path.to_string_lossy()))
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .and_then(|mut f| f.write_all(&event))
+        .map_err(|e| format!("{}: {e}", path.to_string_lossy()))
 }
 
 fn level(node: &str) -> Option<(f64, bool)> {
-    let out = Command::new(wpctl()).args(["get-volume", node]).output().ok()?;
+    let out = Command::new(wpctl())
+        .args(["get-volume", node])
+        .output()
+        .ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let v = text.split_whitespace().nth(1)?.parse().ok()?;
     Some((v, text.contains("MUTED")))
 }
 
 fn run(program: &std::ffi::OsStr, args: &[&str]) -> Result<(), String> {
-    let status = Command::new(program).args(args).status().map_err(|e| e.to_string())?;
-    if status.success() { Ok(()) } else { Err(format!("{}: {status}", program.to_string_lossy())) }
+    let status = Command::new(program)
+        .args(args)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{}: {status}", program.to_string_lossy()))
+    }
 }
 
 #[cfg(test)]
@@ -702,9 +1068,38 @@ mod tests {
     #[test]
     fn a_burst_keeps_the_last_set_of_each_kind() {
         use SystemCommand::*;
-        let kept = coalesce(vec![Brightness(0.1), Volume(0.2), Brightness(0.3), Volume(0.4), Sound("a"), Volume(0.5), Wifi(true), Volume(0.6), Brightness(0.7), ToggleMute]);
-        assert_eq!(format!("{kept:?}"), format!("{:?}", [Volume(0.4), Sound("a"), Wifi(true), Volume(0.6), Brightness(0.7), ToggleMute]));
-        assert_eq!(kept.iter().filter_map(SystemCommand::domain).collect::<Vec<_>>(), [Domain::Audio, Domain::Network, Domain::Audio, Domain::Audio]);
+        let kept = coalesce(vec![
+            Brightness(0.1),
+            Volume(0.2),
+            Brightness(0.3),
+            Volume(0.4),
+            Sound("a"),
+            Volume(0.5),
+            Wifi(true),
+            Volume(0.6),
+            Brightness(0.7),
+            ToggleMute,
+        ]);
+        assert_eq!(
+            format!("{kept:?}"),
+            format!(
+                "{:?}",
+                [
+                    Volume(0.4),
+                    Sound("a"),
+                    Wifi(true),
+                    Volume(0.6),
+                    Brightness(0.7),
+                    ToggleMute
+                ]
+            )
+        );
+        assert_eq!(
+            kept.iter()
+                .filter_map(SystemCommand::domain)
+                .collect::<Vec<_>>(),
+            [Domain::Audio, Domain::Network, Domain::Audio, Domain::Audio]
+        );
         assert!(coalesce(Vec::new()).is_empty());
     }
 }

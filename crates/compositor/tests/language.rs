@@ -17,9 +17,15 @@ fn a_language_chosen_redraws_the_shell_in_it_and_auto_goes_back() {
     let korean = shot(&compositor);
     compositor.configure("[appearance]\nlanguage = \"en\"\n");
     let english = shot(&compositor);
-    assert!(!english.same(&korean), "the date and the search field in English");
+    assert!(
+        !english.same(&korean),
+        "the date and the search field in English"
+    );
     compositor.configure("[appearance]\nlanguage = \"auto\"\n");
-    assert!(shot(&compositor).same(&korean), "the session's Korean again");
+    assert!(
+        shot(&compositor).same(&korean),
+        "the session's Korean again"
+    );
 
     compositor.action(Action::ControlCenter);
     let korean = shot(&compositor);

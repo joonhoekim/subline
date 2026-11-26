@@ -14,7 +14,12 @@ use zbus::{
 
 pub type Props = HashMap<String, OwnedValue>;
 
-pub async fn proxy(bus: &Connection, dest: &str, path: &str, iface: &str) -> zbus::Result<Proxy<'static>> {
+pub async fn proxy(
+    bus: &Connection,
+    dest: &str,
+    path: &str,
+    iface: &str,
+) -> zbus::Result<Proxy<'static>> {
     zbus::proxy::Builder::new(bus)
         .destination(dest.to_owned())?
         .path(path.to_owned())?
@@ -25,25 +30,64 @@ pub async fn proxy(bus: &Connection, dest: &str, path: &str, iface: &str) -> zbu
 }
 
 pub async fn props(bus: &Connection, dest: &str, path: &str, iface: &str) -> zbus::Result<Props> {
-    proxy(bus, dest, path, "org.freedesktop.DBus.Properties").await?.call("GetAll", &(iface,)).await
+    proxy(bus, dest, path, "org.freedesktop.DBus.Properties")
+        .await?
+        .call("GetAll", &(iface,))
+        .await
 }
 
-pub async fn set(bus: &Connection, dest: &str, path: &str, iface: &str, name: &str, value: impl Into<zbus::zvariant::Value<'_>>) -> zbus::Result<()> {
-    proxy(bus, dest, path, "org.freedesktop.DBus.Properties").await?.call("Set", &(iface, name, value.into())).await
+pub async fn set(
+    bus: &Connection,
+    dest: &str,
+    path: &str,
+    iface: &str,
+    name: &str,
+    value: impl Into<zbus::zvariant::Value<'_>>,
+) -> zbus::Result<()> {
+    proxy(bus, dest, path, "org.freedesktop.DBus.Properties")
+        .await?
+        .call("Set", &(iface, name, value.into()))
+        .await
 }
 
 /// Calls a method that polkit may guard, letting its agent ask for a password: services like
 /// timedated refuse without the message's interactive flag, whatever their arguments say.
-pub async fn call_auth<B>(bus: &Connection, dest: &str, path: &str, iface: &str, method: &str, body: &B) -> zbus::Result<()>
+pub async fn call_auth<B>(
+    bus: &Connection,
+    dest: &str,
+    path: &str,
+    iface: &str,
+    method: &str,
+    body: &B,
+) -> zbus::Result<()>
 where
     B: zbus::export::serde::Serialize + zbus::zvariant::DynamicType,
 {
-    proxy(bus, dest, path, iface).await?.call_with_flags::<_, _, ()>(method, MethodFlags::AllowInteractiveAuth.into(), body).await.map(|_| ())
+    proxy(bus, dest, path, iface)
+        .await?
+        .call_with_flags::<_, _, ()>(method, MethodFlags::AllowInteractiveAuth.into(), body)
+        .await
+        .map(|_| ())
 }
 
 /// `set` through `call_auth`.
-pub async fn set_auth(bus: &Connection, dest: &str, path: &str, iface: &str, name: &str, value: impl Into<zbus::zvariant::Value<'_>>) -> zbus::Result<()> {
-    call_auth(bus, dest, path, "org.freedesktop.DBus.Properties", "Set", &(iface, name, value.into())).await
+pub async fn set_auth(
+    bus: &Connection,
+    dest: &str,
+    path: &str,
+    iface: &str,
+    name: &str,
+    value: impl Into<zbus::zvariant::Value<'_>>,
+) -> zbus::Result<()> {
+    call_auth(
+        bus,
+        dest,
+        path,
+        "org.freedesktop.DBus.Properties",
+        "Set",
+        &(iface, name, value.into()),
+    )
+    .await
 }
 
 pub fn get<T: TryFrom<OwnedValue>>(props: &Props, key: &str) -> Option<T> {
@@ -54,14 +98,22 @@ pub fn get<T: TryFrom<OwnedValue>>(props: &Props, key: &str) -> Option<T> {
 /// error when it is not a method error.
 pub fn error_name(err: &zbus::Error) -> String {
     match err {
-        zbus::Error::MethodError(name, _, _) => name.rsplit('.').next().unwrap_or_default().to_owned(),
+        zbus::Error::MethodError(name, _, _) => {
+            name.rsplit('.').next().unwrap_or_default().to_owned()
+        }
         other => other.to_string(),
     }
 }
 
 /// Runs `refresh` when `page` is shown and, while it is shown, `delay` after the last burst of
 /// signals from any of `senders`. One refresh at a time; signals during one make another.
-pub fn watch<F, Fut>(bus: &Connection, senders: &[&'static str], page: &impl IsA<gtk::Widget>, delay: Duration, refresh: F) -> Kick
+pub fn watch<F, Fut>(
+    bus: &Connection,
+    senders: &[&'static str],
+    page: &impl IsA<gtk::Widget>,
+    delay: Duration,
+    refresh: F,
+) -> Kick
 where
     F: Fn() -> Fut + 'static,
     Fut: Future<Output = ()>,
@@ -75,9 +127,14 @@ where
     for &sender in senders {
         let (signals, bus) = (tx.clone(), bus.clone());
         glib::spawn_future_local(async move {
-            let rule = MatchRule::builder().msg_type(Type::Signal).sender(sender).map(|b| b.build());
+            let rule = MatchRule::builder()
+                .msg_type(Type::Signal)
+                .sender(sender)
+                .map(|b| b.build());
             let Ok(rule) = rule else { return };
-            let Ok(mut stream) = MessageStream::for_match_rule(rule, &bus, None).await else { return };
+            let Ok(mut stream) = MessageStream::for_match_rule(rule, &bus, None).await else {
+                return;
+            };
             while stream.next().await.is_some() {
                 if signals.send(()).await.is_err() {
                     break;

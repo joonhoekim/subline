@@ -58,7 +58,9 @@ pub struct ConfData {
 pub struct ConfHeadData(Option<(String, ZwlrOutputConfigurationV1)>);
 
 fn current_mode(info: &OutputInfo) -> Option<usize> {
-    info.modes.iter().position(|m| m.size == info.mode && m.refresh_mhz == info.refresh_mhz)
+    info.modes
+        .iter()
+        .position(|m| m.size == info.mode && m.refresh_mhz == info.refresh_mhz)
 }
 
 fn send_state(head: &ZwlrOutputHeadV1, modes: &[ZwlrOutputModeV1], info: &OutputInfo) {
@@ -76,7 +78,11 @@ fn send_state(head: &ZwlrOutputHeadV1, modes: &[ZwlrOutputModeV1], info: &Output
 
 fn send_head(dh: &DisplayHandle, client: &Client, bound: &mut BoundManager, info: &OutputInfo) {
     let version = bound.manager.version();
-    let Ok(head) = client.create_resource::<ZwlrOutputHeadV1, String, Subline>(dh, version, info.name.clone()) else { return };
+    let Ok(head) =
+        client.create_resource::<ZwlrOutputHeadV1, String, Subline>(dh, version, info.name.clone())
+    else {
+        return;
+    };
     bound.manager.head(&head);
     head.name(info.name.clone());
     head.description(format!("{} {} ({})", info.make, info.model, info.name));
@@ -85,8 +91,16 @@ fn send_head(dh: &DisplayHandle, client: &Client, bound: &mut BoundManager, info
     }
     let mut modes = Vec::new();
     for m in &info.modes {
-        let data = ModeData { head: info.name.clone(), size: (m.size[0], m.size[1]), refresh: m.refresh_mhz };
-        let Ok(mode) = client.create_resource::<ZwlrOutputModeV1, ModeData, Subline>(dh, version, data) else { continue };
+        let data = ModeData {
+            head: info.name.clone(),
+            size: (m.size[0], m.size[1]),
+            refresh: m.refresh_mhz,
+        };
+        let Ok(mode) =
+            client.create_resource::<ZwlrOutputModeV1, ModeData, Subline>(dh, version, data)
+        else {
+            continue;
+        };
         head.mode(&mode);
         mode.size(m.size[0], m.size[1]);
         if m.refresh_mhz > 0 {
@@ -115,7 +129,9 @@ impl smithay::wayland::output::OutputHandler for Subline {}
 impl Subline {
     /// Tells clients what changed once the loop is idle, after any reply to an apply.
     pub fn output_management_changed(&mut self) {
-        if self.protocols.output_management.queued || self.protocols.output_management.clients.is_empty() {
+        if self.protocols.output_management.queued
+            || self.protocols.output_management.clients.is_empty()
+        {
             return;
         }
         self.protocols.output_management.queued = true;
@@ -135,10 +151,16 @@ impl Subline {
         let old = std::mem::replace(&mut m.current, new);
         m.serial = m.serial.wrapping_add(1);
         for bound in m.clients.values_mut() {
-            let Some(client) = bound.manager.client() else { continue };
+            let Some(client) = bound.manager.client() else {
+                continue;
+            };
             // A head whose modes changed is sent anew.
             bound.heads.retain(|(name, head, modes)| {
-                let same = old.iter().find(|o| &o.name == name).zip(m.current.iter().find(|n| &n.name == name)).is_some_and(|(o, n)| o.modes == n.modes);
+                let same = old
+                    .iter()
+                    .find(|o| &o.name == name)
+                    .zip(m.current.iter().find(|n| &n.name == name))
+                    .is_some_and(|(o, n)| o.modes == n.modes);
                 if !same {
                     modes.iter().for_each(|m| m.finished());
                     head.finished();
@@ -168,11 +190,22 @@ impl Subline {
 }
 
 impl GlobalDispatch<ZwlrOutputManagerV1, ()> for Subline {
-    fn bind(state: &mut Self, dh: &DisplayHandle, client: &Client, resource: New<ZwlrOutputManagerV1>, _: &(), data_init: &mut DataInit<'_, Self>) {
+    fn bind(
+        state: &mut Self,
+        dh: &DisplayHandle,
+        client: &Client,
+        resource: New<ZwlrOutputManagerV1>,
+        _: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
         let manager = data_init.init(resource, ());
         state.output_management_notify();
         let m = &mut state.protocols.output_management;
-        let mut bound = BoundManager { manager: manager.clone(), heads: Vec::new(), confs: HashMap::new() };
+        let mut bound = BoundManager {
+            manager: manager.clone(),
+            heads: Vec::new(),
+            confs: HashMap::new(),
+        };
         let infos = m.current.clone();
         for info in &infos {
             send_head(dh, client, &mut bound, info);
@@ -221,7 +254,16 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Subline {
 }
 
 impl Dispatch<ZwlrOutputHeadV1, String> for Subline {
-    fn request(_: &mut Self, _: &Client, _: &ZwlrOutputHeadV1, _: zwlr_output_head_v1::Request, _: &String, _: &DisplayHandle, _: &mut DataInit<'_, Self>) {}
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ZwlrOutputHeadV1,
+        _: zwlr_output_head_v1::Request,
+        _: &String,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
 
     fn destroyed(state: &mut Self, client: ClientId, resource: &ZwlrOutputHeadV1, _: &String) {
         if let Some(bound) = state.protocols.output_management.clients.get_mut(&client) {
@@ -231,7 +273,16 @@ impl Dispatch<ZwlrOutputHeadV1, String> for Subline {
 }
 
 impl Dispatch<ZwlrOutputModeV1, ModeData> for Subline {
-    fn request(_: &mut Self, _: &Client, _: &ZwlrOutputModeV1, _: zwlr_output_mode_v1::Request, _: &ModeData, _: &DisplayHandle, _: &mut DataInit<'_, Self>) {}
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &ZwlrOutputModeV1,
+        _: zwlr_output_mode_v1::Request,
+        _: &ModeData,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
 }
 
 impl Dispatch<ZwlrOutputConfigurationV1, ConfData> for Subline {
@@ -246,21 +297,37 @@ impl Dispatch<ZwlrOutputConfigurationV1, ConfData> for Subline {
     ) {
         let m = &mut state.protocols.output_management;
         let outdated = data.serial != m.serial;
-        let changes = m.clients.get_mut(&client.id()).and_then(|b| b.confs.get_mut(&conf.id()));
+        let changes = m
+            .clients
+            .get_mut(&client.id())
+            .and_then(|b| b.confs.get_mut(&conf.id()));
         match request {
             zwlr_output_configuration_v1::Request::EnableHead { id, head } => {
                 let name = head.data::<String>().cloned();
                 let ok = add(conf, changes, name.as_deref(), true, outdated);
-                data_init.init(id, ConfHeadData(ok.then(|| (name.unwrap_or_default(), conf.clone()))));
+                data_init.init(
+                    id,
+                    ConfHeadData(ok.then(|| (name.unwrap_or_default(), conf.clone()))),
+                );
             }
             zwlr_output_configuration_v1::Request::DisableHead { head } => {
-                add(conf, changes, head.data::<String>().map(String::as_str), false, outdated);
+                add(
+                    conf,
+                    changes,
+                    head.data::<String>().map(String::as_str),
+                    false,
+                    outdated,
+                );
             }
-            zwlr_output_configuration_v1::Request::Apply | zwlr_output_configuration_v1::Request::Test => {
+            zwlr_output_configuration_v1::Request::Apply
+            | zwlr_output_configuration_v1::Request::Test => {
                 let test = matches!(request, zwlr_output_configuration_v1::Request::Test);
                 let Some(changes) = changes else { return };
                 let Some(list) = changes.take() else {
-                    conf.post_error(zwlr_output_configuration_v1::Error::AlreadyUsed, "configuration already used");
+                    conf.post_error(
+                        zwlr_output_configuration_v1::Error::AlreadyUsed,
+                        "configuration already used",
+                    );
                     return;
                 };
                 if outdated {
@@ -292,7 +359,12 @@ impl Dispatch<ZwlrOutputConfigurationV1, ConfData> for Subline {
         }
     }
 
-    fn destroyed(state: &mut Self, client: ClientId, resource: &ZwlrOutputConfigurationV1, _: &ConfData) {
+    fn destroyed(
+        state: &mut Self,
+        client: ClientId,
+        resource: &ZwlrOutputConfigurationV1,
+        _: &ConfData,
+    ) {
         if let Some(bound) = state.protocols.output_management.clients.get_mut(&client) {
             bound.confs.remove(&resource.id());
         }
@@ -300,19 +372,35 @@ impl Dispatch<ZwlrOutputConfigurationV1, ConfData> for Subline {
 }
 
 /// A head enabled or disabled in a configuration: false if it cannot be.
-fn add(conf: &ZwlrOutputConfigurationV1, changes: Option<&mut Option<Vec<OutputChange>>>, name: Option<&str>, enabled: bool, outdated: bool) -> bool {
+fn add(
+    conf: &ZwlrOutputConfigurationV1,
+    changes: Option<&mut Option<Vec<OutputChange>>>,
+    name: Option<&str>,
+    enabled: bool,
+    outdated: bool,
+) -> bool {
     let (Some(Some(list)), Some(name)) = (changes, name) else {
-        conf.post_error(zwlr_output_configuration_v1::Error::AlreadyUsed, "configuration already used");
+        conf.post_error(
+            zwlr_output_configuration_v1::Error::AlreadyUsed,
+            "configuration already used",
+        );
         return false;
     };
     if outdated {
         return false;
     }
     if list.iter().any(|c| c.name == name) {
-        conf.post_error(zwlr_output_configuration_v1::Error::AlreadyConfiguredHead, "head configured twice");
+        conf.post_error(
+            zwlr_output_configuration_v1::Error::AlreadyConfiguredHead,
+            "head configured twice",
+        );
         return false;
     }
-    list.push(OutputChange { name: name.to_owned(), enabled: Some(enabled), ..Default::default() });
+    list.push(OutputChange {
+        name: name.to_owned(),
+        enabled: Some(enabled),
+        ..Default::default()
+    });
     true
 }
 
@@ -327,30 +415,67 @@ impl Dispatch<ZwlrOutputConfigurationHeadV1, ConfHeadData> for Subline {
         _: &mut DataInit<'_, Self>,
     ) {
         let Some((name, conf)) = &data.0 else { return };
-        let Some(Some(list)) = state.protocols.output_management.clients.get_mut(&client.id()).and_then(|b| b.confs.get_mut(&conf.id())) else {
+        let Some(Some(list)) = state
+            .protocols
+            .output_management
+            .clients
+            .get_mut(&client.id())
+            .and_then(|b| b.confs.get_mut(&conf.id()))
+        else {
             return;
         };
-        let Some(change) = list.iter_mut().find(|c| &c.name == name) else { return };
+        let Some(change) = list.iter_mut().find(|c| &c.name == name) else {
+            return;
+        };
         use zwlr_output_configuration_head_v1::{Error, Request};
         match request {
-            Request::SetMode { mode } => match mode.data::<ModeData>().filter(|m| &m.head == name) {
-                Some(m) => change.mode = Some(ModeSpec { width: m.size.0, height: m.size.1, refresh_mhz: m.refresh }.text()),
-                None => conf_head.post_error(Error::InvalidMode, "not a mode of this head"),
-            },
-            Request::SetCustomMode { width, height, refresh } => {
-                change.mode = Some(ModeSpec { width, height, refresh_mhz: refresh.max(0) }.text());
+            Request::SetMode { mode } => {
+                match mode.data::<ModeData>().filter(|m| &m.head == name) {
+                    Some(m) => {
+                        change.mode = Some(
+                            ModeSpec {
+                                width: m.size.0,
+                                height: m.size.1,
+                                refresh_mhz: m.refresh,
+                            }
+                            .text(),
+                        )
+                    }
+                    None => conf_head.post_error(Error::InvalidMode, "not a mode of this head"),
+                }
+            }
+            Request::SetCustomMode {
+                width,
+                height,
+                refresh,
+            } => {
+                change.mode = Some(
+                    ModeSpec {
+                        width,
+                        height,
+                        refresh_mhz: refresh.max(0),
+                    }
+                    .text(),
+                );
             }
             Request::SetPosition { x, y } => change.position = Some([x, y]),
-            Request::SetTransform { transform } => match transform.into_result().ok().and_then(conf_transform) {
-                Some(t) => change.transform = Some(t.name().into()),
-                None => conf_head.post_error(Error::InvalidTransform, "unknown transform"),
-            },
+            Request::SetTransform { transform } => {
+                match transform.into_result().ok().and_then(conf_transform) {
+                    Some(t) => change.transform = Some(t.name().into()),
+                    None => conf_head.post_error(Error::InvalidTransform, "unknown transform"),
+                }
+            }
             Request::SetScale { scale } => match scale > 0.0 {
                 true => change.scale = Some(scale),
                 false => conf_head.post_error(Error::InvalidScale, "scale must be above 0"),
             },
-            Request::SetAdaptiveSync { state: WEnum::Value(_) } => {}
-            Request::SetAdaptiveSync { .. } => conf_head.post_error(Error::InvalidAdaptiveSyncState, "unknown adaptive sync state"),
+            Request::SetAdaptiveSync {
+                state: WEnum::Value(_),
+            } => {}
+            Request::SetAdaptiveSync { .. } => conf_head.post_error(
+                Error::InvalidAdaptiveSyncState,
+                "unknown adaptive sync state",
+            ),
             _ => {}
         }
     }

@@ -40,17 +40,31 @@ pub struct Device {
 /// The adapter to show (hci0, else the first) and its devices.
 pub fn read(objects: &ManagedObjects) -> (Option<Adapter>, Vec<Device>) {
     let iface = |path: &OwnedObjectPath, name: &str| -> Option<Props> {
-        objects.get(path)?.iter().find(|(n, _)| n.as_str() == name).map(|(_, p)| p.iter().filter_map(|(k, v)| Some((k.clone(), v.try_clone().ok()?))).collect())
+        objects
+            .get(path)?
+            .iter()
+            .find(|(n, _)| n.as_str() == name)
+            .map(|(_, p)| {
+                p.iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.try_clone().ok()?)))
+                    .collect()
+            })
     };
     let mut adapters: Vec<Adapter> = objects
         .keys()
         .filter_map(|path| {
             let p = iface(path, ADAPTER)?;
-            Some(Adapter { path: path.to_string(), powered: get(&p, "Powered").unwrap_or(false), discovering: get(&p, "Discovering").unwrap_or(false) })
+            Some(Adapter {
+                path: path.to_string(),
+                powered: get(&p, "Powered").unwrap_or(false),
+                discovering: get(&p, "Discovering").unwrap_or(false),
+            })
         })
         .collect();
     adapters.sort_by_key(|a| (a.path != "/org/bluez/hci0", a.path.clone()));
-    let Some(adapter) = adapters.into_iter().next() else { return (None, Vec::new()) };
+    let Some(adapter) = adapters.into_iter().next() else {
+        return (None, Vec::new());
+    };
     let devices = objects
         .keys()
         .filter_map(|path| {
@@ -97,7 +111,12 @@ pub fn split(devices: &[Device]) -> (Vec<&Device>, Vec<&Device>) {
     let mut mine: Vec<&Device> = devices.iter().filter(|d| d.paired).collect();
     mine.sort_by(|a, b| a.alias.cmp(&b.alias).then(a.path.cmp(&b.path)));
     let mut others: Vec<&Device> = devices.iter().filter(|d| !d.paired && d.named).collect();
-    others.sort_by(|a, b| b.rssi.unwrap_or(i16::MIN).cmp(&a.rssi.unwrap_or(i16::MIN)).then(a.alias.cmp(&b.alias)));
+    others.sort_by(|a, b| {
+        b.rssi
+            .unwrap_or(i16::MIN)
+            .cmp(&a.rssi.unwrap_or(i16::MIN))
+            .then(a.alias.cmp(&b.alias))
+    });
     (mine, others)
 }
 
@@ -106,7 +125,16 @@ mod tests {
     use super::*;
 
     fn device(path: &str, alias: &str, paired: bool, named: bool, rssi: Option<i16>) -> Device {
-        Device { path: path.to_owned(), alias: alias.to_owned(), named, icon: String::new(), paired, connected: false, rssi, battery: None }
+        Device {
+            path: path.to_owned(),
+            alias: alias.to_owned(),
+            named,
+            icon: String::new(),
+            paired,
+            connected: false,
+            rssi,
+            battery: None,
+        }
     }
 
     #[test]
@@ -120,8 +148,14 @@ mod tests {
             device("/f", "어제 본 것", false, true, None),
         ];
         let (mine, others) = split(&devices);
-        assert_eq!(mine.iter().map(|d| d.path.as_str()).collect::<Vec<_>>(), ["/b", "/a"]);
-        assert_eq!(others.iter().map(|d| d.path.as_str()).collect::<Vec<_>>(), ["/d", "/c", "/f"]);
+        assert_eq!(
+            mine.iter().map(|d| d.path.as_str()).collect::<Vec<_>>(),
+            ["/b", "/a"]
+        );
+        assert_eq!(
+            others.iter().map(|d| d.path.as_str()).collect::<Vec<_>>(),
+            ["/d", "/c", "/f"]
+        );
     }
 
     #[test]

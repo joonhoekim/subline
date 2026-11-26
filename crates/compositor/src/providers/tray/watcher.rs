@@ -41,7 +41,10 @@ struct Watcher {
 impl Watcher {
     fn register_status_notifier_item(&self, service: &str, #[zbus(header)] header: Header<'_>) {
         let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
-        let _ = self.work.send(Work::Register { service: service.to_owned(), sender });
+        let _ = self.work.send(Work::Register {
+            service: service.to_owned(),
+            sender,
+        });
     }
 
     fn register_status_notifier_host(&self, service: &str) {
@@ -93,10 +96,15 @@ struct Watch {
 
 impl Watch {
     fn props(&self, item: &Item) -> Option<HashMap<String, OwnedValue>> {
-        Proxy::new(&self.calls, item.owner.as_str(), item.path.as_str(), "org.freedesktop.DBus.Properties")
-            .and_then(|p| p.call("GetAll", &(ITEM,)))
-            .inspect_err(|err| tracing::debug!(%err, key = item.key, "tray item"))
-            .ok()
+        Proxy::new(
+            &self.calls,
+            item.owner.as_str(),
+            item.path.as_str(),
+            "org.freedesktop.DBus.Properties",
+        )
+        .and_then(|p| p.call("GetAll", &(ITEM,)))
+        .inspect_err(|err| tracing::debug!(%err, key = item.key, "tray item"))
+        .ok()
     }
 
     fn register(&mut self, service: &str, sender: &str) {
@@ -104,13 +112,23 @@ impl Watch {
         let owner = if service.starts_with(':') {
             Some(service.clone())
         } else {
-            DBusProxy::new(&self.calls).ok().and_then(|bus| bus.get_name_owner(service.as_str().try_into().ok()?).ok()).map(|o| o.to_string())
+            DBusProxy::new(&self.calls)
+                .ok()
+                .and_then(|bus| bus.get_name_owner(service.as_str().try_into().ok()?).ok())
+                .map(|o| o.to_string())
         };
         let Some(owner) = owner else { return };
         let key = format!("{service}{path}");
-        let mut item = self.tray.item(&key).cloned().unwrap_or(Item { key: key.clone(), service, path, ..Item::default() });
+        let mut item = self.tray.item(&key).cloned().unwrap_or(Item {
+            key: key.clone(),
+            service,
+            path,
+            ..Item::default()
+        });
         item.owner = owner;
-        let Some(props) = self.props(&item) else { return };
+        let Some(props) = self.props(&item) else {
+            return;
+        };
         read_props(&mut item, &props);
         tracing::debug!(key, id = item.id, "tray item");
         match self.tray.items.iter_mut().find(|i| i.key == key) {
@@ -124,12 +142,26 @@ impl Watch {
     }
 
     fn reread(&mut self, owner: &str, path: &str) {
-        let mut keys: Vec<String> = self.tray.items.iter().filter(|i| i.owner == owner && i.path == path).map(|i| i.key.clone()).collect();
+        let mut keys: Vec<String> = self
+            .tray
+            .items
+            .iter()
+            .filter(|i| i.owner == owner && i.path == path)
+            .map(|i| i.key.clone())
+            .collect();
         if keys.is_empty() {
-            keys = self.tray.items.iter().filter(|i| i.owner == owner).map(|i| i.key.clone()).collect();
+            keys = self
+                .tray
+                .items
+                .iter()
+                .filter(|i| i.owner == owner)
+                .map(|i| i.key.clone())
+                .collect();
         }
         for key in keys {
-            let Some(item) = self.tray.item(&key).cloned() else { continue };
+            let Some(item) = self.tray.item(&key).cloned() else {
+                continue;
+            };
             if let Some(props) = self.props(&item) {
                 let mut item = item;
                 read_props(&mut item, &props);
@@ -141,12 +173,23 @@ impl Watch {
     }
 
     fn gone(&mut self, name: &str) {
-        let gone: Vec<String> = self.tray.items.iter().filter(|i| i.owner == name || i.service == name).map(|i| i.key.clone()).collect();
+        let gone: Vec<String> = self
+            .tray
+            .items
+            .iter()
+            .filter(|i| i.owner == name || i.service == name)
+            .map(|i| i.key.clone())
+            .collect();
         if gone.is_empty() {
             return;
         }
         self.tray.items.retain(|i| !gone.contains(&i.key));
-        if self.tray.menu.as_ref().is_some_and(|m| gone.contains(&m.item)) {
+        if self
+            .tray
+            .menu
+            .as_ref()
+            .is_some_and(|m| gone.contains(&m.item))
+        {
             self.tray.menu = None;
             self.open = None;
         }
@@ -161,7 +204,10 @@ impl Watch {
     }
 
     fn emit(&self, member: &str, key: &str) {
-        if let Err(err) = self.server.emit_signal(None::<&str>, WATCHER_PATH, WATCHER, member, &(key,)) {
+        if let Err(err) =
+            self.server
+                .emit_signal(None::<&str>, WATCHER_PATH, WATCHER, member, &(key,))
+        {
             tracing::debug!(%err, member, "tray signal");
         }
     }
@@ -178,7 +224,11 @@ impl Watch {
                 .inspect_err(|err| tracing::debug!(%err, key, "tray menu"))
                 .ok()
                 .and_then(|reply| {
-                    let (_, (id, props, children)) = reply.body().deserialize::<(u32, (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>))>().inspect_err(|err| tracing::debug!(%err, "tray menu layout")).ok()?;
+                    let (_, (id, props, children)) = reply
+                        .body()
+                        .deserialize::<(u32, (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>))>()
+                        .inspect_err(|err| tracing::debug!(%err, "tray menu layout"))
+                        .ok()?;
                     menu::layout(id, &props, &children)
                 })
         });
@@ -187,19 +237,36 @@ impl Watch {
 
     /// True if the app says what is shown needs reading again.
     fn about_to_show(&self, key: &str, id: i32) -> bool {
-        self.menu_proxy(key).and_then(|p| p.call::<_, _, bool>("AboutToShow", &(id,)).ok()).unwrap_or(false)
+        self.menu_proxy(key)
+            .and_then(|p| p.call::<_, _, bool>("AboutToShow", &(id,)).ok())
+            .unwrap_or(false)
     }
 
-    fn act(&self, key: &str, iface: &'static str, path: Option<String>, method: &'static str, body: ActBody) {
-        let Some(item) = self.tray.item(key) else { return };
-        let Some(path) = path.or_else(|| Some(item.path.clone())) else { return };
+    fn act(
+        &self,
+        key: &str,
+        iface: &'static str,
+        path: Option<String>,
+        method: &'static str,
+        body: ActBody,
+    ) {
+        let Some(item) = self.tray.item(key) else {
+            return;
+        };
+        let Some(path) = path.or_else(|| Some(item.path.clone())) else {
+            return;
+        };
         let owner = item.owner.clone();
         let _ = self.acts.send(Box::new(move |conn: &Connection| {
             let proxy = Proxy::new(conn, owner, path, iface)?;
             match body {
                 ActBody::Point(x, y) => proxy.call_method(method, &(x, y)),
-                ActBody::Scroll(delta, orientation) => proxy.call_method(method, &(delta, orientation)),
-                ActBody::Event(id) => proxy.call_method(method, &(id, "clicked", Value::from(0i32), 0u32)),
+                ActBody::Scroll(delta, orientation) => {
+                    proxy.call_method(method, &(delta, orientation))
+                }
+                ActBody::Event(id) => {
+                    proxy.call_method(method, &(id, "clicked", Value::from(0i32), 0u32))
+                }
             }
             .map(|_| ())
         }));
@@ -207,9 +274,23 @@ impl Watch {
 
     fn command(&mut self, command: TrayCommand) {
         match command {
-            TrayCommand::Activate { key, x, y } => self.act(&key, ITEM, None, "Activate", ActBody::Point(x, y)),
-            TrayCommand::ContextMenu { key, x, y } => self.act(&key, ITEM, None, "ContextMenu", ActBody::Point(x, y)),
-            TrayCommand::Scroll { key, delta, horizontal } => self.act(&key, ITEM, None, "Scroll", ActBody::Scroll(delta, if horizontal { "horizontal" } else { "vertical" })),
+            TrayCommand::Activate { key, x, y } => {
+                self.act(&key, ITEM, None, "Activate", ActBody::Point(x, y))
+            }
+            TrayCommand::ContextMenu { key, x, y } => {
+                self.act(&key, ITEM, None, "ContextMenu", ActBody::Point(x, y))
+            }
+            TrayCommand::Scroll {
+                key,
+                delta,
+                horizontal,
+            } => self.act(
+                &key,
+                ITEM,
+                None,
+                "Scroll",
+                ActBody::Scroll(delta, if horizontal { "horizontal" } else { "vertical" }),
+            ),
             TrayCommand::OpenMenu(key) => {
                 self.open = Some(key.clone());
                 self.about_to_show(&key, 0);
@@ -235,13 +316,19 @@ impl Watch {
 
     fn signal(&mut self, message: &zbus::Message) {
         let header = message.header();
-        let (Some(member), Some(sender)) = (header.member(), header.sender()) else { return };
+        let (Some(member), Some(sender)) = (header.member(), header.sender()) else {
+            return;
+        };
         let (member, sender) = (member.as_str(), sender.as_str());
         let path = header.path().map(|p| p.as_str()).unwrap_or_default();
         match header.interface().map(|i| i.as_str()) {
             Some(ITEM) => self.reread(sender, path),
             Some(MENU) if matches!(member, "LayoutUpdated" | "ItemsPropertiesUpdated") => {
-                let ours = self.open.as_ref().and_then(|k| self.tray.item(k)).is_some_and(|i| i.owner == sender && i.menu.as_deref() == Some(path));
+                let ours = self
+                    .open
+                    .as_ref()
+                    .and_then(|k| self.tray.item(k))
+                    .is_some_and(|i| i.owner == sender && i.menu.as_deref() == Some(path));
                 if ours {
                     self.read_menu();
                 }
@@ -264,11 +351,26 @@ enum ActBody {
     Event(i32),
 }
 
-fn run(work: mpsc::Sender<Work>, rx: mpsc::Receiver<Work>, out: &channel::Sender<Update>) -> zbus::Result<()> {
+fn run(
+    work: mpsc::Sender<Work>,
+    rx: mpsc::Receiver<Work>,
+    out: &channel::Sender<Update>,
+) -> zbus::Result<()> {
     let keys = Arc::new(Mutex::new(Vec::new()));
     // zbus asks for names with ReplaceExisting by default: another watcher that allows
     // replacement would lose its name.
-    let server = match connection::Builder::session()?.serve_at(WATCHER_PATH, Watcher { work: work.clone(), items: keys.clone() })?.replace_existing_names(false).name(WATCHER)?.build() {
+    let server = match connection::Builder::session()?
+        .serve_at(
+            WATCHER_PATH,
+            Watcher {
+                work: work.clone(),
+                items: keys.clone(),
+            },
+        )?
+        .replace_existing_names(false)
+        .name(WATCHER)?
+        .build()
+    {
         Ok(server) => server,
         Err(err) => {
             tracing::warn!(%err, "no tray: another watcher has the name");
@@ -278,13 +380,25 @@ fn run(work: mpsc::Sender<Work>, rx: mpsc::Receiver<Work>, out: &channel::Sender
     let host = format!("org.kde.StatusNotifierHost-{}", std::process::id());
     server.request_name(host.as_str())?;
     tracing::info!("tray watcher");
-    let calls = connection::Builder::session()?.method_timeout(CALL_TIMEOUT).build()?;
+    let calls = connection::Builder::session()?
+        .method_timeout(CALL_TIMEOUT)
+        .build()?;
     // Signals over a connection of their own: an unfiltered queue would hold every reply too.
     let signals = Connection::session()?;
     let rules = [
-        MatchRule::builder().msg_type(Type::Signal).interface(ITEM)?.build(),
-        MatchRule::builder().msg_type(Type::Signal).interface(MENU)?.build(),
-        MatchRule::builder().msg_type(Type::Signal).sender("org.freedesktop.DBus")?.member("NameOwnerChanged")?.build(),
+        MatchRule::builder()
+            .msg_type(Type::Signal)
+            .interface(ITEM)?
+            .build(),
+        MatchRule::builder()
+            .msg_type(Type::Signal)
+            .interface(MENU)?
+            .build(),
+        MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender("org.freedesktop.DBus")?
+            .member("NameOwnerChanged")?
+            .build(),
     ];
     let messages = MessageIterator::from(&signals);
     let bus = DBusProxy::new(&signals)?;
@@ -295,14 +409,18 @@ fn run(work: mpsc::Sender<Work>, rx: mpsc::Receiver<Work>, out: &channel::Sender
         .name("tray-signals".into())
         .spawn(move || {
             for message in messages.flatten() {
-                if message.message_type() == Type::Signal && work.send(Work::Signal(message)).is_err() {
+                if message.message_type() == Type::Signal
+                    && work.send(Work::Signal(message)).is_err()
+                {
                     break;
                 }
             }
         })
         .map_err(|e| zbus::Error::Failure(e.to_string()))?;
     let (acts, acts_rx) = mpsc::channel::<Act>();
-    let act_conn = connection::Builder::session()?.method_timeout(CALL_TIMEOUT).build()?;
+    let act_conn = connection::Builder::session()?
+        .method_timeout(CALL_TIMEOUT)
+        .build()?;
     std::thread::Builder::new()
         .name("tray-calls".into())
         .spawn(move || {
@@ -313,16 +431,35 @@ fn run(work: mpsc::Sender<Work>, rx: mpsc::Receiver<Work>, out: &channel::Sender
             }
         })
         .map_err(|e| zbus::Error::Failure(e.to_string()))?;
-    if let Err(err) = server.emit_signal(None::<&str>, WATCHER_PATH, WATCHER, "StatusNotifierHostRegistered", &()) {
+    if let Err(err) = server.emit_signal(
+        None::<&str>,
+        WATCHER_PATH,
+        WATCHER,
+        "StatusNotifierHostRegistered",
+        &(),
+    ) {
         tracing::debug!(%err, "tray host signal");
     }
-    let mut watch = Watch { server, calls, acts, keys, tray: Tray::default(), open: None };
+    let mut watch = Watch {
+        server,
+        calls,
+        acts,
+        keys,
+        tray: Tray::default(),
+        open: None,
+    };
     let mut sent = Tray::default();
     for job in rx {
         match job {
             Work::Register { service, sender } => watch.register(&service, &sender),
             Work::Host => {
-                let _ = watch.server.emit_signal(None::<&str>, WATCHER_PATH, WATCHER, "StatusNotifierHostRegistered", &());
+                let _ = watch.server.emit_signal(
+                    None::<&str>,
+                    WATCHER_PATH,
+                    WATCHER,
+                    "StatusNotifierHostRegistered",
+                    &(),
+                );
             }
             Work::Signal(message) => watch.signal(&message),
             Work::Command(command) => watch.command(command),

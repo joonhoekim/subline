@@ -20,17 +20,17 @@ mod edges;
 mod file;
 mod gestures;
 mod grid_page;
-mod home_page;
 mod hidden;
+mod home_page;
 mod i18n;
 mod installed;
 mod ipc;
 mod keyboard;
-mod osk;
 mod keys;
 mod knobs;
 mod launchers;
 mod locale;
+mod osk;
 mod pages;
 mod passwd;
 mod pinned;
@@ -44,9 +44,9 @@ mod shaders;
 mod sound;
 mod state;
 mod system;
-mod tunes;
 mod tiles;
 mod tour;
+mod tunes;
 mod ui;
 mod users;
 mod widgets;
@@ -62,8 +62,13 @@ const APP_ID: &str = "io.github.joonhoekim.SublineSettings";
 /// draws Hangul at the subtitles' smaller size with its top pixel row cut off (GTK 4.22, Adwaita
 /// Sans falling back to Pretendard); naming the fallback draws it whole.
 fn font_css() -> String {
-    let name = gtk::Settings::default().and_then(|s| s.gtk_font_name()).unwrap_or_default();
-    let family = gtk::pango::FontDescription::from_string(&name).family().map(|f| f.replace(['"', '\\'], "")).filter(|f| !f.is_empty());
+    let name = gtk::Settings::default()
+        .and_then(|s| s.gtk_font_name())
+        .unwrap_or_default();
+    let family = gtk::pango::FontDescription::from_string(&name)
+        .family()
+        .map(|f| f.replace(['"', '\\'], ""))
+        .filter(|f| !f.is_empty());
     match family {
         Some(family) => format!("window {{ font-family: \"{family}\", sans-serif; }}\n"),
         None => "window { font-family: sans-serif; }\n".into(),
@@ -107,7 +112,10 @@ fn main() -> glib::ExitCode {
     }
     if let Some(lang) = after("--search-index") {
         subline_i18n::choose(lang.and_then(|l| subline_i18n::Lang::parse(l)));
-        println!("{}", serde_json::to_string(&search::entries()).unwrap_or_default());
+        println!(
+            "{}",
+            serde_json::to_string(&search::entries()).unwrap_or_default()
+        );
         return glib::ExitCode::SUCCESS;
     }
     let start = match after("--page") {
@@ -120,18 +128,30 @@ fn main() -> glib::ExitCode {
             }
         },
     };
-    let key: Option<&'static str> = after("--key").flatten().and_then(|k| subline_config::Knob::get(k)).map(|k| k.key);
+    let key: Option<&'static str> = after("--key")
+        .flatten()
+        .and_then(|k| subline_config::Knob::get(k))
+        .map(|k| k.key);
 
     let context = glib::MainContext::default();
-    let bus = context.block_on(zbus::Connection::system()).inspect_err(|err| eprintln!("subline-settings: system bus: {err}")).ok();
+    let bus = context
+        .block_on(zbus::Connection::system())
+        .inspect_err(|err| eprintln!("subline-settings: system bus: {err}"))
+        .ok();
     let app = adw::Application::builder().application_id(APP_ID).build();
     app.connect_startup(|app| {
         let css = gtk::CssProvider::new();
         css.load_from_string(&format!("{CSS}{}", font_css()));
         if let Some(display) = gtk::gdk::Display::default() {
-            gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &css,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
         }
-        let quit = gio::ActionEntry::builder("quit").activate(|app: &adw::Application, _, _| app.quit()).build();
+        let quit = gio::ActionEntry::builder("quit")
+            .activate(|app: &adw::Application, _, _| app.quit())
+            .build();
         app.add_action_entries([quit]);
         app.set_accels_for_action("app.quit", &["<Ctrl>q"]);
         app.set_accels_for_action("window.close", &["<Ctrl>w"]);
@@ -154,9 +174,15 @@ fn main() -> glib::ExitCode {
         let show = gio::ActionEntry::builder("show")
             .parameter_type(Some(glib::VariantTy::STRING))
             .activate(move |app: &adw::Application, _, param| {
-                let Some(asked) = param.and_then(|p| p.str()) else { return };
-                let (page, key) = asked.split_once('\t').map_or((asked, None), |(p, k)| (p, Some(k)));
-                let Some(page) = pages::find(page) else { return };
+                let Some(asked) = param.and_then(|p| p.str()) else {
+                    return;
+                };
+                let (page, key) = asked
+                    .split_once('\t')
+                    .map_or((asked, None), |(p, k)| (p, Some(k)));
+                let Some(page) = pages::find(page) else {
+                    return;
+                };
                 if let Some(w) = window.borrow().as_ref() {
                     w.open(page, key);
                 }

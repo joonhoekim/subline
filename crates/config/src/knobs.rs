@@ -101,24 +101,81 @@ impl Unit {
     }
 }
 
-pub(crate) const fn number(key: &'static str, title: fn() -> String, default: f64, min: f64, max: f64, unit: Unit, about: fn() -> String) -> Knob {
-    Knob { key, title, kind: Kind::Number { min, max }, default: Value::Number(default), unit, about }
+pub(crate) const fn number(
+    key: &'static str,
+    title: fn() -> String,
+    default: f64,
+    min: f64,
+    max: f64,
+    unit: Unit,
+    about: fn() -> String,
+) -> Knob {
+    Knob {
+        key,
+        title,
+        kind: Kind::Number { min, max },
+        default: Value::Number(default),
+        unit,
+        about,
+    }
 }
 
-pub(crate) const fn flag(key: &'static str, title: fn() -> String, default: bool, about: fn() -> String) -> Knob {
-    Knob { key, title, kind: Kind::Bool, default: Value::Bool(default), unit: Unit::Plain, about }
+pub(crate) const fn flag(
+    key: &'static str,
+    title: fn() -> String,
+    default: bool,
+    about: fn() -> String,
+) -> Knob {
+    Knob {
+        key,
+        title,
+        kind: Kind::Bool,
+        default: Value::Bool(default),
+        unit: Unit::Plain,
+        about,
+    }
 }
 
-pub(crate) const fn choice(key: &'static str, title: fn() -> String, choices: &'static [&'static str], default: &'static str, about: fn() -> String) -> Knob {
-    Knob { key, title, kind: Kind::Choice(choices), default: Value::Choice(default), unit: Unit::Plain, about }
+pub(crate) const fn choice(
+    key: &'static str,
+    title: fn() -> String,
+    choices: &'static [&'static str],
+    default: &'static str,
+    about: fn() -> String,
+) -> Knob {
+    Knob {
+        key,
+        title,
+        kind: Kind::Choice(choices),
+        default: Value::Choice(default),
+        unit: Unit::Plain,
+        about,
+    }
 }
 
-pub(crate) const fn gesture(key: &'static str, title: fn() -> String, default: &'static str, about: fn() -> String) -> Knob {
+pub(crate) const fn gesture(
+    key: &'static str,
+    title: fn() -> String,
+    default: &'static str,
+    about: fn() -> String,
+) -> Knob {
     choice(key, title, GESTURE_ACTIONS, default, about)
 }
 
-pub(crate) const fn text(key: &'static str, title: fn() -> String, default: &'static str, about: fn() -> String) -> Knob {
-    Knob { key, title, kind: Kind::Text, default: Value::Text(default), unit: Unit::Plain, about }
+pub(crate) const fn text(
+    key: &'static str,
+    title: fn() -> String,
+    default: &'static str,
+    about: fn() -> String,
+) -> Knob {
+    Knob {
+        key,
+        title,
+        kind: Kind::Text,
+        default: Value::Text(default),
+        unit: Unit::Plain,
+        about,
+    }
 }
 
 /// The one copy of `text` for the life of the process: settings values are `Copy`, and a file
@@ -134,14 +191,30 @@ pub fn intern(text: &str) -> &'static str {
     t
 }
 
-pub(crate) const fn color(key: &'static str, title: fn() -> String, default: [u8; 3], about: fn() -> String) -> Knob {
-    Knob { key, title, kind: Kind::Color, default: Value::Color(default), unit: Unit::Plain, about }
+pub(crate) const fn color(
+    key: &'static str,
+    title: fn() -> String,
+    default: [u8; 3],
+    about: fn() -> String,
+) -> Knob {
+    Knob {
+        key,
+        title,
+        kind: Kind::Color,
+        default: Value::Color(default),
+        unit: Unit::Plain,
+        about,
+    }
 }
 
 /// Knobs each look keeps a value of its own of, as `[look.<name>] <tune>`: the knob reads the
 /// value of the look `appearance.look` names, and the knob's own key (`[panel] system_style`)
 /// is the value of every look without one.
-pub const PER_LOOK: [(&str, &str); 3] = [("panel.system_style", "system"), ("lock.style", "lock"), ("keyboard.skin", "keyboard")];
+pub const PER_LOOK: [(&str, &str); 3] = [
+    ("panel.system_style", "system"),
+    ("lock.style", "lock"),
+    ("keyboard.skin", "keyboard"),
+];
 
 /// A value turned in a look.
 #[derive(Debug, Clone, PartialEq)]
@@ -165,8 +238,19 @@ pub(crate) static ACCENTS: &[(&str, [u8; 3])] = &[
 
 /// Every knob subline reads.
 /// What a class of keys sounds like: as the pack says, silent, or as another class.
-pub(crate) const CLASS_SOUNDS: [&str; 9] = ["pack", "none", "letter", "space", "enter", "backspace", "modifier", "layer", "other"];
+pub(crate) const CLASS_SOUNDS: [&str; 9] = [
+    "pack",
+    "none",
+    "letter",
+    "space",
+    "enter",
+    "backspace",
+    "modifier",
+    "layer",
+    "other",
+];
 
+#[rustfmt::skip]
 pub static KNOBS: &[Knob] = &[
     number("gesture.edge_mm", || tr!("setting-gesture-edge-mm"), 3.5, 2.0, 8.0, Unit::Mm, || tr!("setting-gesture-edge-mm-about")),
     number("gesture.decision_window_ms", || tr!("setting-gesture-decision-window-ms"), 60.0, 20.0, 200.0, Unit::Ms, || tr!("setting-gesture-decision-window-ms-about")),

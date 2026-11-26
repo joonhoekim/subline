@@ -32,8 +32,12 @@ impl Udev {
     }
 
     pub fn capture_turn(&mut self, sub: &mut Subline, output: &Output, to: Rotation) {
-        let Udev { surfaces, renderer, .. } = self;
-        let Some(surface) = surfaces.iter_mut().find(|s| &s.output == output) else { return };
+        let Udev {
+            surfaces, renderer, ..
+        } = self;
+        let Some(surface) = surfaces.iter_mut().find(|s| &s.output == output) else {
+            return;
+        };
         if let Some(capture) = GpuStages::capture_turn(renderer, sub, output, to) {
             surface.turn = Some(capture);
         }
@@ -45,8 +49,16 @@ impl Udev {
         if !self.drm.is_active() {
             return Rendered::skipped();
         }
-        let Udev { surfaces, renderer, stages, drm, .. } = self;
-        let Some(surface) = surfaces.iter_mut().find(|s| &s.output == output) else { return Rendered::skipped() };
+        let Udev {
+            surfaces,
+            renderer,
+            stages,
+            drm,
+            ..
+        } = self;
+        let Some(surface) = surfaces.iter_mut().find(|s| &s.output == output) else {
+            return Rendered::skipped();
+        };
         if sub.power.display_off {
             if !surface.blanked {
                 surface.blanked = true;
@@ -80,8 +92,19 @@ impl Udev {
             crate::outputs::vrr_set(output, made);
         }
         let grade = sub.color.grade(sub.frame);
-        surface.color.apply(drm, &grade, sub.color.ramp(output), sub.color.is_fading(sub.frame), Instant::now());
-        let GpuFrame { elements, build, shading, offscreen } = stages.frame(renderer, sub, output, &mut surface.turn);
+        surface.color.apply(
+            drm,
+            &grade,
+            sub.color.ramp(output),
+            sub.color.is_fading(sub.frame),
+            Instant::now(),
+        );
+        let GpuFrame {
+            elements,
+            build,
+            shading,
+            offscreen,
+        } = stages.frame(renderer, sub, output, &mut surface.turn);
         let rendering = Instant::now();
         let mut submit = None;
         let mut states = None;
@@ -93,9 +116,18 @@ impl Udev {
             true => FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT,
             false => FrameFlags::DEFAULT | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY,
         };
-        let outcome = match surface.compositor.render_frame(renderer, &elements, clear(), flags) {
+        let outcome = match surface
+            .compositor
+            .render_frame(renderer, &elements, clear(), flags)
+        {
             Ok(frame) if !frame.is_empty => {
-                scanout = crate::perf::Scanout::of(elements.iter().filter(|e| e.kind() != Kind::Cursor).map(|e| e.id()), &frame.states);
+                scanout = crate::perf::Scanout::of(
+                    elements
+                        .iter()
+                        .filter(|e| e.kind() != Kind::Cursor)
+                        .map(|e| e.id()),
+                    &frame.states,
+                );
                 states = Some(offscreen.unwrap_or(frame.states));
                 let queueing = Instant::now();
                 match surface.compositor.queue_frame(()) {
@@ -124,6 +156,16 @@ impl Udev {
             }
         };
         let render = shading + rendering.elapsed() - submit.unwrap_or_default();
-        Rendered { outcome, build, render: Some(render), submit, elements: elements.len(), states, turning: surface.turn.is_some(), scanout, feedback: surface.feedback.clone() }
+        Rendered {
+            outcome,
+            build,
+            render: Some(render),
+            submit,
+            elements: elements.len(),
+            states,
+            turning: surface.turn.is_some(),
+            scanout,
+            feedback: surface.feedback.clone(),
+        }
     }
 }

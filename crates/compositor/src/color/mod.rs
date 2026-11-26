@@ -11,7 +11,7 @@ use smithay::{
     output::Output,
     reexports::calloop::timer::{TimeoutAction, Timer},
 };
-use subline_color::{Clock, Fade, Knobs, Grade, Schedule};
+use subline_color::{Clock, Fade, Grade, Knobs, Schedule};
 
 use crate::state::Subline;
 
@@ -144,7 +144,11 @@ impl Color {
         match self.displays.iter().position(|d| &d.output == output) {
             Some(i) => &mut self.displays[i],
             None => {
-                self.displays.push(Display { output: output.clone(), hardware: Hardware::default(), ramp: None });
+                self.displays.push(Display {
+                    output: output.clone(),
+                    hardware: Hardware::default(),
+                    ramp: None,
+                });
                 self.displays.last_mut().unwrap()
             }
         }
@@ -156,7 +160,10 @@ impl Color {
     }
 
     pub fn hardware(&self, output: &Output) -> Hardware {
-        self.displays.iter().find(|d| &d.output == output).map_or_else(Hardware::default, |d| d.hardware)
+        self.displays
+            .iter()
+            .find(|d| &d.output == output)
+            .map_or_else(Hardware::default, |d| d.hardware)
     }
 
     pub fn forget(&mut self, output: &Output) {
@@ -164,7 +171,11 @@ impl Color {
     }
 
     pub fn ramp(&self, output: &Output) -> Option<&[u16]> {
-        self.displays.iter().find(|d| &d.output == output)?.ramp.as_deref()
+        self.displays
+            .iter()
+            .find(|d| &d.output == output)?
+            .ramp
+            .as_deref()
     }
 
     pub fn set_ramp(&mut self, output: &Output, ramp: Option<Vec<u16>>) {
@@ -205,7 +216,10 @@ impl Subline {
     pub fn color_configure(&mut self) {
         let s = &self.settings;
         let schedule = match s.choice("night.schedule") {
-            "times" => Schedule::Times { from: time_knob(s, "night.from"), to: time_knob(s, "night.to") },
+            "times" => Schedule::Times {
+                from: time_knob(s, "night.from"),
+                to: time_knob(s, "night.to"),
+            },
             _ => Schedule::Always,
         };
         self.color.knobs = Knobs {
@@ -214,16 +228,23 @@ impl Subline {
             kelvin: s.number("night.temperature"),
             grayscale: s.flag("color.grayscale"),
             invert: s.flag("color.invert"),
-            white: if s.flag("white_point.enabled") { s.number("white_point.level") } else { 1.0 },
+            white: if s.flag("white_point.enabled") {
+                s.number("white_point.level")
+            } else {
+                1.0
+            },
         };
         self.color.fade_length = Duration::from_secs_f64(s.number("color.fade").max(0.0));
         self.color_aim();
         if !self.color.checking {
             self.color.checking = true;
-            let _ = self.loop_handle.insert_source(Timer::from_duration(SCHEDULE_CHECK), |_, _, state| {
-                state.color_aim();
-                TimeoutAction::ToDuration(SCHEDULE_CHECK)
-            });
+            let _ = self.loop_handle.insert_source(
+                Timer::from_duration(SCHEDULE_CHECK),
+                |_, _, state| {
+                    state.color_aim();
+                    TimeoutAction::ToDuration(SCHEDULE_CHECK)
+                },
+            );
         }
     }
 
@@ -232,9 +253,18 @@ impl Subline {
         let now = Instant::now();
         let target = self.color.knobs.target(clock_now());
         let length = self.color.fade_length;
-        let fade = self.color.fade.get_or_insert_with(|| Fade::still(target, now));
+        let fade = self
+            .color
+            .fade
+            .get_or_insert_with(|| Fade::still(target, now));
         if fade.target() != target {
-            tracing::info!(night = self.color.knobs.night_on(clock_now()), grayscale = self.color.knobs.grayscale, invert = self.color.knobs.invert, white = self.color.knobs.white, "colour");
+            tracing::info!(
+                night = self.color.knobs.night_on(clock_now()),
+                grayscale = self.color.knobs.grayscale,
+                invert = self.color.knobs.invert,
+                white = self.color.knobs.white,
+                "colour"
+            );
             fade.aim(target, length, now);
             self.request_redraw();
         }
@@ -252,7 +282,9 @@ impl Subline {
     /// When night light comes on next, if it is enabled on a schedule and off now.
     pub fn night_from(&self) -> Option<Clock> {
         match self.color.knobs.schedule {
-            Schedule::Times { from, .. } if self.color.knobs.night && !self.night_on() => Some(from),
+            Schedule::Times { from, .. } if self.color.knobs.night && !self.night_on() => {
+                Some(from)
+            }
             _ => None,
         }
     }
@@ -260,7 +292,12 @@ impl Subline {
     pub fn color_state(&self) -> subline_ipc::ColorState {
         let now = self.frame;
         let grade = self.color.grade(now);
-        let outputs = self.displays.list.iter().map(|d| &d.output).chain(self.displays.mirrors.iter().map(|m| &m.output));
+        let outputs = self
+            .displays
+            .list
+            .iter()
+            .map(|d| &d.output)
+            .chain(self.displays.mirrors.iter().map(|m| &m.output));
         subline_ipc::ColorState {
             night: self.night_on(),
             kelvin: self.color.knobs.kelvin.round() as u32,
@@ -275,8 +312,16 @@ impl Subline {
                     let hardware = self.color.hardware(o);
                     subline_ipc::ColorDisplay {
                         name: o.name(),
-                        path: self.color.path(o, &grade, self.caps.shader).name().to_owned(),
-                        curve: self.color.curve(o, &grade, self.caps.shader).name().to_owned(),
+                        path: self
+                            .color
+                            .path(o, &grade, self.caps.shader)
+                            .name()
+                            .to_owned(),
+                        curve: self
+                            .color
+                            .curve(o, &grade, self.caps.shader)
+                            .name()
+                            .to_owned(),
                         ctm: hardware.ctm,
                         degamma: hardware.degamma.unwrap_or(0),
                         lut: hardware.lut.unwrap_or(0),
@@ -295,20 +340,70 @@ mod tests {
 
     #[test]
     fn the_curve_goes_where_it_comes_before_the_matrix() {
-        let grade = |matrix| Grade { matrix, white: 0.8, ..Grade::default() };
-        let (plain, night, gray) = (grade(Matrix::IDENTITY), grade(Matrix::diagonal([1.0, 0.8, 0.6])), grade(Matrix::grayscale()));
-        let has = |ctm, lut: bool, degamma: bool| Hardware { ctm, lut: lut.then_some(256), degamma: degamma.then_some(129) };
+        let grade = |matrix| Grade {
+            matrix,
+            white: 0.8,
+            ..Grade::default()
+        };
+        let (plain, night, gray) = (
+            grade(Matrix::IDENTITY),
+            grade(Matrix::diagonal([1.0, 0.8, 0.6])),
+            grade(Matrix::grayscale()),
+        );
+        let has = |ctm, lut: bool, degamma: bool| Hardware {
+            ctm,
+            lut: lut.then_some(256),
+            degamma: degamma.then_some(129),
+        };
         let places = |h: Hardware| [&plain, &night, &gray].map(|g| h.curve(g));
-        assert_eq!(places(has(true, false, false)), [Curve::Shader; 3], "a CTM alone: the shader is before it");
+        assert_eq!(
+            places(has(true, false, false)),
+            [Curve::Shader; 3],
+            "a CTM alone: the shader is before it"
+        );
         assert_eq!(places(has(true, true, true)), [Curve::Degamma; 3]);
-        assert_eq!(places(has(false, true, false)), [Curve::Lut, Curve::Lut, Curve::Shader], "with the matrix in the shader, there too");
-        assert_eq!(places(has(false, true, true)), [Curve::Degamma, Curve::Degamma, Curve::Shader]);
-        assert_eq!(places(has(true, true, false)), [Curve::Shader; 3], "a gamma LUT is after the CTM");
+        assert_eq!(
+            places(has(false, true, false)),
+            [Curve::Lut, Curve::Lut, Curve::Shader],
+            "with the matrix in the shader, there too"
+        );
+        assert_eq!(
+            places(has(false, true, true)),
+            [Curve::Degamma, Curve::Degamma, Curve::Shader]
+        );
+        assert_eq!(
+            places(has(true, true, false)),
+            [Curve::Shader; 3],
+            "a gamma LUT is after the CTM"
+        );
         assert_eq!(places(has(false, false, false)), [Curve::Shader; 3]);
-        assert_eq!(places(has(false, false, true)), [Curve::Shader; 3], "a degamma LUT alone: the matrix is always the shader's");
-        assert_eq!(has(true, true, true).curve(&Grade { matrix: Matrix::diagonal([1.0, 0.8, 0.6]), ..Grade::default() }), Curve::None, "no curve, nowhere");
-        for h in [has(true, false, false), has(true, true, true), has(false, true, false), has(true, true, false)] {
-            assert_eq!(h.path(&night), h.path(&Grade { white: 1.0, ..night }), "the white point leaves the matrix where it is");
+        assert_eq!(
+            places(has(false, false, true)),
+            [Curve::Shader; 3],
+            "a degamma LUT alone: the matrix is always the shader's"
+        );
+        assert_eq!(
+            has(true, true, true).curve(&Grade {
+                matrix: Matrix::diagonal([1.0, 0.8, 0.6]),
+                ..Grade::default()
+            }),
+            Curve::None,
+            "no curve, nowhere"
+        );
+        for h in [
+            has(true, false, false),
+            has(true, true, true),
+            has(false, true, false),
+            has(true, true, false),
+        ] {
+            assert_eq!(
+                h.path(&night),
+                h.path(&Grade {
+                    white: 1.0,
+                    ..night
+                }),
+                "the white point leaves the matrix where it is"
+            );
         }
     }
 }

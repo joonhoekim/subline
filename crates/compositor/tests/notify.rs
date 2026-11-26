@@ -12,14 +12,23 @@ use subline_ipc::{Action, Request};
 impl Bus {
     fn gdbus(&self, method: &str, args: &[&str]) -> Option<String> {
         let out = Command::new("gdbus")
-            .args(["call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"])
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.Notifications",
+                "--object-path",
+                "/org/freedesktop/Notifications",
+            ])
             .arg("--method")
             .arg(format!("org.freedesktop.Notifications.{method}"))
             .args(args)
             .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
             .output()
             .ok()?;
-        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
     }
 
     fn notify(&self, replaces: u32, summary: &str, body: &str, actions: &str) -> u32 {
@@ -27,13 +36,36 @@ impl Bus {
     }
 
     fn notify_as(&self, app: &str, replaces: u32, summary: &str, body: &str, actions: &str) -> u32 {
-        let out = self.gdbus("Notify", &[app, &replaces.to_string(), "''", summary, body, actions, "{}", "--", "-1"]).expect("Notify");
-        out.trim_start_matches("(uint32 ").trim_end_matches(",)").parse().unwrap()
+        let out = self
+            .gdbus(
+                "Notify",
+                &[
+                    app,
+                    &replaces.to_string(),
+                    "''",
+                    summary,
+                    body,
+                    actions,
+                    "{}",
+                    "--",
+                    "-1",
+                ],
+            )
+            .expect("Notify");
+        out.trim_start_matches("(uint32 ")
+            .trim_end_matches(",)")
+            .parse()
+            .unwrap()
     }
 
     fn monitor(&self) -> Child {
         Command::new("gdbus")
-            .args(["monitor", "--session", "--dest", "org.freedesktop.Notifications"])
+            .args([
+                "monitor",
+                "--session",
+                "--dest",
+                "org.freedesktop.Notifications",
+            ])
             .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
             .stdout(Stdio::piped())
             .spawn()
@@ -42,8 +74,13 @@ impl Bus {
 }
 
 fn start(bus: &Bus) -> Compositor {
-    let compositor = Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start();
-    wait_for("notification server", || bus.gdbus("GetServerInformation", &[]));
+    let compositor = Compositor::new("952x1520")
+        .args(&["--notifications"])
+        .envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
+        .start();
+    wait_for("notification server", || {
+        bus.gdbus("GetServerInformation", &[])
+    });
     compositor
 }
 
@@ -64,13 +101,29 @@ fn banner_tap_invokes_the_default_action() {
     let bus = Bus::start();
     let compositor = start(&bus);
     let mut monitor = bus.monitor();
-    let id = bus.notify(0, "Download finished", "report.pdf", "['default', 'Open', 'show', 'Show in folder']");
-    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    let id = bus.notify(
+        0,
+        "Download finished",
+        "report.pdf",
+        "['default', 'Open', 'show', 'Show in folder']",
+    );
+    wait_for("banner", || {
+        (compositor.state().banner == Some(id)).then_some(())
+    });
     compositor.wait_still();
-    assert_eq!(compositor.state().notification_list[0].summary, "Download finished");
+    assert_eq!(
+        compositor.state().notification_list[0].summary,
+        "Download finished"
+    );
 
     compositor.replay_finger(&[(0, 0.3, 0.05), (30_000, 0.3, 0.05)]);
-    signals(&mut monitor, &[&format!("ActionInvoked (uint32 {id}, 'default')"), &format!("NotificationClosed (uint32 {id}, uint32 2)")]);
+    signals(
+        &mut monitor,
+        &[
+            &format!("ActionInvoked (uint32 {id}, 'default')"),
+            &format!("NotificationClosed (uint32 {id}, uint32 2)"),
+        ],
+    );
     assert!(compositor.state().notification_list.is_empty());
 }
 
@@ -86,17 +139,29 @@ fn replaced_closed_and_swiped_away() {
         (list.len() == 1 && list[0].body == "2 of 3").then_some(())
     });
     bus.gdbus("CloseNotification", &[&id.to_string()]).unwrap();
-    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {id}, uint32 3)")]);
+    signals(
+        &mut monitor,
+        &[&format!("NotificationClosed (uint32 {id}, uint32 3)")],
+    );
     assert!(compositor.state().notification_list.is_empty());
 
     let id = bus.notify(0, "Meeting", "in 5 minutes", "[]");
     compositor.wait_still();
     compositor.action(Action::Notifications);
     compositor.wait_still();
-    assert_eq!(compositor.state().banner, None, "the panel takes over from the banner");
-    let swipe: Vec<_> = (0..12).map(|i| (i * 8000, 0.35 + i as f64 * 0.05, 0.11)).collect();
+    assert_eq!(
+        compositor.state().banner,
+        None,
+        "the panel takes over from the banner"
+    );
+    let swipe: Vec<_> = (0..12)
+        .map(|i| (i * 8000, 0.35 + i as f64 * 0.05, 0.11))
+        .collect();
     compositor.replay_finger(&swipe);
-    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {id}, uint32 2)")]);
+    signals(
+        &mut monitor,
+        &[&format!("NotificationClosed (uint32 {id}, uint32 2)")],
+    );
     assert!(compositor.state().notifications, "the panel stays out");
 }
 
@@ -105,25 +170,66 @@ fn a_tap_on_the_panel_over_the_banner_is_the_panels() {
     let bus = Bus::start();
     let compositor = start(&bus);
     // Critical: it stays until tapped, however long the test takes.
-    let out = bus.gdbus("Notify", &["Files", "0", "''", "Download finished", "report.pdf", "['default', 'Open']", "{'urgency': <byte 2>}", "--", "-1"]).expect("Notify");
-    let id: u32 = out.trim_start_matches("(uint32 ").trim_end_matches(",)").parse().unwrap();
-    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    let out = bus
+        .gdbus(
+            "Notify",
+            &[
+                "Files",
+                "0",
+                "''",
+                "Download finished",
+                "report.pdf",
+                "['default', 'Open']",
+                "{'urgency': <byte 2>}",
+                "--",
+                "-1",
+            ],
+        )
+        .expect("Notify");
+    let id: u32 = out
+        .trim_start_matches("(uint32 ")
+        .trim_end_matches(",)")
+        .parse()
+        .unwrap();
+    wait_for("banner", || {
+        (compositor.state().banner == Some(id)).then_some(())
+    });
     compositor.action(Action::ControlCenter);
     compositor.wait_still();
-    let slider = compositor.cc().hits.into_iter().find(|h| h.name == "slider:brightness").unwrap().rect;
+    let slider = compositor
+        .cc()
+        .hits
+        .into_iter()
+        .find(|h| h.name == "slider:brightness")
+        .unwrap()
+        .rect;
     let at = (slider[0] as f64 + 30.0, slider[1] as f64 + 12.0);
     compositor.action(Action::ControlCenter);
     compositor.wait_still();
     let bare = compositor.screenshot();
-    assert_ne!(bare.pixel((at.0 as usize, at.1 as usize)), bare.pixel((100, at.1 as usize)), "the banner lies where the slider's end will be");
+    assert_ne!(
+        bare.pixel((at.0 as usize, at.1 as usize)),
+        bare.pixel((100, at.1 as usize)),
+        "the banner lies where the slider's end will be"
+    );
 
     compositor.action(Action::ControlCenter);
     compositor.wait_still();
-    assert_eq!(compositor.state().banner, Some(id), "the banner stays under control center");
+    assert_eq!(
+        compositor.state().banner,
+        Some(id),
+        "the banner stays under control center"
+    );
     let before = compositor.screenshot();
     compositor.tap(compositor.at_px(at));
-    wait_for("the slider took it", || (!compositor.screenshot().same(&before)).then_some(()));
-    assert_eq!(compositor.state().banner, Some(id), "the banner under the panel was not tapped");
+    wait_for("the slider took it", || {
+        (!compositor.screenshot().same(&before)).then_some(())
+    });
+    assert_eq!(
+        compositor.state().banner,
+        Some(id),
+        "the banner under the panel was not tapped"
+    );
     assert!(compositor.state().control_center);
 }
 
@@ -132,9 +238,13 @@ fn banner_pushed_up_stays_in_the_list() {
     let bus = Bus::start();
     let compositor = start(&bus);
     let id = bus.notify(0, "Update", "ready", "[]");
-    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    wait_for("banner", || {
+        (compositor.state().banner == Some(id)).then_some(())
+    });
     compositor.wait_still();
-    let push: Vec<_> = (0..10).map(|i| (i * 16_000, 0.3, 0.06 - i as f64 * 0.005)).collect();
+    let push: Vec<_> = (0..10)
+        .map(|i| (i * 16_000, 0.3, 0.06 - i as f64 * 0.005))
+        .collect();
     compositor.replay_finger(&push);
     compositor.wait_still();
     let state = compositor.state();
@@ -145,7 +255,15 @@ fn banner_pushed_up_stays_in_the_list() {
 /// Up and down in the panel's (screen-normalized) list, over `ms`, ending where it lets go.
 fn drag(from: f64, to: f64, ms: u64) -> Vec<(u64, f64, f64)> {
     let steps = 10;
-    (0..=steps).map(|i| (i * ms * 1000 / steps, 0.5, from + (to - from) * i as f64 / steps as f64)).collect()
+    (0..=steps)
+        .map(|i| {
+            (
+                i * ms * 1000 / steps,
+                0.5,
+                from + (to - from) * i as f64 / steps as f64,
+            )
+        })
+        .collect()
 }
 
 #[test]
@@ -154,18 +272,28 @@ fn a_long_list_scrolls_inside_the_panel() {
     let compositor = start(&bus);
     let mut monitor = bus.monitor();
     // Each from an app of its own, so none of them stack.
-    let ids: Vec<u32> = (0..20).map(|i| bus.notify_as(&format!("App{i}"), 0, &format!("Note {i}"), "body", "[]")).collect();
-    wait_for("listed", || (compositor.state().notification_list.len() == 20).then_some(()));
+    let ids: Vec<u32> = (0..20)
+        .map(|i| bus.notify_as(&format!("App{i}"), 0, &format!("Note {i}"), "body", "[]"))
+        .collect();
+    wait_for("listed", || {
+        (compositor.state().notification_list.len() == 20).then_some(())
+    });
     compositor.action(Action::Notifications);
     compositor.wait_still();
 
     // Flung up, the list glides to its end; the panel stays where it is.
     compositor.replay_finger(&drag(0.8, 0.3, 100));
     compositor.wait_still();
-    assert!(compositor.state().notifications, "scrolling does not move the panel");
+    assert!(
+        compositor.state().notifications,
+        "scrolling does not move the panel"
+    );
     // The oldest is the last card, at the panel's bottom.
     compositor.replay_finger(&[(0, 0.5, 0.965), (30_000, 0.5, 0.965)]);
-    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {}, uint32 2)", ids[0])]);
+    signals(
+        &mut monitor,
+        &[&format!("NotificationClosed (uint32 {}, uint32 2)", ids[0])],
+    );
 
     // Pushed up from the list's end, the panel itself goes.
     compositor.action(Action::Notifications);
@@ -184,8 +312,12 @@ fn a_long_list_scrolls_inside_the_panel() {
 fn the_wheel_scrolls_the_panel() {
     let bus = Bus::start();
     let compositor = start(&bus);
-    let ids: Vec<u32> = (0..20).map(|i| bus.notify_as(&format!("App{i}"), 0, &format!("Note {i}"), "body", "[]")).collect();
-    wait_for("listed", || (compositor.state().notification_list.len() == 20).then_some(()));
+    let ids: Vec<u32> = (0..20)
+        .map(|i| bus.notify_as(&format!("App{i}"), 0, &format!("Note {i}"), "body", "[]"))
+        .collect();
+    wait_for("listed", || {
+        (compositor.state().notification_list.len() == 20).then_some(())
+    });
     compositor.action(Action::Notifications);
     compositor.wait_still();
 
@@ -193,12 +325,26 @@ fn the_wheel_scrolls_the_panel() {
     // the last card, at the panel's bottom.
     let [x, y] = compositor.outputs().pointer;
     compositor.pointer_by(476.0 - x, 760.0 - y);
-    compositor.send(Request::PointerAxis { dx: 0.0, dy: 5000.0 });
+    compositor.send(Request::PointerAxis {
+        dx: 0.0,
+        dy: 5000.0,
+    });
     compositor.wait_still();
-    assert!(compositor.state().notifications, "the wheel does not move the panel");
+    assert!(
+        compositor.state().notifications,
+        "the wheel does not move the panel"
+    );
     compositor.replay_finger(&[(0, 0.5, 0.965), (30_000, 0.5, 0.965)]);
-    wait_for("the oldest tapped away", || (compositor.state().notification_list.len() == 19).then_some(()));
-    assert!(compositor.state().notification_list.iter().all(|n| n.id != ids[0]));
+    wait_for("the oldest tapped away", || {
+        (compositor.state().notification_list.len() == 19).then_some(())
+    });
+    assert!(
+        compositor
+            .state()
+            .notification_list
+            .iter()
+            .all(|n| n.id != ids[0])
+    );
 }
 
 #[test]
@@ -208,7 +354,9 @@ fn the_top_bar_counts_them_and_a_tap_on_the_count_opens_the_panel() {
     for i in 0..3 {
         bus.notify(0, &format!("Note {i}"), "body", "[]");
     }
-    wait_for("listed", || (compositor.state().notification_list.len() == 3).then_some(()));
+    wait_for("listed", || {
+        (compositor.state().notification_list.len() == 3).then_some(())
+    });
     // With no windows the count is alone in the top bar's center, 20 px wide.
     compositor.replay_finger(&[(0, 0.5, 16.0 / 1520.0)]);
     compositor.wait_still();
@@ -221,19 +369,51 @@ fn image_data_is_the_icon() {
     let compositor = start(&bus);
     let red = "[byte 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255]";
     let hints = format!("{{'image-data': <(2, 2, 8, true, 8, 4, {red})>}}");
-    let out = bus.gdbus("Notify", &["Chat", "0", "mail-unread", "Photo", "from a friend", "[]", &hints, "--", "-1"]).expect("Notify");
-    let id: u32 = out.trim_start_matches("(uint32 ").trim_end_matches(",)").parse().unwrap();
-    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    let out = bus
+        .gdbus(
+            "Notify",
+            &[
+                "Chat",
+                "0",
+                "mail-unread",
+                "Photo",
+                "from a friend",
+                "[]",
+                &hints,
+                "--",
+                "-1",
+            ],
+        )
+        .expect("Notify");
+    let id: u32 = out
+        .trim_start_matches("(uint32 ")
+        .trim_end_matches(",)")
+        .parse()
+        .unwrap();
+    wait_for("banner", || {
+        (compositor.state().banner == Some(id)).then_some(())
+    });
     compositor.wait_still();
 
     let path = compositor.dir().join("image.png");
-    compositor.send(Request::Screenshot { path: path.clone(), output: None, shown: false });
-    let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).read_info().unwrap();
+    compositor.send(Request::Screenshot {
+        path: path.clone(),
+        output: None,
+        shown: false,
+    });
+    let mut reader =
+        png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap()))
+            .read_info()
+            .unwrap();
     let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
     let info = reader.next_frame(&mut rgba).unwrap();
     // The banner's icon, 36 px at (252, 54) on a 952 px wide output.
     let at = (72 * info.width as usize + 270) * 4;
-    assert_eq!(rgba[at..at + 3], [255, 0, 0], "the image, before the app's icon");
+    assert_eq!(
+        rgba[at..at + 3],
+        [255, 0, 0],
+        "the image, before the app's icon"
+    );
 }
 
 #[test]
@@ -241,9 +421,21 @@ fn an_apps_notifications_stack_and_open_with_a_tap() {
     let bus = Bus::start();
     let compositor = start(&bus);
     let mut monitor = bus.monitor();
-    let chat: Vec<u32> = (1..=3).map(|i| bus.notify_as("Chat", 0, &format!("Message {i}"), "hi", "['default', 'Open']")).collect();
+    let chat: Vec<u32> = (1..=3)
+        .map(|i| {
+            bus.notify_as(
+                "Chat",
+                0,
+                &format!("Message {i}"),
+                "hi",
+                "['default', 'Open']",
+            )
+        })
+        .collect();
     bus.notify_as("Mail", 0, "Inbox", "one new", "[]");
-    wait_for("listed", || (compositor.state().notification_list.len() == 4).then_some(()));
+    wait_for("listed", || {
+        (compositor.state().notification_list.len() == 4).then_some(())
+    });
     compositor.action(Action::Notifications);
     compositor.wait_still();
 
@@ -252,9 +444,15 @@ fn an_apps_notifications_stack_and_open_with_a_tap() {
     // cards lie at 266, 374 and 482.
     compositor.replay_finger(&[(0, 0.5, 288.0 / 1520.0), (30_000, 0.5, 288.0 / 1520.0)]);
     compositor.wait_still();
-    assert!(compositor.state().notifications, "opening a stack keeps the panel out");
+    assert!(
+        compositor.state().notifications,
+        "opening a stack keeps the panel out"
+    );
     compositor.replay_finger(&[(0, 0.5, 424.0 / 1520.0), (30_000, 0.5, 424.0 / 1520.0)]);
-    signals(&mut monitor, &[&format!("ActionInvoked (uint32 {}, 'default')", chat[1])]);
+    signals(
+        &mut monitor,
+        &[&format!("ActionInvoked (uint32 {}, 'default')", chat[1])],
+    );
 
     // Reopened, the rest of Chat's are stacked again. Opened, "접기" stacks them back: the
     // panel ends above 424 then, and a tap there is outside it.
@@ -269,17 +467,36 @@ fn an_apps_notifications_stack_and_open_with_a_tap() {
     compositor.wait_still();
     let state = compositor.state();
     assert!(!state.notifications);
-    assert_eq!(state.notification_list.len(), 3, "Chat's oldest, under 424 had the stack stayed open, was not tapped");
+    assert_eq!(
+        state.notification_list.len(),
+        3,
+        "Chat's oldest, under 424 had the stack stayed open, was not tapped"
+    );
 
     // Swiped sideways, a stack goes together.
     compositor.action(Action::Notifications);
     compositor.wait_still();
-    let swipe: Vec<_> = (0..12).map(|i| (i * 8000, 0.35 + i as f64 * 0.05, 288.0 / 1520.0)).collect();
+    let swipe: Vec<_> = (0..12)
+        .map(|i| (i * 8000, 0.35 + i as f64 * 0.05, 288.0 / 1520.0))
+        .collect();
     compositor.replay_finger(&swipe);
-    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {}, uint32 2)", chat[2]), &format!("NotificationClosed (uint32 {}, uint32 2)", chat[0])]);
+    signals(
+        &mut monitor,
+        &[
+            &format!("NotificationClosed (uint32 {}, uint32 2)", chat[2]),
+            &format!("NotificationClosed (uint32 {}, uint32 2)", chat[0]),
+        ],
+    );
     compositor.wait_still();
     let state = compositor.state();
-    assert_eq!(state.notification_list.iter().map(|n| n.app.as_str()).collect::<Vec<_>>(), ["Mail"]);
+    assert_eq!(
+        state
+            .notification_list
+            .iter()
+            .map(|n| n.app.as_str())
+            .collect::<Vec<_>>(),
+        ["Mail"]
+    );
     assert!(state.notifications, "the panel stays out");
 }
 
@@ -289,23 +506,40 @@ fn a_banner_whose_note_goes_or_another_comes_leaves() {
     let compositor = start(&bus);
     let mut monitor = bus.monitor();
     let id = bus.notify(0, "Copying", "1 of 3", "[]");
-    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    wait_for("banner", || {
+        (compositor.state().banner == Some(id)).then_some(())
+    });
     compositor.wait_still();
     bus.gdbus("CloseNotification", &[&id.to_string()]).unwrap();
-    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {id}, uint32 3)")]);
+    signals(
+        &mut monitor,
+        &[&format!("NotificationClosed (uint32 {id}, uint32 3)")],
+    );
     let state = compositor.state();
     assert!(state.notification_list.is_empty() && state.banner.is_none());
     compositor.wait_still();
 
     let first = bus.notify(0, "Meeting", "in 5 minutes", "[]");
-    wait_for("banner", || (compositor.state().banner == Some(first)).then_some(()));
+    wait_for("banner", || {
+        (compositor.state().banner == Some(first)).then_some(())
+    });
     compositor.wait_still();
     let second = bus.notify(0, "Call", "from Ann", "[]");
-    wait_for("the new banner", || (compositor.state().banner == Some(second)).then_some(()));
+    wait_for("the new banner", || {
+        (compositor.state().banner == Some(second)).then_some(())
+    });
     compositor.wait_still();
     let state = compositor.state();
     assert_eq!(state.banner, Some(second));
-    assert_eq!(state.notification_list.iter().map(|n| n.id).collect::<Vec<_>>(), [second, first], "the old one went up into the list");
+    assert_eq!(
+        state
+            .notification_list
+            .iter()
+            .map(|n| n.id)
+            .collect::<Vec<_>>(),
+        [second, first],
+        "the old one went up into the list"
+    );
 }
 
 #[test]
@@ -317,12 +551,21 @@ fn a_note_coming_while_the_panel_shows_goes_on_top_without_a_banner() {
     compositor.action(Action::Notifications);
     compositor.wait_still();
     let second = bus.notify_as("Mail", 0, "Mail", "from Ann", "[]");
-    wait_for("two", || (compositor.state().notification_list.len() == 2).then_some(()));
+    wait_for("two", || {
+        (compositor.state().notification_list.len() == 2).then_some(())
+    });
     assert_eq!(compositor.state().banner, None, "no banner over the panel");
     compositor.wait_still();
     let state = compositor.state();
     assert!(state.notifications);
-    assert_eq!(state.notification_list.iter().map(|n| n.id).collect::<Vec<_>>(), [second, first]);
+    assert_eq!(
+        state
+            .notification_list
+            .iter()
+            .map(|n| n.id)
+            .collect::<Vec<_>>(),
+        [second, first]
+    );
 }
 
 /// With the panel out, the arrows choose a card, Enter does its default action and Delete lets
@@ -332,9 +575,21 @@ fn the_arrows_and_enter_work_the_list() {
     let bus = Bus::start();
     let compositor = start(&bus);
     let mut monitor = bus.monitor();
-    let chat: Vec<u32> = (1..=2).map(|i| bus.notify_as("Chat", 0, &format!("Message {i}"), "hi", "['default', 'Open']")).collect();
+    let chat: Vec<u32> = (1..=2)
+        .map(|i| {
+            bus.notify_as(
+                "Chat",
+                0,
+                &format!("Message {i}"),
+                "hi",
+                "['default', 'Open']",
+            )
+        })
+        .collect();
     let mail = bus.notify_as("Mail", 0, "Inbox", "one new", "['default', 'Open']");
-    wait_for("listed", || (compositor.state().notification_list.len() == 3).then_some(()));
+    wait_for("listed", || {
+        (compositor.state().notification_list.len() == 3).then_some(())
+    });
     compositor.action(Action::Notifications);
     compositor.wait_still();
     let key = |code: u32| {
@@ -344,15 +599,24 @@ fn the_arrows_and_enter_work_the_list() {
     // Down, Delete: Mail's, the newest, goes.
     key(108);
     key(111);
-    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {mail}, uint32 2)")]);
+    signals(
+        &mut monitor,
+        &[&format!("NotificationClosed (uint32 {mail}, uint32 2)")],
+    );
     compositor.wait_still();
     // Chat's stack is the first now: Enter opens it, Down and Enter act on its second card.
     key(28);
     compositor.wait_still();
-    assert!(compositor.state().notifications, "opening a stack keeps the panel out");
+    assert!(
+        compositor.state().notifications,
+        "opening a stack keeps the panel out"
+    );
     key(108);
     key(28);
-    signals(&mut monitor, &[&format!("ActionInvoked (uint32 {}, 'default')", chat[0])]);
+    signals(
+        &mut monitor,
+        &[&format!("ActionInvoked (uint32 {}, 'default')", chat[0])],
+    );
 }
 
 /// On a glass look a banner is glass darkened as the panels are, not a light veil the white
@@ -364,22 +628,43 @@ fn a_glass_banner_is_dark_glass() {
     }
     let bus = Bus::start();
     let config = "version = 1\n[appearance]\nlook = \"glass\"\n";
-    let compositor = Compositor::new("952x1520").args(&["--gpu", "--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).config(config).start();
-    wait_for("notification server", || bus.gdbus("GetServerInformation", &[]));
+    let compositor = Compositor::new("952x1520")
+        .args(&["--gpu", "--notifications"])
+        .envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
+        .config(config)
+        .start();
+    wait_for("notification server", || {
+        bus.gdbus("GetServerInformation", &[])
+    });
     let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
-    wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    wait_for("a", || {
+        (compositor.focused_app()? == "test.a").then_some(())
+    });
     bus.notify(0, "Download finished", "report.pdf", "[]");
     wait_for("banner", || compositor.state().banner);
     compositor.wait_still();
     let shot = compositor.shown();
     let window = [0x30, 0x60, 0xc0];
     let x = shot.width / 2 + 200;
-    let glass: Vec<_> = (40..400).map(|y| shot.pixel((x, y))).filter(|p| *p != window).collect();
-    assert!(glass.len() > 40, "the banner is there: {} pixels", glass.len());
+    let glass: Vec<_> = (40..400)
+        .map(|y| shot.pixel((x, y)))
+        .filter(|p| *p != window)
+        .collect();
+    assert!(
+        glass.len() > 40,
+        "the banner is there: {} pixels",
+        glass.len()
+    );
     let sum = |p: &[u8; 3]| p.iter().map(|&c| c as u32).sum::<u32>();
     let mid = glass[glass.len() / 2];
-    assert!(mid[2] > mid[0] + 30, "the blue window shows through: {mid:?}");
-    assert!(sum(&mid) + 60 < sum(&window), "darker than the window around it: {mid:?}");
+    assert!(
+        mid[2] > mid[0] + 30,
+        "the blue window shows through: {mid:?}"
+    );
+    assert!(
+        sum(&mid) + 60 < sum(&window),
+        "darker than the window around it: {mid:?}"
+    );
 }
 
 /// A click on a banner over a window does what a tap does, and the window under it gets nothing.
@@ -391,13 +676,26 @@ fn a_click_on_a_banner_is_the_banners_not_the_windows_under_it() {
     compositor.wait_still();
     let mut monitor = bus.monitor();
     let id = bus.notify(0, "Download finished", "report.pdf", "['default', 'Open']");
-    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    wait_for("banner", || {
+        (compositor.state().banner == Some(id)).then_some(())
+    });
     compositor.wait_still();
     compositor.pointer_to((0.3, 0.05));
     compositor.send(Request::PointerAxis { dx: 0.0, dy: 30.0 });
     compositor.click();
-    signals(&mut monitor, &[&format!("ActionInvoked (uint32 {id}, 'default')")]);
+    signals(
+        &mut monitor,
+        &[&format!("ActionInvoked (uint32 {id}, 'default')")],
+    );
     compositor.wait_still();
-    assert_eq!(w.pointer.buttons.load(std::sync::atomic::Ordering::Relaxed), 0, "no click on the window");
-    assert_eq!(w.pointer.scrolls.load(std::sync::atomic::Ordering::Relaxed), 0, "nor the wheel");
+    assert_eq!(
+        w.pointer.buttons.load(std::sync::atomic::Ordering::Relaxed),
+        0,
+        "no click on the window"
+    );
+    assert_eq!(
+        w.pointer.scrolls.load(std::sync::atomic::Ordering::Relaxed),
+        0,
+        "nor the wheel"
+    );
 }

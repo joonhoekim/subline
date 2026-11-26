@@ -5,7 +5,10 @@ use std::io::{Read, Write};
 
 use smithay::{
     input::keyboard::{Keysym, ModifiersState},
-    wayland::selection::data_device::{current_data_device_selection_userdata, request_data_device_client_selection, set_data_device_selection},
+    wayland::selection::data_device::{
+        current_data_device_selection_userdata, request_data_device_client_selection,
+        set_data_device_selection,
+    },
 };
 use subline_osk_layout::code;
 
@@ -37,7 +40,13 @@ pub struct Field {
 
 impl Field {
     pub fn new(purpose: Purpose) -> Self {
-        Self { purpose, text: String::new(), preedit: String::new(), submitted: false, selected: false }
+        Self {
+            purpose,
+            text: String::new(),
+            preedit: String::new(),
+            submitted: false,
+            selected: false,
+        }
     }
 
     pub fn secret(&self) -> bool {
@@ -81,7 +90,9 @@ impl Subline {
 
     /// The field takes every key: there is no app behind it.
     pub fn field_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) {
-        let ctrl = |c: char| mods.ctrl && !mods.alt && sym.key_char().is_some_and(|k| k.eq_ignore_ascii_case(&c));
+        let ctrl = |c: char| {
+            mods.ctrl && !mods.alt && sym.key_char().is_some_and(|k| k.eq_ignore_ascii_case(&c))
+        };
         if ctrl('a') {
             if let Some(field) = &mut self.field {
                 field.selected = !field.secret() && !field.text.is_empty();
@@ -127,7 +138,9 @@ impl Subline {
     }
 
     pub fn field_submit_pending(&mut self) {
-        let Some(field) = self.field.as_mut().filter(|f| f.submitted) else { return };
+        let Some(field) = self.field.as_mut().filter(|f| f.submitted) else {
+            return;
+        };
         field.submitted = false;
         match field.purpose {
             Purpose::Password => self.greeter_login(),
@@ -155,12 +168,22 @@ impl Subline {
 
     /// The shell owns the clipboard, holding `text`.
     pub fn clipboard_set(&mut self, text: String) {
-        set_data_device_selection(&self.display_handle, &self.seat, TEXT_TYPES.iter().map(|t| t.to_string()).collect(), Held::Text(text));
+        set_data_device_selection(
+            &self.display_handle,
+            &self.seat,
+            TEXT_TYPES.iter().map(|t| t.to_string()).collect(),
+            Held::Text(text),
+        );
     }
 
     /// The shell owns the clipboard, holding a picture.
     pub fn clipboard_set_png(&mut self, png: std::sync::Arc<Vec<u8>>) {
-        set_data_device_selection(&self.display_handle, &self.seat, vec!["image/png".to_owned()], Held::Png(png));
+        set_data_device_selection(
+            &self.display_handle,
+            &self.seat,
+            vec!["image/png".to_owned()],
+            Held::Png(png),
+        );
     }
 
     /// On one line: ours at once, an app's once it has written it through a pipe.
@@ -170,8 +193,17 @@ impl Subline {
             Some(Held::Png(_)) => return,
             None => {}
         }
-        let Ok((read, write)) = std::io::pipe() else { return };
-        let requested = TEXT_TYPES.iter().any(|t| request_data_device_client_selection(&self.seat, t.to_string(), write.try_clone().unwrap().into()).is_ok());
+        let Ok((read, write)) = std::io::pipe() else {
+            return;
+        };
+        let requested = TEXT_TYPES.iter().any(|t| {
+            request_data_device_client_selection(
+                &self.seat,
+                t.to_string(),
+                write.try_clone().unwrap().into(),
+            )
+            .is_ok()
+        });
         drop(write);
         if !requested {
             return;
@@ -191,7 +223,12 @@ impl Subline {
     fn field_insert(&mut self, text: &str) {
         self.compose_flush();
         let Some(field) = &mut self.field else { return };
-        let line = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+        let line = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
         if field.selected {
             field.text.clear();
             field.selected = false;
@@ -201,7 +238,13 @@ impl Subline {
     }
 }
 
-const TEXT_TYPES: [&str; 5] = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"];
+const TEXT_TYPES: [&str; 5] = [
+    "text/plain;charset=utf-8",
+    "text/plain",
+    "UTF8_STRING",
+    "TEXT",
+    "STRING",
+];
 
 /// What the shell holds on the clipboard.
 #[derive(Debug, Clone)]

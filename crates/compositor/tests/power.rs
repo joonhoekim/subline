@@ -19,7 +19,10 @@ fn locked_own(s: &ShellState) -> bool {
 #[test]
 fn idle_dims_then_blanks_then_locks() {
     let c = Compositor::start("1520x952");
-    for (path, text) in [("sys/class/backlight/panel/max_brightness", "1000\n"), ("sys/class/backlight/panel/brightness", "500\n")] {
+    for (path, text) in [
+        ("sys/class/backlight/panel/max_brightness", "1000\n"),
+        ("sys/class/backlight/panel/brightness", "500\n"),
+    ] {
         let file = c.machine(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, text).unwrap();
@@ -32,22 +35,36 @@ fn idle_dims_then_blanks_then_locks() {
     c.advance(30.0);
     let s = c.state();
     assert_eq!(s.power.screen, "dim", "thirty seconds before going off");
-    assert!(s.brightness.unwrap() < bright, "dimmed: {:?} from {bright}", s.brightness);
+    assert!(
+        s.brightness.unwrap() < bright,
+        "dimmed: {:?} from {bright}",
+        s.brightness
+    );
     c.advance(30.0);
     let s = c.state();
     assert!(s.screen_off && s.power.screen == "off");
-    assert_eq!(s.brightness, Some(bright), "the brightness back behind the dark screen");
+    assert_eq!(
+        s.brightness,
+        Some(bright),
+        "the brightness back behind the dark screen"
+    );
     assert!(!s.locked, "not yet: lock.after_off");
     c.advance(5.0);
     let s = c.state();
     assert!(locked_own(&s), "{:?}", s.power);
-    assert_eq!(s.power.lock, "locked", "with the screen off nothing from before shows");
+    assert_eq!(
+        s.power.lock, "locked",
+        "with the screen off nothing from before shows"
+    );
 }
 
 #[test]
 fn dimming_never_brightens_a_backlight_below_the_dimmest() {
     let c = Compositor::start("1520x952");
-    for (path, text) in [("sys/class/backlight/panel/max_brightness", "1000\n"), ("sys/class/backlight/panel/brightness", "500\n")] {
+    for (path, text) in [
+        ("sys/class/backlight/panel/max_brightness", "1000\n"),
+        ("sys/class/backlight/panel/brightness", "500\n"),
+    ] {
         fs::write(c.machine(path), text).unwrap();
     }
     wait_for("the backlight read", || c.state().brightness);
@@ -82,12 +99,17 @@ fn the_power_key_blanks_and_locks_then_wakes_to_the_lock() {
     let s = c.state();
     assert!(!s.screen_off && s.locked, "on again, to the lock screen");
     c.advance(30.0);
-    assert!(c.state().screen_off, "the lock screen goes off after lock.idle_off");
+    assert!(
+        c.state().screen_off,
+        "the lock screen goes off after lock.idle_off"
+    );
 }
 
 #[test]
 fn the_power_key_can_only_blank() {
-    let c = Compositor::new("1520x952").config("version = 1\n[power]\nkey = \"off\"\n").start();
+    let c = Compositor::new("1520x952")
+        .config("version = 1\n[power]\nkey = \"off\"\n")
+        .start();
     c.send(Request::DeviceKey { code: 116 });
     let s = c.state();
     assert!(s.screen_off && !s.locked);
@@ -98,19 +120,52 @@ fn the_power_key_can_only_blank() {
 #[test]
 fn a_lid_over_the_only_display_sleeps_and_beside_another_only_the_panel_goes() {
     let c = Compositor::start("1520x952");
-    c.send(Request::OutputAdd { size: [1920, 1080], scale: None });
-    wait_for("two displays", || (c.outputs().outputs.len() == 2).then_some(()));
-    c.send(Request::Switch { switch: SwitchKind::Lid, on: true });
-    wait_for("the panel off", || c.outputs().outputs.iter().any(|o| !o.enabled).then_some(()));
+    c.send(Request::OutputAdd {
+        size: [1920, 1080],
+        scale: None,
+    });
+    wait_for("two displays", || {
+        (c.outputs().outputs.len() == 2).then_some(())
+    });
+    c.send(Request::Switch {
+        switch: SwitchKind::Lid,
+        on: true,
+    });
+    wait_for("the panel off", || {
+        c.outputs().outputs.iter().any(|o| !o.enabled).then_some(())
+    });
     let s = c.state();
-    assert_eq!((s.power.suspends, s.locked), (0, false), "another display shows: no sleep");
-    c.send(Request::Switch { switch: SwitchKind::Lid, on: false });
-    wait_for("the panel back", || c.outputs().outputs.iter().all(|o| o.enabled).then_some(()));
-    let name = c.outputs().outputs.iter().find(|o| !o.primary).unwrap().name.clone();
+    assert_eq!(
+        (s.power.suspends, s.locked),
+        (0, false),
+        "another display shows: no sleep"
+    );
+    c.send(Request::Switch {
+        switch: SwitchKind::Lid,
+        on: false,
+    });
+    wait_for("the panel back", || {
+        c.outputs().outputs.iter().all(|o| o.enabled).then_some(())
+    });
+    let name = c
+        .outputs()
+        .outputs
+        .iter()
+        .find(|o| !o.primary)
+        .unwrap()
+        .name
+        .clone();
     c.send(Request::OutputRemove { name });
-    wait_for("one display", || (c.outputs().outputs.len() == 1).then_some(()));
-    c.send(Request::Switch { switch: SwitchKind::Lid, on: true });
-    let s = wait_for("asked to sleep", || Some(c.state()).filter(|s| s.power.suspends == 1));
+    wait_for("one display", || {
+        (c.outputs().outputs.len() == 1).then_some(())
+    });
+    c.send(Request::Switch {
+        switch: SwitchKind::Lid,
+        on: true,
+    });
+    let s = wait_for("asked to sleep", || {
+        Some(c.state()).filter(|s| s.power.suspends == 1)
+    });
     assert!(s.locked, "locked first, as lock.on_sleep says");
 }
 
@@ -119,10 +174,19 @@ fn sleep_waits_for_the_lock_to_show() {
     let c = Compositor::start("1520x952");
     assert!(power(&c).sleep_delay, "the delay is held while awake");
     c.send(Request::Power(PowerHook::PrepareForSleep(true)));
-    let s = wait_for("asleep", || Some(c.state()).filter(|s| s.power.sleep == "asleep"));
-    assert!(locked_own(&s) && s.power.lock == "locked", "the lock showed first: {:?}", s.power);
+    let s = wait_for("asleep", || {
+        Some(c.state()).filter(|s| s.power.sleep == "asleep")
+    });
+    assert!(
+        locked_own(&s) && s.power.lock == "locked",
+        "the lock showed first: {:?}",
+        s.power
+    );
     assert!(!s.power.sleep_delay, "let go once it showed");
-    assert!(s.screen_off && s.power.screen == "off", "off before it sleeps: frozen on the way, it would stay lit");
+    assert!(
+        s.screen_off && s.power.screen == "off",
+        "off before it sleeps: frozen on the way, it would stay lit"
+    );
     c.send(Request::Power(PowerHook::PrepareForSleep(false)));
     let s = c.state();
     assert_eq!(s.power.sleep, "awake");
@@ -152,7 +216,9 @@ fn the_actions_lock_and_sleep() {
 
 #[test]
 fn nothing_locks_by_itself_when_the_lock_is_off_but_it_still_locks_when_asked() {
-    let c = Compositor::new("1520x952").config("version = 1\n[lock]\nenabled = false\n").start();
+    let c = Compositor::new("1520x952")
+        .config("version = 1\n[lock]\nenabled = false\n")
+        .start();
     c.send(Request::DeviceKey { code: 116 });
     c.advance(60.0);
     let s = c.state();
@@ -169,7 +235,11 @@ fn on_the_charger_it_never_sleeps_by_itself() {
     assert_eq!(power(&c).suspends, 0);
     c.send(Request::Power(PowerHook::Ac(false)));
     c.advance(15.0 * 60.0);
-    assert_eq!(power(&c).suspends, 1, "on battery after power.suspend_idle_min_battery");
+    assert_eq!(
+        power(&c).suspends,
+        1,
+        "on battery after power.suspend_idle_min_battery"
+    );
 }
 
 fn press(c: &Compositor, code: u32, pressed: bool) {
@@ -190,23 +260,36 @@ fn power_menu(c: &Compositor) {
 
 #[test]
 fn mod_esc_opens_the_power_menu_whose_letters_act() {
-    let c = Compositor::new("952x1520").args(&["--physical-keyboard"]).start();
+    let c = Compositor::new("952x1520")
+        .args(&["--physical-keyboard"])
+        .start();
     power_menu(&c);
-    assert!(c.state().control_center, "Mod+Esc: the control center, at its power menu");
+    assert!(
+        c.state().control_center,
+        "Mod+Esc: the control center, at its power menu"
+    );
     tap_key(&c, 1);
-    wait_for("Esc closed it", || (!c.state().control_center).then_some(()));
+    wait_for("Esc closed it", || {
+        (!c.state().control_center).then_some(())
+    });
 
     power_menu(&c);
     tap_key(&c, 19);
     assert_eq!(power(&c).system, None, "a tap of R restarts nothing");
     press(&c, 19, true);
-    wait_for("R held: restart asked for", || power(&c).system.filter(|s| s == "reboot"));
+    wait_for("R held: restart asked for", || {
+        power(&c).system.filter(|s| s == "reboot")
+    });
     press(&c, 19, false);
     press(&c, 25, true);
-    wait_for("P held: power off asked for", || power(&c).system.filter(|s| s == "power-off"));
+    wait_for("P held: power off asked for", || {
+        power(&c).system.filter(|s| s == "power-off")
+    });
     press(&c, 25, false);
     power_menu(&c);
-    wait_for("Mod+Esc again closed it", || (!c.state().control_center).then_some(()));
+    wait_for("Mod+Esc again closed it", || {
+        (!c.state().control_center).then_some(())
+    });
 
     power_menu(&c);
     tap_key(&c, 38);
@@ -215,12 +298,16 @@ fn mod_esc_opens_the_power_menu_whose_letters_act() {
     c.send(Request::Power(PowerHook::Unlock));
     power_menu(&c);
     tap_key(&c, 31);
-    wait_for("S slept at once", || (power(&c).suspends == 1).then_some(()));
+    wait_for("S slept at once", || {
+        (power(&c).suspends == 1).then_some(())
+    });
 }
 
 #[test]
 fn x_held_in_the_power_menu_logs_out() {
-    let mut c = Compositor::new("952x1520").args(&["--physical-keyboard"]).start();
+    let mut c = Compositor::new("952x1520")
+        .args(&["--physical-keyboard"])
+        .start();
     power_menu(&c);
     tap_key(&c, 45);
     assert!(c.alive(), "a tap of X does not log out");
@@ -229,35 +316,72 @@ fn x_held_in_the_power_menu_logs_out() {
 }
 
 fn saving(c: &Compositor, on: bool) {
-    wait_for(&format!("the power saver {}", if on { "on" } else { "off" }), || (c.state().saving == on).then_some(()));
+    wait_for(
+        &format!("the power saver {}", if on { "on" } else { "off" }),
+        || (c.state().saving == on).then_some(()),
+    );
 }
 
 #[test]
 fn the_power_saver_tile_quiets_the_top_bar_monitor_and_brings_it_back() {
-    let c = Compositor::new("1280x800").config("version = 1\n[top_bar]\nmonitor = true\n").start();
-    wait_for("the top bar's readings", || (!c.state().top_bar_monitor.is_empty()).then_some(()));
+    let c = Compositor::new("1280x800")
+        .config("version = 1\n[top_bar]\nmonitor = true\n")
+        .start();
+    wait_for("the top bar's readings", || {
+        (!c.state().top_bar_monitor.is_empty()).then_some(())
+    });
     c.action(subline_ipc::Action::ControlCenter);
     c.wait_still();
     c.cc_tap("tile:power_saver");
     saving(&c, true);
-    let tile = c.cc().tiles.into_iter().find(|t| t.name == "power_saver").unwrap();
-    assert_eq!(tile.on, Some(true), "with no power-profiles-daemon the shell keeps it");
-    wait_for("the readings gone", || c.state().top_bar_monitor.is_empty().then_some(()));
+    let tile = c
+        .cc()
+        .tiles
+        .into_iter()
+        .find(|t| t.name == "power_saver")
+        .unwrap();
+    assert_eq!(
+        tile.on,
+        Some(true),
+        "with no power-profiles-daemon the shell keeps it"
+    );
+    wait_for("the readings gone", || {
+        c.state().top_bar_monitor.is_empty().then_some(())
+    });
     c.cc_tap("tile:power_saver");
     saving(&c, false);
-    wait_for("the readings back", || (!c.state().top_bar_monitor.is_empty()).then_some(()));
+    wait_for("the readings back", || {
+        (!c.state().top_bar_monitor.is_empty()).then_some(())
+    });
 }
 
 #[test]
 fn a_low_battery_turns_the_power_saver_on_once_and_the_charger_off() {
     let c = Compositor::new("1280x800").config("version = 1\n").start();
-    let battery = |file: &str, text: &str| fs::write(c.machine(&format!("/sys/class/power_supply/BAT0/{file}")), text).unwrap();
+    let battery = |file: &str, text: &str| {
+        fs::write(
+            c.machine(&format!("/sys/class/power_supply/BAT0/{file}")),
+            text,
+        )
+        .unwrap()
+    };
     battery("capacity", "21\n");
-    wait_for("21 % read", || c.state().status.iter().any(|s| s.starts_with("battery-21")).then_some(()));
+    wait_for("21 % read", || {
+        c.state()
+            .status
+            .iter()
+            .any(|s| s.starts_with("battery-21"))
+            .then_some(())
+    });
     assert!(!c.state().saving, "above power.saver_auto (20 %)");
     battery("capacity", "20\n");
     saving(&c, true);
-    let note = wait_for("the notice", || c.state().notification_list.into_iter().find(|n| n.summary == "절전 모드를 켰어요"));
+    let note = wait_for("the notice", || {
+        c.state()
+            .notification_list
+            .into_iter()
+            .find(|n| n.summary == "절전 모드를 켰어요")
+    });
     assert_eq!(note.body, "배터리 20% 남음");
 
     battery("status", "Charging\n");
@@ -266,20 +390,37 @@ fn a_low_battery_turns_the_power_saver_on_once_and_the_charger_off() {
     battery("status", "Discharging\n");
     battery("capacity", "18\n");
     saving(&c, true);
-    wait_for("the banner gone", || c.state().banner.is_none().then_some(()));
+    wait_for("the banner gone", || {
+        c.state().banner.is_none().then_some(())
+    });
     c.action(subline_ipc::Action::ControlCenter);
     c.wait_still();
     c.cc_tap("tile:power_saver");
     saving(&c, false);
     battery("capacity", "17\n");
-    wait_for("17 % read", || c.state().status.iter().any(|s| s.starts_with("battery-17")).then_some(()));
-    assert!(!c.state().saving, "turned off by hand, it stays off for this discharge");
+    wait_for("17 % read", || {
+        c.state()
+            .status
+            .iter()
+            .any(|s| s.starts_with("battery-17"))
+            .then_some(())
+    });
+    assert!(
+        !c.state().saving,
+        "turned off by hand, it stays off for this discharge"
+    );
 }
 
 #[test]
 fn each_source_of_power_has_its_power_mode() {
     let c = Compositor::new("1280x800").config("version = 1\n[power]\nprofile_battery = \"power-saver\"\nprofile_ac = \"balanced\"\nsaver_auto = 0\n").start();
-    let battery = |file: &str, text: &str| fs::write(c.machine(&format!("/sys/class/power_supply/BAT0/{file}")), text).unwrap();
+    let battery = |file: &str, text: &str| {
+        fs::write(
+            c.machine(&format!("/sys/class/power_supply/BAT0/{file}")),
+            text,
+        )
+        .unwrap()
+    };
     saving(&c, true);
     battery("status", "Charging\n");
     saving(&c, false);
@@ -290,10 +431,25 @@ fn each_source_of_power_has_its_power_mode() {
     c.cc_tap("tile:power_saver");
     saving(&c, true);
     battery("capacity", "70\n");
-    wait_for("70 % read", || c.state().status.iter().any(|s| s.starts_with("battery-70")).then_some(()));
-    assert!(c.state().saving, "a reading of the same source changes nothing");
+    wait_for("70 % read", || {
+        c.state()
+            .status
+            .iter()
+            .any(|s| s.starts_with("battery-70"))
+            .then_some(())
+    });
+    assert!(
+        c.state().saving,
+        "a reading of the same source changes nothing"
+    );
     battery("status", "Discharging\n");
-    wait_for("on the battery", || c.state().status.iter().any(|s| s.starts_with("battery-70") && !s.contains("charging")).then_some(()));
+    wait_for("on the battery", || {
+        c.state()
+            .status
+            .iter()
+            .any(|s| s.starts_with("battery-70") && !s.contains("charging"))
+            .then_some(())
+    });
     saving(&c, true);
     c.cc_tap("tile:power_saver");
     saving(&c, false);
@@ -305,17 +461,37 @@ fn each_source_of_power_has_its_power_mode() {
     battery("status", "Charging\n");
     saving(&c, true);
     battery("status", "Discharging\n");
-    wait_for("on the battery", || c.state().status.iter().any(|s| s.starts_with("battery-70") && !s.contains("charging")).then_some(()));
-    assert!(c.state().saving, "kept as it was");    c.configure("version = 1\n[power]\nprofile_battery = \"balanced\"\nprofile_ac = \"power-saver\"\nsaver_auto = 0\n");
+    wait_for("on the battery", || {
+        c.state()
+            .status
+            .iter()
+            .any(|s| s.starts_with("battery-70") && !s.contains("charging"))
+            .then_some(())
+    });
+    assert!(c.state().saving, "kept as it was");
+    c.configure("version = 1\n[power]\nprofile_battery = \"balanced\"\nprofile_ac = \"power-saver\"\nsaver_auto = 0\n");
     saving(&c, false);
 }
 
 #[test]
 fn an_all_but_empty_battery_is_told_and_then_sleeps() {
-    let c = Compositor::new("1280x800").config("version = 1\n[power]\nsaver_auto = 0\n").start();
-    let battery = |file: &str, text: &str| fs::write(c.machine(&format!("/sys/class/power_supply/BAT0/{file}")), text).unwrap();
+    let c = Compositor::new("1280x800")
+        .config("version = 1\n[power]\nsaver_auto = 0\n")
+        .start();
+    let battery = |file: &str, text: &str| {
+        fs::write(
+            c.machine(&format!("/sys/class/power_supply/BAT0/{file}")),
+            text,
+        )
+        .unwrap()
+    };
     battery("capacity", "3\n");
-    let note = wait_for("told", || c.state().notification_list.into_iter().find(|n| n.summary == "배터리 3% 남음"));
+    let note = wait_for("told", || {
+        c.state()
+            .notification_list
+            .into_iter()
+            .find(|n| n.summary == "배터리 3% 남음")
+    });
     assert_eq!(note.body, "30초 뒤 잠들어요. 충전기를 꽂으면 그만둬요");
     assert!(c.state().banner.is_some(), "on its banner");
     assert_eq!(power(&c).suspends, 0, "not yet");
@@ -323,17 +499,35 @@ fn an_all_but_empty_battery_is_told_and_then_sleeps() {
     wait_for("asleep for it", || (power(&c).suspends == 1).then_some(()));
 
     // The charger calls it off.
-    let c = Compositor::new("1280x800").config("version = 1\n[power]\nsaver_auto = 0\n").start();
-    let battery = |file: &str, text: &str| fs::write(c.machine(&format!("/sys/class/power_supply/BAT0/{file}")), text).unwrap();
+    let c = Compositor::new("1280x800")
+        .config("version = 1\n[power]\nsaver_auto = 0\n")
+        .start();
+    let battery = |file: &str, text: &str| {
+        fs::write(
+            c.machine(&format!("/sys/class/power_supply/BAT0/{file}")),
+            text,
+        )
+        .unwrap()
+    };
     battery("capacity", "3\n");
-    wait_for("told", || c.state().notification_list.into_iter().find(|n| n.summary == "배터리 3% 남음"));
+    wait_for("told", || {
+        c.state()
+            .notification_list
+            .into_iter()
+            .find(|n| n.summary == "배터리 3% 남음")
+    });
     battery("status", "Charging\n");
-    wait_for("charging read", || c.state().status.iter().any(|s| s.contains("charging")).then_some(()));
+    wait_for("charging read", || {
+        c.state()
+            .status
+            .iter()
+            .any(|s| s.contains("charging"))
+            .then_some(())
+    });
     c.send(Request::Power(PowerHook::Advance { ms: 31_000 }));
     c.wait_still();
     assert_eq!(power(&c).suspends, 0);
 }
-
 
 #[test]
 fn the_lock_held_off_lets_nothing_lock_by_itself_and_stays_through_a_lock() {
@@ -343,8 +537,15 @@ fn the_lock_held_off_lets_nothing_lock_by_itself_and_stays_through_a_lock() {
     assert!(power(&c).lock_hold);
     c.advance(400.0);
     let s = c.state();
-    assert!(s.screen_off && !s.locked, "off by idle, and past lock.after_off unlocked");
-    assert!(s.status.iter().any(|g| g == "lock-held"), "the top bar shows it: {:?}", s.status);
+    assert!(
+        s.screen_off && !s.locked,
+        "off by idle, and past lock.after_off unlocked"
+    );
+    assert!(
+        s.status.iter().any(|g| g == "lock-held"),
+        "the top bar shows it: {:?}",
+        s.status
+    );
     c.pointer_by(4.0, 4.0);
     c.action(Action::Lock);
     let s = wait_for("locked by name", || Some(c.state()).filter(|s| s.locked));
@@ -353,7 +554,9 @@ fn the_lock_held_off_lets_nothing_lock_by_itself_and_stays_through_a_lock() {
 
 #[test]
 fn a_lock_hold_with_a_time_ends_by_itself() {
-    let c = Compositor::new("1520x952").config("version = 1\n[lock]\nhold_min = 10\n").start();
+    let c = Compositor::new("1520x952")
+        .config("version = 1\n[lock]\nhold_min = 10\n")
+        .start();
     c.action(subline_ipc::Action::LockHold);
     c.advance(9.0 * 60.0);
     assert!(power(&c).lock_hold);
@@ -364,7 +567,9 @@ fn a_lock_hold_with_a_time_ends_by_itself() {
 #[test]
 fn locking_by_name_ends_the_hold_when_set_to() {
     use subline_ipc::Action;
-    let c = Compositor::new("1520x952").config("version = 1\n[lock]\nhold_ends_on_lock = true\n").start();
+    let c = Compositor::new("1520x952")
+        .config("version = 1\n[lock]\nhold_ends_on_lock = true\n")
+        .start();
     c.action(Action::LockHold);
     c.action(Action::Lock);
     let s = wait_for("locked by name", || Some(c.state()).filter(|s| s.locked));
@@ -373,12 +578,18 @@ fn locking_by_name_ends_the_hold_when_set_to() {
 
 #[test]
 fn kept_awake_the_screen_stays_on_and_nothing_sleeps() {
-    let c = Compositor::new("1520x952").config("version = 1\n[power]\nsuspend_idle_min_ac = 20\n").start();
+    let c = Compositor::new("1520x952")
+        .config("version = 1\n[power]\nsuspend_idle_min_ac = 20\n")
+        .start();
     c.send(Request::Power(PowerHook::Ac(true)));
     c.action(subline_ipc::Action::KeepAwake);
     c.advance(3600.0);
     let s = c.state();
-    assert!(!s.screen_off && !s.locked && s.power.suspends == 0, "{:?}", s.power);
+    assert!(
+        !s.screen_off && !s.locked && s.power.suspends == 0,
+        "{:?}",
+        s.power
+    );
     c.action(subline_ipc::Action::KeepAwake);
     c.advance(400.0);
     let s = c.state();

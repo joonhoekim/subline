@@ -9,7 +9,8 @@ use smithay::{
             zwp_text_input_v3::{self, ChangeCause, ContentHint, ContentPurpose, ZwpTextInputV3},
         },
         wayland_server::{
-            Client, DataInit, DisplayHandle, New, Resource, backend::ClientId, protocol::wl_surface::WlSurface,
+            Client, DataInit, DisplayHandle, New, Resource, backend::ClientId,
+            protocol::wl_surface::WlSurface,
         },
     },
     utils::{Logical, Rectangle},
@@ -65,10 +66,25 @@ impl TextInputs {
     }
 
     /// For IPC: the focused client's text inputs, and the enabled one's cursor and content.
-    pub fn report(&self) -> Option<(u32, Option<(Option<Rectangle<i32, Logical>>, Option<(ContentHint, ContentPurpose)>)>)> {
+    pub fn report(
+        &self,
+    ) -> Option<(
+        u32,
+        Option<(
+            Option<Rectangle<i32, Logical>>,
+            Option<(ContentHint, ContentPurpose)>,
+        )>,
+    )> {
         let focus = self.focus.as_ref()?;
-        let mine = || self.instances.iter().filter(|i| i.object.id().same_client_as(&focus.id()));
-        Some((mine().count() as u32, mine().find(|i| i.enabled).map(|i| (i.cursor, i.content))))
+        let mine = || {
+            self.instances
+                .iter()
+                .filter(|i| i.object.id().same_client_as(&focus.id()))
+        };
+        Some((
+            mine().count() as u32,
+            mine().find(|i| i.enabled).map(|i| (i.cursor, i.content)),
+        ))
     }
 
     pub fn set_focus(&mut self, surface: Option<WlSurface>) {
@@ -76,13 +92,21 @@ impl TextInputs {
             return;
         }
         if let Some(old) = self.focus.take() {
-            for i in self.instances.iter_mut().filter(|i| i.object.id().same_client_as(&old.id())) {
+            for i in self
+                .instances
+                .iter_mut()
+                .filter(|i| i.object.id().same_client_as(&old.id()))
+            {
                 i.object.leave(&old);
                 i.enabled = false;
             }
         }
         if let Some(new) = &surface {
-            for i in self.instances.iter().filter(|i| i.object.id().same_client_as(&new.id())) {
+            for i in self
+                .instances
+                .iter()
+                .filter(|i| i.object.id().same_client_as(&new.id()))
+            {
                 i.object.enter(new);
             }
         }
@@ -91,8 +115,16 @@ impl TextInputs {
 
     /// What the active text input said of its text, to tell an input method activated for it.
     pub fn state_of(&self, object: &ZwpTextInputV3) -> Pending {
-        let Some(i) = self.instances.iter().find(|i| &i.object == object) else { return Pending::default() };
-        Pending { enable: None, cursor: i.cursor, surrounding: i.surrounding.clone(), cause: None, content: i.content }
+        let Some(i) = self.instances.iter().find(|i| &i.object == object) else {
+            return Pending::default();
+        };
+        Pending {
+            enable: None,
+            cursor: i.cursor,
+            surrounding: i.surrounding.clone(),
+            cause: None,
+            content: i.content,
+        }
     }
 
     /// Sends composed text to the active text input: commit, then the new preedit, then done.
@@ -104,9 +136,19 @@ impl TextInputs {
     /// One done's worth of text for the active text input: the surrounding text to delete
     /// (before, after the cursor, in bytes), the text to commit, and the new preedit with its
     /// cursor.
-    pub fn deliver(&self, delete: Option<(u32, u32)>, commit: &str, preedit: &str, (begin, end): (i32, i32)) {
+    pub fn deliver(
+        &self,
+        delete: Option<(u32, u32)>,
+        commit: &str,
+        preedit: &str,
+        (begin, end): (i32, i32),
+    ) {
         let Some(focus) = &self.focus else { return };
-        let Some(i) = self.instances.iter().find(|i| i.enabled && i.object.id().same_client_as(&focus.id())) else {
+        let Some(i) = self
+            .instances
+            .iter()
+            .find(|i| i.enabled && i.object.id().same_client_as(&focus.id()))
+        else {
             return;
         };
         if let Some((before, after)) = delete {
@@ -115,7 +157,11 @@ impl TextInputs {
         if !commit.is_empty() {
             i.object.commit_string(Some(commit.to_owned()));
         }
-        i.object.preedit_string((!preedit.is_empty()).then(|| preedit.to_owned()), begin, end);
+        i.object.preedit_string(
+            (!preedit.is_empty()).then(|| preedit.to_owned()),
+            begin,
+            end,
+        );
         i.object.done(i.serial);
     }
 }
@@ -174,17 +220,36 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
         _data_init: &mut DataInit<'_, Subline>,
     ) {
         let before = state.text_inputs.active().is_some();
-        let Some(i) = state.text_inputs.instances.iter_mut().find(|i| &i.object == resource) else { return };
+        let Some(i) = state
+            .text_inputs
+            .instances
+            .iter_mut()
+            .find(|i| &i.object == resource)
+        else {
+            return;
+        };
         match request {
             zwp_text_input_v3::Request::Enable => {
                 // Enabling starts from a clean state (text-input-v3).
-                i.pending = Pending { enable: Some(true), ..Pending::default() };
+                i.pending = Pending {
+                    enable: Some(true),
+                    ..Pending::default()
+                };
             }
             zwp_text_input_v3::Request::Disable => i.pending.enable = Some(false),
-            zwp_text_input_v3::Request::SetCursorRectangle { x, y, width, height } => {
+            zwp_text_input_v3::Request::SetCursorRectangle {
+                x,
+                y,
+                width,
+                height,
+            } => {
                 i.pending.cursor = Some(Rectangle::new((x, y).into(), (width, height).into()));
             }
-            zwp_text_input_v3::Request::SetSurroundingText { text, cursor, anchor } => {
+            zwp_text_input_v3::Request::SetSurroundingText {
+                text,
+                cursor,
+                anchor,
+            } => {
                 i.pending.surrounding = Some((text, cursor.max(0) as u32, anchor.max(0) as u32));
             }
             zwp_text_input_v3::Request::SetTextChangeCause { cause } => {
@@ -192,7 +257,10 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
             }
             zwp_text_input_v3::Request::SetContentType { hint, purpose } => {
                 let hint = ContentHint::from_bits_truncate(u32::from(hint));
-                i.pending.content = Some((hint, purpose.into_result().unwrap_or(ContentPurpose::Normal)));
+                i.pending.content = Some((
+                    hint,
+                    purpose.into_result().unwrap_or(ContentPurpose::Normal),
+                ));
             }
             zwp_text_input_v3::Request::Commit => {
                 i.serial = i.serial.wrapping_add(1);
@@ -237,7 +305,10 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
 
     fn destroyed(&self, state: &mut Subline, _client: ClientId, resource: &ZwpTextInputV3) {
         let was = state.text_inputs.active().is_some();
-        state.text_inputs.instances.retain(|i| &i.object != resource);
+        state
+            .text_inputs
+            .instances
+            .retain(|i| &i.object != resource);
         let now = state.text_inputs.active().is_some();
         if was != now {
             state.text_input_changed(was, now);
@@ -249,10 +320,15 @@ impl Subline {
     pub fn text_input_state(&self) -> Option<subline_ipc::TextInputState> {
         let (inputs, enabled) = self.text_inputs.report()?;
         let focus = self.text_inputs.focus()?;
-        let app_id = self.window_for_surface(focus).and_then(|w| crate::state::window_app_id(&w));
+        let app_id = self
+            .window_for_surface(focus)
+            .and_then(|w| crate::state::window_app_id(&w));
         let (cursor, content) = enabled.unwrap_or_default();
         let (hints, purpose) = match content {
-            Some((hint, purpose)) => (hint.iter_names().map(|(n, _)| n.to_lowercase()).collect(), Some(format!("{purpose:?}").to_lowercase())),
+            Some((hint, purpose)) => (
+                hint.iter_names().map(|(n, _)| n.to_lowercase()).collect(),
+                Some(format!("{purpose:?}").to_lowercase()),
+            ),
             None => (Vec::new(), None),
         };
         Some(subline_ipc::TextInputState {
@@ -269,7 +345,12 @@ impl Subline {
     /// The app's field typed into now is a password, as its content type says.
     pub fn text_input_secret(&self) -> bool {
         self.text_inputs.active().is_some_and(|(ti, _)| {
-            self.text_inputs.state_of(ti).content.is_some_and(|(hint, purpose)| purpose == ContentPurpose::Password || hint.contains(ContentHint::SensitiveData))
+            self.text_inputs
+                .state_of(ti)
+                .content
+                .is_some_and(|(hint, purpose)| {
+                    purpose == ContentPurpose::Password || hint.contains(ContentHint::SensitiveData)
+                })
         })
     }
 }

@@ -17,19 +17,31 @@ const DOWN: u32 = 108;
 const TWO: u32 = 3;
 
 fn ready(c: &Compositor) -> PickerState {
-    wait_for("the picker's picture", || c.state().picker.filter(|p| p.ready))
+    wait_for("the picker's picture", || {
+        c.state().picker.filter(|p| p.ready)
+    })
 }
 
 fn gone(c: &Compositor) {
-    wait_for("the picker gone", || c.state().picker.is_none().then_some(()));
+    wait_for("the picker gone", || {
+        c.state().picker.is_none().then_some(())
+    });
 }
 
 fn text(c: &Compositor) -> String {
-    String::from_utf8(common::clip::read(&c.wayland, "text/plain;charset=utf-8").expect("text on the clipboard")).unwrap()
+    String::from_utf8(
+        common::clip::read(&c.wayland, "text/plain;charset=utf-8").expect("text on the clipboard"),
+    )
+    .unwrap()
 }
 
 fn button(state: &PickerState, name: &str) -> [i32; 4] {
-    state.buttons.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("no {name} in {:?}", state.buttons)).rect
+    state
+        .buttons
+        .iter()
+        .find(|b| b.name == name)
+        .unwrap_or_else(|| panic!("no {name} in {:?}", state.buttons))
+        .rect
 }
 
 #[test]
@@ -42,21 +54,44 @@ fn a_click_copies_the_colour_under_the_magnifier_as_hex() {
     let picker = ready(&c);
     assert_eq!(picker.px, Some([640, 400]), "under the pointer");
     assert_eq!(picker.color, Some([0x33, 0x66, 0xcc]));
-    assert_eq!(picker.buttons.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["close"]);
+    assert_eq!(
+        picker
+            .buttons
+            .iter()
+            .map(|b| b.name.as_str())
+            .collect::<Vec<_>>(),
+        ["close"]
+    );
 
     c.pointer_by(-600.0, -390.0);
-    wait_for("the magnifier follows the pointer", || (c.state().picker?.px == Some([40, 10])).then_some(()));
+    wait_for("the magnifier follows the pointer", || {
+        (c.state().picker?.px == Some([40, 10])).then_some(())
+    });
     c.pointer_by(600.0, 390.0);
-    wait_for("back on the window", || (c.state().picker?.px == Some([640, 400])).then_some(()));
+    wait_for("back on the window", || {
+        (c.state().picker?.px == Some([640, 400])).then_some(())
+    });
     c.click();
     gone(&c);
     assert_eq!(text(&c), "#3366cc");
-    wait_for("in the clipboard history", || match c.send(Request::ClipboardList) {
-        Response::Clipboard(list) => list.first().is_some_and(|e| e.text == "#3366cc").then_some(()),
-        _ => None,
+    wait_for("in the clipboard history", || {
+        match c.send(Request::ClipboardList) {
+            Response::Clipboard(list) => list
+                .first()
+                .is_some_and(|e| e.text == "#3366cc")
+                .then_some(()),
+            _ => None,
+        }
     });
-    wait_for("told", || (c.state().notification_list.len() > told).then_some(()));
-    assert!(c.state().notification_list.iter().any(|n| n.summary == "색을 복사했어요" && n.body == "#3366cc"));
+    wait_for("told", || {
+        (c.state().notification_list.len() > told).then_some(())
+    });
+    assert!(
+        c.state()
+            .notification_list
+            .iter()
+            .any(|n| n.summary == "색을 복사했어요" && n.body == "#3366cc")
+    );
 
     // Again, the action closes it, and so does Esc.
     c.action(Action::PickColor);
@@ -78,11 +113,21 @@ fn the_keys_move_a_pixel_and_the_format_is_the_settings() {
     c.action(Action::PickColor);
     assert_eq!(ready(&c).px, Some([640, 400]));
     c.key(RIGHT);
-    wait_for("a pixel right", || (c.state().picker?.px == Some([641, 400])).then_some(()));
-    c.send(Request::Key { code: SHIFT, pressed: true });
+    wait_for("a pixel right", || {
+        (c.state().picker?.px == Some([641, 400])).then_some(())
+    });
+    c.send(Request::Key {
+        code: SHIFT,
+        pressed: true,
+    });
     c.key(DOWN);
-    c.send(Request::Key { code: SHIFT, pressed: false });
-    wait_for("ten down", || (c.state().picker?.px == Some([641, 410])).then_some(()));
+    c.send(Request::Key {
+        code: SHIFT,
+        pressed: false,
+    });
+    wait_for("ten down", || {
+        (c.state().picker?.px == Some([641, 410])).then_some(())
+    });
     c.key(ENTER);
     gone(&c);
     assert_eq!(text(&c), "hsl(220, 60%, 50%)");
@@ -92,7 +137,10 @@ fn the_keys_move_a_pixel_and_the_format_is_the_settings() {
     ready(&c);
     c.key(ENTER);
     gone(&c);
-    assert_eq!(text(&c), "#3366cc\nrgb(51, 102, 204)\nhsl(220, 60%, 50%)\nhsv(220, 75%, 80%)");
+    assert_eq!(
+        text(&c),
+        "#3366cc\nrgb(51, 102, 204)\nhsl(220, 60%, 50%)\nhsv(220, 75%, 80%)"
+    );
 }
 
 #[test]
@@ -103,18 +151,52 @@ fn shown_each_format_has_its_copy_button() {
     c.action(Action::PickColor);
     ready(&c);
     c.tap(c.at_px((300.0, 300.0)));
-    let shown = wait_for("the result", || c.state().picker.filter(|p| !p.rows.is_empty()));
+    let shown = wait_for("the result", || {
+        c.state().picker.filter(|p| !p.rows.is_empty())
+    });
     let values: Vec<&str> = shown.rows.iter().map(|r| r.value.as_str()).collect();
-    assert_eq!(values, ["#3366cc", "rgb(51, 102, 204)", "hsl(220, 60%, 50%)", "hsv(220, 75%, 80%)"]);
+    assert_eq!(
+        values,
+        [
+            "#3366cc",
+            "rgb(51, 102, 204)",
+            "hsl(220, 60%, 50%)",
+            "hsv(220, 75%, 80%)"
+        ]
+    );
     assert!(shown.rows.iter().all(|r| !r.copied));
 
     c.tap_rect(button(&shown, "copy:rgb"));
-    wait_for("rgb copied", || c.state().picker?.rows.iter().find(|r| r.format == "rgb")?.copied.then_some(()));
+    wait_for("rgb copied", || {
+        c.state()
+            .picker?
+            .rows
+            .iter()
+            .find(|r| r.format == "rgb")?
+            .copied
+            .then_some(())
+    });
     assert_eq!(text(&c), "rgb(51, 102, 204)");
     c.key(TWO);
-    wait_for("the second key copies rgb too", || c.state().picker?.rows.iter().find(|r| r.format == "rgb")?.copied.then_some(()));
+    wait_for("the second key copies rgb too", || {
+        c.state()
+            .picker?
+            .rows
+            .iter()
+            .find(|r| r.format == "rgb")?
+            .copied
+            .then_some(())
+    });
     c.tap_rect(button(&shown, "copy:hsv"));
-    wait_for("hsv copied", || c.state().picker?.rows.iter().find(|r| r.format == "hsv")?.copied.then_some(()));
+    wait_for("hsv copied", || {
+        c.state()
+            .picker?
+            .rows
+            .iter()
+            .find(|r| r.format == "hsv")?
+            .copied
+            .then_some(())
+    });
     assert_eq!(text(&c), "hsv(220, 75%, 80%)");
     c.tap(c.at_px((200.0, 600.0)));
     gone(&c);
@@ -139,15 +221,33 @@ fn asked_through_ipc_it_answers_and_copies_nothing() {
     let c = Compositor::start("1280x800");
     let _w = c.open_still("test.picker", 0xff3366cc);
     let ipc = c.ipc.clone();
-    let asked = std::thread::spawn(move || Socket::connect_to(&ipc).unwrap().send_within(&Request::PickColor, None).unwrap().unwrap());
+    let asked = std::thread::spawn(move || {
+        Socket::connect_to(&ipc)
+            .unwrap()
+            .send_within(&Request::PickColor, None)
+            .unwrap()
+            .unwrap()
+    });
     ready(&c);
     c.tap(c.at_px((640.0, 400.0)));
-    assert_eq!(asked.join().unwrap(), Response::Color(Some([0x33, 0x66, 0xcc])));
+    assert_eq!(
+        asked.join().unwrap(),
+        Response::Color(Some([0x33, 0x66, 0xcc]))
+    );
     gone(&c);
-    assert!(common::clip::read(&c.wayland, "text/plain;charset=utf-8").is_none(), "nothing copied");
+    assert!(
+        common::clip::read(&c.wayland, "text/plain;charset=utf-8").is_none(),
+        "nothing copied"
+    );
 
     let ipc = c.ipc.clone();
-    let asked = std::thread::spawn(move || Socket::connect_to(&ipc).unwrap().send_within(&Request::PickColor, None).unwrap().unwrap());
+    let asked = std::thread::spawn(move || {
+        Socket::connect_to(&ipc)
+            .unwrap()
+            .send_within(&Request::PickColor, None)
+            .unwrap()
+            .unwrap()
+    });
     ready(&c);
     c.key(ESC);
     assert_eq!(asked.join().unwrap(), Response::Color(None));
@@ -157,7 +257,9 @@ fn asked_through_ipc_it_answers_and_copies_nothing() {
 fn its_keys_never_reach_the_app() {
     let c = Compositor::start("1280x800");
     let w = TestWindow::open_typing(&c.wayland, "test.typing", 0xff3366cc);
-    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
     c.wait_still();
     c.action(Action::PickColor);
     ready(&c);
@@ -165,9 +267,17 @@ fn its_keys_never_reach_the_app() {
     c.send(Request::KeyTap { code: ENTER });
     gone(&c);
     c.send(Request::KeyTap { code: 30 });
-    wait_for("the app's key after", || (w.text.keys.lock().unwrap().iter().any(|&(k, _)| k == 30) || !w.text.committed.lock().unwrap().is_empty() || !w.text.preedit.lock().unwrap().is_empty()).then_some(()));
+    wait_for("the app's key after", || {
+        (w.text.keys.lock().unwrap().iter().any(|&(k, _)| k == 30)
+            || !w.text.committed.lock().unwrap().is_empty()
+            || !w.text.preedit.lock().unwrap().is_empty())
+        .then_some(())
+    });
     let keys = w.text.keys.lock().unwrap().clone();
     let committed = w.text.committed.lock().unwrap().clone();
-    assert!(!keys.iter().any(|&(k, _)| k == ENTER || k == RIGHT), "{keys:?}");
+    assert!(
+        !keys.iter().any(|&(k, _)| k == ENTER || k == RIGHT),
+        "{keys:?}"
+    );
     assert!(!committed.contains('\n'), "{committed:?}");
 }

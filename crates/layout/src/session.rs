@@ -161,7 +161,18 @@ pub struct Session<W> {
 
 impl<W> Default for Session<W> {
     fn default() -> Self {
-        Self { enabled: false, ending: false, saved: Saved::default(), save_pending: false, slots: Vec::new(), until: None, last: false, shapes: HashMap::new(), later: Vec::new(), waiting: Vec::new() }
+        Self {
+            enabled: false,
+            ending: false,
+            saved: Saved::default(),
+            save_pending: false,
+            slots: Vec::new(),
+            until: None,
+            last: false,
+            shapes: HashMap::new(),
+            later: Vec::new(),
+            waiting: Vec::new(),
+        }
     }
 }
 
@@ -179,12 +190,31 @@ impl<W: PartialEq + Clone> Session<W> {
     /// `restore`, every saved window is awaited back. `main` is the main display's EDID. The
     /// commands that start the apps, for those `command_for` knows; `grids` has as many numbers
     /// as `saved` already.
-    pub fn start(&mut self, saved: &Saved, grids: &mut impl Grids<W>, main: Option<String>, last: bool, restore: bool, command_for: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    pub fn start(
+        &mut self,
+        saved: &Saved,
+        grids: &mut impl Grids<W>,
+        main: Option<String>,
+        last: bool,
+        restore: bool,
+        command_for: impl Fn(&str) -> Option<String>,
+    ) -> Vec<String> {
         self.enabled = true;
-        let sizes: Vec<Grid> = (0..saved.grids.len()).map(|g| Grid::from(grids.get(g).grid())).collect();
-        let target = |g: usize, w: usize| sizes[g].cell_from(w, saved.was(g).map(|[rows, columns]| Grid::new(rows, columns)));
+        let sizes: Vec<Grid> = (0..saved.grids.len())
+            .map(|g| Grid::from(grids.get(g).grid()))
+            .collect();
+        let target = |g: usize, w: usize| {
+            sizes[g].cell_from(
+                w,
+                saved.was(g).map(|[rows, columns]| Grid::new(rows, columns)),
+            )
+        };
         for (g, grid) in saved.grids.iter().enumerate() {
-            let home = grid.display.clone().filter(|d| !d.is_empty()).or_else(|| grid.display.as_ref().and(main.clone()));
+            let home = grid
+                .display
+                .clone()
+                .filter(|d| !d.is_empty())
+                .or_else(|| grid.display.as_ref().and(main.clone()));
             if let Some(home) = home {
                 grids.send_home(g, home);
             }
@@ -199,9 +229,22 @@ impl<W: PartialEq + Clone> Session<W> {
         for (g, grid) in saved.grids.iter().enumerate().filter(|_| restore) {
             for (w, ws) in grid.cells.iter().enumerate() {
                 for (c, col) in ws.windows.iter().enumerate() {
-                    let Some(command) = command_for(&col.app_id) else { continue };
+                    let Some(command) = command_for(&col.app_id) else {
+                        continue;
+                    };
                     let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
-                    let slot = Slot { grid: g, cell: w, tile: c, at: target(g, w), app_id: col.app_id.clone(), program: program(&command).to_owned(), title: col.title.clone(), active, focused, taken: None };
+                    let slot = Slot {
+                        grid: g,
+                        cell: w,
+                        tile: c,
+                        at: target(g, w),
+                        app_id: col.app_id.clone(),
+                        program: program(&command).to_owned(),
+                        title: col.title.clone(),
+                        active,
+                        focused,
+                        taken: None,
+                    };
                     let started = self.slots.iter().any(|s| s.program == slot.program);
                     self.slots.push(slot);
                     if started {
@@ -218,7 +261,13 @@ impl<W: PartialEq + Clone> Session<W> {
     /// Preset `preset` into grid `grid`, which shows already: its windows are awaited there as a
     /// session's are, each started by its own command in its own directory, else as
     /// `command_for` knows its app. The commands to run now.
-    pub fn start_preset(&mut self, preset: &Preset, grid: usize, grids: &impl Grids<W>, command_for: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    pub fn start_preset(
+        &mut self,
+        preset: &Preset,
+        grid: usize,
+        grids: &impl Grids<W>,
+        command_for: impl Fn(&str) -> Option<String>,
+    ) -> Vec<String> {
         let (rows, columns) = grids.get(grid).grid();
         let was = Grid::new(preset.size[0], preset.size[1]);
         let same = [rows, columns] == preset.size;
@@ -226,9 +275,26 @@ impl<W: PartialEq + Clone> Session<W> {
         for cell in &preset.cells {
             let at = Grid::new(rows, columns).cell_from(cell.at, Some(was));
             for (c, window) in cell.windows.iter().enumerate() {
-                let Some(command) = window.command.clone().or_else(|| command_for(&window.app_id)) else { continue };
+                let Some(command) = window
+                    .command
+                    .clone()
+                    .or_else(|| command_for(&window.app_id))
+                else {
+                    continue;
+                };
                 let run = in_dir(&command, window.cwd.as_deref());
-                let slot = Slot { grid, cell: cell.at, tile: c, at, app_id: window.app_id.clone(), program: program(&command).to_owned(), title: window.title.clone(), active: c == cell.active, focused: false, taken: None };
+                let slot = Slot {
+                    grid,
+                    cell: cell.at,
+                    tile: c,
+                    at,
+                    app_id: window.app_id.clone(),
+                    program: program(&command).to_owned(),
+                    title: window.title.clone(),
+                    active: c == cell.active,
+                    focused: false,
+                    taken: None,
+                };
                 let started = self.slots.iter().any(|s| s.program == slot.program);
                 self.slots.push(slot);
                 if started {
@@ -238,7 +304,8 @@ impl<W: PartialEq + Clone> Session<W> {
                 }
             }
             if let Some(shape) = cell.tiles.clone().filter(|_| same) {
-                self.shapes.insert((grid, cell.at), (shape, cell.active, cell.windows.len()));
+                self.shapes
+                    .insert((grid, cell.at), (shape, cell.active, cell.windows.len()));
             }
         }
         commands
@@ -247,13 +314,33 @@ impl<W: PartialEq + Clone> Session<W> {
     /// The saved cells' shapes, for the grids as large as when they were saved; after the
     /// grids have gone to their displays.
     pub fn keep_shapes(&mut self, saved: &Saved, grids: &impl Grids<W>) {
-        let same_grid: Vec<bool> = (0..saved.grids.len()).map(|g| saved.was(g).is_some_and(|[r, c]| (r, c) == grids.get(g).grid())).collect();
+        let same_grid: Vec<bool> = (0..saved.grids.len())
+            .map(|g| {
+                saved
+                    .was(g)
+                    .is_some_and(|[r, c]| (r, c) == grids.get(g).grid())
+            })
+            .collect();
         self.shapes = saved
             .grids
             .iter()
             .enumerate()
-            .flat_map(|(g, grid)| grid.cells.iter().enumerate().map(move |(w, ws)| ((g, w), ws)))
-            .filter_map(|((g, w), ws)| Some(((g, w), (ws.tiles.clone().filter(|_| same_grid[g])?, ws.active, ws.windows.len()))))
+            .flat_map(|(g, grid)| {
+                grid.cells
+                    .iter()
+                    .enumerate()
+                    .map(move |(w, ws)| ((g, w), ws))
+            })
+            .filter_map(|((g, w), ws)| {
+                Some((
+                    (g, w),
+                    (
+                        ws.tiles.clone().filter(|_| same_grid[g])?,
+                        ws.active,
+                        ws.windows.len(),
+                    ),
+                ))
+            })
             .collect();
     }
 
@@ -264,7 +351,9 @@ impl<W: PartialEq + Clone> Session<W> {
 
     /// Whether windows are still awaited back in grid `grid`.
     pub fn awaits(&self, grid: usize) -> bool {
-        self.slots.iter().any(|s| s.grid == grid && s.taken.is_none())
+        self.slots
+            .iter()
+            .any(|s| s.grid == grid && s.taken.is_none())
     }
 
     /// The windows not back by now are not awaited any more.
@@ -277,18 +366,27 @@ impl<W: PartialEq + Clone> Session<W> {
 
     /// The program app `app_id` was started with, if one of its windows is awaited.
     fn program_of(&self, app_id: &str) -> Option<String> {
-        self.slots.iter().find(|s| s.app_id == app_id).map(|s| s.program.clone())
+        self.slots
+            .iter()
+            .find(|s| s.app_id == app_id)
+            .map(|s| s.program.clone())
     }
 
     /// Where in `later` the next start of `program` is that still has a window to bring.
     fn next_of(&self, program: &str) -> Option<usize> {
-        self.later.iter().position(|(id, _)| self.slots.iter().any(|s| s.taken.is_none() && s.app_id == *id && s.program == program))
+        self.later.iter().position(|(id, _)| {
+            self.slots
+                .iter()
+                .any(|s| s.taken.is_none() && s.app_id == *id && s.program == program)
+        })
     }
 
     /// One of app `app_id`'s windows came: true if the next awaited window of its program is
     /// to be started a while from now (`next_start`), unless that wait is on already.
     pub fn wait_to_start(&mut self, app_id: &str) -> bool {
-        let Some(program) = self.program_of(app_id) else { return false };
+        let Some(program) = self.program_of(app_id) else {
+            return false;
+        };
         if self.waiting.contains(&program) || self.next_of(&program).is_none() {
             return false;
         }
@@ -309,9 +407,20 @@ impl<W: PartialEq + Clone> Session<W> {
     /// A window of app `app_id` at its first commit, before it is first sized: one awaited goes
     /// back to its place in `grids`. Once all are back each grid's focus goes where it was,
     /// unless `stay` (a login starting on the default cell).
-    pub fn window_ready(&mut self, grids: &mut impl Grids<W>, window: &W, app_id: &str, stay: bool) -> Ready {
+    pub fn window_ready(
+        &mut self,
+        grids: &mut impl Grids<W>,
+        window: &W,
+        app_id: &str,
+        stay: bool,
+    ) -> Ready {
         let slots = &mut self.slots;
-        let Some(i) = slots.iter().position(|s| s.taken.is_none() && s.app_id == app_id) else { return Ready::None };
+        let Some(i) = slots
+            .iter()
+            .position(|s| s.taken.is_none() && s.app_id == app_id)
+        else {
+            return Ready::None;
+        };
         slots[i].taken = Some(window.clone());
         let slot = &slots[i];
         let (grid, saved_at, at) = (slot.grid, slot.cell, slot.at);
@@ -321,15 +430,31 @@ impl<W: PartialEq + Clone> Session<W> {
         grids.get_mut(grid).place(window, at);
         if let Some((shape, active, count)) = self.shapes.get(&(grid, saved_at)).cloned() {
             let mut windows = vec![None; count];
-            for s in self.slots.iter().filter(|s| s.grid == grid && s.cell == saved_at) {
-                windows[s.tile] = s.taken.clone().filter(|t| grids.get(grid).windows().any(|w| w == t));
+            for s in self
+                .slots
+                .iter()
+                .filter(|s| s.grid == grid && s.cell == saved_at)
+            {
+                windows[s.tile] = s
+                    .taken
+                    .clone()
+                    .filter(|t| grids.get(grid).windows().any(|w| w == t));
             }
-            grids.get_mut(grid).restore_cell(at, &shape, &windows, active);
+            grids
+                .get_mut(grid)
+                .restore_cell(at, &shape, &windows, active);
         }
         if self.slots.iter().all(|s| s.taken.is_some()) {
             let slots = &self.slots;
-            let focus: Vec<(usize, W)> = slots.iter().filter(|s| s.active && !s.focused).chain(slots.iter().filter(|s| s.focused)).filter_map(|s| Some((s.grid, s.taken.clone()?))).collect();
-            let starts: Vec<usize> = (0..grids.len()).map(|g| grids.get(g).current_cell()).collect();
+            let focus: Vec<(usize, W)> = slots
+                .iter()
+                .filter(|s| s.active && !s.focused)
+                .chain(slots.iter().filter(|s| s.focused))
+                .filter_map(|s| Some((s.grid, s.taken.clone()?)))
+                .collect();
+            let starts: Vec<usize> = (0..grids.len())
+                .map(|g| grids.get(g).current_cell())
+                .collect();
             for (grid, window) in focus {
                 if grids.get(grid).windows().any(|w| *w == window) {
                     grids.get_mut(grid).focus_window(&window);
@@ -352,19 +477,43 @@ impl<W: PartialEq + Clone> Session<W> {
     /// another window of its app whose saved title is more like its own, if the two fit better
     /// so. Apps that bring back several windows of their own (an editor) give them all one
     /// title at first and their own a moment later, in whatever order they came.
-    pub fn retitled(&mut self, grids: &mut impl Grids<W>, window: &W, title_of: impl Fn(&W) -> Option<String>) -> bool {
-        let Some(s) = self.slots.iter().position(|s| s.taken.as_ref() == Some(window)) else { return false };
-        let fit = |title: &Option<String>, saved: &Option<String>| title.as_deref().zip(saved.as_deref()).map_or(0, |(t, v)| likeness(t, v));
+    pub fn retitled(
+        &mut self,
+        grids: &mut impl Grids<W>,
+        window: &W,
+        title_of: impl Fn(&W) -> Option<String>,
+    ) -> bool {
+        let Some(s) = self
+            .slots
+            .iter()
+            .position(|s| s.taken.as_ref() == Some(window))
+        else {
+            return false;
+        };
+        let fit = |title: &Option<String>, saved: &Option<String>| {
+            title
+                .as_deref()
+                .zip(saved.as_deref())
+                .map_or(0, |(t, v)| likeness(t, v))
+        };
         let own = title_of(window);
         let mut best = None;
         let mut most = 0;
         for (t, slot) in self.slots.iter().enumerate() {
-            let Some(other) = slot.taken.as_ref().filter(|_| t != s && slot.app_id == self.slots[s].app_id) else { continue };
+            let Some(other) = slot
+                .taken
+                .as_ref()
+                .filter(|_| t != s && slot.app_id == self.slots[s].app_id)
+            else {
+                continue;
+            };
             if grids.grid_of_window(other).is_none() {
                 continue;
             }
             let theirs = title_of(other);
-            let gain = fit(&own, &slot.title) + fit(&theirs, &self.slots[s].title) - fit(&own, &self.slots[s].title) - fit(&theirs, &slot.title);
+            let gain = fit(&own, &slot.title) + fit(&theirs, &self.slots[s].title)
+                - fit(&own, &self.slots[s].title)
+                - fit(&theirs, &slot.title);
             if gain > most {
                 (best, most) = (Some(t), gain);
             }
@@ -388,7 +537,13 @@ impl<W: PartialEq + Clone> Session<W> {
 
     /// The arrangement of `grids` as it would be saved, with the grid each display plugged in
     /// shows (`shown`, by EDID, the main display's first).
-    pub fn capture(&self, grids: &impl Grids<W>, app_id: impl Fn(&W) -> Option<String>, title: impl Fn(&W) -> Option<String>, shown: impl Iterator<Item = (String, usize)>) -> Saved {
+    pub fn capture(
+        &self,
+        grids: &impl Grids<W>,
+        app_id: impl Fn(&W) -> Option<String>,
+        title: impl Fn(&W) -> Option<String>,
+        shown: impl Iterator<Item = (String, usize)>,
+    ) -> Saved {
         let mut saved = Saved::default();
         for g in 0..grids.len() {
             let Some(home) = grids.home(g).map(str::to_owned) else {
@@ -397,13 +552,34 @@ impl<W: PartialEq + Clone> Session<W> {
             };
             let layout = grids.get(g);
             let (rows, columns) = layout.grid();
-            let mut grid = SavedGrid { active: layout.current_cell(), cells: Vec::new(), display: Some(home), size: Some([rows, columns]) };
+            let mut grid = SavedGrid {
+                active: layout.current_cell(),
+                cells: Vec::new(),
+                display: Some(home),
+                size: Some([rows, columns]),
+            };
             for ws in layout.cells() {
-                let windows: Vec<SavedWindow> = ws.windows().iter().filter_map(|w| Some(SavedWindow { app_id: app_id(w)?, title: title(w) })).collect();
+                let windows: Vec<SavedWindow> = ws
+                    .windows()
+                    .iter()
+                    .filter_map(|w| {
+                        Some(SavedWindow {
+                            app_id: app_id(w)?,
+                            title: title(w),
+                        })
+                    })
+                    .collect();
                 // A shape only fits when every window in it is saved.
-                let tiles = ws.tiles().filter(|_| windows.len() == ws.windows().len()).map(|t| t.shape());
+                let tiles = ws
+                    .tiles()
+                    .filter(|_| windows.len() == ws.windows().len())
+                    .map(|t| t.shape());
                 let active = ws.active_tile().min(windows.len().saturating_sub(1));
-                grid.cells.push(SavedCell { active, windows, tiles });
+                grid.cells.push(SavedCell {
+                    active,
+                    windows,
+                    tiles,
+                });
             }
             grid.active = grid.active.min(grid.cells.len().saturating_sub(1));
             saved.grids.push(grid);
@@ -411,7 +587,15 @@ impl<W: PartialEq + Clone> Session<W> {
         while saved.grids.last().is_some_and(|g| g.display.is_none()) {
             saved.grids.pop();
         }
-        saved.displays = shown.chain(grids.all_remembered().iter().map(|(edid, grid)| (edid.clone(), *grid))).map(|(edid, grid)| SavedDisplay { edid, grid }).collect();
+        saved.displays = shown
+            .chain(
+                grids
+                    .all_remembered()
+                    .iter()
+                    .map(|(edid, grid)| (edid.clone(), *grid)),
+            )
+            .map(|(edid, grid)| SavedDisplay { edid, grid })
+            .collect();
         saved
     }
 
@@ -442,7 +626,16 @@ fn likeness(a: &str, b: &str) -> i32 {
     if a == b {
         return 100;
     }
-    let split = |t: &str| t.replace(" — ", " - ").replace(" – ", " - ").replace(" | ", " - ").split(" - ").map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let split = |t: &str| {
+        t.replace(" — ", " - ")
+            .replace(" – ", " - ")
+            .replace(" | ", " - ")
+            .split(" - ")
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
     let theirs = split(b);
     split(a).iter().filter(|p| theirs.contains(p)).count() as i32
 }
@@ -450,7 +643,10 @@ fn likeness(a: &str, b: &str) -> i32 {
 /// The program `command` runs, without its directory: `/nix/store/…/bin/google-chrome-stable`
 /// and `google-chrome-stable --app-id=…` are one.
 fn program(command: &str) -> &str {
-    let word = command.split_whitespace().find(|w| !w.contains('=')).unwrap_or(command);
+    let word = command
+        .split_whitespace()
+        .find(|w| !w.contains('='))
+        .unwrap_or(command);
     let word = word.trim_matches(['"', '\'']);
     word.rsplit('/').next().unwrap_or(word)
 }
@@ -511,19 +707,36 @@ mod tests {
 
         let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
-        let commands = restore.start(&saved, &mut again, Some("main".into()), true, true, |id| Some(format!("run-{id}")));
+        let commands = restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
+            Some(format!("run-{id}"))
+        });
         assert_eq!(commands, ["run-app1", "run-app2", "run-app3"]);
         assert_eq!(again.home(0), Some("main"));
         restore.keep_shapes(&saved, &again);
         assert!(restore.awaits(0));
-        assert_eq!(restore.window_ready(&mut again, &7, "other", false), Ready::None);
+        assert_eq!(
+            restore.window_ready(&mut again, &7, "other", false),
+            Ready::None
+        );
         for window in [13, 11, 12] {
-            assert_eq!(restore.window_ready(&mut again, &window, &format!("app{}", window - 10), false), Ready::Placed(0));
+            assert_eq!(
+                restore.window_ready(&mut again, &window, &format!("app{}", window - 10), false),
+                Ready::Placed(0)
+            );
         }
         assert_eq!(restore.awaiting(), 0);
-        let order: Vec<u32> = again.get(0).cells().iter().flat_map(|w| w.windows().iter().copied()).collect();
+        let order: Vec<u32> = again
+            .get(0)
+            .cells()
+            .iter()
+            .flat_map(|w| w.windows().iter().copied())
+            .collect();
         assert_eq!(order, [11, 12, 13]);
-        assert_eq!(restore.window_ready(&mut again, &14, "app3", false), Ready::None, "all are back");
+        assert_eq!(
+            restore.window_ready(&mut again, &14, "app3", false),
+            Ready::None,
+            "all are back"
+        );
     }
 
     #[test]
@@ -533,17 +746,38 @@ mod tests {
         for window in [1, 2, 3] {
             grids.get_mut(0).place(&window, window as usize - 1);
         }
-        let app = |w: &u32| Some(if *w == 3 { "other".to_owned() } else { "browser".to_owned() });
-        let saved = Session::<u32>::default().capture(&grids, app, |_| None, [("M".to_owned(), 0)].into_iter());
+        let app = |w: &u32| {
+            Some(if *w == 3 {
+                "other".to_owned()
+            } else {
+                "browser".to_owned()
+            })
+        };
+        let saved = Session::<u32>::default().capture(
+            &grids,
+            app,
+            |_| None,
+            [("M".to_owned(), 0)].into_iter(),
+        );
         let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
-        let commands = restore.start(&saved, &mut again, Some("main".into()), true, true, |id| Some(format!("run-{id}")));
-        assert_eq!(commands, ["run-browser", "run-other"], "one start each at first");
+        let commands = restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
+            Some(format!("run-{id}"))
+        });
+        assert_eq!(
+            commands,
+            ["run-browser", "run-other"],
+            "one start each at first"
+        );
         assert!(!restore.wait_to_start("other"));
         assert!(restore.wait_to_start("browser"));
         assert!(!restore.wait_to_start("browser"), "one wait at a time");
         restore.window_ready(&mut again, &11, "browser", false);
-        assert_eq!(restore.next_start("browser").as_deref(), Some("run-browser"), "the second once the first came");
+        assert_eq!(
+            restore.next_start("browser").as_deref(),
+            Some("run-browser"),
+            "the second once the first came"
+        );
         assert!(!restore.wait_to_start("browser"), "nothing more to start");
         assert_eq!(restore.next_start("browser"), None);
     }
@@ -555,18 +789,36 @@ mod tests {
         for window in [1, 2, 3] {
             grids.get_mut(0).place(&window, window as usize - 1);
         }
-        let saved = Session::<u32>::default().capture(&grids, |_| Some("code".to_owned()), |_| None, [("M".to_owned(), 0)].into_iter());
+        let saved = Session::<u32>::default().capture(
+            &grids,
+            |_| Some("code".to_owned()),
+            |_| None,
+            [("M".to_owned(), 0)].into_iter(),
+        );
         let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
-        assert_eq!(restore.start(&saved, &mut again, Some("main".into()), true, true, |id| Some(format!("run-{id}"))), ["run-code"]);
+        assert_eq!(
+            restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
+                Some(format!("run-{id}"))
+            }),
+            ["run-code"]
+        );
         assert!(restore.wait_to_start("code"));
         restore.window_ready(&mut again, &11, "code", false);
         assert!(!restore.wait_to_start("code"));
         restore.window_ready(&mut again, &12, "code", false);
-        assert_eq!(restore.next_start("code").as_deref(), Some("run-code"), "one window is still awaited");
+        assert_eq!(
+            restore.next_start("code").as_deref(),
+            Some("run-code"),
+            "one window is still awaited"
+        );
         assert!(restore.wait_to_start("code"));
         restore.window_ready(&mut again, &13, "code", false);
-        assert_eq!(restore.next_start("code"), None, "all came back while it waited");
+        assert_eq!(
+            restore.next_start("code"),
+            None,
+            "all came back while it waited"
+        );
     }
 
     #[test]
@@ -576,65 +828,126 @@ mod tests {
         for window in [1, 2, 3] {
             grids.get_mut(0).place(&window, window as usize - 1);
         }
-        let folders = ["main.rs - subline - Code", "flake.nix - nixos-config - Code", "service.ts - evcp - Code"];
-        let saved = Session::<u32>::default().capture(&grids, |_| Some("code".to_owned()), |w| Some(folders[*w as usize - 1].to_owned()), [("M".to_owned(), 0)].into_iter());
+        let folders = [
+            "main.rs - subline - Code",
+            "flake.nix - nixos-config - Code",
+            "service.ts - evcp - Code",
+        ];
+        let saved = Session::<u32>::default().capture(
+            &grids,
+            |_| Some("code".to_owned()),
+            |w| Some(folders[*w as usize - 1].to_owned()),
+            [("M".to_owned(), 0)].into_iter(),
+        );
         let saved = Saved::read(&serde_json::to_string(&saved).unwrap()).unwrap();
         let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
-        restore.start(&saved, &mut again, Some("main".into()), true, true, |id| Some(format!("run-{id}")));
-        let mut titles: std::collections::HashMap<u32, String> = [11, 12, 13].into_iter().map(|w| (w, "Code".to_owned())).collect();
+        restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
+            Some(format!("run-{id}"))
+        });
+        let mut titles: std::collections::HashMap<u32, String> = [11, 12, 13]
+            .into_iter()
+            .map(|w| (w, "Code".to_owned()))
+            .collect();
         for window in [11, 12, 13] {
             restore.window_ready(&mut again, &window, "code", false);
-            assert!(!restore.retitled(&mut again, &window, |w| titles.get(w).cloned()), "one title for all tells none apart");
+            assert!(
+                !restore.retitled(&mut again, &window, |w| titles.get(w).cloned()),
+                "one title for all tells none apart"
+            );
         }
-        let order = |g: &Numbered| g.get(0).cells().iter().flat_map(|w| w.windows().iter().copied()).collect::<Vec<u32>>();
+        let order = |g: &Numbered| {
+            g.get(0)
+                .cells()
+                .iter()
+                .flat_map(|w| w.windows().iter().copied())
+                .collect::<Vec<u32>>()
+        };
         assert_eq!(order(&again), [11, 12, 13]);
         // Each its own a moment later: 11 is evcp's, 12 subline's, 13 nixos-config's.
-        for (window, title) in [(11, "Welcome - evcp - Code"), (12, "lib.rs - subline - Code"), (13, "flake.nix - nixos-config - Code")] {
+        for (window, title) in [
+            (11, "Welcome - evcp - Code"),
+            (12, "lib.rs - subline - Code"),
+            (13, "flake.nix - nixos-config - Code"),
+        ] {
             titles.insert(window, title.to_owned());
             restore.retitled(&mut again, &window, |w| titles.get(w).cloned());
         }
         assert_eq!(order(&again), [12, 13, 11]);
         restore.give_up();
         titles.insert(12, "x - evcp - Code".to_owned());
-        assert!(!restore.retitled(&mut again, &12, |w| titles.get(w).cloned()), "not once the wait is over");
+        assert!(
+            !restore.retitled(&mut again, &12, |w| titles.get(w).cloned()),
+            "not once the wait is over"
+        );
     }
 
     #[test]
     fn web_apps_wait_for_the_browser_they_are_started_with() {
         let mut grids = Numbered::default();
         grids.send_home(0, String::new());
-        let apps = ["google-chrome", "chrome-teams-Profile_1", "code", "chrome-mail-Profile_1"];
+        let apps = [
+            "google-chrome",
+            "chrome-teams-Profile_1",
+            "code",
+            "chrome-mail-Profile_1",
+        ];
         for window in 1..=4 {
             grids.get_mut(0).place(&window, window as usize - 1);
         }
-        let saved = Session::<u32>::default().capture(&grids, |w| Some(apps[*w as usize - 1].to_owned()), |_| None, [("M".to_owned(), 0)].into_iter());
+        let saved = Session::<u32>::default().capture(
+            &grids,
+            |w| Some(apps[*w as usize - 1].to_owned()),
+            |_| None,
+            [("M".to_owned(), 0)].into_iter(),
+        );
         let command = |id: &str| {
             Some(match id {
                 "google-chrome" => "/nix/store/x-chrome/bin/google-chrome-stable".to_owned(),
                 "code" => "code".to_owned(),
-                app => format!("google-chrome-stable \"--profile-directory=Profile 1\" --app-id={app}"),
+                app => {
+                    format!("google-chrome-stable \"--profile-directory=Profile 1\" --app-id={app}")
+                }
             })
         };
         let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
         let commands = restore.start(&saved, &mut again, Some("main".into()), true, true, command);
-        assert_eq!(commands, ["/nix/store/x-chrome/bin/google-chrome-stable", "code"], "one start of the browser at first");
+        assert_eq!(
+            commands,
+            ["/nix/store/x-chrome/bin/google-chrome-stable", "code"],
+            "one start of the browser at first"
+        );
         assert!(!restore.wait_to_start("code"));
         assert!(restore.wait_to_start("google-chrome"));
-        assert!(!restore.wait_to_start("chrome-teams-Profile_1"), "one wait for the program at a time");
+        assert!(
+            !restore.wait_to_start("chrome-teams-Profile_1"),
+            "one wait for the program at a time"
+        );
         restore.window_ready(&mut again, &11, "google-chrome", false);
-        assert_eq!(restore.next_start("google-chrome").as_deref(), command("chrome-teams-Profile_1").as_deref());
+        assert_eq!(
+            restore.next_start("google-chrome").as_deref(),
+            command("chrome-teams-Profile_1").as_deref()
+        );
         restore.window_ready(&mut again, &12, "chrome-mail-Profile_1", false);
-        assert!(!restore.wait_to_start("chrome-mail-Profile_1"), "the browser brought the other back itself");
+        assert!(
+            !restore.wait_to_start("chrome-mail-Profile_1"),
+            "the browser brought the other back itself"
+        );
         restore.window_ready(&mut again, &13, "chrome-teams-Profile_1", false);
         assert_eq!(restore.next_start("chrome-teams-Profile_1"), None);
     }
 
     #[test]
     fn a_commands_program_is_its_first_word_without_its_directory() {
-        assert_eq!(program("/nix/store/x/bin/google-chrome-stable"), "google-chrome-stable");
-        assert_eq!(program("google-chrome-stable \"--profile-directory=Profile 1\" --app-id=a"), "google-chrome-stable");
+        assert_eq!(
+            program("/nix/store/x/bin/google-chrome-stable"),
+            "google-chrome-stable"
+        );
+        assert_eq!(
+            program("google-chrome-stable \"--profile-directory=Profile 1\" --app-id=a"),
+            "google-chrome-stable"
+        );
         assert_eq!(program("env GDK_BACKEND=x11 'my app' --x"), "env");
         assert_eq!(program("FOO=1 code"), "code");
     }
@@ -644,11 +957,21 @@ mod tests {
         let saved = Saved {
             grids: vec![SavedGrid {
                 active: 0,
-                cells: vec![SavedCell { active: 0, windows: vec![SavedWindow { app_id: "org.gnome.Console".into(), title: None }], tiles: None }],
+                cells: vec![SavedCell {
+                    active: 0,
+                    windows: vec![SavedWindow {
+                        app_id: "org.gnome.Console".into(),
+                        title: None,
+                    }],
+                    tiles: None,
+                }],
                 display: Some("Dell|U2720Q|123".into()),
                 size: Some([3, 3]),
             }],
-            displays: vec![SavedDisplay { edid: "Dell|U2720Q|123".into(), grid: 1 }],
+            displays: vec![SavedDisplay {
+                edid: "Dell|U2720Q|123".into(),
+                grid: 1,
+            }],
             ..Saved::default()
         };
         let text = serde_json::to_string(&saved).unwrap();

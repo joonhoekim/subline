@@ -4,7 +4,10 @@
 
 use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    wayland::keyboard_shortcuts_inhibit::{KeyboardShortcutsInhibitHandler, KeyboardShortcutsInhibitState, KeyboardShortcutsInhibitor, KeyboardShortcutsInhibitorSeat},
+    wayland::keyboard_shortcuts_inhibit::{
+        KeyboardShortcutsInhibitHandler, KeyboardShortcutsInhibitState, KeyboardShortcutsInhibitor,
+        KeyboardShortcutsInhibitorSeat,
+    },
 };
 
 use crate::state::Subline;
@@ -22,6 +25,8 @@ impl KeyboardShortcutsInhibitHandler for Subline {
 impl Subline {
     /// Whether `surface`, which has the keyboard, has the shortcuts to itself.
     pub fn shortcuts_inhibited(&self, surface: &WlSurface) -> bool {
-        self.seat.keyboard_shortcuts_inhibitor_for_surface(surface).is_some_and(|i| i.is_active())
+        self.seat
+            .keyboard_shortcuts_inhibitor_for_surface(surface)
+            .is_some_and(|i| i.is_active())
     }
 }

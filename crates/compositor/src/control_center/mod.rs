@@ -16,4 +16,3 @@ pub use join::Join;
 pub use model::{CcFacts, CcView};
 pub use tiles::{Seen, Tile};
 pub use view::MARGIN;
-

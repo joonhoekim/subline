@@ -1,13 +1,16 @@
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, ButtonState, Device, DeviceCapability, Event, InputBackend, InputEvent, InputTime, ProximityState, TabletToolButtonEvent, TabletToolDescriptor,
-        TabletToolEvent,
-        TabletToolProximityEvent, TabletToolTipEvent, TabletToolTipState,
+        AbsolutePositionEvent, ButtonState, Device, DeviceCapability, Event, InputBackend,
+        InputEvent, InputTime, ProximityState, TabletToolButtonEvent, TabletToolDescriptor,
+        TabletToolEvent, TabletToolProximityEvent, TabletToolTipEvent, TabletToolTipState,
     },
     input::pointer::CursorImageStatus,
     input::tablet::{
         Tablet, TabletDescriptor, TabletSeatTrait,
-        tool::{AxisFrame, ButtonEvent, DownEvent, MotionEvent, ProximityInEvent, ProximityOutEvent, TabletToolHandle, UpEvent},
+        tool::{
+            AxisFrame, ButtonEvent, DownEvent, MotionEvent, ProximityInEvent, ProximityOutEvent,
+            TabletToolHandle, UpEvent,
+        },
     },
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
@@ -52,10 +55,15 @@ const VRR_LINGERS: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Whether a display's refresh varies: always (`display.vrr`), or with `display.vrr_pen` on the
 /// pen's display while the pen is in range and `VRR_LINGERS` after.
-pub fn vrr_wanted(always: bool, with_pen: bool, pens: bool, near: bool, left: Option<std::time::Duration>) -> bool {
+pub fn vrr_wanted(
+    always: bool,
+    with_pen: bool,
+    pens: bool,
+    near: bool,
+    left: Option<std::time::Duration>,
+) -> bool {
     always || (with_pen && pens && (near || left.is_some_and(|ago| ago < VRR_LINGERS)))
 }
-
 
 const BTN_MIDDLE: u32 = 0x112;
 const BTN_TOUCH: u32 = 0x14a;
@@ -65,7 +73,9 @@ const BTN_STYLUS2: u32 = 0x14c;
 impl Subline {
     pub(super) fn tablet_added<D: Device>(&mut self, device: &D) {
         if device.has_capability(DeviceCapability::TabletTool) {
-            self.seat.tablet_seat().add_wp_tablet(&self.display_handle, &TabletDescriptor::from(device));
+            self.seat
+                .tablet_seat()
+                .add_wp_tablet(&self.display_handle, &TabletDescriptor::from(device));
         }
     }
 
@@ -79,14 +89,27 @@ impl Subline {
         }
         let gone = TabletDescriptor::from(device);
         let tablets = self.seat.tablet_seat();
-        let Some(tablet) = tablets.get_tablet(&gone) else { return };
+        let Some(tablet) = tablets.get_tablet(&gone) else {
+            return;
+        };
         let time = InputTime::from_micros(self.monotonic().as_micros() as u64);
-        let (its, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pen.tools).into_iter().partition(|(t, _)| *t == gone);
+        let (its, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pen.tools)
+            .into_iter()
+            .partition(|(t, _)| *t == gone);
         self.pen.tools = others;
         let its: Vec<TabletToolDescriptor> = its.into_iter().map(|(_, tool)| tool).collect();
-        for tool in its.iter().filter_map(|described| tablets.get_tool(described)) {
+        for tool in its
+            .iter()
+            .filter_map(|described| tablets.get_tool(described))
+        {
             if tool.current_tablet().as_ref() == Some(&tablet) {
-                tool.proximity_out(self, &ProximityOutEvent { serial: SERIAL_COUNTER.next_serial(), time });
+                tool.proximity_out(
+                    self,
+                    &ProximityOutEvent {
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time,
+                    },
+                );
                 tool.frame(self, time);
                 self.pen_near(false);
                 self.rotation.pen_down = false;
@@ -95,15 +118,19 @@ impl Subline {
         }
         self.pen.going.push_back((tablet, its));
         self.frames.input_heard();
-        let _ = self.loop_handle.insert_source(Timer::from_duration(GONE_AFTER), |_, _, state| {
-            state.sub.tablet_gone();
-            TimeoutAction::Drop
-        });
+        let _ = self
+            .loop_handle
+            .insert_source(Timer::from_duration(GONE_AFTER), |_, _, state| {
+                state.sub.tablet_gone();
+                TimeoutAction::Drop
+            });
     }
 
     /// The clients hear that the tablet longest gone is, its tools first.
     fn tablet_gone(&mut self) {
-        let Some((tablet, tools)) = self.pen.going.pop_front() else { return };
+        let Some((tablet, tools)) = self.pen.going.pop_front() else {
+            return;
+        };
         let tablets = self.seat.tablet_seat();
         for described in tools {
             if !self.pen.tools.iter().any(|(_, t)| *t == described) {
@@ -122,9 +149,14 @@ impl Subline {
     pub(super) fn tablet_tool<I: InputBackend>(&mut self, event: InputEvent<I>) {
         match event {
             InputEvent::TabletToolProximity { event } => {
-                let Some(pos) = self.pen_position(&event) else { return };
+                let Some(pos) = self.pen_position(&event) else {
+                    return;
+                };
                 let tablets = self.seat.tablet_seat();
-                let Some(tablet) = tablets.get_tablet(&TabletDescriptor::from(&event.device())) else { return };
+                let Some(tablet) = tablets.get_tablet(&TabletDescriptor::from(&event.device()))
+                else {
+                    return;
+                };
                 let tool = match tablets.get_tool(&event.tool()) {
                     Some(tool) => tool,
                     None => {
@@ -143,32 +175,56 @@ impl Subline {
                         let app = target.as_ref().and_then(|(surface, _)| surface.client());
                         self.pen_over(tool.descriptor(), app.map(|client| (client.id(), pos)));
                         let axis = Some(self.axis_frame(&event));
-                        tool.proximity_in(self, target.clone(), tablet, &ProximityInEvent { location: pos, axis, serial: SERIAL_COUNTER.next_serial(), time: event.time() });
+                        tool.proximity_in(
+                            self,
+                            target.clone(),
+                            tablet,
+                            &ProximityInEvent {
+                                location: pos,
+                                axis,
+                                serial: SERIAL_COUNTER.next_serial(),
+                                time: event.time(),
+                            },
+                        );
                         self.pen_cursor(target.is_some(), pos, event.time());
                     }
                     ProximityState::Out => {
-                        tool.proximity_out(self, &ProximityOutEvent { serial: SERIAL_COUNTER.next_serial(), time: event.time() });
+                        tool.proximity_out(
+                            self,
+                            &ProximityOutEvent {
+                                serial: SERIAL_COUNTER.next_serial(),
+                                time: event.time(),
+                            },
+                        );
                         self.pen_lift(event.time());
                     }
                 }
                 tool.frame(self, event.time());
             }
             InputEvent::TabletToolAxis { event } => {
-                let Some(pos) = self.pen_position(&event) else { return };
-                let Some(tool) = self.seat.tablet_seat().get_tool(&event.tool()) else { return };
+                let Some(pos) = self.pen_position(&event) else {
+                    return;
+                };
+                let Some(tool) = self.seat.tablet_seat().get_tool(&event.tool()) else {
+                    return;
+                };
                 let axis = self.axis_frame(&event);
                 self.pen_moved(&tool, pos, axis, event.time(), false);
                 tool.frame(self, event.time());
             }
             InputEvent::TabletToolTip { event } => {
-                let Some(tool) = self.seat.tablet_seat().get_tool(&event.tool()) else { return };
+                let Some(tool) = self.seat.tablet_seat().get_tool(&event.tool()) else {
+                    return;
+                };
                 let time = event.time();
                 self.pen.redraw = true;
                 match event.tip_state() {
                     // libinput carries the frame's position and pressure in the tip event itself.
                     TabletToolTipState::Down => {
                         self.rotation.pen_down = true;
-                        let Some(pos) = self.pen_position(&event) else { return };
+                        let Some(pos) = self.pen_position(&event) else {
+                            return;
+                        };
                         let axis = self.axis_frame(&event);
                         if self.pen_moved(&tool, pos, axis, time, false) {
                             self.compose_flush();
@@ -176,7 +232,13 @@ impl Subline {
                                 self.focus_output(&output);
                             }
                             self.focus_at(pos);
-                            tool.down(self, &DownEvent { serial: SERIAL_COUNTER.next_serial(), time });
+                            tool.down(
+                                self,
+                                &DownEvent {
+                                    serial: SERIAL_COUNTER.next_serial(),
+                                    time,
+                                },
+                            );
                         } else {
                             self.pen_press(BTN_TOUCH, BTN_LEFT, time);
                         }
@@ -189,7 +251,13 @@ impl Subline {
                             self.pen_moved(&tool, pos, axis, time, true);
                         }
                         if !self.pen_release(BTN_TOUCH, time) {
-                            tool.up(self, &UpEvent { serial: SERIAL_COUNTER.next_serial(), time });
+                            tool.up(
+                                self,
+                                &UpEvent {
+                                    serial: SERIAL_COUNTER.next_serial(),
+                                    time,
+                                },
+                            );
                         }
                     }
                 }
@@ -198,7 +266,9 @@ impl Subline {
             // A button goes where the pen is: to the app that takes it as the pen's own, or as
             // the mouse button the settings give it; a release follows its press.
             InputEvent::TabletToolButton { event } => {
-                let Some(tool) = self.seat.tablet_seat().get_tool(&event.tool()) else { return };
+                let Some(tool) = self.seat.tablet_seat().get_tool(&event.tool()) else {
+                    return;
+                };
                 let (button, time) = (event.button(), event.time());
                 self.pen.redraw = true;
                 let mouse = match button {
@@ -209,7 +279,12 @@ impl Subline {
                 match event.button_state() {
                     ButtonState::Pressed if mouse == Some("none") => return,
                     ButtonState::Released if self.pen_release(button, time) => return,
-                    ButtonState::Pressed if self.pen.held.is_empty() && (tool.is_grabbed() || tool.current_location().is_some_and(|pos| self.pen_target(pos, &tool).is_some())) => {}
+                    ButtonState::Pressed
+                        if self.pen.held.is_empty()
+                            && (tool.is_grabbed()
+                                || tool
+                                    .current_location()
+                                    .is_some_and(|pos| self.pen_target(pos, &tool).is_some())) => {}
                     ButtonState::Pressed => {
                         match mouse {
                             Some("middle") => self.pen_press(button, BTN_MIDDLE, time),
@@ -220,7 +295,15 @@ impl Subline {
                     }
                     ButtonState::Released => {}
                 }
-                tool.button(self, &ButtonEvent { serial: SERIAL_COUNTER.next_serial(), button, state: event.button_state(), time });
+                tool.button(
+                    self,
+                    &ButtonEvent {
+                        serial: SERIAL_COUNTER.next_serial(),
+                        button,
+                        state: event.button_state(),
+                        time,
+                    },
+                );
                 tool.frame(self, time);
             }
             _ => {}
@@ -229,7 +312,10 @@ impl Subline {
 
     /// Where the pen points, on the built-in display (a pen tablet maps there too) and turned
     /// with it as the touchscreen is.
-    fn pen_position<I: InputBackend, E: AbsolutePositionEvent<I>>(&self, event: &E) -> Option<Point<f64, Logical>> {
+    fn pen_position<I: InputBackend, E: AbsolutePositionEvent<I>>(
+        &self,
+        event: &E,
+    ) -> Option<Point<f64, Logical>> {
         let i = self.touch_display_on(false)?;
         let (mut x, mut y) = (event.x_transformed(1), event.y_transformed(1));
         if crate::rotation::turns(i) {
@@ -241,31 +327,72 @@ impl Subline {
 
     /// The surface under the pen, if its client bound the tool and the shell does not take a
     /// press there.
-    fn pen_target(&mut self, pos: Point<f64, Logical>, tool: &TabletToolHandle<Self>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    fn pen_target(
+        &mut self,
+        pos: Point<f64, Logical>,
+        tool: &TabletToolHandle<Self>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
         if self.press_on_shell(pos) {
             return None;
         }
-        self.pointer_under(pos).filter(|(surface, _)| surface.client().is_some_and(|c| tool.client_tools(&c).next().is_some()))
+        self.pointer_under(pos).filter(|(surface, _)| {
+            surface
+                .client()
+                .is_some_and(|c| tool.client_tools(&c).next().is_some())
+        })
     }
 
     /// Moves the pen; true when it is over (or pressed on) an app that takes it. Pressed on an
     /// app it stays that app's until lifted (`lifting`): nothing is looked up under it.
-    fn pen_moved(&mut self, tool: &TabletToolHandle<Self>, pos: Point<f64, Logical>, axis: AxisFrame, time: InputTime, lifting: bool) -> bool {
-        let pressed_on = tool.grab_start_data().and_then(|d| d.focus).filter(|_| !lifting);
+    fn pen_moved(
+        &mut self,
+        tool: &TabletToolHandle<Self>,
+        pos: Point<f64, Logical>,
+        axis: AxisFrame,
+        time: InputTime,
+        lifting: bool,
+    ) -> bool {
+        let pressed_on = tool
+            .grab_start_data()
+            .and_then(|d| d.focus)
+            .filter(|_| !lifting);
         let target = match pressed_on {
             Some(target) => Some(target),
             None if self.pen.held.is_empty() => self.pen_target(pos, tool),
             None => None,
         };
         tool.axis(self, axis);
-        tool.motion(self, target.clone(), &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
+        tool.motion(
+            self,
+            target.clone(),
+            &MotionEvent {
+                location: pos,
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            },
+        );
         let tablet = target.is_some() || tool.is_grabbed();
-        let app = tool.grab_start_data().and_then(|d| d.focus).or(target.clone()).and_then(|(surface, _)| surface.client());
-        self.pen_over(tool.descriptor(), app.filter(|_| tablet).map(|client| (client.id(), pos)));
+        let app = tool
+            .grab_start_data()
+            .and_then(|d| d.focus)
+            .or(target.clone())
+            .and_then(|(surface, _)| surface.client());
+        self.pen_over(
+            tool.descriptor(),
+            app.filter(|_| tablet).map(|client| (client.id(), pos)),
+        );
         if self.perf.on
-            && let Some(client) = tool.grab_start_data().and_then(|d| d.focus).or(target.clone()).and_then(|(surface, _)| surface.client())
+            && let Some(client) = tool
+                .grab_start_data()
+                .and_then(|d| d.focus)
+                .or(target.clone())
+                .and_then(|(surface, _)| surface.client())
         {
-            self.perf.input.sample(client.id(), std::time::Duration::from_micros(time.micros()), self.monotonic());
+            self.perf.input.sample(
+                client.id(),
+                std::time::Duration::from_micros(time.micros()),
+                self.monotonic(),
+            );
         }
         self.pen_cursor(tablet, pos, time);
         tablet
@@ -275,7 +402,8 @@ impl Subline {
     /// does (`pen_cursor_shown`); elsewhere the pointer follows the pen.
     fn pen_cursor(&mut self, tablet: bool, pos: Point<f64, Logical>, time: InputTime) {
         if tablet {
-            self.pen.redraw |= std::mem::replace(&mut self.cursor.visible, false) || self.pen_cursor_shown().is_some();
+            self.pen.redraw |= std::mem::replace(&mut self.cursor.visible, false)
+                || self.pen_cursor_shown().is_some();
         } else {
             self.pointer_moved(pos, time);
             self.pen.shows_cursor = true;
@@ -290,7 +418,9 @@ impl Subline {
 
     /// Lets go of the mouse button pen button `pen` holds; false when it holds none.
     fn pen_release(&mut self, pen: u32, time: InputTime) -> bool {
-        let Some(i) = self.pen.held.iter().position(|&(p, _)| p == pen) else { return false };
+        let Some(i) = self.pen.held.iter().position(|&(p, _)| p == pen) else {
+            return false;
+        };
         let (_, mouse) = self.pen.held.remove(i);
         self.pointer_button(mouse, ButtonState::Released, time);
         true
@@ -316,25 +446,49 @@ impl Subline {
         self.pen.near = near;
         self.pen.left = (!near).then(std::time::Instant::now);
         if !near && self.settings.flag("display.vrr_pen") {
-            let _ = self.loop_handle.insert_source(Timer::from_duration(VRR_LINGERS + std::time::Duration::from_millis(20)), |_, _, state| {
-                if let Some(output) = state.sub.touch_display_on(false).map(|i| state.sub.displays.list[i].output.clone()) {
-                    state.sub.queue_redraw(&output);
-                }
-                TimeoutAction::Drop
-            });
+            let _ = self.loop_handle.insert_source(
+                Timer::from_duration(VRR_LINGERS + std::time::Duration::from_millis(20)),
+                |_, _, state| {
+                    if let Some(output) = state
+                        .sub
+                        .touch_display_on(false)
+                        .map(|i| state.sub.displays.list[i].output.clone())
+                    {
+                        state.sub.queue_redraw(&output);
+                    }
+                    TimeoutAction::Drop
+                },
+            );
         }
     }
 
     /// Whether `output`'s refresh is to vary now.
     pub fn vrr_now(&self, output: &smithay::output::Output) -> bool {
-        let pens = self.touch_display_on(false).is_some_and(|i| &self.displays.list[i].output == output);
-        vrr_wanted(self.settings.flag("display.vrr"), self.settings.flag("display.vrr_pen"), pens, self.pen.near, self.pen.left.map(|at| at.elapsed()))
+        let pens = self
+            .touch_display_on(false)
+            .is_some_and(|i| &self.displays.list[i].output == output);
+        vrr_wanted(
+            self.settings.flag("display.vrr"),
+            self.settings.flag("display.vrr_pen"),
+            pens,
+            self.pen.near,
+            self.pen.left.map(|at| at.elapsed()),
+        )
     }
 
     /// `tool` is over `app` at a point, or over none that takes it. The cursor an app gave it
     /// goes when it leaves that app: the next one says its own.
-    fn pen_over(&mut self, tool: &TabletToolDescriptor, app: Option<(ClientId, Point<f64, Logical>)>) {
-        let was = self.pen.over.take().filter(|(t, ..)| t == tool).map(|(_, client, _)| client);
+    fn pen_over(
+        &mut self,
+        tool: &TabletToolDescriptor,
+        app: Option<(ClientId, Point<f64, Logical>)>,
+    ) {
+        let was = self
+            .pen
+            .over
+            .take()
+            .filter(|(t, ..)| t == tool)
+            .map(|(_, client, _)| client);
         if was != app.as_ref().map(|(client, _)| client.clone()) {
             self.pen.images.retain(|(t, _)| t != tool);
             self.pen.redraw = true;
@@ -359,25 +513,40 @@ impl Subline {
         if self.settings.flag("pen.hide_cursor") {
             return None;
         }
-        let image = self.pen.images.iter().find(|(t, _)| t == tool).map_or_else(CursorImageStatus::default_named, |(_, image)| image.clone());
+        let image = self
+            .pen
+            .images
+            .iter()
+            .find(|(t, _)| t == tool)
+            .map_or_else(CursorImageStatus::default_named, |(_, image)| image.clone());
         Some((*at, image))
     }
 
     /// The tablet's tilt (degrees along its x and y) as the screen has it: the pen maps to the
     /// built-in display, which may be turned.
     fn pen_turn(&self) -> crate::rotation::Rotation {
-        self.touch_display_on(false).filter(|&i| crate::rotation::turns(i)).map_or(crate::rotation::Rotation::Normal, |_| self.rotation.current)
+        self.touch_display_on(false)
+            .filter(|&i| crate::rotation::turns(i))
+            .map_or(crate::rotation::Rotation::Normal, |_| self.rotation.current)
     }
 
     fn axis_frame<I: InputBackend, E: TabletToolEvent<I>>(&self, event: &E) -> AxisFrame {
         let feel = self.settings.number("pen.pressure");
         AxisFrame {
-            pressure: event.pressure_has_changed().then(|| pressure_felt(event.pressure(), feel)),
+            pressure: event
+                .pressure_has_changed()
+                .then(|| pressure_felt(event.pressure(), feel)),
             distance: event.distance_has_changed().then(|| event.distance()),
-            tilt: event.tilt_has_changed().then(|| tilt_turned(self.pen_turn(), event.tilt())),
-            rotation: event.rotation_has_changed().then(|| (event.rotation() + self.pen_turn().degrees() as f64).rem_euclid(360.0)),
+            tilt: event
+                .tilt_has_changed()
+                .then(|| tilt_turned(self.pen_turn(), event.tilt())),
+            rotation: event
+                .rotation_has_changed()
+                .then(|| (event.rotation() + self.pen_turn().degrees() as f64).rem_euclid(360.0)),
             slider: event.slider_has_changed().then(|| event.slider_position()),
-            wheel: event.wheel_has_changed().then(|| (event.wheel_delta(), event.wheel_delta_discrete())),
+            wheel: event
+                .wheel_has_changed()
+                .then(|| (event.wheel_delta(), event.wheel_delta_discrete())),
         }
     }
 }
@@ -392,7 +561,9 @@ fn tilt_turned(turn: crate::rotation::Rotation, (x, y): (f64, f64)) -> (f64, f64
 /// `pen.pressure`, from -1 (soft) to 1 (firm), raises the pressure to 3^feel: a quarter press
 /// reads 0.63 soft, 0.016 firm. No press and a full press stay as they are.
 fn pressure_felt(pressure: f64, feel: f64) -> f64 {
-    pressure.clamp(0.0, 1.0).powf(3f64.powf(feel.clamp(-1.0, 1.0)))
+    pressure
+        .clamp(0.0, 1.0)
+        .powf(3f64.powf(feel.clamp(-1.0, 1.0)))
 }
 
 #[cfg(test)]
@@ -403,21 +574,47 @@ mod tests {
     #[test]
     fn the_refresh_varies_with_the_pen_only_where_asked() {
         let ms = |n| Some(std::time::Duration::from_millis(n));
-        assert!(vrr_wanted(true, false, false, false, None), "display.vrr: always");
-        assert!(!vrr_wanted(false, false, true, true, None), "neither setting");
+        assert!(
+            vrr_wanted(true, false, false, false, None),
+            "display.vrr: always"
+        );
+        assert!(
+            !vrr_wanted(false, false, true, true, None),
+            "neither setting"
+        );
         assert!(vrr_wanted(false, true, true, true, None), "in range");
-        assert!(vrr_wanted(false, true, true, false, ms(500)) && !vrr_wanted(false, true, true, false, Some(VRR_LINGERS)), "and a while after");
+        assert!(
+            vrr_wanted(false, true, true, false, ms(500))
+                && !vrr_wanted(false, true, true, false, Some(VRR_LINGERS)),
+            "and a while after"
+        );
         assert!(!vrr_wanted(false, true, true, false, None), "no pen yet");
-        assert!(!vrr_wanted(false, true, false, true, None), "not a display the pen is not on");
+        assert!(
+            !vrr_wanted(false, true, false, true, None),
+            "not a display the pen is not on"
+        );
     }
 
     #[test]
     fn tilt_turns_with_the_screen() {
-        let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9;
-        assert!(near(tilt_turned(Rotation::Normal, (30.0, -10.0)), (30.0, -10.0)));
-        assert!(near(tilt_turned(Rotation::Rot90, (30.0, -10.0)), (10.0, 30.0)));
-        assert!(near(tilt_turned(Rotation::Rot180, (30.0, -10.0)), (-30.0, 10.0)));
-        assert!(near(tilt_turned(Rotation::Rot270, (30.0, -10.0)), (-10.0, -30.0)));
+        let near =
+            |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9;
+        assert!(near(
+            tilt_turned(Rotation::Normal, (30.0, -10.0)),
+            (30.0, -10.0)
+        ));
+        assert!(near(
+            tilt_turned(Rotation::Rot90, (30.0, -10.0)),
+            (10.0, 30.0)
+        ));
+        assert!(near(
+            tilt_turned(Rotation::Rot180, (30.0, -10.0)),
+            (-30.0, 10.0)
+        ));
+        assert!(near(
+            tilt_turned(Rotation::Rot270, (30.0, -10.0)),
+            (-10.0, -30.0)
+        ));
     }
 
     #[test]
@@ -425,7 +622,10 @@ mod tests {
         assert_eq!(pressure_felt(0.25, 0.0), 0.25);
         assert!(pressure_felt(0.25, -1.0) > 0.6 && pressure_felt(0.25, 1.0) < 0.02);
         for feel in [-1.0, 0.0, 1.0] {
-            assert_eq!((pressure_felt(0.0, feel), pressure_felt(1.0, feel)), (0.0, 1.0));
+            assert_eq!(
+                (pressure_felt(0.0, feel), pressure_felt(1.0, feel)),
+                (0.0, 1.0)
+            );
         }
     }
 }

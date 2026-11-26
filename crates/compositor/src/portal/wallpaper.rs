@@ -8,8 +8,18 @@ pub(super) struct Wallpaper;
 impl Wallpaper {
     /// 0 when the picture is set, 2 when it could not be.
     #[zbus(name = "SetWallpaperURI")]
-    fn set_wallpaper_uri(&self, _handle: OwnedObjectPath, app_id: String, _parent_window: String, uri: String, options: HashMap<String, OwnedValue>) -> u32 {
-        let on = options.get("set-on").and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default();
+    fn set_wallpaper_uri(
+        &self,
+        _handle: OwnedObjectPath,
+        app_id: String,
+        _parent_window: String,
+        uri: String,
+        options: HashMap<String, OwnedValue>,
+    ) -> u32 {
+        let on = options
+            .get("set-on")
+            .and_then(|v| String::try_from(v.clone()).ok())
+            .unwrap_or_default();
         if on == "lockscreen" {
             return 2;
         }
@@ -30,7 +40,11 @@ impl Wallpaper {
 /// go away) and names the copy in the settings file, which the compositor then reads.
 fn set_background(uri: &str) -> Result<std::path::PathBuf, String> {
     let from = subline_desktop::picture::local_path(uri).ok_or("not a local file")?;
-    image::ImageReader::open(&from).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?.format().ok_or("not a picture")?;
+    image::ImageReader::open(&from)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| e.to_string())?
+        .format()
+        .ok_or("not a picture")?;
     let dir = subline_config::file::data_dir().join("backgrounds");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let name = from.file_name().ok_or("no file name")?;
@@ -46,5 +60,7 @@ fn set_background(uri: &str) -> Result<std::path::PathBuf, String> {
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
-    a.canonicalize().ok().is_some_and(|a| b.canonicalize().ok() == Some(a))
+    a.canonicalize()
+        .ok()
+        .is_some_and(|a| b.canonicalize().ok() == Some(a))
 }

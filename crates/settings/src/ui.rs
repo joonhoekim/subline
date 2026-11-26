@@ -57,10 +57,18 @@ impl Ui {
     /// settled)` when put back, unanswered after `KEEP_SECONDS` or closed. Until `finish` is
     /// called, and after a put back until it calls `settled`, quitting runs `back` there and
     /// then (the main loop runs no more, so a way back not yet sent would be lost).
-    pub fn keep_or_revert(&self, heading: &str, back: impl Fn() + 'static, finish: impl Fn(bool, Rc<dyn Fn()>) + 'static) {
+    pub fn keep_or_revert(
+        &self,
+        heading: &str,
+        back: impl Fn() + 'static,
+        finish: impl Fn(bool, Rc<dyn Fn()>) + 'static,
+    ) {
         let body = |n: u32| tr!("displays-keep-body", n = n);
         let dialog = self.dialog(heading, &body(KEEP_SECONDS));
-        dialog.add_responses(&[("revert", &tr!("displays-revert")), ("keep", &tr!("displays-keep"))]);
+        dialog.add_responses(&[
+            ("revert", &tr!("displays-revert")),
+            ("keep", &tr!("displays-keep")),
+        ]);
         dialog.set_response_appearance("keep", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("keep"));
         dialog.set_close_response("revert");
@@ -162,14 +170,27 @@ impl Ui {
         if !choice.sections.is_empty() {
             let sections = choice.sections;
             list.set_header_func(move |row, before| {
-                let of = |r: &gtk::ListBoxRow| usize::try_from(r.index()).ok().and_then(|i| sections.get(i)).cloned().unwrap_or_default();
+                let of = |r: &gtk::ListBoxRow| {
+                    usize::try_from(r.index())
+                        .ok()
+                        .and_then(|i| sections.get(i))
+                        .cloned()
+                        .unwrap_or_default()
+                };
                 let name = of(row);
-                let header = (!name.is_empty() && before.is_none_or(|b| of(b) != name)).then(|| {
-                    let label = gtk::Label::builder().label(&name).xalign(0.0).margin_start(12).margin_top(14).margin_bottom(6).build();
-                    label.add_css_class("heading");
-                    label.add_css_class("dim-label");
-                    label
-                });
+                let header =
+                    (!name.is_empty() && before.is_none_or(|b| of(b) != name)).then(|| {
+                        let label = gtk::Label::builder()
+                            .label(&name)
+                            .xalign(0.0)
+                            .margin_start(12)
+                            .margin_top(14)
+                            .margin_bottom(6)
+                            .build();
+                        label.add_css_class("heading");
+                        label.add_css_class("dim-label");
+                        label
+                    });
                 row.set_header(header.as_ref());
             });
         }
@@ -180,7 +201,9 @@ impl Ui {
             entry.connect_search_changed(move |entry| {
                 let query = entry.text();
                 if query.trim().is_empty() {
-                    rows.iter().enumerate().for_each(|(i, r)| r.set_visible(i < browsed));
+                    rows.iter()
+                        .enumerate()
+                        .for_each(|(i, r)| r.set_visible(i < browsed));
                 } else {
                     rows.iter().for_each(|r| r.set_visible(false));
                     for i in filter(&query) {
@@ -209,7 +232,11 @@ impl Ui {
         clamp.set_margin_bottom(12);
         clamp.set_margin_start(12);
         clamp.set_margin_end(12);
-        let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).vexpand(true).build();
+        let scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&clamp)
+            .vexpand(true)
+            .build();
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -258,12 +285,20 @@ impl<R: Row> Rows<R> {
         row.set_title(empty);
         row.add_css_class("dim-label");
         group.add(&row);
-        Self { group, empty: row, rows: RefCell::default(), ordered: false }
+        Self {
+            group,
+            empty: row,
+            rows: RefCell::default(),
+            ordered: false,
+        }
     }
 
     /// Rows always in the order of the keys given, for a list the user orders.
     pub fn ordered(self) -> Self {
-        Self { ordered: true, ..self }
+        Self {
+            ordered: true,
+            ..self
+        }
     }
 
     /// Shows a row for each of `keys`: `make` builds the ones not shown yet, `update` fills in
@@ -271,7 +306,11 @@ impl<R: Row> Rows<R> {
     pub fn show(&self, keys: &[String], make: impl Fn(&str) -> R, update: impl Fn(&str, &R)) {
         let mut rows = self.rows.borrow_mut();
         let current: Vec<String> = rows.iter().map(|(k, _)| k.clone()).collect();
-        let order = if self.ordered { keys.to_vec() } else { order(&current, keys) };
+        let order = if self.ordered {
+            keys.to_vec()
+        } else {
+            order(&current, keys)
+        };
         if order != current {
             let shown: Vec<(String, R)> = rows.drain(..).collect();
             for (_, row) in &shown {
@@ -298,7 +337,11 @@ pub fn order(current: &[String], wanted: &[String]) -> Vec<String> {
     let mut b: Vec<&String> = wanted.iter().collect();
     a.sort();
     b.sort();
-    if a == b { current.to_vec() } else { wanted.to_vec() }
+    if a == b {
+        current.to_vec()
+    } else {
+        wanted.to_vec()
+    }
 }
 
 #[cfg(test)]
@@ -311,12 +354,21 @@ mod tests {
 
     #[test]
     fn same_keys_keep_their_places() {
-        assert_eq!(order(&keys(&["a", "b", "c"]), &keys(&["c", "a", "b"])), keys(&["a", "b", "c"]));
+        assert_eq!(
+            order(&keys(&["a", "b", "c"]), &keys(&["c", "a", "b"])),
+            keys(&["a", "b", "c"])
+        );
     }
 
     #[test]
     fn new_or_gone_keys_take_the_wanted_order() {
-        assert_eq!(order(&keys(&["a", "b"]), &keys(&["c", "b", "a"])), keys(&["c", "b", "a"]));
-        assert_eq!(order(&keys(&["a", "b", "c"]), &keys(&["c", "a"])), keys(&["c", "a"]));
+        assert_eq!(
+            order(&keys(&["a", "b"]), &keys(&["c", "b", "a"])),
+            keys(&["c", "b", "a"])
+        );
+        assert_eq!(
+            order(&keys(&["a", "b", "c"]), &keys(&["c", "a"])),
+            keys(&["c", "a"])
+        );
     }
 }

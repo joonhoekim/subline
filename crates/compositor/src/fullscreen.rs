@@ -10,7 +10,11 @@ use smithay::{
 };
 use subline_ipc::View;
 
-use crate::{render::ShellElement, state::{Subline, parent_of}, surfaces::Here};
+use crate::{
+    render::ShellElement,
+    state::{Subline, parent_of},
+    surfaces::Here,
+};
 
 /// On a window while it is in `Subline::fullscreen`, for what sees only the window (the
 /// overview's scene).
@@ -60,7 +64,10 @@ impl Subline {
             return;
         }
         let there = output.and_then(|o| self.displays.index(&o));
-        let moves = there.is_some_and(|i| self.grid_of_window(window) == Some(self.grid_at_hand()) && self.output_of(window).and_then(|o| self.displays.index(&o)) != Some(i));
+        let moves = there.is_some_and(|i| {
+            self.grid_of_window(window) == Some(self.grid_at_hand())
+                && self.output_of(window).and_then(|o| self.displays.index(&o)) != Some(i)
+        });
         if !self.fullscreen.contains(window) && !moves {
             self.window_turn(window);
         }
@@ -89,7 +96,13 @@ impl Subline {
     pub fn fullscreen_settle(&mut self) {
         let grids = &self.grids;
         self.fullscreen.retain(|w| {
-            let stays = grids.numbers().any(|g| grids.get(g).cells().iter().any(|ws| ws.active_window().and_then(crate::tile::Tile::window) == Some(w)));
+            let stays = grids.numbers().any(|g| {
+                grids
+                    .get(g)
+                    .cells()
+                    .iter()
+                    .any(|ws| ws.active_window().and_then(crate::tile::Tile::window) == Some(w))
+            });
             if !stays {
                 mark(w, false);
             }
@@ -101,8 +114,16 @@ impl Subline {
     /// anew, whole or as their tiles.
     pub fn fullscreen_view_changed(&mut self) {
         let cell_view = self.desk().shell.view == View::Cell;
-        if self.desk().fullscreen_laid != cell_view && self.layout().windows().any(|w| self.fullscreen.contains(w)) {
-            for window in self.layout().windows().filter(|w| self.fullscreen.contains(w)).cloned().collect::<Vec<_>>() {
+        if self.desk().fullscreen_laid != cell_view
+            && self.layout().windows().any(|w| self.fullscreen.contains(w))
+        {
+            for window in self
+                .layout()
+                .windows()
+                .filter(|w| self.fullscreen.contains(w))
+                .cloned()
+                .collect::<Vec<_>>()
+            {
                 self.window_turn(&window);
             }
             self.desk_mut().fullscreen_laid = cell_view;
@@ -113,19 +134,38 @@ impl Subline {
     /// What display `i` draws over its shell, front first: the fullscreen windows laid out
     /// there and their dialogs, while it rests in the cell view.
     pub fn fullscreen_in_front(&self, i: usize) -> Vec<Window> {
-        let Some(display) = self.displays.list.get(i) else { return Vec::new() };
-        let Some(view) = self.space.output_geometry(&display.output) else { return Vec::new() };
+        let Some(display) = self.displays.list.get(i) else {
+            return Vec::new();
+        };
+        let Some(view) = self.space.output_geometry(&display.output) else {
+            return Vec::new();
+        };
         let desk = &display.desk;
         let now = self.frame;
-        if self.fullscreen.is_empty() || desk.shell.view != View::Cell || desk.camera.zoom(now) < 0.999 || desk.camera.presence(now) < 0.999 {
+        if self.fullscreen.is_empty()
+            || desk.shell.view != View::Cell
+            || desk.camera.zoom(now) < 0.999
+            || desk.camera.presence(now) < 0.999
+        {
             return Vec::new();
         }
-        let full = |w: &Window| self.fullscreen.contains(w) || parent_of(w).is_some_and(|p| self.fullscreen.iter().any(|f| f.toplevel().unwrap().wl_surface() == &p));
+        let full = |w: &Window| {
+            self.fullscreen.contains(w)
+                || parent_of(w).is_some_and(|p| {
+                    self.fullscreen
+                        .iter()
+                        .any(|f| f.toplevel().unwrap().wl_surface() == &p)
+                })
+        };
         self.space
             .elements()
             .rev()
             .filter(|w| full(w))
-            .filter(|w| self.space.element_geometry(w).is_some_and(|g| g.overlaps(view)))
+            .filter(|w| {
+                self.space
+                    .element_geometry(w)
+                    .is_some_and(|g| g.overlaps(view))
+            })
             .cloned()
             .collect()
     }
@@ -133,23 +173,49 @@ impl Subline {
     /// A fullscreen window is over `pos`: above top layer surfaces, the top bar and the lines
     /// between tiles.
     pub fn fullscreen_over(&self, pos: Point<f64, Logical>) -> bool {
-        let Some(i) = self.output_at(pos).and_then(|o| self.displays.index(&o)) else { return false };
-        self.fullscreen_in_front(i).iter().any(|w| self.fullscreen.contains(w) && self.space.element_geometry(w).is_some_and(|g| g.to_f64().contains(pos)))
+        let Some(i) = self.output_at(pos).and_then(|o| self.displays.index(&o)) else {
+            return false;
+        };
+        self.fullscreen_in_front(i).iter().any(|w| {
+            self.fullscreen.contains(w)
+                && self
+                    .space
+                    .element_geometry(w)
+                    .is_some_and(|g| g.to_f64().contains(pos))
+        })
     }
 
     /// The top bar of display `i` gives way to a fullscreen window over it, until a panel is
     /// pulled out from under it.
     pub fn top_bar_covered(&self, i: usize) -> bool {
-        let Some(display) = self.displays.list.get(i) else { return false };
-        let Some(view) = self.space.output_geometry(&display.output) else { return false };
-        let top_bar = Rectangle::<i32, Logical>::new(view.loc, (view.size.w, self.top_bar_reserve().max(1)).into());
+        let Some(display) = self.displays.list.get(i) else {
+            return false;
+        };
+        let Some(view) = self.space.output_geometry(&display.output) else {
+            return false;
+        };
+        let top_bar = Rectangle::<i32, Logical>::new(
+            view.loc,
+            (view.size.w, self.top_bar_reserve().max(1)).into(),
+        );
         display.desk.shell.panel.kind.is_none()
-            && self.fullscreen_in_front(i).iter().any(|w| self.fullscreen.contains(w) && self.space.element_geometry(w).is_some_and(|g| g.contains_rect(top_bar)))
+            && self.fullscreen_in_front(i).iter().any(|w| {
+                self.fullscreen.contains(w)
+                    && self
+                        .space
+                        .element_geometry(w)
+                        .is_some_and(|g| g.contains_rect(top_bar))
+            })
     }
 
     /// The fullscreen windows in front, as the cell view draws its windows: faded with a grid
     /// change, moved as they spring and turning; behind them what closed ones left.
-    pub fn fullscreen_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn fullscreen_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -158,30 +224,79 @@ impl Subline {
         let now = here.frame;
         let view = here.viewport;
         let desk = &self.displays.list[here.display].desk;
-        let (lean, alpha) = desk.moves.fade.as_ref().map_or((1.0, 1.0), |f| (f.lean(now), f.progress(now) as f32));
+        let (lean, alpha) = desk
+            .moves
+            .fade
+            .as_ref()
+            .map_or((1.0, 1.0), |f| (f.lean(now), f.progress(now) as f32));
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
-        let offset = (desk.motion.0.value(now).round(), desk.motion.1.value(now).round()).into();
+        let offset = (
+            desk.motion.0.value(now).round(),
+            desk.motion.1.value(now).round(),
+        )
+            .into();
         let mut elements = Vec::new();
         for window in windows {
-            let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
-            let shift = self.displays.list[here.display].desk.tiles.shift(crate::state::window_id(&window), now);
-            let content = Rectangle::new(center + (geometry.loc - center).upscale(lean) + shift, geometry.size.upscale(lean));
+            let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else {
+                continue;
+            };
+            let shift = self.displays.list[here.display]
+                .desk
+                .tiles
+                .shift(crate::state::window_id(&window), now);
+            let content = Rectangle::new(
+                center + (geometry.loc - center).upscale(lean) + shift,
+                geometry.size.upscale(lean),
+            );
             if self.window_fades.turns(&window)
-                && let Some(rect) = self.window_fades.turned(&window, Rectangle::new(content.loc, crate::window_fades::laid_size(&window).upscale(lean)), now)
+                && let Some(rect) = self.window_fades.turned(
+                    &window,
+                    Rectangle::new(
+                        content.loc,
+                        crate::window_fades::laid_size(&window).upscale(lean),
+                    ),
+                    now,
+                )
             {
-                elements.extend(crate::window_fades::turned_elements(renderer, &window, rect, scale, alpha));
+                elements.extend(crate::window_fades::turned_elements(
+                    renderer, &window, rect, scale, alpha,
+                ));
                 continue;
             }
-            let origin = (content.loc - window.geometry().loc.to_f64().upscale(lean)).to_physical_precise_round(scale);
+            let origin = (content.loc - window.geometry().loc.to_f64().upscale(lean))
+                .to_physical_precise_round(scale);
             if popup_window.as_ref() == Some(&window) {
-                elements.extend(self.input_method.popup_elements(renderer, origin, Scale::from(scale), lean, alpha));
+                elements.extend(self.input_method.popup_elements(
+                    renderer,
+                    origin,
+                    Scale::from(scale),
+                    lean,
+                    alpha,
+                ));
             }
-            for element in crate::render::surface_elements(renderer, &window, origin, Scale::from(scale), alpha) {
-                elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, lean)));
+            for element in crate::render::surface_elements(
+                renderer,
+                &window,
+                origin,
+                Scale::from(scale),
+                alpha,
+            ) {
+                elements.push(ShellElement::Window(RescaleRenderElement::from_element(
+                    element, origin, lean,
+                )));
             }
         }
         let grow = self.settings.number("gesture.window_grow");
-        elements.extend(self.window_fades.ghost_elements(renderer, &here.output, true, now, scale, alpha, offset, grow));
+        elements.extend(self.window_fades.ghost_elements(
+            renderer,
+            &here.output,
+            true,
+            now,
+            scale,
+            alpha,
+            offset,
+            grow,
+        ));
         elements
     }
 }

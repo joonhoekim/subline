@@ -106,7 +106,15 @@ impl Log {
 
 impl Slots {
     fn new(x: Span, y: Span, slot: usize) -> Self {
-        Self { ids: [-1; SLOTS], at: [(0, 0); SLOTS], slot: slot.min(SLOTS - 1), buttons: 0, tool: 0, x, y }
+        Self {
+            ids: [-1; SLOTS],
+            at: [(0, 0); SLOTS],
+            slot: slot.min(SLOTS - 1),
+            buttons: 0,
+            tool: 0,
+            x,
+            y,
+        }
     }
 
     /// One event; the end of a frame gives the fingers then, none while a button is down or
@@ -119,9 +127,16 @@ impl Slots {
             (EV_ABS, ABS_MT_POSITION_Y) => self.at[self.slot].1 = value,
             (EV_KEY, BTN_LEFT..=BTN_MIDDLE) => {
                 let bit = 1 << (code - BTN_LEFT);
-                self.buttons = if value != 0 { self.buttons | bit } else { self.buttons & !bit };
+                self.buttons = if value != 0 {
+                    self.buttons | bit
+                } else {
+                    self.buttons & !bit
+                };
             }
-            (EV_KEY, BTN_TOOL_FINGER..=BTN_TOOL_QUINTTAP | BTN_TOOL_DOUBLETAP..=BTN_TOOL_QUADTAP) => {
+            (
+                EV_KEY,
+                BTN_TOOL_FINGER..=BTN_TOOL_QUINTTAP | BTN_TOOL_DOUBLETAP..=BTN_TOOL_QUADTAP,
+            ) => {
                 let fingers = match code {
                     BTN_TOOL_FINGER => 1,
                     BTN_TOOL_DOUBLETAP => 2,
@@ -142,7 +157,18 @@ impl Slots {
                     return Some(Vec::new());
                 }
                 let mm = |v: i32, span: Span| f64::from(v - span.min) / span.per_mm;
-                return Some(self.ids.iter().zip(&self.at).filter(|(id, _)| **id >= 0).map(|(&id, &(x, y))| Contact { id, x: mm(x, self.x), y: mm(y, self.y) }).collect());
+                return Some(
+                    self.ids
+                        .iter()
+                        .zip(&self.at)
+                        .filter(|(id, _)| **id >= 0)
+                        .map(|(&id, &(x, y))| Contact {
+                            id,
+                            x: mm(x, self.x),
+                            y: mm(y, self.y),
+                        })
+                        .collect(),
+                );
             }
             _ => {}
         }
@@ -171,17 +197,36 @@ fn absinfo(file: &File, axis: u16) -> std::io::Result<[i32; 6]> {
 fn span(info: [i32; 6], mm: Option<f64>) -> Option<Span> {
     let [_, min, max, _, _, per_mm] = info;
     let range = f64::from(max - min);
-    let per_mm = if per_mm > 0 { f64::from(per_mm) } else { range / mm.filter(|mm| *mm > 0.0)? };
-    (range > 0.0).then_some(Span { min, per_mm, mm: range / per_mm })
+    let per_mm = if per_mm > 0 {
+        f64::from(per_mm)
+    } else {
+        range / mm.filter(|mm| *mm > 0.0)?
+    };
+    (range > 0.0).then_some(Span {
+        min,
+        per_mm,
+        mm: range / per_mm,
+    })
 }
 
 /// Opens a touchpad's event node to read beside libinput.
 fn open(device: &Device) -> Result<(File, Slots), String> {
     // Safety: libinput's udev context is the one the device came from.
-    let node = unsafe { device.udev_device() }.and_then(|d| d.devnode().map(|p| p.to_owned())).ok_or("no event node")?;
-    let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(&node).map_err(|e| format!("{}: {e}", node.display()))?;
+    let node = unsafe { device.udev_device() }
+        .and_then(|d| d.devnode().map(|p| p.to_owned()))
+        .ok_or("no event node")?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(&node)
+        .map_err(|e| format!("{}: {e}", node.display()))?;
     let size = device.size();
-    let axis = |code, mm: Option<f64>| absinfo(&file, code).ok().and_then(|info| span(info, mm)).ok_or("no multitouch positions");
+    let axis = |code, mm: Option<f64>| {
+        absinfo(&file, code)
+            .ok()
+            .and_then(|info| span(info, mm))
+            .ok_or("no multitouch positions")
+    };
     let x = axis(ABS_MT_POSITION_X, size.map(|s| s.0))?;
     let y = axis(ABS_MT_POSITION_Y, size.map(|s| s.1))?;
     let slot = absinfo(&file, ABS_MT_SLOT).map_or(0, |info| info[0].max(0) as usize);
@@ -231,25 +276,50 @@ impl Log {
             self.sent.pop_front();
         }
         self.sent.push_back((at, by.0.hypot(by.1)));
-        self.push(at, "axis", serde_json::json!({ "from": from, "dx": by.0, "dy": by.1 }));
+        self.push(
+            at,
+            "axis",
+            serde_json::json!({ "from": from, "dx": by.0, "dy": by.1 }),
+        );
     }
 
     /// The app hears the stop: how long after the last scroll that went on, and how far it was
     /// sent in the time apps weigh a throw by.
     fn stop(&mut self, at: u64, went: Option<u64>, settled: bool) {
-        let late = self.sent.iter().filter(|s| s.0 + LOG_LATE_US >= at).fold(0.0, |sum, s| sum + s.1);
+        let late = self
+            .sent
+            .iter()
+            .filter(|s| s.0 + LOG_LATE_US >= at)
+            .fold(0.0, |sum, s| sum + s.1);
         let after = went.map(|w| at.saturating_sub(w) / 1000);
-        if let Some(trial) = self.trials.back_mut().filter(|t| t.stop_after_ms.is_none() && t.end.is_some()) {
+        if let Some(trial) = self
+            .trials
+            .back_mut()
+            .filter(|t| t.stop_after_ms.is_none() && t.end.is_some())
+        {
             (trial.stop_after_ms, trial.late_px) = (after, late);
         }
-        self.push(at, "stop-sent", serde_json::json!({ "after_ms": after, "late_px": late, "settled": settled }));
+        self.push(
+            at,
+            "stop-sent",
+            serde_json::json!({ "after_ms": after, "late_px": late, "settled": settled }),
+        );
     }
 
     fn note(&mut self, note: Note) {
         let mm = |v: f64| (v * 100.0).round() / 100.0;
-        let places = |f: [(f64, f64); 2]| serde_json::json!([[mm(f[0].0), mm(f[0].1)], [mm(f[1].0), mm(f[1].1)]]);
+        let places = |f: [(f64, f64); 2]| {
+            serde_json::json!([[mm(f[0].0), mm(f[0].1)], [mm(f[1].0), mm(f[1].1)]])
+        };
         match note {
-            Note::Rest { at, since, fingers, vertical, to_edge, verdict } => {
+            Note::Rest {
+                at,
+                since,
+                fingers,
+                vertical,
+                to_edge,
+                verdict,
+            } => {
                 let (told, speed) = match verdict {
                     Verdict::Goes { speed } => ("goes", Some(speed)),
                     Verdict::NoScroll => ("no-scroll", None),
@@ -259,7 +329,17 @@ impl Log {
                     if self.trials.len() == LOG_TRIALS {
                         self.trials.pop_front();
                     }
-                    self.trials.push_back(PadTrial { at_ms: at / 1000, to_edge_mm: to_edge.unwrap_or_default(), speed, ran_ms: 0, sent_px: 0.0, end: None, moved_mm: 0.0, stop_after_ms: None, late_px: 0.0 });
+                    self.trials.push_back(PadTrial {
+                        at_ms: at / 1000,
+                        to_edge_mm: to_edge.unwrap_or_default(),
+                        speed,
+                        ran_ms: 0,
+                        sent_px: 0.0,
+                        end: None,
+                        moved_mm: 0.0,
+                        stop_after_ms: None,
+                        late_px: 0.0,
+                    });
                 }
                 let event = serde_json::json!({
                     "rested_ms": at.saturating_sub(since) / 1000, "fingers": places(fingers), "axis": if vertical { "y" } else { "x" },
@@ -267,7 +347,14 @@ impl Log {
                 });
                 self.push(at, "rest", event);
             }
-            Note::End { at, why, fingers, moved, ran_us, sent } => {
+            Note::End {
+                at,
+                why,
+                fingers,
+                moved,
+                ran_us,
+                sent,
+            } => {
                 let why = match why {
                     End::Lifted => "lifted",
                     End::Extra => "more-fingers",
@@ -276,7 +363,8 @@ impl Log {
                     End::Taken => "taken",
                 };
                 if let Some(trial) = self.trials.back_mut().filter(|t| t.end.is_none()) {
-                    (trial.ran_ms, trial.sent_px, trial.moved_mm, trial.end) = (ran_us / 1000, sent, moved, Some(why.to_owned()));
+                    (trial.ran_ms, trial.sent_px, trial.moved_mm, trial.end) =
+                        (ran_us / 1000, sent, moved, Some(why.to_owned()));
                 }
                 self.push(at, "end", serde_json::json!({ "why": why, "fingers": fingers.map(places), "moved_mm": mm(moved), "ran_ms": ran_us / 1000, "sent": sent }));
             }
@@ -302,20 +390,43 @@ pub struct EdgeContinues {
 impl EdgeContinues {
     /// Whether a touchpad's fingers are read; none while nothing asks for them.
     pub fn reads(&self, device: &Device) -> Option<bool> {
-        self.pads.iter().find(|p| p.device.as_ref() == Some(device)).map(|p| p.source.is_some())
+        self.pads
+            .iter()
+            .find(|p| p.device.as_ref() == Some(device))
+            .map(|p| p.source.is_some())
     }
 
-    fn pad(&mut self, config: ContinueConfig, id: u32, device: Option<Device>, source: Option<RegistrationToken>, slots: Option<Slots>) -> &mut Pad {
+    fn pad(
+        &mut self,
+        config: ContinueConfig,
+        id: u32,
+        device: Option<Device>,
+        source: Option<RegistrationToken>,
+        slots: Option<Slots>,
+    ) -> &mut Pad {
         let mut track = EdgeContinue::new(config);
         track.noting(self.log.is_some());
-        self.pads.push(Pad { id, device, source, slots, track });
+        self.pads.push(Pad {
+            id,
+            device,
+            source,
+            slots,
+            track,
+        });
         self.pads.last_mut().unwrap()
     }
 
     fn frame(&mut self, at: u64, pad: u32, contacts: &[Contact]) {
         if let Some(log) = &mut self.log {
-            let fingers: Vec<[f64; 2]> = contacts.iter().map(|c| [(c.x * 100.0).round() / 100.0, (c.y * 100.0).round() / 100.0]).collect();
-            log.push(at, "frame", serde_json::json!({ "pad": pad, "fingers": fingers }));
+            let fingers: Vec<[f64; 2]> = contacts
+                .iter()
+                .map(|c| [(c.x * 100.0).round() / 100.0, (c.y * 100.0).round() / 100.0])
+                .collect();
+            log.push(
+                at,
+                "frame",
+                serde_json::json!({ "pad": pad, "fingers": fingers }),
+            );
         }
     }
 }
@@ -351,7 +462,9 @@ impl Subline {
             return;
         };
         let devices = self.input_devices.clone();
-        let (kept, gone): (Vec<Pad>, Vec<Pad>) = std::mem::take(&mut self.edge_continue.pads).into_iter().partition(|p| p.device.as_ref().is_none_or(|d| devices.contains(d)));
+        let (kept, gone): (Vec<Pad>, Vec<Pad>) = std::mem::take(&mut self.edge_continue.pads)
+            .into_iter()
+            .partition(|p| p.device.as_ref().is_none_or(|d| devices.contains(d)));
         self.edge_continue.pads = kept;
         for source in gone.into_iter().filter_map(|p| p.source) {
             self.loop_handle.remove(source);
@@ -360,14 +473,20 @@ impl Subline {
             pad.track.config = config;
         }
         for device in devices {
-            if device.config_tap_finger_count() == 0 || self.edge_continue.reads(&device).is_some() {
+            if device.config_tap_finger_count() == 0 || self.edge_continue.reads(&device).is_some()
+            {
                 continue;
             }
             self.edge_continue.ids += 1;
             let id = self.edge_continue.ids;
             let opened = open(&device).and_then(|(file, slots)| {
                 let source = Generic::new(file, Interest::READ, Mode::Level);
-                let token = self.loop_handle.insert_source(source, move |_, file, state| Ok(state.edge_continue_read(id, file))).map_err(|e| e.to_string())?;
+                let token = self
+                    .loop_handle
+                    .insert_source(source, move |_, file, state| {
+                        Ok(state.edge_continue_read(id, file))
+                    })
+                    .map_err(|e| e.to_string())?;
                 Ok((token, slots))
             });
             let (source, slots) = match opened {
@@ -380,7 +499,8 @@ impl Subline {
                     (None, None)
                 }
             };
-            self.edge_continue.pad(config, id, Some(device), source, slots);
+            self.edge_continue
+                .pad(config, id, Some(device), source, slots);
         }
         self.edge_continue_wake();
     }
@@ -406,8 +526,12 @@ impl Subline {
                 let kind = u16::from_ne_bytes([event[16], event[17]]);
                 let code = u16::from_ne_bytes([event[18], event[19]]);
                 let value = i32::from_ne_bytes([event[20], event[21], event[22], event[23]]);
-                let Some(pad) = self.edge_continue.pads.iter_mut().find(|p| p.id == id) else { return PostAction::Remove };
-                let Some(slots) = &mut pad.slots else { return PostAction::Remove };
+                let Some(pad) = self.edge_continue.pads.iter_mut().find(|p| p.id == id) else {
+                    return PostAction::Remove;
+                };
+                let Some(slots) = &mut pad.slots else {
+                    return PostAction::Remove;
+                };
                 if let Some(contacts) = slots.event(kind, code, value) {
                     pad.track.contacts(now, slots.size(), &contacts);
                     self.edge_continue.frame(now, id, &contacts);
@@ -419,14 +543,27 @@ impl Subline {
     }
 
     /// Fingers on a touchpad of `size` mm, told over IPC instead of read from one.
-    pub fn edge_continue_contacts(&mut self, size: (f64, f64), at: &[[f64; 2]]) -> Result<(), String> {
+    pub fn edge_continue_contacts(
+        &mut self,
+        size: (f64, f64),
+        at: &[[f64; 2]],
+    ) -> Result<(), String> {
         let config = config(&self.settings).ok_or("touchpad.edge_continue is off")?;
         let now = self.input_now();
-        let pad = match self.edge_continue.pads.iter().position(|p| p.device.is_none()) {
+        let pad = match self
+            .edge_continue
+            .pads
+            .iter()
+            .position(|p| p.device.is_none())
+        {
             Some(i) => &mut self.edge_continue.pads[i],
             None => self.edge_continue.pad(config, 0, None, None, None),
         };
-        let contacts: Vec<Contact> = at.iter().enumerate().map(|(i, &[x, y])| Contact { id: i as i32, x, y }).collect();
+        let contacts: Vec<Contact> = at
+            .iter()
+            .enumerate()
+            .map(|(i, &[x, y])| Contact { id: i as i32, x, y })
+            .collect();
         pad.track.contacts(now, size, &contacts);
         self.edge_continue.frame(now, 0, &contacts);
         self.edge_continue_wake();
@@ -447,7 +584,12 @@ impl Subline {
     /// axes it ends. The stop of a scroll that just went on by itself waits until that has
     /// settled; fingers scrolling again before then scroll on in the scroll the app knows, which
     /// hears no stop between.
-    pub fn finger_axis(&mut self, frame: AxisFrame, delta: Point<f64, Logical>, stopped: [bool; 2]) {
+    pub fn finger_axis(
+        &mut self,
+        frame: AxisFrame,
+        delta: Point<f64, Logical>,
+        stopped: [bool; 2],
+    ) {
         let now = self.input_now();
         if delta.x != 0.0 || delta.y != 0.0 {
             if self.edge_continue.held.take().is_some()
@@ -469,10 +611,18 @@ impl Subline {
             let went = self.edge_continue.went.map(|(at, _)| at);
             if let Some(went) = went.filter(|at| at + SETTLE_WINDOW_US > now) {
                 let at = went.max(self.edge_continue.scrolled) + SETTLE_US;
-                let held = self.edge_continue.held.get_or_insert(Held { at, axes: [false; 2], step: 0 });
+                let held = self.edge_continue.held.get_or_insert(Held {
+                    at,
+                    axes: [false; 2],
+                    step: 0,
+                });
                 held.axes = [held.axes[0] || stopped[0], held.axes[1] || stopped[1]];
                 if let Some(log) = &mut self.edge_continue.log {
-                    log.push(now, "stop-held", serde_json::json!({ "until_ms": at as f64 / 1000.0 }));
+                    log.push(
+                        now,
+                        "stop-held",
+                        serde_json::json!({ "until_ms": at as f64 / 1000.0 }),
+                    );
                 }
                 self.edge_continue_wake();
                 return;
@@ -488,12 +638,25 @@ impl Subline {
     /// The next step of the stop kept back: a scroll too small to see, or the stop behind them.
     fn edge_continue_settle(&mut self) {
         let now = self.input_now();
-        let Some(held) = &mut self.edge_continue.held else { return };
+        let Some(held) = &mut self.edge_continue.held else {
+            return;
+        };
         let way = self.edge_continue.went.map_or((0.0, 0.0), |(_, way)| way);
         if let Some(scroll) = SETTLE_SCROLLS.get(held.step).filter(|_| way != (0.0, 0.0)) {
             held.step += 1;
-            held.at = now + if held.step == SETTLE_SCROLLS.len() { SETTLE_STOP_US } else { SETTLE_STEP_US };
-            let along = |way: f64| if way == 0.0 { 0.0 } else { way.signum() * scroll };
+            held.at = now
+                + if held.step == SETTLE_SCROLLS.len() {
+                    SETTLE_STOP_US
+                } else {
+                    SETTLE_STEP_US
+                };
+            let along = |way: f64| {
+                if way == 0.0 {
+                    0.0
+                } else {
+                    way.signum() * scroll
+                }
+            };
             let by = (along(way.0), along(way.1));
             self.edge_continue_send(now, by, "settle");
         } else {
@@ -505,14 +668,19 @@ impl Subline {
 
     /// Sends the stop kept back.
     fn edge_continue_let_go(&mut self) {
-        let Some(held) = self.edge_continue.held.take() else { return };
+        let Some(held) = self.edge_continue.held.take() else {
+            return;
+        };
         let now = self.input_now();
         let went = self.edge_continue.went.take();
         if let Some(log) = &mut self.edge_continue.log {
             log.stop(now, went.map(|w| w.0), held.step == SETTLE_SCROLLS.len());
         }
         let mut frame = AxisFrame::new(InputTime::from_micros(now)).source(AxisSource::Finger);
-        for (axis, stopped) in [Axis::Horizontal, Axis::Vertical].into_iter().zip(held.axes) {
+        for (axis, stopped) in [Axis::Horizontal, Axis::Vertical]
+            .into_iter()
+            .zip(held.axes)
+        {
             if stopped {
                 frame = frame.stop(axis);
             }
@@ -544,7 +712,10 @@ impl Subline {
             }
         }
         if went {
-            let whole = ((by.0 * 256.0).trunc() / 256.0, (by.1 * 256.0).trunc() / 256.0);
+            let whole = (
+                (by.0 * 256.0).trunc() / 256.0,
+                (by.1 * 256.0).trunc() / 256.0,
+            );
             self.edge_continue.carry = (by.0 - whole.0, by.1 - whole.1);
             self.edge_continue.went = Some((now, by));
             self.power_input();
@@ -567,10 +738,18 @@ impl Subline {
         }
         if let Some(log) = &mut this.log {
             for pad in &mut this.pads {
-                pad.track.notes().into_iter().for_each(|note| log.note(note));
+                pad.track
+                    .notes()
+                    .into_iter()
+                    .for_each(|note| log.note(note));
             }
         }
-        let due = this.pads.iter().filter_map(|p| p.track.deadline()).chain(this.held.map(|h| h.at)).min();
+        let due = this
+            .pads
+            .iter()
+            .filter_map(|p| p.track.deadline())
+            .chain(this.held.map(|h| h.at))
+            .min();
         if this.timer.map(|t| t.1) == due {
             return;
         }
@@ -579,11 +758,13 @@ impl Subline {
         }
         let Some(due) = due else { return };
         let wait = Duration::from_micros(due.saturating_sub(self.input_now()));
-        let timer = self.loop_handle.insert_source(Timer::from_duration(wait), |_, _, state| {
-            state.edge_continue.timer = None;
-            state.edge_continue_tick();
-            TimeoutAction::Drop
-        });
+        let timer = self
+            .loop_handle
+            .insert_source(Timer::from_duration(wait), |_, _, state| {
+                state.edge_continue.timer = None;
+                state.edge_continue_tick();
+                TimeoutAction::Drop
+            });
         self.edge_continue.timer = timer.ok().map(|token| (token, due));
     }
 
@@ -602,12 +783,27 @@ impl Subline {
             }
             PadLogCommand::Off => this.log = None,
             PadLogCommand::Status => {}
-            PadLogCommand::Dump { path } => this.log.as_ref().ok_or("pad-log is off".to_owned()).and_then(|log| log.dump(&path).map_err(|e| format!("{}: {e}", path.display())))?,
+            PadLogCommand::Dump { path } => this
+                .log
+                .as_ref()
+                .ok_or("pad-log is off".to_owned())
+                .and_then(|log| {
+                    log.dump(&path)
+                        .map_err(|e| format!("{}: {e}", path.display()))
+                })?,
         }
         for pad in &mut this.pads {
             pad.track.noting(this.log.is_some());
         }
-        Ok(PadLogStatus { on: this.log.is_some(), kept: this.log.as_ref().map_or(0, |l| l.events.len()), trials: this.log.as_ref().map(|l| l.trials.iter().cloned().collect()).unwrap_or_default() })
+        Ok(PadLogStatus {
+            on: this.log.is_some(),
+            kept: this.log.as_ref().map_or(0, |l| l.events.len()),
+            trials: this
+                .log
+                .as_ref()
+                .map(|l| l.trials.iter().cloned().collect())
+                .unwrap_or_default(),
+        })
     }
 }
 
@@ -623,7 +819,10 @@ mod tests {
     }
 
     fn feed(slots: &mut Slots, events: &[(u16, u16, i32)]) -> Option<Vec<Contact>> {
-        events.iter().filter_map(|&(kind, code, value)| slots.event(kind, code, value)).last()
+        events
+            .iter()
+            .filter_map(|&(kind, code, value)| slots.event(kind, code, value))
+            .last()
     }
 
     #[test]
@@ -641,19 +840,84 @@ mod tests {
             (EV_KEY, BTN_TOOL_DOUBLETAP, 1),
             (EV_SYN, SYN_REPORT, 0),
         ];
-        assert_eq!(feed(&mut slots, &two).unwrap(), [Contact { id: 7, x: 40.0, y: 52.0 }, Contact { id: 8, x: 55.0, y: 51.0 }]);
-        assert_eq!(feed(&mut slots, &[(EV_KEY, BTN_LEFT, 1), (EV_SYN, SYN_REPORT, 0)]).unwrap(), [], "a press");
-        assert_eq!(feed(&mut slots, &[(EV_KEY, BTN_LEFT, 0), (EV_SYN, SYN_REPORT, 0)]).unwrap().len(), 2);
-        let third = [(EV_KEY, BTN_TOOL_DOUBLETAP, 0), (EV_KEY, BTN_TOOL_TRIPLETAP, 1), (EV_SYN, SYN_REPORT, 0)];
-        assert_eq!(feed(&mut slots, &third).unwrap(), [], "more fingers than slots tell");
-        let lift = [(EV_KEY, BTN_TOOL_TRIPLETAP, 0), (EV_KEY, BTN_TOOL_FINGER, 1), (EV_ABS, ABS_MT_TRACKING_ID, -1), (EV_SYN, SYN_REPORT, 0)];
-        assert_eq!(feed(&mut slots, &lift).unwrap(), [Contact { id: 7, x: 40.0, y: 52.0 }]);
-        assert_eq!(feed(&mut slots, &[(EV_SYN, SYN_DROPPED, 0), (EV_SYN, SYN_REPORT, 0)]).unwrap(), [], "events lost: nobody known to be down");
+        assert_eq!(
+            feed(&mut slots, &two).unwrap(),
+            [
+                Contact {
+                    id: 7,
+                    x: 40.0,
+                    y: 52.0
+                },
+                Contact {
+                    id: 8,
+                    x: 55.0,
+                    y: 51.0
+                }
+            ]
+        );
+        assert_eq!(
+            feed(
+                &mut slots,
+                &[(EV_KEY, BTN_LEFT, 1), (EV_SYN, SYN_REPORT, 0)]
+            )
+            .unwrap(),
+            [],
+            "a press"
+        );
+        assert_eq!(
+            feed(
+                &mut slots,
+                &[(EV_KEY, BTN_LEFT, 0), (EV_SYN, SYN_REPORT, 0)]
+            )
+            .unwrap()
+            .len(),
+            2
+        );
+        let third = [
+            (EV_KEY, BTN_TOOL_DOUBLETAP, 0),
+            (EV_KEY, BTN_TOOL_TRIPLETAP, 1),
+            (EV_SYN, SYN_REPORT, 0),
+        ];
+        assert_eq!(
+            feed(&mut slots, &third).unwrap(),
+            [],
+            "more fingers than slots tell"
+        );
+        let lift = [
+            (EV_KEY, BTN_TOOL_TRIPLETAP, 0),
+            (EV_KEY, BTN_TOOL_FINGER, 1),
+            (EV_ABS, ABS_MT_TRACKING_ID, -1),
+            (EV_SYN, SYN_REPORT, 0),
+        ];
+        assert_eq!(
+            feed(&mut slots, &lift).unwrap(),
+            [Contact {
+                id: 7,
+                x: 40.0,
+                y: 52.0
+            }]
+        );
+        assert_eq!(
+            feed(
+                &mut slots,
+                &[(EV_SYN, SYN_DROPPED, 0), (EV_SYN, SYN_REPORT, 0)]
+            )
+            .unwrap(),
+            [],
+            "events lost: nobody known to be down"
+        );
     }
 
     #[test]
     fn a_touchpad_without_resolution_is_as_long_as_libinput_says() {
-        assert_eq!(span([0, 0, 2000, 0, 0, 0], Some(100.0)), Some(Span { min: 0, per_mm: 20.0, mm: 100.0 }));
+        assert_eq!(
+            span([0, 0, 2000, 0, 0, 0], Some(100.0)),
+            Some(Span {
+                min: 0,
+                per_mm: 20.0,
+                mm: 100.0
+            })
+        );
         assert_eq!(span([0, 0, 2000, 0, 0, 0], None), None);
         assert_eq!(span([0, 5, 5, 0, 0, 10], None), None);
     }

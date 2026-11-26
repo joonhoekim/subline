@@ -73,14 +73,23 @@ pub struct Zone {
 /// The zones timedated offers, with countries from tzdata's zone.tab (code, coordinates,
 /// zone, comment) and iso3166.tab (code, name).
 pub fn zones(ids: &[String], zone_tab: &str, iso3166: &str) -> Vec<Zone> {
-    let countries: HashMap<&str, &str> = iso3166.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once('\t')).map(|(c, n)| (c, n.trim())).collect();
+    let countries: HashMap<&str, &str> = iso3166
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once('\t'))
+        .map(|(c, n)| (c, n.trim()))
+        .collect();
     let mut places: HashMap<&str, String> = HashMap::new();
     for line in zone_tab.lines().filter(|l| !l.starts_with('#')) {
         let cols: Vec<&str> = line.split('\t').collect();
         if cols.len() < 3 {
             continue;
         }
-        let country = cols[0].split(',').map(|c| countries.get(c).copied().unwrap_or(c)).collect::<Vec<_>>().join(", ");
+        let country = cols[0]
+            .split(',')
+            .map(|c| countries.get(c).copied().unwrap_or(c))
+            .collect::<Vec<_>>()
+            .join(", ");
         let place = match cols.get(3).map(|c| c.trim()).filter(|c| !c.is_empty()) {
             Some(comment) => format!("{country}, {comment}"),
             None => country,
@@ -90,9 +99,21 @@ pub fn zones(ids: &[String], zone_tab: &str, iso3166: &str) -> Vec<Zone> {
     ids.iter()
         .map(|id| {
             let city = id.rsplit('/').next().unwrap_or(id).replace('_', " ");
-            let place = places.get(id.as_str()).cloned().unwrap_or_else(|| id.split('/').next().unwrap_or_default().to_owned());
-            let words = KOREAN.iter().find(|(z, _)| z == id).map(|(_, w)| w.to_string()).unwrap_or_default();
-            Zone { id: id.clone(), city, place, words }
+            let place = places
+                .get(id.as_str())
+                .cloned()
+                .unwrap_or_else(|| id.split('/').next().unwrap_or_default().to_owned());
+            let words = KOREAN
+                .iter()
+                .find(|(z, _)| z == id)
+                .map(|(_, w)| w.to_string())
+                .unwrap_or_default();
+            Zone {
+                id: id.clone(),
+                city,
+                place,
+                words,
+            }
         })
         .collect()
 }
@@ -115,7 +136,10 @@ pub fn search(zones: &[Zone], query: &str) -> Vec<usize> {
         .enumerate()
         .filter(|(_, z)| widgets::has_words(&words, &[&z.id, &z.city, &z.place, &z.words]))
         .map(|(i, z)| {
-            let first = words.first().is_some_and(|w| z.city.to_lowercase().starts_with(w.as_str()) || z.words.split(' ').any(|k| k.starts_with(w.as_str())));
+            let first = words.first().is_some_and(|w| {
+                z.city.to_lowercase().starts_with(w.as_str())
+                    || z.words.split(' ').any(|k| k.starts_with(w.as_str()))
+            });
             (!first, i)
         })
         .collect();
@@ -201,7 +225,9 @@ fn build(sys: System) -> Rc<Page> {
     {
         let weak = Rc::downgrade(&this);
         glib::timeout_add_local(Duration::from_secs(1), move || {
-            let Some(this) = weak.upgrade() else { return glib::ControlFlow::Break };
+            let Some(this) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
             if this.sys.page.is_mapped() {
                 this.tick();
             }
@@ -247,8 +273,18 @@ impl SystemPage for Page {
             (true, false, _) => tr!("datetime-ntp-off"),
         });
         self.manual.set_visible(!ntp);
-        let abbreviation = zone_now(&zone).map(|n| format!("{} · {}", n.format("%Z").map(|s| s.to_string()).unwrap_or_default(), offset_text(n.utc_offset().as_seconds()))).unwrap_or_default();
-        self.zone.set_subtitle(&glib::markup_escape_text(&format!("{zone} ({abbreviation})")));
+        let abbreviation = zone_now(&zone)
+            .map(|n| {
+                format!(
+                    "{} · {}",
+                    n.format("%Z").map(|s| s.to_string()).unwrap_or_default(),
+                    offset_text(n.utc_offset().as_seconds())
+                )
+            })
+            .unwrap_or_default();
+        self.zone.set_subtitle(&glib::markup_escape_text(&format!(
+            "{zone} ({abbreviation})"
+        )));
     }
 }
 
@@ -279,16 +315,37 @@ impl Page {
                 11 => tr!("datetime-month-11"),
                 _ => tr!("datetime-month-12"),
             };
-            let time = now.format("%H:%M:%S").map(|s| s.to_string()).unwrap_or_default();
-            self.clock.set_subtitle(&tr!("datetime-clock", year = now.year(), month = month, day = now.day_of_month(), weekday = weekday, time = time));
+            let time = now
+                .format("%H:%M:%S")
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            self.clock.set_subtitle(&tr!(
+                "datetime-clock",
+                year = now.year(),
+                month = month,
+                day = now.day_of_month(),
+                weekday = weekday,
+                time = time
+            ));
         }
     }
 
     fn set_ntp(self: &Rc<Self>, on: bool) {
         let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::call_auth(&this.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetNTP", &(on, true)).await {
-                this.sys.ui.report(&tr!("datetime-ntp-failed"), bus::error_name(&err));
+            if let Err(err) = bus::call_auth(
+                &this.sys.bus,
+                TIMEDATE,
+                TIMEDATE_PATH,
+                TIMEDATE,
+                "SetNTP",
+                &(on, true),
+            )
+            .await
+            {
+                this.sys
+                    .ui
+                    .report(&tr!("datetime-ntp-failed"), bus::error_name(&err));
             }
             this.sys.kick();
         });
@@ -298,12 +355,17 @@ impl Page {
         if let Some(z) = &*self.zones.borrow() {
             return z.clone();
         }
-        let ids: Vec<String> = match bus::proxy(&self.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE).await {
-            Ok(p) => p.call("ListTimezones", &()).await.unwrap_or_default(),
-            Err(_) => Vec::new(),
-        };
+        let ids: Vec<String> =
+            match bus::proxy(&self.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE).await {
+                Ok(p) => p.call("ListTimezones", &()).await.unwrap_or_default(),
+                Err(_) => Vec::new(),
+            };
         let dir = zoneinfo_dir(std::env::var("TZDIR").ok().as_deref(), Path::is_file);
-        let read = |name: &str| dir.as_ref().and_then(|d| std::fs::read_to_string(d.join(name)).ok()).unwrap_or_default();
+        let read = |name: &str| {
+            dir.as_ref()
+                .and_then(|d| std::fs::read_to_string(d.join(name)).ok())
+                .unwrap_or_default()
+        };
         let list = Rc::new(zones(&ids, &read("zone.tab"), &read("iso3166.tab")));
         self.zones.replace(Some(list.clone()));
         list
@@ -325,7 +387,13 @@ impl Page {
                     row.set_title(&z.city);
                     row.set_subtitle(&z.place);
                     if let Some(now) = zone_now(&z.id) {
-                        let label = gtk::Label::new(Some(&format!("{} {}", now.format("%H:%M").map(|s| s.to_string()).unwrap_or_default(), offset_text(now.utc_offset().as_seconds()))));
+                        let label = gtk::Label::new(Some(&format!(
+                            "{} {}",
+                            now.format("%H:%M")
+                                .map(|s| s.to_string())
+                                .unwrap_or_default(),
+                            offset_text(now.utc_offset().as_seconds())
+                        )));
                         label.add_css_class("dim-label");
                         label.add_css_class("numeric");
                         row.add_suffix(&label);
@@ -357,8 +425,19 @@ impl Page {
     fn set_zone(self: &Rc<Self>, zone: String) {
         let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::call_auth(&this.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTimezone", &(zone.as_str(), true)).await {
-                this.sys.ui.report(&tr!("datetime-zone-failed"), bus::error_name(&err));
+            if let Err(err) = bus::call_auth(
+                &this.sys.bus,
+                TIMEDATE,
+                TIMEDATE_PATH,
+                TIMEDATE,
+                "SetTimezone",
+                &(zone.as_str(), true),
+            )
+            .await
+            {
+                this.sys
+                    .ui
+                    .report(&tr!("datetime-zone-failed"), bus::error_name(&err));
             }
             this.sys.kick();
         });
@@ -367,8 +446,12 @@ impl Page {
     /// Setting the clock by hand, in the zone shown; only while network time is off.
     fn set_clock(self: Rc<Self>) {
         let zone = self.timezone.borrow().clone();
-        let Some(tz) = glib::TimeZone::from_identifier(Some(&zone)) else { return };
-        let Ok(now) = glib::DateTime::now(&tz) else { return };
+        let Some(tz) = glib::TimeZone::from_identifier(Some(&zone)) else {
+            return;
+        };
+        let Ok(now) = glib::DateTime::now(&tz) else {
+            return;
+        };
         let calendar = gtk::Calendar::new();
         calendar.select_day(&now);
         let spin = |max: f64, value: i32| {
@@ -389,9 +472,15 @@ impl Page {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.append(&calendar);
         content.append(&time);
-        let dialog = self.sys.ui.dialog(&tr!("page-datetime"), &tr!("datetime-set-body", zone = zone.as_str()));
+        let dialog = self.sys.ui.dialog(
+            &tr!("page-datetime"),
+            &tr!("datetime-set-body", zone = zone.as_str()),
+        );
         dialog.set_extra_child(Some(&content));
-        dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("set", &tr!("datetime-set-verb"))]);
+        dialog.add_responses(&[
+            ("cancel", &tr!("ui-cancel")),
+            ("set", &tr!("datetime-set-verb")),
+        ]);
         dialog.set_response_appearance("set", adw::ResponseAppearance::Suggested);
         dialog.set_close_response("cancel");
         glib::spawn_future_local(async move {
@@ -399,10 +488,31 @@ impl Page {
                 return;
             }
             let day = calendar.date();
-            let Ok(chosen) = glib::DateTime::new(&tz, day.year(), day.month(), day.day_of_month(), hour.value() as i32, minute.value() as i32, 0.0) else { return };
+            let Ok(chosen) = glib::DateTime::new(
+                &tz,
+                day.year(),
+                day.month(),
+                day.day_of_month(),
+                hour.value() as i32,
+                minute.value() as i32,
+                0.0,
+            ) else {
+                return;
+            };
             let usec = chosen.to_unix() * 1_000_000;
-            if let Err(err) = bus::call_auth(&self.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTime", &(usec, false, true)).await {
-                self.sys.ui.report(&tr!("datetime-set-failed"), bus::error_name(&err));
+            if let Err(err) = bus::call_auth(
+                &self.sys.bus,
+                TIMEDATE,
+                TIMEDATE_PATH,
+                TIMEDATE,
+                "SetTime",
+                &(usec, false, true),
+            )
+            .await
+            {
+                self.sys
+                    .ui
+                    .report(&tr!("datetime-set-failed"), bus::error_name(&err));
             }
             self.sys.kick();
         });
@@ -418,22 +528,49 @@ mod tests {
 
     #[test]
     fn tzdir_comes_first_then_debian_then_nixos() {
-        let only = |dirs: &'static [&'static str]| move |p: &Path| dirs.iter().any(|d| p == Path::new(d).join("zone.tab"));
-        let all = only(&["/nix/store/x-tzdata/share/zoneinfo", "/usr/share/zoneinfo", "/etc/zoneinfo"]);
-        assert_eq!(zoneinfo_dir(Some("/nix/store/x-tzdata/share/zoneinfo"), &all), Some(PathBuf::from("/nix/store/x-tzdata/share/zoneinfo")));
-        assert_eq!(zoneinfo_dir(Some(""), &all), Some(PathBuf::from("/usr/share/zoneinfo")));
-        assert_eq!(zoneinfo_dir(Some("/nowhere"), only(&["/etc/zoneinfo"])), Some(PathBuf::from("/etc/zoneinfo")));
+        let only = |dirs: &'static [&'static str]| {
+            move |p: &Path| dirs.iter().any(|d| p == Path::new(d).join("zone.tab"))
+        };
+        let all = only(&[
+            "/nix/store/x-tzdata/share/zoneinfo",
+            "/usr/share/zoneinfo",
+            "/etc/zoneinfo",
+        ]);
+        assert_eq!(
+            zoneinfo_dir(Some("/nix/store/x-tzdata/share/zoneinfo"), &all),
+            Some(PathBuf::from("/nix/store/x-tzdata/share/zoneinfo"))
+        );
+        assert_eq!(
+            zoneinfo_dir(Some(""), &all),
+            Some(PathBuf::from("/usr/share/zoneinfo"))
+        );
+        assert_eq!(
+            zoneinfo_dir(Some("/nowhere"), only(&["/etc/zoneinfo"])),
+            Some(PathBuf::from("/etc/zoneinfo"))
+        );
         assert_eq!(zoneinfo_dir(None, only(&[])), None);
     }
 
     fn list() -> Vec<Zone> {
-        let ids: Vec<String> = ["America/Los_Angeles", "America/New_York", "Asia/Seoul", "Asia/Tokyo", "Etc/UTC"].iter().map(|s| s.to_string()).collect();
+        let ids: Vec<String> = [
+            "America/Los_Angeles",
+            "America/New_York",
+            "Asia/Seoul",
+            "Asia/Tokyo",
+            "Etc/UTC",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         zones(&ids, ZONE_TAB, ISO)
     }
 
     fn found(query: &str) -> Vec<String> {
         let zones = list();
-        search(&zones, query).into_iter().map(|i| zones[i].id.clone()).collect()
+        search(&zones, query)
+            .into_iter()
+            .map(|i| zones[i].id.clone())
+            .collect()
     }
 
     #[test]
@@ -451,7 +588,10 @@ mod tests {
         assert_eq!(found("서울"), ["Asia/Seoul"]);
         assert_eq!(found("한국"), ["Asia/Seoul"]);
         assert_eq!(found("korea"), ["Asia/Seoul"]);
-        assert_eq!(found("united states"), ["America/Los_Angeles", "America/New_York"]);
+        assert_eq!(
+            found("united states"),
+            ["America/Los_Angeles", "America/New_York"]
+        );
         assert_eq!(found("los ang"), ["America/Los_Angeles"]);
         assert_eq!(found("미국 서부"), ["America/Los_Angeles"]);
         assert_eq!(found("new"), ["America/New_York"]);
@@ -460,7 +600,10 @@ mod tests {
 
     #[test]
     fn a_city_that_begins_with_the_word_comes_first() {
-        let ids: Vec<String> = ["America/Atoka", "Asia/Tokyo"].iter().map(|s| s.to_string()).collect();
+        let ids: Vec<String> = ["America/Atoka", "Asia/Tokyo"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let zones = zones(&ids, ZONE_TAB, ISO);
         assert_eq!(search(&zones, "tok"), [1, 0]);
         assert_eq!(search(&zones, "japan"), [1]);

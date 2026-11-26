@@ -23,13 +23,20 @@ pub fn dir() -> PathBuf {
 /// The file shader `name` is.
 pub fn path(name: &str) -> PathBuf {
     if let Some(rest) = name.strip_prefix("~/") {
-        return std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(rest);
+        return std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join(rest);
     }
     if name.starts_with('/') {
         return PathBuf::from(name);
     }
     let files = EXTENSIONS.map(|e| dir().join(format!("{name}.{e}")));
-    files.iter().find(|f| f.is_file()).unwrap_or(&files[0]).clone()
+    files
+        .iter()
+        .find(|f| f.is_file())
+        .unwrap_or(&files[0])
+        .clone()
 }
 
 /// What a shader file in the shaders folder ends in, the first winning.
@@ -46,14 +53,18 @@ pub fn available() -> Vec<String> {
 }
 
 fn collect(root: &Path, at: &Path, names: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(at) else { return };
+    let Ok(entries) = std::fs::read_dir(at) else {
+        return;
+    };
     for entry in entries.flatten() {
         let p = entry.path();
         if p.is_dir() {
             if entry.file_name() != ".git" {
                 collect(root, &p, names);
             }
-        } else if p.extension().is_some_and(|e| EXTENSIONS.iter().any(|x| e == *x))
+        } else if p
+            .extension()
+            .is_some_and(|e| EXTENSIONS.iter().any(|x| e == *x))
             && let Ok(rel) = p.with_extension("").strip_prefix(root)
         {
             names.push(rel.to_string_lossy().into_owned());
@@ -64,7 +75,12 @@ fn collect(root: &Path, at: &Path, names: &mut Vec<String>) {
 /// What a shader's first comment line says after its name; lines before it (`#version`,
 /// `precision`, blank) are passed over.
 pub fn about(source: &str) -> String {
-    let Some(text) = source.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("precision")).and_then(|l| l.strip_prefix("//")) else {
+    let Some(text) = source
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("precision"))
+        .and_then(|l| l.strip_prefix("//"))
+    else {
         return String::new();
     };
     match text.split_once('—').or_else(|| text.split_once(" - ")) {
@@ -120,7 +136,16 @@ fn knob(line: &str) -> Option<Knob> {
         None => (false, about),
     };
     let whole = !literal.contains(['.', 'e', 'E']);
-    Some(Knob { name: name.to_owned(), default, min, max, step: step.unwrap_or(if whole { 1.0 } else { (max - min) / 100.0 }), whole, motion, about: about.to_owned() })
+    Some(Knob {
+        name: name.to_owned(),
+        default,
+        min,
+        max,
+        step: step.unwrap_or(if whole { 1.0 } else { (max - min) / 100.0 }),
+        whole,
+        motion,
+        about: about.to_owned(),
+    })
 }
 
 /// `source` with each knob named in `values` set to its value (kept in its range), and motion
@@ -130,9 +155,21 @@ pub fn apply(source: &str, values: &[(String, f64)], still: bool) -> String {
     for line in source.lines() {
         match knob(line) {
             Some(k) => {
-                let set = values.iter().rev().find(|(n, _)| *n == k.name).map(|(_, v)| *v);
-                let v = if still && k.motion { 0.0 } else { set.unwrap_or(k.default).clamp(k.min, k.max) };
-                let text = if k.whole { format!("{}", v.round() as i64) } else { format!("{v:?}") };
+                let set = values
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| *n == k.name)
+                    .map(|(_, v)| *v);
+                let v = if still && k.motion {
+                    0.0
+                } else {
+                    set.unwrap_or(k.default).clamp(k.min, k.max)
+                };
+                let text = if k.whole {
+                    format!("{}", v.round() as i64)
+                } else {
+                    format!("{v:?}")
+                };
                 let indent = &line[..line.len() - line.trim_start().len()];
                 out.push_str(&format!("{indent}#define {} {text}", k.name));
             }
@@ -151,7 +188,11 @@ pub struct Preset {
 }
 
 /// `[shaders] chain` and a preset's `chain`.
-pub(crate) fn read_chain(value: &toml::Value, key: &str, warnings: &mut Vec<String>) -> Vec<String> {
+pub(crate) fn read_chain(
+    value: &toml::Value,
+    key: &str,
+    warnings: &mut Vec<String>,
+) -> Vec<String> {
     let Some(list) = value.as_array() else {
         warnings.push(tr!("warning-not-string", key = key));
         return Vec::new();
@@ -167,7 +208,11 @@ pub(crate) fn read_chain(value: &toml::Value, key: &str, warnings: &mut Vec<Stri
 }
 
 /// `[<key>."<shader>"] KNOB = value`, by shader.
-pub(crate) fn read_values(value: &toml::Value, key: &str, warnings: &mut Vec<String>) -> BTreeMap<String, Vec<(String, f64)>> {
+pub(crate) fn read_values(
+    value: &toml::Value,
+    key: &str,
+    warnings: &mut Vec<String>,
+) -> BTreeMap<String, Vec<(String, f64)>> {
     let mut values = BTreeMap::new();
     let Some(shaders) = value.as_table() else {
         warnings.push(tr!("config-section-not-table", section = key));
@@ -175,14 +220,21 @@ pub(crate) fn read_values(value: &toml::Value, key: &str, warnings: &mut Vec<Str
     };
     for (shader, knobs) in shaders {
         let Some(knobs) = knobs.as_table() else {
-            warnings.push(tr!("config-section-not-table", section = format!("{key}.{shader}")));
+            warnings.push(tr!(
+                "config-section-not-table",
+                section = format!("{key}.{shader}")
+            ));
             continue;
         };
         let mut set = Vec::new();
         for (knob, v) in knobs {
             match v.as_float().or(v.as_integer().map(|i| i as f64)) {
                 Some(v) => set.push((knob.clone(), v)),
-                None => warnings.push(tr!("warning-bad-value", key = format!("{key}.{shader}.{knob}"), reason = tr!("value-not-number"))),
+                None => warnings.push(tr!(
+                    "warning-bad-value",
+                    key = format!("{key}.{shader}.{knob}"),
+                    reason = tr!("value-not-number")
+                )),
             }
         }
         values.insert(shader.clone(), set);
@@ -191,7 +243,11 @@ pub(crate) fn read_values(value: &toml::Value, key: &str, warnings: &mut Vec<Str
 }
 
 /// `[shaders.presets.<name>]`: `chain` and `values`.
-pub(crate) fn read_presets(value: &toml::Value, key: &str, warnings: &mut Vec<String>) -> BTreeMap<String, Preset> {
+pub(crate) fn read_presets(
+    value: &toml::Value,
+    key: &str,
+    warnings: &mut Vec<String>,
+) -> BTreeMap<String, Preset> {
     let mut presets = BTreeMap::new();
     let Some(table) = value.as_table() else {
         warnings.push(tr!("config-section-not-table", section = key));
@@ -216,16 +272,21 @@ pub(crate) fn read_presets(value: &toml::Value, key: &str, warnings: &mut Vec<St
     presets
 }
 
-
 /// The table `key` in `table`, made when it is not there: without a header of its own while it
 /// holds only tables.
-fn child<'a>(table: &'a mut dyn toml_edit::TableLike, key: &str) -> Result<&'a mut dyn toml_edit::TableLike, String> {
+fn child<'a>(
+    table: &'a mut dyn toml_edit::TableLike,
+    key: &str,
+) -> Result<&'a mut dyn toml_edit::TableLike, String> {
     if table.get(key).is_none() {
         let mut t = toml_edit::Table::new();
         t.set_implicit(true);
         table.insert(key, toml_edit::Item::Table(t));
     }
-    table.get_mut(key).and_then(|t| t.as_table_like_mut()).ok_or_else(|| tr!("config-key-not-table", key = key))
+    table
+        .get_mut(key)
+        .and_then(|t| t.as_table_like_mut())
+        .ok_or_else(|| tr!("config-key-not-table", key = key))
 }
 
 fn shaders_mut(doc: &mut toml_edit::DocumentMut) -> Result<&mut dyn toml_edit::TableLike, String> {
@@ -234,16 +295,31 @@ fn shaders_mut(doc: &mut toml_edit::DocumentMut) -> Result<&mut dyn toml_edit::T
 
 fn number(v: f64) -> toml_edit::Value {
     let v = (v * 1e6).round() / 1e6;
-    if v.fract() == 0.0 && v.abs() < 1e15 { (v as i64).into() } else { v.into() }
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        (v as i64).into()
+    } else {
+        v.into()
+    }
 }
 
-
 fn set_chain(table: &mut dyn toml_edit::TableLike, chain: &[String]) {
-    set_value(table, "chain", chain.iter().map(String::as_str).collect::<toml_edit::Array>().into());
+    set_value(
+        table,
+        "chain",
+        chain
+            .iter()
+            .map(String::as_str)
+            .collect::<toml_edit::Array>()
+            .into(),
+    );
 }
 
 /// Puts shader `shader`'s `values` in `table`, in place of what was there.
-fn set_values(table: &mut dyn toml_edit::TableLike, shader: &str, values: &[(String, f64)]) -> Result<(), String> {
+fn set_values(
+    table: &mut dyn toml_edit::TableLike,
+    shader: &str,
+    values: &[(String, f64)],
+) -> Result<(), String> {
     table.remove(shader);
     if values.is_empty() {
         return Ok(());
@@ -271,10 +347,19 @@ pub fn edit_chain(text: &str, chain: &[String]) -> Result<String, String> {
 }
 
 /// `text` with shader `shader`'s knob `knob` set in `[shaders.values]`, or taken out.
-pub fn edit_value(text: &str, shader: &str, knob: &str, value: Option<f64>) -> Result<String, String> {
+pub fn edit_value(
+    text: &str,
+    shader: &str,
+    knob: &str,
+    value: Option<f64>,
+) -> Result<String, String> {
     let mut doc = document(text)?;
     match value {
-        Some(v) => set_value(child(child(shaders_mut(&mut doc)?, "values")?, shader)?, knob, number(v)),
+        Some(v) => set_value(
+            child(child(shaders_mut(&mut doc)?, "values")?, shader)?,
+            knob,
+            number(v),
+        ),
         None => remove_in(&mut doc, "shaders", &["values", shader, knob]),
     }
     Ok(doc.to_string())
@@ -284,7 +369,10 @@ pub fn edit_value(text: &str, shader: &str, knob: &str, value: Option<f64>) -> R
 /// theirs.
 pub fn apply_preset(text: &str, name: &str) -> Result<String, String> {
     let (settings, _) = Settings::parse(text);
-    let preset = settings.shader_presets.get(name).ok_or_else(|| tr!("config-unknown", key = format!("shaders.presets.{name}")))?;
+    let preset = settings
+        .shader_presets
+        .get(name)
+        .ok_or_else(|| tr!("config-unknown", key = format!("shaders.presets.{name}")))?;
     let mut doc = document(text)?;
     set_chain_in(&mut doc, &preset.chain)?;
     for shader in &preset.chain {
@@ -330,12 +418,22 @@ pub fn delete_preset(text: &str, name: &str) -> Result<String, String> {
 pub fn current_preset(settings: &Settings) -> Option<&str> {
     let chain = settings.screen_shaders();
     let same = |a: &[(String, f64)], b: &[(String, f64)]| {
-        a.len() == b.len() && a.iter().all(|(k, v)| b.iter().any(|(k2, v2)| k == k2 && (v - v2).abs() < 1e-6))
+        a.len() == b.len()
+            && a.iter()
+                .all(|(k, v)| b.iter().any(|(k2, v2)| k == k2 && (v - v2).abs() < 1e-6))
     };
     settings
         .shader_presets
         .iter()
-        .find(|(_, p)| p.chain == chain && chain.iter().all(|s| same(settings.shader_values(s), p.values.get(s).map_or(&[], Vec::as_slice))))
+        .find(|(_, p)| {
+            p.chain == chain
+                && chain.iter().all(|s| {
+                    same(
+                        settings.shader_values(s),
+                        p.values.get(s).map_or(&[], Vec::as_slice),
+                    )
+                })
+        })
         .map(|(n, _)| n.as_str())
 }
 
@@ -346,7 +444,16 @@ mod tests {
     #[test]
     fn shaders_are_named_by_their_folders_and_git_is_passed_over() {
         let root = std::env::temp_dir().join(format!("subline-shaders-{}", std::process::id()));
-        for f in ["top.frag", "ricing/retro/crt.frag", "eyes/paper.frag", "eyes/paper.glsl", "hypr/vibrance.glsl", "dots/.config/hypr/crt.frag", ".git/x.frag", "eyes/notes.txt"] {
+        for f in [
+            "top.frag",
+            "ricing/retro/crt.frag",
+            "eyes/paper.frag",
+            "eyes/paper.glsl",
+            "hypr/vibrance.glsl",
+            "dots/.config/hypr/crt.frag",
+            ".git/x.frag",
+            "eyes/notes.txt",
+        ] {
             let p = root.join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "").unwrap();
@@ -356,7 +463,16 @@ mod tests {
         names.sort();
         std::fs::remove_dir_all(&root).unwrap();
         names.dedup();
-        assert_eq!(names, ["dots/.config/hypr/crt", "eyes/paper", "hypr/vibrance", "ricing/retro/crt", "top"]);
+        assert_eq!(
+            names,
+            [
+                "dots/.config/hypr/crt",
+                "eyes/paper",
+                "hypr/vibrance",
+                "ricing/retro/crt",
+                "top"
+            ]
+        );
     }
 
     const CRT: &str = "// crt.frag — an old screen: curve, scanlines
@@ -371,13 +487,30 @@ void main() {}
     #[test]
     fn a_shader_tells_what_it_is_and_its_knobs() {
         assert_eq!(about(CRT), "an old screen: curve, scanlines");
-        assert_eq!(about("#version 300 es\n\n// crt.frag — an old screen\nvoid main() {}\n"), "an old screen", "past #version");
-        assert_eq!(about("void main() {}\n// x.frag — late\n"), "", "only before the code");
+        assert_eq!(
+            about("#version 300 es\n\n// crt.frag — an old screen\nvoid main() {}\n"),
+            "an old screen",
+            "past #version"
+        );
+        assert_eq!(
+            about("void main() {}\n// x.frag — late\n"),
+            "",
+            "only before the code"
+        );
         let k = knobs(CRT);
-        assert_eq!(k.iter().map(|k| k.name.as_str()).collect::<Vec<_>>(), ["CURVE", "ROLL", "TAPS"]);
-        assert_eq!((k[0].min, k[0].max, k[0].whole, k[0].about.as_str()), (0.0, 0.3, false, "how far the glass bulges"));
+        assert_eq!(
+            k.iter().map(|k| k.name.as_str()).collect::<Vec<_>>(),
+            ["CURVE", "ROLL", "TAPS"]
+        );
+        assert_eq!(
+            (k[0].min, k[0].max, k[0].whole, k[0].about.as_str()),
+            (0.0, 0.3, false, "how far the glass bulges")
+        );
         assert!((k[0].step - 0.003).abs() < 1e-9);
-        assert_eq!((k[1].step, k[1].motion, k[1].about.as_str()), (0.5, true, "the hum bar rolls"));
+        assert_eq!(
+            (k[1].step, k[1].motion, k[1].about.as_str()),
+            (0.5, true, "the hum bar rolls")
+        );
         assert_eq!((k[2].whole, k[2].step), (true, 1.0));
     }
 
@@ -385,10 +518,16 @@ void main() {}
     fn values_go_into_the_source_in_their_range() {
         let out = apply(CRT, &[("CURVE".into(), 0.1), ("TAPS".into(), 40.0)], false);
         assert!(out.contains("#define CURVE 0.1\n"), "{out}");
-        assert!(out.contains("#define TAPS 16\n"), "kept in range, whole: {out}");
+        assert!(
+            out.contains("#define TAPS 16\n"),
+            "kept in range, whole: {out}"
+        );
         assert!(out.contains("#define ROLL 1.0\n"), "the default: {out}");
         assert!(out.contains("#define PLAIN 3\n") && out.contains("#define ODD 2 // not a knob\n"));
-        assert!(apply(CRT, &[], true).contains("#define ROLL 0.0\n"), "still: motion off");
+        assert!(
+            apply(CRT, &[], true).contains("#define ROLL 0.0\n"),
+            "still: motion off"
+        );
     }
 
     #[test]
@@ -417,18 +556,30 @@ void main() {}
         let out = edit_chain(&out, &[]).unwrap();
         assert!(!out.contains("shaders"), "{out}");
         assert!(Settings::parse(&out).0.screen_shaders().is_empty());
-        assert!(edit_chain("[shaders\n", &[]).is_err(), "a broken file is not written over");
+        assert!(
+            edit_chain("[shaders\n", &[]).is_err(),
+            "a broken file is not written over"
+        );
     }
 
     #[test]
     fn knob_values_go_under_their_shader_and_come_out_again() {
         let out = edit_value("", "crt/crt", "CURVE", Some(0.1200000001)).unwrap();
         let out = edit_value(&out, "crt/crt", "TAPS", Some(4.0)).unwrap();
-        assert!(out.contains("[shaders.values.\"crt/crt\"]\nCURVE = 0.12\nTAPS = 4\n"), "{out}");
-        assert!(!out.contains("[shaders]\n") && !out.contains("[shaders.values]\n"), "no empty headers: {out}");
+        assert!(
+            out.contains("[shaders.values.\"crt/crt\"]\nCURVE = 0.12\nTAPS = 4\n"),
+            "{out}"
+        );
+        assert!(
+            !out.contains("[shaders]\n") && !out.contains("[shaders.values]\n"),
+            "no empty headers: {out}"
+        );
         let (s, warnings) = Settings::parse(&out);
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(s.shader_values("crt/crt"), [("CURVE".to_owned(), 0.12), ("TAPS".to_owned(), 4.0)]);
+        assert_eq!(
+            s.shader_values("crt/crt"),
+            [("CURVE".to_owned(), 0.12), ("TAPS".to_owned(), 4.0)]
+        );
         let out = edit_value(&out, "crt/crt", "CURVE", None).unwrap();
         let out = edit_value(&out, "crt/crt", "TAPS", None).unwrap();
         assert!(!out.contains("shaders"), "{out}");
@@ -442,7 +593,13 @@ void main() {}
         text = save_preset(&text, " cozy ").unwrap();
         let (s, warnings) = Settings::parse(&text);
         assert!(warnings.is_empty(), "{warnings:?}\n{text}");
-        assert_eq!(s.shader_presets["cozy"], Preset { chain: vec!["crt/crt".into(), "warm".into()], values: [("crt/crt".to_owned(), vec![("CURVE".to_owned(), 0.1)])].into() });
+        assert_eq!(
+            s.shader_presets["cozy"],
+            Preset {
+                chain: vec!["crt/crt".into(), "warm".into()],
+                values: [("crt/crt".to_owned(), vec![("CURVE".to_owned(), 0.1)])].into()
+            }
+        );
         assert_eq!(current_preset(&s), Some("cozy"));
 
         text = edit_chain(&text, &["warm".into()]).unwrap();
@@ -452,13 +609,25 @@ void main() {}
         text = apply_preset(&text, "cozy").unwrap();
         let (s, _) = Settings::parse(&text);
         assert_eq!(s.screen_shaders(), ["crt/crt", "warm"]);
-        assert_eq!(s.shader_values("crt/crt"), [("CURVE".to_owned(), 0.1)], "the preset's values in place of those turned since");
-        assert_eq!(s.shader_values("other"), [("X".to_owned(), 1.0)], "a shader the preset leaves out keeps its values");
+        assert_eq!(
+            s.shader_values("crt/crt"),
+            [("CURVE".to_owned(), 0.1)],
+            "the preset's values in place of those turned since"
+        );
+        assert_eq!(
+            s.shader_values("other"),
+            [("X".to_owned(), 1.0)],
+            "a shader the preset leaves out keeps its values"
+        );
         assert_eq!(current_preset(&s), Some("cozy"));
         assert!(apply_preset(&text, "none").is_err());
 
         text = save_preset(&text, "cozy").unwrap();
-        assert_eq!(Settings::parse(&text).0.shader_presets.len(), 1, "saved again in place");
+        assert_eq!(
+            Settings::parse(&text).0.shader_presets.len(),
+            1,
+            "saved again in place"
+        );
         text = delete_preset(&text, "cozy").unwrap();
         assert!(Settings::parse(&text).0.shader_presets.is_empty());
         assert!(!text.contains("presets"), "{text}");

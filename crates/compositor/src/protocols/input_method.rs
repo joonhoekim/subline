@@ -6,9 +6,16 @@
 use smithay::{
     backend::renderer::{
         ImportAll, ImportMem, Renderer,
-        element::{Kind, surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree}, utils::RescaleRenderElement},
+        element::{
+            Kind,
+            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            utils::RescaleRenderElement,
+        },
     },
-    desktop::{Window, utils::{bbox_from_surface_tree, send_frames_surface_tree}},
+    desktop::{
+        Window,
+        utils::{bbox_from_surface_tree, send_frames_surface_tree},
+    },
     input::keyboard::{KeymapFile, ModifiersState, SerializedMods},
     output::Output,
     reexports::{
@@ -22,7 +29,10 @@ use smithay::{
         wayland_server::{
             Client, DataInit, DisplayHandle, New, Resource,
             backend::ClientId,
-            protocol::{wl_keyboard::{KeyState, KeymapFormat}, wl_surface::WlSurface},
+            protocol::{
+                wl_keyboard::{KeyState, KeymapFormat},
+                wl_surface::WlSurface,
+            },
         },
     },
     utils::{Logical, Physical, Point, Rectangle, SERIAL_COUNTER, Scale},
@@ -84,12 +94,17 @@ impl InputMethod {
 
     /// Active with its keyboard grabbed: the keys are its.
     pub fn grabbing(&self) -> bool {
-        self.bound.as_ref().is_some_and(|b| b.active.is_some() && b.grab.is_some())
+        self.bound
+            .as_ref()
+            .is_some_and(|b| b.active.is_some() && b.grab.is_some())
     }
 
     /// The client that holds it.
     pub fn client(&self) -> Option<smithay::reexports::wayland_server::backend::ClientId> {
-        self.bound.as_ref().and_then(|b| b.object.client()).map(|c| c.id())
+        self.bound
+            .as_ref()
+            .and_then(|b| b.object.client())
+            .map(|c| c.id())
     }
 
     fn active(&self) -> bool {
@@ -114,7 +129,9 @@ impl Subline {
             true => self.text_inputs.active().map(|(ti, _)| ti.clone()),
             false => None,
         };
-        let Some(bound) = &mut self.input_method.bound else { return };
+        let Some(bound) = &mut self.input_method.bound else {
+            return;
+        };
         if bound.active == target {
             return;
         }
@@ -144,8 +161,19 @@ impl Subline {
     }
 
     /// The active text input committed new state: the input method hears of it.
-    pub fn input_method_text_input(&mut self, ti: &ZwpTextInputV3, pending: &crate::protocols::text_input::Pending) {
-        let Some(bound) = self.input_method.bound.as_mut().filter(|b| b.active.as_ref() == Some(ti)) else { return };
+    pub fn input_method_text_input(
+        &mut self,
+        ti: &ZwpTextInputV3,
+        pending: &crate::protocols::text_input::Pending,
+    ) {
+        let Some(bound) = self
+            .input_method
+            .bound
+            .as_mut()
+            .filter(|b| b.active.as_ref() == Some(ti))
+        else {
+            return;
+        };
         if let Some((text, cursor, anchor)) = pending.surrounding.clone() {
             bound.object.surrounding_text(text, cursor, anchor);
         }
@@ -164,13 +192,30 @@ impl Subline {
 
     /// A key for the input method's grab; its release follows it there.
     pub fn input_method_key(&mut self, code: u32, pressed: bool, mods: &ModifiersState, time: u32) {
-        let Some(bound) = &mut self.input_method.bound else { return };
+        let Some(bound) = &mut self.input_method.bound else {
+            return;
+        };
         let Some(grab) = &bound.grab else { return };
-        let state = if pressed { KeyState::Pressed } else { KeyState::Released };
-        grab.key(SERIAL_COUNTER.next_serial().into(), time, code.saturating_sub(8), state);
+        let state = if pressed {
+            KeyState::Pressed
+        } else {
+            KeyState::Released
+        };
+        grab.key(
+            SERIAL_COUNTER.next_serial().into(),
+            time,
+            code.saturating_sub(8),
+            state,
+        );
         if bound.mods != Some(mods.serialized) {
             let m = mods.serialized;
-            grab.modifiers(SERIAL_COUNTER.next_serial().into(), m.depressed, m.latched, m.locked, m.layout_effective);
+            grab.modifiers(
+                SERIAL_COUNTER.next_serial().into(),
+                m.depressed,
+                m.latched,
+                m.locked,
+                m.layout_effective,
+            );
             bound.mods = Some(m);
         }
     }
@@ -179,15 +224,30 @@ impl Subline {
     /// Puts each popup under the text cursor, above it if there is no room below (the display's
     /// bottom or the on-screen keyboard), kept inside the display sideways.
     pub fn input_popups_place(&mut self) {
-        let Some(window) = self.input_popup_window() else { return };
-        let cursor = self.text_inputs.active().and_then(|(_, c)| c).unwrap_or_default();
-        let Some(output) = self.display_showing(&window) else { return };
-        let (Some(view), Some(geometry)) = (self.space.output_geometry(&output), self.space.element_geometry(&window)) else { return };
+        let Some(window) = self.input_popup_window() else {
+            return;
+        };
+        let cursor = self
+            .text_inputs
+            .active()
+            .and_then(|(_, c)| c)
+            .unwrap_or_default();
+        let Some(output) = self.display_showing(&window) else {
+            return;
+        };
+        let (Some(view), Some(geometry)) = (
+            self.space.output_geometry(&output),
+            self.space.element_geometry(&window),
+        ) else {
+            return;
+        };
         let origin = geometry.loc - window.geometry().loc;
         let at_cursor = origin + cursor.loc;
         let mut bottom = view.loc.y + view.size.h;
         if self.osk.is_up()
-            && let Some(top) = self.osk_top().filter(|_| self.osk_view().is_some_and(|v| v.contains(at_cursor)))
+            && let Some(top) = self
+                .osk_top()
+                .filter(|_| self.osk_view().is_some_and(|v| v.contains(at_cursor)))
         {
             bottom = bottom.min(top);
         }
@@ -202,7 +262,9 @@ impl Subline {
             popup.at = at;
             let told = Rectangle::new(cursor.loc - at, cursor.size);
             if popup.told != Some(told) {
-                popup.object.text_input_rectangle(told.loc.x, told.loc.y, told.size.w, told.size.h);
+                popup
+                    .object
+                    .text_input_rectangle(told.loc.x, told.loc.y, told.size.w, told.size.h);
                 popup.told = Some(told);
             }
             if popup.entered.as_ref() != Some(&output) {
@@ -217,7 +279,12 @@ impl Subline {
 
     /// A surface committed: if it is a popup's, it is placed again for its new size.
     pub fn input_popup_commit(&mut self, surface: &WlSurface) {
-        if self.input_method.popups.iter().any(|p| &p.surface == surface) {
+        if self
+            .input_method
+            .popups
+            .iter()
+            .any(|p| &p.surface == surface)
+        {
             self.input_popups_place();
         }
     }
@@ -233,7 +300,14 @@ impl Subline {
 
 impl InputMethod {
     /// The popups, over a window whose surface starts at `origin`, front first.
-    pub fn popup_elements<R>(&self, renderer: &mut R, origin: Point<i32, Physical>, scale: Scale<f64>, zoom: f64, alpha: f32) -> Vec<ShellElement<R>>
+    pub fn popup_elements<R>(
+        &self,
+        renderer: &mut R,
+        origin: Point<i32, Physical>,
+        scale: Scale<f64>,
+        zoom: f64,
+        alpha: f32,
+    ) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + 'static,
@@ -241,8 +315,17 @@ impl InputMethod {
         let mut elements = Vec::new();
         for popup in self.popups.iter().rev() {
             let at = origin + popup.at.to_f64().to_physical_precise_round(scale);
-            for element in render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(renderer, &popup.surface, at, scale, alpha, Kind::Unspecified) {
-                elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
+            for element in render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(
+                renderer,
+                &popup.surface,
+                at,
+                scale,
+                alpha,
+                Kind::Unspecified,
+            ) {
+                elements.push(ShellElement::Window(RescaleRenderElement::from_element(
+                    element, origin, zoom,
+                )));
             }
         }
         elements
@@ -251,40 +334,73 @@ impl InputMethod {
 
 impl Subline {
     /// Frame callbacks for the popups shown on `output`.
-    pub fn input_popup_frames(&self, output: &Output, time: std::time::Duration, throttle: std::time::Duration) {
-        let Some(window) = self.input_popup_window() else { return };
+    pub fn input_popup_frames(
+        &self,
+        output: &Output,
+        time: std::time::Duration,
+        throttle: std::time::Duration,
+    ) {
+        let Some(window) = self.input_popup_window() else {
+            return;
+        };
         if self.display_showing(&window).as_ref() != Some(output) {
             return;
         }
         for popup in &self.input_method.popups {
-            send_frames_surface_tree(&popup.surface, output, time, Some(throttle), |_, _| Some(output.clone()));
+            send_frames_surface_tree(&popup.surface, output, time, Some(throttle), |_, _| {
+                Some(output.clone())
+            });
         }
     }
 
     fn input_method_commit(&mut self, serial: u32) {
-        let Some(bound) = &mut self.input_method.bound else { return };
+        let Some(bound) = &mut self.input_method.bound else {
+            return;
+        };
         let incoming = std::mem::take(&mut bound.incoming);
         if bound.active.is_none() {
             return;
         }
         if serial != bound.done {
-            tracing::debug!(serial, done = bound.done, "input method commit for an older state");
+            tracing::debug!(
+                serial,
+                done = bound.done,
+                "input method commit for an older state"
+            );
         }
         let (preedit, begin, end) = incoming.preedit.unwrap_or_default();
-        self.text_inputs.deliver(incoming.delete, incoming.commit.as_deref().unwrap_or(""), &preedit, (begin, end));
+        self.text_inputs.deliver(
+            incoming.delete,
+            incoming.commit.as_deref().unwrap_or(""),
+            &preedit,
+            (begin, end),
+        );
     }
 
     fn input_method_grab(&mut self, grab: ZwpInputMethodKeyboardGrabV2) {
         let keyboard = self.keyboard();
         // Safety: the keymap is only read into a file within the call.
-        let keymap = keyboard.with_xkb_state(self, |context| unsafe { KeymapFile::new(context.xkb().lock().unwrap().keymap()) });
-        if let Err(err) = keymap.with_fd(false, |fd, size| grab.keymap(KeymapFormat::XkbV1, fd, size as u32)) {
+        let keymap = keyboard.with_xkb_state(self, |context| unsafe {
+            KeymapFile::new(context.xkb().lock().unwrap().keymap())
+        });
+        if let Err(err) = keymap.with_fd(false, |fd, size| {
+            grab.keymap(KeymapFormat::XkbV1, fd, size as u32)
+        }) {
             tracing::warn!(?err, "input method: keymap not sent");
         }
         let s = &self.settings;
-        grab.repeat_info(s.number("keyboard.repeat_rate") as i32, s.number("keyboard.repeat_delay_ms") as i32);
+        grab.repeat_info(
+            s.number("keyboard.repeat_rate") as i32,
+            s.number("keyboard.repeat_delay_ms") as i32,
+        );
         let m = keyboard.modifier_state().serialized;
-        grab.modifiers(SERIAL_COUNTER.next_serial().into(), m.depressed, m.latched, m.locked, m.layout_effective);
+        grab.modifiers(
+            SERIAL_COUNTER.next_serial().into(),
+            m.depressed,
+            m.latched,
+            m.locked,
+            m.layout_effective,
+        );
         if let Some(bound) = &mut self.input_method.bound {
             bound.mods = Some(m);
             bound.grab = Some(grab);
@@ -310,7 +426,14 @@ impl Subline {
 }
 
 impl GlobalDispatch2<ZwpInputMethodManagerV2, Subline> for InputMethodGlobal {
-    fn bind(&self, _state: &mut Subline, _handle: &DisplayHandle, _client: &Client, resource: New<ZwpInputMethodManagerV2>, data_init: &mut DataInit<'_, Subline>) {
+    fn bind(
+        &self,
+        _state: &mut Subline,
+        _handle: &DisplayHandle,
+        _client: &Client,
+        resource: New<ZwpInputMethodManagerV2>,
+        data_init: &mut DataInit<'_, Subline>,
+    ) {
         data_init.init(resource, InputMethodManagerData);
     }
 
@@ -331,12 +454,21 @@ impl Dispatch2<ZwpInputMethodManagerV2, Subline> for InputMethodManagerData {
     ) {
         if let zwp_input_method_manager_v2::Request::GetInputMethod { input_method, .. } = request {
             let object = data_init.init(input_method, InputMethodData);
-            if state.input_method.bound.is_some() || state.settings.choice("keyboard.input_method") == "builtin" {
+            if state.input_method.bound.is_some()
+                || state.settings.choice("keyboard.input_method") == "builtin"
+            {
                 object.unavailable();
                 return;
             }
             tracing::info!("input method bound");
-            state.input_method.bound = Some(BoundMethod { object, done: 0, active: None, incoming: Incoming::default(), grab: None, mods: None });
+            state.input_method.bound = Some(BoundMethod {
+                object,
+                done: 0,
+                active: None,
+                incoming: Incoming::default(),
+                grab: None,
+                mods: None,
+            });
             state.input_method_sync_builtin();
         }
     }
@@ -352,16 +484,28 @@ impl Dispatch2<ZwpInputMethodV2, Subline> for InputMethodData {
         _dhandle: &DisplayHandle,
         data_init: &mut DataInit<'_, Subline>,
     ) {
-        let ours = state.input_method.bound.as_ref().is_some_and(|b| &b.object == resource);
+        let ours = state
+            .input_method
+            .bound
+            .as_ref()
+            .is_some_and(|b| &b.object == resource);
         match request {
             zwp_input_method_v2::Request::GetInputPopupSurface { id, surface } => {
-                if compositor::give_role(&surface, POPUP_ROLE).is_err() && compositor::get_role(&surface) != Some(POPUP_ROLE) {
+                if compositor::give_role(&surface, POPUP_ROLE).is_err()
+                    && compositor::get_role(&surface) != Some(POPUP_ROLE)
+                {
                     resource.post_error(0u32, "the surface already has a role");
                     return;
                 }
                 let object = data_init.init(id, PopupData);
                 if ours {
-                    state.input_method.popups.push(Popup { object, surface, at: Point::default(), told: None, entered: None });
+                    state.input_method.popups.push(Popup {
+                        object,
+                        surface,
+                        at: Point::default(),
+                        told: None,
+                        entered: None,
+                    });
                     state.input_popups_place();
                 }
             }
@@ -375,11 +519,20 @@ impl Dispatch2<ZwpInputMethodV2, Subline> for InputMethodData {
             zwp_input_method_v2::Request::CommitString { text } => {
                 state.input_method.bound.as_mut().unwrap().incoming.commit = Some(text);
             }
-            zwp_input_method_v2::Request::SetPreeditString { text, cursor_begin, cursor_end } => {
-                state.input_method.bound.as_mut().unwrap().incoming.preedit = Some((text, cursor_begin, cursor_end));
+            zwp_input_method_v2::Request::SetPreeditString {
+                text,
+                cursor_begin,
+                cursor_end,
+            } => {
+                state.input_method.bound.as_mut().unwrap().incoming.preedit =
+                    Some((text, cursor_begin, cursor_end));
             }
-            zwp_input_method_v2::Request::DeleteSurroundingText { before_length, after_length } => {
-                state.input_method.bound.as_mut().unwrap().incoming.delete = Some((before_length, after_length));
+            zwp_input_method_v2::Request::DeleteSurroundingText {
+                before_length,
+                after_length,
+            } => {
+                state.input_method.bound.as_mut().unwrap().incoming.delete =
+                    Some((before_length, after_length));
             }
             zwp_input_method_v2::Request::Commit { serial } => state.input_method_commit(serial),
             _ => {}
@@ -387,7 +540,12 @@ impl Dispatch2<ZwpInputMethodV2, Subline> for InputMethodData {
     }
 
     fn destroyed(&self, state: &mut Subline, _client: ClientId, resource: &ZwpInputMethodV2) {
-        if state.input_method.bound.as_ref().is_some_and(|b| &b.object == resource) {
+        if state
+            .input_method
+            .bound
+            .as_ref()
+            .is_some_and(|b| &b.object == resource)
+        {
             tracing::info!("input method gone");
             state.input_method_gone();
         }
@@ -406,8 +564,18 @@ impl Dispatch2<ZwpInputMethodKeyboardGrabV2, Subline> for KeyboardGrabData {
     ) {
     }
 
-    fn destroyed(&self, state: &mut Subline, _client: ClientId, resource: &ZwpInputMethodKeyboardGrabV2) {
-        if let Some(bound) = state.input_method.bound.as_mut().filter(|b| b.grab.as_ref() == Some(resource)) {
+    fn destroyed(
+        &self,
+        state: &mut Subline,
+        _client: ClientId,
+        resource: &ZwpInputMethodKeyboardGrabV2,
+    ) {
+        if let Some(bound) = state
+            .input_method
+            .bound
+            .as_mut()
+            .filter(|b| b.grab.as_ref() == Some(resource))
+        {
             bound.grab = None;
             bound.mods = None;
             state.keys.grab_lost();

@@ -4,9 +4,10 @@
 use std::path::PathBuf;
 
 use smithay::backend::input::{
-    AbsolutePositionEvent, ButtonState, Device, DeviceCapability, Event, InputBackend, InputEvent, InputTime, ProximityState, TabletToolAxisEvent,
-    TabletToolButtonEvent, TabletToolCapabilities, TabletToolDescriptor, TabletToolEvent, TabletToolProximityEvent, TabletToolTipEvent, TabletToolTipState,
-    TabletToolType, UnusedEvent,
+    AbsolutePositionEvent, ButtonState, Device, DeviceCapability, Event, InputBackend, InputEvent,
+    InputTime, ProximityState, TabletToolAxisEvent, TabletToolButtonEvent, TabletToolCapabilities,
+    TabletToolDescriptor, TabletToolEvent, TabletToolProximityEvent, TabletToolTipEvent,
+    TabletToolTipState, TabletToolType, UnusedEvent,
 };
 use subline_ipc::{PenInput, PenKind};
 
@@ -77,7 +78,11 @@ impl AbsolutePositionEvent<Synthetic> for PenEvent {
 impl TabletToolEvent<Synthetic> for PenEvent {
     fn tool(&self) -> TabletToolDescriptor {
         TabletToolDescriptor {
-            tool_type: if self.input.eraser { TabletToolType::Eraser } else { TabletToolType::Pen },
+            tool_type: if self.input.eraser {
+                TabletToolType::Eraser
+            } else {
+                TabletToolType::Pen
+            },
             hardware_serial: 0,
             hardware_id_wacom: 0,
             capabilities: TabletToolCapabilities::PRESSURE | TabletToolCapabilities::TILT,
@@ -157,13 +162,21 @@ impl TabletToolAxisEvent<Synthetic> for PenEvent {}
 
 impl TabletToolProximityEvent<Synthetic> for PenEvent {
     fn state(&self) -> ProximityState {
-        if self.input.kind == PenKind::Out { ProximityState::Out } else { ProximityState::In }
+        if self.input.kind == PenKind::Out {
+            ProximityState::Out
+        } else {
+            ProximityState::In
+        }
     }
 }
 
 impl TabletToolTipEvent<Synthetic> for PenEvent {
     fn tip_state(&self) -> TabletToolTipState {
-        if self.input.kind == PenKind::Up { TabletToolTipState::Up } else { TabletToolTipState::Down }
+        if self.input.kind == PenKind::Up {
+            TabletToolTipState::Up
+        } else {
+            TabletToolTipState::Down
+        }
     }
 }
 
@@ -238,15 +251,26 @@ impl Subline {
 
     pub fn pen_input(&mut self, input: PenInput) {
         self.pen_tablet(true);
-        let time = InputTime::from_micros(input.time_us.unwrap_or_else(|| self.monotonic().as_micros() as u64));
+        let time = InputTime::from_micros(
+            input
+                .time_us
+                .unwrap_or_else(|| self.monotonic().as_micros() as u64),
+        );
         let now = (input.pressure, input.tilt);
         let before = self.synthetic_pen.last.replace(now);
-        let changed = (before.is_none_or(|b| b.0 != now.0), before.is_none_or(|b| b.1 != now.1));
+        let changed = (
+            before.is_none_or(|b| b.0 != now.0),
+            before.is_none_or(|b| b.1 != now.1),
+        );
         let kind = input.kind;
         if kind == PenKind::Out {
             self.synthetic_pen.last = None;
         }
-        let event = PenEvent { input, time, changed };
+        let event = PenEvent {
+            input,
+            time,
+            changed,
+        };
         self.process_input_event::<Synthetic>(match kind {
             PenKind::In | PenKind::Out => InputEvent::TabletToolProximity { event },
             PenKind::Motion => InputEvent::TabletToolAxis { event },

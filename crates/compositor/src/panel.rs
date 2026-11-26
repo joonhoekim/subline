@@ -15,7 +15,9 @@ use smithay::{
 };
 use subline_gesture::{TouchEvent, VelocityTracker};
 
-use tabs::{banded, header_h, region_at, snap_tab, stepped, tab_at, tab_header_elements, tab_step, tabs};
+use tabs::{
+    banded, header_h, region_at, snap_tab, stepped, tab_at, tab_header_elements, tab_step, tabs,
+};
 
 pub use calendar::CalendarView;
 pub use clipboard::ClipView;
@@ -23,7 +25,7 @@ pub use media::MediaView;
 pub use tray::TrayView;
 
 use crate::providers::Consumer;
-use crate::{theme::RADIUS_LARGE, look::pal};
+use crate::{look::pal, theme::RADIUS_LARGE};
 use crate::{
     motion::{Reveal, Slide},
     render::ShellElement,
@@ -72,17 +74,37 @@ impl PageId {
 /// finger; the wheel; keys.
 #[derive(Debug, Clone, Copy)]
 pub enum PageInput {
-    Down { slot: u32, pos: Point<f64, Logical> },
+    Down {
+        slot: u32,
+        pos: Point<f64, Logical>,
+    },
     /// `panel_moved` once the panel itself follows the finger.
-    Motion { t_us: u64, pos: Point<f64, Logical>, panel_moved: bool },
-    Up { start: Point<f64, Logical>, panel_moved: bool },
+    Motion {
+        t_us: u64,
+        pos: Point<f64, Logical>,
+        panel_moved: bool,
+    },
+    Up {
+        start: Point<f64, Logical>,
+        panel_moved: bool,
+    },
     Cancel,
     /// Logical px, down and right positive.
-    Scroll { pos: Point<f64, Logical>, delta: Point<f64, Logical> },
-    Key { sym: Keysym, mods: ModifiersState },
-    KeyUp { sym: Keysym },
+    Scroll {
+        pos: Point<f64, Logical>,
+        delta: Point<f64, Logical>,
+    },
+    Key {
+        sym: Keysym,
+        mods: ModifiersState,
+    },
+    KeyUp {
+        sym: Keysym,
+    },
     /// The right button: what holding a finger there opens, at once.
-    Secondary { pos: Point<f64, Logical> },
+    Secondary {
+        pos: Point<f64, Logical>,
+    },
 }
 
 /// Which way a finger on a page that goes in a step (a detail, a menu) went, once it went far
@@ -191,7 +213,8 @@ impl Panel {
 
     /// Out or on its way out, or called to come once the other kind has gone in.
     pub fn wants(&self, kind: PanelKind) -> bool {
-        (self.kind == Some(kind) && self.reveal.target() == 1.0) || self.next.is_some_and(|(k, _)| k == kind)
+        (self.kind == Some(kind) && self.reveal.target() == 1.0)
+            || self.next.is_some_and(|(k, _)| k == kind)
     }
 
     /// Shown at all, open or on its way.
@@ -233,17 +256,29 @@ impl Panel {
     }
 
     /// Let go of at `velocity` (reveal/s): open if carried a third of the way from where it was heading.
-    pub fn release(&mut self, kind: PanelKind, velocity: f64, now: Instant, decel_s: f64, omega: f64) -> bool {
+    pub fn release(
+        &mut self,
+        kind: PanelKind,
+        velocity: f64,
+        now: Instant,
+        decel_s: f64,
+        omega: f64,
+    ) -> bool {
         if self.kind != Some(kind) {
             self.reveal = Reveal::at(0.0);
         }
         self.kind = Some(kind);
-        self.reveal.release(velocity, now, decel_s, 1.0 / 3.0, omega)
+        self.reveal
+            .release(velocity, now, decel_s, 1.0 / 3.0, omega)
     }
 
     /// A finger lands: a panel on its way stops under it. Where it stood and where it was heading.
     fn grab(&mut self, now: Instant) -> (f64, f64) {
-        if self.reveal.is_moving() { self.reveal.grab(now) } else { (self.reveal(now), self.reveal.target()) }
+        if self.reveal.is_moving() {
+            self.reveal.grab(now)
+        } else {
+            (self.reveal(now), self.reveal.target())
+        }
     }
 
     /// The finger lifts without having moved it: on where it was heading.
@@ -255,7 +290,10 @@ impl Panel {
 
     pub fn tick(&mut self, now: Instant) -> bool {
         let moving = !self.reveal.settled(now, crate::motion::SETTLED);
-        if let Some((next, omega)) = self.next.filter(|_| self.reveal.target() == 0.0 && self.reveal(now) <= HANDED_OVER) {
+        if let Some((next, omega)) = self
+            .next
+            .filter(|_| self.reveal.target() == 0.0 && self.reveal(now) <= HANDED_OVER)
+        {
             self.next = None;
             self.kind = Some(next);
             self.reveal = Reveal::at(0.0);
@@ -284,7 +322,8 @@ impl Panel {
 
     /// The notifications panel is out with `index` of its tabs in sight, still or sliding.
     fn sees(&self, index: Option<usize>, now: Instant) -> bool {
-        self.shown(PanelKind::Notifications) && index.is_some_and(|i| (self.slide.value(now) - i as f64).abs() < 1.0)
+        self.shown(PanelKind::Notifications)
+            && index.is_some_and(|i| (self.slide.value(now) - i as f64).abs() < 1.0)
     }
 }
 
@@ -302,7 +341,14 @@ pub struct PageKit<'a> {
 }
 
 impl Panel {
-    fn page_size(&mut self, page: PageId, cx: &Cx, kit: &mut PageKit, paint: &mut Paint, max_h: i32) -> Size<i32, Logical> {
+    fn page_size(
+        &mut self,
+        page: PageId,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        max_h: i32,
+    ) -> Size<i32, Logical> {
         match page {
             PageId::Notifications => self.notes_size(cx, kit, paint, max_h),
             PageId::Calendar => calendar::size(cx),
@@ -315,20 +361,40 @@ impl Panel {
     }
 
     /// True if the page keeps it: a finger it moves with rather than the panel, a lift it acts on.
-    fn page_input(&mut self, page: PageId, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, input: PageInput) -> bool {
+    fn page_input(
+        &mut self,
+        page: PageId,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        input: PageInput,
+    ) -> bool {
         match (page, input) {
             (PageId::Notifications, PageInput::Down { slot, pos }) => {
                 self.notes_down(cx, kit, paint, slot, pos);
                 true
             }
-            (PageId::Notifications, PageInput::Motion { t_us, pos, panel_moved }) => self.notes_motion(cx, kit, paint, t_us, pos, panel_moved),
-            (PageId::Notifications, PageInput::Up { panel_moved, .. }) => self.notes_up(cx, kit, paint, panel_moved),
+            (
+                PageId::Notifications,
+                PageInput::Motion {
+                    t_us,
+                    pos,
+                    panel_moved,
+                },
+            ) => self.notes_motion(cx, kit, paint, t_us, pos, panel_moved),
+            (PageId::Notifications, PageInput::Up { panel_moved, .. }) => {
+                self.notes_up(cx, kit, paint, panel_moved)
+            }
             (PageId::Notifications, PageInput::Cancel) => {
                 self.notes_cancel(cx, kit, paint);
                 true
             }
-            (PageId::Notifications, PageInput::Scroll { pos, delta }) => self.notes_scroll(cx, kit, paint, pos, delta.y),
-            (PageId::Notifications, PageInput::Key { sym, mods }) => self.notes_key(cx, kit, paint, sym, mods),
+            (PageId::Notifications, PageInput::Scroll { pos, delta }) => {
+                self.notes_scroll(cx, kit, paint, pos, delta.y)
+            }
+            (PageId::Notifications, PageInput::Key { sym, mods }) => {
+                self.notes_key(cx, kit, paint, sym, mods)
+            }
             (PageId::Media, input) => self.media_input(cx, kit, paint, input),
             (PageId::Calendar, input) => self.calendar_input(cx, kit, paint, input),
             (PageId::Tray, input) => self.tray_input(cx, kit, paint, input),
@@ -338,20 +404,41 @@ impl Panel {
                 self.cc_down(cx, kit, paint, slot, pos);
                 true
             }
-            (PageId::ControlCenter, PageInput::Motion { t_us, pos, panel_moved }) => self.cc_motion(cx, kit, paint, t_us, pos, panel_moved),
-            (PageId::ControlCenter, PageInput::Up { start, panel_moved }) => self.cc_up(cx, kit, paint, start, !panel_moved),
+            (
+                PageId::ControlCenter,
+                PageInput::Motion {
+                    t_us,
+                    pos,
+                    panel_moved,
+                },
+            ) => self.cc_motion(cx, kit, paint, t_us, pos, panel_moved),
+            (PageId::ControlCenter, PageInput::Up { start, panel_moved }) => {
+                self.cc_up(cx, kit, paint, start, !panel_moved)
+            }
             (PageId::ControlCenter, PageInput::Cancel) => {
                 self.cc_cancel(cx);
                 true
             }
-            (PageId::ControlCenter, PageInput::Scroll { delta, .. }) => self.cc_scroll(cx, kit, paint, delta.y),
+            (PageId::ControlCenter, PageInput::Scroll { delta, .. }) => {
+                self.cc_scroll(cx, kit, paint, delta.y)
+            }
             (PageId::ControlCenter, PageInput::Key { sym, mods }) => self.cc_key(cx, sym, mods),
             (PageId::ControlCenter, PageInput::KeyUp { sym }) => self.cc_key_up(cx, sym),
-            (PageId::Notifications | PageId::ControlCenter, PageInput::KeyUp { .. } | PageInput::Secondary { .. }) => false,
+            (
+                PageId::Notifications | PageId::ControlCenter,
+                PageInput::KeyUp { .. } | PageInput::Secondary { .. },
+            ) => false,
         }
     }
 
-    fn page_elements<R>(&mut self, page: PageId, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
+    fn page_elements<R>(
+        &mut self,
+        page: PageId,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        draw: &mut Draw<R>,
+        rect: Rectangle<i32, Logical>,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -388,7 +475,13 @@ impl Panel {
 
     /// Where the panel rests when fully out. While the tabs slide its height goes from one
     /// page's to the other's.
-    fn home(&mut self, kind: PanelKind, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Rectangle<i32, Logical> {
+    fn home(
+        &mut self,
+        kind: PanelKind,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+    ) -> Rectangle<i32, Logical> {
         let view = cx.viewport;
         let tabs = tabs(cx.settings, kit.providers, kind);
         let header = header_h(tabs.len());
@@ -402,21 +495,38 @@ impl Panel {
                 let mut size = self.page_size(tabs[a], cx, kit, paint, max_h);
                 if b != a {
                     let other = self.page_size(tabs[b], cx, kit, paint, max_h).h;
-                    size.h = (size.h as f64 + (other - size.h) as f64 * (pos - a as f64)).round() as i32;
+                    size.h =
+                        (size.h as f64 + (other - size.h) as f64 * (pos - a as f64)).round() as i32;
                 }
                 size.h += header;
-                Rectangle::new((view.loc.x + (view.size.w - size.w) / 2, view.loc.y + top).into(), size)
+                Rectangle::new(
+                    (view.loc.x + (view.size.w - size.w) / 2, view.loc.y + top).into(),
+                    size,
+                )
             }
             PanelKind::ControlCenter | PanelKind::Clipboard => {
                 let mut size = self.page_size(self.page_of(kind), cx, kit, paint, view.size.h);
                 size.h += header;
                 let margin = crate::control_center::MARGIN;
-                Rectangle::new((view.loc.x + view.size.w - margin - size.w, view.loc.y + cx.insets.top + margin / 2).into(), size)
+                Rectangle::new(
+                    (
+                        view.loc.x + view.size.w - margin - size.w,
+                        view.loc.y + cx.insets.top + margin / 2,
+                    )
+                        .into(),
+                    size,
+                )
             }
         }
     }
 
-    pub fn rect(&mut self, kind: PanelKind, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Option<Rectangle<i32, Logical>> {
+    pub fn rect(
+        &mut self,
+        kind: PanelKind,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+    ) -> Option<Rectangle<i32, Logical>> {
         if !self.shown(kind) {
             return None;
         }
@@ -428,7 +538,13 @@ impl Panel {
     }
 
     /// The panel below its tab header.
-    fn content_rect(&mut self, kind: PanelKind, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Option<Rectangle<i32, Logical>> {
+    fn content_rect(
+        &mut self,
+        kind: PanelKind,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+    ) -> Option<Rectangle<i32, Logical>> {
         let mut rect = self.rect(kind, cx, kit, paint)?;
         let header = header_h(tabs(cx.settings, kit.providers, kind).len());
         rect.loc.y += header;
@@ -437,13 +553,26 @@ impl Panel {
     }
 
     /// The page's part of the panel, below the tab header, while it is the page shown.
-    pub fn page_rect(&mut self, page: PageId, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Option<Rectangle<i32, Logical>> {
+    pub fn page_rect(
+        &mut self,
+        page: PageId,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+    ) -> Option<Rectangle<i32, Logical>> {
         let kind = self.kind.filter(|_| self.page() == Some(page))?;
         self.content_rect(kind, cx, kit, paint)
     }
 
     /// `y` is logical.
-    pub fn reveal_at(&mut self, kind: PanelKind, cx: &Cx, kit: &mut PageKit, paint: &mut Paint, y: f64) -> f64 {
+    pub fn reveal_at(
+        &mut self,
+        kind: PanelKind,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        y: f64,
+    ) -> f64 {
         let home = self.home(kind, cx, kit, paint);
         let bottom = (home.loc.y + home.size.h) as f64;
         y / bottom
@@ -452,7 +581,9 @@ impl Panel {
     pub fn claims(&self, event: TouchEvent) -> bool {
         match event {
             TouchEvent::Down { .. } => self.kind.is_some(),
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.finger.is_some_and(|f| f.slot == slot),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
+                self.finger.is_some_and(|f| f.slot == slot)
+            }
             TouchEvent::Frame | TouchEvent::Cancel => self.finger.is_some(),
         }
     }
@@ -483,7 +614,14 @@ impl Panel {
 
     /// The page takes the finger first; whatever it leaves moves the panel up or down. Over
     /// the tab header a tap picks a tab and a sideways swipe pulls the pages across.
-    pub fn touch(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, t_us: u64, event: TouchEvent) {
+    pub fn touch(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        t_us: u64,
+        event: TouchEvent,
+    ) {
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         let Some(kind) = self.kind else { return };
         let page = self.page_of(kind);
@@ -491,14 +629,25 @@ impl Panel {
         match event {
             TouchEvent::Down { slot, x, y } => {
                 let pos = cx.at(x, y);
-                match self.rect(kind, cx, kit, paint).filter(|r| r.to_f64().contains(pos)) {
+                match self
+                    .rect(kind, cx, kit, paint)
+                    .filter(|r| r.to_f64().contains(pos))
+                {
                     Some(rect) => {
                         let region = region_at(rect, header_h(count), pos);
                         let (from, target) = self.grab(now);
                         let mut pull = VelocityTracker::new(cx.config.velocity_window_us);
                         pull.push(t_us, from);
                         self.pull = Some(pull);
-                        self.finger = Some(PanelFinger { slot, start: pos, from, target, moved: false, region, switching: None });
+                        self.finger = Some(PanelFinger {
+                            slot,
+                            start: pos,
+                            from,
+                            target,
+                            moved: false,
+                            region,
+                            switching: None,
+                        });
                         if region == Region::Content {
                             self.page_input(page, cx, kit, paint, PageInput::Down { slot, pos });
                         }
@@ -509,12 +658,28 @@ impl Panel {
             TouchEvent::Motion { x, y, .. } => {
                 let pos = cx.at(x, y);
                 let Some(finger) = self.finger else { return };
-                if finger.region == Region::Content && self.page_input(page, cx, kit, paint, PageInput::Motion { t_us, pos, panel_moved: finger.moved }) {
+                if finger.region == Region::Content
+                    && self.page_input(
+                        page,
+                        cx,
+                        kit,
+                        paint,
+                        PageInput::Motion {
+                            t_us,
+                            pos,
+                            panel_moved: finger.moved,
+                        },
+                    )
+                {
                     return;
                 }
                 let threshold = cx.mm(cx.config.move_threshold_mm);
                 let d = pos - finger.start;
-                let across = finger.region == Region::Header && !finger.moved && count > 1 && d.x.abs() > threshold && d.x.abs() > d.y.abs();
+                let across = finger.region == Region::Header
+                    && !finger.moved
+                    && count > 1
+                    && d.x.abs() > threshold
+                    && d.x.abs() > d.y.abs();
                 if finger.switching.is_some() || across {
                     let from = match finger.switching {
                         Some(from) => from,
@@ -523,8 +688,13 @@ impl Panel {
                             self.slide.value(now)
                         }
                     };
-                    self.finger = Some(PanelFinger { switching: Some(from), ..finger });
-                    let w = self.rect(kind, cx, kit, paint).map_or(1.0, |r| r.size.w.max(1) as f64);
+                    self.finger = Some(PanelFinger {
+                        switching: Some(from),
+                        ..finger
+                    });
+                    let w = self
+                        .rect(kind, cx, kit, paint)
+                        .map_or(1.0, |r| r.size.w.max(1) as f64);
                     let pulled = from - d.x / w;
                     if let Some(swipe) = &mut self.swipe {
                         swipe.push(t_us, pulled);
@@ -533,7 +703,10 @@ impl Panel {
                     return;
                 }
                 if finger.moved || d.y.abs() > threshold {
-                    self.finger = Some(PanelFinger { moved: true, ..finger });
+                    self.finger = Some(PanelFinger {
+                        moved: true,
+                        ..finger
+                    });
                     let home = self.home(kind, cx, kit, paint);
                     let bottom = (home.loc.y + home.size.h) as f64;
                     let raw = finger.from + d.y / bottom;
@@ -544,7 +717,9 @@ impl Panel {
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some(finger) = self.finger.take() else { return };
+                let Some(finger) = self.finger.take() else {
+                    return;
+                };
                 let pull = self.pull.take();
                 if !finger.moved {
                     self.resume(finger.target, now, omega);
@@ -561,12 +736,27 @@ impl Panel {
                     if count > 1
                         && let Some(rect) = self.rect(kind, cx, kit, paint)
                     {
-                        let cells = tabs::header_cells(paint, rect, &tabs(cx.settings, kit.providers, kind));
+                        let cells = tabs::header_cells(
+                            paint,
+                            rect,
+                            &tabs(cx.settings, kit.providers, kind),
+                        );
                         self.go_tab(cx, kit, tab_at(&cells, finger.start.x), 0.0);
                     }
                     return;
                 }
-                if finger.region == Region::Content && self.page_input(page, cx, kit, paint, PageInput::Up { start: finger.start, panel_moved: finger.moved }) {
+                if finger.region == Region::Content
+                    && self.page_input(
+                        page,
+                        cx,
+                        kit,
+                        paint,
+                        PageInput::Up {
+                            start: finger.start,
+                            panel_moved: finger.moved,
+                        },
+                    )
+                {
                     return;
                 }
                 if finger.moved {
@@ -583,7 +773,10 @@ impl Panel {
                 if let Some(finger) = finger
                     && finger.switching.is_some()
                 {
-                    let index = tabs(cx.settings, kit.providers, kind).iter().position(|t| *t == self.tab).unwrap_or(0);
+                    let index = tabs(cx.settings, kit.providers, kind)
+                        .iter()
+                        .position(|t| *t == self.tab)
+                        .unwrap_or(0);
                     self.go_tab(cx, kit, index, 0.0);
                 }
                 self.page_input(page, cx, kit, paint, PageInput::Cancel);
@@ -593,13 +786,27 @@ impl Panel {
     }
 
     /// The wheel over a panel is the panel's, whether or not its page scrolls.
-    pub fn scroll(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, pos: Point<f64, Logical>, delta: Point<f64, Logical>) -> bool {
+    pub fn scroll(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        pos: Point<f64, Logical>,
+        delta: Point<f64, Logical>,
+    ) -> bool {
         let Some(kind) = self.kind else { return false };
         let page = self.page_of(kind);
-        if !self.rect(kind, cx, kit, paint).is_some_and(|r| r.to_f64().contains(pos)) {
+        if !self
+            .rect(kind, cx, kit, paint)
+            .is_some_and(|r| r.to_f64().contains(pos))
+        {
             return false;
         }
-        if self.page_rect(page, cx, kit, paint).is_some_and(|r| r.to_f64().contains(pos)) && self.page_input(page, cx, kit, paint, PageInput::Scroll { pos, delta }) {
+        if self
+            .page_rect(page, cx, kit, paint)
+            .is_some_and(|r| r.to_f64().contains(pos))
+            && self.page_input(page, cx, kit, paint, PageInput::Scroll { pos, delta })
+        {
             cx.redraw();
         }
         true
@@ -607,8 +814,17 @@ impl Panel {
 
     /// A key goes to the panel shown on this display before the app: the tabs' keys, then the
     /// page. True if either took it.
-    pub fn key(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, sym: Keysym, mods: ModifiersState) -> bool {
-        let Some(kind) = self.kind.filter(|k| self.is_open(*k)) else { return false };
+    pub fn key(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        sym: Keysym,
+        mods: ModifiersState,
+    ) -> bool {
+        let Some(kind) = self.kind.filter(|k| self.is_open(*k)) else {
+            return false;
+        };
         let tabs = tabs(cx.settings, kit.providers, kind);
         if tabs.len() > 1
             && let Some((step, wraps)) = tab_step(sym, mods)
@@ -630,51 +846,121 @@ impl Panel {
         false
     }
 
-    pub fn render<R>(&mut self, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
+    pub fn render<R>(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        draw: &mut Draw<R>,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
         let mut elements = Vec::new();
-        let Some(kind) = self.kind else { return elements };
-        let (Some(panel), Some(content)) = (self.rect(kind, cx, kit, draw.paint), self.content_rect(kind, cx, kit, draw.paint)) else { return elements };
+        let Some(kind) = self.kind else {
+            return elements;
+        };
+        let (Some(panel), Some(content)) = (
+            self.rect(kind, cx, kit, draw.paint),
+            self.content_rect(kind, cx, kit, draw.paint),
+        ) else {
+            return elements;
+        };
         let tabs = tabs(cx.settings, kit.providers, kind);
-        let pos = if tabs.len() > 1 { self.slide.value(cx.frame) } else { 0.0 };
-        let at = tabs.iter().position(|t| *t == self.page_of(kind)).unwrap_or(0);
+        let pos = if tabs.len() > 1 {
+            self.slide.value(cx.frame)
+        } else {
+            0.0
+        };
+        let at = tabs
+            .iter()
+            .position(|t| *t == self.page_of(kind))
+            .unwrap_or(0);
         if (pos - at as f64).abs() < crate::motion::SETTLED {
             elements.extend(self.page_elements(tabs[at], cx, kit, draw, content));
         } else {
             let view = cx.viewport.size.h;
-            let max_h = view - cx.insets.top - crate::notify::LIST_PAD * 3 / 2 - header_h(tabs.len());
+            let max_h =
+                view - cx.insets.top - crate::notify::LIST_PAD * 3 / 2 - header_h(tabs.len());
             self.clip = Some(content);
             let clip = content.to_physical_precise_round(draw.scale);
-            for (i, page) in tabs.iter().enumerate().filter(|(i, _)| (pos - *i as f64).abs() < 1.0) {
+            for (i, page) in tabs
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| (pos - *i as f64).abs() < 1.0)
+            {
                 let size = self.page_size(*page, cx, kit, draw.paint, max_h);
                 let x = content.loc.x + ((i as f64 - pos) * content.size.w as f64).round() as i32;
-                let rect = Rectangle::new((x, content.loc.y).into(), (content.size.w, size.h).into());
+                let rect =
+                    Rectangle::new((x, content.loc.y).into(), (content.size.w, size.h).into());
                 let page = self.page_elements(*page, cx, kit, draw, rect);
                 elements.extend(crate::draw::cropped(page, clip, draw.scale));
             }
             self.clip = None;
         }
-        let Draw { renderer, paint, scale, .. } = draw;
+        let Draw {
+            renderer,
+            paint,
+            scale,
+            ..
+        } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         if tabs.len() > 1 {
-            elements.extend(tab_header_elements(paint, renderer, scale, panel, &tabs, pos));
+            elements.extend(tab_header_elements(
+                paint, renderer, scale, panel, &tabs, pos,
+            ));
         }
         let radius = crate::parts::radius(RADIUS_LARGE);
         let mut backdrop = Vec::new();
         if crate::parts::outlined() {
             let (inner, r) = crate::parts::inside(panel, radius);
-            backdrop.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, inner, r, pal().panel_bg, scale, 1.0));
+            backdrop.extend(crate::draw::rounded_slab(
+                paint,
+                renderer,
+                &mut self.bg,
+                inner,
+                r,
+                pal().panel_bg,
+                scale,
+                1.0,
+            ));
             if crate::parts::see_through(pal().panel_bg) {
-                backdrop.extend(paint.ring(panel.size, radius, crate::parts::edge(), pal().edge, scale).shell(renderer, panel.loc, scale, 1.0));
+                backdrop.extend(
+                    paint
+                        .ring(panel.size, radius, crate::parts::edge(), pal().edge, scale)
+                        .shell(renderer, panel.loc, scale, 1.0),
+                );
             } else {
-                backdrop.extend(crate::draw::rounded_slab(paint, renderer, &mut self.edge, panel, radius, pal().edge, scale, 1.0));
+                backdrop.extend(crate::draw::rounded_slab(
+                    paint,
+                    renderer,
+                    &mut self.edge,
+                    panel,
+                    radius,
+                    pal().edge,
+                    scale,
+                    1.0,
+                ));
             }
         } else {
-            backdrop.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, panel, radius, pal().panel_bg, scale, 1.0));
+            backdrop.extend(crate::draw::rounded_slab(
+                paint,
+                renderer,
+                &mut self.bg,
+                panel,
+                radius,
+                pal().panel_bg,
+                scale,
+                1.0,
+            ));
         }
-        elements.extend(crate::parts::glassed(panel, radius, pal().panel_bg, scale, 1.0, backdrop));
+        elements.extend(crate::parts::glassed(
+            panel,
+            radius,
+            pal().panel_bg,
+            scale,
+            1.0,
+            backdrop,
+        ));
         elements
     }
 }
@@ -688,37 +974,87 @@ impl Subline {
 
     /// The notifications panel's tabs, for IPC: where each is on the display at hand.
     pub fn panel_tabs_state(&mut self) -> Vec<subline_ipc::ButtonRect> {
-        let Some(here) = self.here_at_hand().filter(|_| self.desk().shell.panel.is_open(PanelKind::Notifications)) else { return Vec::new() };
+        let Some(here) = self
+            .here_at_hand()
+            .filter(|_| self.desk().shell.panel.is_open(PanelKind::Notifications))
+        else {
+            return Vec::new();
+        };
         self.with_panel(&here, false, |panel, cx, kit, paint, _| {
             let pages = tabs(cx.settings, kit.providers, PanelKind::Notifications);
-            let Some(rect) = panel.rect(PanelKind::Notifications, cx, kit, paint).filter(|_| pages.len() > 1) else { return Vec::new() };
+            let Some(rect) = panel
+                .rect(PanelKind::Notifications, cx, kit, paint)
+                .filter(|_| pages.len() > 1)
+            else {
+                return Vec::new();
+            };
             let origin = cx.viewport.loc;
             let cells = tabs::header_cells(paint, rect, &pages);
-            pages.iter().zip(cells).map(|(page, r)| subline_ipc::ButtonRect { name: page.name().into(), rect: [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h] }).collect()
+            pages
+                .iter()
+                .zip(cells)
+                .map(|(page, r)| subline_ipc::ButtonRect {
+                    name: page.name().into(),
+                    rect: [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h],
+                })
+                .collect()
         })
     }
 
     /// `f` with display `here`'s panel, what its pages read, and the drawing tools.
-    pub fn with_panel<T>(&mut self, here: &Here, cc: bool, f: impl FnOnce(&mut Panel, &mut Cx, &mut PageKit, &mut Paint, &mut crate::icons::Icons) -> T) -> T {
+    pub fn with_panel<T>(
+        &mut self,
+        here: &Here,
+        cc: bool,
+        f: impl FnOnce(&mut Panel, &mut Cx, &mut PageKit, &mut Paint, &mut crate::icons::Icons) -> T,
+    ) -> T {
         let cc = cc.then(|| self.cc_facts());
-        let clip = self.displays.list.get(here.display).is_some_and(|d| d.desk.shell.panel.shown(PanelKind::Clipboard)).then(|| self.clip_facts());
+        let clip = self
+            .displays
+            .list
+            .get(here.display)
+            .is_some_and(|d| d.desk.shell.panel.shown(PanelKind::Clipboard))
+            .then(|| self.clip_facts());
         let attention = self.attention_rows();
         self.parts(here, |p| {
-            let mut kit = PageKit { notes: &mut *p.notes, providers: &mut *p.providers, cc, clip, attention };
-            f(&mut p.desk.shell.panel, &mut p.cx, &mut kit, &mut *p.paint, &mut *p.icons)
+            let mut kit = PageKit {
+                notes: &mut *p.notes,
+                providers: &mut *p.providers,
+                cc,
+                clip,
+                attention,
+            };
+            f(
+                &mut p.desk.shell.panel,
+                &mut p.cx,
+                &mut kit,
+                &mut *p.paint,
+                &mut *p.icons,
+            )
         })
     }
 
     /// Whether the panel out on `here`'s display lies over `at`: what is drawn under it there
     /// (the tour's card) does not take that finger.
     pub fn panel_covers(&mut self, here: &Here, at: Point<f64, Logical>) -> bool {
-        self.with_panel(here, false, |panel, cx, kit, paint, _| panel.kind.is_some_and(|kind| panel.rect(kind, cx, kit, paint).is_some_and(|r| r.to_f64().contains(at))))
+        self.with_panel(here, false, |panel, cx, kit, paint, _| {
+            panel.kind.is_some_and(|kind| {
+                panel
+                    .rect(kind, cx, kit, paint)
+                    .is_some_and(|r| r.to_f64().contains(at))
+            })
+        })
     }
 
     /// `f` with the panel of the display at hand.
-    pub(crate) fn with_panel_here<T>(&mut self, f: impl FnOnce(&mut Panel, &mut Cx, &mut PageKit, &mut Paint) -> T) -> Option<T> {
+    pub(crate) fn with_panel_here<T>(
+        &mut self,
+        f: impl FnOnce(&mut Panel, &mut Cx, &mut PageKit, &mut Paint) -> T,
+    ) -> Option<T> {
         let here = self.here_at_hand()?;
-        Some(self.with_panel(&here, false, |panel, cx, kit, paint, _| f(panel, cx, kit, paint)))
+        Some(self.with_panel(&here, false, |panel, cx, kit, paint, _| {
+            f(panel, cx, kit, paint)
+        }))
     }
 
     /// Every page's motion, on every display; and the tabs: one turned off is left.
@@ -744,17 +1080,44 @@ impl Subline {
     pub fn pages_watch(&mut self, now: Instant) {
         let tabs = self.panel_tabs(PanelKind::Notifications);
         let shown = !self.power.display_off && !self.lock.locked;
-        let seeing = |page| if shown { self.panels().filter(|p| p.sees_page(&tabs, page, now)).count() } else { 0 };
+        let seeing = |page| {
+            if shown {
+                self.panels()
+                    .filter(|p| p.sees_page(&tabs, page, now))
+                    .count()
+            } else {
+                0
+            }
+        };
         let (monitor, media) = (seeing(PageId::Monitor), seeing(PageId::Media));
         self.providers_watch(Consumer::Monitor, monitor);
         // A screen off shows no top bar: its battery, network and Bluetooth wait for it to come on.
         self.providers_watch(Consumer::TopBar, (!self.power.display_off) as usize);
-        let bars = if shown && self.top_bar_reserve() > 0 && self.settings.flag("top_bar.monitor") { (0..self.displays.list.len()).filter(|&d| !self.top_bar_covered(d)).count() } else { 0 };
+        let bars = if shown && self.top_bar_reserve() > 0 && self.settings.flag("top_bar.monitor") {
+            (0..self.displays.list.len())
+                .filter(|&d| !self.top_bar_covered(d))
+                .count()
+        } else {
+            0
+        };
         self.providers_watch(Consumer::TopBarMonitor, bars);
-        let audio = shown && self.top_bar_reserve() > 0 && self.settings.text("top_bar.marks").split([',', ' ']).any(|w| w == "mic" || w == "volume");
+        let audio = shown
+            && self.top_bar_reserve() > 0
+            && self
+                .settings
+                .text("top_bar.marks")
+                .split([',', ' '])
+                .any(|w| w == "mic" || w == "volume");
         self.providers_watch(Consumer::TopBarAudio, audio as usize);
         self.providers_watch(Consumer::Media, media);
-        let mut calendars: Vec<_> = if shown { self.panels().filter(|p| p.sees_page(&tabs, PageId::Calendar, now)).map(|p| p.calendar_days(now)).collect() } else { Vec::new() };
+        let mut calendars: Vec<_> = if shown {
+            self.panels()
+                .filter(|p| p.sees_page(&tabs, PageId::Calendar, now))
+                .map(|p| p.calendar_days(now))
+                .collect()
+        } else {
+            Vec::new()
+        };
         // The own lock screen shows today, and the battery.
         let lock = self.lock.locked && self.lock.holder.own() && !self.power.display_off;
         if lock && let Some(day) = crate::lock::today() {
@@ -762,12 +1125,19 @@ impl Subline {
         }
         self.providers_watch(Consumer::Lock, lock as usize);
         self.providers_watch(Consumer::Calendar, calendars.len());
-        let days = calendars.into_iter().reduce(|(a, b), (c, d)| (a.min(c), b.max(d)));
+        let days = calendars
+            .into_iter()
+            .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)));
         self.providers.calendar_want(days);
     }
 
     pub fn pages_animating(&self) -> bool {
-        self.notes_animating() || self.cc_animating() || self.panels().any(|p| p.slide.motion.is_moving() || p.calendar.animating() || p.clips.animating()) || self.tray_animating()
+        self.notes_animating()
+            || self.cc_animating()
+            || self.panels().any(|p| {
+                p.slide.motion.is_moving() || p.calendar.animating() || p.clips.animating()
+            })
+            || self.tray_animating()
     }
 
     /// `y` is logical.
@@ -784,26 +1154,44 @@ impl Subline {
     /// The notifications panel opened on `page`, if it has that tab.
     pub fn panel_open_tab(&mut self, page: PageId) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        let Some(index) = self.panel_tabs(PanelKind::Notifications).iter().position(|t| *t == page) else { return };
-        self.desk_mut().shell.panel.open_tab(page, index, now, omega);
+        let Some(index) = self
+            .panel_tabs(PanelKind::Notifications)
+            .iter()
+            .position(|t| *t == page)
+        else {
+            return;
+        };
+        self.desk_mut()
+            .shell
+            .panel
+            .open_tab(page, index, now, omega);
     }
 
     /// A finger on display `here`'s panel.
     pub fn panel_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
-        self.with_panel(here, false, |panel, cx, kit, paint, _| panel.touch(cx, kit, paint, t_us, event));
+        self.with_panel(here, false, |panel, cx, kit, paint, _| {
+            panel.touch(cx, kit, paint, t_us, event)
+        });
     }
 
     /// The wheel over a panel is the panel's, whether or not its page scrolls.
     pub fn panel_scroll(&mut self, pos: Point<f64, Logical>, delta: Point<f64, Logical>) -> bool {
-        self.with_panel_here(|panel, cx, kit, paint| panel.scroll(cx, kit, paint, pos, delta)).unwrap_or(false)
+        self.with_panel_here(|panel, cx, kit, paint| panel.scroll(cx, kit, paint, pos, delta))
+            .unwrap_or(false)
     }
 
     /// The right button on the panel at hand: its page's, if the page does anything with it.
     pub fn panel_secondary(&mut self, pos: Point<f64, Logical>) {
         self.with_panel_here(|panel, cx, kit, paint| {
-            let Some(kind) = panel.kind.filter(|k| panel.is_open(*k)) else { return };
+            let Some(kind) = panel.kind.filter(|k| panel.is_open(*k)) else {
+                return;
+            };
             let page = panel.page_of(kind);
-            if panel.page_rect(page, cx, kit, paint).is_some_and(|r| r.to_f64().contains(pos)) && panel.page_input(page, cx, kit, paint, PageInput::Secondary { pos }) {
+            if panel
+                .page_rect(page, cx, kit, paint)
+                .is_some_and(|r| r.to_f64().contains(pos))
+                && panel.page_input(page, cx, kit, paint, PageInput::Secondary { pos })
+            {
                 cx.redraw();
             }
         });
@@ -811,7 +1199,8 @@ impl Subline {
 
     /// A key goes to the panel shown on this display before the app.
     pub fn panel_key(&mut self, sym: Keysym, mods: ModifiersState) -> bool {
-        self.with_panel_here(|panel, cx, kit, paint| panel.key(cx, kit, paint, sym, mods)).unwrap_or(false)
+        self.with_panel_here(|panel, cx, kit, paint| panel.key(cx, kit, paint, sym, mods))
+            .unwrap_or(false)
     }
 
     /// A key let go, for the page that took its press.
@@ -824,12 +1213,29 @@ impl Subline {
         .unwrap_or(false)
     }
 
-    pub fn panel_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn panel_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
-        let cc = self.displays.list[here.display].desk.shell.panel.page() == Some(PageId::ControlCenter);
-        self.with_panel(here, cc, |panel, cx, kit, paint, icons| panel.render(cx, kit, &mut Draw { renderer, paint, icons, scale }))
+        let cc =
+            self.displays.list[here.display].desk.shell.panel.page() == Some(PageId::ControlCenter);
+        self.with_panel(here, cc, |panel, cx, kit, paint, icons| {
+            panel.render(
+                cx,
+                kit,
+                &mut Draw {
+                    renderer,
+                    paint,
+                    icons,
+                    scale,
+                },
+            )
+        })
     }
 }
 
@@ -846,7 +1252,11 @@ mod tests {
         assert_eq!(panel.page(), Some(PageId::Monitor));
         assert!(panel.showing(PageId::Monitor));
         panel.settle(PanelKind::ControlCenter, true, Instant::now(), 20.0);
-        assert_eq!(panel.page(), Some(PageId::ControlCenter), "control center has no tabs");
+        assert_eq!(
+            panel.page(),
+            Some(PageId::ControlCenter),
+            "control center has no tabs"
+        );
         assert_eq!(panel.tab, PageId::Monitor);
     }
 
@@ -857,15 +1267,30 @@ mod tests {
         assert!(panel.release(PanelKind::Notifications, 3.0, now, 0.0, 20.0));
         let velocity = panel.reveal.slide.motion.velocity(now);
         assert!((velocity - 3.0).abs() < 1e-6, "{velocity}");
-        assert!(!panel.release(PanelKind::Notifications, -3.0, now, 0.0, 20.0), "a third short of open closes");
+        assert!(
+            !panel.release(PanelKind::Notifications, -3.0, now, 0.0, 20.0),
+            "a third short of open closes"
+        );
         panel.drag(PanelKind::Notifications, 0.4);
-        assert!(panel.release(PanelKind::Notifications, 0.0, now, 0.0, 20.0), "closing, a third out opens it again");
+        assert!(
+            panel.release(PanelKind::Notifications, 0.0, now, 0.0, 20.0),
+            "closing, a third out opens it again"
+        );
         panel.drag(PanelKind::Notifications, 0.6);
-        assert!(!panel.release(PanelKind::Notifications, 0.0, now, 0.0, 20.0), "open, a third in closes it");
+        assert!(
+            !panel.release(PanelKind::Notifications, 0.0, now, 0.0, 20.0),
+            "open, a third in closes it"
+        );
         panel.drag(PanelKind::Notifications, 0.2);
-        assert!(panel.release(PanelKind::Notifications, 1.0, now, 0.4, 20.0), "a flick opens it short of a third");
+        assert!(
+            panel.release(PanelKind::Notifications, 1.0, now, 0.4, 20.0),
+            "a flick opens it short of a third"
+        );
         panel.drag(PanelKind::Notifications, 0.8);
-        assert!(!panel.release(PanelKind::Notifications, -1.0, now, 0.4, 20.0), "and closes it short of a third in");
+        assert!(
+            !panel.release(PanelKind::Notifications, -1.0, now, 0.4, 20.0),
+            "and closes it short of a third in"
+        );
     }
 
     #[test]
@@ -881,7 +1306,10 @@ mod tests {
         assert_eq!(panel.reveal(much_later), from, "held where it was");
         panel.resume(target, much_later, 20.0);
         assert!(panel.is_open(PanelKind::ControlCenter));
-        assert!(panel.reveal(much_later + std::time::Duration::from_secs(2)) > 0.999, "tapped, it goes on out");
+        assert!(
+            panel.reveal(much_later + std::time::Duration::from_secs(2)) > 0.999,
+            "tapped, it goes on out"
+        );
     }
 
     #[test]
@@ -891,7 +1319,10 @@ mod tests {
         let mut t = now + std::time::Duration::from_secs(2);
         while panel.tick(t) {}
         panel.settle(PanelKind::ControlCenter, true, t, 20.0);
-        assert!(panel.shown(PanelKind::Notifications) && !panel.reveal.is_open(), "notifications go in first");
+        assert!(
+            panel.shown(PanelKind::Notifications) && !panel.reveal.is_open(),
+            "notifications go in first"
+        );
         let mut came = None;
         while panel.tick(t) {
             if came.is_none() && panel.shown(PanelKind::ControlCenter) {
@@ -899,11 +1330,17 @@ mod tests {
             }
             t += std::time::Duration::from_millis(8);
         }
-        assert!(came.is_some_and(|r| r < 0.1), "control center starts from tucked away: {came:?}");
+        assert!(
+            came.is_some_and(|r| r < 0.1),
+            "control center starts from tucked away: {came:?}"
+        );
         assert!(panel.is_open(PanelKind::ControlCenter) && panel.reveal(t) > 0.999);
         panel.settle(PanelKind::Notifications, true, t, 20.0);
         panel.settle(PanelKind::ControlCenter, true, t, 20.0);
-        assert!(panel.is_open(PanelKind::ControlCenter), "called back before it went, it stays");
+        assert!(
+            panel.is_open(PanelKind::ControlCenter),
+            "called back before it went, it stays"
+        );
     }
 
     #[test]

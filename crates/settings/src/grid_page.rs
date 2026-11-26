@@ -25,7 +25,9 @@ const GRIDS: usize = 9;
 /// The sizes a grid can have of its own, as (rows, columns): odd, by columns then rows.
 fn sizes() -> Vec<(usize, usize)> {
     let odd = || (1..=9).step_by(2);
-    odd().flat_map(|columns| odd().map(move |rows| (rows, columns))).collect()
+    odd()
+        .flat_map(|columns| odd().map(move |rows| (rows, columns)))
+        .collect()
 }
 
 fn size_label((rows, columns): (usize, usize)) -> String {
@@ -34,17 +36,31 @@ fn size_label((rows, columns): (usize, usize)) -> String {
 
 /// The size row's choices: the shared size first, then `sizes()`.
 fn size_labels(settings: &Settings) -> Vec<String> {
-    std::iter::once(tr!("workspaces-size-default", size = size_label(settings.default_grid_size()))).chain(sizes().into_iter().map(size_label)).collect()
+    std::iter::once(tr!(
+        "workspaces-size-default",
+        size = size_label(settings.default_grid_size())
+    ))
+    .chain(sizes().into_iter().map(size_label))
+    .collect()
 }
 
 /// Which of the size row's choices grid `g` has.
 fn size_choice(settings: &Settings, g: usize) -> u32 {
-    settings.grid_sizes.get(&(g + 1)).and_then(|s| sizes().iter().position(|t| t == s)).map_or(0, |i| i as u32 + 1)
+    settings
+        .grid_sizes
+        .get(&(g + 1))
+        .and_then(|s| sizes().iter().position(|t| t == s))
+        .map_or(0, |i| i as u32 + 1)
 }
 
 /// A name row's title: the cell's number and place, counted the way Mod+number counts.
 fn name_title(i: usize, (_, columns): (usize, usize)) -> String {
-    tr!("workspaces-name-cell", n = i + 1, row = i / columns + 1, column = i % columns + 1)
+    tr!(
+        "workspaces-name-cell",
+        n = i + 1,
+        row = i / columns + 1,
+        column = i % columns + 1
+    )
 }
 
 /// Grid `grid`'s cell names (counted from 0), one for every name row and the rest after.
@@ -86,7 +102,11 @@ pub fn grid(ctx: &mut PageCtx) -> adw::PreferencesPage {
             filling.set(true);
             let labels = size_labels(settings);
             if size_list.string(0).is_none_or(|first| first != labels[0]) {
-                size_list.splice(0, size_list.n_items(), &labels.iter().map(String::as_str).collect::<Vec<_>>());
+                size_list.splice(
+                    0,
+                    size_list.n_items(),
+                    &labels.iter().map(String::as_str).collect::<Vec<_>>(),
+                );
             }
             size.set_selected(size_choice(settings, g));
             filling.set(false);
@@ -107,7 +127,9 @@ pub fn grid(ctx: &mut PageCtx) -> adw::PreferencesPage {
 
 /// Grids 1 to 9 to pick one from, whether it exists now or not.
 fn grid_pick(about: &str) -> adw::ComboRow {
-    let labels: Vec<String> = (1..=GRIDS).map(|g| tr!("workspaces-grid-n", n = g)).collect();
+    let labels: Vec<String> = (1..=GRIDS)
+        .map(|g| tr!("workspaces-grid-n", n = g))
+        .collect();
     let pick = combo_row(&tr!("workspaces-grid"), &labels, None);
     pick.set_subtitle(about);
     pick
@@ -129,7 +151,8 @@ pub fn cell(ctx: &mut PageCtx) -> adw::PreferencesPage {
         .map(|i| {
             let row = adw::EntryRow::new();
             row.set_title(&name_title(i, first_size));
-            let (file, names, pick, filling) = (file.clone(), names.clone(), pick.clone(), filling.clone());
+            let (file, names, pick, filling) =
+                (file.clone(), names.clone(), pick.clone(), filling.clone());
             row.connect_changed(move |row| {
                 if file.updating() || filling.get() {
                     return;
@@ -186,7 +209,9 @@ mod tests {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
             assert_eq!(name_title(4, (3, 3)), "칸 5 · 2줄 2번째");
         });
-        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(name_title(4, (3, 3)), "Cell 5 · row 2, column 2"));
+        subline_i18n::with_lang(subline_i18n::Lang::En, || {
+            assert_eq!(name_title(4, (3, 3)), "Cell 5 · row 2, column 2")
+        });
     }
 
     #[test]
@@ -203,7 +228,11 @@ mod tests {
         let choice = size_choice(&settings, 1) as usize;
         assert_eq!(sizes()[choice - 1], (5, 3));
         assert_eq!(size_labels(&settings)[choice], "3열 × 5줄");
-        assert_eq!(sizes()[size_choice(&settings, 2) as usize - 1], (5, 5), "even rounds up");
+        assert_eq!(
+            sizes()[size_choice(&settings, 2) as usize - 1],
+            (5, 5),
+            "even rounds up"
+        );
         assert_eq!(settings.grid_size(1), (5, 3));
     }
 

@@ -24,14 +24,20 @@ struct Behind {
 pub enum Told {
     Began,
     /// The worst of it, and how many events came late.
-    Ended { worst: Duration, events: u32 },
+    Ended {
+        worst: Duration,
+        events: u32,
+    },
 }
 
 impl Lag {
     pub fn heard(&mut self, lag: Duration) -> Option<Told> {
         match (&mut self.behind, lag >= BEHIND) {
             (None, true) => {
-                self.behind = Some(Behind { worst: lag, events: 1 });
+                self.behind = Some(Behind {
+                    worst: lag,
+                    events: 1,
+                });
                 Some(Told::Began)
             }
             (Some(b), true) => {
@@ -77,7 +83,9 @@ pub fn stamp<I: InputBackend>(event: &InputEvent<I>) -> Option<(u64, I::Device)>
         InputEvent::GestureHoldBegin { event } => of(event),
         InputEvent::GestureHoldEnd { event } => of(event),
         InputEvent::SwitchToggle { event } => of(event),
-        InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. } | InputEvent::Special(_) => None,
+        InputEvent::DeviceAdded { .. }
+        | InputEvent::DeviceRemoved { .. }
+        | InputEvent::Special(_) => None,
     }
 }
 
@@ -96,7 +104,13 @@ mod tests {
         assert_eq!(lag.heard(ms(320)), Some(Told::Began));
         assert_eq!(lag.heard(ms(900)), None, "once");
         assert_eq!(lag.heard(ms(150)), None);
-        assert_eq!(lag.heard(ms(2)), Some(Told::Ended { worst: ms(900), events: 3 }));
+        assert_eq!(
+            lag.heard(ms(2)),
+            Some(Told::Ended {
+                worst: ms(900),
+                events: 3
+            })
+        );
         assert_eq!(lag.heard(ms(2)), None);
     }
 }

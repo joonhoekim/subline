@@ -17,11 +17,15 @@ use smithay::{
         Bind, Frame as _, Offscreen, Renderer as _,
         damage::OutputDamageTracker,
         element::{Element, Id, Kind, RenderElement, RenderElementStates},
-        gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName},
+        gles::{
+            GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName,
+        },
         utils::{CommitCounter, DamageSet, OpaqueRegions},
     },
     output::Output,
-    utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
+    utils::{
+        Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap,
+    },
 };
 use subline_config::file::Watch;
 
@@ -39,13 +43,27 @@ pub const TILES: usize = 16;
 /// A frame for shaders to read. Sampled past its edge it gives the edge, as Hyprland's screen
 /// does: a shader that reads off-screen (curvature, noise offsets) does not see the other side
 /// tiled in.
-fn screen_texture(renderer: &mut GlesRenderer, size: Size<i32, Physical>) -> Result<GlesTexture, GlesError> {
+fn screen_texture(
+    renderer: &mut GlesRenderer,
+    size: Size<i32, Physical>,
+) -> Result<GlesTexture, GlesError> {
     use smithay::backend::renderer::gles::ffi;
-    let texture: GlesTexture = renderer.create_buffer(smithay::backend::allocator::Fourcc::Abgr8888, (size.w, size.h).into())?;
+    let texture: GlesTexture = renderer.create_buffer(
+        smithay::backend::allocator::Fourcc::Abgr8888,
+        (size.w, size.h).into(),
+    )?;
     renderer.with_context(|gl| unsafe {
         gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
-        gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE as i32);
-        gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE as i32);
+        gl.TexParameteri(
+            ffi::TEXTURE_2D,
+            ffi::TEXTURE_WRAP_S,
+            ffi::CLAMP_TO_EDGE as i32,
+        );
+        gl.TexParameteri(
+            ffi::TEXTURE_2D,
+            ffi::TEXTURE_WRAP_T,
+            ffi::CLAMP_TO_EDGE as i32,
+        );
         gl.BindTexture(ffi::TEXTURE_2D, 0);
     })?;
     Ok(texture)
@@ -54,8 +72,21 @@ fn screen_texture(renderer: &mut GlesRenderer, size: Size<i32, Physical>) -> Res
 /// The uniforms a screen shader may read, as the program is compiled with them: those
 /// `Inputs::uniforms` sets.
 pub fn uniform_names() -> Vec<UniformName<'static>> {
-    let inputs = Inputs { time: 0.0, size: (0.0, 0.0), output: 0, pointer: (0.0, 0.0), presses: Vec::new(), never: 0.0, tiles: Vec::new(), tint: Tint::default() };
-    inputs.uniforms().into_iter().map(|u| UniformName::new(u.name, u.value.type_())).collect()
+    let inputs = Inputs {
+        time: 0.0,
+        size: (0.0, 0.0),
+        output: 0,
+        pointer: (0.0, 0.0),
+        presses: Vec::new(),
+        never: 0.0,
+        tiles: Vec::new(),
+        tint: Tint::default(),
+    };
+    inputs
+        .uniforms()
+        .into_iter()
+        .map(|u| UniformName::new(u.name, u.value.type_()))
+        .collect()
 }
 
 const COLOR_ROWS: [&str; 3] = ["subline_r", "subline_g", "subline_b"];
@@ -82,7 +113,11 @@ pub struct Tint {
 
 impl Default for Tint {
     fn default() -> Self {
-        Self { rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], invert: 0.0, white: [1.0, 0.0, 0.0, 1.0] }
+        Self {
+            rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            invert: 0.0,
+            white: [1.0, 0.0, 0.0, 1.0],
+        }
     }
 }
 
@@ -120,7 +155,12 @@ pub struct Inputs {
 impl Inputs {
     /// What a shader that does not read the time sees change.
     fn steady(&self) -> Self {
-        Self { time: 0.0, never: 0.0, presses: self.presses.iter().map(|(at, _)| (*at, 0.0)).collect(), ..self.clone() }
+        Self {
+            time: 0.0,
+            never: 0.0,
+            presses: self.presses.iter().map(|(at, _)| (*at, 0.0)).collect(),
+            ..self.clone()
+        }
     }
 
     pub fn uniforms(&self) -> Vec<Uniform<'static>> {
@@ -134,23 +174,47 @@ impl Inputs {
             Uniform::new("pointer_position", self.pointer),
         ];
         for i in 0..PRESSES {
-            let (at, age) = self.presses.get(i).copied().unwrap_or(((0.0, 0.0), self.never));
+            let (at, age) = self
+                .presses
+                .get(i)
+                .copied()
+                .unwrap_or(((0.0, 0.0), self.never));
             u.push(Uniform::new(format!("pointer_pressed_positions[{i}]"), at));
             u.push(Uniform::new(format!("pointer_pressed_times[{i}]"), age));
         }
         let focus = self.tiles.iter().find(|t| t.2).map_or([0.0; 4], |t| t.0);
-        u.push(Uniform::new("subline_tile_count", self.tiles.len().min(TILES) as i32));
-        u.push(Uniform::new("subline_focus", (focus[0], focus[1], focus[2], focus[3])));
+        u.push(Uniform::new(
+            "subline_tile_count",
+            self.tiles.len().min(TILES) as i32,
+        ));
+        u.push(Uniform::new(
+            "subline_focus",
+            (focus[0], focus[1], focus[2], focus[3]),
+        ));
         for i in 0..TILES {
             let (r, mark, focused) = self.tiles.get(i).copied().unwrap_or(([0.0; 4], 0.0, false));
-            u.push(Uniform::new(format!("subline_tiles[{i}]"), (r[0], r[1], r[2], r[3])));
-            u.push(Uniform::new(format!("subline_tile_marks[{i}]"), (mark, if focused { 1.0f32 } else { 0.0 })));
+            u.push(Uniform::new(
+                format!("subline_tiles[{i}]"),
+                (r[0], r[1], r[2], r[3]),
+            ));
+            u.push(Uniform::new(
+                format!("subline_tile_marks[{i}]"),
+                (mark, if focused { 1.0f32 } else { 0.0 }),
+            ));
         }
         for (row, name) in self.tint.rows.iter().zip(COLOR_ROWS) {
             u.push(Uniform::new(name, (row[0], row[1], row[2])));
         }
         u.push(Uniform::new("subline_invert", self.tint.invert));
-        u.push(Uniform::new("subline_white", (self.tint.white[0], self.tint.white[1], self.tint.white[2], self.tint.white[3])));
+        u.push(Uniform::new(
+            "subline_white",
+            (
+                self.tint.white[0],
+                self.tint.white[1],
+                self.tint.white[2],
+                self.tint.white[3],
+            ),
+        ));
         u
     }
 }
@@ -204,13 +268,29 @@ impl Subline {
     /// After the settings change: loads the shaders they name, or none.
     pub fn shader_configure(&mut self) {
         let names = self.settings.screen_shaders();
-        let values = names.iter().map(|n| self.settings.shader_values(n).to_vec()).collect();
-        let wanted = Wanted { names, values, still: self.settings.choice("appearance.motion") != "full" };
+        let values = names
+            .iter()
+            .map(|n| self.settings.shader_values(n).to_vec())
+            .collect();
+        let wanted = Wanted {
+            names,
+            values,
+            still: self.settings.choice("appearance.motion") != "full",
+        };
         if wanted == self.shader.wanted {
             return;
         }
         if wanted.names != self.shader.wanted.names {
-            self.shader.stages = wanted.names.iter().map(|name| Loaded { name: name.clone(), watch: Watch::new(subline_config::shaders::path(name)), prepared: None, error: None }).collect();
+            self.shader.stages = wanted
+                .names
+                .iter()
+                .map(|name| Loaded {
+                    name: name.clone(),
+                    watch: Watch::new(subline_config::shaders::path(name)),
+                    prepared: None,
+                    error: None,
+                })
+                .collect();
         }
         self.shader.wanted = wanted;
         self.shader_load();
@@ -235,12 +315,18 @@ impl Subline {
             stage.prepared = None;
             stage.error = None;
             if !self.caps.shader {
-                tracing::info!(name = stage.name, "screen shader: not on this backend (GLES only), ignored");
+                tracing::info!(
+                    name = stage.name,
+                    "screen shader: not on this backend (GLES only), ignored"
+                );
                 stage.error = Some("GLES only".into());
                 continue;
             }
             let path = subline_config::shaders::path(&stage.name);
-            match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| prepare(&subline_config::shaders::apply(&s, values, *still))) {
+            match std::fs::read_to_string(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|s| prepare(&subline_config::shaders::apply(&s, values, *still)))
+            {
                 Ok(prepared) => {
                     tracing::info!(path = %path.display(), animated = prepared.animated, "screen shader");
                     stage.prepared = Some(Arc::new(prepared));
@@ -263,7 +349,9 @@ impl Subline {
     /// The emergency key: the user's shader set aside, or back, and the OSD says which.
     pub fn shader_toggle(&mut self) {
         self.shader_flip();
-        self.osd_show(crate::osd::OsdKind::Shaders(self.settings.flag("shaders.on")));
+        self.osd_show(crate::osd::OsdKind::Shaders(
+            self.settings.flag("shaders.on"),
+        ));
     }
 
     /// The user's shader set aside, or back. The screen's colour stays.
@@ -276,7 +364,15 @@ impl Subline {
 
     /// The shaders named, in order, each running or why not.
     pub fn shader_states(&self) -> Vec<subline_ipc::ShaderState> {
-        self.shader.stages.iter().map(|s| subline_ipc::ShaderState { name: s.name.clone(), error: s.error.clone(), animated: s.error.is_none() && s.prepared.as_ref().is_some_and(|p| p.animated) }).collect()
+        self.shader
+            .stages
+            .iter()
+            .map(|s| subline_ipc::ShaderState {
+                name: s.name.clone(),
+                error: s.error.clone(),
+                animated: s.error.is_none() && s.prepared.as_ref().is_some_and(|p| p.animated),
+            })
+            .collect()
     }
 
     /// The backend could not compile these of `generation`'s shaders, by place among those that
@@ -285,7 +381,11 @@ impl Subline {
         if compiled.generation != self.shader.generation {
             return;
         }
-        let loaded = self.shader.stages.iter_mut().filter(|s| s.prepared.is_some());
+        let loaded = self
+            .shader
+            .stages
+            .iter_mut()
+            .filter(|s| s.prepared.is_some());
         for (i, stage) in loaded.enumerate() {
             if let Some((_, err)) = compiled.failed.iter().find(|(at, _)| *at == i) {
                 stage.error = Some(err.clone());
@@ -293,8 +393,14 @@ impl Subline {
             if compiled.still.contains(&i)
                 && let Some(p) = &stage.prepared
             {
-                tracing::info!(name = stage.name, "screen shader: does not read the time with these knobs");
-                stage.prepared = Some(Arc::new(Prepared { animated: false, ..(**p).clone() }));
+                tracing::info!(
+                    name = stage.name,
+                    "screen shader: does not read the time with these knobs"
+                );
+                stage.prepared = Some(Arc::new(Prepared {
+                    animated: false,
+                    ..(**p).clone()
+                }));
             }
         }
         self.request_redraw();
@@ -321,17 +427,26 @@ impl Subline {
 
     /// Drawn (not set aside), or none while no shader named loaded.
     pub fn shader_on(&self) -> Option<bool> {
-        self.shader.stages.iter().any(|s| s.prepared.is_some()).then_some(self.settings.flag("shaders.on"))
+        self.shader
+            .stages
+            .iter()
+            .any(|s| s.prepared.is_some())
+            .then_some(self.settings.flag("shaders.on"))
     }
 
     /// The shaders as they draw now, in order: not set aside, and not on the lock unless the
     /// settings say.
     fn shader_current(&self) -> Vec<Arc<Prepared>> {
-        let held = !self.settings.flag("shaders.on") || (self.lock.locked && !self.settings.flag("display.shader_lock"));
+        let held = !self.settings.flag("shaders.on")
+            || (self.lock.locked && !self.settings.flag("display.shader_lock"));
         if held {
             return Vec::new();
         }
-        self.shader.stages.iter().filter_map(|s| s.prepared.clone()).collect()
+        self.shader
+            .stages
+            .iter()
+            .filter_map(|s| s.prepared.clone())
+            .collect()
     }
 
     /// A finger or a button went down at `at`.
@@ -348,9 +463,22 @@ impl Subline {
     fn shader_tint(&self, output: &Output) -> Tint {
         let grade = self.color.grade(self.frame);
         let path = self.color.path(output, &grade, self.caps.shader);
-        let m = if path == crate::color::Path::Shader { grade.matrix.0 } else { subline_color::Matrix::IDENTITY.0 };
-        let level = if self.color.curve(output, &grade, self.caps.shader) == crate::color::Curve::Shader { grade.white } else { 1.0 };
-        Tint { rows: m.map(|row| row.map(|v| v as f32)), invert: grade.invert as f32, white: subline_color::white_curve(level).map(|v| v as f32) }
+        let m = if path == crate::color::Path::Shader {
+            grade.matrix.0
+        } else {
+            subline_color::Matrix::IDENTITY.0
+        };
+        let level =
+            if self.color.curve(output, &grade, self.caps.shader) == crate::color::Curve::Shader {
+                grade.white
+            } else {
+                1.0
+            };
+        Tint {
+            rows: m.map(|row| row.map(|v| v as f32)),
+            invert: grade.invert as f32,
+            white: subline_color::white_curve(level).map(|v| v as f32),
+        }
     }
 
     /// What `output`'s frame goes through, if a shader is on or the colour needs one.
@@ -360,10 +488,19 @@ impl Subline {
     }
 
     /// The windows `output` shows while its cell view rests, as a shader is told of them.
-    fn shader_tiles(&self, output: &Output, view: Rectangle<i32, Logical>, now: Instant) -> Vec<([f32; 4], f32, bool)> {
-        let Some(i) = self.displays.list.iter().position(|d| &d.output == output) else { return Vec::new() };
+    fn shader_tiles(
+        &self,
+        output: &Output,
+        view: Rectangle<i32, Logical>,
+        now: Instant,
+    ) -> Vec<([f32; 4], f32, bool)> {
+        let Some(i) = self.displays.list.iter().position(|d| &d.output == output) else {
+            return Vec::new();
+        };
         let desk = &self.displays.list[i].desk;
-        if desk.shell.view != subline_ipc::View::Cell || (desk.camera.view_zoom(now) - 1.0).abs() > 1e-3 {
+        if desk.shell.view != subline_ipc::View::Cell
+            || (desk.camera.view_zoom(now) - 1.0).abs() > 1e-3
+        {
             return Vec::new();
         }
         let focus = self.grids.get(self.grid_of_display(i)).active_window();
@@ -372,8 +509,15 @@ impl Subline {
             .filter_map(|(w, _)| {
                 let g = crate::state::tile_geometry(&self.space, w)?.intersection(view)?;
                 let (x, top) = across(g.loc.to_f64(), view);
-                let (w_, h) = (g.size.w as f32 / view.size.w.max(1) as f32, g.size.h as f32 / view.size.h.max(1) as f32);
-                let mark = self.settings.shader_mark(crate::state::window_app_id(w).as_deref().unwrap_or_default()) as f32;
+                let (w_, h) = (
+                    g.size.w as f32 / view.size.w.max(1) as f32,
+                    g.size.h as f32 / view.size.h.max(1) as f32,
+                );
+                let mark = self.settings.shader_mark(
+                    crate::state::window_app_id(w)
+                        .as_deref()
+                        .unwrap_or_default(),
+                ) as f32;
                 Some(([x, top - h, w_, h], mark, focus == Some(w)))
             })
             .take(TILES)
@@ -381,7 +525,11 @@ impl Subline {
     }
 
     pub fn shader_pass(&self, output: &Output, scale: f64) -> Option<Pass> {
-        let tint = if self.caps.shader { self.shader_tint(output) } else { Tint::default() };
+        let tint = if self.caps.shader {
+            self.shader_tint(output)
+        } else {
+            Tint::default()
+        };
         let current = self.shader_current();
         let (stages, generation) = match current.is_empty() {
             false => (current, self.shader.generation),
@@ -391,19 +539,41 @@ impl Subline {
         let view = self.space.output_geometry(output)?;
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
         let now = Instant::now();
-        let pointer = self.seat.get_pointer().map_or(Point::default(), |p| p.current_location());
-        let output_index = self.displays.list.iter().map(|d| &d.output).chain(self.displays.mirrors.iter().map(|m| &m.output)).position(|o| o == output);
+        let pointer = self
+            .seat
+            .get_pointer()
+            .map_or(Point::default(), |p| p.current_location());
+        let output_index = self
+            .displays
+            .list
+            .iter()
+            .map(|d| &d.output)
+            .chain(self.displays.mirrors.iter().map(|m| &m.output))
+            .position(|o| o == output);
         let inputs = Inputs {
-            time: self.shader.loaded.map_or(0.0, |t| now.duration_since(t).as_secs_f32()),
+            time: self
+                .shader
+                .loaded
+                .map_or(0.0, |t| now.duration_since(t).as_secs_f32()),
             size: (size.w as f32, size.h as f32),
             output: output_index.map_or(0, |i| i as i32),
             pointer: across(pointer, view),
-            presses: self.shader.presses.iter().map(|(at, when)| (across(*at, view), now.duration_since(*when).as_secs_f32())).collect(),
+            presses: self
+                .shader
+                .presses
+                .iter()
+                .map(|(at, when)| (across(*at, view), now.duration_since(*when).as_secs_f32()))
+                .collect(),
             never: now.duration_since(self.start_time).as_secs_f32(),
             tiles: self.shader_tiles(output, view, now),
             tint,
         };
-        Some(Pass { stages, generation, inputs, size })
+        Some(Pass {
+            stages,
+            generation,
+            inputs,
+            size,
+        })
     }
 }
 
@@ -457,13 +627,27 @@ impl Stage {
     /// `elements` drawn offscreen and handed back as one element through the shader, with what
     /// became of each (for presentation feedback); None draws them as they are (no shader, or it
     /// failed).
-    pub fn apply<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, pass: Option<Pass>, output: &Output, scale: f64, elements: &[E]) -> Option<(ShaderElement, RenderElementStates)> {
+    pub fn apply<E: RenderElement<GlesRenderer>>(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        pass: Option<Pass>,
+        output: &Output,
+        scale: f64,
+        elements: &[E],
+    ) -> Option<(ShaderElement, RenderElementStates)> {
         let Some(pass) = pass else {
             self.forget(output);
             return None;
         };
-        if self.programs.as_ref().is_none_or(|(g, _)| *g != pass.generation) {
-            let mut compiled = Compiled { generation: pass.generation, ..Default::default() };
+        if self
+            .programs
+            .as_ref()
+            .is_none_or(|(g, _)| *g != pass.generation)
+        {
+            let mut compiled = Compiled {
+                generation: pass.generation,
+                ..Default::default()
+            };
             let failed = &mut compiled.failed;
             let programs = pass
                 .stages
@@ -479,7 +663,15 @@ impl Stage {
                         .ok()
                 })
                 .collect();
-            compiled.still = pass.stages.iter().enumerate().filter(|(_, p)| p.animated && reads_time(renderer, &with_color(&p.glsl)) == Some(false)).map(|(i, _)| i).collect();
+            compiled.still = pass
+                .stages
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| {
+                    p.animated && reads_time(renderer, &with_color(&p.glsl)) == Some(false)
+                })
+                .map(|(i, _)| i)
+                .collect();
             self.programs = Some((pass.generation, programs));
             self.compiled = Some(compiled);
             for o in &mut self.offscreen {
@@ -487,12 +679,30 @@ impl Stage {
                 o.drawn = None;
             }
         }
-        let programs: Vec<GlesTexProgram> = self.programs.as_ref()?.1.iter().flatten().cloned().collect();
+        let programs: Vec<GlesTexProgram> = self
+            .programs
+            .as_ref()?
+            .1
+            .iter()
+            .flatten()
+            .cloned()
+            .collect();
         let (last, between) = programs.split_last()?;
         match self.draw(renderer, output, pass.size, scale, elements, &pass, between) {
             Ok((o, states)) => {
                 let texture = o.between.last().unwrap_or(&o.texture).clone();
-                Some((ShaderElement { id: o.id.clone(), commit: o.commit, texture, size: pass.size, program: last.clone(), uniforms: pass.inputs.uniforms(), history: o.history.iter().cloned().collect() }, states))
+                Some((
+                    ShaderElement {
+                        id: o.id.clone(),
+                        commit: o.commit,
+                        texture,
+                        size: pass.size,
+                        program: last.clone(),
+                        uniforms: pass.inputs.uniforms(),
+                        history: o.history.iter().cloned().collect(),
+                    },
+                    states,
+                ))
             }
             Err(err) => {
                 tracing::warn!(?err, "screen shader: offscreen frame");
@@ -503,14 +713,39 @@ impl Stage {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, output: &Output, size: Size<i32, Physical>, scale: f64, elements: &[E], pass: &Pass, between: &[GlesTexProgram]) -> Result<(&Frame, RenderElementStates), GlesError> {
-        let i = match self.offscreen.iter().position(|o| &o.output == output && o.size == size) {
+    fn draw<E: RenderElement<GlesRenderer>>(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        output: &Output,
+        size: Size<i32, Physical>,
+        scale: f64,
+        elements: &[E],
+        pass: &Pass,
+        between: &[GlesTexProgram],
+    ) -> Result<(&Frame, RenderElementStates), GlesError> {
+        let i = match self
+            .offscreen
+            .iter()
+            .position(|o| &o.output == output && o.size == size)
+        {
             Some(i) => i,
             None => {
                 self.offscreen.retain(|o| &o.output != output);
                 let texture = screen_texture(renderer, size)?;
                 let damage = OutputDamageTracker::new(size, scale, Transform::Flipped180);
-                self.offscreen.push(Frame { output: output.clone(), texture, size, damage, fresh: true, id: Id::new(), commit: CommitCounter::default(), last: None, history: VecDeque::new(), between: Vec::new(), drawn: None });
+                self.offscreen.push(Frame {
+                    output: output.clone(),
+                    texture,
+                    size,
+                    damage,
+                    fresh: true,
+                    id: Id::new(),
+                    commit: CommitCounter::default(),
+                    last: None,
+                    history: VecDeque::new(),
+                    between: Vec::new(),
+                    drawn: None,
+                });
                 self.offscreen.len() - 1
             }
         };
@@ -519,7 +754,10 @@ impl Stage {
         let fresh = o.fresh;
         let (damage, states) = {
             let mut target = renderer.bind(&mut o.texture)?;
-            let result = o.damage.render_output(renderer, &mut target, age, elements, clear()).map_err(|_| GlesError::FramebufferBindingError)?;
+            let result = o
+                .damage
+                .render_output(renderer, &mut target, age, elements, clear())
+                .map_err(|_| GlesError::FramebufferBindingError)?;
             (result.damage.cloned(), result.states)
         };
         o.fresh = false;
@@ -530,19 +768,26 @@ impl Stage {
             o.commit.increment();
             // Through shaders that read only each pixel's own, the frame's damage is the screen's.
             let whole = fresh || uniforms || animated || pass.stages.iter().any(|p| !p.local);
-            o.history.push_back((o.commit, if whole { None } else { damage }));
+            o.history
+                .push_back((o.commit, if whole { None } else { damage }));
             if o.history.len() > HISTORY {
                 o.history.pop_front();
             }
         }
         o.last = Some(steady);
         if o.between.len() != between.len() {
-            o.between = (0..between.len()).map(|_| screen_texture(renderer, size)).collect::<Result<_, _>>()?;
+            o.between = (0..between.len())
+                .map(|_| screen_texture(renderer, size))
+                .collect::<Result<_, _>>()?;
             o.drawn = None;
         }
         if o.drawn != Some(o.commit) {
             // Colour is the last shader's: those before it pass the frame's as it is.
-            let uniforms = Inputs { tint: Tint::default(), ..pass.inputs.clone() }.uniforms();
+            let uniforms = Inputs {
+                tint: Tint::default(),
+                ..pass.inputs.clone()
+            }
+            .uniforms();
             let whole = Rectangle::from_size(size);
             let src = Rectangle::from_size((size.w as f64, size.h as f64).into());
             for (i, program) in between.iter().enumerate() {
@@ -551,7 +796,17 @@ impl Stage {
                 let mut target = renderer.bind(&mut rest[0])?;
                 // Kept upside down as the offscreen frame is, so each shader sees it alike.
                 let mut frame = renderer.render(&mut target, size, Transform::Flipped180)?;
-                frame.render_texture_from_to(&from, src, whole, &[whole], &[], Transform::Normal, 1.0, Some(program), &uniforms)?;
+                frame.render_texture_from_to(
+                    &from,
+                    src,
+                    whole,
+                    &[whole],
+                    &[],
+                    Transform::Normal,
+                    1.0,
+                    Some(program),
+                    &uniforms,
+                )?;
                 let _ = frame.finish()?;
             }
             o.drawn = Some(o.commit);
@@ -584,13 +839,19 @@ impl Element for ShaderElement {
 
     /// The commits since `commit`, each its own damage where the shader keeps to each pixel;
     /// the whole screen where one does not or it is older than the history.
-    fn damage_since(&self, _: Scale<f64>, commit: Option<CommitCounter>) -> DamageSet<i32, Physical> {
+    fn damage_since(
+        &self,
+        _: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
         let whole = || DamageSet::from_slice(&[Rectangle::from_size(self.size)]);
         let Some(since) = commit else { return whole() };
         if since == self.commit {
             return DamageSet::default();
         }
-        let Some(at) = self.history.iter().position(|(c, _)| *c == since) else { return whole() };
+        let Some(at) = self.history.iter().position(|(c, _)| *c == since) else {
+            return whole();
+        };
         let mut rects = Vec::new();
         for (_, damage) in &self.history[at + 1..] {
             match damage {
@@ -619,8 +880,26 @@ impl Element for ShaderElement {
 }
 
 impl RenderElement<GlesRenderer> for ShaderElement {
-    fn draw(&self, frame: &mut GlesFrame<'_, '_>, src: Rectangle<f64, Buffer>, dst: Rectangle<i32, Physical>, damage: &[Rectangle<i32, Physical>], opaque: &[Rectangle<i32, Physical>], _: Option<&UserDataMap>) -> Result<(), GlesError> {
-        frame.render_texture_from_to(&self.texture, src, dst, damage, opaque, Transform::Normal, 1.0, Some(&self.program), &self.uniforms)
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque: &[Rectangle<i32, Physical>],
+        _: Option<&UserDataMap>,
+    ) -> Result<(), GlesError> {
+        frame.render_texture_from_to(
+            &self.texture,
+            src,
+            dst,
+            damage,
+            opaque,
+            Transform::Normal,
+            1.0,
+            Some(&self.program),
+            &self.uniforms,
+        )
     }
 }
 
@@ -630,14 +909,47 @@ mod tests {
 
     #[test]
     fn uniforms_name_every_press_and_tile_and_fill_the_missing_ones() {
-        let inputs = Inputs { time: 1.5, size: (1600.0, 2560.0), output: 1, pointer: (0.25, 0.75), presses: vec![((0.5, 0.5), 0.1)], never: 99.0, tiles: Vec::new(), tint: Tint::default() };
+        let inputs = Inputs {
+            time: 1.5,
+            size: (1600.0, 2560.0),
+            output: 1,
+            pointer: (0.25, 0.75),
+            presses: vec![((0.5, 0.5), 0.1)],
+            never: 99.0,
+            tiles: Vec::new(),
+            tint: Tint::default(),
+        };
         let uniforms = inputs.uniforms();
         assert_eq!(uniforms.len(), 7 + 2 * PRESSES + 2 + 2 * TILES + 4);
-        let value = |name: &str| format!("{:?}", uniforms.iter().find(|u| u.name == name).unwrap().value);
-        assert_eq!(value("pointer_pressed_times[0]"), format!("{:?}", smithay::backend::renderer::gles::UniformValue::_1f(0.1)));
-        assert_eq!(value("pointer_pressed_times[1]"), format!("{:?}", smithay::backend::renderer::gles::UniformValue::_1f(99.0)), "never pressed: since the start");
+        let value = |name: &str| {
+            format!(
+                "{:?}",
+                uniforms.iter().find(|u| u.name == name).unwrap().value
+            )
+        };
+        assert_eq!(
+            value("pointer_pressed_times[0]"),
+            format!(
+                "{:?}",
+                smithay::backend::renderer::gles::UniformValue::_1f(0.1)
+            )
+        );
+        assert_eq!(
+            value("pointer_pressed_times[1]"),
+            format!(
+                "{:?}",
+                smithay::backend::renderer::gles::UniformValue::_1f(99.0)
+            ),
+            "never pressed: since the start"
+        );
         assert_eq!(value("screenSize"), value("screen_size"));
-        assert_eq!(value("wl_output"), format!("{:?}", smithay::backend::renderer::gles::UniformValue::_1i(1)));
+        assert_eq!(
+            value("wl_output"),
+            format!(
+                "{:?}",
+                smithay::backend::renderer::gles::UniformValue::_1i(1)
+            )
+        );
     }
 
     #[test]
@@ -660,7 +972,10 @@ mod tests {
                 egl::{EGLContext, EGLDisplay},
                 renderer::{
                     ExportMem, TextureMapping,
-                    element::{Kind, solid::{SolidColorBuffer, SolidColorRenderElement}},
+                    element::{
+                        Kind,
+                        solid::{SolidColorBuffer, SolidColorRenderElement},
+                    },
                 },
             },
             output::{PhysicalProperties, Subpixel},
@@ -673,7 +988,11 @@ mod tests {
         const H: i32 = 32;
 
         fn renderer() -> Option<GlesRenderer> {
-            let file = std::fs::OpenOptions::new().read(true).write(true).open("/dev/dri/renderD128").ok()?;
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open("/dev/dri/renderD128")
+                .ok()?;
             let gbm = GbmDevice::new(DeviceFd::from(std::os::fd::OwnedFd::from(file))).ok()?;
             // Safety: the display lives as long as the renderer that owns its context.
             let display = unsafe { EGLDisplay::new(gbm).ok()? };
@@ -682,34 +1001,80 @@ mod tests {
         }
 
         fn output() -> Output {
-            Output::new("test".into(), PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: String::new(), model: String::new(), serial_number: String::new() })
+            Output::new(
+                "test".into(),
+                PhysicalProperties {
+                    size: (0, 0).into(),
+                    subpixel: Subpixel::Unknown,
+                    make: String::new(),
+                    model: String::new(),
+                    serial_number: String::new(),
+                },
+            )
         }
 
         fn pass(source: &str, generation: u64) -> Pass {
-            let inputs = Inputs { time: 0.0, size: (W as f32, H as f32), output: 0, pointer: (0.25, 0.75), presses: Vec::new(), never: 10.0, tiles: Vec::new(), tint: Tint::default() };
-            Pass { stages: vec![Arc::new(prepare(source).unwrap())], generation, inputs, size: (W, H).into() }
+            let inputs = Inputs {
+                time: 0.0,
+                size: (W as f32, H as f32),
+                output: 0,
+                pointer: (0.25, 0.75),
+                presses: Vec::new(),
+                never: 10.0,
+                tiles: Vec::new(),
+                tint: Tint::default(),
+            };
+            Pass {
+                stages: vec![Arc::new(prepare(source).unwrap())],
+                generation,
+                inputs,
+                size: (W, H).into(),
+            }
         }
 
         /// Red over blue: the top half red.
         fn scene() -> Vec<SolidColorRenderElement> {
             let red = SolidColorBuffer::new((W, H / 2), [1.0, 0.0, 0.0, 1.0]);
             let blue = SolidColorBuffer::new((W, H / 2), [0.0, 0.0, 1.0, 1.0]);
-            vec![SolidColorRenderElement::from_buffer(&red, (0, 0), 1.0, 1.0, Kind::Unspecified), SolidColorRenderElement::from_buffer(&blue, (0, H / 2), 1.0, 1.0, Kind::Unspecified)]
+            vec![
+                SolidColorRenderElement::from_buffer(&red, (0, 0), 1.0, 1.0, Kind::Unspecified),
+                SolidColorRenderElement::from_buffer(
+                    &blue,
+                    (0, H / 2),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                ),
+            ]
         }
 
         /// The element as it lands on a screen: rows from the top, RGBA.
         fn shown(renderer: &mut GlesRenderer, element: ShaderElement) -> Vec<u8> {
-            let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (W, H).into()).unwrap();
+            let mut texture: GlesTexture = renderer
+                .create_buffer(Fourcc::Abgr8888, (W, H).into())
+                .unwrap();
             let mapping = {
                 let mut target = renderer.bind(&mut texture).unwrap();
                 let mut damage = OutputDamageTracker::new((W, H), 1.0, Transform::Normal);
-                damage.render_output(renderer, &mut target, 0, &[element], [0.0, 0.0, 0.0, 1.0]).unwrap();
-                renderer.copy_framebuffer(&target, Rectangle::from_size((W, H).into()), Fourcc::Abgr8888).unwrap()
+                damage
+                    .render_output(renderer, &mut target, 0, &[element], [0.0, 0.0, 0.0, 1.0])
+                    .unwrap();
+                renderer
+                    .copy_framebuffer(
+                        &target,
+                        Rectangle::from_size((W, H).into()),
+                        Fourcc::Abgr8888,
+                    )
+                    .unwrap()
             };
             let flipped = mapping.flipped();
             let bytes = renderer.map_texture(&mapping).unwrap().to_vec();
             let rows: Vec<&[u8]> = bytes.chunks(W as usize * 4).collect();
-            if flipped { rows.concat() } else { rows.into_iter().rev().collect::<Vec<_>>().concat() }
+            if flipped {
+                rows.concat()
+            } else {
+                rows.into_iter().rev().collect::<Vec<_>>().concat()
+            }
         }
 
         fn pixel(rgba: &[u8], x: i32, y: i32) -> [u8; 3] {
@@ -719,57 +1084,106 @@ mod tests {
 
         #[test]
         fn a_hyprland_shader_sees_the_frame_upright_with_y_up() {
-            let Some(mut r) = renderer() else { return eprintln!("no render node: skipped") };
+            let Some(mut r) = renderer() else {
+                return eprintln!("no render node: skipped");
+            };
             let mut stage = Stage::default();
             let o = output();
             let same = "#version 300 es\nprecision highp float;\nin vec2 v_texcoord;\nout vec4 fragColor;\nuniform sampler2D tex;\nvoid main() { fragColor = texture(tex, v_texcoord); }\n";
-            let (element, _) = stage.apply(&mut r, Some(pass(same, 1)), &o, 1.0, &scene()).unwrap();
+            let (element, _) = stage
+                .apply(&mut r, Some(pass(same, 1)), &o, 1.0, &scene())
+                .unwrap();
             let rgba = shown(&mut r, element);
             assert_eq!(pixel(&rgba, 10, 2), [255, 0, 0], "red on top");
             assert_eq!(pixel(&rgba, 10, H - 2), [0, 0, 255]);
 
             let y = "precision highp float;\nvarying vec2 v_texcoord;\nuniform vec2 pointer_position;\nvoid main() { gl_FragColor = vec4(v_texcoord.y, pointer_position, 1.0); }\n";
-            let (element, _) = stage.apply(&mut r, Some(pass(y, 2)), &o, 1.0, &scene()).unwrap();
+            let (element, _) = stage
+                .apply(&mut r, Some(pass(y, 2)), &o, 1.0, &scene())
+                .unwrap();
             let rgba = shown(&mut r, element);
-            assert!(pixel(&rgba, 10, 0)[0] > 240, "y is 1 at the top: {:?}", pixel(&rgba, 10, 0));
+            assert!(
+                pixel(&rgba, 10, 0)[0] > 240,
+                "y is 1 at the top: {:?}",
+                pixel(&rgba, 10, 0)
+            );
             assert!(pixel(&rgba, 10, H - 1)[0] < 15);
             assert_eq!(pixel(&rgba, 10, 10)[1..], [64, 191], "the pointer");
         }
 
         #[test]
         fn the_crt_shader_compiles() {
-            let Some(mut r) = renderer() else { return eprintln!("no render node: skipped") };
+            let Some(mut r) = renderer() else {
+                return eprintln!("no render node: skipped");
+            };
             let mut stage = Stage::default();
             let crt = pass(include_str!("../tests/shaders/crt.frag"), 1);
-            assert!(stage.apply(&mut r, Some(crt), &output(), 1.0, &scene()).is_some());
+            assert!(
+                stage
+                    .apply(&mut r, Some(crt), &output(), 1.0, &scene())
+                    .is_some()
+            );
         }
 
         #[test]
         fn a_broken_shader_leaves_the_frame_as_it_is() {
-            let Some(mut r) = renderer() else { return eprintln!("no render node: skipped") };
+            let Some(mut r) = renderer() else {
+                return eprintln!("no render node: skipped");
+            };
             let mut stage = Stage::default();
             let broken = pass("void main() { gl_FragColor = nope; }\n", 1);
-            assert!(stage.apply(&mut r, Some(broken), &output(), 1.0, &scene()).is_none());
+            assert!(
+                stage
+                    .apply(&mut r, Some(broken), &output(), 1.0, &scene())
+                    .is_none()
+            );
             let broken = pass("void main() { gl_FragColor = nope; }\n", 1);
-            assert!(stage.apply(&mut r, Some(broken), &output(), 1.0, &scene()).is_none(), "not tried again");
+            assert!(
+                stage
+                    .apply(&mut r, Some(broken), &output(), 1.0, &scene())
+                    .is_none(),
+                "not tried again"
+            );
         }
 
         #[test]
         fn a_still_frame_keeps_its_commit_and_time_moves_it() {
-            let Some(mut r) = renderer() else { return eprintln!("no render node: skipped") };
+            let Some(mut r) = renderer() else {
+                return eprintln!("no render node: skipped");
+            };
             let mut stage = Stage::default();
             let o = output();
             let still = "varying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() { gl_FragColor = texture2D(tex, v_texcoord); }\n";
             let elements = scene();
-            let first = stage.apply(&mut r, Some(pass(still, 1)), &o, 1.0, &elements).unwrap().0;
+            let first = stage
+                .apply(&mut r, Some(pass(still, 1)), &o, 1.0, &elements)
+                .unwrap()
+                .0;
             let mut later = pass(still, 1);
             later.inputs.time = 5.0;
-            let second = stage.apply(&mut r, Some(later), &o, 1.0, &elements).unwrap().0;
-            assert_eq!((first.id(), first.current_commit()), (second.id(), second.current_commit()), "nothing new to draw");
+            let second = stage
+                .apply(&mut r, Some(later), &o, 1.0, &elements)
+                .unwrap()
+                .0;
+            assert_eq!(
+                (first.id(), first.current_commit()),
+                (second.id(), second.current_commit()),
+                "nothing new to draw"
+            );
             let moving = "uniform float time;\nvoid main() { gl_FragColor = vec4(fract(time)); }\n";
-            let a = stage.apply(&mut r, Some(pass(moving, 2)), &o, 1.0, &elements).unwrap().0;
-            let b = stage.apply(&mut r, Some(pass(moving, 2)), &o, 1.0, &elements).unwrap().0;
-            assert_ne!(a.current_commit(), b.current_commit(), "every frame differs");
+            let a = stage
+                .apply(&mut r, Some(pass(moving, 2)), &o, 1.0, &elements)
+                .unwrap()
+                .0;
+            let b = stage
+                .apply(&mut r, Some(pass(moving, 2)), &o, 1.0, &elements)
+                .unwrap()
+                .0;
+            assert_ne!(
+                a.current_commit(),
+                b.current_commit(),
+                "every frame differs"
+            );
         }
     }
 }

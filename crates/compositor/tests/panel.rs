@@ -24,7 +24,9 @@ fn wait_tab(c: &Compositor, tab: &str) {
 }
 
 fn watchers(c: &Compositor, n: usize) {
-    wait_for(&format!("{n} watching the monitor"), || (c.state().monitor_watchers == n).then_some(()));
+    wait_for(&format!("{n} watching the monitor"), || {
+        (c.state().monitor_watchers == n).then_some(())
+    });
 }
 
 const CTRL: u32 = 29;
@@ -41,7 +43,10 @@ fn tabs_switch_by_tap_swipe_keys_and_click() {
     let state = c.state();
     assert!(state.notifications);
     assert_eq!(state.panel_tab, "notifications");
-    assert_eq!(state.monitor_watchers, 0, "the monitor is not read unless its tab is in sight");
+    assert_eq!(
+        state.monitor_watchers, 0,
+        "the monitor is not read unless its tab is in sight"
+    );
 
     c.tap_tab("monitor");
     wait_tab(&c, "monitor");
@@ -124,7 +129,9 @@ fn the_monitor_is_let_go_while_the_session_is_locked() {
     watchers(&c, 1);
 
     let lock = TestLock::lock(&c.wayland, 0xff20a040);
-    wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
+    wait_for("locked", || {
+        lock.locked.load(Ordering::Relaxed).then_some(())
+    });
     watchers(&c, 0);
     lock.unlock();
     wait_for("unlocked", || (!c.state().locked).then_some(()));
@@ -133,7 +140,11 @@ fn the_monitor_is_let_go_while_the_session_is_locked() {
 
 #[test]
 fn tabs_can_be_turned_off() {
-    let c = Compositor::new("952x1520").config("version = 1\n[panel]\ncalendar_tab = false\nsystem_tab = false\nmedia_tab = false\n").start();
+    let c = Compositor::new("952x1520")
+        .config(
+            "version = 1\n[panel]\ncalendar_tab = false\nsystem_tab = false\nmedia_tab = false\n",
+        )
+        .start();
     c.action(Action::Notifications);
     c.wait_still();
     // No header: a tap where it would be is on the page, and a swipe there goes nowhere.
@@ -159,7 +170,11 @@ fn tabs_can_be_turned_off() {
 
 /// The system tab drawn in `style` with the fake machine: memory at 48 %, a battery at 80 %.
 fn system_tab(style: &str) -> Compositor {
-    let c = Compositor::new("952x1520").config(&format!("version = 1\n[panel]\nsystem_style = \"{style}\"\n")).start();
+    let c = Compositor::new("952x1520")
+        .config(&format!(
+            "version = 1\n[panel]\nsystem_style = \"{style}\"\n"
+        ))
+        .start();
     c.action(Action::Notifications);
     c.wait_still();
     c.tap_tab("monitor");
@@ -171,10 +186,18 @@ fn system_tab(style: &str) -> Compositor {
 const ACCENT: [u8; 3] = [53, 132, 228];
 
 /// Waits until some pixel of the box from `from` to `to` is near `color`.
-fn wait_color(c: &Compositor, what: &str, from: (usize, usize), to: (usize, usize), color: [u8; 3]) {
+fn wait_color(
+    c: &Compositor,
+    what: &str,
+    from: (usize, usize),
+    to: (usize, usize),
+    color: [u8; 3],
+) {
     wait_for(what, || {
         let shot = c.screenshot();
-        (from.1..to.1).any(|y| (from.0..to.0).any(|x| common::near(shot.pixel((x, y)), color, 8))).then_some(())
+        (from.1..to.1)
+            .any(|y| (from.0..to.0).any(|x| common::near(shot.pixel((x, y)), color, 8)))
+            .then_some(())
     });
 }
 
@@ -191,11 +214,24 @@ fn the_list_style_draws_no_figures() {
 #[test]
 fn each_look_keeps_its_own_system_tab_style() {
     let c = system_tab("list");
-    let config = |look: &str| format!("version = 1\n[appearance]\nlook = \"{look}\"\n[panel]\nsystem_style = \"list\"\n[look.default]\nsystem = \"dots\"\n");
+    let config = |look: &str| {
+        format!(
+            "version = 1\n[appearance]\nlook = \"{look}\"\n[panel]\nsystem_style = \"list\"\n[look.default]\nsystem = \"dots\"\n"
+        )
+    };
     c.configure(&config("default"));
-    wait_color(&c, "the black card of the look's own style", (640, 92), (660, 98), [17, 18, 20]);
+    wait_color(
+        &c,
+        "the black card of the look's own style",
+        (640, 92),
+        (660, 98),
+        [17, 18, 20],
+    );
     c.configure(&config("braun"));
-    wait_for("the list the file gives the looks without their own", || (!common::near(c.screenshot().pixel((650, 95)), [17, 18, 20], 8)).then_some(()));
+    wait_for(
+        "the list the file gives the looks without their own",
+        || (!common::near(c.screenshot().pixel((650, 95)), [17, 18, 20], 8)).then_some(()),
+    );
 }
 
 #[test]
@@ -205,8 +241,14 @@ fn the_cards_style_rings_the_battery() {
     // its right side at 80 %, and not at all where the memory's ring, at 48 %, ends left of its top.
     wait_color(&c, "the battery's ring", (545, 220), (552, 226), ACCENT);
     let shot = c.screenshot();
-    assert!(common::near(shot.pixel((531, 107)), ACCENT, 8), "the memory's ring starts from its top");
-    assert!(!common::near(shot.pixel((509, 109)), ACCENT, 8), "and stops short of it");
+    assert!(
+        common::near(shot.pixel((531, 107)), ACCENT, 8),
+        "the memory's ring starts from its top"
+    );
+    assert!(
+        !common::near(shot.pixel((509, 109)), ACCENT, 8),
+        "and stops short of it"
+    );
     assert!(c.state().figure_bakes > 0);
 }
 
@@ -224,9 +266,17 @@ fn the_dots_style_is_a_black_card() {
     wait_color(&c, "the black card", (640, 92), (660, 98), [17, 18, 20]);
     // The battery's tile, the third, lights eight of its ten dots.
     let shot = c.screenshot();
-    let dots: Vec<bool> = (0..10).map(|k| common::near(shot.pixel((574 + 12 * k, 277)), [242, 242, 242], 8)).collect();
-    assert_eq!(dots, [true, true, true, true, true, true, true, true, false, false]);
-    assert!(common::near(shot.pixel((682, 277)), [42, 43, 46], 8), "the rest dark");
+    let dots: Vec<bool> = (0..10)
+        .map(|k| common::near(shot.pixel((574 + 12 * k, 277)), [242, 242, 242], 8))
+        .collect();
+    assert_eq!(
+        dots,
+        [true, true, true, true, true, true, true, true, false, false]
+    );
+    assert!(
+        common::near(shot.pixel((682, 277)), [42, 43, 46], 8),
+        "the rest dark"
+    );
     assert!(c.state().figure_bakes > 0);
 }
 
@@ -235,8 +285,13 @@ fn the_media_tab_commands_the_active_player_and_switches() {
     let bus = Bus::start();
     let (one, _one) = Fake::start(&bus, "one", "Playing", "Song One");
     let (two, _two) = Fake::start(&bus, "two", "Paused", "Song Two");
-    let c = Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start();
-    wait_for("the players", || (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.one")).then_some(()));
+    let c = Compositor::new("952x1520")
+        .args(&["--notifications"])
+        .envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
+        .start();
+    wait_for("the players", || {
+        (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.one")).then_some(())
+    });
     c.action(Action::Notifications);
     c.wait_still();
     c.tap_tab("media");
@@ -254,15 +309,35 @@ fn the_media_tab_commands_the_active_player_and_switches() {
     c.tap(at(240.0 + 118.0, bar_y));
     let call = one.wait("SetPosition");
     let position: f64 = call.rsplit(' ').next().unwrap().parse().unwrap();
-    assert!(call.starts_with("SetPosition /track/1 ") && (position - 50e6).abs() < 1e6, "{call}");
+    assert!(
+        call.starts_with("SetPosition /track/1 ") && (position - 50e6).abs() < 1e6,
+        "{call}"
+    );
     // Dragged along, it goes where the finger lets go.
-    c.replay_finger(&drag(at(300.0, bar_y), at(240.0 + 354.0, bar_y + 40.0), 300));
-    wait_for("the second seek", || one.calls.lock().unwrap().iter().filter(|c| c.starts_with("SetPosition")).nth(1).cloned());
-    assert!(c.state().notifications, "the bar keeps the finger from the panel");
+    c.replay_finger(&drag(
+        at(300.0, bar_y),
+        at(240.0 + 354.0, bar_y + 40.0),
+        300,
+    ));
+    wait_for("the second seek", || {
+        one.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.starts_with("SetPosition"))
+            .nth(1)
+            .cloned()
+    });
+    assert!(
+        c.state().notifications,
+        "the bar keeps the finger from the panel"
+    );
 
     // The other player, listed below, becomes the one shown and commanded.
     c.tap(at(476.0, row_y));
-    wait_for("two chosen", || (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.two")).then_some(()));
+    wait_for("two chosen", || {
+        (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.two")).then_some(())
+    });
     c.wait_still();
     c.tap(at(476.0, buttons_y));
     two.wait("PlayPause");
@@ -276,28 +351,61 @@ fn media_keys_command_the_active_player() {
     let bus = Bus::start();
     let (one, _one) = Fake::start(&bus, "one", "Playing", "Song One");
     let (two, _two) = Fake::start(&bus, "two", "Paused", "Song Two");
-    let c = Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start();
-    wait_for("the players", || (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.one")).then_some(()));
-    for (code, call) in [(164, "PlayPause"), (163, "Next"), (165, "Previous"), (166, "Stop"), (200, "Play"), (201, "Pause")] {
+    let c = Compositor::new("952x1520")
+        .args(&["--notifications"])
+        .envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
+        .start();
+    wait_for("the players", || {
+        (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.one")).then_some(())
+    });
+    for (code, call) in [
+        (164, "PlayPause"),
+        (163, "Next"),
+        (165, "Previous"),
+        (166, "Stop"),
+        (200, "Play"),
+        (201, "Pause"),
+    ] {
         c.send(Request::DeviceKey { code });
         one.wait(call);
     }
-    assert!(two.calls.lock().unwrap().is_empty(), "only the active player hears them");
+    assert!(
+        two.calls.lock().unwrap().is_empty(),
+        "only the active player hears them"
+    );
 }
 
 #[test]
 fn many_players_at_once_are_all_read() {
     let bus = Bus::start();
-    let _players: Vec<_> = (0..40).map(|i| Fake::start(&bus, Box::leak(format!("p{i}").into_boxed_str()), "Paused", "Song")).collect();
+    let _players: Vec<_> = (0..40)
+        .map(|i| {
+            Fake::start(
+                &bus,
+                Box::leak(format!("p{i}").into_boxed_str()),
+                "Paused",
+                "Song",
+            )
+        })
+        .collect();
     let _last = Fake::start(&bus, "zz", "Playing", "Last");
-    let c = Compositor::new("952x1520").args(&["--notifications"]).envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]).start();
-    wait_for("the players", || (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.zz")).then_some(()));
+    let c = Compositor::new("952x1520")
+        .args(&["--notifications"])
+        .envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
+        .start();
+    wait_for("the players", || {
+        (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.zz")).then_some(())
+    });
 }
 
 const PANEL_BG: [u8; 3] = [33, 36, 41];
 
 /// Every pixel of the box from `from` to `to` that is not the panel's own color.
-fn not_panel(shot: &common::Shot, from: (usize, usize), to: (usize, usize)) -> Vec<((usize, usize), [u8; 3])> {
+fn not_panel(
+    shot: &common::Shot,
+    from: (usize, usize),
+    to: (usize, usize),
+) -> Vec<((usize, usize), [u8; 3])> {
     (from.1..to.1)
         .flat_map(|y| (from.0..to.0).map(move |x| (x, y)))
         .map(|p| (p, shot.pixel(p)))
@@ -314,25 +422,38 @@ fn nothing_under_the_panel_shows_through_it() {
     // and its date line beside that text.
     let clock = ((300, 88), (650, 112));
     let date = ((380, 120), (440, 140));
-    assert!(!not_panel(&home, clock.0, clock.1).is_empty(), "home's clock is there");
+    assert!(
+        !not_panel(&home, clock.0, clock.1).is_empty(),
+        "home's clock is there"
+    );
     c.action(Action::Notifications);
     c.wait_still();
     let shot = c.screenshot();
     for (what, (from, to)) in [("clock", clock), ("date", date)] {
         let seen = not_panel(&shot, from, to);
-        assert!(seen.is_empty(), "home's {what} shows through the panel: {:?}", &seen[..seen.len().min(5)]);
+        assert!(
+            seen.is_empty(),
+            "home's {what} shows through the panel: {:?}",
+            &seen[..seen.len().min(5)]
+        );
     }
     c.action(Action::Notifications);
     c.wait_still();
 
     let w = TestWindow::open(&c.wayland, "test.white", 0xffffffff);
-    wait_for("the window drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    wait_for("the window drawn", || {
+        (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+    });
     c.wait_still();
     assert_eq!(c.screenshot().pixel((475, 100)), [255, 255, 255]);
     c.action(Action::Notifications);
     c.wait_still();
     let seen = not_panel(&c.screenshot(), (240, 88), (712, 112));
-    assert!(seen.is_empty(), "the window shows through the panel: {:?}", &seen[..seen.len().min(5)]);
+    assert!(
+        seen.is_empty(),
+        "the window shows through the panel: {:?}",
+        &seen[..seen.len().min(5)]
+    );
 }
 
 /// Over the open panel the mouse is the panel's or nothing's: on every page neither the right
@@ -344,7 +465,12 @@ fn on_every_page_the_mouse_stays_with_the_panel_and_esc_closes_it() {
     let c = Compositor::start("952x1520");
     let w = c.open("test.a", 0xff808080);
     c.wait_still();
-    let reached = || (w.pointer.buttons.load(std::sync::atomic::Ordering::Relaxed), w.pointer.scrolls.load(std::sync::atomic::Ordering::Relaxed));
+    let reached = || {
+        (
+            w.pointer.buttons.load(std::sync::atomic::Ordering::Relaxed),
+            w.pointer.scrolls.load(std::sync::atomic::Ordering::Relaxed),
+        )
+    };
     c.action(Action::Notifications);
     c.wait_still();
     let tabs: Vec<String> = c.state().panel_tabs.into_iter().map(|t| t.name).collect();
@@ -363,12 +489,16 @@ fn on_every_page_the_mouse_stays_with_the_panel_and_esc_closes_it() {
         c.wait_still();
         assert_eq!(reached(), (0, 0), "on {tab}");
         c.keys(&[ESC]);
-        wait_for(&format!("Esc closing the panel on {tab}"), || (!c.state().notifications).then_some(()));
+        wait_for(&format!("Esc closing the panel on {tab}"), || {
+            (!c.state().notifications).then_some(())
+        });
     }
     c.action(Action::ControlCenter);
     c.wait_still();
     assert!(c.state().control.is_some());
     c.keys(&[ESC]);
-    wait_for("Esc closing control center", || c.state().control.is_none().then_some(()));
+    wait_for("Esc closing control center", || {
+        c.state().control.is_none().then_some(())
+    });
     assert_eq!(reached(), (0, 0));
 }

@@ -26,7 +26,16 @@ pub fn numeral_size(text: &str, pitch: f64) -> Size<i32, Logical> {
 /// `text` in the look's numerals, its top left at `at`; segments show their dark bars in the
 /// look's unlit colour.
 #[allow(clippy::too_many_arguments)]
-pub fn numeral<R>(paint: &mut Paint, renderer: &mut R, text: &str, pitch: f64, color: [u8; 4], at: Point<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
+pub fn numeral<R>(
+    paint: &mut Paint,
+    renderer: &mut R,
+    text: &str,
+    pitch: f64,
+    color: [u8; 4],
+    at: Point<i32, Logical>,
+    scale: f64,
+    alpha: f32,
+) -> Option<ShellElement<R>>
 where
     R: crate::bake::Bake,
 {
@@ -34,9 +43,15 @@ where
     let label = match parts().numbers {
         Numbers::Segment => {
             let ghost = Some(pal().unlit);
-            paint.figure(figure::segment_key(&text, pitch, color, ghost), scale, || figure::segment(&text, pitch, color, ghost, scale))
+            paint.figure(
+                figure::segment_key(&text, pitch, color, ghost),
+                scale,
+                || figure::segment(&text, pitch, color, ghost, scale),
+            )
         }
-        _ => paint.figure(figure::numeral_key(&text, pitch, color), scale, || figure::numeral(&text, pitch, color, scale)),
+        _ => paint.figure(figure::numeral_key(&text, pitch, color), scale, || {
+            figure::numeral(&text, pitch, color, scale)
+        }),
     };
     label.shell(renderer, at, scale, alpha)
 }

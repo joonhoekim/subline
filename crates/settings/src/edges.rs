@@ -25,12 +25,22 @@ use crate::{
 };
 
 /// The actions whose pull follows the finger from an edge; the rest are done once.
-const FOLLOW: [Action; 5] = [Action::Overview, Action::Notifications, Action::ControlCenter, Action::Home, Action::ToggleKeyboard];
+const FOLLOW: [Action; 5] = [
+    Action::Overview,
+    Action::Notifications,
+    Action::ControlCenter,
+    Action::Home,
+    Action::ToggleKeyboard,
+];
 
 /// The command an installed app starts with, its field codes left out.
 fn command_of(app: &gtk::gio::AppInfo) -> Option<String> {
     let line = app.commandline()?;
-    let words: Vec<&str> = line.to_str()?.split_whitespace().filter(|word| !word.starts_with('%')).collect();
+    let words: Vec<&str> = line
+        .to_str()?
+        .split_whitespace()
+        .filter(|word| !word.starts_with('%'))
+        .collect();
     (!words.is_empty()).then(|| words.join(" "))
 }
 
@@ -38,11 +48,17 @@ fn command_of(app: &gtk::gio::AppInfo) -> Option<String> {
 fn label(value: &str, apps: &[installed::App]) -> String {
     match Bound::parse(value) {
         Some(Bound::Unbind) => tr!("choice-none"),
-        Some(Bound::Spawn(command)) => match apps.iter().find(|a| command_of(&a.info).as_deref() == Some(command.as_str())) {
+        Some(Bound::Spawn(command)) => match apps
+            .iter()
+            .find(|a| command_of(&a.info).as_deref() == Some(command.as_str()))
+        {
             Some(app) => tr!("edge-app", name = app.info.display_name().to_string()),
             None => tr!("edge-run", command = command),
         },
-        Some(Bound::Drawer(Opens::Spawn(command))) => match apps.iter().find(|a| command_of(&a.info).as_deref() == Some(command.as_str())) {
+        Some(Bound::Drawer(Opens::Spawn(command))) => match apps
+            .iter()
+            .find(|a| command_of(&a.info).as_deref() == Some(command.as_str()))
+        {
             Some(app) => crate::keys::in_drawer(&app.info.display_name()),
             None => crate::keys::in_drawer(&command),
         },
@@ -57,12 +73,21 @@ enum DrawerPick {
     Command,
 }
 
-const DRAWER_PICKS: [DrawerPick; 6] = [DrawerPick::Value("drawer:terminal"), DrawerPick::Value("drawer:files"), DrawerPick::Value("drawer:browser"), DrawerPick::App, DrawerPick::Command, DrawerPick::Value("drawer")];
+const DRAWER_PICKS: [DrawerPick; 6] = [
+    DrawerPick::Value("drawer:terminal"),
+    DrawerPick::Value("drawer:files"),
+    DrawerPick::Value("drawer:browser"),
+    DrawerPick::App,
+    DrawerPick::Command,
+    DrawerPick::Value("drawer"),
+];
 
 /// The entry of `DRAWER_PICKS` a zone bound to `now` has picked; `is_app` tells whether a
 /// command is an installed app's.
 fn drawer_pick(now: &str, is_app: impl Fn(&str) -> bool) -> Option<usize> {
-    let Bound::Drawer(opens) = Bound::parse(now)? else { return None };
+    let Bound::Drawer(opens) = Bound::parse(now)? else {
+        return None;
+    };
     DRAWER_PICKS.iter().position(|pick| match (pick, &opens) {
         (DrawerPick::Value(value), _) => *value == now.trim(),
         (DrawerPick::App, Opens::Spawn(command)) => is_app(command),
@@ -75,7 +100,9 @@ fn drawer_pick(now: &str, is_app: impl Fn(&str) -> bool) -> Option<usize> {
 /// What a zone is bound to for `typed` in the drawer's command entry: the command's window in
 /// its drawer, or what `terminal:<command>`, `terminal`, `files` and `browser` say.
 fn drawer_typed(typed: &str) -> String {
-    let opens = Opens::parse(typed).filter(|o| *o != Opens::Nothing).unwrap_or_else(|| Opens::Spawn(typed.trim().to_owned()));
+    let opens = Opens::parse(typed)
+        .filter(|o| *o != Opens::Nothing)
+        .unwrap_or_else(|| Opens::Spawn(typed.trim().to_owned()));
     Bound::Drawer(opens).to_string()
 }
 
@@ -104,7 +131,11 @@ enum Pick {
 fn picks(apps: &[installed::App]) -> (Vec<Pick>, Choice) {
     let mut picks = Vec::new();
     let (mut rows, mut sections, mut texts) = (Vec::new(), Vec::new(), Vec::new());
-    let mut add = |pick: Pick, title: String, subtitle: Option<String>, section: String, icon: Option<gtk::Widget>| {
+    let mut add = |pick: Pick,
+                   title: String,
+                   subtitle: Option<String>,
+                   section: String,
+                   icon: Option<gtk::Widget>| {
         let row = adw::ActionRow::new();
         row.set_use_markup(false);
         row.set_title(&title);
@@ -117,34 +148,78 @@ fn picks(apps: &[installed::App]) -> (Vec<Pick>, Choice) {
         if matches!(pick, Pick::App | Pick::Drawer | Pick::Command) {
             row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         }
-        texts.push(format!("{title} {section} {}", match &pick {
-            Pick::Value(value) => value.as_str(),
-            _ => "",
-        }));
+        texts.push(format!(
+            "{title} {section} {}",
+            match &pick {
+                Pick::Value(value) => value.as_str(),
+                _ => "",
+            }
+        ));
         picks.push(pick);
         rows.push(row);
         sections.push(section);
     };
-    add(Pick::Value("none".into()), tr!("choice-none"), Some(tr!("edge-none-about")), String::new(), None);
+    add(
+        Pick::Value("none".into()),
+        tr!("choice-none"),
+        Some(tr!("edge-none-about")),
+        String::new(),
+        None,
+    );
     let open = tr!("edge-group-open");
     add(Pick::App, tr!("edge-pick-app"), None, open.clone(), None);
-    add(Pick::Value("files".into()), tr!("keys-open-files"), None, open.clone(), None);
-    add(Pick::Value("browser".into()), tr!("keys-open-browser"), None, open.clone(), None);
-    add(Pick::Drawer, tr!("edge-pick-drawer"), Some(tr!("edge-pick-drawer-about")), open.clone(), None);
+    add(
+        Pick::Value("files".into()),
+        tr!("keys-open-files"),
+        None,
+        open.clone(),
+        None,
+    );
+    add(
+        Pick::Value("browser".into()),
+        tr!("keys-open-browser"),
+        None,
+        open.clone(),
+        None,
+    );
+    add(
+        Pick::Drawer,
+        tr!("edge-pick-drawer"),
+        Some(tr!("edge-pick-drawer-about")),
+        open.clone(),
+        None,
+    );
     add(Pick::Command, tr!("edge-pick-command"), None, open, None);
     for group in ActionGroup::ALL {
         for action in Action::ALL.iter().filter(|a| a.group() == group) {
             let follows = FOLLOW.contains(action).then(|| tr!("edge-follows"));
-            add(Pick::Value(action.name().to_owned()), action.label(), follows, group.label(), None);
+            add(
+                Pick::Value(action.name().to_owned()),
+                action.label(),
+                follows,
+                group.label(),
+                None,
+            );
         }
     }
     let browsed = 6 + Action::ALL.len();
     for app in apps {
-        let Some(command) = command_of(&app.info) else { continue };
+        let Some(command) = command_of(&app.info) else {
+            continue;
+        };
         let icon = widgets::app_icon(app.info.icon().as_ref(), None);
-        add(Pick::Value(format!("spawn:{command}")), tr!("edge-app", name = app.info.display_name().to_string()), None, tr!("edge-group-apps"), Some(icon.upcast()));
+        add(
+            Pick::Value(format!("spawn:{command}")),
+            tr!("edge-app", name = app.info.display_name().to_string()),
+            None,
+            tr!("edge-group-apps"),
+            Some(icon.upcast()),
+        );
     }
-    debug_assert!(picks.len() >= browsed && matches!(picks.get(browsed - 1), Some(Pick::Value(v)) if !v.starts_with("spawn:")));
+    debug_assert!(
+        picks.len() >= browsed
+            && matches!(picks.get(browsed - 1), Some(Pick::Value(v)) if !v.starts_with("spawn:"))
+    );
     let choice = Choice {
         title: String::new(),
         placeholder: tr!("edge-find"),
@@ -164,7 +239,10 @@ async fn ask_command(ui: &Ui, heading: &str, about: &str, was: &str) -> Option<S
     entry.set_text(was);
     entry.set_activates_default(true);
     dialog.set_extra_child(Some(&entry));
-    dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("set", &tr!("edge-command-set"))]);
+    dialog.add_responses(&[
+        ("cancel", &tr!("ui-cancel")),
+        ("set", &tr!("edge-command-set")),
+    ]);
     dialog.set_response_appearance("set", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("set"));
     dialog.set_close_response("cancel");
@@ -180,22 +258,51 @@ async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
     let (picks, mut choice) = picks(&apps);
     choice.title = knob.title();
     choice.current = match Bound::parse(&now) {
-        Some(Bound::Spawn(_)) if !apps.iter().any(|a| command_of(&a.info).is_some_and(|c| now == format!("spawn:{c}"))) => picks.iter().position(|p| matches!(p, Pick::Command)),
+        Some(Bound::Spawn(_))
+            if !apps
+                .iter()
+                .any(|a| command_of(&a.info).is_some_and(|c| now == format!("spawn:{c}"))) =>
+        {
+            picks.iter().position(|p| matches!(p, Pick::Command))
+        }
         Some(Bound::Spawn(_)) => picks.iter().position(|p| matches!(p, Pick::App)),
-        Some(Bound::Drawer(_) | Bound::DrawerAt(_)) => picks.iter().position(|p| matches!(p, Pick::Drawer)),
-        _ => picks.iter().position(|p| matches!(p, Pick::Value(v) if *v == now)),
+        Some(Bound::Drawer(_) | Bound::DrawerAt(_)) => {
+            picks.iter().position(|p| matches!(p, Pick::Drawer))
+        }
+        _ => picks
+            .iter()
+            .position(|p| matches!(p, Pick::Value(v) if *v == now)),
     };
-    let Some(picked) = ui.choose(choice).await.and_then(|i| picks.get(i)) else { return };
+    let Some(picked) = ui.choose(choice).await.and_then(|i| picks.get(i)) else {
+        return;
+    };
     let value = match picked {
         Pick::Value(value) => Some(value.clone()),
         Pick::App => {
-            let listed: Vec<&installed::App> = apps.iter().filter(|a| command_of(&a.info).is_some()).collect();
+            let listed: Vec<&installed::App> = apps
+                .iter()
+                .filter(|a| command_of(&a.info).is_some())
+                .collect();
             let choice = installed::choice(tr!("edge-pick-app"), listed.iter().map(|a| &a.info));
-            ui.choose(choice).await.and_then(|i| listed.get(i)).and_then(|a| command_of(&a.info)).map(|c| format!("spawn:{c}"))
+            ui.choose(choice)
+                .await
+                .and_then(|i| listed.get(i))
+                .and_then(|a| command_of(&a.info))
+                .map(|c| format!("spawn:{c}"))
         }
         Pick::Drawer => {
-            let is_app = |command: &str| apps.iter().any(|a| command_of(&a.info).as_deref() == Some(command));
-            let titles = [tr!("edge-drawer-terminal"), tr!("keys-open-files"), tr!("keys-open-browser"), tr!("edge-drawer-app"), tr!("edge-drawer-command"), tr!("edge-drawer-empty")];
+            let is_app = |command: &str| {
+                apps.iter()
+                    .any(|a| command_of(&a.info).as_deref() == Some(command))
+            };
+            let titles = [
+                tr!("edge-drawer-terminal"),
+                tr!("keys-open-files"),
+                tr!("keys-open-browser"),
+                tr!("edge-drawer-app"),
+                tr!("edge-drawer-command"),
+                tr!("edge-drawer-empty"),
+            ];
             let rows = DRAWER_PICKS
                 .iter()
                 .zip(&titles)
@@ -204,26 +311,60 @@ async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
                     row.set_use_markup(false);
                     row.set_title(title);
                     match pick {
-                        DrawerPick::Value("drawer") => row.set_subtitle(&tr!("edge-drawer-empty-about")),
+                        DrawerPick::Value("drawer") => {
+                            row.set_subtitle(&tr!("edge-drawer-empty-about"))
+                        }
                         DrawerPick::Value(_) => {}
-                        DrawerPick::App | DrawerPick::Command => row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic")),
+                        DrawerPick::App | DrawerPick::Command => {
+                            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"))
+                        }
                     }
                     row
                 })
                 .collect();
-            let choice = Choice { title: tr!("edge-pick-drawer"), placeholder: tr!("edge-find"), rows, filter: widgets::fuzzy_filter(titles.to_vec()), current: drawer_pick(&now, is_app), sections: Vec::new(), found_only_from: None };
+            let choice = Choice {
+                title: tr!("edge-pick-drawer"),
+                placeholder: tr!("edge-find"),
+                rows,
+                filter: widgets::fuzzy_filter(titles.to_vec()),
+                current: drawer_pick(&now, is_app),
+                sections: Vec::new(),
+                found_only_from: None,
+            };
             match ui.choose(choice).await.and_then(|i| DRAWER_PICKS.get(i)) {
                 Some(DrawerPick::Value(value)) => Some((*value).to_owned()),
                 Some(DrawerPick::App) => {
-                    let listed: Vec<&installed::App> = apps.iter().filter(|a| command_of(&a.info).is_some()).collect();
-                    let choice = installed::choice(tr!("edge-drawer-app"), listed.iter().map(|a| &a.info));
-                    ui.choose(choice).await.and_then(|i| listed.get(i)).and_then(|a| command_of(&a.info)).map(|c| Bound::Drawer(Opens::Spawn(c)).to_string())
+                    let listed: Vec<&installed::App> = apps
+                        .iter()
+                        .filter(|a| command_of(&a.info).is_some())
+                        .collect();
+                    let choice =
+                        installed::choice(tr!("edge-drawer-app"), listed.iter().map(|a| &a.info));
+                    ui.choose(choice)
+                        .await
+                        .and_then(|i| listed.get(i))
+                        .and_then(|a| command_of(&a.info))
+                        .map(|c| Bound::Drawer(Opens::Spawn(c)).to_string())
                 }
-                Some(DrawerPick::Command) => ask_command(&ui, &tr!("edge-drawer-command"), &tr!("edge-drawer-command-about"), &drawer_typed_from(&now)).await.map(|c| drawer_typed(&c)),
+                Some(DrawerPick::Command) => ask_command(
+                    &ui,
+                    &tr!("edge-drawer-command"),
+                    &tr!("edge-drawer-command-about"),
+                    &drawer_typed_from(&now),
+                )
+                .await
+                .map(|c| drawer_typed(&c)),
                 None => None,
             }
         }
-        Pick::Command => ask_command(&ui, &tr!("edge-pick-command"), &tr!("edge-command-about"), now.strip_prefix("spawn:").unwrap_or_default()).await.map(|c| format!("spawn:{c}")),
+        Pick::Command => ask_command(
+            &ui,
+            &tr!("edge-pick-command"),
+            &tr!("edge-command-about"),
+            now.strip_prefix("spawn:").unwrap_or_default(),
+        )
+        .await
+        .map(|c| format!("spawn:{c}")),
     };
     if let Some(value) = value.filter(|v| *v != now) {
         file.set(knob.key, Some(Value::Text(subline_config::intern(&value))));
@@ -231,12 +372,22 @@ async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
 }
 
 /// One zone: its name, what it does now, and a tap to pick something else.
-fn row(ui: &Ui, file: &Shared, knob: &'static Knob, apps: &Rc<Vec<installed::App>>) -> adw::ActionRow {
+fn row(
+    ui: &Ui,
+    file: &Shared,
+    knob: &'static Knob,
+    apps: &Rc<Vec<installed::App>>,
+) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title(&knob.title());
     row.set_activatable(true);
-    let Value::Text(default) = knob.default else { unreachable!("the zones' knobs are text") };
-    let reset = widgets::icon_button("edit-undo-symbolic", &tr!("knob-reset", value = label(default, &[])));
+    let Value::Text(default) = knob.default else {
+        unreachable!("the zones' knobs are text")
+    };
+    let reset = widgets::icon_button(
+        "edit-undo-symbolic",
+        &tr!("knob-reset", value = label(default, &[])),
+    );
     let shown = gtk::Label::new(None);
     shown.add_css_class("dim-label");
     shown.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -267,7 +418,9 @@ fn row(ui: &Ui, file: &Shared, knob: &'static Knob, apps: &Rc<Vec<installed::App
 
 /// Whether the group is the zones' actions, not knobs set in place.
 fn is_zones(group: &Group) -> bool {
-    group.keys.iter().all(|key| key.starts_with("edges.") && Knob::get(key).is_some_and(|k| matches!(k.kind, Kind::Text)))
+    group.keys.iter().all(|key| {
+        key.starts_with("edges.") && Knob::get(key).is_some_and(|k| matches!(k.kind, Kind::Text))
+    })
 }
 
 /// An edge of the picture: its three zones' knobs along it and the two boundaries between them.
@@ -280,6 +433,7 @@ struct Edge {
     first: bool,
 }
 
+#[rustfmt::skip]
 const EDGES: [Edge; 4] = [
     Edge { zones: ["edges.top.left", "edges.top.center", "edges.top.right"], bounds: ["edges.top.left_end", "edges.top.right_start"], across: true, first: true },
     Edge { zones: ["edges.bottom.left", "edges.bottom.center", "edges.bottom.right"], bounds: ["edges.bottom.left_end", "edges.bottom.right_start"], across: true, first: false },
@@ -353,7 +507,10 @@ enum Hit {
 /// else the zone it is just inside of. The top and the bottom come before the sides at the
 /// corners.
 fn hit(screen: Rect, bounds: &[[f64; 2]; 4], px: f64, py: f64) -> Option<Hit> {
-    let marks = EDGES.iter().enumerate().flat_map(|(e, edge)| (0..2).map(move |j| (e, j, edge)));
+    let marks = EDGES
+        .iter()
+        .enumerate()
+        .flat_map(|(e, edge)| (0..2).map(move |j| (e, j, edge)));
     let near = marks
         .map(|(e, j, edge)| {
             let (mx, my) = mark(screen, edge, bounds[e], j);
@@ -379,7 +536,11 @@ fn hit(screen: Rect, bounds: &[[f64; 2]; 4], px: f64, py: f64) -> Option<Hit> {
 fn dragged(screen: Rect, edge: &Edge, bounds: [f64; 2], j: usize, px: f64, py: f64) -> f64 {
     let (start, length) = run(edge, screen);
     let at = (if edge.across { px } else { py } - start) / length.max(1.0);
-    let (low, high) = if j == 0 { (0.0, (bounds[1] * 100.0).floor() / 100.0) } else { ((bounds[0] * 100.0).ceil() / 100.0, 1.0) };
+    let (low, high) = if j == 0 {
+        (0.0, (bounds[1] * 100.0).floor() / 100.0)
+    } else {
+        ((bounds[0] * 100.0).ceil() / 100.0, 1.0)
+    };
     ((at * 100.0).round() / 100.0).max(low).min(high)
 }
 
@@ -426,7 +587,14 @@ impl Map {
         let area = gtk::DrawingArea::new();
         area.set_content_height(MAP_HEIGHT);
         area.set_hexpand(true);
-        let this = Rc::new(Map { ui: ui.clone(), file: file.clone(), area: area.clone(), bounds: RefCell::new([[1.0 / 3.0, 2.0 / 3.0]; 4]), labels: Default::default(), press: Cell::new(None) });
+        let this = Rc::new(Map {
+            ui: ui.clone(),
+            file: file.clone(),
+            area: area.clone(),
+            bounds: RefCell::new([[1.0 / 3.0, 2.0 / 3.0]; 4]),
+            labels: Default::default(),
+            press: Cell::new(None),
+        });
         {
             let weak = Rc::downgrade(&this);
             area.set_draw_func(move |area, cr, w, h| {
@@ -479,7 +647,8 @@ impl Map {
             drag.connect_cancel(move |_, _| {
                 let Some(this) = weak.upgrade() else { return };
                 if let Some((Hit::Mark(e, j), ..)) = this.press.take() {
-                    this.bounds.borrow_mut()[e][j] = this.file.settings().number(EDGES[e].bounds[j]);
+                    this.bounds.borrow_mut()[e][j] =
+                        this.file.settings().number(EDGES[e].bounds[j]);
                 }
                 this.area.queue_draw();
             });
@@ -491,7 +660,15 @@ impl Map {
                 let Some(this) = weak.upgrade() else { return };
                 let held = this.press.get().map(|p| p.0);
                 let was = *this.bounds.borrow();
-                this.bounds.replace(std::array::from_fn(|e| std::array::from_fn(|j| if held == Some(Hit::Mark(e, j)) { was[e][j] } else { settings.number(EDGES[e].bounds[j]) })));
+                this.bounds.replace(std::array::from_fn(|e| {
+                    std::array::from_fn(|j| {
+                        if held == Some(Hit::Mark(e, j)) {
+                            was[e][j]
+                        } else {
+                            settings.number(EDGES[e].bounds[j])
+                        }
+                    })
+                }));
                 this.labels.replace(std::array::from_fn(|e| {
                     EDGES[e].zones.map(|key| match settings.text(key) {
                         "none" | "" => String::new(),
@@ -509,7 +686,9 @@ impl Map {
     }
 
     fn moved(&self, dx: f64, dy: f64) {
-        let Some((hit, x, y, far)) = self.press.get() else { return };
+        let Some((hit, x, y, far)) = self.press.get() else {
+            return;
+        };
         // A mark goes only along its edge, so that is the way its press has to move. Past a tap
         // it starts from where it lay, and of two marks in one place the way says which is held.
         let gone = match hit {
@@ -518,7 +697,11 @@ impl Map {
         };
         let (hit, x, y) = match hit {
             Hit::Mark(e, j) if !far && gone > TAP => {
-                let j = held(self.bounds.borrow()[e], j, if EDGES[e].across { dx } else { dy });
+                let j = held(
+                    self.bounds.borrow()[e],
+                    j,
+                    if EDGES[e].across { dx } else { dy },
+                );
                 (Hit::Mark(e, j), x - dx, y - dy)
             }
             _ => (hit, x, y),
@@ -539,7 +722,9 @@ impl Map {
                 let at = self.bounds.borrow()[e][j];
                 self.file.set(EDGES[e].bounds[j], Some(Value::Number(at)));
             }
-            Some((Hit::Mark(e, j), _, _, false)) => self.bounds.borrow_mut()[e][j] = self.file.settings().number(EDGES[e].bounds[j]),
+            Some((Hit::Mark(e, j), _, _, false)) => {
+                self.bounds.borrow_mut()[e][j] = self.file.settings().number(EDGES[e].bounds[j])
+            }
             Some((Hit::Zone(e, i), _, _, false)) => {
                 let knob = Knob::get(EDGES[e].zones[i]).expect("the picture names knobs");
                 glib::spawn_future_local(pick(self.ui.clone(), self.file.clone(), knob));
@@ -562,7 +747,11 @@ impl Map {
         cr.set_source_rgba(r, g, b, 0.25);
         cr.set_line_width(1.0);
         let _ = cr.stroke();
-        cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
+        cr.select_font_face(
+            "Sans",
+            gtk::cairo::FontSlant::Normal,
+            gtk::cairo::FontWeight::Normal,
+        );
         cr.set_font_size(12.0);
         for (e, edge) in EDGES.iter().enumerate() {
             for i in 0..3 {
@@ -585,20 +774,44 @@ impl Map {
                 match edge.across {
                     true => {
                         let text = fitted(cr, &labels[e][i], w - 8.0);
-                        centred(cr, &text, x + w / 2.0, if edge.first { y + h + 17.0 } else { y - 8.0 });
+                        centred(
+                            cr,
+                            &text,
+                            x + w / 2.0,
+                            if edge.first { y + h + 17.0 } else { y - 8.0 },
+                        );
                     }
                     false => {
                         let text = fitted(cr, &labels[e][i], sw / 2.0 - BAND - 16.0);
-                        let line = (y + h / 2.0 + 4.0).min(sy + sh - BAND - 26.0).max(sy + BAND + 38.0);
+                        let line = (y + h / 2.0 + 4.0)
+                            .min(sy + sh - BAND - 26.0)
+                            .max(sy + BAND + 38.0);
                         let wide = cr.text_extents(&text).map_or(0.0, |x| x.x_advance());
-                        cr.move_to(if edge.first { x + w + 8.0 } else { x - 8.0 - wide }, line);
+                        cr.move_to(
+                            if edge.first {
+                                x + w + 8.0
+                            } else {
+                                x - 8.0 - wide
+                            },
+                            line,
+                        );
                         let _ = cr.show_text(&text);
                     }
                 }
             }
             for j in 0..2 {
                 let (mx, my) = mark(screen, edge, bounds[e], j);
-                cr.arc(mx, my, if held == Some(Hit::Mark(e, j)) { 7.0 } else { 5.0 }, 0.0, std::f64::consts::TAU);
+                cr.arc(
+                    mx,
+                    my,
+                    if held == Some(Hit::Mark(e, j)) {
+                        7.0
+                    } else {
+                        5.0
+                    },
+                    0.0,
+                    std::f64::consts::TAU,
+                );
                 cr.set_source_rgba(r, g, b, 1.0);
                 let _ = cr.fill();
             }
@@ -627,7 +840,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
             let _ = &keep;
         });
         g.add(&frame);
-        let list = adw::ExpanderRow::builder().title(tr!("gesture-edge-list")).build();
+        let list = adw::ExpanderRow::builder()
+            .title(tr!("gesture-edge-list"))
+            .build();
         for key in group.keys {
             let knob = Knob::get(key).expect("pages name knobs");
             let row = row(ctx.ui, ctx.file, knob, &apps);
@@ -654,8 +869,14 @@ mod tests {
             assert_eq!(label("spawn:thunar ~", &[]), "Run: thunar ~");
             assert_eq!(label("drawer", &[]), "Drawer");
             assert_eq!(label("drawer:terminal", &[]), "Terminal, in a drawer");
-            assert_eq!(label("drawer:terminal:htop", &[]), "Terminal: htop, in a drawer");
-            assert_eq!(label("drawer:browser", &[]), "Default web browser, in a drawer");
+            assert_eq!(
+                label("drawer:terminal:htop", &[]),
+                "Terminal: htop, in a drawer"
+            );
+            assert_eq!(
+                label("drawer:browser", &[]),
+                "Default web browser, in a drawer"
+            );
             assert_eq!(label("drawer:spawn:thunar ~", &[]), "thunar ~, in a drawer");
             assert_eq!(label("drawer:right.top", &[]), "Drawer: Right Edge, Top");
             assert_eq!(label("files", &[]), "Default file manager");
@@ -676,13 +897,25 @@ mod tests {
         let found = |now: &str| drawer_pick(now, is_app);
         for (i, pick) in DRAWER_PICKS.iter().enumerate() {
             if let DrawerPick::Value(value) = pick {
-                assert!(matches!(Bound::parse(value), Some(Bound::Drawer(_))), "{value}");
+                assert!(
+                    matches!(Bound::parse(value), Some(Bound::Drawer(_))),
+                    "{value}"
+                );
                 assert_eq!(found(value), Some(i), "{value}");
             }
         }
-        assert!(matches!(DRAWER_PICKS[found("drawer:spawn:thunar").unwrap()], DrawerPick::App));
-        assert!(matches!(DRAWER_PICKS[found("drawer:spawn:foot -e htop").unwrap()], DrawerPick::Command));
-        assert!(matches!(DRAWER_PICKS[found("drawer:terminal:htop").unwrap()], DrawerPick::Command));
+        assert!(matches!(
+            DRAWER_PICKS[found("drawer:spawn:thunar").unwrap()],
+            DrawerPick::App
+        ));
+        assert!(matches!(
+            DRAWER_PICKS[found("drawer:spawn:foot -e htop").unwrap()],
+            DrawerPick::Command
+        ));
+        assert!(matches!(
+            DRAWER_PICKS[found("drawer:terminal:htop").unwrap()],
+            DrawerPick::Command
+        ));
         assert_eq!(found("drawer:left.bottom"), None);
         assert_eq!(found("spawn:thunar"), None);
     }
@@ -707,16 +940,36 @@ mod tests {
         let s = (0.0, 0.0, 480.0, 300.0);
         let thirds = [[1.0 / 3.0, 2.0 / 3.0]; 4];
         assert_eq!(hit(s, &thirds, 60.0, 10.0), Some(Hit::Zone(0, 0)));
-        assert_eq!(hit(s, &thirds, 240.0, 40.0), Some(Hit::Zone(0, 1)), "just inside the edge still");
+        assert_eq!(
+            hit(s, &thirds, 240.0, 40.0),
+            Some(Hit::Zone(0, 1)),
+            "just inside the edge still"
+        );
         assert_eq!(hit(s, &thirds, 400.0, 295.0), Some(Hit::Zone(1, 2)));
         assert_eq!(hit(s, &thirds, 10.0, 150.0), Some(Hit::Zone(2, 1)));
         assert_eq!(hit(s, &thirds, 470.0, 250.0), Some(Hit::Zone(3, 2)));
         assert_eq!(hit(s, &thirds, 162.0, 12.0), Some(Hit::Mark(0, 0)));
-        assert_eq!(hit(s, &thirds, 240.0, 150.0), None, "the middle of the screen is no edge");
-        assert_eq!(hit(s, &thirds, 5.0, 5.0), Some(Hit::Zone(0, 0)), "the top has the corner");
-        assert_eq!(hit(s, &thirds, 10.0, 40.0), Some(Hit::Zone(2, 0)), "a side's band is its own up to the top's");
+        assert_eq!(
+            hit(s, &thirds, 240.0, 150.0),
+            None,
+            "the middle of the screen is no edge"
+        );
+        assert_eq!(
+            hit(s, &thirds, 5.0, 5.0),
+            Some(Hit::Zone(0, 0)),
+            "the top has the corner"
+        );
+        assert_eq!(
+            hit(s, &thirds, 10.0, 40.0),
+            Some(Hit::Zone(2, 0)),
+            "a side's band is its own up to the top's"
+        );
         assert_eq!(hit(s, &thirds, 470.0, 262.0), Some(Hit::Zone(3, 2)));
-        assert_eq!(hit(s, &thirds, 60.0, 40.0), Some(Hit::Zone(0, 0)), "past the side's band the top reaches in");
+        assert_eq!(
+            hit(s, &thirds, 60.0, 40.0),
+            Some(Hit::Zone(0, 0)),
+            "past the side's band the top reaches in"
+        );
     }
 
     #[test]
@@ -724,7 +977,10 @@ mod tests {
         let s = (0.0, 0.0, 480.0, 300.0);
         assert_eq!(mark(s, &EDGES[0], [0.75, 0.25], 0), (360.0, BAND / 2.0));
         assert_eq!(mark(s, &EDGES[0], [0.75, 0.25], 1), (120.0, BAND / 2.0));
-        assert_eq!(mark(s, &EDGES[3], [0.5, 1.0], 1), (480.0 - BAND / 2.0, 300.0 - BAND));
+        assert_eq!(
+            mark(s, &EDGES[3], [0.5, 1.0], 1),
+            (480.0 - BAND / 2.0, 300.0 - BAND)
+        );
     }
 
     #[test]
@@ -735,35 +991,56 @@ mod tests {
         assert_eq!(dragged(s, top, [0.25, 0.5], 0, 400.0, 0.0), 0.5);
         assert_eq!(dragged(s, top, [0.25, 0.5], 1, 10.0, 0.0), 0.25);
         assert_eq!(dragged(s, top, [0.25, 0.5], 1, 900.0, 0.0), 1.0);
-        assert_eq!(dragged(s, top, [1.0 / 3.0, 2.0 / 3.0], 0, 470.0, 0.0), 0.66, "a hundredth even at the other boundary");
+        assert_eq!(
+            dragged(s, top, [1.0 / 3.0, 2.0 / 3.0], 0, 470.0, 0.0),
+            0.66,
+            "a hundredth even at the other boundary"
+        );
         assert_eq!(dragged(s, top, [1.0 / 3.0, 2.0 / 3.0], 1, 5.0, 0.0), 0.34);
         let left = &EDGES[2];
-        assert_eq!(dragged(s, left, [0.2, 0.8], 0, 0.0, 150.0), 0.5, "a side is measured between the top and the bottom");
+        assert_eq!(
+            dragged(s, left, [0.2, 0.8], 0, 0.0, 150.0),
+            0.5,
+            "a side is measured between the top and the bottom"
+        );
     }
 
     #[test]
     fn of_two_marks_in_one_place_the_drags_way_takes_one() {
         assert_eq!(held([0.46, 0.46], 0, 30.0), 1);
         assert_eq!(held([0.46, 0.46], 0, -30.0), 0);
-        assert_eq!(held([0.0, 0.0], 0, 12.0), 1, "both at the start can still part");
+        assert_eq!(
+            held([0.0, 0.0], 0, 12.0),
+            1,
+            "both at the start can still part"
+        );
         assert_eq!(held([1.0, 1.0], 1, -12.0), 0);
         assert_eq!(held([0.3, 0.6], 1, -30.0), 1);
     }
 
     #[test]
     fn the_picture_has_every_zone_and_boundary() {
-        let page = crate::pages::PAGES.iter().find(|p| p.id == "edges").unwrap();
+        let page = crate::pages::PAGES
+            .iter()
+            .find(|p| p.id == "edges")
+            .unwrap();
         let zones = page.groups.iter().find(|g| is_zones(g)).unwrap();
         let drawn: Vec<&str> = EDGES.iter().flat_map(|e| e.zones).collect();
         assert_eq!(drawn, zones.keys);
         for key in EDGES.iter().flat_map(|e| e.bounds) {
-            assert!(matches!(Knob::get(key).map(|k| k.kind), Some(Kind::Number { .. })), "{key}");
+            assert!(
+                matches!(Knob::get(key).map(|k| k.kind), Some(Kind::Number { .. })),
+                "{key}"
+            );
         }
     }
 
     #[test]
     fn the_zones_group_is_told_from_the_knobs() {
-        let page = crate::pages::PAGES.iter().find(|p| p.id == "edges").unwrap();
+        let page = crate::pages::PAGES
+            .iter()
+            .find(|p| p.id == "edges")
+            .unwrap();
         assert_eq!(page.groups.iter().filter(|g| is_zones(g)).count(), 1);
     }
 }

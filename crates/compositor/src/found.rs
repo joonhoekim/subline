@@ -2,8 +2,8 @@
 //! windows, settings; after `>`, the palette of one's own commands and the shell's actions.
 
 use smithay::{desktop::Window, reexports::calloop::channel};
-use subline_i18n::tr;
 use subline_config::Label;
+use subline_i18n::tr;
 use subline_ipc::{Action, ActionGroup, SettingsEntry};
 
 use crate::state::Subline;
@@ -27,11 +27,18 @@ pub enum FoundKind {
     /// Copied when chosen.
     Answer(String),
     /// `mine`: one of `[home] commands`, else the text typed after `>`.
-    Run { command: String, terminal: bool, mine: bool },
+    Run {
+        command: String,
+        terminal: bool,
+        mine: bool,
+    },
     /// A shell action, done as its key would.
     Action(Action),
     Window(u64),
-    Setting { page: String, key: Option<String> },
+    Setting {
+        page: String,
+        key: Option<String>,
+    },
 }
 
 impl FoundKind {
@@ -86,13 +93,26 @@ impl Subline {
         }
         let mut found = Vec::new();
         if let Some(answer) = subline_desktop::calc::answer(query) {
-            let note = if self.home.copied(query) { tr!("home-copied") } else { tr!("home-answer") };
-            found.push(Found { kind: FoundKind::Answer(answer.clone()), title: format!("= {answer}"), note, icon: Some("accessories-calculator-symbolic".to_owned()) });
+            let note = if self.home.copied(query) {
+                tr!("home-copied")
+            } else {
+                tr!("home-answer")
+            };
+            found.push(Found {
+                kind: FoundKind::Answer(answer.clone()),
+                title: format!("= {answer}"),
+                note,
+                icon: Some("accessories-calculator-symbolic".to_owned()),
+            });
         }
         let words = words(query);
         found.extend(self.found_windows(&words));
         self.settings_index_load();
-        let settings_icon = self.home.find("subline-settings").and_then(|i| self.home.app(i)).and_then(|a| a.icon.clone());
+        let settings_icon = self
+            .home
+            .find("subline-settings")
+            .and_then(|i| self.home.app(i))
+            .and_then(|a| a.icon.clone());
         found.extend(
             self.found_sources
                 .settings
@@ -100,10 +120,15 @@ impl Subline {
                 .filter(|e| has_words(&words, &e.words))
                 .take(SETTINGS)
                 .map(|e| Found {
-                    kind: FoundKind::Setting { page: e.page.clone(), key: e.key.clone() },
+                    kind: FoundKind::Setting {
+                        page: e.page.clone(),
+                        key: e.key.clone(),
+                    },
                     title: e.title.clone(),
                     note: e.place.clone(),
-                    icon: Some(e.icon.clone()).filter(|i| !i.is_empty()).or(settings_icon.clone()),
+                    icon: Some(e.icon.clone())
+                        .filter(|i| !i.is_empty())
+                        .or(settings_icon.clone()),
                 }),
         );
         found
@@ -120,10 +145,21 @@ impl Subline {
             .iter()
             .filter(|c| keeps(format!("{}\n{}", c.name, c.run)))
             .map(|c| Found {
-                kind: FoundKind::Run { command: c.run.clone(), terminal: c.terminal, mine: true },
+                kind: FoundKind::Run {
+                    command: c.run.clone(),
+                    terminal: c.terminal,
+                    mine: true,
+                },
                 title: c.name.clone(),
                 note: c.run.clone(),
-                icon: Some(if c.terminal { "utilities-terminal-symbolic" } else { "system-run-symbolic" }.to_owned()),
+                icon: Some(
+                    if c.terminal {
+                        "utilities-terminal-symbolic"
+                    } else {
+                        "system-run-symbolic"
+                    }
+                    .to_owned(),
+                ),
             })
             .collect();
         let main = match self.keys.mod_key {
@@ -132,48 +168,99 @@ impl Subline {
         };
         // The shell's own first; those that move the focused window after.
         let of_window = |a: &Action| matches!(a.group(), ActionGroup::Focus | ActionGroup::Windows);
-        let mut actions: Vec<Action> = Action::ALL.iter().copied().filter(|a| !NOT_IN_PALETTE.contains(a)).collect();
+        let mut actions: Vec<Action> = Action::ALL
+            .iter()
+            .copied()
+            .filter(|a| !NOT_IN_PALETTE.contains(a))
+            .collect();
         actions.sort_by_key(of_window);
         for action in actions {
             let label = action.label();
             if !keeps(format!("{label}\n{}", action.name())) {
                 continue;
             }
-            let key = self.keys.bindings.iter().find(|b| b.action == action.name()).map(|b| b.combo.replace("Mod", main)).unwrap_or_default();
-            found.push(Found { kind: FoundKind::Action(action), title: label, note: key, icon: Some("applications-system-symbolic".to_owned()) });
+            let key = self
+                .keys
+                .bindings
+                .iter()
+                .find(|b| b.action == action.name())
+                .map(|b| b.combo.replace("Mod", main))
+                .unwrap_or_default();
+            found.push(Found {
+                kind: FoundKind::Action(action),
+                title: label,
+                note: key,
+                icon: Some("applications-system-symbolic".to_owned()),
+            });
         }
         if rest.is_empty() {
             return found;
         }
         let run = |terminal: bool, note: String, icon: &str| Found {
-            kind: FoundKind::Run { command: rest.to_owned(), terminal, mine: false },
+            kind: FoundKind::Run {
+                command: rest.to_owned(),
+                terminal,
+                mine: false,
+            },
             title: rest.to_owned(),
             note,
             icon: Some(icon.to_owned()),
         };
         found.push(run(false, tr!("home-run"), "system-run-symbolic"));
         let chosen = !self.settings.text("launch.terminal").trim().is_empty();
-        if chosen || *self.found_sources.terminal.get_or_insert_with(|| crate::terminal::find("").is_some()) {
-            found.push(run(true, tr!("home-run-terminal"), "utilities-terminal-symbolic"));
+        if chosen
+            || *self
+                .found_sources
+                .terminal
+                .get_or_insert_with(|| crate::terminal::find("").is_some())
+        {
+            found.push(run(
+                true,
+                tr!("home-run-terminal"),
+                "utilities-terminal-symbolic",
+            ));
         }
         found
     }
 
     /// Open windows whose title or app has every word, the most recently used first.
     fn found_windows(&mut self, words: &[String]) -> Vec<Found> {
-        let all: Vec<Window> = self.grids.windows().filter(|w| crate::state::parent_of(w).is_none()).cloned().collect();
+        let all: Vec<Window> = self
+            .grids
+            .windows()
+            .filter(|w| crate::state::parent_of(w).is_none())
+            .cloned()
+            .collect();
         let mut found = Vec::new();
         for window in crate::switcher::by_recent(self.switcher.recent(), &all) {
             let info = crate::ipc::ipc_window(&window);
             let app_id = info.app_id.unwrap_or_default();
-            let app = self.home.find(&app_id).and_then(|i| self.home.app(i)).map(|a| (a.name.clone(), a.icon.clone()));
-            let (name, icon) = app.unwrap_or_else(|| (app_id.rsplit('.').next().unwrap_or(&app_id).to_owned(), Some(self.icons.name_of(&app_id))));
+            let app = self
+                .home
+                .find(&app_id)
+                .and_then(|i| self.home.app(i))
+                .map(|a| (a.name.clone(), a.icon.clone()));
+            let (name, icon) = app.unwrap_or_else(|| {
+                (
+                    app_id.rsplit('.').next().unwrap_or(&app_id).to_owned(),
+                    Some(self.icons.name_of(&app_id)),
+                )
+            });
             let title = info.title.unwrap_or_default();
             if !has_words(words, &format!("{title}\n{name}\n{app_id}").to_lowercase()) {
                 continue;
             }
-            let title = if title.is_empty() { name.clone() } else { title };
-            found.push(Found { kind: FoundKind::Window(info.id), title, note: name, icon });
+            let title = if title.is_empty() {
+                name.clone()
+            } else {
+                title
+            };
+            found.push(Found {
+                kind: FoundKind::Window(info.id),
+                title,
+                note: name,
+                icon,
+            });
             if found.len() == WINDOWS {
                 break;
             }
@@ -206,9 +293,13 @@ impl Subline {
             return;
         }
         std::thread::spawn(move || {
-            let read = std::process::Command::new("subline-settings").args(["--search-index", lang.code()]).output();
+            let read = std::process::Command::new("subline-settings")
+                .args(["--search-index", lang.code()])
+                .output();
             let entries = match read {
-                Ok(out) if out.status.success() => serde_json::from_slice(&out.stdout).unwrap_or_default(),
+                Ok(out) if out.status.success() => {
+                    serde_json::from_slice(&out.stdout).unwrap_or_default()
+                }
                 Ok(out) => {
                     tracing::warn!(status = %out.status, "home: the settings index is not read");
                     Vec::new()
@@ -233,7 +324,9 @@ impl Subline {
                 self.cue(crate::feedback::Cue::Tick);
                 self.request_redraw();
             }
-            FoundKind::Run { command, terminal, .. } => {
+            FoundKind::Run {
+                command, terminal, ..
+            } => {
                 let command = match terminal {
                     true => match crate::terminal::find(self.settings.text("launch.terminal")) {
                         Some(t) => t.command(Some(command)),
@@ -250,7 +343,11 @@ impl Subline {
                 self.perform(action);
             }
             FoundKind::Window(id) => {
-                let window = self.grids.windows().find(|w| crate::state::window_id(w) == *id).cloned();
+                let window = self
+                    .grids
+                    .windows()
+                    .find(|w| crate::state::window_id(w) == *id)
+                    .cloned();
                 if let Some(window) = window {
                     self.go_to_window(&window);
                 }

@@ -1,23 +1,23 @@
 use std::time::Instant;
 
 use smithay::{
-    backend::renderer::{
-        element::{
-            AsRenderElements, Kind,
-            memory::MemoryRenderBufferRenderElement,
-            solid::{SolidColorBuffer, SolidColorRenderElement},
-            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-            texture::TextureRenderElement,
-            utils::{CropRenderElement, RescaleRenderElement},
-        },
+    backend::renderer::element::{
+        AsRenderElements, Kind,
+        memory::MemoryRenderBufferRenderElement,
+        solid::{SolidColorBuffer, SolidColorRenderElement},
+        surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+        texture::TextureRenderElement,
+        utils::{CropRenderElement, RescaleRenderElement},
     },
     desktop::{PopupManager, Window},
     utils::{Logical, Physical, Point, Rectangle, Scale},
 };
 use subline_ipc::View;
 
-use crate::{bake::Bake, displays::Desk, overview::Scene, perf::Laps, state::Subline, surfaces::Here};
 use crate::look::{Role, role_f32};
+use crate::{
+    bake::Bake, displays::Desk, overview::Scene, perf::Laps, state::Subline, surfaces::Here,
+};
 
 smithay::backend::renderer::element::render_elements! {
     pub ShellElement<R> where R: Bake;
@@ -37,7 +37,9 @@ smithay::backend::renderer::element::render_elements! {
 
 /// A display's elements, moved from its view in the space to its own origin; a mirror's also
 /// scaled to fit.
-pub type OutputElement<R> = smithay::backend::renderer::element::utils::RelocateRenderElement<RescaleRenderElement<ShellElement<R>>>;
+pub type OutputElement<R> = smithay::backend::renderer::element::utils::RelocateRenderElement<
+    RescaleRenderElement<ShellElement<R>>,
+>;
 
 /// Where nothing is drawn: the look's.
 pub fn clear() -> [f32; 4] {
@@ -65,7 +67,12 @@ impl Subline {
 
     /// The frame's elements, front first. Each part's build time goes to the slow-build log and,
     /// while recording, to `perf`.
-    pub fn render_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn render_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -74,18 +81,31 @@ impl Subline {
         let rasters = self.paint.rasters;
         let mut laps = Laps::new(started);
         let mut elements = self.surfaces_elements(here, renderer, scale, &mut laps);
-        renderer.glass(&mut elements, here.viewport.to_physical_precise_round(scale));
+        renderer.glass(
+            &mut elements,
+            here.viewport.to_physical_precise_round(scale),
+        );
         laps.lap("glass");
         let build = started.elapsed();
         if build > self.refresh_of(&here.output) {
-            let parts: Vec<String> = laps.spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();
+            let parts: Vec<String> = laps
+                .spent
+                .iter()
+                .filter(|(_, d)| d.as_micros() > 500)
+                .map(|(n, d)| format!("{n}={}us", d.as_micros()))
+                .collect();
             tracing::debug!(parts = parts.join(" "), "slow build");
         }
         let panel = here.main && !here.mirror;
         if self.perf.on && panel {
             let now = self.bake_counts(here.display);
             let made = std::array::from_fn(|i| (self.paint.rasters[i] - rasters[i]) as u32);
-            self.perf.built(build, laps.spent, std::array::from_fn(|i| now[i] != bakes[i]), made);
+            self.perf.built(
+                build,
+                laps.spent,
+                std::array::from_fn(|i| now[i] != bakes[i]),
+                made,
+            );
         }
         if self.perf.overlay && panel {
             let overlay = self.perf_overlay(here.viewport, renderer, &elements, scale);
@@ -96,8 +116,14 @@ impl Subline {
 
     /// The windows laid out on display `here` through its camera, each with its focus line and
     /// dimming; the lines go over every window.
-    pub fn windows_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, elements: &mut Vec<ShellElement<R>>, laps: &mut Laps)
-    where
+    pub fn windows_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+        elements: &mut Vec<ShellElement<R>>,
+        laps: &mut Laps,
+    ) where
         R: crate::bake::Bake,
     {
         let (popup_window, stamp) = (self.input_popup_window(), self.layout_stamp());
@@ -105,20 +131,69 @@ impl Subline {
         let mut front = self.fullscreen_in_front(here.display);
         front.extend(self.pip.windows().cloned());
         front.extend(self.drawers_windows());
-        let Subline { displays, grids, settings, drag, space, dialogs, input_method, window_fades, .. } = self;
-        let Desk { shell, camera, motion, cells, comings, grid_cells, overview, highlight, tiles, moves, .. } = &mut *displays.list[here.display].desk;
-        let scene = Scene::new(here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, comings, grid_cells, overview, space, dialogs);
+        let Subline {
+            displays,
+            grids,
+            settings,
+            drag,
+            space,
+            dialogs,
+            input_method,
+            window_fades,
+            ..
+        } = self;
+        let Desk {
+            shell,
+            camera,
+            motion,
+            cells,
+            comings,
+            grid_cells,
+            overview,
+            highlight,
+            tiles,
+            moves,
+            ..
+        } = &mut *displays.list[here.display].desk;
+        let scene = Scene::new(
+            here,
+            stamp,
+            grids.get(here.grid),
+            settings,
+            *drag,
+            shell,
+            camera,
+            motion,
+            cells,
+            comings,
+            grid_cells,
+            overview,
+            space,
+            dialogs,
+        );
         let now = here.frame;
         let view = here.viewport;
         // Home as a panel goes over the windows rather than in their place.
-        let (zoom, alpha) = (camera.zoom(now), if under_panel { 1.0 } else { camera.presence(now) as f32 });
+        let (zoom, alpha) = (
+            camera.zoom(now),
+            if under_panel {
+                1.0
+            } else {
+                camera.presence(now) as f32
+            },
+        );
         let fade = moves.fade.as_ref().map(|f| (f.progress(now), f.lean(now)));
         let (zoom, alpha) = fade.map_or((zoom, alpha), |(p, lean)| (zoom * lean, alpha * p as f32));
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
         let at_rest = zoom > 0.999;
         let sharp = settings.flag("display.sharp_scaling") && renderer.sharpens();
-        let windows: Vec<_> = space.elements().rev().filter(|w| scene.laid_out_here(w)).cloned().collect();
+        let windows: Vec<_> = space
+            .elements()
+            .rev()
+            .filter(|w| scene.laid_out_here(w))
+            .cloned()
+            .collect();
         let over_windows = elements.len();
         let grow = settings.number("gesture.window_grow");
         let mut line = Vec::new();
@@ -126,19 +201,30 @@ impl Subline {
         let (mut dialog_line, mut under_dialogs) = (Vec::new(), over_windows);
         let mut lit_time = std::time::Duration::ZERO;
         for window in windows {
-            if tiles.lifted().and_then(crate::tile::Tile::window) == Some(&window) || tiles.carried() == Some(&window) || front.contains(&window) {
+            if tiles.lifted().and_then(crate::tile::Tile::window) == Some(&window)
+                || tiles.carried() == Some(&window)
+                || front.contains(&window)
+            {
                 continue;
             }
             // The space places a window's content; its surfaces start before that by any shadow.
-            let Some(geometry) = crate::state::tile_geometry(space, &window).map(|g| g.to_f64()) else { continue };
+            let Some(geometry) = crate::state::tile_geometry(space, &window).map(|g| g.to_f64())
+            else {
+                continue;
+            };
             let loc = geometry.loc - window.geometry().loc.to_f64();
             let spread = scene.spread_offset(scene.cell_center(&window, geometry), now);
-            let mut target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + tiles.shift(crate::state::window_id(&window), now);
+            let mut target: Point<f64, Logical> = center
+                + (loc - center).upscale(zoom)
+                + spread
+                + tiles.shift(crate::state::window_id(&window), now);
             let shown = window_fades.shown(&window, now);
             let (zoom, alpha) = match shown < 1.0 {
                 true => {
                     let k = crate::window_fades::grown(grow, shown);
-                    let middle = target + (geometry.loc - loc + geometry.size.downscale(2.0).to_point()).upscale(zoom);
+                    let middle = target
+                        + (geometry.loc - loc + geometry.size.downscale(2.0).to_point())
+                            .upscale(zoom);
                     target = middle + (target - middle).upscale(k);
                     (zoom * k, alpha * shown as f32)
                 }
@@ -147,50 +233,130 @@ impl Subline {
             let origin = target.to_physical_precise_round(scale);
             let lift = tiles.scale(crate::state::window_id(&window), now);
             let (zoom, alpha) = (zoom * lift, alpha * crate::tiles::lifted_alpha(lift));
-            let drawn = |r: Rectangle<f64, Logical>| Rectangle::new(target + (r.loc - loc).upscale(zoom), r.size.upscale(zoom));
+            let drawn = |r: Rectangle<f64, Logical>| {
+                Rectangle::new(target + (r.loc - loc).upscale(zoom), r.size.upscale(zoom))
+            };
             let content = drawn(geometry);
             // At rest a window shows only in its own cell: a shadow past it would reach into the
             // cell beside it, maybe the view of the display at hand.
-            let cell = at_rest.then(|| scene.cell(&window)).flatten().map(drawn).filter(|cell| {
-                let bbox = window.bbox().to_f64();
-                !cell.contains_rect(drawn(Rectangle::new(loc + bbox.loc, bbox.size)))
-            });
-            let laid = Rectangle::new(content.loc, crate::window_fades::laid_size(&window).upscale(zoom));
-            let turned = window_fades.turns(&window).then(|| window_fades.turned(&window, laid, now)).flatten();
-            let late = turned.is_none().then(|| window_fades.late_elements(renderer, &window, content, laid, scale.x, alpha, now)).flatten();
-            let content = turned.or(late.as_ref().map(|(rect, _)| *rect)).unwrap_or(content);
+            let cell = at_rest
+                .then(|| scene.cell(&window))
+                .flatten()
+                .map(drawn)
+                .filter(|cell| {
+                    let bbox = window.bbox().to_f64();
+                    !cell.contains_rect(drawn(Rectangle::new(loc + bbox.loc, bbox.size)))
+                });
+            let laid = Rectangle::new(
+                content.loc,
+                crate::window_fades::laid_size(&window).upscale(zoom),
+            );
+            let turned = window_fades
+                .turns(&window)
+                .then(|| window_fades.turned(&window, laid, now))
+                .flatten();
+            let late = turned
+                .is_none()
+                .then(|| {
+                    window_fades
+                        .late_elements(renderer, &window, content, laid, scale.x, alpha, now)
+                })
+                .flatten();
+            let content = turned
+                .or(late.as_ref().map(|(rect, _)| *rect))
+                .unwrap_or(content);
             let lit = Instant::now();
-            let (focus_line, dim) = highlight.elements(renderer, settings, now, crate::state::window_id(&window), content, zoom, alpha, scale.x);
+            let (focus_line, dim) = highlight.elements(
+                renderer,
+                settings,
+                now,
+                crate::state::window_id(&window),
+                content,
+                zoom,
+                alpha,
+                scale.x,
+            );
             lit_time += lit.elapsed();
             let dialog = dialogs.contains(&window);
-            if dialog { dialog_line.extend(focus_line) } else { line.extend(focus_line) }
+            if dialog {
+                dialog_line.extend(focus_line)
+            } else {
+                line.extend(focus_line)
+            }
             elements.extend(dim);
             if let Some(rect) = turned {
-                elements.extend(crate::window_fades::turned_elements(renderer, &window, rect, scale.x, alpha));
-                under_dialogs = if dialog { elements.len() } else { under_dialogs };
+                elements.extend(crate::window_fades::turned_elements(
+                    renderer, &window, rect, scale.x, alpha,
+                ));
+                under_dialogs = if dialog {
+                    elements.len()
+                } else {
+                    under_dialogs
+                };
                 continue;
             }
             if let Some((_, late)) = late {
                 elements.extend(late);
-                under_dialogs = if dialog { elements.len() } else { under_dialogs };
+                under_dialogs = if dialog {
+                    elements.len()
+                } else {
+                    under_dialogs
+                };
                 continue;
             }
             if popup_window.as_ref() == Some(&window) {
                 elements.extend(input_method.popup_elements(renderer, origin, scale, zoom, alpha));
             }
-            elements.extend(window_elements(renderer, &window, origin, scale, alpha, zoom, sharp, cut(&window, content, cell)));
-            under_dialogs = if dialog { elements.len() } else { under_dialogs };
+            elements.extend(window_elements(
+                renderer,
+                &window,
+                origin,
+                scale,
+                alpha,
+                zoom,
+                sharp,
+                cut(&window, content, cell),
+            ));
+            under_dialogs = if dialog {
+                elements.len()
+            } else {
+                under_dialogs
+            };
         }
         let offset = (motion.0.value(now).round(), motion.1.value(now).round()).into();
-        elements.splice(under_dialogs..under_dialogs, window_fades.ghost_elements(renderer, &here.output, false, now, scale.x, alpha, offset, grow));
+        elements.splice(
+            under_dialogs..under_dialogs,
+            window_fades.ghost_elements(
+                renderer,
+                &here.output,
+                false,
+                now,
+                scale.x,
+                alpha,
+                offset,
+                grow,
+            ),
+        );
         elements.splice(under_dialogs..under_dialogs, line);
         elements.splice(over_windows..over_windows, dialog_line);
         if let (Some(fade), Some((p, _))) = (&moves.fade, fade) {
-            let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32 * (1.0 - p) as f32);
-            for (window, loc) in fade.left.iter().filter(|(w, _)| space.element_geometry(w).is_none()) {
-                let origin = (center + (*loc - center).upscale(zoom)).to_physical_precise_round(scale);
-                for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha) {
-                    elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
+            let (zoom, alpha) = (
+                camera.zoom(now),
+                camera.presence(now) as f32 * (1.0 - p) as f32,
+            );
+            for (window, loc) in fade
+                .left
+                .iter()
+                .filter(|(w, _)| space.element_geometry(w).is_none())
+            {
+                let origin =
+                    (center + (*loc - center).upscale(zoom)).to_physical_precise_round(scale);
+                for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(
+                    renderer, origin, scale, alpha,
+                ) {
+                    elements.push(ShellElement::Window(RescaleRenderElement::from_element(
+                        element, origin, zoom,
+                    )));
                 }
             }
         }
@@ -198,55 +364,117 @@ impl Subline {
     }
 
     /// The window carried into the next cell on display `here`, over the cells sliding under it.
-    pub fn carried_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn carried_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
         let sharp = self.settings.flag("display.sharp_scaling") && renderer.sharpens();
-        let Subline { displays, space, window_fades, .. } = self;
+        let Subline {
+            displays,
+            space,
+            window_fades,
+            ..
+        } = self;
         let Desk { camera, tiles, .. } = &*displays.list[here.display].desk;
-        let Some(window) = tiles.carried() else { return Vec::new() };
-        let Some(geometry) = crate::state::tile_geometry(space, window).map(|g| g.to_f64()) else { return Vec::new() };
+        let Some(window) = tiles.carried() else {
+            return Vec::new();
+        };
+        let Some(geometry) = crate::state::tile_geometry(space, window).map(|g| g.to_f64()) else {
+            return Vec::new();
+        };
         let (now, view) = (here.frame, here.viewport);
         let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let loc = geometry.loc - window.geometry().loc.to_f64();
-        let target = center + (loc - center).upscale(zoom) + tiles.shift(crate::state::window_id(window), now);
-        let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
-        let laid = Rectangle::new(content.loc, crate::window_fades::laid_size(window).upscale(zoom));
-        if let Some((_, late)) = window_fades.late_elements(renderer, window, content, laid, scale, alpha, now) {
+        let target = center
+            + (loc - center).upscale(zoom)
+            + tiles.shift(crate::state::window_id(window), now);
+        let content = Rectangle::new(
+            target + (geometry.loc - loc).upscale(zoom),
+            geometry.size.upscale(zoom),
+        );
+        let laid = Rectangle::new(
+            content.loc,
+            crate::window_fades::laid_size(window).upscale(zoom),
+        );
+        if let Some((_, late)) =
+            window_fades.late_elements(renderer, window, content, laid, scale, alpha, now)
+        {
             return late;
         }
         let origin = target.to_physical_precise_round(Scale::from(scale));
-        window_elements(renderer, window, origin, Scale::from(scale), alpha, zoom, sharp, cut(window, content, None))
+        window_elements(
+            renderer,
+            window,
+            origin,
+            Scale::from(scale),
+            alpha,
+            zoom,
+            sharp,
+            cut(window, content, None),
+        )
     }
 
     /// Behind all on display `here`, wherever the cell view does not cover it.
-    pub fn wallpaper_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, elements: &mut Vec<ShellElement<R>>, laps: &mut Laps)
-    where
+    pub fn wallpaper_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+        elements: &mut Vec<ShellElement<R>>,
+        laps: &mut Laps,
+    ) where
         R: crate::bake::Bake,
     {
         let now = here.frame;
         let view = here.viewport;
         let background = self.layer_background(&here.output);
         let overview = self.overview_zoom();
-        let Subline { displays, grids, settings, loop_handle, .. } = self;
-        let Desk { shell, camera, motion, wallpaper, moves, .. } = &mut *displays.list[here.display].desk;
+        let Subline {
+            displays,
+            grids,
+            settings,
+            loop_handle,
+            ..
+        } = self;
+        let Desk {
+            shell,
+            camera,
+            motion,
+            wallpaper,
+            moves,
+            ..
+        } = &mut *displays.list[here.display].desk;
         let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
-        let home = !crate::home::slots_in(grids.get(here.grid), view, overview, camera, motion, now).is_empty();
-        if !(shell.view != View::Cell || zoom < 0.999 || alpha < 1.0 || home || moves.fade.is_some()) {
+        let home =
+            !crate::home::slots_in(grids.get(here.grid), view, overview, camera, motion, now)
+                .is_empty();
+        if !(shell.view != View::Cell
+            || zoom < 0.999
+            || alpha < 1.0
+            || home
+            || moves.fade.is_some())
+        {
             return;
         }
         if background {
             return;
         }
-        if let Some(picture) = wallpaper.element(renderer, settings, loop_handle, view, scale, 1.0) {
+        if let Some(picture) = wallpaper.element(renderer, settings, loop_handle, view, scale, 1.0)
+        {
             elements.push(picture);
             laps.lap("wallpaper");
             return;
         }
         let ground = crate::look::pal().ground.map(|c| c as f32 / 255.0);
-        let backdrop = wallpaper.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), ground));
+        let backdrop = wallpaper
+            .backdrop
+            .get_or_insert_with(|| SolidColorBuffer::new((1, 1), ground));
         backdrop.update(view.size, ground);
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
             backdrop,
@@ -261,10 +489,17 @@ impl Subline {
 
 /// Where `window`'s surfaces are cut, as drawn: one laid out larger than its tile to `content`,
 /// the tile; and to `cell` when given.
-fn cut(window: &Window, content: Rectangle<f64, Logical>, cell: Option<Rectangle<f64, Logical>>) -> Option<Rectangle<f64, Logical>> {
+fn cut(
+    window: &Window,
+    content: Rectangle<f64, Logical>,
+    cell: Option<Rectangle<f64, Logical>>,
+) -> Option<Rectangle<f64, Logical>> {
     let tile = crate::state::tile_cut(window).map(|_| content);
     match (tile, cell) {
-        (Some(tile), Some(cell)) => Some(tile.intersection(cell).unwrap_or(Rectangle::new(tile.loc, (0.0, 0.0).into()))),
+        (Some(tile), Some(cell)) => Some(
+            tile.intersection(cell)
+                .unwrap_or(Rectangle::new(tile.loc, (0.0, 0.0).into())),
+        ),
         (tile, cell) => tile.or(cell),
     }
 }
@@ -272,7 +507,16 @@ fn cut(window: &Window, content: Rectangle<f64, Logical>, cell: Option<Rectangle
 /// `window` drawn from `origin` at `zoom`, its surfaces cut to `cut` while its popups go past it;
 /// off 1:1 through the sharp filter if `sharp`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn window_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32, zoom: f64, sharp: bool, cut: Option<Rectangle<f64, Logical>>) -> Vec<ShellElement<R>>
+pub(crate) fn window_elements<R>(
+    renderer: &mut R,
+    window: &Window,
+    origin: Point<i32, Physical>,
+    scale: Scale<f64>,
+    alpha: f32,
+    zoom: f64,
+    sharp: bool,
+    cut: Option<Rectangle<f64, Logical>>,
+) -> Vec<ShellElement<R>>
 where
     R: crate::bake::Bake,
 {
@@ -284,21 +528,49 @@ where
         None => ShellElement::Window(rescale(e)),
     };
     let (Some(toplevel), Some(cut)) = (window.toplevel(), cut) else {
-        return surface_elements(renderer, window, origin, scale, alpha).into_iter().map(drawn).collect();
+        return surface_elements(renderer, window, origin, scale, alpha)
+            .into_iter()
+            .map(drawn)
+            .collect();
     };
     let surface = toplevel.wl_surface();
     let mut elements: Vec<ShellElement<R>> = PopupManager::popups_for_surface(surface)
         .flat_map(|(popup, offset)| {
-            let at = origin + (window.geometry().loc + offset - popup.geometry().loc).to_physical_precise_round(scale);
-            render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(renderer, popup.wl_surface(), at, scale, alpha, Kind::Unspecified)
+            let at = origin
+                + (window.geometry().loc + offset - popup.geometry().loc)
+                    .to_physical_precise_round(scale);
+            render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
+                renderer,
+                popup.wl_surface(),
+                at,
+                scale,
+                alpha,
+                Kind::Unspecified,
+            )
         })
         .map(drawn)
         .collect();
     let crop = cut.to_physical_precise_round(scale);
     elements.extend(
-        render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(renderer, surface, origin, scale, alpha, Kind::ScanoutCandidate).into_iter().filter_map(|e| match texel(&e) {
-            Some(texel) => CropRenderElement::from_element(crate::sharp::Sharp::new(rescale(e), texel), scale, crop).map(ShellElement::SharpTurned),
-            None => CropRenderElement::from_element(rescale(e), scale, crop).map(ShellElement::Turned),
+        render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
+            renderer,
+            surface,
+            origin,
+            scale,
+            alpha,
+            Kind::ScanoutCandidate,
+        )
+        .into_iter()
+        .filter_map(|e| match texel(&e) {
+            Some(texel) => CropRenderElement::from_element(
+                crate::sharp::Sharp::new(rescale(e), texel),
+                scale,
+                crop,
+            )
+            .map(ShellElement::SharpTurned),
+            None => {
+                CropRenderElement::from_element(rescale(e), scale, crop).map(ShellElement::Turned)
+            }
         }),
     );
     elements
@@ -306,18 +578,43 @@ where
 
 /// `window`'s popups and surfaces from `origin`, front first, as the space would give them; its
 /// own surfaces may go on a plane of the display as they are (direct scanout).
-pub fn surface_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32) -> Vec<WaylandSurfaceRenderElement<R>>
+pub fn surface_elements<R>(
+    renderer: &mut R,
+    window: &Window,
+    origin: Point<i32, Physical>,
+    scale: Scale<f64>,
+    alpha: f32,
+) -> Vec<WaylandSurfaceRenderElement<R>>
 where
     R: crate::bake::Bake,
 {
-    let Some(toplevel) = window.toplevel() else { return window.render_elements(renderer, origin, scale, alpha) };
+    let Some(toplevel) = window.toplevel() else {
+        return window.render_elements(renderer, origin, scale, alpha);
+    };
     let surface = toplevel.wl_surface();
-    let mut elements: Vec<WaylandSurfaceRenderElement<R>> = PopupManager::popups_for_surface(surface)
-        .flat_map(|(popup, offset)| {
-            let at = origin + (window.geometry().loc + offset - popup.geometry().loc).to_physical_precise_round(scale);
-            render_elements_from_surface_tree(renderer, popup.wl_surface(), at, scale, alpha, Kind::Unspecified)
-        })
-        .collect();
-    elements.extend(render_elements_from_surface_tree(renderer, surface, origin, scale, alpha, Kind::ScanoutCandidate));
+    let mut elements: Vec<WaylandSurfaceRenderElement<R>> =
+        PopupManager::popups_for_surface(surface)
+            .flat_map(|(popup, offset)| {
+                let at = origin
+                    + (window.geometry().loc + offset - popup.geometry().loc)
+                        .to_physical_precise_round(scale);
+                render_elements_from_surface_tree(
+                    renderer,
+                    popup.wl_surface(),
+                    at,
+                    scale,
+                    alpha,
+                    Kind::Unspecified,
+                )
+            })
+            .collect();
+    elements.extend(render_elements_from_surface_tree(
+        renderer,
+        surface,
+        origin,
+        scale,
+        alpha,
+        Kind::ScanoutCandidate,
+    ));
     elements
 }

@@ -53,10 +53,12 @@ fn refresh(ui: &Ui, group: &adw::PreferencesGroup, rows: &Rc<RefCell<Vec<adw::En
             remove.add_css_class("flat");
             row.add_suffix(&remove);
             {
-                let (ui, group, rows, name) = (ui.clone(), group.clone(), rows.clone(), name.clone());
+                let (ui, group, rows, name) =
+                    (ui.clone(), group.clone(), rows.clone(), name.clone());
                 row.connect_apply(move |row| {
                     let to = row.text().trim().to_owned();
-                    let (ui, group, rows, from) = (ui.clone(), group.clone(), rows.clone(), name.clone());
+                    let (ui, group, rows, from) =
+                        (ui.clone(), group.clone(), rows.clone(), name.clone());
                     glib::spawn_future_local(async move {
                         if to != from
                             && let Err(err) = ask(PresetCommand::Rename { from, to }).await
@@ -68,9 +70,11 @@ fn refresh(ui: &Ui, group: &adw::PreferencesGroup, rows: &Rc<RefCell<Vec<adw::En
                 });
             }
             {
-                let (ui, group, rows, name) = (ui.clone(), group.clone(), rows.clone(), name.clone());
+                let (ui, group, rows, name) =
+                    (ui.clone(), group.clone(), rows.clone(), name.clone());
                 remove.connect_clicked(move |_| {
-                    let (ui, group, rows, name) = (ui.clone(), group.clone(), rows.clone(), name.clone());
+                    let (ui, group, rows, name) =
+                        (ui.clone(), group.clone(), rows.clone(), name.clone());
                     glib::spawn_future_local(async move {
                         if let Err(err) = ask(PresetCommand::Remove { name }).await {
                             ui.report(&tr!("presets-failed"), err);

@@ -143,21 +143,36 @@ impl Model {
 
     /// "Discord 2 · 파일 1".
     pub fn apps_line(&self) -> String {
-        self.apps.iter().map(|a| format!("{} {}", a.title, a.read + a.new)).collect::<Vec<_>>().join(" · ")
+        self.apps
+            .iter()
+            .map(|a| format!("{} {}", a.title, a.read + a.new))
+            .collect::<Vec<_>>()
+            .join(" · ")
     }
 
     /// The first letter of the person's name.
     pub fn initial(&self) -> String {
-        self.user.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default()
+        self.user
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().collect())
+            .unwrap_or_default()
     }
 }
 
 const WEEKDAYS: [&str; 7] = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-const MONTHS: [&str; 12] = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const MONTHS: [&str; 12] = [
+    "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+];
 
 /// "FRI 23 OCT": the date the dot font can show; `weekday` from Sunday, `month` from 1.
 pub fn short_date(weekday: u32, day: u32, month: u32) -> String {
-    format!("{} {} {}", WEEKDAYS[(weekday % 7) as usize], day, MONTHS[month.clamp(1, 12) as usize - 1])
+    format!(
+        "{} {} {}",
+        WEEKDAYS[(weekday % 7) as usize],
+        day,
+        MONTHS[month.clamp(1, 12) as usize - 1]
+    )
 }
 
 fn hm(minutes: u32) -> String {
@@ -176,16 +191,37 @@ pub fn model(facts: &Facts, panel: Panel) -> Model {
     let now = facts.hour * 60 + facts.minute;
     let mut hours = [Hour::Free; 24];
     for e in facts.events.iter().filter(|e| !e.all_day) {
-        let last = if e.end > e.start { (e.end - 1) / 60 } else { e.start / 60 };
+        let last = if e.end > e.start {
+            (e.end - 1) / 60
+        } else {
+            e.start / 60
+        };
         for h in e.start / 60..=last.min(23) {
             hours[h as usize] = Hour::Busy;
         }
     }
     hours[facts.hour.min(23) as usize] = Hour::Now;
-    let next = facts.events.iter().filter(|e| !e.all_day && e.start >= now).map(|e| e.start).min().map(hm);
-    let mut left: Vec<&Event> = facts.events.iter().filter(|e| !e.all_day && e.end.max(e.start + 1) > now).collect();
+    let next = facts
+        .events
+        .iter()
+        .filter(|e| !e.all_day && e.start >= now)
+        .map(|e| e.start)
+        .min()
+        .map(hm);
+    let mut left: Vec<&Event> = facts
+        .events
+        .iter()
+        .filter(|e| !e.all_day && e.end.max(e.start + 1) > now)
+        .collect();
     left.sort_by_key(|e| e.start);
-    let agenda = left.into_iter().map(|e| Agenda { time: hm(e.start), title: e.title.clone(), color: e.color }).collect();
+    let agenda = left
+        .into_iter()
+        .map(|e| Agenda {
+            time: hm(e.start),
+            title: e.title.clone(),
+            color: e.color,
+        })
+        .collect();
     let apps: Vec<App> = facts
         .notes
         .iter()
@@ -195,7 +231,9 @@ pub fn model(facts: &Facts, panel: Panel) -> Model {
             desktop: n.desktop.clone(),
             read: n.count - n.new.min(n.count),
             new: n.new.min(n.count),
-            ago: n.came.map_or_else(|| ago(n.ago), subline_desktop::time::stamp_at),
+            ago: n
+                .came
+                .map_or_else(|| ago(n.ago), subline_desktop::time::stamp_at),
             summary: n.summary.clone(),
         })
         .collect();
@@ -207,7 +245,9 @@ pub fn model(facts: &Facts, panel: Panel) -> Model {
         weekday: subline_desktop::time::weekday_name(weekday),
         weekday_short: subline_desktop::time::weekday_short(weekday),
         month_day: subline_desktop::time::month_day(month, facts.day),
-        battery: facts.battery.map(|(p, _)| p.round().clamp(0.0, 100.0) as u8),
+        battery: facts
+            .battery
+            .map(|(p, _)| p.round().clamp(0.0, 100.0) as u8),
         charging: facts.battery.is_some_and(|(_, c)| c),
         wifi: facts.wifi,
         hours,
@@ -240,11 +280,23 @@ pub mod tests {
     use super::*;
 
     fn event(start: u32, end: u32, all_day: bool, title: &str) -> Event {
-        Event { start, end, all_day, title: title.into(), color: [46, 194, 126, 255] }
+        Event {
+            start,
+            end,
+            all_day,
+            title: title.into(),
+            color: [46, 194, 126, 255],
+        }
     }
 
     fn notes(app: &str, count: usize, new: usize) -> AppNotes {
-        AppNotes { app: app.into(), count, new, ago: 120, ..AppNotes::default() }
+        AppNotes {
+            app: app.into(),
+            count,
+            new,
+            ago: 120,
+            ..AppNotes::default()
+        }
     }
 
     /// The study's morning: 09:41 on a Wednesday, 80 %, three events left, Discord and Files.
@@ -257,9 +309,19 @@ pub mod tests {
             month: 10,
             battery: Some((80.0, false)),
             wifi: None,
-            events: vec![event(630, 660, false, "디자인 리뷰"), event(720, 780, false, "New York call"), event(1110, 1140, false, "저녁 약속")],
+            events: vec![
+                event(630, 660, false, "디자인 리뷰"),
+                event(720, 780, false, "New York call"),
+                event(1110, 1140, false, "저녁 약속"),
+            ],
             notes: vec![notes("Discord", 2, 2), notes("Files", 1, 0)],
-            media: Some(Playing { title: "Song Title".into(), artist: "Artist".into(), position: 134, length: Some(220), playing: true }),
+            media: Some(Playing {
+                title: "Song Title".into(),
+                artist: "Artist".into(),
+                position: 134,
+                length: Some(220),
+                playing: true,
+            }),
             user: "Joonhoe Kim".into(),
         }
     }
@@ -268,23 +330,54 @@ pub mod tests {
     fn today_lights_busy_hours_and_the_hour_now() {
         let facts = Facts {
             battery: Some((80.4, false)),
-            events: vec![event(10 * 60 + 30, 11 * 60, false, "a"), event(12 * 60, 13 * 60 + 30, false, "b"), event(0, 24 * 60, true, "c"), event(8 * 60, 9 * 60, false, "d")],
+            events: vec![
+                event(10 * 60 + 30, 11 * 60, false, "a"),
+                event(12 * 60, 13 * 60 + 30, false, "b"),
+                event(0, 24 * 60, true, "c"),
+                event(8 * 60, 9 * 60, false, "d"),
+            ],
             ..facts()
         };
         let m = model(&facts, Panel::default());
         assert_eq!((m.clock.as_str(), m.date.as_str()), ("09:41", "WED 14 OCT"));
         assert_eq!(m.battery, Some(80));
         let busy: Vec<usize> = (0..24).filter(|&h| m.hours[h] == Hour::Busy).collect();
-        assert_eq!(busy, [8, 10, 12, 13], "an event ending on the hour leaves that hour free; all-day ones light none");
+        assert_eq!(
+            busy,
+            [8, 10, 12, 13],
+            "an event ending on the hour leaves that hour free; all-day ones light none"
+        );
         assert_eq!(m.hours[9], Hour::Now);
         assert_eq!(m.next.as_deref(), Some("10:30"));
-        assert_eq!(m.agenda.iter().map(|a| a.title.as_str()).collect::<Vec<_>>(), ["a", "b"], "what is over and all day are not left");
-        assert_eq!((m.apps[0].name.as_str(), m.apps[0].title.as_str(), m.apps[0].read, m.apps[0].new), ("discord", "Discord", 0, 2));
+        assert_eq!(
+            m.agenda
+                .iter()
+                .map(|a| a.title.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"],
+            "what is over and all day are not left"
+        );
+        assert_eq!(
+            (
+                m.apps[0].name.as_str(),
+                m.apps[0].title.as_str(),
+                m.apps[0].read,
+                m.apps[0].new
+            ),
+            ("discord", "Discord", 0, 2)
+        );
         assert_eq!((m.apps[1].read, m.apps[1].new), (1, 0));
         assert_eq!(m.notes, 3);
         assert_eq!(m.apps_line(), "Discord 2 · Files 1");
         assert_eq!(m.initial(), "J");
-        let late = model(&Facts { hour: 23, minute: 5, ..facts }, Panel::default());
+        let late = model(
+            &Facts {
+                hour: 23,
+                minute: 5,
+                ..facts
+            },
+            Panel::default(),
+        );
         assert_eq!(late.next, None, "nothing more today");
     }
 
@@ -292,7 +385,15 @@ pub mod tests {
     fn the_date_in_words() {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
             let m = model(&facts(), Panel::default());
-            assert_eq!((m.date_words.as_str(), m.weekday.as_str(), m.weekday_short.as_str(), m.month_day.as_str()), ("10월 14일 수요일", "수요일", "수", "10월 14일"));
+            assert_eq!(
+                (
+                    m.date_words.as_str(),
+                    m.weekday.as_str(),
+                    m.weekday_short.as_str(),
+                    m.month_day.as_str()
+                ),
+                ("10월 14일 수요일", "수요일", "수", "10월 14일")
+            );
             assert_eq!(m.apps[0].ago, "2분");
         });
     }

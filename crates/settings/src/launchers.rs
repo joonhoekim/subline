@@ -48,7 +48,11 @@ pub fn group(ui: &Ui, page: &adw::PreferencesPage) -> adw::PreferencesGroup {
     let add = icon_button("list-add-symbolic", &tr!("launchers-add"));
     rows.group.set_header_suffix(Some(&add));
     let group = rows.group.clone();
-    let this = Rc::new(Page { ui: ui.clone(), rows, launchers: Default::default() });
+    let this = Rc::new(Page {
+        ui: ui.clone(),
+        rows,
+        launchers: Default::default(),
+    });
     {
         let this = this.clone();
         page.connect_map(move |_| this.refresh());
@@ -89,7 +93,11 @@ impl Page {
             let launchers = self.launchers.borrow();
             let Some(l) = launchers.get(file) else { return };
             r.row.set_title(&l.name);
-            r.row.set_subtitle(&if runnable(&l.command) { l.command.clone() } else { tr!("launchers-not-found", command = l.command.clone()) });
+            r.row.set_subtitle(&if runnable(&l.command) {
+                l.command.clone()
+            } else {
+                tr!("launchers-not-found", command = l.command.clone())
+            });
             set_icon(&r.icon, &l.icon);
         };
         self.rows.show(&keys, make, update);
@@ -97,26 +105,41 @@ impl Page {
 
     fn remove(self: &Rc<Self>, file: &str) {
         let path = user_dir().join(file);
-        let Ok(text) = std::fs::read_to_string(&path) else { return };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return;
+        };
         if let Err(err) = std::fs::remove_file(&path) {
             self.ui.report(&tr!("launchers-remove-failed"), err);
             return;
         }
-        let name = self.launchers.borrow().get(file).map(|l| l.name.clone()).unwrap_or_default();
+        let name = self
+            .launchers
+            .borrow()
+            .get(file)
+            .map(|l| l.name.clone())
+            .unwrap_or_default();
         self.refresh();
         let this = self.clone();
-        self.ui.toast_undo(&tr!("launchers-removed", name = name), move || {
-            if let Err(err) = subline_config::file::write_atomic(&path, &text) {
-                this.ui.report(&tr!("launchers-save-failed"), err);
-            }
-            this.refresh();
-        });
+        self.ui
+            .toast_undo(&tr!("launchers-removed", name = name), move || {
+                if let Err(err) = subline_config::file::write_atomic(&path, &text) {
+                    this.ui.report(&tr!("launchers-save-failed"), err);
+                }
+                this.refresh();
+            });
     }
 
     /// Makes a new launcher, or changes the one in `file`.
     fn edit(self: Rc<Self>, file: Option<String>) {
-        let old = file.as_ref().and_then(|f| self.launchers.borrow().get(f).cloned()).unwrap_or_default();
-        let heading = if file.is_some() { tr!("launchers-edit") } else { tr!("launchers-add") };
+        let old = file
+            .as_ref()
+            .and_then(|f| self.launchers.borrow().get(f).cloned())
+            .unwrap_or_default();
+        let heading = if file.is_some() {
+            tr!("launchers-edit")
+        } else {
+            tr!("launchers-add")
+        };
         let dialog = self.ui.dialog(&heading, &tr!("launchers-dialog-about"));
         let list = gtk::ListBox::new();
         list.add_css_class("boxed-list");
@@ -140,13 +163,21 @@ impl Page {
         terminal.set_active(old.terminal);
         list.append(&terminal);
         dialog.set_extra_child(Some(&list));
-        dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("save", &tr!("launchers-save"))]);
+        dialog.add_responses(&[
+            ("cancel", &tr!("ui-cancel")),
+            ("save", &tr!("launchers-save")),
+        ]);
         dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("save"));
         dialog.set_close_response("cancel");
         let valid = {
             let (name, command, dialog) = (name.clone(), command.clone(), dialog.clone());
-            move || dialog.set_response_enabled("save", !name.text().trim().is_empty() && !command.text().trim().is_empty())
+            move || {
+                dialog.set_response_enabled(
+                    "save",
+                    !name.text().trim().is_empty() && !command.text().trim().is_empty(),
+                )
+            }
         };
         valid();
         for row in [&name, &command] {
@@ -161,16 +192,28 @@ impl Page {
             if dialog.choose_future(Some(&self.ui.window)).await != "save" {
                 return;
             }
-            let launcher = Launcher { name: name.text().trim().to_owned(), command: command.text().trim().to_owned(), icon: icon.text().trim().to_owned(), terminal: terminal.is_active() };
+            let launcher = Launcher {
+                name: name.text().trim().to_owned(),
+                command: command.text().trim().to_owned(),
+                icon: icon.text().trim().to_owned(),
+                terminal: terminal.is_active(),
+            };
             let dir = user_dir();
             let file = file.unwrap_or_else(|| file_name(&launcher.name, |f| dir.join(f).exists()));
             let old = std::fs::read_to_string(dir.join(&file)).ok();
-            match subline_config::file::write_atomic(&dir.join(&file), &to_entry(&launcher, old.as_deref())) {
+            match subline_config::file::write_atomic(
+                &dir.join(&file),
+                &to_entry(&launcher, old.as_deref()),
+            ) {
                 Ok(()) if runnable(&launcher.command) => {
-                    self.ui.toast(&tr!("launchers-saved", name = launcher.name.clone()));
+                    self.ui
+                        .toast(&tr!("launchers-saved", name = launcher.name.clone()));
                 }
                 Ok(()) => {
-                    self.ui.toast(&tr!("launchers-saved-not-found", name = launcher.name.clone()));
+                    self.ui.toast(&tr!(
+                        "launchers-saved-not-found",
+                        name = launcher.name.clone()
+                    ));
                 }
                 Err(err) => self.ui.report(&tr!("launchers-save-failed"), err),
             }

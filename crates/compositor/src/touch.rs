@@ -29,7 +29,13 @@ pub struct TouchTrack {
 
 impl TouchTrack {
     pub fn new(slot: u32, pos: Point<f64, Logical>, window_us: u64) -> Self {
-        Self { slot, start: pos, last: pos, axis: None, velocity: VelocityTracker::new(window_us) }
+        Self {
+            slot,
+            start: pos,
+            last: pos,
+            axis: None,
+            velocity: VelocityTracker::new(window_us),
+        }
     }
 
     /// From where it landed to where it is.
@@ -88,8 +94,16 @@ pub struct LongPress {
 }
 
 impl LongPress {
-    pub fn arm<T: Clone + 'static>(handle: &LoopHandle<'static, State>, after: Duration, token: T, fire: fn(&mut Subline, Self, T)) -> Self {
-        let press = Self { at: Instant::now(), after };
+    pub fn arm<T: Clone + 'static>(
+        handle: &LoopHandle<'static, State>,
+        after: Duration,
+        token: T,
+        fire: fn(&mut Subline, Self, T),
+    ) -> Self {
+        let press = Self {
+            at: Instant::now(),
+            after,
+        };
         LONG_PRESSES_WAITING.fetch_add(1, Ordering::Relaxed);
         let _ = handle.insert_source(Timer::from_duration(after), move |_, _, state| {
             LONG_PRESSES_WAITING.fetch_sub(1, Ordering::Relaxed);
@@ -126,7 +140,10 @@ mod tests {
 
     #[test]
     fn a_long_press_fills_up() {
-        let press = LongPress { at: Instant::now(), after: Duration::from_millis(500) };
+        let press = LongPress {
+            at: Instant::now(),
+            after: Duration::from_millis(500),
+        };
         assert_eq!(press.fraction(press.at), 0.0);
         assert!((press.fraction(press.at + Duration::from_millis(250)) - 0.5).abs() < 1e-9);
         assert_eq!(press.fraction(press.at + Duration::from_secs(2)), 1.0);

@@ -121,12 +121,16 @@ const BUILT_IN: &[(&str, &str)] = &[
 /// What an edge zone bound to `text` does: the pull of the actions that have one (the overview's
 /// zoom, the panels, the dock and home, the keyboard), anything else once when let go of far
 /// enough in. Nothing for `none`; an error for what is no binding.
-pub fn edge_binding(text: &str) -> Result<Option<(subline_gesture::EdgeAction, Option<Bound>)>, ()> {
+pub fn edge_binding(
+    text: &str,
+) -> Result<Option<(subline_gesture::EdgeAction, Option<Bound>)>, ()> {
     use subline_gesture::EdgeAction;
     if text.trim() == "none" {
         return Ok(None);
     }
-    let bound = Bound::parse(text).filter(|b| *b != Bound::Unbind).ok_or(())?;
+    let bound = Bound::parse(text)
+        .filter(|b| *b != Bound::Unbind)
+        .ok_or(())?;
     Ok(Some(match bound {
         Bound::Action(Action::Overview) => (EdgeAction::Zoom, None),
         Bound::Action(Action::Notifications) => (EdgeAction::Notifications, None),
@@ -141,7 +145,17 @@ pub fn edge_binding(text: &str) -> Result<Option<(subline_gesture::EdgeAction, O
 fn parse_combo(text: &str) -> Option<(Mods, Keysym)> {
     let combo = subline_config::Combo::parse(text)?;
     let sym = xkb::keysym_from_name(&combo.key, xkb::KEYSYM_CASE_INSENSITIVE);
-    (sym.raw() != 0).then(|| (Mods { main: combo.main, shift: combo.shift, ctrl: combo.ctrl, alt: combo.alt }, lower(Keysym::new(sym.raw()))))
+    (sym.raw() != 0).then(|| {
+        (
+            Mods {
+                main: combo.main,
+                shift: combo.shift,
+                ctrl: combo.ctrl,
+                alt: combo.alt,
+            },
+            lower(Keysym::new(sym.raw())),
+        )
+    })
 }
 
 /// Latin letters as lowercase keysyms: a binding names the key, Shift is a modifier of its own.
@@ -156,7 +170,10 @@ fn lower(sym: Keysym) -> Keysym {
 pub fn bindings(user: &[(String, String)]) -> (Vec<Binding>, Vec<String>) {
     let mut out: Vec<Binding> = Vec::new();
     let mut warnings = Vec::new();
-    let pairs = BUILT_IN.iter().map(|(c, a)| (c.to_string(), a.to_string())).chain(user.iter().cloned());
+    let pairs = BUILT_IN
+        .iter()
+        .map(|(c, a)| (c.to_string(), a.to_string()))
+        .chain(user.iter().cloned());
     for (combo, action) in pairs {
         let Some((mods, key)) = parse_combo(&combo) else {
             warnings.push(format!("key combination {combo} not read"));
@@ -165,7 +182,13 @@ pub fn bindings(user: &[(String, String)]) -> (Vec<Binding>, Vec<String>) {
         out.retain(|b| (b.mods, b.key) != (mods, key));
         match Bound::parse(&action) {
             Some(Bound::Unbind) => {}
-            Some(bound) => out.push(Binding { combo, action, bound, mods, key }),
+            Some(bound) => out.push(Binding {
+                combo,
+                action,
+                bound,
+                mods,
+                key,
+            }),
             None => warnings.push(format!("{combo}: unknown action {action}")),
         }
     }
@@ -173,18 +196,40 @@ pub fn bindings(user: &[(String, String)]) -> (Vec<Binding>, Vec<String>) {
 }
 
 /// `sym` is the key's unshifted symbol. A binding without Mod (F11) takes its key from apps.
-pub fn lookup<'a>(bindings: &'a [Binding], mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<&'a Binding> {
-    bindings.iter().find(|b| pressed_is(b.mods, b.key, mod_key, mods, sym))
+pub fn lookup<'a>(
+    bindings: &'a [Binding],
+    mod_key: ModKey,
+    mods: &ModifiersState,
+    sym: Keysym,
+) -> Option<&'a Binding> {
+    bindings
+        .iter()
+        .find(|b| pressed_is(b.mods, b.key, mod_key, mods, sym))
 }
 
-fn pressed_is(want: Mods, key: Keysym, mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> bool {
+fn pressed_is(
+    want: Mods,
+    key: Keysym,
+    mod_key: ModKey,
+    mods: &ModifiersState,
+    sym: Keysym,
+) -> bool {
     let (main, alt) = match mod_key {
         ModKey::Super => (mods.logo, mods.alt),
         // Alt stands in for Super; Super+Alt becomes plain Alt.
         ModKey::Alt => (mods.alt, false),
     };
-    let pressed = Mods { main, shift: mods.shift, ctrl: mods.ctrl, alt };
-    let want = if mod_key == ModKey::Alt { Mods { alt: false, ..want } } else { want };
+    let pressed = Mods {
+        main,
+        shift: mods.shift,
+        ctrl: mods.ctrl,
+        alt,
+    };
+    let want = if mod_key == ModKey::Alt {
+        Mods { alt: false, ..want }
+    } else {
+        want
+    };
     want == pressed && key == lower(sym)
 }
 
@@ -209,7 +254,12 @@ pub fn combo_bound(bindings: &[Binding], combo: &str) -> bool {
 pub fn app_trigger(trigger: &str) -> Option<String> {
     let mut parts: Vec<&str> = trigger.split('+').map(str::trim).collect();
     let key = parts.pop().filter(|k| !k.is_empty())?;
-    let mut mods = Mods { main: false, shift: false, ctrl: false, alt: false };
+    let mut mods = Mods {
+        main: false,
+        shift: false,
+        ctrl: false,
+        alt: false,
+    };
     for part in parts {
         match part.to_ascii_lowercase().as_str() {
             "logo" | "super" | "meta" | "mod" => mods.main = true,
@@ -234,7 +284,16 @@ pub fn app_trigger(trigger: &str) -> Option<String> {
     if name.chars().count() == 1 {
         name = name.to_uppercase();
     }
-    let prefix: String = [(mods.main, "Mod+"), (mods.ctrl, "Ctrl+"), (mods.alt, "Alt+"), (mods.shift, "Shift+")].iter().filter(|(on, _)| *on).map(|(_, p)| *p).collect();
+    let prefix: String = [
+        (mods.main, "Mod+"),
+        (mods.ctrl, "Ctrl+"),
+        (mods.alt, "Alt+"),
+        (mods.shift, "Shift+"),
+    ]
+    .iter()
+    .filter(|(on, _)| *on)
+    .map(|(_, p)| *p)
+    .collect();
     Some(format!("{prefix}{name}"))
 }
 
@@ -285,7 +344,10 @@ impl Subline {
             Action::CycleSplit => self.layout_mut().cycle_share(),
             Action::GrowTile => self.layout_mut().resize_active(1),
             Action::ShrinkTile => self.layout_mut().resize_active(-1),
-            Action::FocusDisplayLeft | Action::FocusDisplayRight | Action::FocusDisplayUp | Action::FocusDisplayDown => {
+            Action::FocusDisplayLeft
+            | Action::FocusDisplayRight
+            | Action::FocusDisplayUp
+            | Action::FocusDisplayDown => {
                 let (dx, dy) = match action {
                     Action::FocusDisplayLeft => (-1, 0),
                     Action::FocusDisplayRight => (1, 0),
@@ -297,7 +359,10 @@ impl Subline {
                 }
                 false
             }
-            Action::MoveWindowToDisplayLeft | Action::MoveWindowToDisplayRight | Action::MoveWindowToDisplayUp | Action::MoveWindowToDisplayDown => {
+            Action::MoveWindowToDisplayLeft
+            | Action::MoveWindowToDisplayRight
+            | Action::MoveWindowToDisplayUp
+            | Action::MoveWindowToDisplayDown => {
                 let (dx, dy) = match action {
                     Action::MoveWindowToDisplayLeft => (-1, 0),
                     Action::MoveWindowToDisplayRight => (1, 0),
@@ -319,7 +384,13 @@ impl Subline {
                 self.osk_toggle_manual(false);
                 false
             }
-            Action::ToggleDock | Action::Home | Action::Overview | Action::OverviewWhole | Action::ControlCenter | Action::Notifications | Action::PowerMenu => {
+            Action::ToggleDock
+            | Action::Home
+            | Action::Overview
+            | Action::OverviewWhole
+            | Action::ControlCenter
+            | Action::Notifications
+            | Action::PowerMenu => {
                 self.shell_action(action);
                 false
             }
@@ -340,7 +411,8 @@ impl Subline {
                 false
             }
             Action::Terminal => {
-                if let Some(terminal) = crate::terminal::find(self.settings.text("launch.terminal")) {
+                if let Some(terminal) = crate::terminal::find(self.settings.text("launch.terminal"))
+                {
                     self.launch(&terminal.command(None), None);
                 }
                 false
@@ -354,9 +426,17 @@ impl Subline {
                 false
             }
             Action::CloseWindow => {
-                if let Some(window) = self.pip.keys.as_ref().or(self.drawers.keys.as_ref()).or(self.layout().active_window()) {
+                if let Some(window) = self
+                    .pip
+                    .keys
+                    .as_ref()
+                    .or(self.drawers.keys.as_ref())
+                    .or(self.layout().active_window())
+                {
                     window.toplevel().unwrap().send_close();
-                } else if let Some(crate::tile::Tile::Coming(id)) = self.layout().active_tile().cloned() {
+                } else if let Some(crate::tile::Tile::Coming(id)) =
+                    self.layout().active_tile().cloned()
+                {
                     self.coming_remove(id);
                 }
                 false
@@ -410,11 +490,38 @@ mod tests {
         assert_eq!(edge_binding("none"), Ok(None));
         assert_eq!(edge_binding("overview"), Ok(Some((EdgeAction::Zoom, None))));
         assert_eq!(edge_binding("home"), Ok(Some((EdgeAction::DockHome, None))));
-        assert_eq!(edge_binding("toggle-keyboard"), Ok(Some((EdgeAction::Keyboard, None))));
-        assert_eq!(edge_binding("toggle-fullscreen"), Ok(Some((EdgeAction::Once, Some(Bound::Action(Action::ToggleFullscreen))))));
-        assert_eq!(edge_binding("spawn:thunar ~"), Ok(Some((EdgeAction::Once, Some(Bound::Spawn("thunar ~".into()))))));
-        assert_eq!(edge_binding("drawer:spawn:nautilus"), Ok(Some((EdgeAction::Drawer, Some(Bound::Drawer(subline_config::bind::Opens::Spawn("nautilus".into())))))));
-        assert_eq!(edge_binding("drawer:left.top"), Ok(Some((EdgeAction::Once, Some(Bound::DrawerAt("left.top"))))), "another zone's drawer is opened, not pulled");
+        assert_eq!(
+            edge_binding("toggle-keyboard"),
+            Ok(Some((EdgeAction::Keyboard, None)))
+        );
+        assert_eq!(
+            edge_binding("toggle-fullscreen"),
+            Ok(Some((
+                EdgeAction::Once,
+                Some(Bound::Action(Action::ToggleFullscreen))
+            )))
+        );
+        assert_eq!(
+            edge_binding("spawn:thunar ~"),
+            Ok(Some((
+                EdgeAction::Once,
+                Some(Bound::Spawn("thunar ~".into()))
+            )))
+        );
+        assert_eq!(
+            edge_binding("drawer:spawn:nautilus"),
+            Ok(Some((
+                EdgeAction::Drawer,
+                Some(Bound::Drawer(subline_config::bind::Opens::Spawn(
+                    "nautilus".into()
+                )))
+            )))
+        );
+        assert_eq!(
+            edge_binding("drawer:left.top"),
+            Ok(Some((EdgeAction::Once, Some(Bound::DrawerAt("left.top"))))),
+            "another zone's drawer is opened, not pulled"
+        );
         assert_eq!(edge_binding("no-such-action"), Err(()));
     }
 
@@ -422,11 +529,19 @@ mod tests {
     fn apps_triggers_read_as_the_shells_combos() {
         assert_eq!(app_trigger("CTRL+SHIFT+a").as_deref(), Some("Ctrl+Shift+A"));
         assert_eq!(app_trigger("LOGO+F1").as_deref(), Some("Mod+F1"));
-        assert_eq!(app_trigger("F9").as_deref(), Some("F9"), "a function key alone");
+        assert_eq!(
+            app_trigger("F9").as_deref(),
+            Some("F9"),
+            "a function key alone"
+        );
         assert_eq!(app_trigger("Alt+Return").as_deref(), Some("Alt+Return"));
         assert_eq!(app_trigger("a"), None, "a letter alone is typing");
         assert_eq!(app_trigger("SHIFT+a"), None);
-        assert_eq!(app_trigger("CTRL+ALT+BackSpace"), None, "the way out of the session");
+        assert_eq!(
+            app_trigger("CTRL+ALT+BackSpace"),
+            None,
+            "the way out of the session"
+        );
         assert_eq!(app_trigger("CTRL+ALT+F2"), None, "a VT");
         assert_eq!(app_trigger("HYPER+a"), None);
         assert_eq!(app_trigger("CTRL+nokey"), None);
@@ -434,13 +549,27 @@ mod tests {
         let (bindings, _) = bindings(&[]);
         assert!(combo_bound(&bindings, "Mod+Q"));
         assert!(!combo_bound(&bindings, "Ctrl+Alt+P"));
-        let mods = ModifiersState { ctrl: true, shift: true, ..Default::default() };
-        assert!(combo_pressed("Ctrl+Shift+A", ModKey::Super, &mods, Keysym::A));
+        let mods = ModifiersState {
+            ctrl: true,
+            shift: true,
+            ..Default::default()
+        };
+        assert!(combo_pressed(
+            "Ctrl+Shift+A",
+            ModKey::Super,
+            &mods,
+            Keysym::A
+        ));
         assert!(!combo_pressed("Ctrl+A", ModKey::Super, &mods, Keysym::a));
     }
 
     fn mods(logo: bool, alt: bool, shift: bool) -> ModifiersState {
-        ModifiersState { logo, alt, shift, ..Default::default() }
+        ModifiersState {
+            logo,
+            alt,
+            shift,
+            ..Default::default()
+        }
     }
 
     fn find(b: &[Binding], mod_key: ModKey, m: ModifiersState, sym: Keysym) -> Option<Bound> {
@@ -452,30 +581,90 @@ mod tests {
         let (b, warnings) = bindings(&[]);
         assert!(warnings.is_empty(), "{warnings:?}");
         let s = ModKey::Super;
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Left), Some(Bound::Action(Action::FocusLeft)));
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::Left),
+            Some(Bound::Action(Action::FocusLeft))
+        );
         assert_eq!(find(&b, s, mods(true, true, false), Keysym::Left), None);
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::r), Some(Bound::Action(Action::CycleSplit)));
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::r),
+            Some(Bound::Action(Action::CycleSplit))
+        );
         assert_eq!(find(&b, s, mods(false, true, false), Keysym::r), None);
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::d), Some(Bound::Action(Action::ToggleDock)));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Tab), Some(Bound::Action(Action::OverviewWhole)));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::o), Some(Bound::Action(Action::Overview)));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::space), Some(Bound::Action(Action::Home)));
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::d),
+            Some(Bound::Action(Action::ToggleDock))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::Tab),
+            Some(Bound::Action(Action::OverviewWhole))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::o),
+            Some(Bound::Action(Action::Overview))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::space),
+            Some(Bound::Action(Action::Home))
+        );
         let a = ModKey::Alt;
-        assert_eq!(find(&b, a, mods(false, true, false), Keysym::Down), Some(Bound::Action(Action::FocusDown)));
-        assert_eq!(find(&b, s, mods(true, false, true), Keysym::Right), Some(Bound::Action(Action::MoveTileRight)), "Shift carries the window");
-        assert_eq!(find(&b, a, mods(false, true, true), Keysym::Up), Some(Bound::Action(Action::MoveTileUp)));
-        assert_eq!(find(&b, a, mods(false, true, false), Keysym::q), Some(Bound::Action(Action::CloseWindow)));
+        assert_eq!(
+            find(&b, a, mods(false, true, false), Keysym::Down),
+            Some(Bound::Action(Action::FocusDown))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, true), Keysym::Right),
+            Some(Bound::Action(Action::MoveTileRight)),
+            "Shift carries the window"
+        );
+        assert_eq!(
+            find(&b, a, mods(false, true, true), Keysym::Up),
+            Some(Bound::Action(Action::MoveTileUp))
+        );
+        assert_eq!(
+            find(&b, a, mods(false, true, false), Keysym::q),
+            Some(Bound::Action(Action::CloseWindow))
+        );
         assert_eq!(find(&b, a, mods(false, false, false), Keysym::q), None);
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::ToggleFullscreen)), "as F11");
-        assert_eq!(find(&b, s, mods(true, false, true), Keysym::F), Some(Bound::Action(Action::MaximizeTile)));
-        assert_eq!(find(&b, s, mods(false, false, false), Keysym::F11), Some(Bound::Action(Action::ToggleFullscreen)), "without Mod");
-        assert_eq!(find(&b, a, mods(false, false, false), Keysym::F11), Some(Bound::Action(Action::ToggleFullscreen)));
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::f),
+            Some(Bound::Action(Action::ToggleFullscreen)),
+            "as F11"
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, true), Keysym::F),
+            Some(Bound::Action(Action::MaximizeTile))
+        );
+        assert_eq!(
+            find(&b, s, mods(false, false, false), Keysym::F11),
+            Some(Bound::Action(Action::ToggleFullscreen)),
+            "without Mod"
+        );
+        assert_eq!(
+            find(&b, a, mods(false, false, false), Keysym::F11),
+            Some(Bound::Action(Action::ToggleFullscreen))
+        );
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::F11), None);
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::F11), None);
-        assert_eq!(find(&b, s, mods(false, false, false), Keysym::q), None, "letters go to the app");
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)));
-        assert_eq!(find(&b, a, mods(false, true, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)), "Mod is Alt: Alt+Esc");
-        assert_eq!(find(&b, s, mods(false, false, false), Keysym::Escape), None, "Esc alone is the app's");
+        assert_eq!(
+            find(&b, s, mods(false, false, false), Keysym::q),
+            None,
+            "letters go to the app"
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::Escape),
+            Some(Bound::Action(Action::PowerMenu))
+        );
+        assert_eq!(
+            find(&b, a, mods(false, true, false), Keysym::Escape),
+            Some(Bound::Action(Action::PowerMenu)),
+            "Mod is Alt: Alt+Esc"
+        );
+        assert_eq!(
+            find(&b, s, mods(false, false, false), Keysym::Escape),
+            None,
+            "Esc alone is the app's"
+        );
     }
 
     #[test]
@@ -489,20 +678,93 @@ mod tests {
         let (b, warnings) = bindings(&user);
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         let s = ModKey::Super;
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::j), Some(Bound::Action(Action::FocusLeft)));
-        assert_eq!(find(&b, s, mods(true, false, true), Keysym::J), Some(Bound::Action(Action::MoveTileLeft)));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::_3), Some(Bound::Grid(3)));
-        assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, ..Default::default() }, Keysym::_3), Some(Bound::SendToGrid(3)));
-        assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, ..Default::default() }, Keysym::j), Some(Bound::Action(Action::FocusDisplayLeft)));
-        assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, shift: true, ..Default::default() }, Keysym::J), Some(Bound::Action(Action::MoveWindowToDisplayLeft)));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Return), Some(Bound::Spawn("foot".into())));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::o), None, "unbound by the user");
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::minus), Some(Bound::Action(Action::ShrinkTile)));
-        assert_eq!(find(&b, s, mods(true, false, true), Keysym::equal), Some(Bound::Action(Action::GrowTile)), "Mod+Plus");
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::j),
+            Some(Bound::Action(Action::FocusLeft))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, true), Keysym::J),
+            Some(Bound::Action(Action::MoveTileLeft))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::_3),
+            Some(Bound::Grid(3))
+        );
+        assert_eq!(
+            find(
+                &b,
+                s,
+                ModifiersState {
+                    logo: true,
+                    ctrl: true,
+                    ..Default::default()
+                },
+                Keysym::_3
+            ),
+            Some(Bound::SendToGrid(3))
+        );
+        assert_eq!(
+            find(
+                &b,
+                s,
+                ModifiersState {
+                    logo: true,
+                    ctrl: true,
+                    ..Default::default()
+                },
+                Keysym::j
+            ),
+            Some(Bound::Action(Action::FocusDisplayLeft))
+        );
+        assert_eq!(
+            find(
+                &b,
+                s,
+                ModifiersState {
+                    logo: true,
+                    ctrl: true,
+                    shift: true,
+                    ..Default::default()
+                },
+                Keysym::J
+            ),
+            Some(Bound::Action(Action::MoveWindowToDisplayLeft))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::Return),
+            Some(Bound::Spawn("foot".into()))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::o),
+            None,
+            "unbound by the user"
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::minus),
+            Some(Bound::Action(Action::ShrinkTile))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, true), Keysym::equal),
+            Some(Bound::Action(Action::GrowTile)),
+            "Mod+Plus"
+        );
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::u), None);
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::ToggleFullscreen)), "as F11");
-        assert_eq!(find(&b, s, mods(true, false, true), Keysym::F), Some(Bound::Action(Action::MaximizeTile)));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::FocusDefaultCell)));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)));
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::f),
+            Some(Bound::Action(Action::ToggleFullscreen)),
+            "as F11"
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, true), Keysym::F),
+            Some(Bound::Action(Action::MaximizeTile))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::h),
+            Some(Bound::Action(Action::FocusDefaultCell))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::Escape),
+            Some(Bound::Action(Action::PowerMenu))
+        );
     }
 }

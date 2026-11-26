@@ -11,15 +11,25 @@ impl Settings {
     pub fn accent(&self) -> [u8; 3] {
         match self.choice("appearance.accent") {
             "custom" => self.color("appearance.accent_color"),
-            name => ACCENTS.iter().find(|(n, _)| *n == name).map_or(ACCENTS[0].1, |(_, c)| *c),
+            name => ACCENTS
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map_or(ACCENTS[0].1, |(_, c)| *c),
         }
     }
 
     /// The named accent closest to the accent, for what knows only the named ones.
     pub fn accent_name(&self) -> &'static str {
         let accent = self.accent();
-        let distance = |c: &[u8; 3]| (0..3).map(|i| (c[i] as i32 - accent[i] as i32).pow(2)).sum::<i32>();
-        ACCENTS.iter().min_by_key(|(_, c)| distance(c)).map_or("blue", |(n, _)| n)
+        let distance = |c: &[u8; 3]| {
+            (0..3)
+                .map(|i| (c[i] as i32 - accent[i] as i32).pow(2))
+                .sum::<i32>()
+        };
+        ACCENTS
+            .iter()
+            .min_by_key(|(_, c)| distance(c))
+            .map_or("blue", |(n, _)| n)
     }
 
     pub fn focus_border_color(&self) -> [u8; 3] {
@@ -93,30 +103,79 @@ pub struct Settings {
 }
 
 /// What the power saver does to a knob while its own knob says so.
-pub(crate) const SAVER: [(&str, &str, Value); 3] = [("top_bar.monitor", "power.saver_monitor", Value::Bool(false)), ("appearance.motion", "power.saver_motion", Value::Choice("reduced")), ("haptics.enabled", "power.saver_haptics", Value::Bool(false))];
+pub(crate) const SAVER: [(&str, &str, Value); 3] = [
+    ("top_bar.monitor", "power.saver_monitor", Value::Bool(false)),
+    (
+        "appearance.motion",
+        "power.saver_motion",
+        Value::Choice("reduced"),
+    ),
+    ("haptics.enabled", "power.saver_haptics", Value::Bool(false)),
+];
 
 /// Control center's tiles by their names in `[control_center]`, in their order where `order`
 /// does not put them.
-pub const CONTROL_CENTER_TILES: [&str; 29] = ["wifi", "bluetooth", "airplane", "rotation_lock", "keyboard", "do_not_disturb", "power_saver", "dark_style", "night_light", "white_point", "screen_shader", "microphone", "recording", "lock", "input_pad", "lock_hold", "keep_awake", "color_picker", "torch", "hotspot", "haptics", "resource_monitor", "power_mode", "grayscale", "invert_colors", "vpn", "charge_limit", "reduce_motion", "focus_dim"];
+pub const CONTROL_CENTER_TILES: [&str; 29] = [
+    "wifi",
+    "bluetooth",
+    "airplane",
+    "rotation_lock",
+    "keyboard",
+    "do_not_disturb",
+    "power_saver",
+    "dark_style",
+    "night_light",
+    "white_point",
+    "screen_shader",
+    "microphone",
+    "recording",
+    "lock",
+    "input_pad",
+    "lock_hold",
+    "keep_awake",
+    "color_picker",
+    "torch",
+    "hotspot",
+    "haptics",
+    "resource_monitor",
+    "power_mode",
+    "grayscale",
+    "invert_colors",
+    "vpn",
+    "charge_limit",
+    "reduce_motion",
+    "focus_dim",
+];
 
 /// The tiles hidden when `[control_center] hidden` is not given.
 pub const CONTROL_CENTER_TILES_OFF: [&str; 2] = ["lock", "input_pad"];
 
 /// The tiles shown when `[control_center]` says nothing, in their order.
 pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
-    CONTROL_CENTER_TILES.into_iter().filter(|t| !CONTROL_CENTER_TILES_OFF.contains(t))
+    CONTROL_CENTER_TILES
+        .into_iter()
+        .filter(|t| !CONTROL_CENTER_TILES_OFF.contains(t))
 }
 
 /// Every tile is shown but those hidden, those in `order` first and the rest in their own order,
 /// so a tile subline gains shows up. The old `tiles` named those shown and hid the rest.
-fn control_center_shown(listed: Option<Vec<String>>, order: Vec<String>, hidden: Option<Vec<String>>) -> Option<Vec<String>> {
+fn control_center_shown(
+    listed: Option<Vec<String>>,
+    order: Vec<String>,
+    hidden: Option<Vec<String>>,
+) -> Option<Vec<String>> {
     if let Some(listed) = listed.filter(|_| hidden.is_none() && order.is_empty()) {
         return Some(listed);
     }
     if hidden.is_none() && order.is_empty() {
         return None;
     }
-    let hidden: Vec<String> = hidden.unwrap_or_else(|| CONTROL_CENTER_TILES_OFF.iter().map(|t| t.to_string()).collect());
+    let hidden: Vec<String> = hidden.unwrap_or_else(|| {
+        CONTROL_CENTER_TILES_OFF
+            .iter()
+            .map(|t| t.to_string())
+            .collect()
+    });
     let rest = CONTROL_CENTER_TILES.iter().map(|t| t.to_string());
     let mut shown: Vec<String> = Vec::new();
     for tile in order.into_iter().chain(rest) {
@@ -129,7 +188,27 @@ fn control_center_shown(listed: Option<Vec<String>>, order: Vec<String>, hidden:
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), shader_chain: Vec::new(), shader_marks: Vec::new(), shader_values: BTreeMap::new(), shader_presets: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), home_categories: Vec::new(), saving: false }
+        Self {
+            values: KNOBS.iter().map(|k| (k.key, k.default)).collect(),
+            given: BTreeSet::new(),
+            bindings: Vec::new(),
+            names: BTreeMap::new(),
+            grid_sizes: BTreeMap::new(),
+            dock_pinned: Vec::new(),
+            home_hidden: Vec::new(),
+            background_image: String::new(),
+            touch_output: String::new(),
+            shader_chain: Vec::new(),
+            shader_marks: Vec::new(),
+            shader_values: BTreeMap::new(),
+            shader_presets: BTreeMap::new(),
+            look_tunes: BTreeMap::new(),
+            control_center_tiles: None,
+            pip_rules: Vec::new(),
+            commands: Vec::new(),
+            home_categories: Vec::new(),
+            saving: false,
+        }
     }
 }
 
@@ -141,12 +220,19 @@ impl Settings {
         let (mut tiles_listed, mut tiles_order, mut tiles_hidden) = (None, Vec::new(), None);
         let table: toml::Table = match text.parse() {
             Ok(table) => table,
-            Err(err) => return (settings, vec![tr!("warning-unreadable", error = err.to_string())]),
+            Err(err) => {
+                return (
+                    settings,
+                    vec![tr!("warning-unreadable", error = err.to_string())],
+                );
+            }
         };
         for (section, entries) in &table {
             if section == "version" {
                 match entries.as_integer() {
-                    Some(v) if v > VERSION => warnings.push(tr!("warning-newer-version", version = v, known = VERSION)),
+                    Some(v) if v > VERSION => {
+                        warnings.push(tr!("warning-newer-version", version = v, known = VERSION))
+                    }
                     Some(_) => {}
                     None => warnings.push(tr!("warning-version-not-integer")),
                 }
@@ -179,15 +265,25 @@ impl Settings {
                         Some(tunes) => {
                             let mut turned = Vec::new();
                             for (tune, value) in tunes {
-                                match (value.as_float().or(value.as_integer().map(|i| i as f64)), value.as_str()) {
+                                match (
+                                    value.as_float().or(value.as_integer().map(|i| i as f64)),
+                                    value.as_str(),
+                                ) {
                                     (Some(v), _) => turned.push((tune.clone(), Turned::Number(v))),
-                                    (_, Some(w)) => turned.push((tune.clone(), Turned::Word(w.trim().to_owned()))),
-                                    _ => warnings.push(tr!("warning-bad-value", key = format!("{key}.{tune}"), reason = tr!("value-not-number"))),
+                                    (_, Some(w)) => turned
+                                        .push((tune.clone(), Turned::Word(w.trim().to_owned()))),
+                                    _ => warnings.push(tr!(
+                                        "warning-bad-value",
+                                        key = format!("{key}.{tune}"),
+                                        reason = tr!("value-not-number")
+                                    )),
                                 }
                             }
                             settings.look_tunes.insert(name.clone(), turned);
                         }
-                        None => warnings.push(tr!("config-section-not-table", section = key.as_str())),
+                        None => {
+                            warnings.push(tr!("config-section-not-table", section = key.as_str()))
+                        }
                     }
                     continue;
                 }
@@ -196,37 +292,70 @@ impl Settings {
                         Some(binds) => {
                             for (combo, action) in binds {
                                 match action.as_str() {
-                                    Some(action) => settings.bindings.push((combo.clone(), action.to_owned())),
-                                    None => warnings.push(tr!("warning-binding-not-string", combo = combo.as_str())),
+                                    Some(action) => {
+                                        settings.bindings.push((combo.clone(), action.to_owned()))
+                                    }
+                                    None => warnings.push(tr!(
+                                        "warning-binding-not-string",
+                                        combo = combo.as_str()
+                                    )),
                                 }
                             }
                         }
-                        None => warnings.push(tr!("config-section-not-table", section = "keys.bind")),
+                        None => {
+                            warnings.push(tr!("config-section-not-table", section = "keys.bind"))
+                        }
                     }
                     continue;
                 }
                 if key == "grid.names" {
                     match value.as_array() {
-                        Some(names) => _ = settings.names.insert(0, names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect()),
+                        Some(names) => {
+                            _ = settings.names.insert(
+                                0,
+                                names
+                                    .iter()
+                                    .map(|n| n.as_str().unwrap_or("").trim().to_owned())
+                                    .collect(),
+                            )
+                        }
                         None => warnings.push(tr!("warning-not-string-list", key = "grid.names")),
                     }
                     continue;
                 }
-                if let Some(n) = key.strip_prefix("grid.names_").and_then(|n| n.parse::<usize>().ok()).filter(|n| (2..=9).contains(n)) {
+                if let Some(n) = key
+                    .strip_prefix("grid.names_")
+                    .and_then(|n| n.parse::<usize>().ok())
+                    .filter(|n| (2..=9).contains(n))
+                {
                     match value.as_array() {
                         Some(names) => {
-                            settings.names.insert(n - 1, names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect());
+                            settings.names.insert(
+                                n - 1,
+                                names
+                                    .iter()
+                                    .map(|n| n.as_str().unwrap_or("").trim().to_owned())
+                                    .collect(),
+                            );
                         }
                         None => warnings.push(tr!("warning-not-string-list", key = key.as_str())),
                     }
                     continue;
                 }
-                if let Some(n) = key.strip_prefix("grid.size_").and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=9).contains(n)) {
+                if let Some(n) = key
+                    .strip_prefix("grid.size_")
+                    .and_then(|n| n.parse::<usize>().ok())
+                    .filter(|n| (1..=9).contains(n))
+                {
                     match value.as_str().and_then(parse_grid_size) {
                         Some((rows, columns)) => {
                             let odd = |n: usize| n | 1;
                             if (odd(rows), odd(columns)) != (rows, columns) {
-                                warnings.push(tr!("warning-grid-size-odd", key = key.as_str(), size = grid_size_text((odd(rows), odd(columns)))));
+                                warnings.push(tr!(
+                                    "warning-grid-size-odd",
+                                    key = key.as_str(),
+                                    size = grid_size_text((odd(rows), odd(columns)))
+                                ));
                             }
                             settings.grid_sizes.insert(n, (odd(rows), odd(columns)));
                         }
@@ -239,7 +368,12 @@ impl Settings {
                         Some(apps) => {
                             for app in apps {
                                 match app.as_str().map(str::trim) {
-                                    Some(id) if !id.is_empty() && !settings.dock_pinned.iter().any(|p| p == id) => settings.dock_pinned.push(id.to_owned()),
+                                    Some(id)
+                                        if !id.is_empty()
+                                            && !settings.dock_pinned.iter().any(|p| p == id) =>
+                                    {
+                                        settings.dock_pinned.push(id.to_owned())
+                                    }
                                     Some(_) => {}
                                     None => warnings.push(tr!("warning-pinned-app-not-string")),
                                 }
@@ -254,9 +388,15 @@ impl Settings {
                         Some(apps) => {
                             for app in apps {
                                 match app.as_str().map(str::trim) {
-                                    Some(id) if !id.is_empty() && !settings.home_hidden.iter().any(|h| h == id) => settings.home_hidden.push(id.to_owned()),
+                                    Some(id)
+                                        if !id.is_empty()
+                                            && !settings.home_hidden.iter().any(|h| h == id) =>
+                                    {
+                                        settings.home_hidden.push(id.to_owned())
+                                    }
                                     Some(_) => {}
-                                    None => warnings.push(tr!("warning-not-string-list", key = "home.hidden")),
+                                    None => warnings
+                                        .push(tr!("warning-not-string-list", key = "home.hidden")),
                                 }
                             }
                         }
@@ -264,7 +404,10 @@ impl Settings {
                     }
                     continue;
                 }
-                if let Some(which) = key.strip_prefix("control_center.").filter(|k| ["tiles", "order", "hidden"].contains(k)) {
+                if let Some(which) = key
+                    .strip_prefix("control_center.")
+                    .filter(|k| ["tiles", "order", "hidden"].contains(k))
+                {
                     let named = match value.as_array() {
                         Some(names) => {
                             let mut tiles: Vec<String> = Vec::new();
@@ -276,7 +419,8 @@ impl Settings {
                                         }
                                     }
                                     Some(n) => warnings.push(tr!("warning-unknown-tile", name = n)),
-                                    None => warnings.push(tr!("warning-not-string-list", key = key.as_str())),
+                                    None => warnings
+                                        .push(tr!("warning-not-string-list", key = key.as_str())),
                                 }
                             }
                             tiles
@@ -324,7 +468,9 @@ impl Settings {
         }
         let look = settings.text("appearance.look");
         for (key, tune) in PER_LOOK {
-            let Some(turned) = settings.look_tune(look, tune) else { continue };
+            let Some(turned) = settings.look_tune(look, tune) else {
+                continue;
+            };
             let value = match turned {
                 Turned::Number(n) => toml::Value::Float(*n),
                 Turned::Word(w) => toml::Value::String(w.clone()),
@@ -335,17 +481,27 @@ impl Settings {
                     settings.values.insert(knob.key, v);
                     settings.given.insert(knob.key);
                 }
-                Err(why) => warnings.push(tr!("warning-bad-value", key = format!("look.{look}.{tune}"), reason = why)),
+                Err(why) => warnings.push(tr!(
+                    "warning-bad-value",
+                    key = format!("look.{look}.{tune}"),
+                    reason = why
+                )),
             }
         }
         for key in ["grid.rows", "grid.columns"] {
             let n = settings.number(key).round();
             if n % 2.0 == 0.0 {
-                warnings.push(tr!("warning-grid-count-odd", key = key, given = n, read = n + 1.0));
+                warnings.push(tr!(
+                    "warning-grid-count-odd",
+                    key = key,
+                    given = n,
+                    read = n + 1.0
+                ));
                 settings.values.insert(key, Value::Number(n + 1.0));
             }
         }
-        settings.control_center_tiles = control_center_shown(tiles_listed, tiles_order, tiles_hidden);
+        settings.control_center_tiles =
+            control_center_shown(tiles_listed, tiles_order, tiles_hidden);
         (settings, warnings)
     }
 
@@ -355,11 +511,16 @@ impl Settings {
         if key == "appearance.reduce_motion" {
             match value.as_bool() {
                 Some(true) if !self.given.contains("appearance.motion") => {
-                    self.values.insert("appearance.motion", Value::Choice("reduced"));
+                    self.values
+                        .insert("appearance.motion", Value::Choice("reduced"));
                     self.given.insert("appearance.motion");
                 }
                 Some(_) => {}
-                None => warnings.push(tr!("warning-bad-value", key = key.as_str(), reason = tr!("value-not-bool"))),
+                None => warnings.push(tr!(
+                    "warning-bad-value",
+                    key = key.as_str(),
+                    reason = tr!("value-not-bool")
+                )),
             }
             return;
         }
@@ -392,11 +553,17 @@ impl Settings {
     /// Grid `grid`'s (counted from 0) rows and columns: its own size, else
     /// `grid.rows` by `grid.columns`.
     pub fn grid_size(&self, grid: usize) -> (usize, usize) {
-        self.grid_sizes.get(&(grid + 1)).copied().unwrap_or_else(|| self.default_grid_size())
+        self.grid_sizes
+            .get(&(grid + 1))
+            .copied()
+            .unwrap_or_else(|| self.default_grid_size())
     }
 
     pub fn default_grid_size(&self) -> (usize, usize) {
-        (self.number("grid.rows").round() as usize, self.number("grid.columns").round() as usize)
+        (
+            self.number("grid.rows").round() as usize,
+            self.number("grid.columns").round() as usize,
+        )
     }
 
     pub fn number(&self, key: &str) -> f64 {
@@ -438,7 +605,11 @@ impl Settings {
             _ => panic!("no choice setting {key}"),
         };
         match (self.saved(key), Knob::get(key).map(|k| &k.kind)) {
-            (Some(Value::Choice(saved)), Some(Kind::Choice(list))) if list.iter().position(|c| c == saved) > list.iter().position(|c| *c == set) => saved,
+            (Some(Value::Choice(saved)), Some(Kind::Choice(list)))
+                if list.iter().position(|c| c == saved) > list.iter().position(|c| *c == set) =>
+            {
+                saved
+            }
             _ => set,
         }
     }
@@ -462,7 +633,10 @@ impl Settings {
 
     /// Which of `[shaders] marks` app `app_id` matches first, from 1; 0 for none.
     pub fn shader_mark(&self, app_id: &str) -> usize {
-        self.shader_marks.iter().position(|g| crate::pip::glob(g, app_id)).map_or(0, |i| i + 1)
+        self.shader_marks
+            .iter()
+            .position(|g| crate::pip::glob(g, app_id))
+            .map_or(0, |i| i + 1)
     }
 
     /// The knobs turned in shader `name`.
@@ -488,7 +662,11 @@ impl Settings {
 
     /// Tune `tune` of look `look`, if turned.
     pub(crate) fn look_tune(&self, look: &str, tune: &str) -> Option<&Turned> {
-        self.look_tunes(look).iter().rev().find(|(n, _)| n == tune).map(|(_, v)| v)
+        self.look_tunes(look)
+            .iter()
+            .rev()
+            .find(|(n, _)| n == tune)
+            .map(|(_, v)| v)
     }
 
     /// Number `tune` of look `look`, if turned.
@@ -510,19 +688,46 @@ impl Settings {
 pub(crate) fn read(knob: &Knob, value: &toml::Value) -> Result<Value, String> {
     match knob.kind {
         Kind::Number { min, max } => {
-            let v = value.as_float().or_else(|| value.as_integer().map(|i| i as f64)).ok_or_else(|| tr!("value-not-number"))?;
-            if (min..=max).contains(&v) { Ok(Value::Number(v)) } else { Err(tr!("value-out-of-range", value = v, min = min, max = max)) }
+            let v = value
+                .as_float()
+                .or_else(|| value.as_integer().map(|i| i as f64))
+                .ok_or_else(|| tr!("value-not-number"))?;
+            if (min..=max).contains(&v) {
+                Ok(Value::Number(v))
+            } else {
+                Err(tr!("value-out-of-range", value = v, min = min, max = max))
+            }
         }
-        Kind::Bool => value.as_bool().map(Value::Bool).ok_or_else(|| tr!("value-not-bool")),
+        Kind::Bool => value
+            .as_bool()
+            .map(Value::Bool)
+            .ok_or_else(|| tr!("value-not-bool")),
         Kind::Choice(choices) => {
             let v = value.as_str().ok_or_else(|| tr!("value-not-string"))?;
-            choices.iter().find(|c| **c == v).map(|c| Value::Choice(c)).ok_or_else(|| tr!("value-not-a-choice", value = v, choices = choices.join(", ")))
+            choices
+                .iter()
+                .find(|c| **c == v)
+                .map(|c| Value::Choice(c))
+                .ok_or_else(|| {
+                    tr!(
+                        "value-not-a-choice",
+                        value = v,
+                        choices = choices.join(", ")
+                    )
+                })
         }
         Kind::Color => {
-            let v = value.as_str().ok_or_else(|| tr!("value-not-color-string"))?;
-            parse_color(v).map(Value::Color).ok_or_else(|| tr!("value-not-color", value = v))
+            let v = value
+                .as_str()
+                .ok_or_else(|| tr!("value-not-color-string"))?;
+            parse_color(v)
+                .map(Value::Color)
+                .ok_or_else(|| tr!("value-not-color", value = v))
         }
-        Kind::Text => value.as_str().map(|v| Value::Text(intern(v.trim()))).ok_or_else(|| tr!("value-not-string")),
+        Kind::Text => value
+            .as_str()
+            .map(|v| Value::Text(intern(v.trim())))
+            .ok_or_else(|| tr!("value-not-string")),
     }
 }
 

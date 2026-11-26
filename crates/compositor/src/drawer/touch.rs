@@ -22,9 +22,14 @@ impl Subline {
     pub fn drawer_claims(&mut self, event: TouchEvent, bar: bool) -> bool {
         match event {
             TouchEvent::Down { slot, x, y } => {
-                let Some(pos) = self.denormalized(x, y) else { return false };
-                let Some((drawer, part)) = self.drawer_at(pos) else { return false };
-                let shell = !matches!(part, Part::Body) || self.drawers.slots[drawer].window.is_none();
+                let Some(pos) = self.denormalized(x, y) else {
+                    return false;
+                };
+                let Some((drawer, part)) = self.drawer_at(pos) else {
+                    return false;
+                };
+                let shell =
+                    !matches!(part, Part::Body) || self.drawers.slots[drawer].window.is_none();
                 if shell != bar {
                     return false;
                 }
@@ -32,10 +37,19 @@ impl Subline {
                     Part::Bar(button) => button,
                     Part::Body => None,
                 };
-                self.drawers.fingers.push(Finger { slot, drawer, shell, button });
+                self.drawers.fingers.push(Finger {
+                    slot,
+                    drawer,
+                    shell,
+                    button,
+                });
                 true
             }
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.drawers.fingers.iter().any(|f| f.slot == slot && f.shell == bar),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self
+                .drawers
+                .fingers
+                .iter()
+                .any(|f| f.slot == slot && f.shell == bar),
             TouchEvent::Frame => false,
             TouchEvent::Cancel => self.drawers.fingers.iter().any(|f| f.shell == bar),
         }
@@ -45,13 +59,17 @@ impl Subline {
     pub fn drawer_bar_touch(&mut self, event: TouchEvent) {
         match event {
             TouchEvent::Down { slot, .. } => {
-                let Some(f) = self.drawers.fingers.iter().find(|f| f.slot == slot) else { return };
+                let Some(f) = self.drawers.fingers.iter().find(|f| f.slot == slot) else {
+                    return;
+                };
                 let window = self.drawers.slots[f.drawer].window.clone();
                 self.drawer_give_keys(window);
                 self.request_redraw();
             }
             TouchEvent::Motion { slot, x, y } => {
-                let Some(pos) = self.denormalized(x, y) else { return };
+                let Some(pos) = self.denormalized(x, y) else {
+                    return;
+                };
                 let on = self.drawer_button_at(pos);
                 if let Some(f) = self.drawers.fingers.iter_mut().find(|f| f.slot == slot)
                     && f.button.is_some()
@@ -62,7 +80,9 @@ impl Subline {
                 }
             }
             TouchEvent::Up { slot } => {
-                let Some(i) = self.drawers.fingers.iter().position(|f| f.slot == slot) else { return };
+                let Some(i) = self.drawers.fingers.iter().position(|f| f.slot == slot) else {
+                    return;
+                };
                 let f = self.drawers.fingers.remove(i);
                 if let Some(button) = f.button {
                     self.cue(crate::feedback::Cue::Tap);
@@ -100,6 +120,10 @@ impl Subline {
 
     /// The button of drawer `i` a finger is on.
     pub(super) fn drawer_pressed(&self, i: usize) -> Option<Button> {
-        self.drawers.fingers.iter().filter(|f| f.drawer == i).find_map(|f| f.button)
+        self.drawers
+            .fingers
+            .iter()
+            .filter(|f| f.drawer == i)
+            .find_map(|f| f.button)
     }
 }

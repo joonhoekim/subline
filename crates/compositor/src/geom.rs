@@ -68,7 +68,10 @@ mod tests {
     #[test]
     fn there_and_back() {
         let r = subline_geom::Rect::new(-3, 4, 50, 60);
-        assert_eq!(r.to_smithay(), Rectangle::<i32, Logical>::new((-3, 4).into(), (50, 60).into()));
+        assert_eq!(
+            r.to_smithay(),
+            Rectangle::<i32, Logical>::new((-3, 4).into(), (50, 60).into())
+        );
         assert_eq!(r.to_smithay().to_geom(), r);
         assert_eq!(r.to_f64().to_smithay(), r.to_smithay().to_f64());
     }

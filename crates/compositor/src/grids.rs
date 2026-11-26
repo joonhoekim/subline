@@ -27,7 +27,10 @@ pub struct Grids {
 
 impl Default for Grids {
     fn default() -> Self {
-        Self { slots: (0..MAX_GRIDS).map(|_| GridSlot::default()).collect(), remembered: Vec::new() }
+        Self {
+            slots: (0..MAX_GRIDS).map(|_| GridSlot::default()).collect(),
+            remembered: Vec::new(),
+        }
     }
 }
 
@@ -57,7 +60,10 @@ impl Grids {
 
     /// One more number, with `layout`.
     pub fn push(&mut self, layout: Layout) -> usize {
-        self.slots.push(GridSlot { layout, ..Default::default() });
+        self.slots.push(GridSlot {
+            layout,
+            ..Default::default()
+        });
         self.slots.len() - 1
     }
 
@@ -66,12 +72,19 @@ impl Grids {
         while self.slots.len() <= grid {
             self.slots.push(GridSlot::default());
         }
-        self.slots[grid] = GridSlot { layout, owner, home: Some(home) };
+        self.slots[grid] = GridSlot {
+            layout,
+            owner,
+            home: Some(home),
+        };
     }
 
     /// Number `grid` has no grid any more; `layout` stands empty in its place.
     pub fn drop_grid(&mut self, grid: usize, layout: Layout) {
-        self.slots[grid] = GridSlot { layout, ..Default::default() };
+        self.slots[grid] = GridSlot {
+            layout,
+            ..Default::default()
+        };
     }
 
     /// Grid `grid` belongs to `home` from now on and is on `owner`, as it is.
@@ -100,7 +113,9 @@ impl Grids {
     }
 
     pub fn grid_of_window(&self, window: &Window) -> Option<usize> {
-        self.slots.iter().position(|s| s.layout.windows().any(|w| w == window))
+        self.slots
+            .iter()
+            .position(|s| s.layout.windows().any(|w| w == window))
     }
 
     /// The display with EDID `key` gets `grid` back when it comes again.
@@ -117,7 +132,10 @@ impl Grids {
     }
 
     pub fn remembered(&self, key: &str) -> Option<usize> {
-        self.remembered.iter().find(|(k, _)| k == key).map(|(_, g)| *g)
+        self.remembered
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, g)| *g)
     }
 
     pub fn all_remembered(&self) -> &[(String, usize)] {

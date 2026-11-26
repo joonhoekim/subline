@@ -10,7 +10,12 @@ use crate::bus::{self, Props};
 pub fn uevent(text: &str) -> HashMap<String, String> {
     text.lines()
         .filter_map(|l| l.split_once('='))
-        .map(|(k, v)| (k.strip_prefix("POWER_SUPPLY_").unwrap_or(k).to_owned(), v.trim().to_owned()))
+        .map(|(k, v)| {
+            (
+                k.strip_prefix("POWER_SUPPLY_").unwrap_or(k).to_owned(),
+                v.trim().to_owned(),
+            )
+        })
         .collect()
 }
 
@@ -41,27 +46,46 @@ pub fn battery(upower: &Props, sysfs: &HashMap<String, String>) -> Battery {
     let state: u32 = bus::get(upower, "State").unwrap_or(0);
     let positive = |key: &str| bus::get::<f64>(upower, key).filter(|v| *v > 0.0);
     let left = match state {
-        1 => bus::get::<i64>(upower, "TimeToFull").filter(|s| *s > 0).or_else(|| number(sysfs, "TIME_TO_FULL_AVG").map(|s| s as i64)),
-        2 => bus::get::<i64>(upower, "TimeToEmpty").filter(|s| *s > 0).or_else(|| number(sysfs, "TIME_TO_EMPTY_AVG").map(|s| s as i64)),
+        1 => bus::get::<i64>(upower, "TimeToFull")
+            .filter(|s| *s > 0)
+            .or_else(|| number(sysfs, "TIME_TO_FULL_AVG").map(|s| s as i64)),
+        2 => bus::get::<i64>(upower, "TimeToEmpty")
+            .filter(|s| *s > 0)
+            .or_else(|| number(sysfs, "TIME_TO_EMPTY_AVG").map(|s| s as i64)),
         _ => None,
     }
     .filter(|s| *s > 0 && *s < 7 * 24 * 3600);
     let health = match (positive("EnergyFull"), positive("EnergyFullDesign")) {
         (Some(full), Some(design)) => Some(full / design * 100.0),
-        _ => number(sysfs, "STATE_OF_HEALTH").or_else(|| match (number(sysfs, "CHARGE_FULL"), number(sysfs, "CHARGE_FULL_DESIGN")) {
-            (Some(full), Some(design)) if design > 0.0 => Some(full / design * 100.0),
-            _ => None,
+        _ => number(sysfs, "STATE_OF_HEALTH").or_else(|| {
+            match (
+                number(sysfs, "CHARGE_FULL"),
+                number(sysfs, "CHARGE_FULL_DESIGN"),
+            ) {
+                (Some(full), Some(design)) if design > 0.0 => Some(full / design * 100.0),
+                _ => None,
+            }
         }),
     }
     .filter(|h| *h > 0.0)
     .map(|h| h.min(100.0));
-    let cycles = bus::get::<i32>(upower, "ChargeCycles").map(i64::from).filter(|c| *c >= 0).or_else(|| number(sysfs, "CYCLE_COUNT").map(|c| c as i64));
-    let temperature = positive("Temperature").or_else(|| number(sysfs, "TEMP").map(|t| t / 10.0).filter(|t| *t > 0.0));
+    let cycles = bus::get::<i32>(upower, "ChargeCycles")
+        .map(i64::from)
+        .filter(|c| *c >= 0)
+        .or_else(|| number(sysfs, "CYCLE_COUNT").map(|c| c as i64));
+    let temperature = positive("Temperature")
+        .or_else(|| number(sysfs, "TEMP").map(|t| t / 10.0).filter(|t| *t > 0.0));
     let supported: bool = bus::get(upower, "ChargeThresholdSupported").unwrap_or(false);
     let limits = if supported {
-        Some((bus::get(upower, "ChargeStartThreshold").unwrap_or(0), bus::get(upower, "ChargeEndThreshold").unwrap_or(100)))
+        Some((
+            bus::get(upower, "ChargeStartThreshold").unwrap_or(0),
+            bus::get(upower, "ChargeEndThreshold").unwrap_or(100),
+        ))
     } else {
-        match (number(sysfs, "CHARGE_CONTROL_START_THRESHOLD"), number(sysfs, "CHARGE_CONTROL_END_THRESHOLD")) {
+        match (
+            number(sysfs, "CHARGE_CONTROL_START_THRESHOLD"),
+            number(sysfs, "CHARGE_CONTROL_END_THRESHOLD"),
+        ) {
             (start, Some(end)) if end < 100.0 => Some((start.unwrap_or(0.0) as u32, end as u32)),
             _ => None,
         }
@@ -108,7 +132,15 @@ mod tests {
     use zbus::zvariant::{OwnedValue, Value};
 
     fn props(pairs: &[(&str, Value)]) -> Props {
-        pairs.iter().map(|(k, v)| (k.to_string(), OwnedValue::try_from(v.try_clone().unwrap()).unwrap())).collect()
+        pairs
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.to_string(),
+                    OwnedValue::try_from(v.try_clone().unwrap()).unwrap(),
+                )
+            })
+            .collect()
     }
 
     const TABLET: &str = "POWER_SUPPLY_NAME=qcom-battmgr-bat\nPOWER_SUPPLY_STATUS=Charging\nPOWER_SUPPLY_HEALTH=Good\nPOWER_SUPPLY_CYCLE_COUNT=10\n\
@@ -130,13 +162,19 @@ mod tests {
             ("ChargeThresholdEnabled", Value::Bool(true)),
         ]);
         let b = battery(&upower, &uevent(TABLET));
-        assert_eq!(b.left, Some(4760), "charging: time to full, not the bogus time to empty");
+        assert_eq!(
+            b.left,
+            Some(4760),
+            "charging: time to full, not the bogus time to empty"
+        );
         assert_eq!(b.health, Some(100.0));
         assert_eq!(b.cycles, Some(10));
         assert_eq!(b.temperature, Some(36.9));
         assert_eq!(b.limits, Some((70, 80)));
         assert_eq!(b.limit_on, None, "UPower cannot change it here");
-        subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_eq!(state_text(b.state), "충전 중"));
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(state_text(b.state), "충전 중")
+        });
     }
 
     #[test]
@@ -162,7 +200,9 @@ mod tests {
 
     #[test]
     fn charge_full_and_no_limit() {
-        let sysfs = uevent("POWER_SUPPLY_CHARGE_FULL=4000000\nPOWER_SUPPLY_CHARGE_FULL_DESIGN=5000000\nPOWER_SUPPLY_CHARGE_CONTROL_END_THRESHOLD=100\n");
+        let sysfs = uevent(
+            "POWER_SUPPLY_CHARGE_FULL=4000000\nPOWER_SUPPLY_CHARGE_FULL_DESIGN=5000000\nPOWER_SUPPLY_CHARGE_CONTROL_END_THRESHOLD=100\n",
+        );
         let b = battery(&props(&[("State", Value::U32(4))]), &sysfs);
         assert_eq!(b.health, Some(80.0));
         assert_eq!(b.limits, None);
@@ -177,6 +217,8 @@ mod tests {
             assert_eq!(duration_text(600), "10분");
             assert_eq!(duration_text(20), "1분 안");
         });
-        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(duration_text(4760), "1 h 19 min"));
+        subline_i18n::with_lang(subline_i18n::Lang::En, || {
+            assert_eq!(duration_text(4760), "1 h 19 min")
+        });
     }
 }

@@ -25,7 +25,10 @@ const LINGER: Duration = Duration::from_secs(3);
 const VOICES: usize = 8;
 
 pub enum Message {
-    Play { samples: Samples, gain: f32 },
+    Play {
+        samples: Samples,
+        gain: f32,
+    },
     /// The keyboard is up (keep the stream open) or down.
     Hold(bool),
 }
@@ -33,7 +36,9 @@ pub enum Message {
 /// The thread, started on the first message.
 pub fn start() -> mpsc::Sender<Message> {
     let (tx, rx) = mpsc::channel();
-    let _ = std::thread::Builder::new().name("key sounds".into()).spawn(move || run(rx));
+    let _ = std::thread::Builder::new()
+        .name("key sounds".into())
+        .spawn(move || run(rx));
     tx
 }
 
@@ -47,7 +52,10 @@ fn server() -> Option<CString> {
         return CString::new(server.into_encoded_bytes()).ok();
     }
     let socket = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("pulse/native");
-    socket.exists().then(|| CString::new(format!("unix:{}", socket.display())).ok()).flatten()
+    socket
+        .exists()
+        .then(|| CString::new(format!("unix:{}", socket.display())).ok())
+        .flatten()
 }
 
 struct Voice {
@@ -81,12 +89,19 @@ fn run(rx: mpsc::Receiver<Message>) {
                     if voices.len() == VOICES {
                         voices.remove(0);
                     }
-                    voices.push(Voice { samples, at: 0, gain });
+                    voices.push(Voice {
+                        samples,
+                        at: 0,
+                        gain,
+                    });
                 }
                 Message::Hold(on) => held = on,
             }
             last = Instant::now();
-            if stream.is_none() && (held || !voices.is_empty()) && tried.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+            if stream.is_none()
+                && (held || !voices.is_empty())
+                && tried.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
+            {
                 tried = Some(Instant::now());
                 stream = Stream::open();
                 if stream.is_none() {
@@ -140,7 +155,17 @@ struct BufferAttr {
 const PA_STREAM_PLAYBACK: c_int = 1;
 const PA_SAMPLE_FLOAT32LE: c_int = 5;
 
-type New = unsafe extern "C" fn(*const c_char, *const c_char, c_int, *const c_char, *const c_char, *const SampleSpec, *const c_void, *const BufferAttr, *mut c_int) -> *mut c_void;
+type New = unsafe extern "C" fn(
+    *const c_char,
+    *const c_char,
+    c_int,
+    *const c_char,
+    *const c_char,
+    *const SampleSpec,
+    *const c_void,
+    *const BufferAttr,
+    *mut c_int,
+) -> *mut c_void;
 type Write = unsafe extern "C" fn(*mut c_void, *const c_void, usize, *mut c_int) -> c_int;
 type Free = unsafe extern "C" fn(*mut c_void);
 type Latency = unsafe extern "C" fn(*mut c_void, *mut c_int) -> u64;
@@ -164,32 +189,78 @@ impl Stream {
         let server = server()?;
         // Safety: libpulse-simple's documented calls, the library kept open as long as the stream.
         unsafe {
-            let lib = libc::dlopen(c"libpulse-simple.so.0".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+            let lib = libc::dlopen(
+                c"libpulse-simple.so.0".as_ptr(),
+                libc::RTLD_NOW | libc::RTLD_LOCAL,
+            );
             if lib.is_null() {
                 tracing::info!("key sounds: no libpulse-simple.so.0, keys are quiet");
                 return None;
             }
             let symbol = |name: &CStr| libc::dlsym(lib, name.as_ptr());
-            let (new, write, free, latency, strerror) = (symbol(c"pa_simple_new"), symbol(c"pa_simple_write"), symbol(c"pa_simple_free"), symbol(c"pa_simple_get_latency"), symbol(c"pa_strerror"));
-            if [new, write, free, latency, strerror].iter().any(|s| s.is_null()) {
+            let (new, write, free, latency, strerror) = (
+                symbol(c"pa_simple_new"),
+                symbol(c"pa_simple_write"),
+                symbol(c"pa_simple_free"),
+                symbol(c"pa_simple_get_latency"),
+                symbol(c"pa_strerror"),
+            );
+            if [new, write, free, latency, strerror]
+                .iter()
+                .any(|s| s.is_null())
+            {
                 tracing::warn!("key sounds: libpulse-simple lacks what it should have");
                 libc::dlclose(lib);
                 return None;
             }
-            let (new, latency): (New, Latency) = (std::mem::transmute(new), std::mem::transmute(latency));
-            let (write, free, strerror): (Write, Free, Strerror) = (std::mem::transmute(write), std::mem::transmute(free), std::mem::transmute(strerror));
-            let spec = SampleSpec { format: PA_SAMPLE_FLOAT32LE, rate: RATE, channels: 1 };
+            let (new, latency): (New, Latency) =
+                (std::mem::transmute(new), std::mem::transmute(latency));
+            let (write, free, strerror): (Write, Free, Strerror) = (
+                std::mem::transmute(write),
+                std::mem::transmute(free),
+                std::mem::transmute(strerror),
+            );
+            let spec = SampleSpec {
+                format: PA_SAMPLE_FLOAT32LE,
+                rate: RATE,
+                channels: 1,
+            };
             let bytes = |frames: usize| (frames * size_of::<f32>()) as u32;
-            let attr = BufferAttr { maxlength: u32::MAX, tlength: bytes(AHEAD), prebuf: u32::MAX, minreq: bytes(CHUNK), fragsize: u32::MAX };
+            let attr = BufferAttr {
+                maxlength: u32::MAX,
+                tlength: bytes(AHEAD),
+                prebuf: u32::MAX,
+                minreq: bytes(CHUNK),
+                fragsize: u32::MAX,
+            };
             let mut error = 0;
-            let simple = new(server.as_ptr(), c"subline".as_ptr(), PA_STREAM_PLAYBACK, std::ptr::null(), c"Keyboard".as_ptr(), &spec, std::ptr::null(), &attr, &mut error);
+            let simple = new(
+                server.as_ptr(),
+                c"subline".as_ptr(),
+                PA_STREAM_PLAYBACK,
+                std::ptr::null(),
+                c"Keyboard".as_ptr(),
+                &spec,
+                std::ptr::null(),
+                &attr,
+                &mut error,
+            );
             if simple.is_null() {
-                let why = CStr::from_ptr(strerror(error)).to_string_lossy().into_owned();
+                let why = CStr::from_ptr(strerror(error))
+                    .to_string_lossy()
+                    .into_owned();
                 tracing::info!(why, "key sounds: no stream, keys are quiet");
                 libc::dlclose(lib);
                 return None;
             }
-            let stream = Self { lib, simple, write, free, latency, strerror };
+            let stream = Self {
+                lib,
+                simple,
+                write,
+                free,
+                latency,
+                strerror,
+            };
             // Filled once so the server reports how far behind a write is heard.
             let _ = stream.write(&[0.0; AHEAD]);
             tracing::info!(latency_ms = stream.latency_ms(), "key sounds: stream open");
@@ -208,8 +279,16 @@ impl Stream {
         let mut error = 0;
         // Safety: the stream is open and the slice is whole for its length in bytes.
         unsafe {
-            if (self.write)(self.simple, samples.as_ptr().cast(), size_of_val(samples), &mut error) < 0 {
-                return Err(CStr::from_ptr((self.strerror)(error)).to_string_lossy().into_owned());
+            if (self.write)(
+                self.simple,
+                samples.as_ptr().cast(),
+                size_of_val(samples),
+                &mut error,
+            ) < 0
+            {
+                return Err(CStr::from_ptr((self.strerror)(error))
+                    .to_string_lossy()
+                    .into_owned());
             }
         }
         Ok(())
@@ -242,7 +321,10 @@ mod tests {
             stream.write(&[0.0; CHUNK]).unwrap();
         }
         let ms = started.elapsed().as_secs_f64() * 1000.0;
-        println!("40 chunks of 5 ms written in {ms:.0} ms, heard {:.1} ms after a write", stream.latency_ms());
+        println!(
+            "40 chunks of 5 ms written in {ms:.0} ms, heard {:.1} ms after a write",
+            stream.latency_ms()
+        );
         assert!(ms > 150.0, "the server paces the writes");
     }
 }

@@ -8,7 +8,10 @@ pub fn start() -> Option<String> {
     if !crate::desktop::on_path("xwayland-satellite") {
         return None;
     }
-    let n = (0..32).find(|n| !Path::new(&format!("/tmp/.X11-unix/X{n}")).exists() && !Path::new(&format!("/tmp/.X{n}-lock")).exists())?;
+    let n = (0..32).find(|n| {
+        !Path::new(&format!("/tmp/.X11-unix/X{n}")).exists()
+            && !Path::new(&format!("/tmp/.X{n}-lock")).exists()
+    })?;
     let display = format!(":{n}");
     let mut command = Command::new("xwayland-satellite");
     command.arg(&display);

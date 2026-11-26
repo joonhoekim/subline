@@ -9,23 +9,24 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::motion::Slide;
 use smithay::{
-    reexports::calloop::timer::{TimeoutAction, Timer},
-    backend::renderer::{
-        element::{
-            Kind,
-            solid::{SolidColorBuffer, SolidColorRenderElement},
-        },
+    backend::renderer::element::{
+        Kind,
+        solid::{SolidColorBuffer, SolidColorRenderElement},
     },
     desktop::Window,
+    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Rectangle},
 };
 use subline_i18n::tr;
 use subline_ipc::View;
-use crate::motion::Slide;
 
-use crate::{desktop::on_path, displays::Desk, overview::Scene, render::ShellElement, state::Subline, tile::Tile};
 use crate::look::{Role, role_f32};
+use crate::{
+    desktop::on_path, displays::Desk, overview::Scene, render::ShellElement, state::Subline,
+    tile::Tile,
+};
 
 /// Past this a window not come is given up on, and its tile goes.
 const LAUNCH_WAIT: Duration = Duration::from_secs(10);
@@ -111,8 +112,16 @@ fn comes_of(mut pid: u32, ancestor: u32) -> bool {
             return true;
         }
         // The fourth field, after the name in parentheses, which may hold anything.
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
-        let Some(parent) = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(1)).and_then(|p| p.parse().ok()) else { return false };
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        let Some(parent) = stat
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().nth(1))
+            .and_then(|p| p.parse().ok())
+        else {
+            return false;
+        };
         if parent <= 1 {
             return false;
         }
@@ -151,7 +160,10 @@ impl Subline {
         let path = crate::settings::path();
         if !path.exists() {
             let _ = path.parent().map(std::fs::create_dir_all);
-            let _ = std::fs::write(&path, format!("version = 1\n# {}\n", tr!("launch-config-hint")));
+            let _ = std::fs::write(
+                &path,
+                format!("version = 1\n# {}\n", tr!("launch-config-hint")),
+            );
         }
         self.launch(&format!("xdg-open '{}'", path.display()), None);
     }
@@ -161,37 +173,76 @@ impl Subline {
         tracing::info!(command, "launch");
         // The window goes into the empty drawer out here: no tile is kept for it.
         let card = card.filter(|_| self.drawer_waiting().is_none());
-        let cursor = self.settings.number("appearance.cursor_size").round().to_string();
+        let cursor = self
+            .settings
+            .number("appearance.cursor_size")
+            .round()
+            .to_string();
         let mut child = Command::new("sh");
         child.arg("-c").arg(command).env("XCURSOR_SIZE", cursor);
         // An app that keeps one window hands the token to its running self, which then comes forward.
-        let token = self.settings.flag("launch.raise").then(|| self.protocols.activation.create_external_token(None).0.to_string());
+        let token = self.settings.flag("launch.raise").then(|| {
+            self.protocols
+                .activation
+                .create_external_token(None)
+                .0
+                .to_string()
+        });
         match &token {
-            Some(token) => child.env("XDG_ACTIVATION_TOKEN", token).env("DESKTOP_STARTUP_ID", token),
-            None => child.env_remove("XDG_ACTIVATION_TOKEN").env_remove("DESKTOP_STARTUP_ID"),
+            Some(token) => child
+                .env("XDG_ACTIVATION_TOKEN", token)
+                .env("DESKTOP_STARTUP_ID", token),
+            None => child
+                .env_remove("XDG_ACTIVATION_TOKEN")
+                .env_remove("DESKTOP_STARTUP_ID"),
         };
         match child.spawn() {
             Ok(mut child) => {
                 let (started, pid) = (Instant::now(), child.id());
                 let coming = card.is_some().then(crate::state::tile_id);
-                let exits = self.launch_exits.get_or_insert_with(|| crate::state::to_loop(&self.loop_handle, |state, exit| state.launch_exited(exit))).clone();
+                let exits = self
+                    .launch_exits
+                    .get_or_insert_with(|| {
+                        crate::state::to_loop(&self.loop_handle, |state, exit| {
+                            state.launch_exited(exit)
+                        })
+                    })
+                    .clone();
                 // Reaped on its own thread so it does not linger as a zombie.
                 drop(std::thread::spawn(move || {
                     if let Ok(status) = child.wait()
                         && !status.success()
                     {
-                        let _ = exits.send(Exit { started, coming, code: status.code() });
+                        let _ = exits.send(Exit {
+                            started,
+                            coming,
+                            code: status.code(),
+                        });
                     }
                 }));
                 match (coming, card) {
                     (Some(id), Some(card)) => {
-                        self.comings.push(Coming { id, started, pid, token, card, filled: false, end: None, buffer: None, grow: None, fade: None });
-                        // The wait's end comes with no frame to bring it.
-                        let _ = self.loop_handle.insert_source(Timer::from_duration(LAUNCH_WAIT + Duration::from_millis(20)), |_, _, state| {
-                            state.launch_tick(Instant::now());
-                            state.request_redraw();
-                            TimeoutAction::Drop
+                        self.comings.push(Coming {
+                            id,
+                            started,
+                            pid,
+                            token,
+                            card,
+                            filled: false,
+                            end: None,
+                            buffer: None,
+                            grow: None,
+                            fade: None,
                         });
+                        // The wait's end comes with no frame to bring it.
+                        let _ = self.loop_handle.insert_source(
+                            Timer::from_duration(LAUNCH_WAIT + Duration::from_millis(20)),
+                            |_, _, state| {
+                                state.launch_tick(Instant::now());
+                                state.request_redraw();
+                                TimeoutAction::Drop
+                            },
+                        );
                         let grid = self.grid_at_hand();
                         self.tiles_change(grid, |s| s.layout_mut().add_coming(id));
                         if self.desk().shell.view == View::Home {
@@ -200,7 +251,13 @@ impl Subline {
                         self.relayout();
                         return Some(id);
                     }
-                    _ => self.launch = Some(Launch { started, window: None, end: None }),
+                    _ => {
+                        self.launch = Some(Launch {
+                            started,
+                            window: None,
+                            end: None,
+                        })
+                    }
                 }
             }
             Err(err) => tracing::warn!(%err, command, "launch failed"),
@@ -213,15 +270,26 @@ impl Subline {
     fn launch_exited(&mut self, exit: Exit) {
         match exit.coming {
             Some(id) => {
-                let Some(coming) = self.comings.iter().find(|c| c.id == id && !c.filled) else { return };
+                let Some(coming) = self.comings.iter().find(|c| c.id == id && !c.filled) else {
+                    return;
+                };
                 let name = coming.card.name.clone();
                 tracing::warn!(name, code = exit.code, "launch: the command failed");
                 self.coming_remove(id);
-                let body = exit.code.map(|code| tr!("launch-failed-code", code = code)).unwrap_or_default();
+                let body = exit
+                    .code
+                    .map(|code| tr!("launch-failed-code", code = code))
+                    .unwrap_or_default();
                 self.notes_warn(&name, &tr!("launch-failed"), &body);
             }
             None => {
-                let Some(launch) = self.launch.as_mut().filter(|l| l.started == exit.started && l.window.is_none() && l.end.is_none()) else { return };
+                let Some(launch) = self
+                    .launch
+                    .as_mut()
+                    .filter(|l| l.started == exit.started && l.window.is_none() && l.end.is_none())
+                else {
+                    return;
+                };
                 launch.end = Some(Instant::now());
                 tracing::warn!(code = exit.code, "launch: the command failed");
             }
@@ -234,13 +302,20 @@ impl Subline {
     /// command's: D-Bus activation, a single instance).
     pub fn coming_for(&self, client_pid: Option<u32>) -> Option<u64> {
         let waiting = || self.comings.iter().filter(|c| !c.filled);
-        waiting().find(|c| client_pid.is_some_and(|pid| comes_of(pid, c.pid))).or_else(|| waiting().next()).map(|c| c.id)
+        waiting()
+            .find(|c| client_pid.is_some_and(|pid| comes_of(pid, c.pid)))
+            .or_else(|| waiting().next())
+            .map(|c| c.id)
     }
 
     /// `window` comes into the tile kept as `id`, wherever that was moved to since, and is known
     /// by the tile's id. False when the tile is gone or the window has an id already.
     pub fn coming_fill(&mut self, id: u64, window: &Window) -> bool {
-        let Some(grid) = (0..self.grids.len()).find(|&g| self.grids.get(g).tiles().any(|t| *t == Tile::Coming(id))) else { return false };
+        let Some(grid) = (0..self.grids.len())
+            .find(|&g| self.grids.get(g).tiles().any(|t| *t == Tile::Coming(id)))
+        else {
+            return false;
+        };
         if !crate::state::window_id_take(window, id) {
             return false;
         }
@@ -255,7 +330,11 @@ impl Subline {
     /// The tile kept as `id` goes, with its card: its window did not come, or the person closed it.
     pub fn coming_remove(&mut self, id: u64) {
         self.comings.retain(|c| c.id != id);
-        let Some(grid) = (0..self.grids.len()).find(|&g| self.grids.get(g).tiles().any(|t| *t == Tile::Coming(id))) else { return };
+        let Some(grid) = (0..self.grids.len())
+            .find(|&g| self.grids.get(g).tiles().any(|t| *t == Tile::Coming(id)))
+        else {
+            return;
+        };
         self.tiles_change(grid, |s| {
             s.grids.get_mut(grid).remove_coming(id);
             if let Some(i) = s.display_of_grid(grid) {
@@ -269,12 +348,19 @@ impl Subline {
 
     /// The tile kept for app `app`'s window, if one waits.
     pub fn coming_of_app(&self, app: &str) -> Option<u64> {
-        self.comings.iter().find(|c| !c.filled && c.card.app == app).map(|c| c.id)
+        self.comings
+            .iter()
+            .find(|c| !c.filled && c.card.app == app)
+            .map(|c| c.id)
     }
 
     /// To the tile kept as `id`: its grid shown, the tile focused, on the cell view.
     pub fn go_to_coming(&mut self, id: u64) {
-        let Some(grid) = (0..self.grids.len()).find(|&g| self.grids.get(g).tiles().any(|t| *t == Tile::Coming(id))) else { return };
+        let Some(grid) = (0..self.grids.len())
+            .find(|&g| self.grids.get(g).tiles().any(|t| *t == Tile::Coming(id)))
+        else {
+            return;
+        };
         self.show_grid(grid);
         self.layout_mut().focus_tile(&Tile::Coming(id));
         self.set_view(View::Cell);
@@ -296,9 +382,17 @@ impl Subline {
     pub fn launch_window_added(&mut self, id: u64, first: bool) {
         let home = self.desk().shell.view == View::Home;
         match &mut self.launch {
-            Some(launch) if launch.window.is_none() && launch.end.is_none() && home => launch.window = Some(id),
+            Some(launch) if launch.window.is_none() && launch.end.is_none() && home => {
+                launch.window = Some(id)
+            }
             _ if !home => {}
-            _ if first => self.launch = Some(Launch { started: Instant::now(), window: Some(id), end: None }),
+            _ if first => {
+                self.launch = Some(Launch {
+                    started: Instant::now(),
+                    window: Some(id),
+                    end: None,
+                })
+            }
             _ => {}
         }
     }
@@ -311,7 +405,12 @@ impl Subline {
         {
             launch.end.get_or_insert(Instant::now());
         }
-        if let Some(id) = self.comings.iter().find(|c| !c.filled && c.token.as_deref() == Some(token)).map(|c| c.id) {
+        if let Some(id) = self
+            .comings
+            .iter()
+            .find(|c| !c.filled && c.token.as_deref() == Some(token))
+            .map(|c| c.id)
+        {
             self.coming_remove(id);
         }
     }
@@ -322,7 +421,9 @@ impl Subline {
             self.request_redraw();
             return;
         }
-        let Some(launch) = &mut self.launch else { return };
+        let Some(launch) = &mut self.launch else {
+            return;
+        };
         if launch.window != Some(id) || launch.end.is_some() {
             return;
         }
@@ -342,20 +443,38 @@ impl Subline {
 
     pub fn launch_tick(&mut self, now: Instant) {
         let omega = self.recognizer.config.spring_omega;
-        if self.launch.as_ref().is_some_and(|l| l.end.is_some() || now.duration_since(l.started) > LAUNCH_WAIT) {
+        if self
+            .launch
+            .as_ref()
+            .is_some_and(|l| l.end.is_some() || now.duration_since(l.started) > LAUNCH_WAIT)
+        {
             self.launch = None;
         }
-        let late: Vec<u64> = self.comings.iter().filter(|c| !c.filled && now.duration_since(c.started) > LAUNCH_WAIT).map(|c| c.id).collect();
+        let late: Vec<u64> = self
+            .comings
+            .iter()
+            .filter(|c| !c.filled && now.duration_since(c.started) > LAUNCH_WAIT)
+            .map(|c| c.id)
+            .collect();
         for id in late {
             tracing::info!(id, "launch: no window came");
             self.coming_remove(id);
         }
         for coming in &mut self.comings {
-            if coming.filled && coming.end.is_none() && now.duration_since(coming.started) > LAUNCH_WAIT {
+            if coming.filled
+                && coming.end.is_none()
+                && now.duration_since(coming.started) > LAUNCH_WAIT
+            {
                 coming.end = Some(now);
             }
         }
-        self.comings.retain_mut(|c| c.end.is_none() || !c.fade.get_or_insert_with(|| rising(now, omega)).settled(now, FADED));
+        self.comings.retain_mut(|c| {
+            c.end.is_none()
+                || !c
+                    .fade
+                    .get_or_insert_with(|| rising(now, omega))
+                    .settled(now, FADED)
+        });
     }
 
     /// Whether window `id` came into a tile whose card still covers it, which shows it coming.
@@ -366,14 +485,22 @@ impl Subline {
     /// A card growing or fading; one that only waits draws nothing new.
     pub fn launch_animating(&self) -> bool {
         let now = Instant::now();
-        self.comings.iter().any(|c| c.end.is_some() || c.grow.is_none_or(|grow| !grow.clone().settled(now, FADED)))
+        self.comings
+            .iter()
+            .any(|c| c.end.is_some() || c.grow.is_none_or(|grow| !grow.clone().settled(now, FADED)))
     }
 
     /// The cards of the tiles on the display `here`: each over its tile, grown from the icon it
     /// was opened by, moving and scaling with the windows. `held`: the one a finger holds up,
     /// which goes over everything a lifted window does; else the others, under the overview's
     /// labels as the windows are.
-    pub fn coming_elements<R>(&mut self, here: &crate::surfaces::Here, renderer: &mut R, scale: f64, held: bool) -> Vec<ShellElement<R>>
+    pub fn coming_elements<R>(
+        &mut self,
+        here: &crate::surfaces::Here,
+        renderer: &mut R,
+        scale: f64,
+        held: bool,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -383,49 +510,138 @@ impl Subline {
         if self.comings.is_empty() {
             return Vec::new();
         }
-        let (zoom, placed): (f64, Vec<(u64, Rectangle<i32, Logical>, f32, bool)>) = self.parts(here, |p| {
-            let Desk { tiles, shell, camera, motion, cells, comings, grid_cells, overview, .. } = &mut *p.desk;
-            let scene = Scene::new(&p.cx, p.cx.stamp, p.cx.layout, p.cx.settings, p.drag, shell, camera, motion, cells, comings, grid_cells, overview, p.space, p.dialogs);
-            let lifted = tiles.lifted_rect(now);
-            let presence = camera.presence(now) as f32;
-            let placed = comings
-                .iter()
-                .filter(|c| lifted.is_some_and(|(id, ..)| id == c.id) == held)
-                .map(|c| match lifted {
-                    Some((id, rect, s)) if id == c.id => (c.id, rect.to_i32_round(), crate::tiles::lifted_alpha(s), false),
-                    _ => {
-                        let (rect, k) = (scene.carded_rect(c), tiles.scale(c.id, now));
-                        (c.id, Rectangle::new(rect.loc + tiles.shift(c.id, now), rect.size.upscale(k)).to_i32_round(), presence * crate::tiles::lifted_alpha(k), c.waiting)
-                    }
-                })
-                .collect();
-            (camera.zoom(now), placed)
-        });
+        let (zoom, placed): (f64, Vec<(u64, Rectangle<i32, Logical>, f32, bool)>) =
+            self.parts(here, |p| {
+                let Desk {
+                    tiles,
+                    shell,
+                    camera,
+                    motion,
+                    cells,
+                    comings,
+                    grid_cells,
+                    overview,
+                    ..
+                } = &mut *p.desk;
+                let scene = Scene::new(
+                    &p.cx,
+                    p.cx.stamp,
+                    p.cx.layout,
+                    p.cx.settings,
+                    p.drag,
+                    shell,
+                    camera,
+                    motion,
+                    cells,
+                    comings,
+                    grid_cells,
+                    overview,
+                    p.space,
+                    p.dialogs,
+                );
+                let lifted = tiles.lifted_rect(now);
+                let presence = camera.presence(now) as f32;
+                let placed = comings
+                    .iter()
+                    .filter(|c| lifted.is_some_and(|(id, ..)| id == c.id) == held)
+                    .map(|c| match lifted {
+                        Some((id, rect, s)) if id == c.id => (
+                            c.id,
+                            rect.to_i32_round(),
+                            crate::tiles::lifted_alpha(s),
+                            false,
+                        ),
+                        _ => {
+                            let (rect, k) = (scene.carded_rect(c), tiles.scale(c.id, now));
+                            (
+                                c.id,
+                                Rectangle::new(
+                                    rect.loc + tiles.shift(c.id, now),
+                                    rect.size.upscale(k),
+                                )
+                                .to_i32_round(),
+                                presence * crate::tiles::lifted_alpha(k),
+                                c.waiting,
+                            )
+                        }
+                    })
+                    .collect();
+                (camera.zoom(now), placed)
+            });
         let mut elements = Vec::new();
         for (id, to, shown, lined) in placed {
             // A tile with no window yet has the focus line and the dimming a window's would.
             if lined {
-                let Subline { displays, settings, .. } = self;
-                let (line, dim) = displays.list[here.display].desk.highlight.elements(renderer, settings, now, id, to.to_f64(), zoom, shown, scale);
+                let Subline {
+                    displays, settings, ..
+                } = self;
+                let (line, dim) = displays.list[here.display].desk.highlight.elements(
+                    renderer,
+                    settings,
+                    now,
+                    id,
+                    to.to_f64(),
+                    zoom,
+                    shown,
+                    scale,
+                );
                 elements.extend(line);
                 elements.extend(dim);
             }
-            let Some(coming) = self.comings.iter_mut().find(|c| c.id == id) else { continue };
-            let grow = coming.grow.get_or_insert_with(|| rising(now, omega)).value(now);
-            let alpha = shown * (1.0 - coming.fade.map_or(0.0, |fade| fade.value(now))).clamp(0.0, 1.0) as f32;
+            let Some(coming) = self.comings.iter_mut().find(|c| c.id == id) else {
+                continue;
+            };
+            let grow = coming
+                .grow
+                .get_or_insert_with(|| rising(now, omega))
+                .value(now);
+            let alpha = shown
+                * (1.0 - coming.fade.map_or(0.0, |fade| fade.value(now))).clamp(0.0, 1.0) as f32;
             let from = coming.card.from;
             let lerp = |a: i32, b: i32| (a as f64 + (b - a) as f64 * grow).round() as i32;
-            let rect = Rectangle::<i32, Logical>::new((lerp(from.loc.x, to.loc.x), lerp(from.loc.y, to.loc.y)).into(), (lerp(from.size.w, to.size.w), lerp(from.size.h, to.size.h)).into());
+            let rect = Rectangle::<i32, Logical>::new(
+                (lerp(from.loc.x, to.loc.x), lerp(from.loc.y, to.loc.y)).into(),
+                (lerp(from.size.w, to.size.w), lerp(from.size.h, to.size.h)).into(),
+            );
             let side = lerp(from.size.w, CARD_ICON.min(to.size.w / 2).min(to.size.h / 2));
-            let icon = Rectangle::<i32, Logical>::new((rect.loc.x + (rect.size.w - side) / 2, rect.loc.y + (rect.size.h - side) / 2).into(), (side, side).into());
-            let buffer = coming.buffer.get_or_insert_with(|| SolidColorBuffer::new((1, 1), role_f32(Role::WindowsLaunch)));
+            let icon = Rectangle::<i32, Logical>::new(
+                (
+                    rect.loc.x + (rect.size.w - side) / 2,
+                    rect.loc.y + (rect.size.h - side) / 2,
+                )
+                    .into(),
+                (side, side).into(),
+            );
+            let buffer = coming.buffer.get_or_insert_with(|| {
+                SolidColorBuffer::new((1, 1), role_f32(Role::WindowsLaunch))
+            });
             buffer.update(rect.size, role_f32(Role::WindowsLaunch));
-            let backdrop = SolidColorRenderElement::from_buffer(buffer, rect.loc.to_physical_precise_round(scale), scale, alpha, Kind::Unspecified);
+            let backdrop = SolidColorRenderElement::from_buffer(
+                buffer,
+                rect.loc.to_physical_precise_round(scale),
+                scale,
+                alpha,
+                Kind::Unspecified,
+            );
             let (icon_name, name) = (coming.card.icon.clone(), coming.card.name.clone());
             let px = (CARD_ICON as f64 * scale).round() as u32;
-            let ready = icon_name.as_deref().and_then(|n| self.icons.named(n, px).ready());
-            let initial = crate::draw::Initial { name: &name, font: INITIAL_FONT, tile: None };
-            elements.extend(crate::draw::app_mark(&mut self.paint, renderer, ready, Some(initial), icon, scale, alpha));
+            let ready = icon_name
+                .as_deref()
+                .and_then(|n| self.icons.named(n, px).ready());
+            let initial = crate::draw::Initial {
+                name: &name,
+                font: INITIAL_FONT,
+                tile: None,
+            };
+            elements.extend(crate::draw::app_mark(
+                &mut self.paint,
+                renderer,
+                ready,
+                Some(initial),
+                icon,
+                scale,
+                alpha,
+            ));
             elements.push(ShellElement::Solid(backdrop));
         }
         elements

@@ -1,6 +1,8 @@
 use smithay::{
     backend::input::AxisSource,
-    reexports::input::{AccelProfile, ClickMethod, Device, DeviceCapability, ScrollMethod, event::switch::Switch},
+    reexports::input::{
+        AccelProfile, ClickMethod, Device, DeviceCapability, ScrollMethod, event::switch::Switch,
+    },
 };
 use subline_config::Settings;
 
@@ -13,11 +15,15 @@ impl Subline {
         self.input_devices.push(device.clone());
         if device.has_capability(DeviceCapability::Touch) {
             // Safety: libinput's udev context is the one the device came from.
-            let usb = unsafe { device.udev_device() }.is_some_and(|d| d.property_value("ID_BUS").is_some_and(|b| b == "usb"));
+            let usb = unsafe { device.udev_device() }
+                .is_some_and(|d| d.property_value("ID_BUS").is_some_and(|b| b == "usb"));
             self.touchscreens.push((device.clone(), usb));
         }
         self.tablet_added(&device);
-        if device.has_capability(DeviceCapability::Switch) && device.switch_has_switch(Switch::TabletMode) == Ok(true) && !std::mem::replace(&mut self.switches.tablet_switch, true) {
+        if device.has_capability(DeviceCapability::Switch)
+            && device.switch_has_switch(Switch::TabletMode) == Ok(true)
+            && !std::mem::replace(&mut self.switches.tablet_switch, true)
+        {
             self.rotation_follow_changed();
         }
         self.input_device_configure(device);
@@ -38,7 +44,9 @@ impl Subline {
     /// there, whether a keyboard is or not: the one it grabs still counts.
     fn keyboards_changed(&mut self) {
         self.keyboard_plugged = self.input_devices.iter().any(|d| {
-            d.has_capability(DeviceCapability::Keyboard) && d.keyboard_has_key(KEY_A) == Ok(true) && !is_remapper(&d.name())
+            d.has_capability(DeviceCapability::Keyboard)
+                && d.keyboard_has_key(KEY_A) == Ok(true)
+                && !is_remapper(&d.name())
         });
         self.keyboard_attached_update();
     }
@@ -47,7 +55,11 @@ impl Subline {
     pub fn keyboard_attached_update(&mut self) {
         let attached = self.keyboard_plugged && !self.switches.tablet_mode;
         if attached != self.keyboard_attached {
-            tracing::info!(attached, tablet_mode = self.switches.tablet_mode, "physical keyboard");
+            tracing::info!(
+                attached,
+                tablet_mode = self.switches.tablet_mode,
+                "physical keyboard"
+            );
             self.keyboard_attached = attached;
             self.osk_keyboard_changed();
         }
@@ -61,9 +73,13 @@ impl Subline {
                 subline_ipc::InputDevice {
                     name: d.name().into_owned(),
                     touch,
-                    keyboard: d.has_capability(DeviceCapability::Keyboard) && d.keyboard_has_key(KEY_A) == Ok(true),
+                    keyboard: d.has_capability(DeviceCapability::Keyboard)
+                        && d.keyboard_has_key(KEY_A) == Ok(true),
                     pointer: d.has_capability(DeviceCapability::Pointer),
-                    display: touch.then(|| self.touch_display_of(d)).flatten().map(|i| self.displays.list[i].output.name()),
+                    display: touch
+                        .then(|| self.touch_display_of(d))
+                        .flatten()
+                        .map(|i| self.displays.list[i].output.name()),
                     contacts: self.edge_continue.reads(d),
                 }
             })
@@ -79,7 +95,11 @@ impl Subline {
         let config = PointerConfig::of(&self.settings, touchpad);
         tracing::debug!(name = %device.name(), touchpad, ?config, "pointer device");
         if device.config_accel_is_available() {
-            let _ = device.config_accel_set_profile(if config.flat { AccelProfile::Flat } else { AccelProfile::Adaptive });
+            let _ = device.config_accel_set_profile(if config.flat {
+                AccelProfile::Flat
+            } else {
+                AccelProfile::Adaptive
+            });
             let _ = device.config_accel_set_speed(config.speed);
         }
         if device.config_scroll_has_natural_scroll() {
@@ -102,7 +122,11 @@ impl Subline {
         if device.config_dwt_is_available() {
             let _ = device.config_dwt_set_enabled(pad.disable_while_typing);
         }
-        let scroll = if pad.edge_scroll { ScrollMethod::Edge } else { ScrollMethod::TwoFinger };
+        let scroll = if pad.edge_scroll {
+            ScrollMethod::Edge
+        } else {
+            ScrollMethod::TwoFinger
+        };
         if device.config_scroll_methods().contains(&scroll) {
             let _ = device.config_scroll_set_method(scroll);
         }
@@ -185,7 +209,9 @@ pub fn scroll_factor(s: &Settings, source: AxisSource) -> f64 {
 /// Bluetooth keyboards (uhid) sit under /devices/virtual too.
 fn is_remapper(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    ["kanata", "keyd virtual"].iter().any(|n| name.starts_with(n))
+    ["kanata", "keyd virtual"]
+        .iter()
+        .any(|n| name.starts_with(n))
 }
 
 #[cfg(test)]
@@ -194,14 +220,42 @@ mod tests {
 
     #[test]
     fn each_class_takes_its_own_knobs() {
-        let (s, _) = Settings::parse("version = 1\n[mouse]\nspeed = 0.5\naccel_profile = \"flat\"\n[touchpad]\nnatural_scroll = true\nclick_method = \"clickfinger\"\nscroll_method = \"edge\"\nscroll_factor = 2.0\n");
+        let (s, _) = Settings::parse(
+            "version = 1\n[mouse]\nspeed = 0.5\naccel_profile = \"flat\"\n[touchpad]\nnatural_scroll = true\nclick_method = \"clickfinger\"\nscroll_method = \"edge\"\nscroll_factor = 2.0\n",
+        );
         let mouse = PointerConfig::of(&s, false);
-        assert_eq!((mouse.flat, mouse.speed, mouse.natural_scroll, mouse.touchpad), (true, 0.5, false, None));
+        assert_eq!(
+            (
+                mouse.flat,
+                mouse.speed,
+                mouse.natural_scroll,
+                mouse.touchpad
+            ),
+            (true, 0.5, false, None)
+        );
         let pad = PointerConfig::of(&s, true);
-        assert_eq!((pad.flat, pad.speed, pad.natural_scroll), (false, 0.0, true));
+        assert_eq!(
+            (pad.flat, pad.speed, pad.natural_scroll),
+            (false, 0.0, true)
+        );
         let pad = pad.touchpad.unwrap();
-        assert_eq!((pad.tap, pad.tap_drag, pad.click, pad.disable_while_typing, pad.edge_scroll), (true, true, Click::Fingers, true, true));
-        assert_eq!((scroll_factor(&s, AxisSource::Finger), scroll_factor(&s, AxisSource::Wheel)), (2.0, 1.0));
+        assert_eq!(
+            (
+                pad.tap,
+                pad.tap_drag,
+                pad.click,
+                pad.disable_while_typing,
+                pad.edge_scroll
+            ),
+            (true, true, Click::Fingers, true, true)
+        );
+        assert_eq!(
+            (
+                scroll_factor(&s, AxisSource::Finger),
+                scroll_factor(&s, AxisSource::Wheel)
+            ),
+            (2.0, 1.0)
+        );
     }
 
     #[test]

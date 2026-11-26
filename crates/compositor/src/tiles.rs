@@ -6,37 +6,35 @@
 
 use std::time::Instant;
 
+use smithay::backend::renderer::element::AsRenderElements;
 use smithay::{
-    backend::renderer::{
-        element::{
-            Kind,
-            solid::{SolidColorBuffer, SolidColorRenderElement},
-            surface::WaylandSurfaceRenderElement,
-            utils::RescaleRenderElement,
-        },
+    backend::renderer::element::{
+        Kind,
+        solid::{SolidColorBuffer, SolidColorRenderElement},
+        surface::WaylandSurfaceRenderElement,
+        utils::RescaleRenderElement,
     },
     desktop::{Space, Window, WindowSurfaceType},
     utils::{Logical, Point, Rectangle, Size},
 };
-use smithay::backend::renderer::element::AsRenderElements;
 use subline_gesture::{TouchEvent, VelocityTracker, projected};
 use subline_ipc::View;
 
+use crate::look::{Role, role};
 use crate::theme::{LONG_PRESS, RADIUS_SMALL};
 use crate::{
     bsp::{Dir, Seam},
-    geom::ToSmithay,
-    motion::{Motion, SETTLED_PX, Slide},
-    render::ShellElement,
     displays::Desk,
-    overview::Scene,
+    geom::ToSmithay,
     layout::Landing,
-    tile::{Layout, Tile},
+    motion::{Motion, SETTLED_PX, Slide},
+    overview::Scene,
+    render::ShellElement,
     state::Subline,
     surfaces::{Draw, Here},
+    tile::{Layout, Tile},
     touch::LongPress,
 };
-use crate::look::{Role, role};
 
 /// A line's place for the finger, whatever is drawn.
 const SEAM_MM: f64 = 5.0;
@@ -119,7 +117,10 @@ impl Tiles {
     /// The tile a finger has lifted, if any.
     pub fn lifted(&self) -> Option<&Tile> {
         match &self.touch {
-            Some(TileTouch { kind: Held::Lift(lift), .. }) => Some(&lift.tile),
+            Some(TileTouch {
+                kind: Held::Lift(lift),
+                ..
+            }) => Some(&lift.tile),
             _ => None,
         }
     }
@@ -127,41 +128,81 @@ impl Tiles {
     /// The finger holding a window's tile up.
     pub fn lifted_window_at(&self) -> Option<Point<f64, Logical>> {
         match &self.touch {
-            Some(TileTouch { last, kind: Held::Lift(Lift { tile: Tile::Window(_), .. }), .. }) => Some(*last),
+            Some(TileTouch {
+                last,
+                kind:
+                    Held::Lift(Lift {
+                        tile: Tile::Window(_),
+                        ..
+                    }),
+                ..
+            }) => Some(*last),
             _ => None,
         }
     }
 
     /// The lifted tile on screen, under the finger at the size it is held up at.
     pub fn lifted_rect(&self, now: Instant) -> Option<(u64, Rectangle<f64, Logical>, f64)> {
-        let Some(TileTouch { last, kind: Held::Lift(lift), .. }) = &self.touch else { return None };
+        let Some(TileTouch {
+            last,
+            kind: Held::Lift(lift),
+            ..
+        }) = &self.touch
+        else {
+            return None;
+        };
         let s = lift.scale.value(now);
-        Some((lift.tile.id(), Rectangle::new(*last + lift.grab.upscale(s), lift.size.upscale(s)), s))
+        Some((
+            lift.tile.id(),
+            Rectangle::new(*last + lift.grab.upscale(s), lift.size.upscale(s)),
+            s,
+        ))
     }
 
     /// How far from its place tile `id` is drawn while it springs there.
     pub fn shift(&self, id: u64, now: Instant) -> Point<f64, Logical> {
-        self.shifts.iter().find(|(w, ..)| *w == id).map_or_else(Point::default, |(_, x, y, _)| (x.value(now), y.value(now)).into())
+        self.shifts
+            .iter()
+            .find(|(w, ..)| *w == id)
+            .map_or_else(Point::default, |(_, x, y, _)| {
+                (x.value(now), y.value(now)).into()
+            })
     }
 
     /// How fast tile `id` springs to its place, screen px per second.
     fn shift_velocity(&self, id: u64, now: Instant) -> Point<f64, Logical> {
-        self.shifts.iter().find(|(w, ..)| *w == id).map_or_else(Point::default, |(_, x, y, _)| (x.velocity(now), y.velocity(now)).into())
+        self.shifts
+            .iter()
+            .find(|(w, ..)| *w == id)
+            .map_or_else(Point::default, |(_, x, y, _)| {
+                (x.velocity(now), y.velocity(now)).into()
+            })
     }
 
     /// How big tile `id` is drawn while it settles from being held up, 1 at rest.
     pub fn scale(&self, id: u64, now: Instant) -> f64 {
-        self.shifts.iter().find(|(w, ..)| *w == id).map_or(1.0, |(.., scale)| scale.value(now))
+        self.shifts
+            .iter()
+            .find(|(w, ..)| *w == id)
+            .map_or(1.0, |(.., scale)| scale.value(now))
     }
 
     pub fn settling(&self, now: Instant) -> Vec<subline_ipc::Settling> {
         let thrown = |m: &Motion| match m {
-            Motion::Spring { spring, thrown: true, .. } => spring.velocity.round() as i32,
+            Motion::Spring {
+                spring,
+                thrown: true,
+                ..
+            } => spring.velocity.round() as i32,
             _ => 0,
         };
         self.shifts
             .iter()
-            .map(|(id, x, y, scale)| subline_ipc::Settling { id: *id, scale: (scale.value(now) * 1000.0).round() as u32, thrown: [thrown(x), thrown(y)] })
+            .map(|(id, x, y, scale)| subline_ipc::Settling {
+                id: *id,
+                scale: (scale.value(now) * 1000.0).round() as u32,
+                thrown: [thrown(x), thrown(y)],
+            })
             .collect()
     }
 
@@ -191,10 +232,17 @@ impl Subline {
 
     /// The tile under `pos` on the cell view, its window or the place kept for one.
     pub fn tile_at(&self, pos: Point<f64, Logical>) -> Option<Tile> {
-        if let Some(window) = self.window_at(pos).filter(|w| self.layout().windows().any(|r| r == w)) {
+        if let Some(window) = self
+            .window_at(pos)
+            .filter(|w| self.layout().windows().any(|r| r == w))
+        {
             return Some(Tile::Window(window));
         }
-        self.scene()?.coming_tiles().into_iter().find(|(_, rect)| rect.contains(pos)).map(|(id, _)| Tile::Coming(id))
+        self.scene()?
+            .coming_tiles()
+            .into_iter()
+            .find(|(_, rect)| rect.contains(pos))
+            .map(|(id, _)| Tile::Coming(id))
     }
 
     /// On the cell view at rest, the line under `pos` of the current cell's: the nearest whose
@@ -204,7 +252,11 @@ impl Subline {
             return None;
         }
         let moving = self.desk().motion.0.is_moving() || self.desk().motion.1.is_moving();
-        if moving || self.desk().camera.zoom(Instant::now()) < 0.999 || self.over_popup(pos) || self.fullscreen_over(pos) {
+        if moving
+            || self.desk().camera.zoom(Instant::now()) < 0.999
+            || self.over_popup(pos)
+            || self.fullscreen_over(pos)
+        {
             return None;
         }
         let cell = self.layout().current_cell();
@@ -220,18 +272,26 @@ impl Subline {
                     false => (pos.x - origin.x, pos.y - origin.y, a.x, a.w),
                 };
                 let off = (across - seam.at as f64).abs();
-                (off <= half && along >= from as f64 && along < (from + len) as f64).then_some((off, seam))
+                (off <= half && along >= from as f64 && along < (from + len) as f64)
+                    .then_some((off, seam))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, seam)| (cell, seam))
     }
 
     fn over_popup(&self, pos: Point<f64, Logical>) -> bool {
-        let over_dialog = self.dialogs.iter().any(|d| self.space.element_geometry(d).is_some_and(|g| g.to_f64().contains(pos)));
+        let over_dialog = self.dialogs.iter().any(|d| {
+            self.space
+                .element_geometry(d)
+                .is_some_and(|g| g.to_f64().contains(pos))
+        });
         over_dialog
             || self.space.elements().any(|w| {
-                let Some(origin) = self.surface_origin(w) else { return false };
-                w.surface_under(pos - origin.to_f64(), WindowSurfaceType::POPUP).is_some()
+                let Some(origin) = self.surface_origin(w) else {
+                    return false;
+                };
+                w.surface_under(pos - origin.to_f64(), WindowSurfaceType::POPUP)
+                    .is_some()
             })
     }
 
@@ -242,18 +302,46 @@ impl Subline {
                 if self.desk().tiles.touch.is_some() {
                     return false;
                 }
-                let Some(pos) = self.denormalized(x, y) else { return false };
-                let Some((cell, seam)) = self.seam_at(pos) else { return false };
-                let Some(base) = self.layout_mut().seam_ratio(cell, seam.split) else { return false };
+                let Some(pos) = self.denormalized(x, y) else {
+                    return false;
+                };
+                let Some((cell, seam)) = self.seam_at(pos) else {
+                    return false;
+                };
+                let Some(base) = self.layout_mut().seam_ratio(cell, seam.split) else {
+                    return false;
+                };
                 self.desk_mut().tiles.snap = None;
                 let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
-                let press = LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.seam_held(press));
-                let drag = SeamDrag { down: (x, y), cell, seam, base, press, moved: false, clamped: false, velocity };
-                self.desk_mut().tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Seam(drag) });
+                let press =
+                    LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| {
+                        state.seam_held(press)
+                    });
+                let drag = SeamDrag {
+                    down: (x, y),
+                    cell,
+                    seam,
+                    base,
+                    press,
+                    moved: false,
+                    clamped: false,
+                    velocity,
+                };
+                self.desk_mut().tiles.touch = Some(TileTouch {
+                    slot,
+                    start: pos,
+                    last: pos,
+                    kind: Held::Seam(drag),
+                });
                 self.request_redraw();
                 true
             }
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.desk().tiles.touch.as_ref().is_some_and(|t| t.slot == slot),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self
+                .desk()
+                .tiles
+                .touch
+                .as_ref()
+                .is_some_and(|t| t.slot == slot),
             TouchEvent::Frame | TouchEvent::Cancel => self.desk().tiles.touch.is_some(),
         }
     }
@@ -261,9 +349,13 @@ impl Subline {
     pub fn tiles_touch(&mut self, t_us: u64, event: TouchEvent) {
         match event {
             TouchEvent::Motion { x, y, .. } => {
-                let Some(pos) = self.denormalized(x, y) else { return };
+                let Some(pos) = self.denormalized(x, y) else {
+                    return;
+                };
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
-                let Some(touch) = &mut self.desk_mut().tiles.touch else { return };
+                let Some(touch) = &mut self.desk_mut().tiles.touch else {
+                    return;
+                };
                 touch.last = pos;
                 let d = pos - touch.start;
                 let slot = touch.slot;
@@ -276,7 +368,11 @@ impl Subline {
                     }
                     Held::Seam(drag) => {
                         if !drag.moved && d.x.hypot(d.y) > threshold {
-                            let (across, along) = if drag.seam.side_by_side { (d.x, d.y) } else { (d.y, d.x) };
+                            let (across, along) = if drag.seam.side_by_side {
+                                (d.x, d.y)
+                            } else {
+                                (d.y, d.x)
+                            };
                             if across.abs() < along.abs() {
                                 let down = drag.down;
                                 return self.seam_to_app(t_us, slot, down, Some(event));
@@ -288,7 +384,11 @@ impl Subline {
                         }
                         let along = if drag.seam.side_by_side { d.x } else { d.y };
                         drag.velocity.push(t_us, along);
-                        let len = if drag.seam.side_by_side { drag.seam.area.w } else { drag.seam.area.h } as f64;
+                        let len = if drag.seam.side_by_side {
+                            drag.seam.area.w
+                        } else {
+                            drag.seam.area.h
+                        } as f64;
                         let ratio = drag.base + along / len;
                         let min = crate::bsp::MIN_SHARE;
                         let clamped = !(min..=1.0 - min).contains(&ratio);
@@ -309,13 +409,16 @@ impl Subline {
             }
             TouchEvent::Up { .. } => {
                 let over_dock = self.lift_over_dock();
-                let Some(touch) = self.desk_mut().tiles.touch.take() else { return };
+                let Some(touch) = self.desk_mut().tiles.touch.take() else {
+                    return;
+                };
                 match touch.kind {
                     Held::Lift(lift) if over_dock => self.lift_to_drawer(lift, touch.last),
                     Held::Lift(mut lift) => {
                         lift.velocity.0.push(t_us, touch.last.x);
                         lift.velocity.1.push(t_us, touch.last.y);
-                        let velocity = (lift.velocity.0.velocity(), lift.velocity.1.velocity()).into();
+                        let velocity =
+                            (lift.velocity.0.velocity(), lift.velocity.1.velocity()).into();
                         self.lift_drop(lift, touch.last, velocity, true)
                     }
                     Held::Seam(drag) if drag.moved => {
@@ -332,19 +435,35 @@ impl Subline {
                 self.request_redraw();
             }
             TouchEvent::Cancel => {
-                let Some(touch) = self.desk_mut().tiles.touch.take() else { return };
+                let Some(touch) = self.desk_mut().tiles.touch.take() else {
+                    return;
+                };
                 match touch.kind {
                     Held::Lift(lift) => self.lift_drop(lift, touch.last, Point::default(), false),
                     Held::Seam(drag) if drag.moved => {
                         let d = touch.last - touch.start;
-                        self.seam_release(&drag, if drag.seam.side_by_side { d.x } else { d.y }, 0.0);
+                        self.seam_release(
+                            &drag,
+                            if drag.seam.side_by_side { d.x } else { d.y },
+                            0.0,
+                        );
                     }
                     Held::Seam(_) => {}
                     Held::App => self.forward_touch(t_us, event),
                 }
                 self.request_redraw();
             }
-            TouchEvent::Frame if matches!(self.desk().tiles.touch, Some(TileTouch { kind: Held::App, .. })) => self.forward_touch(t_us, event),
+            TouchEvent::Frame
+                if matches!(
+                    self.desk().tiles.touch,
+                    Some(TileTouch {
+                        kind: Held::App,
+                        ..
+                    })
+                ) =>
+            {
+                self.forward_touch(t_us, event)
+            }
             _ => {}
         }
     }
@@ -365,31 +484,54 @@ impl Subline {
     fn seam_release(&mut self, drag: &SeamDrag, along: f64, velocity: f64) {
         let config = &self.recognizer.config;
         let (decel, omega) = (config.projection_decel_s, config.spring_omega);
-        let len = if drag.seam.side_by_side { drag.seam.area.w } else { drag.seam.area.h } as f64;
-        let Some(now_ratio) = self.layout_mut().seam_ratio(drag.cell, drag.seam.split) else { return };
+        let len = if drag.seam.side_by_side {
+            drag.seam.area.w
+        } else {
+            drag.seam.area.h
+        } as f64;
+        let Some(now_ratio) = self.layout_mut().seam_ratio(drag.cell, drag.seam.split) else {
+            return;
+        };
         let min = crate::bsp::MIN_SHARE;
         let aim = (drag.base + projected(along, velocity, decel) / len).clamp(min, 1.0 - min);
         let target = ((aim * 6.0).round() / 6.0).clamp(min, 1.0 - min);
         let mut slide = Slide::at(now_ratio);
         let inside = (min..=1.0 - min).contains(&(drag.base + along / len));
-        slide.go(target, if inside { velocity / len } else { 0.0 }, Instant::now(), omega);
+        slide.go(
+            target,
+            if inside { velocity / len } else { 0.0 },
+            Instant::now(),
+            omega,
+        );
         self.desk_mut().tiles.snap = Some((drag.cell, drag.seam.split, slide));
         self.request_redraw();
     }
 
     fn seam_held(&mut self, press: LongPress) {
-        let Some(TileTouch { slot, start, kind: Held::Seam(drag), .. }) = &self.desk().tiles.touch else { return };
+        let Some(TileTouch {
+            slot,
+            start,
+            kind: Held::Seam(drag),
+            ..
+        }) = &self.desk().tiles.touch
+        else {
+            return;
+        };
         if drag.press != press || drag.moved {
             return;
         }
         let (slot, start) = (*slot, *start);
-        let Some(tile) = self.tile_at(start) else { return };
+        let Some(tile) = self.tile_at(start) else {
+            return;
+        };
         self.tiles_lift(slot, tile, start);
     }
 
     /// The tile comes up under the finger at `pos`, keeping where the finger holds it.
     pub fn tiles_lift(&mut self, slot: u32, tile: Tile, pos: Point<f64, Logical>) {
-        let Some(rect) = self.tile_rect_of(&tile) else { return };
+        let Some(rect) = self.tile_rect_of(&tile) else {
+            return;
+        };
         let rect = Rectangle::new(rect.loc + self.tile_shift(&tile), rect.size);
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let id = tile.id();
@@ -397,21 +539,46 @@ impl Subline {
         scale.go(LIFT, 0.0, now, omega);
         self.desk_mut().tiles.shifts.retain(|(w, ..)| *w != id);
         let window_us = self.recognizer.config.velocity_window_us;
-        let velocity = (VelocityTracker::new(window_us), VelocityTracker::new(window_us));
-        let lift = Lift { tile, grab: rect.loc - pos, size: rect.size, scale, target: None, armed: true, velocity };
-        self.desk_mut().tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Lift(lift) });
+        let velocity = (
+            VelocityTracker::new(window_us),
+            VelocityTracker::new(window_us),
+        );
+        let lift = Lift {
+            tile,
+            grab: rect.loc - pos,
+            size: rect.size,
+            scale,
+            target: None,
+            armed: true,
+            velocity,
+        };
+        self.desk_mut().tiles.touch = Some(TileTouch {
+            slot,
+            start: pos,
+            last: pos,
+            kind: Held::Lift(lift),
+        });
         self.cue(crate::feedback::Cue::Tick);
         self.lift_move(pos);
     }
 
     fn lift_move(&mut self, pos: Point<f64, Logical>) {
-        let Some(tile) = self.lifted().cloned() else { return };
+        let Some(tile) = self.lifted().cloned() else {
+            return;
+        };
         if self.desk().shell.view == View::Cell {
             self.lift_edge(pos);
         }
         let target = self.tile_target(pos, Some(&tile));
-        let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut self.desk_mut().tiles.touch else { return };
-        let changed = lift.target.as_ref().map(|t| (&t.landing, t.grid)) != target.as_ref().map(|t| (&t.landing, t.grid));
+        let Some(TileTouch {
+            kind: Held::Lift(lift),
+            ..
+        }) = &mut self.desk_mut().tiles.touch
+        else {
+            return;
+        };
+        let changed = lift.target.as_ref().map(|t| (&t.landing, t.grid))
+            != target.as_ref().map(|t| (&t.landing, t.grid));
         lift.target = target;
         if changed {
             self.cue(crate::feedback::Cue::Tick);
@@ -422,7 +589,9 @@ impl Subline {
     /// Held at the screen's edge on the cell view, the grid slides to the cell beyond it, as a
     /// swipe would; it does again only after the finger has left the edges.
     fn lift_edge(&mut self, pos: Point<f64, Logical>) {
-        let Some(view) = self.viewport().map(|v| v.to_f64()) else { return };
+        let Some(view) = self.viewport().map(|v| v.to_f64()) else {
+            return;
+        };
         let edge = self.mm(EDGE_MM);
         let top = view.loc.y + self.insets().top as f64;
         let toward = if pos.x < view.loc.x + edge {
@@ -436,7 +605,13 @@ impl Subline {
         } else {
             None
         };
-        let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut self.desk_mut().tiles.touch else { return };
+        let Some(TileTouch {
+            kind: Held::Lift(lift),
+            ..
+        }) = &mut self.desk_mut().tiles.touch
+        else {
+            return;
+        };
         let Some(dir) = toward else {
             lift.armed = true;
             return;
@@ -454,8 +629,16 @@ impl Subline {
     /// A window's tile is held over the overview's dock, which shows a place to drop it into a
     /// drawer.
     fn lift_over_dock(&mut self) -> bool {
-        let Some(pos) = self.desk().tiles.lifted_window_at().filter(|_| self.desk().shell.view == View::Overview) else { return false };
-        self.here_at_hand().is_some_and(|here| self.dock_covers(&here, pos))
+        let Some(pos) = self
+            .desk()
+            .tiles
+            .lifted_window_at()
+            .filter(|_| self.desk().shell.view == View::Overview)
+        else {
+            return false;
+        };
+        self.here_at_hand()
+            .is_some_and(|here| self.dock_covers(&here, pos))
     }
 
     /// Let go over the dock: the window goes into a free drawer and the tiles left spring to their
@@ -475,8 +658,18 @@ impl Subline {
 
     /// Let go: the tile lands where it was held over, or goes back to its place, at the finger's
     /// speed and settling to its size.
-    fn lift_drop(&mut self, lift: Lift, pos: Point<f64, Logical>, velocity: Point<f64, Logical>, commit: bool) {
-        let target = if commit { self.tile_target(pos, Some(&lift.tile)) } else { None };
+    fn lift_drop(
+        &mut self,
+        lift: Lift,
+        pos: Point<f64, Logical>,
+        velocity: Point<f64, Logical>,
+        commit: bool,
+    ) {
+        let target = if commit {
+            self.tile_target(pos, Some(&lift.tile))
+        } else {
+            None
+        };
         if let Some(grid) = target.as_ref().and_then(|t| t.grid) {
             self.move_tile_to_grid(&lift.tile, grid);
             return;
@@ -496,7 +689,10 @@ impl Subline {
         self.shell_changed();
         let mut scale = lift.scale;
         scale.aim(1.0, now, self.recognizer.config.spring_omega);
-        self.desk_mut().tiles.shifts.push((lift.tile.id(), Motion::Still, Motion::Still, scale));
+        self.desk_mut()
+            .tiles
+            .shifts
+            .push((lift.tile.id(), Motion::Still, Motion::Still, scale));
         self.tiles_spring_from(before);
     }
 
@@ -515,16 +711,33 @@ impl Subline {
     pub fn tiles_carry(&mut self, step: impl FnOnce(&mut Layout) -> bool) -> bool {
         let carry = self.settings.flag("moves.carry") && self.desk().shell.view == View::Cell;
         let cell = self.layout().current_cell();
-        let was = self.layout().active_window().filter(|_| carry).and_then(|w| Some((w.clone(), self.tile_rect(w)?.loc + self.tile_shift(&w.into()))));
+        let was = self
+            .layout()
+            .active_window()
+            .filter(|_| carry)
+            .and_then(|w| {
+                Some((
+                    w.clone(),
+                    self.tile_rect(w)?.loc + self.tile_shift(&w.into()),
+                ))
+            });
         if !step(self.layout_mut()) {
             return false;
         }
-        let Some((window, at)) = was.filter(|(w, _)| self.layout().current_cell() != cell && self.layout().active_window() == Some(w)) else { return true };
+        let Some((window, at)) = was.filter(|(w, _)| {
+            self.layout().current_cell() != cell && self.layout().active_window() == Some(w)
+        }) else {
+            return true;
+        };
         self.relayout();
         self.tiles_spring_from(vec![(Tile::Window(window.clone()), at, Point::default())]);
         let tiles = &mut self.desk_mut().tiles;
         let id = crate::state::window_id(&window);
-        tiles.carried = tiles.shifts.iter().any(|(w, ..)| *w == id).then_some(window);
+        tiles.carried = tiles
+            .shifts
+            .iter()
+            .any(|(w, ..)| *w == id)
+            .then_some(window);
         false
     }
 
@@ -533,7 +746,9 @@ impl Subline {
     /// sizes are the apps' to redraw). Not while a restored session's windows come back one by
     /// one into their saved places.
     pub fn tiles_change<T>(&mut self, grid: usize, change: impl FnOnce(&mut Self) -> T) -> T {
-        let display = self.display_of_grid(grid).filter(|_| self.session.awaiting() == 0);
+        let display = self
+            .display_of_grid(grid)
+            .filter(|_| self.session.awaiting() == 0);
         let before = display.map(|i| {
             self.with_display_at(i, |s| {
                 let lifted = s.lifted().cloned();
@@ -555,21 +770,42 @@ impl Subline {
     pub fn drawn_tiles(&self) -> Vec<(Tile, Point<f64, Logical>, Point<f64, Logical>)> {
         let now = Instant::now();
         let tiles = &self.desk().tiles;
-        self.layout().tiles().filter_map(|t| Some((t.clone(), self.tile_rect_of(t)?.loc + self.tile_shift(t), tiles.shift_velocity(t.id(), now)))).collect()
+        self.layout()
+            .tiles()
+            .filter_map(|t| {
+                Some((
+                    t.clone(),
+                    self.tile_rect_of(t)?.loc + self.tile_shift(t),
+                    tiles.shift_velocity(t.id(), now),
+                ))
+            })
+            .collect()
     }
 
     /// Tiles whose place changed are drawn where they were and spring to the new place,
     /// keeping their speed.
-    pub fn tiles_spring_from(&mut self, before: Vec<(Tile, Point<f64, Logical>, Point<f64, Logical>)>) {
+    pub fn tiles_spring_from(
+        &mut self,
+        before: Vec<(Tile, Point<f64, Logical>, Point<f64, Logical>)>,
+    ) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         for (tile, was, velocity) in before {
-            let Some(rect) = self.tile_rect_of(&tile) else { continue };
+            let Some(rect) = self.tile_rect_of(&tile) else {
+                continue;
+            };
             let d = was - rect.loc;
             let window = tile.id();
             let tiles = &mut self.desk_mut().tiles;
-            let scale = tiles.shifts.iter().find(|(w, ..)| *w == window).map_or(Slide::at(1.0), |(.., scale)| *scale);
+            let scale = tiles
+                .shifts
+                .iter()
+                .find(|(w, ..)| *w == window)
+                .map_or(Slide::at(1.0), |(.., scale)| *scale);
             tiles.shifts.retain(|(w, ..)| *w != window);
-            if d.x.abs().max(d.y.abs()) < SETTLED_PX && velocity.x.abs().max(velocity.y.abs()) < SETTLED_PX * omega && !scale.motion.is_moving() {
+            if d.x.abs().max(d.y.abs()) < SETTLED_PX
+                && velocity.x.abs().max(velocity.y.abs()) < SETTLED_PX * omega
+                && !scale.motion.is_moving()
+            {
                 continue;
             }
             let (mut x, mut y) = (Motion::Drag { offset: d.x }, Motion::Drag { offset: d.y });
@@ -583,13 +819,21 @@ impl Subline {
     /// What is under `pos` on the display at hand to drop `lifted` on.
     pub fn tile_target(&self, pos: Point<f64, Logical>, lifted: Option<&Tile>) -> Option<Target> {
         let here = self.current_index()?;
-        self.scene()?.tile_target(pos, lifted, || Some(self.grid_facts(here)))
+        self.scene()?
+            .tile_target(pos, lifted, || Some(self.grid_facts(here)))
     }
 
     /// An app from the dock opened onto a place: the tile kept for its window goes there at once,
     /// its card grown from `from`.
-    pub fn tiles_open(&mut self, app: usize, landing: Landing<Tile>, from: Rectangle<i32, Logical>) {
-        let Some(id) = self.app_launch(app, Some(from)) else { return };
+    pub fn tiles_open(
+        &mut self,
+        app: usize,
+        landing: Landing<Tile>,
+        from: Rectangle<i32, Logical>,
+    ) {
+        let Some(id) = self.app_launch(app, Some(from)) else {
+            return;
+        };
         let before = self.drawn_tiles();
         if self.layout_mut().drop_tile(&Tile::Coming(id), &landing) {
             self.relayout();
@@ -606,10 +850,19 @@ impl Tiles {
             let moving = x.tick(now, SETTLED_PX) | y.tick(now, SETTLED_PX);
             !scale.settled(now, crate::motion::SETTLED) || moving
         });
-        if self.carried.as_ref().is_some_and(|c| !self.shifts.iter().any(|(w, ..)| *w == crate::state::window_id(c))) {
+        if self.carried.as_ref().is_some_and(|c| {
+            !self
+                .shifts
+                .iter()
+                .any(|(w, ..)| *w == crate::state::window_id(c))
+        }) {
             self.carried = None;
         }
-        if let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut self.touch {
+        if let Some(TileTouch {
+            kind: Held::Lift(lift),
+            ..
+        }) = &mut self.touch
+        {
             lift.scale.settled(now, crate::motion::SETTLED);
         }
         let (cell, split, slide) = self.snap.as_mut()?;
@@ -624,51 +877,118 @@ impl Tiles {
 
     /// The line still springing, put where it is going at once: cell, split, ratio.
     pub fn snap_now(&mut self) -> Option<(usize, usize, f64)> {
-        self.snap.take().map(|(cell, split, slide)| (cell, split, slide.target))
+        self.snap
+            .take()
+            .map(|(cell, split, slide)| (cell, split, slide.target))
     }
 
     pub fn animating(&self) -> bool {
-        !self.shifts.is_empty() || self.snap.is_some() || matches!(&self.touch, Some(TileTouch { kind: Held::Lift(l), .. }) if l.scale.motion.is_moving())
+        !self.shifts.is_empty()
+            || self.snap.is_some()
+            || matches!(&self.touch, Some(TileTouch { kind: Held::Lift(l), .. }) if l.scale.motion.is_moving())
     }
 
     /// The touched line, the lifted tile with its shadow, and where it (or a dock icon) would land.
-    pub fn render<R>(&mut self, scene: &Scene, draw: &mut Draw<R>, blurred: Option<&crate::wallpaper::Blurred>) -> Vec<ShellElement<R>>
+    pub fn render<R>(
+        &mut self,
+        scene: &Scene,
+        draw: &mut Draw<R>,
+        blurred: Option<&crate::wallpaper::Blurred>,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
         let now = scene.frame;
-        let Draw { renderer, paint, scale, .. } = draw;
+        let Draw {
+            renderer,
+            paint,
+            scale,
+            ..
+        } = draw;
         let (renderer, paint, scale) = (&mut **renderer, &mut **paint, *scale);
         let mut elements = Vec::new();
         let [r, g, b] = scene.settings.focus_border_color();
         let lifted = match &self.touch {
-            Some(TileTouch { last, kind: Held::Lift(lift), .. }) => Some((lift.tile.clone(), *last, lift.grab, lift.size, lift.scale.value(now), lift.target.clone())),
+            Some(TileTouch {
+                last,
+                kind: Held::Lift(lift),
+                ..
+            }) => Some((
+                lift.tile.clone(),
+                *last,
+                lift.grab,
+                lift.size,
+                lift.scale.value(now),
+                lift.target.clone(),
+            )),
             _ => None,
         };
-        let hole = lifted.as_ref().and_then(|(tile, .., s, _)| Some((scene.rect_of(tile)?, ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0) as f32)));
+        let hole = lifted.as_ref().and_then(|(tile, .., s, _)| {
+            Some((
+                scene.rect_of(tile)?,
+                ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0) as f32,
+            ))
+        });
         if let Some((tile, last, grab, size, s, _)) = &lifted {
             let rect = Rectangle::new(*last + grab.upscale(*s), size.upscale(*s));
             // A tile with no window yet is its card, which `coming_elements` draws held up.
             if let Some(window) = tile.window() {
-                elements.extend(lifted_elements(scene.space, renderer, window, rect, lifted_alpha(*s), scale));
+                elements.extend(lifted_elements(
+                    scene.space,
+                    renderer,
+                    window,
+                    rect,
+                    lifted_alpha(*s),
+                    scale,
+                ));
             }
             let spread = SHADOW_SPREAD * ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0);
-            let shadow = Rectangle::new(rect.loc + Point::from((-spread / 2.0, spread / 2.0)), (rect.size.w + spread, rect.size.h + spread).into()).to_i32_round::<i32>();
+            let shadow = Rectangle::new(
+                rect.loc + Point::from((-spread / 2.0, spread / 2.0)),
+                (rect.size.w + spread, rect.size.h + spread).into(),
+            )
+            .to_i32_round::<i32>();
             let baked = size.to_i32_round::<i32>();
-            elements.extend(paint.rounded(baked, RADIUS_SMALL, role(Role::WindowsShadow), scale).shell_sized(renderer, shadow.loc, shadow.size, scale, 1.0));
+            elements.extend(
+                paint
+                    .rounded(baked, RADIUS_SMALL, role(Role::WindowsShadow), scale)
+                    .shell_sized(renderer, shadow.loc, shadow.size, scale, 1.0),
+            );
         }
-        let target = lifted.and_then(|l| l.5).or_else(|| self.dock_target.clone());
+        let target = lifted
+            .and_then(|l| l.5)
+            .or_else(|| self.dock_target.clone());
         if let Some(target) = target {
             let rect = target.preview.to_i32_round::<i32>();
             let a = PREVIEW_ALPHA;
-            let color = [(r as f64 * a) as u8, (g as f64 * a) as u8, (b as f64 * a) as u8, (255.0 * a) as u8];
+            let color = [
+                (r as f64 * a) as u8,
+                (g as f64 * a) as u8,
+                (b as f64 * a) as u8,
+                (255.0 * a) as u8,
+            ];
             let radius = RADIUS_SMALL.min(rect.size.w / 2).min(rect.size.h / 2);
-            elements.extend(paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, 1.0));
+            elements.extend(
+                paint
+                    .rounded(rect.size, radius, color, scale)
+                    .shell(renderer, rect.loc, scale, 1.0),
+            );
         }
         if let Some(line) = self.seam_line(scene) {
-            let buffer = self.line.get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
-            buffer.update(line.size, [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]);
-            elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(buffer, line.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
+            let buffer = self
+                .line
+                .get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
+            buffer.update(
+                line.size,
+                [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0],
+            );
+            elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+                buffer,
+                line.loc.to_physical_precise_round(scale),
+                scale,
+                1.0,
+                Kind::Unspecified,
+            )));
         }
         // The place left looks like an empty cell, coming in as the tile lifts.
         if let Some((hole, shown)) = hole {
@@ -677,8 +997,21 @@ impl Tiles {
                 own => own,
             };
             let style = crate::empty_art::Style::of(chosen);
-            let pane = crate::empty_art::Pane { style, settled: hole.size.to_i32_round(), resting: !self.animating(), blurred };
-            elements.extend(pane.elements(paint, renderer, scene.settings, scene.viewport, hole, scale, shown));
+            let pane = crate::empty_art::Pane {
+                style,
+                settled: hole.size.to_i32_round(),
+                resting: !self.animating(),
+                blurred,
+            };
+            elements.extend(pane.elements(
+                paint,
+                renderer,
+                scene.settings,
+                scene.viewport,
+                hole,
+                scale,
+                shown,
+            ));
         }
         elements
     }
@@ -686,23 +1019,41 @@ impl Tiles {
     /// The line being dragged, or springing into place, on screen.
     fn seam_line(&self, scene: &Scene) -> Option<Rectangle<i32, Logical>> {
         let (cell, split) = match (&self.touch, &self.snap) {
-            (Some(TileTouch { kind: Held::Seam(drag), .. }), _) => (drag.cell, drag.seam.split),
+            (
+                Some(TileTouch {
+                    kind: Held::Seam(drag),
+                    ..
+                }),
+                _,
+            ) => (drag.cell, drag.seam.split),
             (_, Some((cell, split, _))) => (*cell, *split),
             _ => return None,
         };
-        let seam = scene.layout.seams(cell).into_iter().find(|s| s.split == split)?;
+        let seam = scene
+            .layout
+            .seams(cell)
+            .into_iter()
+            .find(|s| s.split == split)?;
         let origin = scene.grid_cells.get(cell)?.loc;
         let a = seam.area;
         Some(match seam.side_by_side {
-            true => Rectangle::new((origin.x + seam.at - LINE / 2, origin.y + a.y).into(), (LINE, a.h).into()),
-            false => Rectangle::new((origin.x + a.x, origin.y + seam.at - LINE / 2).into(), (a.w, LINE).into()),
+            true => Rectangle::new(
+                (origin.x + seam.at - LINE / 2, origin.y + a.y).into(),
+                (LINE, a.h).into(),
+            ),
+            false => Rectangle::new(
+                (origin.x + a.x, origin.y + seam.at - LINE / 2).into(),
+                (a.w, LINE).into(),
+            ),
         })
     }
 }
 
 /// Whether a line moved from `was` to `now` reached one of `SEAM_MARKS`; leaving one does not.
 fn crosses_a_mark(was: f64, now: f64) -> bool {
-    SEAM_MARKS.iter().any(|m| was != *m && (was - m) * (now - m) <= 0.0)
+    SEAM_MARKS
+        .iter()
+        .any(|m| was != *m && (was - m) * (now - m) <= 0.0)
 }
 
 #[cfg(test)]
@@ -712,7 +1063,10 @@ fn a_line_is_felt_reaching_a_third_or_a_half_not_leaving_it() {
     assert!(crosses_a_mark(0.6, 0.5), "onto it");
     assert!(!crosses_a_mark(0.5, 0.45), "off it, either way");
     assert!(!crosses_a_mark(0.5, 0.55));
-    assert!(crosses_a_mark(0.3, 0.7), "past a third, a half and two thirds at once is one tick");
+    assert!(
+        crosses_a_mark(0.3, 0.7),
+        "past a third, a half and two thirds at once is one tick"
+    );
     assert!(!crosses_a_mark(0.2, 0.3));
 }
 
@@ -721,11 +1075,20 @@ pub fn lifted_alpha(scale: f64) -> f32 {
     1.0 - (1.0 - LIFTED_ALPHA) * ((scale - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0) as f32
 }
 
-fn lifted_elements<R>(space: &Space<Window>, renderer: &mut R, window: &Window, rect: Rectangle<f64, Logical>, alpha: f32, scale: f64) -> Vec<ShellElement<R>>
+fn lifted_elements<R>(
+    space: &Space<Window>,
+    renderer: &mut R,
+    window: &Window,
+    rect: Rectangle<f64, Logical>,
+    alpha: f32,
+    scale: f64,
+) -> Vec<ShellElement<R>>
 where
     R: crate::bake::Bake,
 {
-    let Some(geometry) = space.element_geometry(window) else { return Vec::new() };
+    let Some(geometry) = space.element_geometry(window) else {
+        return Vec::new();
+    };
     let zoom = rect.size.w / geometry.size.w.max(1) as f64;
     let scale = smithay::utils::Scale::from(scale);
     let target = rect.loc - window.geometry().loc.to_f64().upscale(zoom);
@@ -742,20 +1105,64 @@ impl Subline {
     /// Display `here`'s tiles move on; a line springing into place moves its split, and the
     /// grid is laid out anew.
     pub fn tiles_tick(&mut self, here: &Here, now: Instant) {
-        let Some((cell, split, ratio, done)) = self.displays.list[here.display].desk.tiles.tick(now) else { return };
-        if self.grids.get_mut(here.grid).set_seam_ratio(cell, split, ratio) || done {
+        let Some((cell, split, ratio, done)) =
+            self.displays.list[here.display].desk.tiles.tick(now)
+        else {
+            return;
+        };
+        if self
+            .grids
+            .get_mut(here.grid)
+            .set_seam_ratio(cell, split, ratio)
+            || done
+        {
             self.relayout();
         }
     }
 
-    pub fn tiles_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn tiles_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
         self.parts(here, |p| {
-            let Desk { tiles, shell, camera, motion, cells, comings, grid_cells, overview, wallpaper, .. } = &mut *p.desk;
-            let scene = Scene::new(&p.cx, p.cx.stamp, p.cx.layout, p.cx.settings, p.drag, shell, camera, motion, cells, comings, grid_cells, overview, p.space, p.dialogs);
-            tiles.render(&scene, &mut crate::surfaces::draw!(p, renderer, scale), wallpaper.blurred.as_deref())
+            let Desk {
+                tiles,
+                shell,
+                camera,
+                motion,
+                cells,
+                comings,
+                grid_cells,
+                overview,
+                wallpaper,
+                ..
+            } = &mut *p.desk;
+            let scene = Scene::new(
+                &p.cx,
+                p.cx.stamp,
+                p.cx.layout,
+                p.cx.settings,
+                p.drag,
+                shell,
+                camera,
+                motion,
+                cells,
+                comings,
+                grid_cells,
+                overview,
+                p.space,
+                p.dialogs,
+            );
+            tiles.render(
+                &scene,
+                &mut crate::surfaces::draw!(p, renderer, scale),
+                wallpaper.blurred.as_deref(),
+            )
         })
     }
 }
@@ -764,15 +1171,29 @@ impl Scene<'_> {
     /// What is under `pos` to drop `lifted` (a new window from the dock if none) on: a tile, by
     /// the part of it held over; an empty cell; a row of the overview's cell list. Nothing
     /// over the tile itself, the top bar, or the dock.
-    pub fn tile_target(&self, pos: Point<f64, Logical>, lifted: Option<&Tile>, facts: impl FnOnce() -> Option<crate::overview::GridFacts>) -> Option<Target> {
+    pub fn tile_target(
+        &self,
+        pos: Point<f64, Logical>,
+        lifted: Option<&Tile>,
+        facts: impl FnOnce() -> Option<crate::overview::GridFacts>,
+    ) -> Option<Target> {
         let view = self.viewport.to_f64();
         if self.view == View::Home || pos.y < view.loc.y + self.insets.top as f64 {
             return None;
         }
         if lifted.is_some()
-            && let Some(chip) = self.grid_rows(facts).iter().flat_map(|(_, _, chips)| chips.iter()).find(|c| c.rect.to_f64().contains(pos)).cloned()
+            && let Some(chip) = self
+                .grid_rows(facts)
+                .iter()
+                .flat_map(|(_, _, chips)| chips.iter())
+                .find(|c| c.rect.to_f64().contains(pos))
+                .cloned()
         {
-            return (chip.grid != self.grid).then(|| Target { landing: Landing::Into(0), preview: chip.rect.to_f64(), grid: Some(chip.grid) });
+            return (chip.grid != self.grid).then(|| Target {
+                landing: Landing::Into(0),
+                preview: chip.rect.to_f64(),
+                grid: Some(chip.grid),
+            });
         }
         if self.dock && pos.y > view.loc.y + view.size.h - crate::dock::height(self.band) as f64 {
             return None;
@@ -787,7 +1208,11 @@ impl Scene<'_> {
                 if from.is_some_and(|(cell, _)| cell == row.index) {
                     return None;
                 }
-                return Some(Target { landing: Landing::Into(row.index), preview: row.row.to_f64(), grid: None });
+                return Some(Target {
+                    landing: Landing::Into(row.index),
+                    preview: row.row.to_f64(),
+                    grid: None,
+                });
             }
         }
         for (window, rect) in self.tiles() {
@@ -797,25 +1222,47 @@ impl Scene<'_> {
             if Some(&window) == lifted {
                 return None;
             }
-            let (u, v) = ((pos.x - rect.loc.x) / rect.size.w, (pos.y - rect.loc.y) / rect.size.h);
+            let (u, v) = (
+                (pos.x - rect.loc.x) / rect.size.w,
+                (pos.y - rect.loc.y) / rect.size.h,
+            );
             let middle = (u - 0.5).abs() < MIDDLE && (v - 0.5).abs() < MIDDLE;
             let landing = match (middle, lifted) {
                 (true, Some(_)) => Landing::Swap(window),
                 (true, None) => Landing::Share(window),
                 (false, _) => {
-                    let sides = [(u, Dir::Left), (1.0 - u, Dir::Right), (v, Dir::Up), (1.0 - v, Dir::Down)];
-                    let side = sides.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, d)| d)?;
+                    let sides = [
+                        (u, Dir::Left),
+                        (1.0 - u, Dir::Right),
+                        (v, Dir::Up),
+                        (1.0 - v, Dir::Down),
+                    ];
+                    let side = sides
+                        .into_iter()
+                        .min_by(|a, b| a.0.total_cmp(&b.0))
+                        .map(|(_, d)| d)?;
                     Landing::Beside(window, side)
                 }
             };
             let (cell, place) = layout.drop_rect(lifted, &landing)?;
-            return Some(Target { preview: self.cell_place(cell, place)?, landing, grid: None });
+            return Some(Target {
+                preview: self.cell_place(cell, place)?,
+                landing,
+                grid: None,
+            });
         }
-        let (cell, rect) = self.empty_cells().into_iter().find(|(_, r)| r.contains(pos))?;
+        let (cell, rect) = self
+            .empty_cells()
+            .into_iter()
+            .find(|(_, r)| r.contains(pos))?;
         if from.is_some_and(|(c, _)| c == cell) {
             return None;
         }
-        Some(Target { landing: Landing::Into(cell), preview: rect, grid: None })
+        Some(Target {
+            landing: Landing::Into(cell),
+            preview: rect,
+            grid: None,
+        })
     }
 
     /// A place in cell `cell` (cell coordinates) where the camera shows it.
@@ -823,6 +1270,10 @@ impl Scene<'_> {
         let cell_rect = self.grid_cells.get(cell)?.to_f64();
         let place = place.to_f64().to_smithay();
         let rect = Rectangle::new(cell_rect.loc + place.loc, place.size);
-        Some(self.zoomed(rect, cell_rect.loc + cell_rect.size.downscale(2.0).to_point(), Instant::now()))
+        Some(self.zoomed(
+            rect,
+            cell_rect.loc + cell_rect.size.downscale(2.0).to_point(),
+            Instant::now(),
+        ))
     }
 }

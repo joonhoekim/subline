@@ -13,7 +13,9 @@ use smithay::{
         pointer_constraints::PointerConstraintsHandler,
         selection::{
             SelectionHandler,
-            data_device::{DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler, set_data_device_focus},
+            data_device::{
+                DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler, set_data_device_focus,
+            },
             primary_selection::set_primary_focus,
         },
     },
@@ -45,7 +47,11 @@ impl SeatHandler for Subline {
 }
 
 impl PointerConstraintsHandler for Subline {
-    fn new_constraint(&mut self, _surface: &WlSurface, _pointer: &smithay::input::pointer::PointerHandle<Self>) {
+    fn new_constraint(
+        &mut self,
+        _surface: &WlSurface,
+        _pointer: &smithay::input::pointer::PointerHandle<Self>,
+    ) {
         self.pointer_constraint_activate();
     }
 }
@@ -53,11 +59,23 @@ impl PointerConstraintsHandler for Subline {
 impl SelectionHandler for Subline {
     type SelectionUserData = crate::field::Held;
 
-    fn new_selection(&mut self, ty: smithay::wayland::selection::SelectionTarget, source: Option<smithay::wayland::selection::SelectionSource>, _seat: Seat<Self>) {
+    fn new_selection(
+        &mut self,
+        ty: smithay::wayland::selection::SelectionTarget,
+        source: Option<smithay::wayland::selection::SelectionSource>,
+        _seat: Seat<Self>,
+    ) {
         self.clipboard_new_selection(ty, source);
     }
 
-    fn send_selection(&mut self, _ty: smithay::wayland::selection::SelectionTarget, _mime_type: String, fd: std::os::fd::OwnedFd, _seat: Seat<Self>, held: &crate::field::Held) {
+    fn send_selection(
+        &mut self,
+        _ty: smithay::wayland::selection::SelectionTarget,
+        _mime_type: String,
+        fd: std::os::fd::OwnedFd,
+        _seat: Seat<Self>,
+        held: &crate::field::Held,
+    ) {
         crate::field::send_selection(held.clone(), fd);
     }
 }
@@ -70,7 +88,13 @@ impl DataDeviceHandler for Subline {
 
 /// Called while Smithay holds the pointer or touch.
 impl DndGrabHandler for Subline {
-    fn dropped(&mut self, target: Option<DndTarget<'_, Self>>, validated: bool, _seat: Seat<Self>, _location: Point<f64, Logical>) {
+    fn dropped(
+        &mut self,
+        target: Option<DndTarget<'_, Self>>,
+        validated: bool,
+        _seat: Seat<Self>,
+        _location: Point<f64, Logical>,
+    ) {
         tracing::debug!(target = target.is_some(), validated, "drag dropped");
         self.dnd_ended();
     }
@@ -81,7 +105,14 @@ impl DndGrabHandler for Subline {
 }
 
 impl WaylandDndGrabHandler for Subline {
-    fn dnd_requested<S: Source>(&mut self, source: S, icon: Option<WlSurface>, seat: Seat<Self>, serial: Serial, by: GrabType) {
+    fn dnd_requested<S: Source>(
+        &mut self,
+        source: S,
+        icon: Option<WlSurface>,
+        seat: Seat<Self>,
+        serial: Serial,
+        by: GrabType,
+    ) {
         self.dnd_start(source, icon, seat, serial, by);
     }
 }

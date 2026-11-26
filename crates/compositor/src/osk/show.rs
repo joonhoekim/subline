@@ -11,29 +11,55 @@ impl Subline {
     /// On the input pad it is whole and down to the bottom, held sideways as high as
     /// `input_pad.keys_share` of the pad.
     pub fn osk_form_in(&self, view: Rectangle<i32, Logical>) -> (Form, Rectangle<i32, Logical>) {
-        let pad = self.input_pad_display().and_then(|i| self.space.output_geometry(&self.displays.list[i].output));
+        let pad = self
+            .input_pad_display()
+            .and_then(|i| self.space.output_geometry(&self.displays.list[i].output));
         if pad == Some(view) {
-            let h = if view.size.w > view.size.h { (view.size.h as f64 * self.settings.number("input_pad.keys_share")) as i32 } else { self.osk_height(Form::Full, view) };
-            return (Form::Full, Rectangle::new((view.loc.x, view.loc.y + view.size.h - h).into(), (view.size.w, h).into()));
+            let h = if view.size.w > view.size.h {
+                (view.size.h as f64 * self.settings.number("input_pad.keys_share")) as i32
+            } else {
+                self.osk_height(Form::Full, view)
+            };
+            return (
+                Form::Full,
+                Rectangle::new(
+                    (view.loc.x, view.loc.y + view.size.h - h).into(),
+                    (view.size.w, h).into(),
+                ),
+            );
         }
-        let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };
+        let form = if view.size.w > view.size.h {
+            Form::Split
+        } else {
+            Form::Full
+        };
         let config = &self.recognizer.config;
-        let edge = (config.edge_mm * view.size.h as f64 / config.screen_mm.1).ceil() as i32 + EDGE_GAP;
+        let edge =
+            (config.edge_mm * view.size.h as f64 / config.screen_mm.1).ceil() as i32 + EDGE_GAP;
         let h = self.osk_height(form, view);
         let y = view.loc.y + view.size.h - edge - h;
-        (form, Rectangle::new((view.loc.x, y).into(), (view.size.w, h).into()))
+        (
+            form,
+            Rectangle::new((view.loc.x, y).into(), (view.size.w, h).into()),
+        )
     }
 
     /// Five rows of the 60% board, times `keyboard.height_portrait` or `_landscape`, and never
     /// more than 45% of the view.
     pub(super) fn osk_height(&self, form: Form, view: Rectangle<i32, Logical>) -> i32 {
-        let times = self.settings.number(if form == Form::Full { "keyboard.height_portrait" } else { "keyboard.height_landscape" });
+        let times = self.settings.number(if form == Form::Full {
+            "keyboard.height_portrait"
+        } else {
+            "keyboard.height_landscape"
+        });
         (ROW_H * ROWS * times).min(view.size.h as f64 * 0.45) as i32
     }
 
     pub(super) fn osk_panel(&self, keys: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
         let view = self.osk_view().unwrap_or(keys);
-        let bottom = view.loc.y + view.size.h + (keys.loc.y - self.osk_form().map_or(keys.loc.y, |f| f.1.loc.y));
+        let bottom = view.loc.y
+            + view.size.h
+            + (keys.loc.y - self.osk_form().map_or(keys.loc.y, |f| f.1.loc.y));
         Rectangle::new(keys.loc, (keys.size.w, bottom - keys.loc.y).into())
     }
 
@@ -60,12 +86,19 @@ impl Subline {
     }
 
     pub(super) fn osk_keys(&self, form: Form, rect: Rectangle<i32, Logical>) -> Vec<Key> {
-        layout(&self.osk.arrangement, form, self.osk.board.shown_layer(), (rect.size.w as f64, rect.size.h as f64))
+        layout(
+            &self.osk.arrangement,
+            form,
+            self.osk.board.shown_layer(),
+            (rect.size.w as f64, rect.size.h as f64),
+        )
     }
 
     /// How far the cell view rises so a cursor of `cursor_bottom` (logical y) clears the keyboard.
     pub fn osk_shift(&self, cursor_bottom: i32) -> f64 {
-        let Some((_, full)) = self.osk_form() else { return 0.0 };
+        let Some((_, full)) = self.osk_form() else {
+            return 0.0;
+        };
         let reveal = self.osk.reveal(self.frame);
         let limit = full.loc.y - MARGIN;
         (cursor_bottom - limit).max(0) as f64 * reveal
@@ -79,16 +112,27 @@ impl Subline {
             return self.input_pad.keys;
         }
         let display = self.osk_display();
-        let on_cell_view = display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Cell);
+        let on_cell_view =
+            display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Cell);
         // The clipboard panel's filter is typed with a keyboard there already: it calls none.
-        let field = self.field.as_ref().is_some_and(|f| f.purpose != crate::field::Purpose::Filter);
+        let field = self
+            .field
+            .as_ref()
+            .is_some_and(|f| f.purpose != crate::field::Purpose::Filter);
         // A drawer is typed into over home as over the cell view.
-        let shown = on_cell_view || self.text_inputs.focus().and_then(|s| self.window_for_surface(s)).is_some_and(|w| self.drawer_display(&w).is_some());
+        let shown = on_cell_view
+            || self
+                .text_inputs
+                .focus()
+                .and_then(|s| self.window_for_surface(s))
+                .is_some_and(|w| self.drawer_display(&w).is_some());
         let typing = field || (shown && self.text_inputs.active().is_some() && !self.lock.locked);
         let lock = self.lock_wants_keys() && !self.osk.dismissed;
         // The own lock and the greeter have no other keyboard to be typed into.
         let own = self.greeter.is_some() || (self.lock.locked && self.lock.holder.own());
-        display.is_some() && (own || self.settings.flag("shell.osk")) && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual || lock)
+        display.is_some()
+            && (own || self.settings.flag("shell.osk"))
+            && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual || lock)
     }
 
     pub fn osk_aim(&mut self) {
@@ -108,8 +152,11 @@ impl Subline {
         }
         let target = if wanted { 1.0 } else { 0.0 };
         if target != self.osk.slide.target {
-            self.providers.key_sounds_hold(wanted && self.settings.flag("keyboard.sound"));
-            self.osk.slide.aim(target, Instant::now(), self.recognizer.config.spring_omega);
+            self.providers
+                .key_sounds_hold(wanted && self.settings.flag("keyboard.sound"));
+            self.osk
+                .slide
+                .aim(target, Instant::now(), self.recognizer.config.spring_omega);
             if !wanted {
                 self.osk_release_held();
                 self.osk_menu_close();
@@ -138,12 +185,16 @@ impl Subline {
 
     /// The keyboard's reveal per unit of the edge's progress (screen heights) coming in from the side.
     pub(super) fn osk_side_per_progress(&self) -> f64 {
-        self.extent(subline_gesture::Axis::Vertical) / self.extent(subline_gesture::Axis::Horizontal)
+        self.extent(subline_gesture::Axis::Vertical)
+            / self.extent(subline_gesture::Axis::Horizontal)
     }
 
     /// The right edge pulled `progress` inward: a keyboard that is down comes in with the finger.
     pub fn osk_edge_drag(&mut self, progress: f64) {
-        if self.osk.is_up() || !self.settings.flag("shell.osk") || self.input_pad_display().is_some() {
+        if self.osk.is_up()
+            || !self.settings.flag("shell.osk")
+            || self.input_pad_display().is_some()
+        {
             return;
         }
         let value = (progress * self.osk_side_per_progress()).min(1.0);
@@ -172,7 +223,12 @@ impl Subline {
             return;
         }
         let target = if self.osk_wanted() { 1.0 } else { 0.0 };
-        self.osk.slide.go(target, velocity, Instant::now(), self.recognizer.config.spring_omega);
+        self.osk.slide.go(
+            target,
+            velocity,
+            Instant::now(),
+            self.recognizer.config.spring_omega,
+        );
         if target == 0.0 {
             self.osk_release_held();
         }
@@ -201,7 +257,12 @@ impl Subline {
     }
 
     pub(super) fn osk_release_held(&mut self) {
-        let held: Vec<u32> = self.osk.touches.iter_mut().flat_map(|t| std::mem::take(&mut t.held)).collect();
+        let held: Vec<u32> = self
+            .osk
+            .touches
+            .iter_mut()
+            .flat_map(|t| std::mem::take(&mut t.held))
+            .collect();
         for code in held.into_iter().rev() {
             self.osk_send(code, KeyState::Released);
         }
@@ -223,7 +284,10 @@ impl Subline {
     }
 
     /// Keyboard focus moved: finish the syllable being composed where it was typed.
-    pub fn text_input_focus(&mut self, surface: Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>) {
+    pub fn text_input_focus(
+        &mut self,
+        surface: Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>,
+    ) {
         if self.text_inputs.focus() != surface.as_ref() {
             self.compose_flush();
         }
@@ -274,7 +338,9 @@ impl Subline {
     /// and the keyboard shows Latin there. The outside input method composes Hangul from keys,
     /// so with it the pick stands.
     fn osk_follow_target(&mut self) {
-        let latin_only = !self.typing() && !self.lock.locked && self.text_owner() != crate::input::TextOwner::External;
+        let latin_only = !self.typing()
+            && !self.lock.locked
+            && self.text_owner() != crate::input::TextOwner::External;
         if self.osk.board.latin_only != latin_only {
             self.compose_flush();
             self.osk.board.set_latin_only(latin_only);

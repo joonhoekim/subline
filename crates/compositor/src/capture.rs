@@ -9,10 +9,7 @@ use std::{collections::HashMap, time::Duration};
 
 use smithay::{
     backend::{
-        allocator::{
-            Buffer as _, Fourcc, Modifier,
-            dmabuf::Dmabuf,
-        },
+        allocator::{Buffer as _, Fourcc, Modifier, dmabuf::Dmabuf},
         drm::DrmNode,
         renderer::{
             Bind, ExportMem, Offscreen,
@@ -30,13 +27,17 @@ use smithay::{
     output::{Output, OutputModeSource},
     reexports::{
         pixman::Image,
-        wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_frame_v1::{self, ZwlrScreencopyFrameV1},
+        wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_frame_v1::{
+            self, ZwlrScreencopyFrameV1,
+        },
         wayland_server::protocol::{wl_buffer::WlBuffer, wl_shm},
     },
     utils::{Buffer, IsAlive, Logical, Physical, Point, Rectangle, Size, Transform},
     wayland::{
         dmabuf::get_dmabuf,
-        image_copy_capture::{BufferConstraints, CaptureFailureReason, DmabufConstraints, Frame, FrameRef, SessionRef},
+        image_copy_capture::{
+            BufferConstraints, CaptureFailureReason, DmabufConstraints, Frame, FrameRef, SessionRef,
+        },
         shm,
     },
 };
@@ -86,14 +87,28 @@ impl Reply {
         }
     }
 
-    fn ready(self, transform: Transform, damage: Option<Vec<Rectangle<i32, Buffer>>>, time: Duration) {
+    fn ready(
+        self,
+        transform: Transform,
+        damage: Option<Vec<Rectangle<i32, Buffer>>>,
+        time: Duration,
+    ) {
         match self {
             Self::Wlr(frame) => {
                 frame.flags(zwlr_screencopy_frame_v1::Flags::empty());
                 for r in damage.iter().flatten() {
-                    frame.damage(r.loc.x as u32, r.loc.y as u32, r.size.w as u32, r.size.h as u32);
+                    frame.damage(
+                        r.loc.x as u32,
+                        r.loc.y as u32,
+                        r.size.w as u32,
+                        r.size.h as u32,
+                    );
                 }
-                frame.ready((time.as_secs() >> 32) as u32, time.as_secs() as u32, time.subsec_nanos());
+                frame.ready(
+                    (time.as_secs() >> 32) as u32,
+                    time.as_secs() as u32,
+                    time.subsec_nanos(),
+                );
             }
             Self::Ext(frame, _) => frame.success(transform, damage, time),
         }
@@ -123,22 +138,30 @@ impl Captures {
     }
 
     pub fn abandon_ext(&mut self, frame: &FrameRef) {
-        self.pending.retain(|c| !matches!(&c.reply, Reply::Ext(f, _) if f == frame));
+        self.pending
+            .retain(|c| !matches!(&c.reply, Reply::Ext(f, _) if f == frame));
     }
 
     pub fn abandon_wlr(&mut self, frame: &ZwlrScreencopyFrameV1) {
-        self.pending.retain(|c| !matches!(&c.reply, Reply::Wlr(f) if f == frame));
+        self.pending
+            .retain(|c| !matches!(&c.reply, Reply::Wlr(f) if f == frame));
     }
 
     /// What ext-image-copy-capture clients are told to allocate for a source this big.
     pub fn constraints(&self, size: Size<i32, Buffer>) -> BufferConstraints {
-        BufferConstraints { size, shm: SHM_FORMATS.to_vec(), dma: self.dma.clone() }
+        BufferConstraints {
+            size,
+            shm: SHM_FORMATS.to_vec(),
+            dma: self.dma.clone(),
+        }
     }
 
     /// The one dmabuf format wlr-screencopy offers.
     pub fn dma_format(&self) -> Option<Fourcc> {
         let dma = self.dma.as_ref()?;
-        DMA_FORMATS.into_iter().find(|f| dma.formats.iter().any(|(code, _)| code == f))
+        DMA_FORMATS
+            .into_iter()
+            .find(|f| dma.formats.iter().any(|(code, _)| code == f))
     }
 
     /// Whether `buffer` is shm or a dmabuf `size` big in a format copies are made in.
@@ -146,7 +169,12 @@ impl Captures {
         match get_dmabuf(buffer) {
             Ok(dmabuf) => {
                 let format = dmabuf.format();
-                dmabuf.size() == size && self.dma.as_ref().is_some_and(|d| d.formats.iter().any(|(code, mods)| *code == format.code && mods.contains(&format.modifier)))
+                dmabuf.size() == size
+                    && self.dma.as_ref().is_some_and(|d| {
+                        d.formats.iter().any(|(code, mods)| {
+                            *code == format.code && mods.contains(&format.modifier)
+                        })
+                    })
             }
             Err(_) => shm_fits(buffer, size),
         }
@@ -154,14 +182,28 @@ impl Captures {
 }
 
 /// The dmabuf formats copies are drawn in, the first offered to wlr-screencopy.
-const DMA_FORMATS: [Fourcc; 4] = [Fourcc::Xrgb8888, Fourcc::Argb8888, Fourcc::Xbgr8888, Fourcc::Abgr8888];
+const DMA_FORMATS: [Fourcc; 4] = [
+    Fourcc::Xrgb8888,
+    Fourcc::Argb8888,
+    Fourcc::Xbgr8888,
+    Fourcc::Abgr8888,
+];
 
 /// The dmabufs a renderer on `node` can draw copies into.
 pub fn dma_constraints(node: DrmNode, renderer: &GlesRenderer) -> Option<DmabufConstraints> {
     let renderable = renderer.egl_context().dmabuf_render_formats();
     let formats: Vec<(Fourcc, Vec<Modifier>)> = DMA_FORMATS
         .into_iter()
-        .map(|code| (code, renderable.iter().filter(|f| f.code == code).map(|f| f.modifier).collect::<Vec<_>>()))
+        .map(|code| {
+            (
+                code,
+                renderable
+                    .iter()
+                    .filter(|f| f.code == code)
+                    .map(|f| f.modifier)
+                    .collect::<Vec<_>>(),
+            )
+        })
         .filter(|(_, mods)| !mods.is_empty())
         .collect();
     (!formats.is_empty()).then_some(DmabufConstraints { node, formats })
@@ -179,46 +221,101 @@ pub struct Drawn {
 pub trait ReadBack: crate::bake::Bake + Bind<Dmabuf> {
     /// `elements` drawn into a `size` buffer turned as `transform` scans out, as RGBA rows
     /// from the top.
-    fn read_back<E: RenderElement<Self>>(&mut self, size: Size<i32, Physical>, scale: f64, transform: Transform, elements: &[E]) -> Result<Vec<u8>, String>;
+    fn read_back<E: RenderElement<Self>>(
+        &mut self,
+        size: Size<i32, Physical>,
+        scale: f64,
+        transform: Transform,
+        elements: &[E],
+    ) -> Result<Vec<u8>, String>;
 
     /// `region` of what `elements` draw as `drawn`, drawn into `dmabuf`, done once this returns.
-    fn draw_into<E: RenderElement<Self>>(&mut self, dmabuf: &mut Dmabuf, drawn: Drawn, region: Rectangle<i32, Buffer>, elements: &[E]) -> Result<(), String> {
+    fn draw_into<E: RenderElement<Self>>(
+        &mut self,
+        dmabuf: &mut Dmabuf,
+        drawn: Drawn,
+        region: Rectangle<i32, Buffer>,
+        elements: &[E],
+    ) -> Result<(), String> {
         if dmabuf.size() != region.size {
             return Err("the dmabuf is not the region's size".into());
         }
-        let r: Rectangle<i32, Physical> = Rectangle::new((region.loc.x, region.loc.y).into(), (region.size.w, region.size.h).into());
+        let r: Rectangle<i32, Physical> = Rectangle::new(
+            (region.loc.x, region.loc.y).into(),
+            (region.size.w, region.size.h).into(),
+        );
         let at = drawn.transform.transform_rect_in(r, &drawn.size).loc;
-        let moved: Vec<_> = elements.iter().map(|e| RelocateRenderElement::from_element(e, Point::default() - at, Relocate::Relative)).collect();
+        let moved: Vec<_> = elements
+            .iter()
+            .map(|e| {
+                RelocateRenderElement::from_element(e, Point::default() - at, Relocate::Relative)
+            })
+            .collect();
         let mut target = self.bind(dmabuf).map_err(|e| e.to_string())?;
         let mut damage = OutputDamageTracker::new(r.size, drawn.scale, drawn.transform);
-        let done = damage.render_output(self, &mut target, 0, &moved, clear()).map_err(|e| format!("{e:?}"))?;
+        let done = damage
+            .render_output(self, &mut target, 0, &moved, clear())
+            .map_err(|e| format!("{e:?}"))?;
         done.sync.wait().map_err(|e| format!("{e:?}"))
     }
 }
 
 impl ReadBack for GlesRenderer {
-    fn read_back<E: RenderElement<Self>>(&mut self, size: Size<i32, Physical>, scale: f64, transform: Transform, elements: &[E]) -> Result<Vec<u8>, String> {
-        let mut texture: GlesTexture = self.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
+    fn read_back<E: RenderElement<Self>>(
+        &mut self,
+        size: Size<i32, Physical>,
+        scale: f64,
+        transform: Transform,
+        elements: &[E],
+    ) -> Result<Vec<u8>, String> {
+        let mut texture: GlesTexture = self
+            .create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())
+            .map_err(|e| e.to_string())?;
         let mapping = {
             let mut target = self.bind(&mut texture).map_err(|e| e.to_string())?;
             let mut damage = OutputDamageTracker::new(size, scale, transform);
-            damage.render_output(self, &mut target, 0, elements, clear()).map_err(|e| format!("{e:?}"))?;
-            self.copy_framebuffer(&target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?
+            damage
+                .render_output(self, &mut target, 0, elements, clear())
+                .map_err(|e| format!("{e:?}"))?;
+            self.copy_framebuffer(
+                &target,
+                Rectangle::from_size((size.w, size.h).into()),
+                Fourcc::Abgr8888,
+            )
+            .map_err(|e| e.to_string())?
         };
         crate::screenshot::rows_from_top(self, &mapping, size)
     }
 }
 
 impl ReadBack for PixmanRenderer {
-    fn read_back<E: RenderElement<Self>>(&mut self, size: Size<i32, Physical>, scale: f64, transform: Transform, elements: &[E]) -> Result<Vec<u8>, String> {
-        let mut image: Image<'static, 'static> = self.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
+    fn read_back<E: RenderElement<Self>>(
+        &mut self,
+        size: Size<i32, Physical>,
+        scale: f64,
+        transform: Transform,
+        elements: &[E],
+    ) -> Result<Vec<u8>, String> {
+        let mut image: Image<'static, 'static> = self
+            .create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())
+            .map_err(|e| e.to_string())?;
         let mapping = {
             let mut target = self.bind(&mut image).map_err(|e| e.to_string())?;
             let mut damage = OutputDamageTracker::new(size, scale, transform);
-            damage.render_output(self, &mut target, 0, elements, clear()).map_err(|e| format!("{e:?}"))?;
-            self.copy_framebuffer(&target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?
+            damage
+                .render_output(self, &mut target, 0, elements, clear())
+                .map_err(|e| format!("{e:?}"))?;
+            self.copy_framebuffer(
+                &target,
+                Rectangle::from_size((size.w, size.h).into()),
+                Fourcc::Abgr8888,
+            )
+            .map_err(|e| e.to_string())?
         };
-        Ok(self.map_texture(&mapping).map_err(|e| e.to_string())?.to_vec())
+        Ok(self
+            .map_texture(&mapping)
+            .map_err(|e| e.to_string())?
+            .to_vec())
     }
 }
 
@@ -227,8 +324,13 @@ pub const SHM_FORMATS: [wl_shm::Format; 2] = [wl_shm::Format::Xrgb8888, wl_shm::
 
 /// Whether `buffer` is shm `size` big in a format copies are made in.
 pub fn shm_fits(buffer: &WlBuffer, size: Size<i32, Buffer>) -> bool {
-    shm::with_buffer_contents(buffer, |_, _, data| SHM_FORMATS.contains(&data.format) && data.width == size.w && data.height == size.h && data.stride >= size.w * 4)
-        .unwrap_or(false)
+    shm::with_buffer_contents(buffer, |_, _, data| {
+        SHM_FORMATS.contains(&data.format)
+            && data.width == size.w
+            && data.height == size.h
+            && data.stride >= size.w * 4
+    })
+    .unwrap_or(false)
 }
 
 pub fn buffer_rect(r: Rectangle<i32, Physical>) -> Rectangle<i32, Buffer> {
@@ -242,7 +344,10 @@ fn write_shm(buffer: &WlBuffer, rgba: &[u8], width: i32, region: Rectangle<i32, 
         return false;
     }
     shm::with_buffer_contents_mut(buffer, |ptr, len, data| {
-        if data.width != region.size.w || data.height != region.size.h || !SHM_FORMATS.contains(&data.format) {
+        if data.width != region.size.w
+            || data.height != region.size.h
+            || !SHM_FORMATS.contains(&data.format)
+        {
             return false;
         }
         let stride = data.stride as usize;
@@ -251,11 +356,15 @@ fn write_shm(buffer: &WlBuffer, rgba: &[u8], width: i32, region: Rectangle<i32, 
             return false;
         }
         // Safety: the pool is `len` bytes, checked to hold every row written.
-        let dst = unsafe { std::slice::from_raw_parts_mut(ptr.add(data.offset as usize), stride * rows) };
+        let dst =
+            unsafe { std::slice::from_raw_parts_mut(ptr.add(data.offset as usize), stride * rows) };
         for y in 0..rows {
             let from = ((region.loc.y as usize + y) * width as usize + region.loc.x as usize) * 4;
             let src = &rgba[from..from + region.size.w as usize * 4];
-            for (d, s) in dst[y * stride..].chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+            for (d, s) in dst[y * stride..]
+                .chunks_exact_mut(4)
+                .zip(src.chunks_exact(4))
+            {
                 d.copy_from_slice(&[s[2], s[1], s[0], 0xff]);
             }
         }
@@ -278,7 +387,9 @@ fn deliver<R: ReadBack, E: RenderElement<R>>(
     let region = capture.region;
     let written = match get_dmabuf(&capture.buffer) {
         Ok(dmabuf) => renderer.draw_into(&mut dmabuf.clone(), drawn, region, elements),
-        Err(_) => match pixels.get_or_insert_with(|| renderer.read_back(drawn.size, drawn.scale, drawn.transform, elements)) {
+        Err(_) => match pixels.get_or_insert_with(|| {
+            renderer.read_back(drawn.size, drawn.scale, drawn.transform, elements)
+        }) {
             Ok(rgba) if write_shm(&capture.buffer, rgba, drawn.size.w, region) => Ok(()),
             Ok(_) => Err("the shm buffer does not fit".into()),
             Err(err) => Err(err.clone()),
@@ -290,7 +401,16 @@ fn deliver<R: ReadBack, E: RenderElement<R>>(
         return;
     }
     let damage = damage.map(|rects| {
-        rects.into_iter().filter_map(|r| r.intersection(region)).map(|r| Rectangle::new((r.loc.x - region.loc.x, r.loc.y - region.loc.y).into(), r.size)).collect()
+        rects
+            .into_iter()
+            .filter_map(|r| r.intersection(region))
+            .map(|r| {
+                Rectangle::new(
+                    (r.loc.x - region.loc.x, r.loc.y - region.loc.y).into(),
+                    r.size,
+                )
+            })
+            .collect()
     });
     capture.reply.ready(drawn.transform, damage, time);
 }
@@ -303,7 +423,9 @@ impl Subline {
         }
         let output = match &capture.source {
             Source::Output(output) => Some(output.clone()),
-            Source::Window(window) => self.display_showing(window).or_else(|| self.main_output().cloned()),
+            Source::Window(window) => self
+                .display_showing(window)
+                .or_else(|| self.main_output().cloned()),
         };
         self.captures.pending.push(capture);
         if let Some(output) = output {
@@ -320,7 +442,9 @@ impl Subline {
             Source::Output(o) => o == output,
             Source::Window(_) => true,
         };
-        let (due, rest) = std::mem::take(&mut self.captures.pending).into_iter().partition(ours);
+        let (due, rest) = std::mem::take(&mut self.captures.pending)
+            .into_iter()
+            .partition(ours);
         self.captures.pending = rest;
         due
     }
@@ -335,10 +459,15 @@ impl Subline {
     /// Copies of displays and windows that are gone fail, and what was seen of them is forgotten.
     pub fn captures_drop_gone(&mut self) {
         let known = |s: &Source| match s {
-            Source::Output(o) => self.displays.list.iter().any(|d| &d.output == o) || self.displays.mirrors.iter().any(|m| &m.output == o),
+            Source::Output(o) => {
+                self.displays.list.iter().any(|d| &d.output == o)
+                    || self.displays.mirrors.iter().any(|m| &m.output == o)
+            }
             Source::Window(w) => w.alive(),
         };
-        let (keep, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.captures.pending).into_iter().partition(|c| known(&c.source));
+        let (keep, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.captures.pending)
+            .into_iter()
+            .partition(|c| known(&c.source));
         self.captures.pending = keep;
         self.captures.trackers.retain(|(_, s), _| known(s));
         for c in gone {
@@ -351,8 +480,15 @@ impl Subline {
         match source {
             Source::Output(output) => output.current_mode().map(|m| (m.size.w, m.size.h).into()),
             Source::Window(window) => {
-                let scale = self.output_of(window).map_or(1.0, |o| o.current_scale().fractional_scale());
-                let size = window.geometry().size.to_f64().to_physical(scale).to_i32_round::<i32>();
+                let scale = self
+                    .output_of(window)
+                    .map_or(1.0, |o| o.current_scale().fractional_scale());
+                let size = window
+                    .geometry()
+                    .size
+                    .to_f64()
+                    .to_physical(scale)
+                    .to_i32_round::<i32>();
                 (size.w > 0 && size.h > 0).then(|| (size.w, size.h).into())
             }
         }
@@ -360,9 +496,16 @@ impl Subline {
 
     /// Makes `captures` as things are drawn now on `output`; those that wait for damage and see
     /// none wait for the next frame.
-    pub fn capture_with<R: ReadBack>(&mut self, renderer: &mut R, output: &Output, captures: Vec<Capture>) {
+    pub fn capture_with<R: ReadBack>(
+        &mut self,
+        renderer: &mut R,
+        output: &Output,
+        captures: Vec<Capture>,
+    ) {
         let time = Duration::from(self.frames.clock.now());
-        let (windows, ours): (Vec<_>, Vec<_>) = captures.into_iter().partition(|c| matches!(c.source, Source::Window(_)));
+        let (windows, ours): (Vec<_>, Vec<_>) = captures
+            .into_iter()
+            .partition(|c| matches!(c.source, Source::Window(_)));
         if !ours.is_empty() {
             self.capture_output(renderer, output, ours, time);
         }
@@ -371,7 +514,13 @@ impl Subline {
         }
     }
 
-    fn capture_output<R: ReadBack>(&mut self, renderer: &mut R, output: &Output, captures: Vec<Capture>, time: Duration) {
+    fn capture_output<R: ReadBack>(
+        &mut self,
+        renderer: &mut R,
+        output: &Output,
+        captures: Vec<Capture>,
+        time: Duration,
+    ) {
         let Some(mode) = output.current_mode() else {
             captures.into_iter().for_each(|c| c.reply.fail());
             return;
@@ -383,16 +532,29 @@ impl Subline {
         let full = Rectangle::from_size((mode.size.w, mode.size.h).into());
         let mut pixels = None;
         for capture in captures {
-            if !full.contains_rect(capture.region) || (matches!(capture.reply, Reply::Ext(..)) && capture.region != full) {
+            if !full.contains_rect(capture.region)
+                || (matches!(capture.reply, Reply::Ext(..)) && capture.region != full)
+            {
                 capture.reply.resized(self.captures.constraints(full.size));
                 continue;
             }
             let damage = match capture.damage {
                 None => None,
                 Some(key) => {
-                    let tracker = self.captures.trackers.entry((key, Source::Output(output.clone()))).or_insert_with(|| OutputDamageTracker::from_output(output));
+                    let tracker = self
+                        .captures
+                        .trackers
+                        .entry((key, Source::Output(output.clone())))
+                        .or_insert_with(|| OutputDamageTracker::from_output(output));
                     match tracker.damage_output(1, &elements) {
-                        Ok((Some(damage), _)) => Some(damage.iter().map(|r| buffer_rect(transform.invert().transform_rect_in(*r, &geo))).collect()),
+                        Ok((Some(damage), _)) => Some(
+                            damage
+                                .iter()
+                                .map(|r| {
+                                    buffer_rect(transform.invert().transform_rect_in(*r, &geo))
+                                })
+                                .collect(),
+                        ),
                         Ok((None, _)) => {
                             self.captures.pending.push(capture);
                             continue;
@@ -404,12 +566,26 @@ impl Subline {
                     }
                 }
             };
-            deliver(renderer, capture, Drawn { size: mode.size, scale, transform }, &elements, &mut pixels, damage, time);
+            deliver(
+                renderer,
+                capture,
+                Drawn {
+                    size: mode.size,
+                    scale,
+                    transform,
+                },
+                &elements,
+                &mut pixels,
+                damage,
+                time,
+            );
         }
     }
 
     fn capture_window<R: ReadBack>(&mut self, renderer: &mut R, capture: Capture, time: Duration) {
-        let Source::Window(window) = capture.source.clone() else { return };
+        let Source::Window(window) = capture.source.clone() else {
+            return;
+        };
         let Some(size) = self.capture_size(&capture.source) else {
             capture.reply.fail();
             return;
@@ -418,17 +594,39 @@ impl Subline {
             capture.reply.resized(self.captures.constraints(size));
             return;
         }
-        let scale = self.output_of(&window).map_or(1.0, |o| o.current_scale().fractional_scale());
+        let scale = self
+            .output_of(&window)
+            .map_or(1.0, |o| o.current_scale().fractional_scale());
         let at = Point::<i32, Logical>::default() - window.geometry().loc;
         // Locked, the window is not to be seen: its copies come blank, as its display shows it.
-        let elements: Vec<WaylandSurfaceRenderElement<R>> =
-            if self.lock.locked { Vec::new() } else { window.render_elements(renderer, at.to_physical_precise_round(scale), scale.into(), 1.0) };
+        let elements: Vec<WaylandSurfaceRenderElement<R>> = if self.lock.locked {
+            Vec::new()
+        } else {
+            window.render_elements(
+                renderer,
+                at.to_physical_precise_round(scale),
+                scale.into(),
+                1.0,
+            )
+        };
         let physical: Size<i32, Physical> = (size.w, size.h).into();
         let damage = match capture.damage {
             None => None,
             Some(key) => {
-                let tracker = self.captures.trackers.entry((key, capture.source.clone())).or_insert_with(|| OutputDamageTracker::new(physical, scale, Transform::Normal));
-                if *tracker.mode() != (OutputModeSource::Static { size: physical, scale: scale.into(), transform: Transform::Normal }) {
+                let tracker = self
+                    .captures
+                    .trackers
+                    .entry((key, capture.source.clone()))
+                    .or_insert_with(|| {
+                        OutputDamageTracker::new(physical, scale, Transform::Normal)
+                    });
+                if *tracker.mode()
+                    != (OutputModeSource::Static {
+                        size: physical,
+                        scale: scale.into(),
+                        transform: Transform::Normal,
+                    })
+                {
                     *tracker = OutputDamageTracker::new(physical, scale, Transform::Normal);
                 }
                 match tracker.damage_output(1, &elements) {
@@ -444,6 +642,18 @@ impl Subline {
                 }
             }
         };
-        deliver(renderer, capture, Drawn { size: physical, scale, transform: Transform::Normal }, &elements, &mut None, damage, time);
+        deliver(
+            renderer,
+            capture,
+            Drawn {
+                size: physical,
+                scale,
+                transform: Transform::Normal,
+            },
+            &elements,
+            &mut None,
+            damage,
+            time,
+        );
     }
 }

@@ -19,10 +19,10 @@ use subline_ipc::View;
 use crate::{
     displays::Desk,
     geom::inside,
-    tile::Layout,
     perf::Laps,
     render::ShellElement,
     state::{Insets, Subline},
+    tile::Layout,
 };
 
 /// A display as its surfaces see it, worked out once for a frame or an event.
@@ -60,7 +60,8 @@ impl Here {
     /// The point at `x`, `y` across the viewport, 0..1 each way.
     pub fn at(&self, x: f64, y: f64) -> smithay::utils::Point<f64, Logical> {
         let geo = self.viewport;
-        geo.loc.to_f64() + smithay::utils::Point::from((x * geo.size.w as f64, y * geo.size.h as f64))
+        geo.loc.to_f64()
+            + smithay::utils::Point::from((x * geo.size.w as f64, y * geo.size.h as f64))
     }
 
     /// The viewport less the insets: where windows go.
@@ -109,7 +110,11 @@ pub enum Fx {
     /// An installed app launched, its card grown from where it was tapped.
     Launch(usize, Option<Rectangle<i32, Logical>>),
     /// An installed app launched for its window to go to a place.
-    OpenAt(usize, crate::layout::Landing<crate::tile::Tile>, Rectangle<i32, Logical>),
+    OpenAt(
+        usize,
+        crate::layout::Landing<crate::tile::Tile>,
+        Rectangle<i32, Logical>,
+    ),
     GoToWindow(smithay::desktop::Window),
     /// A drawer, from 0, out on this display or away if it is out here.
     Drawer(usize),
@@ -154,7 +159,12 @@ pub enum Fx {
 /// `Draw` from `Parts`, beside the surface's own state.
 macro_rules! draw {
     ($parts:expr, $renderer:expr, $scale:expr) => {
-        $crate::surfaces::Draw { renderer: &mut *$renderer, paint: &mut *$parts.paint, icons: &mut *$parts.icons, scale: $scale }
+        $crate::surfaces::Draw {
+            renderer: &mut *$renderer,
+            paint: &mut *$parts.paint,
+            icons: &mut *$parts.icons,
+            scale: $scale,
+        }
     };
 }
 pub(crate) use draw;
@@ -194,7 +204,11 @@ impl Subline {
     pub fn here(&self, display: usize) -> Option<Here> {
         let output = self.displays.list.get(display)?.output.clone();
         let viewport = self.space.output_geometry(&output)?;
-        let keyboard = self.displays.keyboard.as_ref().and_then(|k| self.displays.index(k));
+        let keyboard = self
+            .displays
+            .keyboard
+            .as_ref()
+            .and_then(|k| self.displays.index(k));
         Some(Here {
             display,
             viewport,
@@ -221,9 +235,39 @@ impl Subline {
     /// `f` with Subline taken apart for `here`'s surfaces; what they asked for is done after.
     pub fn parts<T>(&mut self, here: &Here, f: impl FnOnce(&mut Parts) -> T) -> T {
         let stamp = self.layout_stamp();
-        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, switcher, chooser, capture_mode, picker, tour, greeter, home, notes, space, dialogs, .. } = self;
+        let Subline {
+            displays,
+            grids,
+            settings,
+            recognizer,
+            loop_handle,
+            paint,
+            icons,
+            providers,
+            drag,
+            osd,
+            switcher,
+            chooser,
+            capture_mode,
+            picker,
+            tour,
+            greeter,
+            home,
+            notes,
+            space,
+            dialogs,
+            ..
+        } = self;
         let mut parts = Parts {
-            cx: Cx { here, layout: grids.get(here.grid), settings, config: &recognizer.config, loop_handle, stamp, fx: Vec::new() },
+            cx: Cx {
+                here,
+                layout: grids.get(here.grid),
+                settings,
+                config: &recognizer.config,
+                loop_handle,
+                stamp,
+                fx: Vec::new(),
+            },
             desk: &mut displays.list[here.display].desk,
             paint,
             icons,
@@ -309,7 +353,6 @@ impl Subline {
     }
 }
 
-
 /// What holds a session alone while it is up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModalKind {
@@ -394,8 +437,20 @@ pub struct Surface {
     pub tick: Option<u8>,
 }
 
-const fn row(id: SurfaceId, lap: Option<&'static str>, claim: Option<u8>, display_tick: Option<u8>, tick: Option<u8>) -> Surface {
-    Surface { id, lap, claim, display_tick, tick }
+const fn row(
+    id: SurfaceId,
+    lap: Option<&'static str>,
+    claim: Option<u8>,
+    display_tick: Option<u8>,
+    tick: Option<u8>,
+) -> Surface {
+    Surface {
+        id,
+        lap,
+        claim,
+        display_tick,
+        tick,
+    }
 }
 
 use SurfaceId::*;
@@ -439,7 +494,10 @@ pub const SURFACES: &[Surface] = &[
 ];
 
 fn ranked(rank: impl Fn(&Surface) -> Option<u8>) -> Vec<SurfaceId> {
-    let mut ids: Vec<(u8, SurfaceId)> = SURFACES.iter().filter_map(|s| Some((rank(s)?, s.id))).collect();
+    let mut ids: Vec<(u8, SurfaceId)> = SURFACES
+        .iter()
+        .filter_map(|s| Some((rank(s)?, s.id)))
+        .collect();
     ids.sort_by_key(|(r, _)| *r);
     ids.into_iter().map(|(_, id)| id).collect()
 }
@@ -488,7 +546,11 @@ impl Subline {
     pub fn surfaces_touch(&mut self, t_us: u64, event: TouchEvent) {
         let modal = self.modal().is_some();
         let here = self.here_at_hand();
-        for id in claim_order().iter().copied().filter(|id| id.takes_part(modal)) {
+        for id in claim_order()
+            .iter()
+            .copied()
+            .filter(|id| id.takes_part(modal))
+        {
             if self.surface_claims(here.as_ref(), id, event) {
                 self.surface_touch(here.as_ref(), id, t_us, event);
                 if event != TouchEvent::Cancel {
@@ -503,7 +565,12 @@ impl Subline {
     /// `claims` would.
     pub fn shell_surface_at(&mut self, here: &Here, pos: Point<f64, Logical>) -> SurfaceId {
         let modal = self.modal().is_some();
-        claim_order().iter().copied().filter(|id| id.takes_part(modal)).find(|&id| self.surface_covers(here, id, pos)).unwrap_or(Windows)
+        claim_order()
+            .iter()
+            .copied()
+            .filter(|id| id.takes_part(modal))
+            .find(|&id| self.surface_covers(here, id, pos))
+            .unwrap_or(Windows)
     }
 
     fn surface_covers(&mut self, here: &Here, id: SurfaceId, pos: Point<f64, Logical>) -> bool {
@@ -516,19 +583,30 @@ impl Subline {
             Tour => self.tour.at(pos) && !self.panel_covers(here, pos),
             Banner => self.banner_covers(here, pos) && !self.panel_covers(here, pos),
             Panel => {
-                let keys = self.join.up_on(output) || (self.osk_under(pos) && !self.panel_covers(here, pos));
-                !keys && self.displays.list[here.display].desk.shell.panel.kind.is_some()
+                let keys = self.join.up_on(output)
+                    || (self.osk_under(pos) && !self.panel_covers(here, pos));
+                !keys
+                    && self.displays.list[here.display]
+                        .desk
+                        .shell
+                        .panel
+                        .kind
+                        .is_some()
             }
             Osk => self.osk_under(pos) || self.osk.menu.is_open(),
             Dock => self.dock_takes(here, pos),
             Pip => self.pip_at(pos).is_some(),
-            DrawerBar => self.drawer_at(pos).is_some_and(|(i, part)| part != crate::drawer::Part::Body || self.drawers.slot_is_empty(i)),
+            DrawerBar => self.drawer_at(pos).is_some_and(|(i, part)| {
+                part != crate::drawer::Part::Body || self.drawers.slot_is_empty(i)
+            }),
             Drawer => self.drawer_at(pos).is_some(),
             Tiles => self.seam_at(pos).is_some(),
             Home => self.displays.list[here.display].desk.shell.view == View::Home,
             Overview => self.displays.list[here.display].desk.shell.view == View::Overview,
             Overlay => self.layer_surface_under(pos, &[Layer::Overlay]).is_some(),
-            Top => !self.fullscreen_over(pos) && self.layer_surface_under(pos, &[Layer::Top]).is_some(),
+            Top => {
+                !self.fullscreen_over(pos) && self.layer_surface_under(pos, &[Layer::Top]).is_some()
+            }
             Modal | Windows => true,
             _ => false,
         }
@@ -538,14 +616,23 @@ impl Subline {
     pub fn surface_is_clients(&self, id: SurfaceId) -> bool {
         match id {
             Overlay | Top | Pip | Drawer | Windows => true,
-            Modal => self.modal() == Some(ModalKind::Lock) && self.lock.holder == crate::lock::Holder::Client,
+            Modal => {
+                self.modal() == Some(ModalKind::Lock)
+                    && self.lock.holder == crate::lock::Holder::Client
+            }
             _ => false,
         }
     }
 
     /// The wheel over surface `id` of display `here`: true if the shell took it (whatever it
     /// does with it, it never goes on to the window under it).
-    pub fn surface_wheel(&mut self, here: &Here, id: SurfaceId, pos: Point<f64, Logical>, delta: Point<f64, Logical>) -> bool {
+    pub fn surface_wheel(
+        &mut self,
+        here: &Here,
+        id: SurfaceId,
+        pos: Point<f64, Logical>,
+        delta: Point<f64, Logical>,
+    ) -> bool {
         if self.surface_is_clients(id) {
             return false;
         }
@@ -565,7 +652,12 @@ impl Subline {
     }
 
     /// The right button over surface `id` of display `here`: true if the shell took it.
-    pub fn surface_secondary(&mut self, here: &Here, id: SurfaceId, pos: Point<f64, Logical>) -> bool {
+    pub fn surface_secondary(
+        &mut self,
+        here: &Here,
+        id: SurfaceId,
+        pos: Point<f64, Logical>,
+    ) -> bool {
         if self.surface_is_clients(id) {
             return false;
         }
@@ -626,7 +718,9 @@ impl Subline {
             (Banner, Some(here)) => self.banner_touch(here, t_us, event),
             (Panel, Some(here)) => self.panel_touch(here, t_us, event),
             (Osk, _) => self.osk_touch(t_us, event),
-            (Modal, here) if self.modal() == Some(ModalKind::Lock) => self.lock_touch(here, t_us, event),
+            (Modal, here) if self.modal() == Some(ModalKind::Lock) => {
+                self.lock_touch(here, t_us, event)
+            }
             (Modal, Some(here)) => self.greeter_touch(here, t_us, event),
             (Overlay | Top, _) => self.forward_touch(t_us, event),
             (Dock, Some(here)) => self.dock_touch(here, t_us, event),
@@ -727,7 +821,13 @@ impl Subline {
     }
 
     /// The display's elements, front first.
-    pub fn surfaces_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
+    pub fn surfaces_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+        laps: &mut Laps,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -737,17 +837,37 @@ impl Subline {
         let (keyboard, touch) = (here.keyboard, here.touch);
         let mut elements = Vec::new();
         let leaving = !modal && self.lock_leaving();
-        for surface in SURFACES.iter().filter(|s| (s.id.takes_part(modal) || (leaving && s.id == Modal)) && (!here.pad || matches!(s.id, TopBar | Panel | Osk | InputPad))) {
+        for surface in SURFACES.iter().filter(|s| {
+            (s.id.takes_part(modal) || (leaving && s.id == Modal))
+                && (!here.pad || matches!(s.id, TopBar | Panel | Osk | InputPad))
+        }) {
             match surface.id {
-                Cursor if !self.picker.snapping => elements.extend(self.cursor_elements(renderer, scale, view)),
+                Cursor if !self.picker.snapping => {
+                    elements.extend(self.cursor_elements(renderer, scale, view))
+                }
                 DragIcon => elements.extend(self.dnd_elements(renderer, scale, view)),
-                Osd if keyboard => elements.extend(self.parts(here, |p| p.osd.render(&p.cx, &mut draw!(p, renderer, scale), p.providers))),
-                Switcher if keyboard => elements.extend(self.parts(here, |p| p.switcher.render(&p.cx, &mut draw!(p, renderer, scale), p.home))),
-                Chooser => elements.extend(self.parts(here, |p| p.chooser.render(&p.cx, &mut draw!(p, renderer, scale), p.home))),
-                Capture => elements.extend(self.parts(here, |p| p.capture_mode.render(&p.cx, &mut draw!(p, renderer, scale)))),
-                Picker => elements.extend(self.parts(here, |p| p.picker.render(&p.cx, &mut draw!(p, renderer, scale)))),
+                Osd if keyboard => elements.extend(self.parts(here, |p| {
+                    p.osd
+                        .render(&p.cx, &mut draw!(p, renderer, scale), p.providers)
+                })),
+                Switcher if keyboard => elements.extend(self.parts(here, |p| {
+                    p.switcher
+                        .render(&p.cx, &mut draw!(p, renderer, scale), p.home)
+                })),
+                Chooser => elements.extend(self.parts(here, |p| {
+                    p.chooser
+                        .render(&p.cx, &mut draw!(p, renderer, scale), p.home)
+                })),
+                Capture => elements.extend(self.parts(here, |p| {
+                    p.capture_mode.render(&p.cx, &mut draw!(p, renderer, scale))
+                })),
+                Picker => elements.extend(self.parts(here, |p| {
+                    p.picker.render(&p.cx, &mut draw!(p, renderer, scale))
+                })),
                 Join => elements.extend(self.join_elements(here, renderer, scale)),
-                Tour => elements.extend(self.parts(here, |p| p.tour.render(&p.cx, &mut draw!(p, renderer, scale)))),
+                Tour => elements.extend(self.parts(here, |p| {
+                    p.tour.render(&p.cx, &mut draw!(p, renderer, scale))
+                })),
                 TopBar => elements.extend(self.top_bar_elements(here, renderer, scale)),
                 Panel => elements.extend(self.panel_elements(here, renderer, scale)),
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
@@ -756,14 +876,22 @@ impl Subline {
                         let Desk { moves, motion, .. } = &*p.desk;
                         let mut draw = draw!(p, renderer, scale);
                         let mut shown = moves.map.render(&p.cx, &mut draw, motion);
-                        shown.extend(moves.blocked.iter().flat_map(|b| b.render(&p.cx, &mut draw)));
+                        shown.extend(
+                            moves
+                                .blocked
+                                .iter()
+                                .flat_map(|b| b.render(&p.cx, &mut draw)),
+                        );
                         shown
                     }));
                     elements.extend(self.carried_elements(here, renderer, scale));
                 }
                 Osk => {
                     // Down, it will most likely come up first on the first touch display.
-                    if here.osk || (self.osk_shown().is_none() && self.touch_displays().first() == Some(&here.display)) {
+                    if here.osk
+                        || (self.osk_shown().is_none()
+                            && self.touch_displays().first() == Some(&here.display))
+                    {
                         self.osk_prepare(&here.output, scale);
                     }
                     if modal || here.osk {
@@ -772,19 +900,45 @@ impl Subline {
                         self.osk_bake_ahead(&here.output, renderer, scale);
                     }
                 }
-                InputPad if here.pad => elements.extend(self.input_pad_elements(here, renderer, scale)),
-                Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(&here.output, renderer, scale)),
-                Modal if !modal => elements.extend(self.lock_leaving_elements(&here.output, renderer, scale)),
+                InputPad if here.pad => {
+                    elements.extend(self.input_pad_elements(here, renderer, scale))
+                }
+                Modal if held == Some(ModalKind::Lock) => {
+                    elements.extend(self.lock_elements(&here.output, renderer, scale))
+                }
+                Modal if !modal => {
+                    elements.extend(self.lock_leaving_elements(&here.output, renderer, scale))
+                }
                 Modal => elements.extend(self.greeter_elements(here, renderer, scale)),
-                Overlay => self.layer_elements(&here.output, renderer, scale, Layer::Overlay, &mut elements),
-                Top => self.layer_elements(&here.output, renderer, scale, Layer::Top, &mut elements),
-                Bottom => self.layer_elements(&here.output, renderer, scale, Layer::Bottom, &mut elements),
-                Background => self.layer_elements(&here.output, renderer, scale, Layer::Background, &mut elements),
+                Overlay => self.layer_elements(
+                    &here.output,
+                    renderer,
+                    scale,
+                    Layer::Overlay,
+                    &mut elements,
+                ),
+                Top => {
+                    self.layer_elements(&here.output, renderer, scale, Layer::Top, &mut elements)
+                }
+                Bottom => {
+                    self.layer_elements(&here.output, renderer, scale, Layer::Bottom, &mut elements)
+                }
+                Background => self.layer_elements(
+                    &here.output,
+                    renderer,
+                    scale,
+                    Layer::Background,
+                    &mut elements,
+                ),
                 Dock => elements.extend(self.dock_elements(here, renderer, scale)),
                 Pip => elements.extend(self.pip_elements(here, renderer, scale)),
                 Drawer => elements.extend(self.drawers_elements(here, renderer, scale)),
                 Fullscreen => elements.extend(self.fullscreen_elements(here, renderer, scale)),
-                Hints if touch => elements.extend(self.hint_elements(here, scale).into_iter().map(ShellElement::Solid)),
+                Hints if touch => elements.extend(
+                    self.hint_elements(here, scale)
+                        .into_iter()
+                        .map(ShellElement::Solid),
+                ),
                 Home => elements.extend(self.home_elements(here, renderer, scale)),
                 Cover => elements.extend(self.cover_elements(here, renderer, scale)),
                 Tiles => {
@@ -819,7 +973,9 @@ pub struct Memo<K, T> {
 
 impl<K, T> Default for Memo<K, T> {
     fn default() -> Self {
-        Self { slot: RefCell::new(None) }
+        Self {
+            slot: RefCell::new(None),
+        }
     }
 }
 
@@ -853,16 +1009,42 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Join, Overlay, TopBar, Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, DrawerBar, Drawer, Fullscreen, Hints, Top, Home, Cover, Tiles,
-                Overview, Windows, Bottom, Background, Wallpaper
+                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Join, Overlay, TopBar,
+                Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, DrawerBar,
+                Drawer, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview, Windows, Bottom,
+                Background, Wallpaper
             ]
         );
-        assert_eq!(claim_order(), [Chooser, Capture, Picker, Join, Banner, Tour, Panel, Overlay, Osk, Modal, Dock, Pip, DrawerBar, Drawer, Top, Tiles, Home, Overview, Windows]);
-        let modal: Vec<SurfaceId> = claim_order().iter().copied().filter(|id| id.takes_part(true)).collect();
-        assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
-        assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap]);
-        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher, Windows, Capture, Picker, Tour, Join, Drawer]);
-        let drawn_in_modal: Vec<SurfaceId> = stack.into_iter().filter(|id| id.takes_part(true)).collect();
+        assert_eq!(
+            claim_order(),
+            [
+                Chooser, Capture, Picker, Join, Banner, Tour, Panel, Overlay, Osk, Modal, Dock,
+                Pip, DrawerBar, Drawer, Top, Tiles, Home, Overview, Windows
+            ]
+        );
+        let modal: Vec<SurfaceId> = claim_order()
+            .iter()
+            .copied()
+            .filter(|id| id.takes_part(true))
+            .collect();
+        assert_eq!(
+            modal,
+            [Osk, Modal],
+            "the keyboard, then the greeter or the lock"
+        );
+        assert_eq!(
+            display_ticks(),
+            [Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap]
+        );
+        assert_eq!(
+            ticks(),
+            [
+                Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher, Windows, Capture, Picker,
+                Tour, Join, Drawer
+            ]
+        );
+        let drawn_in_modal: Vec<SurfaceId> =
+            stack.into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(drawn_in_modal, [Cursor, Osk, Modal]);
     }
 
@@ -875,12 +1057,20 @@ mod tests {
         assert_eq!(memo.get((now, 0), &1), Some(7));
         assert_eq!(memo.get((now, 1), &1), None, "a redraw asked for since");
         assert_eq!(memo.get((now, 0), &2), None, "for something else");
-        assert_eq!(memo.get((now + std::time::Duration::from_millis(16), 0), &1), None, "the next frame");
+        assert_eq!(
+            memo.get((now + std::time::Duration::from_millis(16), 0), &1),
+            None,
+            "the next frame"
+        );
     }
 
     #[test]
     fn every_rank_is_used_once() {
-        for rank in [|s: &Surface| s.claim, |s: &Surface| s.display_tick, |s: &Surface| s.tick] {
+        for rank in [
+            |s: &Surface| s.claim,
+            |s: &Surface| s.display_tick,
+            |s: &Surface| s.tick,
+        ] {
             let mut ranks: Vec<u8> = SURFACES.iter().filter_map(rank).collect();
             ranks.sort();
             assert_eq!(ranks, (0..ranks.len() as u8).collect::<Vec<_>>());

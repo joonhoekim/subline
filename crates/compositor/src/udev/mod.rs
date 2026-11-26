@@ -80,7 +80,13 @@ pub struct Place {
     pub seat: Option<String>,
 }
 
-pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place: Place, rotation: Rotation, scale: f64) -> Result<Backend, Box<dyn std::error::Error>> {
+pub fn init(
+    event_loop: &mut EventLoop<'static, State>,
+    sub: &mut Subline,
+    place: Place,
+    rotation: Rotation,
+    scale: f64,
+) -> Result<Backend, Box<dyn std::error::Error>> {
     let (mut session, session_events) = open_seat()?;
     let seat = place.seat.unwrap_or_else(|| session.seat());
     // primary_gpu prefers a card with a render node: a virtual one (vkms) never wins over the
@@ -93,7 +99,10 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
         },
     };
     tracing::info!(?path, seat, "drm device");
-    let fd = session.open(&path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK)?;
+    let fd = session.open(
+        &path,
+        OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
+    )?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
     let (drm, drm_events) = DrmDevice::new(fd.clone(), true)?;
     let device_id = drm.device_id();
@@ -104,31 +113,39 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
     let mut renderer = unsafe { GlesRenderer::new(context)? };
     let stages = crate::gpu::GpuStages::new(&mut renderer)?;
 
-    let mut libinput = Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
-    libinput.udev_assign_seat(&seat).map_err(|()| "libinput could not take the seat")?;
+    let mut libinput =
+        Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
+    libinput
+        .udev_assign_seat(&seat)
+        .map_err(|()| "libinput could not take the seat")?;
 
     sub.rotation.current = rotation;
     let handle = event_loop.handle();
 
     let mut dropped = Vec::new();
-    handle.insert_source(LibinputInputBackend::new(libinput.clone()), move |event, _, state| {
-        if touch_dropped(state, &mut dropped, &event) {
-            return;
-        }
-        match &event {
-            InputEvent::DeviceAdded { device } => state.input_device_added(device.clone()),
-            InputEvent::DeviceRemoved { device } => state.input_device_removed(device),
-            InputEvent::TouchDown { event } => state.touch_device = Some(smithay::backend::input::Event::device(event)),
-            _ => {}
-        }
-        state.process_input_event(event);
-        if let Some(vt) = state.vt_request.take()
-            && let Some(udev) = udev(state)
-            && let Err(err) = udev.session.change_vt(vt)
-        {
-            tracing::warn!(vt, ?err, "VT switch failed");
-        }
-    })?;
+    handle.insert_source(
+        LibinputInputBackend::new(libinput.clone()),
+        move |event, _, state| {
+            if touch_dropped(state, &mut dropped, &event) {
+                return;
+            }
+            match &event {
+                InputEvent::DeviceAdded { device } => state.input_device_added(device.clone()),
+                InputEvent::DeviceRemoved { device } => state.input_device_removed(device),
+                InputEvent::TouchDown { event } => {
+                    state.touch_device = Some(smithay::backend::input::Event::device(event))
+                }
+                _ => {}
+            }
+            state.process_input_event(event);
+            if let Some(vt) = state.vt_request.take()
+                && let Some(udev) = udev(state)
+                && let Err(err) = udev.session.change_vt(vt)
+            {
+                tracing::warn!(vt, ?err, "VT switch failed");
+            }
+        },
+    )?;
 
     handle.insert_source(drm_events, move |event, metadata, state| match event {
         DrmEvent::VBlank(crtc) => {
@@ -142,11 +159,17 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
                 DrmEventTime::Monotonic(time) if !time.is_zero() => Some(Shown {
                     time,
                     seq: m.sequence as u64,
-                    flags: wp_presentation_feedback::Kind::Vsync | wp_presentation_feedback::Kind::HwClock | wp_presentation_feedback::Kind::HwCompletion,
+                    flags: wp_presentation_feedback::Kind::Vsync
+                        | wp_presentation_feedback::Kind::HwClock
+                        | wp_presentation_feedback::Kind::HwCompletion,
                 }),
                 _ => None,
             });
-            let shown = shown.unwrap_or_else(|| Shown { time: state.frames.clock.now().into(), seq: 0, flags: wp_presentation_feedback::Kind::Vsync });
+            let shown = shown.unwrap_or_else(|| Shown {
+                time: state.frames.clock.now().into(),
+                seq: 0,
+                flags: wp_presentation_feedback::Kind::Vsync,
+            });
             state.sub.frame_shown(&output, Some(shown));
         }
         DrmEvent::Error(err) => {
@@ -207,7 +230,8 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
     }
 
     // The top bar's clock turns over each minute: woken just past it, not every 20 s.
-    let to_minute = || Duration::from_millis((60 - crate::time::now().second.min(59) as u64) * 1000 + 50);
+    let to_minute =
+        || Duration::from_millis((60 - crate::time::now().second.min(59) as u64) * 1000 + 50);
     handle.insert_source(Timer::from_duration(to_minute()), move |_, _, state| {
         state.request_redraw();
         TimeoutAction::ToDuration(to_minute())
@@ -234,7 +258,13 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
 }
 
 /// A restart's new image may ask before logind has seen the old one let go: it asks again.
-fn open_seat() -> Result<(LibSeatSession, smithay::backend::session::libseat::LibSeatSessionNotifier), Box<dyn std::error::Error>> {
+fn open_seat() -> Result<
+    (
+        LibSeatSession,
+        smithay::backend::session::libseat::LibSeatSessionNotifier,
+    ),
+    Box<dyn std::error::Error>,
+> {
     let deadline = crate::restart::restarted().map(|_| Instant::now() + SEAT_WAIT);
     loop {
         match LibSeatSession::new() {
@@ -257,17 +287,19 @@ pub fn start(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     state.request_redraw();
     if crate::restart::restarted().is_some() {
         // Never a black screen: without a frame the session ends and the display manager shows.
-        state.loop_handle.insert_source(Timer::from_duration(FIRST_FLIP_WAIT), |_, _, state| {
-            if let Some(udev) = udev(state)
-                && udev.live()
-                && udev.flips == 0
-            {
-                tracing::error!("restart: no frame shown; exiting");
-                crate::log::flush();
-                std::process::exit(1);
-            }
-            TimeoutAction::Drop
-        })?;
+        state
+            .loop_handle
+            .insert_source(Timer::from_duration(FIRST_FLIP_WAIT), |_, _, state| {
+                if let Some(udev) = udev(state)
+                    && udev.live()
+                    && udev.flips == 0
+                {
+                    tracing::error!("restart: no frame shown; exiting");
+                    crate::log::flush();
+                    std::process::exit(1);
+                }
+                TimeoutAction::Drop
+            })?;
     }
     Ok(())
 }
@@ -275,7 +307,14 @@ pub fn start(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
 /// Whether a touch goes nowhere: it lands on a display not shown, as the built-in panel when only
 /// the monitor is on. Its moves and lift go with it (`dropped`); each touch device numbers its
 /// own slots.
-fn touch_dropped(state: &Subline, dropped: &mut Vec<(smithay::reexports::input::Device, smithay::backend::input::TouchSlot)>, event: &InputEvent<LibinputInputBackend>) -> bool {
+fn touch_dropped(
+    state: &Subline,
+    dropped: &mut Vec<(
+        smithay::reexports::input::Device,
+        smithay::backend::input::TouchSlot,
+    )>,
+    event: &InputEvent<LibinputInputBackend>,
+) -> bool {
     use smithay::backend::input::{Event, TouchEvent};
     match event {
         InputEvent::TouchDown { event } => {

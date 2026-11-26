@@ -34,7 +34,10 @@ const PATH: &str = "/org/freedesktop/portal/desktop";
 pub enum Message {
     Served,
     Inhibit(inhibit::Inhibit),
-    Monitor { session: OwnedObjectPath, caller: String },
+    Monitor {
+        session: OwnedObjectPath,
+        caller: String,
+    },
     Shortcuts(shortcuts::Message),
     /// A request or session the portal closed.
     Closed(OwnedObjectPath),
@@ -102,7 +105,11 @@ impl Session {
 }
 
 /// Serves `object` at `path` from inside a call, for as long as it is not taken away.
-async fn hold<T: zbus::object_server::Interface>(server: &ObjectServer, path: &OwnedObjectPath, object: T) -> bool {
+async fn hold<T: zbus::object_server::Interface>(
+    server: &ObjectServer,
+    path: &OwnedObjectPath,
+    object: T,
+) -> bool {
     match server.at(path.as_ref(), object).await {
         Ok(added) => added,
         Err(err) => {
@@ -115,16 +122,22 @@ async fn hold<T: zbus::object_server::Interface>(server: &ObjectServer, path: &O
 /// Hears connections leave the bus; the portal's requests and sessions go with theirs.
 fn watch_gone(conn: &Connection, tell: Tell) {
     let conn = conn.clone();
-    let _ = std::thread::Builder::new().name("portal-gone".into()).spawn(move || {
-        let Ok(proxy) = zbus::blocking::fdo::DBusProxy::new(&conn) else { return };
-        let Ok(changes) = proxy.receive_name_owner_changed() else { return };
-        for change in changes {
-            let Ok(args) = change.args() else { continue };
-            if args.new_owner().is_none() && args.name().starts_with(':') {
-                tell.send(Message::Gone(args.name().to_string()));
+    let _ = std::thread::Builder::new()
+        .name("portal-gone".into())
+        .spawn(move || {
+            let Ok(proxy) = zbus::blocking::fdo::DBusProxy::new(&conn) else {
+                return;
+            };
+            let Ok(changes) = proxy.receive_name_owner_changed() else {
+                return;
+            };
+            for change in changes {
+                let Ok(args) = change.args() else { continue };
+                if args.new_owner().is_none() && args.name().starts_with(':') {
+                    tell.send(Message::Gone(args.name().to_string()));
+                }
             }
-        }
-    });
+        });
 }
 
 impl Subline {
@@ -143,25 +156,27 @@ impl Subline {
         self.portal.out = Some(out);
         let tell = Tell(Arc::new(Mutex::new(tx)));
         let appearance = self.portal.appearance.clone();
-        let spawned = std::thread::Builder::new().name("portal".into()).spawn(move || {
-            let built = zbus::blocking::connection::Builder::session()
-                .and_then(|b| b.serve_at(PATH, wallpaper::Wallpaper))
-                .and_then(|b| b.serve_at(PATH, settings::Settings(appearance)))
-                .and_then(|b| b.serve_at(PATH, inhibit::Backend(tell.clone())))
-                .and_then(|b| b.serve_at(PATH, shortcuts::Backend(tell.clone())))
-                .and_then(|b| b.name(NAME))
-                .and_then(|b| b.build());
-            match built {
-                Ok(conn) => {
-                    watch_gone(&conn, tell.clone());
-                    tell.send(Message::Served);
-                    for f in todo {
-                        f(&conn);
+        let spawned = std::thread::Builder::new()
+            .name("portal".into())
+            .spawn(move || {
+                let built = zbus::blocking::connection::Builder::session()
+                    .and_then(|b| b.serve_at(PATH, wallpaper::Wallpaper))
+                    .and_then(|b| b.serve_at(PATH, settings::Settings(appearance)))
+                    .and_then(|b| b.serve_at(PATH, inhibit::Backend(tell.clone())))
+                    .and_then(|b| b.serve_at(PATH, shortcuts::Backend(tell.clone())))
+                    .and_then(|b| b.name(NAME))
+                    .and_then(|b| b.build());
+                match built {
+                    Ok(conn) => {
+                        watch_gone(&conn, tell.clone());
+                        tell.send(Message::Served);
+                        for f in todo {
+                            f(&conn);
+                        }
                     }
+                    Err(err) => tracing::warn!(%err, "no portal backend"),
                 }
-                Err(err) => tracing::warn!(%err, "no portal backend"),
-            }
-        });
+            });
         if let Err(err) = spawned {
             tracing::warn!(%err, "no portal backend");
         }
@@ -175,8 +190,13 @@ impl Subline {
     }
 
     /// A signal of the backend's, to whoever listens.
-    fn portal_signal<B>(&self, path: OwnedObjectPath, iface: &'static str, member: &'static str, body: B)
-    where
+    fn portal_signal<B>(
+        &self,
+        path: OwnedObjectPath,
+        iface: &'static str,
+        member: &'static str,
+        body: B,
+    ) where
         B: serde::Serialize + zbus::zvariant::DynamicType + Send + 'static,
     {
         self.portal_do(move |conn| {
@@ -192,7 +212,13 @@ impl Subline {
             let server = conn.object_server();
             let _ = server.remove::<Request, _>(&path);
             if server.remove::<Session, _>(&path).unwrap_or(false) {
-                let _ = conn.emit_signal(None::<()>, &path, "org.freedesktop.impl.portal.Session", "Closed", &());
+                let _ = conn.emit_signal(
+                    None::<()>,
+                    &path,
+                    "org.freedesktop.impl.portal.Session",
+                    "Closed",
+                    &(),
+                );
             }
         });
     }
@@ -216,7 +242,13 @@ impl Subline {
             }
             Message::Gone(name) => {
                 let mut paths = self.portal.inhibits.of_caller(&name);
-                paths.extend(self.portal.monitors.iter().filter(|(_, c)| *c == name).map(|(p, _)| p.clone()));
+                paths.extend(
+                    self.portal
+                        .monitors
+                        .iter()
+                        .filter(|(_, c)| *c == name)
+                        .map(|(p, _)| p.clone()),
+                );
                 paths.extend(self.portal.shortcuts.sessions_of(&name));
                 for path in paths {
                     self.portal_closed(&path);
@@ -244,7 +276,12 @@ impl Subline {
         }
         for ((key, value), (_, was)) in new.values().into_iter().zip(old.values()) {
             if value != was {
-                self.portal_signal(PATH.try_into().unwrap(), settings::SETTINGS, "SettingChanged", (settings::APPEARANCE, key, Value::from(value)));
+                self.portal_signal(
+                    PATH.try_into().unwrap(),
+                    settings::SETTINGS,
+                    "SettingChanged",
+                    (settings::APPEARANCE, key, Value::from(value)),
+                );
             }
         }
     }
@@ -257,9 +294,25 @@ impl Subline {
     }
 
     fn portal_monitor_tell(&self, session: OwnedObjectPath, locked: bool) {
-        let state: std::collections::HashMap<&str, Value> = [("screensaver-active", Value::from(locked)), ("session-state", Value::from(1u32))].into();
-        let state: std::collections::HashMap<String, zbus::zvariant::OwnedValue> =
-            state.into_iter().map(|(k, v)| (k.to_owned(), zbus::zvariant::OwnedValue::try_from(v).expect("no fds"))).collect();
-        self.portal_signal(PATH.try_into().unwrap(), inhibit::IFACE, "StateChanged", (session, state));
+        let state: std::collections::HashMap<&str, Value> = [
+            ("screensaver-active", Value::from(locked)),
+            ("session-state", Value::from(1u32)),
+        ]
+        .into();
+        let state: std::collections::HashMap<String, zbus::zvariant::OwnedValue> = state
+            .into_iter()
+            .map(|(k, v)| {
+                (
+                    k.to_owned(),
+                    zbus::zvariant::OwnedValue::try_from(v).expect("no fds"),
+                )
+            })
+            .collect();
+        self.portal_signal(
+            PATH.try_into().unwrap(),
+            inhibit::IFACE,
+            "StateChanged",
+            (session, state),
+        );
     }
 }

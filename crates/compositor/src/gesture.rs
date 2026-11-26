@@ -1,6 +1,8 @@
 use std::time::Instant;
 
-use subline_gesture::{Axis, Edge, EdgeAction, EdgeZone, Ladder, Output, TouchEvent, projected, rubber_band};
+use subline_gesture::{
+    Axis, Edge, EdgeAction, EdgeZone, Ladder, Output, TouchEvent, projected, rubber_band,
+};
 use subline_ipc::{Action, EdgeOutcome, View};
 
 use crate::bsp::Dir;
@@ -74,7 +76,11 @@ pub fn dir_of(axis: Axis, towards: isize) -> Dir {
 }
 
 /// What the stage a pull landed on is, for the thing it pulls.
-fn landed(action: EdgeAction, outcome: subline_gesture::EdgeOutcome, config: &subline_gesture::Config) -> EdgeOutcome {
+fn landed(
+    action: EdgeAction,
+    outcome: subline_gesture::EdgeOutcome,
+    config: &subline_gesture::Config,
+) -> EdgeOutcome {
     let stage = match outcome {
         subline_gesture::EdgeOutcome::Tap => return EdgeOutcome::Tap,
         subline_gesture::EdgeOutcome::Stage(stage) => stage,
@@ -192,7 +198,9 @@ impl Subline {
         if matches!(event, TouchEvent::Down { .. }) {
             self.cursor.visible = false;
             let device = self.touch_device.take();
-            let touched = device.and_then(|d| self.touch_display_of(&d)).or_else(|| self.touch_displays().first().copied());
+            let touched = device
+                .and_then(|d| self.touch_display_of(&d))
+                .or_else(|| self.touch_displays().first().copied());
             if let Some(i) = touched
                 && !self.touching()
             {
@@ -200,15 +208,25 @@ impl Subline {
             }
         }
         // Nothing new starts while the screen turns; lifts still go through.
-        if self.rotation.turning && matches!(event, TouchEvent::Down { .. } | TouchEvent::Motion { .. }) {
+        if self.rotation.turning
+            && matches!(event, TouchEvent::Down { .. } | TouchEvent::Motion { .. })
+        {
             return;
         }
         // The rotation is the main display's; a touch monitor stands as it is.
         let event = self.turned_touch(self.current_index().unwrap_or(0), event);
         match event {
-            TouchEvent::Cancel => tracing::debug!(t_us, swiping = self.recognizer.is_swiping(), "touch cancelled by the backend"),
-            TouchEvent::Down { slot, x, y } => tracing::debug!(slot, x, y, before = ?self.recognizer.fingers(), "touch down"),
-            TouchEvent::Up { slot } => tracing::debug!(slot, before = ?self.recognizer.fingers(), "touch up"),
+            TouchEvent::Cancel => tracing::debug!(
+                t_us,
+                swiping = self.recognizer.is_swiping(),
+                "touch cancelled by the backend"
+            ),
+            TouchEvent::Down { slot, x, y } => {
+                tracing::debug!(slot, x, y, before = ?self.recognizer.fingers(), "touch down")
+            }
+            TouchEvent::Up { slot } => {
+                tracing::debug!(slot, before = ?self.recognizer.fingers(), "touch up")
+            }
             _ => {}
         }
         let outputs = self.recognizer.handle(t_us, event);
@@ -219,7 +237,11 @@ impl Subline {
     /// the backend cancels the touch: a lock coming mid-gesture leaves nothing half done under it.
     pub fn touch_cancel_all(&mut self) {
         self.shell_pointer = false;
-        let clock = if self.caps.libinput { self.monotonic() } else { self.start_time.elapsed() };
+        let clock = if self.caps.libinput {
+            self.monotonic()
+        } else {
+            self.start_time.elapsed()
+        };
         self.on_touch(clock.as_micros() as u64, TouchEvent::Cancel);
     }
 
@@ -233,10 +255,31 @@ impl Subline {
                     Output::Late { t_us, event } => self.surfaces_touch(t_us, event),
                     Output::CancelApp => self.surfaces_touch(t_us, TouchEvent::Cancel),
                     // Only the bottom edge, and only to unlock: it brings up the keyboard.
-                    Output::EdgeBegin { edge: edge @ Edge::Bottom, zone, action, .. } if lock => self.edge = Some(EdgePull { zone: EdgeZone { edge, zone }, action, progress: 0.0 }),
-                    Output::EdgeUpdate { progress } if lock && self.edge.is_some() => self.lock_edge(t_us, Some(progress), false),
-                    Output::EdgeEnd { .. } if lock && self.edge.take().is_some() => self.lock_edge(t_us, None, true),
-                    Output::EdgeBegin { .. } | Output::SwipeBegin { .. } | Output::PinchBegin { .. } if lock => self.cue(crate::feedback::Cue::Refused),
+                    Output::EdgeBegin {
+                        edge: edge @ Edge::Bottom,
+                        zone,
+                        action,
+                        ..
+                    } if lock => {
+                        self.edge = Some(EdgePull {
+                            zone: EdgeZone { edge, zone },
+                            action,
+                            progress: 0.0,
+                        })
+                    }
+                    Output::EdgeUpdate { progress } if lock && self.edge.is_some() => {
+                        self.lock_edge(t_us, Some(progress), false)
+                    }
+                    Output::EdgeEnd { .. } if lock && self.edge.take().is_some() => {
+                        self.lock_edge(t_us, None, true)
+                    }
+                    Output::EdgeBegin { .. }
+                    | Output::SwipeBegin { .. }
+                    | Output::PinchBegin { .. }
+                        if lock =>
+                    {
+                        self.cue(crate::feedback::Cue::Refused)
+                    }
                     _ => {}
                 }
             }
@@ -265,7 +308,12 @@ impl Subline {
                     };
                     // The window's lower edge stays under the fingers: zoom about the center moves
                     // it by half the screen height per unit.
-                    self.gesture_begin(fingers, gesture, self.extent(axis), 2.0 / self.extent(Axis::Vertical));
+                    self.gesture_begin(
+                        fingers,
+                        gesture,
+                        self.extent(axis),
+                        2.0 / self.extent(Axis::Vertical),
+                    );
                 }
                 Output::PinchBegin { fingers, spread } => {
                     tracing::debug!(fingers, spread, slots = ?self.recognizer.fingers(), "pinch begin");
@@ -288,20 +336,31 @@ impl Subline {
                     Some(Swipe::Action(_)) => self.action_swipe_end(delta, velocity),
                     None => self.swipe_end(delta, velocity),
                 },
-                Output::EdgeBegin { edge, zone, action, along } => {
-                    self.edge = Some(EdgePull { zone: EdgeZone { edge, zone }, action, progress: 0.0 });
+                Output::EdgeBegin {
+                    edge,
+                    zone,
+                    action,
+                    along,
+                } => {
+                    self.edge = Some(EdgePull {
+                        zone: EdgeZone { edge, zone },
+                        action,
+                        progress: 0.0,
+                    });
                     if edge == Edge::Top {
                         self.top_zone = Some(self.top_zone_at(along));
                         self.top_unseen = !self.top_bar_shown_at_hand();
                     }
                     if action == EdgeAction::Keyboard && self.osk.is_up() {
-                        self.recognizer.set_ladder(Ladder::keyboard(&self.recognizer.config, false));
+                        self.recognizer
+                            .set_ladder(Ladder::keyboard(&self.recognizer.config, false));
                     }
                     if action == EdgeAction::Drawer {
                         self.drawer_pull_begin(EdgeZone { edge, zone });
                     }
                     if action == EdgeAction::Zoom {
-                        self.recognizer.set_ladder(Ladder::zoom(&self.recognizer.config, self.whole_stage()));
+                        self.recognizer
+                            .set_ladder(Ladder::zoom(&self.recognizer.config, self.whole_stage()));
                         if !self.desk().shell.whole {
                             self.whole_pan_reset();
                         }
@@ -312,13 +371,17 @@ impl Subline {
                         pull.progress = progress;
                         let action = pull.action;
                         match action {
-                            EdgeAction::DockHome if self.desk().shell.view == View::Home => self.empty_edge_drag(progress),
+                            EdgeAction::DockHome if self.desk().shell.view == View::Home => {
+                                self.empty_edge_drag(progress)
+                            }
                             EdgeAction::DockHome if self.desk().shell.view == View::Cell => {
                                 let (zoom, presence) = self.bottom_drag_camera(progress);
                                 self.desk_mut().camera.drag(zoom, presence);
                             }
                             EdgeAction::DockHome => {}
-                            EdgeAction::Zoom | EdgeAction::Notifications | EdgeAction::ControlCenter => self.top_edge_drag(action, progress),
+                            EdgeAction::Zoom
+                            | EdgeAction::Notifications
+                            | EdgeAction::ControlCenter => self.top_edge_drag(action, progress),
                             EdgeAction::Keyboard => self.osk_edge_drag(progress),
                             EdgeAction::Drawer => self.drawer_pull(progress),
                             EdgeAction::Once => {}
@@ -327,18 +390,41 @@ impl Subline {
                 }
                 Output::EdgeChange(_) => self.cue(crate::feedback::Cue::Tick),
                 Output::EdgeEnd { outcome, velocity } => {
-                    let Some(EdgePull { zone, action, progress }) = self.edge.take() else { continue };
+                    let Some(EdgePull {
+                        zone,
+                        action,
+                        progress,
+                    }) = self.edge.take()
+                    else {
+                        continue;
+                    };
                     let zoom_velocity = match action {
-                        EdgeAction::DockHome if self.desk().shell.view == View::Cell => carried(|p| Some(self.bottom_drag_camera(p).0), progress, velocity),
+                        EdgeAction::DockHome if self.desk().shell.view == View::Cell => {
+                            carried(|p| Some(self.bottom_drag_camera(p).0), progress, velocity)
+                        }
                         EdgeAction::Zoom => carried(|p| self.left_pull_zoom(p), progress, velocity),
                         _ => 0.0,
                     };
-                    self.displays.desk_mut().camera.release(zoom_velocity, Instant::now(), self.recognizer.config.spring_omega);
+                    self.displays.desk_mut().camera.release(
+                        zoom_velocity,
+                        Instant::now(),
+                        self.recognizer.config.spring_omega,
+                    );
                     let outcome = landed(action, outcome, &self.recognizer.config);
                     // A keyboard that came in with the finger goes on from where it is, not toggled.
-                    let followed = action == EdgeAction::Keyboard && self.osk_edge_let_go(outcome == EdgeOutcome::Keyboard, velocity);
+                    let followed = action == EdgeAction::Keyboard
+                        && self.osk_edge_let_go(outcome == EdgeOutcome::Keyboard, velocity);
                     let view = self.desk().shell.view;
-                    self.edge_outcome(Some(action), if followed { EdgeOutcome::Cancel } else { outcome }, progress, velocity);
+                    self.edge_outcome(
+                        Some(action),
+                        if followed {
+                            EdgeOutcome::Cancel
+                        } else {
+                            outcome
+                        },
+                        progress,
+                        velocity,
+                    );
                     // In another view the lifts of fingers resting beside the edge's would go to its
                     // surface, never to the app holding them. The cancel's motion skips the claims.
                     if self.desk().shell.view != view {
@@ -355,15 +441,24 @@ impl Subline {
                     // A drawer out already was pulled by nothing: its zone did nothing.
                     let outcome = if action == EdgeAction::Drawer {
                         let opens = outcome == EdgeOutcome::Drawer;
-                        if opens && self.drawers.pulling() && progress * self.recognizer.config.screen_mm.1 < self.recognizer.config.action_mm {
+                        if opens
+                            && self.drawers.pulling()
+                            && progress * self.recognizer.config.screen_mm.1
+                                < self.recognizer.config.action_mm
+                        {
                             self.cue(crate::feedback::Cue::Tick);
                         }
-                        if self.drawer_pull_end(opens, velocity) && opens { EdgeOutcome::Drawer } else { EdgeOutcome::Cancel }
+                        if self.drawer_pull_end(opens, velocity) && opens {
+                            EdgeOutcome::Drawer
+                        } else {
+                            EdgeOutcome::Cancel
+                        }
                     } else {
                         outcome
                     };
                     if outcome == EdgeOutcome::Action
-                        && let Some(bound) = self.edge_bounds[zone.edge as usize][zone.zone as usize].clone()
+                        && let Some(bound) =
+                            self.edge_bounds[zone.edge as usize][zone.zone as usize].clone()
                     {
                         // Carried there without the finger crossing the stop: the tick it missed.
                         let config = &self.recognizer.config;
@@ -391,13 +486,21 @@ impl Subline {
     /// its mirror in the overview zooms back in one. A four-finger gesture whose action cannot be
     /// done here does what three fingers would.
     fn gesture_bound(&self, fingers: usize, gesture: Gesture) -> GestureBound {
-        let counts: &[&str] = if fingers >= 4 { &["four", "three"] } else { &["three"] };
+        let counts: &[&str] = if fingers >= 4 {
+            &["four", "three"]
+        } else {
+            &["three"]
+        };
         let action = |count: &str, gesture: Gesture| {
-            let name = self.settings.choice(&format!("gestures.{count}.{}", gesture.name()));
+            let name = self
+                .settings
+                .choice(&format!("gestures.{count}.{}", gesture.name()));
             serde_json::from_value::<Action>(name.into()).ok()
         };
         for count in counts {
-            if self.desk().shell.view == View::Overview && action(count, gesture.mirror()) == Some(Action::Overview) {
+            if self.desk().shell.view == View::Overview
+                && action(count, gesture.mirror()) == Some(Action::Overview)
+            {
                 return GestureBound::LeaveOverview;
             }
             return match action(count, gesture) {
@@ -424,7 +527,11 @@ impl Subline {
         let on_screen = !self.touchpad.pad.is_active();
         let commit_over = |s: &Self, px: f64| {
             let config = &s.recognizer.config;
-            if on_screen { config.commit_of(px / s.mm(1.0)) } else { config.commit_fraction }
+            if on_screen {
+                config.commit_of(px / s.mm(1.0))
+            } else {
+                config.commit_fraction
+            }
         };
         // Content follows the fingers, so going towards the next cell moves the grid back.
         let gain = |axis, towards: isize| -(towards as f64) * along / self.extent(axis);
@@ -437,10 +544,16 @@ impl Subline {
                 self.leave_empty_home();
             }
             GestureBound::Overview | GestureBound::LeaveOverview => {
-                let sign = if bound == GestureBound::Overview { -1.0 } else { 1.0 };
+                let sign = if bound == GestureBound::Overview {
+                    -1.0
+                } else {
+                    1.0
+                };
                 let gain = sign * along * zoom_per_px / 2.0;
                 let from = match self.desk().shell.view {
-                    View::Overview if self.desk().shell.whole && !self.overview_fits() => Level::Whole,
+                    View::Overview if self.desk().shell.whole && !self.overview_fits() => {
+                        Level::Whole
+                    }
                     View::Overview => Level::Overview,
                     _ => Level::Cell,
                 };
@@ -456,12 +569,26 @@ impl Subline {
                 // A pinch keeps the content under the fingers whatever the screen's size.
                 let pinch = matches!(gesture, Gesture::PinchIn | Gesture::PinchOut);
                 let span = (self.level_zoom(to) - self.level_zoom(from)).abs() / zoom_per_px;
-                let commit = if pinch { self.recognizer.config.commit_fraction } else { commit_over(self, span) };
-                self.swipe = Some(Swipe::Zoom(ZoomSwipe { from, to, base: self.desk().camera.view_zoom(Instant::now()), gain, commit }));
+                let commit = if pinch {
+                    self.recognizer.config.commit_fraction
+                } else {
+                    commit_over(self, span)
+                };
+                self.swipe = Some(Swipe::Zoom(ZoomSwipe {
+                    from,
+                    to,
+                    base: self.desk().camera.view_zoom(Instant::now()),
+                    gain,
+                    commit,
+                }));
             }
             GestureBound::Action(action) => {
                 let mm = along * self.recognizer.config.screen_mm.1 / self.extent(Axis::Vertical);
-                self.swipe = Some(Swipe::Action(ActionSwipe { action, mm, past: false }));
+                self.swipe = Some(Swipe::Action(ActionSwipe {
+                    action,
+                    mm,
+                    past: false,
+                }));
             }
         }
     }
@@ -476,12 +603,22 @@ impl Subline {
 
     pub(crate) fn drag_begin(&mut self, axis: Axis, gain: f64, commit: f64) {
         let base = self.pan_drag(axis);
-        self.drag = Some(Drag { axis, base, gain, commit, past_commit: false, blocked: false, landing: 0 });
+        self.drag = Some(Drag {
+            axis,
+            base,
+            gain,
+            commit,
+            past_commit: false,
+            blocked: false,
+            landing: 0,
+        });
     }
 
     fn action_swipe_update(&mut self, delta: f64) {
         let limit = self.recognizer.config.action_mm;
-        let Some(Swipe::Action(swipe)) = &mut self.swipe else { return };
+        let Some(Swipe::Action(swipe)) = &mut self.swipe else {
+            return;
+        };
         let past = delta * swipe.mm > limit;
         if past != swipe.past {
             swipe.past = past;
@@ -490,9 +627,12 @@ impl Subline {
     }
 
     fn action_swipe_end(&mut self, delta: f64, velocity: f64) {
-        let Some(Swipe::Action(swipe)) = self.swipe.take() else { return };
+        let Some(Swipe::Action(swipe)) = self.swipe.take() else {
+            return;
+        };
         let config = &self.recognizer.config;
-        let committed = projected(delta, velocity, config.projection_decel_s) * swipe.mm > config.action_mm;
+        let committed =
+            projected(delta, velocity, config.projection_decel_s) * swipe.mm > config.action_mm;
         tracing::debug!(?swipe.action, delta, velocity, committed, "action swipe end");
         if committed {
             if !swipe.past {
@@ -508,16 +648,27 @@ impl Subline {
         let extent = self.extent(drag.axis);
         let px = delta * extent;
         let (step, has_neighbor) = self.step(drag.axis, px);
-        let offset = if has_neighbor { px } else { rubber_band(px, extent * crate::theme::GIVE) };
+        let offset = if has_neighbor {
+            px
+        } else {
+            rubber_band(px, extent * crate::theme::GIVE)
+        };
         if let Motion::Drag { offset: o } = self.motion_mut(drag.axis) {
             *o = drag.base + offset;
         }
-        if !has_neighbor && !drag.blocked && px.abs() > self.mm(self.recognizer.config.move_threshold_mm) {
+        if !has_neighbor
+            && !drag.blocked
+            && px.abs() > self.mm(self.recognizer.config.move_threshold_mm)
+        {
             drag.blocked = true;
             self.move_blocked(dir_of(drag.axis, if px < 0.0 { 1 } else { -1 }), false);
         }
         let past = has_neighbor && px.abs() > step * drag.commit;
-        drag.landing = if past { if px < 0.0 { 1 } else { -1 } } else { 0 };
+        drag.landing = if past {
+            if px < 0.0 { 1 } else { -1 }
+        } else {
+            0
+        };
         if past != drag.past_commit {
             drag.past_commit = past;
             self.cue(crate::feedback::Cue::Tick);
@@ -544,7 +695,8 @@ impl Subline {
             self.layout_mut().go(dir_of(drag.axis, towards));
         }
         let release_velocity = if has_neighbor { velocity * extent } else { 0.0 };
-        self.motion_mut(drag.axis).release(release_velocity, Instant::now(), omega);
+        self.motion_mut(drag.axis)
+            .release(release_velocity, Instant::now(), omega);
         if !committed {
             self.shell_changed();
         }
@@ -576,7 +728,9 @@ impl Subline {
     }
 
     fn zoom_swipe_at(&self, delta: f64) -> f64 {
-        let Some(Swipe::Zoom(swipe)) = self.swipe else { return 1.0 };
+        let Some(Swipe::Zoom(swipe)) = self.swipe else {
+            return 1.0;
+        };
         let zoom = swipe.base + 2.0 * delta * swipe.gain;
         let (a, b) = (self.level_zoom(swipe.from), self.level_zoom(swipe.to));
         let over = zoom - zoom.clamp(a.min(b), a.max(b));
@@ -590,16 +744,28 @@ impl Subline {
 
     fn zoom_swipe_end(&mut self, delta: f64, velocity: f64) {
         let config = &self.recognizer.config;
-        let Some(Swipe::Zoom(swipe)) = self.swipe else { return };
-        let (omega, fraction, decel) = (config.spring_omega, swipe.commit, config.projection_decel_s);
+        let Some(Swipe::Zoom(swipe)) = self.swipe else {
+            return;
+        };
+        let (omega, fraction, decel) =
+            (config.spring_omega, swipe.commit, config.projection_decel_s);
         let (delta, velocity) = (delta * swipe.gain, velocity * swipe.gain);
         let projected = swipe.base + 2.0 * projected(delta, velocity, decel);
         let (from, to) = (self.level_zoom(swipe.from), self.level_zoom(swipe.to));
         let committed = (projected - from) / (to - from) > fraction;
         let level = if committed { swipe.to } else { swipe.from };
         self.swipe = None;
-        self.desk_mut().camera.release(2.0 * velocity, Instant::now(), omega);
-        tracing::debug!(delta, velocity, projected, committed, ?level, "zoom swipe end");
+        self.desk_mut()
+            .camera
+            .release(2.0 * velocity, Instant::now(), omega);
+        tracing::debug!(
+            delta,
+            velocity,
+            projected,
+            committed,
+            ?level,
+            "zoom swipe end"
+        );
         match level {
             Level::Cell => self.set_view(View::Cell),
             Level::Overview => self.set_view(View::Overview),
@@ -609,7 +775,10 @@ impl Subline {
 
     fn step(&self, axis: Axis, px: f64) -> (f64, bool) {
         let towards = if px < 0.0 { 1 } else { -1 };
-        (self.extent(axis), self.layout().has_cell(dir_of(axis, towards)))
+        (
+            self.extent(axis),
+            self.layout().has_cell(dir_of(axis, towards)),
+        )
     }
 
     /// The zoom and the presence of the windows a pull to the dock and home has come to. Past
@@ -621,17 +790,22 @@ impl Subline {
         let depth = Ladder::dock_home(config).depth(progress * config.screen_mm.1);
         let past = |stage: f64| (depth - stage).clamp(0.0, 1.0);
         if config.bottom_overview {
-            return (1.0 - past(1.0) * (1.0 - self.overview_rest()), 1.0 - past(2.0));
+            return (
+                1.0 - past(1.0) * (1.0 - self.overview_rest()),
+                1.0 - past(2.0),
+            );
         }
         // Home as a panel comes over the windows where they are.
-        let zoom = if self.home_panel().is_some() { 1.0 } else { 1.0 - past(1.0) * (1.0 - self.overview_zoom()) };
+        let zoom = if self.home_panel().is_some() {
+            1.0
+        } else {
+            1.0 - past(1.0) * (1.0 - self.overview_zoom())
+        };
         (zoom, 1.0 - past(1.0))
     }
 
     pub fn extent(&self, axis: Axis) -> f64 {
-        let size = self
-            .viewport()
-            .map_or((1, 1), |g| (g.size.w, g.size.h));
+        let size = self.viewport().map_or((1, 1), |g| (g.size.w, g.size.h));
         match axis {
             Axis::Horizontal => size.0 as f64,
             Axis::Vertical => size.1 as f64,

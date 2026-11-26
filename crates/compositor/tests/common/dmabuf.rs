@@ -39,11 +39,20 @@ pub fn render_node() -> Option<PathBuf> {
     let mut nodes: Vec<PathBuf> = std::fs::read_dir("/dev/dri")
         .ok()?
         .filter_map(|e| Some(e.ok()?.path()))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("renderD")))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("renderD"))
+        })
         .collect();
     nodes.sort();
     let node = nodes.into_iter().next()?;
-    File::options().read(true).write(true).open(&node).ok().map(|_| node)
+    File::options()
+        .read(true)
+        .write(true)
+        .open(&node)
+        .ok()
+        .map(|_| node)
 }
 
 /// An xdg toplevel whose buffers are dmabufs from the GPU's allocator, as a GPU app hands them
@@ -63,10 +72,28 @@ impl DmabufWindow {
     pub fn open(wayland_socket: &Path, app_id: &str, color: u32, animate: bool) -> Option<Self> {
         let node = render_node()?;
         let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
-        let (commits, failed, stop) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
-        let (commits2, failed2, stop2, app_id) = (commits.clone(), failed.clone(), stop.clone(), app_id.to_owned());
-        let thread = std::thread::spawn(move || run(stream, &node, &app_id, color, animate, commits2, failed2, stop2));
-        Some(Self { commits, failed, stop, thread: Some(thread) })
+        let (commits, failed, stop) = (
+            Arc::new(AtomicU32::new(0)),
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let (commits2, failed2, stop2, app_id) = (
+            commits.clone(),
+            failed.clone(),
+            stop.clone(),
+            app_id.to_owned(),
+        );
+        let thread = std::thread::spawn(move || {
+            run(
+                stream, &node, &app_id, color, animate, commits2, failed2, stop2,
+            )
+        });
+        Some(Self {
+            commits,
+            failed,
+            stop,
+            thread: Some(thread),
+        })
     }
 }
 
@@ -96,7 +123,16 @@ struct State {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run(stream: UnixStream, node: &Path, app_id: &str, color: u32, animate: bool, commits: Arc<AtomicU32>, failed: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
+fn run(
+    stream: UnixStream,
+    node: &Path,
+    app_id: &str,
+    color: u32,
+    animate: bool,
+    commits: Arc<AtomicU32>,
+    failed: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+) {
     let gbm = gbm::Device::new(File::options().read(true).write(true).open(node).unwrap()).unwrap();
     let conn = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
@@ -125,7 +161,11 @@ fn run(stream: UnixStream, node: &Path, app_id: &str, color: u32, animate: bool,
     while !stop.load(Ordering::Relaxed) {
         queue.flush().unwrap();
         if let Some(guard) = queue.prepare_read() {
-            let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let mut pfd = libc::pollfd {
+                fd: guard.connection_fd().as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
             // Safety: one valid pollfd for the duration of the call.
             if unsafe { libc::poll(&mut pfd, 1, 20) } > 0 {
                 let _ = guard.read();
@@ -147,11 +187,33 @@ impl State {
         }
         let (w, h) = self.size;
         for _ in 0..2 {
-            let bo = self.gbm.create_buffer_object::<()>(w, h, Format::Argb8888, BufferObjectFlags::LINEAR | BufferObjectFlags::RENDERING).unwrap();
+            let bo = self
+                .gbm
+                .create_buffer_object::<()>(
+                    w,
+                    h,
+                    Format::Argb8888,
+                    BufferObjectFlags::LINEAR | BufferObjectFlags::RENDERING,
+                )
+                .unwrap();
             let params = self.dmabuf.create_params(qh, ());
             let modifier: u64 = bo.modifier().into();
-            params.add(bo.fd().unwrap().as_fd(), 0, bo.offset(0), bo.stride(), (modifier >> 32) as u32, modifier as u32);
-            let buffer = params.create_immed(w as i32, h as i32, Format::Argb8888 as u32, zwp_linux_buffer_params_v1::Flags::empty(), qh, ());
+            params.add(
+                bo.fd().unwrap().as_fd(),
+                0,
+                bo.offset(0),
+                bo.stride(),
+                (modifier >> 32) as u32,
+                modifier as u32,
+            );
+            let buffer = params.create_immed(
+                w as i32,
+                h as i32,
+                Format::Argb8888 as u32,
+                zwp_linux_buffer_params_v1::Flags::empty(),
+                qh,
+                (),
+            );
             params.destroy();
             self.buffers.push((bo, buffer));
         }
@@ -179,7 +241,10 @@ impl State {
         surface.attach(Some(buffer), 0, 0);
         surface.damage_buffer(0, 0, w as i32, h as i32);
         if self.animate {
-            surface.frame(qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));
+            surface.frame(
+                qh,
+                smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()),
+            );
         }
         surface.commit();
         self.shade += 1;
@@ -190,8 +255,18 @@ impl State {
 impl WindowHandler for State {
     fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {}
 
-    fn configure(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &Window, configure: WindowConfigure, _: u32) {
-        let size = (configure.new_size.0.map_or(256, |v| v.get()), configure.new_size.1.map_or(256, |v| v.get()));
+    fn configure(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        _: &Window,
+        configure: WindowConfigure,
+        _: u32,
+    ) {
+        let size = (
+            configure.new_size.0.map_or(256, |v| v.get()),
+            configure.new_size.1.map_or(256, |v| v.get()),
+        );
         if size != self.size || self.buffers.is_empty() {
             self.size = size;
             self.allocate(qh);
@@ -201,15 +276,43 @@ impl WindowHandler for State {
 }
 
 impl CompositorHandler for State {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
-    fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: i32,
+    ) {
+    }
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
     fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         if self.animate {
             self.draw(qh);
         }
     }
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
-    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
 }
 
 impl OutputHandler for State {
@@ -229,11 +332,26 @@ impl ProvidesRegistryState for State {
 }
 
 impl Dispatch<ZwpLinuxDmabufV1, ()> for State {
-    fn event(_: &mut Self, _: &ZwpLinuxDmabufV1, _: zwp_linux_dmabuf_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &ZwpLinuxDmabufV1,
+        _: zwp_linux_dmabuf_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl Dispatch<ZwpLinuxBufferParamsV1, ()> for State {
-    fn event(state: &mut Self, _: &ZwpLinuxBufferParamsV1, event: zwp_linux_buffer_params_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ZwpLinuxBufferParamsV1,
+        event: zwp_linux_buffer_params_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let zwp_linux_buffer_params_v1::Event::Failed = event {
             state.failed.store(true, Ordering::Relaxed);
         }
@@ -241,7 +359,15 @@ impl Dispatch<ZwpLinuxBufferParamsV1, ()> for State {
 }
 
 impl Dispatch<WlBuffer, ()> for State {
-    fn event(_: &mut Self, _: &WlBuffer, _: <WlBuffer as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &WlBuffer,
+        _: <WlBuffer as wayland_client::Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 delegate_registry!(State);

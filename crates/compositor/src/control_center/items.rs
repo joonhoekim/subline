@@ -3,14 +3,14 @@
 
 use subline_i18n::tr;
 
+use crate::look::{Role, role};
 use crate::{
+    look::pal,
     panel::{PageKit, PanelKind},
     providers::{Providers, SystemCommand},
     state::Subline,
     surfaces::{Cx, Fx},
-    look::pal,
 };
-use crate::look::{Role, role};
 
 /// A button at the header's right end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +34,9 @@ pub(super) static BUTTONS: [ButtonRow; 4] = [
         icon: "system-shutdown-symbolic",
         tap: |panel, cx| {
             panel.cc.power_menu = !panel.cc.power_menu;
-            panel.cc.back(None, std::time::Instant::now(), cx.config.spring_omega);
+            panel
+                .cc
+                .back(None, std::time::Instant::now(), cx.config.spring_omega);
         },
     },
     ButtonRow {
@@ -65,7 +67,10 @@ pub(super) static BUTTONS: [ButtonRow; 4] = [
 
 impl Button {
     pub(super) fn row(self) -> &'static ButtonRow {
-        BUTTONS.iter().find(|r| r.button == self).expect("every button has a row")
+        BUTTONS
+            .iter()
+            .find(|r| r.button == self)
+            .expect("every button has a row")
     }
 
     /// The clipboard's only while the history keeps something.
@@ -106,7 +111,13 @@ pub(super) static SLIDERS: [SliderRow; 2] = [
     },
     SliderRow {
         slider: Slider::Volume,
-        name: |p| if p.audio.muted { tr!("control-muted") } else { tr!("control-volume") },
+        name: |p| {
+            if p.audio.muted {
+                tr!("control-muted")
+            } else {
+                tr!("control-volume")
+            }
+        },
         names: || vec![tr!("control-volume"), tr!("control-muted")],
         value: |p| p.audio.volume,
         set: |kit, v| {
@@ -160,6 +171,7 @@ pub(super) struct ItemRow {
 }
 
 /// Top to bottom.
+#[rustfmt::skip]
 pub(super) static ITEMS: [ItemRow; 6] = [
     ItemRow { item: Item::Lock, name: || tr!("control-lock"), icon: Some("system-lock-screen-symbolic"), key: Some('l'), cap: "L", color: || pal().raised, act: Act::Now(subline_power::Event::Lock) },
     ItemRow { item: Item::Suspend, name: || tr!("control-suspend"), icon: Some("weather-clear-night-symbolic"), key: Some('s'), cap: "S", color: || pal().raised, act: Act::Now(subline_power::Event::Suspend) },
@@ -190,7 +202,12 @@ impl Item {
 impl crate::panel::Panel {
     /// The panel goes in, as after a button that leads elsewhere.
     pub(super) fn cc_close(&mut self, cx: &mut Cx) {
-        self.settle(PanelKind::ControlCenter, false, std::time::Instant::now(), cx.config.spring_omega);
+        self.settle(
+            PanelKind::ControlCenter,
+            false,
+            std::time::Instant::now(),
+            cx.config.spring_omega,
+        );
     }
 }
 
@@ -211,12 +228,25 @@ mod tests {
     #[test]
     fn the_power_menu_letters_are_dms_and_shown_on_their_buttons() {
         use smithay::input::keyboard::Keysym;
-        for (sym, item) in [(Keysym::l, Item::Lock), (Keysym::S, Item::Suspend), (Keysym::x, Item::Logout), (Keysym::r, Item::Reboot), (Keysym::p, Item::PowerOff)] {
+        for (sym, item) in [
+            (Keysym::l, Item::Lock),
+            (Keysym::S, Item::Suspend),
+            (Keysym::x, Item::Logout),
+            (Keysym::r, Item::Reboot),
+            (Keysym::p, Item::PowerOff),
+        ] {
             assert_eq!(Item::by_key(sym), Some(item));
-            assert_eq!(item.row().cap.to_ascii_lowercase(), sym.key_char().unwrap().to_ascii_lowercase().to_string());
+            assert_eq!(
+                item.row().cap.to_ascii_lowercase(),
+                sym.key_char().unwrap().to_ascii_lowercase().to_string()
+            );
         }
         assert_eq!(Item::by_key(Keysym::e), None);
-        assert_eq!(Item::by_key(Keysym::Escape), None, "Esc closes, it is no item");
+        assert_eq!(
+            Item::by_key(Keysym::Escape),
+            None,
+            "Esc closes, it is no item"
+        );
         assert!(Item::Reboot.held() && !Item::Lock.held() && !Item::Cancel.held());
     }
 }

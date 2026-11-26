@@ -5,9 +5,10 @@ use smithay::utils::{Logical, Rectangle, Size};
 use subline_sysinfo::Charge;
 
 use crate::{
+    look::pal,
     providers::{Bluetooth, MonitorSample, Network, Providers},
     text::{Label, Paint},
-    theme::{FONT, FONT_LABEL, FONT_SMALL}, look::pal,
+    theme::{FONT, FONT_LABEL, FONT_SMALL},
 };
 
 /// Under this much charge, off the charger, the battery is shown red.
@@ -70,7 +71,9 @@ impl Frame {
 /// The readings `items` names that the sample has; the temperature only with `temperature`.
 pub fn readings(sample: &MonitorSample, items: &str, temperature: bool) -> Vec<Reading> {
     let wanted: Vec<&str> = items.split([',', ' ']).filter(|w| !w.is_empty()).collect();
-    let percent = |used: u64, total: u64| (total > 0).then(|| format!("{:.0}%", used as f64 / total as f64 * 100.0));
+    let percent = |used: u64, total: u64| {
+        (total > 0).then(|| format!("{:.0}%", used as f64 / total as f64 * 100.0))
+    };
     MONITOR_ITEMS
         .iter()
         .filter(|item| wanted.contains(item))
@@ -79,20 +82,56 @@ pub fn readings(sample: &MonitorSample, items: &str, temperature: bool) -> Vec<R
                 "cpu" => {
                     let cpu = sample.cpu.as_ref()?.total.percent?;
                     let hot = temperature.then(|| cpu_temperature(sample)).flatten();
-                    (Some(Glyph::Cpu), hot.map_or_else(|| format!("{cpu:.0}%"), |t| format!("{cpu:.0}% {t:.0}°")), if hot.is_some() { "99% 99°" } else { "99%" })
+                    (
+                        Some(Glyph::Cpu),
+                        hot.map_or_else(|| format!("{cpu:.0}%"), |t| format!("{cpu:.0}% {t:.0}°")),
+                        if hot.is_some() { "99% 99°" } else { "99%" },
+                    )
                 }
-                "ram" => (Some(Glyph::Ram), sample.memory.as_ref().and_then(|m| percent(m.used(), m.total))?, "99%"),
+                "ram" => (
+                    Some(Glyph::Ram),
+                    sample
+                        .memory
+                        .as_ref()
+                        .and_then(|m| percent(m.used(), m.total))?,
+                    "99%",
+                ),
                 "disk" => {
-                    let root = sample.disks.as_ref()?.mounts.iter().find(|m| m.path == "/")?;
-                    (Some(Glyph::Disk), percent(root.space.used, root.space.total)?, "99%")
+                    let root = sample
+                        .disks
+                        .as_ref()?
+                        .mounts
+                        .iter()
+                        .find(|m| m.path == "/")?;
+                    (
+                        Some(Glyph::Disk),
+                        percent(root.space.used, root.space.total)?,
+                        "99%",
+                    )
                 }
                 "net" => {
                     let (down, up) = sample.network_rates()?;
-                    (None, format!("↑{} ↓{}", short_rate(up), short_rate(down)), "↑999K ↓999K")
+                    (
+                        None,
+                        format!("↑{} ↓{}", short_rate(up), short_rate(down)),
+                        "↑999K ↓999K",
+                    )
                 }
-                _ => (Some(Glyph::Gpu), format!("{:.0}%", sample.gpu.as_ref()?.devices.iter().find_map(|d| d.busy)?), "99%"),
+                _ => (
+                    Some(Glyph::Gpu),
+                    format!(
+                        "{:.0}%",
+                        sample.gpu.as_ref()?.devices.iter().find_map(|d| d.busy)?
+                    ),
+                    "99%",
+                ),
             };
-            Some(Reading { name: item, icon, text, widest })
+            Some(Reading {
+                name: item,
+                icon,
+                text,
+                widest,
+            })
         })
         .collect()
 }
@@ -100,8 +139,11 @@ pub fn readings(sample: &MonitorSample, items: &str, temperature: bool) -> Vec<R
 /// The hottest of the processor's sensors, else of all.
 fn cpu_temperature(sample: &MonitorSample) -> Option<f64> {
     let all = &sample.sensors.as_ref()?.temperatures;
-    let cpu = |t: &&subline_sysinfo::sensors::Temperature| subline_sysinfo::sensors::is_cpu(&t.source);
-    let hottest = |it: &mut dyn Iterator<Item = &subline_sysinfo::sensors::Temperature>| it.map(|t| t.celsius).max_by(f64::total_cmp);
+    let cpu =
+        |t: &&subline_sysinfo::sensors::Temperature| subline_sysinfo::sensors::is_cpu(&t.source);
+    let hottest = |it: &mut dyn Iterator<Item = &subline_sysinfo::sensors::Temperature>| {
+        it.map(|t| t.celsius).max_by(f64::total_cmp)
+    };
     hottest(&mut all.iter().filter(cpu)).or_else(|| hottest(&mut all.iter()))
 }
 
@@ -113,7 +155,11 @@ fn short_rate(b: f64) -> String {
         unit += 1;
     }
     let unit = ["B", "K", "M", "G"][unit];
-    if v < 9.95 && unit != "B" { format!("{v:.1}{unit}") } else { format!("{v:.0}{unit}") }
+    if v < 9.95 && unit != "B" {
+        format!("{v:.1}{unit}")
+    } else {
+        format!("{v:.0}{unit}")
+    }
 }
 
 /// How wide the top bar's right side may be on a display `width` wide.
@@ -141,9 +187,14 @@ pub enum Wifi {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Glyph {
-    Battery { level: u8, power: Power },
+    Battery {
+        level: u8,
+        power: Power,
+    },
     Wifi(Wifi),
-    Bluetooth { connected: bool },
+    Bluetooth {
+        connected: bool,
+    },
     /// Every radio off.
     Airplane,
     /// Do not disturb: banners are held back.
@@ -161,7 +212,10 @@ pub enum Glyph {
     /// A VPN is up.
     Vpn,
     /// The sound: off, or how loud in 0..=3 waves.
-    Volume { level: u8, muted: bool },
+    Volume {
+        level: u8,
+        muted: bool,
+    },
     /// The screen being recorded.
     Recording,
     /// A remote desktop server drives the session (a virtual pointer is there).
@@ -176,7 +230,10 @@ pub enum Glyph {
     Disk,
     Gpu,
     /// The on-screen keyboard's language key, in its ink (premultiplied), `size` logical px.
-    Globe { color: [u8; 4], size: u8 },
+    Globe {
+        color: [u8; 4],
+        size: u8,
+    },
 }
 
 /// Bars from a 0..100 signal, by GNOME's steps; full where nothing tells the signal.
@@ -211,14 +268,27 @@ pub fn airplane(network: &Network) -> Option<Glyph> {
 
 /// Hidden while off, as on Android.
 pub fn bluetooth(bluetooth: &Bluetooth) -> Option<Glyph> {
-    (bluetooth.on == Some(true)).then_some(Glyph::Bluetooth { connected: bluetooth.connected })
+    (bluetooth.on == Some(true)).then_some(Glyph::Bluetooth {
+        connected: bluetooth.connected,
+    })
 }
 
 /// Hidden where the volume cannot be read.
 pub fn volume(audio: &crate::providers::Audio) -> Option<Glyph> {
     let v = audio.volume?;
-    let level = if v <= 0.0 { 0 } else if v <= 1.0 / 3.0 { 1 } else if v <= 2.0 / 3.0 { 2 } else { 3 };
-    Some(Glyph::Volume { level, muted: audio.muted })
+    let level = if v <= 0.0 {
+        0
+    } else if v <= 1.0 / 3.0 {
+        1
+    } else if v <= 2.0 / 3.0 {
+        2
+    } else {
+        3
+    };
+    Some(Glyph::Volume {
+        level,
+        muted: audio.muted,
+    })
 }
 
 /// What a mouse's click on one of the right side's pieces opens.
@@ -240,7 +310,10 @@ pub fn battery(battery: &subline_sysinfo::Battery) -> Glyph {
         Charge::Discharging => Power::Battery,
         Charge::Full | Charge::NotCharging => Power::Plugged,
     };
-    Glyph::Battery { level: battery.percent.round().clamp(0.0, 100.0) as u8, power }
+    Glyph::Battery {
+        level: battery.percent.round().clamp(0.0, 100.0) as u8,
+        power,
+    }
 }
 
 impl Glyph {
@@ -250,7 +323,14 @@ impl Glyph {
             Glyph::Battery { .. } => (26, 14),
             Glyph::Wifi(_) => (18, 14),
             Glyph::Bluetooth { .. } => (14, 16),
-            Glyph::Airplane | Glyph::Quiet | Glyph::LockHeld | Glyph::Awake | Glyph::MicMuted | Glyph::Saver | Glyph::Hotspot | Glyph::Vpn => (OWN, OWN),
+            Glyph::Airplane
+            | Glyph::Quiet
+            | Glyph::LockHeld
+            | Glyph::Awake
+            | Glyph::MicMuted
+            | Glyph::Saver
+            | Glyph::Hotspot
+            | Glyph::Vpn => (OWN, OWN),
             Glyph::Volume { .. } => (17, 14),
             Glyph::Recording => (12, 12),
             Glyph::Remote => (16, 14),
@@ -270,7 +350,12 @@ impl Glyph {
             Glyph::Bluetooth { .. } => Spot::Bluetooth,
             Glyph::Vpn => Spot::Vpn,
             Glyph::Battery { .. } | Glyph::Saver => Spot::Power,
-            Glyph::Airplane | Glyph::Quiet | Glyph::LockHeld | Glyph::Awake | Glyph::Recording | Glyph::Remote => Spot::Mark,
+            Glyph::Airplane
+            | Glyph::Quiet
+            | Glyph::LockHeld
+            | Glyph::Awake
+            | Glyph::Recording
+            | Glyph::Remote => Spot::Mark,
             _ => return None,
         })
     }
@@ -347,11 +432,17 @@ impl Glyph {
                     _ if self.low() => rgb3(pal().red),
                     _ => white.clone(),
                 };
-                let w = if level == 0 { 0.0 } else { (16.0 * level as f64 / 100.0).max(1.5) };
+                let w = if level == 0 {
+                    0.0
+                } else {
+                    (16.0 * level as f64 / 100.0).max(1.5)
+                };
                 let bolt = "M12.5 1.5 6.5 7.8h3.8l-1 4.7 6.2-6.3h-3.8z";
                 let mark = match power {
                     Power::Battery => String::new(),
-                    Power::Charging => format!(r#"<path d="{bolt}" fill="{white}" stroke="black" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/>"#),
+                    Power::Charging => format!(
+                        r#"<path d="{bolt}" fill="{white}" stroke="black" stroke-width="2" stroke-linejoin="round" paint-order="stroke"/>"#
+                    ),
                     Power::Plugged => format!(
                         r#"<path d="{bolt}" fill="none" stroke="black" stroke-width="3.2" stroke-linejoin="round"/><path d="{bolt}" fill="none" stroke="{white}" stroke-width="1.2" stroke-linejoin="round"/>"#
                     ),
@@ -363,13 +454,28 @@ impl Glyph {
             Glyph::Wifi(state) => {
                 let wedge = |r: f64, apex: f64| {
                     let d = r * std::f64::consts::FRAC_1_SQRT_2;
-                    format!("M9 {apex}L{:.3} {:.3}A{r} {r} 0 0 1 {:.3} {:.3}Z", 9.0 - d, apex - d, 9.0 + d, apex - d)
+                    format!(
+                        "M9 {apex}L{:.3} {:.3}A{r} {r} 0 0 1 {:.3} {:.3}Z",
+                        9.0 - d,
+                        apex - d,
+                        9.0 + d,
+                        apex - d
+                    )
                 };
-                let dim = format!(r#"<path d="{}" fill="{white}" fill-opacity="{DIM}"/>"#, wedge(12.5, 13.25));
+                let dim = format!(
+                    r#"<path d="{}" fill="{white}" fill-opacity="{DIM}"/>"#,
+                    wedge(12.5, 13.25)
+                );
                 match state {
-                    Wifi::Disconnected => format!(r#"<path d="{}" fill="none" stroke="{white}" stroke-width="1.5" stroke-linejoin="round"/>"#, wedge(11.0, 12.5)),
+                    Wifi::Disconnected => format!(
+                        r#"<path d="{}" fill="none" stroke="{white}" stroke-width="1.5" stroke-linejoin="round"/>"#,
+                        wedge(11.0, 12.5)
+                    ),
                     Wifi::Connecting => {
-                        let dots: String = [5.25, 9.0, 12.75].iter().map(|x| format!(r#"<circle cx="{x}" cy="8" r="1.3" fill="{white}"/>"#)).collect();
+                        let dots: String = [5.25, 9.0, 12.75]
+                            .iter()
+                            .map(|x| format!(r#"<circle cx="{x}" cy="8" r="1.3" fill="{white}"/>"#))
+                            .collect();
                         format!("{dim}{dots}")
                     }
                     Wifi::Bars(0) => dim,
@@ -380,25 +486,61 @@ impl Glyph {
                 }
             }
             Glyph::Bluetooth { connected } => {
-                let dots = if connected { format!(r#"<circle cx="1.3" cy="8" r="1.2" fill="{white}"/><circle cx="12.7" cy="8" r="1.2" fill="{white}"/>"#) } else { String::new() };
-                format!(r#"<path d="M3.5 4.75 10.5 11.25 7 14.5V1.5l3.5 3.25-7 6.5" fill="none" stroke="{white}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>{dots}"#)
-            }
-            Glyph::Airplane | Glyph::Quiet | Glyph::LockHeld | Glyph::Awake | Glyph::MicMuted | Glyph::Saver | Glyph::Hotspot | Glyph::Vpn => String::new(),
-            Glyph::Volume { level, muted } => {
-                let speaker = format!(r#"<path d="M1 4.800h2.600L7.500 1.500v11L3.600 9.200H1z" fill="{white}" stroke="{white}" stroke-width="1" stroke-linejoin="round"/>"#);
-                let wave = |i: u8, d: &str| format!(r#"<path d="{d}" fill="none" stroke="{white}" stroke-width="1.400" stroke-linecap="round" stroke-opacity="{}"/>"#, if i <= level { 1.0 } else { DIM });
-                if muted {
-                    format!(r#"{speaker}<path d="M10.500 4.500l5 5M15.500 4.500l-5 5" stroke="{white}" stroke-width="1.500" stroke-linecap="round"/>"#)
+                let dots = if connected {
+                    format!(
+                        r#"<circle cx="1.3" cy="8" r="1.2" fill="{white}"/><circle cx="12.7" cy="8" r="1.2" fill="{white}"/>"#
+                    )
                 } else {
-                    format!("{speaker}{}{}{}", wave(1, "M9.800 5.200a2.600 2.600 0 0 1 0 3.600"), wave(2, "M11.800 3.400a5.200 5.200 0 0 1 0 7.200"), wave(3, "M13.800 1.600a7.800 7.800 0 0 1 0 10.800"))
+                    String::new()
+                };
+                format!(
+                    r#"<path d="M3.5 4.75 10.5 11.25 7 14.5V1.5l3.5 3.25-7 6.5" fill="none" stroke="{white}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>{dots}"#
+                )
+            }
+            Glyph::Airplane
+            | Glyph::Quiet
+            | Glyph::LockHeld
+            | Glyph::Awake
+            | Glyph::MicMuted
+            | Glyph::Saver
+            | Glyph::Hotspot
+            | Glyph::Vpn => String::new(),
+            Glyph::Volume { level, muted } => {
+                let speaker = format!(
+                    r#"<path d="M1 4.800h2.600L7.500 1.500v11L3.600 9.200H1z" fill="{white}" stroke="{white}" stroke-width="1" stroke-linejoin="round"/>"#
+                );
+                let wave = |i: u8, d: &str| {
+                    format!(
+                        r#"<path d="{d}" fill="none" stroke="{white}" stroke-width="1.400" stroke-linecap="round" stroke-opacity="{}"/>"#,
+                        if i <= level { 1.0 } else { DIM }
+                    )
+                };
+                if muted {
+                    format!(
+                        r#"{speaker}<path d="M10.500 4.500l5 5M15.500 4.500l-5 5" stroke="{white}" stroke-width="1.500" stroke-linecap="round"/>"#
+                    )
+                } else {
+                    format!(
+                        "{speaker}{}{}{}",
+                        wave(1, "M9.800 5.200a2.600 2.600 0 0 1 0 3.600"),
+                        wave(2, "M11.800 3.400a5.200 5.200 0 0 1 0 7.200"),
+                        wave(3, "M13.800 1.600a7.800 7.800 0 0 1 0 10.800")
+                    )
                 }
             }
-            Glyph::Recording => format!(r#"<circle cx="6" cy="6" r="5" fill="{}"/>"#, rgb3(pal().red)),
+            Glyph::Recording => format!(
+                r#"<circle cx="6" cy="6" r="5" fill="{}"/>"#,
+                rgb3(pal().red)
+            ),
             Glyph::Remote => {
                 let amber = rgb3(pal().amber);
-                format!(r#"<rect x="1" y="1" width="14" height="9" rx="1.5" fill="none" stroke="{amber}" stroke-width="1.5"/><path d="M5 13h6M8 10v3" stroke="{amber}" stroke-width="1.5" stroke-linecap="round"/><path d="M6 3.5 10 5.5 8 6l-.5 2z" fill="{amber}"/>"#)
+                format!(
+                    r#"<rect x="1" y="1" width="14" height="9" rx="1.5" fill="none" stroke="{amber}" stroke-width="1.5"/><path d="M5 13h6M8 10v3" stroke="{amber}" stroke-width="1.5" stroke-linecap="round"/><path d="M6 3.5 10 5.5 8 6l-.5 2z" fill="{amber}"/>"#
+                )
             }
-            Glyph::Lock => format!(r#"<path d="M2.5 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="{white}" stroke-width="1.4"/><rect x="0.5" y="5" width="8" height="6" rx="1.2" fill="{white}"/>"#),
+            Glyph::Lock => format!(
+                r#"<path d="M2.5 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="{white}" stroke-width="1.4"/><rect x="0.5" y="5" width="8" height="6" rx="1.2" fill="{white}"/>"#
+            ),
             Glyph::Clipboard => format!(
                 r#"<path d="M3.8 3H2.5A1.5 1.5 0 0 0 1 4.5v9A1.5 1.5 0 0 0 2.5 15h8a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 10.5 3H9.2" fill="none" stroke="{white}" stroke-width="1.5" stroke-linejoin="round"/><rect x="4.4" y="1.2" width="4.2" height="3.3" rx="1" fill="none" stroke="{white}" stroke-width="1.3"/><path d="M4 8.5h5M4 11.5h3.5" stroke="{white}" stroke-width="1.4" stroke-linecap="round"/>"#
             ),
@@ -416,7 +558,13 @@ impl Glyph {
             ),
             Glyph::Globe { color, size } => {
                 let a = color[3];
-                let straight = |v: u8| if a == 0 { 0 } else { (u32::from(v) * 255 / u32::from(a)).min(255) as u8 };
+                let straight = |v: u8| {
+                    if a == 0 {
+                        0
+                    } else {
+                        (u32::from(v) * 255 / u32::from(a)).min(255) as u8
+                    }
+                };
                 let ink = rgb([straight(color[0]), straight(color[1]), straight(color[2])]);
                 let opacity = f64::from(a) / 255.0;
                 format!(
@@ -426,7 +574,10 @@ impl Glyph {
             }
         };
         let size = self.size();
-        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{body}</svg>"#, size.w, size.h)
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{body}</svg>"#,
+            size.w, size.h
+        )
     }
 
     /// Drawn at `scale`, for a buffer of its own.
@@ -486,15 +637,31 @@ pub struct Marks {
     pub volume: bool,
 }
 
-
 /// The top bar's numbers in dots: the clock, and the battery's percent.
 const CLOCK_PITCH: f64 = 2.2;
 const PERCENT_PITCH: f64 = 1.8;
 
 impl Status {
-    pub fn new(providers: &Providers, clock: String, shown: Marks, monitor: (Vec<Reading>, Frame), clipboard: bool) -> Self {
+    pub fn new(
+        providers: &Providers,
+        clock: String,
+        shown: Marks,
+        monitor: (Vec<Reading>, Frame),
+        clipboard: bool,
+    ) -> Self {
         let (monitor, frame) = monitor;
-        let Marks { recording, remote, quiet, lock_held, awake, mic_muted, saver, hotspot, vpn, volume: sound } = shown;
+        let Marks {
+            recording,
+            remote,
+            quiet,
+            lock_held,
+            awake,
+            mic_muted,
+            saver,
+            hotspot,
+            vpn,
+            volume: sound,
+        } = shown;
         let marks = recording
             .then_some(Glyph::Recording)
             .into_iter()
@@ -516,35 +683,73 @@ impl Status {
             volume: sound.then(|| volume(&providers.audio)).flatten(),
             bluetooth: bluetooth(&providers.bluetooth),
             wifi: wifi(&providers.network),
-            battery: providers.battery.map(|b| (battery(&b), format!("{:.0}%", b.percent))),
+            battery: providers
+                .battery
+                .map(|b| (battery(&b), format!("{:.0}%", b.percent))),
             clock,
         }
     }
 
     /// What each glyph shows, for IPC.
     pub fn names(&self) -> Vec<String> {
-        self.marks.iter().chain(&self.clipboard.then_some(Glyph::Clipboard)).chain(&self.volume).chain(&self.bluetooth).chain(&self.wifi).chain(self.battery.as_ref().map(|(g, _)| g)).map(|g| g.name()).collect()
+        self.marks
+            .iter()
+            .chain(&self.clipboard.then_some(Glyph::Clipboard))
+            .chain(&self.volume)
+            .chain(&self.bluetooth)
+            .chain(&self.wifi)
+            .chain(self.battery.as_ref().map(|(g, _)| g))
+            .map(|g| g.name())
+            .collect()
     }
 
     /// Each piece and its box, left to right from 0, centered in a row `h` high from `y`, how wide
     /// they are together and how wide the monitor's readings first. The readings that would make
     /// them wider than `room` are left out, the last first.
-    pub fn place(&self, paint: &mut Paint, y: i32, h: i32, room: i32) -> (Vec<(Piece<'_>, Rectangle<i32, Logical>)>, i32, i32) {
+    pub fn place(
+        &self,
+        paint: &mut Paint,
+        y: i32,
+        h: i32,
+        room: i32,
+    ) -> (Vec<(Piece<'_>, Rectangle<i32, Logical>)>, i32, i32) {
         let mut pieces: Vec<(Piece, i32)> = Vec::new();
-        for glyph in self.marks.iter().copied().chain(self.clipboard.then_some(Glyph::Clipboard)).chain([self.volume, self.bluetooth, self.wifi].into_iter().flatten()) {
+        for glyph in self
+            .marks
+            .iter()
+            .copied()
+            .chain(self.clipboard.then_some(Glyph::Clipboard))
+            .chain(
+                [self.volume, self.bluetooth, self.wifi]
+                    .into_iter()
+                    .flatten(),
+            )
+        {
             pieces.push((Piece::Glyph(glyph), GLYPH_GAP));
         }
         if let Some((glyph, percent)) = &self.battery {
             pieces.push((Piece::Glyph(*glyph), PERCENT_GAP));
-            let piece = if crate::parts::figured() { Piece::Numeral(percent, PERCENT_PITCH, pal().lit) } else { Piece::Text(percent, FONT_LABEL, pal().white) };
+            let piece = if crate::parts::figured() {
+                Piece::Numeral(percent, PERCENT_PITCH, pal().lit)
+            } else {
+                Piece::Text(percent, FONT_LABEL, pal().white)
+            };
             pieces.push((piece, CLOCK_GAP));
         } else if let Some(last) = pieces.last_mut() {
             last.1 = CLOCK_GAP;
         }
-        let clock = if crate::parts::figured() { Piece::Numeral(&self.clock, CLOCK_PITCH, pal().lit) } else { Piece::Text(&self.clock, FONT, pal().white) };
+        let clock = if crate::parts::figured() {
+            Piece::Numeral(&self.clock, CLOCK_PITCH, pal().lit)
+        } else {
+            Piece::Text(&self.clock, FONT, pal().white)
+        };
         pieces.push((clock, 0));
         let mut size_of = |piece: &Piece| {
-            let line = crate::text::Block { width: 0, lines: 1, bold: false };
+            let line = crate::text::Block {
+                width: 0,
+                lines: 1,
+                bold: false,
+            };
             match *piece {
                 Piece::Glyph(g) => g.size(),
                 Piece::Text(text, font, _) => paint.measure(text, font, line),
@@ -552,40 +757,79 @@ impl Status {
                 Piece::Frame | Piece::Rule => (0, 0).into(),
             }
         };
-        let sized: Vec<_> = pieces.into_iter().map(|(piece, gap)| (size_of(&piece), piece, gap)).collect();
+        let sized: Vec<_> = pieces
+            .into_iter()
+            .map(|(piece, gap)| (size_of(&piece), piece, gap))
+            .collect();
         let width: i32 = sized.iter().map(|(s, _, gap)| s.w + gap).sum();
         let (pad, between) = self.frame.spacing();
-        let (each, group) = (if self.frame == Frame::Each { 2 * pad } else { 0 }, if self.frame == Frame::Group { pad } else { 0 });
-        let centered = |size: Size<i32, Logical>, x: i32| Rectangle::new((x, y + (h - size.h) / 2).into(), size);
+        let (each, group) = (
+            if self.frame == Frame::Each {
+                2 * pad
+            } else {
+                0
+            },
+            if self.frame == Frame::Group { pad } else { 0 },
+        );
+        let centered = |size: Size<i32, Logical>, x: i32| {
+            Rectangle::new((x, y + (h - size.h) / 2).into(), size)
+        };
         let (mut placed, mut monitor_w) = (Vec::new(), 0);
         for reading in &self.monitor {
-            let line = crate::text::Block { width: 0, lines: 1, bold: false };
-            let (now, widest) = (paint.measure(&reading.text, FONT_SMALL, line), paint.measure(reading.widest, FONT_SMALL, line));
+            let line = crate::text::Block {
+                width: 0,
+                lines: 1,
+                bold: false,
+            };
+            let (now, widest) = (
+                paint.measure(&reading.text, FONT_SMALL, line),
+                paint.measure(reading.widest, FONT_SMALL, line),
+            );
             let icon = reading.icon.map(Glyph::size);
             let value = now.w.max(widest.w);
             let inner = icon.map_or(0, |i| i.w + ICON_GAP) + value;
-            let start = if monitor_w == 0 { group } else { monitor_w - group + between };
+            let start = if monitor_w == 0 {
+                group
+            } else {
+                monitor_w - group + between
+            };
             let w = start + each + inner + group;
             if width + w + CLOCK_GAP > room {
                 break;
             }
             if self.frame == Frame::Group && monitor_w > 0 {
-                placed.push((Piece::Rule, centered((crate::parts::edge(), RULE_H).into(), start - (between + crate::parts::edge() + 1) / 2)));
+                placed.push((
+                    Piece::Rule,
+                    centered(
+                        (crate::parts::edge(), RULE_H).into(),
+                        start - (between + crate::parts::edge() + 1) / 2,
+                    ),
+                ));
             }
             if self.frame == Frame::Each {
-                placed.push((Piece::Frame, centered((each + inner, FRAME_H).into(), start)));
+                placed.push((
+                    Piece::Frame,
+                    centered((each + inner, FRAME_H).into(), start),
+                ));
             }
             let x = start + each / 2;
             if let (Some(glyph), Some(size)) = (reading.icon, icon) {
                 placed.push((Piece::Glyph(glyph), centered(size, x)));
             }
-            placed.push((Piece::Text(&reading.text, FONT_SMALL, pal().dim_cool), centered(now, x + inner - value + (value - now.w) / 2)));
+            placed.push((
+                Piece::Text(&reading.text, FONT_SMALL, pal().dim_cool),
+                centered(now, x + inner - value + (value - now.w) / 2),
+            ));
             monitor_w = w;
         }
         if self.frame == Frame::Group && monitor_w > 0 {
             placed.push((Piece::Frame, centered((monitor_w, FRAME_H).into(), 0)));
         }
-        let mut at = if monitor_w > 0 { monitor_w + CLOCK_GAP } else { 0 };
+        let mut at = if monitor_w > 0 {
+            monitor_w + CLOCK_GAP
+        } else {
+            0
+        };
         for (size, piece, gap) in sized {
             placed.push((piece, centered(size, at)));
             at += size.w + gap;
@@ -609,7 +853,14 @@ pub fn spots(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Vec<(Spot, i32,
         let spot = match piece {
             Piece::Glyph(glyph) => glyph.spot(),
             Piece::Text(..) | Piece::Numeral(..) if i == last => Some(Spot::Clock),
-            Piece::Text(..) | Piece::Numeral(..) => spots.last().filter(|(s, _, end)| *s == Spot::Power && *end <= rect.loc.x && matches!(pieces[i - 1].0, Piece::Glyph(Glyph::Battery { .. }))).map(|_| Spot::Power),
+            Piece::Text(..) | Piece::Numeral(..) => spots
+                .last()
+                .filter(|(s, _, end)| {
+                    *s == Spot::Power
+                        && *end <= rect.loc.x
+                        && matches!(pieces[i - 1].0, Piece::Glyph(Glyph::Battery { .. }))
+                })
+                .map(|_| Spot::Power),
             _ => None,
         };
         if let Some(spot) = spot {
@@ -621,62 +872,231 @@ pub fn spots(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Vec<(Spot, i32,
 
 /// The clipboard's button among placed pieces: x and width.
 pub fn clipboard_at(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Option<(i32, i32)> {
-    pieces.iter().find(|(p, _)| matches!(p, Piece::Glyph(Glyph::Clipboard))).map(|(_, r)| (r.loc.x, r.size.w))
+    pieces
+        .iter()
+        .find(|(p, _)| matches!(p, Piece::Glyph(Glyph::Clipboard)))
+        .map(|(_, r)| (r.loc.x, r.size.w))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn net(wifi: Option<bool>, wireless: bool, up: bool, signal: Option<u8>, connecting: bool) -> Network {
-        Network { wifi, connection: None, wifi_up: up, wireless, signal, connecting, airplane: None, ..Network::default() }
+    fn net(
+        wifi: Option<bool>,
+        wireless: bool,
+        up: bool,
+        signal: Option<u8>,
+        connecting: bool,
+    ) -> Network {
+        Network {
+            wifi,
+            connection: None,
+            wifi_up: up,
+            wireless,
+            signal,
+            connecting,
+            airplane: None,
+            ..Network::default()
+        }
     }
 
     #[test]
     fn wifi_follows_the_radio_and_the_connection() {
-        assert_eq!(wifi(&net(Some(false), true, false, None, false)), None, "off");
-        assert_eq!(wifi(&net(Some(true), false, false, None, false)), None, "no Wi-Fi device");
-        assert_eq!(wifi(&net(Some(true), true, false, None, false)), Some(Glyph::Wifi(Wifi::Disconnected)));
-        assert_eq!(wifi(&net(Some(true), true, false, None, true)), Some(Glyph::Wifi(Wifi::Connecting)));
-        assert_eq!(wifi(&net(Some(true), true, true, Some(62), false)), Some(Glyph::Wifi(Wifi::Bars(3))));
-        assert_eq!(wifi(&net(None, true, true, None, false)), Some(Glyph::Wifi(Wifi::Bars(4))), "sysfs without a signal");
-        assert_eq!(wifi(&net(None, true, false, None, false)), Some(Glyph::Wifi(Wifi::Disconnected)), "sysfs, the interface down");
-        assert_eq!([0, 5, 6, 31, 56, 81, 100].map(|s| bars(Some(s))), [0, 0, 1, 2, 3, 4, 4]);
+        assert_eq!(
+            wifi(&net(Some(false), true, false, None, false)),
+            None,
+            "off"
+        );
+        assert_eq!(
+            wifi(&net(Some(true), false, false, None, false)),
+            None,
+            "no Wi-Fi device"
+        );
+        assert_eq!(
+            wifi(&net(Some(true), true, false, None, false)),
+            Some(Glyph::Wifi(Wifi::Disconnected))
+        );
+        assert_eq!(
+            wifi(&net(Some(true), true, false, None, true)),
+            Some(Glyph::Wifi(Wifi::Connecting))
+        );
+        assert_eq!(
+            wifi(&net(Some(true), true, true, Some(62), false)),
+            Some(Glyph::Wifi(Wifi::Bars(3)))
+        );
+        assert_eq!(
+            wifi(&net(None, true, true, None, false)),
+            Some(Glyph::Wifi(Wifi::Bars(4))),
+            "sysfs without a signal"
+        );
+        assert_eq!(
+            wifi(&net(None, true, false, None, false)),
+            Some(Glyph::Wifi(Wifi::Disconnected)),
+            "sysfs, the interface down"
+        );
+        assert_eq!(
+            [0, 5, 6, 31, 56, 81, 100].map(|s| bars(Some(s))),
+            [0, 0, 1, 2, 3, 4, 4]
+        );
     }
 
     fn sample() -> MonitorSample {
-        use subline_sysinfo::{cpu::Core, disk::{Mount, Space}, gpu::GpuDevice, net::Interface, sensors::Temperature};
+        use subline_sysinfo::{
+            cpu::Core,
+            disk::{Mount, Space},
+            gpu::GpuDevice,
+            net::Interface,
+            sensors::Temperature,
+        };
         let at = std::time::Instant::now();
-        let core = Core { id: None, busy: 0, all: 0, percent: Some(23.4), khz: None };
-        let temp = |source: &str, celsius| Temperature { source: source.into(), label: "temp1".into(), celsius };
-        let iface = Interface { name: "wlan0".into(), received: 0, sent: 0, receive_rate: Some(1.3 * 1024.0 * 1024.0), send_rate: Some(12.0 * 1024.0), up: true, wireless: true, signal: None };
+        let core = Core {
+            id: None,
+            busy: 0,
+            all: 0,
+            percent: Some(23.4),
+            khz: None,
+        };
+        let temp = |source: &str, celsius| Temperature {
+            source: source.into(),
+            label: "temp1".into(),
+            celsius,
+        };
+        let iface = Interface {
+            name: "wlan0".into(),
+            received: 0,
+            sent: 0,
+            receive_rate: Some(1.3 * 1024.0 * 1024.0),
+            send_rate: Some(12.0 * 1024.0),
+            up: true,
+            wireless: true,
+            signal: None,
+        };
         MonitorSample {
             at: Some(at),
-            cpu: Some(subline_sysinfo::Cpu { total: core, cores: Vec::new() }),
-            memory: Some(subline_sysinfo::Memory { total: 1000, available: 390, swap_total: 0, swap_free: 0 }),
-            disks: Some(subline_sysinfo::Disks { at, devices: Vec::new(), mounts: vec![Mount { device: "/dev/sda2".into(), path: "/".into(), fstype: "ext4".into(), space: Space { total: 100, used: 72, available: 28 } }] }),
-            network: Some(subline_sysinfo::Network { at, interfaces: vec![iface] }),
-            sensors: Some(subline_sysinfo::Sensors { temperatures: vec![temp("batt_thermal", 51.0), temp("cpu_0_0_0_thermal", 48.2), temp("cpu_1_0_0_thermal", 44.0)] }),
-            gpu: Some(subline_sysinfo::Gpu { devices: vec![GpuDevice { name: "gpu".into(), busy: None, hz: Some(300_000_000), max_hz: None }] }),
+            cpu: Some(subline_sysinfo::Cpu {
+                total: core,
+                cores: Vec::new(),
+            }),
+            memory: Some(subline_sysinfo::Memory {
+                total: 1000,
+                available: 390,
+                swap_total: 0,
+                swap_free: 0,
+            }),
+            disks: Some(subline_sysinfo::Disks {
+                at,
+                devices: Vec::new(),
+                mounts: vec![Mount {
+                    device: "/dev/sda2".into(),
+                    path: "/".into(),
+                    fstype: "ext4".into(),
+                    space: Space {
+                        total: 100,
+                        used: 72,
+                        available: 28,
+                    },
+                }],
+            }),
+            network: Some(subline_sysinfo::Network {
+                at,
+                interfaces: vec![iface],
+            }),
+            sensors: Some(subline_sysinfo::Sensors {
+                temperatures: vec![
+                    temp("batt_thermal", 51.0),
+                    temp("cpu_0_0_0_thermal", 48.2),
+                    temp("cpu_1_0_0_thermal", 44.0),
+                ],
+            }),
+            gpu: Some(subline_sysinfo::Gpu {
+                devices: vec![GpuDevice {
+                    name: "gpu".into(),
+                    busy: None,
+                    hz: Some(300_000_000),
+                    max_hz: None,
+                }],
+            }),
         }
     }
 
     #[test]
     fn readings_are_short_and_only_what_is_known() {
-        let texts = |items, temperature| readings(&sample(), items, temperature).into_iter().map(|r| format!("{} {}", r.name, r.text)).collect::<Vec<_>>();
-        assert_eq!(texts("cpu ram disk net gpu", true), ["cpu 23% 48°", "ram 61%", "disk 72%", "net ↑12K ↓1.3M"], "the processor's hottest, and no GPU from a clock alone");
-        assert_eq!(texts("gpu,net cpu", false), ["cpu 23%", "net ↑12K ↓1.3M"], "the top bar's order whatever the setting's");
+        let texts = |items, temperature| {
+            readings(&sample(), items, temperature)
+                .into_iter()
+                .map(|r| format!("{} {}", r.name, r.text))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            texts("cpu ram disk net gpu", true),
+            ["cpu 23% 48°", "ram 61%", "disk 72%", "net ↑12K ↓1.3M"],
+            "the processor's hottest, and no GPU from a clock alone"
+        );
+        assert_eq!(
+            texts("gpu,net cpu", false),
+            ["cpu 23%", "net ↑12K ↓1.3M"],
+            "the top bar's order whatever the setting's"
+        );
         assert_eq!(texts("", true), Vec::<String>::new());
-        assert_eq!(readings(&sample(), "cpu net", true).iter().map(|r| r.icon).collect::<Vec<_>>(), [Some(Glyph::Cpu), None], "the arrows are the network's picture");
-        assert_eq!([0.0, 512.0, 999.0, 1000.0, 9.4 * 1024.0, 118.0 * 1024.0 * 1024.0].map(short_rate), ["0B", "512B", "999B", "1.0K", "9.4K", "118M"]);
+        assert_eq!(
+            readings(&sample(), "cpu net", true)
+                .iter()
+                .map(|r| r.icon)
+                .collect::<Vec<_>>(),
+            [Some(Glyph::Cpu), None],
+            "the arrows are the network's picture"
+        );
+        assert_eq!(
+            [
+                0.0,
+                512.0,
+                999.0,
+                1000.0,
+                9.4 * 1024.0,
+                118.0 * 1024.0 * 1024.0
+            ]
+            .map(short_rate),
+            ["0B", "512B", "999B", "1.0K", "9.4K", "118M"]
+        );
     }
 
     #[test]
     fn bluetooth_is_hidden_while_off() {
-        assert_eq!(bluetooth(&Bluetooth { on: None, connected: false, ..Bluetooth::default() }), None);
-        assert_eq!(bluetooth(&Bluetooth { on: Some(false), connected: true, ..Bluetooth::default() }), None);
-        assert_eq!(bluetooth(&Bluetooth { on: Some(true), connected: false, ..Bluetooth::default() }), Some(Glyph::Bluetooth { connected: false }));
-        assert_eq!(bluetooth(&Bluetooth { on: Some(true), connected: true, ..Bluetooth::default() }).map(Glyph::name).as_deref(), Some("bluetooth-connected"));
+        assert_eq!(
+            bluetooth(&Bluetooth {
+                on: None,
+                connected: false,
+                ..Bluetooth::default()
+            }),
+            None
+        );
+        assert_eq!(
+            bluetooth(&Bluetooth {
+                on: Some(false),
+                connected: true,
+                ..Bluetooth::default()
+            }),
+            None
+        );
+        assert_eq!(
+            bluetooth(&Bluetooth {
+                on: Some(true),
+                connected: false,
+                ..Bluetooth::default()
+            }),
+            Some(Glyph::Bluetooth { connected: false })
+        );
+        assert_eq!(
+            bluetooth(&Bluetooth {
+                on: Some(true),
+                connected: true,
+                ..Bluetooth::default()
+            })
+            .map(Glyph::name)
+            .as_deref(),
+            Some("bluetooth-connected")
+        );
     }
 
     #[test]
@@ -685,7 +1105,11 @@ mod tests {
         assert_eq!(b(80.0, Charge::Discharging).name(), "battery-80");
         assert_eq!(b(15.0, Charge::Discharging).name(), "battery-15-low");
         assert_eq!(b(16.0, Charge::Discharging).name(), "battery-16");
-        assert_eq!(b(10.0, Charge::Charging).name(), "battery-10-charging", "not red while charging");
+        assert_eq!(
+            b(10.0, Charge::Charging).name(),
+            "battery-10-charging",
+            "not red while charging"
+        );
         assert_eq!(b(100.0, Charge::Full).name(), "battery-100-plugged");
         assert_eq!(b(80.0, Charge::NotCharging).name(), "battery-80-plugged");
     }
@@ -695,20 +1119,53 @@ mod tests {
         let svg = glyph.svg();
         let tree = resvg::usvg::Tree::from_str(&svg, &Default::default()).unwrap();
         let size = glyph.size();
-        let (w, h) = ((size.w as f64 * scale).round() as u32, (size.h as f64 * scale).round() as u32);
+        let (w, h) = (
+            (size.w as f64 * scale).round() as u32,
+            (size.h as f64 * scale).round() as u32,
+        );
         let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).unwrap();
-        resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(w as f32 / size.w as f32, h as f32 / size.h as f32), &mut pixmap.as_mut());
+        resvg::render(
+            &tree,
+            resvg::tiny_skia::Transform::from_scale(
+                w as f32 / size.w as f32,
+                h as f32 / size.h as f32,
+            ),
+            &mut pixmap.as_mut(),
+        );
         let row = (7.0 * scale) as u32;
-        (((2.5 * scale) as u32)..((20.0 * scale) as u32)).filter(|x| pixmap.pixel(*x, row).unwrap().alpha() > 128).count()
+        (((2.5 * scale) as u32)..((20.0 * scale) as u32))
+            .filter(|x| pixmap.pixel(*x, row).unwrap().alpha() > 128)
+            .count()
     }
 
     #[test]
     fn the_fill_grows_with_the_charge_at_any_scale() {
         for scale in [1.0, 1.25, 2.0] {
-            let fills: Vec<usize> = [0, 25, 50, 100].iter().map(|&level| filled(Glyph::Battery { level, power: Power::Battery }, scale)).collect();
-            assert!(fills.windows(2).all(|w| w[0] < w[1]), "{fills:?} at {scale}");
+            let fills: Vec<usize> = [0, 25, 50, 100]
+                .iter()
+                .map(|&level| {
+                    filled(
+                        Glyph::Battery {
+                            level,
+                            power: Power::Battery,
+                        },
+                        scale,
+                    )
+                })
+                .collect();
+            assert!(
+                fills.windows(2).all(|w| w[0] < w[1]),
+                "{fills:?} at {scale}"
+            );
             assert_eq!(fills[0], 0, "empty at 0 %");
-            for glyph in [Glyph::Wifi(Wifi::Connecting), Glyph::Bluetooth { connected: true }, Glyph::Battery { level: 5, power: Power::Plugged }] {
+            for glyph in [
+                Glyph::Wifi(Wifi::Connecting),
+                Glyph::Bluetooth { connected: true },
+                Glyph::Battery {
+                    level: 5,
+                    power: Power::Plugged,
+                },
+            ] {
                 let label = glyph.raster(scale);
                 assert_eq!(label.size, glyph.size());
             }

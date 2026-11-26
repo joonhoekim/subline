@@ -77,7 +77,9 @@ impl Osd {
     }
 
     fn fade(&self, now: Instant) -> f64 {
-        let left = self.until.map_or(0.0, |u| u.saturating_duration_since(now).as_secs_f64());
+        let left = self
+            .until
+            .map_or(0.0, |u| u.saturating_duration_since(now).as_secs_f64());
         if crate::motion::off() {
             return if left > 0.0 { 1.0 } else { 0.0 };
         }
@@ -133,7 +135,10 @@ fn brightness_after(key: DeviceKey, now: f64) -> f64 {
     match key {
         DeviceKey::BrightnessUp => (now + STEP).min(1.0),
         DeviceKey::BrightnessDown => (now - STEP).max(DIMMEST.min(now)),
-        _ => CYCLE.into_iter().find(|&c| c > now + 1e-3).unwrap_or(CYCLE[0]),
+        _ => CYCLE
+            .into_iter()
+            .find(|&c| c > now + 1e-3)
+            .unwrap_or(CYCLE[0]),
     }
 }
 
@@ -146,22 +151,31 @@ impl Subline {
                 self.cc_command(SystemCommand::ToggleMute);
             }
             key => {
-                let step = if key == DeviceKey::VolumeUp { STEP } else { -STEP };
+                let step = if key == DeviceKey::VolumeUp {
+                    STEP
+                } else {
+                    -STEP
+                };
                 let was = audio.volume;
                 audio.volume = audio.volume.map(|v| (v + step).clamp(0.0, 1.0));
-                let ended = audio.volume.is_some_and(|v| (v <= 0.0 || v >= 1.0) && was != Some(v));
+                let ended = audio
+                    .volume
+                    .is_some_and(|v| (v <= 0.0 || v >= 1.0) && was != Some(v));
                 self.cc_command(SystemCommand::VolumeStep(step));
                 if ended {
                     self.cue(crate::feedback::Cue::Tick);
                 }
                 let at = Instant::now();
                 self.osd.pressed = Some(at);
-                let _ = self.loop_handle.insert_source(Timer::from_duration(FEEDBACK_QUIET), move |_, _, state| {
-                    if state.osd.pressed == Some(at) {
-                        state.cue(crate::feedback::Cue::VolumeChange);
-                    }
-                    TimeoutAction::Drop
-                });
+                let _ = self.loop_handle.insert_source(
+                    Timer::from_duration(FEEDBACK_QUIET),
+                    move |_, _, state| {
+                        if state.osd.pressed == Some(at) {
+                            state.cue(crate::feedback::Cue::VolumeChange);
+                        }
+                        TimeoutAction::Drop
+                    },
+                );
             }
         }
         self.osd_show(OsdKind::Volume);
@@ -169,7 +183,9 @@ impl Subline {
 
     /// The built-in panel's backlight; nothing without one.
     pub fn brightness_key(&mut self, key: DeviceKey) {
-        let Some(now) = self.providers.brightness() else { return };
+        let Some(now) = self.providers.brightness() else {
+            return;
+        };
         let after = brightness_after(key, now);
         self.providers.set_brightness(after);
         if key != DeviceKey::BrightnessCycle && (after >= 1.0 || after <= DIMMEST) && after != now {
@@ -187,7 +203,12 @@ impl Subline {
 
     pub fn osd_show(&mut self, kind: OsdKind) {
         let now = Instant::now();
-        self.osd.show(kind, level_of(kind, &self.providers), now, self.recognizer.config.spring_omega);
+        self.osd.show(
+            kind,
+            level_of(kind, &self.providers),
+            now,
+            self.recognizer.config.spring_omega,
+        );
         self.wake_at(now + SHOWN);
         self.request_redraw();
     }
@@ -198,7 +219,12 @@ impl Osd {
         self.until.is_some_and(|u| u > frame)
     }
 
-    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, providers: &Providers) -> Vec<ShellElement<R>>
+    pub fn render<R>(
+        &mut self,
+        cx: &Cx,
+        draw: &mut Draw<R>,
+        providers: &Providers,
+    ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
@@ -207,13 +233,20 @@ impl Osd {
             (self.until, self.level) = (None, None);
             return Vec::new();
         }
-        let Draw { renderer, paint, icons, scale } = draw;
+        let Draw {
+            renderer,
+            paint,
+            icons,
+            scale,
+        } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let alpha = self.shown(now) as f32;
         let audio = &providers.audio;
         let target = level_of(self.kind, providers);
         match (&mut self.level, target) {
-            (Some(slide), Some(level)) if slide.target != level => slide.aim(level, now, cx.config.spring_omega),
+            (Some(slide), Some(level)) if slide.target != level => {
+                slide.aim(level, now, cx.config.spring_omega)
+            }
             (slide @ None, Some(level)) => *slide = Some(Slide::at(level)),
             _ => {}
         }
@@ -225,18 +258,33 @@ impl Osd {
                 _ => "audio-volume-high-symbolic",
             },
             OsdKind::Brightness => "display-brightness-symbolic",
-            OsdKind::Mic if audio.mic_muted == Some(true) => "microphone-sensitivity-muted-symbolic",
+            OsdKind::Mic if audio.mic_muted == Some(true) => {
+                "microphone-sensitivity-muted-symbolic"
+            }
             OsdKind::Mic => "audio-input-microphone-symbolic",
             OsdKind::Shaders(_) => "video-display-symbolic",
         };
         let coming = self.reveal.value(now).clamp(0.0, 1.0);
         self.reveal.settled(now, SETTLED);
-        let drop = if crate::motion::reduced() { 0 } else { ((1.0 - coming) * DROP).round() as i32 };
+        let drop = if crate::motion::reduced() {
+            0
+        } else {
+            ((1.0 - coming) * DROP).round() as i32
+        };
         let area = cx.work_area();
-        let rect = Rectangle::<i32, Logical>::new((area.loc.x + (area.size.w - W) / 2, area.loc.y + 12 - drop).into(), (W, H).into());
+        let rect = Rectangle::<i32, Logical>::new(
+            (area.loc.x + (area.size.w - W) / 2, area.loc.y + 12 - drop).into(),
+            (W, H).into(),
+        );
         let mut elements = Vec::new();
-        let icon = Rectangle::new(rect.loc + Point::from((16, (H - ICON) / 2)), (ICON, ICON).into());
-        if let Some(i) = icons.named(icon_name, (ICON as f64 * scale).round() as u32).ready() {
+        let icon = Rectangle::new(
+            rect.loc + Point::from((16, (H - ICON) / 2)),
+            (ICON, ICON).into(),
+        );
+        if let Some(i) = icons
+            .named(icon_name, (ICON as f64 * scale).round() as u32)
+            .ready()
+        {
             elements.extend(i.shell(renderer, icon, scale, alpha));
         }
         let Some(target) = target else {
@@ -247,10 +295,18 @@ impl Osd {
                 _ => tr!("osd-mic-on"),
             };
             let label = paint.label(&text, 14.0, pal().white, scale);
-            let text_at = Point::from((icon.loc.x + ICON + 14, rect.loc.y + (H - label.size.h) / 2));
+            let text_at =
+                Point::from((icon.loc.x + ICON + 14, rect.loc.y + (H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, alpha));
             let card = crate::parts::card(paint, renderer, rect, H / 2, pal().osd_bg, scale, alpha);
-        elements.extend(crate::parts::glassed(rect, H / 2, pal().osd_bg, scale, alpha, card));
+            elements.extend(crate::parts::glassed(
+                rect,
+                H / 2,
+                pal().osd_bg,
+                scale,
+                alpha,
+                card,
+            ));
             return elements;
         };
         let level = self.level.as_mut().map_or(target, |slide| {
@@ -262,23 +318,68 @@ impl Osd {
         if crate::parts::figured() {
             let size = crate::parts::numeral_size(&value, NUMERAL_PITCH);
             let at = Point::from((rect.loc.x + W - 16 - size.w, rect.loc.y + (H - size.h) / 2));
-            elements.extend(crate::parts::numeral(paint, renderer, &value, NUMERAL_PITCH, pal().lit, at, scale, alpha));
+            elements.extend(crate::parts::numeral(
+                paint,
+                renderer,
+                &value,
+                NUMERAL_PITCH,
+                pal().lit,
+                at,
+                scale,
+                alpha,
+            ));
         } else {
             let percent = paint.label(&format!("{value}%"), 14.0, pal().white, scale);
-            let text_at = Point::from((rect.loc.x + W - 16 - percent.size.w, rect.loc.y + (H - percent.size.h) / 2));
+            let text_at = Point::from((
+                rect.loc.x + W - 16 - percent.size.w,
+                rect.loc.y + (H - percent.size.h) / 2,
+            ));
             elements.extend(percent.shell(renderer, text_at, scale, alpha));
         }
-        let track = Rectangle::new((icon.loc.x + ICON + 14, rect.loc.y + (H - TRACK_H) / 2).into(), (W - 16 - ICON - 14 - 14 - 44, TRACK_H).into());
+        let track = Rectangle::new(
+            (icon.loc.x + ICON + 14, rect.loc.y + (H - TRACK_H) / 2).into(),
+            (W - 16 - ICON - 14 - 14 - 44, TRACK_H).into(),
+        );
         if crate::parts::meter_dots() {
             let n = crate::parts::count(track.size.w, DOT_PITCH);
-            let row = Rectangle::new((track.loc.x, rect.loc.y + (H - DOT) / 2).into(), (n as i32 * DOT_PITCH, DOT).into());
-            elements.extend(crate::parts::dots(paint, renderer, row, &crate::parts::lit(n, level), scale, alpha));
+            let row = Rectangle::new(
+                (track.loc.x, rect.loc.y + (H - DOT) / 2).into(),
+                (n as i32 * DOT_PITCH, DOT).into(),
+            );
+            elements.extend(crate::parts::dots(
+                paint,
+                renderer,
+                row,
+                &crate::parts::lit(n, level),
+                scale,
+                alpha,
+            ));
         } else {
-            elements.extend(crate::draw::progress_fill(paint, renderer, track, TRACK_H / 2, pal().accent, level, scale, alpha));
-            elements.extend(paint.rounded(track.size, TRACK_H / 2, pal().track, scale).shell(renderer, track.loc, scale, alpha));
+            elements.extend(crate::draw::progress_fill(
+                paint,
+                renderer,
+                track,
+                TRACK_H / 2,
+                pal().accent,
+                level,
+                scale,
+                alpha,
+            ));
+            elements.extend(
+                paint
+                    .rounded(track.size, TRACK_H / 2, pal().track, scale)
+                    .shell(renderer, track.loc, scale, alpha),
+            );
         }
         let card = crate::parts::card(paint, renderer, rect, H / 2, pal().osd_bg, scale, alpha);
-        elements.extend(crate::parts::glassed(rect, H / 2, pal().osd_bg, scale, alpha, card));
+        elements.extend(crate::parts::glassed(
+            rect,
+            H / 2,
+            pal().osd_bg,
+            scale,
+            alpha,
+            card,
+        ));
         elements
     }
 }
@@ -295,7 +396,11 @@ mod tests {
         assert_eq!(brightness_after(DeviceKey::BrightnessCycle, 0.3), 0.5);
         assert_eq!(brightness_after(DeviceKey::BrightnessCycle, 0.5), 0.75);
         assert_eq!(brightness_after(DeviceKey::BrightnessCycle, 1.0), 0.25);
-        assert_eq!(brightness_after(DeviceKey::BrightnessDown, 0.001), 0.001, "below the dimmest, down stays");
+        assert_eq!(
+            brightness_after(DeviceKey::BrightnessDown, 0.001),
+            0.001,
+            "below the dimmest, down stays"
+        );
         assert_eq!(brightness_after(DeviceKey::BrightnessDown, 0.0), 0.0);
         assert!((brightness_after(DeviceKey::BrightnessUp, 0.0) - STEP).abs() < 1e-9);
     }
@@ -318,11 +423,21 @@ mod tests {
         assert_eq!(osd.shown(t0), 0.0, "it comes in");
         assert!((0.0..1.0).contains(&osd.shown(at(50))));
         assert!(osd.shown(at(800)) > 0.999);
-        assert_eq!(osd.level(at(50)), Some(0.55), "shown anew, the bar starts at the level");
+        assert_eq!(
+            osd.level(at(50)),
+            Some(0.55),
+            "shown anew, the bar starts at the level"
+        );
 
         osd.show(OsdKind::Brightness, Some(0.40), at(800), 20.0);
-        assert!(osd.shown(at(800)) > 0.999, "up already, a key does not bring it in again");
-        assert!((osd.level(at(800)).unwrap() - 0.55).abs() < 1e-9, "the bar does not jump");
+        assert!(
+            osd.shown(at(800)) > 0.999,
+            "up already, a key does not bring it in again"
+        );
+        assert!(
+            (osd.level(at(800)).unwrap() - 0.55).abs() < 1e-9,
+            "the bar does not jump"
+        );
         let between = osd.level(at(850)).unwrap();
         assert!(between > 0.40 && between < 0.55, "{between}");
         assert!((osd.level(at(1600)).unwrap() - 0.40).abs() < 1e-3);
@@ -331,9 +446,15 @@ mod tests {
         let half = osd.shown(fading);
         assert!(half > 0.3 && half < 0.7, "{half}");
         osd.show(OsdKind::Volume, Some(0.2), fading, 20.0);
-        assert!((osd.shown(fading) - half).abs() < 1e-9, "taken back from where its fade was");
+        assert!(
+            (osd.shown(fading) - half).abs() < 1e-9,
+            "taken back from where its fade was"
+        );
         assert!(osd.shown(fading + Duration::from_millis(800)) > 0.999);
-        assert!((osd.level(fading).unwrap() - 0.40).abs() < 1e-3, "another kind's bar goes on from where it was");
+        assert!(
+            (osd.level(fading).unwrap() - 0.40).abs() < 1e-3,
+            "another kind's bar goes on from where it was"
+        );
 
         let later = fading + Duration::from_secs(3);
         assert_eq!((osd.showing(later), osd.level(later)), (None, None));

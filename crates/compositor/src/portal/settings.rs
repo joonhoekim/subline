@@ -26,17 +26,27 @@ impl Default for Appearance {
 
 impl Appearance {
     pub fn new(dark: bool, accent: [u8; 3]) -> Self {
-        Self { scheme: if dark { 1 } else { 2 }, accent }
+        Self {
+            scheme: if dark { 1 } else { 2 },
+            accent,
+        }
     }
 
     pub(super) fn values(&self) -> [(&'static str, OwnedValue); 3] {
         let [r, g, b] = self.accent.map(|c| c as f64 / 255.0);
         let owned = |v: Value| OwnedValue::try_from(v).expect("no fds");
-        [("color-scheme", owned(Value::U32(self.scheme))), ("accent-color", owned(Value::from((r, g, b)))), ("contrast", owned(Value::U32(0)))]
+        [
+            ("color-scheme", owned(Value::U32(self.scheme))),
+            ("accent-color", owned(Value::from((r, g, b)))),
+            ("contrast", owned(Value::U32(0))),
+        ]
     }
 
     fn get(&self, key: &str) -> Option<OwnedValue> {
-        self.values().into_iter().find(|(k, _)| *k == key).map(|(_, v)| v)
+        self.values()
+            .into_iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v)
     }
 }
 
@@ -45,7 +55,12 @@ pub(super) struct Settings(pub(super) Arc<Mutex<Appearance>>);
 
 /// `namespace` asked for by `patterns` (none is all; a trailing `.*` matches under it).
 fn asked(patterns: &[String], namespace: &str) -> bool {
-    patterns.is_empty() || patterns.iter().any(|p| p == namespace || p.strip_suffix(".*").is_some_and(|prefix| namespace.starts_with(&format!("{prefix}."))))
+    patterns.is_empty()
+        || patterns.iter().any(|p| {
+            p == namespace
+                || p.strip_suffix(".*")
+                    .is_some_and(|prefix| namespace.starts_with(&format!("{prefix}.")))
+        })
 }
 
 fn not_found() -> fdo::Error {
@@ -57,7 +72,16 @@ impl Settings {
     fn read_all(&self, namespaces: Vec<String>) -> HashMap<String, HashMap<String, OwnedValue>> {
         let mut all = HashMap::new();
         if asked(&namespaces, APPEARANCE) {
-            all.insert(APPEARANCE.to_owned(), self.0.lock().unwrap().values().into_iter().map(|(k, v)| (k.to_owned(), v)).collect());
+            all.insert(
+                APPEARANCE.to_owned(),
+                self.0
+                    .lock()
+                    .unwrap()
+                    .values()
+                    .into_iter()
+                    .map(|(k, v)| (k.to_owned(), v))
+                    .collect(),
+            );
         }
         all
     }

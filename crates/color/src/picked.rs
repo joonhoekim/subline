@@ -22,7 +22,11 @@ pub fn write(rgb: [u8; 3], format: &str) -> String {
 
 /// Every format, one per line.
 pub fn write_all(rgb: [u8; 3]) -> String {
-    FORMATS.iter().map(|f| write(rgb, f)).collect::<Vec<_>>().join("\n")
+    FORMATS
+        .iter()
+        .map(|f| write(rgb, f))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Hue in degrees, the channels' extremes, and their spread, from 0..1 channels.
@@ -43,13 +47,21 @@ fn hue(rgb: [u8; 3]) -> (f64, f64, f64, f64) {
 }
 
 fn round(h: f64, a: f64, b: f64) -> (u32, u32, u32) {
-    ((h.round() as u32) % 360, (a * 100.0).round() as u32, (b * 100.0).round() as u32)
+    (
+        (h.round() as u32) % 360,
+        (a * 100.0).round() as u32,
+        (b * 100.0).round() as u32,
+    )
 }
 
 fn hsl(rgb: [u8; 3]) -> (u32, u32, u32) {
     let (h, max, min, d) = hue(rgb);
     let l = (max + min) / 2.0;
-    let s = if d == 0.0 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()) };
+    let s = if d == 0.0 {
+        0.0
+    } else {
+        d / (1.0 - (2.0 * l - 1.0).abs())
+    };
     round(h, s, l)
 }
 
@@ -71,7 +83,10 @@ mod tests {
         assert_eq!(write(c, "hsl"), "hsl(220, 60%, 50%)");
         assert_eq!(write(c, "hsv"), "hsv(220, 75%, 80%)");
         assert_eq!(write(c, "nonsense"), "#3366cc");
-        assert_eq!(write_all(c), "#3366cc\nrgb(51, 102, 204)\nhsl(220, 60%, 50%)\nhsv(220, 75%, 80%)");
+        assert_eq!(
+            write_all(c),
+            "#3366cc\nrgb(51, 102, 204)\nhsl(220, 60%, 50%)\nhsv(220, 75%, 80%)"
+        );
     }
 
     #[test]

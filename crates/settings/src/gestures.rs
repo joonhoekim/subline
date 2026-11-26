@@ -16,16 +16,27 @@ use crate::{
 };
 
 /// The knobs of a group that are off their defaults, with their values.
-pub fn changed(settings: &subline_config::Settings, keys: &[&'static str]) -> Vec<(&'static str, Value)> {
+pub fn changed(
+    settings: &subline_config::Settings,
+    keys: &[&'static str],
+) -> Vec<(&'static str, Value)> {
     keys.iter()
         .filter_map(|key| {
             let knob = Knob::get(key)?;
-            settings.value(key).filter(|v| *v != knob.default).map(|v| (knob.key, v))
+            settings
+                .value(key)
+                .filter(|v| *v != knob.default)
+                .map(|v| (knob.key, v))
         })
         .collect()
 }
 
-fn reset_button(ui: &Ui, file: &Shared, title: fn() -> String, keys: &'static [&'static str]) -> gtk::Button {
+fn reset_button(
+    ui: &Ui,
+    file: &Shared,
+    title: fn() -> String,
+    keys: &'static [&'static str],
+) -> gtk::Button {
     let button = gtk::Button::with_label(&tr!("gesture-reset"));
     button.add_css_class("flat");
     button.set_valign(gtk::Align::Center);
@@ -33,11 +44,21 @@ fn reset_button(ui: &Ui, file: &Shared, title: fn() -> String, keys: &'static [&
         let (ui, file) = (ui.clone(), file.clone());
         button.connect_clicked(move |_| {
             let before = changed(&file.settings(), keys);
-            file.change(move |text| keys.iter().try_fold(text.to_owned(), |text, key| subline_config::edit(&text, key, None)));
+            file.change(move |text| {
+                keys.iter().try_fold(text.to_owned(), |text, key| {
+                    subline_config::edit(&text, key, None)
+                })
+            });
             let undo_file = file.clone();
             ui.toast_undo(&tr!("gesture-reset-done", group = title()), move || {
                 let before = before.clone();
-                undo_file.change(move |text| before.iter().try_fold(text.to_owned(), |text, (key, value)| subline_config::edit(&text, key, Some(*value))));
+                undo_file.change(move |text| {
+                    before
+                        .iter()
+                        .try_fold(text.to_owned(), |text, (key, value)| {
+                            subline_config::edit(&text, key, Some(*value))
+                        })
+                });
             });
         });
     }
@@ -55,18 +76,27 @@ const MOVES: [(&str, fn() -> String, &str); 6] = [
     ("up", || tr!("gesture-swipe-up"), "go-up-symbolic"),
     ("down", || tr!("gesture-swipe-down"), "go-down-symbolic"),
     ("pinch_in", || tr!("gesture-pinch"), "view-restore-symbolic"),
-    ("pinch_out", || tr!("gesture-spread"), "view-fullscreen-symbolic"),
+    (
+        "pinch_out",
+        || tr!("gesture-spread"),
+        "view-fullscreen-symbolic",
+    ),
 ];
 
 /// The hands, as their knobs' keys say them, each a column of the table.
-const HANDS: [(&str, fn() -> String); 2] = [("three", || tr!("gesture-three-fingers")), ("four", || tr!("gesture-four-fingers"))];
+const HANDS: [(&str, fn() -> String); 2] = [
+    ("three", || tr!("gesture-three-fingers")),
+    ("four", || tr!("gesture-four-fingers")),
+];
 
 /// How many letters of an action's name a column shows before cutting it.
 const COLUMN_CHARS: i32 = 16;
 
 /// Asks what the gesture of `knob` is to do and writes it.
 async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
-    let Kind::Choice(actions) = knob.kind else { return };
+    let Kind::Choice(actions) = knob.kind else {
+        return;
+    };
     let now = file.settings().choice(knob.key);
     let (rows, names): (Vec<adw::ActionRow>, Vec<String>) = actions
         .iter()
@@ -81,8 +111,18 @@ async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
             (row, name.to_lowercase())
         })
         .unzip();
-    let choice = Choice { title: knob.title(), placeholder: tr!("gesture-find"), rows, filter: widgets::words_filter(names), current: actions.iter().position(|a| *a == now), sections: Vec::new(), found_only_from: None };
-    let Some(&action) = ui.choose(choice).await.and_then(|i| actions.get(i)) else { return };
+    let choice = Choice {
+        title: knob.title(),
+        placeholder: tr!("gesture-find"),
+        rows,
+        filter: widgets::words_filter(names),
+        current: actions.iter().position(|a| *a == now),
+        sections: Vec::new(),
+        found_only_from: None,
+    };
+    let Some(&action) = ui.choose(choice).await.and_then(|i| actions.get(i)) else {
+        return;
+    };
     if action != now {
         file.set(knob.key, Some(Value::Choice(action)));
     }
@@ -139,7 +179,13 @@ fn table(ctx: &mut PageCtx, group: &Group) -> adw::PreferencesGroup {
         row.set_title(&title());
         row.add_prefix(&gtk::Image::from_icon_name(icon));
         for ((hand, _), column) in HANDS.iter().zip(&columns) {
-            let Some(knob) = keys.iter().find(|key| **key == format!("gestures.{hand}.{ending}")).and_then(|key| Knob::get(key)) else { continue };
+            let Some(knob) = keys
+                .iter()
+                .find(|key| **key == format!("gestures.{hand}.{ending}"))
+                .and_then(|key| Knob::get(key))
+            else {
+                continue;
+            };
             row.add_suffix(&cell(ctx.ui, ctx.file, knob, column));
             ctx.rows.insert(knob.key, row.clone());
         }
@@ -165,9 +211,25 @@ mod tests {
 
     #[test]
     fn the_table_has_every_gesture_of_the_page() {
-        let page = crate::pages::PAGES.iter().find(|p| p.id == "gesture").unwrap();
-        let listed: Vec<&str> = page.groups.iter().flat_map(|g| g.keys).copied().filter(|k| k.starts_with("gestures.")).collect();
-        let mut drawn: Vec<String> = HANDS.iter().flat_map(|(hand, _)| MOVES.iter().map(move |(ending, ..)| format!("gestures.{hand}.{ending}"))).collect();
+        let page = crate::pages::PAGES
+            .iter()
+            .find(|p| p.id == "gesture")
+            .unwrap();
+        let listed: Vec<&str> = page
+            .groups
+            .iter()
+            .flat_map(|g| g.keys)
+            .copied()
+            .filter(|k| k.starts_with("gestures."))
+            .collect();
+        let mut drawn: Vec<String> = HANDS
+            .iter()
+            .flat_map(|(hand, _)| {
+                MOVES
+                    .iter()
+                    .map(move |(ending, ..)| format!("gestures.{hand}.{ending}"))
+            })
+            .collect();
         assert_eq!(drawn.len(), listed.len());
         drawn.retain(|key| !listed.contains(&key.as_str()));
         assert!(drawn.is_empty(), "{drawn:?}");
@@ -175,8 +237,17 @@ mod tests {
 
     #[test]
     fn changed_lists_what_is_off_its_default() {
-        let (s, _) = subline_config::Settings::parse("[gestures]\nthree.up = \"home\"\nthree.left = \"focus-right\"\n");
-        let keys = &["gestures.three.up", "gestures.three.left", "gestures.three.down"];
-        assert_eq!(changed(&s, keys), [("gestures.three.up", Value::Choice("home"))]);
+        let (s, _) = subline_config::Settings::parse(
+            "[gestures]\nthree.up = \"home\"\nthree.left = \"focus-right\"\n",
+        );
+        let keys = &[
+            "gestures.three.up",
+            "gestures.three.left",
+            "gestures.three.down",
+        ];
+        assert_eq!(
+            changed(&s, keys),
+            [("gestures.three.up", Value::Choice("home"))]
+        );
     }
 }

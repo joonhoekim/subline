@@ -31,19 +31,26 @@ fn at((x, y): (f64, f64)) -> (f64, f64) {
 
 /// The middle of day `i` of the grid.
 fn day(i: usize) -> (f64, f64) {
-    (GRID.0 + CELL.0 * ((i % 7) as f64 + 0.5), GRID.1 + CELL.1 * ((i / 7) as f64 + 0.5))
+    (
+        GRID.0 + CELL.0 * ((i % 7) as f64 + 0.5),
+        GRID.1 + CELL.1 * ((i / 7) as f64 + 0.5),
+    )
 }
 
 fn open(c: &Compositor) {
     c.action(Action::Notifications);
     c.wait_still();
     c.tap_tab("calendar");
-    wait_for("the calendar tab", || (c.state().panel_tab == "calendar").then_some(()));
+    wait_for("the calendar tab", || {
+        (c.state().panel_tab == "calendar").then_some(())
+    });
     c.wait_still();
 }
 
 fn events(c: &Compositor, n: usize) {
-    wait_for(&format!("{n} events"), || (c.state().calendar_events == n).then_some(()));
+    wait_for(&format!("{n} events"), || {
+        (c.state().calendar_events == n).then_some(())
+    });
     c.wait_still();
 }
 
@@ -74,13 +81,25 @@ fn the_month_shows_today_its_events_and_slides() {
     events(&c, SAMPLE);
     shown(&c, "2026-10", "2026-10-13");
     let today = day(TODAY);
-    assert!(has(&c, (today.0 - 12.0, today.1 - 2.0), 3, ACCENT), "today is the accent");
-    assert!(has(&c, (day(19).0, day(19).1 + 17.0), 4, PERSONAL), "a dot under the trip's first day");
-    assert!(has(&c, (ROW.0 as f64, ROW.1 as f64), 2, PERSONAL), "today's first row: the stand-up");
+    assert!(
+        has(&c, (today.0 - 12.0, today.1 - 2.0), 3, ACCENT),
+        "today is the accent"
+    );
+    assert!(
+        has(&c, (day(19).0, day(19).1 + 17.0), 4, PERSONAL),
+        "a dot under the trip's first day"
+    );
+    assert!(
+        has(&c, (ROW.0 as f64, ROW.1 as f64), 2, PERSONAL),
+        "today's first row: the stand-up"
+    );
 
     c.tap(at(day(19)));
     shown(&c, "2026-10", "2026-10-16");
-    assert!(has(&c, (ROW.0 as f64, ROW.1 as f64), 2, PERSONAL), "the 16th: the trip");
+    assert!(
+        has(&c, (ROW.0 as f64, ROW.1 as f64), 2, PERSONAL),
+        "the 16th: the trip"
+    );
 
     // Sideways over the month, the months follow the finger and spring to the next one.
     // Another month picks its first day, or today in today's month.
@@ -103,7 +122,9 @@ fn the_month_shows_today_its_events_and_slides() {
 
     // Up over the month is the panel's.
     c.replay_finger(&drag(at((476.0, 400.0)), at((476.0, 60.0)), 200));
-    wait_for("the panel put away", || (!c.state().notifications).then_some(()));
+    wait_for("the panel put away", || {
+        (!c.state().notifications).then_some(())
+    });
 }
 
 #[test]
@@ -113,7 +134,11 @@ fn files_that_change_are_read_again_while_in_sight() {
     calendar::sample(&c.dir().join("data"));
     open(&c);
     events(&c, SAMPLE);
-    calendar::write(&root, "work/late.ics", "BEGIN:VEVENT\r\nUID:late\r\nSUMMARY:Late\r\nDTSTART:20261013T220000Z\r\nEND:VEVENT\r\n");
+    calendar::write(
+        &root,
+        "work/late.ics",
+        "BEGIN:VEVENT\r\nUID:late\r\nSUMMARY:Late\r\nDTSTART:20261013T220000Z\r\nEND:VEVENT\r\n",
+    );
     events(&c, SAMPLE + 1);
     std::fs::remove_file(root.join("personal/trip.ics")).unwrap();
     events(&c, SAMPLE);
@@ -121,7 +146,11 @@ fn files_that_change_are_read_again_while_in_sight() {
     // Changed while out of sight, it is looked at again when the tab comes back.
     c.action(Action::Notifications);
     c.wait_still();
-    calendar::write(&root, "work/early.ics", "BEGIN:VEVENT\r\nUID:early\r\nSUMMARY:Early\r\nDTSTART:20261013T060000Z\r\nEND:VEVENT\r\n");
+    calendar::write(
+        &root,
+        "work/early.ics",
+        "BEGIN:VEVENT\r\nUID:early\r\nSUMMARY:Early\r\nDTSTART:20261013T060000Z\r\nEND:VEVENT\r\n",
+    );
     c.action(Action::Notifications);
     events(&c, SAMPLE + 1);
 }
@@ -142,17 +171,25 @@ fn without_calendars_the_month_is_still_there() {
 #[test]
 #[ignore]
 fn pictures() {
-    let Some(out) = std::env::var_os("SUBLINE_CHECK_SHOTS") else { return };
+    let Some(out) = std::env::var_os("SUBLINE_CHECK_SHOTS") else {
+        return;
+    };
     let out = Path::new(&out);
     std::fs::create_dir_all(out).unwrap();
     for lang in ["ko", "en"] {
-        let c = Compositor::new("952x1520").envs(&[("LANGUAGE", Path::new(lang))]).start();
+        let c = Compositor::new("952x1520")
+            .envs(&[("LANGUAGE", Path::new(lang))])
+            .start();
         calendar::sample(&c.dir().join("data"));
         open(&c);
         events(&c, SAMPLE);
         let shot = |name: &str| {
             c.wait_still();
-            c.send(Request::Screenshot { path: out.join(format!("calendar-{lang}-{name}.png")), output: None, shown: false });
+            c.send(Request::Screenshot {
+                path: out.join(format!("calendar-{lang}-{name}.png")),
+                output: None,
+                shown: false,
+            });
         };
         shot("today");
         c.tap(at(day(19)));

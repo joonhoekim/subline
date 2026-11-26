@@ -49,7 +49,11 @@ pub fn space(path: impl AsRef<Path>) -> Option<Space> {
         return None;
     }
     let size = st.f_frsize as u64;
-    Some(Space { total: st.f_blocks as u64 * size, used: (st.f_blocks as u64).saturating_sub(st.f_bfree as u64) * size, available: st.f_bavail as u64 * size })
+    Some(Space {
+        total: st.f_blocks as u64 * size,
+        used: (st.f_blocks as u64).saturating_sub(st.f_bfree as u64) * size,
+        available: st.f_bavail as u64 * size,
+    })
 }
 
 fn skipped(name: &str) -> bool {
@@ -73,7 +77,12 @@ fn unescape(field: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'\\' && i + 3 < bytes.len() && bytes[i + 1..i + 4].iter().all(|b| (b'0'..=b'7').contains(b)) {
+        if bytes[i] == b'\\'
+            && i + 3 < bytes.len()
+            && bytes[i + 1..i + 4]
+                .iter()
+                .all(|b| (b'0'..=b'7').contains(b))
+        {
             out.push(u8::from_str_radix(&field[i + 1..i + 4], 8).unwrap_or(b'?'));
             i += 4;
         } else {
@@ -90,8 +99,13 @@ pub(crate) fn parse_mounts(mounts: &str) -> Vec<(String, String, String)> {
     let mut seen: Vec<(String, String, String)> = Vec::new();
     for l in mounts.lines() {
         let mut w = l.split_whitespace();
-        let (Some(device), Some(path), Some(fstype)) = (w.next(), w.next(), w.next()) else { continue };
-        if !device.starts_with("/dev/") || fstype == "squashfs" || seen.iter().any(|(d, _, _)| d == device) {
+        let (Some(device), Some(path), Some(fstype)) = (w.next(), w.next(), w.next()) else {
+            continue;
+        };
+        if !device.starts_with("/dev/")
+            || fstype == "squashfs"
+            || seen.iter().any(|(d, _, _)| d == device)
+        {
             continue;
         }
         seen.push((device.to_owned(), unescape(path), fstype.to_owned()));
@@ -108,7 +122,12 @@ impl Sampler for Disks {
         let seconds = prev.map_or(0.0, |p| at.saturating_duration_since(p.at).as_secs_f64());
         let devices = parse_stats(&root.read("/proc/diskstats")?)
             .into_iter()
-            .filter(|(name, _, _)| !skipped(name) && !root.path(format!("/sys/class/block/{name}/partition")).exists())
+            .filter(|(name, _, _)| {
+                !skipped(name)
+                    && !root
+                        .path(format!("/sys/class/block/{name}/partition"))
+                        .exists()
+            })
             .map(|(name, read, written)| {
                 let before = prev.and_then(|p| p.devices.iter().find(|d| d.name == name));
                 Device {
@@ -122,9 +141,20 @@ impl Sampler for Disks {
             .collect();
         let mounts = parse_mounts(&root.read("/proc/self/mounts").unwrap_or_default())
             .into_iter()
-            .filter_map(|(device, path, fstype)| Some(Mount { space: space(root.path(&path))?, device, path, fstype }))
+            .filter_map(|(device, path, fstype)| {
+                Some(Mount {
+                    space: space(root.path(&path))?,
+                    device,
+                    path,
+                    fstype,
+                })
+            })
             .collect();
-        Some(Disks { at, devices, mounts })
+        Some(Disks {
+            at,
+            devices,
+            mounts,
+        })
     }
 }
 
@@ -145,21 +175,37 @@ mod tests {
     #[test]
     fn whole_disks_with_rates() {
         let tree = Tree::new();
-        tree.file("/proc/diskstats", STATS).file("/sys/class/block/nvme0n1p1/partition", "1\n");
+        tree.file("/proc/diskstats", STATS)
+            .file("/sys/class/block/nvme0n1p1/partition", "1\n");
         tree.dir("/mnt");
-        tree.file("/proc/self/mounts", "proc /proc proc rw 0 0\n/dev/nvme0n1p1 /mnt ext4 rw 0 0\n");
+        tree.file(
+            "/proc/self/mounts",
+            "proc /proc proc rw 0 0\n/dev/nvme0n1p1 /mnt ext4 rw 0 0\n",
+        );
         let root = tree.root();
         let at = Instant::now();
         let first = Disks::sample(&root, None, at).unwrap();
         let names: Vec<&str> = first.devices.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["nvme0n1", "sda"]);
-        assert_eq!((first.devices[0].read, first.devices[0].written), (2000 * 512, 4000 * 512));
+        assert_eq!(
+            (first.devices[0].read, first.devices[0].written),
+            (2000 * 512, 4000 * 512)
+        );
         assert_eq!(first.devices[0].read_rate, None);
         assert_eq!(first.mounts.len(), 1);
         assert_eq!(first.mounts[0].path, "/mnt");
-        assert!(first.mounts[0].space.total > 0, "statvfs of the fixture's own file system");
+        assert!(
+            first.mounts[0].space.total > 0,
+            "statvfs of the fixture's own file system"
+        );
 
-        tree.file("/proc/diskstats", &STATS.replace("nvme0n1 100 0 2000 10 50 0 4000", "nvme0n1 100 0 2400 10 50 0 4000"));
+        tree.file(
+            "/proc/diskstats",
+            &STATS.replace(
+                "nvme0n1 100 0 2000 10 50 0 4000",
+                "nvme0n1 100 0 2400 10 50 0 4000",
+            ),
+        );
         let next = Disks::sample(&root, Some(&first), at + Duration::from_secs(2)).unwrap();
         assert_eq!(next.devices[0].read_rate, Some(400.0 * 512.0 / 2.0));
         assert_eq!(next.devices[0].write_rate, Some(0.0));

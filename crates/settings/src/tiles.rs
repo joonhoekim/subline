@@ -18,20 +18,33 @@ pub fn every(list: Option<&[String]>) -> Vec<(String, bool)> {
     let default: Vec<String> = control_center_tiles_default().map(String::from).collect();
     let list = list.unwrap_or(&default);
     let mut all: Vec<(String, bool)> = list.iter().map(|t| (t.clone(), true)).collect();
-    all.extend(CONTROL_CENTER_TILES.iter().filter(|t| !list.iter().any(|l| l == *t)).map(|t| (t.to_string(), false)));
+    all.extend(
+        CONTROL_CENTER_TILES
+            .iter()
+            .filter(|t| !list.iter().any(|l| l == *t))
+            .map(|t| (t.to_string(), false)),
+    );
     all
 }
 
 /// What to write for the tiles shown: nothing when it is the tiles shown by default in their
 /// order.
 pub fn written(shown: Vec<String>) -> Option<Vec<String>> {
-    (!shown.iter().map(String::as_str).eq(control_center_tiles_default())).then_some(shown)
+    (!shown
+        .iter()
+        .map(String::as_str)
+        .eq(control_center_tiles_default()))
+    .then_some(shown)
 }
 
 /// The list with `tile` shown or hidden; shown, it goes after the shown ones.
 pub fn toggled(list: Option<&[String]>, tile: &str) -> Option<Vec<String>> {
     let all = every(list);
-    let mut shown: Vec<String> = all.iter().filter(|(_, s)| *s).map(|(t, _)| t.clone()).collect();
+    let mut shown: Vec<String> = all
+        .iter()
+        .filter(|(_, s)| *s)
+        .map(|(t, _)| t.clone())
+        .collect();
     match shown.iter().position(|t| t == tile) {
         Some(i) => {
             shown.remove(i);
@@ -43,8 +56,14 @@ pub fn toggled(list: Option<&[String]>, tile: &str) -> Option<Vec<String>> {
 
 /// The list with a shown `tile` one place toward the start (`up`) or the end.
 pub fn moved(list: Option<&[String]>, tile: &str, up: bool) -> Option<Vec<String>> {
-    let mut shown: Vec<String> = every(list).into_iter().filter(|(_, s)| *s).map(|(t, _)| t).collect();
-    let Some(i) = shown.iter().position(|t| t == tile) else { return written(shown) };
+    let mut shown: Vec<String> = every(list)
+        .into_iter()
+        .filter(|(_, s)| *s)
+        .map(|(t, _)| t)
+        .collect();
+    let Some(i) = shown.iter().position(|t| t == tile) else {
+        return written(shown);
+    };
     let j = if up { i.checked_sub(1) } else { Some(i + 1) };
     if let Some(j) = j.filter(|&j| j < shown.len()) {
         shown.swap(i, j);
@@ -112,7 +131,12 @@ pub fn group(file: &Shared) -> adw::PreferencesGroup {
     let rows = Rows::new(&tr!("tiles-title"), "").ordered();
     rows.group.set_description(Some(&tr!("tiles-about")));
     let group = rows.group.clone();
-    let this = Rc::new(Tiles { file: file.clone(), rows, list: RefCell::default(), filling: Default::default() });
+    let this = Rc::new(Tiles {
+        file: file.clone(),
+        rows,
+        list: RefCell::default(),
+        filling: Default::default(),
+    });
     let me = this.clone();
     file.listen(move |settings| {
         me.list.replace(settings.control_center_tiles.clone());
@@ -129,10 +153,17 @@ impl Tiles {
         let make = |tile: &str| {
             let row = adw::ActionRow::new();
             row.set_title(&name(tile));
-            let (up, down) = (icon_button("go-up-symbolic", &tr!("tiles-up")), icon_button("go-down-symbolic", &tr!("tiles-down")));
+            let (up, down) = (
+                icon_button("go-up-symbolic", &tr!("tiles-up")),
+                icon_button("go-down-symbolic", &tr!("tiles-down")),
+            );
             let shown = gtk::Switch::new();
             shown.set_valign(gtk::Align::Center);
-            for w in [up.upcast_ref::<gtk::Widget>(), down.upcast_ref(), shown.upcast_ref()] {
+            for w in [
+                up.upcast_ref::<gtk::Widget>(),
+                down.upcast_ref(),
+                shown.upcast_ref(),
+            ] {
                 row.add_suffix(w);
             }
             for (b, up) in [(&up, true), (&down, false)] {
@@ -152,11 +183,21 @@ impl Tiles {
                     this.write(list);
                 });
             }
-            TileRow { row, shown, up, down }
+            TileRow {
+                row,
+                shown,
+                up,
+                down,
+            }
         };
         self.filling.set(true);
         let update = |tile: &str, r: &TileRow| {
-            let (i, shown) = all.iter().enumerate().find(|(_, (t, _))| t == tile).map(|(i, (_, s))| (i, *s)).unwrap_or((0, false));
+            let (i, shown) = all
+                .iter()
+                .enumerate()
+                .find(|(_, (t, _))| t == tile)
+                .map(|(i, (_, s))| (i, *s))
+                .unwrap_or((0, false));
             r.shown.set_active(shown);
             r.up.set_sensitive(shown && i > 0);
             r.down.set_sensitive(shown && i + 1 < shown_count);
@@ -166,7 +207,8 @@ impl Tiles {
     }
 
     fn write(self: &Rc<Self>, list: Option<Vec<String>>) {
-        self.file.change(move |text| subline_config::edit_control_center_tiles(text, list.as_deref()));
+        self.file
+            .change(move |text| subline_config::edit_control_center_tiles(text, list.as_deref()));
     }
 }
 
@@ -180,10 +222,28 @@ mod tests {
 
     #[test]
     fn every_tile_shown_or_hidden() {
-        assert!(every(None).iter().all(|(t, s)| *s != subline_config::CONTROL_CENTER_TILES_OFF.contains(&t.as_str())), "all but the input pad");
-        assert_eq!(toggled(None, "input_pad").unwrap().last().map(String::as_str), Some("input_pad"));
+        assert!(
+            every(None)
+                .iter()
+                .all(|(t, s)| *s != subline_config::CONTROL_CENTER_TILES_OFF.contains(&t.as_str())),
+            "all but the input pad"
+        );
+        assert_eq!(
+            toggled(None, "input_pad")
+                .unwrap()
+                .last()
+                .map(String::as_str),
+            Some("input_pad")
+        );
         let all = every(Some(&names(&["lock", "wifi"])));
-        assert_eq!(all[..3], [("lock".into(), true), ("wifi".into(), true), ("bluetooth".into(), false)]);
+        assert_eq!(
+            all[..3],
+            [
+                ("lock".into(), true),
+                ("wifi".into(), true),
+                ("bluetooth".into(), false)
+            ]
+        );
         assert_eq!(all.len(), CONTROL_CENTER_TILES.len());
     }
 
@@ -192,12 +252,37 @@ mod tests {
         let second_last = CONTROL_CENTER_TILES[CONTROL_CENTER_TILES.len() - 2];
         let hidden = toggled(None, second_last).unwrap();
         assert!(!hidden.contains(&second_last.to_owned()));
-        assert_eq!(toggled(Some(&hidden), second_last).unwrap().last().map(String::as_str), Some(second_last), "shown again at the end");
-        assert_eq!(moved(Some(&toggled(Some(&hidden), second_last).unwrap()), second_last, true), None, "every tile in its order again: no list");
-        assert_eq!(moved(None, "bluetooth", true).unwrap()[..2], names(&["bluetooth", "wifi"]));
+        assert_eq!(
+            toggled(Some(&hidden), second_last)
+                .unwrap()
+                .last()
+                .map(String::as_str),
+            Some(second_last),
+            "shown again at the end"
+        );
+        assert_eq!(
+            moved(
+                Some(&toggled(Some(&hidden), second_last).unwrap()),
+                second_last,
+                true
+            ),
+            None,
+            "every tile in its order again: no list"
+        );
+        assert_eq!(
+            moved(None, "bluetooth", true).unwrap()[..2],
+            names(&["bluetooth", "wifi"])
+        );
         assert_eq!(moved(None, "wifi", true), None, "the first stays first");
         let two = names(&["lock", "wifi"]);
-        assert_eq!(moved(Some(&two), "wifi", true).unwrap(), names(&["wifi", "lock"]));
-        assert_eq!(toggled(Some(&two), "airplane").unwrap(), names(&["lock", "wifi", "airplane"]), "shown after the shown ones");
+        assert_eq!(
+            moved(Some(&two), "wifi", true).unwrap(),
+            names(&["wifi", "lock"])
+        );
+        assert_eq!(
+            toggled(Some(&two), "airplane").unwrap(),
+            names(&["lock", "wifi", "airplane"]),
+            "shown after the shown ones"
+        );
     }
 }

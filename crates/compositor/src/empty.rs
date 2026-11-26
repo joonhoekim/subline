@@ -4,24 +4,25 @@
 
 use std::time::Instant;
 
-use smithay::{
-    utils::{Logical, Point, Rectangle, Size},
-};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 use subline_i18n::tr;
 use subline_ipc::View;
 
-use crate::{theme::{FONT, FONT_CLOCK, FONT_DATE}, look::pal};
+use crate::look::{Role, role};
 use crate::{
     bake::{Bake, Textures, bake_into},
     displays::Desk,
-    tile::Layout,
     home::HomeSlot,
     motion::Reveal,
     render::ShellElement,
     state::Subline,
     surfaces::{Cx, Draw, Here},
+    tile::Layout,
 };
-use crate::look::{Role, role};
+use crate::{
+    look::pal,
+    theme::{FONT, FONT_CLOCK, FONT_DATE},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Content {
@@ -85,7 +86,11 @@ struct CoverKey {
 /// keyboard and nothing with one.
 pub fn content(settings: &subline_config::Settings, keyboard_attached: bool) -> Content {
     if settings.flag("empty.follow_physical") {
-        return if keyboard_attached { Content::None } else { Content::Home };
+        return if keyboard_attached {
+            Content::None
+        } else {
+            Content::Home
+        };
     }
     match settings.choice("empty.content") {
         "none" => Content::None,
@@ -106,13 +111,21 @@ pub fn applies(view: View, layout: &Layout, content: Content) -> bool {
 
 /// Cell `index` of grid `grid` by its name, or its number.
 pub fn cell_name(settings: &subline_config::Settings, grid: usize, index: usize) -> String {
-    settings.cell_names(grid).get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| tr!("empty-cell", n = index + 1))
+    settings
+        .cell_names(grid)
+        .get(index)
+        .filter(|n| !n.is_empty())
+        .cloned()
+        .unwrap_or_else(|| tr!("empty-cell", n = index + 1))
 }
 
 /// Where a tap on the cover brings home up.
 pub fn hint(view: Rectangle<i32, Logical>, band: i32) -> Rectangle<i32, Logical> {
     let bottom = view.loc.y + view.size.h - crate::dock::height(band) - 8;
-    Rectangle::new((view.loc.x, bottom - HINT_H).into(), (view.size.w, HINT_H).into())
+    Rectangle::new(
+        (view.loc.x, bottom - HINT_H).into(),
+        (view.size.w, HINT_H).into(),
+    )
 }
 
 impl Empty {
@@ -163,7 +176,13 @@ impl Empty {
 
     /// A finger on the content, or pulling home back down from the top of its grid, moves home
     /// with it; returns where the raise starts. `down`: the finger's first move is downward.
-    pub fn drag_begin(&mut self, applies: bool, home_at_top: bool, down: bool, now: Instant) -> Option<f64> {
+    pub fn drag_begin(
+        &mut self,
+        applies: bool,
+        home_at_top: bool,
+        down: bool,
+        now: Instant,
+    ) -> Option<f64> {
         if !applies {
             return None;
         }
@@ -178,16 +197,30 @@ impl Empty {
 
     /// `dy`: how far the finger has gone down since it started, in logical px, on a view `height` high.
     pub fn drag(&mut self, base: f64, dy: f64, height: i32) {
-        self.raise.pull_within(base - dy / height as f64, crate::theme::GIVE);
+        self.raise
+            .pull_within(base - dy / height as f64, crate::theme::GIVE);
     }
 
     /// A finger let go at `velocity` (down positive, logical px/s) on cell `active`: home goes
     /// up or not, as returned.
     /// `px_per_mm`: the view's logical px in a millimetre.
-    pub fn release(&mut self, velocity: f64, height: i32, px_per_mm: f64, config: &subline_gesture::Config, active: usize, now: Instant) -> bool {
+    pub fn release(
+        &mut self,
+        velocity: f64,
+        height: i32,
+        px_per_mm: f64,
+        config: &subline_gesture::Config,
+        active: usize,
+        now: Instant,
+    ) -> bool {
         self.at = active;
-        let (decel, fraction, omega) = (config.projection_decel_s, config.commit_of(height as f64 / px_per_mm), config.spring_omega);
-        self.raise.release(-velocity / height as f64, now, decel, fraction, omega)
+        let (decel, fraction, omega) = (
+            config.projection_decel_s,
+            config.commit_of(height as f64 / px_per_mm),
+            config.spring_omega,
+        );
+        self.raise
+            .release(-velocity / height as f64, now, decel, fraction, omega)
     }
 
     fn cover_key(cx: &Cx, index: usize, scale: f64) -> CoverKey {
@@ -210,7 +243,14 @@ impl Empty {
     /// Each empty cell's cover drawn once into a texture and moved with its cell; pushed up as
     /// home comes up. `slots`: where home is drawn this frame; `seen` places a cell's rectangle
     /// where the camera shows it.
-    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, content: Content, slots: Vec<HomeSlot>, seen: impl Fn(Rectangle<f64, Logical>) -> Rectangle<f64, Logical>) -> Vec<ShellElement<R>>
+    pub fn render<R>(
+        &mut self,
+        cx: &Cx,
+        draw: &mut Draw<R>,
+        content: Content,
+        slots: Vec<HomeSlot>,
+        seen: impl Fn(Rectangle<f64, Logical>) -> Rectangle<f64, Logical>,
+    ) -> Vec<ShellElement<R>>
     where
         R: Bake,
     {
@@ -218,7 +258,12 @@ impl Empty {
             self.covers.clear();
             return Vec::new();
         }
-        let Draw { renderer, paint, scale, .. } = draw;
+        let Draw {
+            renderer,
+            paint,
+            scale,
+            ..
+        } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let view = cx.viewport;
         let raise = self.raise.value(cx.frame);
@@ -238,7 +283,10 @@ impl Empty {
                 Some(at) => self.covers.remove(at),
                 None => (slot.index, Textures::default()),
             };
-            if !R::kept(&mut entry.1).as_ref().is_some_and(|b| b.shows(&key, &context)) {
+            if !R::kept(&mut entry.1)
+                .as_ref()
+                .is_some_and(|b| b.shows(&key, &context))
+            {
                 let content = cover_content(paint, renderer, scale, &key);
                 if bake_into(renderer, R::kept(&mut entry.1), key, size, scale, &content) {
                     self.bakes += 1;
@@ -246,7 +294,11 @@ impl Empty {
             }
             if let Some(baked) = R::kept(&mut entry.1).as_mut() {
                 let lift = (raise * view.size.h as f64).round() as i32;
-                let place = seen(Rectangle::new(view.loc + Point::from((slot.dx, slot.dy - lift)), view.size).to_f64()).to_i32_round();
+                let place = seen(
+                    Rectangle::new(view.loc + Point::from((slot.dx, slot.dy - lift)), view.size)
+                        .to_f64(),
+                )
+                .to_i32_round();
                 elements.push(baked.element(n, place.loc, place.size, scale, slot.alpha));
             }
             self.covers.insert(0, entry);
@@ -258,7 +310,12 @@ impl Empty {
 
 /// The cover in the texture's own coordinates: the clock where home has it, the cell's name,
 /// where the cell is in the grid, and a hint to pull home up.
-fn cover_content<R>(paint: &mut crate::text::Paint, renderer: &mut R, scale: f64, key: &CoverKey) -> Vec<ShellElement<R>>
+fn cover_content<R>(
+    paint: &mut crate::text::Paint,
+    renderer: &mut R,
+    scale: f64,
+    key: &CoverKey,
+) -> Vec<ShellElement<R>>
 where
     R: Bake,
 {
@@ -266,14 +323,28 @@ where
     let center_x = w / 2;
     let mut texts: Vec<(String, f32, [u8; 4], i32)> = vec![
         (key.clock.clone(), FONT_CLOCK, pal().white, key.top + PAD),
-        (key.date.clone(), FONT_DATE, pal().dim, key.top + PAD + crate::home::widget(f64::from_bits(key.text)).date),
+        (
+            key.date.clone(),
+            FONT_DATE,
+            pal().dim,
+            key.top + PAD + crate::home::widget(f64::from_bits(key.text)).date,
+        ),
     ];
     let name_top = h * 2 / 5 - NAME_FONT as i32;
     let name = paint.fit(&key.name, NAME_FONT, w - 2 * PAD);
     texts.push((name, NAME_FONT, pal().white, name_top));
     let hint_bottom = h - crate::dock::height(key.band) - 8;
-    let hint = if key.touch { tr!("empty-swipe-for-home") } else { tr!("empty-click-for-home") };
-    texts.push((hint, FONT, pal().dim, hint_bottom - HINT_H / 2 - FONT as i32 / 2));
+    let hint = if key.touch {
+        tr!("empty-swipe-for-home")
+    } else {
+        tr!("empty-click-for-home")
+    };
+    texts.push((
+        hint,
+        FONT,
+        pal().dim,
+        hint_bottom - HINT_H / 2 - FONT as i32 / 2,
+    ));
     let mut elements = Vec::new();
     for (text, font, color, top) in texts {
         let label = paint.label(&text, font, color, scale);
@@ -282,16 +353,29 @@ where
     }
     if key.touch {
         let bar = Size::from((36, 5));
-        let bar_loc = Point::from((center_x - bar.w / 2, hint_bottom - HINT_H / 2 - FONT as i32 / 2 - 14));
-        elements.extend(paint.rounded(bar, 2, pal().dim, scale).shell(renderer, bar_loc, scale, 1.0));
+        let bar_loc = Point::from((
+            center_x - bar.w / 2,
+            hint_bottom - HINT_H / 2 - FONT as i32 / 2 - 14,
+        ));
+        elements.extend(
+            paint
+                .rounded(bar, 2, pal().dim, scale)
+                .shell(renderer, bar_loc, scale, 1.0),
+        );
     }
     let (rows, columns, row, column) = key.place;
     let step = MAP_CELL + MAP_GAP;
     let left = center_x - (columns as i32 * step - MAP_GAP) / 2;
-    let top = name_top + (NAME_FONT as f64 * f64::from_bits(key.text).max(1.0) * 1.25).round() as i32 + 28;
+    let top = name_top
+        + (NAME_FONT as f64 * f64::from_bits(key.text).max(1.0) * 1.25).round() as i32
+        + 28;
     for r in 0..rows {
         for c in 0..columns {
-            let color = if (r, c) == (row, column) { pal().white } else { role(Role::HomeMapOther) };
+            let color = if (r, c) == (row, column) {
+                pal().white
+            } else {
+                role(Role::HomeMapOther)
+            };
             let loc = Point::from((left + c as i32 * step, top + r as i32 * step));
             let cell = paint.rounded((MAP_CELL, MAP_CELL).into(), 4, color, scale);
             elements.extend(cell.shell(renderer, loc, scale, 1.0));
@@ -315,7 +399,9 @@ impl Subline {
     }
 
     pub fn empty_state(&self) -> Option<&'static str> {
-        self.desk().empty.state(self.desk().shell.view, self.layout(), self.empty_content())
+        self.desk()
+            .empty
+            .state(self.desk().shell.view, self.layout(), self.empty_content())
     }
 
     /// Over an empty cell's content every tap is the cell's: the cover's hint raises home.
@@ -323,15 +409,25 @@ impl Subline {
         if !self.empty_shown() {
             return false;
         }
-        if self.empty_content() == Content::Cover && self.viewport().is_some_and(|v| hint(v, self.band()).to_f64().contains(pos)) {
+        if self.empty_content() == Content::Cover
+            && self
+                .viewport()
+                .is_some_and(|v| hint(v, self.band()).to_f64().contains(pos))
+        {
             self.empty_raise(true, 0.0);
         }
         true
     }
 
     pub fn empty_raise(&mut self, up: bool, velocity: f64) {
-        let (now, omega, active) = (Instant::now(), self.recognizer.config.spring_omega, self.layout().current_cell());
-        self.desk_mut().empty.raise_to(up, velocity, active, now, omega);
+        let (now, omega, active) = (
+            Instant::now(),
+            self.recognizer.config.spring_omega,
+            self.layout().current_cell(),
+        );
+        self.desk_mut()
+            .empty
+            .raise_to(up, velocity, active, now, omega);
         self.empty_raised(up);
     }
 
@@ -343,13 +439,19 @@ impl Subline {
     }
 
     pub fn empty_settle(&mut self) {
-        let (active, rest, overview) = (self.layout().current_cell(), at_rest(self.layout()), self.desk().shell.view == View::Overview);
+        let (active, rest, overview) = (
+            self.layout().current_cell(),
+            at_rest(self.layout()),
+            self.desk().shell.view == View::Overview,
+        );
         self.desk_mut().empty.settle(active, rest, overview);
     }
 
     pub fn empty_drag_begin(&mut self, down: bool) -> Option<f64> {
         let (applies, top) = (self.empty_applies(), self.home_at_top());
-        self.desk_mut().empty.drag_begin(applies, top, down, Instant::now())
+        self.desk_mut()
+            .empty
+            .drag_begin(applies, top, down, Instant::now())
     }
 
     pub fn empty_drag(&mut self, base: f64, dy: f64) {
@@ -363,7 +465,14 @@ impl Subline {
         let Some(view) = self.viewport() else { return };
         let (config, active) = (self.recognizer.config.clone(), self.layout().current_cell());
         let px_per_mm = self.mm(1.0);
-        let up = self.desk_mut().empty.release(velocity, view.size.h, px_per_mm, &config, active, Instant::now());
+        let up = self.desk_mut().empty.release(
+            velocity,
+            view.size.h,
+            px_per_mm,
+            &config,
+            active,
+            Instant::now(),
+        );
         self.empty_raised(up);
     }
 
@@ -375,15 +484,45 @@ impl Subline {
     }
 
     /// The covers of display `here`'s empty cells.
-    pub fn cover_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn cover_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
     where
         R: Bake,
     {
         let content = self.empty_content();
         self.parts(here, |p| {
-            let Desk { empty, shell, camera, motion, cells, comings, grid_cells, overview, .. } = &mut *p.desk;
+            let Desk {
+                empty,
+                shell,
+                camera,
+                motion,
+                cells,
+                comings,
+                grid_cells,
+                overview,
+                ..
+            } = &mut *p.desk;
             let slots = crate::home::slots(&p.cx, camera, motion, p.cx.frame);
-            let scene = crate::overview::Scene::new(&p.cx, p.cx.stamp, p.cx.layout, p.cx.settings, p.drag, shell, camera, motion, cells, comings, grid_cells, overview, p.space, p.dialogs);
+            let scene = crate::overview::Scene::new(
+                &p.cx,
+                p.cx.stamp,
+                p.cx.layout,
+                p.cx.settings,
+                p.drag,
+                shell,
+                camera,
+                motion,
+                cells,
+                comings,
+                grid_cells,
+                overview,
+                p.space,
+                p.dialogs,
+            );
             // Home's own camera is not the cell view's: there the covers take only the move's dip,
             // which goes on a little after the cells rest and home takes over.
             let (cell_view, dip) = (scene.view == View::Cell, camera.dip(scene.frame));
@@ -392,10 +531,19 @@ impl Subline {
                 if cell_view {
                     scene.zoomed(cell, crate::overview::middle(cell), scene.frame)
                 } else {
-                    Rectangle::new(center + (cell.loc - center).upscale(dip), cell.size.upscale(dip))
+                    Rectangle::new(
+                        center + (cell.loc - center).upscale(dip),
+                        cell.size.upscale(dip),
+                    )
                 }
             };
-            empty.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), content, slots, seen)
+            empty.render(
+                &p.cx,
+                &mut crate::surfaces::draw!(p, renderer, scale),
+                content,
+                slots,
+                seen,
+            )
         })
     }
 }

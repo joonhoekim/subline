@@ -3,7 +3,9 @@
 use smithay::{
     output::Output,
     reexports::wayland_server::protocol::wl_output::WlOutput,
-    wayland::session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
+    wayland::session_lock::{
+        LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker,
+    },
 };
 
 use crate::state::Subline;

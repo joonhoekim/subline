@@ -50,10 +50,22 @@ pub(crate) fn parse_wireless(text: &str) -> Vec<(String, u8)> {
     text.lines()
         .filter_map(|l| {
             let (name, rest) = l.split_once(':')?;
-            let n: Vec<f64> = rest.split_whitespace().skip(1).take(2).map(|w| w.trim_end_matches('.').parse().ok()).collect::<Option<_>>()?;
+            let n: Vec<f64> = rest
+                .split_whitespace()
+                .skip(1)
+                .take(2)
+                .map(|w| w.trim_end_matches('.').parse().ok())
+                .collect::<Option<_>>()?;
             let (link, level) = (*n.first()?, *n.get(1)?);
-            let percent = if level < 0.0 { 2.0 * (level + 100.0) } else { link * 100.0 / 70.0 };
-            Some((name.trim().to_owned(), percent.clamp(0.0, 100.0).round() as u8))
+            let percent = if level < 0.0 {
+                2.0 * (level + 100.0)
+            } else {
+                link * 100.0 / 70.0
+            };
+            Some((
+                name.trim().to_owned(),
+                percent.clamp(0.0, 100.0).round() as u8,
+            ))
         })
         .collect()
 }
@@ -63,7 +75,10 @@ pub fn parse(dev: &str) -> Vec<(String, u64, u64)> {
     dev.lines()
         .filter_map(|l| {
             let (name, rest) = l.split_once(':')?;
-            let n: Vec<u64> = rest.split_whitespace().map(|w| w.parse().unwrap_or(0)).collect();
+            let n: Vec<u64> = rest
+                .split_whitespace()
+                .map(|w| w.parse().unwrap_or(0))
+                .collect();
             Some((name.trim().to_owned(), *n.first()?, *n.get(8)?))
         })
         .collect()
@@ -76,7 +91,10 @@ impl Sampler for Network {
 
     fn sample(root: &Root, prev: Option<&Self>, at: Instant) -> Option<Self> {
         let seconds = prev.map_or(0.0, |p| at.saturating_duration_since(p.at).as_secs_f64());
-        let signals = root.read("/proc/net/wireless").map(|t| parse_wireless(&t)).unwrap_or_default();
+        let signals = root
+            .read("/proc/net/wireless")
+            .map(|t| parse_wireless(&t))
+            .unwrap_or_default();
         let interfaces = parse(&root.read("/proc/net/dev")?)
             .into_iter()
             .filter(|(name, _, _)| name != "lo")
@@ -86,8 +104,12 @@ impl Sampler for Network {
                 Interface {
                     receive_rate: rate(received, before.map(|i| i.received), seconds),
                     send_rate: rate(sent, before.map(|i| i.sent), seconds),
-                    up: root.value(format!("{sys}/operstate")).is_some_and(|s| s == "up"),
-                    wireless: name.starts_with("wl") || root.path(format!("{sys}/wireless")).exists() || root.path(format!("{sys}/phy80211")).exists(),
+                    up: root
+                        .value(format!("{sys}/operstate"))
+                        .is_some_and(|s| s == "up"),
+                    wireless: name.starts_with("wl")
+                        || root.path(format!("{sys}/wireless")).exists()
+                        || root.path(format!("{sys}/phy80211")).exists(),
                     signal: signals.iter().find(|(n, _)| *n == name).map(|(_, s)| *s),
                     name,
                     received,
@@ -116,13 +138,24 @@ mod tests {
     #[test]
     fn interfaces_with_rates() {
         let tree = Tree::new();
-        tree.file("/proc/net/dev", DEV).file("/sys/class/net/wlan0/operstate", "up\n").file("/sys/class/net/usb0/operstate", "down\n");
+        tree.file("/proc/net/dev", DEV)
+            .file("/sys/class/net/wlan0/operstate", "up\n")
+            .file("/sys/class/net/usb0/operstate", "down\n");
         let root = tree.root();
         let at = Instant::now();
         let first = Network::sample(&root, None, at).unwrap();
         assert_eq!(first.interfaces.len(), 2);
         let wlan = &first.interfaces[0];
-        assert_eq!((wlan.name.as_str(), wlan.received, wlan.sent, wlan.up, wlan.wireless), ("wlan0", 1000, 2000, true, true));
+        assert_eq!(
+            (
+                wlan.name.as_str(),
+                wlan.received,
+                wlan.sent,
+                wlan.up,
+                wlan.wireless
+            ),
+            ("wlan0", 1000, 2000, true, true)
+        );
         assert!(!first.interfaces[1].up && !first.interfaces[1].wireless);
         assert!(first.wifi_up());
         assert_eq!(first.wifi_signal(), None, "without /proc/net/wireless");
@@ -136,8 +169,14 @@ mod tests {
     #[test]
     fn wireless_by_sysfs_whatever_the_name() {
         let tree = Tree::new();
-        tree.file("/proc/net/dev", "x: 1 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0\n").file("/sys/class/net/x/operstate", "up").dir("/sys/class/net/x/wireless");
-        assert!(Network::sample(&tree.root(), None, Instant::now()).unwrap().wifi_up());
+        tree.file("/proc/net/dev", "x: 1 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0\n")
+            .file("/sys/class/net/x/operstate", "up")
+            .dir("/sys/class/net/x/wireless");
+        assert!(
+            Network::sample(&tree.root(), None, Instant::now())
+                .unwrap()
+                .wifi_up()
+        );
     }
 
     #[test]
@@ -149,6 +188,9 @@ mod tests {
         );
         let network = Network::sample(&tree.root(), None, Instant::now()).unwrap();
         assert_eq!(network.wifi_signal(), Some(76));
-        assert_eq!(parse_wireless(" wlan1: 0000   35.  0.  0  0 0 0 0 0 0\n"), [("wlan1".to_owned(), 50)]);
+        assert_eq!(
+            parse_wireless(" wlan1: 0000   35.  0.  0  0 0 0 0 0 0\n"),
+            [("wlan1".to_owned(), 50)]
+        );
     }
 }
