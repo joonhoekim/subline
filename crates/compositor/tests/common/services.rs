@@ -31,6 +31,9 @@ const SAVED: &str = "/org/freedesktop/NetworkManager/Settings/1";
 const ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/1";
 const HOTSPOT_SAVED: &str = "/org/freedesktop/NetworkManager/Settings/2";
 const HOTSPOT_ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/2";
+const VPN_SAVED: [&str; 2] = ["/org/freedesktop/NetworkManager/Settings/8", "/org/freedesktop/NetworkManager/Settings/9"];
+const VPN_ACTIVE: [&str; 2] = ["/org/freedesktop/NetworkManager/ActiveConnection/8", "/org/freedesktop/NetworkManager/ActiveConnection/9"];
+const BATTERY: &str = "/org/freedesktop/UPower/devices/battery_BAT0";
 
 /// The Wi-Fi device's AP capability, and whether its hotspot connection is saved and up.
 #[derive(Default)]
@@ -38,6 +41,11 @@ pub struct Hotspot {
     pub ap: bool,
     pub saved: bool,
     pub up: bool,
+    /// The saved VPN connections ("Home" a VPN used long ago, "Work" a WireGuard used last),
+    /// which of them are up, and whether one asked to come up does.
+    pub vpns: bool,
+    pub vpn_up: [bool; 2],
+    pub vpn_fails: bool,
 }
 
 pub type HotspotState = Arc<Mutex<Hotspot>>;
@@ -74,8 +82,9 @@ impl Nm {
 
     #[zbus(property)]
     fn active_connections(&self) -> Vec<OwnedObjectPath> {
-        let up = self.hotspot.lock().unwrap().up;
-        [ACTIVE].into_iter().chain(up.then_some(HOTSPOT_ACTIVE)).map(path).collect()
+        let state = self.hotspot.lock().unwrap();
+        let vpns = VPN_ACTIVE.into_iter().zip(state.vpn_up).filter_map(|(active, up)| up.then_some(active));
+        [ACTIVE].into_iter().chain(state.up.then_some(HOTSPOT_ACTIVE)).chain(vpns).map(path).collect()
     }
 
     fn get_devices(&self) -> Vec<OwnedObjectPath> {
@@ -88,6 +97,11 @@ impl Nm {
             self.hotspot.lock().unwrap().up = true;
             return path(HOTSPOT_ACTIVE);
         }
+        if let Some(i) = VPN_SAVED.iter().position(|saved| *saved == connection.as_str()) {
+            let mut state = self.hotspot.lock().unwrap();
+            state.vpn_up[i] = !state.vpn_fails;
+            return path(if state.vpn_fails { "/org/freedesktop/NetworkManager/ActiveConnection/0" } else { VPN_ACTIVE[i] });
+        }
         path(ACTIVE)
     }
 
@@ -95,6 +109,9 @@ impl Nm {
         self.calls.lock().unwrap().push(format!("DeactivateConnection {}", active.as_str()));
         if active.as_str() == HOTSPOT_ACTIVE {
             self.hotspot.lock().unwrap().up = false;
+        }
+        if let Some(i) = VPN_ACTIVE.iter().position(|a| *a == active.as_str()) {
+            self.hotspot.lock().unwrap().vpn_up[i] = false;
         }
     }
 
@@ -196,8 +213,8 @@ struct Settings(HotspotState);
 #[interface(name = "org.freedesktop.NetworkManager.Settings")]
 impl Settings {
     fn list_connections(&self) -> Vec<OwnedObjectPath> {
-        let saved = self.0.lock().unwrap().saved;
-        [SAVED].into_iter().chain(saved.then_some(HOTSPOT_SAVED)).map(path).collect()
+        let state = self.0.lock().unwrap();
+        [SAVED].into_iter().chain(state.saved.then_some(HOTSPOT_SAVED)).chain(VPN_SAVED.into_iter().filter(|_| state.vpns)).map(path).collect()
     }
 }
 
@@ -218,9 +235,25 @@ impl Saved {
     }
 }
 
+/// A saved VPN connection.
+struct SavedVpn {
+    id: &'static str,
+    kind: &'static str,
+    last: u64,
+}
+
+#[interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
+impl SavedVpn {
+    fn get_settings(&self) -> HashMap<String, HashMap<String, OwnedValue>> {
+        let value = |v: zbus::zvariant::Value| OwnedValue::try_from(v).unwrap();
+        HashMap::from([("connection".to_owned(), HashMap::from([("id".to_owned(), value(self.id.into())), ("type".to_owned(), value(self.kind.into())), ("timestamp".to_owned(), value(self.last.into()))]))])
+    }
+}
+
 struct Active {
     id: &'static str,
     connection: &'static str,
+    kind: &'static str,
 }
 
 #[interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
@@ -237,7 +270,7 @@ impl Active {
 
     #[zbus(property, name = "Type")]
     fn kind(&self) -> String {
-        "802-11-wireless".into()
+        self.kind.into()
     }
 
     #[zbus(property)]
@@ -367,6 +400,56 @@ impl BtDevice {
     }
 }
 
+/// UPower itself: it lists its one battery.
+struct UPower;
+
+#[interface(name = "org.freedesktop.UPower")]
+impl UPower {
+    fn enumerate_devices(&self) -> Vec<OwnedObjectPath> {
+        vec![path(BATTERY)]
+    }
+}
+
+/// A battery that can be held at 80 %, or cannot.
+struct Battery {
+    calls: Calls,
+    supported: bool,
+    limited: bool,
+}
+
+#[interface(name = "org.freedesktop.UPower.Device")]
+impl Battery {
+    #[zbus(property, name = "Type")]
+    fn kind(&self) -> u32 {
+        2
+    }
+
+    #[zbus(property)]
+    fn power_supply(&self) -> bool {
+        true
+    }
+
+    #[zbus(property)]
+    fn charge_threshold_supported(&self) -> bool {
+        self.supported
+    }
+
+    #[zbus(property)]
+    fn charge_threshold_enabled(&self) -> bool {
+        self.limited
+    }
+
+    #[zbus(property)]
+    fn charge_end_threshold(&self) -> u32 {
+        80
+    }
+
+    fn enable_charge_threshold(&mut self, on: bool) {
+        self.calls.lock().unwrap().push(format!("EnableChargeThreshold {on}"));
+        self.limited = on;
+    }
+}
+
 /// power-profiles-daemon's profile, which the test may change as another client would.
 pub struct Profiles {
     calls: Calls,
@@ -378,6 +461,11 @@ impl Profiles {
     #[zbus(property)]
     fn active_profile(&self) -> String {
         self.active.clone()
+    }
+
+    #[zbus(property)]
+    fn profiles(&self) -> Vec<HashMap<String, OwnedValue>> {
+        ["power-saver", "balanced", "performance"].into_iter().map(|p| HashMap::from([("Profile".to_owned(), OwnedValue::try_from(zbus::zvariant::Value::from(p)).unwrap())])).collect()
     }
 
     #[zbus(property)]
@@ -395,6 +483,7 @@ pub struct System {
     pub bluez: Connection,
     pub profiles: Connection,
     _nm: Connection,
+    _upower: Connection,
     pub bus: Bus,
     pub dir: PathBuf,
 }
@@ -404,7 +493,10 @@ impl System {
         Self::start_with(dir, Hotspot::default())
     }
 
+    /// A battery that can be held at a charge limit is there when there are VPNs: the two are
+    /// what a machine may lack.
     pub fn start_with(dir: &Path, hotspot: Hotspot) -> Self {
+        let charge_limit = hotspot.vpns;
         let hotspot = HotspotState::new(Mutex::new(hotspot));
         let bus = Bus::start();
         let calls = Calls::default();
@@ -426,9 +518,17 @@ impl System {
             .unwrap()
             .serve_at(HOTSPOT_SAVED, Saved { ap: true })
             .unwrap()
-            .serve_at(ACTIVE, Active { id: "Home", connection: SAVED })
+            .serve_at(ACTIVE, Active { id: "Home", connection: SAVED, kind: "802-11-wireless" })
             .unwrap()
-            .serve_at(HOTSPOT_ACTIVE, Active { id: "subline-hotspot", connection: HOTSPOT_SAVED })
+            .serve_at(HOTSPOT_ACTIVE, Active { id: "subline-hotspot", connection: HOTSPOT_SAVED, kind: "802-11-wireless" })
+            .unwrap()
+            .serve_at(VPN_SAVED[0], SavedVpn { id: "Home VPN", kind: "vpn", last: 100 })
+            .unwrap()
+            .serve_at(VPN_SAVED[1], SavedVpn { id: "Work", kind: "wireguard", last: 200 })
+            .unwrap()
+            .serve_at(VPN_ACTIVE[0], Active { id: "Home VPN", connection: VPN_SAVED[0], kind: "vpn" })
+            .unwrap()
+            .serve_at(VPN_ACTIVE[1], Active { id: "Work", connection: VPN_SAVED[1], kind: "wireguard" })
             .unwrap();
         // Connected to "Home"; a saved one, an open one, a new secured one, an 802.1X one.
         for (i, (ssid, strength, rsn)) in [("Home", 90, 0x100), ("Saved", 70, 0x100), ("Cafe", 60, 0), ("Neighbour", 50, 0x100), ("Office", 40, 0x200)].into_iter().enumerate() {
@@ -455,9 +555,19 @@ impl System {
             .unwrap()
             .build()
             .unwrap();
+        let upower = connection::Builder::address(bus.address.as_str())
+            .unwrap()
+            .name("org.freedesktop.UPower")
+            .unwrap()
+            .serve_at("/org/freedesktop/UPower", UPower)
+            .unwrap()
+            .serve_at(BATTERY, Battery { calls: calls.clone(), supported: charge_limit, limited: false })
+            .unwrap()
+            .build()
+            .unwrap();
         let dir = dir.to_owned();
         fs::create_dir_all(&dir).unwrap();
-        Self { calls, wifi_device, power, bluez, profiles, _nm: nm, bus, dir }
+        Self { calls, wifi_device, power, bluez, profiles, _nm: nm, _upower: upower, bus, dir }
     }
 
     pub fn calls(&self) -> Vec<String> {

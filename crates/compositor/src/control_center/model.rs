@@ -33,6 +33,8 @@ pub(super) enum Hit {
     Switch(Detail),
     /// A detail's row, by its place.
     Row(usize),
+    /// A page of the tiles, by its dot.
+    Page(usize),
 }
 
 /// What the control center shows of the rest of the shell, made for drawing it.
@@ -66,6 +68,9 @@ pub(super) struct CcTouch {
     pub tile: Option<Tile>,
     /// It landed on a glide and stopped it: no tap.
     pub caught: bool,
+    /// The tiles' page when it landed, and whether it turns the pages.
+    pub page: f64,
+    pub turning: bool,
 }
 
 /// A display's control center as it is shown and touched there.
@@ -87,16 +92,28 @@ pub struct CcView {
     pub(super) touch: Option<CcTouch>,
     /// The tiles' body and the detail's, each scrolled on its own.
     pub(super) scroll: [Scroller; 2],
+    /// Which page of the tiles shows, in pages: between two while it turns.
+    pub(super) page: Scroller,
+    /// How many pages the tiles take.
+    pub(super) pages: usize,
+    /// When the wheel last turned a page.
+    pub(super) wheeled: Option<Instant>,
 }
 
 impl CcView {
     /// Away, it forgets the power menu, the slider held and the detail.
-    fn tick(&mut self, shown: bool, tiles: Vec<Tile>, now: Instant) {
+    fn tick(&mut self, shown: bool, tiles: Vec<Tile>, per_page: usize, now: Instant, omega: f64) {
         if !shown {
             *self = CcView { label_w: self.label_w, ..CcView::default() };
             return;
         }
+        self.pages = tiles.len().div_ceil(per_page).max(1);
         self.tiles = tiles;
+        let last = (self.pages - 1) as f64;
+        if self.page.slide.target > last {
+            self.page.slide.aim(last, now, omega);
+        }
+        self.page.slide.settled(now, crate::motion::SETTLED);
         self.depth.settled(now, crate::motion::SETTLED);
         if self.depth.target() == 0.0 && !self.depth.is_moving() && !self.depth.is_held() {
             self.detail = None;
@@ -119,6 +136,20 @@ impl CcView {
         self.hold.is_some_and(|h| !h.fired)
             || self.depth.is_moving()
             || self.scroll.iter().any(|s| s.slide.motion.is_moving())
+            || self.page.slide.motion.is_moving()
+    }
+
+    /// A finger that held a turning page without turning it lifts: on to the nearer page.
+    pub(super) fn page_settle(&mut self, now: Instant, omega: f64) {
+        if self.page.slide.is_held() {
+            let to = self.page.value(now).round().clamp(0.0, self.pages.saturating_sub(1) as f64);
+            self.page.slide.go(to, 0.0, now, omega);
+        }
+    }
+
+    /// The page shown, or the nearer of two while it turns.
+    pub(super) fn page_now(&self, now: Instant) -> usize {
+        (self.page.value(now).round().max(0.0) as usize).min(self.pages.saturating_sub(1))
     }
 
     pub fn power_menu_shown(&self) -> bool {
@@ -174,10 +205,11 @@ impl Subline {
         let shown = self.panels().filter(|p| p.shown(PanelKind::ControlCenter)).count();
         self.providers_watch(Consumer::ControlCenter, shown);
         let tiles = if shown > 0 { self.cc_tiles() } else { Vec::new() };
-        let frame = self.frame;
+        let (frame, omega) = (self.frame, self.recognizer.config.spring_omega);
+        let per_page = super::view::per_page(&self.settings);
         for panel in self.panels_mut() {
             let shown = panel.shown(PanelKind::ControlCenter);
-            panel.cc.tick(shown, tiles.clone(), frame);
+            panel.cc.tick(shown, tiles.clone(), per_page, frame, omega);
         }
         let seeing = |s: &Self, detail| if screen { s.panels().filter(|p| p.shown(PanelKind::ControlCenter) && p.cc.detail == Some(detail)).count() } else { 0 };
         let (wifi, bluetooth, sound) = (seeing(self, Detail::Wifi), seeing(self, Detail::Bluetooth), seeing(self, Detail::Sound));
@@ -285,10 +317,10 @@ mod tests {
         let now = Instant::now();
         let mut cc = CcView { power_menu: true, keys: true, slider: Some((Slider::Volume, 0.5)), ..CcView::default() };
         cc.open_detail(Detail::Wifi, now, 20.0);
-        cc.tick(true, Vec::new(), now);
+        cc.tick(true, Vec::new(), 12, now, 20.0);
         assert!(cc.power_menu || cc.detail.is_some());
         assert_eq!(cc.detail_shown(), Some(Detail::Wifi));
-        cc.tick(false, Vec::new(), now);
+        cc.tick(false, Vec::new(), 12, now, 20.0);
         assert!(!cc.power_menu && !cc.keys && cc.slider.is_none() && cc.detail.is_none());
     }
 
@@ -299,12 +331,12 @@ mod tests {
         let later = now + Duration::from_secs(2);
         cc.open_detail(Detail::Bluetooth, now, 20.0);
         assert_eq!(cc.body(), 1);
-        cc.tick(true, Vec::new(), later);
+        cc.tick(true, Vec::new(), 12, later, 20.0);
         cc.back(None, later, 20.0);
         assert_eq!(cc.body(), 0);
-        cc.tick(true, Vec::new(), later);
+        cc.tick(true, Vec::new(), 12, later, 20.0);
         assert_eq!(cc.detail, Some(Detail::Bluetooth), "still sliding away");
-        cc.tick(true, Vec::new(), later + Duration::from_secs(5));
+        cc.tick(true, Vec::new(), 12, later + Duration::from_secs(5), 20.0);
         assert_eq!(cc.detail, None);
     }
 

@@ -29,6 +29,7 @@ impl Subline {
                 Hit::Back => "back".into(),
                 Hit::Switch(_) => "switch".into(),
                 Hit::Row(i) => format!("row:{}", rows.get(i).map_or("", |r| r.name.as_str())),
+                Hit::Page(i) => format!("page:{i}"),
             };
             let hits = layout.hits().into_iter().map(|(r, hit)| subline_ipc::ControlHit { name: name(hit), rect: at(r) }).collect();
             let body = panel.cc.body();
@@ -44,6 +45,7 @@ impl Subline {
                 rows: rows.iter().map(|r| subline_ipc::ControlRow { name: r.name.clone(), text: r.sub.clone(), kind: kind(&r.kind), on: r.on }).collect(),
                 rect: at(rect),
                 scroll: [layout.scroll_max[body].round() as i32, panel.cc.scroll[body].value(cx.frame).round() as i32],
+                page: [panel.cc.page_now(cx.frame), panel.cc.pages, super::view::per_page(cx.settings)],
             })
         })
     }

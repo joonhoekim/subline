@@ -51,6 +51,20 @@ pub(super) const NUMERAL_PITCH: f64 = 4.2;
 pub(super) const ICONS_PER_ROW: usize = 4;
 pub(super) const ICON_D: i32 = 56;
 
+/// The dots under the tiles' pages: how high their row is, a dot, and from one to the next.
+pub(super) const PAGE_DOTS_H: i32 = 14;
+pub(super) const PAGE_DOT: i32 = 6;
+pub(super) const PAGE_DOT_PITCH: i32 = 16;
+
+/// How many tiles a page holds: all of them unless `control_center.pages`.
+pub(super) fn per_page(settings: &subline_config::Settings) -> usize {
+    if !settings.flag("control_center.pages") {
+        return usize::MAX;
+    }
+    let per_row = if icons_layout(settings) { ICONS_PER_ROW } else { 2 };
+    per_row * (settings.number("control_center.page_rows").round().max(1.0) as usize)
+}
+
 /// `control_center.layout`: round icons four to a row, or the two-column tiles.
 pub(super) fn icons_layout(settings: &subline_config::Settings) -> bool {
     settings.choice("control_center.layout") == "icons"
@@ -85,6 +99,16 @@ pub(super) fn tile_icon(tile: Tile, on: Option<bool>) -> &'static str {
         Tile::Torch => "weather-clear-symbolic",
         Tile::Hotspot => "network-wireless-hotspot-symbolic",
         Tile::Haptics => "phone-symbolic",
+        Tile::ResourceMonitor => "subline-resource-monitor-symbolic",
+        Tile::PowerMode if on => "power-profile-performance-symbolic",
+        Tile::PowerMode => "power-profile-balanced-symbolic",
+        Tile::Grayscale => "subline-grayscale-symbolic",
+        Tile::InvertColors => "subline-invert-colors-symbolic",
+        Tile::Vpn if on => "network-vpn-symbolic",
+        Tile::Vpn => "network-vpn-disabled-symbolic",
+        Tile::ChargeLimit => "subline-charge-limit-symbolic",
+        Tile::ReduceMotion => "subline-reduce-motion-symbolic",
+        Tile::FocusDim => "subline-focus-dim-symbolic",
     }
 }
 
@@ -293,6 +317,8 @@ pub(super) struct Body {
     pub media: Option<Rectangle<i32, Logical>>,
     /// A detail's rows where they are.
     pub rows: Vec<(Rectangle<i32, Logical>, super::detail::Row)>,
+    /// Where the tiles are, a page wide: a finger from here turns the pages.
+    pub tiles: Option<Rectangle<i32, Logical>>,
 }
 
 pub(super) struct CcLayout {
@@ -345,7 +371,7 @@ impl crate::panel::Panel {
         let depth = if self.cc.detail.is_some() { self.cc.depth.value(frame).clamp(0.0, 1.0) } else { 0.0 };
         let scrolled = |i: usize| self.cc.scroll[i].value(frame).round() as i32;
         let dx = |d: f64| (d * width as f64).round() as i32;
-        let mut bodies = vec![if self.cc.power_menu { self.cc_power_body(x - dx(depth), top - scrolled(0), inner) } else { self.cc_tiles_body(cx, providers, x - dx(depth), top - scrolled(0), inner, ts) }];
+        let mut bodies = vec![if self.cc.power_menu { self.cc_power_body(x - dx(depth), top - scrolled(0), inner) } else { self.cc_tiles_body(cx, providers, x - dx(depth), top - scrolled(0), inner, width, ts) }];
         if let Some(detail) = self.cc.detail {
             bodies.push(self.cc_detail_body(cx, providers, detail, x + dx(1.0 - depth), top - scrolled(1), inner, ts));
         }
@@ -370,7 +396,10 @@ impl crate::panel::Panel {
         body
     }
 
-    fn cc_tiles_body(&self, cx: &Cx, providers: &Providers, x: i32, top: i32, inner: i32, ts: f64) -> Body {
+    /// `pitch`: from a page of the tiles to the next, the panel's width, so the page beside the
+    /// one shown is out of the panel.
+    #[allow(clippy::too_many_arguments)]
+    fn cc_tiles_body(&self, cx: &Cx, providers: &Providers, x: i32, top: i32, inner: i32, pitch: i32, ts: f64) -> Body {
         let mut body = Body::default();
         let mut y = top;
         let icons = icons_layout(cx.settings);
@@ -396,13 +425,31 @@ impl crate::panel::Panel {
         }
         y += GAP;
         let tiles = &self.cc.tiles;
+        let (per_page, pages) = (per_page(cx.settings), self.cc.pages.max(1));
+        let turned = self.cc.page.value(cx.frame).min((pages - 1) as f64 + 1.0).max(-1.0);
+        // A detail slides in over where the next page would be: only the page shown goes with it.
+        let alone = self.cc.detail.is_some();
         for (i, tile) in tiles.iter().enumerate() {
-            let rect = Rectangle::new((x + (i % per_row) as i32 * (pill_w + GAP), y).into(), (pill_w, pill_h).into());
-            body.hits.push((rect, Hit::Tile(*tile)));
-            if i % per_row != per_row - 1 && i != tiles.len() - 1 {
+            let (page, i) = (i / per_page, i % per_page);
+            let away = page as f64 - turned;
+            if away.abs() >= 1.0 || alone && page != self.cc.page_now(cx.frame) {
                 continue;
             }
-            y += pill_h + GAP;
+            let at = Point::from((x + (away * pitch as f64).round() as i32 + (i % per_row) as i32 * (pill_w + GAP), y + (i / per_row) as i32 * (pill_h + GAP)));
+            body.hits.push((Rectangle::new(at, (pill_w, pill_h).into()), Hit::Tile(*tile)));
+        }
+        let rows = if pages > 1 { per_page / per_row } else { tiles.len().div_ceil(per_row) };
+        let tiles_h = rows as i32 * (pill_h + GAP);
+        if !tiles.is_empty() {
+            body.tiles = Some(Rectangle::new((x, y).into(), (inner, tiles_h - GAP).into()));
+        }
+        y += tiles_h;
+        if pages > 1 {
+            let left = x + (inner - pages as i32 * PAGE_DOT_PITCH) / 2;
+            for page in 0..pages {
+                body.hits.push((Rectangle::new((left + page as i32 * PAGE_DOT_PITCH, y - GAP / 2).into(), (PAGE_DOT_PITCH, PAGE_DOTS_H + GAP).into()), Hit::Page(page)));
+            }
+            y += PAGE_DOTS_H + GAP;
         }
         if providers.active_player().is_some() {
             let card = Rectangle::new((x, y).into(), (inner, MEDIA_H).into());
@@ -489,6 +536,7 @@ impl crate::panel::Panel {
         for (rect, hit) in &body.hits {
             match *hit {
                 Hit::More(_) => canvas.marks.push(("pan-end-symbolic", center(rect, BUTTON_ICON), 1.0)),
+                Hit::Page(page) => canvas.shape(center(rect, PAGE_DOT), PAGE_DOT / 2, if page == self.cc.page_now(frame) { pal().lit } else { pal().faint }),
                 Hit::Tile(tile) if icons_layout(cx.settings) => {
                     let row = tile.row();
                     let (on, line) = state(tile);

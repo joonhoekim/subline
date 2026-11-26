@@ -168,8 +168,9 @@ impl Icons {
             for (name, px, radius) in pending {
                 let path = icon_path(&name);
                 tracing::debug!(name, ?path, "icon");
-                let pixels = path
-                    .and_then(|p| decode(&p, px))
+                let own = OWN.iter().find(|(own, _)| *own == name).and_then(|(_, data)| svg(data.as_bytes(), px)).map(|(rgba, w, h)| (rgba.chunks_exact(4).flat_map(|p| [p[3]; 4]).collect(), w, h));
+                let pixels = own
+                    .or_else(|| path.and_then(|p| decode(&p, px)))
                     .map(|(bgra, w, h)| (round_corners(bgra, w, h, radius as f64 * w.min(h) as f64 / px as f64), w, h));
                 if done.send(((name, px, radius), pixels)).is_err() {
                     break;
@@ -237,13 +238,23 @@ fn index() -> HashMap<String, String> {
     index
 }
 
+/// The shell's own symbolic icons, for what Adwaita has no picture of: control center's tiles.
+const OWN: [(&str, &str); 6] = [
+    ("subline-resource-monitor-symbolic", include_str!("../icons/resource-monitor.svg")),
+    ("subline-grayscale-symbolic", include_str!("../icons/grayscale.svg")),
+    ("subline-invert-colors-symbolic", include_str!("../icons/invert-colors.svg")),
+    ("subline-reduce-motion-symbolic", include_str!("../icons/reduce-motion.svg")),
+    ("subline-focus-dim-symbolic", include_str!("../icons/focus-dim.svg")),
+    ("subline-charge-limit-symbolic", include_str!("../icons/charge-limit.svg")),
+];
+
 fn icon_path(name: &str) -> Option<PathBuf> {
     if Path::new(name).is_absolute() {
         return Some(PathBuf::from(name)).filter(|p| p.is_file());
     }
     let bases: Vec<PathBuf> = desktop::data_dirs().into_iter().map(|d| d.join("icons")).collect();
     if name.ends_with("-symbolic") {
-        return bases.iter().flat_map(|b| ["actions", "devices", "categories", "status", "ui"].map(|c| b.join(format!("Adwaita/symbolic/{c}/{name}.svg")))).find(|p| p.is_file());
+        return bases.iter().flat_map(|b| ["actions", "devices", "categories", "status", "ui", "legacy"].map(|c| b.join(format!("Adwaita/symbolic/{c}/{name}.svg")))).find(|p| p.is_file());
     }
     for theme in THEMES {
         for base in &bases {
@@ -306,7 +317,7 @@ pub fn status_icon_path(name: &str, theme_path: &str) -> Option<PathBuf> {
 
 /// Pixels for an Argb8888 buffer: B, G, R, A in memory, premultiplied (resvg already is).
 fn decode(path: &Path, px: u32) -> Option<(Vec<u8>, u32, u32)> {
-    let (rgba, w, h) = if path.extension().is_some_and(|e| e == "svg") { svg(path, px)? } else { at_most(png(path)?, px) };
+    let (rgba, w, h) = if path.extension().is_some_and(|e| e == "svg") { svg(&fs::read(path).ok()?, px)? } else { at_most(png(path)?, px) };
     // Symbolic icons are drawn in the theme's dark ink; the shell shows them white.
     let white = path.file_stem().is_some_and(|s| s.to_string_lossy().ends_with("-symbolic"));
     Some((rgba.chunks_exact(4).flat_map(|p| if white { [p[3]; 4] } else { [p[2], p[1], p[0], p[3]] }).collect(), w, h))
@@ -363,8 +374,8 @@ fn round_corners(mut bgra: Vec<u8>, w: u32, h: u32, radius: f64) -> Vec<u8> {
     bgra
 }
 
-fn svg(path: &Path, px: u32) -> Option<(Vec<u8>, u32, u32)> {
-    let tree = resvg::usvg::Tree::from_data(&fs::read(path).ok()?, &Default::default()).ok()?;
+fn svg(data: &[u8], px: u32) -> Option<(Vec<u8>, u32, u32)> {
+    let tree = resvg::usvg::Tree::from_data(data, &Default::default()).ok()?;
     let size = tree.size();
     let k = px as f32 / size.width().max(size.height());
     let mut pixmap = resvg::tiny_skia::Pixmap::new(px, px)?;

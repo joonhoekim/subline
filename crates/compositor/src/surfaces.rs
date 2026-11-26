@@ -129,6 +129,8 @@ pub enum Fx {
     Tile(crate::control_center::Tile),
     /// A screen shader preset, by name, put on the screen.
     ShaderPreset(String),
+    /// power-profiles-daemon's profile picked by hand, by its name.
+    PowerProfile(&'static str),
     /// The card that joins a Wi-Fi network: the one in sight by this key, or one that does not
     /// tell its name.
     WifiAsk(Option<String>),
@@ -282,6 +284,7 @@ impl Subline {
                 Fx::Settings(changes) => self.settings_set(&changes),
                 Fx::Tile(tile) => self.cc_tile_tapped(tile),
                 Fx::ShaderPreset(name) => self.shader_preset(&name),
+                Fx::PowerProfile(profile) => self.profile_pick(profile),
                 Fx::WifiAsk(key) => self.join_open(key),
                 Fx::Power(event) => self.power_event(event),
                 Fx::ClipPick(index) => {

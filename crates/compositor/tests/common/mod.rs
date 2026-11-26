@@ -446,8 +446,28 @@ impl Compositor {
         wait_for("control center", || self.state().control)
     }
 
+    /// The page of the tiles `name` (a tile) is on turned to, by its dot. Looked at anew each
+    /// time: a tile that comes late moves the others on.
+    fn cc_turn_to(&self, name: &str) {
+        let Some(tile) = name.strip_prefix("tile:") else { return };
+        wait_for(name, || {
+            let state = self.state().control?;
+            let place = state.tiles.iter().position(|t| t.name == tile)?;
+            let page = place / state.page[2].max(1);
+            if state.detail.is_some() || state.page[1] < 2 || state.page[0] == page {
+                return Some(());
+            }
+            let dot = format!("page:{page}");
+            let r = state.hits.into_iter().find(|h| h.name == dot)?.rect;
+            self.tap(self.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0)));
+            self.wait_still();
+            None
+        });
+    }
+
     /// The middle of what is called `name` in control center, waited for.
     pub fn cc_at(&self, name: &str) -> (f64, f64) {
+        self.cc_turn_to(name);
         let r = wait_for(name, || self.state().control?.hits.into_iter().find(|h| h.name == name).map(|h| h.rect));
         self.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0))
     }

@@ -84,7 +84,7 @@ impl Consumer {
         match self {
             Consumer::TopBar => (&[Battery, Backlight, Network, Bluetooth, Tray], Duration::from_secs(5)),
             Consumer::TopBarMonitor => (&[Monitor], Duration::from_secs(2)),
-            Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media], Duration::from_secs(2)),
+            Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media, Vpn], Duration::from_secs(2)),
             Consumer::Monitor => (&[Monitor, Sensors, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),
             Consumer::Calendar => (&[Calendar], Duration::from_secs(60)),
@@ -126,9 +126,11 @@ pub enum Domain {
     /// Every temperature with the monitor's sample; without it only the processor's (the top bar
     /// shows one, and a phone's other sensors are slow to read).
     Sensors,
+    /// NetworkManager's saved VPN connections and which are up: only while control center shows.
+    Vpn,
 }
 
-const DOMAINS: usize = 13;
+const DOMAINS: usize = 14;
 const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Battery,
     Domain::Backlight,
@@ -143,6 +145,7 @@ const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Sound,
     Domain::Tray,
     Domain::Sensors,
+    Domain::Vpn,
 ];
 
 /// How often each domain is to be read; None while nobody shows it.
@@ -324,6 +327,12 @@ pub struct Power {
     pub saver: Option<bool>,
     /// None without UPower or its battery.
     pub upower: Option<Times>,
+    /// power-profiles-daemon's profile now, and those it has.
+    pub profile: Option<String>,
+    pub profiles: Vec<String>,
+    /// Whether the battery holds its charge at a limit, and that limit [%]; None where UPower
+    /// cannot set one.
+    pub charge_limit: Option<(bool, u32)>,
 }
 
 /// UPower's estimates [s]; 0 where it has none.
@@ -345,6 +354,7 @@ pub enum Update {
     Monitor(Box<MonitorSample>),
     Calendar(Arc<Agenda>),
     WifiList(WifiList),
+    Vpns(Vec<subline_services::nm::Vpn>),
     Sound(subline_services::audio::Audio),
     Tray(Arc<Tray>),
     /// A command on a network or a device (by its key) is under way, or done.
@@ -370,6 +380,7 @@ impl Update {
             Update::Monitor(_) => Domain::Monitor,
             Update::Calendar(_) => Domain::Calendar,
             Update::WifiList(_) => Domain::WifiList,
+            Update::Vpns(_) => Domain::Vpn,
             Update::Tray(_) => Domain::Tray,
             Update::Sound(_) => Domain::Sound,
             Update::Busy(..) | Update::Failed(_) | Update::Turn(..) | Update::HotspotMade { .. } => return None,
@@ -379,7 +390,7 @@ impl Update {
 
 /// The domains each thread reads. Without the control thread (headless, the greeter) the sampler
 /// reads the network and Bluetooth from sysfs; with it, Bluetooth comes by BlueZ's signals.
-const CONTROL: [Domain; 5] = [Domain::Network, Domain::Audio, Domain::Power, Domain::WifiList, Domain::Sound];
+const CONTROL: [Domain; 6] = [Domain::Network, Domain::Audio, Domain::Power, Domain::WifiList, Domain::Sound, Domain::Vpn];
 const SAMPLER: [Domain; 3] = [Domain::Battery, Domain::Backlight, Domain::Monitor];
 const SAMPLER_ALONE: [Domain; 5] = [Domain::Battery, Domain::Backlight, Domain::Monitor, Domain::Network, Domain::Bluetooth];
 
@@ -392,6 +403,7 @@ pub struct Providers {
     pub audio: Audio,
     pub power: Power,
     pub wifi_list: WifiList,
+    pub vpns: Vec<subline_services::nm::Vpn>,
     pub sound: subline_services::audio::Audio,
     /// The networks and devices a command is under way on, by key.
     pub busy: Vec<String>,
@@ -433,6 +445,7 @@ impl Default for Providers {
             audio: Audio::default(),
             power: Power::default(),
             wifi_list: WifiList::default(),
+            vpns: Vec::new(),
             sound: Default::default(),
             busy: Vec::new(),
             failures: Vec::new(),
@@ -627,6 +640,7 @@ impl Providers {
                 w.looked = self.wifi_list.device.is_some() && (self.wifi_list.looked || w.last_scan != self.wifi_list.last_scan);
                 put(&mut self.wifi_list, w)
             }
+            Update::Vpns(v) => put(&mut self.vpns, v),
             Update::Tray(t) => {
                 let changed = *self.tray != *t;
                 self.tray = t;
@@ -800,6 +814,8 @@ impl Subline {
                         "airplane" => (tr!("control-airplane"), tr!("control-change-failed")),
                         "power-mode" => (tr!("control-power-saver"), tr!("control-change-failed")),
                         "microphone" => (tr!("control-microphone"), tr!("control-change-failed")),
+                        "charge-limit" => (tr!("control-charge-limit"), tr!("control-change-failed")),
+                        "vpn" => (tr!("control-vpn"), tr!("control-vpn-failed")),
                         _ => (tr!("control-sound"), tr!("control-change-failed")),
                     };
                     // What holds a shutdown back is named, where it says who it is.

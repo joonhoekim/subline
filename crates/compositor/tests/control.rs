@@ -46,8 +46,8 @@ fn the_tiles_follow_the_settings_list_and_grow_with_the_text() {
     let c = Compositor::start("952x1520");
     let usable: Vec<String> = open(&c).tiles.into_iter().map(|t| t.name).collect();
     let mut expected: Vec<&str> = subline_config::control_center_tiles_default().collect();
-    expected.retain(|t| !matches!(*t, "recording" | "screen_shader"));
-    let cannot = ["wifi", "bluetooth", "airplane", "microphone", "torch", "hotspot", "haptics"];
+    expected.retain(|t| !matches!(*t, "recording" | "screen_shader" | "invert_colors"));
+    let cannot = ["wifi", "bluetooth", "airplane", "microphone", "torch", "hotspot", "haptics", "power_mode", "vpn", "charge_limit"];
     assert_eq!(usable, expected.iter().copied().filter(|t| !cannot.contains(t)).collect::<Vec<_>>(), "what this machine cannot do is left out");
     c.keep_still("tiles-usable");
 
@@ -77,7 +77,7 @@ fn a_body_too_tall_scrolls_inside_the_panel() {
     let [max, at] = state.scroll;
     assert!(max > 0 && at == 0, "{:?}", state.scroll);
     assert!(state.rect[1] + state.rect[3] <= 480, "the panel stays on the screen: {:?}", state.rect);
-    let last = format!("tile:{}", state.tiles.last().unwrap().name);
+    let last = format!("tile:{}", state.tiles[state.tiles.len().min(state.page[2]) - 1].name);
     let in_sight = |s: &ControlState| s.hits.iter().find(|h| h.name == last).is_some_and(|h| h.rect[1] + h.rect[3] <= s.rect[1] + s.rect[3] - 12);
     assert!(!in_sight(&state), "the last tile is below the panel's end");
     let from = c.cc_at("tile:keyboard");
@@ -556,4 +556,161 @@ fn the_vibration_tile_is_dim_without_a_motor_and_its_detail_sets_the_strengths()
     c.keep_still("haptics");
     c.cc_tap("row:약하게");
     wait_for("the tick's strength written", || c.config_text().contains("strength = 0.4").then_some(()));
+}
+
+#[test]
+fn the_tiles_turn_in_pages_by_a_swipe_and_a_dot() {
+    let c = Compositor::new("952x1520").config("version = 1\n[control_center]\nshow_unavailable = true\n").start();
+    let state = open(&c);
+    assert_eq!(state.page[..2], [0, 1], "every tile at once unless asked for pages");
+    assert!(!state.hits.iter().any(|h| h.name.starts_with("page:")));
+    c.configure("version = 1\n[control_center]\nshow_unavailable = true\npages = true\n");
+    wait_for("pages", || (c.cc().page[1] > 1).then_some(()));
+    c.wait_still();
+    let state = c.cc();
+    let [page, pages, holds] = state.page;
+    assert_eq!((page, holds), (0, 12), "three rows of four");
+    assert_eq!(pages, state.tiles.len().div_ceil(12));
+    assert!(pages > 1, "{} tiles", state.tiles.len());
+    let shown = |c: &Compositor| c.cc().hits.into_iter().filter_map(|h| h.name.strip_prefix("tile:").map(str::to_owned)).collect::<Vec<_>>();
+    let names: Vec<String> = state.tiles.iter().map(|t| t.name.clone()).collect();
+    assert_eq!(shown(&c), names[..12], "the first page's alone");
+    let height = state.rect[3];
+    c.keep_still("pages-first");
+
+    let from = c.cc_at(&format!("tile:{}", names[3]));
+    let to = c.cc_at(&format!("tile:{}", names[0]));
+    c.replay_finger(&common::drag(from, to, 200));
+    wait_for("the next page", || (c.cc().page[0] == 1).then_some(()));
+    c.wait_still();
+    assert_eq!(shown(&c), names[12..names.len().min(24)]);
+    assert_eq!(c.cc().rect[3], height, "the panel as high on every page");
+    assert_eq!(state.tiles.iter().map(|t| t.on).collect::<Vec<_>>(), c.cc().tiles.iter().map(|t| t.on).collect::<Vec<_>>(), "the swipe tapped nothing");
+    c.keep_still("pages-second");
+
+    c.cc_tap(&format!("page:{}", pages - 1));
+    wait_for("the last page by its dot", || (c.cc().page[0] == pages - 1).then_some(()));
+    c.wait_still();
+    c.cc_tap("page:0");
+    wait_for("the first again", || (c.cc().page[0] == 0).then_some(()));
+    c.wait_still();
+
+    c.replay_finger(&common::drag(to, from, 200));
+    c.wait_still();
+    assert_eq!(c.cc().page[0], 0, "nothing before the first");
+
+    c.configure("version = 1\n[control_center]\nshow_unavailable = true\npages = true\npage_rows = 8\n");
+    wait_for("one page that holds them all", || (c.cc().page[1] == 1).then_some(()));
+    c.wait_still();
+    let state = c.cc();
+    assert!(!state.hits.iter().any(|h| h.name.starts_with("page:")), "no dots for one page");
+    assert_eq!(shown(&c).len(), names.len());
+}
+
+#[test]
+fn settings_tiles_flip_what_the_file_says() {
+    let c = Compositor::new("952x1520").start();
+    open(&c);
+    assert_eq!(tile(&c, "resource_monitor").map(|t| t.0), Some(Some(false)), "off in the tests' settings");
+    c.cc_tap("tile:resource_monitor");
+    wait_for("the monitor on", || (tile(&c, "resource_monitor")?.0 == Some(true)).then_some(()));
+    wait_for("its readings on the top bar", || (!c.state().top_bar_monitor.is_empty()).then_some(()));
+    c.wait_still();
+    for (name, key) in [("grayscale", "grayscale = true"), ("reduce_motion", "motion = \"reduced\""), ("focus_dim", "dim = true")] {
+        c.cc_tap(&format!("tile:{name}"));
+        wait_for(name, || c.config_text().contains(key).then_some(()));
+        c.wait_still();
+    }
+    assert!(c.config_text().contains("highlight = true") || !c.config_text().contains("highlight = false"), "the highlight the dimming needs: {}", c.config_text());
+    assert_eq!(tile(&c, "resource_monitor").map(|t| t.0), Some(Some(true)));
+    assert_eq!(tile(&c, "reduce_motion").map(|t| t.0), Some(Some(true)));
+    assert_eq!(tile(&c, "invert_colors"), None, "inverting needs the screen shader, which a CPU renderer has not");
+
+    c.cc_tap("tile:power_saver");
+    wait_for("the saver's name under what it holds", || (tile(&c, "reduce_motion")? == (Some(true), "절전".into())).then_some(()));
+    c.cc_tap("tile:reduce_motion");
+    wait_for("written though the saver still holds it", || (!c.config_text().contains("motion = \"reduced\"")).then_some(()));
+    wait_for("off, waiting for the saver", || (tile(&c, "reduce_motion")? == (Some(false), "절전".into())).then_some(()));
+}
+
+#[test]
+fn the_power_mode_is_picked_in_its_detail() {
+    let (c, system) = with_system("power-mode", "952x1520", &[]);
+    open(&c);
+    wait_for("the daemon read", || (tile(&c, "power_mode")? == (Some(false), "균형".into())).then_some(()));
+    c.cc_tap("tile:power_mode");
+    wait_for("its detail by a tap", || (detail(&c)? == "power_mode").then_some(()));
+    c.wait_still();
+    let rows = c.cc().rows;
+    assert_eq!(rows.iter().map(|r| (r.name.as_str(), r.on)).collect::<Vec<_>>(), [("절전", false), ("균형", true), ("성능", false), ("설정 앱에서 더 보기", false)]);
+    c.keep_still("power-mode");
+    c.cc_tap("row:성능");
+    wait_for("asked of the daemon", || system.called("ActiveProfile performance").then_some(()));
+    wait_for("checked", || row(&c, "성능")?.on.then_some(()));
+    c.cc_tap("row:절전");
+    wait_for("the saver by its row", || system.called("ActiveProfile power-saver").then_some(()));
+    wait_for("the shell saves too", || c.state().saving.then_some(()));
+}
+
+#[test]
+fn the_vpn_tile_brings_up_the_last_used_and_its_detail_each() {
+    let dir = std::env::temp_dir().join(format!("subline-cc-vpn-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let system = System::start_with(&dir, services::Hotspot { vpns: true, ..Default::default() });
+    let tools = system.tools();
+    let envs: Vec<(&str, &Path)> = tools.iter().map(|(k, v)| (*k, v.as_path())).collect();
+    let c = Compositor::new("952x1520").args(&["--system-services"]).envs(&envs).start();
+    open(&c);
+    wait_for("the saved ones read", || (tile(&c, "vpn")?.0 == Some(false)).then_some(()));
+    wait_for("a battery that can be held", || (tile(&c, "charge_limit")?.0 == Some(false)).then_some(()));
+
+    c.cc_tap("tile:vpn");
+    wait_for("the last used", || system.called("ActivateConnection /org/freedesktop/NetworkManager/Settings/9").then_some(()));
+    wait_for("up, by its name", || (tile(&c, "vpn")? == (Some(true), "Work".into())).then_some(()));
+    c.wait_still();
+    c.cc_hold("tile:vpn");
+    wait_for("its row at rest", || (row(&c, "Work")?.text == "연결됨").then_some(()));
+    wait_for("the detail", || (detail(&c)? == "vpn").then_some(()));
+    c.wait_still();
+    let rows = c.cc().rows;
+    assert_eq!(rows.iter().map(|r| (r.name.as_str(), r.text.as_str(), r.on)).collect::<Vec<_>>(), [("Home VPN", "연결 안 됨", false), ("Work", "연결됨", true)]);
+    c.keep_still("vpn");
+    c.cc_tap("row:Home VPN");
+    wait_for("the other too", || system.called("ActivateConnection /org/freedesktop/NetworkManager/Settings/8").then_some(()));
+    wait_for("both up", || (row(&c, "Home VPN")?.text == "연결됨").then_some(()));
+    c.cc_tap("switch");
+    wait_for("both down by the switch", || (system.called("DeactivateConnection /org/freedesktop/NetworkManager/ActiveConnection/8") && system.called("DeactivateConnection /org/freedesktop/NetworkManager/ActiveConnection/9")).then_some(()));
+    wait_for("off", || (tile(&c, "vpn")?.0 == Some(false)).then_some(()));
+    c.cc_tap("back");
+    c.wait_still();
+
+    c.cc_tap("tile:charge_limit");
+    wait_for("asked of UPower", || system.called("EnableChargeThreshold true").then_some(()));
+    wait_for("held at its limit", || (tile(&c, "charge_limit")? == (Some(true), "80%".into())).then_some(()));
+}
+
+#[test]
+fn what_this_machine_lacks_has_no_tile() {
+    let (c, _system) = with_system("no-vpn", "952x1520", &[]);
+    open(&c);
+    wait_for("NetworkManager read", || (tile(&c, "wifi")? == (Some(true), "Home".into())).then_some(()));
+    wait_for("the daemon read", || tile(&c, "power_mode").map(|_| ()));
+    assert_eq!((tile(&c, "vpn"), tile(&c, "charge_limit")), (None, None), "no saved VPN, a battery that cannot be held");
+}
+
+#[test]
+fn a_vpn_that_does_not_come_up_is_told() {
+    let dir = std::env::temp_dir().join(format!("subline-cc-vpn-fails-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let system = System::start_with(&dir, services::Hotspot { vpns: true, vpn_fails: true, ..Default::default() });
+    let tools = system.tools();
+    let envs: Vec<(&str, &Path)> = tools.iter().map(|(k, v)| (*k, v.as_path())).collect();
+    let c = Compositor::new("952x1520").args(&["--system-services"]).envs(&envs).start();
+    open(&c);
+    wait_for("the saved ones read", || (tile(&c, "vpn")?.0 == Some(false)).then_some(()));
+    c.cc_tap("tile:vpn");
+    wait_for("asked", || system.called("ActivateConnection /org/freedesktop/NetworkManager/Settings/9").then_some(()));
+    let told = wait_for("told", || c.state().notification_list.into_iter().find(|n| n.summary == "연결하지 못했어요"));
+    assert_eq!(told.app, "VPN", "{told:?}");
+    wait_for("off again", || (tile(&c, "vpn")? == (Some(false), "꺼짐".into())).then_some(()));
 }

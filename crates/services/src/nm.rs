@@ -234,3 +234,112 @@ fn follow(conn: &Connection, active: &OwnedObjectPath, limit: Duration) -> bool 
     }
     false
 }
+
+/// A saved VPN or WireGuard connection, and whether it is up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Vpn {
+    /// Its saved connection.
+    pub path: String,
+    pub name: String,
+    /// When it was last up [s since the epoch]; 0 for never.
+    pub last: u64,
+    pub link: Link,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Link {
+    Down,
+    /// On its way up, by its active connection.
+    Coming(String),
+    Up(String),
+}
+
+impl Vpn {
+    pub fn active(&self) -> Option<&str> {
+        match &self.link {
+            Link::Down => None,
+            Link::Coming(active) | Link::Up(active) => Some(active),
+        }
+    }
+}
+
+/// The one a switch turned on brings up: the last used, else the first by name.
+pub fn vpn_to_use(vpns: &[Vpn]) -> Option<&Vpn> {
+    vpns.iter().rev().max_by_key(|v| v.last)
+}
+
+const VPN_TYPES: [&str; 2] = ["vpn", "wireguard"];
+/// NM_ACTIVE_CONNECTION_STATE_ACTIVATING.
+const ACTIVE_ACTIVATING: u32 = 1;
+
+/// The saved VPN connections by name, each with its active connection if it is up or coming.
+/// `others` remembers the saved connections found to be of another kind, which are not asked
+/// again: a machine keeps many Wi-Fi networks and this is read while control center shows.
+pub fn vpns(conn: &Connection, others: &mut std::collections::HashSet<String>) -> Vec<Vpn> {
+    let actives: Vec<OwnedObjectPath> = proxy(conn, NM, NM_PATH, NM).and_then(|p| p.get_property("ActiveConnections")).unwrap_or_default();
+    let links: Vec<(OwnedObjectPath, Link)> = actives
+        .into_iter()
+        .filter_map(|path| {
+            let active = proxy(conn, NM, path.clone(), ACTIVE).ok()?;
+            VPN_TYPES.contains(&active.get_property::<String>("Type").ok()?.as_str()).then_some(())?;
+            let link = match active.get_property::<u32>("State").ok()? {
+                ACTIVE_ACTIVATED => Link::Up(path.to_string()),
+                ACTIVE_ACTIVATING => Link::Coming(path.to_string()),
+                _ => return None,
+            };
+            Some((active.get_property("Connection").ok()?, link))
+        })
+        .collect();
+    let saved: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS).and_then(|p| p.call("ListConnections", &())).unwrap_or_default();
+    let mut vpns: Vec<Vpn> = saved
+        .into_iter()
+        .filter(|path| !others.contains(path.as_str()))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .filter_map(|path| {
+            let settings = settings(conn, &path)?;
+            if !text(&settings, "connection", "type").is_some_and(|kind| VPN_TYPES.contains(&kind.as_str())) {
+                others.insert(path.to_string());
+                return None;
+            }
+            let last = settings.get("connection").and_then(|c| c.get("timestamp")).and_then(|v| v.try_clone().ok()).and_then(|v| u64::try_from(v).ok()).unwrap_or(0);
+            let link = links.iter().find(|(saved, _)| *saved == path).map_or(Link::Down, |(_, link)| link.clone());
+            Some(Vpn { path: path.to_string(), name: text(&settings, "connection", "id")?, last, link })
+        })
+        .collect();
+    vpns.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.path.cmp(&b.path)));
+    vpns
+}
+
+/// Brings the saved connection `path` up, and waits until it is (or `patience` is over, or it
+/// went away: a connection that needs a secret asked for has no one to ask here).
+pub fn vpn_up(conn: &Connection, path: &str, patience: Duration) -> Result<(), String> {
+    let saved = OwnedObjectPath::try_from(path).map_err(|e| e.to_string())?;
+    let none = OwnedObjectPath::try_from("/").map_err(|e| e.to_string())?;
+    let nm = proxy(conn, NM, NM_PATH, NM).map_err(|e| e.to_string())?;
+    let active: OwnedObjectPath = nm.call("ActivateConnection", &(saved, none.clone(), none)).map_err(|e| e.to_string())?;
+    if follow(conn, &active, patience) {
+        return Ok(());
+    }
+    // Still on its way when patience ran out: it is not left to come up unseen.
+    let _ = vpn_down(conn, active.as_str());
+    Err("it did not come up".into())
+}
+
+pub fn vpn_down(conn: &Connection, active: &str) -> Result<(), String> {
+    let active = OwnedObjectPath::try_from(active).map_err(|e| e.to_string())?;
+    proxy(conn, NM, NM_PATH, NM).and_then(|p| p.call::<_, _, ()>("DeactivateConnection", &(active,))).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod vpn_tests {
+    use super::*;
+
+    #[test]
+    fn a_switch_brings_up_the_last_used_or_the_first() {
+        let vpn = |name: &str, last| Vpn { path: format!("/{name}"), name: name.into(), last, link: Link::Down };
+        assert_eq!(vpn_to_use(&[]), None);
+        assert_eq!(vpn_to_use(&[vpn("a", 0), vpn("b", 0)]).map(|v| v.name.as_str()), Some("a"), "none used: the first");
+        assert_eq!(vpn_to_use(&[vpn("a", 5), vpn("b", 9), vpn("c", 0)]).map(|v| v.name.as_str()), Some("b"));
+    }
+}

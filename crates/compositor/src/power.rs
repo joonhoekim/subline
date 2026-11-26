@@ -511,6 +511,18 @@ impl Subline {
         self.saver_set(!self.saving());
     }
 
+    /// A power mode picked by hand in control center: as the saver's tile, the low battery no
+    /// longer owns the saver, and the shell's own saving follows the profile.
+    pub fn profile_pick(&mut self, profile: &'static str) {
+        let saving = profile == "power-saver";
+        self.power.saver_auto = false;
+        self.power.saving = saving;
+        self.providers.power.saver = Some(saving);
+        self.providers.power.profile = Some(profile.to_owned());
+        self.providers.send(SystemCommand::PowerProfile(profile));
+        self.saver_follow();
+    }
+
     fn saver_set(&mut self, on: bool) {
         self.power.saving = on;
         if self.providers.power.saver.is_some() {

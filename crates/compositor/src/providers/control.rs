@@ -59,6 +59,10 @@ pub enum SystemCommand {
     PowerSaver(bool),
     /// power-profiles-daemon's profile, by its name.
     PowerProfile(&'static str),
+    /// The battery held at its charge limit, or charged full.
+    ChargeLimit(bool),
+    /// A saved VPN connection brought up, or taken down by its active connection.
+    Vpn { path: String, active: Option<String> },
     /// 0..1 of the backlight's range.
     Brightness(f64),
     /// A LED in /sys/class/leds set to `value`.
@@ -80,6 +84,7 @@ impl SystemCommand {
         match self {
             SystemCommand::Airplane(_) => Some("airplane"),
             SystemCommand::PowerSaver(_) => Some("power-mode"),
+            SystemCommand::ChargeLimit(_) => Some("charge-limit"),
             SystemCommand::DefaultNode(_) => Some("sound-device"),
             SystemCommand::ToggleMicMute => Some("microphone"),
             SystemCommand::Reboot => Some("reboot"),
@@ -95,7 +100,8 @@ impl SystemCommand {
             SystemCommand::WifiScan | SystemCommand::WifiConnect { .. } => Some(Domain::WifiList),
             SystemCommand::DefaultNode(_) => Some(Domain::Sound),
             SystemCommand::Bluetooth { .. } | SystemCommand::BluetoothScan(_) | SystemCommand::BluetoothDevice { .. } => None,
-            SystemCommand::PowerSaver(_) | SystemCommand::PowerProfile(_) => Some(Domain::Power),
+            SystemCommand::PowerSaver(_) | SystemCommand::PowerProfile(_) | SystemCommand::ChargeLimit(_) => Some(Domain::Power),
+            SystemCommand::Vpn { .. } => Some(Domain::Vpn),
             SystemCommand::Volume(_) | SystemCommand::VolumeStep(_) | SystemCommand::ToggleMute | SystemCommand::ToggleMicMute => Some(Domain::Audio),
             SystemCommand::Brightness(_) | SystemCommand::Torch { .. } | SystemCommand::Sound(_) | SystemCommand::Reboot | SystemCommand::PowerOff => None,
         }
@@ -180,11 +186,20 @@ struct Services {
     wifi_joins: Arc<AtomicU64>,
     /// When networks were last looked for, by anyone here.
     wifi_scanned: Arc<std::sync::Mutex<Option<Instant>>>,
+    battery: std::sync::Mutex<Option<String>>,
+    profiles: std::sync::Mutex<Vec<String>>,
+    /// The saved connections known not to be VPNs.
+    not_vpns: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 const PROFILES: &str = "net.hadess.PowerProfiles";
 const WIFI_SCAN_EVERY: Duration = Duration::from_secs(15);
 const UPOWER: &str = "org.freedesktop.UPower";
+const UPOWER_DEVICE: &str = "org.freedesktop.UPower.Device";
+/// UPower's device type of a battery.
+const UPOWER_BATTERY: u32 = 2;
+/// How long a VPN may take to come up before it is given up.
+const VPN_PATIENCE: Duration = Duration::from_secs(60);
 const LOGIN: &str = "org.freedesktop.login1";
 
 /// BlueZ's adapter (hci0, else the first) and the devices connected on it.
@@ -216,7 +231,7 @@ fn bluetooth_reconnect(conn: &Connection, devices: Vec<OwnedObjectPath>) {
 impl Services {
     fn connect(out: channel::Sender<Update>) -> Self {
         let system = Connection::system().inspect_err(|err| tracing::warn!(%err, "system bus")).ok();
-        Self { system, out, reconnect: Vec::new(), wifi_switches: Arc::default(), wifi_joins: Arc::default(), wifi_scanned: Arc::default() }
+        Self { system, out, reconnect: Vec::new(), wifi_switches: Arc::default(), wifi_joins: Arc::default(), wifi_scanned: Arc::default(), battery: Default::default(), profiles: Default::default(), not_vpns: Default::default() }
     }
 
     fn proxy<'a>(conn: &'a Option<Connection>, dest: &'static str, path: &'static str, iface: &'static str) -> Option<Proxy<'a>> {
@@ -244,6 +259,8 @@ impl Services {
             SystemCommand::Bluetooth { on, scan } => self.bluetooth(on, scan),
             SystemCommand::PowerSaver(on) => self.set(PROFILES, "/net/hadess/PowerProfiles", PROFILES, "ActiveProfile", if on { "power-saver" } else { "balanced" }),
             SystemCommand::PowerProfile(profile) => self.set(PROFILES, "/net/hadess/PowerProfiles", PROFILES, "ActiveProfile", profile),
+            SystemCommand::ChargeLimit(on) => self.charge_limit(on),
+            SystemCommand::Vpn { path, active } => self.vpn(path, active),
             SystemCommand::Brightness(fraction) => brightness(self, fraction),
             SystemCommand::Torch { name, value } => led(self, &name, value),
             SystemCommand::VolumeStep(step) => {
@@ -297,7 +314,7 @@ impl Services {
         let (out, switches) = (self.out.clone(), self.wifi_switches.clone());
         let (joins, scanned) = (self.wifi_joins.clone(), self.wifi_scanned.clone());
         std::thread::spawn(move || {
-            let reader = Services { system: Some(conn.clone()), out: out.clone(), reconnect: Vec::new(), wifi_switches: switches.clone(), wifi_joins: joins, wifi_scanned: scanned };
+            let reader = Services { system: Some(conn.clone()), out: out.clone(), reconnect: Vec::new(), wifi_switches: switches.clone(), wifi_joins: joins, wifi_scanned: scanned, battery: Default::default(), profiles: Default::default(), not_vpns: Default::default() };
             let mut follow = Follow::new(Instant::now());
             let mut shown = None;
             loop {
@@ -365,6 +382,7 @@ impl Services {
                 Update::Audio(level("@DEFAULT_AUDIO_SINK@").map_or(Audio { mic_muted, ..Audio::default() }, |(v, muted)| Audio { volume: Some(v), muted, mic_muted }))
             }
             Domain::Power => Update::Power(self.power()),
+            Domain::Vpn => Update::Vpns(self.system.as_ref().map(|conn| nm::vpns(conn, &mut self.not_vpns.lock().unwrap())).unwrap_or_default()),
             _ => return None,
         })
     }
@@ -461,7 +479,7 @@ impl Services {
             return Err("no system bus".into());
         };
         let out = self.out.clone();
-        let reader = Services { system: Some(conn.clone()), out: out.clone(), reconnect: Vec::new(), wifi_switches: Arc::default(), wifi_joins: Arc::default(), wifi_scanned: Arc::default() };
+        let reader = Services { system: Some(conn.clone()), out: out.clone(), reconnect: Vec::new(), wifi_switches: Arc::default(), wifi_joins: Arc::default(), wifi_scanned: Arc::default(), battery: Default::default(), profiles: Default::default(), not_vpns: Default::default() };
         std::thread::spawn(move || {
             let result = if on {
                 // TODO(미결): the name and password; the simplest for now, the host's name and a random one.
@@ -537,15 +555,72 @@ impl Services {
         });
     }
 
+    /// A saved VPN up (followed on a thread of its own until it is, told if it does not come)
+    /// or its active connection down.
+    fn vpn(&self, path: String, active: Option<String>) -> Result<(), String> {
+        let conn = self.system.clone().ok_or("no system bus")?;
+        let out = self.out.clone();
+        let _ = out.send(Update::Busy(path.clone(), true));
+        std::thread::spawn(move || {
+            let result = match &active {
+                Some(active) => nm::vpn_down(&conn, active),
+                None => nm::vpn_up(&conn, &path, VPN_PATIENCE),
+            };
+            let _ = out.send(Update::Vpns(nm::vpns(&conn, &mut Default::default())));
+            let _ = out.send(Update::Busy(path.clone(), false));
+            if let Err(err) = result {
+                tracing::warn!(%err, path, "vpn");
+                let _ = out.send(Update::Failed(Failure::Command("vpn")));
+            }
+        });
+        Ok(())
+    }
+
+    /// The battery UPower can hold at a charge limit, looked for until it is found: UPower may
+    /// come up after the first reading.
+    fn battery(&self) -> Option<String> {
+        let mut known = self.battery.lock().unwrap();
+        if known.is_none() {
+            let devices: Vec<OwnedObjectPath> = self.sys(UPOWER, "/org/freedesktop/UPower", UPOWER)?.call("EnumerateDevices", &()).ok()?;
+            *known = devices.into_iter().map(|d| d.to_string()).find(|path| {
+                let device = self.system.as_ref().and_then(|c| proxy(c, UPOWER, path.as_str(), UPOWER_DEVICE).ok());
+                device.is_some_and(|d| d.get_property::<u32>("Type").ok() == Some(UPOWER_BATTERY) && d.get_property::<bool>("PowerSupply").unwrap_or(false))
+            });
+        }
+        known.clone()
+    }
+
+    fn charge_limit(&self, on: bool) -> Result<(), String> {
+        let path = self.battery().ok_or("no battery")?;
+        let device = self.system.as_ref().and_then(|c| proxy(c, UPOWER, path.as_str(), UPOWER_DEVICE).ok()).ok_or("no system bus")?;
+        device.call::<_, _, ()>("EnableChargeThreshold", &(on,)).map_err(|e| e.to_string())
+    }
+
     fn power(&self) -> Power {
-        let saver = self.sys(PROFILES, "/net/hadess/PowerProfiles", PROFILES).and_then(|p| p.get_property::<String>("ActiveProfile").ok()).map(|p| p == "power-saver");
+        let ppd = self.sys(PROFILES, "/net/hadess/PowerProfiles", PROFILES);
+        let profile = ppd.as_ref().and_then(|p| p.get_property::<String>("ActiveProfile").ok());
+        // The daemon's profiles do not change while it runs: read until there are some.
+        let mut profiles = self.profiles.lock().unwrap();
+        if profiles.is_empty() {
+            *profiles = ppd
+                .and_then(|p| p.get_property::<Vec<std::collections::HashMap<String, zbus::zvariant::OwnedValue>>>("Profiles").ok())
+                .map(|list| list.iter().filter_map(|p| String::try_from(p.get("Profile")?.try_clone().ok()?).ok()).collect())
+                .unwrap_or_default();
+        }
+        let profiles = if profile.is_some() { profiles.clone() } else { Vec::new() };
+        let charge_limit = self.battery().and_then(|path| {
+            let d = proxy(self.system.as_ref()?, UPOWER, path.as_str(), UPOWER_DEVICE).ok()?;
+            d.get_property::<bool>("ChargeThresholdSupported").ok()?.then_some(())?;
+            Some((d.get_property("ChargeThresholdEnabled").unwrap_or(false), d.get_property("ChargeEndThreshold").unwrap_or(100)))
+        });
+        let saver = profile.as_deref().map(|p| p == "power-saver");
         let upower = self.sys(UPOWER, "/org/freedesktop/UPower/devices/DisplayDevice", "org.freedesktop.UPower.Device").and_then(|p| {
             if !p.get_property::<bool>("IsPresent").ok()? {
                 return None;
             }
             Some(Times { to_empty: p.get_property("TimeToEmpty").unwrap_or(0), to_full: p.get_property("TimeToFull").unwrap_or(0) })
         });
-        Power { saver, upower }
+        Power { saver, upower, profile, profiles, charge_limit }
     }
 }
 
