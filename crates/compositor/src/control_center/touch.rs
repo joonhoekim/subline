@@ -25,19 +25,15 @@ const PAGE_GIVE: f64 = 0.15;
 const PAGE_WHEEL: std::time::Duration = std::time::Duration::from_millis(350);
 
 impl crate::panel::Panel {
-    fn cc_now(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Option<CcLayout> {
-        let panel = self.page_rect(crate::panel::PageId::ControlCenter, cx, kit, paint)?;
-        Some(self.cc_layout(cx, kit.providers, panel.loc, panel.size.w))
-    }
-
-    /// The layout of the control center shown here, for IPC.
-    pub(super) fn cc_layout_now(
+    /// The layout of the control center shown here.
+    pub(super) fn cc_now(
         &mut self,
         cx: &Cx,
         kit: &mut PageKit,
         paint: &mut Paint,
     ) -> Option<CcLayout> {
-        self.cc_now(cx, kit, paint)
+        let panel = self.page_rect(crate::panel::PageId::ControlCenter, cx, kit, paint)?;
+        Some(self.cc_layout(cx, kit.providers, panel.loc, panel.size.w))
     }
 
     /// `body`: the one the finger is on, as a detail has its slider too.

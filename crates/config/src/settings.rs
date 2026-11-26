@@ -158,15 +158,8 @@ pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
 }
 
 /// Every tile is shown but those hidden, those in `order` first and the rest in their own order,
-/// so a tile subline gains shows up. The old `tiles` named those shown and hid the rest.
-fn control_center_shown(
-    listed: Option<Vec<String>>,
-    order: Vec<String>,
-    hidden: Option<Vec<String>>,
-) -> Option<Vec<String>> {
-    if let Some(listed) = listed.filter(|_| hidden.is_none() && order.is_empty()) {
-        return Some(listed);
-    }
+/// so a tile subline gains shows up.
+fn control_center_shown(order: Vec<String>, hidden: Option<Vec<String>>) -> Option<Vec<String>> {
     if hidden.is_none() && order.is_empty() {
         return None;
     }
@@ -217,7 +210,7 @@ impl Settings {
     pub fn parse(text: &str) -> (Self, Vec<String>) {
         let mut settings = Self::default();
         let mut warnings = Vec::new();
-        let (mut tiles_listed, mut tiles_order, mut tiles_hidden) = (None, Vec::new(), None);
+        let (mut tiles_order, mut tiles_hidden) = (Vec::new(), None);
         let table: toml::Table = match text.parse() {
             Ok(table) => table,
             Err(err) => {
@@ -406,7 +399,7 @@ impl Settings {
                 }
                 if let Some(which) = key
                     .strip_prefix("control_center.")
-                    .filter(|k| ["tiles", "order", "hidden"].contains(k))
+                    .filter(|k| ["order", "hidden"].contains(k))
                 {
                     let named = match value.as_array() {
                         Some(names) => {
@@ -431,7 +424,6 @@ impl Settings {
                         }
                     };
                     match which {
-                        "tiles" => tiles_listed = Some(named),
                         "order" => tiles_order = named,
                         _ => tiles_hidden = Some(named),
                     }
@@ -500,30 +492,12 @@ impl Settings {
                 settings.values.insert(key, Value::Number(n + 1.0));
             }
         }
-        settings.control_center_tiles =
-            control_center_shown(tiles_listed, tiles_order, tiles_hidden);
+        settings.control_center_tiles = control_center_shown(tiles_order, tiles_hidden);
         (settings, warnings)
     }
 
     /// A knob's value, or a table of knobs under `key` (`[gestures] three.left = ...`).
     fn read_knob(&mut self, key: String, value: &toml::Value, warnings: &mut Vec<String>) {
-        // Before `appearance.motion`: true is reduced, unless the file says otherwise.
-        if key == "appearance.reduce_motion" {
-            match value.as_bool() {
-                Some(true) if !self.given.contains("appearance.motion") => {
-                    self.values
-                        .insert("appearance.motion", Value::Choice("reduced"));
-                    self.given.insert("appearance.motion");
-                }
-                Some(_) => {}
-                None => warnings.push(tr!(
-                    "warning-bad-value",
-                    key = key.as_str(),
-                    reason = tr!("value-not-bool")
-                )),
-            }
-            return;
-        }
         let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
             let prefix = format!("{key}.");
             match value.as_table() {

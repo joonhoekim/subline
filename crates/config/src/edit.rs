@@ -9,16 +9,6 @@ use crate::*;
 /// so the file holds only what was changed.
 pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, String> {
     let knob = Knob::get(key).ok_or_else(|| tr!("config-unknown", key = key))?;
-    // The key it took the place of goes, or it would come back when this one is taken out.
-    let replaced;
-    let text = if key == "appearance.motion" {
-        let mut doc = document(text)?;
-        remove_in(&mut doc, "appearance", &["reduce_motion"]);
-        replaced = doc.to_string();
-        replaced.as_str()
-    } else {
-        text
-    };
     if let Some((_, tune)) = PER_LOOK.iter().find(|(k, _)| *k == key) {
         let doc: toml_edit::DocumentMut = text
             .parse()
@@ -216,11 +206,10 @@ pub fn edit_home_hidden(text: &str, apps: &[String]) -> Result<String, String> {
 }
 
 /// `text` showing `tiles` in their order, written as the tiles hidden and the order where they
-/// are not the defaults (and the old `tiles` taken out); none for the defaults.
+/// are not the defaults; none for the defaults.
 pub fn edit_control_center_tiles(text: &str, tiles: Option<&[String]>) -> Result<String, String> {
-    let text = edit_list(text, "control_center", "tiles", None)?;
     let Some(tiles) = tiles else {
-        let text = edit_list(&text, "control_center", "hidden", None)?;
+        let text = edit_list(text, "control_center", "hidden", None)?;
         return edit_list(&text, "control_center", "order", None);
     };
     let hidden: Vec<String> = crate::CONTROL_CENTER_TILES
@@ -240,7 +229,7 @@ pub fn edit_control_center_tiles(text: &str, tiles: Option<&[String]>) -> Result
             .copied()
             .filter(|t| tiles.iter().any(|s| s == t)));
     let text = edit_list(
-        &text,
+        text,
         "control_center",
         "hidden",
         (!default_hidden).then_some(&hidden[..]),

@@ -281,12 +281,7 @@ impl Subline {
     }
 
     /// The wheel on the greeter; the lock takes none.
-    pub fn greeter_wheel(
-        &mut self,
-        here: &Here,
-        _pos: Point<f64, Logical>,
-        delta: Point<f64, Logical>,
-    ) {
+    pub fn greeter_wheel(&mut self, here: &Here, delta: Point<f64, Logical>) {
         if self.modal() != Some(crate::surfaces::ModalKind::Greeter) {
             return;
         }

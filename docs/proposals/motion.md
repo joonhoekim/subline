@@ -40,7 +40,6 @@
 `appearance.motion`(가칭, choice): `full`(기본) / `reduced` / `off`. 설정 앱 접근성의 움직임 묶음에 한 줄이다.
 
 - `reduced`는 지금의 줄이기와 같다.
-- 옛 `appearance.reduce_motion = true`는 `reduced`로 읽는다(경고 없이). 설정 앱이 이 줄을 고치면 새 키로 쓰고 옛 키를 지운다.
 - 절전의 `power.saver_motion`은 "적어도 `reduced`"다. `off`인 사람에게는 그대로 `off`다.
 
 ### M2. 끄기(`off`)가 하는 것

@@ -34,9 +34,6 @@ pub enum MediaCommand {
     Stop,
     Next,
     Previous,
-    /// By this much [µs].
-    #[allow(dead_code)]
-    Seek(i64),
     /// To here in the current track [µs].
     SetPosition(i64),
     Raise,
@@ -355,7 +352,6 @@ fn command(conn: &Connection, call: Call) -> Result<(), String> {
         MediaCommand::Stop => proxy(PLAYER)?.call_method("Stop", &()),
         MediaCommand::Next => proxy(PLAYER)?.call_method("Next", &()),
         MediaCommand::Previous => proxy(PLAYER)?.call_method("Previous", &()),
-        MediaCommand::Seek(offset) => proxy(PLAYER)?.call_method("Seek", &(offset,)),
         MediaCommand::SetPosition(position) => {
             let track = call
                 .track

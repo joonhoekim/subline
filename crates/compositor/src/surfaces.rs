@@ -644,7 +644,7 @@ impl Subline {
             }
             Dock => self.dock_wheel(here, delta),
             Overview => self.overview_wheel(pos, delta),
-            Modal => self.greeter_wheel(here, pos, delta),
+            Modal => self.greeter_wheel(here, delta),
             _ => {}
         }
         true

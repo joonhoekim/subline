@@ -10,7 +10,6 @@ use super::{Bluetooth, Domain, Network, Periods, Schedule, Update};
 
 /// One look at the whole machine for the monitor.
 #[derive(Debug, Clone, Default, PartialEq)]
-#[allow(dead_code)]
 pub struct MonitorSample {
     pub at: Option<Instant>,
     pub cpu: Option<sysinfo::Cpu>,
@@ -72,7 +71,7 @@ struct Monitor {
     gpu: Option<Availability>,
     sensors: Option<Vec<sysinfo::sensors::Input>>,
     /// Read every temperature, not only the processor's.
-    pub all: bool,
+    all: bool,
 }
 
 impl Monitor {

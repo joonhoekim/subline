@@ -1685,7 +1685,7 @@ perf와 짝 비교로 찾은 것을 고쳤다([연산의 비효율 잡기](propo
 
 ## 90 움직임 끄기
 
-움직임 줄이기를 `appearance.motion` 하나의 세 단계(전부, 줄이기, 끄기)로 바꾸고 끄기를 더했다([화면 색](design/color.md), [제안](proposals/motion.md)). 옛 `reduce_motion = true`는 줄이기로 읽는다. 던진 스크롤은 남기고, 절전은 끄기까지 가지 않는 것은 사람이 정했다.
+움직임 줄이기를 `appearance.motion` 하나의 세 단계(전부, 줄이기, 끄기)로 바꾸고 끄기를 더했다([화면 색](design/color.md), [제안](proposals/motion.md)). 던진 스크롤은 남기고, 절전은 끄기까지 가지 않는 것은 사람이 정했다.
 
 | 무엇 | 할 일 | 기대 결과 |
 | --- | --- | --- |

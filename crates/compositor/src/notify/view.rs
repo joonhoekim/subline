@@ -488,7 +488,6 @@ impl crate::panel::Panel {
             .collect();
         let top = rows.last().map_or(0, |r| r.loc.y + r.size.h - loc.y);
         let mut layout = self.notes_below(
-            cx,
             notes,
             paint,
             loc + Point::from((0, top)),
@@ -507,7 +506,6 @@ impl crate::panel::Panel {
     #[allow(clippy::too_many_arguments)]
     fn notes_below(
         &self,
-        _cx: &Cx,
         notes: &Notes,
         paint: &mut Paint,
         loc: Point<i32, Logical>,

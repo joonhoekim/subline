@@ -67,11 +67,7 @@ impl Authenticator {
 
 /// `subline` if the system has that PAM service, else `login`.
 fn service() -> &'static str {
-    let dirs = ["/etc/pam.d"];
-    if dirs
-        .iter()
-        .any(|d| std::path::Path::new(d).join("subline").exists())
-    {
+    if std::path::Path::new("/etc/pam.d").join("subline").exists() {
         "subline"
     } else {
         "login"

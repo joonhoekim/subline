@@ -110,7 +110,7 @@ impl Pane<'_> {
 }
 
 /// The style's picture at `size`, drawn once per look.
-pub fn label<'a>(
+fn label<'a>(
     paint: &'a mut Paint,
     style: Style,
     size: Size<i32, Logical>,
@@ -132,24 +132,19 @@ pub fn label<'a>(
     })
 }
 
-pub fn svg(style: Style, size: Size<i32, Logical>, radius: i32) -> String {
+fn svg(style: Style, size: Size<i32, Logical>, radius: i32) -> String {
     let (w, h) = (size.w as f64, size.h as f64);
     let body = match style {
         Style::Hole => String::new(),
-        Style::Translucent => translucent(w, h, radius, 0.38),
+        Style::Translucent => frost_rim(w, h, radius, 0.38, 0.16),
         Style::Frosted => frost_rim(w, h, radius, 0.12, 0.16),
     };
     format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">{body}</svg>"#)
 }
 
-/// A pane lit from the top with a bright rim, over `dark` of black.
-fn translucent(w: f64, h: f64, r: i32, dark: f64) -> String {
-    frost_rim(w, h, r, dark, 0.16)
-}
-
 /// The rim and sheen over frosted glass at `size`, darkened by `dark` and lit by `light`
 /// (`overview.frost_dark`, `overview.frost_light`).
-pub fn rim<'a>(
+fn rim<'a>(
     paint: &'a mut Paint,
     size: Size<i32, Logical>,
     radius: i32,
@@ -196,7 +191,7 @@ fn frost_rim(w: f64, h: f64, r: i32, dark: f64, light: f64) -> String {
 /// The blurred picture under a cell at `cell` (logical, from the screen's top left) on a screen
 /// drawn at `scale`, rounded, at half the logical size of `size` (`fine`) or a quarter while it
 /// moves: blurred, it needs no more. Kept by `key`, which is to tell the place.
-pub fn frosted<'a>(
+fn frosted<'a>(
     paint: &'a mut Paint,
     key: u64,
     blurred: &crate::wallpaper::Blurred,

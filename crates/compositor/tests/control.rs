@@ -95,7 +95,13 @@ fn the_tiles_follow_the_settings_list_and_grow_with_the_text() {
     );
     c.keep_still("tiles");
 
-    c.configure("version = 1\n[control_center]\nshow_unavailable = true\nlayout = \"tiles\"\ntiles = [\"lock\", \"wifi\", \"airplane\"]\n[appearance]\ntext_scale = 1.5\n");
+    let hidden = subline_config::CONTROL_CENTER_TILES
+        .iter()
+        .filter(|t| !["lock", "wifi", "airplane"].contains(t))
+        .map(|t| format!("\"{t}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    c.configure(&format!("version = 1\n[control_center]\nshow_unavailable = true\nlayout = \"tiles\"\norder = [\"lock\", \"wifi\", \"airplane\"]\nhidden = [{hidden}]\n[appearance]\ntext_scale = 1.5\n"));
     wait_for("the list", || (c.cc().tiles.len() == 3).then_some(()));
     let state = c.cc();
     assert_eq!(

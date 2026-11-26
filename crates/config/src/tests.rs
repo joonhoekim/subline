@@ -409,16 +409,6 @@ fn the_system_tab_and_the_lock_screen_are_each_looks_own() {
 fn control_center_tiles() {
     let names = |s: &[&str]| s.iter().map(|t| t.to_string()).collect::<Vec<_>>();
     assert_eq!(Settings::default().control_center_tiles, None);
-    let (s, warnings) = Settings::parse(
-        "version = 1\n[control_center]\ntiles = [\"lock\", \"wifi\", \"lock\", \"toaster\"]\n",
-    );
-    assert_eq!(
-        s.control_center_tiles,
-        Some(names(&["lock", "wifi"])),
-        "the old list: repeats are dropped, the rest hidden"
-    );
-    assert_eq!(warnings.len(), 1, "an unknown tile: {warnings:?}");
-
     let hidden = Settings::parse(
         "version = 1\n[control_center]\nhidden = [\"wifi\"]\norder = [\"keep_awake\"]\n",
     )
@@ -435,15 +425,15 @@ fn control_center_tiles() {
         "hidden given, the tiles off by default show"
     );
 
-    let out = edit_control_center_tiles(
-        "version = 1\n[control_center]\ntiles = [\"wifi\"]\n",
-        Some(&names(&["airplane", "wifi"])),
-    )
-    .unwrap();
+    let (_, warnings) = Settings::parse(
+        "version = 1\n[control_center]\norder = [\"lock\", \"wifi\", \"lock\", \"toaster\"]\n",
+    );
+    assert_eq!(warnings.len(), 1, "an unknown tile: {warnings:?}");
+
+    let out =
+        edit_control_center_tiles("version = 1\n", Some(&names(&["airplane", "wifi"]))).unwrap();
     assert!(
-        !out.contains("tiles =")
-            && out.contains("hidden =")
-            && out.contains("order = [\"airplane\", \"wifi\"]"),
+        out.contains("hidden =") && out.contains("order = [\"airplane\", \"wifi\"]"),
         "{out}"
     );
     assert_eq!(
@@ -949,29 +939,9 @@ fn accent_and_focus_colours() {
 }
 
 #[test]
-fn motion_reads_the_old_flag_and_the_saver_only_reduces_it() {
+fn the_saver_only_reduces_motion() {
     let read = |text: &str| Settings::parse(text);
     assert_eq!(read("").0.choice("appearance.motion"), "full");
-    let (old, warnings) = read("[appearance]\nreduce_motion = true\n");
-    assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(
-        old.choice("appearance.motion"),
-        "reduced",
-        "the old flag reads as reduced"
-    );
-    assert_eq!(
-        read("[appearance]\nmotion = \"off\"\nreduce_motion = true\n")
-            .0
-            .choice("appearance.motion"),
-        "off",
-        "the new key wins"
-    );
-    assert_eq!(
-        read("[appearance]\nreduce_motion = false\n")
-            .0
-            .choice("appearance.motion"),
-        "full"
-    );
 
     let saving = |text: &str| {
         let mut s = read(text).0;
@@ -985,19 +955,6 @@ fn motion_reads_the_old_flag_and_the_saver_only_reduces_it() {
         "and leaves it off"
     );
     assert_eq!(saving("[power]\nsaver_motion = false\n"), "full");
-
-    let out = edit(
-        "[appearance]\nreduce_motion = true\ntext_scale = 1.2\n",
-        "appearance.motion",
-        Some(Value::Choice("off")),
-    )
-    .unwrap();
-    assert!(
-        !out.contains("reduce_motion")
-            && out.contains("motion = \"off\"")
-            && out.contains("text_scale"),
-        "{out}"
-    );
 }
 
 #[test]

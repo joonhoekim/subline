@@ -944,7 +944,6 @@ impl crate::panel::Panel {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn cc_detail_draw(
         &self,
-        _cx: &Cx,
         providers: &Providers,
         facts: &CcFacts,
         detail: Detail,

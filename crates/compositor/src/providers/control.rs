@@ -309,7 +309,10 @@ impl Services {
         let failure = command.failure();
         let result: Result<(), String> = match command {
             SystemCommand::Wifi(on) => self.wifi(on),
-            SystemCommand::WifiScan => self.wifi_scan(),
+            SystemCommand::WifiScan => {
+                self.wifi_scan();
+                Ok(())
+            }
             SystemCommand::WifiConnect {
                 network,
                 device,
@@ -649,16 +652,15 @@ impl Services {
         (true, signal, device_connecting(state))
     }
 
-    fn wifi_scan(&self) -> Result<(), String> {
+    fn wifi_scan(&self) {
         let Some(conn) = self.system.as_ref() else {
-            return Ok(());
+            return;
         };
         let Some((_, device)) = nm::wifi_devices(conn).into_iter().next() else {
-            return Ok(());
+            return;
         };
         *self.wifi_scanned.lock().unwrap() = Some(Instant::now());
         nm::scan(conn, device.as_str());
-        Ok(())
     }
 
     /// The access points as networks, the saved connections, and the device's state.
@@ -679,7 +681,7 @@ impl Services {
             .unwrap()
             .is_none_or(|at| at.elapsed() >= WIFI_SCAN_EVERY)
         {
-            let _ = self.wifi_scan();
+            self.wifi_scan();
         }
         let active = wifi.active_ssid();
         let networks = ordered(networks(&wifi.aps, &wifi.saved), active.as_deref());

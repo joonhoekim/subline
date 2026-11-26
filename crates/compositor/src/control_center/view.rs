@@ -818,7 +818,6 @@ impl crate::panel::Panel {
             if i == 1 {
                 if let Some(detail) = self.cc.detail {
                     self.cc_detail_draw(
-                        cx,
                         providers,
                         &facts,
                         detail,
