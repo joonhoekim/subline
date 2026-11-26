@@ -599,11 +599,10 @@ impl Greeter {
         let Some(picker) = &mut self.picker else {
             return;
         };
-        let target = (picker.scroll.slide.target + delta.y).clamp(0.0, max);
         picker
             .scroll
-            .slide
-            .aim(target, Instant::now(), cx.config.spring_omega);
+            .within(0.0, max)
+            .wheel(delta.y, Instant::now(), cx.config.spring_omega);
         cx.redraw();
     }
 

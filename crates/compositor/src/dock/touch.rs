@@ -37,10 +37,9 @@ impl Dock {
             return;
         };
         let by = if delta.x != 0.0 { delta.x } else { delta.y };
-        let target = (self.scroll.slide.target + by).clamp(0.0, max);
         self.scroll
-            .slide
-            .aim(target, Instant::now(), cx.config.spring_omega);
+            .within(0.0, max)
+            .wheel(by, Instant::now(), cx.config.spring_omega);
         cx.redraw();
     }
 
@@ -540,9 +539,8 @@ impl Dock {
         let Some(max) = self.layout(cx, scene, kit).map(|l| l.max_scroll) else {
             return;
         };
-        let give = self.scroll.give;
         self.scroll
-            .fit(0.0, max, give)
+            .within(0.0, max)
             .release(velocity, Instant::now(), cx.config);
         cx.redraw();
     }

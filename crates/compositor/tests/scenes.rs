@@ -532,6 +532,75 @@ fn osk_menu() {
     shoot(&c, &dir, "26-osk-menu", None);
 }
 
+/// The pointer to `at` (logical) and the wheel turned `dy`.
+fn wheel_at(c: &Compositor, at: (f64, f64), dy: f64) {
+    let [x, y] = c.outputs().pointer;
+    c.pointer_by(at.0 - x, at.1 - y);
+    c.send(Request::PointerAxis { dx: 0.0, dy });
+}
+
+#[test]
+fn notes_scrolled() {
+    let Some(dir) = kept() else { return };
+    let bus = Bus::start();
+    let c = Compositor::on_bus(&bus);
+    wait_for("the notification server", || {
+        bus.gdbus("GetServerInformation", &[])
+    });
+    for i in 0..20 {
+        bus.notify_as(&format!("App{i}"), 0, &format!("Note {i}"), "body", "[]");
+    }
+    wait_for("listed", || {
+        (c.state().notification_list.len() == 20).then_some(())
+    });
+    c.action(Action::Notifications);
+    wait_for("the panel", || c.state().notifications.then_some(()));
+    c.wait_still();
+    wheel_at(&c, (476.0, 760.0), 300.0);
+    shoot(&c, &dir, "27-notes-scrolled", None);
+}
+
+#[test]
+fn home_scrolled() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let apps = c.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    for i in 0..80 {
+        fs::write(
+            apps.join(format!("test.w{i:02}.desktop")),
+            format!("[Desktop Entry]\nType=Application\nName=WWW {i:02}\nExec=true\n"),
+        )
+        .unwrap();
+    }
+    wait_for("home", || (c.state().view == View::Home).then_some(()));
+    wait_for("the apps", || match c.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps.iter().any(|a| a.id == "test.w01").then_some(()),
+        _ => None,
+    });
+    c.wait_still();
+    wheel_at(&c, (476.0, 760.0), 360.0);
+    shoot(&c, &dir, "28-home-scrolled", None);
+}
+
+#[test]
+fn control_scrolled() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::new("800x480")
+        .config("version = 1\n[appearance]\ntext_scale = 1.5\n")
+        .start();
+    c.action(Action::ControlCenter);
+    c.wait_still();
+    let state = c.cc();
+    let [max, _] = state.scroll;
+    assert!(max > 0, "the body is too tall");
+    let r = state.rect;
+    let at = ((r[0] + r[2] / 2) as f64, (r[1] + r[3] / 2) as f64);
+    wheel_at(&c, at, (max / 2) as f64);
+    wait_for("scrolled", || (c.cc().scroll[1] > 0).then_some(()));
+    shoot(&c, &dir, "29-control-scrolled", None);
+}
+
 /// One pair's difference: pixels where any channel differs, the largest channel difference,
 /// and the mean channel difference over every channel of every pixel.
 struct Difference {

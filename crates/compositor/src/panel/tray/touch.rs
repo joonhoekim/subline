@@ -312,16 +312,17 @@ impl Panel {
                 return true;
             }
             Some(Way::Scroll) => {
-                let scroll = &mut self.tray.scroll;
-                scroll.fit(0.0, max, scroll.give);
-                scroll.release(touch.track.velocity.velocity(), now, cx.config);
+                self.tray.scroll.within(0.0, max).release(
+                    touch.track.velocity.velocity(),
+                    now,
+                    cx.config,
+                );
                 cx.redraw();
                 return true;
             }
             _ => {}
         }
-        let give = self.tray.scroll.give;
-        self.tray.scroll.fit(0.0, max, give).settle(now, omega);
+        self.tray.scroll.within(0.0, max).settle(now, omega);
         self.tray_rest(now, omega);
         if touch.caught {
             return true;
@@ -364,9 +365,7 @@ impl Panel {
         if self.tray.touch.is_some() || delta.y == 0.0 || max <= 0.0 {
             return false;
         }
-        let slide = &mut self.tray.scroll.slide;
-        let target = (slide.target + delta.y).clamp(0.0, max);
-        slide.aim(target, now, omega);
+        self.tray.scroll.within(0.0, max).wheel(delta.y, now, omega);
         true
     }
 

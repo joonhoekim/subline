@@ -120,20 +120,12 @@ impl Panel {
         view.chosen = view.chosen.min(facts.rows.len().saturating_sub(1));
         let sight = rows_in_sight(cx, facts.rows.len()) as f64 * ROW_H as f64;
         let max = (facts.rows.len() as f64 * ROW_H as f64 - sight).max(0.0);
-        let give = view.scroll.give;
-        view.scroll.fit(0.0, max, give);
-        let slide = &mut view.scroll.slide;
+        let scroll = view.scroll.within(0.0, max);
         if std::mem::take(&mut view.follow) {
             let top = view.chosen as f64 * ROW_H as f64;
-            let target = slide
-                .target
-                .clamp((top + ROW_H as f64 - sight).max(0.0), top)
-                .clamp(0.0, max);
-            if target != slide.target {
-                slide.aim(target, now, omega);
-            }
-        } else if view.touch.is_none() && slide.target > max {
-            slide.aim(max, now, omega);
+            scroll.show((top + ROW_H as f64 - sight).max(0.0), top, now, omega);
+        } else if view.touch.is_none() && scroll.slide.target > max {
+            scroll.slide.aim(max, now, omega);
         }
     }
 
@@ -302,9 +294,11 @@ impl Panel {
                 if self.clips.touch.is_some() {
                     return false;
                 }
-                let slide = &mut self.clips.scroll.slide;
-                let target = (slide.target + delta.y).clamp(0.0, max);
-                slide.aim(target, Instant::now(), cx.config.spring_omega);
+                self.clips.scroll.within(0.0, max).wheel(
+                    delta.y,
+                    Instant::now(),
+                    cx.config.spring_omega,
+                );
                 cx.redraw();
                 true
             }

@@ -505,6 +505,31 @@ impl Scroller {
         self
     }
 
+    /// Its ends anew, giving past them as much as before.
+    pub fn within(&mut self, min: f64, max: f64) -> &mut Self {
+        let give = self.give;
+        self.fit(min, max, give)
+    }
+
+    /// A wheel's turn: on by `by` from where it heads, within its ends, keeping its speed.
+    pub fn wheel(&mut self, by: f64, now: Instant, omega: f64) {
+        let target = (self.slide.target + by).clamp(self.min, self.max);
+        self.slide.aim(target, now, omega);
+    }
+
+    /// Heads for the nearest place within `lo..=hi` (as much as must be in sight) and its ends,
+    /// if that is not where it heads already.
+    pub fn show(&mut self, lo: f64, hi: f64, now: Instant, omega: f64) {
+        let target = self
+            .slide
+            .target
+            .clamp(lo, hi.max(lo))
+            .clamp(self.min, self.max);
+        if target != self.slide.target {
+            self.slide.aim(target, now, omega);
+        }
+    }
+
     /// A finger lands: a glide stops under it. Where it stood, and whether it was gliding faster
     /// than `gliding` (a finger landing on a glide stops it and taps nothing).
     pub fn grab(&mut self, now: Instant, gliding: f64) -> (f64, bool) {
@@ -867,6 +892,22 @@ mod tests {
         s.fit(0.0, -2.0, 10.0).drag(5.0);
         s.release(30.0, now, &Config::default());
         assert_eq!(s.slide.target, 0.0);
+    }
+
+    #[test]
+    fn a_wheel_and_a_shown_row_keep_a_scroller_within_its_ends() {
+        let now = Instant::now();
+        let mut s = Scroller::default();
+        s.fit(0.0, 100.0, 20.0)
+            .within(0.0, 80.0)
+            .wheel(500.0, now, 20.0);
+        assert_eq!((s.slide.target, s.give), (80.0, 20.0));
+        s.wheel(-30.0, now, 20.0);
+        assert_eq!(s.slide.target, 50.0);
+        s.show(60.0, 90.0, now, 20.0);
+        assert_eq!(s.slide.target, 60.0);
+        s.show(200.0, 150.0, now, 20.0);
+        assert_eq!(s.slide.target, 80.0);
     }
 
     #[test]

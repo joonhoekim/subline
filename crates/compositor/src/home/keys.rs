@@ -268,19 +268,12 @@ impl Subline {
             sheet.area.size.h as f64,
         );
         let (lo, hi) = (-top, h - top - rect.size.h as f64);
-        let target = self
-            .home
-            .scroll
-            .slide
-            .target
-            .clamp(lo, hi.max(lo))
-            .clamp(sheet.min, 0.0);
-        if target != self.home.scroll.slide.target {
-            self.home
-                .scroll
-                .slide
-                .aim(target, now, self.recognizer.config.spring_omega);
-        }
+        self.home.scroll.within(sheet.min, 0.0).show(
+            lo,
+            hi,
+            now,
+            self.recognizer.config.spring_omega,
+        );
     }
 
     /// A wheel or two fingers on a touchpad over home: the grid scrolls by as much, within its ends,
@@ -292,12 +285,12 @@ impl Subline {
         if delta.y != 0.0
             && let Some((sheet, _)) = self.home_sheet(0.0)
         {
-            let target = (self.home.scroll.slide.target - delta.y).clamp(sheet.min, 0.0);
             self.home_menu_close();
-            self.home
-                .scroll
-                .slide
-                .aim(target, Instant::now(), self.recognizer.config.spring_omega);
+            self.home.scroll.within(sheet.min, 0.0).wheel(
+                -delta.y,
+                Instant::now(),
+                self.recognizer.config.spring_omega,
+            );
             self.request_redraw();
         }
         true

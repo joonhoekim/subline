@@ -273,16 +273,16 @@ impl crate::panel::Panel {
                     return true;
                 }
                 Some(Way::Scroll) => {
-                    let scroll = &mut self.cc.scroll[body];
-                    scroll.fit(0.0, layout.scroll_max[body], scroll.give);
-                    scroll.release(touch.track.velocity.velocity(), now, cx.config);
+                    self.cc.scroll[body]
+                        .within(0.0, layout.scroll_max[body])
+                        .release(touch.track.velocity.velocity(), now, cx.config);
                     cx.redraw();
                     return true;
                 }
                 _ => {
-                    let scroll = &mut self.cc.scroll[body];
-                    scroll.fit(0.0, layout.scroll_max[body], scroll.give);
-                    scroll.settle(now, omega);
+                    self.cc.scroll[body]
+                        .within(0.0, layout.scroll_max[body])
+                        .settle(now, omega);
                     if self.cc.depth.is_held() {
                         let back = self.cc.depth.value(now) < 0.5;
                         self.cc.depth.aim(!back, now, omega);
@@ -402,9 +402,9 @@ impl crate::panel::Panel {
             self.cc.page.slide.aim(to, now, cx.config.spring_omega);
             return true;
         }
-        let slide = &mut self.cc.scroll[body].slide;
-        let target = (slide.target + dy).clamp(0.0, layout.scroll_max[body]);
-        slide.aim(target, Instant::now(), cx.config.spring_omega);
+        self.cc.scroll[body]
+            .within(0.0, layout.scroll_max[body])
+            .wheel(dy, Instant::now(), cx.config.spring_omega);
         true
     }
 

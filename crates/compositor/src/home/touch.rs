@@ -277,9 +277,8 @@ impl Subline {
                 let Some((sheet, _)) = self.home_sheet(0.0) else {
                     return;
                 };
-                let (min, give) = (sheet.min, self.home.scroll.give);
                 let velocity = if vertical { velocity } else { 0.0 };
-                self.home.scroll.fit(min, 0.0, give).release(
+                self.home.scroll.within(sheet.min, 0.0).release(
                     velocity,
                     Instant::now(),
                     &self.recognizer.config,

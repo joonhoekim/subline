@@ -486,9 +486,7 @@ impl crate::panel::Panel {
         velocity: Option<f64>,
         now: Instant,
     ) -> bool {
-        let scroll = &mut self.notes.scroll;
-        let give = scroll.give;
-        scroll.fit(0.0, layout.scroll_max, give);
+        let scroll = self.notes.scroll.within(0.0, layout.scroll_max);
         match velocity {
             Some(velocity) => {
                 scroll.release(velocity, now, cx.config);
