@@ -33,9 +33,9 @@ use subline_ipc::{Action, Request, Response, ShellState, Socket};
 pub const CLOCK: &str = "1791884460";
 /// The overview of a grid at `overview.zoom` and the whole grid a stage beyond it.
 pub const TWO_STAGES: &str = "version = 1\n[overview]\nfit = false\n";
-/// What the shell's pictures and places were drawn against before 2026-10-17, when the owner's
-/// own values became the defaults, and the 60% keyboard of before 2026-11-03, when the mobile
-/// one did: each holds unless a test's settings name it. The defaults
+/// What the shell's pictures and places were drawn against before the owner's own values became
+/// the defaults, and the 60% keyboard of before the mobile one did: each holds unless a test's
+/// settings name it. The defaults
 /// themselves are subline-config's to check, the dots look `looks.rs`'s. The top bar's readings
 /// come a sample or two after the start and widen its right zone: off unless a test reads them.
 const BASE: &[(&str, &str, &str)] = &[

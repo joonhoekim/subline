@@ -481,7 +481,6 @@ impl Subline {
         }
     }
 
-    /// What `output`'s frame goes through, if a shader is on or the colour needs one.
     /// A shader that reads the time (or the presses' ages) changes the screen every frame.
     pub fn shader_animated(&self) -> bool {
         self.caps.shader && self.shader_current().iter().any(|p| p.animated)
@@ -524,6 +523,7 @@ impl Subline {
             .collect()
     }
 
+    /// What `output`'s frame goes through, if a shader is on or the colour needs one.
     pub fn shader_pass(&self, output: &Output, scale: f64) -> Option<Pass> {
         let tint = if self.caps.shader {
             self.shader_tint(output)
@@ -597,7 +597,6 @@ struct Frame {
 /// Commits whose damage is kept, as many as buffers a display goes round.
 const HISTORY: usize = 4;
 
-/// The backend's side: the compiled program and each display's offscreen frame.
 /// What became of a generation's shaders on the GPU, by their place among those loaded.
 #[derive(Debug, Default)]
 pub struct Compiled {
@@ -609,6 +608,7 @@ pub struct Compiled {
     pub still: Vec<usize>,
 }
 
+/// The backend's side: the compiled program and each display's offscreen frame.
 #[derive(Default)]
 pub struct Stage {
     /// Each shader's program, in order, compiled for a generation; None where one did not.

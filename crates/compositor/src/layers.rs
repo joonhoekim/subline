@@ -59,7 +59,7 @@ impl Subline {
             .collect()
     }
 
-    /// What layer surfaces keep clear along each side of the display at hand.
+    /// What layer surfaces keep clear along each side of `output`.
     pub fn layer_insets_of(&self, output: &Output) -> Insets {
         let Some(view) = self.space.output_geometry(output) else {
             return Insets::default();
@@ -83,7 +83,7 @@ impl Subline {
         }
     }
 
-    /// The display at hand's layer surfaces on `layer`, as drawn: outside the camera.
+    /// `output`'s layer surfaces on `layer`, as drawn: outside the camera.
     pub fn layer_elements<R>(
         &mut self,
         output: &Output,

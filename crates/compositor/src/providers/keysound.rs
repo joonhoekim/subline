@@ -33,7 +33,7 @@ pub enum Message {
     Hold(bool),
 }
 
-/// The thread, started on the first message.
+/// The thread; it opens the stream on the first message.
 pub fn start() -> mpsc::Sender<Message> {
     let (tx, rx) = mpsc::channel();
     let _ = std::thread::Builder::new()

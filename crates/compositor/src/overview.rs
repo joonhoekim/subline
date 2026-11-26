@@ -77,7 +77,6 @@ const ROW_MAX_W: i32 = 220;
 /// A display's name before its row of grid buttons.
 const DISPLAY_W: i32 = 84;
 const HINT_TIME: Duration = Duration::from_millis(1500);
-// Premultiplied.
 /// A grid too big to fit at this is panned instead.
 const WHOLE_MIN_ZOOM: f64 = 0.1;
 
@@ -1290,12 +1289,12 @@ impl Scene<'_> {
             .collect()
     }
 
-    /// A tile's label row: over its top, or its bottom. None where there are no labels or the
-    /// tile is too small to bear one.
     pub(crate) fn label_size(&self) -> LabelSize {
         LabelSize::at(self.settings.number("overview.label_size"))
     }
 
+    /// A tile's label row: over its top, or its bottom. None where there are no labels or the
+    /// tile is too small to bear one.
     pub(crate) fn tile_label(
         &self,
         tile: Rectangle<f64, Logical>,

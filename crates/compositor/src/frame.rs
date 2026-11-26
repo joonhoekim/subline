@@ -358,7 +358,6 @@ impl Subline {
             .cloned()
     }
 
-    /// Every display draws again soon.
     /// The displays input acts on draw again: the one at hand, the pointer's, the on-screen
     /// keyboard's and the input pad's. With one display, every display.
     pub fn redraw_where_input_is(&mut self) {
@@ -389,6 +388,7 @@ impl Subline {
         }
     }
 
+    /// Every display draws again soon.
     pub fn request_redraw(&mut self) {
         let outputs: Vec<Output> = self
             .displays
@@ -590,7 +590,6 @@ impl Subline {
         self.flush_clients();
     }
 
-    /// `output`'s frame did not reach the screen: it draws again a refresh later.
     /// The first frame in a mode just set failed: the displays decide what now, after this frame.
     pub fn display_unfit(&mut self, output: &Output, proving: crate::outputs::Proving) {
         let output = output.clone();
@@ -598,6 +597,7 @@ impl Subline {
             .insert_idle(move |state| state.outputs_unfit(&output, proving));
     }
 
+    /// `output`'s frame did not reach the screen: it draws again a refresh later.
     pub fn frame_failed(&mut self, output: &Output) {
         self.retry_frame(output, self.refresh_of(output));
     }

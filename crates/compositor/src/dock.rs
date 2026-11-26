@@ -221,7 +221,6 @@ struct DockLayout {
 const HANDLE: (i32, i32) = (120, 5);
 const HANDLE_GAP: i32 = 8;
 const KEYBOARD_HINT: (i32, i32) = (5, 72);
-// Premultiplied alpha; grey, white is too bright.
 
 /// What the dock reads besides its display's scene, and the overview's place a held icon would
 /// open its app at, which the tiles draw.
@@ -2060,7 +2059,6 @@ impl Subline {
         });
     }
 
-    /// A press on display `output`'s dock held long enough.
     /// The dock's pinned apps from now on, written to the settings.
     pub fn dock_pin(&mut self, pinned: Vec<String>) {
         tracing::info!(?pinned, "dock pinned");
@@ -2095,6 +2093,7 @@ impl Subline {
         taken
     }
 
+    /// A press on display `output`'s dock held long enough.
     fn dock_held(&mut self, output: &smithay::output::Output, press: LongPress) {
         let Some(here) = self.displays.index(output).and_then(|i| self.here(i)) else {
             return;

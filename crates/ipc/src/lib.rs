@@ -774,7 +774,6 @@ pub struct PadTrial {
     pub late_px: f64,
 }
 
-/// A summary of the frames kept since the last reset (at most the last 2000).
 /// What a pen does, for `Request::Pen`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -812,6 +811,7 @@ pub struct PenInput {
     pub time_us: Option<u64>,
 }
 
+/// A summary of the frames kept since the last reset (at most the last 2000).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PerfStatus {
     pub on: bool,

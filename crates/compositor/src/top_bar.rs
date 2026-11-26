@@ -24,7 +24,6 @@ use crate::{
 
 pub const TOP_BAR_H: i32 = 32;
 const PAD: i32 = 16;
-// Premultiplied alpha.
 const ICON: i32 = 20;
 const ICON_GAP: i32 = 8;
 const HOME_D: i32 = 16;

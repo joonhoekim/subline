@@ -51,7 +51,6 @@ const PREVIEW_ALPHA: f64 = 0.35;
 const SHADOW_SPREAD: f64 = 10.0;
 /// Held up, a tile lets the place it would land show through.
 const LIFTED_ALPHA: f32 = 0.85;
-/// Premultiplied: the place a lifted tile left, as the overview draws an empty cell.
 #[derive(Default)]
 pub struct Tiles {
     touch: Option<TileTouch>,

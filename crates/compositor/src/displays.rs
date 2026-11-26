@@ -314,7 +314,6 @@ impl Subline {
         self.current_index().map(|i| &self.displays.list[i].output)
     }
 
-    /// The main display's view: the login screen's, and what sizes are measured in.
     /// The display the keyboard is on, which banners and the volume come up on.
     pub fn keyboard_index(&self) -> Option<usize> {
         self.displays
@@ -666,7 +665,6 @@ impl Subline {
         }
     }
 
-    /// Grid `grid`, which none has, on display `i`.
     /// Whether grid `grid` is there, made on display `i` if it can be.
     fn grid_or_make(&mut self, grid: usize, i: usize) -> bool {
         if !self.grid_exists(grid) {
@@ -678,6 +676,7 @@ impl Subline {
         true
     }
 
+    /// Grid `grid`, which none has, on display `i`.
     fn make_grid(&mut self, grid: usize, i: usize) {
         let output = self.displays.list[i].output.clone();
         self.grids.make(

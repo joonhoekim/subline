@@ -280,7 +280,6 @@ impl Subline {
         })
     }
 
-    /// A finger on display `here` while the login screen is up.
     /// The wheel on the greeter; the lock takes none.
     pub fn greeter_wheel(
         &mut self,
@@ -300,6 +299,7 @@ impl Subline {
         });
     }
 
+    /// A finger on display `here` while the login screen is up.
     pub fn greeter_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
         let keys = self.greeter_keys(here);
         let picked = self.parts(here, |p| {

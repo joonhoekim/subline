@@ -303,10 +303,10 @@ pub(super) fn plain(text: &str) -> String {
         .to_owned()
 }
 
-/// A display's notification panel as it is shown and touched there.
 /// Where the page is, how tall it may be, how far scrolled, and the attention rows above it.
 pub(super) type LayoutKey = (Point<i32, Logical>, i32, u64, usize);
 
+/// A display's notification panel as it is shown and touched there.
 #[derive(Default)]
 pub struct NotesView {
     /// On the panel, or on the banner where the banner is.

@@ -8,8 +8,6 @@ use crate::{
     state::Subline,
 };
 
-/// A pull from the top left this long reaches the overview, and this long the whole grid.
-
 #[derive(Debug)]
 pub struct Shell {
     pub view: View,

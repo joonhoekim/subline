@@ -492,8 +492,6 @@ impl Subline {
         self.seat.get_keyboard().unwrap()
     }
 
-    /// Client-drawn shadows reach into neighboring columns and some clients take input there,
-    /// so only the content geometry counts.
     /// Where `window` was last pressed, as a cursor there: for an app that tells none.
     fn pressed_cursor(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
         let (pressed, y) = self.pressed_in.as_ref().filter(|(w, _)| w == window)?;
@@ -509,6 +507,8 @@ impl Subline {
         Some(self.space.element_location(window)? - window.geometry().loc)
     }
 
+    /// Client-drawn shadows reach into neighboring columns and some clients take input there,
+    /// so only the content geometry counts.
     pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<Window> {
         self.space
             .elements()
@@ -1205,10 +1205,10 @@ pub fn tile_cut(window: &Window) -> Option<Size<i32, Logical>> {
     window.user_data().get::<TileCut>().and_then(|c| c.0.get())
 }
 
-/// Where `window` shows in the space: its geometry there, cut to its tile.
 /// A line's height around where an app that tells no cursor was pressed.
 const PRESSED_LINE: i32 = 24;
 
+/// Where `window` shows in the space: its geometry there, cut to its tile.
 pub fn tile_geometry(space: &Space<Window>, window: &Window) -> Option<Rectangle<i32, Logical>> {
     let mut geometry = space.element_geometry(window)?;
     if let Some(cut) = tile_cut(window) {

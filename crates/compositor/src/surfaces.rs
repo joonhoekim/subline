@@ -151,7 +151,6 @@ pub enum Fx {
     ClipClose,
     /// The clipboard history's panel, once the one it is asked from goes in.
     ClipOpen,
-    /// The colour picker, once the panel it is asked from goes in.
     /// Text on the clipboard, told in a notification when true.
     Copy(String, bool),
 }

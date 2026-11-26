@@ -153,7 +153,6 @@ fn write(displays: &Displays) -> Result<(), String> {
     subline_config::file::write_atomic(&path(), &displays.write()).map_err(|e| e.to_string())
 }
 
-/// `head` as IPC shows it, off and in no place.
 /// Variable refresh on a display as the backend last made it: none where it cannot.
 struct Vrr(std::sync::Mutex<Option<bool>>);
 
@@ -173,6 +172,7 @@ pub fn vrr_set(output: &Output, state: Option<bool>) {
         .unwrap_or_else(|e| e.into_inner()) = state;
 }
 
+/// `head` as IPC shows it, off and in no place.
 fn head_info(head: &Head, mode: Mode, scale: f64, transform: Transform) -> OutputInfo {
     OutputInfo {
         name: head.name.clone(),

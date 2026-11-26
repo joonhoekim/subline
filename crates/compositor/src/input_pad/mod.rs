@@ -186,8 +186,8 @@ impl Subline {
     }
 
     /// Whether a finger is the pad's: one landing on its display, and every one it has. The
-    /// top bar's middle and right keep their pulls (2026-10-18 owner: "상단바는 기존의 엣지 제스처를
-    /// 지원하는 상단바를 그대로 유지해줘"), and a panel out on the pad takes the fingers as anywhere.
+    /// top bar's middle and right keep their pulls, and a panel out on the pad takes the fingers as
+    /// anywhere.
     pub fn input_pad_takes(&mut self, event: TouchEvent) -> bool {
         let Some(pad) = self.input_pad_display() else {
             return false;

@@ -24,7 +24,6 @@ const USAGE: &str = "usage: subline msg help [--json]   (this; --json: the usage
        subline msg clipboard list|clear|pick <n>
        subline msg shot display [name]|all|window [id]|region <display> X,Y,W,H [file.png]   (to the pictures folder without a file)";
 
-/// The usage, and the actions as the settings table names them.
 fn preset_command(rest: &[String]) -> Option<PresetCommand> {
     let (grid, rest): (Option<usize>, Vec<&String>) = match rest.iter().position(|a| a == "--grid")
     {
@@ -58,6 +57,7 @@ fn preset_command(rest: &[String]) -> Option<PresetCommand> {
     })
 }
 
+/// The usage, and the actions as the settings table names them.
 fn usage() -> String {
     let names: Vec<&str> = subline_ipc::Action::ALL.iter().map(|a| a.name()).collect();
     let lines: Vec<String> = names.chunks(8).map(|c| c.join(" ")).collect();

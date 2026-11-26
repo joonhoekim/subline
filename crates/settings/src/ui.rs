@@ -1,4 +1,4 @@
-//! What the system pages share: the window for dialogs, toasts, and lists of rows kept by key.
+//! What the settings pages share: the window for dialogs, toasts, choices, the change kept or reverted, and lists of rows kept by key.
 
 use std::{
     cell::{Cell, RefCell},

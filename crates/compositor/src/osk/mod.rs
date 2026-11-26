@@ -121,8 +121,6 @@ const DARK_PANEL_INK: [u8; 4] = [11, 11, 11, 255];
 /// A pressed key fades back over this long once let go; its preview a little faster.
 const PRESS_FADE: Duration = Duration::from_millis(140);
 const PREVIEW_FADE: Duration = Duration::from_millis(110);
-/// Held this long without leaving its key, a character offers its alternates.
-
 struct Touch {
     slot: u32,
     start: Point<f64, Logical>,
