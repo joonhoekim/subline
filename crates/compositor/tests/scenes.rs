@@ -11,6 +11,7 @@ use std::{
     fs,
     os::unix::net::UnixListener,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 use common::{
@@ -635,6 +636,27 @@ fn capture_drawn() {
     c.replay_events(&[(0, 0, "down", (0.2, 0.3))]);
     moved(&c, 0, (0.2, 0.3), (0.6, 0.55));
     shoot(&c, &dir, "31-capture-drawn", None);
+}
+
+#[test]
+fn chooser() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let w = c.open("test.a", GREEN);
+    drawn(&c, &[&w]);
+    let mut asker = Command::new(env!("CARGO_BIN_EXE_subline"))
+        .args(["msg", "choose-share"])
+        .env(subline_ipc::SOCKET_ENV, &c.ipc)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for("the chooser up", || {
+        c.state().chooser.filter(|s| s.shown == 1000)
+    });
+    shoot(&c, &dir, "32-chooser", None);
+    asker.kill().unwrap();
+    asker.wait().unwrap();
 }
 
 /// One pair's difference: pixels where any channel differs, the largest channel difference,
