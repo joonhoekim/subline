@@ -692,13 +692,15 @@ impl Subline {
                 self.drawer_configure(i);
             }
             let Some((_, body)) = self.drawer_drawn_in_space(i, now) else { continue };
-            self.space.map_element(window.clone(), body.loc - window.geometry().loc, false);
+            // As a tile's, the place in the space is its content's corner: what hit-tests it and
+            // what draws it both take the surface to begin `geometry().loc` before that.
+            self.space.map_element(window.clone(), body.loc, false);
             self.space.raise_element(&window, false);
             placed.push(window);
             for dialog in self.drawer_dialogs(i) {
                 let size = dialog.geometry().size;
                 let at = Point::from((body.loc.x + ((body.size.w - size.w) / 2).max(0), body.loc.y + ((body.size.h - size.h) / 2).max(0)));
-                self.space.map_element(dialog.clone(), at - dialog.geometry().loc, false);
+                self.space.map_element(dialog.clone(), at, false);
                 self.space.raise_element(&dialog, false);
                 placed.push(dialog);
             }

@@ -1,6 +1,6 @@
 //! Where a drawer lies on its display: against the edge it comes from or in the middle, as much
-//! of the work area as the settings give it, all of it but a gap when maximized, and past its
-//! edge while it is away.
+//! of the work area as the settings give it, all of it when maximized, a gap around it either
+//! way, and past its edge while it is away.
 
 use subline_geom::Rect;
 
@@ -49,7 +49,7 @@ pub struct Bounds {
     /// The drawer's share of the area across its edge, and the least it takes.
     pub ratio: f64,
     pub min: f64,
-    /// Left around a maximized drawer and one in the middle.
+    /// Left around a drawer wherever it lies: it is no tile.
     pub gap: f64,
     /// The bar on top of the window.
     pub bar: f64,
@@ -60,20 +60,19 @@ impl Bounds {
     /// `least`.
     pub fn rest(&self, edge: Edge, maximized: bool, least: (i32, i32)) -> Rect<f64> {
         let a = self.area;
+        let gap = self.gap.min(a.w / 4.0).min(a.h / 4.0);
+        let inside = Rect::new(a.x + gap, a.y + gap, a.w - 2.0 * gap, a.h - 2.0 * gap);
         if maximized {
-            let gap = self.gap.min(a.w / 4.0).min(a.h / 4.0);
-            return Rect::new(a.x + gap, a.y + gap, a.w - 2.0 * gap, a.h - 2.0 * gap);
+            return inside;
         }
         let (across, least) = if edge.is_side() { (a.w, least.0 as f64) } else { (a.h, least.1 as f64 + self.bar) };
-        let size = (self.ratio * across).max(self.min).max(least).min(across);
-        let gap = if self.place == Place::Center { self.gap.min(a.w / 4.0).min(a.h / 4.0) } else { 0.0 };
-        let (w, h) = if edge.is_side() { (size.min(a.w - 2.0 * gap), a.h - 2.0 * gap) } else { (a.w - 2.0 * gap, size.min(a.h - 2.0 * gap)) };
+        let size = (self.ratio * across).max(self.min).max(least);
+        let (w, h) = if edge.is_side() { (size.min(inside.w), inside.h) } else { (inside.w, size.min(inside.h)) };
         match (self.place, edge) {
             (Place::Center, _) => Rect::new(a.x + (a.w - w) / 2.0, a.y + (a.h - h) / 2.0, w, h),
-            (Place::Edge, Edge::Left) => Rect::new(a.x, a.y, w, h),
-            (Place::Edge, Edge::Right) => Rect::new(a.x + a.w - w, a.y, w, h),
-            (Place::Edge, Edge::Top) => Rect::new(a.x, a.y, w, h),
-            (Place::Edge, Edge::Bottom) => Rect::new(a.x, a.y + a.h - h, w, h),
+            (Place::Edge, Edge::Left | Edge::Top) => Rect::new(inside.x, inside.y, w, h),
+            (Place::Edge, Edge::Right) => Rect::new(inside.x + inside.w - w, inside.y, w, h),
+            (Place::Edge, Edge::Bottom) => Rect::new(inside.x, inside.y + inside.h - h, w, h),
         }
     }
 
@@ -115,20 +114,20 @@ mod tests {
     #[test]
     fn against_its_edge_it_takes_its_share_and_no_less_than_the_least() {
         let b = bounds(Place::Edge);
-        assert_eq!(b.rest(Edge::Right, false, (0, 0)), Rect::new(500.0, 40.0, 500.0, 560.0));
-        assert_eq!(b.rest(Edge::Left, false, (0, 0)), Rect::new(0.0, 40.0, 500.0, 560.0));
-        assert_eq!(b.rest(Edge::Bottom, false, (0, 0)), Rect::new(0.0, 300.0, 1000.0, 300.0), "the least wins over half of 560");
+        assert_eq!(b.rest(Edge::Right, false, (0, 0)), Rect::new(490.0, 50.0, 500.0, 540.0), "a gap from the edge it lies against and from the others");
+        assert_eq!(b.rest(Edge::Left, false, (0, 0)), Rect::new(10.0, 50.0, 500.0, 540.0));
+        assert_eq!(b.rest(Edge::Bottom, false, (0, 0)), Rect::new(10.0, 290.0, 980.0, 300.0), "the least wins over half of 560");
         assert_eq!(b.rest(Edge::Top, false, (0, 0)).h, 300.0);
         let narrow = Bounds { view: (400.0, 600.0), area: Rect::new(0.0, 40.0, 400.0, 560.0), ..b };
-        assert_eq!(narrow.rest(Edge::Right, false, (0, 0)), Rect::new(100.0, 40.0, 300.0, 560.0), "a small screen gives more than its share");
+        assert_eq!(narrow.rest(Edge::Right, false, (0, 0)), Rect::new(90.0, 50.0, 300.0, 540.0), "a small screen gives more than its share");
         let tiny = Bounds { view: (200.0, 600.0), area: Rect::new(0.0, 40.0, 200.0, 560.0), ..b };
-        assert_eq!(tiny.rest(Edge::Right, false, (0, 0)).w, 200.0, "never more than there is");
+        assert_eq!(tiny.rest(Edge::Right, false, (0, 0)).w, 180.0, "never more than there is");
         assert_eq!(b.rest(Edge::Right, false, (700, 0)).w, 700.0, "an app that draws no smaller");
         assert_eq!(b.rest(Edge::Bottom, false, (0, 400)).h, 430.0, "its least and the bar");
     }
 
     #[test]
-    fn maximized_it_leaves_a_gap_and_in_the_middle_too() {
+    fn maximized_and_in_the_middle_it_keeps_the_gap() {
         let b = bounds(Place::Edge);
         assert_eq!(b.rest(Edge::Right, true, (0, 0)), Rect::new(10.0, 50.0, 980.0, 540.0));
         let c = bounds(Place::Center);
@@ -144,12 +143,12 @@ mod tests {
         assert_eq!(b.drawn(Edge::Left, 0.0, 0.0, (0, 0)).x, -500.0);
         assert_eq!(b.drawn(Edge::Top, 0.0, 0.0, (0, 0)).y, -300.0, "past the top bar's room too");
         assert_eq!(b.drawn(Edge::Bottom, 0.0, 0.0, (0, 0)).y, 600.0);
-        assert_eq!(b.drawn(Edge::Right, 0.5, 0.0, (0, 0)).x, 750.0);
+        assert_eq!(b.drawn(Edge::Right, 0.5, 0.0, (0, 0)).x, 745.0);
         assert_eq!(b.drawn(Edge::Right, 1.0, 0.0, (0, 0)), b.rest(Edge::Right, false, (0, 0)));
         assert_eq!(b.drawn(Edge::Right, 1.0, 1.0, (0, 0)), b.rest(Edge::Right, true, (0, 0)));
         let c = bounds(Place::Center);
         assert_eq!(c.drawn(Edge::Left, 0.0, 0.0, (0, 0)).x, -500.0, "one in the middle comes the whole way from its edge");
         assert_eq!(c.travel(Edge::Left, (0, 0)), 750.0);
-        assert_eq!(b.travel(Edge::Right, (0, 0)), 500.0);
+        assert_eq!(b.travel(Edge::Right, (0, 0)), 510.0, "its width and the gap");
     }
 }

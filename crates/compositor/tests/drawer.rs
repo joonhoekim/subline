@@ -62,7 +62,9 @@ fn a_tile_goes_into_a_drawer_comes_out_over_the_windows_and_back_to_a_tile() {
     b.caught_up();
     assert_eq!((d.open, d.paused, d.keys, d.edge.as_str()), (true, false, true, "right"));
     assert_eq!(d.rect, d.rest);
-    assert_eq!(d.rest, [area[0] + area[2] - 760, area[1], 760, area[3]], "half of the work area, against its right edge");
+    let gap = area[0] + area[2] - d.rest[0] - d.rest[2];
+    assert!(gap > 0 && gap < 40, "a small gap sets it apart from the tiles: {gap}");
+    assert_eq!(d.rest, [area[0] + area[2] - 760 - gap, area[1] + gap, 760, area[3] - 2 * gap], "half of the work area, by its right edge with the gap around it");
     assert!(bar(&d) > 40, "a bar a finger can press: {}", bar(&d));
     assert_eq!((b.drawn().0 as i32, b.drawn().1 as i32), (d.size[0], d.size[1]), "the window fills the drawer under its bar");
     assert!(!b.suspended.load(Ordering::Relaxed));
@@ -236,7 +238,8 @@ fn an_edge_zone_pulls_its_drawer_out_with_the_finger() {
     assert!(!b.suspended.load(Ordering::Relaxed), "drawing again as it comes");
     lift(&c, &held);
     let d = settled(&c, 4);
-    assert_eq!((d.open, d.keys, d.rect[0]), (true, true, c.state().work_area[0]), "let go of far enough in, it comes out against the left edge");
+    assert_eq!((d.open, d.keys), (true, true), "let go of far enough in, it comes out");
+    assert_eq!(d.rect[0] - c.state().work_area[0], d.rect[1] - c.state().work_area[1], "by the left edge, the gap from it as from the top");
 
     c.send(Request::DrawerButton { drawer: 4, button: "hide".into() });
     settled(&c, 4);
@@ -347,7 +350,7 @@ fn the_keyboard_coming_up_makes_the_drawer_smaller() {
     let area = c.state().work_area;
     let after = settled(&c, 1);
     assert!(area[3] < before.rest[3], "the keyboard took room: {area:?}");
-    assert_eq!(after.rest[3], area[3], "the drawer ends where the keyboard begins");
+    assert_eq!(after.rest[1] + after.rest[3], area[1] + area[3] - (after.rest[1] - area[1]), "the drawer ends its gap above the keyboard");
     b.caught_up();
     assert_eq!(b.drawn().1 as i32, after.size[1], "its window is asked for the smaller size");
 }
@@ -520,7 +523,8 @@ fn typing_into_a_drawers_window_calls_the_keyboard_and_over_home_the_keys_are_it
     wait_for("the keyboard up for the drawer's window, over home", || c.state().osk.then_some(()));
     let d = settled(&c, 1);
     assert!(d.keys);
-    assert_eq!(d.rest[1] + d.rest[3], c.state().work_area[1] + c.state().work_area[3], "the drawer ends where the keyboard begins");
+    let area = c.state().work_area;
+    assert_eq!(d.rest[1] + d.rest[3], area[1] + area[3] - (d.rest[1] - area[1]), "the drawer ends its gap above the keyboard");
 
     c.key(30);
     wait_for("the key in the drawer's window", || (pressed(&t, 30) || !t.text.committed.lock().unwrap().is_empty() || !t.text.preedit.lock().unwrap().is_empty()).then_some(()));
@@ -628,4 +632,25 @@ fn on_two_displays_a_drawer_comes_out_where_it_is_asked_and_its_window_out_where
     assert_eq!(at_hand(&c), 0, "the keyboard stays on the display whose dock was used");
     let grids = c.state().grids;
     assert_eq!(grids.iter().find(|g| g.display.as_deref() == Some("headless")).map(|g| g.windows.len()), Some(2), "both windows on the panel's grid: {grids:?}");
+}
+
+#[test]
+fn a_drawers_window_with_a_shadow_hears_the_pointer_where_it_is_drawn() {
+    let c = Compositor::start("1520x952");
+    let _a = c.open("test.a", RED.0);
+    // Its buffer reaches 40 px past its geometry on every side, as an app's own shadow does.
+    let w = TestWindow::open_spec(&c.wayland, "test.shadow", BLUE.0, common::client::Spec { shadow: 40, ..Default::default() });
+    wait_for("the shadowed window focused", || (c.focused_app().as_deref() == Some("test.shadow")).then_some(()));
+    c.send(Request::SendToDrawer(1));
+    c.send(Request::Drawer(1));
+    let d = settled(&c, 1);
+    w.caught_up();
+    let body = (d.rect[0], d.rect[1] + bar(&d));
+    c.pointer_to(c.at_px(((body.0 + 100) as f64, (body.1 + 30) as f64)));
+    wait_for("the pointer on the window", || (*w.pointer.at.lock().unwrap() != (0.0, 0.0)).then_some(()));
+    c.wait_still();
+    let (x, y) = *w.pointer.at.lock().unwrap();
+    assert_eq!((x.round() as i32, y.round() as i32), (40 + 100, 40 + 30), "100, 30 into the window's content, which begins 40 px into its surface");
+    c.click();
+    wait_for("the click", || (w.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
 }

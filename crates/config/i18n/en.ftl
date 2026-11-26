@@ -593,8 +593,8 @@ setting-drawer-ratio = Size
 setting-drawer-ratio-about = How much of the screen a drawer takes, across the edge it comes from
 setting-drawer-min-mm = Least Size
 setting-drawer-min-mm-about = A drawer is never narrower than this, so on a small screen it takes more than its share
-setting-drawer-gap-mm = Gap When Maximized
-setting-drawer-gap-mm-about = The space left around a maximized drawer, and around one in the middle of the screen
+setting-drawer-gap-mm = Gap Around a Drawer
+setting-drawer-gap-mm-about = The space left around a drawer, maximized or not, so it does not read as a tile
 
 ## Units
 

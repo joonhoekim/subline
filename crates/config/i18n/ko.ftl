@@ -593,8 +593,8 @@ setting-drawer-ratio = 크기
 setting-drawer-ratio-about = 서랍이 나온 엣지에서 안쪽으로 화면을 얼마나 차지하는지
 setting-drawer-min-mm = 가장 작은 크기
 setting-drawer-min-mm-about = 서랍은 이보다 좁아지지 않아서, 작은 화면에서는 제 몫보다 넓게 쓴다
-setting-drawer-gap-mm = 최대화했을 때의 틈
-setting-drawer-gap-mm-about = 최대화한 서랍과 화면 가운데에 뜬 서랍의 둘레에 남기는 틈
+setting-drawer-gap-mm = 서랍 둘레의 틈
+setting-drawer-gap-mm-about = 최대화했든 아니든 서랍의 둘레에 남기는 틈. 타일과 구별된다
 
 ## Units
 
