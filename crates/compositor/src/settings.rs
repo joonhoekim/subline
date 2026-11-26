@@ -93,6 +93,7 @@ impl Subline {
     }
 
     fn apps_poll(&mut self) {
+        self.opens_forget();
         if self.home.apps_changed() {
             tracing::info!("apps changed");
             self.home.forget_apps();

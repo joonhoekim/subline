@@ -458,15 +458,15 @@ impl Subline {
         self.here_at_hand().is_some_and(|here| self.dock_covers(&here, pos))
     }
 
-    /// Let go over the dock: the window goes into the first free drawer and the tiles left spring
-    /// to their places; with none free the tile goes back to its place.
+    /// Let go over the dock: the window goes into a free drawer and the tiles left spring to their
+    /// places; a tile that is no window yet goes back to its place.
     fn lift_to_drawer(&mut self, lift: Lift, pos: Point<f64, Logical>) {
-        match (lift.tile.window().cloned(), self.drawer_free()) {
-            (Some(window), Some(drawer)) => {
-                let grid = self.grid_at_hand();
+        match lift.tile.window().cloned() {
+            Some(window) => {
+                let (grid, drawer) = (self.grid_at_hand(), self.drawer_free());
                 self.tiles_change(grid, |s| s.drawer_put_window(drawer, &window));
             }
-            _ => {
+            None => {
                 self.cue(crate::feedback::Cue::Refused);
                 self.lift_drop(lift, pos, Point::default(), false);
             }

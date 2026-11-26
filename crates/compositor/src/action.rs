@@ -133,7 +133,7 @@ pub fn edge_binding(text: &str) -> Result<Option<(subline_gesture::EdgeAction, O
         Bound::Action(Action::ControlCenter) => (EdgeAction::ControlCenter, None),
         Bound::Action(Action::Home) => (EdgeAction::DockHome, None),
         Bound::Action(Action::ToggleKeyboard) => (EdgeAction::Keyboard, None),
-        bound @ Bound::Drawer(..) => (EdgeAction::Drawer, Some(bound)),
+        bound @ Bound::Drawer(_) => (EdgeAction::Drawer, Some(bound)),
         bound => (EdgeAction::Once, Some(bound)),
     }))
 }
@@ -252,8 +252,17 @@ impl Subline {
             }
             Bound::Grid(n) => self.show_grid(n - 1),
             Bound::SendToGrid(n) => self.send_to_grid(n - 1),
-            Bound::Drawer(n, command) => self.drawer_toggle(n - 1, &command),
-            Bound::SendToDrawer(n) => self.drawer_put(n - 1),
+            Bound::Open(opens) => match self.opens_command(&opens) {
+                Some(command) => {
+                    self.launch(&command, None);
+                }
+                None => self.cue(crate::feedback::Cue::Refused),
+            },
+            bound @ (Bound::Drawer(_) | Bound::DrawerAt(_)) => {
+                if let Some(drawer) = self.drawer_of_bound(&bound) {
+                    self.drawer_toggle(drawer);
+                }
+            }
             Bound::Unbind => {}
         }
     }
@@ -337,7 +346,7 @@ impl Subline {
                 false
             }
             Action::ToggleDrawer => {
-                self.drawer_toggle(self.drawers.recent(), "");
+                self.drawer_toggle_recent();
                 false
             }
             Action::SendToDrawer => {
@@ -404,7 +413,8 @@ mod tests {
         assert_eq!(edge_binding("toggle-keyboard"), Ok(Some((EdgeAction::Keyboard, None))));
         assert_eq!(edge_binding("toggle-fullscreen"), Ok(Some((EdgeAction::Once, Some(Bound::Action(Action::ToggleFullscreen))))));
         assert_eq!(edge_binding("spawn:thunar ~"), Ok(Some((EdgeAction::Once, Some(Bound::Spawn("thunar ~".into()))))));
-        assert_eq!(edge_binding("drawer:2:nautilus"), Ok(Some((EdgeAction::Drawer, Some(Bound::Drawer(2, "nautilus".into()))))));
+        assert_eq!(edge_binding("drawer:spawn:nautilus"), Ok(Some((EdgeAction::Drawer, Some(Bound::Drawer(subline_config::bind::Opens::Spawn("nautilus".into())))))));
+        assert_eq!(edge_binding("drawer:left.top"), Ok(Some((EdgeAction::Once, Some(Bound::DrawerAt("left.top"))))), "another zone's drawer is opened, not pulled");
         assert_eq!(edge_binding("no-such-action"), Err(()));
     }
 

@@ -278,7 +278,7 @@ impl Subline {
                 }
                 Fx::OpenAt(app, landing, from) => self.tiles_open(app, landing, from),
                 Fx::GoToWindow(window) => self.go_to_window(&window),
-                Fx::Drawer(i) => self.drawer_toggle(i, ""),
+                Fx::Drawer(i) => self.drawer_toggle(i),
                 Fx::DrawerTakeOut(i) => {
                     self.drawer_take_out(i);
                 }

@@ -164,8 +164,8 @@ with = ["toggle-drawer"]
 touch_ko = "오버뷰에서 타일을 길게 눌러 독의 서랍 자리에 놓기"
 touch_en = "In the overview, hold a tile and drop it on the dock's drawer"
 read = true
-ko = "잠깐씩 꺼내 쓸 창은 서랍에 넣어 두세요. 서랍에 넣은 창은 격자에서 빠지고, 열면 화면 가장자리에서 창들 위로 나와요. 닫아도 앱은 꺼지지 않아요. 서랍 위의 줄에 타일로 꺼내기, 최대화, 숨기기, 앱 끄기 단추가 있어요. 설정 앱의 엣지 페이지에서 엣지 구역에 서랍을 묶으면 그 가장자리를 쓸어 열어요."
-en = "Keep a window you use now and then in a drawer. A window put in one leaves the grid; opened, the drawer comes out over the windows from an edge of the screen, and closing it does not end the app. The bar on top of it has buttons to take the window out to a tile, maximize, hide and close. Bind a drawer to an edge zone on the settings app's Edges page to pull it out from that edge."
+ko = "잠깐씩 꺼내 쓸 창은 서랍에 넣어 두세요. 서랍에 넣은 창은 격자에서 빠지고, 열면 화면 가장자리에서 창들 위로 나와요. 닫아도 앱은 꺼지지 않아요. 서랍 위의 줄에 타일로 꺼내기, 최대화, 숨기기, 앱 끄기 단추가 있어요. 설정 앱의 엣지 페이지에서 엣지 구역에 서랍을 묶으면 그 가장자리를 쓸어 열어요. 터미널이나 파일 관리자처럼 자주 꺼내는 앱을 묶어 두면 좋아요."
+en = "Keep a window you use now and then in a drawer. A window put in one leaves the grid; opened, the drawer comes out over the windows from an edge of the screen, and closing it does not end the app. The bar on top of it has buttons to take the window out to a tile, maximize, hide and close. Bind a drawer to an edge zone on the settings app's Edges page to pull it out from that edge: the terminal or the file manager, say."
 
 [[chapter]]
 id = "grids"

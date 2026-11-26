@@ -77,7 +77,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         Request::Preset(_) => Kind::Other,
         Request::Pen { .. } => Kind::Pen,
         Request::Action(Action::Lock | Action::Suspend) => Kind::Other,
-        Request::Action(_) | Request::Cell { .. } | Request::Grid { .. } | Request::SendToGrid { .. } | Request::Drawer(_) | Request::SendToDrawer(_) | Request::DrawerButton { .. } => Kind::Shell,
+        Request::Action(_) | Request::Cell { .. } | Request::Grid { .. } | Request::SendToGrid { .. } | Request::Drawer(_) | Request::Perform(_) | Request::DrawerButton { .. } => Kind::Shell,
         Request::Perf(_) | Request::Screenshot { .. } | Request::Shot { .. } | Request::Replay { .. }
         | Request::OutputAdd { .. } | Request::OutputAddTwin { .. } | Request::OutputRemove { .. } | Request::OutputSet { .. }
         | Request::InputPad { .. } | Request::PointerMotion { .. } | Request::PointerButton { .. }
@@ -146,15 +146,18 @@ impl Subline {
                 self.perform_bound(crate::action::Bound::SendToGrid(n));
                 Ok(Response::Handled)
             }
-            Request::Drawer(n) | Request::SendToDrawer(n) | Request::DrawerButton { drawer: n, .. } if n == 0 || n > subline_config::DRAWERS => Err(format!("drawers count from 1 to {}", subline_config::DRAWERS)),
+            Request::Drawer(n) | Request::DrawerButton { drawer: n, .. } if !self.drawers.is(n) => Err(format!("no drawer {n}")),
             Request::Drawer(n) => {
-                self.perform_bound(crate::action::Bound::Drawer(n, String::new()));
+                self.drawer_toggle(n - 1);
                 Ok(Response::Handled)
             }
-            Request::SendToDrawer(n) => {
-                self.perform_bound(crate::action::Bound::SendToDrawer(n));
-                Ok(Response::Handled)
-            }
+            Request::Perform(binding) => match crate::action::Bound::parse(&binding) {
+                Some(bound) => {
+                    self.perform_bound(bound);
+                    Ok(Response::Handled)
+                }
+                None => Err(format!("nothing a key is bound to: {binding}")),
+            },
             Request::DrawerButton { drawer, button } => {
                 let button = crate::drawer::Button::named(&button).ok_or_else(|| format!("no drawer button {button}"))?;
                 if self.drawer_button(drawer - 1, button) { Ok(Response::Handled) } else { Err(format!("drawer {drawer} is not out")) }

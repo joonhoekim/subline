@@ -962,7 +962,7 @@ impl Subline {
     /// Goes to `window` wherever it is: its grid on its display, or its drawer out here.
     pub fn go_to_window(&mut self, window: &Window) {
         if let Some(drawer) = self.drawers.slot_of(window) {
-            self.drawer_open(drawer, "");
+            self.drawer_open(drawer);
             return;
         }
         let Some(grid) = self.grid_of_window(window) else { return };

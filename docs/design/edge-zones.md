@@ -43,7 +43,7 @@
 | control center (`ControlCenter`) | 상단 바 peek, control center | `top.right` |
 | 독과 홈 (`DockHome`) | 독, (오버뷰,) 홈 ([하단 엣지](bottom-edge.md)) | `bottom.*` |
 | 키보드 (`Keyboard`) | 화상 키보드 ([화상 키보드](osk.md)) | `right.bottom` |
-| 서랍 (`Drawer`) | 서랍 ([서랍](drawer.md)) | 없음 (`drawer:<n>`을 묶은 구역) |
+| 서랍 (`Drawer`) | 서랍 ([서랍](drawer.md)) | 없음 (`drawer`를 묶은 구역) |
 
 - 거리는 화면 끝에서 안쪽으로 잰다. 어느 엣지든 같다(전에는 좌우 엣지만 손이 닿은 자리에서 쟀다).
 - 탭은 상단 엣지에만 있다: 상단의 터치는 닿자마자 셸의 것이라 거의 움직이지 않고 떼면 탭이다.
@@ -81,9 +81,9 @@
 
 ## 구역에 동작 묶기
 
-구역마다 하는 일을 설정으로 고른다 \[잠정\]. 설정 파일의 `[edges]`에 구역의 이름으로 적고(`right.top = "toggle-fullscreen"`), 설정 앱의 엣지 페이지 "엣지 구역의 동작"의 그림에서 구역을 눌러 고른다. 값은 단축키와 같은 말이다: 동작의 이름(`subline_ipc::Action`), `spawn:<명령>`, `cell:<n>`, `grid:<n>`, `send-to-grid:<n>`, `drawer:<n>`이나 `drawer:<n>:<명령>`, `send-to-drawer:<n>`, `none`.
+구역마다 하는 일을 설정으로 고른다 \[잠정\]. 설정 파일의 `[edges]`에 구역의 이름으로 적고(`right.top = "toggle-fullscreen"`), 설정 앱의 엣지 페이지 "엣지 구역의 동작"의 그림에서 구역을 눌러 고른다. 값은 단축키와 같은 말이다: 동작의 이름(`subline_ipc::Action`), `spawn:<명령>`, `cell:<n>`, `grid:<n>`, `send-to-grid:<n>`, `terminal:<명령>`, `files`, `browser`, `drawer`나 `drawer:<여는 것>`, `none`.
 
-- **끌기가 있는 동작은 끌기로 한다**: `overview`는 줌, `notifications`와 `control-center`는 패널, `home`은 독과 홈, `toggle-keyboard`는 키보드의 사다리를 따르고, `drawer:<n>`은 [서랍](drawer.md)이 손가락을 따라 그 엣지에서 나온다. 세·네 손가락 제스처에서 이어지는 동작이 손가락을 따르는 것과 같은 규칙이다([제스처](gestures.md)).
+- **끌기가 있는 동작은 끌기로 한다**: `overview`는 줌, `notifications`와 `control-center`는 패널, `home`은 독과 홈, `toggle-keyboard`는 키보드의 사다리를 따르고, `drawer`와 `drawer:<여는 것>`은 그 구역의 [서랍](drawer.md)이 손가락을 따라 그 엣지에서 나온다. 세·네 손가락 제스처에서 이어지는 동작이 손가락을 따르는 것과 같은 규칙이다([제스처](gestures.md)).
 - **그 밖의 것은 한 번 한다**(`EdgeAction::Once`): 놓을 때 투영한 자리가 약 15 mm(`action_mm`, 세·네 손가락의 한 번 하는 동작과 같은 값)를 넘으면 한 번 하고, 그 경계를 지날 때 햅틱 틱을 준다. 앱 열기(`spawn:`)도 이것이다. `edge-ended`의 결과는 `action`이다.
 - `none`인 구역의 터치는 앱의 것이다. 없는 이름을 적으면 경고를 남기고 `none`으로 본다.
 - 기본값은 위 표 그대로다: `top.left = "overview"`, `top.center = "notifications"`, `top.right = "control-center"`, `bottom.* = "home"`, `right.bottom = "toggle-keyboard"`, 나머지는 `none`.

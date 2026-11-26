@@ -24,11 +24,11 @@ pub enum Request {
     Grid(usize),
     /// Sends the focused window to grid `n`, counted from 1, as `send-to-grid:<n>` does.
     SendToGrid(usize),
-    /// Drawer `n`, counted from 1, comes out on the display at hand or goes away, as `drawer:<n>`
-    /// does.
+    /// The drawer the state lists as `n` comes out on the display at hand or goes away.
     Drawer(usize),
-    /// The focused tile into drawer `n`, counted from 1, as `send-to-drawer:<n>` does.
-    SendToDrawer(usize),
+    /// What a key bound to this does (`drawer:terminal`, `terminal:htop`, `grid:2`, an action's
+    /// name).
+    Perform(String),
     /// What a button of the open drawer's bar does: "take-out", "maximize", "hide" or "close".
     DrawerButton { drawer: usize, button: String },
     /// The main display, or the one named.
@@ -1285,7 +1285,7 @@ pub struct ShellState {
 /// windows from one of its edges or away.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DrawerState {
-    /// From 1.
+    /// What the requests call it, from 1: no more than a handle, kept while the session runs.
     pub drawer: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<Window>,
@@ -1314,9 +1314,12 @@ pub struct DrawerState {
     /// Held by a finger, or springing.
     #[serde(default)]
     pub moving: bool,
-    /// An edge zone opens it, so the dock does not list it.
+    /// An edge zone or a key's binding opens it, so the dock does not list it.
     #[serde(default)]
     pub bound: bool,
+    /// The edge zone whose it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<String>,
     /// Its icon on the dock of the display at hand, from the display's corner, while the dock
     /// lists it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
