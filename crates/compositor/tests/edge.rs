@@ -305,9 +305,22 @@ fn a_short_flick_down_opens_control_center_and_a_short_slow_pull_does_not() {
         compositor.state().control_center,
         "the same distance flicked opens it"
     );
-    let push = |ms| common::drag((0.8, 0.11), (0.8, 0.08), ms);
-    compositor
-        .replay_finger(&[push(600), vec![(616_000, 0.8, 0.08), (800_000, 0.8, 0.08)]].concat());
+    let tile = compositor
+        .cc()
+        .hits
+        .into_iter()
+        .find(|h| h.name.starts_with("tile:"))
+        .expect("a tile");
+    let from = compositor.cc_at(&tile.name);
+    let to = (from.0, from.1 - 0.03);
+    let push = |ms| common::drag(from, to, ms);
+    compositor.replay_finger(
+        &[
+            push(600),
+            vec![(616_000, to.0, to.1), (800_000, to.0, to.1)],
+        ]
+        .concat(),
+    );
     compositor.wait_still();
     assert!(
         compositor.state().control_center,

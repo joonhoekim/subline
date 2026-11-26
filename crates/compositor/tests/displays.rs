@@ -844,7 +844,9 @@ fn in_the_overview_a_grid_is_given_to_another_display() {
 #[test]
 fn a_click_on_a_monitors_top_bar_opens_the_panel_there() {
     let compositor = Compositor::start("1520x952,1280x720");
-    compositor.pointer_by(1520.0 + 1250.0, 10.0);
+    let spots = compositor.state().displays[1].top_bar_spots.clone();
+    let (_, x, w) = spots.iter().find(|s| s.0 == "wifi").expect("a Wi-Fi glyph");
+    compositor.pointer_by(1520.0 + *x as f64 + *w as f64 / 2.0, 10.0);
     compositor.click();
     compositor.wait_still();
     assert_eq!(displays(&compositor).1, 1);
