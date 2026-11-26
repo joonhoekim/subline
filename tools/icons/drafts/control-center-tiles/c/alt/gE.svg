@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <defs><clipPath id="d"><path d="M8 1C8 1 2.500 6.500 2.500 10a5.500 5.500 0 0 0 11 0C13.500 6.500 8 1 8 1z"/></clipPath></defs>
+  <g fill="#2e3436">
+    <g clip-path="url(#d)">
+      <rect x="0" y="11" width="16" height="5"/>
+      <rect x="0" y="7.500" width="16" height="3.500" opacity="0.45"/>
+    </g>
+    <path fill-rule="evenodd" d="M8 1C8 1 2.500 6.500 2.500 10a5.500 5.500 0 0 0 11 0C13.500 6.500 8 1 8 1zm0 2.200C6.600 4.800 4 8 4 10a4 4 0 0 0 8 0c0-2-2.600-5.200-4-6.800z"/>
+  </g>
+</svg>

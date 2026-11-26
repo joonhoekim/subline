@@ -239,13 +239,15 @@ fn index() -> HashMap<String, String> {
 }
 
 /// The shell's own symbolic icons, for what Adwaita has no picture of: control center's tiles.
-const OWN: [(&str, &str); 6] = [
+const OWN: [(&str, &str); 8] = [
     ("subline-resource-monitor-symbolic", include_str!("../icons/resource-monitor.svg")),
     ("subline-grayscale-symbolic", include_str!("../icons/grayscale.svg")),
     ("subline-invert-colors-symbolic", include_str!("../icons/invert-colors.svg")),
     ("subline-reduce-motion-symbolic", include_str!("../icons/reduce-motion.svg")),
     ("subline-focus-dim-symbolic", include_str!("../icons/focus-dim.svg")),
     ("subline-charge-limit-symbolic", include_str!("../icons/charge-limit.svg")),
+    ("subline-keep-awake-symbolic", include_str!("../icons/keep-awake.svg")),
+    ("subline-torch-symbolic", include_str!("../icons/torch.svg")),
 ];
 
 fn icon_path(name: &str) -> Option<PathBuf> {

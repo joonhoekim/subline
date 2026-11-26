@@ -49,6 +49,8 @@ pub(super) const PIP: i32 = 10;
 pub(super) const NUMERAL_PITCH: f64 = 4.2;
 /// The icons layout: four round buttons to a row, each its name under it.
 pub(super) const ICONS_PER_ROW: usize = 4;
+/// The mark on a tile that opens a detail when held.
+pub(super) const MORE_MARK: i32 = 12;
 pub(super) const ICON_D: i32 = 56;
 
 /// The dots under the tiles' pages: how high their row is, a dot, and from one to the next.
@@ -94,9 +96,9 @@ pub(super) fn tile_icon(tile: Tile, on: Option<bool>) -> &'static str {
         Tile::Lock => "system-lock-screen-symbolic",
         Tile::InputPad => "input-touchpad-symbolic",
         Tile::LockHold => "changes-allow-symbolic",
-        Tile::KeepAwake => "display-brightness-symbolic",
+        Tile::KeepAwake => "subline-keep-awake-symbolic",
         Tile::ColorPicker => "color-select-symbolic",
-        Tile::Torch => "weather-clear-symbolic",
+        Tile::Torch => "subline-torch-symbolic",
         Tile::Hotspot => "network-wireless-hotspot-symbolic",
         Tile::Haptics => "phone-symbolic",
         Tile::ResourceMonitor => "subline-resource-monitor-symbolic",
@@ -553,6 +555,10 @@ impl crate::panel::Panel {
                         _ => tile_icon(tile, on),
                     };
                     canvas.icons.push((icon, initial, glyph, if on.is_some() { faded } else { 0.4 }));
+                    if row.detail.is_some() {
+                        let more = Rectangle::new((circle.loc.x + ICON_D - MORE_MARK - 3, circle.loc.y + (ICON_D - MORE_MARK) / 2).into(), (MORE_MARK, MORE_MARK).into());
+                        canvas.marks.push(("pan-end-symbolic", more, if on.is_some() { 0.6 } else { 0.3 }));
+                    }
                     // A radio says where it is (the network it is on, on its way) where the name
                     // would be: the icon tells which it is.
                     let told = row.radio.is_some() && on.is_some() && !line.is_empty() && line != tr!("control-on") && line != tr!("control-off");
@@ -590,6 +596,10 @@ impl crate::panel::Panel {
                     canvas.text(paint.fit(&detail, FONT_SMALL, room), FONT_SMALL, Point::from((rect.loc.x + PAD, detail_y)), if on == Some(true) { lit } else { pal().muted });
                     let pill = *rect;
                     let turning = row.radio.and_then(|r| providers.turning(r));
+                    if row.detail.is_some() {
+                        let more = Rectangle::new((rect.loc.x + rect.size.w - MORE_MARK - 2, rect.loc.y + 3).into(), (MORE_MARK, MORE_MARK).into());
+                        canvas.marks.push(("pan-end-symbolic", more, if on.is_some() { 0.6 } else { 0.3 }));
+                    }
                     if let Some(turn) = turning {
                         let side = PIP + 12;
                         let at = Rectangle::new((rect.loc.x + rect.size.w - PAD / 2 - (PIP + side) / 2, rect.loc.y + (rect.size.h - side) / 2).into(), (side, side).into());
