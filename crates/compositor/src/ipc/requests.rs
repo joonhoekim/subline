@@ -118,6 +118,11 @@ impl Subline {
                 state.tray = self.tray_state();
                 state.panel_tabs = self.panel_tabs_state();
                 state.clipboard = self.clipboard_state();
+                let (listed, drop) = self.dock_drawers_state();
+                for drawer in &mut state.drawers {
+                    drawer.dock = listed.iter().find(|(i, _)| i + 1 == drawer.drawer).map(|(_, r)| *r);
+                }
+                state.drawer_drop = drop;
                 Ok(Response::State(state))
             }
             Request::Bindings => Ok(Response::Bindings(

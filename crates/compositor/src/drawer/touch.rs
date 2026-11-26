@@ -47,9 +47,7 @@ impl Subline {
             TouchEvent::Down { slot, .. } => {
                 let Some(f) = self.drawers.fingers.iter().find(|f| f.slot == slot) else { return };
                 let window = self.drawers.slots[f.drawer].window.clone();
-                if self.pip_take_keys(None) | self.drawer_take_keys(window) {
-                    self.keyboard_focus_update();
-                }
+                self.drawer_give_keys(window);
                 self.request_redraw();
             }
             TouchEvent::Motion { slot, x, y } => {

@@ -356,8 +356,7 @@ impl Subline {
                 .text_inputs
                 .focus()
                 .and_then(|s| self.window_for_surface(s))
-                .and_then(|w| self.grid_of_window(&w))
-                .and_then(|g| self.display_of_grid(g)),
+                .and_then(|w| self.drawer_display(&w).or_else(|| self.grid_of_window(&w).and_then(|g| self.display_of_grid(g)))),
         };
         if let Some(i) = typed.filter(|i| touch.contains(i)) {
             return Some(i);

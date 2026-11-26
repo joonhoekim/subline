@@ -225,6 +225,7 @@ impl Subline {
 
     pub fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
         if let Some(modal) = self.modal() {
+            self.drawer_pull_drop();
             let lock = modal == crate::surfaces::ModalKind::Lock;
             for output in outputs {
                 match output {
@@ -351,12 +352,16 @@ impl Subline {
                     if action == EdgeAction::DockHome {
                         self.dock_release(progress, velocity);
                     }
-                    if action == EdgeAction::Drawer {
-                        if outcome == EdgeOutcome::Drawer && progress * self.recognizer.config.screen_mm.1 < self.recognizer.config.action_mm {
+                    // A drawer out already was pulled by nothing: its zone did nothing.
+                    let outcome = if action == EdgeAction::Drawer {
+                        let opens = outcome == EdgeOutcome::Drawer;
+                        if opens && self.drawers.pulling() && progress * self.recognizer.config.screen_mm.1 < self.recognizer.config.action_mm {
                             self.cue(crate::feedback::Cue::Tick);
                         }
-                        self.drawer_pull_end(zone, outcome == EdgeOutcome::Drawer, velocity);
-                    }
+                        if self.drawer_pull_end(zone, opens, velocity) && opens { EdgeOutcome::Drawer } else { EdgeOutcome::Cancel }
+                    } else {
+                        outcome
+                    };
                     if outcome == EdgeOutcome::Action
                         && let Some(bound) = self.edge_bounds[zone.edge as usize][zone.zone as usize].clone()
                     {

@@ -196,6 +196,8 @@ osk-menu-settings = Keyboard settings…
 dock-pin = Pin to dock
 dock-unpin = Unpin
 dock-close-all = Close all windows
+dock-drawer-take-out = Take out to a tile
+dock-drawer-close = Close app
 
 ## Home
 

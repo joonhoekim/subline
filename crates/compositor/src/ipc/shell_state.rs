@@ -111,6 +111,7 @@ impl Subline {
             attention: self.attention.iter().map(window_id).collect(),
             pip: self.pip_state(),
             drawers: self.drawers_state(),
+            drawer_drop: None,
         }
     }
 }

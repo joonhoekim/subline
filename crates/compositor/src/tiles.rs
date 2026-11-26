@@ -124,6 +124,14 @@ impl Tiles {
         }
     }
 
+    /// The finger holding a window's tile up.
+    pub fn lifted_window_at(&self) -> Option<Point<f64, Logical>> {
+        match &self.touch {
+            Some(TileTouch { last, kind: Held::Lift(Lift { tile: Tile::Window(_), .. }), .. }) => Some(*last),
+            _ => None,
+        }
+    }
+
     /// The lifted tile on screen, under the finger at the size it is held up at.
     pub fn lifted_rect(&self, now: Instant) -> Option<(u64, Rectangle<f64, Logical>, f64)> {
         let Some(TileTouch { last, kind: Held::Lift(lift), .. }) = &self.touch else { return None };
@@ -300,8 +308,10 @@ impl Subline {
                 }
             }
             TouchEvent::Up { .. } => {
+                let over_dock = self.lift_over_dock();
                 let Some(touch) = self.desk_mut().tiles.touch.take() else { return };
                 match touch.kind {
+                    Held::Lift(lift) if over_dock => self.lift_to_drawer(lift, touch.last),
                     Held::Lift(mut lift) => {
                         lift.velocity.0.push(t_us, touch.last.x);
                         lift.velocity.1.push(t_us, touch.last.y);
@@ -438,6 +448,28 @@ impl Subline {
         if self.layout_mut().go(dir) {
             self.cue(crate::feedback::Cue::Tick);
             self.relayout();
+        }
+    }
+
+    /// A window's tile is held over the overview's dock, which shows a place to drop it into a
+    /// drawer.
+    fn lift_over_dock(&mut self) -> bool {
+        let Some(pos) = self.desk().tiles.lifted_window_at().filter(|_| self.desk().shell.view == View::Overview) else { return false };
+        self.here_at_hand().is_some_and(|here| self.dock_covers(&here, pos))
+    }
+
+    /// Let go over the dock: the window goes into the first free drawer and the tiles left spring
+    /// to their places; with none free the tile goes back to its place.
+    fn lift_to_drawer(&mut self, lift: Lift, pos: Point<f64, Logical>) {
+        match (lift.tile.window().cloned(), self.drawer_free()) {
+            (Some(window), Some(drawer)) => {
+                let grid = self.grid_at_hand();
+                self.tiles_change(grid, |s| s.drawer_put_window(drawer, &window));
+            }
+            _ => {
+                self.cue(crate::feedback::Cue::Refused);
+                self.lift_drop(lift, pos, Point::default(), false);
+            }
         }
     }
 

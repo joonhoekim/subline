@@ -144,6 +144,11 @@ impl Drawers {
         self.slots[i].window.is_none()
     }
 
+    /// An edge zone's pull holds a drawer.
+    pub fn pulling(&self) -> bool {
+        self.pull.is_some()
+    }
+
     /// Windows of the last session's drawers are still awaited.
     pub fn awaits(&self) -> bool {
         !self.awaited.is_empty()
@@ -231,13 +236,14 @@ impl Subline {
     /// body wherever it reaches.
     pub fn drawer_at(&self, pos: Point<f64, Logical>) -> Option<(usize, Part)> {
         let now = self.frame;
-        (0..COUNT).filter(|&i| self.drawers.slots[i].showing(now) && self.drawers.slots[i].output.as_ref().is_some_and(|o| self.drawer_live(o))).find_map(|i| {
+        let here = self.output_at(pos)?;
+        let mut shown: Vec<usize> = (0..COUNT).filter(|&i| self.drawers.slots[i].showing(now) && self.drawers.slots[i].output.as_ref() == Some(&here) && self.drawer_live(&here)).collect();
+        shown.sort_by_key(|&i| !self.drawers.slots[i].out());
+        shown.into_iter().find_map(|i| {
             let slot = &self.drawers.slots[i];
             let (rect, body) = self.drawer_drawn_in_space(i, now)?;
-            if let Some(window) = &slot.window
-                && let Some(at) = self.space.element_location(window)
-                && window.surface_under(pos - (at - window.geometry().loc).to_f64(), WindowSurfaceType::POPUP).is_some()
-            {
+            let reaches = |w: &Window, kinds| self.space.element_location(w).is_some_and(|at| w.surface_under(pos - (at - w.geometry().loc).to_f64(), kinds).is_some());
+            if slot.window.as_ref().is_some_and(|w| reaches(w, WindowSurfaceType::POPUP)) || self.drawer_dialogs(i).iter().any(|d| reaches(d, WindowSurfaceType::ALL)) {
                 return Some((i, Part::Body));
             }
             if !rect.to_f64().contains(pos) {
@@ -260,6 +266,17 @@ impl Subline {
     /// windows.
     pub fn drawers_windows(&self) -> Vec<Window> {
         (0..COUNT).flat_map(|i| self.drawers.slots[i].window.iter().cloned().chain(self.drawer_dialogs(i))).collect()
+    }
+
+    /// `window` is a drawer's, or a dialog over one's: the drawers place, draw and hit-test it.
+    pub fn drawer_owns(&self, window: &Window) -> bool {
+        self.drawers.has(window) || (self.dialogs.contains(window) && parent_of(window).is_some_and(|p| self.drawers.windows().any(|w| w.toplevel().unwrap().wl_surface() == &p)))
+    }
+
+    /// The display the drawer holding `window` is out on, while it is.
+    pub fn drawer_display(&self, window: &Window) -> Option<usize> {
+        let slot = &self.drawers.slots[self.drawers.slot_of(window)?];
+        slot.output.as_ref().filter(|_| slot.out()).and_then(|o| self.displays.index(o))
     }
 
     /// The dialogs over the window of drawer `i`, the one in front last.
@@ -395,7 +412,7 @@ impl Subline {
 
     /// Keys to `window`, a drawer's, from whatever had them: picture in picture and a layer
     /// surface clicked give them up. None: back to the cell view.
-    fn drawer_give_keys(&mut self, window: Option<Window>) {
+    pub(super) fn drawer_give_keys(&mut self, window: Option<Window>) {
         let mut changed = self.drawer_take_keys(window.clone());
         if window.is_some() {
             changed |= self.pip_take_keys(None);
@@ -419,11 +436,13 @@ impl Subline {
         self.relayout();
     }
 
-    /// The window of drawer `i`, going away, has the keys no more.
+    /// The window of drawer `i`, going away, has the keys no more, and the on-screen keyboard
+    /// it was typed into with goes.
     fn drawer_keys_back(&mut self, i: usize) {
         if self.drawers.keys.is_some() && self.drawers.keys == self.drawers.slots[i].window {
             self.drawer_take_keys(None);
         }
+        self.osk_aim();
     }
 
     /// Out on the display at hand it goes away; otherwise it comes out there.
@@ -472,9 +491,14 @@ impl Subline {
         }
     }
 
+    /// The drawers the dock lists, by number from 0: those with a window that no edge zone opens.
+    pub fn drawers_listed(&self) -> Vec<(usize, Window)> {
+        self.drawers.held().filter(|(i, _)| self.drawer_zone(*i).is_none()).map(|(i, w)| (i, w.clone())).collect()
+    }
+
     /// The first empty drawer no edge zone opens, if any is left.
     pub fn drawer_free(&self) -> Option<usize> {
-        (0..COUNT).find(|&i| self.drawers.slots[i].window.is_none() && !self.drawers.slots[i].out() && self.drawer_zone(i).is_none())
+        (0..COUNT).find(|&i| self.drawers.slots[i].window.is_none() && self.drawer_zone(i).is_none())
     }
 
     /// The key without a number: the window of the drawer that has the keys comes out to a
@@ -642,8 +666,9 @@ impl Subline {
             if overview && self.drawers.slots[i].shown.is_open() {
                 self.drawers.slots[i].shown.aim(false, Instant::now(), omega);
                 if self.drawers.keys.is_some() && self.drawers.keys == self.drawers.slots[i].window {
-                    self.drawers.keys = None;
+                    self.drawer_give_keys(None);
                 }
+                self.osk_aim();
             }
             let gone = self.drawers.slots[i].output.as_ref().is_some_and(|o| self.displays.index(o).is_none());
             if gone {
@@ -792,15 +817,23 @@ impl Subline {
     /// there. Whether it was.
     pub fn drawer_back(&mut self, window: &Window, app_id: &str) -> bool {
         let Some(k) = self.drawers.awaited.iter().position(|(i, app)| app == app_id && self.drawers.slots[*i].window.is_none()) else { return false };
-        let (i, _) = self.drawers.awaited.remove(k);
         if self.grid_of_window(window).is_none() {
             return false;
         }
+        let (i, _) = self.drawers.awaited.remove(k);
         tracing::info!(app_id, drawer = i + 1, "restore: back in its drawer");
         let recent = self.drawers.recent;
         self.drawer_put_window(i, window);
         self.drawers.recent = recent;
         true
+    }
+
+    /// The pull ends without its finger lifting (the lock came): the drawer goes back.
+    pub fn drawer_pull_drop(&mut self) {
+        let Some((i, _)) = self.drawers.pull.take() else { return };
+        self.drawers.slots[i].shown.aim(false, Instant::now(), self.recognizer.config.spring_omega);
+        self.drawer_keys_back(i);
+        self.relayout();
     }
 
     /// What IPC tells of each drawer that holds a window or is in sight.
@@ -831,6 +864,7 @@ impl Subline {
                     paused: slot.paused,
                     moving: slot.moving(),
                     bound: self.drawer_zone(i).is_some(),
+                    dock: None,
                     recent: self.drawers.recent == i,
                     buttons,
                 }

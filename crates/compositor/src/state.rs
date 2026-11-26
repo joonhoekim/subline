@@ -456,7 +456,7 @@ impl Subline {
         self.space
             .elements()
             .rev()
-            .filter(|w| !self.pip.has(w) && !self.drawers.has(w))
+            .filter(|w| !self.pip.has(w) && !self.drawer_owns(w))
             .find(|w| tile_geometry(&self.space, w).is_some_and(|g| g.to_f64().contains(pos)))
             .cloned()
     }
@@ -499,7 +499,7 @@ impl Subline {
     fn window_surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         let origin = |w: &Window| self.space.element_location(w).map(|l| l - w.geometry().loc);
         // Popups may lie outside their window's tile.
-        let popup = self.space.elements().rev().filter(|w| !self.pip.has(w) && !self.drawers.has(w)).find_map(|w| {
+        let popup = self.space.elements().rev().filter(|w| !self.pip.has(w) && !self.drawer_owns(w)).find_map(|w| {
             let o = origin(w)?;
             w.surface_under(pos - o.to_f64(), WindowSurfaceType::POPUP).map(|(s, p)| (s, (p + o).to_f64()))
         });

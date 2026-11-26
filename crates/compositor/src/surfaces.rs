@@ -111,6 +111,10 @@ pub enum Fx {
     /// An installed app launched for its window to go to a place.
     OpenAt(usize, crate::layout::Landing<crate::tile::Tile>, Rectangle<i32, Logical>),
     GoToWindow(smithay::desktop::Window),
+    /// A drawer, from 0, out on this display or away if it is out here.
+    Drawer(usize),
+    /// A drawer's window out to a tile.
+    DrawerTakeOut(usize),
     /// The dock's pinned apps, written to the settings.
     Pin(Vec<String>),
     /// Redrawn then, as a clock's next second.
@@ -274,6 +278,10 @@ impl Subline {
                 }
                 Fx::OpenAt(app, landing, from) => self.tiles_open(app, landing, from),
                 Fx::GoToWindow(window) => self.go_to_window(&window),
+                Fx::Drawer(i) => self.drawer_toggle(i, ""),
+                Fx::DrawerTakeOut(i) => {
+                    self.drawer_take_out(i);
+                }
                 Fx::Pin(pinned) => self.dock_pin(pinned),
                 Fx::WakeAt(at) => self.wake_at(at),
                 Fx::NoteActivate(id, key) => self.notes_activate(id, key),

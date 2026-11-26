@@ -1275,6 +1275,10 @@ pub struct ShellState {
     /// The drawers that hold a window or are out, by number.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drawers: Vec<DrawerState>,
+    /// While a window's tile is lifted in the overview, the dock's place to drop it into a drawer,
+    /// from the display's corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawer_drop: Option<[i32; 4]>,
 }
 
 /// A drawer: a numbered place that holds one window out of the grids, out over a display's
@@ -1313,6 +1317,10 @@ pub struct DrawerState {
     /// An edge zone opens it, so the dock does not list it.
     #[serde(default)]
     pub bound: bool,
+    /// Its icon on the dock of the display at hand, from the display's corner, while the dock
+    /// lists it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dock: Option<[i32; 4]>,
     /// The one the keys without a number act on.
     #[serde(default)]
     pub recent: bool,
