@@ -90,6 +90,7 @@ fn landed(action: EdgeAction, outcome: subline_gesture::EdgeOutcome, config: &su
         (EdgeAction::Notifications, _) => EdgeOutcome::Notifications,
         (EdgeAction::ControlCenter, _) => EdgeOutcome::ControlCenter,
         (EdgeAction::Keyboard, _) => EdgeOutcome::Keyboard,
+        (EdgeAction::Drawer, _) => EdgeOutcome::Drawer,
         (EdgeAction::Once, _) => EdgeOutcome::Action,
     }
 }
@@ -224,6 +225,7 @@ impl Subline {
 
     pub fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
         if let Some(modal) = self.modal() {
+            self.drawer_pull_drop();
             let lock = modal == crate::surfaces::ModalKind::Lock;
             for output in outputs {
                 match output {
@@ -295,6 +297,9 @@ impl Subline {
                     if action == EdgeAction::Keyboard && self.osk.is_up() {
                         self.recognizer.set_ladder(Ladder::keyboard(&self.recognizer.config, false));
                     }
+                    if action == EdgeAction::Drawer {
+                        self.drawer_pull_begin(EdgeZone { edge, zone });
+                    }
                     if action == EdgeAction::Zoom {
                         self.recognizer.set_ladder(Ladder::zoom(&self.recognizer.config, self.whole_stage()));
                         if !self.desk().shell.whole {
@@ -315,6 +320,7 @@ impl Subline {
                             EdgeAction::DockHome => {}
                             EdgeAction::Zoom | EdgeAction::Notifications | EdgeAction::ControlCenter => self.top_edge_drag(action, progress),
                             EdgeAction::Keyboard => self.osk_edge_drag(progress),
+                            EdgeAction::Drawer => self.drawer_pull(progress),
                             EdgeAction::Once => {}
                         }
                     }
@@ -346,6 +352,16 @@ impl Subline {
                     if action == EdgeAction::DockHome {
                         self.dock_release(progress, velocity);
                     }
+                    // A drawer out already was pulled by nothing: its zone did nothing.
+                    let outcome = if action == EdgeAction::Drawer {
+                        let opens = outcome == EdgeOutcome::Drawer;
+                        if opens && self.drawers.pulling() && progress * self.recognizer.config.screen_mm.1 < self.recognizer.config.action_mm {
+                            self.cue(crate::feedback::Cue::Tick);
+                        }
+                        if self.drawer_pull_end(zone, opens, velocity) && opens { EdgeOutcome::Drawer } else { EdgeOutcome::Cancel }
+                    } else {
+                        outcome
+                    };
                     if outcome == EdgeOutcome::Action
                         && let Some(bound) = self.edge_bounds[zone.edge as usize][zone.zone as usize].clone()
                     {

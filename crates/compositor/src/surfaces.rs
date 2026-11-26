@@ -111,6 +111,10 @@ pub enum Fx {
     /// An installed app launched for its window to go to a place.
     OpenAt(usize, crate::layout::Landing<crate::tile::Tile>, Rectangle<i32, Logical>),
     GoToWindow(smithay::desktop::Window),
+    /// A drawer, from 0, out on this display or away if it is out here.
+    Drawer(usize),
+    /// A drawer's window out to a tile.
+    DrawerTakeOut(usize),
     /// The dock's pinned apps, written to the settings.
     Pin(Vec<String>),
     /// Redrawn then, as a clock's next second.
@@ -274,6 +278,10 @@ impl Subline {
                 }
                 Fx::OpenAt(app, landing, from) => self.tiles_open(app, landing, from),
                 Fx::GoToWindow(window) => self.go_to_window(&window),
+                Fx::Drawer(i) => self.drawer_toggle(i, ""),
+                Fx::DrawerTakeOut(i) => {
+                    self.drawer_take_out(i);
+                }
                 Fx::Pin(pinned) => self.dock_pin(pinned),
                 Fx::WakeAt(at) => self.wake_at(at),
                 Fx::NoteActivate(id, key) => self.notes_activate(id, key),
@@ -351,6 +359,10 @@ pub enum SurfaceId {
     Dock,
     /// Picture in picture: over every window, fullscreen ones too, under the shell.
     Pip,
+    /// The bars of the drawers out on the display, and an empty drawer: the shell's.
+    DrawerBar,
+    /// The drawers themselves: a window each, over the grids' windows, fullscreen ones too.
+    Drawer,
     /// Fullscreen windows, while their display rests in the cell view: over the top bar (which
     /// gives way), the handle and top layer surfaces.
     Fullscreen,
@@ -411,14 +423,16 @@ pub const SURFACES: &[Surface] = &[
     row(Modal, Some("modal"), Some(9), None, Some(2)),
     row(Dock, Some("dock"), Some(10), Some(3), None),
     row(Pip, Some("pip"), Some(11), None, Some(6)),
+    row(DrawerBar, None, Some(12), None, None),
+    row(Drawer, Some("drawer"), Some(13), None, Some(13)),
     row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
-    row(Top, Some("top"), Some(12), None, None),
-    row(Home, Some("home"), Some(14), None, Some(1)),
+    row(Top, Some("top"), Some(14), None, None),
+    row(Home, Some("home"), Some(16), None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
-    row(Tiles, None, Some(13), Some(5), None),
-    row(Overview, Some("overview"), Some(15), Some(2), None),
-    row(Windows, None, Some(16), Some(4), Some(8)),
+    row(Tiles, None, Some(15), Some(5), None),
+    row(Overview, Some("overview"), Some(17), Some(2), None),
+    row(Windows, None, Some(18), Some(4), Some(8)),
     row(Bottom, None, None, None, None),
     row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
@@ -508,6 +522,8 @@ impl Subline {
             Osk => self.osk_under(pos) || self.osk.menu.is_open(),
             Dock => self.dock_takes(here, pos),
             Pip => self.pip_at(pos).is_some(),
+            DrawerBar => self.drawer_at(pos).is_some_and(|(i, part)| part != crate::drawer::Part::Body || self.drawers.slot_is_empty(i)),
+            Drawer => self.drawer_at(pos).is_some(),
             Tiles => self.seam_at(pos).is_some(),
             Home => self.displays.list[here.display].desk.shell.view == View::Home,
             Overview => self.displays.list[here.display].desk.shell.view == View::Overview,
@@ -521,7 +537,7 @@ impl Subline {
     /// Whether a surface's own (a client's) takes what the mouse does over it rather than the shell.
     pub fn surface_is_clients(&self, id: SurfaceId) -> bool {
         match id {
-            Overlay | Top | Pip | Windows => true,
+            Overlay | Top | Pip | Drawer | Windows => true,
             Modal => self.modal() == Some(ModalKind::Lock) && self.lock.holder == crate::lock::Holder::Client,
             _ => false,
         }
@@ -588,6 +604,8 @@ impl Subline {
             Osk => self.osk_claims(event),
             Dock => here.is_some_and(|here| self.dock_claims(here, event)),
             Pip => self.pip_claims(event),
+            DrawerBar => self.drawer_claims(event, true),
+            Drawer => self.drawer_claims(event, false),
             Tiles => self.tiles_claims(event),
             Home => self.home_claims(event),
             Overview => self.desk().shell.view == View::Overview || event == TouchEvent::Cancel && self.shell_touch.is_some(),
@@ -613,6 +631,8 @@ impl Subline {
             (Overlay | Top, _) => self.forward_touch(t_us, event),
             (Dock, Some(here)) => self.dock_touch(here, t_us, event),
             (Pip, _) => self.pip_touch(t_us, event),
+            (DrawerBar, _) => self.drawer_bar_touch(event),
+            (Drawer, _) => self.drawer_body_touch(t_us, event),
             (Tiles, _) => self.tiles_touch(t_us, event),
             (Home, _) => self.home_touch(t_us, event),
             (Overview, _) => self.shell_touch(t_us, event),
@@ -664,6 +684,7 @@ impl Subline {
                 Join => self.join_tick(now),
                 Tour => self.tour_tick(now),
                 Pip => self.pip_tick(now),
+                Drawer => self.drawers_tick(now),
                 Switcher => self.switcher.tick(now),
                 Windows => self.window_fades.tick(now),
                 _ => {}
@@ -699,6 +720,7 @@ impl Subline {
             Switcher => self.switcher.animating(),
             Windows => self.window_fades.animating(),
             Pip => self.pip.animating(),
+            Drawer => self.drawers.animating(),
             Tour => self.tour_animating(),
             _ => false,
         })
@@ -760,6 +782,7 @@ impl Subline {
                 Background => self.layer_elements(&here.output, renderer, scale, Layer::Background, &mut elements),
                 Dock => elements.extend(self.dock_elements(here, renderer, scale)),
                 Pip => elements.extend(self.pip_elements(here, renderer, scale)),
+                Drawer => elements.extend(self.drawers_elements(here, renderer, scale)),
                 Fullscreen => elements.extend(self.fullscreen_elements(here, renderer, scale)),
                 Hints if touch => elements.extend(self.hint_elements(here, scale).into_iter().map(ShellElement::Solid)),
                 Home => elements.extend(self.home_elements(here, renderer, scale)),
@@ -830,15 +853,15 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Join, Overlay, TopBar, Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
+                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Join, Overlay, TopBar, Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, DrawerBar, Drawer, Fullscreen, Hints, Top, Home, Cover, Tiles,
                 Overview, Windows, Bottom, Background, Wallpaper
             ]
         );
-        assert_eq!(claim_order(), [Chooser, Capture, Picker, Join, Banner, Tour, Panel, Overlay, Osk, Modal, Dock, Pip, Top, Tiles, Home, Overview, Windows]);
+        assert_eq!(claim_order(), [Chooser, Capture, Picker, Join, Banner, Tour, Panel, Overlay, Osk, Modal, Dock, Pip, DrawerBar, Drawer, Top, Tiles, Home, Overview, Windows]);
         let modal: Vec<SurfaceId> = claim_order().iter().copied().filter(|id| id.takes_part(true)).collect();
         assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
         assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap]);
-        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher, Windows, Capture, Picker, Tour, Join]);
+        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher, Windows, Capture, Picker, Tour, Join, Drawer]);
         let drawn_in_modal: Vec<SurfaceId> = stack.into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(drawn_in_modal, [Cursor, Osk, Modal]);
     }

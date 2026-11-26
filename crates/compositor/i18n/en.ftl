@@ -196,6 +196,8 @@ osk-menu-settings = Keyboard settings…
 dock-pin = Pin to dock
 dock-unpin = Unpin
 dock-close-all = Close all windows
+dock-drawer-take-out = Take out to a tile
+dock-drawer-close = Close app
 
 ## Home
 
@@ -342,3 +344,5 @@ control-key-preview = Key Preview
 control-screen-off = Screen Off After
 control-never = Never
 control-minutes = { $n } min
+drawer-empty-title = Drawer { $n }
+drawer-empty-hint = Empty. The next window to open comes here

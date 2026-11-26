@@ -1,4 +1,5 @@
-//! The dock: pinned apps, then the running ones, on a rounded panel floating over the bottom.
+//! The dock: pinned apps, then the running ones, then the drawers no edge opens, on a rounded
+//! panel floating over the bottom.
 
 use std::{
     collections::HashMap,
@@ -52,6 +53,18 @@ pub fn height(band: i32) -> i32 {
 const SEPARATOR: (i32, i32) = (2, 32);
 /// The separator's place among the icons' places; no app_id has a NUL in it.
 const SEPARATOR_KEY: &str = "\0separator";
+/// The line before the drawers, a drawer's icon (its number follows) and the place to drop a
+/// lifted tile, among the icons' places.
+const DRAWERS_KEY: &str = "\0drawers";
+const DRAWER_KEY: &str = "\0drawer";
+const DROP_KEY: &str = "\0drop";
+/// A drawer's mark on an icon: a drawer's front, and the handle in its middle.
+const MARK: (i32, i32) = (22, 14);
+const MARK_HANDLE: (i32, i32) = (8, 2);
+const MARK_OUT: i32 = 3;
+/// How much of the place to drop a lifted tile shows, and with the finger over the dock.
+const DROP_ALPHA: f32 = 0.25;
+const DROP_LIT: f32 = 0.6;
 const DOT: i32 = 5;
 const BAR: i32 = 16;
 const DOT_GAP: i32 = 2;
@@ -153,6 +166,8 @@ enum Choice {
     CloseAll,
     Pin,
     Unpin,
+    TakeOut,
+    Close,
 }
 
 /// One app in the dock, keyed by its desktop file id when it has one, else by its app_id.
@@ -163,11 +178,18 @@ struct Item {
     windows: Vec<Window>,
     pinned: bool,
     focused: bool,
+    /// Not an app but a drawer's window: the drawer, from 0, and its app's key.
+    drawer: Option<(usize, String)>,
 }
 
 impl Item {
     fn same(&self, app: Option<usize>, key: &str) -> bool {
-        same_app((self.app, &self.key), (app, key))
+        self.drawer.is_none() && same_app((self.app, &self.key), (app, key))
+    }
+
+    /// The key of the app it is drawn as.
+    fn app_key(&self) -> &str {
+        self.drawer.as_ref().map_or(&self.key, |(_, key)| key)
     }
 }
 
@@ -183,7 +205,10 @@ struct DockLayout {
     /// Where icons show; past it they are cut off.
     clip: Rectangle<i32, Logical>,
     tiles: Vec<(Rectangle<i32, Logical>, Item)>,
-    separator: Option<Rectangle<i32, Logical>>,
+    /// The lines after the pinned apps and before the drawers, by their keys.
+    separators: Vec<(Rectangle<i32, Logical>, &'static str)>,
+    /// Where a lifted tile is dropped to go into a drawer, and whether the finger is over the dock.
+    drop: Option<(Rectangle<i32, Logical>, bool)>,
     max_scroll: f64,
     scroll: i32,
     alpha: f32,
@@ -201,6 +226,10 @@ pub struct DockKit<'a> {
     pub home: &'a mut Home,
     /// Every window of every grid.
     pub windows: Vec<Window>,
+    /// The drawers listed, from 0, each with its window.
+    pub drawers: Vec<(usize, Window)>,
+    /// The finger holding a window's tile up.
+    pub lifted: Option<Point<f64, Logical>>,
     /// The pinned apps, as changed by this dock until the settings are written.
     pub pinned: Vec<String>,
     /// How far the on-screen keyboard is up this frame, and whether it is up.
@@ -267,7 +296,7 @@ pub fn cell_move(scene: &Scene, now: Instant) -> Option<(bool, f64)> {
 }
 
 impl Dock {
-    /// Pinned apps in their order, then running apps not pinned in tile order.
+    /// Pinned apps in their order, then running apps not pinned in tile order, then the drawers.
     fn items(&self, scene: &Scene, kit: &mut DockKit) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
         let pinned = match self.drag() {
@@ -277,7 +306,7 @@ impl Dock {
         for pinned in pinned {
             let (app, key) = dock_key(kit.home, &pinned);
             if !items.iter().any(|i| i.same(app, &key)) {
-                items.push(Item { key, app, windows: Vec::new(), pinned: true, focused: false });
+                items.push(Item { key, app, windows: Vec::new(), pinned: true, focused: false, drawer: None });
             }
         }
         let active = scene.layout.active_window().cloned();
@@ -290,8 +319,13 @@ impl Dock {
                     item.windows.push(window);
                     item.focused |= focused;
                 }
-                None => items.push(Item { key, app, windows: vec![window], pinned: false, focused }),
+                None => items.push(Item { key, app, windows: vec![window], pinned: false, focused, drawer: None }),
             }
+        }
+        for (i, window) in kit.drawers.clone() {
+            let app_id = crate::state::window_app_id(&window).unwrap_or_default();
+            let (app, key) = dock_key(kit.home, &app_id);
+            items.push(Item { key: format!("{DRAWER_KEY}{i}"), app, windows: vec![window], pinned: false, focused: false, drawer: Some((i, key)) });
         }
         items
     }
@@ -324,14 +358,16 @@ impl Dock {
         let view = cx.viewport;
         let items = self.items(scene, kit);
         // An app brought from home finds an empty dock to land on.
-        if items.is_empty() && self.drag().is_none() {
+        let drop = kit.lifted.filter(|_| scene.view == View::Overview);
+        if items.is_empty() && self.drag().is_none() && drop.is_none() {
             return None;
         }
-        let n = items.len() as i32;
+        let apps = items.iter().filter(|i| i.drawer.is_none()).count() as i32;
+        let n = items.len() as i32 + drop.is_some() as i32;
         let pinned = items.iter().filter(|i| i.pinned).count() as i32;
-        let separated = pinned > 0 && pinned < n;
-        let sep_room = if separated { SEPARATOR.0 + GAP } else { 0 };
-        let content = n.max(1) * TILE + (n - 1).max(0) * GAP + sep_room;
+        let (separated, drawers) = (pinned > 0 && pinned < apps, apps > 0 && apps < n);
+        let room = |on: bool| if on { SEPARATOR.0 + GAP } else { 0 };
+        let content = n.max(1) * TILE + (n - 1).max(0) * GAP + room(separated) + room(drawers);
         let inner = content.min(view.size.w - 2 * MARGIN - 2 * PAD);
         let max_scroll = (content - inner).max(0) as f64;
         let size = (inner + 2 * PAD, TILE + 2 * PAD);
@@ -342,8 +378,13 @@ impl Dock {
         let clip = Rectangle::new((origin.0 + PAD / 2, origin.1).into(), (size.0 - PAD, size.1).into());
         let scroll = self.scroll.value(cx.frame).round() as i32;
         let left = origin.0 + PAD - scroll;
-        let x = |i: i32| left + i * (TILE + GAP) + if separated && i >= pinned { sep_room } else { 0 };
-        let separator = separated.then(|| Rectangle::new((x(pinned) - sep_room, origin.1 + PAD + (TILE - SEPARATOR.1) / 2).into(), SEPARATOR.into()));
+        let x = |i: i32| left + i * (TILE + GAP) + room(separated && i >= pinned) + room(drawers && i >= apps);
+        let separators = [(separated, pinned, SEPARATOR_KEY), (drawers, apps, DRAWERS_KEY)]
+            .into_iter()
+            .filter(|(on, ..)| *on)
+            .map(|(_, i, key)| (Rectangle::new((x(i) - room(true), origin.1 + PAD + (TILE - SEPARATOR.1) / 2).into(), SEPARATOR.into()), key))
+            .collect();
+        let drop = drop.map(|pos| (Rectangle::new((x(n - 1), origin.1 + PAD).into(), (TILE, TILE).into()), backdrop.to_f64().contains(pos)));
         let lifted = self.drag().map(|d| d.item.key.clone());
         let tiles = items
             .into_iter()
@@ -351,7 +392,7 @@ impl Dock {
             .filter(|(item, _)| lifted.as_ref() != Some(&item.key))
             .map(|(item, i)| (Rectangle::new((x(i), origin.1 + PAD).into(), (TILE, TILE).into()), item))
             .collect();
-        Some(DockLayout { backdrop, clip, tiles, separator, max_scroll, scroll, alpha: fade as f32 })
+        Some(DockLayout { backdrop, clip, tiles, separators, drop, max_scroll, scroll, alpha: fade as f32 })
     }
 
     /// How much of the dock shows: it fades out as the cells move, with the finger that moves
@@ -456,7 +497,10 @@ impl Dock {
             let k = self.size(&item.key, now);
             let (dx, dy) = self.shifts.get(&item.key).map_or((0.0, 0.0), |(x, y)| (x.value(now), y.value(now)));
             let tile = Rectangle::new(tile.loc + Point::from((dx.round() as i32, dy.round() as i32)), tile.size);
-            if !item.windows.is_empty() {
+            if item.drawer.is_some() {
+                let corner = tile.loc + Point::from((TILE - MARK.0 + MARK_OUT, TILE - MARK.1 + MARK_OUT));
+                parts.extend(drawer_mark(paint, renderer, corner, scale, layout.alpha));
+            } else if !item.windows.is_empty() {
                 let w = if item.focused && !crate::parts::toggle_dot() { BAR } else { DOT };
                 let mark = Rectangle::<i32, Logical>::new((tile.loc.x + (TILE - w) / 2, tile.loc.y + TILE + DOT_GAP).into(), (w, DOT).into());
                 let color = match (item.focused, crate::parts::toggle_dot()) {
@@ -469,10 +513,18 @@ impl Dock {
             let center = tile.to_f64().loc + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
             parts.extend(icon(kit.home, &mut Draw { renderer: &mut *renderer, paint: &mut **paint, icons: &mut **icons, scale }, item, center, k, layout.alpha));
         }
-        if let Some(line) = layout.separator {
-            let dx = self.shifts.get(SEPARATOR_KEY).map_or(0, |(x, _)| x.value(now).round() as i32);
+        for (line, key) in &layout.separators {
+            let dx = self.shifts.get(*key).map_or(0, |(x, _)| x.value(now).round() as i32);
             let line = Rectangle::new(line.loc + Point::from((dx, 0)), line.size);
             parts.extend(paint.rounded(line.size, 1, role(Role::DockSeparator), scale).shell(renderer, line.loc, scale, layout.alpha));
+        }
+        if let Some((place, lit)) = layout.drop {
+            let dx = self.shifts.get(DROP_KEY).map_or(0, |(x, _)| x.value(now).round() as i32);
+            let place = Rectangle::new(place.loc + Point::from((dx, 0)), place.size);
+            let mark = place.loc + Point::from(((TILE - MARK.0) / 2, (TILE - MARK.1) / 2));
+            parts.extend(drawer_mark(paint, renderer, mark, scale, layout.alpha));
+            let alpha = if lit { DROP_LIT } else { DROP_ALPHA } * layout.alpha;
+            parts.extend(paint.rounded(place.size, crate::parts::radius(RADIUS_SMALL), pal().white, scale).shell(renderer, place.loc, scale, alpha));
         }
         let wider = self.width.as_ref().map_or(0, |(_, m)| m.value(now).round() as i32);
         let widen = |r: Rectangle<i32, Logical>| Rectangle::<i32, Logical>::new((r.loc.x - wider / 2, r.loc.y).into(), (r.size.w + wider, r.size.h).into());
@@ -540,10 +592,14 @@ impl Dock {
         let view = cx.viewport;
         let (tile, item) = layout.tiles.iter().find(|(_, i)| i.key == key)?;
         let mut choices = Vec::new();
-        if !item.windows.is_empty() {
-            choices.push(Choice::CloseAll);
+        if item.drawer.is_some() {
+            choices.extend([Choice::TakeOut, Choice::Close]);
+        } else {
+            if !item.windows.is_empty() {
+                choices.push(Choice::CloseAll);
+            }
+            choices.push(if item.pinned { Choice::Unpin } else { Choice::Pin });
         }
-        choices.push(if item.pinned { Choice::Unpin } else { Choice::Pin });
         let x = (tile.loc.x + TILE / 2 - MENU_W / 2).clamp(view.loc.x + MARGIN, view.loc.x + view.size.w - MARGIN - MENU_W);
         let (panel, rows) = draw::menu_place(x, layout.backdrop.loc.y, choices.len(), true);
         Some((panel, item.clone(), rows.into_iter().zip(choices).collect()))
@@ -564,7 +620,7 @@ impl Dock {
             Some(DockTouch { target: Target::Menu(Some(c)), track: TouchTrack { axis: None, .. }, .. }) => Some(*c),
             _ => None,
         };
-        let title = name(home, &item);
+        let title = item.drawer.as_ref().and_then(|_| crate::state::window_title(item.windows.first()?)).filter(|t| !t.is_empty()).unwrap_or_else(|| name(home, &item));
         let pressed = pressed.and_then(|p| rows.iter().position(|(_, c)| *c == p));
         let x = layout.tiles.iter().find(|(_, i)| i.key == item.key).map_or(panel.loc.x + panel.size.w / 2, |(r, _)| r.loc.x + r.size.w / 2);
         let from = Point::from((x, panel.loc.y + panel.size.h));
@@ -575,6 +631,8 @@ impl Dock {
                     Choice::CloseAll => tr!("dock-close-all"),
                     Choice::Pin => tr!("dock-pin"),
                     Choice::Unpin => tr!("dock-unpin"),
+                    Choice::TakeOut => tr!("dock-drawer-take-out"),
+                    Choice::Close => tr!("dock-drawer-close"),
                 };
                 (row, text)
             })
@@ -645,9 +703,9 @@ impl Dock {
             return;
         };
         let mut placed = HashMap::new();
-        let separator = layout.separator.map(|r| (r, SEPARATOR_KEY));
         let tiles = layout.tiles.iter().map(|(r, item)| (*r, item.key.as_str()));
-        for (rect, key) in tiles.chain(separator) {
+        let drop = layout.drop.map(|(r, _)| (r, DROP_KEY));
+        for (rect, key) in tiles.chain(layout.separators.iter().copied()).chain(drop) {
             let x = rect.loc.x + layout.scroll;
             if let Some(&old) = self.placed.get(key)
                 && old != x
@@ -871,6 +929,9 @@ impl Dock {
     fn lift(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, key: &str, start: Point<f64, Logical>, pos: Point<f64, Logical>) {
         let Some(layout) = self.layout(cx, scene, kit) else { return };
         let Some((tile, item)) = layout.tiles.iter().find(|(_, i)| i.key == key).cloned() else { return };
+        if item.drawer.is_some() {
+            return;
+        }
         let (pinned, entry, from) = others_pinned(kit, &item);
         let now = Instant::now();
         self.scroll.slide = Slide::at(self.scroll.value(now).clamp(0.0, layout.max_scroll));
@@ -900,7 +961,7 @@ impl Dock {
     /// pinned there. False when there is no dock to take it.
     fn adopt(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, track: TouchTrack, app: usize, grab: Point<f64, Logical>) -> bool {
         let Some(key) = kit.home.app(app).map(|a| a.id.clone()) else { return false };
-        let item = Item { key: key.clone(), app: Some(app), windows: Vec::new(), pinned: false, focused: false };
+        let item = Item { key: key.clone(), app: Some(app), windows: Vec::new(), pinned: false, focused: false, drawer: None };
         let (pinned, entry, from) = others_pinned(kit, &item);
         let drag = DockDrag {
             entry: entry.unwrap_or_else(|| key.clone()),
@@ -1032,10 +1093,15 @@ impl Dock {
     }
 
     /// A running app's window comes to the front (its next one, if it is in front already); an
-    /// app that is not running is launched.
+    /// app that is not running is launched; a drawer comes out, or goes away if it is out here.
     fn activate(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, key: &str) {
         let Some(layout) = self.layout(cx, scene, kit) else { return };
         let Some((tile, item)) = layout.tiles.iter().find(|(_, i)| i.key == key).cloned() else { return };
+        if let Some((drawer, _)) = item.drawer {
+            cx.fx.push(Fx::DockShown(false));
+            cx.fx.push(Fx::Drawer(drawer));
+            return;
+        }
         if item.windows.is_empty() {
             let Some(app) = item.app else { return };
             tracing::info!(app = item.key, "dock launch");
@@ -1058,9 +1124,16 @@ impl Dock {
         let Some((_, item)) = layout.tiles.iter().find(|(_, i)| i.key == key).cloned() else { return };
         let mut pinned = kit.pinned.clone();
         match choice {
-            Choice::CloseAll => {
+            Choice::CloseAll | Choice::Close => {
                 for window in &item.windows {
                     window.toplevel().unwrap().send_close();
+                }
+                return;
+            }
+            Choice::TakeOut => {
+                if let Some((drawer, _)) = item.drawer {
+                    cx.fx.push(Fx::DockShown(false));
+                    cx.fx.push(Fx::DrawerTakeOut(drawer));
                 }
                 return;
             }
@@ -1084,8 +1157,19 @@ impl Dock {
 fn name(home: &mut Home, item: &Item) -> String {
     match item.app.and_then(|i| home.app(i)) {
         Some(app) => app.name.clone(),
-        None => item.key.rsplit('.').next().unwrap_or(&item.key).to_owned(),
+        None => item.app_key().rsplit('.').next().unwrap_or(item.app_key()).to_owned(),
     }
+}
+
+/// A drawer's front with its handle, its corner at `loc`.
+fn drawer_mark<R>(paint: &mut crate::text::Paint, renderer: &mut R, loc: Point<i32, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>
+where
+    R: crate::bake::Bake,
+{
+    let handle = loc + Point::from(((MARK.0 - MARK_HANDLE.0) / 2, (MARK.1 - MARK_HANDLE.1) / 2));
+    let mut mark: Vec<ShellElement<R>> = paint.rounded(MARK_HANDLE.into(), 1, pal().white, scale).shell(renderer, handle, scale, alpha).into_iter().collect();
+    mark.extend(paint.rounded(MARK.into(), 4, pal().panel_bg, scale).shell(renderer, loc, scale, alpha));
+    mark
 }
 
 /// The icon (or its initial on the app's color) of size `k` around `center`, fading as it
@@ -1105,8 +1189,8 @@ where
     let name = name(home, item);
     let icon = match item.app.and_then(|i| home.app(i)) {
         Some(app) => app.icon.clone(),
-        None if item.key.is_empty() => None,
-        None => Some(icons.name_of(&item.key)),
+        None if item.app_key().is_empty() => None,
+        None => Some(icons.name_of(item.app_key())),
     };
     let icon = icon.as_deref().and_then(|name| icons.rounded(name, px, radius).ready());
     let corner = (RADIUS_SMALL as f64 * k).round() as i32;
@@ -1121,10 +1205,12 @@ impl Subline {
         let (keyboard, keyboard_up, edge) = (self.osk.reveal(self.frame), self.osk.is_up(), self.edge);
         let pinned = self.settings.dock_pinned.clone();
         let windows: Vec<Window> = self.all_windows().cloned().collect();
+        let drawers = self.drawers_listed();
         self.parts(here, |p| {
             let Desk { dock, tiles, shell, camera, motion, cells, comings, grid_cells, overview, .. } = &mut *p.desk;
             let scene = Scene::new(&p.cx, p.cx.stamp, p.cx.layout, p.cx.settings, p.drag, shell, camera, motion, cells, comings, grid_cells, overview, p.space, p.dialogs);
-            let mut kit = DockKit { home: &mut *p.home, windows, pinned, keyboard, keyboard_up, edge, target: &mut tiles.dock_target };
+            let lifted = tiles.lifted_window_at();
+            let mut kit = DockKit { home: &mut *p.home, windows, drawers, lifted, pinned, keyboard, keyboard_up, edge, target: &mut tiles.dock_target };
             f(dock, &mut p.cx, &scene, &mut kit, &mut *p.paint, &mut *p.icons)
         })
     }
@@ -1169,6 +1255,18 @@ impl Subline {
     /// The dock at hand shows at `pos`.
     pub fn dock_covers(&mut self, here: &Here, pos: Point<f64, Logical>) -> bool {
         self.with_dock(here, |dock, cx, scene, kit, _, _| dock.item_at(cx, scene, kit, pos).is_some())
+    }
+
+    /// For IPC: where the dock at hand shows each drawer it lists, from 0, and the place to drop
+    /// a lifted tile, from the display's corner.
+    pub fn dock_drawers_state(&mut self) -> (Vec<(usize, [i32; 4])>, Option<[i32; 4]>) {
+        let Some(here) = self.here_at_hand() else { return Default::default() };
+        self.with_dock(&here, |dock, cx, scene, kit, _, _| {
+            let Some(layout) = dock.layout(cx, scene, kit) else { return Default::default() };
+            let rect = |r: Rectangle<i32, Logical>| [r.loc.x - cx.viewport.loc.x, r.loc.y - cx.viewport.loc.y, r.size.w, r.size.h];
+            let listed = layout.tiles.iter().filter_map(|(r, item)| Some((item.drawer.as_ref()?.0, rect(*r)))).collect();
+            (listed, layout.drop.map(|(r, _)| rect(r)))
+        })
     }
 
     /// A press away from a dock up over the cell view of the display under `at` puts it down, as a

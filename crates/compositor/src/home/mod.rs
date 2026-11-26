@@ -1242,8 +1242,14 @@ impl Subline {
     }
 
     /// A physical key that types something starts the search, the on-screen keyboard left down.
+    /// A window over home has the keys (a drawer's, a picture in picture): what is typed is its,
+    /// not home's search.
+    fn keys_over_home(&self) -> bool {
+        self.drawers.keys.is_some() || self.pip.keys.is_some()
+    }
+
     pub fn home_type_to_search(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
-        if self.modal().is_some() || self.field.is_some() || self.desk().shell.view != View::Home || mods.ctrl || mods.alt || mods.logo {
+        if self.modal().is_some() || self.field.is_some() || self.desk().shell.view != View::Home || self.keys_over_home() || mods.ctrl || mods.alt || mods.logo {
             return false;
         }
         // Any key that types: a sum starts with a digit or a bracket, a command with ">".
@@ -1261,7 +1267,7 @@ impl Subline {
 
     /// Esc on home: the search first, then home itself.
     pub fn home_escape(&mut self) -> bool {
-        if self.modal().is_some() || self.desk().shell.view != View::Home {
+        if self.modal().is_some() || self.desk().shell.view != View::Home || self.keys_over_home() {
             return false;
         }
         if self.home_menu_close() {
@@ -1336,7 +1342,7 @@ impl Subline {
     /// The arrow keys pick a slot or a row, line by line and one by one, and the grid scrolls to
     /// it; Enter opens it. In the search, or on home with no field.
     pub fn home_key(&mut self, sym: Keysym, mods: &ModifiersState) -> bool {
-        if self.modal().is_some() || self.desk().shell.view != View::Home || self.empty_shown() || mods.ctrl || mods.alt || mods.logo {
+        if self.modal().is_some() || self.desk().shell.view != View::Home || self.empty_shown() || self.keys_over_home() || mods.ctrl || mods.alt || mods.logo {
             return false;
         }
         if self.field.is_some() && self.home_search().is_none() {

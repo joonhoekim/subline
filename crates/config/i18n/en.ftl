@@ -28,6 +28,8 @@ action-shrink-tile = Shrink tile (split share)
 action-maximize-tile = Maximize tile to fill the cell
 action-toggle-fullscreen = Toggle fullscreen
 action-close-window = Close window
+action-toggle-drawer = Drawer out or away
+action-send-to-drawer = Tile into a drawer, or out of it
 action-toggle-dock = Show or hide dock
 action-home = Home
 action-overview = Overview
@@ -583,6 +585,16 @@ setting-pip-tab-mm = Stashed Tab Width
 setting-pip-tab-mm-about = How much of a picture in picture put away past the edge shows. Tap it to bring it back, or drag it out
 setting-pip-stash-pause = Pause Drawing While Stashed
 setting-pip-stash-pause-about = The app of a picture in picture put away stops drawing. Sound and playback go on
+setting-drawer-place = Where a Drawer Shows
+setting-drawer-place-about = edge: against the edge it comes from. center: in the middle of the screen, sliding in from that edge
+setting-drawer-side = Edge Without a Zone
+setting-drawer-side-about = The edge a drawer comes from when a key or the dock opens it and no edge zone is bound to it
+setting-drawer-ratio = Size
+setting-drawer-ratio-about = How much of the screen a drawer takes, across the edge it comes from
+setting-drawer-min-mm = Least Size
+setting-drawer-min-mm-about = A drawer is never narrower than this, so on a small screen it takes more than its share
+setting-drawer-gap-mm = Gap Around a Drawer
+setting-drawer-gap-mm-about = The space left around a drawer, maximized or not, so it does not read as a tile
 
 ## Units
 

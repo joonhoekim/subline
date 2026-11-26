@@ -148,7 +148,7 @@ impl Subline {
     /// Brings task bars up to date with the windows.
     pub fn foreign_toplevels_refresh(&mut self) {
         let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
-        let windows: Vec<Window> = self.all_windows().chain(self.dialogs.iter()).chain(self.pip.windows()).filter(|w| w.toplevel().is_some()).cloned().collect();
+        let windows: Vec<Window> = self.all_windows().chain(self.dialogs.iter()).chain(self.pip.windows()).chain(self.drawers.windows()).filter(|w| w.toplevel().is_some()).cloned().collect();
         let dh = self.display_handle.clone();
 
         let ft = &mut self.protocols.foreign_toplevels;

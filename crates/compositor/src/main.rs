@@ -59,6 +59,7 @@ mod pacing;
 mod panel;
 mod parts;
 mod perf;
+mod drawer;
 mod pip;
 mod portal;
 mod record;

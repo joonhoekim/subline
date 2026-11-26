@@ -24,6 +24,13 @@ pub enum Request {
     Grid(usize),
     /// Sends the focused window to grid `n`, counted from 1, as `send-to-grid:<n>` does.
     SendToGrid(usize),
+    /// Drawer `n`, counted from 1, comes out on the display at hand or goes away, as `drawer:<n>`
+    /// does.
+    Drawer(usize),
+    /// The focused tile into drawer `n`, counted from 1, as `send-to-drawer:<n>` does.
+    SendToDrawer(usize),
+    /// What a button of the open drawer's bar does: "take-out", "maximize", "hide" or "close".
+    DrawerButton { drawer: usize, button: String },
     /// The main display, or the one named.
     Screenshot {
         path: PathBuf,
@@ -981,6 +988,11 @@ actions! {
     /// The focused window covers its whole display, or goes back to its tile.
     ToggleFullscreen = "toggle-fullscreen", Windows, gesture;
     CloseWindow = "close-window", Windows, keys;
+    /// The drawer opened last comes out on the display at hand, or goes away.
+    ToggleDrawer = "toggle-drawer", Windows, gesture;
+    /// The window of the open drawer that has the keyboard becomes a tile of the cell at hand;
+    /// with none, the focused tile goes into the first empty drawer no edge zone opens.
+    SendToDrawer = "send-to-drawer", Windows, keys;
     ToggleDock = "toggle-dock", Shell, keys;
     Home = "home", Shell, gesture;
     Overview = "overview", Shell, gesture;
@@ -1260,6 +1272,61 @@ pub struct ShellState {
     /// Picture in picture windows, the one in front last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pip: Vec<PipState>,
+    /// The drawers that hold a window or are out, by number.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drawers: Vec<DrawerState>,
+    /// While a window's tile is lifted in the overview, the dock's place to drop it into a drawer,
+    /// from the display's corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawer_drop: Option<[i32; 4]>,
+}
+
+/// A drawer: a numbered place that holds one window out of the grids, out over a display's
+/// windows from one of its edges or away.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DrawerState {
+    /// From 1.
+    pub drawer: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<Window>,
+    /// Out, or on its way out.
+    #[serde(default)]
+    pub open: bool,
+    /// The display it is out on, or was last: its connector.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
+    /// The edge it comes from: "left", "right", "top" or "bottom".
+    pub edge: String,
+    /// Where it is drawn with its bar and where it rests while out, x, y, width, height from its
+    /// display's corner; zeros while it is away.
+    pub rect: [i32; 4],
+    pub rest: [i32; 4],
+    /// The size its window was last asked for.
+    pub size: [i32; 2],
+    #[serde(default)]
+    pub maximized: bool,
+    /// Keys go to its window.
+    #[serde(default)]
+    pub keys: bool,
+    /// Away and told to stop drawing.
+    #[serde(default)]
+    pub paused: bool,
+    /// Held by a finger, or springing.
+    #[serde(default)]
+    pub moving: bool,
+    /// An edge zone opens it, so the dock does not list it.
+    #[serde(default)]
+    pub bound: bool,
+    /// Its icon on the dock of the display at hand, from the display's corner, while the dock
+    /// lists it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dock: Option<[i32; 4]>,
+    /// The one the keys without a number act on.
+    #[serde(default)]
+    pub recent: bool,
+    /// Its bar's buttons while it is out: take-out, maximize, hide, close.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<ButtonRect>,
 }
 
 /// A picture in picture window: where it is drawn and where it comes to rest, x, y, width,
@@ -1762,6 +1829,8 @@ pub enum EdgeOutcome {
     Keyboard,
     /// The action the zone is bound to was done.
     Action,
+    /// The drawer the zone is bound to came out with the pull.
+    Drawer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

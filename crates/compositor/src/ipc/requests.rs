@@ -77,7 +77,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         Request::Preset(_) => Kind::Other,
         Request::Pen { .. } => Kind::Pen,
         Request::Action(Action::Lock | Action::Suspend) => Kind::Other,
-        Request::Action(_) | Request::Cell { .. } | Request::Grid { .. } | Request::SendToGrid { .. } => Kind::Shell,
+        Request::Action(_) | Request::Cell { .. } | Request::Grid { .. } | Request::SendToGrid { .. } | Request::Drawer(_) | Request::SendToDrawer(_) | Request::DrawerButton { .. } => Kind::Shell,
         Request::Perf(_) | Request::Screenshot { .. } | Request::Shot { .. } | Request::Replay { .. }
         | Request::OutputAdd { .. } | Request::OutputAddTwin { .. } | Request::OutputRemove { .. } | Request::OutputSet { .. }
         | Request::InputPad { .. } | Request::PointerMotion { .. } | Request::PointerButton { .. }
@@ -118,6 +118,11 @@ impl Subline {
                 state.tray = self.tray_state();
                 state.panel_tabs = self.panel_tabs_state();
                 state.clipboard = self.clipboard_state();
+                let (listed, drop) = self.dock_drawers_state();
+                for drawer in &mut state.drawers {
+                    drawer.dock = listed.iter().find(|(i, _)| i + 1 == drawer.drawer).map(|(_, r)| *r);
+                }
+                state.drawer_drop = drop;
                 Ok(Response::State(state))
             }
             Request::Bindings => Ok(Response::Bindings(
@@ -140,6 +145,19 @@ impl Subline {
             Request::SendToGrid(n) => {
                 self.perform_bound(crate::action::Bound::SendToGrid(n));
                 Ok(Response::Handled)
+            }
+            Request::Drawer(n) | Request::SendToDrawer(n) | Request::DrawerButton { drawer: n, .. } if n == 0 || n > subline_config::DRAWERS => Err(format!("drawers count from 1 to {}", subline_config::DRAWERS)),
+            Request::Drawer(n) => {
+                self.perform_bound(crate::action::Bound::Drawer(n, String::new()));
+                Ok(Response::Handled)
+            }
+            Request::SendToDrawer(n) => {
+                self.perform_bound(crate::action::Bound::SendToDrawer(n));
+                Ok(Response::Handled)
+            }
+            Request::DrawerButton { drawer, button } => {
+                let button = crate::drawer::Button::named(&button).ok_or_else(|| format!("no drawer button {button}"))?;
+                if self.drawer_button(drawer - 1, button) { Ok(Response::Handled) } else { Err(format!("drawer {drawer} is not out")) }
             }
             Request::Outputs => Ok(Response::Outputs(self.outputs_state())),
             Request::AppShortcuts => Ok(Response::AppShortcuts(self.app_shortcuts_state())),
@@ -290,7 +308,7 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::CloseWindow(id) => {
-                let window = self.grids.windows().chain(self.pip.windows()).find(|w| window_id(w) == id).cloned().ok_or_else(|| format!("no window {id}"))?;
+                let window = self.grids.windows().chain(self.pip.windows()).chain(self.drawers.windows()).find(|w| window_id(w) == id).cloned().ok_or_else(|| format!("no window {id}"))?;
                 window.toplevel().unwrap().send_close();
                 Ok(Response::Handled)
             }

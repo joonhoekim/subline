@@ -82,7 +82,9 @@ impl Subline {
         let on_cell_view = display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Cell);
         // The clipboard panel's filter is typed with a keyboard there already: it calls none.
         let field = self.field.as_ref().is_some_and(|f| f.purpose != crate::field::Purpose::Filter);
-        let typing = field || (on_cell_view && self.text_inputs.active().is_some() && !self.lock.locked);
+        // A drawer is typed into over home as over the cell view.
+        let shown = on_cell_view || self.text_inputs.focus().and_then(|s| self.window_for_surface(s)).is_some_and(|w| self.drawer_display(&w).is_some());
+        let typing = field || (shown && self.text_inputs.active().is_some() && !self.lock.locked);
         let lock = self.lock_wants_keys() && !self.osk.dismissed;
         // The own lock and the greeter have no other keyboard to be typed into.
         let own = self.greeter.is_some() || (self.lock.locked && self.lock.holder.own());

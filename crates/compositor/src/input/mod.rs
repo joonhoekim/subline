@@ -175,10 +175,18 @@ impl Subline {
             return;
         }
         let pip = self.pip_at(pos);
-        if self.pip_take_keys(pip.clone()) {
+        let drawer = if pip.is_some() { None } else { self.drawer_at(pos) };
+        let drawn = drawer.and_then(|_| self.drawer_window_at(pos));
+        if self.pip_take_keys(pip.clone()) | self.drawer_take_keys(drawn) {
             self.keyboard_focus_update();
         }
         if pip.is_some() {
+            return;
+        }
+        if drawer.is_some() {
+            if self.layer_focus.take().is_some() {
+                self.keyboard_focus_update();
+            }
             return;
         }
         let layer = |s: &Self, layers| s.layer_surface_under(pos, layers).and_then(|(surface, _)| s.layer_of(&surface)).map(|(_, l)| l);
@@ -190,8 +198,8 @@ impl Subline {
             return;
         }
         self.pressed_in = self.window_at(pos).and_then(|w| {
-            let at = self.space.element_location(&w)?;
-            Some((w.clone(), (pos.y - (at.y - w.geometry().loc.y) as f64).round() as i32))
+            let origin = self.surface_origin(&w)?;
+            Some((w.clone(), (pos.y - origin.y as f64).round() as i32))
         });
         if let Some(tile) = self.tile_at(pos)
             && self.layout_mut().focus_tile(&tile)

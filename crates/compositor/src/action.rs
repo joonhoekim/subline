@@ -114,6 +114,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+V", "clipboard"),
     ("Alt+Tab", "cycle-windows"),
     ("Alt+Shift+Tab", "cycle-windows-back"),
+    ("Mod+grave", "toggle-drawer"),
+    ("Mod+Shift+grave", "send-to-drawer"),
 ];
 
 /// What an edge zone bound to `text` does: the pull of the actions that have one (the overview's
@@ -131,6 +133,7 @@ pub fn edge_binding(text: &str) -> Result<Option<(subline_gesture::EdgeAction, O
         Bound::Action(Action::ControlCenter) => (EdgeAction::ControlCenter, None),
         Bound::Action(Action::Home) => (EdgeAction::DockHome, None),
         Bound::Action(Action::ToggleKeyboard) => (EdgeAction::Keyboard, None),
+        bound @ Bound::Drawer(..) => (EdgeAction::Drawer, Some(bound)),
         bound => (EdgeAction::Once, Some(bound)),
     }))
 }
@@ -249,6 +252,8 @@ impl Subline {
             }
             Bound::Grid(n) => self.show_grid(n - 1),
             Bound::SendToGrid(n) => self.send_to_grid(n - 1),
+            Bound::Drawer(n, command) => self.drawer_toggle(n - 1, &command),
+            Bound::SendToDrawer(n) => self.drawer_put(n - 1),
             Bound::Unbind => {}
         }
     }
@@ -331,8 +336,16 @@ impl Subline {
                 }
                 false
             }
+            Action::ToggleDrawer => {
+                self.drawer_toggle(self.drawers.recent(), "");
+                false
+            }
+            Action::SendToDrawer => {
+                self.drawer_put_or_take_out();
+                false
+            }
             Action::CloseWindow => {
-                if let Some(window) = self.pip.keys.as_ref().or(self.layout().active_window()) {
+                if let Some(window) = self.pip.keys.as_ref().or(self.drawers.keys.as_ref()).or(self.layout().active_window()) {
                     window.toplevel().unwrap().send_close();
                 } else if let Some(crate::tile::Tile::Coming(id)) = self.layout().active_tile().cloned() {
                     self.coming_remove(id);
@@ -391,6 +404,7 @@ mod tests {
         assert_eq!(edge_binding("toggle-keyboard"), Ok(Some((EdgeAction::Keyboard, None))));
         assert_eq!(edge_binding("toggle-fullscreen"), Ok(Some((EdgeAction::Once, Some(Bound::Action(Action::ToggleFullscreen))))));
         assert_eq!(edge_binding("spawn:thunar ~"), Ok(Some((EdgeAction::Once, Some(Bound::Spawn("thunar ~".into()))))));
+        assert_eq!(edge_binding("drawer:2:nautilus"), Ok(Some((EdgeAction::Drawer, Some(Bound::Drawer(2, "nautilus".into()))))));
         assert_eq!(edge_binding("no-such-action"), Err(()));
     }
 

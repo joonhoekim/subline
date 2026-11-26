@@ -196,6 +196,8 @@ osk-menu-settings = 키보드 설정…
 dock-pin = 독에 고정
 dock-unpin = 고정 해제
 dock-close-all = 모든 창 닫기
+dock-drawer-take-out = 타일로 꺼내기
+dock-drawer-close = 앱 끄기
 
 ## 홈
 
@@ -339,3 +341,5 @@ control-key-preview = 누른 키 크게 보기
 control-screen-off = 화면 꺼짐
 control-never = 안 함
 control-minutes = { $n }분
+drawer-empty-title = 서랍 { $n }
+drawer-empty-hint = 비어 있음. 다음에 여는 창이 여기로 온다

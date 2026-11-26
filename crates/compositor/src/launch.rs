@@ -159,6 +159,8 @@ impl Subline {
     /// The id of the tile kept for the command's window, when it is launched with a card.
     pub fn launch(&mut self, command: &str, card: Option<Card>) -> Option<u64> {
         tracing::info!(command, "launch");
+        // The window goes into the empty drawer out here: no tile is kept for it.
+        let card = card.filter(|_| self.drawer_waiting().is_none());
         let cursor = self.settings.number("appearance.cursor_size").round().to_string();
         let mut child = Command::new("sh");
         child.arg("-c").arg(command).env("XCURSOR_SIZE", cursor);

@@ -181,7 +181,7 @@ impl Subline {
     }
 
     pub fn windows_settled(&self) -> bool {
-        self.space.elements().filter(|w| !self.pip.has(w)).all(|w| {
+        self.space.elements().filter(|w| !self.pip.has(w) && !self.drawers.has(w)).all(|w| {
             let toplevel = w.toplevel().unwrap();
             toplevel.with_pending_state(|s| s.size).is_none_or(|size| w.geometry().size == size)
         })

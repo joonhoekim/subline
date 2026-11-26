@@ -86,6 +86,9 @@ impl Subline {
         for command in commands {
             self.launch(&command, None);
         }
+        if restore {
+            self.drawers_restore(&saved.drawers);
+        }
         if self.session.awaiting() > 0 {
             tracing::info!(windows = self.session.awaiting(), "restore");
         }
@@ -133,13 +136,16 @@ impl Subline {
     /// At its first commit, before it is first sized.
     pub fn session_window_ready(&mut self, window: &Window) {
         // Without the session a preset's windows are still awaited.
-        if !self.session.enabled && self.session.awaiting() == 0 {
+        if !self.session.enabled && self.session.awaiting() == 0 && !self.drawers.awaits() {
             return;
         }
         if window.toplevel().is_some_and(|t| t.parent().is_some()) {
             return;
         }
         let Some(app_id) = crate::state::window_app_id(window) else { return };
+        if self.drawer_back(window, &app_id) {
+            return;
+        }
         let stay = !self.session.last;
         if self.session.wait_to_start(&app_id) {
             let wait = Duration::from_secs_f64(self.settings.number("session.reopen_wait"));
@@ -179,6 +185,7 @@ impl Subline {
         let shown = (0..self.displays.list.len()).map(|i| (crate::displays::display_key(&self.displays.list[i].output), self.grid_of_display(i)));
         let mut saved = self.session.capture(&self.grids, |w| w.window().and_then(crate::state::window_app_id), |w| w.window().and_then(crate::state::window_title), shown);
         saved.quiet = self.notes.quiet;
+        saved.drawers = self.drawers_saved();
         saved.rotation_lock = self.rotation.lock.then(|| crate::rotation::QUARTERS.iter().position(|r| *r == self.rotation.current).unwrap_or(0) as u8);
         if !self.session.changed(saved) {
             return;
