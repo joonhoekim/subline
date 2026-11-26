@@ -33,6 +33,12 @@ impl XdgShellHandler for Subline {
         add_destruction_hook::<Self, _>(window.toplevel().unwrap().wl_surface(), |sub, surface| sub.window_surface_gone(surface));
         let pid = smithay::reexports::wayland_server::Resource::client(window.toplevel().unwrap().wl_surface()).and_then(|c| c.get_credentials(&self.display_handle).ok()).map(|c| c.pid as u32);
         if self.session.awaiting() == 0
+            && let Some(drawer) = self.drawer_waiting()
+        {
+            self.drawer_fill(drawer, &window);
+            return;
+        }
+        if self.session.awaiting() == 0
             && let Some(id) = self.coming_for(pid)
             && self.coming_fill(id, &window)
         {
@@ -56,7 +62,7 @@ impl XdgShellHandler for Subline {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
-        if self.pip_gone(surface.wl_surface()) {
+        if self.pip_gone(surface.wl_surface()) || self.drawer_gone(surface.wl_surface()) {
             return;
         }
         if let Some(i) = self.dialogs.iter().position(|d| d.toplevel().unwrap().wl_surface() == surface.wl_surface()) {

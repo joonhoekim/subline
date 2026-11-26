@@ -1,0 +1,351 @@
+//! Drawers: a tile is put into one and taken out again, it comes out over the windows from an
+//! edge and goes away without its app ending, its bar's buttons act, an empty one out takes the
+//! next window, and an edge zone pulls its drawer out with the finger.
+
+mod common;
+
+use std::sync::atomic::Ordering;
+
+use common::{Compositor, client::TestWindow, near, wait_for};
+use subline_ipc::{Action, DrawerState, Request, View};
+
+const RED: (u32, [u8; 3]) = (0xffc02020, [0xc0, 0x20, 0x20]);
+const BLUE: (u32, [u8; 3]) = (0xff2040c0, [0x20, 0x40, 0xc0]);
+const GREEN: (u32, [u8; 3]) = (0xff20a040, [0x20, 0xa0, 0x40]);
+
+fn tiled(c: &Compositor) -> Vec<String> {
+    c.state().cells.iter().flat_map(|w| &w.tiles).filter_map(|c| c.window.app_id.clone()).collect()
+}
+
+fn drawer(c: &Compositor, n: usize) -> Option<DrawerState> {
+    c.state().drawers.into_iter().find(|d| d.drawer == n)
+}
+
+/// Drawer `n` at rest.
+fn settled(c: &Compositor, n: usize) -> DrawerState {
+    c.wait_still();
+    drawer(c, n).unwrap_or_else(|| panic!("no drawer {n}: {:?}", c.state().drawers))
+}
+
+fn button(d: &DrawerState, name: &str) -> [i32; 4] {
+    d.buttons.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("no button {name}: {:?}", d.buttons)).rect
+}
+
+fn app(d: &DrawerState) -> Option<&str> {
+    d.window.as_ref().and_then(|w| w.app_id.as_deref())
+}
+
+/// The bar's height: what the drawer is taller than the window it asks for.
+fn bar(d: &DrawerState) -> i32 {
+    d.rest[3] - d.size[1]
+}
+
+#[test]
+fn a_tile_goes_into_a_drawer_comes_out_over_the_windows_and_back_to_a_tile() {
+    let c = Compositor::start("1520x952");
+    let a = c.open("test.a", RED.0);
+    let b = c.open("test.b", BLUE.0);
+    assert_eq!(tiled(&c), ["test.a", "test.b"]);
+
+    c.send(Request::SendToDrawer(1));
+    let d = settled(&c, 1);
+    assert_eq!((app(&d), d.open, d.paused, d.rect), (Some("test.b"), false, true, [0; 4]), "put away, not shown");
+    assert_eq!(tiled(&c), ["test.a"], "out of the grid");
+    assert_eq!(c.focused_app().as_deref(), Some("test.a"));
+    wait_for("the window told it is suspended", || b.suspended.load(Ordering::Relaxed).then_some(()));
+    a.caught_up();
+    let area = c.state().work_area;
+    assert_eq!(a.drawn().0 as i32, area[2], "the tile left has the cell");
+
+    c.send(Request::Drawer(1));
+    let d = settled(&c, 1);
+    b.caught_up();
+    assert_eq!((d.open, d.paused, d.keys, d.edge.as_str()), (true, false, true, "right"));
+    assert_eq!(d.rect, d.rest);
+    assert_eq!(d.rest, [area[0] + area[2] - 760, area[1], 760, area[3]], "half of the work area, against its right edge");
+    assert!(bar(&d) > 40, "a bar a finger can press: {}", bar(&d));
+    assert_eq!((b.drawn().0 as i32, b.drawn().1 as i32), (d.size[0], d.size[1]), "the window fills the drawer under its bar");
+    assert!(!b.suspended.load(Ordering::Relaxed));
+    assert_eq!(a.drawn().0 as i32, area[2], "the tile under it keeps its size");
+    let shot = c.screenshot();
+    let inside = ((d.rect[0] + d.rect[2] / 2) as usize, (d.rect[1] + bar(&d) + 100) as usize);
+    assert!(near(shot.pixel(inside), BLUE.1, 4), "the drawer's window over the tile: {:?}", shot.pixel(inside));
+    assert!(near(shot.pixel((200, 500)), RED.1, 4), "the tile beside it");
+    assert!(!near(shot.pixel(((d.rect[0] + 40) as usize, (d.rect[1] + bar(&d) / 2) as usize)), RED.1, 40), "its bar is drawn over the tile");
+
+    assert_eq!(c.send(Request::DrawerButton { drawer: 1, button: "hide".into() }), subline_ipc::Response::Handled);
+    let d = settled(&c, 1);
+    assert_eq!((app(&d), d.open, d.rect), (Some("test.b"), false, [0; 4]), "away, its window still in it");
+    wait_for("suspended again", || b.suspended.load(Ordering::Relaxed).then_some(()));
+    assert!(!b.closed.load(Ordering::Relaxed), "hiding is not closing");
+    assert!(near(c.screenshot().pixel(inside), RED.1, 4));
+
+    c.send(Request::Drawer(1));
+    settled(&c, 1);
+    c.send(Request::DrawerButton { drawer: 1, button: "take-out".into() });
+    c.wait_still();
+    assert_eq!(tiled(&c), ["test.a", "test.b"], "a tile again");
+    assert!(drawer(&c, 1).is_none(), "the drawer is empty and away: {:?}", c.state().drawers);
+    assert_eq!(c.focused_app().as_deref(), Some("test.b"));
+    wait_for("drawing again", || (!b.suspended.load(Ordering::Relaxed)).then_some(()));
+}
+
+#[test]
+fn the_bars_buttons_take_a_finger() {
+    let c = Compositor::start("1520x952");
+    let _a = c.open("test.a", RED.0);
+    let b = c.open("test.b", BLUE.0);
+    c.send(Request::SendToDrawer(3));
+    c.send(Request::Drawer(3));
+    let d = settled(&c, 3);
+    let names: Vec<&str> = d.buttons.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(names, ["take-out", "maximize", "hide", "close"], "left to right");
+    for pair in d.buttons.windows(2) {
+        let gap = pair[1].rect[0] - (pair[0].rect[0] + pair[0].rect[2]);
+        assert!(gap >= 12 && pair[0].rect[2] >= 64, "buttons a finger wide with room between: {pair:?}");
+    }
+    let area = c.state().work_area;
+
+    c.tap_rect(button(&d, "maximize"));
+    let d = wait_for("maximized", || drawer(&c, 3).filter(|d| d.maximized));
+    let d = settled(&c, d.drawer);
+    b.caught_up();
+    let gap = d.rest[0] - area[0];
+    assert!(gap > 0 && gap < 40, "a small gap: {gap}");
+    assert_eq!(d.rest, [area[0] + gap, area[1] + gap, area[2] - 2 * gap, area[3] - 2 * gap], "all of the work area but the gap");
+    assert_eq!((b.drawn().0 as i32, b.drawn().1 as i32), (d.rest[2], d.rest[3] - bar(&d)));
+    assert_eq!(tiled(&c), ["test.a"], "still a drawer, not a tile");
+
+    c.tap_rect(button(&d, "maximize"));
+    let d = wait_for("its own size again", || drawer(&c, 3).filter(|d| !d.maximized));
+    let d = settled(&c, d.drawer);
+    assert_eq!(d.rest[2], 760);
+
+    c.tap_rect(button(&d, "hide"));
+    wait_for("away", || drawer(&c, 3).filter(|d| !d.open));
+    let d = settled(&c, 3);
+    assert_eq!(app(&d), Some("test.b"));
+
+    c.send(Request::Drawer(3));
+    let d = settled(&c, 3);
+    c.tap_rect(button(&d, "close"));
+    wait_for("asked to close", || b.closed.load(Ordering::Relaxed).then_some(()));
+    drop(b);
+    wait_for("the drawer empty and away", || drawer(&c, 3).is_none().then_some(()));
+    assert_eq!(tiled(&c), ["test.a"]);
+}
+
+#[test]
+fn a_press_outside_leaves_the_drawer_out_and_the_window_under_it_is_used() {
+    let c = Compositor::start("1520x952");
+    let a = c.open("test.a", RED.0);
+    let b = c.open("test.b", BLUE.0);
+    c.send(Request::SendToDrawer(1));
+    c.send(Request::Drawer(1));
+    let d = settled(&c, 1);
+    assert!(d.keys);
+
+    c.tap(c.at_px((200.0, 500.0)));
+    wait_for("the tile's touch", || (a.touch.downs.load(Ordering::Relaxed) == 1).then_some(()));
+    let d = settled(&c, 1);
+    assert_eq!((d.open, d.keys), (true, false), "still out; the keys went to the tile");
+    assert_eq!(b.touch.downs.load(Ordering::Relaxed), 0);
+
+    c.tap(c.at_px(((d.rect[0] + d.rect[2] / 2) as f64, (d.rect[1] + bar(&d) + 200) as f64)));
+    wait_for("the drawer window's touch", || (b.touch.downs.load(Ordering::Relaxed) == 1).then_some(()));
+    assert!(settled(&c, 1).keys, "a press on it gives it the keys");
+    assert_eq!(a.touch.downs.load(Ordering::Relaxed), 1, "not the tile under it");
+
+    c.tap(c.at_px(((d.rect[0] + 60) as f64, (d.rect[1] + bar(&d) / 2) as f64)));
+    c.wait_still();
+    assert_eq!((b.touch.downs.load(Ordering::Relaxed), a.touch.downs.load(Ordering::Relaxed)), (1, 1), "the bar is the shell's");
+
+    c.action(Action::Overview);
+    c.wait_still();
+    assert_eq!(c.state().view, View::Overview);
+    assert!(!settled(&c, 1).open, "no drawer out in the overview");
+}
+
+#[test]
+fn an_empty_drawer_out_takes_the_next_window() {
+    let c = Compositor::start("1520x952");
+    let _a = c.open("test.a", RED.0);
+    c.send(Request::Drawer(2));
+    let d = settled(&c, 2);
+    assert_eq!((d.open, app(&d), d.keys), (true, None, false), "out and empty");
+    assert_eq!(c.focused_app().as_deref(), Some("test.a"));
+
+    let g = TestWindow::open(&c.wayland, "test.g", GREEN.0);
+    let d = wait_for("the window in the drawer", || drawer(&c, 2).filter(|d| app(d) == Some("test.g") && d.size != [0, 0]));
+    g.caught_up();
+    c.wait_still();
+    assert_eq!(tiled(&c), ["test.a"], "not a tile");
+    assert_eq!((g.drawn().0 as i32, g.drawn().1 as i32), (d.size[0], d.size[1]));
+    assert!(settled(&c, 2).keys);
+
+    let _r = c.open("test.r", BLUE.0);
+    assert_eq!(tiled(&c), ["test.a", "test.r"], "the next one is a tile: the drawer is full");
+}
+
+#[test]
+fn the_keys_without_a_number_use_the_first_free_drawer_and_the_one_opened_last() {
+    let c = Compositor::start("1520x952");
+    let _a = c.open("test.a", RED.0);
+    let _b = c.open("test.b", BLUE.0);
+    c.action(Action::SendToDrawer);
+    let d = settled(&c, 1);
+    assert_eq!((app(&d), d.open, d.recent), (Some("test.b"), false, true), "into the first free drawer");
+    c.action(Action::ToggleDrawer);
+    assert!(settled(&c, 1).open);
+    c.action(Action::ToggleDrawer);
+    assert!(!settled(&c, 1).open);
+    c.action(Action::ToggleDrawer);
+    assert!(settled(&c, 1).keys);
+    c.action(Action::SendToDrawer);
+    c.wait_still();
+    assert_eq!(tiled(&c), ["test.a", "test.b"], "with the keys in a drawer, its window comes out");
+    assert!(c.state().drawers.is_empty());
+}
+
+#[test]
+fn an_edge_zone_pulls_its_drawer_out_with_the_finger() {
+    let config = "version = 1\n[edges]\nleft.center = \"drawer:4\"\n";
+    let c = Compositor::new("1520x952").config(config).start();
+    let _a = c.open("test.a", RED.0);
+    let b = c.open("test.b", BLUE.0);
+    c.send(Request::SendToDrawer(4));
+    let d = settled(&c, 4);
+    assert!(d.bound, "a zone opens it");
+
+    // 1520 px are 189 mm across: 0.01 a frame is 1.9 mm.
+    let pull = |to: f64| -> Vec<(u64, u32, &'static str, (f64, f64))> {
+        let mut events = vec![(0, 0, "down", (0.002, 0.5))];
+        let steps = (to / 0.01).round() as u64;
+        events.extend((1..=steps).map(|i| (i * 16_000, 0, "motion", (0.002 + 0.01 * i as f64, 0.5))));
+        events.extend((1..=10).map(|i| ((steps + i) * 16_000, 0, "motion", (0.002 + to, 0.5))));
+        events
+    };
+    let lift = |c: &Compositor, events: &[(u64, u32, &'static str, (f64, f64))]| c.replay_events(&[(events.last().unwrap().0 + 16_000, 0, "up", (0.0, 0.0))]);
+
+    let held = pull(0.2);
+    c.replay_events(&held);
+    let d = drawer(&c, 4).unwrap();
+    assert_eq!((d.edge.as_str(), d.moving), ("left", true));
+    let out = d.rect[0] + d.rect[2];
+    assert!((out - 304).abs() <= 24, "it has come as far as the finger, 0.2 of 1520: {:?}", d.rect);
+    assert!(!b.suspended.load(Ordering::Relaxed), "drawing again as it comes");
+    lift(&c, &held);
+    let d = settled(&c, 4);
+    assert_eq!((d.open, d.keys, d.rect[0]), (true, true, c.state().work_area[0]), "let go of far enough in, it comes out against the left edge");
+
+    c.send(Request::DrawerButton { drawer: 4, button: "hide".into() });
+    settled(&c, 4);
+    let short = pull(0.03);
+    c.replay_events(&short);
+    lift(&c, &short);
+    assert!(!settled(&c, 4).open, "let go of short of the stop, it goes back");
+}
+
+#[test]
+fn a_drawers_window_is_saved_with_the_session_and_comes_back_into_its_drawer() {
+    let dir = std::env::temp_dir().join(format!("subline-drawer-session-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("subline")).unwrap();
+    std::fs::create_dir_all(dir.join("applications")).unwrap();
+    for app in ["a", "b"] {
+        std::fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
+    }
+    let envs = [("XDG_STATE_HOME", dir.as_path()), ("XDG_DATA_HOME", dir.as_path()), ("XDG_CONFIG_HOME", dir.as_path())];
+    let saved = || std::fs::read_to_string(dir.join("subline/session.json")).unwrap_or_default();
+    {
+        let c = Compositor::new("1520x952").args(&["--session"]).envs(&envs).start();
+        let _a = c.open("test.a", RED.0);
+        let _b = c.open("test.b", BLUE.0);
+        c.send(Request::SendToDrawer(2));
+        c.send(Request::Drawer(2));
+        let d = settled(&c, 2);
+        c.send(Request::DrawerButton { drawer: 2, button: "maximize".into() });
+        wait_for("saved in its drawer", || {
+            let text: serde_json::Value = serde_json::from_str(&saved()).ok()?;
+            let drawers = text.get("drawers")?.as_array()?;
+            (drawers.len() == 1 && drawers[0]["drawer"] == 1 && drawers[0]["app_id"] == "test.b" && drawers[0]["maximized"] == true).then_some(())
+        });
+        assert!(d.open);
+        assert!(!saved().contains("\"app_id\": \"test.b\"\n          }"), "not among the grid's windows");
+        c.send(Request::Power(subline_ipc::PowerHook::PrepareForShutdown(true)));
+    }
+    let c = Compositor::new("1520x952").args(&["--session"]).envs(&envs).start();
+    let _b = TestWindow::open(&c.wayland, "test.b", BLUE.0);
+    let _a = TestWindow::open(&c.wayland, "test.a", RED.0);
+    let d = wait_for("back in its drawer", || drawer(&c, 2).filter(|d| app(d) == Some("test.b")));
+    assert_eq!((d.open, d.maximized), (false, true), "away, as large as it was");
+    wait_for("the tile back", || (tiled(&c) == ["test.a"]).then_some(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_mouse_presses_the_drawers_window_and_its_bars_buttons() {
+    let c = Compositor::start("1520x952");
+    let a = c.open("test.a", RED.0);
+    let b = c.open("test.b", BLUE.0);
+    c.send(Request::SendToDrawer(1));
+    c.send(Request::Drawer(1));
+    let d = settled(&c, 1);
+    c.tap(c.at_px((200.0, 500.0)));
+    wait_for("the keys with the tile", || (!drawer(&c, 1)?.keys).then_some(()));
+
+    c.pointer_to(c.at_px(((d.rect[0] + d.rect[2] / 2) as f64, (d.rect[1] + bar(&d) + 200) as f64)));
+    c.click();
+    wait_for("the click in the drawer's window", || (b.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    assert!(settled(&c, 1).keys, "a click gives it the keys");
+    assert_eq!(a.pointer.buttons.load(Ordering::Relaxed), 0, "not the tile under it");
+
+    c.pointer_to(c.at_px(((d.rect[0] + 60) as f64, (d.rect[1] + bar(&d) / 2) as f64)));
+    c.click();
+    c.wait_still();
+    assert_eq!((a.pointer.buttons.load(Ordering::Relaxed), b.pointer.buttons.load(Ordering::Relaxed)), (0, 1), "the bar is the shell's: no window hears the click");
+
+    let [x, y, w, h] = button(&d, "hide");
+    c.pointer_to(c.at_px(((x + w / 2) as f64, (y + h / 2) as f64)));
+    c.click();
+    wait_for("hidden by a click", || (!drawer(&c, 1)?.open).then_some(()));
+}
+
+#[test]
+fn a_dialog_of_the_drawers_window_shows_in_the_drawers_middle() {
+    let c = Compositor::start("1520x952");
+    let _a = c.open("test.a", RED.0);
+    c.send(Request::Drawer(1));
+    settled(&c, 1);
+    let p = TestWindow::open_with_dialog(&c.wayland, "test.parent", BLUE.0);
+    let d = wait_for("the parent in the drawer", || drawer(&c, 1).filter(|d| app(d) == Some("test.parent") && d.size != [0, 0]));
+    p.caught_up();
+    c.wait_still();
+    assert_eq!(tiled(&c), ["test.a"], "neither the window nor its dialog is a tile");
+    let middle = ((d.rect[0] + d.rect[2] / 2) as usize, (d.rect[1] + bar(&d) + d.size[1] / 2) as usize);
+    wait_for("the white dialog over the drawer's middle", || (c.screenshot().pixel(middle) == [255, 255, 255]).then_some(()));
+    assert!(near(c.screenshot().pixel((middle.0, (d.rect[1] + bar(&d) + 40) as usize)), BLUE.1, 4), "the window around it");
+
+    c.send(Request::DrawerButton { drawer: 1, button: "hide".into() });
+    settled(&c, 1);
+    assert!(near(c.screenshot().pixel(middle), RED.1, 4), "the dialog goes away with its drawer");
+}
+
+#[test]
+fn the_keyboard_coming_up_makes_the_drawer_smaller() {
+    let c = Compositor::start("1520x952");
+    let _a = c.open("test.a", RED.0);
+    let b = c.open("test.b", BLUE.0);
+    c.send(Request::SendToDrawer(1));
+    c.send(Request::Drawer(1));
+    let before = settled(&c, 1);
+    c.action(Action::ToggleKeyboard);
+    wait_for("the keyboard up", || c.state().osk.then_some(()));
+    c.wait_still();
+    let area = c.state().work_area;
+    let after = settled(&c, 1);
+    assert!(area[3] < before.rest[3], "the keyboard took room: {area:?}");
+    assert_eq!(after.rest[3], area[3], "the drawer ends where the keyboard begins");
+    b.caught_up();
+    assert_eq!(b.drawn().1 as i32, after.size[1], "its window is asked for the smaller size");
+}

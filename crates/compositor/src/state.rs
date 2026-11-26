@@ -80,6 +80,7 @@ pub struct Subline {
     pub fullscreen: Vec<Window>,
     /// Windows floating in a corner of their display, out of the grids.
     pub pip: crate::pip::Pip,
+    pub drawers: crate::drawer::Drawers,
     /// Every grid by number, each display's shown one among them.
     pub grids: crate::grids::Grids,
     pub popups: PopupManager,
@@ -239,6 +240,7 @@ impl Subline {
             dialogs: Vec::new(),
             fullscreen: Vec::new(),
             pip: Default::default(),
+            drawers: Default::default(),
             grids: Default::default(),
             popups: PopupManager::default(),
             keys: Default::default(),
@@ -454,7 +456,7 @@ impl Subline {
         self.space
             .elements()
             .rev()
-            .filter(|w| !self.pip.has(w))
+            .filter(|w| !self.pip.has(w) && !self.drawers.has(w))
             .find(|w| tile_geometry(&self.space, w).is_some_and(|g| g.to_f64().contains(pos)))
             .cloned()
     }
@@ -467,9 +469,11 @@ impl Subline {
             return self.lock_surface_under(pos);
         }
         let top: &[Layer] = if self.layers_over(pos).contains(&Layer::Top) { &[Layer::Top] } else { &[] };
-        self.layer_surface_under(pos, &[Layer::Overlay])
-            .or_else(|| self.pip_surface_under(pos))
-            .or_else(|| self.layer_surface_under(pos, top))
+        let over = self.layer_surface_under(pos, &[Layer::Overlay]).or_else(|| self.pip_surface_under(pos));
+        if over.is_none() && self.drawer_at(pos).is_some() {
+            return self.drawer_surface_under(pos);
+        }
+        over.or_else(|| self.layer_surface_under(pos, top))
             .or_else(|| self.window_surface_under(pos))
             .or_else(|| self.layer_surface_under(pos, crate::layers::UNDER_WINDOWS))
     }
@@ -482,14 +486,20 @@ impl Subline {
             Some(crate::surfaces::ModalKind::Greeter) => None,
             Some(crate::surfaces::ModalKind::Lock) => self.lock_surface_under(pos),
             None if self.desk_at(pos).shell.view == subline_ipc::View::Cell => self.surface_under(pos),
-            None => self.layer_surface_under(pos, &[Layer::Overlay]).or_else(|| self.pip_surface_under(pos)).or_else(|| self.layer_surface_under(pos, self.layers_over(pos))),
+            None => {
+                let over = self.layer_surface_under(pos, &[Layer::Overlay]).or_else(|| self.pip_surface_under(pos));
+                if over.is_none() && self.drawer_at(pos).is_some() {
+                    return self.drawer_surface_under(pos);
+                }
+                over.or_else(|| self.layer_surface_under(pos, self.layers_over(pos)))
+            }
         }
     }
 
     fn window_surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         let origin = |w: &Window| self.space.element_location(w).map(|l| l - w.geometry().loc);
         // Popups may lie outside their window's tile.
-        let popup = self.space.elements().rev().filter(|w| !self.pip.has(w)).find_map(|w| {
+        let popup = self.space.elements().rev().filter(|w| !self.pip.has(w) && !self.drawers.has(w)).find_map(|w| {
             let o = origin(w)?;
             w.surface_under(pos - o.to_f64(), WindowSurfaceType::POPUP).map(|(s, p)| (s, (p + o).to_f64()))
         });
@@ -506,6 +516,7 @@ impl Subline {
         self.all_windows()
             .chain(&self.dialogs)
             .chain(self.pip.windows())
+            .chain(self.drawers.windows())
             .find(|w| w.toplevel().unwrap().wl_surface() == surface)
             .cloned()
     }
@@ -543,6 +554,7 @@ impl Subline {
             }
         }
         mapped.extend(self.pip.windows().cloned());
+        mapped.extend(self.drawers_place());
         let stale: Vec<_> = self.space.elements().filter(|e| !mapped.contains(e)).cloned().collect();
         for window in stale {
             self.space.unmap_elem(&window);
@@ -554,6 +566,7 @@ impl Subline {
         if self.last_focus != Some(focus_key) {
             self.last_focus = Some(focus_key);
             self.pip_take_keys(None);
+            self.drawer_take_keys(None);
             self.emit(subline_ipc::Event::FocusChanged { cell: focus_key.0, window: focus_key.1 });
         }
 
@@ -989,7 +1002,7 @@ impl Subline {
 
     pub fn dialog_parent_changed(&mut self, window: &Window) {
         let is_dialog = parent_of(window).is_some();
-        if is_dialog && self.remove_window_anywhere(window) {
+        if is_dialog && (self.remove_window_anywhere(window) || self.drawer_drop(window)) {
             // A tile's size may already be pending for it; a dialog picks its own.
             let toplevel = window.toplevel().unwrap();
             toplevel.with_pending_state(|state| state.size = None);

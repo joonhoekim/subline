@@ -9,7 +9,7 @@ use std::{
 
 use adw::prelude::*;
 use gtk::glib;
-use subline_config::{Action, ActionGroup, Kind, Knob, Label, Value, bind::Bound};
+use subline_config::{Action, ActionGroup, DRAWERS, KNOBS, Kind, Knob, Label, Value, bind::Bound};
 use subline_i18n::tr;
 
 use crate::{
@@ -39,8 +39,26 @@ fn label(value: &str, apps: &[installed::App]) -> String {
             Some(app) => tr!("edge-app", name = app.info.display_name().to_string()),
             None => tr!("edge-run", command = command),
         },
+        Some(Bound::Drawer(n, command)) if command.is_empty() => tr!("edge-drawer", n = n),
+        Some(Bound::Drawer(n, command)) => match apps.iter().find(|a| command_of(&a.info).as_deref() == Some(command.as_str())) {
+            Some(app) => tr!("edge-drawer-app", name = app.info.display_name().to_string(), n = n),
+            None => tr!("edge-drawer-app", name = command, n = n),
+        },
         _ => crate::keys::action_label(value),
     }
+}
+
+/// The drawer a zone bound to `now` opens an app in: its own if it has one, else the lowest that
+/// none of the `others` (what the other zones are bound to) has. None when every drawer is taken.
+fn free_drawer<'a>(now: &str, others: impl Iterator<Item = &'a str>) -> Option<usize> {
+    if let Some(Bound::Drawer(n, _)) = Bound::parse(now) {
+        return Some(n);
+    }
+    let taken: Vec<usize> = others.filter_map(|value| match Bound::parse(value) {
+        Some(Bound::Drawer(n, _)) => Some(n),
+        _ => None,
+    }).collect();
+    (1..=DRAWERS).find(|n| !taken.contains(n))
 }
 
 /// What a row of the list stands for.
@@ -48,6 +66,8 @@ enum Pick {
     Value(String),
     /// On to the list of apps.
     App,
+    /// On to the list of apps, for one that opens in a drawer.
+    DrawerApp,
     /// On to a command typed in.
     Command,
 }
@@ -67,7 +87,7 @@ fn picks(apps: &[installed::App]) -> (Vec<Pick>, Choice) {
         if let Some(icon) = icon {
             row.add_prefix(&icon);
         }
-        if matches!(pick, Pick::App | Pick::Command) {
+        if matches!(pick, Pick::App | Pick::DrawerApp | Pick::Command) {
             row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         }
         texts.push(format!("{title} {section} {}", match &pick {
@@ -81,6 +101,7 @@ fn picks(apps: &[installed::App]) -> (Vec<Pick>, Choice) {
     add(Pick::Value("none".into()), tr!("choice-none"), Some(tr!("edge-none-about")), String::new(), None);
     let open = tr!("edge-group-open");
     add(Pick::App, tr!("edge-pick-app"), None, open.clone(), None);
+    add(Pick::DrawerApp, tr!("edge-pick-drawer-app"), Some(tr!("edge-pick-drawer-app-about")), open.clone(), None);
     add(Pick::Command, tr!("edge-pick-command"), None, open, None);
     for group in ActionGroup::ALL {
         for action in Action::ALL.iter().filter(|a| a.group() == group) {
@@ -88,7 +109,7 @@ fn picks(apps: &[installed::App]) -> (Vec<Pick>, Choice) {
             add(Pick::Value(action.name().to_owned()), action.label(), follows, group.label(), None);
         }
     }
-    let browsed = 3 + Action::ALL.len();
+    let browsed = 4 + Action::ALL.len();
     for app in apps {
         let Some(command) = command_of(&app.info) else { continue };
         let icon = widgets::app_icon(app.info.icon().as_ref(), None);
@@ -132,6 +153,7 @@ async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
     choice.current = match Bound::parse(&now) {
         Some(Bound::Spawn(_)) if !apps.iter().any(|a| command_of(&a.info).is_some_and(|c| now == format!("spawn:{c}"))) => picks.iter().position(|p| matches!(p, Pick::Command)),
         Some(Bound::Spawn(_)) => picks.iter().position(|p| matches!(p, Pick::App)),
+        Some(Bound::Drawer(..)) => picks.iter().position(|p| matches!(p, Pick::DrawerApp)),
         _ => picks.iter().position(|p| matches!(p, Pick::Value(v) if *v == now)),
     };
     let Some(picked) = ui.choose(choice).await.and_then(|i| picks.get(i)) else { return };
@@ -141,6 +163,17 @@ async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
             let listed: Vec<&installed::App> = apps.iter().filter(|a| command_of(&a.info).is_some()).collect();
             let choice = installed::choice(tr!("edge-pick-app"), listed.iter().map(|a| &a.info));
             ui.choose(choice).await.and_then(|i| listed.get(i)).and_then(|a| command_of(&a.info)).map(|c| format!("spawn:{c}"))
+        }
+        Pick::DrawerApp => {
+            let settings = file.settings();
+            let others = KNOBS.iter().filter(|k| k.key.starts_with("edges.") && k.key != knob.key && matches!(k.kind, Kind::Text)).map(|k| settings.text(k.key));
+            let Some(n) = free_drawer(&now, others) else {
+                ui.toast(&tr!("edge-drawers-taken"));
+                return;
+            };
+            let listed: Vec<&installed::App> = apps.iter().filter(|a| command_of(&a.info).is_some()).collect();
+            let choice = installed::choice(tr!("edge-pick-drawer-app"), listed.iter().map(|a| &a.info));
+            ui.choose(choice).await.and_then(|i| listed.get(i)).and_then(|a| command_of(&a.info)).map(|c| Bound::Drawer(n, c).to_string())
         }
         Pick::Command => ask_command(&ui, now.strip_prefix("spawn:").unwrap_or_default()).await.map(|c| format!("spawn:{c}")),
     };
@@ -571,7 +604,24 @@ mod tests {
             assert_eq!(label("none", &[]), "None");
             assert_eq!(label("overview", &[]), "Overview");
             assert_eq!(label("spawn:thunar ~", &[]), "Run: thunar ~");
+            assert_eq!(label("drawer:2", &[]), "Drawer 2");
+            assert_eq!(label("drawer:2:thunar ~", &[]), "thunar ~ (drawer 2)");
         });
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(label("drawer:2", &[]), "서랍 2");
+            assert_eq!(label("drawer:2:thunar ~", &[]), "thunar ~ (서랍 2)");
+        });
+    }
+
+    #[test]
+    fn an_app_takes_the_lowest_drawer_no_other_zone_has() {
+        assert_eq!(free_drawer("none", [].into_iter()), Some(1));
+        assert_eq!(free_drawer("overview", ["drawer:1:foot", "spawn:foot", "drawer:3", "none"].into_iter()), Some(2));
+        assert_eq!(free_drawer("drawer:3:foot", ["drawer:1", "drawer:2"].into_iter()), Some(3), "its own drawer stays");
+        assert_eq!(free_drawer("drawer:1", ["drawer:1:foot"].into_iter()), Some(1));
+        assert_eq!(free_drawer("send-to-drawer:1", ["send-to-drawer:1", "toggle-drawer"].into_iter()), Some(1), "only what opens a drawer takes it");
+        let all: Vec<String> = (1..=DRAWERS).map(|n| format!("drawer:{n}")).collect();
+        assert_eq!(free_drawer("none", all.iter().map(String::as_str)), None);
     }
 
     #[test]

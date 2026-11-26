@@ -361,6 +361,15 @@ pub static PAGES: &[Page] = &[
         build: pip::page,
     },
     Page {
+        id: "drawer",
+        section: Section::Workspace,
+        title: || tr!("page-drawer"),
+        icon: "sidebar-show-right-symbolic",
+        words: || tr!("page-drawer-words"),
+        groups: &[Group { title: String::new, keys: &["drawer.place", "drawer.side", "drawer.ratio", "drawer.min_mm", "drawer.gap_mm"] }],
+        build: knobs::page,
+    },
+    Page {
         id: "look",
         section: Section::Shell,
         title: || tr!("page-look"),

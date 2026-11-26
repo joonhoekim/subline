@@ -28,6 +28,8 @@ action-shrink-tile = 타일 줄이기(나눔 비율)
 action-maximize-tile = 타일을 칸 가득 키우기
 action-toggle-fullscreen = 전체 화면 켜고 끄기
 action-close-window = 창 닫기
+action-toggle-drawer = 서랍 열고 닫기
+action-send-to-drawer = 타일을 서랍에 넣기, 꺼내기
 action-toggle-dock = 독 열고 닫기
 action-home = 홈
 action-overview = 오버뷰
@@ -583,6 +585,16 @@ setting-pip-tab-mm = 치워 둔 탭의 폭
 setting-pip-tab-mm-about = 가장자리 밖으로 치워 둔 화면 속 화면이 보이는 폭. 누르면 돌아오고 끌면 따라 나온다
 setting-pip-stash-pause = 치워 둔 동안 그리지 않기
 setting-pip-stash-pause-about = 치워 둔 화면 속 화면의 앱이 그리기를 멈춘다. 소리와 재생은 그대로다
+setting-drawer-place = 서랍이 뜨는 자리
+setting-drawer-place-about = edge: 나온 엣지에 붙는다. center: 그 엣지에서 미끄러져 들어와 화면 가운데에 뜬다
+setting-drawer-side = 구역이 없을 때의 엣지
+setting-drawer-side-about = 키나 독으로 연 서랍이 어느 엣지 구역에도 묶여 있지 않을 때 나오는 엣지
+setting-drawer-ratio = 크기
+setting-drawer-ratio-about = 서랍이 나온 엣지에서 안쪽으로 화면을 얼마나 차지하는지
+setting-drawer-min-mm = 가장 작은 크기
+setting-drawer-min-mm-about = 서랍은 이보다 좁아지지 않아서, 작은 화면에서는 제 몫보다 넓게 쓴다
+setting-drawer-gap-mm = 최대화했을 때의 틈
+setting-drawer-gap-mm-about = 최대화한 서랍과 화면 가운데에 뜬 서랍의 둘레에 남기는 틈
 
 ## Units
 

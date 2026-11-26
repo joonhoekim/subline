@@ -9,7 +9,7 @@ use std::{
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use subline_config::{Action, Combo, Label, Settings, bind::Bound, edit_binding, same_combo};
+use subline_config::{Action, Combo, DRAWERS, Label, Settings, bind::Bound, edit_binding, same_combo};
 use subline_i18n::tr;
 use subline_ipc::{Request, Response};
 
@@ -20,7 +20,12 @@ const SPAWN_AT: usize = Action::ALL.len();
 const CELL_AT: usize = Action::ALL.len() + 1;
 const GRID_AT: usize = Action::ALL.len() + 2;
 const SEND_AT: usize = Action::ALL.len() + 3;
-const UNBIND_AT: usize = Action::ALL.len() + 4;
+const DRAWER_AT: usize = Action::ALL.len() + 4;
+const SEND_DRAWER_AT: usize = Action::ALL.len() + 5;
+const UNBIND_AT: usize = Action::ALL.len() + 6;
+
+/// The highest number the dialog takes for a cell or a grid.
+const PLACES: usize = 20;
 
 fn label(bound: &Bound) -> String {
     match bound {
@@ -29,6 +34,9 @@ fn label(bound: &Bound) -> String {
         Bound::Cell(n) => tr!("keys-cell", n = *n),
         Bound::Grid(n) => tr!("keys-grid", n = *n),
         Bound::SendToGrid(n) => tr!("keys-send-to-grid", n = *n),
+        Bound::Drawer(n, command) if command.is_empty() => tr!("keys-drawer", n = *n),
+        Bound::Drawer(n, command) => tr!("keys-drawer-run", n = *n, command = command.as_str()),
+        Bound::SendToDrawer(n) => tr!("keys-send-to-drawer", n = *n),
         Bound::Unbind => tr!("value-off"),
     }
 }
@@ -45,7 +53,17 @@ fn index(bound: &Bound) -> usize {
         Bound::Cell(_) => CELL_AT,
         Bound::Grid(_) => GRID_AT,
         Bound::SendToGrid(_) => SEND_AT,
+        Bound::Drawer(..) => DRAWER_AT,
+        Bound::SendToDrawer(_) => SEND_DRAWER_AT,
         Bound::Unbind => UNBIND_AT,
+    }
+}
+
+/// The highest number the entry at `index` of the dialog's action list takes.
+fn highest(index: usize) -> usize {
+    match index {
+        DRAWER_AT | SEND_DRAWER_AT => DRAWERS,
+        _ => PLACES,
     }
 }
 
@@ -456,13 +474,13 @@ impl BindingDialog {
         }
         list.append(&combo_row);
         let mut labels: Vec<String> = Action::ALL.iter().map(|a| a.label()).collect();
-        labels.extend([tr!("keys-action-spawn"), tr!("keys-action-cell"), tr!("keys-action-grid"), tr!("keys-action-send-to-grid"), tr!("keys-action-unbind")]);
+        labels.extend([tr!("keys-action-spawn"), tr!("keys-action-cell"), tr!("keys-action-grid"), tr!("keys-action-send-to-grid"), tr!("keys-action-drawer"), tr!("keys-action-send-to-drawer"), tr!("keys-action-unbind")]);
         let action_row = widgets::combo_row(&tr!("keys-action"), &labels, None);
         list.append(&action_row);
         let command_row = adw::EntryRow::new();
         command_row.set_title(&tr!("keys-command"));
         list.append(&command_row);
-        let number_row = adw::SpinRow::with_range(1.0, 20.0, 1.0);
+        let number_row = adw::SpinRow::with_range(1.0, PLACES as f64, 1.0);
         number_row.set_title(&tr!("keys-number"));
         number_row.set_focus_on_click(false);
         list.append(&number_row);
@@ -477,7 +495,11 @@ impl BindingDialog {
         action_row.set_selected(index(&start) as u32);
         match &start {
             Bound::Spawn(command) => command_row.set_text(command),
-            Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) => number_row.set_value(*n as f64),
+            Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) | Bound::SendToDrawer(n) => number_row.set_value(*n as f64),
+            Bound::Drawer(n, command) => {
+                number_row.set_value(*n as f64);
+                command_row.set_text(command);
+            }
             _ => {}
         }
 
@@ -590,15 +612,24 @@ impl BindingDialog {
             CELL_AT => Bound::Cell(self.number_row.value() as usize),
             GRID_AT => Bound::Grid(self.number_row.value() as usize),
             SEND_AT => Bound::SendToGrid(self.number_row.value() as usize),
+            DRAWER_AT => Bound::Drawer((self.number_row.value() as usize).min(DRAWERS), self.command_row.text().trim().to_owned()),
+            SEND_DRAWER_AT => Bound::SendToDrawer((self.number_row.value() as usize).min(DRAWERS)),
             UNBIND_AT => Bound::Unbind,
             i => Bound::Action(*Action::ALL.get(i).unwrap_or(&Action::ALL[0])),
         }
     }
 
     fn validate(&self) {
+        let top = highest(self.action_row.selected() as usize) as f64;
+        if self.number_row.adjustment().upper() != top {
+            let value = self.number_row.value().min(top);
+            self.number_row.set_range(1.0, top);
+            self.number_row.set_value(value);
+        }
         let picked = self.action();
-        self.command_row.set_visible(matches!(picked, Bound::Spawn(_)));
-        self.number_row.set_visible(matches!(picked, Bound::Cell(_) | Bound::Grid(_) | Bound::SendToGrid(_)));
+        self.command_row.set_visible(matches!(picked, Bound::Spawn(_) | Bound::Drawer(..)));
+        self.command_row.set_title(&if matches!(picked, Bound::Drawer(..)) { tr!("keys-command-optional") } else { tr!("keys-command") });
+        self.number_row.set_visible(matches!(picked, Bound::Cell(_) | Bound::Grid(_) | Bound::SendToGrid(_) | Bound::Drawer(..) | Bound::SendToDrawer(_)));
         let checked = check(&self.combo_row.text(), known_key);
         let text = self.combo_row.text();
         self.shown.set_text(&match (self.capture.is_active(), self.partial.borrow().as_ref()) {
@@ -665,7 +696,7 @@ impl BindingDialog {
         let combo = captured(self.mod_key, logo, alt, ctrl, shift, &key);
         self.combo_row.set_text(&combo.text());
         self.capture.set_active(false);
-        if self.command_row.is_visible() && self.command_row.text().is_empty() {
+        if matches!(self.action(), Bound::Spawn(_)) && self.command_row.text().is_empty() {
             self.command_row.grab_focus();
         }
         glib::Propagation::Stop
@@ -690,6 +721,25 @@ mod tests {
         }
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_eq!(action_label("screenshot"), "화면 캡처"));
         assert_eq!(index(&Bound::Unbind), UNBIND_AT);
+        assert_eq!(index(&Bound::Drawer(2, String::new())), DRAWER_AT);
+        assert_eq!(index(&Bound::SendToDrawer(2)), SEND_DRAWER_AT);
+    }
+
+    #[test]
+    fn drawers_are_named_and_numbered() {
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(action_label("drawer:2"), "서랍 2 열고 닫기");
+            assert_eq!(action_label("drawer:2:foot -e htop"), "서랍 2 열고 닫기 (foot -e htop)");
+            assert_eq!(action_label("send-to-drawer:3"), "타일을 서랍 3에 넣기");
+        });
+        subline_i18n::with_lang(subline_i18n::Lang::En, || {
+            assert_eq!(action_label("drawer:2"), "Drawer 2 out or away");
+            assert_eq!(action_label("send-to-drawer:3"), "Tile into drawer 3");
+        });
+        assert!(valid(&Bound::Drawer(1, String::new())), "a drawer needs no command");
+        assert_eq!(highest(DRAWER_AT), DRAWERS);
+        assert_eq!(highest(SEND_DRAWER_AT), DRAWERS);
+        assert_eq!(highest(GRID_AT), PLACES);
     }
 
     #[test]

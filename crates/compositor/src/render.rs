@@ -104,6 +104,7 @@ impl Subline {
         let under_panel = crate::home::panel(&self.settings, self.grids.get(here.grid)).is_some();
         let mut front = self.fullscreen_in_front(here.display);
         front.extend(self.pip.windows().cloned());
+        front.extend(self.drawers_windows());
         let Subline { displays, grids, settings, drag, space, dialogs, input_method, window_fades, .. } = self;
         let Desk { shell, camera, motion, cells, comings, grid_cells, overview, highlight, tiles, moves, .. } = &mut *displays.list[here.display].desk;
         let scene = Scene::new(here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, comings, grid_cells, overview, space, dialogs);
@@ -271,7 +272,7 @@ fn cut(window: &Window, content: Rectangle<f64, Logical>, cell: Option<Rectangle
 /// `window` drawn from `origin` at `zoom`, its surfaces cut to `cut` while its popups go past it;
 /// off 1:1 through the sharp filter if `sharp`.
 #[allow(clippy::too_many_arguments)]
-fn window_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32, zoom: f64, sharp: bool, cut: Option<Rectangle<f64, Logical>>) -> Vec<ShellElement<R>>
+pub(crate) fn window_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32, zoom: f64, sharp: bool, cut: Option<Rectangle<f64, Logical>>) -> Vec<ShellElement<R>>
 where
     R: crate::bake::Bake,
 {

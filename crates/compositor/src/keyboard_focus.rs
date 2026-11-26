@@ -1,6 +1,6 @@
 //! Who the keyboard is for, decided in one place: a lock over everything, then a layer surface
 //! that asks for every key, then the shell's own text field, then a layer surface that was
-//! clicked, then a picture in picture window pressed, then the focused window. When the keyboard moves, the pointer's focus is worked out
+//! clicked, then a picture in picture window pressed, then a drawer's window, then the focused window. When the keyboard moves, the pointer's focus is worked out
 //! again where the cursor stands, without moving it; a press, the wheel and a lock work it out
 //! even while the cursor is hidden, since the last touch may have left it on another surface.
 
@@ -48,7 +48,7 @@ impl Subline {
         if let Some(surface) = self.layer_focus.as_ref().filter(|s| self.layer_takes_keys(s)) {
             return KeyboardOwner::Clicked(surface.clone());
         }
-        if let Some(surface) = self.pip_keys_surface() {
+        if let Some(surface) = self.pip_keys_surface().or_else(|| self.drawer_keys_surface()) {
             return KeyboardOwner::Window(Some(surface));
         }
         KeyboardOwner::Window(self.window_focus.clone())

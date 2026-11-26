@@ -342,3 +342,5 @@ control-key-preview = Key Preview
 control-screen-off = Screen Off After
 control-never = Never
 control-minutes = { $n } min
+drawer-empty-title = Drawer { $n }
+drawer-empty-hint = Empty. The next window to open comes here

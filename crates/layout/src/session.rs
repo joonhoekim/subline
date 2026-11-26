@@ -53,6 +53,19 @@ pub struct Saved {
     /// The rotation the built-in panel was locked at, in quarter turns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotation_lock: Option<u8>,
+    /// The windows the drawers held, by drawer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drawers: Vec<SavedDrawer>,
+}
+
+/// A drawer's window: a window out of every grid, kept in a numbered place.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedDrawer {
+    /// From 0.
+    pub drawer: usize,
+    pub app_id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maximized: bool,
 }
 
 impl Saved {

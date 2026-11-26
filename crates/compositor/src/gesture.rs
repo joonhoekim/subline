@@ -90,6 +90,7 @@ fn landed(action: EdgeAction, outcome: subline_gesture::EdgeOutcome, config: &su
         (EdgeAction::Notifications, _) => EdgeOutcome::Notifications,
         (EdgeAction::ControlCenter, _) => EdgeOutcome::ControlCenter,
         (EdgeAction::Keyboard, _) => EdgeOutcome::Keyboard,
+        (EdgeAction::Drawer, _) => EdgeOutcome::Drawer,
         (EdgeAction::Once, _) => EdgeOutcome::Action,
     }
 }
@@ -295,6 +296,9 @@ impl Subline {
                     if action == EdgeAction::Keyboard && self.osk.is_up() {
                         self.recognizer.set_ladder(Ladder::keyboard(&self.recognizer.config, false));
                     }
+                    if action == EdgeAction::Drawer {
+                        self.drawer_pull_begin(EdgeZone { edge, zone });
+                    }
                     if action == EdgeAction::Zoom {
                         self.recognizer.set_ladder(Ladder::zoom(&self.recognizer.config, self.whole_stage()));
                         if !self.desk().shell.whole {
@@ -315,6 +319,7 @@ impl Subline {
                             EdgeAction::DockHome => {}
                             EdgeAction::Zoom | EdgeAction::Notifications | EdgeAction::ControlCenter => self.top_edge_drag(action, progress),
                             EdgeAction::Keyboard => self.osk_edge_drag(progress),
+                            EdgeAction::Drawer => self.drawer_pull(progress),
                             EdgeAction::Once => {}
                         }
                     }
@@ -345,6 +350,12 @@ impl Subline {
                     }
                     if action == EdgeAction::DockHome {
                         self.dock_release(progress, velocity);
+                    }
+                    if action == EdgeAction::Drawer {
+                        if outcome == EdgeOutcome::Drawer && progress * self.recognizer.config.screen_mm.1 < self.recognizer.config.action_mm {
+                            self.cue(crate::feedback::Cue::Tick);
+                        }
+                        self.drawer_pull_end(zone, outcome == EdgeOutcome::Drawer, velocity);
                     }
                     if outcome == EdgeOutcome::Action
                         && let Some(bound) = self.edge_bounds[zone.edge as usize][zone.zone as usize].clone()

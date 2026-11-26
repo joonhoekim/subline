@@ -83,6 +83,7 @@ graph TB
     state["state.rs<br/>State·Subline<br/>relayout·reposition·layout_here<br/>insets·work_area"]
     fullscreen["fullscreen.rs<br/>전체 화면 창: 자리 덮어쓰기<br/>앞에 그리기·히트"]
     pip["pip/<br/>화면 속 화면: mod 규칙·구석·놓기<br/>place 쉬는 자리·크기, 순수<br/>touch 손가락·두 손가락·탭<br/>grab 앱의 move·resize, 포인터 잡기<br/>draw 그리기·손잡이"]
+    drawer["drawer/<br/>서랍: mod 상태·열기·넣기·꺼내기·엣지 끌기·복원<br/>place 엣지와 크기, 순수<br/>touch 줄의 단추·앱의 손가락<br/>draw 줄·창·바탕"]
   end
   subgraph shellsg["셸 화면"]
     surfaces["surfaces.rs<br/>표면 표 SURFACES<br/>Here·Cx·Draw·Fx·Parts·Memo"]
@@ -131,8 +132,9 @@ graph TB
   state --> grids --> layout
   state --> displays
   state --> fullscreen
-  state --> pip
-  protocols --> pip
+  state --> pip & drawer
+  protocols --> pip & drawer
+  gesture --> drawer
   outputs --> displays
   udev & headless --> outputs
   frame --> backend
@@ -244,6 +246,7 @@ classDiagram
 - **이동 곡선과 물러남** (rift-grid에서): `layout_here`가 쉬는 자리가 뛴 만큼을 `cell_settle()`(`moves.easing`)로 `Desk.motion`에 `shift_by`한다. `display_tick`의 `move_dip`이 틱마다 그 디스플레이의 움직임에서 남은 거리(칸 단위)를 재어 `subline_motion::dip(moves.zoom, 남은 거리)`를 카메라의 물러남 목표로 준다(손가락이 잡고 있으면 곧바로, 아니면 스프링). 칸 화면에서만, 움직임 줄이기가 꺼져 있을 때다. 창·데려가는 창·떠난 격자·빈 칸 표지(`cover_elements`가 `Scene::zoomed`로 놓는다)는 `camera.zoom()`으로 그려져 함께 물러난다. 빈 칸에 내려앉으면 `shell_changed`가 움직임이 멈춘 뒤에 보기를 홈으로 바꾸고(`displays_tick`이 멈춘 디스플레이마다 다시 부른다), 그래서 떠나는 창이 미끄러져 나간다.
 - **움직임 보이기** (rift-grid에서): 디스플레이마다 `Desk.moves`(`moves::Moves`)다. 이동 지도 `MoveMap`은 틱마다 그 디스플레이의 (격자, 지금 칸, 모양)을 지난번과 견줘 바뀌었거나 손가락이 화면을 잡고 있으면(`Desk.motion`이 `Drag`) 나타나고, 화면이 멈춘 뒤 `moves.map_ms`가 지나면 사라진다(그때를 `wake_at`으로 깬다. 기다리는 동안은 움직이는 중이 아니라 프레임을 부르지 않는다). 밝은 칸의 자리는 지금 칸에서 `Desk.motion`을 디스플레이 크기로 나눈 만큼 뺀 곳이라 따로 움직이지 않는다. 그리기와 IPC 상태의 `move_map`은 같은 `MoveMap::view`를 쓴다. 오버뷰에 있는 동안과 거기서 나오는 카메라가 움직이는 동안(`Moves.overview`)은 바뀜을 보기만 한다. 격자 바꾸기 `GridFade`는 `show_grid`가 격자를 바꾸기 전에 `moves_leaving`으로 그 디스플레이에 보이던 창과 공간의 자리를 받아 두고, `windows_elements`가 그것을 (1 − 진행)으로 흐리게 공간의 창 뒤에 그리며, 공간의 창은 진행만큼의 알파와 `lean`의 배율로 그린다. 떠난 창은 공간에 없으니 입력과 프레임 콜백은 받지 않는다. 데려가는 창은 `tiles_carry`(동작의 `move-column-*`)가 칸이 바뀐 뒤 `tiles_spring_from`으로 그 창 하나를 그려져 있던 자리에서 스프링으로 보내고 `Tiles.carried`로 적는다. 그동안 `Windows`는 그 창을 건너뛰고 `MoveMap` 자리의 `carried_elements`가 빈 칸의 표지 위에 그린다. 더 갈 칸이 없는 이동은 `move_blocked`(키는 `focus_towards`가 `Layout::focus`의 false로, 손가락은 `swipe_update`가 이웃 없이 러버밴드가 이동 임계를 넘을 때 끌기마다 한 번) 하나로 간다: 틱, `Moves.blocked`(`Blocked`, 막힌 방향과 사라지는 빛, 지도 뒤에 그린다), 키에서는 그 축의 `Desk.motion`을 던져 밀렸다 돌아오게 한다. IPC 상태의 `blocks`(횟수)와 `edge_lit`(빛이 남은 방향)이 그것을 보인다.
 - **화면 속 화면**: 배치 모델도 격자도 모른다. `Subline.pip`(`pip::Pip`: 창마다 `Entry`(디스플레이, 구석, 붙지 않을 때의 자리 `free`(움직일 수 있는 폭에 대한 비), 치워 둔 쪽, 그리기를 멈췄는지 `paused`, 앱에 청한 크기, 그려지는 크기의 `Slide` 둘과 쉬는 자리에서 떨어진 `Motion` 둘, 규칙으로 됐는지, 잡혔는지), 키를 가진 창, 손가락, 두 손가락)가 창을 갖는다. 규칙은 `subline_config::pip`(내장 규칙과 `[pip] rules`의 glob)이고 첫 커밋(`pip_rules_check`)과 그 뒤의 제목·app_id 바뀜(`pip_named`)에 한 번 본다(창의 user data `Picked`). 쉬는 자리와 크기의 계산은 순수한 `pip/place.rs`의 `Bounds`(구석이나 `free` 자리, 치워 두기, 던진 곳 `landing`, 붙지 않는 자리 `free_at`, 앱의 최소·최대와 작업 영역 안의 너비)다. 여백(`pip.margin`)과 탭(`pip.tab_mm`)은 `pip_bounds`가 설정에서 읽는다. 그려지는 사각형은 늘 쉬는 자리(지금 크기의 구석) + 움직임이라 크기가 바뀌어도 구석이 붙어 있고, 잡는 동안은 움직임이 손가락까지의 `Drag`, 놓으면 속도를 이은 스프링이다. 공간에는 `pip_place`가 그려지는 자리에 맨 앞으로 놓아 프레임 콜백·출력 enter가 다른 창처럼 가고, `window_at`과 `Windows`는 그 창을 건너뛴다. 히트는 그려지는 크기로 나눠 표면 좌표를 낸다(`pip_surface_under`). 앱의 `move`는 손가락이면 그 손가락(앱은 `cancel`을 듣는다. Smithay의 cancel은 터치 프레임 중에만 나가므로 그 손가락의 제자리 motion을 먼저 보낸다), 포인터면 `PipGrab`(Smithay `PointerGrab`, 놓을 때 `unset`)이 잡는다. 키는 `KeyboardOwner::Window`의 앞에서 `pip_keys_surface`가 가로채고, 다른 곳의 누르기(`focus_at`)나 칸 화면 포커스의 바뀜(`relayout`)이 돌려준다. 치워 둔 창은 `pip_pause_follow`가 `suspended` 상태를 보내고 `send_frames`가 `pip_paused`인 창을 건너뛴다. 닫힌 화면 속 화면은 `pip_owner`(창 바꾸기의 MRU `switcher.recent()`에서 같은 클라이언트, 없으면 같은 app_id)에게 `go_to_window`로 키보드를 넘긴다. 인식기가 앱의 손가락을 거둘 때(`CancelApp`)는 다른 표면처럼 화면 속 화면의 손가락도 놓는다.
+- **서랍**: 배치 모델도 격자도 모른다. `Subline.drawers`(`drawer::Drawers`: 번호마다 `Slot`(창, 나와 있는 디스플레이, 엣지, 나온 만큼의 `Reveal`, 최대화와 그 `Slide`, 멈췄는지, 청한 크기), 요즘 서랍, 키를 가진 창, 손가락, 엣지가 끄는 서랍, 지난 세션에서 기다리는 창)가 창을 갖는다. 자리와 크기는 순수한 `drawer/place.rs`의 `Bounds`(엣지에 붙거나 가운데, 몫과 최소, 최대화의 틈, 엣지 밖으로 물러난 자리 `drawn`, 손가락이 갈 거리 `travel`)이고 `drawer_bounds`가 설정(`drawer.*`)에서 읽는다. 열고 닫기는 `shown`을 겨누는 것뿐이고(`drawer_open`·`drawer_close`·`drawer_toggle`), 엣지 구역의 끌기(`EdgeAction::Drawer`, `gesture.rs`)는 `drawer_pull_begin`·`drawer_pull`·`drawer_pull_end`가 그 `Reveal`을 손가락에 붙든다. 넣기(`drawer_put_window`)는 창을 격자에서 빼고(`remove_window_anywhere`) 꺼내기(`drawer_take_out`)는 손에 든 격자에 더한다. 열린 빈 서랍은 `new_toplevel`이 격자에 넣기 전에 새 창을 받는다(`drawer_waiting`·`drawer_fill`). `relayout`이 부르는 `drawers_place`가 보이는 서랍의 창을 그려지는 자리에 공간의 맨 앞으로 놓고(그 창의 대화상자는 가운데에), 오버뷰에 든 디스플레이의 서랍을 닫고, 다 들어간 서랍의 창을 공간에서 빼며 `suspended`를 알린다(`drawers_pause_follow`). `window_at`과 `Windows`는 서랍의 창을 건너뛰고, 히트는 `drawer_at`(줄의 단추, 몸, 팝업)과 `drawer_surface_under`가 한다. 줄은 셸의 것(`SurfaceId::DrawerBar`), 몸은 앱의 것(`SurfaceId::Drawer`)이라 표면 표에 두 줄이다. 키는 `KeyboardOwner::Window`의 앞에서 `drawer_keys_surface`가 가로채고(화면 속 화면 다음), 다른 곳의 누르기(`focus_at`)나 칸 화면 포커스의 바뀜(`relayout`)이 돌려준다. 저장은 `session_changed`가 `Saved.drawers`에 싣고, 복원은 `drawers_restore`가 앱을 띄워 `session_window_ready`의 `drawer_back`이 돌아온 창을 넣는다.
 - **타일과 올 창의 자리**: 배치 모델(`subline-layout`)은 타일에 주는 것을 그대로 든다. 컴포지터는 `tile::Tile`을 준다: 창(`Window`)이거나 올 창의 자리(`Coming(id)`, `launch.rs`가 아이콘으로 연 앱에 만든다). `tile::Layout`이 모델의 배치를 감싸 셸이 창을 묻는 곳(`windows`, `active_window`, `add_window`, `remove_window`, `focus_window`, `locate`)에는 창으로 답하고, 타일을 묻는 곳(`tiles`, `active_tile`, `focus_tile`, `locate_tile`, `drop_tile`, `arrange`)에는 타일로 답한다. 타일의 id(`Tile::id`)는 창이 와도 그대로다: 자리를 채우는 창이 그 id를 받는다(`window_id_take`, `coming_fill`). 타일마다의 표현은 타일로 든다: 자리는 `Desk.cells`(창)와 `Desk.comings`(`launch::Carded`: 카드가 있는 타일과 그 칸, 앱), `Scene`의 `tiles`·`rect_of`·`coming_tiles`, 끌기는 `tiles.rs`의 `Lift { tile }`와 `Landing<Tile>`, 놓인 뒤의 스프링과 들린 크기는 id로(`Tiles.shifts`), 포커스 선과 흐림도 타일로(`Highlight`, 오버뷰에서 포커스가 빈 칸이면 선은 그 칸으로: `focus::Mark`, 칸의 자리는 `Desk.grid_cells`, 그리기는 `overview_elements`의 `cell_elements`). 창에만 있는 것(configure, 공간에 놓기, 전체 화면, 화면 속 화면, 대화상자, 텍스트 입력, 배치 복원)은 창을 돌고 올 창의 자리를 건너뛴다. "여기 아무것도 없다"는 타일로 센다(`has_windows`, `grids_prune`, 불변식).
 - **창이 오고 갈 때**: `Subline.window_fades`(`window_fades::WindowFades`). 실행 카드 없이 온 창은 `new_toplevel`이 `appear`로 적고(세션 복원 중이 아니면) 첫 버퍼를 그린 커밋에서 `drew`가 `Reveal`을 연다(그때 격자에도 대화상자에도 없으면, 곧 화면 속 화면이면 뺀다). `windows_elements`가 `shown`만큼 흐리고 `grown`만큼 가운데를 축으로 줄여 그린다. 닫힌 창은 `toplevel_destroyed`가 지우기 전에 `window_ghost`로 그 디스플레이의 그려진 자리(`tile_rect`와 `tile_shift`), 카메라 줌과 표면들의 그림을 받는다. 그림은 표면의 `RendererSurfaceState`를 통째로 가져온 것(`Kept`)이라 렌더러가 이미 들여온 텍스처와 버퍼가 남는다. CPU로 그리는 headless는 텍스처가 클라이언트의 메모리를 읽으므로 공유 메모리 버퍼의 픽셀을 그때 복사한다(`Bake::kept_texture`가 렌더러마다 고른다). 클라이언트가 한꺼번에 끊기면 wl_surface가 toplevel보다 먼저 없어지고 그때 렌더러의 훅이 그림을 버리므로, `new_toplevel`이 그 표면에 먼저 단 훅(`window_surface_gone`)이 그 앞에서 가져다 둔다. 지운 뒤 `window_ghost_placed`가 `Desk.motion`의 지금 값을 기준으로 적어, 그 뒤로 칸 화면이 움직이는 만큼 함께 간다. 유령은 공간에 없어 손가락과 프레임 콜백을 받지 않고, 창들 앞, 포커스 선 뒤에 `ShellElement::Kept`로 그린다. 남은 창의 자리는 `tiles_change`(`new_toplevel`, `remove_window_anywhere`)가 바꾸기 전의 `drawn_tiles`로 `tiles_spring_from`한다. 대화상자는 부모의 격자와 디스플레이(`drawn_grid`)로 다루고, 그릴 때와 유령을 받을 때 부모의 `tile_shift`를 쓴다(`dialog_parent`). 대화상자가 다른 크기로 그리면(`dialog_resized`, 창의 user data `DialogSize`) 커밋이 `relayout`해 다시 놓고 화면 크기를 알린다. 전체 화면을 켜고 끌 때(`set_fullscreen`, 칸 화면을 오가는 `fullscreen_view_changed`)는 바꾸기 전에 `window_turn`이 그려진 사각형을 `Turn`으로 적고, 그리는 쪽(`windows_elements`, `fullscreen_elements`)이 `turned`로 그 사각형과 지금 놓인 사각형(크기는 앱에 청한 `laid_size`) 사이를 구하여 `turned_elements`(버퍼가 덮도록 배율, 잘라 내기 `ShellElement::Turned`)로 그린다. 앞에 그리던 창(전체 화면)의 유령은 `Ghost.front`로 `fullscreen_elements`가 그린다. 새 크기를 늦게 그리는 창도 돈다: `layout_here`가 보이는 창에 다른 크기를 청하면 `window_resized`가 `Resize`로 적고(움직임 줄이기, 전체 화면, 아직 그리지 않은 창은 빼고) 50 ms(`LATE`) 뒤에 다시 그리게 한다. 그때까지 앱이 그 크기로 커밋하지 않았으면(`drew_asked`: 청한 크기와 앱이 받고 커밋한 크기) 그리는 쪽(`windows_elements`, `carried_elements`)의 `late_elements`가 그려진 사각형에서 놓인 사각형으로 스프링하고, 그 순간의 모습을 텍스처로 구워(`Resize.picture`, `bake_into`) 사각형을 덮고 잘라 그린다. 크기를 받은 커밋 뒤에도 창의 많은 부분을 맡은 표면(넓이의 4분의 1 이상, 브라우저의 내용 하위 표면)의 크기가 바뀔 때까지(최대 1 s, `FOLLOW`) 옛 모습이 덮고 있다가 80 ms(`FADE`)에 걸쳐 살아 있는 버퍼 위에서 사라진다. IPC의 디스플레이 상태 `late`가 그 진행이다. 빨리 그리는 앱(이 태블릿에서는 브라우저도 40 ms 안)에는 아무 일도 없다.
 
@@ -258,7 +261,7 @@ classDiagram
 | 3 | 두 디스플레이가 한 격자를 보이지 않고, 디스플레이마다 제 것인 격자를 보인다. | 확인 |
 | 4 | 없다(2026-11-06): 격자 아닌 워크스페이스 방식이 없어져, 모든 격자가 같은 방식이라는 규칙도 없다. 번호는 다른 문서가 가리키는 대로 둔다. | |
 | 5 | 각 격자의 모델이 온전하다(`Layout::check`: 칸 수가 줄 × 칸, 칸의 창과 `tiles`의 짝, 분할 비율과 타일이 칸을 겹침 없이 채우는지). `Cell.windows`는 `tiles`에서 나오므로 `tiles`를 바꾸면 `sync()`를 부른다. | 확인 |
-| 6 | 창은 한 격자에만 있고 대화상자와 겹치지 않는다. 공간에 놓인 창은 모두 어느 격자에 있거나 대화상자나 화면 속 화면이다. 화면 속 화면 창은 한 번만 있고 격자·대화상자·전체 화면에 없으며, 키를 받는 화면 속 화면 창은 화면 속 화면이다. 격자가 없는 번호에는 창이 없고, 창이 있는 격자마다 꽂힌 디스플레이가 있다. | 확인 |
+| 6 | 창은 한 격자에만 있고 대화상자와 겹치지 않는다. 공간에 놓인 창은 모두 어느 격자에 있거나 대화상자나 화면 속 화면이나 서랍의 창이다. 화면 속 화면 창은 한 번만 있고 격자·대화상자·전체 화면에 없으며, 키를 받는 화면 속 화면 창은 화면 속 화면이다. 서랍의 창도 한 서랍에만 있고 격자·대화상자·전체 화면·화면 속 화면에 없으며, 키를 받는 서랍의 창은 서랍에 있고, 한 디스플레이에 나와 있는 서랍은 하나다. 격자가 없는 번호에는 창이 없고, 창이 있는 격자마다 꽂힌 디스플레이가 있다. | 확인 |
 | 7 | 디스플레이는 목록에 한 번, 자리를 가진 디스플레이와 미러가 겹치지 않고, 미러의 원본은 자리를 가진 디스플레이다. 디스플레이마다 기억한 격자는 하나다. | 확인 |
 | 8 | `Layout.cell`, `Desk.cells`·`grid_cells`·`last_rest`는 같은 디스플레이를 다시 배치한 뒤에만 맞다. 오버뷰와 타일 코드가 이것을 읽는다. | 확인 못 함(맞는 값을 따로 알 길이 없다) |
 | 9 | 디스플레이마다인 상태는 `Desk`의 필드뿐이다. 입력 상태 가운데 디스플레이마다인 것은 `Desk` 안의 손가락(`tiles`·`dock`의 터치, `shell.panel`의 손가락과 밀기)이고, 인식기, `drag`·`edge`·`swipe`·`shell_touch`·`shell_pointer`·`top_zone`, 홈의 스크롤은 전역이다. 전역 입력이 맞는 것은 입력이 먼저 `focus_display`를 부르기 때문이다. | 타입 |
@@ -358,14 +361,16 @@ sequenceDiagram
 | `Modal` | `greeter.rs`, `lock/` | 전역 `greeter`·`lock` | 10 |
 | `Dock` | `dock.rs` | `Desk.dock` | 11 |
 | `Pip` | `pip/` | 전역 `pip` | 12 |
+| `DrawerBar` | `drawer/touch.rs` | 전역 `drawers` | 13 (나와 있는 서랍의 줄과 빈 서랍. 그리기는 `Drawer`가 함께 한다) |
+| `Drawer` | `drawer/` | 전역 `drawers` | 14 (서랍의 창 위의 손가락: 앱에 넘긴다) |
 | `Fullscreen` | `fullscreen.rs` | 전역 `fullscreen`(창 목록) | (창의 차지로) |
 | `Hints` | `dock.rs` | (터치 디스플레이의 핸들·힌트) | |
-| `Top` | `layers.rs` | 출력의 layer 지도 | 13 |
+| `Top` | `layers.rs` | 출력의 layer 지도 | 15 |
 | `Home` | `home/` | 전역 `home`, `Desk.home_baked` | `home/touch.rs`의 `HomeTouch`(전역 `home.touch`) |
 | `Cover` | `empty.rs` | `Desk.empty` | |
-| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 14 |
-| `Overview` | `overview.rs` | `Desk.overview` | 15 |
-| `Windows` | `render.rs`, `focus.rs`, `window_fades.rs` | 공간, `Desk.highlight`, 전역 `window_fades` | 16 |
+| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 16 |
+| `Overview` | `overview.rs` | `Desk.overview` | 17 |
+| `Windows` | `render.rs`, `focus.rs`, `window_fades.rs` | 공간, `Desk.highlight`, 전역 `window_fades` | 18 |
 | `Bottom`, `Background` | `layers.rs` | 출력의 layer 지도 | |
 | `Wallpaper` | `wallpaper.rs` | `Desk.wallpaper` | |
 
@@ -498,6 +503,7 @@ graph TB
 | 자세히의 줄 가운데 `−` 값 `+`인 것 | **걸음 줄** (`detail::Kind::Step`, `Row::step`·`ladder`·`scale`, 단추 `Hit::Step`) | 슬라이더(`Slider`)와 다르다: 한 번에 한 걸음 |
 | 화면에 보이는 색 | **grade** (`subline_color::Grade`: 행렬과 반전과 흰색의 밝기 `white`, 옛 `Look`. 셸의 모양 묶음 `Look`과 겹쳐 바꿨다), 그것이 가는 것은 **fade**(`Fade`), 디스플레이마다 행렬을 어디서 하는지는 **path**(`color::Path`: ctm·lut·shader·none), 화이트 포인트의 곡선을 어디서 하는지는 **curve**(`color::Curve`: degamma·lut·shader·none), 셰이더가 받는 것은 **tint**(`shader::Tint`) | 셸의 강조색은 accent, 포커스 선의 색은 border |
 | 격자 밖에서 디스플레이의 구석에 떠 있는 창 | **pip** (`pip/`, `Subline.pip`, `pip_*`, 규칙 `subline_config::pip`) | 사람에게 보이는 이름은 "화면 속 화면" |
+| 창 하나를 격자 밖에 담아 두는 번호 있는 자리 | **drawer**, 한국어로 서랍 (`drawer/`, `Subline.drawers`, `drawer_*`·`drawers_*`, 자리 하나는 `Slot`, 줄의 단추 `Button`, 닿은 곳 `Part`, 묶음 `Bound::Drawer`·`Bound::SendToDrawer`, 엣지 동작 `EdgeAction::Drawer`) | 열기·닫기(창을 보이고 감춘다: open, close, 코드에서는 out·away)와 넣기·꺼내기(타일이 드나든다: put, take out)는 다른 말이다 |
 | 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴 | **tray** (제공 층의 `providers::tray`: `Tray`·`Item`·`Menu`·`TrayCommand`, 패널 탭의 `panel/tray/`: `TrayView`) | 항목의 상태는 `providers::tray::Status`(상단 바의 `status.rs`와 다르다) |
 | 셸이 찍는 사진의 대상(디스플레이, 모든 디스플레이, 창, 영역) | **shot** (`screenshot.rs`의 `Shot`, `Subline.shots`, IPC `shot`) | 클라이언트가 청하는 복사는 capture(`capture.rs`) |
 | Wi-Fi 망에 이을 때 묻는 카드(비밀번호, 숨은 망의 이름과 보안) | **join** (`control_center/join.rs`의 `Join`, `Subline.join`, IPC 상태의 `join`) | 패널 위, 화상 키보드 위쪽 자리에 선다. 셸 입력란(`Field`)의 `WifiName`·`WifiPassword` |

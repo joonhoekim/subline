@@ -285,7 +285,7 @@ impl Subline {
             ShotTarget::Display(Some(name)) => Shot::Display(named(name)?),
             ShotTarget::Display(None) => Shot::Display(self.current_output().or(self.main_output()).cloned().ok_or("no display")?),
             ShotTarget::All => Shot::All,
-            ShotTarget::Window(Some(id)) => Shot::Window(self.grids.windows().chain(self.pip.windows()).find(|w| window_id(w) == *id).cloned().ok_or_else(|| format!("no window {id}"))?),
+            ShotTarget::Window(Some(id)) => Shot::Window(self.grids.windows().chain(self.pip.windows()).chain(self.drawers.windows()).find(|w| window_id(w) == *id).cloned().ok_or_else(|| format!("no window {id}"))?),
             ShotTarget::Window(None) => Shot::Window(self.layout().active_window().cloned().ok_or("no window has the keyboard")?),
             ShotTarget::Region { output, rect: [x, y, w, h] } => {
                 if *w <= 0 || *h <= 0 {

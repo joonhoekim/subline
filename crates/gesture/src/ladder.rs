@@ -125,7 +125,7 @@ impl EdgeAction {
             EdgeAction::Notifications | EdgeAction::ControlCenter => Ladder::panel(config),
             EdgeAction::DockHome => Ladder::dock_home(config),
             EdgeAction::Keyboard => Ladder::keyboard(config, true),
-            EdgeAction::Once => Ladder::once(config),
+            EdgeAction::Drawer | EdgeAction::Once => Ladder::once(config),
         }
     }
 }

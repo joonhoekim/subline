@@ -47,6 +47,8 @@ impl Label for Action {
             Action::MaximizeTile => tr!("action-maximize-tile"),
             Action::ToggleFullscreen => tr!("action-toggle-fullscreen"),
             Action::CloseWindow => tr!("action-close-window"),
+            Action::ToggleDrawer => tr!("action-toggle-drawer"),
+            Action::SendToDrawer => tr!("action-send-to-drawer"),
             Action::ToggleDock => tr!("action-toggle-dock"),
             Action::Home => tr!("action-home"),
             Action::Overview => tr!("action-overview"),

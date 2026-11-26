@@ -214,6 +214,7 @@ impl Subline {
         });
         self.fullscreen_forget(window);
         self.remove_window_anywhere(window);
+        self.drawer_drop(window);
         let taken: Vec<Corner> = self.pip.entries.iter().filter(|e| e.output == output && e.stashed.is_none()).map(|e| e.corner).collect();
         let corner = Corner::ORDER.into_iter().find(|c| !taken.contains(c)).unwrap_or(Corner::BottomRight);
         let mut e = Entry { window: window.clone(), output: output.clone(), corner, free: None, stashed: None, paused: false, size: None, w: Slide::at(0.0), h: Slide::at(0.0), x: Motion::Still, y: Motion::Still, held: false };
