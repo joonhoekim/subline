@@ -601,6 +601,42 @@ fn control_scrolled() {
     shoot(&c, &dir, "29-control-scrolled", None);
 }
 
+/// A finger from `from` to `to` (as fractions of the display), from `t0`, not let go.
+fn moved(c: &Compositor, t0: u64, from: (f64, f64), to: (f64, f64)) {
+    let events: Vec<_> = common::drag(from, to, 320)
+        .into_iter()
+        .skip(1)
+        .map(|(t, x, y)| (t0 + t, 0, "motion", (x, y)))
+        .collect();
+    c.replay_events(&events);
+}
+
+#[test]
+fn tile_lifted() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    let b = c.open("test.b", BLUE);
+    drawn(&c, &[&a, &b]);
+    c.replay_events(&[(0, 0, "down", (0.49, 0.5))]);
+    c.wait_held();
+    moved(&c, 700_000, (0.49, 0.5), (0.7, 0.6));
+    shoot(&c, &dir, "30-tile-lifted", None);
+}
+
+#[test]
+fn capture_drawn() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let w = c.open("test.a", BLUE);
+    drawn(&c, &[&w]);
+    c.action(Action::Screenshot);
+    wait_for("capture mode", || c.state().capture);
+    c.replay_events(&[(0, 0, "down", (0.2, 0.3))]);
+    moved(&c, 0, (0.2, 0.3), (0.6, 0.55));
+    shoot(&c, &dir, "31-capture-drawn", None);
+}
+
 /// One pair's difference: pixels where any channel differs, the largest channel difference,
 /// and the mean channel difference over every channel of every pixel.
 struct Difference {
