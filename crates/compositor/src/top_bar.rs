@@ -690,8 +690,8 @@ impl Subline {
                     Spot::Wifi => Some(Detail::Wifi),
                     Spot::Bluetooth => Some(Detail::Bluetooth),
                     Spot::Vpn => Some(Detail::Vpn),
-                    Spot::Power if self.providers.power.profile.is_some() => Some(Detail::PowerMode),
-                    Spot::Power | Spot::Mark | Spot::Clock => None,
+                    Spot::Power => Some(Detail::Power),
+                    Spot::Mark | Spot::Clock => None,
                 };
                 self.cc_open_at(detail);
                 self.request_redraw();

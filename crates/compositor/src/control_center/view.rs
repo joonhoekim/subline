@@ -406,23 +406,8 @@ impl crate::panel::Panel {
         let icons = icons_layout(cx.settings);
         let per_row = if icons { ICONS_PER_ROW } else { 2 };
         let (pill_w, pill_h) = if icons { ((inner - (per_row as i32 - 1) * GAP) / per_row as i32, ICON_D + 6 + line_h(FONT_SMALL, ts)) } else { ((inner - GAP) / 2, two_lines_h(ts, PILL_H)) };
-        let slider_h = SLIDER_H.max(line_h(FONT, ts) + 18);
         for row in &SLIDERS {
-            let full = Rectangle::new((x, y).into(), (inner, slider_h).into());
-            let label = self.cc.label_w.map_or(SLIDER_LABEL, |(_, w)| w);
-            let end = if row.detail.is_some() { CHEVRON } else { 0 };
-            let track = Rectangle::new((x + label, y + (slider_h - TRACK_H) / 2).into(), (inner - label - KNOB_D / 2 - end, TRACK_H).into());
-            body.sliders.push((row.slider, Point::from((x, y + slider_h / 2)), track));
-            let reach = Rectangle::new((track.loc.x - SLIDER_REACH, y).into(), (track.size.w + 2 * SLIDER_REACH, slider_h).into());
-            if let Some(detail) = row.detail {
-                let from = reach.loc.x + reach.size.w;
-                body.hits.push((Rectangle::new((from, y).into(), (full.loc.x + full.size.w - from, slider_h).into()), Hit::More(detail)));
-            }
-            if row.slider == Slider::Volume {
-                body.hits.push((Rectangle::new(full.loc, (reach.loc.x - full.loc.x, slider_h).into()), Hit::Mute));
-            }
-            body.hits.push((reach, Hit::Slider(row.slider)));
-            y += slider_h;
+            y += self.cc_slider_row(&mut body, row.slider, row.detail, x, y, inner, ts);
         }
         y += GAP;
         let tiles = &self.cc.tiles;
@@ -464,6 +449,40 @@ impl crate::panel::Panel {
         }
         body.h = y - top;
         body
+    }
+
+    /// A slider's row laid into `body` at `y`: its name (the volume's mutes), its track, and the ›
+    /// to `more` where it has one. How high the row is.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn cc_slider_row(&self, body: &mut Body, slider: Slider, more: Option<super::Detail>, x: i32, y: i32, inner: i32, ts: f64) -> i32 {
+        let slider_h = SLIDER_H.max(line_h(FONT, ts) + 18);
+        let full = Rectangle::new((x, y).into(), (inner, slider_h).into());
+        let label = self.cc.label_w.map_or(SLIDER_LABEL, |(_, w)| w);
+        let end = if more.is_some() { CHEVRON } else { 0 };
+        let track = Rectangle::new((x + label, y + (slider_h - TRACK_H) / 2).into(), (inner - label - KNOB_D / 2 - end, TRACK_H).into());
+        body.sliders.push((slider, Point::from((x, y + slider_h / 2)), track));
+        let reach = Rectangle::new((track.loc.x - SLIDER_REACH, y).into(), (track.size.w + 2 * SLIDER_REACH, slider_h).into());
+        if let Some(detail) = more {
+            let from = reach.loc.x + reach.size.w;
+            body.hits.push((Rectangle::new((from, y).into(), (full.loc.x + full.size.w - from, slider_h).into()), Hit::More(detail)));
+        }
+        if slider == Slider::Volume {
+            body.hits.push((Rectangle::new(full.loc, (reach.loc.x - full.loc.x, slider_h).into()), Hit::Mute));
+        }
+        body.hits.push((reach, Hit::Slider(slider)));
+        slider_h
+    }
+
+    /// The sliders of `body`: each its name and its meter, at the held value while held.
+    pub(super) fn cc_sliders_draw(&self, providers: &Providers, body: &Body, canvas: &mut Canvas) {
+        let held = self.cc.slider;
+        for (slider, at, track) in &body.sliders {
+            let row = slider.row();
+            let value = (row.value)(providers);
+            let shown = held.filter(|h| h.0 == *slider).map(|h| h.1).or(value).unwrap_or(0.0);
+            canvas.text((row.name)(providers), FONT, *at, pal().muted);
+            canvas.meter(*track, shown, value.is_some());
+        }
     }
 
     pub(crate) fn cc_size(&self, cx: &Cx, kit: &PageKit) -> Size<i32, Logical> {
@@ -662,14 +681,7 @@ impl crate::panel::Panel {
                 _ => {}
             }
         }
-        let held = self.cc.slider;
-        for (slider, at, track) in &body.sliders {
-            let row = slider.row();
-            let value = (row.value)(providers);
-            let shown = held.filter(|h| h.0 == *slider).map(|h| h.1).or(value).unwrap_or(0.0);
-            canvas.text((row.name)(providers), FONT, *at, pal().muted);
-            canvas.meter(*track, shown, value.is_some());
-        }
+        self.cc_sliders_draw(providers, body, canvas);
         if let (Some(card), Some(m)) = (body.media, media) {
             let text_w = card.size.w - 2 * PAD - 3 * (MEDIA_BUTTON + 4);
             let one = Block { width: text_w, lines: 1, bold: false };

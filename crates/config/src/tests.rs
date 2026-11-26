@@ -605,3 +605,11 @@ fn motion_reads_the_old_flag_and_the_saver_only_reduces_it() {
     let out = edit("[appearance]\nreduce_motion = true\ntext_scale = 1.2\n", "appearance.motion", Some(Value::Choice("off"))).unwrap();
     assert!(!out.contains("reduce_motion") && out.contains("motion = \"off\"") && out.contains("text_scale"), "{out}");
 }
+
+#[test]
+fn the_scale_is_written_even_at_its_default() {
+    let text = edit("version = 1\n", "display.scale", Some(Value::Number(2.0))).unwrap();
+    assert!(text.contains("scale = 2"), "unset, it is worked out from the panel: {text}");
+    assert!(!edit(&text, "display.scale", None).unwrap().contains("scale"), "taken out when asked");
+}
+

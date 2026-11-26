@@ -448,7 +448,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Detail,
         closes: false,
         radio: None,
-        detail: Some(Detail::PowerMode),
+        detail: Some(Detail::Power),
         there: |_| true,
     },
     TileRow {

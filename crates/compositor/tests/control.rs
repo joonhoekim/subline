@@ -316,21 +316,54 @@ fn the_sliders_are_over_the_tiles_and_brightness_has_its_switches() {
     assert!(brightness[1] < volume[1] && volume[1] + volume[3] <= first[1], "{brightness:?} {volume:?} {first:?}");
     c.keep_still("sliders-first");
 
-    c.cc_tap("more:brightness");
-    wait_for("the detail", || (detail(&c)? == "brightness").then_some(()));
+    c.cc_tap("more:display");
+    wait_for("the detail", || (detail(&c)? == "display").then_some(()));
     c.wait_still();
     let names: Vec<String> = c.cc().rows.into_iter().map(|r| r.name).collect();
-    assert_eq!(names, ["자동 밝기", "야간 조명", "화이트 포인트", "설정 앱에서 더 보기"]);
+    assert_eq!(names, ["자동 밝기", "배율", "글자 크기", "다크 모드", "야간 조명", "야간 조명 색온도", "화이트 포인트", "흰색의 밝기", "설정 앱에서 더 보기"]);
+    c.keep_still("display-detail");
+    let value = |name: &str| row(&c, name).map(|r| r.text);
+    assert_eq!(value("글자 크기").as_deref(), Some("100%"));
+    c.cc_tap("step:글자 크기:+");
+    wait_for("the text a step bigger", || c.config_text().contains("text_scale = 1.1").then_some(()));
+    wait_for("its row says so", || (value("글자 크기")? == "110%").then_some(()));
+    c.wait_still();
+    c.cc_tap("step:글자 크기:-");
+    wait_for("and back", || (value("글자 크기")? == "100%").then_some(()));
+    c.wait_still();
+    let held_off = |c: &Compositor, name: &str| !c.cc().hits.iter().any(|h| h.name.starts_with(&format!("step:{name}:")));
+    assert!(held_off(&c, "야간 조명 색온도") && held_off(&c, "흰색의 밝기"), "nothing to step while what they belong to is off");
+    let inside = c.cc();
+    let slider = inside.hits.iter().find(|h| h.name == "slider:brightness").expect("the detail has the slider too").rect;
+    let first = inside.hits.iter().find(|h| h.name == "row:자동 밝기").unwrap().rect;
+    assert!(slider[1] + slider[3] <= first[1], "over its rows: {slider:?} {first:?}");
+    assert!(!inside.hits.iter().any(|h| h.name.starts_with("more:")), "no › inside");
     c.cc_tap("row:야간 조명");
     wait_for("night light on", || c.state().color.night.then_some(()));
     wait_for("its row lit", || row(&c, "야간 조명").filter(|r| r.on).map(|_| ()));
+    assert!(!held_off(&c, "야간 조명 색온도"));
+    c.cc_tap("step:야간 조명 색온도:-");
+    wait_for("warmer by a step", || c.config_text().contains("temperature = 3000").then_some(()));
     c.cc_tap("row:화이트 포인트");
     wait_for("the white point reduced", || (c.state().color.white == 800).then_some(()));
+    c.cc_tap("step:흰색의 밝기:-");
+    wait_for("a step further", || (c.state().color.white == 700).then_some(()));
+    c.wait_still();
+
+    let before = c.outputs().outputs[0].scale;
+    c.cc_tap("step:배율:+");
+    wait_for("the row ahead of the screen", || (value("배율")? == format!("{}%", ((before + 0.25) * 100.0).round())).then_some(()));
+    wait_for("the scale set once the steps stopped", || ((c.outputs().outputs[0].scale - (before + 0.25)).abs() < 1e-9).then_some(()));
+    c.wait_still();
+    c.cc_tap("step:배율:-");
+    wait_for("and back", || ((c.outputs().outputs[0].scale - before).abs() < 1e-9).then_some(()));
+    c.wait_still();
     c.cc_tap("row:야간 조명");
     wait_for("night light off again", || (!c.state().color.night).then_some(()));
     c.cc_tap("row:자동 밝기");
     wait_for("automatic brightness written", || c.config_text().contains("auto_brightness = true").then_some(()));
-    assert!(row(&c, "화이트 포인트").is_some_and(|r| r.on && r.text == "80%"));
+    assert!(row(&c, "화이트 포인트").is_some_and(|r| r.on));
+    assert_eq!(row(&c, "흰색의 밝기").map(|r| r.text).as_deref(), Some("70%"), "the level is its own row's");
     c.keep_still("brightness-detail");
 }
 
@@ -344,11 +377,17 @@ fn sound_details_set_the_default_device() {
     wait_for("the devices", || c.cc().rows.iter().any(|r| r.kind == "item").then_some(()));
     let rows = c.cc().rows;
     let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(names.first(), Some(&"출력"), "{names:?}");
+    assert_eq!(names[..2], ["키 소리", "출력"], "{names:?}");
     assert!(names.contains(&"입력"), "{names:?}");
-    assert_eq!(rows.iter().filter(|r| r.on).count(), 2, "a default output and input: {rows:?}");
+    let input = names.iter().position(|n| *n == "입력").unwrap();
+    assert_eq!((names[input + 1], rows[input + 1].on, rows[input + 1].text.as_str()), ("마이크", true, "켜짐"), "the microphone leads its devices: {rows:?}");
+    assert_eq!(rows.iter().filter(|r| r.on).count(), 3, "a default output and input, and the microphone live: {rows:?}");
     c.keep_still("sound");
-    let other = rows.iter().find(|r| r.kind == "item" && !r.on).expect("an output that is not the default");
+    c.cc_tap("row:마이크");
+    wait_for("muted by its row", || system.wpctl_log().contains("set-mute @DEFAULT_AUDIO_SOURCE@ toggle").then_some(()));
+    wait_for("its row says so", || (row(&c, "마이크")?.text == "음소거").then_some(()));
+    let rows = c.cc().rows;
+    let other = rows.iter().find(|r| r.kind == "item" && !r.on && r.name != "마이크" && r.name != "키 소리").expect("an output that is not the default");
     c.cc_tap(&format!("row:{}", other.name));
     wait_for("made the default", || system.wpctl_log().contains("set-default 80").then_some(()));
 
@@ -411,6 +450,15 @@ fn airplane_mode_and_the_microphone() {
     let rect = |name: &str| state.hits.iter().find(|h| h.name == name).unwrap().rect;
     let (slider, more) = (rect("slider:volume"), rect("more:sound"));
     assert!(more[2] >= 48 && more[0] >= slider[0] + slider[2], "the › is a finger wide, beside the slider: {more:?} {slider:?}");
+
+    c.cc_tap("more:sound");
+    wait_for("the sound's detail", || (detail(&c)? == "sound").then_some(()));
+    c.wait_still();
+    let sets = |log: String| log.matches("set-volume @DEFAULT_AUDIO_SINK@").count();
+    let before = sets(system.wpctl_log());
+    c.cc_tap("slider:volume");
+    wait_for("the volume set from inside the detail", || (sets(system.wpctl_log()) > before).then_some(()));
+    assert_eq!(detail(&c).as_deref(), Some("sound"), "the detail stays");
 }
 
 #[test]
@@ -650,10 +698,13 @@ fn the_power_mode_is_picked_in_its_detail() {
     open(&c);
     wait_for("the daemon read", || (tile(&c, "power_mode")? == (Some(false), "균형".into())).then_some(()));
     c.cc_tap("tile:power_mode");
-    wait_for("its detail by a tap", || (detail(&c)? == "power_mode").then_some(()));
+    wait_for("its detail by a tap", || (detail(&c)? == "power").then_some(()));
     c.wait_still();
     let rows = c.cc().rows;
-    assert_eq!(rows.iter().map(|r| (r.name.as_str(), r.on)).collect::<Vec<_>>(), [("절전", false), ("균형", true), ("성능", false), ("설정 앱에서 더 보기", false)]);
+    assert_eq!(rows.iter().map(|r| (r.name.as_str(), r.on)).collect::<Vec<_>>(), [("절전", false), ("균형", true), ("성능", false), ("화면 꺼짐", false), ("설정 앱에서 더 보기", false)]);
+    assert_eq!(row(&c, "화면 꺼짐").map(|r| r.text).as_deref(), Some("5분"));
+    c.cc_tap("step:화면 꺼짐:+");
+    wait_for("the next rung, not the next minute", || c.config_text().contains("idle_off_min = 10").then_some(()));
     c.keep_still("power-mode");
     c.cc_tap("row:성능");
     wait_for("asked of the daemon", || system.called("ActiveProfile performance").then_some(()));

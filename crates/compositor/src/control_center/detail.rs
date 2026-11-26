@@ -29,8 +29,8 @@ pub enum Detail {
     Keyboard,
     Haptics,
     WhitePoint,
-    Brightness,
-    PowerMode,
+    Display,
+    Power,
     Vpn,
     Motion,
 }
@@ -41,21 +41,23 @@ pub(super) struct DetailRow {
     pub title: fn() -> String,
     /// The tile whose state its switch shows and whose tap it is.
     pub switch: Option<Tile>,
+    /// The slider over its rows: what the detail is about is turned here too.
+    pub slider: Option<super::items::Slider>,
     pub rows: fn(&Providers, &Settings) -> Vec<Row>,
 }
 
 pub(super) static DETAILS: [DetailRow; 11] = [
-    DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), rows: wifi_rows },
-    DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), rows: bluetooth_rows },
-    DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, rows: sound_rows },
-    DetailRow { detail: Detail::Shaders, id: "shaders", title: || tr!("control-screen-shader"), switch: Some(Tile::ScreenShader), rows: shader_rows },
-    DetailRow { detail: Detail::Keyboard, id: "keyboard", title: || tr!("control-keyboard"), switch: Some(Tile::Keyboard), rows: keyboard_rows },
-    DetailRow { detail: Detail::Haptics, id: "haptics", title: || tr!("control-haptics"), switch: Some(Tile::Haptics), rows: haptics_rows },
-    DetailRow { detail: Detail::WhitePoint, id: "white_point", title: || tr!("control-white-point"), switch: Some(Tile::WhitePoint), rows: white_rows },
-    DetailRow { detail: Detail::Brightness, id: "brightness", title: || tr!("control-brightness"), switch: None, rows: brightness_rows },
-    DetailRow { detail: Detail::PowerMode, id: "power_mode", title: || tr!("control-power-mode"), switch: None, rows: profile_rows },
-    DetailRow { detail: Detail::Vpn, id: "vpn", title: || tr!("control-vpn"), switch: Some(Tile::Vpn), rows: vpn_rows },
-    DetailRow { detail: Detail::Motion, id: "motion", title: || tr!("control-motion"), switch: None, rows: motion_rows },
+    DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), slider: None, rows: wifi_rows },
+    DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), slider: None, rows: bluetooth_rows },
+    DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, slider: Some(super::items::Slider::Volume), rows: sound_rows },
+    DetailRow { detail: Detail::Shaders, id: "shaders", title: || tr!("control-screen-shader"), switch: Some(Tile::ScreenShader), slider: None, rows: shader_rows },
+    DetailRow { detail: Detail::Keyboard, id: "keyboard", title: || tr!("control-keyboard"), switch: Some(Tile::Keyboard), slider: None, rows: keyboard_rows },
+    DetailRow { detail: Detail::Haptics, id: "haptics", title: || tr!("control-haptics"), switch: Some(Tile::Haptics), slider: None, rows: haptics_rows },
+    DetailRow { detail: Detail::WhitePoint, id: "white_point", title: || tr!("control-white-point"), switch: Some(Tile::WhitePoint), slider: None, rows: white_rows },
+    DetailRow { detail: Detail::Display, id: "display", title: || tr!("control-display"), switch: None, slider: Some(super::items::Slider::Brightness), rows: display_rows },
+    DetailRow { detail: Detail::Power, id: "power", title: || tr!("control-power"), switch: None, slider: None, rows: power_rows },
+    DetailRow { detail: Detail::Vpn, id: "vpn", title: || tr!("control-vpn"), switch: Some(Tile::Vpn), slider: None, rows: vpn_rows },
+    DetailRow { detail: Detail::Motion, id: "motion", title: || tr!("control-motion"), switch: None, slider: None, rows: motion_rows },
 ];
 
 impl Detail {
@@ -78,6 +80,8 @@ pub(super) enum Kind {
     Note,
     /// To the settings app's page.
     More,
+    /// A value with a − and a + beside it.
+    Step,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -113,6 +117,10 @@ pub(super) enum Act {
     /// The white point reduced to this level, turned on if it was off.
     White(f64),
     Settings(&'static str),
+    /// What a tap on this tile does.
+    Tile(Tile),
+    /// This display's scale, set once the steps have stopped coming.
+    Scale(f64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -125,15 +133,57 @@ pub(super) struct Row {
     pub act: Option<Act>,
     /// Connected, or the default.
     pub on: bool,
+    /// A step row's − and +: what each does, none at that end or while the row is held off.
+    pub steps: [Option<Act>; 2],
 }
 
 impl Row {
     fn item(key: String, name: String, sub: String, mark: Mark, act: Option<Act>, on: bool) -> Self {
-        Self { key, kind: Kind::Item, name, sub, mark, act, on }
+        Self { key, kind: Kind::Item, name, sub, mark, act, on, steps: [None, None] }
     }
 
     fn line(kind: Kind, name: String) -> Self {
-        Self { key: format!("{kind:?}:{name}"), kind, name, sub: String::new(), mark: Mark::None, act: None, on: false }
+        Self { key: format!("{kind:?}:{name}"), kind, name, sub: String::new(), mark: Mark::None, act: None, on: false, steps: [None, None] }
+    }
+
+    /// A switch of the settings: tapped, it is written the other way.
+    fn flag(settings: &Settings, key: &'static str, name: String, sub: String) -> Self {
+        let on = settings.flag(key);
+        Self::item(key.to_owned(), name, sub, if on { Mark::Check } else { Mark::None }, Some(Act::Flag(key, !on)), on)
+    }
+
+    /// A number of the settings (what the file says) stepped by `step` within the knob's range,
+    /// shown as `text` writes it; `live` false, it is held off: what it belongs to is off.
+    fn step(settings: &Settings, key: &'static str, name: String, step: f64, text: fn(f64) -> String, live: bool) -> Self {
+        let (min, max) = match subline_config::Knob::get(key).map(|k| &k.kind) {
+            Some(subline_config::Kind::Number { min, max }) => (*min, *max),
+            _ => (f64::MIN, f64::MAX),
+        };
+        let now = settings.number(key);
+        // From a value between two steps, the nearest step that way; written without the
+        // error steps of a tenth gather.
+        let snap = |v: f64| ((v / step).round() * step * 1e6).round() / 1e6;
+        let (down, up) = (snap(((now / step) - 1e-6).ceil() * step - step).max(min), snap(((now / step) + 1e-6).floor() * step + step).min(max));
+        let act = |to: f64| (live && (to - now).abs() > 1e-9).then_some(Act::Number(key, to));
+        Self { key: key.to_owned(), kind: Kind::Step, name, sub: text(now), mark: Mark::None, act: None, on: false, steps: [act(down), act(up)] }
+    }
+
+    /// A number of the settings stepped along `ladder`'s rungs (ascending), from a value off the
+    /// ladder to the nearest rung that way.
+    fn ladder(settings: &Settings, key: &'static str, name: String, ladder: &[f64], text: fn(f64) -> String) -> Self {
+        let now = settings.number(key);
+        let down = ladder.iter().rev().find(|r| **r < now - 1e-9).map(|r| Act::Number(key, *r));
+        let up = ladder.iter().find(|r| **r > now + 1e-9).map(|r| Act::Number(key, *r));
+        Self { key: key.to_owned(), kind: Kind::Step, name, sub: text(now), mark: Mark::None, act: None, on: false, steps: [down, up] }
+    }
+
+    /// The scale of the display the panel is on, a quarter a step within what a finger can
+    /// still use: below 1 is the settings app's, behind its confirmation.
+    fn scale(now: f64) -> Self {
+        // From outside the range (a scale under 1 set in the settings app) a step comes into it.
+        let step = |to: f64, back: bool| (if back { to < now - 1e-9 } else { to > now + 1e-9 }).then_some(Act::Scale(to));
+        let (down, up) = ((((now * 4.0) - 1e-6).ceil() / 4.0 - 0.25).clamp(SCALE.0, SCALE.1), (((now * 4.0) + 1e-6).floor() / 4.0 + 0.25).clamp(SCALE.0, SCALE.1));
+        Self { key: SCALE_ROW.to_owned(), kind: Kind::Step, name: tr!("control-scale"), sub: percent(now), mark: Mark::None, act: None, on: false, steps: [step(down, true), step(up, false)] }
     }
 
     fn more(page: &'static str) -> Self {
@@ -234,17 +284,20 @@ fn icon(name: &str) -> &'static str {
     subline_services::bluetooth::icon(name.trim_end_matches("-symbolic"))
 }
 
-fn sound_rows(p: &Providers, _: &Settings) -> Vec<Row> {
+fn sound_rows(p: &Providers, settings: &Settings) -> Vec<Row> {
     let s = &p.sound;
-    let mut rows = Vec::new();
-    if s.sinks.is_empty() && s.sources.is_empty() {
-        rows.push(Row::line(Kind::Note, tr!("control-unavailable")));
-    }
-    for (title, devices, default) in [(tr!("control-output"), &s.sinks, s.default_sink), (tr!("control-input"), &s.sources, s.default_source)] {
-        if devices.is_empty() {
+    let mut rows = vec![Row::flag(settings, "keyboard.sound", tr!("control-key-sound"), String::new())];
+    for (input, title, devices, default) in [(false, tr!("control-output"), &s.sinks, s.default_sink), (true, tr!("control-input"), &s.sources, s.default_source)] {
+        let muted = p.audio.mic_muted.filter(|_| input);
+        if devices.is_empty() && muted.is_none() {
             continue;
         }
         rows.push(Row::line(Kind::Section, title));
+        // The microphone comes with its devices, which are read late too: nothing above moves.
+        if let Some(muted) = muted {
+            let sub = if muted { tr!("control-muted") } else { tr!("control-on") };
+            rows.push(Row::item("microphone".to_owned(), tr!("control-microphone"), sub, if muted { Mark::None } else { Mark::Check }, Some(Act::Tile(Tile::Microphone)), !muted));
+        }
         for d in devices {
             let on = default == Some(d.id);
             let mark = if on { Mark::Check } else { Mark::None };
@@ -283,7 +336,10 @@ pub(super) fn profile_name(profile: &str) -> String {
     }
 }
 
-fn profile_rows(p: &Providers, _: &Settings) -> Vec<Row> {
+/// Minutes of no input until the screen goes off, as the detail steps them; 0 is never.
+const IDLE_OFF: [f64; 9] = [0.0, 1.0, 2.0, 3.0, 5.0, 10.0, 15.0, 30.0, 60.0];
+
+fn power_rows(p: &Providers, settings: &Settings) -> Vec<Row> {
     let mut rows: Vec<Row> = PROFILES
         .into_iter()
         .filter(|profile| p.power.profiles.iter().any(|have| have == profile))
@@ -292,9 +348,10 @@ fn profile_rows(p: &Providers, _: &Settings) -> Vec<Row> {
             Row::item(format!("profile:{profile}"), profile_name(profile), String::new(), if on { Mark::Check } else { Mark::None }, (!on).then_some(Act::Profile(profile)), on)
         })
         .collect();
-    if rows.is_empty() {
-        rows.push(Row::line(Kind::Note, tr!("control-unavailable")));
+    if let Some((on, end)) = p.power.charge_limit {
+        rows.push(Row::item("charge_limit".to_owned(), tr!("control-charge-limit"), format!("{end}%"), if on { Mark::Check } else { Mark::None }, Some(Act::Tile(Tile::ChargeLimit)), on));
     }
+    rows.push(Row::ladder(settings, "display.idle_off_min", tr!("control-screen-off"), &IDLE_OFF, |m| if m <= 0.0 { tr!("control-never") } else { tr!("control-minutes", n = m.round() as i64) }));
     rows.push(Row::more("power"));
     rows
 }
@@ -353,6 +410,11 @@ fn keyboard_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
         let mark = if on { Mark::Check } else { Mark::None };
         rows.push(Row::item(format!("show:{value}"), name(), about(), mark, (!on).then_some(Act::Choice("keyboard.show", value)), on));
     }
+    rows.push(Row::flag(settings, "keyboard.sound", tr!("control-key-sound"), String::new()));
+    if settings.flag("haptics.enabled") {
+        rows.push(Row::flag(settings, "haptics.keys", tr!("control-key-haptics"), String::new()));
+    }
+    rows.push(Row::flag(settings, "keyboard.preview", tr!("control-key-preview"), String::new()));
     rows.push(Row::more("osk"));
     rows
 }
@@ -363,6 +425,9 @@ const STRENGTHS: [(&str, fn() -> String, [f64; 3]); 2] = [("haptics.strength", |
 fn haptics_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
     let mut rows = Vec::new();
     for (key, title, steps) in STRENGTHS {
+        if key == "haptics.key_strength" {
+            rows.push(Row::flag(settings, "haptics.keys", tr!("control-key-haptics"), String::new()));
+        }
         rows.push(Row::line(Kind::Section, title()));
         let now = settings.number(key);
         let names: [fn() -> String; 3] = [|| tr!("control-haptics-soft"), || tr!("control-haptics-medium"), || tr!("control-haptics-strong")];
@@ -398,25 +463,38 @@ fn white_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
     rows
 }
 
-/// What changes how bright the screen looks besides the slider: each a switch of the settings,
-/// tapped on and off.
-fn brightness_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
-    let switches: [(&'static str, fn() -> String, fn(&Settings) -> String); 3] = [
-        ("display.auto_brightness", || tr!("control-auto-brightness"), |_| tr!("control-auto-brightness-about")),
-        ("night.enabled", || tr!("control-night-light"), |s| format!("{} K", s.number("night.temperature").round())),
-        ("white_point.enabled", || tr!("control-white-point"), |s| percent(s.number("white_point.level"))),
-    ];
-    let mut rows: Vec<Row> = switches
-        .into_iter()
-        .map(|(key, name, sub)| {
-            let on = settings.flag(key);
-            Row::item(key.to_owned(), name(), sub(settings), if on { Mark::Check } else { Mark::None }, Some(Act::Flag(key, !on)), on)
-        })
-        .collect();
-    rows.push(Row::more("displays"));
-    rows
+/// The key of the scale's row, which is the display's and no setting's: `cc_detail_body` puts
+/// the display's own scale in its place.
+pub(super) const SCALE_ROW: &str = "display.scale";
+/// The scales the detail steps between.
+const SCALE: (f64, f64) = (1.0, 3.0);
+
+/// The display's quick settings under its slider.
+fn display_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
+    let (night, white) = (settings.flag("night.enabled"), settings.flag("white_point.enabled"));
+    let schedule = if settings.choice("night.schedule") == "times" { format!("{}–{}", settings.text("night.from"), settings.text("night.to")) } else { String::new() };
+    vec![
+        Row::flag(settings, "display.auto_brightness", tr!("control-auto-brightness"), tr!("control-auto-brightness-about")),
+        Row::scale(settings.number(SCALE_ROW)),
+        Row::step(settings, "appearance.text_scale", tr!("control-text-size"), 0.1, percent, true),
+        Row::flag(settings, "appearance.dark", tr!("control-dark-style"), String::new()),
+        Row::flag(settings, "night.enabled", tr!("control-night-light"), schedule),
+        Row::step(settings, "night.temperature", tr!("control-night-temperature"), 500.0, |k| format!("{} K", k.round()), night),
+        Row::flag(settings, "white_point.enabled", tr!("control-white-point"), String::new()),
+        Row::step(settings, "white_point.level", tr!("control-white-level"), 0.1, percent, white),
+        Row::more("displays"),
+    ]
 }
 
+/// A step row's − or + at its right end, a finger wide, with the value between the two.
+fn step_button(row: Rectangle<i32, Logical>, up: bool) -> Rectangle<i32, Logical> {
+    let right = row.loc.x + row.size.w;
+    let x = if up { right - STEP_BUTTON } else { right - 2 * STEP_BUTTON - STEP_VALUE };
+    Rectangle::new((x, row.loc.y).into(), (STEP_BUTTON, row.size.h).into())
+}
+
+const STEP_BUTTON: i32 = 44;
+const STEP_VALUE: i32 = 64;
 const HEAD_H: i32 = 44;
 const BACK_W: i32 = 44;
 const ROW_H: i32 = 52;
@@ -434,17 +512,31 @@ impl crate::panel::Panel {
             body.hits.push((Rectangle::new((x + inner - super::view::SWITCH.0 - PAD, top).into(), (super::view::SWITCH.0 + PAD, head_h).into()), Hit::Switch(detail)));
         }
         let mut y = top + head_h + GAP;
+        if let Some(slider) = row.slider {
+            y += self.cc_slider_row(&mut body, slider, None, x, y, inner, ts) + GAP;
+        }
         let item_h = two_lines_h(ts, ROW_H);
-        for (i, r) in (row.rows)(providers, cx.settings).into_iter().enumerate() {
+        let has = self.cc.has;
+        let scale = self.cc.scale_wanted.map_or(has.scale, |(scale, _)| scale);
+        let rows = (row.rows)(providers, cx.settings).into_iter().filter(|r| has.motors || r.key != "haptics.keys").map(|r| if r.key == SCALE_ROW { Row::scale(scale) } else { r });
+        for (i, r) in rows.enumerate() {
             let h = match r.kind {
                 Kind::Section => line_h(FONT_SMALL, ts) + 14,
                 Kind::Item => item_h,
+                Kind::Step => ROW_H.max(line_h(FONT, ts) + 18),
                 Kind::Note => ROW_H.max(2 * line_h(FONT, ts) + 14),
                 Kind::More => ROW_H.max(line_h(FONT, ts) + 18),
             };
             let rect = Rectangle::new((x, y).into(), (inner, h).into());
             if r.act.is_some() {
                 body.hits.push((rect, Hit::Row(i)));
+            }
+            if r.kind == Kind::Step {
+                for (up, live) in [(false, r.steps[0].is_some()), (true, r.steps[1].is_some())] {
+                    if live {
+                        body.hits.push((step_button(rect, up), Hit::Step(i, up)));
+                    }
+                }
             }
             y += h + ROW_GAP;
             body.rows.push((rect, r));
@@ -454,8 +546,9 @@ impl crate::panel::Panel {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn cc_detail_draw(&self, _cx: &Cx, _providers: &Providers, facts: &CcFacts, detail: Detail, body: &Body, canvas: &mut Canvas, paint: &mut crate::text::Paint, ts: f64) {
+    pub(super) fn cc_detail_draw(&self, _cx: &Cx, providers: &Providers, facts: &CcFacts, detail: Detail, body: &Body, canvas: &mut Canvas, paint: &mut crate::text::Paint, ts: f64) {
         let row = detail.row();
+        self.cc_sliders_draw(providers, body, canvas);
         let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
         for (rect, hit) in &body.hits {
             match hit {
@@ -480,6 +573,20 @@ impl crate::panel::Panel {
                     let block = crate::text::Block { width: rect.size.w - 2 * PAD, lines: 2, bold: false };
                     let lines = if paint.width(&r.name, FONT) > block.width { 2 } else { 1 };
                     canvas.blocks.push((r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid - lines * line_h(FONT, ts) / 2)), pal().muted, block));
+                }
+                Kind::Step => {
+                    let live = r.steps.iter().any(Option::is_some);
+                    let (minus, plus) = (step_button(*rect, false), step_button(*rect, true));
+                    let value_w = minus.loc.x + minus.size.w..plus.loc.x;
+                    let value = paint.fit(&r.sub, FONT, value_w.end - value_w.start);
+                    let w = paint.width(&value, FONT);
+                    canvas.texts.push((value, FONT, Point::from((value_w.start + (value_w.end - value_w.start - w) / 2, mid)), if live { pal().white } else { pal().muted }, 1.0));
+                    for (button, icon, act) in [(minus, "list-remove-symbolic", &r.steps[0]), (plus, "list-add-symbolic", &r.steps[1])] {
+                        canvas.marks.push((icon, center(&button, MARK - 4), if act.is_some() { 1.0 } else { 0.3 }));
+                    }
+                    let name = paint.fit(&r.name, FONT, minus.loc.x - rect.loc.x - PAD - 8);
+                    canvas.text(name, FONT, Point::from((rect.loc.x + PAD, mid)), if live { pal().white } else { pal().muted });
+                    canvas.shape(*rect, ROW_RADIUS, pal().raised);
                 }
                 Kind::More => {
                     canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), role(Role::CcDetailOn));
@@ -532,9 +639,16 @@ impl crate::panel::Panel {
                     self.cc_tile_tap(cx, kit, tile);
                 }
             }
-            Hit::Row(i) => {
-                let Some(act) = rows.get(i).and_then(|r| r.act.clone()) else { return };
+            Hit::Row(_) | Hit::Step(..) => {
+                let act = match hit {
+                    Hit::Step(i, up) => rows.get(i).and_then(|r| r.steps[usize::from(up)].clone()),
+                    Hit::Row(i) => rows.get(i).and_then(|r| r.act.clone()),
+                    _ => None,
+                };
+                let Some(act) = act else { return };
                 match act {
+                    Act::Tile(tile) => self.cc_tile_tap(cx, kit, tile),
+                    Act::Scale(scale) => self.cc.scale_wanted = Some((scale, now)),
                     Act::Wifi(network) => {
                         let Some(device) = kit.providers.wifi_list.device.clone() else { return };
                         let key = network.key();
@@ -577,5 +691,49 @@ impl crate::panel::Panel {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn to(act: &Option<Act>) -> Option<f64> {
+        match act {
+            Some(Act::Number(_, v) | Act::Scale(v)) => Some(*v),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_step_row_steps_from_any_value_and_stops_at_the_ends() {
+        let at = |text: &str| {
+            let settings = Settings::parse(&format!("version = 1\n[appearance]\n{text}\n")).0;
+            let row = Row::step(&settings, "appearance.text_scale", String::new(), 0.1, percent, true);
+            (to(&row.steps[0]), to(&row.steps[1]))
+        };
+        assert_eq!(at(""), (Some(0.9), Some(1.1)));
+        assert_eq!(at("text_scale = 1.15"), (Some(1.1), Some(1.2)), "off the steps: the nearest that way");
+        assert_eq!(at("text_scale = 0.8"), (None, Some(0.9)));
+        assert_eq!(at("text_scale = 1.6"), (Some(1.5), None));
+        let settings = Settings::parse("version = 1\n").0;
+        let held = Row::step(&settings, "night.temperature", String::new(), 500.0, |k| k.to_string(), false);
+        assert_eq!(held.steps, [None, None], "held off while what it belongs to is off");
+        let ladder = |minutes: f64| {
+            let settings = Settings::parse(&format!("version = 1\n[display]\nidle_off_min = {minutes}\n")).0;
+            let row = Row::ladder(&settings, "display.idle_off_min", String::new(), &IDLE_OFF, |m| m.to_string());
+            (to(&row.steps[0]), to(&row.steps[1]))
+        };
+        assert_eq!([ladder(0.0), ladder(4.0), ladder(5.0), ladder(60.0)], [(None, Some(1.0)), (Some(3.0), Some(5.0)), (Some(3.0), Some(10.0)), (Some(30.0), None)]);
+    }
+
+    #[test]
+    fn the_scale_steps_by_quarters_and_comes_into_its_range() {
+        let at = |scale: f64| {
+            let row = Row::scale(scale);
+            (to(&row.steps[0]), to(&row.steps[1]))
+        };
+        assert_eq!([at(1.0), at(1.2), at(1.25), at(3.0)], [(None, Some(1.25)), (Some(1.0), Some(1.25)), (Some(1.0), Some(1.5)), (Some(2.75), None)]);
+        assert_eq!([at(0.5), at(4.0)], [(None, Some(1.0)), (Some(3.0), None)], "from outside, one step in");
     }
 }

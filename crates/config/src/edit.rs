@@ -40,7 +40,8 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
     let mut path: Vec<&str> = key.split('.').collect();
     let section = path.remove(0);
     let (name, within) = path.split_last().expect("knob keys are section.name");
-    match value.filter(|v| *v != knob.default) {
+    // An unset scale is worked out from the panel's density: the default written must stay.
+    match value.filter(|v| *v != knob.default || key == "display.scale") {
         Some(v) => {
             let new: toml_edit::Value = match v {
                 Value::Number(n) if n.fract() == 0.0 => (n as i64).into(),

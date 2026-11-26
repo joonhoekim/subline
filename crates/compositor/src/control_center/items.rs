@@ -102,7 +102,7 @@ pub(super) static SLIDERS: [SliderRow; 2] = [
         value: |p| Some(p.brightness().unwrap_or(0.5)),
         set: |kit, v| kit.providers.set_brightness(v.max(subline_power::DIMMEST)),
         feedback: false,
-        detail: Some(super::Detail::Brightness),
+        detail: Some(super::Detail::Display),
     },
     SliderRow {
         slider: Slider::Volume,

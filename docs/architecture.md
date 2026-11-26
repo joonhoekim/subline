@@ -495,6 +495,7 @@ graph TB
 | control center의 타일 | **Tile** (`control_center/tiles.rs`의 `Tile`·`TILES`, `TileRow`) | 옛 toggle(`TOGGLES`, `Hit::Toggle(i)`). 셸 화면의 타일(`tiles.rs`, bsp)과는 다른 것이다 |
 | control center의 타일을 여럿으로 나눈 것 | **page** (`CcView.page`·`pages`, 한 페이지의 타일 수 `view::per_page`, 점 `Hit::Page`, IPC 상태의 `page`) | 패널의 페이지(`PageId`), 설정 앱의 페이지와 다르다 |
 | 타일을 길게 눌러 판 안에 여는 것 | **Detail** (`control_center/detail.rs`의 `Detail`·`DETAILS`, 그 줄 `Row`), 깊이 `CcView.depth` | 설정 앱의 페이지와 다르다 |
+| 자세히의 줄 가운데 `−` 값 `+`인 것 | **걸음 줄** (`detail::Kind::Step`, `Row::step`·`ladder`·`scale`, 단추 `Hit::Step`) | 슬라이더(`Slider`)와 다르다: 한 번에 한 걸음 |
 | 화면에 보이는 색 | **grade** (`subline_color::Grade`: 행렬과 반전과 흰색의 밝기 `white`, 옛 `Look`. 셸의 모양 묶음 `Look`과 겹쳐 바꿨다), 그것이 가는 것은 **fade**(`Fade`), 디스플레이마다 행렬을 어디서 하는지는 **path**(`color::Path`: ctm·lut·shader·none), 화이트 포인트의 곡선을 어디서 하는지는 **curve**(`color::Curve`: degamma·lut·shader·none), 셰이더가 받는 것은 **tint**(`shader::Tint`) | 셸의 강조색은 accent, 포커스 선의 색은 border |
 | 격자 밖에서 디스플레이의 구석에 떠 있는 창 | **pip** (`pip/`, `Subline.pip`, `pip_*`, 규칙 `subline_config::pip`) | 사람에게 보이는 이름은 "화면 속 화면" |
 | 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴 | **tray** (제공 층의 `providers::tray`: `Tray`·`Item`·`Menu`·`TrayCommand`, 패널 탭의 `panel/tray/`: `TrayView`) | 항목의 상태는 `providers::tray::Status`(상단 바의 `status.rs`와 다르다) |

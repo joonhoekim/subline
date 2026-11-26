@@ -35,6 +35,8 @@ pub(super) enum Hit {
     Row(usize),
     /// A page of the tiles, by its dot.
     Page(usize),
+    /// A step row's − (false) or +, by the row's place.
+    Step(usize, bool),
 }
 
 /// What the control center shows of the rest of the shell, made for drawing it.
@@ -45,6 +47,18 @@ pub struct CcFacts {
     /// Each tile's state, by its place in `TILES`.
     pub tiles: Vec<(Option<bool>, String)>,
 }
+
+/// What a detail's rows need of the machine: without it they are left out.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Has {
+    /// Vibration motors.
+    pub motors: bool,
+    /// The scale of the display the panel is on.
+    pub scale: f64,
+}
+
+/// How long after the last step the scale is set.
+const SCALE_SETTLE: std::time::Duration = std::time::Duration::from_millis(600);
 
 /// A long press under way: a power item to be held, or a tile whose detail it opens.
 #[derive(Debug, Clone, Copy)]
@@ -98,15 +112,21 @@ pub struct CcView {
     pub(super) pages: usize,
     /// When the wheel last turned a page.
     pub(super) wheeled: Option<Instant>,
+    /// What this machine has that a detail's rows depend on.
+    pub(super) has: Has,
+    /// The scale stepped to and when: set once no step has come for a while, so the rows do
+    /// not move from under the finger between two steps.
+    pub(super) scale_wanted: Option<(f64, Instant)>,
 }
 
 impl CcView {
     /// Away, it forgets the power menu, the slider held and the detail.
-    fn tick(&mut self, shown: bool, tiles: Vec<Tile>, per_page: usize, now: Instant, omega: f64) {
+    fn tick(&mut self, shown: bool, tiles: Vec<Tile>, per_page: usize, has: Has, now: Instant, omega: f64) {
         if !shown {
-            *self = CcView { label_w: self.label_w, ..CcView::default() };
+            *self = CcView { label_w: self.label_w, has, ..CcView::default() };
             return;
         }
+        self.has = has;
         self.pages = tiles.len().div_ceil(per_page).max(1);
         self.tiles = tiles;
         let last = (self.pages - 1) as f64;
@@ -124,6 +144,12 @@ impl CcView {
         }
     }
 
+    /// The scale stepped to, once no step has come for a while or the panel is no longer shown:
+    /// taken, to be set.
+    pub(super) fn scale_due(&mut self, shown: bool, now: Instant) -> Option<f64> {
+        self.scale_wanted.take_if(|(_, at)| !shown || now.saturating_duration_since(*at) >= SCALE_SETTLE).map(|(scale, _)| scale)
+    }
+
     /// Long press `press` held long enough: what it holds, if the press is still the one
     /// holding it.
     fn held(&mut self, press: LongPress) -> Option<Hit> {
@@ -137,6 +163,7 @@ impl CcView {
             || self.depth.is_moving()
             || self.scroll.iter().any(|s| s.slide.motion.is_moving())
             || self.page.slide.motion.is_moving()
+            || self.scale_wanted.is_some()
     }
 
     /// A finger that held a turning page without turning it lifts: on to the nearer page.
@@ -224,9 +251,28 @@ impl Subline {
         let tiles = if shown > 0 { self.cc_tiles() } else { Vec::new() };
         let (frame, omega) = (self.frame, self.recognizer.config.spring_omega);
         let per_page = super::view::per_page(&self.settings);
-        for panel in self.panels_mut() {
+        let motors = self.haptics.has_motors();
+        let mut scales = Vec::new();
+        for display in &mut self.displays.list {
+            let panel = &mut display.desk.shell.panel;
             let shown = panel.shown(PanelKind::ControlCenter);
-            panel.cc.tick(shown, tiles.clone(), per_page, frame, omega);
+            let due = panel.cc.scale_due(shown, frame);
+            if let Some(scale) = due {
+                scales.push(subline_ipc::OutputChange { name: display.output.name(), scale: Some(scale), ..Default::default() });
+            }
+            // What was just asked for is shown until the display has it, a turn of the loop on.
+            let has = Has { motors, scale: due.unwrap_or_else(|| display.output.current_scale().fractional_scale()) };
+            panel.cc.tick(shown, tiles.clone(), per_page, has, frame, omega);
+        }
+        if !scales.is_empty() {
+            use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+            // Setting a display up is the backend's: asked of it once this tick is over.
+            let _ = self.loop_handle.insert_source(Timer::immediate(), move |_, _, state| {
+                if let Err(err) = state.outputs_set(&scales, false) {
+                    tracing::warn!(%err, "control center: scale");
+                }
+                TimeoutAction::Drop
+            });
         }
         let seeing = |s: &Self, detail| if screen { s.panels().filter(|p| p.shown(PanelKind::ControlCenter) && p.cc.detail == Some(detail)).count() } else { 0 };
         let (wifi, bluetooth, sound) = (seeing(self, Detail::Wifi), seeing(self, Detail::Bluetooth), seeing(self, Detail::Sound));
@@ -318,6 +364,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_stepped_scale_waits_for_the_steps_to_stop() {
+        let at = Instant::now();
+        let mut cc = CcView { scale_wanted: Some((1.25, at)), ..CcView::default() };
+        assert_eq!(cc.scale_due(true, at + SCALE_SETTLE - Duration::from_millis(1)), None, "another step may come");
+        cc.scale_wanted = Some((1.5, at + Duration::from_millis(400)));
+        assert_eq!(cc.scale_due(true, at + SCALE_SETTLE), None, "a step in between starts the wait again");
+        assert_eq!(cc.scale_due(true, at + Duration::from_millis(400) + SCALE_SETTLE), Some(1.5));
+        assert_eq!(cc.scale_due(true, at + Duration::from_secs(9)), None, "taken once");
+        cc.scale_wanted = Some((2.0, at));
+        assert_eq!(cc.scale_due(false, at), Some(2.0), "at once when the panel goes");
+    }
+
+    #[test]
     fn only_the_press_holding_an_item_lets_it_go() {
         let mut cc = CcView::default();
         let press = LongPress { at: Instant::now(), after: Duration::from_millis(500) };
@@ -334,10 +393,10 @@ mod tests {
         let now = Instant::now();
         let mut cc = CcView { power_menu: true, keys: true, slider: Some((Slider::Volume, 0.5)), ..CcView::default() };
         cc.open_detail(Detail::Wifi, now, 20.0);
-        cc.tick(true, Vec::new(), 12, now, 20.0);
+        cc.tick(true, Vec::new(), 12, Has::default(), now, 20.0);
         assert!(cc.power_menu || cc.detail.is_some());
         assert_eq!(cc.detail_shown(), Some(Detail::Wifi));
-        cc.tick(false, Vec::new(), 12, now, 20.0);
+        cc.tick(false, Vec::new(), 12, Has::default(), now, 20.0);
         assert!(!cc.power_menu && !cc.keys && cc.slider.is_none() && cc.detail.is_none());
     }
 
@@ -348,12 +407,12 @@ mod tests {
         let later = now + Duration::from_secs(2);
         cc.open_detail(Detail::Bluetooth, now, 20.0);
         assert_eq!(cc.body(), 1);
-        cc.tick(true, Vec::new(), 12, later, 20.0);
+        cc.tick(true, Vec::new(), 12, Has::default(), later, 20.0);
         cc.back(None, later, 20.0);
         assert_eq!(cc.body(), 0);
-        cc.tick(true, Vec::new(), 12, later, 20.0);
+        cc.tick(true, Vec::new(), 12, Has::default(), later, 20.0);
         assert_eq!(cc.detail, Some(Detail::Bluetooth), "still sliding away");
-        cc.tick(true, Vec::new(), 12, later + Duration::from_secs(5), 20.0);
+        cc.tick(true, Vec::new(), 12, Has::default(), later + Duration::from_secs(5), 20.0);
         assert_eq!(cc.detail, None);
     }
 

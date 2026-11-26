@@ -397,9 +397,9 @@ fn the_keyboard_tiles_detail_chooses_when_it_comes_by_itself() {
     compositor.cc_hold("tile:keyboard");
     wait_for("its detail", || (compositor.cc().detail.as_deref() == Some("keyboard")).then_some(()));
     compositor.wait_still();
-    let choices = |c: &Compositor| c.cc().rows.into_iter().filter(|r| r.kind == "item").collect::<Vec<_>>();
+    let choices = |c: &Compositor| c.cc().rows.into_iter().filter(|r| r.kind == "item").take(3).collect::<Vec<_>>();
     let rows = choices(&compositor);
-    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(compositor.cc().rows.iter().filter(|r| r.kind == "item").map(|r| r.name.as_str()).skip(3).collect::<Vec<_>>(), ["키 소리", "누른 키 크게 보기"], "then the keyboard's switches; no key vibration without a motor");
     assert!(rows[0].on && !rows[1].on && !rows[2].on, "auto by default");
 
     compositor.cc_tap(&format!("row:{}", rows[1].name));

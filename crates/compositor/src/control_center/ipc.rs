@@ -30,6 +30,7 @@ impl Subline {
                 Hit::Switch(_) => "switch".into(),
                 Hit::Row(i) => format!("row:{}", rows.get(i).map_or("", |r| r.name.as_str())),
                 Hit::Page(i) => format!("page:{i}"),
+                Hit::Step(i, up) => format!("step:{}:{}", rows.get(i).map_or("", |r| r.name.as_str()), if up { '+' } else { '-' }),
             };
             let hits = layout.hits().into_iter().map(|(r, hit)| subline_ipc::ControlHit { name: name(hit), rect: at(r) }).collect();
             let body = panel.cc.body();

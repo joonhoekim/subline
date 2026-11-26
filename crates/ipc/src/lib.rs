@@ -1387,7 +1387,7 @@ pub struct TrayRow {
 pub struct ControlState {
     /// The tiles shown, in order.
     pub tiles: Vec<ControlTile>,
-    /// The detail open: "wifi", "bluetooth", "sound", "shaders" or "keyboard".
+    /// The detail open, by its id in `control_center/detail.rs` ("wifi", "display", "sound", "power" …).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// What can be pressed in sight, and where (x, y, width, height from the display's corner):

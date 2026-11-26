@@ -35,8 +35,9 @@ impl crate::panel::Panel {
         self.cc_now(cx, kit, paint)
     }
 
-    fn slider_value(layout: &CcLayout, slider: Slider, x: f64) -> Option<f64> {
-        let (_, _, track) = layout.bodies.first()?.sliders.iter().find(|(s, _, _)| *s == slider)?;
+    /// `body`: the one the finger is on, as a detail has its slider too.
+    fn slider_value(layout: &CcLayout, body: usize, slider: Slider, x: f64) -> Option<f64> {
+        let (_, _, track) = layout.bodies.get(body)?.sliders.iter().find(|(s, _, _)| *s == slider)?;
         Some(((x - track.loc.x as f64) / track.size.w as f64).clamp(0.0, 1.0))
     }
 
@@ -62,7 +63,7 @@ impl crate::panel::Panel {
         let caught = gliding || sliding || turning && body == 0 && on_tiles;
         let hit = if caught { None } else { layout.hit(pos) };
         let row = match hit {
-            Some(Hit::Row(i)) => layout.bodies.get(1).and_then(|b| b.rows.get(i)).map(|(_, r)| r.key.clone()),
+            Some(Hit::Row(i) | Hit::Step(i, _)) => layout.bodies.get(1).and_then(|b| b.rows.get(i)).map(|(_, r)| r.key.clone()),
             _ => None,
         };
         self.cc.touch = Some(CcTouch { track: TouchTrack::new(slot, pos, cx.config.velocity_window_us), from, depth, way: None, row, tile: match hit {
@@ -71,7 +72,7 @@ impl crate::panel::Panel {
         }, caught, page, turning: false });
         match hit {
             Some(Hit::Slider(slider)) => {
-                if let Some(v) = Self::slider_value(&layout, slider, pos.x) {
+                if let Some(v) = Self::slider_value(&layout, body, slider, pos.x) {
                     self.cc_slide(cx, kit, slider, v);
                 }
             }
@@ -85,7 +86,8 @@ impl crate::panel::Panel {
     /// held, a scroll, a detail pulled back.
     pub(crate) fn cc_motion(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, t_us: u64, pos: Point<f64, Logical>, panel_moved: bool) -> bool {
         if let Some((slider, _)) = self.cc.slider {
-            if let Some(v) = self.cc_now(cx, kit, paint).and_then(|l| Self::slider_value(&l, slider, pos.x)) {
+            let body = self.cc.body();
+            if let Some(v) = self.cc_now(cx, kit, paint).and_then(|l| Self::slider_value(&l, body, slider, pos.x)) {
                 self.cc_slide(cx, kit, slider, v);
             }
             return true;
@@ -230,9 +232,9 @@ impl crate::panel::Panel {
                 kit.providers.send(crate::providers::SystemCommand::ToggleMute);
             }
             Hit::Slider(_) => {}
-            Hit::Back | Hit::Switch(_) | Hit::Row(_) => {
+            Hit::Back | Hit::Switch(_) | Hit::Row(_) | Hit::Step(..) => {
                 let rows: Vec<_> = layout.bodies.get(1).map(|b| b.rows.iter().map(|(_, r)| r.clone()).collect()).unwrap_or_default();
-                if let Hit::Row(i) = hit
+                if let Hit::Row(i) | Hit::Step(i, _) = hit
                     && rows.get(i).map(|r| &r.key) != touch.as_ref().and_then(|t| t.row.as_ref())
                 {
                     return true;

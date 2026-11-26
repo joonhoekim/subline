@@ -143,7 +143,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 fn reset_all(ui: &Ui, file: &Shared) {
     let settings = file.settings();
     let before: Vec<(&'static str, Value)> =
-        KNOBS.iter().filter_map(|k| settings.value(k.key).filter(|v| *v != k.default).map(|v| (k.key, v))).collect();
+        KNOBS.iter().filter_map(|k| settings.value(k.key).filter(|v| *v != k.default || k.key == "display.scale" && settings.is_set(k.key)).map(|v| (k.key, v))).collect();
     if before.is_empty() {
         ui.toast(&tr!("about-reset-nothing"));
         return;
