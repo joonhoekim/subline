@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<defs><clipPath id="l"><rect x="0" y="0" width="8.5" height="16"/></clipPath><clipPath id="r"><rect x="11.5" y="0" width="5" height="16"/></clipPath></defs>
+<g fill="#2e3436">
+<path id="b" fill-rule="evenodd" d="M2.500 4h9A1.500 1.500 0 0 1 13 5.500v5A1.500 1.500 0 0 1 11.500 12h-9A1.500 1.500 0 0 1 1 10.500v-5A1.500 1.500 0 0 1 2.500 4ZM2.500 5.500v5h9v-5Z" clip-path="url(#l)"/>
+<path fill-rule="evenodd" d="M2.500 4h9A1.500 1.500 0 0 1 13 5.500v5A1.500 1.500 0 0 1 11.500 12h-9A1.500 1.500 0 0 1 1 10.500v-5A1.500 1.500 0 0 1 2.500 4ZM2.500 5.500v5h9v-5Z" clip-path="url(#r)" opacity="0.4"/>
+<rect x="14" y="6.5" width="1.5" height="3" rx="0.75" opacity="0.4"/>
+<rect x="2.500" y="5.500" width="6" height="5"/>
+<rect x="9" y="1" width="2" height="14" rx="1"/></g>
+</svg>

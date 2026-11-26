@@ -75,6 +75,14 @@ fn name(tile: &str) -> String {
         "torch" => tr!("tile-torch"),
         "hotspot" => tr!("tile-hotspot"),
         "haptics" => tr!("tile-haptics"),
+        "resource_monitor" => tr!("tile-resource-monitor"),
+        "power_mode" => tr!("tile-power-mode"),
+        "grayscale" => tr!("tile-grayscale"),
+        "invert_colors" => tr!("tile-invert-colors"),
+        "vpn" => tr!("tile-vpn"),
+        "charge_limit" => tr!("tile-charge-limit"),
+        "reduce_motion" => tr!("tile-reduce-motion"),
+        "focus_dim" => tr!("tile-focus-dim"),
         other => other.to_owned(),
     }
 }

@@ -19,7 +19,10 @@ use crate::{
     touch::{LongPress, TouchTrack},
 };
 
-/// Let go below this much of the way in, a detail goes back to the tiles.
+/// How far past its first and last the tiles' page gives, in pages.
+const PAGE_GIVE: f64 = 0.15;
+/// After the wheel turned a page, how long it turns no other.
+const PAGE_WHEEL: std::time::Duration = std::time::Duration::from_millis(350);
 
 impl crate::panel::Panel {
     fn cc_now(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Option<CcLayout> {
@@ -54,7 +57,9 @@ impl crate::panel::Panel {
         if sliding {
             self.cc.depth.hold(depth);
         }
-        let caught = gliding || sliding;
+        let (page, turning) = self.cc.page.grab(now, 0.2);
+        let on_tiles = layout.bodies.first().and_then(|b| b.tiles).is_some_and(|r| r.to_f64().contains(pos));
+        let caught = gliding || sliding || turning && body == 0 && on_tiles;
         let hit = if caught { None } else { layout.hit(pos) };
         let row = match hit {
             Some(Hit::Row(i)) => layout.bodies.get(1).and_then(|b| b.rows.get(i)).map(|(_, r)| r.key.clone()),
@@ -63,7 +68,7 @@ impl crate::panel::Panel {
         self.cc.touch = Some(CcTouch { track: TouchTrack::new(slot, pos, cx.config.velocity_window_us), from, depth, way: None, row, tile: match hit {
             Some(Hit::Tile(tile)) => Some(tile),
             _ => None,
-        }, caught });
+        }, caught, page, turning: false });
         match hit {
             Some(Hit::Slider(slider)) => {
                 if let Some(v) = Self::slider_value(&layout, slider, pos.x) {
@@ -95,15 +100,26 @@ impl crate::panel::Panel {
         let Some(touch) = &mut self.cc.touch else { return false };
         touch.track.last = pos;
         let d = touch.track.moved();
-        if touch.way.is_none() && !panel_moved && d.x.hypot(d.y) > threshold {
+        let width = layout.clip.size.w.max(1) as f64;
+        if touch.way.is_none() && !touch.turning && !panel_moved && d.x.hypot(d.y) > threshold {
             if self.cc.hold.is_some_and(|h| !h.fired) {
                 self.cc.hold = None;
             }
+            let on_tiles = layout.bodies.first().and_then(|b| b.tiles).is_some_and(|r| r.to_f64().contains(touch.track.start));
+            touch.turning = self.cc.detail.is_none() && self.cc.pages > 1 && on_tiles && d.x.abs() > d.y.abs() && layout.clip.to_f64().contains(touch.track.start);
+        }
+        if touch.turning {
+            let raw = touch.page - d.x / width;
+            touch.track.velocity.push(t_us, raw);
+            self.cc.page.fit(0.0, (self.cc.pages - 1) as f64, PAGE_GIVE).drag(raw);
+            cx.redraw();
+            return true;
+        }
+        if touch.way.is_none() && !panel_moved && d.x.hypot(d.y) > threshold {
             let at_end = touch.from >= layout.scroll_max[body] - 0.5;
             let scrolls = layout.scroll_max[body] > 0.0 && layout.clip.to_f64().contains(touch.track.start);
             touch.way = Some(Way::of(d, in_detail, scrolls, at_end));
         }
-        let width = layout.clip.size.w.max(1) as f64;
         match touch.way {
             Some(Way::Back) => {
                 let raw = touch.depth - d.x / width;
@@ -123,6 +139,9 @@ impl crate::panel::Panel {
 
     pub(crate) fn cc_up(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, start: Point<f64, Logical>, tap: bool) -> bool {
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
+        if !self.cc.touch.as_ref().is_some_and(|t| t.turning) {
+            self.cc.page_settle(now, omega);
+        }
         if let Some((slider, _)) = self.cc.slider.take() {
             if slider.row().feedback {
                 cx.fx.push(Fx::Cue(crate::feedback::Cue::VolumeChange));
@@ -136,6 +155,14 @@ impl crate::panel::Panel {
         }
         let Some(layout) = self.cc_now(cx, kit, paint) else { return false };
         let body = self.cc.body();
+        if let Some(touch) = touch.as_ref().filter(|t| t.turning) {
+            let velocity = touch.track.velocity.velocity();
+            let (from, last) = (touch.page.round(), (self.cc.pages - 1) as f64);
+            let to = subline_gesture::projected(self.cc.page.value(now), velocity, cx.config.projection_decel_s).round().clamp(from - 1.0, from + 1.0).clamp(0.0, last);
+            self.cc.page.slide.go(to, velocity, now, omega);
+            cx.redraw();
+            return true;
+        }
         if let Some(touch) = &touch {
             match touch.way {
                 Some(Way::Back) => {
@@ -173,6 +200,10 @@ impl crate::panel::Panel {
         if !tap {
             return false;
         }
+        // A finger that went sideways tapped nothing, whether or not there were pages to turn.
+        if touch.as_ref().is_some_and(|t| t.track.moved().x.hypot(t.track.moved().y) > cx.mm(cx.config.move_threshold_mm)) {
+            return true;
+        }
         let Some(hit) = layout.hit(start) else { return true };
         match hit {
             Hit::Button(button) => (button.row().tap)(self, cx),
@@ -193,6 +224,7 @@ impl crate::panel::Panel {
                 _ => MediaCommand::PlayPause,
             }),
             Hit::More(detail) => self.cc.open_detail(detail, now, omega),
+            Hit::Page(page) => self.cc.page.slide.aim(page as f64, now, omega),
             Hit::Mute => {
                 kit.providers.audio.muted = !kit.providers.audio.muted;
                 kit.providers.send(crate::providers::SystemCommand::ToggleMute);
@@ -222,6 +254,7 @@ impl crate::panel::Panel {
         for scroll in &mut self.cc.scroll {
             scroll.settle(now, omega);
         }
+        self.cc.page_settle(now, omega);
         if self.cc.depth.is_held() {
             let back = self.cc.depth.value(now) < 0.5;
             self.cc.depth.aim(!back, now, omega);
@@ -232,8 +265,19 @@ impl crate::panel::Panel {
     pub(crate) fn cc_scroll(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, dy: f64) -> bool {
         let Some(layout) = self.cc_now(cx, kit, paint) else { return false };
         let body = self.cc.body();
-        if self.cc.touch.is_some() || dy == 0.0 || layout.scroll_max[body] <= 0.0 {
+        if self.cc.touch.is_some() || dy == 0.0 {
             return false;
+        }
+        if layout.scroll_max[body] <= 0.0 {
+            // A wheel sends a burst, a touchpad many small ones: one page for them all.
+            let now = Instant::now();
+            if self.cc.detail.is_some() || self.cc.power_menu || self.cc.pages < 2 || self.cc.wheeled.is_some_and(|at| now.duration_since(at) < PAGE_WHEEL) {
+                return false;
+            }
+            self.cc.wheeled = Some(now);
+            let to = (self.cc.page.slide.target + dy.signum()).clamp(0.0, (self.cc.pages - 1) as f64);
+            self.cc.page.slide.aim(to, now, cx.config.spring_omega);
+            return true;
         }
         let slide = &mut self.cc.scroll[body].slide;
         let target = (slide.target + dy).clamp(0.0, layout.scroll_max[body]);
@@ -247,6 +291,11 @@ impl crate::panel::Panel {
         match row.tap {
             Tap::Page(tap) => tap(kit),
             Tap::Shell(_) => cx.fx.push(Fx::Tile(tile)),
+            Tap::Detail => {
+                if let Some(detail) = row.detail {
+                    self.cc.open_detail(detail, Instant::now(), cx.config.spring_omega);
+                }
+            }
         }
         if row.closes {
             self.cc_close(cx);

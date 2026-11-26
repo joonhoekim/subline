@@ -30,6 +30,8 @@ pub enum Detail {
     Haptics,
     WhitePoint,
     Brightness,
+    PowerMode,
+    Vpn,
 }
 
 pub(super) struct DetailRow {
@@ -41,7 +43,7 @@ pub(super) struct DetailRow {
     pub rows: fn(&Providers, &Settings) -> Vec<Row>,
 }
 
-pub(super) static DETAILS: [DetailRow; 8] = [
+pub(super) static DETAILS: [DetailRow; 10] = [
     DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), rows: wifi_rows },
     DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), rows: bluetooth_rows },
     DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, rows: sound_rows },
@@ -50,6 +52,8 @@ pub(super) static DETAILS: [DetailRow; 8] = [
     DetailRow { detail: Detail::Haptics, id: "haptics", title: || tr!("control-haptics"), switch: Some(Tile::Haptics), rows: haptics_rows },
     DetailRow { detail: Detail::WhitePoint, id: "white_point", title: || tr!("control-white-point"), switch: Some(Tile::WhitePoint), rows: white_rows },
     DetailRow { detail: Detail::Brightness, id: "brightness", title: || tr!("control-brightness"), switch: None, rows: brightness_rows },
+    DetailRow { detail: Detail::PowerMode, id: "power_mode", title: || tr!("control-power-mode"), switch: None, rows: profile_rows },
+    DetailRow { detail: Detail::Vpn, id: "vpn", title: || tr!("control-vpn"), switch: Some(Tile::Vpn), rows: vpn_rows },
 ];
 
 impl Detail {
@@ -100,6 +104,10 @@ pub(super) enum Act {
     Number(&'static str, f64),
     /// A switch of the settings: its knob and what it is turned to.
     Flag(&'static str, bool),
+    /// power-profiles-daemon's profile, by its name.
+    Profile(&'static str),
+    /// A saved VPN up, or down by its active connection.
+    Vpn { path: String, active: Option<String> },
     /// The white point reduced to this level, turned on if it was off.
     White(f64),
     Settings(&'static str),
@@ -259,6 +267,55 @@ fn shader_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
     }
     rows.push(Row::more("shaders"));
     rows
+}
+
+/// power-profiles-daemon's profiles as the detail lists them, the most sparing first.
+const PROFILES: [&str; 3] = ["power-saver", "balanced", "performance"];
+
+pub(super) fn profile_name(profile: &str) -> String {
+    match profile {
+        "power-saver" => tr!("control-power-saver"),
+        "balanced" => tr!("control-profile-balanced"),
+        "performance" => tr!("control-profile-performance"),
+        other => other.to_owned(),
+    }
+}
+
+fn profile_rows(p: &Providers, _: &Settings) -> Vec<Row> {
+    let mut rows: Vec<Row> = PROFILES
+        .into_iter()
+        .filter(|profile| p.power.profiles.iter().any(|have| have == profile))
+        .map(|profile| {
+            let on = p.power.profile.as_deref() == Some(profile);
+            Row::item(format!("profile:{profile}"), profile_name(profile), String::new(), if on { Mark::Check } else { Mark::None }, (!on).then_some(Act::Profile(profile)), on)
+        })
+        .collect();
+    if rows.is_empty() {
+        rows.push(Row::line(Kind::Note, tr!("control-unavailable")));
+    }
+    rows.push(Row::more("power"));
+    rows
+}
+
+fn vpn_rows(p: &Providers, _: &Settings) -> Vec<Row> {
+    use subline_services::nm::Link;
+    if p.vpns.is_empty() {
+        return vec![Row::line(Kind::Note, tr!("control-unavailable"))];
+    }
+    p.vpns
+        .iter()
+        .map(|vpn| {
+            let busy = p.busy.contains(&vpn.path);
+            let sub = match (&vpn.link, busy) {
+                (Link::Up(_), true) => tr!("control-disconnecting"),
+                (Link::Up(_), false) => tr!("control-connected"),
+                (Link::Coming(_), _) | (Link::Down, true) => tr!("control-connecting"),
+                (Link::Down, false) => tr!("control-not-connected"),
+            };
+            let act = (!busy).then(|| Act::Vpn { path: vpn.path.clone(), active: vpn.active().map(str::to_owned) });
+            Row::item(vpn.path.clone(), vpn.name.clone(), sub, Mark::Icon("network-vpn-symbolic"), act, matches!(vpn.link, Link::Up(_)))
+        })
+        .collect()
 }
 
 /// When the keyboard comes up by itself: `keyboard.show`'s choices.
@@ -484,6 +541,12 @@ impl crate::panel::Panel {
                     Act::Choice(key, value) => cx.fx.push(Fx::Settings(vec![(key, subline_config::Value::Choice(value))])),
                     Act::Number(key, value) => cx.fx.push(Fx::Settings(vec![(key, subline_config::Value::Number(value))])),
                     Act::Flag(key, on) => cx.fx.push(Fx::Settings(vec![(key, subline_config::Value::Bool(on))])),
+                    Act::Profile(profile) => cx.fx.push(Fx::PowerProfile(profile)),
+                    Act::Vpn { path, active } => {
+                        if kit.providers.send(SystemCommand::Vpn { path: path.clone(), active }) {
+                            kit.providers.busy.push(path);
+                        }
+                    }
                     Act::White(level) => cx.fx.push(Fx::Settings(vec![("white_point.level", subline_config::Value::Number(level)), ("white_point.enabled", subline_config::Value::Bool(true))])),
                     Act::Settings(page) => {
                         self.cc_close(cx);

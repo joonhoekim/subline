@@ -22,6 +22,14 @@ pub enum Tile {
     Torch,
     Hotspot,
     Haptics,
+    ResourceMonitor,
+    PowerMode,
+    Grayscale,
+    InvertColors,
+    Vpn,
+    ChargeLimit,
+    ReduceMotion,
+    FocusDim,
 }
 
 use subline_config::Value;
@@ -33,6 +41,7 @@ use crate::{
     providers::{Radio, SystemCommand, Turn},
     state::Subline,
 };
+use subline_services::nm::{Link, Vpn};
 use subline_services::radio::Phase;
 
 /// What a tap on a tile does: at once to what the page holds, or to the shell after the page.
@@ -40,6 +49,8 @@ use subline_services::radio::Phase;
 pub(super) enum Tap {
     Page(fn(&mut PageKit)),
     Shell(fn(&mut Subline)),
+    /// It opens its detail, as its long press does: there is more than on and off to pick.
+    Detail,
 }
 
 pub(super) struct TileRow {
@@ -60,7 +71,7 @@ pub(super) struct TileRow {
     pub there: fn(&mut Subline) -> bool,
 }
 
-pub(super) const COUNT: usize = 21;
+pub(super) const COUNT: usize = 29;
 
 /// The tiles, two to a row in this order unless `control_center.tiles` says otherwise.
 pub(super) static TILES: [TileRow; COUNT] = [
@@ -409,7 +420,153 @@ pub(super) static TILES: [TileRow; COUNT] = [
         detail: Some(Detail::Haptics),
         there: |_| true,
     },
+    TileRow {
+        tile: Tile::ResourceMonitor,
+        id: "resource_monitor",
+        name: || tr!("control-resource-monitor"),
+        state: |s| {
+            let on = s.settings.value("top_bar.monitor") == Some(Value::Bool(true));
+            (Some(on), saved_word(s, on, "power.saver_monitor"))
+        },
+        tap: Tap::Shell(|s| {
+            let on = s.settings.value("top_bar.monitor") != Some(Value::Bool(true));
+            s.settings_set(&[("top_bar.monitor", Value::Bool(on))]);
+        }),
+        closes: false,
+        radio: None,
+        detail: None,
+        there: |s| s.settings.flag("shell.top_bar"),
+    },
+    TileRow {
+        tile: Tile::PowerMode,
+        id: "power_mode",
+        name: || tr!("control-power-mode"),
+        state: |s| match &s.providers.power.profile {
+            Some(profile) => (Some(profile == "performance"), super::detail::profile_name(profile)),
+            None => (None, word(None)),
+        },
+        tap: Tap::Detail,
+        closes: false,
+        radio: None,
+        detail: Some(Detail::PowerMode),
+        there: |_| true,
+    },
+    TileRow {
+        tile: Tile::Grayscale,
+        id: "grayscale",
+        name: || tr!("control-grayscale"),
+        state: |s| (Some(s.settings.flag("color.grayscale")), word(Some(s.settings.flag("color.grayscale")))),
+        tap: Tap::Shell(|s| {
+            let on = !s.settings.flag("color.grayscale");
+            s.settings_set(&[("color.grayscale", Value::Bool(on))]);
+        }),
+        closes: false,
+        radio: None,
+        detail: None,
+        there: |_| true,
+    },
+    TileRow {
+        tile: Tile::InvertColors,
+        id: "invert_colors",
+        name: || tr!("control-invert-colors"),
+        state: |s| (Some(s.settings.flag("color.invert")), word(Some(s.settings.flag("color.invert")))),
+        tap: Tap::Shell(|s| {
+            let on = !s.settings.flag("color.invert");
+            s.settings_set(&[("color.invert", Value::Bool(on))]);
+        }),
+        closes: false,
+        radio: None,
+        detail: None,
+        // Inverting is the screen shader's: without one the tile would change nothing seen.
+        there: |s| s.caps.shader,
+    },
+    TileRow {
+        tile: Tile::Vpn,
+        id: "vpn",
+        name: || tr!("control-vpn"),
+        state: |s| {
+            let vpns = &s.providers.vpns;
+            let coming = |v: &&Vpn| matches!(v.link, Link::Coming(_)) || v.link == Link::Down && s.providers.busy.contains(&v.path);
+            if let Some(up) = vpns.iter().find(|v| matches!(v.link, Link::Up(_))) {
+                (Some(true), up.name.clone())
+            } else if vpns.iter().any(|v| coming(&v)) {
+                (Some(true), tr!("control-connecting"))
+            } else {
+                ((!vpns.is_empty()).then_some(false), word((!vpns.is_empty()).then_some(false)))
+            }
+        },
+        tap: Tap::Shell(|s| s.vpn_toggle()),
+        closes: false,
+        radio: None,
+        detail: Some(Detail::Vpn),
+        there: |_| true,
+    },
+    TileRow {
+        tile: Tile::ChargeLimit,
+        id: "charge_limit",
+        name: || tr!("control-charge-limit"),
+        state: |s| match s.providers.power.charge_limit {
+            Some((true, end)) => (Some(true), format!("{end}%")),
+            Some((false, _)) => (Some(false), word(Some(false))),
+            None => (None, word(None)),
+        },
+        tap: Tap::Page(|kit| {
+            if let Some((on, _)) = &mut kit.providers.power.charge_limit {
+                *on = !*on;
+                let on = *on;
+                kit.providers.send(SystemCommand::ChargeLimit(on));
+            }
+        }),
+        closes: false,
+        radio: None,
+        detail: None,
+        there: |_| true,
+    },
+    TileRow {
+        tile: Tile::ReduceMotion,
+        id: "reduce_motion",
+        name: || tr!("control-reduce-motion"),
+        state: |s| {
+            let on = s.settings.value("appearance.motion") != Some(Value::Choice("full"));
+            (Some(on), saved_word(s, on, "power.saver_motion"))
+        },
+        tap: Tap::Shell(|s| {
+            let full = s.settings.value("appearance.motion") == Some(Value::Choice("full"));
+            s.settings_set(&[("appearance.motion", Value::Choice(if full { "reduced" } else { "full" }))]);
+        }),
+        closes: false,
+        radio: None,
+        detail: None,
+        there: |_| true,
+    },
+    TileRow {
+        tile: Tile::FocusDim,
+        id: "focus_dim",
+        name: || tr!("control-focus-dim"),
+        state: |s| {
+            let on = s.settings.flag("focus.highlight") && s.settings.flag("focus.dim");
+            (Some(on), word(Some(on)))
+        },
+        // Nothing is dimmed while the highlight is off: turned on, it turns that on too.
+        tap: Tap::Shell(|s| {
+            if s.settings.flag("focus.highlight") && s.settings.flag("focus.dim") {
+                s.settings_set(&[("focus.dim", Value::Bool(false))]);
+            } else {
+                s.settings_set(&[("focus.highlight", Value::Bool(true)), ("focus.dim", Value::Bool(true))]);
+            }
+        }),
+        closes: false,
+        radio: None,
+        detail: None,
+        there: |_| true,
+    },
 ];
+
+/// The line under a tile whose setting the power saver covers (`covers`), from what the file
+/// says: the saver's name while it holds the setting, so a tap is seen to wait for it.
+fn saved_word(s: &Subline, on: bool, covers: &str) -> String {
+    if s.settings.saving() && s.settings.flag(covers) { tr!("control-power-saver") } else { word(Some(on)) }
+}
 
 /// The line under a radio's name while it is on its way.
 fn turning_line(turn: Turn) -> String {
@@ -465,6 +622,18 @@ impl Subline {
     pub fn cc_tile_tapped(&mut self, tile: Tile) {
         if let Tap::Shell(tap) = tile.row().tap {
             tap(self);
+        }
+    }
+
+    /// The VPN's switch: what is up (or coming) goes down, or with none up the last used comes.
+    pub(super) fn vpn_toggle(&mut self) {
+        let vpns = self.providers.vpns.clone();
+        let up: Vec<&Vpn> = vpns.iter().filter(|v| v.active().is_some()).collect();
+        let turn = if up.is_empty() { subline_services::nm::vpn_to_use(&vpns).into_iter().collect() } else { up };
+        for vpn in turn {
+            if !self.providers.busy.contains(&vpn.path) && self.providers.send(SystemCommand::Vpn { path: vpn.path.clone(), active: vpn.active().map(str::to_owned) }) {
+                self.providers.busy.push(vpn.path.clone());
+            }
         }
     }
 

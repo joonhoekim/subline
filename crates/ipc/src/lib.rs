@@ -1401,6 +1401,9 @@ pub struct ControlState {
     pub rect: [i32; 4],
     /// How far the body shown scrolls at most, and where it is.
     pub scroll: [i32; 2],
+    /// The page of the tiles shown, how many there are, and how many tiles one holds.
+    #[serde(default)]
+    pub page: [usize; 3],
 }
 
 /// The card that joins a Wi-Fi network, while it is up.

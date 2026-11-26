@@ -385,6 +385,8 @@ pub static KNOBS: &[Knob] = &[
     flag("panel.media_tab", || tr!("setting-panel-media-tab"), true, || tr!("setting-panel-media-tab-about")),
     flag("panel.tray_tab", || tr!("setting-panel-tray-tab"), true, || tr!("setting-panel-tray-tab-about")),
     choice("control_center.layout", || tr!("setting-control-center-layout"), &["tiles", "icons"], "icons", || tr!("setting-control-center-layout-about")),
+    flag("control_center.pages", || tr!("setting-control-center-pages"), false, || tr!("setting-control-center-pages-about")),
+    number("control_center.page_rows", || tr!("setting-control-center-page-rows"), 3.0, 1.0, 8.0, Unit::Count, || tr!("setting-control-center-page-rows-about")),
     flag("control_center.show_unavailable", || tr!("setting-control-center-show-unavailable"), false, || tr!("setting-control-center-show-unavailable-about")),
     choice("panel.system_style", || tr!("setting-panel-system-style"), &["follow", "list", "cards", "graphs", "dots"], "follow", || tr!("setting-panel-system-style-about")),
     choice("monitor.sensors", || tr!("setting-monitor-sensors"), &["auto", "none"], "auto", || tr!("setting-monitor-sensors-about")),
