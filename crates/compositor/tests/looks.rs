@@ -234,3 +234,27 @@ fn the_veil_look_lets_what_is_under_a_panel_show() {
         "{got:?} is the panel over the ground, {want:?}"
     );
 }
+
+#[test]
+fn the_dock_handle_takes_a_new_look() {
+    let c = Compositor::new(SIZE).config("version = 1\n").start();
+    let _a = c.window("test.a");
+    c.wait_still();
+    let red = |p: [u8; 3]| p[0] > p[1] + 100;
+    let handle_red = || {
+        let shot = c.screenshot();
+        (1400..1520).any(|y| red(shot.pixel((476, y))))
+    };
+    assert!(!handle_red());
+    let dir = c.dir().join("subline/look");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("red.toml"),
+        "base = \"default\"\n[colors.dock]\nhandle = \"#ff0000\"\n",
+    )
+    .unwrap();
+    c.configure("version = 1\n[appearance]\nlook = \"red\"\n");
+    wait_for("the handle in the look's colour", || {
+        handle_red().then_some(())
+    });
+}

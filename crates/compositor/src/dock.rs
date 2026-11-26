@@ -600,9 +600,8 @@ impl Dock {
             view.loc.x + (view.size.w - HANDLE.0) / 2,
             view.loc.y + view.size.h - HANDLE_GAP - HANDLE.1,
         );
-        let buffer = self
-            .handle
-            .get_or_insert_with(|| SolidColorBuffer::new(HANDLE, role_f32(Role::DockHandle)));
+        let buffer = self.handle.get_or_insert_with(SolidColorBuffer::default);
+        buffer.update(HANDLE, role_f32(Role::DockHandle));
         let loc: Point<i32, Logical> = loc.into();
         Some(SolidColorRenderElement::from_buffer(
             buffer,
@@ -637,9 +636,10 @@ impl Dock {
             zone_top + (zone_h - KEYBOARD_HINT.1) / 2,
         )
             .into();
-        let buffer = self.keyboard_hint.get_or_insert_with(|| {
-            SolidColorBuffer::new(KEYBOARD_HINT, role_f32(Role::DockHandle))
-        });
+        let buffer = self
+            .keyboard_hint
+            .get_or_insert_with(SolidColorBuffer::default);
+        buffer.update(KEYBOARD_HINT, role_f32(Role::DockHandle));
         Some(SolidColorRenderElement::from_buffer(
             buffer,
             loc.to_physical_precise_round(scale),
