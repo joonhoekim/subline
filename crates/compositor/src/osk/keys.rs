@@ -105,13 +105,12 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else {
                     return false;
                 };
+                let window_us = self.recognizer.config.velocity_window_us;
                 // An open menu takes every touch: its rows, or a tap anywhere to close it.
                 if self.osk.menu.is_open() {
                     let now = Instant::now();
                     self.osk.touches.push(Touch {
-                        slot,
-                        start: pos,
-                        at: pos,
+                        track: TouchTrack::new(slot, pos, window_us),
                         since: now,
                         held: Vec::new(),
                         done: true,
@@ -127,9 +126,7 @@ impl Subline {
                     return false;
                 }
                 self.osk.touches.push(Touch {
-                    slot,
-                    start: pos,
-                    at: pos,
+                    track: TouchTrack::new(slot, pos, window_us),
                     since: Instant::now(),
                     held: Vec::new(),
                     done: false,
@@ -142,7 +139,7 @@ impl Subline {
                 true
             }
             TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
-                self.osk.touches.iter().any(|t| t.slot == slot)
+                self.osk.touches.iter().any(|t| t.track.slot == slot)
             }
             TouchEvent::Frame | TouchEvent::Cancel => !self.osk.touches.is_empty(),
         }
@@ -157,10 +154,10 @@ impl Subline {
     /// Repeating keys, modifiers and layer keys act when the finger lands; everything else waits
     /// for the lift.
     pub(super) fn osk_land(&mut self, slot: u32) {
-        let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot) else {
+        let Some(t) = self.osk.touches.iter().find(|t| t.track.slot == slot) else {
             return;
         };
-        let (since, at) = (t.since, t.at);
+        let (since, at) = (t.since, t.track.last);
         self.osk_shader_press(at);
         let key = self.osk_key_at(at);
         let action = key.as_ref().map(|k| k.action);
@@ -252,7 +249,7 @@ impl Subline {
                     .osk
                     .touches
                     .iter()
-                    .any(|t| t.slot == slot && t.since == since && !t.swiped)
+                    .any(|t| t.track.slot == slot && t.since == since && !t.swiped)
                     || !state.osk.is_up()
                 {
                     return TimeoutAction::Drop;
@@ -279,14 +276,17 @@ impl Subline {
             .osk
             .touches
             .iter()
-            .find(|t| t.slot == slot && t.since == since)
+            .find(|t| t.track.slot == slot && t.since == since)
         else {
             return;
         };
         if t.done || t.popup.is_some() {
             return;
         }
-        let (Some(landed), Some(now)) = (self.osk_key_at(t.start), self.osk_key_at(t.at)) else {
+        let (Some(landed), Some(now)) = (
+            self.osk_key_at(t.track.start),
+            self.osk_key_at(t.track.last),
+        ) else {
             return;
         };
         if landed.rect != now.rect {
@@ -315,7 +315,7 @@ impl Subline {
             .osk
             .touches
             .iter_mut()
-            .find(|t| t.slot == slot)
+            .find(|t| t.track.slot == slot)
             .unwrap();
         t.popup = Some(Popup {
             cells,
@@ -343,10 +343,10 @@ impl Subline {
                 let pad = self.input_pad_display().is_some();
                 let window_us = self.recognizer.config.velocity_window_us;
                 let reveal = self.osk.reveal(Instant::now());
-                let Some(t) = self.osk.touches.iter_mut().find(|t| t.slot == slot) else {
+                let Some(t) = self.osk.touches.iter_mut().find(|t| t.track.slot == slot) else {
                     return;
                 };
-                t.at = pos;
+                t.track.last = pos;
                 if t.menu.is_some() {
                     self.osk_menu_touch(pos);
                     return;
@@ -370,7 +370,7 @@ impl Subline {
                     self.osk_hold(value, right);
                     return;
                 }
-                let (dx, dy) = (pos.x - t.start.x, pos.y - t.start.y);
+                let (dx, dy) = (pos.x - t.track.start.x, pos.y - t.track.start.y);
                 // Sideways a finger also slides to the neighboring key, so it must go further.
                 let right = dx > 1.5 * threshold && dx > dy.abs();
                 if t.done && t.held.is_empty() || !(dy > threshold || right) {
@@ -399,12 +399,12 @@ impl Subline {
                 }
             }
             TouchEvent::Up { slot } => {
-                let Some(i) = self.osk.touches.iter().position(|t| t.slot == slot) else {
+                let Some(i) = self.osk.touches.iter().position(|t| t.track.slot == slot) else {
                     return;
                 };
                 let t = self.osk.touches.remove(i);
                 if let Some(opener) = t.menu {
-                    self.osk_menu_lift(t.at, opener);
+                    self.osk_menu_lift(t.track.last, opener);
                     return;
                 }
                 self.osk.board.shift_lift(slot);

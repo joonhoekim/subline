@@ -67,6 +67,13 @@ impl TouchTrack {
     }
 }
 
+/// A finger a screen took, and what it took it on.
+#[derive(Debug, Clone)]
+pub struct Claim<T> {
+    pub track: TouchTrack,
+    pub on: T,
+}
+
 /// How far `d` goes along `axis`.
 pub fn along(axis: Axis, d: Point<f64, Logical>) -> f64 {
     match axis {

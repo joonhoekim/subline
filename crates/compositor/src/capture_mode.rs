@@ -23,6 +23,7 @@ use crate::{
     state::Subline,
     surfaces::{Cx, Draw, Fx, Here},
     theme::{FONT_SMALL, RADIUS_LARGE},
+    touch::{Claim, TouchTrack},
 };
 
 const EDGE: i32 = 2;
@@ -59,8 +60,10 @@ impl Button {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Hold {
-    /// From here; a rectangle once it moved past the threshold.
-    Draw(Point<f64, Logical>, bool),
+    /// A rectangle from where it landed, once it moved past the threshold.
+    Draw {
+        drawing: bool,
+    },
     Button(Button),
 }
 
@@ -98,7 +101,7 @@ struct Open {
     rect: Option<Rectangle<f64, Logical>>,
     /// The window under the finger or the pointer, in the space; set by the shell.
     under: Option<Rectangle<i32, Logical>>,
-    hold: Option<(u32, Hold, Point<f64, Logical>)>,
+    hold: Option<Claim<Hold>>,
     /// Tapped here: the window there is taken, if there is one.
     tapped: Option<Point<f64, Logical>>,
 }
@@ -185,8 +188,11 @@ impl Open {
 
     /// Where a finger rests without drawing: what it would take if let go.
     fn probe(&self) -> Option<Point<f64, Logical>> {
-        match self.hold {
-            Some((_, Hold::Draw(at, false), _)) => Some(at),
+        match &self.hold {
+            Some(Claim {
+                track,
+                on: Hold::Draw { drawing: false },
+            }) => Some(track.start),
             _ => None,
         }
     }
@@ -265,7 +271,7 @@ impl CaptureMode {
         match event {
             TouchEvent::Down { .. } => open.hold.is_none() && &open.output == output,
             TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
-                open.hold.is_some_and(|(s, _, _)| s == slot)
+                open.hold.as_ref().is_some_and(|h| h.track.slot == slot)
             }
             TouchEvent::Cancel => open.hold.is_some(),
             TouchEvent::Frame => false,
@@ -283,43 +289,46 @@ impl CaptureMode {
                 let hold = match buttons.iter().find(|(_, r)| r.to_f64().contains(at)) {
                     Some(&(button, _)) => Hold::Button(button),
                     None if bar.to_f64().contains(at) => return,
-                    None => Hold::Draw(at, false),
+                    None => Hold::Draw { drawing: false },
                 };
-                open.hold = Some((slot, hold, at));
+                open.hold = Some(Claim {
+                    track: TouchTrack::new(slot, at, cx.config.velocity_window_us),
+                    on: hold,
+                });
                 cx.redraw();
             }
             TouchEvent::Motion { x, y, .. } => {
                 let at = cx.at(x, y);
-                let Some((_, hold, last)) = &mut open.hold else {
+                let Some(Claim { track, on }) = &mut open.hold else {
                     return;
                 };
-                *last = at;
-                if let Hold::Draw(from, drawing) = hold {
-                    *drawing |= (at.x - from.x).hypot(at.y - from.y) > threshold;
+                track.last = at;
+                if let Hold::Draw { drawing } = on {
+                    *drawing |= track.past(threshold);
                     if *drawing {
-                        open.rect = Some(spanning(*from, at, view.to_f64()));
+                        open.rect = Some(spanning(track.start, at, view.to_f64()));
                     }
                     cx.redraw();
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some((_, hold, last)) = open.hold.take() else {
+                let Some(Claim { track, on }) = open.hold.take() else {
                     return;
                 };
                 cx.redraw();
-                match hold {
+                match on {
                     Hold::Button(button) => {
                         if open
                             .bar(cx)
                             .1
                             .iter()
-                            .any(|(b, r)| *b == button && r.to_f64().contains(last))
+                            .any(|(b, r)| *b == button && r.to_f64().contains(track.last))
                         {
                             cx.fx.push(Fx::Cue(crate::feedback::Cue::Tap));
                             self.press(button, cx);
                         }
                     }
-                    Hold::Draw(_, true) => match open
+                    Hold::Draw { drawing: true } => match open
                         .rect
                         .take()
                         .map(rounded)
@@ -330,7 +339,7 @@ impl CaptureMode {
                         }
                         None => open.rect = None,
                     },
-                    Hold::Draw(at, false) => open.tapped = Some(at),
+                    Hold::Draw { drawing: false } => open.tapped = Some(track.start),
                 }
             }
             TouchEvent::Cancel => {

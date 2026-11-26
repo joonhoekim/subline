@@ -33,7 +33,7 @@ use crate::{
     state::Subline,
     surfaces::{Draw, Here},
     tile::{Layout, Tile},
-    touch::LongPress,
+    touch::{Claim, LongPress, TouchTrack},
 };
 
 /// A line's place for the finger, whatever is drawn.
@@ -53,7 +53,7 @@ const SHADOW_SPREAD: f64 = 10.0;
 const LIFTED_ALPHA: f32 = 0.85;
 #[derive(Default)]
 pub struct Tiles {
-    touch: Option<TileTouch>,
+    touch: Option<Claim<Held>>,
     /// A line let go, springing to the nearest sixth: cell, split, ratio.
     snap: Option<(usize, usize, Slide)>,
     /// Tiles put by hand, by id, drawn this far (screen px) from their place while they spring
@@ -64,13 +64,6 @@ pub struct Tiles {
     /// Where a dock icon held over the overview would open its app.
     pub dock_target: Option<Target>,
     line: Option<SolidColorBuffer>,
-}
-
-struct TileTouch {
-    slot: u32,
-    start: Point<f64, Logical>,
-    last: Point<f64, Logical>,
-    kind: Held,
 }
 
 enum Held {
@@ -116,8 +109,8 @@ impl Tiles {
     /// The tile a finger has lifted, if any.
     pub fn lifted(&self) -> Option<&Tile> {
         match &self.touch {
-            Some(TileTouch {
-                kind: Held::Lift(lift),
+            Some(Claim {
+                on: Held::Lift(lift),
                 ..
             }) => Some(&lift.tile),
             _ => None,
@@ -127,25 +120,23 @@ impl Tiles {
     /// The finger holding a window's tile up.
     pub fn lifted_window_at(&self) -> Option<Point<f64, Logical>> {
         match &self.touch {
-            Some(TileTouch {
-                last,
-                kind:
+            Some(Claim {
+                track,
+                on:
                     Held::Lift(Lift {
                         tile: Tile::Window(_),
                         ..
                     }),
-                ..
-            }) => Some(*last),
+            }) => Some(track.last),
             _ => None,
         }
     }
 
     /// The lifted tile on screen, under the finger at the size it is held up at.
     pub fn lifted_rect(&self, now: Instant) -> Option<(u64, Rectangle<f64, Logical>, f64)> {
-        let Some(TileTouch {
-            last,
-            kind: Held::Lift(lift),
-            ..
+        let Some(Claim {
+            track,
+            on: Held::Lift(lift),
         }) = &self.touch
         else {
             return None;
@@ -153,7 +144,7 @@ impl Tiles {
         let s = lift.scale.value(now);
         Some((
             lift.tile.id(),
-            Rectangle::new(*last + lift.grab.upscale(s), lift.size.upscale(s)),
+            Rectangle::new(track.last + lift.grab.upscale(s), lift.size.upscale(s)),
             s,
         ))
     }
@@ -311,7 +302,8 @@ impl Subline {
                     return false;
                 };
                 self.desk_mut().tiles.snap = None;
-                let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
+                let window_us = self.recognizer.config.velocity_window_us;
+                let velocity = VelocityTracker::new(window_us);
                 let press =
                     LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| {
                         state.seam_held(press)
@@ -326,11 +318,9 @@ impl Subline {
                     clamped: false,
                     velocity,
                 };
-                self.desk_mut().tiles.touch = Some(TileTouch {
-                    slot,
-                    start: pos,
-                    last: pos,
-                    kind: Held::Seam(drag),
+                self.desk_mut().tiles.touch = Some(Claim {
+                    track: TouchTrack::new(slot, pos, window_us),
+                    on: Held::Seam(drag),
                 });
                 self.request_redraw();
                 true
@@ -340,7 +330,7 @@ impl Subline {
                 .tiles
                 .touch
                 .as_ref()
-                .is_some_and(|t| t.slot == slot),
+                .is_some_and(|t| t.track.slot == slot),
             TouchEvent::Frame | TouchEvent::Cancel => self.desk().tiles.touch.is_some(),
         }
     }
@@ -355,10 +345,10 @@ impl Subline {
                 let Some(touch) = &mut self.desk_mut().tiles.touch else {
                     return;
                 };
-                touch.last = pos;
-                let d = pos - touch.start;
-                let slot = touch.slot;
-                match &mut touch.kind {
+                touch.track.last = pos;
+                let d = touch.track.moved();
+                let slot = touch.track.slot;
+                match &mut touch.on {
                     Held::App => return self.forward_touch(t_us, event),
                     Held::Lift(lift) => {
                         lift.velocity.0.push(t_us, pos.x);
@@ -411,22 +401,23 @@ impl Subline {
                 let Some(touch) = self.desk_mut().tiles.touch.take() else {
                     return;
                 };
-                match touch.kind {
-                    Held::Lift(lift) if over_dock => self.lift_to_drawer(lift, touch.last),
+                let Claim { track, on } = touch;
+                match on {
+                    Held::Lift(lift) if over_dock => self.lift_to_drawer(lift, track.last),
                     Held::Lift(mut lift) => {
-                        lift.velocity.0.push(t_us, touch.last.x);
-                        lift.velocity.1.push(t_us, touch.last.y);
+                        lift.velocity.0.push(t_us, track.last.x);
+                        lift.velocity.1.push(t_us, track.last.y);
                         let velocity =
                             (lift.velocity.0.velocity(), lift.velocity.1.velocity()).into();
-                        self.lift_drop(lift, touch.last, velocity, true)
+                        self.lift_drop(lift, track.last, velocity, true)
                     }
                     Held::Seam(drag) if drag.moved => {
-                        let d = touch.last - touch.start;
+                        let d = track.moved();
                         let along = if drag.seam.side_by_side { d.x } else { d.y };
                         self.seam_release(&drag, along, drag.velocity.velocity());
                     }
                     Held::Seam(drag) => {
-                        self.seam_to_app(t_us, touch.slot, drag.down, None);
+                        self.seam_to_app(t_us, track.slot, drag.down, None);
                         self.forward_touch(t_us, event);
                     }
                     Held::App => self.forward_touch(t_us, event),
@@ -437,10 +428,11 @@ impl Subline {
                 let Some(touch) = self.desk_mut().tiles.touch.take() else {
                     return;
                 };
-                match touch.kind {
-                    Held::Lift(lift) => self.lift_drop(lift, touch.last, Point::default(), false),
+                let Claim { track, on } = touch;
+                match on {
+                    Held::Lift(lift) => self.lift_drop(lift, track.last, Point::default(), false),
                     Held::Seam(drag) if drag.moved => {
-                        let d = touch.last - touch.start;
+                        let d = track.moved();
                         self.seam_release(
                             &drag,
                             if drag.seam.side_by_side { d.x } else { d.y },
@@ -453,13 +445,7 @@ impl Subline {
                 self.request_redraw();
             }
             TouchEvent::Frame
-                if matches!(
-                    self.desk().tiles.touch,
-                    Some(TileTouch {
-                        kind: Held::App,
-                        ..
-                    })
-                ) =>
+                if matches!(self.desk().tiles.touch, Some(Claim { on: Held::App, .. })) =>
             {
                 self.forward_touch(t_us, event)
             }
@@ -470,7 +456,7 @@ impl Subline {
     /// The finger on a line meant the app under it: it gets the touch from where it landed.
     fn seam_to_app(&mut self, t_us: u64, slot: u32, (x, y): (f64, f64), then: Option<TouchEvent>) {
         if let Some(touch) = &mut self.desk_mut().tiles.touch {
-            touch.kind = Held::App;
+            touch.on = Held::App;
         }
         self.forward_touch(t_us, TouchEvent::Down { slot, x, y });
         if let Some(event) = then {
@@ -507,11 +493,9 @@ impl Subline {
     }
 
     fn seam_held(&mut self, press: LongPress) {
-        let Some(TileTouch {
-            slot,
-            start,
-            kind: Held::Seam(drag),
-            ..
+        let Some(Claim {
+            track,
+            on: Held::Seam(drag),
         }) = &self.desk().tiles.touch
         else {
             return;
@@ -519,7 +503,7 @@ impl Subline {
         if drag.press != press || drag.moved {
             return;
         }
-        let (slot, start) = (*slot, *start);
+        let (slot, start) = (track.slot, track.start);
         let Some(tile) = self.tile_at(start) else {
             return;
         };
@@ -551,11 +535,9 @@ impl Subline {
             armed: true,
             velocity,
         };
-        self.desk_mut().tiles.touch = Some(TileTouch {
-            slot,
-            start: pos,
-            last: pos,
-            kind: Held::Lift(lift),
+        self.desk_mut().tiles.touch = Some(Claim {
+            track: TouchTrack::new(slot, pos, window_us),
+            on: Held::Lift(lift),
         });
         self.cue(crate::feedback::Cue::Tick);
         self.lift_move(pos);
@@ -569,8 +551,8 @@ impl Subline {
             self.lift_edge(pos);
         }
         let target = self.tile_target(pos, Some(&tile));
-        let Some(TileTouch {
-            kind: Held::Lift(lift),
+        let Some(Claim {
+            on: Held::Lift(lift),
             ..
         }) = &mut self.desk_mut().tiles.touch
         else {
@@ -604,8 +586,8 @@ impl Subline {
         } else {
             None
         };
-        let Some(TileTouch {
-            kind: Held::Lift(lift),
+        let Some(Claim {
+            on: Held::Lift(lift),
             ..
         }) = &mut self.desk_mut().tiles.touch
         else {
@@ -857,8 +839,8 @@ impl Tiles {
         }) {
             self.carried = None;
         }
-        if let Some(TileTouch {
-            kind: Held::Lift(lift),
+        if let Some(Claim {
+            on: Held::Lift(lift),
             ..
         }) = &mut self.touch
         {
@@ -884,7 +866,7 @@ impl Tiles {
     pub fn animating(&self) -> bool {
         !self.shifts.is_empty()
             || self.snap.is_some()
-            || matches!(&self.touch, Some(TileTouch { kind: Held::Lift(l), .. }) if l.scale.motion.is_moving())
+            || matches!(&self.touch, Some(Claim { on: Held::Lift(l), .. }) if l.scale.motion.is_moving())
     }
 
     /// The touched line, the lifted tile with its shadow, and where it (or a dock icon) would land.
@@ -908,13 +890,12 @@ impl Tiles {
         let mut elements = Vec::new();
         let [r, g, b] = scene.settings.focus_border_color();
         let lifted = match &self.touch {
-            Some(TileTouch {
-                last,
-                kind: Held::Lift(lift),
-                ..
+            Some(Claim {
+                track,
+                on: Held::Lift(lift),
             }) => Some((
                 lift.tile.clone(),
-                *last,
+                track.last,
                 lift.grab,
                 lift.size,
                 lift.scale.value(now),
@@ -1019,8 +1000,8 @@ impl Tiles {
     fn seam_line(&self, scene: &Scene) -> Option<Rectangle<i32, Logical>> {
         let (cell, split) = match (&self.touch, &self.snap) {
             (
-                Some(TileTouch {
-                    kind: Held::Seam(drag),
+                Some(Claim {
+                    on: Held::Seam(drag),
                     ..
                 }),
                 _,

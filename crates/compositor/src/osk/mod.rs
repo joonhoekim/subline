@@ -42,6 +42,7 @@ use crate::{
     look::pal,
     status::Glyph,
     theme::{FONT_SMALL, OSK_LONG_PRESS},
+    touch::TouchTrack,
 };
 
 mod draw;
@@ -122,9 +123,7 @@ const DARK_PANEL_INK: [u8; 4] = [11, 11, 11, 255];
 const PRESS_FADE: Duration = Duration::from_millis(140);
 const PREVIEW_FADE: Duration = Duration::from_millis(110);
 struct Touch {
-    slot: u32,
-    start: Point<f64, Logical>,
-    at: Point<f64, Logical>,
+    track: TouchTrack,
     since: Instant,
     /// Keys pressed when it landed, released when it lifts (repeating keys).
     held: Vec<u32>,
@@ -319,7 +318,10 @@ impl Osk {
     }
 
     fn touch(&mut self, slot: u32) -> &mut Touch {
-        self.touches.iter_mut().find(|t| t.slot == slot).unwrap()
+        self.touches
+            .iter_mut()
+            .find(|t| t.track.slot == slot)
+            .unwrap()
     }
 }
 
@@ -389,9 +391,9 @@ impl Touch {
     /// the finger is now (a character is the key under the lift).
     fn pressed_at(&self) -> Point<f64, Logical> {
         if self.done || self.popup.is_some() {
-            self.start
+            self.track.start
         } else {
-            self.at
+            self.track.last
         }
     }
 }

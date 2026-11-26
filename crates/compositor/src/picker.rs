@@ -24,6 +24,7 @@ use crate::{
     surfaces::{Cx, Draw, Fx, Here},
     text::Label,
     theme::{FONT, FONT_BODY, FONT_SMALL, RADIUS, RADIUS_LARGE},
+    touch::{Claim, TouchTrack},
 };
 
 /// The magnifier's diameter, and how many of the display's pixels it shows across.
@@ -100,7 +101,7 @@ struct Open {
     px: Option<(i32, i32)>,
     /// Where the pointer was last seen, so the keys may move off it.
     pointer: Option<Point<f64, Logical>>,
-    hold: Option<(u32, Hold, Point<f64, Logical>)>,
+    hold: Option<Claim<Hold>>,
     stage: Stage,
     answer: Option<Answer>,
 }
@@ -340,7 +341,7 @@ impl Picker {
         match event {
             TouchEvent::Down { .. } => open.hold.is_none() && &open.output == output,
             TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
-                open.hold.as_ref().is_some_and(|(s, _, _)| *s == slot)
+                open.hold.as_ref().is_some_and(|h| h.track.slot == slot)
             }
             TouchEvent::Cancel => open.hold.is_some(),
             TouchEvent::Frame => false,
@@ -368,32 +369,35 @@ impl Picker {
                         Stage::Shown(..) => Hold::Away,
                     },
                 };
-                open.hold = Some((slot, hold, at));
+                open.hold = Some(Claim {
+                    track: TouchTrack::new(slot, at, cx.config.velocity_window_us),
+                    on: hold,
+                });
                 cx.redraw();
             }
             TouchEvent::Motion { x, y, .. } => {
                 let at = cx.at(x, y);
-                let Some((_, hold, last)) = &mut open.hold else {
+                let Some(hold) = &mut open.hold else {
                     return;
                 };
-                *last = at;
-                if matches!(hold, Hold::Aim) {
+                hold.track.last = at;
+                if matches!(hold.on, Hold::Aim) {
                     open.px = open.px_at(view, at).or(open.px);
                     cx.redraw();
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some((_, hold, last)) = open.hold.take() else {
+                let Some(Claim { track, on }) = open.hold.take() else {
                     return;
                 };
                 cx.redraw();
-                match hold {
+                match on {
                     Hold::Aim => self.pick(cx),
                     Hold::Button(button) => {
                         if open
                             .buttons(cx)
                             .iter()
-                            .any(|(b, r)| *b == button && r.to_f64().contains(last))
+                            .any(|(b, r)| *b == button && r.to_f64().contains(track.last))
                         {
                             cx.fx.push(Fx::Cue(crate::feedback::Cue::Tap));
                             self.press(button, cx);
