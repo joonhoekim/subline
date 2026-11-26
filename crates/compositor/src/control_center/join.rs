@@ -6,10 +6,7 @@
 use std::time::Instant;
 
 use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-    },
+    backend::renderer::element::solid::SolidColorBuffer,
     input::keyboard::Keysym,
     output::Output,
     utils::{Logical, Point, Rectangle},
@@ -819,16 +816,16 @@ impl Subline {
             .join
             .backdrop
             .get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
-        backdrop.update(
-            (here.viewport.size.w, (bottom - here.viewport.loc.y).max(0)),
-            [0.0, 0.0, 0.0, BACKDROP * alpha],
+        let above = Rectangle::new(
+            here.viewport.loc,
+            (here.viewport.size.w, (bottom - here.viewport.loc.y).max(0)).into(),
         );
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+        elements.push(ShellElement::Solid(crate::draw::solid(
             backdrop,
-            here.viewport.loc.to_physical_precise_round(scale),
+            above,
+            [0.0, 0.0, 0.0, BACKDROP * alpha],
             scale,
             1.0,
-            Kind::Unspecified,
         )));
         elements
     }

@@ -23,13 +23,7 @@ mod user;
 use std::time::{Duration, Instant};
 
 use smithay::{
-    backend::{
-        input::InputTime,
-        renderer::element::{
-            Kind,
-            solid::{SolidColorBuffer, SolidColorRenderElement},
-        },
-    },
+    backend::{input::InputTime, renderer::element::solid::SolidColorBuffer},
     output::Output,
     utils::SERIAL_COUNTER,
 };
@@ -98,7 +92,7 @@ pub struct Lock {
     /// The style that draws the own lock, kept from lock to lock.
     pub style: style::Styles,
     /// The plain colours the style drew last, kept for the next frame.
-    solids: Vec<SolidColorBuffer>,
+    solids: crate::draw::Solids,
     /// What the own lock screen wrote in its last frame, for IPC.
     texts: Vec<String>,
     /// Where the finger on the lock came down (logical).
@@ -143,7 +137,7 @@ impl Default for Lock {
             unlock: Unlock::default(),
             auth: Authenticator::Refuse,
             style: style::Styles::default(),
-            solids: Vec::new(),
+            solids: Default::default(),
             texts: Vec::new(),
             down_at: None,
             keys_called: false,
@@ -435,13 +429,12 @@ impl Subline {
             }
             Holder::Waiting | Holder::Broken => Vec::new(),
         };
-        self.lock.black.update(view.size, [0.0, 0.0, 0.0, 1.0]);
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-            &self.lock.black,
-            view.loc.to_physical_precise_round(scale),
+        elements.push(ShellElement::Solid(crate::draw::solid(
+            &mut self.lock.black,
+            view,
+            [0.0, 0.0, 0.0, 1.0],
             scale,
             1.0,
-            Kind::Unspecified,
         )));
         elements
     }
@@ -475,13 +468,12 @@ impl Subline {
             },
             None => Vec::new(),
         };
-        self.lock.black.update(view.size, [0.0, 0.0, 0.0, 1.0]);
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-            &self.lock.black,
-            view.loc.to_physical_precise_round(scale),
+        elements.push(ShellElement::Solid(crate::draw::solid(
+            &mut self.lock.black,
+            view,
+            [0.0, 0.0, 0.0, 1.0],
             scale,
             shown,
-            Kind::Unspecified,
         )));
         elements
     }

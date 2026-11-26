@@ -1,12 +1,6 @@
 use std::time::Instant;
 
-use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-    },
-    utils::{Logical, Point, Rectangle, Scale, Size},
-};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 use subline_i18n::tr;
 
 use super::layout::{Frame, categories_button, frame, search_box, widget};
@@ -317,20 +311,12 @@ impl Home {
         let dim = if frame.panel { dim.max(PANEL_DIM) } else { dim };
         if dim > 0.0 {
             let color = role(Role::HomeScrim).map(|c| c as f32 / 255.0);
-            baked
-                .scrims
-                .resize_with(slots.len(), SolidColorBuffer::default);
-            for ((slot, share), buffer) in slots.iter().zip(&mut baked.scrims) {
-                buffer.update(screen.size, color);
-                let at = (screen.loc + Point::from((slot.dx, slot.dy)))
-                    .to_physical_precise_round(Scale::from(scale));
-                elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-                    buffer,
-                    at,
-                    scale,
-                    (dim * slot.alpha * share) as f32,
-                    Kind::Unspecified,
-                )));
+            for (i, (slot, share)) in slots.iter().enumerate() {
+                let at = Rectangle::new(screen.loc + Point::from((slot.dx, slot.dy)), screen.size);
+                let alpha = (dim * slot.alpha * share) as f32;
+                elements.push(ShellElement::Solid(
+                    baked.scrims.nth(i, at, color, scale, alpha),
+                ));
             }
         }
         tracing::debug!(
@@ -804,7 +790,7 @@ pub struct HomeBaked {
     bands: Textures<LayerKey>,
     layout: Option<Bands>,
     /// The dimming behind each slot.
-    scrims: Vec<SolidColorBuffer>,
+    scrims: crate::draw::Solids,
 }
 
 impl crate::bake::Picture for BakeKey {

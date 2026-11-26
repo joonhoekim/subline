@@ -11,10 +11,7 @@ use std::{
 
 use crate::motion::Slide;
 use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-    },
+    backend::renderer::element::solid::SolidColorBuffer,
     desktop::Window,
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Rectangle},
@@ -615,14 +612,8 @@ impl Subline {
             let buffer = coming.buffer.get_or_insert_with(|| {
                 SolidColorBuffer::new((1, 1), role_f32(Role::WindowsLaunch))
             });
-            buffer.update(rect.size, role_f32(Role::WindowsLaunch));
-            let backdrop = SolidColorRenderElement::from_buffer(
-                buffer,
-                rect.loc.to_physical_precise_round(scale),
-                scale,
-                alpha,
-                Kind::Unspecified,
-            );
+            let backdrop =
+                crate::draw::solid(buffer, rect, role_f32(Role::WindowsLaunch), scale, alpha);
             let (icon_name, name) = (coming.card.icon.clone(), coming.card.name.clone());
             let px = (CARD_ICON as f64 * scale).round() as u32;
             let ready = icon_name

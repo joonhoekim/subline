@@ -599,6 +599,47 @@ where
     elements
 }
 
+/// `buffer` made `rect` in `color`, drawn. A solid keeps its buffer from frame to frame, so it is
+/// drawn again only when its size or color changes.
+pub fn solid(
+    buffer: &mut SolidColorBuffer,
+    rect: Rectangle<i32, Logical>,
+    color: [f32; 4],
+    scale: f64,
+    alpha: f32,
+) -> SolidColorRenderElement {
+    buffer.update(rect.size, color);
+    SolidColorRenderElement::from_buffer(
+        buffer,
+        rect.loc.to_physical_precise_round(scale),
+        scale,
+        alpha,
+        Kind::Unspecified,
+    )
+}
+
+/// Solids a screen draws in a number that changes, each keeping the buffer of its place in the
+/// frame.
+#[derive(Default)]
+pub struct Solids(Vec<SolidColorBuffer>);
+
+impl Solids {
+    /// The solid at place `i` of this frame.
+    pub fn nth(
+        &mut self,
+        i: usize,
+        rect: Rectangle<i32, Logical>,
+        color: [f32; 4],
+        scale: f64,
+        alpha: f32,
+    ) -> SolidColorRenderElement {
+        if self.0.len() <= i {
+            self.0.resize_with(i + 1, SolidColorBuffer::default);
+        }
+        solid(&mut self.0[i], rect, color, scale, alpha)
+    }
+}
+
 pub fn cropped<R>(
     elements: Vec<ShellElement<R>>,
     clip: Rectangle<i32, Physical>,
@@ -716,14 +757,16 @@ where
             .map(ShellElement::Memory),
     );
     let [r, g, b, a] = color.map(|c| c as f32 / 255.0);
-    middle.update((w, h - 2 * radius), [r, g, b, a]);
-    let loc = (rect.loc + Point::from((0, radius))).to_physical_precise_round(scale);
-    elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+    let between = Rectangle::new(
+        rect.loc + Point::from((0, radius)),
+        (w, h - 2 * radius).into(),
+    );
+    elements.push(ShellElement::Solid(solid(
         middle,
-        loc,
+        between,
+        [r, g, b, a],
         scale,
         alpha,
-        Kind::Unspecified,
     )));
     elements
 }

@@ -4,10 +4,7 @@
 //! button for each.
 
 use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-    },
+    backend::renderer::element::solid::SolidColorBuffer,
     input::keyboard::Keysym,
     output::Output,
     utils::{Logical, Point, Rectangle, Transform},
@@ -559,13 +556,12 @@ impl Picker {
                         .rounded(card.card.size, RADIUS_LARGE, pal().osd_bg, scale)
                         .shell(renderer, card.card.loc, scale, 1.0),
                 );
-                self.scrim.update(view.size, [0.0, 0.0, 0.0, 0.4]);
-                elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-                    &self.scrim,
-                    view.loc.to_physical_precise_round(scale),
+                elements.push(ShellElement::Solid(crate::draw::solid(
+                    &mut self.scrim,
+                    view,
+                    [0.0, 0.0, 0.0, 0.4],
                     scale,
                     1.0,
-                    Kind::Unspecified,
                 )));
             }
             Stage::Picking => {

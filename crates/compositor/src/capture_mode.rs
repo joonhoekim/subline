@@ -4,10 +4,6 @@
 //! and whether a photo is also saved to a file. The screen goes on drawing under it.
 
 use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-    },
     input::keyboard::Keysym,
     output::Output,
     utils::{Logical, Point, Rectangle, Transform},
@@ -110,7 +106,7 @@ struct Open {
 pub struct CaptureMode {
     open: Option<Open>,
     picked: Option<(Output, Pick, CaptureKind, bool)>,
-    shade: Vec<SolidColorBuffer>,
+    shade: crate::draw::Solids,
 }
 
 fn rounded(r: Rectangle<f64, Logical>) -> Rectangle<i32, Logical> {
@@ -492,22 +488,13 @@ impl CaptureMode {
                 ));
             }
         }
-        while self.shade.len() < solids.len() {
-            self.shade.push(SolidColorBuffer::new((1, 1), [0.0; 4]));
-        }
-        // Each rectangle keeps its own buffer from frame to frame.
-        for (solid, buffer) in solids.iter().zip(&mut self.shade) {
+        for (i, solid) in solids.iter().enumerate() {
             let Some((rect, color)) = solid.filter(|(r, _)| r.size.w > 0 && r.size.h > 0) else {
                 continue;
             };
-            buffer.update(rect.size, color);
-            elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-                buffer,
-                rect.loc.to_physical_precise_round(scale),
-                scale,
-                1.0,
-                Kind::Unspecified,
-            )));
+            elements.push(ShellElement::Solid(
+                self.shade.nth(i, rect, color, scale, 1.0),
+            ));
         }
         elements
     }

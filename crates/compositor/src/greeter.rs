@@ -6,10 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use smithay::{
-    backend::renderer::element::solid::SolidColorBuffer,
-    utils::{Logical, Point, Rectangle},
-};
+use smithay::utils::{Logical, Point, Rectangle};
 use subline_gesture::{TouchEvent, VelocityTracker};
 use subline_i18n::tr;
 
@@ -61,7 +58,7 @@ pub struct Greeter {
     /// When a wrong password was turned away, which shakes the dots.
     wrong: Option<Instant>,
     /// The backdrop's colour, kept from frame to frame.
-    solids: Vec<SolidColorBuffer>,
+    solids: crate::draw::Solids,
     picker: Option<Picker>,
     pressed: Option<Point<f64, Logical>>,
     /// The look the user picked last logged in with, which the screen is drawn in.
@@ -141,7 +138,7 @@ impl Greeter {
             stage: Stage::Idle,
             message,
             wrong: None,
-            solids: Vec::new(),
+            solids: Default::default(),
             picker: None,
             pressed: None,
             look,

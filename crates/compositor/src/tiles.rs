@@ -9,10 +9,7 @@ use std::time::Instant;
 use smithay::backend::renderer::element::AsRenderElements;
 use smithay::{
     backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-        surface::WaylandSurfaceRenderElement,
-        utils::RescaleRenderElement,
+        solid::SolidColorBuffer, surface::WaylandSurfaceRenderElement, utils::RescaleRenderElement,
     },
     desktop::{Space, Window, WindowSurfaceType},
     utils::{Logical, Point, Rectangle, Size},
@@ -958,16 +955,9 @@ impl Tiles {
             let buffer = self
                 .line
                 .get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
-            buffer.update(
-                line.size,
-                [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0],
-            );
-            elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-                buffer,
-                line.loc.to_physical_precise_round(scale),
-                scale,
-                1.0,
-                Kind::Unspecified,
+            let color = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];
+            elements.push(ShellElement::Solid(crate::draw::solid(
+                buffer, line, color, scale, 1.0,
             )));
         }
         // The place left looks like an empty cell, coming in as the tile lifts.

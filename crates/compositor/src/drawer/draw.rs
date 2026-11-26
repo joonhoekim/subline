@@ -5,10 +5,7 @@
 use std::hash::{Hash, Hasher};
 
 use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-    },
+    backend::renderer::element::solid::SolidColorBuffer,
     utils::{Logical, Point, Rectangle, Scale, Size},
 };
 use subline_i18n::tr;
@@ -185,21 +182,14 @@ impl Subline {
             let ground = self.drawers.slots[i]
                 .ground
                 .get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
-            ground.update(
-                rect.size,
-                [
-                    p.panel_bg[0] as f32 / 255.0,
-                    p.panel_bg[1] as f32 / 255.0,
-                    p.panel_bg[2] as f32 / 255.0,
-                    1.0,
-                ],
-            );
-            elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-                ground,
-                rect.loc.to_physical_precise_round(scale),
-                scale,
+            let color = [
+                p.panel_bg[0] as f32 / 255.0,
+                p.panel_bg[1] as f32 / 255.0,
+                p.panel_bg[2] as f32 / 255.0,
                 1.0,
-                Kind::Unspecified,
+            ];
+            elements.push(ShellElement::Solid(crate::draw::solid(
+                ground, rect, color, scale, 1.0,
             )));
         }
         elements

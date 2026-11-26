@@ -1,9 +1,6 @@
 use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-    },
-    utils::{Logical, Point},
+    backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement},
+    utils::{Logical, Point, Rectangle},
 };
 use subline_ipc::View;
 
@@ -37,14 +34,13 @@ impl Dock {
             view.loc.y + view.size.h - HANDLE_GAP - HANDLE.1,
         );
         let buffer = self.handle.get_or_insert_with(SolidColorBuffer::default);
-        buffer.update(HANDLE, role_f32(Role::DockHandle));
-        let loc: Point<i32, Logical> = loc.into();
-        Some(SolidColorRenderElement::from_buffer(
+        let rect = Rectangle::new(loc.into(), HANDLE.into());
+        Some(crate::draw::solid(
             buffer,
-            loc.to_physical_precise_round(scale),
+            rect,
+            role_f32(Role::DockHandle),
             scale,
             1.0,
-            Kind::Unspecified,
         ))
     }
 
@@ -75,13 +71,12 @@ impl Dock {
         let buffer = self
             .keyboard_hint
             .get_or_insert_with(SolidColorBuffer::default);
-        buffer.update(KEYBOARD_HINT, role_f32(Role::DockHandle));
-        Some(SolidColorRenderElement::from_buffer(
+        Some(crate::draw::solid(
             buffer,
-            loc.to_physical_precise_round(scale),
+            Rectangle::new(loc, KEYBOARD_HINT.into()),
+            role_f32(Role::DockHandle),
             scale,
             1.0,
-            Kind::Unspecified,
         ))
     }
 }

@@ -3,13 +3,7 @@
 use std::time::{Duration, Instant};
 
 use smithay::{
-    backend::{
-        input::{InputTime, KeyState},
-        renderer::element::{
-            Kind,
-            solid::{SolidColorBuffer, SolidColorRenderElement},
-        },
-    },
+    backend::input::{InputTime, KeyState},
     input::keyboard::{Keycode, Keysym, ModifiersState, xkb},
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
@@ -174,8 +168,8 @@ pub struct Osk {
     slide: Slide,
     touches: Vec<Touch>,
     fades: Vec<Fade>,
-    solids: Vec<SolidColorBuffer>,
-    solids_baked: Vec<SolidColorBuffer>,
+    solids: crate::draw::Solids,
+    solids_baked: crate::draw::Solids,
     pub baked: OskBaked,
     /// The keymap the Latin keys follow and the shape of one's own.
     arrangement: Arrangement,
@@ -277,8 +271,8 @@ impl Default for Osk {
             slide: Slide::at(0.0),
             touches: Vec::new(),
             fades: Vec::new(),
-            solids: Vec::new(),
-            solids_baked: Vec::new(),
+            solids: Default::default(),
+            solids_baked: Default::default(),
             baked: OskBaked::default(),
             arrangement: Arrangement::default(),
             rearranged: 0,

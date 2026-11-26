@@ -4,13 +4,7 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-    },
-    utils::{Logical, Point, Rectangle, Size},
-};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use super::model::{Model, Panel};
 use crate::{parts::figures as figure, render::ShellElement, status::Glyph, text::Label};
@@ -387,7 +381,7 @@ pub struct Tools<'a, R: smithay::backend::renderer::Renderer> {
     pub paint: &'a mut crate::text::Paint,
     pub icons: &'a mut crate::icons::Icons,
     /// Plain colours, one a solid item, kept from frame to frame.
-    pub solids: &'a mut Vec<SolidColorBuffer>,
+    pub solids: &'a mut crate::draw::Solids,
     /// The display's background picture, when it has one.
     pub wallpaper:
         &'a mut dyn FnMut(&mut R, Rectangle<i32, Logical>, f32) -> Option<ShellElement<R>>,
@@ -545,19 +539,11 @@ where
                 )),
             },
             Item::Solid { rect, color } => {
-                if tools.solids.len() <= solid {
-                    tools.solids.push(SolidColorBuffer::default());
-                }
-                let buffer = &mut tools.solids[solid];
+                let color = color.map(|c| c as f32 / 255.0);
+                out.push(ShellElement::Solid(
+                    tools.solids.nth(solid, rect, color, scale, alpha),
+                ));
                 solid += 1;
-                buffer.update(rect.size, color.map(|c| c as f32 / 255.0));
-                out.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-                    buffer,
-                    rect.loc.to_physical_precise_round(scale),
-                    scale,
-                    alpha,
-                    Kind::Unspecified,
-                )));
             }
         }
     }

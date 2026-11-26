@@ -1,10 +1,6 @@
 use std::time::Instant;
 
 use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-    },
     desktop::Window,
     utils::{Logical, Point, Rectangle},
 };
@@ -182,7 +178,7 @@ pub struct TopBarIcon {
 
 #[derive(Default)]
 pub struct TopBar {
-    solids: Vec<SolidColorBuffer>,
+    solids: crate::draw::Solids,
     /// Where the monitor's readings were last drawn, from the display's left: x and width.
     pub monitor: Option<(i32, i32)>,
     /// Where the clipboard's button was last drawn, the same way.
@@ -892,17 +888,10 @@ impl TopBar {
             Rectangle::new(view.loc, (view.size.w, TOP_BAR_H).into()),
             role_f32(Role::TopBarBg),
         ));
-        self.solids
-            .resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
-        for ((rect, color), buffer) in solids.into_iter().zip(self.solids.iter_mut()) {
-            buffer.update(rect.size, color);
-            elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-                buffer,
-                rect.loc.to_physical_precise_round(scale),
-                scale,
-                1.0,
-                Kind::Unspecified,
-            )));
+        for (i, (rect, color)) in solids.into_iter().enumerate() {
+            elements.push(ShellElement::Solid(
+                self.solids.nth(i, rect, color, scale, 1.0),
+            ));
         }
         elements
     }

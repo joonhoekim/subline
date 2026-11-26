@@ -473,13 +473,8 @@ impl Subline {
         let backdrop = wallpaper
             .backdrop
             .get_or_insert_with(|| SolidColorBuffer::new((1, 1), ground));
-        backdrop.update(view.size, ground);
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-            backdrop,
-            view.loc.to_physical_precise_round(Scale::from(scale)),
-            scale,
-            1.0,
-            Kind::Unspecified,
+        elements.push(ShellElement::Solid(crate::draw::solid(
+            backdrop, view, ground, scale, 1.0,
         )));
         laps.lap("wallpaper");
     }

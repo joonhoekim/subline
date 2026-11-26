@@ -7,13 +7,7 @@ mod trackpad;
 use std::time::Duration;
 
 use smithay::{
-    backend::{
-        input::{Axis, AxisSource, ButtonState, InputTime},
-        renderer::element::{
-            Kind,
-            solid::{SolidColorBuffer, SolidColorRenderElement},
-        },
-    },
+    backend::input::{Axis, AxisSource, ButtonState, InputTime},
     input::pointer::AxisFrame,
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle},
@@ -48,7 +42,7 @@ pub struct InputPad {
     fingers: Vec<(u32, Part)>,
     /// Fingers on the pad's display that its top bar or a panel has.
     shell: Vec<u32>,
-    solids: Vec<SolidColorBuffer>,
+    solids: crate::draw::Solids,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -596,15 +590,12 @@ impl Subline {
                     .shell(renderer, t.loc, scale, 1.0),
             );
         }
-        let solids = &mut self.input_pad.solids;
-        solids.resize_with(1, || SolidColorBuffer::new((1, 1), [0.0; 4]));
-        solids[0].update(here.viewport.size, crate::look::role_f32(Role::TopBarBg));
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-            &solids[0],
-            here.viewport.loc.to_physical_precise_round(scale),
+        elements.push(ShellElement::Solid(self.input_pad.solids.nth(
+            0,
+            here.viewport,
+            crate::look::role_f32(Role::TopBarBg),
             scale,
             1.0,
-            Kind::Unspecified,
         )));
         elements
     }

@@ -931,7 +931,7 @@ pub(super) fn label_fonts(text: &str, w: f32, row_h: f32, hinted: bool, scale: f
 /// `marks` (front first) as elements; the solid ones take `buffers` from the `solids`th on.
 pub(super) fn draw_marks<R>(
     paint: &mut crate::text::Paint,
-    buffers: &mut Vec<SolidColorBuffer>,
+    buffers: &mut crate::draw::Solids,
     renderer: &mut R,
     scale: f64,
     marks: &[Mark],
@@ -978,19 +978,10 @@ pub(super) fn draw_marks<R>(
                 elements.extend(label.shell(renderer, loc, scale, *alpha));
             }
             Mark::Solid { rect, color, alpha } => {
-                if buffers.len() <= *solids {
-                    buffers.push(SolidColorBuffer::new((1, 1), [0.0; 4]));
-                }
-                let buffer = &mut buffers[*solids];
+                elements.push(ShellElement::Solid(
+                    buffers.nth(*solids, *rect, *color, scale, *alpha),
+                ));
                 *solids += 1;
-                buffer.update(rect.size, *color);
-                elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-                    buffer,
-                    rect.loc.to_physical_precise_round(scale),
-                    scale,
-                    *alpha,
-                    Kind::Unspecified,
-                )));
             }
         }
     }

@@ -5,11 +5,7 @@
 use std::time::Instant;
 
 use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-        utils::RescaleRenderElement,
-    },
+    backend::renderer::element::{solid::SolidColorBuffer, utils::RescaleRenderElement},
     desktop::Window,
     input::keyboard::Keysym,
     output::Output,
@@ -456,13 +452,12 @@ impl Chooser {
         let backdrop = self
             .backdrop
             .get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
-        backdrop.update(cx.viewport.size, [0.0, 0.0, 0.0, BACKDROP * shown]);
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+        elements.push(ShellElement::Solid(crate::draw::solid(
             backdrop,
-            cx.viewport.loc.to_physical_precise_round(scale),
+            cx.viewport,
+            [0.0, 0.0, 0.0, BACKDROP * shown],
             scale,
             1.0,
-            Kind::Unspecified,
         )));
         elements
     }
