@@ -528,7 +528,8 @@ pub(super) static TILES: [TileRow; COUNT] = [
         name: || tr!("control-reduce-motion"),
         state: |s| {
             let on = s.settings.value("appearance.motion") != Some(Value::Choice("full"));
-            (Some(on), saved_word(s, on, "power.saver_motion"))
+            let line = if s.settings.saving() && s.settings.flag("power.saver_motion") { tr!("control-power-saver") } else if s.settings.value("appearance.motion") == Some(Value::Choice("off")) { tr!("control-motion-off") } else { word(Some(on)) };
+            (Some(on), line)
         },
         tap: Tap::Shell(|s| {
             let full = s.settings.value("appearance.motion") == Some(Value::Choice("full"));
@@ -536,7 +537,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         }),
         closes: false,
         radio: None,
-        detail: None,
+        detail: Some(Detail::Motion),
         there: |_| true,
     },
     TileRow {

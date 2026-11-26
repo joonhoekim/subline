@@ -631,6 +631,17 @@ fn settings_tiles_flip_what_the_file_says() {
     c.cc_tap("tile:reduce_motion");
     wait_for("written though the saver still holds it", || (!c.config_text().contains("motion = \"reduced\"")).then_some(()));
     wait_for("off, waiting for the saver", || (tile(&c, "reduce_motion")? == (Some(false), "절전".into())).then_some(()));
+    c.cc_tap("tile:power_saver");
+    wait_for("the saver off", || (tile(&c, "reduce_motion")? == (Some(false), "꺼짐".into())).then_some(()));
+
+    c.cc_hold("tile:reduce_motion");
+    wait_for("its detail", || (detail(&c)? == "motion").then_some(()));
+    c.wait_still();
+    assert_eq!(c.cc().rows.iter().map(|r| (r.name.as_str(), r.on)).collect::<Vec<_>>(), [("모두", true), ("줄임", false), ("없음", false), ("설정 앱에서 더 보기", false)]);
+    c.cc_tap("row:없음");
+    wait_for("no motion at all", || c.config_text().contains("motion = \"off\"").then_some(()));
+    wait_for("checked", || row(&c, "없음")?.on.then_some(()));
+    assert_eq!(tile(&c, "reduce_motion"), Some((Some(true), "없음".into())));
 }
 
 #[test]
@@ -650,6 +661,9 @@ fn the_power_mode_is_picked_in_its_detail() {
     c.cc_tap("row:절전");
     wait_for("the saver by its row", || system.called("ActiveProfile power-saver").then_some(()));
     wait_for("the shell saves too", || c.state().saving.then_some(()));
+    wait_for("the saver's mark on the top bar", || c.state().status.iter().any(|s| s == "saver").then_some(()));
+    c.configure("version = 1\n[top_bar]\nmarks = \"quiet vpn\"\n");
+    wait_for("left out of the marks", || (!c.state().status.iter().any(|s| s == "saver")).then_some(()));
 }
 
 #[test]
@@ -667,6 +681,7 @@ fn the_vpn_tile_brings_up_the_last_used_and_its_detail_each() {
     c.cc_tap("tile:vpn");
     wait_for("the last used", || system.called("ActivateConnection /org/freedesktop/NetworkManager/Settings/9").then_some(()));
     wait_for("up, by its name", || (tile(&c, "vpn")? == (Some(true), "Work".into())).then_some(()));
+    wait_for("its mark on the top bar", || c.state().status.iter().any(|s| s == "vpn").then_some(()));
     c.wait_still();
     c.cc_hold("tile:vpn");
     wait_for("its row at rest", || (row(&c, "Work")?.text == "연결됨").then_some(()));

@@ -238,8 +238,9 @@ fn index() -> HashMap<String, String> {
     index
 }
 
-/// The shell's own symbolic icons, for what Adwaita has no picture of: control center's tiles.
-const OWN: [(&str, &str); 8] = [
+/// The shell's own symbolic icons, for what Adwaita has no picture of and for what the top bar
+/// marks too: a tile and its mark are one drawing.
+const OWN: [(&str, &str); 15] = [
     ("subline-resource-monitor-symbolic", include_str!("../icons/resource-monitor.svg")),
     ("subline-grayscale-symbolic", include_str!("../icons/grayscale.svg")),
     ("subline-invert-colors-symbolic", include_str!("../icons/invert-colors.svg")),
@@ -248,7 +249,21 @@ const OWN: [(&str, &str); 8] = [
     ("subline-charge-limit-symbolic", include_str!("../icons/charge-limit.svg")),
     ("subline-keep-awake-symbolic", include_str!("../icons/keep-awake.svg")),
     ("subline-torch-symbolic", include_str!("../icons/torch.svg")),
+    ("subline-quiet-symbolic", include_str!("../icons/quiet.svg")),
+    ("subline-mic-muted-symbolic", include_str!("../icons/mic-muted.svg")),
+    ("subline-saver-symbolic", include_str!("../icons/saver.svg")),
+    ("subline-hotspot-symbolic", include_str!("../icons/hotspot.svg")),
+    ("subline-vpn-symbolic", include_str!("../icons/vpn.svg")),
+    ("subline-lock-hold-symbolic", include_str!("../icons/lock-hold.svg")),
+    ("subline-airplane-symbolic", include_str!("../icons/airplane.svg")),
 ];
+
+/// One of the shell's own icons drawn `px` square in `ink`, as an SVG of its own: the top bar's
+/// marks are these.
+pub fn own_svg(name: &str, px: i32, ink: &str) -> Option<String> {
+    let (_, data) = OWN.iter().find(|(own, _)| *own == name)?;
+    Some(data.replacen(r#"width="16" height="16""#, &format!(r#"width="{px}" height="{px}""#), 1).replace("#2e3436", ink))
+}
 
 fn icon_path(name: &str) -> Option<PathBuf> {
     if Path::new(name).is_absolute() {

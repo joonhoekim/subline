@@ -34,6 +34,7 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("top_bar.clipboard", |s| s.number("clipboard.history") < 1.0, || tr!("rule-no-clipboard")),
     ("top_bar.monitor", |s| !s.flag("shell.top_bar"), || tr!("rule-no-top-bar")),
     ("control_center.page_rows", |s| !s.flag("control_center.pages"), || tr!("rule-no-pages")),
+    ("top_bar.marks", |s| !s.flag("shell.top_bar"), || tr!("rule-no-top-bar")),
     ("top_bar.monitor_frame", |s| !s.flag("shell.top_bar"), || tr!("rule-no-top-bar")),
     ("top_bar.monitor_frame", |s| !s.flag("top_bar.monitor"), || tr!("rule-no-monitor")),
     ("top_bar.monitor_items", |s| !s.flag("shell.top_bar"), || tr!("rule-no-top-bar")),

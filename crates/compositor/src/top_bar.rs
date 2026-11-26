@@ -554,12 +554,18 @@ pub enum TopBarClick {
 
 impl Subline {
     pub fn status_marks(&self) -> crate::status::Marks {
+        let wanted = self.settings.text("top_bar.marks");
+        let wanted = |mark: &str| wanted.split([',', ' ']).any(|w| w == mark);
         crate::status::Marks {
             recording: self.screencast.since().is_some(),
             remote: !self.remote_pointers.is_empty(),
-            quiet: self.notes.quiet,
-            lock_held: self.power.lock_hold,
-            awake: self.power.keep_awake,
+            quiet: self.notes.quiet && wanted("quiet"),
+            lock_held: self.power.lock_hold && wanted("lock_held"),
+            awake: self.power.keep_awake && wanted("awake"),
+            mic_muted: self.providers.audio.mic_muted == Some(true) && wanted("mic"),
+            saver: self.saving() && wanted("saver"),
+            hotspot: self.providers.network.hotspot == Some(true) && wanted("hotspot"),
+            vpn: self.providers.network.vpn && wanted("vpn"),
         }
     }
 
