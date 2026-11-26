@@ -6,6 +6,9 @@
 //! <dir>/report.md, and fails when a pair differs or one side is missing.
 
 mod common;
+#[path = "common/services.rs"]
+#[allow(dead_code)]
+mod services;
 
 use std::{
     fs,
@@ -731,6 +734,53 @@ fn input_pad() {
     wait_for("the input pad", || c.state().input_pad);
     wait_for("the keyboard up on the pad", || c.state().osk.then_some(()));
     shoot(&c, &dir, "36-input-pad", None);
+}
+
+#[test]
+fn home_window() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::new(PORTRAIT)
+        .config("version = 1\n[home]\nstyle = \"window\"\n")
+        .start();
+    let w = c.open("test.a", RED);
+    drawn(&c, &[&w]);
+    c.action(Action::Home);
+    wait_for("home", || (c.state().view == View::Home).then_some(()));
+    shoot(&c, &dir, "37-home-window", None);
+}
+
+#[test]
+fn wifi_join() {
+    let Some(dir) = kept() else { return };
+    let state = std::env::temp_dir().join(format!("subline-scene-join-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&state);
+    let system = services::System::start(&state);
+    let tools = system.tools();
+    let envs: Vec<(&str, &Path)> = tools.iter().map(|(k, v)| (*k, v.as_path())).collect();
+    let c = Compositor::new(PORTRAIT)
+        .args(&["--system-services"])
+        .envs(&envs)
+        .start();
+    c.action(Action::ControlCenter);
+    c.wait_still();
+    wait_for("NetworkManager read", || {
+        c.cc()
+            .tiles
+            .into_iter()
+            .find(|t| t.name == "wifi" && t.text == "Home")
+    });
+    c.cc_hold("tile:wifi");
+    wait_for("the detail", || {
+        (c.cc().detail.as_deref() == Some("wifi")).then_some(())
+    });
+    c.wait_still();
+    wait_for("the networks", || {
+        c.cc().rows.into_iter().find(|r| r.name == "Neighbour")
+    });
+    c.cc_tap("row:Neighbour");
+    wait_for("the card", || c.state().join);
+    wait_for("the keyboard", || c.state().osk.then_some(()));
+    shoot(&c, &dir, "38-wifi-join", None);
 }
 
 /// One pair's difference: pixels where any channel differs, the largest channel difference,
