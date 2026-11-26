@@ -381,7 +381,7 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-top-bar-words"),
         groups: &[
             Group { title: String::new, keys: &["top_bar.window_icons", "top_bar.grid_map", "top_bar.clipboard"] },
-            Group { title: || tr!("top-bar-monitor"), keys: &["top_bar.monitor", "top_bar.monitor_items"] },
+            Group { title: || tr!("top-bar-monitor"), keys: &["top_bar.monitor", "top_bar.monitor_frame", "top_bar.monitor_items"] },
         ],
         build: knobs::page,
     },

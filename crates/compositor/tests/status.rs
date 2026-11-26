@@ -75,9 +75,9 @@ fn readings(c: &Compositor, want: &[&str]) {
 #[test]
 fn the_monitor_reads_the_machine_and_a_click_opens_the_system_tab() {
     let c = Compositor::new("1280x800").config("version = 1\n[top_bar]\nmonitor = true\n").start();
-    readings(&c, &["RAM 48%", "↑0B ↓0B"]);
+    readings(&c, &["ram 48%", "net ↑0B ↓0B"]);
     fs::write(c.machine("/proc/stat"), "cpu  300 0 300 1100 100 0 0 0 0 0\ncpu0 150 0 150 550 50 0 0 0 0 0\ncpu1 150 0 150 550 50 0 0 0 0 0\n").unwrap();
-    readings(&c, &["CPU 50%/45°C", "RAM 48%", "↑0B ↓0B"]);
+    readings(&c, &["cpu 50% 45°", "ram 48%", "net ↑0B ↓0B"]);
     c.wait_still();
     let (x, w) = wait_for("the readings drawn", || c.state().displays[0].top_bar_monitor);
     assert!(x > 640 && x + w < 1280, "on the right: {x} {w}");

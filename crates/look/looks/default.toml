@@ -37,6 +37,7 @@ box_idle = "#3c3e44"
 box_text_current = "#141414"
 cell_used = "#787a80"
 grid_bg = "#4e525e"
+monitor_edge = "#4e525e"
 
 [colors.dock]
 backdrop = "#212429eb"

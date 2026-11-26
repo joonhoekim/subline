@@ -510,7 +510,11 @@ impl TopBar {
             let label = match piece {
                 Piece::Glyph(glyph) => paint.glyph(glyph, scale),
                 Piece::Text(text, font, color) => paint.label(text, font, color, scale),
-                Piece::Reading(reading) => paint.label(&reading.text, FONT_SMALL, pal().dim_cool, scale),
+                Piece::Frame => paint.ring(rect.size, crate::parts::radius(crate::status::FRAME_R).min(rect.size.h / 2), crate::parts::edge(), role(Role::TopBarMonitorEdge), scale),
+                Piece::Rule => {
+                    solids.push((Rectangle::new(at, rect.size), role_f32(Role::TopBarMonitorEdge)));
+                    continue;
+                }
                 Piece::Numeral(text, pitch, color) => {
                     elements.extend(crate::parts::numeral(paint, renderer, text, pitch, color, at, scale, 1.0));
                     continue;
@@ -573,7 +577,7 @@ impl Subline {
             })
             .collect();
         TopBarFacts {
-            status: Status::new(&self.providers, crate::time::clock(), self.status_marks(), self.top_bar_readings(), self.top_bar_clipboard()),
+            status: Status::new(&self.providers, crate::time::clock(), self.status_marks(), (self.top_bar_readings(), crate::status::Frame::named(self.settings.choice("top_bar.monitor_frame"))), self.top_bar_clipboard()),
             notes: self.notes.list.len(),
             grids: self.grid_count(),
             maps,

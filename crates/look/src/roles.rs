@@ -59,6 +59,7 @@ roles! {
     "top_bar" "box_text_current" TopBarBoxTextCurrent: |p| p.ground;
     "top_bar" "cell_used" TopBarCellUsed: |p| p.faint;
     "top_bar" "grid_bg" TopBarGridBg: |p| p.track;
+    "top_bar" "monitor_edge" TopBarMonitorEdge: |p| mix(p.edge, p.faint, 0.5);
     "dock" "backdrop" DockBackdrop: |p| alpha(p.panel_bg, 235);
     "dock" "backdrop_light" DockBackdropLight: |p| alpha(p.raised, 235);
     "dock" "outline" DockOutline: |p| alpha(p.faint, 80);

@@ -1195,7 +1195,7 @@ pub struct ShellState {
     /// The input pad while it is up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_pad: Option<InputPad>,
-    /// The top bar's resource readings, as written ("CPU 23%/48°C", "RAM 61%"), before any is left
+    /// The top bar's resource readings, each after its name ("cpu 23% 48°", "ram 61%"), before any is left
     /// out for room.
     #[serde(default)]
     pub top_bar_monitor: Vec<String>,

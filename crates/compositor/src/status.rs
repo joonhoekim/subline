@@ -17,19 +17,52 @@ const DIM: f64 = 0.3;
 const GLYPH_GAP: i32 = 7;
 const PERCENT_GAP: i32 = 3;
 const CLOCK_GAP: i32 = 14;
-const READING_GAP: i32 = 10;
+const ICON_GAP: i32 = 4;
+/// A frame around readings: how high, and its corners where the look's are round.
+const FRAME_H: i32 = 22;
+pub const FRAME_R: i32 = 7;
+const RULE_H: i32 = 12;
 /// The share of the top bar's width the right side may take before the monitor leaves out readings.
 const ROOM: f64 = 0.4;
 
 /// What `top_bar.monitor_items` can name, in the order the top bar shows them.
 pub const MONITOR_ITEMS: [&str; 5] = ["cpu", "ram", "disk", "net", "gpu"];
 
-/// One of the monitor's readings, in a box as wide as its widest value so the top bar does not
-/// move as it changes.
+/// One of the monitor's readings: its value in the middle of a box as wide as the widest it
+/// commonly is, so neither its picture nor its end moves as it changes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reading {
+    pub name: &'static str,
+    pub icon: Option<Glyph>,
     pub text: String,
     pub widest: &'static str,
+}
+
+/// What is drawn around the monitor's readings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Frame {
+    None,
+    Each,
+    Group,
+}
+
+impl Frame {
+    pub fn named(name: &str) -> Self {
+        match name {
+            "none" => Frame::None,
+            "each" => Frame::Each,
+            _ => Frame::Group,
+        }
+    }
+
+    /// Inside a frame's sides, and between two readings.
+    fn spacing(self) -> (i32, i32) {
+        match self {
+            Frame::None => (0, 8),
+            Frame::Each => (5, 4),
+            Frame::Group => (6, 13),
+        }
+    }
 }
 
 /// The readings `items` names that the sample has; the temperature only with `temperature`.
@@ -40,24 +73,24 @@ pub fn readings(sample: &MonitorSample, items: &str, temperature: bool) -> Vec<R
         .iter()
         .filter(|item| wanted.contains(item))
         .filter_map(|&item| {
-            let (text, widest) = match item {
+            let (icon, text, widest) = match item {
                 "cpu" => {
                     let cpu = sample.cpu.as_ref()?.total.percent?;
                     let hot = temperature.then(|| cpu_temperature(sample)).flatten();
-                    (hot.map_or_else(|| format!("CPU {cpu:.0}%"), |t| format!("CPU {cpu:.0}%/{t:.0}°C")), if hot.is_some() { "CPU 100%/100°C" } else { "CPU 100%" })
+                    (Some(Glyph::Cpu), hot.map_or_else(|| format!("{cpu:.0}%"), |t| format!("{cpu:.0}% {t:.0}°")), if hot.is_some() { "99% 99°" } else { "99%" })
                 }
-                "ram" => (format!("RAM {}", sample.memory.as_ref().and_then(|m| percent(m.used(), m.total))?), "RAM 100%"),
+                "ram" => (Some(Glyph::Ram), sample.memory.as_ref().and_then(|m| percent(m.used(), m.total))?, "99%"),
                 "disk" => {
                     let root = sample.disks.as_ref()?.mounts.iter().find(|m| m.path == "/")?;
-                    (format!("DISK {}", percent(root.space.used, root.space.total)?), "DISK 100%")
+                    (Some(Glyph::Disk), percent(root.space.used, root.space.total)?, "99%")
                 }
                 "net" => {
                     let (down, up) = sample.network_rates()?;
-                    (format!("↑{} ↓{}", short_rate(up), short_rate(down)), "↑999K ↓999K")
+                    (None, format!("↑{} ↓{}", short_rate(up), short_rate(down)), "↑999K ↓999K")
                 }
-                _ => (format!("GPU {:.0}%", sample.gpu.as_ref()?.devices.iter().find_map(|d| d.busy)?), "GPU 100%"),
+                _ => (Some(Glyph::Gpu), format!("{:.0}%", sample.gpu.as_ref()?.devices.iter().find_map(|d| d.busy)?), "99%"),
             };
-            Some(Reading { text, widest })
+            Some(Reading { name: item, icon, text, widest })
         })
         .collect()
 }
@@ -125,6 +158,11 @@ pub enum Glyph {
     Lock,
     /// Opens the clipboard history.
     Clipboard,
+    /// The monitor's readings: a chip, a memory module, a drive, a graphics card.
+    Cpu,
+    Ram,
+    Disk,
+    Gpu,
     /// The on-screen keyboard's language key, in its ink (premultiplied), `size` logical px.
     Globe { color: [u8; 4], size: u8 },
 }
@@ -188,6 +226,7 @@ impl Glyph {
             Glyph::Remote => (16, 14),
             Glyph::Lock => (9, 11),
             Glyph::Clipboard => (13, 16),
+            Glyph::Cpu | Glyph::Ram | Glyph::Disk | Glyph::Gpu => (14, 14),
             Glyph::Globe { size, .. } => (size as i32, size as i32),
         }
         .into()
@@ -222,6 +261,10 @@ impl Glyph {
             Glyph::Remote => "remote".into(),
             Glyph::Lock => "lock".into(),
             Glyph::Clipboard => "clipboard".into(),
+            Glyph::Cpu => "cpu".into(),
+            Glyph::Ram => "ram".into(),
+            Glyph::Disk => "disk".into(),
+            Glyph::Gpu => "gpu".into(),
             Glyph::Globe { .. } => "globe".into(),
         }
     }
@@ -229,6 +272,7 @@ impl Glyph {
     /// In the glyph's own box, logical units.
     pub fn svg(self) -> String {
         let white = rgb([pal().white[0], pal().white[1], pal().white[2]]);
+        let dim = rgb3(pal().dim_cool);
         let body = match self {
             Glyph::Battery { level, power } => {
                 let fill = match power {
@@ -287,6 +331,18 @@ impl Glyph {
             Glyph::Clipboard => format!(
                 r#"<path d="M3.8 3H2.5A1.5 1.5 0 0 0 1 4.5v9A1.5 1.5 0 0 0 2.5 15h8a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 10.5 3H9.2" fill="none" stroke="{white}" stroke-width="1.5" stroke-linejoin="round"/><rect x="4.4" y="1.2" width="4.2" height="3.3" rx="1" fill="none" stroke="{white}" stroke-width="1.3"/><path d="M4 8.5h5M4 11.5h3.5" stroke="{white}" stroke-width="1.4" stroke-linecap="round"/>"#
             ),
+            Glyph::Cpu => format!(
+                r#"<rect x="3" y="3" width="8" height="8" rx="1.6" fill="none" stroke="{dim}" stroke-width="1.3"/><rect x="5.6" y="5.6" width="2.8" height="2.8" rx="0.5" fill="{dim}"/><path d="M5 .8v2.2M9 .8v2.2M5 11v2.2M9 11v2.2M.8 5h2.2M.8 9h2.2M11 5h2.2M11 9h2.2" stroke="{dim}" stroke-width="1.2" stroke-linecap="round"/>"#
+            ),
+            Glyph::Ram => format!(
+                r#"<rect x="0.9" y="3.2" width="12.2" height="6.2" rx="1.2" fill="none" stroke="{dim}" stroke-width="1.3"/><path d="M4 5.3v2M7 5.3v2M10 5.3v2" stroke="{dim}" stroke-width="1.5" stroke-linecap="round"/><path d="M3 9.6v2.2M5.7 9.6v2.2M8.3 9.6v2.2M11 9.6v2.2" stroke="{dim}" stroke-width="1.2" stroke-linecap="round"/>"#
+            ),
+            Glyph::Disk => format!(
+                r#"<ellipse cx="7" cy="3.6" rx="5" ry="2.1" fill="none" stroke="{dim}" stroke-width="1.3"/><path d="M2 3.6v6.8c0 1.2 2.2 2.1 5 2.1s5-.9 5-2.1V3.6M2 7c0 1.2 2.2 2.1 5 2.1s5-.9 5-2.1" fill="none" stroke="{dim}" stroke-width="1.3"/>"#
+            ),
+            Glyph::Gpu => format!(
+                r#"<rect x="0.9" y="2.6" width="12.2" height="7.2" rx="1.2" fill="none" stroke="{dim}" stroke-width="1.3"/><circle cx="4.8" cy="6.2" r="1.9" fill="none" stroke="{dim}" stroke-width="1.2"/><path d="M9 4.9h2.2M9 7.5h2.2" stroke="{dim}" stroke-width="1.2" stroke-linecap="round"/><path d="M3 10v2M6 10v2" stroke="{dim}" stroke-width="1.2" stroke-linecap="round"/>"#
+            ),
             Glyph::Globe { color, size } => {
                 let a = color[3];
                 let straight = |v: u8| if a == 0 { 0 } else { (u32::from(v) * 255 / u32::from(a)).min(255) as u8 };
@@ -321,6 +377,7 @@ fn rgb([r, g, b]: [u8; 3]) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
     pub monitor: Vec<Reading>,
+    pub frame: Frame,
     pub clipboard: bool,
     /// Before the rest: recording, a remote, airplane mode, do not disturb.
     pub marks: Vec<Glyph>,
@@ -335,7 +392,10 @@ pub enum Piece<'a> {
     Text(&'a str, f32, [u8; 4]),
     /// In dot numerals, this pitch apart.
     Numeral(&'a str, f64, [u8; 4]),
-    Reading(&'a Reading),
+    /// The outline around the monitor's readings.
+    Frame,
+    /// The line between two readings in one frame.
+    Rule,
 }
 
 /// What the top bar marks beside the radios.
@@ -353,7 +413,8 @@ const CLOCK_PITCH: f64 = 2.2;
 const PERCENT_PITCH: f64 = 1.8;
 
 impl Status {
-    pub fn new(providers: &Providers, clock: String, shown: Marks, monitor: Vec<Reading>, clipboard: bool) -> Self {
+    pub fn new(providers: &Providers, clock: String, shown: Marks, monitor: (Vec<Reading>, Frame), clipboard: bool) -> Self {
+        let (monitor, frame) = monitor;
         let Marks { recording, remote, quiet, lock_held, awake } = shown;
         let marks = recording
             .then_some(Glyph::Recording)
@@ -366,6 +427,7 @@ impl Status {
             .collect();
         Self {
             monitor,
+            frame,
             clipboard,
             marks,
             bluetooth: bluetooth(&providers.bluetooth),
@@ -403,39 +465,48 @@ impl Status {
                 Piece::Glyph(g) => g.size(),
                 Piece::Text(text, font, _) => paint.measure(text, font, line),
                 Piece::Numeral(text, pitch, _) => crate::parts::numeral_size(text, pitch),
-                Piece::Reading(r) => {
-                    let (now, widest) = (paint.measure(&r.text, FONT_SMALL, line), paint.measure(r.widest, FONT_SMALL, line));
-                    (now.w.max(widest.w), now.h).into()
-                }
+                Piece::Frame | Piece::Rule => (0, 0).into(),
             }
         };
-        let mut sized: Vec<_> = pieces.into_iter().map(|(piece, gap)| (size_of(&piece), piece, gap)).collect();
+        let sized: Vec<_> = pieces.into_iter().map(|(piece, gap)| (size_of(&piece), piece, gap)).collect();
         let width: i32 = sized.iter().map(|(s, _, gap)| s.w + gap).sum();
-        let (mut readings, mut monitor_w) = (Vec::new(), 0);
+        let (pad, between) = self.frame.spacing();
+        let (each, group) = (if self.frame == Frame::Each { 2 * pad } else { 0 }, if self.frame == Frame::Group { pad } else { 0 });
+        let centered = |size: Size<i32, Logical>, x: i32| Rectangle::new((x, y + (h - size.h) / 2).into(), size);
+        let (mut placed, mut monitor_w) = (Vec::new(), 0);
         for reading in &self.monitor {
-            let size = size_of(&Piece::Reading(reading));
-            let w = monitor_w + if readings.is_empty() { 0 } else { READING_GAP } + size.w;
+            let line = crate::text::Block { width: 0, lines: 1, bold: false };
+            let (now, widest) = (paint.measure(&reading.text, FONT_SMALL, line), paint.measure(reading.widest, FONT_SMALL, line));
+            let icon = reading.icon.map(Glyph::size);
+            let value = now.w.max(widest.w);
+            let inner = icon.map_or(0, |i| i.w + ICON_GAP) + value;
+            let start = if monitor_w == 0 { group } else { monitor_w - group + between };
+            let w = start + each + inner + group;
             if width + w + CLOCK_GAP > room {
                 break;
             }
+            if self.frame == Frame::Group && monitor_w > 0 {
+                placed.push((Piece::Rule, centered((crate::parts::edge(), RULE_H).into(), start - (between + crate::parts::edge() + 1) / 2)));
+            }
+            if self.frame == Frame::Each {
+                placed.push((Piece::Frame, centered((each + inner, FRAME_H).into(), start)));
+            }
+            let x = start + each / 2;
+            if let (Some(glyph), Some(size)) = (reading.icon, icon) {
+                placed.push((Piece::Glyph(glyph), centered(size, x)));
+            }
+            placed.push((Piece::Text(&reading.text, FONT_SMALL, pal().dim_cool), centered(now, x + inner - value + (value - now.w) / 2)));
             monitor_w = w;
-            readings.push((size, Piece::Reading(reading), READING_GAP));
         }
-        if let Some(last) = readings.last_mut() {
-            last.2 = CLOCK_GAP;
+        if self.frame == Frame::Group && monitor_w > 0 {
+            placed.push((Piece::Frame, centered((monitor_w, FRAME_H).into(), 0)));
         }
-        readings.append(&mut sized);
-        let mut at = 0;
-        let placed: Vec<_> = readings
-            .into_iter()
-            .map(|(size, piece, gap)| {
-                let rect = Rectangle::new((at, y + (h - size.h) / 2).into(), size);
-                at += size.w + gap;
-                (piece, rect)
-            })
-            .collect();
-        let width = placed.last().map_or(0, |(_, r)| r.loc.x + r.size.w);
-        (placed, width, monitor_w)
+        let mut at = if monitor_w > 0 { monitor_w + CLOCK_GAP } else { 0 };
+        for (size, piece, gap) in sized {
+            placed.push((piece, centered(size, at)));
+            at += size.w + gap;
+        }
+        (placed, at, monitor_w)
     }
 
     /// How wide the side is, its readings first, and where the clipboard's button is in it.
@@ -489,10 +560,11 @@ mod tests {
 
     #[test]
     fn readings_are_short_and_only_what_is_known() {
-        let texts = |items, temperature| readings(&sample(), items, temperature).into_iter().map(|r| r.text).collect::<Vec<_>>();
-        assert_eq!(texts("cpu ram disk net gpu", true), ["CPU 23%/48°C", "RAM 61%", "DISK 72%", "↑12K ↓1.3M"], "the processor's hottest, and no GPU from a clock alone");
-        assert_eq!(texts("gpu,net cpu", false), ["CPU 23%", "↑12K ↓1.3M"], "the top bar's order whatever the setting's");
+        let texts = |items, temperature| readings(&sample(), items, temperature).into_iter().map(|r| format!("{} {}", r.name, r.text)).collect::<Vec<_>>();
+        assert_eq!(texts("cpu ram disk net gpu", true), ["cpu 23% 48°", "ram 61%", "disk 72%", "net ↑12K ↓1.3M"], "the processor's hottest, and no GPU from a clock alone");
+        assert_eq!(texts("gpu,net cpu", false), ["cpu 23%", "net ↑12K ↓1.3M"], "the top bar's order whatever the setting's");
         assert_eq!(texts("", true), Vec::<String>::new());
+        assert_eq!(readings(&sample(), "cpu net", true).iter().map(|r| r.icon).collect::<Vec<_>>(), [Some(Glyph::Cpu), None], "the arrows are the network's picture");
         assert_eq!([0.0, 512.0, 999.0, 1000.0, 9.4 * 1024.0, 118.0 * 1024.0 * 1024.0].map(short_rate), ["0B", "512B", "999B", "1.0K", "9.4K", "118M"]);
     }
 

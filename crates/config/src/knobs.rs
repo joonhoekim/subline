@@ -375,6 +375,7 @@ pub static KNOBS: &[Knob] = &[
     flag("top_bar.clipboard", || tr!("setting-top-bar-clipboard"), true, || tr!("setting-top-bar-clipboard-about")),
     flag("top_bar.monitor", || tr!("setting-top-bar-monitor"), true, || tr!("setting-top-bar-monitor-about")),
     text("top_bar.monitor_items", || tr!("setting-top-bar-monitor-items"), "cpu ram disk net gpu", || tr!("setting-top-bar-monitor-items-about")),
+    choice("top_bar.monitor_frame", || tr!("setting-top-bar-monitor-frame"), &["none", "each", "group"], "group", || tr!("setting-top-bar-monitor-frame-about")),
     choice("top_bar.grid_map", || tr!("setting-top-bar-grid-map"), &["all", "current"], "all", || tr!("setting-top-bar-grid-map-about")),
     flag("attention.raise", || tr!("setting-attention-raise"), false, || tr!("setting-attention-raise-about")),
     flag("attention.swipe", || tr!("setting-attention-swipe"), false, || tr!("setting-attention-swipe-about")),
