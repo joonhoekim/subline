@@ -507,7 +507,7 @@ impl Subline {
                 ..
             } = &mut *p.desk;
             let slots = crate::home::slots(&p.cx, camera, motion, p.cx.frame);
-            let scene = crate::overview::Scene::new(
+            let scene = crate::scene::Scene::new(
                 &p.cx,
                 p.cx.stamp,
                 p.cx.layout,
@@ -526,10 +526,10 @@ impl Subline {
             // Home's own camera is not the cell view's: there the covers take only the move's dip,
             // which goes on a little after the cells rest and home takes over.
             let (cell_view, dip) = (scene.view == View::Cell, camera.dip(scene.frame));
-            let center = crate::overview::middle(scene.viewport.to_f64());
+            let center = crate::geom::middle(scene.viewport.to_f64());
             let seen = |cell: Rectangle<f64, Logical>| {
                 if cell_view {
-                    scene.zoomed(cell, crate::overview::middle(cell), scene.frame)
+                    scene.zoomed(cell, crate::geom::middle(cell), scene.frame)
                 } else {
                     Rectangle::new(
                         center + (cell.loc - center).upscale(dip),

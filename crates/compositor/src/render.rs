@@ -15,9 +15,7 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::look::{Role, role_f32};
-use crate::{
-    bake::Bake, displays::Desk, overview::Scene, perf::Laps, state::Subline, surfaces::Here,
-};
+use crate::{bake::Bake, displays::Desk, perf::Laps, scene::Scene, state::Subline, surfaces::Here};
 
 smithay::backend::renderer::element::render_elements! {
     pub ShellElement<R> where R: Bake;

@@ -74,6 +74,7 @@ mod record;
 mod render;
 mod restart;
 mod rotation;
+mod scene;
 mod screencast;
 mod screenshot;
 mod session;

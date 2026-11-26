@@ -88,7 +88,7 @@ graph TB
   subgraph shellsg["셸 화면"]
     surfaces["surfaces.rs<br/>표면 표 SURFACES<br/>Here·Cx·Draw·Fx·Parts·Memo"]
     shell["shell.rs<br/>보기 상태: 홈·칸 화면·오버뷰"]
-    screens1["home/·overview.rs·tiles.rs·empty.rs<br/>dock.rs·top bar.rs·status.rs 상단 바의 상태 그림<br/>focus.rs·wallpaper.rs"]
+    screens1["home/·overview/ 칸 목록·격자 단추·손가락·그리기·tiles.rs·empty.rs<br/>scene.rs 격자를 카메라로 본 모습<br/>dock/ 배치·손가락·그리기·핸들과 힌트·top bar.rs·status.rs 상단 바의 상태 그림<br/>focus.rs·wallpaper.rs"]
     panel["panel.rs + panel/<br/>그릇·tabs 탭 표 TABS·머리<br/>탭: calendar·monitor(네 모양)·media<br/>tray/: 격자·메뉴·touch·view·ipc<br/>clipboard: 클립보드 기록 패널"]
     notify["notify/<br/>server·model·view·touch·image<br/>attention.rs 주의 요청"]
     cc["control_center/<br/>tiles 타일 표 TILES·items 머리 단추·슬라이더·전원 항목·메뉴의 표<br/>detail 자세히 표 DETAILS·join Wi-Fi 비밀번호<br/>model·view·touch·ipc"]
@@ -107,7 +107,7 @@ graph TB
   subgraph common["공통"]
     theme["subline-desktop의 theme·time<br/>색·글꼴·시간 상수·시계"]
     kit["subline-motion·touch.rs<br/>셸 키트"]
-    glue["geom.rs Smithay 타입과 바꾸기<br/>i18n.rs 글 카탈로그"]
+    glue["geom.rs Smithay 타입과 바꾸기·사각형의 가운데와 둘레<br/>i18n.rs 글 카탈로그"]
   end
   subgraph proto["protocols/"]
     protocols["mod.rs: Protocols·GLOBALS<br/>프로토콜마다 파일 하나"]
@@ -360,17 +360,17 @@ sequenceDiagram
 | `Osk` | `osk/` | 전역 `osk`, 제 디스플레이 `Displays.osk` | 9 |
 | `InputPad` | `input_pad/` | 전역 `input_pad` | (표 밖: `on_touch`가 인식기 앞에서 입력판 디스플레이의 손가락을 모두 받는다) |
 | `Modal` | `greeter.rs`, `lock/` | 전역 `greeter`·`lock` | 10 |
-| `Dock` | `dock.rs` | `Desk.dock` | 11 |
+| `Dock` | `dock/` | `Desk.dock` | 11 |
 | `Pip` | `pip/` | 전역 `pip` | 12 |
 | `DrawerBar` | `drawer/touch.rs` | 전역 `drawers` | 13 (나와 있는 서랍의 줄과 빈 서랍. 그리기는 `Drawer`가 함께 한다) |
 | `Drawer` | `drawer/` | 전역 `drawers` | 14 (서랍의 창 위의 손가락: 앱에 넘긴다) |
 | `Fullscreen` | `fullscreen.rs` | 전역 `fullscreen`(창 목록) | (창의 차지로) |
-| `Hints` | `dock.rs` | (터치 디스플레이의 핸들·힌트) | |
+| `Hints` | `dock/hints.rs` | (터치 디스플레이의 핸들·힌트) | |
 | `Top` | `layers.rs` | 출력의 layer 지도 | 15 |
 | `Home` | `home/` | 전역 `home`, `Desk.home_baked` | `home/touch.rs`의 `HomeTouch`(전역 `home.touch`) |
 | `Cover` | `empty.rs` | `Desk.empty` | |
 | `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 16 |
-| `Overview` | `overview.rs` | `Desk.overview` | 17 |
+| `Overview` | `overview/` | `Desk.overview` | 17 |
 | `Windows` | `render.rs`, `focus.rs`, `window_fades.rs` | 공간, `Desk.highlight`, 전역 `window_fades` | 18 |
 | `Bottom`, `Background` | `layers.rs` | 출력의 layer 지도 | |
 | `Wallpaper` | `wallpaper.rs` | `Desk.wallpaper` | |
@@ -382,7 +382,7 @@ sequenceDiagram
 - `Here`는 그 디스플레이의 이번 프레임이나 이벤트의 값이다: 출력, 번호, 보기 사각형, `insets`, mm, 하단 엣지 띠의 높이(`band`, 독과 그 위에 놓이는 것이 띠 위에 선다), 프레임 시각, 주·키보드·터치·OSK 디스플레이인지, 보이는 격자 번호. `Subline::here(i)`가 프레임마다 디스플레이마다 한 번 만든다.
 - `Cx`는 Here에 화면이 읽기만 하는 것(그 격자의 `Layout`, 설정, 인식기 설정, 이벤트 루프)과 레이아웃 도장(`stamp`), 효과 목록(`fx`)을 더한다. `Draw`는 렌더러, 글자 캐시(`Paint`), 아이콘, 배율이다.
 - `Subline::parts(here, f)`가 `Subline`을 디스플레이의 `Desk`, `Cx`, 화면들이 같이 쓰는 상태(글자 캐시, 아이콘, 시스템 값, 홈, 알림, OSD, 그리터)로 갈라 `f`에 준다. 화면은 제 상태만 바꾸고 나머지는 `Fx`로 적는다(다시 그리기, 독 보이기, 앱 실행, 자리에 앱 열기, 창으로 가기, 서랍 열고 닫기·꺼내기, 독 고정, 깨우기, 알림 동작·지우기, 스크린샷, 설정 앱, 설정 쓰기, 셸이 하는 타일의 탭(`Fx::Tile`), `Fx::Cue`로 진동과 소리, 화상 키보드 올리기). `parts`가 끝나면 Subline이 적힌 차례로 한다. 다른 디스플레이에서 온 것(틱, 길게 누르기)만 그 디스플레이를 잠깐 손에 들고 한다.
-- 디스플레이의 격자를 카메라로 본 모습(창이 그려지는 자리, 오버뷰의 벌림, 오버뷰의 보기가 지금 칸에서 떨어진 만큼(`Overview.follow`, 화면 픽셀, 배치가 뛸 때 `layout_here`가 `overview_follow`로 그 뜀을 받아 두고 지금 칸을 보이게 한다. 손이 판을 잡으면 `motion`으로 옮겨진다), 전체 격자의 줌과 밀기(`overview.fit`이면 격자의 오버뷰 자체, 따라가면 지금 칸을 보이게 민다), 칸 목록과 격자 단추, 타일과 빈 칸의 자리, 끌어 놓을 곳)은 `Scene`(`overview.rs`)이고 Here와 그 `Desk`로 만든다.
+- 디스플레이의 격자를 카메라로 본 모습(창이 그려지는 자리, 오버뷰의 벌림, 오버뷰의 보기가 지금 칸에서 떨어진 만큼(`Overview.follow`, 화면 픽셀, 배치가 뛸 때 `layout_here`가 `overview_follow`로 그 뜀을 받아 두고 지금 칸을 보이게 한다. 손이 판을 잡으면 `motion`으로 옮겨진다), 전체 격자의 줌과 밀기(`overview.fit`이면 격자의 오버뷰 자체, 따라가면 지금 칸을 보이게 민다), 칸 목록과 격자 단추, 타일과 빈 칸의 자리, 끌어 놓을 곳)은 `Scene`(`scene.rs`, 칸 목록과 격자 단추의 자리는 `overview/rows.rs`의 `impl Scene`)이고 Here와 그 `Desk`로 만든다.
 - 상단 바 오른쪽의 상태 묶음은 `status.rs`다: `Status::new`가 제공 층의 스냅숏에서 그림(`Glyph`: 배터리의 양과 전원, Wi-Fi의 칸·연결 없음·연결 중, 블루투스와 연결)을 고르고, `place`가 그림·퍼센트·시계의 자리를 정해 상단 바의 그리기와 히트 계산이 같은 폭을 쓴다. IPC 상태의 `status`가 그 그림의 이름이다.
 - 화면마다의 모양: OSD·표시기·상단 바·빈 칸·그리터·독·패널과 페이지·홈·타일·오버뷰·포커스 선·배경은 제 구조체의 `render`(`Cx`나 `Scene`과 `Draw`), `tick`, `animating`을 갖고, 상단 바·그리터·독·패널과 페이지·배너는 손가락도 제 메서드로 받는다. layer·잠금·실행 카드는 받은 디스플레이에 그린다. 커서와 OSK는 디스플레이를 하나만 갖는 전역 화면이다. 오버뷰·타일·홈·OSK·layer·잠금의 손가락은 아직 손에 든 디스플레이의 `impl Subline`이다([남은 것](#남은-것)). 홈은 표면 표에 제 차지 순위(타일 다음, 오버뷰 앞)와 손가락(`home/touch.rs`의 `home_claims`·`home_touch`, 상태는 `Home.touch`)을 갖고, `shell_touch`에는 오버뷰만 남았다. 홈의 손가락이 하는 일은 셸의 입력란, 빈 칸 표지, 독으로 넘기기, 앱 실행, 설정 쓰기에 닿으므로 처리는 `impl Subline`이다: Dock처럼 `Cx`와 kit로 떼려면 kit와 효과가 여럿 든다(2026-11-07).
 
@@ -459,7 +459,7 @@ graph TB
 | 디스플레이 위 가장자리의 셸 띠(홈 단추, 작은 격자, 창 아이콘, 상태) | **TopBar**, 한국어로 상단 바 (`top_bar.rs`의 `TopBar`·`TopBarLayout`·`TopBarClick`·`TopBarTarget`, 높이 `TOP_BAR_H`, 자리 `top_bar_reserve`, 표면 `SurfaceId::TopBar`, 설정 `[top_bar]`·`shell.top_bar`, IPC `top_bar_monitor`·`top_bar_grids`·`TopBarGrid`, 모양 파일 `[colors.top_bar]`) | 옛 이름은 스트립(strip, `strip.rs`, `[strip]`, `shell.strip`). 맨 `bar`는 그림 속 막대(OSD, 모니터 그래프, 진행)이고, 다른 셸이 layer-shell로 띄우는 바는 layer의 바다. Alt+Tab의 창 줄(`switcher.rs`)은 상단 바가 아니다 |
 | 화면에 알리는 디스플레이 하나의 값 | **Here** (`surfaces.rs`) | |
 | 화면이 읽는 문맥과 바라는 일 | **Cx**·**Fx** (`surfaces.rs`) | |
-| 디스플레이의 격자를 카메라로 본 모습 | **Scene** (`overview.rs`) | |
+| 디스플레이의 격자를 카메라로 본 모습 | **Scene** (`scene.rs`) | |
 | 디스플레이를 말하지 않는 코드가 읽는 디스플레이 | **손에 든 디스플레이** (`Displays.at`) | 잠깐 옮기기는 `with_display(출력, f)`, 번호로 세는 코드의 `with_display_at(i, f)` |
 | 번호 붙은 격자(1~9) | **Grid** (`grids.rs`의 `Grids`) | 격자의 크기는 `Layout::grid()`(행과 열) |
 | 격자 안의 배치 모델 | **Layout** (`subline-layout`의 `Layout<W>`, 창으로는 `Layout<Window>`) | 옛 `Ribbon<W>`(`ribbon.rs`). 셸 화면의 자리 계산은 `DockLayout`·`TopBarLayout`·`CardLayout`·`PanelLayout`·`GreeterLayout`·`CcLayout`·`MediaLayout`, 창을 다시 놓기는 `relayout`·`layout_here` |
@@ -562,7 +562,7 @@ graph TB
 - **트레이**: 제공 층의 트레이 스레드는 메뉴를 하나만 읽는다(`TrayCommand::OpenMenu`가 앞의 것을 바꾼다): 두 디스플레이에서 다른 항목의 메뉴를 열면 앞의 것은 머리줄만 남는다. 항목을 읽는 것(GetAll, GetLayout)은 그 스레드에서 차례로 하므로, 답하지 않는 앱 하나가 다른 항목의 읽기를 2초까지 붙잡는다. 이름 아이콘은 hicolor·Adwaita와 항목의 `IconThemePath`에서만 찾는다(사람의 아이콘 테마는 보지 않는다). XEmbed 트레이는 없다 \[미결\].
 - **control center**: 레이아웃(`cc_layout`)은 손가락이 움직일 때마다, 그릴 때마다 처음부터 다시 만든다(자세히의 줄도 스냅숏에서 다시). 줄이 수십 개를 넘으면 기억해 둘 자리를 본다. 자세히의 줄은 누를 때의 열쇠(`CcTouch.row`)로 맞춰 보므로, 목록이 손가락 밑에서 바뀌면 그 탭은 아무것도 하지 않는다.
 - **파일이 섞음**: `gesture.rs`가 틱 묶기를 한다.
-- **겹치는 타입 이름**: 다른 모듈에 같은 이름의 타입이 있다. `Power`(`power.rs` 화면 전원, `providers` 전원 프로필), `Surface`(`surfaces.rs` 표의 줄, `udev/connectors.rs`), `Message`(`providers/control.rs`, `notify/server.rs`), `Held`(`overview.rs`, `tiles.rs`), `Stage`(`greeter.rs`, `shader.rs`), `Hit`(`panel/media.rs`, `panel/tray/`, `control_center/model.rs`, 설정 앱 `search.rs`), `Menu`(`control_center/items.rs` 타일의 메뉴, `providers/tray` 앱의 dbusmenu), `Status`(`status.rs` 상단 바의 상태 그림, `providers/tray` 항목의 상태), `Target`(`tiles.rs`, `overview.rs`, `outputs.rs`, `dock.rs`, `home/touch.rs`), `Slot`(`icons.rs`, `subline-layout`의 `session.rs`), `Grids`(`grids.rs`의 구조체, `subline-layout`의 `session::Grids` 트레이트), `Drag`(`gesture.rs` 셸 제스처의 끌기, 필드 `drag`; `dnd.rs` 앱의 끌어 놓기, 필드 `dnd`). 모듈 경로로는 구별되지만 읽을 때 헷갈린다.
+- **겹치는 타입 이름**: 다른 모듈에 같은 이름의 타입이 있다. `Power`(`power.rs` 화면 전원, `providers` 전원 프로필), `Surface`(`surfaces.rs` 표의 줄, `udev/connectors.rs`), `Message`(`providers/control.rs`, `notify/server.rs`), `Held`(`overview/mod.rs`, `tiles.rs`), `Stage`(`greeter.rs`, `shader.rs`), `Hit`(`panel/media.rs`, `panel/tray/`, `control_center/model.rs`, 설정 앱 `search.rs`), `Menu`(`control_center/items.rs` 타일의 메뉴, `providers/tray` 앱의 dbusmenu), `Status`(`status.rs` 상단 바의 상태 그림, `providers/tray` 항목의 상태), `Target`(`tiles.rs`, `overview/touch.rs`, `outputs.rs`, `dock/mod.rs`, `home/touch.rs`), `Slot`(`icons.rs`, `subline-layout`의 `session.rs`), `Grids`(`grids.rs`의 구조체, `subline-layout`의 `session::Grids` 트레이트), `Drag`(`gesture.rs` 셸 제스처의 끌기, 필드 `drag`; `dnd.rs` 앱의 끌어 놓기, 필드 `dnd`). 모듈 경로로는 구별되지만 읽을 때 헷갈린다.
 - **규칙 확인**: `relayout`은 디스플레이가 없어 일찍 돌아올 때도, 끝까지 갈 때도 `verify_invariants`를 부른다. 규칙을 타입으로 옮기는 것이 목표다.
 - **그리기**: vblank마다 바뀐 것이 없어도 한 번 더 그린다(niri처럼 "바뀌었거나 움직일 때만"으로 줄이는 것은 기기에서 perf로 본 뒤). bench에서 그 빈 프레임은 dock·home·panel-tabs 프레임의 30~45%이고 하나에 build 0.2~0.3 ms라, 셸 CPU의 5~8%쯤이다. `Painter` 같은 그리기 도구는 만들지 않았다.
 - **CPU·RAM**(2026-10-14 잼, [시험과 검증](testing.md#cpu와-ram)): 쉴 때는 0에 가깝고, 시스템 탭의 온도 읽기와 닫은 화면이 남긴 힙은 고쳤다. 남은 것, 기대 효과 순: (1) Mesa 26.1.6 freedreno가 GPU 제출마다 약 100바이트를 잃던 것(autotune 펜스가 a7xx 이후에 쓰이지 않음)은 y705의 프로젝트 Mesa(`mr/0039`)가 고쳤고, 포크는 펜스를 프레임에 하나로 줄였다([Smithay 포크](smithay-fork.md) `08d7bdc0`). 이 태블릿은 그 Mesa로 돈다([시험과 검증](testing.md#cpu와-ram)). Debian의 Mesa를 쓰는 기기에서는 누수가 제출 수만큼 남는다. (2) 시스템 탭이 열린 동안 샘플러가 초마다 9.7 ms를 쓴다: 온도 79개를 펌웨어로 읽는다. 온도는 몇 초에 한 번이면 된다. (3) 위의 빈 vblank 프레임. (4) 글자·그림(`Label`, `MemoryRenderBuffer`)과 아이콘이 GPU 텍스처 옆에 CPU 픽셀을 계속 갖는다: 올린 뒤 버리려면 Smithay가 필요하다. (5) 설정 앱의 GL 렌더러가 cairo보다 57 MB 더 쓴다(대신 GPU로 그린다). (6) GPU 메모리: 창 없이 74~88 MB(렌더버퍼, 배경, 미리 구운 키보드), shm 창마다 약 35 MB. 무엇이 얼마인지는 아직 나누어 보지 않았다.

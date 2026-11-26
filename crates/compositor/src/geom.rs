@@ -61,6 +61,16 @@ pub fn inside(insets: Insets, rect: Rectangle<i32, Logical>) -> Rectangle<i32, L
     insets.shrink(rect.to_geom()).to_smithay()
 }
 
+pub(crate) fn middle(r: Rectangle<f64, Logical>) -> Point<f64, Logical> {
+    r.loc + r.size.downscale(2.0).to_point()
+}
+
+pub(crate) fn around(rect: Rectangle<f64, Logical>, side: f64) -> Rectangle<f64, Logical> {
+    let size: Size<f64, Logical> = (rect.size.w.max(side), rect.size.h.max(side)).into();
+    let center = rect.loc + rect.size.downscale(2.0).to_point();
+    Rectangle::new(center - size.downscale(2.0).to_point(), size)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

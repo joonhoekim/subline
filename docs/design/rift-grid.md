@@ -14,11 +14,11 @@ rift-grid의 많은 것이 subline에서 왔다. 같은 생각이 두 플랫폼�
 | --- | --- | --- | --- |
 | 격자와 칸, 방향으로 이동 | `layout_engine/engine/grid.rs`, `model/virtual_workspace/grid.rs`, 위상은 `common/grid_nav.rs`(subline-grid의 사본) | `crates/layout`, `crates/grid`, `grids.rs` | rift-grid는 3×3 고정, 디스플레이마다 격자 1~9(81 워크스페이스). subline은 홀수 줄·칸, 격자마다 크기(`size_N`), 격자는 디스플레이에 속하고 오버뷰에서 넘긴다([여러 디스플레이](multi-display.md)) |
 | 칸 사이 이동이 미끄러진다 | `ui/grid_motion.rs`의 `Pan`(화면 캡처를 겹친 창에 놓고 240 ms 이징) | `state.rs`의 `layout_here`가 `Desk.motion`을 스프링으로 민다 | subline은 늘 살아 있는 창을 그리며, 세 손가락이면 손가락을 1:1로 따르고 놓으면 속도를 잇는다. 대각선도 두 축이 함께 간다. rift-grid는 macOS가 창을 옮기는 동안 캡처로 가린다(화면 기록 권한이 없거나 오버뷰 중이면 바로 바뀐다) |
-| 오버뷰 두 단계, Esc로 한 단계씩, 포커스 따라가기 `reveal` | `ui/mission_control/grid.rs`(`grid_fit`, `grid_follow`, `step_back`) | `overview.rs`(`overview.fit`, `overview.follow`, `overview.whole_follow`, `overview.esc`) | 같은 규칙이다. subline은 줌을 손가락으로 끌고, 한눈에 보기도 따라가는지를 따로 고른다 |
-| 칸 사이 간격과 그 안의 이름 줄 | `ui/mission_control/grid.rs`(`gap_px`, `labels_fit`) | `overview.rs`(`overview.gap`, `tile_label`) | 같다 |
+| 오버뷰 두 단계, Esc로 한 단계씩, 포커스 따라가기 `reveal` | `ui/mission_control/grid.rs`(`grid_fit`, `grid_follow`, `step_back`) | `overview/`(`overview.fit`, `overview.follow`, `overview.whole_follow`, `overview.esc`) | 같은 규칙이다. subline은 줌을 손가락으로 끌고, 한눈에 보기도 따라가는지를 따로 고른다 |
+| 칸 사이 간격과 그 안의 이름 줄 | `ui/mission_control/grid.rs`(`gap_px`, `labels_fit`) | `scene.rs`(`overview.gap`, `tile_label`) | 같다 |
 | 실시간 미리보기 | `live_preview_interval_ms`(기본 0, 캡처를 다시 찍는다) | 늘 살아 있다(창 표면을 그대로 줄여 그린다) | subline에는 할 일이 없다 |
 | 오버뷰의 포커스 표시 | 시스템이 포커스한 창(뜬 창 포함)을 테두리로 | 칸 화면과 같은 선을 줌과 함께(`focus.rs`) | subline은 셸이 포커스를 정하므로 둘이 어긋날 일이 없다 |
-| 격자 단추, "+", 단추에 타일 놓기 | `ui/mission_control/grid.rs`의 `GridButton`, `send_window_to_grid` | `overview.rs`의 `grid_rows`, `tiles.rs`의 `tile_target` | subline이 먼저다. subline은 단추를 끌어 다른 디스플레이 줄에 놓아 격자를 넘긴다 |
+| 격자 단추, "+", 단추에 타일 놓기 | `ui/mission_control/grid.rs`의 `GridButton`, `send_window_to_grid` | `overview/rows.rs`의 `grid_rows`, `tiles.rs`의 `tile_target` | subline이 먼저다. subline은 단추를 끌어 다른 디스플레이 줄에 놓아 격자를 넘긴다 |
 | 직전 창으로 | `focus_recent_window`(Alt+Tab, 줄 없이 곧바로) | `cycle-windows`(Alt+Tab, `switcher.rs`): 누른 채면 창 줄, 바로 떼면 곧바로 직전 창 | 같은 MRU다. subline은 줄로 더 먼 창도 고른다 |
 | 격자 지도 | 메뉴 막대의 3×3 지도(`ui/menu_bar/grid_map.rs`, `grid_maps = "all"`) | 상단 바 왼쪽(`top_bar.rs`, `top_bar.grid_map = "all"`) | 같다. rift-grid는 그 메뉴에 격자마다 창 수와 키를 적는다 |
 | 포커스 선이 미끄러진다 | `ui/borders.rs`(`animation_ms`, 이징) | `focus.rs`의 `Highlight`(스프링, 다른 창 위로 지나간다) | rift-grid는 빛(glow)과 포커스 없는 창의 테두리 색이 있다(아래) |
@@ -50,16 +50,16 @@ subline에 있고 rift-grid에 없는 것이다. 주인이 Mac에 가져갈지 �
 | --- | --- | --- |
 | 칸 사이 이동이 손가락을 따르고 스프링으로 간다 | `layout_here`, `gesture.rs`, `subline-motion` | rift-grid의 이동은 240 ms 이징이다. 트랙패드 세 손가락 넘기기를 1:1로 따르게 하면 캡처 위에서도 같은 손맛이 된다 |
 | 움직임 줄이기 | `appearance.motion = "reduced"`(스프링 ×3, `subline_motion::set_pace`), `"off"`는 바로 그 자리로(`set_off`) | macOS의 "동작 줄이기"를 따를 수 있다. 이동 지도·미끄러짐에 걸면 된다 |
-| 움직이는 동안 나타나는 칸 목록 | `overview.rs`의 `workspace_move_alpha` | 이동 지도와 겹치는 일이라 목록(`overview.list`)을 기본으로 껐다 |
+| 움직이는 동안 나타나는 칸 목록 | `overview/draw.rs`의 `workspace_move_alpha` | 이동 지도와 겹치는 일이라 목록(`overview.list`)을 기본으로 껐다 |
 | 칸 가득 키우기 | `maximize-tile`(Mod+Shift+F), `tiles_maximize` | |
 | 칸 안 경계 끌기, 1/6로 스프링 | `tiles.rs`의 `seam_at`, 경계 띠 | 마우스로 경계를 끌기 |
 | 타일 들어 옮기기, 화면 가장자리에서 옆 칸으로 | `tiles.rs`(`tiles_lift`, 가장자리 8 mm) | rift-grid는 오버뷰에서 단추에 놓기만 있다 |
 | 격자마다 크기, 홀수 줄·칸, 가운데 맞추기 | `size_N`, `subline-grid`의 `centred`·`cell_from` | rift-grid는 3×3 고정(문서에 "나중에 열 수 있다") |
 | 격자가 디스플레이에 속하고 오버뷰에서 넘기기 | `displays.rs`의 `give_grid`, 오버뷰 단추 끌기 | rift-grid `docs/grids.md`의 "나중 단계"와 같은 모델이다 |
 | 칸 이름 | `grid.names`, `names_N` | 오버뷰 목록에 보인다 |
-| 오버뷰의 칸 목록과 모두 닫기(길게 누르기) | `overview.rs`의 `cell_rows` | |
+| 오버뷰의 칸 목록과 모두 닫기(길게 누르기) | `overview/rows.rs`의 `cell_rows` | |
 | 빈 칸의 표지 | `empty.content = "cover"`, `empty.rs` | |
-| 독에서 끌어 오버뷰의 자리에 앱 열기 | `dock.rs`, `tiles_open` | |
+| 독에서 끌어 오버뷰의 자리에 앱 열기 | `dock/`, `tiles_open` | |
 | 배치 복원 | `session.rs`, `subline-layout`의 `session` | 칸마다 타일 모양까지. rift는 제 상태 저장이 있다 |
 | 프레임 계측과 성능 기준선 | `perf.rs`(`subline msg perf`), `tools/bench.sh`, `perf/baseline/` | |
 | 진짜 셸을 띄우는 통합 시험 | `crates/compositor/tests/`(headless, 그린 픽셀까지) | rift-grid는 단위 시험과 live-check다 |

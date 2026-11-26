@@ -24,7 +24,7 @@ use subline_ipc::View;
 
 use crate::look::{Role, role_f32};
 use crate::{
-    desktop::on_path, displays::Desk, overview::Scene, render::ShellElement, state::Subline,
+    desktop::on_path, displays::Desk, render::ShellElement, scene::Scene, state::Subline,
     tile::Tile,
 };
 
