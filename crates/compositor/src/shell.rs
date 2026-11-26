@@ -122,9 +122,6 @@ impl Subline {
     }
 
     pub fn set_view(&mut self, view: View) {
-        if view != View::Overview {
-            self.grid_menu_close();
-        }
         self.desk_mut().shell.view = view;
         self.desk_mut().shell.whole = false;
         self.desk_mut().shell.dock = view == View::Overview;
@@ -175,6 +172,9 @@ impl Subline {
             self.home_search_end();
             self.home.forget_chosen();
             self.home_menu_close();
+        }
+        if self.desk().shell.view != View::Overview && self.desk().overview.menu.open.is_some() {
+            self.grid_menu_close();
         }
         self.osk_aim();
         self.fullscreen_view_changed();

@@ -191,3 +191,41 @@ fn a_grids_menu_in_the_overview_saves_and_brings_back() {
     });
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn going_home_from_the_overview_closes_a_grids_menu() {
+    let c = Compositor::start("1520x952");
+    let _a = open(&c, "test.a");
+    let rows = || {
+        c.state()
+            .overview_hits
+            .into_iter()
+            .filter(|h| h.name.starts_with("menu:"))
+            .count()
+    };
+    c.action(subline_ipc::Action::Overview);
+    c.wait_still();
+    let r = wait_for("grid:1", || {
+        c.state()
+            .overview_hits
+            .into_iter()
+            .find(|h| h.name == "grid:1")
+    })
+    .rect;
+    c.pointer_to(c.at_px((
+        r[0] as f64 + r[2] as f64 / 2.0,
+        r[1] as f64 + r[3] as f64 / 2.0,
+    )));
+    c.click_secondary();
+    wait_for("the menu", || (rows() > 0).then_some(()));
+    c.action(subline_ipc::Action::Home);
+    wait_for("home", || {
+        (c.level().0 == subline_ipc::View::Home).then_some(())
+    });
+    c.action(subline_ipc::Action::Overview);
+    wait_for("the overview again", || {
+        (c.level().0 == subline_ipc::View::Overview).then_some(())
+    });
+    c.wait_still();
+    assert_eq!(rows(), 0, "home closed the menu");
+}
