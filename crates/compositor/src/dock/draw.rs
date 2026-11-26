@@ -7,7 +7,7 @@ use super::layout::DockLayout;
 use super::{Choice, DROP_KEY, Dock, DockKit, DockTouch, Item, PRESSED, TILE, Target};
 use crate::look::{Role, role};
 use crate::{
-    draw::{self, Initial, MENU_GAP, MENU_PAD, PlacedMenu, app_tile_color},
+    draw::{self, Initial, MENU_GAP, MENU_PAD, PlacedMenu},
     home::Home,
     render::ShellElement,
     scene::Scene,
@@ -369,8 +369,6 @@ where
         scale,
     } = draw;
     let scale = *scale;
-    let px = (TILE as f64 * scale).round() as u32;
-    let radius = (RADIUS_SMALL as f64 * scale).round() as u32;
     let alpha = ((k - 0.5) / (PRESSED - 0.5)).clamp(0.0, 1.0) as f32 * fade;
     let side = (TILE as f64 * k).round() as i32;
     let loc = Point::from((
@@ -386,13 +384,9 @@ where
     };
     let icon = icon
         .as_deref()
-        .and_then(|name| icons.rounded(name, px, radius).ready());
+        .and_then(|name| icons.tile(name, TILE, scale).ready());
     let corner = (RADIUS_SMALL as f64 * k).round() as i32;
-    let initial = Initial {
-        name: &name,
-        font: INITIAL_FONT,
-        tile: Some((app_tile_color(Some(&name)), corner)),
-    };
+    let initial = Initial::tiled(&name, INITIAL_FONT, corner);
     draw::app_mark(
         paint,
         &mut **renderer,

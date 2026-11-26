@@ -618,11 +618,7 @@ where
     let (app, name) = (player.app_id(), player.name());
     let icon = draw.icons.get(&app, px).ready();
     let font = (rect.size.h as f32 * 0.45).max(FONT_SMALL);
-    let initial = crate::draw::Initial {
-        name: &name,
-        font,
-        tile: Some((crate::draw::app_tile_color(Some(&name)), rect.size.w / 5)),
-    };
+    let initial = crate::draw::Initial::tiled(&name, font, rect.size.w / 5);
     crate::draw::app_mark(
         &mut *draw.paint,
         &mut *draw.renderer,

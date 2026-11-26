@@ -8,9 +8,11 @@ use smithay::{
 };
 
 use crate::{
-    icons::Icon,
+    home::Home,
+    icons::{Icon, Icons},
     render::ShellElement,
     text::{Label, Paint},
+    theme::RADIUS_SMALL,
 };
 
 impl Label {
@@ -490,6 +492,48 @@ pub struct Initial<'a> {
     pub font: f32,
     /// The shape's color and corner radius.
     pub tile: Option<([u8; 4], i32)>,
+}
+
+impl<'a> Initial<'a> {
+    /// On a rounded tile of the app's own color.
+    pub fn tiled(name: &'a str, font: f32, corner: i32) -> Self {
+        Self {
+            name,
+            font,
+            tile: Some((app_tile_color(Some(name)), corner)),
+        }
+    }
+}
+
+/// A window's app as the window lists (Alt+Tab, the share chooser) show it: home's entry for its
+/// app_id, else the app_id for its name and the icon the entries or the theme give it.
+pub struct WindowApp {
+    pub name: String,
+    icon: Option<String>,
+}
+
+impl WindowApp {
+    pub fn of(home: &mut Home, icons: &mut Icons, app_id: &str) -> Self {
+        let app = home.find(app_id).and_then(|i| home.app(i));
+        let name = app
+            .map(|a| a.name.clone())
+            .unwrap_or_else(|| app_id.to_owned());
+        let icon = app
+            .and_then(|a| a.icon.clone())
+            .or_else(|| (!app_id.is_empty()).then(|| icons.name_of(app_id)));
+        Self { name, icon }
+    }
+
+    /// Its icon cut like a tile, `side` logical px across, once it is there.
+    pub fn icon<'i>(&self, icons: &'i mut Icons, side: i32, scale: f64) -> Option<&'i Icon> {
+        self.icon
+            .as_deref()
+            .and_then(|i| icons.tile(i, side, scale).ready())
+    }
+
+    pub fn initial(&self) -> Initial<'_> {
+        Initial::tiled(&self.name, 26.0, RADIUS_SMALL)
+    }
 }
 
 pub fn initial_of(name: &str) -> String {

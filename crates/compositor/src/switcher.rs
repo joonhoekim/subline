@@ -10,7 +10,7 @@ use smithay::{
 };
 
 use crate::{
-    draw::{Initial, app_mark, app_tile_color},
+    draw::{WindowApp, app_mark},
     home::Home,
     look::pal,
     motion::{Reveal, SETTLED, Slide},
@@ -268,38 +268,21 @@ impl Switcher {
             );
             let info = crate::ipc::ipc_window(window);
             let app_id = info.app_id.unwrap_or_default();
-            let app = home.find(&app_id).and_then(|i| home.app(i));
-            let name = app
-                .map(|a| a.name.clone())
-                .unwrap_or_else(|| app_id.clone());
-            let icon = app
-                .and_then(|a| a.icon.clone())
-                .or_else(|| (!app_id.is_empty()).then(|| icons.name_of(&app_id)));
-            let px = (ICON as f64 * scale).round() as u32;
-            let ready = icon.as_deref().and_then(|i| {
-                icons
-                    .rounded(i, px, (RADIUS_SMALL as f64 * scale).round() as u32)
-                    .ready()
-            });
+            let app = WindowApp::of(home, icons, &app_id);
             let icon_rect = Rectangle::new(
                 card.loc + Point::from(((CARD - ICON) / 2, 12)),
                 (ICON, ICON).into(),
             );
-            let initial = Initial {
-                name: &name,
-                font: 26.0,
-                tile: Some((app_tile_color(Some(&name)), RADIUS_SMALL)),
-            };
             elements.extend(app_mark(
                 paint,
                 renderer,
-                ready,
-                Some(initial),
+                app.icon(icons, ICON, scale),
+                Some(app.initial()),
                 place(icon_rect),
                 scale,
                 alpha,
             ));
-            let title = info.title.filter(|t| !t.is_empty()).unwrap_or(name);
+            let title = info.title.filter(|t| !t.is_empty()).unwrap_or(app.name);
             let title = paint.fit(&title, FONT_SMALL, CARD - 12);
             let label = paint.label(&title, FONT_SMALL, pal().white, scale);
             let at = Point::from((

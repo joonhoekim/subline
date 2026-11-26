@@ -151,14 +151,7 @@ impl Panel {
         R: crate::bake::Bake,
     {
         let scale = draw.scale;
-        let initial = || crate::draw::Initial {
-            name: item.name(),
-            font: 18.0,
-            tile: Some((
-                crate::draw::app_tile_color(Some(item.name())),
-                rect.size.w / 5,
-            )),
-        };
+        let initial = || crate::draw::Initial::tiled(item.name(), 18.0, rect.size.w / 5);
         match item.icon_now() {
             TrayIcon::Named(name) => {
                 let icon = draw.icons.named(name, px).ready();

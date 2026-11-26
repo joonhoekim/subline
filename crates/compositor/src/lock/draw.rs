@@ -520,26 +520,20 @@ where
                 let icon = name
                     .filter(|n| !n.contains('/'))
                     .and_then(|n| tools.icons.get(&n, px).ready());
-                match icon {
-                    Some(icon) => out.extend(icon.shell(renderer, rect, scale, alpha)),
-                    None => {
-                        let tile = (crate::draw::app_tile_color(Some(&initial)), rect.size.w / 4);
-                        let mark = crate::draw::Initial {
-                            name: &initial,
-                            font: rect.size.h as f32 * 0.5,
-                            tile: Some(tile),
-                        };
-                        out.extend(crate::draw::app_mark(
-                            paint,
-                            renderer,
-                            None,
-                            Some(mark),
-                            rect,
-                            scale,
-                            alpha,
-                        ));
-                    }
-                }
+                let mark = crate::draw::Initial::tiled(
+                    &initial,
+                    rect.size.h as f32 * 0.5,
+                    rect.size.w / 4,
+                );
+                out.extend(crate::draw::app_mark(
+                    paint,
+                    renderer,
+                    icon,
+                    Some(mark),
+                    rect,
+                    scale,
+                    alpha,
+                ));
             }
             Item::Wallpaper { rect, instead } => match (tools.wallpaper)(renderer, rect, alpha) {
                 Some(picture) => out.push(picture),

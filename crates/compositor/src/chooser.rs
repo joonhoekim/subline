@@ -21,7 +21,7 @@ use subline_ipc::{ChooserCard, ChooserState, ShareTarget};
 
 use crate::{
     capture::ReadBack,
-    draw::{Initial, app_mark, app_tile_color},
+    draw::{WindowApp, app_mark},
     home::Home,
     look::pal,
     motion::{Reveal, SETTLED},
@@ -417,34 +417,17 @@ impl Chooser {
                 Of::Window(window) => {
                     let info = crate::ipc::ipc_window(window);
                     let app_id = info.app_id.unwrap_or_default();
-                    let app = home.find(&app_id).and_then(|i| home.app(i));
-                    let name = app
-                        .map(|a| a.name.clone())
-                        .unwrap_or_else(|| app_id.clone());
-                    let icon = app
-                        .and_then(|a| a.icon.clone())
-                        .or_else(|| (!app_id.is_empty()).then(|| icons.name_of(&app_id)));
-                    let px = (ICON as f64 * scale).round() as u32;
-                    let ready = icon.as_deref().and_then(|i| {
-                        icons
-                            .rounded(i, px, (RADIUS_SMALL as f64 * scale).round() as u32)
-                            .ready()
-                    });
+                    let app = WindowApp::of(home, icons, &app_id);
                     let icon_rect = Rectangle::new(
                         rect.loc + Point::from(((rect.size.w - ICON) / 2, 14)),
                         (ICON, ICON).into(),
                     );
-                    let initial = Initial {
-                        name: &name,
-                        font: 26.0,
-                        tile: Some((app_tile_color(Some(&name)), RADIUS_SMALL)),
-                    };
                     elements.extend(label.shell(renderer, below(14 + ICON + 14), scale, 1.0));
                     elements.extend(app_mark(
                         paint,
                         renderer,
-                        ready,
-                        Some(initial),
+                        app.icon(icons, ICON, scale),
+                        Some(app.initial()),
                         icon_rect,
                         scale,
                         1.0,

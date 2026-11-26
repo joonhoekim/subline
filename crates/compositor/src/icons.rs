@@ -263,6 +263,13 @@ impl Icons {
         self.rounded(name, px, 0)
     }
 
+    /// An app's icon cut like the shell's app tiles, `side` logical px across.
+    pub fn tile(&mut self, name: &str, side: i32, scale: f64) -> Lookup<'_> {
+        let px = (side as f64 * scale).round() as u32;
+        let radius = (crate::theme::RADIUS_SMALL as f64 * scale).round() as u32;
+        self.rounded(name, px, radius)
+    }
+
     /// The icon cut to a rounded square once, when it is decoded; `radius` is in the pixels of `px`.
     pub fn rounded(&mut self, name: &str, px: u32, radius: u32) -> Lookup<'_> {
         let key = (name.to_owned(), px, radius);
