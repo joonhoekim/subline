@@ -2,7 +2,7 @@
 //! files; a file of one's own replaces the pages it writes. Anything it does not know makes it
 //! broken as a whole, so a typo is told, not guessed at.
 
-use crate::{Action, Layer, Modifier, named_keys};
+use crate::{Action, Layer, Modifier, keymap::named_keys};
 
 pub(crate) const MAX_ROWS: usize = 8;
 pub(crate) const MAX_KEYS: usize = 30;

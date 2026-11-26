@@ -1,0 +1,10 @@
+mod gestures;
+mod home;
+mod input;
+mod lock;
+mod media;
+mod perf;
+mod power;
+mod rotation;
+mod setup;
+mod shell;
