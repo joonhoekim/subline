@@ -11,7 +11,7 @@
 # Both sides are debug builds (the tests' own, REV's in the dev profile), so verify_invariants
 # runs as in the tests; the scenes are always this tree's, driving either compositor.
 # Writes old/, new/, diff/ (the differing pixels marked) and report.md; exit 1 when a scene
-# differs or is missing on one side.
+# differs, is missing on one side or failed.
 set -e
 cd "$(dirname "$0")/.."
 target=${CARGO_TARGET_DIR:-$PWD/target}
@@ -96,6 +96,7 @@ SUBLINE_SCENES_COMPARE=$out SUBLINE_SCENES_TITLE="old: $old_name; new: $new_name
     cargo test -q -j "$jobs" -p subline --test scenes -- --exact compare >"$out/compare.log" 2>&1 || status=1
 failed=$(cat "$out"/old-*.log "$out"/new-*.log 2>/dev/null | grep -c '^---- .* stdout ----' || true)
 if [ "$failed" -gt 0 ]; then
+    status=1
     {
         echo
         echo "## Scenes that failed"
