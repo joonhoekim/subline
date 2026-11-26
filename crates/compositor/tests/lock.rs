@@ -931,3 +931,23 @@ fn fingers_held_on_a_window_are_cancelled_by_the_lock() {
         (w.touch.cancels.load(Ordering::Relaxed) == 1).then_some(())
     });
 }
+
+#[test]
+fn a_check_that_dies_is_a_wrong_password() {
+    let c = Compositor::new("952x1520")
+        .args(&["--physical-keyboard"])
+        .envs(&[("SUBLINE_TEST_CHECK_DIES", Path::new("1"))])
+        .config("version = 1\n")
+        .start();
+    locked(&c);
+    wait_for("ready to type", || {
+        matches!(unlock(&c.state()), "typing" | "locked").then_some(())
+    });
+    c.key(30);
+    c.key(28);
+    let s = wait_for("an answer", || {
+        Some(c.state()).filter(|s| s.power.tries == 1)
+    });
+    assert!(s.locked);
+    assert_ne!(unlock(&s), "checking");
+}

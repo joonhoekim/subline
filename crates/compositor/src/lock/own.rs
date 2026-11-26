@@ -493,11 +493,24 @@ impl Subline {
         };
         let since = self.lock.since;
         let answers = self.lock_answers();
-        // Each check answers once on its own channel, tagged with its lock.
-        let forward = answers.clone();
-        let tx = crate::state::to_loop(&self.loop_handle, move |_, ok| {
-            let _ = forward.send((since, ok));
+        // Each check answers once on its own channel, tagged with its lock; one that closes
+        // unanswered (its thread not made, or dead) is a wrong password.
+        let (tx, rx) = channel::channel();
+        let mut answered = false;
+        let inserted = self.loop_handle.insert_source(rx, move |event, _, _| {
+            let ok = match event {
+                channel::Event::Msg(ok) => ok,
+                channel::Event::Closed if !answered => false,
+                channel::Event::Closed => return,
+            };
+            answered = true;
+            let _ = answers.send((since, ok));
         });
+        if let Err(err) = inserted {
+            tracing::warn!(err = %err.error, "lock: a channel the loop did not take");
+            self.lock_checked(since, false);
+            return;
+        }
         self.lock.auth.check(secret, tx);
         self.request_redraw();
     }

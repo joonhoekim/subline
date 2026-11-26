@@ -18,15 +18,22 @@ pub enum Authenticator {
     Fixed(Secret),
     /// No way to check: every password is wrong.
     Refuse,
+    /// A test's stand-in for a check whose thread dies before it answers.
+    Dies,
 }
 
 /// The variable a headless test gives the password in.
 const TEST_PASSWORD: &str = "SUBLINE_TEST_PASSWORD";
+/// Set, a headless test's check dies instead.
+const TEST_DIES: &str = "SUBLINE_TEST_CHECK_DIES";
 
 impl Authenticator {
     /// PAM for a real session; headless, the test's password or none.
     pub fn for_session(simulated: bool) -> Self {
         if simulated {
+            if std::env::var_os(TEST_DIES).is_some() {
+                return Self::Dies;
+            }
             return std::env::var(TEST_PASSWORD)
                 .map_or(Self::Refuse, |p| Self::Fixed(Secret::from_text(&p)));
         }
@@ -60,6 +67,14 @@ impl Authenticator {
             }
             Self::Refuse => {
                 let _ = done.send(false);
+            }
+            Self::Dies => {
+                let _ = std::thread::Builder::new()
+                    .name("unlock".into())
+                    .spawn(move || {
+                        let _done = done;
+                        panic!("a test's check dies");
+                    });
             }
         }
     }
