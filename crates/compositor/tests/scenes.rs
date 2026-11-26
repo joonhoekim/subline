@@ -659,6 +659,80 @@ fn chooser() {
     asker.wait().unwrap();
 }
 
+#[test]
+fn seam_dragged() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start("1520x952");
+    let a = c.open("test.a", RED);
+    let b = c.open("test.b", BLUE);
+    drawn(&c, &[&a, &b]);
+    c.replay_events(&[(0, 0, "down", (0.5, 0.5))]);
+    moved(&c, 16_000, (0.5, 0.5), (0.62, 0.5));
+    shoot(&c, &dir, "33-seam-dragged", None);
+}
+
+#[test]
+fn picker_shown() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::new(PORTRAIT)
+        .config("version = 1\n[picker]\nresult = \"show\"\n")
+        .start();
+    let w = c.open("test.a", 0xff3366cc);
+    drawn(&c, &[&w]);
+    c.action(Action::PickColor);
+    wait_for("the picker's picture", || {
+        c.state().picker.filter(|p| p.ready)
+    });
+    c.tap(c.at_px((300.0, 600.0)));
+    wait_for("the result", || {
+        c.state().picker.filter(|p| !p.rows.is_empty())
+    });
+    shoot(&c, &dir, "34-picker-shown", None);
+}
+
+#[test]
+fn launch_card() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    drawn(&c, &[&a]);
+    c.action(Action::Home);
+    wait_for("home", || (c.state().view == View::Home).then_some(()));
+    let rect = wait_for("the app", || match c.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps.into_iter().find(|a| a.id == "app-00").map(|a| a.rect),
+        _ => None,
+    });
+    c.wait_still();
+    c.tap(middle(&c, rect));
+    wait_for("the card's tile", || {
+        let state = c.state();
+        (state.view == View::Cell
+            && state.cells[state.current_cell]
+                .tiles
+                .iter()
+                .any(|t| t.coming))
+        .then_some(())
+    });
+    shoot(&c, &dir, "35-launch-card", None);
+}
+
+#[test]
+fn input_pad() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start("1280x800");
+    c.send(Request::OutputAdd {
+        size: [1920, 1080],
+        scale: None,
+    });
+    wait_for("the monitor", || {
+        (c.outputs().outputs.len() == 2).then_some(())
+    });
+    c.send(Request::InputPad(true));
+    wait_for("the input pad", || c.state().input_pad);
+    wait_for("the keyboard up on the pad", || c.state().osk.then_some(()));
+    shoot(&c, &dir, "36-input-pad", None);
+}
+
 /// One pair's difference: pixels where any channel differs, the largest channel difference,
 /// and the mean channel difference over every channel of every pixel.
 struct Difference {
