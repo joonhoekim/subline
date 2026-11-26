@@ -1,0 +1,590 @@
+//! Fixed scenes of the shell, a picture each, for tools/scenes.sh to compare between two builds
+//! on the same machine: a drawing refactor gives the same pixels. With SUBLINE_CHECK_SHOTS=<dir>
+//! each scene keeps <dir>/NN-name.png (NN-name-gpu.png with SUBLINE_TEST_GPU), drawn by
+//! SUBLINE_BIN or the compositor built with the tests; without it every scene says it is skipped.
+//! SUBLINE_SCENES_COMPARE=<dir> compares <dir>/old with <dir>/new into <dir>/diff and
+//! <dir>/report.md, and fails when a pair differs or one side is missing.
+
+mod common;
+
+use std::{
+    fs,
+    os::unix::net::UnixListener,
+    path::{Path, PathBuf},
+};
+
+use common::{
+    Bus, Compositor, Shot,
+    client::{Spec, TestWindow},
+    wait_for,
+};
+use subline_ipc::{Action, Request, View};
+
+const PORTRAIT: &str = "952x1520";
+const PASSWORD: &str = "qwe";
+
+/// Where the pictures go; None, said so, when they are not asked for or the GPU asked for is
+/// not there.
+fn kept() -> Option<PathBuf> {
+    let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") else {
+        eprintln!("SUBLINE_CHECK_SHOTS unset: skipped");
+        return None;
+    };
+    if std::env::var_os("SUBLINE_TEST_GPU").is_some() && !Compositor::on_gpu() {
+        eprintln!("no render node: skipped");
+        return None;
+    }
+    fs::create_dir_all(&dir).unwrap();
+    Some(dir.into())
+}
+
+/// `output` (the main display if None) kept as `name`, once nothing moves and two pictures in a
+/// row are the same: an icon decoded on its thread comes without an animation.
+fn shoot(c: &Compositor, dir: &Path, name: &str, output: Option<&str>) {
+    let gpu = if Compositor::on_gpu() { "-gpu" } else { "" };
+    let path = dir.join(format!("{name}{gpu}.png"));
+    let mut last: Option<Shot> = None;
+    for _ in 0..20 {
+        c.wait_still();
+        c.send(Request::Screenshot {
+            path: path.clone(),
+            output: output.map(str::to_owned),
+            shown: false,
+        });
+        let shot = Shot::read(&path);
+        if last.as_ref().is_some_and(|l| l.same(&shot)) {
+            return;
+        }
+        last = Some(shot);
+    }
+    panic!("{name} never held still");
+}
+
+/// Every window at rest and drawn at its last size.
+fn drawn(c: &Compositor, windows: &[&TestWindow]) {
+    c.wait_still();
+    for w in windows {
+        w.caught_up();
+    }
+}
+
+/// A window alone in `cell` of the grid (from 1).
+fn in_cell(c: &Compositor, cell: usize, app: &str, color: u32) -> TestWindow {
+    c.send(Request::Cell(cell));
+    c.open(app, color)
+}
+
+const RED: u32 = 0xffc02020;
+const BLUE: u32 = 0xff2040c0;
+const GREEN: u32 = 0xff20a040;
+
+#[test]
+fn home() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    wait_for("home", || (c.state().view == View::Home).then_some(()));
+    shoot(&c, &dir, "01-home", None);
+}
+
+#[test]
+fn home_search() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    wait_for("home", || (c.state().view == View::Home).then_some(()));
+    if c.state().osk_hangul {
+        c.key(100);
+        wait_for("Latin", || (!c.state().osk_hangul).then_some(()));
+    }
+    // a p p 1
+    for code in [30, 25, 25, 57, 2] {
+        c.key(code);
+    }
+    shoot(&c, &dir, "02-home-search", None);
+}
+
+#[test]
+fn cells_two() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    let b = c.open("test.b", BLUE);
+    drawn(&c, &[&a, &b]);
+    shoot(&c, &dir, "03-cells-two", None);
+}
+
+#[test]
+fn maximized() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    let b = c.open("test.b", BLUE);
+    c.action(Action::MaximizeTile);
+    c.wait_still();
+    drawn(&c, &[&a, &b]);
+    shoot(&c, &dir, "04-maximized", None);
+}
+
+/// Windows in two cells of the 3x3 grid (grids have odd sides), the overview a stage short of
+/// the whole grid.
+fn two_cells() -> (Compositor, [TestWindow; 2]) {
+    let c = Compositor::new(PORTRAIT).config(common::TWO_STAGES).start();
+    let a = in_cell(&c, 5, "test.a", RED);
+    let b = in_cell(&c, 6, "test.b", GREEN);
+    drawn(&c, &[&a, &b]);
+    (c, [a, b])
+}
+
+#[test]
+fn overview() {
+    let Some(dir) = kept() else { return };
+    let (c, _w) = two_cells();
+    c.action(Action::Overview);
+    wait_for("the overview", || {
+        (c.state().view == View::Overview).then_some(())
+    });
+    shoot(&c, &dir, "05-overview", None);
+}
+
+#[test]
+fn overview_whole() {
+    let Some(dir) = kept() else { return };
+    let (c, _w) = two_cells();
+    c.action(Action::OverviewWhole);
+    wait_for("the whole grid", || c.state().whole.then_some(()));
+    shoot(&c, &dir, "06-overview-whole", None);
+}
+
+#[test]
+fn dock() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    let b = c.open("test.b", BLUE);
+    drawn(&c, &[&a, &b]);
+    c.action(Action::ToggleDock);
+    wait_for("the dock", || c.state().dock.then_some(()));
+    shoot(&c, &dir, "07-dock", None);
+}
+
+#[test]
+fn dock_menu() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    let b = c.open("test.b", BLUE);
+    drawn(&c, &[&a, &b]);
+    c.action(Action::ToggleDock);
+    wait_for("the dock", || c.state().dock.then_some(()));
+    c.wait_still();
+    // The second of two tiles, as dock.rs lays them out on a portrait display without a size:
+    // 52 px tiles 12 apart, the panel 12 around them, 29 px above the bottom edge's band.
+    let at = c.at_px((952.0 / 2.0 + 32.0, 1520.0 - 29.0 - 12.0 - 26.0));
+    c.replay_events(&[(0, 0, "down", at)]);
+    c.wait_held();
+    c.replay_events(&[(700_000, 0, "up", at)]);
+    shoot(&c, &dir, "08-dock-menu", None);
+}
+
+#[test]
+fn panel() {
+    let Some(dir) = kept() else { return };
+    let bus = Bus::start();
+    let c = Compositor::on_bus(&bus);
+    wait_for("the notification server", || {
+        bus.gdbus("GetServerInformation", &[])
+    });
+    c.action(Action::Notifications);
+    wait_for("the panel", || c.state().notifications.then_some(()));
+    c.wait_still();
+    bus.notify(0, "Download finished", "report.pdf", "[]");
+    wait_for("the notification listed", || {
+        (c.state().notification_list.len() == 1).then_some(())
+    });
+    let tabs: Vec<String> = c.state().panel_tabs.into_iter().map(|t| t.name).collect();
+    assert!(!tabs.is_empty(), "the panel has tabs");
+    for tab in tabs {
+        c.tap_tab(&tab);
+        wait_for(&tab, || (c.state().panel_tab == tab).then_some(()));
+        shoot(&c, &dir, &format!("09-panel-{tab}"), None);
+    }
+}
+
+#[test]
+fn control_center() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    c.action(Action::ControlCenter);
+    c.cc();
+    shoot(&c, &dir, "10-control-center", None);
+}
+
+#[test]
+fn control_detail() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::new(PORTRAIT)
+        .args(&["--physical-keyboard"])
+        .start();
+    c.action(Action::ControlCenter);
+    c.cc();
+    c.wait_still();
+    c.cc_hold("tile:keyboard");
+    wait_for("its detail", || {
+        (c.cc().detail.as_deref() == Some("keyboard")).then_some(())
+    });
+    shoot(&c, &dir, "11-control-detail", None);
+}
+
+fn keyboard_up(config: &str) -> (Compositor, TestWindow) {
+    let c = Compositor::new(PORTRAIT).config(config).start();
+    let w = TestWindow::open_typing(&c.wayland, "test.typing", 0xff202020);
+    wait_for("the keyboard up", || c.state().osk.then_some(()));
+    c.wait_still();
+    drawn(&c, &[&w]);
+    (c, w)
+}
+
+#[test]
+fn osk_full() {
+    let Some(dir) = kept() else { return };
+    let (c, _w) = keyboard_up("version = 1\n");
+    shoot(&c, &dir, "12-osk-full", None);
+}
+
+#[test]
+fn osk_mobile() {
+    let Some(dir) = kept() else { return };
+    let (c, _w) = keyboard_up("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n");
+    shoot(&c, &dir, "13-osk-mobile", None);
+}
+
+/// The own lock in the style set (the default with None), and each built-in style.
+#[test]
+fn lock() {
+    let Some(dir) = kept() else { return };
+    for style in [None, Some("a"), Some("b"), Some("c"), Some("d"), Some("e")] {
+        let config = style.map_or("version = 1\n".to_owned(), |s| {
+            format!("version = 1\n[lock]\nstyle = \"{s}\"\n")
+        });
+        let c = Compositor::new(PORTRAIT)
+            .envs(&[("SUBLINE_TEST_PASSWORD", Path::new(PASSWORD))])
+            .config(&config)
+            .start();
+        if let Some(style) = style {
+            wait_for("the style read", || {
+                (c.state().power.style == style).then_some(())
+            });
+        }
+        c.action(Action::Lock);
+        wait_for("the lock shown", || {
+            Some(c.state())
+                .filter(|s| s.locked && s.power.lock == "locked" && !s.power.texts.is_empty())
+        });
+        shoot(
+            &c,
+            &dir,
+            &format!("14-lock-{}", style.unwrap_or("default")),
+            None,
+        );
+    }
+}
+
+#[test]
+fn greeter() {
+    let Some(dir) = kept() else { return };
+    let home = std::env::temp_dir().join(format!("subline-scenes-greeter-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    let share = home.join("share");
+    fs::create_dir_all(share.join("wayland-sessions")).unwrap();
+    fs::write(
+        share.join("wayland-sessions/subline.desktop"),
+        "[Desktop Entry]\nName=subline\nExec=subline-session\nDesktopNames=subline\n",
+    )
+    .unwrap();
+    // A greetd that takes the connection and is never asked anything.
+    let sock = home.join("greetd.sock");
+    let _greetd = UnixListener::bind(&sock).unwrap();
+    let c = Compositor::new(PORTRAIT)
+        .args(&["--greeter"])
+        .envs(&[
+            ("GREETD_SOCK", &sock),
+            ("HOME", &home),
+            ("XDG_DATA_DIRS", &share),
+        ])
+        .start();
+    wait_for("the keyboard up", || c.state().osk.then_some(()));
+    shoot(&c, &dir, "15-greeter", None);
+    drop(c);
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn capture() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let w = c.open("test.a", BLUE);
+    drawn(&c, &[&w]);
+    c.action(Action::Screenshot);
+    wait_for("capture mode", || c.state().capture);
+    shoot(&c, &dir, "16-capture", None);
+}
+
+#[test]
+fn picker() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let w = c.open("test.a", 0xff3366cc);
+    drawn(&c, &[&w]);
+    c.action(Action::PickColor);
+    wait_for("the picker's picture", || {
+        c.state().picker.filter(|p| p.ready)
+    });
+    shoot(&c, &dir, "17-picker", None);
+}
+
+#[test]
+fn switcher() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = in_cell(&c, 4, "test.a", RED);
+    let b = in_cell(&c, 5, "test.b", GREEN);
+    let d = in_cell(&c, 6, "test.c", BLUE);
+    c.wait_still();
+    drawn(&c, &[&a, &b, &d]);
+    const ALT: u32 = 56;
+    const TAB: u32 = 15;
+    c.key_set(ALT, true);
+    c.key_once(TAB);
+    wait_for("the strip", || c.state().switcher);
+    shoot(&c, &dir, "18-switcher", None);
+    c.key_set(ALT, false);
+}
+
+#[test]
+fn drawer() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    let b = c.open("test.b", BLUE);
+    c.action(Action::SendToDrawer);
+    let n = wait_for("the tile in a drawer", || {
+        c.state()
+            .drawers
+            .into_iter()
+            .find(|d| d.window.as_ref().and_then(|w| w.app_id.as_deref()) == Some("test.b"))
+    })
+    .drawer;
+    c.wait_still();
+    c.send(Request::Drawer(n));
+    wait_for("the drawer out", || {
+        c.state()
+            .drawers
+            .into_iter()
+            .find(|d| d.drawer == n && d.open)
+    });
+    c.wait_still();
+    drawn(&c, &[&a, &b]);
+    shoot(&c, &dir, "19-drawer", None);
+}
+
+#[test]
+fn pip() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    // Chromium's video window as it shows on the tablet.
+    let p = TestWindow::open_spec(
+        &c.wayland,
+        "",
+        BLUE,
+        Spec {
+            title: Some("Picture in picture".into()),
+            min: Some((284, 160)),
+            max: Some((1216, 761)),
+            ..Default::default()
+        },
+    );
+    wait_for("floating", || {
+        c.state().pip.into_iter().find(|p| p.size != [0, 0])
+    });
+    c.wait_still();
+    drawn(&c, &[&a, &p]);
+    shoot(&c, &dir, "20-pip", None);
+}
+
+#[test]
+fn empty_cell() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let _a = in_cell(&c, 5, "test.a", RED);
+    c.wait_still();
+    let full = c.current_cell();
+    c.send(Request::Cell(6));
+    wait_for("the empty cell", || {
+        (c.current_cell() != full).then_some(())
+    });
+    shoot(&c, &dir, "21-empty-cell", None);
+}
+
+#[test]
+fn two_displays() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start("1520x952,1280x720");
+    let a = c.open("test.a", RED);
+    drawn(&c, &[&a]);
+    shoot(&c, &dir, "22-two-displays", None);
+    shoot(&c, &dir, "22-two-displays-second", Some("headless-2"));
+}
+
+#[test]
+fn rotated_panel() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    c.send(Request::Sensor("left-up".into()));
+    wait_for("turned", || {
+        (c.outputs().outputs[0].transform == "90").then_some(())
+    });
+    c.wait_still();
+    drawn(&c, &[&a]);
+    c.action(Action::Notifications);
+    wait_for("the panel", || c.state().notifications.then_some(()));
+    shoot(&c, &dir, "23-rotated-panel", None);
+}
+
+/// One pair's difference: pixels where any channel differs, the largest channel difference,
+/// and the mean channel difference over every channel of every pixel.
+struct Difference {
+    pixels: usize,
+    max: u8,
+    mean: f64,
+}
+
+/// The pair compared; where they differ, `new` greyed with the differing pixels in magenta.
+fn difference(old: &Shot, new: &Shot) -> (Difference, Option<Vec<u8>>) {
+    let mut d = Difference {
+        pixels: 0,
+        max: 0,
+        mean: 0.0,
+    };
+    let mut marked = Vec::with_capacity(new.rgba.len());
+    let mut sum = 0u64;
+    for (o, n) in old.rgba.chunks_exact(4).zip(new.rgba.chunks_exact(4)) {
+        let most = o.iter().zip(n).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        sum += o
+            .iter()
+            .zip(n)
+            .map(|(a, b)| a.abs_diff(*b) as u64)
+            .sum::<u64>();
+        if most > 0 {
+            d.pixels += 1;
+            d.max = d.max.max(most);
+            marked.extend_from_slice(&[255, 0, 255, 255]);
+        } else {
+            let grey = ((n[0] as u32 + n[1] as u32 + n[2] as u32) / 3 / 4 + 32) as u8;
+            marked.extend_from_slice(&[grey, grey, grey, 255]);
+        }
+    }
+    d.mean = sum as f64 / new.rgba.len().max(1) as f64;
+    let marked = (d.pixels > 0).then_some(marked);
+    (d, marked)
+}
+
+fn write_png(path: &Path, (w, h): (usize, usize), rgba: &[u8]) {
+    let file = std::io::BufWriter::new(fs::File::create(path).unwrap());
+    let mut encoder = png::Encoder::new(file, w as u32, h as u32);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(rgba)
+        .unwrap();
+}
+
+fn pictures(dir: &Path) -> Vec<String> {
+    fs::read_dir(dir)
+        .map(|d| {
+            d.flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| n.ends_with(".png"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn compare() {
+    let Some(root) = std::env::var_os("SUBLINE_SCENES_COMPARE") else {
+        eprintln!("SUBLINE_SCENES_COMPARE unset: skipped");
+        return;
+    };
+    let root = PathBuf::from(root);
+    let (old_dir, new_dir, diff_dir) = (root.join("old"), root.join("new"), root.join("diff"));
+    fs::create_dir_all(&diff_dir).unwrap();
+    let mut names = pictures(&old_dir);
+    names.extend(pictures(&new_dir));
+    names.sort_by_key(|n| (n.replace("-gpu.png", ".png"), n.ends_with("-gpu.png")));
+    names.dedup();
+    let mut rows = Vec::new();
+    let (mut same, mut differ, mut missing) = (0, 0, 0);
+    for name in &names {
+        let scene = name.trim_end_matches(".png");
+        let (old, new) = (old_dir.join(name), new_dir.join(name));
+        let row = match (old.exists(), new.exists()) {
+            (true, true) => {
+                let (o, n) = (Shot::read(&old), Shot::read(&new));
+                if (o.width, o.height) != (n.width, n.height) {
+                    differ += 1;
+                    format!(
+                        "| {scene} | {}x{} / {}x{} | size differs | | |",
+                        o.width, o.height, n.width, n.height
+                    )
+                } else {
+                    let (d, marked) = difference(&o, &n);
+                    if let Some(marked) = marked {
+                        differ += 1;
+                        write_png(&diff_dir.join(name), (n.width, n.height), &marked);
+                    } else {
+                        same += 1;
+                    }
+                    format!(
+                        "| {scene} | {}x{} | {}{} | {} | {:.4} |",
+                        n.width,
+                        n.height,
+                        d.pixels,
+                        if d.pixels > 0 { " !" } else { "" },
+                        d.max,
+                        d.mean
+                    )
+                }
+            }
+            (o, _) => {
+                missing += 1;
+                format!(
+                    "| {scene} | | missing in {} | | |",
+                    if o { "new" } else { "old" }
+                )
+            }
+        };
+        rows.push(row);
+    }
+    let title = std::env::var("SUBLINE_SCENES_TITLE").unwrap_or_else(|_| "scenes".into());
+    let summary = format!(
+        "{} scenes: {same} the same, {differ} differ, {missing} missing on one side",
+        names.len()
+    );
+    let mut report = format!(
+        "# {title}\n\n{summary}\n\nPixels differ where any channel does; max and mean are channel \
+         differences (0-255), the mean over every channel of every pixel. diff/ has each \
+         differing scene: the new picture greyed, the differing pixels magenta.\n\n\
+         | scene | size | differing px | max | mean |\n| --- | --- | --- | --- | --- |\n"
+    );
+    for row in rows {
+        report.push_str(&row);
+        report.push('\n');
+    }
+    fs::write(root.join("report.md"), report).unwrap();
+    eprintln!("{summary}");
+    assert!(!names.is_empty(), "no pictures in {}", root.display());
+    assert_eq!((differ, missing), (0, 0), "{summary}");
+}

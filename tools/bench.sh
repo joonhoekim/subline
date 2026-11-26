@@ -12,7 +12,8 @@
 #   tools/bench.sh --profile       perf record of each scenario's compositor, a debuginfo build:
 #                                  perf/profiles/<scenario>.data and its top functions
 # Builds release (cargo bench) and runs headless on the GPU's render node, beside any session.
-# REV is built in a worktree of its own under the target directory, kept for the next time.
+# REV is built in a worktree of its own under the target directory, kept for the next time
+# (tools/against.sh).
 set -e
 cd "$(dirname "$0")/.."
 target=${CARGO_TARGET_DIR:-$PWD/target}
@@ -41,23 +42,9 @@ if [ -n "$against" ] && [ -n "$profile" ]; then
 fi
 
 if [ -n "$against" ]; then
-    rev=$(git rev-parse --verify --quiet "$against^{commit}") || { echo "bench: no revision $against" >&2; exit 2; }
-    src=$target/against/src
-    git worktree prune
-    if [ -e "$src/.git" ]; then
-        git -C "$src" checkout -q --detach --force "$rev"
-    else
-        mkdir -p "$target/against"
-        git worktree add -q --detach --force "$src" "$rev"
-    fi
-    # The first time, this tree's release build lends its dependencies.
-    if [ ! -d "$target/against/target/release" ] && [ -d "$target/release" ]; then
-        mkdir -p "$target/against/target"
-        cp -a "$target/release" "$target/against/target/"
-    fi
-    echo "bench: building $against ($(git rev-parse --short "$rev")) in $src" >&2
-    (cd "$src" && CARGO_TARGET_DIR=$target/against/target cargo build -q --release -p subline --bin subline)
-    set -- "$@" --against "$target/against/target/release/subline" --against-rev "$against ($(git describe --always "$rev"))"
+    . tools/against.sh
+    against_build "$against" release || exit
+    set -- "$@" --against "$against_bin" --against-rev "$against_name"
 fi
 if [ -n "$profile" ]; then
     echo "bench: building the profiling compositor" >&2

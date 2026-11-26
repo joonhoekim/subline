@@ -30,3 +30,7 @@ drm-check *args:
 
 bench *args:
     tools/bench.sh {{ args }}
+
+# Fixed scenes pictured by REV's compositor and this tree's, compared pixel by pixel (--against REV).
+scenes *args:
+    tools/scenes.sh {{ args }}

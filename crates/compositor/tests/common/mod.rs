@@ -887,7 +887,8 @@ impl Drop for Compositor {
 pub struct Shot {
     pub width: usize,
     pub height: usize,
-    rgba: Vec<u8>,
+    /// Row by row, four bytes a pixel.
+    pub rgba: Vec<u8>,
 }
 
 impl Shot {

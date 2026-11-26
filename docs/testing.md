@@ -13,6 +13,7 @@
 | GPU headless | `cargo test -p subline --test gpu`, `SUBLINE_TEST_GPU=1 cargo test -p subline` | 렌더 노드가 있는 곳(세션 옆에서) | 기기의 GLES 그리기 경로, dmabuf 가져오기, 화면 셰이더, 회전 애니메이션, damage 추적([아래](#gpu-headless와-성능-기준선)) |
 | 포털 끝까지 | `SUBLINE_TEST_XDPW=/usr/local/libexec/xdg-desktop-portal-wlr cargo test -p subline --test portal xdpw` | 세션의 PipeWire가 있는 곳 | xdg-desktop-portal-wlr이 제 버스에서 headless에 붙어, 화면 공유 고르기로 고른 창의 PipeWire 영상을 만든다(세션의 PipeWire에 영상 노드 하나를 잠깐 만든다. 변수가 없으면 지나간다). subline의 포털 백엔드(Inhibit, GlobalShortcuts)와 고르기는 보통 `tests/portal.rs`가 제 버스에서 본다 |
 | 성능 기준선 | `tools/bench.sh` | 기준선을 만든 기기 | release GPU headless의 시나리오마다 프레임 비용, CPU 시간, 메모리를 기준선과 비교 |
+| 장면 비교 | `tools/scenes.sh` (`crates/compositor/tests/scenes.rs`) | 어디서나, 같은 기계에서 두 빌드 | 정한 장면들을 옛 리비전의 컴포지터와 이 트리의 것으로 찍어 화소마다 비교([아래](#장면-비교)) |
 | DRM(vkms) | `tools/drm-check.sh` (`crates/compositor/tests/drm.rs`) | 기기(vkms가 있는 커널), 주인의 세션 옆에서 | 진짜 udev 백엔드: KMS 모드 설정, 커넥터 핫플러그, 출력마다의 pageflip과 vblank, DPMS, GBM·EGL(Mesa kmsro로 기기 GPU에서 그린다), libinput의 uinput 터치·키, IPC의 감지기 값 → 회전, screencopy, 잠금. 커널의 원자 상태(debugfs)로 맞춰 본다. 끝에 운전 단계 전체를 이 인스턴스에 돌린다 |
 | 실기기 조용한 단계 | `tools/device-check.sh` | 기기의 살아 있는 세션 | 읽기만: IPC, 디스플레이, 입력 장치의 자리, 스크린샷과 grim, 실제 클라이언트(foreign-toplevel, swayidle, wl-clipboard), 로그와 저널, 쉴 때의 CPU와 프레임 |
 | 실기기 운전 단계 | `tools/device-check.sh --intrusive` | 기기의 살아 있는 세션(잠겨 있으면 풀고 다시 잠근다) | 진짜 커널·udev·libinput 경로의 터치와 키(uinput), DRM 백엔드 위의 회전, 화면 끄기, VT 바꾸기, 잠금, 실제 앱(mpv, GNOME 앱)과 MPRIS |
@@ -463,7 +464,7 @@ osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레�
 tools/bench.sh --against REV [--runs N] [--only a,b] [--dumps DIR]
 ```
 
-- `tools/bench.sh`가 REV를 대상 디렉터리(`CARGO_TARGET_DIR`, 없으면 `target/`) 아래 `against/src`의 git worktree로 꺼내 `against/target`에 release로 짓는다. 둘 다 남겨 두어 다음 번에는 바뀐 것만 짓는다. 처음에는 이 트리의 `release`를 복사해 의존성을 다시 짓지 않는다.
+- `tools/bench.sh`가 REV를 대상 디렉터리(`CARGO_TARGET_DIR`, 없으면 `target/`) 아래 `against/src`의 git worktree로 꺼내 `against/target`에 release로 짓는다(`tools/against.sh`, [장면 비교](#장면-비교)도 같은 것을 쓴다). 둘 다 남겨 두어 다음 번에는 바뀐 것만 짓는다. 처음에는 이 트리의 빌드에서 의존성의 라이브러리를 하드 링크로, 그 지문과 빌드 스크립트를 복사로 빌려 의존성을 다시 짓지 않는다.
 - 같은 bench 바이너리(이 트리의 시나리오와 시험 도우미)가 시나리오마다 옛것과 새것(이 트리, 커밋하지 않은 것까지)을 번갈아 띄운다. 번마다 먼저 도는 쪽을 바꿔(옛·새, 새·옛, …) 도는 동안 기기가 변하는 것이 두 쪽에 고루 간다. `--runs`는 쪽마다의 번이고 기본 3이다. 컴포지터는 `Compositor::new(..).bin(경로)`로 고르고, 주지 않으면 `SUBLINE_BIN` 또는 cargo가 지은 것이다(`common::binary`).
 - 표는 시나리오마다 지표 한 줄씩 옛것과 새것의 중앙값과 번들의 범위(`[최소-최대]`), 바뀐 비율이다. 판정은 기준선과 같은 허용 폭으로 옛것의 중앙값과 견주고(`!` 나빠짐, `+` 좋아짐), 나빠진 시나리오가 있으면 끝 상태 1이다. 기준선 파일은 읽지도 쓰지도 않는다(`--update`와 함께 쓰지 않는다).
 - 번마다의 값은 `perf/runs/<호스트>-<시각>-against.json`(`old`, `new`), `--dumps`는 `DIR/<시나리오>-old|new-<번>.jsonl`이다.
@@ -527,6 +528,32 @@ headless는 시험 클라이언트가, vkms와 패널은 컴포지터와 `sublin
 - 화면에 실제로 보이는 것(색, 감마, 패널의 잔상)과 전력, 발열로 느려지는 것.
 - 다른 일과 함께 돌 때: 기준선은 기기가 한가할 때 잰다. 다른 빌드가 돌면 CPU 시간과 GPU 기다림이 흔들린다.
 - 실제 앱의 그리기 비용: 시나리오의 창은 단색이고 영상은 CPU가 채운 dmabuf다. 실제 앱은 손으로 한 번 확인했다(2026-10-13): `mpv --vo=gpu --gpu-context=wayland`가 GPU headless에 붙어 그렸고(스크린샷에 영상), 3초에 프레임 164개, build p90 0.18 ms, render p90 0.42 ms였다. 기준선에는 넣지 않았다(앱의 버전과 설정에 따라 바뀐다).
+
+## 장면 비교
+
+그리기와 셸 화면을 고치는(키트를 뽑고, 파일을 나누고, 상태 기계를 드러내는) 리팩터가 화면을 바꾸지 않았는지 본다. headless 시험은 화소 몇 개만 보고, 커밋한 기준 그림은 기계마다 깨진다(글꼴과 아이콘 테마가 기계의 것이다). 그래서 기준 그림을 두지 않고, 같은 기계에서 옛 리비전의 컴포지터와 이 트리의 것으로 같은 장면들을 찍어 견준다.
+
+```sh
+tools/scenes.sh --against main       # main의 컴포지터와 이 트리의 것(커밋하지 않은 것까지)
+tools/scenes.sh                      # 이 트리를 두 번: 장면이 늘 같게 나오는지
+tools/scenes.sh --against main --only home,dock,panel
+tools/scenes.sh --no-gpu             # pixman만 (--gpu는 렌더 노드만, 기본은 둘 다)
+tools/scenes.sh --list               # 장면들
+```
+
+- 장면은 `tests/scenes.rs`의 시험 하나씩이다. `SUBLINE_CHECK_SHOTS=<dir>`가 있으면 장면마다 `NN-이름.png`(GPU면 `NN-이름-gpu.png`)를 남기고, 없으면 건너뛴다고 말한다. 컴포지터는 `SUBLINE_BIN`(`common::binary`), GPU는 `SUBLINE_TEST_GPU`로 고른다. 그래서 `cargo test -p subline`에서는 모두 건너뛴다.
+- 장면은 늘 이 트리의 것이고 옛것과 새것 모두를 몬다(bench의 `--against`처럼). 옛 컴포지터가 모르는 IPC나 동작을 쓰는 장면은 옛 쪽에서 실패해 "missing in old"가 되고, 보고서 끝에 그 장면의 패닉이 붙는다. 그때는 더 가까운 리비전을 고른다.
+- 짓기: REV는 `tools/against.sh`가 bench와 같은 worktree(`target/against/src`)와 대상(`target/against/target`)에 dev 프로필로, 증분 없이 `-p subline`만 짓는다. 이 트리는 시험의 빌드 그대로다. 두 쪽 모두 디버그 빌드라 `verify_invariants`가 시험에서처럼 돈다. cargo는 `-j ${CARGO_BUILD_JOBS:-4}`다.
+- 장면 하나는 제 headless(`common::isolated`: 서 있는 시계, 가짜 기계, 아이콘 없는 앱 34개)를 띄워 단색 시험 창과 IPC로 만든다. 찍기 전에 움직임이 멎기(`wait_still`)와 창이 마지막 크기로 그리기(`caught_up`)를 기다리고, 두 번 잇달아 찍은 그림이 같을 때 남긴다: 아이콘은 제 스레드에서 풀려 애니메이션 없이 늦게 올 수 있다.
+- 비교는 `scenes.rs`의 `compare`(`SUBLINE_SCENES_COMPARE=<dir>`)가 시험의 PNG 읽기(`Shot`)로 한다.
+
+장면(세로 952x1520, 따로 적지 않으면): 홈, 검색을 친 홈, 한 칸에 창 둘, 최대화한 타일, 두 칸에 창이 있는 3x3 격자의 오버뷰와 격자 전체(격자의 변은 홀수라 2x2는 없다), 칸 화면 위의 독, 독 아이콘의 메뉴, 알림 하나가 있는 패널의 탭마다(`panel_tabs`가 주는 것: 알림, 달력, 시스템, 미디어), control center의 타일, 자세히 하나(키보드), 글 칸의 화상 키보드(full, mobile), 자체 잠금(기본과 내장 a~e), 그리터, 캡처 모드, 색 고르기, Alt+Tab의 줄, 꺼낸 서랍, 화면 속 화면, 빈 칸, 두 디스플레이(가로 1520x952와 1280x720, 둘 다 찍는다), 90°로 돈 패널 위의 알림 패널.
+
+결과는 `~/subline-checks/<시각>-scenes/`(`--out`으로 바꾼다): `old/`, `new/`, 다른 장면만 `diff/`(새 그림을 어둡게 하고 다른 화소를 자홍색으로), 쪽마다 시험 출력(`old-cpu.log` 등), `report.md`. 보고서의 표는 장면마다 크기, 다른 화소 수(어느 채널이든 다르면 센다, `!`), 채널 차이의 최대(0~255)와 평균(모든 화소의 모든 채널 위의)이다. 다른 장면이나 한쪽에 없는 장면이 있으면 끝 상태 1이다. Surface Pro 9에서 장면 시험 23개(그림 32장) × pixman·GPU를 두 쪽 합쳐 약 70초에 찍고, REV를 새로 지으면 1~2분이 더 든다.
+
+- 언제: 그리기나 셸 화면의 리팩터를 커밋하기 전에 고치기 전의 리비전과 견준다. 리팩터는 차이가 0이어야 한다. 차이가 있으면 `diff/`를 보고, 일부러 바꾼 모습이면 리팩터와 나눠 커밋한다.
+- 장면을 더하거나 고치면 이 트리를 두 번 돌려(`tools/scenes.sh`) 모두 같은지 본다. 같은 바이너리가 다른 그림을 내면 그 장면은 무언가(시계, 기계, 늦게 오는 것)를 기다리지 않은 것이다.
+- 보지 못하는 것: 움직임(쉰 그림만 찍는다), 박자와 성능(그것은 [성능 기준선](#성능-기준선)), 입력의 길(제스처가 어디로 가는지는 시험이 본다), 기계마다 다른 글꼴과 아이콘이 바뀌어서 생기는 차이(같은 기계라 두 쪽이 같다), 장면에 없는 화면.
 
 ## CPU와 RAM
 
