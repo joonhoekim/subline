@@ -920,7 +920,7 @@ mod tests {
             tint: Tint::default(),
         };
         let uniforms = inputs.uniforms();
-        assert_eq!(uniforms.len(), 7 + 2 * PRESSES + 2 + 2 * TILES + 4);
+        assert_eq!(uniforms.len(), 7 + 2 * PRESSES + 2 + 2 * TILES + 5);
         let value = |name: &str| {
             format!(
                 "{:?}",
