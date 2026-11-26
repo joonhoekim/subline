@@ -11,7 +11,7 @@ graph LR
   compositor["subline<br/>컴포지터"]
   settings["subline-settings<br/>GTK4 설정 앱"]
   config["subline-config<br/>설정 표·동작의 글 Label<br/>bind: 키에 묶인 것의 글 Bound·키 조합 Combo<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시, Folder·Chosen: 사용자 파일 폴더와 고른 파일<br/>pip: 화면 속 화면 규칙<br/>lock_style·osk_shape·look_file·osk_skin·sound_pack: 잠금 모양·키보드 모양·모양 묶음·키보드 스킨·사운드팩 파일"]
-  ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트<br/>동작 표 Action<br/>소켓 이름 SocketName·newest_socket"]
+  ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트<br/>동작 표 Action<br/>소켓 이름 SocketName·newest_socket<br/>모듈: request·response·state·perf·action·event·socket, 이름은 모두 크레이트 뿌리에서 다시 내보냄"]
   gesture["subline-gesture<br/>터치 인식기·엣지·속도·스프링<br/>터치패드 Touchpad"]
   osk["subline-osk-layout<br/>OSK 배열·히트<br/>Arrangement: xkb keymap 따르기·모양 Shape<br/>shape: 모양 파일 읽기, layouts/: 내장 배열 TOML"]
   hangul["subline-hangul<br/>두벌식 오토마타"]
