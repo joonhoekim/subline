@@ -29,8 +29,5 @@ pub use knobs::*;
 pub use schema::*;
 pub use settings::*;
 
-/// How many drawers there are (`drawer:<n>`, from 1).
-pub const DRAWERS: usize = 9;
-
 #[cfg(test)]
 mod tests;

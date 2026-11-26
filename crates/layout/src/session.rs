@@ -58,11 +58,12 @@ pub struct Saved {
     pub drawers: Vec<SavedDrawer>,
 }
 
-/// A drawer's window: a window out of every grid, kept in a numbered place.
+/// A drawer's window: a window out of every grid, kept in a place an edge zone or a key opens.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SavedDrawer {
-    /// From 0.
-    pub drawer: usize,
+    /// Whose it is: `zone:<edge zone>`, `bound:<binding>`, or nothing for one filled on the spot.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub whose: String,
     pub app_id: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub maximized: bool,

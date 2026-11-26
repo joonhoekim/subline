@@ -42,8 +42,8 @@
 | 타일 옮기기 | 경계를 길게 눌러 끌기, 오버뷰에서 타일을 길게 눌러 끌기 | Super+Shift+IJKL·방향 |
 | 키보드(OSK) 토글 | 우측 엣지 아래쪽에서 안쪽으로 쓸기 | — (`toggle-keyboard`, `[keys.bind]`로 묶는다) |
 | 최근 창으로 바꾸기 (`cycle-windows`·`cycle-windows-back`, 아래 창 바꾸기) | — (오버뷰) | Alt+Tab, Alt+Shift+Tab, Mod 없이 (2026-10-14) |
-| 서랍 열고 닫기 (`toggle-drawer`, 요즘 서랍, [서랍](drawer.md)) | 서랍을 묶은 엣지 구역에서 안쪽으로 쓸기(`drawer:<n>`), 독의 서랍 아이콘, 닫기는 서랍 줄의 숨기기 단추 | Super+\` |
-| 타일을 서랍에 넣기, 서랍의 창을 타일로 꺼내기 (`send-to-drawer`) | 오버뷰에서 타일을 길게 눌러 독의 서랍 자리에 놓기, 꺼내기는 서랍 줄의 단추 | Super+Shift+\`. 번호를 정한 `drawer:<n>`·`send-to-drawer:<n>`은 `[keys.bind]`로 묶는다 |
+| 서랍 열고 닫기 (`toggle-drawer`, 요즘 서랍, [서랍](drawer.md)) | 서랍을 묶은 엣지 구역에서 안쪽으로 쓸기(`drawer`, `drawer:terminal` 같은 것), 독의 서랍 아이콘, 닫기는 서랍 줄의 숨기기 단추 | Super+\` |
+| 타일을 서랍에 넣기, 서랍의 창을 타일로 꺼내기 (`send-to-drawer`) | 오버뷰에서 타일을 길게 눌러 독의 서랍 자리에 놓기, 꺼내기는 서랍 줄의 단추 | Super+Shift+\`. 제 서랍을 여는 키(`drawer:terminal`)와 구역의 서랍을 여는 키(`drawer:left.bottom`)는 `[keys.bind]`로 묶는다 |
 | 클립보드 기록 (`clipboard`, ↑·↓ 고르기, Enter 넣기, 글자는 필터, Esc 닫기, [클립보드 기록](clipboard.md)) | — | Super+V (2026-10-21) |
 | 전원 메뉴 (`power-menu`, 글자 L 잠금·S 잠자기·X 로그아웃·R 다시 시작·P 전원 끄기, 뒤의 셋은 길게, Esc 닫기, [전원 상태](power.md#키보드의-전원-메뉴-잠정)) | control center의 전원 단추 | Super+Esc (2026-10-15). 잠그는 단축키는 따로 없다 |
 | 화면 셰이더 켜고 끄기 (`toggle-shaders`, [디스플레이](display.md)의 화면 셰이더) | — | Ctrl+Alt+Shift+Esc (고정, 막을 수 없는 키, 2026-10-26) |

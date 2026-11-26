@@ -17,6 +17,36 @@ fn tiled(c: &Compositor) -> Vec<String> {
     c.state().cells.iter().flat_map(|w| &w.tiles).filter_map(|c| c.window.app_id.clone()).collect()
 }
 
+/// Drawers of nobody's come from the right edge in these tests, as most of them measure one there.
+const RIGHT: &str = "version = 1\n[drawer]\nside = \"right\"\n";
+
+fn start() -> Compositor {
+    Compositor::new("1520x952").config(RIGHT).start()
+}
+
+/// What a key bound to `binding` does.
+fn perform(c: &Compositor, binding: &str) {
+    assert_eq!(c.send(Request::Perform(binding.into())), subline_ipc::Response::Handled, "{binding}");
+}
+
+/// The focused tile is put away; the drawer it went into, as the state calls it.
+fn put(c: &Compositor) -> usize {
+    let tile = c.focused_app().expect("a focused tile");
+    c.action(Action::SendToDrawer);
+    let d = wait_for("the tile in a drawer", || c.state().drawers.into_iter().find(|d| app(d) == Some(tile.as_str())));
+    c.wait_still();
+    d.drawer
+}
+
+/// The focused tile into the drawer of edge zone `zone`, which is left away.
+fn into_zone(c: &Compositor, zone: &str) {
+    perform(c, &format!("drawer:{zone}"));
+    let n = wait_for("the zone's drawer out", || c.state().drawers.into_iter().find(|d| d.zone.as_deref() == Some(zone) && d.open)).drawer;
+    assert_eq!(put(c), n, "into the empty drawer that is out");
+    c.send(Request::DrawerButton { drawer: n, button: "hide".into() });
+    c.wait_still();
+}
+
 fn drawer(c: &Compositor, n: usize) -> Option<DrawerState> {
     c.state().drawers.into_iter().find(|d| d.drawer == n)
 }
@@ -42,12 +72,12 @@ fn bar(d: &DrawerState) -> i32 {
 
 #[test]
 fn a_tile_goes_into_a_drawer_comes_out_over_the_windows_and_back_to_a_tile() {
-    let c = Compositor::start("1520x952");
+    let c = start();
     let a = c.open("test.a", RED.0);
     let b = c.open("test.b", BLUE.0);
     assert_eq!(tiled(&c), ["test.a", "test.b"]);
 
-    c.send(Request::SendToDrawer(1));
+    put(&c);
     let d = settled(&c, 1);
     assert_eq!((app(&d), d.open, d.paused, d.rect), (Some("test.b"), false, true, [0; 4]), "put away, not shown");
     assert_eq!(tiled(&c), ["test.a"], "out of the grid");
@@ -94,12 +124,12 @@ fn a_tile_goes_into_a_drawer_comes_out_over_the_windows_and_back_to_a_tile() {
 
 #[test]
 fn the_bars_buttons_take_a_finger() {
-    let c = Compositor::start("1520x952");
+    let c = start();
     let _a = c.open("test.a", RED.0);
     let b = c.open("test.b", BLUE.0);
-    c.send(Request::SendToDrawer(3));
-    c.send(Request::Drawer(3));
-    let d = settled(&c, 3);
+    put(&c);
+    c.send(Request::Drawer(1));
+    let d = settled(&c, 1);
     let names: Vec<&str> = d.buttons.iter().map(|b| b.name.as_str()).collect();
     assert_eq!(names, ["close", "take-out", "maximize", "hide"], "left to right");
     for pair in d.buttons.windows(2) {
@@ -113,7 +143,7 @@ fn the_bars_buttons_take_a_finger() {
     let area = c.state().work_area;
 
     c.tap_rect(button(&d, "maximize"));
-    let d = wait_for("maximized", || drawer(&c, 3).filter(|d| d.maximized));
+    let d = wait_for("maximized", || drawer(&c, 1).filter(|d| d.maximized));
     let d = settled(&c, d.drawer);
     b.caught_up();
     let gap = d.rest[0] - area[0];
@@ -123,30 +153,30 @@ fn the_bars_buttons_take_a_finger() {
     assert_eq!(tiled(&c), ["test.a"], "still a drawer, not a tile");
 
     c.tap_rect(button(&d, "maximize"));
-    let d = wait_for("its own size again", || drawer(&c, 3).filter(|d| !d.maximized));
+    let d = wait_for("its own size again", || drawer(&c, 1).filter(|d| !d.maximized));
     let d = settled(&c, d.drawer);
     assert_eq!(d.rest[2], 760);
 
     c.tap_rect(button(&d, "hide"));
-    wait_for("away", || drawer(&c, 3).filter(|d| !d.open));
-    let d = settled(&c, 3);
+    wait_for("away", || drawer(&c, 1).filter(|d| !d.open));
+    let d = settled(&c, 1);
     assert_eq!(app(&d), Some("test.b"));
 
-    c.send(Request::Drawer(3));
-    let d = settled(&c, 3);
+    c.send(Request::Drawer(1));
+    let d = settled(&c, 1);
     c.tap_rect(button(&d, "close"));
     wait_for("asked to close", || b.closed.load(Ordering::Relaxed).then_some(()));
     drop(b);
-    wait_for("the drawer empty and away", || drawer(&c, 3).is_none().then_some(()));
+    wait_for("the drawer empty and away", || drawer(&c, 1).is_none().then_some(()));
     assert_eq!(tiled(&c), ["test.a"]);
 }
 
 #[test]
 fn a_press_outside_leaves_the_drawer_out_and_the_window_under_it_is_used() {
-    let c = Compositor::start("1520x952");
+    let c = start();
     let a = c.open("test.a", RED.0);
     let b = c.open("test.b", BLUE.0);
-    c.send(Request::SendToDrawer(1));
+    put(&c);
     c.send(Request::Drawer(1));
     let d = settled(&c, 1);
     assert!(d.keys);
@@ -174,20 +204,20 @@ fn a_press_outside_leaves_the_drawer_out_and_the_window_under_it_is_used() {
 
 #[test]
 fn an_empty_drawer_out_takes_the_next_window() {
-    let c = Compositor::start("1520x952");
+    let c = start();
     let _a = c.open("test.a", RED.0);
-    c.send(Request::Drawer(2));
-    let d = settled(&c, 2);
+    perform(&c, "drawer");
+    let d = settled(&c, 1);
     assert_eq!((d.open, app(&d), d.keys), (true, None, false), "out and empty");
     assert_eq!(c.focused_app().as_deref(), Some("test.a"));
 
     let g = TestWindow::open(&c.wayland, "test.g", GREEN.0);
-    let d = wait_for("the window in the drawer", || drawer(&c, 2).filter(|d| app(d) == Some("test.g") && d.size != [0, 0]));
+    let d = wait_for("the window in the drawer", || drawer(&c, 1).filter(|d| app(d) == Some("test.g") && d.size != [0, 0]));
     g.caught_up();
     c.wait_still();
     assert_eq!(tiled(&c), ["test.a"], "not a tile");
     assert_eq!((g.drawn().0 as i32, g.drawn().1 as i32), (d.size[0], d.size[1]));
-    assert!(settled(&c, 2).keys);
+    assert!(settled(&c, 1).keys);
 
     let _r = c.open("test.r", BLUE.0);
     assert_eq!(tiled(&c), ["test.a", "test.r"], "the next one is a tile: the drawer is full");
@@ -195,7 +225,7 @@ fn an_empty_drawer_out_takes_the_next_window() {
 
 #[test]
 fn the_keys_without_a_number_use_the_first_free_drawer_and_the_one_opened_last() {
-    let c = Compositor::start("1520x952");
+    let c = start();
     let _a = c.open("test.a", RED.0);
     let _b = c.open("test.b", BLUE.0);
     c.action(Action::SendToDrawer);
@@ -215,12 +245,12 @@ fn the_keys_without_a_number_use_the_first_free_drawer_and_the_one_opened_last()
 
 #[test]
 fn an_edge_zone_pulls_its_drawer_out_with_the_finger() {
-    let config = "version = 1\n[edges]\nleft.center = \"drawer:4\"\n";
+    let config = "version = 1\n[drawer]\nside = \"right\"\n[edges]\nleft.center = \"drawer\"\n";
     let c = Compositor::new("1520x952").config(config).start();
     let _a = c.open("test.a", RED.0);
     let b = c.open("test.b", BLUE.0);
-    c.send(Request::SendToDrawer(4));
-    let d = settled(&c, 4);
+    into_zone(&c, "left.center");
+    let d = settled(&c, 1);
     assert!(d.bound, "a zone opens it");
 
     // 1520 px are 189 mm across: 0.01 a frame is 1.9 mm.
@@ -235,22 +265,22 @@ fn an_edge_zone_pulls_its_drawer_out_with_the_finger() {
 
     let held = pull(0.2);
     c.replay_events(&held);
-    let d = drawer(&c, 4).unwrap();
+    let d = drawer(&c, 1).unwrap();
     assert_eq!((d.edge.as_str(), d.moving), ("left", true));
     let out = d.rect[0] + d.rect[2];
     assert!((out - 304).abs() <= 24, "it has come as far as the finger, 0.2 of 1520: {:?}", d.rect);
-    assert!(!b.suspended.load(Ordering::Relaxed), "drawing again as it comes");
+    wait_for("drawing again as it comes", || (!b.suspended.load(Ordering::Relaxed)).then_some(()));
     lift(&c, &held);
-    let d = settled(&c, 4);
+    let d = settled(&c, 1);
     assert_eq!((d.open, d.keys), (true, true), "let go of far enough in, it comes out");
     assert_eq!(d.rect[0] - c.state().work_area[0], d.rect[1] - c.state().work_area[1], "by the left edge, the gap from it as from the top");
 
-    c.send(Request::DrawerButton { drawer: 4, button: "hide".into() });
-    settled(&c, 4);
+    c.send(Request::DrawerButton { drawer: 1, button: "hide".into() });
+    settled(&c, 1);
     let short = pull(0.03);
     c.replay_events(&short);
     lift(&c, &short);
-    assert!(!settled(&c, 4).open, "let go of short of the stop, it goes back");
+    assert!(!settled(&c, 1).open, "let go of short of the stop, it goes back");
 }
 
 #[test]
@@ -268,14 +298,14 @@ fn a_drawers_window_is_saved_with_the_session_and_comes_back_into_its_drawer() {
         let c = Compositor::new("1520x952").args(&["--session"]).envs(&envs).start();
         let _a = c.open("test.a", RED.0);
         let _b = c.open("test.b", BLUE.0);
-        c.send(Request::SendToDrawer(2));
-        c.send(Request::Drawer(2));
-        let d = settled(&c, 2);
-        c.send(Request::DrawerButton { drawer: 2, button: "maximize".into() });
+        put(&c);
+        c.send(Request::Drawer(1));
+        let d = settled(&c, 1);
+        c.send(Request::DrawerButton { drawer: 1, button: "maximize".into() });
         wait_for("saved in its drawer", || {
             let text: serde_json::Value = serde_json::from_str(&saved()).ok()?;
             let drawers = text.get("drawers")?.as_array()?;
-            (drawers.len() == 1 && drawers[0]["drawer"] == 1 && drawers[0]["app_id"] == "test.b" && drawers[0]["maximized"] == true).then_some(())
+            (drawers.len() == 1 && drawers[0].get("whose").is_none() && drawers[0]["app_id"] == "test.b" && drawers[0]["maximized"] == true).then_some(())
         });
         assert!(d.open);
         let text: serde_json::Value = serde_json::from_str(&saved()).unwrap();
@@ -286,7 +316,7 @@ fn a_drawers_window_is_saved_with_the_session_and_comes_back_into_its_drawer() {
     let c = Compositor::new("1520x952").args(&["--session"]).envs(&envs).start();
     let _b = TestWindow::open(&c.wayland, "test.b", BLUE.0);
     let _a = TestWindow::open(&c.wayland, "test.a", RED.0);
-    let d = wait_for("back in its drawer", || drawer(&c, 2).filter(|d| app(d) == Some("test.b")));
+    let d = wait_for("back in its drawer", || drawer(&c, 1).filter(|d| app(d) == Some("test.b")));
     assert_eq!((d.open, d.maximized), (false, true), "away, as large as it was");
     wait_for("the tile back", || (tiled(&c) == ["test.a"]).then_some(()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -294,10 +324,10 @@ fn a_drawers_window_is_saved_with_the_session_and_comes_back_into_its_drawer() {
 
 #[test]
 fn a_mouse_presses_the_drawers_window_and_its_bars_buttons() {
-    let c = Compositor::start("1520x952");
+    let c = start();
     let a = c.open("test.a", RED.0);
     let b = c.open("test.b", BLUE.0);
-    c.send(Request::SendToDrawer(1));
+    put(&c);
     c.send(Request::Drawer(1));
     let d = settled(&c, 1);
     c.tap(c.at_px((200.0, 500.0)));
@@ -322,9 +352,9 @@ fn a_mouse_presses_the_drawers_window_and_its_bars_buttons() {
 
 #[test]
 fn a_dialog_of_the_drawers_window_shows_in_the_drawers_middle() {
-    let c = Compositor::start("1520x952");
+    let c = start();
     let _a = c.open("test.a", RED.0);
-    c.send(Request::Drawer(1));
+    perform(&c, "drawer");
     settled(&c, 1);
     let p = TestWindow::open_with_dialog(&c.wayland, "test.parent", BLUE.0);
     let d = wait_for("the parent in the drawer", || drawer(&c, 1).filter(|d| app(d) == Some("test.parent") && d.size != [0, 0]));
@@ -342,10 +372,10 @@ fn a_dialog_of_the_drawers_window_shows_in_the_drawers_middle() {
 
 #[test]
 fn the_keyboard_coming_up_makes_the_drawer_smaller() {
-    let c = Compositor::start("1520x952");
+    let c = start();
     let _a = c.open("test.a", RED.0);
     let b = c.open("test.b", BLUE.0);
-    c.send(Request::SendToDrawer(1));
+    put(&c);
     c.send(Request::Drawer(1));
     let before = settled(&c, 1);
     c.action(Action::ToggleKeyboard);
@@ -371,19 +401,19 @@ fn middle(c: &Compositor, [x, y, w, h]: [i32; 4]) -> (f64, f64) {
 
 #[test]
 fn the_dock_lists_the_drawers_no_edge_opens_and_a_tap_opens_and_closes_one() {
-    let config = "version = 1\n[edges]\nleft.center = \"drawer:4\"\n";
+    let config = "version = 1\n[drawer]\nside = \"right\"\n[edges]\nleft.center = \"drawer\"\n";
     let c = Compositor::new("1520x952").config(config).start();
     let _a = c.open("test.a", RED.0);
     let _b = c.open("test.b", BLUE.0);
     let _g = c.open("test.g", GREEN.0);
-    c.send(Request::SendToDrawer(4));
-    c.send(Request::SendToDrawer(2));
+    into_zone(&c, "left.center");
+    assert_eq!(put(&c), 2);
     c.wait_still();
     assert_eq!(tiled(&c), ["test.a"]);
     assert_eq!(settled(&c, 2).dock, None, "no dock up yet");
 
     c.action(Action::ToggleDock);
-    let bound = settled(&c, 4);
+    let bound = settled(&c, 1);
     assert_eq!((app(&bound), bound.bound, bound.dock), (Some("test.g"), true, None), "an edge opens it: not in the dock");
     let icon = docked(&c, 2);
     // One running app, a line, the drawer: 52 px icons 12 apart, 14 for the line, 12 inside the panel.
@@ -406,12 +436,11 @@ fn the_dock_lists_the_drawers_no_edge_opens_and_a_tap_opens_and_closes_one() {
 
 #[test]
 fn the_docks_menu_takes_a_drawers_window_out_or_closes_it_and_a_drag_does_not_pin_it() {
-    let c = Compositor::start("1520x952");
+    let c = start();
     let _a = c.open("test.a", RED.0);
     let _b = c.open("test.b", BLUE.0);
     let g = c.open("test.g", GREEN.0);
-    c.send(Request::SendToDrawer(2));
-    c.send(Request::SendToDrawer(1));
+    assert_eq!((put(&c), put(&c)), (1, 2));
     c.wait_still();
     assert_eq!(tiled(&c), ["test.a"]);
     c.action(Action::ToggleDock);
@@ -422,15 +451,15 @@ fn the_docks_menu_takes_a_drawers_window_out_or_closes_it_and_a_drag_does_not_pi
         c.wait_held();
     };
 
-    let icon = docked(&c, 2);
+    let icon = docked(&c, 1);
     hold(middle(&c, icon));
     c.replay_events(&[(700_000, 0, "up", middle(&c, icon))]);
     c.tap(row(icon, 0));
     wait_for("asked to close", || g.closed.load(Ordering::Relaxed).then_some(()));
     drop(g);
-    wait_for("the drawer empty", || drawer(&c, 2).is_none().then_some(()));
+    wait_for("the drawer empty", || drawer(&c, 1).is_none().then_some(()));
 
-    let icon = docked(&c, 1);
+    let icon = docked(&c, 2);
     let at = middle(&c, icon);
     hold(at);
     let up = common::drag(at, (at.0, 0.4), 160);
@@ -439,7 +468,7 @@ fn the_docks_menu_takes_a_drawers_window_out_or_closes_it_and_a_drag_does_not_pi
     c.replay_events(&[(moves.last().unwrap().0 + 8_000, 0, "up", (at.0, 0.4))]);
     c.wait_still();
     assert!(!c.config_text().contains("pinned"), "a drawer is not pinned: {}", c.config_text());
-    assert_eq!(docked(&c, 1), icon, "it stays where it was");
+    assert_eq!(docked(&c, 2), icon, "it stays where it was");
 
     c.tap(row(icon, 1));
     wait_for("a tile again", || (tiled(&c) == ["test.a", "test.b"]).then_some(()));
@@ -494,31 +523,16 @@ fn in_the_overview_a_tile_dropped_on_the_docks_place_goes_into_the_first_free_dr
     assert_eq!(docked(&c, 1)[0], left + 64 + 14, "the dock lists it after the app left running");
 }
 
-#[test]
-fn with_no_drawer_free_a_tile_dropped_on_the_dock_goes_back() {
-    let zones = ["left.top", "left.center", "left.bottom", "right.top", "right.center", "right.bottom", "top.left", "top.center", "top.right"];
-    let bound: String = zones.iter().zip(1..).map(|(zone, n)| format!("{zone} = \"drawer:{n}\"\n")).collect();
-    let c = Compositor::new("1520x952").config(&format!("{}list = true\n[edges]\n{bound}", common::TWO_STAGES)).start();
-    let _a = c.open("test.a", RED.0);
-    let _b = c.open("test.b", BLUE.0);
-    c.action(Action::Overview);
-    c.wait_still();
-    lift_and_drop(&c, LEFT_HALF, || middle(&c, wait_for("the place to drop", || c.state().drawer_drop)));
-    c.wait_still();
-    assert_eq!(tiled(&c), ["test.a", "test.b"], "back where it was");
-    assert!(c.state().drawers.is_empty(), "{:?}", c.state().drawers);
-}
-
 fn pressed(w: &TestWindow, code: u32) -> bool {
     w.text.keys.lock().unwrap().contains(&(code, true))
 }
 
 #[test]
 fn typing_into_a_drawers_window_calls_the_keyboard_and_over_home_the_keys_are_its() {
-    let c = Compositor::start("952x1520");
+    let c = Compositor::new("952x1520").config(RIGHT).start();
     let t = TestWindow::open_typing(&c.wayland, "test.typing", BLUE.0);
     wait_for("the keyboard up for the tile", || c.state().osk.then_some(()));
-    c.send(Request::SendToDrawer(1));
+    put(&c);
     wait_for("the keyboard down: nothing is typed into", || (!c.state().osk).then_some(()));
     c.wait_still();
     assert_eq!(c.state().view, View::Home, "the only tile went into the drawer");
@@ -541,11 +555,11 @@ fn typing_into_a_drawers_window_calls_the_keyboard_and_over_home_the_keys_are_it
 
 #[test]
 fn the_overview_and_a_short_pull_give_the_keys_back_to_the_tile() {
-    let config = "version = 1\n[edges]\nleft.center = \"drawer:1\"\n";
+    let config = "version = 1\n[drawer]\nside = \"right\"\n[edges]\nleft.center = \"drawer\"\n";
     let c = Compositor::new("1520x952").config(config).start();
     let a = c.open("test.a", RED.0);
     let b = c.open("test.b", BLUE.0);
-    c.send(Request::SendToDrawer(1));
+    into_zone(&c, "left.center");
     c.send(Request::Drawer(1));
     assert!(settled(&c, 1).keys);
     c.key(30);
@@ -570,29 +584,32 @@ fn the_overview_and_a_short_pull_give_the_keys_back_to_the_tile() {
 }
 
 #[test]
-fn a_tile_put_into_a_full_drawer_trades_places_with_its_window() {
-    let c = Compositor::start("1520x952");
+fn a_tile_put_away_while_an_empty_drawer_is_out_goes_into_that_one() {
+    let c = start();
     let _a = c.open("test.a", RED.0);
     let _b = c.open("test.b", BLUE.0);
-    c.send(Request::SendToDrawer(1));
+    perform(&c, "drawer");
+    let d = settled(&c, 1);
+    assert_eq!((d.open, app(&d)), (true, None), "a binding's own drawer, out and empty");
+    perform(&c, "drawer");
+    wait_for("the same binding again sends the same drawer away", || c.state().drawers.is_empty().then_some(()));
+    perform(&c, "drawer");
+    assert_eq!(c.state().drawers.len(), 1, "and brings that one out again");
     settled(&c, 1);
+
+    assert_eq!(put(&c), 1, "into the drawer that is out, not a new one");
+    let d = settled(&c, 1);
+    assert_eq!((app(&d), d.open, d.keys), (Some("test.b"), true, true), "shown at once, with the keys");
     assert_eq!(tiled(&c), ["test.a"]);
-    c.send(Request::Drawer(1));
-    settled(&c, 1);
-    c.tap(c.at_px((200.0, 500.0)));
-    wait_for("the tile focused", || (!drawer(&c, 1)?.keys).then_some(()));
 
-    c.send(Request::SendToDrawer(1));
-    let d = wait_for("the tile in the drawer", || drawer(&c, 1).filter(|d| app(d) == Some("test.a")));
-    c.wait_still();
-    assert_eq!(tiled(&c), ["test.b"], "the window it held is the tile now");
-    assert!(d.open, "the drawer stays out");
-    assert!(settled(&c, 1).keys, "the window put into a drawer that is out has the keys");
-
-    let _g = c.open("test.g", GREEN.0);
     c.action(Action::SendToDrawer);
-    let d = wait_for("into the first free drawer", || drawer(&c, 2).filter(|d| app(d) == Some("test.g")));
-    assert!(!d.open);
+    c.wait_still();
+    assert_eq!(tiled(&c), ["test.a", "test.b"], "with the keys in a drawer, its window comes out");
+    c.tap(c.at_px((200.0, 500.0)));
+    let _g = c.open("test.g", GREEN.0);
+    let n = put(&c);
+    let d = settled(&c, n);
+    assert_eq!((n, d.open, d.bound), (2, false, false), "with none out, into one of nobody's, away");
 }
 
 /// The index of the display at hand.
@@ -605,7 +622,7 @@ fn on_two_displays_a_drawer_comes_out_where_it_is_asked_and_its_window_out_where
     let c = Compositor::start("1520x952,1280x720");
     let _a = c.open("test.a", RED.0);
     let _b = c.open("test.b", BLUE.0);
-    c.send(Request::SendToDrawer(1));
+    put(&c);
     c.send(Request::Drawer(1));
     let d = settled(&c, 1);
     assert_eq!(d.display.as_deref(), Some("headless"));
@@ -640,12 +657,12 @@ fn on_two_displays_a_drawer_comes_out_where_it_is_asked_and_its_window_out_where
 
 #[test]
 fn a_drawers_window_with_a_shadow_hears_the_pointer_where_it_is_drawn() {
-    let c = Compositor::start("1520x952");
+    let c = start();
     let _a = c.open("test.a", RED.0);
     // Its buffer reaches 40 px past its geometry on every side, as an app's own shadow does.
     let w = TestWindow::open_spec(&c.wayland, "test.shadow", BLUE.0, common::client::Spec { shadow: 40, ..Default::default() });
     wait_for("the shadowed window focused", || (c.focused_app().as_deref() == Some("test.shadow")).then_some(()));
-    c.send(Request::SendToDrawer(1));
+    put(&c);
     c.send(Request::Drawer(1));
     let d = settled(&c, 1);
     w.caught_up();
@@ -657,4 +674,61 @@ fn a_drawers_window_with_a_shadow_hears_the_pointer_where_it_is_drawn() {
     assert_eq!((x.round() as i32, y.round() as i32), (40 + 100, 40 + 30), "100, 30 into the window's content, which begins 40 px into its surface");
     c.click();
     wait_for("the click", || (w.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+}
+
+#[test]
+fn a_drawer_of_nobodys_comes_from_the_top_and_a_binding_opens_what_it_says() {
+    let dir = std::env::temp_dir().join(format!("subline-drawer-opens-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("ran");
+    let script = dir.join("term");
+    std::fs::write(&script, format!("#!/bin/sh\necho \"$@\" >> {}\n", log.display())).unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let config = format!("version = 1\n[launch]\nterminal = \"{}\"\n[edges]\nleft.center = \"drawer:terminal:htop -d 5\"\n", script.display());
+    let c = Compositor::new("1520x952").config(&config).start();
+    let _a = c.open("test.a", RED.0);
+    let n = put(&c);
+    c.send(Request::Drawer(n));
+    let d = settled(&c, n);
+    let area = c.state().work_area;
+    assert_eq!((d.edge.as_str(), d.zone.as_deref(), d.bound), ("top", None, false));
+    assert_eq!(d.rest[1] - area[1], d.rest[0] - area[0], "under the top bar, the gap around it");
+    assert_eq!(d.rest[2], area[2] - 2 * (d.rest[0] - area[0]), "across the display");
+    c.send(Request::DrawerButton { drawer: n, button: "hide".into() });
+    settled(&c, n);
+
+    perform(&c, "drawer:left.center");
+    let z = wait_for("the zone's drawer out", || c.state().drawers.into_iter().find(|d| d.zone.as_deref() == Some("left.center") && d.open));
+    assert_eq!((z.edge.as_str(), z.bound, app(&z)), ("left", true, None));
+    let ran = wait_for("the terminal run with the command", || std::fs::read_to_string(&log).ok().filter(|t| !t.is_empty()));
+    assert!(ran.trim().ends_with("htop -d 5"), "the chosen terminal, running what the binding says: {ran}");
+    let g = TestWindow::open(&c.wayland, "test.g", GREEN.0);
+    wait_for("the window that comes goes into it", || drawer(&c, z.drawer).filter(|d| app(d) == Some("test.g")));
+    drop(g);
+
+    perform(&c, "terminal:uptime");
+    wait_for("a terminal as a window, with its command", || std::fs::read_to_string(&log).ok().filter(|t| t.contains("uptime")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_drawer_whose_zone_is_bound_to_something_else_shows_in_the_dock() {
+    let bound = "version = 1\n[drawer]\nside = \"right\"\n[edges]\nleft.center = \"drawer\"\n[keys.bind]\n\"Mod+T\" = \"drawer:terminal\"\n";
+    let c = Compositor::new("1520x952").config(bound).start();
+    let _a = c.open("test.a", RED.0);
+    let _b = c.open("test.b", BLUE.0);
+    into_zone(&c, "left.center");
+    c.action(Action::ToggleDock);
+    let d = settled(&c, 1);
+    assert_eq!((app(&d), d.bound, d.dock), (Some("test.b"), true, None), "its zone opens it: the dock leaves it out");
+    c.action(Action::ToggleDock);
+
+    c.configure("version = 1\n[drawer]\nside = \"right\"\n[edges]\nleft.center = \"none\"\n");
+    wait_for("nothing opens it any more", || drawer(&c, 1).filter(|d| !d.bound));
+    c.action(Action::ToggleDock);
+    let icon = docked(&c, 1);
+    c.tap(middle(&c, icon));
+    let d = wait_for("out from the dock", || drawer(&c, 1).filter(|d| d.open));
+    assert_eq!(app(&d), Some("test.b"), "the window is not left where nothing reaches it");
 }

@@ -13,7 +13,7 @@ use smithay::{
 };
 use subline_i18n::tr;
 
-use super::{Button, COUNT};
+use super::Button;
 use crate::{
     look::pal,
     render::ShellElement,
@@ -42,7 +42,7 @@ impl Subline {
         R: crate::bake::Bake,
     {
         let now = here.frame;
-        let mut order: Vec<usize> = (0..COUNT).filter(|&i| self.drawers.slots[i].output.as_ref() == Some(&here.output) && self.drawers.slots[i].showing(now)).collect();
+        let mut order: Vec<usize> = (0..self.drawers.slots.len()).filter(|&i| self.drawers.slots[i].output.as_ref() == Some(&here.output) && self.drawers.slots[i].showing(now)).collect();
         order.sort_by_key(|&i| !self.drawers.slots[i].out());
         let mut elements = Vec::new();
         for i in order {
@@ -80,7 +80,7 @@ impl Subline {
             let room = rect_of(Button::TakeOut).map_or(bar.loc.x + bar.size.w, |r| r.loc.x) - start - pad;
             let title = match &window {
                 Some(window) => crate::ipc::ipc_window(window).title.filter(|t| !t.is_empty()).or(crate::ipc::ipc_window(window).app_id).unwrap_or_default(),
-                None => tr!("drawer-empty-title", n = i + 1),
+                None => tr!("drawer-empty-title"),
             };
             if room > 0 && !title.is_empty() {
                 let fitted = self.paint.fit(&title, FONT_LABEL, room);
@@ -114,7 +114,7 @@ impl Subline {
                     elements.extend(label.shell(renderer, loc, scale, 1.0));
                 }
             }
-            let ground = self.drawers.grounds[i].get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
+            let ground = self.drawers.slots[i].ground.get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
             ground.update(rect.size, [p.panel_bg[0] as f32 / 255.0, p.panel_bg[1] as f32 / 255.0, p.panel_bg[2] as f32 / 255.0, 1.0]);
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(ground, rect.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
         }

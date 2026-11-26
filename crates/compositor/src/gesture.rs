@@ -358,7 +358,7 @@ impl Subline {
                         if opens && self.drawers.pulling() && progress * self.recognizer.config.screen_mm.1 < self.recognizer.config.action_mm {
                             self.cue(crate::feedback::Cue::Tick);
                         }
-                        if self.drawer_pull_end(zone, opens, velocity) && opens { EdgeOutcome::Drawer } else { EdgeOutcome::Cancel }
+                        if self.drawer_pull_end(opens, velocity) && opens { EdgeOutcome::Drawer } else { EdgeOutcome::Cancel }
                     } else {
                         outcome
                     };

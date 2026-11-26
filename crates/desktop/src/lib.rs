@@ -124,6 +124,56 @@ pub fn data_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// The ids `list` (a `mimeapps.list`) gives as the default for `kind`, in its order.
+fn defaults_in(list: &str, kind: &str) -> Vec<String> {
+    let mut defaults = false;
+    let mut ids = Vec::new();
+    for line in list.lines().map(str::trim) {
+        if line.starts_with('[') {
+            defaults = line == "[Default Applications]";
+        } else if defaults
+            && let Some((k, v)) = line.split_once('=')
+            && k.trim() == kind
+        {
+            ids.extend(v.split(';').map(str::trim).filter(|id| !id.is_empty()).map(|id| id.trim_end_matches(".desktop").to_owned()));
+        }
+    }
+    ids
+}
+
+/// The app that opens `kind` (a MIME type: `inode/directory`, `x-scheme-handler/https`), of
+/// `apps`: the default the `lists` (each a `mimeapps.list`, the person's first) name; with none
+/// named, the first app that says it takes the kind, one of the kind's own category (a file
+/// manager for directories, a browser for links) before any other that merely opens it.
+pub fn default_among<'a>(apps: &'a [(String, Entry)], lists: &[String], kind: &str) -> Option<&'a (String, Entry)> {
+    let takes = |e: &Entry| e.get("MimeType").is_some_and(|m| m.split(';').any(|t| t.trim() == kind));
+    let category = match kind {
+        "inode/directory" => Some("FileManager"),
+        "x-scheme-handler/https" | "x-scheme-handler/http" => Some("WebBrowser"),
+        _ => None,
+    };
+    lists
+        .iter()
+        .flat_map(|list| defaults_in(list, kind))
+        .find_map(|id| apps.iter().find(|(app, _)| *app == id))
+        .or_else(|| apps.iter().find(|(_, e)| takes(e) && !e.flag("NoDisplay") && category.is_some_and(|c| e.get("Categories").is_some_and(|all| all.split(';').any(|k| k.trim() == c)))))
+        .or_else(|| apps.iter().find(|(_, e)| takes(e) && !e.flag("NoDisplay")))
+        .or_else(|| apps.iter().find(|(_, e)| takes(e)))
+}
+
+/// The app that opens `kind` on this machine, with its desktop id.
+pub fn default_app(kind: &str) -> Option<(String, Entry)> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    let system = std::env::var("XDG_CONFIG_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/etc/xdg".to_owned());
+    let files = std::iter::once(config).chain(system.split(':').map(PathBuf::from)).map(|d| d.join("mimeapps.list")).chain(data_dirs().into_iter().map(|d| d.join("applications/mimeapps.list")));
+    let lists: Vec<String> = files.filter_map(|f| fs::read_to_string(f).ok()).collect();
+    let mut apps = applications();
+    let chosen = default_among(&apps, &lists, kind).map(|d| d.0.clone())?;
+    let i = apps.iter().position(|a| a.0 == chosen)?;
+    Some(apps.swap_remove(i))
+}
+
 /// `$XDG_DATA_DIRS` in order, or the spec's default when it is unset (NixOS sets it).
 pub fn system_data_dirs() -> Vec<PathBuf> {
     split_dirs(std::env::var("XDG_DATA_DIRS").ok().as_deref())
@@ -258,6 +308,20 @@ mod tests {
         let two = Entry::parse("[Desktop Entry]\nDesktopNames=ubuntu;GNOME\n");
         assert_eq!(session_env(Path::new("ubuntu.desktop"), &two)[2], "XDG_CURRENT_DESKTOP=ubuntu:GNOME");
         assert_eq!(session_env(Path::new("weston.desktop"), &Entry::parse("[Desktop Entry]\nName=Weston\n")), ["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=weston"]);
+    }
+
+    #[test]
+    fn the_default_app_is_the_one_named_then_the_first_that_takes_the_kind() {
+        let app = |id: &str, mime: &str| (id.to_owned(), Entry::parse(&format!("[Desktop Entry]\nExec={id}\nMimeType={mime}\nCategories={}\n", if id == "baobab" { "Utility;" } else { "System;FileManager;" })));
+        let apps = [app("baobab", "inode/directory;"), app("thunar", "inode/directory;"), app("org.gnome.Nautilus", "inode/directory;application/x-7z;"), app("firefox", "text/html;x-scheme-handler/https;")];
+        let mine = "[Added Associations]\ninode/directory=thunar.desktop;\n[Default Applications]\ninode/directory=gone.desktop;org.gnome.Nautilus.desktop;\n".to_owned();
+        let systems = "[Default Applications]\ninode/directory=thunar.desktop\n".to_owned();
+        let id = |lists: &[String], kind: &str| default_among(&apps, lists, kind).map(|a| a.0.as_str());
+        assert_eq!(id(&[mine.clone(), systems.clone()], "inode/directory"), Some("org.gnome.Nautilus"), "the person's list first, past an app no longer there");
+        assert_eq!(id(&[systems], "inode/directory"), Some("thunar"));
+        assert_eq!(id(&[], "inode/directory"), Some("thunar"), "none named: the first file manager that takes it, not the disk analyzer before it");
+        assert_eq!(id(&[mine], "x-scheme-handler/https"), Some("firefox"));
+        assert_eq!(id(&[], "x-scheme-handler/mailto"), None);
     }
 
     #[test]

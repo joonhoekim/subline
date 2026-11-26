@@ -9,7 +9,11 @@ use std::{
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use subline_config::{Action, Combo, DRAWERS, Label, Settings, bind::Bound, edit_binding, same_combo};
+use subline_config::{
+    Action, Combo, Knob, Label, Settings,
+    bind::{Bound, Opens},
+    edit_binding, same_combo,
+};
 use subline_i18n::tr;
 use subline_ipc::{Request, Response};
 
@@ -21,11 +25,29 @@ const CELL_AT: usize = Action::ALL.len() + 1;
 const GRID_AT: usize = Action::ALL.len() + 2;
 const SEND_AT: usize = Action::ALL.len() + 3;
 const DRAWER_AT: usize = Action::ALL.len() + 4;
-const SEND_DRAWER_AT: usize = Action::ALL.len() + 5;
-const UNBIND_AT: usize = Action::ALL.len() + 6;
+const FILES_AT: usize = Action::ALL.len() + 5;
+const BROWSER_AT: usize = Action::ALL.len() + 6;
+const TERMINAL_RUN_AT: usize = Action::ALL.len() + 7;
+const UNBIND_AT: usize = Action::ALL.len() + 8;
 
 /// The highest number the dialog takes for a cell or a grid.
 const PLACES: usize = 20;
+
+/// What is opened, in words; a command stands for itself.
+fn opens_label(opens: &Opens) -> String {
+    match opens {
+        Opens::Nothing => String::new(),
+        Opens::Terminal(command) if command.is_empty() => tr!("keys-open-terminal"),
+        Opens::Terminal(command) => tr!("keys-open-terminal-run", command = command.as_str()),
+        Opens::Files => tr!("keys-open-files"),
+        Opens::Browser => tr!("keys-open-browser"),
+        Opens::Spawn(command) => command.clone(),
+    }
+}
+
+pub fn in_drawer(what: &str) -> String {
+    tr!("keys-in-drawer", what = what)
+}
 
 fn label(bound: &Bound) -> String {
     match bound {
@@ -34,15 +56,12 @@ fn label(bound: &Bound) -> String {
         Bound::Cell(n) => tr!("keys-cell", n = *n),
         Bound::Grid(n) => tr!("keys-grid", n = *n),
         Bound::SendToGrid(n) => tr!("keys-send-to-grid", n = *n),
-        Bound::Drawer(n, command) if command.is_empty() => tr!("keys-drawer", n = *n),
-        Bound::Drawer(n, command) => tr!("keys-drawer-run", n = *n, command = command.as_str()),
-        Bound::SendToDrawer(n) => tr!("keys-send-to-drawer", n = *n),
+        Bound::Open(opens) => opens_label(opens),
+        Bound::Drawer(Opens::Nothing) => tr!("keys-drawer"),
+        Bound::Drawer(opens) => in_drawer(&opens_label(opens)),
+        Bound::DrawerAt(zone) => tr!("keys-drawer-at", zone = Knob::get(&format!("edges.{zone}")).map_or_else(|| zone.to_string(), |k| k.title())),
         Bound::Unbind => tr!("value-off"),
     }
-}
-
-fn valid(bound: &Bound) -> bool {
-    !matches!(bound, Bound::Spawn(command) if command.is_empty())
 }
 
 /// Its entry in the dialog's action list.
@@ -53,17 +72,42 @@ fn index(bound: &Bound) -> usize {
         Bound::Cell(_) => CELL_AT,
         Bound::Grid(_) => GRID_AT,
         Bound::SendToGrid(_) => SEND_AT,
-        Bound::Drawer(..) => DRAWER_AT,
-        Bound::SendToDrawer(_) => SEND_DRAWER_AT,
+        Bound::Drawer(_) | Bound::DrawerAt(_) => DRAWER_AT,
+        Bound::Open(Opens::Files) => FILES_AT,
+        Bound::Open(Opens::Browser) => BROWSER_AT,
+        Bound::Open(Opens::Spawn(_)) => SPAWN_AT,
+        Bound::Open(_) => TERMINAL_RUN_AT,
         Bound::Unbind => UNBIND_AT,
     }
 }
 
-/// The highest number the entry at `index` of the dialog's action list takes.
-fn highest(index: usize) -> usize {
+/// What the dialog's command row holds for it: for a drawer, what is written after `drawer:`.
+fn command_text(bound: &Bound) -> String {
+    match bound {
+        Bound::Spawn(command) | Bound::Open(Opens::Terminal(command) | Opens::Spawn(command)) => command.clone(),
+        Bound::Drawer(opens) => opens.to_string(),
+        Bound::DrawerAt(zone) => zone.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// What the entry at `index` of the dialog's action list binds with `command` in the command
+/// row and `number` in the number row; none while the command is missing or not understood.
+fn picked(index: usize, command: &str, number: usize) -> Option<Bound> {
+    let command = command.trim();
+    let needed = || (!command.is_empty()).then(|| command.to_owned());
     match index {
-        DRAWER_AT | SEND_DRAWER_AT => DRAWERS,
-        _ => PLACES,
+        SPAWN_AT => needed().map(Bound::Spawn),
+        CELL_AT => Some(Bound::Cell(number)),
+        GRID_AT => Some(Bound::Grid(number)),
+        SEND_AT => Some(Bound::SendToGrid(number)),
+        DRAWER_AT if command.is_empty() => Some(Bound::Drawer(Opens::Nothing)),
+        DRAWER_AT => Bound::parse(&format!("drawer:{command}")),
+        FILES_AT => Some(Bound::Open(Opens::Files)),
+        BROWSER_AT => Some(Bound::Open(Opens::Browser)),
+        TERMINAL_RUN_AT => needed().map(|c| Bound::Open(Opens::Terminal(c))),
+        UNBIND_AT => Some(Bound::Unbind),
+        i => Some(Bound::Action(*Action::ALL.get(i).unwrap_or(&Action::ALL[0]))),
     }
 }
 
@@ -409,8 +453,8 @@ impl Keys {
             let Some(editor) = weak.upgrade() else { return };
             match response {
                 "save" => {
-                    if let Ok(combo) = check(&editor.combo_row.text(), known_key) {
-                        this.save(&editor.origin, combo, editor.action().to_string());
+                    if let (Ok(combo), Some(bound)) = (check(&editor.combo_row.text(), known_key), editor.action()) {
+                        this.save(&editor.origin, combo, bound.to_string());
                     }
                 }
                 "remove" => this.remove(&editor.origin, &old_action),
@@ -474,7 +518,7 @@ impl BindingDialog {
         }
         list.append(&combo_row);
         let mut labels: Vec<String> = Action::ALL.iter().map(|a| a.label()).collect();
-        labels.extend([tr!("keys-action-spawn"), tr!("keys-action-cell"), tr!("keys-action-grid"), tr!("keys-action-send-to-grid"), tr!("keys-action-drawer"), tr!("keys-action-send-to-drawer"), tr!("keys-action-unbind")]);
+        labels.extend([tr!("keys-action-spawn"), tr!("keys-action-cell"), tr!("keys-action-grid"), tr!("keys-action-send-to-grid"), tr!("keys-action-drawer"), tr!("keys-open-files"), tr!("keys-open-browser"), tr!("keys-action-terminal-run"), tr!("keys-action-unbind")]);
         let action_row = widgets::combo_row(&tr!("keys-action"), &labels, None);
         list.append(&action_row);
         let command_row = adw::EntryRow::new();
@@ -493,14 +537,9 @@ impl BindingDialog {
 
         let start = action.and_then(Bound::parse).unwrap_or(Bound::Spawn(String::new()));
         action_row.set_selected(index(&start) as u32);
-        match &start {
-            Bound::Spawn(command) => command_row.set_text(command),
-            Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) | Bound::SendToDrawer(n) => number_row.set_value(*n as f64),
-            Bound::Drawer(n, command) => {
-                number_row.set_value(*n as f64);
-                command_row.set_text(command);
-            }
-            _ => {}
+        command_row.set_text(&command_text(&start));
+        if let Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) = &start {
+            number_row.set_value(*n as f64);
         }
 
         dialog.add_response("cancel", &tr!("ui-cancel"));
@@ -606,30 +645,17 @@ impl BindingDialog {
     }
 
     /// What the rows pick.
-    fn action(&self) -> Bound {
-        match self.action_row.selected() as usize {
-            SPAWN_AT => Bound::Spawn(self.command_row.text().trim().to_owned()),
-            CELL_AT => Bound::Cell(self.number_row.value() as usize),
-            GRID_AT => Bound::Grid(self.number_row.value() as usize),
-            SEND_AT => Bound::SendToGrid(self.number_row.value() as usize),
-            DRAWER_AT => Bound::Drawer((self.number_row.value() as usize).min(DRAWERS), self.command_row.text().trim().to_owned()),
-            SEND_DRAWER_AT => Bound::SendToDrawer((self.number_row.value() as usize).min(DRAWERS)),
-            UNBIND_AT => Bound::Unbind,
-            i => Bound::Action(*Action::ALL.get(i).unwrap_or(&Action::ALL[0])),
-        }
+    fn action(&self) -> Option<Bound> {
+        picked(self.action_row.selected() as usize, &self.command_row.text(), self.number_row.value() as usize)
     }
 
     fn validate(&self) {
-        let top = highest(self.action_row.selected() as usize) as f64;
-        if self.number_row.adjustment().upper() != top {
-            let value = self.number_row.value().min(top);
-            self.number_row.set_range(1.0, top);
-            self.number_row.set_value(value);
-        }
+        let entry = self.action_row.selected() as usize;
         let picked = self.action();
-        self.command_row.set_visible(matches!(picked, Bound::Spawn(_) | Bound::Drawer(..)));
-        self.command_row.set_title(&if matches!(picked, Bound::Drawer(..)) { tr!("keys-command-optional") } else { tr!("keys-command") });
-        self.number_row.set_visible(matches!(picked, Bound::Cell(_) | Bound::Grid(_) | Bound::SendToGrid(_) | Bound::Drawer(..) | Bound::SendToDrawer(_)));
+        let drawer = entry == DRAWER_AT;
+        self.command_row.set_visible(matches!(entry, SPAWN_AT | DRAWER_AT | TERMINAL_RUN_AT));
+        self.command_row.set_title(&if drawer { tr!("keys-drawer-opens") } else { tr!("keys-command") });
+        self.number_row.set_visible(matches!(entry, CELL_AT | GRID_AT | SEND_AT));
         let checked = check(&self.combo_row.text(), known_key);
         let text = self.combo_row.text();
         self.shown.set_text(&match (self.capture.is_active(), self.partial.borrow().as_ref()) {
@@ -640,15 +666,16 @@ impl BindingDialog {
         });
         let (message, bad) = match &checked {
             Err(why) => (why.clone(), !text.trim().is_empty()),
-            Ok(_) if !valid(&picked) => (tr!("keys-command-needed"), false),
+            Ok(_) if picked.is_none() => (if drawer { tr!("keys-drawer-opens-about") } else { tr!("keys-command-needed") }, false),
             Ok(combo) => {
                 let editing = match &self.origin {
                     Origin::Mine(c) | Origin::BuiltIn(c) => Some(c.as_str()),
                     Origin::New => None,
                 };
                 let in_effect = self.keys.effect_list.borrow();
-                match conflict(&in_effect, combo, editing, &picked.to_string()) {
+                match conflict(&in_effect, combo, editing, &picked.as_ref().map(Bound::to_string).unwrap_or_default()) {
                     Some(other) => (tr!("keys-conflict", combo = combo.as_str(), action = action_label(other)), true),
+                    None if drawer && self.command_row.text().trim().is_empty() => (tr!("keys-drawer-opens-about"), false),
                     None => (String::new(), false),
                 }
             }
@@ -662,7 +689,7 @@ impl BindingDialog {
             self.status.remove_css_class("warning");
             self.status.add_css_class("dim-label");
         }
-        self.dialog.set_response_enabled("save", checked.is_ok() && valid(&picked));
+        self.dialog.set_response_enabled("save", checked.is_ok() && picked.is_some());
     }
 
     /// A key pressed while recording: modifiers show as they are held, the first other key
@@ -696,7 +723,7 @@ impl BindingDialog {
         let combo = captured(self.mod_key, logo, alt, ctrl, shift, &key);
         self.combo_row.set_text(&combo.text());
         self.capture.set_active(false);
-        if matches!(self.action(), Bound::Spawn(_)) && self.command_row.text().is_empty() {
+        if matches!(self.action_row.selected() as usize, SPAWN_AT | TERMINAL_RUN_AT) && self.command_row.text().is_empty() {
             self.command_row.grab_focus();
         }
         glib::Propagation::Stop
@@ -715,31 +742,78 @@ mod tests {
             assert_eq!(action_label("fly"), "모르는 동작 (fly)");
         });
         subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(action_label("cell:2"), "Go to cell 2"));
-        assert!(!valid(&Bound::Spawn(String::new())));
+        assert_eq!(picked(SPAWN_AT, " ", 1), None, "a command is needed");
         for (i, a) in Action::ALL.iter().enumerate() {
             assert_eq!(index(&Bound::Action(*a)), i);
         }
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_eq!(action_label("screenshot"), "화면 캡처"));
         assert_eq!(index(&Bound::Unbind), UNBIND_AT);
-        assert_eq!(index(&Bound::Drawer(2, String::new())), DRAWER_AT);
-        assert_eq!(index(&Bound::SendToDrawer(2)), SEND_DRAWER_AT);
     }
 
     #[test]
-    fn drawers_are_named_and_numbered() {
+    fn what_is_opened_is_named() {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
-            assert_eq!(action_label("drawer:2"), "서랍 2 열고 닫기");
-            assert_eq!(action_label("drawer:2:foot -e htop"), "서랍 2 열고 닫기 (foot -e htop)");
-            assert_eq!(action_label("send-to-drawer:3"), "타일을 서랍 3에 넣기");
+            assert_eq!(action_label("drawer"), "서랍");
+            assert_eq!(action_label("drawer:terminal"), "터미널 (서랍)");
+            assert_eq!(action_label("drawer:terminal:htop -d 5"), "터미널: htop -d 5 (서랍)");
+            assert_eq!(action_label("drawer:files"), "기본 파일 관리자 (서랍)");
+            assert_eq!(action_label("drawer:browser"), "기본 웹 브라우저 (서랍)");
+            assert_eq!(action_label("drawer:spawn:foot -e htop"), "foot -e htop (서랍)");
+            assert_eq!(action_label("drawer:left.bottom"), "서랍: 좌측 아래");
+            assert_eq!(action_label("files"), "기본 파일 관리자");
+            assert_eq!(action_label("browser"), "기본 웹 브라우저");
+            assert_eq!(action_label("terminal:htop"), "터미널: htop");
+            assert_eq!(action_label("drawer:2"), "모르는 동작 (drawer:2)");
         });
         subline_i18n::with_lang(subline_i18n::Lang::En, || {
-            assert_eq!(action_label("drawer:2"), "Drawer 2 out or away");
-            assert_eq!(action_label("send-to-drawer:3"), "Tile into drawer 3");
+            assert_eq!(action_label("drawer"), "Drawer");
+            assert_eq!(action_label("drawer:terminal"), "Terminal, in a drawer");
+            assert_eq!(action_label("drawer:terminal:htop"), "Terminal: htop, in a drawer");
+            assert_eq!(action_label("drawer:files"), "Default file manager, in a drawer");
+            assert_eq!(action_label("drawer:spawn:foot"), "foot, in a drawer");
+            assert_eq!(action_label("drawer:left.bottom"), "Drawer: Left Edge, Bottom");
+            assert_eq!(action_label("browser"), "Default web browser");
+            assert_eq!(action_label("terminal:htop"), "Terminal: htop");
+            assert_eq!(action_label("toggle-drawer"), Action::ToggleDrawer.label());
+            assert_eq!(action_label("send-to-drawer"), Action::SendToDrawer.label());
         });
-        assert!(valid(&Bound::Drawer(1, String::new())), "a drawer needs no command");
-        assert_eq!(highest(DRAWER_AT), DRAWERS);
-        assert_eq!(highest(SEND_DRAWER_AT), DRAWERS);
-        assert_eq!(highest(GRID_AT), PLACES);
+    }
+
+    #[test]
+    fn the_dialogs_rows_give_back_what_they_were_filled_from() {
+        let written = [
+            "focus-left", "terminal", "toggle-drawer", "send-to-drawer", "spawn:foot -e htop", "cell:3", "grid:2", "send-to-grid:9", "drawer", "drawer:terminal", "drawer:terminal:htop -d 5",
+            "drawer:files", "drawer:browser", "drawer:spawn:nautilus --new-window", "drawer:left.bottom", "files", "browser", "terminal:htop", "none",
+        ];
+        for text in written {
+            let bound = Bound::parse(text).unwrap();
+            let number = match bound {
+                Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) => n,
+                _ => 1,
+            };
+            assert_eq!(picked(index(&bound), &command_text(&bound), number).map(|b| b.to_string()).as_deref(), Some(text));
+        }
+        for (text, entry) in [("drawer", DRAWER_AT), ("drawer:files", DRAWER_AT), ("drawer:right.top", DRAWER_AT), ("files", FILES_AT), ("browser", BROWSER_AT), ("terminal:htop", TERMINAL_RUN_AT), ("spawn:foot", SPAWN_AT)] {
+            assert_eq!(index(&Bound::parse(text).unwrap()), entry, "{text}");
+        }
+        assert!(matches!(index(&Bound::parse("toggle-drawer").unwrap()), i if i < SPAWN_AT), "the plain actions keep their entries");
+    }
+
+    #[test]
+    fn a_drawer_takes_no_command_and_the_others_need_one() {
+        assert_eq!(picked(DRAWER_AT, "  ", 1), Some(Bound::Drawer(Opens::Nothing)));
+        assert_eq!(picked(DRAWER_AT, " terminal ", 1), Some(Bound::Drawer(Opens::Terminal(String::new()))));
+        assert_eq!(picked(DRAWER_AT, "spawn: foot", 1), Some(Bound::Drawer(Opens::Spawn("foot".into()))));
+        assert_eq!(picked(DRAWER_AT, "top.center", 1), Some(Bound::DrawerAt("top.center")));
+        for unknown in ["foot", "2", "spawn:", "terminal:", "middle.left"] {
+            assert_eq!(picked(DRAWER_AT, unknown, 1), None, "{unknown}");
+        }
+        assert_eq!(picked(TERMINAL_RUN_AT, "", 1), None);
+        assert_eq!(picked(TERMINAL_RUN_AT, " htop ", 1), Some(Bound::Open(Opens::Terminal("htop".into()))));
+        assert_eq!(picked(FILES_AT, "left over", 1), Some(Bound::Open(Opens::Files)));
+        assert_eq!(picked(SPAWN_AT, " foot ", 1), Some(Bound::Spawn("foot".into())));
+        assert_eq!(picked(GRID_AT, "", 4), Some(Bound::Grid(4)));
+        assert_eq!(picked(UNBIND_AT, "", 1), Some(Bound::Unbind));
     }
 
     #[test]

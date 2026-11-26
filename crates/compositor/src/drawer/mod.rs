@@ -1,4 +1,4 @@
-//! Drawers: numbered places that each hold one window out of the grids. A drawer comes out over
+//! Drawers: places that each hold one window out of the grids. A drawer comes out over
 //! a display's windows from one of its edges (an edge zone pulls it, a key or the dock opens
 //! it) and goes away again without its app ending. A tile is put into one and taken out again;
 //! an empty one out takes the next new window. The shell draws a bar on top of it: the
@@ -17,7 +17,7 @@ use smithay::{
     reexports::{wayland_protocols::xdg::shell::server::xdg_toplevel, wayland_server::protocol::wl_surface::WlSurface},
     utils::{IsAlive, Logical, Point, Rectangle},
 };
-use subline_config::bind::Bound;
+use subline_config::bind::{Bound, Opens};
 use subline_gesture::EdgeZone;
 use subline_ipc::View;
 use subline_motion::{Reveal, SETTLED_PX, Slide};
@@ -26,8 +26,6 @@ pub use place::{Bounds, Edge, Place};
 
 use crate::state::{Subline, parent_of, window_id};
 
-pub const COUNT: usize = subline_config::DRAWERS;
-
 /// The bar's height and a button's width: the overview's least for a button.
 const BAR_MM: f64 = 8.0;
 const BUTTON_MM: f64 = 9.0;
@@ -35,29 +33,64 @@ const BUTTON_MM: f64 = 9.0;
 const BUTTON_GAP_MM: f64 = 2.0;
 /// How far a drawer is drawn out before it counts as showing.
 const SHOWN: f64 = 0.002;
-/// A drawer's command is not run again this soon while its window has not come.
-const ASKED_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long a drawer that opened something waits for the window: it takes no later one, and
+/// does not open the thing again sooner.
+const ASKED_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Whose a drawer is.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Key {
+    /// An edge zone's: the zone's binding says what it opens.
+    Zone(EdgeZone),
+    /// A key's binding's own, by the binding as written.
+    Bound(String),
+    /// Nobody's: filled on the spot, and listed in the dock.
+    #[default]
+    Loose,
+}
+
+impl Key {
+    /// As the session writes it.
+    fn name(&self) -> String {
+        match self {
+            Key::Zone(zone) => format!("zone:{}", zone.name()),
+            Key::Bound(text) => format!("bound:{text}"),
+            Key::Loose => String::new(),
+        }
+    }
+
+    fn named(name: &str) -> Self {
+        match (name.strip_prefix("zone:").and_then(EdgeZone::from_name), name.strip_prefix("bound:")) {
+            (Some(zone), _) => Key::Zone(zone),
+            (None, Some(text)) => Key::Bound(text.to_owned()),
+            _ => Key::Loose,
+        }
+    }
+}
 
 pub struct Drawers {
     slots: Vec<Slot>,
     /// The one opened or filled last: what the keys without a number act on.
-    recent: usize,
+    recent: Option<usize>,
     /// Keys go to it (a drawer's window), until a press elsewhere or the focus moving.
     pub keys: Option<Window>,
     fingers: Vec<touch::Finger>,
     /// The drawer an edge pull holds, and how far a finger travels to bring it out.
     pull: Option<(usize, f64)>,
+    /// The command that opens each kind's default app, once looked up.
+    defaults: Vec<(&'static str, Option<String>)>,
     /// The windows awaited back from the last session: the drawer and the app, until given up on.
     awaited: Vec<(usize, String)>,
-    /// When each last ran its command and has no window yet.
-    asked: Vec<Option<Instant>>,
-    /// What each is drawn on.
-    grounds: Vec<Option<smithay::backend::renderer::element::solid::SolidColorBuffer>>,
 }
 
 #[derive(Default)]
 pub struct Slot {
+    key: Key,
     pub window: Option<Window>,
+    /// When it last opened what it opens and has no window yet.
+    asked: Option<Instant>,
+    /// What it is drawn on.
+    ground: Option<smithay::backend::renderer::element::solid::SolidColorBuffer>,
     /// The display it is out on, or was out on last.
     output: Option<Output>,
     edge: Edge,
@@ -109,7 +142,7 @@ pub enum Part {
 
 impl Default for Drawers {
     fn default() -> Self {
-        Self { slots: (0..COUNT).map(|_| Slot::default()).collect(), recent: 0, keys: None, fingers: Vec::new(), pull: None, awaited: Vec::new(), asked: vec![None; COUNT], grounds: (0..COUNT).map(|_| None).collect() }
+        Self { slots: Vec::new(), recent: None, keys: None, fingers: Vec::new(), pull: None, defaults: Vec::new(), awaited: Vec::new() }
     }
 }
 
@@ -145,6 +178,11 @@ impl Drawers {
         self.slots[i].window.is_none()
     }
 
+    /// There is a drawer the state lists as `n`.
+    pub fn is(&self, n: usize) -> bool {
+        (1..=self.slots.len()).contains(&n)
+    }
+
     /// An edge zone's pull holds a drawer.
     pub fn pulling(&self) -> bool {
         self.pull.is_some()
@@ -153,10 +191,6 @@ impl Drawers {
     /// Windows of the last session's drawers are still awaited.
     pub fn awaits(&self) -> bool {
         !self.awaited.is_empty()
-    }
-
-    pub fn recent(&self) -> usize {
-        self.recent
     }
 
     pub fn animating(&self) -> bool {
@@ -240,7 +274,7 @@ impl Subline {
     pub fn drawer_at(&self, pos: Point<f64, Logical>) -> Option<(usize, Part)> {
         let now = self.frame;
         let here = self.output_at(pos)?;
-        let mut shown: Vec<usize> = (0..COUNT).filter(|&i| self.drawers.slots[i].showing(now) && self.drawers.slots[i].output.as_ref() == Some(&here) && self.drawer_live(&here)).collect();
+        let mut shown: Vec<usize> = (0..self.drawers.slots.len()).filter(|&i| self.drawers.slots[i].showing(now) && self.drawers.slots[i].output.as_ref() == Some(&here) && self.drawer_live(&here)).collect();
         shown.sort_by_key(|&i| !self.drawers.slots[i].out());
         shown.into_iter().find_map(|i| {
             let slot = &self.drawers.slots[i];
@@ -268,7 +302,7 @@ impl Subline {
     /// Every drawer's window and the dialogs over them: drawn by the drawers, not with the grids'
     /// windows.
     pub fn drawers_windows(&self) -> Vec<Window> {
-        (0..COUNT).flat_map(|i| self.drawers.slots[i].window.iter().cloned().chain(self.drawer_dialogs(i))).collect()
+        (0..self.drawers.slots.len()).flat_map(|i| self.drawers.slots[i].window.iter().cloned().chain(self.drawer_dialogs(i))).collect()
     }
 
     /// `window` is a drawer's, or a dialog over one's: the drawers place, draw and hit-test it.
@@ -311,19 +345,94 @@ impl Subline {
             .or_else(|| under(window, WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE))
     }
 
-    /// The edge a zone bound to drawer `i` lies on, and its zone.
-    fn drawer_zone(&self, i: usize) -> Option<EdgeZone> {
-        EdgeZone::ALL.into_iter().find(|z| matches!(&self.edge_bounds[z.edge as usize][z.zone as usize], Some(Bound::Drawer(n, _)) if *n == i + 1))
+    /// The drawer that is `key`'s, made when it has none yet. A loose one is always a new one.
+    fn drawer_of(&mut self, key: Key) -> usize {
+        if let Some(i) = self.drawers.slots.iter().position(|s| s.key == key && key != Key::Loose) {
+            return i;
+        }
+        self.drawers.slots.push(Slot { key, ..Default::default() });
+        self.drawers.slots.len() - 1
+    }
+
+    /// The drawer of edge zone `zone`.
+    pub fn drawer_of_zone(&mut self, zone: EdgeZone) -> usize {
+        self.drawer_of(Key::Zone(zone))
+    }
+
+    /// The drawer a key bound to `bound` (a `drawer…` binding) opens: the zone's it names, or
+    /// one of the binding's own.
+    pub fn drawer_of_bound(&mut self, bound: &Bound) -> Option<usize> {
+        match bound {
+            Bound::DrawerAt(zone) => Some(self.drawer_of(Key::Zone(EdgeZone::from_name(zone)?))),
+            Bound::Drawer(_) => Some(self.drawer_of(Key::Bound(bound.to_string()))),
+            _ => None,
+        }
+    }
+
+    /// What drawer `i` opens when it comes out empty: what its zone is bound to, or its own
+    /// binding, says.
+    fn drawer_opens(&self, i: usize) -> Opens {
+        let bound = match &self.drawers.slots[i].key {
+            Key::Zone(zone) => self.edge_bounds[zone.edge as usize][zone.zone as usize].clone(),
+            Key::Bound(text) => Bound::parse(text),
+            Key::Loose => None,
+        };
+        match bound {
+            Some(Bound::Drawer(opens)) => opens,
+            _ => Opens::Nothing,
+        }
+    }
+
+    /// The command that opens `opens`, if it opens anything and the app for it is found. The
+    /// default app of a kind is looked up once and kept until the installed apps change.
+    pub fn opens_command(&mut self, opens: &Opens) -> Option<String> {
+        let terminal = |s: &Self| crate::terminal::find(s.settings.text("launch.terminal"));
+        let kind = match opens {
+            Opens::Nothing => return None,
+            Opens::Terminal(command) => return terminal(self).map(|t| t.command(Some(command.as_str()).filter(|c| !c.is_empty()))),
+            Opens::Spawn(command) => return Some(command.clone()),
+            Opens::Files => "inode/directory",
+            Opens::Browser => "x-scheme-handler/https",
+        };
+        if let Some((_, command)) = self.drawers.defaults.iter().find(|(k, _)| *k == kind) {
+            return command.clone();
+        }
+        let command = subline_desktop::default_app(kind).and_then(|(_, entry)| {
+            let exec = crate::home::strip_field_codes(entry.get("Exec")?);
+            if entry.flag("Terminal") { terminal(self).map(|t| t.command(Some(&exec))) } else { Some(exec) }
+        });
+        self.drawers.defaults.push((kind, command.clone()));
+        command
+    }
+
+    /// The installed apps or what opens what changed: the default apps are looked up anew.
+    pub fn opens_forget(&mut self) {
+        self.drawers.defaults.clear();
+    }
+
+    /// Something opens drawer `i` now: its zone is bound to a drawer, or a key is bound to it.
+    /// A drawer whose binding went holds its window where nothing brings it out.
+    fn drawer_opened_by(&self, i: usize) -> bool {
+        let keyed = |text: &str| self.keys.bindings.iter().any(|b| b.bound.to_string() == text);
+        match &self.drawers.slots[i].key {
+            Key::Zone(zone) => matches!(self.edge_bounds[zone.edge as usize][zone.zone as usize], Some(Bound::Drawer(_))) || keyed(&format!("drawer:{}", zone.name())),
+            Key::Bound(text) => keyed(text),
+            Key::Loose => false,
+        }
     }
 
     /// The edge drawer `i` comes from: its zone's, else the settings'.
     fn drawer_edge(&self, i: usize) -> Edge {
-        match self.drawer_zone(i).map(|z| z.edge) {
+        let zone = match &self.drawers.slots[i].key {
+            Key::Zone(zone) => Some(zone.edge),
+            _ => None,
+        };
+        match zone {
             Some(subline_gesture::Edge::Left) => Edge::Left,
             Some(subline_gesture::Edge::Right) => Edge::Right,
             Some(subline_gesture::Edge::Top) => Edge::Top,
             Some(subline_gesture::Edge::Bottom) => Edge::Bottom,
-            None => Edge::named(self.settings.choice("drawer.side")).unwrap_or_default(),
+            None => Edge::named(self.settings.choice("drawer.side")).unwrap_or(Edge::Top),
         }
     }
 
@@ -369,8 +478,8 @@ impl Subline {
     }
 
     /// Drawer `i` out on the display at hand, from the edge it has there; another out on that
-    /// display goes away. Empty, it runs `command` and waits for the window.
-    pub fn drawer_open(&mut self, i: usize, command: &str) {
+    /// display goes away. Empty, it opens what it opens and waits for the window.
+    pub fn drawer_open(&mut self, i: usize) {
         let Some(output) = self.current_output().cloned() else { return };
         if self.desk().shell.view == View::Overview {
             self.set_view(View::Cell);
@@ -378,7 +487,7 @@ impl Subline {
         self.drawer_ready(i, &output);
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         self.drawers.slots[i].shown.aim(true, now, omega);
-        self.drawer_opened(i, command);
+        self.drawer_opened(i);
     }
 
     /// Drawer `i` is on display `output`, away, about to come out there.
@@ -395,8 +504,8 @@ impl Subline {
     }
 
     /// Drawer `i` is on its way out: the others on its display go, it has the keys, and an
-    /// empty one runs `command`.
-    fn drawer_opened(&mut self, i: usize, command: &str) {
+    /// empty one opens what it opens.
+    fn drawer_opened(&mut self, i: usize) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let output = self.drawers.slots[i].output.clone();
         for (k, slot) in self.drawers.slots.iter_mut().enumerate() {
@@ -404,13 +513,25 @@ impl Subline {
                 slot.shown.aim(false, now, omega);
             }
         }
-        self.drawers.recent = i;
+        self.drawers.recent = Some(i);
         let window = self.drawers.slots[i].window.clone();
         tracing::debug!(drawer = i + 1, edge = self.drawers.slots[i].edge.name(), window = window.as_ref().map(window_id), "drawer out");
         let now = Instant::now();
-        if window.is_none() && !command.is_empty() && self.drawers.asked[i].is_none_or(|at| now.duration_since(at) > ASKED_WAIT) {
-            self.drawers.asked[i] = Some(now);
-            self.launch(command, None);
+        let opens = self.drawer_opens(i);
+        if opens == Opens::Nothing {
+            self.drawers.slots[i].asked = None;
+        }
+        if window.is_none() && opens != Opens::Nothing && self.drawers.slots[i].asked.is_none_or(|at| now.duration_since(at) > ASKED_WAIT) {
+            match self.opens_command(&opens) {
+                Some(command) => {
+                    self.drawers.slots[i].asked = Some(now);
+                    self.launch(&command, None);
+                }
+                None => {
+                    tracing::warn!(%opens, "drawer: no app to open");
+                    self.cue(crate::feedback::Cue::Refused);
+                }
+            }
         }
         self.relayout();
         self.drawer_give_keys(window);
@@ -452,23 +573,20 @@ impl Subline {
     }
 
     /// Out on the display at hand it goes away; otherwise it comes out there.
-    pub fn drawer_toggle(&mut self, i: usize, command: &str) {
+    pub fn drawer_toggle(&mut self, i: usize) {
         let here = self.current_output().cloned();
         if self.drawers.slots[i].out() && self.drawers.slots[i].output == here {
             self.drawer_close(i);
         } else {
-            self.drawer_open(i, command);
+            self.drawer_open(i);
         }
     }
 
-    /// The focused tile goes into drawer `i`; the window that was in it comes out as a tile in
-    /// its place.
-    pub fn drawer_put(&mut self, i: usize) {
-        let Some(window) = self.layout().active_window().cloned().filter(|w| parent_of(w).is_none()) else {
-            self.cue(crate::feedback::Cue::Refused);
-            return;
-        };
-        self.drawer_put_window(i, &window);
+    /// The drawer opened or filled last out or away; with none yet, an empty one of nobody's
+    /// comes out.
+    pub fn drawer_toggle_recent(&mut self) {
+        let i = self.drawers.recent.filter(|&i| i < self.drawers.slots.len()).unwrap_or_else(|| self.drawer_free());
+        self.drawer_toggle(i);
     }
 
     /// `window`, a tile of some grid, goes into drawer `i`.
@@ -487,8 +605,9 @@ impl Subline {
         let slot = &mut self.drawers.slots[i];
         slot.window = Some(window.clone());
         slot.size = None;
+        slot.asked = None;
         slot.paused = !slot.showing(Instant::now());
-        self.drawers.recent = i;
+        self.drawers.recent = Some(i);
         self.drawer_configure(i);
         self.shell_changed();
         self.relayout();
@@ -497,27 +616,37 @@ impl Subline {
         }
     }
 
-    /// The drawers the dock lists, by number from 0: those with a window that no edge zone opens.
+    /// The drawers the dock lists: those with a window that nothing opens (no edge zone and no
+    /// key, or none any more), so nothing else tells they are there.
     pub fn drawers_listed(&self) -> Vec<(usize, Window)> {
-        self.drawers.held().filter(|(i, _)| self.drawer_zone(*i).is_none()).map(|(i, w)| (i, w.clone())).collect()
+        self.drawers.held().filter(|(i, _)| !self.drawer_opened_by(*i)).map(|(i, w)| (i, w.clone())).collect()
     }
 
-    /// The first empty drawer no edge zone opens, if any is left.
-    pub fn drawer_free(&self) -> Option<usize> {
-        (0..COUNT).find(|&i| self.drawers.slots[i].window.is_none() && self.drawer_zone(i).is_none())
+    /// Where a tile put away without saying where goes: an empty drawer out on the display at
+    /// hand, whoever's; else an empty one of nobody's, a new one when there is none.
+    pub fn drawer_free(&mut self) -> usize {
+        let here = self.current_output().cloned();
+        let now = Instant::now();
+        // Not one waiting for its own window: what it opened, or one back from the last session.
+        let free = |i: usize, s: &Slot| s.window.is_none() && s.asked.is_none_or(|at| now.duration_since(at) > ASKED_WAIT) && !self.drawers.awaited.iter().any(|(k, _)| *k == i);
+        let slots = || self.drawers.slots.iter().enumerate();
+        let out = slots().find(|(i, s)| free(*i, s) && s.shown.is_open() && s.output == here).map(|(i, _)| i);
+        out.or_else(|| slots().find(|(i, s)| free(*i, s) && s.key == Key::Loose && !s.showing(now)).map(|(i, _)| i)).unwrap_or_else(|| self.drawer_of(Key::Loose))
     }
 
-    /// The key without a number: the window of the drawer that has the keys comes out to a
-    /// tile; with no such drawer the focused tile goes into the first free one.
+    /// The window of the drawer that has the keys comes out to a tile; with no such drawer the
+    /// focused tile goes into a free one.
     pub fn drawer_put_or_take_out(&mut self) {
         if let Some(i) = self.drawers.keys.as_ref().and_then(|w| self.drawers.slot_of(w)) {
             self.drawer_take_out(i);
             return;
         }
-        match self.drawer_free() {
-            Some(i) => self.drawer_put(i),
-            None => self.cue(crate::feedback::Cue::Refused),
-        }
+        let Some(window) = self.layout().active_window().cloned().filter(|w| parent_of(w).is_none()) else {
+            self.cue(crate::feedback::Cue::Refused);
+            return;
+        };
+        let i = self.drawer_free();
+        self.drawer_put_window(i, &window);
     }
 
     /// `window`, no drawer's any more, is a tile of the grid at hand and draws again.
@@ -585,10 +714,12 @@ impl Subline {
         true
     }
 
-    /// The empty drawer out on the display at hand, waiting for a window.
+    /// The empty drawer out on the display at hand, waiting for a window: one that opened
+    /// something waits only so long for it.
     pub fn drawer_waiting(&self) -> Option<usize> {
         let here = self.current_output()?;
-        self.drawers.slots.iter().position(|s| s.window.is_none() && s.shown.is_open() && s.output.as_ref() == Some(here))
+        let now = Instant::now();
+        self.drawers.slots.iter().position(|s| s.window.is_none() && s.shown.is_open() && s.output.as_ref() == Some(here) && s.asked.is_none_or(|at| now.duration_since(at) <= ASKED_WAIT))
     }
 
     /// A new window goes into the empty drawer `i` instead of the grid.
@@ -597,8 +728,8 @@ impl Subline {
         let slot = &mut self.drawers.slots[i];
         slot.window = Some(window.clone());
         slot.paused = false;
-        self.drawers.recent = i;
-        self.drawers.asked[i] = None;
+        self.drawers.recent = Some(i);
+        self.drawers.slots[i].asked = None;
         self.drawer_configure(i);
         self.relayout();
         self.drawer_give_keys(Some(window.clone()));
@@ -666,7 +797,7 @@ impl Subline {
     pub fn drawers_place(&mut self) -> Vec<Window> {
         let now = self.frame;
         let omega = self.recognizer.config.spring_omega;
-        for i in 0..COUNT {
+        for i in 0..self.drawers.slots.len() {
             // No drawer is out in the overview.
             let overview = self.drawers.slots[i].output.as_ref().and_then(|o| self.displays.get(o)).is_some_and(|d| d.desk.shell.view == View::Overview);
             if overview && self.drawers.slots[i].shown.is_open() {
@@ -688,7 +819,7 @@ impl Subline {
         }
         self.drawers_pause_follow();
         let mut placed = Vec::new();
-        for i in 0..COUNT {
+        for i in 0..self.drawers.slots.len() {
             let Some(window) = self.drawers.slots[i].window.clone().filter(|_| self.drawers.slots[i].showing(now)) else { continue };
             // The work area changed under it (the keyboard came up, the display turned).
             if self.drawer_size(i).is_some_and(|size| Some(size) != self.drawers.slots[i].size) {
@@ -712,7 +843,7 @@ impl Subline {
     /// A drawer away draws no more and leaves the space; one coming out draws again.
     fn drawers_pause_follow(&mut self) {
         let now = self.frame;
-        for i in 0..COUNT {
+        for i in 0..self.drawers.slots.len() {
             let slot = &self.drawers.slots[i];
             let Some(window) = slot.window.clone() else { continue };
             let want = !slot.showing(now);
@@ -746,8 +877,10 @@ impl Subline {
     /// is out here already.
     pub fn drawer_pull_begin(&mut self, zone: EdgeZone) {
         self.drawers.pull = None;
-        let Some(Bound::Drawer(n, _)) = self.edge_bounds[zone.edge as usize][zone.zone as usize].clone() else { return };
-        let i = n - 1;
+        if !matches!(self.edge_bounds[zone.edge as usize][zone.zone as usize], Some(Bound::Drawer(_))) {
+            return;
+        }
+        let i = self.drawer_of_zone(zone);
         let Some(output) = self.current_output().cloned() else { return };
         if !self.drawer_live(&output) || (self.drawers.slots[i].out() && self.drawers.slots[i].output.as_ref() == Some(&output)) {
             return;
@@ -773,17 +906,13 @@ impl Subline {
 
     /// The pull let go of at `velocity` (progress/s), landing `open` or not. Whether a drawer
     /// was following it.
-    pub fn drawer_pull_end(&mut self, zone: EdgeZone, open: bool, velocity: f64) -> bool {
+    pub fn drawer_pull_end(&mut self, open: bool, velocity: f64) -> bool {
         let Some((i, travel)) = self.drawers.pull.take() else { return false };
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let velocity = velocity * self.extent(subline_gesture::Axis::Vertical) / travel;
         self.drawers.slots[i].shown.go(open, velocity, now, omega);
         if open {
-            let command = match &self.edge_bounds[zone.edge as usize][zone.zone as usize] {
-                Some(Bound::Drawer(_, command)) => command.clone(),
-                _ => String::new(),
-            };
-            self.drawer_opened(i, &command);
+            self.drawer_opened(i);
         } else {
             self.drawer_keys_back(i);
             self.relayout();
@@ -795,19 +924,20 @@ impl Subline {
     pub fn drawers_saved(&self) -> Vec<subline_layout::session::SavedDrawer> {
         self.drawers
             .held()
-            .filter_map(|(i, w)| Some(subline_layout::session::SavedDrawer { drawer: i, app_id: crate::state::window_app_id(w)?, maximized: self.drawers.slots[i].maximized }))
+            .filter_map(|(i, w)| Some(subline_layout::session::SavedDrawer { whose: self.drawers.slots[i].key.name(), app_id: crate::state::window_app_id(w)?, maximized: self.drawers.slots[i].maximized }))
             .collect()
     }
 
     /// The last session's drawers: their apps are started again and their windows awaited back
     /// for a while, each to go into its drawer, away.
     pub fn drawers_restore(&mut self, saved: &[subline_layout::session::SavedDrawer]) {
-        for d in saved.iter().filter(|d| d.drawer < COUNT) {
+        for d in saved {
             let Some(command) = crate::session::command_for(&d.app_id) else { continue };
-            tracing::info!(app_id = d.app_id, drawer = d.drawer + 1, "restore: a drawer's window");
-            self.drawers.slots[d.drawer].maximized = d.maximized;
-            self.drawers.slots[d.drawer].full = Slide::at(if d.maximized { 1.0 } else { 0.0 });
-            self.drawers.awaited.push((d.drawer, d.app_id.clone()));
+            let i = self.drawer_of(Key::named(&d.whose));
+            tracing::info!(app_id = d.app_id, drawer = i + 1, "restore: a drawer's window");
+            self.drawers.slots[i].maximized = d.maximized;
+            self.drawers.slots[i].full = Slide::at(if d.maximized { 1.0 } else { 0.0 });
+            self.drawers.awaited.push((i, d.app_id.clone()));
             self.launch(&command, None);
         }
         if self.drawers.awaited.is_empty() {
@@ -846,7 +976,7 @@ impl Subline {
     pub fn drawers_state(&self) -> Vec<subline_ipc::DrawerState> {
         let now = self.frame;
         let rect = |r: Rectangle<i32, Logical>| [r.loc.x, r.loc.y, r.size.w, r.size.h];
-        (0..COUNT)
+        (0..self.drawers.slots.len())
             .filter(|&i| self.drawers.slots[i].window.is_some() || self.drawers.slots[i].showing(now))
             .map(|i| {
                 let slot = &self.drawers.slots[i];
@@ -869,9 +999,13 @@ impl Subline {
                     keys: slot.window.is_some() && self.drawers.keys == slot.window,
                     paused: slot.paused,
                     moving: slot.moving(),
-                    bound: self.drawer_zone(i).is_some(),
+                    bound: self.drawer_opened_by(i),
+                    zone: match &slot.key {
+                        Key::Zone(zone) => Some(zone.name().to_owned()),
+                        _ => None,
+                    },
                     dock: None,
-                    recent: self.drawers.recent == i,
+                    recent: self.drawers.recent == Some(i),
                     buttons,
                 }
             })

@@ -460,7 +460,7 @@ pub static KNOBS: &[Knob] = &[
     number("pip.tab_mm", || tr!("setting-pip-tab-mm"), 4.0, 2.0, 15.0, Unit::Mm, || tr!("setting-pip-tab-mm-about")),
     flag("pip.stash_pause", || tr!("setting-pip-stash-pause"), true, || tr!("setting-pip-stash-pause-about")),
     choice("drawer.place", || tr!("setting-drawer-place"), &["edge", "center"], "edge", || tr!("setting-drawer-place-about")),
-    choice("drawer.side", || tr!("setting-drawer-side"), &["right", "left", "top", "bottom"], "right", || tr!("setting-drawer-side-about")),
+    choice("drawer.side", || tr!("setting-drawer-side"), &["top", "right", "left", "bottom"], "top", || tr!("setting-drawer-side-about")),
     number("drawer.ratio", || tr!("setting-drawer-ratio"), 0.5, 0.2, 1.0, Unit::Fraction, || tr!("setting-drawer-ratio-about")),
     number("drawer.min_mm", || tr!("setting-drawer-min-mm"), 90.0, 30.0, 300.0, Unit::Mm, || tr!("setting-drawer-min-mm-about")),
     number("drawer.gap_mm", || tr!("setting-drawer-gap-mm"), 2.0, 0.0, 10.0, Unit::Mm, || tr!("setting-drawer-gap-mm-about")),

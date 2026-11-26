@@ -2,7 +2,7 @@ use subline_ipc::{PadLogCommand, PadLogStatus, PerfCommand, PerfStatus, PresetCo
 
 const USAGE: &str = "usage: subline msg help [--json]   (this; --json: the usage and the actions for a program to read)
        subline msg version|state|bindings|events|outputs|screenshot [--shown] <file.png> [display]|replay <trace.jsonl>|action <name>|cell <n>|grid <n>|send-to-grid <n>
-       subline msg drawer <n>|send-to-drawer <n>|drawer-button <n> take-out|maximize|hide|close   (a drawer out or away, the focused tile into one, a button of its bar)
+       subline msg perform <binding>|drawer <n>|drawer-button <n> take-out|maximize|hide|close   (what a key bound to that does; a drawer of the state out or away, a button of its bar)
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
        subline msg mem [--json]   (where the compositor's memory is, now)
@@ -90,7 +90,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, n] if cmd == "grid" => Request::Grid(n.parse()?),
         [cmd, n] if cmd == "send-to-grid" => Request::SendToGrid(n.parse()?),
         [cmd, n] if cmd == "drawer" => Request::Drawer(n.parse()?),
-        [cmd, n] if cmd == "send-to-drawer" => Request::SendToDrawer(n.parse()?),
+        [cmd, binding @ ..] if cmd == "perform" && !binding.is_empty() => Request::Perform(binding.join(" ")),
         [cmd, n, button] if cmd == "drawer-button" => Request::DrawerButton { drawer: n.parse()?, button: button.clone() },
         [cmd, orientation] if cmd == "sensor" => Request::Sensor(orientation.clone()),
         [cmd, lock] if cmd == "rotation-lock" && matches!(lock.as_str(), "on" | "off" | "toggle") => Request::RotationLock(match lock.as_str() {
