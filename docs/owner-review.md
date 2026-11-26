@@ -1405,7 +1405,7 @@ Surface Pro 9 도우미에 있던 기능을 컴포지터로 옮겼다(사람: �
 
 ## 77 전역 글꼴 (2026-11-17)
 
-[전역 글꼴](design/looks.md#전역-글꼴)의 세 단계를 지었다. 셸의 글자는 fontconfig의 `sans-serif`·`monospace`를 따르고(`text.rs`), `appearance.fonts.sans`·`.serif`·`.mono`를 정하면 subline이 `~/.config/fontconfig/conf.d/50-subline.conf`에 별칭을 쓰며(`fonts.rs`), 설정 앱의 모양 페이지에 "글꼴" 묶음이 있다(설치된 가족을 제 글꼴로 보이는 목록, 검색, 고정폭 칸에는 고정폭만, 맨 위는 "시스템 기본").
+[전역 글꼴](design/looks.md#전역-글꼴)의 세 단계를 지었다. 셸의 글자는 fontconfig의 `sans-serif`·`monospace`를 따르고(`text/faces.rs`), `appearance.fonts.sans`·`.serif`·`.mono`를 정하면 subline이 `~/.config/fontconfig/conf.d/50-subline.conf`에 별칭을 쓰며(`fonts.rs`), 설정 앱의 모양 페이지에 "글꼴" 묶음이 있다(설치된 가족을 제 글꼴로 보이는 목록, 검색, 고정폭 칸에는 고정폭만, 맨 위는 "시스템 기본").
 
 **해 볼 것**
 

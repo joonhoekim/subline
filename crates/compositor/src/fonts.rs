@@ -1,5 +1,5 @@
 //! The system's fonts: `appearance.fonts.*` written as fontconfig aliases in a file of the shell's
-//! own, which every program asks, the shell among them (`text.rs`).
+//! own, which every program asks, the shell among them (`text/faces.rs`).
 
 use std::path::PathBuf;
 
