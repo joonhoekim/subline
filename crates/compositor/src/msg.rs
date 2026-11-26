@@ -78,16 +78,22 @@ fn help_json() -> serde_json::Value {
     serde_json::json!({ "usage": USAGE, "run": "subline msg action <name>", "actions": actions })
 }
 
-pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+#[derive(Debug, PartialEq)]
+enum Command {
+    Help,
+    HelpJson,
+    Send(Request),
+    MemJson,
+    Restart(Request),
+    ChooseShare { dmenu: bool },
+    PickColor(String),
+    PressKeys(Vec<String>),
+}
+
+fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
     let request = match args {
-        [cmd] if cmd == "help" => {
-            println!("{}", usage());
-            return Ok(());
-        }
-        [cmd, flag] if cmd == "help" && flag == "--json" => {
-            println!("{}", serde_json::to_string_pretty(&help_json())?);
-            return Ok(());
-        }
+        [cmd] if cmd == "help" => return Ok(Command::Help),
+        [cmd, flag] if cmd == "help" && flag == "--json" => return Ok(Command::HelpJson),
         [cmd] if cmd == "version" => Request::Version,
         [cmd] if cmd == "state" => Request::State,
         [cmd] if cmd == "bindings" => Request::Bindings,
@@ -110,15 +116,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, rest @ ..] if cmd == "shot" => shot(rest).ok_or_else(usage)?,
         [cmd] if cmd == "outputs" => Request::Outputs,
         [cmd] if cmd == "mem" => Request::Mem,
-        [cmd, flag] if cmd == "mem" && flag == "--json" => {
-            if let Response::Mem(status) = Socket::connect()?
-                .send(&Request::Mem)?
-                .map_err(|e| format!("subline: {e}"))?
-            {
-                println!("{}", serde_json::to_string_pretty(&status)?);
-            }
-            return Ok(());
-        }
+        [cmd, flag] if cmd == "mem" && flag == "--json" => return Ok(Command::MemJson),
         [cmd, name, rest @ ..] if cmd == "output-set" => {
             Request::OutputSet(vec![output_change(name, rest).ok_or_else(usage)?])
         }
@@ -174,11 +172,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "home-menu" => Request::HomeMenu,
         [cmd] if cmd == "home-buttons" => Request::HomeButtons,
         [cmd] if cmd == "home-found" => Request::HomeFound,
-        [cmd] if cmd == "restart" => return restart(Request::Restart),
+        [cmd] if cmd == "restart" => return Ok(Command::Restart(Request::Restart)),
         [cmd, binary] if cmd == "restart" => {
-            return restart(Request::RestartInto {
+            return Ok(Command::Restart(Request::RestartInto {
                 binary: std::path::absolute(binary)?,
-            });
+            }));
         }
         [cmd, sub] if cmd == "tutorial" && sub == "start" => {
             Request::Tutorial(subline_ipc::TutorialCommand::Start(None))
@@ -192,14 +190,16 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, sub] if cmd == "tutorial" && sub == "stop" => {
             Request::Tutorial(subline_ipc::TutorialCommand::Stop)
         }
-        [cmd] if cmd == "pick-color" => return pick_color("hex"),
+        [cmd] if cmd == "pick-color" => return Ok(Command::PickColor("hex".to_owned())),
         [cmd, format]
             if cmd == "pick-color" && subline_color::picked::FORMATS.contains(&format.as_str()) =>
         {
-            return pick_color(format);
+            return Ok(Command::PickColor(format.clone()));
         }
-        [cmd] if cmd == "choose-share" => return choose_share(false),
-        [cmd, flag] if cmd == "choose-share" && flag == "--dmenu" => return choose_share(true),
+        [cmd] if cmd == "choose-share" => return Ok(Command::ChooseShare { dmenu: false }),
+        [cmd, flag] if cmd == "choose-share" && flag == "--dmenu" => {
+            return Ok(Command::ChooseShare { dmenu: true });
+        }
         [cmd] if cmd == "app-shortcuts" => Request::AppShortcuts,
         [cmd] if cmd == "shaders" => Request::Shaders,
         [cmd, app_id, id] if cmd == "app-shortcut-remove" => Request::AppShortcutRemove {
@@ -212,7 +212,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, kind, x, y, rest @ ..] if cmd == "pen" => {
             Request::Pen(pen(kind, x, y, rest).ok_or_else(usage)?)
         }
-        [cmd, keys @ ..] if cmd == "key" && !keys.is_empty() => return press_keys(keys),
+        [cmd, keys @ ..] if cmd == "key" && !keys.is_empty() => {
+            return Ok(Command::PressKeys(keys.to_vec()));
+        }
         [cmd, sub] if cmd == "clipboard" && sub == "list" => Request::ClipboardList,
         [cmd, sub] if cmd == "clipboard" && sub == "clear" => Request::ClipboardClear,
         [cmd, sub, n] if cmd == "clipboard" && sub == "pick" => Request::ClipboardPick(n.parse()?),
@@ -253,6 +255,34 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             Request::Preset(preset_command(rest).ok_or_else(usage)?)
         }
         _ => return Err(usage().into()),
+    };
+    Ok(Command::Send(request))
+}
+
+pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let request = match parse(args)? {
+        Command::Help => {
+            println!("{}", usage());
+            return Ok(());
+        }
+        Command::HelpJson => {
+            println!("{}", serde_json::to_string_pretty(&help_json())?);
+            return Ok(());
+        }
+        Command::MemJson => {
+            if let Response::Mem(status) = Socket::connect()?
+                .send(&Request::Mem)?
+                .map_err(|e| format!("subline: {e}"))?
+            {
+                println!("{}", serde_json::to_string_pretty(&status)?);
+            }
+            return Ok(());
+        }
+        Command::Restart(request) => return restart(request),
+        Command::ChooseShare { dmenu } => return choose_share(dmenu),
+        Command::PickColor(format) => return pick_color(&format),
+        Command::PressKeys(keys) => return press_keys(&keys),
+        Command::Send(request) => request,
     };
     let mut socket = Socket::connect()?;
     let response = socket
@@ -887,9 +917,498 @@ fn output_change(name: &str, words: &[String]) -> Option<subline_ipc::OutputChan
 
 #[cfg(test)]
 mod tests {
-    use subline_ipc::{Request, ShareTarget};
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
 
-    use super::{combo, help_json, key_code, share_line_is};
+    use subline_ipc::{
+        PadLogCommand, PerfCommand, PresetCommand, Request, ShareTarget, ShotTarget, SwitchKind,
+        TutorialCommand,
+    };
+
+    use super::{Command, USAGE, combo, help_json, key_code, parse, share_line_is};
+
+    fn abs(path: &str) -> PathBuf {
+        std::path::absolute(path).unwrap()
+    }
+
+    fn send(request: Request) -> Option<Command> {
+        Some(Command::Send(request))
+    }
+
+    fn pen(kind: subline_ipc::PenKind, at: [f64; 2], pressure: f64, eraser: bool) -> Request {
+        Request::Pen(subline_ipc::PenInput {
+            kind,
+            at,
+            pressure,
+            tilt: [0.0; 2],
+            eraser,
+            time_us: None,
+        })
+    }
+
+    fn table() -> Vec<(&'static str, Option<Command>)> {
+        use subline_ipc::PenKind;
+        let output = |name: &str| subline_ipc::OutputChange {
+            name: name.to_owned(),
+            ..Default::default()
+        };
+        let shot = |target, path: Option<&str>| {
+            send(Request::Shot {
+                target,
+                path: path.map(abs),
+            })
+        };
+        vec![
+            ("help", Some(Command::Help)),
+            ("help --json", Some(Command::HelpJson)),
+            ("help --yaml", None),
+            ("version", send(Request::Version)),
+            ("state", send(Request::State)),
+            ("bindings", send(Request::Bindings)),
+            ("events", send(Request::EventStream)),
+            ("outputs", send(Request::Outputs)),
+            (
+                "screenshot a.png",
+                send(Request::Screenshot {
+                    path: abs("a.png"),
+                    output: None,
+                    shown: false,
+                }),
+            ),
+            (
+                "screenshot --shown a.png",
+                send(Request::Screenshot {
+                    path: abs("a.png"),
+                    output: None,
+                    shown: true,
+                }),
+            ),
+            (
+                "screenshot a.png DSI-1",
+                send(Request::Screenshot {
+                    path: abs("a.png"),
+                    output: Some("DSI-1".into()),
+                    shown: false,
+                }),
+            ),
+            ("screenshot", None),
+            (
+                "replay t.jsonl",
+                send(Request::Replay {
+                    path: abs("t.jsonl"),
+                }),
+            ),
+            ("replay", None),
+            (
+                "action overview",
+                send(Request::Action(
+                    serde_json::from_value("overview".into()).unwrap(),
+                )),
+            ),
+            ("action no-such-action", None),
+            ("cell 2", send(Request::Cell(2))),
+            ("cell two", None),
+            ("cell", None),
+            ("grid 3", send(Request::Grid(3))),
+            ("grid -1", None),
+            ("send-to-grid 1", send(Request::SendToGrid(1))),
+            (
+                "perform super+shift+s",
+                send(Request::Perform("super+shift+s".into())),
+            ),
+            (
+                "perform ctrl alt x",
+                send(Request::Perform("ctrl alt x".into())),
+            ),
+            ("perform", None),
+            ("drawer 1", send(Request::Drawer(1))),
+            (
+                "drawer-button 1 take-out",
+                send(Request::DrawerButton {
+                    drawer: 1,
+                    button: "take-out".into(),
+                }),
+            ),
+            ("drawer-button x close", None),
+            (
+                "output-set DSI-1",
+                send(Request::OutputSet(vec![output("DSI-1")])),
+            ),
+            (
+                "output-set DSI-1 off",
+                send(Request::OutputSet(vec![subline_ipc::OutputChange {
+                    enabled: Some(false),
+                    ..output("DSI-1")
+                }])),
+            ),
+            (
+                "output-set HDMI-A-1 on mode 1920x1080@60 scale 1.5 transform flipped-90 position 10,20 mirror none",
+                send(Request::OutputSet(vec![subline_ipc::OutputChange {
+                    enabled: Some(true),
+                    mode: Some("1920x1080@60".into()),
+                    scale: Some(1.5),
+                    transform: Some("flipped-90".into()),
+                    position: Some([10, 20]),
+                    mirror: Some(String::new()),
+                    ..output("HDMI-A-1")
+                }])),
+            ),
+            (
+                "output-set HDMI-A-1 mirror DSI-1",
+                send(Request::OutputSet(vec![subline_ipc::OutputChange {
+                    mirror: Some("DSI-1".into()),
+                    ..output("HDMI-A-1")
+                }])),
+            ),
+            ("output-set DSI-1 scale big", None),
+            ("output-set DSI-1 mode", None),
+            ("output-set DSI-1 sideways", None),
+            ("output-set", None),
+            ("perf on", send(Request::Perf(PerfCommand::On))),
+            ("perf off", send(Request::Perf(PerfCommand::Off))),
+            ("perf status", send(Request::Perf(PerfCommand::Status))),
+            ("perf reset", send(Request::Perf(PerfCommand::Reset))),
+            (
+                "perf dump",
+                send(Request::Perf(PerfCommand::Dump {
+                    path: abs("subline-perf.jsonl"),
+                })),
+            ),
+            (
+                "perf dump p.jsonl",
+                send(Request::Perf(PerfCommand::Dump {
+                    path: abs("p.jsonl"),
+                })),
+            ),
+            (
+                "perf overlay on",
+                send(Request::Perf(PerfCommand::Overlay(true))),
+            ),
+            (
+                "perf overlay off",
+                send(Request::Perf(PerfCommand::Overlay(false))),
+            ),
+            ("perf overlay", None),
+            ("perf", None),
+            ("mem", send(Request::Mem)),
+            ("mem --json", Some(Command::MemJson)),
+            ("pad-log on", send(Request::PadLog(PadLogCommand::On))),
+            ("pad-log off", send(Request::PadLog(PadLogCommand::Off))),
+            (
+                "pad-log status",
+                send(Request::PadLog(PadLogCommand::Status)),
+            ),
+            (
+                "pad-log dump",
+                send(Request::PadLog(PadLogCommand::Dump {
+                    path: abs("subline-pad.jsonl"),
+                })),
+            ),
+            (
+                "pad-log dump q.jsonl",
+                send(Request::PadLog(PadLogCommand::Dump {
+                    path: abs("q.jsonl"),
+                })),
+            ),
+            ("pad-log", None),
+            (
+                "preset save",
+                send(Request::Preset(PresetCommand::Save {
+                    name: None,
+                    grid: None,
+                })),
+            ),
+            (
+                "preset save work --grid 2",
+                send(Request::Preset(PresetCommand::Save {
+                    name: Some("work".into()),
+                    grid: Some(2),
+                })),
+            ),
+            (
+                "preset load work --grid 2",
+                send(Request::Preset(PresetCommand::Load {
+                    name: "work".into(),
+                    grid: Some(2),
+                })),
+            ),
+            (
+                "preset load work",
+                send(Request::Preset(PresetCommand::Load {
+                    name: "work".into(),
+                    grid: None,
+                })),
+            ),
+            ("preset list", send(Request::Preset(PresetCommand::List))),
+            (
+                "preset rm work",
+                send(Request::Preset(PresetCommand::Remove {
+                    name: "work".into(),
+                })),
+            ),
+            (
+                "preset mv work play",
+                send(Request::Preset(PresetCommand::Rename {
+                    from: "work".into(),
+                    to: "play".into(),
+                })),
+            ),
+            ("preset list --grid 1", None),
+            ("preset save --grid", None),
+            ("preset save --grid x", None),
+            ("preset", None),
+            ("inputs", send(Request::Inputs)),
+            ("home-apps", send(Request::HomeApps)),
+            ("home-menu", send(Request::HomeMenu)),
+            ("home-buttons", send(Request::HomeButtons)),
+            ("home-found", send(Request::HomeFound)),
+            ("close-window 7", send(Request::CloseWindow(7))),
+            ("focus-window 7", send(Request::FocusWindow(7))),
+            ("focus-window seven", None),
+            ("screen on", send(Request::ScreenPower(true))),
+            ("screen off", send(Request::ScreenPower(false))),
+            ("screen dim", None),
+            ("sensor left-up", send(Request::Sensor("left-up".into()))),
+            ("rotation-lock on", send(Request::RotationLock(Some(true)))),
+            (
+                "rotation-lock off",
+                send(Request::RotationLock(Some(false))),
+            ),
+            ("rotation-lock toggle", send(Request::RotationLock(None))),
+            ("rotation-lock maybe", None),
+            (
+                "switch lid on",
+                send(Request::Switch {
+                    switch: SwitchKind::Lid,
+                    on: true,
+                }),
+            ),
+            (
+                "switch tablet-mode off",
+                send(Request::Switch {
+                    switch: SwitchKind::TabletMode,
+                    on: false,
+                }),
+            ),
+            ("switch dock on", None),
+            ("light 120", send(Request::Light(120.0))),
+            ("light bright", None),
+            ("backlight", send(Request::Backlight(None))),
+            ("backlight 40", send(Request::Backlight(Some(40)))),
+            ("backlight dim", None),
+            ("input-pad on", send(Request::InputPad(true))),
+            ("input-pad off", send(Request::InputPad(false))),
+            ("restart", Some(Command::Restart(Request::Restart))),
+            (
+                "restart ./subline-new",
+                Some(Command::Restart(Request::RestartInto {
+                    binary: abs("./subline-new"),
+                })),
+            ),
+            ("restart a b", None),
+            ("choose-share", Some(Command::ChooseShare { dmenu: false })),
+            (
+                "choose-share --dmenu",
+                Some(Command::ChooseShare { dmenu: true }),
+            ),
+            ("choose-share --menu", None),
+            ("pick-color", Some(Command::PickColor("hex".into()))),
+            ("pick-color hsl", Some(Command::PickColor("hsl".into()))),
+            ("pick-color cmyk", None),
+            (
+                "tutorial start",
+                send(Request::Tutorial(TutorialCommand::Start(None))),
+            ),
+            (
+                "tutorial start 2.3",
+                send(Request::Tutorial(TutorialCommand::Start(Some(
+                    "2.3".into(),
+                )))),
+            ),
+            (
+                "tutorial next",
+                send(Request::Tutorial(TutorialCommand::Next)),
+            ),
+            (
+                "tutorial stop",
+                send(Request::Tutorial(TutorialCommand::Stop)),
+            ),
+            ("tutorial", None),
+            ("app-shortcuts", send(Request::AppShortcuts)),
+            (
+                "app-shortcut-remove org.app quit",
+                send(Request::AppShortcutRemove {
+                    app_id: "org.app".into(),
+                    id: "quit".into(),
+                }),
+            ),
+            ("app-shortcut-remove org.app", None),
+            ("shaders", send(Request::Shaders)),
+            (
+                "pen in 0.5 0.25",
+                send(pen(PenKind::In, [0.5, 0.25], 0.0, false)),
+            ),
+            (
+                "pen out 0 0",
+                send(pen(PenKind::Out, [0.0, 0.0], 0.0, false)),
+            ),
+            (
+                "pen motion 1 1 0.5",
+                send(pen(PenKind::Motion, [1.0, 1.0], 0.5, false)),
+            ),
+            (
+                "pen down 0.1 0.2 0.7 eraser",
+                send(pen(PenKind::Down, [0.1, 0.2], 0.7, true)),
+            ),
+            (
+                "pen up 0.1 0.2 eraser",
+                send(pen(PenKind::Up, [0.1, 0.2], 0.0, true)),
+            ),
+            ("pen hover 0 0", None),
+            ("pen down 0 0 high", None),
+            ("pen down x 0", None),
+            ("pen down 0", None),
+            ("pen-tablet on", send(Request::PenTablet(true))),
+            ("pen-tablet off", send(Request::PenTablet(false))),
+            (
+                "key up ctrl+v a",
+                Some(Command::PressKeys(vec![
+                    "up".into(),
+                    "ctrl+v".into(),
+                    "a".into(),
+                ])),
+            ),
+            ("key", None),
+            ("clipboard list", send(Request::ClipboardList)),
+            ("clipboard clear", send(Request::ClipboardClear)),
+            ("clipboard pick 2", send(Request::ClipboardPick(2))),
+            ("clipboard pick", None),
+            ("shot display", shot(ShotTarget::Display(None), None)),
+            (
+                "shot display DSI-1",
+                shot(ShotTarget::Display(Some("DSI-1".into())), None),
+            ),
+            (
+                "shot display DSI-1 s.png",
+                shot(ShotTarget::Display(Some("DSI-1".into())), Some("s.png")),
+            ),
+            ("shot all", shot(ShotTarget::All, None)),
+            ("shot window", shot(ShotTarget::Window(None), None)),
+            (
+                "shot window 9 w.png",
+                shot(ShotTarget::Window(Some(9)), Some("w.png")),
+            ),
+            (
+                "shot region DSI-1 1,2,30,40 r.png",
+                shot(
+                    ShotTarget::Region {
+                        output: "DSI-1".into(),
+                        rect: [1, 2, 30, 40],
+                    },
+                    Some("r.png"),
+                ),
+            ),
+            ("shot region DSI-1 1,2,30", None),
+            ("shot window nine", None),
+            ("shot", None),
+            ("frobnicate", None),
+            ("", None),
+        ]
+    }
+
+    fn argv(line: &str) -> Vec<String> {
+        line.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn every_command_form_in_the_usage_parses_to_its_request_and_the_wrong_ones_are_refused() {
+        for (line, expected) in table() {
+            let parsed = parse(&argv(line)).ok();
+            assert_eq!(parsed, expected, "subline msg {line}");
+        }
+    }
+
+    #[test]
+    fn the_usage_and_the_table_name_the_same_commands() {
+        const ARGUMENTS: &[&str] = &[
+            "on",
+            "off",
+            "toggle",
+            "none",
+            "normal",
+            "left-up",
+            "bottom-up",
+            "right-up",
+            "flipped",
+            "lid",
+            "tablet-mode",
+            "take-out",
+            "maximize",
+            "hide",
+            "close",
+            "status",
+            "reset",
+            "dump",
+            "overlay",
+            "save",
+            "load",
+            "list",
+            "rm",
+            "mv",
+            "next",
+            "stop",
+            "hex",
+            "rgb",
+            "hsl",
+            "hsv",
+            "in",
+            "out",
+            "motion",
+            "down",
+            "up",
+            "clear",
+            "pick",
+            "all",
+            "window",
+            "region",
+        ];
+        let in_usage: BTreeSet<&str> = USAGE
+            .lines()
+            .filter_map(|line| line.split_once("subline msg ").map(|(_, rest)| rest))
+            .map(|rest| rest.split("   (").next().unwrap())
+            .flat_map(|rest| rest.split('|'))
+            .filter_map(|alternative| {
+                let word = alternative
+                    .split_whitespace()
+                    .next()?
+                    .trim_start_matches('[');
+                let end = word
+                    .find(|c: char| !(c.is_ascii_lowercase() || c == '-'))
+                    .unwrap_or(word.len());
+                let word = &word[..end];
+                word.starts_with(|c: char| c.is_ascii_lowercase())
+                    .then_some(word)
+            })
+            .collect();
+        let accepted: BTreeSet<String> = table()
+            .into_iter()
+            .filter(|(_, expected)| expected.is_some())
+            .filter_map(|(line, _)| line.split(' ').next().map(str::to_owned))
+            .collect();
+        for word in &in_usage {
+            assert!(
+                accepted.contains(*word) || ARGUMENTS.contains(word),
+                "the usage names {word:?}, which no table row parses"
+            );
+        }
+        for word in &accepted {
+            assert!(
+                in_usage.contains(word.as_str()),
+                "the table parses {word:?}, which the usage does not name"
+            );
+        }
+        assert!(in_usage.len() > 40, "{in_usage:?}");
+    }
 
     #[test]
     fn the_help_a_program_reads_names_every_action() {
