@@ -69,15 +69,15 @@ pub fn watch(
     crate::providers::accel::start(tx)
 }
 
-/// Whether display `i` turns with the accelerometer: only the built-in panel, the first.
-pub fn turns(display: usize) -> bool {
-    display == 0
-}
-
 impl Subline {
+    /// Whether display `display` turns with the accelerometer: only the built-in panel.
+    pub fn turns(&self, display: usize) -> bool {
+        self.displays.list.get(display).is_some_and(|d| d.builtin)
+    }
+
     /// A touch on display `display` in its screen's terms: turned as the panel is, if it turns.
     pub fn turned_touch(&self, display: usize, event: TouchEvent) -> TouchEvent {
-        if turns(display) {
+        if self.turns(display) {
             to_screen(self.rotation.current, event)
         } else {
             event

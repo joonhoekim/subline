@@ -318,7 +318,7 @@ impl Subline {
     ) -> Option<Point<f64, Logical>> {
         let i = self.touch_display_on(false)?;
         let (mut x, mut y) = (event.x_transformed(1), event.y_transformed(1));
-        if crate::rotation::turns(i) {
+        if self.turns(i) {
             (x, y) = self.rotation.current.to_screen(x, y);
         }
         let geo = self.space.output_geometry(&self.displays.list[i].output)?;
@@ -526,7 +526,7 @@ impl Subline {
     /// built-in display, which may be turned.
     fn pen_turn(&self) -> crate::rotation::Rotation {
         self.touch_display_on(false)
-            .filter(|&i| crate::rotation::turns(i))
+            .filter(|&i| self.turns(i))
             .map_or(crate::rotation::Rotation::Normal, |_| self.rotation.current)
     }
 

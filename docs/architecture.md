@@ -470,7 +470,7 @@ graph TB
 | 줌아웃해 격자 전체를 보는 오버뷰의 다음 단계 | **whole** (`overview-whole` 동작, `set_whole`·`whole_stage`, 설정 `overview.whole_*`, IPC `whole`), UI로는 한눈에 보기 | |
 | 디스플레이의 보이는 사각형 | **Viewport** (`viewport()`, `main_viewport()`) | 옛 `view()`·`main_view`. 지역 변수 `view`는 남았다 |
 | 창이 놓이는 사각형 | **work area** (`work_area()`, 네 변의 `insets()`) | 옛 `TOP_BAR_H` 직접 사용 |
-| 주 디스플레이 | **main** (`main_output`, `is_main`. 가속도계를 따라 도는 것은 내장 패널인 첫 디스플레이뿐이라 `rotation::turns(i)`, 터치는 `turned_touch`) | 옛 `primary_output`·`is_primary`. IPC `OutputInfo.primary`는 클라이언트를 위해 그대로 |
+| 주 디스플레이 | **main** (`main_output`, `is_main`. 가속도계를 따라 도는 것은 내장 패널(`builtin`)뿐이라 `turns(i)`, 터치는 `turned_touch`. 패널이 꺼져 모니터가 첫 디스플레이가 되어도 모니터는 돌지 않는다) | 옛 `primary_output`·`is_primary`. IPC `OutputInfo.primary`는 클라이언트를 위해 그대로 |
 | 보기가 쉬는 자리 | **rest** (`displays::Rest`, `Desk.last_rest`) | 옛 `Desk.settled`. `settled`는 움직임이 멎었는지(`Slide::settled`, `motion::SETTLED`)만 뜻한다 |
 | 목표 위에 얹힌 움직임 | **motion** (`Slide.motion`, `Desk.motion`) | `tick_motion`이 프레임마다 한 번 민다 |
 | 키·제스처에 묶인 것 | **Bound** (`action.rs`) | 제스처가 시작한 곳에서 할 일은 `GestureBound`, 클라이언트가 묶은 전역은 `BoundMethod`(input-method)·`BoundManager`(output-management) |

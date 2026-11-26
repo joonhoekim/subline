@@ -3,8 +3,10 @@
 
 mod common;
 
-use common::Compositor;
-use subline_ipc::{Request, SwitchKind};
+use std::sync::atomic::Ordering;
+
+use common::{Compositor, wait_for};
+use subline_ipc::{OutputChange, Request, SwitchKind};
 
 fn transform(compositor: &Compositor) -> String {
     compositor.outputs().outputs[0].transform.clone()
@@ -131,4 +133,30 @@ fn the_lock_keeps_the_turn_and_is_set_over_ipc() {
     assert_eq!(transform(&compositor), "90");
     compositor.send(Request::RotationLock(Some(false)));
     assert_eq!(transform(&compositor), "normal");
+}
+
+#[test]
+fn a_monitor_left_alone_takes_touches_unturned() {
+    let compositor = Compositor::start("1520x952,1280x720");
+    sensor(&compositor, "bottom-up");
+    assert_eq!(transform(&compositor), "180");
+    compositor
+        .output_set(vec![OutputChange {
+            name: "headless".into(),
+            enabled: Some(false),
+            ..Default::default()
+        }])
+        .unwrap();
+    let _a = compositor.open("test.a", 0xffc02020);
+    let b = compositor.open("test.b", 0xff2040c0);
+    wait_for("b at half the monitor's width", || {
+        (b.drawn_width.load(Ordering::Relaxed) == 640).then_some(())
+    });
+    compositor.wait_still();
+    compositor.tap((0.25, 0.5));
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.a"),
+        "the panel's turn is not the monitor's"
+    );
 }
