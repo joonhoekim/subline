@@ -586,3 +586,46 @@ fn a_tile_put_into_a_full_drawer_trades_places_with_its_window() {
     let d = wait_for("into the first free drawer", || drawer(&c, 2).filter(|d| app(d) == Some("test.g")));
     assert!(!d.open);
 }
+
+/// The index of the display at hand.
+fn at_hand(c: &Compositor) -> usize {
+    c.state().displays.iter().position(|d| d.focused).unwrap()
+}
+
+#[test]
+fn on_two_displays_a_drawer_comes_out_where_it_is_asked_and_its_window_out_where_the_dock_is() {
+    let c = Compositor::start("1520x952,1280x720");
+    let _a = c.open("test.a", RED.0);
+    let _b = c.open("test.b", BLUE.0);
+    c.send(Request::SendToDrawer(1));
+    c.send(Request::Drawer(1));
+    let d = settled(&c, 1);
+    assert_eq!(d.display.as_deref(), Some("headless"));
+    c.send(Request::DrawerButton { drawer: 1, button: "hide".into() });
+    settled(&c, 1);
+
+    c.action(Action::FocusDisplayRight);
+    wait_for("the monitor at hand", || (at_hand(&c) == 1).then_some(()));
+    c.send(Request::Drawer(1));
+    let d = settled(&c, 1);
+    assert_eq!((d.open, d.display.as_deref()), (true, Some("headless-2")), "out on the display at hand");
+    assert!(d.rest[0] + d.rest[2] <= 1280 && d.rest[1] + d.rest[3] <= 720, "sized to that display: {:?}", d.rest);
+    c.send(Request::DrawerButton { drawer: 1, button: "hide".into() });
+    settled(&c, 1);
+
+    // Away, it was last out on the monitor; the panel's dock takes its window out onto the panel.
+    c.action(Action::FocusDisplayLeft);
+    wait_for("the panel at hand", || (at_hand(&c) == 0).then_some(()));
+    c.action(Action::ToggleDock);
+    let icon = docked(&c, 1);
+    let at = middle(&c, icon);
+    c.replay_events(&[(0, 0, "down", at)]);
+    c.wait_held();
+    c.replay_events(&[(700_000, 0, "up", at)]);
+    c.tap(c.at_px(((icon[0] + icon[2] / 2) as f64, (icon[1] - 12 - 42 - 56) as f64)));
+    wait_for("a tile again, on the panel", || (tiled(&c) == ["test.a", "test.b"]).then_some(()));
+    c.wait_still();
+    assert_eq!(at_hand(&c), 0, "the keyboard stays on the display whose dock was used");
+    let grids = c.state().grids;
+    assert_eq!(grids.iter().find(|g| g.display.as_deref() == Some("headless")).map(|g| g.windows.len()), Some(2), "both windows on the panel's grid: {grids:?}");
+}

@@ -273,9 +273,12 @@ impl Subline {
         self.drawers.has(window) || (self.dialogs.contains(window) && parent_of(window).is_some_and(|p| self.drawers.windows().any(|w| w.toplevel().unwrap().wl_surface() == &p)))
     }
 
-    /// The display the drawer holding `window` is out on, while it is.
+    /// The display the drawer holding `window`, or the window `window` is a dialog over, is out
+    /// on, while it is.
     pub fn drawer_display(&self, window: &Window) -> Option<usize> {
-        let slot = &self.drawers.slots[self.drawers.slot_of(window)?];
+        let parent = parent_of(window).filter(|_| self.dialogs.contains(window));
+        let i = self.drawers.slot_of(window).or_else(|| self.drawers.held().find(|(_, w)| Some(w.toplevel().unwrap().wl_surface()) == parent.as_ref()).map(|(i, _)| i))?;
+        let slot = &self.drawers.slots[i];
         slot.output.as_ref().filter(|_| slot.out()).and_then(|o| self.displays.index(o))
     }
 
@@ -523,8 +526,8 @@ impl Subline {
         self.home_gives_way();
     }
 
-    /// The window of drawer `i` becomes a tile of the cell at hand on the drawer's display, and
-    /// the drawer, empty, goes away.
+    /// The window of drawer `i` becomes a tile of the cell at hand, on the display the drawer is
+    /// out on or, away, the display at hand; the drawer, empty, goes away.
     pub fn drawer_take_out(&mut self, i: usize) -> bool {
         let Some(window) = self.drawers.slots[i].window.take() else { return false };
         tracing::debug!(drawer = i + 1, window = window_id(&window), "window out of a drawer");
@@ -533,8 +536,8 @@ impl Subline {
             self.drawers.keys = None;
         }
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        let output = self.drawers.slots[i].output.clone().filter(|o| self.drawers.slots[i].out() && self.displays.index(o).is_some());
         self.drawers.slots[i].shown.aim(false, now, omega);
-        let output = self.drawers.slots[i].output.clone().filter(|o| self.displays.index(o).is_some());
         match output {
             Some(output) => {
                 self.focus_output(&output);
