@@ -16,7 +16,7 @@ use crate::{
 };
 use crate::{
     look::pal,
-    theme::{FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL},
+    theme::{FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL, RADIUS_LARGE},
 };
 
 const TILE_FONT: f32 = 28.0;
@@ -24,8 +24,7 @@ const TILE_FONT: f32 = 28.0;
 const CLOCK_GAP: i32 = 12;
 /// How far home sits below its place while it fades in, rising as it comes.
 const RISE: f64 = 40.0;
-/// Home as a panel over windows: its corners, and how dark the windows around it go.
-const PANEL_RADIUS: i32 = 20;
+/// Home as a panel over windows: how dark the windows around it go.
 const PANEL_DIM: f64 = 0.5;
 
 impl Home {
@@ -299,7 +298,7 @@ impl Home {
                     draw.paint,
                     &mut *draw.renderer,
                     card,
-                    crate::parts::radius(PANEL_RADIUS),
+                    crate::parts::radius(RADIUS_LARGE),
                     [r, g, b, 255],
                     scale,
                     (slot.alpha * share) as f32,

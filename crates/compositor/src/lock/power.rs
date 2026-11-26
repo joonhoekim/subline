@@ -1,17 +1,16 @@
 //! The own lock's power menu: a button in the corner, and under it sleep, restart and power
 //! off, each held to do it. A locked tablet is put to sleep or turned off without its password.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use smithay::utils::{Logical, Point, Rectangle};
 use subline_gesture::TouchEvent;
 use subline_i18n::tr;
 
 use super::draw::{ACCENT, Align, FG, FIELD, Item, Items, MUTED, px, svg, unit};
-use crate::{providers::SystemCommand, state::Subline, surfaces::Here, touch::LongPress};
-
-/// As control center's power menu holds.
-const HOLD: Duration = Duration::from_millis(500);
+use crate::{
+    providers::SystemCommand, state::Subline, surfaces::Here, theme::LONG_PRESS, touch::LongPress,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -210,7 +209,7 @@ impl Subline {
                     return false;
                 } else if let Some((act, _)) = l.rows.iter().find(|(_, r)| on(r)) {
                     let press =
-                        LongPress::arm(&self.loop_handle, HOLD, *act, |state, press, act| {
+                        LongPress::arm(&self.loop_handle, LONG_PRESS, *act, |state, press, act| {
                             state.lock_power_held(press, act)
                         });
                     self.lock.power.hold = Some((*act, press));

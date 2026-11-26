@@ -25,14 +25,13 @@ use crate::{
     render::ShellElement,
     state::Subline,
     surfaces::{Draw, Here},
-    theme::{FONT, FONT_SMALL},
+    theme::{FONT, FONT_SMALL, RADIUS_LARGE},
 };
 
 const MARGIN: i32 = 16;
 const PAD: i32 = 16;
 const GAP: i32 = 10;
 const MAX_W: i32 = 420;
-const RADIUS: i32 = 20;
 const HEAD_H: i32 = 44;
 const FIELD_H: i32 = 48;
 const CHIP_H: i32 = 40;
@@ -783,7 +782,7 @@ impl Subline {
                 }
             }
         }
-        canvas.card(card.rect, RADIUS, p.panel_bg, 1.0);
+        canvas.card(card.rect, RADIUS_LARGE, p.panel_bg, 1.0);
         // It fades in rising to its place.
         let alpha = shown as f32;
         let rise = Point::<i32, Logical>::from((0, ((1.0 - shown) * RISE).round() as i32));
