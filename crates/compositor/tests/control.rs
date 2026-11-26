@@ -729,3 +729,34 @@ fn a_vpn_that_does_not_come_up_is_told() {
     assert_eq!(told.app, "VPN", "{told:?}");
     wait_for("off again", || (tile(&c, "vpn")? == (Some(false), "꺼짐".into())).then_some(()));
 }
+
+#[test]
+fn a_click_on_a_status_glyph_opens_where_it_is_changed_and_the_wheel_turns_the_sound() {
+    let (c, system) = with_system("spots", "1280x800", &[]);
+    wait_for("the sound read for the top bar", || c.state().status.iter().any(|s| s == "volume-2").then_some(()));
+    c.wait_still();
+    let over = |name: &str| {
+        let (x, w) = wait_for(name, || c.state().displays[0].top_bar_spots.iter().find(|s| s.0 == name).map(|s| (s.1, s.2)));
+        let [px, py] = c.outputs().pointer;
+        c.pointer_by(x as f64 + w as f64 / 2.0 - px, 16.0 - py);
+    };
+    over("sound");
+    c.click();
+    wait_for("the sound's detail", || (detail(&c)? == "sound").then_some(()));
+    c.wait_still();
+    c.click();
+    wait_for("in again by the same click", || (!c.state().control_center && !c.state().animating).then_some(()));
+
+    c.send(subline_ipc::Request::PointerAxis { dx: 0.0, dy: -30.0 });
+    wait_for("a step up by the wheel", || system.wpctl_log().contains("set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+").then_some(()));
+    assert!(!c.state().control_center, "the wheel opens nothing");
+
+    over("wifi");
+    c.click();
+    wait_for("the networks", || (detail(&c)? == "wifi").then_some(()));
+    c.wait_still();
+    over("clock");
+    c.click();
+    wait_for("the calendar", || (c.state().notifications && c.state().panel_tab == "calendar").then_some(()));
+}
+

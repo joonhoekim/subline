@@ -1118,6 +1118,7 @@ impl Subline {
                     top_bar_more,
                     top_bar_monitor: self.displays.list[i].desk.top_bar.monitor.filter(|_| self.top_bar_reserve() > 0),
                     top_bar_clipboard: self.displays.list[i].desk.top_bar.clipboard.filter(|_| self.top_bar_reserve() > 0),
+                    top_bar_spots: self.displays.list[i].desk.top_bar.spots.iter().filter(|_| self.top_bar_reserve() > 0).map(|(spot, x, w)| (format!("{spot:?}").to_lowercase(), *x, *w)).collect(),
                     move_map: self.move_map_state(i),
                     move_maps: self.displays.list[i].desk.moves.map.shows,
                     grid_fades: self.displays.list[i].desk.moves.fades,

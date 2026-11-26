@@ -42,8 +42,8 @@ pub enum Consumer {
     TopBar,
     /// The top bar's readings.
     TopBarMonitor,
-    /// The top bar's mark of a muted microphone.
-    TopBarMic,
+    /// The top bar's sound glyph and its mark of a muted microphone.
+    TopBarAudio,
     ControlCenter,
     /// The panel's system monitor tab.
     Monitor,
@@ -68,7 +68,7 @@ impl Consumer {
     const ALL: [Consumer; 13] = [
         Consumer::TopBar,
         Consumer::TopBarMonitor,
-        Consumer::TopBarMic,
+        Consumer::TopBarAudio,
         Consumer::ControlCenter,
         Consumer::Monitor,
         Consumer::Media,
@@ -87,7 +87,7 @@ impl Consumer {
         match self {
             Consumer::TopBar => (&[Battery, Backlight, Network, Bluetooth, Tray], Duration::from_secs(5)),
             Consumer::TopBarMonitor => (&[Monitor], Duration::from_secs(2)),
-            Consumer::TopBarMic => (&[Audio], Duration::from_secs(5)),
+            Consumer::TopBarAudio => (&[Audio], Duration::from_secs(5)),
             Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media, Vpn], Duration::from_secs(2)),
             Consumer::Monitor => (&[Monitor, Sensors, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),

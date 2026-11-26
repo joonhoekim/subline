@@ -751,8 +751,8 @@ impl Subline {
         self.providers_watch(Consumer::TopBar, (!self.power.display_off) as usize);
         let bars = if shown && self.top_bar_reserve() > 0 && self.settings.flag("top_bar.monitor") { (0..self.displays.list.len()).filter(|&d| !self.top_bar_covered(d)).count() } else { 0 };
         self.providers_watch(Consumer::TopBarMonitor, bars);
-        let mic = shown && self.top_bar_reserve() > 0 && self.settings.text("top_bar.marks").split([',', ' ']).any(|w| w == "mic");
-        self.providers_watch(Consumer::TopBarMic, mic as usize);
+        let audio = shown && self.top_bar_reserve() > 0 && self.settings.text("top_bar.marks").split([',', ' ']).any(|w| w == "mic" || w == "volume");
+        self.providers_watch(Consumer::TopBarAudio, audio as usize);
         self.providers_watch(Consumer::Media, media);
         let mut calendars: Vec<_> = if shown { self.panels().filter(|p| p.sees_page(&tabs, PageId::Calendar, now)).map(|p| p.calendar_days(now)).collect() } else { Vec::new() };
         // The own lock screen shows today, and the battery.
