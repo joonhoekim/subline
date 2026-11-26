@@ -322,3 +322,117 @@ impl Subline {
 pub fn default_cell((rows, columns): (usize, usize)) -> usize {
     rows / 2 * columns + columns / 2
 }
+
+#[cfg(test)]
+mod tests {
+    use subline_config::Settings;
+    use subline_gesture::{Config, EdgeZone, PadConfig, Zone};
+
+    #[test]
+    fn the_recognizers_defaults_are_the_knobs_defaults() {
+        let (s, c) = (Settings::default(), Config::default());
+        let numbers = [
+            ("gesture.edge_mm", s.number("gesture.edge_mm"), c.edge_mm),
+            (
+                "gesture.decision_window_ms",
+                s.number("gesture.decision_window_ms") * 1000.0,
+                c.decision_window_us as f64,
+            ),
+            (
+                "gesture.move_threshold_mm",
+                s.number("gesture.move_threshold_mm"),
+                c.move_threshold_mm,
+            ),
+            (
+                "gesture.pinch_mm",
+                s.number("gesture.pinch_mm"),
+                c.pinch_threshold_mm,
+            ),
+            (
+                "gesture.spring_omega",
+                s.number("gesture.spring_omega"),
+                c.spring_omega,
+            ),
+            (
+                "gesture.projection_decel_s",
+                s.number("gesture.projection_decel_s"),
+                c.projection_decel_s,
+            ),
+            (
+                "gesture.commit_fraction",
+                s.number("gesture.commit_fraction"),
+                c.commit_fraction,
+            ),
+            (
+                "gesture.commit_mm",
+                s.number("gesture.commit_mm"),
+                c.commit_mm,
+            ),
+            (
+                "gesture.dock_mm",
+                s.number("gesture.dock_mm"),
+                c.dock_threshold_mm,
+            ),
+            ("gesture.home_mm", s.number("gesture.home_mm"), c.home_mm),
+            (
+                "gesture.flick_mm_s",
+                s.number("gesture.flick_mm_s"),
+                c.edge_flick_mm_s,
+            ),
+            (
+                "gesture.keyboard_mm",
+                s.number("gesture.keyboard_mm"),
+                c.keyboard_mm,
+            ),
+            (
+                "touchpad.gesture_distance",
+                s.number("touchpad.gesture_distance"),
+                PadConfig::default().distance,
+            ),
+        ];
+        let mut differ: Vec<String> = numbers
+            .iter()
+            .filter(|(_, knob, field)| (knob - field).abs() > 1e-9)
+            .map(|(key, knob, field)| format!("{key}: knob {knob}, recognizer {field}"))
+            .collect();
+        for (key, knob, field) in [
+            (
+                "gesture.bottom_overview",
+                s.flag("gesture.bottom_overview"),
+                c.bottom_overview,
+            ),
+            ("shell.edges", s.flag("shell.edges"), c.edges),
+        ] {
+            if knob != field {
+                differ.push(format!("{key}: knob {knob}, recognizer {field}"));
+            }
+        }
+        for zone in EdgeZone::ALL {
+            let (first, last) = c.zones.0[zone.edge as usize];
+            let bound = match zone.zone {
+                Zone::First => Some((format!("edges.{}_end", zone.name()), first)),
+                Zone::Last => Some((format!("edges.{}_start", zone.name()), last)),
+                Zone::Center => None,
+            };
+            if let Some((key, field)) = bound
+                && (s.number(&key) - field).abs() > 1e-9
+            {
+                differ.push(format!(
+                    "{key}: knob {}, recognizer {field}",
+                    s.number(&key)
+                ));
+            }
+            let key = format!("edges.{}", zone.name());
+            let knob =
+                crate::action::edge_binding(s.text(&key)).map(|b| b.map(|(action, _)| action));
+            if knob != Ok(c.action_of(zone)) {
+                differ.push(format!(
+                    "{key}: knob {:?} is {knob:?}, recognizer {:?}",
+                    s.text(&key),
+                    c.action_of(zone)
+                ));
+            }
+        }
+        assert!(differ.is_empty(), "{differ:#?}");
+    }
+}

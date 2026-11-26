@@ -21,7 +21,10 @@ fn every_key_the_code_reads_is_a_knob() {
                 ".flag(\"",
                 ".choice(\"",
                 ".color(\"",
+                ".text(\"",
                 ".is_set(\"",
+                ".value(\"",
+                ".set(\"",
             ] {
                 for (at, _) in text.match_indices(call) {
                     let rest = &text[at + call.len()..];
@@ -35,6 +38,16 @@ fn every_key_the_code_reads_is_a_knob() {
                         unknown.push(format!("{}: {key}", path.display()));
                         continue;
                     };
+                    let kind_fits = match call {
+                        ".number(\"" => matches!(knob.kind, Kind::Number { .. }),
+                        ".flag(\"" => matches!(knob.kind, Kind::Bool),
+                        ".color(\"" => matches!(knob.kind, Kind::Color),
+                        ".text(\"" => matches!(knob.kind, Kind::Text),
+                        _ => true,
+                    };
+                    if !kind_fits {
+                        unknown.push(format!("{}: {key} is not read {call}", path.display()));
+                    }
                     if call != ".choice(\"" {
                         continue;
                     }
@@ -970,4 +983,345 @@ fn the_scale_is_written_even_at_its_default() {
             .contains("scale"),
         "taken out when asked"
     );
+}
+
+/// Writes `values` one after another from an empty file, reading each back; the last is the
+/// empty one, which leaves the file as bare as it began.
+fn reads_back<T: PartialEq + std::fmt::Debug>(
+    key: &str,
+    values: &[T],
+    write: impl Fn(&str, &T) -> Result<String, String>,
+    read: impl Fn(&Settings) -> T,
+) {
+    let mut text = String::new();
+    for value in values {
+        text = write(&text, value).unwrap();
+        let (s, warnings) = Settings::parse(&text);
+        assert!(warnings.is_empty(), "{key}: {warnings:?}\n{text}");
+        assert_eq!(read(&s), *value, "{key}:\n{text}");
+    }
+    assert_eq!(text, "version = 1\n", "{key}: the empty value takes it out");
+}
+
+#[test]
+fn every_list_the_file_holds_reads_back_as_written() {
+    use std::collections::BTreeMap;
+    let strings = |s: &[&str]| s.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+    reads_back(
+        "dock.pinned",
+        &[
+            strings(&["foot", "org.gnome.Nautilus"]),
+            strings(&["org.gnome.Calculator"]),
+            vec![],
+        ],
+        |t, v| edit_dock_pinned(t, v),
+        |s| s.dock_pinned.clone(),
+    );
+    reads_back(
+        "home.hidden",
+        &[
+            strings(&["a.desktop", "b.desktop"]),
+            strings(&["c.desktop"]),
+            vec![],
+        ],
+        |t, v| edit_home_hidden(t, v),
+        |s| s.home_hidden.clone(),
+    );
+    reads_back(
+        "control_center.order and hidden",
+        &[
+            Some(strings(&["keep_awake", "wifi", "lock"])),
+            Some(strings(&["torch"])),
+            Some(vec![]),
+            None,
+        ],
+        |t, v| edit_control_center_tiles(t, v.as_deref()),
+        |s| s.control_center_tiles.clone(),
+    );
+    for grid in 0..9 {
+        reads_back(
+            &format!("grid.names of grid {grid}"),
+            &[strings(&["메일", "", "web"]), strings(&["code"]), vec![]],
+            |t, v| edit_cell_names(t, grid, v),
+            |s| s.cell_names(grid).to_vec(),
+        );
+        reads_back(
+            &format!("grid.size of grid {grid}"),
+            &[Some((3, 5)), Some((1, 9)), None],
+            |t, v| edit_grid_size(t, grid, *v),
+            |s| s.grid_sizes.get(&(grid + 1)).copied(),
+        );
+    }
+    reads_back(
+        "keys.bind",
+        &[Some("home"), Some("spawn:foot"), None],
+        |t, v| edit_binding(t, "Mod+J", *v),
+        |s| match s.bindings.as_slice() {
+            [] => None,
+            [(combo, action)] if combo == "Mod+J" => Some(intern(action)),
+            more => panic!("one binding written, read {more:?}"),
+        },
+    );
+    reads_back(
+        "shaders.chain",
+        &[
+            strings(&["crt/crt", "~/paper.frag"]),
+            strings(&["mono"]),
+            vec![],
+        ],
+        |t, v| shaders::edit_chain(t, v),
+        |s| s.screen_shaders(),
+    );
+    reads_back(
+        "shaders.values",
+        &[Some(0.25), Some(4.0), None],
+        |t, v| shaders::edit_value(t, "crt/crt", "CURVE", *v),
+        |s| match s.shader_values("crt/crt") {
+            [] => None,
+            [(knob, v)] if knob == "CURVE" => Some(*v),
+            more => panic!("one value written, read {more:?}"),
+        },
+    );
+    let preset = |chain: &[&str], values: &[(&str, &str, f64)]| shaders::Preset {
+        chain: strings(chain),
+        values: values
+            .iter()
+            .fold(BTreeMap::new(), |mut all, (shader, knob, v)| {
+                all.entry(shader.to_string())
+                    .or_insert_with(Vec::new)
+                    .push((knob.to_string(), *v));
+                all
+            }),
+    };
+    reads_back(
+        "shaders.presets",
+        &[
+            Some(preset(
+                &["crt/crt", "mono"],
+                &[("crt/crt", "CURVE", 0.25), ("mono", "LEVEL", 2.0)],
+            )),
+            Some(preset(&["mono"], &[])),
+            None,
+        ],
+        |t, v: &Option<shaders::Preset>| {
+            let Some(p) = v else {
+                return shaders::delete_preset(t, "mine");
+            };
+            let mut t = shaders::edit_chain(t, &p.chain)?;
+            for (shader, values) in &p.values {
+                for (knob, v) in values {
+                    t = shaders::edit_value(&t, shader, knob, Some(*v))?;
+                }
+            }
+            t = shaders::save_preset(&t, "mine")?;
+            for (shader, values) in &p.values {
+                for (knob, _) in values {
+                    t = shaders::edit_value(&t, shader, knob, None)?;
+                }
+            }
+            shaders::edit_chain(&t, &[])
+        },
+        |s| s.shader_presets.get("mine").cloned(),
+    );
+    let saved = shaders::save_preset(
+        &shaders::edit_value(
+            &shaders::edit_chain("", &strings(&["crt/crt"])).unwrap(),
+            "crt/crt",
+            "CURVE",
+            Some(0.25),
+        )
+        .unwrap(),
+        "mine",
+    )
+    .unwrap();
+    let cleared = shaders::edit_value(
+        &shaders::edit_chain(&saved, &[]).unwrap(),
+        "crt/crt",
+        "CURVE",
+        None,
+    )
+    .unwrap();
+    let (s, _) = Settings::parse(&shaders::apply_preset(&cleared, "mine").unwrap());
+    assert_eq!(
+        (s.screen_shaders(), s.shader_values("crt/crt")),
+        (strings(&["crt/crt"]), &[("CURVE".to_owned(), 0.25)][..]),
+        "a preset applied is the chain and values it was saved from"
+    );
+    reads_back(
+        "look.<name>",
+        &[Some(0.5), Some(12.0), None],
+        |t, v| edit_look_tune(t, "glass", "blur", v.map(Turned::Number)),
+        |s| s.look_number("glass", "blur"),
+    );
+    reads_back(
+        "pip.rules",
+        &[
+            vec![
+                pip::Rule::new(Some("mpv"), None),
+                pip::Rule::new(None, Some("Video*")),
+            ],
+            vec![pip::Rule::new(Some("*vlc*"), Some(""))],
+            vec![],
+        ],
+        |t, v| pip::edit(t, v),
+        |s| s.pip_rules.clone(),
+    );
+    let command = |name: &str, run: &str, terminal| commands::Command {
+        name: name.into(),
+        run: run.into(),
+        terminal,
+    };
+    reads_back(
+        "home.commands",
+        &[
+            vec![
+                command("NAS", "ssh nas", true),
+                command("Edit", "gnome-text-editor", false),
+            ],
+            vec![command("Top", "htop", true)],
+            vec![],
+        ],
+        |t, v| commands::edit(t, v),
+        |s| s.commands.clone(),
+    );
+    let category = |name: &str, apps: &[&str]| categories::Category {
+        name: name.into(),
+        apps: strings(apps),
+    };
+    reads_back(
+        "home.categories",
+        &[
+            vec![
+                category("일", &["a.desktop", "b.desktop"]),
+                category("Empty", &[]),
+            ],
+            vec![category("Games", &["c.desktop"])],
+            vec![],
+        ],
+        |t, v| categories::edit(t, v),
+        |s| s.home_categories.clone(),
+    );
+    reads_back(
+        "background.image",
+        &["/a.png".to_owned(), "~/b c.jpg".to_owned(), String::new()],
+        |t, v| edit_background_image(t, v),
+        |s| s.background_image.clone(),
+    );
+    reads_back(
+        "touch.output",
+        &["DP-1".to_owned(), "Wacom|ABC|123".to_owned(), String::new()],
+        |t, v| edit_touch_output(t, v),
+        |s| s.touch_output.clone(),
+    );
+}
+
+#[test]
+fn every_key_the_code_builds_is_a_knob() {
+    use subline_gesture::{EdgeZone, Zone};
+    let mut built: Vec<(String, fn(&Kind) -> bool)> = Vec::new();
+    for zone in EdgeZone::ALL {
+        built.push((format!("edges.{}", zone.name()), |k| {
+            matches!(k, Kind::Text)
+        }));
+        let bound = match zone.zone {
+            Zone::First => Some(format!("edges.{}_end", zone.name())),
+            Zone::Last => Some(format!("edges.{}_start", zone.name())),
+            Zone::Center => None,
+        };
+        built.extend(bound.map(|key| {
+            (
+                key,
+                (|k| matches!(k, Kind::Number { .. })) as fn(&Kind) -> bool,
+            )
+        }));
+    }
+    for class in sound_pack::Class::ALL {
+        built.push((format!("keyboard.sound_{}", class.name()), |k| {
+            matches!(k, Kind::Choice(_))
+        }));
+        built.push((format!("keyboard.sound_{}_volume", class.name()), |k| {
+            matches!(k, Kind::Number { .. })
+        }));
+    }
+    assert_eq!(built.len(), 12 + 8 + 14);
+    let wrong: Vec<&str> = built
+        .iter()
+        .filter(|(key, fits)| !Knob::get(key).is_some_and(|k| fits(&k.kind)))
+        .map(|(key, _)| key.as_str())
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "built, but no knob of that kind: {wrong:?}"
+    );
+}
+
+#[test]
+fn every_literal_shaped_like_a_key_is_a_knob() {
+    let sections: std::collections::BTreeSet<&str> = KNOBS
+        .iter()
+        .filter_map(|k| k.key.split_once('.'))
+        .map(|(s, _)| s)
+        .collect();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let (mut seen, mut unknown) = (0, Vec::new());
+    let mut dirs = vec![root.join("compositor/src"), root.join("settings/src")];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for section in &sections {
+                let open = format!("\"{section}.");
+                for (at, _) in text.match_indices(&open) {
+                    let rest = &text[at + 1..];
+                    let Some(end) = rest.find(|c: char| {
+                        !(c.is_ascii_lowercase() || c.is_ascii_digit() || "._".contains(c))
+                    }) else {
+                        continue;
+                    };
+                    if !rest[end..].starts_with('"') {
+                        continue;
+                    }
+                    let key = &rest[..end];
+                    let before = text[..at].trim_end();
+                    // A prefix asked of a key, or a file's name.
+                    if before.ends_with("starts_with(") || before.ends_with("join(") {
+                        continue;
+                    }
+                    seen += 1;
+                    if Knob::get(key).is_none() {
+                        unknown.push(format!("{}: {key}", path.display()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(seen > 300, "the scan found the keys ({seen})");
+    assert!(unknown.is_empty(), "not in KNOBS: {unknown:?}");
+}
+
+#[test]
+fn the_edge_zones_are_the_recognizers() {
+    let recognizer: Vec<&str> = subline_gesture::EdgeZone::ALL
+        .iter()
+        .map(|z| z.name())
+        .collect();
+    assert_eq!(recognizer, bind::ZONES);
+    for zone in subline_gesture::EdgeZone::ALL {
+        assert_eq!(
+            subline_gesture::EdgeZone::from_name(zone.name()),
+            Some(zone)
+        );
+        assert!(
+            Knob::get(&format!("edges.{}", zone.name())).is_some(),
+            "{}",
+            zone.name()
+        );
+    }
 }

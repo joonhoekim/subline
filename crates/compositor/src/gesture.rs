@@ -842,3 +842,43 @@ pub fn carried(mut at: impl FnMut(f64) -> Option<f64>, progress: f64, velocity: 
         _ => 0.0,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Gesture;
+
+    #[test]
+    fn every_gesture_key_built_is_a_choice_knob() {
+        let all = [
+            Gesture::Left,
+            Gesture::Right,
+            Gesture::Up,
+            Gesture::Down,
+            Gesture::PinchIn,
+            Gesture::PinchOut,
+        ];
+        for gesture in all {
+            // A gesture added fails to compile here until it is in `all` too.
+            match gesture {
+                Gesture::Left
+                | Gesture::Right
+                | Gesture::Up
+                | Gesture::Down
+                | Gesture::PinchIn
+                | Gesture::PinchOut => {}
+            }
+        }
+        let mut missing = Vec::new();
+        for count in ["three", "four"] {
+            for gesture in all.into_iter().chain(all.map(Gesture::mirror)) {
+                let key = format!("gestures.{count}.{}", gesture.name());
+                if !subline_config::Knob::get(&key)
+                    .is_some_and(|k| matches!(k.kind, subline_config::Kind::Choice(_)))
+                {
+                    missing.push(key);
+                }
+            }
+        }
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+}

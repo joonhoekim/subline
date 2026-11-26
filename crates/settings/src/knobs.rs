@@ -1112,6 +1112,10 @@ mod tests {
         );
         assert_eq!(lock_style_label("e"), "E · 점");
         assert_eq!(lock_style_label("mine"), "mine (사용자 스타일)");
+        every_choice_has_words();
+    }
+
+    fn every_choice_has_words() {
         let mut bare = Vec::new();
         for knob in subline_config::KNOBS {
             let Kind::Choice(choices) = knob.kind else {
@@ -1132,5 +1136,10 @@ mod tests {
                 "{action} has words"
             );
         }
+    }
+
+    #[test]
+    fn every_choice_has_words_in_english_too() {
+        subline_i18n::with_lang(subline_i18n::Lang::En, every_choice_has_words);
     }
 }

@@ -1036,6 +1036,29 @@ mod tests {
     }
 
     #[test]
+    fn the_picture_names_the_zones_in_their_order() {
+        let zones: Vec<String> = subline_config::bind::ZONES
+            .iter()
+            .map(|z| format!("edges.{z}"))
+            .collect();
+        let drawn: Vec<&str> = EDGES.iter().flat_map(|e| e.zones).collect();
+        assert_eq!(drawn, zones);
+        for (e, edge) in EDGES.iter().enumerate() {
+            let [first, _, last] = [0, 1, 2].map(|i| subline_config::bind::ZONES[e * 3 + i]);
+            assert_eq!(
+                edge.bounds,
+                [format!("edges.{first}_end"), format!("edges.{last}_start")],
+                "{first}"
+            );
+            assert_eq!(
+                (edge.across, edge.first),
+                (e < 2, e % 2 == 0),
+                "top, bottom, left, right: {first}"
+            );
+        }
+    }
+
+    #[test]
     fn the_zones_group_is_told_from_the_knobs() {
         let page = crate::pages::PAGES
             .iter()

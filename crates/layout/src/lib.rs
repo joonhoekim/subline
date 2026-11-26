@@ -1173,6 +1173,7 @@ mod tests {
     #[test]
     fn operations_at_random_keep_the_model_whole() {
         let dirs = [Dir::Left, Dir::Right, Dir::Up, Dir::Down];
+        let mut landings = 0;
         for seed in 0..1000 {
             let mut rng = crate::bsp::tests::Rng::new(seed);
             let mut r: Layout<u32> = Layout::default();
@@ -1251,12 +1252,25 @@ mod tests {
                             2 => Landing::Share(target),
                             _ => Landing::Into(rng.below(r.cells().len() + 1)),
                         };
+                        let onto_maximized = matches!(landing, Landing::Swap(t) if r
+                            .locate(&t)
+                            .is_some_and(|(c, i)| r.cells()[c].maximized() && r.cells()[c].active_tile() == i));
                         let rect = r.drop_rect(Some(&w), &landing);
-                        r.drop_window(&w, &landing);
+                        let moved = r.drop_window(&w, &landing) && !onto_maximized;
                         if let Some((cell, _)) = rect {
                             assert!(
                                 cell < r.cells().len(),
                                 "seed {seed} step {step}: drop rect cell"
+                            );
+                        }
+                        if moved {
+                            landings += 1;
+                            let (cell, tile) = r.locate(&w).unwrap();
+                            let landed = (cell, r.tile_rects(&r.cells()[cell])[tile]);
+                            assert_eq!(
+                                rect,
+                                Some(landed),
+                                "seed {seed} step {step}: {landing:?} of {w} lands where it was shown"
                             );
                         }
                     }
@@ -1313,5 +1327,22 @@ mod tests {
                 );
             }
         }
+        assert!(
+            landings > 1000,
+            "drops compared with their preview: {landings}"
+        );
+    }
+
+    #[test]
+    #[ignore = "drop_rect shows a swap onto a maximized tile filling the cell; drop_window lets the maximize go"]
+    fn a_swap_onto_a_maximized_tile_lands_where_it_was_shown() {
+        let mut r = grid(1, 1);
+        r.add_window(1);
+        r.add_window(2);
+        assert!(r.toggle_maximize());
+        let shown = r.drop_rect(Some(&1), &Landing::Swap(2));
+        assert!(r.drop_window(&1, &Landing::Swap(2)));
+        let (cell, tile) = r.locate(&1).unwrap();
+        assert_eq!(shown, Some((cell, r.tile_rects(&r.cells()[cell])[tile])));
     }
 }
