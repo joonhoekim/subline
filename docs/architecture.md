@@ -374,7 +374,7 @@ sequenceDiagram
 | `Chooser` | `chooser.rs` | 전역 `chooser`(제 디스플레이를 든다. `Stage`: 답할 곳과 손가락을 든 `Asking`, 답하고 내려가는 `Going`) | 1 (떠 있는 디스플레이의 모든 손가락) |
 | `Capture` | `capture_mode.rs` | 전역 `capture_mode`(제 디스플레이를 든다) | 2 (그 디스플레이의 모든 손가락) |
 | `Picker` | `picker.rs` | 전역 `picker`(제 디스플레이를 든다, 찍어 둔 그림) | 3 (그 디스플레이의 모든 손가락) |
-| `Join` | `control_center/join.rs` | 전역 `join`(제 디스플레이를 든다: 고른 망이나 숨은 망, 보안, 두 칸의 글과 어느 칸인지, `Stage`: 손가락을 든 `Up`이나 나가는 `Going`) | 4 (그 디스플레이의 손가락, 화상 키보드 위의 것은 빼고) |
+| `Join` | `control_center/join.rs` | 전역 `join`(제 디스플레이를 든다: 무엇을 묻는지(`What`: 고른 망이나 숨은 망, 또는 핫스팟의 `HotspotAsk`), 보안, 두 칸의 글과 어느 칸인지, `Stage`: 손가락을 든 `Up`이나 나가는 `Going`) | 4 (그 디스플레이의 손가락, 화상 키보드 위의 것은 빼고) |
 | `Overlay` | `layers.rs` | 출력의 layer 지도 | 8 |
 | `TopBar` | `top_bar.rs` | `Desk.top_bar` | (클릭은 `TopBarClick`. 왼쪽 묶음(홈 동그라미, 디스플레이의 격자들, 번호 상자)은 `left()`가 `TopBarFacts.maps`에서 계산하고, 그리기·누르기·IPC의 `top_bar_grids`가 같은 것을 쓴다) |
 | `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` | `Desk.shell.panel`, 전역 `notes` | 7 (화상 키보드 위에 `Join` 카드가 떠 있는 디스플레이의 새 손가락은 받지 않는다: 키를 누르는 손가락이 패널을 닫지 않게) |
@@ -538,7 +538,7 @@ graph TB
 | 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴 | **tray** (제공 층의 `providers::tray`: `Tray`·`Item`·`Menu`·`TrayCommand`, 패널 탭의 `panel/tray/`: `TrayView`) | 항목의 상태는 `providers::tray::Status`(상단 바의 `status.rs`와 다르다) |
 | 셸이 찍는 사진의 대상(디스플레이, 모든 디스플레이, 창, 영역) | **shot** (`screenshot.rs`의 `Shot`, `Subline.shots`, IPC `shot`) | 클라이언트가 청하는 복사는 capture(`capture.rs`) |
 | 화면을 찍은 그림이 무엇을 담는지 | **Rendition** (`subline_ipc::Rendition`: 화면에 나간 그대로 `AsShown`(셰이더, 성능 그래프, 커서), 깨끗한 `Clean { cursor }`). 찍기를 청한 곳에서 정해 `output_elements`·`render_elements`·`surfaces_elements`로 내려 준다, IPC `screenshot`의 `rendition` | 옛 `screenshot`의 `shown`, 색 고르기의 `picker.snapping`, `Backend::shot_shaded`. `capture::Capture`는 클라이언트가 청한 복사 하나다 |
-| Wi-Fi 망에 이을 때 묻는 카드(비밀번호, 숨은 망의 이름과 보안) | **join** (`control_center/join.rs`의 `Join`, `Subline.join`, IPC 상태의 `join`) | 패널 위, 화상 키보드 위쪽 자리에 선다. 셸 입력란(`Field`)의 `WifiName`·`WifiPassword` |
+| Wi-Fi 망에 이을 때 묻는 카드(비밀번호, 숨은 망의 이름과 보안), 핫스팟을 켜기 전과 그 이름·비밀번호를 묻는 같은 카드 | **join** (`control_center/join.rs`의 `Join`, `Subline.join`, IPC 상태의 `join`) | 패널 위, 화상 키보드 위쪽 자리에 선다. 셸 입력란(`Field`)의 `WifiName`·`WifiPassword` |
 | 화면 공유로 무엇을 보낼지 고르는 판 | **chooser** (`chooser.rs`의 `Chooser`, `Subline.chooser`, IPC `choose-share`) | 포털의 것이 아니라 xdpw가 `subline msg`로 부른다 |
 | 화면의 픽셀 하나의 색을 고르는 판 | **picker** (`picker.rs`의 `Picker`, `Subline.picker`, 동작 `pick-color`, 상태 `picker`, IPC `pick-color`) | 화면 공유의 고르기는 chooser |
 | 무엇을 찍을지 화면 위에서 고르는 덮개 | **capture mode** (`capture_mode.rs`의 `CaptureMode`, `Subline.capture_mode`, 동작 `screenshot`, 상태 `capture`) | 끌면 영역, 누르면 창, 아래 막대 |

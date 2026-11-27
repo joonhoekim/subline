@@ -830,23 +830,18 @@ Surface Pro 9 도우미에 있던 기능을 컴포지터로 옮기고, Type Cove
 
 ## 84 핫스팟 타일
 
-control center의 `hotspot` 타일([control center](design/control-center.md#타일)). 가짜 NetworkManager로 headless 시험(`tests/control.rs`)을 했고 기기에는 아직 설치하지 않았다.
+control center의 `hotspot` 타일과 그 카드, 자세히([control center](design/control-center.md#핫스팟-확정)). 가짜 NetworkManager로 headless 시험(`tests/control.rs`)을 했고, 진짜 NetworkManager로는 아직 켜 보지 않았다(켜면 이 기기의 Wi-Fi가 끊긴다). 그림은 `~/subline-checks/hotspot/`.
 
 **해 볼 것**
 
 | 무엇 | 할 일 | 기대 결과 |
 | --- | --- | --- |
-| 핫스팟 | SP9에서 타일을 켠다 | 고리가 돌다 켜지고 아랫줄에 호스트 이름. 처음이면 이름과 비밀번호 알림. 폰에서 그 이름으로 붙어 인터넷이 되는지(유선·USB 테더링이 있을 때) |
-| 핫스팟 | 다시 눌러 끈다 | 원래 Wi-Fi로 저절로 돌아온다 |
+| 처음 켜기 | SP9에서 Wi-Fi가 이어진 채 타일을 누른다 | 카드에 "핫스팟을 켜면 Wi-Fi 연결이 끊겨요", 호스트 이름과 무작위 비밀번호. 칸을 눌러 고칠 수 있고 "켜기"를 누르면 고리가 돌다 켜진다. 카드의 글과 자리가 보기 좋은지 |
+| QR | 타일을 길게 눌러 자세히, 폰의 카메라로 QR을 찍는다 | 폰이 그 이름으로 붙는다(인터넷은 유선·USB 테더링이 있을 때). QR의 크기가 찍기에 넉넉한지 |
+| 바꾸기 | 켜진 채 자세히의 "이름과 비밀번호 바꾸기…"로 이름을 바꾼다 | 고리가 돌고 새 이름으로 다시 뜬다(진짜 NetworkManager가 `Update`와 다시 `ActivateConnection`을 받아 주는지는 여기서 처음 본다) |
+| 비밀번호 줄 | 자세히의 비밀번호 줄 | 점이었다가 누르면 보인다. "NetworkManager가 알려 주지 않아요"가 뜨면 권한이 없는 것 → 말할 것 |
+| 끄기 | 다시 눌러 끈다 | 원래 Wi-Fi로 저절로 돌아온다 |
 | dnsmasq | 켜기가 실패하면 | "켜지 못했어요" 알림에 dnsmasq를 보라는 말. NixOS의 NetworkManager가 dnsmasq를 갖고 있는지 |
-
-**정할 것**
-
-| 무엇 | 질문 | 지금(가장 단순한 것, `TODO(미결)`) |
-| --- | --- | --- |
-| 이름과 비밀번호 | SSID와 비밀번호를 어떻게 정할지 | SSID는 호스트 이름, 비밀번호는 처음 만들 때 무작위 12자를 한 번 알림으로 |
-| Wi-Fi가 끊김 | 켜면 Wi-Fi가 끊긴다는 것을 어떻게 알릴지 | 꺼져 있을 때 아랫줄 "켜면 Wi-Fi 연결이 끊겨요" |
-| 자세히 | 길게 눌러 SSID·비밀번호·QR을 보일지 | 없음 |
 
 ## 86 메모리와 정리
 
