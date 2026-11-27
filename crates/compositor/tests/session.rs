@@ -350,6 +350,63 @@ fn an_editors_windows_go_back_to_their_folders_cells() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn windows_coming_back_into_a_cell_take_their_places_without_sliding() {
+    let dir = std::env::temp_dir().join(format!("subline-session-still-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::create_dir_all(dir.join("applications")).unwrap();
+    let mut cells = vec![r#"{"active":0,"windows":[]}"#.to_owned(); 9];
+    cells[4] =
+        r#"{"active":0,"windows":[{"app_id":"test.a"},{"app_id":"test.b"}],"tiles":{"split":{"ratio":0.5,"first":"leaf","second":"leaf"}}}"#.to_owned();
+    let text = format!(
+        r#"{{"grids":[{{"active":4,"cells":[{}],"display":"subline|headless|0","size":[3,3]}}]}}"#,
+        cells.join(",")
+    );
+    fs::write(dir.join("subline/session.json"), text).unwrap();
+    for app in ["a", "b"] {
+        fs::write(
+            dir.join(format!("applications/test.{app}.desktop")),
+            "[Desktop Entry]\nType=Application\nName=T\nExec=true\n",
+        )
+        .unwrap();
+    }
+    fs::write(
+        dir.join("subline/config.toml"),
+        "version = 1\n[gesture]\nspring_omega = 8\n",
+    )
+    .unwrap();
+    let compositor = Compositor::new("1520x952")
+        .args(&["--session"])
+        .envs(&[
+            ("XDG_STATE_HOME", &dir),
+            ("XDG_DATA_HOME", &dir),
+            ("XDG_CONFIG_HOME", &dir),
+        ])
+        .start();
+
+    // b first: alone it has the cell, and a coming back puts it in the right half.
+    let springing = |c: &Compositor| !c.state().displays[0].settling.is_empty();
+    let mut windows = Vec::new();
+    for (n, app) in ["test.b", "test.a"].into_iter().enumerate() {
+        windows.push(TestWindow::open(&compositor.wayland, app, 0xff303030));
+        wait_for(app, || {
+            assert!(!springing(&compositor), "{app} comes and nothing slides");
+            let state = compositor.state();
+            (state.cells[4].tiles.len() == n + 1 && !state.animating).then_some(())
+        });
+    }
+    assert_eq!(tiles(&compositor), [["test.a", "test.b"]]);
+
+    drop(windows.pop());
+    wait_for(
+        "once all are back, a window going makes the other slide",
+        || springing(&compositor).then_some(()),
+    );
+    drop(windows);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// Do not disturb and the rotation lock are the person's, not the session's: a new session has
 /// them as they were left.
 #[test]
