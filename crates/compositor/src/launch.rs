@@ -35,9 +35,16 @@ const INITIAL_FONT: f32 = 28.0;
 /// A command with no card, waited for from home.
 pub struct Launch {
     started: Instant,
-    window: Option<u64>,
-    /// When it ended: the window drew, or the wait ran out. Nothing pulls to the cell view after.
-    end: Option<Instant>,
+    wait: Wait,
+}
+
+enum Wait {
+    /// For a window.
+    Window,
+    /// For window `id` to draw.
+    Draw(u64),
+    /// The window drew, or it will not come: nothing pulls to the cell view after.
+    Over,
 }
 
 /// A launched command that ended with a failure.
@@ -67,13 +74,19 @@ pub struct Coming {
     /// brings that window forward and opens none.
     token: Option<String>,
     pub card: Card,
-    filled: bool,
-    /// The window drew, or never did: the card fades from then.
-    end: Option<Instant>,
+    arrival: Arrival,
     buffer: Option<SolidColorBuffer>,
-    /// Both start on the first frame that shows them.
+    /// It starts on the first frame that shows it.
     grow: Option<Slide>,
-    fade: Option<Slide>,
+}
+
+enum Arrival {
+    Waiting,
+    /// Its window came and has not drawn.
+    Filled,
+    /// The window drew, or never did: the card fades from the next frame.
+    Ended,
+    Fading(Slide),
 }
 
 /// A tile with a card as laid out in the space: the tile, its cell, and whether its window is
@@ -92,7 +105,17 @@ pub struct Carded {
 impl Coming {
     /// Its window came.
     pub fn filled(&self) -> bool {
-        self.filled
+        match self.arrival {
+            Arrival::Waiting => false,
+            Arrival::Filled | Arrival::Ended | Arrival::Fading(_) => true,
+        }
+    }
+
+    fn ended(&self) -> bool {
+        match self.arrival {
+            Arrival::Waiting | Arrival::Filled => false,
+            Arrival::Ended | Arrival::Fading(_) => true,
+        }
     }
 }
 
@@ -225,11 +248,9 @@ impl Subline {
                             pid,
                             token,
                             card,
-                            filled: false,
-                            end: None,
+                            arrival: Arrival::Waiting,
                             buffer: None,
                             grow: None,
-                            fade: None,
                         });
                         // The wait's end comes with no frame to bring it.
                         let _ = self.loop_handle.insert_source(
@@ -251,8 +272,7 @@ impl Subline {
                     _ => {
                         self.launch = Some(Launch {
                             started,
-                            window: None,
-                            end: None,
+                            wait: Wait::Window,
                         })
                     }
                 }
@@ -267,7 +287,7 @@ impl Subline {
     fn launch_exited(&mut self, exit: Exit) {
         match exit.coming {
             Some(id) => {
-                let Some(coming) = self.comings.iter().find(|c| c.id == id && !c.filled) else {
+                let Some(coming) = self.comings.iter().find(|c| c.id == id && !c.filled()) else {
                     return;
                 };
                 let name = coming.card.name.clone();
@@ -283,11 +303,11 @@ impl Subline {
                 let Some(launch) = self
                     .launch
                     .as_mut()
-                    .filter(|l| l.started == exit.started && l.window.is_none() && l.end.is_none())
+                    .filter(|l| l.started == exit.started && matches!(l.wait, Wait::Window))
                 else {
                     return;
                 };
-                launch.end = Some(Instant::now());
+                launch.wait = Wait::Over;
                 tracing::warn!(code = exit.code, "launch: the command failed");
             }
         }
@@ -298,7 +318,7 @@ impl Subline {
     /// of, else the one waiting longest (an app may be started by another process than the
     /// command's: D-Bus activation, a single instance).
     pub fn coming_for(&self, client_pid: Option<u32>) -> Option<u64> {
-        let waiting = || self.comings.iter().filter(|c| !c.filled);
+        let waiting = || self.comings.iter().filter(|c| !c.filled());
         waiting()
             .find(|c| client_pid.is_some_and(|pid| comes_of(pid, c.pid)))
             .or_else(|| waiting().next())
@@ -318,7 +338,7 @@ impl Subline {
         }
         self.grids.get_mut(grid).fill(id, window.clone());
         if let Some(coming) = self.comings.iter_mut().find(|c| c.id == id) {
-            coming.filled = true;
+            coming.arrival = Arrival::Filled;
         }
         self.relayout();
         true
@@ -347,7 +367,7 @@ impl Subline {
     pub fn coming_of_app(&self, app: &str) -> Option<u64> {
         self.comings
             .iter()
-            .find(|c| !c.filled && c.card.app == app)
+            .find(|c| !c.filled() && c.card.app == app)
             .map(|c| c.id)
     }
 
@@ -366,7 +386,7 @@ impl Subline {
 
     /// Whether a tile waits for its window: the arrangement is not saved meanwhile.
     pub fn comings_wait(&self) -> bool {
-        self.comings.iter().any(|c| !c.filled)
+        self.comings.iter().any(|c| !c.filled())
     }
 
     /// The card of tile `id`, while it has one.
@@ -379,15 +399,15 @@ impl Subline {
     pub fn launch_window_added(&mut self, id: u64, first: bool) {
         let home = self.desk().shell.view == View::Home;
         match &mut self.launch {
-            Some(launch) if launch.window.is_none() && launch.end.is_none() && home => {
-                launch.window = Some(id)
-            }
+            Some(Launch {
+                wait: wait @ Wait::Window,
+                ..
+            }) if home => *wait = Wait::Draw(id),
             _ if !home => {}
             _ if first => {
                 self.launch = Some(Launch {
                     started: Instant::now(),
-                    window: Some(id),
-                    end: None,
+                    wait: Wait::Draw(id),
                 })
             }
             _ => {}
@@ -398,14 +418,14 @@ impl Subline {
     /// more, and the tile kept for its window goes.
     pub fn launch_raised(&mut self, token: &str) {
         if let Some(launch) = &mut self.launch
-            && launch.window.is_none()
+            && matches!(launch.wait, Wait::Window)
         {
-            launch.end.get_or_insert(Instant::now());
+            launch.wait = Wait::Over;
         }
         if let Some(id) = self
             .comings
             .iter()
-            .find(|c| !c.filled && c.token.as_deref() == Some(token))
+            .find(|c| !c.filled() && c.token.as_deref() == Some(token))
             .map(|c| c.id)
         {
             self.coming_remove(id);
@@ -413,18 +433,20 @@ impl Subline {
     }
 
     pub fn launch_window_drew(&mut self, id: u64) {
-        if let Some(coming) = self.comings.iter_mut().find(|c| c.id == id && c.filled) {
-            coming.end.get_or_insert(Instant::now());
+        if let Some(coming) = self.comings.iter_mut().find(|c| c.id == id && c.filled()) {
+            if !coming.ended() {
+                coming.arrival = Arrival::Ended;
+            }
             self.request_redraw();
             return;
         }
         let Some(launch) = &mut self.launch else {
             return;
         };
-        if launch.window != Some(id) || launch.end.is_some() {
+        if !matches!(launch.wait, Wait::Draw(drew) if drew == id) {
             return;
         }
-        launch.end = Some(Instant::now());
+        launch.wait = Wait::Over;
         self.set_view(View::Cell);
         self.relayout();
     }
@@ -432,25 +454,23 @@ impl Subline {
     pub fn launch_window_gone(&mut self, id: u64) {
         self.comings.retain(|c| c.id != id);
         if let Some(launch) = &mut self.launch
-            && launch.window == Some(id)
+            && matches!(launch.wait, Wait::Draw(gone) if gone == id)
         {
-            launch.end.get_or_insert(Instant::now());
+            launch.wait = Wait::Over;
         }
     }
 
     pub fn launch_tick(&mut self, now: Instant) {
         let omega = self.recognizer.config.spring_omega;
-        if self
-            .launch
-            .as_ref()
-            .is_some_and(|l| l.end.is_some() || now.duration_since(l.started) > LAUNCH_WAIT)
-        {
+        if self.launch.as_ref().is_some_and(|l| {
+            matches!(l.wait, Wait::Over) || now.duration_since(l.started) > LAUNCH_WAIT
+        }) {
             self.launch = None;
         }
         let late: Vec<u64> = self
             .comings
             .iter()
-            .filter(|c| !c.filled && now.duration_since(c.started) > LAUNCH_WAIT)
+            .filter(|c| !c.filled() && now.duration_since(c.started) > LAUNCH_WAIT)
             .map(|c| c.id)
             .collect();
         for id in late {
@@ -458,19 +478,18 @@ impl Subline {
             self.coming_remove(id);
         }
         for coming in &mut self.comings {
-            if coming.filled
-                && coming.end.is_none()
+            if matches!(coming.arrival, Arrival::Filled)
                 && now.duration_since(coming.started) > LAUNCH_WAIT
             {
-                coming.end = Some(now);
+                coming.arrival = Arrival::Ended;
+            }
+            if matches!(coming.arrival, Arrival::Ended) {
+                coming.arrival = Arrival::Fading(rising(now, omega));
             }
         }
-        self.comings.retain_mut(|c| {
-            c.end.is_none()
-                || !c
-                    .fade
-                    .get_or_insert_with(|| rising(now, omega))
-                    .settled(now, FADED)
+        self.comings.retain_mut(|c| match &mut c.arrival {
+            Arrival::Waiting | Arrival::Filled | Arrival::Ended => true,
+            Arrival::Fading(fade) => !fade.settled(now, FADED),
         });
     }
 
@@ -484,7 +503,7 @@ impl Subline {
         let now = Instant::now();
         self.comings
             .iter()
-            .any(|c| c.end.is_some() || c.grow.is_none_or(|grow| !grow.clone().settled(now, FADED)))
+            .any(|c| c.ended() || c.grow.is_none_or(|grow| !grow.clone().settled(now, FADED)))
     }
 
     /// The cards of the tiles on the display `here`: each over its tile, grown from the icon it
@@ -592,8 +611,11 @@ impl Subline {
                 .grow
                 .get_or_insert_with(|| rising(now, omega))
                 .value(now);
-            let alpha = shown
-                * (1.0 - coming.fade.map_or(0.0, |fade| fade.value(now))).clamp(0.0, 1.0) as f32;
+            let faded = match &coming.arrival {
+                Arrival::Waiting | Arrival::Filled | Arrival::Ended => 0.0,
+                Arrival::Fading(fade) => fade.value(now),
+            };
+            let alpha = shown * (1.0 - faded).clamp(0.0, 1.0) as f32;
             let from = coming.card.from;
             let lerp = |a: i32, b: i32| (a as f64 + (b - a) as f64 * grow).round() as i32;
             let rect = Rectangle::<i32, Logical>::new(
