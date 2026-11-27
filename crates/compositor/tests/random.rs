@@ -1,12 +1,17 @@
-//! Windows, grids and displays changed at random, in seeded sequences. The compositor checks its
-//! own invariants after each change in debug builds and dies when one breaks; the state it tells
-//! over IPC is checked here. The pointer moves but never clicks: a click on home starts an app.
+//! Windows, grids and displays changed at random, in seeded sequences: windows tiled, floating
+//! (pip), with a dialog, fullscreen and in drawers. The compositor checks its own invariants after
+//! each change in debug builds and dies when one breaks; the state it tells over IPC is checked
+//! here. The pointer moves but never clicks: a click on home starts an app.
 
 mod common;
 
 use std::sync::atomic::Ordering;
 
-use common::{Compositor, client::TestWindow, wait_for};
+use common::{
+    Compositor,
+    client::{Spec, TestWindow},
+    wait_for,
+};
 use subline_ipc::{Action, OutputChange, Request, ShellState, Socket};
 
 /// xorshift64*: each seed the same sequence on every run.
@@ -29,7 +34,7 @@ impl Rng {
     }
 }
 
-const ACTIONS: [Action; 17] = [
+const ACTIONS: [Action; 19] = [
     Action::FocusLeft,
     Action::FocusRight,
     Action::FocusUp,
@@ -47,7 +52,20 @@ const ACTIONS: [Action; 17] = [
     Action::FocusDefaultCell,
     Action::GrowTile,
     Action::ToggleFullscreen,
+    Action::SendToDrawer,
+    Action::ToggleDrawer,
 ];
+
+const DRAWER_BUTTONS: [&str; 4] = ["take-out", "maximize", "hide", "close"];
+
+/// How a window opened at random is: a tile, a browser's floating video (the built-in pip
+/// rule), or a tile with a dialog of its own.
+#[derive(Debug, Clone, Copy)]
+enum Opened {
+    Tile,
+    Pip,
+    Dialog,
+}
 
 /// Windows first: they hang up before the compositor goes.
 struct Run {
@@ -92,18 +110,85 @@ impl Run {
         }
     }
 
+    /// Every window the state places: in the grids, floating and in drawers.
+    fn placed(state: &ShellState) -> Vec<u64> {
+        state
+            .grids
+            .iter()
+            .flat_map(|g| g.windows.iter().copied())
+            .chain(state.pip.iter().map(|p| p.window.id))
+            .chain(
+                state
+                    .drawers
+                    .iter()
+                    .filter_map(|d| d.window.as_ref().map(|w| w.id)),
+            )
+            .collect()
+    }
+
+    fn open(&mut self, how: Opened) {
+        self.opened += 1;
+        let app = match how {
+            Opened::Pip => format!("firefox-random-{}", self.opened),
+            Opened::Tile | Opened::Dialog => format!("random-{}", self.opened),
+        };
+        self.log.push(format!("open {app} ({how:?})"));
+        let wayland = &self.compositor.wayland;
+        let window = match how {
+            Opened::Tile => TestWindow::open(wayland, &app, 0xff808080),
+            Opened::Pip => TestWindow::open_spec(
+                wayland,
+                &app,
+                0xff808080,
+                Spec {
+                    title: Some("Picture-in-Picture".into()),
+                    ..Default::default()
+                },
+            ),
+            Opened::Dialog => TestWindow::open_with_dialog(wayland, &app, 0xff808080),
+        };
+        wait_for("the window drawn", || {
+            (window.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+        });
+        self.windows.push(window);
+    }
+
     fn step(&mut self) {
         let outputs = self.outputs();
-        match self.rng.below(17) {
+        match self.rng.below(22) {
             0..=2 if self.windows.len() < 6 => {
-                self.opened += 1;
-                let app = format!("random-{}", self.opened);
-                self.log.push(format!("open {app}"));
-                let window = TestWindow::open(&self.compositor.wayland, &app, 0xff808080);
-                wait_for("the window drawn", || {
-                    (window.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
-                });
-                self.windows.push(window);
+                let how =
+                    *self
+                        .rng
+                        .pick(&[Opened::Tile, Opened::Tile, Opened::Pip, Opened::Dialog]);
+                self.open(how);
+            }
+            16 => {
+                let drawers = self.state().drawers.len();
+                let n = 1 + self.rng.below(drawers + 1);
+                self.send(Request::Drawer(n));
+            }
+            17 => {
+                let drawers = self.state().drawers;
+                if !drawers.is_empty() {
+                    let drawer = self.rng.pick(&drawers).drawer;
+                    let button = self.rng.pick(&DRAWER_BUTTONS).to_string();
+                    self.send(Request::DrawerButton { drawer, button });
+                }
+            }
+            18 => {
+                let ids = Self::placed(&self.state());
+                if !ids.is_empty() {
+                    let id = *self.rng.pick(&ids);
+                    self.send(Request::CloseWindow(id));
+                }
+            }
+            19 => {
+                let ids = Self::placed(&self.state());
+                if !ids.is_empty() {
+                    let id = *self.rng.pick(&ids);
+                    self.send(Request::FocusWindow(id));
+                }
             }
             3 => self.send(Request::Action(Action::CloseWindow)),
             4 => {
@@ -185,7 +270,7 @@ impl Run {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let state = loop {
             let state = self.state();
-            let held = state.grids.iter().map(|g| g.windows.len()).sum::<usize>();
+            let held = Self::placed(&state).len();
             if held == open(self) {
                 break state;
             }
@@ -196,21 +281,23 @@ impl Run {
                     .map(|g| (g.number, g.windows.clone()))
                     .collect();
                 self.fail(&format!(
-                    "{held} windows in the grids {grids:?}, {} open",
+                    "{held} windows placed (grids {grids:?}, {} floating, drawers {:?}), {} open",
+                    state.pip.len(),
+                    state
+                        .drawers
+                        .iter()
+                        .map(|d| d.window.as_ref().map(|w| w.id))
+                        .collect::<Vec<_>>(),
                     self.windows.len()
                 ));
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
         let mut problems = Vec::new();
-        let mut ids: Vec<u64> = state
-            .grids
-            .iter()
-            .flat_map(|g| g.windows.iter().copied())
-            .collect();
+        let mut ids = Self::placed(&state);
         ids.sort_unstable();
         if ids.windows(2).any(|w| w[0] == w[1]) {
-            problems.push("a window in two grids".to_owned());
+            problems.push("a window in two places".to_owned());
         }
         if !state.displays.is_empty() && state.displays.iter().filter(|d| d.focused).count() != 1 {
             problems.push("not one display focused".to_owned());
@@ -267,15 +354,15 @@ fn run(size: &str, configs: [&str; 2], seeds: std::ops::Range<u64>, steps: usize
 
 #[test]
 fn grids_and_displays_at_random() {
-    run("1520x952", [GRID, ROW], 0..4, 200);
+    run("1520x952", [GRID, ROW], 0..6, 200);
 }
 
 #[test]
 fn grids_on_two_displays_at_random() {
-    run("1520x952,1280x720", [TALL, GRID], 10..14, 200);
+    run("1520x952,1280x720", [TALL, GRID], 10..16, 200);
 }
 
 #[test]
 fn grids_on_a_turned_display_at_random() {
-    run("952x1520", [ONE, GRID], 20..24, 200);
+    run("952x1520", [ONE, GRID], 20..26, 200);
 }
