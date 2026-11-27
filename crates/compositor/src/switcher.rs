@@ -9,6 +9,7 @@ use smithay::{
     utils::{IsAlive, Logical, Point, Rectangle, Size},
 };
 
+use crate::theme::{SPACE_M, SPACE_S, SPACE_XL};
 use crate::{
     draw::{WindowApp, app_mark},
     home::Home,
@@ -23,9 +24,6 @@ use crate::{
 const CARD: i32 = 112;
 const CARD_H: i32 = 112;
 const ICON: i32 = 56;
-const GAP: i32 = 8;
-const PAD: i32 = 12;
-const MARGIN: i32 = 24;
 
 /// The modifiers that keep the strip up: those held when it came.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -224,10 +222,11 @@ impl Switcher {
         } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let area = cx.work_area();
-        let fits = ((area.size.w - 2 * MARGIN - 2 * PAD + GAP) / (CARD + GAP)).max(1) as usize;
+        let fits = ((area.size.w - 2 * SPACE_XL - 2 * SPACE_M + SPACE_S) / (CARD + SPACE_S)).max(1)
+            as usize;
         let (first, count) = shown(open.windows.len(), open.at, fits);
-        let width = count as i32 * (CARD + GAP) - GAP + 2 * PAD;
-        let height = CARD_H + 2 * PAD;
+        let width = count as i32 * (CARD + SPACE_S) - SPACE_S + 2 * SPACE_M;
+        let height = CARD_H + 2 * SPACE_M;
         let panel = Rectangle::<i32, Logical>::new(
             (
                 area.loc.x + (area.size.w - width) / 2,
@@ -263,7 +262,7 @@ impl Switcher {
                 continue;
             }
             let card = Rectangle::<i32, Logical>::new(
-                panel.loc + Point::from((PAD + (n - first) as i32 * (CARD + GAP), PAD)),
+                panel.loc + Point::from((SPACE_M + (n - first) as i32 * (CARD + SPACE_S), SPACE_M)),
                 (CARD, CARD_H).into(),
             );
             let info = crate::ipc::ipc_window(window);
@@ -296,7 +295,7 @@ impl Switcher {
             .value(now)
             .clamp(first as f64, (first + count - 1) as f64)
             - first as f64;
-        let x = panel.loc.x + PAD + (pick * (CARD + GAP) as f64).round() as i32;
+        let x = panel.loc.x + SPACE_M + (pick * (CARD + SPACE_S) as f64).round() as i32;
         elements.extend(put(
             paint.rounded(
                 Size::from((CARD, CARD_H)),
@@ -305,7 +304,7 @@ impl Switcher {
                 scale,
             ),
             renderer,
-            Point::from((x, panel.loc.y + PAD)),
+            Point::from((x, panel.loc.y + SPACE_M)),
         ));
         elements.extend(put(
             paint.rounded(panel.size, RADIUS_LARGE, pal().osd_bg, scale),

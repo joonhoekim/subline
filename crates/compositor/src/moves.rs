@@ -12,6 +12,7 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::look::{Role, role};
+use crate::theme::SPACE_S;
 use crate::{
     bsp::Dir,
     feedback::Cue,
@@ -28,7 +29,6 @@ const CELL_W: f64 = 34.0;
 const CELL_GAP: i32 = 5;
 const PAD: i32 = 14;
 const NUMBER_W: i32 = 26;
-const NUMBER_GAP: i32 = 8;
 const RADIUS: i32 = 14;
 const CELL_RADIUS: i32 = 3;
 const NUMBER_FONT: f32 = 22.0;
@@ -162,7 +162,7 @@ impl MoveMap {
         let map_w = columns as i32 * cell.w + (columns as i32 - 1) * CELL_GAP;
         let map_h = rows as i32 * cell.h + (rows as i32 - 1) * CELL_GAP;
         let size = Size::from((
-            2 * PAD + NUMBER_W + NUMBER_GAP + map_w,
+            2 * PAD + NUMBER_W + SPACE_S + map_w,
             2 * PAD + map_h.max(30),
         ));
         let side = self.side.value(now).round() as i32;
@@ -171,7 +171,7 @@ impl MoveMap {
             area.loc.y + (area.size.h as f64 * DOWN).round() as i32 - size.h,
         ));
         let top = loc.y + (size.h - map_h) / 2;
-        let left = loc.x + PAD + NUMBER_W + NUMBER_GAP + side;
+        let left = loc.x + PAD + NUMBER_W + SPACE_S + side;
         let cells = (0..rows * columns)
             .map(|i| {
                 Rectangle::new(

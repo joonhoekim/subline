@@ -17,6 +17,7 @@ use crate::icons::Icon;
 use crate::picture::Pixels;
 use crate::providers::TrayCommand;
 use crate::providers::tray::{Item, Node, Tray};
+use crate::theme::{ROW, SPACE_M};
 use crate::{
     motion::{Scroller, Slide},
     state::Subline,
@@ -25,13 +26,11 @@ use crate::{
     touch::{LongPress, TouchTrack},
 };
 
-const PAD: i32 = 12;
 const COLUMNS: i32 = 4;
 pub(super) const CELL_H: i32 = 84;
 const ICON: i32 = 40;
 const DOT: i32 = 8;
 pub(super) const HEAD_H: i32 = 48;
-pub(super) const ROW_H: i32 = 44;
 const SEPARATOR_H: i32 = 9;
 const MARK: i32 = 18;
 
@@ -48,13 +47,13 @@ pub(super) fn cells(
     width: i32,
     count: usize,
 ) -> Vec<Rectangle<i32, Logical>> {
-    let w = (width - 2 * PAD) / COLUMNS;
+    let w = (width - 2 * SPACE_M) / COLUMNS;
     (0..count as i32)
         .map(|i| {
             Rectangle::new(
                 (
-                    loc.x + PAD + (i % COLUMNS) * w,
-                    loc.y + PAD + (i / COLUMNS) * CELL_H,
+                    loc.x + SPACE_M + (i % COLUMNS) * w,
+                    loc.y + SPACE_M + (i / COLUMNS) * CELL_H,
                 )
                     .into(),
                 (w, CELL_H).into(),
@@ -64,7 +63,7 @@ pub(super) fn cells(
 }
 
 pub(super) fn grid_h(count: usize) -> i32 {
-    2 * PAD + (count.max(1) as i32 + COLUMNS - 1) / COLUMNS * CELL_H
+    2 * SPACE_M + (count.max(1) as i32 + COLUMNS - 1) / COLUMNS * CELL_H
 }
 
 /// A menu's head (back, and its name), then a row for each entry, from `loc`.
@@ -80,7 +79,7 @@ pub(super) fn rows(
     let mut y = loc.y + HEAD_H;
     let mut out = Vec::new();
     for (i, child) in node.map_or(&[][..], |n| &n.children[..]).iter().enumerate() {
-        let h = if child.separator { SEPARATOR_H } else { ROW_H };
+        let h = if child.separator { SEPARATOR_H } else { ROW };
         out.push((Rectangle::new((loc.x, y).into(), (width, h).into()), i));
         y += h;
     }
@@ -92,10 +91,10 @@ pub(super) fn menu_h(node: Option<&Node>) -> i32 {
         + node.map_or(0, |n| {
             n.children
                 .iter()
-                .map(|c| if c.separator { SEPARATOR_H } else { ROW_H })
+                .map(|c| if c.separator { SEPARATOR_H } else { ROW })
                 .sum::<i32>()
         })
-        + PAD / 2
+        + SPACE_M / 2
 }
 
 struct TrayTouch {
@@ -375,10 +374,10 @@ mod tests {
         assert_eq!(c[0], Rectangle::new((112, 62).into(), (120, CELL_H).into()));
         assert_eq!(c[3].loc.x, 112 + 3 * 120);
         assert_eq!(c[4].loc, Point::from((112, 62 + CELL_H)));
-        assert_eq!(grid_h(6), 2 * PAD + 2 * CELL_H);
+        assert_eq!(grid_h(6), 2 * SPACE_M + 2 * CELL_H);
         assert_eq!(
             grid_h(0),
-            2 * PAD + CELL_H,
+            2 * SPACE_M + CELL_H,
             "never nothing while it slides away"
         );
     }
@@ -407,15 +406,15 @@ mod tests {
                 .map(|(r, _)| (r.loc.y, r.size.h))
                 .collect::<Vec<_>>(),
             [
-                (10 + HEAD_H, ROW_H),
-                (10 + HEAD_H + ROW_H, SEPARATOR_H),
-                (10 + HEAD_H + ROW_H + SEPARATOR_H, ROW_H)
+                (10 + HEAD_H, ROW),
+                (10 + HEAD_H + ROW, SEPARATOR_H),
+                (10 + HEAD_H + ROW + SEPARATOR_H, ROW)
             ]
         );
         assert_eq!(
             menu_h(Some(&node)),
-            HEAD_H + 2 * ROW_H + SEPARATOR_H + PAD / 2
+            HEAD_H + 2 * ROW + SEPARATOR_H + SPACE_M / 2
         );
-        assert_eq!(menu_h(None), HEAD_H + PAD / 2, "not read yet");
+        assert_eq!(menu_h(None), HEAD_H + SPACE_M / 2, "not read yet");
     }
 }

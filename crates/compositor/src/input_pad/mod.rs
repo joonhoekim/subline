@@ -15,6 +15,7 @@ use smithay::{
 use subline_gesture::TouchEvent;
 use subline_i18n::tr;
 
+use crate::theme::SPACE_M;
 use crate::{
     look::{Role, pal, role},
     render::ShellElement,
@@ -25,7 +26,6 @@ use crate::{
 use trackpad::{Config, PadAction, Trackpad};
 
 const ROW_H: i32 = 48;
-const MARGIN: i32 = 12;
 const BOX: i32 = 28;
 const BADGE_GAP: i32 = 6;
 const GRID_GAP: i32 = 20;
@@ -432,7 +432,7 @@ impl Subline {
         let row_y = view.loc.y + self.top_bar_reserve();
         let toggle = Rectangle::new(
             (
-                view.loc.x + view.size.w - MARGIN - TOGGLE_W,
+                view.loc.x + view.size.w - SPACE_M - TOGGLE_W,
                 row_y + (ROW_H - TOGGLE_H) / 2,
             )
                 .into(),
@@ -441,11 +441,11 @@ impl Subline {
         let keys = self.input_pad.keys.then(|| self.osk_form_in(view).1);
         let bottom = keys.map_or(view.loc.y + view.size.h, |k| k.loc.y);
         let touchpad = Rectangle::new(
-            (view.loc.x + MARGIN, row_y + ROW_H).into(),
-            (view.size.w - 2 * MARGIN, bottom - MARGIN - row_y - ROW_H).into(),
+            (view.loc.x + SPACE_M, row_y + ROW_H).into(),
+            (view.size.w - 2 * SPACE_M, bottom - SPACE_M - row_y - ROW_H).into(),
         );
         let target = self.input_pad_target();
-        let mut x = view.loc.x + MARGIN;
+        let mut x = view.loc.x + SPACE_M;
         let mut grids = Vec::new();
         for grid in self.grids.numbers() {
             let layout = self.grids.get(grid);

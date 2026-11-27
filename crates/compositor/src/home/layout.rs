@@ -2,17 +2,18 @@ use smithay::utils::{Logical, Point, Rectangle};
 
 use super::{
     GROUP_END, GROUP_GAP, GROUP_NAME_GAP, GROUP_OUT, GROUP_RADIUS, GROUP_TITLE, Group, HEAD_H,
-    Home, ICON, PAD, ROW_H, SLOT,
+    Home, ICON, SLOT,
 };
+use crate::theme::{ROW_TALL, SPACE_L, SPACE_M, SPACE_S};
 use crate::tile::TileLayout;
 
+/// Between the frequent apps and every app, a rule in the middle.
+const RULE_GAP: i32 = SPACE_M;
 const WIDGET_H: i32 = 168;
 const SEARCH: (i32, i32) = (480, 44);
 const SEARCH_TOP: i32 = 106;
 /// The date's top under the clock's.
 pub const DATE_TOP: i32 = 70;
-/// Between the frequent apps and every app, a rule in the middle.
-const RULE_GAP: i32 = 12;
 
 pub(super) struct Slot {
     pub(super) icon: Rectangle<i32, Logical>,
@@ -262,7 +263,7 @@ pub fn frame(
         (view.size.w, (view.size.h - insets.top - dock).max(0)).into(),
     );
     let w = ((view.size.w as f64 * w).round() as i32)
-        .max(3 * SLOT.0 + 2 * PAD)
+        .max(3 * SLOT.0 + 2 * SPACE_L)
         .min(area.size.w);
     let h = ((view.size.h as f64 * h).round() as i32).min(area.size.h);
     let rect = Rectangle::new(
@@ -276,7 +277,7 @@ pub fn frame(
     Frame {
         view: rect,
         top: 0,
-        end: rect.loc.y + rect.size.h - PAD,
+        end: rect.loc.y + rect.size.h - SPACE_L,
         panel: true,
     }
 }
@@ -291,7 +292,7 @@ impl Frame {
                 date: 0,
                 search_top: 0,
                 search_h: widget.search_h,
-                grid: widget.search_h + PAD,
+                grid: widget.search_h + SPACE_L,
             },
             false => widget,
         }
@@ -303,18 +304,18 @@ impl Frame {
     }
 
     pub(super) fn columns(&self) -> i32 {
-        ((self.view.size.w - 2 * PAD) / SLOT.0).max(3)
+        ((self.view.size.w - 2 * SPACE_L) / SLOT.0).max(3)
     }
 }
 
 pub(super) fn search_box(frame: &Frame, text: f64) -> Rectangle<i32, Logical> {
     let view = frame.view;
-    let w = SEARCH.0.min(view.size.w - 2 * PAD);
+    let w = SEARCH.0.min(view.size.w - 2 * SPACE_L);
     let widget = frame.parts(text);
     Rectangle::new(
         (
             view.loc.x + (view.size.w - w) / 2,
-            view.loc.y + frame.top + PAD + widget.search_top,
+            view.loc.y + frame.top + SPACE_L + widget.search_top,
         )
             .into(),
         (w, widget.search_h).into(),
@@ -341,7 +342,7 @@ impl Home {
         let columns = frame.columns();
         let width = columns * SLOT.0;
         let left = view.loc.x + (view.size.w - width) / 2;
-        let top = view.loc.y + frame.top + PAD + frame.parts(facts.text).grid;
+        let top = view.loc.y + frame.top + SPACE_L + frame.parts(facts.text).grid;
         let bottom = frame.bottom(facts.keys);
         // A short display (800x600 at scale 2) leaves the apps no room under the clock.
         let area = Rectangle::new(
@@ -362,7 +363,10 @@ impl Home {
         let top = top + offset.round() as i32;
         let (mut y, mut line) = (0, 0);
         let row = |y: i32| {
-            Rectangle::<i32, Logical>::new((left + 8, top + y).into(), (width - 16, ROW_H).into())
+            Rectangle::<i32, Logical>::new(
+                (left + 8, top + y).into(),
+                (width - 16, ROW_TALL).into(),
+            )
         };
         let found = |first: bool| {
             facts
@@ -377,10 +381,10 @@ impl Home {
                 rect: row(y),
                 found: i,
             });
-            (y, line) = (y + ROW_H, line + 1);
+            (y, line) = (y + ROW_TALL, line + 1);
         }
         if y > 0 {
-            y += PAD / 2;
+            y += SPACE_S;
         }
         if facts.query.is_empty() && !facts.frequent.is_empty() {
             let frequent = &facts.frequent[..facts.frequent.len().min(columns as usize)];
@@ -433,7 +437,7 @@ impl Home {
                 rect: row(y),
                 found: i,
             });
-            (y, line) = (y + ROW_H, line + 1);
+            (y, line) = (y + ROW_TALL, line + 1);
         }
         sheet.height = y;
         sheet.min = (area.size.h - y).min(0) as f64;

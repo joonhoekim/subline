@@ -4,6 +4,7 @@
 use smithay::utils::{Logical, Rectangle, Size};
 use subline_sysinfo::Charge;
 
+use crate::theme::SPACE_XS;
 use crate::{
     look::pal,
     providers::{Bluetooth, MonitorSample, Network, Providers},
@@ -20,7 +21,6 @@ const OWN: i32 = 15;
 const GLYPH_GAP: i32 = 7;
 const PERCENT_GAP: i32 = 3;
 const CLOCK_GAP: i32 = 14;
-const ICON_GAP: i32 = 4;
 /// A frame around readings: how high, and its corners where the look's are round.
 const FRAME_H: i32 = 22;
 pub const FRAME_R: i32 = 7;
@@ -802,7 +802,7 @@ impl Status {
             );
             let icon = reading.icon.map(Glyph::size);
             let value = now.w.max(widest.w);
-            let inner = icon.map_or(0, |i| i.w + ICON_GAP) + value;
+            let inner = icon.map_or(0, |i| i.w + SPACE_XS) + value;
             let start = if monitor_w == 0 {
                 group
             } else {

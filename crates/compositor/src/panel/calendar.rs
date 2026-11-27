@@ -14,6 +14,7 @@ use subline_i18n::tr;
 use super::{PageInput, PageKit};
 use crate::motion::Slide;
 use crate::providers::Agenda;
+use crate::theme::{SPACE_L, SPACE_S};
 use crate::{
     look::pal,
     theme::{FONT, FONT_BODY, FONT_SMALL},
@@ -25,7 +26,6 @@ use crate::{
     time,
 };
 
-const PAD: i32 = 16;
 const HEAD_H: i32 = 44;
 const ARROW: i32 = 40;
 const WEEKDAYS_H: i32 = 24;
@@ -33,7 +33,6 @@ const CELL_H: i32 = 44;
 const DAY: i32 = 34;
 const DOT: i32 = 5;
 const DOTS: usize = 3;
-const LIST_GAP: i32 = 8;
 const LIST_HEAD_H: i32 = 30;
 pub(super) const ROW_H: i32 = 36;
 /// Rows of events under the month; the list keeps this height whatever the day.
@@ -69,8 +68,8 @@ pub(super) struct CalendarLayout {
 }
 
 pub(super) fn layout(loc: Point<i32, Logical>, width: i32) -> CalendarLayout {
-    let (x, inner) = (loc.x + PAD, width - 2 * PAD);
-    let mut y = loc.y + PAD / 2;
+    let (x, inner) = (loc.x + SPACE_L, width - 2 * SPACE_L);
+    let mut y = loc.y + SPACE_S;
     let previous = Rectangle::new((x, y + (HEAD_H - ARROW) / 2).into(), (ARROW, ARROW).into());
     let next = Rectangle::new(
         (x + inner - ARROW, previous.loc.y).into(),
@@ -84,13 +83,13 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32) -> CalendarLayout {
     let grid = Rectangle::new((x, y).into(), (inner, CELL_H * WEEKS as i32).into());
     y += grid.size.h;
     let slides = Rectangle::new((loc.x, top).into(), (width, y - top).into());
-    y += LIST_GAP;
+    y += SPACE_S;
     let list_head = Rectangle::new((x, y).into(), (inner, LIST_HEAD_H).into());
     y += LIST_HEAD_H;
     let rows = (0..ROWS as i32)
         .map(|i| Rectangle::new((x, y + i * ROW_H).into(), (inner, ROW_H).into()))
         .collect();
-    y += ROW_H * ROWS as i32 + PAD;
+    y += ROW_H * ROWS as i32 + SPACE_L;
     CalendarLayout {
         size: (width, y - loc.y).into(),
         title,
@@ -799,7 +798,7 @@ mod tests {
             "the days fill the grid"
         );
         assert!(l.list_head.loc.y >= l.grid.loc.y + l.grid.size.h);
-        assert_eq!(l.size.h, l.rows[ROWS - 1].loc.y + ROW_H + PAD - 82);
+        assert_eq!(l.size.h, l.rows[ROWS - 1].loc.y + ROW_H + SPACE_L - 82);
         assert_eq!(l.hit(Point::from((250.0, 110.0))), Some(Hit::Previous));
         assert_eq!(
             l.hit(cell(l.grid, 10).to_f64().loc + Point::from((5.0, 5.0))),

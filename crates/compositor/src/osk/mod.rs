@@ -35,7 +35,7 @@ use crate::{
     input::POINTER_SLOT,
     look::pal,
     status::Glyph,
-    theme::{FONT_SMALL, OSK_LONG_PRESS},
+    theme::{FONT_SMALL, OSK_LONG_PRESS, SPACE_M},
     touch::TouchTrack,
 };
 
@@ -94,7 +94,7 @@ const RADIUS: f64 = 0.14;
 /// Extra room between the lowest keys and the bottom-edge zone.
 const EDGE_GAP: i32 = 6;
 /// Space kept between the cursor and the keyboard when the cell view shifts up.
-const MARGIN: i32 = 12;
+const MARGIN: i32 = SPACE_M;
 const FONT: f32 = 20.0;
 /// 한/영, sent to an outside input method.
 const KEY_HANGEUL: u32 = 122;

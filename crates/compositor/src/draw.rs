@@ -7,6 +7,7 @@ use smithay::{
     utils::{Logical, Physical, Point, Rectangle, Size},
 };
 
+use crate::theme::SPACE_S;
 use crate::{
     home::Home,
     icons::{Icon, Icons},
@@ -166,7 +167,7 @@ pub const MENU_PAD: i32 = 6;
 const MENU_TITLE: i32 = 40;
 const MENU_ROW: i32 = 56;
 /// Between a menu and what it is for.
-pub const MENU_GAP: i32 = 8;
+pub const MENU_GAP: i32 = SPACE_S;
 
 /// A menu of `rows` finger-sized rows under its title, its panel `MENU_W` wide from `x`: above
 /// the line `y` when `up`, else below it. The panel and each row.

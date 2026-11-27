@@ -4,10 +4,11 @@ use smithay::utils::{Logical, Rectangle};
 use subline_gesture::Axis;
 use subline_ipc::View;
 
-use super::{DISPLAY_W, ROW_CLOSE_D, ROW_GAP, ROW_H, ROW_MARGIN, ROW_PAD, ROW_TEXT_GAP, TARGET_MM};
+use super::{DISPLAY_W, ROW_CLOSE_D, ROW_GAP, ROW_MARGIN, ROW_PAD, ROW_TEXT_GAP, TARGET_MM};
 use crate::geom::around;
 use crate::scene::Scene;
 use crate::theme::FONT_BODY;
+use crate::theme::ROW;
 use crate::{geom::inside, tile::Tile};
 
 const ROW_MIN_W: i32 = 180;
@@ -74,16 +75,15 @@ impl Scene<'_> {
         let width = (ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP + text_w + 2 * ROW_PAD)
             .clamp(ROW_MIN_W, ROW_MAX_W);
         let n = all.len() as i32;
-        let room = area.size.h - 2 * (ROW_H + 3 * ROW_GAP);
-        let per_column = ((room + ROW_GAP) / (ROW_H + ROW_GAP)).max(1);
+        let room = area.size.h - 2 * (ROW + 3 * ROW_GAP);
+        let per_column = ((room + ROW_GAP) / (ROW + ROW_GAP)).max(1);
         let group = match layout.grid() {
             (_, columns) if n <= per_column => columns,
             _ => usize::MAX,
         };
         let gaps = |i: usize| (i / group) as i32 * 2 * ROW_GAP;
         let shown = n.min(per_column);
-        let height =
-            shown * ROW_H + (shown - 1).max(0) * ROW_GAP + gaps(all.len().saturating_sub(1));
+        let height = shown * ROW + (shown - 1).max(0) * ROW_GAP + gaps(all.len().saturating_sub(1));
         let top = area.loc.y + (area.size.h - height) / 2;
         let landing = self.drag.and_then(|drag| {
             let (dx, dy) = if drag.axis == Axis::Horizontal {
@@ -101,13 +101,13 @@ impl Scene<'_> {
             .enumerate()
             .map(|(i, (ws, title))| {
                 let (column, line) = (i as i32 / per_column, i as i32 % per_column);
-                let y = top + line * (ROW_H + ROW_GAP) + gaps(i);
+                let y = top + line * (ROW + ROW_GAP) + gaps(i);
                 let row = Rectangle::new(
                     (view.loc.x + ROW_MARGIN + column * (width + ROW_MARGIN), y).into(),
-                    (width, ROW_H).into(),
+                    (width, ROW).into(),
                 );
                 let close = Rectangle::new(
-                    (row.loc.x + ROW_PAD, y + (ROW_H - ROW_CLOSE_D) / 2).into(),
+                    (row.loc.x + ROW_PAD, y + (ROW - ROW_CLOSE_D) / 2).into(),
                     (ROW_CLOSE_D, ROW_CLOSE_D).into(),
                 )
                 .to_f64();
@@ -149,17 +149,17 @@ impl Scene<'_> {
         let here = facts.here;
         let count = facts.owned.len() as i32;
         let bottom = view.loc.y + view.size.h;
-        let step = ROW_H + ROW_GAP;
+        let step = ROW + ROW_GAP;
         let (x, y, down) = match self.settings_row() {
             Some(settings) => (
                 settings.loc.x,
-                (settings.loc.y + ROW_H + 3 * ROW_GAP)
+                (settings.loc.y + ROW + 3 * ROW_GAP)
                     .min(bottom - ROW_MARGIN - count * step + ROW_GAP),
                 true,
             ),
             None => (
                 view.loc.x + ROW_MARGIN,
-                bottom - (crate::dock::height(self.band) + ROW_H) / 2,
+                bottom - (crate::dock::height(self.band) + ROW) / 2,
                 false,
             ),
         };
@@ -184,14 +184,14 @@ impl Scene<'_> {
                         new,
                         rect: Rectangle::new(
                             (x + named + n as i32 * step, y).into(),
-                            (ROW_H, ROW_H).into(),
+                            (ROW, ROW).into(),
                         ),
                     })
                     .collect();
                 let width = (named + chips.len().max(1) as i32 * step - ROW_GAP).max(ROW_MAX_W);
                 (
                     display,
-                    Rectangle::new((x, y).into(), (width, ROW_H).into()),
+                    Rectangle::new((x, y).into(), (width, ROW).into()),
                     chips,
                 )
             })
@@ -204,7 +204,7 @@ impl Scene<'_> {
         }
         let last = self.cell_rows().last()?.row;
         Some(Rectangle::new(
-            (last.loc.x, last.loc.y + ROW_H + 3 * ROW_GAP).into(),
+            (last.loc.x, last.loc.y + ROW + 3 * ROW_GAP).into(),
             last.size,
         ))
     }

@@ -18,6 +18,7 @@ use smithay::{
 use subline_gesture::{Axis, TouchEvent};
 use subline_ipc::View;
 
+use crate::theme::{SPACE_L, SPACE_M};
 use crate::{
     displays::Desk,
     home::Home,
@@ -30,19 +31,16 @@ use crate::{
 };
 
 const TILE: i32 = 52;
-const GAP: i32 = 12;
-const PAD: i32 = 12;
-const MARGIN: i32 = 16;
 
 /// From the screen's bottom to the dock's: its margin, or the bottom edge's band where that is
 /// taller, so that what shows as the dock is the dock's to touch.
 fn lift(band: i32) -> i32 {
-    MARGIN.max(band)
+    SPACE_L.max(band)
 }
 
 /// From the screen's bottom to the dock's top.
 pub fn height(band: i32) -> i32 {
-    lift(band) + TILE + 2 * PAD
+    lift(band) + TILE + 2 * SPACE_M
 }
 
 const DROP_KEY: &str = "\0drop";

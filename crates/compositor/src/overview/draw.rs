@@ -2,11 +2,10 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use subline_i18n::tr;
 use subline_ipc::View;
 
-use super::{
-    CLOSE_FONT, DISPLAY_W, GridFacts, Held, Overview, ROW_CLOSE_D, ROW_H, ROW_PAD, ROW_TEXT_GAP,
-};
+use super::{CLOSE_FONT, DISPLAY_W, GridFacts, Held, Overview, ROW_CLOSE_D, ROW_PAD, ROW_TEXT_GAP};
 use crate::look::{Role, role};
 use crate::scene::Scene;
+use crate::theme::ROW;
 use crate::{
     ipc::ipc_window,
     motion::Motion,
@@ -85,7 +84,7 @@ impl Overview {
             let label = paint.block(&title, FONT_BODY, pal().white, scale, block);
             let text_at = Point::from((
                 row.row.loc.x + ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP,
-                row.row.loc.y + (ROW_H - label.size.h) / 2,
+                row.row.loc.y + (ROW - label.size.h) / 2,
             ));
             elements.extend(label.shell(renderer, text_at, scale, shown));
             if !row.tiles.is_empty() {
@@ -104,7 +103,7 @@ impl Overview {
                     paint,
                     renderer,
                     row.row,
-                    ROW_H / 2,
+                    ROW / 2,
                     role(Role::OverviewClosing),
                     p,
                     scale,
@@ -117,7 +116,7 @@ impl Overview {
                     paint,
                     renderer,
                     row.row,
-                    ROW_H / 2,
+                    ROW / 2,
                     pal().osd_bg,
                     edge,
                     scale,
@@ -126,7 +125,7 @@ impl Overview {
             } else {
                 let bg = paint.rounded(
                     row.row.size,
-                    ROW_H / 2,
+                    ROW / 2,
                     if row.current {
                         role(Role::OverviewCurrent)
                     } else {
@@ -148,14 +147,11 @@ impl Overview {
         let rows = scene.grid_rows(|| facts);
         let mut chips: Vec<(usize, bool, Rectangle<i32, Logical>)> = Vec::new();
         if let Some((grid, at)) = dragged {
-            let size = Size::from((ROW_H, ROW_H));
+            let size = Size::from((ROW, ROW));
             chips.push((
                 grid,
                 false,
-                Rectangle::new(
-                    at.to_i32_round() - Point::from((ROW_H / 2, ROW_H / 2)),
-                    size,
-                ),
+                Rectangle::new(at.to_i32_round() - Point::from((ROW / 2, ROW / 2)), size),
             ));
         }
         chips.extend(
@@ -206,12 +202,12 @@ impl Overview {
                 let name = paint.fit(&names[*display], FONT_LABEL, DISPLAY_W - 2 * ROW_PAD);
                 let label = paint.label(&name, FONT_LABEL, pal().white, scale);
                 let at = band.loc
-                    + Point::from(((DISPLAY_W - label.size.w) / 2, (ROW_H - label.size.h) / 2));
+                    + Point::from(((DISPLAY_W - label.size.w) / 2, (ROW - label.size.h) / 2));
                 elements.extend(label.shell(renderer, at, scale, alpha));
                 let over = dragged.is_some_and(|(_, at)| band.to_f64().contains(at));
                 let tag = paint.rounded(
-                    (DISPLAY_W, ROW_H).into(),
-                    ROW_H / 2,
+                    (DISPLAY_W, ROW).into(),
+                    ROW / 2,
                     role(Role::OverviewButton),
                     scale,
                 );
@@ -219,7 +215,7 @@ impl Overview {
                 if dragged.is_some() {
                     let fill = paint.rounded(
                         band.size + Size::from((2 * ROW_PAD, 2 * ROW_PAD)),
-                        ROW_H / 2 + ROW_PAD,
+                        ROW / 2 + ROW_PAD,
                         if over {
                             role(Role::OverviewRaised)
                         } else {
@@ -240,13 +236,13 @@ impl Overview {
             let label = paint.label(&tr!("overview-settings"), FONT_BODY, pal().white, scale);
             let text_at = Point::from((
                 row.loc.x + ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP,
-                row.loc.y + (ROW_H - label.size.h) / 2,
+                row.loc.y + (ROW - label.size.h) / 2,
             ));
             elements.extend(label.shell(renderer, text_at, scale, alpha));
             let icon = Rectangle::new(
                 (
                     row.loc.x + ROW_PAD + (ROW_CLOSE_D - 20) / 2,
-                    row.loc.y + (ROW_H - 20) / 2,
+                    row.loc.y + (ROW - 20) / 2,
                 )
                     .into(),
                 (20, 20).into(),
@@ -266,7 +262,7 @@ impl Overview {
                 paint,
                 renderer,
                 row,
-                ROW_H / 2,
+                ROW / 2,
                 fill,
                 scale,
                 alpha,

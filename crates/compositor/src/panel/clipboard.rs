@@ -11,6 +11,7 @@ use subline_i18n::tr;
 
 use super::{PageInput, PageKit, Panel};
 use crate::clipboard::ClipFacts;
+use crate::theme::SPACE_M;
 use crate::{
     look::pal,
     theme::{FONT, FONT_SMALL, GIVE, RADIUS},
@@ -24,7 +25,6 @@ use crate::{
 };
 
 pub(super) const W: i32 = 380;
-const PAD: i32 = 12;
 const HEAD_H: i32 = 48;
 const ROW_H: i32 = 60;
 const ICON: i32 = 24;
@@ -80,7 +80,7 @@ fn facts<'a>(kit: &'a PageKit) -> &'a ClipFacts {
 
 fn rows_in_sight(cx: &Cx, count: usize) -> i32 {
     let room =
-        (cx.viewport.size.h - cx.insets.top - 2 * crate::control_center::MARGIN - HEAD_H - PAD)
+        (cx.viewport.size.h - cx.insets.top - 2 * crate::control_center::MARGIN - HEAD_H - SPACE_M)
             / ROW_H;
     (count.max(1) as i32).min(MOST_ROWS).min(room.max(1))
 }
@@ -101,7 +101,7 @@ impl Panel {
         let width = W.min(cx.viewport.size.w - 2 * crate::control_center::MARGIN);
         Size::from((
             width,
-            HEAD_H + rows_in_sight(cx, facts(kit).rows.len()) * ROW_H + PAD / 2,
+            HEAD_H + rows_in_sight(cx, facts(kit).rows.len()) * ROW_H + SPACE_M / 2,
         ))
     }
 
@@ -147,10 +147,10 @@ impl Panel {
             scale,
             LINE,
         );
-        let w = label.size.w + 2 * PAD;
+        let w = label.size.w + 2 * SPACE_M;
         Rectangle::new(
             (
-                rect.loc.x + rect.size.w - w - PAD / 2,
+                rect.loc.x + rect.size.w - w - SPACE_M / 2,
                 rect.loc.y + (HEAD_H - 32) / 2,
             )
                 .into(),
@@ -356,9 +356,9 @@ impl Panel {
         let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
 
         let head_w = if facts.total > 0 {
-            clear.loc.x - rect.loc.x - 2 * PAD
+            clear.loc.x - rect.loc.x - 2 * SPACE_M
         } else {
-            rect.size.w - 2 * PAD
+            rect.size.w - 2 * SPACE_M
         };
         let typing = !facts.filter.is_empty();
         let head = if typing {
@@ -380,14 +380,14 @@ impl Panel {
         let (w, h) = (l.size.w, l.size.h);
         elements.extend(l.shell(
             renderer,
-            Point::from((rect.loc.x + PAD, rect.loc.y + (HEAD_H - h) / 2)),
+            Point::from((rect.loc.x + SPACE_M, rect.loc.y + (HEAD_H - h) / 2)),
             scale,
             1.0,
         ));
         if typing {
             shapes.push((
                 Rectangle::new(
-                    (rect.loc.x + PAD + w + 3, rect.loc.y + (HEAD_H - 20) / 2).into(),
+                    (rect.loc.x + SPACE_M + w + 3, rect.loc.y + (HEAD_H - 20) / 2).into(),
                     (2, 20).into(),
                 ),
                 0,
@@ -415,8 +415,8 @@ impl Panel {
         }
         shapes.push((
             Rectangle::new(
-                (rect.loc.x + PAD, rect.loc.y + HEAD_H - 1).into(),
-                (rect.size.w - 2 * PAD, 1).into(),
+                (rect.loc.x + SPACE_M, rect.loc.y + HEAD_H - 1).into(),
+                (rect.size.w - 2 * SPACE_M, 1).into(),
             ),
             0,
             pal().track,
@@ -438,7 +438,7 @@ impl Panel {
                 pal().dim,
                 scale,
                 Block {
-                    width: rect.size.w - 2 * PAD,
+                    width: rect.size.w - 2 * SPACE_M,
                     lines: 1,
                     bold: false,
                 },
@@ -468,13 +468,13 @@ impl Panel {
             let when_w = when.size.w;
             rows.extend(when.shell(
                 renderer,
-                Point::from((r.loc.x + r.size.w - PAD - when_w, r.loc.y + 10)),
+                Point::from((r.loc.x + r.size.w - SPACE_M - when_w, r.loc.y + 10)),
                 scale,
                 1.0,
             ));
-            let text_x = r.loc.x + PAD + ICON + 12;
+            let text_x = r.loc.x + SPACE_M + ICON + 12;
             let block = Block {
-                width: (r.loc.x + r.size.w - PAD - when_w - 8 - text_x).max(1),
+                width: (r.loc.x + r.size.w - SPACE_M - when_w - 8 - text_x).max(1),
                 lines: 2,
                 bold: false,
             };
@@ -486,7 +486,7 @@ impl Panel {
                 1.0,
             ));
             let at = Rectangle::new(
-                (r.loc.x + PAD, r.loc.y + (ROW_H - ICON) / 2).into(),
+                (r.loc.x + SPACE_M, r.loc.y + (ROW_H - ICON) / 2).into(),
                 (ICON, ICON).into(),
             );
             if let Some(app) = &row.app {

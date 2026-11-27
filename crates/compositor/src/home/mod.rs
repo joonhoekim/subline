@@ -17,6 +17,7 @@ use std::{collections::HashMap, time::Instant};
 use smithay::utils::{Logical, Point, Rectangle};
 use subline_ipc::View;
 
+use crate::theme::{SPACE_M, SPACE_S};
 use crate::{
     bake::Bake,
     desktop,
@@ -30,9 +31,7 @@ use layout::{Pick, Sheet};
 
 const SLOT: (i32, i32) = (108, 116);
 const ICON: i32 = 60;
-const PAD: i32 = 16;
-/// A found row, its icon, a title over rows.
-const ROW_H: i32 = 52;
+/// A found row's icon, and a title over rows.
 const ROW_ICON: i32 = 32;
 const HEAD_H: i32 = 32;
 /// A category on the grid: the row its name takes (the box's top line through its middle), the
@@ -40,11 +39,11 @@ const HEAD_H: i32 = 32;
 const GROUP_TITLE: i32 = 30;
 const GROUP_RADIUS: i32 = 14;
 const GROUP_END: i32 = 6;
-const GROUP_GAP: i32 = 12;
+const GROUP_GAP: i32 = SPACE_M;
 /// Between the box's line and its name, each side.
 const GROUP_NAME_GAP: i32 = 6;
-/// How far a box reaches past its slots each side; the grid leaves `PAD` on either side.
-const GROUP_OUT: i32 = 8;
+/// How far a box reaches past its slots each side; the grid leaves `SPACE_L` on either side.
+const GROUP_OUT: i32 = SPACE_S;
 
 #[derive(Default)]
 pub struct Home {

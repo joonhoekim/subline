@@ -12,6 +12,7 @@ use subline_gesture::TouchEvent;
 use subline_i18n::tr;
 use subline_ipc::{ButtonRect, CaptureKind, CaptureState};
 
+use crate::theme::{SPACE_L, SPACE_M, SPACE_S};
 use crate::{
     look::pal,
     render::ShellElement,
@@ -24,10 +25,6 @@ use crate::{
 
 const EDGE: i32 = 2;
 const BUTTON: (i32, i32) = (88, 44);
-const GAP: i32 = 8;
-const PAD: i32 = 8;
-const MARGIN: i32 = 16;
-const HINT_GAP: i32 = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
@@ -155,13 +152,13 @@ impl Open {
     fn bar(&self, here: &Here) -> Bar {
         let buttons = self.buttons();
         let n = buttons.len() as i32;
-        let w = n * BUTTON.0 + (n - 1) * GAP + 2 * PAD;
-        let h = BUTTON.1 + 2 * PAD;
+        let w = n * BUTTON.0 + (n - 1) * SPACE_S + 2 * SPACE_S;
+        let h = BUTTON.1 + 2 * SPACE_S;
         let area = here.work_area();
         let bar = Rectangle::new(
             (
                 area.loc.x + (area.size.w - w) / 2,
-                area.loc.y + area.size.h - MARGIN - h,
+                area.loc.y + area.size.h - SPACE_L - h,
             )
                 .into(),
             (w, h).into(),
@@ -173,7 +170,7 @@ impl Open {
                 (
                     b,
                     Rectangle::new(
-                        bar.loc + Point::from((PAD + i as i32 * (BUTTON.0 + GAP), PAD)),
+                        bar.loc + Point::from((SPACE_S + i as i32 * (BUTTON.0 + SPACE_S), SPACE_S)),
                         BUTTON.into(),
                     ),
                 )
@@ -397,7 +394,7 @@ impl CaptureMode {
         let hint = paint.label(&hint, FONT_SMALL, pal().white, scale);
         let at = Point::from((
             bar.loc.x + (bar.size.w - hint.size.w) / 2,
-            bar.loc.y - HINT_GAP - hint.size.h,
+            bar.loc.y - SPACE_M - hint.size.h,
         ));
         elements.extend(hint.shell(renderer, at, scale, 1.0));
         let mut backs = Vec::new();

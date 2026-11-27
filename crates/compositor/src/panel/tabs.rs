@@ -8,6 +8,7 @@ use subline_gesture::projected;
 use subline_i18n::tr;
 
 use super::{PageId, PanelKind, Region};
+use crate::theme::SPACE_S;
 use crate::{look::pal, theme::FONT};
 use crate::{providers::Providers, render::ShellElement, text::Paint};
 
@@ -59,7 +60,6 @@ pub(super) fn tabs(
 
 /// The tab header's height, drawn only while there is more than one tab.
 pub(super) const TAB_H: i32 = 44;
-const TAB_PAD: i32 = 8;
 /// The room a name keeps on either side within its tab.
 const LABEL_PAD: i32 = 10;
 /// How far past the first or last tab the pages give, in tabs.
@@ -101,7 +101,7 @@ pub(super) fn header_cells(
 /// The tabs' places in the header, side by side: equally wide, but a tab whose name `needs`
 /// more is as wide as that and the others share what is left.
 fn tab_cells(header: Rectangle<i32, Logical>, needs: &[i32]) -> Vec<Rectangle<i32, Logical>> {
-    let room = header.size.w - 2 * TAB_PAD;
+    let room = header.size.w - 2 * SPACE_S;
     let mut wide = vec![false; needs.len()];
     let share = loop {
         let rest = wide.iter().filter(|w| !**w).count() as i32;
@@ -123,7 +123,7 @@ fn tab_cells(header: Rectangle<i32, Logical>, needs: &[i32]) -> Vec<Rectangle<i3
             break share;
         }
     };
-    let mut x = header.loc.x + TAB_PAD;
+    let mut x = header.loc.x + SPACE_S;
     needs
         .iter()
         .zip(&wide)
@@ -131,8 +131,8 @@ fn tab_cells(header: Rectangle<i32, Logical>, needs: &[i32]) -> Vec<Rectangle<i3
             let w = if *wide { *need } else { share };
             x += w;
             Rectangle::new(
-                (x - w, header.loc.y + TAB_PAD).into(),
-                (w, header.size.h - TAB_PAD).into(),
+                (x - w, header.loc.y + SPACE_S).into(),
+                (w, header.size.h - SPACE_S).into(),
             )
         })
         .collect()

@@ -5,6 +5,7 @@ use subline_i18n::tr;
 
 use super::{Note, Notes, groups};
 use crate::look::{Role, role};
+use crate::theme::{ROW, SPACE_L, SPACE_M, SPACE_S, SPACE_XS};
 use crate::{
     look::pal,
     theme::{FONT, FONT_BODY, FONT_LABEL, RADIUS},
@@ -18,26 +19,19 @@ use crate::{
 };
 
 pub const NOTE_W: i32 = 480;
-pub(super) const PAD: i32 = 16;
 pub(super) const ICON: i32 = 36;
-pub(super) const ICON_GAP: i32 = 12;
 pub(super) const SUMMARY_FONT: f32 = 18.0;
-pub(super) const LINE_GAP: i32 = 4;
 pub(super) const ACTION_H: i32 = 36;
-pub(super) const ACTION_GAP: i32 = 8;
 pub(super) const BANNER_LINES: usize = 3;
 pub(super) const PANEL_LINES: usize = 8;
-pub const LIST_PAD: i32 = 12;
+pub const LIST_PAD: i32 = SPACE_M;
 pub(super) const LIST_HEADER: i32 = 36;
-pub(super) const CARD_GAP: i32 = 8;
 pub(super) const EMPTY_H: i32 = 96;
 /// A stacked group shows this much of each of up to two cards under its top one.
 pub(super) const PEEK: i32 = 10;
-pub(super) const PEEK_INSET: i32 = 12;
 pub(super) const GROUP_HEADER: i32 = 30;
 pub(super) const COUNT_H: i32 = 20;
-/// A window waiting for attention: its row, and the app's icon in it.
-pub(super) const ROW_H: i32 = 44;
+/// A window waiting for attention: between its rows, and the app's icon in a row.
 pub(super) const ROW_GAP: i32 = 6;
 pub(super) const ROW_ICON: i32 = 24;
 /// The arrows' choice, around what it chose.
@@ -141,16 +135,16 @@ pub(super) fn header_h(paint: &mut Paint) -> i32 {
 }
 
 pub(super) fn card_layout(note: &Note, paint: &mut Paint, width: i32, lines: usize) -> CardLayout {
-    let text_x = PAD + ICON + ICON_GAP;
-    let text_w = width - text_x - PAD;
-    let mut y = PAD;
+    let text_x = SPACE_L + ICON + SPACE_M;
+    let text_w = width - text_x - SPACE_L;
+    let mut y = SPACE_L;
     let header = Point::from((text_x, y));
     y += header_h(paint);
     let (summary, body) = (note.summary.clone(), note.body.clone());
     let buttons: Vec<(String, String)> = note.buttons().cloned().collect();
     let mut place = |text: &str, size: f32, block: Block, y: &mut i32| {
         (!text.is_empty()).then(|| {
-            *y += LINE_GAP;
+            *y += SPACE_XS;
             let at = Point::from((text_x, *y));
             *y += paint.measure(text, size, block).h;
             (at, block)
@@ -178,19 +172,19 @@ pub(super) fn card_layout(note: &Note, paint: &mut Paint, width: i32, lines: usi
     );
     let mut actions = Vec::new();
     if !buttons.is_empty() {
-        y += ACTION_GAP + LINE_GAP;
+        y += SPACE_S + SPACE_XS;
         let n = buttons.len() as i32;
-        let w = (text_w - (n - 1) * ACTION_GAP) / n;
+        let w = (text_w - (n - 1) * SPACE_S) / n;
         for (i, (key, label)) in buttons.into_iter().enumerate() {
             let rect = Rectangle::new(
-                (text_x + i as i32 * (w + ACTION_GAP), y).into(),
+                (text_x + i as i32 * (w + SPACE_S), y).into(),
                 (w, ACTION_H).into(),
             );
             actions.push((rect, key, label));
         }
         y += ACTION_H;
     }
-    let h = (y + PAD).max(2 * PAD + ICON);
+    let h = (y + SPACE_L).max(2 * SPACE_L + ICON);
     CardLayout {
         size: (width, h).into(),
         header,
@@ -316,7 +310,7 @@ where
         ));
     }
     let icon_rect =
-        Rectangle::<i32, Logical>::new(loc + Point::from((PAD, PAD)), (ICON, ICON).into());
+        Rectangle::<i32, Logical>::new(loc + Point::from((SPACE_L, SPACE_L)), (ICON, ICON).into());
     let px = (ICON as f64 * scale).round() as u32;
     let icon = match (note.image.as_mut(), icon_name, desktop) {
         (Some(image), _, _) => {
@@ -481,8 +475,8 @@ impl crate::panel::Panel {
         let rows: Vec<Rectangle<i32, Logical>> = (0..rows as i32)
             .map(|i| {
                 Rectangle::new(
-                    loc + Point::from((LIST_PAD, first + i * (ROW_H + ROW_GAP))),
-                    (width, ROW_H).into(),
+                    loc + Point::from((LIST_PAD, first + i * (ROW + ROW_GAP))),
+                    (width, ROW).into(),
                 )
             })
             .collect();
@@ -590,15 +584,15 @@ impl crate::panel::Panel {
                     hit,
                     stack,
                 });
-                laid += h + CARD_GAP;
+                laid += h + SPACE_S;
             }
-            let laid_h = laid - CARD_GAP;
+            let laid_h = laid - SPACE_S;
             let stacked_h = if members.len() > 1 { stacked_h } else { laid_h };
             y = group_top
                 + (stacked_h as f64 + (laid_h - stacked_h) as f64 * open).round() as i32
-                + CARD_GAP;
+                + SPACE_S;
         }
-        let full = y - CARD_GAP + LIST_PAD;
+        let full = y - SPACE_S + LIST_PAD;
         let h = (full + self.notes.height.value(frame).round() as i32).min(max_h);
         let list = Rectangle::new(
             loc + Point::from((0, top)),
@@ -795,8 +789,8 @@ impl crate::panel::Panel {
                     .w;
                 let count = Rectangle::new(
                     (
-                        at.x + size.w - PAD - w - 14,
-                        at.y + PAD + (header_h(draw.paint) - COUNT_H) / 2,
+                        at.x + size.w - SPACE_L - w - 14,
+                        at.y + SPACE_L + (header_h(draw.paint) - COUNT_H) / 2,
                     )
                         .into(),
                     (w + 14, COUNT_H).into(),
@@ -826,7 +820,7 @@ impl crate::panel::Panel {
             if let Some(stack) = stack {
                 let alpha = stack_alpha;
                 for k in 1..=stack.peeks() {
-                    let inset = PEEK_INSET * k;
+                    let inset = SPACE_M * k;
                     let peek = Rectangle::<i32, Logical>::new(
                         (at.x + inset, at.y + size.h + PEEK * k - 2 * RADIUS).into(),
                         (size.w - 2 * inset, 2 * RADIUS).into(),
@@ -925,11 +919,11 @@ where
     let (renderer, scale) = (&mut **renderer, *scale);
     let mut elements = Vec::new();
     let icon = Rectangle::<i32, Logical>::new(
-        (rect.loc.x + PAD, rect.loc.y + (ROW_H - ROW_ICON) / 2).into(),
+        (rect.loc.x + SPACE_L, rect.loc.y + (ROW - ROW_ICON) / 2).into(),
         (ROW_ICON, ROW_ICON).into(),
     );
     let px = (ROW_ICON as f64 * scale).round() as u32;
-    let mut right = rect.loc.x + rect.size.w - PAD;
+    let mut right = rect.loc.x + rect.size.w - SPACE_L;
     if let Some(grid) = row.grid {
         let l = paint.label(
             &tr!("attention-grid", n = grid),
@@ -940,13 +934,13 @@ where
         right -= l.size.w;
         elements.extend(l.shell(
             renderer,
-            Point::from((right, rect.loc.y + (ROW_H - l.size.h) / 2)),
+            Point::from((right, rect.loc.y + (ROW - l.size.h) / 2)),
             scale,
             alpha,
         ));
-        right -= ICON_GAP;
+        right -= SPACE_M;
     }
-    let text_x = icon.loc.x + ROW_ICON + ICON_GAP;
+    let text_x = icon.loc.x + ROW_ICON + SPACE_M;
     let title = if row.title.is_empty() {
         row.app_id.clone().unwrap_or_default()
     } else {
@@ -965,7 +959,7 @@ where
     );
     elements.extend(l.shell(
         renderer,
-        Point::from((text_x, rect.loc.y + (ROW_H - l.size.h) / 2)),
+        Point::from((text_x, rect.loc.y + (ROW - l.size.h) / 2)),
         scale,
         alpha,
     ));

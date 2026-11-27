@@ -14,6 +14,7 @@ use subline_gesture::TouchEvent;
 use subline_i18n::tr;
 use subline_ipc::{ButtonRect, PickerRow, PickerState};
 
+use crate::theme::{ROW, SPACE_L, SPACE_M, SPACE_S, SPACE_XS};
 use crate::{
     look::pal,
     render::ShellElement,
@@ -30,13 +31,8 @@ const CELLS: i32 = 11;
 /// From the pixel picked up to the magnifier's bottom: clear of a fingertip.
 const LIFT: i32 = 60;
 const BUTTON: (i32, i32) = (88, 44);
-const PAD: i32 = 8;
-const MARGIN: i32 = 16;
-const HINT_GAP: i32 = 12;
 const CARD_W: i32 = 340;
-const CARD_PAD: i32 = 16;
 const SWATCH: i32 = 56;
-const ROW_H: i32 = 44;
 const COPY: (i32, i32) = (72, 32);
 const NAME_W: i32 = 52;
 
@@ -123,7 +119,7 @@ struct Card {
 fn card(here: &Here) -> Card {
     let area = here.work_area();
     let n = FORMATS.len() as i32;
-    let h = 2 * CARD_PAD + SWATCH + PAD + n * ROW_H + PAD + BUTTON.1;
+    let h = 2 * SPACE_L + SWATCH + SPACE_S + n * ROW + SPACE_S + BUTTON.1;
     let card = Rectangle::new(
         (
             area.loc.x + (area.size.w - CARD_W) / 2,
@@ -132,19 +128,19 @@ fn card(here: &Here) -> Card {
             .into(),
         (CARD_W, h).into(),
     );
-    let x = card.loc.x + CARD_PAD;
-    let swatch = Rectangle::new((x, card.loc.y + CARD_PAD).into(), (SWATCH, SWATCH).into());
-    let top = swatch.loc.y + SWATCH + PAD;
+    let x = card.loc.x + SPACE_L;
+    let swatch = Rectangle::new((x, card.loc.y + SPACE_L).into(), (SWATCH, SWATCH).into());
+    let top = swatch.loc.y + SWATCH + SPACE_S;
     let rows = (0..n)
         .map(|i| {
             let row = Rectangle::new(
-                (x, top + i * ROW_H).into(),
-                (CARD_W - 2 * CARD_PAD, ROW_H).into(),
+                (x, top + i * ROW).into(),
+                (CARD_W - 2 * SPACE_L, ROW).into(),
             );
             let copy = Rectangle::new(
                 (
                     row.loc.x + row.size.w - COPY.0,
-                    row.loc.y + (ROW_H - COPY.1) / 2,
+                    row.loc.y + (ROW - COPY.1) / 2,
                 )
                     .into(),
                 COPY.into(),
@@ -153,7 +149,11 @@ fn card(here: &Here) -> Card {
         })
         .collect();
     let close = Rectangle::new(
-        (card.loc.x + (CARD_W - BUTTON.0) / 2, top + n * ROW_H + PAD).into(),
+        (
+            card.loc.x + (CARD_W - BUTTON.0) / 2,
+            top + n * ROW + SPACE_S,
+        )
+            .into(),
         BUTTON.into(),
     );
     Card {
@@ -170,7 +170,7 @@ fn close_button(here: &Here) -> Rectangle<i32, Logical> {
     Rectangle::new(
         (
             area.loc.x + (area.size.w - BUTTON.0) / 2,
-            area.loc.y + area.size.h - MARGIN - BUTTON.1,
+            area.loc.y + area.size.h - SPACE_L - BUTTON.1,
         )
             .into(),
         BUTTON.into(),
@@ -521,14 +521,14 @@ impl Picker {
                         paint.label(&FORMATS[i].to_uppercase(), FONT_SMALL, pal().faint, scale);
                     elements.extend(name.shell(
                         renderer,
-                        Point::from((row.loc.x, row.loc.y + (ROW_H - name.size.h) / 2)),
+                        Point::from((row.loc.x, row.loc.y + (ROW - name.size.h) / 2)),
                         scale,
                         1.0,
                     ));
                     let value = paint.label(&write(color, FORMATS[i]), FONT, pal().white, scale);
                     elements.extend(value.shell(
                         renderer,
-                        Point::from((row.loc.x + NAME_W, row.loc.y + (ROW_H - value.size.h) / 2)),
+                        Point::from((row.loc.x + NAME_W, row.loc.y + (ROW - value.size.h) / 2)),
                         scale,
                         1.0,
                     ));
@@ -537,7 +537,7 @@ impl Picker {
                 elements.extend(hex.shell(
                     renderer,
                     Point::from((
-                        card.swatch.loc.x + SWATCH + CARD_PAD,
+                        card.swatch.loc.x + SWATCH + SPACE_L,
                         card.swatch.loc.y + (SWATCH - hex.size.h) / 2,
                     )),
                     scale,
@@ -575,12 +575,12 @@ impl Picker {
                 let hint = paint.label(&tr!("picker-hint"), FONT_SMALL, pal().white, scale);
                 let at = Point::from((
                     close.loc.x + (close.size.w - hint.size.w) / 2,
-                    close.loc.y - HINT_GAP - hint.size.h,
+                    close.loc.y - SPACE_M - hint.size.h,
                 ));
                 elements.extend(hint.shell(renderer, at, scale, 1.0));
                 let back = Rectangle::new(
-                    at - Point::from((PAD * 2, PAD)),
-                    (hint.size.w + PAD * 4, hint.size.h + PAD * 2).into(),
+                    at - Point::from((SPACE_S * 2, SPACE_S)),
+                    (hint.size.w + SPACE_S * 4, hint.size.h + SPACE_S * 2).into(),
                 );
                 elements.extend(
                     paint
@@ -616,10 +616,10 @@ impl Picker {
                     let label = paint.label(&text, FONT, pal().white, scale);
                     let pill = Rectangle::new(
                         (0, 0).into(),
-                        (label.size.w + 4 * PAD, label.size.h + PAD).into(),
+                        (label.size.w + 4 * SPACE_S, label.size.h + SPACE_S).into(),
                     );
                     let pill = Rectangle::new(
-                        Point::from((x + (LOUPE - pill.size.w) / 2, y + LOUPE + PAD / 2)),
+                        Point::from((x + (LOUPE - pill.size.w) / 2, y + LOUPE + SPACE_XS)),
                         pill.size,
                     );
                     elements.extend(label.shell(renderer, label.centered_in(pill), scale, 1.0));

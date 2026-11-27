@@ -6,6 +6,7 @@ use subline_ipc::View;
 
 use super::Dock;
 use crate::look::{Role, role_f32};
+use crate::theme::SPACE_S;
 use crate::{
     scene::Scene,
     state::Subline,
@@ -13,7 +14,6 @@ use crate::{
 };
 
 const HANDLE: (i32, i32) = (120, 5);
-const HANDLE_GAP: i32 = 8;
 const KEYBOARD_HINT: (i32, i32) = (5, 72);
 
 impl Dock {
@@ -31,7 +31,7 @@ impl Dock {
         let view = cx.viewport;
         let loc = (
             view.loc.x + (view.size.w - HANDLE.0) / 2,
-            view.loc.y + view.size.h - HANDLE_GAP - HANDLE.1,
+            view.loc.y + view.size.h - SPACE_S - HANDLE.1,
         );
         let buffer = self.handle.get_or_insert_with(SolidColorBuffer::default);
         let rect = Rectangle::new(loc.into(), HANDLE.into());
@@ -64,7 +64,7 @@ impl Dock {
         let zone_top = view.loc.y + (view.size.h as f64 * from) as i32;
         let zone_h = (view.size.h as f64 * (to - from)) as i32;
         let loc: Point<i32, Logical> = (
-            view.loc.x + view.size.w - HANDLE_GAP - KEYBOARD_HINT.0,
+            view.loc.x + view.size.w - SPACE_S - KEYBOARD_HINT.0,
             zone_top + (zone_h - KEYBOARD_HINT.1) / 2,
         )
             .into();

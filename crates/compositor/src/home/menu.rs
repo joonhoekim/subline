@@ -3,7 +3,8 @@ use subline_i18n::tr;
 use subline_ipc::View;
 
 use super::layout::frame;
-use super::{HomeMenu, ICON, PAD, SLOT};
+use super::{HomeMenu, ICON, SLOT};
+use crate::theme::SPACE_L;
 use crate::{draw::PlacedMenu, state::Subline};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,8 +94,8 @@ impl Subline {
             SLOT.into(),
         );
         let x = (slot.loc.x + (slot.size.w - crate::draw::MENU_W) / 2).clamp(
-            view.loc.x + PAD,
-            view.loc.x + view.size.w - PAD - crate::draw::MENU_W,
+            view.loc.x + SPACE_L,
+            view.loc.x + view.size.w - SPACE_L - crate::draw::MENU_W,
         );
         let facts = self.home_facts();
         let end = frame(view, self.insets(), band, facts.panel).bottom(facts.keys);

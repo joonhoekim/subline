@@ -31,6 +31,17 @@ pub const RADIUS_SMALL: i32 = 12;
 pub const RADIUS: i32 = 16;
 pub const RADIUS_LARGE: i32 = 20;
 
+/// The shell's spacing, in logical pixels: margins, paddings and the gaps between things.
+pub const SPACE_XS: i32 = 4;
+pub const SPACE_S: i32 = 8;
+pub const SPACE_M: i32 = 12;
+pub const SPACE_L: i32 = 16;
+pub const SPACE_XL: i32 = 24;
+
+/// How high a row a finger presses is, and a taller one.
+pub const ROW: i32 = 44;
+pub const ROW_TALL: i32 = 52;
+
 pub const LONG_PRESS: Duration = Duration::from_millis(500);
 /// Shorter on the keyboard, where holding a key is how its alternates are reached.
 pub const OSK_LONG_PRESS: Duration = Duration::from_millis(420);

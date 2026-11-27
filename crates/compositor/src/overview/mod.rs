@@ -16,6 +16,7 @@ use subline_gesture::Axis;
 use subline_ipc::View;
 
 use crate::scene::Scene;
+use crate::theme::SPACE_S;
 use crate::{
     motion::{Motion, Scroller, Slide},
     state::Subline,
@@ -27,8 +28,7 @@ use crate::{
 pub(crate) const TARGET_MM: f64 = 9.0;
 pub(crate) const CLOSE_FONT: f32 = 18.0;
 const ROW_CLOSE_D: i32 = 32;
-pub(crate) const ROW_MARGIN: i32 = 8;
-const ROW_H: i32 = 44;
+pub(crate) const ROW_MARGIN: i32 = SPACE_S;
 const ROW_GAP: i32 = 6;
 const ROW_PAD: i32 = 6;
 const ROW_TEXT_GAP: i32 = 10;

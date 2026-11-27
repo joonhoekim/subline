@@ -14,9 +14,10 @@ use super::{PageInput, PageKit};
 use crate::icons::Icon;
 use crate::picture::{Pixels, shrink};
 use crate::providers::{MediaCommand, Player};
+use crate::theme::SPACE_L;
 use crate::{
     look::pal,
-    theme::{FONT, FONT_SMALL, RADIUS},
+    theme::{FONT, FONT_SMALL, RADIUS, SPACE_S},
 };
 use crate::{
     render::ShellElement,
@@ -25,7 +26,6 @@ use crate::{
     text::{Block, Paint},
 };
 
-const PAD: i32 = 16;
 pub(super) const ART: i32 = 96;
 const ART_GAP: i32 = 14;
 const TITLE_FONT: f32 = 18.0;
@@ -70,16 +70,16 @@ pub(super) struct MediaLayout {
 
 /// Top-left at `loc`, with `others` other players listed under the buttons.
 pub(super) fn layout(loc: Point<i32, Logical>, width: i32, others: usize) -> MediaLayout {
-    let (x, inner) = (loc.x + PAD, width - 2 * PAD);
+    let (x, inner) = (loc.x + SPACE_L, width - 2 * SPACE_L);
     let mut hits = Vec::new();
-    let mut y = loc.y + PAD;
+    let mut y = loc.y + SPACE_L;
     let art = Rectangle::new((x, y).into(), (ART, ART).into());
     let words = Rectangle::new(
         (x + ART + ART_GAP, y).into(),
         (inner - ART - ART_GAP, ART).into(),
     );
     hits.push((Rectangle::new(art.loc, (inner, ART).into()), Hit::Art));
-    y += ART + PAD;
+    y += ART + SPACE_L;
     let track = Rectangle::new(
         (x, y + (SEEK_H - TRACK_H) / 2).into(),
         (inner, TRACK_H).into(),
@@ -111,7 +111,7 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32, others: usize) -> Med
         ),
         Hit::Next,
     ));
-    y += PLAY + PAD;
+    y += PLAY + SPACE_L;
     let mut list = None;
     if others > 0 {
         list = Some(y + OTHERS_H / 2);
@@ -123,7 +123,7 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32, others: usize) -> Med
             ));
             y += ROW_H;
         }
-        y += PAD / 2;
+        y += SPACE_S;
     }
     MediaLayout {
         size: (width, y - loc.y).into(),
@@ -657,10 +657,10 @@ mod tests {
         assert_eq!(play.loc.x + PLAY / 2, 100 + 504 / 2, "play in the middle");
         assert!(prev.loc.x + prev.size.w < play.loc.x && play.loc.x + play.size.w < next.loc.x);
         assert_eq!(hit(Hit::Player(1)).loc.y, hit(Hit::Player(0)).loc.y + ROW_H);
-        assert_eq!(l.size.h, hit(Hit::Player(1)).loc.y + ROW_H + PAD / 2 - 50);
+        assert_eq!(l.size.h, hit(Hit::Player(1)).loc.y + ROW_H + SPACE_S - 50);
         let alone = layout(Point::from((100, 50)), 504, 0);
         assert!(alone.others.is_none());
-        assert_eq!(alone.size.h, l.size.h - OTHERS_H - 2 * ROW_H - PAD / 2);
+        assert_eq!(alone.size.h, l.size.h - OTHERS_H - 2 * ROW_H - SPACE_S);
     }
 
     #[test]

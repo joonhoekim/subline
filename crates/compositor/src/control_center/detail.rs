@@ -12,8 +12,9 @@ use subline_services::wifi::Security;
 use super::CcFacts;
 use super::model::Hit;
 use super::tiles::Tile;
-use super::view::{Body, Canvas, GAP, PAD, line_h, switch, two_lines_at, two_lines_h};
+use super::view::{Body, Canvas, GAP, line_h, switch, two_lines_at, two_lines_h};
 use crate::look::{Role, role};
+use crate::theme::{ROW_TALL, SPACE_L, SPACE_XS};
 use crate::{
     look::pal,
     providers::{BluetoothOp, Providers, SystemCommand},
@@ -864,8 +865,6 @@ const STEP_BUTTON: i32 = 44;
 const STEP_VALUE: i32 = 64;
 const HEAD_H: i32 = 44;
 const BACK_W: i32 = 44;
-const ROW_H: i32 = 52;
-const ROW_GAP: i32 = 4;
 const ROW_RADIUS: i32 = 14;
 const MARK: i32 = 20;
 
@@ -890,8 +889,8 @@ impl crate::panel::Panel {
         if row.switch.is_some() {
             body.hits.push((
                 Rectangle::new(
-                    (x + inner - super::view::SWITCH.0 - PAD, top).into(),
-                    (super::view::SWITCH.0 + PAD, head_h).into(),
+                    (x + inner - super::view::SWITCH.0 - SPACE_L, top).into(),
+                    (super::view::SWITCH.0 + SPACE_L, head_h).into(),
                 ),
                 Hit::Switch(detail),
             ));
@@ -900,7 +899,7 @@ impl crate::panel::Panel {
         if let Some(slider) = row.slider {
             y += self.cc_slider_row(&mut body, slider, None, x, y, inner, ts) + GAP;
         }
-        let item_h = two_lines_h(ts, ROW_H);
+        let item_h = two_lines_h(ts, ROW_TALL);
         let has = self.cc.has;
         let scale = self.cc.scale_wanted.map_or(has.scale, |(scale, _)| scale);
         let rows = (row.rows)(providers, cx.settings)
@@ -917,9 +916,9 @@ impl crate::panel::Panel {
             let h = match r.kind {
                 Kind::Section => line_h(FONT_SMALL, ts) + 14,
                 Kind::Item => item_h,
-                Kind::Step => ROW_H.max(line_h(FONT, ts) + 18),
-                Kind::Note => ROW_H.max(2 * line_h(FONT, ts) + 14),
-                Kind::More => ROW_H.max(line_h(FONT, ts) + 18),
+                Kind::Step => ROW_TALL.max(line_h(FONT, ts) + 18),
+                Kind::Note => ROW_TALL.max(2 * line_h(FONT, ts) + 14),
+                Kind::More => ROW_TALL.max(line_h(FONT, ts) + 18),
             };
             let rect = Rectangle::new((x, y).into(), (inner, h).into());
             if r.act.is_some() {
@@ -932,10 +931,10 @@ impl crate::panel::Panel {
                     }
                 }
             }
-            y += h + ROW_GAP;
+            y += h + SPACE_XS;
             body.rows.push((rect, r));
         }
-        body.h = y - top - ROW_GAP + GAP;
+        body.h = y - top - SPACE_XS + GAP;
         body
     }
 
@@ -1003,7 +1002,7 @@ impl crate::panel::Panel {
                 ),
                 Kind::Note => {
                     let block = crate::text::Block {
-                        width: rect.size.w - 2 * PAD,
+                        width: rect.size.w - 2 * SPACE_L,
                         lines: 2,
                         bold: false,
                     };
@@ -1015,7 +1014,7 @@ impl crate::panel::Panel {
                     canvas.blocks.push((
                         r.name.clone(),
                         FONT,
-                        Point::from((rect.loc.x + PAD, mid - lines * line_h(FONT, ts) / 2)),
+                        Point::from((rect.loc.x + SPACE_L, mid - lines * line_h(FONT, ts) / 2)),
                         pal().muted,
                         block,
                     ));
@@ -1043,11 +1042,11 @@ impl crate::panel::Panel {
                             if act.is_some() { 1.0 } else { 0.3 },
                         ));
                     }
-                    let name = paint.fit(&r.name, FONT, minus.loc.x - rect.loc.x - PAD - 8);
+                    let name = paint.fit(&r.name, FONT, minus.loc.x - rect.loc.x - SPACE_L - 8);
                     canvas.text(
                         name,
                         FONT,
-                        Point::from((rect.loc.x + PAD, mid)),
+                        Point::from((rect.loc.x + SPACE_L, mid)),
                         if live { pal().white } else { pal().muted },
                     );
                     canvas.shape(*rect, ROW_RADIUS, pal().raised);
@@ -1056,7 +1055,7 @@ impl crate::panel::Panel {
                     canvas.text(
                         r.name.clone(),
                         FONT,
-                        Point::from((rect.loc.x + PAD, mid)),
+                        Point::from((rect.loc.x + SPACE_L, mid)),
                         role(Role::CcDetailOn),
                     );
                     canvas.marks.push((
@@ -1066,15 +1065,15 @@ impl crate::panel::Panel {
                             "pan-end-symbolic"
                         },
                         Rectangle::new(
-                            (rect.loc.x + rect.size.w - PAD - MARK, mid - MARK / 2).into(),
+                            (rect.loc.x + rect.size.w - SPACE_L - MARK, mid - MARK / 2).into(),
                             (MARK, MARK).into(),
                         ),
                         1.0,
                     ));
                 }
                 Kind::Item => {
-                    let mut x = rect.loc.x + PAD;
-                    let mut right = rect.loc.x + rect.size.w - PAD;
+                    let mut x = rect.loc.x + SPACE_L;
+                    let mut right = rect.loc.x + rect.size.w - SPACE_L;
                     match r.mark {
                         Mark::Wifi { bars, locked } => {
                             let glyph = Glyph::Wifi(crate::status::Wifi::Bars(bars));

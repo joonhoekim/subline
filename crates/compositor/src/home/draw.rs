@@ -5,10 +5,13 @@ use subline_i18n::tr;
 
 use super::layout::{Frame, categories_button, frame, search_box, widget};
 use super::{
-    GROUP_NAME_GAP, GROUP_RADIUS, Group, HEAD_H, Home, HomeFacts, HomeSlot, ICON, PAD, ROW_ICON,
-    SLOT,
+    GROUP_NAME_GAP, GROUP_RADIUS, Group, HEAD_H, Home, HomeFacts, HomeSlot, ICON, ROW_ICON, SLOT,
 };
 use crate::look::{Role, role};
+use crate::theme::{SPACE_L, SPACE_M};
+
+/// Between a clock in dots and the date under it.
+const CLOCK_GAP: i32 = SPACE_M;
 use crate::{
     bake::{Bake, Baked, Textures, bake_into},
     render::ShellElement,
@@ -20,8 +23,6 @@ use crate::{
 };
 
 const TILE_FONT: f32 = 28.0;
-/// Between a clock in dots and the date under it.
-const CLOCK_GAP: i32 = 12;
 /// How far home sits below its place while it fades in, rising as it comes.
 const RISE: f64 = 40.0;
 /// Home as a panel over windows: how dark the windows around it go.
@@ -364,7 +365,7 @@ impl Home {
         let halo = role(Role::HomeLabelShadow)
             .map(|c| (c as f64 * cx.settings.number("home.label_shadow")).round() as u8);
         let center_x = view.loc.x + view.size.w / 2 + at_above.x;
-        let widget_top = view.loc.y + frame.top + PAD + at_above.y;
+        let widget_top = view.loc.y + frame.top + SPACE_L + at_above.y;
         let mut numerals = Vec::new();
         // A panel has no room for the clock.
         if !frame.panel {

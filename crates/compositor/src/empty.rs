@@ -9,6 +9,7 @@ use subline_i18n::tr;
 use subline_ipc::View;
 
 use crate::look::{Role, role};
+use crate::theme::SPACE_L;
 use crate::{
     bake::{Bake, Textures, bake_into},
     displays::Desk,
@@ -44,7 +45,6 @@ impl Content {
 /// Covers kept drawn, the current cell's and the ones a swipe brings in and out.
 const KEPT: usize = 6;
 const NAME_FONT: f32 = 40.0;
-const PAD: i32 = 16;
 const MAP_CELL: i32 = 16;
 const MAP_GAP: i32 = 5;
 const HINT_H: i32 = 72;
@@ -322,16 +322,21 @@ where
     let (w, h) = (key.view.w, key.view.h);
     let center_x = w / 2;
     let mut texts: Vec<(String, f32, [u8; 4], i32)> = vec![
-        (key.clock.clone(), FONT_CLOCK, pal().white, key.top + PAD),
+        (
+            key.clock.clone(),
+            FONT_CLOCK,
+            pal().white,
+            key.top + SPACE_L,
+        ),
         (
             key.date.clone(),
             FONT_DATE,
             pal().dim,
-            key.top + PAD + crate::home::widget(f64::from_bits(key.text)).date,
+            key.top + SPACE_L + crate::home::widget(f64::from_bits(key.text)).date,
         ),
     ];
     let name_top = h * 2 / 5 - NAME_FONT as i32;
-    let name = paint.fit(&key.name, NAME_FONT, w - 2 * PAD);
+    let name = paint.fit(&key.name, NAME_FONT, w - 2 * SPACE_L);
     texts.push((name, NAME_FONT, pal().white, name_top));
     let hint_bottom = h - crate::dock::height(key.band) - 8;
     let hint = if key.touch {

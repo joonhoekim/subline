@@ -12,16 +12,16 @@ use subline_sysinfo::{Battery, Charge};
 
 use super::PageKit;
 use crate::providers::{MonitorSample, Trends};
+use crate::theme::SPACE_L;
 use crate::{
     look::pal,
-    theme::{FONT, FONT_LABEL, FONT_SMALL},
+    theme::{FONT, FONT_LABEL, FONT_SMALL, SPACE_S},
 };
 use crate::{
     render::ShellElement,
     surfaces::{Cx, Draw},
 };
 
-const PAD: i32 = 16;
 const ROW_H: i32 = 22;
 const GAP: i32 = 14;
 const SPARK_H: i32 = 40;
@@ -474,10 +474,10 @@ fn sensor_lines(items: &mut Vec<Item>, r: &Readings, x: i32, inner: i32, mut y: 
 }
 
 fn list(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32, Vec<Item>) {
-    let (x, inner) = (loc.x + PAD, width - 2 * PAD);
+    let (x, inner) = (loc.x + SPACE_L, width - 2 * SPACE_L);
     let right = x + inner;
     let mut items = Vec::new();
-    let mut y = loc.y + PAD / 2;
+    let mut y = loc.y + SPACE_S;
     let none = || "—".to_owned();
     let row = |items: &mut Vec<Item>, y: &mut i32, title: String, value: String| {
         let mid = *y + ROW_H / 2;
@@ -608,7 +608,7 @@ fn list(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32, Vec<Item>) 
         bar(&mut items, &mut y, b.percent / 100.0);
         y += GAP;
     }
-    (y - GAP + PAD - loc.y, items)
+    (y - GAP + SPACE_L - loc.y, items)
 }
 
 fn monitor_readings(cx: &Cx, kit: &PageKit) -> Readings {

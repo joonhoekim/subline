@@ -7,6 +7,7 @@ use smithay::utils::{Logical, Point};
 use subline_i18n::tr;
 use subline_osk_layout::Action;
 
+use crate::theme::SPACE_S;
 use crate::{
     draw::{self, MENU_W, PlacedMenu},
     render::ShellElement,
@@ -27,9 +28,6 @@ const ITEMS: [Item; 3] = [
     Item::Language { hangul: false },
     Item::Settings,
 ];
-
-/// Between the menu and the screen's sides.
-const SIDE: i32 = 8;
 
 #[derive(Default)]
 pub struct Menu {
@@ -103,8 +101,10 @@ impl Subline {
         let view = self.osk_view()?;
         let items = self.osk_menu_items();
         let centre = rect.loc.x + (open.key.0 + open.key.2 / 2.0) as i32;
-        let x = (centre - MENU_W / 2)
-            .clamp(view.loc.x + SIDE, view.loc.x + view.size.w - SIDE - MENU_W);
+        let x = (centre - MENU_W / 2).clamp(
+            view.loc.x + SPACE_S,
+            view.loc.x + view.size.w - SPACE_S - MENU_W,
+        );
         let choices = items.into_iter().map(|i| (i, i.label())).collect();
         Some(PlacedMenu::over(
             x,

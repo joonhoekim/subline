@@ -4,7 +4,8 @@
 use smithay::utils::{Logical, Point, Rectangle};
 use subline_i18n::tr;
 
-use super::{Item, Line, PAD, Readings, Series, of, of_parts, rate, sensor_lines};
+use super::{Item, Line, Readings, Series, of, of_parts, rate, sensor_lines};
+use crate::theme::{SPACE_L, SPACE_M, SPACE_S};
 use crate::{
     look::pal,
     theme::{FONT_BODY, FONT_LABEL, FONT_SMALL},
@@ -14,7 +15,6 @@ const HEAD_H: i32 = 24;
 const CHART_H: i32 = 44;
 const HEAT_H: i32 = 6;
 const SECTION_GAP: i32 = 10;
-const LEGEND_GAP: i32 = 12;
 
 pub(super) fn layout(
     r: &Readings,
@@ -22,10 +22,10 @@ pub(super) fn layout(
     loc: Point<i32, Logical>,
     width: i32,
 ) -> (i32, Vec<Item>) {
-    let (x, inner) = (loc.x + PAD, width - 2 * PAD);
+    let (x, inner) = (loc.x + SPACE_L, width - 2 * SPACE_L);
     let right = x + inner;
     let mut items = Vec::new();
-    let mut y = loc.y + PAD / 2;
+    let mut y = loc.y + SPACE_S;
     let none = || "—".to_owned();
     let mut first = true;
     let mut head = |items: &mut Vec<Item>,
@@ -132,7 +132,7 @@ pub(super) fn layout(
             vec![legend(tr!("monitor-no-connection"), pal().muted)],
         ),
     };
-    head(&mut items, &mut y, title, parts, LEGEND_GAP);
+    head(&mut items, &mut y, title, parts, SPACE_M);
     chart(
         &mut items,
         &mut y,
@@ -158,7 +158,7 @@ pub(super) fn layout(
                 &mut y,
                 tr!("monitor-gpu-disk"),
                 vec![legend(gpu, accent), disk],
-                LEGEND_GAP,
+                SPACE_M,
             );
             chart(
                 &mut items,
@@ -183,7 +183,7 @@ pub(super) fn layout(
                 &mut y,
                 tr!("monitor-disk-io"),
                 vec![disk],
-                LEGEND_GAP,
+                SPACE_M,
             );
             chart(
                 &mut items,
@@ -219,5 +219,5 @@ pub(super) fn layout(
     if r.sensors.len() > 1 {
         y = sensor_lines(&mut items, r, x, inner, y + 2);
     }
-    (y + PAD - loc.y, items)
+    (y + SPACE_L - loc.y, items)
 }

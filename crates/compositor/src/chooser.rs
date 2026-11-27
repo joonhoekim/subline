@@ -15,6 +15,7 @@ use subline_gesture::{Axis, TouchEvent};
 use subline_i18n::tr;
 use subline_ipc::{ChooserCard, ChooserState, ShareTarget};
 
+use crate::theme::{SPACE_L, SPACE_M};
 use crate::{
     capture::ReadBack,
     draw::{WindowApp, app_mark},
@@ -29,9 +30,7 @@ use crate::{
     touch::TouchTrack,
 };
 
-const MARGIN: i32 = 16;
 const PAD: i32 = 20;
-const GAP: i32 = 12;
 const TITLE_H: i32 = 32;
 const HEAD_H: i32 = 26;
 const SECTION_GAP: i32 = 14;
@@ -112,7 +111,7 @@ fn sheet(
     windows: usize,
     shown: f64,
 ) -> Sheet {
-    let w = (view.size.w - 2 * MARGIN).min(MAX_W);
+    let w = (view.size.w - 2 * SPACE_L).min(MAX_W);
     let inner = w - 2 * PAD;
     let mut y = PAD + TITLE_H;
     let (mut heads, mut cards) = (Vec::new(), Vec::new());
@@ -126,19 +125,19 @@ fn sheet(
         }
         heads.push((Point::from((PAD, y)), display));
         y += HEAD_H;
-        let per = ((inner + GAP) / (card.w + GAP)).max(1) as usize;
+        let per = ((inner + SPACE_M) / (card.w + SPACE_M)).max(1) as usize;
         for i in 0..count {
             let (row, col) = ((i / per) as i32, (i % per) as i32);
             cards.push(Rectangle::new(
-                (PAD + col * (card.w + GAP), y + row * (card.h + GAP)).into(),
+                (PAD + col * (card.w + SPACE_M), y + row * (card.h + SPACE_M)).into(),
                 card,
             ));
         }
-        y += count.div_ceil(per) as i32 * (card.h + GAP) - GAP + SECTION_GAP;
+        y += count.div_ceil(per) as i32 * (card.h + SPACE_M) - SPACE_M + SECTION_GAP;
     }
-    let h = (y - SECTION_GAP + PAD).min(view.size.h - 2 * MARGIN);
-    let rest = view.loc.y + view.size.h - bottom - MARGIN - h;
-    let away = (h + MARGIN + bottom) as f64;
+    let h = (y - SECTION_GAP + PAD).min(view.size.h - 2 * SPACE_L);
+    let rest = view.loc.y + view.size.h - bottom - SPACE_L - h;
+    let away = (h + SPACE_L + bottom) as f64;
     let origin = Point::<i32, Logical>::from((
         view.loc.x + (view.size.w - w) / 2,
         rest + ((1.0 - shown) * away).round() as i32,
@@ -291,7 +290,7 @@ impl Chooser {
             TouchEvent::Motion { x, y, .. } => {
                 let pos = cx.at(x, y);
                 let threshold = cx.mm(cx.config.move_threshold_mm);
-                let away = (open.sheet(cx, now).rect.size.h + MARGIN + cx.insets.bottom) as f64;
+                let away = (open.sheet(cx, now).rect.size.h + SPACE_L + cx.insets.bottom) as f64;
                 let Stage::Asking {
                     touch: Some(touch), ..
                 } = &mut open.stage
@@ -749,7 +748,7 @@ mod tests {
         let up = sheet(view, 0, 2, 7, 1.0);
         assert_eq!(
             up.rect.loc.y + up.rect.size.h,
-            1520 - MARGIN,
+            1520 - SPACE_L,
             "on the bottom margin"
         );
         assert_eq!(up.cards.len(), 9);

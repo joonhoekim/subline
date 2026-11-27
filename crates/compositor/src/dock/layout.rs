@@ -5,7 +5,8 @@ use subline_i18n::tr;
 use subline_ipc::View;
 
 use super::draw::name;
-use super::{Choice, Dock, DockKit, GAP, Item, MARGIN, PAD, TILE, dock_key, lift, rising};
+use super::{Choice, Dock, DockKit, Item, TILE, dock_key, lift, rising};
+use crate::theme::{SPACE_L, SPACE_M};
 use crate::{
     draw::{MENU_W, PlacedMenu},
     home::Home,
@@ -149,11 +150,11 @@ impl Dock {
         let n = items.len() as i32 + drop.is_some() as i32;
         let pinned = items.iter().filter(|i| i.pinned).count() as i32;
         let (separated, drawers) = (pinned > 0 && pinned < apps, apps > 0 && apps < n);
-        let room = |on: bool| if on { SEPARATOR.0 + GAP } else { 0 };
-        let content = n.max(1) * TILE + (n - 1).max(0) * GAP + room(separated) + room(drawers);
-        let inner = content.min(view.size.w - 2 * MARGIN - 2 * PAD);
+        let room = |on: bool| if on { SEPARATOR.0 + SPACE_M } else { 0 };
+        let content = n.max(1) * TILE + (n - 1).max(0) * SPACE_M + room(separated) + room(drawers);
+        let inner = content.min(view.size.w - 2 * SPACE_L - 2 * SPACE_M);
         let max_scroll = (content - inner).max(0) as f64;
-        let size = (inner + 2 * PAD, TILE + 2 * PAD);
+        let size = (inner + 2 * SPACE_M, TILE + 2 * SPACE_M);
         let lift = lift(cx.band);
         let hidden = ((1.0 - shown) * (lift + size.1) as f64 + (1.0 - fade) * RISE) as i32;
         let origin = (
@@ -162,13 +163,15 @@ impl Dock {
         );
         let backdrop = Rectangle::new(origin.into(), size.into());
         let clip = Rectangle::new(
-            (origin.0 + PAD / 2, origin.1).into(),
-            (size.0 - PAD, size.1).into(),
+            (origin.0 + SPACE_M / 2, origin.1).into(),
+            (size.0 - SPACE_M, size.1).into(),
         );
         let scroll = self.scroll.value(cx.frame).round() as i32;
-        let left = origin.0 + PAD - scroll;
+        let left = origin.0 + SPACE_M - scroll;
         let x = |i: i32| {
-            left + i * (TILE + GAP) + room(separated && i >= pinned) + room(drawers && i >= apps)
+            left + i * (TILE + SPACE_M)
+                + room(separated && i >= pinned)
+                + room(drawers && i >= apps)
         };
         let separators = [
             (separated, pinned, SEPARATOR_KEY),
@@ -179,7 +182,11 @@ impl Dock {
         .map(|(_, i, key)| {
             (
                 Rectangle::new(
-                    (x(i) - room(true), origin.1 + PAD + (TILE - SEPARATOR.1) / 2).into(),
+                    (
+                        x(i) - room(true),
+                        origin.1 + SPACE_M + (TILE - SEPARATOR.1) / 2,
+                    )
+                        .into(),
                     SEPARATOR.into(),
                 ),
                 key,
@@ -188,7 +195,7 @@ impl Dock {
         .collect();
         let drop = drop.map(|pos| {
             (
-                Rectangle::new((x(n - 1), origin.1 + PAD).into(), (TILE, TILE).into()),
+                Rectangle::new((x(n - 1), origin.1 + SPACE_M).into(), (TILE, TILE).into()),
                 backdrop.to_f64().contains(pos),
             )
         });
@@ -199,7 +206,7 @@ impl Dock {
             .filter(|(item, _)| lifted.as_ref() != Some(&item.key))
             .map(|(item, i)| {
                 (
-                    Rectangle::new((x(i), origin.1 + PAD).into(), (TILE, TILE).into()),
+                    Rectangle::new((x(i), origin.1 + SPACE_M).into(), (TILE, TILE).into()),
                     item,
                 )
             })
@@ -235,8 +242,8 @@ impl Dock {
                 .iter()
                 .find(|(r, _)| {
                     let hit = Rectangle::<i32, Logical>::new(
-                        (r.loc.x - GAP / 2, layout.backdrop.loc.y).into(),
-                        (TILE + GAP, layout.backdrop.size.h).into(),
+                        (r.loc.x - SPACE_M / 2, layout.backdrop.loc.y).into(),
+                        (TILE + SPACE_M, layout.backdrop.size.h).into(),
                     );
                     hit.to_f64().contains(pos) && clip.contains(pos)
                 })
@@ -280,8 +287,8 @@ impl Dock {
             });
         }
         let x = (tile.loc.x + TILE / 2 - MENU_W / 2).clamp(
-            view.loc.x + MARGIN,
-            view.loc.x + view.size.w - MARGIN - MENU_W,
+            view.loc.x + SPACE_L,
+            view.loc.x + view.size.w - SPACE_L - MENU_W,
         );
         let title = item
             .drawer

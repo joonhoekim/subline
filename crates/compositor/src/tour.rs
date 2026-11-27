@@ -12,6 +12,7 @@ use subline_gesture::TouchEvent;
 use subline_ipc::{ButtonRect, TutorialState, View};
 use subline_tutorial::{Facts, Progress, Stage, Walk, chapters};
 
+use crate::theme::{SPACE_M, SPACE_S};
 use crate::{
     look::pal,
     panel::PanelKind,
@@ -24,7 +25,6 @@ use crate::{
 
 const WIDTH: i32 = 640;
 const PAD: i32 = 18;
-const GAP: i32 = 8;
 const BUTTON: (i32, i32) = (96, 36);
 /// The lit button with its key beside its word.
 const MAIN_W: i32 = 156;
@@ -34,7 +34,6 @@ const MAIN_KEYS: [&str; 2] = ["Alt", "Enter"];
 const KEY_FONT: f32 = 10.5;
 const KEY_H: i32 = 18;
 const CLOSE: i32 = 30;
-const MARGIN: i32 = 12;
 const ARROW: i32 = 14;
 const DOT: i32 = 8;
 /// The words' narrowest; on a display too narrow for them beside it, the figure is left out.
@@ -166,7 +165,7 @@ fn block(width: i32, lines: usize) -> Block {
 fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card {
     let area = here.work_area();
     let w = WIDTH
-        .min(area.size.w - 2 * MARGIN)
+        .min(area.size.w - 2 * SPACE_M)
         .max(2 * PAD + BUTTON.0 * 2 + MAIN_W);
     let picture = content.figure.as_ref().map_or((0, 0), |(_, size)| *size);
     let keys = picture.0 > 0 && w - 2 * PAD - picture.0 - PAD >= MIN_WORDS;
@@ -181,7 +180,7 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     let figure = if keys {
         (
             picture.0,
-            picture.1 + if caption > 0 { GAP + caption } else { 0 },
+            picture.1 + if caption > 0 { SPACE_S + caption } else { 0 },
         )
     } else {
         (0, 0)
@@ -194,13 +193,13 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     } else {
         paint.measure(&content.how, FONT_SMALL, block(inner, HOW_LINES))
     };
-    let words = text.h + if how.h > 0 { GAP + how.h } else { 0 };
-    let h = PAD + title_h + GAP + words.max(figure.1) + PAD + BUTTON.1 + PAD;
+    let words = text.h + if how.h > 0 { SPACE_S + how.h } else { 0 };
+    let h = PAD + title_h + SPACE_S + words.max(figure.1) + PAD + BUTTON.1 + PAD;
     let x = area.loc.x + (area.size.w - w) / 2;
-    let y = area.loc.y + area.size.h - MARGIN - h;
+    let y = area.loc.y + area.size.h - SPACE_M - h;
     let rect = Rectangle::new((x, y).into(), (w, h).into());
-    let text_at = Point::from((x + PAD, y + PAD + title_h + GAP));
-    let how_at = Point::from((x + PAD, text_at.y + text.h + GAP));
+    let text_at = Point::from((x + PAD, y + PAD + title_h + SPACE_S));
+    let how_at = Point::from((x + PAD, text_at.y + text.h + SPACE_S));
     let row = y + h - PAD - BUTTON.1;
     let right: Vec<Button> = content
         .buttons
@@ -224,7 +223,7 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
                     (x + w - PAD - main, main)
                 } else {
                     (
-                        x + w - PAD - main - (n - 1 - i) * (BUTTON.0 + GAP),
+                        x + w - PAD - main - (n - 1 - i) * (BUTTON.0 + SPACE_S),
                         BUTTON.0,
                     )
                 };
@@ -234,8 +233,11 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
         buttons.push((*b, r));
     }
     let keys_at = Point::from((x + w - PAD - figure.0, text_at.y));
-    let caption_at = Point::from((keys_at.x, keys_at.y + picture.1 + GAP));
-    let check_at = Point::from((x + PAD + BUTTON.0 + GAP + 4, row + (BUTTON.1 - CHECK) / 2));
+    let caption_at = Point::from((keys_at.x, keys_at.y + picture.1 + SPACE_S));
+    let check_at = Point::from((
+        x + PAD + BUTTON.0 + SPACE_S + 4,
+        row + (BUTTON.1 - CHECK) / 2,
+    ));
     Card {
         rect,
         text_at,
@@ -518,7 +520,7 @@ impl Tour {
         elements.extend(text.shell(renderer, card.text_at, scale, 1.0));
         let title = paint.label(&content.title, FONT_SMALL, pal().dim, scale);
         let title_y = card.rect.loc.y + PAD + (CLOSE - title.size.h) / 2;
-        let mut x = card.rect.loc.x + PAD + title.size.w + GAP * 2;
+        let mut x = card.rect.loc.x + PAD + title.size.w + SPACE_S * 2;
         elements.extend(title.shell(
             renderer,
             Point::from((card.rect.loc.x + PAD, title_y)),

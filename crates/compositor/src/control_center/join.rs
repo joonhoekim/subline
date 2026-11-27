@@ -16,6 +16,7 @@ use subline_i18n::tr;
 use subline_services::wifi::{Network, Security, password_fits};
 
 use super::view::{Canvas, line_h};
+use crate::theme::SPACE_L;
 use crate::{
     field::{Field, Purpose},
     look::pal,
@@ -28,8 +29,6 @@ use crate::{
     theme::{FONT, FONT_SMALL, RADIUS_LARGE},
 };
 
-const MARGIN: i32 = 16;
-const PAD: i32 = 16;
 const GAP: i32 = 10;
 const MAX_W: i32 = 420;
 const HEAD_H: i32 = 44;
@@ -151,29 +150,32 @@ fn card(
     buttons: (i32, i32),
     ts: f64,
 ) -> Card {
-    let w = (view.size.w - 2 * MARGIN).min(MAX_W);
-    let inner = w - 2 * PAD;
+    let w = (view.size.w - 2 * SPACE_L).min(MAX_W);
+    let inner = w - 2 * SPACE_L;
     let head_h = HEAD_H.max(line_h(FONT, ts) + 18);
     let field_h = FIELD_H.max(line_h(FONT, ts) + 22);
     let mut hits = Vec::new();
-    let mut y = PAD;
+    let mut y = SPACE_L;
     hits.push((
-        Rectangle::new((PAD, y).into(), (buttons.0, head_h).into()),
+        Rectangle::new((SPACE_L, y).into(), (buttons.0, head_h).into()),
         Part::Cancel,
     ));
     hits.push((
-        Rectangle::new((w - PAD - buttons.1, y).into(), (buttons.1, head_h).into()),
+        Rectangle::new(
+            (w - SPACE_L - buttons.1, y).into(),
+            (buttons.1, head_h).into(),
+        ),
         Part::Join,
     ));
     let title = Rectangle::new(
-        (PAD + buttons.0 + GAP, y).into(),
+        (SPACE_L + buttons.0 + GAP, y).into(),
         ((inner - buttons.0 - buttons.1 - 2 * GAP).max(0), head_h).into(),
     );
     y += head_h + GAP;
     let mut sub = None;
     if form.hidden {
         hits.push((
-            Rectangle::new((PAD, y).into(), (inner, field_h).into()),
+            Rectangle::new((SPACE_L, y).into(), (inner, field_h).into()),
             Part::Name,
         ));
         y += field_h + GAP;
@@ -183,7 +185,7 @@ fn card(
         for (i, kind) in Security::PICKED.into_iter().enumerate() {
             hits.push((
                 Rectangle::new(
-                    (PAD + i as i32 * (chip_w + GAP / 2), y).into(),
+                    (SPACE_L + i as i32 * (chip_w + GAP / 2), y).into(),
                     (chip_w, chip_h).into(),
                 ),
                 Part::Kind(kind),
@@ -192,30 +194,33 @@ fn card(
         y += chip_h + GAP;
     } else {
         let h = line_h(FONT_SMALL, ts);
-        sub = Some(Point::from((PAD + 4, y + h / 2)));
+        sub = Some(Point::from((SPACE_L + 4, y + h / 2)));
         y += h + GAP;
     }
     if form.asks {
         hits.push((
-            Rectangle::new((PAD, y).into(), (inner - PEEK_W, field_h).into()),
+            Rectangle::new((SPACE_L, y).into(), (inner - PEEK_W, field_h).into()),
             Part::Password,
         ));
         hits.push((
-            Rectangle::new((PAD + inner - PEEK_W, y).into(), (PEEK_W, field_h).into()),
+            Rectangle::new(
+                (SPACE_L + inner - PEEK_W, y).into(),
+                (PEEK_W, field_h).into(),
+            ),
             Part::Peek,
         ));
         y += field_h + GAP;
     }
-    let h = y - GAP + PAD;
-    let room = bottom - top - 2 * MARGIN;
+    let h = y - GAP + SPACE_L;
+    let room = bottom - top - 2 * SPACE_L;
     let rest = if h <= room {
-        top + MARGIN + (room - h) / 2
+        top + SPACE_L + (room - h) / 2
     } else {
         let typed = hits
             .iter()
             .find(|(_, p)| *p == form.focus)
             .map_or(h / 2, |(r, _)| r.loc.y + r.size.h / 2);
-        ((top + bottom) / 2 - typed).clamp(bottom - MARGIN - h, top + MARGIN)
+        ((top + bottom) / 2 - typed).clamp(bottom - SPACE_L - h, top + SPACE_L)
     };
     let origin = Point::<i32, Logical>::from((view.loc.x + (view.size.w - w) / 2, rest));
     let moved = |r: Rectangle<i32, Logical>| Rectangle::new(origin + r.loc, r.size);
@@ -916,7 +921,7 @@ mod tests {
         };
         let card = card(view(952, 1520), 32, 1000, form, (70, 70), 1.0);
         assert!(
-            card.rect.loc.y >= 32 + MARGIN && card.rect.loc.y + card.rect.size.h <= 1000 - MARGIN,
+            card.rect.loc.y >= 32 + SPACE_L && card.rect.loc.y + card.rect.size.h <= 1000 - SPACE_L,
             "{:?}",
             card.rect
         );
@@ -1013,7 +1018,7 @@ mod tests {
             focus: Part::Name,
         };
         let card = card(view(360, 720), 28, 400, form, (70, 70), 1.0);
-        assert!(card.rect.loc.x >= MARGIN && card.rect.loc.x + card.rect.size.w <= 360 - MARGIN);
+        assert!(card.rect.loc.x >= SPACE_L && card.rect.loc.x + card.rect.size.w <= 360 - SPACE_L);
         assert!(
             card.hits
                 .iter()

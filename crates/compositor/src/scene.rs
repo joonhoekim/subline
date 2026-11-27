@@ -10,6 +10,7 @@ use subline_ipc::View;
 use crate::geom::{around, middle};
 use crate::overview::{CLOSE_FONT, Overview, ROW_MARGIN, TARGET_MM};
 use crate::theme::FONT_LABEL;
+use crate::theme::SPACE_S;
 use crate::{
     geom::inside,
     gesture::Drag,
@@ -21,7 +22,6 @@ use crate::{
 
 const LABEL_H: i32 = 36;
 const LABEL_ICON: i32 = 20;
-const LABEL_PAD: i32 = 8;
 const CLOSE_D: i32 = 24;
 /// A tile's label row's measures at `overview.label_size`: all of it grows and shrinks together.
 #[derive(Clone, Copy)]
@@ -42,7 +42,7 @@ impl LabelSize {
         Self {
             h,
             icon: s(LABEL_ICON),
-            pad: s(LABEL_PAD),
+            pad: s(SPACE_S),
             close,
             inset: (h - close) / 2,
             font: FONT_LABEL * k as f32,

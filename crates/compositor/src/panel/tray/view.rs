@@ -3,6 +3,7 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use super::*;
 use crate::picture::shrink;
 use crate::providers::tray::{Toggle, TrayIcon};
+use crate::theme::SPACE_M;
 use crate::{
     look::pal,
     theme::{FONT, FONT_SMALL, RADIUS},
@@ -233,12 +234,12 @@ impl Panel {
         };
         marks.push((
             "pan-start-symbolic",
-            mid(&head, MARK, head.loc.x + PAD),
+            mid(&head, MARK, head.loc.x + SPACE_M),
             1.0,
         ));
         let title = self.tray.title(tray, level);
         let block = Block {
-            width: width - 3 * PAD - MARK,
+            width: width - 3 * SPACE_M - MARK,
             lines: 1,
             bold: true,
         };
@@ -246,7 +247,7 @@ impl Panel {
         elements.extend(l.shell(
             renderer,
             Point::from((
-                head.loc.x + 2 * PAD + MARK - 4,
+                head.loc.x + 2 * SPACE_M + MARK - 4,
                 head.loc.y + (HEAD_H - l.size.h) / 2,
             )),
             scale,
@@ -254,8 +255,8 @@ impl Panel {
         ));
         shapes.push((
             Rectangle::new(
-                (head.loc.x + PAD, head.loc.y + HEAD_H - 1).into(),
-                (width - 2 * PAD, 1).into(),
+                (head.loc.x + SPACE_M, head.loc.y + HEAD_H - 1).into(),
+                (width - 2 * SPACE_M, 1).into(),
             ),
             0,
             pal().track,
@@ -265,14 +266,14 @@ impl Panel {
             .children
             .iter()
             .any(|c| c.toggle != Toggle::None || c.icon.is_some());
-        let text_x = loc.x + PAD + if marked { MARK + 12 } else { 0 };
+        let text_x = loc.x + SPACE_M + if marked { MARK + 12 } else { 0 };
         for (r, i) in &rows {
             let child = &node.children[*i];
             if child.separator {
                 shapes.push((
                     Rectangle::new(
-                        (r.loc.x + PAD, r.loc.y + r.size.h / 2).into(),
-                        (width - 2 * PAD, 1).into(),
+                        (r.loc.x + SPACE_M, r.loc.y + r.size.h / 2).into(),
+                        (width - 2 * SPACE_M, 1).into(),
                     ),
                     0,
                     pal().track,
@@ -284,7 +285,11 @@ impl Panel {
             } else {
                 pal().faint_cool
             };
-            let right = if child.submenu { MARK + 2 * PAD } else { PAD };
+            let right = if child.submenu {
+                MARK + 2 * SPACE_M
+            } else {
+                SPACE_M
+            };
             let block = Block {
                 width: (r.loc.x + width - right - text_x).max(1),
                 lines: 1,
@@ -298,7 +303,7 @@ impl Panel {
                 1.0,
             ));
             let alpha = if child.enabled { 1.0 } else { 0.5 };
-            let at = mid(r, MARK, r.loc.x + PAD);
+            let at = mid(r, MARK, r.loc.x + SPACE_M);
             match child.toggle {
                 Toggle::Check(true) => marks.push(("object-select-symbolic", at, alpha)),
                 Toggle::Radio(on) => {
@@ -324,7 +329,7 @@ impl Panel {
             if child.submenu {
                 marks.push((
                     "pan-end-symbolic",
-                    mid(r, MARK, r.loc.x + width - PAD - MARK),
+                    mid(r, MARK, r.loc.x + width - SPACE_M - MARK),
                     alpha,
                 ));
             }

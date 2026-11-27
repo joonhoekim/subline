@@ -7,6 +7,7 @@ use smithay::{
 use subline_ipc::{Action, View};
 
 use crate::look::{Role, role, role_f32};
+use crate::theme::{SPACE_L, SPACE_S, SPACE_XS};
 use crate::{look::pal, theme::FONT_SMALL};
 use crate::{
     panel::PanelKind,
@@ -19,9 +20,7 @@ use crate::{
 };
 
 pub const TOP_BAR_H: i32 = 32;
-const PAD: i32 = 16;
 const ICON: i32 = 20;
-const ICON_GAP: i32 = 8;
 const HOME_D: i32 = 16;
 const HOME_RING: i32 = 2;
 /// Past the last of the left's targets, what still counts as a click on it.
@@ -207,7 +206,7 @@ fn left(
 ) -> Left {
     let view = here.viewport;
     let y = view.loc.y + (TOP_BAR_H - ICON) / 2;
-    let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
+    let home = Rectangle::new((view.loc.x + SPACE_L, y).into(), (ICON, ICON).into());
     let active = layout.current_cell();
     let after_home = home.loc.x + home.size.w + 10;
     let boxes_y = view.loc.y + (TOP_BAR_H - BOX) / 2;
@@ -368,7 +367,7 @@ impl TopBar {
         let y = view.loc.y + (TOP_BAR_H - ICON) / 2;
         let boxes_y = view.loc.y + (TOP_BAR_H - BOX) / 2;
         let status = Rectangle::new(
-            (view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(),
+            (view.loc.x + view.size.w - SPACE_L - status_w, view.loc.y).into(),
             (status_w, TOP_BAR_H).into(),
         );
         let monitor =
@@ -395,7 +394,7 @@ impl TopBar {
         } else {
             0
         };
-        let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
+        let count_gap = if count_w > 0 { 2 * SPACE_S } else { 0 };
         let ws = &layout.cells()[layout.current_cell()];
         let windows: &[Tile] = if cx.settings.flag("top_bar.window_icons") {
             ws.windows()
@@ -407,16 +406,16 @@ impl TopBar {
             .iter()
             .any(|w| !windows.iter().any(|t| t.window() == Some(w)));
         let dot = facts.attention || away;
-        let dot_w = if dot { TRAY_DOT + 2 * ICON_GAP } else { 0 };
-        let room = (status.loc.x - left_end - 4 * PAD - count_w - count_gap - dot_w).max(0);
-        let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
+        let dot_w = if dot { TRAY_DOT + 2 * SPACE_S } else { 0 };
+        let room = (status.loc.x - left_end - 4 * SPACE_L - count_w - count_gap - dot_w).max(0);
+        let fit = ((room + SPACE_S) / (ICON + SPACE_S)).max(1) as usize;
         let active = ws.active_tile();
         let first = active
             .saturating_sub(fit / 2)
             .min(windows.len().saturating_sub(fit));
         let shown_cols = &windows[first..windows.len().min(first + fit)];
         let n = shown_cols.len() as i32;
-        let width = n * ICON + (n - 1).max(0) * ICON_GAP;
+        let width = n * ICON + (n - 1).max(0) * SPACE_S;
         let gap = if n > 0 { count_gap } else { 0 };
         let left = view.loc.x + (view.size.w - width - gap - count_w - dot_w) / 2;
         let count = (count_w > 0).then(|| {
@@ -429,12 +428,7 @@ impl TopBar {
         let tray = dot.then(|| {
             Rectangle::new(
                 (
-                    after
-                        + if n > 0 || count_w > 0 {
-                            2 * ICON_GAP
-                        } else {
-                            0
-                        },
+                    after + if n > 0 || count_w > 0 { 2 * SPACE_S } else { 0 },
                     view.loc.y + (TOP_BAR_H - TRAY_DOT) / 2,
                 )
                     .into(),
@@ -445,10 +439,7 @@ impl TopBar {
             .iter()
             .zip(0..)
             .map(|(w, i)| TopBarIcon {
-                rect: Rectangle::new(
-                    (left + i * (ICON + ICON_GAP), y).into(),
-                    (ICON, ICON).into(),
-                ),
+                rect: Rectangle::new((left + i * (ICON + SPACE_S), y).into(), (ICON, ICON).into()),
                 tile: w.clone(),
                 app: facts
                     .coming
@@ -566,7 +557,7 @@ impl TopBar {
             .icons
             .iter()
             .map(|i| (((i.rect.loc.x + ICON / 2) as f64 - x).abs(), &i.tile))
-            .filter(|(d, _)| *d <= (ICON + ICON_GAP) as f64 / 2.0)
+            .filter(|(d, _)| *d <= (ICON + SPACE_S) as f64 / 2.0)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, w)| w.clone())
     }
@@ -808,7 +799,7 @@ impl TopBar {
         }
         let shown: Vec<_> = layout.icons.iter().map(|i| i.rect).collect();
         if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
-            let pad = ICON_GAP / 2;
+            let pad = SPACE_XS;
             solids.push((
                 Rectangle::new(
                     (a.loc.x - pad, a.loc.y - pad).into(),
@@ -820,14 +811,14 @@ impl TopBar {
         for (more, x) in [
             (
                 layout.more.0,
-                layout.icons.first().map(|i| i.rect.loc.x - ICON_GAP),
+                layout.icons.first().map(|i| i.rect.loc.x - SPACE_S),
             ),
             (
                 layout.more.1,
                 layout
                     .icons
                     .last()
-                    .map(|i| i.rect.loc.x + ICON + ICON_GAP - 3),
+                    .map(|i| i.rect.loc.x + ICON + SPACE_S - 3),
             ),
         ] {
             if let (true, Some(x)) = (more, x) {

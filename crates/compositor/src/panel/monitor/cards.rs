@@ -5,9 +5,10 @@ use smithay::utils::{Logical, Point, Rectangle};
 use subline_i18n::tr;
 
 use super::{
-    BAR_H, CPU_LIMIT, Item, Level, Line, MEMORY_LIMIT, PAD, Readings, STORAGE_LIMIT, Series,
+    BAR_H, CPU_LIMIT, Item, Level, Line, MEMORY_LIMIT, Readings, STORAGE_LIMIT, Series,
     TEMPERATURE_LIMIT, battery_level, charge_word, of, of_parts, sensor_lines,
 };
+use crate::theme::{SPACE_L, SPACE_M, SPACE_S};
 use crate::{
     look::pal,
     theme::{FONT_LABEL, FONT_SMALL, RADIUS},
@@ -15,7 +16,6 @@ use crate::{
 
 const CARD_GAP: i32 = 10;
 const CARD_H: i32 = 82;
-const CARD_PAD: i32 = 12;
 const RING: i32 = 58;
 const BIG: f32 = 20.0;
 const ROW_H: i32 = 36;
@@ -39,10 +39,10 @@ pub(super) fn layout(
     loc: Point<i32, Logical>,
     width: i32,
 ) -> (i32, Vec<Item>) {
-    let (x, inner) = (loc.x + PAD, width - 2 * PAD);
+    let (x, inner) = (loc.x + SPACE_L, width - 2 * SPACE_L);
     let right = x + inner;
     let mut items = Vec::new();
-    let mut y = loc.y + PAD / 2;
+    let mut y = loc.y + SPACE_S;
     let none = || "—".to_owned();
 
     let mut cards = vec![
@@ -111,7 +111,7 @@ pub(super) fn layout(
             color: pal().field_bg,
         });
         let ring = Rectangle::new(
-            (rect.loc.x + CARD_PAD, rect.loc.y + (CARD_H - RING) / 2).into(),
+            (rect.loc.x + SPACE_M, rect.loc.y + (CARD_H - RING) / 2).into(),
             (RING, RING).into(),
         );
         items.push(Item::Ring {
@@ -119,7 +119,7 @@ pub(super) fn layout(
             fraction: card.fraction,
             color: card.level.color(accent),
         });
-        let tx = ring.loc.x + RING + CARD_PAD;
+        let tx = ring.loc.x + RING + SPACE_M;
         let mid = rect.loc.y + CARD_H / 2;
         items.push(Item::Text {
             text: card.name,
@@ -279,5 +279,5 @@ pub(super) fn layout(
     if r.sensors.len() > 1 {
         y = sensor_lines(&mut items, r, x, inner, y + 4);
     }
-    (y + PAD - loc.y, items)
+    (y + SPACE_L - loc.y, items)
 }

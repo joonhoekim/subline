@@ -10,6 +10,7 @@ use super::{
 };
 use crate::parts::figures::numeral_size;
 use crate::providers::{HISTORY, Trends};
+use crate::theme::{SPACE_L, SPACE_S};
 use crate::{
     look::pal,
     theme::{FONT_SMALL, RADIUS, RADIUS_LARGE},
@@ -19,11 +20,9 @@ const CARD: [u8; 4] = [17, 18, 20, 255];
 const UNLIT: [u8; 4] = [42, 43, 46, 255];
 const LIT: [u8; 4] = [242, 242, 242, 255];
 const INSET: i32 = 6;
-const PAD: i32 = 16;
 const HERO_PITCH: f64 = 8.0;
 const UNIT_PITCH: f64 = 3.6;
 const HISTORY_DOTS: usize = 40;
-const TILE_GAP: i32 = 8;
 const TILE_PAD: i32 = 10;
 const TILE_PITCH: f64 = 4.4;
 const TILE_UNIT_PITCH: f64 = 2.4;
@@ -111,7 +110,7 @@ pub(super) fn layout(
     width: i32,
 ) -> (i32, Vec<Item>) {
     let card_x = loc.x + INSET;
-    let (x, inner) = (card_x + PAD, width - 2 * (INSET + PAD));
+    let (x, inner) = (card_x + SPACE_L, width - 2 * (INSET + SPACE_L));
     let right = x + inner;
     let mut items = vec![Item::Fill {
         rect: Rectangle::default(),
@@ -119,7 +118,7 @@ pub(super) fn layout(
         color: CARD,
     }];
     let top = loc.y + INSET / 2;
-    let mut y = top + PAD;
+    let mut y = top + SPACE_L;
 
     let cpu = r.cpu.map(|p| p.round().min(999.0));
     let level = Level::of(cpu.unwrap_or(0.0), CPU_LIMIT);
@@ -199,12 +198,12 @@ pub(super) fn layout(
         });
     }
     let n = tiles.len() as i32;
-    let tile_w = (inner - (n - 1) * TILE_GAP) / n;
+    let tile_w = (inner - (n - 1) * SPACE_S) / n;
     let value_h = numeral_size("0", TILE_PITCH).h;
     let meter = (tile_w - 2 * TILE_PAD) / 10;
     let tile_h = TILE_PAD + 14 + 8 + value_h + 10 + meter + TILE_PAD;
     for (i, tile) in tiles.into_iter().enumerate() {
-        let tx = x + i as i32 * (tile_w + TILE_GAP);
+        let tx = x + i as i32 * (tile_w + SPACE_S);
         let rect = Rectangle::new((tx, y).into(), (tile_w, tile_h).into());
         items.push(Item::Fill {
             rect,
@@ -302,7 +301,7 @@ pub(super) fn layout(
         }
         y += LINE_H;
     }
-    y += PAD - 4;
+    y += SPACE_L - 4;
     items[0] = Item::Fill {
         rect: Rectangle::new((card_x, top).into(), (width - 2 * INSET, y - top).into()),
         radius: RADIUS_LARGE,

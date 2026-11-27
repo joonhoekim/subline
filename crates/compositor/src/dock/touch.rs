@@ -4,10 +4,9 @@ use smithay::utils::{Logical, Point, Rectangle};
 use subline_gesture::{Axis, TouchEvent};
 use subline_ipc::View;
 
-use super::{
-    Dock, DockDrag, DockKit, DockTouch, GAP, Item, PAD, PRESSED, TILE, Target, others_pinned,
-};
+use super::{Dock, DockDrag, DockKit, DockTouch, Item, PRESSED, TILE, Target, others_pinned};
 use crate::theme::LONG_PRESS;
+use crate::theme::SPACE_M;
 use crate::{
     motion::{Motion, Slide},
     scene::Scene,
@@ -346,7 +345,7 @@ impl Dock {
             from,
             slot: from,
             grab: tile.loc.to_f64() - start,
-            origin: (layout.backdrop.loc.x + PAD) as f64,
+            origin: (layout.backdrop.loc.x + SPACE_M) as f64,
             unpinning: Slide::at(0.0),
             scrolled_at: None,
             keep: false,
@@ -409,7 +408,7 @@ impl Dock {
             return false;
         };
         if let Some(Target::Drag(drag)) = self.touch.as_mut().map(|t| &mut t.target) {
-            drag.origin = (layout.backdrop.loc.x + PAD) as f64;
+            drag.origin = (layout.backdrop.loc.x + SPACE_M) as f64;
             drag.slot = drag.from;
         }
         self.press(cx, Some(key), LIFT);
@@ -446,7 +445,7 @@ impl Dock {
         let Some(Target::Drag(drag)) = self.touch.as_mut().map(|t| &mut t.target) else {
             return;
         };
-        let k = ((corner.x - drag.origin + scroll) / (TILE + GAP) as f64)
+        let k = ((corner.x - drag.origin + scroll) / (TILE + SPACE_M) as f64)
             .round()
             .max(0.0) as usize;
         let slot = (!out && k <= drag.pinned.len())
