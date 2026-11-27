@@ -541,7 +541,8 @@ tools/scenes.sh --no-gpu             # pixman만 (--gpu는 렌더 노드만, 기
 tools/scenes.sh --list               # 장면들
 ```
 
-- 장면은 `tests/scenes.rs`의 시험 하나씩이다. `SUBLINE_CHECK_SHOTS=<dir>`가 있으면 장면마다 `NN-이름.png`(GPU면 `NN-이름-gpu.png`)를 남기고, 없으면 건너뛴다고 말한다. 컴포지터는 `SUBLINE_BIN`(`common::binary`), GPU는 `SUBLINE_TEST_GPU`로 고른다. 그래서 `cargo test -p subline`에서는 모두 건너뛴다.
+- 장면은 `tests/scenes.rs`의 시험 하나씩이고 `#[ignore]`다: `tools/scenes.sh`가 `--include-ignored`로 돌린다. `SUBLINE_CHECK_SHOTS=<dir>`가 있으면 장면마다 `NN-이름.png`(GPU면 `NN-이름-gpu.png`)를 남기고, 없으면 건너뛴다고 말한다. 컴포지터는 `SUBLINE_BIN`(`common::binary`), GPU는 `SUBLINE_TEST_GPU`로 고른다. 그래서 `cargo test -p subline`에서는 모두 ignored로 센다.
+- 환경이 없어 건너뛰는 시험(렌더 노드, `SUBLINE_DRM_CHECK_CARD`, `SUBLINE_TEST_XDPW`, `SUBLINE_CHECK_SHOTS`, fc-match)은 `common::skipped`로 `<시험>: skipped, <없는 것>`을 말한다. libtest가 통과한 시험의 `eprintln!`을 감추므로 stderr에 바로 쓴다.
 - 장면은 늘 이 트리의 것이고 옛것과 새것 모두를 몬다(bench의 `--against`처럼). 옛 컴포지터가 모르는 IPC나 동작을 쓰는 장면은 옛 쪽에서 실패해 "missing in old"가 되고, 보고서 끝에 그 장면의 패닉이 붙는다. 그때는 더 가까운 리비전을 고른다.
 - 짓기: REV는 `tools/against.sh`가 bench와 같은 worktree(`target/against/src`)와 대상(`target/against/target`)에 dev 프로필로, 증분 없이 `-p subline`만 짓는다. 이 트리는 시험의 빌드 그대로다. 두 쪽 모두 디버그 빌드라 `verify_invariants`가 시험에서처럼 돈다. cargo는 `-j ${CARGO_BUILD_JOBS:-4}`다.
 - 장면 하나는 제 headless(`common::isolated`: 서 있는 시계, 가짜 기계, 아이콘 없는 앱 34개)를 띄워 단색 시험 창과 IPC로 만든다. 찍기 전에 움직임이 멎기(`wait_still`)와 창이 마지막 크기로 그리기(`caught_up`)를 기다리고, 두 번 잇달아 찍은 그림이 같을 때 남긴다: 아이콘은 제 스레드에서 풀려 애니메이션 없이 늦게 올 수 있다.

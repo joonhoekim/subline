@@ -2,6 +2,7 @@
 //! on the same machine: a drawing refactor gives the same pixels. With SUBLINE_CHECK_SHOTS=<dir>
 //! each scene keeps <dir>/NN-name.png (NN-name-gpu.png with SUBLINE_TEST_GPU), drawn by
 //! SUBLINE_BIN or the compositor built with the tests; without it every scene says it is skipped.
+//! They are ignored but for tools/scenes.sh, which runs them with --include-ignored.
 //! SUBLINE_SCENES_COMPARE=<dir> compares <dir>/old with <dir>/new into <dir>/diff and
 //! <dir>/report.md, and fails when a pair differs or one side is missing.
 
@@ -32,11 +33,11 @@ const PASSWORD: &str = "qwe";
 /// not there.
 fn kept() -> Option<PathBuf> {
     let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") else {
-        eprintln!("SUBLINE_CHECK_SHOTS unset: skipped");
+        common::skipped("no SUBLINE_CHECK_SHOTS");
         return None;
     };
     if std::env::var_os("SUBLINE_TEST_GPU").is_some() && !Compositor::on_gpu() {
-        eprintln!("no render node: skipped");
+        common::skipped("no render node");
         return None;
     }
     fs::create_dir_all(&dir).unwrap();
@@ -84,6 +85,7 @@ const BLUE: u32 = 0xff2040c0;
 const GREEN: u32 = 0xff20a040;
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn home() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -92,6 +94,7 @@ fn home() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn home_search() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -108,6 +111,7 @@ fn home_search() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn cells_two() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -118,6 +122,7 @@ fn cells_two() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn maximized() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -140,6 +145,7 @@ fn two_cells() -> (Compositor, [TestWindow; 2]) {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn overview() {
     let Some(dir) = kept() else { return };
     let (c, _w) = two_cells();
@@ -151,6 +157,7 @@ fn overview() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn overview_whole() {
     let Some(dir) = kept() else { return };
     let (c, _w) = two_cells();
@@ -160,6 +167,7 @@ fn overview_whole() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn dock() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -172,6 +180,7 @@ fn dock() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn dock_menu() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -191,6 +200,7 @@ fn dock_menu() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn panel() {
     let Some(dir) = kept() else { return };
     let bus = Bus::start();
@@ -215,6 +225,7 @@ fn panel() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn control_center() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -224,6 +235,7 @@ fn control_center() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn control_detail() {
     let Some(dir) = kept() else { return };
     let c = Compositor::new(PORTRAIT)
@@ -249,6 +261,7 @@ fn keyboard_up(config: &str) -> (Compositor, TestWindow) {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn osk_full() {
     let Some(dir) = kept() else { return };
     let (c, _w) = keyboard_up("version = 1\n");
@@ -256,6 +269,7 @@ fn osk_full() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn osk_mobile() {
     let Some(dir) = kept() else { return };
     let (c, _w) = keyboard_up("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n");
@@ -264,6 +278,7 @@ fn osk_mobile() {
 
 /// The own lock in the style set (the default with None), and each built-in style.
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn lock() {
     let Some(dir) = kept() else { return };
     for style in [None, Some("a"), Some("b"), Some("c"), Some("d"), Some("e")] {
@@ -294,6 +309,7 @@ fn lock() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn greeter() {
     let Some(dir) = kept() else { return };
     let home = std::env::temp_dir().join(format!("subline-scenes-greeter-{}", std::process::id()));
@@ -323,6 +339,7 @@ fn greeter() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn capture() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -334,6 +351,7 @@ fn capture() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn picker() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -347,6 +365,7 @@ fn picker() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn switcher() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -365,6 +384,7 @@ fn switcher() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn drawer() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -392,6 +412,7 @@ fn drawer() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn pip() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -417,6 +438,7 @@ fn pip() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn empty_cell() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -431,6 +453,7 @@ fn empty_cell() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn two_displays() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start("1520x952,1280x720");
@@ -441,6 +464,7 @@ fn two_displays() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn rotated_panel() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -472,6 +496,7 @@ fn middle(c: &Compositor, rect: [i32; 4]) -> (f64, f64) {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn home_menu() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -500,6 +525,7 @@ fn home_menu() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn overview_menu() {
     let Some(dir) = kept() else { return };
     let (c, _w) = two_cells();
@@ -526,6 +552,7 @@ fn overview_menu() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn osk_menu() {
     let Some(dir) = kept() else { return };
     let (c, _w) = keyboard_up("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n");
@@ -544,6 +571,7 @@ fn wheel_at(c: &Compositor, at: (f64, f64), dy: f64) {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn notes_scrolled() {
     let Some(dir) = kept() else { return };
     let bus = Bus::start();
@@ -565,6 +593,7 @@ fn notes_scrolled() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn home_scrolled() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -588,6 +617,7 @@ fn home_scrolled() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn control_scrolled() {
     let Some(dir) = kept() else { return };
     let c = Compositor::new("800x480")
@@ -616,6 +646,7 @@ fn moved(c: &Compositor, t0: u64, from: (f64, f64), to: (f64, f64)) {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn tile_lifted() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -629,6 +660,7 @@ fn tile_lifted() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn capture_drawn() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -642,6 +674,7 @@ fn capture_drawn() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn chooser() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -663,6 +696,7 @@ fn chooser() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn seam_dragged() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start("1520x952");
@@ -675,6 +709,7 @@ fn seam_dragged() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn picker_shown() {
     let Some(dir) = kept() else { return };
     let c = Compositor::new(PORTRAIT)
@@ -694,6 +729,7 @@ fn picker_shown() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn launch_card() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
@@ -720,6 +756,7 @@ fn launch_card() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn input_pad() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start("1280x800");
@@ -737,6 +774,7 @@ fn input_pad() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn home_window() {
     let Some(dir) = kept() else { return };
     let c = Compositor::new(PORTRAIT)
@@ -750,6 +788,7 @@ fn home_window() {
 }
 
 #[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn wifi_join() {
     let Some(dir) = kept() else { return };
     let state = std::env::temp_dir().join(format!("subline-scene-join-{}", std::process::id()));
@@ -845,10 +884,10 @@ fn pictures(dir: &Path) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "tools/scenes.sh compares"]
 fn compare() {
     let Some(root) = std::env::var_os("SUBLINE_SCENES_COMPARE") else {
-        eprintln!("SUBLINE_SCENES_COMPARE unset: skipped");
-        return;
+        return common::skipped("no SUBLINE_SCENES_COMPARE");
     };
     let root = PathBuf::from(root);
     let (old_dir, new_dir, diff_dir) = (root.join("old"), root.join("new"), root.join("diff"));

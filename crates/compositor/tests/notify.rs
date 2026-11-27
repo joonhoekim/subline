@@ -560,7 +560,7 @@ fn the_arrows_and_enter_work_the_list() {
 #[test]
 fn a_glass_banner_is_dark_glass() {
     if common::dmabuf::render_node().is_none() {
-        return;
+        return common::skipped("no render node");
     }
     let bus = Bus::start();
     let config = "version = 1\n[appearance]\nlook = \"glass\"\n";

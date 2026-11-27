@@ -207,7 +207,7 @@ impl<'a> Start<'a> {
     /// Drawn on the GPU's render node (`--gpu`); None where there is none.
     pub fn gpu(mut self) -> Option<Compositor> {
         let Some(_) = dmabuf::render_node() else {
-            eprintln!("no render node: skipped");
+            skipped("no render node");
             return None;
         };
         self.args.insert(0, "--gpu");
@@ -923,6 +923,14 @@ impl Shot {
     pub fn same(&self, other: &Shot) -> bool {
         (self.width, self.height) == (other.width, other.height) && self.rgba == other.rgba
     }
+}
+
+/// Says the test running is skipped for lack of `what`. Straight to stderr: libtest keeps what a
+/// passing test prints with `eprintln!` to itself.
+pub fn skipped(what: &str) {
+    use std::io::Write;
+    let test = std::thread::current().name().unwrap_or("a test").to_owned();
+    let _ = writeln!(std::io::stderr(), "{test}: skipped, {what}");
 }
 
 pub fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {

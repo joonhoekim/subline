@@ -80,7 +80,7 @@ fn the_gpu_paints_the_panel_and_the_keys_through_the_skins_shaders() {
 #[test]
 fn the_cpu_draws_the_keyboard_without_them() {
     if Compositor::on_gpu() {
-        return;
+        return common::skipped("the CPU's, under SUBLINE_TEST_GPU");
     }
     let c = Compositor::new("952x1520").config("version = 1\n").start();
     skin(

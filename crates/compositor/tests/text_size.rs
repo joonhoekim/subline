@@ -149,7 +149,7 @@ fn a_font_set_for_a_role_is_what_fontconfig_gives_and_the_shell_draws_in() {
     let home = c.dir().to_owned();
     let file = home.join("fontconfig/conf.d/50-subline.conf");
     let Some(system) = fc(&["fc-match", "-f", "%{family[0]}", "monospace"], &home) else {
-        return;
+        return common::skipped("no fc-match");
     };
     let listed =
         fc(&["fc-list", ":spacing=100:scalable=true", "family"], &home).unwrap_or_default();
@@ -159,7 +159,7 @@ fn a_font_set_for_a_role_is_what_fontconfig_gives_and_the_shell_draws_in() {
         .map(str::trim)
         .find(|f| !f.is_empty() && *f != system && !f.contains("Emoji"))
     else {
-        return;
+        return common::skipped("no second monospace font");
     };
     let before = c.screenshot();
     assert!(!file.exists(), "no file while no font is set");

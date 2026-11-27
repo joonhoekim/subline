@@ -549,7 +549,7 @@ fn the_picker_put_away_answers_nothing() {
 #[test]
 fn xdpw_shares_the_window_picked_on_the_sheet() {
     let Some(xdpw) = std::env::var_os("SUBLINE_TEST_XDPW") else {
-        return;
+        return common::skipped("no SUBLINE_TEST_XDPW");
     };
     let pipewire =
         std::env::var_os("XDG_RUNTIME_DIR").expect("the session's runtime dir, for its PipeWire");

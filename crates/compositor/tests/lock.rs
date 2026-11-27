@@ -750,7 +750,7 @@ fn b_works_the_player_without_unlocking() {
 #[ignore]
 fn pictures() {
     let Some(out) = std::env::var_os("SUBLINE_CHECK_SHOTS") else {
-        return;
+        return common::skipped("no SUBLINE_CHECK_SHOTS");
     };
     let out = Path::new(&out);
     std::fs::create_dir_all(out).unwrap();

@@ -84,7 +84,7 @@ shoot() {
         [ "$renderer" = cpu ] || set -- "$@" SUBLINE_TEST_GPU=1
         # shellcheck disable=SC2086
         env -u SUBLINE_BIN -u SUBLINE_TEST_GPU "$@" \
-            cargo test -q -j "$jobs" -p subline --test scenes -- --test-threads=4 $filters >"$log" 2>&1 ||
+            cargo test -q -j "$jobs" -p subline --test scenes -- --include-ignored --test-threads=4 $filters >"$log" 2>&1 ||
             echo "scenes: some failed, see $log" >&2
     done
 }
@@ -93,7 +93,7 @@ shoot new ""
 
 status=0
 SUBLINE_SCENES_COMPARE=$out SUBLINE_SCENES_TITLE="old: $old_name; new: $new_name" \
-    cargo test -q -j "$jobs" -p subline --test scenes -- --exact compare >"$out/compare.log" 2>&1 || status=1
+    cargo test -q -j "$jobs" -p subline --test scenes -- --include-ignored --exact compare >"$out/compare.log" 2>&1 || status=1
 failed=$(cat "$out"/old-*.log "$out"/new-*.log 2>/dev/null | grep -c '^---- .* stdout ----' || true)
 if [ "$failed" -gt 0 ]; then
     status=1

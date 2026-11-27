@@ -50,7 +50,9 @@ fn setup() -> Option<Setup> {
 /// Runs `test` with the card to itself, or passes when there is no card.
 fn with_card(name: &str, test: impl FnOnce(&Setup)) {
     let Some(setup) = setup() else {
-        eprintln!("{name}: no SUBLINE_DRM_CHECK_CARD; run tools/drm-check.sh");
+        common::skipped(&format!(
+            "{name}: no SUBLINE_DRM_CHECK_CARD (tools/drm-check.sh gives one)"
+        ));
         return;
     };
     let _card = CARD.lock().unwrap_or_else(|e| e.into_inner());
