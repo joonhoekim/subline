@@ -137,6 +137,37 @@ fn a_held_swipe_holds_the_map_with_its_lit_cell_where_the_screen_is() {
 }
 
 #[test]
+fn a_move_from_a_fullscreen_window_shows_the_map_too() {
+    let compositor = Compositor::new("1520x952")
+        .config("version = 1\n[moves]\nmap_ms = 200\n")
+        .start();
+    let a = compositor.open("test.a", RED.0);
+    compositor.action(Action::ToggleFullscreen);
+    wait_for("fullscreen", || {
+        (a.drawn() == (1520, 952, true)).then_some(())
+    });
+    compositor.wait_still();
+    assert_eq!(
+        compositor.screenshot().pixel((5, 5)),
+        RED.1,
+        "no top bar: the window covers"
+    );
+    let held = common::three_held((0.7, 0.5), (0.62, 0.5));
+    compositor.replay_events(&held);
+    let map = shown(&compositor);
+    let shot = compositor.screenshot();
+    let [x, y, w, h] = map.rect.map(|v| v as usize);
+    assert!(
+        (y..y + h).any(|y| (x..x + w).any(|x| shot.pixel((x, y)) == ACCENT)),
+        "the map's frame is drawn over it: {map:?}"
+    );
+    compositor.replay_events(&lift(&held));
+    wait_for("gone after letting go", || {
+        display(&compositor).move_map.is_none().then_some(())
+    });
+}
+
+#[test]
 fn no_map_when_off_nor_in_the_overview() {
     let compositor = Compositor::new("1520x952")
         .config("version = 1\n[moves]\nmap = false\n")
@@ -341,6 +372,30 @@ fn a_move_can_take_a_timed_curve_instead_of_the_spring() {
         compositor.screenshot().pixel((760, 500)),
         RED.1,
         "and there in the end"
+    );
+}
+
+#[test]
+fn a_thrown_move_is_the_springs_whatever_the_curve() {
+    let compositor = Compositor::new("1520x952")
+        .config(
+            "version = 1\n[moves]\nmap = false\nzoom = 0\neasing = \"smooth\"\nduration_ms = 10000\n",
+        )
+        .start();
+    let _a = compositor.open("test.a", RED.0);
+    compositor.wait_still();
+    let thrown = std::time::Instant::now();
+    common::swipe(
+        &compositor,
+        common::three_fingers(0, (0.7, 0.5), (0.3, 0.5), 160),
+    );
+    wait_for("the cell to the right", || {
+        (compositor.current_cell() == 5 && !compositor.state().animating).then_some(())
+    });
+    assert!(
+        thrown.elapsed() < std::time::Duration::from_secs(8),
+        "home long before the curve's ten seconds: {:?}",
+        thrown.elapsed()
     );
 }
 
