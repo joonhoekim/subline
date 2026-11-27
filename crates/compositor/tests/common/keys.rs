@@ -1,10 +1,11 @@
 //! The on-screen keyboard of a 952x1520 portrait output (see src/osk/): 250 px tall above the
-//! bottom-edge zone (3.5 mm = 28.07 px, rounded up, plus 6 px). Keys are found where
+//! bottom-edge zone (3.5 mm = 28.07 px, rounded up, plus `SPACE_S`). Keys are found where
 //! `subline_osk_layout` puts them, so a test names a key, not a place.
 
+use subline_desktop::theme::SPACE_S;
 use subline_osk_layout::{Action, Arrangement, Form, Layer, Style, layout};
 
-pub const TOP: f64 = 1520.0 - 35.0 - 250.0;
+pub const TOP: f64 = 1520.0 - (29 + SPACE_S) as f64 - 250.0;
 const SIZE: (f64, f64) = (952.0, 250.0);
 
 fn centre(rect: (f64, f64, f64, f64), height: f64) -> (f64, f64) {

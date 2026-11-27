@@ -35,7 +35,7 @@ use crate::{
     input::POINTER_SLOT,
     look::pal,
     status::Glyph,
-    theme::{FONT_SMALL, OSK_LONG_PRESS, SPACE_M},
+    theme::{FONT_SMALL, OSK_LONG_PRESS, SPACE_M, SPACE_S},
     touch::TouchTrack,
 };
 
@@ -92,7 +92,7 @@ const GAP: f64 = 0.06;
 /// Corner radius of a key, as a share of its height.
 const RADIUS: f64 = 0.14;
 /// Extra room between the lowest keys and the bottom-edge zone.
-const EDGE_GAP: i32 = 6;
+const EDGE_GAP: i32 = SPACE_S;
 /// Space kept between the cursor and the keyboard when the cell view shifts up.
 const MARGIN: i32 = SPACE_M;
 const FONT: f32 = 20.0;

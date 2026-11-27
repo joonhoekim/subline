@@ -21,14 +21,11 @@ use crate::{
     render::ShellElement,
     state::Subline,
     surfaces::Here,
-    theme::{FONT_LABEL, FONT_SMALL, RADIUS},
+    theme::{FONT_LABEL, FONT_SMALL, RADIUS, ROW, SPACE_L, SPACE_XS},
 };
 use trackpad::{Config, PadAction, Trackpad};
 
-const ROW_H: i32 = 48;
 const BOX: i32 = 28;
-const BADGE_GAP: i32 = 6;
-const GRID_GAP: i32 = 20;
 const TOGGLE_W: i32 = 140;
 const TOGGLE_H: i32 = 32;
 
@@ -433,7 +430,7 @@ impl Subline {
         let toggle = Rectangle::new(
             (
                 view.loc.x + view.size.w - SPACE_M - TOGGLE_W,
-                row_y + (ROW_H - TOGGLE_H) / 2,
+                row_y + (ROW - TOGGLE_H) / 2,
             )
                 .into(),
             (TOGGLE_W, TOGGLE_H).into(),
@@ -441,18 +438,18 @@ impl Subline {
         let keys = self.input_pad.keys.then(|| self.osk_form_in(view).1);
         let bottom = keys.map_or(view.loc.y + view.size.h, |k| k.loc.y);
         let touchpad = Rectangle::new(
-            (view.loc.x + SPACE_M, row_y + ROW_H).into(),
-            (view.size.w - 2 * SPACE_M, bottom - SPACE_M - row_y - ROW_H).into(),
+            (view.loc.x + SPACE_M, row_y + ROW).into(),
+            (view.size.w - 2 * SPACE_M, bottom - SPACE_M - row_y - ROW).into(),
         );
         let target = self.input_pad_target();
         let mut x = view.loc.x + SPACE_M;
         let mut grids = Vec::new();
         for grid in self.grids.numbers() {
             let layout = self.grids.get(grid);
-            let badge = Rectangle::new((x, row_y + (ROW_H - BOX) / 2).into(), (BOX, BOX).into());
+            let badge = Rectangle::new((x, row_y + (ROW - BOX) / 2).into(), (BOX, BOX).into());
             let cells: Vec<_> = crate::top_bar::cells_at(
-                x + BOX + BADGE_GAP,
-                row_y + (ROW_H - crate::top_bar::TOP_BAR_H) / 2,
+                x + BOX + SPACE_XS,
+                row_y + (ROW - crate::top_bar::TOP_BAR_H) / 2,
                 layout.grid(),
             )
             .into_iter()
@@ -463,7 +460,7 @@ impl Subline {
                 .map(|(r, _)| r.loc.x + r.size.w)
                 .max()
                 .unwrap_or(badge.loc.x + BOX);
-            if end > toggle.loc.x - GRID_GAP {
+            if end > toggle.loc.x - SPACE_L {
                 break;
             }
             let shown = match self.display_of_grid(grid) {
@@ -473,12 +470,12 @@ impl Subline {
             };
             grids.push(RowGrid {
                 grid,
-                rect: Rectangle::new((x, row_y).into(), (end - x, ROW_H).into()),
+                rect: Rectangle::new((x, row_y).into(), (end - x, ROW).into()),
                 badge,
                 cells,
                 shown,
             });
-            x = end + GRID_GAP;
+            x = end + SPACE_L;
         }
         PadLayout {
             toggle,
