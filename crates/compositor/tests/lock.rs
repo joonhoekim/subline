@@ -594,6 +594,41 @@ fn every_style_draws_its_own_and_unlocks_the_same_way() {
 }
 
 #[test]
+fn the_thumbs_style_keeps_to_the_bottom_left_turned_on_its_side() {
+    let c = Compositor::new("1520x952")
+        .rotation(90)
+        .envs(&[("SUBLINE_TEST_PASSWORD", Path::new(PASSWORD))])
+        .config("version = 1\n[lock]\nstyle = \"c\"\n")
+        .start();
+    locked(&c);
+    wait_for("drawn", || {
+        (!c.state().power.texts.is_empty()).then_some(())
+    });
+    c.wait_still();
+    let shot = c.screenshot();
+    assert!(
+        shot.width > shot.height,
+        "on its side: {}x{}",
+        shot.width,
+        shot.height
+    );
+    let ground = shot.pixel((0, shot.height - 1));
+    let drawn_in = |xs: std::ops::Range<usize>| {
+        (shot.height / 2..shot.height)
+            .step_by(2)
+            .flat_map(|y| xs.clone().step_by(2).map(move |x| (x, y)))
+            .filter(|p| shot.pixel(*p) != ground)
+            .count()
+    };
+    assert!(drawn_in(0..shot.width / 2) > 200, "the clock and its lines");
+    assert_eq!(
+        drawn_in(shot.width / 2..shot.width),
+        0,
+        "nothing in the other thumb's corner"
+    );
+}
+
+#[test]
 fn a_broken_style_shows_e_and_is_read_again_when_it_changes() {
     let c = styled("mine", &[], &["--physical-keyboard"]);
     let file = c.dir().join("subline/lock/mine.toml");
