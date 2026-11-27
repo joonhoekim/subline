@@ -700,7 +700,7 @@ impl Subline {
             Some((
                 s.tile_rect(window)?,
                 s.tile_shift(&window.into()),
-                s.desk().camera.zoom(s.frame),
+                s.desk().scene.camera.zoom(s.frame),
             ))
         })?;
         let rect = self
@@ -741,8 +741,8 @@ impl Subline {
         };
         let now = Instant::now();
         ghost.base = (
-            desk.motion.0.value(now).round(),
-            desk.motion.1.value(now).round(),
+            desk.scene.motion.0.value(now).round(),
+            desk.scene.motion.1.value(now).round(),
         )
             .into();
         self.window_fades.closing.push(ghost);

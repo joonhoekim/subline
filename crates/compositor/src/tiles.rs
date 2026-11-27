@@ -266,16 +266,17 @@ impl Subline {
         {
             return None;
         }
-        let moving = self.desk().motion.0.is_moving() || self.desk().motion.1.is_moving();
+        let moving =
+            self.desk().scene.motion.0.is_moving() || self.desk().scene.motion.1.is_moving();
         if moving
-            || self.desk().camera.zoom(Instant::now()) < 0.999
+            || self.desk().scene.camera.zoom(Instant::now()) < 0.999
             || self.over_popup(pos)
             || self.fullscreen_over(pos)
         {
             return None;
         }
         let cell = self.layout().current_cell();
-        let origin = self.desk().grid_cells.get(cell)?.loc.to_f64();
+        let origin = self.desk().scene.grid_cells.get(cell)?.loc.to_f64();
         let half = self.mm(SEAM_MM) / 2.0;
         self.layout()
             .seams(cell)
@@ -1152,31 +1153,11 @@ impl Subline {
             let Desk {
                 tiles,
                 shell,
-                camera,
-                motion,
-                cells,
-                comings,
-                grid_cells,
-                overview,
                 wallpaper,
+                scene: scenery,
                 ..
             } = &mut *p.desk;
-            let scene = Scene::new(
-                &p.cx,
-                p.cx.stamp,
-                p.cx.layout,
-                p.cx.settings,
-                p.drag,
-                shell,
-                camera,
-                motion,
-                cells,
-                comings,
-                grid_cells,
-                overview,
-                p.space,
-                p.dialogs,
-            );
+            let scene = Scene::of(&p.cx, shell, scenery, p.drag, p.space, p.dialogs);
             tiles.render(
                 &scene,
                 &mut crate::surfaces::draw!(p, renderer, scale),

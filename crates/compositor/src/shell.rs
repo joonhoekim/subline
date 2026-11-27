@@ -150,7 +150,7 @@ impl Subline {
         // come to rest so that what leaves slides away. The overview stays, empty or not.
         let empty = self.layout().active_is_empty();
         let cell_view = self.desk().shell.view == View::Cell;
-        let (x, y) = &self.desk().motion;
+        let (x, y) = &self.desk().scene.motion;
         let still = !x.is_moving() && !y.is_moving();
         if cell_view
             && (!self.has_windows()
@@ -174,7 +174,9 @@ impl Subline {
             self.home.forget_chosen();
             self.home_menu_close();
         }
-        if self.desk().shell.view != View::Overview && self.desk().overview.menu.open.is_some() {
+        if self.desk().shell.view != View::Overview
+            && self.desk().scene.overview.menu.open.is_some()
+        {
             self.grid_menu_close();
         }
         self.osk_aim();
@@ -183,8 +185,8 @@ impl Subline {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         // An empty cell on the cell view shows its home: between the two nothing moves.
         let (zoom, presence) = (
-            self.desk().camera.view_zoom(now),
-            self.desk().camera.presence(now),
+            self.desk().scene.camera.view_zoom(now),
+            self.desk().scene.camera.presence(now),
         );
         let alike = empty
             && match self.desk().shell.view {
@@ -194,10 +196,10 @@ impl Subline {
             };
         if alike {
             let target = self.camera_target();
-            self.desk_mut().camera.snap(target);
+            self.desk_mut().scene.camera.snap(target);
         } else {
             let target = self.camera_target();
-            self.desk_mut().camera.aim(target, now, omega);
+            self.desk_mut().scene.camera.aim(target, now, omega);
         }
     }
 
@@ -347,7 +349,7 @@ impl Subline {
                 .left_pull_zoom(progress)
                 .filter(|_| action == EdgeAction::Zoom)
             {
-                self.desk_mut().camera.drag(zoom, 1.0);
+                self.desk_mut().scene.camera.drag(zoom, 1.0);
             }
             return;
         };

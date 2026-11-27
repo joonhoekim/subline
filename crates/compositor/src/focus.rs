@@ -403,8 +403,8 @@ impl Subline {
             view,
             grids.get(grid),
             space,
-            &desk.comings,
-            &desk.grid_cells,
+            &desk.scene.comings,
+            &desk.scene.grid_cells,
             settings,
             omega,
         );

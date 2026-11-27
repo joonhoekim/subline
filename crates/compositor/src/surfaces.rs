@@ -743,7 +743,7 @@ impl Subline {
                     desk.shell.panel.tick(now);
                 }
                 Cover => desk.empty.tick(now),
-                Overview => desk.overview.tick(now),
+                Overview => desk.scene.overview.tick(now),
                 Dock => self.dock_tick(here, now),
                 Windows => desk.highlight.tick(now),
                 Tiles => self.tiles_tick(here, now),
@@ -791,7 +791,10 @@ impl Subline {
         SURFACES.iter().any(|s| match s.id {
             Panel => desk.shell.panel.is_moving(),
             Cover => desk.empty.animating(),
-            Overview => desk.overview.animating(self.overview_held(i).progress),
+            Overview => desk
+                .scene
+                .overview
+                .animating(self.overview_held(i).progress),
             Dock => desk.dock.animating(desk.shell.dock),
             Windows => desk.highlight.animating(),
             Tiles => desk.tiles.animating(),
@@ -872,7 +875,11 @@ impl Subline {
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
                 MoveMap => {
                     elements.extend(self.parts(here, |p| {
-                        let Desk { moves, motion, .. } = &*p.desk;
+                        let Desk {
+                            moves,
+                            scene: crate::scene::Scenery { motion, .. },
+                            ..
+                        } = &*p.desk;
                         let mut draw = draw!(p, renderer, scale);
                         let mut shown = moves.map.render(&p.cx, &mut draw, motion);
                         shown.extend(

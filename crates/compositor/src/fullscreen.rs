@@ -144,8 +144,8 @@ impl Subline {
         let now = self.frame;
         if self.fullscreen.is_empty()
             || desk.shell.view != View::Cell
-            || desk.camera.zoom(now) < 0.999
-            || desk.camera.presence(now) < 0.999
+            || desk.scene.camera.zoom(now) < 0.999
+            || desk.scene.camera.presence(now) < 0.999
         {
             return Vec::new();
         }
@@ -231,8 +231,8 @@ impl Subline {
             .map_or((1.0, 1.0), |f| (f.lean(now), f.progress(now) as f32));
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let offset = (
-            desk.motion.0.value(now).round(),
-            desk.motion.1.value(now).round(),
+            desk.scene.motion.0.value(now).round(),
+            desk.scene.motion.1.value(now).round(),
         )
             .into();
         let mut elements = Vec::new();

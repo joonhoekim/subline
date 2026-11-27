@@ -431,7 +431,14 @@ impl Subline {
         self.parts(here, |p| {
             let active = p.cx.layout.current_cell();
             let (focused, zoom) = {
-                let scene = Scene::of(&p.cx, &*p.desk, p.drag, p.space, p.dialogs);
+                let scene = Scene::of(
+                    &p.cx,
+                    &p.desk.shell,
+                    &p.desk.scene,
+                    p.drag,
+                    p.space,
+                    p.dialogs,
+                );
                 (
                     scene
                         .empty_cells()
@@ -454,11 +461,11 @@ impl Subline {
                 None => Vec::new(),
             };
             let desk = &*p.desk;
-            let scene = Scene::of(&p.cx, desk, p.drag, p.space, p.dialogs);
+            let scene = Scene::of(&p.cx, &desk.shell, &desk.scene, p.drag, p.space, p.dialogs);
             elements.extend(Overview::render(
                 &scene,
                 &mut crate::surfaces::draw!(p, renderer, scale),
-                &desk.motion,
+                &desk.scene.motion,
                 held,
                 facts,
                 desk.wallpaper.blurred.as_deref(),

@@ -452,14 +452,14 @@ impl Subline {
         let layout = grids.get(here.grid);
         let moves = &mut desk.moves;
         moves.overview =
-            desk.shell.view == View::Overview || (moves.overview && desk.camera.is_moving());
+            desk.shell.view == View::Overview || (moves.overview && desk.scene.camera.is_moving());
         let allowed = on && !moves.overview;
         let wake = desk.moves.map.tick(
             now,
             Now {
                 grid: here.grid,
                 layout,
-                motion: &desk.motion,
+                motion: &desk.scene.motion,
                 allowed,
                 hold,
                 omega,
@@ -488,7 +488,7 @@ impl Subline {
             self.frame,
             here.grid,
             self.grids.get(here.grid),
-            &desk.motion,
+            &desk.scene.motion,
             here.viewport,
             here.work_area(),
         )?;
@@ -523,6 +523,7 @@ impl Subline {
         }
         let view = self.viewport()?;
         let left = desk
+            .scene
             .cells
             .iter()
             .filter_map(|(w, _)| {

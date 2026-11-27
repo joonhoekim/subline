@@ -335,7 +335,7 @@ impl Subline {
                     let now = Instant::now();
                     let mut fill = Slide::at(press.fraction(now));
                     fill.go(0.0, 0.0, now, self.recognizer.config.spring_omega);
-                    self.desk_mut().overview.hint = Some((index, now + HINT_TIME, fill));
+                    self.desk_mut().scene.overview.hint = Some((index, now + HINT_TIME, fill));
                     self.wake_at(now + HINT_TIME);
                 }
                 return;
@@ -463,7 +463,7 @@ impl Subline {
                 Tile::Coming(id) => self.coming_remove(id),
             }
         }
-        self.desk_mut().overview.hint = None;
+        self.desk_mut().scene.overview.hint = None;
         self.cue(crate::feedback::Cue::Done);
         self.request_redraw();
     }

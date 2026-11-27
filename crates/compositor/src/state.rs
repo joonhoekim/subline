@@ -699,8 +699,8 @@ impl Subline {
         };
         self.dock_fade_tick(now);
         let mut offset = Point::from((
-            self.desk().motion.0.value(now).round() as i32,
-            self.desk().motion.1.value(now).round() as i32,
+            self.desk().scene.motion.0.value(now).round() as i32,
+            self.desk().scene.motion.1.value(now).round() as i32,
         ));
         let slide = offset.y;
         offset.y -= self.text_lift_for(&placements, view, offset);
@@ -716,7 +716,7 @@ impl Subline {
         }
 
         let dialogs = self.dialog_placements(&placements, view, insets, slide);
-        self.desk_mut().cells = placements
+        self.desk_mut().scene.cells = placements
             .iter()
             .map(|(w, p)| (w.clone(), place(p.cell, view.loc + offset)))
             .collect();
@@ -735,10 +735,10 @@ impl Subline {
                 waiting: t.window().is_none(),
             })
             .collect();
-        self.desk_mut().comings = carded;
+        self.desk_mut().scene.comings = carded;
         let (rows, columns) = self.layout().grid();
         let (ar, ac) = self.layout().cell_of(cell);
-        self.desk_mut().grid_cells = (0..rows * columns)
+        self.desk_mut().scene.grid_cells = (0..rows * columns)
             .map(|i| {
                 let (r, c) = self.layout().cell_of(i);
                 let loc = (
@@ -759,7 +759,7 @@ impl Subline {
                 );
                 self.overview_follow(jump, rest.to_f64());
             }
-            None if commit => self.desk_mut().overview.landing = false,
+            None if commit => self.desk_mut().scene.overview.landing = false,
             None => {}
         }
 
@@ -897,8 +897,8 @@ impl Subline {
             let y = (row as f64 - old.row as f64) * view.size.h as f64;
             if x != 0.0 || y != 0.0 {
                 let settle = self.cell_settle();
-                self.desk_mut().motion.0.shift_by(x, now, settle);
-                self.desk_mut().motion.1.shift_by(y, now, settle);
+                self.desk_mut().scene.motion.0.shift_by(x, now, settle);
+                self.desk_mut().scene.motion.1.shift_by(y, now, settle);
             }
             jump = Some((x, y));
         }

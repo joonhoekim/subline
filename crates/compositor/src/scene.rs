@@ -11,7 +11,6 @@ use crate::geom::{around, middle};
 use crate::overview::{CLOSE_FONT, Overview, ROW_MARGIN, TARGET_MM};
 use crate::theme::FONT_LABEL;
 use crate::{
-    displays::Desk,
     geom::inside,
     gesture::Drag,
     motion::{Camera, Motion},
@@ -48,6 +47,33 @@ impl LabelSize {
             inset: (h - close) / 2,
             font: FONT_LABEL * k as f32,
             close_font: CLOSE_FONT * k as f32,
+        }
+    }
+}
+
+/// What a display's shell keeps that its Scene is made from, besides the view.
+pub struct Scenery {
+    pub camera: Camera,
+    /// How far the view is off its rest, along the row and between rows; springs back to 0.
+    pub motion: (Motion, Motion),
+    /// Each window's cell as laid out in the space, what the overview spreads apart.
+    pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
+    /// The tiles that have a card (`launch.rs`), by id, as laid out in the space.
+    pub comings: Vec<crate::launch::Carded>,
+    /// Every cell as laid out in the space, empty or not.
+    pub grid_cells: Vec<Rectangle<i32, Logical>>,
+    pub overview: Overview,
+}
+
+impl Default for Scenery {
+    fn default() -> Self {
+        Self {
+            camera: Camera::new(subline_config::Settings::default().number("overview.zoom")),
+            motion: Default::default(),
+            cells: Vec::new(),
+            comings: Vec::new(),
+            grid_cells: Vec::new(),
+            overview: Default::default(),
         }
     }
 }
@@ -97,12 +123,7 @@ impl<'a> Scene<'a> {
         settings: &'a subline_config::Settings,
         drag: Option<Drag>,
         shell: &crate::shell::Shell,
-        camera: &'a Camera,
-        motion: &'a (Motion, Motion),
-        cells: &'a [(Window, Rectangle<i32, Logical>)],
-        comings: &'a [crate::launch::Carded],
-        grid_cells: &'a [Rectangle<i32, Logical>],
-        overview: &'a Overview,
+        scenery: &'a Scenery,
         space: &'a Space<Window>,
         dialogs: &'a [Window],
     ) -> Self {
@@ -120,12 +141,12 @@ impl<'a> Scene<'a> {
             layout,
             settings,
             drag,
-            camera,
-            motion,
-            cells,
-            comings,
-            grid_cells,
-            overview,
+            camera: &scenery.camera,
+            motion: &scenery.motion,
+            cells: &scenery.cells,
+            comings: &scenery.comings,
+            grid_cells: &scenery.grid_cells,
+            overview: &scenery.overview,
             space,
             dialogs,
         }
@@ -134,7 +155,8 @@ impl<'a> Scene<'a> {
     /// The scene of the display `cx` is made for, from its shell.
     pub fn of(
         cx: &Cx<'a>,
-        desk: &'a Desk,
+        shell: &crate::shell::Shell,
+        scenery: &'a Scenery,
         drag: Option<Drag>,
         space: &'a Space<Window>,
         dialogs: &'a [Window],
@@ -145,13 +167,8 @@ impl<'a> Scene<'a> {
             cx.layout,
             cx.settings,
             drag,
-            &desk.shell,
-            &desk.camera,
-            &desk.motion,
-            &desk.cells,
-            &desk.comings,
-            &desk.grid_cells,
-            &desk.overview,
+            shell,
+            scenery,
             space,
             dialogs,
         )

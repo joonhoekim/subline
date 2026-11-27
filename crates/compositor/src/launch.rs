@@ -557,33 +557,14 @@ impl Subline {
                 let Desk {
                     tiles,
                     shell,
-                    camera,
-                    motion,
-                    cells,
-                    comings,
-                    grid_cells,
-                    overview,
+                    scene: scenery,
                     ..
                 } = &mut *p.desk;
-                let scene = Scene::new(
-                    &p.cx,
-                    p.cx.stamp,
-                    p.cx.layout,
-                    p.cx.settings,
-                    p.drag,
-                    shell,
-                    camera,
-                    motion,
-                    cells,
-                    comings,
-                    grid_cells,
-                    overview,
-                    p.space,
-                    p.dialogs,
-                );
+                let scene = Scene::of(&p.cx, shell, scenery, p.drag, p.space, p.dialogs);
                 let lifted = tiles.lifted_rect(now);
-                let presence = camera.presence(now) as f32;
-                let placed = comings
+                let presence = scenery.camera.presence(now) as f32;
+                let placed = scenery
+                    .comings
                     .iter()
                     .filter(|c| lifted.is_some_and(|(id, ..)| id == c.id) == held)
                     .map(|c| match lifted {
@@ -608,7 +589,7 @@ impl Subline {
                         }
                     })
                     .collect();
-                (camera.zoom(now), placed)
+                (scenery.camera.zoom(now), placed)
             });
         let mut elements = Vec::new();
         for (id, to, shown, lined) in placed {

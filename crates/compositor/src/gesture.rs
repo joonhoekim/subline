@@ -292,7 +292,7 @@ impl Subline {
                     };
                     // Zooming by the spread's ratio keeps the content under the fingers.
                     let height = self.extent(Axis::Vertical);
-                    let zoom = self.desk().camera.view_zoom(Instant::now());
+                    let zoom = self.desk().scene.camera.view_zoom(Instant::now());
                     self.gesture_begin(fingers, gesture, height, zoom / (spread * height));
                 }
                 Output::SwipeUpdate { delta } => match self.gestures.swipe {
@@ -345,7 +345,7 @@ impl Subline {
                             }
                             EdgeAction::DockHome if self.desk().shell.view == View::Cell => {
                                 let (zoom, presence) = self.bottom_drag_camera(progress);
-                                self.desk_mut().camera.drag(zoom, presence);
+                                self.desk_mut().scene.camera.drag(zoom, presence);
                             }
                             EdgeAction::DockHome => {}
                             EdgeAction::Zoom
@@ -374,7 +374,7 @@ impl Subline {
                         EdgeAction::Zoom => carried(|p| self.left_pull_zoom(p), progress, velocity),
                         _ => 0.0,
                     };
-                    self.displays.desk_mut().camera.release(
+                    self.displays.desk_mut().scene.camera.release(
                         zoom_velocity,
                         Instant::now(),
                         self.recognizer.config.spring_omega,
@@ -546,7 +546,7 @@ impl Subline {
                 self.gestures.swipe = Some(Swipe::Zoom(ZoomSwipe {
                     from,
                     to,
-                    base: self.desk().camera.view_zoom(Instant::now()),
+                    base: self.desk().scene.camera.view_zoom(Instant::now()),
                     gain,
                     commit,
                 }));
@@ -673,7 +673,7 @@ impl Subline {
         if !committed {
             self.shell_changed();
         }
-        self.desk_mut().overview.landing = true;
+        self.desk_mut().scene.overview.landing = true;
         tracing::debug!(?drag.axis, delta, velocity, projection, step, committed, "swipe end");
         self.emit(subline_ipc::Event::SwipeEnded {
             axis: match drag.axis {
@@ -712,7 +712,7 @@ impl Subline {
 
     fn zoom_swipe_update(&mut self, delta: f64) {
         let zoom = self.zoom_swipe_at(delta);
-        self.desk_mut().camera.drag(zoom, 1.0);
+        self.desk_mut().scene.camera.drag(zoom, 1.0);
     }
 
     fn zoom_swipe_end(&mut self, delta: f64, velocity: f64) {
@@ -729,6 +729,7 @@ impl Subline {
         let level = if committed { swipe.to } else { swipe.from };
         self.gestures.swipe = None;
         self.desk_mut()
+            .scene
             .camera
             .release(2.0 * velocity, Instant::now(), omega);
         tracing::debug!(
@@ -787,8 +788,8 @@ impl Subline {
 
     pub fn motion_mut(&mut self, axis: Axis) -> &mut Motion {
         match axis {
-            Axis::Horizontal => &mut self.desk_mut().motion.0,
-            Axis::Vertical => &mut self.desk_mut().motion.1,
+            Axis::Horizontal => &mut self.desk_mut().scene.motion.0,
+            Axis::Vertical => &mut self.desk_mut().scene.motion.1,
         }
     }
 

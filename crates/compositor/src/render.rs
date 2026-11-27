@@ -142,15 +142,10 @@ impl Subline {
         } = self;
         let Desk {
             shell,
-            camera,
-            motion,
-            cells,
-            comings,
-            grid_cells,
-            overview,
             highlight,
             tiles,
             moves,
+            scene: scenery,
             ..
         } = &mut *displays.list[here.display].desk;
         let scene = Scene::new(
@@ -160,12 +155,7 @@ impl Subline {
             settings,
             gestures.drag,
             shell,
-            camera,
-            motion,
-            cells,
-            comings,
-            grid_cells,
-            overview,
+            scenery,
             space,
             dialogs,
         );
@@ -173,11 +163,11 @@ impl Subline {
         let view = here.viewport;
         // Home as a panel goes over the windows rather than in their place.
         let (zoom, alpha) = (
-            camera.zoom(now),
+            scenery.camera.zoom(now),
             if under_panel {
                 1.0
             } else {
-                camera.presence(now) as f32
+                scenery.camera.presence(now) as f32
             },
         );
         let fade = moves.fade.as_ref().map(|f| (f.progress(now), f.lean(now)));
@@ -321,7 +311,11 @@ impl Subline {
                 under_dialogs
             };
         }
-        let offset = (motion.0.value(now).round(), motion.1.value(now).round()).into();
+        let offset = (
+            scenery.motion.0.value(now).round(),
+            scenery.motion.1.value(now).round(),
+        )
+            .into();
         elements.splice(
             under_dialogs..under_dialogs,
             window_fades.ghost_elements(
@@ -339,8 +333,8 @@ impl Subline {
         elements.splice(over_windows..over_windows, dialog_line);
         if let (Some(fade), Some((p, _))) = (&moves.fade, fade) {
             let (zoom, alpha) = (
-                camera.zoom(now),
-                camera.presence(now) as f32 * (1.0 - p) as f32,
+                scenery.camera.zoom(now),
+                scenery.camera.presence(now) as f32 * (1.0 - p) as f32,
             );
             for (window, loc) in fade
                 .left
@@ -378,7 +372,11 @@ impl Subline {
             window_fades,
             ..
         } = self;
-        let Desk { camera, tiles, .. } = &*displays.list[here.display].desk;
+        let Desk {
+            tiles,
+            scene: crate::scene::Scenery { camera, .. },
+            ..
+        } = &*displays.list[here.display].desk;
         let Some(window) = tiles.carried() else {
             return Vec::new();
         };
@@ -442,10 +440,9 @@ impl Subline {
         } = self;
         let Desk {
             shell,
-            camera,
-            motion,
             wallpaper,
             moves,
+            scene: crate::scene::Scenery { camera, motion, .. },
             ..
         } = &mut *displays.list[here.display].desk;
         let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);

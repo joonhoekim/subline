@@ -113,12 +113,7 @@ impl Subline {
             &self.settings,
             self.gestures.drag,
             &desk.shell,
-            &desk.camera,
-            &desk.motion,
-            &desk.cells,
-            &desk.comings,
-            &desk.grid_cells,
-            &desk.overview,
+            &desk.scene,
             &self.space,
             &self.dialogs,
         ))
@@ -199,7 +194,7 @@ impl Subline {
             .scene()
             .filter(|_| follows)
             .map_or_else(Point::default, |s| s.whole_follow_pan(Point::default()));
-        self.desk_mut().overview.pan = (
+        self.desk_mut().scene.overview.pan = (
             Scroller {
                 slide: Slide::at(pan.x),
                 ..Default::default()
@@ -213,7 +208,7 @@ impl Subline {
 
     /// Another grid comes in on its middle, its current cell in the middle of the overview.
     pub fn overview_reset(&mut self) {
-        let overview = &mut self.desk_mut().overview;
+        let overview = &mut self.desk_mut().scene.overview;
         (overview.pan, overview.follow) = Default::default();
     }
 
@@ -226,7 +221,7 @@ impl Subline {
         };
         let shown = scene.follow_shown(scene.whole_t(now), now);
         let (moved, zoom) = (along(axis, shown), scene.pan_zoom(axis, now));
-        let follow = &mut self.desk_mut().overview.follow;
+        let follow = &mut self.desk_mut().scene.overview.follow;
         *match axis {
             Axis::Horizontal => &mut follow.0,
             Axis::Vertical => &mut follow.1,
@@ -245,7 +240,7 @@ impl Subline {
     ) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let size = self.viewport().map_or_else(Size::default, |v| v.size);
-        let overview = &mut self.desk_mut().overview;
+        let overview = &mut self.desk_mut().scene.overview;
         let landing = std::mem::take(&mut overview.landing);
         let fresh = jump.is_none() || std::mem::replace(&mut overview.follow_size, size) != size;
         if fresh {
@@ -254,7 +249,7 @@ impl Subline {
         let desk = self.desk();
         if desk.shell.view != View::Overview
             || matches!(
-                desk.motion,
+                desk.scene.motion,
                 (Motion::Drag { .. }, _) | (_, Motion::Drag { .. })
             )
         {
@@ -262,7 +257,7 @@ impl Subline {
         }
         let Some(scene) = self.scene() else { return };
         let follow = (!fresh).then(|| {
-            let (x, y) = &desk.overview.follow;
+            let (x, y) = &desk.scene.overview.follow;
             let kept = if landing {
                 Point::default()
             } else {
@@ -270,11 +265,11 @@ impl Subline {
             };
             scene.follow_target(rest, Point::from((x.target, y.target)) + kept)
         });
-        let (x, y) = &desk.overview.pan;
+        let (x, y) = &desk.scene.overview.pan;
         let held = x.slide.is_held() || y.slide.is_held();
         let pan = (desk.shell.whole && !held && self.settings.flag("overview.whole_follow"))
             .then(|| scene.whole_follow_pan(Point::from((x.slide.target, y.slide.target))));
-        let overview = &mut self.desk_mut().overview;
+        let overview = &mut self.desk_mut().scene.overview;
         if let Some(to) = follow {
             overview.follow.0.aim(to.x, now, omega);
             overview.follow.1.aim(to.y, now, omega);
@@ -293,15 +288,15 @@ impl Subline {
             return;
         }
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        let follow = &mut self.desk_mut().overview.follow;
+        let follow = &mut self.desk_mut().scene.overview.follow;
         follow.0.aim(0.0, now, omega);
         follow.1.aim(0.0, now, omega);
     }
 
     fn whole_pan(&mut self, axis: Axis) -> &mut Scroller {
         match axis {
-            Axis::Horizontal => &mut self.desk_mut().overview.pan.0,
-            Axis::Vertical => &mut self.desk_mut().overview.pan.1,
+            Axis::Horizontal => &mut self.desk_mut().scene.overview.pan.0,
+            Axis::Vertical => &mut self.desk_mut().scene.overview.pan.1,
         }
     }
 

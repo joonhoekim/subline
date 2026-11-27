@@ -73,17 +73,8 @@ pub struct Desk {
     pub shell: crate::shell::Shell,
     /// Home drawn into a texture at this display's size.
     pub home_baked: crate::home::HomeBaked,
-    pub camera: Camera,
-    pub overview: crate::overview::Overview,
-    /// How far the view is off its rest, along the row and between rows; springs back to 0.
-    pub motion: (Motion, Motion),
+    pub scene: crate::scene::Scenery,
     pub last_rest: Option<Rest>,
-    /// Each window's cell as laid out in the space, what the overview spreads apart.
-    pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
-    /// The tiles that have a card (`launch.rs`), by id, as laid out in the space.
-    pub comings: Vec<crate::launch::Carded>,
-    /// Every cell as laid out in the space, empty or not.
-    pub grid_cells: Vec<Rectangle<i32, Logical>>,
     pub highlight: crate::focus::Highlight,
     pub tiles: crate::tiles::Tiles,
     pub dock: crate::dock::Dock,
@@ -100,13 +91,8 @@ impl Default for Desk {
         Self {
             shell: Default::default(),
             home_baked: Default::default(),
-            camera: Camera::new(subline_config::Settings::default().number("overview.zoom")),
-            overview: Default::default(),
-            motion: Default::default(),
+            scene: Default::default(),
             last_rest: None,
-            cells: Vec::new(),
-            comings: Vec::new(),
-            grid_cells: Vec::new(),
             highlight: Default::default(),
             tiles: Default::default(),
             dock: Default::default(),
@@ -524,9 +510,9 @@ impl Subline {
     /// Display `i`'s own motion: its cells, its camera, its surfaces.
     pub fn display_animating(&self, i: usize) -> bool {
         let desk = &self.displays.list[i].desk;
-        desk.motion.0.is_moving()
-            || desk.motion.1.is_moving()
-            || desk.camera.is_moving()
+        desk.scene.motion.0.is_moving()
+            || desk.scene.motion.1.is_moving()
+            || desk.scene.camera.is_moving()
             || self.surfaces_display_animating(i)
     }
 
@@ -537,7 +523,7 @@ impl Subline {
         for i in 0..self.displays.list.len() {
             if let Some(here) = self.here(i) {
                 let was = self.display_tick(&here, now);
-                let (x, y) = &self.displays.list[i].desk.motion;
+                let (x, y) = &self.displays.list[i].desk.scene.motion;
                 if was && !x.is_moving() && !y.is_moving() {
                     rested.push(i);
                 }
@@ -557,8 +543,11 @@ impl Subline {
     /// under a finger.
     pub fn view_moving(&self, output: &Output) -> bool {
         self.displays.get(output).is_some_and(|d| {
-            let (x, y) = &d.desk.motion;
-            d.desk.camera.is_moving() || d.desk.camera.is_held() || x.is_moving() || y.is_moving()
+            let (x, y) = &d.desk.scene.motion;
+            d.desk.scene.camera.is_moving()
+                || d.desk.scene.camera.is_held()
+                || x.is_moving()
+                || y.is_moving()
         })
     }
 
@@ -579,10 +568,11 @@ impl Subline {
         let landing = self.camera_landing(here.viewport.size);
         self.displays.list[here.display]
             .desk
+            .scene
             .camera
             .tick(now, landing);
         self.surfaces_display_tick(here, now);
-        let motion = &mut self.displays.list[here.display].desk.motion;
+        let motion = &mut self.displays.list[here.display].desk.scene.motion;
         let moving = motion.0.is_moving() || motion.1.is_moving();
         motion.0.tick(now, crate::motion::SETTLED_PX);
         motion.1.tick(now, crate::motion::SETTLED_PX);
@@ -596,7 +586,7 @@ impl Subline {
         let depth = self.settings.number("moves.zoom");
         let on = depth > 0.0 && !crate::motion::reduced();
         let desk = &mut *self.displays.list[here.display].desk;
-        let (x, y) = &desk.motion;
+        let (x, y) = &desk.scene.motion;
         let size = here.viewport.size.to_f64();
         let remaining =
             (x.value(now).abs() / size.w.max(1.0)).max(y.value(now).abs() / size.h.max(1.0));
@@ -606,7 +596,7 @@ impl Subline {
             1.0
         };
         let held = matches!(x, Motion::Drag { .. }) || matches!(y, Motion::Drag { .. });
-        desk.camera.dip_to(to, held && to < 1.0, now, omega);
+        desk.scene.camera.dip_to(to, held && to < 1.0, now, omega);
         let dipping = to < 1.0;
         if dipping && !desk.moves.dipping {
             desk.moves.dips += 1;
@@ -790,7 +780,7 @@ impl Subline {
             }
             false => (self.grid_unused(), Box::default()),
         };
-        desk.camera = Camera::new(self.overview_zoom());
+        desk.scene.camera = Camera::new(self.overview_zoom());
         tracing::info!(name = output.name(), builtin, slot, "display added");
         let display = Display {
             output,
@@ -1127,7 +1117,7 @@ impl Subline {
             None => self.displays.unplugged_grid = grid,
         }
         self.desk_mut().last_rest = None;
-        self.desk_mut().motion = (Motion::Still, Motion::Still);
+        self.desk_mut().scene.motion = (Motion::Still, Motion::Still);
         self.overview_reset();
         self.home_gives_way();
     }
@@ -1394,8 +1384,8 @@ impl Subline {
                     move_maps: self.displays.list[i].desk.moves.map.shows,
                     grid_fades: self.displays.list[i].desk.moves.fades,
                     grid_fade: self.displays.list[i].desk.moves.fade.is_some(),
-                    zoom: (self.displays.list[i].desk.camera.zoom(self.frame) * 1000.0).round()
-                        as u32,
+                    zoom: (self.displays.list[i].desk.scene.camera.zoom(self.frame) * 1000.0)
+                        .round() as u32,
                     dips: self.displays.list[i].desk.moves.dips,
                     blocks: self.displays.list[i].desk.moves.blocks,
                     edge_lit: self.displays.list[i]

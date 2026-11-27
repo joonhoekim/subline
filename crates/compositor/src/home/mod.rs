@@ -440,8 +440,8 @@ impl Subline {
                 self.grids.get(here.grid),
                 here.viewport,
                 overview,
-                &desk.camera,
-                &desk.motion,
+                &desk.scene.camera,
+                &desk.scene.motion,
                 here.frame,
             )
             .is_empty()
@@ -464,10 +464,9 @@ impl Subline {
             }
             let now = p.cx.frame;
             let crate::displays::Desk {
-                camera,
-                motion,
                 empty,
                 home_baked,
+                scene: crate::scene::Scenery { camera, motion, .. },
                 ..
             } = &mut *p.desk;
             let slots: Vec<(HomeSlot, f64)> =

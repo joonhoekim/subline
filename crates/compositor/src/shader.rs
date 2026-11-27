@@ -501,12 +501,13 @@ impl Subline {
         };
         let desk = &self.displays.list[i].desk;
         if desk.shell.view != subline_ipc::View::Cell
-            || (desk.camera.view_zoom(now) - 1.0).abs() > 1e-3
+            || (desk.scene.camera.view_zoom(now) - 1.0).abs() > 1e-3
         {
             return Vec::new();
         }
         let focus = self.grids.get(self.grid_of_display(i)).active_window();
-        desk.cells
+        desk.scene
+            .cells
             .iter()
             .filter_map(|(w, _)| {
                 let g = crate::state::tile_geometry(&self.space, w)?.intersection(view)?;

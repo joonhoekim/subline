@@ -505,30 +505,10 @@ impl Subline {
                 dock,
                 tiles,
                 shell,
-                camera,
-                motion,
-                cells,
-                comings,
-                grid_cells,
-                overview,
+                scene: scenery,
                 ..
             } = &mut *p.desk;
-            let scene = Scene::new(
-                &p.cx,
-                p.cx.stamp,
-                p.cx.layout,
-                p.cx.settings,
-                p.drag,
-                shell,
-                camera,
-                motion,
-                cells,
-                comings,
-                grid_cells,
-                overview,
-                p.space,
-                p.dialogs,
-            );
+            let scene = Scene::of(&p.cx, shell, scenery, p.drag, p.space, p.dialogs);
             let lifted = tiles.lifted_window_at();
             let mut kit = DockKit {
                 home: &mut *p.home,
@@ -577,12 +557,7 @@ impl Subline {
         let Desk {
             dock,
             shell,
-            camera,
-            motion,
-            cells,
-            comings,
-            grid_cells,
-            overview,
+            scene: scenery,
             ..
         } = &mut *displays.list[here.display].desk;
         let scene = Scene::new(
@@ -592,12 +567,7 @@ impl Subline {
             settings,
             gestures.drag,
             shell,
-            camera,
-            motion,
-            cells,
-            comings,
-            grid_cells,
-            overview,
+            scenery,
             space,
             dialogs,
         );

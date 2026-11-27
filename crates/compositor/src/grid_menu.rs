@@ -37,7 +37,7 @@ impl std::fmt::Debug for GridMenu {
 impl Subline {
     /// Grid `grid`'s menu by its button `chip`, on the display at hand.
     pub fn grid_menu_open(&mut self, grid: usize, chip: Rectangle<i32, Logical>) {
-        self.desk_mut().overview.menu.open = Some((grid, chip));
+        self.desk_mut().scene.overview.menu.open = Some((grid, chip));
         self.cue(Cue::Tick);
         self.request_redraw();
     }
@@ -47,8 +47,9 @@ impl Subline {
         let omega = self.recognizer.config.spring_omega;
         let mut closed = false;
         for d in &mut self.displays.list {
-            if d.desk.overview.menu.open.take().is_some() {
+            if d.desk.scene.overview.menu.open.take().is_some() {
                 d.desk
+                    .scene
                     .overview
                     .menu
                     .fade
@@ -76,7 +77,7 @@ impl Subline {
     /// The menu open on the display at hand, within `view`: under the grid's button, or over it
     /// when it would run off the bottom.
     fn grid_menu_on(&self, view: Rectangle<i32, Logical>) -> Option<PlacedMenu<GridChoice>> {
-        let (grid, chip) = self.desk().overview.menu.open?;
+        let (grid, chip) = self.desk().scene.overview.menu.open?;
         let w = crate::draw::MENU_W;
         let x = (chip.loc.x + (chip.size.w - w) / 2).clamp(
             view.loc.x + 16,
@@ -102,7 +103,7 @@ impl Subline {
     }
 
     pub fn grid_menu_choose(&mut self, choice: GridChoice) {
-        let Some((grid, _)) = self.desk().overview.menu.open else {
+        let Some((grid, _)) = self.desk().scene.overview.menu.open else {
             return;
         };
         self.grid_menu_close();
@@ -204,13 +205,13 @@ impl Subline {
         let omega = self.recognizer.config.spring_omega;
         let open = (i == self.current_index()?)
             .then(|| {
-                let (grid, _) = self.displays.list[i].desk.overview.menu.open?;
+                let (grid, _) = self.displays.list[i].desk.scene.overview.menu.open?;
                 let menu = self.grid_menu_on(view)?;
                 let pressed = pressed.and_then(|p| menu.index_of(&p));
                 Some((grid, menu.drawn(pressed)))
             })
             .flatten();
-        let fade = &mut self.displays.list[i].desk.overview.menu.fade;
+        let fade = &mut self.displays.list[i].desk.scene.overview.menu.fade;
         if open.is_none() && fade.key().is_none() {
             return None;
         }

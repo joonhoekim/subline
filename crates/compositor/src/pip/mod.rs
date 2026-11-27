@@ -150,11 +150,11 @@ impl Subline {
         let now = self.frame;
         let far = self.overview_zoom();
         let near = if far < 1.0 {
-            ((desk.camera.view_zoom(now) - far) / (1.0 - far)).clamp(0.0, 1.0)
+            ((desk.scene.camera.view_zoom(now) - far) / (1.0 - far)).clamp(0.0, 1.0)
         } else {
             1.0
         };
-        (1.0 - desk.camera.presence(now).clamp(0.0, 1.0) * (1.0 - near)) as f32
+        (1.0 - desk.scene.camera.presence(now).clamp(0.0, 1.0) * (1.0 - near)) as f32
     }
 
     /// Its picture in picture takes fingers and the pointer: shown whole, nothing modal up.
