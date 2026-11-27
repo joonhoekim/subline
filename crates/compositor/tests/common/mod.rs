@@ -26,6 +26,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use subline_desktop::theme::{ROW, SPACE_S, SPACE_XS};
 use subline_ipc::{Action, Request, Response, ShellState, Socket};
 
 /// The time every test compositor's clock stays at (2026-10-13 09:41 UTC): pictures taken a
@@ -1059,4 +1060,18 @@ pub fn three_held(from: (f64, f64), to: (f64, f64)) -> Events {
         .into_iter()
         .filter(|e| e.1 < 3)
         .collect()
+}
+
+/// The middle of the `n`th grid button (from 0) in the `row`th display's row of the overview on
+/// the 1520x952 panel, the rows under the cells' rows and the settings row; `named` when the rows
+/// begin with their display's name, as they do with two displays.
+pub fn grid_button(row: usize, n: usize, named: bool) -> (f64, f64) {
+    const ROWS_TOP: i32 = 782;
+    const DISPLAY_W: i32 = 84;
+    let step = ROW + SPACE_XS;
+    let left = SPACE_S + if named { DISPLAY_W + SPACE_XS } else { 0 };
+    (
+        (left + n as i32 * step + ROW / 2) as f64 / 1520.0,
+        (ROWS_TOP + row as i32 * step + ROW / 2) as f64 / 952.0,
+    )
 }

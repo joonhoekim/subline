@@ -2,7 +2,7 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use subline_i18n::tr;
 use subline_ipc::View;
 
-use super::{CLOSE_FONT, DISPLAY_W, GridFacts, Held, Overview, ROW_CLOSE_D, ROW_PAD, ROW_TEXT_GAP};
+use super::{CLOSE_FONT, DISPLAY_W, GridFacts, Held, Overview, ROW_CLOSE_D, ROW_PAD};
 use crate::look::{Role, role};
 use crate::scene::Scene;
 use crate::theme::ROW;
@@ -17,7 +17,7 @@ use crate::{
 };
 use crate::{
     look::pal,
-    theme::{FONT_BODY, FONT_LABEL, RADIUS_SMALL},
+    theme::{FONT_BODY, FONT_LABEL, RADIUS_SMALL, SPACE_S},
 };
 
 impl Scene<'_> {
@@ -74,7 +74,7 @@ impl Overview {
         for row in scene.cell_rows().iter() {
             let held_here = held.progress.filter(|_| held.row == Some(row.index));
             let hinted = hint.filter(|(i, _)| *i == row.index).map(|(_, fill)| fill);
-            let room = row.row.size.w - (ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP) - ROW_PAD;
+            let room = row.row.size.w - (ROW_PAD + ROW_CLOSE_D + SPACE_S) - ROW_PAD;
             let title = paint.fit(&row.title, FONT_BODY, room);
             let block = Block {
                 width: 0,
@@ -83,7 +83,7 @@ impl Overview {
             };
             let label = paint.block(&title, FONT_BODY, pal().white, scale, block);
             let text_at = Point::from((
-                row.row.loc.x + ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP,
+                row.row.loc.x + ROW_PAD + ROW_CLOSE_D + SPACE_S,
                 row.row.loc.y + (ROW - label.size.h) / 2,
             ));
             elements.extend(label.shell(renderer, text_at, scale, shown));
@@ -235,7 +235,7 @@ impl Overview {
         if let Some(row) = scene.settings_row() {
             let label = paint.label(&tr!("overview-settings"), FONT_BODY, pal().white, scale);
             let text_at = Point::from((
-                row.loc.x + ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP,
+                row.loc.x + ROW_PAD + ROW_CLOSE_D + SPACE_S,
                 row.loc.y + (ROW - label.size.h) / 2,
             ));
             elements.extend(label.shell(renderer, text_at, scale, alpha));

@@ -16,7 +16,7 @@ use subline_gesture::Axis;
 use subline_ipc::View;
 
 use crate::scene::Scene;
-use crate::theme::SPACE_S;
+use crate::theme::{ROW, SPACE_S};
 use crate::{
     motion::{Motion, Scroller, Slide},
     state::Subline,
@@ -29,9 +29,8 @@ pub(crate) const TARGET_MM: f64 = 9.0;
 pub(crate) const CLOSE_FONT: f32 = 18.0;
 const ROW_CLOSE_D: i32 = 32;
 pub(crate) const ROW_MARGIN: i32 = SPACE_S;
-const ROW_GAP: i32 = 6;
-const ROW_PAD: i32 = 6;
-const ROW_TEXT_GAP: i32 = 10;
+/// The close button's inset in a row, as high as wide: it sits in the row's round end.
+const ROW_PAD: i32 = (ROW - ROW_CLOSE_D) / 2;
 /// A display's name before its row of grid buttons.
 const DISPLAY_W: i32 = 84;
 

@@ -4,11 +4,11 @@ use smithay::utils::{Logical, Rectangle};
 use subline_gesture::Axis;
 use subline_ipc::View;
 
-use super::{DISPLAY_W, ROW_CLOSE_D, ROW_GAP, ROW_MARGIN, ROW_PAD, ROW_TEXT_GAP, TARGET_MM};
+use super::{DISPLAY_W, ROW_CLOSE_D, ROW_MARGIN, ROW_PAD, TARGET_MM};
 use crate::geom::around;
 use crate::scene::Scene;
-use crate::theme::FONT_BODY;
 use crate::theme::ROW;
+use crate::theme::{FONT_BODY, SPACE_S, SPACE_XS};
 use crate::{geom::inside, tile::Tile};
 
 const ROW_MIN_W: i32 = 180;
@@ -72,18 +72,19 @@ impl Scene<'_> {
             .map(|i| crate::empty::cell_name(self.settings, self.grid, i))
             .collect();
         let text_w = titles.iter().map(|t| text_width(t)).max().unwrap_or(0);
-        let width = (ROW_PAD + ROW_CLOSE_D + ROW_TEXT_GAP + text_w + 2 * ROW_PAD)
-            .clamp(ROW_MIN_W, ROW_MAX_W);
+        let width =
+            (ROW_PAD + ROW_CLOSE_D + SPACE_S + text_w + 2 * ROW_PAD).clamp(ROW_MIN_W, ROW_MAX_W);
         let n = all.len() as i32;
-        let room = area.size.h - 2 * (ROW + 3 * ROW_GAP);
-        let per_column = ((room + ROW_GAP) / (ROW + ROW_GAP)).max(1);
+        let room = area.size.h - 2 * (ROW + 3 * SPACE_XS);
+        let per_column = ((room + SPACE_XS) / (ROW + SPACE_XS)).max(1);
         let group = match layout.grid() {
             (_, columns) if n <= per_column => columns,
             _ => usize::MAX,
         };
-        let gaps = |i: usize| (i / group) as i32 * 2 * ROW_GAP;
+        let gaps = |i: usize| (i / group) as i32 * 2 * SPACE_XS;
         let shown = n.min(per_column);
-        let height = shown * ROW + (shown - 1).max(0) * ROW_GAP + gaps(all.len().saturating_sub(1));
+        let height =
+            shown * ROW + (shown - 1).max(0) * SPACE_XS + gaps(all.len().saturating_sub(1));
         let top = area.loc.y + (area.size.h - height) / 2;
         let landing = self.drag.and_then(|drag| {
             let (dx, dy) = if drag.axis == Axis::Horizontal {
@@ -101,7 +102,7 @@ impl Scene<'_> {
             .enumerate()
             .map(|(i, (ws, title))| {
                 let (column, line) = (i as i32 / per_column, i as i32 % per_column);
-                let y = top + line * (ROW + ROW_GAP) + gaps(i);
+                let y = top + line * (ROW + SPACE_XS) + gaps(i);
                 let row = Rectangle::new(
                     (view.loc.x + ROW_MARGIN + column * (width + ROW_MARGIN), y).into(),
                     (width, ROW).into(),
@@ -149,12 +150,12 @@ impl Scene<'_> {
         let here = facts.here;
         let count = facts.owned.len() as i32;
         let bottom = view.loc.y + view.size.h;
-        let step = ROW + ROW_GAP;
+        let step = ROW + SPACE_XS;
         let (x, y, down) = match self.settings_row() {
             Some(settings) => (
                 settings.loc.x,
-                (settings.loc.y + ROW + 3 * ROW_GAP)
-                    .min(bottom - ROW_MARGIN - count * step + ROW_GAP),
+                (settings.loc.y + ROW + 3 * SPACE_XS)
+                    .min(bottom - ROW_MARGIN - count * step + SPACE_XS),
                 true,
             ),
             None => (
@@ -163,7 +164,7 @@ impl Scene<'_> {
                 false,
             ),
         };
-        let named = if count > 1 { DISPLAY_W + ROW_GAP } else { 0 };
+        let named = if count > 1 { DISPLAY_W + SPACE_XS } else { 0 };
         std::iter::once(here)
             .chain((0..facts.owned.len()).filter(|&i| i != here))
             .enumerate()
@@ -188,7 +189,7 @@ impl Scene<'_> {
                         ),
                     })
                     .collect();
-                let width = (named + chips.len().max(1) as i32 * step - ROW_GAP).max(ROW_MAX_W);
+                let width = (named + chips.len().max(1) as i32 * step - SPACE_XS).max(ROW_MAX_W);
                 (
                     display,
                     Rectangle::new((x, y).into(), (width, ROW).into()),
@@ -204,7 +205,7 @@ impl Scene<'_> {
         }
         let last = self.cell_rows().last()?.row;
         Some(Rectangle::new(
-            (last.loc.x, last.loc.y + ROW + 3 * ROW_GAP).into(),
+            (last.loc.x, last.loc.y + ROW + 3 * SPACE_XS).into(),
             last.size,
         ))
     }

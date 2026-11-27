@@ -17,7 +17,7 @@ use std::{collections::HashMap, time::Instant};
 use smithay::utils::{Logical, Point, Rectangle};
 use subline_ipc::View;
 
-use crate::theme::{SPACE_M, SPACE_S};
+use crate::theme::{SPACE_M, SPACE_S, SPACE_XS};
 use crate::{
     bake::Bake,
     desktop,
@@ -38,10 +38,10 @@ const HEAD_H: i32 = 32;
 /// box's corners and the room under its apps and between boxes.
 const GROUP_TITLE: i32 = 30;
 const GROUP_RADIUS: i32 = 14;
-const GROUP_END: i32 = 6;
+const GROUP_END: i32 = SPACE_S;
 const GROUP_GAP: i32 = SPACE_M;
 /// Between the box's line and its name, each side.
-const GROUP_NAME_GAP: i32 = 6;
+const GROUP_NAME_GAP: i32 = SPACE_XS;
 /// How far a box reaches past its slots each side; the grid leaves `SPACE_L` on either side.
 const GROUP_OUT: i32 = SPACE_S;
 

@@ -728,13 +728,6 @@ fn an_unplugged_monitors_grids_wait_on_the_panel_and_go_back() {
 
 /// The middle of the `n`th button (from 0) of the `row`th row of grid buttons in the panel's
 /// overview with two displays: the panel's row first, the monitor's under it.
-fn grid_button(row: usize, n: usize) -> (f64, f64) {
-    (
-        (8.0 + 90.0 + n as f64 * 50.0 + 22.0) / 1520.0,
-        (806.0 + row as f64 * 50.0 + 22.0) / 952.0,
-    )
-}
-
 /// Each display's view, "whole" for the overview zoomed out to the whole grid.
 fn views(compositor: &Compositor) -> Vec<&'static str> {
     let name = |d: &subline_ipc::DisplayGrid| match (d.view.unwrap(), d.whole) {
@@ -803,7 +796,11 @@ fn in_the_overview_a_grid_is_given_to_another_display() {
     compositor.action(Action::Overview);
     compositor.wait_still();
 
-    compositor.replay_finger(&common::drag(grid_button(0, 1), grid_button(1, 0), 300));
+    compositor.replay_finger(&common::drag(
+        common::grid_button(0, 1, true),
+        common::grid_button(1, 0, true),
+        300,
+    ));
     compositor.wait_still();
     assert_eq!(
         owners(&compositor),
@@ -817,7 +814,11 @@ fn in_the_overview_a_grid_is_given_to_another_display() {
     );
     assert_eq!(compositor.state().view, View::Overview);
 
-    compositor.replay_finger(&common::drag(grid_button(1, 0), grid_button(0, 1), 300));
+    compositor.replay_finger(&common::drag(
+        common::grid_button(1, 0, true),
+        common::grid_button(0, 1, true),
+        300,
+    ));
     compositor.wait_still();
     assert_eq!(
         owners(&compositor),

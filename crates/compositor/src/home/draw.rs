@@ -8,7 +8,7 @@ use super::{
     GROUP_NAME_GAP, GROUP_RADIUS, Group, HEAD_H, Home, HomeFacts, HomeSlot, ICON, ROW_ICON, SLOT,
 };
 use crate::look::{Role, role};
-use crate::theme::{SPACE_L, SPACE_M};
+use crate::theme::{SPACE_L, SPACE_M, SPACE_S};
 
 /// Between a clock in dots and the date under it.
 const CLOCK_GAP: i32 = SPACE_M;
@@ -551,7 +551,7 @@ impl Home {
             };
             let middle = rect.loc.y + rect.size.h / 2;
             let icon = Rectangle::<i32, Logical>::new(
-                (rect.loc.x + 8, middle - ROW_ICON / 2).into(),
+                (rect.loc.x + SPACE_S, middle - ROW_ICON / 2).into(),
                 (ROW_ICON, ROW_ICON).into(),
             );
             let lookup = found
@@ -577,11 +577,11 @@ impl Home {
             }
             let note_w = paint.width(&found.note, FONT_LABEL).min(rect.size.w / 3);
             let note = paint.fit(&found.note, FONT_LABEL, note_w + 1);
-            let title_x = icon.loc.x + ROW_ICON + 12;
+            let title_x = icon.loc.x + ROW_ICON + SPACE_M;
             let title = paint.fit(
                 &found.title,
                 FONT_BODY,
-                rect.loc.x + rect.size.w - 12 - note_w - 16 - title_x,
+                rect.loc.x + rect.size.w - SPACE_M - note_w - SPACE_L - title_x,
             );
             aligned.push((
                 title,
@@ -594,7 +594,7 @@ impl Home {
                 note,
                 FONT_LABEL,
                 pal().dim,
-                Point::from((rect.loc.x + rect.size.w - 12, middle)),
+                Point::from((rect.loc.x + rect.size.w - SPACE_M, middle)),
                 true,
             ));
         }

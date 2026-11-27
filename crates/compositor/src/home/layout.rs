@@ -364,8 +364,8 @@ impl Home {
         let (mut y, mut line) = (0, 0);
         let row = |y: i32| {
             Rectangle::<i32, Logical>::new(
-                (left + 8, top + y).into(),
-                (width - 16, ROW_TALL).into(),
+                (left + SPACE_S, top + y).into(),
+                (width - 2 * SPACE_S, ROW_TALL).into(),
             )
         };
         let found = |first: bool| {
@@ -391,8 +391,8 @@ impl Home {
             sheet.put_slots(frequent, left, top + y, columns, line);
             (y, line) = (y + SLOT.1, line + 1);
             sheet.rule = Some(Rectangle::new(
-                (left + 8, top + y + RULE_GAP / 2).into(),
-                (width - 16, 1).into(),
+                (left + SPACE_S, top + y + RULE_GAP / 2).into(),
+                (width - 2 * SPACE_S, 1).into(),
             ));
             y += RULE_GAP;
         }
