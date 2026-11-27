@@ -33,15 +33,24 @@ pub struct Pen {
     pub(super) shows_cursor: bool,
     /// The tools seen, each with the tablet it was last near: they go with it.
     tools: Vec<(TabletDescriptor, TabletToolDescriptor)>,
-    /// A tool is in range; when the last one left.
-    near: bool,
-    left: Option<std::time::Instant>,
+    range: Range,
     /// The tool over an app that takes it: which, whose app, where.
     over: Option<(TabletToolDescriptor, ClientId, Point<f64, Logical>)>,
     /// The cursor an app gave a tool, kept while the tool stays over that app.
     images: Vec<(TabletToolDescriptor, CursorImageStatus)>,
     /// Tablets that went, with their tools, until the clients are told so.
     going: std::collections::VecDeque<(Tablet, Vec<TabletToolDescriptor>)>,
+}
+
+/// Whether a tool is in range.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub enum Range {
+    /// None has come yet.
+    #[default]
+    Never,
+    In,
+    /// The last one left then.
+    Left(std::time::Instant),
 }
 
 /// A tablet that went is taken from the clients this long after its tools left it. A toolkit
@@ -59,10 +68,15 @@ pub fn vrr_wanted(
     always: bool,
     with_pen: bool,
     pens: bool,
-    near: bool,
-    left: Option<std::time::Duration>,
+    range: Range,
+    now: std::time::Instant,
 ) -> bool {
-    always || (with_pen && pens && (near || left.is_some_and(|ago| ago < VRR_LINGERS)))
+    let near = match range {
+        Range::Never => false,
+        Range::In => true,
+        Range::Left(at) => now.saturating_duration_since(at) < VRR_LINGERS,
+    };
+    always || (with_pen && pens && near)
 }
 
 const BTN_MIDDLE: u32 = 0x112;
@@ -443,8 +457,11 @@ impl Subline {
     /// The pen came into range or left it. With `display.vrr_pen` its display draws again when
     /// the refresh is to go back to fixed, as nothing else may ask it to.
     fn pen_near(&mut self, near: bool) {
-        self.pen.near = near;
-        self.pen.left = (!near).then(std::time::Instant::now);
+        self.pen.range = if near {
+            Range::In
+        } else {
+            Range::Left(std::time::Instant::now())
+        };
         if !near && self.settings.flag("display.vrr_pen") {
             let _ = self.loop_handle.insert_source(
                 Timer::from_duration(VRR_LINGERS + std::time::Duration::from_millis(20)),
@@ -471,8 +488,8 @@ impl Subline {
             self.settings.flag("display.vrr"),
             self.settings.flag("display.vrr_pen"),
             pens,
-            self.pen.near,
-            self.pen.left.map(|at| at.elapsed()),
+            self.pen.range,
+            std::time::Instant::now(),
         )
     }
 
@@ -568,29 +585,34 @@ fn pressure_felt(pressure: f64, feel: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{VRR_LINGERS, pressure_felt, tilt_turned, vrr_wanted};
+    use super::{Range, VRR_LINGERS, pressure_felt, tilt_turned, vrr_wanted};
     use crate::rotation::Rotation;
 
     #[test]
     fn the_refresh_varies_with_the_pen_only_where_asked() {
-        let ms = |n| Some(std::time::Duration::from_millis(n));
+        let now = std::time::Instant::now();
+        let left = Range::Left(now);
+        let ms = |n| now + std::time::Duration::from_millis(n);
         assert!(
-            vrr_wanted(true, false, false, false, None),
+            vrr_wanted(true, false, false, Range::Never, now),
             "display.vrr: always"
         );
         assert!(
-            !vrr_wanted(false, false, true, true, None),
+            !vrr_wanted(false, false, true, Range::In, now),
             "neither setting"
         );
-        assert!(vrr_wanted(false, true, true, true, None), "in range");
+        assert!(vrr_wanted(false, true, true, Range::In, now), "in range");
         assert!(
-            vrr_wanted(false, true, true, false, ms(500))
-                && !vrr_wanted(false, true, true, false, Some(VRR_LINGERS)),
+            vrr_wanted(false, true, true, left, ms(500))
+                && !vrr_wanted(false, true, true, left, now + VRR_LINGERS),
             "and a while after"
         );
-        assert!(!vrr_wanted(false, true, true, false, None), "no pen yet");
         assert!(
-            !vrr_wanted(false, true, false, true, None),
+            !vrr_wanted(false, true, true, Range::Never, now),
+            "no pen yet"
+        );
+        assert!(
+            !vrr_wanted(false, true, false, Range::In, now),
             "not a display the pen is not on"
         );
     }
