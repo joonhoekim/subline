@@ -99,6 +99,16 @@ fn an_app_opened_from_home_has_its_tile_at_once_and_its_window_comes_into_it() {
         "the window is known by the tile's id"
     );
     assert_eq!(c.focused_app().as_deref(), Some("test.b"));
+
+    // Once the window has drawn, its card fades off it.
+    c.wait_still();
+    let [x, y, w, h] = tiles(&c)[0].tile.unwrap();
+    assert_eq!(
+        c.screenshot()
+            .pixel(((x + w / 4) as usize, (y + h / 2) as usize)),
+        [0x99, 0x33, 0x66],
+        "the window shows where its card was"
+    );
 }
 
 #[test]
@@ -116,8 +126,8 @@ fn a_tile_closed_before_its_window_came_goes_and_a_window_after_is_a_window_of_i
     });
 
     let _b = c.open("test.b", 0xff993366);
-    wait_for("a window of its own", || {
-        (apps(&c) == [(Some("test.b".into()), false)]).then_some(())
+    wait_for("a window of its own, on the cell view once it drew", || {
+        (apps(&c) == [(Some("test.b".into()), false)] && c.state().view == View::Cell).then_some(())
     });
 }
 
