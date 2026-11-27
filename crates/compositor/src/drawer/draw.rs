@@ -147,9 +147,12 @@ impl Subline {
                             continue;
                         };
                         let origin = origin.to_physical_precise_round(s);
-                        elements.extend(crate::render::window_elements(
-                            renderer, &dialog, origin, s, 1.0, 1.0, false, None,
-                        ));
+                        elements.extend(
+                            crate::render::window_elements(
+                                renderer, &dialog, origin, s, 1.0, 1.0, false, None,
+                            )
+                            .together(),
+                        );
                     }
                     if !window.geometry().is_empty()
                         && let Some(origin) = self.surface_origin(window)
@@ -161,16 +164,19 @@ impl Subline {
                                     .popup_elements(renderer, origin, s, 1.0, 1.0),
                             );
                         }
-                        elements.extend(crate::render::window_elements(
-                            renderer,
-                            window,
-                            origin,
-                            s,
-                            1.0,
-                            1.0,
-                            false,
-                            Some(body.to_f64()),
-                        ));
+                        elements.extend(
+                            crate::render::window_elements(
+                                renderer,
+                                window,
+                                origin,
+                                s,
+                                1.0,
+                                1.0,
+                                false,
+                                Some(body.to_f64()),
+                            )
+                            .together(),
+                        );
                     }
                 }
                 None => {

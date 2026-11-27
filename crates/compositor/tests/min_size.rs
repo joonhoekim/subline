@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 
 use common::{
     Compositor,
-    client::{Spec, TestWindow},
+    client::{Ask, Spec, TestWindow},
     wait_for,
 };
 use subline_ipc::{Action, View};
@@ -68,4 +68,43 @@ fn a_window_too_big_for_its_tile_is_cut_to_it() {
         (c.state().current_cell == cell + 1).then_some(())
     });
     assert_eq!(big.touch.downs.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn a_cut_windows_menu_is_not_cut() {
+    let c = Compositor::start("1520x952");
+    let big = TestWindow::open_spec(
+        &c.wayland,
+        "test.big",
+        BIG.0,
+        Spec {
+            min: Some((1400, 300)),
+            ..Default::default()
+        },
+    );
+    wait_for("big", || (c.focused_app()? == "test.big").then_some(()));
+    let small = TestWindow::open(&c.wayland, "test.small", SMALL);
+    wait_for("small", || (c.focused_app()? == "test.small").then_some(()));
+    c.wait_still();
+    small.caught_up();
+    big.caught_up();
+    let [x, y, w, _] = tile(&c, "test.big");
+    assert_eq!((x, w), (0, 760), "on the left, the split even");
+    let [_, top, ..] = c.state().work_area;
+    let beyond = ((x + w + 100) as usize, (top + y + 150) as usize);
+    assert_eq!(
+        c.screenshot().pixel(beyond),
+        [0, 255, 0],
+        "the window is cut where its tile ends"
+    );
+
+    // A menu from near the tile's right end, reaching 140 px past it, over the tile laid out
+    // after it.
+    big.ask(Ask::Popup {
+        at: (w - 60, 100),
+        size: (200, 100),
+    });
+    wait_for("the menu over the next tile", || {
+        (c.screenshot().pixel(beyond) == [255, 255, 255]).then_some(())
+    });
 }

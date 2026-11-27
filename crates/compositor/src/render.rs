@@ -188,6 +188,8 @@ impl Subline {
         let mut line = Vec::new();
         // Dialogs, over the others' focus lines and ghosts: one in the display's middle crosses tiles.
         let (mut dialog_line, mut under_dialogs) = (Vec::new(), over_windows);
+        // Over every window, as a press finds them: a menu reaches past its tile.
+        let mut menus = Vec::new();
         let mut lit_time = std::time::Duration::ZERO;
         for window in windows {
             if tiles.lifted().and_then(crate::tile::Tile::window) == Some(&window)
@@ -296,7 +298,7 @@ impl Subline {
             if popup_window.as_ref() == Some(&window) {
                 elements.extend(input_method.popup_elements(renderer, origin, scale, zoom, alpha));
             }
-            elements.extend(window_elements(
+            let drawn = window_elements(
                 renderer,
                 &window,
                 origin,
@@ -305,7 +307,9 @@ impl Subline {
                 zoom,
                 sharp,
                 cut(&window, content, cell),
-            ));
+            );
+            menus.extend(drawn.popups);
+            elements.extend(drawn.surfaces);
             under_dialogs = if dialog {
                 elements.len()
             } else {
@@ -332,6 +336,7 @@ impl Subline {
         );
         elements.splice(under_dialogs..under_dialogs, line);
         elements.splice(over_windows..over_windows, dialog_line);
+        elements.splice(over_windows..over_windows, menus);
         if let (Some(fade), Some((p, _))) = (&moves.fade, fade) {
             let (zoom, alpha) = (
                 scenery.camera.zoom(now),
@@ -415,6 +420,7 @@ impl Subline {
             sharp,
             cut(window, content, None),
         )
+        .together()
     }
 
     /// Behind all on display `here`, wherever the cell view does not cover it.
@@ -495,6 +501,21 @@ fn cut(
     }
 }
 
+/// A window as drawn, front first: its popups, which go over what lies beside the window, and its
+/// own surfaces.
+pub(crate) struct WindowDrawn<R: crate::bake::Bake> {
+    pub popups: Vec<ShellElement<R>>,
+    pub surfaces: Vec<ShellElement<R>>,
+}
+
+impl<R: crate::bake::Bake> WindowDrawn<R> {
+    /// The popups right over the window's own surfaces.
+    pub fn together(mut self) -> Vec<ShellElement<R>> {
+        self.popups.extend(self.surfaces);
+        self.popups
+    }
+}
+
 /// `window` drawn from `origin` at `zoom`, its surfaces cut to `cut` while its popups go past it;
 /// off 1:1 through the sharp filter if `sharp`.
 #[allow(clippy::too_many_arguments)]
@@ -507,7 +528,7 @@ pub(crate) fn window_elements<R>(
     zoom: f64,
     sharp: bool,
     cut: Option<Rectangle<f64, Logical>>,
-) -> Vec<ShellElement<R>>
+) -> WindowDrawn<R>
 where
     R: crate::bake::Bake,
 {
@@ -518,14 +539,18 @@ where
         Some(texel) => ShellElement::Sharp(crate::sharp::Sharp::new(rescale(e), texel)),
         None => ShellElement::Window(rescale(e)),
     };
-    let (Some(toplevel), Some(cut)) = (window.toplevel(), cut) else {
-        return surface_elements(renderer, window, origin, scale, alpha)
-            .into_iter()
-            .map(drawn)
-            .collect();
+    let Some(toplevel) = window.toplevel() else {
+        return WindowDrawn {
+            popups: Vec::new(),
+            surfaces: window
+                .render_elements(renderer, origin, scale, alpha)
+                .into_iter()
+                .map(drawn)
+                .collect(),
+        };
     };
     let surface = toplevel.wl_surface();
-    let mut elements: Vec<ShellElement<R>> = PopupManager::popups_for_surface(surface)
+    let popups = PopupManager::popups_for_surface(surface)
         .flat_map(|(popup, offset)| {
             let at = origin
                 + (window.geometry().loc + offset - popup.geometry().loc)
@@ -541,30 +566,33 @@ where
         })
         .map(drawn)
         .collect();
-    let crop = cut.to_physical_precise_round(scale);
-    elements.extend(
-        render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
-            renderer,
-            surface,
-            origin,
-            scale,
-            alpha,
-            Kind::ScanoutCandidate,
-        )
-        .into_iter()
-        .filter_map(|e| match texel(&e) {
-            Some(texel) => CropRenderElement::from_element(
-                crate::sharp::Sharp::new(rescale(e), texel),
-                scale,
-                crop,
-            )
-            .map(ShellElement::SharpMorphed),
-            None => {
-                CropRenderElement::from_element(rescale(e), scale, crop).map(ShellElement::Morphed)
-            }
-        }),
-    );
-    elements
+    let own = render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
+        renderer,
+        surface,
+        origin,
+        scale,
+        alpha,
+        Kind::ScanoutCandidate,
+    )
+    .into_iter();
+    let surfaces = match cut {
+        None => own.map(drawn).collect(),
+        Some(cut) => {
+            let crop = cut.to_physical_precise_round(scale);
+            own.filter_map(|e| match texel(&e) {
+                Some(texel) => CropRenderElement::from_element(
+                    crate::sharp::Sharp::new(rescale(e), texel),
+                    scale,
+                    crop,
+                )
+                .map(ShellElement::SharpMorphed),
+                None => CropRenderElement::from_element(rescale(e), scale, crop)
+                    .map(ShellElement::Morphed),
+            })
+            .collect()
+        }
+    };
+    WindowDrawn { popups, surfaces }
 }
 
 /// `window`'s popups and surfaces from `origin`, front first, as the space would give them; its

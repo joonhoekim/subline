@@ -18,7 +18,8 @@ use smithay_client_toolkit::{
     shell::{
         WaylandSurface,
         xdg::{
-            XdgShell, XdgSurface,
+            XdgPositioner, XdgShell, XdgSurface,
+            popup::{Popup, PopupConfigure, PopupHandler},
             window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
         },
     },
@@ -45,6 +46,7 @@ use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
     zwp_text_input_v3::{self, ZwpTextInputV3},
 };
+use wayland_protocols::xdg::shell::client::xdg_positioner;
 
 /// What the compositor typed into this window: text-input-v3 text and wl_keyboard keys.
 #[derive(Default)]
@@ -115,6 +117,11 @@ pub enum Ask {
     Hold,
     /// The last configure held is drawn, and those after it as they come.
     Draw,
+    /// A white popup of the window, as a menu: its corner at `at` in the window, `size` big.
+    Popup {
+        at: (i32, i32),
+        size: (i32, i32),
+    },
 }
 
 /// How a test window differs from a plain one. For a window like a browser's picture in
@@ -326,6 +333,7 @@ struct State {
     pool: SlotPool,
     window: Window,
     dialog: Option<Window>,
+    popup: Option<Popup>,
     /// The size the dialog (or second window) draws at while the compositor gives none.
     dialog_size: (u32, u32),
     color: u32,
@@ -425,6 +433,7 @@ fn run(
         shm,
         window,
         dialog,
+        popup: None,
         dialog_size,
         color,
         shadow,
@@ -493,6 +502,21 @@ fn run(
                 state.dialog = Some(second);
             }
             Some(Ask::CloseSecond) => state.dialog = None,
+            Some(Ask::Popup { at, size }) => {
+                let positioner = XdgPositioner::new(&xdg).unwrap();
+                positioner.set_size(size.0, size.1);
+                positioner.set_anchor_rect(at.0, at.1, 1, 1);
+                positioner.set_anchor(xdg_positioner::Anchor::TopLeft);
+                positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+                state.popup = Popup::new(
+                    state.window.xdg_surface(),
+                    &positioner,
+                    &qh,
+                    &compositor,
+                    &xdg,
+                )
+                .ok();
+            }
             Some(Ask::Hold) => state.held = Some(None),
             Some(Ask::Draw) => {
                 if let Some(Some((w, h))) = state.held.take() {
@@ -627,6 +651,30 @@ impl WindowHandler for State {
             presentation.feedback(self.window.wl_surface(), qh, presented.clone());
         }
         self.draw(conn, qh, width, height);
+    }
+}
+
+impl PopupHandler for State {
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        popup: &Popup,
+        config: PopupConfigure,
+    ) {
+        let (w, h) = (config.width.max(1), config.height.max(1));
+        let (buffer, canvas) = self
+            .pool
+            .create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)
+            .unwrap();
+        canvas.fill(0xff);
+        buffer.attach_to(popup.wl_surface()).unwrap();
+        popup.wl_surface().damage_buffer(0, 0, w, h);
+        popup.wl_surface().commit();
+    }
+
+    fn done(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Popup) {
+        self.popup = None;
     }
 }
 
