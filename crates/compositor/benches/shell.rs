@@ -41,6 +41,7 @@ struct Options {
     bin: Option<PathBuf>,
     against: Option<PathBuf>,
     against_rev: Option<String>,
+    with: Option<String>,
     record: Option<PathBuf>,
 }
 
@@ -68,6 +69,8 @@ struct Setup {
     bin: PathBuf,
     /// Which of two compositors measured in turn this is, for the dumps' names.
     side: Option<&'static str>,
+    /// Settings (`section.key=value,…`) this side starts with on top of each scenario's own.
+    set: Option<String>,
     /// `perf record`'s event and call graph arguments, and where each scenario's recording goes.
     record: Option<(Vec<String>, PathBuf)>,
     data: PathBuf,
@@ -93,11 +96,16 @@ impl Setup {
         }
         // The child keeps the mask of the thread that starts it.
         let all_cpus = self.cpus.as_ref().map(|cpus| set_affinity(cpus));
+        let config = config.unwrap_or("version = 1\n");
+        let config = match &self.set {
+            Some(sets) => common::with_settings(config, sets),
+            None => config.to_owned(),
+        };
         let c = Compositor::new(size)
             .bin(&self.bin)
             .args(&all)
             .envs(&envs)
-            .config(config.unwrap_or("version = 1\n"))
+            .config(&config)
             .start();
         if let Some(Some(before)) = all_cpus {
             set_affinity(&before);
@@ -970,6 +978,18 @@ fn run(scenario: &Scenario, setup: &Setup, round: usize) -> BTreeMap<String, f64
         }
     }
     m.insert("missed".into(), status.missed as f64);
+    if let Some(content) = &status.content {
+        m.insert("content_shown".into(), content.shown as f64);
+        m.insert("content_replaced".into(), content.replaced as f64);
+        for (suffix, us) in [
+            ("p50", content.age.p50_us),
+            ("p90", content.age.p90_us),
+            ("p99", content.age.p99_us),
+            ("max", content.age.max_us),
+        ] {
+            m.insert(format!("content_{suffix}_ms"), us as f64 / 1000.0);
+        }
+    }
     if let Some((lead, margin)) = status.lead_us {
         m.insert("lead_ms".into(), lead as f64 / 1000.0);
         m.insert("margin_ms".into(), margin as f64 / 1000.0);
@@ -1039,6 +1059,18 @@ const COLUMNS: &[(&str, &str)] = &[
     ("rss_mb", "rss MB"),
 ];
 
+/// Shown beside those where two sides are compared and a scenario has them: how old what is
+/// seen is. Not judged.
+const AGES: &[(&str, &str)] = &[
+    ("pen_p50_ms", "pen p50"),
+    ("pen_p99_ms", "pen p99"),
+    ("content_p50_ms", "content p50"),
+    ("content_p90_ms", "content p90"),
+    ("content_p99_ms", "content p99"),
+    ("content_shown", "content n"),
+    ("content_replaced", "replaced"),
+];
+
 fn median(v: &mut [f64]) -> f64 {
     v.sort_by(f64::total_cmp);
     if v.is_empty() { 0.0 } else { v[v.len() / 2] }
@@ -1103,6 +1135,7 @@ fn parse() -> Result<Options, String> {
         bin: None,
         against: None,
         against_rev: None,
+        with: None,
         record: None,
     };
     let mut args = std::env::args().skip(1);
@@ -1132,6 +1165,7 @@ fn parse() -> Result<Options, String> {
             "--bin" => o.bin = Some(args.next().ok_or("--bin PATH")?.into()),
             "--against" => o.against = Some(args.next().ok_or("--against BIN")?.into()),
             "--against-rev" => o.against_rev = Some(args.next().ok_or("--against-rev NAME")?),
+            "--with" => o.with = Some(args.next().ok_or("--with section.key=value,…")?),
             "--record" => o.record = Some(args.next().ok_or("--record DIR")?.into()),
             "--list" => {
                 for s in scenarios() {
@@ -1141,16 +1175,21 @@ fn parse() -> Result<Options, String> {
             }
             other => {
                 return Err(format!(
-                    "unknown argument {other}; usage: bench [--runs N] [--only a,b] [--update] [--cpu] [--no-pin] [--dumps DIR] [--bin PATH] [--against BIN [--against-rev NAME]] [--record DIR] [--list]"
+                    "unknown argument {other}; usage: bench [--runs N] [--only a,b] [--update] [--cpu] [--no-pin] [--dumps DIR] [--bin PATH] [--against BIN [--against-rev NAME]] [--with section.key=value,…] [--record DIR] [--list]"
                 ));
             }
         }
     }
-    if o.update && (o.against.is_some() || o.record.is_some()) {
-        return Err("--update measures this compositor alone, unrecorded".into());
+    if o.update && (o.against.is_some() || o.with.is_some() || o.record.is_some()) {
+        return Err("--update measures this compositor alone, as it is, unrecorded".into());
     }
-    if o.against.is_some() && o.record.is_some() {
-        return Err("--against and --record go one at a time".into());
+    if [o.against.is_some(), o.with.is_some(), o.record.is_some()]
+        .iter()
+        .filter(|on| **on)
+        .count()
+        > 1
+    {
+        return Err("--against, --with and --record go one at a time".into());
     }
     Ok(o)
 }
@@ -1207,14 +1246,14 @@ fn main() {
                 std::process::exit(2);
             }
         });
-    let runs = options
-        .runs
-        .unwrap_or(if options.against.is_some() { 3 } else { 1 });
+    let paired_sides = options.against.is_some() || options.with.is_some();
+    let runs = options.runs.unwrap_or(if paired_sides { 3 } else { 1 });
     let cpus = if options.pin { fastest_cpus() } else { None };
     let bin = options.bin.clone().unwrap_or_else(common::binary);
     let setup = Setup {
         bin,
         side: None,
+        set: None,
         record,
         data: data_dir(),
         gpu,
@@ -1252,31 +1291,53 @@ fn main() {
     let runs_dir = root().join("perf/runs");
     let _ = std::fs::create_dir_all(&runs_dir);
 
-    if let Some(old_bin) = &options.against {
+    // Two sides taking turns: another compositor and this one, or this one without and with
+    // some settings.
+    let sides = match (&options.against, &options.with) {
+        (Some(old_bin), _) => Some((
+            Setup {
+                bin: old_bin.clone(),
+                ..setup.clone()
+            },
+            setup.clone(),
+            options
+                .against_rev
+                .clone()
+                .unwrap_or_else(|| old_bin.display().to_string()),
+            revision(),
+            "against",
+        )),
+        (None, Some(sets)) => Some((
+            setup.clone(),
+            Setup {
+                set: Some(sets.clone()),
+                ..setup.clone()
+            },
+            "without".to_owned(),
+            format!("with {sets}"),
+            "with",
+        )),
+        (None, None) => None,
+    };
+    if let Some((old, new, old_rev, new_rev, kind)) = sides {
         let old = Setup {
-            bin: old_bin.clone(),
             side: Some("old"),
-            ..setup.clone()
+            ..old
         };
         let new = Setup {
             side: Some("new"),
-            ..setup.clone()
+            ..new
         };
         let mut results = [Results::new(), Results::new()];
         measure(&chosen, runs, &[&old, &new], &mut results);
         let _ = std::fs::remove_dir_all(&setup.data);
         let [old_summary, new_summary] = [summaries(&results[0]), summaries(&results[1])];
-        let old_rev = options
-            .against_rev
-            .clone()
-            .unwrap_or_else(|| old_bin.display().to_string());
-        let meta =
-            json!({ "against": old_rev, "against_bin": old_bin, "bin": setup.bin, "meta": meta });
-        let out = runs_dir.join(format!("{flavor}-{stamp}-against.json"));
+        let meta = json!({ "against": old_rev, "against_bin": old.bin, "bin": new.bin, "with": new.set, "meta": meta });
+        let out = runs_dir.join(format!("{flavor}-{stamp}-{kind}.json"));
         let side = |s: &Summary, r: &Results| json!({ "summary": s, "runs": r });
         std::fs::write(&out, serde_json::to_string_pretty(&json!({ "meta": meta, "old": side(&old_summary, &results[0]), "new": side(&new_summary, &results[1]) })).unwrap()).unwrap();
         eprintln!("runs written to {}", out.display());
-        let worse = paired(&old_summary, &new_summary, &old_rev, &revision(), runs);
+        let worse = paired(&old_summary, &new_summary, &old_rev, &new_rev, runs);
         if worse.is_empty() {
             eprintln!("no regression against {old_rev}");
         } else {
@@ -1413,6 +1474,17 @@ fn measure<const N: usize>(
                         ms("margin_ms")
                     );
                 }
+                if let Some(shown) = m.get("content_shown") {
+                    let ms = |name: &str| m.get(name).copied().unwrap_or(0.0);
+                    eprintln!(
+                        "    content age (commit to shown) p50 {:.2} p90 {:.2} p99 {:.2} max {:.2} ms; {shown} commits shown, {} replaced",
+                        ms("content_p50_ms"),
+                        ms("content_p90_ms"),
+                        ms("content_p99_ms"),
+                        ms("content_max_ms"),
+                        ms("content_replaced")
+                    );
+                }
                 results[i].entry(s.name.to_owned()).or_default().push(m);
             }
         }
@@ -1441,6 +1513,7 @@ fn paired(old: &Summary, new: &Summary, old_rev: &str, new_rev: &str, runs: usiz
                 .filter(|g| !COLUMNS.iter().any(|c| c.0 == g.0))
                 .map(|g| (g.0, g.0.trim_end_matches("_ms").to_owned())),
         );
+        rows.extend(AGES.iter().map(|(n, h)| (*n, h.to_string())));
         let kinds: Vec<&String> = before
             .keys()
             .chain(after.keys())

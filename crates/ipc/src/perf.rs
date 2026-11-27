@@ -102,6 +102,21 @@ pub struct PerfStatus {
     /// Input to the screen, once a sample was followed there.
     #[serde(default)]
     pub input: Option<InputPerf>,
+    /// Windows' commits to the screen, once one was followed there.
+    #[serde(default)]
+    pub content: Option<ContentPerf>,
+}
+
+/// How old windows' content is when it is seen, over the commits kept since the reset (at most
+/// the last 2000): a window's commit to the vblank that showed the frame holding it. A window
+/// that draws at its frame callbacks commits early in a refresh and waits for the rest of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentPerf {
+    /// Commits followed to the screen, and those replaced by the window's next before any frame
+    /// held them.
+    pub shown: u64,
+    pub replaced: u64,
+    pub age: Spread,
 }
 
 /// How long input took to be seen, over the samples kept since the reset (at most the last

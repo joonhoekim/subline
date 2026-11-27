@@ -104,6 +104,18 @@ fn a_pen_inks_in_a_window_that_takes_it_and_is_followed_to_the_screen() {
             "{status:?}"
         );
         assert!(status.total.max_us < 1_000_000, "{status:?}");
+
+        // Each commit that inked is followed to its vblank too, whatever made the window draw.
+        let content = wait_for("the commits followed", || {
+            compositor
+                .perf(PerfCommand::Status)
+                .content
+                .filter(|c| c.shown > 0)
+        });
+        assert!(
+            content.age.p50_us <= content.age.max_us && content.age.max_us < 1_000_000,
+            "{content:?}"
+        );
     }
 }
 

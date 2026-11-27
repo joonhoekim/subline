@@ -190,6 +190,7 @@ pub struct Perf {
     /// Frames shown later than the vblank they were drawn for, on any display.
     missed: u64,
     pub input: crate::latency::Latency<smithay::reexports::wayland_server::backend::ClientId>,
+    pub content: crate::latency::Content<smithay::reexports::wayland_server::backend::ObjectId>,
 }
 
 #[derive(Default)]
@@ -334,6 +335,7 @@ impl Perf {
     pub fn reset(&mut self) {
         self.missed = 0;
         self.input.reset();
+        self.content.reset();
         self.others.clear();
         self.frames.clear();
         self.total = 0;
@@ -437,6 +439,7 @@ impl Perf {
             missed: self.missed,
             lead_us: None,
             input: self.input.status(),
+            content: self.content.status(),
         }
     }
 

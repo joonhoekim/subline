@@ -6,7 +6,7 @@
 
 use std::{collections::VecDeque, time::Duration};
 
-use subline_ipc::InputPerf;
+use subline_ipc::{ContentPerf, InputPerf};
 
 use crate::perf::{RING, spread};
 
@@ -135,6 +135,100 @@ impl<C: PartialEq> Latency<C> {
     }
 }
 
+/// A window's commit waiting for the frame that shows it.
+struct Commit<W> {
+    window: W,
+    at: Duration,
+    /// The display that shows the window (none: any), and the one whose frame on its way holds
+    /// the commit.
+    output: Option<String>,
+    in_frame: Option<String>,
+}
+
+/// What windows commit followed to the screen while `subline msg perf on`: how old each
+/// window's content is when the frame holding it is shown. `W` names a window.
+pub struct Content<W> {
+    waiting: Vec<Commit<W>>,
+    ages: VecDeque<Duration>,
+    shown: u64,
+    replaced: u64,
+}
+
+impl<W> Default for Content<W> {
+    fn default() -> Self {
+        Self {
+            waiting: Vec::new(),
+            ages: VecDeque::new(),
+            shown: 0,
+            replaced: 0,
+        }
+    }
+}
+
+impl<W: PartialEq> Content<W> {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// `window`, shown on `output` (any display without one), committed at `now`. A commit of
+    /// its that no frame holds yet is replaced: it never reaches the screen by itself.
+    pub fn committed(&mut self, window: W, output: Option<String>, now: Duration) {
+        self.waiting
+            .retain(|c| c.in_frame.is_some() || now.saturating_sub(c.at) < UNANSWERED);
+        match self
+            .waiting
+            .iter_mut()
+            .find(|c| c.in_frame.is_none() && c.window == window)
+        {
+            Some(before) => {
+                before.at = now;
+                before.output = output;
+                self.replaced += 1;
+            }
+            None => self.waiting.push(Commit {
+                window,
+                at: now,
+                output,
+                in_frame: None,
+            }),
+        }
+    }
+
+    /// A frame of `output` went to the screen: it holds what was committed until now.
+    pub fn submitted(&mut self, output: &str) {
+        for c in self.waiting.iter_mut().filter(|c| c.in_frame.is_none()) {
+            if c.output.as_deref().is_none_or(|on| on == output) {
+                c.in_frame = Some(output.to_owned());
+            }
+        }
+    }
+
+    /// `output`'s frame on its way was shown at `at`.
+    pub fn shown(&mut self, output: &str, at: Duration) {
+        let mut i = 0;
+        while i < self.waiting.len() {
+            if self.waiting[i].in_frame.as_deref() != Some(output) {
+                i += 1;
+                continue;
+            }
+            let c = self.waiting.swap_remove(i);
+            if self.ages.len() == RING {
+                self.ages.pop_front();
+            }
+            self.ages.push_back(at.saturating_sub(c.at));
+            self.shown += 1;
+        }
+    }
+
+    pub fn status(&self) -> Option<ContentPerf> {
+        Some(ContentPerf {
+            shown: self.shown,
+            replaced: self.replaced,
+            age: spread(self.ages.iter().copied().collect())?,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,5 +289,31 @@ mod tests {
         l.sample(3, ms(200), ms(200));
         l.sample(3, ms(1300), ms(1300));
         assert_eq!(l.unanswered, 1);
+    }
+
+    #[test]
+    fn a_commit_is_as_old_as_the_time_to_the_vblank_that_shows_its_frame() {
+        let mut c = Content::<u32>::default();
+        assert!(c.status().is_none());
+        c.committed(1, Some("a".into()), ms(100));
+        c.committed(2, Some("b".into()), ms(101));
+        c.committed(1, Some("a".into()), ms(104));
+        c.submitted("a");
+        c.committed(1, Some("a".into()), ms(107));
+        c.shown("b", ms(108));
+        assert!(c.status().is_none(), "no frame of that display on its way");
+        c.shown("a", ms(110));
+        let s = c.status().unwrap();
+        assert_eq!(
+            (s.shown, s.replaced, s.age.max_us),
+            (1, 1, 6000),
+            "the later of two commits before the frame; the one after waits for the next"
+        );
+        c.submitted("a");
+        c.submitted("b");
+        c.shown("a", ms(120));
+        c.shown("b", ms(121));
+        let s = c.status().unwrap();
+        assert_eq!((s.shown, s.age.p50_us, s.age.max_us), (3, 13000, 20000));
     }
 }

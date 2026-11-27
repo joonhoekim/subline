@@ -9,8 +9,8 @@ mod state;
 pub use action::{Action, ActionGroup};
 pub use event::{EdgeKind, EdgeOutcome, Event, FeedbackKind, SwipeAxis};
 pub use perf::{
-    InputPerf, MemRow, MemStatus, OutputPerf, PadLogCommand, PadLogStatus, PadTrial, PartStat,
-    PerfCommand, PerfStatus, ProcessMem, RasterStat, Spread,
+    ContentPerf, InputPerf, MemRow, MemStatus, OutputPerf, PadLogCommand, PadLogStatus, PadTrial,
+    PartStat, PerfCommand, PerfStatus, ProcessMem, RasterStat, Spread,
 };
 pub use request::{
     OutputChange, PadGesture, PenInput, PenKind, PowerHook, PresetCommand, Rendition, Request,

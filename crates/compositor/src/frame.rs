@@ -616,6 +616,7 @@ impl Subline {
             f.pace.worked(f.moving, work);
             if self.perf.on {
                 self.perf.input.submitted(&output.name());
+                self.perf.content.submitted(&output.name());
             }
         } else {
             let (now, refresh) = (self.monotonic(), self.refresh_of(output));
@@ -762,6 +763,7 @@ impl Subline {
         }
         if self.perf.on {
             self.perf.input.shown(&output.name(), shown.time);
+            self.perf.content.shown(&output.name(), shown.time);
         }
         if flipped {
             self.frames_told(output);

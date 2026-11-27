@@ -74,11 +74,11 @@ impl CompositorHandler for Subline {
         if self.perf.on
             && let Some(client) = surface.client()
         {
-            self.perf.input.committed(
-                &client.id(),
-                shown_on.as_ref().map(|o| o.name()),
-                self.monotonic(),
-            );
+            let (on, now) = (shown_on.as_ref().map(|o| o.name()), self.monotonic());
+            self.perf.input.committed(&client.id(), on.clone(), now);
+            if found.is_some() {
+                self.perf.content.committed(root.id(), on, now);
+            }
         }
         match shown_on {
             Some(output) => self.queue_redraw(&output),

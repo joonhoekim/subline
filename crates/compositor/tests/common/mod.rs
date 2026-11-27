@@ -56,14 +56,31 @@ const BASE: &[(&str, &str, &str)] = &[
 /// (`section.key=value,…`): a whole run with one setting another way, as the bench with
 /// `display.late_latch=false`.
 fn with_base(config: &str) -> String {
-    let mut lines: Vec<String> = config.lines().map(str::to_owned).collect();
     let asked = std::env::var("SUBLINE_TEST_SET").unwrap_or_default();
-    let asked = asked.split(',').filter_map(|set| {
+    set_unless_set(config, BASE.iter().copied().chain(settings(&asked)))
+}
+
+/// `config` with the settings `sets` names (`section.key=value,…`) that it does not set itself:
+/// one side of a comparison of a setting.
+#[allow(dead_code)]
+pub fn with_settings(config: &str, sets: &str) -> String {
+    set_unless_set(config, settings(sets))
+}
+
+fn settings(sets: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+    sets.split(',').filter_map(|set| {
         let (name, value) = set.split_once('=')?;
         let (section, key) = name.split_once('.')?;
         Some((section, key, value))
-    });
-    for (section, key, value) in BASE.iter().copied().chain(asked) {
+    })
+}
+
+fn set_unless_set<'a>(
+    config: &str,
+    sets: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
+) -> String {
+    let mut lines: Vec<String> = config.lines().map(str::to_owned).collect();
+    for (section, key, value) in sets {
         let header = format!("[{section}]");
         let start = lines.iter().position(|l| l.trim() == header);
         let end = |from: usize| {

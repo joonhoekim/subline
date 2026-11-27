@@ -9,6 +9,8 @@
 #   tools/bench.sh --dumps DIR     keeps each run's perf dump as DIR/<scenario>-<n>.jsonl
 #   tools/bench.sh --against REV   REV's compositor and this tree's, taking turns (3 runs each),
 #                                  judged against REV instead of the baseline
+#   tools/bench.sh --with display.late_latch=false
+#                                  this compositor without and with those settings, taking turns
 #   tools/bench.sh --profile       perf record of each scenario's compositor, a debuginfo build:
 #                                  perf/profiles/<scenario>.data and its top functions
 # Builds release (cargo bench) and runs headless on the GPU's render node, beside any session.

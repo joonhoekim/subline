@@ -880,6 +880,23 @@ fn print_perf(s: &PerfStatus) {
         ),
         None => println!("frame pacing: not enough frames drawn to say"),
     }
+    if let Some(c) = &s.content {
+        let frames = |us: u64| us as f64 / s.refresh_us.max(1) as f64;
+        println!(
+            "content age (a window's commit to the vblank that shows it): {} commits shown, {} replaced before a frame held them",
+            c.shown, c.replaced
+        );
+        println!(
+            "  commit>shown  p50 {:>6.2}  p90 {:>6.2}  p99 {:>6.2}  max {:>6.2} ms   ({:.2} / {:.2} / {:.2} frames)",
+            ms(c.age.p50_us),
+            ms(c.age.p90_us),
+            ms(c.age.p99_us),
+            ms(c.age.max_us),
+            frames(c.age.p50_us),
+            frames(c.age.p90_us),
+            frames(c.age.p99_us)
+        );
+    }
     if let Some(i) = &s.input {
         println!(
             "input to screen: {} samples, {} unanswered (a sample to the first frame its client committed after it)",
