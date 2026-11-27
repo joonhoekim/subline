@@ -47,7 +47,7 @@
 
 ## 구조
 
-- `protocols/virtual_pointer.rs`: 전역(특권), 이벤트를 `process_input_event`로 넘기고 장치를 `Subline.remote_pointers`에 둔다. 절대 움직임의 자리는 `input/pointer.rs`의 `output_position`이 장치의 디스플레이로 정한다.
+- `protocols/virtual_pointer.rs`: 전역(특권), 이벤트를 `process_input_event`로 넘기고 장치를 `Subline.protocols.remote_pointers`에 둔다. 절대 움직임의 자리는 `input/pointer.rs`의 `output_position`이 장치의 디스플레이로 정한다.
 - `protocols/virtual_keyboard.rs`: 장치를 만든 클라이언트가 입력기의 것인지 보고 길을 나눈다.
 - 상단 바의 표시: `status.rs`의 `Glyph::Remote`, IPC 상태의 `status`에 `remote`.
 - 시험(`tests/remote.rs`, headless, 시험 클라이언트는 `tests/common/remote.rs`): 포인터가 움직이고 창을 누르는지, 고른 디스플레이와 배치 전체, 표시가 붙고 떨어지는지, 그 키보드의 `Mod+Shift+C`가 피커를 여는지와 글자가 앱에 가는지. 샌드박스에서 안 보이는 것은 `tests/protocols.rs`.
