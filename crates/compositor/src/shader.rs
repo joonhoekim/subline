@@ -614,7 +614,7 @@ pub struct Compiled {
 
 /// The backend's side: the compiled program and each display's offscreen frame.
 #[derive(Default)]
-pub struct Stage {
+pub struct ShaderStage {
     /// Each shader's program, in order, compiled for a generation; None where one did not.
     programs: Option<(u64, Vec<Option<GlesTexProgram>>)>,
     /// What compiling a generation found; taken once.
@@ -622,7 +622,7 @@ pub struct Stage {
     offscreen: Vec<Frame>,
 }
 
-impl Stage {
+impl ShaderStage {
     /// `output`'s offscreen frame goes (it is gone, or draws without the shader).
     pub fn forget(&mut self, output: &Output) {
         self.offscreen.retain(|o| &o.output != output);
@@ -1091,7 +1091,7 @@ mod tests {
             let Some(mut r) = renderer() else {
                 return eprintln!("no render node: skipped");
             };
-            let mut stage = Stage::default();
+            let mut stage = ShaderStage::default();
             let o = output();
             let same = "#version 300 es\nprecision highp float;\nin vec2 v_texcoord;\nout vec4 fragColor;\nuniform sampler2D tex;\nvoid main() { fragColor = texture(tex, v_texcoord); }\n";
             let (element, _) = stage
@@ -1120,7 +1120,7 @@ mod tests {
             let Some(mut r) = renderer() else {
                 return eprintln!("no render node: skipped");
             };
-            let mut stage = Stage::default();
+            let mut stage = ShaderStage::default();
             let crt = pass(include_str!("../tests/shaders/crt.frag"), 1);
             assert!(
                 stage
@@ -1134,7 +1134,7 @@ mod tests {
             let Some(mut r) = renderer() else {
                 return eprintln!("no render node: skipped");
             };
-            let mut stage = Stage::default();
+            let mut stage = ShaderStage::default();
             let broken = pass("void main() { gl_FragColor = nope; }\n", 1);
             assert!(
                 stage
@@ -1155,7 +1155,7 @@ mod tests {
             let Some(mut r) = renderer() else {
                 return eprintln!("no render node: skipped");
             };
-            let mut stage = Stage::default();
+            let mut stage = ShaderStage::default();
             let o = output();
             let still = "varying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() { gl_FragColor = texture2D(tex, v_texcoord); }\n";
             let elements = scene();

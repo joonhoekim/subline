@@ -31,7 +31,7 @@ smithay::backend::renderer::element::render_elements! {
 /// shader's offscreen frames.
 pub struct GpuStages {
     turn_program: GlesTexProgram,
-    pub shader: crate::shader::Stage,
+    pub shader: crate::shader::ShaderStage,
 }
 
 /// A frame's elements and what making them took.

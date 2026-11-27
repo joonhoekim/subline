@@ -7,7 +7,7 @@ use subline_i18n::tr;
 use super::Detail;
 use crate::{
     panel::PageKit,
-    providers::{Radio, SystemCommand, Turn},
+    providers::{Radio, RadioTurn, SystemCommand},
     state::Subline,
 };
 use subline_services::nm::{Link, Vpn};
@@ -584,7 +584,7 @@ fn saved_word(s: &Subline, on: bool, covers: &str) -> String {
 }
 
 /// The line under a radio's name while it is on its way.
-fn turning_line(turn: Turn) -> String {
+fn turning_line(turn: RadioTurn) -> String {
     match turn.phase {
         Phase::Looking => tr!("control-looking"),
         Phase::Joining => tr!("control-connecting"),

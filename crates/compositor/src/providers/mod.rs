@@ -335,7 +335,7 @@ pub enum Radio {
 
 /// A radio switched from the shell and not there yet.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Turn {
+pub struct RadioTurn {
     pub on: bool,
     pub phase: Phase,
     pub since: Instant,
@@ -456,7 +456,7 @@ pub struct Providers {
     /// To be told, oldest first.
     pub failures: Vec<Failure>,
     /// The radios switched and on their way, by `Radio`.
-    pub turning: [Option<Turn>; 3],
+    pub turning: [Option<RadioTurn>; 3],
     pub media: Media,
     /// The player picked in the media tab, and when.
     chosen: Option<(String, Instant)>,
@@ -538,7 +538,7 @@ impl Providers {
             .is_some_and(|tx| tx.send(control::Message::Command(command)).is_ok())
     }
 
-    pub fn turning(&self, radio: Radio) -> Option<Turn> {
+    pub fn turning(&self, radio: Radio) -> Option<RadioTurn> {
         self.turning[radio as usize]
     }
 
@@ -563,7 +563,7 @@ impl Providers {
         if !self.send(command) {
             return false;
         }
-        self.turning[radio as usize] = Some(Turn {
+        self.turning[radio as usize] = Some(RadioTurn {
             on,
             phase: Phase::Turning,
             since: Instant::now(),
