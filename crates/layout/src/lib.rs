@@ -624,7 +624,7 @@ impl<W: PartialEq + Clone> Layout<W> {
         match drop {
             Landing::Swap(target) => {
                 let (cell, ti) = self.locate(target)?;
-                Some((cell, self.cells[cell].tile_rects(area)[ti]))
+                Some((cell, self.cells[cell].tiles.as_ref()?.rects(area)[ti]))
             }
             Landing::Beside(target, dir) => {
                 let (cell, _) = self.locate(target)?;
@@ -1252,11 +1252,8 @@ mod tests {
                             2 => Landing::Share(target),
                             _ => Landing::Into(rng.below(r.cells().len() + 1)),
                         };
-                        let onto_maximized = matches!(landing, Landing::Swap(t) if r
-                            .locate(&t)
-                            .is_some_and(|(c, i)| r.cells()[c].maximized() && r.cells()[c].active_tile() == i));
                         let rect = r.drop_rect(Some(&w), &landing);
-                        let moved = r.drop_window(&w, &landing) && !onto_maximized;
+                        let moved = r.drop_window(&w, &landing);
                         if let Some((cell, _)) = rect {
                             assert!(
                                 cell < r.cells().len(),
@@ -1334,7 +1331,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "drop_rect shows a swap onto a maximized tile filling the cell; drop_window lets the maximize go"]
     fn a_swap_onto_a_maximized_tile_lands_where_it_was_shown() {
         let mut r = grid(1, 1);
         r.add_window(1);
