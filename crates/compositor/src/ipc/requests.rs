@@ -244,7 +244,7 @@ impl Subline {
                 None => Err(format!("nothing a key is bound to: {binding}")),
             },
             Request::DrawerButton { drawer, button } => {
-                let button = crate::drawer::Button::named(&button)
+                let button = crate::drawer::DrawerButton::named(&button)
                     .ok_or_else(|| format!("no drawer button {button}"))?;
                 if self.drawer_button(drawer - 1, button) {
                     Ok(Response::Handled)

@@ -4,7 +4,7 @@
 use smithay::utils::{Logical, Point};
 use subline_gesture::TouchEvent;
 
-use super::{Button, Part};
+use super::{DrawerButton, Part};
 use crate::state::Subline;
 
 pub(super) struct Finger {
@@ -13,7 +13,7 @@ pub(super) struct Finger {
     /// On the bar or an empty drawer rather than a window.
     shell: bool,
     /// The button it landed on, while it has not left it.
-    pub button: Option<Button>,
+    pub button: Option<DrawerButton>,
 }
 
 impl Subline {
@@ -111,7 +111,7 @@ impl Subline {
         self.forward_touch(t_us, event);
     }
 
-    fn drawer_button_at(&self, pos: Point<f64, Logical>) -> Option<(usize, Button)> {
+    fn drawer_button_at(&self, pos: Point<f64, Logical>) -> Option<(usize, DrawerButton)> {
         match self.drawer_at(pos)? {
             (i, Part::Bar(Some(button))) => Some((i, button)),
             _ => None,
@@ -119,7 +119,7 @@ impl Subline {
     }
 
     /// The button of drawer `i` a finger is on.
-    pub(super) fn drawer_pressed(&self, i: usize) -> Option<Button> {
+    pub(super) fn drawer_pressed(&self, i: usize) -> Option<DrawerButton> {
         self.drawers
             .fingers
             .iter()

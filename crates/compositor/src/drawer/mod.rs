@@ -25,7 +25,7 @@ use subline_gesture::EdgeZone;
 use subline_ipc::View;
 use subline_motion::{Reveal, SETTLED_PX, Slide};
 
-pub use place::{Bounds, Edge, Place};
+pub use place::{Bounds, DrawerEdge, Place};
 
 use crate::state::{Subline, parent_of, window_id};
 
@@ -99,7 +99,7 @@ pub struct Slot {
     ground: Option<smithay::backend::renderer::element::solid::SolidColorBuffer>,
     /// The display it is out on, or was out on last.
     output: Option<Output>,
-    edge: Edge,
+    edge: DrawerEdge,
     /// 0 away, 1 out.
     shown: Reveal,
     maximized: bool,
@@ -112,29 +112,29 @@ pub struct Slot {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Button {
+pub enum DrawerButton {
     TakeOut,
     Maximize,
     Hide,
     Close,
 }
 
-impl Button {
+impl DrawerButton {
     /// Left to right: closing the app alone at the bar's start, apart from what handles the
     /// drawer; hiding, done most, in the corner.
-    pub const ALL: [Button; 4] = [
-        Button::Close,
-        Button::TakeOut,
-        Button::Maximize,
-        Button::Hide,
+    pub const ALL: [DrawerButton; 4] = [
+        DrawerButton::Close,
+        DrawerButton::TakeOut,
+        DrawerButton::Maximize,
+        DrawerButton::Hide,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
-            Button::TakeOut => "take-out",
-            Button::Maximize => "maximize",
-            Button::Hide => "hide",
-            Button::Close => "close",
+            DrawerButton::TakeOut => "take-out",
+            DrawerButton::Maximize => "maximize",
+            DrawerButton::Hide => "hide",
+            DrawerButton::Close => "close",
         }
     }
 
@@ -146,7 +146,7 @@ impl Button {
 /// What of a drawer lies at a point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    Bar(Option<Button>),
+    Bar(Option<DrawerButton>),
     /// Its window, or the empty place for one.
     Body,
 }
@@ -306,23 +306,23 @@ impl Subline {
         &self,
         output: &Output,
         rect: Rectangle<i32, Logical>,
-    ) -> Vec<(Button, Rectangle<i32, Logical>)> {
+    ) -> Vec<(DrawerButton, Rectangle<i32, Logical>)> {
         let mm = self.px_per_mm(output);
         let (w, gap, bar) = (
             (mm * BUTTON_MM).round() as i32,
             (mm * BUTTON_GAP_MM).round() as i32,
             (mm * BAR_MM).round() as i32,
         );
-        let n = Button::ALL.len() as i32 - 1;
+        let n = DrawerButton::ALL.len() as i32 - 1;
         let left = rect.loc.x + rect.size.w - n * w - (n - 1) * gap;
         let at = |x: i32| Rectangle::new((x, rect.loc.y).into(), (w, bar).into());
-        Button::ALL
+        DrawerButton::ALL
             .into_iter()
             .enumerate()
             .map(|(k, b)| {
                 (
                     b,
-                    if b == Button::Close {
+                    if b == DrawerButton::Close {
                         at(rect.loc.x)
                     } else {
                         at(left + (k as i32 - 1) * (w + gap))
@@ -583,17 +583,19 @@ impl Subline {
     }
 
     /// The edge drawer `i` comes from: its zone's, else the settings'.
-    fn drawer_edge(&self, i: usize) -> Edge {
+    fn drawer_edge(&self, i: usize) -> DrawerEdge {
         let zone = match &self.drawers.slots[i].key {
             Key::Zone(zone) => Some(zone.edge),
             _ => None,
         };
         match zone {
-            Some(subline_gesture::Edge::Left) => Edge::Left,
-            Some(subline_gesture::Edge::Right) => Edge::Right,
-            Some(subline_gesture::Edge::Top) => Edge::Top,
-            Some(subline_gesture::Edge::Bottom) => Edge::Bottom,
-            None => Edge::named(self.settings.choice("drawer.side")).unwrap_or(Edge::Top),
+            Some(subline_gesture::Edge::Left) => DrawerEdge::Left,
+            Some(subline_gesture::Edge::Right) => DrawerEdge::Right,
+            Some(subline_gesture::Edge::Top) => DrawerEdge::Top,
+            Some(subline_gesture::Edge::Bottom) => DrawerEdge::Bottom,
+            None => {
+                DrawerEdge::named(self.settings.choice("drawer.side")).unwrap_or(DrawerEdge::Top)
+            }
         }
     }
 
@@ -930,20 +932,20 @@ impl Subline {
     }
 
     /// What a button of the bar of drawer `i` does; false if the drawer is not out.
-    pub fn drawer_button(&mut self, i: usize, button: Button) -> bool {
+    pub fn drawer_button(&mut self, i: usize, button: DrawerButton) -> bool {
         if !self.drawers.slots[i].out() {
             return false;
         }
         tracing::debug!(drawer = i + 1, button = button.name(), "drawer button");
         match button {
-            Button::TakeOut => {
+            DrawerButton::TakeOut => {
                 if !self.drawer_take_out(i) {
                     self.cue(crate::feedback::Cue::Refused);
                 }
             }
-            Button::Maximize => self.drawer_maximize(i),
-            Button::Hide => self.drawer_close(i),
-            Button::Close => match self.drawers.slots[i].window.clone() {
+            DrawerButton::Maximize => self.drawer_maximize(i),
+            DrawerButton::Hide => self.drawer_close(i),
+            DrawerButton::Close => match self.drawers.slots[i].window.clone() {
                 Some(window) => window.toplevel().unwrap().send_close(),
                 None => self.drawer_close(i),
             },

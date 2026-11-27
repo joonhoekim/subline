@@ -10,7 +10,7 @@ use smithay::{
 };
 use subline_i18n::tr;
 
-use super::Button;
+use super::DrawerButton;
 use crate::{
     look::pal,
     render::ShellElement,
@@ -21,17 +21,17 @@ use crate::{
 };
 
 /// A button's picture, in a box of 24.
-fn glyph(button: Button, maximized: bool, color: [u8; 4]) -> String {
+fn glyph(button: DrawerButton, maximized: bool, color: [u8; 4]) -> String {
     let stroke = format!(
         "stroke='#{:02x}{:02x}{:02x}' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'",
         color[0], color[1], color[2]
     );
     let body = match (button, maximized) {
-        (Button::TakeOut, _) => "<rect x='4' y='5' width='16' height='14' rx='2'/><path d='M12 5v14'/>".to_owned(),
-        (Button::Maximize, false) => "<rect x='5' y='5' width='14' height='14' rx='2'/>".to_owned(),
-        (Button::Maximize, true) => "<rect x='5' y='9' width='10' height='10' rx='2'/><path d='M9 9V7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2'/>".to_owned(),
-        (Button::Hide, _) => "<path d='M6 12h12'/>".to_owned(),
-        (Button::Close, _) => "<path d='M7 7l10 10M17 7L7 17'/>".to_owned(),
+        (DrawerButton::TakeOut, _) => "<rect x='4' y='5' width='16' height='14' rx='2'/><path d='M12 5v14'/>".to_owned(),
+        (DrawerButton::Maximize, false) => "<rect x='5' y='5' width='14' height='14' rx='2'/>".to_owned(),
+        (DrawerButton::Maximize, true) => "<rect x='5' y='9' width='10' height='10' rx='2'/><path d='M9 9V7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2'/>".to_owned(),
+        (DrawerButton::Hide, _) => "<path d='M6 12h12'/>".to_owned(),
+        (DrawerButton::Close, _) => "<path d='M7 7l10 10M17 7L7 17'/>".to_owned(),
     };
     format!(
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><g {stroke}>{body}</g></svg>"
@@ -77,8 +77,8 @@ impl Subline {
             for (button, at) in &buttons {
                 let (button, at) = (*button, *at);
                 let color = match button {
-                    Button::TakeOut if window.is_none() => p.faint,
-                    Button::Close => p.muted,
+                    DrawerButton::TakeOut if window.is_none() => p.faint,
+                    DrawerButton::Close => p.muted,
                     _ => p.white,
                 };
                 let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -110,10 +110,12 @@ impl Subline {
                 }
             }
             let pad = here.mm(2.5).round() as i32;
-            let rect_of = |b: Button| buttons.iter().find(|(k, _)| *k == b).map(|(_, r)| *r);
-            let start = rect_of(Button::Close).map_or(bar.loc.x + pad, |r| r.loc.x + r.size.w);
-            let room =
-                rect_of(Button::TakeOut).map_or(bar.loc.x + bar.size.w, |r| r.loc.x) - start - pad;
+            let rect_of = |b: DrawerButton| buttons.iter().find(|(k, _)| *k == b).map(|(_, r)| *r);
+            let start =
+                rect_of(DrawerButton::Close).map_or(bar.loc.x + pad, |r| r.loc.x + r.size.w);
+            let room = rect_of(DrawerButton::TakeOut).map_or(bar.loc.x + bar.size.w, |r| r.loc.x)
+                - start
+                - pad;
             let title = match &window {
                 Some(window) => crate::ipc::ipc_window(window)
                     .title
