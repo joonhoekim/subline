@@ -262,7 +262,9 @@ fn accept(handle: &LoopHandle<'static, State>, stream: UnixStream) {
                 let line: Vec<u8> = buf.drain(..=end).collect();
                 let reply: Reply = match serde_json::from_slice::<Request>(&line) {
                     Ok(Request::EventStream) => {
-                        if let Some(ipc) = &mut state.ipc {
+                        if let Some(ipc) = &mut state.ipc
+                            && !ipc.subscribers.iter().any(|c| Rc::ptr_eq(c, &conn))
+                        {
                             ipc.subscribers.push(conn.clone());
                         }
                         Ok(Response::Handled)
