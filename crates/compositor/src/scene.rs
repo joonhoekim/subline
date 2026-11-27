@@ -16,7 +16,7 @@ use crate::{
     motion::{Camera, Motion},
     state::Insets,
     surfaces::{Cx, Here, Stamp},
-    tile::{Layout, Tile},
+    tile::{Tile, TileLayout},
 };
 
 const LABEL_H: i32 = 36;
@@ -98,7 +98,7 @@ pub struct Scene<'a> {
     pub dock: bool,
     /// The grid it shows.
     pub grid: usize,
-    pub layout: &'a Layout,
+    pub layout: &'a TileLayout,
     pub settings: &'a subline_config::Settings,
     pub drag: Option<Drag>,
     pub camera: &'a Camera,
@@ -119,7 +119,7 @@ impl<'a> Scene<'a> {
     pub fn new(
         here: &Here,
         stamp: Stamp,
-        layout: &'a Layout,
+        layout: &'a TileLayout,
         settings: &'a subline_config::Settings,
         drag: Option<Drag>,
         shell: &crate::shell::Shell,

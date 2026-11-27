@@ -4,7 +4,7 @@ use super::{
     GROUP_END, GROUP_GAP, GROUP_NAME_GAP, GROUP_OUT, GROUP_RADIUS, GROUP_TITLE, Group, HEAD_H,
     Home, ICON, PAD, ROW_H, SLOT,
 };
-use crate::tile::Layout;
+use crate::tile::TileLayout;
 
 const WIDGET_H: i32 = 168;
 const SEARCH: (i32, i32) = (480, 44);
@@ -216,7 +216,7 @@ pub fn widget(text: f64) -> Widget {
 
 /// Home as a panel this part of the display wide and high, when it is set to be one and comes
 /// over the windows of the cell at hand in `layout`; an empty cell's home is the cell's.
-pub fn panel(settings: &subline_config::Settings, layout: &Layout) -> Option<(f64, f64)> {
+pub fn panel(settings: &subline_config::Settings, layout: &TileLayout) -> Option<(f64, f64)> {
     if settings.choice("home.style") != "window" {
         return None;
     }

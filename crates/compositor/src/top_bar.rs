@@ -15,7 +15,7 @@ use crate::{
     state::Subline,
     status::{Piece, Status},
     surfaces::{Cx, Draw, Here},
-    tile::{Layout, Tile},
+    tile::{Tile, TileLayout},
 };
 
 pub const TOP_BAR_H: i32 = 32;
@@ -201,7 +201,7 @@ struct Left {
 
 fn left(
     here: &Here,
-    layout: &Layout,
+    layout: &TileLayout,
     settings: &subline_config::Settings,
     facts: &TopBarFacts,
 ) -> Left {

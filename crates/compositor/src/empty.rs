@@ -17,7 +17,7 @@ use crate::{
     render::ShellElement,
     state::Subline,
     surfaces::{Cx, Draw, Here},
-    tile::Layout,
+    tile::TileLayout,
 };
 use crate::{
     look::pal,
@@ -100,12 +100,12 @@ pub fn content(settings: &subline_config::Settings, keyboard_attached: bool) -> 
 }
 
 /// Nothing is open where home is now: the current cell.
-pub fn at_rest(layout: &Layout) -> bool {
+pub fn at_rest(layout: &TileLayout) -> bool {
     layout.active_is_empty()
 }
 
 /// Home stands on the current place in for an empty cell's content, which is not home.
-pub fn applies(view: View, layout: &Layout, content: Content) -> bool {
+pub fn applies(view: View, layout: &TileLayout, content: Content) -> bool {
     view == View::Home && at_rest(layout) && content != Content::Home
 }
 
@@ -144,7 +144,7 @@ impl Empty {
     }
 
     /// What the IPC state reports the current place shows, when it is an empty one.
-    pub fn state(&self, view: View, layout: &Layout, content: Content) -> Option<&'static str> {
+    pub fn state(&self, view: View, layout: &TileLayout, content: Content) -> Option<&'static str> {
         (view == View::Home && at_rest(layout)).then(|| match content {
             _ if self.raise.is_open() => "home",
             content => content.name(),

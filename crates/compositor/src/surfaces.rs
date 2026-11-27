@@ -22,7 +22,7 @@ use crate::{
     perf::Laps,
     render::ShellElement,
     state::{Insets, Subline},
-    tile::Layout,
+    tile::TileLayout,
 };
 
 /// A display as its surfaces see it, worked out once for a frame or an event.
@@ -73,7 +73,7 @@ impl Here {
 /// What a surface may read besides its own state, and what it asks the shell to do.
 pub struct Cx<'a> {
     here: &'a Here,
-    pub layout: &'a Layout,
+    pub layout: &'a TileLayout,
     pub settings: &'a subline_config::Settings,
     pub config: &'a subline_gesture::Config,
     pub loop_handle: &'a smithay::reexports::calloop::LoopHandle<'static, crate::state::State>,

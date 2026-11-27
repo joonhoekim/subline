@@ -26,7 +26,7 @@ use crate::{
     motion::{Camera, Motion},
     render::OutputElement,
     state::Subline,
-    tile::Layout,
+    tile::TileLayout,
 };
 
 /// Further apart than any grid of cells reaches.
@@ -450,11 +450,11 @@ impl Subline {
     }
 
     /// The layout of the grid the display at hand shows.
-    pub fn layout(&self) -> &Layout {
+    pub fn layout(&self) -> &TileLayout {
         self.grids.get(self.grid_at_hand())
     }
 
-    pub fn layout_mut(&mut self) -> &mut Layout {
+    pub fn layout_mut(&mut self) -> &mut TileLayout {
         let grid = self.grid_at_hand();
         self.grids.get_mut(grid)
     }
@@ -639,8 +639,8 @@ impl Subline {
     }
 
     /// An empty layout for grid `grid`, at its size and on the cell a login opens.
-    pub fn blank_layout(&self, grid: usize) -> Layout {
-        let mut layout = Layout::default();
+    pub fn blank_layout(&self, grid: usize) -> TileLayout {
+        let mut layout = TileLayout::default();
         let (rows, columns) = self.settings.grid_size(grid);
         layout.set_grid(rows, columns);
         let start = crate::settings::default_cell(layout.grid());

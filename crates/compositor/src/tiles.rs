@@ -29,7 +29,7 @@ use crate::{
     scene::Scene,
     state::Subline,
     surfaces::{Draw, Here},
-    tile::{Layout, Tile},
+    tile::{Tile, TileLayout},
     touch::{Claim, LongPress, TouchTrack},
 };
 
@@ -730,7 +730,7 @@ impl Subline {
     /// The focused window moved by `step`; one carried into another cell stays where it was
     /// drawn while the cells slide, and springs to its tile with them. Whether the layout
     /// changed and is still to be laid out.
-    pub fn tiles_carry(&mut self, step: impl FnOnce(&mut Layout) -> bool) -> bool {
+    pub fn tiles_carry(&mut self, step: impl FnOnce(&mut TileLayout) -> bool) -> bool {
         let carry = self.settings.flag("moves.carry") && self.desk().shell.view == View::Cell;
         let cell = self.layout().current_cell();
         let was = self

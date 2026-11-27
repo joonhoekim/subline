@@ -25,7 +25,7 @@ use crate::{
     motion::{Motion, SETTLED, SETTLED_PX, Slide},
     render::ShellElement,
     state::Subline,
-    tile::{Layout, Tile},
+    tile::{Tile, TileLayout},
 };
 
 /// A solid piece whose colour (alpha included) counts as a change for damage tracking.
@@ -119,7 +119,7 @@ impl Highlight {
         visible: usize,
         away: bool,
         view: View,
-        layout: &Layout,
+        layout: &TileLayout,
         space: &Space<Window>,
         comings: &[crate::launch::Carded],
         cells: &[Rectangle<i32, Logical>],

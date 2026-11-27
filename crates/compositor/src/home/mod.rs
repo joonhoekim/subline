@@ -24,7 +24,7 @@ use crate::{
     render::ShellElement,
     state::Subline,
     surfaces::{Cx, Here},
-    tile::Layout,
+    tile::TileLayout,
 };
 use layout::{Pick, Sheet};
 
@@ -502,7 +502,7 @@ pub fn slots(cx: &Cx, camera: &Camera, motion: &(Motion, Motion), now: Instant) 
 }
 
 pub fn slots_in(
-    layout: &Layout,
+    layout: &TileLayout,
     view: Rectangle<i32, Logical>,
     overview: f64,
     camera: &Camera,

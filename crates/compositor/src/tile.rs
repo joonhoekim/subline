@@ -41,9 +41,9 @@ impl From<&Window> for Tile {
 }
 
 #[derive(Debug, Default)]
-pub struct Layout(layout::Layout<Tile>);
+pub struct TileLayout(layout::Layout<Tile>);
 
-impl Deref for Layout {
+impl Deref for TileLayout {
     type Target = layout::Layout<Tile>;
 
     fn deref(&self) -> &Self::Target {
@@ -51,13 +51,13 @@ impl Deref for Layout {
     }
 }
 
-impl DerefMut for Layout {
+impl DerefMut for TileLayout {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.0
     }
 }
 
-impl Layout {
+impl TileLayout {
     pub fn tiles(&self) -> impl Iterator<Item = &Tile> {
         self.0.windows()
     }

@@ -21,7 +21,7 @@ use crate::{
     state::Subline,
     surfaces::Here,
     surfaces::{Cx, Draw},
-    tile::Layout,
+    tile::TileLayout,
 };
 
 const CELL_W: f64 = 34.0;
@@ -71,7 +71,7 @@ pub struct MapView {
 /// What a display's map is told each tick.
 pub struct Now<'a> {
     pub grid: usize,
-    pub layout: &'a Layout,
+    pub layout: &'a TileLayout,
     pub motion: &'a (Motion, Motion),
     /// It may show: on, not in the overview or under a modal.
     pub allowed: bool,
@@ -144,7 +144,7 @@ impl MoveMap {
         &self,
         now: Instant,
         grid: usize,
-        layout: &Layout,
+        layout: &TileLayout,
         motion: &(Motion, Motion),
         viewport: Rectangle<i32, Logical>,
         area: Rectangle<i32, Logical>,
@@ -606,8 +606,8 @@ impl Moves {
 mod tests {
     use super::*;
 
-    fn grid() -> Layout {
-        let mut layout = Layout::default();
+    fn grid() -> TileLayout {
+        let mut layout = TileLayout::default();
         layout.set_grid(3, 3);
         layout
     }
@@ -638,7 +638,7 @@ mod tests {
         assert!(tiles_in(&layout, at + 1, cell).is_empty());
     }
 
-    fn now<'a>(layout: &'a Layout, motion: &'a (Motion, Motion), grid: usize) -> Now<'a> {
+    fn now<'a>(layout: &'a TileLayout, motion: &'a (Motion, Motion), grid: usize) -> Now<'a> {
         Now {
             grid,
             layout,
