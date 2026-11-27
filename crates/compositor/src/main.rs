@@ -215,7 +215,7 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     // A glass look waits to know whether the GPU draws.
     sub.look_follow();
     if sub.caps.haptics {
-        sub.haptics = haptics::Haptics::open(
+        sub.feedback.haptics = haptics::Haptics::open(
             &seat,
             sub.settings.number("haptics.strength"),
             sub.settings.number("haptics.key_strength"),

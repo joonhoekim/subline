@@ -188,7 +188,7 @@ impl Subline {
         self.osk_style_choose();
         self.key_sounds_choose();
         self.osk_skin_choose();
-        self.haptics.set_strengths(
+        self.feedback.haptics.set_strengths(
             self.settings.number("haptics.strength"),
             self.settings.number("haptics.key_strength"),
         );

@@ -281,7 +281,7 @@ impl Subline {
         };
         let (frame, omega) = (self.frame, self.recognizer.config.spring_omega);
         let per_page = super::view::per_page(&self.settings);
-        let motors = self.haptics.has_motors();
+        let motors = self.feedback.haptics.has_motors();
         let mut scales = Vec::new();
         for display in &mut self.displays.list {
             let panel = &mut display.desk.shell.panel;

@@ -55,6 +55,14 @@ pub enum Out {
     },
 }
 
+/// What a cue is given by: the motors and the keyboard's sounds.
+#[derive(Default)]
+pub struct Feedback {
+    /// Opened where the backend may have motors, so headless tests stay still.
+    pub haptics: crate::haptics::Haptics,
+    pub key_sounds: KeySounds,
+}
+
 /// `keyboard.sound_pack` and the pack it names, read when chosen and again when its file
 /// changes, and a little randomness to pick among a class's sounds so a run of one key does not
 /// sound like a machine.
@@ -189,12 +197,12 @@ impl Subline {
                         on,
                     });
                     if let Some(pattern) = pattern.filter(|_| on) {
-                        self.haptics.play(pattern);
-                        if pattern == Pattern::Double && self.haptics.has_motors() {
+                        self.feedback.haptics.play(pattern);
+                        if pattern == Pattern::Double && self.feedback.haptics.has_motors() {
                             let _ = self.loop_handle.insert_source(
                                 Timer::from_duration(crate::haptics::DOUBLE_GAP),
                                 |_, _, state| {
-                                    state.haptics.play(Pattern::Tick);
+                                    state.feedback.haptics.play(Pattern::Tick);
                                     TimeoutAction::Drop
                                 },
                             );
@@ -213,7 +221,7 @@ impl Subline {
                         name: key_name(class).to_owned(),
                         on,
                     });
-                    if on && let Some(samples) = self.key_sounds.pick(sound, key) {
+                    if on && let Some(samples) = self.feedback.key_sounds.pick(sound, key) {
                         self.providers.key_sound(samples, gain);
                     }
                 }
@@ -240,15 +248,20 @@ impl Subline {
     /// `keyboard.sound_pack` names the key sounds' pack.
     pub fn key_sounds_choose(&mut self) {
         let name = self.settings.text("keyboard.sound_pack").to_owned();
-        if self.key_sounds.chosen.choose(&name, &sound_pack::FOLDER) {
-            self.key_sounds.load();
+        if self
+            .feedback
+            .key_sounds
+            .chosen
+            .choose(&name, &sound_pack::FOLDER)
+        {
+            self.feedback.key_sounds.load();
         }
     }
 
     /// The pack's file changed on disk: read again.
     pub fn key_sounds_poll(&mut self) {
-        if self.key_sounds.chosen.changed() {
-            self.key_sounds.load();
+        if self.feedback.key_sounds.chosen.changed() {
+            self.feedback.key_sounds.load();
         }
     }
 }

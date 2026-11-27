@@ -388,6 +388,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         name: || tr!("control-haptics"),
         state: |s| {
             let on = s
+                .feedback
                 .haptics
                 .has_motors()
                 .then(|| s.settings.flag("haptics.enabled"));
@@ -396,7 +397,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         // TODO(미결): under the power saver haptics.enabled reads off whatever the file says, so
         // a tap that writes it on changes nothing seen.
         tap: Tap::Shell(|s| {
-            if s.haptics.has_motors() {
+            if s.feedback.haptics.has_motors() {
                 let on = !s.settings.flag("haptics.enabled");
                 s.settings_set(&[("haptics.enabled", Value::Bool(on))]);
             }

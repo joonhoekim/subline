@@ -94,9 +94,7 @@ pub struct Subline {
     pub touches: crate::input::Touches,
     pub drag: Option<Drag>,
     pub swipe: Option<Swipe>,
-    /// Opened where the backend may have motors, so headless tests stay still.
-    pub haptics: crate::haptics::Haptics,
-    pub key_sounds: crate::feedback::KeySounds,
+    pub feedback: crate::feedback::Feedback,
     /// Settings files read with a change, for a test to wait on instead of a clock.
     pub settings_reads: u64,
     pub shell_touch: Option<crate::overview::ShellTouch>,
@@ -257,8 +255,7 @@ impl Subline {
             touches: Default::default(),
             drag: None,
             swipe: None,
-            haptics: Default::default(),
-            key_sounds: Default::default(),
+            feedback: Default::default(),
             settings_reads: 0,
             shell_touch: None,
             top_zone: None,
