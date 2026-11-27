@@ -261,7 +261,7 @@ impl Subline {
             );
         }
         self.lock_await();
-        self.osk.manual = false;
+        self.osk.unpin();
         self.osk_aim();
         self.request_redraw();
     }
@@ -367,7 +367,7 @@ impl Subline {
             since,
             ..Lock::default()
         };
-        self.osk.manual = false;
+        self.osk.unpin();
         self.osk_latin(!hangul);
         self.request_redraw();
         self.relayout();
@@ -460,7 +460,7 @@ impl Subline {
         );
         self.lock.hold_by(Holder::Broken);
         self.lock.unlock.reset();
-        self.osk.manual = false;
+        self.osk.unpin();
         self.osk_aim();
         self.request_redraw();
     }

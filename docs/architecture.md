@@ -357,7 +357,7 @@ sequenceDiagram
 | `Launch` | `launch.rs` | 전역 `launch`(카드 없는 실행의 기다림, `Wait`: 창을, 창이 그리기를, 끝남), `comings`(올 창의 타일과 카드, `Arrival`: 기다림, 채워짐, 끝남, 사라짐. 그리기는 `Windows`와 `Tiles` 자리에서) | |
 | `Tour` | `tour.rs`, `subline-tutorial` | 전역 `tour`(시작한 디스플레이, 걸음, 카드의 글) | 6 (카드 위의 손가락. 카드는 패널 아래에 그려지므로 열린 패널이 덮은 곳은 패널의 것: `panel_covers`) |
 | `MoveMap` | `moves.rs`, `render.rs`의 `carried_elements` | `Desk.moves`(이동 지도 `MoveMap`, 격자 바꾸기 `GridFade`, 끝의 빛 `Blocked`), `Desk.tiles`의 데려가는 창 | |
-| `Osk` | `osk/` | 전역 `osk`, 제 디스플레이 `Displays.osk` | 9 |
+| `Osk` | `osk/` | 전역 `osk`(손으로 불렀는지 `manual`과 치웠는지 `dismissed`는 `osk/`만 쓰고, 다른 모듈은 `unpin`·`recall`·`keep`으로 바꾼다. 오르내림은 `Slide` 하나: 값, 갈 곳, 손가락이 쥐었는지), 제 디스플레이 `Displays.osk` | 9 |
 | `InputPad` | `input_pad/` | 전역 `input_pad` | (표 밖: `on_touch`가 인식기 앞에서 입력판 디스플레이의 손가락을 모두 받는다) |
 | `Modal` | `greeter.rs`, `lock/` | 전역 `greeter`·`lock` | 10 |
 | `Dock` | `dock/` | `Desk.dock` | 11 |

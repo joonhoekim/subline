@@ -325,9 +325,7 @@ impl Subline {
                 } else if pulled == Pulled::Tapped {
                     // The panel tapped calls the keyboard, as the greeter's password does.
                     self.lock.keys_called = true;
-                    self.osk.dismissed = false;
-                    self.osk_aim();
-                    self.relayout();
+                    self.osk_wake();
                 } else {
                     self.lock_pulled(pulled);
                 }
@@ -365,7 +363,7 @@ impl Subline {
         match pulled {
             Pulled::To(value) => {
                 if self.lock_keys_follow() {
-                    self.osk.dismissed = false;
+                    self.osk.recall();
                     self.osk_follow(value);
                 }
             }
@@ -384,10 +382,7 @@ impl Subline {
     /// Over a lock client the keyboard stays up once pulled, as if called up by hand.
     fn lock_client_keys(&mut self, open: bool) {
         if self.lock.holds(Holder::Client) {
-            self.osk.manual = open;
-            if !open {
-                self.osk.dismissed = true;
-            }
+            self.osk.keep(open);
         }
     }
 
@@ -434,7 +429,7 @@ impl Subline {
     fn lock_open(&mut self) {
         let omega = self.recognizer.config.spring_omega;
         self.lock.unlock.aim(true, Instant::now(), omega);
-        self.osk.dismissed = false;
+        self.osk.recall();
         self.lock_client_keys(true);
         self.osk_aim();
         self.request_redraw();

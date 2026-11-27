@@ -159,9 +159,9 @@ pub struct Osk {
     board: Board,
     automaton: Automaton,
     /// Called up by hand (control center); stays until put away.
-    pub manual: bool,
+    manual: bool,
     /// Swiped away; stays down until a text input is enabled again.
-    pub dismissed: bool,
+    dismissed: bool,
     /// Slides in and out sideways, having been called from the right edge.
     from_side: bool,
     /// 0 hidden, 1 fully up.
@@ -309,6 +309,32 @@ impl Osk {
 
     pub fn is_up(&self) -> bool {
         self.slide.target > 0.5
+    }
+
+    pub fn manual(&self) -> bool {
+        self.manual
+    }
+
+    pub fn dismissed(&self) -> bool {
+        self.dismissed
+    }
+
+    /// No longer up by hand: it comes for what is typed into, unless it was put away.
+    pub fn unpin(&mut self) {
+        self.manual = false;
+    }
+
+    /// No longer put away.
+    pub fn recall(&mut self) {
+        self.dismissed = false;
+    }
+
+    /// Kept up as if called by hand, or put away.
+    pub fn keep(&mut self, up: bool) {
+        self.manual = up;
+        if !up {
+            self.dismissed = true;
+        }
     }
 
     fn touch(&mut self, slot: u32) -> &mut Touch {

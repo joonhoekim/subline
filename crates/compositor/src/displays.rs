@@ -424,7 +424,7 @@ impl Subline {
         if let Some(i) = typed.filter(|i| touch.contains(i)) {
             return Some(i);
         }
-        if !self.osk.manual && !self.lock.locked() {
+        if !self.osk.manual() && !self.lock.locked() {
             return None;
         }
         match touch.first() {
