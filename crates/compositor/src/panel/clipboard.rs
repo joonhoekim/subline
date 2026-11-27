@@ -14,7 +14,7 @@ use crate::clipboard::ClipFacts;
 use crate::theme::SPACE_M;
 use crate::{
     look::pal,
-    theme::{FONT, FONT_SMALL, GIVE, RADIUS},
+    theme::{FONT, FONT_SMALL, GIVE, RADIUS, SPACE_S},
 };
 use crate::{
     motion::Scroller,
@@ -472,9 +472,9 @@ impl Panel {
                 scale,
                 1.0,
             ));
-            let text_x = r.loc.x + SPACE_M + ICON + 12;
+            let text_x = r.loc.x + SPACE_M + ICON + SPACE_M;
             let block = Block {
-                width: (r.loc.x + r.size.w - SPACE_M - when_w - 8 - text_x).max(1),
+                width: (r.loc.x + r.size.w - SPACE_M - when_w - SPACE_S - text_x).max(1),
                 lines: 2,
                 bold: false,
             };

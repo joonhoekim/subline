@@ -266,7 +266,7 @@ impl Panel {
             .children
             .iter()
             .any(|c| c.toggle != Toggle::None || c.icon.is_some());
-        let text_x = loc.x + SPACE_M + if marked { MARK + 12 } else { 0 };
+        let text_x = loc.x + SPACE_M + if marked { MARK + SPACE_M } else { 0 };
         for (r, i) in &rows {
             let child = &node.children[*i];
             if child.separator {

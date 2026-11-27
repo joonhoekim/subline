@@ -15,7 +15,7 @@ use crate::providers::{MonitorSample, Trends};
 use crate::theme::SPACE_L;
 use crate::{
     look::pal,
-    theme::{FONT, FONT_LABEL, FONT_SMALL, SPACE_S},
+    theme::{FONT, FONT_LABEL, FONT_SMALL, SPACE_M, SPACE_S},
 };
 use crate::{
     render::ShellElement,
@@ -23,7 +23,6 @@ use crate::{
 };
 
 const ROW_H: i32 = 22;
-const GAP: i32 = 14;
 const SPARK_H: i32 = 40;
 const SPARK_STEP: i32 = 4;
 const SPARK_BAR: i32 = 3;
@@ -446,11 +445,11 @@ pub(super) fn layout(
 
 /// The sensors under the hottest, two to a line, from `y`; where the next thing goes.
 fn sensor_lines(items: &mut Vec<Item>, r: &Readings, x: i32, inner: i32, mut y: i32) -> i32 {
-    let half = (inner - GAP) / 2;
+    let half = (inner - SPACE_M) / 2;
     for pair in r.sensors.chunks(2) {
         let mid = y + LINE_H / 2;
         for (k, (name, c)) in pair.iter().enumerate() {
-            let left = x + k as i32 * (half + GAP);
+            let left = x + k as i32 * (half + SPACE_M);
             items.push(Item::Text {
                 text: name.clone(),
                 size: FONT_SMALL,
@@ -546,7 +545,7 @@ fn list(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32, Vec<Item>) 
         });
         y += CORES_H;
     }
-    y += GAP;
+    y += SPACE_M;
 
     row(
         &mut items,
@@ -560,14 +559,14 @@ fn list(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32, Vec<Item>) 
         r.memory
             .map_or(0.0, |(used, total)| used as f64 / total.max(1) as f64),
     );
-    y += GAP;
+    y += SPACE_M;
 
     if let Some((value, fraction)) = r.gpu_value() {
         row(&mut items, &mut y, "GPU".into(), value);
         if let Some(fraction) = fraction {
             bar(&mut items, &mut y, fraction);
         }
-        y += GAP;
+        y += SPACE_M;
     }
 
     row(
@@ -583,14 +582,14 @@ fn list(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32, Vec<Item>) 
         y += 2;
         bar(&mut items, &mut y, used as f64 / total.max(1) as f64);
     }
-    y += GAP;
+    y += SPACE_M;
 
     let title = match &r.network {
         Some((name, ..)) => tr!("monitor-network-named", name = name.as_str()),
         None => tr!("monitor-network"),
     };
     row(&mut items, &mut y, title, r.network_value());
-    y += GAP - 4;
+    y += SPACE_S;
 
     if let Some(hottest) = r.hottest {
         row(
@@ -600,15 +599,15 @@ fn list(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32, Vec<Item>) 
             format!("{hottest:.0}°C"),
         );
         y = sensor_lines(&mut items, r, x, inner, y);
-        y += GAP;
+        y += SPACE_M;
     }
 
     if let Some(b) = &r.battery {
         row(&mut items, &mut y, tr!("monitor-battery"), charge(b));
         bar(&mut items, &mut y, b.percent / 100.0);
-        y += GAP;
+        y += SPACE_M;
     }
-    (y - GAP + SPACE_L - loc.y, items)
+    (y - SPACE_M + SPACE_L - loc.y, items)
 }
 
 fn monitor_readings(cx: &Cx, kit: &PageKit) -> Readings {

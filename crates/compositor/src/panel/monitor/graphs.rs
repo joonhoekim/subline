@@ -14,7 +14,6 @@ use crate::{
 const HEAD_H: i32 = 24;
 const CHART_H: i32 = 44;
 const HEAT_H: i32 = 6;
-const SECTION_GAP: i32 = 10;
 
 pub(super) fn layout(
     r: &Readings,
@@ -39,7 +38,7 @@ pub(super) fn layout(
                 radius: 0,
                 color: pal().raised,
             });
-            *y += SECTION_GAP;
+            *y += SPACE_M;
         }
         first = false;
         let mid = *y + HEAD_H / 2;
@@ -67,7 +66,7 @@ pub(super) fn layout(
             lines,
             grid: true,
         });
-        *y += CHART_H + SECTION_GAP;
+        *y += CHART_H + SPACE_M;
     };
     let big = |text: String| (text, FONT_BODY + 2.0, pal().white);
     let small = |text: String| (text, FONT_SMALL, pal().muted);
@@ -94,7 +93,7 @@ pub(super) fn layout(
     );
     if !r.cores.is_empty() {
         items.push(Item::Heat {
-            rect: Rectangle::new((x, y - SECTION_GAP + 4).into(), (inner, HEAT_H).into()),
+            rect: Rectangle::new((x, y - SPACE_M + 4).into(), (inner, HEAT_H).into()),
             values: r.cores.clone(),
             color: accent,
         });

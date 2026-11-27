@@ -14,7 +14,6 @@ use crate::{
     theme::{FONT_LABEL, FONT_SMALL, RADIUS},
 };
 
-const CARD_GAP: i32 = 10;
 const CARD_H: i32 = 82;
 const RING: i32 = 58;
 const BIG: f32 = 20.0;
@@ -97,12 +96,12 @@ pub(super) fn layout(
             level: battery_level(b),
         });
     }
-    let card_w = (inner - CARD_GAP) / 2;
+    let card_w = (inner - SPACE_S) / 2;
     let rows = cards.len().div_ceil(2) as i32;
     for (i, card) in cards.into_iter().enumerate() {
         let (col, row) = ((i % 2) as i32, (i / 2) as i32);
         let rect = Rectangle::new(
-            (x + col * (card_w + CARD_GAP), y + row * (CARD_H + CARD_GAP)).into(),
+            (x + col * (card_w + SPACE_S), y + row * (CARD_H + SPACE_S)).into(),
             (card_w, CARD_H).into(),
         );
         items.push(Item::Fill {
@@ -148,7 +147,7 @@ pub(super) fn layout(
             });
         }
     }
-    y += rows * (CARD_H + CARD_GAP) - 4;
+    y += rows * (CARD_H + SPACE_S) - 4;
 
     let trend = Rectangle::<i32, Logical>::new(
         (x + LABEL_W, 0).into(),

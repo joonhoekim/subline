@@ -10,7 +10,7 @@ use super::{
 };
 use crate::parts::figures::numeral_size;
 use crate::providers::{HISTORY, Trends};
-use crate::theme::{SPACE_L, SPACE_S};
+use crate::theme::{SPACE_L, SPACE_M, SPACE_S, SPACE_XS};
 use crate::{
     look::pal,
     theme::{FONT_SMALL, RADIUS, RADIUS_LARGE},
@@ -19,16 +19,13 @@ use crate::{
 const CARD: [u8; 4] = [17, 18, 20, 255];
 const UNLIT: [u8; 4] = [42, 43, 46, 255];
 const LIT: [u8; 4] = [242, 242, 242, 255];
-const INSET: i32 = 6;
 const HERO_PITCH: f64 = 8.0;
 const UNIT_PITCH: f64 = 3.6;
 const HISTORY_DOTS: usize = 40;
-const TILE_PAD: i32 = 10;
 const TILE_PITCH: f64 = 4.4;
 const TILE_UNIT_PITCH: f64 = 2.4;
 const LABEL: f32 = 11.0;
 const LINE_H: i32 = 18;
-const COL_GAP: i32 = 14;
 
 fn lit(level: Level) -> [u8; 4] {
     if level > Level::Fine { pal().red } else { LIT }
@@ -109,15 +106,15 @@ pub(super) fn layout(
     loc: Point<i32, Logical>,
     width: i32,
 ) -> (i32, Vec<Item>) {
-    let card_x = loc.x + INSET;
-    let (x, inner) = (card_x + SPACE_L, width - 2 * (INSET + SPACE_L));
+    let card_x = loc.x + SPACE_S;
+    let (x, inner) = (card_x + SPACE_L, width - 2 * (SPACE_S + SPACE_L));
     let right = x + inner;
     let mut items = vec![Item::Fill {
         rect: Rectangle::default(),
         radius: RADIUS_LARGE,
         color: CARD,
     }];
-    let top = loc.y + INSET / 2;
+    let top = loc.y + SPACE_XS;
     let mut y = top + SPACE_L;
 
     let cpu = r.cpu.map(|p| p.round().min(999.0));
@@ -200,8 +197,8 @@ pub(super) fn layout(
     let n = tiles.len() as i32;
     let tile_w = (inner - (n - 1) * SPACE_S) / n;
     let value_h = numeral_size("0", TILE_PITCH).h;
-    let meter = (tile_w - 2 * TILE_PAD) / 10;
-    let tile_h = TILE_PAD + 14 + 8 + value_h + 10 + meter + TILE_PAD;
+    let meter = (tile_w - 2 * SPACE_M) / 10;
+    let tile_h = SPACE_M + 14 + 8 + value_h + 10 + meter + SPACE_M;
     for (i, tile) in tiles.into_iter().enumerate() {
         let tx = x + i as i32 * (tile_w + SPACE_S);
         let rect = Rectangle::new((tx, y).into(), (tile_w, tile_h).into());
@@ -215,7 +212,7 @@ pub(super) fn layout(
             radius: RADIUS - 3,
             color: CARD,
         });
-        let (ix, mut ty) = (tx + TILE_PAD, y + TILE_PAD);
+        let (ix, mut ty) = (tx + SPACE_M, y + SPACE_M);
         items.push(Item::Text {
             text: tile.label.to_uppercase(),
             size: LABEL,
@@ -244,7 +241,7 @@ pub(super) fn layout(
             colors,
         });
     }
-    y += tile_h + 12;
+    y += tile_h + SPACE_M;
 
     let mut foot: Vec<(String, String, bool)> = Vec::new();
     if let Some((value, _)) = r.gpu_value() {
@@ -277,11 +274,11 @@ pub(super) fn layout(
             Level::of(*c, TEMPERATURE_LIMIT) > Level::Fine,
         ));
     }
-    let half = (inner - COL_GAP) / 2;
+    let half = (inner - SPACE_M) / 2;
     for pair in foot.chunks(2) {
         let mid = y + LINE_H / 2;
         for (k, (label, value, red)) in pair.iter().enumerate() {
-            let left = x + k as i32 * (half + COL_GAP);
+            let left = x + k as i32 * (half + SPACE_M);
             items.push(Item::Text {
                 text: label.to_uppercase(),
                 size: LABEL,
@@ -301,11 +298,11 @@ pub(super) fn layout(
         }
         y += LINE_H;
     }
-    y += SPACE_L - 4;
+    y += SPACE_M;
     items[0] = Item::Fill {
-        rect: Rectangle::new((card_x, top).into(), (width - 2 * INSET, y - top).into()),
+        rect: Rectangle::new((card_x, top).into(), (width - 2 * SPACE_S, y - top).into()),
         radius: RADIUS_LARGE,
         color: CARD,
     };
-    (y + INSET - loc.y, items)
+    (y + SPACE_S - loc.y, items)
 }

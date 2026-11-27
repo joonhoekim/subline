@@ -8,7 +8,7 @@ use subline_gesture::projected;
 use subline_i18n::tr;
 
 use super::{PageId, PanelKind, Region};
-use crate::theme::SPACE_S;
+use crate::theme::{SPACE_M, SPACE_S};
 use crate::{look::pal, theme::FONT};
 use crate::{providers::Providers, render::ShellElement, text::Paint};
 
@@ -60,8 +60,6 @@ pub(super) fn tabs(
 
 /// The tab header's height, drawn only while there is more than one tab.
 pub(super) const TAB_H: i32 = 44;
-/// The room a name keeps on either side within its tab.
-const LABEL_PAD: i32 = 10;
 /// How far past the first or last tab the pages give, in tabs.
 const TAB_GIVE: f64 = 0.15;
 
@@ -90,7 +88,7 @@ pub(super) fn header_cells(
 ) -> Vec<Rectangle<i32, Logical>> {
     let needs: Vec<i32> = tabs
         .iter()
-        .map(|p| paint.width(&p.title(), FONT) + 2 * LABEL_PAD)
+        .map(|p| paint.width(&p.title(), FONT) + 2 * SPACE_M)
         .collect();
     tab_cells(
         Rectangle::new(panel.loc, (panel.size.w, TAB_H).into()),

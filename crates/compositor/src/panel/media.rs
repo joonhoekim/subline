@@ -17,7 +17,7 @@ use crate::providers::{MediaCommand, Player};
 use crate::theme::SPACE_L;
 use crate::{
     look::pal,
-    theme::{FONT, FONT_SMALL, RADIUS, SPACE_S},
+    theme::{FONT, FONT_SMALL, RADIUS, ROW, SPACE_M, SPACE_S, SPACE_XL},
 };
 use crate::{
     render::ShellElement,
@@ -27,7 +27,6 @@ use crate::{
 };
 
 pub(super) const ART: i32 = 96;
-const ART_GAP: i32 = 14;
 const TITLE_FONT: f32 = 18.0;
 const TRACK_H: i32 = 6;
 const KNOB: i32 = 16;
@@ -36,10 +35,8 @@ pub(super) const SEEK_H: i32 = 32;
 const TIMES_H: i32 = 18;
 const BUTTON: i32 = 52;
 const PLAY: i32 = 64;
-const BUTTON_GAP: i32 = 28;
 const ICON: i32 = 24;
 const OTHERS_H: i32 = 26;
-pub(super) const ROW_H: i32 = 48;
 const ROW_ICON: i32 = 28;
 const EMPTY_H: i32 = 96;
 /// A position asked for is shown until the player tells where it is, or this long.
@@ -75,8 +72,8 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32, others: usize) -> Med
     let mut y = loc.y + SPACE_L;
     let art = Rectangle::new((x, y).into(), (ART, ART).into());
     let words = Rectangle::new(
-        (x + ART + ART_GAP, y).into(),
-        (inner - ART - ART_GAP, ART).into(),
+        (x + ART + SPACE_M, y).into(),
+        (inner - ART - SPACE_M, ART).into(),
     );
     hits.push((Rectangle::new(art.loc, (inner, ART).into()), Hit::Art));
     y += ART + SPACE_L;
@@ -90,12 +87,12 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32, others: usize) -> Med
     ));
     y += SEEK_H;
     let times = y + TIMES_H / 2;
-    y += TIMES_H + 8;
+    y += TIMES_H + SPACE_S;
     let mid = loc.x + width / 2;
     let row = y + (PLAY - BUTTON) / 2;
     hits.push((
         Rectangle::new(
-            (mid - PLAY / 2 - BUTTON_GAP - BUTTON, row).into(),
+            (mid - PLAY / 2 - SPACE_XL - BUTTON, row).into(),
             (BUTTON, BUTTON).into(),
         ),
         Hit::Previous,
@@ -106,7 +103,7 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32, others: usize) -> Med
     ));
     hits.push((
         Rectangle::new(
-            (mid + PLAY / 2 + BUTTON_GAP, row).into(),
+            (mid + PLAY / 2 + SPACE_XL, row).into(),
             (BUTTON, BUTTON).into(),
         ),
         Hit::Next,
@@ -118,10 +115,10 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32, others: usize) -> Med
         y += OTHERS_H;
         for i in 0..others {
             hits.push((
-                Rectangle::new((x, y).into(), (inner, ROW_H).into()),
+                Rectangle::new((x, y).into(), (inner, ROW).into()),
                 Hit::Player(i),
             ));
-            y += ROW_H;
+            y += ROW;
         }
         y += SPACE_S;
     }
@@ -508,7 +505,7 @@ impl super::Panel {
                 let Hit::Player(i) = *hit else { continue };
                 let Some(p) = others.get(i) else { continue };
                 let icon = Rectangle::new(
-                    (r.loc.x + 8, r.loc.y + (r.size.h - ROW_ICON) / 2).into(),
+                    (r.loc.x + SPACE_S, r.loc.y + (r.size.h - ROW_ICON) / 2).into(),
                     (ROW_ICON, ROW_ICON).into(),
                 );
                 elements.extend(app_mark_elements(
@@ -521,8 +518,8 @@ impl super::Panel {
                     p,
                     icon,
                 ));
-                let text_x = icon.loc.x + ROW_ICON + 12;
-                let text_w = r.loc.x + r.size.w - 8 - text_x;
+                let text_x = icon.loc.x + ROW_ICON + SPACE_M;
+                let text_w = r.loc.x + r.size.w - SPACE_S - text_x;
                 let one = Block {
                     width: text_w,
                     lines: 1,
@@ -656,11 +653,11 @@ mod tests {
         let (prev, play, next) = (hit(Hit::Previous), hit(Hit::PlayPause), hit(Hit::Next));
         assert_eq!(play.loc.x + PLAY / 2, 100 + 504 / 2, "play in the middle");
         assert!(prev.loc.x + prev.size.w < play.loc.x && play.loc.x + play.size.w < next.loc.x);
-        assert_eq!(hit(Hit::Player(1)).loc.y, hit(Hit::Player(0)).loc.y + ROW_H);
-        assert_eq!(l.size.h, hit(Hit::Player(1)).loc.y + ROW_H + SPACE_S - 50);
+        assert_eq!(hit(Hit::Player(1)).loc.y, hit(Hit::Player(0)).loc.y + ROW);
+        assert_eq!(l.size.h, hit(Hit::Player(1)).loc.y + ROW + SPACE_S - 50);
         let alone = layout(Point::from((100, 50)), 504, 0);
         assert!(alone.others.is_none());
-        assert_eq!(alone.size.h, l.size.h - OTHERS_H - 2 * ROW_H - SPACE_S);
+        assert_eq!(alone.size.h, l.size.h - OTHERS_H - 2 * ROW - SPACE_S);
     }
 
     #[test]
