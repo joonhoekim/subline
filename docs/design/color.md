@@ -98,7 +98,7 @@
 | `color.grayscale` | 흑백 | 끔 |
 | `color.invert` | 색 반전 | 끔 |
 
-설정 앱의 **손쉬운 사용** 페이지에 있다. control center 타일은 야간 조명과 화이트 포인트다.
+설정 앱의 **손쉬운 사용** 페이지에 있고, control center에도 타일(`grayscale`, `invert_colors`)이 있다([control center](control-center.md#타일)).
 
 ## 아주 어둡게
 
