@@ -80,13 +80,26 @@ struct Open {
     focus: Part,
     peek: bool,
     reveal: Reveal,
-    /// Joined or cancelled: on its way out.
-    going: bool,
-    /// The finger on it, and what it landed on.
-    finger: Option<(u32, Option<Part>, bool)>,
+    stage: Stage,
     /// It starts on Latin keys, as most names and every password are; whether they were Hangul
     /// before.
     hangul: bool,
+}
+
+enum Stage {
+    /// Up, and the finger on it if one is.
+    Up(Option<Press>),
+    /// Joined or cancelled: on its way out.
+    Going,
+}
+
+#[derive(Clone, Copy)]
+struct Press {
+    slot: u32,
+    /// What it landed on, while it has not slid off it.
+    part: Option<Part>,
+    /// It landed on the card rather than beside it.
+    inside: bool,
 }
 
 #[derive(Default)]
@@ -215,6 +228,17 @@ fn card(
 }
 
 impl Open {
+    fn up(&self) -> bool {
+        matches!(self.stage, Stage::Up(_))
+    }
+
+    fn press(&self) -> Option<Press> {
+        match self.stage {
+            Stage::Up(press) => press,
+            Stage::Going => None,
+        }
+    }
+
     fn hidden(&self) -> bool {
         self.network.is_none()
     }
@@ -231,13 +255,13 @@ impl Open {
 impl Join {
     /// Up and not yet answered.
     pub fn is_open(&self) -> bool {
-        self.open.as_ref().is_some_and(|o| !o.going)
+        self.open.as_ref().is_some_and(Open::up)
     }
 
     pub fn up_on(&self, output: &Output) -> bool {
         self.open
             .as_ref()
-            .is_some_and(|o| !o.going && &o.output == output)
+            .is_some_and(|o| o.up() && &o.output == output)
     }
 
     pub fn animating(&self) -> bool {
@@ -247,7 +271,7 @@ impl Join {
     fn tick(&mut self, now: Instant) {
         if let Some(open) = &mut self.open
             && open.reveal.settled(now, SETTLED)
-            && open.going
+            && !open.up()
         {
             self.open = None;
         }
@@ -339,8 +363,7 @@ impl Subline {
             focus,
             peek: false,
             reveal,
-            going: false,
-            finger: None,
+            stage: Stage::Up(None),
             hangul,
         });
         self.osk_latin(true);
@@ -373,11 +396,10 @@ impl Subline {
     /// The card goes, and the field with it.
     pub fn join_close(&mut self) {
         let omega = self.recognizer.config.spring_omega;
-        let Some(open) = self.join.open.as_mut().filter(|o| !o.going) else {
+        let Some(open) = self.join.open.as_mut().filter(|o| o.up()) else {
             return;
         };
-        open.going = true;
-        open.finger = None;
+        open.stage = Stage::Going;
         open.reveal.aim(false, Instant::now(), omega);
         let hangul = open.hangul;
         if self
@@ -395,7 +417,7 @@ impl Subline {
     /// Enter in a field, or the button: joined, once nothing is missing. Enter in the name goes
     /// on to the password while that is.
     pub fn join_submit(&mut self) {
-        let Some(open) = self.join.open.as_ref().filter(|o| !o.going) else {
+        let Some(open) = self.join.open.as_ref().filter(|o| o.up()) else {
             return;
         };
         let Some((network, password)) = self.join_ready() else {
@@ -420,7 +442,7 @@ impl Subline {
 
     /// A key while the card is up; whether it is the card's.
     pub fn join_key(&mut self, sym: Keysym) -> bool {
-        let Some(open) = self.join.open.as_ref().filter(|o| !o.going) else {
+        let Some(open) = self.join.open.as_ref().filter(|o| o.up()) else {
             return false;
         };
         match sym {
@@ -488,20 +510,20 @@ impl Subline {
     }
 
     pub fn join_claims(&mut self, here: &Here, event: TouchEvent) -> bool {
-        let Some(open) = self.join.open.as_ref().filter(|o| !o.going) else {
+        let Some(open) = self.join.open.as_ref().filter(|o| o.up()) else {
             return false;
         };
         match event {
             // The keyboard under it keeps its own fingers.
             TouchEvent::Down { x, y, .. } => {
-                open.finger.is_none()
+                open.press().is_none()
                     && open.output == here.output
                     && !self.osk_under(here.at(x, y))
             }
             TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
-                open.finger.is_some_and(|f| f.0 == slot)
+                open.press().is_some_and(|p| p.slot == slot)
             }
-            TouchEvent::Cancel => open.finger.is_some(),
+            TouchEvent::Cancel => open.press().is_some(),
             TouchEvent::Frame => false,
         }
     }
@@ -514,8 +536,14 @@ impl Subline {
                     return;
                 };
                 let inside = card.rect.to_f64().contains(pos);
-                if let Some(open) = &mut self.join.open {
-                    open.finger = Some((slot, card.hit(pos), inside));
+                if let Some(open) = &mut self.join.open
+                    && let Stage::Up(press) = &mut open.stage
+                {
+                    *press = Some(Press {
+                        slot,
+                        part: card.hit(pos),
+                        inside,
+                    });
                 }
             }
             TouchEvent::Motion { x, y, .. } => {
@@ -525,14 +553,18 @@ impl Subline {
                 };
                 // Slid off what it landed on, it taps nothing.
                 if let Some(open) = &mut self.join.open
-                    && let Some((_, part, _)) = &mut open.finger
-                    && part.is_some_and(|p| card.hit(pos) != Some(p))
+                    && let Stage::Up(Some(press)) = &mut open.stage
+                    && press.part.is_some_and(|p| card.hit(pos) != Some(p))
                 {
-                    *part = None;
+                    press.part = None;
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some((_, part, inside)) = self.join.open.as_mut().and_then(|o| o.finger.take())
+                let Some(Press { part, inside, .. }) =
+                    self.join.open.as_mut().and_then(|o| match &mut o.stage {
+                        Stage::Up(press) => press.take(),
+                        Stage::Going => None,
+                    })
                 else {
                     return;
                 };
@@ -550,8 +582,10 @@ impl Subline {
                 }
             }
             TouchEvent::Cancel => {
-                if let Some(open) = &mut self.join.open {
-                    open.finger = None;
+                if let Some(open) = &mut self.join.open
+                    && let Stage::Up(press) = &mut open.stage
+                {
+                    *press = None;
                 }
             }
             TouchEvent::Frame => {}
@@ -560,28 +594,23 @@ impl Subline {
 
     /// Once a frame: the card goes with the lock, its display, Wi-Fi, or the panel it is over.
     pub fn join_tick(&mut self, now: Instant) {
-        let gone = self
-            .join
-            .open
-            .as_ref()
-            .filter(|o| !o.going)
-            .is_some_and(|o| {
-                let panel = self.displays.index(&o.output).is_some_and(|i| {
-                    self.displays.list[i]
-                        .desk
-                        .shell
-                        .panel
-                        .shown(PanelKind::ControlCenter)
-                });
-                let network = o.network.as_ref().is_none_or(|n| {
-                    self.providers
-                        .wifi_list
-                        .networks
-                        .iter()
-                        .any(|m| m.ssid == n.ssid)
-                });
-                self.lock.locked || !panel || !network || self.providers.network.wifi != Some(true)
+        let gone = self.join.open.as_ref().filter(|o| o.up()).is_some_and(|o| {
+            let panel = self.displays.index(&o.output).is_some_and(|i| {
+                self.displays.list[i]
+                    .desk
+                    .shell
+                    .panel
+                    .shown(PanelKind::ControlCenter)
             });
+            let network = o.network.as_ref().is_none_or(|n| {
+                self.providers
+                    .wifi_list
+                    .networks
+                    .iter()
+                    .any(|m| m.ssid == n.ssid)
+            });
+            self.lock.locked || !panel || !network || self.providers.network.wifi != Some(true)
+        });
         if gone {
             self.join_close();
         }
@@ -644,7 +673,7 @@ impl Subline {
         }
         for (rect, part) in &card.hits {
             let mid = rect.loc.y + rect.size.h / 2;
-            let pressed = open.finger.is_some_and(|f| f.1 == Some(*part));
+            let pressed = open.press().is_some_and(|p| p.part == Some(*part));
             let centered = |canvas: &mut Canvas,
                             paint: &mut crate::text::Paint,
                             text: String,
@@ -697,7 +726,7 @@ impl Subline {
                     };
                     let room = rect.size.w - 24;
                     let x = rect.loc.x + 12;
-                    let focused = open.focus == *part && !open.going;
+                    let focused = open.focus == *part && open.up();
                     if shown_text.is_empty() {
                         canvas.text(
                             if secret {
@@ -830,7 +859,7 @@ impl Subline {
     }
 
     pub fn join_state(&mut self) -> Option<subline_ipc::JoinState> {
-        let open = self.join.open.as_ref().filter(|o| !o.going)?;
+        let open = self.join.open.as_ref().filter(|o| o.up())?;
         let here = self
             .displays
             .index(&open.output)
