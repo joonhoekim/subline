@@ -3,26 +3,52 @@ use subline_ipc::{
     ShotTarget, Socket,
 };
 
-const USAGE: &str = "usage: subline msg help [--json]   (this; --json: the usage and the actions for a program to read)
-       subline msg version|state|bindings|events|outputs|screenshot [--shown] <file.png> [display]|replay <trace.jsonl>|action <name>|cell <n>|grid <n>|send-to-grid <n>
-       subline msg perform <binding>|drawer <n>|drawer-button <n> take-out|maximize|hide|close   (what a key bound to that does; a drawer of the state out or away, a button of its bar)
-       subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
-       subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
-       subline msg mem [--json]   (where the compositor's memory is, now)
-       subline msg pad-log on|off|status|dump [file.jsonl]   (the scrolls going on at the touchpad's edge)
-       subline msg preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>|mv <name> <new name>   (grid arrangements kept by name)
-       subline msg inputs|home-apps|home-menu|home-buttons|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|rotation-lock on|off|toggle|switch lid|tablet-mode on|off|light <lux>|backlight [value]|input-pad on|off
-       subline msg restart [binary]   (waits until the restarted compositor answers; into another binary if given)
-       subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
-       subline msg pick-color [hex|rgb|hsl|hsv]   (the colour picker; prints the colour picked, exit 1 if put away)
-       subline msg tutorial start [chapter[.step]]|next|stop   (the tour)
-       subline msg app-shortcuts|app-shortcut-remove <app-id> <id>
-       subline msg shaders   (the screen shaders in order, and why one does not run)
-       subline msg pen in|out|motion|down|up X Y [pressure] [eraser]   (a pen's event, X Y 0..1 of the built-in display)
-       subline msg pen-tablet on|off   (that pen's tablet plugged in or taken away)
-       subline msg key <key>...   (a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s)
-       subline msg clipboard list|clear|pick <n>
-       subline msg shot display [name]|all|window [id]|region <display> X,Y,W,H [file.png]   (to the pictures folder without a file)";
+/// The usage, a line each: its commands, each written with its arguments, and what the line is
+/// about.
+struct Line {
+    commands: &'static [&'static str],
+    about: &'static str,
+}
+
+#[rustfmt::skip]
+const USAGE: &[Line] = &[
+    Line { commands: &["help [--json]"], about: "this; --json: the usage and the actions for a program to read" },
+    Line { commands: &["version", "state", "bindings", "events", "outputs", "screenshot [--shown] <file.png> [display]", "replay <trace.jsonl>", "action <name>", "cell <n>", "grid <n>", "send-to-grid <n>"], about: "" },
+    Line { commands: &["perform <binding>", "drawer <n>", "drawer-button <n> take-out|maximize|hide|close"], about: "what a key bound to that does; a drawer of the state out or away, a button of its bar" },
+    Line { commands: &["output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]"], about: "" },
+    Line { commands: &["perf on|off|status|reset|dump [file.jsonl]|overlay on|off"], about: "" },
+    Line { commands: &["mem [--json]"], about: "where the compositor's memory is, now" },
+    Line { commands: &["pad-log on|off|status|dump [file.jsonl]"], about: "the scrolls going on at the touchpad's edge" },
+    Line { commands: &["preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>|mv <name> <new name>"], about: "grid arrangements kept by name" },
+    Line { commands: &["inputs", "home-apps", "home-menu", "home-buttons", "home-found", "close-window <id>", "focus-window <id>", "screen on|off", "sensor normal|left-up|bottom-up|right-up", "rotation-lock on|off|toggle", "switch lid|tablet-mode on|off", "light <lux>", "backlight [value]", "input-pad on|off"], about: "" },
+    Line { commands: &["restart [binary]"], about: "waits until the restarted compositor answers; into another binary if given" },
+    Line { commands: &["choose-share [--dmenu]"], about: "the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd" },
+    Line { commands: &["pick-color [hex|rgb|hsl|hsv]"], about: "the colour picker; prints the colour picked, exit 1 if put away" },
+    Line { commands: &["tutorial start [chapter[.step]]|next|stop"], about: "the tour" },
+    Line { commands: &["app-shortcuts", "app-shortcut-remove <app-id> <id>"], about: "" },
+    Line { commands: &["shaders"], about: "the screen shaders in order, and why one does not run" },
+    Line { commands: &["pen in|out|motion|down|up X Y [pressure] [eraser]"], about: "a pen's event, X Y 0..1 of the built-in display" },
+    Line { commands: &["pen-tablet on|off"], about: "that pen's tablet plugged in or taken away" },
+    Line { commands: &["key <key>..."], about: "a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s" },
+    Line { commands: &["clipboard list|clear|pick <n>"], about: "" },
+    Line { commands: &["shot display [name]|all|window [id]|region <display> X,Y,W,H [file.png]"], about: "to the pictures folder without a file" },
+];
+
+fn usage_text() -> String {
+    let lines: Vec<String> = USAGE
+        .iter()
+        .enumerate()
+        .map(|(i, line)| {
+            let lead = if i == 0 { "usage:" } else { "      " };
+            let about = match line.about {
+                "" => String::new(),
+                about => format!("   ({about})"),
+            };
+            format!("{lead} subline msg {}{about}", line.commands.join("|"))
+        })
+        .collect();
+    lines.join("\n")
+}
 
 fn preset_command(rest: &[String]) -> Option<PresetCommand> {
     let (grid, rest): (Option<usize>, Vec<&String>) = match rest.iter().position(|a| a == "--grid")
@@ -61,7 +87,11 @@ fn preset_command(rest: &[String]) -> Option<PresetCommand> {
 fn usage() -> String {
     let names: Vec<&str> = subline_ipc::Action::ALL.iter().map(|a| a.name()).collect();
     let lines: Vec<String> = names.chunks(8).map(|c| c.join(" ")).collect();
-    format!("{USAGE}\n  actions: {}", lines.join("\n           "))
+    format!(
+        "{}\n  actions: {}",
+        usage_text(),
+        lines.join("\n           ")
+    )
 }
 
 /// The usage and every action (`subline msg action <name>`) with its words in the language at
@@ -75,7 +105,7 @@ fn help_json() -> serde_json::Value {
             serde_json::json!({ "name": a.name(), "label": a.label(), "group": a.group(), "gesture": a.gesture(), "about": about.join(" ") })
         })
         .collect();
-    serde_json::json!({ "usage": USAGE, "run": "subline msg action <name>", "actions": actions })
+    serde_json::json!({ "usage": usage_text(), "run": "subline msg action <name>", "actions": actions })
 }
 
 #[derive(Debug, PartialEq)]
@@ -1330,65 +1360,10 @@ mod tests {
 
     #[test]
     fn the_usage_and_the_table_name_the_same_commands() {
-        const ARGUMENTS: &[&str] = &[
-            "on",
-            "off",
-            "toggle",
-            "none",
-            "normal",
-            "left-up",
-            "bottom-up",
-            "right-up",
-            "flipped",
-            "lid",
-            "tablet-mode",
-            "take-out",
-            "maximize",
-            "hide",
-            "close",
-            "status",
-            "reset",
-            "dump",
-            "overlay",
-            "save",
-            "load",
-            "list",
-            "rm",
-            "mv",
-            "next",
-            "stop",
-            "hex",
-            "rgb",
-            "hsl",
-            "hsv",
-            "in",
-            "out",
-            "motion",
-            "down",
-            "up",
-            "clear",
-            "pick",
-            "all",
-            "window",
-            "region",
-        ];
         let in_usage: BTreeSet<&str> = USAGE
-            .lines()
-            .filter_map(|line| line.split_once("subline msg ").map(|(_, rest)| rest))
-            .map(|rest| rest.split("   (").next().unwrap())
-            .flat_map(|rest| rest.split('|'))
-            .filter_map(|alternative| {
-                let word = alternative
-                    .split_whitespace()
-                    .next()?
-                    .trim_start_matches('[');
-                let end = word
-                    .find(|c: char| !(c.is_ascii_lowercase() || c == '-'))
-                    .unwrap_or(word.len());
-                let word = &word[..end];
-                word.starts_with(|c: char| c.is_ascii_lowercase())
-                    .then_some(word)
-            })
+            .iter()
+            .flat_map(|line| line.commands)
+            .filter_map(|command| command.split(' ').next())
             .collect();
         let accepted: BTreeSet<String> = table()
             .into_iter()
@@ -1397,7 +1372,7 @@ mod tests {
             .collect();
         for word in &in_usage {
             assert!(
-                accepted.contains(*word) || ARGUMENTS.contains(word),
+                accepted.contains(*word),
                 "the usage names {word:?}, which no table row parses"
             );
         }
