@@ -119,7 +119,9 @@ impl crate::panel::Panel {
                 }
             }
             Some(hit @ Hit::Item(item)) if item.held() => self.cc_hold(cx, hit),
-            Some(hit @ Hit::Tile(tile)) if tile.row().detail.is_some() => self.cc_hold(cx, hit),
+            Some(hit @ Hit::Tile(tile)) if super::tiles::tile_row(tile).detail.is_some() => {
+                self.cc_hold(cx, hit)
+            }
             _ => {}
         }
     }
@@ -410,7 +412,7 @@ impl crate::panel::Panel {
 
     /// A tile's tap, from the tile or from its detail's switch.
     pub(super) fn cc_tile_tap(&mut self, cx: &mut Cx, kit: &mut PageKit, tile: Tile) {
-        let row = tile.row();
+        let row = super::tiles::tile_row(tile);
         match row.tap {
             Tap::Page(tap) => tap(kit),
             Tap::Shell(_) => cx.fx.push(Fx::Tile(tile)),

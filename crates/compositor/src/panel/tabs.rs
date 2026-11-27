@@ -14,8 +14,6 @@ use crate::{providers::Providers, render::ShellElement, text::Paint};
 /// A tab of the notifications panel.
 pub(super) struct Tab {
     pub page: PageId,
-    /// As the IPC state names it.
-    pub name: &'static str,
     pub title: fn() -> String,
     /// The setting that turns it off; without one it is always there.
     pub flag: Option<&'static str>,
@@ -26,11 +24,11 @@ pub(super) struct Tab {
 /// The tabs in their order.
 #[rustfmt::skip]
 pub(super) static TABS: [Tab; 5] = [
-    Tab { page: PageId::Notifications, name: "notifications", title: || tr!("panel-notifications"), flag: None, present: None },
-    Tab { page: PageId::Calendar, name: "calendar", title: || tr!("panel-calendar"), flag: Some("panel.calendar_tab"), present: None },
-    Tab { page: PageId::Monitor, name: "monitor", title: || tr!("panel-system"), flag: Some("panel.system_tab"), present: None },
-    Tab { page: PageId::Media, name: "media", title: || tr!("panel-media"), flag: Some("panel.media_tab"), present: None },
-    Tab { page: PageId::Tray, name: "tray", title: || tr!("panel-tray"), flag: Some("panel.tray_tab"), present: Some(|p| p.tray.any_shown()) },
+    Tab { page: PageId::Notifications, title: || tr!("panel-notifications"), flag: None, present: None },
+    Tab { page: PageId::Calendar, title: || tr!("panel-calendar"), flag: Some("panel.calendar_tab"), present: None },
+    Tab { page: PageId::Monitor, title: || tr!("panel-system"), flag: Some("panel.system_tab"), present: None },
+    Tab { page: PageId::Media, title: || tr!("panel-media"), flag: Some("panel.media_tab"), present: None },
+    Tab { page: PageId::Tray, title: || tr!("panel-tray"), flag: Some("panel.tray_tab"), present: Some(|p| p.tray.any_shown()) },
 ];
 
 impl PageId {
@@ -285,9 +283,9 @@ mod tests {
                 tab.flag
                     .is_none_or(|f| subline_config::Knob::get(f).is_some()),
                 "{}",
-                tab.name
+                tab.page.name()
             );
-            assert_eq!(tab.page.tab().map(|t| t.name), Some(tab.name));
+            assert!(std::ptr::eq(tab.page.tab().unwrap(), tab), "one tab a page");
         }
         assert!(PageId::ControlCenter.tab().is_none());
     }

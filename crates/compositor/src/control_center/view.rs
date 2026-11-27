@@ -888,7 +888,7 @@ impl crate::panel::Panel {
                     },
                 ),
                 Hit::Tile(tile) if icons_layout(cx.settings) => {
-                    let row = tile.row();
+                    let row = super::tiles::tile_row(tile);
                     let (on, line) = state(tile);
                     let circle = Rectangle::new(
                         (rect.loc.x + (rect.size.w - ICON_D) / 2, rect.loc.y).into(),
@@ -991,7 +991,7 @@ impl crate::panel::Panel {
                     }
                 }
                 Hit::Tile(tile) => {
-                    let row = tile.row();
+                    let row = super::tiles::tile_row(tile);
                     let (on, detail) = state(tile);
                     let (name_y, detail_y) = two_lines_at(rect.loc.y, rect.size.h, ts);
                     let room = rect.size.w - PAD - PAD / 2;

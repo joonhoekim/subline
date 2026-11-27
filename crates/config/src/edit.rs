@@ -212,7 +212,7 @@ pub fn edit_control_center_tiles(text: &str, tiles: Option<&[String]>) -> Result
         let text = edit_list(text, "control_center", "hidden", None)?;
         return edit_list(&text, "control_center", "order", None);
     };
-    let hidden: Vec<String> = crate::CONTROL_CENTER_TILES
+    let hidden: Vec<String> = crate::ControlTile::NAMES
         .iter()
         .filter(|t| !tiles.iter().any(|s| s == *t))
         .map(|t| t.to_string())
@@ -224,7 +224,7 @@ pub fn edit_control_center_tiles(text: &str, tiles: Option<&[String]>) -> Result
     let in_order = tiles
         .iter()
         .map(String::as_str)
-        .eq(crate::CONTROL_CENTER_TILES
+        .eq(crate::ControlTile::NAMES
             .iter()
             .copied()
             .filter(|t| tiles.iter().any(|s| s == t)));

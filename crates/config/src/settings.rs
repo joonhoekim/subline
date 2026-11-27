@@ -89,7 +89,7 @@ pub struct Settings {
     /// numbers (the look knows which it has and how far each goes) and the knobs each look has a
     /// value of its own of (`PER_LOOK`).
     pub look_tunes: BTreeMap<String, Vec<(String, Turned)>>,
-    /// The tiles shown, in order (names from `CONTROL_CENTER_TILES`), from `[control_center]
+    /// The tiles shown, in order (names from `ControlTile::NAMES`), from `[control_center]
     /// hidden` and `order`; None for all of them but `CONTROL_CENTER_TILES_OFF`.
     pub control_center_tiles: Option<Vec<String>>,
     /// `[pip] rules`: windows that are picture in picture besides the browsers' own.
@@ -113,47 +113,15 @@ pub(crate) const SAVER: [(&str, &str, Value); 3] = [
     ("haptics.enabled", "power.saver_haptics", Value::Bool(false)),
 ];
 
-/// Control center's tiles by their names in `[control_center]`, in their order where `order`
-/// does not put them.
-pub const CONTROL_CENTER_TILES: [&str; 29] = [
-    "wifi",
-    "bluetooth",
-    "airplane",
-    "rotation_lock",
-    "keyboard",
-    "do_not_disturb",
-    "power_saver",
-    "dark_style",
-    "night_light",
-    "white_point",
-    "screen_shader",
-    "microphone",
-    "recording",
-    "lock",
-    "input_pad",
-    "lock_hold",
-    "keep_awake",
-    "color_picker",
-    "torch",
-    "hotspot",
-    "haptics",
-    "resource_monitor",
-    "power_mode",
-    "grayscale",
-    "invert_colors",
-    "vpn",
-    "charge_limit",
-    "reduce_motion",
-    "focus_dim",
-];
-
 /// The tiles hidden when `[control_center] hidden` is not given.
-pub const CONTROL_CENTER_TILES_OFF: [&str; 2] = ["lock", "input_pad"];
+pub const CONTROL_CENTER_TILES_OFF: [&str; 2] =
+    [ControlTile::Lock.name(), ControlTile::InputPad.name()];
 
 /// The tiles shown when `[control_center]` says nothing, in their order.
 pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
-    CONTROL_CENTER_TILES
-        .into_iter()
+    ControlTile::NAMES
+        .iter()
+        .copied()
         .filter(|t| !CONTROL_CENTER_TILES_OFF.contains(t))
 }
 
@@ -169,7 +137,7 @@ fn control_center_shown(order: Vec<String>, hidden: Option<Vec<String>>) -> Opti
             .map(|t| t.to_string())
             .collect()
     });
-    let rest = CONTROL_CENTER_TILES.iter().map(|t| t.to_string());
+    let rest = ControlTile::NAMES.iter().map(|t| t.to_string());
     let mut shown: Vec<String> = Vec::new();
     for tile in order.into_iter().chain(rest) {
         if !hidden.contains(&tile) && !shown.contains(&tile) {
@@ -406,7 +374,7 @@ impl Settings {
                             let mut tiles: Vec<String> = Vec::new();
                             for name in names {
                                 match name.as_str().map(str::trim) {
-                                    Some(n) if CONTROL_CENTER_TILES.contains(&n) => {
+                                    Some(n) if ControlTile::NAMES.contains(&n) => {
                                         if !tiles.iter().any(|t| t == n) {
                                             tiles.push(n.to_owned());
                                         }

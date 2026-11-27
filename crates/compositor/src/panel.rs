@@ -63,9 +63,13 @@ impl PageId {
 
     pub fn name(self) -> &'static str {
         match self {
+            PageId::Notifications => "notifications",
+            PageId::Calendar => "calendar",
+            PageId::Monitor => "monitor",
+            PageId::Media => "media",
+            PageId::Tray => "tray",
             PageId::ControlCenter => "control-center",
             PageId::Clipboard => "clipboard",
-            _ => self.tab().map_or("", |t| t.name),
         }
     }
 }

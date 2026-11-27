@@ -2,7 +2,6 @@
 
 use super::detail::Kind;
 use super::model::Hit;
-use super::tiles::TILES;
 use crate::{panel::PanelKind, state::Subline};
 
 impl Subline {
@@ -26,7 +25,7 @@ impl Subline {
                 .unwrap_or_default();
             let name = |hit: Hit| match hit {
                 Hit::Button(b) => format!("button:{}", format!("{b:?}").to_lowercase()),
-                Hit::Tile(t) => format!("tile:{}", t.id()),
+                Hit::Tile(t) => format!("tile:{}", t.name()),
                 Hit::Slider(s) => format!("slider:{}", format!("{s:?}").to_lowercase()),
                 Hit::More(d) => format!("more:{}", d.id()),
                 Hit::Mute => "mute".into(),
@@ -58,7 +57,7 @@ impl Subline {
                     .cloned()
                     .unwrap_or((None, String::new()));
                 subline_ipc::ControlTile {
-                    name: TILES[*t as usize].id.into(),
+                    name: t.name().into(),
                     on,
                     text,
                 }

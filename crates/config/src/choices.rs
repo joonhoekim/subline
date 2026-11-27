@@ -1,5 +1,6 @@
-//! The settings whose words are a closed set read in more than one place, each set an enum:
-//! the knob lists `NAMES`, the code reads it with `Settings::chosen` and matches the enum.
+//! Closed sets of words, each an enum: the settings whose words are read in more than one place
+//! (the knob lists `NAMES`, the code reads it with `Settings::chosen` and matches the enum), and
+//! control center's tiles.
 
 use crate::{Kind, Knob, Settings};
 
@@ -11,27 +12,38 @@ pub trait Choice: Copy + 'static {
     fn name(self) -> &'static str;
 }
 
-/// One row a set: the enum, then each variant and the word the file writes. `CHOICES` names
-/// each set's words for the test that holds the knobs' lists and the reads against them.
+/// A closed set of names: the enum, then each variant and the word that names it outside.
+macro_rules! named {
+    ($(#[doc = $doc:literal])* $set:ident { $($variant:ident = $word:literal),+ $(,)? }) => {
+        $(#[doc = $doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum $set {
+            $($variant,)+
+        }
+
+        impl $set {
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
+            pub const NAMES: &'static [&'static str] = &[$($word,)+];
+
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $word,)+
+                }
+            }
+
+            pub fn named(word: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|c| c.name() == word)
+            }
+        }
+    };
+}
+
+/// One row a set of a choice knob's words. `CHOICES` names each set's words for the test that
+/// holds the knobs' lists and the reads against them.
 macro_rules! choices {
     ($($(#[doc = $doc:literal])* $set:ident { $($variant:ident = $word:literal),+ $(,)? })*) => {
         $(
-            $(#[doc = $doc])*
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-            pub enum $set {
-                $($variant,)+
-            }
-
-            impl $set {
-                pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
-                pub const NAMES: &'static [&'static str] = &[$($word,)+];
-
-                pub const fn name(self) -> &'static str {
-                    match self {
-                        $(Self::$variant => $word,)+
-                    }
-                }
-            }
+            named! { $(#[doc = $doc])* $set { $($variant = $word),+ } }
 
             impl Choice for $set {
                 const ALL: &'static [Self] = $set::ALL;
@@ -46,6 +58,42 @@ macro_rules! choices {
         #[cfg(test)]
         pub(crate) const CHOICES: &[(&str, &[&str])] = &[$((stringify!($set), $set::NAMES),)*];
     };
+}
+
+named! {
+    /// A control center tile, by its name in `[control_center]`, in the order the tiles come
+    /// where `order` does not put them.
+    ControlTile {
+        Wifi = "wifi",
+        Bluetooth = "bluetooth",
+        Airplane = "airplane",
+        RotationLock = "rotation_lock",
+        Keyboard = "keyboard",
+        DoNotDisturb = "do_not_disturb",
+        PowerSaver = "power_saver",
+        DarkStyle = "dark_style",
+        NightLight = "night_light",
+        WhitePoint = "white_point",
+        ScreenShader = "screen_shader",
+        Microphone = "microphone",
+        Recording = "recording",
+        Lock = "lock",
+        InputPad = "input_pad",
+        LockHold = "lock_hold",
+        KeepAwake = "keep_awake",
+        ColorPicker = "color_picker",
+        Torch = "torch",
+        Hotspot = "hotspot",
+        Haptics = "haptics",
+        ResourceMonitor = "resource_monitor",
+        PowerMode = "power_mode",
+        Grayscale = "grayscale",
+        InvertColors = "invert_colors",
+        Vpn = "vpn",
+        ChargeLimit = "charge_limit",
+        ReduceMotion = "reduce_motion",
+        FocusDim = "focus_dim",
+    }
 }
 
 choices! {

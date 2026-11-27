@@ -4,7 +4,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use adw::prelude::*;
-use subline_config::{CONTROL_CENTER_TILES, control_center_tiles_default};
+use subline_config::{ControlTile, control_center_tiles_default};
 use subline_i18n::tr;
 
 use crate::{
@@ -19,7 +19,7 @@ pub fn every(list: Option<&[String]>) -> Vec<(String, bool)> {
     let list = list.unwrap_or(&default);
     let mut all: Vec<(String, bool)> = list.iter().map(|t| (t.clone(), true)).collect();
     all.extend(
-        CONTROL_CENTER_TILES
+        ControlTile::NAMES
             .iter()
             .filter(|t| !list.iter().any(|l| l == *t))
             .map(|t| (t.to_string(), false)),
@@ -72,37 +72,39 @@ pub fn moved(list: Option<&[String]>, tile: &str, up: bool) -> Option<Vec<String
 }
 
 fn name(tile: &str) -> String {
+    let Some(tile) = ControlTile::named(tile) else {
+        return tile.to_owned();
+    };
     match tile {
-        "wifi" => tr!("tile-wifi"),
-        "bluetooth" => tr!("tile-bluetooth"),
-        "airplane" => tr!("tile-airplane"),
-        "rotation_lock" => tr!("tile-rotation-lock"),
-        "keyboard" => tr!("tile-keyboard"),
-        "do_not_disturb" => tr!("tile-do-not-disturb"),
-        "power_saver" => tr!("tile-power-saver"),
-        "dark_style" => tr!("tile-dark-style"),
-        "night_light" => tr!("tile-night-light"),
-        "white_point" => tr!("tile-white-point"),
-        "screen_shader" => tr!("tile-screen-shader"),
-        "microphone" => tr!("tile-microphone"),
-        "recording" => tr!("tile-recording"),
-        "lock" => tr!("tile-lock"),
-        "input_pad" => tr!("tile-input-pad"),
-        "lock_hold" => tr!("tile-lock-hold"),
-        "keep_awake" => tr!("tile-keep-awake"),
-        "color_picker" => tr!("tile-color-picker"),
-        "torch" => tr!("tile-torch"),
-        "hotspot" => tr!("tile-hotspot"),
-        "haptics" => tr!("tile-haptics"),
-        "resource_monitor" => tr!("tile-resource-monitor"),
-        "power_mode" => tr!("tile-power-mode"),
-        "grayscale" => tr!("tile-grayscale"),
-        "invert_colors" => tr!("tile-invert-colors"),
-        "vpn" => tr!("tile-vpn"),
-        "charge_limit" => tr!("tile-charge-limit"),
-        "reduce_motion" => tr!("tile-reduce-motion"),
-        "focus_dim" => tr!("tile-focus-dim"),
-        other => other.to_owned(),
+        ControlTile::Wifi => tr!("tile-wifi"),
+        ControlTile::Bluetooth => tr!("tile-bluetooth"),
+        ControlTile::Airplane => tr!("tile-airplane"),
+        ControlTile::RotationLock => tr!("tile-rotation-lock"),
+        ControlTile::Keyboard => tr!("tile-keyboard"),
+        ControlTile::DoNotDisturb => tr!("tile-do-not-disturb"),
+        ControlTile::PowerSaver => tr!("tile-power-saver"),
+        ControlTile::DarkStyle => tr!("tile-dark-style"),
+        ControlTile::NightLight => tr!("tile-night-light"),
+        ControlTile::WhitePoint => tr!("tile-white-point"),
+        ControlTile::ScreenShader => tr!("tile-screen-shader"),
+        ControlTile::Microphone => tr!("tile-microphone"),
+        ControlTile::Recording => tr!("tile-recording"),
+        ControlTile::Lock => tr!("tile-lock"),
+        ControlTile::InputPad => tr!("tile-input-pad"),
+        ControlTile::LockHold => tr!("tile-lock-hold"),
+        ControlTile::KeepAwake => tr!("tile-keep-awake"),
+        ControlTile::ColorPicker => tr!("tile-color-picker"),
+        ControlTile::Torch => tr!("tile-torch"),
+        ControlTile::Hotspot => tr!("tile-hotspot"),
+        ControlTile::Haptics => tr!("tile-haptics"),
+        ControlTile::ResourceMonitor => tr!("tile-resource-monitor"),
+        ControlTile::PowerMode => tr!("tile-power-mode"),
+        ControlTile::Grayscale => tr!("tile-grayscale"),
+        ControlTile::InvertColors => tr!("tile-invert-colors"),
+        ControlTile::Vpn => tr!("tile-vpn"),
+        ControlTile::ChargeLimit => tr!("tile-charge-limit"),
+        ControlTile::ReduceMotion => tr!("tile-reduce-motion"),
+        ControlTile::FocusDim => tr!("tile-focus-dim"),
     }
 }
 
@@ -244,12 +246,12 @@ mod tests {
                 ("bluetooth".into(), false)
             ]
         );
-        assert_eq!(all.len(), CONTROL_CENTER_TILES.len());
+        assert_eq!(all.len(), ControlTile::NAMES.len());
     }
 
     #[test]
     fn hiding_showing_and_moving_write_the_list() {
-        let second_last = CONTROL_CENTER_TILES[CONTROL_CENTER_TILES.len() - 2];
+        let second_last = ControlTile::NAMES[ControlTile::NAMES.len() - 2];
         let hidden = toggled(None, second_last).unwrap();
         assert!(!hidden.contains(&second_last.to_owned()));
         assert_eq!(

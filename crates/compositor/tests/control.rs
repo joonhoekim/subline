@@ -95,7 +95,7 @@ fn the_tiles_follow_the_settings_list_and_grow_with_the_text() {
     );
     c.keep_still("tiles");
 
-    let hidden = subline_config::CONTROL_CENTER_TILES
+    let hidden = subline_config::ControlTile::NAMES
         .iter()
         .filter(|t| !["lock", "wifi", "airplane"].contains(t))
         .map(|t| format!("\"{t}\""))

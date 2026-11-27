@@ -404,7 +404,7 @@ impl Subline {
             Hit::Tile(tile) => {
                 let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
                 let cc = &mut self.displays.list[i].desk.shell.panel.cc;
-                if let Some(detail) = tile.row().detail {
+                if let Some(detail) = super::tiles::tile_row(tile).detail {
                     cc.open_detail(detail, now, omega);
                 }
             }
@@ -434,7 +434,7 @@ impl Subline {
 }
 
 /// So that `TILES` and the facts agree.
-const _: () = assert!(COUNT == subline_config::CONTROL_CENTER_TILES.len());
+const _: () = assert!(COUNT == subline_config::ControlTile::NAMES.len());
 
 #[cfg(test)]
 mod tests {
