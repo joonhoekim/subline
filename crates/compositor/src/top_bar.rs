@@ -1071,7 +1071,7 @@ impl Subline {
                 self.request_redraw();
             }
             TopBarClick::Monitor => {
-                self.top_zone = Some(TopZone::Right);
+                self.gestures.top_zone = Some(TopZone::Right);
                 self.edge_outcome(None, subline_ipc::EdgeOutcome::Tap, 0.0, 0.0);
             }
             TopBarClick::Clipboard => {
@@ -1100,7 +1100,7 @@ impl Subline {
                 self.request_redraw();
             }
             TopBarClick::Edge(zone) => {
-                self.top_zone = Some(zone);
+                self.gestures.top_zone = Some(zone);
                 self.edge_outcome(None, subline_ipc::EdgeOutcome::Tap, 0.0, 0.0);
             }
         }

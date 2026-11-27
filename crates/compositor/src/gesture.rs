@@ -65,6 +65,18 @@ pub(crate) fn axis_of(dir: Dir) -> (Axis, isize) {
     }
 }
 
+/// What the recognizer's gesture under way moves in the shell; none of it while no finger is.
+#[derive(Default)]
+pub struct Gestures {
+    pub drag: Option<Drag>,
+    pub swipe: Option<Swipe>,
+    pub edge: Option<EdgePull>,
+    /// Where on the top bar a pull from the top began.
+    pub top_zone: Option<crate::shell::TopZone>,
+    /// The top bar was not drawn when the top edge's touch began: its tap is no one's.
+    pub top_unseen: bool,
+}
+
 /// A pull in from an edge zone under way: where it began, what it does and how far it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EdgePull {
@@ -218,16 +230,16 @@ impl Subline {
                         action,
                         ..
                     } if lock => {
-                        self.edge = Some(EdgePull {
+                        self.gestures.edge = Some(EdgePull {
                             zone: EdgeZone { edge, zone },
                             action,
                             progress: 0.0,
                         })
                     }
-                    Output::EdgeUpdate { progress } if lock && self.edge.is_some() => {
+                    Output::EdgeUpdate { progress } if lock && self.gestures.edge.is_some() => {
                         self.lock_edge(t_us, Some(progress), false)
                     }
-                    Output::EdgeEnd { .. } if lock && self.edge.take().is_some() => {
+                    Output::EdgeEnd { .. } if lock && self.gestures.edge.take().is_some() => {
                         self.lock_edge(t_us, None, true)
                     }
                     Output::EdgeBegin { .. }
@@ -283,12 +295,12 @@ impl Subline {
                     let zoom = self.desk().camera.view_zoom(Instant::now());
                     self.gesture_begin(fingers, gesture, height, zoom / (spread * height));
                 }
-                Output::SwipeUpdate { delta } => match self.swipe {
+                Output::SwipeUpdate { delta } => match self.gestures.swipe {
                     Some(Swipe::Zoom(_)) => self.zoom_swipe_update(delta),
                     Some(Swipe::Action(_)) => self.action_swipe_update(delta),
                     None => self.swipe_update(delta),
                 },
-                Output::SwipeEnd { delta, velocity } => match self.swipe {
+                Output::SwipeEnd { delta, velocity } => match self.gestures.swipe {
                     Some(Swipe::Zoom(_)) => self.zoom_swipe_end(delta, velocity),
                     Some(Swipe::Action(_)) => self.action_swipe_end(delta, velocity),
                     None => self.swipe_end(delta, velocity),
@@ -299,14 +311,14 @@ impl Subline {
                     action,
                     along,
                 } => {
-                    self.edge = Some(EdgePull {
+                    self.gestures.edge = Some(EdgePull {
                         zone: EdgeZone { edge, zone },
                         action,
                         progress: 0.0,
                     });
                     if edge == Edge::Top {
-                        self.top_zone = Some(self.top_zone_at(along));
-                        self.top_unseen = !self.top_bar_shown_at_hand();
+                        self.gestures.top_zone = Some(self.top_zone_at(along));
+                        self.gestures.top_unseen = !self.top_bar_shown_at_hand();
                     }
                     if action == EdgeAction::Keyboard && self.osk.is_up() {
                         self.recognizer
@@ -324,7 +336,7 @@ impl Subline {
                     }
                 }
                 Output::EdgeUpdate { progress } => {
-                    if let Some(pull) = &mut self.edge {
+                    if let Some(pull) = &mut self.gestures.edge {
                         pull.progress = progress;
                         let action = pull.action;
                         match action {
@@ -351,7 +363,7 @@ impl Subline {
                         zone,
                         action,
                         progress,
-                    }) = self.edge.take()
+                    }) = self.gestures.edge.take()
                     else {
                         continue;
                     };
@@ -531,7 +543,7 @@ impl Subline {
                 } else {
                     commit_over(self, span)
                 };
-                self.swipe = Some(Swipe::Zoom(ZoomSwipe {
+                self.gestures.swipe = Some(Swipe::Zoom(ZoomSwipe {
                     from,
                     to,
                     base: self.desk().camera.view_zoom(Instant::now()),
@@ -541,7 +553,7 @@ impl Subline {
             }
             GestureBound::Action(action) => {
                 let mm = along * self.recognizer.config.screen_mm.1 / self.extent(Axis::Vertical);
-                self.swipe = Some(Swipe::Action(ActionSwipe {
+                self.gestures.swipe = Some(Swipe::Action(ActionSwipe {
                     action,
                     mm,
                     past: false,
@@ -560,7 +572,7 @@ impl Subline {
 
     pub(crate) fn drag_begin(&mut self, axis: Axis, gain: f64, commit: f64) {
         let base = self.pan_drag(axis);
-        self.drag = Some(Drag {
+        self.gestures.drag = Some(Drag {
             axis,
             base,
             gain,
@@ -573,7 +585,7 @@ impl Subline {
 
     fn action_swipe_update(&mut self, delta: f64) {
         let limit = self.recognizer.config.action_mm;
-        let Some(Swipe::Action(swipe)) = &mut self.swipe else {
+        let Some(Swipe::Action(swipe)) = &mut self.gestures.swipe else {
             return;
         };
         let past = delta * swipe.mm > limit;
@@ -584,7 +596,7 @@ impl Subline {
     }
 
     fn action_swipe_end(&mut self, delta: f64, velocity: f64) {
-        let Some(Swipe::Action(swipe)) = self.swipe.take() else {
+        let Some(Swipe::Action(swipe)) = self.gestures.swipe.take() else {
             return;
         };
         let config = &self.recognizer.config;
@@ -600,7 +612,9 @@ impl Subline {
     }
 
     pub(crate) fn swipe_update(&mut self, delta: f64) {
-        let Some(mut drag) = self.drag else { return };
+        let Some(mut drag) = self.gestures.drag else {
+            return;
+        };
         let delta = delta * drag.gain;
         let extent = self.extent(drag.axis);
         let px = delta * extent;
@@ -632,13 +646,15 @@ impl Subline {
         }
         // The drag is a motion that moves: the frame's tick lays the windows out at it. The dock
         // fades with it from the first step, however fast the steps come.
-        self.drag = Some(drag);
+        self.gestures.drag = Some(drag);
         self.dock_fade_tick(Instant::now());
         self.request_redraw();
     }
 
     pub(crate) fn swipe_end(&mut self, delta: f64, velocity: f64) {
-        let Some(drag) = self.drag.take() else { return };
+        let Some(drag) = self.gestures.drag.take() else {
+            return;
+        };
         let (delta, velocity) = (delta * drag.gain, velocity * drag.gain);
         let config = &self.recognizer.config;
         let (omega, fraction) = (config.spring_omega, drag.commit);
@@ -685,7 +701,7 @@ impl Subline {
     }
 
     fn zoom_swipe_at(&self, delta: f64) -> f64 {
-        let Some(Swipe::Zoom(swipe)) = self.swipe else {
+        let Some(Swipe::Zoom(swipe)) = self.gestures.swipe else {
             return 1.0;
         };
         let zoom = swipe.base + 2.0 * delta * swipe.gain;
@@ -701,7 +717,7 @@ impl Subline {
 
     fn zoom_swipe_end(&mut self, delta: f64, velocity: f64) {
         let config = &self.recognizer.config;
-        let Some(Swipe::Zoom(swipe)) = self.swipe else {
+        let Some(Swipe::Zoom(swipe)) = self.gestures.swipe else {
             return;
         };
         let (omega, fraction, decel) =
@@ -711,7 +727,7 @@ impl Subline {
         let (from, to) = (self.level_zoom(swipe.from), self.level_zoom(swipe.to));
         let committed = (projected - from) / (to - from) > fraction;
         let level = if committed { swipe.to } else { swipe.from };
-        self.swipe = None;
+        self.gestures.swipe = None;
         self.desk_mut()
             .camera
             .release(2.0 * velocity, Instant::now(), omega);

@@ -492,8 +492,11 @@ impl Subline {
             &mut crate::icons::Icons,
         ) -> T,
     ) -> T {
-        let (keyboard, keyboard_up, edge) =
-            (self.osk.reveal(self.frame), self.osk.is_up(), self.edge);
+        let (keyboard, keyboard_up, edge) = (
+            self.osk.reveal(self.frame),
+            self.osk.is_up(),
+            self.gestures.edge,
+        );
         let pinned = self.settings.dock_pinned.clone();
         let windows: Vec<Window> = self.all_windows().cloned().collect();
         let drawers = self.drawers_listed();
@@ -566,7 +569,7 @@ impl Subline {
             displays,
             grids,
             settings,
-            drag,
+            gestures,
             space,
             dialogs,
             ..
@@ -587,7 +590,7 @@ impl Subline {
             stamp,
             grids.get(here.grid),
             settings,
-            *drag,
+            gestures.drag,
             shell,
             camera,
             motion,
@@ -707,7 +710,7 @@ impl Subline {
 
     /// How far the dock at hand is up over the cell view.
     pub fn dock_up(&self, now: Instant) -> f64 {
-        match self.edge {
+        match self.gestures.edge {
             Some(crate::gesture::EdgePull {
                 action: subline_gesture::EdgeAction::DockHome,
                 progress,

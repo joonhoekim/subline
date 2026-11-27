@@ -153,7 +153,8 @@ impl Subline {
         let (x, y) = &self.desk().motion;
         let still = !x.is_moving() && !y.is_moving();
         if cell_view
-            && (!self.has_windows() || (empty && still && self.drag.is_none() && !self.lifting()))
+            && (!self.has_windows()
+                || (empty && still && self.gestures.drag.is_none() && !self.lifting()))
         {
             self.desk_mut().shell.view = View::Home;
             self.desk_mut().shell.dock = false;
@@ -273,8 +274,8 @@ impl Subline {
         if outcome != EdgeOutcome::Home && pulled && self.empty_shown() {
             self.empty_raise(false, raise_velocity);
         }
-        let zone = self.top_zone.take();
-        let outcome = if outcome == EdgeOutcome::Tap && zone.is_some() && self.top_unseen {
+        let zone = self.gestures.top_zone.take();
+        let outcome = if outcome == EdgeOutcome::Tap && zone.is_some() && self.gestures.top_unseen {
             EdgeOutcome::Cancel
         } else {
             outcome

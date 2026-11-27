@@ -111,7 +111,7 @@ impl Subline {
             self.layout_stamp(),
             layout,
             &self.settings,
-            self.drag,
+            self.gestures.drag,
             &desk.shell,
             &desk.camera,
             &desk.motion,

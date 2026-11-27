@@ -260,7 +260,10 @@ impl Subline {
     /// On the cell view at rest, the line under `pos` of the current cell's: the nearest whose
     /// finger-wide band holds it.
     pub fn seam_at(&self, pos: Point<f64, Logical>) -> Option<(usize, Seam)> {
-        if self.desk().shell.view != View::Cell || self.drag.is_some() || self.edge.is_some() {
+        if self.desk().shell.view != View::Cell
+            || self.gestures.drag.is_some()
+            || self.gestures.edge.is_some()
+        {
             return None;
         }
         let moving = self.desk().motion.0.is_moving() || self.desk().motion.1.is_moving();

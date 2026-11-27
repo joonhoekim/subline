@@ -25,12 +25,7 @@ use smithay::{
 
 use subline_gesture::Recognizer;
 
-use crate::{
-    bsp::Rect,
-    geom::ToSmithay,
-    gesture::{Drag, Swipe},
-    ipc::IpcServer,
-};
+use crate::{bsp::Rect, geom::ToSmithay, ipc::IpcServer};
 
 pub use subline_geom::Insets;
 
@@ -88,21 +83,16 @@ pub struct Subline {
     last_focus: Option<(usize, Option<u64>)>,
 
     pub recognizer: Recognizer,
+    pub gestures: crate::gesture::Gestures,
     pub rotation: crate::rotation::Turning,
     pub settings: subline_config::Settings,
     pub touches: crate::input::Touches,
-    pub drag: Option<Drag>,
-    pub swipe: Option<Swipe>,
     pub feedback: crate::feedback::Feedback,
     /// Settings files read with a change, for a test to wait on instead of a clock.
     pub settings_reads: u64,
     pub shell_touch: Option<crate::overview::ShellTouch>,
-    /// Where on the top bar a pull from the top began.
-    pub top_zone: Option<crate::shell::TopZone>,
     /// When the wheel last stepped the volume over the top bar.
     pub top_bar_wheeled: Option<std::time::Instant>,
-    /// The top bar was not drawn when the top edge's touch began: its tap is no one's.
-    pub top_unseen: bool,
     /// What the edge zones bound to something done once do, by edge and zone.
     pub edge_bounds: [[Option<crate::action::Bound>; 3]; 4],
     pub shell_pointer: bool,
@@ -186,7 +176,6 @@ pub struct Subline {
     /// Copies of displays and windows clients asked for, made at a display's frame.
     pub captures: crate::capture::Captures,
     pub shader: crate::shader::ScreenShader,
-    pub edge: Option<crate::gesture::EdgePull>,
     /// Every animation in a frame is read at this one time.
     pub frame: Instant,
     pub frames: crate::frame::Frames,
@@ -237,17 +226,14 @@ impl Subline {
             ipc: None,
             last_focus: None,
             recognizer: Recognizer::new(Default::default()),
+            gestures: Default::default(),
             rotation: Default::default(),
             settings: Default::default(),
             touches: Default::default(),
-            drag: None,
-            swipe: None,
             feedback: Default::default(),
             settings_reads: 0,
             shell_touch: None,
-            top_zone: None,
             top_bar_wheeled: None,
-            top_unseen: false,
             edge_bounds: Default::default(),
             shell_pointer: false,
             pen: Default::default(),
@@ -307,7 +293,6 @@ impl Subline {
             shots: Default::default(),
             captures: Default::default(),
             shader: Default::default(),
-            edge: None,
             frame: Instant::now(),
             frames: Default::default(),
             seat,
@@ -869,7 +854,7 @@ impl Subline {
 
         let emptied = self.desk().shell.view == subline_ipc::View::Cell
             && self.layout().active_is_empty()
-            && self.drag.is_none()
+            && self.gestures.drag.is_none()
             && !self.lifting();
         let mapped = placements
             .into_iter()
