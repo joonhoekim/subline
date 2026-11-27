@@ -849,6 +849,55 @@ fn where_there_is_no_stage_beyond_the_top_bars_left_pull_ends_at_the_overview() 
 }
 
 #[test]
+fn with_motion_off_whatever_is_asked_for_is_there_at_once() {
+    let compositor = Compositor::new("1520x952")
+        .config("version = 1\n[appearance]\nmotion = \"off\"\n")
+        .start();
+    let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
+    wait_for("the cell view", || {
+        (compositor.state().view == View::Cell).then_some(())
+    });
+    compositor.wait_still();
+    let at_rest = |what: &str| {
+        let state = compositor.state();
+        assert!(!state.animating, "{what}: nothing on its way");
+        state
+    };
+
+    compositor.action(Action::Home);
+    assert_eq!(at_rest("home").view, View::Home);
+    compositor.action(Action::Home);
+    assert_eq!(at_rest("back from home").view, View::Cell);
+
+    compositor.action(Action::Notifications);
+    assert!(at_rest("the notifications").notifications);
+    compositor.action(Action::ControlCenter);
+    // The one panel is gone at once; the other is out by the next frame.
+    assert!(!at_rest("the notifications give way").notifications);
+    wait_for("control center in their place", || {
+        compositor.state().control_center.then_some(())
+    });
+    at_rest("control center out");
+    compositor.action(Action::ControlCenter);
+    assert!(!at_rest("control center away").control_center);
+
+    compositor.action(Action::FocusRight);
+    assert_eq!(at_rest("the next cell").current_cell, 5);
+    compositor.action(Action::FocusLeft);
+    assert_eq!(at_rest("and back").current_cell, 4);
+
+    // Three fingers dragged short of the next cell and let go: back where it was, at once.
+    let held = common::three_held((0.7, 0.5), (0.62, 0.5));
+    compositor.replay_events(&held);
+    compositor.replay_events(&lift(&held));
+    assert_eq!(at_rest("a drag let go").current_cell, 4);
+
+    compositor.send(Request::Sensor("right-up".into()));
+    assert_eq!(compositor.outputs().outputs[0].transform, "270");
+    at_rest("the display turned");
+}
+
+#[test]
 fn with_motion_off_the_overview_is_there_at_once() {
     let compositor = Compositor::new("1520x952")
         .config("version = 1\n[appearance]\nmotion = \"off\"\n")
