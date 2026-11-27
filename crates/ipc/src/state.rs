@@ -366,7 +366,7 @@ pub struct ShellState {
     /// The screen sharing picker, while it is up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chooser: Option<ChooserState>,
-    /// The card that joins a Wi-Fi network, while it is up.
+    /// The card that joins a Wi-Fi network or asks about the hotspot, while it is up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub join: Option<JoinState>,
     /// The own lock's power menu while locked: its button, and open, "suspend", "restart", "poweroff".
@@ -594,7 +594,7 @@ pub struct ControlState {
     pub page: [usize; 3],
 }
 
-/// The card that joins a Wi-Fi network, while it is up.
+/// The card that joins a Wi-Fi network or asks about the hotspot, while it is up.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinState {
     /// The display it is on.
@@ -602,9 +602,13 @@ pub struct JoinState {
     /// The network in sight it joins; none for one that does not tell its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
+    /// What the hotspot asks, where the card is its: "confirm" before it takes Wi-Fi down,
+    /// "make" its name and password the first time, "change" them from its detail.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hotspot: Option<String>,
     /// "none", "wpa2", "wpa3", "wep", "owe".
     pub security: String,
-    /// The name typed, for one that does not tell it.
+    /// The name typed, for one that does not tell it or for the hotspot.
     pub name: String,
     /// The password typed, as it shows: dots, unless looked at.
     pub password: String,

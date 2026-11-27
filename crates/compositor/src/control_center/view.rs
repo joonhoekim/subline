@@ -179,6 +179,8 @@ pub(super) struct Canvas {
     /// Dot numerals from their top left, and rows of dots.
     pub numerals: Vec<(String, f64, Point<i32, Logical>, [u8; 4])>,
     pub dots: Vec<(Rectangle<i32, Logical>, Vec<[u8; 4]>)>,
+    /// QR codes of what they say, each a square.
+    pub codes: Vec<(Rectangle<i32, Logical>, String)>,
     pub shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4], f32)>,
     /// Outlines alone, around fills that let what is under them show.
     pub rings: Vec<(Rectangle<i32, Logical>, i32, [u8; 4], f32)>,
@@ -345,6 +347,9 @@ impl Canvas {
             elements.extend(crate::parts::dots(
                 paint, renderer, rect, &colors, scale, 1.0,
             ));
+        }
+        for (rect, text) in self.codes {
+            elements.extend(crate::parts::qr(paint, renderer, rect, &text, scale, 1.0));
         }
         for cap in self.caps {
             elements.extend(

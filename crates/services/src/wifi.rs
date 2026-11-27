@@ -245,11 +245,31 @@ pub fn connection(
 /// The saved connection the hotspot tile starts and stops.
 pub(crate) const HOTSPOT_ID: &str = "subline-hotspot";
 
+/// A network's password as the shell carries it: never written by `Debug`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Passphrase(String);
+
+impl Passphrase {
+    pub fn new(text: impl Into<String>) -> Self {
+        Self(text.into())
+    }
+
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Passphrase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Passphrase(…)")
+    }
+}
+
 /// The hotspot's connection as AddAndActivateConnection takes it: an access point named `ssid`,
 /// WPA-PSK, the band left to NetworkManager, sharing this machine's network.
 pub fn hotspot(
     ssid: &str,
-    password: &str,
+    password: &Passphrase,
 ) -> HashMap<&'static str, HashMap<&'static str, zbus::zvariant::Value<'static>>> {
     use zbus::zvariant::Value;
     HashMap::from([
@@ -272,12 +292,49 @@ pub fn hotspot(
             "802-11-wireless-security",
             HashMap::from([
                 ("key-mgmt", Value::from("wpa-psk")),
-                ("psk", Value::from(password.to_owned())),
+                ("psk", Value::from(password.text().to_owned())),
             ]),
         ),
         ("ipv4", HashMap::from([("method", Value::from("shared"))])),
         ("ipv6", HashMap::from([("method", Value::from("ignore"))])),
     ])
+}
+
+/// Whether a hotspot can be made of them: a name of 1 to 32 bytes and a WPA2 password.
+pub fn hotspot_fits(ssid: &str, password: &str) -> bool {
+    (1..=32).contains(&ssid.trim().len()) && password_fits(Security::Psk, password)
+}
+
+/// What a hotspot is first offered as: the host's name and a random password of twelve.
+pub fn hotspot_defaults() -> std::io::Result<(String, Passphrase)> {
+    let ssid = std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|h| h.trim().to_owned())
+        .ok()
+        .filter(|h| (1..=32).contains(&h.len()))
+        .unwrap_or_else(|| "subline".into());
+    let mut random = [0u8; 12];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut random))?;
+    Ok((ssid, Passphrase::new(password(&random))))
+}
+
+/// What a phone's camera joins a WPA network from: `WIFI:T:WPA;S:<ssid>;P:<password>;;`, with
+/// `\`, `;`, `,`, `:` and `"` in either escaped by a backslash.
+pub fn qr_text(ssid: &str, password: &Passphrase) -> String {
+    let escaped = |text: &str| {
+        text.chars().fold(String::new(), |mut out, c| {
+            if matches!(c, '\\' | ';' | ',' | ':' | '"') {
+                out.push('\\');
+            }
+            out.push(c);
+            out
+        })
+    };
+    format!(
+        "WIFI:T:WPA;S:{};P:{};;",
+        escaped(ssid),
+        escaped(password.text())
+    )
 }
 
 /// A password from random bytes, one character each, without the letters read for one another
@@ -296,7 +353,7 @@ mod tests {
 
     #[test]
     fn a_hotspot_is_a_shared_wpa_access_point() {
-        let settings = hotspot("tablet", "abcdefghjkmn");
+        let settings = hotspot("tablet", &Passphrase::new("abcdefghjkmn"));
         assert_eq!(
             settings["802-11-wireless"]["mode"],
             zbus::zvariant::Value::from("ap")
@@ -320,6 +377,37 @@ mod tests {
                 .all(|c| c.is_ascii_alphanumeric() && !"0O1lI".contains(c)),
             "{p}"
         );
+    }
+
+    #[test]
+    fn a_qr_code_says_the_name_and_password_with_their_marks_escaped() {
+        assert_eq!(
+            qr_text("tablet", &Passphrase::new("abcdefghjkmn")),
+            "WIFI:T:WPA;S:tablet;P:abcdefghjkmn;;"
+        );
+        assert_eq!(
+            qr_text(r#"my;net: "home""#, &Passphrase::new(r"a\b,c;d")),
+            r#"WIFI:T:WPA;S:my\;net\: \"home\";P:a\\b\,c\;d;;"#
+        );
+        assert_eq!(
+            qr_text("카페 2층", &Passphrase::new("pass word")),
+            "WIFI:T:WPA;S:카페 2층;P:pass word;;"
+        );
+    }
+
+    #[test]
+    fn a_hotspot_wants_a_name_and_eight_characters() {
+        assert!(hotspot_fits("tablet", "abcdefgh"));
+        assert!(!hotspot_fits("tablet", "abcdefg"));
+        assert!(!hotspot_fits("  ", "abcdefgh"));
+        assert!(!hotspot_fits(&"n".repeat(33), "abcdefgh"));
+        assert!(!hotspot_fits("tablet", &"p".repeat(64)));
+        assert!(hotspot_fits("tablet", &"p".repeat(63)));
+    }
+
+    #[test]
+    fn a_passphrase_is_not_written_out() {
+        assert!(!format!("{:?}", Passphrase::new("abcdefgh")).contains("abcdefgh"));
     }
 
     fn ap(path: &str, ssid: &str, strength: u8) -> Ap {

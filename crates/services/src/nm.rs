@@ -268,57 +268,149 @@ pub fn hotspot(conn: &Connection) -> Option<(OwnedObjectPath, String)> {
     })
 }
 
+/// The hotspot's saved connection: its name and, where NetworkManager tells it, its password.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HotspotSaved {
+    pub ssid: String,
+    pub password: Option<wifi::Passphrase>,
+}
+
+/// The hotspot's saved connection and its settings. `others` remembers the saved connections
+/// found to be another, which are not asked again.
+fn hotspot_connection(
+    conn: &Connection,
+    others: &mut std::collections::HashSet<String>,
+) -> Option<(
+    OwnedObjectPath,
+    HashMap<String, HashMap<String, OwnedValue>>,
+)> {
+    let saved: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS)
+        .and_then(|p| p.call("ListConnections", &()))
+        .unwrap_or_default();
+    saved
+        .into_iter()
+        .filter(|path| !others.contains(path.as_str()))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .find_map(|path| {
+            let settings = settings(conn, &path)?;
+            if text(&settings, "connection", "id").is_some_and(|id| id == wifi::HOTSPOT_ID) {
+                return Some((path, settings));
+            }
+            others.insert(path.to_string());
+            None
+        })
+}
+
+/// The hotspot as it is saved, read while control center shows; none before it is first made.
+pub fn hotspot_saved(
+    conn: &Connection,
+    others: &mut std::collections::HashSet<String>,
+) -> Option<HotspotSaved> {
+    let (path, settings) = hotspot_connection(conn, others)?;
+    let ssid = settings
+        .get("802-11-wireless")?
+        .get("ssid")?
+        .try_clone()
+        .ok()
+        .and_then(|v| Vec::<u8>::try_from(v).ok())?;
+    const SECURITY: &str = "802-11-wireless-security";
+    let secrets: Option<HashMap<String, HashMap<String, OwnedValue>>> =
+        proxy(conn, NM, path, CONNECTION)
+            .ok()
+            .and_then(|p| p.call("GetSecrets", &(SECURITY,)).ok());
+    Some(HotspotSaved {
+        ssid: String::from_utf8_lossy(&ssid).into_owned(),
+        password: secrets
+            .and_then(|s| text(&s, SECURITY, "psk"))
+            .map(wifi::Passphrase::new),
+    })
+}
+
 #[derive(Debug)]
 pub enum HotspotError {
     /// No device here can be an access point.
     NoDevice,
+    /// Nothing is saved to change.
+    NotMade,
+    /// No name and password to make it with.
+    NoDefaults(std::io::Error),
     Refused(zbus::Error),
     /// Started, and it did not come up.
     Down,
 }
 
-/// Brings the hotspot up on the device that can: its saved connection, else one made named
-/// `ssid` with `password` (which comes back, to be told: NetworkManager keeps it, not the
-/// shell). One made that does not come up is taken away again.
+/// Brings the hotspot up on the device that can: its saved connection, else one made named and
+/// secured as `make` says (as `wifi::hotspot_defaults` where nothing does). NetworkManager
+/// keeps the password, not the shell. One made that does not come up is taken away again.
 pub fn hotspot_start(
     conn: &Connection,
-    ssid: &str,
-    password: &str,
-) -> Result<Option<String>, HotspotError> {
+    make: Option<(String, wifi::Passphrase)>,
+) -> Result<(), HotspotError> {
     let device = ap_device(conn).ok_or(HotspotError::NoDevice)?;
     let none = OwnedObjectPath::try_from("/").map_err(|e| HotspotError::Refused(e.into()))?;
     let nm = proxy(conn, NM, NM_PATH, NM).map_err(HotspotError::Refused)?;
-    let saved: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS)
-        .and_then(|p| p.call("ListConnections", &()))
-        .unwrap_or_default();
-    let saved = saved.into_iter().find(|path| {
-        settings(conn, path)
-            .and_then(|s| text(&s, "connection", "id"))
-            .is_some_and(|id| id == wifi::HOTSPOT_ID)
-    });
-    let (active, added) = match saved {
-        Some(saved) => (
+    let (active, added) = match hotspot_connection(conn, &mut Default::default()) {
+        Some((saved, _)) => (
             nm.call("ActivateConnection", &(saved, &device, &none))
                 .map_err(HotspotError::Refused)?,
             None,
         ),
         None => {
+            let (ssid, password) = match make {
+                Some(make) => make,
+                None => wifi::hotspot_defaults().map_err(HotspotError::NoDefaults)?,
+            };
             let (added, active): (OwnedObjectPath, OwnedObjectPath) = nm
                 .call(
                     "AddAndActivateConnection",
-                    &(wifi::hotspot(ssid, password), &device, &none),
+                    &(wifi::hotspot(ssid.trim(), &password), &device, &none),
                 )
                 .map_err(HotspotError::Refused)?;
             (active, Some(added))
         }
     };
     if follow(conn, &active, crate::radio::TURN_LIMIT) {
-        return Ok(added.map(|_| password.to_owned()));
+        return Ok(());
     }
     if let Some(added) = added {
         let _ = proxy(conn, NM, added, CONNECTION).and_then(|p| p.call_method("Delete", &()));
     }
     Err(HotspotError::Down)
+}
+
+/// Gives the saved hotspot another name and password. Up, it is started again as the new one,
+/// which those on it have to join anew.
+pub fn hotspot_change(
+    conn: &Connection,
+    ssid: &str,
+    password: &wifi::Passphrase,
+) -> Result<(), HotspotError> {
+    use zbus::zvariant::Value;
+    let (saved, old) =
+        hotspot_connection(conn, &mut Default::default()).ok_or(HotspotError::NotMade)?;
+    let mut new = wifi::hotspot(ssid.trim(), password);
+    if let (Some(uuid), Some(connection)) =
+        (text(&old, "connection", "uuid"), new.get_mut("connection"))
+    {
+        connection.insert("uuid", Value::from(uuid));
+    }
+    proxy(conn, NM, saved.clone(), CONNECTION)
+        .and_then(|p| p.call_method("Update", &(new,)))
+        .map_err(HotspotError::Refused)?;
+    if hotspot(conn).is_none() {
+        return Ok(());
+    }
+    let device = ap_device(conn).ok_or(HotspotError::NoDevice)?;
+    let none = OwnedObjectPath::try_from("/").map_err(|e| HotspotError::Refused(e.into()))?;
+    let active: OwnedObjectPath = proxy(conn, NM, NM_PATH, NM)
+        .and_then(|nm| nm.call("ActivateConnection", &(saved, &device, &none)))
+        .map_err(HotspotError::Refused)?;
+    if follow(conn, &active, crate::radio::TURN_LIMIT) {
+        Ok(())
+    } else {
+        Err(HotspotError::Down)
+    }
 }
 
 /// Takes the hotspot down; the network the device was on comes back by NetworkManager's

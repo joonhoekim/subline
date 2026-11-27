@@ -118,6 +118,8 @@ pub struct CcView {
     /// The scale stepped to and when: set once no step has come for a while, so the rows do
     /// not move from under the finger between two steps.
     pub(super) scale_wanted: Option<(f64, Instant)>,
+    /// The hotspot's detail shows its password as it is, until the detail is opened again.
+    pub(super) hotspot_peek: bool,
 }
 
 impl CcView {
@@ -226,6 +228,7 @@ impl CcView {
             self.scroll[1] = Scroller::default();
         }
         self.detail = Some(detail);
+        self.hotspot_peek = false;
         self.power_menu = false;
         self.depth.aim(true, now, omega);
     }

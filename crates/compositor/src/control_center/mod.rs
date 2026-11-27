@@ -12,7 +12,7 @@ mod touch;
 mod view;
 
 pub use detail::Detail;
-pub use join::Join;
+pub use join::{HotspotAsk, Join};
 pub use model::{CcFacts, CcView};
 pub use tiles::{Seen, Tile};
 pub use view::MARGIN;

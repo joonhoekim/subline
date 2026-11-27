@@ -38,6 +38,7 @@ futures-channel = "0.3"
 notify = { version = "8", default-features = false }
 serde = { version = "1", features = ["derive"] }
 xcursor = "0.3"
+qrcode = { version = "0.14", default-features = false }
 
 [dependencies.smithay]
 # The subline branch of our fork: upstream plus the changes in docs/smithay-fork.md.

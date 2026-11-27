@@ -295,6 +295,7 @@ pub fn volume(audio: &crate::providers::Audio) -> Option<Glyph> {
 pub enum Spot {
     Sound,
     Wifi,
+    Hotspot,
     Bluetooth,
     Vpn,
     Power,
@@ -309,6 +310,7 @@ impl Spot {
         match self {
             Self::Sound => "sound",
             Self::Wifi => "wifi",
+            Self::Hotspot => "hotspot",
             Self::Bluetooth => "bluetooth",
             Self::Vpn => "vpn",
             Self::Power => "power",
@@ -360,7 +362,8 @@ impl Glyph {
     fn spot(self) -> Option<Spot> {
         Some(match self {
             Glyph::Volume { .. } | Glyph::MicMuted => Spot::Sound,
-            Glyph::Wifi(_) | Glyph::Hotspot => Spot::Wifi,
+            Glyph::Wifi(_) => Spot::Wifi,
+            Glyph::Hotspot => Spot::Hotspot,
             Glyph::Bluetooth { .. } => Spot::Bluetooth,
             Glyph::Vpn => Spot::Vpn,
             Glyph::Battery { .. } | Glyph::Saver => Spot::Power,

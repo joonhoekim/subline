@@ -36,6 +36,7 @@ pub enum Detail {
     Power,
     Vpn,
     Motion,
+    Hotspot,
 }
 
 pub(super) struct DetailRow {
@@ -50,7 +51,7 @@ pub(super) struct DetailRow {
 }
 
 #[rustfmt::skip]
-pub(super) static DETAILS: [DetailRow; 11] = [
+pub(super) static DETAILS: [DetailRow; 12] = [
     DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), slider: None, rows: wifi_rows },
     DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), slider: None, rows: bluetooth_rows },
     DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, slider: Some(super::items::Slider::Volume), rows: sound_rows },
@@ -62,6 +63,7 @@ pub(super) static DETAILS: [DetailRow; 11] = [
     DetailRow { detail: Detail::Power, id: "power", title: || tr!("control-power"), switch: None, slider: None, rows: power_rows },
     DetailRow { detail: Detail::Vpn, id: "vpn", title: || tr!("control-vpn"), switch: Some(Tile::Vpn), slider: None, rows: vpn_rows },
     DetailRow { detail: Detail::Motion, id: "motion", title: || tr!("control-motion"), switch: None, slider: None, rows: motion_rows },
+    DetailRow { detail: Detail::Hotspot, id: "hotspot", title: || tr!("control-hotspot"), switch: Some(Tile::Hotspot), slider: None, rows: hotspot_rows },
 ];
 
 impl Detail {
@@ -86,6 +88,8 @@ pub(super) enum Kind {
     More,
     /// A value with a − and a + beside it.
     Step,
+    /// The hotspot's QR code.
+    Qr,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -135,6 +139,10 @@ pub(super) enum RowAct {
     Tile(Tile),
     /// This display's scale, set once the steps have stopped coming.
     Scale(f64),
+    /// The hotspot's password shown as it is, or as dots again.
+    HotspotPeek,
+    /// The card that asks the hotspot's name and password anew.
+    HotspotChange,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -603,6 +611,71 @@ fn vpn_rows(p: &Providers, _: &Settings) -> Vec<Row> {
 }
 
 /// `appearance.motion`'s choices, by what the file says: the power saver may hold it reduced.
+const HOTSPOT_PASSWORD_ROW: &str = "hotspot.password";
+/// The QR code's side with its quiet zone, and the room above and below it.
+const QR_SIDE: i32 = 232;
+
+/// The hotspot as it is saved: its name, its password as dots until it is tapped, the QR code a
+/// phone joins it from, and the way to change the two.
+fn hotspot_rows(p: &Providers, _: &Settings) -> Vec<Row> {
+    if p.network.hotspot.is_none() {
+        return vec![Row::line(Kind::Note, tr!("control-unavailable"))];
+    }
+    let Some(saved) = p.hotspot_saved.clone().flatten() else {
+        return vec![Row::line(Kind::Note, tr!("control-hotspot-not-made"))];
+    };
+    let mut rows = vec![Row::item(
+        "hotspot.name".into(),
+        tr!("control-hotspot-name"),
+        saved.ssid,
+        Mark::None,
+        None,
+        false,
+    )];
+    match saved.password {
+        Some(password) => {
+            rows.push(Row::item(
+                HOTSPOT_PASSWORD_ROW.into(),
+                tr!("control-password"),
+                "•".repeat(password.text().chars().count()),
+                Mark::Icon("view-reveal-symbolic"),
+                Some(RowAct::HotspotPeek),
+                false,
+            ));
+            rows.push(Row::line(Kind::Qr, tr!("control-hotspot-qr")));
+        }
+        None => rows.push(Row::item(
+            HOTSPOT_PASSWORD_ROW.into(),
+            tr!("control-password"),
+            tr!("control-hotspot-password-unknown"),
+            Mark::None,
+            None,
+            false,
+        )),
+    }
+    rows.push(Row {
+        act: Some(RowAct::HotspotChange),
+        ..Row::line(Kind::More, tr!("control-hotspot-change"))
+    });
+    rows
+}
+
+/// The saved hotspot's password row as it shows once looked at.
+fn hotspot_peeked(row: Row, providers: &Providers) -> Row {
+    match providers
+        .hotspot_saved
+        .as_ref()
+        .and_then(|saved| saved.as_ref()?.password.as_ref())
+    {
+        Some(password) if row.act == Some(RowAct::HotspotPeek) => Row {
+            sub: password.text().to_owned(),
+            mark: Mark::Icon("view-conceal-symbolic"),
+            ..row
+        },
+        _ => row,
+    }
+}
+
 fn motion_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
     let now = settings.value("appearance.motion");
     let choices: [(&'static str, fn() -> String, fn() -> String); 3] = [
@@ -908,6 +981,8 @@ impl crate::panel::Panel {
             .map(|r| {
                 if r.key == SCALE_ROW {
                     Row::scale(scale)
+                } else if r.key == HOTSPOT_PASSWORD_ROW && self.cc.hotspot_peek {
+                    hotspot_peeked(r, providers)
                 } else {
                     r
                 }
@@ -919,6 +994,7 @@ impl crate::panel::Panel {
                 Kind::Step => ROW_TALL.max(line_h(FONT, ts) + 18),
                 Kind::Note => ROW_TALL.max(2 * line_h(FONT, ts) + 14),
                 Kind::More => ROW_TALL.max(line_h(FONT, ts) + 18),
+                Kind::Qr => QR_SIDE + 2 * SPACE_S,
             };
             let rect = Rectangle::new((x, y).into(), (inner, h).into());
             if r.act.is_some() {
@@ -1018,6 +1094,19 @@ impl crate::panel::Panel {
                         pal().muted,
                         block,
                     ));
+                }
+                Kind::Qr => {
+                    let saved = providers
+                        .hotspot_saved
+                        .as_ref()
+                        .and_then(Option::as_ref)
+                        .and_then(|saved| Some((&saved.ssid, saved.password.as_ref()?)));
+                    if let Some((ssid, password)) = saved {
+                        canvas.codes.push((
+                            center(rect, QR_SIDE.min(rect.size.w)),
+                            subline_services::wifi::qr_text(ssid, password),
+                        ));
+                    }
                 }
                 Kind::Step => {
                     let live = r.steps.iter().any(Option::is_some);
@@ -1177,6 +1266,8 @@ impl crate::panel::Panel {
                             kit.providers.busy.push(key);
                         }
                     }
+                    RowAct::HotspotPeek => self.cc.hotspot_peek = !self.cc.hotspot_peek,
+                    RowAct::HotspotChange => cx.fx.push(Fx::HotspotAsk(super::HotspotAsk::Change)),
                     RowAct::Password(key) => cx.fx.push(Fx::WifiAsk(Some(key))),
                     RowAct::Hidden => cx.fx.push(Fx::WifiAsk(None)),
                     RowAct::Bluetooth { path, name, op } => {

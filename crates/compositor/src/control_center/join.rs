@@ -1,7 +1,8 @@
 //! Joining a Wi-Fi network that asks for something: a card over the panel, in the room above
 //! the on-screen keyboard, with the shell's own field for its password (and, for a network
 //! that does not tell its name, the name and the security picked). Joining hands it all to
-//! NetworkManager once, in the new connection.
+//! NetworkManager once, in the new connection. The hotspot asks on the same card: before it
+//! takes Wi-Fi down, and for its name and password when it is first made or they are changed.
 
 use std::time::Instant;
 
@@ -13,7 +14,7 @@ use smithay::{
 };
 use subline_gesture::TouchEvent;
 use subline_i18n::tr;
-use subline_services::wifi::{Network, Security, password_fits};
+use subline_services::wifi::{Network, Passphrase, Security, hotspot_fits, password_fits};
 
 use super::view::{Canvas, line_h};
 use crate::theme::SPACE_L;
@@ -22,7 +23,7 @@ use crate::{
     look::pal,
     motion::{Reveal, SETTLED},
     panel::PanelKind,
-    providers::SystemCommand,
+    providers::{Radio, SystemCommand},
     render::ShellElement,
     state::Subline,
     surfaces::{Draw, Here},
@@ -67,11 +68,61 @@ impl Part {
     }
 }
 
+/// What the hotspot's card asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HotspotAsk {
+    /// Whether to turn it on, as that takes Wi-Fi down.
+    Confirm,
+    /// Its name and password, turned on for the first time; `drops`: that takes Wi-Fi down.
+    Make { drops: bool },
+    /// Its name and password, changed from its detail.
+    Change,
+}
+
+impl HotspotAsk {
+    fn id(self) -> &'static str {
+        match self {
+            HotspotAsk::Confirm => "confirm",
+            HotspotAsk::Make { .. } => "make",
+            HotspotAsk::Change => "change",
+        }
+    }
+
+    fn named(self) -> bool {
+        match self {
+            HotspotAsk::Confirm => false,
+            HotspotAsk::Make { .. } | HotspotAsk::Change => true,
+        }
+    }
+
+    fn drops(self) -> bool {
+        match self {
+            HotspotAsk::Confirm | HotspotAsk::Make { drops: true } => true,
+            HotspotAsk::Make { drops: false } | HotspotAsk::Change => false,
+        }
+    }
+}
+
+enum What {
+    /// A network joined: one in sight, or (none) one that does not tell its name, named here.
+    Wifi(Option<Network>),
+    Hotspot(HotspotAsk),
+}
+
+/// What the card would do now.
+enum Answer {
+    /// The network as it would be joined, and its password if it takes one.
+    Join(Network, Option<String>),
+    /// The hotspot, as named and secured where the card asks that.
+    Hotspot(HotspotAsk, String, Passphrase),
+}
+
 struct Open {
     output: Output,
-    /// None: one that does not tell its name, named here.
-    network: Option<Network>,
+    what: What,
     security: Security,
+    /// What the fields held when it came up: nothing typed since is lost with it.
+    first: (String, String),
     /// What is typed in the field not typed into now; the other's is the shell field's.
     name: String,
     password: String,
@@ -109,7 +160,13 @@ pub struct Join {
 /// What the card is made of.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Form {
-    hidden: bool,
+    /// A line of words under the head.
+    sub: bool,
+    /// The name's field.
+    named: bool,
+    /// The kinds of security to pick from.
+    kinds: bool,
+    /// The password's field.
     asks: bool,
     focus: Part,
 }
@@ -172,12 +229,19 @@ fn card(
     );
     y += head_h + SPACE_S;
     let mut sub = None;
-    if form.hidden {
+    if form.sub {
+        let h = line_h(FONT_SMALL, ts);
+        sub = Some(Point::from((SPACE_L + 4, y + h / 2)));
+        y += h + SPACE_S;
+    }
+    if form.named {
         hits.push((
             Rectangle::new((SPACE_L, y).into(), (inner, field_h).into()),
             Part::Name,
         ));
         y += field_h + SPACE_S;
+    }
+    if form.kinds {
         let chip_h = CHIP_H.max(line_h(FONT_SMALL, ts) + 18);
         let n = Security::PICKED.len() as i32;
         let chip_w = (inner - (n - 1) * SPACE_XS) / n;
@@ -191,10 +255,6 @@ fn card(
             ));
         }
         y += chip_h + SPACE_S;
-    } else {
-        let h = line_h(FONT_SMALL, ts);
-        sub = Some(Point::from((SPACE_L + 4, y + h / 2)));
-        y += h + SPACE_S;
     }
     if form.asks {
         hits.push((
@@ -243,15 +303,61 @@ impl Open {
         }
     }
 
+    /// The network in sight it joins.
+    fn network(&self) -> Option<&Network> {
+        match &self.what {
+            What::Wifi(network) => network.as_ref(),
+            What::Hotspot(_) => None,
+        }
+    }
+
+    /// It joins a network that does not tell its name.
     fn hidden(&self) -> bool {
-        self.network.is_none()
+        matches!(self.what, What::Wifi(None))
+    }
+
+    fn hotspot(&self) -> Option<HotspotAsk> {
+        match self.what {
+            What::Wifi(_) => None,
+            What::Hotspot(ask) => Some(ask),
+        }
+    }
+
+    /// Both a name and a password are typed here.
+    fn two_fields(&self) -> bool {
+        match self.what {
+            What::Wifi(_) => self.hidden() && self.security.asks(),
+            What::Hotspot(ask) => ask.named(),
+        }
     }
 
     fn form(&self) -> Form {
-        Form {
-            hidden: self.hidden(),
-            asks: self.security.asks(),
-            focus: self.focus,
+        match self.what {
+            What::Wifi(_) => Form {
+                sub: !self.hidden(),
+                named: self.hidden(),
+                kinds: self.hidden(),
+                asks: self.security.asks(),
+                focus: self.focus,
+            },
+            What::Hotspot(ask) => Form {
+                sub: ask.drops(),
+                named: ask.named(),
+                kinds: false,
+                asks: ask.named(),
+                focus: self.focus,
+            },
+        }
+    }
+
+    /// The word on the button that answers.
+    fn answer_word(&self) -> String {
+        match self.what {
+            What::Wifi(_) => tr!("control-join"),
+            What::Hotspot(HotspotAsk::Confirm | HotspotAsk::Make { .. }) => {
+                tr!("control-turn-on")
+            }
+            What::Hotspot(HotspotAsk::Change) => tr!("control-save"),
         }
     }
 }
@@ -298,14 +404,18 @@ impl Subline {
         })
     }
 
-    /// The network as it would be joined now, and its password if it takes one; none while
-    /// something is still missing.
-    fn join_ready(&self) -> Option<(Network, Option<String>)> {
+    /// What the card would do now; none while something is still missing.
+    fn join_answer(&self) -> Option<Answer> {
         let open = self.join.open.as_ref()?;
         let (name, password) = self.join_typed()?;
-        let network = match &open.network {
-            Some(network) => network.clone(),
-            None => {
+        let network = match &open.what {
+            What::Hotspot(ask) => {
+                return (!ask.named() || hotspot_fits(&name, &password)).then(|| {
+                    Answer::Hotspot(*ask, name.trim().to_owned(), Passphrase::new(password))
+                });
+            }
+            What::Wifi(Some(network)) => network.clone(),
+            What::Wifi(None) => {
                 let name = name.trim();
                 if name.is_empty() || name.len() > 32 {
                     return None;
@@ -322,9 +432,9 @@ impl Subline {
             }
         };
         if network.saved.is_some() || !network.security.asks() {
-            return Some((network, None));
+            return Some(Answer::Join(network, None));
         }
-        password_fits(network.security, &password).then_some((network, Some(password)))
+        password_fits(network.security, &password).then_some(Answer::Join(network, Some(password)))
     }
 
     /// The card comes up on the display at hand for the network in sight called `key`, or for
@@ -355,23 +465,73 @@ impl Subline {
         } else {
             Part::Name
         };
-        let mut reveal = Reveal::at(0.0);
-        reveal.aim(true, Instant::now(), self.recognizer.config.spring_omega);
-        let hangul = self.osk_hangul();
-        self.join.open = Some(Open {
+        self.join_up(Open {
             output,
-            network,
+            what: What::Wifi(network),
             security,
+            first: Default::default(),
             name: String::new(),
             password: String::new(),
             focus,
             peek: false,
-            reveal,
+            reveal: Reveal::at(0.0),
             stage: Stage::Up(None),
-            hangul,
+            hangul: false,
         });
-        self.osk_latin(true);
         self.join_focus(focus);
+    }
+
+    /// The hotspot's card comes up on the display at hand. Where it asks a name and password it
+    /// holds the ones saved, or for a first time the ones offered, to be read before they are
+    /// typed over: no field is typed into until one is tapped.
+    pub fn hotspot_ask(&mut self, ask: HotspotAsk) {
+        if self.lock.locked() {
+            return;
+        }
+        let Some(output) = self.current_output().cloned() else {
+            return;
+        };
+        let saved = self.providers.hotspot_saved.clone().flatten();
+        let first = match (ask, saved) {
+            (HotspotAsk::Confirm, _) => Default::default(),
+            (HotspotAsk::Make { .. }, _) | (HotspotAsk::Change, None) => {
+                match subline_services::wifi::hotspot_defaults() {
+                    Ok((ssid, password)) => (ssid, password.text().to_owned()),
+                    Err(err) => {
+                        tracing::warn!(%err, "no password to offer for the hotspot");
+                        Default::default()
+                    }
+                }
+            }
+            (HotspotAsk::Change, Some(saved)) => (
+                saved.ssid,
+                saved
+                    .password
+                    .map(|p| p.text().to_owned())
+                    .unwrap_or_default(),
+            ),
+        };
+        self.join_up(Open {
+            output,
+            what: What::Hotspot(ask),
+            security: Security::Psk,
+            name: first.0.clone(),
+            password: first.1.clone(),
+            first,
+            focus: Part::Join,
+            peek: true,
+            reveal: Reveal::at(0.0),
+            stage: Stage::Up(None),
+            hangul: false,
+        });
+    }
+
+    fn join_up(&mut self, mut open: Open) {
+        open.reveal
+            .aim(true, Instant::now(), self.recognizer.config.spring_omega);
+        open.hangul = self.osk_hangul();
+        self.join.open = Some(open);
+        self.osk_latin(true);
         self.request_redraw();
     }
 
@@ -422,22 +582,33 @@ impl Subline {
         let Some(open) = self.join.open.as_ref().filter(|o| o.up()) else {
             return;
         };
-        let Some((network, password)) = self.join_ready() else {
-            if open.focus == Part::Name && open.security.asks() {
-                self.join_focus(Part::Password);
+        match self.join_answer() {
+            None => {
+                if open.focus == Part::Name && open.two_fields() {
+                    self.join_focus(Part::Password);
+                }
+                return;
             }
-            return;
-        };
-        let Some(device) = self.providers.wifi_list.device.clone() else {
-            return;
-        };
-        let key = network.key();
-        if self.providers.send(SystemCommand::WifiConnect {
-            network,
-            device,
-            password,
-        }) {
-            self.providers.busy.push(key);
+            Some(Answer::Join(network, password)) => {
+                let Some(device) = self.providers.wifi_list.device.clone() else {
+                    return;
+                };
+                let key = network.key();
+                if self.providers.send(SystemCommand::WifiConnect {
+                    network,
+                    device,
+                    password,
+                }) {
+                    self.providers.busy.push(key);
+                }
+            }
+            Some(Answer::Hotspot(ask, ssid, password)) => {
+                match ask {
+                    HotspotAsk::Confirm => self.providers.turn(Radio::Hotspot, true),
+                    HotspotAsk::Make { .. } => self.providers.hotspot_make(ssid, password),
+                    HotspotAsk::Change => self.providers.hotspot_change(ssid, password),
+                };
+            }
         }
         self.join_close();
     }
@@ -449,13 +620,20 @@ impl Subline {
         };
         match sym {
             Keysym::Escape => self.join_close(),
-            Keysym::Tab | Keysym::ISO_Left_Tab if open.hidden() && open.security.asks() => self
-                .join_focus(if open.focus == Part::Name {
+            Keysym::Tab | Keysym::ISO_Left_Tab if open.two_fields() => {
+                self.join_focus(if open.focus == Part::Name {
                     Part::Password
                 } else {
                     Part::Name
-                }),
+                })
+            }
             Keysym::Tab | Keysym::ISO_Left_Tab => {}
+            // With no field typed into, Enter is the card's own.
+            Keysym::Return | Keysym::KP_Enter
+                if !matches!(open.focus, Part::Name | Part::Password) =>
+            {
+                self.join_submit()
+            }
             _ => return false,
         }
         true
@@ -506,7 +684,7 @@ impl Subline {
         let ts = self.settings.number("appearance.text_scale");
         let buttons = (
             self.paint.width(&tr!("control-cancel"), FONT) + 28,
-            self.paint.width(&tr!("control-join"), FONT) + 28,
+            self.paint.width(&open.answer_word(), FONT) + 28,
         );
         Some(card(here.viewport, top, bottom, form, buttons, ts))
     }
@@ -574,8 +752,8 @@ impl Subline {
                     Some(part) => self.join_tap(part),
                     // Beside the card: away, unless something typed would be lost.
                     None if !inside
-                        && self.join_typed().is_some_and(|(name, password)| {
-                            name.is_empty() && password.is_empty()
+                        && self.join_typed().is_some_and(|typed| {
+                            self.join.open.as_ref().is_some_and(|o| o.first == typed)
                         }) =>
                     {
                         self.join_close()
@@ -604,14 +782,20 @@ impl Subline {
                     .panel
                     .shown(PanelKind::ControlCenter)
             });
-            let network = o.network.as_ref().is_none_or(|n| {
-                self.providers
-                    .wifi_list
-                    .networks
-                    .iter()
-                    .any(|m| m.ssid == n.ssid)
-            });
-            self.lock.locked() || !panel || !network || self.providers.network.wifi != Some(true)
+            let there = match &o.what {
+                What::Wifi(network) => {
+                    self.providers.network.wifi == Some(true)
+                        && network.as_ref().is_none_or(|n| {
+                            self.providers
+                                .wifi_list
+                                .networks
+                                .iter()
+                                .any(|m| m.ssid == n.ssid)
+                        })
+                }
+                What::Hotspot(_) => self.providers.network.hotspot.is_some(),
+            };
+            self.lock.locked() || !panel || !there
         });
         if gone {
             self.join_close();
@@ -643,16 +827,17 @@ impl Subline {
         let Some((name, password)) = self.join_typed() else {
             return Vec::new();
         };
-        let ready = self.join_ready().is_some();
+        let ready = self.join_answer().is_some();
         let Some(open) = self.join.open.as_ref() else {
             return Vec::new();
         };
         let shown = open.reveal.value(here.frame).clamp(0.0, 1.0);
         let p = pal();
         let mut canvas = Canvas::default();
-        let title = match &open.network {
-            Some(network) => network.name.clone(),
-            None => tr!("control-wifi-hidden-title"),
+        let title = match &open.what {
+            What::Wifi(Some(network)) => network.name.clone(),
+            What::Wifi(None) => tr!("control-wifi-hidden-title"),
+            What::Hotspot(_) => tr!("control-hotspot"),
         };
         let title = self.paint.fit(&title, FONT, card.title.size.w);
         let title_w = self.paint.width(&title, FONT);
@@ -665,9 +850,14 @@ impl Subline {
             )),
             p.white,
         );
-        if let (Some(at), Some(network)) = (card.sub, &open.network) {
+        if let Some(at) = card.sub {
+            let words = match open.network() {
+                Some(network) => tr!("control-wifi-secured-by", kind = network.security.label()),
+                None => tr!("control-hotspot-drops-wifi"),
+            };
+            let room = card.rect.loc.x + card.rect.size.w - SPACE_L - at.x;
             canvas.text(
-                tr!("control-wifi-secured-by", kind = network.security.label()),
+                self.paint.fit(&words, FONT_SMALL, room),
                 FONT_SMALL,
                 at,
                 p.muted,
@@ -708,7 +898,7 @@ impl Subline {
                     centered(
                         &mut canvas,
                         &mut self.paint,
-                        tr!("control-join"),
+                        open.answer_word(),
                         FONT,
                         if ready { p.white } else { p.muted },
                     );
@@ -868,7 +1058,7 @@ impl Subline {
             .and_then(|i| self.here(i))?;
         let card = self.join_card(&here)?;
         let (name, password) = self.join_typed()?;
-        let ready = self.join_ready().is_some();
+        let ready = self.join_answer().is_some();
         let open = self.join.open.as_ref()?;
         let corner = here.viewport.loc;
         let at = |r: Rectangle<i32, Logical>| {
@@ -876,7 +1066,8 @@ impl Subline {
         };
         Some(subline_ipc::JoinState {
             output: open.output.name(),
-            network: open.network.as_ref().map(|n| n.name.clone()),
+            network: open.network().map(|n| n.name.clone()),
+            hotspot: open.hotspot().map(|ask| ask.id().to_owned()),
             security: if open.security == Security::Open {
                 "none".into()
             } else {
@@ -914,7 +1105,9 @@ mod tests {
     #[test]
     fn the_card_stands_between_the_top_bar_and_the_keyboard() {
         let form = Form {
-            hidden: false,
+            sub: true,
+            named: false,
+            kinds: false,
             asks: true,
             focus: Part::Password,
         };
@@ -948,7 +1141,9 @@ mod tests {
     #[test]
     fn one_that_does_not_tell_its_name_is_named_and_its_security_picked() {
         let form = Form {
-            hidden: true,
+            sub: false,
+            named: true,
+            kinds: true,
             asks: true,
             focus: Part::Name,
         };
@@ -989,7 +1184,9 @@ mod tests {
         for ts in [1.0, 1.6] {
             for focus in [Part::Name, Part::Password] {
                 let form = Form {
-                    hidden: true,
+                    sub: false,
+                    named: true,
+                    kinds: true,
                     asks: true,
                     focus,
                 };
@@ -1010,9 +1207,47 @@ mod tests {
     }
 
     #[test]
+    fn the_hotspots_card_is_its_warning_alone_or_with_its_name_and_password() {
+        let asked = Form {
+            sub: true,
+            named: false,
+            kinds: false,
+            asks: false,
+            focus: Part::Join,
+        };
+        let confirm = card(view(952, 1520), 32, 1000, asked, (70, 70), 1.0);
+        assert!(confirm.sub.is_some());
+        assert_eq!(
+            confirm.hits.iter().map(|(_, p)| *p).collect::<Vec<_>>(),
+            [Part::Cancel, Part::Join]
+        );
+        let make = card(
+            view(952, 1520),
+            32,
+            1000,
+            Form {
+                named: true,
+                asks: true,
+                ..asked
+            },
+            (70, 70),
+            1.0,
+        );
+        let (sub, name, password) = (
+            make.sub.unwrap(),
+            make.at(Part::Name).unwrap(),
+            make.at(Part::Password).unwrap(),
+        );
+        assert!(sub.y < name.loc.y && name.loc.y < password.loc.y);
+        assert!(make.hits.iter().all(|(_, p)| !matches!(p, Part::Kind(_))));
+    }
+
+    #[test]
     fn a_narrow_display_keeps_the_card_inside() {
         let form = Form {
-            hidden: true,
+            sub: false,
+            named: true,
+            kinds: true,
             asks: true,
             focus: Part::Name,
         };

@@ -1079,6 +1079,7 @@ impl Subline {
                 let detail = match spot {
                     Spot::Sound => Some(Detail::Sound),
                     Spot::Wifi => Some(Detail::Wifi),
+                    Spot::Hotspot => Some(Detail::Hotspot),
                     Spot::Bluetooth => Some(Detail::Bluetooth),
                     Spot::Vpn => Some(Detail::Vpn),
                     Spot::Power => Some(Detail::Power),

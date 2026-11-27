@@ -143,6 +143,8 @@ pub enum Fx {
     /// The card that joins a Wi-Fi network: the one in sight by this key, or one that does not
     /// tell its name.
     WifiAsk(Option<String>),
+    /// The hotspot's card: whether to turn it on, or its name and password.
+    HotspotAsk(crate::control_center::HotspotAsk),
     /// Told to the power policy: the lock, sleep.
     Power(subline_power::Event),
     /// A clipboard history entry chosen, by its place in the history.
@@ -337,6 +339,7 @@ impl Subline {
                 Fx::ShaderPreset(name) => self.shader_preset(&name),
                 Fx::PowerProfile(profile) => self.profile_pick(profile),
                 Fx::WifiAsk(key) => self.join_open(key),
+                Fx::HotspotAsk(ask) => self.hotspot_ask(ask),
                 Fx::Power(event) => self.power_event(event),
                 Fx::ClipPick(index) => {
                     if let Err(err) = self.clipboard_pick(index) {

@@ -4,7 +4,7 @@ pub use subline_config::ControlTile as Tile;
 use subline_config::Value;
 use subline_i18n::tr;
 
-use super::Detail;
+use super::{Detail, HotspotAsk};
 use crate::{
     panel::PageKit,
     providers::{Radio, RadioTurn, SystemCommand},
@@ -366,21 +366,14 @@ pub(super) static TILES: [TileRow; COUNT] = [
             ) {
                 (Some(turn), _, _) => turning_line(turn),
                 (None, Some(true), Some(ssid)) => ssid.clone(),
-                // TODO(미결): how to warn that Wi-Fi drops; for now the line under the name.
-                (None, Some(false), _) => tr!("control-hotspot-drops-wifi"),
                 _ => word(on),
             };
             (on, line)
         },
-        tap: Tap::Page(|kit| {
-            if let Some(on) = kit.providers.network.hotspot {
-                kit.providers.turn(Radio::Hotspot, !on);
-            }
-        }),
+        tap: Tap::Shell(|s| s.hotspot_tap()),
         closes: false,
         radio: Some(Radio::Hotspot),
-        // TODO(미결): a long press's detail (the name, the password shown, a QR code).
-        detail: None,
+        detail: Some(Detail::Hotspot),
         there: |_| true,
     },
     TileRow {
@@ -635,6 +628,29 @@ impl Subline {
     pub fn cc_tile_tapped(&mut self, tile: Tile) {
         if let Tap::Shell(tap) = tile_row(tile).tap {
             tap(self);
+        }
+    }
+
+    /// The hotspot's switch. Turning it on asks first where there is something to answer: its
+    /// name and password the first time, and whether to go on where Wi-Fi is up and would drop.
+    fn hotspot_tap(&mut self) {
+        let network = &self.providers.network;
+        let Some(on) = network.hotspot else { return };
+        if on {
+            self.providers.turn(Radio::Hotspot, false);
+            return;
+        }
+        if self.providers.turning(Radio::Hotspot).is_some() {
+            return;
+        }
+        let drops = network.wifi == Some(true) && network.wifi_up;
+        let first = self.providers.hotspot_saved == Some(None);
+        match (first, drops) {
+            (true, _) => self.hotspot_ask(HotspotAsk::Make { drops }),
+            (false, true) => self.hotspot_ask(HotspotAsk::Confirm),
+            (false, false) => {
+                self.providers.turn(Radio::Hotspot, true);
+            }
         }
     }
 

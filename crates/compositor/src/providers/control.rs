@@ -20,7 +20,7 @@ use subline_services::{
     nm::{self, NM, WIRELESS},
     proxy,
     radio::{self, Follow, Step},
-    wifi::{ACTIVE_ACTIVATED, device_connecting},
+    wifi::{ACTIVE_ACTIVATED, Passphrase, device_connecting},
 };
 use subline_sysinfo::Backlight;
 use zbus::{
@@ -64,8 +64,17 @@ pub enum SystemCommand {
         name: String,
         op: BluetoothOp,
     },
-    /// The Wi-Fi device up as an access point, or back.
-    Hotspot(bool),
+    /// The Wi-Fi device up as an access point, or back. Turned on with nothing saved, it is made
+    /// as `make` names and secures it.
+    Hotspot {
+        on: bool,
+        make: Option<(String, Passphrase)>,
+    },
+    /// The saved hotspot's name and password; up, it starts again as them.
+    HotspotChange {
+        ssid: String,
+        password: Passphrase,
+    },
     /// Every radio blocked by software, or let go.
     Airplane(bool),
     /// A PipeWire node made the default of its kind.
@@ -116,8 +125,9 @@ impl SystemCommand {
     /// The control domain whose reading it changes.
     fn domain(&self) -> Option<Domain> {
         match self {
-            SystemCommand::Wifi(_) | SystemCommand::Hotspot(_) | SystemCommand::Airplane(_) => {
-                Some(Domain::Network)
+            SystemCommand::Wifi(_) | SystemCommand::Airplane(_) => Some(Domain::Network),
+            SystemCommand::Hotspot { .. } | SystemCommand::HotspotChange { .. } => {
+                Some(Domain::Hotspot)
             }
             SystemCommand::WifiScan | SystemCommand::WifiConnect { .. } => Some(Domain::WifiList),
             SystemCommand::DefaultNode(_) => Some(Domain::Sound),
@@ -160,6 +170,14 @@ fn coalesce(commands: Vec<SystemCommand>) -> Vec<SystemCommand> {
         .collect();
     kept.reverse();
     kept
+}
+
+/// What is asked of the hotspot.
+enum HotspotTurn {
+    /// Up: made as named where nothing is saved.
+    Start(Option<(String, Passphrase)>),
+    Stop,
+    Change(String, Passphrase),
 }
 
 pub enum Message {
@@ -223,6 +241,8 @@ struct Services {
     profiles: std::sync::Mutex<Vec<String>>,
     /// The saved connections known not to be VPNs.
     not_vpns: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// The saved connections known not to be the hotspot's.
+    not_hotspots: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 const PROFILES: &str = "net.hadess.PowerProfiles";
@@ -284,6 +304,7 @@ impl Services {
             battery: Default::default(),
             profiles: Default::default(),
             not_vpns: Default::default(),
+            not_hotspots: Default::default(),
         }
     }
 
@@ -318,7 +339,11 @@ impl Services {
                 device,
                 password,
             } => self.wifi_connect(network, device, password),
-            SystemCommand::Hotspot(on) => self.hotspot(on),
+            SystemCommand::Hotspot { on: true, make } => self.hotspot(HotspotTurn::Start(make)),
+            SystemCommand::Hotspot { on: false, .. } => self.hotspot(HotspotTurn::Stop),
+            SystemCommand::HotspotChange { ssid, password } => {
+                self.hotspot(HotspotTurn::Change(ssid, password))
+            }
             SystemCommand::BluetoothScan(on) => self.bluetooth_scan(on),
             SystemCommand::BluetoothDevice { path, name, op } => {
                 self.bluetooth_device(path, name, op);
@@ -452,6 +477,7 @@ impl Services {
                 battery: Default::default(),
                 profiles: Default::default(),
                 not_vpns: Default::default(),
+                not_hotspots: Default::default(),
             };
             let mut follow = Follow::new(Instant::now());
             let mut shown = None;
@@ -560,6 +586,11 @@ impl Services {
                     .map(|conn| nm::vpns(conn, &mut self.not_vpns.lock().unwrap()))
                     .unwrap_or_default(),
             ),
+            Domain::Hotspot => {
+                Update::Hotspot(self.system.as_ref().and_then(|conn| {
+                    nm::hotspot_saved(conn, &mut self.not_hotspots.lock().unwrap())
+                }))
+            }
             _ => return None,
         })
     }
@@ -729,9 +760,9 @@ impl Services {
         Ok(())
     }
 
-    /// Up or down on a thread of its own, followed until NetworkManager has it so. Made the first
-    /// time, its name and password are told once it is up.
-    fn hotspot(&self, on: bool) -> Result<(), String> {
+    /// Up, down, or named and secured anew, on a thread of its own, followed until NetworkManager
+    /// has it so.
+    fn hotspot(&self, turn: HotspotTurn) -> Result<(), String> {
         let Some(conn) = self.system.clone() else {
             let _ = self.out.send(Update::Turn(Radio::Hotspot, Step::Failed));
             return Err("no system bus".into());
@@ -747,50 +778,44 @@ impl Services {
             battery: Default::default(),
             profiles: Default::default(),
             not_vpns: Default::default(),
+            not_hotspots: Default::default(),
         };
         std::thread::spawn(move || {
-            let result = if on {
-                // TODO(미결): the name and password; the simplest for now, the host's name and a random one.
-                let ssid = std::fs::read_to_string("/proc/sys/kernel/hostname")
-                    .map(|h| h.trim().to_owned())
-                    .ok()
-                    .filter(|h| !h.is_empty())
-                    .unwrap_or_else(|| "subline".into());
-                let mut random = [0u8; 12];
-                let read = std::fs::File::open("/dev/urandom")
-                    .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut random));
-                let password = subline_services::wifi::password(&random);
-                match read
-                    .map_err(|e| format!("no random password: {e}"))
-                    .and_then(|()| {
-                        nm::hotspot_start(&conn, &ssid, &password).map_err(|e| format!("{e:?}"))
-                    }) {
-                    Ok(made) => {
-                        if let Some(password) = made {
-                            let _ = out.send(Update::HotspotMade { ssid, password });
-                        }
-                        Ok(())
+            // A change to one that is down is not a turn, whose failure the tile would tell.
+            let quiet_change =
+                matches!(turn, HotspotTurn::Change(..)) && nm::hotspot(&conn).is_none();
+            let result =
+                match turn {
+                    HotspotTurn::Start(make) => {
+                        nm::hotspot_start(&conn, make).map_err(|e| format!("{e:?}"))
                     }
-                    Err(err) => Err(err),
-                }
-            } else {
-                nm::hotspot_stop(&conn)
-                    .map_err(|e| e.to_string())
-                    .and_then(|()| {
-                        let start = Instant::now();
-                        while nm::hotspot(&conn).is_some() {
-                            if start.elapsed() > radio::TURN_LIMIT {
-                                return Err("still up".into());
+                    HotspotTurn::Stop => nm::hotspot_stop(&conn)
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| {
+                            let start = Instant::now();
+                            while nm::hotspot(&conn).is_some() {
+                                if start.elapsed() > radio::TURN_LIMIT {
+                                    return Err("still up".into());
+                                }
+                                std::thread::sleep(radio::POLL);
                             }
-                            std::thread::sleep(radio::POLL);
-                        }
-                        Ok(())
-                    })
-            };
+                            Ok(())
+                        }),
+                    HotspotTurn::Change(ssid, password) => {
+                        nm::hotspot_change(&conn, &ssid, &password).map_err(|e| format!("{e:?}"))
+                    }
+                };
             if let Err(err) = &result {
-                tracing::warn!(%err, on, "hotspot");
+                tracing::warn!(%err, "hotspot");
+                if quiet_change {
+                    let _ = out.send(Update::Failed(Failure::Command("hotspot")));
+                }
             }
             let _ = out.send(Update::Network(reader.network()));
+            let _ = out.send(Update::Hotspot(nm::hotspot_saved(
+                &conn,
+                &mut Default::default(),
+            )));
             let _ = out.send(Update::Turn(
                 Radio::Hotspot,
                 if result.is_ok() {

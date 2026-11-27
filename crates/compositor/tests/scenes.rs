@@ -858,6 +858,44 @@ fn wifi_join() {
     shoot(&c, &dir, "38-wifi-join", None);
 }
 
+#[test]
+#[ignore = "a scene: tools/scenes.sh"]
+fn hotspot() {
+    let Some(dir) = kept() else { return };
+    let state = std::env::temp_dir().join(format!("subline-scene-hotspot-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&state);
+    let system = services::System::start_with(
+        &state,
+        services::Hotspot {
+            ap: true,
+            saved: true,
+            ..Default::default()
+        },
+    );
+    let tools = system.tools();
+    let envs: Vec<(&str, &Path)> = tools.iter().map(|(k, v)| (*k, v.as_path())).collect();
+    let c = Compositor::new(PORTRAIT)
+        .args(&["--system-services"])
+        .envs(&envs)
+        .start();
+    c.action(Action::ControlCenter);
+    c.wait_still();
+    wait_for("NetworkManager read", || {
+        c.cc().tiles.into_iter().find(|t| t.name == "hotspot")
+    });
+    wait_for("the microphone's tile, which comes before it", || {
+        c.cc().tiles.into_iter().find(|t| t.name == "microphone")
+    });
+    c.cc_hold("tile:hotspot");
+    wait_for("the detail, as saved", || {
+        c.cc().rows.into_iter().find(|r| r.kind == "qr")
+    });
+    shoot(&c, &dir, "39-hotspot-detail", None);
+    c.cc_tap("switch");
+    wait_for("the card", || c.state().join);
+    shoot(&c, &dir, "40-hotspot-confirm", None);
+}
+
 /// One pair's difference: pixels where any channel differs, the largest channel difference,
 /// and the mean channel difference over every channel of every pixel.
 struct Difference {

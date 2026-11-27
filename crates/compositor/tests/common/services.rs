@@ -47,6 +47,11 @@ pub struct Hotspot {
     pub ap: bool,
     pub saved: bool,
     pub up: bool,
+    /// What it is saved as: "tablet" and "abcdefgh2345" until it is made or changed.
+    pub ssid: String,
+    pub psk: String,
+    /// No Wi-Fi connection is up for it to take down.
+    pub offline: bool,
     /// The saved VPN connections ("Home" a VPN used long ago, "Work" a WireGuard used last),
     /// which of them are up, and whether one asked to come up does.
     pub vpns: bool,
@@ -86,7 +91,11 @@ impl Nm {
 
     #[zbus(property)]
     fn primary_connection(&self) -> OwnedObjectPath {
-        path(ACTIVE)
+        path(if self.hotspot.lock().unwrap().offline {
+            "/"
+        } else {
+            ACTIVE
+        })
     }
 
     #[zbus(property)]
@@ -96,7 +105,8 @@ impl Nm {
             .into_iter()
             .zip(state.vpn_up)
             .filter_map(|(active, up)| up.then_some(active));
-        [ACTIVE]
+        (!state.offline)
+            .then_some(ACTIVE)
             .into_iter()
             .chain(state.up.then_some(HOTSPOT_ACTIVE))
             .chain(vpns)
@@ -186,6 +196,8 @@ impl Nm {
             ));
             let mut hotspot = self.hotspot.lock().unwrap();
             (hotspot.saved, hotspot.up) = (true, true);
+            hotspot.ssid = ssid_of(&settings);
+            hotspot.psk = psk.unwrap_or_default();
             return (path(HOTSPOT_SAVED), path(HOTSPOT_ACTIVE));
         }
         self.calls.lock().unwrap().push(format!(
@@ -300,24 +312,46 @@ impl Settings {
     }
 }
 
-/// A saved connection: the network "Saved", or the hotspot (`ap`).
+fn ssid_of(settings: &HashMap<String, HashMap<String, OwnedValue>>) -> String {
+    settings
+        .get("802-11-wireless")
+        .and_then(|s| s.get("ssid"))
+        .and_then(|v| Vec::<u8>::try_from(v.try_clone().ok()?).ok())
+        .map(|ssid| String::from_utf8_lossy(&ssid).into_owned())
+        .unwrap_or_default()
+}
+
+/// A saved connection: the network "Saved", or the hotspot (`ap`) as its state has it.
 struct Saved {
-    ap: bool,
+    ap: Option<(HotspotState, Calls)>,
 }
 
 #[interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
 impl Saved {
     fn get_settings(&self) -> HashMap<String, HashMap<String, OwnedValue>> {
         let value = |v: zbus::zvariant::Value| OwnedValue::try_from(v).unwrap();
-        let (ssid, id, mode) = if self.ap {
-            ("tablet", "subline-hotspot", "ap")
-        } else {
-            ("Saved", "Saved", "infrastructure")
+        let (ssid, id, mode) = match &self.ap {
+            Some((state, _)) => {
+                let ssid = state.lock().unwrap().ssid.clone();
+                (
+                    if ssid.is_empty() {
+                        "tablet".to_owned()
+                    } else {
+                        ssid
+                    },
+                    "subline-hotspot",
+                    "ap",
+                )
+            }
+            None => ("Saved".to_owned(), "Saved", "infrastructure"),
         };
         HashMap::from([
             (
                 "connection".to_owned(),
-                HashMap::from([("id".to_owned(), value(id.into()))]),
+                HashMap::from([
+                    ("id".to_owned(), value(id.into())),
+                    ("uuid".to_owned(), value(format!("uuid-of-{id}").into())),
+                ]),
             ),
             (
                 "802-11-wireless".to_owned(),
@@ -327,6 +361,47 @@ impl Saved {
                 ]),
             ),
         ])
+    }
+
+    fn get_secrets(&self, setting: String) -> HashMap<String, HashMap<String, OwnedValue>> {
+        let Some((state, _)) = &self.ap else {
+            return HashMap::new();
+        };
+        let psk = state.lock().unwrap().psk.clone();
+        let psk = if psk.is_empty() {
+            "abcdefgh2345".to_owned()
+        } else {
+            psk
+        };
+        HashMap::from([(
+            setting,
+            HashMap::from([(
+                "psk".to_owned(),
+                OwnedValue::try_from(zbus::zvariant::Value::from(psk)).unwrap(),
+            )]),
+        )])
+    }
+
+    fn update(&self, settings: HashMap<String, HashMap<String, OwnedValue>>) {
+        let Some((state, calls)) = &self.ap else {
+            return;
+        };
+        let text = |group: &str, key: &str| {
+            settings
+                .get(group)
+                .and_then(|s| s.get(key))
+                .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
+                .unwrap_or_default()
+        };
+        let mut state = state.lock().unwrap();
+        state.ssid = ssid_of(&settings);
+        state.psk = text("802-11-wireless-security", "psk");
+        calls.lock().unwrap().push(format!(
+            "Update {} {} {}",
+            text("connection", "uuid"),
+            state.ssid,
+            text("802-11-wireless", "mode")
+        ));
     }
 }
 
@@ -606,6 +681,7 @@ impl Profiles {
 /// The fake system, its bus kept up as long as it lives.
 pub struct System {
     pub calls: Calls,
+    pub hotspot: HotspotState,
     pub wifi_device: DeviceState,
     pub power: PowerGate,
     pub bluez: Connection,
@@ -659,9 +735,14 @@ impl System {
                 Settings(hotspot.clone()),
             )
             .unwrap()
-            .serve_at(SAVED, Saved { ap: false })
+            .serve_at(SAVED, Saved { ap: None })
             .unwrap()
-            .serve_at(HOTSPOT_SAVED, Saved { ap: true })
+            .serve_at(
+                HOTSPOT_SAVED,
+                Saved {
+                    ap: Some((hotspot.clone(), calls.clone())),
+                },
+            )
             .unwrap()
             .serve_at(
                 ACTIVE,
@@ -803,6 +884,7 @@ impl System {
         fs::create_dir_all(&dir).unwrap();
         Self {
             calls,
+            hotspot,
             wifi_device,
             power,
             bluez,

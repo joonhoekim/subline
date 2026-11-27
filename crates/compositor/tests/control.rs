@@ -1032,75 +1032,196 @@ fn the_hotspot_is_dim_without_a_device_that_can_be_one() {
     });
 }
 
-#[test]
-fn the_hotspot_is_made_once_then_started_and_stopped() {
-    let dir = std::env::temp_dir().join(format!("subline-cc-hotspot-{}", std::process::id()));
+fn hotspot_system(name: &str, hotspot: services::Hotspot) -> (Compositor, System) {
+    let dir = std::env::temp_dir().join(format!("subline-cc-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    let system = System::start_with(
-        &dir,
-        services::Hotspot {
-            ap: true,
-            ..Default::default()
-        },
-    );
+    let system = System::start_with(&dir, hotspot);
     let tools = system.tools();
     let envs: Vec<(&str, &Path)> = tools.iter().map(|(k, v)| (*k, v.as_path())).collect();
     let c = Compositor::new("952x1520")
         .args(&["--system-services"])
         .envs(&envs)
         .start();
+    (c, system)
+}
+
+fn hotspot_card(c: &Compositor, kind: &str) -> subline_ipc::JoinState {
+    wait_for(kind, || {
+        c.state()
+            .join
+            .filter(|j| j.hotspot.as_deref() == Some(kind))
+    })
+}
+
+#[test]
+fn the_hotspot_asks_its_name_and_password_once_and_before_it_takes_wifi_down() {
+    let (c, system) = hotspot_system(
+        "hotspot",
+        services::Hotspot {
+            ap: true,
+            ..Default::default()
+        },
+    );
+    let host = fs::read_to_string("/proc/sys/kernel/hostname")
+        .unwrap()
+        .trim()
+        .to_owned();
     open(&c);
     wait_for("NetworkManager read", || {
-        (tile(&c, "hotspot")? == (Some(false), "켜면 Wi-Fi 연결이 끊겨요".into())).then_some(())
+        (tile(&c, "hotspot")? == (Some(false), "꺼짐".into())).then_some(())
     });
     wait_for("the microphone's tile, which comes before it", || {
         tile(&c, "microphone").map(|_| ())
     });
+    c.keep_still("hotspot-tile-off");
+    c.cc_hold("tile:hotspot");
+    wait_for("its detail, nothing saved yet", || {
+        (detail(&c).as_deref() == Some("hotspot") && c.cc().rows.iter().any(|r| r.kind == "note"))
+            .then_some(())
+    });
+    c.wait_still();
 
-    c.cc_tap("tile:hotspot");
+    c.cc_tap("switch");
+    let card = hotspot_card(&c, "make");
+    assert_eq!(
+        (
+            card.name.as_str(),
+            card.password.chars().count(),
+            card.ready
+        ),
+        (host.as_str(), 12, true),
+        "offered the host's name and a password of twelve, shown"
+    );
+    assert!(!card.password.contains('•'), "{card:?}");
+    c.keep_still("hotspot-make");
+    c.join_tap("cancel");
+    wait_for("cancelled", || c.state().join.is_none().then_some(()));
+    assert!(
+        !system.called("AddAndActivateConnection") && !system.called("DeactivateConnection"),
+        "Wi-Fi is left alone: {:?}",
+        system.calls()
+    );
+    assert_eq!(tile(&c, "hotspot").map(|t| t.0), Some(Some(false)));
+
+    c.cc_tap("switch");
+    hotspot_card(&c, "make");
+    c.join_tap("password");
+    wait_for("the password typed into", || {
+        (c.state().join?.focus == "password").then_some(())
+    });
+    for code in [14; 12].into_iter().chain([25, 30, 31, 31, 17]) {
+        c.send(Request::KeyTap { code });
+    }
+    wait_for("too short", || {
+        let card = c.state().join?;
+        (card.password == "passw" && !card.ready).then_some(())
+    });
+    c.join_tap("join");
+    for code in [24, 19, 32, 2] {
+        c.send(Request::KeyTap { code });
+    }
+    let card = wait_for("long enough", || {
+        c.state().join.filter(|j| j.password == "password1")
+    });
+    assert!(card.ready, "the short one was refused and the card stayed");
+    assert!(!system.called("AddAndActivateConnection"));
+    c.join_tap("join");
     wait_for("made", || {
         system
             .called("AddAndActivateConnection ap subline-hotspot wpa-psk shared")
             .then_some(())
     });
+    {
+        let made = system.hotspot.lock().unwrap();
+        assert_eq!(
+            (made.ssid.as_str(), made.psk.as_str()),
+            (&*host, "password1")
+        );
+    }
     wait_for("up, by its name", || {
-        (tile(&c, "hotspot")? == (Some(true), "tablet".into())).then_some(())
+        (tile(&c, "hotspot")? == (Some(true), host.clone())).then_some(())
     });
-    let told = wait_for("its password told", || {
-        c.state()
-            .notification_list
-            .into_iter()
-            .find(|n| n.summary.starts_with("핫스팟을 만들었어요"))
-    });
-    assert_eq!(
-        told.body
-            .strip_prefix("비밀번호: ")
-            .map(|p| p.chars().count()),
-        Some(12),
-        "{told:?}"
+    assert!(
+        c.state().notification_list.is_empty(),
+        "nothing is told of the password: {:?}",
+        c.state().notification_list
     );
-    c.wait_still();
 
-    c.cc_tap("tile:hotspot");
+    let text = |name: &str| row(&c, name).map(|r| r.text);
+    wait_for("the detail says what is set", || {
+        (text("이름")? == host && text("비밀번호")? == "•".repeat(9)).then_some(())
+    });
+    assert!(c.cc().rows.iter().any(|r| r.kind == "qr"), "{:?}", c.cc());
+    c.wait_still();
+    c.keep_still("hotspot-detail");
+    c.cc_tap("row:비밀번호");
+    wait_for("the password looked at", || {
+        (text("비밀번호")? == "password1").then_some(())
+    });
+
+    c.cc_tap("switch");
     wait_for("stopped", || {
         system
             .called("DeactivateConnection /org/freedesktop/NetworkManager/ActiveConnection/2")
             .then_some(())
     });
     wait_for("down", || {
-        (tile(&c, "hotspot")?.0 == Some(false)).then_some(())
+        (tile(&c, "hotspot")? == (Some(false), "꺼짐".into())).then_some(())
     });
     c.wait_still();
 
-    c.cc_tap("tile:hotspot");
+    c.cc_tap("switch");
+    let card = hotspot_card(&c, "confirm");
+    assert!(
+        card.ready && card.hits.iter().all(|h| h.name != "password"),
+        "only asked: {card:?}"
+    );
+    c.keep_still("hotspot-confirm");
+    c.join_tap("join");
     wait_for("its saved connection again", || {
         system
             .called("ActivateConnection /org/freedesktop/NetworkManager/Settings/2 /")
             .then_some(())
     });
     wait_for("up again", || {
-        (tile(&c, "hotspot")?.0 == Some(true)).then_some(())
+        (tile(&c, "hotspot")? == (Some(true), host.clone())).then_some(())
     });
+    c.wait_still();
+
+    c.cc_tap("row:이름과 비밀번호 바꾸기…");
+    let card = hotspot_card(&c, "change");
+    assert_eq!(
+        (card.name.as_str(), card.password.as_str()),
+        (&*host, "password1")
+    );
+    c.join_tap("name");
+    wait_for("the name typed into", || {
+        (c.state().join?.focus == "name").then_some(())
+    });
+    for code in std::iter::repeat_n(14, host.len()).chain([46, 30, 33, 18]) {
+        c.send(Request::KeyTap { code });
+    }
+    wait_for("named anew", || {
+        (c.state().join?.name == "cafe").then_some(())
+    });
+    c.join_tap("join");
+    wait_for("saved, and started again as it", || {
+        (system.called("Update uuid-of-subline-hotspot cafe ap")
+            && system
+                .calls()
+                .iter()
+                .filter(|c| c.starts_with("ActivateConnection"))
+                .count()
+                == 2)
+            .then_some(())
+    });
+    wait_for("up as the new name", || {
+        (tile(&c, "hotspot")? == (Some(true), "cafe".into()) && text("이름")? == "cafe")
+            .then_some(())
+    });
+    c.cc_tap("back");
+    wait_for("the tiles", || detail(&c).is_none().then_some(()));
+    c.keep_still("hotspot-tile-on");
     assert_eq!(
         system
             .calls()
@@ -1111,6 +1232,42 @@ fn the_hotspot_is_made_once_then_started_and_stopped() {
         "made once: {:?}",
         system.calls()
     );
+}
+
+#[test]
+fn the_hotspot_turns_on_at_once_with_no_wifi_to_lose() {
+    let (c, system) = hotspot_system(
+        "hotspot-offline",
+        services::Hotspot {
+            ap: true,
+            saved: true,
+            offline: true,
+            ..Default::default()
+        },
+    );
+    open(&c);
+    wait_for("NetworkManager read", || {
+        (tile(&c, "hotspot")?.0 == Some(false)).then_some(())
+    });
+    wait_for("the microphone's tile, which comes before it", || {
+        tile(&c, "microphone").map(|_| ())
+    });
+    c.cc_hold("tile:hotspot");
+    wait_for("its detail, as saved", || {
+        (row(&c, "이름")?.text == "tablet" && row(&c, "비밀번호")?.text == "•".repeat(12))
+            .then_some(())
+    });
+    c.wait_still();
+    c.cc_tap("switch");
+    wait_for("started with nothing asked", || {
+        system
+            .called("ActivateConnection /org/freedesktop/NetworkManager/Settings/2 /")
+            .then_some(())
+    });
+    assert!(c.state().join.is_none());
+    wait_for("up", || {
+        (tile(&c, "hotspot")? == (Some(true), "tablet".into())).then_some(())
+    });
 }
 
 #[test]

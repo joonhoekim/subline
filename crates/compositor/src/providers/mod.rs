@@ -26,6 +26,7 @@ use std::{
 
 use smithay::reexports::calloop::{LoopHandle, channel};
 use subline_services::radio::{Phase, Step};
+use subline_services::wifi::Passphrase;
 use subline_sysinfo as sysinfo;
 
 pub use calendar::Agenda;
@@ -93,7 +94,7 @@ impl Consumer {
             Consumer::TopBarAudio => (&[Audio], Duration::from_secs(5)),
             Consumer::ControlCenter => (
                 &[
-                    Battery, Backlight, Network, Bluetooth, Audio, Power, Media, Vpn,
+                    Battery, Backlight, Network, Bluetooth, Audio, Power, Media, Vpn, Hotspot,
                 ],
                 Duration::from_secs(2),
             ),
@@ -140,9 +141,11 @@ pub enum Domain {
     Sensors,
     /// NetworkManager's saved VPN connections and which are up: only while control center shows.
     Vpn,
+    /// The hotspot's saved name and password: only while control center shows.
+    Hotspot,
 }
 
-const DOMAINS: usize = 14;
+const DOMAINS: usize = 15;
 const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Battery,
     Domain::Backlight,
@@ -158,6 +161,7 @@ const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Tray,
     Domain::Sensors,
     Domain::Vpn,
+    Domain::Hotspot,
 ];
 
 /// How often each domain is to be read; None while nobody shows it.
@@ -389,11 +393,8 @@ pub enum Update {
     Failed(Failure),
     /// How a radio's switch is going.
     Turn(Radio, Step),
-    /// The hotspot's connection was made: its name and password, to be told.
-    HotspotMade {
-        ssid: String,
-        password: String,
-    },
+    /// The hotspot as NetworkManager has it saved; none before it is first made.
+    Hotspot(Option<subline_services::nm::HotspotSaved>),
 }
 
 impl Update {
@@ -411,25 +412,24 @@ impl Update {
             Update::Calendar(_) => Domain::Calendar,
             Update::WifiList(_) => Domain::WifiList,
             Update::Vpns(_) => Domain::Vpn,
+            Update::Hotspot(_) => Domain::Hotspot,
             Update::Tray(_) => Domain::Tray,
             Update::Sound(_) => Domain::Sound,
-            Update::Busy(..)
-            | Update::Failed(_)
-            | Update::Turn(..)
-            | Update::HotspotMade { .. } => return None,
+            Update::Busy(..) | Update::Failed(_) | Update::Turn(..) => return None,
         })
     }
 }
 
 /// The domains each thread reads. Without the control thread (headless, the greeter) the sampler
 /// reads the network and Bluetooth from sysfs; with it, Bluetooth comes by BlueZ's signals.
-const CONTROL: [Domain; 6] = [
+const CONTROL: [Domain; 7] = [
     Domain::Network,
     Domain::Audio,
     Domain::Power,
     Domain::WifiList,
     Domain::Sound,
     Domain::Vpn,
+    Domain::Hotspot,
 ];
 const SAMPLER: [Domain; 3] = [Domain::Battery, Domain::Backlight, Domain::Monitor];
 const SAMPLER_ALONE: [Domain; 5] = [
@@ -450,6 +450,8 @@ pub struct Providers {
     pub power: Power,
     pub wifi_list: WifiList,
     pub vpns: Vec<subline_services::nm::Vpn>,
+    /// The hotspot as it is saved, once read: none inside before it is first made.
+    pub hotspot_saved: Option<Option<subline_services::nm::HotspotSaved>>,
     pub sound: subline_services::audio::Audio,
     /// The networks and devices a command is under way on, by key.
     pub busy: Vec<String>,
@@ -492,6 +494,7 @@ impl Default for Providers {
             power: Power::default(),
             wifi_list: WifiList::default(),
             vpns: Vec::new(),
+            hotspot_saved: None,
             sound: Default::default(),
             busy: Vec::new(),
             failures: Vec::new(),
@@ -558,9 +561,36 @@ impl Providers {
                 on,
                 scan: on && self.watching(Consumer::BluetoothDetail) > 0,
             },
-            Radio::Hotspot => SystemCommand::Hotspot(on),
+            Radio::Hotspot => SystemCommand::Hotspot { on, make: None },
         };
-        if !self.send(command) {
+        self.turn_by(radio, on, command)
+    }
+
+    /// The hotspot made as named and turned on, its first time.
+    pub fn hotspot_make(&mut self, ssid: String, password: Passphrase) -> bool {
+        let command = SystemCommand::Hotspot {
+            on: true,
+            make: Some((ssid, password)),
+        };
+        self.turn_by(Radio::Hotspot, true, command)
+    }
+
+    /// The saved hotspot named and secured anew. Up, it starts again and shows on its way.
+    pub fn hotspot_change(&mut self, ssid: String, password: Passphrase) -> bool {
+        let command = SystemCommand::HotspotChange { ssid, password };
+        if self.network.hotspot == Some(true) {
+            self.turn_by(Radio::Hotspot, true, command)
+        } else {
+            self.send(command)
+        }
+    }
+
+    fn turn_by(&mut self, radio: Radio, on: bool, command: SystemCommand) -> bool {
+        if self
+            .turning(radio)
+            .is_some_and(|t| t.phase == Phase::Turning)
+            || !self.send(command)
+        {
             return false;
         }
         self.turning[radio as usize] = Some(RadioTurn {
@@ -721,6 +751,7 @@ impl Providers {
                 put(&mut self.wifi_list, w)
             }
             Update::Vpns(v) => put(&mut self.vpns, v),
+            Update::Hotspot(h) => put(&mut self.hotspot_saved, Some(h)),
             Update::Tray(t) => {
                 let changed = *self.tray != *t;
                 self.tray = t;
@@ -738,7 +769,6 @@ impl Providers {
                 self.failures.push(failure);
                 true
             }
-            Update::HotspotMade { .. } => false,
             Update::Turn(radio, step) => {
                 let slot = &mut self.turning[radio as usize];
                 match step {
@@ -855,15 +885,6 @@ impl Subline {
         let top_bar_only =
             domain == Some(Domain::Monitor) && self.providers.watching(Consumer::Monitor) == 0;
         let before = top_bar_only.then(|| self.top_bar_readings());
-        if let Update::HotspotMade { ssid, password } = &update {
-            use subline_i18n::tr;
-            self.notes_post(
-                &tr!("control-hotspot"),
-                &tr!("control-hotspot-made", ssid = ssid.as_str()),
-                &tr!("control-hotspot-password", password = password.as_str()),
-                None,
-            );
-        }
         let changed = self.providers.apply(update);
         if changed
             && domain.is_none_or(|d| self.providers.interest.watched(d))
@@ -939,6 +960,7 @@ impl Subline {
                             (tr!("control-charge-limit"), tr!("control-change-failed"))
                         }
                         "vpn" => (tr!("control-vpn"), tr!("control-vpn-failed")),
+                        "hotspot" => (tr!("control-hotspot"), tr!("control-change-failed")),
                         _ => (tr!("control-sound"), tr!("control-change-failed")),
                     };
                     // What holds a shutdown back is named, where it says who it is.
