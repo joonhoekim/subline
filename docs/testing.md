@@ -244,7 +244,7 @@ subline msg pad-log off
 3. 새 이미지가 뜨면(`subline msg version`이 답하면) `tools/device-check.sh`를 돌린다. 운전 단계(`--intrusive`)도 바로 돌려도 된다. 잠겨 있으면 풀고 돌린 뒤 다시 잠근다.
 4. `report.md`의 실패를 고친다. 보이는 모습은 스크린샷으로 본다.
 
-`install.sh` 자체를 고쳤으면 `tools/session/install-selftest.sh`를 돌린다. mount·PID namespace에서 `/usr`, `/etc`, `/var`를 overlay로 덮고 `systemctl`을 기록만 하는 것으로 바꿔, 새 기기(greetd의 원래 설정, GDM)에서 설치, `enable`, `[initial_session]`을 넣은 뒤의 업데이트, `greeter`, `rollback`, `uninstall`까지 돌려 본다. 기기의 파일과 세션에는 닿지 않는다. 세션 다시 시작은 그 안에서 보지 못하므로 기기에서 한 번 `install.sh`로 본다. selftest는 Debian 쪽만 본다(어느 기기에서든 `SUBLINE_INSTALL_DISTRO=debian`). `install-nixos.sh`를 고쳤으면 NixOS 기기에서 `install.sh --flake DIR -- --override-input subline git+file://$PWD`로 한 번 깔아 본다.
+`install.sh` 자체를 고쳤으면 `tools/session/install-selftest.sh`를 돌린다. mount·PID namespace에서 `/usr`, `/etc`, `/var`를 overlay로 덮고 `systemctl`과 `udevadm`을 기록만 하는 것으로 바꿔, 새 기기(greetd의 원래 설정, GDM)에서 설치, `enable`, `[initial_session]`을 넣은 뒤의 업데이트, `greeter`, `rollback`, `uninstall`까지 돌려 본다. 기기의 파일과 세션에는 닿지 않는다. 세션 다시 시작은 그 안에서 보지 못하므로 기기에서 한 번 `install.sh`로 본다. selftest는 Debian 쪽만 본다(어느 기기에서든 `SUBLINE_INSTALL_DISTRO=debian`). `install-nixos.sh`를 고쳤으면 NixOS 기기에서 `install.sh --flake DIR -- --override-input subline git+file://$PWD`로 한 번 깔아 본다.
 
 ### 제자리 다시 시작
 

@@ -12,6 +12,7 @@ greeter_user=_greetd
 greeter_units="pipewire.service pipewire.socket pipewire-pulse.service pipewire-pulse.socket
     wireplumber.service filter-chain.service"
 bins="/usr/local/bin/subline /usr/local/bin/subline-settings"
+touchpad_rule=/etc/udev/rules.d/71-subline-touchpad.rules
 
 # source destination mode
 files="
@@ -26,7 +27,16 @@ tools/session/subline-session.target /usr/local/lib/systemd/user/subline-session
 tools/session/subline-portals.conf /etc/xdg/xdg-desktop-portal/subline-portals.conf 644
 tools/session/xdpw-subline.ini /etc/xdg/xdg-desktop-portal-wlr/subline 644
 tools/session/pam.d/subline /etc/pam.d/subline 644
+tools/session/71-subline-touchpad.rules $touchpad_rule 644
 "
+
+# udev reads its rules again and goes over the touchpads there are: the seat's user gets, or
+# loses, the right to read them (touchpad.edge_continue) without the cover taken off and on.
+touchpads_again() {
+    sudo udevadm control --reload
+    sudo udevadm trigger --action=change --subsystem-match=input --property-match=ID_INPUT_TOUCHPAD=1
+    sudo udevadm settle
+}
 
 greeter_home() { getent passwd "$greeter_user" | cut -d: -f6; }
 current_dm() { basename "$(readlink /etc/systemd/system/display-manager.service 2>/dev/null)" .service; }
@@ -70,11 +80,14 @@ install_all() {
             [ ! -e "$bin" ] || sudo cp -p "$bin" "$bin.prev"
         done
     fi
+    touchpads=true
+    ! cmp -s "$here/71-subline-touchpad.rules" "$touchpad_rule" || touchpads=false
     while read -r src dest mode; do
         [ -z "$src" ] || cmp -s "$root/$src" "$dest" || sudo install -p -D -m "$mode" "$root/$src" "$dest"
     done <<FILES
 $files
 FILES
+    if $touchpads; then touchpads_again; fi
     # greetd's config is written once; after that it is the admin's (greeter writes it again).
     if [ ! -f "$greetd.dist" ]; then
         sudo cp "$greetd" "$greetd.dist"
@@ -160,6 +173,7 @@ uninstall() {
     done <<FILES
 $files
 FILES
+    touchpads_again
     home=$(greeter_home)
     for unit in $greeter_units; do
         link=$home/.config/systemd/user/$unit

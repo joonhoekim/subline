@@ -29,7 +29,8 @@ tools/session/install.sh enable     # 다음 부팅부터 지금의 로그인 �
 다음 로그인부터. 바뀐 파일만 바꾸고, 세션은 그것이 도는 바이너리가 바뀌었을 때만 다시 시작한다. 끝에 지은 커밋과 빌드 시각을 찍는다.
 
 `/usr/local/bin`에 바이너리와 `subline-session`, `/usr/share/wayland-sessions/subline.desktop`,
-`/etc/xdg/xdg-desktop-portal/subline-portals.conf`, `/etc/pam.d/subline` 등을 둔다. `/etc/greetd/config.toml`은
+`/etc/xdg/xdg-desktop-portal/subline-portals.conf`, `/etc/pam.d/subline`,
+`/etc/udev/rules.d/71-subline-touchpad.rules`([터치패드를 읽을 권한](#터치패드를-읽을-권한)) 등을 둔다. `/etc/greetd/config.toml`은
 처음 설치할 때만 쓴다(subline이 로그인 화면, greetd의 원래 것은 `config.toml.dist`). 그 뒤로는 손으로 고쳐도(`[initial_session]` 등)
 업데이트가 건드리지 않는다. 레포의 `greetd.toml`이 바뀌었으면 `install.sh greeter subline`으로 받는다.
 
@@ -117,4 +118,4 @@ programs.subline = {
 
 ## 터치패드를 읽을 권한
 
-`touchpad.edge_continue`(가장자리에서 스크롤 잇기)는 터치패드의 이벤트 노드를 직접 읽는다([입력](design/input.md)). NixOS 모듈은 `71-subline-touchpad.rules`를 깔아 자리에 앉은 사용자에게 터치패드만 읽게 한다(`nixos-rebuild switch` 뒤 커버를 다시 붙이거나 다시 시작해야 이미 붙어 있던 터치패드에 걸린다). Debian 설치 스크립트는 아직 깔지 않는다: `sudo install -m 644 tools/session/71-subline-touchpad.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger -s input`. 읽을 수 있는지는 설정을 켠 뒤 `subline msg inputs`의 `contacts`로 본다. `tools/dev/swap.sh`는 바이너리만 바꾸므로 규칙이 아직 없으면 `contacts`가 false다.
+`touchpad.edge_continue`(가장자리에서 스크롤 잇기)는 터치패드의 이벤트 노드를 직접 읽는다([입력](design/input.md)). 권한은 udev의 `uaccess`로 준다(사람 결정): `71-subline-touchpad.rules`가 자리에 앉은 사용자에게 터치패드만(키보드는 아니다) 읽게 한다. NixOS 모듈이 그 규칙을 깔고(`nixos-rebuild switch` 뒤 커버를 다시 붙이거나 다시 시작해야 이미 붙어 있던 터치패드에 걸린다), Debian에서는 `tools/session/install.sh`가 `/etc/udev/rules.d/`에 깔고 규칙이 새로 놓이거나 바뀌었을 때 udev에 규칙을 다시 읽히고 터치패드만 다시 훑게 한다(`udevadm trigger`, `ID_INPUT_TOUCHPAD=1`). `uninstall`은 규칙을 지우고 같은 것을 해 권한을 거둔다. 읽을 수 있는지는 설정을 켠 뒤 `subline msg inputs`의 `contacts`로 본다. `tools/dev/swap.sh`는 바이너리만 바꾸므로 규칙이 아직 없으면 `contacts`가 false다.
