@@ -163,7 +163,7 @@ where
 }
 
 pub const MENU_W: i32 = 220;
-pub const MENU_PAD: i32 = 6;
+pub const MENU_PAD: i32 = SPACE_S;
 const MENU_TITLE: i32 = 40;
 const MENU_ROW: i32 = 56;
 /// Between a menu and what it is for.

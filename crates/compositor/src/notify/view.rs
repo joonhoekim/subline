@@ -31,8 +31,7 @@ pub(super) const EMPTY_H: i32 = 96;
 pub(super) const PEEK: i32 = 10;
 pub(super) const GROUP_HEADER: i32 = 30;
 pub(super) const COUNT_H: i32 = 20;
-/// A window waiting for attention: between its rows, and the app's icon in a row.
-pub(super) const ROW_GAP: i32 = 6;
+/// The app's icon in the row of a window waiting for attention.
 pub(super) const ROW_ICON: i32 = 24;
 /// The arrows' choice, around what it chose.
 const CHOSEN_RING: i32 = 3;
@@ -475,7 +474,7 @@ impl crate::panel::Panel {
         let rows: Vec<Rectangle<i32, Logical>> = (0..rows as i32)
             .map(|i| {
                 Rectangle::new(
-                    loc + Point::from((LIST_PAD, first + i * (ROW + ROW_GAP))),
+                    loc + Point::from((LIST_PAD, first + i * (ROW + SPACE_XS))),
                     (width, ROW).into(),
                 )
             })

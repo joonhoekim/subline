@@ -1,6 +1,7 @@
 mod common;
 
 use common::Compositor;
+use subline_desktop::theme::{SPACE_L, SPACE_S, SPACE_XS};
 use subline_ipc::{Action, View};
 
 /// The edge traces were recorded in portrait, the panel's native orientation.
@@ -466,8 +467,12 @@ fn a_click_on_each_of_the_top_bars_left_does_its_own() {
     });
     compositor.wait_still();
     assert_eq!(where_now(&compositor), (View::Cell, false));
-    // One grid: the circle at x 16..36, the 3×3 cells at 46..68.
-    click_at(&compositor, 26.0, 16.0);
+    // One grid: home's circle 20 wide, then the 3×3 cells 22 wide.
+    let circle = (SPACE_L + 10) as f64;
+    let cells = SPACE_L + 20 + SPACE_S;
+    let halfway = (cells - SPACE_S / 2) as f64;
+    let cells = (cells + 11) as f64;
+    click_at(&compositor, circle, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Home, false),
@@ -480,25 +485,25 @@ fn a_click_on_each_of_the_top_bars_left_does_its_own() {
         "and again back; the corner is the circle's"
     );
 
-    click_at(&compositor, 57.0, 16.0);
+    click_at(&compositor, cells, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Overview, false),
         "the cells open the overview"
     );
-    click_at(&compositor, 57.0, 16.0);
+    click_at(&compositor, cells, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Cell, false),
         "and again leave it"
     );
-    click_at(&compositor, 42.0, 16.0);
+    click_at(&compositor, halfway + 1.0, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Overview, false),
         "past halfway to the cells is theirs"
     );
-    click_at(&compositor, 26.0, 16.0);
+    click_at(&compositor, circle, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Home, false),
@@ -544,31 +549,35 @@ fn a_click_on_the_grids_number_opens_the_whole_grid() {
         .config(common::TWO_STAGES)
         .start();
     compositor.wait_still();
-    // Two grids: the circle at x 16..36, grid 1's number at 46..66, the cells at 72..94.
-    click_at(&compositor, 56.0, 16.0);
+    // Two grids: home's circle 20 wide, then grid 1's number 20 wide, then its cells.
+    let number = SPACE_L + 20 + SPACE_S;
+    let cells = number + 20 + SPACE_XS;
+    let halfway = (cells - SPACE_XS / 2) as f64;
+    let (number, cells) = ((number + 10) as f64, (cells + 11) as f64);
+    click_at(&compositor, number, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Overview, true),
         "the number opens the whole grid"
     );
-    click_at(&compositor, 83.0, 16.0);
+    click_at(&compositor, cells, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Overview, false),
         "the cells step in to the overview"
     );
-    click_at(&compositor, 56.0, 16.0);
+    click_at(&compositor, number, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Overview, true),
         "the number steps out again"
     );
-    click_at(&compositor, 56.0, 16.0);
+    click_at(&compositor, number, 16.0);
     assert!(
         where_now(&compositor).0 != View::Overview,
         "and again leaves it"
     );
-    click_at(&compositor, 68.0, 16.0);
+    click_at(&compositor, halfway - 1.0, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Overview, true),
@@ -576,7 +585,7 @@ fn a_click_on_the_grids_number_opens_the_whole_grid() {
     );
     compositor.action(Action::Overview);
     compositor.wait_still();
-    click_at(&compositor, 70.0, 16.0);
+    click_at(&compositor, halfway + 1.0, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Overview, false),
@@ -610,29 +619,31 @@ fn fitted_the_overview_is_the_whole_grid_and_one_stage() {
         "and opens it again from home"
     );
 
-    // Two grids on a wide display: grid 1's number at 46..66, the cells at 72..94.
+    // Two grids on a wide display: grid 1's number 20 wide after the circle, then its cells.
     let compositor = Compositor::new("1520x952,1280x720")
         .config("version = 1\n[overview]\nfit = true\n")
         .start();
     compositor.wait_still();
-    click_at(&compositor, 56.0, 16.0);
+    let number = SPACE_L + 20 + SPACE_S;
+    let (number, cells) = ((number + 10) as f64, (number + 20 + SPACE_XS + 11) as f64);
+    click_at(&compositor, number, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Overview, true),
         "the number opens the overview"
     );
-    click_at(&compositor, 56.0, 16.0);
+    click_at(&compositor, number, 16.0);
     assert!(
         where_now(&compositor).0 != View::Overview,
         "and again leaves it"
     );
-    click_at(&compositor, 83.0, 16.0);
+    click_at(&compositor, cells, 16.0);
     assert_eq!(
         where_now(&compositor),
         (View::Overview, true),
         "the cells open the same overview"
     );
-    click_at(&compositor, 83.0, 16.0);
+    click_at(&compositor, cells, 16.0);
     assert!(where_now(&compositor).0 != View::Overview, "and leave it");
 }
 

@@ -9,7 +9,7 @@ use crate::{
     look::pal,
     providers::{Bluetooth, MonitorSample, Network, Providers},
     text::{Label, Paint},
-    theme::{FONT, FONT_LABEL, FONT_SMALL},
+    theme::{FONT, FONT_LABEL, FONT_SMALL, SPACE_M},
 };
 
 /// Under this much charge, off the charger, the battery is shown red.
@@ -20,7 +20,6 @@ const DIM: f64 = 0.3;
 const OWN: i32 = 15;
 const GLYPH_GAP: i32 = 7;
 const PERCENT_GAP: i32 = 3;
-const CLOCK_GAP: i32 = 14;
 /// A frame around readings: how high, and its corners where the look's are round.
 const FRAME_H: i32 = 22;
 pub const FRAME_R: i32 = 7;
@@ -749,9 +748,9 @@ impl Status {
             } else {
                 Piece::Text(percent, FONT_LABEL, pal().white)
             };
-            pieces.push((piece, CLOCK_GAP));
+            pieces.push((piece, SPACE_M));
         } else if let Some(last) = pieces.last_mut() {
-            last.1 = CLOCK_GAP;
+            last.1 = SPACE_M;
         }
         let clock = if crate::parts::figured() {
             Piece::Numeral(&self.clock, CLOCK_PITCH, pal().lit)
@@ -809,7 +808,7 @@ impl Status {
                 monitor_w - group + between
             };
             let w = start + each + inner + group;
-            if width + w + CLOCK_GAP > room {
+            if width + w + SPACE_M > room {
                 break;
             }
             if self.frame == Frame::Group && monitor_w > 0 {
@@ -841,7 +840,7 @@ impl Status {
             placed.push((Piece::Frame, centered((monitor_w, FRAME_H).into(), 0)));
         }
         let mut at = if monitor_w > 0 {
-            monitor_w + CLOCK_GAP
+            monitor_w + SPACE_M
         } else {
             0
         };

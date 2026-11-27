@@ -36,9 +36,6 @@ const CELL_GAP: i32 = 2;
 /// The tray's dot, while an item asks for attention; a finger takes it this much wider.
 const TRAY_DOT: i32 = 8;
 const TRAY_HIT: i32 = 10;
-/// Between a grid's number and its cells, and between one grid and the next.
-const BADGE_GAP: i32 = 6;
-const GRID_GAP: i32 = 10;
 /// "+k" for the display's grids left out.
 const MORE_W: i32 = 24;
 
@@ -143,7 +140,7 @@ fn fit_others(others: &[&GridFacts], current: i32, room: i32) -> (usize, bool) {
     let full: i32 = current
         + others
             .iter()
-            .map(|o| GRID_GAP + BOX + BADGE_GAP + map_width(o.size))
+            .map(|o| SPACE_S + BOX + SPACE_XS + map_width(o.size))
             .sum::<i32>();
     if full <= room {
         return (others.len(), true);
@@ -152,14 +149,14 @@ fn fit_others(others: &[&GridFacts], current: i32, room: i32) -> (usize, bool) {
     let mut kept = 0;
     for i in 0..others.len() {
         let more = if i + 1 < others.len() {
-            GRID_GAP + MORE_W
+            SPACE_S + MORE_W
         } else {
             0
         };
-        if used + GRID_GAP + BOX + more > room {
+        if used + SPACE_S + BOX + more > room {
             break;
         }
-        used += GRID_GAP + BOX;
+        used += SPACE_S + BOX;
         kept += 1;
     }
     (kept, false)
@@ -208,7 +205,7 @@ fn left(
     let y = view.loc.y + (TOP_BAR_H - ICON) / 2;
     let home = Rectangle::new((view.loc.x + SPACE_L, y).into(), (ICON, ICON).into());
     let active = layout.current_cell();
-    let after_home = home.loc.x + home.size.w + 10;
+    let after_home = home.loc.x + home.size.w + SPACE_S;
     let boxes_y = view.loc.y + (TOP_BAR_H - BOX) / 2;
     let others: Vec<&GridFacts> = match settings.choice("top_bar.grid_map") {
         "all" => facts
@@ -218,7 +215,7 @@ fn left(
             .collect(),
         _ => Vec::new(),
     };
-    let badge_w = if facts.grids > 1 { BOX + BADGE_GAP } else { 0 };
+    let badge_w = if facts.grids > 1 { BOX + SPACE_XS } else { 0 };
     let current_w = badge_w + map_width(layout.grid());
     let (kept, with_cells) = fit_others(
         &others,
@@ -239,19 +236,19 @@ fn left(
         match other {
             None => {
                 here_x = x;
-                x += current_w + GRID_GAP;
+                x += current_w + SPACE_S;
             }
             Some(o) => {
                 let badge = Rectangle::new((x, boxes_y).into(), (BOX, BOX).into());
                 let cells = match with_cells {
-                    true => cells_at(x + BOX + BADGE_GAP, view.loc.y, o.size)
+                    true => cells_at(x + BOX + SPACE_XS, view.loc.y, o.size)
                         .into_iter()
                         .zip(0..)
                         .map(|(r, i)| (r, o.used.get(i).copied().unwrap_or(false)))
                         .collect(),
                     false => Vec::new(),
                 };
-                x = cells.last().map_or(x + BOX, |(r, _)| r.loc.x + r.size.w) + GRID_GAP;
+                x = cells.last().map_or(x + BOX, |(r, _)| r.loc.x + r.size.w) + SPACE_S;
                 others_shown.push(OtherGrid { grid, badge, cells });
             }
         }
