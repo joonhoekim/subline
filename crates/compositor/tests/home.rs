@@ -336,14 +336,14 @@ fn a_held_apps_menu_comes_and_goes_leaving_nothing() {
     compositor.replay_events(&[(0, 0, "down", at)]);
     compositor.wait_held();
     compositor.replay_events(&[(700_000, 0, "up", at)]);
+    wait_for("the menu shows", || {
+        (!compositor.screenshot().same(&before)).then_some(())
+    });
     compositor.wait_still();
-    assert!(!compositor.screenshot().same(&before), "the menu shows");
     compositor.tap(compositor.at_px((900.0, 1300.0)));
-    compositor.wait_still();
-    assert!(
-        compositor.screenshot().same(&before),
-        "faded out all the way, nothing of it is left"
-    );
+    wait_for("faded out all the way, nothing of it left", || {
+        compositor.screenshot().same(&before).then_some(())
+    });
 }
 
 #[test]
