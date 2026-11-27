@@ -2,7 +2,7 @@
 
 [← 설계 문서](../design.md)
 
-(2026-11-05 사람: "zwlr_virtual_pointer_manager_v1 같은, 원격접속을 위한 기능 지원도 추가해두려고 해." 같은 날 "다른 브랜치 만들어서, 컬러피커와 원격접속 처리하자." [미결 질문](open-questions.md)의 "작은 프로토콜"에 있던 virtual-pointer를 여기로 옮겼다. 따로 적지 않은 것은 모두 \[잠정\]이고 정할 것은 [주인이 모아 볼 것](../owner-review.md) 62에 있다.)
+(2026-11-05 사람: "zwlr_virtual_pointer_manager_v1 같은, 원격접속을 위한 기능 지원도 추가해두려고 해." 같은 날 "다른 브랜치 만들어서, 컬러피커와 원격접속 처리하자." [미결 질문](open-questions.md)의 "작은 프로토콜"에 있던 virtual-pointer를 여기로 옮겼다. 따로 적지 않은 것은 모두 \[잠정\]이고, 그 다음에 할 것은 사람이 미뤘다([미결 질문](open-questions.md)).)
 
 다른 기계에서 subline 세션을 보고 움직인다. subline은 원격 서버를 갖지 않는다: 이미 있는 서버가 쓰는 Wayland 프로토콜을 내놓는다. 첫 대상은 [wayvnc](https://github.com/any1/wayvnc)(VNC, wlroots 컴포지터용)이다. 깔고 띄우는 것은 사람의 몫이다([설치](../install.md#어디서든-같은-것)).
 
@@ -39,7 +39,7 @@
 
 ## 남은 것
 
-- 표시를 눌러 control center에서 그 클라이언트를 보고 끊기 \[잠정\]. 화면 공유 중 표시([포털](portal.md)의 \[미결\])와 같은 자리를 쓸 수 있다.
+- 표시를 눌러 control center에서 그 클라이언트를 보고 끊기 \[미결\]: 미룬 것 가운데 첫 후보다. 화면 공유 중 표시([포털](portal.md)의 \[미결\])와 같은 자리를 쓸 수 있다.
 - 키보드만 쓰는 원격(가상 키보드만 있는 클라이언트)은 표시하지 않는다.
 - RemoteDesktop 포털과 libei(RustDesk, KRdp 같은 포털을 쓰는 원격 앱). xdpw에 없으므로 subline의 포털 백엔드가 맡아야 한다 \[미결\].
 - 화면 없이 원격으로만 쓰는 세션(가상 디스플레이) \[미결\].
