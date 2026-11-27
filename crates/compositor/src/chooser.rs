@@ -73,11 +73,20 @@ struct Open {
     cards: Vec<Card>,
     at: usize,
     reveal: Reveal,
-    /// Who asked and how to answer; none once answered, while the sheet goes down.
-    answer: Option<(Answer, usize)>,
-    touch: Option<SheetTouch>,
+    stage: Stage,
     /// Displays whose picture is still to be taken.
     thumbs: Vec<Output>,
+}
+
+enum Stage {
+    /// How to answer whoever asked (`who`), and the finger on the sheet if one is.
+    Asking {
+        answer: Answer,
+        who: usize,
+        touch: Option<SheetTouch>,
+    },
+    /// Answered: on its way down.
+    Going,
 }
 
 #[derive(Default)]
@@ -170,6 +179,17 @@ pub enum Key {
 }
 
 impl Open {
+    fn asking(&self) -> bool {
+        matches!(self.stage, Stage::Asking { .. })
+    }
+
+    fn touch(&self) -> Option<&SheetTouch> {
+        match &self.stage {
+            Stage::Asking { touch, .. } => touch.as_ref(),
+            Stage::Going => None,
+        }
+    }
+
     fn counts(&self) -> (usize, usize) {
         let displays = self
             .cards
@@ -192,11 +212,10 @@ impl Open {
 
     /// Answers, and the sheet goes down.
     fn answer(&mut self, target: Option<ShareTarget>, velocity: f64, now: Instant, omega: f64) {
-        if let Some((answer, _)) = self.answer.take() {
+        if let Stage::Asking { answer, .. } = std::mem::replace(&mut self.stage, Stage::Going) {
             tracing::info!(?target, "screen share picked");
             answer(target);
         }
-        self.touch = None;
         self.reveal.go(false, velocity, now, omega);
     }
 
@@ -209,14 +228,14 @@ impl Open {
 impl Chooser {
     /// Up and not yet answered.
     pub fn is_open(&self) -> bool {
-        self.open.as_ref().is_some_and(|o| o.answer.is_some())
+        self.open.as_ref().is_some_and(Open::asking)
     }
 
     /// Up and not yet answered on `output`.
     pub fn up_on(&self, output: &Output) -> bool {
         self.open
             .as_ref()
-            .is_some_and(|o| o.answer.is_some() && &o.output == output)
+            .is_some_and(|o| o.asking() && &o.output == output)
     }
 
     pub fn animating(&self) -> bool {
@@ -226,7 +245,7 @@ impl Chooser {
     pub fn tick(&mut self, now: Instant) {
         if let Some(open) = &mut self.open
             && open.reveal.settled(now, SETTLED)
-            && open.answer.is_none()
+            && !open.asking()
             && open.reveal.target() == 0.0
         {
             self.open = None;
@@ -234,15 +253,15 @@ impl Chooser {
     }
 
     pub fn claims(&self, output: &Output, event: TouchEvent) -> bool {
-        let Some(open) = self.open.as_ref().filter(|o| o.answer.is_some()) else {
+        let Some(open) = self.open.as_ref().filter(|o| o.asking()) else {
             return false;
         };
         match event {
-            TouchEvent::Down { .. } => open.touch.is_none() && &open.output == output,
+            TouchEvent::Down { .. } => open.touch().is_none() && &open.output == output,
             TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
-                open.touch.as_ref().is_some_and(|t| t.track.slot == slot)
+                open.touch().is_some_and(|t| t.track.slot == slot)
             }
-            TouchEvent::Cancel => open.touch.is_some(),
+            TouchEvent::Cancel => open.touch().is_some(),
             TouchEvent::Frame => false,
         }
     }
@@ -258,8 +277,11 @@ impl Chooser {
                 let sheet = open.sheet(cx, now);
                 let card = sheet.cards.iter().position(|r| r.to_f64().contains(pos));
                 let from = open.reveal.value(now);
+                let Stage::Asking { touch, .. } = &mut open.stage else {
+                    return;
+                };
                 open.reveal.hold(from);
-                open.touch = Some(SheetTouch {
+                *touch = Some(SheetTouch {
                     track: TouchTrack::new(slot, pos, cx.config.velocity_window_us),
                     from,
                     card,
@@ -270,7 +292,12 @@ impl Chooser {
                 let pos = cx.at(x, y);
                 let threshold = cx.mm(cx.config.move_threshold_mm);
                 let away = (open.sheet(cx, now).rect.size.h + MARGIN + cx.insets.bottom) as f64;
-                let Some(touch) = &mut open.touch else { return };
+                let Stage::Asking {
+                    touch: Some(touch), ..
+                } = &mut open.stage
+                else {
+                    return;
+                };
                 touch.track.last = pos;
                 touch.track.lock_axis(threshold, Axis::Vertical);
                 if touch.track.axis.is_some() {
@@ -284,7 +311,10 @@ impl Chooser {
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some(touch) = open.touch.take() else {
+                let Stage::Asking { touch, .. } = &mut open.stage else {
+                    return;
+                };
+                let Some(touch) = touch.take() else {
                     return;
                 };
                 cx.redraw();
@@ -319,7 +349,9 @@ impl Chooser {
                 }
             }
             TouchEvent::Cancel => {
-                open.touch = None;
+                if let Stage::Asking { touch, .. } = &mut open.stage {
+                    *touch = None;
+                }
                 open.reveal.aim(true, now, omega);
                 cx.redraw();
             }
@@ -375,7 +407,7 @@ impl Chooser {
             if rect.loc.y + rect.size.h > bottom - PAD / 2 {
                 continue;
             }
-            let pressed = open.touch.as_ref().is_some_and(|t| t.card == Some(i));
+            let pressed = open.touch().is_some_and(|t| t.card == Some(i));
             let label_w = rect.size.w - 12;
             let text = paint.fit(&card.label, FONT_SMALL, label_w);
             let label = paint.label(&text, FONT_SMALL, pal().white, scale);
@@ -430,7 +462,7 @@ impl Chooser {
                     ));
                 }
             }
-            let color = if pressed || (i == open.at && open.touch.is_none()) {
+            let color = if pressed || (i == open.at && open.touch().is_none()) {
                 pal().raised
             } else {
                 pal().hole
@@ -463,7 +495,7 @@ impl Chooser {
     }
 
     pub fn state(&self, here: &Here, now: Instant) -> Option<ChooserState> {
-        let open = self.open.as_ref().filter(|o| o.answer.is_some())?;
+        let open = self.open.as_ref().filter(|o| o.asking())?;
         let sheet = open.sheet(here, now);
         let corner = here.viewport.loc;
         let cards = open
@@ -557,8 +589,11 @@ impl Subline {
             cards,
             at: 0,
             reveal,
-            answer: Some((answer, who)),
-            touch: None,
+            stage: Stage::Asking {
+                answer,
+                who,
+                touch: None,
+            },
             thumbs: thumbs.clone(),
         });
         for o in &thumbs {
@@ -574,8 +609,7 @@ impl Subline {
             .chooser
             .open
             .as_ref()
-            .and_then(|o| o.answer.as_ref())
-            .is_some_and(|(_, w)| *w == who)
+            .is_some_and(|o| matches!(o.stage, Stage::Asking { who: w, .. } if w == who))
         {
             self.chooser_cancel();
         }
@@ -583,7 +617,7 @@ impl Subline {
 
     pub fn chooser_cancel(&mut self) {
         let omega = self.recognizer.config.spring_omega;
-        if let Some(open) = self.chooser.open.as_mut().filter(|o| o.answer.is_some()) {
+        if let Some(open) = self.chooser.open.as_mut().filter(|o| o.asking()) {
             open.answer(None, 0.0, Instant::now(), omega);
             self.request_redraw();
         }
