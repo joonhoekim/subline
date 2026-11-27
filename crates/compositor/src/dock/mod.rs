@@ -609,6 +609,14 @@ impl Subline {
         })
     }
 
+    /// The dock at hand's place to drop a lifted tile, on screen.
+    pub fn dock_drop_place(&mut self) -> Option<Rectangle<f64, Logical>> {
+        let here = self.here_at_hand()?;
+        self.with_dock(&here, |dock, cx, scene, kit, _, _| {
+            Some(dock.layout(cx, scene, kit)?.drop?.0.to_f64())
+        })
+    }
+
     /// For IPC: where the dock at hand shows each drawer it lists, from 0, and the place to drop
     /// a lifted tile, from the display's corner.
     pub fn dock_drawers_state(&mut self) -> (Vec<(usize, [i32; 4])>, Option<[i32; 4]>) {

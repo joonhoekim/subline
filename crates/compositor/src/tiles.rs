@@ -11,9 +11,10 @@ use smithay::{
     backend::renderer::element::{
         solid::SolidColorBuffer, surface::WaylandSurfaceRenderElement, utils::RescaleRenderElement,
     },
-    desktop::{Space, Window, WindowSurfaceType},
+    desktop::{Window, WindowSurfaceType},
     utils::{Logical, Point, Rectangle, Size},
 };
+use subline_config::DrawerDrop;
 use subline_gesture::{TouchEvent, VelocityTracker, projected};
 use subline_ipc::View;
 
@@ -24,7 +25,7 @@ use crate::{
     displays::Desk,
     geom::ToSmithay,
     layout::Landing,
-    motion::{Motion, SETTLED_PX, Slide},
+    motion::{Motion, Reveal, SETTLED, SETTLED_PX, Slide},
     render::ShellElement,
     scene::Scene,
     state::Subline,
@@ -60,7 +61,61 @@ pub struct Tiles {
     carried: Option<Window>,
     /// Where a dock icon held over the overview would open its app.
     pub dock_target: Option<DropTarget>,
+    stowed: Option<Stowed>,
     line: Option<SolidColorBuffer>,
+}
+
+/// A window's tile let go over the dock, drawn as it leaves for its drawer.
+struct Stowed {
+    window: Window,
+    /// Where it was held up when let go, and how opaque.
+    from: Rectangle<f64, Logical>,
+    alpha: f32,
+    leaving: Leaving,
+    /// 1 as let go, 0 gone.
+    left: Reveal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Leaving {
+    /// Into the dock's place it was dropped on: down to that place's width, onto its middle.
+    Shrink(Rectangle<f64, Logical>),
+    Fade,
+}
+
+impl Leaving {
+    /// What `drawer.drop_effect` makes of a drop on the dock's place `to`: nothing with motion
+    /// off, and no shrinking with motion reduced.
+    fn of(effect: DrawerDrop, to: Rectangle<f64, Logical>) -> Option<Self> {
+        if crate::motion::off() {
+            return None;
+        }
+        match effect {
+            DrawerDrop::None => None,
+            DrawerDrop::Shrink if crate::motion::reduced() => Some(Leaving::Fade),
+            DrawerDrop::Shrink => Some(Leaving::Shrink(to)),
+            DrawerDrop::Fade => Some(Leaving::Fade),
+        }
+    }
+
+    /// Where a tile let go at `from` is drawn with `left` of its way to go (1 to 0), and how
+    /// much of its opacity it keeps.
+    fn drawn(self, from: Rectangle<f64, Logical>, left: f64) -> (Rectangle<f64, Logical>, f32) {
+        let left = left.clamp(0.0, 1.0);
+        match self {
+            Leaving::Fade => (from, left as f32),
+            Leaving::Shrink(to) => {
+                let middle = |r: Rectangle<f64, Logical>| r.loc + r.size.downscale(2.0).to_point();
+                let small = (to.size.w / from.size.w.max(1.0)).min(1.0);
+                let size = from.size.upscale(small + (1.0 - small) * left);
+                let at = middle(to) + (middle(from) - middle(to)).upscale(left);
+                (
+                    Rectangle::new(at - size.downscale(2.0).to_point(), size),
+                    left.sqrt() as f32,
+                )
+            }
+        }
+    }
 }
 
 enum Grip {
@@ -152,6 +207,19 @@ impl Tiles {
             }) => Some(track.last),
             _ => None,
         }
+    }
+
+    /// `window`'s tile is on its way into a drawer, still drawn.
+    pub fn stows(&self, window: &Window) -> bool {
+        self.stowed.as_ref().is_some_and(|s| &s.window == window)
+    }
+
+    /// The window whose tile, on its way into a drawer, has just gone from the screen.
+    pub fn stowed_gone(&mut self, now: Instant) -> Option<Window> {
+        if !self.stowed.as_mut()?.left.settled(now, SETTLED) {
+            return None;
+        }
+        self.stowed.take().map(|s| s.window)
     }
 
     /// The lifted tile on screen, under the finger at the size it is held up at.
@@ -430,13 +498,19 @@ impl Subline {
                 }
             }
             TouchEvent::Up { .. } => {
-                let over_dock = self.lift_over_dock();
+                // Asked while the tile is still held: the dock shows its place only then.
+                let dock_place = self.lift_over_dock().then(|| self.dock_drop_place());
                 let Some(touch) = self.desk_mut().tiles.touch.take() else {
                     return;
                 };
                 let Claim { track, on } = touch;
                 match on {
-                    Grip::Lift(lift) if over_dock => self.lift_to_drawer(lift, track.last),
+                    Grip::Lift(lift) if dock_place.is_some() => {
+                        let place = dock_place
+                            .flatten()
+                            .unwrap_or(Rectangle::new(track.last, Size::default()));
+                        self.lift_to_drawer(lift, track.last, place)
+                    }
                     Grip::Lift(mut lift) => {
                         lift.velocity.0.push(t_us, track.last.x);
                         lift.velocity.1.push(t_us, track.last.y);
@@ -663,13 +737,35 @@ impl Subline {
             .is_some_and(|here| self.dock_covers(&here, pos))
     }
 
-    /// Let go over the dock: the window goes into a free drawer and the tiles left spring to their
-    /// places; a tile that is no window yet goes back to its place.
-    fn lift_to_drawer(&mut self, lift: Lift, pos: Point<f64, Logical>) {
+    /// Let go over the dock: the window goes into a free drawer, its tile leaving as
+    /// `drawer.drop_effect` has it for the dock's place `place`, and the tiles left spring to
+    /// their places; a tile that is no window yet goes back to its place.
+    fn lift_to_drawer(
+        &mut self,
+        lift: Lift,
+        pos: Point<f64, Logical>,
+        place: Rectangle<f64, Logical>,
+    ) {
         match lift.tile.window().cloned() {
             Some(window) => {
+                let now = Instant::now();
                 let (grid, drawer) = (self.grid_at_hand(), self.drawer_free());
+                let effect = self.settings.chosen::<DrawerDrop>("drawer.drop_effect");
+                let s = lift.scale.value(now);
+                let mut left = Reveal::at(1.0);
+                left.aim(false, now, self.recognizer.config.spring_omega);
+                self.desk_mut().tiles.stowed = Leaving::of(effect, place).map(|leaving| Stowed {
+                    window: window.clone(),
+                    from: Rectangle::new(pos + lift.grab.upscale(s), lift.size.upscale(s)),
+                    alpha: lifted_alpha(s),
+                    leaving,
+                    left,
+                });
                 self.tiles_change(grid, |s| s.drawer_put_window(drawer, &window));
+                // Out already, its drawer shows it: nothing leaves.
+                if !self.drawer_hides(&window) && self.desk_mut().tiles.stowed.take().is_some() {
+                    self.drawer_stowed(&window);
+                }
             }
             None => {
                 self.cue(crate::feedback::Cue::Refused);
@@ -920,6 +1016,7 @@ impl Tiles {
     pub fn animating(&self) -> bool {
         !self.shifts.is_empty()
             || self.snap.is_some()
+            || self.stowed.is_some()
             || matches!(&self.touch, Some(Claim { on: Grip::Lift(l), .. }) if l.scale.motion.is_moving())
     }
 
@@ -963,12 +1060,21 @@ impl Tiles {
                 ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0) as f32,
             ))
         });
+        if let Some(stowed) = &self.stowed {
+            let (rect, kept) = stowed.leaving.drawn(stowed.from, stowed.left.value(now));
+            elements.extend(lifted_elements(
+                renderer,
+                &stowed.window,
+                rect,
+                stowed.alpha * kept,
+                scale,
+            ));
+        }
         if let Some((tile, last, grab, size, s, _)) = &lifted {
             let rect = Rectangle::new(*last + grab.upscale(*s), size.upscale(*s));
             // A tile with no window yet is its card, which `coming_elements` draws held up.
             if let Some(window) = tile.window() {
                 elements.extend(lifted_elements(
-                    scene.space,
                     renderer,
                     window,
                     rect,
@@ -1096,13 +1202,46 @@ fn a_line_is_felt_reaching_a_third_or_a_half_not_leaving_it() {
     assert!(!crosses_a_mark(0.2, 0.3));
 }
 
+#[cfg(test)]
+#[test]
+fn a_tile_dropped_on_the_dock_leaves_as_the_setting_says() {
+    let from = Rectangle::new((100.0, 200.0).into(), (400.0, 300.0).into());
+    let to = Rectangle::new((650.0, 850.0).into(), (100.0, 100.0).into());
+    assert_eq!(Leaving::of(DrawerDrop::None, to), None);
+    assert_eq!(Leaving::of(DrawerDrop::Fade, to), Some(Leaving::Fade));
+    let shrink = Leaving::of(DrawerDrop::Shrink, to).unwrap();
+    assert_eq!(shrink, Leaving::Shrink(to));
+
+    assert_eq!(shrink.drawn(from, 1.0), (from, 1.0), "as let go");
+    let (half, alpha) = shrink.drawn(from, 0.5);
+    assert_eq!(
+        half.size,
+        (250.0, 187.5).into(),
+        "half way to the place's width"
+    );
+    assert_eq!(
+        half.loc + half.size.downscale(2.0).to_point(),
+        (500.0, 625.0).into(),
+        "its middle half way to the place"
+    );
+    assert!(alpha > 0.5 && alpha < 1.0, "{alpha}");
+    let (gone, alpha) = shrink.drawn(from, 0.0);
+    assert_eq!(
+        (gone.loc, gone.size, alpha),
+        ((650.0, 862.5).into(), (100.0, 75.0).into(), 0.0),
+        "as wide as the place, on its middle, faded out"
+    );
+
+    assert_eq!(Leaving::Fade.drawn(from, 0.25), (from, 0.25), "in place");
+    assert_eq!(Leaving::Fade.drawn(from, -0.1), (from, 0.0));
+}
+
 /// How opaque a tile held up to `scale` is drawn.
 pub fn lifted_alpha(scale: f64) -> f32 {
     1.0 - (1.0 - LIFTED_ALPHA) * ((scale - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0) as f32
 }
 
 fn lifted_elements<R>(
-    space: &Space<Window>,
     renderer: &mut R,
     window: &Window,
     rect: Rectangle<f64, Logical>,
@@ -1112,10 +1251,7 @@ fn lifted_elements<R>(
 where
     R: crate::bake::Bake,
 {
-    let Some(geometry) = space.element_geometry(window) else {
-        return Vec::new();
-    };
-    let zoom = rect.size.w / geometry.size.w.max(1) as f64;
+    let zoom = rect.size.w / window.geometry().size.w.max(1) as f64;
     let scale = smithay::utils::Scale::from(scale);
     let target = rect.loc - window.geometry().loc.to_f64().upscale(zoom);
     let origin = target.to_physical_precise_round(scale);
@@ -1131,6 +1267,9 @@ impl Subline {
     /// Display `here`'s tiles move on; a line springing into place moves its split, and the
     /// grid is laid out anew.
     pub fn tiles_tick(&mut self, here: &Here, now: Instant) {
+        if let Some(window) = self.displays.list[here.display].desk.tiles.stowed_gone(now) {
+            self.drawer_stowed(&window);
+        }
         let Some((at, done)) = self.displays.list[here.display].desk.tiles.tick(now) else {
             return;
         };

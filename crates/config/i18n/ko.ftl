@@ -597,6 +597,8 @@ setting-drawer-ratio = 크기
 setting-drawer-ratio-about = 서랍이 나온 엣지에서 안쪽으로 화면을 얼마나 차지하는지
 setting-drawer-min-mm = 가장 작은 크기
 setting-drawer-min-mm-about = 서랍은 이보다 좁아지지 않아서, 작은 화면에서는 제 몫보다 넓게 쓴다
+setting-drawer-drop-effect = 독에 놓은 타일의 연출
+setting-drawer-drop-effect-about = 오버뷰에서 타일을 독에 놓아 서랍에 넣을 때. none: 바로 사라진다. shrink: 독의 놓은 자리로 줄어들며 사라진다. fade: 제자리에서 흐려진다. 움직임 줄이기에서는 줄어들지 않고 흐려지고, 움직임을 끄면 바로 사라진다
 setting-drawer-gap-mm = 서랍 둘레의 틈
 setting-drawer-gap-mm-about = 최대화했든 아니든 서랍의 둘레에 남기는 틈. 타일과 구별된다
 

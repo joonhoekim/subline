@@ -744,6 +744,7 @@ pub static PAGES: &[Page] = &[
                 "drawer.ratio",
                 "drawer.min_mm",
                 "drawer.gap_mm",
+                "drawer.drop_effect",
             ],
         }],
         build: knobs::page,

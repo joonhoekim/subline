@@ -556,6 +556,7 @@ pub static KNOBS: &[Knob] = &[
     choice("drawer.side", || tr!("setting-drawer-side"), &["top", "right", "left", "bottom"], "top", || tr!("setting-drawer-side-about")),
     number("drawer.ratio", || tr!("setting-drawer-ratio"), 0.5, 0.2, 1.0, Unit::Fraction, || tr!("setting-drawer-ratio-about")),
     number("drawer.min_mm", || tr!("setting-drawer-min-mm"), 90.0, 30.0, 300.0, Unit::Mm, || tr!("setting-drawer-min-mm-about")),
+    choice("drawer.drop_effect", || tr!("setting-drawer-drop-effect"), DrawerDrop::NAMES, DrawerDrop::Shrink.name(), || tr!("setting-drawer-drop-effect-about")),
     number("drawer.gap_mm", || tr!("setting-drawer-gap-mm"), 2.0, 0.0, 10.0, Unit::Mm, || tr!("setting-drawer-gap-mm-about")),
 ];
 

@@ -611,7 +611,14 @@ impl Subline {
         let Some(window) = self.drawers.slots[i].window.clone() else {
             return;
         };
-        let size = self.drawer_size(i);
+        // A window whose tile is still drawn leaving for the drawer keeps its size till it is gone.
+        let leaving = !self.drawers.slots[i].showing(Instant::now())
+            && self
+                .displays
+                .list
+                .iter()
+                .any(|d| d.desk.tiles.stows(&window));
+        let size = self.drawer_size(i).filter(|_| !leaving);
         let (keys, paused) = (
             self.drawers.keys.as_ref() == Some(&window),
             self.drawers.slots[i].paused,
@@ -817,6 +824,21 @@ impl Subline {
         self.relayout();
         if self.drawers.slots[i].out() {
             self.drawer_give_keys(Some(window.clone()));
+        }
+    }
+
+    /// `window` is in a drawer that is not on screen.
+    pub fn drawer_hides(&self, window: &Window) -> bool {
+        self.drawers
+            .slot_of(window)
+            .is_some_and(|i| !self.drawers.slots[i].showing(Instant::now()))
+    }
+
+    /// `window`'s tile, dropped on the dock, has gone from the screen: the window is asked its
+    /// drawer's size now.
+    pub fn drawer_stowed(&mut self, window: &Window) {
+        if let Some(i) = self.drawers.slot_of(window) {
+            self.drawer_configure(i);
         }
     }
 

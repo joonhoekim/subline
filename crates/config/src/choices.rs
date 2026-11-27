@@ -117,6 +117,8 @@ choices! {
     BorderColor { Accent = "accent", Custom = "custom" }
     /// `monitor.sensors`: whether temperatures are shown.
     Sensors { Auto = "auto", Never = "none" }
+    /// `drawer.drop_effect`: how a tile let go over the dock leaves for its drawer.
+    DrawerDrop { None = "none", Shrink = "shrink", Fade = "fade" }
     /// `background.fit`.
     BackgroundFit { Fill = "fill", Fit = "fit", Center = "center" }
 }

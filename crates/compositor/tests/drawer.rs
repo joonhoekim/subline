@@ -858,6 +858,57 @@ fn in_the_overview_a_tile_dropped_on_the_docks_place_goes_into_the_first_free_dr
     );
 }
 
+/// Drops the second of two tiles on the dock's place in the overview with `settings` under
+/// `[drawer]` (and what follows it), and waits for the shell to be still: the window is in a
+/// drawer and nothing of it is left on screen.
+fn dropped_on_the_dock(settings: &str) {
+    let c = Compositor::new("1520x952")
+        .config(&format!(
+            "{}list = true\n[drawer]\n{settings}",
+            common::TWO_STAGES
+        ))
+        .start();
+    let _a = c.open("test.a", RED.0);
+    let _b = c.open("test.b", BLUE.0);
+    c.action(Action::Overview);
+    c.wait_still();
+    assert!(c.screenshot().bounds(BLUE.1).is_some(), "the tile shows");
+    lift_and_drop(&c, RIGHT_HALF, || {
+        middle(&c, wait_for("the place to drop", || c.state().drawer_drop))
+    });
+    let d = wait_for("the window in a drawer", || drawer(&c, 1));
+    assert_eq!((app(&d), d.open), (Some("test.b"), false), "{settings}");
+    c.wait_still();
+    assert_eq!(tiled(&c), ["test.a"], "{settings}");
+    assert_eq!(
+        c.screenshot().bounds(BLUE.1),
+        None,
+        "its tile is gone: {settings}"
+    );
+}
+
+#[test]
+fn a_tile_dropped_on_the_dock_is_gone_at_once_with_no_effect() {
+    dropped_on_the_dock("drop_effect = \"none\"\n");
+}
+
+#[test]
+fn a_tile_dropped_on_the_dock_shrinks_into_its_place_unless_told_otherwise() {
+    dropped_on_the_dock("");
+    dropped_on_the_dock("drop_effect = \"shrink\"\n");
+}
+
+#[test]
+fn a_tile_dropped_on_the_dock_fades_out() {
+    dropped_on_the_dock("drop_effect = \"fade\"\n");
+}
+
+#[test]
+fn a_tile_dropped_on_the_dock_is_gone_at_once_with_motion_off_or_fades_with_it_reduced() {
+    dropped_on_the_dock("drop_effect = \"shrink\"\n[appearance]\nmotion = \"off\"\n");
+    dropped_on_the_dock("drop_effect = \"shrink\"\n[appearance]\nmotion = \"reduced\"\n");
+}
+
 fn pressed(w: &TestWindow, code: u32) -> bool {
     w.text.keys.lock().unwrap().contains(&(code, true))
 }

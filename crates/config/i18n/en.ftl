@@ -597,6 +597,8 @@ setting-drawer-ratio = Size
 setting-drawer-ratio-about = How much of the screen a drawer takes, across the edge it comes from
 setting-drawer-min-mm = Least Size
 setting-drawer-min-mm-about = A drawer is never narrower than this, so on a small screen it takes more than its share
+setting-drawer-drop-effect = A Tile Dropped on the Dock
+setting-drawer-drop-effect-about = When a tile is dropped on the dock in the overview to go into a drawer. none: it is gone at once. shrink: it shrinks into the place in the dock it was dropped on. fade: it fades where it was let go. With reduced motion it fades instead of shrinking, and with motion off it is gone at once
 setting-drawer-gap-mm = Gap Around a Drawer
 setting-drawer-gap-mm-about = The space left around a drawer, maximized or not, so it does not read as a tile
 
