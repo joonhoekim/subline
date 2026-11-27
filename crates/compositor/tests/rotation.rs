@@ -6,7 +6,7 @@ mod common;
 use std::sync::atomic::Ordering;
 
 use common::{Compositor, wait_for};
-use subline_ipc::{OutputChange, Request, SwitchKind};
+use subline_ipc::{OutputChange, PenKind, Request, SwitchKind};
 
 fn transform(compositor: &Compositor) -> String {
     compositor.outputs().outputs[0].transform.clone()
@@ -159,4 +159,21 @@ fn a_monitor_left_alone_takes_touches_unturned() {
         Some("test.a"),
         "the panel's turn is not the monitor's"
     );
+}
+
+#[test]
+fn a_pen_on_the_glass_holds_the_turn_until_it_lifts() {
+    let compositor = Compositor::start("1520x952");
+    compositor.pen(PenKind::In, (0.5, 0.5), 0.0);
+    compositor.pen(PenKind::Down, (0.5, 0.5), 0.4);
+    sensor(&compositor, "right-up");
+    assert_eq!(
+        transform(&compositor),
+        "normal",
+        "not in the middle of a stroke"
+    );
+    compositor.pen(PenKind::Up, (0.5, 0.5), 0.0);
+    wait_for("turned once the pen lifted", || {
+        (transform(&compositor) == "270").then_some(())
+    });
 }
