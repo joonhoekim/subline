@@ -227,7 +227,11 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
             let top = card.loc.y + px(3.0 * u);
             items.push((
                 Item::Text {
-                    text: media.title.clone(),
+                    text: match (media.title.is_empty(), media.playing) {
+                        (false, _) => media.title.clone(),
+                        (true, true) => tr!("media-playing"),
+                        (true, false) => tr!("media-paused"),
+                    },
                     size: t as f32,
                     color: FG,
                     x: tx,
@@ -324,6 +328,13 @@ mod tests {
             assert!(
                 texts.contains(&"Song Title".to_owned())
                     && texts.contains(&"Artist · 2:14 / 3:40".to_owned())
+            );
+            let untitled =
+                draw::texts(&layout(&model(&facts().untitled(), Panel::default()), view));
+            assert!(
+                untitled.contains(&"재생 중".to_owned())
+                    && untitled.contains(&"2:14 / 3:40".to_owned()),
+                "without titles, that it plays and how far: {untitled:?}"
             );
             let mut f = facts();
             f.notes[0].summary = Some("새 메시지 2개".into());

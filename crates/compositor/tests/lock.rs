@@ -751,6 +751,58 @@ fn only_b_shows_a_notification_title_and_only_when_asked_and_none_its_body() {
 }
 
 #[test]
+fn the_lock_tells_what_events_and_the_song_are_called_unless_the_settings_hide_it() {
+    let bus = common::Bus::start();
+    let (_player, _conn) = common::media::Fake::start(&bus, "one", "Playing", "Song One");
+    let c = styled(
+        "e",
+        &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))],
+        &["--notifications"],
+    );
+    common::calendar::sample(&c.data_home());
+    wait_for("the player", || {
+        c.state().media_player.is_some().then_some(())
+    });
+    locked(&c);
+    // At the test clock's 09:41 the call at 12:00 is next; the review and the dinner follow.
+    let texts = |style: &str, titles: bool, drawn: &str| {
+        c.configure(&format!(
+            "version = 1\n[lock]\nstyle = \"{style}\"\ntitles = {titles}\n"
+        ));
+        wait_for(style, || (c.state().power.style == style).then_some(()));
+        let texts = wait_for(drawn, || {
+            Some(c.state().power.texts).filter(|t| t.iter().any(|t| t.ends_with(drawn)))
+        })
+        .join("\n");
+        c.keep(&format!("{style}-titles-{titles}"));
+        texts
+    };
+    let named = |texts: &str| {
+        ["New York call", "디자인 리뷰", "저녁 약속", "Song One"]
+            .into_iter()
+            .filter(|name| texts.contains(name))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        named(&texts("c", true, "12:00 New York call")),
+        ["New York call"]
+    );
+    assert_eq!(
+        named(&texts("d", true, "저녁 약속")),
+        ["New York call", "디자인 리뷰", "저녁 약속"]
+    );
+    assert_eq!(named(&texts("b", true, "Song One")), ["Song One"]);
+    for (style, drawn) in [("c", "12:00"), ("d", "18:30"), ("b", "재생 중")] {
+        let texts = texts(style, false, drawn);
+        assert!(
+            named(&texts).is_empty(),
+            "{style} without lock.titles\n{texts}"
+        );
+    }
+    assert!(c.state().locked);
+}
+
+#[test]
 fn a_notifications_time_on_the_lock_is_told_as_the_settings_say() {
     let bus = common::Bus::start();
     let c = styled(

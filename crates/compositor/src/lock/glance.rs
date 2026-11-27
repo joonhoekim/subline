@@ -147,17 +147,19 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
                 },
                 away,
             ));
-            items.push((
-                Item::Text {
-                    text: e.title.clone(),
-                    size: ev as f32,
-                    color: FG,
-                    x: tx + px(9.0 * u) + px(2.0 * u),
-                    mid: ty + row / 2,
-                    align: Align::Left,
-                },
-                away,
-            ));
+            if !e.title.is_empty() {
+                items.push((
+                    Item::Text {
+                        text: e.title.clone(),
+                        size: ev as f32,
+                        color: FG,
+                        x: tx + px(9.0 * u) + px(2.0 * u),
+                        mid: ty + row / 2,
+                        align: Align::Left,
+                    },
+                    away,
+                ));
+            }
             ty += row + px(u);
         }
         items.push((
@@ -335,6 +337,13 @@ mod tests {
                     "Discord 2 · Files 1",
                     "위로 밀어 풀기"
                 ]
+            );
+            let untitled =
+                draw::texts(&layout(&model(&facts().untitled(), Panel::default()), view));
+            assert_eq!(
+                untitled[4..8],
+                ["오늘", "10:30", "12:00", "18:30"],
+                "without titles, when the events are"
             );
         });
     }

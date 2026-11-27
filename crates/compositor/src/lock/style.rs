@@ -104,7 +104,7 @@ mod tests {
     use super::*;
     use crate::lock::{
         draw,
-        model::{Panel, model, tests::facts},
+        model::{Facts, Panel, model, tests::facts},
     };
 
     /// Every style, built in or not, from the same model.
@@ -163,6 +163,47 @@ mod tests {
                             styles.notes() && reveal < 1.0,
                             "{drawn:?} at {reveal}"
                         );
+                    }
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn without_titles_no_style_tells_what_an_event_or_the_song_is_called() {
+        const NAMES: [&str; 5] = [
+            "디자인 리뷰",
+            "new york call",
+            "저녁 약속",
+            "song title",
+            "artist",
+        ];
+        for lang in subline_i18n::Lang::ALL {
+            subline_i18n::with_lang(lang, || {
+                let view = Rectangle::new((0, 0).into(), (952, 1520).into());
+                for drawn in all() {
+                    let styles = Styles {
+                        drawn: drawn.clone(),
+                        ..Styles::default()
+                    };
+                    let texts = |facts: &Facts| {
+                        draw::texts(&styles.layout(&model(facts, Panel::default()), view))
+                            .join("\n")
+                            .to_lowercase()
+                    };
+                    let hidden = texts(&facts().untitled());
+                    for name in NAMES {
+                        assert!(!hidden.contains(name), "{drawn:?} tells {name}");
+                    }
+                    let shown = texts(&facts());
+                    let names = match drawn {
+                        Drawn::Notes => &NAMES[3..],
+                        Drawn::Thumb => &NAMES[..1],
+                        Drawn::Glance => &NAMES[..3],
+                        Drawn::Clock | Drawn::Dots | Drawn::User(..) => &[],
+                    };
+                    for name in names {
+                        assert!(shown.contains(name), "{drawn:?} leaves out {name}");
                     }
                 }
             });

@@ -74,6 +74,7 @@ fn person() -> String {
 impl Subline {
     /// What the lock screen shows, gathered now. Notification titles only for the style that
     /// shows them, and only when `lock.notification_summary` asks for them; what plays only for it.
+    /// What events and the song are called only while `lock.titles` is on.
     fn lock_facts(&self) -> Facts {
         let now = crate::time::now();
         let notes_style = self.lock.style.notes();
@@ -122,7 +123,7 @@ impl Subline {
                 length: p.length.filter(|l| *l > 0).map(|l| (l / 1_000_000) as u64),
                 playing: p.playing(),
             });
-        Facts {
+        let facts = Facts {
             hour: now.hour,
             minute: now.minute,
             weekday: now.weekday,
@@ -134,6 +135,11 @@ impl Subline {
             notes: self.notes.per_app(self.lock.since, Instant::now(), titles),
             media,
             user: person(),
+        };
+        if self.settings.flag("lock.titles") {
+            facts
+        } else {
+            facts.untitled()
         }
     }
 

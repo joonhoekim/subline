@@ -1,7 +1,7 @@
 //! What a lock screen shows, apart from how: the clock and date, the battery and Wi-Fi, today's
 //! hours and what is left of today, which apps have notifications (never what they say; the
 //! title only when asked for), what plays, whose it is and the unlock panel. Every style draws
-//! this.
+//! this. What today's events and the song are called is left out when `lock.titles` is off.
 
 use subline_i18n::tr;
 
@@ -64,6 +64,21 @@ pub struct Facts {
     pub user: String,
 }
 
+impl Facts {
+    /// Without what the events and the song are called: when the events are, and that something
+    /// plays, stay.
+    pub fn untitled(mut self) -> Self {
+        for event in &mut self.events {
+            event.title.clear();
+        }
+        if let Some(media) = &mut self.media {
+            media.title.clear();
+            media.artist.clear();
+        }
+        self
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hour {
     Free,
@@ -92,6 +107,17 @@ pub struct Agenda {
     pub time: String,
     pub title: String,
     pub color: [u8; 4],
+}
+
+impl Agenda {
+    /// "10:30 디자인 리뷰", or its time alone where it has no title to show.
+    pub fn line(&self) -> String {
+        if self.title.is_empty() {
+            self.time.clone()
+        } else {
+            format!("{} {}", self.time, self.title)
+        }
+    }
 }
 
 /// The unlock panel's state as a style draws it.

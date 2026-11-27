@@ -21,7 +21,7 @@ fn line(m: &Model) -> String {
         parts.push(format!("{b}%"));
     }
     if let Some(next) = m.agenda.first() {
-        parts.push(format!("{} {}", next.time, next.title));
+        parts.push(next.line());
     }
     parts.join("  ·  ")
 }
@@ -147,6 +147,11 @@ mod tests {
                     "수 · 10월 14일",
                     "09:41"
                 ]
+            );
+            assert_eq!(
+                draw::texts(&layout(&model(&facts().untitled(), Panel::default()), view))[0],
+                "알림 3  ·  80%  ·  10:30",
+                "without titles, when the next event is"
             );
             for (item, _) in &items {
                 if let Item::Text { mid, x, .. } = item {

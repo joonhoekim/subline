@@ -160,8 +160,7 @@ pub fn layout(style: &Style, m: &Model, view: Rectangle<i32, Logical>) -> Items 
                     let named = title
                         .then(|| m.agenda.iter().find(|a| Some(&a.time) == m.next.as_ref()))
                         .flatten();
-                    let shell =
-                        named.map_or_else(|| time.clone(), |a| format!("{} {}", a.time, a.title));
+                    let shell = named.map_or_else(|| time.clone(), |a| a.line());
                     text(&mut items, shell.clone(), dotted(&shell));
                 }
                 Kind::Notifications { apps: false } => text(
