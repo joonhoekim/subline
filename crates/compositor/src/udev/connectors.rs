@@ -28,7 +28,7 @@ use super::Udev;
 use crate::{
     backend::make_output,
     displays,
-    outputs::{Head, Proving, Target},
+    outputs::{Head, HeadTarget, Proving},
     state::{State, Subline},
     turn::Turn,
 };
@@ -258,7 +258,7 @@ fn connect(
     connector: &Connector,
     mode: control::Mode,
     head: &Head,
-    target: &Target,
+    target: &HeadTarget,
 ) -> Result<Surface, Box<dyn std::error::Error>> {
     let resources = backend.drm.resource_handles()?;
     let info = backend.drm.get_connector(connector.handle, false)?;
@@ -372,7 +372,7 @@ fn compositor(
 /// Turning displays on and off and changing modes, one connector at a time: the others,
 /// the panel among them, go on as they were.
 impl Udev {
-    pub fn enable(&mut self, head: &Head, target: &Target) -> Result<Output, String> {
+    pub fn enable(&mut self, head: &Head, target: &HeadTarget) -> Result<Output, String> {
         let connector = self
             .connectors
             .iter()

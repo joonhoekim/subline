@@ -116,7 +116,7 @@ impl Head {
 
 /// What a display is to be.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Target {
+pub struct HeadTarget {
     pub enabled: bool,
     pub mode: Mode,
     pub scale: f64,
@@ -301,7 +301,7 @@ impl Subline {
 
     /// An output shown: a screen of its own, or a mirror of one of the screens with its own
     /// scale put aside; a mirror whose source is not shown gets a place of its own.
-    fn show(&mut self, output: Output, head: &Head, target: &Target) {
+    fn show(&mut self, output: Output, head: &Head, target: &HeadTarget) {
         let source = target
             .mirror
             .as_ref()
@@ -325,7 +325,7 @@ impl Subline {
     }
 
     /// Each head's set-up as it is now: what is shown as shown, the rest as it would come on.
-    fn outputs_current(&self) -> Vec<(Head, Target)> {
+    fn outputs_current(&self) -> Vec<(Head, HeadTarget)> {
         self.outputs
             .heads
             .iter()
@@ -338,7 +338,7 @@ impl Subline {
                 let target = match (self.display_index(&h.name), mirror) {
                     (Some(i), _) => {
                         let s = &self.displays.list[i];
-                        Target {
+                        HeadTarget {
                             enabled: true,
                             mode: s.output.current_mode().unwrap_or(h.preferred_mode()),
                             scale: s.output.current_scale().fractional_scale(),
@@ -347,7 +347,7 @@ impl Subline {
                             mirror: None,
                         }
                     }
-                    (None, Some(m)) => Target {
+                    (None, Some(m)) => HeadTarget {
                         enabled: true,
                         mode: m.output.current_mode().unwrap_or(h.preferred_mode()),
                         scale: m.scale,
@@ -355,7 +355,7 @@ impl Subline {
                         position: None,
                         mirror: Some(m.source.name()),
                     },
-                    (None, None) => Target {
+                    (None, None) => HeadTarget {
                         enabled: !h.off,
                         ..self.outputs_fresh(h)
                     },
@@ -367,7 +367,7 @@ impl Subline {
 
     /// A monitor as it comes on in a set not seen before: as it was last set up anywhere,
     /// else its preferred mode at its own scale, right of the others.
-    fn outputs_fresh(&self, h: &Head) -> Target {
+    fn outputs_fresh(&self, h: &Head) -> HeadTarget {
         let last = self.outputs.file.latest(&h.id());
         let sensor = self.rotation_wanted().map(rotation_transform);
         let (scale, transform) = match h.builtin {
@@ -378,7 +378,7 @@ impl Subline {
                     .map_or(Transform::Normal, to_transform),
             ),
         };
-        Target {
+        HeadTarget {
             enabled: true,
             mode: last
                 .and_then(|d| d.mode)
@@ -392,14 +392,14 @@ impl Subline {
     }
 
     /// The remembered arrangement of the monitors plugged in, if there is one; else they stay.
-    fn outputs_targets(&self) -> Vec<(Head, Target)> {
+    fn outputs_targets(&self) -> Vec<(Head, HeadTarget)> {
         let current = self.outputs_current();
         let ids: Vec<String> = current.iter().map(|(h, _)| h.id()).collect();
         let arrangement = self.outputs.file.find(&ids);
         let heads: Vec<Head> = current.iter().map(|(h, _)| h.clone()).collect();
         // The lid opened over the panel it held off.
         let restore = self.input.switches.panel_held && !self.input.switches.lid_closed;
-        let mut targets: Vec<(Head, Target)> = current
+        let mut targets: Vec<(Head, HeadTarget)> = current
             .into_iter()
             .map(|(h, mut now)| {
                 now.enabled |= restore && h.builtin;
@@ -478,7 +478,7 @@ impl State {
 
     /// Brings every display to its target. A mode that cannot be set falls back to the one it
     /// had, or for a display coming on to its preferred one; what failed is reported.
-    fn outputs_apply(&mut self, targets: Vec<(Head, Target)>) -> Result<(), String> {
+    fn outputs_apply(&mut self, targets: Vec<(Head, HeadTarget)>) -> Result<(), String> {
         let mut errors = Vec::new();
         let mut lowered = false;
         let shown = self.displays.list.len() + self.displays.mirrors.len();
@@ -513,7 +513,7 @@ impl State {
         let remade = self.outputs_modes(&targets, &mut lowered, &mut errors);
         // Those with a place first, so mirrors find what they show.
         for mirrors in [false, true] {
-            let on: Vec<&(Head, Target)> = targets
+            let on: Vec<&(Head, HeadTarget)> = targets
                 .iter()
                 .filter(|(h, t)| {
                     t.enabled
@@ -618,7 +618,7 @@ impl State {
     /// any was given a new one.
     fn outputs_modes(
         &mut self,
-        targets: &[(Head, Target)],
+        targets: &[(Head, HeadTarget)],
         lowered: &mut bool,
         errors: &mut Vec<String>,
     ) -> bool {
@@ -654,7 +654,7 @@ impl State {
     fn outputs_enable(
         &mut self,
         head: &Head,
-        target: &Target,
+        target: &HeadTarget,
         errors: &mut Vec<String>,
     ) -> Option<Output> {
         let err = match self.backend.enable(head, target) {
@@ -674,7 +674,7 @@ impl State {
         self.backend
             .enable(
                 head,
-                &Target {
+                &HeadTarget {
                     mode: preferred,
                     ..target.clone()
                 },
@@ -1028,7 +1028,7 @@ impl Subline {
 /// Mirrors that cannot be are left out, each with why: a display mirrors one that is on with a
 /// place of its own, not itself; the built-in panel does not mirror, as its touches would have
 /// nowhere to go.
-fn mirrors_check(targets: &mut [(Head, Target)]) -> Vec<String> {
+fn mirrors_check(targets: &mut [(Head, HeadTarget)]) -> Vec<String> {
     let placed: Vec<String> = targets
         .iter()
         .filter(|(_, t)| t.enabled && t.mirror.is_none())

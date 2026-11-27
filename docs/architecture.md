@@ -394,7 +394,7 @@ sequenceDiagram
 | `Top` | `layers.rs` | 출력의 layer 지도 | 15 |
 | `Home` | `home/` | 전역 `home`, `Desk.home_baked` | `home/touch.rs`의 `HomeTouch`(전역 `home.touch`) |
 | `Cover` | `empty.rs` | `Desk.empty` | |
-| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles`(손가락이 쥔 것 `Held`: 타일 사이의 줄 `SeamDrag`(`Pull`: 문턱 전의 `Held`, 끄는 `Dragging`), 든 타일 `Lift`, 앱의 것 `App`. 놓은 줄이 가까운 여섯째로 가는 동안은 `Snap`이고, 그동안 다른 손가락이 타일을 들 수 있다) | 16 |
+| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles`(손가락이 쥔 것 `Grip`: 타일 사이의 줄 `SeamDrag`(`Pull`: 문턱 전의 `Held`, 끄는 `Dragging`), 든 타일 `Lift`, 앱의 것 `App`. 놓은 줄이 가까운 여섯째로 가는 동안은 `Snap`이고, 그동안 다른 손가락이 타일을 들 수 있다) | 16 |
 | `Overview` | `overview/` | `Desk.scene.overview` | 17 |
 | `Windows` | `render.rs`, `focus.rs`, `window_fades.rs` | 공간, `Desk.highlight`, 전역 `window_fades` | 18 |
 | `Bottom`, `Background` | `layers.rs` | 출력의 layer 지도 | |

@@ -195,7 +195,7 @@ pub struct DockKit<'a> {
     pub keyboard_up: bool,
     /// A pull from an edge under way.
     pub edge: Option<crate::gesture::EdgePull>,
-    pub target: &'a mut Option<crate::tiles::Target>,
+    pub target: &'a mut Option<crate::tiles::DropTarget>,
 }
 
 /// The app a desktop file id or an app_id belongs to, and its key in the dock.

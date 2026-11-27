@@ -11,7 +11,7 @@ use smithay::{
 
 use crate::{
     headless::Headless,
-    outputs::{Head, Target},
+    outputs::{Head, HeadTarget},
     rotation::Rotation,
     state::Subline,
     udev::Udev,
@@ -85,7 +85,7 @@ impl Rendered {
 }
 
 /// An output for `head`, set up as `target` asks: the same for every backend.
-pub fn make_output(head: &Head, target: &Target) -> Output {
+pub fn make_output(head: &Head, target: &HeadTarget) -> Output {
     let output = Output::new(
         head.name.clone(),
         PhysicalProperties {
@@ -144,7 +144,7 @@ impl Backend {
     }
 
     /// Drives the head with this set-up: an output made for it, to be shown.
-    pub fn enable(&mut self, head: &Head, target: &Target) -> Result<Output, String> {
+    pub fn enable(&mut self, head: &Head, target: &HeadTarget) -> Result<Output, String> {
         match self {
             Self::Udev(udev) => udev.enable(head, target),
             Self::Headless(_) => Ok(make_output(head, target)),

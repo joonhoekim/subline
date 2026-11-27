@@ -50,7 +50,7 @@ const SHADOW_SPREAD: f64 = 10.0;
 const LIFTED_ALPHA: f32 = 0.85;
 #[derive(Default)]
 pub struct Tiles {
-    touch: Option<Claim<Held>>,
+    touch: Option<Claim<Grip>>,
     /// A line let go, springing to the nearest sixth.
     snap: Option<Snap>,
     /// Tiles put by hand, by id, drawn this far (screen px) from their place while they spring
@@ -59,11 +59,11 @@ pub struct Tiles {
     /// A window carried into the next cell, drawn over the cells sliding under it.
     carried: Option<Window>,
     /// Where a dock icon held over the overview would open its app.
-    pub dock_target: Option<Target>,
+    pub dock_target: Option<DropTarget>,
     line: Option<SolidColorBuffer>,
 }
 
-enum Held {
+enum Grip {
     Seam(SeamDrag),
     Lift(Lift),
     App,
@@ -108,7 +108,7 @@ struct Lift {
     grab: Point<f64, Logical>,
     size: Size<f64, Logical>,
     scale: Slide,
-    target: Option<Target>,
+    target: Option<DropTarget>,
     /// Off the screen's edges since the last slide to the next cell.
     armed: bool,
     velocity: (VelocityTracker, VelocityTracker),
@@ -116,7 +116,7 @@ struct Lift {
 
 /// Where a drop would land, and the place to show for it on screen.
 #[derive(Clone)]
-pub struct Target {
+pub struct DropTarget {
     pub landing: Landing<Tile>,
     pub preview: Rectangle<f64, Logical>,
     /// Another grid, the window going there instead.
@@ -128,11 +128,11 @@ impl Tiles {
     pub fn lifted(&self) -> Option<&Tile> {
         match &self.touch {
             Some(Claim {
-                on: Held::Lift(lift),
+                on: Grip::Lift(lift),
                 ..
             }) => Some(&lift.tile),
             Some(Claim {
-                on: Held::Seam(_) | Held::App,
+                on: Grip::Seam(_) | Grip::App,
                 ..
             })
             | None => None,
@@ -145,7 +145,7 @@ impl Tiles {
             Some(Claim {
                 track,
                 on:
-                    Held::Lift(Lift {
+                    Grip::Lift(Lift {
                         tile: Tile::Window(_),
                         ..
                     }),
@@ -158,7 +158,7 @@ impl Tiles {
     pub fn lifted_rect(&self, now: Instant) -> Option<(u64, Rectangle<f64, Logical>, f64)> {
         let Some(Claim {
             track,
-            on: Held::Lift(lift),
+            on: Grip::Lift(lift),
         }) = &self.touch
         else {
             return None;
@@ -342,7 +342,7 @@ impl Subline {
                 };
                 self.desk_mut().tiles.touch = Some(Claim {
                     track: TouchTrack::new(slot, pos, window_us),
-                    on: Held::Seam(drag),
+                    on: Grip::Seam(drag),
                 });
                 self.request_redraw();
                 true
@@ -372,13 +372,13 @@ impl Subline {
                 let d = touch.track.moved();
                 let slot = touch.track.slot;
                 match &mut touch.on {
-                    Held::App => return self.forward_touch(t_us, event),
-                    Held::Lift(lift) => {
+                    Grip::App => return self.forward_touch(t_us, event),
+                    Grip::Lift(lift) => {
                         lift.velocity.0.push(t_us, pos.x);
                         lift.velocity.1.push(t_us, pos.y);
                         self.lift_move(pos);
                     }
-                    Held::Seam(drag) => {
+                    Grip::Seam(drag) => {
                         if let Pull::Held(_) = drag.pull {
                             if d.x.hypot(d.y) <= threshold {
                                 return;
@@ -436,15 +436,15 @@ impl Subline {
                 };
                 let Claim { track, on } = touch;
                 match on {
-                    Held::Lift(lift) if over_dock => self.lift_to_drawer(lift, track.last),
-                    Held::Lift(mut lift) => {
+                    Grip::Lift(lift) if over_dock => self.lift_to_drawer(lift, track.last),
+                    Grip::Lift(mut lift) => {
                         lift.velocity.0.push(t_us, track.last.x);
                         lift.velocity.1.push(t_us, track.last.y);
                         let velocity =
                             (lift.velocity.0.velocity(), lift.velocity.1.velocity()).into();
                         self.lift_drop(lift, track.last, velocity, true)
                     }
-                    Held::Seam(drag) => match &drag.pull {
+                    Grip::Seam(drag) => match &drag.pull {
                         Pull::Dragging { velocity, .. } => {
                             let d = track.moved();
                             let along = if drag.seam.side_by_side { d.x } else { d.y };
@@ -455,7 +455,7 @@ impl Subline {
                             self.forward_touch(t_us, event);
                         }
                     },
-                    Held::App => self.forward_touch(t_us, event),
+                    Grip::App => self.forward_touch(t_us, event),
                 }
                 self.request_redraw();
             }
@@ -465,8 +465,8 @@ impl Subline {
                 };
                 let Claim { track, on } = touch;
                 match on {
-                    Held::Lift(lift) => self.lift_drop(lift, track.last, Point::default(), false),
-                    Held::Seam(drag) => match drag.pull {
+                    Grip::Lift(lift) => self.lift_drop(lift, track.last, Point::default(), false),
+                    Grip::Seam(drag) => match drag.pull {
                         Pull::Dragging { .. } => {
                             let d = track.moved();
                             self.seam_release(
@@ -477,12 +477,12 @@ impl Subline {
                         }
                         Pull::Held(_) => {}
                     },
-                    Held::App => self.forward_touch(t_us, event),
+                    Grip::App => self.forward_touch(t_us, event),
                 }
                 self.request_redraw();
             }
             TouchEvent::Frame
-                if matches!(self.desk().tiles.touch, Some(Claim { on: Held::App, .. })) =>
+                if matches!(self.desk().tiles.touch, Some(Claim { on: Grip::App, .. })) =>
             {
                 self.forward_touch(t_us, event)
             }
@@ -493,7 +493,7 @@ impl Subline {
     /// The finger on a line meant the app under it: it gets the touch from where it landed.
     fn seam_to_app(&mut self, t_us: u64, slot: u32, (x, y): (f64, f64), then: Option<TouchEvent>) {
         if let Some(touch) = &mut self.desk_mut().tiles.touch {
-            touch.on = Held::App;
+            touch.on = Grip::App;
         }
         self.forward_touch(t_us, TouchEvent::Down { slot, x, y });
         if let Some(event) = then {
@@ -536,7 +536,7 @@ impl Subline {
     fn seam_held(&mut self, press: LongPress) {
         let Some(Claim {
             track,
-            on: Held::Seam(drag),
+            on: Grip::Seam(drag),
         }) = &self.desk().tiles.touch
         else {
             return;
@@ -578,7 +578,7 @@ impl Subline {
         };
         self.desk_mut().tiles.touch = Some(Claim {
             track: TouchTrack::new(slot, pos, window_us),
-            on: Held::Lift(lift),
+            on: Grip::Lift(lift),
         });
         self.cue(crate::feedback::Cue::Tick);
         self.lift_move(pos);
@@ -593,7 +593,7 @@ impl Subline {
         }
         let target = self.tile_target(pos, Some(&tile));
         let Some(Claim {
-            on: Held::Lift(lift),
+            on: Grip::Lift(lift),
             ..
         }) = &mut self.desk_mut().tiles.touch
         else {
@@ -628,7 +628,7 @@ impl Subline {
             None
         };
         let Some(Claim {
-            on: Held::Lift(lift),
+            on: Grip::Lift(lift),
             ..
         }) = &mut self.desk_mut().tiles.touch
         else {
@@ -839,7 +839,11 @@ impl Subline {
     }
 
     /// What is under `pos` on the display at hand to drop `lifted` on.
-    pub fn tile_target(&self, pos: Point<f64, Logical>, lifted: Option<&Tile>) -> Option<Target> {
+    pub fn tile_target(
+        &self,
+        pos: Point<f64, Logical>,
+        lifted: Option<&Tile>,
+    ) -> Option<DropTarget> {
         let here = self.current_index()?;
         self.scene()?
             .tile_target(pos, lifted, || Some(self.grid_facts(here)))
@@ -881,7 +885,7 @@ impl Tiles {
             self.carried = None;
         }
         if let Some(Claim {
-            on: Held::Lift(lift),
+            on: Grip::Lift(lift),
             ..
         }) = &mut self.touch
         {
@@ -916,7 +920,7 @@ impl Tiles {
     pub fn animating(&self) -> bool {
         !self.shifts.is_empty()
             || self.snap.is_some()
-            || matches!(&self.touch, Some(Claim { on: Held::Lift(l), .. }) if l.scale.motion.is_moving())
+            || matches!(&self.touch, Some(Claim { on: Grip::Lift(l), .. }) if l.scale.motion.is_moving())
     }
 
     /// The touched line, the lifted tile with its shadow, and where it (or a dock icon) would land.
@@ -942,7 +946,7 @@ impl Tiles {
         let lifted = match &self.touch {
             Some(Claim {
                 track,
-                on: Held::Lift(lift),
+                on: Grip::Lift(lift),
             }) => Some((
                 lift.tile.clone(),
                 track.last,
@@ -1043,7 +1047,7 @@ impl Tiles {
         let (cell, split) = match (&self.touch, &self.snap) {
             (
                 Some(Claim {
-                    on: Held::Seam(drag),
+                    on: Grip::Seam(drag),
                     ..
                 }),
                 _,
@@ -1176,7 +1180,7 @@ impl Scene<'_> {
         pos: Point<f64, Logical>,
         lifted: Option<&Tile>,
         facts: impl FnOnce() -> Option<crate::overview::GridFacts>,
-    ) -> Option<Target> {
+    ) -> Option<DropTarget> {
         let view = self.viewport.to_f64();
         if self.view == View::Home || pos.y < view.loc.y + self.insets.top as f64 {
             return None;
@@ -1189,7 +1193,7 @@ impl Scene<'_> {
                 .find(|c| c.rect.to_f64().contains(pos))
                 .cloned()
         {
-            return (chip.grid != self.grid).then(|| Target {
+            return (chip.grid != self.grid).then(|| DropTarget {
                 landing: Landing::Into(0),
                 preview: chip.rect.to_f64(),
                 grid: Some(chip.grid),
@@ -1208,7 +1212,7 @@ impl Scene<'_> {
                 if from.is_some_and(|(cell, _)| cell == row.index) {
                     return None;
                 }
-                return Some(Target {
+                return Some(DropTarget {
                     landing: Landing::Into(row.index),
                     preview: row.row.to_f64(),
                     grid: None,
@@ -1245,7 +1249,7 @@ impl Scene<'_> {
                 }
             };
             let (cell, place) = layout.drop_rect(lifted, &landing)?;
-            return Some(Target {
+            return Some(DropTarget {
                 preview: self.cell_place(cell, place)?,
                 landing,
                 grid: None,
@@ -1258,7 +1262,7 @@ impl Scene<'_> {
         if from.is_some_and(|(c, _)| c == cell) {
             return None;
         }
-        Some(Target {
+        Some(DropTarget {
             landing: Landing::Into(cell),
             preview: rect,
             grid: None,
