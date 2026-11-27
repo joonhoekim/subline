@@ -151,6 +151,15 @@ impl Subline {
             "microphone" => Some(None),
             _ => None,
         };
+        // Safety: signal() only changes the child's own disposition and is async-signal-safe.
+        // A recorder started under an ignored SIGINT could not be stopped by it.
+        unsafe {
+            use std::os::unix::process::CommandExt;
+            command.pre_exec(|| {
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+                Ok(())
+            });
+        }
         let child = command
             .args(video.args(audio))
             .arg("-f")
