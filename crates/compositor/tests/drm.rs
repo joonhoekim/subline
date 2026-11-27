@@ -280,7 +280,7 @@ impl Drm {
         self.send(Request::Screenshot {
             path: path.clone(),
             output: Some(output.to_owned()),
-            shown: false,
+            rendition: subline_ipc::Rendition::Clean { cursor: true },
         });
         Shot::read(&path)
     }
@@ -622,7 +622,7 @@ fn save(setup: &Setup, drm: &Drm, output: &str, name: &str) -> Shot {
         drm.send(Request::Screenshot {
             path,
             output: Some(output.to_owned()),
-            shown: false,
+            rendition: subline_ipc::Rendition::Clean { cursor: true },
         });
     }
     shot

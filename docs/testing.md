@@ -340,7 +340,7 @@ pixman으로 그리는 headless는 기기의 그리기 경로(GLES, dmabuf, 화�
 - linux-dmabuf를 그 렌더 노드로 내놓는다. GPU로 그리는 앱(mpv, Firefox, Chromium)이 기기처럼 버퍼를 넘기고, 시험의 `DmabufWindow`(`tests/common/dmabuf.rs`)는 GBM에서 받은 버퍼를 넘긴다.
 - `perf`의 render는 GL 호출을 내는 시간, submit은 GPU의 펜스를 기다린 시간이다(기기에서는 pageflip에 넘기는 시간인 자리). 그래서 GPU가 실제로 쓴 시간이 보인다.
 - `BackendCaps`: `turn`, `shader`, `dmabuf`가 켜진다. 회전은 기기처럼 애니메이션한다(`sensor` 훅).
-- IPC `screenshot`은 기기처럼 셰이더를 거치기 전의 프레임을 새로 그린 것이다(GPU에서는 GLES로, 그래서 dmabuf 창도 보인다). `shown: true`는 headless에서만, 디스플레이의 버퍼가 지금 담은 것(지난 프레임들이 damage마다 덧그린 결과, 셰이더 뒤, 패널 픽셀)을 읽는다. 둘이 같아야 damage 추적이 맞다.
+- IPC `screenshot`은 기기처럼 셰이더를 거치기 전의 프레임을 새로 그린 것이다(clean, 커서와 함께. GPU에서는 GLES로, 그래서 dmabuf 창도 보인다). `--shown`(`rendition: as-shown`)은 headless에서는 디스플레이의 버퍼가 지금 담은 것(지난 프레임들이 damage마다 덧그린 결과, 셰이더 뒤, 성능 그래프까지, 패널 픽셀)을 읽고, 기기에서는 프레임을 마지막 단계(셰이더)까지 새로 그린다. 둘이 같아야 damage 추적이 맞다([두 가지 그림](design/capture.md#무엇을-찍나)).
 
 시험:
 

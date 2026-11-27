@@ -422,7 +422,7 @@ impl Compositor {
             self.send(Request::Screenshot {
                 path: dir.join(format!("{name}.png")),
                 output: None,
-                shown: false,
+                rendition: subline_ipc::Rendition::Clean { cursor: true },
             });
         }
     }
@@ -727,21 +727,21 @@ impl Compositor {
 
     /// The display named, or the main one, as it is drawn now.
     pub fn screenshot_of(&self, output: Option<&str>) -> Shot {
-        self.take(output, false)
+        self.take(output, subline_ipc::Rendition::Clean { cursor: true })
     }
 
     /// The main display as its buffer holds it: the frames drawn so far, damage by damage,
     /// after the screen shader.
     pub fn shown(&self) -> Shot {
-        self.take(None, true)
+        self.take(None, subline_ipc::Rendition::AsShown)
     }
 
-    fn take(&self, output: Option<&str>, shown: bool) -> Shot {
+    fn take(&self, output: Option<&str>, rendition: subline_ipc::Rendition) -> Shot {
         let path = self.shot_path();
         self.send(Request::Screenshot {
             path: path.clone(),
             output: output.map(str::to_owned),
-            shown,
+            rendition,
         });
         Shot::read(&path)
     }

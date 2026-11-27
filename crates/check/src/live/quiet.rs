@@ -172,7 +172,7 @@ impl Live {
             self.send(&Request::Screenshot {
                 path: path.clone(),
                 output: Some(o.name.clone()),
-                shown: false,
+                rendition: subline_ipc::Rendition::Clean { cursor: true },
             })?;
             let image = load_png(&path)?;
             let (w, h) = (image.w as i32, image.h as i32);
@@ -227,7 +227,7 @@ impl Live {
             self.send(&Request::Screenshot {
                 path: ours.clone(),
                 output: Some(o.name.clone()),
-                shown: false,
+                rendition: subline_ipc::Rendition::Clean { cursor: true },
             })?;
             let (a, b) = (load_png(&path)?, load_png(&ours)?);
             if (a.w, a.h) != (b.w, b.h) {

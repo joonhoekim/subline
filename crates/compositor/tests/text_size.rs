@@ -15,7 +15,7 @@ fn keep(c: &Compositor, dir: &Path, name: &str) {
     c.send(Request::Screenshot {
         path: dir.join(format!("{name}.png")),
         output: None,
-        shown: false,
+        rendition: subline_ipc::Rendition::Clean { cursor: true },
     });
 }
 

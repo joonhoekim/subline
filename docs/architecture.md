@@ -536,6 +536,7 @@ graph TB
 | 창 하나를 격자 밖에 담아 두는 번호 있는 자리 | **drawer**, 한국어로 서랍 (`drawer/`, `Subline.drawers`, `drawer_*`·`drawers_*`, 자리 하나는 `Slot`, 줄의 단추 `Button`, 닿은 곳 `Part`, 누구의 것인지 `Key`, 묶음 `Bound::Drawer`·`Bound::DrawerAt`과 여는 것 `Opens`, 엣지 동작 `EdgeAction::Drawer`) | 열기·닫기(창을 보이고 감춘다: open, close, 코드에서는 out·away)와 넣기·꺼내기(타일이 드나든다: put, take out)는 다른 말이다 |
 | 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴 | **tray** (제공 층의 `providers::tray`: `Tray`·`Item`·`Menu`·`TrayCommand`, 패널 탭의 `panel/tray/`: `TrayView`) | 항목의 상태는 `providers::tray::Status`(상단 바의 `status.rs`와 다르다) |
 | 셸이 찍는 사진의 대상(디스플레이, 모든 디스플레이, 창, 영역) | **shot** (`screenshot.rs`의 `Shot`, `Subline.shots`, IPC `shot`) | 클라이언트가 청하는 복사는 capture(`capture.rs`) |
+| 화면을 찍은 그림이 무엇을 담는지 | **Rendition** (`subline_ipc::Rendition`: 화면에 나간 그대로 `AsShown`(셰이더, 성능 그래프, 커서), 깨끗한 `Clean { cursor }`). 찍기를 청한 곳에서 정해 `output_elements`·`render_elements`·`surfaces_elements`로 내려 준다, IPC `screenshot`의 `rendition` | 옛 `screenshot`의 `shown`, 색 고르기의 `picker.snapping`, `Backend::shot_shaded`. `capture::Capture`는 클라이언트가 청한 복사 하나다 |
 | Wi-Fi 망에 이을 때 묻는 카드(비밀번호, 숨은 망의 이름과 보안) | **join** (`control_center/join.rs`의 `Join`, `Subline.join`, IPC 상태의 `join`) | 패널 위, 화상 키보드 위쪽 자리에 선다. 셸 입력란(`Field`)의 `WifiName`·`WifiPassword` |
 | 화면 공유로 무엇을 보낼지 고르는 판 | **chooser** (`chooser.rs`의 `Chooser`, `Subline.chooser`, IPC `choose-share`) | 포털의 것이 아니라 xdpw가 `subline msg`로 부른다 |
 | 화면의 픽셀 하나의 색을 고르는 판 | **picker** (`picker.rs`의 `Picker`, `Subline.picker`, 동작 `pick-color`, 상태 `picker`, IPC `pick-color`) | 화면 공유의 고르기는 chooser |

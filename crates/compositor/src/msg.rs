@@ -1,7 +1,10 @@
 use subline_ipc::{
-    PadLogCommand, PadLogStatus, PerfCommand, PerfStatus, PresetCommand, Request, Response,
-    ShotTarget, Socket,
+    PadLogCommand, PadLogStatus, PerfCommand, PerfStatus, PresetCommand, Rendition, Request,
+    Response, ShotTarget, Socket,
 };
+
+/// `screenshot` without `--shown`: the frame drawn anew, the cursor in it.
+const SCREENSHOT: Rendition = Rendition::Clean { cursor: true };
 
 /// The usage, a line each: its commands, each written with its arguments, and what the line is
 /// about.
@@ -131,17 +134,24 @@ fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
         [cmd, flag, path] if cmd == "screenshot" && flag == "--shown" => Request::Screenshot {
             path: std::path::absolute(path)?,
             output: None,
-            shown: true,
+            rendition: Rendition::AsShown,
         },
+        [cmd, flag, path, output] if cmd == "screenshot" && flag == "--shown" => {
+            Request::Screenshot {
+                path: std::path::absolute(path)?,
+                output: Some(output.clone()),
+                rendition: Rendition::AsShown,
+            }
+        }
         [cmd, path] if cmd == "screenshot" => Request::Screenshot {
             path: std::path::absolute(path)?,
             output: None,
-            shown: false,
+            rendition: SCREENSHOT,
         },
         [cmd, path, output] if cmd == "screenshot" => Request::Screenshot {
             path: std::path::absolute(path)?,
             output: Some(output.clone()),
-            shown: false,
+            rendition: SCREENSHOT,
         },
         [cmd, rest @ ..] if cmd == "shot" => shot(rest).ok_or_else(usage)?,
         [cmd] if cmd == "outputs" => Request::Outputs,
@@ -951,8 +961,8 @@ mod tests {
     use std::path::PathBuf;
 
     use subline_ipc::{
-        PadLogCommand, PerfCommand, PresetCommand, Request, ShareTarget, ShotTarget, SwitchKind,
-        TutorialCommand,
+        PadLogCommand, PerfCommand, PresetCommand, Rendition, Request, ShareTarget, ShotTarget,
+        SwitchKind, TutorialCommand,
     };
 
     use super::{Command, USAGE, combo, help_json, key_code, parse, share_line_is};
@@ -1002,7 +1012,7 @@ mod tests {
                 send(Request::Screenshot {
                     path: abs("a.png"),
                     output: None,
-                    shown: false,
+                    rendition: Rendition::Clean { cursor: true },
                 }),
             ),
             (
@@ -1010,7 +1020,15 @@ mod tests {
                 send(Request::Screenshot {
                     path: abs("a.png"),
                     output: None,
-                    shown: true,
+                    rendition: Rendition::AsShown,
+                }),
+            ),
+            (
+                "screenshot --shown a.png DSI-1",
+                send(Request::Screenshot {
+                    path: abs("a.png"),
+                    output: Some("DSI-1".into()),
+                    rendition: Rendition::AsShown,
                 }),
             ),
             (
@@ -1018,7 +1036,7 @@ mod tests {
                 send(Request::Screenshot {
                     path: abs("a.png"),
                     output: Some("DSI-1".into()),
-                    shown: false,
+                    rendition: Rendition::Clean { cursor: true },
                 }),
             ),
             ("screenshot", None),

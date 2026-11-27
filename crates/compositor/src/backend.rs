@@ -257,11 +257,18 @@ impl Backend {
         }
     }
 
-    /// What `output`'s buffer holds, written to `path`: headless only.
-    pub fn shown(&mut self, output: &Output, path: &Path) -> Result<(), String> {
+    /// `output` as shown, written to `path`: headless reads what its buffer holds, the frames
+    /// drawn so far damage by damage; a device draws it as shown anew.
+    pub fn shown(&mut self, sub: &mut Subline, output: &Output, path: &Path) -> Result<(), String> {
         match self {
             Self::Headless(headless) => headless.shown(output, path),
-            _ => Err("only a headless display's buffer can be read".into()),
+            Self::Udev(_) => self
+                .shot(
+                    sub,
+                    &crate::screenshot::Shot::Display(output.clone()),
+                    subline_ipc::Rendition::AsShown,
+                )
+                .and_then(|(rgba, size)| crate::screenshot::save_png(path, &rgba, size)),
         }
     }
 

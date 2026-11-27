@@ -14,7 +14,7 @@ fn pixel(compositor: &Compositor, x: u32, y: u32) -> [u8; 4] {
     compositor.send(subline_ipc::Request::Screenshot {
         path: path.clone(),
         output: None,
-        shown: false,
+        rendition: subline_ipc::Rendition::Clean { cursor: true },
     });
     let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap()));
     let mut reader = decoder.read_info().unwrap();

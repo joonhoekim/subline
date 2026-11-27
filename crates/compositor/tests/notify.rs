@@ -335,7 +335,7 @@ fn image_data_is_the_icon() {
     compositor.send(Request::Screenshot {
         path: path.clone(),
         output: None,
-        shown: false,
+        rendition: subline_ipc::Rendition::Clean { cursor: true },
     });
     let mut reader =
         png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap()))

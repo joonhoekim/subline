@@ -30,7 +30,7 @@ impl State {
             Request::Screenshot {
                 path,
                 output,
-                shown,
+                rendition,
             } => {
                 self.request_redraw();
                 let output = match output {
@@ -41,14 +41,10 @@ impl State {
                     None => self.main_output().ok_or("no output")?.clone(),
                 };
                 let State { backend, sub } = self;
-                match shown {
-                    true => backend.shown(&output, &path),
-                    false => backend
-                        .shot(
-                            sub,
-                            &crate::screenshot::Shot::Display(output),
-                            subline_ipc::Rendition::Clean { cursor: true },
-                        )
+                match rendition {
+                    subline_ipc::Rendition::AsShown => backend.shown(sub, &output, &path),
+                    subline_ipc::Rendition::Clean { .. } => backend
+                        .shot(sub, &crate::screenshot::Shot::Display(output), rendition)
                         .and_then(|(rgba, size)| crate::screenshot::save_png(&path, &rgba, size)),
                 }
                 .map(|()| Response::Handled)

@@ -837,7 +837,7 @@ fn pictures() {
             c.send(Request::Screenshot {
                 path: out.join(format!("{style}-{name}.png")),
                 output: None,
-                shown: false,
+                rendition: subline_ipc::Rendition::Clean { cursor: true },
             })
         };
         shot("locked");

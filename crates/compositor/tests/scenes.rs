@@ -54,7 +54,7 @@ fn shoot(c: &Compositor, dir: &Path, name: &str, output: Option<&str>) {
         c.send(Request::Screenshot {
             path: path.clone(),
             output: output.map(str::to_owned),
-            shown: false,
+            rendition: subline_ipc::Rendition::Clean { cursor: true },
         });
         let shot = Shot::read(&path);
         if last.as_ref().is_some_and(|l| l.same(&shot)) {

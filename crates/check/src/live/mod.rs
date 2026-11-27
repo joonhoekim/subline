@@ -306,7 +306,7 @@ impl Live {
                 .send(&Request::Screenshot {
                     path: path.clone(),
                     output: Some(o.name.clone()),
-                    shown: false,
+                    rendition: subline_ipc::Rendition::Clean { cursor: true },
                 })
                 .is_ok()
             {
