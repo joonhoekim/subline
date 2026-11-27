@@ -85,4 +85,4 @@
 
 ## 고칠 문서
 
-[화면 색](../design/color.md)의 글자·커서 크기와 움직임 줄이기 표, [rift-grid](../design/rift-grid.md)의 움직임 줄이기 줄, [전원](../design/power.md)의 절전, [설정 앱의 접근성 페이지](../design/ipc.md).
+[화면 색](../design/color.md)의 글자·커서 크기와 움직임 줄이기 표, [창 관리](../design/grid.md#이동-보이기)의 이동 보이기에 적힌 움직임 줄이기, [전원](../design/power.md)의 절전, [설정 앱의 접근성 페이지](../design/ipc.md).
