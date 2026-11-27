@@ -29,13 +29,13 @@ const MARGIN: i32 = 24;
 
 /// The modifiers that keep the strip up: those held when it came.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Held {
+pub struct HeldMods {
     alt: bool,
     logo: bool,
     ctrl: bool,
 }
 
-impl Held {
+impl HeldMods {
     pub fn of(mods: &ModifiersState) -> Self {
         Self {
             alt: mods.alt,
@@ -58,7 +58,7 @@ impl Held {
 struct Open {
     windows: Vec<Window>,
     at: usize,
-    held: Held,
+    held: HeldMods,
     reveal: Reveal,
     /// The picked card's highlight, in cards.
     pick: Slide,
@@ -332,7 +332,7 @@ impl Subline {
             return;
         }
         let at = if back { windows.len() - 1 } else { 1 };
-        let held = Held::of(&self.keyboard().modifier_state());
+        let held = HeldMods::of(&self.keyboard().modifier_state());
         let mut reveal = self
             .switcher
             .leaving

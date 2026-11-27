@@ -410,7 +410,7 @@ impl Subline {
             ..
         } = &mut self.osk;
         if baked.held != Some((panel, scale)) {
-            self.paint.release(Hold::Osk);
+            self.paint.release(PaintHold::Osk);
             baked.held = Some((panel, scale));
         }
         let pixels = panel.to_f64().to_physical(scale).to_i32_round();
@@ -424,7 +424,7 @@ impl Subline {
                 continue;
             }
             let start = Instant::now();
-            self.paint.hold_more(Hold::Osk);
+            self.paint.hold_more(PaintHold::Osk);
             let mut content = Vec::new();
             draw_marks(
                 &mut self.paint,
@@ -714,7 +714,7 @@ impl Subline {
         self.osk.baked.prepared = Some((panel, scale));
         self.osk.baked.ahead = true;
         if self.osk.baked.held != Some((panel, scale)) {
-            self.paint.release(Hold::Osk);
+            self.paint.release(PaintHold::Osk);
             self.osk.baked.held = Some((panel, scale));
         }
         let hints = self.settings.flag("keyboard.long_press");
@@ -810,7 +810,7 @@ impl Subline {
         };
         let waiting = &mut self.osk.baked.waiting;
         let marks = waiting.split_off(waiting.len().saturating_sub(RASTER_STEP));
-        self.paint.hold_more(Hold::Osk);
+        self.paint.hold_more(PaintHold::Osk);
         for mark in marks {
             match mark {
                 Mark::Text {

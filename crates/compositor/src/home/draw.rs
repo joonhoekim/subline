@@ -137,7 +137,7 @@ impl Home {
                 .is_some_and(|b| b.shows(&key.layers, &context))
                 && baked.layout == Some(bands))
         {
-            draw.paint.hold_begin(crate::text::Hold::Home);
+            draw.paint.hold_begin(crate::text::PaintHold::Home);
             // Each layer at its band, laid out once.
             let mut at = [Point::from((-view.loc.x, 0)); 4];
             for (layer, y) in bands.layers() {
@@ -231,7 +231,7 @@ impl Home {
                 let content = match R::kept(&mut baked.bands).as_mut().filter(|_| layered) {
                     Some(layers) => layers_at(layers, 0, Point::from((0, 0)), 1.0),
                     None => {
-                        draw.paint.hold_begin(crate::text::Hold::Home);
+                        draw.paint.hold_begin(crate::text::PaintHold::Home);
                         let content = self.content(
                             cx,
                             draw,

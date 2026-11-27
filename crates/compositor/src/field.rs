@@ -172,7 +172,7 @@ impl Subline {
             &self.display_handle,
             &self.seat,
             TEXT_TYPES.iter().map(|t| t.to_string()).collect(),
-            Held::Text(text),
+            ShellSelection::Text(text),
         );
     }
 
@@ -182,15 +182,15 @@ impl Subline {
             &self.display_handle,
             &self.seat,
             vec!["image/png".to_owned()],
-            Held::Png(png),
+            ShellSelection::Png(png),
         );
     }
 
     /// On one line: ours at once, an app's once it has written it through a pipe.
     fn field_paste(&mut self) {
         match current_data_device_selection_userdata(&self.seat).map(|t| t.clone()) {
-            Some(Held::Text(text)) => return self.field_insert(&text),
-            Some(Held::Png(_)) => return,
+            Some(ShellSelection::Text(text)) => return self.field_insert(&text),
+            Some(ShellSelection::Png(_)) => return,
             None => {}
         }
         let Ok((read, write)) = std::io::pipe() else {
@@ -248,16 +248,16 @@ const TEXT_TYPES: [&str; 5] = [
 
 /// What the shell holds on the clipboard.
 #[derive(Debug, Clone)]
-pub enum Held {
+pub enum ShellSelection {
     Text(String),
     Png(std::sync::Arc<Vec<u8>>),
 }
 
-pub fn send_selection(held: Held, fd: std::os::fd::OwnedFd) {
+pub fn send_selection(held: ShellSelection, fd: std::os::fd::OwnedFd) {
     std::thread::spawn(move || {
         let bytes: &[u8] = match &held {
-            Held::Text(text) => text.as_bytes(),
-            Held::Png(png) => png,
+            ShellSelection::Text(text) => text.as_bytes(),
+            ShellSelection::Png(png) => png,
         };
         let _ = std::fs::File::from(fd).write_all(bytes);
     });

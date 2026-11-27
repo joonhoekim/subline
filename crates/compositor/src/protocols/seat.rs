@@ -57,7 +57,7 @@ impl PointerConstraintsHandler for Subline {
 }
 
 impl SelectionHandler for Subline {
-    type SelectionUserData = crate::field::Held;
+    type SelectionUserData = crate::field::ShellSelection;
 
     fn new_selection(
         &mut self,
@@ -74,7 +74,7 @@ impl SelectionHandler for Subline {
         _mime_type: String,
         fd: std::os::fd::OwnedFd,
         _seat: Seat<Self>,
-        held: &crate::field::Held,
+        held: &crate::field::ShellSelection,
     ) {
         crate::field::send_selection(held.clone(), fd);
     }

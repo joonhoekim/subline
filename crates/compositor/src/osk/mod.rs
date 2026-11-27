@@ -29,7 +29,7 @@ use crate::{
     motion::Slide,
     render::ShellElement,
     state::Subline,
-    text::Hold,
+    text::PaintHold,
 };
 use crate::{
     input::POINTER_SLOT,

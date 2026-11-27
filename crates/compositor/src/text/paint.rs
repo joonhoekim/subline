@@ -26,7 +26,7 @@ pub struct Paint {
     frame: u64,
     /// Each display's last frame, by name: what it used then is kept until it draws again.
     drawn: Vec<(String, u64)>,
-    holding: Option<Hold>,
+    holding: Option<PaintHold>,
     /// Bytes of pixels dropped since the allocator was last asked to give memory back.
     dropped: i64,
     /// A trim is waiting for the screen to rest.
@@ -64,12 +64,12 @@ const TRIM_BYTES: i64 = 4 << 20;
 
 /// Who holds what it drew once into a texture of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Hold {
+pub enum PaintHold {
     Home,
     Osk,
 }
 
-impl Hold {
+impl PaintHold {
     /// The frame stamp of what it holds: never the current frame, never dropped.
     fn stamp(self) -> u64 {
         u64::MAX - self as u64
@@ -428,18 +428,18 @@ impl Paint {
 
     /// From here until `hold_end` what is used is held by `hold`; what it held before and does
     /// not use now goes at the frame's end like the rest.
-    pub fn hold_begin(&mut self, hold: Hold) {
+    pub fn hold_begin(&mut self, hold: PaintHold) {
         self.release(hold);
         self.hold_more(hold);
     }
 
     /// From here until `hold_end` what is used is held by `hold`, as well as what it holds.
-    pub fn hold_more(&mut self, hold: Hold) {
+    pub fn hold_more(&mut self, hold: PaintHold) {
         self.holding = Some(hold);
     }
 
     /// What `hold` holds goes at the frame's end unless used.
-    pub fn release(&mut self, hold: Hold) {
+    pub fn release(&mut self, hold: PaintHold) {
         let (held, frame) = (hold.stamp(), self.frame);
         for e in self
             .labels
@@ -461,7 +461,7 @@ impl Paint {
     }
 
     fn stamp(&self) -> u64 {
-        self.holding.map_or(self.frame, Hold::stamp)
+        self.holding.map_or(self.frame, PaintHold::stamp)
     }
 }
 
