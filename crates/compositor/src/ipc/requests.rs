@@ -289,17 +289,13 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::PointerMotion { dx, dy } => {
-                let time = smithay::backend::input::InputTime::from_micros(
-                    self.start_time.elapsed().as_micros() as u64,
-                );
+                let time = smithay::backend::input::InputTime::from_micros(self.input_now());
                 self.power_input();
                 self.pointer_by((dx, dy).into(), (dx, dy).into(), time);
                 Ok(Response::Handled)
             }
             Request::PointerButton { pressed, secondary } => {
-                let time = smithay::backend::input::InputTime::from_micros(
-                    self.start_time.elapsed().as_micros() as u64,
-                );
+                let time = smithay::backend::input::InputTime::from_micros(self.input_now());
                 let state = if pressed {
                     smithay::backend::input::ButtonState::Pressed
                 } else {
@@ -310,9 +306,7 @@ impl Subline {
             }
             Request::PointerAxis { dx, dy } => {
                 use smithay::backend::input::{Axis, AxisSource};
-                let time = smithay::backend::input::InputTime::from_micros(
-                    self.start_time.elapsed().as_micros() as u64,
-                );
+                let time = smithay::backend::input::InputTime::from_micros(self.input_now());
                 let mut frame =
                     smithay::input::pointer::AxisFrame::new(time).source(AxisSource::Wheel);
                 let factor = crate::input::scroll_factor(&self.settings, AxisSource::Wheel);
@@ -345,9 +339,7 @@ impl Subline {
             }
             Request::Key { code, .. } | Request::KeyTap { code } => {
                 use smithay::backend::input::KeyState;
-                let time = smithay::backend::input::InputTime::from_micros(
-                    self.start_time.elapsed().as_micros() as u64,
-                );
+                let time = smithay::backend::input::InputTime::from_micros(self.input_now());
                 let states: &[KeyState] = match request {
                     Request::Key { pressed: true, .. } => &[KeyState::Pressed],
                     Request::Key { .. } => &[KeyState::Released],
@@ -377,7 +369,7 @@ impl Subline {
                 .backlight_exact(set)
                 .ok_or_else(|| "no backlight".into()),
             Request::Touchpad { gesture, time_us } => {
-                let time = time_us.unwrap_or_else(|| self.start_time.elapsed().as_micros() as u64);
+                let time = time_us.unwrap_or_else(|| self.input_now());
                 self.power_input();
                 self.pad_gesture(
                     smithay::backend::input::InputTime::from_micros(time),
@@ -387,7 +379,7 @@ impl Subline {
             }
             Request::PadScroll { dx, dy } => {
                 use smithay::backend::input::{Axis, AxisSource};
-                let time = smithay::backend::input::InputTime::now();
+                let time = smithay::backend::input::InputTime::from_micros(self.input_now());
                 let mut frame =
                     smithay::input::pointer::AxisFrame::new(time).source(AxisSource::Finger);
                 let factor = crate::input::scroll_factor(&self.settings, AxisSource::Finger);

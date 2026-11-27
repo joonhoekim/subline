@@ -441,11 +441,6 @@ fn config(s: &subline_config::Settings) -> Option<ContinueConfig> {
 }
 
 impl Subline {
-    /// libinput's clock, which the events beside these carry.
-    fn input_now(&self) -> u64 {
-        Duration::from(self.frames.clock.now()).as_micros() as u64
-    }
-
     /// Reads every touchpad's fingers while `touchpad.edge_continue` is on, and none while off:
     /// then no node is opened at all. A touchpad that could not be read is tried again when the
     /// setting is turned on anew.
@@ -789,11 +784,11 @@ impl Subline {
 
     /// `subline msg pad-log`: keeping costs nothing until `on`, which starts anew.
     pub fn pad_log_request(&mut self, command: PadLogCommand) -> Result<PadLogStatus, String> {
+        let now = self.input_now();
         let this = &mut self.input.edge_continue;
         match command {
             PadLogCommand::On => {
                 let mut log = Log::default();
-                let now = Duration::from(self.frames.clock.now()).as_micros() as u64;
                 let pads: Vec<_> = this.pads.iter().map(|p| serde_json::json!({ "pad": p.id, "name": p.device.as_ref().map(|d| d.name().to_string()), "size_mm": p.slots.as_ref().map(Slots::size), "read": p.source.is_some() })).collect();
                 let c = config(&self.settings);
                 let told = c.map(|c| serde_json::json!({ "zone_mm": c.edge_mm, "speed": c.speed, "wait_ms": c.delay_us / 1000, "hold_mm": c.leave_mm }));

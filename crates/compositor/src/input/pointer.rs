@@ -133,7 +133,7 @@ impl Subline {
             return;
         }
         let under = self.pointer_under(pos);
-        let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+        let time = InputTime::from_micros(self.input_now());
         pointer.motion(
             self,
             under,

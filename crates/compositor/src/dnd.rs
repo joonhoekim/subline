@@ -236,7 +236,7 @@ impl Subline {
         tracing::debug!(?by, "drag cancelled");
         match by {
             By::Pointer => {
-                let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+                let time = InputTime::from_micros(self.input_now());
                 self.seat.get_pointer().unwrap().unset_grab(
                     self,
                     SERIAL_COUNTER.next_serial(),
@@ -370,7 +370,7 @@ impl Subline {
         if under.as_ref().map(|(s, _)| s) == was.as_ref() {
             return;
         }
-        let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+        let time = InputTime::from_micros(self.input_now());
         match by {
             By::Pointer => {
                 let pointer = self.seat.get_pointer().unwrap();

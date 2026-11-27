@@ -94,6 +94,12 @@ pub(crate) const POINTER_SLOT: u32 = u32::MAX;
 const DOUBLE_TAP: std::time::Duration = std::time::Duration::from_millis(500);
 
 impl Subline {
+    /// Now in microseconds on libinput's clock (the monotonic one): the time every input event
+    /// made up here carries, so it falls in line with the devices' own.
+    pub fn input_now(&self) -> u64 {
+        self.monotonic().as_micros() as u64
+    }
+
     /// Whether a touch may turn a screen that is off back on, as `power.touch_wake` says: any
     /// touch, the second of two taps, or none. What is no touch always may.
     fn touch_wakes<I: InputBackend>(&mut self, event: &InputEvent<I>) -> bool {

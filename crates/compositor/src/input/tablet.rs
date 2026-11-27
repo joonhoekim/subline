@@ -106,7 +106,7 @@ impl Subline {
         let Some(tablet) = tablets.get_tablet(&gone) else {
             return;
         };
-        let time = InputTime::from_micros(self.monotonic().as_micros() as u64);
+        let time = InputTime::from_micros(self.input_now());
         let (its, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.input.pen.tools)
             .into_iter()
             .partition(|(t, _)| *t == gone);

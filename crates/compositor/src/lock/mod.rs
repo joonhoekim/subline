@@ -299,7 +299,7 @@ impl Subline {
     /// shows or not: no app keeps it past a lock.
     fn pointer_reset(&mut self) {
         let pointer = self.seat.get_pointer().unwrap();
-        let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+        let time = InputTime::from_micros(self.input_now());
         pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
         self.pointer_retarget();
     }

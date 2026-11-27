@@ -21,6 +21,46 @@ fn the_wheel_scrolls_by_the_mouse_factor() {
     wait_for("twice as far", || (scrolled() == 90_000).then_some(()));
 }
 
+/// Now on the monotonic clock, in milliseconds as wl_pointer's times wrap.
+fn monotonic_ms() -> u32 {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // Safety: `now` is a timespec the call writes and nothing else holds.
+    assert_eq!(
+        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) },
+        0
+    );
+    (now.tv_sec as u64 * 1000 + now.tv_nsec as u64 / 1_000_000) as u32
+}
+
+/// Input made up through IPC carries libinput's clock, as a device's events beside it do: an
+/// app hears it at about the monotonic now.
+#[test]
+fn made_up_input_is_on_the_devices_clock() {
+    let compositor = Compositor::start("1520x952");
+    let window = compositor.open("test.a", 0xffc02020);
+    compositor.wait_still();
+    compositor.pointer_by(760.0, 476.0);
+    let before = monotonic_ms();
+    compositor.send(Request::PointerAxis { dx: 0.0, dy: 30.0 });
+    let (time, ..) = wait_for("the wheel", || {
+        window
+            .pointer
+            .scroll_frames
+            .lock()
+            .unwrap()
+            .first()
+            .copied()
+    });
+    let after = monotonic_ms();
+    assert!(
+        (before..=after).contains(&time),
+        "the wheel at {time} ms, the monotonic clock {before}..{after} ms"
+    );
+}
+
 /// `keyboard.xkb_layout` makes a new keymap at once: bindings follow the keys' new symbols, and a
 /// layout xkb does not know leaves the one before.
 #[test]

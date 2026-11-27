@@ -426,7 +426,7 @@ impl Subline {
             self.input.keys.repeat = None;
             return;
         }
-        let started = self.start_time.elapsed().as_micros() as u64;
+        let started = self.input_now();
         self.input.keys.repeat = Some(KeyRepeat {
             code,
             mods: *mods,
@@ -471,7 +471,7 @@ impl Subline {
         };
         self.input.keys.suppressed.swap_remove(i);
         tracing::debug!(code, "key: held on to the app");
-        let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+        let time = InputTime::from_micros(self.input_now());
         let keyboard = self.keyboard();
         keyboard.input_forward(
             self,

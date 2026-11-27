@@ -322,9 +322,7 @@ impl Subline {
         let Some(touch) = self.seat.get_touch() else {
             return;
         };
-        let time = smithay::backend::input::InputTime::from_micros(
-            self.start_time.elapsed().as_micros() as u64,
-        );
+        let time = smithay::backend::input::InputTime::from_micros(self.input_now());
         touch.motion(
             self,
             None,

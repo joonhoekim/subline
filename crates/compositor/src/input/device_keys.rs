@@ -100,7 +100,7 @@ impl Subline {
 
     /// Held past the keyboard's repeat delay, the key steps again and again until let go.
     fn device_repeat_start(&mut self, key: DeviceKey) {
-        let started = self.start_time.elapsed().as_micros() as u64;
+        let started = self.input_now();
         self.input.keys.device_repeat = Some((key, started));
         let delay = Duration::from_millis(self.settings.number("keyboard.repeat_delay_ms") as u64);
         let _ = self

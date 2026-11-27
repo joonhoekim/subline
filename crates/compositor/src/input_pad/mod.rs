@@ -379,7 +379,7 @@ impl Subline {
     }
 
     fn input_pad_act(&mut self, actions: Vec<PadAction>) {
-        let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+        let time = InputTime::from_micros(self.input_now());
         for action in actions {
             tracing::trace!(?action, "input pad");
             match action {

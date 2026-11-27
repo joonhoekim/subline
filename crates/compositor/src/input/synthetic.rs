@@ -251,11 +251,7 @@ impl Subline {
 
     pub fn pen_input(&mut self, input: PenInput) {
         self.pen_tablet(true);
-        let time = InputTime::from_micros(
-            input
-                .time_us
-                .unwrap_or_else(|| self.monotonic().as_micros() as u64),
-        );
+        let time = InputTime::from_micros(input.time_us.unwrap_or_else(|| self.input_now()));
         let now = (input.pressure, input.tilt);
         let before = self.input.synthetic_pen.last.replace(now);
         let changed = (
