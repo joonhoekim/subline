@@ -1152,6 +1152,25 @@ fn the_vibration_tile_is_dim_without_a_motor_and_its_detail_sets_the_strengths()
 }
 
 #[test]
+fn a_panel_put_away_forgets_its_detail() {
+    let c = Compositor::start("952x1520");
+    open(&c);
+    c.cc_hold("tile:keyboard");
+    wait_for("the detail", || (detail(&c)? == "keyboard").then_some(()));
+    c.wait_still();
+    c.action(Action::ControlCenter);
+    wait_for("the panel in", || c.state().control.is_none().then_some(()));
+    c.wait_still();
+    let state = open(&c);
+    assert_eq!(state.detail, None, "opened again it shows its tiles");
+    assert!(
+        state.hits.iter().any(|h| h.name == "tile:keyboard"),
+        "{:?}",
+        state.hits
+    );
+}
+
+#[test]
 fn the_tiles_turn_in_pages_by_a_swipe_and_a_dot() {
     let c = Compositor::new("952x1520")
         .config("version = 1\n[control_center]\nshow_unavailable = true\n")
