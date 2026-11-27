@@ -860,6 +860,21 @@ fn airplane_mode_and_the_microphone() {
 }
 
 #[test]
+fn the_volume_keys_turn_the_sound_of_a_screen_that_is_off_and_leave_it_off() {
+    let (c, system) = with_system("off-volume", "952x1520", &[]);
+    c.send(Request::ScreenPower(false));
+    assert!(c.state().screen_off);
+    c.send(Request::DeviceKey { code: 115 });
+    wait_for("a step up", || {
+        system
+            .wpctl_log()
+            .contains("set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+")
+            .then_some(())
+    });
+    assert!(c.state().screen_off, "the key does not light the screen");
+}
+
+#[test]
 fn the_power_saver_is_power_profiles_daemons_whoever_picks_it() {
     let (c, system) = with_system("saver", "952x1520", &[]);
     open(&c);
