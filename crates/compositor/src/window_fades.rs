@@ -291,11 +291,7 @@ impl WindowFades {
             picture(renderer, window, scale, R::kept(&mut r.picture));
         }
         let (off, reveal) = r.turn.as_ref()?;
-        let k = 1.0 - reveal.value(now);
-        let rect = Rectangle::new(
-            (laid.loc.x + off[0] * k, laid.loc.y + off[1] * k).into(),
-            (laid.size.w + off[2] * k, laid.size.h + off[3] * k).into(),
-        );
+        let rect = turning(laid, *off, 1.0 - reveal.value(now));
         r.drawn = Some(rect);
         r.follow(now);
         let mut elements = Vec::new();
@@ -534,6 +530,20 @@ fn picture<R>(
         scale,
         &elements,
     );
+}
+
+/// Where a window late to draw its new size is drawn: `k` of the way from where it is laid out
+/// back by `off` (x, y, width, height) to where it was drawn when it turned. Laid out smaller since
+/// (its tile shrank again), the way back can take it past nothing: no smaller than that.
+fn turning(laid: Rectangle<f64, Logical>, off: [f64; 4], k: f64) -> Rectangle<f64, Logical> {
+    Rectangle::new(
+        (laid.loc.x + off[0] * k, laid.loc.y + off[1] * k).into(),
+        (
+            (laid.size.w + off[2] * k).max(0.0),
+            (laid.size.h + off[3] * k).max(0.0),
+        )
+            .into(),
+    )
 }
 
 /// The size `window` is laid out at: what it was last asked to be, before it draws it.
@@ -804,5 +814,22 @@ impl Subline {
             reveal,
         });
         self.request_redraw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// tests/random.rs found it: a window that turned growing (drawn 200 high, laid out 900) and
+    /// was then laid out 100 high went to a height below nothing on its way back.
+    #[test]
+    fn a_window_laid_out_smaller_mid_turn_is_no_smaller_than_nothing() {
+        let laid = Rectangle::new((0.0, 0.0).into(), (400.0, 100.0).into());
+        let off = [0.0, 0.0, -100.0, -700.0];
+        let rect = turning(laid, off, 0.3);
+        assert_eq!((rect.size.w, rect.size.h), (370.0, 0.0));
+        let back = turning(laid, [0.0, 0.0, 0.0, 100.0], 0.5);
+        assert_eq!(back.size.h, 150.0);
     }
 }
