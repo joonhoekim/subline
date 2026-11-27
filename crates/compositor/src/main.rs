@@ -299,7 +299,7 @@ fn start_shell(
     }
     state.ipc = Some(ipc);
     if (args.drm || args.notifications) && !args.greeter {
-        state.note_bus.serve = true;
+        state.notes.bus.serve = true;
         state.notes_follow();
         state.portal_start();
         state.providers_tray_start();

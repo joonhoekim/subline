@@ -142,7 +142,7 @@ impl Subline {
         {
             return;
         }
-        self.note_bus.starting = true;
+        self.notes.bus.starting = true;
         let spawned = std::thread::Builder::new()
             .name("notifications".into())
             .spawn(move || {
@@ -153,20 +153,20 @@ impl Subline {
                 let _ = tx.send(Message::Served(conn));
             });
         if spawned.is_err() {
-            self.note_bus.starting = false;
+            self.notes.bus.starting = false;
         }
     }
 
     fn notes_wanted(&self) -> bool {
-        self.note_bus.serve && self.settings.flag("notifications.server")
+        self.notes.bus.serve && self.settings.flag("notifications.server")
     }
 
     fn notes_served(&mut self, conn: zbus::Result<zbus::blocking::Connection>) {
-        self.note_bus.starting = false;
+        self.notes.bus.starting = false;
         match conn {
             Ok(conn) if self.notes_wanted() => {
                 tracing::info!("notification server");
-                self.note_bus.conn = Some(conn);
+                self.notes.bus.conn = Some(conn);
             }
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "no notification server"),
@@ -178,10 +178,10 @@ impl Subline {
     pub fn notes_follow(&mut self) {
         self.notes.stamps = self.settings.choice("notifications.time_format") == "absolute";
         let want = self.notes_wanted();
-        if want && self.note_bus.conn.is_none() && !self.note_bus.starting {
+        if want && self.notes.bus.conn.is_none() && !self.notes.bus.starting {
             let handle = self.loop_handle.clone();
             self.notes_start(&handle);
-        } else if !want && self.note_bus.conn.take().is_some() {
+        } else if !want && self.notes.bus.conn.take().is_some() {
             tracing::info!("notification server let go");
         }
     }
@@ -228,7 +228,7 @@ impl Subline {
     }
 
     pub(super) fn notes_closed(&self, id: u32, reason: u32) {
-        if let Some(conn) = &self.note_bus.conn
+        if let Some(conn) = &self.notes.bus.conn
             && let Err(err) = conn.emit_signal(
                 None::<&str>,
                 PATH,

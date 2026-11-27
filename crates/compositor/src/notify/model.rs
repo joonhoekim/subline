@@ -74,6 +74,7 @@ pub struct Notes {
     pub quiet: bool,
     /// Cards tell the date and time a note came rather than how long ago.
     pub stamps: bool,
+    pub bus: Bus,
 }
 
 pub(super) struct Banner {
@@ -583,7 +584,7 @@ impl Subline {
                     .create_external_token(None)
                     .0
                     .to_string();
-                if let Some(conn) = &self.note_bus.conn
+                if let Some(conn) = &self.notes.bus.conn
                     && let Err(err) = conn.emit_signal(
                         None::<&str>,
                         PATH,
@@ -594,7 +595,7 @@ impl Subline {
                 {
                     tracing::warn!(%err, "ActivationToken");
                 }
-                if let Some(conn) = &self.note_bus.conn
+                if let Some(conn) = &self.notes.bus.conn
                     && let Err(err) = conn.emit_signal(
                         None::<&str>,
                         PATH,

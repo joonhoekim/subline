@@ -149,7 +149,6 @@ pub struct Subline {
     pub notes: crate::notify::Notes,
     /// Windows that asked to come forward and may not, newest first.
     pub attention: Vec<Window>,
-    pub note_bus: crate::notify::Bus,
     /// The xdg-desktop-portal backend: what apps asked of it, and the way to tell them.
     pub portal: crate::portal::Portal,
     pub session: crate::session::Session,
@@ -284,7 +283,6 @@ impl Subline {
             launched: Default::default(),
             notes: Default::default(),
             attention: Vec::new(),
-            note_bus: Default::default(),
             portal: Default::default(),
             session: Default::default(),
             power: Default::default(),
