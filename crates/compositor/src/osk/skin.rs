@@ -83,7 +83,7 @@ impl Subline {
     /// Typing a password: behind the lock, in the shell's secret field, or in an app's field whose
     /// content type says so.
     pub fn osk_secret(&self) -> bool {
-        self.lock.locked
+        self.lock.locked()
             || self.field.as_ref().is_some_and(|f| f.secret())
             || self.text_input_secret()
     }
@@ -117,7 +117,7 @@ impl Subline {
 
     /// The skin the keyboard is drawn in now: none behind the lock, which keeps its black keys.
     pub(super) fn osk_skin(&self) -> Option<&Skin> {
-        self.osk.skin.as_ref().filter(|_| !self.lock.locked)
+        self.osk.skin.as_ref().filter(|_| !self.lock.locked())
     }
 
     pub(super) fn osk_color(&self, role: Role) -> [u8; 4] {

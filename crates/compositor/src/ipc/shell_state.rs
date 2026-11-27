@@ -97,7 +97,7 @@ impl Subline {
                 let a = self.insets().area(v.size.w, v.size.h);
                 [a.x, a.y, a.w, a.h]
             }),
-            locked: self.lock.locked,
+            locked: self.lock.locked(),
             power: self.power_state(),
             idle_ms: self.untouched_for().as_millis() as u64,
             screen_off: self.power.display_off,

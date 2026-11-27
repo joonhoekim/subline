@@ -326,7 +326,7 @@ impl Subline {
     /// The card comes up on the display at hand for the network in sight called `key`, or for
     /// one that does not tell its name.
     pub fn join_open(&mut self, key: Option<String>) {
-        if self.lock.locked {
+        if self.lock.locked() {
             return;
         }
         let Some(output) = self.current_output().cloned() else {
@@ -609,7 +609,7 @@ impl Subline {
                     .iter()
                     .any(|m| m.ssid == n.ssid)
             });
-            self.lock.locked || !panel || !network || self.providers.network.wifi != Some(true)
+            self.lock.locked() || !panel || !network || self.providers.network.wifi != Some(true)
         });
         if gone {
             self.join_close();

@@ -34,7 +34,7 @@ impl KeyboardOwner {
 
 impl Subline {
     pub fn keyboard_owner(&self) -> KeyboardOwner {
-        if self.lock.locked {
+        if self.lock.locked() {
             return KeyboardOwner::Lock(self.lock_keyboard_surface());
         }
         if let Some(surface) = self.layer_exclusive() {

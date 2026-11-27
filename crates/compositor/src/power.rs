@@ -240,7 +240,7 @@ impl Subline {
     }
 
     pub fn lock_hold_set(&mut self, on: bool) {
-        if self.power.lock_hold == on || (on && self.lock.locked) {
+        if self.power.lock_hold == on || (on && self.lock.locked()) {
             return;
         }
         tracing::info!(on, "lock held off");
@@ -477,7 +477,7 @@ impl Subline {
                 self.power_event(Event::Tick);
             }
             PowerHook::Unlock => {
-                if self.lock.holder != crate::lock::Holder::Client {
+                if self.lock.holder() != Some(crate::lock::Holder::Client) {
                     self.lock_let_go();
                 }
             }
@@ -760,6 +760,6 @@ impl Subline {
         // Behind the lock no window is seen to keep the screen on, and the portal's idle
         // inhibit, which apps take for the same video, holds as little.
         (!self.power.inhibitors.is_empty() || self.portal.inhibits.idle() || self.power.keep_awake)
-            && !self.lock.locked
+            && !self.lock.locked()
     }
 }

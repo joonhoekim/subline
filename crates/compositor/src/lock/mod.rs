@@ -77,15 +77,9 @@ impl Holder {
 }
 
 pub struct Lock {
-    pub locked: bool,
-    pub holder: Holder,
+    phase: Phase,
     /// Since when; notifications that came after it are new.
     pub since: Instant,
-    /// The lock is not shown on every display yet.
-    pending: bool,
-    /// Displays with a locked frame on its way to the screen, and those that showed one.
-    queued: Vec<Output>,
-    drawn: Vec<Output>,
     pub client: Client,
     pub unlock: Unlock,
     pub auth: Authenticator,
@@ -112,10 +106,30 @@ pub struct Lock {
     /// Where the password checks answer, tagged with the lock they were for.
     answers: Option<smithay::reexports::calloop::channel::Sender<(Instant, bool)>>,
     black: SolidColorBuffer,
+}
+
+enum Phase {
+    Unlocked,
+    /// Just unlocked: the lock as it was, fading away over the session.
+    Leaving(Leaving),
+    Locked(Held),
+}
+
+struct Held {
+    holder: Holder,
+    showing: Showing,
     /// How much of what fills the lock shows over its black.
     shown: crate::motion::Reveal,
-    /// Unlocked: the lock as it was, fading away over the session.
-    leaving: Option<Leaving>,
+}
+
+enum Showing {
+    /// Not on every display yet: those with a locked frame on its way to the screen, and those
+    /// that showed one.
+    Pending {
+        queued: Vec<Output>,
+        drawn: Vec<Output>,
+    },
+    Shown,
 }
 
 struct Leaving {
@@ -127,12 +141,8 @@ struct Leaving {
 impl Default for Lock {
     fn default() -> Self {
         Self {
-            locked: false,
-            holder: Holder::Own,
+            phase: Phase::Unlocked,
             since: Instant::now(),
-            pending: false,
-            queued: Vec::new(),
-            drawn: Vec::new(),
             client: Client::default(),
             unlock: Unlock::default(),
             auth: Authenticator::Refuse,
@@ -148,9 +158,51 @@ impl Default for Lock {
             panel_timer: false,
             hangul: false,
             black: SolidColorBuffer::default(),
-            shown: crate::motion::Reveal::at(1.0),
-            leaving: None,
         }
+    }
+}
+
+impl Lock {
+    pub fn locked(&self) -> bool {
+        match self.phase {
+            Phase::Locked(_) => true,
+            Phase::Unlocked | Phase::Leaving(_) => false,
+        }
+    }
+
+    /// What fills the lock, while locked.
+    pub fn holder(&self) -> Option<Holder> {
+        self.held().map(|h| h.holder)
+    }
+
+    fn held(&self) -> Option<&Held> {
+        match &self.phase {
+            Phase::Locked(held) => Some(held),
+            Phase::Unlocked | Phase::Leaving(_) => None,
+        }
+    }
+
+    fn held_mut(&mut self) -> Option<&mut Held> {
+        match &mut self.phase {
+            Phase::Locked(held) => Some(held),
+            Phase::Unlocked | Phase::Leaving(_) => None,
+        }
+    }
+
+    /// Locked, and filled by `holder` from now.
+    fn hold_by(&mut self, holder: Holder) {
+        if let Some(held) = self.held_mut() {
+            held.holder = holder;
+        }
+    }
+
+    fn holds(&self, holder: Holder) -> bool {
+        self.holder() == Some(holder)
+    }
+
+    /// The own lock screen shows and takes the password.
+    pub fn own(&self) -> bool {
+        self.holder().is_some_and(Holder::own)
     }
 }
 
@@ -168,7 +220,7 @@ impl Subline {
     /// The policy asked to lock: the own lock screen, or `lock.command`'s client with black until
     /// it locks.
     pub fn lock_start(&mut self) {
-        if self.lock.locked {
+        if self.lock.locked() {
             return;
         }
         let command = self.settings.text("lock.command").to_owned();
@@ -176,17 +228,17 @@ impl Subline {
         self.lock.unlock.reset();
         self.lock.keys_called = false;
         self.lock.power.close();
-        self.lock.leaving = None;
-        self.lock.shown = crate::motion::Reveal::at(0.0);
-        self.lock
-            .shown
-            .aim(true, Instant::now(), self.recognizer.config.spring_omega);
+        let omega = self.recognizer.config.spring_omega;
+        if let Some(held) = self.lock.held_mut() {
+            held.shown = crate::motion::Reveal::at(0.0);
+            held.shown.aim(true, Instant::now(), omega);
+        }
         if command.is_empty() {
             tracing::info!("session locked");
-            self.lock.holder = Holder::Own;
+            self.lock.hold_by(Holder::Own);
         } else {
             tracing::info!(command, "session locked: waiting for the lock client");
-            self.lock.holder = Holder::Waiting;
+            self.lock.hold_by(Holder::Waiting);
             match std::process::Command::new("sh")
                 .arg("-c")
                 .arg(&command)
@@ -199,12 +251,9 @@ impl Subline {
             let _ = self.loop_handle.insert_source(
                 smithay::reexports::calloop::timer::Timer::from_duration(CLIENT_WAIT),
                 move |_, _, state| {
-                    if state.lock.locked
-                        && state.lock.holder == Holder::Waiting
-                        && state.lock.since == since
-                    {
+                    if state.lock.holds(Holder::Waiting) && state.lock.since == since {
                         tracing::warn!("the lock client did not lock: the own lock stands in");
-                        state.lock.holder = Holder::StandingIn;
+                        state.lock.hold_by(Holder::StandingIn);
                         state.request_redraw();
                     }
                     smithay::reexports::calloop::timer::TimeoutAction::Drop
@@ -218,13 +267,20 @@ impl Subline {
     }
 
     /// Everything let go of before the lock covers it: a drag, fingers, the pointer's grab, the
-    /// keyboard.
+    /// keyboard. The own lock holds it until told otherwise; a lock fading away is gone.
     fn lock_take(&mut self) {
         self.dnd_cancel();
         self.touch_cancel_all();
         self.lock.hangul = self.osk_hangul();
         self.osk_latin(true);
-        self.lock.locked = true;
+        self.lock.phase = Phase::Locked(Held {
+            holder: Holder::Own,
+            showing: Showing::Pending {
+                queued: Vec::new(),
+                drawn: Vec::new(),
+            },
+            shown: crate::motion::Reveal::at(1.0),
+        });
         self.lock.since = Instant::now();
         self.relayout();
         // relayout gives the keyboard out only while there are displays.
@@ -234,9 +290,6 @@ impl Subline {
 
     /// The lock waits to be shown on every display; with nothing on screen it is at once.
     fn lock_await(&mut self) {
-        self.lock.pending = true;
-        self.lock.queued.clear();
-        self.lock.drawn.clear();
         if self.displays.list.is_empty() || self.power.display_off {
             self.lock_confirm();
         }
@@ -254,19 +307,22 @@ impl Subline {
     /// Locked, and the lock can be let go of the way it is meant to: Ctrl+Alt+Backspace does not
     /// end the session meanwhile. A lock left black (its client died, the own lock failed) can.
     pub fn lock_held(&self) -> bool {
-        self.lock.locked
-            && match self.lock.holder {
-                Holder::Own | Holder::Waiting => true,
-                Holder::Client => self.lock.client.alive(),
-                Holder::StandingIn | Holder::Broken => false,
-            }
+        match self.lock.holder() {
+            Some(Holder::Own | Holder::Waiting) => true,
+            Some(Holder::Client) => self.lock.client.alive(),
+            Some(Holder::StandingIn | Holder::Broken) | None => false,
+        }
     }
 
     fn lock_confirm(&mut self) {
-        if !self.lock.pending {
+        let Some(held) = self
+            .lock
+            .held_mut()
+            .filter(|h| matches!(h.showing, Showing::Pending { .. }))
+        else {
             return;
-        }
-        self.lock.pending = false;
+        };
+        held.showing = Showing::Shown;
         if let Some(locker) = self.lock.client.locker.take() {
             locker.lock();
         }
@@ -275,7 +331,10 @@ impl Subline {
 
     /// Unlocked: by the password, the client that holds it, or logind.
     pub fn lock_release(&mut self) {
-        tracing::info!(holder = ?self.lock.holder, "session unlocked");
+        let Some(&Held { holder, shown, .. }) = self.lock.held() else {
+            return;
+        };
+        tracing::info!(?holder, "session unlocked");
         let hangul = self.lock.hangul;
         let auth = std::mem::replace(&mut self.lock.auth, Authenticator::Refuse);
         let (style, solids, answers, panel_timer) = (
@@ -285,23 +344,26 @@ impl Subline {
             self.lock.panel_timer,
         );
         // A client's own picture goes with its surfaces.
-        let leaving = (self.lock.holder != Holder::Client).then(|| {
-            let now = Instant::now();
-            let mut reveal = crate::motion::Reveal::at(self.lock.shown.value(now).clamp(0.0, 1.0));
-            reveal.aim(false, now, self.recognizer.config.spring_omega);
-            Leaving {
-                panel: self.lock.holder.own().then(|| self.lock_panel()),
-                reveal,
+        let phase = match holder {
+            Holder::Client => Phase::Unlocked,
+            Holder::Own | Holder::Waiting | Holder::StandingIn | Holder::Broken => {
+                let now = Instant::now();
+                let mut reveal = crate::motion::Reveal::at(shown.value(now).clamp(0.0, 1.0));
+                reveal.aim(false, now, self.recognizer.config.spring_omega);
+                Phase::Leaving(Leaving {
+                    panel: holder.own().then(|| self.lock_panel()),
+                    reveal,
+                })
             }
-        });
+        };
         let since = self.lock.since;
         self.lock = Lock {
+            phase,
             auth,
             style,
             solids,
             answers,
             panel_timer,
-            leaving,
             since,
             ..Lock::default()
         };
@@ -317,20 +379,27 @@ impl Subline {
 
     /// logind's Unlock, or the headless hook: any lock but a live client's.
     pub fn lock_let_go(&mut self) {
-        if self.lock.locked && !(self.lock.holder == Holder::Client && self.lock.client.alive()) {
+        if self.lock.locked() && !(self.lock.holds(Holder::Client) && self.lock.client.alive()) {
             self.lock_release();
         }
     }
 
     /// The lock is not yet shown: what is still on some screen may be from before it.
     pub fn lock_pending(&self) -> bool {
-        self.lock.locked && self.lock.pending
+        self.lock
+            .held()
+            .is_some_and(|h| matches!(h.showing, Showing::Pending { .. }))
     }
 
     /// `output` sent a frame to the screen, drawn locked if the lock is pending.
     pub fn lock_queued(&mut self, output: &Output) {
-        if self.lock_pending() && !self.lock.queued.contains(output) {
-            self.lock.queued.push(output.clone());
+        if let Some(Held {
+            showing: Showing::Pending { queued, .. },
+            ..
+        }) = self.lock.held_mut()
+            && !queued.contains(output)
+        {
+            queued.push(output.clone());
         }
     }
 
@@ -338,19 +407,27 @@ impl Subline {
     /// frame, the lock is shown; a frame that failed or was never sent (another VT has the
     /// screen) does not count.
     pub fn lock_shown(&mut self, output: &Output) {
-        if !self.lock_pending() || !self.lock.queued.contains(output) {
+        let Some(Held {
+            showing: Showing::Pending { queued, drawn },
+            ..
+        }) = self.lock.held_mut()
+        else {
+            return;
+        };
+        if !queued.contains(output) {
             return;
         }
-        if !self.lock.drawn.contains(output) {
-            self.lock.drawn.push(output.clone());
+        if !drawn.contains(output) {
+            drawn.push(output.clone());
         }
+        let drawn = &*drawn;
         if self
             .displays
             .list
             .iter()
             .map(|d| &d.output)
             .chain(self.displays.mirrors.iter().map(|m| &m.output))
-            .all(|o| self.lock.drawn.contains(o))
+            .all(|o| drawn.contains(o))
         {
             self.lock_confirm();
         }
@@ -358,7 +435,7 @@ impl Subline {
 
     /// The screens went dark: nothing from before the lock shows any more.
     pub fn lock_dark(&mut self) {
-        if self.lock.locked {
+        if self.lock.locked() {
             self.lock_confirm();
         }
         self.lock_screen_off();
@@ -366,9 +443,9 @@ impl Subline {
 
     /// A client that holds the lock and is gone leaves the own lock standing in.
     pub fn lock_check_client(&mut self) {
-        if self.lock.locked && self.lock.holder == Holder::Client && !self.lock.client.alive() {
+        if self.lock.holds(Holder::Client) && !self.lock.client.alive() {
             tracing::warn!("the lock client went without unlocking: the own lock stands in");
-            self.lock.holder = Holder::StandingIn;
+            self.lock.hold_by(Holder::StandingIn);
             self.lock.unlock.reset();
             self.keyboard_focus_update();
             self.request_redraw();
@@ -381,7 +458,7 @@ impl Subline {
             what,
             "the lock screen failed: the session stays locked, black"
         );
-        self.lock.holder = Holder::Broken;
+        self.lock.hold_by(Holder::Broken);
         self.lock.unlock.reset();
         self.osk.manual = false;
         self.osk_aim();
@@ -390,7 +467,7 @@ impl Subline {
 
     /// The headless hook: the own lock fails as a panic would.
     pub fn lock_break(&mut self) {
-        if self.lock.locked {
+        if self.lock.locked() {
             self.lock_broke("asked to");
         }
     }
@@ -409,8 +486,11 @@ impl Subline {
         let Some(view) = self.space.output_geometry(output) else {
             return Vec::new();
         };
-        let shown = self.lock.shown.value(self.frame).clamp(0.0, 1.0) as f32;
-        let mut elements = match self.lock.holder {
+        let Some(&Held { holder, shown, .. }) = self.lock.held() else {
+            return Vec::new();
+        };
+        let shown = shown.value(self.frame).clamp(0.0, 1.0) as f32;
+        let mut elements = match holder {
             Holder::Client => self
                 .lock_client_elements(output, renderer, scale, shown)
                 .unwrap_or_default(),
@@ -449,7 +529,7 @@ impl Subline {
     where
         R: crate::bake::Bake,
     {
-        let Some(leaving) = &self.lock.leaving else {
+        let Phase::Leaving(leaving) = &self.lock.phase else {
             return Vec::new();
         };
         let Some(view) = self.space.output_geometry(output) else {
@@ -462,7 +542,7 @@ impl Subline {
             })) {
                 Ok(elements) => elements,
                 Err(_) => {
-                    self.lock.leaving = None;
+                    self.lock.phase = Phase::Unlocked;
                     return Vec::new();
                 }
             },
@@ -480,16 +560,19 @@ impl Subline {
 
     /// Unlocked, the lock still fades away.
     pub fn lock_leaving(&self) -> bool {
-        self.lock.leaving.is_some()
+        match self.lock.phase {
+            Phase::Leaving(_) => true,
+            Phase::Unlocked | Phase::Locked(_) => false,
+        }
     }
 
     /// How much of the lock shows, in thousandths: over its black while it comes, over the
     /// session while it goes.
     pub fn lock_presence(&self) -> u32 {
-        let shown = match (&self.lock.leaving, self.lock.locked) {
-            (_, true) => self.lock.shown.value(self.frame),
-            (Some(leaving), false) => leaving.reveal.value(self.frame),
-            (None, false) => 0.0,
+        let shown = match &self.lock.phase {
+            Phase::Locked(held) => held.shown.value(self.frame),
+            Phase::Leaving(leaving) => leaving.reveal.value(self.frame),
+            Phase::Unlocked => 0.0,
         };
         (shown.clamp(0.0, 1.0) * 1000.0).round() as u32
     }
@@ -497,16 +580,16 @@ impl Subline {
     /// The own lock as IPC tells it.
     pub fn lock_state(&self) -> LockState {
         let style = self.lock.style.name();
-        if !self.lock.locked {
+        let Some(holder) = self.lock.holder() else {
             return LockState {
                 tries: self.lock.unlock.tries,
                 style,
                 ..LockState::default()
             };
-        }
-        let own = self.lock.holder.own();
+        };
+        let own = holder.own();
         LockState {
-            holder: Some(self.lock.holder.name().to_owned()),
+            holder: Some(holder.name().to_owned()),
             unlock: own.then(|| self.lock.unlock.stage_name().to_owned()),
             typed: self.lock.unlock.typed(),
             tries: self.lock.unlock.tries,
@@ -522,14 +605,14 @@ impl Subline {
     /// `lock.style` as the settings say now.
     pub fn lock_style_choose(&mut self) {
         let name = self.settings.text("lock.style");
-        if self.lock.style.choose(name) && self.lock.locked {
+        if self.lock.style.choose(name) && self.lock.locked() {
             self.request_redraw();
         }
     }
 
     /// A style file of one's own changed: drawn anew.
     pub fn lock_style_poll(&mut self) {
-        if self.lock.style.poll() && self.lock.locked {
+        if self.lock.style.poll() && self.lock.locked() {
             self.request_redraw();
         }
     }

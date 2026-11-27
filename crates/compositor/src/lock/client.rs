@@ -44,23 +44,23 @@ impl Subline {
     /// waits for `lock.command`'s client, or from a lock that has no client of its own any more;
     /// never from the shell's own lock: that would unlock it without the password.
     pub fn lock_request(&mut self, locker: SessionLocker) {
-        let holder = self.lock.holder;
-        let free = !self.lock.locked
-            || matches!(
-                holder,
-                Holder::Waiting | Holder::StandingIn | Holder::Broken
-            )
-            || (holder == Holder::Client && !self.lock.client.alive());
+        let free = match self.lock.holder() {
+            None | Some(Holder::Waiting | Holder::StandingIn | Holder::Broken) => true,
+            Some(Holder::Client) => !self.lock.client.alive(),
+            Some(holder @ Holder::Own) => {
+                tracing::info!(?holder, "a lock client was refused: the lock is held");
+                false
+            }
+        };
         if !free {
-            tracing::info!(?holder, "a lock client was refused: the lock is held");
             return;
         }
-        let relock = self.lock.locked;
+        let relock = self.lock.locked();
         tracing::info!(relock, "session locked by a client");
         if !relock {
             self.lock_take();
         }
-        self.lock.holder = Holder::Client;
+        self.lock.hold_by(Holder::Client);
         self.lock.unlock.reset();
         self.lock.client.owner = Some(locker.ext_session_lock().clone());
         self.lock.client.surfaces.retain(|(_, s)| s.alive());
@@ -82,13 +82,14 @@ impl Subline {
 
     /// The client that holds the lock unlocked.
     pub fn lock_client_unlock(&mut self) {
-        if self.lock.holder == Holder::Client {
+        if self.lock.holds(Holder::Client) {
             self.lock_release();
         }
     }
 
     pub fn lock_surface_added(&mut self, surface: LockSurface, output: Output) {
-        if !self.lock.locked || self.lock.client.owner.as_ref() != Some(surface.ext_session_lock())
+        if !self.lock.locked()
+            || self.lock.client.owner.as_ref() != Some(surface.ext_session_lock())
         {
             return;
         }
@@ -128,7 +129,7 @@ impl Subline {
     }
 
     pub fn lock_surface_of(&self, output: &Output) -> Option<WlSurface> {
-        if self.lock.holder != Holder::Client {
+        if !self.lock.holds(Holder::Client) {
             return None;
         }
         self.lock
@@ -141,7 +142,7 @@ impl Subline {
 
     /// The lock surface for the keyboard: the display at hand's, else any.
     pub fn lock_keyboard_surface(&self) -> Option<WlSurface> {
-        if self.lock.holder != Holder::Client {
+        if !self.lock.holds(Holder::Client) {
             return None;
         }
         self.current_output()

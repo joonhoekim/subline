@@ -155,7 +155,7 @@ impl Subline {
         if !matches!(kind, Kind::Question | Kind::Pen) {
             self.request_redraw();
         }
-        if self.lock.locked && kind == Kind::Shell {
+        if self.lock.locked() && kind == Kind::Shell {
             return Err("the session is locked".into());
         }
         match request {

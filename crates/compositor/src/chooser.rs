@@ -526,7 +526,7 @@ impl Subline {
         answer: Answer,
         who: usize,
     ) -> Result<(), String> {
-        if self.lock.locked {
+        if self.lock.locked() {
             return Err("the session is locked".into());
         }
         if self.chooser.is_open() {
@@ -662,7 +662,7 @@ impl Subline {
                 self.chooser_cancel();
             }
         }
-        if self.lock.locked {
+        if self.lock.locked() {
             self.chooser_cancel();
         }
         self.chooser.tick(now);

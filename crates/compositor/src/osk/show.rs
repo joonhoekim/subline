@@ -127,10 +127,10 @@ impl Subline {
                 .focus()
                 .and_then(|s| self.window_for_surface(s))
                 .is_some_and(|w| self.drawer_display(&w).is_some());
-        let typing = field || (shown && self.text_inputs.active().is_some() && !self.lock.locked);
+        let typing = field || (shown && self.text_inputs.active().is_some() && !self.lock.locked());
         let lock = self.lock_wants_keys() && !self.osk.dismissed;
         // The own lock and the greeter have no other keyboard to be typed into.
-        let own = self.greeter.is_some() || (self.lock.locked && self.lock.holder.own());
+        let own = self.greeter.is_some() || self.lock.own();
         display.is_some()
             && (own || self.settings.flag("shell.osk"))
             && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual || lock)
@@ -342,7 +342,7 @@ impl Subline {
     /// so with it the pick stands.
     fn osk_follow_target(&mut self) {
         let latin_only = !self.typing()
-            && !self.lock.locked
+            && !self.lock.locked()
             && self.text_owner() != crate::input::TextOwner::External;
         if self.osk.board.latin_only != latin_only {
             self.compose_flush();

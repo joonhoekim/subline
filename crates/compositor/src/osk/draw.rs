@@ -355,7 +355,7 @@ impl Subline {
         R: Bake,
     {
         let hints = self.settings.flag("keyboard.long_press");
-        let dark = self.lock.locked;
+        let dark = self.lock.locked();
         let context = renderer.context_id();
         // Laying out every key to find the textures still right is most of a frame's work for the
         // keyboard: what the picture is made from is told first.

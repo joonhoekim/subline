@@ -247,7 +247,7 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if state.restart_requested {
         let socket = state.socket_name.clone();
         let seat = state.backend.seat_source();
-        let locked = state.lock.locked;
+        let locked = state.lock.locked();
         restart::run(socket, locked, move || {
             drop(state);
             // Sources that hold the loop's handle keep it alive: the seat is let go by hand.

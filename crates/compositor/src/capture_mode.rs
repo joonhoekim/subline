@@ -532,7 +532,7 @@ impl Subline {
             self.request_redraw();
             return;
         }
-        if self.lock.locked || self.chooser.is_open() || self.picker.is_open() {
+        if self.lock.locked() || self.chooser.is_open() || self.picker.is_open() {
             return;
         }
         let Some(output) = self.current_output().or(self.main_output()).cloned() else {
@@ -584,7 +584,7 @@ impl Subline {
             return;
         };
         let output = open.output.clone();
-        if self.lock.locked
+        if self.lock.locked()
             || self.displays.index(&output).is_none()
             || output.current_transform() != open.turn
         {

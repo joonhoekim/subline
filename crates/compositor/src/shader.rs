@@ -441,7 +441,7 @@ impl Subline {
     /// settings say.
     fn shader_current(&self) -> Vec<Arc<Prepared>> {
         let held = !self.settings.flag("shaders.on")
-            || (self.lock.locked && !self.settings.flag("display.shader_lock"));
+            || (self.lock.locked() && !self.settings.flag("display.shader_lock"));
         if held {
             return Vec::new();
         }

@@ -267,7 +267,7 @@ impl Subline {
         let owner = self.keyboard_owner();
         if let crate::keyboard_focus::KeyboardOwner::Lock(_) = owner {
             self.switcher_cancel();
-            if self.lock.holder == crate::lock::Holder::Client {
+            if self.lock.holder() == Some(crate::lock::Holder::Client) {
                 return Press::Forward;
             }
             self.lock_key(code.saturating_sub(8), mods, sym);

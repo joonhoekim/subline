@@ -16,7 +16,7 @@ impl Subline {
     /// physical keyboard too, by key position. Returns whether the key was taken.
     pub fn compose_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
         if sym == Keysym::Hangul
-            && (self.lock.locked || self.field.as_ref().is_some_and(|f| f.secret()))
+            && (self.lock.locked() || self.field.as_ref().is_some_and(|f| f.secret()))
         {
             return true;
         }
@@ -65,7 +65,7 @@ impl Subline {
             .chosen::<subline_config::KeyboardAdjust>("keyboard.adjust")
             != subline_config::KeyboardAdjust::Resize
             || !self.osk.is_up()
-            || self.lock.locked
+            || self.lock.locked()
             || self
                 .field
                 .as_ref()
@@ -518,7 +518,7 @@ impl Subline {
         // A password is typed in Latin letters: no Hangul behind the lock, nor for a secret field.
         // Nor where the letters go out as keys: there Latin is what is typed.
         if action == Action::Language
-            && (self.lock.locked
+            && (self.lock.locked()
                 || self.field.as_ref().is_some_and(|f| f.secret())
                 || self.osk.board.latin_only)
         {

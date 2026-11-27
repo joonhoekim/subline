@@ -231,7 +231,7 @@ impl Subline {
             }
             Message::Inhibit(inhibit) => self.portal_inhibit(inhibit),
             Message::Monitor { session, caller } => {
-                let locked = self.lock.locked;
+                let locked = self.lock.locked();
                 self.portal.monitors.push((session.clone(), caller));
                 self.portal_monitor_tell(session, locked);
             }

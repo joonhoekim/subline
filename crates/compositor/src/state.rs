@@ -525,7 +525,7 @@ impl Subline {
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        if self.lock.locked {
+        if self.lock.locked() {
             return self.lock_surface_under(pos);
         }
         let top: &[Layer] = if self.layers_over(pos).contains(&Layer::Top) {

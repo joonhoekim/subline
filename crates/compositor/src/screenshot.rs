@@ -261,7 +261,7 @@ impl Subline {
                 ))
             }
             Shot::Window(window) => {
-                if self.lock.locked {
+                if self.lock.locked() {
                     return Err("the session is locked".into());
                 }
                 let scale = self

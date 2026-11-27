@@ -19,7 +19,7 @@ use subline_osk_layout::code;
 use subline_sysinfo::Charge;
 
 use super::{
-    Holder, draw,
+    Holder, Phase, draw,
     model::{Event, Facts, Panel, Playing, model, panel_note},
     notes,
     unlock::{Pulled, Stage},
@@ -241,33 +241,34 @@ impl Subline {
     /// instead, or once the panel is tapped for it. The own lock has no other keyboard to be
     /// typed into: it does not follow `shell.osk`.
     pub fn lock_keys_follow(&self) -> bool {
-        match self.lock.holder {
-            Holder::Client => self.settings.flag("shell.osk"),
-            _ => self.lock.keys_called || self.osk_auto() || !self.keyboard_attached,
+        match self.lock.holder() {
+            Some(Holder::Client) => self.settings.flag("shell.osk"),
+            Some(Holder::Own | Holder::Waiting | Holder::StandingIn | Holder::Broken) | None => {
+                self.lock.keys_called || self.osk_auto() || !self.keyboard_attached
+            }
         }
     }
 
     /// The own lock takes what is typed now.
     pub fn lock_typing(&self) -> bool {
-        self.lock.locked && self.lock.holder.own() && self.lock.unlock.is_open()
+        self.lock.own() && self.lock.unlock.is_open()
     }
 
     /// Whether the keyboard is wanted up for the lock: its panel is up.
     pub fn lock_wants_keys(&self) -> bool {
-        self.lock.locked
-            && self.lock.unlock.is_open()
+        self.lock.unlock.is_open()
             && self.lock_keys_follow()
             && matches!(
-                self.lock.holder,
-                Holder::Own | Holder::StandingIn | Holder::Client
+                self.lock.holder(),
+                Some(Holder::Own | Holder::StandingIn | Holder::Client)
             )
     }
 
     /// A finger on the lock, not on the keyboard.
     pub fn lock_touch(&mut self, here: Option<&Here>, t_us: u64, event: TouchEvent) {
-        match self.lock.holder {
-            Holder::Client => self.forward_touch(t_us, event),
-            Holder::Own | Holder::StandingIn => {
+        match self.lock.holder() {
+            Some(Holder::Client) => self.forward_touch(t_us, event),
+            Some(Holder::Own | Holder::StandingIn) => {
                 if let Some(here) = here {
                     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         self.lock_own_touch(here, t_us, event)
@@ -277,7 +278,7 @@ impl Subline {
                     }
                 }
             }
-            Holder::Waiting | Holder::Broken => {}
+            Some(Holder::Waiting | Holder::Broken) | None => {}
         }
     }
 
@@ -379,7 +380,7 @@ impl Subline {
 
     /// Over a lock client the keyboard stays up once pulled, as if called up by hand.
     fn lock_client_keys(&mut self, open: bool) {
-        if self.lock.holder == Holder::Client {
+        if self.lock.holds(Holder::Client) {
             self.osk.manual = open;
             if !open {
                 self.osk.dismissed = true;
@@ -390,8 +391,8 @@ impl Subline {
     /// The bottom edge pulled while locked: the panel follows, over a client only the keyboard.
     pub fn lock_edge(&mut self, t_us: u64, progress: Option<f64>, end: bool) {
         if !matches!(
-            self.lock.holder,
-            Holder::Own | Holder::StandingIn | Holder::Client
+            self.lock.holder(),
+            Some(Holder::Own | Holder::StandingIn | Holder::Client)
         ) {
             return;
         }
@@ -446,7 +447,7 @@ impl Subline {
 
     /// A key pressed while the own lock holds: never the app's. Any key brings the panel up.
     pub fn lock_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) {
-        if !self.lock.holder.own() {
+        if !self.lock.own() {
             return;
         }
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -529,7 +530,7 @@ impl Subline {
 
     /// The answer for the lock begun at `since`: right unlocks, wrong shakes once.
     fn lock_checked(&mut self, since: Instant, ok: bool) {
-        if !self.lock.locked
+        if !self.lock.locked()
             || self.lock.since != since
             || self.lock.unlock.stage != Stage::Checking
         {
@@ -550,31 +551,35 @@ impl Subline {
     }
 
     pub fn lock_tick(&mut self, now: Instant) {
-        if self.lock.locked && self.lock.unlock.tick(now) {
+        if self.lock.locked() && self.lock.unlock.tick(now) {
             self.osk_aim();
         }
-        self.lock.shown.settled(now, crate::motion::SETTLED);
-        if self
-            .lock
-            .leaving
-            .as_mut()
-            .is_some_and(|l| l.reveal.settled(now, crate::motion::SETTLED))
-        {
-            self.lock.leaving = None;
+        match &mut self.lock.phase {
+            Phase::Locked(held) => {
+                held.shown.settled(now, crate::motion::SETTLED);
+            }
+            Phase::Leaving(leaving) => {
+                if leaving.reveal.settled(now, crate::motion::SETTLED) {
+                    self.lock.phase = Phase::Unlocked;
+                }
+            }
+            Phase::Unlocked => {}
         }
     }
 
     pub fn lock_animating(&self) -> bool {
-        (self.lock.locked
-            && (self.lock.unlock.animating()
-                || self.lock.shown.is_moving()
-                || self.lock.power.holding()))
-            || self.lock.leaving.is_some()
+        match &self.lock.phase {
+            Phase::Locked(held) => {
+                self.lock.unlock.animating() || held.shown.is_moving() || self.lock.power.holding()
+            }
+            Phase::Leaving(_) => true,
+            Phase::Unlocked => false,
+        }
     }
 
     /// The power menu is drawn on the lock that still holds, not on one fading away.
     fn lock_power_menu_shown(&self) -> bool {
-        self.lock.locked && self.lock.holder.own() && self.settings.flag("lock.power_menu")
+        self.lock.own() && self.settings.flag("lock.power_menu")
     }
 
     /// The person is at the panel: `lock.panel_idle` counts again, a timer waits to see it out.
@@ -613,7 +618,7 @@ impl Subline {
             return;
         };
         let unlock = &self.lock.unlock;
-        if !self.lock.locked || !self.lock.holder.own() || !unlock.is_open() || unlock.dragging() {
+        if !self.lock.own() || !unlock.is_open() || unlock.dragging() {
             return;
         }
         if matches!(unlock.stage, Stage::Checking | Stage::Wrong { .. }) {
@@ -628,7 +633,7 @@ impl Subline {
 
     /// The screen went off: the panel goes down and what was typed with it.
     pub fn lock_screen_off(&mut self) {
-        if self.lock.locked {
+        if self.lock.locked() {
             self.lock.unlock.reset();
             self.lock_client_keys(false);
             self.osk_aim();

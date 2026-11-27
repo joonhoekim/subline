@@ -1083,7 +1083,7 @@ impl Subline {
     /// monitor also while a top bar shows its readings.
     pub fn pages_watch(&mut self, now: Instant) {
         let tabs = self.panel_tabs(PanelKind::Notifications);
-        let shown = !self.power.display_off && !self.lock.locked;
+        let shown = !self.power.display_off && !self.lock.locked();
         let seeing = |page| {
             if shown {
                 self.panels()
@@ -1123,7 +1123,7 @@ impl Subline {
             Vec::new()
         };
         // The own lock screen shows today, and the battery.
-        let lock = self.lock.locked && self.lock.holder.own() && !self.power.display_off;
+        let lock = self.lock.own() && !self.power.display_off;
         if lock && let Some(day) = crate::lock::today() {
             calendars.push((day, day + subline_calendar::Duration::days(1)));
         }

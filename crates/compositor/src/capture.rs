@@ -599,7 +599,7 @@ impl Subline {
             .map_or(1.0, |o| o.current_scale().fractional_scale());
         let at = Point::<i32, Logical>::default() - window.geometry().loc;
         // Locked, the window is not to be seen: its copies come blank, as its display shows it.
-        let elements: Vec<WaylandSurfaceRenderElement<R>> = if self.lock.locked {
+        let elements: Vec<WaylandSurfaceRenderElement<R>> = if self.lock.locked() {
             Vec::new()
         } else {
             window.render_elements(

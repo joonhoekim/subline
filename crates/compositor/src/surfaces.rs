@@ -530,7 +530,7 @@ impl SurfaceId {
 impl Subline {
     /// A lock holds even over the greeter.
     pub fn modal(&self) -> Option<ModalKind> {
-        if self.lock.locked {
+        if self.lock.locked() {
             Some(ModalKind::Lock)
         } else if self.greeter.is_some() {
             Some(ModalKind::Greeter)
@@ -617,7 +617,7 @@ impl Subline {
             Overlay | Top | Pip | Drawer | Windows => true,
             Modal => {
                 self.modal() == Some(ModalKind::Lock)
-                    && self.lock.holder == crate::lock::Holder::Client
+                    && self.lock.holder() == Some(crate::lock::Holder::Client)
             }
             _ => false,
         }

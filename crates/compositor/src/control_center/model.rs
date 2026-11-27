@@ -268,7 +268,7 @@ impl Subline {
     /// Each display's control center moves on, and what it shows is watched: the details' lists
     /// only while a detail is in sight.
     pub fn cc_tick(&mut self) {
-        let screen = !self.power.display_off && !self.lock.locked;
+        let screen = !self.power.display_off && !self.lock.locked();
         let shown = self
             .panels()
             .filter(|p| p.shown(PanelKind::ControlCenter))

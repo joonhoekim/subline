@@ -686,7 +686,7 @@ impl Subline {
         if self.picker.is_open() {
             return Err("the colour picker is up already".into());
         }
-        if self.lock.locked || self.chooser.is_open() || self.capture_mode.is_open() {
+        if self.lock.locked() || self.chooser.is_open() || self.capture_mode.is_open() {
             return Err("the screen is held by something else".into());
         }
         let output = self
@@ -783,7 +783,7 @@ impl Subline {
             return;
         };
         let output = open.output.clone();
-        if self.lock.locked
+        if self.lock.locked()
             || self.displays.index(&output).is_none()
             || output.current_transform() != open.turn
         {

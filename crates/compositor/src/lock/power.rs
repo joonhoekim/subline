@@ -196,7 +196,7 @@ pub fn items(menu: &PowerMenu, view: Rectangle<i32, Logical>, now: Instant, alph
 
 impl Subline {
     fn lock_power_menu_on(&self) -> bool {
-        self.settings.flag("lock.power_menu") && self.lock.holder.own()
+        self.settings.flag("lock.power_menu") && self.lock.own()
     }
 
     /// The menu's and its button's fingers; whether the event was theirs.
@@ -264,7 +264,7 @@ impl Subline {
     }
 
     fn lock_power_held(&mut self, press: LongPress, act: Act) {
-        if self.lock.power.hold != Some((act, press)) || !self.lock.locked {
+        if self.lock.power.hold != Some((act, press)) || !self.lock.locked() {
             return;
         }
         self.lock.power.close();
@@ -280,7 +280,7 @@ impl Subline {
 
     /// The button and its menu on `view`, for IPC: tests press what they find here.
     pub fn lock_power_state(&self) -> Option<Vec<subline_ipc::ControlHit>> {
-        if !self.lock.locked || !self.lock_power_menu_on() {
+        if !self.lock.locked() || !self.lock_power_menu_on() {
             return None;
         }
         let view = self.viewport()?;

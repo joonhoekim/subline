@@ -165,7 +165,7 @@ impl Subline {
         self.clipboard.serial += 1;
         self.clipboard.held = false;
         let Some(source) = source else { return };
-        if self.clipboard_cap() == 0 || self.lock.locked || self.greeter.is_some() {
+        if self.clipboard_cap() == 0 || self.lock.locked() || self.greeter.is_some() {
             return;
         }
         let mimes = source.mime_types();
@@ -228,7 +228,7 @@ impl Subline {
     /// The shell's own copy (the colour picker's), kept in the history as an app's is.
     pub fn clipboard_remember(&mut self, text: String) {
         let cap = self.clipboard_cap();
-        if cap == 0 || self.lock.locked || text.trim().is_empty() {
+        if cap == 0 || self.lock.locked() || text.trim().is_empty() {
             return;
         }
         self.clipboard.record(text, None, cap, Instant::now());
@@ -236,7 +236,7 @@ impl Subline {
     }
 
     fn clipboard_got(&mut self, serial: u64, text: String, app: Option<String>) {
-        if serial != self.clipboard.serial || text.trim().is_empty() || self.lock.locked {
+        if serial != self.clipboard.serial || text.trim().is_empty() || self.lock.locked() {
             return;
         }
         let cap = self.clipboard_cap();
