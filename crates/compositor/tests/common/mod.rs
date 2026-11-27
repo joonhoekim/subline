@@ -247,16 +247,21 @@ impl Compositor {
         fs::read_to_string(self.dir.join("subline/config.toml")).unwrap_or_default()
     }
 
-    /// Writes the settings file anew, as the settings app would, and waits for the compositor to
-    /// read it.
-    pub fn configure(&self, config: &str) {
+    /// Writes the settings file anew without waiting for it to be read; whether it changed.
+    pub fn settings_write(&self, config: &str) -> bool {
         let path = self.dir.join("subline/config.toml");
-        let reads = self.state().settings_reads;
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let config = with_base(config);
         let changed = fs::read_to_string(&path).ok().as_deref() != Some(config.as_str());
         fs::write(&path, config).unwrap();
-        if changed {
+        changed
+    }
+
+    /// Writes the settings file anew, as the settings app would, and waits for the compositor to
+    /// read it.
+    pub fn configure(&self, config: &str) {
+        let reads = self.state().settings_reads;
+        if self.settings_write(config) {
             wait_for("the settings read", || {
                 (self.state().settings_reads > reads).then_some(())
             });

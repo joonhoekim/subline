@@ -967,9 +967,46 @@ fn home_over_windows_is_a_panel_when_set_and_an_empty_cells_is_the_screen() {
         "in the panel 960 wide in the middle: {left}..{right}"
     );
 
+    compositor.configure("[home]\nstyle = \"window\"\nwindow_width = 0.3\n");
+    compositor.wait_still();
+    let (left, right) = span();
+    assert!(
+        left >= 560 && right <= 1040,
+        "narrowed while it shows, to 480 in the middle: {left}..{right}"
+    );
+    let columns: std::collections::BTreeSet<i32> = match compositor.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps.iter().map(|a| a.rect[0]).collect(),
+        other => panic!("unexpected {other:?}"),
+    };
+    assert!(columns.len() >= 3, "three apps across still: {columns:?}");
+
     compositor.configure("[home]\nstyle = \"full\"\n");
     compositor.wait_still();
     assert!(span().0 < 320, "the whole screen again");
+}
+
+#[test]
+fn home_opened_right_after_its_style_was_written_opens_in_that_style() {
+    let compositor = Compositor::start("1600x1000");
+    let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
+    wait_for("the cell view", || {
+        (compositor.state().view == View::Cell).then_some(())
+    });
+    compositor.wait_still();
+    // As the settings app does: the file, then word that it is written, and the key at once.
+    compositor.settings_write("[home]\nstyle = \"window\"\n");
+    compositor.send(Request::SettingsWritten);
+    compositor.action(Action::Home);
+    let mut zooms = Vec::new();
+    wait_for("home", || {
+        let state = compositor.state();
+        zooms.push(state.displays[0].zoom);
+        (state.view == View::Home && !state.animating).then_some(())
+    });
+    assert!(
+        zooms.iter().all(|z| *z == 1000),
+        "a panel from the start, the windows never drawn back: {zooms:?}"
+    );
 }
 
 #[test]
