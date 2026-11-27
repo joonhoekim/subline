@@ -626,7 +626,7 @@ impl Subline {
             }
         }
         self.space.refresh();
-        self.popups.cleanup();
+        self.protocols.popups.cleanup();
         self.flush_clients();
     }
 

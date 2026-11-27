@@ -98,6 +98,9 @@ pub struct Protocols {
     pub session_lock: SessionLockManagerState,
     _security_context: SecurityContextState,
     pub gamma_control: gamma_control::GammaControls,
+    pub popups: smithay::desktop::PopupManager,
+    /// Remote desktop servers' pointers, while they are there.
+    pub remote_pointers: Vec<smithay::wayland::virtual_pointer::VirtualPointerDevice>,
 }
 
 /// The globals served, by interface name, for `subline msg version`; linux-dmabuf besides where
@@ -213,6 +216,8 @@ impl Protocols {
             session_lock: SessionLockManagerState::new::<Subline, _>(dh, unrestricted),
             _security_context: SecurityContextState::new::<Subline, _>(dh, unrestricted),
             gamma_control: Default::default(),
+            popups: Default::default(),
+            remote_pointers: Vec::new(),
         }
     }
 }

@@ -919,7 +919,7 @@ impl Subline {
         let wanted = |mark: &str| wanted.split([',', ' ']).any(|w| w == mark);
         crate::status::Marks {
             recording: self.screencast.since().is_some(),
-            remote: !self.remote_pointers.is_empty(),
+            remote: !self.protocols.remote_pointers.is_empty(),
             quiet: self.notes.quiet && wanted("quiet"),
             lock_held: self.power.lock_hold && wanted("lock_held"),
             awake: self.power.keep_awake && wanted("awake"),

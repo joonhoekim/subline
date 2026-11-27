@@ -131,9 +131,9 @@ impl CompositorHandler for Subline {
             }
         }
 
-        self.popups.commit(surface);
+        self.protocols.popups.commit(surface);
         self.input_popup_commit(&root);
-        if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(surface)
+        if let Some(PopupKind::Xdg(popup)) = self.protocols.popups.find_popup(surface)
             && !popup.is_initial_configure_sent()
         {
             popup.send_configure().expect("initial popup configure");

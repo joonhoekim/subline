@@ -8,7 +8,7 @@ use std::{
 };
 
 use smithay::{
-    desktop::{PopupManager, Space, Window, WindowSurfaceType},
+    desktop::{Space, Window, WindowSurfaceType},
     input::{Seat, keyboard::KeyboardHandle},
     reexports::{
         calloop::{
@@ -83,7 +83,6 @@ pub struct Subline {
     pub drawers: crate::drawer::Drawers,
     /// Every grid by number, each display's shown one among them.
     pub grids: crate::grids::Grids,
-    pub popups: PopupManager,
     pub keys: crate::input::Keys,
     pub ipc: Option<IpcServer>,
     last_focus: Option<(usize, Option<u64>)>,
@@ -181,8 +180,6 @@ pub struct Subline {
     pub capture_mode: crate::capture_mode::CaptureMode,
     /// The colour picker, while it is up.
     pub picker: crate::picker::Picker,
-    /// Remote desktop servers' pointers, while they are there.
-    pub remote_pointers: Vec<smithay::wayland::virtual_pointer::VirtualPointerDevice>,
     /// The tour's card, while a tour is under way.
     pub tour: crate::tour::Tour,
     /// A client's drag and drop under way.
@@ -241,7 +238,6 @@ impl Subline {
             pip: Default::default(),
             drawers: Default::default(),
             grids: Default::default(),
-            popups: PopupManager::default(),
             keys: Default::default(),
             ipc: None,
             last_focus: None,
@@ -311,7 +307,6 @@ impl Subline {
             join: Default::default(),
             capture_mode: Default::default(),
             picker: Default::default(),
-            remote_pointers: Vec::new(),
             tour: Default::default(),
             dnd: None,
             touch_device: None,

@@ -14,12 +14,12 @@ impl VirtualPointerHandler for Subline {
         match event {
             InputEvent::DeviceAdded { device } => {
                 tracing::info!("a remote pointer came");
-                self.remote_pointers.push(device);
+                self.protocols.remote_pointers.push(device);
                 self.request_redraw();
             }
             InputEvent::DeviceRemoved { device } => {
                 tracing::info!("a remote pointer went");
-                self.remote_pointers.retain(|d| *d != device);
+                self.protocols.remote_pointers.retain(|d| *d != device);
                 self.request_redraw();
             }
             event => self.process_input_event(event),
