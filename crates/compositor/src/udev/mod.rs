@@ -229,19 +229,6 @@ pub fn init(
         tracing::info!(%err, "no dmabuf: clients draw in shared memory");
     }
 
-    // The top bar's clock turns over each minute: woken just past it, not every 20 s.
-    let to_minute =
-        || Duration::from_millis((60 - crate::time::now().second.min(59) as u64) * 1000 + 50);
-    handle.insert_source(Timer::from_duration(to_minute()), move |_, _, state| {
-        state.request_redraw();
-        TimeoutAction::ToDuration(to_minute())
-    })?;
-    // A check's instance beside the owner's session leaves the real sensor alone.
-    if std::env::var_os("SUBLINE_ACCELEROMETER").is_none_or(|v| v != "off") {
-        sub.rotation.accel = Some(crate::rotation::watch(&handle));
-        sub.rotation_sensor_follow();
-    }
-
     Ok(Backend::Udev(Box::new(Udev {
         session,
         drm,

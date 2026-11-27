@@ -207,6 +207,11 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         )?,
     };
     sub.caps = backend.caps();
+    sub.frames_each_minute()?;
+    // Only the device has a sensor: a headless one turns as it is told.
+    if sub.caps.drm {
+        sub.rotation_sensor_watch();
+    }
     // A glass look waits to know whether the GPU draws.
     sub.look_follow();
     if sub.caps.haptics {

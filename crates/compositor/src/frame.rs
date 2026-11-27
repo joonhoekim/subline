@@ -487,6 +487,21 @@ impl Subline {
         self.request_redraw();
     }
 
+    /// The top bar's clock turns over each minute: every display draws just past it, not every
+    /// 20 s.
+    pub fn frames_each_minute(
+        &self,
+    ) -> Result<(), smithay::reexports::calloop::InsertError<Timer>> {
+        let to_minute =
+            || Duration::from_millis((60 - crate::time::now().second.min(59) as u64) * 1000 + 50);
+        self.loop_handle
+            .insert_source(Timer::from_duration(to_minute()), move |_, _, state| {
+                state.request_redraw();
+                TimeoutAction::ToDuration(to_minute())
+            })?;
+        Ok(())
+    }
+
     /// The event loop went round once.
     pub fn loop_turned(&mut self) {
         self.frames.ticked = false;

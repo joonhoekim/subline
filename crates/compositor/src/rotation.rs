@@ -70,6 +70,15 @@ pub fn watch(
 }
 
 impl Subline {
+    /// The device's accelerometer, followed from now. A check's instance beside the owner's
+    /// session leaves the real sensor alone.
+    pub fn rotation_sensor_watch(&mut self) {
+        if std::env::var_os("SUBLINE_ACCELEROMETER").is_none_or(|v| v != "off") {
+            self.rotation.accel = Some(watch(&self.loop_handle));
+            self.rotation_sensor_follow();
+        }
+    }
+
     /// Whether display `display` turns with the accelerometer: only the built-in panel.
     pub fn turns(&self, display: usize) -> bool {
         self.displays.list.get(display).is_some_and(|d| d.builtin)
