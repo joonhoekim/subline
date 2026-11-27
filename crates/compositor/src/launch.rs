@@ -32,6 +32,16 @@ const CARD_ICON: i32 = 96;
 const FADED: f64 = 0.005;
 const INITIAL_FONT: f32 = 28.0;
 
+/// The commands launched whose windows are still waited for.
+#[derive(Default)]
+pub struct Launched {
+    cardless: Option<Launch>,
+    /// The tiles kept for windows to come, and their cards.
+    pub comings: Vec<Coming>,
+    /// Where launched commands that failed are told from their threads.
+    exits: Option<smithay::reexports::calloop::channel::Sender<Exit>>,
+}
+
 /// A command with no card, waited for from home.
 pub struct Launch {
     started: Instant,
@@ -221,7 +231,8 @@ impl Subline {
                 let (started, pid) = (Instant::now(), child.id());
                 let coming = card.is_some().then(crate::state::tile_id);
                 let exits = self
-                    .launch_exits
+                    .launched
+                    .exits
                     .get_or_insert_with(|| {
                         crate::state::to_loop(&self.loop_handle, |state, exit| {
                             state.launch_exited(exit)
@@ -242,7 +253,7 @@ impl Subline {
                 }));
                 match (coming, card) {
                     (Some(id), Some(card)) => {
-                        self.comings.push(Coming {
+                        self.launched.comings.push(Coming {
                             id,
                             started,
                             pid,
@@ -270,7 +281,7 @@ impl Subline {
                         return Some(id);
                     }
                     _ => {
-                        self.launch = Some(Launch {
+                        self.launched.cardless = Some(Launch {
                             started,
                             wait: Wait::Window,
                         })
@@ -287,7 +298,12 @@ impl Subline {
     fn launch_exited(&mut self, exit: Exit) {
         match exit.coming {
             Some(id) => {
-                let Some(coming) = self.comings.iter().find(|c| c.id == id && !c.filled()) else {
+                let Some(coming) = self
+                    .launched
+                    .comings
+                    .iter()
+                    .find(|c| c.id == id && !c.filled())
+                else {
                     return;
                 };
                 let name = coming.card.name.clone();
@@ -301,7 +317,8 @@ impl Subline {
             }
             None => {
                 let Some(launch) = self
-                    .launch
+                    .launched
+                    .cardless
                     .as_mut()
                     .filter(|l| l.started == exit.started && matches!(l.wait, Wait::Window))
                 else {
@@ -318,7 +335,7 @@ impl Subline {
     /// of, else the one waiting longest (an app may be started by another process than the
     /// command's: D-Bus activation, a single instance).
     pub fn coming_for(&self, client_pid: Option<u32>) -> Option<u64> {
-        let waiting = || self.comings.iter().filter(|c| !c.filled());
+        let waiting = || self.launched.comings.iter().filter(|c| !c.filled());
         waiting()
             .find(|c| client_pid.is_some_and(|pid| comes_of(pid, c.pid)))
             .or_else(|| waiting().next())
@@ -337,7 +354,7 @@ impl Subline {
             return false;
         }
         self.grids.get_mut(grid).fill(id, window.clone());
-        if let Some(coming) = self.comings.iter_mut().find(|c| c.id == id) {
+        if let Some(coming) = self.launched.comings.iter_mut().find(|c| c.id == id) {
             coming.arrival = Arrival::Filled;
         }
         self.relayout();
@@ -346,7 +363,7 @@ impl Subline {
 
     /// The tile kept as `id` goes, with its card: its window did not come, or the person closed it.
     pub fn coming_remove(&mut self, id: u64) {
-        self.comings.retain(|c| c.id != id);
+        self.launched.comings.retain(|c| c.id != id);
         let Some(grid) = (0..self.grids.len())
             .find(|&g| self.grids.get(g).tiles().any(|t| *t == Tile::Coming(id)))
         else {
@@ -365,7 +382,8 @@ impl Subline {
 
     /// The tile kept for app `app`'s window, if one waits.
     pub fn coming_of_app(&self, app: &str) -> Option<u64> {
-        self.comings
+        self.launched
+            .comings
             .iter()
             .find(|c| !c.filled() && c.card.app == app)
             .map(|c| c.id)
@@ -386,26 +404,26 @@ impl Subline {
 
     /// Whether a tile waits for its window: the arrangement is not saved meanwhile.
     pub fn comings_wait(&self) -> bool {
-        self.comings.iter().any(|c| !c.filled())
+        self.launched.comings.iter().any(|c| !c.filled())
     }
 
     /// The card of tile `id`, while it has one.
     pub fn coming(&self, id: u64) -> Option<&Coming> {
-        self.comings.iter().find(|c| c.id == id)
+        self.launched.comings.iter().find(|c| c.id == id)
     }
 
     /// A window was mapped that no tile was kept for; `first` if there was no other. It takes
     /// the launch being waited for from home, or, as the first window seen from home, one of its own.
     pub fn launch_window_added(&mut self, id: u64, first: bool) {
         let home = self.desk().shell.view == View::Home;
-        match &mut self.launch {
+        match &mut self.launched.cardless {
             Some(Launch {
                 wait: wait @ Wait::Window,
                 ..
             }) if home => *wait = Wait::Draw(id),
             _ if !home => {}
             _ if first => {
-                self.launch = Some(Launch {
+                self.launched.cardless = Some(Launch {
                     started: Instant::now(),
                     wait: Wait::Draw(id),
                 })
@@ -417,12 +435,13 @@ impl Subline {
     /// A window already there came forward by `token` instead: the launch that gave it waits no
     /// more, and the tile kept for its window goes.
     pub fn launch_raised(&mut self, token: &str) {
-        if let Some(launch) = &mut self.launch
+        if let Some(launch) = &mut self.launched.cardless
             && matches!(launch.wait, Wait::Window)
         {
             launch.wait = Wait::Over;
         }
         if let Some(id) = self
+            .launched
             .comings
             .iter()
             .find(|c| !c.filled() && c.token.as_deref() == Some(token))
@@ -433,14 +452,19 @@ impl Subline {
     }
 
     pub fn launch_window_drew(&mut self, id: u64) {
-        if let Some(coming) = self.comings.iter_mut().find(|c| c.id == id && c.filled()) {
+        if let Some(coming) = self
+            .launched
+            .comings
+            .iter_mut()
+            .find(|c| c.id == id && c.filled())
+        {
             if !coming.ended() {
                 coming.arrival = Arrival::Ended;
             }
             self.request_redraw();
             return;
         }
-        let Some(launch) = &mut self.launch else {
+        let Some(launch) = &mut self.launched.cardless else {
             return;
         };
         if !matches!(launch.wait, Wait::Draw(drew) if drew == id) {
@@ -452,8 +476,8 @@ impl Subline {
     }
 
     pub fn launch_window_gone(&mut self, id: u64) {
-        self.comings.retain(|c| c.id != id);
-        if let Some(launch) = &mut self.launch
+        self.launched.comings.retain(|c| c.id != id);
+        if let Some(launch) = &mut self.launched.cardless
             && matches!(launch.wait, Wait::Draw(gone) if gone == id)
         {
             launch.wait = Wait::Over;
@@ -462,12 +486,13 @@ impl Subline {
 
     pub fn launch_tick(&mut self, now: Instant) {
         let omega = self.recognizer.config.spring_omega;
-        if self.launch.as_ref().is_some_and(|l| {
+        if self.launched.cardless.as_ref().is_some_and(|l| {
             matches!(l.wait, Wait::Over) || now.duration_since(l.started) > LAUNCH_WAIT
         }) {
-            self.launch = None;
+            self.launched.cardless = None;
         }
         let late: Vec<u64> = self
+            .launched
             .comings
             .iter()
             .filter(|c| !c.filled() && now.duration_since(c.started) > LAUNCH_WAIT)
@@ -477,7 +502,7 @@ impl Subline {
             tracing::info!(id, "launch: no window came");
             self.coming_remove(id);
         }
-        for coming in &mut self.comings {
+        for coming in &mut self.launched.comings {
             if matches!(coming.arrival, Arrival::Filled)
                 && now.duration_since(coming.started) > LAUNCH_WAIT
             {
@@ -487,7 +512,7 @@ impl Subline {
                 coming.arrival = Arrival::Fading(rising(now, omega));
             }
         }
-        self.comings.retain_mut(|c| match &mut c.arrival {
+        self.launched.comings.retain_mut(|c| match &mut c.arrival {
             Arrival::Waiting | Arrival::Filled | Arrival::Ended => true,
             Arrival::Fading(fade) => !fade.settled(now, FADED),
         });
@@ -495,13 +520,14 @@ impl Subline {
 
     /// Whether window `id` came into a tile whose card still covers it, which shows it coming.
     pub fn launch_has_card(&self, id: u64) -> bool {
-        self.comings.iter().any(|c| c.id == id)
+        self.launched.comings.iter().any(|c| c.id == id)
     }
 
     /// A card growing or fading; one that only waits draws nothing new.
     pub fn launch_animating(&self) -> bool {
         let now = Instant::now();
-        self.comings
+        self.launched
+            .comings
             .iter()
             .any(|c| c.ended() || c.grow.is_none_or(|grow| !grow.clone().settled(now, FADED)))
     }
@@ -523,7 +549,7 @@ impl Subline {
         let (now, omega) = (here.frame, self.recognizer.config.spring_omega);
         // Each card where the camera shows its tile: sprung from where the tile was put from,
         // or under the finger that holds it up.
-        if self.comings.is_empty() {
+        if self.launched.comings.is_empty() {
             return Vec::new();
         }
         let (zoom, placed): (f64, Vec<(u64, Rectangle<i32, Logical>, f32, bool)>) =
@@ -604,7 +630,7 @@ impl Subline {
                 elements.extend(line);
                 elements.extend(dim);
             }
-            let Some(coming) = self.comings.iter_mut().find(|c| c.id == id) else {
+            let Some(coming) = self.launched.comings.iter_mut().find(|c| c.id == id) else {
                 continue;
             };
             let grow = coming

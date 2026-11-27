@@ -974,6 +974,7 @@ impl Subline {
             attention: self.providers.tray.attention(),
             waiting: self.attention.clone(),
             coming: self
+                .launched
                 .comings
                 .iter()
                 .filter(|c| !c.filled())

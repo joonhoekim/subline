@@ -146,11 +146,7 @@ pub struct Subline {
     pub layer_focus: Option<WlSurface>,
     /// Fingers held by layer surfaces.
     pub layer_touches: Vec<u32>,
-    pub launch: Option<crate::launch::Launch>,
-    /// The tiles kept for windows to come, and their cards.
-    pub comings: Vec<crate::launch::Coming>,
-    /// Where launched commands that failed are told from their threads.
-    pub launch_exits: Option<smithay::reexports::calloop::channel::Sender<crate::launch::Exit>>,
+    pub launched: crate::launch::Launched,
     pub notes: crate::notify::Notes,
     /// Windows that asked to come forward and may not, newest first.
     pub attention: Vec<Window>,
@@ -289,9 +285,7 @@ impl Subline {
             window_focus: None,
             layer_focus: None,
             layer_touches: Vec::new(),
-            launch: None,
-            comings: Vec::new(),
-            launch_exits: None,
+            launched: Default::default(),
             notes: Default::default(),
             attention: Vec::new(),
             note_bus: Default::default(),
