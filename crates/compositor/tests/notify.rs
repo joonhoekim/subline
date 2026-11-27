@@ -204,9 +204,9 @@ fn a_banner_let_go_goes_on_once_carried_a_quarter_up_or_thrown() {
     // each of `px` in turn at 2 px a frame, then held still long enough to be let go without speed.
     let carried = |px: &[f64]| {
         let mut points = vec![(0, 0.3, 91.0 / 1520.0)];
-        let (mut t, mut from) = (0, 0.0);
+        let (mut t, mut from) = (0, 0.0_f64);
         for &to in px {
-            let steps = ((to - from) as f64).abs() / 2.0;
+            let steps = (to - from).abs() / 2.0;
             for i in 1..=steps as u64 {
                 t += 16_000;
                 let up = from + (to - from) * i as f64 / steps;
