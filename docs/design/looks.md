@@ -117,7 +117,9 @@ font = "mono"            # shell | mono
 - **역할 글꼴 셋**: `appearance.fonts.sans`, `.serif`, `.mono`(가족 이름, 비면 손대지 않는다). 정하면 subline이 `$XDG_CONFIG_HOME/fontconfig/conf.d/50-subline.conf`에 별칭을 쓴다: 역할마다 `<alias binding="strong"><family>monospace</family><prefer><family>이름</family></prefer></alias>`. 셋 다 비면 파일을 지운다. 사용자의 `fonts.conf`는 건드리지 않는다. `strong` 별칭은 NixOS의 home-manager 파일(`10-hm-fonts.conf`, `52-hm-default-fonts.conf`)과 언어 선택(`sans-serif:lang=ko`)도 이긴다(2026-11-17 쟀다). 한글이 없는 글꼴을 고르면 한글은 글자마다의 대체로 나온다. 셸은 설정을 다시 읽을 때 글꼴을 다시 고른다.
 - **설정 앱**: 모양 페이지의 "글꼴" 묶음. 설치된 가족을 제 글꼴로 보이는 목록(Pango에서 얻는다: 가족 이름, 고정폭 여부, 미리보기), 검색, 고정폭 칸에는 고정폭만, 맨 위는 "시스템 기본". 고르면 곧 적용된다.
 - 퍼지는 때: GTK는 대체로 곧 따르고, 터미널은 시스템 기본을 한 번 읽어 두므로 새 창부터다.
-- 하지 않은 것 \[잠정\]: GTK 앱의 UI 글꼴은 fontconfig가 아니라 gsettings의 `font-name`(과 `monospace-font-name`, `document-font-name`)이라 지금은 바뀌지 않는다. `appearance.sync_apps`가 켜져 있으면 그것도 맞추자는 권고가 있다([주인이 모아 볼 것](../owner-review.md) 77). 글꼴 크기는 `appearance.text_scale`이고 여기서 다루지 않는다. 글꼴을 깔고 지우기, 힌팅 설정, 터미널에 글꼴을 밀어 넣기도 하지 않는다.
+- **GTK 앱의 UI 글꼴** \[확정\] (사람: 짓는다): GTK의 UI 글꼴은 fontconfig가 아니라 gsettings라서, `appearance.sync_apps`가 켜져 있으면 `org.gnome.desktop.interface`의 `font-name`과 `document-font-name`을 산세리프 역할로, `monospace-font-name`을 고정폭 역할로 맞춘다(GTK에는 세리프 자리가 없다). 크기는 그 키에 있던 것을 그대로 둔다("Cantarell 11"에서 가족만 바꾼다, 크기가 없으면 11). 처음부터 빈 역할은 건드리지 않고, 정했다가 비운 역할은 그 키를 스키마의 기본으로 되돌린다(`gsettings reset`). 로그인 화면은 쓰지 않는다.
+- **미리보기는 두지 않는다** \[확정\] (사람): 목록에서 고르면 곧 적용된다. Esc로 되돌리는 미리보기는 없다.
+- 하지 않은 것 \[잠정\]: 글꼴 크기는 `appearance.text_scale`이고 여기서 다루지 않는다. 글꼴을 깔고 지우기, 힌팅 설정, 터미널에 글꼴을 밀어 넣기도 하지 않는다.
 
 ## 코드
 

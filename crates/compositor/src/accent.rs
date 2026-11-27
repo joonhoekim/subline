@@ -74,3 +74,13 @@ pub fn gsettings_set(key: &str, value: &str) {
         }
     }
 }
+
+/// Back to the schema's own value, where the key is there.
+pub fn gsettings_reset(key: &str) {
+    if gsettings_get(key).is_some() {
+        match gsettings(&["reset", SCHEMA, key]) {
+            Ok(out) if out.status.success() => tracing::info!(key, "appearance handed back"),
+            other => tracing::debug!(?other, key, "appearance: not reset"),
+        }
+    }
+}

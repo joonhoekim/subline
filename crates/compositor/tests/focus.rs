@@ -286,12 +286,78 @@ fn text_size_cursor_size_and_reduced_motion_are_told_to_apps() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn the_font_roles_are_told_to_apps_at_the_size_each_has() {
+    let dir = std::env::temp_dir().join(format!("subline-app-fonts-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    let config = dir.join("subline/config.toml");
+    fs::write(
+        &config,
+        "version = 1\n[appearance.fonts]\nsans = \"Inter Display\"\n",
+    )
+    .unwrap();
+    let script = fake_gsettings(&dir, "blue");
+    let log = dir.join("gsettings.log");
+    let read = || fs::read_to_string(&log).unwrap_or_default();
+    let envs: [(&str, &Path); 2] = [("SUBLINE_GSETTINGS", &script), ("XDG_CONFIG_HOME", &dir)];
+    let compositor = Compositor::new("800x600").envs(&envs).start();
+    let i = "org.gnome.desktop.interface";
+    wait_for("the sans told", || {
+        (read().contains(&format!("set {i} font-name Inter Display 11"))
+            && read().contains(&format!("set {i} document-font-name Inter Display 12")))
+        .then_some(())
+    });
+    assert!(
+        !read().contains("monospace-font-name"),
+        "a role never named is left alone: {}",
+        read()
+    );
+    fs::write(
+        &config,
+        "version = 1\n[appearance.fonts]\nmono = \"D2Coding\"\n",
+    )
+    .unwrap();
+    wait_for("the mono told and the sans handed back", || {
+        (read().contains(&format!("set {i} monospace-font-name D2Coding 10"))
+            && read().contains(&format!("reset {i} font-name"))
+            && read().contains(&format!("reset {i} document-font-name")))
+        .then_some(())
+    });
+    let reads = compositor.state().settings_reads;
+    fs::write(
+        &config,
+        "version = 1\n[appearance]\nsync_apps = false\n[appearance.fonts]\nmono = \"Other Mono\"\n",
+    )
+    .unwrap();
+    wait_for("the settings read", || {
+        (compositor.state().settings_reads > reads).then_some(())
+    });
+    fs::write(
+        &config,
+        "version = 1\n[appearance.fonts]\nmono = \"Third Mono\"\n",
+    )
+    .unwrap();
+    wait_for("told again when on", || {
+        read()
+            .contains(&format!("set {i} monospace-font-name Third Mono 10"))
+            .then_some(())
+    });
+    assert!(
+        !read().contains("Other Mono"),
+        "left alone when off: {}",
+        read()
+    );
+    drop(compositor);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// A stand-in for gsettings that logs its arguments and reports `current` as the accent.
 fn fake_gsettings(dir: &Path, current: &str) -> PathBuf {
     let script = dir.join("gsettings");
     let log = dir.join("gsettings.log");
     let body = format!(
-        "#!/bin/sh\necho \"$@\" >> '{}'\n[ \"$1\" = get ] && case \"$3\" in accent-color) echo \"'{current}'\";; color-scheme) echo \"'prefer-dark'\";; gtk-theme) echo \"'Adwaita-dark'\";; text-scaling-factor) echo 1.0;; cursor-size) echo 24;; enable-animations) echo true;; esac\nexit 0\n",
+        "#!/bin/sh\necho \"$@\" >> '{}'\n[ \"$1\" = get ] && case \"$3\" in accent-color) echo \"'{current}'\";; color-scheme) echo \"'prefer-dark'\";; gtk-theme) echo \"'Adwaita-dark'\";; text-scaling-factor) echo 1.0;; cursor-size) echo 24;; enable-animations) echo true;; font-name) echo \"'Cantarell 11'\";; document-font-name) echo \"'Cantarell 12'\";; monospace-font-name) echo \"'Source Code Pro 10'\";; esac\nexit 0\n",
         log.display()
     );
     fs::write(&script, body).unwrap();

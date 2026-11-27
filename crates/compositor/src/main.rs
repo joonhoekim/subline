@@ -316,6 +316,7 @@ fn start_shell(
         state.accent.tell = true;
         state.accent_tell();
         state.access_apply();
+        state.fonts_tell();
     }
     if !args.greeter && (args.drm || std::env::var_os("SUBLINE_SHARED_LOOKS").is_some()) {
         state.looks.share = Some(looks::shared_dir());
