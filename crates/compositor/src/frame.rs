@@ -43,21 +43,12 @@ const VBLANKS_KNOWN: Duration = Duration::from_millis(250);
 /// Where a display's frame stands.
 struct OutputFrame {
     output: Output,
-    /// Asked to draw again.
-    wanted: bool,
-    /// Draws when the loop next goes round.
-    due: bool,
-    /// The timer that makes it due, late before its vblank.
-    latch: Option<RegistrationToken>,
-    /// A frame went to the screen; the next waits for its vblank.
-    flipping: bool,
+    stage: Stage,
     /// Nothing new was drawn: the timer at the vblank the frame would have had, when its
     /// windows hear, so a client that commits nothing new waits a refresh as it would on screen.
     idle_vblank: Option<RegistrationToken>,
     /// A try halfway to the vblank is scheduled after a frame with nothing new.
     retry: bool,
-    /// What the windows on it are told once the frame on its way is shown.
-    feedback: Option<OutputPresentationFeedback>,
     last: Option<Instant>,
     /// When its last frame was shown, on the monotonic clock.
     vblank: Option<Duration>,
@@ -72,6 +63,21 @@ struct OutputFrame {
     /// When its windows last heard of a frame.
     told: Option<Duration>,
     pace: Pace,
+}
+
+enum Stage {
+    /// Nothing asked of it.
+    Idle,
+    /// Draws when the timer fires, late before its vblank.
+    Latched(RegistrationToken),
+    /// Draws when the loop next goes round.
+    Due,
+    /// A frame went to the screen; the next waits for its vblank. `again`: asked to draw
+    /// meanwhile. `feedback`: what the windows on it are told once it is shown.
+    Flipping {
+        again: bool,
+        feedback: Option<OutputPresentationFeedback>,
+    },
 }
 
 /// When a frame reached the screen.
@@ -131,13 +137,9 @@ impl Frames {
             None => {
                 self.outputs.push(OutputFrame {
                     output: output.clone(),
-                    wanted: false,
-                    due: false,
-                    latch: None,
-                    flipping: false,
+                    stage: Stage::Idle,
                     idle_vblank: None,
                     retry: false,
-                    feedback: None,
                     last: None,
                     vblank: None,
                     target: None,
@@ -156,7 +158,7 @@ impl Frames {
     fn due(&self) -> Vec<Output> {
         self.outputs
             .iter()
-            .filter(|f| f.due && !f.flipping)
+            .filter(|f| matches!(f.stage, Stage::Due))
             .map(|f| f.output.clone())
             .collect()
     }
@@ -216,8 +218,8 @@ impl State {
     /// Sessions switched away: frames on their way are not coming back.
     pub fn frames_paused(&mut self) {
         for f in &mut self.sub.frames.outputs {
-            if std::mem::take(&mut f.flipping) {
-                f.feedback = None;
+            if let Stage::Flipping { .. } = f.stage {
+                f.stage = Stage::Idle;
                 f.target = None;
             }
         }
@@ -236,7 +238,9 @@ impl Subline {
             .map(|m| m.output.clone())
             .collect();
         for o in std::iter::once(output).chain(&mirrors) {
-            self.frames.of(o).wanted = true;
+            if let Stage::Flipping { again, .. } = &mut self.frames.of(o).stage {
+                *again = true;
+            }
             self.frame_schedule(o);
         }
     }
@@ -263,7 +267,7 @@ impl Subline {
         let vblank = if late { self.next_vblank(output) } else { None };
         let fixed = crate::outputs::vrr_of(output) != Some(true);
         let f = self.frames.of(output);
-        if f.flipping {
+        if let Stage::Flipping { .. } = f.stage {
             return;
         }
         // A window that took longer than a refresh to draw heard of its last frame that long
@@ -276,8 +280,9 @@ impl Subline {
             self.frames_told(output);
         }
         let f = self.frames.of(output);
-        if f.due || f.latch.is_some() {
-            return;
+        match f.stage {
+            Stage::Idle => {}
+            Stage::Latched(_) | Stage::Due | Stage::Flipping { .. } => return,
         }
         let begin = f.pace.begin(moving, now, vblank, refresh, fixed);
         // Too late for the next vblank: no frame is shown at it, and the windows hear then all
@@ -298,19 +303,19 @@ impl Subline {
                         .outputs
                         .iter_mut()
                         .find(|f| f.output == waiting)
+                        && let Stage::Latched(_) = f.stage
                     {
-                        f.latch = None;
-                        f.due = true;
+                        f.stage = Stage::Due;
                     }
                     TimeoutAction::Drop
                 },
             );
             if let Ok(token) = token {
-                self.frames.of(output).latch = Some(token);
+                self.frames.of(output).stage = Stage::Latched(token);
                 return;
             }
         }
-        self.frames.of(output).due = true;
+        self.frames.of(output).stage = Stage::Due;
         if let Some(ping) = &self.frames.wake {
             ping.ping();
         }
@@ -401,7 +406,11 @@ impl Subline {
         self.frames.outputs.retain(|f| {
             let known = outputs.contains(&f.output);
             if !known {
-                for token in f.latch.into_iter().chain(f.idle_vblank) {
+                let latch = match f.stage {
+                    Stage::Latched(token) => Some(token),
+                    Stage::Idle | Stage::Due | Stage::Flipping { .. } => None,
+                };
+                for token in latch.into_iter().chain(f.idle_vblank) {
                     loop_handle.remove(token);
                 }
             }
@@ -499,15 +508,21 @@ impl Subline {
     /// when the frame is shown; if nothing went out, at the vblank it would have had, so a
     /// client that commits nothing new waits a refresh as it would on screen.
     pub fn frame_rendered(&mut self, output: &Output, rendered: Rendered, work: Duration) {
+        let shown = rendered.outcome == Outcome::Submitted;
         let f = self.frames.of(output);
-        f.due = false;
-        f.wanted = false;
+        f.stage = if shown {
+            Stage::Flipping {
+                again: false,
+                feedback: None,
+            }
+        } else {
+            Stage::Idle
+        };
         if rendered.outcome == Outcome::Skipped {
             f.target = None;
             self.turning_shown(output, false);
             return;
         }
-        let shown = rendered.outcome == Outcome::Submitted;
         let now = Instant::now();
         let gap = self.frames.of(output).last.replace(now).map(|t| now - t);
         tracing::debug!(
@@ -567,8 +582,13 @@ impl Subline {
                 self.loop_handle.remove(token);
             }
             let f = self.frames.of(output);
-            f.flipping = true;
-            f.feedback = feedback;
+            if let Stage::Flipping {
+                feedback: on_its_way,
+                ..
+            } = &mut f.stage
+            {
+                *on_its_way = feedback;
+            }
             f.work = work;
             f.pace.worked(f.moving, work);
             if self.perf.on {
@@ -698,7 +718,14 @@ impl Subline {
             Some(false) => f.pace.made(f.moving),
             _ => {}
         }
-        if let Some(mut feedback) = f.feedback.take() {
+        let (flipped, again, feedback) = match std::mem::replace(&mut f.stage, Stage::Idle) {
+            Stage::Flipping { again, feedback } => (true, again || moving, feedback),
+            stage @ (Stage::Idle | Stage::Latched(_) | Stage::Due) => {
+                f.stage = stage;
+                (false, false, None)
+            }
+        };
+        if let Some(mut feedback) = feedback {
             // With variable refresh the mode's rate is the fastest the display goes.
             let rate = if crate::outputs::vrr_of(output) == Some(true) {
                 Refresh::Variable(refresh)
@@ -707,8 +734,6 @@ impl Subline {
             };
             feedback.presented::<_, Monotonic>(shown.time, rate, shown.seq, shown.flags);
         }
-        let flipped = std::mem::take(&mut f.flipping);
-        let again = f.wanted || moving;
         if missed == Some(true) {
             self.perf.missed();
         }
@@ -718,7 +743,6 @@ impl Subline {
         if flipped {
             self.frames_told(output);
             if again {
-                self.frames.of(output).wanted = true;
                 self.frame_schedule(output);
             }
         }
