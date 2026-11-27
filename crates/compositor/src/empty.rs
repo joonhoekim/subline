@@ -22,7 +22,7 @@ use crate::{
 };
 use crate::{
     look::pal,
-    theme::{FONT, FONT_CLOCK, FONT_DATE},
+    theme::{FONT, FONT_CLOCK, FONT_DATE, SPACE_S},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,7 +121,7 @@ pub fn cell_name(settings: &subline_config::Settings, grid: usize, index: usize)
 
 /// Where a tap on the cover brings home up.
 pub fn hint(view: Rectangle<i32, Logical>, band: i32) -> Rectangle<i32, Logical> {
-    let bottom = view.loc.y + view.size.h - crate::dock::height(band) - 8;
+    let bottom = view.loc.y + view.size.h - crate::dock::height(band) - SPACE_S;
     Rectangle::new(
         (view.loc.x, bottom - HINT_H).into(),
         (view.size.w, HINT_H).into(),
@@ -338,7 +338,7 @@ where
     let name_top = h * 2 / 5 - NAME_FONT as i32;
     let name = paint.fit(&key.name, NAME_FONT, w - 2 * SPACE_L);
     texts.push((name, NAME_FONT, pal().white, name_top));
-    let hint_bottom = h - crate::dock::height(key.band) - 8;
+    let hint_bottom = h - crate::dock::height(key.band) - SPACE_S;
     let hint = if key.touch {
         tr!("empty-swipe-for-home")
     } else {

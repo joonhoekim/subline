@@ -12,7 +12,7 @@ use subline_gesture::TouchEvent;
 use subline_ipc::{ButtonRect, TutorialState, View};
 use subline_tutorial::{Facts, Progress, Stage, Walk, chapters};
 
-use crate::theme::{SPACE_M, SPACE_S};
+use crate::theme::{SPACE_L, SPACE_M, SPACE_S};
 use crate::{
     look::pal,
     panel::PanelKind,
@@ -24,7 +24,6 @@ use crate::{
 };
 
 const WIDTH: i32 = 640;
-const PAD: i32 = 18;
 const BUTTON: (i32, i32) = (96, 36);
 /// The lit button with its key beside its word.
 const MAIN_W: i32 = 156;
@@ -166,9 +165,9 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     let area = here.work_area();
     let w = WIDTH
         .min(area.size.w - 2 * SPACE_M)
-        .max(2 * PAD + BUTTON.0 * 2 + MAIN_W);
+        .max(2 * SPACE_L + BUTTON.0 * 2 + MAIN_W);
     let picture = content.figure.as_ref().map_or((0, 0), |(_, size)| *size);
-    let keys = picture.0 > 0 && w - 2 * PAD - picture.0 - PAD >= MIN_WORDS;
+    let keys = picture.0 > 0 && w - 2 * SPACE_L - picture.0 - SPACE_L >= MIN_WORDS;
     let caption = match &content.figure {
         Some((Picture::Space(_, _, caption), (cw, _))) if keys => {
             paint
@@ -185,7 +184,7 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     } else {
         (0, 0)
     };
-    let inner = w - 2 * PAD - if keys { figure.0 + PAD } else { 0 };
+    let inner = w - 2 * SPACE_L - if keys { figure.0 + SPACE_L } else { 0 };
     let title_h = CLOSE;
     let text = paint.measure(&content.text, FONT, block(inner, 8));
     let how = if content.how.is_empty() {
@@ -194,13 +193,13 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
         paint.measure(&content.how, FONT_SMALL, block(inner, HOW_LINES))
     };
     let words = text.h + if how.h > 0 { SPACE_S + how.h } else { 0 };
-    let h = PAD + title_h + SPACE_S + words.max(figure.1) + PAD + BUTTON.1 + PAD;
+    let h = SPACE_L + title_h + SPACE_S + words.max(figure.1) + SPACE_L + BUTTON.1 + SPACE_L;
     let x = area.loc.x + (area.size.w - w) / 2;
     let y = area.loc.y + area.size.h - SPACE_M - h;
     let rect = Rectangle::new((x, y).into(), (w, h).into());
-    let text_at = Point::from((x + PAD, y + PAD + title_h + SPACE_S));
-    let how_at = Point::from((x + PAD, text_at.y + text.h + SPACE_S));
-    let row = y + h - PAD - BUTTON.1;
+    let text_at = Point::from((x + SPACE_L, y + SPACE_L + title_h + SPACE_S));
+    let how_at = Point::from((x + SPACE_L, text_at.y + text.h + SPACE_S));
+    let row = y + h - SPACE_L - BUTTON.1;
     let right: Vec<Button> = content
         .buttons
         .iter()
@@ -212,18 +211,18 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     for (b, _) in &content.buttons {
         let r = match b {
             Button::Close => Rectangle::new(
-                (x + w - PAD - CLOSE + 6, y + PAD - 6).into(),
+                (x + w - SPACE_L - CLOSE + 6, y + SPACE_L - 6).into(),
                 (CLOSE, CLOSE).into(),
             ),
-            Button::Contents => Rectangle::new((x + PAD, row).into(), BUTTON.into()),
+            Button::Contents => Rectangle::new((x + SPACE_L, row).into(), BUTTON.into()),
             _ => {
                 let main = if content.main_key { MAIN_W } else { BUTTON.0 };
                 let i = right.iter().position(|r| r == b).unwrap_or(0) as i32;
                 let (bx, bw) = if i == n - 1 {
-                    (x + w - PAD - main, main)
+                    (x + w - SPACE_L - main, main)
                 } else {
                     (
-                        x + w - PAD - main - (n - 1 - i) * (BUTTON.0 + SPACE_S),
+                        x + w - SPACE_L - main - (n - 1 - i) * (BUTTON.0 + SPACE_S),
                         BUTTON.0,
                     )
                 };
@@ -232,10 +231,10 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
         };
         buttons.push((*b, r));
     }
-    let keys_at = Point::from((x + w - PAD - figure.0, text_at.y));
+    let keys_at = Point::from((x + w - SPACE_L - figure.0, text_at.y));
     let caption_at = Point::from((keys_at.x, keys_at.y + picture.1 + SPACE_S));
     let check_at = Point::from((
-        x + PAD + BUTTON.0 + SPACE_S + 4,
+        x + SPACE_L + BUTTON.0 + SPACE_S + 4,
         row + (BUTTON.1 - CHECK) / 2,
     ));
     Card {
@@ -519,15 +518,15 @@ impl Tour {
         let text = paint.block(&content.text, FONT, pal().white, scale, block(inner, 8));
         elements.extend(text.shell(renderer, card.text_at, scale, 1.0));
         let title = paint.label(&content.title, FONT_SMALL, pal().dim, scale);
-        let title_y = card.rect.loc.y + PAD + (CLOSE - title.size.h) / 2;
-        let mut x = card.rect.loc.x + PAD + title.size.w + SPACE_S * 2;
+        let title_y = card.rect.loc.y + SPACE_L + (CLOSE - title.size.h) / 2;
+        let mut x = card.rect.loc.x + SPACE_L + title.size.w + SPACE_L;
         elements.extend(title.shell(
             renderer,
-            Point::from((card.rect.loc.x + PAD, title_y)),
+            Point::from((card.rect.loc.x + SPACE_L, title_y)),
             scale,
             1.0,
         ));
-        let dot_y = card.rect.loc.y + PAD + (CLOSE - DOT) / 2;
+        let dot_y = card.rect.loc.y + SPACE_L + (CLOSE - DOT) / 2;
         for &(done, here) in &content.dots {
             let color = if here {
                 pal().accent

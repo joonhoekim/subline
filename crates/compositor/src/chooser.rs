@@ -15,7 +15,7 @@ use subline_gesture::{Axis, TouchEvent};
 use subline_i18n::tr;
 use subline_ipc::{ChooserCard, ChooserState, ShareTarget};
 
-use crate::theme::{SPACE_L, SPACE_M};
+use crate::theme::{SPACE_L, SPACE_M, SPACE_S};
 use crate::{
     capture::ReadBack,
     draw::{WindowApp, app_mark},
@@ -30,10 +30,8 @@ use crate::{
     touch::TouchTrack,
 };
 
-const PAD: i32 = 20;
 const TITLE_H: i32 = 32;
 const HEAD_H: i32 = 26;
-const SECTION_GAP: i32 = 14;
 const MAX_W: i32 = 760;
 const THUMB: (i32, i32) = (192, 120);
 const DISPLAY_CARD: (i32, i32) = (208, 168);
@@ -112,8 +110,8 @@ fn sheet(
     shown: f64,
 ) -> Sheet {
     let w = (view.size.w - 2 * SPACE_L).min(MAX_W);
-    let inner = w - 2 * PAD;
-    let mut y = PAD + TITLE_H;
+    let inner = w - 2 * SPACE_L;
+    let mut y = SPACE_L + TITLE_H;
     let (mut heads, mut cards) = (Vec::new(), Vec::new());
     for (count, card, display) in [
         (displays, DISPLAY_CARD, true),
@@ -123,19 +121,23 @@ fn sheet(
         if count == 0 {
             continue;
         }
-        heads.push((Point::from((PAD, y)), display));
+        heads.push((Point::from((SPACE_L, y)), display));
         y += HEAD_H;
         let per = ((inner + SPACE_M) / (card.w + SPACE_M)).max(1) as usize;
         for i in 0..count {
             let (row, col) = ((i / per) as i32, (i % per) as i32);
             cards.push(Rectangle::new(
-                (PAD + col * (card.w + SPACE_M), y + row * (card.h + SPACE_M)).into(),
+                (
+                    SPACE_L + col * (card.w + SPACE_M),
+                    y + row * (card.h + SPACE_M),
+                )
+                    .into(),
                 card,
             ));
         }
-        y += count.div_ceil(per) as i32 * (card.h + SPACE_M) - SPACE_M + SECTION_GAP;
+        y += count.div_ceil(per) as i32 * (card.h + SPACE_M) - SPACE_M + SPACE_L;
     }
-    let h = (y - SECTION_GAP + PAD).min(view.size.h - 2 * SPACE_L);
+    let h = (y - SPACE_L + SPACE_L).min(view.size.h - 2 * SPACE_L);
     let rest = view.loc.y + view.size.h - bottom - SPACE_L - h;
     let away = (h + SPACE_L + bottom) as f64;
     let origin = Point::<i32, Logical>::from((
@@ -144,7 +146,7 @@ fn sheet(
     ));
     Sheet {
         rect: Rectangle::new(origin, (w, h).into()),
-        title: origin + Point::from((PAD, PAD)),
+        title: origin + Point::from((SPACE_L, SPACE_L)),
         heads: heads.into_iter().map(|(p, d)| (origin + p, d)).collect(),
         cards: cards
             .into_iter()
@@ -403,7 +405,7 @@ impl Chooser {
         let bottom = sheet.rect.loc.y + sheet.rect.size.h;
         let mut backs = Vec::new();
         for (i, (card, rect)) in open.cards.iter().zip(&sheet.cards).enumerate() {
-            if rect.loc.y + rect.size.h > bottom - PAD / 2 {
+            if rect.loc.y + rect.size.h > bottom - SPACE_S {
                 continue;
             }
             let pressed = open.touch().is_some_and(|t| t.card == Some(i));

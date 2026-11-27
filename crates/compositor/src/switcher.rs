@@ -282,11 +282,11 @@ impl Switcher {
                 alpha,
             ));
             let title = info.title.filter(|t| !t.is_empty()).unwrap_or(app.name);
-            let title = paint.fit(&title, FONT_SMALL, CARD - 12);
+            let title = paint.fit(&title, FONT_SMALL, CARD - SPACE_M);
             let label = paint.label(&title, FONT_SMALL, pal().white, scale);
             let at = Point::from((
                 card.loc.x + (CARD - label.size.w) / 2,
-                icon_rect.loc.y + ICON + 12,
+                icon_rect.loc.y + ICON + SPACE_M,
             ));
             elements.extend(put(label, renderer, at));
         }
