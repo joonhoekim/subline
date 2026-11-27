@@ -743,6 +743,31 @@ fn only_b_shows_a_notification_title_and_only_when_asked_and_none_its_body() {
 }
 
 #[test]
+fn a_notifications_time_on_the_lock_is_told_as_the_settings_say() {
+    let bus = common::Bus::start();
+    let c = styled(
+        "b",
+        &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))],
+        &["--notifications"],
+    );
+    bus.notify_as("Chat", 0, "Title", "Body", "[]");
+    wait_for("the note", || {
+        (!c.state().notification_list.is_empty()).then_some(())
+    });
+    locked(&c);
+    let shows = |text: &str| c.state().power.texts.iter().any(|t| t == text);
+    wait_for("the date and time it came", || {
+        shows("261013-094100").then_some(())
+    });
+    c.configure(
+        "version = 1\n[lock]\nstyle = \"b\"\n[notifications]\ntime_format = \"relative\"\n",
+    );
+    wait_for("how long ago instead", || shows("지금").then_some(()));
+    assert!(!shows("261013-094100"));
+    assert!(c.state().locked);
+}
+
+#[test]
 fn b_works_the_player_without_unlocking() {
     let bus = common::Bus::start();
     let (player, _conn) = common::media::Fake::start(&bus, "one", "Playing", "Song One");
