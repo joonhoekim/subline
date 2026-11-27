@@ -615,7 +615,9 @@ fn monitor_readings(cx: &Cx, kit: &PageKit) -> Readings {
     readings(
         kit.providers.monitor.as_ref(),
         kit.providers.battery,
-        cx.settings.choice("monitor.sensors") != "none",
+        cx.settings
+            .chosen::<subline_config::Sensors>("monitor.sensors")
+            == subline_config::Sensors::Auto,
     )
 }
 

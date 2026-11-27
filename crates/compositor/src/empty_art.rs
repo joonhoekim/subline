@@ -4,6 +4,7 @@
 //! the zoom settles on and kept by `Paint`.
 
 use std::hash::{Hash, Hasher};
+use subline_config::EmptyStyle as Style;
 
 use smithay::utils::{Logical, Rectangle, Size};
 
@@ -12,23 +13,6 @@ use crate::{
     text::{Label, Paint},
     theme::RADIUS_SMALL,
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Style {
-    Hole,
-    Translucent,
-    Frosted,
-}
-
-impl Style {
-    pub fn of(name: &str) -> Self {
-        match name {
-            "translucent" => Self::Translucent,
-            "frosted" => Self::Frosted,
-            _ => Self::Hole,
-        }
-    }
-}
 
 /// An empty place as `style` draws it: an empty cell, or the place a lifted tile left.
 pub struct Pane<'a> {
@@ -102,7 +86,7 @@ impl Pane<'_> {
         }
         let slot = match self.style {
             Style::Hole => paint.rounded(settled, radius, crate::look::pal().hole, scale),
-            _ => label(paint, self.style, settled, radius, scale),
+            Style::Translucent | Style::Frosted => label(paint, self.style, settled, radius, scale),
         };
         elements.extend(slot.shell_sized(renderer, at.loc, at.size, scale, alpha));
         elements

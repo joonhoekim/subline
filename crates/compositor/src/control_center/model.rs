@@ -1,4 +1,5 @@
 use std::time::Instant;
+use subline_config::KeyboardShow;
 
 use smithay::output::Output;
 use subline_i18n::tr;
@@ -363,13 +364,13 @@ impl Subline {
     /// What the keyboard tile shows: whether the keyboard is up, and when it comes by itself.
     pub(super) fn cc_keyboard_state(&self) -> (Option<bool>, String) {
         let when = match (
-            self.settings.choice("keyboard.show"),
+            self.settings.chosen("keyboard.show"),
             self.keyboard_attached,
         ) {
-            ("auto", true) => tr!("control-keyboard-auto-attached"),
-            ("auto", false) => tr!("control-keyboard-auto-detached"),
-            ("typing", _) => tr!("control-keyboard-on-input"),
-            _ => tr!("control-keyboard-on-request"),
+            (KeyboardShow::Auto, true) => tr!("control-keyboard-auto-attached"),
+            (KeyboardShow::Auto, false) => tr!("control-keyboard-auto-detached"),
+            (KeyboardShow::Typing, _) => tr!("control-keyboard-on-input"),
+            (KeyboardShow::Manual, _) => tr!("control-keyboard-on-request"),
         };
         (Some(self.osk.is_up()), when)
     }

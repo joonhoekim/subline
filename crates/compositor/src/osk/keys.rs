@@ -60,7 +60,10 @@ impl Subline {
     /// room by resizing (`keyboard.adjust`): only while it is up there for an app, not for a
     /// shell field nor behind the lock.
     pub fn osk_room_of(&self, output: &smithay::output::Output) -> i32 {
-        if self.settings.choice("keyboard.adjust") != "resize"
+        if self
+            .settings
+            .chosen::<subline_config::KeyboardAdjust>("keyboard.adjust")
+            != subline_config::KeyboardAdjust::Resize
             || !self.osk.is_up()
             || self.lock.locked
             || self

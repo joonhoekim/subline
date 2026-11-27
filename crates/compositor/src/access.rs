@@ -2,6 +2,7 @@
 //! and, as the accent is, told to apps through gsettings when `appearance.sync_apps` is on.
 
 use crate::state::Subline;
+use subline_config::MotionLevel;
 
 /// What `appearance.motion = "reduced"` (and `"off"`, for what still moves) makes of the shell's springs.
 const REDUCED_PACE: f64 = 3.0;
@@ -26,11 +27,11 @@ impl Subline {
         let (text_scale, cursor_size, motion) = (
             s.number("appearance.text_scale"),
             s.number("appearance.cursor_size").round() as u32,
-            s.choice("appearance.motion"),
+            s.chosen::<MotionLevel>("appearance.motion"),
         );
-        let reduce = motion != "full";
+        let reduce = motion != MotionLevel::Full;
         subline_motion::set_pace(if reduce { REDUCED_PACE } else { 1.0 });
-        subline_motion::set_off(motion == "off");
+        subline_motion::set_off(motion == MotionLevel::Off);
         if self.paint.set_text_scale(text_scale) {
             self.osk.baked.forget();
             self.home.forget_apps();

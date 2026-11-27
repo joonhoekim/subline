@@ -881,15 +881,15 @@ impl Subline {
                     .map(|b| (b.combo.clone(), b.action.clone()))
                     .collect();
                 let main = match self.keys.mod_key {
-                    crate::action::ModKey::Super => "Super",
-                    crate::action::ModKey::Alt => "Alt",
+                    subline_config::ModKey::Super => "Super",
+                    subline_config::ModKey::Alt => "Alt",
                 };
                 let ways = subline_tutorial::ways(step, &bindings, main, &self.settings, touch);
                 let how = match &step.action {
                     Some(_) if ways.is_empty() => words.unbound.clone(),
                     _ => ways.join(" · "),
                 };
-                let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
+                let main_key = self.keys.mod_key != subline_config::ModKey::Alt;
                 let go = if step.read {
                     (Button::Next, words.next.clone())
                 } else {
@@ -935,7 +935,7 @@ impl Subline {
                 }
             }
             None => {
-                let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
+                let main_key = self.keys.mod_key != subline_config::ModKey::Alt;
                 let buttons = [
                     Some((Button::Close, "✕".to_owned())),
                     Some((Button::Contents, words.contents.clone())),

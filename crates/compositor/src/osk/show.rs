@@ -1,6 +1,7 @@
 //! Where the keyboard is and whether it is wanted: its rect, the edge pull, showing and putting it away as text fields come and go.
 
 use super::*;
+use subline_config::KeyboardShow;
 
 impl Subline {
     /// The key area. It stops short of the bottom-edge zone, which stays the shell's.
@@ -237,17 +238,19 @@ impl Subline {
 
     /// Whether the keyboard comes up by itself for something to type into.
     pub fn osk_auto(&self) -> bool {
-        match self.settings.choice("keyboard.show") {
-            "auto" => !self.keyboard_attached,
-            "typing" => true,
-            _ => false,
+        match self.settings.chosen("keyboard.show") {
+            KeyboardShow::Auto => !self.keyboard_attached,
+            KeyboardShow::Typing => true,
+            KeyboardShow::Manual => false,
         }
     }
 
     /// A physical keyboard came or went. Pulled out while typing, the on-screen one comes back
     /// even if it was put away.
     pub fn osk_keyboard_changed(&mut self) {
-        if !self.keyboard_attached && self.settings.choice("keyboard.show") == "auto" {
+        if !self.keyboard_attached
+            && self.settings.chosen::<KeyboardShow>("keyboard.show") == KeyboardShow::Auto
+        {
             self.osk_wake();
         } else {
             self.osk_aim();

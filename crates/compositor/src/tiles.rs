@@ -962,11 +962,10 @@ impl Tiles {
         }
         // The place left looks like an empty cell, coming in as the tile lifts.
         if let Some((hole, shown)) = hole {
-            let chosen = match scene.settings.choice("overview.lifted_style") {
-                "follow" => scene.settings.choice("overview.empty_style"),
-                own => own,
-            };
-            let style = crate::empty_art::Style::of(chosen);
+            let style = scene
+                .settings
+                .chosen::<subline_config::LiftedStyle>("overview.lifted_style")
+                .style(scene.settings.chosen("overview.empty_style"));
             let pane = crate::empty_art::Pane {
                 style,
                 settled: hole.size.to_i32_round(),

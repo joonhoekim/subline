@@ -1376,7 +1376,7 @@ impl Subline {
                         .spots
                         .iter()
                         .filter(|_| self.top_bar_reserve() > 0)
-                        .map(|(spot, x, w)| (format!("{spot:?}").to_lowercase(), *x, *w))
+                        .map(|(spot, x, w)| (spot.name().to_owned(), *x, *w))
                         .collect(),
                     move_map: self.move_map_state(i),
                     move_maps: self.displays.list[i].desk.moves.map.shows,
@@ -1391,7 +1391,7 @@ impl Subline {
                         .moves
                         .blocked
                         .as_ref()
-                        .map(|b| format!("{:?}", b.dir).to_lowercase()),
+                        .map(|b| b.dir.name().to_owned()),
                     settling: self.displays.list[i].desk.tiles.settling(self.frame),
                     appearing: self.window_fades.appearing_state(
                         self.grids.get(grid).windows().chain(

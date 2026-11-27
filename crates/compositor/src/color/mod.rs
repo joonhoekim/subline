@@ -6,6 +6,7 @@
 pub mod drm;
 
 use std::time::{Duration, Instant};
+use subline_config::NightSchedule;
 
 use smithay::{
     output::Output,
@@ -215,12 +216,12 @@ impl Subline {
     /// After the settings change: the colour they ask for, faded to.
     pub fn color_configure(&mut self) {
         let s = &self.settings;
-        let schedule = match s.choice("night.schedule") {
-            "times" => Schedule::Times {
+        let schedule = match s.chosen("night.schedule") {
+            NightSchedule::Times => Schedule::Times {
                 from: time_knob(s, "night.from"),
                 to: time_knob(s, "night.to"),
             },
-            _ => Schedule::Always,
+            NightSchedule::Always => Schedule::Always,
         };
         self.color.knobs = Knobs {
             night: s.flag("night.enabled"),

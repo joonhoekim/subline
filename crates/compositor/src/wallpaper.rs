@@ -2,6 +2,7 @@
 //! the screen on a thread of its own, drawn as one texture. Without one the plain colour stays.
 
 use std::sync::{Arc, mpsc};
+use subline_config::BackgroundFit;
 
 use image::{RgbaImage, imageops::FilterType};
 use smithay::{
@@ -20,7 +21,7 @@ use crate::{
 #[derive(Debug, Clone, PartialEq)]
 pub struct Want {
     path: String,
-    fit: &'static str,
+    fit: BackgroundFit,
     size: (i32, i32),
     /// The look's ground, shown around a picture that does not fill the screen.
     ground: [u8; 3],
@@ -86,7 +87,7 @@ impl Wallpaper {
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
         let want = Want {
             path,
-            fit: settings.choice("background.fit"),
+            fit: settings.chosen("background.fit"),
             size: (size.w, size.h),
             ground: ground(),
             blur: settings.number("overview.frost_blur").round() as usize,
@@ -156,7 +157,7 @@ impl Wallpaper {
         let path = settings.background_image.clone();
         let want = Want {
             path,
-            fit: settings.choice("background.fit"),
+            fit: settings.chosen("background.fit"),
             size,
             ground: ground(),
             blur: settings.number("overview.frost_blur").round() as usize,
@@ -202,7 +203,7 @@ impl Wallpaper {
             std::thread::spawn(move || work(pending, done));
             self.worker = Some(requests);
         }
-        tracing::info!(path = want.path, fit = want.fit, ?want.size, "background picture");
+        tracing::info!(path = want.path, fit = want.fit.name(), ?want.size, "background picture");
         if let Some(worker) = &self.worker {
             let _ = worker.send(want);
         }
@@ -349,13 +350,13 @@ fn ground() -> [u8; 3] {
 
 /// `image` fitted to a screen of `size` pixels, as BGRA: `fill` covers it and crops the
 /// overflow, `fit` shows all of it, `center` keeps its size; `ground` shows around.
-fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32), ground: [u8; 3]) -> Vec<u8> {
+fn fitted(image: &RgbaImage, fit: BackgroundFit, (w, h): (i32, i32), ground: [u8; 3]) -> Vec<u8> {
     let (iw, ih) = (image.width() as f64, image.height() as f64);
     let (sx, sy) = (w as f64 / iw, h as f64 / ih);
     let k = match fit {
-        "fit" => sx.min(sy),
-        "center" => 1.0,
-        _ => sx.max(sy),
+        BackgroundFit::Fit => sx.min(sy),
+        BackgroundFit::Center => 1.0,
+        BackgroundFit::Fill => sx.max(sy),
     };
     let (sw, sh) = (
         ((iw * k).round() as i32).max(1),
@@ -466,19 +467,19 @@ mod tests {
                 image::Rgba([0, 0, 255, 255])
             }
         });
-        let fill = fitted(&image, "fill", (20, 20), BACKDROP);
+        let fill = fitted(&image, BackgroundFit::Fill, (20, 20), BACKDROP);
         assert_eq!(
             (at(&fill, 20, (0, 0)), at(&fill, 20, (19, 19))),
             ([255, 0, 0], [0, 0, 255]),
             "cropped at the sides"
         );
-        let fit = fitted(&image, "fit", (20, 20), BACKDROP);
+        let fit = fitted(&image, BackgroundFit::Fit, (20, 20), BACKDROP);
         assert_eq!(at(&fit, 20, (0, 0)), BACKDROP, "the plain colour above");
         assert_eq!(
             (at(&fit, 20, (0, 10)), at(&fit, 20, (19, 10))),
             ([255, 0, 0], [0, 0, 255])
         );
-        let center = fitted(&image, "center", (60, 60), BACKDROP);
+        let center = fitted(&image, BackgroundFit::Center, (60, 60), BACKDROP);
         assert_eq!(
             (
                 at(&center, 60, (5, 30)),
@@ -487,7 +488,7 @@ mod tests {
             ),
             (BACKDROP, [255, 0, 0], [0, 0, 255])
         );
-        let tall = fitted(&image, "fill", (20, 40), BACKDROP);
+        let tall = fitted(&image, BackgroundFit::Fill, (20, 40), BACKDROP);
         assert_eq!(
             (
                 at(&tall, 20, (0, 0)),
@@ -500,7 +501,11 @@ mod tests {
         );
         let clear = RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 0]));
         assert_eq!(
-            at(&fitted(&clear, "fill", (2, 2), BACKDROP), 2, (0, 0)),
+            at(
+                &fitted(&clear, BackgroundFit::Fill, (2, 2), BACKDROP),
+                2,
+                (0, 0)
+            ),
             BACKDROP,
             "see-through shows the colour"
         );

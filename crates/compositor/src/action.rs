@@ -2,18 +2,13 @@
 //! `Mod` is Super, or Alt where `keys.mod` says so.
 
 use smithay::input::keyboard::{Keysym, ModifiersState, xkb};
+use subline_config::ModKey;
 
 pub use subline_config::bind::Bound;
 pub use subline_ipc::Action;
 
 use crate::bsp::Dir;
 use crate::state::Subline;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModKey {
-    Super,
-    Alt,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Mods {

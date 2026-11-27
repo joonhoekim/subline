@@ -5,6 +5,7 @@
 
 use smithay::utils::{Logical, Point, Rectangle};
 use subline_config::Settings;
+use subline_config::{KeyboardShow, NightSchedule};
 use subline_i18n::tr;
 use subline_services::wifi::Security;
 
@@ -640,32 +641,29 @@ fn motion_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
 
 /// When the keyboard comes up by itself: `keyboard.show`'s choices.
 fn keyboard_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
-    let now = settings.choice("keyboard.show");
+    let now = settings.chosen::<KeyboardShow>("keyboard.show");
     let mut rows = vec![Row::line(Kind::Section, tr!("control-keyboard-when"))];
-    let choices: [(&'static str, fn() -> String, fn() -> String); 3] = [
-        (
-            "auto",
-            || tr!("control-keyboard-auto"),
-            || tr!("control-keyboard-auto-about"),
-        ),
-        (
-            "typing",
-            || tr!("control-keyboard-on-input"),
-            || tr!("control-keyboard-on-input-about"),
-        ),
-        (
-            "manual",
-            || tr!("control-keyboard-on-request"),
-            || tr!("control-keyboard-on-request-about"),
-        ),
-    ];
-    for (value, name, about) in choices {
-        let on = now == value;
+    for &show in KeyboardShow::ALL {
+        let (name, about) = match show {
+            KeyboardShow::Auto => (
+                tr!("control-keyboard-auto"),
+                tr!("control-keyboard-auto-about"),
+            ),
+            KeyboardShow::Typing => (
+                tr!("control-keyboard-on-input"),
+                tr!("control-keyboard-on-input-about"),
+            ),
+            KeyboardShow::Manual => (
+                tr!("control-keyboard-on-request"),
+                tr!("control-keyboard-on-request-about"),
+            ),
+        };
+        let (on, value) = (now == show, show.name());
         let mark = if on { Mark::Check } else { Mark::None };
         rows.push(Row::item(
             format!("show:{value}"),
-            name(),
-            about(),
+            name,
+            about,
             mark,
             (!on).then_some(Act::Choice("keyboard.show", value)),
             on,
@@ -788,7 +786,7 @@ fn display_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
         settings.flag("night.enabled"),
         settings.flag("white_point.enabled"),
     );
-    let schedule = if settings.choice("night.schedule") == "times" {
+    let schedule = if settings.chosen::<NightSchedule>("night.schedule") == NightSchedule::Times {
         format!(
             "{}–{}",
             settings.text("night.from"),

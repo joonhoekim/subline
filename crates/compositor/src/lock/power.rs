@@ -22,7 +22,16 @@ pub enum Act {
 const ACTS: [Act; 3] = [Act::Suspend, Act::Restart, Act::PowerOff];
 
 impl Act {
-    fn name(self) -> String {
+    /// As the IPC's hit names it.
+    fn name(self) -> &'static str {
+        match self {
+            Act::Suspend => "suspend",
+            Act::Restart => "restart",
+            Act::PowerOff => "poweroff",
+        }
+    }
+
+    fn label(self) -> String {
         match self {
             Act::Suspend => tr!("control-suspend"),
             Act::Restart => tr!("control-restart"),
@@ -129,7 +138,7 @@ pub fn items(menu: &PowerMenu, view: Rectangle<i32, Logical>, now: Instant, alph
         let mid = rect.loc.y + rect.size.h / 2;
         items.push((
             Item::Text {
-                text: act.name(),
+                text: act.label(),
                 size: (2.8 * u).max(15.0) as f32,
                 color: FG,
                 x: rect.loc.x + px(2.5 * u),
@@ -290,7 +299,7 @@ impl Subline {
         }];
         if self.lock.power.open {
             hits.extend(l.rows.iter().map(|(act, r)| subline_ipc::ControlHit {
-                name: format!("{act:?}").to_lowercase(),
+                name: act.name().to_owned(),
                 rect: at(*r),
             }));
         }

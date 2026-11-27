@@ -163,8 +163,8 @@ impl Subline {
             })
             .collect();
         let main = match self.keys.mod_key {
-            crate::action::ModKey::Super => "Super",
-            crate::action::ModKey::Alt => "Alt",
+            subline_config::ModKey::Super => "Super",
+            subline_config::ModKey::Alt => "Alt",
         };
         // The shell's own first; those that move the focused window after.
         let of_window = |a: &Action| matches!(a.group(), ActionGroup::Focus | ActionGroup::Windows);

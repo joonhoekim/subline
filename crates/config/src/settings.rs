@@ -33,9 +33,9 @@ impl Settings {
     }
 
     pub fn focus_border_color(&self) -> [u8; 3] {
-        match self.choice("focus.border_color") {
-            "custom" => self.color("focus.border_custom"),
-            _ => self.accent(),
+        match self.chosen("focus.border_color") {
+            BorderColor::Custom => self.color("focus.border_custom"),
+            BorderColor::Accent => self.accent(),
         }
     }
 }

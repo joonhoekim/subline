@@ -40,6 +40,7 @@ use smithay::{
 };
 
 use crate::{render::ShellElement, state::Subline};
+use subline_config::Composer;
 
 const POPUP_ROLE: &str = "zwp_input_popup_surface_v2";
 
@@ -115,10 +116,10 @@ impl InputMethod {
 impl Subline {
     /// Whether the outside input method composes for apps rather than the built-in one.
     pub fn input_method_external(&self) -> bool {
-        match self.settings.choice("keyboard.input_method") {
-            "builtin" => false,
-            "external" => true,
-            _ => self.input_method.is_bound(),
+        match self.settings.chosen("keyboard.input_method") {
+            Composer::Builtin => false,
+            Composer::External => true,
+            Composer::Auto => self.input_method.is_bound(),
         }
     }
 
@@ -455,7 +456,7 @@ impl Dispatch2<ZwpInputMethodManagerV2, Subline> for InputMethodManagerData {
         if let zwp_input_method_manager_v2::Request::GetInputMethod { input_method, .. } = request {
             let object = data_init.init(input_method, InputMethodData);
             if state.input_method.bound.is_some()
-                || state.settings.choice("keyboard.input_method") == "builtin"
+                || state.settings.chosen::<Composer>("keyboard.input_method") == Composer::Builtin
             {
                 object.unavailable();
                 return;

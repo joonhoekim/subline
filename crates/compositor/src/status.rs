@@ -304,6 +304,21 @@ pub enum Spot {
     Clock,
 }
 
+impl Spot {
+    /// As the IPC's state names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sound => "sound",
+            Self::Wifi => "wifi",
+            Self::Bluetooth => "bluetooth",
+            Self::Vpn => "vpn",
+            Self::Power => "power",
+            Self::Mark => "mark",
+            Self::Clock => "clock",
+        }
+    }
+}
+
 pub fn battery(battery: &subline_sysinfo::Battery) -> Glyph {
     let power = match battery.charge {
         Charge::Charging => Power::Charging,

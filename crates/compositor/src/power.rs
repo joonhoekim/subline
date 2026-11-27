@@ -657,10 +657,10 @@ impl Subline {
         }
         if empty {
             self.session_save_now();
-            let body = match self.settings.choice("power.critical_action") {
-                "suspend" => tr!("power-empty-suspend"),
-                "poweroff" => tr!("power-empty-poweroff"),
-                _ => tr!("power-charge-now"),
+            let body = match knobs(&self.settings, false).empty {
+                subline_power::EmptyAction::Suspend => tr!("power-empty-suspend"),
+                subline_power::EmptyAction::PowerOff => tr!("power-empty-poweroff"),
+                subline_power::EmptyAction::Nothing => tr!("power-charge-now"),
             };
             self.notes_alarm(
                 &tr!("power-battery"),

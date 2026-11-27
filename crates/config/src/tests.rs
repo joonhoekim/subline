@@ -3,7 +3,7 @@ fn every_key_the_code_reads_is_a_knob() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut unknown = Vec::new();
     let mut strays = Vec::new();
-    let (mut seen, mut compared) = (0, 0);
+    let (mut seen, mut compared, mut chosen) = (0, 0, 0);
     let mut dirs = vec![root.join("compositor/src"), root.join("settings/src")];
     while let Some(dir) = dirs.pop() {
         for entry in std::fs::read_dir(dir).unwrap() {
@@ -25,9 +25,19 @@ fn every_key_the_code_reads_is_a_knob() {
                 ".is_set(\"",
                 ".value(\"",
                 ".set(\"",
+                ".chosen(\"",
+                ".chosen::<",
             ] {
                 for (at, _) in text.match_indices(call) {
-                    let rest = &text[at + call.len()..];
+                    let mut rest = &text[at + call.len()..];
+                    let mut set = None;
+                    if call == ".chosen::<" {
+                        let Some((name, after)) = rest.split_once(">(\"") else {
+                            continue;
+                        };
+                        set = Some(name.rsplit("::").next().unwrap_or(name));
+                        rest = after;
+                    }
                     let key = &rest[..rest.find('"').unwrap()];
                     // Desktop entries' keys ("NoDisplay") have no dot.
                     if !key.contains('.') {
@@ -47,6 +57,26 @@ fn every_key_the_code_reads_is_a_knob() {
                     };
                     if !kind_fits {
                         unknown.push(format!("{}: {key} is not read {call}", path.display()));
+                    }
+                    if call.starts_with(".chosen") {
+                        chosen += 1;
+                        let Kind::Choice(values) = knob.kind else {
+                            unknown.push(format!("{}: {key} is not a choice", path.display()));
+                            continue;
+                        };
+                        let own = CHOICES.iter().find(|(_, names)| *names == values);
+                        match (own, set) {
+                            (None, _) => unknown.push(format!(
+                                "{}: {key} is read as a set but lists words of no set",
+                                path.display()
+                            )),
+                            (Some((name, _)), Some(set)) if *name != set => unknown.push(format!(
+                                "{}: {key} is read as {set} but lists {name}'s words",
+                                path.display()
+                            )),
+                            _ => {}
+                        }
+                        continue;
                     }
                     if call != ".choice(\"" {
                         continue;
@@ -108,8 +138,9 @@ fn every_key_the_code_reads_is_a_knob() {
         }
     }
     assert!(seen > 50, "the scan found the calls ({seen})");
+    assert!(chosen > 20, "the scan found the sets read ({chosen})");
     assert!(
-        compared > 40,
+        compared > 20,
         "the scan found the compared values ({compared})"
     );
     assert!(unknown.is_empty(), "not in KNOBS: {unknown:?}");
@@ -1303,4 +1334,20 @@ fn every_literal_shaped_like_a_key_is_a_knob() {
     }
     assert!(seen > 300, "the scan found the keys ({seen})");
     assert!(unknown.is_empty(), "not in KNOBS: {unknown:?}");
+}
+
+#[test]
+fn every_set_of_words_is_a_knobs_list() {
+    for (set, names) in CHOICES {
+        assert!(
+            KNOBS
+                .iter()
+                .any(|k| matches!(k.kind, Kind::Choice(list) if list == *names)),
+            "{set}"
+        );
+    }
+    assert_eq!(LiftedStyle::NAMES[1..], *EmptyStyle::NAMES);
+    for &lifted in &LiftedStyle::ALL[1..] {
+        assert_eq!(lifted.style(EmptyStyle::Hole).name(), lifted.name());
+    }
 }

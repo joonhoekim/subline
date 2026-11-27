@@ -992,7 +992,10 @@ impl Subline {
             self.text_lift = None;
         }
         if self.on_osk_display()
-            && self.settings.choice("keyboard.adjust") == "pan"
+            && self
+                .settings
+                .chosen::<subline_config::KeyboardAdjust>("keyboard.adjust")
+                == subline_config::KeyboardAdjust::Pan
             && let (Some(focus), Some((_, told))) =
                 (self.text_inputs.focus().cloned(), self.text_inputs.active())
             && let Some((window, p)) = placements

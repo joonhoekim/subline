@@ -275,7 +275,10 @@ impl Subline {
         let wanted = Wanted {
             names,
             values,
-            still: self.settings.choice("appearance.motion") != "full",
+            still: self
+                .settings
+                .chosen::<subline_config::MotionLevel>("appearance.motion")
+                != subline_config::MotionLevel::Full,
         };
         if wanted == self.shader.wanted {
             return;

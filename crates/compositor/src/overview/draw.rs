@@ -280,7 +280,7 @@ impl Overview {
         };
         // Drawn once at the size the zoom settles on and stretched on the way there.
         let settled = view.size.to_f64().upscale(fit_zoom).to_i32_round::<i32>();
-        let style = crate::empty_art::Style::of(scene.settings.choice("overview.empty_style"));
+        let style = scene.settings.chosen("overview.empty_style");
         let resting = !motion.0.is_moving()
             && !motion.1.is_moving()
             && (zoom - scene.camera_target().0).abs() < 1e-3;

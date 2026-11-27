@@ -5,11 +5,12 @@ use smithay::{
     utils::SERIAL_COUNTER,
 };
 use std::time::Duration;
+use subline_config::ModKey;
 
 use subline_ipc::View;
 
 use crate::{
-    action::{Action, Bound, ModKey, lookup},
+    action::{Action, Bound, lookup},
     state::Subline,
 };
 

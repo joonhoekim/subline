@@ -230,11 +230,7 @@ impl Subline {
         config.edges = s.flag("shell.edges");
         self.touchpad.pad.config.distance = s.number("touchpad.gesture_distance");
         self.rotation.animate = self.caps.turn && s.choice("display.rotation_animation") == "turn";
-        self.keys.mod_key = if s.choice("keys.mod") == "alt" {
-            crate::action::ModKey::Alt
-        } else {
-            crate::action::ModKey::Super
-        };
+        self.keys.mod_key = s.chosen("keys.mod");
         let (bindings, warnings) = crate::action::bindings(&s.bindings);
         for warning in &warnings {
             tracing::warn!("settings: {warning}");

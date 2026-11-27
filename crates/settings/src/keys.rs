@@ -10,7 +10,7 @@ use std::{
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use subline_config::{
-    Action, Combo, EdgeKnobs, Knob, Label, Settings,
+    Action, Combo, EdgeKnobs, Knob, Label, ModKey, Settings,
     bind::{Bound, Opens},
     edit_binding, same_combo,
 };
@@ -138,13 +138,18 @@ pub fn key_text(name: &str) -> String {
     }
 }
 
-/// The combination for a key pressed with modifiers, where `mod_key` ("super" or "alt") is
-/// the Mod key. With Alt as Mod, Super is not a modifier of bindings, as in the compositor.
-pub fn captured(mod_key: &str, logo: bool, alt: bool, ctrl: bool, shift: bool, key: &str) -> Combo {
-    let (main, alt) = if mod_key == "alt" {
-        (alt, false)
-    } else {
-        (logo, alt)
+/// The combination for a key pressed with modifiers, where `mod_key` is the Mod key. With Alt as Mod, Super is not a modifier of bindings, as in the compositor.
+pub fn captured(
+    mod_key: ModKey,
+    logo: bool,
+    alt: bool,
+    ctrl: bool,
+    shift: bool,
+    key: &str,
+) -> Combo {
+    let (main, alt) = match mod_key {
+        ModKey::Alt => (alt, false),
+        ModKey::Super => (logo, alt),
     };
     Combo {
         main,
@@ -577,7 +582,7 @@ pub fn conflict<'a>(
 struct BindingDialog {
     keys: Rc<Keys>,
     origin: Origin,
-    mod_key: &'static str,
+    mod_key: ModKey,
     dialog: adw::AlertDialog,
     capture: gtk::ToggleButton,
     shown: gtk::Label,
@@ -670,7 +675,7 @@ impl BindingDialog {
         let this = Rc::new(BindingDialog {
             keys: keys.clone(),
             origin,
-            mod_key: settings.choice("keys.mod"),
+            mod_key: settings.chosen("keys.mod"),
             dialog,
             capture,
             shown,
@@ -1098,20 +1103,20 @@ mod tests {
         assert_eq!(key_text("KP_Add"), "KP_Add");
         assert_eq!(key_text("F5"), "F5");
         assert_eq!(
-            captured("super", true, false, false, true, "j").text(),
+            captured(ModKey::Super, true, false, false, true, "j").text(),
             "Mod+Shift+J"
         );
         assert_eq!(
-            captured("super", true, true, false, false, "Left").text(),
+            captured(ModKey::Super, true, true, false, false, "Left").text(),
             "Mod+Alt+Left"
         );
         assert_eq!(
-            captured("alt", true, true, false, false, "Left").text(),
+            captured(ModKey::Alt, true, true, false, false, "Left").text(),
             "Mod+Left",
             "with Alt as Mod, Super is no modifier"
         );
         assert_eq!(
-            captured("alt", false, false, true, false, "q").text(),
+            captured(ModKey::Alt, false, false, true, false, "q").text(),
             "Ctrl+Q"
         );
     }

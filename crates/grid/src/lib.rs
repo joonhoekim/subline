@@ -14,6 +14,15 @@ pub enum Dir {
 }
 
 impl Dir {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Up => "up",
+            Self::Down => "down",
+        }
+    }
+
     /// Columns and rows one step goes.
     pub fn delta(self) -> (isize, isize) {
         match self {

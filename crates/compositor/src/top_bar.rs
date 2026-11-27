@@ -994,7 +994,8 @@ impl Subline {
             Some(sample) if s.flag("top_bar.monitor") => crate::status::readings(
                 sample,
                 s.text("top_bar.monitor_items"),
-                s.choice("monitor.sensors") != "none",
+                s.chosen::<subline_config::Sensors>("monitor.sensors")
+                    == subline_config::Sensors::Auto,
             ),
             _ => Vec::new(),
         }

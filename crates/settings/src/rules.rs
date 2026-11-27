@@ -1,7 +1,7 @@
 //! How knob rows follow other settings: rows another setting decides for or leaves unused,
 //! rows that mean something only in one state.
 
-use subline_config::{Knob, Settings};
+use subline_config::{BorderColor, EmptyStyle, Knob, LiftedStyle, NightSchedule, Settings};
 use subline_i18n::tr;
 
 fn no_osk() -> String {
@@ -42,30 +42,11 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
         |s| s.flag("input_pad.auto"),
         || tr!("rule-input-pad-auto"),
     ),
-    (
-        "overview.frost_blur",
-        |s| {
-            s.choice("overview.empty_style") != "frosted"
-                && s.choice("overview.lifted_style") != "frosted"
-        },
-        || tr!("rule-not-frosted"),
-    ),
-    (
-        "overview.frost_dark",
-        |s| {
-            s.choice("overview.empty_style") != "frosted"
-                && s.choice("overview.lifted_style") != "frosted"
-        },
-        || tr!("rule-not-frosted"),
-    ),
-    (
-        "overview.frost_light",
-        |s| {
-            s.choice("overview.empty_style") != "frosted"
-                && s.choice("overview.lifted_style") != "frosted"
-        },
-        || tr!("rule-not-frosted"),
-    ),
+    ("overview.frost_blur", unfrosted, || tr!("rule-not-frosted")),
+    ("overview.frost_dark", unfrosted, || tr!("rule-not-frosted")),
+    ("overview.frost_light", unfrosted, || {
+        tr!("rule-not-frosted")
+    }),
     (
         "top_bar.grid_map",
         |s| !s.flag("shell.top_bar"),
@@ -230,12 +211,21 @@ const SHOWN: &[(&str, fn(&Settings) -> bool)] = &[
         !s.flag("overview.fit") && !s.flag("overview.whole_fit")
     }),
     ("focus.border_custom", |s| {
-        s.choice("focus.border_color") == "custom"
+        s.chosen::<BorderColor>("focus.border_color") == BorderColor::Custom
     }),
     ("moves.curve", |s| s.choice("moves.easing") == "custom"),
-    ("night.from", |s| s.choice("night.schedule") == "times"),
-    ("night.to", |s| s.choice("night.schedule") == "times"),
+    ("night.from", |s| {
+        s.chosen::<NightSchedule>("night.schedule") == NightSchedule::Times
+    }),
+    ("night.to", |s| {
+        s.chosen::<NightSchedule>("night.schedule") == NightSchedule::Times
+    }),
 ];
+
+fn unfrosted(s: &Settings) -> bool {
+    s.chosen::<EmptyStyle>("overview.empty_style") != EmptyStyle::Frosted
+        && s.chosen::<LiftedStyle>("overview.lifted_style") != LiftedStyle::Frosted
+}
 
 /// How a knob's row looks now.
 #[derive(Debug, PartialEq)]
