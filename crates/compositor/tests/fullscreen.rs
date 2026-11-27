@@ -145,6 +145,34 @@ fn the_overview_shows_the_tile_and_the_cell_view_covers_again() {
 }
 
 #[test]
+fn the_overviews_button_on_a_fullscreen_windows_tile_makes_it_a_tile_again() {
+    let compositor = Compositor::new("1520x952")
+        .config(common::TWO_STAGES)
+        .start();
+    let b = compositor.open("test.b", GREEN.0);
+    b.ask(Ask::Fullscreen(None));
+    configured(&b, (1520, 952, true));
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    // The label row lies over the tile's top 36 px: the close button's middle 18 px in from its
+    // right end, this one's 30 px left of that.
+    let [x, y, w, _] = compositor.screenshot().bounds(GREEN.1).unwrap();
+    compositor.tap(compositor.at_px(((x + w - 48) as f64, (y - 18) as f64)));
+    wait_for("a tile again", || {
+        (!fullscreen(&compositor, "test.b")).then_some(())
+    });
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, subline_ipc::View::Overview);
+    assert!(
+        !b.closed.load(std::sync::atomic::Ordering::Relaxed),
+        "not the close button beside it"
+    );
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    configured(&b, (1520, 920, false));
+}
+
+#[test]
 fn a_fullscreen_window_moved_to_another_cell_stays_fullscreen() {
     let compositor = Compositor::start("1520x952");
     let a = compositor.open("test.a", RED.0);

@@ -921,6 +921,20 @@ impl Shot {
         [self.rgba[at], self.rgba[at + 1], self.rgba[at + 2]]
     }
 
+    /// The box around every pixel of `color`: x, y, width, height.
+    pub fn bounds(&self, color: [u8; 3]) -> Option<[usize; 4]> {
+        let mut found: Option<[usize; 4]> = None;
+        for y in 0..self.height {
+            for x in 0..self.width {
+                if self.pixel((x, y)) == color {
+                    let [l, t, r, b] = found.unwrap_or([x, y, x, y]);
+                    found = Some([l.min(x), t.min(y), r.max(x), b.max(y)]);
+                }
+            }
+        }
+        found.map(|[l, t, r, b]| [l, t, r - l + 1, b - t + 1])
+    }
+
     pub fn same(&self, other: &Shot) -> bool {
         (self.width, self.height) == (other.width, other.height) && self.rgba == other.rgba
     }

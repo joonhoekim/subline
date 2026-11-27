@@ -205,6 +205,40 @@ fn a_tiles_label_lies_over_its_top_and_its_button_closes_it() {
 }
 
 #[test]
+fn on_a_small_tile_only_the_button_as_drawn_closes() {
+    const BLUE: (u32, [u8; 3]) = (0xff2040c0, [0x20, 0x40, 0xc0]);
+    let compositor = Compositor::new("1520x952")
+        .config(common::TWO_STAGES)
+        .start();
+    let _a = compositor.open("test.a", 0xff808080);
+    let _b = compositor.open("test.b", 0xff606060);
+    let c = compositor.open("test.c", BLUE.0);
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(compositor.level(), (View::Overview, true));
+    let [x, y, w, _] = compositor.screenshot().bounds(BLUE.1).unwrap();
+    assert!(w < 200, "a third of a cell of the whole grid: {w}");
+    // Beside the button, where a tile with room to spare would still close.
+    let from_right = |px: usize| compositor.at_px(((x + w - 18 - px) as f64, (y - 18) as f64));
+    compositor.tap(from_right(30));
+    wait_for("into the window", || {
+        (compositor.state().view == View::Cell).then_some(())
+    });
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
+    assert!(!c.closed.load(Ordering::Relaxed));
+
+    compositor.wait_still();
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    compositor.tap(from_right(0));
+    wait_for("c to close", || {
+        (!apps(&compositor).contains(&"test.c".to_owned())).then_some(())
+    });
+}
+
+#[test]
 fn labels_at_the_bottom_lie_over_the_tiles_bottom_and_close_from_there() {
     let compositor = Compositor::new("1520x952")
         .config("version = 1\n[overview]\nlabels_at = \"bottom\"\n")
