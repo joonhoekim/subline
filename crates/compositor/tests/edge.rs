@@ -792,8 +792,19 @@ fn brightness_and_mic_keys_show_their_level() {
         "the cycle goes to the next quarter"
     );
 
+    common::wait_for("the level shown whole", || {
+        (compositor.state().osd_shown == 1000).then_some(())
+    });
+    let pressed = std::time::Instant::now();
     compositor.send(subline_ipc::Request::DeviceKey { code: 248 });
-    assert_eq!(compositor.state().osd.as_deref(), Some("mic"));
+    let state = compositor.state();
+    assert_eq!(state.osd.as_deref(), Some("mic"));
+    if pressed.elapsed() < std::time::Duration::from_secs(1) {
+        assert_eq!(
+            state.osd_shown, 1000,
+            "another kind takes the plate as it stands, it does not come in anew"
+        );
+    }
     compositor.send(subline_ipc::Request::ScreenPower(false));
     compositor.send(subline_ipc::Request::DeviceKey { code: 225 });
     assert_eq!(
