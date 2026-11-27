@@ -231,9 +231,30 @@ impl Subline {
             app: app.id.clone(),
             icon: app.icon.clone(),
             name: app.name.clone(),
-            from,
+            from: Some(from),
         });
         self.launch(&command, card)
+    }
+
+    /// The terminal chosen, with a tile kept for its window: the card of its app where it is one
+    /// of the apps, of its program's name under the terminal's icon where not.
+    pub fn terminal_launch(&mut self) {
+        let Some(terminal) = crate::terminal::find(self.settings.text("launch.terminal")) else {
+            return;
+        };
+        let program = terminal.program();
+        let program = program.rsplit('/').next().unwrap_or(program).to_owned();
+        let index = self.home.find(&program);
+        let app = index.and_then(|i| self.home.apps().get(i));
+        let card = crate::launch::Card {
+            app: app.map_or_else(|| program.clone(), |a| a.id.clone()),
+            icon: app
+                .and_then(|a| a.icon.clone())
+                .or_else(|| Some("utilities-terminal".to_owned())),
+            name: app.map_or(program, |a| a.name.clone()),
+            from: None,
+        };
+        self.launch(&terminal.command(None), Some(card));
     }
 
     /// The app's most recently used window.

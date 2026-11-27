@@ -183,3 +183,39 @@ fn an_app_of_one_window_opened_again_while_it_loads_goes_to_its_tile() {
         (apps(&c) == [(Some("test.a".into()), false)]).then_some(())
     });
 }
+
+#[test]
+fn the_terminal_opened_by_its_shortcut_has_a_tile_at_once_as_the_app_it_is() {
+    use std::os::unix::fs::PermissionsExt;
+    let c = Compositor::start("1520x952");
+    let _a = c.open("test.a", 0xff336699);
+    c.wait_still();
+    for (program, name) in [("app-01", "App 01"), ("my-term", "my-term")] {
+        let term = c.dir().join(program);
+        std::fs::write(&term, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&term, std::fs::Permissions::from_mode(0o755)).unwrap();
+        c.configure(&format!("[launch]\nterminal = \"{}\"\n", term.display()));
+        c.action(Action::Home);
+        wait_for("home", || (c.state().view == View::Home).then_some(()));
+
+        c.action(Action::Terminal);
+        let tile = wait_for("the terminal's tile, on the cell view", || {
+            let tile = tiles(&c).into_iter().find(|t| t.coming)?;
+            (c.state().view == View::Cell).then_some(tile)
+        });
+        assert_eq!(
+            (tile.window.app_id.as_deref(), tile.window.title.as_deref()),
+            (Some(program), Some(name))
+        );
+        let w = c.open(&format!("test.{program}"), 0xff993366);
+        wait_for("the window in the tile", || {
+            tiles(&c).iter().all(|t| !t.coming).then_some(())
+        });
+        assert!(
+            tiles(&c).iter().any(|t| t.window.id == tile.window.id),
+            "the window is known by the tile's id"
+        );
+        drop(w);
+        wait_for("the window closed", || (tiles(&c).len() == 1).then_some(()));
+    }
+}

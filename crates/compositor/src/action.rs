@@ -410,10 +410,7 @@ impl Subline {
                 false
             }
             Action::Terminal => {
-                if let Some(terminal) = crate::terminal::find(self.settings.text("launch.terminal"))
-                {
-                    self.launch(&terminal.command(None), None);
-                }
+                self.terminal_launch();
                 false
             }
             Action::ToggleDrawer => {

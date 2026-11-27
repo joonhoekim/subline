@@ -1,7 +1,7 @@
-//! Launching. An app opened by its icon gets a tile at once, where its window will be: the
-//! view goes to the cell view, and the tile shows the app's icon on a card until the window that
-//! comes into it has drawn. A command with no icon to show (a shortcut's, the session's) is only
-//! waited for: home stays until its window has drawn.
+//! Launching. An app opened by its icon, and the terminal opened by its shortcut, gets a tile at
+//! once, where its window will be: the view goes to the cell view, and the tile shows the app's
+//! icon on a card until the window that comes into it has drawn. A command with no icon to show
+//! (another shortcut's, the session's) is only waited for: home stays until its window has drawn.
 
 use std::{
     os::unix::process::CommandExt,
@@ -65,12 +65,13 @@ pub struct Exit {
     code: Option<i32>,
 }
 
-/// What a launch by an app's icon shows: the icon and name, grown from where it was tapped.
+/// What a launch by an app's icon shows: the icon and name, grown from where it was tapped, or
+/// the whole tile from the start where nothing was.
 pub struct Card {
     pub app: String,
     pub icon: Option<String>,
     pub name: String,
-    pub from: Rectangle<i32, Logical>,
+    pub from: Option<Rectangle<i32, Logical>>,
 }
 
 /// A tile kept for a window to come (`Tile::Coming`), and its card, which stays over the window
@@ -623,13 +624,17 @@ impl Subline {
                 Arrival::Fading(fade) => fade.value(now),
             };
             let alpha = shown * (1.0 - faded).clamp(0.0, 1.0) as f32;
-            let from = coming.card.from;
+            let from = coming.card.from.unwrap_or(to);
             let lerp = |a: i32, b: i32| (a as f64 + (b - a) as f64 * grow).round() as i32;
             let rect = Rectangle::<i32, Logical>::new(
                 (lerp(from.loc.x, to.loc.x), lerp(from.loc.y, to.loc.y)).into(),
                 (lerp(from.size.w, to.size.w), lerp(from.size.h, to.size.h)).into(),
             );
-            let side = lerp(from.size.w, CARD_ICON.min(to.size.w / 2).min(to.size.h / 2));
+            let full = CARD_ICON.min(to.size.w / 2).min(to.size.h / 2);
+            let side = match coming.card.from {
+                Some(from) => lerp(from.size.w, full),
+                None => full,
+            };
             let icon = Rectangle::<i32, Logical>::new(
                 (
                     rect.loc.x + (rect.size.w - side) / 2,
