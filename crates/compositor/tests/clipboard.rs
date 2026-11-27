@@ -415,6 +415,43 @@ fn a_finger_scrolls_the_rows_away_from_the_pick_and_a_key_brings_it_back() {
         0,
         "pulled past the top it comes back to it"
     );
+
+    c.pointer_to(mid(panel(&c).rows[3].rect));
+    c.send(Request::PointerAxis {
+        dx: 0.0,
+        dy: 5000.0,
+    });
+    c.wait_still();
+    let p = panel(&c);
+    assert!(p.open, "the wheel does not close the panel");
+    assert_eq!(
+        p.rows.last().unwrap().entry,
+        11,
+        "the wheel turns the list to its end"
+    );
+}
+
+#[test]
+fn a_fingers_tap_on_a_row_copies_it_and_closes_the_panel() {
+    let c = Compositor::start("952x1520");
+    let mut app = App::open(&c, "test.copier");
+    for t in ["apple", "banana", "cherry"] {
+        app.copy(t, false);
+        app.serve(t, |_| texts(&c).first().is_some_and(|f| f == t));
+    }
+    c.action(Action::ControlCenter);
+    c.cc();
+    c.wait_still();
+    c.cc_tap("button:clipboard");
+    let p = wait_for("the history out", || {
+        Some(panel(&c)).filter(|p| p.open && p.rows.len() == 3)
+    });
+    c.wait_still();
+    let row = p.rows.iter().find(|r| r.text == "apple").unwrap();
+    c.tap_rect(row.rect);
+    wait_for("the panel closed", || (!panel(&c).open).then_some(()));
+    assert_eq!(texts(&c), ["apple", "cherry", "banana"]);
+    assert_eq!(clipboard_text(&c), "apple");
 }
 
 #[test]
