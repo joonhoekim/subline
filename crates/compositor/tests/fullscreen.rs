@@ -349,3 +349,31 @@ fn the_hidden_top_bar_takes_no_taps_but_the_pulls_stay() {
         "a pull still brings the control center"
     );
 }
+
+#[test]
+fn a_fullscreen_windows_menu_opens_upwards_over_the_keyboard() {
+    let compositor = Compositor::start("952x1520");
+    let a = compositor.open("test.a", RED.0);
+    a.ask(Ask::Fullscreen(None));
+    configured(&a, (952, 1520, true));
+    compositor.action(Action::ToggleKeyboard);
+    wait_for("the keyboard", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    a.caught_up();
+
+    // A list from a line 60 px over the keyboard's top, 200 px tall: no room below.
+    let top = common::keys::TOP as i32;
+    a.ask(Ask::Popup {
+        at: (300, top - 60),
+        size: (200, 200),
+    });
+    wait_for("the list above its line", || {
+        let shot = compositor.screenshot();
+        (shot.pixel((400, (top - 160) as usize)) == [255, 255, 255]).then_some(shot)
+    });
+    assert_eq!(
+        compositor.screenshot().pixel((400, (top - 30) as usize)),
+        RED.1,
+        "not below it, where the keyboard would cover its end"
+    );
+}

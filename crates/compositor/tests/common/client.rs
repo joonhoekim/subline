@@ -117,7 +117,8 @@ pub enum Ask {
     Hold,
     /// The last configure held is drawn, and those after it as they come.
     Draw,
-    /// A white popup of the window, as a menu: its corner at `at` in the window, `size` big.
+    /// A white popup of the window, as a menu: its corner at `at` in the window, `size` big, down
+    /// and to the right of there unless the compositor has it flip up or slide sideways.
     Popup {
         at: (i32, i32),
         size: (i32, i32),
@@ -508,6 +509,10 @@ fn run(
                 positioner.set_anchor_rect(at.0, at.1, 1, 1);
                 positioner.set_anchor(xdg_positioner::Anchor::TopLeft);
                 positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
+                positioner.set_constraint_adjustment(
+                    xdg_positioner::ConstraintAdjustment::FlipY
+                        | xdg_positioner::ConstraintAdjustment::SlideX,
+                );
                 state.popup = Popup::new(
                     state.window.xdg_surface(),
                     &positioner,
