@@ -104,11 +104,16 @@ pub enum Stage {
     /// The lock screen, nothing typed.
     Locked,
     Typing,
-    Checking,
-    /// Shaking from `at`, then typing again, or waiting until `wait`.
+    /// `typed` characters went to be checked: the dots lit meanwhile.
+    Checking {
+        typed: usize,
+    },
+    /// Shaking from `at` with the dots of what was checked, then typing again, or waiting until
+    /// `wait`.
     Wrong {
         at: Instant,
         wait: Option<Instant>,
+        typed: usize,
     },
     Waiting {
         until: Instant,
@@ -128,8 +133,6 @@ struct Drag {
 pub struct Unlock {
     pub stage: Stage,
     secret: Secret,
-    /// How many characters were typed when it went to be checked, for the dots meanwhile.
-    checked: usize,
     /// 0 the lock screen, 1 the panel with the password up.
     pub pull: Reveal,
     pub tries: u32,
@@ -141,7 +144,6 @@ impl Default for Unlock {
         Self {
             stage: Stage::Locked,
             secret: Secret::default(),
-            checked: 0,
             pull: Reveal::at(0.0),
             tries: 0,
             drag: None,
@@ -168,7 +170,6 @@ impl Unlock {
     /// Back to the lock screen, the password wiped.
     pub fn reset(&mut self) {
         self.secret.clear();
-        self.checked = 0;
         self.drag = None;
         self.pull = Reveal::at(0.0);
         if !matches!(self.stage, Stage::Waiting { .. }) {
@@ -233,8 +234,9 @@ impl Unlock {
         if self.stage != Stage::Typing || self.secret.is_empty() {
             return None;
         }
-        self.checked = self.secret.chars();
-        self.stage = Stage::Checking;
+        self.stage = Stage::Checking {
+            typed: self.secret.chars(),
+        };
         let mut out = Secret::default();
         std::mem::swap(&mut out, &mut self.secret);
         Some(out)
@@ -244,9 +246,14 @@ impl Unlock {
     pub fn wrong(&mut self, now: Instant, retry: u32, wait: Duration) {
         self.tries += 1;
         let waits = retry > 0 && self.tries % retry == 0 && !wait.is_zero();
+        let typed = match self.stage {
+            Stage::Checking { typed } | Stage::Wrong { typed, .. } => typed,
+            Stage::Locked | Stage::Typing | Stage::Waiting { .. } => 0,
+        };
         self.stage = Stage::Wrong {
             at: now,
             wait: waits.then(|| now + wait),
+            typed,
         };
         self.secret.clear();
     }
@@ -255,8 +262,7 @@ impl Unlock {
     pub fn tick(&mut self, now: Instant) -> bool {
         let before = self.stage;
         match self.stage {
-            Stage::Wrong { at, wait } if now >= at + SHAKE => {
-                self.checked = 0;
+            Stage::Wrong { at, wait, .. } if now >= at + SHAKE => {
                 self.stage = match wait {
                     Some(until) if until > now => Stage::Waiting { until },
                     _ => Stage::Typing,
@@ -269,7 +275,11 @@ impl Unlock {
                     Stage::Locked
                 }
             }
-            _ => {}
+            Stage::Locked
+            | Stage::Typing
+            | Stage::Checking { .. }
+            | Stage::Wrong { .. }
+            | Stage::Waiting { .. } => {}
         }
         let moving = !self.pull.settled(now, SETTLED);
         moving || self.stage != before
@@ -282,8 +292,8 @@ impl Unlock {
     /// The dots lit: what is typed, or what was while it is checked and shaken.
     pub fn typed(&self) -> usize {
         match self.stage {
-            Stage::Checking | Stage::Wrong { .. } => self.checked,
-            _ => self.secret.chars(),
+            Stage::Checking { typed } | Stage::Wrong { typed, .. } => typed,
+            Stage::Locked | Stage::Typing | Stage::Waiting { .. } => self.secret.chars(),
         }
     }
 
@@ -308,7 +318,10 @@ impl Unlock {
             | Stage::Wrong {
                 wait: Some(until), ..
             } => Some(until.saturating_duration_since(now).as_secs_f64().ceil() as u64),
-            _ => None,
+            Stage::Locked
+            | Stage::Typing
+            | Stage::Checking { .. }
+            | Stage::Wrong { wait: None, .. } => None,
         }
     }
 
@@ -316,7 +329,7 @@ impl Unlock {
         match self.stage {
             Stage::Locked => "locked",
             Stage::Typing => "typing",
-            Stage::Checking => "checking",
+            Stage::Checking { .. } => "checking",
             Stage::Wrong { .. } => "wrong",
             Stage::Waiting { .. } => "waiting",
         }
@@ -449,7 +462,7 @@ mod tests {
         assert_eq!(u.typed(), 1);
         let secret = u.submit().expect("something to check");
         assert_eq!(secret.bytes(), b"a");
-        assert_eq!((u.stage, u.typed()), (Stage::Checking, 1));
+        assert_eq!((u.stage, u.typed()), (Stage::Checking { typed: 1 }, 1));
         assert!(!u.type_text("c"), "no typing while it is checked");
         u.wrong(now, 2, Duration::from_secs(30));
         assert!(u.shake(now + Duration::from_millis(40)).abs() > 0.1);

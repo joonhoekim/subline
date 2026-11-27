@@ -144,7 +144,10 @@ impl Subline {
             reveal: unlock.reveal(frame),
             typed: unlock.typed(),
             shake: unlock.shake(frame),
-            note: panel_note(unlock.stage == Stage::Checking, unlock.waiting(frame)),
+            note: panel_note(
+                matches!(unlock.stage, Stage::Checking { .. }),
+                unlock.waiting(frame),
+            ),
             keys_top: self.osk_top().filter(|_| self.lock_keys_follow()),
         }
     }
@@ -532,7 +535,7 @@ impl Subline {
     fn lock_checked(&mut self, since: Instant, ok: bool) {
         if !self.lock.locked()
             || self.lock.since != since
-            || self.lock.unlock.stage != Stage::Checking
+            || !matches!(self.lock.unlock.stage, Stage::Checking { .. })
         {
             return;
         }
@@ -621,7 +624,7 @@ impl Subline {
         if !self.lock.own() || !unlock.is_open() || unlock.dragging() {
             return;
         }
-        if matches!(unlock.stage, Stage::Checking | Stage::Wrong { .. }) {
+        if matches!(unlock.stage, Stage::Checking { .. } | Stage::Wrong { .. }) {
             // Counted again from the answer.
             self.lock_panel_touched();
         } else if self.power_now() >= self.lock.panel_touched + idle {
