@@ -398,7 +398,7 @@ impl Subline {
         let arrangement = self.outputs.file.find(&ids);
         let heads: Vec<Head> = current.iter().map(|(h, _)| h.clone()).collect();
         // The lid opened over the panel it held off.
-        let restore = self.switches.panel_held && !self.switches.lid_closed;
+        let restore = self.input.switches.panel_held && !self.input.switches.lid_closed;
         let mut targets: Vec<(Head, Target)> = current
             .into_iter()
             .map(|(h, mut now)| {
@@ -436,7 +436,7 @@ impl Subline {
         let others_on = targets
             .iter()
             .any(|(h, t)| !h.builtin && t.enabled && (t.mirror.is_none() || t.mirror != panel));
-        if self.switches.holds_panel(others_on) {
+        if self.input.switches.holds_panel(others_on) {
             for (_, t) in targets.iter_mut().filter(|(h, _)| h.builtin) {
                 t.enabled = false;
             }
@@ -469,9 +469,10 @@ impl State {
     /// has one, else the displays shown stay as they are and new ones come on.
     pub fn outputs_plugged(&mut self) -> Result<(), String> {
         let targets = self.outputs_targets();
-        let held = self.switches.lid_closed && targets.iter().any(|(h, t)| h.builtin && !t.enabled);
+        let held =
+            self.input.switches.lid_closed && targets.iter().any(|(h, t)| h.builtin && !t.enabled);
         let result = self.outputs_apply(targets);
-        self.switches.panel_held = held;
+        self.input.switches.panel_held = held;
         result
     }
 
@@ -936,7 +937,7 @@ impl Subline {
                             .cloned()
                             .unwrap_or_else(|| conf::Display::new(&id));
                         // Off under a closed lid is for now, not to be remembered.
-                        let enabled = h.builtin && self.switches.panel_held && was.enabled;
+                        let enabled = h.builtin && self.input.switches.panel_held && was.enabled;
                         conf::Display {
                             enabled,
                             mirror: None,

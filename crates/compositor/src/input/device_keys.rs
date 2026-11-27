@@ -55,12 +55,12 @@ impl Subline {
             return false;
         };
         if !pressed {
-            if self.keys.device_repeat.is_some_and(|(k, _)| k == key) {
-                self.keys.device_repeat = None;
+            if self.input.keys.device_repeat.is_some_and(|(k, _)| k == key) {
+                self.input.keys.device_repeat = None;
             }
             return true;
         }
-        self.keys.device_repeat = None;
+        self.input.keys.device_repeat = None;
         if key == DeviceKey::Power {
             self.power_event(subline_power::Event::PowerKey);
             return true;
@@ -101,12 +101,12 @@ impl Subline {
     /// Held past the keyboard's repeat delay, the key steps again and again until let go.
     fn device_repeat_start(&mut self, key: DeviceKey) {
         let started = self.start_time.elapsed().as_micros() as u64;
-        self.keys.device_repeat = Some((key, started));
+        self.input.keys.device_repeat = Some((key, started));
         let delay = Duration::from_millis(self.settings.number("keyboard.repeat_delay_ms") as u64);
         let _ = self
             .loop_handle
             .insert_source(Timer::from_duration(delay), move |_, _, state| {
-                if state.keys.device_repeat != Some((key, started)) {
+                if state.input.keys.device_repeat != Some((key, started)) {
                     return TimeoutAction::Drop;
                 }
                 match key {

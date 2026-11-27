@@ -365,7 +365,7 @@ impl Subline {
     pub(super) fn cc_keyboard_state(&self) -> (Option<bool>, String) {
         let when = match (
             self.settings.chosen("keyboard.show"),
-            self.keyboard_attached,
+            self.input.keyboard_attached,
         ) {
             (KeyboardShow::Auto, true) => tr!("control-keyboard-auto-attached"),
             (KeyboardShow::Auto, false) => tr!("control-keyboard-auto-detached"),

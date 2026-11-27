@@ -101,7 +101,7 @@ impl Subline {
             && match self.settings.choice("display.auto_rotate") {
                 "always" => true,
                 "never" => false,
-                _ => !self.switches.tablet_switch || self.switches.tablet_mode,
+                _ => !self.input.switches.tablet_switch || self.input.switches.tablet_mode,
             }
     }
 
@@ -163,7 +163,7 @@ impl Subline {
         tracing::info!(
             follows,
             lock = self.rotation.lock,
-            tablet_mode = self.switches.tablet_mode,
+            tablet_mode = self.input.switches.tablet_mode,
             "auto-rotate"
         );
         if !follows && !self.rotation.lock {

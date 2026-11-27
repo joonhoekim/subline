@@ -200,7 +200,8 @@ impl Subline {
                 Ok(Response::State(state))
             }
             Request::Bindings => Ok(Response::Bindings(
-                self.keys
+                self.input
+                    .keys
                     .bindings
                     .iter()
                     .map(|b| subline_ipc::KeyBinding {

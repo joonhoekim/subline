@@ -451,34 +451,35 @@ impl Subline {
     /// setting is turned on anew.
     pub fn edge_continue_configure(&mut self) {
         let Some(config) = config(&self.settings) else {
-            for pad in std::mem::take(&mut self.edge_continue.pads) {
+            for pad in std::mem::take(&mut self.input.edge_continue.pads) {
                 if let Some(source) = pad.source {
                     self.loop_handle.remove(source);
                 }
             }
-            self.edge_continue.went = None;
+            self.input.edge_continue.went = None;
             self.edge_continue_let_go();
             self.edge_continue_wake();
             return;
         };
-        let devices = self.input_devices.clone();
-        let (kept, gone): (Vec<Pad>, Vec<Pad>) = std::mem::take(&mut self.edge_continue.pads)
+        let devices = self.input.devices.clone();
+        let (kept, gone): (Vec<Pad>, Vec<Pad>) = std::mem::take(&mut self.input.edge_continue.pads)
             .into_iter()
             .partition(|p| p.device.as_ref().is_none_or(|d| devices.contains(d)));
-        self.edge_continue.pads = kept;
+        self.input.edge_continue.pads = kept;
         for source in gone.into_iter().filter_map(|p| p.source) {
             self.loop_handle.remove(source);
         }
-        for pad in &mut self.edge_continue.pads {
+        for pad in &mut self.input.edge_continue.pads {
             pad.track.config = config;
         }
         for device in devices {
-            if device.config_tap_finger_count() == 0 || self.edge_continue.reads(&device).is_some()
+            if device.config_tap_finger_count() == 0
+                || self.input.edge_continue.reads(&device).is_some()
             {
                 continue;
             }
-            self.edge_continue.ids += 1;
-            let id = self.edge_continue.ids;
+            self.input.edge_continue.ids += 1;
+            let id = self.input.edge_continue.ids;
             let opened = open(&device).and_then(|(file, slots)| {
                 let source = Generic::new(file, Interest::READ, Mode::Level);
                 let token = self
@@ -499,7 +500,8 @@ impl Subline {
                     (None, None)
                 }
             };
-            self.edge_continue
+            self.input
+                .edge_continue
                 .pad(config, id, Some(device), source, slots);
         }
         self.edge_continue_wake();
@@ -515,7 +517,13 @@ impl Subline {
                 Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => break,
                 // Unplugged: libinput tells the device gone, which forgets the pad.
                 _ => {
-                    if let Some(pad) = self.edge_continue.pads.iter_mut().find(|p| p.id == id) {
+                    if let Some(pad) = self
+                        .input
+                        .edge_continue
+                        .pads
+                        .iter_mut()
+                        .find(|p| p.id == id)
+                    {
                         pad.source = None;
                     }
                     return PostAction::Remove;
@@ -526,7 +534,13 @@ impl Subline {
                 let kind = u16::from_ne_bytes([event[16], event[17]]);
                 let code = u16::from_ne_bytes([event[18], event[19]]);
                 let value = i32::from_ne_bytes([event[20], event[21], event[22], event[23]]);
-                let Some(pad) = self.edge_continue.pads.iter_mut().find(|p| p.id == id) else {
+                let Some(pad) = self
+                    .input
+                    .edge_continue
+                    .pads
+                    .iter_mut()
+                    .find(|p| p.id == id)
+                else {
                     return PostAction::Remove;
                 };
                 let Some(slots) = &mut pad.slots else {
@@ -534,7 +548,7 @@ impl Subline {
                 };
                 if let Some(contacts) = slots.event(kind, code, value) {
                     pad.track.contacts(now, slots.size(), &contacts);
-                    self.edge_continue.frame(now, id, &contacts);
+                    self.input.edge_continue.frame(now, id, &contacts);
                 }
             }
         }
@@ -551,13 +565,14 @@ impl Subline {
         let config = config(&self.settings).ok_or("touchpad.edge_continue is off")?;
         let now = self.input_now();
         let pad = match self
+            .input
             .edge_continue
             .pads
             .iter()
             .position(|p| p.device.is_none())
         {
-            Some(i) => &mut self.edge_continue.pads[i],
-            None => self.edge_continue.pad(config, 0, None, None, None),
+            Some(i) => &mut self.input.edge_continue.pads[i],
+            None => self.input.edge_continue.pad(config, 0, None, None, None),
         };
         let contacts: Vec<Contact> = at
             .iter()
@@ -565,7 +580,7 @@ impl Subline {
             .map(|(i, &[x, y])| Contact { id: i as i32, x, y })
             .collect();
         pad.track.contacts(now, size, &contacts);
-        self.edge_continue.frame(now, 0, &contacts);
+        self.input.edge_continue.frame(now, 0, &contacts);
         self.edge_continue_wake();
         Ok(())
     }
@@ -574,7 +589,7 @@ impl Subline {
     /// left to go on.
     pub fn edge_continue_end(&mut self) {
         let now = self.input_now();
-        for pad in &mut self.edge_continue.pads {
+        for pad in &mut self.input.edge_continue.pads {
             pad.track.ended(now, End::Taken);
         }
         self.edge_continue_wake();
@@ -592,32 +607,32 @@ impl Subline {
     ) {
         let now = self.input_now();
         if delta.x != 0.0 || delta.y != 0.0 {
-            if self.edge_continue.held.take().is_some()
-                && let Some(log) = &mut self.edge_continue.log
+            if self.input.edge_continue.held.take().is_some()
+                && let Some(log) = &mut self.input.edge_continue.log
             {
                 log.push(now, "stop-dropped", serde_json::json!({}));
             }
-            self.edge_continue.scrolled = now;
-            for pad in &mut self.edge_continue.pads {
+            self.input.edge_continue.scrolled = now;
+            for pad in &mut self.input.edge_continue.pads {
                 pad.track.scrolled(now, delta.x, delta.y);
             }
-            if let Some(log) = &mut self.edge_continue.log {
+            if let Some(log) = &mut self.input.edge_continue.log {
                 log.axis(now, "fingers", (delta.x, delta.y));
             }
         } else if stopped != [false; 2] {
-            for pad in &mut self.edge_continue.pads {
+            for pad in &mut self.input.edge_continue.pads {
                 pad.track.ended(now, End::Stopped);
             }
-            let went = self.edge_continue.went.map(|(at, _)| at);
+            let went = self.input.edge_continue.went.map(|(at, _)| at);
             if let Some(went) = went.filter(|at| at + SETTLE_WINDOW_US > now) {
-                let at = went.max(self.edge_continue.scrolled) + SETTLE_US;
-                let held = self.edge_continue.held.get_or_insert(Held {
+                let at = went.max(self.input.edge_continue.scrolled) + SETTLE_US;
+                let held = self.input.edge_continue.held.get_or_insert(Held {
                     at,
                     axes: [false; 2],
                     step: 0,
                 });
                 held.axes = [held.axes[0] || stopped[0], held.axes[1] || stopped[1]];
-                if let Some(log) = &mut self.edge_continue.log {
+                if let Some(log) = &mut self.input.edge_continue.log {
                     log.push(
                         now,
                         "stop-held",
@@ -627,7 +642,7 @@ impl Subline {
                 self.edge_continue_wake();
                 return;
             }
-            if let Some(log) = &mut self.edge_continue.log {
+            if let Some(log) = &mut self.input.edge_continue.log {
                 log.stop(now, went, false);
             }
         }
@@ -638,10 +653,14 @@ impl Subline {
     /// The next step of the stop kept back: a scroll too small to see, or the stop behind them.
     fn edge_continue_settle(&mut self) {
         let now = self.input_now();
-        let Some(held) = &mut self.edge_continue.held else {
+        let Some(held) = &mut self.input.edge_continue.held else {
             return;
         };
-        let way = self.edge_continue.went.map_or((0.0, 0.0), |(_, way)| way);
+        let way = self
+            .input
+            .edge_continue
+            .went
+            .map_or((0.0, 0.0), |(_, way)| way);
         if let Some(scroll) = SETTLE_SCROLLS.get(held.step).filter(|_| way != (0.0, 0.0)) {
             held.step += 1;
             held.at = now
@@ -668,12 +687,12 @@ impl Subline {
 
     /// Sends the stop kept back.
     fn edge_continue_let_go(&mut self) {
-        let Some(held) = self.edge_continue.held.take() else {
+        let Some(held) = self.input.edge_continue.held.take() else {
             return;
         };
         let now = self.input_now();
-        let went = self.edge_continue.went.take();
-        if let Some(log) = &mut self.edge_continue.log {
+        let went = self.input.edge_continue.went.take();
+        if let Some(log) = &mut self.input.edge_continue.log {
             log.stop(now, went.map(|w| w.0), held.step == SETTLE_SCROLLS.len());
         }
         let mut frame = AxisFrame::new(InputTime::from_micros(now)).source(AxisSource::Finger);
@@ -695,7 +714,7 @@ impl Subline {
                 frame = frame.value(axis, amount);
             }
         }
-        if let Some(log) = &mut self.edge_continue.log {
+        if let Some(log) = &mut self.input.edge_continue.log {
             log.axis(now, from, by);
         }
         self.pointer_axis(frame, Point::from(by));
@@ -703,9 +722,9 @@ impl Subline {
 
     fn edge_continue_tick(&mut self) {
         let now = self.input_now();
-        let mut by = self.edge_continue.carry;
+        let mut by = self.input.edge_continue.carry;
         let mut went = false;
-        for pad in &mut self.edge_continue.pads {
+        for pad in &mut self.input.edge_continue.pads {
             if let Some((dx, dy)) = pad.track.tick(now) {
                 by = (by.0 + dx, by.1 + dy);
                 went = true;
@@ -716,15 +735,15 @@ impl Subline {
                 (by.0 * 256.0).trunc() / 256.0,
                 (by.1 * 256.0).trunc() / 256.0,
             );
-            self.edge_continue.carry = (by.0 - whole.0, by.1 - whole.1);
-            self.edge_continue.went = Some((now, by));
+            self.input.edge_continue.carry = (by.0 - whole.0, by.1 - whole.1);
+            self.input.edge_continue.went = Some((now, by));
             self.power_input();
             if whole != (0.0, 0.0) {
                 self.edge_continue_send(now, whole, "continue");
                 self.redraw_where_input_is();
             }
         }
-        if self.edge_continue.held.is_some_and(|h| now >= h.at) {
+        if self.input.edge_continue.held.is_some_and(|h| now >= h.at) {
             self.edge_continue_settle();
         }
         self.edge_continue_wake();
@@ -732,7 +751,7 @@ impl Subline {
 
     /// One timer for whatever is due first: a touchpad's next step or the stop kept back.
     fn edge_continue_wake(&mut self) {
-        let this = &mut self.edge_continue;
+        let this = &mut self.input.edge_continue;
         if !this.pads.iter().any(|p| p.track.going()) {
             this.carry = (0.0, 0.0);
         }
@@ -761,16 +780,16 @@ impl Subline {
         let timer = self
             .loop_handle
             .insert_source(Timer::from_duration(wait), |_, _, state| {
-                state.edge_continue.timer = None;
+                state.input.edge_continue.timer = None;
                 state.edge_continue_tick();
                 TimeoutAction::Drop
             });
-        self.edge_continue.timer = timer.ok().map(|token| (token, due));
+        self.input.edge_continue.timer = timer.ok().map(|token| (token, due));
     }
 
     /// `subline msg pad-log`: keeping costs nothing until `on`, which starts anew.
     pub fn pad_log_request(&mut self, command: PadLogCommand) -> Result<PadLogStatus, String> {
-        let this = &mut self.edge_continue;
+        let this = &mut self.input.edge_continue;
         match command {
             PadLogCommand::On => {
                 let mut log = Log::default();

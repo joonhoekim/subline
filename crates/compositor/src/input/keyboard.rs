@@ -119,7 +119,7 @@ impl Subline {
             s.text("keyboard.xkb_variant"),
             s.text("keyboard.xkb_options"),
         ];
-        if xkb == self.keys.xkb {
+        if xkb == self.input.keys.xkb {
             return;
         }
         let [layout, variant, options] = xkb;
@@ -134,7 +134,7 @@ impl Subline {
             Ok(()) => {
                 tracing::info!(layout, variant, options, "keymap");
                 self.osk_follow_keymap(layout, variant, options);
-                self.keys.xkb = xkb;
+                self.input.keys.xkb = xkb;
             }
             Err(err) => tracing::warn!(
                 layout,
@@ -183,18 +183,18 @@ impl Subline {
                     return state.key_released(code, mods, keysym.modified_sym(), millis);
                 }
                 // As with xkb's own repeat, a new key stops the one repeating.
-                state.keys.repeat = None;
+                state.input.keys.repeat = None;
                 let sym = keysym.modified_sym();
                 let unshifted = keysym.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
                 match state.key_pressed(code, mods, sym, unshifted, compose, millis) {
                     Press::Forward => FilterResult::Forward,
                     Press::Stop => FilterResult::Intercept(None),
                     Press::Grabbed => {
-                        state.keys.grabbed.push(code);
+                        state.input.keys.grabbed.push(code);
                         FilterResult::Intercept(None)
                     }
                     taken => {
-                        state.keys.suppressed.push(code);
+                        state.input.keys.suppressed.push(code);
                         match taken {
                             Press::Typed => state.key_repeat_start(code, mods, sym),
                             Press::Bound(bound) => {
@@ -233,18 +233,18 @@ impl Subline {
     ) -> FilterResult<Option<Then>> {
         self.switcher_released(mods);
         self.app_shortcut_released(code, millis);
-        if self.keys.repeat.is_some_and(|r| r.code == code) {
-            self.keys.repeat = None;
+        if self.input.keys.repeat.is_some_and(|r| r.code == code) {
+            self.input.keys.repeat = None;
         }
-        if let Some(i) = self.keys.grabbed.iter().position(|&k| k == code) {
-            self.keys.grabbed.swap_remove(i);
+        if let Some(i) = self.input.keys.grabbed.iter().position(|&k| k == code) {
+            self.input.keys.grabbed.swap_remove(i);
             self.input_method_key(code, false, mods, millis);
             return FilterResult::Intercept(None);
         }
-        let Some(i) = self.keys.suppressed.iter().position(|&k| k == code) else {
+        let Some(i) = self.input.keys.suppressed.iter().position(|&k| k == code) else {
             return FilterResult::Forward;
         };
-        self.keys.suppressed.swap_remove(i);
+        self.input.keys.suppressed.swap_remove(i);
         self.panel_key_up(sym);
         FilterResult::Intercept(None)
     }
@@ -281,8 +281,13 @@ impl Subline {
         {
             return Press::Forward;
         }
-        let found = lookup(&self.keys.bindings, self.keys.mod_key, mods, unshifted)
-            .map(|b| b.bound.clone());
+        let found = lookup(
+            &self.input.keys.bindings,
+            self.input.keys.mod_key,
+            mods,
+            unshifted,
+        )
+        .map(|b| b.bound.clone());
         if let Some(press) = self.sheet_key(found.as_ref(), mods, sym) {
             return press;
         }
@@ -418,11 +423,11 @@ impl Subline {
 
     fn key_repeat_start(&mut self, code: u32, mods: &ModifiersState, sym: Keysym) {
         if !repeats(sym) {
-            self.keys.repeat = None;
+            self.input.keys.repeat = None;
             return;
         }
         let started = self.start_time.elapsed().as_micros() as u64;
-        self.keys.repeat = Some(KeyRepeat {
+        self.input.keys.repeat = Some(KeyRepeat {
             code,
             mods: *mods,
             sym,
@@ -433,7 +438,7 @@ impl Subline {
         let _ = self
             .loop_handle
             .insert_source(Timer::from_duration(delay), move |_, _, state| {
-                let Some(repeat) = state.keys.repeat.filter(|r| r.started == started) else {
+                let Some(repeat) = state.input.keys.repeat.filter(|r| r.started == started) else {
                     return TimeoutAction::Drop;
                 };
                 let evdev = repeat.code.saturating_sub(8);
@@ -446,7 +451,7 @@ impl Subline {
                         false => state.compose_key(evdev, &repeat.mods, repeat.sym),
                     };
                 if !taken {
-                    state.keys.repeat = None;
+                    state.input.keys.repeat = None;
                     if repeat.sym == Keysym::BackSpace && state.field.is_none() {
                         state.key_hand_to_app(repeat.code);
                     }
@@ -461,10 +466,10 @@ impl Subline {
     /// apart) goes on to the app as pressed now, its release after it: the app's own repeat
     /// keeps on from here.
     fn key_hand_to_app(&mut self, code: u32) {
-        let Some(i) = self.keys.suppressed.iter().position(|&k| k == code) else {
+        let Some(i) = self.input.keys.suppressed.iter().position(|&k| k == code) else {
             return;
         };
-        self.keys.suppressed.swap_remove(i);
+        self.input.keys.suppressed.swap_remove(i);
         tracing::debug!(code, "key: held on to the app");
         let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
         let keyboard = self.keyboard();

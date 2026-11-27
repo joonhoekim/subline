@@ -186,9 +186,9 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(rotation) = args.touch_rotation {
         sub.rotation.current = rotation;
     }
-    sub.keyboard_plugged = args.physical_keyboard;
+    sub.input.keyboard_plugged = args.physical_keyboard;
     sub.scale_given = args.scale;
-    sub.keyboard_attached = args.physical_keyboard;
+    sub.input.keyboard_attached = args.physical_keyboard;
     let seat = args.place.seat.clone().unwrap_or_else(|| "seat0".into());
     let backend = match &args.headless {
         Some(_) => match &args.gpu {

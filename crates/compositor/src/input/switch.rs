@@ -63,7 +63,7 @@ impl Subline {
 
     pub fn switch_set(&mut self, kind: SwitchKind, on: bool) {
         tracing::info!(?kind, on, "switch");
-        match self.switches.set(kind, on) {
+        match self.input.switches.set(kind, on) {
             Some(SwitchEffect::Displays) => {
                 // Turning a display off and on is the backend's.
                 self.loop_handle
@@ -85,7 +85,10 @@ impl State {
         if let Err(err) = self.outputs_plugged() {
             tracing::warn!(%err, "displays after the lid");
         }
-        let (closed, held) = (self.switches.lid_closed, self.switches.panel_held);
+        let (closed, held) = (
+            self.input.switches.lid_closed,
+            self.input.switches.panel_held,
+        );
         self.power_event(subline_power::Event::Lid {
             closed,
             others_on: held,

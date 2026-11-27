@@ -70,14 +70,14 @@ impl Subline {
                     return;
                 };
                 self.compose_flush();
-                if self.touches.focus_was.is_none()
+                if self.input.touches.focus_was.is_none()
                     || self
                         .recognizer
                         .fingers()
                         .iter()
                         .all(|&s| s == slot || s == POINTER_SLOT)
                 {
-                    self.touches.focus_was = Some(self.layout().active_window().cloned());
+                    self.input.touches.focus_was = Some(self.layout().active_window().cloned());
                 }
                 // Another finger during a drag is the drag's, which takes no more.
                 if self.dnd.is_none() {
@@ -95,7 +95,7 @@ impl Subline {
                         time,
                     },
                 );
-                self.touches.pending = true;
+                self.input.touches.pending = true;
             }
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else {
@@ -117,7 +117,7 @@ impl Subline {
                         time,
                     },
                 );
-                self.touches.pending = true;
+                self.input.touches.pending = true;
             }
             TouchEvent::Up { slot } => {
                 touch.up(
@@ -128,21 +128,21 @@ impl Subline {
                         time,
                     },
                 );
-                self.touches.pending = true;
+                self.input.touches.pending = true;
                 if !self.touching() {
-                    self.touches.focus_was = None;
+                    self.input.touches.focus_was = None;
                 }
             }
             // A shell surface's events reach no app; the windows hear a cancel once though more
             // than one surface passes it on.
             TouchEvent::Frame => {
-                if std::mem::take(&mut self.touches.pending) {
+                if std::mem::take(&mut self.input.touches.pending) {
                     touch.frame(self);
                 }
             }
             TouchEvent::Cancel => {
-                self.touches.focus_was = None;
-                if std::mem::take(&mut self.touches.pending) {
+                self.input.touches.focus_was = None;
+                if std::mem::take(&mut self.input.touches.pending) {
                     touch.cancel(self);
                 }
             }
@@ -152,7 +152,7 @@ impl Subline {
     /// The shell took the fingers over: what they pressed on was never meant, so the focus their
     /// landing moved goes back.
     pub fn touch_focus_restore(&mut self) {
-        if let Some(Some(window)) = self.touches.focus_was.take()
+        if let Some(Some(window)) = self.input.touches.focus_was.take()
             && self.layout().active_window() != Some(&window)
             && self.layout_mut().focus_window(&window)
         {

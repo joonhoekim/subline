@@ -247,7 +247,7 @@ impl Subline {
         match self.lock.holder() {
             Some(Holder::Client) => self.settings.flag("shell.osk"),
             Some(Holder::Own | Holder::Waiting | Holder::StandingIn | Holder::Broken) | None => {
-                self.lock.keys_called || self.osk_auto() || !self.keyboard_attached
+                self.lock.keys_called || self.osk_auto() || !self.input.keyboard_attached
             }
         }
     }

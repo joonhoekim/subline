@@ -387,7 +387,7 @@ where
 /// The display at hand's empty place, for the shell's own decisions.
 impl Subline {
     pub fn empty_content(&self) -> Content {
-        content(&self.settings, self.keyboard_attached)
+        content(&self.settings, self.input.keyboard_attached)
     }
 
     pub fn empty_applies(&self) -> bool {

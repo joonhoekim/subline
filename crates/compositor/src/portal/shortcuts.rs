@@ -311,7 +311,7 @@ impl Subline {
 
     /// Gives `app` the keys of `wanted` that are its or free, and keeps them.
     fn app_shortcuts_bind(&mut self, app: &str, wanted: &[Wanted]) -> Vec<Bound> {
-        let bindings = &self.keys.bindings;
+        let bindings = &self.input.keys.bindings;
         let saved = self.portal.shortcuts.saved();
         let others: Vec<String> = saved
             .iter()
@@ -344,7 +344,7 @@ impl Subline {
         if shortcuts.live.is_empty() {
             return false;
         }
-        let mod_key = self.keys.mod_key;
+        let mod_key = self.input.keys.mod_key;
         let apps: Vec<String> = shortcuts.live.iter().map(|l| l.app_id.clone()).collect();
         let saved = shortcuts.saved();
         let hit = apps.iter().find_map(|app| {

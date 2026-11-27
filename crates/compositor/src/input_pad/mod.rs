@@ -220,7 +220,8 @@ impl Subline {
 
     /// The display the touchscreen of the finger now landing lies on.
     fn touched_display(&self) -> Option<usize> {
-        self.touch_device
+        self.input
+            .touch_device
             .as_ref()
             .and_then(|d| self.touch_display_of(d))
             .or_else(|| self.touch_displays().first().copied())
@@ -278,7 +279,7 @@ impl Subline {
         };
         let Some(here) = self.here(pad) else { return };
         if matches!(event, TouchEvent::Down { .. }) {
-            self.touch_device = None;
+            self.input.touch_device = None;
         }
         let event = self.turned_touch(pad, event);
         let mm = |p: Point<f64, Logical>| {

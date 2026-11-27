@@ -162,7 +162,7 @@ impl Subline {
                 ),
             })
             .collect();
-        let main = match self.keys.mod_key {
+        let main = match self.input.keys.mod_key {
             subline_config::ModKey::Super => "Super",
             subline_config::ModKey::Alt => "Alt",
         };
@@ -180,6 +180,7 @@ impl Subline {
                 continue;
             }
             let key = self
+                .input
                 .keys
                 .bindings
                 .iter()

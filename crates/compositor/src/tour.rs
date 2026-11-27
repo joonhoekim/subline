@@ -875,12 +875,13 @@ impl Subline {
         let content = match walk.step() {
             Some(step) => {
                 let bindings: Vec<(String, String)> = self
+                    .input
                     .keys
                     .bindings
                     .iter()
                     .map(|b| (b.combo.clone(), b.action.clone()))
                     .collect();
-                let main = match self.keys.mod_key {
+                let main = match self.input.keys.mod_key {
                     subline_config::ModKey::Super => "Super",
                     subline_config::ModKey::Alt => "Alt",
                 };
@@ -889,7 +890,7 @@ impl Subline {
                     Some(_) if ways.is_empty() => words.unbound.clone(),
                     _ => ways.join(" · "),
                 };
-                let main_key = self.keys.mod_key != subline_config::ModKey::Alt;
+                let main_key = self.input.keys.mod_key != subline_config::ModKey::Alt;
                 let go = if step.read {
                     (Button::Next, words.next.clone())
                 } else {
@@ -935,7 +936,7 @@ impl Subline {
                 }
             }
             None => {
-                let main_key = self.keys.mod_key != subline_config::ModKey::Alt;
+                let main_key = self.input.keys.mod_key != subline_config::ModKey::Alt;
                 let buttons = [
                     Some((Button::Close, "✕".to_owned())),
                     Some((Button::Contents, words.contents.clone())),

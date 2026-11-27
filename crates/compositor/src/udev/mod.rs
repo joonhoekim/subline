@@ -133,7 +133,7 @@ pub fn init(
                 InputEvent::DeviceAdded { device } => state.input_device_added(device.clone()),
                 InputEvent::DeviceRemoved { device } => state.input_device_removed(device),
                 InputEvent::TouchDown { event } => {
-                    state.touch_device = Some(smithay::backend::input::Event::device(event))
+                    state.input.touch_device = Some(smithay::backend::input::Event::device(event))
                 }
                 _ => {}
             }
@@ -204,7 +204,7 @@ pub fn init(
             state.dnd_cancel();
             state.edge_continue_end();
             state.frames_paused();
-            state.keys.lost();
+            state.input.keys.lost();
         }
         SessionEvent::ActivateSession => {
             if let Some(udev) = udev(state) {

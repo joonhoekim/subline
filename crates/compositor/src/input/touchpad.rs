@@ -115,11 +115,11 @@ impl Subline {
     /// the rest are the app's.
     pub fn pad_gesture(&mut self, time: InputTime, gesture: PadGesture) {
         if let Some(route) = route(&gesture, self.modal().is_none() && !self.touching()) {
-            self.touchpad.route = route;
+            self.input.touchpad.route = route;
             self.edge_continue_end();
             tracing::debug!(?gesture, ?route, "touchpad gesture");
         }
-        match self.touchpad.route {
+        match self.input.touchpad.route {
             Route::Shell => self.pad_shell(time.micros(), gesture),
             Route::App => self.pad_app(time, gesture),
             Route::None => {}
@@ -128,7 +128,7 @@ impl Subline {
             gesture,
             PadGesture::SwipeEnd { .. } | PadGesture::PinchEnd { .. } | PadGesture::HoldEnd { .. }
         ) {
-            self.touchpad.route = Route::None;
+            self.input.touchpad.route = Route::None;
         }
     }
 
@@ -146,7 +146,7 @@ impl Subline {
             PadGesture::PinchEnd { cancelled } => PadEvent::PinchEnd { cancelled },
             PadGesture::HoldBegin { .. } | PadGesture::HoldEnd { .. } => return,
         };
-        let outputs = self.touchpad.pad.handle(t_us, event);
+        let outputs = self.input.touchpad.pad.handle(t_us, event);
         self.handle_outputs(t_us, outputs);
     }
 

@@ -33,6 +33,32 @@ pub use touchpad::PadGestures;
 
 use crate::state::Subline;
 
+/// What input keeps between events: the keys, the fingers, the pen, the devices and switches.
+#[derive(Default)]
+pub struct Input {
+    pub keys: Keys,
+    pub touches: Touches,
+    /// A button is held on the shell, which follows the pointer as a finger till it comes up.
+    pub shell_pointer: bool,
+    /// Mouse buttons the pen holds where it is the pointer: (the pen's button or tip, the mouse's).
+    pub pen: Pen,
+    pub synthetic_pen: SyntheticPen,
+    /// Input devices on the device; pointers are configured from the settings as they come and change.
+    pub devices: Vec<smithay::reexports::input::Device>,
+    /// The touchscreens among them, each with whether it is on USB (an external monitor's).
+    pub touchscreens: Vec<(smithay::reexports::input::Device, bool)>,
+    /// The touchscreen of the touch going down now.
+    pub touch_device: Option<smithay::reexports::input::Device>,
+    /// A keyboard with letter keys is connected (not the tablet's own buttons).
+    pub keyboard_plugged: bool,
+    /// One is plugged in and can be typed on: not folded away in tablet mode.
+    pub keyboard_attached: bool,
+    pub switches: Switches,
+    pub touchpad: PadGestures,
+    pub edge_continue: EdgeContinues,
+    pub lag: Lag,
+}
+
 /// Whether the event says the person is there: a press, a touch, the pointer moving. Lifts and
 /// releases do not, nor the system's keys (the power key is the policy's), nor a switch (the lid
 /// is its own).
@@ -100,7 +126,7 @@ impl Subline {
         let lag = self
             .monotonic()
             .saturating_sub(std::time::Duration::from_micros(micros));
-        match self.input_lag.heard(lag) {
+        match self.input.lag.heard(lag) {
             Some(lag::Told::Began) => {
                 use smithay::backend::input::Device;
                 tracing::warn!(
@@ -202,7 +228,7 @@ impl Subline {
             | InputEvent::DeviceRemoved { .. }
             | InputEvent::Special(_) => {}
         }
-        if std::mem::take(&mut self.pen.redraw)
+        if std::mem::take(&mut self.input.pen.redraw)
             && let Some(output) = self
                 .touch_display_on(false)
                 .map(|i| self.displays.list[i].output.clone())

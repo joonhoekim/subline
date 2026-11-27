@@ -44,7 +44,7 @@ impl Subline {
         let Some(view) = self.viewport() else { return };
         let pointer = self.seat.get_pointer().unwrap();
         let current = pointer.current_location();
-        let pos = if self.shell_pointer {
+        let pos = if self.input.shell_pointer {
             let pos = current + delta;
             Point::from((
                 pos.x
@@ -59,7 +59,7 @@ impl Subline {
             };
             pos
         };
-        let focus = if self.shell_pointer {
+        let focus = if self.input.shell_pointer {
             None
         } else {
             self.pointer_under(current)
@@ -148,8 +148,8 @@ impl Subline {
 
     pub(super) fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         self.cursor.visible = true;
-        self.pen.shows_cursor = false;
-        if self.shell_pointer {
+        self.input.pen.shows_cursor = false;
+        if self.input.shell_pointer {
             self.pointer_as_touch(time.micros(), ButtonState::Pressed, pos);
         }
         let pointer = self.seat.get_pointer().unwrap();
@@ -208,7 +208,7 @@ impl Subline {
             (pos.x - view.loc.x as f64) / view.size.w as f64,
             (pos.y - view.loc.y as f64) / view.size.h as f64,
         );
-        let event = match (state, self.shell_pointer) {
+        let event = match (state, self.input.shell_pointer) {
             (ButtonState::Pressed, false) => TouchEvent::Down {
                 slot: POINTER_SLOT,
                 x,
@@ -221,7 +221,7 @@ impl Subline {
             },
             (ButtonState::Released, _) => TouchEvent::Up { slot: POINTER_SLOT },
         };
-        self.shell_pointer = state == ButtonState::Pressed;
+        self.input.shell_pointer = state == ButtonState::Pressed;
         self.handle_outputs(t_us, vec![Output::Forward(event)]);
     }
 
@@ -237,7 +237,7 @@ impl Subline {
             self.shader_press(at);
         }
         if pressed
-            && !self.shell_pointer
+            && !self.input.shell_pointer
             && !self.touching()
             && let Some(output) = self.output_at(at)
         {
@@ -245,15 +245,20 @@ impl Subline {
         }
         // A drag holds the pointer: its buttons are the drag's, never the shell's.
         let free = self.modal().is_none() && self.dnd.is_none();
-        if pressed && button == BTN_LEFT && !self.shell_pointer && free && self.top_bar_click(at) {
+        if pressed
+            && button == BTN_LEFT
+            && !self.input.shell_pointer
+            && free
+            && self.top_bar_click(at)
+        {
             return;
         }
-        if pressed && free && !self.shell_pointer && self.pip_tab_click(at) {
+        if pressed && free && !self.input.shell_pointer && self.pip_tab_click(at) {
             return;
         }
         // On the keyboard only the left button does anything; none goes to the app beneath.
         if button != BTN_LEFT
-            && !self.shell_pointer
+            && !self.input.shell_pointer
             && (self.osk_under(at) || self.osk.menu.is_open())
         {
             return;
@@ -267,7 +272,7 @@ impl Subline {
         // A dock up over the cell view goes down at a press anywhere else, as at a finger's; the press
         // goes on to what is under it.
         if pressed
-            && !self.shell_pointer
+            && !self.input.shell_pointer
             && under
                 .as_ref()
                 .is_some_and(|(_, id)| *id != crate::surfaces::SurfaceId::Dock)
@@ -275,7 +280,7 @@ impl Subline {
             self.dock_away_over_cell_view(at);
         }
         // The other buttons over the shell are its own or nothing's: never the window under it.
-        if button != BTN_LEFT && !self.shell_pointer && on_shell && self.dnd.is_none() {
+        if button != BTN_LEFT && !self.input.shell_pointer && on_shell && self.dnd.is_none() {
             if pressed
                 && button == BTN_RIGHT
                 && let Some((here, id)) = under
@@ -284,7 +289,7 @@ impl Subline {
             }
             return;
         }
-        if button == BTN_LEFT && (shell || self.shell_pointer) {
+        if button == BTN_LEFT && (shell || self.input.shell_pointer) {
             self.pointer_as_touch(time.micros(), state, at);
             return;
         }

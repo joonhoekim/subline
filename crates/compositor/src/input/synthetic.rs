@@ -238,10 +238,10 @@ pub struct SyntheticPen {
 impl Subline {
     /// The synthetic tablet comes or goes, as a device does.
     pub fn pen_tablet(&mut self, present: bool) {
-        if std::mem::replace(&mut self.synthetic_pen.present, present) == present {
+        if std::mem::replace(&mut self.input.synthetic_pen.present, present) == present {
             return;
         }
-        self.synthetic_pen.last = None;
+        self.input.synthetic_pen.last = None;
         if present {
             self.tablet_added(&PenTablet);
         } else {
@@ -257,14 +257,14 @@ impl Subline {
                 .unwrap_or_else(|| self.monotonic().as_micros() as u64),
         );
         let now = (input.pressure, input.tilt);
-        let before = self.synthetic_pen.last.replace(now);
+        let before = self.input.synthetic_pen.last.replace(now);
         let changed = (
             before.is_none_or(|b| b.0 != now.0),
             before.is_none_or(|b| b.1 != now.1),
         );
         let kind = input.kind;
         if kind == PenKind::Out {
-            self.synthetic_pen.last = None;
+            self.input.synthetic_pen.last = None;
         }
         let event = PenEvent {
             input,

@@ -411,7 +411,7 @@ impl Subline {
     fn input_method_gone(&mut self) {
         self.input_method.bound = None;
         self.input_method.popups.clear();
-        self.keys.grab_lost();
+        self.input.keys.grab_lost();
         self.input_method_sync_builtin();
         self.request_redraw();
     }
@@ -579,7 +579,7 @@ impl Dispatch2<ZwpInputMethodKeyboardGrabV2, Subline> for KeyboardGrabData {
         {
             bound.grab = None;
             bound.mods = None;
-            state.keys.grab_lost();
+            state.input.keys.grab_lost();
         }
     }
 }

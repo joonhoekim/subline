@@ -331,6 +331,7 @@ impl Subline {
     /// nowhere.
     pub fn touch_display_of(&self, device: &smithay::reexports::input::Device) -> Option<usize> {
         let usb = self
+            .input
             .touchscreens
             .iter()
             .find(|(d, _)| d == device)
@@ -379,6 +380,7 @@ impl Subline {
             };
         }
         let mut displays: Vec<usize> = self
+            .input
             .touchscreens
             .iter()
             .filter_map(|(_, usb)| self.touch_display_on(*usb))

@@ -564,7 +564,8 @@ impl Subline {
     /// A drawer whose binding went holds its window where nothing brings it out.
     fn drawer_opened_by(&self, i: usize) -> bool {
         let keyed = |text: &str| {
-            self.keys
+            self.input
+                .keys
                 .bindings
                 .iter()
                 .any(|b| b.bound.to_string() == text)

@@ -100,7 +100,7 @@ impl Subline {
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
-        if pointer.is_grabbed() || self.shell_pointer {
+        if pointer.is_grabbed() || self.input.shell_pointer {
             return;
         }
         let location = pointer.current_location();

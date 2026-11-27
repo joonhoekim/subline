@@ -78,7 +78,7 @@ pub struct Subline {
     pub drawers: crate::drawer::Drawers,
     /// Every grid by number, each display's shown one among them.
     pub grids: crate::grids::Grids,
-    pub keys: crate::input::Keys,
+    pub input: crate::input::Input,
     pub ipc: Option<IpcServer>,
     last_focus: Option<(usize, Option<u64>)>,
 
@@ -86,7 +86,6 @@ pub struct Subline {
     pub gestures: crate::gesture::Gestures,
     pub rotation: crate::rotation::Turning,
     pub settings: subline_config::Settings,
-    pub touches: crate::input::Touches,
     pub feedback: crate::feedback::Feedback,
     /// Settings files read with a change, for a test to wait on instead of a clock.
     pub settings_reads: u64,
@@ -95,10 +94,6 @@ pub struct Subline {
     pub top_bar_wheeled: Option<std::time::Instant>,
     /// What the edge zones bound to something done once do, by edge and zone.
     pub edge_bounds: [[Option<crate::action::Bound>; 3]; 4],
-    pub shell_pointer: bool,
-    /// Mouse buttons the pen holds where it is the pointer: (the pen's button or tip, the mouse's).
-    pub pen: crate::input::Pen,
-    pub synthetic_pen: crate::input::SyntheticPen,
     pub accent: crate::accent::Accent,
     /// Night light and the colour filters, and where each display shows them.
     pub color: crate::color::Color,
@@ -141,20 +136,8 @@ pub struct Subline {
     pub power: crate::power::Power,
     pub osd: crate::osd::Osd,
     pub cursor: crate::cursor::Cursor,
-    /// Input devices on the device; pointers are configured from the settings as they come and change.
-    pub input_devices: Vec<smithay::reexports::input::Device>,
-    /// The touchscreens among them, each with whether it is on USB (an external monitor's).
-    pub touchscreens: Vec<(smithay::reexports::input::Device, bool)>,
-    /// A keyboard with letter keys is connected (not the tablet's own buttons).
-    pub keyboard_plugged: bool,
     /// `--scale`: the built-in panel's scale over `display.scale` and its density.
     pub scale_given: Option<f64>,
-    /// One is plugged in and can be typed on: not folded away in tablet mode.
-    pub keyboard_attached: bool,
-    pub switches: crate::input::Switches,
-    pub touchpad: crate::input::PadGestures,
-    pub edge_continue: crate::input::EdgeContinues,
-    pub input_lag: crate::input::Lag,
     pub input_pad: crate::input_pad::InputPad,
     pub cc_seen: crate::control_center::Seen,
     pub switcher: crate::switcher::Switcher,
@@ -169,8 +152,6 @@ pub struct Subline {
     pub tour: crate::tour::Tour,
     /// A client's drag and drop under way.
     pub dnd: Option<crate::dnd::Drag>,
-    /// The touchscreen of the touch going down now.
-    pub touch_device: Option<smithay::reexports::input::Device>,
     pub screencast: crate::screencast::Screencast,
     pub shots: crate::screenshot::Shots,
     /// Copies of displays and windows clients asked for, made at a display's frame.
@@ -222,22 +203,18 @@ impl Subline {
             pip: Default::default(),
             drawers: Default::default(),
             grids: Default::default(),
-            keys: Default::default(),
+            input: Default::default(),
             ipc: None,
             last_focus: None,
             recognizer: Recognizer::new(Default::default()),
             gestures: Default::default(),
             rotation: Default::default(),
             settings: Default::default(),
-            touches: Default::default(),
             feedback: Default::default(),
             settings_reads: 0,
             shell_touch: None,
             top_bar_wheeled: None,
             edge_bounds: Default::default(),
-            shell_pointer: false,
-            pen: Default::default(),
-            synthetic_pen: Default::default(),
             accent: Default::default(),
             color: Default::default(),
             brightness: Default::default(),
@@ -269,15 +246,7 @@ impl Subline {
             power: Default::default(),
             osd: Default::default(),
             cursor: Default::default(),
-            input_devices: Vec::new(),
-            touchscreens: Vec::new(),
-            keyboard_plugged: false,
             scale_given: None,
-            keyboard_attached: false,
-            switches: Default::default(),
-            touchpad: Default::default(),
-            edge_continue: Default::default(),
-            input_lag: Default::default(),
             input_pad: Default::default(),
             cc_seen: Default::default(),
             switcher: Default::default(),
@@ -288,7 +257,6 @@ impl Subline {
             picker: Default::default(),
             tour: Default::default(),
             dnd: None,
-            touch_device: None,
             screencast: Default::default(),
             shots: Default::default(),
             captures: Default::default(),

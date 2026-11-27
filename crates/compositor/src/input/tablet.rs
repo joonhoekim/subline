@@ -107,10 +107,10 @@ impl Subline {
             return;
         };
         let time = InputTime::from_micros(self.monotonic().as_micros() as u64);
-        let (its, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pen.tools)
+        let (its, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.input.pen.tools)
             .into_iter()
             .partition(|(t, _)| *t == gone);
-        self.pen.tools = others;
+        self.input.pen.tools = others;
         let its: Vec<TabletToolDescriptor> = its.into_iter().map(|(_, tool)| tool).collect();
         for tool in its
             .iter()
@@ -130,7 +130,7 @@ impl Subline {
                 self.pen_lift(time);
             }
         }
-        self.pen.going.push_back((tablet, its));
+        self.input.pen.going.push_back((tablet, its));
         self.frames.input_heard();
         let _ = self
             .loop_handle
@@ -142,12 +142,12 @@ impl Subline {
 
     /// The clients hear that the tablet longest gone is, its tools first.
     fn tablet_gone(&mut self) {
-        let Some((tablet, tools)) = self.pen.going.pop_front() else {
+        let Some((tablet, tools)) = self.input.pen.going.pop_front() else {
             return;
         };
         let tablets = self.seat.tablet_seat();
         for described in tools {
-            if !self.pen.tools.iter().any(|(_, t)| *t == described) {
+            if !self.input.pen.tools.iter().any(|(_, t)| *t == described) {
                 tablets.remove_tool(&described);
             }
         }
@@ -178,13 +178,13 @@ impl Subline {
                         tablets.add_wp_tool(self, &dh, &event.tool())
                     }
                 };
-                self.pen.redraw = true;
+                self.input.pen.redraw = true;
                 self.pen_near(event.state() == ProximityState::In);
                 match event.state() {
                     ProximityState::In => {
                         let seen = (tablet.descriptor().clone(), event.tool());
-                        self.pen.tools.retain(|(_, t)| *t != seen.1);
-                        self.pen.tools.push(seen);
+                        self.input.pen.tools.retain(|(_, t)| *t != seen.1);
+                        self.input.pen.tools.push(seen);
                         let target = self.pen_target(pos, &tool);
                         let app = target.as_ref().and_then(|(surface, _)| surface.client());
                         self.pen_over(tool.descriptor(), app.map(|client| (client.id(), pos)));
@@ -232,7 +232,7 @@ impl Subline {
                     return;
                 };
                 let time = event.time();
-                self.pen.redraw = true;
+                self.input.pen.redraw = true;
                 match event.tip_state() {
                     // libinput carries the frame's position and pressure in the tip event itself.
                     TabletToolTipState::Down => {
@@ -285,7 +285,7 @@ impl Subline {
                     return;
                 };
                 let (button, time) = (event.button(), event.time());
-                self.pen.redraw = true;
+                self.input.pen.redraw = true;
                 let mouse = match button {
                     BTN_STYLUS => Some(self.settings.choice("pen.button")),
                     BTN_STYLUS2 => Some(self.settings.choice("pen.button2")),
@@ -295,7 +295,7 @@ impl Subline {
                     ButtonState::Pressed if mouse == Some("none") => return,
                     ButtonState::Released if self.pen_release(button, time) => return,
                     ButtonState::Pressed
-                        if self.pen.held.is_empty()
+                        if self.input.pen.held.is_empty()
                             && (tool.is_grabbed()
                                 || tool
                                     .current_location()
@@ -373,7 +373,7 @@ impl Subline {
             .filter(|_| !lifting);
         let target = match pressed_on {
             Some(target) => Some(target),
-            None if self.pen.held.is_empty() => self.pen_target(pos, tool),
+            None if self.input.pen.held.is_empty() => self.pen_target(pos, tool),
             None => None,
         };
         tool.axis(self, axis);
@@ -417,26 +417,26 @@ impl Subline {
     /// does (`pen_cursor_shown`); elsewhere the pointer follows the pen.
     fn pen_cursor(&mut self, tablet: bool, pos: Point<f64, Logical>, time: InputTime) {
         if tablet {
-            self.pen.redraw |= std::mem::replace(&mut self.cursor.visible, false)
+            self.input.pen.redraw |= std::mem::replace(&mut self.cursor.visible, false)
                 || self.pen_cursor_shown().is_some();
         } else {
             self.pointer_moved(pos, time);
-            self.pen.shows_cursor = true;
-            self.pen.redraw = true;
+            self.input.pen.shows_cursor = true;
+            self.input.pen.redraw = true;
         }
     }
 
     fn pen_press(&mut self, pen: u32, mouse: u32, time: InputTime) {
-        self.pen.held.push((pen, mouse));
+        self.input.pen.held.push((pen, mouse));
         self.pointer_button(mouse, ButtonState::Pressed, time);
     }
 
     /// Lets go of the mouse button pen button `pen` holds; false when it holds none.
     fn pen_release(&mut self, pen: u32, time: InputTime) -> bool {
-        let Some(i) = self.pen.held.iter().position(|&(p, _)| p == pen) else {
+        let Some(i) = self.input.pen.held.iter().position(|&(p, _)| p == pen) else {
             return false;
         };
-        let (_, mouse) = self.pen.held.remove(i);
+        let (_, mouse) = self.input.pen.held.remove(i);
         self.pointer_button(mouse, ButtonState::Released, time);
         true
     }
@@ -444,21 +444,21 @@ impl Subline {
     /// The pen went out of range: what it held is let go, and the cursor it made show hides
     /// until a mouse moves.
     fn pen_lift(&mut self, time: InputTime) {
-        for (_, mouse) in std::mem::take(&mut self.pen.held) {
+        for (_, mouse) in std::mem::take(&mut self.input.pen.held) {
             self.pointer_button(mouse, ButtonState::Released, time);
         }
-        if std::mem::take(&mut self.pen.shows_cursor) {
+        if std::mem::take(&mut self.input.pen.shows_cursor) {
             self.cursor.visible = false;
         }
-        self.pen.over = None;
-        self.pen.images.clear();
-        self.pen.redraw = true;
+        self.input.pen.over = None;
+        self.input.pen.images.clear();
+        self.input.pen.redraw = true;
     }
 
     /// The pen came into range or left it. With `display.vrr_pen` its display draws again when
     /// the refresh is to go back to fixed, as nothing else may ask it to.
     fn pen_near(&mut self, near: bool) {
-        self.pen.range = if near {
+        self.input.pen.range = if near {
             Range::In
         } else {
             Range::Left(std::time::Instant::now())
@@ -489,7 +489,7 @@ impl Subline {
             self.settings.flag("display.vrr"),
             self.settings.flag("display.vrr_pen"),
             pens,
-            self.pen.range,
+            self.input.pen.range,
             std::time::Instant::now(),
         )
     }
@@ -502,36 +502,44 @@ impl Subline {
         app: Option<(ClientId, Point<f64, Logical>)>,
     ) {
         let was = self
+            .input
             .pen
             .over
             .take()
             .filter(|(t, ..)| t == tool)
             .map(|(_, client, _)| client);
         if was != app.as_ref().map(|(client, _)| client.clone()) {
-            self.pen.images.retain(|(t, _)| t != tool);
-            self.pen.redraw = true;
+            self.input.pen.images.retain(|(t, _)| t != tool);
+            self.input.pen.redraw = true;
         }
-        self.pen.over = app.map(|(client, at)| (tool.clone(), client, at));
+        self.input.pen.over = app.map(|(client, at)| (tool.clone(), client, at));
     }
 
     /// An app asked for `tool`'s cursor to be `image` (Smithay lets only the app under the tool).
     pub fn pen_tool_image(&mut self, tool: &TabletToolDescriptor, image: CursorImageStatus) {
-        if !self.pen.over.as_ref().is_some_and(|(t, ..)| t == tool) {
+        if !self
+            .input
+            .pen
+            .over
+            .as_ref()
+            .is_some_and(|(t, ..)| t == tool)
+        {
             return;
         }
-        self.pen.images.retain(|(t, _)| t != tool);
-        self.pen.images.push((tool.clone(), image));
+        self.input.pen.images.retain(|(t, _)| t != tool);
+        self.input.pen.images.push((tool.clone(), image));
         self.request_redraw();
     }
 
     /// The tool's cursor and where it is drawn: over an app that takes the pen, unless
     /// `pen.hide_cursor` (then none shows); the app's for that tool, or the arrow if it gave none.
     pub fn pen_cursor_shown(&self) -> Option<(Point<f64, Logical>, CursorImageStatus)> {
-        let (tool, _, at) = self.pen.over.as_ref()?;
+        let (tool, _, at) = self.input.pen.over.as_ref()?;
         if self.settings.flag("pen.hide_cursor") {
             return None;
         }
         let image = self
+            .input
             .pen
             .images
             .iter()

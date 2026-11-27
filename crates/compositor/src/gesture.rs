@@ -166,7 +166,7 @@ impl Subline {
         // A touch acts on the display it lands on: its grid, its shell. Further fingers join it.
         if matches!(event, TouchEvent::Down { .. }) {
             self.cursor.visible = false;
-            let device = self.touch_device.take();
+            let device = self.input.touch_device.take();
             let touched = device
                 .and_then(|d| self.touch_display_of(&d))
                 .or_else(|| self.touch_displays().first().copied());
@@ -205,7 +205,7 @@ impl Subline {
     /// Every finger, and the pointer pressed on the shell, lets go of whatever holds it, as when
     /// the backend cancels the touch: a lock coming mid-gesture leaves nothing half done under it.
     pub fn touch_cancel_all(&mut self) {
-        self.shell_pointer = false;
+        self.input.shell_pointer = false;
         let clock = if self.caps.libinput {
             self.monotonic()
         } else {
@@ -493,7 +493,7 @@ impl Subline {
         tracing::debug!(fingers, ?gesture, ?bound, "gesture begin");
         let along = gesture.sign() * travel;
         // A touchpad's travel is no distance on the screen: its commit stays a fraction.
-        let on_screen = !self.touchpad.pad.is_active();
+        let on_screen = !self.input.touchpad.pad.is_active();
         let commit_over = |s: &Self, px: f64| {
             let config = &s.recognizer.config;
             if on_screen {

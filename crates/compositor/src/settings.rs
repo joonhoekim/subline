@@ -228,15 +228,15 @@ impl Subline {
         }
         config.keyboard_mm = s.number("gesture.keyboard_mm");
         config.edges = s.flag("shell.edges");
-        self.touchpad.pad.config.distance = s.number("touchpad.gesture_distance");
+        self.input.touchpad.pad.config.distance = s.number("touchpad.gesture_distance");
         self.rotation.animate = self.caps.turn && s.choice("display.rotation_animation") == "turn";
-        self.keys.mod_key = s.chosen("keys.mod");
+        self.input.keys.mod_key = s.chosen("keys.mod");
         let (bindings, warnings) = crate::action::bindings(&s.bindings);
         for warning in &warnings {
             tracing::warn!("settings: {warning}");
         }
-        self.keys.bindings = bindings;
-        for device in self.input_devices.clone() {
+        self.input.keys.bindings = bindings;
+        for device in self.input.devices.clone() {
             self.input_device_configure(device);
         }
         self.edge_continue_configure();
