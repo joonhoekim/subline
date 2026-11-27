@@ -339,32 +339,36 @@ impl Subline {
             Action::CycleSplit => self.layout_mut().cycle_share(),
             Action::GrowTile => self.layout_mut().resize_active(1),
             Action::ShrinkTile => self.layout_mut().resize_active(-1),
-            Action::FocusDisplayLeft
-            | Action::FocusDisplayRight
-            | Action::FocusDisplayUp
-            | Action::FocusDisplayDown => {
-                let (dx, dy) = match action {
-                    Action::FocusDisplayLeft => (-1, 0),
-                    Action::FocusDisplayRight => (1, 0),
-                    Action::FocusDisplayUp => (0, -1),
-                    _ => (0, 1),
-                };
-                if let Some(i) = self.display_towards(dx, dy) {
-                    self.focus_display(i);
-                }
+            Action::FocusDisplayLeft => {
+                self.focus_display_towards(Dir::Left);
                 false
             }
-            Action::MoveWindowToDisplayLeft
-            | Action::MoveWindowToDisplayRight
-            | Action::MoveWindowToDisplayUp
-            | Action::MoveWindowToDisplayDown => {
-                let (dx, dy) = match action {
-                    Action::MoveWindowToDisplayLeft => (-1, 0),
-                    Action::MoveWindowToDisplayRight => (1, 0),
-                    Action::MoveWindowToDisplayUp => (0, -1),
-                    _ => (0, 1),
-                };
-                self.send_to_display(dx, dy);
+            Action::FocusDisplayRight => {
+                self.focus_display_towards(Dir::Right);
+                false
+            }
+            Action::FocusDisplayUp => {
+                self.focus_display_towards(Dir::Up);
+                false
+            }
+            Action::FocusDisplayDown => {
+                self.focus_display_towards(Dir::Down);
+                false
+            }
+            Action::MoveWindowToDisplayLeft => {
+                self.send_to_display(Dir::Left);
+                false
+            }
+            Action::MoveWindowToDisplayRight => {
+                self.send_to_display(Dir::Right);
+                false
+            }
+            Action::MoveWindowToDisplayUp => {
+                self.send_to_display(Dir::Up);
+                false
+            }
+            Action::MoveWindowToDisplayDown => {
+                self.send_to_display(Dir::Down);
                 false
             }
             Action::MaximizeTile => {

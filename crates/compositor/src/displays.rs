@@ -21,6 +21,7 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::{
+    bsp::Dir,
     grids::MAX_GRIDS,
     motion::{Camera, Motion},
     render::OutputElement,
@@ -1127,10 +1128,16 @@ impl Subline {
         self.home_gives_way();
     }
 
-    /// The focused window to the grid of the display `dx`, `dy` from this one.
-    pub fn send_to_display(&mut self, dx: i32, dy: i32) {
-        if let Some(i) = self.display_towards(dx, dy) {
+    /// The focused window to the grid of the display `dir` from this one.
+    pub fn send_to_display(&mut self, dir: Dir) {
+        if let Some(i) = self.display_towards(dir) {
             self.send_to_grid(self.grid_of_display(i));
+        }
+    }
+
+    pub fn focus_display_towards(&mut self, dir: Dir) {
+        if let Some(i) = self.display_towards(dir) {
+            self.focus_display(i);
         }
     }
 
@@ -1158,9 +1165,10 @@ impl Subline {
         ))
     }
 
-    /// The display `dx`, `dy` from the one at hand: of those whose middle lies that way, the
-    /// nearest, straight ahead before aside.
-    pub fn display_towards(&self, dx: i32, dy: i32) -> Option<usize> {
+    /// The display `dir` from the one at hand: of those whose middle lies that way, the nearest,
+    /// straight ahead before aside.
+    pub fn display_towards(&self, dir: Dir) -> Option<usize> {
+        let (dx, dy) = dir.delta();
         let current = self.current_index()?;
         let middle = |r: Rectangle<i32, Logical>| {
             (
