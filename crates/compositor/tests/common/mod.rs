@@ -634,13 +634,18 @@ impl Compositor {
 
     /// Taps what is called `name` on the card that joins a Wi-Fi network, waited for.
     pub fn join_tap(&self, name: &str) {
-        let r = wait_for(name, || {
+        let rect = || {
             self.state()
                 .join?
                 .hits
                 .into_iter()
                 .find(|h| h.name == name)
                 .map(|h| h.rect)
+        };
+        let mut seen = None;
+        let r = wait_for(name, || {
+            let now = rect()?;
+            (seen.replace(now) == Some(now)).then_some(now)
         });
         self.tap(self.at_px((
             r[0] as f64 + r[2] as f64 / 2.0,
