@@ -1104,6 +1104,16 @@ fn a_grid_too_big_for_the_screen_pans_in_the_whole_view() {
         Some(far),
         "it stops at the grid's edge"
     );
+
+    compositor.pointer_to((0.5, 0.5));
+    compositor.send(Request::PointerAxis { dx: 0.0, dy: 120.0 });
+    compositor.wait_still();
+    let wheeled = bounds(&compositor.screenshot(), RED.1).unwrap();
+    assert!(
+        wheeled.1 + 100 < far.1,
+        "the wheel moves the grid back up: {far:?} {wheeled:?}"
+    );
+    assert_eq!(compositor.level(), (View::Overview, true));
 }
 
 fn close(a: (usize, usize, usize, usize), b: (usize, usize, usize, usize)) -> bool {

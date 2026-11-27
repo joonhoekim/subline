@@ -124,6 +124,14 @@ fn the_power_menu_in_the_corner_sleeps_and_powers_off_when_held() {
         Some(1),
         "only its button until asked"
     );
+    c.pointer_to(at("button"));
+    c.click();
+    at("poweroff");
+    c.click();
+    wait_for("the mouse opens the menu and puts it away", || {
+        (c.state().lock_power?.len() == 1).then_some(())
+    });
+    assert_eq!(unlock(&c.state()), "locked");
     c.tap(at("button"));
     let row = at("poweroff");
     assert_eq!(
@@ -796,6 +804,19 @@ fn b_works_the_player_without_unlocking() {
         s.locked && unlock(&s) == "locked",
         "still locked, the panel down"
     );
+    c.pointer_to((324.0 / 952.0, 1002.0 / 1520.0));
+    c.click();
+    wait_for("the mouse presses it too", || {
+        let presses = player.calls.lock().unwrap();
+        (presses
+            .iter()
+            .filter(|c| c.starts_with("PlayPause"))
+            .count()
+            == 2)
+            .then_some(())
+    });
+    let s = c.state();
+    assert!(s.locked && unlock(&s) == "locked");
     c.tap((0.5, 0.2));
     wait_for("elsewhere opens the panel", || {
         (unlock(&c.state()) == "typing").then_some(())

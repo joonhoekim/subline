@@ -120,6 +120,17 @@ fn the_month_shows_today_its_events_and_slides() {
     c.tap(at(TITLE));
     shown(&c, "2026-10", "2026-10-13");
 
+    // The wheel over the month and Page Down and Up turn it too.
+    c.pointer_to(at(day(17)));
+    c.send(subline_ipc::Request::PointerAxis { dx: 0.0, dy: 60.0 });
+    shown(&c, "2026-11", "2026-11-01");
+    c.send(subline_ipc::Request::PointerAxis { dx: 0.0, dy: -60.0 });
+    shown(&c, "2026-10", "2026-10-13");
+    c.key(109);
+    shown(&c, "2026-11", "2026-11-01");
+    c.key(104);
+    shown(&c, "2026-10", "2026-10-13");
+
     // Up over the month is the panel's.
     c.replay_finger(&drag(at((476.0, 400.0)), at((476.0, 60.0)), 200));
     wait_for("the panel put away", || {

@@ -681,6 +681,19 @@ fn a_tap_activates_a_long_press_opens_the_menu_and_a_row_is_clicked() {
     c.wait_held();
     c.replay_events(&[(700_000, 0, "up", at_plain)]);
     plain.wait("ContextMenu");
+
+    // The right button is the long press.
+    c.wait_still();
+    if !c.state().notifications {
+        open_tab(&c);
+    }
+    c.pointer_to(cell(&c, "fake"));
+    c.click_secondary();
+    let t = wait_tray(&c, "the menu by the right button", |t| {
+        t.depth == 1 && !t.menu.is_empty()
+    });
+    assert_eq!(t.title, "Applet");
+    assert!(c.state().notifications);
 }
 
 #[test]
