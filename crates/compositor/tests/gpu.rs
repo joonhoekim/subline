@@ -986,6 +986,64 @@ fn edges(shot: &Shot) -> f64 {
     sum as f64 / (shot.width * shot.height) as f64
 }
 
+/// A picture of the display's size in black and white stripes 16 pixels wide.
+fn stripes(name: &str, (w, h): (u32, u32)) -> std::path::PathBuf {
+    let path =
+        std::env::temp_dir().join(format!("subline-stripes-{}-{name}.png", std::process::id()));
+    let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+    let mut encoder = png::Encoder::new(file, w, h);
+    encoder.set_color(png::ColorType::Grayscale);
+    let row: Vec<u8> = (0..w)
+        .map(|x| if x / 16 % 2 == 0 { 0 } else { 255 })
+        .collect();
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&row.repeat(h as usize)).unwrap();
+    path
+}
+
+/// `lock.blur` blurs the background picture the lock darkens, through the glass's blur on the
+/// GPU; the CPU only darkens it, as without the setting.
+#[test]
+fn the_lock_blurs_its_background_picture_when_asked_and_only_darkens_it_without_the_gpu() {
+    let picture = stripes("lock", (952, 1520));
+    let config = |blur: bool| {
+        format!(
+            "version = 1\n[background]\nimage = \"{}\"\n[lock]\nstyle = \"b\"\nblur = {blur}\n",
+            picture.display()
+        )
+    };
+    let plain = config(false);
+    let Some(gpu) = Compositor::new("952x1520").config(&plain).gpu() else {
+        return;
+    };
+    let cpu = Compositor::new("952x1520").config(&plain).start();
+    for c in [&gpu, &cpu] {
+        c.action(Action::Lock);
+        wait_for("locked", || {
+            let s = c.state();
+            (s.locked && s.power.lock == "locked").then_some(())
+        });
+        wait_for("the picture behind the lock", || {
+            (edges(&c.shown()) > 300.0).then_some(())
+        });
+        c.wait_still();
+        let sharp = edges(&c.shown());
+        c.configure(&config(true));
+        c.wait_still();
+        let asked = edges(&c.shown());
+        if std::ptr::eq(c, &gpu) || Compositor::on_gpu() {
+            assert!(asked < sharp * 0.2, "blurred: {asked:.0} from {sharp:.0}");
+        } else {
+            assert!(
+                (asked - sharp).abs() < sharp * 0.01,
+                "only darkened: {asked:.0} against {sharp:.0}"
+            );
+        }
+        assert!(c.state().locked);
+    }
+    let _ = std::fs::remove_file(picture);
+}
+
 /// In the overview a window is drawn smaller than it is; `display.sharp_scaling` draws it through
 /// the Catmull-Rom filter, which keeps more of its stripes than the linear one.
 #[test]

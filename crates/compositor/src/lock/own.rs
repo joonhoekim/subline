@@ -192,6 +192,7 @@ impl Subline {
             .into_iter()
             .map(|(item, a)| (item, a * alpha))
             .collect();
+        let blur = self.settings.flag("lock.blur");
         let Subline {
             paint,
             icons,
@@ -225,6 +226,7 @@ impl Subline {
             icons,
             solids: &mut lock.solids,
             wallpaper,
+            blur,
         };
         draw::elements(items, &mut tools, renderer, scale)
     }

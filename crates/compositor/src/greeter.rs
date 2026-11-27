@@ -1010,6 +1010,7 @@ impl Greeter {
             icons,
             solids: &mut self.solids,
             wallpaper: &mut none,
+            blur: false,
         };
         elements.extend(draw::elements(items, &mut tools, renderer, scale));
         elements

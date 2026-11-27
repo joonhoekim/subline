@@ -897,6 +897,7 @@ pub static PAGES: &[Page] = &[
                 keys: &[
                     "lock.style",
                     "lock.notification_summary",
+                    "lock.blur",
                     "lock.power_menu",
                     "lock.idle_off",
                     "lock.panel_idle",

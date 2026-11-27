@@ -229,13 +229,7 @@ pub fn layout(style: &Style, m: &Model, view: Rectangle<i32, Logical>) -> Items 
         )),
         Background::Wallpaper | Background::Dim => {
             if style.background == Background::Dim {
-                items.push((
-                    Item::Solid {
-                        rect: view,
-                        color: [0, 0, 0, 255],
-                    },
-                    0.45,
-                ));
+                items.push((Item::Shade { rect: view }, 1.0));
             }
             items.push((
                 Item::Wallpaper {

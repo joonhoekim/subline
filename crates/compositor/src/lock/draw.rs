@@ -93,7 +93,23 @@ pub enum Item {
         rect: Rectangle<i32, Logical>,
         color: [u8; 4],
     },
+    /// What lies behind `rect` darkened by `DIM`, and blurred where `lock.blur` asks and the GPU
+    /// draws.
+    Shade { rect: Rectangle<i32, Logical> },
 }
+
+/// How dark a shade is.
+const DIM: f32 = 0.45;
+
+/// A shade's blur, as glass that only blurs.
+const FROST: subline_look::Glass = subline_look::Glass {
+    material: subline_look::Material::Frosted,
+    blur: 20.0,
+    refraction: 0.0,
+    rim: 0.0,
+    opacity: 0.0,
+    fallback: "",
+};
 
 /// Each item with its opacity, the topmost first.
 pub type Items = Vec<(Item, f32)>;
@@ -148,17 +164,9 @@ pub fn dusk(rect: Rectangle<i32, Logical>) -> Item {
     }
 }
 
-/// The background picture, or the evening sky; darkened by `dim` (0..1).
-pub fn backdrop(items: &mut Items, view: Rectangle<i32, Logical>, dim: f32) {
-    if dim > 0.0 {
-        items.push((
-            Item::Solid {
-                rect: view,
-                color: [0, 0, 0, 255],
-            },
-            dim.min(1.0),
-        ));
-    }
+/// The background picture, or the evening sky; shaded as far as `shade` (0..1).
+pub fn backdrop(items: &mut Items, view: Rectangle<i32, Logical>, shade: f32) {
+    items.push((Item::Shade { rect: view }, shade.min(1.0)));
     items.push((
         Item::Wallpaper {
             rect: view,
@@ -385,6 +393,8 @@ pub struct Tools<'a, R: smithay::backend::renderer::Renderer> {
     /// The display's background picture, when it has one.
     pub wallpaper:
         &'a mut dyn FnMut(&mut R, Rectangle<i32, Logical>, f32) -> Option<ShellElement<R>>,
+    /// `lock.blur`: a shade blurs what it darkens.
+    pub blur: bool,
 }
 
 /// What a lock text of `size` is set at, before the text scale `ts`: a style sizes its text by
@@ -544,6 +554,21 @@ where
                     tools.solids.nth(solid, rect, color, scale, alpha),
                 ));
                 solid += 1;
+            }
+            Item::Shade { rect } => {
+                out.push(ShellElement::Solid(tools.solids.nth(
+                    solid,
+                    rect,
+                    [0.0, 0.0, 0.0, 1.0],
+                    scale,
+                    alpha * DIM,
+                )));
+                solid += 1;
+                if tools.blur {
+                    out.push(ShellElement::Glass(crate::glass::GlassSlot::new(
+                        rect, 0, [0; 4], alpha, 0, FROST, scale,
+                    )));
+                }
             }
         }
     }

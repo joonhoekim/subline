@@ -292,7 +292,7 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
         );
     }
 
-    draw::backdrop(&mut items, view, 0.45);
+    draw::backdrop(&mut items, view, 1.0);
     items
 }
 

@@ -386,6 +386,7 @@ pub static KNOBS: &[Knob] = &[
     flag("lock.on_sleep", || tr!("setting-lock-on-sleep"), true, || tr!("setting-lock-on-sleep-about")),
     text("lock.style", || tr!("setting-lock-style"), "e", || tr!("setting-lock-style-about")),
     flag("lock.notification_summary", || tr!("setting-lock-notification-summary"), false, || tr!("setting-lock-notification-summary-about")),
+    flag("lock.blur", || tr!("setting-lock-blur"), false, || tr!("setting-lock-blur-about")),
     text("lock.command", || tr!("setting-lock-command"), "", || tr!("setting-lock-command-about")),
     number("lock.idle_off", || tr!("setting-lock-idle-off"), 30.0, 0.0, 120.0, Unit::Seconds, || tr!("setting-lock-idle-off-about")),
     number("lock.panel_idle", || tr!("setting-lock-panel-idle"), 0.0, 0.0, 300.0, Unit::Seconds, || tr!("setting-lock-panel-idle-about")),
