@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::ControlFlow};
 
 use crate::{
     Edge, EdgeAction, EdgeChange, EdgeDrag, EdgeOutcome, EdgeZone, Ladder, Splits, TouchEvent,
@@ -334,54 +334,111 @@ impl Recognizer {
             TouchEvent::Frame => {}
             TouchEvent::Cancel => self.fingers.clear(),
         }
-
-        let window = self.config.decision_window_us;
-        let mut side = None;
-        if let TouchEvent::Down { slot, x, y } = event {
-            self.candidate_to_app(&mut out);
-            let idle = matches!(self.state, State::Idle);
-            let beside = match self.state {
-                State::Observing { first_down_us } => t_us > first_down_us + window,
-                State::AppOnly => true,
-                _ => false,
-            };
-            match self.edge_at(x, y).filter(|_| self.edge.is_none()) {
-                Some(zone) if zone.edge == Edge::Top && (idle || beside) => {
-                    let Some(action) = self.config.action_of(zone) else {
-                        unreachable!()
-                    };
-                    let drag = EdgeDrag::new(Edge::Top, action, t_us, (x, y), &self.config);
-                    out.extend([
-                        Output::EdgeBegin {
-                            edge: Edge::Top,
-                            zone: zone.zone,
-                            action,
-                            along: x,
-                        },
-                        Output::EdgeUpdate {
-                            progress: drag.progress(&self.config),
-                        },
-                    ]);
-                    self.edge = Some(EdgeFinger::Drag { slot, drag });
-                    if idle {
-                        self.state = State::Draining;
-                    }
-                    return out;
-                }
-                Some(zone) if beside => {
-                    self.edge = Some(EdgeFinger::Candidate {
-                        zone,
-                        slot,
-                        start: (x, y),
-                        at: (x, y),
-                        down_us: t_us,
-                    });
-                    return out;
-                }
-                edge if idle => side = edge,
-                _ => {}
-            }
+        let side = match event {
+            TouchEvent::Down { slot, x, y } => match self.landed(t_us, (slot, x, y), &mut out) {
+                ControlFlow::Break(()) => return out,
+                ControlFlow::Continue(side) => side,
+            },
+            TouchEvent::Motion { .. }
+            | TouchEvent::Up { .. }
+            | TouchEvent::Frame
+            | TouchEvent::Cancel => None,
+        };
+        if self.edge_finger(t_us, event, &mut out).is_break() {
+            return out;
         }
+        if matches!(
+            self.state,
+            State::Idle
+                | State::Observing { .. }
+                | State::Candidate { .. }
+                | State::SideCandidate { .. }
+                | State::AppOnly
+        ) {
+            self.forward(t_us, event, &mut out);
+        }
+        let forwarded = out.len();
+
+        let state = std::mem::replace(&mut self.state, State::Idle);
+        self.state = self.step(state, t_us, event, side, forwarded, &mut out);
+        // Reset only on the frame that closes the last lift, so that frame follows the old owner.
+        if event == TouchEvent::Frame && self.fingers.is_empty() {
+            self.state = State::Idle;
+            self.edge = None;
+        }
+        if self.fingers.is_empty() && matches!(event, TouchEvent::Frame | TouchEvent::Cancel) {
+            self.held.clear();
+            self.sent.clear();
+        }
+        out
+    }
+
+    /// A finger lands. At an edge, away from the app's fingers, it is the edge finger's: taken
+    /// (the top at once, another edge as a candidate). Otherwise, landing alone, the zone it
+    /// landed in, for the state to weigh.
+    fn landed(
+        &mut self,
+        t_us: u64,
+        (slot, x, y): (u32, f64, f64),
+        out: &mut Vec<Output>,
+    ) -> ControlFlow<(), Option<EdgeZone>> {
+        self.candidate_to_app(out);
+        let window = self.config.decision_window_us;
+        let idle = matches!(self.state, State::Idle);
+        let beside = match self.state {
+            State::Observing { first_down_us } => t_us > first_down_us + window,
+            State::AppOnly => true,
+            State::Idle
+            | State::Candidate { .. }
+            | State::Swiping { .. }
+            | State::SideCandidate { .. }
+            | State::Draining => false,
+        };
+        match self.edge_at(x, y).filter(|_| self.edge.is_none()) {
+            Some(zone) if zone.edge == Edge::Top && (idle || beside) => {
+                let Some(action) = self.config.action_of(zone) else {
+                    unreachable!()
+                };
+                let drag = EdgeDrag::new(Edge::Top, action, t_us, (x, y), &self.config);
+                out.extend([
+                    Output::EdgeBegin {
+                        edge: Edge::Top,
+                        zone: zone.zone,
+                        action,
+                        along: x,
+                    },
+                    Output::EdgeUpdate {
+                        progress: drag.progress(&self.config),
+                    },
+                ]);
+                self.edge = Some(EdgeFinger::Drag { slot, drag });
+                if idle {
+                    self.state = State::Draining;
+                }
+                return ControlFlow::Break(());
+            }
+            Some(zone) if beside => {
+                self.edge = Some(EdgeFinger::Candidate {
+                    zone,
+                    slot,
+                    start: (x, y),
+                    at: (x, y),
+                    down_us: t_us,
+                });
+                return ControlFlow::Break(());
+            }
+            edge if idle => ControlFlow::Continue(edge),
+            _ => ControlFlow::Continue(None),
+        }
+    }
+
+    /// The one finger at an edge moves on: whether it took the event.
+    fn edge_finger(
+        &mut self,
+        t_us: u64,
+        event: TouchEvent,
+        out: &mut Vec<Output>,
+    ) -> ControlFlow<()> {
         match (self.edge.take(), event) {
             (Some(EdgeFinger::Drag { .. }), TouchEvent::Cancel) => {
                 out.push(Output::EdgeEnd {
@@ -401,14 +458,14 @@ impl Recognizer {
                     progress: drag.progress(&self.config),
                 });
                 self.edge = Some(EdgeFinger::Drag { slot, drag });
-                return out;
+                return ControlFlow::Break(());
             }
             (Some(EdgeFinger::Drag { slot, mut drag }), TouchEvent::Up { slot: s })
                 if s == slot =>
             {
                 let (outcome, velocity) = drag.release(&self.config);
                 out.push(Output::EdgeEnd { outcome, velocity });
-                return out;
+                return ControlFlow::Break(());
             }
             (
                 Some(EdgeFinger::Candidate {
@@ -427,16 +484,16 @@ impl Recognizer {
                     at: (x, y),
                     down_us,
                 });
-                return out;
+                return ControlFlow::Break(());
             }
             (Some(finger @ EdgeFinger::Candidate { slot, .. }), TouchEvent::Up { slot: s })
                 if s == slot =>
             {
                 self.edge = Some(finger);
-                self.candidate_to_app(&mut out);
-                self.send(event, &mut out);
+                self.candidate_to_app(out);
+                self.send(event, out);
                 self.sent.remove(&slot);
-                return out;
+                return ControlFlow::Break(());
             }
             (
                 Some(EdgeFinger::Candidate {
@@ -451,7 +508,7 @@ impl Recognizer {
                 let (inward, along) = self.from_edge(zone.edge, start, at);
                 let moved = inward.hypot(along) > self.config.move_threshold_mm;
                 if moved && inward > along.abs() {
-                    let drag = self.edge_drag(zone, down_us, start, t_us, at, &mut out);
+                    let drag = self.edge_drag(zone, down_us, start, t_us, at, out);
                     self.edge = Some(EdgeFinger::Drag { slot, drag });
                 } else {
                     self.edge = Some(EdgeFinger::Candidate {
@@ -462,26 +519,27 @@ impl Recognizer {
                         down_us,
                     });
                     if moved {
-                        self.candidate_to_app(&mut out);
+                        self.candidate_to_app(out);
                     }
                 }
             }
             (finger, _) => self.edge = finger,
         }
-        if matches!(
-            self.state,
-            State::Idle
-                | State::Observing { .. }
-                | State::Candidate { .. }
-                | State::SideCandidate { .. }
-                | State::AppOnly
-        ) {
-            self.forward(t_us, event, &mut out);
-        }
-        let forwarded = out.len();
+        ControlFlow::Continue(())
+    }
 
-        let state = std::mem::replace(&mut self.state, State::Idle);
-        self.state = match (state, event) {
+    /// What the fingers but the edge's are now, after `event`. `side`: the zone a lone finger
+    /// landed in; `forwarded`: where in `out` what went to the app for this event ends.
+    fn step(
+        &mut self,
+        state: State,
+        t_us: u64,
+        event: TouchEvent,
+        side: Option<EdgeZone>,
+        forwarded: usize,
+        out: &mut Vec<Output>,
+    ) -> State {
+        match (state, event) {
             (State::Swiping { delta, .. }, TouchEvent::Cancel) => {
                 out.push(Output::SwipeEnd {
                     delta,
@@ -522,13 +580,13 @@ impl Recognizer {
                         first_down_us,
                     }
                 } else if inward > along.abs() {
-                    self.take_from_app(&mut out);
-                    let drag = self.edge_drag(zone, first_down_us, start, t_us, now, &mut out);
+                    self.take_from_app(out);
+                    let drag = self.edge_drag(zone, first_down_us, start, t_us, now, out);
                     self.edge = Some(EdgeFinger::Drag { slot, drag });
                     State::Draining
                 } else {
                     // Along the edge (a scrollbar, a slider) or outward: the app's.
-                    self.flush_held(forwarded, &mut out);
+                    self.flush_held(forwarded, out);
                     State::AppOnly
                 }
             }
@@ -593,7 +651,7 @@ impl Recognizer {
                         let delta = self.measured(measure, &slots, start);
                         let mut tracker = VelocityTracker::new(self.config.velocity_window_us);
                         tracker.push(t_us, delta);
-                        self.take_from_app(&mut out);
+                        self.take_from_app(out);
                         out.extend([begin, Output::SwipeUpdate { delta }]);
                         State::Swiping {
                             slots,
@@ -612,7 +670,7 @@ impl Recognizer {
                 }
             }
             (State::Candidate { slots, .. }, TouchEvent::Up { slot }) if slots.contains(&slot) => {
-                self.flush_held(forwarded, &mut out);
+                self.flush_held(forwarded, out);
                 State::AppOnly
             }
 
@@ -653,17 +711,7 @@ impl Recognizer {
                 State::Draining
             }
             (state, _) => state,
-        };
-        // Reset only on the frame that closes the last lift, so that frame follows the old owner.
-        if event == TouchEvent::Frame && self.fingers.is_empty() {
-            self.state = State::Idle;
-            self.edge = None;
         }
-        if self.fingers.is_empty() && matches!(event, TouchEvent::Frame | TouchEvent::Cancel) {
-            self.held.clear();
-            self.sent.clear();
-        }
-        out
     }
 
     /// The zone a touch landed in, if it does something. Where bands meet at a corner the top
