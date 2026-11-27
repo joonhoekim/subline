@@ -203,6 +203,7 @@ impl Subline {
                         self.pen_cursor(target.is_some(), pos, event.time());
                     }
                     ProximityState::Out => {
+                        self.rotation.pen_down = false;
                         tool.proximity_out(
                             self,
                             &ProximityOutEvent {

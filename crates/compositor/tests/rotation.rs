@@ -177,3 +177,15 @@ fn a_pen_on_the_glass_holds_the_turn_until_it_lifts() {
         (transform(&compositor) == "270").then_some(())
     });
 }
+
+#[test]
+fn a_pen_that_leaves_range_with_its_tip_down_holds_the_turn_no_more() {
+    let compositor = Compositor::start("1520x952");
+    compositor.pen(PenKind::In, (0.5, 0.5), 0.0);
+    compositor.pen(PenKind::Down, (0.5, 0.5), 0.4);
+    compositor.pen(PenKind::Out, (0.5, 0.5), 0.0);
+    sensor(&compositor, "right-up");
+    wait_for("turned with no pen near", || {
+        (transform(&compositor) == "270").then_some(())
+    });
+}
