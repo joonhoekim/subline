@@ -1135,7 +1135,7 @@ fn a_tap_on_the_top_bar_goes_to_what_it_shows_whatever_the_zone() {
 fn the_edge_zones_do_what_the_settings_bind_them_to() {
     let config = "version = 1\n[edges]\nleft.center = \"toggle-dock\"\nbottom.left = \"overview\"\nright.bottom = \"none\"\ntop.center = \"no-such-action\"\n";
     let compositor = Compositor::new("952x1520").config(config).start();
-    let _w = with_window(&compositor);
+    let w = with_window(&compositor);
     let from_left = |y: f64, step: f64| -> Vec<(u64, f64, f64)> {
         (0..6)
             .map(|i| (i * 16_000, 0.002 + step * i as f64, y))
@@ -1168,6 +1168,32 @@ fn the_edge_zones_do_what_the_settings_bind_them_to() {
         "the left edge's center does what it is bound to, once"
     );
     compositor.action(Action::ToggleDock);
+
+    // In the bound zone a tap and a drag along the edge (a scroll bar there) are the app's.
+    use std::sync::atomic::Ordering;
+    let (ups, cancels) = (
+        w.touch.ups.load(Ordering::Relaxed),
+        w.touch.cancels.load(Ordering::Relaxed),
+    );
+    compositor.replay_finger(&[(0, 0.002, 0.5)]);
+    common::wait_for("the tap in the app", || {
+        (w.touch.ups.load(Ordering::Relaxed) == ups + 1).then_some(())
+    });
+    let along: Vec<(u64, f64, f64)> = (0..12)
+        .map(|i| (i * 16_000, 0.002, 0.45 + 0.01 * i as f64))
+        .collect();
+    let motions = w.touch.motions.load(Ordering::Relaxed);
+    compositor.replay_finger(&along);
+    common::wait_for("the drag along the edge in the app", || {
+        (w.touch.ups.load(Ordering::Relaxed) == ups + 2).then_some(())
+    });
+    assert!(w.touch.motions.load(Ordering::Relaxed) > motions);
+    assert_eq!(w.touch.cancels.load(Ordering::Relaxed), cancels);
+    compositor.wait_still();
+    assert!(
+        !compositor.state().dock,
+        "neither did what the zone is bound to"
+    );
 
     compositor.replay_finger(&from_left(0.1, 0.04));
     compositor.wait_still();
