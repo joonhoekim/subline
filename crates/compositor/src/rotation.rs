@@ -51,8 +51,6 @@ pub struct Turning {
     pub turning: bool,
     /// Claims and releases the accelerometer, where there is one.
     pub accel: Option<std::sync::mpsc::Sender<crate::providers::accel::Command>>,
-    /// A pen's tip is on the glass.
-    pub pen_down: bool,
     /// The sensor's turn waits for the fingers and the pen to lift.
     waiting: bool,
     /// `rotation_follows` as it last was.
@@ -133,14 +131,14 @@ impl Subline {
         };
         // Under a finger or a pen the screen stays as it is: a stroke, a key, a drag are not
         // turned in the middle.
-        if !(self.touching() || self.rotation.pen_down) {
+        if !(self.touching() || self.pen_on_glass()) {
             self.set_rotation(rotation);
         } else if !std::mem::replace(&mut self.rotation.waiting, true) {
             use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
             let _ =
                 self.loop_handle
                     .insert_source(Timer::from_duration(AFTER_TOUCH), |_, _, state| {
-                        if state.touching() || state.rotation.pen_down {
+                        if state.touching() || state.pen_on_glass() {
                             return TimeoutAction::ToDuration(AFTER_TOUCH);
                         }
                         state.rotation.waiting = false;

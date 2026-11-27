@@ -42,13 +42,15 @@ pub struct Pen {
     going: std::collections::VecDeque<(Tablet, Vec<TabletToolDescriptor>)>,
 }
 
-/// Whether a tool is in range.
+/// Whether a tool is in range, and its tip on the glass.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum Range {
     /// None has come yet.
     #[default]
     Never,
-    In,
+    In {
+        tip: bool,
+    },
     /// The last one left then.
     Left(std::time::Instant),
 }
@@ -73,7 +75,7 @@ pub fn vrr_wanted(
 ) -> bool {
     let near = match range {
         Range::Never => false,
-        Range::In => true,
+        Range::In { .. } => true,
         Range::Left(at) => now.saturating_duration_since(at) < VRR_LINGERS,
     };
     always || (with_pen && pens && near)
@@ -126,7 +128,6 @@ impl Subline {
                 );
                 tool.frame(self, time);
                 self.pen_near(false);
-                self.rotation.pen_down = false;
                 self.pen_lift(time);
             }
         }
@@ -203,7 +204,6 @@ impl Subline {
                         self.pen_cursor(target.is_some(), pos, event.time());
                     }
                     ProximityState::Out => {
-                        self.rotation.pen_down = false;
                         tool.proximity_out(
                             self,
                             &ProximityOutEvent {
@@ -232,11 +232,14 @@ impl Subline {
                     return;
                 };
                 let time = event.time();
+                let Range::In { tip } = &mut self.input.pen.range else {
+                    return;
+                };
+                *tip = event.tip_state() == TabletToolTipState::Down;
                 self.input.pen.redraw = true;
                 match event.tip_state() {
                     // libinput carries the frame's position and pressure in the tip event itself.
                     TabletToolTipState::Down => {
-                        self.rotation.pen_down = true;
                         let Some(pos) = self.pen_position(&event) else {
                             return;
                         };
@@ -260,7 +263,6 @@ impl Subline {
                     }
                     // Lifted, the tool is over whatever is under it by now.
                     TabletToolTipState::Up => {
-                        self.rotation.pen_down = false;
                         if let Some(pos) = self.pen_position(&event) {
                             let axis = self.axis_frame(&event);
                             self.pen_moved(&tool, pos, axis, time, true);
@@ -459,7 +461,7 @@ impl Subline {
     /// the refresh is to go back to fixed, as nothing else may ask it to.
     fn pen_near(&mut self, near: bool) {
         self.input.pen.range = if near {
-            Range::In
+            Range::In { tip: false }
         } else {
             Range::Left(std::time::Instant::now())
         };
@@ -478,6 +480,10 @@ impl Subline {
                 },
             );
         }
+    }
+
+    pub fn pen_on_glass(&self) -> bool {
+        self.input.pen.range == Range::In { tip: true }
     }
 
     /// Whether `output`'s refresh is to vary now.
@@ -607,10 +613,13 @@ mod tests {
             "display.vrr: always"
         );
         assert!(
-            !vrr_wanted(false, false, true, Range::In, now),
+            !vrr_wanted(false, false, true, Range::In { tip: false }, now),
             "neither setting"
         );
-        assert!(vrr_wanted(false, true, true, Range::In, now), "in range");
+        assert!(
+            vrr_wanted(false, true, true, Range::In { tip: false }, now),
+            "in range"
+        );
         assert!(
             vrr_wanted(false, true, true, left, ms(500))
                 && !vrr_wanted(false, true, true, left, now + VRR_LINGERS),
@@ -621,7 +630,7 @@ mod tests {
             "no pen yet"
         );
         assert!(
-            !vrr_wanted(false, true, false, Range::In, now),
+            !vrr_wanted(false, true, false, Range::In { tip: false }, now),
             "not a display the pen is not on"
         );
     }
