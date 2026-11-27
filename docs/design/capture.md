@@ -19,7 +19,7 @@
 - **영역**은 디스플레이 하나 안이다(디스플레이를 넘는 사각형은 없다). 논리 좌표로 고르고, 그림은 그 디스플레이의 배율이다.
 - 영상의 모든 디스플레이는 녹화 프로그램(`wf-recorder`)이 할 수 없어 두지 않는다. 컴포지터가 직접 녹화하는 길은 [로드맵](roadmap.md)의 일이다 \[미결\].
 - 사진은 셸이 그린 그대로다(상단 바, 독). 캡처 모드의 덮개와 막대는 찍히지 않는다: 고르면 캡처 모드가 닫히고 그 프레임에서 찍는다.
-- **두 가지 그림**(`subline_ipc::Rendition`): 화면에 나간 그대로(**as shown**: 화면 셰이더, 성능 그래프 `perf overlay`, 커서까지)와 깨끗한 것(**clean**: 셰이더와 성능 그래프 없이, 커서는 청한 대로). as shown은 `subline msg screenshot --shown`과 `capture.shader`를 켠 셸의 사진이다. 나머지는 clean이다: 캡처 모드와 창 찍기, `subline msg shot`은 커서 없이, `subline msg screenshot`은 커서와 함께, 화면 공유 고르기의 축소판과 색 고르기의 그림은 커서 없이, 다른 프로그램의 화면 캡처는 그 클라이언트가 청한 대로(wlr-screencopy의 `overlay_cursor`, ext-image-copy-capture의 `paint_cursors`)다.
+- **두 가지 그림**(`subline_ipc::Rendition`): 화면에 나간 그대로(**as shown**: 화면 셰이더, 성능 그래프 `perf overlay`, 커서까지)와 깨끗한 것(**clean**: 셰이더와 성능 그래프 없이, 커서는 청한 대로). as shown은 `subline msg screenshot --shown`과 `capture.shader`를 켠 셸의 사진이다. 나머지는 clean이다: 캡처 모드와 창 찍기, `subline msg shot`은 커서 없이, `subline msg screenshot`은 커서와 함께, 화면 공유 고르기의 축소판과 색 고르기의 그림은 커서 없이, 다른 프로그램의 화면 캡처는 그 클라이언트가 청한 대로(wlr-screencopy의 `overlay_cursor`, ext-image-copy-capture의 `paint_cursors`)다. 셰이더만 든 셋째 그림과 셸 사진(캡처 모드, 창 찍기, `shot`)에 커서를 넣는 선택지는 두지 않는다: 성능 그래프는 켤 때만 보이는 진단이다.
 - **화면 셰이더**: 기본으로 사진은 셰이더를 거치기 전의 프레임이다(화면 캡처와 같다, [화면 색](color.md)). 설정 `capture.shader`를 켜면 셸에서 찍은 디스플레이·모든 디스플레이·영역 사진이 화면에 보이는 대로 셰이더를 거친다(GPU로 그리는 백엔드). 화면 색 가운데 그 디스플레이가 셰이더로 입히는 몫(반전, 하드웨어가 못 하는 행렬과 화이트 포인트)도 같은 패스라 함께 든다. 배율이 다른 디스플레이를 이을 때 셰이더를 거친 낮은 배율 디스플레이는 가까운 픽셀로 늘린다. 창 사진, 녹화, `subline msg shot`과 `screenshot`, 다른 프로그램의 화면 캡처(grim, wf-recorder, 포털)는 셰이더 없이 그대로다(화면 캡처에 셰이더를 넣는 것은 \[미결\]). `capture.shader`를 켠 사진은 as shown이라 성능 그래프와 커서도 든다.
 - 잠긴 동안은 캡처 모드가 열리지 않고, 열린 채 잠그면 닫힌다. 창 찍기는 잠긴 동안 비어 있다.
 
