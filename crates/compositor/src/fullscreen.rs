@@ -57,7 +57,7 @@ impl Subline {
         tracing::debug!(on, "fullscreen");
         if !on {
             if self.fullscreen.contains(window) {
-                self.window_turn(window);
+                self.window_morph(window);
             }
             self.fullscreen_forget(window);
             self.relayout();
@@ -69,7 +69,7 @@ impl Subline {
                 && self.output_of(window).and_then(|o| self.displays.index(&o)) != Some(i)
         });
         if !self.fullscreen.contains(window) && !moves {
-            self.window_turn(window);
+            self.window_morph(window);
         }
         if !self.fullscreen.contains(window) {
             self.fullscreen.push(window.clone());
@@ -124,7 +124,7 @@ impl Subline {
                 .cloned()
                 .collect::<Vec<_>>()
             {
-                self.window_turn(&window);
+                self.window_morph(&window);
             }
             self.desk_mut().fullscreen_laid = cell_view;
             self.loop_handle.insert_idle(|state| state.relayout());
@@ -209,7 +209,7 @@ impl Subline {
     }
 
     /// The fullscreen windows in front, as the cell view draws its windows: faded with a grid
-    /// change, moved as they spring and turning; behind them what closed ones left.
+    /// change, moved as they spring and morphing; behind them what closed ones left.
     pub fn fullscreen_elements<R>(
         &mut self,
         here: &Here,
@@ -248,8 +248,8 @@ impl Subline {
                 center + (geometry.loc - center).upscale(lean) + shift,
                 geometry.size.upscale(lean),
             );
-            if self.window_fades.turns(&window)
-                && let Some(rect) = self.window_fades.turned(
+            if self.window_fades.morphs(&window)
+                && let Some(rect) = self.window_fades.morphed(
                     &window,
                     Rectangle::new(
                         content.loc,
@@ -258,7 +258,7 @@ impl Subline {
                     now,
                 )
             {
-                elements.extend(crate::window_fades::turned_elements(
+                elements.extend(crate::window_fades::morphed_elements(
                     renderer, &window, rect, scale, alpha,
                 ));
                 continue;

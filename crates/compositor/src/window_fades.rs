@@ -1,8 +1,8 @@
 //! Windows come and go softly. One mapped without a launch card fades in, growing a little, once
 //! it has drawn; one closed leaves its last frame where it was drawn, fading and shrinking, not
 //! to be touched and told nothing. The windows that stay spring to their places (`tiles.rs`). One
-//! going fullscreen or back turns: its rectangle springs from where it was drawn to its new
-//! place, the buffer covering it. One asked a new size that is slow to draw it turns the same
+//! going fullscreen or back morphs: its rectangle springs from where it was drawn to its new
+//! place, the buffer covering it. One asked a new size that is slow to draw it morphs the same
 //! way once it is late, and its old look fades out over the new one when that comes.
 
 use std::time::{Duration, Instant};
@@ -47,11 +47,11 @@ pub struct WindowFades {
     /// Surfaces taken from a window whose surface went before its toplevel, as when its client
     /// is gone at once; the toplevel follows in the same dispatch.
     kept: Vec<(Window, Vec<Kept>)>,
-    turning: Vec<Turn>,
+    morphing: Vec<Morph>,
     resizing: Vec<Resize>,
 }
 
-/// How long a window may take to draw a new size before it turns to it.
+/// How long a window may take to draw a new size before it morphs to it.
 const LATE: Duration = Duration::from_millis(50);
 /// How long its content may take to follow the toplevel to the new size, and how long the old
 /// look takes to fade out over the new.
@@ -69,24 +69,24 @@ struct Resize {
     content: Vec<(WlSurface, Size<i32, Logical>)>,
     /// Once late: how far where it was drawn was from its new place (x, y, width, height), which
     /// it springs to and follows as that moves; and where it was drawn last.
-    turn: Option<([f64; 4], Reveal)>,
+    morph: Option<([f64; 4], Reveal)>,
     drawn: Option<Rectangle<f64, Logical>>,
-    /// Asked again as it turned: it turns on from where it was drawn last.
+    /// Asked again as it morphed: it morphs on from where it was drawn last.
     again: Option<Rectangle<f64, Logical>>,
-    /// Its look when it turned, and how big that was.
+    /// Its look when it morphed, and how big that was.
     picture: Textures<()>,
     size: Size<f64, Logical>,
     /// When the toplevel drew the new size, and when the old look started fading out over it.
     drew: Option<Instant>,
     fade: Option<Instant>,
-    /// Turning or fading still, as of the last tick or since.
+    /// Morphing or fading still, as of the last tick or since.
     moving: bool,
 }
 
 impl Resize {
-    /// Once turned, it fades out when its content drew the new size, or has been given time to.
+    /// Once morphed, it fades out when its content drew the new size, or has been given time to.
     fn follow(&mut self, now: Instant) {
-        if self.turn.is_none() || self.fade.is_some() {
+        if self.morph.is_none() || self.fade.is_some() {
             return;
         }
         if self.drew.is_none() && drew_asked(&self.window) {
@@ -116,7 +116,7 @@ impl Resize {
 
 /// A window going fullscreen or back: from the content's rectangle as it was drawn (screen,
 /// logical) to where it is laid out now.
-struct Turn {
+struct Morph {
     window: Window,
     from: Rectangle<f64, Logical>,
     reveal: Reveal,
@@ -200,17 +200,18 @@ impl WindowFades {
             None => w.alive(),
         });
         self.closing.retain_mut(|g| !g.reveal.settled(now, SETTLED));
-        self.turning
+        self.morphing
             .retain_mut(|t| t.window.alive() && !t.reveal.settled(now, SETTLED));
         self.resizing.retain_mut(|r| {
             r.follow(now);
-            let turned = r
-                .turn
+            let morphed = r
+                .morph
                 .as_mut()
                 .is_some_and(|(_, reveal)| !reveal.settled(now, SETTLED));
             let fading = r.fade.is_some() && r.faded(now) < 1.0;
-            r.moving =
-                turned || fading || (r.turn.is_some() && r.fade.is_none() && drew_asked(&r.window));
+            r.moving = morphed
+                || fading
+                || (r.morph.is_some() && r.fade.is_none() && drew_asked(&r.window));
             r.window.alive() && (r.moving || !drew_asked(&r.window))
         });
         self.kept.clear();
@@ -218,19 +219,19 @@ impl WindowFades {
 
     pub fn animating(&self) -> bool {
         !self.closing.is_empty()
-            || !self.turning.is_empty()
+            || !self.morphing.is_empty()
             || self.appearing.iter().any(|(_, r)| r.is_some())
             || self.resizing.iter().any(|r| r.moving)
     }
 
-    /// `window` was asked a new size. One already turning turns on from where it is drawn.
+    /// `window` was asked a new size. One already morphing morphs on from where it is drawn.
     pub fn asked(&mut self, window: &Window, now: Instant, omega: f64) {
         match self.resizing.iter_mut().find(|r| &r.window == window) {
             Some(r) => {
                 r.since = now;
                 r.content = content(window);
                 r.drew = None;
-                if r.turn.take().is_some() {
+                if r.morph.take().is_some() {
                     r.again = r.drawn;
                     r.fade = None;
                     r.moving = true;
@@ -241,7 +242,7 @@ impl WindowFades {
                 since: now,
                 omega,
                 content: content(window),
-                turn: None,
+                morph: None,
                 drawn: None,
                 again: None,
                 picture: Textures::default(),
@@ -254,7 +255,7 @@ impl WindowFades {
     }
 
     /// Where `window`, drawn at `drawn` and laid out at `laid` (screen, logical), is drawn as it
-    /// is late to draw its new size, and what shows there: its look when it turned covering the
+    /// is late to draw its new size, and what shows there: its look when it morphed covering the
     /// rectangle until its content drew the new size, then fading out over that.
     #[allow(clippy::too_many_arguments)]
     pub fn late_elements<R>(
@@ -271,7 +272,7 @@ impl WindowFades {
         R: Bake,
     {
         let r = self.resizing.iter_mut().find(|r| &r.window == window)?;
-        if r.turn.is_none() {
+        if r.morph.is_none() {
             let from = match r.again.take() {
                 Some(again) => again,
                 None if drew_asked(window) || now.duration_since(r.since) < LATE => return None,
@@ -285,13 +286,13 @@ impl WindowFades {
                 from.size.w - laid.size.w,
                 from.size.h - laid.size.h,
             ];
-            r.turn = Some((off, reveal));
+            r.morph = Some((off, reveal));
             r.moving = true;
             r.size = window.geometry().size.to_f64();
             picture(renderer, window, scale, R::kept(&mut r.picture));
         }
-        let (off, reveal) = r.turn.as_ref()?;
-        let rect = turning(laid, *off, 1.0 - reveal.value(now));
+        let (off, reveal) = r.morph.as_ref()?;
+        let rect = morph_rect(laid, *off, 1.0 - reveal.value(now));
         r.drawn = Some(rect);
         r.follow(now);
         let mut elements = Vec::new();
@@ -318,7 +319,7 @@ impl WindowFades {
                 (alpha * (1.0 - gone) as f32) as f64,
             ));
         }
-        elements.extend(turned_elements(renderer, window, rect, scale, alpha));
+        elements.extend(morphed_elements(renderer, window, rect, scale, alpha));
         Some((rect, elements))
     }
 
@@ -333,7 +334,7 @@ impl WindowFades {
             .filter_map(|w| {
                 self.resizing
                     .iter()
-                    .find(|r| &r.window == w && r.turn.is_some())
+                    .find(|r| &r.window == w && r.morph.is_some())
             })
             .map(|r| subline_ipc::Appearing {
                 id: crate::state::window_id(&r.window),
@@ -342,35 +343,35 @@ impl WindowFades {
             .collect()
     }
 
-    pub fn turns(&self, window: &Window) -> bool {
-        self.turning.iter().any(|t| &t.window == window)
+    pub fn morphs(&self, window: &Window) -> bool {
+        self.morphing.iter().any(|t| &t.window == window)
     }
 
-    /// Where `window`, laid out at `content` (screen, logical), is drawn while it turns.
-    pub fn turned(
+    /// Where `window`, laid out at `content` (screen, logical), is drawn while it morphs.
+    pub fn morphed(
         &self,
         window: &Window,
         content: Rectangle<f64, Logical>,
         now: Instant,
     ) -> Option<Rectangle<f64, Logical>> {
-        let turn = self.turning.iter().find(|t| &t.window == window)?;
-        let t = turn.reveal.value(now);
+        let morph = self.morphing.iter().find(|t| &t.window == window)?;
+        let t = morph.reveal.value(now);
         let mix = |a: f64, b: f64| a + (b - a) * t;
-        let (a, b) = (turn.from, content);
+        let (a, b) = (morph.from, content);
         Some(Rectangle::new(
             (mix(a.loc.x, b.loc.x), mix(a.loc.y, b.loc.y)).into(),
             (mix(a.size.w, b.size.w), mix(a.size.h, b.size.h)).into(),
         ))
     }
 
-    /// How far each window of `windows` turning is, in thousandths.
-    pub fn turning_state<'a>(
+    /// How far each window of `windows` morphing is, in thousandths.
+    pub fn morphing_state<'a>(
         &self,
         windows: impl Iterator<Item = &'a Window>,
         now: Instant,
     ) -> Vec<subline_ipc::Appearing> {
         windows
-            .filter_map(|w| self.turning.iter().find(|t| &t.window == w))
+            .filter_map(|w| self.morphing.iter().find(|t| &t.window == w))
             .map(|t| subline_ipc::Appearing {
                 id: crate::state::window_id(&t.window),
                 shown: (t.reveal.value(now).clamp(0.0, 1.0) * 1000.0).round() as u32,
@@ -533,9 +534,9 @@ fn picture<R>(
 }
 
 /// Where a window late to draw its new size is drawn: `k` of the way from where it is laid out
-/// back by `off` (x, y, width, height) to where it was drawn when it turned. Laid out smaller since
+/// back by `off` (x, y, width, height) to where it was drawn when it morphed. Laid out smaller since
 /// (its tile shrank again), the way back can take it past nothing: no smaller than that.
-fn turning(laid: Rectangle<f64, Logical>, off: [f64; 4], k: f64) -> Rectangle<f64, Logical> {
+fn morph_rect(laid: Rectangle<f64, Logical>, off: [f64; 4], k: f64) -> Rectangle<f64, Logical> {
     Rectangle::new(
         (laid.loc.x + off[0] * k, laid.loc.y + off[1] * k).into(),
         (
@@ -555,9 +556,9 @@ pub fn laid_size(window: &Window) -> smithay::utils::Size<f64, Logical> {
     asked.unwrap_or(window.geometry().size).to_f64()
 }
 
-/// `window` drawn into `rect` (screen, logical) as it turns: its buffer covering the rectangle
+/// `window` drawn into `rect` (screen, logical) as it morphs: its buffer covering the rectangle
 /// around its middle, cut to it.
-pub fn turned_elements<R>(
+pub fn morphed_elements<R>(
     renderer: &mut R,
     window: &Window,
     rect: Rectangle<f64, Logical>,
@@ -593,7 +594,7 @@ where
                 crop,
             )
         })
-        .map(ShellElement::Turned)
+        .map(ShellElement::Morphed)
         .collect()
 }
 
@@ -715,7 +716,7 @@ impl Subline {
         })?;
         let rect = self
             .window_fades
-            .turned(
+            .morphed(
                 window,
                 Rectangle::new(rect.loc + shift, rect.size),
                 Instant::now(),
@@ -727,7 +728,7 @@ impl Subline {
         reveal.aim(false, Instant::now(), self.recognizer.config.spring_omega);
         self.window_fades.appearing.retain(|(w, _)| w != window);
         let output = self.displays.list[display].output.clone();
-        self.window_fades.turning.retain(|t| &t.window != window);
+        self.window_fades.morphing.retain(|t| &t.window != window);
         self.window_fades.resizing.retain(|r| &r.window != window);
         Some((
             display,
@@ -759,11 +760,11 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// `window` was asked a new size: it turns to it if it is late to draw it. Reduce motion
-    /// leaves it as it is, and one not drawn yet or turning already has nothing to turn from.
+    /// `window` was asked a new size: it morphs to it if it is late to draw it. Reduce motion
+    /// leaves it as it is, and one not drawn yet or morphing already has nothing to morph from.
     pub fn window_resized(&mut self, window: &Window) {
         if crate::motion::reduced()
-            || self.window_fades.turns(window)
+            || self.window_fades.morphs(window)
             || self.window_fades.waits(window)
             || window.geometry().is_empty()
         {
@@ -779,9 +780,9 @@ impl Subline {
             });
     }
 
-    /// `window` is about to go fullscreen or back: it turns from where it is drawn now, on the
+    /// `window` is about to go fullscreen or back: it morphs from where it is drawn now, on the
     /// display showing its grid. Reduce motion leaves it to jump.
-    pub fn window_turn(&mut self, window: &Window) {
+    pub fn window_morph(&mut self, window: &Window) {
         if crate::motion::reduced() {
             return;
         }
@@ -803,12 +804,12 @@ impl Subline {
         let now = Instant::now();
         let from = self
             .window_fades
-            .turned(window, drawn, now)
+            .morphed(window, drawn, now)
             .unwrap_or(drawn);
         let mut reveal = Reveal::at(0.0);
         reveal.aim(true, now, self.recognizer.config.spring_omega);
-        self.window_fades.turning.retain(|t| &t.window != window);
-        self.window_fades.turning.push(Turn {
+        self.window_fades.morphing.retain(|t| &t.window != window);
+        self.window_fades.morphing.push(Morph {
             window: window.clone(),
             from,
             reveal,
@@ -821,15 +822,15 @@ impl Subline {
 mod tests {
     use super::*;
 
-    /// tests/random.rs found it: a window that turned growing (drawn 200 high, laid out 900) and
+    /// tests/random.rs found it: a window that morphed growing (drawn 200 high, laid out 900) and
     /// was then laid out 100 high went to a height below nothing on its way back.
     #[test]
-    fn a_window_laid_out_smaller_mid_turn_is_no_smaller_than_nothing() {
+    fn a_window_laid_out_smaller_mid_morph_is_no_smaller_than_nothing() {
         let laid = Rectangle::new((0.0, 0.0).into(), (400.0, 100.0).into());
         let off = [0.0, 0.0, -100.0, -700.0];
-        let rect = turning(laid, off, 0.3);
+        let rect = morph_rect(laid, off, 0.3);
         assert_eq!((rect.size.w, rect.size.h), (370.0, 0.0));
-        let back = turning(laid, [0.0, 0.0, 0.0, 100.0], 0.5);
+        let back = morph_rect(laid, [0.0, 0.0, 0.0, 100.0], 0.5);
         assert_eq!(back.size.h, 150.0);
     }
 }

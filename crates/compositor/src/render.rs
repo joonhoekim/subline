@@ -25,9 +25,9 @@ smithay::backend::renderer::element::render_elements! {
     Cropped = CropRenderElement<MemoryRenderBufferRenderElement<R>>,
     Baked = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
     Kept = RescaleRenderElement<TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>>,
-    Turned = CropRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>,
+    Morphed = CropRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>,
     Sharp = crate::sharp::Sharp<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>,
-    SharpTurned = CropRenderElement<crate::sharp::Sharp<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>>,
+    SharpMorphed = CropRenderElement<crate::sharp::Sharp<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>>,
     Glass = crate::glass::GlassSlot,
     Shaded = crate::osk::shader::Shaded<TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>>,
     ShadedFill = crate::osk::shader::ShadedFill,
@@ -240,18 +240,18 @@ impl Subline {
                 content.loc,
                 crate::window_fades::laid_size(&window).upscale(zoom),
             );
-            let turned = window_fades
-                .turns(&window)
-                .then(|| window_fades.turned(&window, laid, now))
+            let morphed = window_fades
+                .morphs(&window)
+                .then(|| window_fades.morphed(&window, laid, now))
                 .flatten();
-            let late = turned
+            let late = morphed
                 .is_none()
                 .then(|| {
                     window_fades
                         .late_elements(renderer, &window, content, laid, scale.x, alpha, now)
                 })
                 .flatten();
-            let content = turned
+            let content = morphed
                 .or(late.as_ref().map(|(rect, _)| *rect))
                 .unwrap_or(content);
             let lit = Instant::now();
@@ -273,8 +273,8 @@ impl Subline {
                 line.extend(focus_line)
             }
             elements.extend(dim);
-            if let Some(rect) = turned {
-                elements.extend(crate::window_fades::turned_elements(
+            if let Some(rect) = morphed {
+                elements.extend(crate::window_fades::morphed_elements(
                     renderer, &window, rect, scale.x, alpha,
                 ));
                 under_dialogs = if dialog {
@@ -558,9 +558,9 @@ where
                 scale,
                 crop,
             )
-            .map(ShellElement::SharpTurned),
+            .map(ShellElement::SharpMorphed),
             None => {
-                CropRenderElement::from_element(rescale(e), scale, crop).map(ShellElement::Turned)
+                CropRenderElement::from_element(rescale(e), scale, crop).map(ShellElement::Morphed)
             }
         }),
     );

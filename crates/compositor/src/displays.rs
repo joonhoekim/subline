@@ -1410,7 +1410,7 @@ impl Subline {
                         .closing_state(&self.displays.list[i].output, self.frame),
                     turning: self
                         .window_fades
-                        .turning_state(self.grids.get(grid).windows(), self.frame),
+                        .morphing_state(self.grids.get(grid).windows(), self.frame),
                     late: self
                         .window_fades
                         .late_state(self.grids.get(grid).windows(), self.frame),
