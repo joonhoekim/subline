@@ -147,3 +147,32 @@ fn questions_draw_nothing() {
         assert!(drawn <= 1, "{name} drew {drawn} frames for questions");
     }
 }
+
+/// With the screen off no display draws, whatever asks it to, as on the device; on again, they
+/// draw. Each request is answered on a later turn of the loop than the one before, and a turn
+/// draws what it was asked before it waits: the action's frame would be in the count.
+#[test]
+fn nothing_is_drawn_while_the_screen_is_off() {
+    let compositor = Compositor::start("1520x952,1280x720");
+    compositor.wait_still();
+    compositor.advance(300.0);
+    assert!(compositor.state().screen_off);
+    compositor.perf(PerfCommand::On);
+    let before = compositor.perf(PerfCommand::Status);
+    compositor.action(Action::Home);
+    compositor.state();
+    let off = compositor.perf(PerfCommand::Status);
+    for name in ["headless", "headless-2"] {
+        assert_eq!(
+            frames_of(&off, name),
+            frames_of(&before, name),
+            "{name} drew with the screen off"
+        );
+    }
+    compositor.pointer_by(4.0, 4.0);
+    assert!(!compositor.state().screen_off);
+    wait_for("a frame once the screen is on", || {
+        let status = compositor.perf(PerfCommand::Status);
+        (frames_of(&status, "headless") > frames_of(&off, "headless")).then_some(())
+    });
+}

@@ -198,12 +198,19 @@ impl Backend {
         }
     }
 
-    /// Whether frames reach the screen now: not while the session is elsewhere or the screen
-    /// is off, when the shell stands still too.
-    pub fn live(&self, sub: &Subline) -> bool {
+    /// Whether frames reach the screen now: not while the session is elsewhere.
+    pub fn live(&self) -> bool {
         match self {
-            Self::Udev(udev) => udev.live() && !sub.power.display_off,
-            _ => true,
+            Self::Udev(udev) => udev.live(),
+            Self::Headless(_) => true,
+        }
+    }
+
+    /// The screen is off: what `output` showed is let go of.
+    pub fn blank(&mut self, output: &Output) {
+        match self {
+            Self::Udev(udev) => udev.blank(output),
+            Self::Headless(_) => {}
         }
     }
 

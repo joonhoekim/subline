@@ -51,8 +51,7 @@ impl Live {
             .map(|f| f - b);
         self.settle();
         self.shot("screen-back");
-        // A test compositor draws for its screenshots whether its screen is on or not.
-        if off > 1 && self.drm()? {
+        if off > 1 {
             return Err(format!("{off} frames drawn in 2 s with the screen off"));
         }
         let on = on?;

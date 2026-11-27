@@ -22,6 +22,22 @@ use crate::{
 };
 
 impl Udev {
+    /// The screen off: `output`'s CRTC shows nothing, once.
+    pub fn blank(&mut self, output: &Output) {
+        if !self.drm.is_active() {
+            return;
+        }
+        let Some(surface) = self.surfaces.iter_mut().find(|s| &s.output == output) else {
+            return;
+        };
+        if !surface.blanked {
+            surface.blanked = true;
+            if let Err(err) = surface.compositor.clear() {
+                tracing::warn!(?err, "screen off");
+            }
+        }
+    }
+
     /// The frame on its way to `crtc` was shown: whose it was.
     pub fn frame_submitted(&mut self, crtc: crtc::Handle) -> Option<Output> {
         let surface = self.surfaces.iter_mut().find(|s| s.crtc == crtc)?;
@@ -59,15 +75,6 @@ impl Udev {
         let Some(surface) = surfaces.iter_mut().find(|s| &s.output == output) else {
             return Rendered::skipped();
         };
-        if sub.power.display_off {
-            if !surface.blanked {
-                surface.blanked = true;
-                if let Err(err) = surface.compositor.clear() {
-                    tracing::warn!(?err, "screen off");
-                }
-            }
-            return Rendered::skipped();
-        }
         if surface.blanked {
             surface.blanked = false;
             surface.compositor.reset_buffers();

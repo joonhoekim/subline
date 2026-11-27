@@ -175,9 +175,14 @@ impl State {
     /// One frame of `output`: the stages it has, its elements, the screen.
     fn redraw(&mut self, output: &Output) {
         let State { backend, sub } = self;
-        if !backend.live(sub) {
-            let rendered = backend.render(sub, output);
-            sub.frame_rendered(output, rendered, Duration::ZERO);
+        // Neither with the screen off nor with the session elsewhere is anything drawn, and the
+        // shell stands still meanwhile.
+        let off = sub.power.display_off;
+        if off || !backend.live() {
+            if off {
+                backend.blank(output);
+            }
+            sub.frame_rendered(output, Rendered::skipped(), Duration::ZERO);
             return;
         }
         let began = Instant::now();

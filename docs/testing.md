@@ -114,7 +114,7 @@ tools/device-check.sh --intrusive --skip vt,lock
 | restore | 연 창을 `close-window`로 닫고 mpv를 끝낸다. 패널·독·오버뷰를 닫고 처음 격자·칸·보기(오버뷰도)로, 열려 있던 control center·패널·독을 다시 열고 한글이었으면 한글로, 화면이 꺼져 있었으면 다시 끈다. perf를 원래대로 | 창 목록, 보기, control center, 패널, 한/영이 처음과 같고 패널 회전도 같다. `session.json`이 다르면 적는다 |
 | relock | 처음에 잠겨 있었으면 `loginctl lock-session` | 다시 잠긴다 |
 
-VT·화면 끄기의 프레임 확인과 perf 기준은 기기의 세션(dmabuf를 내놓고 headless 디스플레이가 없는 것)에서만 판정한다. 시험용 컴포지터는 스크린샷을 위해 언제나 그리기 때문이다. VT 바꾸기는 기기의 세션이 아니면 하지 않는다(시험용 컴포지터 밑에서 VT를 바꾸면 주인의 화면을 가져간다). mpv에는 출력 방식을 정해 준다: dmabuf가 있으면 Wayland GPU 문맥, 없으면 공유 메모리. 맡겨 두면 GPU가 안 될 때 mpv가 drm 문맥으로 내려가 패널을 직접 잡으려 한다.
+VT 바꾸기의 프레임 확인과 perf 기준은 기기의 세션(dmabuf를 내놓고 headless 디스플레이가 없는 것)에서만 판정한다. 화면을 끈 동안은 시험용 컴포지터도 기기처럼 그리지 않으므로 화면 끄기의 프레임은 어디서나 판정한다. VT 바꾸기는 기기의 세션이 아니면 하지 않는다(시험용 컴포지터 밑에서 VT를 바꾸면 주인의 화면을 가져간다). mpv에는 출력 방식을 정해 준다: dmabuf가 있으면 Wayland GPU 문맥, 없으면 공유 메모리. 맡겨 두면 GPU가 안 될 때 mpv가 drm 문맥으로 내려가 패널을 직접 잡으려 한다.
 
 운전 단계를 기기 밖에서 시험할 때는 headless subline에 `--via replay`로 돌린다: 같은 trace를 IPC `replay`로, 키를 IPC `key`로 넣는다. uinput만 빠진다(그것은 아래 자체 시험이 본다).
 
