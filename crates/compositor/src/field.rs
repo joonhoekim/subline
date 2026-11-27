@@ -1,5 +1,6 @@
 //! The shell's own text field (greeter password, home search); while focused it takes typing
-//! instead of an app's text input.
+//! instead of an app's text input. The greeter's password is typed into a `Secret`, as the
+//! lock's: it is never a `String`, copied or pasted into.
 
 use std::io::{Read, Write};
 
@@ -12,11 +13,11 @@ use smithay::{
 };
 use subline_osk_layout::code;
 
-use crate::state::Subline;
+use crate::{lock::Secret, state::Subline};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
-    /// The greeter's: shown as dots, never composed or copied; Enter logs in.
+    /// The greeter's: shown as dots, never composed, copied or pasted into; Enter logs in.
     Password,
     Search,
     /// A Wi-Fi network's, on the card that joins it: secret as the greeter's; Enter joins.
@@ -30,7 +31,7 @@ pub enum Purpose {
 #[derive(Debug)]
 pub struct Field {
     pub purpose: Purpose,
-    pub text: String,
+    typed: Typed,
     pub preedit: String,
     /// Enter was pressed, to act on once the keyboard is let go of: acting reaches back into it.
     submitted: bool,
@@ -38,11 +39,28 @@ pub struct Field {
     pub selected: bool,
 }
 
+#[derive(Debug)]
+enum Typed {
+    Text(String),
+    Secret(Secret),
+}
+
 impl Field {
     pub fn new(purpose: Purpose) -> Self {
+        Self::holding(purpose, String::new())
+    }
+
+    /// With `text` typed already; the greeter's password starts empty.
+    pub fn holding(purpose: Purpose, text: String) -> Self {
+        let typed = match purpose {
+            Purpose::Password => Typed::Secret(Secret::default()),
+            Purpose::Search | Purpose::WifiPassword | Purpose::WifiName | Purpose::Filter => {
+                Typed::Text(text)
+            }
+        };
         Self {
             purpose,
-            text: String::new(),
+            typed,
             preedit: String::new(),
             submitted: false,
             selected: false,
@@ -51,6 +69,61 @@ impl Field {
 
     pub fn secret(&self) -> bool {
         matches!(self.purpose, Purpose::Password | Purpose::WifiPassword)
+    }
+
+    /// What is typed, the letter being composed too; nothing for the greeter's password.
+    pub fn shown(&self) -> String {
+        match &self.typed {
+            Typed::Text(text) => format!("{text}{}", self.preedit),
+            Typed::Secret(_) => String::new(),
+        }
+    }
+
+    pub fn chars(&self) -> usize {
+        match &self.typed {
+            Typed::Text(text) => text.chars().count(),
+            Typed::Secret(secret) => secret.chars(),
+        }
+    }
+
+    pub fn password(&self) -> Option<&Secret> {
+        match &self.typed {
+            Typed::Text(_) => None,
+            Typed::Secret(secret) => Some(secret),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.selected = false;
+        match &mut self.typed {
+            Typed::Text(text) => text.clear(),
+            Typed::Secret(secret) => secret.clear(),
+        }
+    }
+
+    /// Typed at the end, over all of it while it is selected.
+    fn push(&mut self, typed: &str) {
+        if self.selected && !typed.is_empty() {
+            self.clear();
+        }
+        match &mut self.typed {
+            Typed::Text(text) => text.push_str(typed),
+            Typed::Secret(secret) => {
+                secret.push(typed);
+            }
+        }
+    }
+
+    fn backspace(&mut self) {
+        if self.selected {
+            return self.clear();
+        }
+        match &mut self.typed {
+            Typed::Text(text) => {
+                text.pop();
+            }
+            Typed::Secret(secret) => secret.pop(),
+        }
     }
 }
 
@@ -65,11 +138,10 @@ impl Subline {
         }
         match &mut self.field {
             Some(field) => {
-                if field.selected && !(commit.is_empty() && preedit.is_empty()) {
-                    field.text.clear();
-                    field.selected = false;
+                if field.selected && !preedit.is_empty() {
+                    field.clear();
                 }
-                field.text.push_str(commit);
+                field.push(commit);
                 field.preedit = preedit.to_owned();
                 self.request_redraw();
             }
@@ -95,7 +167,7 @@ impl Subline {
         };
         if ctrl('a') {
             if let Some(field) = &mut self.field {
-                field.selected = !field.secret() && !field.text.is_empty();
+                field.selected = !field.secret() && field.chars() > 0;
             }
             self.request_redraw();
             return;
@@ -112,25 +184,15 @@ impl Subline {
             return;
         }
         let Some(field) = &mut self.field else { return };
-        if field.selected && evdev == code::BACKSPACE {
-            field.text.clear();
-            field.selected = false;
-            self.request_redraw();
-            return;
-        }
         match evdev {
-            code::BACKSPACE => {
-                field.text.pop();
-            }
+            code::BACKSPACE => field.backspace(),
             code::ENTER => field.submitted = true,
             _ if mods.ctrl || mods.alt || mods.logo => {}
             _ => {
                 if let Some(c) = sym.key_char().filter(|c| !c.is_control()) {
-                    if field.selected {
-                        field.text.clear();
-                        field.selected = false;
-                    }
-                    field.text.push(c);
+                    let mut buf = [0u8; 4];
+                    field.push(c.encode_utf8(&mut buf));
+                    buf.fill(0);
                 }
             }
         }
@@ -156,12 +218,15 @@ impl Subline {
         if !field.selected || field.secret() {
             return;
         }
-        let text = std::mem::take(&mut field.text);
-        field.selected = false;
-        if !cut {
-            field.text.clone_from(&text);
-            field.selected = true;
-        }
+        let Typed::Text(text) = &mut field.typed else {
+            return;
+        };
+        let text = if cut {
+            field.selected = false;
+            std::mem::take(text)
+        } else {
+            text.clone()
+        };
         self.clipboard_set(text);
         self.request_redraw();
     }
@@ -188,6 +253,9 @@ impl Subline {
 
     /// On one line: ours at once, an app's once it has written it through a pipe.
     fn field_paste(&mut self) {
+        if self.field.as_ref().is_none_or(|f| f.password().is_some()) {
+            return;
+        }
         match current_data_device_selection_userdata(&self.seat).map(|t| t.clone()) {
             Some(ShellSelection::Text(text)) => return self.field_insert(&text),
             Some(ShellSelection::Png(_)) => return,
@@ -222,7 +290,9 @@ impl Subline {
 
     fn field_insert(&mut self, text: &str) {
         self.compose_flush();
-        let Some(field) = &mut self.field else { return };
+        let Some(field) = self.field.as_mut().filter(|f| f.password().is_none()) else {
+            return;
+        };
         let line = text
             .lines()
             .map(str::trim)
@@ -230,10 +300,9 @@ impl Subline {
             .collect::<Vec<_>>()
             .join(" ");
         if field.selected {
-            field.text.clear();
-            field.selected = false;
+            field.clear();
         }
-        field.text.push_str(&line);
+        field.push(&line);
         self.request_redraw();
     }
 }
@@ -261,4 +330,31 @@ pub fn send_selection(held: ShellSelection, fd: std::os::fd::OwnedFd) {
         };
         let _ = std::fs::File::from(fd).write_all(bytes);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Field, Purpose};
+
+    #[test]
+    fn the_greeters_password_is_typed_into_a_secret_and_no_string() {
+        let mut field = Field::new(Purpose::Password);
+        field.push("pw");
+        field.push("ü");
+        field.backspace();
+        assert_eq!(field.password().map(|s| s.bytes()), Some(&b"pw"[..]));
+        assert_eq!(field.chars(), 2);
+        assert_eq!(field.shown(), "", "none of it to show");
+        assert!(
+            !format!("{field:?}").contains("pw"),
+            "nor to log: {field:?}"
+        );
+        field.clear();
+        assert_eq!(field.password().map(|s| s.bytes()), Some(&b""[..]));
+
+        let mut search = Field::holding(Purpose::Search, "p".into());
+        search.push("w");
+        assert!(search.password().is_none());
+        assert_eq!(search.shown(), "pw");
+    }
 }

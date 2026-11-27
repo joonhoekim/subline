@@ -261,7 +261,7 @@ impl Subline {
         R: crate::bake::Bake,
     {
         let keys = self.greeter_keys(here);
-        let typed = self.field.as_ref().map_or(0, |f| f.text.chars().count());
+        let typed = self.field.as_ref().map_or(0, Field::chars);
         self.parts(here, |p| match &mut p.greeter {
             Some(greeter) => {
                 let battery = battery(p.providers);
@@ -310,8 +310,6 @@ impl Subline {
     }
     pub fn greetd_response(&mut self, response: std::io::Result<Response>) {
         tracing::debug!(?response, "greetd");
-        let password =
-            crate::lock::Secret::from_text(self.field.as_ref().map_or("", |f| f.text.as_str()));
         let Some(greeter) = &mut self.greeter else {
             return;
         };
@@ -339,7 +337,13 @@ impl Subline {
             ) => {
                 greeter.stage = Stage::Authenticating { answered: true };
                 greetd.request(Request::PostAuthMessageResponse {
-                    response: Some(password),
+                    response: Some(
+                        self.field
+                            .as_ref()
+                            .and_then(Field::password)
+                            .cloned()
+                            .unwrap_or_default(),
+                    ),
                 });
             }
             (
@@ -406,7 +410,7 @@ impl Subline {
                 .is_some()
         {
             if let Some(field) = &mut self.field {
-                field.text.clear();
+                field.clear();
             }
         }
         self.request_redraw();

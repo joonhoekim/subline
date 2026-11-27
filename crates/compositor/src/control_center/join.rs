@@ -286,7 +286,7 @@ impl Subline {
             .field
             .as_ref()
             .filter(|f| matches!(f.purpose, Purpose::WifiName | Purpose::WifiPassword))
-            .map(|f| format!("{}{}", f.text, f.preedit));
+            .map(Field::shown);
         Some(match (open.focus, typed) {
             (Part::Name, Some(name)) => (name, open.password.clone()),
             (Part::Password, Some(password)) => (open.name.clone(), password),
@@ -386,9 +386,7 @@ impl Subline {
             Part::Password => (Purpose::WifiPassword, open.password.clone()),
             _ => (Purpose::WifiName, open.name.clone()),
         };
-        let mut field = Field::new(purpose);
-        field.text = text;
-        self.field = Some(field);
+        self.field = Some(Field::holding(purpose, text));
         self.osk_wake();
         self.request_redraw();
     }

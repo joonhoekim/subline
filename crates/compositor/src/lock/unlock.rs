@@ -79,6 +79,15 @@ impl Secret {
     }
 }
 
+/// A copy is a `Secret` too, wiped on its own.
+impl Clone for Secret {
+    fn clone(&self) -> Self {
+        let mut copy = Self::default();
+        copy.0.extend_from_slice(&self.0);
+        copy
+    }
+}
+
 impl Drop for Secret {
     fn drop(&mut self) {
         wipe(&mut self.0);

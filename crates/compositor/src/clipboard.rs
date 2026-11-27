@@ -344,7 +344,7 @@ impl Subline {
         self.field
             .as_ref()
             .filter(|f| f.purpose == crate::field::Purpose::Filter)
-            .map(|f| format!("{}{}", f.text, f.preedit))
+            .map(|f| f.shown())
     }
 
     pub fn clip_facts(&mut self) -> ClipFacts {

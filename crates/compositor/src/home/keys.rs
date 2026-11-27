@@ -19,7 +19,7 @@ impl Subline {
 
     pub(super) fn home_query(&self) -> String {
         match (self.home_search(), self.modal().is_none()) {
-            (Some(field), true) => format!("{}{}", field.text, field.preedit),
+            (Some(field), true) => field.shown(),
             _ => String::new(),
         }
     }
