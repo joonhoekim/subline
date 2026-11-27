@@ -231,35 +231,29 @@ impl Backend {
     }
 
     /// `shot` as the screen is drawn now, with the renderer that draws it: RGBA rows from the
-    /// top, and its size.
+    /// top, and its size. As shown, through the frame's last stage on the GPU, so the screen
+    /// shader shows as on the screen.
     pub fn shot(
         &mut self,
         sub: &mut Subline,
         shot: &crate::screenshot::Shot,
+        rendition: subline_ipc::Rendition,
     ) -> Result<(Vec<u8>, (u32, u32)), String> {
-        match self {
-            Self::Udev(udev) => sub.shot_with(udev.renderer(), shot),
-            Self::Headless(headless) => match headless.renderer() {
-                Some(renderer) => sub.shot_with(renderer, shot),
-                None => sub.shot_cpu(shot),
-            },
+        if rendition == subline_ipc::Rendition::AsShown {
+            let staged = match self {
+                Self::Udev(udev) => Some(udev.staged()),
+                Self::Headless(headless) => headless.staged(),
+            };
+            if let Some((renderer, stages)) = staged {
+                return sub.shot_staged(renderer, stages, shot);
+            }
         }
-    }
-
-    /// As `shot`, through the frame's last stage: the screen shader shows as on the screen.
-    /// Without a shader on the GPU, as `shot`.
-    pub fn shot_shaded(
-        &mut self,
-        sub: &mut Subline,
-        shot: &crate::screenshot::Shot,
-    ) -> Result<(Vec<u8>, (u32, u32)), String> {
-        let staged = match self {
-            Self::Udev(udev) => Some(udev.staged()),
-            Self::Headless(headless) => headless.staged(),
-        };
-        match staged {
-            Some((renderer, stages)) => sub.shot_staged(renderer, stages, shot),
-            None => self.shot(sub, shot),
+        match self {
+            Self::Udev(udev) => sub.shot_with(udev.renderer(), shot, rendition),
+            Self::Headless(headless) => match headless.renderer() {
+                Some(renderer) => sub.shot_with(renderer, shot, rendition),
+                None => sub.shot_cpu(shot, rendition),
+            },
         }
     }
 

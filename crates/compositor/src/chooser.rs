@@ -696,7 +696,12 @@ impl Subline {
         };
         let scale = output.current_scale().fractional_scale();
         self.chooser.hidden = true;
-        let elements = self.output_elements(renderer, output, scale);
+        let elements = self.output_elements(
+            renderer,
+            output,
+            scale,
+            subline_ipc::Rendition::Clean { cursor: true },
+        );
         self.chooser.hidden = false;
         let k = THUMB_PX / (view.size.w as f64 * scale);
         let px = Size::from((

@@ -330,6 +330,25 @@ pub enum ShotTarget {
     Region { output: String, rect: [i32; 4] },
 }
 
+/// What a picture of the screen holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Rendition {
+    /// What went to the screen: through the screen shader, with the perf overlay and the cursor.
+    AsShown,
+    /// The shell and the windows alone, without the shader or the overlay; the cursor if asked.
+    Clean { cursor: bool },
+}
+
+impl Rendition {
+    pub fn cursor(self) -> bool {
+        match self {
+            Self::AsShown => true,
+            Self::Clean { cursor } => cursor,
+        }
+    }
+}
+
 /// A display's set-up to change, by connector name.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct OutputChange {

@@ -13,8 +13,8 @@ pub use perf::{
     PerfCommand, PerfStatus, ProcessMem, RasterStat, Spread,
 };
 pub use request::{
-    OutputChange, PadGesture, PenInput, PenKind, PowerHook, PresetCommand, Request, ShotTarget,
-    SwitchKind, TutorialCommand,
+    OutputChange, PadGesture, PenInput, PenKind, PowerHook, PresetCommand, Rendition, Request,
+    ShotTarget, SwitchKind, TutorialCommand,
 };
 pub use response::{
     AppShortcut, HomeApp, HomeRow, InputDevice, KeyBinding, ModeInfo, OutputInfo, Outputs, Reply,

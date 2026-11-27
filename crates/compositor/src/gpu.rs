@@ -90,7 +90,7 @@ impl GpuStages {
             .output_geometry(output)
             .map_or_else(Default::default, |g| g.size);
         let started = Instant::now();
-        let shell = sub.output_elements(renderer, output, scale);
+        let shell = sub.output_elements(renderer, output, scale, subline_ipc::Rendition::AsShown);
         let build = started.elapsed();
         let elements: Vec<GpuElement> = match turn
             .as_mut()

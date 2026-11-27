@@ -1277,12 +1277,13 @@ impl Subline {
         renderer: &mut R,
         output: &Output,
         scale: f64,
+        rendition: subline_ipc::Rendition,
     ) -> Vec<OutputElement<R>>
     where
         R: crate::bake::Bake,
     {
         if let Some(source) = self.displays.mirror(output).map(|m| m.source.clone()) {
-            return self.mirror_elements(renderer, output, &source);
+            return self.mirror_elements(renderer, output, &source, rendition);
         }
         let Some(view) = self.space.output_geometry(output) else {
             return Vec::new();
@@ -1293,7 +1294,7 @@ impl Subline {
         let Some(here) = self.displays.index(output).and_then(|i| self.here(i)) else {
             return Vec::new();
         };
-        self.render_elements(&here, renderer, scale)
+        self.render_elements(&here, renderer, scale, rendition)
             .into_iter()
             .map(|e| {
                 RelocateRenderElement::from_element(
@@ -1311,6 +1312,7 @@ impl Subline {
         renderer: &mut R,
         output: &Output,
         source: &Output,
+        rendition: subline_ipc::Rendition,
     ) -> Vec<OutputElement<R>>
     where
         R: crate::bake::Bake,
@@ -1335,7 +1337,7 @@ impl Subline {
             return Vec::new();
         };
         here.mirror = true;
-        self.render_elements(&here, renderer, scale)
+        self.render_elements(&here, renderer, scale, rendition)
             .into_iter()
             .map(|e| {
                 RelocateRenderElement::from_element(

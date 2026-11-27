@@ -44,7 +44,11 @@ impl State {
                 match shown {
                     true => backend.shown(&output, &path),
                     false => backend
-                        .shot(sub, &crate::screenshot::Shot::Display(output))
+                        .shot(
+                            sub,
+                            &crate::screenshot::Shot::Display(output),
+                            subline_ipc::Rendition::Clean { cursor: true },
+                        )
                         .and_then(|(rgba, size)| crate::screenshot::save_png(&path, &rgba, size)),
                 }
                 .map(|()| Response::Handled)
@@ -54,7 +58,8 @@ impl State {
                 let shot = self.sub.shot_target(&target)?;
                 let path = path.unwrap_or_else(crate::screenshot::screenshot_path);
                 let State { backend, sub } = self;
-                let (rgba, size) = backend.shot(sub, &shot)?;
+                let (rgba, size) =
+                    backend.shot(sub, &shot, subline_ipc::Rendition::Clean { cursor: true })?;
                 crate::screenshot::save_png(&path, &rgba, size)?;
                 Ok(Response::Shot {
                     path,

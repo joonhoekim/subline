@@ -527,7 +527,12 @@ impl Subline {
         };
         let scale = output.current_scale().fractional_scale();
         let transform = output.current_transform();
-        let elements = self.output_elements(renderer, output, scale);
+        let elements = self.output_elements(
+            renderer,
+            output,
+            scale,
+            subline_ipc::Rendition::Clean { cursor: true },
+        );
         let geo = transform.transform_size(mode.size);
         let full = Rectangle::from_size((mode.size.w, mode.size.h).into());
         let mut pixels = None;

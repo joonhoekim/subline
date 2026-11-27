@@ -12,7 +12,7 @@ use smithay::{
     desktop::{PopupManager, Window},
     utils::{Logical, Physical, Point, Rectangle, Scale},
 };
-use subline_ipc::View;
+use subline_ipc::{Rendition, View};
 
 use crate::look::{Role, role_f32};
 use crate::{bake::Bake, displays::Desk, perf::Laps, scene::Scene, state::Subline, surfaces::Here};
@@ -63,13 +63,14 @@ impl Subline {
         }
     }
 
-    /// The frame's elements, front first. Each part's build time goes to the slow-build log and,
-    /// while recording, to `perf`.
+    /// The frame's elements, front first, as `rendition` holds them. Each part's build time goes
+    /// to the slow-build log and, while recording, to `perf`.
     pub fn render_elements<R>(
         &mut self,
         here: &Here,
         renderer: &mut R,
         scale: f64,
+        rendition: Rendition,
     ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
@@ -78,7 +79,7 @@ impl Subline {
         let bakes = self.bake_counts(here.display);
         let rasters = self.paint.rasters;
         let mut laps = Laps::new(started);
-        let mut elements = self.surfaces_elements(here, renderer, scale, &mut laps);
+        let mut elements = self.surfaces_elements(here, renderer, scale, rendition, &mut laps);
         renderer.glass(
             &mut elements,
             here.viewport.to_physical_precise_round(scale),

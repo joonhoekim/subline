@@ -94,7 +94,8 @@ impl Turn {
     ) -> Result<Self, GlesError> {
         let mode = output.current_mode().unwrap().size;
         let old_size = output.current_transform().transform_size(mode);
-        let elements = state.output_elements(renderer, output, scale);
+        let elements =
+            state.output_elements(renderer, output, scale, subline_ipc::Rendition::AsShown);
         let mut texture: GlesTexture =
             renderer.create_buffer(Fourcc::Abgr8888, (old_size.w, old_size.h).into())?;
         {

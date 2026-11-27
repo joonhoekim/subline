@@ -192,20 +192,23 @@ impl State {
             sub.apply_rotation(rotation);
         }
         if let Some((shot, path)) = sub.screenshot_due(output) {
-            let taken = if sub.settings.flag("capture.shader") {
-                backend.shot_shaded(sub, &shot)
+            let rendition = if sub.settings.flag("capture.shader") {
+                subline_ipc::Rendition::AsShown
             } else {
-                backend.shot(sub, &shot)
+                subline_ipc::Rendition::Clean { cursor: true }
             };
+            let taken = backend.shot(sub, &shot, rendition);
             match taken {
                 Ok((rgba, size)) => sub.screenshot_save(path, rgba, size),
                 Err(err) => sub.screenshot_done(path, Err(err)),
             }
         }
         if sub.picker_snap_due(output) {
-            sub.picker.snapping = true;
-            let taken = backend.shot(sub, &crate::screenshot::Shot::Display(output.clone()));
-            sub.picker.snapping = false;
+            let taken = backend.shot(
+                sub,
+                &crate::screenshot::Shot::Display(output.clone()),
+                subline_ipc::Rendition::Clean { cursor: false },
+            );
             sub.picker_snapped(taken);
         }
         if sub.chooser_thumb_due(output) {

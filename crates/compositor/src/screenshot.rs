@@ -21,7 +21,7 @@ use smithay::{
 };
 
 use subline_i18n::tr;
-use subline_ipc::ShotTarget;
+use subline_ipc::{Rendition, ShotTarget};
 
 use crate::{
     capture::ReadBack,
@@ -213,11 +213,13 @@ impl Subline {
         }
     }
 
-    /// `shot` drawn by `renderer` as the screen is drawn now: RGBA rows from the top, and the size.
+    /// `shot` drawn by `renderer` as the screen is drawn now, its elements as `rendition` holds
+    /// them: RGBA rows from the top, and the size.
     pub fn shot_with<R: ReadBack>(
         &mut self,
         renderer: &mut R,
         shot: &Shot,
+        rendition: Rendition,
     ) -> Result<(Vec<u8>, (u32, u32)), String> {
         let pixels =
             |rgba: Vec<u8>, size: Size<i32, Physical>| (rgba, (size.w as u32, size.h as u32));
@@ -227,7 +229,7 @@ impl Subline {
                 let mode = output.current_mode().ok_or("the display has no mode")?.size;
                 let size = output.current_transform().transform_size(mode);
                 let scale = output.current_scale().fractional_scale();
-                let elements = self.output_elements(renderer, output, scale);
+                let elements = self.output_elements(renderer, output, scale, rendition);
                 Ok(pixels(
                     renderer.read_back(size, scale, Transform::Normal, &elements)?,
                     size,
@@ -245,7 +247,7 @@ impl Subline {
                 let scale = output.current_scale().fractional_scale();
                 let px = rect.to_physical_precise_round(scale);
                 let elements: Vec<_> = self
-                    .output_elements(renderer, output, scale)
+                    .output_elements(renderer, output, scale, rendition)
                     .into_iter()
                     .map(|e| {
                         RelocateRenderElement::from_element(
@@ -325,7 +327,7 @@ impl Subline {
                         .to_physical(scale)
                         .to_i32_round::<i32>();
                     let px = view.size.to_f64().to_physical(scale).to_i32_round::<i32>();
-                    let elements = self.output_elements(renderer, &output, scale);
+                    let elements = self.output_elements(renderer, &output, scale, rendition);
                     let rgba = renderer.read_back(px, scale, Transform::Normal, &elements)?;
                     blit(&mut canvas, size, &rgba, px, at);
                 }
@@ -335,7 +337,7 @@ impl Subline {
     }
 
     /// `shot` as the screen shows it, through `stages` (the screen shader); a window alone has
-    /// no screen to shade, nor a display without a shader.
+    /// no screen to shade, nor a display without a shader: those are drawn as shown.
     pub fn shot_staged(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -360,7 +362,7 @@ impl Subline {
             Shot::Window(_) => (Vec::new(), None),
         };
         if !outputs.iter().any(|o| shaded(self, o)) {
-            return self.shot_with(renderer, shot);
+            return self.shot_with(renderer, shot, Rendition::AsShown);
         }
         let mut drawn = Vec::new();
         for output in &outputs {
@@ -411,9 +413,13 @@ impl Subline {
 
     /// `shot` with a renderer of its own, drawn on the CPU from the clients' shm buffers, so it
     /// works the same under every backend.
-    pub fn shot_cpu(&mut self, shot: &Shot) -> Result<(Vec<u8>, (u32, u32)), String> {
+    pub fn shot_cpu(
+        &mut self,
+        shot: &Shot,
+        rendition: Rendition,
+    ) -> Result<(Vec<u8>, (u32, u32)), String> {
         let mut renderer = PixmanRenderer::new().map_err(|e| e.to_string())?;
-        self.shot_with(&mut renderer, shot)
+        self.shot_with(&mut renderer, shot, rendition)
     }
 
     /// The `subline msg shot` target as things are now.

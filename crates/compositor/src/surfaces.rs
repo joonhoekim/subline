@@ -828,6 +828,7 @@ impl Subline {
         here: &Here,
         renderer: &mut R,
         scale: f64,
+        rendition: subline_ipc::Rendition,
         laps: &mut Laps,
     ) -> Vec<ShellElement<R>>
     where
@@ -844,7 +845,7 @@ impl Subline {
                 && (!here.pad || matches!(s.id, TopBar | Panel | Osk | InputPad))
         }) {
             match surface.id {
-                Cursor if !self.picker.snapping => {
+                Cursor if rendition.cursor() => {
                     elements.extend(self.cursor_elements(renderer, scale, view))
                 }
                 DragIcon => elements.extend(self.dnd_elements(renderer, scale, view)),

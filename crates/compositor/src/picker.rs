@@ -106,8 +106,6 @@ struct Open {
 #[derive(Default)]
 pub struct Picker {
     open: Option<Open>,
-    /// While its picture is taken: the cursor stays out of it.
-    pub snapping: bool,
     /// The magnifier, kept while its pixel and scale stay.
     loupe: Option<((i32, i32), f64, Label)>,
     scrim: SolidColorBuffer,

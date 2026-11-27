@@ -380,6 +380,7 @@ impl Canvas {
             &mut self.renderer,
             output,
             output.current_scale().fractional_scale(),
+            subline_ipc::Rendition::AsShown,
         );
         let build = started.elapsed();
         let rendering = Instant::now();
