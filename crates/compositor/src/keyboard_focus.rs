@@ -11,6 +11,16 @@ use smithay::{
 
 use crate::state::Subline;
 
+/// What the keyboard's owner is worked out from besides the lock, the layers and the shell.
+#[derive(Default)]
+pub struct KeyFocus {
+    /// The window of the display at hand's grid the keyboard goes to when nothing above it
+    /// (a lock, a layer surface, a shell field) takes it.
+    pub window: Option<WlSurface>,
+    /// A layer surface that asks for keys once clicked, and was.
+    pub layer: Option<WlSurface>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum KeyboardOwner {
     /// A lock client's surface on the display at hand (none while it has not made one).
@@ -44,7 +54,8 @@ impl Subline {
             return KeyboardOwner::Field;
         }
         if let Some(surface) = self
-            .layer_focus
+            .key_focus
+            .layer
             .as_ref()
             .filter(|s| self.layer_takes_keys(s))
         {
@@ -56,7 +67,7 @@ impl Subline {
         {
             return KeyboardOwner::Window(Some(surface));
         }
-        KeyboardOwner::Window(self.window_focus.clone())
+        KeyboardOwner::Window(self.key_focus.window.clone())
     }
 
     /// Gives wl_keyboard to whoever owns the keyboard now; if that changed, the pointer's focus
@@ -65,7 +76,7 @@ impl Subline {
         let focus = match self.keyboard_owner() {
             KeyboardOwner::Lock(s) | KeyboardOwner::Window(s) => s,
             KeyboardOwner::Layer(s) | KeyboardOwner::Clicked(s) => Some(s),
-            KeyboardOwner::Field => self.window_focus.clone(),
+            KeyboardOwner::Field => self.key_focus.window.clone(),
         };
         let keyboard = self.keyboard();
         if keyboard.current_focus() != focus {

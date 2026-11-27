@@ -234,7 +234,7 @@ impl Subline {
             return;
         }
         if drawer.is_some() {
-            if self.layer_focus.take().is_some() {
+            if self.key_focus.layer.take().is_some() {
                 self.keyboard_focus_update();
             }
             return;
@@ -250,9 +250,9 @@ impl Subline {
                 .then(|| layer(self, crate::layers::UNDER_WINDOWS))
                 .flatten()
         });
-        let was = self.layer_focus.take();
+        let was = self.key_focus.layer.take();
         if let Some(layer) = on_layer {
-            self.layer_focus = layer
+            self.key_focus.layer = layer
                 .can_receive_keyboard_focus()
                 .then(|| layer.wl_surface().clone())
                 .or(was);

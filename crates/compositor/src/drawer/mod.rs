@@ -735,7 +735,7 @@ impl Subline {
         let mut changed = self.drawer_take_keys(window.clone());
         if window.is_some() {
             changed |= self.pip_take_keys(None);
-            changed |= self.layer_focus.take().is_some();
+            changed |= self.key_focus.layer.take().is_some();
         }
         if changed {
             self.keyboard_focus_update();

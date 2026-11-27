@@ -138,11 +138,7 @@ pub struct Subline {
     /// The session as a lock client holds it.
     pub lock: crate::lock::Lock,
     pub looks: crate::looks::Looks,
-    /// The window of the display at hand's grid the keyboard goes to when nothing above it
-    /// (a lock, a layer surface, a shell field) takes it.
-    pub window_focus: Option<WlSurface>,
-    /// A layer surface that asks for keys once clicked, and was.
-    pub layer_focus: Option<WlSurface>,
+    pub key_focus: crate::keyboard_focus::KeyFocus,
     /// Fingers held by layer surfaces.
     pub layer_touches: Vec<u32>,
     pub launched: crate::launch::Launched,
@@ -277,8 +273,7 @@ impl Subline {
             greeter: None,
             lock: Default::default(),
             looks: Default::default(),
-            window_focus: None,
-            layer_focus: None,
+            key_focus: Default::default(),
             layer_touches: Vec::new(),
             launched: Default::default(),
             notes: Default::default(),
@@ -655,7 +650,7 @@ impl Subline {
         }
 
         self.switcher.focused(focus.as_ref());
-        self.window_focus = focus.map(|w| w.toplevel().unwrap().wl_surface().clone());
+        self.key_focus.window = focus.map(|w| w.toplevel().unwrap().wl_surface().clone());
         self.keyboard_focus_update();
         self.session_changed();
         for output in moved {

@@ -71,8 +71,8 @@ impl WlrLayerShellHandler for Subline {
                 map.unmap_layer(&layer);
             }
         }
-        if self.layer_focus.as_ref() == Some(surface.wl_surface()) {
-            self.layer_focus = None;
+        if self.key_focus.layer.as_ref() == Some(surface.wl_surface()) {
+            self.key_focus.layer = None;
         }
         self.layers_changed();
     }

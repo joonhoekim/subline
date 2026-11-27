@@ -177,7 +177,8 @@ impl Subline {
         let window = format!("{source:?}").contains("DataDevice(");
         let app = window
             .then(|| {
-                self.window_focus
+                self.key_focus
+                    .window
                     .as_ref()
                     .and_then(|s| self.window_for_surface(s))
             })
