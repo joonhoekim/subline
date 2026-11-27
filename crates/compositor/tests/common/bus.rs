@@ -78,22 +78,18 @@ impl Bus {
         body: &str,
         actions: &str,
     ) -> u32 {
-        let out = self
-            .gdbus(
-                "Notify",
-                &[
-                    app,
-                    &replaces.to_string(),
-                    "''",
-                    summary,
-                    body,
-                    actions,
-                    "{}",
-                    "--",
-                    "-1",
-                ],
-            )
-            .expect("Notify");
+        let args = [
+            app,
+            &replaces.to_string(),
+            "''",
+            summary,
+            body,
+            actions,
+            "{}",
+            "--",
+            "-1",
+        ];
+        let out = super::wait_for("the notification server", || self.gdbus("Notify", &args));
         out.trim_start_matches("(uint32 ")
             .trim_end_matches(",)")
             .parse()
