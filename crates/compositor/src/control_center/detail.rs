@@ -100,7 +100,7 @@ pub(super) enum Mark {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum Act {
+pub(super) enum RowAct {
     Wifi(subline_services::wifi::Network),
     /// A new secured network, by key: the card that asks its password.
     Password(String),
@@ -143,11 +143,11 @@ pub(super) struct Row {
     pub name: String,
     pub sub: String,
     pub mark: Mark,
-    pub act: Option<Act>,
+    pub act: Option<RowAct>,
     /// Connected, or the default.
     pub on: bool,
     /// A step row's − and +: what each does, none at that end or while the row is held off.
-    pub steps: [Option<Act>; 2],
+    pub steps: [Option<RowAct>; 2],
 }
 
 impl Row {
@@ -156,7 +156,7 @@ impl Row {
         name: String,
         sub: String,
         mark: Mark,
-        act: Option<Act>,
+        act: Option<RowAct>,
         on: bool,
     ) -> Self {
         Self {
@@ -192,7 +192,7 @@ impl Row {
             name,
             sub,
             if on { Mark::Check } else { Mark::None },
-            Some(Act::Flag(key, !on)),
+            Some(RowAct::Flag(key, !on)),
             on,
         )
     }
@@ -219,7 +219,7 @@ impl Row {
             snap(((now / step) - 1e-6).ceil() * step - step).max(min),
             snap(((now / step) + 1e-6).floor() * step + step).min(max),
         );
-        let act = |to: f64| (live && (to - now).abs() > 1e-9).then_some(Act::Number(key, to));
+        let act = |to: f64| (live && (to - now).abs() > 1e-9).then_some(RowAct::Number(key, to));
         Self {
             key: key.to_owned(),
             kind: Kind::Step,
@@ -246,11 +246,11 @@ impl Row {
             .iter()
             .rev()
             .find(|r| **r < now - 1e-9)
-            .map(|r| Act::Number(key, *r));
+            .map(|r| RowAct::Number(key, *r));
         let up = ladder
             .iter()
             .find(|r| **r > now + 1e-9)
-            .map(|r| Act::Number(key, *r));
+            .map(|r| RowAct::Number(key, *r));
         Self {
             key: key.to_owned(),
             kind: Kind::Step,
@@ -273,7 +273,7 @@ impl Row {
             } else {
                 to > now + 1e-9
             })
-            .then_some(Act::Scale(to))
+            .then_some(RowAct::Scale(to))
         };
         let (down, up) = (
             (((now * 4.0) - 1e-6).ceil() / 4.0 - 0.25).clamp(SCALE.0, SCALE.1),
@@ -293,7 +293,7 @@ impl Row {
 
     fn more(page: &'static str) -> Self {
         Self {
-            act: Some(Act::Settings(page)),
+            act: Some(RowAct::Settings(page)),
             ..Self::line(Kind::More, tr!("control-more-settings"))
         }
     }
@@ -334,13 +334,13 @@ fn wifi_rows(p: &Providers, _: &Settings) -> Vec<Row> {
                 let act = if connected || connecting {
                     None
                 } else if n.saved.is_some() {
-                    Some(Act::Wifi(n.clone()))
+                    Some(RowAct::Wifi(n.clone()))
                 } else if !n.security.joins() {
-                    Some(Act::Settings("wifi"))
+                    Some(RowAct::Settings("wifi"))
                 } else if n.security.asks() {
-                    Some(Act::Password(key.clone()))
+                    Some(RowAct::Password(key.clone()))
                 } else {
-                    Some(Act::Wifi(n.clone()))
+                    Some(RowAct::Wifi(n.clone()))
                 };
                 let mark = Mark::Wifi {
                     bars: crate::status::bars(Some(n.strength)),
@@ -352,7 +352,7 @@ fn wifi_rows(p: &Providers, _: &Settings) -> Vec<Row> {
     }
     if p.network.wifi == Some(true) && list.device.is_some() {
         rows.push(Row {
-            act: Some(Act::Hidden),
+            act: Some(RowAct::Hidden),
             ..Row::line(Kind::More, tr!("control-wifi-hidden"))
         });
     }
@@ -385,7 +385,7 @@ fn bluetooth_rows(p: &Providers, _: &Settings) -> Vec<Row> {
                 } else {
                     BluetoothOp::Connect
                 };
-                let act = (!busy).then(|| Act::Bluetooth {
+                let act = (!busy).then(|| RowAct::Bluetooth {
                     path: d.path.clone(),
                     name: d.alias.clone(),
                     op,
@@ -410,7 +410,7 @@ fn bluetooth_rows(p: &Providers, _: &Settings) -> Vec<Row> {
                 } else {
                     tr!("control-pair")
                 };
-                let act = (!busy).then(|| Act::Bluetooth {
+                let act = (!busy).then(|| RowAct::Bluetooth {
                     path: d.path.clone(),
                     name: d.alias.clone(),
                     op: BluetoothOp::Pair,
@@ -464,7 +464,7 @@ fn sound_rows(p: &Providers, settings: &Settings) -> Vec<Row> {
                 tr!("control-microphone"),
                 sub,
                 if muted { Mark::None } else { Mark::Check },
-                Some(Act::Tile(Tile::Microphone)),
+                Some(RowAct::Tile(Tile::Microphone)),
                 !muted,
             ));
         }
@@ -476,7 +476,7 @@ fn sound_rows(p: &Providers, settings: &Settings) -> Vec<Row> {
                 d.title.clone(),
                 String::new(),
                 mark,
-                (!on).then_some(Act::Node(d.id)),
+                (!on).then_some(RowAct::Node(d.id)),
                 on,
             ));
         }
@@ -504,7 +504,7 @@ fn shader_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
             name.clone(),
             sub,
             mark,
-            (!on).then(|| Act::Preset(name.clone())),
+            (!on).then(|| RowAct::Preset(name.clone())),
             on,
         ));
     }
@@ -538,7 +538,7 @@ fn power_rows(p: &Providers, settings: &Settings) -> Vec<Row> {
                 profile_name(profile),
                 String::new(),
                 if on { Mark::Check } else { Mark::None },
-                (!on).then_some(Act::Profile(profile)),
+                (!on).then_some(RowAct::Profile(profile)),
                 on,
             )
         })
@@ -549,7 +549,7 @@ fn power_rows(p: &Providers, settings: &Settings) -> Vec<Row> {
             tr!("control-charge-limit"),
             format!("{end}%"),
             if on { Mark::Check } else { Mark::None },
-            Some(Act::Tile(Tile::ChargeLimit)),
+            Some(RowAct::Tile(Tile::ChargeLimit)),
             on,
         ));
     }
@@ -585,7 +585,7 @@ fn vpn_rows(p: &Providers, _: &Settings) -> Vec<Row> {
                 (Link::Coming(_), _) | (Link::Down, true) => tr!("control-connecting"),
                 (Link::Down, false) => tr!("control-not-connected"),
             };
-            let act = (!busy).then(|| Act::Vpn {
+            let act = (!busy).then(|| RowAct::Vpn {
                 path: vpn.path.clone(),
                 active: vpn.active().map(str::to_owned),
             });
@@ -630,7 +630,7 @@ fn motion_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
                 name(),
                 about(),
                 if on { Mark::Check } else { Mark::None },
-                (!on).then_some(Act::Choice("appearance.motion", value)),
+                (!on).then_some(RowAct::Choice("appearance.motion", value)),
                 on,
             )
         })
@@ -665,7 +665,7 @@ fn keyboard_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
             name,
             about,
             mark,
-            (!on).then_some(Act::Choice("keyboard.show", value)),
+            (!on).then_some(RowAct::Choice("keyboard.show", value)),
             on,
         ));
     }
@@ -733,7 +733,7 @@ fn haptics_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
                 name(),
                 percent(value),
                 mark,
-                (!on).then_some(Act::Number(key, value)),
+                (!on).then_some(RowAct::Number(key, value)),
                 on,
             ));
         }
@@ -766,7 +766,7 @@ fn white_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
             percent(level),
             String::new(),
             mark,
-            (!on).then_some(Act::White(level)),
+            (!on).then_some(RowAct::White(level)),
             on,
         ));
     }
@@ -1060,7 +1060,7 @@ impl crate::panel::Panel {
                         role(Role::CcDetailOn),
                     );
                     canvas.marks.push((
-                        if r.act == Some(Act::Hidden) {
+                        if r.act == Some(RowAct::Hidden) {
                             "list-add-symbolic"
                         } else {
                             "pan-end-symbolic"
@@ -1162,9 +1162,9 @@ impl crate::panel::Panel {
                 };
                 let Some(act) = act else { return };
                 match act {
-                    Act::Tile(tile) => self.cc_tile_tap(cx, kit, tile),
-                    Act::Scale(scale) => self.cc.scale_wanted = Some((scale, now)),
-                    Act::Wifi(network) => {
+                    RowAct::Tile(tile) => self.cc_tile_tap(cx, kit, tile),
+                    RowAct::Scale(scale) => self.cc.scale_wanted = Some((scale, now)),
+                    RowAct::Wifi(network) => {
                         let Some(device) = kit.providers.wifi_list.device.clone() else {
                             return;
                         };
@@ -1177,9 +1177,9 @@ impl crate::panel::Panel {
                             kit.providers.busy.push(key);
                         }
                     }
-                    Act::Password(key) => cx.fx.push(Fx::WifiAsk(Some(key))),
-                    Act::Hidden => cx.fx.push(Fx::WifiAsk(None)),
-                    Act::Bluetooth { path, name, op } => {
+                    RowAct::Password(key) => cx.fx.push(Fx::WifiAsk(Some(key))),
+                    RowAct::Hidden => cx.fx.push(Fx::WifiAsk(None)),
+                    RowAct::Bluetooth { path, name, op } => {
                         if kit.providers.send(SystemCommand::BluetoothDevice {
                             path: path.clone(),
                             name,
@@ -1188,7 +1188,7 @@ impl crate::panel::Panel {
                             kit.providers.busy.push(path);
                         }
                     }
-                    Act::Node(id) => {
+                    RowAct::Node(id) => {
                         let s = &mut kit.providers.sound;
                         if s.sinks.iter().any(|d| d.id == id) {
                             s.default_sink = Some(id);
@@ -1197,20 +1197,20 @@ impl crate::panel::Panel {
                         }
                         kit.providers.send(SystemCommand::DefaultNode(id));
                     }
-                    Act::Preset(name) => cx.fx.push(Fx::ShaderPreset(name)),
-                    Act::Choice(key, value) => cx.fx.push(Fx::Settings(vec![(
+                    RowAct::Preset(name) => cx.fx.push(Fx::ShaderPreset(name)),
+                    RowAct::Choice(key, value) => cx.fx.push(Fx::Settings(vec![(
                         key,
                         subline_config::Value::Choice(value),
                     )])),
-                    Act::Number(key, value) => cx.fx.push(Fx::Settings(vec![(
+                    RowAct::Number(key, value) => cx.fx.push(Fx::Settings(vec![(
                         key,
                         subline_config::Value::Number(value),
                     )])),
-                    Act::Flag(key, on) => cx
+                    RowAct::Flag(key, on) => cx
                         .fx
                         .push(Fx::Settings(vec![(key, subline_config::Value::Bool(on))])),
-                    Act::Profile(profile) => cx.fx.push(Fx::PowerProfile(profile)),
-                    Act::Vpn { path, active } => {
+                    RowAct::Profile(profile) => cx.fx.push(Fx::PowerProfile(profile)),
+                    RowAct::Vpn { path, active } => {
                         if kit.providers.send(SystemCommand::Vpn {
                             path: path.clone(),
                             active,
@@ -1218,11 +1218,11 @@ impl crate::panel::Panel {
                             kit.providers.busy.push(path);
                         }
                     }
-                    Act::White(level) => cx.fx.push(Fx::Settings(vec![
+                    RowAct::White(level) => cx.fx.push(Fx::Settings(vec![
                         ("white_point.level", subline_config::Value::Number(level)),
                         ("white_point.enabled", subline_config::Value::Bool(true)),
                     ])),
-                    Act::Settings(page) => {
+                    RowAct::Settings(page) => {
                         self.cc_close(cx);
                         cx.fx.push(Fx::OpenSettings(Some(page)));
                     }
@@ -1237,9 +1237,9 @@ impl crate::panel::Panel {
 mod tests {
     use super::*;
 
-    fn to(act: &Option<Act>) -> Option<f64> {
+    fn to(act: &Option<RowAct>) -> Option<f64> {
         match act {
-            Some(Act::Number(_, v) | Act::Scale(v)) => Some(*v),
+            Some(RowAct::Number(_, v) | RowAct::Scale(v)) => Some(*v),
             _ => None,
         }
     }

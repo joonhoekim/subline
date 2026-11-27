@@ -6,7 +6,7 @@ use subline_i18n::tr;
 use subline_sysinfo::Charge;
 
 use super::Detail;
-use super::items::{Act, Button, Item, Slider};
+use super::items::{HeaderButton, PowerAct, PowerItem, Slider};
 use super::tiles::{COUNT, TILES, Tile};
 use crate::{
     motion::{Reveal, Scroller},
@@ -19,7 +19,7 @@ use crate::{
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Hit {
-    Button(Button),
+    Button(HeaderButton),
     Tile(Tile),
     Slider(Slider),
     /// The › at a slider's end.
@@ -27,7 +27,7 @@ pub(super) enum Hit {
     /// The volume's name: the sound off and on.
     Mute,
     Media(&'static str),
-    Item(Item),
+    Item(PowerItem),
     /// Back from a detail to the tiles.
     Back,
     /// The detail's own on and off.
@@ -397,7 +397,7 @@ impl Subline {
         self.cue(crate::feedback::Cue::Tick);
         match hit {
             Hit::Item(item) => {
-                if let Act::Held(act) = item.row().act {
+                if let PowerAct::Held(act) = item.row().act {
                     act(self);
                 }
             }
@@ -489,12 +489,12 @@ mod tests {
             ..press
         };
         cc.hold = Some(Hold {
-            hit: Hit::Item(Item::Reboot),
+            hit: Hit::Item(PowerItem::Reboot),
             press,
             fired: false,
         });
         assert_eq!(cc.held(other), None, "an older press");
-        assert_eq!(cc.held(press), Some(Hit::Item(Item::Reboot)));
+        assert_eq!(cc.held(press), Some(Hit::Item(PowerItem::Reboot)));
         assert_eq!(cc.held(press), None, "once");
         assert!(
             cc.hold.is_some_and(|h| h.fired),

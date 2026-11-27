@@ -5,7 +5,7 @@ use smithay::{
     utils::{Logical, Point},
 };
 
-use super::items::{Act, Item, Slider};
+use super::items::{PowerAct, PowerItem, Slider};
 use super::model::{CcTouch, Hit, Hold};
 use super::tiles::Tap;
 use super::view::CcLayout;
@@ -314,13 +314,13 @@ impl crate::panel::Panel {
             }
             Hit::Tile(_) => {}
             Hit::Item(item) => match item.row().act {
-                Act::Now(event) => {
+                PowerAct::Now(event) => {
                     self.cc.power_menu = false;
                     self.cc_close(cx);
                     cx.fx.push(Fx::Power(event));
                 }
-                Act::Close => self.cc.power_menu = false,
-                Act::Held(_) => {}
+                PowerAct::Close => self.cc.power_menu = false,
+                PowerAct::Held(_) => {}
             },
             Hit::Media(method) => kit.providers.media_command(match method {
                 "Next" => MediaCommand::Next,
@@ -449,20 +449,20 @@ impl crate::panel::Panel {
             cx.redraw();
             return true;
         }
-        let Some(item) = Item::by_key(sym) else {
+        let Some(item) = PowerItem::by_key(sym) else {
             return false;
         };
         self.cc.keys = true;
         match item.row().act {
-            Act::Now(event) => {
+            PowerAct::Now(event) => {
                 self.cc.power_menu = false;
                 self.cc_close(cx);
                 cx.fx.push(Fx::Power(event));
             }
             // A key held repeats where the host repeats it: the first press holds.
             _ if self.cc.hold.is_some_and(|h| h.hit == Hit::Item(item)) => {}
-            Act::Held(_) => self.cc_hold(cx, Hit::Item(item)),
-            Act::Close => self.cc.power_menu = false,
+            PowerAct::Held(_) => self.cc_hold(cx, Hit::Item(item)),
+            PowerAct::Close => self.cc.power_menu = false,
         }
         cx.redraw();
         true
@@ -470,7 +470,7 @@ impl crate::panel::Panel {
 
     /// A letter let go before its hold filled: nothing happens, the fill goes.
     pub(crate) fn cc_key_up(&mut self, cx: &mut Cx, sym: Keysym) -> bool {
-        let Some(item) = Item::by_key(sym) else {
+        let Some(item) = PowerItem::by_key(sym) else {
             return false;
         };
         if !self.cc.hold.is_some_and(|h| h.hit == Hit::Item(item)) {

@@ -14,7 +14,7 @@ use crate::{
 
 /// A button at the header's right end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Button {
+pub enum HeaderButton {
     Power,
     Settings,
     Screenshot,
@@ -22,7 +22,7 @@ pub enum Button {
 }
 
 pub(super) struct ButtonRow {
-    pub button: Button,
+    pub button: HeaderButton,
     pub icon: &'static str,
     pub tap: fn(&mut crate::panel::Panel, &mut Cx),
 }
@@ -30,7 +30,7 @@ pub(super) struct ButtonRow {
 /// Right to left.
 pub(super) static BUTTONS: [ButtonRow; 4] = [
     ButtonRow {
-        button: Button::Power,
+        button: HeaderButton::Power,
         icon: "system-shutdown-symbolic",
         tap: |panel, cx| {
             panel.cc.power_menu = !panel.cc.power_menu;
@@ -40,7 +40,7 @@ pub(super) static BUTTONS: [ButtonRow; 4] = [
         },
     },
     ButtonRow {
-        button: Button::Settings,
+        button: HeaderButton::Settings,
         icon: "preferences-system-symbolic",
         tap: |panel, cx| {
             panel.cc_close(cx);
@@ -48,7 +48,7 @@ pub(super) static BUTTONS: [ButtonRow; 4] = [
         },
     },
     ButtonRow {
-        button: Button::Screenshot,
+        button: HeaderButton::Screenshot,
         icon: "camera-photo-symbolic",
         tap: |panel, cx| {
             panel.cc_close(cx);
@@ -56,7 +56,7 @@ pub(super) static BUTTONS: [ButtonRow; 4] = [
         },
     },
     ButtonRow {
-        button: Button::Clipboard,
+        button: HeaderButton::Clipboard,
         icon: "edit-paste-symbolic",
         tap: |panel, cx| {
             panel.cc_close(cx);
@@ -65,7 +65,7 @@ pub(super) static BUTTONS: [ButtonRow; 4] = [
     },
 ];
 
-impl Button {
+impl HeaderButton {
     pub(super) fn row(self) -> &'static ButtonRow {
         BUTTONS
             .iter()
@@ -75,7 +75,7 @@ impl Button {
 
     /// The clipboard's only while the history keeps something.
     pub(super) fn shown(self, settings: &subline_config::Settings) -> bool {
-        self != Button::Clipboard || settings.number("clipboard.history") >= 1.0
+        self != HeaderButton::Clipboard || settings.number("clipboard.history") >= 1.0
     }
 }
 
@@ -140,7 +140,7 @@ impl Slider {
 
 /// An item of the power menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Item {
+pub enum PowerItem {
     Lock,
     Suspend,
     Logout,
@@ -150,7 +150,7 @@ pub enum Item {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Act {
+pub(super) enum PowerAct {
     /// At once, the panel going away.
     Now(subline_power::Event),
     /// Once held long enough.
@@ -159,7 +159,7 @@ pub(super) enum Act {
 }
 
 pub(super) struct ItemRow {
-    pub item: Item,
+    pub item: PowerItem,
     pub name: fn() -> String,
     pub icon: Option<&'static str>,
     /// The letter that does it from the keyboard, as DankMaterialShell's.
@@ -167,33 +167,33 @@ pub(super) struct ItemRow {
     /// As its key cap shows it.
     pub cap: &'static str,
     pub color: fn() -> [u8; 4],
-    pub act: Act,
+    pub act: PowerAct,
 }
 
 /// Top to bottom.
 #[rustfmt::skip]
 pub(super) static ITEMS: [ItemRow; 6] = [
-    ItemRow { item: Item::Lock, name: || tr!("control-lock"), icon: Some("system-lock-screen-symbolic"), key: Some('l'), cap: "L", color: || pal().raised, act: Act::Now(subline_power::Event::Lock) },
-    ItemRow { item: Item::Suspend, name: || tr!("control-suspend"), icon: Some("weather-clear-night-symbolic"), key: Some('s'), cap: "S", color: || pal().raised, act: Act::Now(subline_power::Event::Suspend) },
-    ItemRow { item: Item::Logout, name: || tr!("control-log-out"), icon: Some("system-log-out-symbolic"), key: Some('x'), cap: "X", color: || pal().raised, act: Act::Held(|s| {
+    ItemRow { item: PowerItem::Lock, name: || tr!("control-lock"), icon: Some("system-lock-screen-symbolic"), key: Some('l'), cap: "L", color: || pal().raised, act: PowerAct::Now(subline_power::Event::Lock) },
+    ItemRow { item: PowerItem::Suspend, name: || tr!("control-suspend"), icon: Some("weather-clear-night-symbolic"), key: Some('s'), cap: "S", color: || pal().raised, act: PowerAct::Now(subline_power::Event::Suspend) },
+    ItemRow { item: PowerItem::Logout, name: || tr!("control-log-out"), icon: Some("system-log-out-symbolic"), key: Some('x'), cap: "X", color: || pal().raised, act: PowerAct::Held(|s| {
         s.power_undim();
         s.loop_signal.stop();
     }) },
-    ItemRow { item: Item::Reboot, name: || tr!("control-restart"), icon: Some("system-reboot-symbolic"), key: Some('r'), cap: "R", color: || pal().raised, act: Act::Held(|s| s.cc_system(SystemCommand::Reboot)) },
-    ItemRow { item: Item::PowerOff, name: || tr!("control-power-off"), icon: Some("system-shutdown-symbolic"), key: Some('p'), cap: "P", color: || role(Role::CcDanger), act: Act::Held(|s| s.cc_system(SystemCommand::PowerOff)) },
-    ItemRow { item: Item::Cancel, name: || tr!("control-cancel"), icon: None, key: None, cap: "Esc", color: || role(Role::CcCard), act: Act::Close },
+    ItemRow { item: PowerItem::Reboot, name: || tr!("control-restart"), icon: Some("system-reboot-symbolic"), key: Some('r'), cap: "R", color: || pal().raised, act: PowerAct::Held(|s| s.cc_system(SystemCommand::Reboot)) },
+    ItemRow { item: PowerItem::PowerOff, name: || tr!("control-power-off"), icon: Some("system-shutdown-symbolic"), key: Some('p'), cap: "P", color: || role(Role::CcDanger), act: PowerAct::Held(|s| s.cc_system(SystemCommand::PowerOff)) },
+    ItemRow { item: PowerItem::Cancel, name: || tr!("control-cancel"), icon: None, key: None, cap: "Esc", color: || role(Role::CcCard), act: PowerAct::Close },
 ];
 
-impl Item {
+impl PowerItem {
     pub(super) fn row(self) -> &'static ItemRow {
         &ITEMS[self as usize]
     }
 
     pub(super) fn held(self) -> bool {
-        matches!(self.row().act, Act::Held(_))
+        matches!(self.row().act, PowerAct::Held(_))
     }
 
-    pub(super) fn by_key(sym: smithay::input::keyboard::Keysym) -> Option<Item> {
+    pub(super) fn by_key(sym: smithay::input::keyboard::Keysym) -> Option<PowerItem> {
         let key = sym.key_char()?.to_ascii_lowercase();
         ITEMS.iter().find(|r| r.key == Some(key)).map(|r| r.item)
     }
@@ -229,24 +229,24 @@ mod tests {
     fn the_power_menu_letters_are_dms_and_shown_on_their_buttons() {
         use smithay::input::keyboard::Keysym;
         for (sym, item) in [
-            (Keysym::l, Item::Lock),
-            (Keysym::S, Item::Suspend),
-            (Keysym::x, Item::Logout),
-            (Keysym::r, Item::Reboot),
-            (Keysym::p, Item::PowerOff),
+            (Keysym::l, PowerItem::Lock),
+            (Keysym::S, PowerItem::Suspend),
+            (Keysym::x, PowerItem::Logout),
+            (Keysym::r, PowerItem::Reboot),
+            (Keysym::p, PowerItem::PowerOff),
         ] {
-            assert_eq!(Item::by_key(sym), Some(item));
+            assert_eq!(PowerItem::by_key(sym), Some(item));
             assert_eq!(
                 item.row().cap.to_ascii_lowercase(),
                 sym.key_char().unwrap().to_ascii_lowercase().to_string()
             );
         }
-        assert_eq!(Item::by_key(Keysym::e), None);
+        assert_eq!(PowerItem::by_key(Keysym::e), None);
         assert_eq!(
-            Item::by_key(Keysym::Escape),
+            PowerItem::by_key(Keysym::Escape),
             None,
             "Esc closes, it is no item"
         );
-        assert!(Item::Reboot.held() && !Item::Lock.held() && !Item::Cancel.held());
+        assert!(PowerItem::Reboot.held() && !PowerItem::Lock.held() && !PowerItem::Cancel.held());
     }
 }

@@ -792,7 +792,7 @@ impl crate::panel::Panel {
                 header
                     .marks
                     .push((button.row().icon, center(rect, BUTTON_ICON), 1.0));
-                let on = *button == super::items::Button::Power && self.cc.power_menu;
+                let on = *button == super::items::HeaderButton::Power && self.cc.power_menu;
                 if crate::parts::outlined() {
                     header.card(
                         *rect,
@@ -1134,7 +1134,7 @@ impl crate::panel::Panel {
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
                         canvas.fills.push((
                             *rect,
-                            if item == super::items::Item::PowerOff {
+                            if item == super::items::PowerItem::PowerOff {
                                 role(Role::CcHoldDanger)
                             } else {
                                 pal().accent
