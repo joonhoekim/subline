@@ -312,30 +312,66 @@ fn lock() {
 #[ignore = "a scene: tools/scenes.sh"]
 fn greeter() {
     let Some(dir) = kept() else { return };
-    let home = std::env::temp_dir().join(format!("subline-scenes-greeter-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&home);
-    let share = home.join("share");
-    fs::create_dir_all(share.join("wayland-sessions")).unwrap();
-    fs::write(
-        share.join("wayland-sessions/subline.desktop"),
-        "[Desktop Entry]\nName=subline\nExec=subline-session\nDesktopNames=subline\n",
-    )
-    .unwrap();
-    // A greetd that takes the connection and is never asked anything.
-    let sock = home.join("greetd.sock");
-    let _greetd = UnixListener::bind(&sock).unwrap();
-    let c = Compositor::new(PORTRAIT)
-        .args(&["--greeter"])
-        .envs(&[
-            ("GREETD_SOCK", &sock),
-            ("HOME", &home),
-            ("XDG_DATA_DIRS", &share),
-        ])
-        .start();
-    wait_for("the keyboard up", || c.state().osk.then_some(()));
-    shoot(&c, &dir, "15-greeter", None);
-    drop(c);
-    let _ = fs::remove_dir_all(&home);
+    let me = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout).unwrap();
+    let me = me.trim();
+    // As the session left it, and in the looks whose accent the look's text does not read on.
+    for look in [None, Some("segment"), Some("braun")] {
+        let home =
+            std::env::temp_dir().join(format!("subline-scenes-greeter-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let (share, looks) = (home.join("share"), home.join("looks"));
+        fs::create_dir_all(share.join("wayland-sessions")).unwrap();
+        fs::create_dir_all(&looks).unwrap();
+        for name in ["subline", "other"] {
+            fs::write(
+                share.join(format!("wayland-sessions/{name}.desktop")),
+                format!("[Desktop Entry]\nName={name}\nExec={name}-session\n"),
+            )
+            .unwrap();
+        }
+        if let Some(look) = look {
+            let state = home.join(".local/state/subline");
+            fs::create_dir_all(&state).unwrap();
+            fs::write(state.join("greeter"), format!("{me}\n")).unwrap();
+            fs::write(
+                looks.join(format!("{me}.toml")),
+                format!("base = \"{look}\"\n"),
+            )
+            .unwrap();
+        }
+        // A greetd that takes the connection and is never asked anything.
+        let sock = home.join("greetd.sock");
+        let _greetd = UnixListener::bind(&sock).unwrap();
+        let c = Compositor::new(PORTRAIT)
+            .args(&["--greeter"])
+            .envs(&[
+                ("GREETD_SOCK", &sock),
+                ("HOME", &home),
+                ("XDG_DATA_DIRS", &share),
+                ("SUBLINE_SHARED_LOOKS", &looks),
+            ])
+            .start();
+        wait_for("the keyboard up", || c.state().osk.then_some(()));
+        let name = look.map_or("15-greeter".to_owned(), |look| format!("15-greeter-{look}"));
+        shoot(&c, &dir, &name, None);
+        if look.is_some() {
+            // The session row is where a tap changes the picture: the rows above the password,
+            // whose place the battery's row and the clock's size move.
+            let rest = c.screenshot();
+            let (w, h) = (rest.width as f64, rest.height as f64);
+            (28..48)
+                .step_by(2)
+                .find(|percent| {
+                    c.tap(c.at_px((w / 2.0, h * *percent as f64 / 100.0)));
+                    c.wait_still();
+                    !c.screenshot().same(&rest)
+                })
+                .expect("the sessions' list");
+            shoot(&c, &dir, &format!("{name}-sessions"), None);
+        }
+        drop(c);
+        let _ = fs::remove_dir_all(&home);
+    }
 }
 
 #[test]
