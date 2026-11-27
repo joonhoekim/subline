@@ -920,7 +920,7 @@ impl Greeter {
         items.push(text(
             tr!("greeter-log-in").to_uppercase(),
             (2.4 * u) as f32,
-            if busy { p.faint } else { p.ground },
+            if busy { p.faint } else { p.on(p.lit) },
             b.loc.x + b.size.w / 2,
             b.loc.y + b.size.h / 2,
             Align::Centre,
@@ -974,7 +974,7 @@ impl Greeter {
                 let label = paint.label(
                     name,
                     value_size,
-                    if i == chosen { p.white } else { p.faint },
+                    if i == chosen { p.on(p.accent) } else { p.faint },
                     scale,
                 );
                 let loc = Point::from((

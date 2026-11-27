@@ -324,6 +324,26 @@ pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
 }
 
+/// The least contrast a label keeps the look's text at: WCAG's for large text.
+const READS: f64 = 3.0;
+
+/// WCAG's contrast ratio of two colours.
+pub fn contrast(a: [u8; 4], b: [u8; 4]) -> f64 {
+    let lum = |c: [u8; 4]| {
+        let lin = |v: u8| {
+            let v = v as f64 / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+    };
+    let (x, y) = (lum(a) + 0.05, lum(b) + 0.05);
+    x.max(y) / x.min(y)
+}
+
 impl Palette {
     pub fn premultiplied(mut self) -> Palette {
         for c in self.colors_mut() {
@@ -361,6 +381,17 @@ impl Palette {
             white, dim, muted, faint, dim_cool, faint_cool, accent, amber, red, panel_bg, osd_bg,
             card_bg, raised, field_bg, track, hole, edge, lit, unlit, ground, icon, scrim,
         ]
+    }
+
+    /// What a label over `fill` is written in: the look's text where it reads there, else
+    /// whichever of the text and the ground stands out more.
+    pub fn on(&self, fill: [u8; 4]) -> [u8; 4] {
+        let (text, ground) = (contrast(self.white, fill), contrast(self.ground, fill));
+        if text >= READS || text >= ground {
+            self.white
+        } else {
+            self.ground
+        }
     }
 
     /// The colour of `name` in a look file, to be set.
@@ -512,6 +543,32 @@ mod tests {
         assert!(p.slot("nope").is_none());
     }
 
+    /// A label over a fill reads in every look: the look's text where it can, the ground over the
+    /// warm accents and over the lit colour.
+    #[test]
+    fn a_label_over_a_fill_reads() {
+        for name in BUILT_IN {
+            let p = look(name).palette;
+            for (what, fill) in [("the accent", p.accent), ("lit", p.lit)] {
+                assert!(
+                    contrast(p.on(fill), fill) >= READS,
+                    "{name}: a label over {what}: {:.1}",
+                    contrast(p.on(fill), fill)
+                );
+            }
+            assert_eq!(p.on(p.lit), p.ground, "{name}: the login button's label");
+        }
+        let dark_on_accent: Vec<_> = BUILT_IN
+            .iter()
+            .copied()
+            .filter(|n| {
+                let p = look(n).palette;
+                p.on(p.accent) == p.ground
+            })
+            .collect();
+        assert_eq!(dark_on_accent, ["segment", "braun"]);
+    }
+
     #[test]
     fn square_corners_are_small_and_round_ones_as_asked() {
         assert_eq!(default().parts.radius(20), 20);
@@ -522,23 +579,6 @@ mod tests {
             ),
             (SQUARE, 2)
         );
-    }
-
-    /// WCAG's contrast ratio of two colours.
-    fn contrast(a: [u8; 4], b: [u8; 4]) -> f64 {
-        let lum = |c: [u8; 4]| {
-            let lin = |v: u8| {
-                let v = v as f64 / 255.0;
-                if v <= 0.04045 {
-                    v / 12.92
-                } else {
-                    ((v + 0.055) / 1.055).powf(2.4)
-                }
-            };
-            0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
-        };
-        let (x, y) = (lum(a) + 0.05, lum(b) + 0.05);
-        x.max(y) / x.min(y)
     }
 
     #[test]
