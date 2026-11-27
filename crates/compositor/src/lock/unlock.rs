@@ -85,7 +85,7 @@ impl Drop for Secret {
     }
 }
 
-fn wipe(bytes: &mut [u8]) {
+pub fn wipe(bytes: &mut [u8]) {
     for b in bytes.iter_mut() {
         // Safety: a plain write through a valid reference, kept by the compiler.
         unsafe { std::ptr::write_volatile(b, 0) };

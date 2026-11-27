@@ -310,11 +310,8 @@ impl Subline {
     }
     pub fn greetd_response(&mut self, response: std::io::Result<Response>) {
         tracing::debug!(?response, "greetd");
-        let password = self
-            .field
-            .as_ref()
-            .map(|f| f.text.clone())
-            .unwrap_or_default();
+        let password =
+            crate::lock::Secret::from_text(self.field.as_ref().map_or("", |f| f.text.as_str()));
         let Some(greeter) = &mut self.greeter else {
             return;
         };

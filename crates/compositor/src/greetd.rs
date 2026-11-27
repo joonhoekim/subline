@@ -10,12 +10,12 @@ use std::{
 use serde_json::{Value, json};
 use smithay::reexports::calloop::{LoopHandle, channel};
 
-use crate::state::State;
+use crate::{lock::Secret, state::State};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub enum Request {
     CreateSession { username: String },
-    PostAuthMessageResponse { response: Option<String> },
+    PostAuthMessageResponse { response: Option<Secret> },
     StartSession { cmd: Vec<String>, env: Vec<String> },
     CancelSession,
 }
@@ -36,19 +36,33 @@ pub enum Response {
 }
 
 impl Request {
-    fn to_json(&self) -> Value {
-        match self {
+    /// The JSON sent. A password is written straight into a buffer big enough for it escaped,
+    /// so no copy of it is left behind once the buffer is wiped.
+    fn body(&self) -> io::Result<Vec<u8>> {
+        let value = match self {
             Self::CreateSession { username } => {
                 json!({"type": "create_session", "username": username})
             }
-            Self::PostAuthMessageResponse { response } => {
-                json!({"type": "post_auth_message_response", "response": response})
+            Self::PostAuthMessageResponse { response: None } => {
+                json!({"type": "post_auth_message_response", "response": null})
+            }
+            Self::PostAuthMessageResponse {
+                response: Some(secret),
+            } => {
+                const HEAD: &[u8] = br#"{"type":"post_auth_message_response","response":"#;
+                let text = std::str::from_utf8(secret.bytes()).map_err(io::Error::other)?;
+                let mut body = Vec::with_capacity(HEAD.len() + text.len() * 6 + 3);
+                body.extend_from_slice(HEAD);
+                serde_json::to_writer(&mut body, text).map_err(io::Error::other)?;
+                body.push(b'}');
+                return Ok(body);
             }
             Self::StartSession { cmd, env } => {
                 json!({"type": "start_session", "cmd": cmd, "env": env})
             }
             Self::CancelSession => json!({"type": "cancel_session"}),
-        }
+        };
+        Ok(value.to_string().into_bytes())
     }
 }
 
@@ -86,9 +100,12 @@ impl Response {
 
 /// One message: a native-endian u32 length, then that much JSON.
 fn send(stream: &mut UnixStream, request: &Request) -> io::Result<()> {
-    let body = request.to_json().to_string();
-    stream.write_all(&(body.len() as u32).to_ne_bytes())?;
-    stream.write_all(body.as_bytes())
+    let mut body = request.body()?;
+    let sent = stream
+        .write_all(&(body.len() as u32).to_ne_bytes())
+        .and_then(|()| stream.write_all(&body));
+    crate::lock::wipe(&mut body);
+    sent
 }
 
 fn receive(stream: &mut UnixStream) -> io::Result<Response> {
@@ -184,18 +201,33 @@ mod tests {
                 description: "nope".into()
             }
         );
-        let start = Request::StartSession {
-            cmd: vec!["subline-session".into()],
-            env: vec![],
-        }
-        .to_json();
+        let json = |r: Request| -> Value { serde_json::from_slice(&r.body().unwrap()).unwrap() };
         assert_eq!(
-            start,
+            json(Request::StartSession {
+                cmd: vec!["subline-session".into()],
+                env: vec![],
+            }),
             json!({"type": "start_session", "cmd": ["subline-session"], "env": []})
         );
         assert_eq!(
-            Request::PostAuthMessageResponse { response: None }.to_json()["response"],
+            json(Request::PostAuthMessageResponse { response: None })["response"],
             Value::Null
         );
+    }
+
+    /// The password goes out whole, escaped, and never in what the log is told.
+    #[test]
+    fn a_password_is_sent_and_not_logged() {
+        let password = "q\"u\\o\u{1}té";
+        let request = Request::PostAuthMessageResponse {
+            response: Some(Secret::from_text(password)),
+        };
+        let value: Value = serde_json::from_slice(&request.body().unwrap()).unwrap();
+        assert_eq!(
+            value,
+            json!({"type": "post_auth_message_response", "response": password})
+        );
+        let told = format!("{request:?}");
+        assert!(!told.contains("té"), "{told}");
     }
 }

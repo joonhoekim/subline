@@ -31,7 +31,7 @@ use smithay::{
 pub use client::Client;
 pub use model::{AppNotes, short_date};
 pub use pam::Authenticator;
-pub use unlock::Unlock;
+pub use unlock::{Secret, Unlock, wipe};
 
 use crate::{render::ShellElement, state::Subline};
 
