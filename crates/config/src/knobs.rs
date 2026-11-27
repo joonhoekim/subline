@@ -366,7 +366,7 @@ pub static KNOBS: &[Knob] = &[
     number("pen.pressure", || tr!("setting-pen-pressure"), 0.0, -1.0, 1.0, Unit::Plain, || tr!("setting-pen-pressure-about")),
     choice("pen.button", || tr!("setting-pen-button"), PEN_BUTTONS, "right", || tr!("setting-pen-button-about")),
     choice("pen.button2", || tr!("setting-pen-button2"), PEN_BUTTONS, "middle", || tr!("setting-pen-button-about")),
-    flag("pen.hide_cursor", || tr!("setting-pen-hide-cursor"), true, || tr!("setting-pen-hide-cursor-about")),
+    flag("pen.hide_cursor", || tr!("setting-pen-hide-cursor"), false, || tr!("setting-pen-hide-cursor-about")),
     number("display.idle_off_min", || tr!("setting-display-idle-off-min"), 5.0, 0.0, 60.0, Unit::Minutes, || tr!("setting-display-idle-off-min-about")),
     number("display.dim_after", || tr!("setting-display-dim-after"), 30.0, 0.0, 120.0, Unit::Seconds, || tr!("setting-display-dim-after-about")),
     flag("display.auto_brightness", || tr!("setting-display-auto-brightness"), false, || tr!("setting-display-auto-brightness-about")),

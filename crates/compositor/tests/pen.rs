@@ -117,10 +117,13 @@ fn changed_about(a: &Shot, b: &Shot, at: (usize, usize)) -> usize {
 }
 
 /// Over an app that takes it the pen changes nothing the shell draws, so no frame carries its
-/// events out: they are flushed as they are read.
+/// events out: they are flushed as they are read. The tool's cursor is hidden here: headless has
+/// no cursor plane, so a shown one is drawn in the frame.
 #[test]
 fn a_hovering_pen_is_heard_at_once_and_draws_no_frame() {
-    let compositor = Compositor::start("1520x952");
+    let compositor = Compositor::new("1520x952")
+        .config("version = 1\n[pen]\nhide_cursor = true\n")
+        .start();
     let window = compositor.open_pen("pen.hover", PenSpec::default());
     compositor.wait_still();
     compositor.pen(PenKind::In, (0.4, 0.5), 0.0);
@@ -362,7 +365,7 @@ fn with_late_latching_off_frames_still_come() {
 }
 
 /// An app's cursor for a tool is drawn where the tool is while it is over that app, with
-/// `pen.hide_cursor` off; with it on (as it is unless set) none shows.
+/// unless `pen.hide_cursor` is on: then none shows.
 #[test]
 fn a_tools_cursor_from_its_app_is_drawn_where_the_tool_is() {
     let red = |compositor: &Compositor, at: (usize, usize)| {
@@ -373,9 +376,7 @@ fn a_tools_cursor_from_its_app_is_drawn_where_the_tool_is() {
         ..Default::default()
     };
 
-    let compositor = Compositor::new("1520x952")
-        .config("version = 1\n[pen]\nhide_cursor = false\n")
-        .start();
+    let compositor = Compositor::start("1520x952");
     let window = compositor.open_pen("pen.cursor", spec);
     compositor.wait_still();
     compositor.pen(PenKind::In, (0.5, 0.5), 0.0);
@@ -393,7 +394,9 @@ fn a_tools_cursor_from_its_app_is_drawn_where_the_tool_is() {
     });
     drop(window);
 
-    let compositor = Compositor::start("1520x952");
+    let compositor = Compositor::new("1520x952")
+        .config("version = 1\n[pen]\nhide_cursor = true\n")
+        .start();
     let window = compositor.open_pen("pen.cursor", spec);
     compositor.wait_still();
     compositor.pen(PenKind::In, (0.5, 0.5), 0.0);
@@ -412,13 +415,11 @@ fn a_tools_cursor_from_its_app_is_drawn_where_the_tool_is() {
     );
 }
 
-/// Without a cursor from the app, `pen.hide_cursor` off shows the arrow at the tool, and the
-/// pointer stays where it was.
+/// Without a cursor from the app the arrow shows at the tool, and the pointer stays where it
+/// was.
 #[test]
-fn a_tool_without_a_cursor_of_its_own_shows_the_arrow_when_asked() {
-    let compositor = Compositor::new("1520x952")
-        .config("version = 1\n[pen]\nhide_cursor = false\n")
-        .start();
+fn a_tool_without_a_cursor_of_its_own_shows_the_arrow() {
+    let compositor = Compositor::start("1520x952");
     let _window = compositor.open_pen("pen.arrow", PenSpec::default());
     compositor.wait_still();
     let none = compositor.screenshot();

@@ -1653,11 +1653,7 @@ fn a_uinput_pen_inks_and_is_followed_to_the_vblank() {
 fn a_tools_cursor_rides_the_cursor_plane() {
     use common::pen::{PenSpec, PenWindow, Told};
     with_card("tool cursor", |setup| {
-        let drm = Drm::start_in(
-            setup,
-            None,
-            Some("version = 1\n[pen]\nhide_cursor = false\n"),
-        );
+        let drm = Drm::start(setup);
         let mut injector = Injector::start(false);
         let window = PenWindow::open(
             &drm.wayland,
