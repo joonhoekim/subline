@@ -8,7 +8,7 @@ use crate::{ipc::ipc_window, state::Subline};
 
 /// A window waiting for attention, as the panel lists it.
 #[derive(Debug, Clone)]
-pub struct Row {
+pub struct AttentionRow {
     pub window: Window,
     pub app_id: Option<String>,
     pub title: String,
@@ -63,13 +63,13 @@ impl Subline {
             .map(|c| c.pid as u32)
     }
 
-    pub fn attention_rows(&self) -> Vec<Row> {
+    pub fn attention_rows(&self) -> Vec<AttentionRow> {
         let numbered = self.grid_count() > 1;
         self.attention
             .iter()
             .map(|window| {
                 let w = ipc_window(window);
-                Row {
+                AttentionRow {
                     window: window.clone(),
                     app_id: w.app_id,
                     title: w.title.unwrap_or_default(),

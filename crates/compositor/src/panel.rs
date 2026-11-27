@@ -341,7 +341,7 @@ pub struct PageKit<'a> {
     /// Made only while the clipboard panel shows.
     pub clip: Option<crate::clipboard::ClipFacts>,
     /// Windows waiting for attention, at the top of the notifications.
-    pub attention: Vec<crate::attention::Row>,
+    pub attention: Vec<crate::attention::AttentionRow>,
 }
 
 impl Panel {

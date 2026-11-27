@@ -151,7 +151,7 @@ pub struct Subline {
     /// The tour's card, while a tour is under way.
     pub tour: crate::tour::Tour,
     /// A client's drag and drop under way.
-    pub dnd: Option<crate::dnd::Drag>,
+    pub dnd: Option<crate::dnd::AppDrag>,
     pub screencast: crate::screencast::Screencast,
     pub shots: crate::screenshot::Shots,
     /// Copies of displays and windows clients asked for, made at a display's frame.

@@ -5,7 +5,7 @@ use smithay::utils::{Logical, Point, Rectangle};
 use subline_i18n::tr;
 
 use crate::{
-    draw::{Menu, PlacedMenu},
+    draw::{DrawnMenu, PlacedMenu},
     feedback::Cue,
     state::Subline,
 };
@@ -201,7 +201,7 @@ impl Subline {
         view: Rectangle<i32, Logical>,
         pressed: Option<GridChoice>,
         now: std::time::Instant,
-    ) -> Option<(Menu, f64)> {
+    ) -> Option<(DrawnMenu, f64)> {
         let omega = self.recognizer.config.spring_omega;
         let open = (i == self.current_index()?)
             .then(|| {

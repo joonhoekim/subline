@@ -111,7 +111,7 @@ impl Dwell {
 }
 
 /// A drag under way.
-pub struct Drag {
+pub struct AppDrag {
     pub by: By,
     /// The finger's point; the pointer's is the pointer's own.
     at: Point<f64, Logical>,
@@ -204,7 +204,7 @@ impl Subline {
             }
         };
         tracing::debug!(?by, icon = icon.is_some(), "drag started");
-        self.dnd = Some(Drag {
+        self.dnd = Some(AppDrag {
             by,
             at,
             icon,

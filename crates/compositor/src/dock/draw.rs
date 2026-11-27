@@ -297,7 +297,7 @@ impl Dock {
     }
 
     /// The open menu as drawn, keyed by its app.
-    fn menu_drawn(&self, menu: PlacedMenu<Choice>) -> draw::Menu {
+    fn menu_drawn(&self, menu: PlacedMenu<Choice>) -> draw::DrawnMenu {
         let pressed = match &self.touch {
             Some(DockTouch {
                 target: Target::Menu(Some(c)),

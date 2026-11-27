@@ -270,8 +270,8 @@ impl<C> PlacedMenu<C> {
     }
 
     /// As drawn, row `pressed` under a finger, no row marked.
-    pub fn drawn(self, pressed: Option<usize>) -> Menu {
-        Menu {
+    pub fn drawn(self, pressed: Option<usize>) -> DrawnMenu {
+        DrawnMenu {
             panel: self.panel,
             title: self.title,
             rows: self.rows.into_iter().map(|r| (r.rect, r.text)).collect(),
@@ -293,7 +293,7 @@ impl<C: PartialEq> PlacedMenu<C> {
 /// setting on or off, the row a finger is on, and the point on its edge nearest what it belongs
 /// to, which it grows from.
 #[derive(Clone)]
-pub struct Menu {
+pub struct DrawnMenu {
     pub panel: Rectangle<i32, Logical>,
     pub title: String,
     pub rows: Vec<(Rectangle<i32, Logical>, String)>,
@@ -309,7 +309,7 @@ const MARK: i32 = 14;
 /// closed, as it showed last; `K` tells one menu from the next.
 pub struct MenuFade<K> {
     reveal: crate::motion::Reveal,
-    shown: Option<(K, Menu)>,
+    shown: Option<(K, DrawnMenu)>,
 }
 
 impl<K> Default for MenuFade<K> {
@@ -325,10 +325,10 @@ impl<K: PartialEq> MenuFade<K> {
     /// The menu open now under `key`, or none. What to draw this frame and how far it is in.
     pub fn follow(
         &mut self,
-        open: Option<(K, Menu)>,
+        open: Option<(K, DrawnMenu)>,
         now: std::time::Instant,
         omega: f64,
-    ) -> Option<(&Menu, f64)> {
+    ) -> Option<(&DrawnMenu, f64)> {
         match open {
             Some((key, menu)) => {
                 if self.shown.as_ref().is_none_or(|(k, _)| *k != key) {
@@ -372,7 +372,7 @@ impl<K: PartialEq> MenuFade<K> {
 pub fn menu<R>(
     paint: &mut Paint,
     renderer: &mut R,
-    menu: &Menu,
+    menu: &DrawnMenu,
     t: f64,
     grow: f64,
     scale: f64,
@@ -381,7 +381,7 @@ where
     R: crate::bake::Bake,
 {
     use crate::theme::{FONT, RADIUS};
-    let Menu {
+    let DrawnMenu {
         panel,
         title,
         rows,
@@ -918,7 +918,7 @@ mod tests {
     #[test]
     fn a_menu_grows_in_and_fades_out_even_unseen() {
         use std::time::{Duration, Instant};
-        let menu = Menu {
+        let menu = DrawnMenu {
             panel: Rectangle::new((0, 0).into(), (100, 100).into()),
             title: "a".into(),
             rows: Vec::new(),

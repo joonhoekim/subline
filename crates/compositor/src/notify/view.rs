@@ -909,7 +909,7 @@ impl Subline {
 /// A window waiting for attention: its app's icon, its title, and its grid's number.
 fn attention_row<R>(
     draw: &mut Draw<R>,
-    row: &crate::attention::Row,
+    row: &crate::attention::AttentionRow,
     rect: Rectangle<i32, Logical>,
     alpha: f32,
 ) -> Vec<ShellElement<R>>
