@@ -199,3 +199,36 @@ fn a_dialog_stays_in_the_displays_middle_whatever_its_parents_tile() {
         "and at rest"
     );
 }
+
+#[test]
+fn a_dialog_goes_up_over_the_keyboard_when_it_comes() {
+    let compositor = Compositor::start("952x1520");
+    let w = TestWindow::open_with_dialog(&compositor.wayland, "test.parent", 0xff303030);
+    wait_for("drawn", || {
+        (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+    });
+    compositor.wait_still();
+    // The white 300x200 dialog's rows down the display's middle, between the top bar and where
+    // the keyboard's top is.
+    let top = common::keys::TOP as usize;
+    let rows = |compositor: &Compositor| {
+        let shot = compositor.screenshot();
+        let white: Vec<usize> = (40..top)
+            .filter(|&y| shot.pixel((476, y)) == [255, 255, 255])
+            .collect();
+        Some((*white.first()?, *white.last()?)).filter(|(first, last)| last - first == 195)
+    };
+    let before = wait_for("the dialog in the display's middle", || rows(&compositor));
+    assert!(((before.0 + before.1) / 2).abs_diff((32 + 1520) / 2) <= 1);
+
+    compositor.action(subline_ipc::Action::ToggleKeyboard);
+    wait_for("the keyboard", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    let after = wait_for("the dialog whole above the keyboard", || {
+        rows(&compositor).filter(|rows| *rows != before)
+    });
+    assert!(
+        ((after.0 + after.1) / 2).abs_diff((32 + top) / 2) <= 10,
+        "in the middle of the room the keyboard leaves, a margin over its top: {after:?}"
+    );
+}
