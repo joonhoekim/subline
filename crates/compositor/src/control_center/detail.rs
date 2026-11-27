@@ -12,9 +12,9 @@ use subline_services::wifi::Security;
 use super::CcFacts;
 use super::model::Hit;
 use super::tiles::Tile;
-use super::view::{Body, Canvas, GAP, line_h, switch, two_lines_at, two_lines_h};
+use super::view::{Body, Canvas, line_h, switch, two_lines_at, two_lines_h};
 use crate::look::{Role, role};
-use crate::theme::{ROW_TALL, SPACE_L, SPACE_XS};
+use crate::theme::{ROW_TALL, SPACE_L, SPACE_S, SPACE_XS};
 use crate::{
     look::pal,
     providers::{BluetoothOp, Providers, SystemCommand},
@@ -895,9 +895,9 @@ impl crate::panel::Panel {
                 Hit::Switch(detail),
             ));
         }
-        let mut y = top + head_h + GAP;
+        let mut y = top + head_h + SPACE_S;
         if let Some(slider) = row.slider {
-            y += self.cc_slider_row(&mut body, slider, None, x, y, inner, ts) + GAP;
+            y += self.cc_slider_row(&mut body, slider, None, x, y, inner, ts) + SPACE_S;
         }
         let item_h = two_lines_h(ts, ROW_TALL);
         let has = self.cc.has;
@@ -934,7 +934,7 @@ impl crate::panel::Panel {
             y += h + SPACE_XS;
             body.rows.push((rect, r));
         }
-        body.h = y - top - SPACE_XS + GAP;
+        body.h = y - top - SPACE_XS + SPACE_S;
         body
     }
 
@@ -1042,7 +1042,8 @@ impl crate::panel::Panel {
                             if act.is_some() { 1.0 } else { 0.3 },
                         ));
                     }
-                    let name = paint.fit(&r.name, FONT, minus.loc.x - rect.loc.x - SPACE_L - 8);
+                    let name =
+                        paint.fit(&r.name, FONT, minus.loc.x - rect.loc.x - SPACE_L - SPACE_S);
                     canvas.text(
                         name,
                         FONT,
@@ -1105,7 +1106,7 @@ impl crate::panel::Panel {
                                 ),
                                 1.0,
                             ));
-                            right -= MARK + 8;
+                            right -= MARK + SPACE_S;
                         }
                         Mark::None => {}
                     }

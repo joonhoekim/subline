@@ -4,7 +4,7 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use crate::{
     look::pal,
-    theme::{FONT, FONT_SMALL, RADIUS_SMALL},
+    theme::{FONT, FONT_SMALL, RADIUS_SMALL, SPACE_M, SPACE_XS},
 };
 use subline_i18n::tr;
 
@@ -27,7 +27,6 @@ pub const MARGIN: i32 = SPACE_S;
 pub(super) const HEADER_H: i32 = 40;
 pub(super) const BUTTON: i32 = 40;
 pub(super) const BUTTON_ICON: i32 = 20;
-pub(super) const GAP: i32 = 10;
 pub(super) const PILL_H: i32 = 56;
 pub(super) const SLIDER_LABEL: i32 = 56;
 pub(super) const KNOB_D: i32 = 22;
@@ -470,7 +469,7 @@ impl crate::panel::Panel {
             .filter(|r| r.button.shown(cx.settings))
             .enumerate()
         {
-            let bx = loc.x + width - SPACE_L - BUTTON - i as i32 * (BUTTON + GAP);
+            let bx = loc.x + width - SPACE_L - BUTTON - i as i32 * (BUTTON + SPACE_S);
             header_hits.push((
                 Rectangle::new(
                     (bx, y + (head_h - BUTTON) / 2).into(),
@@ -483,9 +482,12 @@ impl crate::panel::Panel {
             .iter()
             .map(|(r, _)| r.loc.x)
             .min()
-            .unwrap_or(loc.x + width - SPACE_L + GAP);
-        let header = Rectangle::new((x, y).into(), ((buttons - GAP - x).max(0), head_h).into());
-        let top = y + head_h + GAP;
+            .unwrap_or(loc.x + width - SPACE_L + SPACE_S);
+        let header = Rectangle::new(
+            (x, y).into(),
+            ((buttons - SPACE_S - x).max(0), head_h).into(),
+        );
+        let top = y + head_h + SPACE_S;
         let depth = if self.cc.detail.is_some() {
             self.cc.depth.value(frame).clamp(0.0, 1.0)
         } else {
@@ -519,7 +521,7 @@ impl crate::panel::Panel {
         }
         let room =
             cx.viewport.size.h - cx.insets.top - MARGIN / 2 - MARGIN - (top - loc.y) - SPACE_L
-                + GAP;
+                + SPACE_S;
         let room = room.max(PILL_H);
         let h = |i: usize| bodies.get(i).map_or(0, |b: &Body| b.h);
         let content = (h(0) as f64
@@ -529,10 +531,10 @@ impl crate::panel::Panel {
         let scroll_max = [0, 1].map(|i| (h(i) - room).max(0) as f64);
         let clip = Rectangle::new(
             (loc.x, top).into(),
-            (width, (body_h - GAP).max(0) + GAP / 2).into(),
+            (width, (body_h - SPACE_S).max(0) + SPACE_XS).into(),
         );
         CcLayout {
-            size: (width, top - loc.y + body_h + SPACE_L - GAP).into(),
+            size: (width, top - loc.y + body_h + SPACE_L - SPACE_S).into(),
             header,
             header_hits,
             clip,
@@ -549,7 +551,7 @@ impl crate::panel::Panel {
                 Rectangle::new((x, y).into(), (inner, ROW_TALL).into()),
                 Hit::Item(row.item),
             ));
-            y += ROW_TALL + GAP;
+            y += ROW_TALL + SPACE_S;
         }
         body.h = y - top;
         body
@@ -574,16 +576,16 @@ impl crate::panel::Panel {
         let per_row = if icons { ICONS_PER_ROW } else { 2 };
         let (pill_w, pill_h) = if icons {
             (
-                (inner - (per_row as i32 - 1) * GAP) / per_row as i32,
+                (inner - (per_row as i32 - 1) * SPACE_S) / per_row as i32,
                 ICON_D + 6 + line_h(FONT_SMALL, ts),
             )
         } else {
-            ((inner - GAP) / 2, two_lines_h(ts, PILL_H))
+            ((inner - SPACE_S) / 2, two_lines_h(ts, PILL_H))
         };
         for row in &SLIDERS {
             y += self.cc_slider_row(&mut body, row.slider, row.detail, x, y, inner, ts);
         }
-        y += GAP;
+        y += SPACE_S;
         let tiles = &self.cc.tiles;
         let (per_page, pages) = (per_page(cx.settings), self.cc.pages.max(1));
         let turned = self
@@ -601,8 +603,9 @@ impl crate::panel::Panel {
                 continue;
             }
             let at = Point::from((
-                x + (away * pitch as f64).round() as i32 + (i % per_row) as i32 * (pill_w + GAP),
-                y + (i / per_row) as i32 * (pill_h + GAP),
+                x + (away * pitch as f64).round() as i32
+                    + (i % per_row) as i32 * (pill_w + SPACE_S),
+                y + (i / per_row) as i32 * (pill_h + SPACE_S),
             ));
             body.hits.push((
                 Rectangle::new(at, (pill_w, pill_h).into()),
@@ -614,9 +617,12 @@ impl crate::panel::Panel {
         } else {
             tiles.len().div_ceil(per_row)
         };
-        let tiles_h = rows as i32 * (pill_h + GAP);
+        let tiles_h = rows as i32 * (pill_h + SPACE_S);
         if !tiles.is_empty() {
-            body.tiles = Some(Rectangle::new((x, y).into(), (inner, tiles_h - GAP).into()));
+            body.tiles = Some(Rectangle::new(
+                (x, y).into(),
+                (inner, tiles_h - SPACE_S).into(),
+            ));
         }
         y += tiles_h;
         if pages > 1 {
@@ -624,17 +630,17 @@ impl crate::panel::Panel {
             for page in 0..pages {
                 body.hits.push((
                     Rectangle::new(
-                        (left + page as i32 * PAGE_DOT_PITCH, y - GAP / 2).into(),
-                        (PAGE_DOT_PITCH, PAGE_DOTS_H + GAP).into(),
+                        (left + page as i32 * PAGE_DOT_PITCH, y - SPACE_XS).into(),
+                        (PAGE_DOT_PITCH, PAGE_DOTS_H + SPACE_S).into(),
                     ),
                     Hit::Page(page),
                 ));
             }
-            y += PAGE_DOTS_H + GAP;
+            y += PAGE_DOTS_H + SPACE_S;
         }
         if providers.active_player().is_some() {
             let card = Rectangle::new((x, y).into(), (inner, MEDIA_H).into());
-            let mut bx = x + inner - GAP - MEDIA_BUTTON;
+            let mut bx = x + inner - SPACE_S - MEDIA_BUTTON;
             for method in ["Next", "PlayPause", "Previous"] {
                 body.hits.push((
                     Rectangle::new(
@@ -643,10 +649,10 @@ impl crate::panel::Panel {
                     ),
                     Hit::Media(method),
                 ));
-                bx -= MEDIA_BUTTON + 4;
+                bx -= MEDIA_BUTTON + SPACE_XS;
             }
             body.media = Some(card);
-            y += MEDIA_H + GAP;
+            y += MEDIA_H + SPACE_S;
         }
         body.h = y - top;
         body
@@ -944,7 +950,7 @@ impl crate::panel::Panel {
                         && line != tr!("control-on")
                         && line != tr!("control-off");
                     let name = if told { line } else { name };
-                    let name = paint.fit(&name, FONT_SMALL, rect.size.w + GAP);
+                    let name = paint.fit(&name, FONT_SMALL, rect.size.w + SPACE_S);
                     let w = paint.width(&name, FONT_SMALL);
                     let name_y = circle.loc.y + ICON_D + 6 + line_h(FONT_SMALL, ts) / 2;
                     canvas.texts.push((
@@ -1102,7 +1108,7 @@ impl crate::panel::Panel {
                             ),
                             1.0,
                         ));
-                        at.x += BUTTON_ICON + 12;
+                        at.x += BUTTON_ICON + SPACE_M;
                     }
                     canvas.text((row.name)(), FONT, at, pal().white);
                     let mut right = rect.loc.x + rect.size.w - SPACE_L;
@@ -1120,7 +1126,7 @@ impl crate::panel::Panel {
                             pal().white,
                         );
                         canvas.caps.push(cap);
-                        right = cap.loc.x - GAP;
+                        right = cap.loc.x - SPACE_S;
                     }
                     if item.held() {
                         canvas.rtexts.push((
@@ -1148,7 +1154,7 @@ impl crate::panel::Panel {
         }
         self.cc_sliders_draw(providers, body, canvas);
         if let (Some(card), Some(m)) = (body.media, media) {
-            let text_w = card.size.w - 2 * SPACE_L - 3 * (MEDIA_BUTTON + 4);
+            let text_w = card.size.w - 2 * SPACE_L - 3 * (MEDIA_BUTTON + SPACE_XS);
             let one = Block {
                 width: text_w,
                 lines: 1,

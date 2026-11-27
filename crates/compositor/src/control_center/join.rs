@@ -26,10 +26,9 @@ use crate::{
     render::ShellElement,
     state::Subline,
     surfaces::{Draw, Here},
-    theme::{FONT, FONT_SMALL, RADIUS_LARGE},
+    theme::{FONT, FONT_SMALL, RADIUS_LARGE, SPACE_M, SPACE_S, SPACE_XS},
 };
 
-const GAP: i32 = 10;
 const MAX_W: i32 = 420;
 const HEAD_H: i32 = 44;
 const FIELD_H: i32 = 48;
@@ -168,34 +167,34 @@ fn card(
         Part::Join,
     ));
     let title = Rectangle::new(
-        (SPACE_L + buttons.0 + GAP, y).into(),
-        ((inner - buttons.0 - buttons.1 - 2 * GAP).max(0), head_h).into(),
+        (SPACE_L + buttons.0 + SPACE_S, y).into(),
+        ((inner - buttons.0 - buttons.1 - 2 * SPACE_S).max(0), head_h).into(),
     );
-    y += head_h + GAP;
+    y += head_h + SPACE_S;
     let mut sub = None;
     if form.hidden {
         hits.push((
             Rectangle::new((SPACE_L, y).into(), (inner, field_h).into()),
             Part::Name,
         ));
-        y += field_h + GAP;
+        y += field_h + SPACE_S;
         let chip_h = CHIP_H.max(line_h(FONT_SMALL, ts) + 18);
         let n = Security::PICKED.len() as i32;
-        let chip_w = (inner - (n - 1) * GAP / 2) / n;
+        let chip_w = (inner - (n - 1) * SPACE_XS) / n;
         for (i, kind) in Security::PICKED.into_iter().enumerate() {
             hits.push((
                 Rectangle::new(
-                    (SPACE_L + i as i32 * (chip_w + GAP / 2), y).into(),
+                    (SPACE_L + i as i32 * (chip_w + SPACE_XS), y).into(),
                     (chip_w, chip_h).into(),
                 ),
                 Part::Kind(kind),
             ));
         }
-        y += chip_h + GAP;
+        y += chip_h + SPACE_S;
     } else {
         let h = line_h(FONT_SMALL, ts);
         sub = Some(Point::from((SPACE_L + 4, y + h / 2)));
-        y += h + GAP;
+        y += h + SPACE_S;
     }
     if form.asks {
         hits.push((
@@ -209,9 +208,9 @@ fn card(
             ),
             Part::Peek,
         ));
-        y += field_h + GAP;
+        y += field_h + SPACE_S;
     }
-    let h = y - GAP + SPACE_L;
+    let h = y - SPACE_S + SPACE_L;
     let room = bottom - top - 2 * SPACE_L;
     let rest = if h <= room {
         top + SPACE_L + (room - h) / 2
@@ -727,8 +726,8 @@ impl Subline {
                     } else {
                         typed.clone()
                     };
-                    let room = rect.size.w - 24;
-                    let x = rect.loc.x + 12;
+                    let room = rect.size.w - 2 * SPACE_M;
+                    let x = rect.loc.x + SPACE_M;
                     let focused = open.focus == *part && open.up();
                     if shown_text.is_empty() {
                         canvas.text(
