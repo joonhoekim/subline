@@ -51,8 +51,8 @@ const LIFTED_ALPHA: f32 = 0.85;
 #[derive(Default)]
 pub struct Tiles {
     touch: Option<Claim<Held>>,
-    /// A line let go, springing to the nearest sixth: cell, split, ratio.
-    snap: Option<(usize, usize, Slide)>,
+    /// A line let go, springing to the nearest sixth.
+    snap: Option<Snap>,
     /// Tiles put by hand, by id, drawn this far (screen px) from their place while they spring
     /// there, and a dropped one at the size it was held up at while it settles.
     shifts: Vec<(u64, Motion, Motion, Slide)>,
@@ -75,10 +75,31 @@ struct SeamDrag {
     cell: usize,
     seam: Seam,
     base: f64,
-    press: LongPress,
-    moved: bool,
-    clamped: bool,
-    velocity: VelocityTracker,
+    pull: Pull,
+}
+
+/// Whether the finger on a line has pulled it.
+enum Pull {
+    /// Not past the move threshold: held long it lifts the tile under it, lifted it was the app's.
+    Held(LongPress),
+    /// `clamped`: held at the smallest share a tile may have.
+    Dragging {
+        clamped: bool,
+        velocity: VelocityTracker,
+    },
+}
+
+struct Snap {
+    cell: usize,
+    split: usize,
+    slide: Slide,
+}
+
+/// Where a split's line is: the ratio of split `split` of cell `cell`.
+pub struct SeamRatio {
+    pub cell: usize,
+    pub split: usize,
+    pub ratio: f64,
 }
 
 struct Lift {
@@ -110,7 +131,11 @@ impl Tiles {
                 on: Held::Lift(lift),
                 ..
             }) => Some(&lift.tile),
-            _ => None,
+            Some(Claim {
+                on: Held::Seam(_) | Held::App,
+                ..
+            })
+            | None => None,
         }
     }
 
@@ -300,7 +325,6 @@ impl Subline {
                 };
                 self.desk_mut().tiles.snap = None;
                 let window_us = self.recognizer.config.velocity_window_us;
-                let velocity = VelocityTracker::new(window_us);
                 let press =
                     LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| {
                         state.seam_held(press)
@@ -310,10 +334,7 @@ impl Subline {
                     cell,
                     seam,
                     base,
-                    press,
-                    moved: false,
-                    clamped: false,
-                    velocity,
+                    pull: Pull::Held(press),
                 };
                 self.desk_mut().tiles.touch = Some(Claim {
                     track: TouchTrack::new(slot, pos, window_us),
@@ -339,6 +360,7 @@ impl Subline {
                     return;
                 };
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
+                let window_us = self.recognizer.config.velocity_window_us;
                 let Some(touch) = &mut self.desk_mut().tiles.touch else {
                     return;
                 };
@@ -353,7 +375,10 @@ impl Subline {
                         self.lift_move(pos);
                     }
                     Held::Seam(drag) => {
-                        if !drag.moved && d.x.hypot(d.y) > threshold {
+                        if let Pull::Held(_) = drag.pull {
+                            if d.x.hypot(d.y) <= threshold {
+                                return;
+                            }
                             let (across, along) = if drag.seam.side_by_side {
                                 (d.x, d.y)
                             } else {
@@ -363,13 +388,20 @@ impl Subline {
                                 let down = drag.down;
                                 return self.seam_to_app(t_us, slot, down, Some(event));
                             }
-                            drag.moved = true;
+                            drag.pull = Pull::Dragging {
+                                clamped: false,
+                                velocity: VelocityTracker::new(window_us),
+                            };
                         }
-                        if !drag.moved {
+                        let Pull::Dragging {
+                            clamped: was_clamped,
+                            velocity,
+                        } = &mut drag.pull
+                        else {
                             return;
-                        }
+                        };
                         let along = if drag.seam.side_by_side { d.x } else { d.y };
-                        drag.velocity.push(t_us, along);
+                        velocity.push(t_us, along);
                         let len = if drag.seam.side_by_side {
                             drag.seam.area.w
                         } else {
@@ -378,8 +410,8 @@ impl Subline {
                         let ratio = drag.base + along / len;
                         let min = crate::bsp::MIN_SHARE;
                         let clamped = !(min..=1.0 - min).contains(&ratio);
-                        let tick = clamped != drag.clamped;
-                        drag.clamped = clamped;
+                        let tick = clamped != *was_clamped;
+                        *was_clamped = clamped;
                         let (cell, split) = (drag.cell, drag.seam.split);
                         let was = self.layout_mut().seam_ratio(cell, split);
                         let now = ratio.clamp(min, 1.0 - min);
@@ -408,15 +440,17 @@ impl Subline {
                             (lift.velocity.0.velocity(), lift.velocity.1.velocity()).into();
                         self.lift_drop(lift, track.last, velocity, true)
                     }
-                    Held::Seam(drag) if drag.moved => {
-                        let d = track.moved();
-                        let along = if drag.seam.side_by_side { d.x } else { d.y };
-                        self.seam_release(&drag, along, drag.velocity.velocity());
-                    }
-                    Held::Seam(drag) => {
-                        self.seam_to_app(t_us, track.slot, drag.down, None);
-                        self.forward_touch(t_us, event);
-                    }
+                    Held::Seam(drag) => match &drag.pull {
+                        Pull::Dragging { velocity, .. } => {
+                            let d = track.moved();
+                            let along = if drag.seam.side_by_side { d.x } else { d.y };
+                            self.seam_release(&drag, along, velocity.velocity());
+                        }
+                        Pull::Held(_) => {
+                            self.seam_to_app(t_us, track.slot, drag.down, None);
+                            self.forward_touch(t_us, event);
+                        }
+                    },
                     Held::App => self.forward_touch(t_us, event),
                 }
                 self.request_redraw();
@@ -428,15 +462,17 @@ impl Subline {
                 let Claim { track, on } = touch;
                 match on {
                     Held::Lift(lift) => self.lift_drop(lift, track.last, Point::default(), false),
-                    Held::Seam(drag) if drag.moved => {
-                        let d = track.moved();
-                        self.seam_release(
-                            &drag,
-                            if drag.seam.side_by_side { d.x } else { d.y },
-                            0.0,
-                        );
-                    }
-                    Held::Seam(_) => {}
+                    Held::Seam(drag) => match drag.pull {
+                        Pull::Dragging { .. } => {
+                            let d = track.moved();
+                            self.seam_release(
+                                &drag,
+                                if drag.seam.side_by_side { d.x } else { d.y },
+                                0.0,
+                            );
+                        }
+                        Pull::Held(_) => {}
+                    },
                     Held::App => self.forward_touch(t_us, event),
                 }
                 self.request_redraw();
@@ -446,7 +482,7 @@ impl Subline {
             {
                 self.forward_touch(t_us, event)
             }
-            _ => {}
+            TouchEvent::Down { .. } | TouchEvent::Frame => {}
         }
     }
 
@@ -485,7 +521,11 @@ impl Subline {
             Instant::now(),
             omega,
         );
-        self.desk_mut().tiles.snap = Some((drag.cell, drag.seam.split, slide));
+        self.desk_mut().tiles.snap = Some(Snap {
+            cell: drag.cell,
+            split: drag.seam.split,
+            slide,
+        });
         self.request_redraw();
     }
 
@@ -497,7 +537,7 @@ impl Subline {
         else {
             return;
         };
-        if drag.press != press || drag.moved {
+        if !matches!(drag.pull, Pull::Held(held) if held == press) {
             return;
         }
         let (slot, start) = (track.slot, track.start);
@@ -822,8 +862,8 @@ impl Subline {
 
 impl Tiles {
     /// The shifts spring on and a lifted tile grows; a line let go springs to its sixth. What
-    /// the line's split is to become, if anything: cell, split, ratio, and whether it is there.
-    pub fn tick(&mut self, now: Instant) -> Option<(usize, usize, f64, bool)> {
+    /// the line's split is to become, if anything, and whether it is there.
+    pub fn tick(&mut self, now: Instant) -> Option<(SeamRatio, bool)> {
         self.shifts.retain_mut(|(_, x, y, scale)| {
             let moving = x.tick(now, SETTLED_PX) | y.tick(now, SETTLED_PX);
             !scale.settled(now, crate::motion::SETTLED) || moving
@@ -843,21 +883,30 @@ impl Tiles {
         {
             lift.scale.settled(now, crate::motion::SETTLED);
         }
-        let (cell, split, slide) = self.snap.as_mut()?;
-        let (cell, split, target) = (*cell, *split, slide.target);
-        let done = slide.settled(now, SNAP_SETTLED);
-        let ratio = if done { target } else { slide.value(now) };
+        let snap = self.snap.as_mut()?;
+        let done = snap.slide.settled(now, SNAP_SETTLED);
+        let at = SeamRatio {
+            cell: snap.cell,
+            split: snap.split,
+            ratio: if done {
+                snap.slide.target
+            } else {
+                snap.slide.value(now)
+            },
+        };
         if done {
             self.snap = None;
         }
-        Some((cell, split, ratio, done))
+        Some((at, done))
     }
 
-    /// The line still springing, put where it is going at once: cell, split, ratio.
-    pub fn snap_now(&mut self) -> Option<(usize, usize, f64)> {
-        self.snap
-            .take()
-            .map(|(cell, split, slide)| (cell, split, slide.target))
+    /// The line still springing, put where it is going at once.
+    pub fn snap_now(&mut self) -> Option<SeamRatio> {
+        self.snap.take().map(|snap| SeamRatio {
+            cell: snap.cell,
+            split: snap.split,
+            ratio: snap.slide.target,
+        })
     }
 
     pub fn animating(&self) -> bool {
@@ -995,7 +1044,7 @@ impl Tiles {
                 }),
                 _,
             ) => (drag.cell, drag.seam.split),
-            (_, Some((cell, split, _))) => (*cell, *split),
+            (_, Some(snap)) => (snap.cell, snap.split),
             _ => return None,
         };
         let seam = scene
@@ -1074,15 +1123,13 @@ impl Subline {
     /// Display `here`'s tiles move on; a line springing into place moves its split, and the
     /// grid is laid out anew.
     pub fn tiles_tick(&mut self, here: &Here, now: Instant) {
-        let Some((cell, split, ratio, done)) =
-            self.displays.list[here.display].desk.tiles.tick(now)
-        else {
+        let Some((at, done)) = self.displays.list[here.display].desk.tiles.tick(now) else {
             return;
         };
         if self
             .grids
             .get_mut(here.grid)
-            .set_seam_ratio(cell, split, ratio)
+            .set_seam_ratio(at.cell, at.split, at.ratio)
             || done
         {
             self.relayout();
