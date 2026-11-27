@@ -164,7 +164,11 @@ pub struct Subline {
 }
 
 impl Subline {
-    pub fn new(event_loop: &mut EventLoop<'static, State>, display: Display<Self>) -> Self {
+    pub fn new(
+        event_loop: &mut EventLoop<'static, State>,
+        display: Display<Self>,
+        listening: ListeningSocketSource,
+    ) -> Self {
         let dh = display.handle();
 
         let mut protocols = crate::protocols::Protocols::new(&dh);
@@ -183,7 +187,7 @@ impl Subline {
         seat.add_pointer();
         seat.add_touch();
 
-        let socket_name = Self::init_wayland_listener(display, event_loop);
+        let socket_name = Self::init_wayland_listener(display, listening, event_loop);
 
         let mut state = Self {
             start_time: Instant::now(),
@@ -274,17 +278,28 @@ impl Subline {
         state
     }
 
+    /// The Wayland display's socket, listening before anything runs so its name can go in the
+    /// environment. A restart takes the name back, so the session's environment still holds;
+    /// the error is why it could not.
+    pub fn listen() -> std::io::Result<(ListeningSocketSource, Option<String>)> {
+        let again = crate::restart::restarted().map(|name| {
+            ListeningSocketSource::with_name(&name)
+                .map_err(|err| format!("restart: the display name {name} is taken: {err}"))
+        });
+        match again {
+            Some(Ok(listening)) => Ok((listening, None)),
+            again => Ok((
+                ListeningSocketSource::new_auto().map_err(std::io::Error::other)?,
+                again.and_then(Result::err),
+            )),
+        }
+    }
+
     fn init_wayland_listener(
         display: Display<Self>,
+        listening_socket: ListeningSocketSource,
         event_loop: &mut EventLoop<State>,
     ) -> OsString {
-        // A restart takes the display name back, so the session's environment still holds.
-        let again = crate::restart::restarted().and_then(|name| {
-            ListeningSocketSource::with_name(&name)
-                .inspect_err(|err| tracing::warn!(%err, name, "restart: the display name is taken"))
-                .ok()
-        });
-        let listening_socket = again.unwrap_or_else(|| ListeningSocketSource::new_auto().unwrap());
         let socket_name = listening_socket.socket_name().to_os_string();
         let handle = event_loop.handle();
 

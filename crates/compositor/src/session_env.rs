@@ -34,19 +34,32 @@ fn detect(skip: bool, vars: impl IntoIterator<Item = std::ffi::OsString>, cgroup
     }
 }
 
-/// `socket` is the Wayland display. Starts xwayland-satellite too, whose display goes along.
-pub fn start(manager: Manager, socket: &OsStr) {
-    // A session of its own: D-Bus-activated services (the portal above all, which GTK apps
-    // wait on at startup) must find this display, not the desktop that ran before.
-    // Safety: still single-threaded here.
-    unsafe { std::env::set_var("XDG_CURRENT_DESKTOP", "subline") };
+/// What a `--drm` session puts in its own environment, before any thread runs (the log's is
+/// the first): a session of its own, so D-Bus-activated services (the portal above all, which
+/// GTK apps wait on at startup) find this display, not the desktop that ran before; and the X
+/// display xwayland-satellite is to serve, which `start` starts. That display, if there is one.
+///
+/// # Safety
+/// As `std::env::set_var`: while nothing else runs.
+pub unsafe fn export() -> Option<String> {
+    let x11 = crate::xwayland::display();
+    unsafe {
+        std::env::set_var("XDG_CURRENT_DESKTOP", "subline");
+        if let Some(x) = &x11 {
+            std::env::set_var("DISPLAY", x);
+        }
+    }
+    x11
+}
+
+/// `socket` is the Wayland display. Starts xwayland-satellite on `x11` too, which goes along.
+pub fn start(manager: Manager, socket: &OsStr, x11: Option<&str>) {
     let mut env = vec![
         format!("WAYLAND_DISPLAY={}", socket.to_string_lossy()),
         "XDG_CURRENT_DESKTOP=subline".into(),
         "XDG_SESSION_DESKTOP=subline".into(),
     ];
-    if let Some(x) = crate::xwayland::start() {
-        unsafe { std::env::set_var("DISPLAY", &x) };
+    if let Some(x) = x11.filter(|x| crate::xwayland::start(x)) {
         env.push(format!("DISPLAY={x}"));
     }
     tracing::info!(?manager, "session environment");

@@ -41,6 +41,19 @@ impl Drop for IpcServer {
     }
 }
 
+/// Where the IPC socket of the compositor on Wayland display `wayland` is.
+pub fn path_for(wayland: &str) -> PathBuf {
+    subline_ipc::socket_dir().join(name_for(wayland))
+}
+
+fn name_for(wayland: &str) -> String {
+    subline_ipc::SocketName {
+        wayland: wayland.to_owned(),
+        pid: std::process::id(),
+    }
+    .file_name()
+}
+
 impl IpcServer {
     pub fn start(
         handle: &LoopHandle<'static, State>,
@@ -57,11 +70,7 @@ impl IpcServer {
                 let _ = std::fs::remove_file(entry.path());
             }
         }
-        let name = subline_ipc::SocketName {
-            wayland: wayland_socket.to_owned(),
-            pid: std::process::id(),
-        }
-        .file_name();
+        let name = name_for(wayland_socket);
         let path = dir.join(&name);
         // Bound under another name and renamed once listening: whoever sees the name can connect.
         let bound = dir.join(format!(".{name}"));

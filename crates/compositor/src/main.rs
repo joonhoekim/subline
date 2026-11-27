@@ -168,21 +168,55 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Safety: no other thread yet.
     unsafe { restart::remember() };
     let args = Args::parse(args)?;
+    let (listening, taken) = Subline::listen()?;
+    // Safety: no other thread yet; the log's is the first.
+    let x11 = unsafe { export_env(&args, &listening.socket_name().to_string_lossy()) };
 
     log::init();
-    let result = run(args);
+    if let Some(err) = taken {
+        tracing::warn!(err);
+    }
+    let result = run(args, listening, x11);
     log::flush();
     result
 }
 
-fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
+/// What this process's environment says for its children (and for itself, as PATH), set once
+/// before any thread runs: `wayland` is the display, the IPC socket beside it; a session's own
+/// (`session_env::export`). The X display a session's xwayland-satellite is to serve.
+///
+/// # Safety
+/// As `std::env::set_var`: while nothing else runs.
+unsafe fn export_env(args: &Args, wayland: &str) -> Option<String> {
+    debug_assert_eq!(
+        std::fs::read_dir("/proc/self/task").map_or(1, Iterator::count),
+        1,
+        "the environment is set before any thread runs"
+    );
+    unsafe {
+        std::env::set_var("WAYLAND_DISPLAY", wayland);
+        std::env::set_var(subline_ipc::SOCKET_ENV, ipc::path_for(wayland));
+        if args.drm && !args.greeter {
+            beside_on_path();
+            session_env::export()
+        } else {
+            None
+        }
+    }
+}
+
+fn run(
+    args: Args,
+    listening: smithay::wayland::socket::ListeningSocketSource,
+    x11: Option<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(socket) = restart::restarted() {
         tracing::info!(socket, "restarted");
         restart::adopt();
     }
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
-    let mut sub = Subline::new(&mut event_loop, Display::new()?);
+    let mut sub = Subline::new(&mut event_loop, Display::new()?, listening);
     if let Some(rotation) = args.touch_rotation {
         sub.rotation.current = rotation;
     }
@@ -226,7 +260,7 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         Some(outputs) => headless::start(&mut state, outputs, args.scale.unwrap_or(1.0)),
         None => udev::start(&mut state)?,
     }
-    let manager = start_shell(&mut state, &event_loop, &args)?;
+    let manager = start_shell(&mut state, &event_loop, &args, x11.as_deref())?;
 
     for command in &args.commands {
         if let Err(err) = std::process::Command::new("sh")
@@ -273,6 +307,7 @@ fn start_shell(
     state: &mut State,
     event_loop: &EventLoop<'static, State>,
     args: &Args,
+    x11: Option<&str>,
 ) -> Result<Option<session_env::Manager>, Box<dyn std::error::Error>> {
     let handle = event_loop.handle();
     state.settings_watch(&handle);
@@ -289,14 +324,6 @@ fn start_shell(
 
     let ipc = IpcServer::start(&handle, &state.socket_name.to_string_lossy())?;
     tracing::info!(wayland = ?state.socket_name, ipc = %ipc.path.display(), "listening");
-    // Safety: still single-threaded here.
-    unsafe {
-        std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
-        std::env::set_var(subline_ipc::SOCKET_ENV, &ipc.path);
-        if args.drm && !args.greeter {
-            beside_on_path();
-        }
-    }
     state.ipc = Some(ipc);
     if (args.drm || args.notifications) && !args.greeter {
         state.notes.bus.serve = true;
@@ -330,7 +357,7 @@ fn start_shell(
     }
     let manager = (args.drm && !args.greeter).then(|| session_env::manager(args.no_session_env));
     if let Some(manager) = manager {
-        session_env::start(manager, &state.socket_name);
+        session_env::start(manager, &state.socket_name, x11);
     }
 
     if (args.drm || args.session) && !args.greeter {

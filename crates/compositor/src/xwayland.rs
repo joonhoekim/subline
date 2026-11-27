@@ -3,8 +3,8 @@
 
 use std::{path::Path, process::Command};
 
-/// Starts xwayland-satellite on a free display, if it is installed, and returns that display.
-pub fn start() -> Option<String> {
+/// A free X display for xwayland-satellite, if it is installed.
+pub fn display() -> Option<String> {
     if !crate::desktop::on_path("xwayland-satellite") {
         return None;
     }
@@ -12,14 +12,18 @@ pub fn start() -> Option<String> {
         !Path::new(&format!("/tmp/.X11-unix/X{n}")).exists()
             && !Path::new(&format!("/tmp/.X{n}-lock")).exists()
     })?;
-    let display = format!(":{n}");
+    Some(format!(":{n}"))
+}
+
+/// Starts xwayland-satellite on `display`; false if it could not.
+pub fn start(display: &str) -> bool {
     let mut command = Command::new("xwayland-satellite");
-    command.arg(&display);
+    command.arg(display);
     match crate::restart::helper(&mut command) {
-        Ok(_) => Some(display),
+        Ok(_) => true,
         Err(err) => {
             tracing::warn!(%err, "xwayland-satellite");
-            None
+            false
         }
     }
 }
