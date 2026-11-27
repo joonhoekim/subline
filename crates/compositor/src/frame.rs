@@ -195,7 +195,7 @@ impl State {
             let rendition = if sub.settings.flag("capture.shader") {
                 subline_ipc::Rendition::AsShown
             } else {
-                subline_ipc::Rendition::Clean { cursor: true }
+                subline_ipc::Rendition::Clean { cursor: false }
             };
             let taken = backend.shot(sub, &shot, rendition);
             match taken {

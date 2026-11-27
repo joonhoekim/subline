@@ -42,6 +42,8 @@ use smithay::{
     },
 };
 
+use subline_ipc::Rendition;
+
 use crate::{render::clear, state::Subline};
 
 /// What a copy is made of: a display, or one window alone (made at any display's frame).
@@ -60,6 +62,8 @@ pub struct Capture {
     /// Waits until the source changed since the last copy for the same client object, whose
     /// number this is; without one it is copied at once.
     pub damage: Option<u64>,
+    /// The client asked for the cursor drawn in.
+    pub cursor: bool,
     pub reply: Reply,
 }
 
@@ -521,18 +525,36 @@ impl Subline {
         captures: Vec<Capture>,
         time: Duration,
     ) {
+        let (with, without): (Vec<_>, Vec<_>) = captures.into_iter().partition(|c| c.cursor);
+        for (cursor, captures) in [(false, without), (true, with)] {
+            if !captures.is_empty() {
+                self.capture_output_drawn(
+                    renderer,
+                    output,
+                    captures,
+                    Rendition::Clean { cursor },
+                    time,
+                );
+            }
+        }
+    }
+
+    /// `captures` of `output`, all drawn as `rendition`.
+    fn capture_output_drawn<R: ReadBack>(
+        &mut self,
+        renderer: &mut R,
+        output: &Output,
+        captures: Vec<Capture>,
+        rendition: Rendition,
+        time: Duration,
+    ) {
         let Some(mode) = output.current_mode() else {
             captures.into_iter().for_each(|c| c.reply.fail());
             return;
         };
         let scale = output.current_scale().fractional_scale();
         let transform = output.current_transform();
-        let elements = self.output_elements(
-            renderer,
-            output,
-            scale,
-            subline_ipc::Rendition::Clean { cursor: true },
-        );
+        let elements = self.output_elements(renderer, output, scale, rendition);
         let geo = transform.transform_size(mode.size);
         let full = Rectangle::from_size((mode.size.w, mode.size.h).into());
         let mut pixels = None;

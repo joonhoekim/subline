@@ -93,6 +93,8 @@ pub struct Capturer {
     )>,
     globals: GlobalList,
     dma: Option<(gbm::Device<File>, ZwpLinuxDmabufV1)>,
+    /// Copies ask for the cursor drawn in, as wf-recorder and the portal's embedded cursor do.
+    pub cursor: bool,
 }
 
 /// Where a copy is made.
@@ -121,6 +123,7 @@ impl Capturer {
             ext,
             globals,
             dma: None,
+            cursor: false,
         };
         capturer.bind_outputs();
         capturer
@@ -323,9 +326,12 @@ impl Capturer {
         let qh = self.queue.handle();
         let manager = self.wlr.clone().expect("zwlr_screencopy_manager_v1");
         let output = self.output(output);
+        let cursor = self.cursor.into();
         let frame = match region {
-            None => manager.capture_output(0, &output, &qh, ()),
-            Some((x, y, w, h)) => manager.capture_output_region(0, &output, x, y, w, h, &qh, ()),
+            None => manager.capture_output(cursor, &output, &qh, ()),
+            Some((x, y, w, h)) => {
+                manager.capture_output_region(cursor, &output, x, y, w, h, &qh, ())
+            }
         };
         self.state.buffer = None;
         self.state.dma_offer = None;
@@ -419,7 +425,12 @@ impl Capturer {
     ) -> Vec<Option<Copy>> {
         let qh = self.queue.handle();
         let (manager, _) = self.ext.clone().expect("ext_image_copy_capture_manager_v1");
-        let session = manager.create_session(&source, Options::empty(), &qh, ());
+        let options = if self.cursor {
+            Options::PaintCursors
+        } else {
+            Options::empty()
+        };
+        let session = manager.create_session(&source, options, &qh, ());
         self.state.constraints_done = false;
         self.state.formats.clear();
         self.state.dma_device = false;

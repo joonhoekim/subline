@@ -106,7 +106,7 @@ impl Subline {
                 made,
             );
         }
-        if self.perf.overlay && panel {
+        if self.perf.overlay && panel && rendition == Rendition::AsShown {
             let overlay = self.perf_overlay(here.viewport, renderer, &elements, scale);
             elements.splice(0..0, overlay);
         }

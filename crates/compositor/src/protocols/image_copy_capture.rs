@@ -2,7 +2,7 @@
 //! xdg-desktop-portal-wlr copy a display, or one window named by ext-foreign-toplevel-list,
 //! through it. Smithay keeps the sessions; copies are made at a display's frame (`capture.rs`).
 //! Copies wait for damage after the first of each session; the cursor is drawn into a display's
-//! copy as it is on screen and is not offered alone.
+//! copy when the session asks for it (paint_cursors) and is not offered alone.
 
 use smithay::{
     output::{Output, WeakOutput},
@@ -149,6 +149,7 @@ impl ImageCopyCaptureHandler for Subline {
             buffer,
             region: smithay::utils::Rectangle::from_size(size),
             damage: key,
+            cursor: session.draw_cursor(),
             reply: Reply::Ext(frame, session.clone()),
         });
     }

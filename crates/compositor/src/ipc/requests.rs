@@ -59,7 +59,7 @@ impl State {
                 let path = path.unwrap_or_else(crate::screenshot::screenshot_path);
                 let State { backend, sub } = self;
                 let (rgba, size) =
-                    backend.shot(sub, &shot, subline_ipc::Rendition::Clean { cursor: true })?;
+                    backend.shot(sub, &shot, subline_ipc::Rendition::Clean { cursor: false })?;
                 crate::screenshot::save_png(&path, &rgba, size)?;
                 Ok(Response::Shot {
                     path,

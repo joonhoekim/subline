@@ -37,6 +37,7 @@ pub enum FrameData {
         output: Output,
         region: Rectangle<i32, Buffer>,
         manager: u64,
+        cursor: bool,
         copied: AtomicBool,
     },
 }
@@ -93,21 +94,24 @@ impl Dispatch2<ZwlrScreencopyManagerV1, Subline> for ManagerData {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Subline>,
     ) {
-        let (frame, output, rect) = match request {
-            zwlr_screencopy_manager_v1::Request::CaptureOutput { frame, output, .. } => {
-                (frame, output, None)
-            }
+        let (frame, output, cursor, rect) = match request {
+            zwlr_screencopy_manager_v1::Request::CaptureOutput {
+                frame,
+                overlay_cursor,
+                output,
+            } => (frame, output, overlay_cursor != 0, None),
             zwlr_screencopy_manager_v1::Request::CaptureOutputRegion {
                 frame,
+                overlay_cursor,
                 output,
                 x,
                 y,
                 width,
                 height,
-                ..
             } => (
                 frame,
                 output,
+                overlay_cursor != 0,
                 Some(Rectangle::new(
                     Point::from((x, y)),
                     Size::from((width, height)),
@@ -129,6 +133,7 @@ impl Dispatch2<ZwlrScreencopyManagerV1, Subline> for ManagerData {
                 output,
                 region,
                 manager: self.0,
+                cursor,
                 copied: AtomicBool::new(false),
             },
         );
@@ -166,6 +171,7 @@ impl Dispatch2<ZwlrScreencopyFrameV1, Subline> for FrameData {
             output,
             region,
             manager,
+            cursor,
             copied,
         } = self
         else {
@@ -190,6 +196,7 @@ impl Dispatch2<ZwlrScreencopyFrameV1, Subline> for FrameData {
             buffer,
             region: *region,
             damage: with_damage.then_some(*manager),
+            cursor: *cursor,
             reply: Reply::Wlr(frame.clone()),
         });
     }

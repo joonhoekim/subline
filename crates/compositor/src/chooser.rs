@@ -700,7 +700,7 @@ impl Subline {
             renderer,
             output,
             scale,
-            subline_ipc::Rendition::Clean { cursor: true },
+            subline_ipc::Rendition::Clean { cursor: false },
         );
         self.chooser.hidden = false;
         let k = THUMB_PX / (view.size.w as f64 * scale);

@@ -79,13 +79,13 @@ fn overlay_draws_a_graph_in_the_corner() {
     let compositor = Compositor::start("1520x952");
     compositor.wait_still();
     let at = (1520 - 12 - 120, 32 + 12 + 8);
-    let before = compositor.screenshot().pixel(at);
+    let before = compositor.shown().pixel(at);
 
     let status = compositor.perf(PerfCommand::Overlay(true));
     assert!(status.overlay && status.on);
     compositor.action(Action::Overview);
     compositor.wait_still();
-    let with = compositor.screenshot().pixel(at);
+    let with = compositor.shown().pixel(at);
     assert!(
         with.iter().zip(before).all(|(w, b)| *w <= b) && with != before,
         "{before:?} → {with:?}"
@@ -94,7 +94,30 @@ fn overlay_draws_a_graph_in_the_corner() {
     compositor.perf(PerfCommand::Overlay(false));
     compositor.action(Action::Overview);
     compositor.wait_still();
-    assert_eq!(compositor.screenshot().pixel(at), before);
+    assert_eq!(compositor.shown().pixel(at), before);
+}
+
+/// The overlay is on the screen, so in a picture as shown; a clean one (`screenshot`, `shot`, a
+/// client's copy) leaves it out.
+#[test]
+fn the_overlay_is_only_in_a_picture_as_shown() {
+    let compositor = Compositor::start("1520x952");
+    compositor.wait_still();
+    let at = (1520 - 12 - 120, 32 + 12 + 8);
+    compositor.perf(PerfCommand::Overlay(true));
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    let clean = compositor.screenshot().pixel(at);
+    assert_ne!(compositor.shown().pixel(at), clean, "on the screen");
+    let shot = compositor
+        .shot(subline_ipc::ShotTarget::Display(None))
+        .unwrap();
+    assert_eq!(shot.pixel(at), clean, "shot");
+    let mut capturer = common::capture::Capturer::connect(&compositor.wayland);
+    let copy = capturer
+        .screencopy("headless", None, false, Duration::from_secs(5))
+        .expect("a copy");
+    assert_eq!(copy.pixel(at), clean, "screencopy");
 }
 
 #[test]
