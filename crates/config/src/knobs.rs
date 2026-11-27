@@ -340,6 +340,7 @@ pub static KNOBS: &[Knob] = &[
     flag("display.vrr", || tr!("setting-display-vrr"), false, || tr!("setting-display-vrr-about")),
     flag("display.vrr_pen", || tr!("setting-display-vrr-pen"), false, || tr!("setting-display-vrr-pen-about")),
     flag("display.late_latch", || tr!("setting-display-late-latch"), true, || tr!("setting-display-late-latch-about")),
+    flag("display.late_frame_callbacks", || tr!("setting-display-late-frame-callbacks"), false, || tr!("setting-display-late-frame-callbacks-about")),
     flag("display.sharp_scaling", || tr!("setting-display-sharp-scaling"), true, || tr!("setting-display-sharp-scaling-about")),
     number("display.scale", || tr!("setting-display-scale"), 2.0, 0.5, 3.0, Unit::Times, || tr!("setting-display-scale-about")),
     choice("mouse.accel_profile", || tr!("setting-mouse-accel-profile"), &["adaptive", "flat"], "adaptive", || tr!("setting-mouse-accel-profile-about")),

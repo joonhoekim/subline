@@ -516,6 +516,7 @@ tools/bench.sh --with display.late_latch=false [--runs N] [--only a,b]
 - 프레임 콜백마다 그리는 창은 `video`(콜백마다 새 dmabuf를 붙이는 창, 60 Hz)와 `pen`(콜백에서 잉크를 찍는 창, 120 Hz)이다. 그런 창은 주기의 앞에서 커밋하고 컴포지터는 끝에서 잡으므로 내용은 거의 한 주기를 묵는다.
 - 입력에서 비롯한 커밋은 펜만 표본까지 거슬러 잰다(아래). 손가락과 키는 커밋부터다.
 - 프레임 콜백을 전환 때 보내는 지금의 값(headless GPU, release, Surface Pro 9, 세 번의 범위): `video`(60 Hz, 주기 16.7 ms) p50 14.6~14.8 / p90 15.0~15.1 / p99 15.2~15.5 ms, `pen`(120 Hz, 주기 8.3 ms) p50 8.05~8.07 / p90 8.15~8.17 / p99 8.19~8.24 ms(펜 표본 → 보임은 p50 12.5 / p90 15.9 / p99 16.6~16.7 ms), `pen-direct`(표본마다 커밋) p50 6.7~7.4 / p90 9.4~10.3 ms. 콜백마다 그리는 창의 내용은 주기에서 그 창이 그리는 시간(0.3 ms쯤)을 뺀 만큼 묵는다.
+- 콜백을 늦게 보내는 설정(`display.late_frame_callbacks`)을 켠 것과 끈 것은 `tools/bench.sh --with display.late_frame_callbacks=true --only video,pen,pen-direct`로 견준다. 잰 값은 [디스플레이·성능](design/display.md)의 프레임 페이싱에 있다.
 - headless의 vblank는 단조 시계의 주기 배수에 맞춘 타이머라, 이 값은 컴포지터가 콜백과 프레임을 언제 내는지만 보인다. 패널의 전환이 늦는 것, 평면에 바로 오른 창, 가변 주사율, 진짜 툴킷이 콜백 뒤 그리는 데 걸리는 시간은 보이지 않는다.
 
 ### 펜에서 화면까지
@@ -539,7 +540,7 @@ tools/bench.sh --with display.late_latch=false [--runs N] [--only a,b]
 | 패널(Surface Pro 9, 120 Hz, `display.vrr` 켬, `subline-check pen`) | 프레임 콜백에서 그림 | 21.2 / 24.6 / 25.2 ms | | 12.7 / 16.2 / 16.9 ms |
 | 패널(같음) | 표본마다 그림 | 20.8 / 24.4 / 25.1 ms | | 7.6 / 11.0 / 11.7 ms |
 
-headless는 시험 클라이언트가, vkms와 패널은 컴포지터와 `subline-check pen`이 잰 것이다. B에서 read>flush가 3.3 ms에서 0.02 ms가 됐고, 펜을 받는 앱 위에서 컴포지터가 만드는 프레임이 줄었다(bench `pen-direct` 584 → 365, CPU 335 → 163 ms). 프레임 콜백에서 그리는 창의 1.5 프레임은 "다음 콜백까지 평균 반 주기 + 그 프레임이 보일 때까지 한 주기"라, 클라이언트마다 콜백을 늦춰 보내지 않는 한 바닥이다. 패널에서 재지 않은 것: 가변 주사율을 끈 때, `display.late_latch`를 끈 것과의 비교, `display.vrr_pen`, 평면에 오른 창, 진짜 펜.
+headless는 시험 클라이언트가, vkms와 패널은 컴포지터와 `subline-check pen`이 잰 것이다. B에서 read>flush가 3.3 ms에서 0.02 ms가 됐고, 펜을 받는 앱 위에서 컴포지터가 만드는 프레임이 줄었다(bench `pen-direct` 584 → 365, CPU 335 → 163 ms). 프레임 콜백에서 그리는 창의 1.5 프레임은 "다음 콜백까지 평균 반 주기 + 그 프레임이 보일 때까지 한 주기"라, 콜백을 늦춰 보내지 않는 한 바닥이다(`display.late_frame_callbacks`, 기본 끔). 패널에서 재지 않은 것: 가변 주사율을 끈 때, `display.late_latch`를 끈 것과의 비교, `display.vrr_pen`, 평면에 오른 창, 진짜 펜.
 
 ### 이 층에서 알 수 없는 것
 

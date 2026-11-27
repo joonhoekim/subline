@@ -36,7 +36,7 @@ pub const FOLDED: &[&str] = &[
     "touchpad.edge_continue_hold_mm",
     "keyboard.sound_letter", "keyboard.sound_space", "keyboard.sound_enter", "keyboard.sound_backspace", "keyboard.sound_modifier", "keyboard.sound_layer", "keyboard.sound_other",
     "keyboard.sound_letter_volume", "keyboard.sound_space_volume", "keyboard.sound_enter_volume", "keyboard.sound_backspace_volume", "keyboard.sound_modifier_volume", "keyboard.sound_layer_volume", "keyboard.sound_other_volume",
-    "display.sharp_scaling", "display.vrr_pen", "display.late_latch",
+    "display.sharp_scaling", "display.vrr_pen", "display.late_latch", "display.late_frame_callbacks",
     "overview.frost_blur", "overview.frost_dark", "overview.frost_light",
     "pip.margin", "pip.tab_mm",
 ];
@@ -186,6 +186,7 @@ pub static PAGES: &[Page] = &[
                     "display.sharp_scaling",
                     "display.vrr_pen",
                     "display.late_latch",
+                    "display.late_frame_callbacks",
                 ],
             },
         ],

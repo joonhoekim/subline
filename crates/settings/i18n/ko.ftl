@@ -309,6 +309,7 @@ rule-no-border = 테두리를 켜면 고를 수 있다
 rule-no-dim = '다른 창 어둡게'를 켜면 고를 수 있다
 rule-no-tap = '탭하여 클릭'을 켜면 고를 수 있다
 rule-no-edge-continue = '가장자리에서 스크롤 잇기'를 켜면 고를 수 있다
+rule-no-late-latch = '프레임을 늦게 그리기'를 켜면 고를 수 있다
 rule-no-lock = '잠금'을 켜면 고를 수 있다
 rule-no-haptics = '진동'을 켜면 고를 수 있다
 rule-no-haptics-elsewhere = 진동을 끄면 쓰이지 않는다. '사운드와 진동' 페이지의 진동을 켜면 고를 수 있다

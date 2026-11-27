@@ -29,7 +29,7 @@ use smithay::{
 use crate::{
     backend::{Outcome, Rendered},
     displays::VIEW_STRIDE,
-    pacing::{Begin, Pace},
+    pacing::{Answers, Begin, Pace},
     perf::Presented,
     state::{State, Subline},
 };
@@ -62,6 +62,11 @@ struct OutputFrame {
     work: Duration,
     /// When its windows last heard of a frame.
     told: Option<Duration>,
+    /// They hear of the frame just shown when this timer fires (`display.late_frame_callbacks`).
+    tell: Option<RegistrationToken>,
+    /// How long after they last heard a window of its last committed, and what that was lately.
+    answered: Option<Duration>,
+    answers: Answers,
     pace: Pace,
 }
 
@@ -148,6 +153,9 @@ impl Frames {
                     began: Duration::ZERO,
                     work: Duration::ZERO,
                     told: None,
+                    tell: None,
+                    answered: None,
+                    answers: Answers::default(),
                     pace: Pace::default(),
                 });
                 self.outputs.last_mut().unwrap()
@@ -282,6 +290,7 @@ impl Subline {
         // ago: it hears now, not at the flip of the frame this one will be in, or it would draw
         // every other refresh.
         if f.idle_vblank.is_none()
+            && f.tell.is_none()
             && f.told
                 .is_none_or(|told| now.saturating_sub(told) >= refresh)
         {
@@ -698,9 +707,71 @@ impl Subline {
     /// `output`'s windows hear of a frame now.
     fn frames_told(&mut self, output: &Output) {
         let now = self.monotonic();
-        self.frames.of(output).told = Some(now);
+        let f = self.frames.of(output);
+        f.told = Some(now);
+        if let Some(took) = f.answered.take() {
+            f.answers.answered(took);
+        }
+        if let Some(token) = f.tell.take() {
+            self.loop_handle.remove(token);
+        }
         self.send_frames(output);
         self.frames.input_heard();
+    }
+
+    /// A window `output` shows committed: how long after its windows last heard of a frame.
+    pub fn frame_answered(&mut self, output: &Output) {
+        let now = self.monotonic();
+        let f = self.frames.of(output);
+        if let Some(told) = f.told {
+            f.answered = Some(now.saturating_sub(told));
+        }
+    }
+
+    /// `output`'s windows hear of the frame shown at `flip`: at once, or with
+    /// `display.late_frame_callbacks` as late as leaves them the time they lately took before
+    /// the next frame is begun, so that what they draw waits less for its vblank. At once while
+    /// the shell moves by itself (the next frame is begun now), where frames are not begun late,
+    /// and on a display whose refresh varies.
+    fn frames_told_of(&mut self, output: &Output, flip: Duration) {
+        let late = self.settings.flag("display.late_frame_callbacks")
+            && self.settings.flag("display.late_latch")
+            && !self.frame_animating()
+            && crate::outputs::vrr_of(output) != Some(true);
+        let moving = self.frame_moving(output);
+        let (now, refresh) = (self.monotonic(), self.refresh_of(output));
+        let f = self.frames.of(output);
+        let after = late
+            .then(|| {
+                f.answers
+                    .tell_after(now, flip, refresh, f.pace.lead(moving, refresh))
+            })
+            .flatten();
+        let Some(after) = after else {
+            self.frames_told(output);
+            return;
+        };
+        let waiting = output.clone();
+        let token =
+            self.loop_handle
+                .insert_source(Timer::from_duration(after), move |_, _, state| {
+                    if let Some(f) = state
+                        .sub
+                        .frames
+                        .outputs
+                        .iter_mut()
+                        .find(|f| f.output == waiting)
+                    {
+                        f.tell = None;
+                        state.sub.frames_told(&waiting);
+                        state.sub.flush_clients();
+                    }
+                    TimeoutAction::Drop
+                });
+        match token {
+            Ok(token) => self.frames.of(output).tell = Some(token),
+            Err(_) => self.frames_told(output),
+        }
     }
 
     /// `output`'s frame reached the screen: the windows hear that it did and when, to draw their
@@ -766,7 +837,7 @@ impl Subline {
             self.perf.content.shown(&output.name(), shown.time);
         }
         if flipped {
-            self.frames_told(output);
+            self.frames_told_of(output, shown.time);
             if again {
                 self.frame_schedule(output);
             }

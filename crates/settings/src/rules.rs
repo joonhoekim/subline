@@ -165,6 +165,11 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
         || tr!("rule-no-labels"),
     ),
     (
+        "display.late_frame_callbacks",
+        |s| !s.flag("display.late_latch"),
+        || tr!("rule-no-late-latch"),
+    ),
+    (
         "lock.after_off",
         |s| !s.flag("lock.enabled"),
         || tr!("rule-no-lock"),

@@ -50,6 +50,51 @@ impl Default for Pace {
     }
 }
 
+/// Cycles whose answer is remembered.
+const ANSWERS: usize = 240;
+/// What the windows are left on top of the longest they lately took.
+const SLACK: Duration = Duration::from_millis(1);
+
+/// How long after hearing of a frame a display's windows went on committing, lately: what they
+/// need between their frame callbacks and the frame that is to hold what they draw.
+#[derive(Debug, Default)]
+pub struct Answers {
+    took: VecDeque<Duration>,
+}
+
+impl Answers {
+    /// The last commit of a cycle came `took` after its windows heard.
+    pub fn answered(&mut self, took: Duration) {
+        if self.took.len() == ANSWERS {
+            self.took.pop_front();
+        }
+        self.took.push_back(took);
+    }
+
+    /// The time the windows are given to draw in: the longest they lately took and some slack,
+    /// a quarter of a refresh at the least. None before enough is known.
+    pub fn budget(&self, refresh: Duration) -> Option<Duration> {
+        if self.took.len() < ENOUGH {
+            return None;
+        }
+        Some((*self.took.iter().max()? + SLACK).max(refresh / 4))
+    }
+
+    /// How long from `now` the windows hear of the frame shown at `flip`, the next being begun
+    /// `lead` before the vblank a refresh on: `budget` before that. None: at once, as when
+    /// nothing is known or the windows need the refresh.
+    pub fn tell_after(
+        &self,
+        now: Duration,
+        flip: Duration,
+        refresh: Duration,
+        lead: Option<Duration>,
+    ) -> Option<Duration> {
+        let at = (flip + refresh).checked_sub(lead? + self.budget(refresh)?)?;
+        at.checked_sub(now).filter(|after| *after > SOON)
+    }
+}
+
 /// When to begin the next frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Begin {
@@ -170,6 +215,55 @@ mod tests {
             pace.worked(false, us(work));
         }
         pace
+    }
+
+    #[test]
+    fn windows_hear_of_a_frame_as_late_as_they_lately_needed() {
+        let mut answers = Answers::default();
+        let lead = Some(us(2500));
+        assert_eq!(
+            answers.tell_after(us(100), us(0), REFRESH, lead),
+            None,
+            "nothing known yet"
+        );
+        for _ in 0..ENOUGH {
+            answers.answered(us(300));
+        }
+        assert_eq!(
+            answers.budget(REFRESH),
+            Some(REFRESH / 4),
+            "a quarter of a refresh at the least"
+        );
+        assert_eq!(
+            answers.tell_after(us(100), us(0), REFRESH, lead),
+            Some(REFRESH - us(2500) - REFRESH / 4 - us(100))
+        );
+        assert_eq!(answers.tell_after(us(100), us(0), REFRESH, None), None);
+
+        answers.answered(us(3000));
+        assert_eq!(
+            answers.budget(REFRESH),
+            Some(us(4000)),
+            "the longest and slack"
+        );
+        assert_eq!(
+            answers.tell_after(us(100), us(0), REFRESH, lead),
+            Some(us(8333 - 2500 - 4000 - 100))
+        );
+        answers.answered(us(7000));
+        assert_eq!(
+            answers.tell_after(us(100), us(0), REFRESH, lead),
+            None,
+            "windows that need the refresh hear at the flip"
+        );
+        for _ in 0..ANSWERS {
+            answers.answered(us(300));
+        }
+        assert_eq!(
+            answers.budget(REFRESH),
+            Some(REFRESH / 4),
+            "forgotten in time"
+        );
     }
 
     #[test]

@@ -81,7 +81,12 @@ impl CompositorHandler for Subline {
             }
         }
         match shown_on {
-            Some(output) => self.queue_redraw(&output),
+            Some(output) => {
+                if found.is_some() {
+                    self.frame_answered(&output);
+                }
+                self.queue_redraw(&output)
+            }
             None => self.request_redraw(),
         }
         let mut window = None;

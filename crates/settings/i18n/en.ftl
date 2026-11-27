@@ -309,6 +309,7 @@ rule-no-border = Turn on the border to choose
 rule-no-dim = Turn on Dim Other Windows to choose
 rule-no-tap = Turn on Tap to Click to choose
 rule-no-edge-continue = Turn on Keep Scrolling at the Edge to choose
+rule-no-late-latch = Turn on Draw Frames Late to choose
 rule-no-lock = Turn on Lock to choose
 rule-no-haptics = Turn on Vibration to choose
 rule-no-haptics-elsewhere = Not used while vibration is off. Turn it on on the Sound & Vibration page to choose

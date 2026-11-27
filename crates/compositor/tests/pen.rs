@@ -489,16 +489,43 @@ fn the_eraser_is_told_as_one_and_tilt_turns_with_the_screen() {
     );
 }
 
+/// `display.late_frame_callbacks` on: a window that draws at each frame callback hears of its
+/// frames later in the refresh, and each thing it draws is still shown.
+#[test]
+fn with_frame_callbacks_sent_late_a_window_that_animates_is_still_shown() {
+    let compositor = Compositor::new("1520x952")
+        .config("version = 1\n[display]\nlate_frame_callbacks = true\n")
+        .start();
+    let window = compositor.open_pen(
+        "pen.late",
+        PenSpec {
+            animates: Some(1),
+            ..Default::default()
+        },
+    );
+    let vblanks = wait_for("a hundred frames of its shown", || {
+        let shown: std::collections::BTreeSet<_> =
+            window.samples().iter().filter_map(|s| s.shown).collect();
+        (shown.len() >= 100).then_some(shown)
+    });
+    assert!(vblanks.len() >= 100);
+}
+
 /// How many frames a second a window gets on screen that animates and takes a given time to
-/// draw each, late drawing on and off: `cargo test -p subline --test pen rates -- --ignored --nocapture`.
+/// draw each: late drawing on, with frame callbacks sent late too, and off:
+/// `cargo test -p subline --test pen rates -- --ignored --nocapture`.
 #[test]
 #[ignore = "a measurement: prints a table"]
 fn rates_of_windows_that_take_long_to_draw() {
-    println!("draws in   frames shown a second (60 Hz): late drawing on / off");
+    println!(
+        "draws in   frames shown a second (60 Hz): late drawing on / and callbacks late / off"
+    );
     for slow in [2, 8, 12, 14, 16, 18, 20, 25, 34] {
         let mut shown = Vec::new();
-        for late in [true, false] {
-            let config = format!("version = 1\n[display]\nlate_latch = {late}\n");
+        for (late, callbacks) in [(true, false), (true, true), (false, false)] {
+            let config = format!(
+                "version = 1\n[display]\nlate_latch = {late}\nlate_frame_callbacks = {callbacks}\n"
+            );
             let compositor = Compositor::new("1520x952").config(&config).start();
             let window = compositor.open_pen(
                 "pen.slow",
@@ -526,6 +553,9 @@ fn rates_of_windows_that_take_long_to_draw() {
                 .collect();
             shown.push(vblanks.len() as f64 / from.1.elapsed().as_secs_f64());
         }
-        println!("{slow:>5} ms   {:>5.1} / {:>5.1}", shown[0], shown[1]);
+        println!(
+            "{slow:>5} ms   {:>5.1} / {:>5.1} / {:>5.1}",
+            shown[0], shown[1], shown[2]
+        );
     }
 }
