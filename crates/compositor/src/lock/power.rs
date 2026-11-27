@@ -44,14 +44,28 @@ impl Act {
 pub struct PowerMenu {
     open: bool,
     /// The finger on it: nothing else of the lock follows that finger.
-    finger: Option<u32>,
-    /// The row held, until its press is long enough or the finger goes.
+    finger: Option<Finger>,
+}
+
+#[derive(Debug)]
+struct Finger {
+    slot: u32,
+    /// The row it holds, until its press is long enough or it goes.
     hold: Option<(Act, LongPress)>,
 }
 
 impl PowerMenu {
     pub fn holding(&self) -> bool {
-        self.hold.is_some()
+        self.hold().is_some()
+    }
+
+    fn hold(&self) -> Option<(Act, LongPress)> {
+        self.finger.as_ref().and_then(|f| f.hold)
+    }
+
+    /// The finger in `slot`, if it is the one on the menu.
+    fn finger(&mut self, slot: u32) -> Option<&mut Finger> {
+        self.finger.as_mut().filter(|f| f.slot == slot)
     }
 
     pub fn close(&mut self) {
@@ -158,7 +172,7 @@ pub fn items(menu: &PowerMenu, view: Rectangle<i32, Logical>, now: Instant, alph
             },
             alpha,
         ));
-        if let Some((_, press)) = menu.hold.filter(|(held, _)| held == act) {
+        if let Some((_, press)) = menu.hold().filter(|(held, _)| held == act) {
             let w = (rect.size.w as f64 * press.fraction(now)).round() as i32;
             let color = if *act == Act::PowerOff {
                 [192, 57, 43, 255]
@@ -212,6 +226,7 @@ impl Subline {
                 if self.lock.power.finger.is_some() {
                     return self.lock.power.open;
                 }
+                let mut hold = None;
                 if on(&l.button) {
                     self.lock.power.open = !self.lock.power.open;
                 } else if !self.lock.power.open {
@@ -221,39 +236,37 @@ impl Subline {
                         LongPress::arm(&self.loop_handle, LONG_PRESS, *act, |state, press, act| {
                             state.lock_power_held(press, act)
                         });
-                    self.lock.power.hold = Some((*act, press));
+                    hold = Some((*act, press));
                 } else if !on(&l.card) {
                     self.lock.power.open = false;
                 }
-                self.lock.power.finger = Some(slot);
+                self.lock.power.finger = Some(Finger { slot, hold });
             }
             TouchEvent::Motion { slot, x, y } => {
-                if self.lock.power.finger != Some(slot) {
+                let Some(finger) = self.lock.power.finger(slot) else {
                     return false;
-                }
+                };
                 // Off its row, it lets go.
                 let at = here.at(x, y);
-                if let Some((act, _)) = self.lock.power.hold
+                if let Some((act, _)) = finger.hold
                     && !l
                         .rows
                         .iter()
                         .any(|(a, r)| *a == act && r.to_f64().contains(at))
                 {
-                    self.lock.power.hold = None;
+                    finger.hold = None;
                 }
             }
             TouchEvent::Up { slot } => {
-                if self.lock.power.finger != Some(slot) {
+                if self.lock.power.finger(slot).is_none() {
                     return false;
                 }
                 self.lock.power.finger = None;
-                self.lock.power.hold = None;
             }
             TouchEvent::Cancel => {
                 if self.lock.power.finger.take().is_none() {
                     return false;
                 }
-                self.lock.power.hold = None;
                 self.request_redraw();
                 return false;
             }
@@ -264,7 +277,7 @@ impl Subline {
     }
 
     fn lock_power_held(&mut self, press: LongPress, act: Act) {
-        if self.lock.power.hold != Some((act, press)) || !self.lock.locked() {
+        if self.lock.power.hold() != Some((act, press)) || !self.lock.locked() {
             return;
         }
         self.lock.power.close();
