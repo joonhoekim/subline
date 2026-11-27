@@ -860,6 +860,22 @@ fn difference(old: &Shot, new: &Shot) -> (Difference, Option<Vec<u8>>) {
     (d, marked)
 }
 
+/// Pictures of one size, `width` wide, left to right with a light strip between them.
+fn beside(width: usize, pictures: [&[u8]; 3]) -> ((usize, usize), Vec<u8>) {
+    const STRIP: usize = 16;
+    let height = pictures[0].len() / 4 / width;
+    let mut rgba = Vec::with_capacity((width * 3 + STRIP * 2) * height * 4);
+    for row in 0..height {
+        for (i, picture) in pictures.iter().enumerate() {
+            if i > 0 {
+                rgba.extend(std::iter::repeat_n(255u8, STRIP * 4));
+            }
+            rgba.extend_from_slice(&picture[row * width * 4..(row + 1) * width * 4]);
+        }
+    }
+    ((width * 3 + STRIP * 2, height), rgba)
+}
+
 fn write_png(path: &Path, (w, h): (usize, usize), rgba: &[u8]) {
     let file = std::io::BufWriter::new(fs::File::create(path).unwrap());
     let mut encoder = png::Encoder::new(file, w as u32, h as u32);
@@ -891,7 +907,9 @@ fn compare() {
     };
     let root = PathBuf::from(root);
     let (old_dir, new_dir, diff_dir) = (root.join("old"), root.join("new"), root.join("diff"));
+    let side_dir = root.join("side");
     fs::create_dir_all(&diff_dir).unwrap();
+    fs::create_dir_all(&side_dir).unwrap();
     let mut names = pictures(&old_dir);
     names.extend(pictures(&new_dir));
     names.sort_by_key(|n| (n.replace("-gpu.png", ".png"), n.ends_with("-gpu.png")));
@@ -915,6 +933,8 @@ fn compare() {
                     if let Some(marked) = marked {
                         differ += 1;
                         write_png(&diff_dir.join(name), (n.width, n.height), &marked);
+                        let (size, rgba) = beside(n.width, [&o.rgba, &n.rgba, &marked]);
+                        write_png(&side_dir.join(name), size, &rgba);
                     } else {
                         same += 1;
                     }
@@ -947,7 +967,8 @@ fn compare() {
     let mut report = format!(
         "# {title}\n\n{summary}\n\nPixels differ where any channel does; max and mean are channel \
          differences (0-255), the mean over every channel of every pixel. diff/ has each \
-         differing scene: the new picture greyed, the differing pixels magenta.\n\n\
+         differing scene: the new picture greyed, the differing pixels magenta. side/ has the three \
+         beside each other: old, new, diff.\n\n\
          | scene | size | differing px | max | mean |\n| --- | --- | --- | --- | --- |\n"
     );
     for row in rows {

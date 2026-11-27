@@ -10,8 +10,8 @@
 #   tools/scenes.sh --out DIR          instead of ~/subline-checks/<time>-scenes
 # Both sides are debug builds (the tests' own, REV's in the dev profile), so verify_invariants
 # runs as in the tests; the scenes are always this tree's, driving either compositor.
-# Writes old/, new/, diff/ (the differing pixels marked) and report.md; exit 1 when a scene
-# differs, is missing on one side or failed.
+# Writes old/, new/, diff/ (the differing pixels marked), side/ (old, new and diff beside each
+# other) and report.md; exit 1 when a scene differs, is missing on one side or failed.
 set -e
 cd "$(dirname "$0")/.."
 target=${CARGO_TARGET_DIR:-$PWD/target}
