@@ -394,6 +394,48 @@ fn scenarios() -> Vec<Scenario> {
             body: |b, _| type_on_keyboard(b),
         },
         Scenario {
+            name: "osk-shader",
+            setup: |s| {
+                let b = s.start(PANEL, None, &[], None);
+                let from =
+                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/osk-skins/ripple");
+                let to = b.c.dir().join("subline/osk-skin/ripple");
+                std::fs::create_dir_all(&to).unwrap();
+                for file in ["aurora.glsl", "ripple.glsl"] {
+                    std::fs::copy(from.join(file), to.join(file)).unwrap();
+                }
+                let skin = std::fs::read_to_string(from.join("skin.toml")).unwrap();
+                let keys = "keys = \"ripple.glsl\"\n";
+                assert!(skin.contains(keys), "the ripple skin's shader table");
+                std::fs::write(
+                    to.join("skin.toml"),
+                    skin.replace(keys, &format!("{keys}animate = \"always\"\n")),
+                )
+                .unwrap();
+                let mut w = windows(&b.c, 1);
+                w.push(Box::new(TestWindow::open_typing(
+                    &b.c.wayland,
+                    "bench.typing",
+                    0xff202020,
+                )));
+                wait_for("keyboard up", || b.c.state().osk.then_some(()));
+                b.action(Action::ToggleKeyboard);
+                wait_for("keyboard down", || (!b.c.state().osk).then_some(()));
+                b.c.configure("version = 1\n[keyboard]\nskin = \"ripple\"\n");
+                (b, w)
+            },
+            // The skin draws every frame while the keyboard is up, so it is put away at the end
+            // for the stillness each run waits for.
+            body: |b, _| {
+                b.action(Action::ToggleKeyboard);
+                wait_for("keyboard up", || b.c.state().osk.then_some(()));
+                tap_keyboard(b);
+                std::thread::sleep(Duration::from_secs(1));
+                b.action(Action::ToggleKeyboard);
+                wait_for("keyboard down", || (!b.c.state().osk).then_some(()));
+            },
+        },
+        Scenario {
             name: "panel-tabs",
             setup: |s| {
                 let b = s.start(PANEL, None, &[], None);
@@ -654,6 +696,11 @@ fn scenarios() -> Vec<Scenario> {
 /// Taps on the on-screen keyboard at a quick typist's pace: Hangul, Shift, the symbols locked
 /// and let go, Latin, then everything rubbed out. Each layer change draws a new keyboard.
 fn type_on_keyboard(b: &Bench) {
+    tap_keyboard(b);
+    b.still();
+}
+
+fn tap_keyboard(b: &Bench) {
     use common::keys::{at as key, letter};
     let (shift, symbols, language, backspace) =
         (key(3, 1.0), key(2, 0.875), key(4, 3.875), key(0, 14.0));
@@ -668,7 +715,6 @@ fn type_on_keyboard(b: &Bench) {
         b.tap(p);
         std::thread::sleep(Duration::from_millis(100));
     }
-    b.still();
 }
 
 fn notify(address: &str, summary: &str) -> bool {

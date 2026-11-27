@@ -380,6 +380,7 @@ tools/bench.sh --profile --only overview        # 시나리오마다 컴포지�
 | home | 홈, 위아래 끌기 두 번, 검색 칸 탭(화상 키보드), "app 1" 치고 지우기 |
 | osk-home | 홈의 검색 칸에서 화상 키보드를 탭해 친다: 한글, Shift, 기호 잠그고 풀기, 한/영, 영문, 지우기 12번(0.1초 간격) |
 | osk-window | 같은 타자를 글자를 받는 창(text-input) 위에서 |
+| osk-shader | 글자를 받는 창 위에 셰이더 스킨(`tools/osk-skins/ripple`에 `animate = "always"`: 프레임마다 그린다)의 키보드를 올리고, 같은 타자, 1초 뒤 내린다 |
 | panel-tabs | 패널 열기, 시스템 탭(모니터가 3초 동안 갱신), 미디어, 알림, 닫기 |
 | calendar | 시험의 달력(`tests/common/calendar.rs`)으로 달력 탭, 달을 왼쪽으로 두 번·오른쪽으로 두 번 밀기, 날 하나, ›, 달 이름(오늘로), 닫기 |
 | notifications | 제 세션 버스에 알림 20개, 패널에서 목록 끌기 |
