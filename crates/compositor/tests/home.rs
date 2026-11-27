@@ -536,6 +536,55 @@ fn the_search_finds_open_windows() {
 }
 
 #[test]
+fn the_search_finds_settings_and_opens_the_settings_app_there() {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = std::env::temp_dir().join(format!("subline-home-settings-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&bin);
+    fs::create_dir_all(&bin).unwrap();
+    let app = bin.join("subline-settings");
+    fs::write(
+        &app,
+        "#!/bin/sh\nif [ \"$1\" = --search-index ]; then cat \"$0.json\"; else echo \"$@\" > \"$0.args\"; fi\n",
+    )
+    .unwrap();
+    fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        bin.join("subline-settings.json"),
+        r#"[{"page":"haptics","key":"haptics.enabled","title":"진동","place":"소리와 진동","icon":"","words":"진동\nzqvib"},
+            {"page":"wifi","key":null,"title":"Wi-Fi","place":"연결","icon":"","words":"wi-fi\nwifi"}]"#,
+    )
+    .unwrap();
+    let mut path = std::ffi::OsString::from(&bin);
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap_or_default());
+    let compositor = Compositor::new("952x1520")
+        .envs(&[("PATH", std::path::Path::new(&path))])
+        .start();
+    wait_for("home", || {
+        (compositor.state().view == View::Home).then_some(())
+    });
+    compositor.wait_still();
+
+    type_keys(&compositor, &[44, 16, 47, 23, 48]);
+    let row = wait_for("the setting", || {
+        found(&compositor).into_iter().find(|r| r.title == "진동")
+    });
+    assert_eq!(row.note, "소리와 진동", "under the page it is on");
+    assert_eq!(found(&compositor).len(), 1, "only what has the word");
+    compositor.tap(compositor.at_px((
+        row.rect[0] as f64 + 40.0,
+        row.rect[1] as f64 + row.rect[3] as f64 / 2.0,
+    )));
+    let args = wait_for("the settings app asked for the page", || {
+        fs::read_to_string(bin.join("subline-settings.args")).ok()
+    });
+    assert_eq!(args.trim(), "--page haptics --key haptics.enabled");
+    wait_for("the search to end", || {
+        found(&compositor).is_empty().then_some(())
+    });
+}
+
+#[test]
 fn apps_opened_come_first_in_a_row_of_their_own() {
     let compositor = Compositor::start("952x1520");
     let apps = compositor.data_home().join("applications");
