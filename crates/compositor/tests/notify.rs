@@ -188,6 +188,100 @@ fn banner_pushed_up_stays_in_the_list() {
     assert_eq!(state.notification_list.len(), 1);
 }
 
+#[test]
+fn a_banner_let_go_goes_on_once_carried_a_quarter_up_or_thrown() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let banner = |summary: &str| {
+        let id = bus.notify(0, summary, "body", "[]");
+        wait_for("banner", || {
+            (compositor.state().banner == Some(id)).then_some(())
+        });
+        compositor.wait_still();
+        id
+    };
+    // From 91 px down the screen, on the banner (some 138 px from the top to its end), up through
+    // each of `px` in turn at 2 px a frame, then held still long enough to be let go without speed.
+    let carried = |px: &[f64]| {
+        let mut points = vec![(0, 0.3, 91.0 / 1520.0)];
+        let (mut t, mut from) = (0, 0.0);
+        for &to in px {
+            let steps = ((to - from) as f64).abs() / 2.0;
+            for i in 1..=steps as u64 {
+                t += 16_000;
+                let up = from + (to - from) * i as f64 / steps;
+                points.push((t, 0.3, (91.0 - up) / 1520.0));
+            }
+            from = to;
+        }
+        for _ in 0..30 {
+            t += 16_000;
+            points.push((t, 0.3, (91.0 - from) / 1520.0));
+        }
+        points
+    };
+
+    let id = banner("One");
+    compositor.replay_finger(&carried(&[50.0, 16.0]));
+    compositor.wait_still();
+    assert_eq!(
+        compositor.state().banner,
+        Some(id),
+        "let go less than a quarter up, it comes back"
+    );
+    compositor.replay_finger(&carried(&[60.0]));
+    compositor.wait_still();
+    assert_eq!(compositor.state().banner, None, "past a quarter it goes on");
+
+    let id = banner("Two");
+    let flick: Vec<_> = (0..=15)
+        .map(|i| (i * 2_000, 0.3, (91.0 - i as f64 * 2.0) / 1520.0))
+        .collect();
+    compositor.replay_finger(&flick);
+    compositor.wait_still();
+    assert_eq!(
+        compositor.state().banner,
+        None,
+        "flicked, it goes however little it was carried"
+    );
+    assert!(
+        compositor
+            .state()
+            .notification_list
+            .iter()
+            .any(|n| n.id == id)
+    );
+}
+
+#[test]
+fn a_finger_holding_a_banner_does_not_carry_the_one_that_comes_after() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let first = bus.notify(0, "One", "body", "[]");
+    wait_for("banner", || {
+        (compositor.state().banner == Some(first)).then_some(())
+    });
+    compositor.wait_still();
+    let at = |up: f64| (0.3, (91.0 - up) / 1520.0);
+    compositor.replay_events(&[(0, 0, "down", at(0.0))]);
+    let second = bus.notify(0, "Two", "body", "[]");
+    wait_for("the new banner", || {
+        (compositor.state().banner == Some(second)).then_some(())
+    });
+    compositor.wait_still();
+    let up: Vec<_> = (1..=30)
+        .map(|i| (i * 16_000, 0, "motion", at(i as f64 * 2.0)))
+        .chain([(1_000_000, 0, "up", at(60.0))])
+        .collect();
+    compositor.replay_events(&up);
+    compositor.wait_still();
+    assert_eq!(
+        compositor.state().banner,
+        Some(second),
+        "the finger had the first, which is gone"
+    );
+}
+
 /// Up and down in the panel's (screen-normalized) list, over `ms`, ending where it lets go.
 fn drag(from: f64, to: f64, ms: u64) -> Vec<(u64, f64, f64)> {
     let steps = 10;
