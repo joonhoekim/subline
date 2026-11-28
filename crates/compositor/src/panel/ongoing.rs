@@ -497,7 +497,7 @@ where
 impl Panel {
     /// The rows the strip shows here: all but the timers and the stopwatch while the timer tab
     /// is the tab, which shows them (not while the tabs slide past it).
-    fn strip_rows<'a>(&self, _cx: &Cx, kit: &'a PageKit) -> Vec<&'a OngoingRow> {
+    fn strip_rows<'a>(&self, kit: &'a PageKit) -> Vec<&'a OngoingRow> {
         let tab = self.tab == PageId::Timer;
         kit.ongoing
             .iter()
@@ -517,7 +517,7 @@ impl Panel {
         kit: &PageKit,
         panel: Rectangle<i32, Logical>,
     ) -> StripLayout {
-        let rows = self.strip_rows(cx, kit).len();
+        let rows = self.strip_rows(kit).len();
         strip_layout(
             panel.loc,
             panel.size.w,
@@ -539,12 +539,8 @@ impl Panel {
             .map_or(target, |h| h.value(cx.frame).round() as i32)
     }
 
-    /// Its height follows what its rows need; the panel away, it folds and is forgotten.
+    /// Its height follows what its rows need. Away, the panel forgets it (`pages_tick`).
     pub fn strip_tick(&mut self, cx: &Cx, kit: &PageKit, now: Instant) {
-        if !self.shown(PanelKind::Notifications) {
-            self.strip = StripView::default();
-            return;
-        }
         let layout = self.strip_layout(cx, kit, Rectangle::default());
         if layout.scroll_max <= 0.0 && self.strip.touch.is_none() {
             self.strip.scroll = Scroller::default();
@@ -554,7 +550,7 @@ impl Panel {
                 .slide
                 .go(layout.scroll_max, 0.0, now, cx.config.spring_omega);
         }
-        if self.strip_rows(cx, kit).len() <= SHOWN {
+        if self.strip_rows(kit).len() <= SHOWN {
             self.strip.open = false;
         }
         let target = layout.h as f64;
@@ -583,13 +579,13 @@ impl Panel {
         let layout = self.strip_layout(cx, kit, Rectangle::default());
         match layout.entries.get(i)?.1 {
             Entry::More(_) => Some(Spot::More),
-            Entry::Row(r) => self.strip_rows(cx, kit).get(r).map(|row| spot_of(row)),
+            Entry::Row(r) => self.strip_rows(kit).get(r).map(|row| spot_of(row)),
         }
     }
 
     /// The row `spot` holds, if it is still there.
-    fn strip_row(&self, cx: &Cx, kit: &PageKit, spot: Spot) -> Option<OngoingRow> {
-        self.strip_rows(cx, kit)
+    fn strip_row(&self, kit: &PageKit, spot: Spot) -> Option<OngoingRow> {
+        self.strip_rows(kit)
             .into_iter()
             .find(|r| spot_of(r) == spot)
             .cloned()
@@ -598,7 +594,7 @@ impl Panel {
     /// The open strip scrolled, as little as it takes, to show `spot`.
     pub(crate) fn strip_show(&mut self, cx: &Cx, kit: &PageKit, spot: Spot) {
         let layout = self.strip_layout(cx, kit, Rectangle::default());
-        let rows = self.strip_rows(cx, kit);
+        let rows = self.strip_rows(kit);
         let Some((rect, _)) = layout.entries.iter().find(|(_, e)| match *e {
             Entry::Row(r) => rows.get(r).is_some_and(|row| spot_of(row) == spot),
             Entry::More(_) => spot == Spot::More,
@@ -623,7 +619,7 @@ impl Panel {
             self.strip.open = true;
             self.strip_tick(cx, kit, cx.frame);
         }
-        match self.strip_row(cx, kit, spot) {
+        match self.strip_row(kit, spot) {
             Some(OngoingRow::Progress(p)) => cx.fx.push(Fx::NoteActivate(p.id, None)),
             Some(OngoingRow::Timer(_) | OngoingRow::Stopwatch { .. }) => {
                 let tabs = super::tabs(cx.settings, kit.providers, PanelKind::Notifications);
@@ -638,7 +634,7 @@ impl Panel {
 
     /// Delete on `spot`: a notification goes, a timer ends, the stopwatch is reset.
     pub(crate) fn strip_delete(&mut self, cx: &mut Cx, kit: &mut PageKit, spot: Spot) {
-        let Some(row) = self.strip_row(cx, kit, spot) else {
+        let Some(row) = self.strip_row(kit, spot) else {
             return;
         };
         let button = match row {
@@ -677,7 +673,7 @@ impl Panel {
             return false;
         };
         let layout = self.strip_layout(cx, kit, panel);
-        let rows = self.strip_rows(cx, kit);
+        let rows = self.strip_rows(kit);
         let progress = |spot: Option<Spot>| match spot {
             Some(Spot::Row(OngoingKind::Progress, id)) => Some(id),
             Some(Spot::Row(..) | Spot::More) | None => None,
@@ -797,7 +793,7 @@ impl Panel {
                 let Some(spot) = touch.spot else {
                     return true;
                 };
-                match (touch.button, self.strip_row(cx, kit, spot)) {
+                match (touch.button, self.strip_row(kit, spot)) {
                     (Some(button), Some(row)) => press(cx, kit, &row, &button),
                     (None, _) => self.strip_pick(cx, kit, spot),
                     (Some(_), None) => {}
@@ -848,7 +844,7 @@ impl Panel {
             return Vec::new();
         }
         let layout = self.strip_layout(cx, kit, panel);
-        let rows = self.strip_rows(cx, kit);
+        let rows = self.strip_rows(kit);
         let chosen = self
             .notes
             .chosen_spot()
@@ -931,7 +927,7 @@ impl Panel {
         panel: Rectangle<i32, Logical>,
     ) -> Vec<subline_ipc::ButtonRect> {
         let layout = self.strip_layout(cx, kit, panel);
-        let rows = self.strip_rows(cx, kit);
+        let rows = self.strip_rows(kit);
         let origin = cx.viewport.loc;
         let named = |name: String, r: Rectangle<i32, Logical>| subline_ipc::ButtonRect {
             name,
