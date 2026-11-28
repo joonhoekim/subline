@@ -121,6 +121,7 @@ control-hold = 길게 누르기
 
 panel-notifications = 알림
 panel-calendar = 달력
+panel-timer = 타이머
 panel-system = 시스템
 panel-media = 미디어
 panel-tray = 트레이
@@ -269,6 +270,9 @@ timer-done = { $name } 끝
 timer-again = 다시
 timer-full = 타이머는 { $n }개까지예요
 stopwatch = 스톱워치
+timer-start = 시작
+timer-minus = −1분
+timer-plus = +1분
 ongoing-more = { $n }개 더
 ongoing-minutes = { $minutes }분
 

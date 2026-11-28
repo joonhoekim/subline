@@ -121,6 +121,7 @@ control-hold = Hold
 
 panel-notifications = Notifications
 panel-calendar = Calendar
+panel-timer = Timer
 panel-system = System
 panel-media = Media
 panel-tray = Tray
@@ -269,6 +270,9 @@ timer-done = { $name }: time's up
 timer-again = Again
 timer-full = { $n } timers at most
 stopwatch = Stopwatch
+timer-start = Start
+timer-minus = −1 min
+timer-plus = +1 min
 ongoing-more = { $n } more
 ongoing-minutes = { $minutes }m
 

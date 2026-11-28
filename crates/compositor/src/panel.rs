@@ -6,6 +6,7 @@ mod media;
 pub(crate) mod monitor;
 mod ongoing;
 mod tabs;
+mod timer;
 mod tray;
 
 use std::time::Instant;
@@ -50,6 +51,7 @@ pub enum PageId {
     #[default]
     Notifications,
     Calendar,
+    Timer,
     Monitor,
     Media,
     Tray,
@@ -66,6 +68,7 @@ impl PageId {
         match self {
             PageId::Notifications => "notifications",
             PageId::Calendar => "calendar",
+            PageId::Timer => "timer",
             PageId::Monitor => "monitor",
             PageId::Media => "media",
             PageId::Tray => "tray",
@@ -194,6 +197,7 @@ pub struct Panel {
     pub tray: TrayView,
     pub clips: ClipView,
     pub strip: ongoing::StripView,
+    pub timer: timer::TimerView,
     /// The middle of its background, and of its outline where the look outlines cards.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
     edge: smithay::backend::renderer::element::solid::SolidColorBuffer,
@@ -350,6 +354,7 @@ pub struct PageKit<'a> {
     pub ongoing: Vec<crate::ongoing::OngoingRow>,
     /// Where the pointer is, while it shows.
     pub pointer: Option<Point<f64, Logical>>,
+    pub timers: timer::TimerFacts,
 }
 
 impl Panel {
@@ -364,6 +369,7 @@ impl Panel {
         match page {
             PageId::Notifications => self.notes_size(cx, kit, paint, max_h),
             PageId::Calendar => calendar::size(cx),
+            PageId::Timer => timer::size(cx, kit),
             PageId::Monitor => monitor::size(cx, kit),
             PageId::Media => media::size(cx, kit),
             PageId::Tray => self.tray_size(cx, kit, paint, max_h),
@@ -409,6 +415,7 @@ impl Panel {
             }
             (PageId::Media, input) => self.media_input(cx, kit, paint, input),
             (PageId::Calendar, input) => self.calendar_input(cx, kit, paint, input),
+            (PageId::Timer, input) => self.timer_input(cx, kit, paint, input),
             (PageId::Tray, input) => self.tray_input(cx, kit, paint, input),
             (PageId::Monitor, _) => false,
             (PageId::Clipboard, input) => self.clip_input(cx, kit, paint, input),
@@ -457,6 +464,7 @@ impl Panel {
         match page {
             PageId::Notifications => self.notes_elements(cx, kit, draw, rect),
             PageId::Calendar => self.calendar_elements(cx, kit, draw, rect),
+            PageId::Timer => self.timer_elements(kit, draw, rect),
             PageId::Monitor => monitor::elements(cx, kit, draw, rect),
             PageId::Media => self.media_elements(cx, kit, draw, rect),
             PageId::Tray => self.tray_elements(cx, kit, draw, rect),
@@ -1079,6 +1087,19 @@ impl Subline {
         })
     }
 
+    /// The timer tab's buttons and rows while it shows on the open panel at hand, for IPC.
+    pub fn panel_timer_state(&mut self) -> Vec<subline_ipc::ButtonRect> {
+        let Some(here) = self
+            .here_at_hand()
+            .filter(|_| self.desk().shell.panel.is_open(PanelKind::Notifications))
+        else {
+            return Vec::new();
+        };
+        self.with_panel(&here, false, |panel, cx, kit, paint, _| {
+            panel.timer_hits(cx, kit, paint)
+        })
+    }
+
     /// `f` with display `here`'s panel, what its pages read, and the drawing tools.
     pub fn with_panel<T>(
         &mut self,
@@ -1095,6 +1116,10 @@ impl Subline {
             .then(|| self.clip_facts());
         let attention = self.attention_rows();
         let ongoing = self.ongoing_rows(here.frame);
+        let timers = timer::TimerFacts {
+            last_set: self.countdowns.model.last_set(),
+            full: self.countdowns.model.full(),
+        };
         let pointer = self
             .seat
             .get_pointer()
@@ -1109,6 +1134,7 @@ impl Subline {
                 attention,
                 ongoing,
                 pointer,
+                timers,
             };
             f(
                 &mut p.desk.shell.panel,

@@ -476,6 +476,7 @@ pub static KNOBS: &[Knob] = &[
     flag("attention.swipe", || tr!("setting-attention-swipe"), false, || tr!("setting-attention-swipe-about")),
     flag("notifications.find_by_pid", || tr!("setting-notifications-find-by-pid"), false, || tr!("setting-notifications-find-by-pid-about")),
     flag("panel.calendar_tab", || tr!("setting-panel-calendar-tab"), true, || tr!("setting-panel-calendar-tab-about")),
+    flag("panel.timer_tab", || tr!("setting-panel-timer-tab"), true, || tr!("setting-panel-timer-tab-about")),
     flag("panel.system_tab", || tr!("setting-panel-system-tab"), true, || tr!("setting-panel-system-tab-about")),
     flag("panel.media_tab", || tr!("setting-panel-media-tab"), true, || tr!("setting-panel-media-tab-about")),
     flag("panel.tray_tab", || tr!("setting-panel-tray-tab"), true, || tr!("setting-panel-tray-tab-about")),

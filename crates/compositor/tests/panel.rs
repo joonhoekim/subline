@@ -142,7 +142,7 @@ fn the_monitor_is_let_go_while_the_session_is_locked() {
 fn tabs_can_be_turned_off() {
     let c = Compositor::new("952x1520")
         .config(
-            "version = 1\n[panel]\ncalendar_tab = false\nsystem_tab = false\nmedia_tab = false\n",
+            "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nsystem_tab = false\nmedia_tab = false\n",
         )
         .start();
     c.action(Action::Notifications);
@@ -157,22 +157,27 @@ fn tabs_can_be_turned_off() {
     assert_eq!(c.state().monitor_watchers, 0);
 
     // Two tabs, each half the header.
-    c.configure("version = 1\n[panel]\ncalendar_tab = false\nmedia_tab = false\n");
+    c.configure(
+        "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nmedia_tab = false\n",
+    );
     c.wait_still();
     c.tap(at(600.0, TAB_Y));
     wait_tab(&c, "monitor");
     c.wait_still();
     watchers(&c, 1);
-    c.configure("version = 1\n[panel]\ncalendar_tab = false\nsystem_tab = false\n");
+    c.configure(
+        "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nsystem_tab = false\n",
+    );
     wait_tab(&c, "notifications");
     watchers(&c, 0);
 }
 
 /// The system tab drawn in `style` with the fake machine: memory at 48 %, a battery at 80 %.
+/// Without the timer tab, whose figures the tabs would slide past on the way.
 fn system_tab(style: &str) -> Compositor {
     let c = Compositor::new("952x1520")
         .config(&format!(
-            "version = 1\n[panel]\nsystem_style = \"{style}\"\n"
+            "version = 1\n[panel]\ntimer_tab = false\nsystem_style = \"{style}\"\n"
         ))
         .start();
     c.action(Action::Notifications);

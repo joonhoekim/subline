@@ -820,6 +820,7 @@ pub static PAGES: &[Page] = &[
                 title: || tr!("panel-tabs"),
                 keys: &[
                     "panel.calendar_tab",
+                    "panel.timer_tab",
                     "panel.system_tab",
                     "panel.media_tab",
                     "panel.tray_tab",

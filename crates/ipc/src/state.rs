@@ -270,7 +270,7 @@ pub struct ShellState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displays: Vec<DisplayGrid>,
     /// The notifications panel's tab on the focused display, kept while it is closed:
-    /// "notifications", "calendar", "monitor", "media" or "tray".
+    /// "notifications", "calendar", "timer", "monitor", "media" or "tray".
     #[serde(default)]
     pub panel_tab: String,
     /// The notifications panel's tabs while it is open on the focused display, by their names
@@ -282,6 +282,11 @@ pub struct ShellState {
     /// ("timer:3:pause", "resume", "end", "stop", "action"), and "more".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_ongoing: Vec<ButtonRect>,
+    /// The timer tab's buttons and rows while it shows on the open panel: "set:300" (the time
+    /// set, in seconds), "preset:5", "minus", "plus", "start", then the rows and their buttons
+    /// named as in `panel_ongoing`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panel_timer: Vec<ButtonRect>,
     /// On how many displays the system tab is in sight (and so the monitor is read).
     #[serde(default)]
     pub monitor_watchers: usize,

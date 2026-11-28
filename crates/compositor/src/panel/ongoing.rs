@@ -459,9 +459,15 @@ where
 }
 
 impl Panel {
-    /// The rows the strip shows here.
-    fn strip_rows<'a>(&self, _cx: &Cx, kit: &'a PageKit) -> Vec<&'a OngoingRow> {
-        kit.ongoing.iter().collect()
+    /// The rows the strip shows here: all but the timers and the stopwatch while the timer tab
+    /// is in sight, which shows them.
+    fn strip_rows<'a>(&self, cx: &Cx, kit: &'a PageKit) -> Vec<&'a OngoingRow> {
+        let tabs = super::tabs(cx.settings, kit.providers, PanelKind::Notifications);
+        let tab = self.sees_page(&tabs, PageId::Timer, cx.frame);
+        kit.ongoing
+            .iter()
+            .filter(|r| !(tab && r.counts()))
+            .collect()
     }
 
     /// The tallest the strip may grow open: half of the panel's most.
@@ -545,12 +551,13 @@ impl Panel {
             Some(Entry::More(_)) => self.strip.open = true,
             Some(Entry::Row(r)) => match self.strip_rows(cx, kit).get(r).copied().cloned() {
                 Some(OngoingRow::Progress(p)) => cx.fx.push(Fx::NoteActivate(p.id, None)),
-                Some(
-                    OngoingRow::Recording { .. }
-                    | OngoingRow::Timer(_)
-                    | OngoingRow::Stopwatch { .. },
-                )
-                | None => {}
+                Some(OngoingRow::Timer(_) | OngoingRow::Stopwatch { .. }) => {
+                    let tabs = super::tabs(cx.settings, kit.providers, PanelKind::Notifications);
+                    if let Some(index) = tabs.iter().position(|t| *t == PageId::Timer) {
+                        self.go_tab(cx, kit, index, 0.0);
+                    }
+                }
+                Some(OngoingRow::Recording { .. }) | None => {}
             },
             None => {}
         }
@@ -832,7 +839,7 @@ impl Panel {
         let bottom = (strip.loc.y + strip.size.h).min(layout.rows.loc.y + layout.rows.size.h);
         let clip = Rectangle::<i32, Logical>::new(
             (x, layout.rows.loc.y).into(),
-            (w, bottom - layout.rows.loc.y).into(),
+            (w, (bottom - layout.rows.loc.y).max(0)).into(),
         )
         .to_physical_precise_round(draw.scale);
         crate::draw::cropped(elements, clip, draw.scale)

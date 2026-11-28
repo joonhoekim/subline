@@ -87,6 +87,14 @@ impl OngoingRow {
         }
     }
 
+    /// A timer or the stopwatch: what the timer tab shows too.
+    pub fn counts(&self) -> bool {
+        match self {
+            OngoingRow::Timer(_) | OngoingRow::Stopwatch { .. } => true,
+            OngoingRow::Recording { .. } | OngoingRow::Progress(_) => false,
+        }
+    }
+
     /// What it says it is.
     pub fn name(&self) -> String {
         match self {
@@ -232,17 +240,25 @@ impl crate::state::Subline {
         )
     }
 
-    /// While a time shows on a screen that is on and not locked (the strip of a panel out), the
-    /// frame after it next reads differently is asked for.
+    /// While a time shows on a screen that is on and not locked (the strip of a panel out, the
+    /// timer tab, its stopwatch in tenths), the frame after it next reads differently is asked
+    /// for.
     pub fn ongoing_tick(&mut self, now: Instant) {
         if self.power.display_off || self.lock.locked() {
             return;
         }
         let rows = self.ongoing_rows(now);
+        let tabs = self.panel_tabs(crate::panel::PanelKind::Notifications);
         let strip = self
             .panels()
             .any(|p| p.shown(crate::panel::PanelKind::Notifications));
-        let shown = rows.iter().filter(|_| strip).map(|r| (r, false));
+        let tab = self
+            .panels()
+            .any(|p| p.sees_page(&tabs, crate::panel::PageId::Timer, now));
+        let shown = rows
+            .iter()
+            .filter(|_| strip)
+            .map(|r| (r, tab && matches!(r, OngoingRow::Stopwatch { .. })));
         if let Some(next) = next_change(shown, now)
             && self.ongoing_wake.due(next, now)
         {

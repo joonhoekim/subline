@@ -114,3 +114,77 @@ fn past_four_rows_the_strip_opens_in_place() {
     c.wait_still();
     assert_eq!(rows(&c), 4, "folded again once the panel went in");
 }
+
+fn timer_rect(c: &Compositor, name: &str) -> [i32; 4] {
+    wait_for(name, || {
+        c.state().panel_timer.into_iter().find(|t| t.name == name)
+    })
+    .rect
+}
+
+/// The timer tab sets a time by preset and a minute either way, and starts it; while it is in
+/// sight the strip leaves the timers to it.
+#[test]
+fn the_timer_tab_starts_a_timer_and_the_strip_leaves_it_the_timers() {
+    let c = Compositor::start("952x1520");
+    let id = timer(&c, 600_000);
+    c.action(Action::Notifications);
+    c.wait_still();
+    c.tap_rect(c.strip_rect(&format!("timer:{id}")));
+    wait_for("the timer tab", || {
+        (c.state().panel_tab == "timer").then_some(())
+    });
+    c.wait_still();
+    assert!(
+        !names(&c).iter().any(|n| n.starts_with("timer:")),
+        "the strip leaves the timers to the tab"
+    );
+    timer_rect(&c, "set:600");
+
+    c.tap_rect(timer_rect(&c, "preset:3"));
+    timer_rect(&c, "set:180");
+    c.tap_rect(timer_rect(&c, "plus"));
+    timer_rect(&c, "set:240");
+    c.key(DOWN);
+    c.key(DOWN);
+    timer_rect(&c, "set:120");
+    c.tap_rect(timer_rect(&c, "start"));
+    let ongoing = || {
+        c.state()
+            .ongoing
+            .into_iter()
+            .filter(|o| o.kind == OngoingKind::Timer)
+            .map(|o| o.text)
+            .collect::<Vec<_>>()
+    };
+    wait_for("started", || (ongoing().len() == 2).then_some(()));
+    assert_eq!(ongoing()[0], "타이머 2분", "least left first");
+    let new = c.state().ongoing[0].id;
+    c.tap_rect(timer_rect(&c, &format!("timer:{new}:pause")));
+    wait_for("paused", || paused(&c, new).then_some(()));
+    c.keys(&[ENTER]);
+    wait_for("Enter starts another", || {
+        (ongoing().len() == 3).then_some(())
+    });
+
+    c.tap_rect(timer_rect(&c, "stopwatch:resume"));
+    wait_for("the stopwatch", || {
+        c.state()
+            .ongoing
+            .iter()
+            .any(|o| o.kind == OngoingKind::Stopwatch && !o.paused)
+            .then_some(())
+    });
+
+    c.tap_tab("notifications");
+    wait_for("back on the notifications", || {
+        (c.state().panel_tab == "notifications").then_some(())
+    });
+    c.wait_still();
+    assert!(
+        names(&c).contains(&format!("timer:{id}")),
+        "back in the strip"
+    );
+}
+
+const ENTER: u32 = 28;
