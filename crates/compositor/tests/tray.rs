@@ -505,7 +505,7 @@ fn a_tab_whose_name_is_too_long_is_wider() {
     let c = Compositor::new("952x1520")
         .args(&["--notifications"])
         .envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
-        .config("[appearance]\nlanguage = \"en\"\n")
+        .config("[appearance]\nlanguage = \"en\"\n[panel]\ntimer_tab = false\n")
         .start();
     let _item = Fake::start(
         &bus,

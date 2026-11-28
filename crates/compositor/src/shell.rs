@@ -417,6 +417,10 @@ impl Subline {
                     self.panel_open_dot();
                     return;
                 }
+                if !self.desk().shell.panel.is_open(kind) && self.top_bar_chip_at(x) {
+                    self.desk_mut().shell.panel.settle(kind, true, now, omega);
+                    return;
+                }
                 if self.desk().shell.panel.shown(kind) {
                     self.desk_mut().shell.panel.settle(kind, false, now, omega);
                 }

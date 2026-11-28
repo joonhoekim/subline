@@ -188,3 +188,52 @@ fn the_timer_tab_starts_a_timer_and_the_strip_leaves_it_the_timers() {
 }
 
 const ENTER: u32 = 28;
+
+fn chip(c: &Compositor) -> Option<subline_ipc::ButtonRect> {
+    c.state().top_bar_ongoing
+}
+
+/// The top bar's chip reads the first thing under way but the recording, keeps its width as
+/// the time goes and as more come, and opens the notifications panel on the tab it keeps.
+#[test]
+fn the_chip_keeps_its_width_and_opens_the_panel() {
+    let c = Compositor::start("952x1520");
+    assert!(chip(&c).is_none());
+    timer(&c, 300_000);
+    let first = wait_for("the chip", || chip(&c).filter(|t| t.name == "5:00"));
+    c.advance(61.0);
+    let later = wait_for("a minute on", || chip(&c).filter(|t| t.name == "3:59"));
+    assert_eq!(later.rect, first.rect, "the same place and width");
+    c.send(Request::Countdown(CountdownCommand::StopwatchStart));
+    let two = wait_for("one more", || chip(&c).filter(|t| t.name.ends_with("+1")));
+    assert_eq!(two.rect, first.rect);
+    timer(&c, 7_200_000);
+    let both = wait_for("two more", || chip(&c).filter(|t| t.name.ends_with("+2")));
+    assert_eq!(both.rect, first.rect);
+
+    c.action(Action::Notifications);
+    c.wait_still();
+    c.tap_tab("calendar");
+    wait_for("calendar", || {
+        (c.state().panel_tab == "calendar").then_some(())
+    });
+    c.action(Action::Notifications);
+    c.wait_still();
+    assert!(!c.state().notifications);
+    c.tap_rect(first.rect);
+    wait_for("opened", || c.state().notifications.then_some(()));
+    assert_eq!(c.state().panel_tab, "calendar", "on the tab it keeps");
+    c.action(Action::Notifications);
+    c.wait_still();
+
+    let [x, y] = c.outputs().pointer;
+    let [cx, cy, w, h] = first.rect;
+    c.pointer_by((cx + w / 2) as f64 - x, (cy + h / 2) as f64 - y);
+    c.click();
+    wait_for("opened by a click", || {
+        c.state().notifications.then_some(())
+    });
+
+    c.configure("version = 1\n[top_bar]\nongoing = false\n");
+    wait_for("turned off", || chip(&c).is_none().then_some(()));
+}

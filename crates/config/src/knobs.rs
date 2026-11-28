@@ -467,6 +467,7 @@ pub static KNOBS: &[Knob] = &[
     choice("notifications.time_format", || tr!("setting-notifications-time-format"), &["absolute", "relative"], "absolute", || tr!("setting-notifications-time-format-about")),
     flag("top_bar.window_icons", || tr!("setting-top-bar-window-icons"), true, || tr!("setting-top-bar-window-icons-about")),
     flag("top_bar.clipboard", || tr!("setting-top-bar-clipboard"), true, || tr!("setting-top-bar-clipboard-about")),
+    flag("top_bar.ongoing", || tr!("setting-top-bar-ongoing"), true, || tr!("setting-top-bar-ongoing-about")),
     flag("top_bar.monitor", || tr!("setting-top-bar-monitor"), true, || tr!("setting-top-bar-monitor-about")),
     text("top_bar.monitor_items", || tr!("setting-top-bar-monitor-items"), "cpu ram disk net gpu", || tr!("setting-top-bar-monitor-items-about")),
     text("top_bar.marks", || tr!("setting-top-bar-marks"), "quiet lock_held awake mic saver hotspot vpn volume", || tr!("setting-top-bar-marks-about")),

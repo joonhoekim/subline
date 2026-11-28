@@ -167,6 +167,80 @@ impl OngoingRow {
             paused: self.paused(),
         }
     }
+
+    /// What the top bar's chip reads: short, past an hour in minutes.
+    pub fn short(&self) -> String {
+        let time = |d: Duration| {
+            if d >= Duration::from_secs(3600) {
+                tr!(
+                    "ongoing-minutes",
+                    minutes = (d.as_secs() / 60).min(CHIP_MINUTES)
+                )
+            } else {
+                clock(d)
+            }
+        };
+        match self {
+            OngoingRow::Recording { gone } | OngoingRow::Stopwatch { gone, .. } => time(*gone),
+            OngoingRow::Timer(t) => time(up(t.left)),
+            OngoingRow::Progress(p) => format!("{}%", p.percent),
+        }
+    }
+}
+
+/// The most minutes the chip reads, and so what its width is kept for.
+const CHIP_MINUTES: u64 = 999;
+
+/// What the chip may read at its widest: its width is kept for that as the time goes.
+pub fn chip_widest() -> [String; 3] {
+    [
+        "00:00".into(),
+        "100%".into(),
+        tr!("ongoing-minutes", minutes = CHIP_MINUTES),
+    ]
+}
+
+/// What the top bar's chip shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chip {
+    pub mark: ChipMark,
+    pub text: String,
+    /// How many more are under way, the recording left out.
+    pub more: usize,
+}
+
+/// The chip's small picture.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChipMark {
+    Timer,
+    Stopwatch,
+    /// The app telling its progress.
+    App(Option<String>),
+}
+
+/// The first row the chip shows: the recording is left out, the top bar marks it already.
+fn chip_row(rows: &[OngoingRow]) -> Option<&OngoingRow> {
+    rows.iter()
+        .find(|r| !matches!(r, OngoingRow::Recording { .. }))
+}
+
+/// The chip for `rows`.
+pub fn chip(rows: &[OngoingRow]) -> Option<Chip> {
+    let first = chip_row(rows)?;
+    let mark = match first {
+        OngoingRow::Timer(_) | OngoingRow::Recording { .. } => ChipMark::Timer,
+        OngoingRow::Stopwatch { .. } => ChipMark::Stopwatch,
+        OngoingRow::Progress(p) => ChipMark::App(p.app.clone()),
+    };
+    let all = rows
+        .iter()
+        .filter(|r| !matches!(r, OngoingRow::Recording { .. }))
+        .count();
+    Some(Chip {
+        mark,
+        text: first.short(),
+        more: all - 1,
+    })
 }
 
 /// Up to the next whole second: a timer at 4.2 s left reads 0:05.
@@ -241,8 +315,8 @@ impl crate::state::Subline {
     }
 
     /// While a time shows on a screen that is on and not locked (the strip of a panel out, the
-    /// timer tab, its stopwatch in tenths), the frame after it next reads differently is asked
-    /// for.
+    /// timer tab, its stopwatch in tenths, the top bar's chip), the frame after it next reads
+    /// differently is asked for.
     pub fn ongoing_tick(&mut self, now: Instant) {
         if self.power.display_off || self.lock.locked() {
             return;
@@ -255,10 +329,12 @@ impl crate::state::Subline {
         let tab = self
             .panels()
             .any(|p| p.sees_page(&tabs, crate::panel::PageId::Timer, now));
+        let chip = chip_row(&rows).filter(|_| self.top_bar_ongoing_shown());
         let shown = rows
             .iter()
             .filter(|_| strip)
-            .map(|r| (r, tab && matches!(r, OngoingRow::Stopwatch { .. })));
+            .map(|r| (r, tab && matches!(r, OngoingRow::Stopwatch { .. })))
+            .chain(chip.map(|r| (r, false)));
         if let Some(next) = next_change(shown, now)
             && self.ongoing_wake.due(next, now)
         {
@@ -291,6 +367,11 @@ mod tests {
             "0:05",
             "a timer rounds up"
         );
+        assert!(
+            timer(3_900_000, false).short().starts_with("65"),
+            "past an hour, minutes"
+        );
+        assert_eq!(timer(191_000, false).short(), "3:11");
     }
 
     #[test]
@@ -317,6 +398,26 @@ mod tests {
             recording.changes_in(false),
             Some(Duration::from_millis(750))
         );
+    }
+
+    #[test]
+    fn the_chip_leaves_the_recording_out() {
+        let rows = [
+            OngoingRow::Recording {
+                gone: Duration::ZERO,
+            },
+            timer(1_000, false),
+            OngoingRow::Stopwatch {
+                gone: Duration::ZERO,
+                paused: true,
+            },
+        ];
+        let chip = chip(&rows).unwrap();
+        assert_eq!(
+            (chip.mark, chip.text.as_str(), chip.more),
+            (ChipMark::Timer, "0:01", 1)
+        );
+        assert!(super::chip(&rows[..1]).is_none());
     }
 
     #[test]

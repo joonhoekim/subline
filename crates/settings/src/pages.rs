@@ -795,6 +795,7 @@ pub static PAGES: &[Page] = &[
                     "top_bar.window_icons",
                     "top_bar.grid_map",
                     "top_bar.clipboard",
+                    "top_bar.ongoing",
                     "top_bar.marks",
                 ],
             },

@@ -287,6 +287,10 @@ pub struct ShellState {
     /// named as in `panel_ongoing`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_timer: Vec<ButtonRect>,
+    /// The top bar's chip of what is under way on the display at hand: what it reads, with
+    /// " +N" for the rest ("4:59 +1"), and where it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_bar_ongoing: Option<ButtonRect>,
     /// On how many displays the system tab is in sight (and so the monitor is read).
     #[serde(default)]
     pub monitor_watchers: usize,

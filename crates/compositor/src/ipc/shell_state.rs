@@ -91,6 +91,7 @@ impl Subline {
             panel_tabs: Vec::new(),
             panel_ongoing: Vec::new(),
             panel_timer: Vec::new(),
+            top_bar_ongoing: None,
             monitor_watchers: self.providers.watching(crate::providers::Consumer::Monitor),
             media_player: self.providers.active_player().map(|p| p.player.clone()),
             calendar_month: self.desk().shell.panel.calendar_month(),

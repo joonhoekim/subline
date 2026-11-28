@@ -548,7 +548,10 @@ impl Panel {
     pub(crate) fn strip_pick(&mut self, cx: &mut Cx, kit: &mut PageKit, i: usize) {
         let layout = self.strip_layout(cx, kit, Rectangle::default());
         match layout.entries.get(i).map(|(_, e)| *e) {
-            Some(Entry::More(_)) => self.strip.open = true,
+            Some(Entry::More(_)) => {
+                self.strip.open = true;
+                self.strip_tick(cx, kit, cx.frame);
+            }
             Some(Entry::Row(r)) => match self.strip_rows(cx, kit).get(r).copied().cloned() {
                 Some(OngoingRow::Progress(p)) => cx.fx.push(Fx::NoteActivate(p.id, None)),
                 Some(OngoingRow::Timer(_) | OngoingRow::Stopwatch { .. }) => {
