@@ -87,7 +87,7 @@ impl Panel {
                     bold: false,
                 },
             );
-            let h = grid_h(0);
+            let h = grid_h(0, width);
             elements.extend(l.shell(
                 &mut *draw.renderer,
                 Point::from((loc.x + (width - l.size.w) / 2, loc.y + (h - l.size.h) / 2)),

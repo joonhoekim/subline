@@ -585,9 +585,14 @@ impl crate::panel::Panel {
     }
 }
 
-/// A card let go sideways goes off if far enough or flicked, else back.
+/// A card or the banner let go sideways goes off if far enough or flicked, else back.
 pub(crate) fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, velocity: f64, now: Instant) {
-    let (omega, w) = (cx.config.spring_omega, note_w(cx.viewport) as f64);
+    let w = if notes.banner.as_ref().is_some_and(|b| b.id == id) {
+        banner_w(cx.viewport)
+    } else {
+        note_w(cx.viewport)
+    };
+    let (omega, w) = (cx.config.spring_omega, w as f64);
     let fast = velocity.abs() / cx.mm(1.0) > cx.config.edge_flick_mm_s;
     let Some(note) = notes.find_mut(id) else {
         return;

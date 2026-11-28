@@ -1,4 +1,4 @@
-//! The notifications panel's tabs: 알림, 달력, 타이머, 시스템, 미디어, 파일. A 952x1520 portrait display at scale 1:
+//! The notifications panel's tabs: 알림, 달력, 타이머, 시스템, 미디어, 파일, 트레이. A 952x1520 portrait display at scale 1:
 //! the panel is 504 wide from x 224, its top at 38, and its tab header 44 tall.
 
 mod common;
@@ -514,4 +514,52 @@ fn on_every_page_the_mouse_stays_with_the_panel_and_esc_closes_it() {
         c.state().control.is_none().then_some(())
     });
     assert_eq!(reached(), (0, 0));
+}
+
+/// On a wider display the panel takes 0.4 of the logical width, from 504 to 720, whatever the
+/// display's scale makes of its pixels; the tabs and the timer's presets lie in it and take taps.
+#[test]
+fn the_panel_widens_with_the_logical_width_and_its_pages_follow() {
+    for (size, width) in [
+        ("1920x1080", 720),
+        ("3840x2160@2", 720),
+        ("1920x1080@1.5", 512),
+    ] {
+        let c = Compositor::start(size);
+        c.action(Action::Notifications);
+        c.wait_still();
+        let o = &c.outputs().outputs[0];
+        let view_w = (o.mode[0] as f64 / o.scale).round() as i32;
+        let panel = wait_for("the panel", || c.state().panel_rect);
+        assert_eq!(panel[2], width, "{size}");
+        assert_eq!(panel[0], (view_w - width) / 2, "in the middle: {size}");
+        let tabs = c.state().panel_tabs;
+        assert_eq!(tabs.len(), 7, "{size}: {tabs:?}");
+        assert!(
+            tabs.iter()
+                .all(|t| t.rect[0] >= panel[0] && t.rect[0] + t.rect[2] <= panel[0] + panel[2]),
+            "{size}: {tabs:?}"
+        );
+
+        c.tap_tab("timer");
+        wait_tab(&c, "timer");
+        let preset = |name: &str| {
+            wait_for(name, || {
+                c.state().panel_timer.into_iter().find(|t| t.name == name)
+            })
+            .rect
+        };
+        let (one, sixty) = (preset("preset:1"), preset("preset:60"));
+        assert!(
+            sixty[0] + sixty[2] <= panel[0] + panel[2],
+            "{size}: {sixty:?} in {panel:?}"
+        );
+        assert_eq!(
+            one[1] == sixty[1],
+            width == 720,
+            "one row only when wide: {size}"
+        );
+        c.tap_rect(preset("preset:10"));
+        preset("set:600");
+    }
 }

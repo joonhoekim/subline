@@ -27,7 +27,8 @@ use subline_gesture::Axis;
 
 /// The presets, in minutes.
 const PRESETS: [u64; 8] = [1, 3, 5, 10, 15, 25, 30, 60];
-const PRESET_COLUMNS: usize = 4;
+/// The presets go four to a row, or all on one where each is still this wide.
+const PRESET_MIN_W: i32 = 76;
 /// What ±1 min keeps the set time within, in minutes.
 const MINUTES: (u64, u64) = (1, 99);
 /// The set time's figures: a seventh of their height.
@@ -131,10 +132,16 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32, timers: usize) -> Tim
             (w, ROW).into(),
         )
     };
+    let all = PRESETS.len();
+    let columns = if inner - (all as i32 - 1) * SPACE_S >= all as i32 * PRESET_MIN_W {
+        all
+    } else {
+        4
+    };
     for (i, m) in PRESETS.iter().enumerate() {
-        hits.push((grid(PRESET_COLUMNS, i, y), Hit::Preset(*m)));
+        hits.push((grid(columns, i, y), Hit::Preset(*m)));
     }
-    y += (PRESETS.len().div_ceil(PRESET_COLUMNS) as i32) * (ROW + SPACE_S);
+    y += (all.div_ceil(columns) as i32) * (ROW + SPACE_S);
     for (i, hit) in [Hit::Minus, Hit::Plus, Hit::Start].into_iter().enumerate() {
         hits.push((grid(3, i, y), hit));
     }
@@ -532,5 +539,22 @@ mod tests {
             l.rows[2].loc.y + ROW + LIST_PAD,
             "the stopwatch last"
         );
+    }
+
+    #[test]
+    fn a_wide_panel_puts_the_presets_on_one_row() {
+        let preset_ys = |width| {
+            let l = layout(Point::from((0, 0)), width, 0);
+            let mut ys: Vec<i32> = l
+                .hits
+                .iter()
+                .filter(|(_, h)| matches!(h, Hit::Preset(_)))
+                .map(|(r, _)| r.loc.y)
+                .collect();
+            ys.dedup();
+            ys.len()
+        };
+        assert_eq!(preset_ys(504), 2);
+        assert_eq!(preset_ys(720), 1);
     }
 }

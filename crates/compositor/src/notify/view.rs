@@ -376,14 +376,31 @@ where
     elements
 }
 
-/// A card's width on a display showing `view`.
+/// The notifications panel takes this much of the display's logical width, within
+/// `notes_width`'s bounds.
+const PANEL_SHARE: f64 = 0.4;
+/// The widest the notifications panel grows: a card's line no longer than this reads.
+const PANEL_MAX_W: i32 = 720;
+
+/// A card's width in the notifications panel on a display showing `view`.
 pub(super) fn note_w(view: Rectangle<i32, Logical>) -> i32 {
+    notes_width(view) - 2 * LIST_PAD
+}
+
+/// A banner's width on a display showing `view`: a card's as the narrowest panel has it.
+pub(super) fn banner_w(view: Rectangle<i32, Logical>) -> i32 {
     NOTE_W.min(view.size.w - 2 * LIST_PAD)
 }
 
-/// The notifications panel's width on a display showing `view`, which its other tabs share.
+/// The notifications panel's width on a display showing `view`, which its other tabs share:
+/// `PANEL_SHARE` of the logical width (what `display.scale` leaves), from a card of `NOTE_W`
+/// to `PANEL_MAX_W`, and never wider than the display.
 pub fn notes_width(view: Rectangle<i32, Logical>) -> i32 {
-    note_w(view) + 2 * LIST_PAD
+    let w = view.size.w;
+    let least = NOTE_W + 2 * LIST_PAD;
+    ((PANEL_SHARE * w as f64).round() as i32)
+        .clamp(least, PANEL_MAX_W)
+        .min(w)
 }
 
 /// The banner on the display `cx` is made for: its note's id, where it is, its card.
@@ -406,7 +423,7 @@ fn banner_place(
     paint: &mut Paint,
 ) -> (Rectangle<i32, Logical>, CardLayout) {
     let view = cx.viewport;
-    let width = note_w(view);
+    let width = banner_w(view);
     let layout = card_layout(note, paint, width, BANNER_LINES);
     let home_y = view.loc.y + cx.insets.top + LIST_PAD / 2;
     let y = home_y - ((1.0 - reveal) * (home_y + layout.size.h) as f64).round() as i32;
@@ -1042,6 +1059,22 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn the_panel_takes_a_share_of_the_logical_width_within_its_bounds() {
+        let w = |w: i32| notes_width(Rectangle::from_size((w, 900).into()));
+        assert_eq!(w(952), 504, "the narrowest panel, as it always was");
+        assert_eq!(w(400), 400, "no wider than the display");
+        assert_eq!(w(1280), 512);
+        assert_eq!(w(1520), 608);
+        assert_eq!(w(1920), 720);
+        assert_eq!(w(3840), 720, "no wider than a line reads");
+        assert_eq!(
+            note_w(Rectangle::from_size((1520, 900).into())),
+            608 - 2 * LIST_PAD
+        );
+        assert_eq!(banner_w(Rectangle::from_size((1920, 900).into())), NOTE_W);
+    }
 
     #[test]
     fn age_in_words() {

@@ -37,6 +37,9 @@ const LIST_HEAD_H: i32 = 30;
 pub(super) const ROW_H: i32 = 36;
 /// Rows of events under the month; the list keeps this height whatever the day.
 pub(super) const ROWS: usize = 4;
+/// The month (its name and arrows, the weekdays, the days) is no wider than in the narrowest
+/// panel; a wider one puts it in the middle and widens only the list under it.
+const MONTH_W: i32 = crate::notify::NOTE_W + 2 * crate::notify::LIST_PAD - 2 * SPACE_L;
 const BAR_W: i32 = 4;
 const TIME_W: i32 = 92;
 /// Upcoming events are looked for this far ahead of today.
@@ -69,18 +72,20 @@ pub(super) struct CalendarLayout {
 
 pub(super) fn layout(loc: Point<i32, Logical>, width: i32) -> CalendarLayout {
     let (x, inner) = (loc.x + SPACE_L, width - 2 * SPACE_L);
+    let month_w = inner.min(MONTH_W);
+    let mx = x + (inner - month_w) / 2;
     let mut y = loc.y + SPACE_S;
-    let previous = Rectangle::new((x, y + (HEAD_H - ARROW) / 2).into(), (ARROW, ARROW).into());
+    let previous = Rectangle::new((mx, y + (HEAD_H - ARROW) / 2).into(), (ARROW, ARROW).into());
     let next = Rectangle::new(
-        (x + inner - ARROW, previous.loc.y).into(),
+        (mx + month_w - ARROW, previous.loc.y).into(),
         (ARROW, ARROW).into(),
     );
-    let title = Rectangle::new((x + ARROW, y).into(), (inner - 2 * ARROW, HEAD_H).into());
+    let title = Rectangle::new((mx + ARROW, y).into(), (month_w - 2 * ARROW, HEAD_H).into());
     let top = y;
     y += HEAD_H;
-    let weekdays = Rectangle::new((x, y).into(), (inner, WEEKDAYS_H).into());
+    let weekdays = Rectangle::new((mx, y).into(), (month_w, WEEKDAYS_H).into());
     y += WEEKDAYS_H;
-    let grid = Rectangle::new((x, y).into(), (inner, CELL_H * WEEKS as i32).into());
+    let grid = Rectangle::new((mx, y).into(), (month_w, CELL_H * WEEKS as i32).into());
     y += grid.size.h;
     let slides = Rectangle::new((loc.x, top).into(), (width, y - top).into());
     y += SPACE_S;
@@ -809,6 +814,26 @@ mod tests {
             l.slides.contains(l.title.loc)
                 && l.slides.contains(cell(l.grid, 41).loc)
                 && !l.slides.contains(l.list_head.loc)
+        );
+    }
+
+    #[test]
+    fn a_wide_panel_keeps_the_month_and_widens_the_list() {
+        let (narrow, wide) = (
+            layout(Point::from((0, 0)), 504),
+            layout(Point::from((0, 0)), 720),
+        );
+        assert_eq!(wide.grid.size, narrow.grid.size);
+        assert_eq!(
+            wide.grid.loc.x - SPACE_L,
+            720 - SPACE_L - (wide.grid.loc.x + wide.grid.size.w),
+            "in the middle"
+        );
+        assert_eq!(wide.title.loc.x, wide.previous.loc.x + ARROW);
+        assert_eq!(wide.rows[0].size.w, 720 - 2 * SPACE_L);
+        assert_eq!(
+            wide.hit(cell(wide.grid, 10).to_f64().loc + Point::from((5.0, 5.0))),
+            Some(Hit::Day(10))
         );
     }
 

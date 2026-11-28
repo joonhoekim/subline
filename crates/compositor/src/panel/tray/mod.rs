@@ -26,7 +26,8 @@ use crate::{
     touch::{LongPress, TouchTrack},
 };
 
-const COLUMNS: i32 = 4;
+/// Items go as many to a row as have cells this wide.
+const CELL_MIN_W: i32 = 112;
 pub(super) const CELL_H: i32 = 84;
 const ICON: i32 = 40;
 const DOT: i32 = 8;
@@ -47,13 +48,14 @@ pub(super) fn cells(
     width: i32,
     count: usize,
 ) -> Vec<Rectangle<i32, Logical>> {
-    let w = (width - 2 * SPACE_M) / COLUMNS;
+    let n = columns(width);
+    let w = (width - 2 * SPACE_M) / n;
     (0..count as i32)
         .map(|i| {
             Rectangle::new(
                 (
-                    loc.x + SPACE_M + (i % COLUMNS) * w,
-                    loc.y + SPACE_M + (i / COLUMNS) * CELL_H,
+                    loc.x + SPACE_M + (i % n) * w,
+                    loc.y + SPACE_M + (i / n) * CELL_H,
                 )
                     .into(),
                 (w, CELL_H).into(),
@@ -62,8 +64,13 @@ pub(super) fn cells(
         .collect()
 }
 
-pub(super) fn grid_h(count: usize) -> i32 {
-    2 * SPACE_M + (count.max(1) as i32 + COLUMNS - 1) / COLUMNS * CELL_H
+fn columns(width: i32) -> i32 {
+    ((width - 2 * SPACE_M) / CELL_MIN_W).max(1)
+}
+
+pub(super) fn grid_h(count: usize, width: i32) -> i32 {
+    let n = columns(width);
+    2 * SPACE_M + (count.max(1) as i32 + n - 1) / n * CELL_H
 }
 
 /// A menu's head (back, and its name), then a row for each entry, from `loc`.
@@ -170,9 +177,9 @@ impl TrayView {
             .map_or_else(String::new, |c| c.label.clone())
     }
 
-    fn level_h(&self, tray: &Tray, level: usize) -> i32 {
+    fn level_h(&self, tray: &Tray, level: usize, width: i32) -> i32 {
         if level == 0 {
-            grid_h(tray.shown().count())
+            grid_h(tray.shown().count(), width)
         } else {
             menu_h(self.node(tray, level))
         }
@@ -248,9 +255,9 @@ impl Panel {
         let tray = &*kit.providers.tray;
         let pos = self.tray.depth.value(cx.frame).max(0.0);
         let (a, b) = (pos.floor() as usize, pos.ceil() as usize);
-        let mut h = self.tray.level_h(tray, a) as f64;
+        let mut h = self.tray.level_h(tray, a, width) as f64;
         if b != a {
-            h += (self.tray.level_h(tray, b) as f64 - h) * (pos - a as f64);
+            h += (self.tray.level_h(tray, b, width) as f64 - h) * (pos - a as f64);
         }
         (width, (h.round() as i32).min(max_h)).into()
     }
@@ -369,17 +376,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_grid_goes_four_to_a_row() {
+    fn the_grid_goes_four_to_a_row_and_more_in_a_wider_panel() {
         let c = cells(Point::from((100, 50)), 504, 6);
         assert_eq!(c[0], Rectangle::new((112, 62).into(), (120, CELL_H).into()));
         assert_eq!(c[3].loc.x, 112 + 3 * 120);
         assert_eq!(c[4].loc, Point::from((112, 62 + CELL_H)));
-        assert_eq!(grid_h(6), 2 * SPACE_M + 2 * CELL_H);
+        assert_eq!(grid_h(6, 504), 2 * SPACE_M + 2 * CELL_H);
         assert_eq!(
-            grid_h(0),
+            grid_h(0, 504),
             2 * SPACE_M + CELL_H,
             "never nothing while it slides away"
         );
+        let wide = cells(Point::from((0, 0)), 720, 7);
+        assert_eq!(wide[5].loc.y, wide[0].loc.y, "six to a row at 720");
+        assert_eq!(wide[6].loc.x, wide[0].loc.x);
+        assert_eq!(wide[0].size.w, (720 - 2 * SPACE_M) / 6);
+        assert_eq!(grid_h(7, 720), 2 * SPACE_M + 2 * CELL_H);
     }
 
     #[test]
