@@ -778,6 +778,8 @@ impl Panel {
                                 cx,
                                 kit.notes,
                                 id,
+                                crate::notify::notes_width(cx.viewport)
+                                    - 2 * crate::notify::LIST_PAD,
                                 touch.track.velocity.velocity(),
                                 now,
                             );

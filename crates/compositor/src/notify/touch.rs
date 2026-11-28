@@ -135,7 +135,9 @@ impl crate::panel::Panel {
                         });
                         cx.fx.push(Fx::NoteActivate(id, key));
                     }
-                    Some(Axis::Horizontal) => swipe_end(cx, notes, id, velocity, now),
+                    Some(Axis::Horizontal) => {
+                        swipe_end(cx, notes, id, banner_w(cx.viewport), velocity, now)
+                    }
                     Some(Axis::Vertical) => {
                         if let Some(b) = notes.banner.as_mut().filter(|b| b.id == id) {
                             let stays = b.reveal.release(
@@ -312,7 +314,7 @@ impl crate::panel::Panel {
             let velocity = touch.track.velocity.velocity();
             self.notes.touch = Some(touch);
             for id in self.notes.swiped(kit.notes) {
-                swipe_end(cx, kit.notes, id, velocity, now);
+                swipe_end(cx, kit.notes, id, note_w(cx.viewport), velocity, now);
             }
             self.notes.touch = None;
             return true;
@@ -585,13 +587,9 @@ impl crate::panel::Panel {
     }
 }
 
-/// A card or the banner let go sideways goes off if far enough or flicked, else back.
-pub(crate) fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, velocity: f64, now: Instant) {
-    let w = if notes.banner.as_ref().is_some_and(|b| b.id == id) {
-        banner_w(cx.viewport)
-    } else {
-        note_w(cx.viewport)
-    };
+/// A card or the banner, `w` wide, let go sideways goes off if far enough or flicked, else
+/// back.
+pub(crate) fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, w: i32, velocity: f64, now: Instant) {
     let (omega, w) = (cx.config.spring_omega, w as f64);
     let fast = velocity.abs() / cx.mm(1.0) > cx.config.edge_flick_mm_s;
     let Some(note) = notes.find_mut(id) else {
