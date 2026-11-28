@@ -41,6 +41,7 @@ page-input-pad-words = external display monitor keyboard touchpad trackpad swipe
 top-bar-monitor = Resource Monitor
 panel-attention = Attention Requests
 panel-tabs = Tabs
+panel-expand = Widened Panel
 panel-system = System Tab
 input-pad-when = Turning On
 input-pad-layout = Layout

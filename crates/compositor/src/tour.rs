@@ -581,6 +581,8 @@ impl Subline {
                 PanelKind::Notifications => "notifications".to_owned(),
                 PanelKind::Clipboard => "clipboard".to_owned(),
             }),
+            panel_wide: panel.is_open(PanelKind::Notifications)
+                && panel.widened(std::time::Instant::now()),
             detail: panel.cc.detail_shown().is_some(),
             osk: self.osk.is_up(),
             hangul: self.osk_hangul(),

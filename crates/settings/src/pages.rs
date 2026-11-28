@@ -831,6 +831,10 @@ pub static PAGES: &[Page] = &[
                 title: || tr!("panel-system"),
                 keys: &["panel.system_style", "monitor.sensors"],
             },
+            Group {
+                title: || tr!("panel-expand"),
+                keys: &["panel.expand", "gesture.panel_expand_mm"],
+            },
         ],
         build: knobs::page,
     },

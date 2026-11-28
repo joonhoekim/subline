@@ -1,10 +1,32 @@
-//! Where a panel lies: its plate, the tab column on it, and the today column beside that.
+//! Where a panel lies: its plate, the tab column on it, the today column beside that and the
+//! handle under them; how far the notifications panel is widened, and the fingers and keys that
+//! widen it.
 
-use smithay::utils::{Logical, Point, Rectangle};
+use std::time::Instant;
+
+use smithay::{
+    input::keyboard::{Keysym, ModifiersState},
+    utils::{Logical, Point, Rectangle},
+};
+use subline_gesture::VelocityTracker;
 
 use super::tabs::{header_h, tabs};
-use super::{PageId, PageKit, Panel, PanelKind};
-use crate::{motion::Reveal, surfaces::Cx, text::Paint};
+use super::{PageId, PageInput, PageKit, Panel, PanelKind};
+use crate::look::pal;
+use crate::theme::{ROW, SPACE_M};
+use crate::{
+    motion::Reveal,
+    render::ShellElement,
+    surfaces::{Cx, Draw, Fx},
+    text::Paint,
+};
+
+/// How far past either size the finger widening it pulls it, compressed.
+const WIDE_GIVE: f64 = 0.05;
+/// A pull from the top widens the panel only where that begins this far above the screen's end.
+const STAGE_TWO_ROOM_MM: f64 = 15.0;
+/// The handle's pill.
+const HANDLE: (i32, i32) = (36, 5);
 
 /// A panel's parts as drawn now.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -13,8 +35,64 @@ pub(super) struct Rects {
     pub panel: Rectangle<i32, Logical>,
     /// The strip, the tab header and the pages.
     pub column: Rectangle<i32, Logical>,
-    /// The today column, on the notifications panel while it is wide.
+    /// The today column, on the notifications panel while it is widened at all.
     pub today: Option<Rectangle<i32, Logical>>,
+    /// Along the plate's bottom, where the panel widens.
+    pub handle: Option<Rectangle<i32, Logical>>,
+}
+
+/// How far the notifications panel is widened, and what widens it.
+#[derive(Debug, Default)]
+pub struct Expand {
+    /// 0 the tab column alone, 1 the today column beside it.
+    wide: Reveal,
+    handle: Option<HandleFinger>,
+    pull: Option<EdgePull>,
+}
+
+/// A finger on the handle.
+#[derive(Debug)]
+struct HandleFinger {
+    start: f64,
+    /// `wide` when it landed.
+    from: f64,
+    moved: bool,
+    velocity: VelocityTracker,
+}
+
+/// The pull from the top edge bringing the notifications panel out. Distances are from the
+/// collapsed panel as it was when the pull began.
+#[derive(Debug, Clone, Copy)]
+enum EdgePull {
+    /// Its bottom, and where the second stage begins where there is one.
+    Out { bottom: f64, second: Option<f64> },
+    /// Past `at`: the finger widens it.
+    Widening { bottom: f64, at: f64 },
+}
+
+/// Whether the panel of `kind` widens on the display `cx` is made for: the notifications panel,
+/// where the work area is wide enough for both columns.
+fn offered(kind: PanelKind, cx: &Cx) -> bool {
+    let w = crate::notify::notes_width(cx.viewport);
+    kind == PanelKind::Notifications
+        && cx.settings.flag("panel.expand")
+        && 2 * w + SPACE_M <= cx.viewport.size.w - 2 * SPACE_M
+}
+
+fn handle_h(kind: PanelKind, cx: &Cx) -> i32 {
+    if offered(kind, cx) { ROW } else { 0 }
+}
+
+/// Ctrl+Down widens, Ctrl+Up narrows.
+fn expand_key(sym: Keysym, mods: ModifiersState) -> Option<bool> {
+    if !mods.ctrl || mods.alt || mods.logo || mods.shift {
+        return None;
+    }
+    match sym {
+        Keysym::Down => Some(true),
+        Keysym::Up => Some(false),
+        _ => None,
+    }
 }
 
 impl Panel {
@@ -33,7 +111,8 @@ impl Panel {
         match kind {
             PanelKind::Notifications => {
                 let top = cx.insets.top + crate::notify::LIST_PAD / 2;
-                let max_h = view.size.h - top - crate::notify::LIST_PAD - header;
+                let max_h =
+                    view.size.h - top - crate::notify::LIST_PAD - header - handle_h(kind, cx);
                 let last = tabs.len() - 1;
                 let pos = self.slide.value(cx.frame).clamp(0.0, last as f64);
                 let (a, b) = (pos.floor() as usize, pos.ceil() as usize);
@@ -65,6 +144,52 @@ impl Panel {
         }
     }
 
+    /// Where the panel's parts rest when it is all the way out, at its width now.
+    fn rest(&mut self, kind: PanelKind, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Rects {
+        let column = self.home(kind, cx, kit, paint);
+        let handle_h = handle_h(kind, cx);
+        let w = match kind {
+            PanelKind::Notifications => self.wide(cx.frame),
+            PanelKind::ControlCenter | PanelKind::Clipboard => 0.0,
+        };
+        let view = cx.viewport;
+        let cw = column.size.w;
+        let right = view.loc.x + view.size.w - SPACE_M;
+        let short = (column.loc.x + 2 * cw + SPACE_M - right).max(0);
+        let x = column.loc.x - (w * short as f64).round() as i32;
+        let today_h = if w > 0.0 {
+            let max_h = view.size.h - (column.loc.y - view.loc.y) - crate::notify::LIST_PAD;
+            self.today_h(cx, kit, max_h - handle_h)
+        } else {
+            0
+        };
+        let h = column.size.h + (w * (today_h - column.size.h).max(0) as f64).round() as i32;
+        let panel = Rectangle::new(
+            (x, column.loc.y).into(),
+            (
+                cw + (w * (SPACE_M + cw) as f64).round() as i32,
+                h + handle_h,
+            )
+                .into(),
+        );
+        Rects {
+            panel,
+            column: Rectangle::new((x, column.loc.y).into(), column.size),
+            today: (w > 0.0).then(|| {
+                Rectangle::new(
+                    (x + cw + SPACE_M, column.loc.y).into(),
+                    (cw, today_h).into(),
+                )
+            }),
+            handle: (handle_h > 0).then(|| {
+                Rectangle::new(
+                    (x, panel.loc.y + panel.size.h - handle_h).into(),
+                    (panel.size.w, handle_h).into(),
+                )
+            }),
+        }
+    }
+
     pub(super) fn rects(
         &mut self,
         kind: PanelKind,
@@ -75,14 +200,17 @@ impl Panel {
         if !self.shown(kind) {
             return None;
         }
-        let mut rect = self.home(kind, cx, kit, paint);
+        let rest = self.rest(kind, cx, kit, paint);
         let reveal = self.reveal(cx.frame);
         let shown = Reveal::past_open(reveal, crate::theme::PANEL_GIVE);
-        rect.loc.y -= ((1.0 - shown) * (rect.loc.y + rect.size.h) as f64).round() as i32;
+        let dy = -((1.0 - shown) * (rest.panel.loc.y + rest.panel.size.h) as f64).round() as i32;
+        let down =
+            |r: Rectangle<i32, Logical>| Rectangle::new(r.loc + Point::from((0, dy)), r.size);
         Some(Rects {
-            panel: rect,
-            column: rect,
-            today: None,
+            panel: down(rest.panel),
+            column: down(rest.column),
+            today: rest.today.map(down),
+            handle: rest.handle.map(down),
         })
     }
 
@@ -156,8 +284,290 @@ impl Panel {
         kit: &mut PageKit,
         paint: &mut Paint,
     ) -> f64 {
-        let home = self.home(kind, cx, kit, paint);
-        (home.loc.y + home.size.h) as f64
+        let rest = self.rest(kind, cx, kit, paint).panel;
+        (rest.loc.y + rest.size.h) as f64
+    }
+
+    /// How far the notifications panel is widened, 0..1.
+    pub fn wide(&self, now: Instant) -> f64 {
+        self.expand.wide.value(now).clamp(0.0, 1.0)
+    }
+
+    /// Widened all the way and staying so.
+    pub fn widened(&self, now: Instant) -> bool {
+        self.expand.wide.is_open() && self.expand.wide.value(now) >= 1.0 - crate::motion::SETTLED
+    }
+
+    /// Heading to widened.
+    pub fn widening(&self) -> bool {
+        self.expand.wide.is_open()
+    }
+
+    pub(super) fn wide_moving(&self) -> bool {
+        self.expand.wide.is_moving()
+    }
+
+    /// Away, it comes back collapsed.
+    pub(super) fn expand_forget(&mut self) {
+        self.expand = Expand::default();
+    }
+
+    /// Where it no longer fits, it narrows.
+    pub(super) fn expand_tick(&mut self, cx: &Cx, now: Instant) {
+        if !offered(PanelKind::Notifications, cx) && self.expand.wide.is_open() {
+            self.expand.wide.aim(false, now, cx.config.spring_omega);
+        }
+        self.expand.wide.settled(now, crate::motion::SETTLED);
+    }
+
+    /// A finger lands on the panel: widening or narrowing, it stops under it.
+    pub(super) fn wide_grab(&mut self, now: Instant) {
+        if self.expand.wide.is_moving() {
+            self.expand.wide.grab(now);
+        }
+    }
+
+    /// A finger lifts that did not widen it: on where it was heading.
+    pub(super) fn wide_resume(&mut self, now: Instant, omega: f64) {
+        if self.expand.wide.is_held() && self.expand.handle.is_none() {
+            let open = self.expand.wide.is_open();
+            self.expand.wide.aim(open, now, omega);
+        }
+    }
+
+    /// To widened or back, where the panel of `kind` widens.
+    fn widen(&mut self, kind: PanelKind, cx: &mut Cx, open: bool) {
+        if offered(kind, cx) {
+            self.expand
+                .wide
+                .aim(open, Instant::now(), cx.config.spring_omega);
+            cx.redraw();
+        }
+    }
+
+    /// Ctrl+Down and Ctrl+Up on the open notifications panel: true if taken.
+    pub(super) fn expand_key(
+        &mut self,
+        kind: PanelKind,
+        cx: &mut Cx,
+        sym: Keysym,
+        mods: ModifiersState,
+    ) -> bool {
+        match expand_key(sym, mods).filter(|_| offered(kind, cx)) {
+            Some(open) => {
+                self.widen(kind, cx, open);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The action: widened or back; while it is not out, out widened.
+    pub fn toggle_expand(&mut self, cx: &mut Cx) {
+        let kind = PanelKind::Notifications;
+        if !offered(kind, cx) {
+            return;
+        }
+        if !self.wants(kind) {
+            self.expand = Expand::default();
+            self.settle(kind, true, Instant::now(), cx.config.spring_omega);
+            self.widen(kind, cx, true);
+            return;
+        }
+        let open = !self.expand.wide.is_open();
+        self.widen(kind, cx, open);
+    }
+
+    /// A finger on the handle: a tap widens or narrows, up or down it follows over
+    /// `gesture.panel_expand_mm` and is let go as thrown. The panel itself stays.
+    pub(super) fn handle_input(&mut self, cx: &mut Cx, input: PageInput) -> bool {
+        let (now, omega) = (Instant::now(), cx.config.spring_omega);
+        let span = cx
+            .mm(cx.settings.number("gesture.panel_expand_mm"))
+            .max(1.0);
+        match input {
+            PageInput::Down { pos, .. } => {
+                self.expand.handle = Some(HandleFinger {
+                    start: pos.y,
+                    from: self.expand.wide.value(cx.frame),
+                    moved: false,
+                    velocity: VelocityTracker::new(cx.config.velocity_window_us),
+                });
+            }
+            PageInput::Motion { t_us, pos, .. } => {
+                let threshold = cx.mm(cx.config.move_threshold_mm);
+                let Some(f) = &mut self.expand.handle else {
+                    return true;
+                };
+                let d = pos.y - f.start;
+                if !f.moved && d.abs() <= threshold {
+                    return true;
+                }
+                f.moved = true;
+                let raw = f.from + d / span;
+                f.velocity.push(t_us, raw);
+                self.expand.wide.pull_within(raw, WIDE_GIVE);
+                cx.redraw();
+            }
+            PageInput::Up { .. } => {
+                let Some(f) = self.expand.handle.take() else {
+                    return true;
+                };
+                if f.moved {
+                    self.expand.wide.release(
+                        f.velocity.velocity(),
+                        now,
+                        cx.config.projection_decel_s,
+                        1.0 / 3.0,
+                        omega,
+                    );
+                } else {
+                    let open = !self.expand.wide.is_open();
+                    self.expand.wide.aim(open, now, omega);
+                }
+                cx.redraw();
+            }
+            PageInput::Cancel => {
+                self.expand.handle = None;
+                self.wide_resume(now, omega);
+            }
+            PageInput::Scroll { .. }
+            | PageInput::Key { .. }
+            | PageInput::KeyUp { .. }
+            | PageInput::Secondary { .. } => return false,
+        }
+        true
+    }
+
+    /// The finger of a pull from the top edge at `y` (logical, from the top): the panel out with
+    /// it; past the collapsed panel's end and a third of `gesture.panel_expand_mm` more, widening
+    /// with it as the handle does.
+    pub fn edge_drag(
+        &mut self,
+        kind: PanelKind,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        y: f64,
+    ) {
+        let span = cx
+            .mm(cx.settings.number("gesture.panel_expand_mm"))
+            .max(1.0);
+        let pull = match self.expand.pull {
+            Some(pull) => pull,
+            None => {
+                let bottom = self.home_bottom(kind, cx, kit, paint).max(1.0);
+                let at = bottom + span / 3.0;
+                let end = (cx.viewport.loc.y + cx.viewport.size.h) as f64;
+                let second = (offered(kind, cx)
+                    && !self.expand.wide.is_open()
+                    && at < end - cx.mm(STAGE_TWO_ROOM_MM))
+                .then_some(at);
+                EdgePull::Out { bottom, second }
+            }
+        };
+        let pull = match pull {
+            EdgePull::Out {
+                bottom,
+                second: Some(at),
+            } if y >= at => {
+                cx.fx.push(Fx::Cue(crate::feedback::Cue::Tick));
+                EdgePull::Widening { bottom, at }
+            }
+            EdgePull::Widening { bottom, at } if y < at => {
+                self.expand.wide.hold(0.0);
+                EdgePull::Out {
+                    bottom,
+                    second: Some(at),
+                }
+            }
+            pull => pull,
+        };
+        self.expand.pull = Some(pull);
+        match pull {
+            EdgePull::Out { bottom, .. } => self.drag(kind, y / bottom),
+            EdgePull::Widening { bottom, at } => {
+                self.drag(kind, at / bottom);
+                self.expand.wide.pull_within((y - at) / span, WIDE_GIVE);
+            }
+        }
+        cx.redraw();
+    }
+
+    /// The pull from the top let go at `speed` (logical px/s, down positive): true if it was
+    /// widening, and then the panel stays out and widens or not as thrown.
+    pub fn edge_release(&mut self, cx: &mut Cx, speed: f64) -> bool {
+        let pull = self.expand.pull.take();
+        if !matches!(pull, Some(EdgePull::Widening { .. })) {
+            return false;
+        }
+        let (now, omega) = (Instant::now(), cx.config.spring_omega);
+        let span = cx
+            .mm(cx.settings.number("gesture.panel_expand_mm"))
+            .max(1.0);
+        self.settle(PanelKind::Notifications, true, now, omega);
+        self.expand.wide.release(
+            speed / span,
+            now,
+            cx.config.projection_decel_s,
+            1.0 / 3.0,
+            omega,
+        );
+        cx.redraw();
+        true
+    }
+
+    /// The handle's pill and the today column, cut to the plate as it widens.
+    pub(super) fn expand_elements<R>(
+        &mut self,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        draw: &mut Draw<R>,
+        rects: Rects,
+    ) -> Vec<ShellElement<R>>
+    where
+        R: crate::bake::Bake,
+    {
+        let mut elements = Vec::new();
+        if let Some(handle) = rects.handle {
+            let (w, h) = HANDLE;
+            let at = Point::from((
+                handle.loc.x + (handle.size.w - w) / 2,
+                handle.loc.y + (handle.size.h - h) / 2,
+            ));
+            elements.extend(
+                draw.paint
+                    .rounded((w, h).into(), h / 2, pal().faint_cool, draw.scale)
+                    .shell(&mut *draw.renderer, at, draw.scale, 1.0),
+            );
+        }
+        if let Some(today) = rects.today {
+            let column = self.today_elements(cx, kit, draw, today);
+            let clip = rects.panel.to_physical_precise_round(draw.scale);
+            elements.extend(crate::draw::cropped(column, clip, draw.scale));
+        }
+        elements
+    }
+
+    /// The handle and the today column on the open notifications panel, for IPC.
+    pub(super) fn expand_state(
+        &mut self,
+        cx: &Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+    ) -> Option<subline_ipc::PanelExpandState> {
+        let rects = self.rects(PanelKind::Notifications, cx, kit, paint)?;
+        let origin = cx.viewport.loc;
+        let at = |r: Rectangle<i32, Logical>| {
+            [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h]
+        };
+        Some(subline_ipc::PanelExpandState {
+            wide: (self.wide(cx.frame) * 1000.0).round() as u32,
+            widening: self.widening(),
+            handle: rects.handle.map(at),
+            column: at(rects.column),
+            today: rects.today.map(at),
+        })
     }
 }
 

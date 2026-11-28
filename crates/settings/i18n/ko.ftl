@@ -41,6 +41,7 @@ page-input-pad-words = 외부 디스플레이 모니터 키보드 터치패드 �
 top-bar-monitor = 자원 모니터
 panel-attention = 주의 요청
 panel-tabs = 탭
+panel-expand = 펼친 패널
 panel-system = 시스템 탭
 input-pad-when = 켜기
 input-pad-layout = 배치

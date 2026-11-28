@@ -163,6 +163,9 @@ impl Subline {
             if !shown {
                 panel.strip = Default::default();
             }
+            if !shown && !panel.wants(PanelKind::Notifications) {
+                panel.expand_forget();
+            }
         }
         for here in (0..self.displays.list.len())
             .filter(|&i| self.panel_of_display(i).shown(PanelKind::Notifications))
@@ -170,7 +173,8 @@ impl Subline {
             .collect::<Vec<_>>()
         {
             self.with_panel(&here, false, |panel, cx, kit, _, _| {
-                panel.strip_tick(cx, kit, now)
+                panel.strip_tick(cx, kit, now);
+                panel.expand_tick(cx, now);
             });
         }
         self.ongoing_tick(now);
@@ -245,6 +249,7 @@ impl Subline {
                     || p.clips.animating()
                     || p.strip.animating()
                     || p.timer.animating()
+                    || p.wide_moving()
             })
             || self.tray_animating()
     }
@@ -252,6 +257,36 @@ impl Subline {
     /// `y` is logical.
     pub fn panel_reveal_at(&mut self, kind: PanelKind, y: f64) -> Option<f64> {
         self.with_panel_here(|panel, cx, kit, paint| panel.reveal_at(kind, cx, kit, paint, y))
+    }
+
+    /// The notifications panel at hand widened or back, or out widened.
+    pub fn panel_toggle_expand(&mut self) {
+        self.with_panel_here(|panel, cx, _, _| panel.toggle_expand(cx));
+        self.shell_changed();
+    }
+
+    /// The notifications panel at hand following a pull from the top edge at `y` (logical).
+    pub fn panel_edge_drag(&mut self, y: f64) {
+        self.with_panel_here(|panel, cx, kit, paint| {
+            panel.edge_drag(PanelKind::Notifications, cx, kit, paint, y)
+        });
+    }
+
+    /// The pull from the top let go at `speed` (logical px/s): true if it was widening the
+    /// panel, which then stays out.
+    pub fn panel_edge_release(&mut self, speed: f64) -> bool {
+        self.with_panel_here(|panel, cx, _, _| panel.edge_release(cx, speed))
+            .unwrap_or(false)
+    }
+
+    /// The handle and the today column on the notifications panel at hand, for IPC.
+    pub fn panel_expand_state(&mut self) -> Option<subline_ipc::PanelExpandState> {
+        let here = self
+            .here_at_hand()
+            .filter(|_| self.desk().shell.panel.shown(PanelKind::Notifications))?;
+        self.with_panel(&here, false, |panel, cx, kit, paint, _| {
+            panel.expand_state(cx, kit, paint)
+        })
     }
 
     /// The notifications panel opened on its notifications, as from their count in the top bar.

@@ -55,6 +55,7 @@ impl Label for Action {
             Action::OverviewWhole => tr!("action-overview-whole"),
             Action::ControlCenter => tr!("action-control-center"),
             Action::Notifications => tr!("action-notifications"),
+            Action::TogglePanelExpand => tr!("action-toggle-panel-expand"),
             Action::ToggleKeyboard => tr!("action-toggle-keyboard"),
             Action::Screenshot => tr!("action-screenshot"),
             Action::ScreenshotWindow => tr!("action-screenshot-window"),

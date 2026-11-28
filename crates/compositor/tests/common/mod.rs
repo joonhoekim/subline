@@ -587,6 +587,21 @@ impl Compositor {
         .rect
     }
 
+    /// The notifications panel's sizes, once it is out.
+    pub fn panel_expand(&self) -> subline_ipc::PanelExpandState {
+        wait_for("the notifications panel", || self.state().panel_expand)
+    }
+
+    /// Waits for the notifications panel to come to rest widened to `wide` thousandths.
+    pub fn wait_wide(&self, wide: u32) -> subline_ipc::PanelExpandState {
+        wait_for(&format!("widened to {wide}"), || {
+            let state = self.state();
+            (!state.animating)
+                .then_some(state.panel_expand?)
+                .filter(|e| e.wide == wide)
+        })
+    }
+
     /// A point in the main display's logical pixels as a touch takes it.
     pub fn at_px(&self, (x, y): (f64, f64)) -> (f64, f64) {
         let o = &self.outputs().outputs[0];

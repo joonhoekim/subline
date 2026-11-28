@@ -99,6 +99,22 @@ pub struct ButtonRect {
     pub rect: [i32; 4],
 }
 
+/// The notifications panel's two sizes, rects x, y, width, height from the display's corner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelExpandState {
+    /// How far it is widened, in thousandths: 0 the tab column alone, 1000 the today column
+    /// beside it.
+    pub wide: u32,
+    /// Heading to widened.
+    pub widening: bool,
+    /// Where it widens; none where it does not.
+    pub handle: Option<[i32; 4]>,
+    /// The tab column: the strip, the tab header and the page.
+    pub column: [i32; 4],
+    /// The today column, while it is widened at all.
+    pub today: Option<[i32; 4]>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChooserCard {
     pub target: ShareTarget,
@@ -287,6 +303,10 @@ pub struct ShellState {
     /// named as in `panel_ongoing`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_timer: Vec<ButtonRect>,
+    /// The notifications panel on the focused display while it is out: how far it is widened,
+    /// its handle and its columns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_expand: Option<PanelExpandState>,
     /// The top bar's chip of what is under way on the display at hand: what it reads, with
     /// " +N" for the rest ("4:59 +1"), and where it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]

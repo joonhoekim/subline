@@ -453,6 +453,10 @@ impl Subline {
                 self.clipboard_toggle();
                 false
             }
+            Action::TogglePanelExpand => {
+                self.panel_toggle_expand();
+                false
+            }
             Action::Suspend => {
                 self.power_event(subline_power::Event::Suspend);
                 false

@@ -10,6 +10,7 @@ mod shell;
 pub(crate) use ongoing::Spot;
 mod tabs;
 mod timer;
+mod today;
 mod tray;
 
 use std::time::Instant;
@@ -155,6 +156,10 @@ pub enum Region {
     Strip,
     Header,
     Content,
+    /// Along the bottom, where the panel widens.
+    Handle,
+    /// The today column beside the tabs.
+    Today,
 }
 
 /// A finger on the open panel.
@@ -201,6 +206,7 @@ pub struct Panel {
     pub clips: ClipView,
     pub strip: ongoing::StripView,
     pub timer: timer::TimerView,
+    expand: expand::Expand,
     /// The middle of its background, and of its outline where the look outlines cards.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
     edge: smithay::backend::renderer::element::solid::SolidColorBuffer,
@@ -508,6 +514,9 @@ impl Panel {
 
     /// The notifications panel opened on its notifications, as from their count in the top bar.
     pub fn open_notifications(&mut self, now: Instant, omega: f64) {
+        if !self.wants(PanelKind::Notifications) {
+            self.expand_forget();
+        }
         self.tab = PageId::Notifications;
         self.slide = Slide::at(0.0);
         self.settle(PanelKind::Notifications, true, now, omega);
@@ -515,6 +524,9 @@ impl Panel {
 
     /// The notifications panel opened on `page`, the tab at `index`.
     pub fn open_tab(&mut self, page: PageId, index: usize, now: Instant, omega: f64) {
+        if !self.wants(PanelKind::Notifications) {
+            self.expand_forget();
+        }
         self.tab = page;
         self.slide = Slide::at(index as f64);
         self.settle(PanelKind::Notifications, true, now, omega);
@@ -553,7 +565,18 @@ impl Panel {
                 {
                     Some(rects) => {
                         let strip = self.strip_h(kind, cx, kit);
-                        let region = region_at(rects.column, strip, header_h(count), pos);
+                        let region = match rects {
+                            r if r.handle.is_some_and(|h| h.to_f64().contains(pos)) => {
+                                Region::Handle
+                            }
+                            r if r.today.is_some()
+                                && pos.x >= (r.column.loc.x + r.column.size.w) as f64 =>
+                            {
+                                Region::Today
+                            }
+                            r => region_at(r.column, strip, header_h(count), pos),
+                        };
+                        self.wide_grab(now);
                         let (from, target) = self.grab(now);
                         let mut pull = VelocityTracker::new(cx.config.velocity_window_us);
                         pull.push(t_us, from);
@@ -588,6 +611,7 @@ impl Panel {
             }
             TouchEvent::Cancel => {
                 self.pull = None;
+                self.wide_resume(now, omega);
                 let finger = self.finger.take();
                 if let Some(finger) = finger {
                     self.resume(finger.target, now, omega);
@@ -694,6 +718,7 @@ impl Panel {
         if !finger.moved {
             self.resume(finger.target, now, omega);
         }
+        self.wide_resume(now, omega);
         if let Some(from) = finger.switching {
             let velocity = self.swipe.take().map_or(0.0, |s| s.velocity());
             let pos = self.slide.value(now);
@@ -779,6 +804,8 @@ impl Panel {
         match region {
             Region::Strip => self.strip_input(cx, kit, paint, input),
             Region::Content => self.page_input(page, cx, kit, paint, input),
+            Region::Handle => self.handle_input(cx, input),
+            Region::Today => self.today_input(cx, kit, paint, input),
             Region::Header => false,
         }
     }
@@ -796,6 +823,9 @@ impl Panel {
         let Some(kind) = self.kind.filter(|k| self.is_open(*k)) else {
             return false;
         };
+        if self.expand_key(kind, cx, sym, mods) {
+            return true;
+        }
         let tabs = tabs(cx.settings, kit.providers, kind);
         if tabs.len() > 1
             && let Some((step, wraps)) = tab_step(sym, mods)
@@ -837,6 +867,7 @@ impl Panel {
             return elements;
         };
         let (panel, column) = (rects.panel, rects.column);
+        elements.extend(self.expand_elements(cx, kit, draw, rects));
         let tabs = tabs(cx.settings, kit.providers, kind);
         let strip = self.strip_h(kind, cx, kit);
         let pos = if tabs.len() > 1 {

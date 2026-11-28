@@ -266,6 +266,15 @@ ko = "알림을 열어 보세요. 달력과 미디어도 여기 있어요."
 en = "Open the notifications. The calendar and media are there too."
 
 [[chapter.step]]
+id = "widen"
+action = "toggle-panel-expand"
+done = ["panel:wide"]
+touch_ko = "알림 패널 아래 끝의 손잡이를 끌어 내리기"
+touch_en = "Drag down the handle at the bottom of the notifications panel"
+ko = "손잡이를 끌어 내려 펼쳐 보세요. 오른쪽에 오늘의 날짜와 다가오는 일정, 세계 시계가 열려요."
+en = "Drag the handle down to widen the panel: today's date, upcoming events and world clocks open on the right."
+
+[[chapter.step]]
 id = "control"
 action = "control-center"
 done = ["panel:control-center"]
