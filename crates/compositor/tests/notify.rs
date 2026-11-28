@@ -831,3 +831,47 @@ fn a_synchronous_value_is_ordinary_and_transient_progress_stays() {
     assert!(state.notification_list.iter().any(|n| n.id == volume));
     assert_eq!(ongoing(&compositor), [(copy, 5)], "still under way");
 }
+
+/// A dunst-style script's stack tag makes an ordinary note; progress notes past sixteen let
+/// the oldest go.
+#[test]
+fn a_stack_tag_is_ordinary_and_progress_notes_are_kept_to_sixteen() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let mut monitor = bus.monitor();
+    let tagged = bus.notify_hinted(
+        "brightness",
+        0,
+        "Brightness",
+        "",
+        "[]",
+        "{'value': <int32 70>, 'x-dunst-stack-tag': <'brightness'>}",
+    );
+    let ids: Vec<u32> = (0..17)
+        .map(|i| {
+            bus.notify_hinted(
+                "Files",
+                0,
+                &format!("{i}.iso"),
+                "",
+                "[]",
+                "{'value': <int32 1>}",
+            )
+        })
+        .collect();
+    signals(
+        &mut monitor,
+        &[&format!("NotificationClosed (uint32 {}, uint32 1)", ids[0])],
+    );
+    wait_for("sixteen", || {
+        let ongoing = ongoing(&compositor);
+        (ongoing.len() == 16 && ongoing[15].0 == ids[16]).then_some(())
+    });
+    assert!(
+        compositor
+            .state()
+            .notification_list
+            .iter()
+            .any(|n| n.id == tagged)
+    );
+}

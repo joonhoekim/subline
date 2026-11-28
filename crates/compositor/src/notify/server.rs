@@ -79,6 +79,7 @@ impl Server {
             "synchronous",
             "x-canonical-private-synchronous",
             "private-synchronous",
+            "x-dunst-stack-tag",
         ]
         .iter()
         .any(|key| hints.contains_key(*key));
@@ -236,7 +237,12 @@ impl Subline {
                         }
                         (true, true)
                     }
-                    Added::Ongoing => (false, critical),
+                    Added::Ongoing(gone) => {
+                        for gone in gone {
+                            self.notes_closed(gone.id, 1);
+                        }
+                        (false, critical)
+                    }
                     Added::Changed => (false, false),
                 };
                 if let Some(was) = was {

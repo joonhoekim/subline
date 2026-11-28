@@ -21,6 +21,8 @@ use crate::{
 pub(super) const REVEAL_SETTLED: f64 = 0.002;
 pub(super) const BANNER_TIME: Duration = Duration::from_secs(5);
 pub(super) const KEPT: usize = 50;
+/// Progress notes kept; past it the oldest go, as expired.
+pub(super) const ONGOING_KEPT: usize = 16;
 
 pub struct Note {
     pub id: u32,
@@ -99,8 +101,8 @@ pub(super) struct Leaving {
 pub(super) enum Added {
     /// At the top of the list; those past the kept number went and are here.
     Listed(Vec<Note>),
-    /// Among the ongoing, new there.
-    Ongoing,
+    /// Among the ongoing, new there; the oldest past the kept number went and are here.
+    Ongoing(Vec<Note>),
     /// In place of the ongoing note with its id.
     Changed,
 }
@@ -122,13 +124,15 @@ impl Notes {
             (Some(_), Some(at)) => {
                 let was = &mut self.ongoing[at];
                 note.x = std::mem::take(&mut was.x);
+                note.y = std::mem::take(&mut was.y);
                 *was = note;
                 Added::Changed
             }
             (Some(_), None) => {
                 self.list.retain(|n| n.id != note.id);
                 self.ongoing.push(note);
-                Added::Ongoing
+                let over = self.ongoing.len().saturating_sub(ONGOING_KEPT);
+                Added::Ongoing(self.ongoing.drain(..over).collect())
             }
             (None, at) => {
                 if let Some(at) = at {
@@ -857,7 +861,7 @@ mod tests {
         let mut notes = Notes::default();
         let listed = |added| match added {
             Added::Listed(gone) => gone,
-            Added::Ongoing | Added::Changed => panic!("not listed"),
+            Added::Ongoing(_) | Added::Changed => panic!("not listed"),
         };
         for id in 0..KEPT as u32 {
             assert!(listed(notes.add(note(id, "a"))).is_empty());
@@ -882,8 +886,8 @@ mod tests {
             ..note(id, "a")
         };
         notes.add(note(1, "a"));
-        assert!(matches!(notes.add(progress(2, 10)), Added::Ongoing));
-        assert!(matches!(notes.add(progress(3, 50)), Added::Ongoing));
+        assert!(matches!(notes.add(progress(2, 10)), Added::Ongoing(_)));
+        assert!(matches!(notes.add(progress(3, 50)), Added::Ongoing(_)));
         assert!(matches!(notes.add(progress(2, 40)), Added::Changed));
         let ongoing = |notes: &Notes| {
             notes
@@ -901,9 +905,14 @@ mod tests {
             [2, 1],
             "done, it heads the list"
         );
-        assert!(matches!(notes.add(progress(1, 5)), Added::Ongoing));
+        assert!(matches!(notes.add(progress(1, 5)), Added::Ongoing(_)));
         assert_eq!(notes.list.iter().map(|n| n.id).collect::<Vec<_>>(), [2]);
         assert_eq!(notes.find(1).and_then(|n| n.progress), Some(5));
+        for id in 10..10 + ONGOING_KEPT as u32 {
+            notes.add(progress(id, 1));
+        }
+        assert_eq!(notes.ongoing.len(), ONGOING_KEPT);
+        assert_eq!(notes.ongoing[0].id, 10, "the oldest went");
     }
 
     #[test]
