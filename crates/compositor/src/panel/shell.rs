@@ -30,7 +30,7 @@ impl Subline {
         self.with_panel(&here, false, |panel, cx, kit, paint, _| {
             let pages = tabs(cx.settings, kit.providers, PanelKind::Notifications);
             let Some(rect) = panel
-                .rect(PanelKind::Notifications, cx, kit, paint)
+                .column_rect(PanelKind::Notifications, cx, kit, paint)
                 .filter(|_| pages.len() > 1)
             else {
                 return Vec::new();
@@ -58,7 +58,7 @@ impl Subline {
             return Vec::new();
         };
         self.with_panel(&here, false, |panel, cx, kit, paint, _| {
-            match panel.rect(PanelKind::Notifications, cx, kit, paint) {
+            match panel.column_rect(PanelKind::Notifications, cx, kit, paint) {
                 Some(rect) => panel.strip_hits(cx, kit, paint, rect),
                 None => Vec::new(),
             }
@@ -130,7 +130,7 @@ impl Subline {
         self.with_panel(here, false, |panel, cx, kit, paint, _| {
             panel.kind.is_some_and(|kind| {
                 panel
-                    .rect(kind, cx, kit, paint)
+                    .panel_rect(kind, cx, kit, paint)
                     .is_some_and(|r| r.to_f64().contains(at))
             })
         })
