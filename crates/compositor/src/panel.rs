@@ -23,9 +23,7 @@ use smithay::{
 use subline_gesture::{TouchEvent, VelocityTracker};
 
 use expand::below;
-use tabs::{
-    banded, header_h, region_at, snap_tab, stepped, tab_at, tab_header_elements, tab_step, tabs,
-};
+use tabs::{banded, header_h, region_at, snap_tab, stepped, tab_header_elements, tab_step, tabs};
 
 pub use calendar::CalendarView;
 pub use clipboard::ClipView;
@@ -372,6 +370,8 @@ pub struct PageKit<'a> {
     /// Where the pointer is, while it shows.
     pub pointer: Option<Point<f64, Logical>>,
     pub timers: timer::TimerFacts,
+    /// The wall clock, in seconds since the epoch, as it was when the kit was made.
+    pub epoch: i64,
 }
 
 impl Panel {
@@ -744,7 +744,7 @@ impl Panel {
                     &tabs(cx.settings, kit.providers, kind),
                     self.header_scroll(now),
                 );
-                self.go_tab(cx, kit, tab_at(&header.cells, finger.start.x), 0.0);
+                self.go_tab(cx, kit, header.tab_at(finger.start.x), 0.0);
             }
             return;
         }

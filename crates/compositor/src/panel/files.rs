@@ -697,7 +697,7 @@ impl Panel {
             ));
             return elements;
         }
-        let epoch = crate::time::epoch();
+        let epoch = kit.epoch;
         let mut rows = Vec::new();
         for (file, r) in files.iter().zip(self.files_rows(rect, files.len(), now)) {
             if r.loc.y + r.size.h <= rect.loc.y || r.loc.y >= rect.loc.y + rect.size.h {
@@ -813,7 +813,7 @@ impl Panel {
             [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h]
         };
         let (top, bottom) = (rect.loc.y, rect.loc.y + rect.size.h);
-        let epoch = crate::time::epoch();
+        let epoch = kit.epoch;
         let rows = files
             .iter()
             .zip(self.files_rows(rect, files.len(), now))
@@ -918,7 +918,8 @@ mod tests {
     fn each_choice_is_named_once() {
         let names: Vec<_> = FileChoice::ALL.iter().map(|c| c.name()).collect();
         let mut unique = names.clone();
+        unique.sort();
         unique.dedup();
-        assert_eq!(names, unique);
+        assert_eq!(unique.len(), names.len(), "{names:?}");
     }
 }

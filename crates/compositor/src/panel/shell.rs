@@ -131,6 +131,7 @@ impl Subline {
                 ongoing,
                 pointer,
                 timers,
+                epoch: crate::time::epoch(),
             };
             f(
                 &mut p.desk.shell.panel,

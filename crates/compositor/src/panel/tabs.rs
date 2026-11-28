@@ -100,6 +100,13 @@ pub(super) struct Header {
 }
 
 impl Header {
+    /// The tab under `x`, taken within the part in sight: the pads beside it are the tabs at
+    /// its ends, not ones scrolled away.
+    pub fn tab_at(&self, x: f64) -> usize {
+        let (lo, hi) = (self.view.loc.x, self.view.loc.x + self.view.size.w - 1);
+        tab_at(&self.cells, x.clamp(lo as f64, hi as f64))
+    }
+
     /// The part of tab `i` in sight, if any.
     pub fn seen(&self, i: usize) -> Option<Rectangle<i32, Logical>> {
         self.cells
@@ -538,6 +545,18 @@ mod tests {
         assert_eq!(end.cells[3].loc.x + 90, 308, "the last ends at the pad");
         assert_eq!(end.seen(0).map(|c| (c.loc.x, c.size.w)), Some((8, 30)));
         assert_eq!(lay_header(header, &needs, 500.0).cells[0].loc.x, -82);
+        assert_eq!(
+            end.tab_at(2.0),
+            0,
+            "the pad: the first, cut off but in sight"
+        );
+        let mid = lay_header(header, &needs, 45.0);
+        assert_eq!(
+            mid.tab_at(315.0),
+            3,
+            "the pad on the right: the last in sight"
+        );
+        assert_eq!(mid.tab_at(150.0), 1);
     }
 
     #[test]

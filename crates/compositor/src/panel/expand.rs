@@ -87,11 +87,12 @@ fn offered(kind: PanelKind, cx: &Cx) -> bool {
 
 /// How tall the page of the notifications panel may grow under a `header` that tall.
 pub(super) fn page_max_h(kind: PanelKind, cx: &Cx, header: i32) -> i32 {
-    cx.viewport.size.h
+    (cx.viewport.size.h
         - cx.insets.top
         - crate::notify::LIST_PAD * 3 / 2
         - header
-        - handle_h(kind, cx)
+        - handle_h(kind, cx))
+    .max(0)
 }
 
 fn handle_h(kind: PanelKind, cx: &Cx) -> i32 {

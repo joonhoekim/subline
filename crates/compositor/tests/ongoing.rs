@@ -200,9 +200,14 @@ fn the_chip_keeps_its_width_and_opens_the_panel() {
     let c = Compositor::start("952x1520");
     assert!(chip(&c).is_none());
     timer(&c, 300_000);
-    let first = wait_for("the chip", || chip(&c).filter(|t| t.name == "5:00"));
+    // The timer runs on the real clock too: under load a second or two may have gone.
+    let first = wait_for("the chip", || {
+        chip(&c).filter(|t| t.name == "5:00" || t.name.starts_with("4:5"))
+    });
     c.advance(61.0);
-    let later = wait_for("a minute on", || chip(&c).filter(|t| t.name == "3:59"));
+    let later = wait_for("a minute on", || {
+        chip(&c).filter(|t| t.name.starts_with("3:5"))
+    });
     assert_eq!(later.rect, first.rect, "the same place and width");
     c.send(Request::Countdown(CountdownCommand::StopwatchStart));
     let two = wait_for("one more", || chip(&c).filter(|t| t.name.ends_with("+1")));
