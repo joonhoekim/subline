@@ -222,9 +222,20 @@ pub enum Request {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CountdownCommand {
-    /// A timer from now for this long; answered with its id.
+    /// A timer from now for this long, up to 99:59:59; answered with its id. What it does when
+    /// it ends is on unless said: not what the timer tab offers, so a script does the same
+    /// whatever was chosen there.
     Timer {
         ms: u64,
+        #[serde(default = "crate::response::on")]
+        sound: bool,
+        #[serde(default = "crate::response::on")]
+        notify: bool,
+    },
+    /// What the timer tab offers for the next timer it starts.
+    Ends {
+        sound: bool,
+        notify: bool,
     },
     /// Timer `id`, by the id `ongoing` gives it.
     Pause(u32),

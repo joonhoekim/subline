@@ -309,8 +309,10 @@ pub struct ShellState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_ongoing: Vec<ButtonRect>,
     /// The timer tab's buttons and rows while it shows on the open panel: "set:300" (the time
-    /// set, in seconds), "preset:5", "minus", "plus", "start", then the rows and their buttons
-    /// named as in `panel_ongoing`.
+    /// set, in seconds), "chosen:m" (the line under the figures the arrows step: h, m, s),
+    /// "plus:h", "minus:s", "add:5", "sound" and "notify" (":on" after while on), "clear",
+    /// "start" (":dim" after while it starts nothing), then the rows and their buttons named as
+    /// in `panel_ongoing`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_timer: Vec<ButtonRect>,
     /// The files tab while it shows on the open panel: its rows in sight and its menu's.

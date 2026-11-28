@@ -9,8 +9,35 @@ use serde::{Deserialize, Serialize};
 /// How many timers there may be at once.
 pub const TIMERS: usize = 8;
 
-/// What the setting shows before any timer was set.
-pub const FIRST_SET: Duration = Duration::from_secs(5 * 60);
+/// The longest a timer may be set to: 99:59:59.
+pub const LONGEST: Duration = Duration::from_secs(99 * 3600 + 59 * 60 + 59);
+
+/// What a timer does when it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ends {
+    /// A sound and the motors.
+    pub sound: bool,
+    /// An alarm that stays, the screen turned on.
+    pub notify: bool,
+}
+
+impl Default for Ends {
+    fn default() -> Self {
+        Self {
+            sound: true,
+            notify: true,
+        }
+    }
+}
+
+/// Why no timer was started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    Full,
+    NoTime,
+    /// Longer than `LONGEST`.
+    TooLong,
+}
 
 /// A time on the clock since boot (`CLOCK_BOOTTIME`): it goes on while the machine sleeps and
 /// stands still when the wall clock is set.
@@ -40,6 +67,7 @@ pub struct Timer {
     /// What it was set to.
     pub set: Duration,
     pub run: Run,
+    pub ends: Ends,
 }
 
 impl Timer {
@@ -55,6 +83,10 @@ impl Timer {
             Run::Running { .. } => false,
             Run::Paused { .. } => true,
         }
+    }
+
+    fn ran_out(&self, now: Boot) -> bool {
+        self.run_ends().is_some_and(|ends| ends <= now)
     }
 
     fn run_ends(&self) -> Option<Boot> {
@@ -98,7 +130,8 @@ pub struct Countdowns {
     timers: Vec<Timer>,
     stopwatch: Option<Stopwatch>,
     next: u32,
-    last_set: Duration,
+    /// What the timer tab offers for the next timer: the last chosen there.
+    ends: Ends,
 }
 
 impl Default for Countdowns {
@@ -107,17 +140,22 @@ impl Default for Countdowns {
             timers: Vec::new(),
             stopwatch: None,
             next: 1,
-            last_set: FIRST_SET,
+            ends: Ends::default(),
         }
     }
 }
 
 impl Countdowns {
-    /// A timer for `set` from `now`, remembered as the last set; none while there are as many
-    /// as there may be, or for no time at all.
-    pub fn start(&mut self, set: Duration, now: Boot) -> Option<u32> {
-        if self.full() || set.is_zero() {
-            return None;
+    /// A timer for `set` from `now` that does `ends` when it ends.
+    pub fn start(&mut self, set: Duration, ends: Ends, now: Boot) -> Result<u32, Refused> {
+        if set.is_zero() {
+            return Err(Refused::NoTime);
+        }
+        if set > LONGEST {
+            return Err(Refused::TooLong);
+        }
+        if self.full() {
+            return Err(Refused::Full);
         }
         let id = self.next;
         self.next = self.next.wrapping_add(1).max(1);
@@ -127,9 +165,9 @@ impl Countdowns {
             run: Run::Running {
                 ends: now.after(set),
             },
+            ends,
         });
-        self.last_set = set;
-        Some(id)
+        Ok(id)
     }
 
     /// Whether timer `id` was running.
@@ -183,11 +221,16 @@ impl Countdowns {
         self.timers.iter().any(|t| !t.paused())
     }
 
+    /// The timers that ran out by `now`, left where they are.
+    pub fn ending(&self, now: Boot) -> impl Iterator<Item = &Timer> {
+        self.timers.iter().filter(move |t| t.ran_out(now))
+    }
+
     /// The timers that ran out by `now`, the first to end first, taken away.
     pub fn due(&mut self, now: Boot) -> Vec<Timer> {
         let (mut due, left): (Vec<Timer>, Vec<Timer>) = std::mem::take(&mut self.timers)
             .into_iter()
-            .partition(|t| matches!(t.run, Run::Running { ends } if ends <= now));
+            .partition(|t| t.ran_out(now));
         self.timers = left;
         due.sort_by_key(|t| (t.run_ends(), t.id));
         due
@@ -232,9 +275,14 @@ impl Countdowns {
         self.stopwatch.take().is_some()
     }
 
-    /// What the last timer started was set to.
-    pub fn last_set(&self) -> Duration {
-        self.last_set
+    /// What the timer tab offers for the next timer.
+    pub fn ends(&self) -> Ends {
+        self.ends
+    }
+
+    /// Whether it was not offered already.
+    pub fn choose(&mut self, ends: Ends) -> bool {
+        std::mem::replace(&mut self.ends, ends) != ends
     }
 
     /// As it stands at `now`, which is `wall` on the wall clock.
@@ -260,6 +308,7 @@ impl Countdowns {
                         },
                         Run::Paused { left } => SavedRun::Paused { left_ms: ms(left) },
                     },
+                    ends: t.ends,
                 })
                 .collect(),
             stopwatch: self.stopwatch.map(|s| match s {
@@ -270,7 +319,7 @@ impl Countdowns {
                 Stopwatch::Paused { gone } => SavedStopwatch::Paused { gone_ms: ms(gone) },
             }),
             next: self.next,
-            last_set_ms: ms(self.last_set),
+            ends: self.ends,
         };
         serde_json::to_string(&saved).expect("plain numbers serialize")
     }
@@ -296,6 +345,7 @@ impl Countdowns {
                         left: from_ms(left_ms),
                     },
                 },
+                ends: t.ends,
             });
         }
         let stopwatch = saved.stopwatch.map(|s| match s {
@@ -321,9 +371,7 @@ impl Countdowns {
             timers,
             stopwatch,
             next,
-            last_set: Some(from_ms(saved.last_set_ms))
-                .filter(|d| !d.is_zero())
-                .unwrap_or(FIRST_SET),
+            ends: saved.ends,
         })
     }
 }
@@ -347,7 +395,7 @@ struct Saved {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stopwatch: Option<SavedStopwatch>,
     next: u32,
-    last_set_ms: u64,
+    ends: Ends,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -355,6 +403,7 @@ struct SavedTimer {
     id: u32,
     set_ms: u64,
     run: SavedRun,
+    ends: Ends,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -386,9 +435,7 @@ mod tests {
     #[test]
     fn a_timer_counts_down_pauses_and_goes_on() {
         let mut c = Countdowns::default();
-        assert_eq!(c.last_set(), FIRST_SET);
-        let id = c.start(s(60), at(100)).unwrap();
-        assert_eq!(c.last_set(), s(60));
+        let id = c.start(s(60), Ends::default(), at(100)).unwrap();
         assert_eq!(c.timer(id).unwrap().left(at(130)), s(30));
         assert!(c.running());
         assert!(c.pause(id, at(130)));
@@ -399,6 +446,7 @@ mod tests {
         assert!(c.resume(id, at(500)));
         assert_eq!(c.next_deadline(), Some(at(530)));
         assert!(c.due(at(529)).is_empty());
+        assert_eq!(c.ending(at(530)).map(|t| t.id).collect::<Vec<_>>(), [id]);
         let due = c.due(at(530));
         assert_eq!(
             due.iter().map(|t| (t.id, t.set)).collect::<Vec<_>>(),
@@ -411,20 +459,31 @@ mod tests {
     #[test]
     fn timers_are_listed_the_least_left_first_and_there_are_eight_at_most() {
         let mut c = Countdowns::default();
-        let long = c.start(s(600), at(0)).unwrap();
-        let short = c.start(s(60), at(0)).unwrap();
-        let later = c.start(s(60), at(10)).unwrap();
+        let long = c.start(s(600), Ends::default(), at(0)).unwrap();
+        let short = c.start(s(60), Ends::default(), at(0)).unwrap();
+        let later = c.start(s(60), Ends::default(), at(10)).unwrap();
         let ids = |c: &Countdowns, now| c.timers(now).iter().map(|t| t.id).collect::<Vec<_>>();
         assert_eq!(ids(&c, at(0)), [short, later, long]);
         assert!(c.cancel(short));
         assert!(!c.cancel(short));
         assert_eq!(ids(&c, at(0)), [later, long]);
-        assert_eq!(c.start(Duration::ZERO, at(0)), None);
+        assert_eq!(
+            c.start(Duration::ZERO, Ends::default(), at(0)),
+            Err(Refused::NoTime)
+        );
+        assert_eq!(
+            c.start(LONGEST + s(1), Ends::default(), at(0)),
+            Err(Refused::TooLong)
+        );
+        assert!(
+            c.start(LONGEST, Ends::default(), at(0))
+                .is_ok_and(|id| c.cancel(id))
+        );
         while !c.full() {
-            c.start(s(5), at(0)).unwrap();
+            c.start(s(5), Ends::default(), at(0)).unwrap();
         }
         assert_eq!(c.timers(at(0)).len(), TIMERS);
-        assert_eq!(c.start(s(5), at(0)), None, "full");
+        assert_eq!(c.start(s(5), Ends::default(), at(0)), Err(Refused::Full));
         let due = c.due(at(5));
         assert_eq!(due.len(), TIMERS - 2);
         assert_eq!(c.next_deadline(), Some(at(70)));
@@ -433,8 +492,8 @@ mod tests {
     #[test]
     fn those_due_together_come_in_the_order_they_ended() {
         let mut c = Countdowns::default();
-        let later = c.start(s(30), at(0)).unwrap();
-        let first = c.start(s(20), at(0)).unwrap();
+        let later = c.start(s(30), Ends::default(), at(0)).unwrap();
+        let first = c.start(s(20), Ends::default(), at(0)).unwrap();
         let due = c.due(at(40));
         assert_eq!(due.iter().map(|t| t.id).collect::<Vec<_>>(), [first, later]);
     }
@@ -460,9 +519,17 @@ mod tests {
     fn saved_on_the_wall_clock_they_carry_on_after_a_reboot() {
         let wall = UNIX_EPOCH + s(1_800_000_000);
         let mut c = Countdowns::default();
-        let short = c.start(s(60), at(1000)).unwrap();
-        let long = c.start(s(600), at(1000)).unwrap();
-        let held = c.start(s(300), at(1000)).unwrap();
+        let short = c.start(s(60), Ends::default(), at(1000)).unwrap();
+        let long = c.start(s(600), Ends::default(), at(1000)).unwrap();
+        let quiet = Ends {
+            sound: false,
+            notify: true,
+        };
+        let held = c.start(s(300), quiet, at(1000)).unwrap();
+        assert!(c.choose(Ends {
+            sound: true,
+            notify: false,
+        }));
         c.pause(held, at(1100));
         c.stopwatch_start(at(1000));
         let text = c.save(at(1100), wall);
@@ -472,7 +539,8 @@ mod tests {
         assert_eq!(back.timer(long).unwrap().left(at(20)), s(380));
         assert_eq!(back.timer(held).unwrap().left(at(20)), s(200));
         assert_eq!(back.stopwatch().unwrap().gone(at(20)), s(220));
-        assert_eq!(back.last_set(), s(300));
+        assert_eq!(back.timer(held).unwrap().ends, quiet);
+        assert_eq!(back.ends(), c.ends(), "the choice offered");
         let mut back = back;
         let due = back.due(at(20));
         assert_eq!(
@@ -480,7 +548,7 @@ mod tests {
             [short],
             "the one that ran out while away is due at once"
         );
-        let next = back.start(s(1), at(20)).unwrap();
+        let next = back.start(s(1), Ends::default(), at(20)).unwrap();
         assert!(next > held, "ids are not given again");
     }
 

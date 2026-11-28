@@ -280,16 +280,20 @@ screenshot-failed = 스크린샷을 저장하지 못했어요
 ## 타이머
 
 timer-app = 타이머
-timer-minutes = 타이머 { $minutes }분
-timer-seconds = 타이머 { $seconds }초
-timer-minutes-seconds = 타이머 { $minutes }분 { $seconds }초
+timer-name = 타이머 { $time }
+timer-hours = { $n }시간
+timer-minutes = { $n }분
+timer-seconds = { $n }초
 timer-done = { $name } 끝
 timer-again = 다시
 timer-full = 타이머는 { $n }개까지예요
+timer-ended = 끝
 stopwatch = 스톱워치
 timer-start = 시작
-timer-minus = −1분
-timer-plus = +1분
+timer-add = +{ $minutes }분
+timer-sound = 소리
+timer-notify = 알림
+timer-clear = 초기화
 ongoing-more = { $n }개 더
 ongoing-minutes = { $minutes }분
 

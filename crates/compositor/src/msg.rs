@@ -269,6 +269,8 @@ fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
             }
             Request::Countdown(CountdownCommand::Timer {
                 ms: (seconds * 1000.0).round() as u64,
+                sound: true,
+                notify: true,
             })
         }
         [cmd, sub] if cmd == "stopwatch" => Request::Countdown(match sub.as_str() {
@@ -1112,7 +1114,11 @@ mod tests {
             ("drawer 1", send(Request::Drawer(1))),
             (
                 "timer 90.5",
-                send(Request::Countdown(CountdownCommand::Timer { ms: 90_500 })),
+                send(Request::Countdown(CountdownCommand::Timer {
+                    ms: 90_500,
+                    sound: true,
+                    notify: true,
+                })),
             ),
             ("timer 0", None),
             (

@@ -808,6 +808,10 @@ impl Panel {
             return false;
         };
         let tabs = tabs(cx.settings, kind);
+        if self.page_of(kind) == PageId::Timer && self.timer_arrow(sym, mods) {
+            cx.redraw();
+            return true;
+        }
         if tabs.len() > 1
             && let Some((step, wraps)) = tab_step(sym, mods)
         {

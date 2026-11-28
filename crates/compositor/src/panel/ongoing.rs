@@ -12,7 +12,7 @@ use super::{PageId, PageKit, Panel, PanelKind};
 use crate::look::{Role, pal, role};
 use crate::motion::{Scroller, Slide};
 use crate::notify::LIST_PAD;
-use crate::ongoing::{Fine, OngoingRow};
+use crate::ongoing::{Fine, OngoingRow, TimerRow, TimerRun};
 use crate::theme::{
     FONT, FONT_LABEL, FONT_SMALL, RADIUS, RADIUS_SMALL, ROW, SPACE_M, SPACE_S, SPACE_XS,
 };
@@ -191,7 +191,8 @@ pub(super) fn row_name(row: &OngoingRow) -> String {
 }
 
 /// The buttons along `rect`'s right end, the last first from the right; `hovered`, the pointer
-/// over a notification's row gives it a ✕. A stopwatch never started has its start alone.
+/// over a notification's row gives it a ✕. A stopwatch never started has its start alone, a timer
+/// ended has none.
 pub(super) fn buttons(
     paint: &mut Paint,
     row: &OngoingRow,
@@ -206,6 +207,10 @@ pub(super) fn buttons(
     let wanted: Vec<Button> = match row {
         OngoingRow::Recording { .. } => vec![Button::Stop],
         OngoingRow::Stopwatch { gone, paused: true } if gone.is_zero() => vec![Button::Resume],
+        OngoingRow::Timer(TimerRow {
+            run: TimerRun::Ended { .. },
+            ..
+        }) => Vec::new(),
         OngoingRow::Timer(_) | OngoingRow::Stopwatch { .. } => vec![toggle, Button::End],
         OngoingRow::Progress(p) => p
             .action

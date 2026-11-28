@@ -123,7 +123,7 @@ impl Subline {
         let attention = self.attention_rows();
         let ongoing = self.ongoing_rows(here.frame);
         let timers = timer::TimerFacts {
-            last_set: self.countdowns.model.last_set(),
+            ends: self.countdowns.model.ends(),
             full: self.countdowns.model.full(),
         };
         let pointer = self
@@ -201,6 +201,7 @@ impl Subline {
         {
             self.with_panel(&here, false, |panel, cx, kit, paint, _| {
                 panel.strip_tick(cx, kit, now);
+                panel.timer_hold(cx, now);
                 panel.header_tick(cx, kit, paint, now);
             });
         }

@@ -11,7 +11,7 @@ use smithay::reexports::calloop::{
     RegistrationToken,
     timer::{TimeoutAction, Timer},
 };
-use subline_countdown::Boot;
+use subline_countdown::{Boot, Ends, Refused};
 use subline_i18n::tr;
 use subline_ipc::CountdownCommand;
 
@@ -22,6 +22,19 @@ pub struct Countdowns {
     pub model: subline_countdown::Countdowns,
     /// The loop's timer for the next end, and the end it was set for.
     armed: Option<(Boot, RegistrationToken)>,
+    /// Timers that ended with neither a sound nor an alarm: their row says so for a while.
+    pub ended: Vec<Ended>,
+}
+
+/// How long the row of a timer that ended quietly stays.
+pub const ENDED_FOR: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Clone, Copy)]
+pub struct Ended {
+    pub id: u32,
+    pub set: Duration,
+    /// When its row goes.
+    pub until: Boot,
 }
 
 /// One reading of the clocks for a step: since boot (on through sleep), the wall clock for the
@@ -48,19 +61,22 @@ fn path() -> PathBuf {
     subline_config::file::state_dir().join("countdowns.json")
 }
 
-/// "Timer 5 min", by what it was set to; under a minute, in seconds.
+/// "Timer 1 h 30 min", by what it was set to: the units that are not zero.
 pub fn timer_name(set: Duration) -> String {
     let secs = set.as_secs_f64().ceil() as u64;
-    let (minutes, seconds) = (secs / 60, secs % 60);
-    match (minutes, seconds) {
-        (0, _) => tr!("timer-seconds", seconds = seconds),
-        (_, 0) => tr!("timer-minutes", minutes = minutes),
-        _ => tr!(
-            "timer-minutes-seconds",
-            minutes = minutes,
-            seconds = seconds
-        ),
-    }
+    let (hours, minutes, seconds) = (secs / 3600, secs / 60 % 60, secs % 60);
+    let units = [
+        (hours, tr!("timer-hours", n = hours)),
+        (minutes, tr!("timer-minutes", n = minutes)),
+        (seconds, tr!("timer-seconds", n = seconds)),
+    ];
+    let time = units
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(_, unit)| unit)
+        .collect::<Vec<_>>()
+        .join(" ");
+    tr!("timer-name", time = time)
 }
 
 impl Subline {
@@ -110,12 +126,22 @@ impl Subline {
         let now = self.countdowns_now();
         let model = &mut self.countdowns.model;
         let (done, why) = match command {
-            CountdownCommand::Timer { ms } => {
-                return match self.countdowns_timer(Duration::from_millis(ms), now) {
-                    Some(id) => Ok(Some(id)),
-                    None if ms == 0 => Err("a timer needs some time".into()),
-                    None => Err(format!("{} timers at most", subline_countdown::TIMERS)),
+            CountdownCommand::Timer { ms, sound, notify } => {
+                let ends = Ends { sound, notify };
+                return match self.countdowns_timer(Duration::from_millis(ms), ends, now) {
+                    Ok(id) => Ok(Some(id)),
+                    Err(Refused::NoTime) => Err("a timer needs some time".into()),
+                    Err(Refused::TooLong) => Err("a timer is 99:59:59 at most".into()),
+                    Err(Refused::Full) => {
+                        Err(format!("{} timers at most", subline_countdown::TIMERS))
+                    }
                 };
+            }
+            CountdownCommand::Ends { sound, notify } => {
+                if model.choose(Ends { sound, notify }) {
+                    self.countdowns_changed(now);
+                }
+                return Ok(None);
             }
             CountdownCommand::Pause(id) => {
                 (model.pause(id, now.boot), format!("no running timer {id}"))
@@ -141,16 +167,22 @@ impl Subline {
         Ok(None)
     }
 
-    /// A timer for `set` from `now`; none while there are as many as there may be.
-    pub fn countdowns_timer(&mut self, set: Duration, now: Now) -> Option<u32> {
-        let id = self.countdowns.model.start(set, now.boot)?;
-        tracing::info!(id, secs = set.as_secs_f64(), "timer");
+    /// A timer for `set` from `now` that does `ends` when it ends.
+    pub fn countdowns_timer(
+        &mut self,
+        set: Duration,
+        ends: Ends,
+        now: Now,
+    ) -> Result<u32, Refused> {
+        let id = self.countdowns.model.start(set, ends, now.boot)?;
+        tracing::info!(id, secs = set.as_secs_f64(), ?ends, "timer");
         self.countdowns_changed(now);
-        Some(id)
+        Ok(id)
     }
 
     /// Saved, the next end set on the loop, idle sleep held off or let be.
     fn countdowns_changed(&mut self, now: Now) {
+        self.countdowns.ended.retain(|e| e.until > now.boot);
         let text = self.countdowns.model.save(now.boot, now.wall);
         if let Err(err) = subline_config::file::write_atomic(&path(), &text) {
             tracing::warn!(%err, "countdowns not saved");
@@ -196,8 +228,9 @@ impl Subline {
         }
     }
 
-    /// Each timer that ran out rings: an alarm that stays, shown while quiet, with a button to
-    /// start it again. Once for those ending together: a sound, the motors, the screen on.
+    /// Each timer that ran out does what it was set to: an alarm that stays, shown while quiet,
+    /// with a button to start it again, the screen on; once for those ending together, a sound
+    /// and the motors. One that does neither says so in its row for a while.
     fn countdowns_due(&mut self, now: Now) {
         if self
             .countdowns
@@ -208,32 +241,62 @@ impl Subline {
             self.countdowns_arm(now);
             return;
         }
-        // Woken while the timers still hold sleep off: with them gone the policy would see
-        // the idle time before and sleep at once.
-        self.power_event(subline_power::Event::Screen(true));
-        for timer in self.countdowns.model.due(now.boot) {
-            tracing::info!(id = timer.id, "timer done");
-            self.countdowns_alarm(timer.set);
+        let alerts = self
+            .countdowns
+            .model
+            .ending(now.boot)
+            .any(|t| t.ends.notify);
+        if alerts {
+            // Woken while the timers still hold sleep off: with them gone the policy would see
+            // the idle time before and sleep at once.
+            self.power_event(subline_power::Event::Screen(true));
         }
-        self.cue(crate::feedback::Cue::TimeUp);
+        let due = self.countdowns.model.due(now.boot);
+        for timer in &due {
+            tracing::info!(id = timer.id, ends = ?timer.ends, "timer done");
+            if timer.ends.notify {
+                self.countdowns_alarm(timer.set, timer.ends);
+            }
+            if !timer.ends.notify && !timer.ends.sound {
+                self.countdowns.ended.push(Ended {
+                    id: timer.id,
+                    set: timer.set,
+                    until: Boot(now.boot.0 + ENDED_FOR),
+                });
+            }
+        }
+        if due.iter().any(|t| t.ends.sound) {
+            self.cue(crate::feedback::Cue::TimeUp);
+        }
         self.countdowns_changed(now);
     }
 
-    fn countdowns_alarm(&mut self, set: Duration) {
+    /// The alarm of a timer that alerts as it ends; "again" starts it over, as it was.
+    fn countdowns_alarm(&mut self, set: Duration, ends: Ends) {
+        // The answer is a plain fn: what it was set to rides in the button's key.
+        let key = format!("{} {}", set.as_millis(), ends.sound);
         self.notes_alarm_asking(
             &tr!("timer-app"),
             &tr!("timer-done", name = timer_name(set)),
             "",
-            vec![(set.as_millis().to_string(), tr!("timer-again"))],
+            vec![(key, tr!("timer-again"))],
             |s, key| {
-                let Ok(ms) = key.parse() else {
+                let mut words = key.split(' ');
+                let (Some(Ok(ms)), Some(Ok(sound))) = (
+                    words.next().map(str::parse::<u64>),
+                    words.next().map(str::parse::<bool>),
+                ) else {
                     return;
                 };
                 let set = Duration::from_millis(ms);
+                let ends = Ends {
+                    sound,
+                    notify: true,
+                };
                 let now = s.countdowns_now();
-                if s.countdowns_timer(set, now).is_none() {
+                if s.countdowns_timer(set, ends, now).is_err() {
                     s.cue(crate::feedback::Cue::Refused);
-                    s.countdowns_alarm(set);
+                    s.countdowns_alarm(set, ends);
                     s.notes_warn(
                         &tr!("timer-app"),
                         &tr!("timer-full", n = subline_countdown::TIMERS),

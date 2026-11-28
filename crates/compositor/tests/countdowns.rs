@@ -12,13 +12,6 @@ fn countdown(c: &Compositor, command: CountdownCommand) -> Response {
     c.send(Request::Countdown(command))
 }
 
-fn timer(c: &Compositor, ms: u64) -> u32 {
-    match countdown(c, CountdownCommand::Timer { ms }) {
-        Response::Timer(id) => id,
-        other => panic!("unexpected {other:?}"),
-    }
-}
-
 fn row(c: &Compositor, kind: OngoingKind, id: u32) -> Option<Ongoing> {
     c.state()
         .ongoing
@@ -45,9 +38,9 @@ const SLEEPY: &str = "version = 1\n[power]\nsuspend_idle_min_ac = 1\nsuspend_idl
 #[test]
 fn timers_and_the_stopwatch_are_ongoing_and_a_timer_rings_when_it_ends() {
     let c = Compositor::start("952x1520");
-    let long = timer(&c, 3_600_000);
+    let long = c.timer(3_600_000);
     let hour = row(&c, OngoingKind::Timer, long).expect("listed");
-    assert_eq!(hour.text, "타이머 60분");
+    assert_eq!(hour.text, "타이머 1시간");
     assert!(hour.value > 3_500 && !hour.paused);
     assert_eq!(
         countdown(&c, CountdownCommand::Pause(long)),
@@ -57,7 +50,7 @@ fn timers_and_the_stopwatch_are_ongoing_and_a_timer_rings_when_it_ends() {
     countdown(&c, CountdownCommand::StopwatchStart);
     assert!(row(&c, OngoingKind::Stopwatch, 0).is_some());
 
-    let short = timer(&c, 30_000);
+    let short = c.timer(30_000);
     assert_eq!(
         row(&c, OngoingKind::Timer, short).unwrap().text,
         "타이머 30초"
@@ -87,7 +80,7 @@ fn timers_and_the_stopwatch_are_ongoing_and_a_timer_rings_when_it_ends() {
 #[test]
 fn a_timer_holds_idle_sleep_off_and_ringing_or_pausing_does_not_sleep_at_once() {
     let c = Compositor::new("952x1520").config(SLEEPY).start();
-    timer(&c, 600_000);
+    c.timer(600_000);
     c.advance(601.0);
     alarm(&c, "타이머 10분 끝");
     assert_eq!(suspends(&c), 0, "not as it rings");
@@ -97,7 +90,7 @@ fn a_timer_holds_idle_sleep_off_and_ringing_or_pausing_does_not_sleep_at_once() 
     });
 
     let c = Compositor::new("952x1520").config(SLEEPY).start();
-    let id = timer(&c, 600_000);
+    let id = c.timer(600_000);
     c.advance(120.0);
     assert_eq!(suspends(&c), 0, "held off");
     countdown(&c, CountdownCommand::Pause(id));
@@ -119,15 +112,18 @@ fn state_home(name: &str, text: &str) -> PathBuf {
 /// is set aside rather than written over.
 #[test]
 fn saved_timers_carry_on_at_start_and_a_broken_file_is_set_aside() {
-    let saved = r#"{"timers":[{"id":4,"set_ms":60000,"run":{"running":{"ends_ms":1000}}},{"id":5,"set_ms":120000,"run":{"paused":{"left_ms":90000}}}],"next":6,"last_set_ms":120000}"#;
-    let home = state_home("saved", saved);
+    let ends = r#""ends":{"sound":true,"notify":true}"#;
+    let saved = format!(
+        r#"{{"timers":[{{"id":4,"set_ms":60000,"run":{{"running":{{"ends_ms":1000}}}},{ends}}},{{"id":5,"set_ms":120000,"run":{{"paused":{{"left_ms":90000}}}},{ends}}}],"next":6,{ends}}}"#
+    );
+    let home = state_home("saved", &saved);
     let c = Compositor::new("952x1520")
         .envs(&[("XDG_STATE_HOME", &home)])
         .start();
     alarm(&c, "타이머 1분 끝");
     let kept = row(&c, OngoingKind::Timer, 5).expect("the paused one");
     assert_eq!((kept.value, kept.paused), (90, true));
-    let next = timer(&c, 1_000);
+    let next = c.timer(1_000);
     assert_eq!(next, 6, "ids go on from the file");
     drop(c);
     let _ = fs::remove_dir_all(&home);

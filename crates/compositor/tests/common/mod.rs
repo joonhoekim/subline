@@ -598,6 +598,30 @@ impl Compositor {
         .rect
     }
 
+    /// A timer for `ms` that sounds and alerts as it ends, started over IPC: its id.
+    pub fn timer(&self, ms: u64) -> u32 {
+        let command = subline_ipc::CountdownCommand::Timer {
+            ms,
+            sound: true,
+            notify: true,
+        };
+        match self.send(Request::Countdown(command)) {
+            subline_ipc::Response::Timer(id) => id,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// Where the timer tab has `name` ("set:300", "plus:m", "start"), once it does.
+    pub fn timer_rect(&self, name: &str) -> [i32; 4] {
+        wait_for(name, || {
+            self.state()
+                .panel_timer
+                .into_iter()
+                .find(|t| t.name == name)
+        })
+        .rect
+    }
+
     /// A point in the main display's logical pixels as a touch takes it.
     pub fn at_px(&self, (x, y): (f64, f64)) -> (f64, f64) {
         let o = &self.outputs().outputs[0];

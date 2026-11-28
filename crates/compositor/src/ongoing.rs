@@ -4,6 +4,8 @@
 use std::time::{Duration, Instant};
 
 use subline_countdown::{Boot, Stopwatch, Timer};
+
+use crate::countdowns::Ended;
 use subline_i18n::tr;
 use subline_ipc::OngoingKind;
 
@@ -27,8 +29,30 @@ pub enum OngoingRow {
 pub struct TimerRow {
     pub id: u32,
     pub set: Duration,
-    pub left: Duration,
-    pub paused: bool,
+    pub run: TimerRun,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TimerRun {
+    Running {
+        left: Duration,
+    },
+    Paused {
+        left: Duration,
+    },
+    /// It ended with neither a sound nor an alarm; the row goes after `stays`.
+    Ended {
+        stays: Duration,
+    },
+}
+
+impl TimerRow {
+    pub fn left(&self) -> Duration {
+        match self.run {
+            TimerRun::Running { left } | TimerRun::Paused { left } => left,
+            TimerRun::Ended { .. } => Duration::ZERO,
+        }
+    }
 }
 
 /// A notification telling how far something is.
@@ -45,22 +69,46 @@ pub struct ProgressRow {
     pub action: Option<(String, String)>,
 }
 
-/// The rows in the order they are pinned: the recording, the timers (least left first), the
-/// stopwatch, the notifications telling their progress.
-pub fn rows(
-    recording: Option<Duration>,
-    timers: &[&Timer],
-    stopwatch: Option<Stopwatch>,
-    now: Boot,
-    progress: Vec<ProgressRow>,
-) -> Vec<OngoingRow> {
+/// What is under way to make rows of.
+pub struct Underway<'a> {
+    pub recording: Option<Duration>,
+    pub timers: &'a [&'a Timer],
+    /// Those that ended quietly, their rows still in sight.
+    pub ended: &'a [Ended],
+    pub stopwatch: Option<Stopwatch>,
+    pub progress: Vec<ProgressRow>,
+}
+
+/// The rows in the order they are pinned: the recording, the timers ended quietly, those
+/// running (least left first), the stopwatch, the notifications telling their progress.
+pub fn rows(underway: Underway, now: Boot) -> Vec<OngoingRow> {
+    let Underway {
+        recording,
+        timers,
+        ended,
+        stopwatch,
+        progress,
+    } = underway;
     let recording = recording.map(|gone| OngoingRow::Recording { gone });
+    let ended = ended.iter().filter(|e| e.until > now).map(|e| {
+        OngoingRow::Timer(TimerRow {
+            id: e.id,
+            set: e.set,
+            run: TimerRun::Ended {
+                stays: e.until.since(now),
+            },
+        })
+    });
     let timers = timers.iter().map(|t| {
+        let left = t.left(now);
         OngoingRow::Timer(TimerRow {
             id: t.id,
             set: t.set,
-            left: t.left(now),
-            paused: t.paused(),
+            run: if t.paused() {
+                TimerRun::Paused { left }
+            } else {
+                TimerRun::Running { left }
+            },
         })
     });
     let stopwatch = stopwatch.map(|s| OngoingRow::Stopwatch {
@@ -69,6 +117,7 @@ pub fn rows(
     });
     recording
         .into_iter()
+        .chain(ended)
         .chain(timers)
         .chain(stopwatch)
         .chain(progress.into_iter().map(OngoingRow::Progress))
@@ -114,7 +163,10 @@ impl OngoingRow {
 
     pub fn paused(&self) -> bool {
         match self {
-            OngoingRow::Timer(t) => t.paused,
+            OngoingRow::Timer(t) => match t.run {
+                TimerRun::Paused { .. } => true,
+                TimerRun::Running { .. } | TimerRun::Ended { .. } => false,
+            },
             OngoingRow::Stopwatch { paused, .. } => *paused,
             OngoingRow::Recording { .. } | OngoingRow::Progress(_) => false,
         }
@@ -124,7 +176,11 @@ impl OngoingRow {
     pub fn reading(&self, fine: Fine) -> String {
         match self {
             OngoingRow::Recording { gone } => clock(*gone),
-            OngoingRow::Timer(t) => clock(up(t.left)),
+            OngoingRow::Timer(TimerRow {
+                run: TimerRun::Ended { .. },
+                ..
+            }) => tr!("timer-ended"),
+            OngoingRow::Timer(t) => clock(up(t.left())),
             OngoingRow::Stopwatch { gone, .. } if fine == Fine::Tenths => tenths_clock(*gone),
             OngoingRow::Stopwatch { gone, .. } => clock(*gone),
             OngoingRow::Progress(p) => format!("{}%", p.percent),
@@ -137,13 +193,16 @@ impl OngoingRow {
         match *self {
             OngoingRow::Recording { gone } => Some(second - gone_into(gone, second)),
             OngoingRow::Timer(TimerRow {
-                left,
-                paused: false,
+                run: TimerRun::Running { left },
                 ..
             }) => Some(match gone_into(left, second) {
                 d if d.is_zero() => second,
                 d => d,
             }),
+            OngoingRow::Timer(TimerRow {
+                run: TimerRun::Ended { stays },
+                ..
+            }) => Some(stays),
             OngoingRow::Stopwatch {
                 gone,
                 paused: false,
@@ -162,7 +221,7 @@ impl OngoingRow {
     pub fn state(&self) -> subline_ipc::Ongoing {
         let value = match self {
             OngoingRow::Recording { gone } | OngoingRow::Stopwatch { gone, .. } => gone.as_secs(),
-            OngoingRow::Timer(t) => up(t.left).as_secs(),
+            OngoingRow::Timer(t) => up(t.left()).as_secs(),
             OngoingRow::Progress(p) => u64::from(p.percent),
         };
         subline_ipc::Ongoing {
@@ -188,7 +247,11 @@ impl OngoingRow {
         };
         match self {
             OngoingRow::Recording { gone } | OngoingRow::Stopwatch { gone, .. } => time(*gone),
-            OngoingRow::Timer(t) => time(up(t.left)),
+            OngoingRow::Timer(TimerRow {
+                run: TimerRun::Ended { .. },
+                ..
+            }) => tr!("timer-ended"),
+            OngoingRow::Timer(t) => time(up(t.left())),
             OngoingRow::Progress(p) => format!("{}%", p.percent),
         }
     }
@@ -312,11 +375,14 @@ impl crate::state::Subline {
         let boot = self.countdowns_boot_at(at);
         let model = &self.countdowns.model;
         rows(
-            recording,
-            &model.timers(boot),
-            model.stopwatch(),
+            Underway {
+                recording,
+                timers: &model.timers(boot),
+                ended: &self.countdowns.ended,
+                stopwatch: model.stopwatch(),
+                progress: self.notes_progress(),
+            },
             boot,
-            self.notes_progress(),
         )
     }
 
@@ -361,11 +427,15 @@ mod tests {
     use super::*;
 
     fn timer(left_ms: u64, paused: bool) -> OngoingRow {
+        let left = Duration::from_millis(left_ms);
         OngoingRow::Timer(TimerRow {
             id: 1,
             set: Duration::from_secs(300),
-            left: Duration::from_millis(left_ms),
-            paused,
+            run: if paused {
+                TimerRun::Paused { left }
+            } else {
+                TimerRun::Running { left }
+            },
         })
     }
 

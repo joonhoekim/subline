@@ -188,7 +188,7 @@ pub struct OutputInfo {
     pub mirror: Option<String>,
 }
 
-fn on() -> bool {
+pub(crate) fn on() -> bool {
     true
 }
 

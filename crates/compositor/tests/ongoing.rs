@@ -6,13 +6,6 @@ mod common;
 use common::{Bus, Compositor, wait_for};
 use subline_ipc::{Action, CountdownCommand, OngoingKind, Request, Response};
 
-fn timer(c: &Compositor, ms: u64) -> u32 {
-    match c.send(Request::Countdown(CountdownCommand::Timer { ms })) {
-        Response::Timer(id) => id,
-        other => panic!("unexpected {other:?}"),
-    }
-}
-
 fn paused(c: &Compositor, id: u32) -> bool {
     c.state()
         .ongoing
@@ -34,7 +27,7 @@ fn names(c: &Compositor) -> Vec<String> {
 fn the_strip_shows_a_timer_and_a_progress_note_and_its_buttons_work() {
     let bus = Bus::start();
     let c = Compositor::on_bus(&bus);
-    let id = timer(&c, 300_000);
+    let id = c.timer(300_000);
     let note = bus.notify_hinted(
         "Files",
         0,
@@ -89,7 +82,7 @@ const DELETE: u32 = 111;
 fn past_four_rows_the_strip_opens_in_place() {
     let c = Compositor::start("952x1520");
     for s in 1..=6 {
-        timer(&c, s * 60_000);
+        c.timer(s * 60_000);
     }
     c.action(Action::Notifications);
     c.wait_still();
@@ -115,19 +108,13 @@ fn past_four_rows_the_strip_opens_in_place() {
     assert_eq!(rows(&c), 4, "folded again once the panel went in");
 }
 
-fn timer_rect(c: &Compositor, name: &str) -> [i32; 4] {
-    wait_for(name, || {
-        c.state().panel_timer.into_iter().find(|t| t.name == name)
-    })
-    .rect
-}
-
-/// The timer tab sets a time by preset and a minute either way, and starts it; while it is in
-/// sight the strip leaves the timers to it.
+/// The timer tab sets hours, minutes and seconds each, a + carrying and a − borrowing, the
+/// arrows choosing which and going to the next tab past the ends; chips add, clear goes back to zero, and start starts it and goes back
+/// to zero. While it is in sight the strip leaves the timers to it.
 #[test]
 fn the_timer_tab_starts_a_timer_and_the_strip_leaves_it_the_timers() {
     let c = Compositor::start("952x1520");
-    let id = timer(&c, 600_000);
+    let id = c.timer(600_000);
     c.action(Action::Notifications);
     c.wait_still();
     c.tap_rect(c.strip_rect(&format!("timer:{id}")));
@@ -139,16 +126,48 @@ fn the_timer_tab_starts_a_timer_and_the_strip_leaves_it_the_timers() {
         !names(&c).iter().any(|n| n.starts_with("timer:")),
         "the strip leaves the timers to the tab"
     );
-    timer_rect(&c, "set:600");
+    c.timer_rect("set:0");
+    c.timer_rect("start:dim");
 
-    c.tap_rect(timer_rect(&c, "preset:3"));
-    timer_rect(&c, "set:180");
-    c.tap_rect(timer_rect(&c, "plus"));
-    timer_rect(&c, "set:240");
-    c.key(DOWN);
-    c.key(DOWN);
-    timer_rect(&c, "set:120");
-    c.tap_rect(timer_rect(&c, "start"));
+    let tap = |name: &str| c.tap_rect(c.timer_rect(name));
+    tap("add:5");
+    c.timer_rect("set:300");
+    tap("add:5");
+    c.timer_rect("set:600");
+    tap("clear");
+    c.timer_rect("set:0");
+    tap("minus:s");
+    c.timer_rect("set:0");
+    tap("add:1");
+    tap("minus:s");
+    c.timer_rect("set:59");
+    tap("plus:s");
+    c.timer_rect("set:60");
+    tap("plus:h");
+    c.timer_rect("set:3660");
+    tap("minus:h");
+
+    c.timer_rect("chosen:m");
+    c.key(RIGHT);
+    c.timer_rect("chosen:s");
+    c.key(UP);
+    c.timer_rect("set:61");
+    c.key(LEFT);
+    c.key(LEFT);
+    c.timer_rect("chosen:h");
+    c.key(LEFT);
+    wait_for("past the hours, the tab before", || {
+        (c.state().panel_tab == "calendar").then_some(())
+    });
+    c.key(RIGHT);
+    wait_for("back", || (c.state().panel_tab == "timer").then_some(()));
+    c.wait_still();
+    c.timer_rect("chosen:h");
+    c.key(RIGHT);
+    c.key(UP);
+    c.timer_rect("set:121");
+    tap("start");
+    c.timer_rect("set:0");
     let ongoing = || {
         c.state()
             .ongoing
@@ -158,16 +177,20 @@ fn the_timer_tab_starts_a_timer_and_the_strip_leaves_it_the_timers() {
             .collect::<Vec<_>>()
     };
     wait_for("started", || (ongoing().len() == 2).then_some(()));
-    assert_eq!(ongoing()[0], "타이머 2분", "least left first");
+    assert_eq!(ongoing()[0], "타이머 2분 1초", "least left first");
     let new = c.state().ongoing[0].id;
-    c.tap_rect(timer_rect(&c, &format!("timer:{new}:pause")));
+    c.tap_rect(c.timer_rect(&format!("timer:{new}:pause")));
     wait_for("paused", || paused(&c, new).then_some(()));
+    c.keys(&[ENTER]);
+    c.wait_still();
+    assert_eq!(ongoing().len(), 2, "no time set, Enter starts none");
+    tap("add:1");
     c.keys(&[ENTER]);
     wait_for("Enter starts another", || {
         (ongoing().len() == 3).then_some(())
     });
 
-    c.tap_rect(timer_rect(&c, "stopwatch:resume"));
+    tap("stopwatch:resume");
     wait_for("the stopwatch", || {
         c.state()
             .ongoing
@@ -187,7 +210,83 @@ fn the_timer_tab_starts_a_timer_and_the_strip_leaves_it_the_timers() {
     );
 }
 
+/// A + held steps again and again, as a key held repeats, until the finger lifts.
+#[test]
+fn a_plus_held_repeats() {
+    let c = Compositor::new("952x1520")
+        .config("version = 1\n[keyboard]\nrepeat_delay_ms = 300\nrepeat_rate = 20\n")
+        .start();
+    c.action(Action::Notifications);
+    c.wait_still();
+    c.tap_tab("timer");
+    wait_for("the timer tab", || {
+        (c.state().panel_tab == "timer").then_some(())
+    });
+    c.wait_still();
+    let [x, y, w, h] = c.timer_rect("plus:s");
+    let at = c.at_px(((x + w / 2) as f64, (y + h / 2) as f64));
+    c.replay_events(&[(0, 0, "down", at)]);
+    let set = || {
+        c.state()
+            .panel_timer
+            .into_iter()
+            .find_map(|t| t.name.strip_prefix("set:")?.parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    wait_for("stepping while held", || (set() >= 3).then_some(()));
+    c.replay_events(&[(0, 0, "up", at)]);
+    c.wait_still();
+    let held = set();
+    c.wait_still();
+    assert_eq!(set(), held, "no more once lifted");
+}
+
+/// What the tab offers at the end goes with the timer it starts and stays for the next; a
+/// timer that does neither says it ended in its row a while, with no alarm.
+#[test]
+fn a_timer_does_at_its_end_what_the_tab_offered() {
+    let c = Compositor::start("952x1520");
+    c.action(Action::Notifications);
+    c.wait_still();
+    c.tap_tab("timer");
+    wait_for("the timer tab", || {
+        (c.state().panel_tab == "timer").then_some(())
+    });
+    c.wait_still();
+    c.tap_rect(c.timer_rect("sound:on"));
+    c.tap_rect(c.timer_rect("notify:on"));
+    c.timer_rect("sound");
+    c.timer_rect("notify");
+    c.tap_rect(c.timer_rect("add:1"));
+    c.tap_rect(c.timer_rect("start"));
+    let row = || {
+        c.state()
+            .ongoing
+            .into_iter()
+            .find(|o| o.kind == OngoingKind::Timer)
+    };
+    let id = wait_for("started", row).id;
+    c.timer_rect("notify");
+    c.advance(61.0);
+    wait_for("ended, said in its row", || {
+        row().filter(|o| o.id == id && o.value == 0)
+    });
+    c.timer_rect(&format!("timer:{id}"));
+    assert!(
+        !c.state()
+            .notification_list
+            .iter()
+            .any(|n| n.summary.starts_with("타이머")),
+        "no alarm"
+    );
+    c.advance(3.0);
+    wait_for("gone a while after", || row().is_none().then_some(()));
+}
+
 const ENTER: u32 = 28;
+const UP: u32 = 103;
+const LEFT: u32 = 105;
+const RIGHT: u32 = 106;
 
 fn chip(c: &Compositor) -> Option<subline_ipc::ButtonRect> {
     c.state().top_bar_ongoing
@@ -199,7 +298,7 @@ fn chip(c: &Compositor) -> Option<subline_ipc::ButtonRect> {
 fn the_chip_keeps_its_width_and_opens_the_panel() {
     let c = Compositor::start("952x1520");
     assert!(chip(&c).is_none());
-    timer(&c, 300_000);
+    c.timer(300_000);
     // The timer runs on the real clock too: under load a second or two may have gone.
     let first = wait_for("the chip", || {
         chip(&c).filter(|t| t.name == "5:00" || t.name.starts_with("4:5"))
@@ -212,7 +311,7 @@ fn the_chip_keeps_its_width_and_opens_the_panel() {
     c.send(Request::Countdown(CountdownCommand::StopwatchStart));
     let two = wait_for("one more", || chip(&c).filter(|t| t.name.ends_with("+1")));
     assert_eq!(two.rect, first.rect);
-    timer(&c, 7_200_000);
+    c.timer(7_200_000);
     let both = wait_for("two more", || chip(&c).filter(|t| t.name.ends_with("+2")));
     assert_eq!(both.rect, first.rect);
 
@@ -248,8 +347,8 @@ fn the_chip_keeps_its_width_and_opens_the_panel() {
 #[test]
 fn a_row_gone_from_under_the_finger_is_let_be() {
     let c = Compositor::start("952x1520");
-    let short = timer(&c, 30_000);
-    let long = timer(&c, 600_000);
+    let short = c.timer(30_000);
+    let long = c.timer(600_000);
     c.action(Action::Notifications);
     c.wait_still();
     let [x, y, w, h] = c.strip_rect(&format!("timer:{short}"));
@@ -273,7 +372,7 @@ fn a_row_gone_from_under_the_finger_is_let_be() {
 #[test]
 fn a_sideways_drag_is_no_tap() {
     let c = Compositor::start("952x1520");
-    let id = timer(&c, 600_000);
+    let id = c.timer(600_000);
     c.action(Action::Notifications);
     c.wait_still();
     let [x, y, w, h] = c.strip_rect(&format!("timer:{id}:pause"));
@@ -291,7 +390,7 @@ fn a_sideways_drag_is_no_tap() {
         (c.state().panel_tab == "timer").then_some(())
     });
     c.wait_still();
-    let [x, y, w, h] = timer_rect(&c, "preset:1");
+    let [x, y, w, h] = c.timer_rect("add:1");
     let (cx, cy) = ((x + w / 2) as f64, (y + h / 2) as f64);
     c.replay_finger(&common::drag(
         c.at_px((cx, cy)),
@@ -299,16 +398,16 @@ fn a_sideways_drag_is_no_tap() {
         200,
     ));
     c.wait_still();
-    timer_rect(&c, "set:600");
+    c.timer_rect("set:0");
 }
 
 /// Arrows keep to what they chose while the strip changes above it.
 #[test]
 fn the_arrows_keep_what_they_chose() {
     let c = Compositor::start("952x1520");
-    let first = timer(&c, 60_000);
-    let second = timer(&c, 120_000);
-    let third = timer(&c, 180_000);
+    let first = c.timer(60_000);
+    let second = c.timer(120_000);
+    let third = c.timer(180_000);
     c.action(Action::Notifications);
     c.wait_still();
     c.key(DOWN);
@@ -332,7 +431,7 @@ fn the_arrows_keep_what_they_chose() {
 fn a_full_timer_tab_scrolls() {
     let c = Compositor::start("1024x640");
     for s in 1..=8 {
-        timer(&c, s * 60_000);
+        c.timer(s * 60_000);
     }
     c.action(Action::Notifications);
     c.wait_still();
@@ -341,9 +440,9 @@ fn a_full_timer_tab_scrolls() {
         (c.state().panel_tab == "timer").then_some(())
     });
     c.wait_still();
-    let [_, y, _, h] = timer_rect(&c, "stopwatch:resume");
+    let [_, y, _, h] = c.timer_rect("stopwatch:resume");
     assert!(y + h > 640, "below the screen at first: {y}");
-    let [sx, sy, sw, _] = timer_rect(&c, "set:480");
+    let [sx, sy, sw, _] = c.timer_rect("set:0");
     let x = (sx + sw / 2) as f64;
     c.replay_finger(&common::drag(
         c.at_px((x, 560.0)),
@@ -351,7 +450,7 @@ fn a_full_timer_tab_scrolls() {
         400,
     ));
     c.wait_still();
-    let r = timer_rect(&c, "stopwatch:resume");
+    let r = c.timer_rect("stopwatch:resume");
     assert!(r[1] + r[3] <= 640, "scrolled into sight: {r:?}");
     c.tap_rect(r);
     wait_for("the stopwatch", || {

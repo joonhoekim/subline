@@ -280,16 +280,20 @@ screenshot-failed = Couldn't save the screenshot
 ## Timers
 
 timer-app = Timer
-timer-minutes = Timer { $minutes } min
-timer-seconds = Timer { $seconds } s
-timer-minutes-seconds = Timer { $minutes } min { $seconds } s
+timer-name = Timer { $time }
+timer-hours = { $n } h
+timer-minutes = { $n } min
+timer-seconds = { $n } s
 timer-done = { $name }: time's up
 timer-again = Again
 timer-full = { $n } timers at most
+timer-ended = Done
 stopwatch = Stopwatch
 timer-start = Start
-timer-minus = −1 min
-timer-plus = +1 min
+timer-add = +{ $minutes } min
+timer-sound = Sound
+timer-notify = Alert
+timer-clear = Clear
 ongoing-more = { $n } more
 ongoing-minutes = { $minutes }m
 

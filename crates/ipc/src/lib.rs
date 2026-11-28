@@ -59,6 +59,17 @@ mod tests {
             serde_json::to_string(&set).unwrap(),
             r#"{"output-set":[{"name":"DP-1","scale":1.5}]}"#
         );
+        let timer: Request =
+            serde_json::from_str(r#"{"countdown":{"timer":{"ms":1000,"sound":false}}}"#).unwrap();
+        assert_eq!(
+            timer,
+            Request::Countdown(CountdownCommand::Timer {
+                ms: 1000,
+                sound: false,
+                notify: true,
+            }),
+            "what a timer does at its end is on unless said"
+        );
         let reply: Reply = Ok(Response::Handled);
         assert_eq!(
             serde_json::to_string(&reply).unwrap(),

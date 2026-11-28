@@ -517,7 +517,7 @@ fn on_every_page_the_mouse_stays_with_the_panel_and_esc_closes_it() {
 }
 
 /// On a wider display the panel takes 0.4 of the logical width, from 504 to 720, whatever the
-/// display's scale makes of its pixels; the tabs and the timer's presets lie in it and take taps.
+/// display's scale makes of its pixels; the tabs and the timer's chips lie in it and take taps.
 #[test]
 fn the_panel_widens_with_the_logical_width_and_its_pages_follow() {
     for (size, width) in [
@@ -549,17 +549,17 @@ fn the_panel_widens_with_the_logical_width_and_its_pages_follow() {
             })
             .rect
         };
-        let (one, sixty) = (preset("preset:1"), preset("preset:60"));
+        let (one, thirty) = (preset("add:1"), preset("add:30"));
         assert!(
-            sixty[0] + sixty[2] <= panel[0] + panel[2],
-            "{size}: {sixty:?} in {panel:?}"
+            thirty[0] + thirty[2] <= panel[0] + panel[2],
+            "{size}: {thirty:?} in {panel:?}"
         );
         assert_eq!(
-            one[1] == sixty[1],
+            one[1] == thirty[1],
             width == 720,
             "one row only when wide: {size}"
         );
-        c.tap_rect(preset("preset:10"));
+        c.tap_rect(preset("add:10"));
         preset("set:600");
     }
 }

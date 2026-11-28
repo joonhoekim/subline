@@ -1,5 +1,6 @@
-//! The timer tab: the time to set in big figures, the presets and a minute either way, start;
-//! the timers running, and the stopwatch.
+//! The timer tab: the time to set in big figures, hours, minutes and seconds each with a +
+//! above and a − below, chips that add minutes, what the timer does when it ends, start; the
+//! timers running, and the stopwatch.
 
 use std::time::{Duration, Instant};
 
@@ -7,6 +8,7 @@ use smithay::{
     input::keyboard::Keysym,
     utils::{Logical, Point, Rectangle, Size},
 };
+use subline_countdown::{Ends, LONGEST};
 use subline_i18n::tr;
 use subline_ipc::CountdownCommand;
 
@@ -15,7 +17,7 @@ use super::{PageInput, PageKit, Panel};
 use crate::look::pal;
 use crate::motion::Scroller;
 use crate::notify::{LIST_PAD, notes_width};
-use crate::ongoing::{Fine, OngoingRow, TimerRow};
+use crate::ongoing::{Fine, OngoingRow};
 use crate::theme::{FONT, ROW, SPACE_M, SPACE_S, SPACE_XS};
 use crate::{
     render::ShellElement,
@@ -25,22 +27,24 @@ use crate::{
 };
 use subline_gesture::Axis;
 
-/// The presets, in minutes.
-const PRESETS: [u64; 8] = [1, 3, 5, 10, 15, 25, 30, 60];
-/// The presets go four to a row, or all on one where each is still this wide.
-const PRESET_MIN_W: i32 = 76;
-/// What ±1 min keeps the set time within, in minutes.
-const MINUTES: (u64, u64) = (1, 99);
+/// The chips, in minutes they add.
+const ADDS: [u64; 7] = [1, 3, 5, 10, 15, 20, 30];
+/// The chips go four to a row, or all on one where each is still this wide.
+const ADD_MIN_W: i32 = 76;
 /// The set time's figures: a seventh of their height.
 const PITCH: f64 = 8.0;
-/// "Start" while no more timers fit.
-const FULL_ALPHA: f32 = 0.4;
+/// "Start" while there is no time set or no more timers fit.
+const DIM_ALPHA: f32 = 0.4;
+/// The line under the figures the arrows step.
+const UNDERLINE: i32 = 3;
 
-/// What the timer tab keeps on a display: the time set (until then the last started), how far
-/// it is scrolled where it is taller than the panel may be, a finger on it.
+/// What the timer tab keeps on a display: the time being set (kept while the panel is away,
+/// zero once started), the figures the arrows step, how far it is scrolled where it is taller
+/// than the panel may be, a finger on it.
 #[derive(Default)]
 pub struct TimerView {
-    set: Option<Duration>,
+    set: Duration,
+    field: Field,
     scroll: Scroller,
     touch: Option<TimerTouch>,
 }
@@ -49,6 +53,8 @@ struct TimerTouch {
     track: TouchTrack,
     /// What it landed on: a button of the tab's, or a row's by what the row is.
     on: Option<Landed>,
+    /// Held on a + or a −.
+    repeat: Option<Repeat>,
     /// Where the tab was scrolled when it landed.
     from: f64,
     /// It went further than a tap goes.
@@ -59,6 +65,15 @@ struct TimerTouch {
 enum Landed {
     Hit(Hit),
     Row(Spot, Button),
+}
+
+/// A + or a − held, as a key is: it steps once on the lift, or again and again once held long.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Repeat {
+    /// It starts stepping then.
+    Waiting(Instant),
+    /// It stepped; the next step then.
+    Stepping(Instant),
 }
 
 impl TimerView {
@@ -79,24 +94,83 @@ impl TimerView {
 /// What the timer tab reads of the timers besides what is under way.
 #[derive(Debug, Clone, Copy)]
 pub struct TimerFacts {
-    pub last_set: Duration,
+    /// What it offers the next timer to do when it ends.
+    pub ends: Ends,
     pub full: bool,
+}
+
+/// The hours, the minutes or the seconds of the time set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Field {
+    Hours,
+    #[default]
+    Minutes,
+    Seconds,
+}
+
+impl Field {
+    const ALL: [Field; 3] = [Field::Hours, Field::Minutes, Field::Seconds];
+
+    fn unit(self) -> u64 {
+        match self {
+            Field::Hours => 3600,
+            Field::Minutes => 60,
+            Field::Seconds => 1,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Field::Hours => "h",
+            Field::Minutes => "m",
+            Field::Seconds => "s",
+        }
+    }
+
+    /// What it reads in `set`.
+    fn of(self, set: Duration) -> u64 {
+        let secs = set.as_secs();
+        match self {
+            Field::Hours => secs / 3600,
+            Field::Minutes => secs / 60 % 60,
+            Field::Seconds => secs % 60,
+        }
+    }
+
+    /// The next one left (`by` -1) or right (1), staying at the ends.
+    fn beside(self, by: isize) -> Field {
+        let i = Field::ALL.iter().position(|f| *f == self).unwrap_or(1);
+        Field::ALL[i.saturating_add_signed(by).min(Field::ALL.len() - 1)]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sign {
+    Plus,
+    Minus,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Hit {
-    Preset(u64),
-    Minus,
-    Plus,
+    Step(Field, Sign),
+    /// A chip: this many minutes more.
+    Add(u64),
+    Sound,
+    Notify,
+    /// The time set back to zero.
+    Clear,
     Start,
 }
 
 impl Hit {
     fn name(self) -> String {
         match self {
-            Hit::Preset(m) => format!("preset:{m}"),
-            Hit::Minus => "minus".into(),
-            Hit::Plus => "plus".into(),
+            Hit::Step(field, Sign::Plus) => format!("plus:{}", field.name()),
+            Hit::Step(field, Sign::Minus) => format!("minus:{}", field.name()),
+            Hit::Add(m) => format!("add:{m}"),
+            Hit::Sound => "sound".into(),
+            Hit::Notify => "notify".into(),
+            Hit::Clear => "clear".into(),
             Hit::Start => "start".into(),
         }
     }
@@ -104,11 +178,20 @@ impl Hit {
 
 pub(super) struct TimerLayout {
     pub size: Size<i32, Logical>,
-    /// The set time's figures.
-    pub set: Rectangle<i32, Logical>,
+    /// The set time's figures: the hours, the minutes, the seconds.
+    pub fields: [Rectangle<i32, Logical>; 3],
+    /// The colons between them.
+    pub colons: [Rectangle<i32, Logical>; 2],
     pub hits: Vec<(Rectangle<i32, Logical>, Hit)>,
     /// A row for each timer, then the stopwatch's.
     pub rows: Vec<Rectangle<i32, Logical>>,
+}
+
+impl TimerLayout {
+    /// All three figures and the colons between.
+    pub fn figures(&self) -> Rectangle<i32, Logical> {
+        self.fields[0].merge(self.fields[2])
+    }
 }
 
 /// From `loc`, `width` wide, with `timers` timers running.
@@ -116,10 +199,34 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32, timers: usize) -> Tim
     let x = loc.x + LIST_PAD;
     let inner = width - 2 * LIST_PAD;
     let mut y = loc.y + LIST_PAD;
-    let figures = crate::parts::numeral_size("00:00", PITCH);
-    let set = Rectangle::new((x, y).into(), (inner, figures.h + 2 * SPACE_S).into());
-    y += set.size.h + SPACE_M;
     let mut hits = Vec::new();
+
+    let digits = crate::parts::numeral_size("00", PITCH);
+    let colon = crate::parts::numeral_size(":", PITCH);
+    let all = 3 * digits.w + 2 * colon.w + 4 * SPACE_S;
+    let step_w = digits.w.max(ROW);
+    let figures_y = y + ROW + SPACE_XS;
+    let minus_y = figures_y + digits.h + SPACE_S + UNDERLINE;
+    let mut left = x + (inner - all) / 2;
+    let mut fields = [Rectangle::default(); 3];
+    let mut colons = [Rectangle::default(); 2];
+    for (i, field) in Field::ALL.into_iter().enumerate() {
+        fields[i] = Rectangle::new((left, figures_y).into(), digits);
+        let step_x = left + (digits.w - step_w) / 2;
+        for (sign, at) in [(Sign::Plus, y), (Sign::Minus, minus_y)] {
+            hits.push((
+                Rectangle::new((step_x, at).into(), (step_w, ROW).into()),
+                Hit::Step(field, sign),
+            ));
+        }
+        left += digits.w + SPACE_S;
+        if let Some(c) = colons.get_mut(i) {
+            *c = Rectangle::new((left, figures_y).into(), colon);
+            left += colon.w + SPACE_S;
+        }
+    }
+    y = minus_y + ROW + SPACE_M;
+
     let grid = |columns: usize, i: usize, y: i32| {
         let n = columns as i32;
         let w = (inner - (n - 1) * SPACE_S) / n;
@@ -132,20 +239,29 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32, timers: usize) -> Tim
             (w, ROW).into(),
         )
     };
-    let all = PRESETS.len();
-    let columns = if inner - (all as i32 - 1) * SPACE_S >= all as i32 * PRESET_MIN_W {
-        all
+    let n = ADDS.len();
+    let columns = if inner - (n as i32 - 1) * SPACE_S >= n as i32 * ADD_MIN_W {
+        n
     } else {
         4
     };
-    for (i, m) in PRESETS.iter().enumerate() {
-        hits.push((grid(columns, i, y), Hit::Preset(*m)));
+    for (i, m) in ADDS.iter().enumerate() {
+        hits.push((grid(columns, i, y), Hit::Add(*m)));
     }
-    y += (all.div_ceil(columns) as i32) * (ROW + SPACE_S);
-    for (i, hit) in [Hit::Minus, Hit::Plus, Hit::Start].into_iter().enumerate() {
+    y += (n.div_ceil(columns) as i32) * (ROW + SPACE_S);
+    for (i, hit) in [Hit::Sound, Hit::Notify, Hit::Clear]
+        .into_iter()
+        .enumerate()
+    {
         hits.push((grid(3, i, y), hit));
     }
+    y += ROW + SPACE_S;
+    hits.push((
+        Rectangle::new((x, y).into(), (inner, ROW).into()),
+        Hit::Start,
+    ));
     y += ROW + SPACE_M;
+
     let rows = (0..=timers)
         .map(|i| {
             Rectangle::new(
@@ -157,22 +273,26 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32, timers: usize) -> Tim
     y += (timers as i32 + 1) * (ROW + SPACE_XS) - SPACE_XS + LIST_PAD;
     TimerLayout {
         size: (width, y - loc.y).into(),
-        set,
+        fields,
+        colons,
         hits,
         rows,
     }
 }
 
-/// `set` a minute on (`by` 1) or back (-1), in whole minutes within 1 and 99.
-fn stepped(set: Duration, by: i64) -> Duration {
-    let minutes = set.as_secs().div_ceil(60) as i64 + by;
-    Duration::from_secs(minutes.clamp(MINUTES.0 as i64, MINUTES.1 as i64) as u64 * 60)
+/// `set` a unit of `field` on or back, carried into or borrowed from the field above, within
+/// zero and 99:59:59.
+fn stepped(set: Duration, field: Field, sign: Sign) -> Duration {
+    let unit = Duration::from_secs(field.unit());
+    match sign {
+        Sign::Plus => (set + unit).min(LONGEST),
+        Sign::Minus => set.saturating_sub(unit),
+    }
 }
 
-/// `05:00`.
-fn figures(set: Duration) -> String {
-    let s = set.as_secs();
-    format!("{:02}:{:02}", s / 60, s % 60)
+/// `set` with `minutes` more, up to 99:59:59.
+fn added(set: Duration, minutes: u64) -> Duration {
+    (set + Duration::from_secs(minutes * 60)).min(LONGEST)
 }
 
 /// The tab's rows: the timers as the strip shows them, then the stopwatch, idle at zero
@@ -211,13 +331,83 @@ fn spot_of(row: &OngoingRow) -> Spot {
 }
 
 impl Panel {
-    fn timer_set(&self, kit: &PageKit) -> Duration {
-        self.timer.set.unwrap_or(kit.timers.last_set)
+    /// Whether "start" would start a timer.
+    fn timer_startable(&self, kit: &PageKit) -> bool {
+        !self.timer.set.is_zero() && !kit.timers.full
     }
 
-    fn timer_start(&self, cx: &mut Cx, kit: &PageKit) {
-        let ms = self.timer_set(kit).as_millis() as u64;
-        cx.fx.push(Fx::Countdown(CountdownCommand::Timer { ms }));
+    /// The time set started as a timer, doing what the tab offers when it ends; the time set
+    /// goes back to zero, the chips adding to it.
+    fn timer_start(&mut self, cx: &mut Cx, kit: &PageKit) {
+        if !self.timer_startable(kit) {
+            return;
+        }
+        let Ends { sound, notify } = kit.timers.ends;
+        let ms = u64::try_from(self.timer.set.as_millis()).unwrap_or(u64::MAX);
+        cx.fx
+            .push(Fx::Countdown(CountdownCommand::Timer { ms, sound, notify }));
+        self.timer.set = Duration::ZERO;
+    }
+
+    fn timer_hit(&mut self, cx: &mut Cx, kit: &PageKit, hit: Hit) {
+        let set = self.timer.set;
+        let Ends { sound, notify } = kit.timers.ends;
+        let ends = |sound, notify| Fx::Countdown(CountdownCommand::Ends { sound, notify });
+        match hit {
+            Hit::Step(field, sign) => self.timer.set = stepped(set, field, sign),
+            Hit::Add(m) => self.timer.set = added(set, m),
+            Hit::Sound => cx.fx.push(ends(!sound, notify)),
+            Hit::Notify => cx.fx.push(ends(sound, !notify)),
+            Hit::Clear => self.timer.set = Duration::ZERO,
+            Hit::Start => self.timer_start(cx, kit),
+        }
+    }
+
+    /// A + or a − held steps again, at the keyboard's repeat delay and rate, until the finger
+    /// lifts or moves.
+    pub(super) fn timer_hold(&mut self, cx: &mut Cx, now: Instant) {
+        let view = &mut self.timer;
+        let Some(touch) = &mut view.touch else {
+            return;
+        };
+        let (Some(Landed::Hit(Hit::Step(field, sign))), Some(repeat)) = (&touch.on, touch.repeat)
+        else {
+            return;
+        };
+        let due = match repeat {
+            Repeat::Waiting(at) | Repeat::Stepping(at) => at,
+        };
+        if touch.moved || touch.track.axis.is_some() || now < due {
+            return;
+        }
+        let every =
+            Duration::from_secs_f64(1.0 / cx.settings.number("keyboard.repeat_rate").max(1.0));
+        view.set = stepped(view.set, *field, *sign);
+        let next = (due + every).max(now);
+        touch.repeat = Some(Repeat::Stepping(next));
+        cx.fx.push(Fx::WakeAt(next));
+        cx.redraw();
+    }
+
+    /// ← and → choose the figures the arrows step, before they go to the next tab: past the
+    /// hours or the seconds they do. Whether it took the key.
+    pub(super) fn timer_arrow(
+        &mut self,
+        sym: Keysym,
+        mods: smithay::input::keyboard::ModifiersState,
+    ) -> bool {
+        let by = match sym {
+            Keysym::Left => -1,
+            Keysym::Right => 1,
+            _ => return false,
+        };
+        if mods.ctrl || mods.shift || mods.alt || mods.logo {
+            return false;
+        }
+        let to = self.timer.field.beside(by);
+        let moved = to != self.timer.field;
+        self.timer.field = to;
+        moved
     }
 
     /// The tab on the page at `page`, scrolled as it is now, and how far it may scroll.
@@ -240,9 +430,10 @@ impl Panel {
         )
     }
 
-    /// A tap on the presets, ±1 min and start, or on a row's buttons; up and down it scrolls
-    /// where it is taller than the panel may be. ↑ and ↓ a minute on and back, Enter starts,
-    /// Space pauses or resumes the first timer.
+    /// A tap on a + or a −, a chip, what to do at the end, clear and start, or on a row's
+    /// buttons; a + or a − held repeats; up and down it scrolls where it is taller than the
+    /// panel may be. ↑ and ↓ step the figures chosen, Enter starts, Space pauses or resumes the
+    /// first timer.
     pub(super) fn timer_input(
         &mut self,
         cx: &mut Cx,
@@ -250,7 +441,6 @@ impl Panel {
         paint: &mut Paint,
         input: PageInput,
     ) -> bool {
-        let set = self.timer_set(kit);
         let now = cx.frame;
         let page = self.page_rect(super::PageId::Timer, cx, kit, paint);
         match input {
@@ -273,9 +463,17 @@ impl Panel {
                                 .map(|(_, b)| Landed::Row(spot_of(row), b))
                         })
                     });
+                let repeat = matches!(on, Some(Landed::Hit(Hit::Step(..)))).then(|| {
+                    let delay = Duration::from_millis(
+                        cx.settings.number("keyboard.repeat_delay_ms") as u64,
+                    );
+                    cx.fx.push(Fx::WakeAt(now + delay));
+                    Repeat::Waiting(now + delay)
+                });
                 self.timer.touch = Some(TimerTouch {
                     track: TouchTrack::new(slot, pos, cx.config.velocity_window_us),
                     on,
+                    repeat,
                     from,
                     moved: false,
                 });
@@ -331,12 +529,9 @@ impl Panel {
                     return false;
                 }
                 match touch.on {
-                    Some(Landed::Hit(hit)) => match hit {
-                        Hit::Preset(m) => self.timer.set = Some(Duration::from_secs(m * 60)),
-                        Hit::Minus => self.timer.set = Some(stepped(set, -1)),
-                        Hit::Plus => self.timer.set = Some(stepped(set, 1)),
-                        Hit::Start => self.timer_start(cx, kit),
-                    },
+                    Some(Landed::Hit(Hit::Step(..)))
+                        if matches!(touch.repeat, Some(Repeat::Stepping(_))) => {}
+                    Some(Landed::Hit(hit)) => self.timer_hit(cx, kit, hit),
                     Some(Landed::Row(spot, button)) => {
                         let row = tab_rows(kit).into_iter().find(|r| spot_of(r) == spot);
                         if let Some(row) = row {
@@ -365,24 +560,24 @@ impl Panel {
                 true
             }
             PageInput::Key { sym, mods } if !(mods.ctrl || mods.alt || mods.logo) => {
+                let field = self.timer.field;
                 match sym {
-                    Keysym::Up => self.timer.set = Some(stepped(set, 1)),
-                    Keysym::Down => self.timer.set = Some(stepped(set, -1)),
+                    Keysym::Up => self.timer_hit(cx, kit, Hit::Step(field, Sign::Plus)),
+                    Keysym::Down => self.timer_hit(cx, kit, Hit::Step(field, Sign::Minus)),
                     Keysym::Return | Keysym::KP_Enter => self.timer_start(cx, kit),
                     Keysym::space => {
-                        let first = kit.ongoing.iter().find_map(|r| match r {
-                            OngoingRow::Timer(t) => Some(t.clone()),
-                            OngoingRow::Recording { .. }
-                            | OngoingRow::Stopwatch { .. }
-                            | OngoingRow::Progress(_) => None,
-                        });
-                        if let Some(t @ TimerRow { paused, .. }) = first {
-                            let button = if paused {
-                                Button::Resume
-                            } else {
-                                Button::Pause
-                            };
-                            press(cx, kit, &OngoingRow::Timer(t), &button);
+                        let first = kit
+                            .ongoing
+                            .iter()
+                            .filter(|r| matches!(r, OngoingRow::Timer(_)))
+                            .find_map(|row| {
+                                let rect = Rectangle::default();
+                                let (_, toggle) =
+                                    buttons(paint, row, rect, false).into_iter().next()?;
+                                Some((row.clone(), toggle))
+                            });
+                        if let Some((row, toggle)) = first {
+                            press(cx, kit, &row, &toggle);
                         }
                     }
                     _ => return false,
@@ -404,7 +599,8 @@ impl Panel {
     where
         R: crate::bake::Bake,
     {
-        let set = self.timer_set(kit);
+        let set = self.timer.set;
+        let startable = self.timer_startable(kit);
         let rows = tab_rows(kit);
         let (layout, max) = self.timer_layout(kit, rect, cx.frame);
         let mut elements = Vec::new();
@@ -418,23 +614,20 @@ impl Panel {
             ..
         } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
+        let ends = kit.timers.ends;
+        let toggle = |on: bool| if on { pal().accent } else { pal().raised };
         for (r, hit) in &layout.hits {
             let (text, bg, alpha) = match hit {
-                Hit::Preset(m) => (
-                    tr!("ongoing-minutes", minutes = *m),
-                    if set == Duration::from_secs(m * 60) {
-                        pal().accent
-                    } else {
-                        pal().raised
-                    },
-                    1.0,
-                ),
-                Hit::Minus => (tr!("timer-minus"), pal().raised, 1.0),
-                Hit::Plus => (tr!("timer-plus"), pal().raised, 1.0),
+                Hit::Step(_, Sign::Plus) => ("+".to_string(), pal().raised, 1.0),
+                Hit::Step(_, Sign::Minus) => ("−".to_string(), pal().raised, 1.0),
+                Hit::Add(m) => (tr!("timer-add", minutes = *m), pal().raised, 1.0),
+                Hit::Sound => (tr!("timer-sound"), toggle(ends.sound), 1.0),
+                Hit::Notify => (tr!("timer-notify"), toggle(ends.notify), 1.0),
+                Hit::Clear => (tr!("timer-clear"), pal().raised, 1.0),
                 Hit::Start => (
                     tr!("timer-start"),
                     pal().accent,
-                    if kit.timers.full { FULL_ALPHA } else { 1.0 },
+                    if startable { 1.0 } else { DIM_ALPHA },
                 ),
             };
             elements.extend(crate::draw::pill(
@@ -449,23 +642,33 @@ impl Panel {
                 alpha,
             ));
         }
-        let text = figures(set);
-        let size = crate::parts::numeral_size(&text, PITCH);
-        let at = layout.set.loc
-            + Point::from((
-                (layout.set.size.w - size.w) / 2,
-                (layout.set.size.h - size.h) / 2,
+        let figures = Field::ALL
+            .into_iter()
+            .zip(layout.fields)
+            .map(|(field, r)| (format!("{:02}", field.of(set)), r))
+            .chain(layout.colons.map(|r| (":".to_string(), r)));
+        for (text, r) in figures {
+            elements.extend(crate::parts::numeral(
+                paint,
+                renderer,
+                &text,
+                PITCH,
+                pal().white,
+                r.loc,
+                scale,
+                1.0,
             ));
-        elements.extend(crate::parts::numeral(
-            paint,
-            renderer,
-            &text,
-            PITCH,
-            pal().white,
-            at,
-            scale,
-            1.0,
-        ));
+        }
+        let chosen = layout.fields[Field::ALL
+            .iter()
+            .position(|f| *f == self.timer.field)
+            .unwrap_or(1)];
+        let line = underline(chosen);
+        elements.extend(
+            paint
+                .rounded(line.size, UNDERLINE / 2, pal().accent, scale)
+                .shell(renderer, line.loc, scale, 1.0),
+        );
         if max <= 0.0 {
             return elements;
         }
@@ -479,8 +682,10 @@ impl Panel {
     }
 
     /// The tab's buttons and rows by name, from the display's corner, while it is the page
-    /// shown: "set:300" the time set in seconds, "preset:5", "minus", "plus", "start", and the
-    /// rows and their buttons as the strip names them.
+    /// shown: "set:300" the time set in seconds, "chosen:m" the line under the figures the
+    /// arrows step, "plus:h", "minus:s", "add:5", "sound" and "notify" (with ":on" while on),
+    /// "clear", "start" (with ":dim" while it starts nothing), and the rows and their buttons as
+    /// the strip names them.
     pub(super) fn timer_hits(
         &mut self,
         cx: &Cx,
@@ -497,11 +702,31 @@ impl Panel {
             name,
             rect: [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h],
         };
-        let mut hits = vec![named(
-            format!("set:{}", self.timer_set(kit).as_secs()),
-            layout.set,
-        )];
-        hits.extend(layout.hits.iter().map(|(r, h)| named(h.name(), *r)));
+        let field = self.timer.field;
+        let chosen = layout.fields[Field::ALL.iter().position(|f| *f == field).unwrap_or(1)];
+        let mut hits = vec![
+            named(
+                format!("set:{}", self.timer.set.as_secs()),
+                layout.figures(),
+            ),
+            named(format!("chosen:{}", field.name()), underline(chosen)),
+        ];
+        let ends = kit.timers.ends;
+        let startable = self.timer_startable(kit);
+        hits.extend(layout.hits.iter().map(|(r, h)| {
+            let state = match h {
+                Hit::Sound if ends.sound => ":on",
+                Hit::Notify if ends.notify => ":on",
+                Hit::Start if !startable => ":dim",
+                Hit::Step(..)
+                | Hit::Add(_)
+                | Hit::Sound
+                | Hit::Notify
+                | Hit::Clear
+                | Hit::Start => "",
+            };
+            named(format!("{}{state}", h.name()), *r)
+        }));
         for (row, r) in rows.iter().zip(&layout.rows) {
             let name = row_name(row);
             for (b, button) in buttons(paint, row, *r, false) {
@@ -513,24 +738,52 @@ impl Panel {
     }
 }
 
+/// The line under figures `r`.
+fn underline(r: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+    Rectangle::new(
+        (r.loc.x, r.loc.y + r.size.h + SPACE_S / 2).into(),
+        (r.size.w, UNDERLINE).into(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn hms(h: u64, m: u64, s: u64) -> Duration {
+        Duration::from_secs(h * 3600 + m * 60 + s)
+    }
+
     #[test]
-    fn a_minute_on_or_back_stays_within_one_and_ninety_nine() {
-        let min = |m: u64| Duration::from_secs(m * 60);
-        assert_eq!(stepped(min(5), 1), min(6));
-        assert_eq!(stepped(min(1), -1), min(1));
-        assert_eq!(stepped(min(99), 1), min(99));
-        assert_eq!(stepped(Duration::from_secs(30), 1), min(2), "whole minutes");
-        assert_eq!(figures(min(60)), "60:00");
+    fn a_step_carries_and_borrows_and_stays_within_zero_and_ninety_nine_hours() {
+        assert_eq!(
+            stepped(hms(0, 0, 59), Field::Seconds, Sign::Plus),
+            hms(0, 1, 0)
+        );
+        assert_eq!(
+            stepped(hms(1, 0, 0), Field::Minutes, Sign::Minus),
+            hms(0, 59, 0)
+        );
+        assert_eq!(
+            stepped(hms(0, 0, 30), Field::Minutes, Sign::Minus),
+            Duration::ZERO
+        );
+        assert_eq!(stepped(hms(99, 30, 0), Field::Hours, Sign::Plus), LONGEST);
+        assert_eq!(stepped(LONGEST, Field::Seconds, Sign::Plus), LONGEST);
+        assert_eq!(added(hms(0, 5, 0), 5), hms(0, 10, 0), "chips add");
+        assert_eq!(added(hms(99, 50, 0), 30), LONGEST);
+        assert_eq!(Field::Hours.of(hms(12, 34, 56)), 12);
+        assert_eq!(Field::Minutes.of(hms(12, 34, 56)), 34);
+        assert_eq!(Field::Seconds.of(hms(12, 34, 56)), 56);
+        assert_eq!(Field::Hours.beside(-1), Field::Hours);
+        assert_eq!(Field::Minutes.beside(1), Field::Seconds);
+        assert_eq!(Field::Seconds.beside(1), Field::Seconds);
     }
 
     #[test]
     fn the_rows_follow_the_buttons() {
         let l = layout(Point::from((0, 0)), 504, 2);
-        assert_eq!(l.hits.len(), PRESETS.len() + 3);
+        assert_eq!(l.hits.len(), 6 + ADDS.len() + 4);
         assert_eq!(l.rows.len(), 3, "two timers and the stopwatch");
         let start = l.hits.iter().find(|(_, h)| *h == Hit::Start).unwrap().0;
         assert!(l.rows[0].loc.y > start.loc.y + start.size.h);
@@ -539,22 +792,42 @@ mod tests {
             l.rows[2].loc.y + ROW + LIST_PAD,
             "the stopwatch last"
         );
+        for (i, field) in Field::ALL.into_iter().enumerate() {
+            let step = |sign| {
+                l.hits
+                    .iter()
+                    .find(|(_, h)| *h == Hit::Step(field, sign))
+                    .unwrap()
+                    .0
+            };
+            let (plus, minus, figures) = (step(Sign::Plus), step(Sign::Minus), l.fields[i]);
+            assert!(plus.loc.y + plus.size.h <= figures.loc.y, "+ above");
+            assert!(
+                underline(figures).loc.y + UNDERLINE <= minus.loc.y,
+                "− below the line"
+            );
+            assert_eq!(
+                plus.loc.x + plus.size.w / 2,
+                figures.loc.x + figures.size.w / 2,
+                "over its figures"
+            );
+        }
     }
 
     #[test]
-    fn a_wide_panel_puts_the_presets_on_one_row() {
-        let preset_ys = |width| {
+    fn a_wide_panel_puts_the_chips_on_one_row() {
+        let add_ys = |width| {
             let l = layout(Point::from((0, 0)), width, 0);
             let mut ys: Vec<i32> = l
                 .hits
                 .iter()
-                .filter(|(_, h)| matches!(h, Hit::Preset(_)))
+                .filter(|(_, h)| matches!(h, Hit::Add(_)))
                 .map(|(r, _)| r.loc.y)
                 .collect();
             ys.dedup();
             ys.len()
         };
-        assert_eq!(preset_ys(504), 2);
-        assert_eq!(preset_ys(720), 1);
+        assert_eq!(add_ys(504), 2);
+        assert_eq!(add_ys(720), 1);
     }
 }
