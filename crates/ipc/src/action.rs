@@ -117,9 +117,6 @@ actions! {
     OverviewWhole = "overview-whole", Shell, keys;
     ControlCenter = "control-center", Shell, gesture;
     Notifications = "notifications", Shell, gesture;
-    /// The notifications panel widened with the today column beside its tabs, or back; while
-    /// it is not out, it comes out widened. Nothing where the display is too narrow for it.
-    TogglePanelExpand = "toggle-panel-expand", Shell, keys;
     ToggleKeyboard = "toggle-keyboard", Shell, gesture;
     /// Capture mode on the display at hand: a region, a window, the display or every display,
     /// a photo or a video.

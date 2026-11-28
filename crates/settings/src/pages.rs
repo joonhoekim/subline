@@ -7,9 +7,9 @@ use adw::prelude::*;
 use subline_i18n::tr;
 
 use crate::{
-    about, apps, bluetooth, clocks, datetime, display_page, displays, edges, file::Shared,
-    gestures, grid_page, home_page, keyboard, keys, knobs, locale, osk, pinned, pip, power,
-    printers, shaders, sound, tour, ui::Ui, users, wifi,
+    about, apps, bluetooth, datetime, display_page, displays, edges, file::Shared, gestures,
+    grid_page, home_page, keyboard, keys, knobs, locale, osk, pinned, pip, power, printers,
+    shaders, sound, tour, ui::Ui, users, wifi,
 };
 
 /// Knobs under a title. A page built of more than knob rows may show a knob its own way: the
@@ -832,12 +832,8 @@ pub static PAGES: &[Page] = &[
                 title: || tr!("panel-system"),
                 keys: &["panel.system_style", "monitor.sensors"],
             },
-            Group {
-                title: || tr!("panel-expand"),
-                keys: &["panel.expand", "gesture.panel_expand_mm"],
-            },
         ],
-        build: clocks::page,
+        build: knobs::page,
     },
     Page {
         id: "control_center",

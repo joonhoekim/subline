@@ -669,7 +669,7 @@ impl Panel {
     ) -> bool {
         use super::PageInput;
         let now = cx.frame;
-        let Some(panel) = self.column_rect(PanelKind::Notifications, cx, kit, paint) else {
+        let Some(panel) = self.rect(PanelKind::Notifications, cx, kit, paint) else {
             return false;
         };
         let layout = self.strip_layout(cx, kit, panel);

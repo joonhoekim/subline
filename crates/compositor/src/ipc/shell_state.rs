@@ -92,7 +92,7 @@ impl Subline {
             panel_ongoing: Vec::new(),
             panel_timer: Vec::new(),
             panel_files: None,
-            panel_expand: None,
+            panel_rect: None,
             top_bar_ongoing: None,
             monitor_watchers: self.providers.watching(crate::providers::Consumer::Monitor),
             media_player: self.providers.active_player().map(|p| p.player.clone()),

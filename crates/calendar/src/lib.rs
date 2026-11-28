@@ -3,7 +3,6 @@
 //! grid they are shown on. Nothing here writes.
 
 pub mod ics;
-pub mod zones;
 
 use std::{
     collections::BTreeMap,
@@ -12,7 +11,7 @@ use std::{
     time::SystemTime,
 };
 
-pub use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
+pub use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime};
 pub use rrule::Tz;
 
 /// The weeks a month is shown in, whatever the month: its height stays.

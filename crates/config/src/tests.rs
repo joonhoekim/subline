@@ -1059,16 +1059,6 @@ fn every_list_the_file_holds_reads_back_as_written() {
         |s| s.home_hidden.clone(),
     );
     reads_back(
-        "panel.clocks",
-        &[
-            strings(&["Asia/Seoul", "America/New_York"]),
-            strings(&["Europe/London"]),
-            vec![],
-        ],
-        |t, v| edit_panel_clocks(t, v),
-        |s| s.panel_clocks.clone(),
-    );
-    reads_back(
         "control_center.order and hidden",
         &[
             Some(strings(&["keep_awake", "wifi", "lock"])),

@@ -499,8 +499,8 @@ fn items_register_by_name_and_by_path() {
     let _ = std::fs::remove_dir_all(theme);
 }
 
-/// In English every tab's name does not fit the column: the header scrolls at the names' own
-/// widths, the tab chosen always in sight, and only what lies within the column is reached.
+/// In English every tab's name does not fit the panel: the header scrolls at the names' own
+/// widths, the tab chosen always in sight, and only what lies within the panel is reached.
 #[test]
 fn names_too_long_for_the_header_scroll_it() {
     let bus = Bus::start();
@@ -520,12 +520,12 @@ fn names_too_long_for_the_header_scroll_it() {
     wait_tray(&c, "the item", |t| t.items.len() == 1);
     c.action(Action::Notifications);
     c.wait_still();
-    let column = c.state().panel_expand.unwrap().column;
+    let panel = c.state().panel_rect.unwrap();
     let within = |tabs: &[subline_ipc::ButtonRect]| {
         assert!(
             tabs.iter()
-                .all(|t| t.rect[0] >= column[0] && t.rect[0] + t.rect[2] <= column[0] + column[2]),
-            "within the column {column:?}: {tabs:?}"
+                .all(|t| t.rect[0] >= panel[0] && t.rect[0] + t.rect[2] <= panel[0] + panel[2]),
+            "within the panel {panel:?}: {tabs:?}"
         );
     };
     let shown = |tab: &str| {
@@ -538,11 +538,11 @@ fn names_too_long_for_the_header_scroll_it() {
         tabs
     };
     let first = shown("notifications");
-    // The names go on past the column: the last is cut off at its pad.
+    // The names go on past the panel: the last is cut off at its pad.
     let end = |tabs: &[subline_ipc::ButtonRect]| {
         tabs.last().map(|t| (t.name.clone(), t.rect[0] + t.rect[2]))
     };
-    let pad = column[0] + column[2] - 8;
+    let pad = panel[0] + panel[2] - 8;
     assert_eq!(end(&first), Some(("tray".into(), pad)), "{first:?}");
     assert!(
         first
@@ -565,7 +565,7 @@ fn names_too_long_for_the_header_scroll_it() {
         "whole now: {tabs:?}"
     );
     assert!(
-        tabs[0].rect[0] == column[0] + 8
+        tabs[0].rect[0] == panel[0] + 8
             && tabs[0].name == "notifications"
             && tabs[0].rect[2] < first[0].rect[2],
         "the first cut off now: {tabs:?}"

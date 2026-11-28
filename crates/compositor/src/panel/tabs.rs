@@ -185,7 +185,7 @@ impl Panel {
         now: Instant,
     ) {
         let tabs = tabs(cx.settings, kit.providers, PanelKind::Notifications);
-        let Some(column) = self.column_rect(PanelKind::Notifications, cx, kit, paint) else {
+        let Some(column) = self.rect(PanelKind::Notifications, cx, kit, paint) else {
             return;
         };
         let needs = needs(paint, &tabs);

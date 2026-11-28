@@ -7,9 +7,7 @@ use smithay::{
     input::keyboard::Keysym,
     utils::{Logical, Point, Rectangle, Size},
 };
-use subline_calendar::{
-    Datelike, NaiveDate, NaiveDateTime, Occurrence, WEEKS, add_months, grid_start,
-};
+use subline_calendar::{Datelike, NaiveDate, Occurrence, WEEKS, add_months, grid_start};
 use subline_gesture::{VelocityTracker, projected};
 use subline_i18n::tr;
 
@@ -35,14 +33,14 @@ const CELL_H: i32 = 44;
 const DAY: i32 = 34;
 const DOT: i32 = 5;
 const DOTS: usize = 3;
-pub(super) const LIST_HEAD_H: i32 = 30;
+const LIST_HEAD_H: i32 = 30;
 pub(super) const ROW_H: i32 = 36;
 /// Rows of events under the month; the list keeps this height whatever the day.
 pub(super) const ROWS: usize = 4;
 const BAR_W: i32 = 4;
 const TIME_W: i32 = 92;
-/// Upcoming events are looked for this many days ahead, here and in the today column.
-pub(super) const AHEAD_DAYS: i64 = 14;
+/// Upcoming events are looked for this far ahead of today.
+pub(super) const AHEAD_DAYS: i64 = 15;
 const UPCOMING: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,19 +139,6 @@ pub(super) fn snap_month(from: f64, pos: f64, velocity: f64, decel_s: f64) -> f6
         .clamp(from - 1.0, from + 1.0)
 }
 
-/// What is not over at `from` and starts within `AHEAD_DAYS` of it, the first `n` by their start.
-pub(super) fn upcoming(agenda: &Agenda, from: NaiveDateTime, n: usize) -> Vec<&Occurrence> {
-    let until = from + subline_calendar::Duration::days(AHEAD_DAYS);
-    let mut next: Vec<&Occurrence> = agenda
-        .occurrences
-        .iter()
-        .filter(|o| (o.end > from || o.start >= from) && o.start < until)
-        .collect();
-    next.sort_by_key(|o| (o.start, !o.all_day));
-    next.truncate(n);
-    next
-}
-
 /// What a row's time says, on `day`: the start, or "~end" on the last day of one that began
 /// before, else all day.
 pub(super) fn time_of(o: &Occurrence, day: NaiveDate) -> String {
@@ -188,7 +173,14 @@ pub(super) fn list<'a>(agenda: &'a Agenda, day: NaiveDate, today: NaiveDate) -> 
     if events.is_empty() && day == today {
         let from = (today + subline_calendar::Duration::days(1))
             .and_time(subline_calendar::NaiveTime::MIN);
-        let next = upcoming(agenda, from, UPCOMING);
+        let until = (today + subline_calendar::Duration::days(AHEAD_DAYS))
+            .and_time(subline_calendar::NaiveTime::MIN);
+        let next: Vec<_> = agenda
+            .occurrences
+            .iter()
+            .filter(|o| o.start >= from && o.start < until)
+            .take(UPCOMING)
+            .collect();
         return if next.is_empty() {
             List::Nothing
         } else {
@@ -269,19 +261,8 @@ impl CalendarView {
         let (first, last) = (months[0].1, months[months.len() - 1].1);
         let from = grid_start(first.0, first.1).min(today);
         let to = (grid_start(last.0, last.1) + subline_calendar::Duration::days(7 * WEEKS as i64))
-            .max(today + subline_calendar::Duration::days(AHEAD_DAYS + 1));
+            .max(today + subline_calendar::Duration::days(AHEAD_DAYS));
         (from, to)
-    }
-
-    /// To `day`'s month with `day` picked.
-    pub(super) fn show(&mut self, day: NaiveDate) {
-        let today = today();
-        *self = Self {
-            month: Some((day.year(), day.month())),
-            chosen: (day != today).then_some(day),
-            wake: self.wake,
-            ..Default::default()
-        };
     }
 
     pub(super) fn animating(&self) -> bool {
@@ -335,61 +316,6 @@ impl CalendarView {
             }
         }
     }
-}
-
-/// An event's row as the list under the month draws it: its calendar's colour as a bar (none for
-/// a row that is no event), when, and its title.
-pub(super) fn event_row<R>(
-    paint: &mut crate::text::Paint,
-    renderer: &mut R,
-    scale: f64,
-    r: Rectangle<i32, Logical>,
-    when: &str,
-    title: String,
-    bar: Option<[u8; 4]>,
-) -> Vec<ShellElement<R>>
-where
-    R: crate::bake::Bake,
-{
-    let mut elements = Vec::new();
-    let mid = r.loc.y + r.size.h / 2;
-    let t = paint.label(when, FONT_SMALL, pal().muted, scale);
-    elements.extend(t.shell(
-        renderer,
-        Point::from((r.loc.x + BAR_W + 10, mid - t.size.h / 2)),
-        scale,
-        1.0,
-    ));
-    let title = if title.is_empty() && bar.is_some() {
-        tr!("calendar-untitled")
-    } else {
-        title
-    };
-    let x = r.loc.x + BAR_W + 10 + TIME_W;
-    let one = Block {
-        width: r.loc.x + r.size.w - x,
-        lines: 1,
-        bold: false,
-    };
-    let color = if bar.is_some() {
-        pal().white
-    } else {
-        pal().dim_cool
-    };
-    let t = paint.block(&title, FONT, color, scale, one);
-    elements.extend(t.shell(renderer, Point::from((x, mid - t.size.h / 2)), scale, 1.0));
-    if let Some(bar) = bar {
-        let mark = Rectangle::<i32, Logical>::new(
-            (r.loc.x, r.loc.y + 7).into(),
-            (BAR_W, r.size.h - 14).into(),
-        );
-        elements.extend(
-            paint
-                .rounded(mark.size, BAR_W / 2, bar, scale)
-                .shell(renderer, mark.loc, scale, 1.0),
-        );
-    }
-    elements
 }
 
 pub(super) fn size(cx: &Cx) -> Size<i32, Logical> {
@@ -787,8 +713,39 @@ impl super::Panel {
             ));
         }
         for ((o, when, title), r) in rows.into_iter().zip(&l.rows) {
-            let bar = o.map(|o| agenda.color(o));
-            elements.extend(event_row(paint, renderer, scale, *r, &when, title, bar));
+            let mid = r.loc.y + r.size.h / 2;
+            let t = paint.label(&when, FONT_SMALL, pal().muted, scale);
+            elements.extend(t.shell(
+                renderer,
+                Point::from((r.loc.x + BAR_W + 10, mid - t.size.h / 2)),
+                scale,
+                1.0,
+            ));
+            let title = if title.is_empty() && o.is_some() {
+                tr!("calendar-untitled")
+            } else {
+                title
+            };
+            let x = r.loc.x + BAR_W + 10 + TIME_W;
+            let one = Block {
+                width: r.loc.x + r.size.w - x,
+                lines: 1,
+                bold: false,
+            };
+            let color = if o.is_some() {
+                pal().white
+            } else {
+                pal().dim_cool
+            };
+            let t = paint.block(&title, FONT, color, scale, one);
+            elements.extend(t.shell(renderer, Point::from((x, mid - t.size.h / 2)), scale, 1.0));
+            if let Some(o) = o {
+                shapes.push((
+                    Rectangle::new((r.loc.x, r.loc.y + 7).into(), (BAR_W, r.size.h - 14).into()),
+                    BAR_W / 2,
+                    agenda.color(o),
+                ));
+            }
         }
         for (r, radius, color) in shapes {
             elements.extend(

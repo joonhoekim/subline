@@ -13,7 +13,7 @@ impl Subline {
         let here = self.here_at_hand()?;
         self.with_panel(&here, false, |panel, cx, kit, paint, _| {
             let layout = panel.cc_now(cx, kit, paint)?;
-            let rect = panel.panel_rect(PanelKind::ControlCenter, cx, kit, paint)?;
+            let rect = panel.rect(PanelKind::ControlCenter, cx, kit, paint)?;
             let origin = cx.viewport.loc;
             let at = |r: smithay::utils::Rectangle<i32, smithay::utils::Logical>| {
                 [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h]

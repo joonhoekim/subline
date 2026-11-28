@@ -71,9 +71,6 @@ pub struct Settings {
     pub dock_pinned: Vec<String>,
     /// `[home] hidden`: desktop file ids home's grid and search leave out.
     pub home_hidden: Vec<String>,
-    /// `[panel] clocks`: IANA time zones the widened notifications panel shows a clock for, in
-    /// order.
-    pub panel_clocks: Vec<String>,
     /// `[background] image`: a picture file's path; empty for the plain colour.
     pub background_image: String,
     /// `[touch] output`: the display an external (USB) touchscreen lies on, by connector
@@ -160,7 +157,6 @@ impl Default for Settings {
             grid_sizes: BTreeMap::new(),
             dock_pinned: Vec::new(),
             home_hidden: Vec::new(),
-            panel_clocks: Vec::new(),
             background_image: String::new(),
             touch_output: String::new(),
             shader_chain: Vec::new(),
@@ -331,7 +327,6 @@ impl Settings {
                 let list = match key.as_str() {
                     "dock.pinned" => Some(&mut settings.dock_pinned),
                     "home.hidden" => Some(&mut settings.home_hidden),
-                    "panel.clocks" => Some(&mut settings.panel_clocks),
                     _ => None,
                 };
                 if let Some(list) = list {

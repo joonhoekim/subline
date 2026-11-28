@@ -2,16 +2,15 @@
 
 mod calendar;
 mod clipboard;
-mod expand;
 mod files;
 mod media;
 pub(crate) mod monitor;
 mod ongoing;
+mod place;
 mod shell;
 pub(crate) use ongoing::Spot;
 mod tabs;
 mod timer;
-mod today;
 mod tray;
 
 use std::time::Instant;
@@ -22,7 +21,7 @@ use smithay::{
 };
 use subline_gesture::{TouchEvent, VelocityTracker};
 
-use expand::below;
+use place::below;
 use tabs::{banded, header_h, region_at, snap_tab, stepped, tab_header_elements, tab_step, tabs};
 
 pub use calendar::CalendarView;
@@ -158,10 +157,6 @@ pub enum Region {
     Strip,
     Header,
     Content,
-    /// Along the bottom, where the panel widens.
-    Handle,
-    /// The today column beside the tabs.
-    Today,
 }
 
 /// A finger on the open panel.
@@ -211,8 +206,6 @@ pub struct Panel {
     pub strip: ongoing::StripView,
     pub timer: timer::TimerView,
     pub files: FilesView,
-    expand: expand::Expand,
-    today: today::TodayView,
     /// The middle of its background, and of its outline where the look outlines cards.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
     edge: smithay::backend::renderer::element::solid::SolidColorBuffer,
@@ -525,7 +518,6 @@ impl Panel {
 
     /// The notifications panel opened on its notifications, as from their count in the top bar.
     pub fn open_notifications(&mut self, now: Instant, omega: f64) {
-        self.reopen(omega);
         self.tab = PageId::Notifications;
         self.slide = Slide::at(0.0);
         self.settle(PanelKind::Notifications, true, now, omega);
@@ -533,7 +525,6 @@ impl Panel {
 
     /// The notifications panel opened on `page`, the tab at `index`.
     pub fn open_tab(&mut self, page: PageId, index: usize, now: Instant, omega: f64) {
-        self.reopen(omega);
         self.tab = page;
         self.slide = Slide::at(index as f64);
         self.settle(PanelKind::Notifications, true, now, omega);
@@ -567,23 +558,12 @@ impl Panel {
             TouchEvent::Down { slot, x, y } => {
                 let pos = cx.at(x, y);
                 match self
-                    .rects(kind, cx, kit, paint)
-                    .filter(|r| r.panel.to_f64().contains(pos))
+                    .rect(kind, cx, kit, paint)
+                    .filter(|r| r.to_f64().contains(pos))
                 {
-                    Some(rects) => {
+                    Some(rect) => {
                         let strip = self.strip_h(kind, cx, kit);
-                        let region = match rects {
-                            r if r.handle.is_some_and(|h| h.to_f64().contains(pos)) => {
-                                Region::Handle
-                            }
-                            r if r.today.is_some()
-                                && pos.x >= (r.column.loc.x + r.column.size.w) as f64 =>
-                            {
-                                Region::Today
-                            }
-                            r => region_at(r.column, strip, header_h(count), pos),
-                        };
-                        self.wide_grab(now);
+                        let region = region_at(rect, strip, header_h(count), pos);
                         let (from, target) = self.grab(now);
                         let mut pull = VelocityTracker::new(cx.config.velocity_window_us);
                         pull.push(t_us, from);
@@ -618,7 +598,6 @@ impl Panel {
             }
             TouchEvent::Cancel => {
                 self.pull = None;
-                self.wide_resume(now, omega);
                 let finger = self.finger.take();
                 if let Some(finger) = finger {
                     self.resume(finger.target, now, omega);
@@ -688,7 +667,7 @@ impl Panel {
                 ..finger
             });
             let w = self
-                .column_rect(kind, cx, kit, paint)
+                .rect(kind, cx, kit, paint)
                 .map_or(1.0, |r| r.size.w.max(1) as f64);
             let pulled = from - d.x / w;
             if let Some(swipe) = &mut self.swipe {
@@ -725,7 +704,6 @@ impl Panel {
         if !finger.moved {
             self.resume(finger.target, now, omega);
         }
-        self.wide_resume(now, omega);
         if let Some(from) = finger.switching {
             let velocity = self.swipe.take().map_or(0.0, |s| s.velocity());
             let pos = self.slide.value(now);
@@ -736,7 +714,7 @@ impl Panel {
         }
         if finger.region == Region::Header && !finger.moved {
             if count > 1
-                && let Some(rect) = self.column_rect(kind, cx, kit, paint)
+                && let Some(rect) = self.rect(kind, cx, kit, paint)
             {
                 let header = tabs::header(
                     paint,
@@ -779,18 +757,15 @@ impl Panel {
         let Some(kind) = self.kind else { return false };
         let page = self.page_of(kind);
         if !self
-            .panel_rect(kind, cx, kit, paint)
+            .rect(kind, cx, kit, paint)
             .is_some_and(|r| r.to_f64().contains(pos))
         {
             return false;
         }
-        let rect = self.column_rect(kind, cx, kit, paint);
+        let rect = self.rect(kind, cx, kit, paint);
         let strip = self.strip_h(kind, cx, kit);
         let over = |r: Rectangle<i32, Logical>| r.to_f64().contains(pos);
-        let today = self.rects(kind, cx, kit, paint).and_then(|r| r.today);
-        let taken = if today.is_some_and(over) {
-            self.today_input(cx, kit, paint, PageInput::Scroll { pos, delta })
-        } else if rect.is_some_and(|r| over(Rectangle::new(r.loc, (r.size.w, strip).into()))) {
+        let taken = if rect.is_some_and(|r| over(Rectangle::new(r.loc, (r.size.w, strip).into()))) {
             self.strip_input(cx, kit, paint, PageInput::Scroll { pos, delta })
         } else {
             self.page_rect(page, cx, kit, paint).is_some_and(over)
@@ -815,8 +790,6 @@ impl Panel {
         match region {
             Region::Strip => self.strip_input(cx, kit, paint, input),
             Region::Content => self.page_input(page, cx, kit, paint, input),
-            Region::Handle => self.handle_input(cx, input),
-            Region::Today => self.today_input(cx, kit, paint, input),
             Region::Header => false,
         }
     }
@@ -834,9 +807,6 @@ impl Panel {
         let Some(kind) = self.kind.filter(|k| self.is_open(*k)) else {
             return false;
         };
-        if self.expand_key(kind, cx, sym, mods) {
-            return true;
-        }
         let tabs = tabs(cx.settings, kit.providers, kind);
         if tabs.len() > 1
             && let Some((step, wraps)) = tab_step(sym, mods)
@@ -871,14 +841,12 @@ impl Panel {
         let Some(kind) = self.kind else {
             return elements;
         };
-        let (Some(rects), Some(content)) = (
-            self.rects(kind, cx, kit, draw.paint),
+        let (Some(panel), Some(content)) = (
+            self.rect(kind, cx, kit, draw.paint),
             self.content_rect(kind, cx, kit, draw.paint),
         ) else {
             return elements;
         };
-        let (panel, column) = (rects.panel, rects.column);
-        elements.extend(self.expand_elements(cx, kit, draw, rects));
         let tabs = tabs(cx.settings, kit.providers, kind);
         let strip = self.strip_h(kind, cx, kit);
         let pos = if tabs.len() > 1 {
@@ -893,7 +861,7 @@ impl Panel {
         if (pos - at as f64).abs() < crate::motion::SETTLED {
             elements.extend(self.page_elements(tabs[at], cx, kit, draw, content));
         } else {
-            let max_h = expand::page_max_h(kind, cx, header_h(tabs.len()) + strip);
+            let max_h = place::page_max_h(cx, header_h(tabs.len()) + strip);
             self.clip = Some(content);
             let clip = content.to_physical_precise_round(draw.scale);
             for (i, page) in tabs
@@ -911,7 +879,7 @@ impl Panel {
             self.clip = None;
         }
         if strip > 0 {
-            elements.extend(self.strip_elements(cx, kit, draw, column));
+            elements.extend(self.strip_elements(cx, kit, draw, panel));
         }
         let Draw {
             renderer,
@@ -925,7 +893,7 @@ impl Panel {
                 paint,
                 renderer,
                 scale,
-                below(column, strip),
+                below(panel, strip),
                 &tabs,
                 pos,
                 self.header.value(cx.frame),

@@ -30,7 +30,7 @@ impl Subline {
         self.with_panel(&here, false, |panel, cx, kit, paint, _| {
             let pages = tabs(cx.settings, kit.providers, PanelKind::Notifications);
             let Some(rect) = panel
-                .column_rect(PanelKind::Notifications, cx, kit, paint)
+                .rect(PanelKind::Notifications, cx, kit, paint)
                 .filter(|_| pages.len() > 1)
             else {
                 return Vec::new();
@@ -57,6 +57,16 @@ impl Subline {
         })
     }
 
+    /// The notifications panel at hand while it is out, from the display's corner, for IPC.
+    pub fn panel_rect_state(&mut self) -> Option<[i32; 4]> {
+        let here = self.here_at_hand()?;
+        self.with_panel(&here, false, |panel, cx, kit, paint, _| {
+            let r = panel.rect(PanelKind::Notifications, cx, kit, paint)?;
+            let origin = cx.viewport.loc;
+            Some([r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h])
+        })
+    }
+
     /// The strip's rows and buttons on the open notifications panel at hand, for IPC.
     pub fn panel_ongoing_state(&mut self) -> Vec<subline_ipc::ButtonRect> {
         let Some(here) = self
@@ -66,7 +76,7 @@ impl Subline {
             return Vec::new();
         };
         self.with_panel(&here, false, |panel, cx, kit, paint, _| {
-            match panel.column_rect(PanelKind::Notifications, cx, kit, paint) {
+            match panel.rect(PanelKind::Notifications, cx, kit, paint) {
                 Some(rect) => panel.strip_hits(cx, kit, paint, rect),
                 None => Vec::new(),
             }
@@ -149,7 +159,7 @@ impl Subline {
         self.with_panel(here, false, |panel, cx, kit, paint, _| {
             panel.kind.is_some_and(|kind| {
                 panel
-                    .panel_rect(kind, cx, kit, paint)
+                    .rect(kind, cx, kit, paint)
                     .is_some_and(|r| r.to_f64().contains(at))
             })
         })
@@ -174,8 +184,7 @@ impl Subline {
         let tabs = self.panel_tabs(PanelKind::Notifications);
         for panel in self.panels_mut() {
             panel.tabs_tick(&tabs, now);
-            let in_sight = panel.sees_page(&tabs, PageId::Calendar, now)
-                || (panel.shown(PanelKind::Notifications) && panel.tab == PageId::Calendar);
+            let in_sight = panel.sees_page(&tabs, PageId::Calendar, now);
             panel.calendar_tick(in_sight, now);
             panel.clips.tick(now);
             let shown = panel.shown(PanelKind::Notifications);
@@ -183,9 +192,6 @@ impl Subline {
             panel.files.tick(shown, panel.tab == PageId::Files, now);
             if !shown {
                 panel.strip = Default::default();
-            }
-            if !shown && !panel.wants(PanelKind::Notifications) {
-                panel.expand_forget();
             }
         }
         for here in (0..self.displays.list.len())
@@ -195,7 +201,6 @@ impl Subline {
         {
             self.with_panel(&here, false, |panel, cx, kit, paint, _| {
                 panel.strip_tick(cx, kit, now);
-                panel.expand_tick(cx, now);
                 panel.header_tick(cx, kit, paint, now);
             });
         }
@@ -252,9 +257,6 @@ impl Subline {
         } else {
             Vec::new()
         };
-        if shown {
-            calendars.extend(self.panels().filter_map(|p| p.today_days(now)));
-        }
         // The own lock screen shows today, and the battery.
         let lock = self.lock.own() && !self.power.display_off;
         if lock && let Some(day) = crate::lock::today() {
@@ -278,8 +280,6 @@ impl Subline {
                     || p.strip.animating()
                     || p.timer.animating()
                     || p.files.animating()
-                    || p.wide_moving()
-                    || p.today.animating()
                     || p.header_moving()
             })
             || self.tray_animating()
@@ -288,36 +288,6 @@ impl Subline {
     /// `y` is logical.
     pub fn panel_reveal_at(&mut self, kind: PanelKind, y: f64) -> Option<f64> {
         self.with_panel_here(|panel, cx, kit, paint| panel.reveal_at(kind, cx, kit, paint, y))
-    }
-
-    /// The notifications panel at hand widened or back, or out widened.
-    pub fn panel_toggle_expand(&mut self) {
-        self.with_panel_here(|panel, cx, _, _| panel.toggle_expand(cx));
-        self.shell_changed();
-    }
-
-    /// The notifications panel at hand following a pull from the top edge at `y` (logical).
-    pub fn panel_edge_drag(&mut self, y: f64) {
-        self.with_panel_here(|panel, cx, kit, paint| {
-            panel.edge_drag(PanelKind::Notifications, cx, kit, paint, y)
-        });
-    }
-
-    /// The pull from the top let go at `speed` (logical px/s): true if it was widening the
-    /// panel, which then stays out.
-    pub fn panel_edge_release(&mut self, speed: f64) -> bool {
-        self.with_panel_here(|panel, cx, _, _| panel.edge_release(cx, speed))
-            .unwrap_or(false)
-    }
-
-    /// The handle and the today column on the notifications panel at hand, for IPC.
-    pub fn panel_expand_state(&mut self) -> Option<subline_ipc::PanelExpandState> {
-        let here = self
-            .here_at_hand()
-            .filter(|_| self.desk().shell.panel.shown(PanelKind::Notifications))?;
-        self.with_panel(&here, false, |panel, cx, kit, paint, _| {
-            panel.expand_state(cx, kit, paint)
-        })
     }
 
     /// The notifications panel opened on its notifications, as from their count in the top bar.

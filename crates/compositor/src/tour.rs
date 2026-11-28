@@ -553,8 +553,8 @@ impl Tour {
 }
 
 impl Subline {
-    /// The shell as the tour reads it at `now`.
-    pub fn tour_facts(&self, now: std::time::Instant) -> Facts {
+    /// The shell as the tour reads it.
+    pub fn tour_facts(&self) -> Facts {
         let layout = self.layout();
         let active = layout.active_window();
         let cells = layout.cells();
@@ -581,7 +581,6 @@ impl Subline {
                 PanelKind::Notifications => "notifications".to_owned(),
                 PanelKind::Clipboard => "clipboard".to_owned(),
             }),
-            panel_wide: panel.is_open(PanelKind::Notifications) && panel.widened(now),
             detail: panel.cc.detail_shown().is_some(),
             osk: self.osk.is_up(),
             hangul: self.osk_hangul(),
@@ -696,14 +695,18 @@ impl Subline {
         tracing::info!(chapter = chapters()[chapter].id, step, "tour");
         // Taken now, the first login's offer has nothing more to offer.
         self.notes_withdraw_asking(&subline_tutorial::words().offer);
-        let now = std::time::Instant::now();
-        let facts = self.tour_facts(now);
-        self.tour.walk = Some(Walk::start_at(chapter, step, &facts, now));
+        let facts = self.tour_facts();
+        self.tour.walk = Some(Walk::start_at(
+            chapter,
+            step,
+            &facts,
+            std::time::Instant::now(),
+        ));
         self.tour.progress = Progress::load(&Progress::path()).unwrap_or_default();
         self.tour.output = Some(output);
         self.tour.hold = None;
         self.tour.made_from = None;
-        self.tour_tick(now);
+        self.tour_tick(std::time::Instant::now());
         self.request_redraw();
     }
 
@@ -798,7 +801,7 @@ impl Subline {
             return;
         }
         if let Some(button) = self.tour.pressed.take() {
-            let facts = self.tour_facts(now);
+            let facts = self.tour_facts();
             match button {
                 Button::Next | Button::Skip => {
                     if button == Button::Next {
@@ -834,7 +837,7 @@ impl Subline {
         {
             self.tour.output = self.current_output().or(self.main_output()).cloned();
         }
-        let facts = self.tour_facts(now);
+        let facts = self.tour_facts();
         let Some(walk) = &mut self.tour.walk else {
             return;
         };
@@ -984,7 +987,7 @@ impl Subline {
     }
 
     pub fn tour_state(&mut self) -> Option<TutorialState> {
-        let facts = self.tour_facts(std::time::Instant::now());
+        let facts = self.tour_facts();
         let walk = self.tour.walk.as_ref()?;
         let met = walk.met(&facts);
         let content = self.tour.content.clone()?;

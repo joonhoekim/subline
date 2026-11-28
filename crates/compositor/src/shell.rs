@@ -287,10 +287,7 @@ impl Subline {
             TopZone::Center { .. } => EdgeAction::Notifications,
             TopZone::Right => EdgeAction::ControlCenter,
         }));
-        let height = self.extent(subline_gesture::Axis::Vertical);
-        let widened = self.panel_edge_release(velocity * height);
         match (outcome, zone, action) {
-            _ if widened => {}
             (EdgeOutcome::Tap, Some(zone), _) => self.top_tap(zone, action),
             (_, _, Some(EdgeAction::Zoom)) => match outcome {
                 EdgeOutcome::Overview => self.set_view(View::Overview),
@@ -303,6 +300,7 @@ impl Subline {
                 };
                 let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
                 if self.desk().shell.panel.shown(kind) {
+                    let height = self.extent(subline_gesture::Axis::Vertical);
                     let reveal_velocity = crate::gesture::carried(
                         |p| self.panel_reveal_at(kind, p * height),
                         progress,
@@ -356,9 +354,7 @@ impl Subline {
             return;
         };
         let finger = progress * self.extent(subline_gesture::Axis::Vertical);
-        if kind == PanelKind::Notifications {
-            self.panel_edge_drag(finger);
-        } else if let Some(reveal) = self.panel_reveal_at(kind, finger) {
+        if let Some(reveal) = self.panel_reveal_at(kind, finger) {
             self.desk_mut().shell.panel.drag(kind, reveal);
         }
     }

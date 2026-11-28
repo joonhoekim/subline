@@ -200,16 +200,6 @@ pub fn edit_dock_pinned(text: &str, apps: &[String]) -> Result<String, String> {
     edit_list(text, "dock", "pinned", (!apps.is_empty()).then_some(apps))
 }
 
-/// `text` with the panel's world clocks set; with none the key goes.
-pub fn edit_panel_clocks(text: &str, zones: &[String]) -> Result<String, String> {
-    edit_list(
-        text,
-        "panel",
-        "clocks",
-        (!zones.is_empty()).then_some(zones),
-    )
-}
-
 /// `text` with the apps home leaves out set; with none the key goes.
 pub fn edit_home_hidden(text: &str, apps: &[String]) -> Result<String, String> {
     edit_list(text, "home", "hidden", (!apps.is_empty()).then_some(apps))

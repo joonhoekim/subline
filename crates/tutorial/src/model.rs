@@ -59,8 +59,6 @@ pub enum Cond {
     NotView(String),
     Whole,
     Panel(String),
-    /// The notifications panel widened all the way.
-    PanelWide,
     Detail,
     Osk,
     NotOsk,
@@ -97,7 +95,6 @@ impl Cond {
         Some(match text.split_once(':') {
             Some(("view", v @ ("home" | "overview" | "cell"))) => Cond::View(v.into()),
             Some(("view", v @ ("!home" | "!overview" | "!cell"))) => Cond::NotView(v[1..].into()),
-            Some(("panel", "wide")) => Cond::PanelWide,
             Some(("panel", p @ ("control-center" | "notifications"))) => Cond::Panel(p.into()),
             Some(("more", "windows")) => Cond::MoreWindows,
             Some(("fewer", "windows")) => Cond::FewerWindows,
@@ -134,7 +131,6 @@ impl Cond {
             Cond::NotView(v) => now.view != *v,
             Cond::Whole => now.whole,
             Cond::Panel(p) => now.panel.as_deref() == Some(p),
-            Cond::PanelWide => now.panel_wide,
             Cond::Detail => now.detail,
             Cond::Osk => now.osk,
             Cond::NotOsk => !now.osk,
@@ -178,8 +174,6 @@ pub struct Facts {
     pub whole: bool,
     /// "control-center", "notifications", or another panel's name.
     pub panel: Option<String>,
-    /// The notifications panel is open and widened all the way.
-    pub panel_wide: bool,
     pub detail: bool,
     pub osk: bool,
     pub hangul: bool,
