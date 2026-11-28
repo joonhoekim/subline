@@ -2245,6 +2245,7 @@ dependencies = [
  "subline-calendar",
  "subline-color",
  "subline-config",
+ "subline-countdown",
  "subline-desktop",
  "subline-geom",
  "subline-gesture",

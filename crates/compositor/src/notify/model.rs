@@ -575,6 +575,26 @@ impl Subline {
         self.notes_post_with(app, summary, body, icon, Vec::new(), None, Level::Critical);
     }
 
+    /// As `notes_alarm`, asking as `notes_post_asking` does.
+    pub fn notes_alarm_asking(
+        &mut self,
+        app: &str,
+        summary: &str,
+        body: &str,
+        actions: Vec<(String, String)>,
+        answer: fn(&mut Subline, &str),
+    ) {
+        self.notes_post_with(
+            app,
+            summary,
+            body,
+            None,
+            actions,
+            Some(answer),
+            Level::Critical,
+        );
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn notes_post_with(
         &mut self,

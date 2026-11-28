@@ -214,6 +214,27 @@ pub enum Request {
     ClipboardPick(usize),
     /// Where the compositor's memory is, now.
     Mem,
+    /// The timers and the stopwatch, as the timer tab works them; the state's `ongoing` lists
+    /// them.
+    Countdown(CountdownCommand),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CountdownCommand {
+    /// A timer from now for this long; answered with its id.
+    Timer {
+        ms: u64,
+    },
+    /// Timer `id`, by the id `ongoing` gives it.
+    Pause(u32),
+    Resume(u32),
+    Cancel(u32),
+    /// From nothing, or on from where it was paused.
+    StopwatchStart,
+    StopwatchPause,
+    /// Back to nothing.
+    StopwatchReset,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

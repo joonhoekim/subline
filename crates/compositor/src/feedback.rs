@@ -28,10 +28,15 @@ pub enum Cue {
     Key(Class, Option<KeyId>),
     /// The volume was set.
     VolumeChange,
+    /// A timer ran out.
+    TimeUp,
 }
 
 /// The theme sound of a volume change.
 pub const VOLUME_CHANGE: &str = "audio-volume-change";
+
+/// The theme sound of a timer run out.
+pub const TIME_UP: &str = "alarm-clock-elapsed";
 
 /// One way a cue is given: what it is called on the event, and whether the settings let it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -175,6 +180,18 @@ impl Cue {
                 name: VOLUME_CHANGE,
                 on: settings.flag("sound.volume_feedback"),
             }],
+            // An alarm the owner set: heard whatever the feedback sounds are set to.
+            Self::TimeUp => vec![
+                Out::Haptic {
+                    name: "double",
+                    pattern: Some(Pattern::Double),
+                    on: haptics,
+                },
+                Out::Sound {
+                    name: TIME_UP,
+                    on: true,
+                },
+            ],
         }
     }
 }

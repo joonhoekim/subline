@@ -165,7 +165,20 @@ impl Subline {
 }
 
 impl Subline {
+    /// The recording, the timers and the stopwatch, the notifications telling their progress.
     fn ongoing_state(&self) -> Vec<subline_ipc::Ongoing> {
-        self.notes_ongoing().collect()
+        let now = std::time::Instant::now();
+        let recording = self.screencast.since().map(|since| subline_ipc::Ongoing {
+            kind: subline_ipc::OngoingKind::Recording,
+            id: 0,
+            text: subline_i18n::tr!("screencast-app"),
+            value: since.map_or(0, |s| now.saturating_duration_since(s).as_secs()),
+            paused: false,
+        });
+        recording
+            .into_iter()
+            .chain(self.countdowns_ongoing())
+            .chain(self.notes_ongoing())
+            .collect()
     }
 }

@@ -11,6 +11,7 @@ mod chooser;
 mod clipboard;
 mod color;
 mod control_center;
+mod countdowns;
 mod cursor;
 mod displays;
 mod dnd;
@@ -351,6 +352,7 @@ fn start_shell(
         if restart::restarted_locked() {
             state.power_event(subline_power::Event::Lock);
         }
+        state.countdowns_start();
     }
     if args.greeter {
         state.power_greeter(args.headless.is_none() && args.place.seat.is_none());

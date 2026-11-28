@@ -259,6 +259,16 @@ screenshot-app = 스크린샷
 screenshot-saved = 스크린샷을 저장했어요
 screenshot-failed = 스크린샷을 저장하지 못했어요
 
+## 타이머
+
+timer-app = 타이머
+timer-minutes = 타이머 { $minutes }분
+timer-seconds = 타이머 { $seconds }초
+timer-minutes-seconds = 타이머 { $minutes }분 { $seconds }초
+timer-done = { $name } 끝
+timer-again = 다시
+stopwatch = 스톱워치
+
 ## 로그인 화면
 
 greeter-user = 사용자

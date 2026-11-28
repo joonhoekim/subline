@@ -110,7 +110,8 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::SendToGrid { .. }
         | Request::Drawer(_)
         | Request::Perform(_)
-        | Request::DrawerButton { .. } => Kind::Shell,
+        | Request::DrawerButton { .. }
+        | Request::Countdown(_) => Kind::Shell,
         Request::Perf(_)
         | Request::Screenshot { .. }
         | Request::Shot { .. }
@@ -465,6 +466,9 @@ impl Subline {
             }
             Request::Perf(command) => self.perf_request(command).map(Response::Perf),
             Request::Mem => Ok(Response::Mem(self.mem_status())),
+            Request::Countdown(command) => self
+                .countdown_command(command)
+                .map(|id| id.map_or(Response::Handled, Response::Timer)),
             Request::PadLog(command) => self.pad_log_request(command).map(Response::PadLog),
             Request::Preset(command) => self.preset_request(command).map(Response::Presets),
             Request::Restart => {

@@ -259,6 +259,16 @@ screenshot-app = Screenshot
 screenshot-saved = Screenshot saved
 screenshot-failed = Couldn't save the screenshot
 
+## Timers
+
+timer-app = Timer
+timer-minutes = Timer { $minutes } min
+timer-seconds = Timer { $seconds } s
+timer-minutes-seconds = Timer { $minutes } min { $seconds } s
+timer-done = { $name }: time's up
+timer-again = Again
+stopwatch = Stopwatch
+
 ## The login screen
 
 greeter-user = User

@@ -75,6 +75,8 @@ pub enum Response {
         size: [u32; 2],
     },
     Mem(MemStatus),
+    /// The timer started, by its id.
+    Timer(u32),
     /// The backlight now, the dimmest the slider and keys reach, and its range's top, in its own
     /// units.
     Backlight {
