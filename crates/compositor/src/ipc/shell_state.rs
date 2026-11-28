@@ -77,6 +77,7 @@ impl Subline {
             overview_hits: self.overview_hits(),
             text_input: self.text_input_state(),
             notification_list,
+            ongoing: self.ongoing_state(),
             banner,
             home_bakes: self.home.bakes,
             empty: self.empty_state().map(str::to_owned),
@@ -160,5 +161,11 @@ impl Subline {
             drawers: self.drawers_state(),
             drawer_drop: None,
         }
+    }
+}
+
+impl Subline {
+    fn ongoing_state(&self) -> Vec<subline_ipc::Ongoing> {
+        self.notes_ongoing().collect()
     }
 }

@@ -386,16 +386,16 @@ pub fn notes_width(view: Rectangle<i32, Logical>) -> i32 {
     note_w(view) + 2 * LIST_PAD
 }
 
-/// The banner on the display `cx` is made for: the note, where it is, its card.
+/// The banner on the display `cx` is made for: its note's id, where it is, its card.
 pub(super) fn banner_layout(
     cx: &Cx,
     notes: &Notes,
     paint: &mut Paint,
-) -> Option<(usize, Rectangle<i32, Logical>, CardLayout)> {
+) -> Option<(u32, Rectangle<i32, Logical>, CardLayout)> {
     let banner = notes.banner.as_ref()?;
-    let index = notes.list.iter().position(|n| n.id == banner.id)?;
-    let (rect, layout) = banner_place(cx, &notes.list[index], banner.reveal.value(cx.frame), paint);
-    Some((index, rect, layout))
+    let note = notes.find(banner.id)?;
+    let (rect, layout) = banner_place(cx, note, banner.reveal.value(cx.frame), paint);
+    Some((banner.id, rect, layout))
 }
 
 /// Where a banner showing `note` stands, `reveal` of the way down.
@@ -856,10 +856,12 @@ impl Subline {
         self.parts(here, |p| {
             let mut elements = Vec::new();
             let stamps = p.notes.stamps;
-            if let Some((index, rect, layout)) = banner_layout(&p.cx, p.notes, p.paint) {
-                let alpha = fade(p.notes.list[index].x.value(p.cx.frame), rect.size.w);
+            if let Some((id, rect, layout)) = banner_layout(&p.cx, p.notes, p.paint)
+                && let Some(note) = p.notes.find_mut(id)
+            {
+                let alpha = fade(note.x.value(p.cx.frame), rect.size.w);
                 elements.extend(card_elements(
-                    &mut p.notes.list[index],
+                    note,
                     stamps,
                     &mut crate::surfaces::draw!(p, renderer, scale),
                     p.cx.frame,

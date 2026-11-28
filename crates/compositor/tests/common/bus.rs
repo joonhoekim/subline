@@ -78,6 +78,19 @@ impl Bus {
         body: &str,
         actions: &str,
     ) -> u32 {
+        self.notify_hinted(app, replaces, summary, body, actions, "{}")
+    }
+
+    /// With `hints` as gdbus writes a dictionary: `{'value': <int32 40>}`.
+    pub fn notify_hinted(
+        &self,
+        app: &str,
+        replaces: u32,
+        summary: &str,
+        body: &str,
+        actions: &str,
+        hints: &str,
+    ) -> u32 {
         let args = [
             app,
             &replaces.to_string(),
@@ -85,7 +98,7 @@ impl Bus {
             summary,
             body,
             actions,
-            "{}",
+            hints,
             "--",
             "-1",
         ];

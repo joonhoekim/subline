@@ -74,6 +74,19 @@ impl Server {
                 .and_then(|v| v.downcast_ref::<bool>().ok())
                 .unwrap_or(false)
         };
+        // Volume and brightness scripts send a value with these to stand in for an OSD.
+        let synchronous = [
+            "synchronous",
+            "x-canonical-private-synchronous",
+            "private-synchronous",
+        ]
+        .iter()
+        .any(|key| hints.contains_key(*key));
+        let progress = hints
+            .get("value")
+            .and_then(int)
+            .filter(|_| !synchronous)
+            .map(|v| v.clamp(0, 100) as u8);
         let now = Instant::now();
         let image = ["image-data", "image_data", "icon_data"]
             .iter()
@@ -102,6 +115,7 @@ impl Server {
             transient: flag("transient"),
             resident: flag("resident"),
             urgent: false,
+            progress,
             expires: (expire_timeout > 0)
                 .then(|| now + Duration::from_millis(expire_timeout as u64)),
             arrived: now,
@@ -121,6 +135,21 @@ impl Server {
     fn get_server_information(&self) -> (&'static str, &'static str, &'static str, &'static str) {
         ("subline", "subline", env!("CARGO_PKG_VERSION"), "1.2")
     }
+}
+
+/// A hint's integer, whichever width the app sent it in.
+fn int(value: &OwnedValue) -> Option<i64> {
+    let wide = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+    value
+        .downcast_ref::<i32>()
+        .map(i64::from)
+        .or_else(|_| value.downcast_ref::<u32>().map(i64::from))
+        .or_else(|_| value.downcast_ref::<i64>())
+        .or_else(|_| value.downcast_ref::<u64>().map(wide))
+        .or_else(|_| value.downcast_ref::<i16>().map(i64::from))
+        .or_else(|_| value.downcast_ref::<u16>().map(i64::from))
+        .or_else(|_| value.downcast_ref::<u8>().map(i64::from))
+        .ok()
 }
 
 impl Subline {
@@ -200,21 +229,28 @@ impl Subline {
                 );
                 let critical = note.critical;
                 let was = self.notes_places(now);
-                for gone in self.notes.add(note) {
-                    self.notes_closed(gone.id, 1);
-                }
+                let (listed, banner) = match self.notes.add(note) {
+                    Added::Listed(gone) => {
+                        for gone in gone {
+                            self.notes_closed(gone.id, 1);
+                        }
+                        (true, true)
+                    }
+                    Added::Ongoing => (false, critical),
+                    Added::Changed => (false, false),
+                };
                 if let Some(was) = was {
                     self.layouts_changed();
                     self.notes_slide_from(was);
                 }
-                if show {
+                if show && banner {
                     if let Some(until) =
                         self.notes
                             .banner_up(id, critical, now, self.recognizer.config.spring_omega)
                     {
                         self.wake_at(until);
                     }
-                } else if self.notes.list[0].transient {
+                } else if listed && self.notes.list[0].transient {
                     self.notes_remove(id, 1);
                 }
                 if let Some(at) = wake {

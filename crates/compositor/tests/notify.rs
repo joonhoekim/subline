@@ -729,3 +729,105 @@ fn a_click_on_a_banner_is_the_banners_not_the_windows_under_it() {
         "nor the wheel"
     );
 }
+
+fn ongoing(compositor: &Compositor) -> Vec<(u32, u64)> {
+    compositor
+        .state()
+        .ongoing
+        .iter()
+        .map(|o| (o.id, o.value))
+        .collect()
+}
+
+/// A notification with a `value` hint is something under way: apart from the list, changed in
+/// place, without a banner; told it is done, it heads the list with one.
+#[test]
+fn progress_is_ongoing_and_changes_in_place_until_done() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let mut monitor = bus.monitor();
+    let mail = bus.notify_as("Mail", 0, "Mail", "from Ann", "[]");
+    let a = bus.notify_hinted("Files", 0, "a.iso", "", "[]", "{'value': <int32 10>}");
+    let b = bus.notify_hinted("Files", 0, "b.iso", "", "[]", "{'value': <uint32 20>}");
+    wait_for("both under way", || {
+        (ongoing(&compositor) == [(a, 10), (b, 20)]).then_some(())
+    });
+    let state = compositor.state();
+    assert_eq!(
+        state
+            .notification_list
+            .iter()
+            .map(|n| n.id)
+            .collect::<Vec<_>>(),
+        [mail],
+        "not in the list"
+    );
+    assert!(
+        state
+            .ongoing
+            .iter()
+            .all(|o| o.kind == subline_ipc::OngoingKind::Progress)
+    );
+    assert_ne!(state.banner, Some(a));
+    assert_ne!(state.banner, Some(b));
+
+    bus.notify_hinted("Files", a, "a.iso", "", "[]", "{'value': <int32 150>}");
+    wait_for("a moved on", || {
+        (ongoing(&compositor) == [(a, 100), (b, 20)]).then_some(())
+    });
+    assert_ne!(compositor.state().banner, Some(a), "no banner for a change");
+
+    bus.notify(b, "b.iso", "downloaded", "[]");
+    wait_for("b done", || {
+        let state = compositor.state();
+        (state.notification_list.first().map(|n| n.id) == Some(b)).then_some(state)
+    });
+    assert_eq!(ongoing(&compositor), [(a, 100)]);
+    wait_for("its banner", || {
+        (compositor.state().banner == Some(b)).then_some(())
+    });
+
+    bus.gdbus("CloseNotification", &[&a.to_string()]).unwrap();
+    signals(
+        &mut monitor,
+        &[&format!("NotificationClosed (uint32 {a}, uint32 3)")],
+    );
+    assert!(compositor.state().ongoing.is_empty());
+}
+
+/// A volume script's synchronous note is an ordinary one; a transient progress note stays
+/// though it has no banner.
+#[test]
+fn a_synchronous_value_is_ordinary_and_transient_progress_stays() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let volume = bus.notify_hinted(
+        "volume",
+        0,
+        "Volume",
+        "",
+        "[]",
+        "{'value': <int32 40>, 'x-canonical-private-synchronous': <'volume'>}",
+    );
+    let copy = bus.notify_hinted(
+        "Files",
+        0,
+        "Copying",
+        "",
+        "[]",
+        "{'value': <int32 5>, 'transient': <true>}",
+    );
+    // Sent after, so handled after.
+    let after = bus.notify_as("Mail", 0, "Mail", "from Ann", "[]");
+    wait_for("the last", || {
+        compositor
+            .state()
+            .notification_list
+            .iter()
+            .any(|n| n.id == after)
+            .then_some(())
+    });
+    let state = compositor.state();
+    assert!(state.notification_list.iter().any(|n| n.id == volume));
+    assert_eq!(ongoing(&compositor), [(copy, 5)], "still under way");
+}

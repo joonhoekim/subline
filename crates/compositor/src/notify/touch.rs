@@ -67,10 +67,9 @@ impl crate::panel::Panel {
         match event {
             TouchEvent::Down { slot, x, y } => {
                 let pos = cx.at(x, y);
-                let Some((index, _, _)) = banner_layout(cx, notes, paint) else {
+                let Some((id, _, _)) = banner_layout(cx, notes, paint) else {
                     return;
                 };
-                let id = notes.list[index].id;
                 let from = notes.banner.as_mut().map_or(1.0, |b| b.reveal.grab(now).0);
                 let track = TouchTrack::new(slot, pos, cx.config.velocity_window_us);
                 self.notes.touch = Some(NoteTouch {
@@ -98,7 +97,7 @@ impl crate::panel::Panel {
                 match touch.track.axis {
                     Some(Axis::Horizontal) => {
                         touch.track.velocity.push(t_us, d.x);
-                        if let Some(note) = notes.list.iter_mut().find(|n| Some(n.id) == id) {
+                        if let Some(note) = id.and_then(|id| notes.find_mut(id)) {
                             note.x.hold(d.x);
                         }
                     }
@@ -562,7 +561,7 @@ impl crate::panel::Panel {
 fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, velocity: f64, now: Instant) {
     let (omega, w) = (cx.config.spring_omega, note_w(cx.viewport) as f64);
     let fast = velocity.abs() / cx.mm(1.0) > cx.config.edge_flick_mm_s;
-    let Some(note) = notes.list.iter_mut().find(|n| n.id == id) else {
+    let Some(note) = notes.find_mut(id) else {
         return;
     };
     let x = note.x.value(now);

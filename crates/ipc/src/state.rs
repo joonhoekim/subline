@@ -237,6 +237,10 @@ pub struct ShellState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_input: Option<TextInputState>,
     pub notification_list: Vec<Notification>,
+    /// What is under way, in the order the panel pins it: the recording, the timers (least
+    /// left first), the stopwatch, notifications telling their progress.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ongoing: Vec<Ongoing>,
     /// The notification on the banner, while it is out.
     pub banner: Option<u32>,
     /// How many times home has been drawn anew, for checking that moving it does not redraw it.
@@ -866,6 +870,30 @@ pub struct Notification {
     pub app: String,
     pub summary: String,
     pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ongoing {
+    pub kind: OngoingKind,
+    /// The timer's or the notification's; 0 for the recording and the stopwatch.
+    pub id: u32,
+    /// What the row says it is: "Timer 5 min", a notification's summary.
+    pub text: String,
+    /// Seconds left on a timer, gone on the recording and the stopwatch; percent done of a
+    /// notification.
+    pub value: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OngoingKind {
+    Recording,
+    Timer,
+    Stopwatch,
+    /// A notification with a `value` hint.
+    Progress,
 }
 
 /// What fills the screen; work, starting work and managing work never share it.
