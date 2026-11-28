@@ -32,6 +32,11 @@ struct Running {
     wake: Option<Instant>,
 }
 
+/// Where screen recordings are saved: `<Videos>/Screencasts`.
+pub fn screencast_dir() -> std::path::PathBuf {
+    crate::desktop::user_dir("VIDEOS", "Videos").join("Screencasts")
+}
+
 fn program() -> Option<OsString> {
     match std::env::var_os("SUBLINE_RECORDER") {
         Some(p) if p.is_empty() => None,
@@ -123,13 +128,11 @@ impl Subline {
             return;
         };
         let video = Video::from_settings(&self.settings);
-        let path = crate::desktop::user_dir("VIDEOS", "Videos")
-            .join("Screencasts")
-            .join(format!(
-                "Screencast from {}.{}",
-                crate::time::stamp(),
-                video.format
-            ));
+        let path = screencast_dir().join(format!(
+            "Screencast from {}.{}",
+            crate::time::stamp(),
+            video.format
+        ));
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }

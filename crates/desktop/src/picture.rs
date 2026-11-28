@@ -1,7 +1,8 @@
 //! Pictures the shell shows that apps hand over: raw pixels (notification image-data) and files
-//! (album art), as premultiplied pixels, shrunk to what is drawn.
+//! (album art, recent files and their thumbnails), as premultiplied pixels, shrunk to what is
+//! drawn.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Premultiplied B, G, R, A, `w` by `h`.
 pub type Pixels = (Vec<u8>, u32, u32);
@@ -130,14 +131,124 @@ pub fn local_path(url: &str) -> Option<PathBuf> {
 
 /// A PNG, JPEG or WebP file at `url`, at most `px` on its longer side. Slow: off the frame path.
 pub fn open(url: &str, px: u32) -> Option<Pixels> {
-    let image = image::open(local_path(url)?)
-        .inspect_err(|err| tracing::debug!(%err, url, "picture"))
-        .ok()?
-        .into_rgba8();
+    open_file(&local_path(url)?, px)
+}
+
+/// A PNG, JPEG or WebP file, at most `px` on its longer side. Slow: off the frame path.
+pub fn open_file(path: &Path, px: u32) -> Option<Pixels> {
+    let image = image::open(path)
+        .inspect_err(|err| tracing::debug!(%err, path = %path.display(), "picture"))
+        .ok()?;
+    shrunk(image, px)
+}
+
+fn shrunk(image: image::DynamicImage, px: u32) -> Option<Pixels> {
+    let image = image.into_rgba8();
     let (w, h) = image.dimensions();
     let (pixels, w, h) =
         image_pixels(w as i32, h as i32, w as i32 * 4, true, 8, 4, image.as_raw())?;
     Some(shrink(&pixels, w, h, px))
+}
+
+/// A picture file's size in pixels, read from its head alone.
+pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
+    image::image_dimensions(path).ok()
+}
+
+/// `file://` and the absolute `path`, each byte but the unreserved ones and `/` escaped: the URI
+/// the thumbnail cache names files by.
+pub fn file_url(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut url = String::from("file://");
+    for &b in path.as_os_str().as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                url.push(b as char)
+            }
+            b => url.push_str(&format!("%{b:02X}")),
+        }
+    }
+    url
+}
+
+/// The freedesktop thumbnail of the file at `path` changed at `mtime` (seconds), from the cache
+/// under `cache` (`$XDG_CACHE_HOME`), at most `px` on its longer side: only one made since the
+/// file last changed.
+pub fn cached_thumbnail(cache: &Path, path: &Path, mtime: i64, px: u32) -> Option<Pixels> {
+    let name = format!("{}.png", md5_hex(file_url(path).as_bytes()));
+    ["normal", "large", "x-large", "xx-large"]
+        .iter()
+        .map(|size| cache.join("thumbnails").join(size).join(&name))
+        .find_map(|thumb| {
+            let bytes = std::fs::read(thumb).ok()?;
+            (thumb_mtime(&bytes)? == mtime).then_some(())?;
+            shrunk(image::load_from_memory(&bytes).ok()?, px)
+        })
+}
+
+/// A thumbnail's `Thumb::MTime`, the time its file had when it was made.
+fn thumb_mtime(png: &[u8]) -> Option<i64> {
+    let reader = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .ok()?;
+    let info = reader.info();
+    info.uncompressed_latin1_text
+        .iter()
+        .map(|t| (t.keyword.as_str(), t.text.clone()))
+        .chain(
+            info.utf8_text
+                .iter()
+                .filter_map(|t| Some((t.keyword.as_str(), t.get_text().ok()?))),
+        )
+        .find(|(k, _)| *k == "Thumb::MTime")
+        .and_then(|(_, v)| v.trim().parse().ok())
+}
+
+/// MD5 of `data` in lowercase hex, as the thumbnail cache names its files.
+pub fn md5_hex(data: &[u8]) -> String {
+    const S: [u32; 64] = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
+        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
+        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+    ];
+    let k: [u32; 64] =
+        std::array::from_fn(|i| ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32);
+    let mut h: [u32; 4] = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476];
+    let mut message = data.to_vec();
+    message.push(0x80);
+    while message.len() % 64 != 56 {
+        message.push(0);
+    }
+    message.extend_from_slice(&((data.len() as u64).wrapping_mul(8)).to_le_bytes());
+    for block in message.chunks_exact(64) {
+        let m: [u32; 16] = std::array::from_fn(|i| {
+            u32::from_le_bytes([
+                block[4 * i],
+                block[4 * i + 1],
+                block[4 * i + 2],
+                block[4 * i + 3],
+            ])
+        });
+        let [mut a, mut b, mut c, mut d] = h;
+        for i in 0..64 {
+            let (f, g) = match i / 16 {
+                0 => ((b & c) | (!b & d), i),
+                1 => ((d & b) | (!d & c), (5 * i + 1) % 16),
+                2 => (b ^ c ^ d, (3 * i + 5) % 16),
+                _ => (c ^ (b | !d), (7 * i) % 16),
+            };
+            let f = f.wrapping_add(a).wrapping_add(k[i]).wrapping_add(m[g]);
+            (a, d, c) = (d, c, b);
+            b = b.wrapping_add(f.rotate_left(S[i]));
+        }
+        for (h, v) in h.iter_mut().zip([a, b, c, d]) {
+            *h = h.wrapping_add(v);
+        }
+    }
+    h.iter()
+        .flat_map(|w| w.to_le_bytes())
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 #[cfg(test)]
@@ -222,6 +333,56 @@ mod tests {
             Some(PathBuf::from("/tmp/100%.png"))
         );
         assert_eq!(local_path("https://example.com/a.png"), None);
+    }
+
+    #[test]
+    fn md5_as_the_spec_gives_it() {
+        assert_eq!(md5_hex(b""), "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(
+            md5_hex(b"The quick brown fox jumps over the lazy dog"),
+            "9e107d9d372bb6826bd81d3542a419d6"
+        );
+        let long = [b'a'; 1000];
+        assert_eq!(md5_hex(&long), "cabe45dcc9ae5b66ba86600cca6b8ba8");
+    }
+
+    #[test]
+    fn file_urls_escape_what_the_cache_escapes() {
+        let path = Path::new("/home/a/My Shot (2);'x'.png");
+        let url = file_url(path);
+        assert_eq!(url, "file:///home/a/My%20Shot%20%282%29%3B%27x%27.png");
+        assert_eq!(local_path(&url).as_deref(), Some(path));
+        assert_eq!(file_url(Path::new("/tmp/한")), "file:///tmp/%ED%95%9C");
+    }
+
+    #[test]
+    fn a_cached_thumbnail_counts_only_while_it_is_as_new_as_its_file() {
+        let dir = std::env::temp_dir().join(format!("subline-thumb-{}", std::process::id()));
+        let normal = dir.join("thumbnails/normal");
+        std::fs::create_dir_all(&normal).unwrap();
+        let file = dir.join("shot one.png");
+        let thumb = normal.join(format!("{}.png", md5_hex(file_url(&file).as_bytes())));
+        let mut png = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, 4, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder
+                .add_text_chunk("Thumb::MTime".into(), "1700000000".into())
+                .unwrap();
+            let mut writer = encoder.write_header().unwrap();
+            writer
+                .write_image_data(&[0, 255, 0, 255].repeat(8))
+                .unwrap();
+        }
+        std::fs::write(&thumb, png).unwrap();
+        let (px, w, h) = cached_thumbnail(&dir, &file, 1_700_000_000, 2).unwrap();
+        assert_eq!((w, h), (2, 1));
+        assert_eq!(px[..4], [0, 255, 0, 255]);
+        assert!(
+            cached_thumbnail(&dir, &file, 1_700_000_001, 2).is_none(),
+            "the file changed since"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

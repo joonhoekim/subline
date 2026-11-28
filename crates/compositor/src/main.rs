@@ -343,6 +343,7 @@ fn start_shell(
     }
     if !args.greeter {
         state.providers_calendar_start();
+        state.providers_files_start();
     }
     if !args.greeter {
         // A second instance on a seat of its own (a check on vkms) leaves logind to the session's.

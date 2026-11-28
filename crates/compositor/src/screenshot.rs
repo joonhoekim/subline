@@ -28,12 +28,14 @@ use crate::{
     state::{Subline, window_id},
 };
 
+/// Where screenshots are saved: `<Pictures>/Screenshots`.
+pub fn screenshot_dir() -> PathBuf {
+    crate::desktop::user_dir("PICTURES", "Pictures").join("Screenshots")
+}
+
 pub fn screenshot_path() -> PathBuf {
-    let pictures = crate::desktop::user_dir("PICTURES", "Pictures");
     let stamp = crate::time::stamp();
-    pictures
-        .join("Screenshots")
-        .join(format!("Screenshot from {stamp}.png"))
+    screenshot_dir().join(format!("Screenshot from {stamp}.png"))
 }
 
 /// What a picture is of.
