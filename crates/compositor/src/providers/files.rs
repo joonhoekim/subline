@@ -6,7 +6,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use notify::{EventKind, RecursiveMode, Watcher};
@@ -260,60 +260,45 @@ fn thumbnail(cache: &Path, f: &Found) -> Option<Thumb> {
     made.map(|(pixels, w, h)| Thumb { pixels, w, h })
 }
 
-fn run(rx: &mpsc::Receiver<Message>, me: &mpsc::Sender<Message>, out: &channel::Sender<Update>) {
-    let mut want = false;
-    let mut watcher = None;
-    let mut watched: Vec<PathBuf> = Vec::new();
-    let mut hidden: Vec<(PathBuf, i64)> = Vec::new();
-    let mut thumbs: HashMap<(PathBuf, i64), Option<Arc<Thumb>>> = HashMap::new();
-    let mut sent = Recent::default();
-    let cache = cache_home();
-    while let Ok(first) = rx.recv() {
-        let mut rescan = false;
-        let mut next = Some(first);
-        while let Some(message) = next.take() {
-            match message {
-                Message::Want(on) => {
-                    rescan |= !want && on;
-                    want = on;
-                }
-                Message::Changed => rescan = true,
-                Message::Hide(path, mtime) => {
-                    hidden.push((path, mtime));
-                    rescan = true;
-                }
-            }
-            next = match rescan {
-                true => rx.recv_timeout(SETTLE).ok(),
-                false => rx.try_recv().ok(),
-            };
-        }
-        if !want {
-            (watcher, watched) = (None, Vec::new());
-            continue;
-        }
-        if !rescan {
-            continue;
-        }
+/// What the thread keeps between looks.
+#[derive(Default)]
+struct Reader {
+    watcher: Option<notify::RecommendedWatcher>,
+    watched: Vec<PathBuf>,
+    hidden: Vec<(PathBuf, i64)>,
+    thumbs: HashMap<(PathBuf, i64), Option<Arc<Thumb>>>,
+    sent: Recent,
+}
+
+impl Reader {
+    /// The directories listed anew, those made since watched, and the list sent if it changed;
+    /// false once nobody hears it.
+    fn look(
+        &mut self,
+        cache: &Path,
+        me: &mpsc::Sender<Message>,
+        out: &channel::Sender<Update>,
+    ) -> bool {
         let dirs: Vec<(Source, PathBuf)> = Source::ALL.iter().map(|s| (*s, s.dir())).collect();
-        // A directory made since (the first screenshot's) is watched from the next look.
         let there: Vec<PathBuf> = dirs
             .iter()
             .map(|(_, d)| d.clone())
             .filter(|d| d.is_dir())
             .collect();
-        if watcher.is_none() || there != watched {
-            watcher = watch(&there, me);
-            watched = there;
+        if self.watcher.is_none() || there != self.watched {
+            self.watcher = watch(&there, me);
+            self.watched = there;
         }
-        let found = scan(&dirs, crate::time::epoch(), &hidden);
-        thumbs.retain(|(p, t), _| found.iter().any(|f| f.path == *p && f.mtime == *t));
+        let found = scan(&dirs, crate::time::epoch(), &self.hidden);
+        self.thumbs
+            .retain(|(p, t), _| found.iter().any(|f| f.path == *p && f.mtime == *t));
         let files = found
             .into_iter()
             .map(|f| {
-                let thumb = thumbs
+                let thumb = self
+                    .thumbs
                     .entry((f.path.clone(), f.mtime))
-                    .or_insert_with(|| thumbnail(&cache, &f).map(Arc::new))
+                    .or_insert_with(|| thumbnail(cache, &f).map(Arc::new))
                     .clone();
                 RecentFile {
                     mime: mime_of(&f.name),
@@ -327,10 +312,64 @@ fn run(rx: &mpsc::Receiver<Message>, me: &mpsc::Sender<Message>, out: &channel::
             })
             .collect();
         let recent = Recent { files };
-        if recent != sent {
-            sent = recent.clone();
-            if out.send(Update::Files(Arc::new(recent))).is_err() {
+        if recent == self.sent {
+            return true;
+        }
+        self.sent = recent.clone();
+        out.send(Update::Files(Arc::new(recent))).is_ok()
+    }
+}
+
+/// Changes are read `SETTLE` after the first of them, however many follow (a file being
+/// written changes all the time); the tab coming into sight is read at once, and going out of
+/// sight lets go of the watch at once.
+fn run(rx: &mpsc::Receiver<Message>, me: &mpsc::Sender<Message>, out: &channel::Sender<Update>) {
+    let cache = cache_home();
+    let mut reader = Reader::default();
+    let mut want = false;
+    let mut due: Option<Instant> = None;
+    loop {
+        let now = Instant::now();
+        if let Some(at) = due
+            && at <= now
+        {
+            due = None;
+            if !reader.look(&cache, me, out) {
                 break;
+            }
+            continue;
+        }
+        let message = match due {
+            Some(at) => match rx.recv_timeout(at - now) {
+                Ok(m) => m,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(m) => m,
+                Err(_) => break,
+            },
+        };
+        match message {
+            Message::Want(true) if !want => {
+                want = true;
+                due = Some(now);
+            }
+            Message::Want(true) => {}
+            Message::Want(false) => {
+                want = false;
+                due = None;
+                (reader.watcher, reader.watched) = (None, Vec::new());
+            }
+            Message::Changed if want => {
+                due.get_or_insert(now + SETTLE);
+            }
+            Message::Changed => {}
+            Message::Hide(path, mtime) => {
+                reader.hidden.push((path, mtime));
+                if want {
+                    due.get_or_insert(now + SETTLE);
+                }
             }
         }
     }
