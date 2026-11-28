@@ -269,6 +269,8 @@ timer-done = { $name } 끝
 timer-again = 다시
 timer-full = 타이머는 { $n }개까지예요
 stopwatch = 스톱워치
+ongoing-more = { $n }개 더
+ongoing-minutes = { $minutes }분
 
 ## 로그인 화면
 

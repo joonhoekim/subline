@@ -91,6 +91,62 @@ where
     label.shell(renderer, label.centered_in(rect), scale, alpha)
 }
 
+/// How wide the widest digit is: what each digit takes in a time that must not shift.
+fn digit_w(paint: &mut Paint, font: f32) -> i32 {
+    ('0'..='9')
+        .map(|d| paint.width(d.encode_utf8(&mut [0; 4]), font))
+        .max()
+        .unwrap_or(0)
+}
+
+/// How wide `text` is with each digit as wide as the widest (tabular figures).
+pub fn tabular_width(paint: &mut Paint, text: &str, font: f32) -> i32 {
+    let digit = digit_w(paint, font);
+    text.chars()
+        .map(|c| match c {
+            '0'..='9' => digit,
+            c => paint.width(c.encode_utf8(&mut [0; 4]), font),
+        })
+        .sum()
+}
+
+/// `text` from `at`, each digit centered in a cell as wide as the widest: a time that goes on
+/// keeps its width and its colon in place.
+#[allow(clippy::too_many_arguments)]
+pub fn tabular<R>(
+    paint: &mut Paint,
+    renderer: &mut R,
+    text: &str,
+    font: f32,
+    color: [u8; 4],
+    at: Point<i32, Logical>,
+    scale: f64,
+    alpha: f32,
+) -> Vec<ShellElement<R>>
+where
+    R: crate::bake::Bake,
+{
+    let digit = digit_w(paint, font);
+    let mut x = at.x;
+    let mut elements = Vec::new();
+    for c in text.chars() {
+        let s = c.encode_utf8(&mut [0; 4]).to_owned();
+        let cell = match c {
+            '0'..='9' => digit,
+            _ => paint.width(&s, font),
+        };
+        let label = paint.label(&s, font, color, scale);
+        elements.extend(label.shell(
+            renderer,
+            Point::from((x + (cell - label.size.w) / 2, at.y)),
+            scale,
+            alpha,
+        ));
+        x += cell;
+    }
+    elements
+}
+
 /// A straight colour premultiplied by its alpha, as the shell's shapes take it.
 pub fn premultiplied(c: [u8; 4]) -> [u8; 4] {
     let a = c[3] as u32;

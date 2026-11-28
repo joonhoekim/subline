@@ -382,7 +382,7 @@ impl crate::panel::Panel {
         let Some((_, layout)) = self.notes_now(cx, kit, paint, now) else {
             return false;
         };
-        let picks = layout.picks();
+        let picks = self.notes_picks(cx, kit, &layout);
         let last = picks.len().saturating_sub(1);
         let chosen = self.notes.chosen.map(|c| c.min(last));
         match sym {
@@ -396,6 +396,7 @@ impl crate::panel::Panel {
             }
             Keysym::Delete => {
                 match chosen.and_then(|c| picks.get(c)) {
+                    Some(&Pick::Strip(i)) => self.strip_delete(cx, kit, i),
                     Some(&Pick::Row(i)) => cx
                         .fx
                         .push(Fx::AttentionDrop(kit.attention[i].window.clone())),
@@ -447,6 +448,7 @@ impl crate::panel::Panel {
     /// action, a stacked group opens.
     fn notes_pick(&mut self, cx: &mut Cx, kit: &mut PageKit, layout: &PanelLayout, pick: Pick) {
         match pick {
+            Pick::Strip(i) => self.strip_pick(cx, kit, i),
             Pick::Row(i) => {
                 cx.fx.push(Fx::GoToWindow(kit.attention[i].window.clone()));
                 self.notes.chosen = None;
@@ -558,7 +560,7 @@ impl crate::panel::Panel {
 }
 
 /// A card let go sideways goes off if far enough or flicked, else back.
-fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, velocity: f64, now: Instant) {
+pub(crate) fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, velocity: f64, now: Instant) {
     let (omega, w) = (cx.config.spring_omega, note_w(cx.viewport) as f64);
     let fast = velocity.abs() / cx.mm(1.0) > cx.config.edge_flick_mm_s;
     let Some(note) = notes.find_mut(id) else {

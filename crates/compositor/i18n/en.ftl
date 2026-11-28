@@ -269,6 +269,8 @@ timer-done = { $name }: time's up
 timer-again = Again
 timer-full = { $n } timers at most
 stopwatch = Stopwatch
+ongoing-more = { $n } more
+ongoing-minutes = { $minutes }m
 
 ## The login screen
 

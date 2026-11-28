@@ -155,6 +155,10 @@ pub enum Fx {
     ClipOpen,
     /// Text on the clipboard, told in a notification when true.
     Copy(String, bool),
+    /// A timer or the stopwatch worked, as from the timer tab.
+    Countdown(subline_ipc::CountdownCommand),
+    /// The screen recording ends.
+    RecordingStop,
 }
 
 /// `Draw` from `Parts`, beside the surface's own state.
@@ -350,6 +354,13 @@ impl Subline {
                 Fx::ClipClose => self.clipboard_close(),
                 Fx::ClipOpen => self.clipboard_open(),
                 Fx::Copy(text, tell) => self.picker_copy(text, tell),
+                Fx::Countdown(command) => {
+                    if let Err(err) = self.countdown_command(command) {
+                        tracing::debug!(err, "countdown");
+                        self.cue(crate::feedback::Cue::Refused);
+                    }
+                }
+                Fx::RecordingStop => self.screencast_stop(),
             }
         }
     }

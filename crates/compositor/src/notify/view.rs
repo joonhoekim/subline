@@ -56,9 +56,12 @@ pub(super) struct PanelLayout {
     pub(super) top: i32,
 }
 
-/// What the arrows go through: the attention rows, then the cards a finger can take.
+/// What the arrows go through: the strip of what is under way, the attention rows, then the
+/// cards a finger can take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pick {
+    /// The strip's entry.
+    Strip(usize),
     Row(usize),
     /// Its place in the layout's cards.
     Card(usize),
@@ -79,6 +82,7 @@ impl PanelLayout {
 
     pub(super) fn pick_rect(&self, pick: Pick) -> Rectangle<i32, Logical> {
         match pick {
+            Pick::Strip(_) => Rectangle::default(),
             Pick::Row(i) => self.rows[i],
             Pick::Card(i) => self.cards[i]
                 .hit
@@ -608,6 +612,14 @@ impl crate::panel::Panel {
         }
     }
 
+    /// What the arrows go through: the strip's entries first.
+    pub(super) fn notes_picks(&self, cx: &Cx, kit: &PageKit, layout: &PanelLayout) -> Vec<Pick> {
+        (0..self.strip_count(cx, kit))
+            .map(Pick::Strip)
+            .chain(layout.picks())
+            .collect()
+    }
+
     /// The notifications page as it stands at `now`: its rectangle and its layout.
     pub(super) fn notes_now(
         &mut self,
@@ -641,22 +653,9 @@ impl crate::panel::Panel {
         let chosen = self
             .notes
             .chosen
-            .and_then(|c| layout.picks().get(c).copied());
+            .and_then(|c| self.notes_picks(cx, kit, &layout).get(c).copied());
         let mid = |h: i32| (LIST_HEADER - h) / 2;
-        let ring = |draw: &mut Draw<R>, rect: Rectangle<i32, Logical>| {
-            let rect = Rectangle::<i32, Logical>::new(
-                (rect.loc.x - CHOSEN_RING, rect.loc.y - CHOSEN_RING).into(),
-                (rect.size.w + 2 * CHOSEN_RING, rect.size.h + 2 * CHOSEN_RING).into(),
-            );
-            draw.paint
-                .rounded(
-                    rect.size,
-                    crate::parts::radius(RADIUS) + CHOSEN_RING,
-                    pal().accent,
-                    scale,
-                )
-                .shell(&mut *draw.renderer, rect.loc, scale, 1.0)
-        };
+        let ring = chosen_ring;
         if !layout.rows.is_empty() {
             let title = draw
                 .paint
@@ -993,7 +992,29 @@ where
     elements
 }
 
-pub(super) fn fade(x: f64, width: i32) -> f32 {
+/// The arrows' choice: a ring around `rect`.
+pub(crate) fn chosen_ring<R>(
+    draw: &mut Draw<R>,
+    rect: Rectangle<i32, Logical>,
+) -> Option<ShellElement<R>>
+where
+    R: crate::bake::Bake,
+{
+    let rect = Rectangle::<i32, Logical>::new(
+        (rect.loc.x - CHOSEN_RING, rect.loc.y - CHOSEN_RING).into(),
+        (rect.size.w + 2 * CHOSEN_RING, rect.size.h + 2 * CHOSEN_RING).into(),
+    );
+    draw.paint
+        .rounded(
+            rect.size,
+            crate::parts::radius(RADIUS) + CHOSEN_RING,
+            pal().accent,
+            draw.scale,
+        )
+        .shell(&mut *draw.renderer, rect.loc, draw.scale, 1.0)
+}
+
+pub(crate) fn fade(x: f64, width: i32) -> f32 {
     (1.0 - x.abs() / width as f64).clamp(0.0, 1.0) as f32
 }
 

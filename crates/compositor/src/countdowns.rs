@@ -13,7 +13,7 @@ use smithay::reexports::calloop::{
 };
 use subline_countdown::Boot;
 use subline_i18n::tr;
-use subline_ipc::{CountdownCommand, Ongoing, OngoingKind};
+use subline_ipc::CountdownCommand;
 
 use crate::state::Subline;
 
@@ -244,24 +244,12 @@ impl Subline {
         );
     }
 
-    /// The timers, least left first, and the stopwatch, as the state lists them.
-    pub fn countdowns_ongoing(&self) -> Vec<Ongoing> {
-        let now = self.countdowns_now().boot;
-        let model = &self.countdowns.model;
-        let timers = model.timers(now).into_iter().map(|t| Ongoing {
-            kind: OngoingKind::Timer,
-            id: t.id,
-            text: timer_name(t.set),
-            value: t.left(now).as_secs_f64().ceil() as u64,
-            paused: t.paused(),
-        });
-        let stopwatch = model.stopwatch().map(|s| Ongoing {
-            kind: OngoingKind::Stopwatch,
-            id: 0,
-            text: tr!("stopwatch"),
-            value: s.gone(now).as_secs(),
-            paused: s.paused(),
-        });
-        timers.chain(stopwatch).collect()
+    /// The clock since boot at `at`, a frame's time, as far on as tests moved it.
+    pub fn countdowns_boot_at(&self, at: Instant) -> Boot {
+        let now = self.countdowns_now();
+        match at.checked_duration_since(now.at) {
+            Some(later) => Boot(now.boot.0 + later),
+            None => Boot(now.boot.0.saturating_sub(now.at - at)),
+        }
     }
 }

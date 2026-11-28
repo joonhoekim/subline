@@ -575,6 +575,18 @@ impl Compositor {
         ((x + w / 2) as f64, (y + h / 2) as f64)
     }
 
+    /// Where the open notifications panel's strip has `name` ("timer:3", "timer:3:pause", "more"),
+    /// once it does.
+    pub fn strip_rect(&self, name: &str) -> [i32; 4] {
+        wait_for(name, || {
+            self.state()
+                .panel_ongoing
+                .into_iter()
+                .find(|t| t.name == name)
+        })
+        .rect
+    }
+
     /// A point in the main display's logical pixels as a touch takes it.
     pub fn at_px(&self, (x, y): (f64, f64)) -> (f64, f64) {
         let o = &self.outputs().outputs[0];

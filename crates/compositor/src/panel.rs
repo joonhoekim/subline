@@ -4,6 +4,7 @@ mod calendar;
 mod clipboard;
 mod media;
 pub(crate) mod monitor;
+mod ongoing;
 mod tabs;
 mod tray;
 
@@ -144,6 +145,8 @@ impl Way {
 /// Where a finger landed on a panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Region {
+    /// What is under way, above the tab header.
+    Strip,
     Header,
     Content,
 }
@@ -190,6 +193,7 @@ pub struct Panel {
     pub calendar: CalendarView,
     pub tray: TrayView,
     pub clips: ClipView,
+    pub strip: ongoing::StripView,
     /// The middle of its background, and of its outline where the look outlines cards.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
     edge: smithay::backend::renderer::element::solid::SolidColorBuffer,
@@ -342,6 +346,10 @@ pub struct PageKit<'a> {
     pub clip: Option<crate::clipboard::ClipFacts>,
     /// Windows waiting for attention, at the top of the notifications.
     pub attention: Vec<crate::attention::AttentionRow>,
+    /// What is under way, as it stands at the frame's time.
+    pub ongoing: Vec<crate::ongoing::OngoingRow>,
+    /// Where the pointer is, while it shows.
+    pub pointer: Option<Point<f64, Logical>>,
 }
 
 impl Panel {
@@ -488,7 +496,7 @@ impl Panel {
     ) -> Rectangle<i32, Logical> {
         let view = cx.viewport;
         let tabs = tabs(cx.settings, kit.providers, kind);
-        let header = header_h(tabs.len());
+        let header = header_h(tabs.len()) + self.strip_h(kind, cx, kit);
         match kind {
             PanelKind::Notifications => {
                 let top = cx.insets.top + crate::notify::LIST_PAD / 2;
@@ -550,7 +558,8 @@ impl Panel {
         paint: &mut Paint,
     ) -> Option<Rectangle<i32, Logical>> {
         let mut rect = self.rect(kind, cx, kit, paint)?;
-        let header = header_h(tabs(cx.settings, kit.providers, kind).len());
+        let header =
+            header_h(tabs(cx.settings, kit.providers, kind).len()) + self.strip_h(kind, cx, kit);
         rect.loc.y += header;
         rect.size.h -= header;
         Some(rect)
@@ -638,7 +647,8 @@ impl Panel {
                     .filter(|r| r.to_f64().contains(pos))
                 {
                     Some(rect) => {
-                        let region = region_at(rect, header_h(count), pos);
+                        let strip = self.strip_h(kind, cx, kit);
+                        let region = region_at(rect, strip, header_h(count), pos);
                         let (from, target) = self.grab(now);
                         let mut pull = VelocityTracker::new(cx.config.velocity_window_us);
                         pull.push(t_us, from);
@@ -652,9 +662,14 @@ impl Panel {
                             region,
                             switching: None,
                         });
-                        if region == Region::Content {
-                            self.page_input(page, cx, kit, paint, PageInput::Down { slot, pos });
-                        }
+                        self.region_input(
+                            region,
+                            page,
+                            cx,
+                            kit,
+                            paint,
+                            PageInput::Down { slot, pos },
+                        );
                     }
                     None => self.settle(kind, false, now, omega),
                 }
@@ -662,19 +677,18 @@ impl Panel {
             TouchEvent::Motion { x, y, .. } => {
                 let pos = cx.at(x, y);
                 let Some(finger) = self.finger else { return };
-                if finger.region == Region::Content
-                    && self.page_input(
-                        page,
-                        cx,
-                        kit,
-                        paint,
-                        PageInput::Motion {
-                            t_us,
-                            pos,
-                            panel_moved: finger.moved,
-                        },
-                    )
-                {
+                if self.region_input(
+                    finger.region,
+                    page,
+                    cx,
+                    kit,
+                    paint,
+                    PageInput::Motion {
+                        t_us,
+                        pos,
+                        panel_moved: finger.moved,
+                    },
+                ) {
                     return;
                 }
                 let threshold = cx.mm(cx.config.move_threshold_mm);
@@ -742,25 +756,24 @@ impl Panel {
                     {
                         let cells = tabs::header_cells(
                             paint,
-                            rect,
+                            below(rect, self.strip_h(kind, cx, kit)),
                             &tabs(cx.settings, kit.providers, kind),
                         );
                         self.go_tab(cx, kit, tab_at(&cells, finger.start.x), 0.0);
                     }
                     return;
                 }
-                if finger.region == Region::Content
-                    && self.page_input(
-                        page,
-                        cx,
-                        kit,
-                        paint,
-                        PageInput::Up {
-                            start: finger.start,
-                            panel_moved: finger.moved,
-                        },
-                    )
-                {
+                if self.region_input(
+                    finger.region,
+                    page,
+                    cx,
+                    kit,
+                    paint,
+                    PageInput::Up {
+                        start: finger.start,
+                        panel_moved: finger.moved,
+                    },
+                ) {
                     return;
                 }
                 if finger.moved {
@@ -783,7 +796,9 @@ impl Panel {
                         .unwrap_or(0);
                     self.go_tab(cx, kit, index, 0.0);
                 }
-                self.page_input(page, cx, kit, paint, PageInput::Cancel);
+                if let Some(region) = finger.map(|f| f.region) {
+                    self.region_input(region, page, cx, kit, paint, PageInput::Cancel);
+                }
             }
             TouchEvent::Frame => {}
         }
@@ -806,14 +821,36 @@ impl Panel {
         {
             return false;
         }
-        if self
-            .page_rect(page, cx, kit, paint)
-            .is_some_and(|r| r.to_f64().contains(pos))
-            && self.page_input(page, cx, kit, paint, PageInput::Scroll { pos, delta })
-        {
+        let rect = self.rect(kind, cx, kit, paint);
+        let strip = self.strip_h(kind, cx, kit);
+        let over = |r: Rectangle<i32, Logical>| r.to_f64().contains(pos);
+        let taken = if rect.is_some_and(|r| over(Rectangle::new(r.loc, (r.size.w, strip).into()))) {
+            self.strip_input(cx, kit, paint, PageInput::Scroll { pos, delta })
+        } else {
+            self.page_rect(page, cx, kit, paint).is_some_and(over)
+                && self.page_input(page, cx, kit, paint, PageInput::Scroll { pos, delta })
+        };
+        if taken {
             cx.redraw();
         }
         true
+    }
+
+    /// What the finger landed on takes it first: the strip, or the page.
+    fn region_input(
+        &mut self,
+        region: Region,
+        page: PageId,
+        cx: &mut Cx,
+        kit: &mut PageKit,
+        paint: &mut Paint,
+        input: PageInput,
+    ) -> bool {
+        match region {
+            Region::Strip => self.strip_input(cx, kit, paint, input),
+            Region::Content => self.page_input(page, cx, kit, paint, input),
+            Region::Header => false,
+        }
     }
 
     /// A key goes to the panel shown on this display before the app: the tabs' keys, then the
@@ -870,6 +907,7 @@ impl Panel {
             return elements;
         };
         let tabs = tabs(cx.settings, kit.providers, kind);
+        let strip = self.strip_h(kind, cx, kit);
         let pos = if tabs.len() > 1 {
             self.slide.value(cx.frame)
         } else {
@@ -883,8 +921,11 @@ impl Panel {
             elements.extend(self.page_elements(tabs[at], cx, kit, draw, content));
         } else {
             let view = cx.viewport.size.h;
-            let max_h =
-                view - cx.insets.top - crate::notify::LIST_PAD * 3 / 2 - header_h(tabs.len());
+            let max_h = view
+                - cx.insets.top
+                - crate::notify::LIST_PAD * 3 / 2
+                - header_h(tabs.len())
+                - strip;
             self.clip = Some(content);
             let clip = content.to_physical_precise_round(draw.scale);
             for (i, page) in tabs
@@ -901,6 +942,9 @@ impl Panel {
             }
             self.clip = None;
         }
+        if strip > 0 {
+            elements.extend(self.strip_elements(cx, kit, draw, panel));
+        }
         let Draw {
             renderer,
             paint,
@@ -910,7 +954,12 @@ impl Panel {
         let (renderer, scale) = (&mut **renderer, *scale);
         if tabs.len() > 1 {
             elements.extend(tab_header_elements(
-                paint, renderer, scale, panel, &tabs, pos,
+                paint,
+                renderer,
+                scale,
+                below(panel, strip),
+                &tabs,
+                pos,
             ));
         }
         let radius = crate::parts::radius(RADIUS_LARGE);
@@ -969,6 +1018,14 @@ impl Panel {
     }
 }
 
+/// `rect` below its top `h`.
+fn below(rect: Rectangle<i32, Logical>, h: i32) -> Rectangle<i32, Logical> {
+    Rectangle::new(
+        rect.loc + Point::from((0, h)),
+        (rect.size.w, rect.size.h - h).into(),
+    )
+}
+
 /// The panels of the displays, for the shell.
 impl Subline {
     /// The pages a panel holds here.
@@ -993,7 +1050,8 @@ impl Subline {
                 return Vec::new();
             };
             let origin = cx.viewport.loc;
-            let cells = tabs::header_cells(paint, rect, &pages);
+            let strip = panel.strip_h(PanelKind::Notifications, cx, kit);
+            let cells = tabs::header_cells(paint, below(rect, strip), &pages);
             pages
                 .iter()
                 .zip(cells)
@@ -1002,6 +1060,22 @@ impl Subline {
                     rect: [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h],
                 })
                 .collect()
+        })
+    }
+
+    /// The strip's rows and buttons on the open notifications panel at hand, for IPC.
+    pub fn panel_ongoing_state(&mut self) -> Vec<subline_ipc::ButtonRect> {
+        let Some(here) = self
+            .here_at_hand()
+            .filter(|_| self.desk().shell.panel.is_open(PanelKind::Notifications))
+        else {
+            return Vec::new();
+        };
+        self.with_panel(&here, false, |panel, cx, kit, paint, _| {
+            match panel.rect(PanelKind::Notifications, cx, kit, paint) {
+                Some(rect) => panel.strip_hits(cx, kit, paint, rect),
+                None => Vec::new(),
+            }
         })
     }
 
@@ -1020,6 +1094,12 @@ impl Subline {
             .is_some_and(|d| d.desk.shell.panel.shown(PanelKind::Clipboard))
             .then(|| self.clip_facts());
         let attention = self.attention_rows();
+        let ongoing = self.ongoing_rows(here.frame);
+        let pointer = self
+            .seat
+            .get_pointer()
+            .filter(|_| self.cursor.visible)
+            .map(|p| p.current_location());
         self.parts(here, |p| {
             let mut kit = PageKit {
                 notes: &mut *p.notes,
@@ -1027,6 +1107,8 @@ impl Subline {
                 cc,
                 clip,
                 attention,
+                ongoing,
+                pointer,
             };
             f(
                 &mut p.desk.shell.panel,
@@ -1073,6 +1155,15 @@ impl Subline {
             panel.calendar_tick(in_sight, now);
             panel.clips.tick(now);
         }
+        for here in (0..self.displays.list.len())
+            .filter_map(|i| self.here(i))
+            .collect::<Vec<_>>()
+        {
+            self.with_panel(&here, false, |panel, cx, kit, _, _| {
+                panel.strip_tick(cx, kit, now)
+            });
+        }
+        self.ongoing_tick(now);
         self.pages_watch(now);
         self.media_tick(now);
         self.tray_tick(now);
@@ -1139,7 +1230,10 @@ impl Subline {
         self.notes_animating()
             || self.cc_animating()
             || self.panels().any(|p| {
-                p.slide.motion.is_moving() || p.calendar.animating() || p.clips.animating()
+                p.slide.motion.is_moving()
+                    || p.calendar.animating()
+                    || p.clips.animating()
+                    || p.strip.animating()
             })
             || self.tray_animating()
     }

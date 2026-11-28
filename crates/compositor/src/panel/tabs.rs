@@ -67,13 +67,17 @@ pub(super) fn header_h(tabs: usize) -> i32 {
     if tabs > 1 { TAB_H } else { 0 }
 }
 
-/// The header lies along the panel's top; with one tab it has no height and all is content.
+/// The strip of what is under way lies along the panel's top, the header under it; with one tab
+/// the header has no height and all under the strip is content.
 pub(super) fn region_at(
     panel: Rectangle<i32, Logical>,
+    strip_h: i32,
     header_h: i32,
     pos: Point<f64, Logical>,
 ) -> Region {
-    if pos.y < (panel.loc.y + header_h) as f64 {
+    if pos.y < (panel.loc.y + strip_h) as f64 {
+        Region::Strip
+    } else if pos.y < (panel.loc.y + strip_h + header_h) as f64 {
         Region::Header
     } else {
         Region::Content
@@ -293,16 +297,25 @@ mod tests {
         let rect = Rectangle::new((100, 40).into(), (500, 300).into());
         assert_eq!(header_h(1), 0);
         assert_eq!(
-            region_at(rect, header_h(1), (300.0, 41.0).into()),
+            region_at(rect, 0, header_h(1), (300.0, 41.0).into()),
             Region::Content
         );
         assert_eq!(
-            region_at(rect, header_h(3), (300.0, 41.0).into()),
+            region_at(rect, 0, header_h(3), (300.0, 41.0).into()),
             Region::Header
         );
         assert_eq!(
-            region_at(rect, header_h(3), (300.0, 40.0 + TAB_H as f64).into()),
+            region_at(rect, 0, header_h(3), (300.0, 40.0 + TAB_H as f64).into()),
             Region::Content
+        );
+        assert_eq!(
+            region_at(rect, 60, header_h(3), (300.0, 99.0).into()),
+            Region::Strip,
+            "the strip is over the header"
+        );
+        assert_eq!(
+            region_at(rect, 60, header_h(3), (300.0, 100.0).into()),
+            Region::Header
         );
     }
 

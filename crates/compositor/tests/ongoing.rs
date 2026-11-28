@@ -1,0 +1,116 @@
+//! What is under way, pinned above the notifications panel's tabs: a strip of rows for the
+//! recording, the timers, the stopwatch and the notifications telling their progress.
+
+mod common;
+
+use common::{Bus, Compositor, wait_for};
+use subline_ipc::{Action, CountdownCommand, OngoingKind, Request, Response};
+
+fn timer(c: &Compositor, ms: u64) -> u32 {
+    match c.send(Request::Countdown(CountdownCommand::Timer { ms })) {
+        Response::Timer(id) => id,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn paused(c: &Compositor, id: u32) -> bool {
+    c.state()
+        .ongoing
+        .iter()
+        .find(|o| o.kind == OngoingKind::Timer && o.id == id)
+        .is_some_and(|o| o.paused)
+}
+
+fn names(c: &Compositor) -> Vec<String> {
+    c.state()
+        .panel_ongoing
+        .into_iter()
+        .map(|h| h.name)
+        .filter(|n| n.matches(':').count() < 2 && n != "stopwatch:end")
+        .collect()
+}
+
+#[test]
+fn the_strip_shows_a_timer_and_a_progress_note_and_its_buttons_work() {
+    let bus = Bus::start();
+    let c = Compositor::on_bus(&bus);
+    let id = timer(&c, 300_000);
+    let note = bus.notify_hinted(
+        "Files",
+        0,
+        "a.iso",
+        "2 of 4 MB",
+        "[]",
+        "{'value': <int32 50>}",
+    );
+    wait_for("under way", || (c.state().ongoing.len() == 2).then_some(()));
+    c.action(Action::Notifications);
+    c.wait_still();
+    let rows = names(&c);
+    assert!(
+        rows.contains(&format!("timer:{id}")) && rows.contains(&format!("progress:{note}")),
+        "{rows:?}"
+    );
+    let timer_row = c.strip_rect(&format!("timer:{id}"));
+    let tabs = c.state().panel_tabs;
+    assert!(
+        tabs.iter()
+            .all(|t| t.rect[1] >= timer_row[1] + timer_row[3]),
+        "the tabs under the strip"
+    );
+
+    c.tap_rect(c.strip_rect(&format!("timer:{id}:pause")));
+    wait_for("paused", || paused(&c, id).then_some(()));
+    c.tap_rect(c.strip_rect(&format!("timer:{id}:resume")));
+    wait_for("running again", || (!paused(&c, id)).then_some(()));
+    c.tap_rect(c.strip_rect(&format!("timer:{id}:end")));
+    wait_for("cancelled", || {
+        (!c.state()
+            .ongoing
+            .iter()
+            .any(|o| o.kind == OngoingKind::Timer))
+        .then_some(())
+    });
+    c.wait_still();
+    assert_eq!(names(&c), [format!("progress:{note}")]);
+
+    // The arrows go through the strip first; Delete lets the note go as a swipe would.
+    c.keys(&[DOWN]);
+    c.keys(&[DELETE]);
+    wait_for("dismissed", || c.state().ongoing.is_empty().then_some(()));
+    assert!(c.state().notifications, "the panel stays");
+}
+
+const DOWN: u32 = 108;
+const DELETE: u32 = 111;
+
+/// Past four rows the fourth says how many more, and opens the strip in place.
+#[test]
+fn past_four_rows_the_strip_opens_in_place() {
+    let c = Compositor::start("952x1520");
+    for s in 1..=6 {
+        timer(&c, s * 60_000);
+    }
+    c.action(Action::Notifications);
+    c.wait_still();
+    let rows = |c: &Compositor| {
+        names(c)
+            .into_iter()
+            .filter(|n| n.starts_with("timer:") || n == "more")
+            .count()
+    };
+    assert_eq!(rows(&c), 4, "three timers and more");
+    let before = c.state().panel_tabs[0].rect[1];
+    c.tap_rect(c.strip_rect("more"));
+    wait_for("all six", || (rows(&c) == 6).then_some(()));
+    c.wait_still();
+    assert!(
+        c.state().panel_tabs[0].rect[1] > before,
+        "the tabs went down"
+    );
+    c.action(Action::Notifications);
+    c.wait_still();
+    c.action(Action::Notifications);
+    c.wait_still();
+    assert_eq!(rows(&c), 4, "folded again once the panel went in");
+}

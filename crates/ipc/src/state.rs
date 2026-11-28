@@ -277,6 +277,11 @@ pub struct ShellState {
     /// as `panel_tab` gives them; none while it has one tab.
     #[serde(default)]
     pub panel_tabs: Vec<ButtonRect>,
+    /// The strip of what is under way on the open notifications panel: each row by its kind
+    /// and id ("timer:3", "stopwatch", "recording", "progress:12"), its buttons after it
+    /// ("timer:3:pause", "resume", "end", "stop", "action"), and "more".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panel_ongoing: Vec<ButtonRect>,
     /// On how many displays the system tab is in sight (and so the monitor is read).
     #[serde(default)]
     pub monitor_watchers: usize,

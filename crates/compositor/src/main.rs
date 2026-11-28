@@ -56,6 +56,7 @@ mod mem;
 mod moves;
 mod msg;
 mod notify;
+mod ongoing;
 mod osd;
 mod osk;
 mod outputs;

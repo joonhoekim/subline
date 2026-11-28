@@ -273,6 +273,28 @@ impl Notes {
             .collect()
     }
 
+    /// How far the progress note `id` is swiped sideways.
+    pub(crate) fn ongoing_x(&self, id: u32, now: Instant) -> f64 {
+        self.ongoing
+            .iter()
+            .find(|n| n.id == id)
+            .map_or(0.0, |n| n.x.value(now))
+    }
+
+    /// The progress note `id` held by a finger `x` sideways.
+    pub(crate) fn ongoing_hold(&mut self, id: u32, x: f64) {
+        if let Some(note) = self.ongoing.iter_mut().find(|n| n.id == id) {
+            note.x.hold(x);
+        }
+    }
+
+    /// The progress note `id` sent `x` sideways: back with 0, off (and gone) with its width.
+    pub(crate) fn ongoing_send(&mut self, id: u32, x: f64, now: Instant, omega: f64) {
+        if let Some(note) = self.ongoing.iter_mut().find(|n| n.id == id) {
+            note.x.go(x, 0.0, now, omega);
+        }
+    }
+
     /// The notes swiped all the way off.
     pub(super) fn swiped_off(&mut self, now: Instant, settled: f64) -> Vec<u32> {
         self.list
@@ -380,6 +402,11 @@ pub struct NotesView {
 }
 
 impl NotesView {
+    /// What the arrows chose, counted from the strip's first entry.
+    pub(crate) fn chosen(&self) -> Option<usize> {
+        self.chosen
+    }
+
     /// The notes the finger swipes: its card, or its stack's.
     pub(super) fn swiped(&self, notes: &Notes) -> Vec<u32> {
         let Some(touch) = &self.touch else {
@@ -784,15 +811,20 @@ impl Subline {
         self.notes.animating() || self.panels().any(|p| p.notes.animating())
     }
 
-    /// The notes telling their progress, as the state lists them.
-    pub fn notes_ongoing(&self) -> impl Iterator<Item = subline_ipc::Ongoing> + '_ {
-        self.notes.ongoing.iter().map(|n| subline_ipc::Ongoing {
-            kind: subline_ipc::OngoingKind::Progress,
-            id: n.id,
-            text: n.summary.clone(),
-            value: n.progress.map_or(0, u64::from),
-            paused: false,
-        })
+    /// The notes telling their progress, as the strip shows them.
+    pub fn notes_progress(&self) -> Vec<crate::ongoing::ProgressRow> {
+        self.notes
+            .ongoing
+            .iter()
+            .map(|n| crate::ongoing::ProgressRow {
+                id: n.id,
+                app: n.desktop.clone().or_else(|| n.icon.clone()),
+                summary: n.summary.clone(),
+                line: plain(&n.body).lines().next().unwrap_or_default().to_owned(),
+                percent: n.progress.unwrap_or(0),
+                action: n.buttons().next().cloned(),
+            })
+            .collect()
     }
 
     pub fn notes_state(&self) -> (Vec<subline_ipc::Notification>, Option<u32>) {
