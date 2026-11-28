@@ -145,6 +145,11 @@ impl Default for Power {
 }
 
 impl Power {
+    /// How far tests moved the policy's clock on.
+    pub fn ahead(&self) -> Duration {
+        self.ahead
+    }
+
     /// Neither dimmed nor off.
     pub fn screen_on(&self) -> bool {
         self.policy.screen == Screen::On && !self.display_off
@@ -358,7 +363,7 @@ impl Subline {
         self.power_arm();
         self.brightness_claim_sync();
         if event == Event::PrepareForSleep(false) {
-            self.countdowns_woke();
+            self.countdowns_again();
         }
     }
 
@@ -472,6 +477,7 @@ impl Subline {
             PowerHook::Advance { ms } => {
                 self.power.ahead += Duration::from_millis(ms);
                 self.power_event(Event::Tick);
+                self.countdowns_again();
                 self.lock_panel_idle();
             }
             PowerHook::PrepareForSleep(going) => self.power_event(Event::PrepareForSleep(going)),

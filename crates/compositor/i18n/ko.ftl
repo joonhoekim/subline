@@ -267,6 +267,7 @@ timer-seconds = 타이머 { $seconds }초
 timer-minutes-seconds = 타이머 { $minutes }분 { $seconds }초
 timer-done = { $name } 끝
 timer-again = 다시
+timer-full = 타이머는 { $n }개까지예요
 stopwatch = 스톱워치
 
 ## 로그인 화면

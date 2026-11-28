@@ -56,6 +56,13 @@ impl Timer {
             Run::Paused { .. } => true,
         }
     }
+
+    fn run_ends(&self) -> Option<Boot> {
+        match self.run {
+            Run::Running { ends } => Some(ends),
+            Run::Paused { .. } => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,19 +189,13 @@ impl Countdowns {
             .into_iter()
             .partition(|t| matches!(t.run, Run::Running { ends } if ends <= now));
         self.timers = left;
-        due.sort_by_key(|t| (t.left(now), t.id));
+        due.sort_by_key(|t| (t.run_ends(), t.id));
         due
     }
 
     /// When the next running timer ends.
     pub fn next_deadline(&self) -> Option<Boot> {
-        self.timers
-            .iter()
-            .filter_map(|t| match t.run {
-                Run::Running { ends } => Some(ends),
-                Run::Paused { .. } => None,
-            })
-            .min()
+        self.timers.iter().filter_map(Timer::run_ends).min()
     }
 
     pub fn stopwatch(&self) -> Option<Stopwatch> {
@@ -427,6 +428,15 @@ mod tests {
         let due = c.due(at(5));
         assert_eq!(due.len(), TIMERS - 2);
         assert_eq!(c.next_deadline(), Some(at(70)));
+    }
+
+    #[test]
+    fn those_due_together_come_in_the_order_they_ended() {
+        let mut c = Countdowns::default();
+        let later = c.start(s(30), at(0)).unwrap();
+        let first = c.start(s(20), at(0)).unwrap();
+        let due = c.due(at(40));
+        assert_eq!(due.iter().map(|t| t.id).collect::<Vec<_>>(), [first, later]);
     }
 
     #[test]

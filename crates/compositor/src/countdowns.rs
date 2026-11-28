@@ -24,8 +24,17 @@ pub struct Countdowns {
     armed: Option<(Boot, RegistrationToken)>,
 }
 
+/// One reading of the clocks for a step: since boot (on through sleep), the wall clock for the
+/// file, the loop's.
+#[derive(Debug, Clone, Copy)]
+pub struct Now {
+    pub boot: Boot,
+    pub wall: SystemTime,
+    pub at: Instant,
+}
+
 /// Now on the clock since boot, which goes on while the machine sleeps.
-pub fn boot_now() -> Boot {
+fn boot_now() -> Boot {
     let mut ts = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
@@ -39,13 +48,13 @@ fn path() -> PathBuf {
     subline_config::file::state_dir().join("countdowns.json")
 }
 
-/// "Timer 5 min", by what it was set to.
+/// "Timer 5 min", by what it was set to; under a minute, in seconds.
 pub fn timer_name(set: Duration) -> String {
-    let secs = set.as_secs();
+    let secs = set.as_secs_f64().ceil() as u64;
     let (minutes, seconds) = (secs / 60, secs % 60);
     match (minutes, seconds) {
-        (_, 0) => tr!("timer-minutes", minutes = minutes),
         (0, _) => tr!("timer-seconds", seconds = seconds),
+        (_, 0) => tr!("timer-minutes", minutes = minutes),
         _ => tr!(
             "timer-minutes-seconds",
             minutes = minutes,
@@ -55,9 +64,21 @@ pub fn timer_name(set: Duration) -> String {
 }
 
 impl Subline {
-    /// What was saved, read back; those that ran out in between ring now.
+    /// The clocks now, as far on as tests moved the power policy's.
+    pub fn countdowns_now(&self) -> Now {
+        let ahead = self.power.ahead();
+        Now {
+            boot: Boot(boot_now().0 + ahead),
+            wall: SystemTime::now() + ahead,
+            at: Instant::now(),
+        }
+    }
+
+    /// What was saved, read back; those that ran out in between ring now. A file that cannot
+    /// be read is set aside, not written over.
     pub fn countdowns_start(&mut self) {
-        let text = match subline_config::file::read_or_empty(&path()) {
+        let path = path();
+        let text = match subline_config::file::read_or_empty(&path) {
             Ok(text) if text.is_empty() => return,
             Ok(text) => text,
             Err(err) => {
@@ -65,35 +86,50 @@ impl Subline {
                 return;
             }
         };
-        match subline_countdown::Countdowns::load(&text, boot_now(), SystemTime::now()) {
+        let now = self.countdowns_now();
+        match subline_countdown::Countdowns::load(&text, now.boot, now.wall) {
             Ok(model) => self.countdowns.model = model,
-            Err(err) => tracing::warn!(%err, "countdowns not read"),
+            Err(err) => {
+                let bad = path.with_extension("json.bad");
+                tracing::warn!(%err, bad = %bad.display(), "countdowns not read, set aside");
+                if let Err(err) = std::fs::rename(&path, &bad) {
+                    tracing::warn!(%err, "countdowns not set aside");
+                }
+                return;
+            }
         }
-        self.countdowns_due();
+        self.countdowns_arm(now);
+        self.countdowns_due(now);
+        self.power_event(subline_power::Event::Tick);
     }
 
+    /// From outside, as by a hand: it counts as the person being there, so a pause of the last
+    /// running timer after a long idle does not put the machine to sleep at once.
     pub fn countdown_command(&mut self, command: CountdownCommand) -> Result<Option<u32>, String> {
-        let now = boot_now();
+        self.power_input();
+        let now = self.countdowns_now();
         let model = &mut self.countdowns.model;
         let (done, why) = match command {
             CountdownCommand::Timer { ms } => {
-                return match self.countdowns_timer(Duration::from_millis(ms)) {
+                return match self.countdowns_timer(Duration::from_millis(ms), now) {
                     Some(id) => Ok(Some(id)),
                     None if ms == 0 => Err("a timer needs some time".into()),
                     None => Err(format!("{} timers at most", subline_countdown::TIMERS)),
                 };
             }
-            CountdownCommand::Pause(id) => (model.pause(id, now), format!("no running timer {id}")),
+            CountdownCommand::Pause(id) => {
+                (model.pause(id, now.boot), format!("no running timer {id}"))
+            }
             CountdownCommand::Resume(id) => {
-                (model.resume(id, now), format!("no paused timer {id}"))
+                (model.resume(id, now.boot), format!("no paused timer {id}"))
             }
             CountdownCommand::Cancel(id) => (model.cancel(id), format!("no timer {id}")),
             CountdownCommand::StopwatchStart => (
-                model.stopwatch_start(now),
+                model.stopwatch_start(now.boot),
                 "the stopwatch runs already".into(),
             ),
             CountdownCommand::StopwatchPause => (
-                model.stopwatch_pause(now),
+                model.stopwatch_pause(now.boot),
                 "the stopwatch does not run".into(),
             ),
             CountdownCommand::StopwatchReset => (model.stopwatch_reset(), "no stopwatch".into()),
@@ -101,39 +137,41 @@ impl Subline {
         if !done {
             return Err(why);
         }
-        self.countdowns_changed();
+        self.countdowns_changed(now);
         Ok(None)
     }
 
-    /// A timer for `set` from now; none while there are as many as there may be.
-    pub fn countdowns_timer(&mut self, set: Duration) -> Option<u32> {
-        let id = self.countdowns.model.start(set, boot_now())?;
+    /// A timer for `set` from `now`; none while there are as many as there may be.
+    pub fn countdowns_timer(&mut self, set: Duration, now: Now) -> Option<u32> {
+        let id = self.countdowns.model.start(set, now.boot)?;
         tracing::info!(id, secs = set.as_secs_f64(), "timer");
-        self.countdowns_changed();
+        self.countdowns_changed(now);
         Some(id)
     }
 
     /// Saved, the next end set on the loop, idle sleep held off or let be.
-    fn countdowns_changed(&mut self) {
-        let text = self.countdowns.model.save(boot_now(), SystemTime::now());
+    fn countdowns_changed(&mut self, now: Now) {
+        let text = self.countdowns.model.save(now.boot, now.wall);
         if let Err(err) = subline_config::file::write_atomic(&path(), &text) {
             tracing::warn!(%err, "countdowns not saved");
         }
-        self.countdowns_arm();
+        self.countdowns_arm(now);
         self.power_event(subline_power::Event::Tick);
         self.request_redraw();
     }
 
-    /// The loop's clock stops while the machine sleeps, so after waking the end is set again
-    /// from the clock since boot, and those past ring now.
-    pub fn countdowns_woke(&mut self) {
+    /// The loop's clock stops while the machine sleeps (and tests move the policy's on), so
+    /// the end is set again from the clock since boot, and those past ring now.
+    pub fn countdowns_again(&mut self) {
         if let Some((_, token)) = self.countdowns.armed.take() {
             self.loop_handle.remove(token);
         }
-        self.countdowns_due();
+        let now = self.countdowns_now();
+        self.countdowns_arm(now);
+        self.countdowns_due(now);
     }
 
-    fn countdowns_arm(&mut self) {
+    fn countdowns_arm(&mut self, now: Now) {
         let next = self.countdowns.model.next_deadline();
         if self.countdowns.armed.as_ref().map(|(at, _)| *at) == next {
             return;
@@ -144,12 +182,13 @@ impl Subline {
         let Some(next) = next else {
             return;
         };
-        let at = Instant::now() + next.since(boot_now());
+        let at = now.at + next.since(now.boot);
         match self
             .loop_handle
             .insert_source(Timer::from_deadline(at), |_, _, state| {
                 state.countdowns.armed = None;
-                state.countdowns_due();
+                let now = state.countdowns_now();
+                state.countdowns_due(now);
                 TimeoutAction::Drop
             }) {
             Ok(token) => self.countdowns.armed = Some((next, token)),
@@ -158,33 +197,56 @@ impl Subline {
     }
 
     /// Each timer that ran out rings: an alarm that stays, shown while quiet, with a button to
-    /// start it again; a sound, the motors, the screen on.
-    fn countdowns_due(&mut self) {
-        let due = self.countdowns.model.due(boot_now());
-        for timer in &due {
-            tracing::info!(id = timer.id, "timer done");
-            self.notes_alarm_asking(
-                &tr!("timer-app"),
-                &tr!("timer-done", name = timer_name(timer.set)),
-                "",
-                vec![(timer.set.as_millis().to_string(), tr!("timer-again"))],
-                |s, key| {
-                    if let Ok(ms) = key.parse() {
-                        s.countdowns_timer(Duration::from_millis(ms));
-                    }
-                },
-            );
-            self.cue(crate::feedback::Cue::TimeUp);
-            if !self.power.screen_on() {
-                self.power_event(subline_power::Event::Screen(true));
-            }
+    /// start it again. Once for those ending together: a sound, the motors, the screen on.
+    fn countdowns_due(&mut self, now: Now) {
+        if self
+            .countdowns
+            .model
+            .next_deadline()
+            .is_none_or(|next| next > now.boot)
+        {
+            self.countdowns_arm(now);
+            return;
         }
-        self.countdowns_changed();
+        // Woken while the timers still hold sleep off: with them gone the policy would see
+        // the idle time before and sleep at once.
+        self.power_event(subline_power::Event::Screen(true));
+        for timer in self.countdowns.model.due(now.boot) {
+            tracing::info!(id = timer.id, "timer done");
+            self.countdowns_alarm(timer.set);
+        }
+        self.cue(crate::feedback::Cue::TimeUp);
+        self.countdowns_changed(now);
+    }
+
+    fn countdowns_alarm(&mut self, set: Duration) {
+        self.notes_alarm_asking(
+            &tr!("timer-app"),
+            &tr!("timer-done", name = timer_name(set)),
+            "",
+            vec![(set.as_millis().to_string(), tr!("timer-again"))],
+            |s, key| {
+                let Ok(ms) = key.parse() else {
+                    return;
+                };
+                let set = Duration::from_millis(ms);
+                let now = s.countdowns_now();
+                if s.countdowns_timer(set, now).is_none() {
+                    s.cue(crate::feedback::Cue::Refused);
+                    s.countdowns_alarm(set);
+                    s.notes_warn(
+                        &tr!("timer-app"),
+                        &tr!("timer-full", n = subline_countdown::TIMERS),
+                        "",
+                    );
+                }
+            },
+        );
     }
 
     /// The timers, least left first, and the stopwatch, as the state lists them.
     pub fn countdowns_ongoing(&self) -> Vec<Ongoing> {
-        let now = boot_now();
+        let now = self.countdowns_now().boot;
         let model = &self.countdowns.model;
         let timers = model.timers(now).into_iter().map(|t| Ongoing {
             kind: OngoingKind::Timer,
