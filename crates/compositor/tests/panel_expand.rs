@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Compositor, wait_for};
+use common::{Compositor, calendar, wait_for};
 use subline_ipc::Action;
 
 const CTRL: u32 = 29;
@@ -146,5 +146,78 @@ fn a_panel_already_as_tall_as_the_screen_is_not_widened_by_the_pull() {
     assert!(
         handle[1] + handle[3] > 420 - 20,
         "as tall as the screen: {state:?}"
+    );
+}
+
+#[test]
+fn the_today_column_lists_what_comes_and_a_tap_shows_its_day_in_the_calendar() {
+    let c = Compositor::start("1280x800");
+    calendar::sample(&c.dir().join("data"));
+    open(&c);
+    c.keys(&[CTRL, DOWN]);
+    c.wait_wide(1000);
+    let rows = wait_for("five events", || {
+        let rows = c.state().panel_expand?.rows;
+        (rows.iter().filter(|r| r.name.starts_with("event:")).count() == 5).then_some(rows)
+    });
+    c.keep_still("panel-widened");
+    let trip = rows.iter().find(|r| r.name == "event:3").expect("the trip");
+    assert!(
+        rows[2].rect[1] + rows[2].rect[3] < trip.rect[1],
+        "a day head over the trip: {rows:?}"
+    );
+    c.tap_rect(trip.rect);
+    wait_for("the trip's day in the calendar tab", || {
+        let s = c.state();
+        (s.panel_tab == "calendar" && s.calendar_day == "2026-10-16").then_some(())
+    });
+    assert_eq!(c.state().calendar_month, "2026-10");
+    c.wait_wide(1000);
+}
+
+#[test]
+fn with_the_calendar_tab_off_a_tap_on_an_event_does_nothing() {
+    let c = Compositor::new("1280x800")
+        .config("version = 1\n[panel]\ncalendar_tab = false\n")
+        .start();
+    calendar::sample(&c.dir().join("data"));
+    open(&c);
+    c.keys(&[CTRL, DOWN]);
+    c.wait_wide(1000);
+    let rows = wait_for("events", || {
+        let rows = c.state().panel_expand?.rows;
+        (!rows.is_empty()).then_some(rows)
+    });
+    c.tap_rect(rows[0].rect);
+    c.wait_still();
+    assert_eq!(c.state().panel_tab, "notifications");
+}
+
+#[test]
+fn world_clocks_tell_the_time_and_how_far_ahead() {
+    let c = Compositor::new("1280x800")
+        .config("version = 1\n[panel]\nclocks = [\"Asia/Seoul\", \"Mars/Olympus\", \"America/New_York\", \"Pacific/Kiritimati\"]\n")
+        .start();
+    c.action(Action::TogglePanelExpand);
+    let state = c.wait_wide(1000);
+    let clocks: Vec<(String, String, String)> = state
+        .clocks
+        .into_iter()
+        .map(|w| (w.city, w.time, w.note))
+        .collect();
+    let row = |city: &str, time: &str, note: &str| (city.into(), time.into(), note.into());
+    assert_eq!(
+        clocks,
+        [
+            row("Seoul", "18:41", "+9시간"),
+            row("New York", "05:41", "−4시간"),
+            row("Kiritimati", "23:41", "+14시간"),
+        ],
+        "the unknown zone is left out"
+    );
+    assert!(state.rows.iter().any(|r| r.name == "clock:New York"));
+    assert!(
+        !state.rows.iter().any(|r| r.name.starts_with("event:")),
+        "no calendars, no events"
     );
 }

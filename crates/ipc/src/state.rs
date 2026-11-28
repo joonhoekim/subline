@@ -113,6 +113,21 @@ pub struct PanelExpandState {
     pub column: [i32; 4],
     /// The today column, while it is widened at all.
     pub today: Option<[i32; 4]>,
+    /// The today column's lines: "event:<n>" (the n-th coming, from 0) and "clock:<city>".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<ButtonRect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clocks: Vec<WorldClock>,
+}
+
+/// A world clock as the today column reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorldClock {
+    pub city: String,
+    /// "14:05".
+    pub time: String,
+    /// The day there and how far ahead of the device's clock: "내일 · +9시간".
+    pub note: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

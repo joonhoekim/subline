@@ -310,6 +310,7 @@ impl Panel {
     /// Away, it comes back collapsed.
     pub(super) fn expand_forget(&mut self) {
         self.expand = Expand::default();
+        self.today.forget();
     }
 
     /// Where it no longer fits, it narrows.
@@ -557,6 +558,10 @@ impl Panel {
         paint: &mut Paint,
     ) -> Option<subline_ipc::PanelExpandState> {
         let rects = self.rects(PanelKind::Notifications, cx, kit, paint)?;
+        let (rows, clocks) = match rects.today {
+            Some(today) => self.today_hits(cx, kit, today),
+            None => (Vec::new(), Vec::new()),
+        };
         let origin = cx.viewport.loc;
         let at = |r: Rectangle<i32, Logical>| {
             [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h]
@@ -567,6 +572,8 @@ impl Panel {
             handle: rects.handle.map(at),
             column: at(rects.column),
             today: rects.today.map(at),
+            rows,
+            clocks,
         })
     }
 }

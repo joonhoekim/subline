@@ -33,7 +33,7 @@ const CELL_H: i32 = 44;
 const DAY: i32 = 34;
 const DOT: i32 = 5;
 const DOTS: usize = 3;
-const LIST_HEAD_H: i32 = 30;
+pub(super) const LIST_HEAD_H: i32 = 30;
 pub(super) const ROW_H: i32 = 36;
 /// Rows of events under the month; the list keeps this height whatever the day.
 pub(super) const ROWS: usize = 4;
@@ -265,6 +265,17 @@ impl CalendarView {
         (from, to)
     }
 
+    /// To `day`'s month with `day` picked.
+    pub(super) fn show(&mut self, day: NaiveDate) {
+        let today = today();
+        *self = Self {
+            month: Some((day.year(), day.month())),
+            chosen: (day != today).then_some(day),
+            wake: self.wake,
+            ..Default::default()
+        };
+    }
+
     pub(super) fn animating(&self) -> bool {
         self.slide.motion.is_moving()
     }
@@ -316,6 +327,61 @@ impl CalendarView {
             }
         }
     }
+}
+
+/// An event's row as the list under the month draws it: its calendar's colour as a bar (none for
+/// a row that is no event), when, and its title.
+pub(super) fn event_row<R>(
+    paint: &mut crate::text::Paint,
+    renderer: &mut R,
+    scale: f64,
+    r: Rectangle<i32, Logical>,
+    when: &str,
+    title: String,
+    bar: Option<[u8; 4]>,
+) -> Vec<ShellElement<R>>
+where
+    R: crate::bake::Bake,
+{
+    let mut elements = Vec::new();
+    let mid = r.loc.y + r.size.h / 2;
+    let t = paint.label(when, FONT_SMALL, pal().muted, scale);
+    elements.extend(t.shell(
+        renderer,
+        Point::from((r.loc.x + BAR_W + 10, mid - t.size.h / 2)),
+        scale,
+        1.0,
+    ));
+    let title = if title.is_empty() && bar.is_some() {
+        tr!("calendar-untitled")
+    } else {
+        title
+    };
+    let x = r.loc.x + BAR_W + 10 + TIME_W;
+    let one = Block {
+        width: r.loc.x + r.size.w - x,
+        lines: 1,
+        bold: false,
+    };
+    let color = if bar.is_some() {
+        pal().white
+    } else {
+        pal().dim_cool
+    };
+    let t = paint.block(&title, FONT, color, scale, one);
+    elements.extend(t.shell(renderer, Point::from((x, mid - t.size.h / 2)), scale, 1.0));
+    if let Some(bar) = bar {
+        let mark = Rectangle::<i32, Logical>::new(
+            (r.loc.x, r.loc.y + 7).into(),
+            (BAR_W, r.size.h - 14).into(),
+        );
+        elements.extend(
+            paint
+                .rounded(mark.size, BAR_W / 2, bar, scale)
+                .shell(renderer, mark.loc, scale, 1.0),
+        );
+    }
+    elements
 }
 
 pub(super) fn size(cx: &Cx) -> Size<i32, Logical> {
@@ -713,39 +779,8 @@ impl super::Panel {
             ));
         }
         for ((o, when, title), r) in rows.into_iter().zip(&l.rows) {
-            let mid = r.loc.y + r.size.h / 2;
-            let t = paint.label(&when, FONT_SMALL, pal().muted, scale);
-            elements.extend(t.shell(
-                renderer,
-                Point::from((r.loc.x + BAR_W + 10, mid - t.size.h / 2)),
-                scale,
-                1.0,
-            ));
-            let title = if title.is_empty() && o.is_some() {
-                tr!("calendar-untitled")
-            } else {
-                title
-            };
-            let x = r.loc.x + BAR_W + 10 + TIME_W;
-            let one = Block {
-                width: r.loc.x + r.size.w - x,
-                lines: 1,
-                bold: false,
-            };
-            let color = if o.is_some() {
-                pal().white
-            } else {
-                pal().dim_cool
-            };
-            let t = paint.block(&title, FONT, color, scale, one);
-            elements.extend(t.shell(renderer, Point::from((x, mid - t.size.h / 2)), scale, 1.0));
-            if let Some(o) = o {
-                shapes.push((
-                    Rectangle::new((r.loc.x, r.loc.y + 7).into(), (BAR_W, r.size.h - 14).into()),
-                    BAR_W / 2,
-                    agenda.color(o),
-                ));
-            }
+            let bar = o.map(|o| agenda.color(o));
+            elements.extend(event_row(paint, renderer, scale, *r, &when, title, bar));
         }
         for (r, radius, color) in shapes {
             elements.extend(

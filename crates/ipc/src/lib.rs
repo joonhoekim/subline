@@ -29,7 +29,7 @@ pub use state::{
     ControlHit, ControlRow, ControlState, ControlTile, DisplayGrid, DrawerState, GridState,
     InputPad, JoinState, MoveMap, Notification, Ongoing, OngoingKind, PanelExpandState, PickerRow,
     PickerState, PipState, PowerState, Settling, ShellState, Switcher, TextInputState, TileState,
-    TopBarGrid, TrayItem, TrayRow, TrayState, TutorialState, View, Window,
+    TopBarGrid, TrayItem, TrayRow, TrayState, TutorialState, View, Window, WorldClock,
 };
 
 #[cfg(test)]

@@ -71,6 +71,9 @@ pub struct Settings {
     pub dock_pinned: Vec<String>,
     /// `[home] hidden`: desktop file ids home's grid and search leave out.
     pub home_hidden: Vec<String>,
+    /// `[panel] clocks`: IANA time zones the widened notifications panel shows a clock for, in
+    /// order.
+    pub panel_clocks: Vec<String>,
     /// `[background] image`: a picture file's path; empty for the plain colour.
     pub background_image: String,
     /// `[touch] output`: the display an external (USB) touchscreen lies on, by connector
@@ -157,6 +160,7 @@ impl Default for Settings {
             grid_sizes: BTreeMap::new(),
             dock_pinned: Vec::new(),
             home_hidden: Vec::new(),
+            panel_clocks: Vec::new(),
             background_image: String::new(),
             touch_output: String::new(),
             shader_chain: Vec::new(),
@@ -362,6 +366,27 @@ impl Settings {
                             }
                         }
                         None => warnings.push(tr!("warning-not-string-list", key = "home.hidden")),
+                    }
+                    continue;
+                }
+                if key == "panel.clocks" {
+                    match value.as_array() {
+                        Some(apps) => {
+                            for app in apps {
+                                match app.as_str().map(str::trim) {
+                                    Some(id)
+                                        if !id.is_empty()
+                                            && !settings.panel_clocks.iter().any(|h| h == id) =>
+                                    {
+                                        settings.panel_clocks.push(id.to_owned())
+                                    }
+                                    Some(_) => {}
+                                    None => warnings
+                                        .push(tr!("warning-not-string-list", key = "panel.clocks")),
+                                }
+                            }
+                        }
+                        None => warnings.push(tr!("warning-not-string-list", key = "panel.clocks")),
                     }
                     continue;
                 }

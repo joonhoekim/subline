@@ -207,6 +207,7 @@ pub struct Panel {
     pub strip: ongoing::StripView,
     pub timer: timer::TimerView,
     expand: expand::Expand,
+    today: today::TodayView,
     /// The middle of its background, and of its outline where the look outlines cards.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
     edge: smithay::backend::renderer::element::solid::SolidColorBuffer,
@@ -779,7 +780,10 @@ impl Panel {
         let rect = self.column_rect(kind, cx, kit, paint);
         let strip = self.strip_h(kind, cx, kit);
         let over = |r: Rectangle<i32, Logical>| r.to_f64().contains(pos);
-        let taken = if rect.is_some_and(|r| over(Rectangle::new(r.loc, (r.size.w, strip).into()))) {
+        let today = self.rects(kind, cx, kit, paint).and_then(|r| r.today);
+        let taken = if today.is_some_and(over) {
+            self.today_input(cx, kit, paint, PageInput::Scroll { pos, delta })
+        } else if rect.is_some_and(|r| over(Rectangle::new(r.loc, (r.size.w, strip).into()))) {
             self.strip_input(cx, kit, paint, PageInput::Scroll { pos, delta })
         } else {
             self.page_rect(page, cx, kit, paint).is_some_and(over)

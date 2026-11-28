@@ -184,6 +184,12 @@ calendar-nothing = No events
 calendar-all-day = All day
 calendar-more = { $n } more
 calendar-untitled = (No title)
+today-tomorrow = Tomorrow
+today-yesterday = Yesterday
+today-ahead-hours = { $sign }{ $h } h
+today-ahead-minutes = { $sign }{ $m } min
+today-ahead-hours-minutes = { $sign }{ $h } h { $m } min
+today-nothing = Nothing coming up
 
 ## The media tab
 

@@ -184,6 +184,12 @@ calendar-nothing = 일정이 없어요
 calendar-all-day = 종일
 calendar-more = +{ $n }개 더
 calendar-untitled = (제목 없음)
+today-tomorrow = 내일
+today-yesterday = 어제
+today-ahead-hours = { $sign }{ $h }시간
+today-ahead-minutes = { $sign }{ $m }분
+today-ahead-hours-minutes = { $sign }{ $h }시간 { $m }분
+today-nothing = 다가오는 일정이 없어요
 
 ## 미디어 탭
 

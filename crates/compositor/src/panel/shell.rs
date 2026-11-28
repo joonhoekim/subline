@@ -155,7 +155,8 @@ impl Subline {
         let tabs = self.panel_tabs(PanelKind::Notifications);
         for panel in self.panels_mut() {
             panel.tabs_tick(&tabs, now);
-            let in_sight = panel.sees_page(&tabs, PageId::Calendar, now);
+            let in_sight = panel.sees_page(&tabs, PageId::Calendar, now)
+                || (panel.shown(PanelKind::Notifications) && panel.tab == PageId::Calendar);
             panel.calendar_tick(in_sight, now);
             panel.clips.tick(now);
             let shown = panel.shown(PanelKind::Notifications);
@@ -227,6 +228,9 @@ impl Subline {
         } else {
             Vec::new()
         };
+        if shown {
+            calendars.extend(self.panels().filter_map(|p| p.today_days(now)));
+        }
         // The own lock screen shows today, and the battery.
         let lock = self.lock.own() && !self.power.display_off;
         if lock && let Some(day) = crate::lock::today() {
@@ -250,6 +254,7 @@ impl Subline {
                     || p.strip.animating()
                     || p.timer.animating()
                     || p.wide_moving()
+                    || p.today.animating()
             })
             || self.tray_animating()
     }
