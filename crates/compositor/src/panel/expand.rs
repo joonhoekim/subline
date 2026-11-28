@@ -46,8 +46,14 @@ pub(super) struct Rects {
 pub struct Expand {
     /// 0 the tab column alone, 1 the today column beside it.
     wide: Reveal,
-    handle: Option<HandleFinger>,
-    pull: Option<EdgePull>,
+    finger: Option<Widener>,
+}
+
+/// What moves `wide` with a finger.
+#[derive(Debug)]
+enum Widener {
+    Handle(HandleFinger),
+    Pull(TopPull),
 }
 
 /// A finger on the handle.
@@ -63,7 +69,7 @@ struct HandleFinger {
 /// The pull from the top edge bringing the notifications panel out. Distances are from the
 /// collapsed panel as it was when the pull began.
 #[derive(Debug, Clone, Copy)]
-enum EdgePull {
+enum TopPull {
     /// Its bottom, and where the second stage begins where there is one.
     Out { bottom: f64, second: Option<f64> },
     /// Past `at`: the finger widens it.
@@ -77,6 +83,15 @@ fn offered(kind: PanelKind, cx: &Cx) -> bool {
     kind == PanelKind::Notifications
         && cx.settings.flag("panel.expand")
         && 2 * w + SPACE_M <= cx.viewport.size.w - 2 * SPACE_M
+}
+
+/// How tall the page of the notifications panel may grow under a `header` that tall.
+pub(super) fn page_max_h(kind: PanelKind, cx: &Cx, header: i32) -> i32 {
+    cx.viewport.size.h
+        - cx.insets.top
+        - crate::notify::LIST_PAD * 3 / 2
+        - header
+        - handle_h(kind, cx)
 }
 
 fn handle_h(kind: PanelKind, cx: &Cx) -> i32 {
@@ -111,8 +126,7 @@ impl Panel {
         match kind {
             PanelKind::Notifications => {
                 let top = cx.insets.top + crate::notify::LIST_PAD / 2;
-                let max_h =
-                    view.size.h - top - crate::notify::LIST_PAD - header - handle_h(kind, cx);
+                let max_h = page_max_h(kind, cx, header);
                 let last = tabs.len() - 1;
                 let pos = self.slide.value(cx.frame).clamp(0.0, last as f64);
                 let (a, b) = (pos.floor() as usize, pos.ceil() as usize);
@@ -313,6 +327,15 @@ impl Panel {
         self.today.forget();
     }
 
+    /// Called out again: collapsed, from where it is if it is still going away.
+    pub(super) fn reopen(&mut self, omega: f64) {
+        if !self.shown(PanelKind::Notifications) {
+            self.expand_forget();
+        } else if !self.wants(PanelKind::Notifications) {
+            self.expand.wide.aim(false, Instant::now(), omega);
+        }
+    }
+
     /// Where it no longer fits, it narrows.
     pub(super) fn expand_tick(&mut self, cx: &Cx, now: Instant) {
         if !offered(PanelKind::Notifications, cx) && self.expand.wide.is_open() {
@@ -330,7 +353,7 @@ impl Panel {
 
     /// A finger lifts that did not widen it: on where it was heading.
     pub(super) fn wide_resume(&mut self, now: Instant, omega: f64) {
-        if self.expand.wide.is_held() && self.expand.handle.is_none() {
+        if self.expand.wide.is_held() && self.expand.finger.is_none() {
             let open = self.expand.wide.is_open();
             self.expand.wide.aim(open, now, omega);
         }
@@ -370,7 +393,7 @@ impl Panel {
             return;
         }
         if !self.wants(kind) {
-            self.expand = Expand::default();
+            self.reopen(cx.config.spring_omega);
             self.settle(kind, true, Instant::now(), cx.config.spring_omega);
             self.widen(kind, cx, true);
             return;
@@ -388,16 +411,16 @@ impl Panel {
             .max(1.0);
         match input {
             PageInput::Down { pos, .. } => {
-                self.expand.handle = Some(HandleFinger {
+                self.expand.finger = Some(Widener::Handle(HandleFinger {
                     start: pos.y,
                     from: self.expand.wide.value(cx.frame),
                     moved: false,
                     velocity: VelocityTracker::new(cx.config.velocity_window_us),
-                });
+                }));
             }
             PageInput::Motion { t_us, pos, .. } => {
                 let threshold = cx.mm(cx.config.move_threshold_mm);
-                let Some(f) = &mut self.expand.handle else {
+                let Some(Widener::Handle(f)) = &mut self.expand.finger else {
                     return true;
                 };
                 let d = pos.y - f.start;
@@ -411,7 +434,7 @@ impl Panel {
                 cx.redraw();
             }
             PageInput::Up { .. } => {
-                let Some(f) = self.expand.handle.take() else {
+                let Some(Widener::Handle(f)) = self.expand.finger.take() else {
                     return true;
                 };
                 if f.moved {
@@ -429,7 +452,7 @@ impl Panel {
                 cx.redraw();
             }
             PageInput::Cancel => {
-                self.expand.handle = None;
+                self.expand.finger = None;
                 self.wide_resume(now, omega);
             }
             PageInput::Scroll { .. }
@@ -454,9 +477,10 @@ impl Panel {
         let span = cx
             .mm(cx.settings.number("gesture.panel_expand_mm"))
             .max(1.0);
-        let pull = match self.expand.pull {
-            Some(pull) => pull,
-            None => {
+        let pull = match self.expand.finger {
+            Some(Widener::Pull(pull)) => pull,
+            Some(Widener::Handle(_)) | None => {
+                self.reopen(cx.config.spring_omega);
                 let bottom = self.home_bottom(kind, cx, kit, paint).max(1.0);
                 let at = bottom + span / 3.0;
                 let end = (cx.viewport.loc.y + cx.viewport.size.h) as f64;
@@ -464,30 +488,30 @@ impl Panel {
                     && !self.expand.wide.is_open()
                     && at < end - cx.mm(STAGE_TWO_ROOM_MM))
                 .then_some(at);
-                EdgePull::Out { bottom, second }
+                TopPull::Out { bottom, second }
             }
         };
         let pull = match pull {
-            EdgePull::Out {
+            TopPull::Out {
                 bottom,
                 second: Some(at),
             } if y >= at => {
                 cx.fx.push(Fx::Cue(crate::feedback::Cue::Tick));
-                EdgePull::Widening { bottom, at }
+                TopPull::Widening { bottom, at }
             }
-            EdgePull::Widening { bottom, at } if y < at => {
-                self.expand.wide.hold(0.0);
-                EdgePull::Out {
+            TopPull::Widening { bottom, at } if y < at => {
+                self.expand.wide = Reveal::at(0.0);
+                TopPull::Out {
                     bottom,
                     second: Some(at),
                 }
             }
             pull => pull,
         };
-        self.expand.pull = Some(pull);
+        self.expand.finger = Some(Widener::Pull(pull));
         match pull {
-            EdgePull::Out { bottom, .. } => self.drag(kind, y / bottom),
-            EdgePull::Widening { bottom, at } => {
+            TopPull::Out { bottom, .. } => self.drag(kind, y / bottom),
+            TopPull::Widening { bottom, at } => {
                 self.drag(kind, at / bottom);
                 self.expand.wide.pull_within((y - at) / span, WIDE_GIVE);
             }
@@ -498,11 +522,14 @@ impl Panel {
     /// The pull from the top let go at `speed` (logical px/s, down positive): true if it was
     /// widening, and then the panel stays out and widens or not as thrown.
     pub fn edge_release(&mut self, cx: &mut Cx, speed: f64) -> bool {
-        let pull = self.expand.pull.take();
-        if !matches!(pull, Some(EdgePull::Widening { .. })) {
+        let (now, omega) = (Instant::now(), cx.config.spring_omega);
+        let Some(Widener::Pull(pull)) = self.expand.finger.take() else {
+            return false;
+        };
+        if !matches!(pull, TopPull::Widening { .. }) {
+            self.wide_resume(now, omega);
             return false;
         }
-        let (now, omega) = (Instant::now(), cx.config.spring_omega);
         let span = cx
             .mm(cx.settings.number("gesture.panel_expand_mm"))
             .max(1.0);
@@ -584,4 +611,24 @@ pub(super) fn below(rect: Rectangle<i32, Logical>, h: i32) -> Rectangle<i32, Log
         rect.loc + Point::from((0, h)),
         (rect.size.w, rect.size.h - h).into(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn called_back_while_going_away_it_narrows_from_where_it_is() {
+        let (mut panel, now) = (Panel::default(), Instant::now());
+        panel.settle(PanelKind::Notifications, true, now, 20.0);
+        panel.expand.wide = Reveal::at(1.0);
+        panel.settle(PanelKind::Notifications, false, now, 20.0);
+        panel.open_notifications(now, 20.0);
+        assert_eq!(panel.wide(now), 1.0, "no jump");
+        assert!(!panel.widening(), "but on its way to collapsed");
+        let mut away = Panel::default();
+        away.expand.wide = Reveal::at(1.0);
+        away.open_notifications(now, 20.0);
+        assert_eq!(away.wide(now), 0.0, "not shown, it comes collapsed");
+    }
 }

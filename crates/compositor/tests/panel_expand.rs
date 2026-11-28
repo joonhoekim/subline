@@ -132,6 +132,25 @@ fn a_pull_from_the_top_goes_on_into_widening() {
 }
 
 #[test]
+fn backing_out_of_the_second_stage_leaves_nothing_moving() {
+    let c = Compositor::start("1280x800");
+    c.wait_still();
+    let down = common::drag((0.5, 0.002), (0.5, 0.97), 500);
+    let back = common::drag((0.5, 0.97), (0.5, 0.3), 500);
+    let t0 = down.last().unwrap().0 + 16_000;
+    let t1 = t0 + back.last().unwrap().0;
+    let trace: Vec<_> = down
+        .into_iter()
+        .chain(back.into_iter().map(|(t, x, y)| (t0 + t, x, y)))
+        .chain((1..=20).map(|i| (t1 + i * 16_000, 0.5, 0.3)))
+        .collect();
+    c.replay_finger(&trace);
+    c.wait_still();
+    let state = c.wait_wide(0);
+    assert!(c.state().notifications && state.today.is_none());
+}
+
+#[test]
 fn a_panel_already_as_tall_as_the_screen_is_not_widened_by_the_pull() {
     let c = Compositor::start("1600x420");
     open(&c);

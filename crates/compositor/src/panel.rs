@@ -515,9 +515,7 @@ impl Panel {
 
     /// The notifications panel opened on its notifications, as from their count in the top bar.
     pub fn open_notifications(&mut self, now: Instant, omega: f64) {
-        if !self.wants(PanelKind::Notifications) {
-            self.expand_forget();
-        }
+        self.reopen(omega);
         self.tab = PageId::Notifications;
         self.slide = Slide::at(0.0);
         self.settle(PanelKind::Notifications, true, now, omega);
@@ -525,9 +523,7 @@ impl Panel {
 
     /// The notifications panel opened on `page`, the tab at `index`.
     pub fn open_tab(&mut self, page: PageId, index: usize, now: Instant, omega: f64) {
-        if !self.wants(PanelKind::Notifications) {
-            self.expand_forget();
-        }
+        self.reopen(omega);
         self.tab = page;
         self.slide = Slide::at(index as f64);
         self.settle(PanelKind::Notifications, true, now, omega);
@@ -886,12 +882,7 @@ impl Panel {
         if (pos - at as f64).abs() < crate::motion::SETTLED {
             elements.extend(self.page_elements(tabs[at], cx, kit, draw, content));
         } else {
-            let view = cx.viewport.size.h;
-            let max_h = view
-                - cx.insets.top
-                - crate::notify::LIST_PAD * 3 / 2
-                - header_h(tabs.len())
-                - strip;
+            let max_h = expand::page_max_h(kind, cx, header_h(tabs.len()) + strip);
             self.clip = Some(content);
             let clip = content.to_physical_precise_round(draw.scale);
             for (i, page) in tabs
