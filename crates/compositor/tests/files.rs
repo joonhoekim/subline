@@ -11,7 +11,7 @@ use std::{
 };
 
 use common::{CLOCK, Compositor, wait_for};
-use subline_desktop::picture::{file_url, md5_hex};
+use subline_desktop::picture::md5_hex;
 use subline_ipc::{Action, FileRow, PanelFilesState};
 
 const CTRL: u32 = 29;
@@ -186,9 +186,11 @@ fn the_last_week_s_files_newest_first_without_the_unfinished() {
     home.put("Downloads/next.zip.crdownload", b"x", 60);
     home.put("Downloads/old.zip", b"x", 8 * 86_400);
     // The cache's thumbnail of the recording, made after it last changed.
-    let cast = home
-        .home()
-        .join("Videos/Screencasts/Screencast from today.webm");
+    // As gio names the file: the spaces escaped.
+    let uri = format!(
+        "file://{}/Videos/Screencasts/Screencast%20from%20today.webm",
+        home.home().display()
+    );
     let thumbs = home.home().join(".cache/thumbnails/normal");
     fs::create_dir_all(&thumbs).unwrap();
     let mtime = (CLOCK.parse::<u64>().unwrap() - 3600).to_string();
@@ -202,11 +204,7 @@ fn the_last_week_s_files_newest_first_without_the_unfinished() {
         let mut writer = encoder.write_header().unwrap();
         writer.write_image_data(&[9; 16]).unwrap();
     }
-    fs::write(
-        thumbs.join(format!("{}.png", md5_hex(file_url(&cast).as_bytes()))),
-        png,
-    )
-    .unwrap();
+    fs::write(thumbs.join(format!("{}.png", md5_hex(uri.as_bytes()))), png).unwrap();
 
     let c = home.start(&home.path());
     open_tab(&c);
@@ -243,6 +241,32 @@ fn the_last_week_s_files_newest_first_without_the_unfinished() {
     home.put("Downloads/new.txt", b"hello", 10);
     let rows = wait_rows(&c, "the new download", |r| r.len() == 4);
     assert_eq!(rows[0].name, "new.txt");
+}
+
+/// A download being written changes all the time: a screenshot taken meanwhile still comes in.
+#[test]
+fn a_file_being_written_holds_up_nothing() {
+    let home = Home::new("writing");
+    let growing = home.put("Downloads/big.iso", b"x", 60);
+    let c = home.start(&home.path());
+    open_tab(&c);
+    wait_rows(&c, "the download", |r| r.len() == 1);
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            let mut file = fs::File::options().append(true).open(growing).unwrap();
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                std::io::Write::write_all(&mut file, &[0; 4096]).unwrap();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        })
+    };
+    home.picture("Pictures/Screenshots/shot.png", 30);
+    let rows = wait_rows(&c, "the screenshot", |r| r.len() == 2);
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    writer.join().unwrap();
+    assert!(names(&rows).contains(&"shot.png"));
 }
 
 #[test]
@@ -351,11 +375,7 @@ fn a_copied_file_is_offered_as_uris_and_as_its_picture() {
     wait_rows(&c, "the file", |r| r.len() == 1);
     hold_row(&c, "shot one.png");
     tap_menu(&c, "copy");
-    let uri = file_url(&shot);
-    assert_eq!(
-        uri,
-        format!("file://{}", shot.display()).replace(' ', "%20")
-    );
+    let uri = format!("file://{}", shot.display()).replace(' ', "%20");
     let read = |mime| common::clip::read(&c.wayland, mime);
     assert_eq!(
         wait_for("the files on the clipboard", || read("text/uri-list")),

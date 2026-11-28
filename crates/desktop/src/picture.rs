@@ -134,15 +134,33 @@ pub fn open(url: &str, px: u32) -> Option<Pixels> {
     open_file(&local_path(url)?, px)
 }
 
+/// What a picture may take to decode: past it, it is not shown.
+const MAX_DECODE: u64 = 128 * 1024 * 1024;
+
 /// A PNG, JPEG or WebP file, at most `px` on its longer side. Slow: off the frame path.
 pub fn open_file(path: &Path, px: u32) -> Option<Pixels> {
-    let image = image::open(path)
+    let decoded = image::ImageReader::open(path)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(image::ImageError::IoError)
+        .and_then(|mut reader| {
+            let mut limits = image::Limits::default();
+            limits.max_alloc = Some(MAX_DECODE);
+            reader.limits(limits);
+            reader.decode()
+        });
+    let image = decoded
         .inspect_err(|err| tracing::debug!(%err, path = %path.display(), "picture"))
         .ok()?;
     shrunk(image, px)
 }
 
+/// Made small first, then turned into the shell's pixels: no copy at the full size.
 fn shrunk(image: image::DynamicImage, px: u32) -> Option<Pixels> {
+    let image = if image.width().max(image.height()) > px {
+        image.thumbnail(px, px)
+    } else {
+        image
+    };
     let image = image.into_rgba8();
     let (w, h) = image.dimensions();
     let (pixels, w, h) =
@@ -155,16 +173,33 @@ pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
     image::image_dimensions(path).ok()
 }
 
-/// `file://` and the absolute `path`, each byte but the unreserved ones and `/` escaped: the URI
-/// the thumbnail cache names files by.
+/// `file://` and the absolute `path` escaped as GLib escapes it (all but the unreserved bytes,
+/// the sub-delimiters, `:`, `@` and `/`): the URI the thumbnail cache names files by.
 pub fn file_url(path: &Path) -> String {
     use std::os::unix::ffi::OsStrExt;
     let mut url = String::from("file://");
     for &b in path.as_os_str().as_bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
-                url.push(b as char)
-            }
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'_'
+            | b'.'
+            | b'~'
+            | b'!'
+            | b'$'
+            | b'&'
+            | b'\''
+            | b'('
+            | b')'
+            | b'*'
+            | b'+'
+            | b','
+            | b'='
+            | b':'
+            | b'@'
+            | b'/' => url.push(b as char),
             b => url.push_str(&format!("%{b:02X}")),
         }
     }
@@ -350,7 +385,10 @@ mod tests {
     fn file_urls_escape_what_the_cache_escapes() {
         let path = Path::new("/home/a/My Shot (2);'x'.png");
         let url = file_url(path);
-        assert_eq!(url, "file:///home/a/My%20Shot%20%282%29%3B%27x%27.png");
+        assert_eq!(
+            url, "file:///home/a/My%20Shot%20(2)%3B'x'.png",
+            "as gio names it"
+        );
         assert_eq!(local_path(&url).as_deref(), Some(path));
         assert_eq!(file_url(Path::new("/tmp/한")), "file:///tmp/%ED%95%9C");
     }
