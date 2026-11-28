@@ -406,6 +406,15 @@ impl crate::panel::Panel {
                 }
             }
             Keysym::Delete => {
+                // What took its place is chosen next, as in a list one deletes down.
+                if let Some(c) = chosen {
+                    let next = if c + 1 < picks.len() {
+                        Some(c + 1)
+                    } else {
+                        c.checked_sub(1)
+                    };
+                    self.notes.chosen = next.map(choose);
+                }
                 match chosen.and_then(|c| picks.get(c)) {
                     Some(&Pick::Strip(spot)) => self.strip_delete(cx, kit, spot),
                     Some(&Pick::Row(i)) => cx
