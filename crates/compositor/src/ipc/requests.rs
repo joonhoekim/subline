@@ -192,6 +192,7 @@ impl Subline {
                 state.panel_tabs = self.panel_tabs_state();
                 state.panel_ongoing = self.panel_ongoing_state();
                 state.panel_timer = self.panel_timer_state();
+                state.panel_files = self.panel_files_state();
                 state.panel_expand = self.panel_expand_state();
                 state.top_bar_ongoing = self.top_bar_ongoing_state();
                 state.clipboard = self.clipboard_state();

@@ -196,12 +196,26 @@ impl Subline {
                 format!("version = 1\n# {}\n", tr!("launch-config-hint")),
             );
         }
-        self.launch(&format!("xdg-open '{}'", path.display()), None);
+        self.launch_program("xdg-open", &[path.as_os_str()]);
     }
 
     /// The id of the tile kept for the command's window, when it is launched with a card.
     pub fn launch(&mut self, command: &str, card: Option<Card>) -> Option<u64> {
         tracing::info!(command, "launch");
+        let mut child = Command::new("sh");
+        child.arg("-c").arg(command);
+        self.launch_command(child, card)
+    }
+
+    /// `program` with `args` as they are, through no shell: a file's name may hold anything.
+    pub fn launch_program(&mut self, program: &str, args: &[&std::ffi::OsStr]) {
+        tracing::info!(program, ?args, "launch");
+        let mut child = Command::new(program);
+        child.args(args);
+        self.launch_command(child, None);
+    }
+
+    fn launch_command(&mut self, mut child: Command, card: Option<Card>) -> Option<u64> {
         // The window goes into the empty drawer out here: no tile is kept for it.
         let card = card.filter(|_| self.drawer_waiting().is_none());
         let cursor = self
@@ -209,8 +223,7 @@ impl Subline {
             .number("appearance.cursor_size")
             .round()
             .to_string();
-        let mut child = Command::new("sh");
-        child.arg("-c").arg(command).env("XCURSOR_SIZE", cursor);
+        child.env("XCURSOR_SIZE", cursor);
         // An app that keeps one window hands the token to its running self, which then comes forward.
         let token = self.settings.flag("launch.raise").then(|| {
             self.protocols
@@ -289,7 +302,7 @@ impl Subline {
                     }
                 }
             }
-            Err(err) => tracing::warn!(%err, command, "launch failed"),
+            Err(err) => tracing::warn!(%err, ?child, "launch failed"),
         }
         None
     }

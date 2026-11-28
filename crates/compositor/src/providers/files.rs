@@ -352,7 +352,7 @@ mod tests {
         assert!(!listed("big.iso.part", 10));
         assert!(!listed("x.crdownload", 10));
         assert!(!listed("Unconfirmed.download", 10));
-        assert!(!listed("empty.zip", 0), "Firefox's placeholder");
+        assert!(!listed("Empty.zip", 0), "Firefox's placeholder");
         assert!(MIMES.iter().all(|(e, ..)| *e == e.to_ascii_lowercase()));
     }
 

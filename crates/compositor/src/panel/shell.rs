@@ -86,6 +86,16 @@ impl Subline {
         })
     }
 
+    /// The files tab's rows and its menu while it shows on the open panel at hand, for IPC.
+    pub fn panel_files_state(&mut self) -> Option<subline_ipc::PanelFilesState> {
+        let here = self
+            .here_at_hand()
+            .filter(|_| self.desk().shell.panel.is_open(PanelKind::Notifications))?;
+        self.with_panel(&here, false, |panel, cx, kit, paint, _| {
+            panel.files_state(cx, kit, paint)
+        })
+    }
+
     /// `f` with display `here`'s panel, what its pages read, and the drawing tools.
     pub fn with_panel<T>(
         &mut self,
@@ -169,6 +179,7 @@ impl Subline {
             panel.clips.tick(now);
             let shown = panel.shown(PanelKind::Notifications);
             panel.timer.tick(shown, now);
+            panel.files.tick(shown, panel.tab == PageId::Files, now);
             if !shown {
                 panel.strip = Default::default();
             }
@@ -209,6 +220,9 @@ impl Subline {
             }
         };
         let (monitor, media) = (seeing(PageId::Monitor), seeing(PageId::Media));
+        let files = seeing(PageId::Files);
+        self.providers_watch(Consumer::Files, files);
+        self.providers.files_want(files > 0);
         self.providers_watch(Consumer::Monitor, monitor);
         // A screen off shows no top bar: its battery, network and Bluetooth wait for it to come on.
         self.providers_watch(Consumer::TopBar, (!self.power.display_off) as usize);
@@ -262,6 +276,7 @@ impl Subline {
                     || p.clips.animating()
                     || p.strip.animating()
                     || p.timer.animating()
+                    || p.files.animating()
                     || p.wide_moving()
                     || p.today.animating()
                     || p.header_moving()

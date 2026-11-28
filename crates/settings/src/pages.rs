@@ -824,6 +824,7 @@ pub static PAGES: &[Page] = &[
                     "panel.timer_tab",
                     "panel.system_tab",
                     "panel.media_tab",
+                    "panel.files_tab",
                     "panel.tray_tab",
                 ],
             },

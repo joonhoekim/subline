@@ -159,6 +159,8 @@ pub enum Fx {
     Countdown(subline_ipc::CountdownCommand),
     /// The screen recording ends.
     RecordingStop,
+    /// A recent file opened, copied or hidden, as from the files tab.
+    File(crate::panel::FileChoice, std::path::PathBuf),
 }
 
 /// `Draw` from `Parts`, beside the surface's own state.
@@ -361,6 +363,7 @@ impl Subline {
                     }
                 }
                 Fx::RecordingStop => self.screencast_stop(),
+                Fx::File(choice, path) => self.files_act(choice, path),
             }
         }
     }

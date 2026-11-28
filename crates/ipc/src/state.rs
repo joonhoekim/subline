@@ -99,6 +99,31 @@ pub struct ButtonRect {
     pub rect: [i32; 4],
 }
 
+/// The files tab, rects x, y, width, height from the display's corner.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelFilesState {
+    /// The rows wholly in sight, newest first.
+    pub rows: Vec<FileRow>,
+    /// The open menu's rows: "open", "open-folder", "copy", "hide".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu: Vec<ButtonRect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileRow {
+    pub path: std::path::PathBuf,
+    pub name: String,
+    /// "screenshot", "screencast" or "download".
+    pub source: String,
+    /// The dim line: where it came from, how long ago, how big.
+    pub about: String,
+    /// It shows a thumbnail rather than its type's icon.
+    pub thumb: bool,
+    /// The arrows are on it.
+    pub chosen: bool,
+    pub rect: [i32; 4],
+}
+
 /// The notifications panel's two sizes, rects x, y, width, height from the display's corner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PanelExpandState {
@@ -301,7 +326,7 @@ pub struct ShellState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displays: Vec<DisplayGrid>,
     /// The notifications panel's tab on the focused display, kept while it is closed:
-    /// "notifications", "calendar", "timer", "monitor", "media" or "tray".
+    /// "notifications", "calendar", "timer", "monitor", "media", "files" or "tray".
     #[serde(default)]
     pub panel_tab: String,
     /// The notifications panel's tabs while it is open on the focused display, by their names
@@ -319,6 +344,9 @@ pub struct ShellState {
     /// named as in `panel_ongoing`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_timer: Vec<ButtonRect>,
+    /// The files tab while it shows on the open panel: its rows in sight and its menu's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_files: Option<PanelFilesState>,
     /// The notifications panel on the focused display while it is out: how far it is widened,
     /// its handle and its columns.
     #[serde(default, skip_serializing_if = "Option::is_none")]

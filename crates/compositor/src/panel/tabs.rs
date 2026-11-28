@@ -28,12 +28,13 @@ pub(super) struct Tab {
 
 /// The tabs in their order.
 #[rustfmt::skip]
-pub(super) static TABS: [Tab; 6] = [
+pub(super) static TABS: [Tab; 7] = [
     Tab { page: PageId::Notifications, title: || tr!("panel-notifications"), flag: None, present: None },
     Tab { page: PageId::Calendar, title: || tr!("panel-calendar"), flag: Some("panel.calendar_tab"), present: None },
     Tab { page: PageId::Timer, title: || tr!("panel-timer"), flag: Some("panel.timer_tab"), present: None },
     Tab { page: PageId::Monitor, title: || tr!("panel-system"), flag: Some("panel.system_tab"), present: None },
     Tab { page: PageId::Media, title: || tr!("panel-media"), flag: Some("panel.media_tab"), present: None },
+    Tab { page: PageId::Files, title: || tr!("panel-files"), flag: Some("panel.files_tab"), present: None },
     Tab { page: PageId::Tray, title: || tr!("panel-tray"), flag: Some("panel.tray_tab"), present: Some(|p| p.tray.any_shown()) },
 ];
 

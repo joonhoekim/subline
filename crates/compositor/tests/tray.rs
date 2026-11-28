@@ -538,6 +538,12 @@ fn names_too_long_for_the_header_scroll_it() {
         tabs
     };
     let first = shown("notifications");
+    // The names go on past the column: the last is cut off at its pad.
+    let end = |tabs: &[subline_ipc::ButtonRect]| {
+        tabs.last().map(|t| (t.name.clone(), t.rect[0] + t.rect[2]))
+    };
+    let pad = column[0] + column[2] - 8;
+    assert_eq!(end(&first), Some(("tray".into(), pad)), "{first:?}");
     assert!(
         first
             .windows(2)
@@ -551,6 +557,19 @@ fn names_too_long_for_the_header_scroll_it() {
     c.keys(&[CTRL, SHIFT, TAB]);
     // Back along by taps, each on the tab peeking out beside the one chosen.
     let mut tabs = shown("tray");
+    c.keep("tabs-scrolled");
+    let tray = tabs.iter().find(|t| t.name == "tray").unwrap().rect;
+    assert_eq!(tray[0] + tray[2], pad, "scrolled to the end: {tabs:?}");
+    assert!(
+        tray[2] > first.last().unwrap().rect[2],
+        "whole now: {tabs:?}"
+    );
+    assert!(
+        tabs[0].rect[0] == column[0] + 8
+            && tabs[0].name == "notifications"
+            && tabs[0].rect[2] < first[0].rect[2],
+        "the first cut off now: {tabs:?}"
+    );
     let mut at = "tray".to_owned();
     while at != "notifications" {
         let i = tabs.iter().position(|t| t.name == at).unwrap();

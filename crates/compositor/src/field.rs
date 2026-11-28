@@ -251,6 +251,23 @@ impl Subline {
         );
     }
 
+    /// The shell owns the clipboard, holding files: as URIs for file managers and, for one
+    /// picture, as the picture itself.
+    pub fn clipboard_set_files(&mut self, paths: Vec<std::path::PathBuf>) {
+        let mut mimes = vec![URI_LIST.to_owned(), GNOME_FILES.to_owned()];
+        if let [path] = paths.as_slice()
+            && let Some(mime) = picture_mime(path)
+        {
+            mimes.push(mime.to_owned());
+        }
+        set_data_device_selection(
+            &self.display_handle,
+            &self.seat,
+            mimes,
+            ShellSelection::Files(paths),
+        );
+    }
+
     /// On one line: ours at once, an app's once it has written it through a pipe.
     fn field_paste(&mut self) {
         if self.field.as_ref().is_none_or(|f| f.password().is_some()) {
@@ -258,7 +275,7 @@ impl Subline {
         }
         match current_data_device_selection_userdata(&self.seat).map(|t| t.clone()) {
             Some(ShellSelection::Text(text)) => return self.field_insert(&text),
-            Some(ShellSelection::Png(_)) => return,
+            Some(ShellSelection::Png(_) | ShellSelection::Files(_)) => return,
             None => {}
         }
         let Ok((read, write)) = std::io::pipe() else {
@@ -315,21 +332,55 @@ const TEXT_TYPES: [&str; 5] = [
     "STRING",
 ];
 
+const URI_LIST: &str = "text/uri-list";
+/// What Nautilus and the file managers that follow it paste files from.
+const GNOME_FILES: &str = "x-special/gnome-copied-files";
+
+/// A picture's own type, offered with the file: an app that takes pictures pastes it.
+fn picture_mime(path: &std::path::Path) -> Option<&'static str> {
+    let name = path.file_name()?.to_str()?;
+    Some(crate::providers::files::mime_of(name)).filter(|m| m.starts_with("image/"))
+}
+
 /// What the shell holds on the clipboard.
 #[derive(Debug, Clone)]
 pub enum ShellSelection {
     Text(String),
     Png(std::sync::Arc<Vec<u8>>),
+    Files(Vec<std::path::PathBuf>),
 }
 
-pub fn send_selection(held: ShellSelection, fd: std::os::fd::OwnedFd) {
+/// `held` as `mime`, written on a thread of its own: a file's bytes are read there.
+pub fn send_selection(held: ShellSelection, mime: String, fd: std::os::fd::OwnedFd) {
     std::thread::spawn(move || {
-        let bytes: &[u8] = match &held {
-            ShellSelection::Text(text) => text.as_bytes(),
-            ShellSelection::Png(png) => png,
+        let bytes: Vec<u8> = match held {
+            ShellSelection::Text(text) => text.into_bytes(),
+            ShellSelection::Png(png) => png.to_vec(),
+            ShellSelection::Files(paths) => files_as(&paths, &mime).unwrap_or_default(),
         };
-        let _ = std::fs::File::from(fd).write_all(bytes);
+        let _ = std::fs::File::from(fd).write_all(&bytes);
     });
+}
+
+/// Files as `mime`: their URIs a line each, Nautilus's copy, or one picture's bytes.
+fn files_as(paths: &[std::path::PathBuf], mime: &str) -> Option<Vec<u8>> {
+    let uris = paths.iter().map(|p| crate::picture::file_url(p));
+    match mime {
+        URI_LIST => Some(uris.map(|u| u + "\r\n").collect::<String>().into_bytes()),
+        GNOME_FILES => Some(
+            std::iter::once("copy".to_owned())
+                .chain(uris)
+                .collect::<Vec<_>>()
+                .join("\n")
+                .into_bytes(),
+        ),
+        _ => match paths {
+            [path] if picture_mime(path) == Some(mime) => std::fs::read(path)
+                .inspect_err(|err| tracing::debug!(%err, "clipboard: the file to paste"))
+                .ok(),
+            _ => None,
+        },
+    }
 }
 
 #[cfg(test)]

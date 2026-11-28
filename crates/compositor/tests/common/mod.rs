@@ -322,6 +322,17 @@ impl Compositor {
             with_base(config.unwrap_or("version = 1\n")),
         )
         .unwrap();
+        // Screenshots, recordings and downloads go to the test's own directories, and the files
+        // tab lists only those; a test that sets HOME keeps them under it.
+        if !envs.iter().any(|(k, _)| *k == "HOME") {
+            let dirs = [
+                ("PICTURES", "Pictures"),
+                ("VIDEOS", "Videos"),
+                ("DOWNLOAD", "Downloads"),
+            ]
+            .map(|(name, sub)| format!("XDG_{name}_DIR=\"{}\"\n", dir.join(sub).display()));
+            fs::write(dir.join("user-dirs.dirs"), dirs.concat()).unwrap();
+        }
         let data = dir.join("data");
         fs::create_dir_all(data.join("applications")).unwrap();
         for i in 0..34 {

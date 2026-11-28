@@ -71,12 +71,12 @@ impl SelectionHandler for Subline {
     fn send_selection(
         &mut self,
         _ty: smithay::wayland::selection::SelectionTarget,
-        _mime_type: String,
+        mime_type: String,
         fd: std::os::fd::OwnedFd,
         _seat: Seat<Self>,
         held: &crate::field::ShellSelection,
     ) {
-        crate::field::send_selection(held.clone(), fd);
+        crate::field::send_selection(held.clone(), mime_type, fd);
     }
 }
 

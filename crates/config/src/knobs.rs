@@ -481,6 +481,7 @@ pub static KNOBS: &[Knob] = &[
     flag("panel.timer_tab", || tr!("setting-panel-timer-tab"), true, || tr!("setting-panel-timer-tab-about")),
     flag("panel.system_tab", || tr!("setting-panel-system-tab"), true, || tr!("setting-panel-system-tab-about")),
     flag("panel.media_tab", || tr!("setting-panel-media-tab"), true, || tr!("setting-panel-media-tab-about")),
+    flag("panel.files_tab", || tr!("setting-panel-files-tab"), true, || tr!("setting-panel-files-tab-about")),
     flag("panel.tray_tab", || tr!("setting-panel-tray-tab"), true, || tr!("setting-panel-tray-tab-about")),
     flag("panel.expand", || tr!("setting-panel-expand"), true, || tr!("setting-panel-expand-about")),
     choice("control_center.layout", || tr!("setting-control-center-layout"), &["tiles", "icons"], "icons", || tr!("setting-control-center-layout-about")),
