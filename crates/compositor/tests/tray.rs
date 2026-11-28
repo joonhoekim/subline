@@ -499,13 +499,15 @@ fn items_register_by_name_and_by_path() {
     let _ = std::fs::remove_dir_all(theme);
 }
 
+/// In English every tab's name does not fit the column: the header scrolls at the names' own
+/// widths, the tab chosen always in sight, and only what lies within the column is reached.
 #[test]
-fn a_tab_whose_name_is_too_long_is_wider() {
+fn names_too_long_for_the_header_scroll_it() {
     let bus = Bus::start();
     let c = Compositor::new("952x1520")
         .args(&["--notifications"])
         .envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
-        .config("[appearance]\nlanguage = \"en\"\n[panel]\ntimer_tab = false\n")
+        .config("[appearance]\nlanguage = \"en\"\n")
         .start();
     let _item = Fake::start(
         &bus,
@@ -516,29 +518,48 @@ fn a_tab_whose_name_is_too_long_is_wider() {
         false,
     );
     wait_tray(&c, "the item", |t| t.items.len() == 1);
-    open_tab(&c);
-    let tabs = c.state().panel_tabs;
-    assert_eq!(
-        tabs.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
-        ["notifications", "calendar", "monitor", "media", "tray"]
-    );
-    let (first, rest) = tabs.split_first().unwrap();
-    assert!(
-        rest.iter()
-            .all(|t| t.rect[2] == rest[0].rect[2] && first.rect[2] > t.rect[2]),
-        "\"Notifications\" alone is wider: {tabs:?}"
-    );
-    assert!(
-        tabs.windows(2)
-            .all(|w| w[0].rect[0] + w[0].rect[2] == w[1].rect[0]),
-        "side by side: {tabs:?}"
-    );
-    c.tap_tab("notifications");
-    wait_for("the notifications tab", || {
-        (c.state().panel_tab == "notifications").then_some(())
-    });
+    c.action(Action::Notifications);
     c.wait_still();
-    c.keep("tabs-long-name");
+    let column = c.state().panel_expand.unwrap().column;
+    let within = |tabs: &[subline_ipc::ButtonRect]| {
+        assert!(
+            tabs.iter()
+                .all(|t| t.rect[0] >= column[0] && t.rect[0] + t.rect[2] <= column[0] + column[2]),
+            "within the column {column:?}: {tabs:?}"
+        );
+    };
+    let shown = |tab: &str| {
+        wait_for(tab, || (c.state().panel_tab == tab).then_some(()));
+        c.wait_still();
+        let tabs = c.state().panel_tabs;
+        within(&tabs);
+        let seen = tabs.iter().find(|t| t.name == tab).map(|t| t.rect[2]);
+        assert!(seen.is_some(), "{tab} in sight: {tabs:?}");
+        tabs
+    };
+    let first = shown("notifications");
+    assert!(
+        first
+            .windows(2)
+            .all(|w| w[0].rect[0] + w[0].rect[2] == w[1].rect[0]),
+        "side by side: {first:?}"
+    );
+    // Ctrl+Shift+Tab goes round to the last, and the header brings it into sight.
+    const CTRL: u32 = 29;
+    const SHIFT: u32 = 42;
+    const TAB: u32 = 15;
+    c.keys(&[CTRL, SHIFT, TAB]);
+    // Back along by taps, each on the tab peeking out beside the one chosen.
+    let mut tabs = shown("tray");
+    let mut at = "tray".to_owned();
+    while at != "notifications" {
+        let i = tabs.iter().position(|t| t.name == at).unwrap();
+        assert!(i > 0, "the one before {at} peeks out: {tabs:?}");
+        at = tabs[i - 1].name.clone();
+        c.tap_tab(&at);
+        tabs = shown(&at);
+    }
+    c.keep("tabs-scroll");
 }
 
 #[test]

@@ -193,6 +193,8 @@ pub struct Panel {
     /// Where the tabs stand, counted in tabs from the first: whole at rest, between while they
     /// follow a finger or spring into place.
     pub slide: Slide,
+    /// How far the tab header's names are scrolled, where they do not fit.
+    header: crate::motion::Scroller,
     swipe: Option<VelocityTracker>,
     /// The reveal following a finger up or down, for its speed when let go.
     pull: Option<VelocityTracker>,
@@ -728,12 +730,13 @@ impl Panel {
             if count > 1
                 && let Some(rect) = self.column_rect(kind, cx, kit, paint)
             {
-                let cells = tabs::header_cells(
+                let header = tabs::header(
                     paint,
                     below(rect, self.strip_h(kind, cx, kit)),
                     &tabs(cx.settings, kit.providers, kind),
+                    self.header_scroll(now),
                 );
-                self.go_tab(cx, kit, tab_at(&cells, finger.start.x), 0.0);
+                self.go_tab(cx, kit, tab_at(&header.cells, finger.start.x), 0.0);
             }
             return;
         }
@@ -917,6 +920,7 @@ impl Panel {
                 below(column, strip),
                 &tabs,
                 pos,
+                self.header.value(cx.frame),
             ));
         }
         let radius = crate::parts::radius(RADIUS_LARGE);

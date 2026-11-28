@@ -305,7 +305,8 @@ pub struct ShellState {
     #[serde(default)]
     pub panel_tab: String,
     /// The notifications panel's tabs while it is open on the focused display, by their names
-    /// as `panel_tab` gives them; none while it has one tab.
+    /// as `panel_tab` gives them, each as much of it as is in sight where the header scrolls
+    /// (one out of sight is left out); none while it has one tab.
     #[serde(default)]
     pub panel_tabs: Vec<ButtonRect>,
     /// The strip of what is under way on the open notifications panel: each row by its kind

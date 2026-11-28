@@ -37,13 +37,21 @@ impl Subline {
             };
             let origin = cx.viewport.loc;
             let strip = panel.strip_h(PanelKind::Notifications, cx, kit);
-            let cells = tabs::header_cells(paint, below(rect, strip), &pages);
+            let header = tabs::header(
+                paint,
+                below(rect, strip),
+                &pages,
+                panel.header_scroll(cx.frame),
+            );
             pages
                 .iter()
-                .zip(cells)
-                .map(|(page, r)| subline_ipc::ButtonRect {
-                    name: page.name().into(),
-                    rect: [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h],
+                .enumerate()
+                .filter_map(|(i, page)| {
+                    let r = header.seen(i)?;
+                    Some(subline_ipc::ButtonRect {
+                        name: page.name().into(),
+                        rect: [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h],
+                    })
                 })
                 .collect()
         })
@@ -173,9 +181,10 @@ impl Subline {
             .filter_map(|i| self.here(i))
             .collect::<Vec<_>>()
         {
-            self.with_panel(&here, false, |panel, cx, kit, _, _| {
+            self.with_panel(&here, false, |panel, cx, kit, paint, _| {
                 panel.strip_tick(cx, kit, now);
                 panel.expand_tick(cx, now);
+                panel.header_tick(cx, kit, paint, now);
             });
         }
         self.ongoing_tick(now);
@@ -255,6 +264,7 @@ impl Subline {
                     || p.timer.animating()
                     || p.wide_moving()
                     || p.today.animating()
+                    || p.header_moving()
             })
             || self.tray_animating()
     }
