@@ -384,11 +384,22 @@ impl crate::panel::Panel {
         };
         let picks = self.notes_picks(cx, kit, &layout);
         let last = picks.len().saturating_sub(1);
-        let chosen = self.notes.chosen.map(|c| c.min(last));
+        let chosen = self.notes_chosen_at(kit, &layout, &picks);
+        // What was chosen went: the keys that act on it do nothing, and start over.
+        let gone = self.notes.chosen.is_some() && chosen.is_none();
+        if gone {
+            self.notes.chosen = None;
+        }
+        let choose = |at: usize| Self::notes_chosen_of(kit, &layout, picks[at]);
         match sym {
             Keysym::Up | Keysym::Down if picks.is_empty() => {}
-            Keysym::Up => self.notes.chosen = Some(chosen.map_or(0, |c| c.saturating_sub(1))),
-            Keysym::Down => self.notes.chosen = Some(chosen.map_or(0, |c| (c + 1).min(last))),
+            Keysym::Up => {
+                self.notes.chosen = Some(choose(chosen.map_or(0, |c| c.saturating_sub(1))))
+            }
+            Keysym::Down => {
+                self.notes.chosen = Some(choose(chosen.map_or(0, |c| (c + 1).min(last))))
+            }
+            Keysym::Return | Keysym::KP_Enter if gone => {}
             Keysym::Return | Keysym::KP_Enter => {
                 if let Some(&pick) = picks.get(chosen.unwrap_or(0)) {
                     self.notes_pick(cx, kit, &layout, pick);
@@ -396,7 +407,7 @@ impl crate::panel::Panel {
             }
             Keysym::Delete => {
                 match chosen.and_then(|c| picks.get(c)) {
-                    Some(&Pick::Strip(i)) => self.strip_delete(cx, kit, i),
+                    Some(&Pick::Strip(spot)) => self.strip_delete(cx, kit, spot),
                     Some(&Pick::Row(i)) => cx
                         .fx
                         .push(Fx::AttentionDrop(kit.attention[i].window.clone())),
@@ -423,8 +434,14 @@ impl crate::panel::Panel {
             }
             _ => return false,
         }
-        if let Some(Pick::Card(i)) = self.notes.chosen.and_then(|c| picks.get(c)).copied() {
-            let (rect, list) = (layout.pick_rect(Pick::Card(i)), layout.list);
+        let now_chosen = self
+            .notes_chosen_at(kit, &layout, &picks)
+            .and_then(|c| picks.get(c).copied());
+        if let Some(Pick::Strip(spot)) = now_chosen {
+            self.strip_show(cx, kit, spot);
+        }
+        if let Some(Pick::Card(i)) = now_chosen {
+            let (rect, list) = (layout.card_rect(i), layout.list);
             let scroll = self.notes.scroll.value(now);
             let past = if rect.loc.y < list.loc.y {
                 (rect.loc.y - list.loc.y) as f64
@@ -448,7 +465,7 @@ impl crate::panel::Panel {
     /// action, a stacked group opens.
     fn notes_pick(&mut self, cx: &mut Cx, kit: &mut PageKit, layout: &PanelLayout, pick: Pick) {
         match pick {
-            Pick::Strip(i) => self.strip_pick(cx, kit, i),
+            Pick::Strip(spot) => self.strip_pick(cx, kit, spot),
             Pick::Row(i) => {
                 cx.fx.push(Fx::GoToWindow(kit.attention[i].window.clone()));
                 self.notes.chosen = None;

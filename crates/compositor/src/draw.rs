@@ -110,15 +110,19 @@ pub fn tabular_width(paint: &mut Paint, text: &str, font: f32) -> i32 {
         .sum()
 }
 
-/// `text` from `at`, each digit centered in a cell as wide as the widest: a time that goes on
-/// keeps its width and its colon in place.
-#[allow(clippy::too_many_arguments)]
+/// Text to draw in tabular figures.
+pub struct Figures<'a> {
+    pub text: &'a str,
+    pub font: f32,
+    pub color: [u8; 4],
+}
+
+/// `figures` from `at`, each digit centered in a cell as wide as the widest: a time that goes
+/// on keeps its width and its colon in place.
 pub fn tabular<R>(
     paint: &mut Paint,
     renderer: &mut R,
-    text: &str,
-    font: f32,
-    color: [u8; 4],
+    Figures { text, font, color }: Figures,
     at: Point<i32, Logical>,
     scale: f64,
     alpha: f32,

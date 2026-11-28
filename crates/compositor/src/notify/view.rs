@@ -3,7 +3,7 @@ use std::{rc::Rc, time::Instant};
 use smithay::utils::{Logical, Point, Rectangle, Size};
 use subline_i18n::tr;
 
-use super::{Note, Notes, groups};
+use super::{Chosen, Note, Notes, groups};
 use crate::look::{Role, role};
 use crate::theme::{ROW, SPACE_L, SPACE_M, SPACE_S, SPACE_XS};
 use crate::{
@@ -60,8 +60,7 @@ pub(super) struct PanelLayout {
 /// cards a finger can take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pick {
-    /// The strip's entry.
-    Strip(usize),
+    Strip(crate::panel::Spot),
     Row(usize),
     /// Its place in the layout's cards.
     Card(usize),
@@ -80,14 +79,11 @@ impl PanelLayout {
         .collect()
     }
 
-    pub(super) fn pick_rect(&self, pick: Pick) -> Rectangle<i32, Logical> {
-        match pick {
-            Pick::Strip(_) => Rectangle::default(),
-            Pick::Row(i) => self.rows[i],
-            Pick::Card(i) => self.cards[i]
-                .hit
-                .unwrap_or(Rectangle::new(self.cards[i].at, self.cards[i].layout.size)),
-        }
+    /// Where card `i` takes a finger.
+    pub(super) fn card_rect(&self, i: usize) -> Rectangle<i32, Logical> {
+        self.cards[i]
+            .hit
+            .unwrap_or(Rectangle::new(self.cards[i].at, self.cards[i].layout.size))
     }
 }
 
@@ -615,9 +611,32 @@ impl crate::panel::Panel {
     /// What the arrows go through: the strip's entries first.
     pub(super) fn notes_picks(&self, cx: &Cx, kit: &PageKit, layout: &PanelLayout) -> Vec<Pick> {
         (0..self.strip_count(cx, kit))
+            .filter_map(|i| self.strip_spot(cx, kit, i))
             .map(Pick::Strip)
             .chain(layout.picks())
             .collect()
+    }
+
+    /// What `pick` is, as the arrows' choice keeps it while the list changes around it.
+    pub(super) fn notes_chosen_of(kit: &PageKit, layout: &PanelLayout, pick: Pick) -> Chosen {
+        match pick {
+            Pick::Strip(spot) => Chosen::Strip(spot),
+            Pick::Row(i) => Chosen::Window(kit.attention[i].window.clone()),
+            Pick::Card(i) => Chosen::Note(kit.notes.list[layout.cards[i].index].id),
+        }
+    }
+
+    /// Where among `picks` the arrows' choice is, while it is still there.
+    pub(super) fn notes_chosen_at(
+        &self,
+        kit: &PageKit,
+        layout: &PanelLayout,
+        picks: &[Pick],
+    ) -> Option<usize> {
+        let chosen = self.notes.chosen.as_ref()?;
+        picks
+            .iter()
+            .position(|p| Self::notes_chosen_of(kit, layout, *p) == *chosen)
     }
 
     /// The notifications page as it stands at `now`: its rectangle and its layout.
@@ -650,10 +669,10 @@ impl crate::panel::Panel {
         let scale = draw.scale;
         let scroll = self.notes.scroll.value(cx.frame);
         let layout = self.notes_layout(cx, kit, draw.paint, panel.loc, panel.size.h, scroll);
+        let picks = self.notes_picks(cx, kit, &layout);
         let chosen = self
-            .notes
-            .chosen
-            .and_then(|c| self.notes_picks(cx, kit, &layout).get(c).copied());
+            .notes_chosen_at(kit, &layout, &picks)
+            .and_then(|c| picks.get(c).copied());
         let mid = |h: i32| (LIST_HEADER - h) / 2;
         let ring = chosen_ring;
         if !layout.rows.is_empty() {
@@ -832,7 +851,7 @@ impl crate::panel::Panel {
                 }
             }
             if chosen == Some(Pick::Card(k)) {
-                parts.extend(ring(draw, layout.pick_rect(Pick::Card(k))));
+                parts.extend(ring(draw, layout.card_rect(k)));
             }
             shown(&mut elements, extent, parts);
         }

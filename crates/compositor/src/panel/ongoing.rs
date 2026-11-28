@@ -6,14 +6,16 @@ use std::time::Instant;
 use smithay::utils::{Logical, Point, Rectangle};
 use subline_gesture::Axis;
 use subline_i18n::tr;
-use subline_ipc::CountdownCommand;
+use subline_ipc::{CountdownCommand, OngoingKind};
 
 use super::{PageId, PageKit, Panel, PanelKind};
 use crate::look::{Role, pal, role};
 use crate::motion::{Scroller, Slide};
 use crate::notify::LIST_PAD;
-use crate::ongoing::OngoingRow;
-use crate::theme::{FONT, FONT_LABEL, FONT_SMALL, RADIUS, ROW, SPACE_M, SPACE_S, SPACE_XS};
+use crate::ongoing::{Fine, OngoingRow};
+use crate::theme::{
+    FONT, FONT_LABEL, FONT_SMALL, RADIUS, RADIUS_SMALL, ROW, SPACE_M, SPACE_S, SPACE_XS,
+};
 use crate::{
     render::ShellElement,
     surfaces::{Cx, Draw, Fx},
@@ -43,10 +45,33 @@ pub struct StripView {
 
 struct StripTouch {
     track: TouchTrack,
-    /// The entry under the finger.
-    entry: Option<usize>,
+    /// What it landed on, by what it is: the strip may change under it.
+    spot: Option<Spot>,
+    /// The button it landed on.
+    button: Option<Button>,
     /// Where the strip was scrolled when it landed.
     from: f64,
+    /// It went further than a tap goes.
+    moved: bool,
+}
+
+/// What a finger or the arrows hold in the strip, by what it is rather than where it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Spot {
+    Row(OngoingKind, u32),
+    More,
+}
+
+fn spot_of(row: &OngoingRow) -> Spot {
+    Spot::Row(row.kind(), row.id())
+}
+
+/// A notification's first button's label.
+fn action_label(row: &OngoingRow) -> Option<&str> {
+    match row {
+        OngoingRow::Progress(p) => p.action.as_ref().map(|(_, l)| l.as_str()),
+        OngoingRow::Recording { .. } | OngoingRow::Timer(_) | OngoingRow::Stopwatch { .. } => None,
+    }
 }
 
 impl StripView {
@@ -195,13 +220,12 @@ pub(super) fn buttons(
         .into_iter()
         .rev()
         .map(|b| {
-            let w = match (&b, row) {
-                (Button::Action(_), OngoingRow::Progress(p)) => {
-                    p.action.as_ref().map_or(BUTTON, |(_, label)| {
-                        paint.width(label, FONT_LABEL) + 2 * SPACE_M
-                    })
+            let w = match &b {
+                Button::Action(_) => action_label(row)
+                    .map_or(BUTTON, |label| paint.width(label, FONT_LABEL) + 2 * SPACE_M),
+                Button::Stop | Button::Pause | Button::Resume | Button::End | Button::Dismiss => {
+                    BUTTON
                 }
-                _ => BUTTON,
             };
             right -= w;
             let r = Rectangle::new((right, y).into(), (w, BUTTON).into());
@@ -216,33 +240,40 @@ pub(super) fn buttons(
 /// What a button does to `row`.
 pub(super) fn press(cx: &mut Cx, kit: &mut PageKit, row: &OngoingRow, button: &Button) {
     let now = cx.frame;
-    let command = match (row, button) {
-        (OngoingRow::Recording { .. }, Button::Stop) => {
-            cx.fx.push(Fx::RecordingStop);
-            None
-        }
-        (OngoingRow::Timer(t), Button::Pause) => Some(CountdownCommand::Pause(t.id)),
-        (OngoingRow::Timer(t), Button::Resume) => Some(CountdownCommand::Resume(t.id)),
-        (OngoingRow::Timer(t), Button::End) => Some(CountdownCommand::Cancel(t.id)),
-        (OngoingRow::Stopwatch { .. }, Button::Pause) => Some(CountdownCommand::StopwatchPause),
-        (OngoingRow::Stopwatch { .. }, Button::Resume) => Some(CountdownCommand::StopwatchStart),
-        (OngoingRow::Stopwatch { .. }, Button::End) => Some(CountdownCommand::StopwatchReset),
-        (OngoingRow::Progress(p), Button::Action(key)) => {
-            cx.fx.push(Fx::NoteActivate(p.id, Some(key.clone())));
-            None
-        }
-        (OngoingRow::Progress(p), Button::Dismiss) => {
-            let w = crate::notify::notes_width(cx.viewport) as f64;
-            kit.notes.ongoing_send(p.id, w, now, cx.config.spring_omega);
-            None
-        }
-        (
-            OngoingRow::Recording { .. }
-            | OngoingRow::Timer(_)
-            | OngoingRow::Stopwatch { .. }
-            | OngoingRow::Progress(_),
-            _,
-        ) => None,
+    let command = match row {
+        OngoingRow::Recording { .. } => match button {
+            Button::Stop => {
+                cx.fx.push(Fx::RecordingStop);
+                None
+            }
+            Button::Pause | Button::Resume | Button::End | Button::Action(_) | Button::Dismiss => {
+                None
+            }
+        },
+        OngoingRow::Timer(t) => match button {
+            Button::Pause => Some(CountdownCommand::Pause(t.id)),
+            Button::Resume => Some(CountdownCommand::Resume(t.id)),
+            Button::End => Some(CountdownCommand::Cancel(t.id)),
+            Button::Stop | Button::Action(_) | Button::Dismiss => None,
+        },
+        OngoingRow::Stopwatch { .. } => match button {
+            Button::Pause => Some(CountdownCommand::StopwatchPause),
+            Button::Resume => Some(CountdownCommand::StopwatchStart),
+            Button::End => Some(CountdownCommand::StopwatchReset),
+            Button::Stop | Button::Action(_) | Button::Dismiss => None,
+        },
+        OngoingRow::Progress(p) => match button {
+            Button::Action(key) => {
+                cx.fx.push(Fx::NoteActivate(p.id, Some(key.clone())));
+                None
+            }
+            Button::Dismiss => {
+                let w = crate::notify::notes_width(cx.viewport) as f64;
+                kit.notes.ongoing_send(p.id, w, now, cx.config.spring_omega);
+                None
+            }
+            Button::Stop | Button::Pause | Button::Resume | Button::End => None,
+        },
     };
     if let Some(command) = command {
         cx.fx.push(Fx::Countdown(command));
@@ -250,12 +281,13 @@ pub(super) fn press(cx: &mut Cx, kit: &mut PageKit, row: &OngoingRow, button: &B
     cx.redraw();
 }
 
-/// A row: on its card, what it is and how far, and its buttons. `tenths` on the stopwatch.
+/// A row: on its card, what it is and how far, and its buttons; the stopwatch as `fine` as
+/// asked, a notification's ✕ while `hovered`.
 pub(super) fn row_elements<R>(
     draw: &mut Draw<R>,
     row: &OngoingRow,
     rect: Rectangle<i32, Logical>,
-    tenths: bool,
+    fine: Fine,
     hovered: bool,
     alpha: f32,
 ) -> Vec<ShellElement<R>>
@@ -290,12 +322,7 @@ where
                 continue;
             }
             Button::Action(_) => {
-                let label = match row {
-                    OngoingRow::Progress(p) => p.action.as_ref().map(|(_, l)| l.as_str()),
-                    OngoingRow::Recording { .. }
-                    | OngoingRow::Timer(_)
-                    | OngoingRow::Stopwatch { .. } => None,
-                };
+                let label = action_label(row);
                 elements.extend(crate::draw::pill(
                     paint,
                     renderer,
@@ -334,7 +361,7 @@ where
         .first()
         .map_or(rect.loc.x + rect.size.w, |(r, _)| r.loc.x)
         - SPACE_M;
-    let reading = row.reading(tenths);
+    let reading = row.reading(fine);
     let color = if row.paused() {
         pal().dim_cool
     } else {
@@ -355,7 +382,12 @@ where
                         .map(|c| (c * 255.0).round() as u8);
                     elements.extend(
                         paint
-                            .rounded(icon.size, 6, color, scale)
+                            .rounded(
+                                icon.size,
+                                crate::parts::radius(RADIUS_SMALL / 2),
+                                color,
+                                scale,
+                            )
                             .shell(renderer, icon.loc, scale, alpha),
                     );
                 }
@@ -366,9 +398,11 @@ where
             elements.extend(crate::draw::tabular(
                 paint,
                 renderer,
-                &reading,
-                FONT_SMALL,
-                pal().dim_cool,
+                crate::draw::Figures {
+                    text: &reading,
+                    font: FONT_SMALL,
+                    color: pal().dim_cool,
+                },
                 Point::from((right - w, top + 1)),
                 scale,
                 alpha,
@@ -423,9 +457,11 @@ where
             elements.extend(crate::draw::tabular(
                 paint,
                 renderer,
-                &reading,
-                FONT,
-                color,
+                crate::draw::Figures {
+                    text: &reading,
+                    font: FONT,
+                    color: color,
+                },
                 Point::from((right - w, rect.loc.y + (ROW - time_h) / 2)),
                 scale,
                 alpha,
@@ -460,10 +496,9 @@ where
 
 impl Panel {
     /// The rows the strip shows here: all but the timers and the stopwatch while the timer tab
-    /// is in sight, which shows them.
-    fn strip_rows<'a>(&self, cx: &Cx, kit: &'a PageKit) -> Vec<&'a OngoingRow> {
-        let tabs = super::tabs(cx.settings, kit.providers, PanelKind::Notifications);
-        let tab = self.sees_page(&tabs, PageId::Timer, cx.frame);
+    /// is the tab, which shows them (not while the tabs slide past it).
+    fn strip_rows<'a>(&self, _cx: &Cx, kit: &'a PageKit) -> Vec<&'a OngoingRow> {
+        let tab = self.tab == PageId::Timer;
         kit.ongoing
             .iter()
             .filter(|r| !(tab && r.counts()))
@@ -543,37 +578,67 @@ impl Panel {
             .len()
     }
 
-    /// What a tap on entry `i` does: a timer's row goes to the timer tab, a notification does
-    /// its default action, "+N more" opens the strip; the recording's row does nothing.
-    pub(crate) fn strip_pick(&mut self, cx: &mut Cx, kit: &mut PageKit, i: usize) {
+    /// What the strip's entry `i` holds.
+    pub(crate) fn strip_spot(&self, cx: &Cx, kit: &PageKit, i: usize) -> Option<Spot> {
         let layout = self.strip_layout(cx, kit, Rectangle::default());
-        match layout.entries.get(i).map(|(_, e)| *e) {
-            Some(Entry::More(_)) => {
-                self.strip.open = true;
-                self.strip_tick(cx, kit, cx.frame);
-            }
-            Some(Entry::Row(r)) => match self.strip_rows(cx, kit).get(r).copied().cloned() {
-                Some(OngoingRow::Progress(p)) => cx.fx.push(Fx::NoteActivate(p.id, None)),
-                Some(OngoingRow::Timer(_) | OngoingRow::Stopwatch { .. }) => {
-                    let tabs = super::tabs(cx.settings, kit.providers, PanelKind::Notifications);
-                    if let Some(index) = tabs.iter().position(|t| *t == PageId::Timer) {
-                        self.go_tab(cx, kit, index, 0.0);
-                    }
+        match layout.entries.get(i)?.1 {
+            Entry::More(_) => Some(Spot::More),
+            Entry::Row(r) => self.strip_rows(cx, kit).get(r).map(|row| spot_of(row)),
+        }
+    }
+
+    /// The row `spot` holds, if it is still there.
+    fn strip_row(&self, cx: &Cx, kit: &PageKit, spot: Spot) -> Option<OngoingRow> {
+        self.strip_rows(cx, kit)
+            .into_iter()
+            .find(|r| spot_of(r) == spot)
+            .cloned()
+    }
+
+    /// The open strip scrolled, as little as it takes, to show `spot`.
+    pub(crate) fn strip_show(&mut self, cx: &Cx, kit: &PageKit, spot: Spot) {
+        let layout = self.strip_layout(cx, kit, Rectangle::default());
+        let rows = self.strip_rows(cx, kit);
+        let Some((rect, _)) = layout.entries.iter().find(|(_, e)| match *e {
+            Entry::Row(r) => rows.get(r).is_some_and(|row| spot_of(row) == spot),
+            Entry::More(_) => spot == Spot::More,
+        }) else {
+            return;
+        };
+        let scroll = self.strip.scroll.value(cx.frame);
+        let top = (rect.loc.y - layout.rows.loc.y) as f64 + scroll;
+        let fits = (layout.rows.size.h - ROW) as f64;
+        self.strip.scroll.within(0.0, layout.scroll_max).show(
+            top - fits,
+            top,
+            cx.frame,
+            cx.config.spring_omega,
+        );
+    }
+
+    /// What a tap on `spot` does: a timer's row goes to the timer tab, a notification does its
+    /// default action, "+N more" opens the strip; the recording's row, or one gone, nothing.
+    pub(crate) fn strip_pick(&mut self, cx: &mut Cx, kit: &mut PageKit, spot: Spot) {
+        if spot == Spot::More {
+            self.strip.open = true;
+            self.strip_tick(cx, kit, cx.frame);
+        }
+        match self.strip_row(cx, kit, spot) {
+            Some(OngoingRow::Progress(p)) => cx.fx.push(Fx::NoteActivate(p.id, None)),
+            Some(OngoingRow::Timer(_) | OngoingRow::Stopwatch { .. }) => {
+                let tabs = super::tabs(cx.settings, kit.providers, PanelKind::Notifications);
+                if let Some(index) = tabs.iter().position(|t| *t == PageId::Timer) {
+                    self.go_tab(cx, kit, index, 0.0);
                 }
-                Some(OngoingRow::Recording { .. }) | None => {}
-            },
-            None => {}
+            }
+            Some(OngoingRow::Recording { .. }) | None => {}
         }
         cx.redraw();
     }
 
-    /// Delete on entry `i`: a notification goes, a timer ends, the stopwatch is reset.
-    pub(crate) fn strip_delete(&mut self, cx: &mut Cx, kit: &mut PageKit, i: usize) {
-        let layout = self.strip_layout(cx, kit, Rectangle::default());
-        let Some(Entry::Row(r)) = layout.entries.get(i).map(|(_, e)| *e) else {
-            return;
-        };
-        let Some(row) = self.strip_rows(cx, kit).get(r).copied().cloned() else {
+    /// Delete on `spot`: a notification goes, a timer ends, the stopwatch is reset.
+    pub(crate) fn strip_delete(&mut self, cx: &mut Cx, kit: &mut PageKit, spot: Spot) {
+        let Some(row) = self.strip_row(cx, kit, spot) else {
             return;
         };
         let button = match row {
@@ -613,25 +678,39 @@ impl Panel {
         };
         let layout = self.strip_layout(cx, kit, panel);
         let rows = self.strip_rows(cx, kit);
-        let progress = |entry: Option<usize>| match entry.map(|e| layout.entries[e].1) {
-            Some(Entry::Row(r)) => match rows.get(r) {
-                Some(OngoingRow::Progress(p)) => Some(p.id),
-                Some(_) | None => None,
-            },
-            Some(Entry::More(_)) | None => None,
+        let progress = |spot: Option<Spot>| match spot {
+            Some(Spot::Row(OngoingKind::Progress, id)) => Some(id),
+            Some(Spot::Row(..) | Spot::More) | None => None,
         };
         match input {
             PageInput::Down { slot, pos } => {
                 let (from, gliding) = self.strip.scroll.grab(now, cx.mm(10.0));
-                let entry = layout
+                let landed = layout
                     .entries
                     .iter()
-                    .position(|(r, _)| r.to_f64().contains(pos))
+                    .find(|(r, _)| r.to_f64().contains(pos))
                     .filter(|_| !gliding && layout.rows.to_f64().contains(pos));
+                let (spot, button) = match landed {
+                    Some((_, Entry::More(_))) => (Some(Spot::More), None),
+                    Some((rect, Entry::Row(r))) => match rows.get(*r) {
+                        Some(row) => {
+                            let hovered = kit.pointer.is_some_and(|p| rect.to_f64().contains(p));
+                            let button = buttons(paint, row, *rect, hovered)
+                                .into_iter()
+                                .find(|(b, _)| b.to_f64().contains(pos))
+                                .map(|(_, b)| b);
+                            (Some(spot_of(row)), button)
+                        }
+                        None => (None, None),
+                    },
+                    None => (None, None),
+                };
                 self.strip.touch = Some(StripTouch {
                     track: TouchTrack::new(slot, pos, cx.config.velocity_window_us),
-                    entry,
+                    spot,
+                    button,
                     from,
+                    moved: false,
                 });
                 true
             }
@@ -646,7 +725,11 @@ impl Panel {
                 };
                 touch.track.last = pos;
                 let d = touch.track.moved();
-                let swiped = progress(touch.entry);
+                touch.moved |= d.x.hypot(d.y) > threshold;
+                let swiped = progress(touch.spot).filter(|id| {
+                    rows.iter()
+                        .any(|r| spot_of(r) == Spot::Row(OngoingKind::Progress, *id))
+                });
                 if touch.track.axis.is_none() && !panel_moved {
                     let at_end = touch.from >= layout.scroll_max - 0.5;
                     if swiped.is_some() && d.x.abs() > threshold && d.x.abs() > d.y.abs() {
@@ -694,7 +777,7 @@ impl Panel {
                         return true;
                     }
                     Some(Axis::Horizontal) => {
-                        if let Some(id) = progress(touch.entry) {
+                        if let Some(id) = progress(touch.spot) {
                             crate::notify::swipe_end(
                                 cx,
                                 kit.notes,
@@ -708,35 +791,22 @@ impl Panel {
                     }
                     None => scroll.settle(now, cx.config.spring_omega),
                 }
-                if panel_moved {
+                if panel_moved || touch.moved {
                     return false;
                 }
-                let Some(entry) = touch.entry else {
+                let Some(spot) = touch.spot else {
                     return true;
                 };
-                let start = touch.track.start;
-                if let (Some(row), (rect, Entry::Row(_))) = (
-                    match layout.entries[entry].1 {
-                        Entry::Row(r) => rows.get(r).copied().cloned(),
-                        Entry::More(_) => None,
-                    },
-                    layout.entries[entry],
-                ) {
-                    let hovered = kit.pointer.is_some_and(|p| rect.to_f64().contains(p));
-                    if let Some((_, button)) = buttons(paint, &row, rect, hovered)
-                        .into_iter()
-                        .find(|(r, _)| r.to_f64().contains(start))
-                    {
-                        press(cx, kit, &row, &button);
-                        return true;
-                    }
+                match (touch.button, self.strip_row(cx, kit, spot)) {
+                    (Some(button), Some(row)) => press(cx, kit, &row, &button),
+                    (None, _) => self.strip_pick(cx, kit, spot),
+                    (Some(_), None) => {}
                 }
-                self.strip_pick(cx, kit, entry);
                 true
             }
             PageInput::Cancel => {
                 if let Some(touch) = self.strip.touch.take()
-                    && let Some(id) = progress(touch.entry)
+                    && let Some(id) = progress(touch.spot)
                 {
                     kit.notes.ongoing_send(id, 0.0, now, cx.config.spring_omega);
                 }
@@ -781,10 +851,14 @@ impl Panel {
         let rows = self.strip_rows(cx, kit);
         let chosen = self
             .notes
-            .chosen()
+            .chosen_spot()
             .filter(|_| self.page() == Some(PageId::Notifications));
         let mut elements = Vec::new();
-        for (i, (rect, entry)) in layout.entries.iter().enumerate() {
+        for (rect, entry) in &layout.entries {
+            let spot = match *entry {
+                Entry::Row(r) => rows.get(r).map(|row| spot_of(row)),
+                Entry::More(_) => Some(Spot::More),
+            };
             let mut parts = Vec::new();
             match *entry {
                 Entry::Row(r) => {
@@ -802,7 +876,7 @@ impl Panel {
                         draw,
                         row,
                         at,
-                        false,
+                        Fine::Seconds,
                         hovered,
                         crate::notify::fade(x, rect.size.w),
                     ));
@@ -830,7 +904,7 @@ impl Panel {
                     );
                 }
             }
-            if chosen == Some(i) {
+            if spot.is_some() && chosen == spot {
                 parts.extend(crate::notify::chosen_ring(draw, *rect));
             }
             elements.extend(parts);

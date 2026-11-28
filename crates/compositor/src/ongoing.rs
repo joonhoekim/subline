@@ -7,6 +7,13 @@ use subline_countdown::{Boot, Stopwatch, Timer};
 use subline_i18n::tr;
 use subline_ipc::OngoingKind;
 
+/// How finely a stopwatch reads: the timer tab shows its tenths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fine {
+    Seconds,
+    Tenths,
+}
+
 /// One thing under way.
 #[derive(Debug, Clone, PartialEq)]
 pub enum OngoingRow {
@@ -113,19 +120,19 @@ impl OngoingRow {
         }
     }
 
-    /// Its time or how far it is, as a row reads it: `tenths` of a second on the stopwatch.
-    pub fn reading(&self, tenths: bool) -> String {
+    /// Its time or how far it is, as a row reads it, the stopwatch as `fine` as asked.
+    pub fn reading(&self, fine: Fine) -> String {
         match self {
             OngoingRow::Recording { gone } => clock(*gone),
             OngoingRow::Timer(t) => clock(up(t.left)),
-            OngoingRow::Stopwatch { gone, .. } if tenths => tenths_clock(*gone),
+            OngoingRow::Stopwatch { gone, .. } if fine == Fine::Tenths => tenths_clock(*gone),
             OngoingRow::Stopwatch { gone, .. } => clock(*gone),
             OngoingRow::Progress(p) => format!("{}%", p.percent),
         }
     }
 
     /// How long until what it reads changes (`tenths` on the stopwatch); never while it stands.
-    pub fn changes_in(&self, tenths: bool) -> Option<Duration> {
+    pub fn changes_in(&self, fine: Fine) -> Option<Duration> {
         let second = Duration::from_secs(1);
         match *self {
             OngoingRow::Recording { gone } => Some(second - gone_into(gone, second)),
@@ -141,10 +148,9 @@ impl OngoingRow {
                 gone,
                 paused: false,
             } => {
-                let unit = if tenths {
-                    Duration::from_millis(100)
-                } else {
-                    second
+                let unit = match fine {
+                    Fine::Tenths => Duration::from_millis(100),
+                    Fine::Seconds => second,
                 };
                 Some(unit - gone_into(gone, unit))
             }
@@ -272,11 +278,11 @@ pub fn tenths_clock(d: Duration) -> String {
 /// When the rows read differently next, past `at`, and redraws then: the earliest change among
 /// `rows`.
 pub fn next_change<'a>(
-    rows: impl IntoIterator<Item = (&'a OngoingRow, bool)>,
+    rows: impl IntoIterator<Item = (&'a OngoingRow, Fine)>,
     at: Instant,
 ) -> Option<Instant> {
     rows.into_iter()
-        .filter_map(|(row, tenths)| row.changes_in(tenths))
+        .filter_map(|(row, fine)| row.changes_in(fine))
         .min()
         .map(|d| at + d)
 }
@@ -333,8 +339,15 @@ impl crate::state::Subline {
         let shown = rows
             .iter()
             .filter(|_| strip)
-            .map(|r| (r, tab && matches!(r, OngoingRow::Stopwatch { .. })))
-            .chain(chip.map(|r| (r, false)));
+            .map(|r| {
+                let fine = if tab && matches!(r, OngoingRow::Stopwatch { .. }) {
+                    Fine::Tenths
+                } else {
+                    Fine::Seconds
+                };
+                (r, fine)
+            })
+            .chain(chip.map(|r| (r, Fine::Seconds)));
         if let Some(next) = next_change(shown, now)
             && self.ongoing_wake.due(next, now)
         {
@@ -363,7 +376,7 @@ mod tests {
         assert_eq!(tenths_clock(Duration::from_millis(754_560)), "12:34.5");
         assert_eq!(tenths_clock(Duration::from_secs(3723)), "1:02:03");
         assert_eq!(
-            timer(4_200, false).reading(false),
+            timer(4_200, false).reading(Fine::Seconds),
             "0:05",
             "a timer rounds up"
         );
@@ -377,25 +390,31 @@ mod tests {
     #[test]
     fn a_row_changes_when_its_second_turns() {
         assert_eq!(
-            timer(4_200, false).changes_in(false),
+            timer(4_200, false).changes_in(Fine::Seconds),
             Some(Duration::from_millis(200))
         );
         assert_eq!(
-            timer(4_000, false).changes_in(false),
+            timer(4_000, false).changes_in(Fine::Seconds),
             Some(Duration::from_secs(1))
         );
-        assert_eq!(timer(4_200, true).changes_in(false), None, "paused");
+        assert_eq!(timer(4_200, true).changes_in(Fine::Seconds), None, "paused");
         let watch = OngoingRow::Stopwatch {
             gone: Duration::from_millis(1_230),
             paused: false,
         };
-        assert_eq!(watch.changes_in(false), Some(Duration::from_millis(770)));
-        assert_eq!(watch.changes_in(true), Some(Duration::from_millis(70)));
+        assert_eq!(
+            watch.changes_in(Fine::Seconds),
+            Some(Duration::from_millis(770))
+        );
+        assert_eq!(
+            watch.changes_in(Fine::Tenths),
+            Some(Duration::from_millis(70))
+        );
         let recording = OngoingRow::Recording {
             gone: Duration::from_millis(2_250),
         };
         assert_eq!(
-            recording.changes_in(false),
+            recording.changes_in(Fine::Seconds),
             Some(Duration::from_millis(750))
         );
     }

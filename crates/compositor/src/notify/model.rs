@@ -383,6 +383,14 @@ pub(super) fn plain(text: &str) -> String {
 /// Where the page is, how tall it may be, how far scrolled, and the attention rows above it.
 pub(super) type LayoutKey = (Point<i32, Logical>, i32, u64, usize);
 
+/// What the arrows chose: an entry of the strip, a window waiting for attention, a note.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Chosen {
+    Strip(crate::panel::Spot),
+    Window(smithay::desktop::Window),
+    Note(u32),
+}
+
 /// A display's notification panel as it is shown and touched there.
 #[derive(Default)]
 pub struct NotesView {
@@ -395,16 +403,19 @@ pub struct NotesView {
     /// Taller than its cards need, after one went: the panel's bottom follows the cards up.
     pub(super) height: Slide,
     pub(super) layout: Memo<LayoutKey, Rc<PanelLayout>>,
-    /// What the arrows chose: an attention row, then the cards, in order.
-    pub(super) chosen: Option<usize>,
+    /// What the arrows chose, by what it is.
+    pub(super) chosen: Option<Chosen>,
     /// An attention row a finger swipes, and how far.
     pub(super) row_x: Option<(usize, f64)>,
 }
 
 impl NotesView {
-    /// What the arrows chose, counted from the strip's first entry.
-    pub(crate) fn chosen(&self) -> Option<usize> {
-        self.chosen
+    /// What the arrows chose in the strip.
+    pub(crate) fn chosen_spot(&self) -> Option<crate::panel::Spot> {
+        match self.chosen {
+            Some(Chosen::Strip(spot)) => Some(spot),
+            Some(Chosen::Window(_) | Chosen::Note(_)) | None => None,
+        }
     }
 
     /// The notes the finger swipes: its card, or its stack's.

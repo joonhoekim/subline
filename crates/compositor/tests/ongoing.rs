@@ -237,3 +237,123 @@ fn the_chip_keeps_its_width_and_opens_the_panel() {
     c.configure("version = 1\n[top_bar]\nongoing = false\n");
     wait_for("turned off", || chip(&c).is_none().then_some(()));
 }
+
+/// A row that goes from under a finger (its timer ends) is let be: the row now in its place is
+/// not tapped, and nothing breaks.
+#[test]
+fn a_row_gone_from_under_the_finger_is_let_be() {
+    let c = Compositor::start("952x1520");
+    let short = timer(&c, 30_000);
+    let long = timer(&c, 600_000);
+    c.action(Action::Notifications);
+    c.wait_still();
+    let [x, y, w, h] = c.strip_rect(&format!("timer:{short}"));
+    let at = c.at_px(((x + w / 3) as f64, (y + h / 2) as f64));
+    c.replay_events(&[(0, 0, "down", at)]);
+    c.advance(31.0);
+    wait_for("the short one ended", || {
+        (!c.state().ongoing.iter().any(|o| o.id == short)).then_some(())
+    });
+    c.replay_events(&[(100_000, 0, "motion", at), (120_000, 0, "up", at)]);
+    c.wait_still();
+    let state = c.state();
+    assert_eq!(
+        state.panel_tab, "notifications",
+        "the long one was not tapped"
+    );
+    assert!(state.ongoing.iter().any(|o| o.id == long && !o.paused));
+}
+
+/// A finger that goes sideways off a button is no tap.
+#[test]
+fn a_sideways_drag_is_no_tap() {
+    let c = Compositor::start("952x1520");
+    let id = timer(&c, 600_000);
+    c.action(Action::Notifications);
+    c.wait_still();
+    let [x, y, w, h] = c.strip_rect(&format!("timer:{id}:pause"));
+    let (cx, cy) = ((x + w / 2) as f64, (y + h / 2) as f64);
+    c.replay_finger(&common::drag(
+        c.at_px((cx, cy)),
+        c.at_px((cx - 200.0, cy)),
+        200,
+    ));
+    c.wait_still();
+    assert!(!paused(&c, id), "not paused");
+
+    c.tap_tab("timer");
+    wait_for("the timer tab", || {
+        (c.state().panel_tab == "timer").then_some(())
+    });
+    c.wait_still();
+    let [x, y, w, h] = timer_rect(&c, "preset:1");
+    let (cx, cy) = ((x + w / 2) as f64, (y + h / 2) as f64);
+    c.replay_finger(&common::drag(
+        c.at_px((cx, cy)),
+        c.at_px((cx + 150.0, cy)),
+        200,
+    ));
+    c.wait_still();
+    timer_rect(&c, "set:600");
+}
+
+/// Arrows keep to what they chose while the strip changes above it.
+#[test]
+fn the_arrows_keep_what_they_chose() {
+    let c = Compositor::start("952x1520");
+    let first = timer(&c, 60_000);
+    let second = timer(&c, 120_000);
+    let third = timer(&c, 180_000);
+    c.action(Action::Notifications);
+    c.wait_still();
+    c.key(DOWN);
+    c.key(DOWN);
+    c.send(Request::Countdown(CountdownCommand::Cancel(first)));
+    c.wait_still();
+    c.key(DELETE);
+    let left = || {
+        c.state()
+            .ongoing
+            .into_iter()
+            .map(|o| o.id)
+            .collect::<Vec<_>>()
+    };
+    wait_for("the second ended", || (left() == [third]).then_some(()));
+    assert!(!left().contains(&second));
+}
+
+/// Taller than the screen lets it be, the timer tab scrolls to its stopwatch.
+#[test]
+fn a_full_timer_tab_scrolls() {
+    let c = Compositor::start("1024x640");
+    for s in 1..=8 {
+        timer(&c, s * 60_000);
+    }
+    c.action(Action::Notifications);
+    c.wait_still();
+    c.tap_tab("timer");
+    wait_for("the timer tab", || {
+        (c.state().panel_tab == "timer").then_some(())
+    });
+    c.wait_still();
+    let [_, y, _, h] = timer_rect(&c, "stopwatch:resume");
+    assert!(y + h > 640, "below the screen at first: {y}");
+    let [sx, sy, sw, _] = timer_rect(&c, "set:480");
+    let x = (sx + sw / 2) as f64;
+    c.replay_finger(&common::drag(
+        c.at_px((x, 560.0)),
+        c.at_px((x, (sy + 20) as f64)),
+        400,
+    ));
+    c.wait_still();
+    let r = timer_rect(&c, "stopwatch:resume");
+    assert!(r[1] + r[3] <= 640, "scrolled into sight: {r:?}");
+    c.tap_rect(r);
+    wait_for("the stopwatch", || {
+        c.state()
+            .ongoing
+            .iter()
+            .any(|o| o.kind == OngoingKind::Stopwatch)
+            .then_some(())
+    });
+}

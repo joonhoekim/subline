@@ -5,6 +5,7 @@ mod clipboard;
 mod media;
 pub(crate) mod monitor;
 mod ongoing;
+pub(crate) use ongoing::Spot;
 mod tabs;
 mod timer;
 mod tray;
@@ -369,7 +370,7 @@ impl Panel {
         match page {
             PageId::Notifications => self.notes_size(cx, kit, paint, max_h),
             PageId::Calendar => calendar::size(cx),
-            PageId::Timer => timer::size(cx, kit),
+            PageId::Timer => timer::size(cx, kit, max_h),
             PageId::Monitor => monitor::size(cx, kit),
             PageId::Media => media::size(cx, kit),
             PageId::Tray => self.tray_size(cx, kit, paint, max_h),
@@ -464,7 +465,7 @@ impl Panel {
         match page {
             PageId::Notifications => self.notes_elements(cx, kit, draw, rect),
             PageId::Calendar => self.calendar_elements(cx, kit, draw, rect),
-            PageId::Timer => self.timer_elements(kit, draw, rect),
+            PageId::Timer => self.timer_elements(cx, kit, draw, rect),
             PageId::Monitor => monitor::elements(cx, kit, draw, rect),
             PageId::Media => self.media_elements(cx, kit, draw, rect),
             PageId::Tray => self.tray_elements(cx, kit, draw, rect),
@@ -1180,6 +1181,8 @@ impl Subline {
             let in_sight = panel.sees_page(&tabs, PageId::Calendar, now);
             panel.calendar_tick(in_sight, now);
             panel.clips.tick(now);
+            let shown = panel.shown(PanelKind::Notifications);
+            panel.timer.tick(shown, now);
         }
         for here in (0..self.displays.list.len())
             .filter_map(|i| self.here(i))
@@ -1260,6 +1263,7 @@ impl Subline {
                     || p.calendar.animating()
                     || p.clips.animating()
                     || p.strip.animating()
+                    || p.timer.animating()
             })
             || self.tray_animating()
     }

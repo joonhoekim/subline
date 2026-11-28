@@ -957,7 +957,6 @@ impl TopBar {
 
 /// The chip: its picture, what it reads in tabular digits, and "+N" at its right end, each in a
 /// place kept for it.
-#[allow(clippy::too_many_arguments)]
 fn chip_elements<R>(
     paint: &mut crate::text::Paint,
     icons: &mut crate::icons::Icons,
@@ -993,9 +992,11 @@ where
         elements.extend(crate::draw::tabular(
             paint,
             renderer,
-            &more,
-            FONT_SMALL,
-            pal().dim_cool,
+            crate::draw::Figures {
+                text: &more,
+                font: FONT_SMALL,
+                color: pal().dim_cool,
+            },
             Point::from((rect.loc.x + rect.size.w - SPACE_S - w, y)),
             scale,
             alpha,
@@ -1004,9 +1005,11 @@ where
     elements.extend(crate::draw::tabular(
         paint,
         renderer,
-        &chip.text,
-        FONT_SMALL,
-        pal().white,
+        crate::draw::Figures {
+            text: &chip.text,
+            font: FONT_SMALL,
+            color: pal().white,
+        },
         Point::from((icon.loc.x + CHIP_ICON + SPACE_XS, y)),
         scale,
         alpha,

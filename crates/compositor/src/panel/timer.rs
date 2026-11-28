@@ -1,7 +1,7 @@
 //! The timer tab: the time to set in big figures, the presets and a minute either way, start;
 //! the timers running, and the stopwatch.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use smithay::{
     input::keyboard::Keysym,
@@ -10,17 +10,20 @@ use smithay::{
 use subline_i18n::tr;
 use subline_ipc::CountdownCommand;
 
-use super::ongoing::{Button, buttons, press, row_elements, row_name};
+use super::ongoing::{Button, Spot, buttons, press, row_elements, row_name};
 use super::{PageInput, PageKit, Panel};
 use crate::look::pal;
+use crate::motion::Scroller;
 use crate::notify::{LIST_PAD, notes_width};
-use crate::ongoing::{OngoingRow, TimerRow};
+use crate::ongoing::{Fine, OngoingRow, TimerRow};
 use crate::theme::{FONT, ROW, SPACE_M, SPACE_S, SPACE_XS};
 use crate::{
     render::ShellElement,
     surfaces::{Cx, Draw, Fx},
     text::Paint,
+    touch::TouchTrack,
 };
+use subline_gesture::Axis;
 
 /// The presets, in minutes.
 const PRESETS: [u64; 8] = [1, 3, 5, 10, 15, 25, 30, 60];
@@ -32,10 +35,44 @@ const PITCH: f64 = 8.0;
 /// "Start" while no more timers fit.
 const FULL_ALPHA: f32 = 0.4;
 
-/// What the timer tab keeps on a display: the time set, until then the last started.
-#[derive(Debug, Default)]
+/// What the timer tab keeps on a display: the time set (until then the last started), how far
+/// it is scrolled where it is taller than the panel may be, a finger on it.
+#[derive(Default)]
 pub struct TimerView {
     set: Option<Duration>,
+    scroll: Scroller,
+    touch: Option<TimerTouch>,
+}
+
+struct TimerTouch {
+    track: TouchTrack,
+    /// What it landed on: a button of the tab's, or a row's by what the row is.
+    on: Option<Landed>,
+    /// Where the tab was scrolled when it landed.
+    from: f64,
+    /// It went further than a tap goes.
+    moved: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Landed {
+    Hit(Hit),
+    Row(Spot, Button),
+}
+
+impl TimerView {
+    /// Away, it is scrolled back to the top.
+    pub fn tick(&mut self, shown: bool, now: Instant) {
+        if !shown {
+            self.scroll = Scroller::default();
+            self.touch = None;
+        }
+        self.scroll.slide.settled(now, crate::motion::SETTLED_PX);
+    }
+
+    pub fn animating(&self) -> bool {
+        self.scroll.slide.motion.is_moving()
+    }
 }
 
 /// What the timer tab reads of the timers besides what is under way.
@@ -151,13 +188,19 @@ fn tab_rows(kit: &PageKit) -> Vec<OngoingRow> {
     timers.chain([stopwatch]).collect()
 }
 
-pub(super) fn size(cx: &Cx, kit: &PageKit) -> Size<i32, Logical> {
-    layout(
+/// As tall as it needs, up to `max_h`; past that it scrolls.
+pub(super) fn size(cx: &Cx, kit: &PageKit, max_h: i32) -> Size<i32, Logical> {
+    let size = layout(
         Point::default(),
         notes_width(cx.viewport),
         tab_rows(kit).len() - 1,
     )
-    .size
+    .size;
+    (size.w, size.h.min(max_h)).into()
+}
+
+fn spot_of(row: &OngoingRow) -> Spot {
+    Spot::Row(row.kind(), row.id())
 }
 
 impl Panel {
@@ -170,8 +213,29 @@ impl Panel {
         cx.fx.push(Fx::Countdown(CountdownCommand::Timer { ms }));
     }
 
-    /// A tap on the presets, ±1 min and start, or on a row's buttons; ↑ and ↓ a minute on and
-    /// back, Enter starts, Space pauses or resumes the first timer.
+    /// The tab on the page at `page`, scrolled as it is now, and how far it may scroll.
+    fn timer_layout(
+        &self,
+        kit: &PageKit,
+        page: Rectangle<i32, Logical>,
+        now: Instant,
+    ) -> (TimerLayout, f64) {
+        let full = layout(page.loc, page.size.w, tab_rows(kit).len() - 1);
+        let max = (full.size.h - page.size.h).max(0) as f64;
+        let scroll = self.timer.scroll.value(now).clamp(0.0, max).round() as i32;
+        (
+            layout(
+                page.loc - Point::from((0, scroll)),
+                page.size.w,
+                tab_rows(kit).len() - 1,
+            ),
+            max,
+        )
+    }
+
+    /// A tap on the presets, ±1 min and start, or on a row's buttons; up and down it scrolls
+    /// where it is taller than the panel may be. ↑ and ↓ a minute on and back, Enter starts,
+    /// Space pauses or resumes the first timer.
     pub(super) fn timer_input(
         &mut self,
         cx: &mut Cx,
@@ -180,38 +244,118 @@ impl Panel {
         input: PageInput,
     ) -> bool {
         let set = self.timer_set(kit);
+        let now = cx.frame;
+        let page = self.page_rect(super::PageId::Timer, cx, kit, paint);
         match input {
-            PageInput::Down { .. } => true,
-            PageInput::Up {
-                start,
-                panel_moved: false,
+            PageInput::Down { slot, pos } => {
+                let Some(page) = page else { return false };
+                let (layout, _) = self.timer_layout(kit, page, now);
+                let (from, _) = self.timer.scroll.grab(now, f64::INFINITY);
+                let within = |r: &Rectangle<i32, Logical>| r.to_f64().contains(pos);
+                let rows = tab_rows(kit);
+                let on = layout
+                    .hits
+                    .iter()
+                    .find(|(r, _)| within(r))
+                    .map(|(_, h)| Landed::Hit(*h))
+                    .or_else(|| {
+                        rows.iter().zip(&layout.rows).find_map(|(row, rect)| {
+                            buttons(paint, row, *rect, false)
+                                .into_iter()
+                                .find(|(r, _)| within(r))
+                                .map(|(_, b)| Landed::Row(spot_of(row), b))
+                        })
+                    });
+                self.timer.touch = Some(TimerTouch {
+                    track: TouchTrack::new(slot, pos, cx.config.velocity_window_us),
+                    on,
+                    from,
+                    moved: false,
+                });
+                true
+            }
+            PageInput::Motion {
+                t_us,
+                pos,
+                panel_moved,
             } => {
-                let Some(page) = self.page_rect(super::PageId::Timer, cx, kit, paint) else {
+                let Some(page) = page else { return false };
+                let (_, max) = self.timer_layout(kit, page, now);
+                let threshold = cx.mm(cx.config.move_threshold_mm);
+                let Some(touch) = &mut self.timer.touch else {
                     return false;
                 };
-                let rows = tab_rows(kit);
-                let layout = layout(page.loc, page.size.w, rows.len() - 1);
-                let within = |r: &Rectangle<i32, Logical>| r.to_f64().contains(start);
-                if let Some((_, hit)) = layout.hits.iter().find(|(r, _)| within(r)) {
-                    match hit {
+                touch.track.last = pos;
+                let d = touch.track.moved();
+                touch.moved |= d.x.hypot(d.y) > threshold;
+                if touch.track.axis.is_none()
+                    && !panel_moved
+                    && d.y.abs() > threshold
+                    && d.y.abs() >= d.x.abs()
+                    && max > 0.0
+                    && !(d.y < 0.0 && touch.from >= max - 0.5)
+                {
+                    touch.track.axis = Some(Axis::Vertical);
+                }
+                if touch.track.axis != Some(Axis::Vertical) {
+                    return false;
+                }
+                let raw = touch.from - d.y;
+                touch.track.velocity.push(t_us, raw);
+                self.timer
+                    .scroll
+                    .fit(0.0, max, page.size.h as f64 * crate::theme::GIVE)
+                    .drag(raw);
+                cx.redraw();
+                true
+            }
+            PageInput::Up { panel_moved, .. } => {
+                let Some(touch) = self.timer.touch.take() else {
+                    return false;
+                };
+                let max = page.map_or(0.0, |p| self.timer_layout(kit, p, now).1);
+                let scroll = self.timer.scroll.within(0.0, max);
+                if touch.track.axis == Some(Axis::Vertical) {
+                    scroll.release(touch.track.velocity.velocity(), now, cx.config);
+                    return true;
+                }
+                scroll.settle(now, cx.config.spring_omega);
+                if panel_moved || touch.moved {
+                    return false;
+                }
+                match touch.on {
+                    Some(Landed::Hit(hit)) => match hit {
                         Hit::Preset(m) => self.timer.set = Some(Duration::from_secs(m * 60)),
                         Hit::Minus => self.timer.set = Some(stepped(set, -1)),
                         Hit::Plus => self.timer.set = Some(stepped(set, 1)),
                         Hit::Start => self.timer_start(cx, kit),
+                    },
+                    Some(Landed::Row(spot, button)) => {
+                        let row = tab_rows(kit).into_iter().find(|r| spot_of(r) == spot);
+                        if let Some(row) = row {
+                            press(cx, kit, &row, &button);
+                        }
                     }
-                    cx.redraw();
-                    return true;
+                    None => return false,
                 }
-                for (row, rect) in rows.iter().zip(&layout.rows) {
-                    if let Some((_, button)) = buttons(paint, row, *rect, false)
-                        .into_iter()
-                        .find(|(r, _)| within(r))
-                    {
-                        press(cx, kit, row, &button);
-                        return true;
-                    }
+                cx.redraw();
+                true
+            }
+            PageInput::Cancel => {
+                self.timer.touch = None;
+                self.timer.scroll.settle(now, cx.config.spring_omega);
+                true
+            }
+            PageInput::Scroll { delta, .. } => {
+                let max = page.map_or(0.0, |p| self.timer_layout(kit, p, now).1);
+                if max <= 0.0 || self.timer.touch.is_some() || delta.y == 0.0 {
+                    return false;
                 }
-                false
+                self.timer
+                    .scroll
+                    .within(0.0, max)
+                    .wheel(delta.y, now, cx.config.spring_omega);
+                true
             }
             PageInput::Key { sym, mods } if !(mods.ctrl || mods.alt || mods.logo) => {
                 match sym {
@@ -239,18 +383,13 @@ impl Panel {
                 cx.redraw();
                 true
             }
-            PageInput::Up { .. }
-            | PageInput::Motion { .. }
-            | PageInput::Cancel
-            | PageInput::Scroll { .. }
-            | PageInput::Key { .. }
-            | PageInput::KeyUp { .. }
-            | PageInput::Secondary { .. } => false,
+            PageInput::Key { .. } | PageInput::KeyUp { .. } | PageInput::Secondary { .. } => false,
         }
     }
 
     pub(super) fn timer_elements<R>(
         &mut self,
+        cx: &Cx,
         kit: &mut PageKit,
         draw: &mut Draw<R>,
         rect: Rectangle<i32, Logical>,
@@ -260,11 +399,10 @@ impl Panel {
     {
         let set = self.timer_set(kit);
         let rows = tab_rows(kit);
-        let layout = layout(rect.loc, rect.size.w, rows.len() - 1);
+        let (layout, max) = self.timer_layout(kit, rect, cx.frame);
         let mut elements = Vec::new();
         for (row, r) in rows.iter().zip(&layout.rows) {
-            let tenths = matches!(row, OngoingRow::Stopwatch { .. });
-            elements.extend(row_elements(draw, row, *r, tenths, false, 1.0));
+            elements.extend(row_elements(draw, row, *r, Fine::Tenths, false, 1.0));
         }
         let Draw {
             renderer,
@@ -321,7 +459,16 @@ impl Panel {
             scale,
             1.0,
         ));
-        elements
+        if max <= 0.0 {
+            return elements;
+        }
+        let view = cx.viewport;
+        let (x, w) = self
+            .clip
+            .map_or((view.loc.x, view.size.w), |c| (c.loc.x, c.size.w));
+        let clip = Rectangle::<i32, Logical>::new((x, rect.loc.y).into(), (w, rect.size.h).into())
+            .to_physical_precise_round(scale);
+        crate::draw::cropped(elements, clip, scale)
     }
 
     /// The tab's buttons and rows by name, from the display's corner, while it is the page
@@ -337,7 +484,7 @@ impl Panel {
             return Vec::new();
         };
         let rows = tab_rows(kit);
-        let layout = layout(page.loc, page.size.w, rows.len() - 1);
+        let (layout, _) = self.timer_layout(kit, page, cx.frame);
         let origin = cx.viewport.loc;
         let named = |name: String, r: Rectangle<i32, Logical>| subline_ipc::ButtonRect {
             name,
