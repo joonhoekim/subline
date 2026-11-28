@@ -1,6 +1,8 @@
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use super::*;
+use subline_i18n::tr;
+
 use crate::picture::shrink;
 use crate::providers::tray::{Toggle, TrayIcon};
 use crate::theme::SPACE_M;
@@ -73,6 +75,27 @@ impl Panel {
     {
         let mut elements = Vec::new();
         let shown: Vec<&Item> = tray.shown().collect();
+        if shown.is_empty() {
+            let l = draw.paint.block(
+                &tr!("tray-empty"),
+                FONT,
+                pal().dim,
+                draw.scale,
+                Block {
+                    width: width - 2 * SPACE_M,
+                    lines: 1,
+                    bold: false,
+                },
+            );
+            let h = grid_h(0);
+            elements.extend(l.shell(
+                &mut *draw.renderer,
+                Point::from((loc.x + (width - l.size.w) / 2, loc.y + (h - l.size.h) / 2)),
+                draw.scale,
+                1.0,
+            ));
+            return elements;
+        }
         let hold = self
             .tray
             .hold

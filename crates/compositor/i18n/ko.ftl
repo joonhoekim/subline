@@ -126,6 +126,7 @@ panel-system = 시스템
 panel-media = 미디어
 panel-files = 파일
 panel-tray = 트레이
+tray-empty = 트레이 아이콘이 없어요
 files-empty = 최근 파일이 없어요
 files-screenshot = 스크린샷
 files-screencast = 화면 녹화

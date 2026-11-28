@@ -120,11 +120,15 @@ impl Drop for Home {
     }
 }
 
-/// The panel out on the files tab: where it was left, else the last but the tray's.
+/// The panel out on the files tab: where it was left, else the one before the tray's, the last.
 fn open_tab(c: &Compositor) {
     c.action(Action::Notifications);
     c.wait_still();
     if c.state().panel_tab != "files" {
+        c.keys(&[CTRL, SHIFT, TAB]);
+        wait_for("the tray tab", || {
+            (c.state().panel_tab == "tray").then_some(())
+        });
         c.keys(&[CTRL, SHIFT, TAB]);
     }
     wait_for("the files tab", || {

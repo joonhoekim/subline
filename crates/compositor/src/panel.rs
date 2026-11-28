@@ -531,8 +531,8 @@ impl Panel {
     }
 
     /// To tab `index`, springing there from wherever the tabs stand.
-    fn go_tab(&mut self, cx: &mut Cx, kit: &PageKit, index: usize, velocity: f64) {
-        let tabs = tabs(cx.settings, kit.providers, PanelKind::Notifications);
+    fn go_tab(&mut self, cx: &mut Cx, index: usize, velocity: f64) {
+        let tabs = tabs(cx.settings, PanelKind::Notifications);
         let index = index.min(tabs.len() - 1);
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         self.tab = tabs[index];
@@ -553,7 +553,7 @@ impl Panel {
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         let Some(kind) = self.kind else { return };
         let page = self.page_of(kind);
-        let count = tabs(cx.settings, kit.providers, kind).len();
+        let count = tabs(cx.settings, kind).len();
         match event {
             TouchEvent::Down { slot, x, y } => {
                 let pos = cx.at(x, y);
@@ -605,11 +605,11 @@ impl Panel {
                 if let Some(finger) = finger
                     && finger.switching.is_some()
                 {
-                    let index = tabs(cx.settings, kit.providers, kind)
+                    let index = tabs(cx.settings, kind)
                         .iter()
                         .position(|t| *t == self.tab)
                         .unwrap_or(0);
-                    self.go_tab(cx, kit, index, 0.0);
+                    self.go_tab(cx, index, 0.0);
                 }
                 if let Some(region) = finger.map(|f| f.region) {
                     self.region_input(region, page, cx, kit, paint, PageInput::Cancel);
@@ -631,7 +631,7 @@ impl Panel {
         let now = Instant::now();
         let Some(kind) = self.kind else { return };
         let page = self.page_of(kind);
-        let count = tabs(cx.settings, kit.providers, kind).len();
+        let count = tabs(cx.settings, kind).len();
         let Some(finger) = self.finger else { return };
         if self.region_input(
             finger.region,
@@ -696,7 +696,7 @@ impl Panel {
         let now = Instant::now();
         let Some(kind) = self.kind else { return };
         let page = self.page_of(kind);
-        let count = tabs(cx.settings, kit.providers, kind).len();
+        let count = tabs(cx.settings, kind).len();
         let Some(finger) = self.finger.take() else {
             return;
         };
@@ -709,7 +709,7 @@ impl Panel {
             let pos = self.slide.value(now);
             let start = (from.round().max(0.0) as usize).min(count - 1);
             let to = snap_tab(start, pos, velocity, cx.config.projection_decel_s, count);
-            self.go_tab(cx, kit, to, velocity);
+            self.go_tab(cx, to, velocity);
             return;
         }
         if finger.region == Region::Header && !finger.moved {
@@ -719,10 +719,10 @@ impl Panel {
                 let header = tabs::header(
                     paint,
                     below(rect, self.strip_h(kind, cx, kit)),
-                    &tabs(cx.settings, kit.providers, kind),
+                    &tabs(cx.settings, kind),
                     self.header_scroll(now),
                 );
-                self.go_tab(cx, kit, header.tab_at(finger.start.x), 0.0);
+                self.go_tab(cx, header.tab_at(finger.start.x), 0.0);
             }
             return;
         }
@@ -807,12 +807,12 @@ impl Panel {
         let Some(kind) = self.kind.filter(|k| self.is_open(*k)) else {
             return false;
         };
-        let tabs = tabs(cx.settings, kit.providers, kind);
+        let tabs = tabs(cx.settings, kind);
         if tabs.len() > 1
             && let Some((step, wraps)) = tab_step(sym, mods)
         {
             let index = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
-            self.go_tab(cx, kit, stepped(index, step, wraps, tabs.len()), 0.0);
+            self.go_tab(cx, stepped(index, step, wraps, tabs.len()), 0.0);
             return true;
         }
         let page = self.page_of(kind);
@@ -847,7 +847,7 @@ impl Panel {
         ) else {
             return elements;
         };
-        let tabs = tabs(cx.settings, kit.providers, kind);
+        let tabs = tabs(cx.settings, kind);
         let strip = self.strip_h(kind, cx, kit);
         let pos = if tabs.len() > 1 {
             self.slide.value(cx.frame)

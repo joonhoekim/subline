@@ -622,9 +622,9 @@ impl Panel {
         match self.strip_row(kit, spot) {
             Some(OngoingRow::Progress(p)) => cx.fx.push(Fx::NoteActivate(p.id, None)),
             Some(OngoingRow::Timer(_) | OngoingRow::Stopwatch { .. }) => {
-                let tabs = super::tabs(cx.settings, kit.providers, PanelKind::Notifications);
+                let tabs = super::tabs(cx.settings, PanelKind::Notifications);
                 if let Some(index) = tabs.iter().position(|t| *t == PageId::Timer) {
-                    self.go_tab(cx, kit, index, 0.0);
+                    self.go_tab(cx, index, 0.0);
                 }
             }
             Some(OngoingRow::Recording { .. }) | None => {}

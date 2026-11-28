@@ -16,7 +16,7 @@ use crate::providers::Consumer;
 impl Subline {
     /// The pages a panel holds here.
     pub fn panel_tabs(&self, kind: PanelKind) -> Vec<PageId> {
-        tabs(&self.settings, &self.providers, kind)
+        tabs(&self.settings, kind)
     }
 
     /// The notifications panel's tabs, for IPC: where each is on the display at hand.
@@ -28,7 +28,7 @@ impl Subline {
             return Vec::new();
         };
         self.with_panel(&here, false, |panel, cx, kit, paint, _| {
-            let pages = tabs(cx.settings, kit.providers, PanelKind::Notifications);
+            let pages = tabs(cx.settings, PanelKind::Notifications);
             let Some(rect) = panel
                 .rect(PanelKind::Notifications, cx, kit, paint)
                 .filter(|_| pages.len() > 1)

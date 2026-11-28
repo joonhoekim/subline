@@ -126,6 +126,7 @@ panel-system = System
 panel-media = Media
 panel-files = Files
 panel-tray = Tray
+tray-empty = No tray icons
 files-empty = No recent files
 files-screenshot = Screenshot
 files-screencast = Screen recording

@@ -74,12 +74,16 @@ fn tabs_switch_by_tap_swipe_keys_and_click() {
     c.keys(&[CTRL, TAB]);
     wait_tab(&c, "files");
     c.keys(&[CTRL, TAB]);
+    wait_tab(&c, "tray");
+    c.keys(&[CTRL, TAB]);
     wait_tab(&c, "notifications");
     c.keys(&[CTRL, SHIFT, TAB]);
-    wait_tab(&c, "files");
+    wait_tab(&c, "tray");
     c.keys(&[RIGHT]);
     c.wait_still();
-    assert_eq!(c.state().panel_tab, "files", "Right stops at the last");
+    assert_eq!(c.state().panel_tab, "tray", "Right stops at the last");
+    c.keys(&[LEFT]);
+    wait_tab(&c, "files");
     c.keys(&[LEFT]);
     wait_tab(&c, "media");
     c.keys(&[LEFT]);
@@ -146,7 +150,7 @@ fn the_monitor_is_let_go_while_the_session_is_locked() {
 fn tabs_can_be_turned_off() {
     let c = Compositor::new("952x1520")
         .config(
-            "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nsystem_tab = false\nmedia_tab = false\nfiles_tab = false\n",
+            "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nsystem_tab = false\nmedia_tab = false\nfiles_tab = false\ntray_tab = false\n",
         )
         .start();
     c.action(Action::Notifications);
@@ -162,7 +166,7 @@ fn tabs_can_be_turned_off() {
 
     // Two tabs, each half the header.
     c.configure(
-        "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nmedia_tab = false\nfiles_tab = false\n",
+        "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nmedia_tab = false\nfiles_tab = false\ntray_tab = false\n",
     );
     c.wait_still();
     c.tap(at(600.0, TAB_Y));
@@ -170,7 +174,7 @@ fn tabs_can_be_turned_off() {
     c.wait_still();
     watchers(&c, 1);
     c.configure(
-        "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nsystem_tab = false\nfiles_tab = false\n",
+        "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nsystem_tab = false\nfiles_tab = false\ntray_tab = false\n",
     );
     wait_tab(&c, "notifications");
     watchers(&c, 0);

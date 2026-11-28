@@ -22,7 +22,7 @@ impl Panel {
         paint: &mut Paint,
     ) -> Rectangle<i32, Logical> {
         let view = cx.viewport;
-        let tabs = tabs(cx.settings, kit.providers, kind);
+        let tabs = tabs(cx.settings, kind);
         let header = header_h(tabs.len()) + self.strip_h(kind, cx, kit);
         match kind {
             PanelKind::Notifications => {
@@ -86,8 +86,7 @@ impl Panel {
         paint: &mut Paint,
     ) -> Option<Rectangle<i32, Logical>> {
         let mut rect = self.rect(kind, cx, kit, paint)?;
-        let header =
-            header_h(tabs(cx.settings, kit.providers, kind).len()) + self.strip_h(kind, cx, kit);
+        let header = header_h(tabs(cx.settings, kind).len()) + self.strip_h(kind, cx, kit);
         rect.loc.y += header;
         rect.size.h -= header;
         Some(rect)

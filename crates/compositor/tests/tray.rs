@@ -601,8 +601,8 @@ fn status_changes_and_an_owner_leaving() {
     c.wait_still();
     let tabs: Vec<String> = c.state().panel_tabs.into_iter().map(|t| t.name).collect();
     assert!(
-        !tabs.is_empty() && !tabs.contains(&"tray".into()),
-        "a passive item alone makes no tab: {tabs:?}"
+        tabs.contains(&"tray".into()),
+        "the tray tab is there with nothing to show: {tabs:?}"
     );
     c.action(Action::Notifications);
     c.wait_still();
@@ -631,9 +631,13 @@ fn status_changes_and_an_owner_leaving() {
 
     drop(item);
     wait_for("the item gone", || tray(&c).is_none().then_some(()));
-    wait_for("its tab gone", || {
-        (c.state().panel_tab == "notifications").then_some(())
-    });
+    c.wait_still();
+    assert_eq!(c.state().panel_tab, "tray", "the tab stays, empty");
+    assert!(
+        c.state().panel_tabs.iter().any(|t| t.name == "tray"),
+        "{:?}",
+        c.state().panel_tabs
+    );
 }
 
 #[test]

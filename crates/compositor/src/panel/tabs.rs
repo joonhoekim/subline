@@ -12,9 +12,7 @@ use subline_i18n::tr;
 use super::{PageId, PageKit, Panel, PanelKind, Region};
 use crate::theme::{SPACE_L, SPACE_M, SPACE_S};
 use crate::{look::pal, theme::FONT};
-use crate::{
-    motion::Scroller, providers::Providers, render::ShellElement, surfaces::Cx, text::Paint,
-};
+use crate::{motion::Scroller, render::ShellElement, surfaces::Cx, text::Paint};
 
 /// A tab of the notifications panel.
 pub(super) struct Tab {
@@ -22,20 +20,18 @@ pub(super) struct Tab {
     pub title: fn() -> String,
     /// The setting that turns it off; without one it is always there.
     pub flag: Option<&'static str>,
-    /// Whether it has anything to show; without this it is there while its setting is on.
-    pub present: Option<fn(&Providers) -> bool>,
 }
 
 /// The tabs in their order.
 #[rustfmt::skip]
 pub(super) static TABS: [Tab; 7] = [
-    Tab { page: PageId::Notifications, title: || tr!("panel-notifications"), flag: None, present: None },
-    Tab { page: PageId::Calendar, title: || tr!("panel-calendar"), flag: Some("panel.calendar_tab"), present: None },
-    Tab { page: PageId::Timer, title: || tr!("panel-timer"), flag: Some("panel.timer_tab"), present: None },
-    Tab { page: PageId::Monitor, title: || tr!("panel-system"), flag: Some("panel.system_tab"), present: None },
-    Tab { page: PageId::Media, title: || tr!("panel-media"), flag: Some("panel.media_tab"), present: None },
-    Tab { page: PageId::Files, title: || tr!("panel-files"), flag: Some("panel.files_tab"), present: None },
-    Tab { page: PageId::Tray, title: || tr!("panel-tray"), flag: Some("panel.tray_tab"), present: Some(|p| p.tray.any_shown()) },
+    Tab { page: PageId::Notifications, title: || tr!("panel-notifications"), flag: None },
+    Tab { page: PageId::Calendar, title: || tr!("panel-calendar"), flag: Some("panel.calendar_tab") },
+    Tab { page: PageId::Timer, title: || tr!("panel-timer"), flag: Some("panel.timer_tab") },
+    Tab { page: PageId::Monitor, title: || tr!("panel-system"), flag: Some("panel.system_tab") },
+    Tab { page: PageId::Media, title: || tr!("panel-media"), flag: Some("panel.media_tab") },
+    Tab { page: PageId::Files, title: || tr!("panel-files"), flag: Some("panel.files_tab") },
+    Tab { page: PageId::Tray, title: || tr!("panel-tray"), flag: Some("panel.tray_tab") },
 ];
 
 impl PageId {
@@ -44,21 +40,14 @@ impl PageId {
     }
 }
 
-/// The pages a panel holds, in order. The notifications panel's other tabs can be turned off,
-/// and some are there only while they have something to show.
-pub(super) fn tabs(
-    settings: &subline_config::Settings,
-    providers: &Providers,
-    kind: PanelKind,
-) -> Vec<PageId> {
+/// The pages a panel holds, in order. The notifications panel's other tabs can be turned off.
+pub(super) fn tabs(settings: &subline_config::Settings, kind: PanelKind) -> Vec<PageId> {
     match kind {
         PanelKind::ControlCenter => vec![PageId::ControlCenter],
         PanelKind::Clipboard => vec![PageId::Clipboard],
         PanelKind::Notifications => TABS
             .iter()
-            .filter(|t| {
-                t.flag.is_none_or(|f| settings.flag(f)) && t.present.is_none_or(|p| p(providers))
-            })
+            .filter(|t| t.flag.is_none_or(|f| settings.flag(f)))
             .map(|t| t.page)
             .collect(),
     }
@@ -184,7 +173,7 @@ impl Panel {
         paint: &mut Paint,
         now: Instant,
     ) {
-        let tabs = tabs(cx.settings, kit.providers, PanelKind::Notifications);
+        let tabs = tabs(cx.settings, PanelKind::Notifications);
         let Some(column) = self.rect(PanelKind::Notifications, cx, kit, paint) else {
             return;
         };
