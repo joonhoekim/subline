@@ -1,20 +1,20 @@
 //! The today column of the widened notifications panel: the date, what is coming in the next
 //! two weeks, and clocks of other time zones. It scrolls within itself when taller than it may be.
 
-use std::time::{Duration, Instant};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use smithay::utils::{Logical, Point, Rectangle};
-use subline_calendar::{
-    Datelike, NaiveDate, NaiveDateTime, Occurrence, Timelike, Tz, zones::ZoneClock,
-};
+use subline_calendar::{Datelike, NaiveDate, Occurrence, Timelike, Tz, zones::ZoneClock};
 use subline_gesture::Axis;
 use subline_i18n::tr;
 
-use super::calendar::{LIST_HEAD_H, ROW_H, event_row, time_of};
+use super::calendar::{AHEAD_DAYS, LIST_HEAD_H, ROW_H, event_row, time_of, upcoming};
 use super::{PageId, PageInput, PageKit, Panel, PanelKind};
 use crate::look::pal;
 use crate::motion::Scroller;
-use crate::providers::Agenda;
 use crate::theme::{FONT, FONT_BODY, FONT_CLOCK, FONT_SMALL, ROW, SPACE_L, SPACE_M};
 use crate::{
     render::ShellElement,
@@ -28,8 +28,7 @@ use crate::{
 const DATE_FONT: f32 = FONT_CLOCK * 0.6;
 const DATE_H: i32 = 40;
 const WEEKDAY_H: i32 = 20;
-/// Events are looked for this far ahead, and this many shown.
-pub(super) const AHEAD_DAYS: i64 = 14;
+/// How many events coming are shown.
 const UPCOMING: usize = 5;
 
 /// A line of the column below the date.
@@ -99,19 +98,6 @@ pub(super) fn layout(
     }
 }
 
-/// What is coming from `now`: not ended, starting within `AHEAD_DAYS`, the first `UPCOMING`.
-pub(super) fn upcoming(agenda: &Agenda, now: NaiveDateTime) -> Vec<&Occurrence> {
-    let until = now + subline_calendar::Duration::days(AHEAD_DAYS);
-    let mut next: Vec<&Occurrence> = agenda
-        .occurrences
-        .iter()
-        .filter(|o| o.end > now && o.start < until)
-        .collect();
-    next.sort_by_key(|o| (o.start, !o.all_day));
-    next.truncate(UPCOMING);
-    next
-}
-
 /// The day an event is listed under: the day it starts, or today for one already under way.
 fn day_of(o: &Occurrence, today: NaiveDate) -> NaiveDate {
     o.start.date().max(today)
@@ -176,6 +162,8 @@ pub struct TodayView {
     wake: Option<Instant>,
     /// Zone names already warned of as unknown.
     warned: Vec<String>,
+    /// What it showed at that frame.
+    facts: Option<(Instant, Rc<Facts>)>,
 }
 
 impl TodayView {
@@ -183,6 +171,7 @@ impl TodayView {
     pub(super) fn forget(&mut self) {
         self.scroll = Scroller::default();
         self.touch = None;
+        self.facts = None;
     }
 
     pub(super) fn animating(&self) -> bool {
@@ -190,7 +179,15 @@ impl TodayView {
     }
 }
 
+/// The column as scrolled, what it shows, and how far it scrolls.
+struct Scrolled {
+    layout: TodayLayout,
+    facts: Rc<Facts>,
+    max: f64,
+}
+
 /// What the column shows now.
+#[derive(Debug)]
 struct Facts {
     today: NaiveDate,
     events: Vec<Occurrence>,
@@ -198,13 +195,25 @@ struct Facts {
 }
 
 impl Panel {
-    fn today_facts(&mut self, cx: &Cx, kit: &PageKit) -> Facts {
+    /// What the column shows, read once a frame.
+    fn today_facts(&mut self, cx: &Cx, kit: &PageKit) -> Rc<Facts> {
+        if let Some((at, facts)) = &self.today.facts
+            && *at == cx.frame
+        {
+            return facts.clone();
+        }
+        let facts = Rc::new(self.today_read(cx, kit));
+        self.today.facts = Some((cx.frame, facts.clone()));
+        facts
+    }
+
+    fn today_read(&mut self, cx: &Cx, kit: &PageKit) -> Facts {
         let n = time::now();
         let today = NaiveDate::from_ymd_opt(n.year, n.month, n.day).unwrap_or_default();
         let now = today
             .and_hms_opt(n.hour, n.minute, n.second)
             .unwrap_or_default();
-        let events = upcoming(&kit.providers.calendar, now)
+        let events = upcoming(&kit.providers.calendar, now, UPCOMING)
             .into_iter()
             .cloned()
             .collect();
@@ -232,7 +241,7 @@ impl Panel {
         cx: &Cx,
         kit: &PageKit,
         loc: Point<i32, Logical>,
-    ) -> (TodayLayout, Facts) {
+    ) -> (TodayLayout, Rc<Facts>) {
         let facts = self.today_facts(cx, kit);
         let days: Vec<NaiveDate> = facts
             .events
@@ -265,17 +274,17 @@ impl Panel {
         })
     }
 
-    /// The column at `rect` as scrolled now, and how far it scrolls.
+    /// The column at `rect` as scrolled now.
     fn today_scrolled(
         &mut self,
         cx: &Cx,
         kit: &PageKit,
         rect: Rectangle<i32, Logical>,
-    ) -> (TodayLayout, Facts, f64) {
+    ) -> Scrolled {
         let scroll = self.today.scroll.value(cx.frame).round() as i32;
-        let (l, facts) = self.today_layout(cx, kit, rect.loc - Point::from((0, scroll)));
-        let max = (l.h - rect.size.h).max(0) as f64;
-        (l, facts, max)
+        let (layout, facts) = self.today_layout(cx, kit, rect.loc - Point::from((0, scroll)));
+        let max = (layout.h - rect.size.h).max(0) as f64;
+        Scrolled { layout, facts, max }
     }
 
     /// A finger or the wheel on the today column: up or down it scrolls a column taller than it
@@ -294,7 +303,11 @@ impl Panel {
             return false;
         };
         let now = cx.frame;
-        let (l, facts, max) = self.today_scrolled(cx, kit, rect);
+        let Scrolled {
+            layout: l,
+            facts,
+            max,
+        } = self.today_scrolled(cx, kit, rect);
         let threshold = cx.mm(cx.config.move_threshold_mm);
         match input {
             PageInput::Down { slot, pos } => {
@@ -409,7 +422,9 @@ impl Panel {
     where
         R: crate::bake::Bake,
     {
-        let (l, facts, _) = self.today_scrolled(cx, kit, rect);
+        let Scrolled {
+            layout: l, facts, ..
+        } = self.today_scrolled(cx, kit, rect);
         let agenda = &kit.providers.calendar;
         let (paint, renderer, scale) = (&mut *draw.paint, &mut *draw.renderer, draw.scale);
         let mut elements = Vec::new();
@@ -474,7 +489,7 @@ impl Panel {
         }
         let clip = rect.to_physical_precise_round(scale);
         let elements = crate::draw::cropped(elements, clip, scale);
-        let midnight = Instant::now() + Duration::from_secs(time::to_midnight());
+        let midnight = cx.frame + Duration::from_secs(time::to_midnight());
         if self.today.wake.is_none_or(|w| w <= cx.frame) {
             self.today.wake = Some(midnight);
             cx.fx.push(Fx::WakeAt(midnight));
@@ -490,7 +505,9 @@ impl Panel {
         kit: &mut PageKit,
         rect: Rectangle<i32, Logical>,
     ) -> (Vec<subline_ipc::ButtonRect>, Vec<subline_ipc::WorldClock>) {
-        let (l, facts, _) = self.today_scrolled(cx, kit, rect);
+        let Scrolled {
+            layout: l, facts, ..
+        } = self.today_scrolled(cx, kit, rect);
         let origin = cx.viewport.loc;
         let hits = l
             .lines
@@ -551,9 +568,13 @@ where
         bold: false,
     };
     let note = clock_note(clock);
+    let note_h = if note.is_empty() {
+        0
+    } else {
+        paint.label(&note, FONT_SMALL, pal().muted, scale).size.h
+    };
     let city = paint.block(&clock.city, FONT, pal().white, scale, one);
     let city_h = city.size.h;
-    let note_h = if note.is_empty() { 0 } else { 16 };
     let top = r.loc.y + (r.size.h - city_h - note_h) / 2;
     elements.extend(city.shell(renderer, Point::from((r.loc.x, top)), scale, 1.0));
     if !note.is_empty() {
@@ -566,6 +587,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use subline_calendar::NaiveDateTime;
 
     fn day(m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, m, d).unwrap()
@@ -584,7 +606,7 @@ mod tests {
 
     #[test]
     fn what_comes_next_is_not_over_and_within_two_weeks() {
-        let agenda = Agenda {
+        let agenda = crate::providers::Agenda {
             occurrences: vec![
                 o("later", "2026-10-20 10:00", "2026-10-20 11:00"),
                 o("over", "2026-10-13 08:00", "2026-10-13 09:00"),
@@ -595,7 +617,7 @@ mod tests {
             ..Default::default()
         };
         let now = day(10, 13).and_hms_opt(9, 41, 0).unwrap();
-        let titles: Vec<&str> = upcoming(&agenda, now)
+        let titles: Vec<&str> = upcoming(&agenda, now, UPCOMING)
             .iter()
             .map(|o| o.title.as_str())
             .collect();

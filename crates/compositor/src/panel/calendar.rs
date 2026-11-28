@@ -7,7 +7,9 @@ use smithay::{
     input::keyboard::Keysym,
     utils::{Logical, Point, Rectangle, Size},
 };
-use subline_calendar::{Datelike, NaiveDate, Occurrence, WEEKS, add_months, grid_start};
+use subline_calendar::{
+    Datelike, NaiveDate, NaiveDateTime, Occurrence, WEEKS, add_months, grid_start,
+};
 use subline_gesture::{VelocityTracker, projected};
 use subline_i18n::tr;
 
@@ -39,8 +41,8 @@ pub(super) const ROW_H: i32 = 36;
 pub(super) const ROWS: usize = 4;
 const BAR_W: i32 = 4;
 const TIME_W: i32 = 92;
-/// Upcoming events are looked for this far ahead of today.
-pub(super) const AHEAD_DAYS: i64 = 15;
+/// Upcoming events are looked for this many days ahead, here and in the today column.
+pub(super) const AHEAD_DAYS: i64 = 14;
 const UPCOMING: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +141,19 @@ pub(super) fn snap_month(from: f64, pos: f64, velocity: f64, decel_s: f64) -> f6
         .clamp(from - 1.0, from + 1.0)
 }
 
+/// What is not over at `from` and starts within `AHEAD_DAYS` of it, the first `n` by their start.
+pub(super) fn upcoming(agenda: &Agenda, from: NaiveDateTime, n: usize) -> Vec<&Occurrence> {
+    let until = from + subline_calendar::Duration::days(AHEAD_DAYS);
+    let mut next: Vec<&Occurrence> = agenda
+        .occurrences
+        .iter()
+        .filter(|o| (o.end > from || o.start >= from) && o.start < until)
+        .collect();
+    next.sort_by_key(|o| (o.start, !o.all_day));
+    next.truncate(n);
+    next
+}
+
 /// What a row's time says, on `day`: the start, or "~end" on the last day of one that began
 /// before, else all day.
 pub(super) fn time_of(o: &Occurrence, day: NaiveDate) -> String {
@@ -173,14 +188,7 @@ pub(super) fn list<'a>(agenda: &'a Agenda, day: NaiveDate, today: NaiveDate) -> 
     if events.is_empty() && day == today {
         let from = (today + subline_calendar::Duration::days(1))
             .and_time(subline_calendar::NaiveTime::MIN);
-        let until = (today + subline_calendar::Duration::days(AHEAD_DAYS))
-            .and_time(subline_calendar::NaiveTime::MIN);
-        let next: Vec<_> = agenda
-            .occurrences
-            .iter()
-            .filter(|o| o.start >= from && o.start < until)
-            .take(UPCOMING)
-            .collect();
+        let next = upcoming(agenda, from, UPCOMING);
         return if next.is_empty() {
             List::Nothing
         } else {
@@ -261,7 +269,7 @@ impl CalendarView {
         let (first, last) = (months[0].1, months[months.len() - 1].1);
         let from = grid_start(first.0, first.1).min(today);
         let to = (grid_start(last.0, last.1) + subline_calendar::Duration::days(7 * WEEKS as i64))
-            .max(today + subline_calendar::Duration::days(AHEAD_DAYS));
+            .max(today + subline_calendar::Duration::days(AHEAD_DAYS + 1));
         (from, to)
     }
 
@@ -789,7 +797,7 @@ impl super::Panel {
                     .shell(renderer, r.loc, scale, 1.0),
             );
         }
-        let midnight = Instant::now() + Duration::from_secs(time::to_midnight());
+        let midnight = now + Duration::from_secs(time::to_midnight());
         if self.calendar.wake.is_none_or(|w| w <= now) {
             self.calendar.wake = Some(midnight);
             cx.fx.push(Fx::WakeAt(midnight));
