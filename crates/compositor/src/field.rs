@@ -353,32 +353,46 @@ pub enum ShellSelection {
 /// `held` as `mime`, written on a thread of its own: a file's bytes are read there.
 pub fn send_selection(held: ShellSelection, mime: String, fd: std::os::fd::OwnedFd) {
     std::thread::spawn(move || {
-        let bytes: Vec<u8> = match held {
-            ShellSelection::Text(text) => text.into_bytes(),
-            ShellSelection::Png(png) => png.to_vec(),
-            ShellSelection::Files(paths) => files_as(&paths, &mime).unwrap_or_default(),
+        let mut out = std::fs::File::from(fd);
+        let _ = match held {
+            ShellSelection::Text(text) => out.write_all(text.as_bytes()),
+            ShellSelection::Png(png) => out.write_all(&png),
+            ShellSelection::Files(paths) => files_as(&paths, &mime, &mut out),
         };
-        let _ = std::fs::File::from(fd).write_all(&bytes);
     });
 }
 
-/// Files as `mime`: their URIs a line each, Nautilus's copy, or one picture's bytes.
-fn files_as(paths: &[std::path::PathBuf], mime: &str) -> Option<Vec<u8>> {
+/// Files as `mime`: their URIs a line each, Nautilus's copy, or one picture's bytes copied from
+/// the file as it is opened (a regular file only: a pipe put in its place may never end).
+fn files_as(
+    paths: &[std::path::PathBuf],
+    mime: &str,
+    out: &mut std::fs::File,
+) -> std::io::Result<()> {
     let uris = paths.iter().map(|p| crate::picture::file_url(p));
     match mime {
-        URI_LIST => Some(uris.map(|u| u + "\r\n").collect::<String>().into_bytes()),
-        GNOME_FILES => Some(
+        URI_LIST => out.write_all(uris.map(|u| u + "\r\n").collect::<String>().as_bytes()),
+        GNOME_FILES => out.write_all(
             std::iter::once("copy".to_owned())
                 .chain(uris)
                 .collect::<Vec<_>>()
                 .join("\n")
-                .into_bytes(),
+                .as_bytes(),
         ),
         _ => match paths {
-            [path] if picture_mime(path) == Some(mime) => std::fs::read(path)
-                .inspect_err(|err| tracing::debug!(%err, "clipboard: the file to paste"))
-                .ok(),
-            _ => None,
+            [path] if picture_mime(path) == Some(mime) => {
+                // Not held up by a pipe while it is opened; a regular file reads as ever.
+                let mut file = std::os::unix::fs::OpenOptionsExt::custom_flags(
+                    std::fs::OpenOptions::new().read(true),
+                    libc::O_NONBLOCK,
+                )
+                .open(path)?;
+                if !file.metadata()?.is_file() {
+                    return Err(std::io::ErrorKind::InvalidInput.into());
+                }
+                std::io::copy(&mut file, out).map(|_| ())
+            }
+            _ => Ok(()),
         },
     }
 }
