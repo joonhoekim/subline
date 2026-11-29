@@ -13,7 +13,7 @@
 - 단축키는 바인딩 표(키 조합 → 동작)로 정한다. 기본 단축키는 하나뿐이다: IJKL을 방향으로 쓰는 키맵이고 아래 표가 그것이다. 고르는 프리셋은 없다: 다른 키맵은 사용자가 덧씌워 만든다.
 - `[keys.bind]`의 `"Mod+Shift+J" = "move-tile-left"`가 기본 위에 덧씌워진다. 값은 동작의 이름, `spawn:<명령>`, `cell:<n>`, `grid:<n>`, `send-to-grid:<n>`이고 `"none"`은 기본 단축키를 푼다.
 - 글자 키는 대소문자를 가리지 않고 Shift는 따로 적는다. Mod 없는 조합(`"F11"`)도 묶을 수 있고, 그 키는 앱에 가지 않는다.
-- `Mod`는 `keys.mod`(기본 Super)다. `alt`면 Alt가 Mod를 대신한다.
+- `Mod`는 `keys.mod`(기본 Super)다. `alt`면 Alt가 Mod를 대신하고, Super+Alt로 묶은 조합은 Alt 하나가 된다.
 - 바인딩 목록은 IPC로 읽을 수 있어 치트시트를 만들 수 있다([IPC](ipc.md)).
 
 ### 기본 단축키의 모양
