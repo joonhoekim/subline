@@ -49,6 +49,7 @@
 - 한 가지는 한 문서에만 쓰고, 다른 곳에서는 링크한다.
 - 정하지 않은 것은 [미결 질문](docs/design/open-questions.md)에 "다시 볼 때"와 "아는 것"과 함께 두고, 본문에서는 그 항목으로 링크한다. 그 밖의 표기(확정, 잠정)는 쓰지 않는다: 적힌 것이 지금의 동작이고 숫자는 설정이다.
 - 앞으로 할 일과 아이디어는 [로드맵](docs/design/roadmap.md)에 둔다.
+- 레포의 Markdown은 `site/`가 웹사이트로 그린다. 문서를 더하거나 옮기거나 링크를 고쳤으면 `cd site && pnpm install && PAGES_BASE_PATH=/subline pnpm run build && PAGES_BASE_PATH=/subline pnpm run check`로 모든 문서의 페이지와 링크·앵커를 본다. 사이트의 설계 묶음은 [설계](docs/design.md)의 "설계 문서" 절에서 읽으므로, 새 설계 문서는 그 지도에 넣는다.
 
 ## Rust를 쓸 때
 

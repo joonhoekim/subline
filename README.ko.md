@@ -2,7 +2,7 @@
 
 a touch-first Wayland compositor, after mainline
 
-[English](README.md)
+[English](README.md) · [웹사이트](https://joonhoekim.github.io/subline/)
 
 subline은 터치 우선 Wayland 컴포지터다. 셸 제스처는 손가락을 1:1로 따라오고, 창은 화면 크기의 칸들이 놓인 격자에 놓이며 칸 안의 창은 칸을 나눈 타일이다. 상단 바, 독, 홈, 오버뷰, 화상 키보드, 잠금 화면 같은 셸을 컴포지터 안에 둔다. [Smithay](https://github.com/Smithay/smithay)(Rust) 위에 짓는다.
 
