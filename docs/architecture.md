@@ -542,7 +542,7 @@ graph TB
 
 ## 참고 컴포지터와 견줌
 
-`external/`의 niri, cosmic-comp, pinnacle, Smithay anvil과 견준 요지다.
+참고한 컴포지터(niri, cosmic-comp, pinnacle, Smithay의 anvil)와 견준 요지다([참고한 프로젝트](../NOTICE.md)).
 
 - **상태 나누기**: niri와 pinnacle도 `State { backend, 상태 }`다.
 - **디스플레이별 상태**: 참고 컴포지터는 모두 "어느 디스플레이"를 인자로 받는다(niri의 `Layout → Monitor → Workspace` 나무, cosmic의 출력마다 `WorkspaceSet`, pinnacle의 출력 user data). subline은 `Desk`를 제 `Display`에 두고, 손에 든 디스플레이만 숨은 인자로 남았다.

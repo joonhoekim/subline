@@ -55,7 +55,7 @@ subline은 터치 우선 Wayland 컴포지터다. 8.8인치 태블릿(Lenovo Leg
 - [오버뷰](design/overview.md)
 - [둘러보기](design/tutorial.md): 셸 위에서 해 보며 배우기
 
-**화면**
+**그리기와 색**
 
 - [프레임](design/frames.md): 프레임 박자, VRR
 - [화면 셰이더](design/shaders.md)

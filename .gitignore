@@ -1,6 +1,5 @@
 /target/
-/external/*
-!/external/README.md
+/external/
 .claude/worktrees/
 perf/runs/
 perf/profiles/

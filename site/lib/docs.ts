@@ -60,7 +60,7 @@ const TAIL_GROUPS: DocGroup[] = [
 const HIDDEN = new Set<string>(["site/README.md"]);
 
 /** Root-level pages besides README.md, in navigation order. */
-const ROOT_PAGES = ["README.ko.md", "AGENTS.md"];
+const ROOT_PAGES = ["README.ko.md", "AGENTS.md", "NOTICE.md"];
 
 /** Group of a file outside docs/design/, and its place in that group. */
 const FIXED: [string, string][] = [
@@ -72,14 +72,14 @@ const FIXED: [string, string][] = [
   ["docs/install.md", "dev"],
   ["docs/smithay-fork.md", "dev"],
   ["AGENTS.md", "repo"],
-  ["external/README.md", "repo"],
+  ["NOTICE.md", "repo"],
 ];
 
 /** Navigation labels where the document's title says too little or too much. */
 const NAV_TITLES: Record<string, string> = {
   "README.ko.md": "README (한국어)",
   "AGENTS.md": "AGENTS.md",
-  "external/README.md": "external/",
+  "NOTICE.md": "License and notices",
 };
 
 /** Directories never searched for Markdown when git cannot be asked. */
@@ -104,11 +104,8 @@ function listMarkdown(): string[] {
     for (const e of fs.readdirSync(path.join(REPO_ROOT, dir), { withFileTypes: true })) {
       if (e.name.startsWith(".") || WALK_SKIP.has(e.name) || e.name.startsWith("result")) continue;
       const rel = dir ? `${dir}/${e.name}` : e.name;
-      // external/ holds other people's checkouts; only its README belongs to this repository
-      if (rel === "external") {
-        if (fs.existsSync(path.join(REPO_ROOT, "external/README.md"))) found.push("external/README.md");
-        continue;
-      }
+      // external/ holds other people's checkouts, none of it this repository's
+      if (rel === "external") continue;
       if (e.isDirectory()) walk(rel, depth + 1);
       else if (e.name.toLowerCase().endsWith(".md")) found.push(rel);
     }

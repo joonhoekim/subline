@@ -12,7 +12,7 @@ for GitHub Pages. Like the rest of the repository, the site code and the page te
 | `README.ko.md` | `/docs/ko/` |
 | `docs/<path>.md`, every file, picked up automatically | `/docs/<path>/` |
 | `AGENTS.md` | `/docs/repo/agents/` |
-| `<dir>/README.md` and `<dir>/<NAME>.md` outside `docs/` (`external/README.md`) | `/docs/repo/<dir>/`, `/docs/repo/<dir>/<name>/` |
+| `<dir>/README.md` and `<dir>/<NAME>.md` outside `docs/` | `/docs/repo/<dir>/`, `/docs/repo/<dir>/<name>/` |
 
 The landing page `/` is written in [`app/page.tsx`](app/page.tsx) in English: the README's introduction and a short
 English version of the principles in `docs/design.md`. When those change, change the page too.
