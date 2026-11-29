@@ -19,14 +19,14 @@
 
   | 바꾼 것 | 돌릴 것 |
   | --- | --- |
-  | udev 백엔드, 출력 적용, 프레임 박자, 회전, 화면 복사, 입력 장치 매핑 | `tools/drm-check.sh` (vkms와 따로 둔 시트, 사람의 세션에 닿지 않는다) |
-  | 그리기나 셸 화면의 리팩터 | `tools/scenes.sh --against <리비전>`이 차이 0. 모습을 일부러 바꿨으면 `side/` 그림을 사람에게 보인다 |
-  | GPU 그리기(GLES, dmabuf, 셰이더, 회전 애니메이션) | `SUBLINE_TEST_GPU=1 cargo test -p subline` |
-  | 성능에 닿는 것(그리기, 프레임, 셸 화면, 데이터 제공, IPC) | `tools/bench.sh --only <바꾼 시나리오>`, 기준선과 비교. 일부러 비용이 바뀌었으면 `--update`하고 커밋 메시지에 까닭을 적는다 |
-  | 기기에 설치한 뒤 | `tools/device-check.sh` (조용한 단계와 `--intrusive`) |
-  | 설치 스크립트 | `tools/session/install-selftest.sh` |
+  | udev 백엔드, 출력 적용, 프레임 박자, 회전, 화면 복사, 입력 장치 매핑 | [`tools/drm-check.sh`](docs/testing.md#drm-검사) (vkms와 따로 둔 시트, 사람의 세션에 닿지 않는다) |
+  | 그리기나 셸 화면의 리팩터 | [`tools/scenes.sh --against <리비전>`](docs/testing.md#장면-비교)이 차이 0. 모습을 일부러 바꿨으면 `side/` 그림을 사람에게 보인다 |
+  | GPU 그리기(GLES, dmabuf, 셰이더, 회전 애니메이션) | [`SUBLINE_TEST_GPU=1 cargo test -p subline`](docs/testing.md#gpu-headless) |
+  | 성능에 닿는 것(그리기, 프레임, 셸 화면, 데이터 제공, IPC) | [`tools/bench.sh --only <바꾼 시나리오>`](docs/testing.md#성능-기준선), 기준선과 비교. 일부러 비용이 바뀌었으면 `--update`하고 커밋 메시지에 까닭을 적는다 |
+  | 기기에 설치한 뒤 | [`tools/device-check.sh`](docs/testing.md#실기기-검사) (조용한 단계와 `--intrusive`) |
+  | 설치 스크립트 | [`tools/session/install-selftest.sh`](docs/testing.md#설치-스크립트-시험) |
 
-- 기기 세션에 넣는 것은 `tools/session/install.sh`(release로 짓고 살아 있는 세션을 제자리에서 다시 시작한다), 설치하지 않고 써 보는 것은 `tools/dev/swap.sh`다. 다른 빌드가 도는 동안에는 재지 않는다.
+- 기기 세션에 넣는 것은 `tools/session/install.sh`(release로 짓고 살아 있는 세션을 제자리에서 다시 시작한다, [확인할 것](docs/testing.md#다시-시작한-뒤-확인할-것)), 설치하지 않고 써 보는 것은 [`tools/dev/swap.sh`](docs/testing.md#설치하지-않고-내-세션에-넣기)다. 다른 빌드가 도는 동안에는 재지 않는다.
 - 경로(`/usr/...`)나 배포판 전용 명령을 코드에 박지 않는다: XDG 변수, PATH, NSS로 찾는다. `Cargo.lock`의 Smithay 리비전을 올리면 `nix/package.nix`의 `outputHashes`도 바꾼다.
 
 ## 작업 규칙
