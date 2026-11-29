@@ -307,7 +307,7 @@ user = "<사용자>"
 tools/bench.sh                    # 모든 시나리오 1번, 나빠지면 끝 상태 1
 tools/bench.sh --only overview,dock
 tools/bench.sh --runs 5           # 안정된 뒤 기준선을 다시 쓸 때
-tools/bench.sh --update           # 이번 결과를 기준선으로(커밋한다)
+tools/bench.sh --update           # 이번 결과를 기준선으로
 tools/bench.sh --list
 ```
 
@@ -350,7 +350,7 @@ tools/bench.sh --list
 
 번마다 잰다: build·render·GPU 기다림과 그 합(work)의 p50·p90·p99·최대, 프레임 수, 느린 프레임(work가 주사 간격을 넘김), 늦은 간격, 부분마다 평균, 둘째 디스플레이의 프레임, 펜의 표본 → 보임 p90(`pen_p90_ms`)과 놓친 프레임(`missed`), 래스터 수와 내용의 나이(판정하지 않는다), CPU 시간(스레드마다 `se.sum_exec_runtime`의 합), `VmRSS`, `VmHWM`.
 
-결과는 `perf/runs/<호스트>-<시각>.json`(커밋하지 않는다). 기준선은 `perf/baseline/<호스트 이름>.json`(커밋한다, 지표마다 중앙값·최소·최대)이고 기계마다 따로다. 새 기계에서는 처음 `--update`로 만든다. pixman(`--cpu`)은 `<호스트 이름>-cpu.json`이다.
+결과는 `perf/runs/<호스트>-<시각>.json`(커밋하지 않는다). 기준선은 `perf/baseline/<호스트 이름>.json`(지표마다 중앙값·최소·최대)이고 기계마다 따로다. 그 기계의 것이라 git에 넣지 않는다. 새 기계에서는 처음 `--update`로 만들고, 기준선이 없으면 재기만 하고 판정하지 않는다. pixman(`--cpu`)은 `<호스트 이름>-cpu.json`이다.
 
 중앙값을 기준선의 중앙값과 견주어, 허용 폭(상대와 절대 가운데 큰 것)을 넘으면 실패다:
 

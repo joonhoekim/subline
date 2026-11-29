@@ -3,7 +3,7 @@
 #   tools/bench.sh                 every scenario once, a table, exit 1 on a regression
 #   tools/bench.sh --runs 5        five times each, the median: for a baseline once things settle
 #   tools/bench.sh --runs 3 --only overview,dock
-#   tools/bench.sh --update        writes the baseline from this run (commit it)
+#   tools/bench.sh --update        writes the baseline from this run (kept on this machine, not in git)
 #   tools/bench.sh --cpu           draws with pixman instead (baseline <host>-cpu.json)
 #   tools/bench.sh --list          the scenarios
 #   tools/bench.sh --dumps DIR     keeps each run's perf dump as DIR/<scenario>-<n>.jsonl
