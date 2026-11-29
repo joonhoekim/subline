@@ -1,4 +1,4 @@
-//! The layouts' saved form: every grid's arrangement as saved, read back from older forms, and
+//! The layouts' saved form: every grid's arrangement as saved, and
 //! the rules that put the windows coming back where they were. A grid's cells are saved row by
 //! row with the shape of their tiles, and the display it belongs to by EDID; which grid each
 //! display showed is saved too. The platform reads and writes the file, starts the apps and

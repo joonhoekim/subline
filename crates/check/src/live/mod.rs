@@ -30,7 +30,7 @@ pub const USAGE: &str = "usage: subline-check live [--intrusive] [--out DIR] [--
   checks the subline session whose socket is $SUBLINE_SOCKET (else the newest in $XDG_RUNTIME_DIR)
   and writes report.md, report.json and screenshots to DIR (default ~/subline-checks/<time>)
   --intrusive  also drive it, at once; locked, it is unlocked through logind (loginctl
-               unlock-session) and locked again at the end. --force is the same
+               unlock-session) and locked again at the end
   --via replay feeds touches through IPC replay instead of uinput (a headless subline has no libinput)
   --isolated   makes the uinput devices on the check seat: for a subline on that seat (tools/drm-check.sh)
   intrusive steps: inject home search launch mpv media swipe overview dock panel control-center
@@ -82,8 +82,6 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--intrusive" => intrusive = true,
-            // Once it waited for the owner to leave the device alone; now it never does.
-            "--force" => {}
             "--out" => out = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
             "--via" => {
                 via = match args.next().map(String::as_str) {

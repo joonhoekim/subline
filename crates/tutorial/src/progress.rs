@@ -10,7 +10,7 @@ use crate::{
 /// What has been done, kept across sessions: `$XDG_STATE_HOME/subline/tutorial.json`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Progress {
-    /// Steps done, as "chapter.step". A chapter id alone, from before, is all its steps.
+    /// Steps done, as "chapter.step".
     #[serde(default)]
     pub done: Vec<String>,
     /// The first login's offer was made.
@@ -26,22 +26,7 @@ impl Progress {
     /// None when there is no file yet: a first login.
     pub fn load(path: &Path) -> Option<Progress> {
         let text = std::fs::read_to_string(path).ok()?;
-        let mut progress: Progress = serde_json::from_str(&text).unwrap_or_default();
-        let old: Vec<String> = progress
-            .done
-            .iter()
-            .filter(|d| !d.contains('.'))
-            .cloned()
-            .collect();
-        progress.done.retain(|d| d.contains('.'));
-        for id in old {
-            if let Some(c) = chapters().iter().find(|c| c.id == id) {
-                for s in &c.steps {
-                    progress.mark(&c.id, &s.id);
-                }
-            }
-        }
-        Some(progress)
+        Some(serde_json::from_str(&text).unwrap_or_default())
     }
 
     /// Written whole beside it and moved over it: cut off halfway, the old one stays.
@@ -120,13 +105,6 @@ mod tests {
             Progress::load(&path).unwrap().chapter_done(space),
             "every step there is"
         );
-        std::fs::write(&path, r#"{"done":["space"],"offered":true}"#).unwrap();
-        let old = Progress::load(&path).unwrap();
-        assert!(
-            old.chapter_done(space),
-            "a chapter id of before is all its steps"
-        );
-        assert_eq!(old.next_place(), (1, 0));
         assert!(
             !path.with_extension("json.new").exists(),
             "written beside and moved over"
