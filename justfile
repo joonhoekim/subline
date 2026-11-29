@@ -21,9 +21,9 @@ try *args:
 swap *args:
     tools/dev/swap.sh {{ args }}
 
-# The NixOS desktop: switched to this working tree, the live session restarted in place.
-install-nixos:
-    tools/session/install.sh --flake ~/nixos-config -- --override-input subline git+file://{{ justfile_directory() }}
+# A NixOS system flake that takes subline as an input, switched to this working tree; the live session restarted in place.
+install-nixos flake="~/nixos-config":
+    tools/session/install.sh --flake {{ flake }} -- --override-input subline git+file://{{ justfile_directory() }}
 
 drm-check *args:
     tools/drm-check.sh {{ args }}
