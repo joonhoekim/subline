@@ -2,23 +2,23 @@
 
 [← 설계](design.md)
 
-subline은 패널, 터치, 경로를 박지 않으므로 다른 리눅스 기기에서도 돈다. 배포판에 따라 설치하는 길이 둘이고, 어느 쪽이든 짓는 것은 컴포지터(`subline`)와 설정 앱(`subline-settings`)뿐이다.
+subline은 패널, 터치, 경로를 박지 않으므로 다른 리눅스 기기에서도 돈다. 배포판에 따라 설치하는 방법이 둘이고, 어느 쪽이든 빌드하는 것은 컴포지터(`subline`)와 설정 앱(`subline-settings`)뿐이다.
 
 설치와 업데이트는 어디서나 `tools/session/install.sh`다. 스크립트가 `/etc/os-release`로 배포판을 알아보고 그 배포판의 파일(`install-debian.sh`, `install-nixos.sh`)을 따른다. 다른 배포판이면 아무것도 하지 않고 멈춘다.
 
 - 둘 다 끝에 살아 있는 세션을 새 바이너리로 [제자리에서 다시 시작](design/ipc.md)한다.
 - `install.sh --help`가 그 기기의 명령을 보인다.
-- 끝 상태 3은 깔았지만 다 들지 않았다는 뜻이다(세션이 아직 옛 빌드, NixOS면 일부 유닛이 뜨지 않았다).
+- 끝 상태 3은 깔았지만 다 적용되지 않았다는 뜻이다(세션이 아직 옛 빌드, NixOS면 일부 유닛이 뜨지 않았다).
 
 | | 소스를 가져오기 | 설치·업데이트 | 되돌리기 |
 | --- | --- | --- | --- |
-| Debian | 클론에서 `git pull` | 클론의 `install.sh`(짓고 깐다) | `install.sh rollback`(바꾸기 전의 빌드) |
+| Debian | 클론에서 `git pull` | 클론의 `install.sh`(빌드하고 설치한다) | `install.sh rollback`(바꾸기 전의 빌드) |
 | NixOS | 시스템 flake에서 `nix flake update subline` | 그 lock이 고정한 소스의 `install.sh --flake <dir>`(`nixos-rebuild switch`) | `install.sh rollback`(지난 시스템 세대 전체) |
 
 ## Debian·Ubuntu
 
 ```sh
-tools/session/install.sh            # 짓고 깔거나 바꾸고, 살아 있는 세션을 제자리에서 다시 시작
+tools/session/install.sh            # 빌드하고 설치하거나 바꾸고, 살아 있는 세션을 제자리에서 다시 시작
 tools/session/install.sh enable     # 다음 부팅부터 지금의 로그인 관리자 대신 greetd (disable로 되돌림)
 ```
 
@@ -37,7 +37,7 @@ tools/session/install.sh enable     # 다음 부팅부터 지금의 로그인 �
 | 지우기 | `install.sh uninstall`: 깐 파일과 `/var/lib/subline`을 지우고, greetd 설정을 되돌리고, `enable` 전의 로그인 관리자(기록이 없으면 GDM)로 부팅하게 한다. greetd 패키지와 `~/.config/subline`, `~/.local/state/subline`은 남긴다 |
 | 스크립트 시험 | `tools/session/install-selftest.sh`: 격리한 overlay 위에서 새 기기부터 위 흐름을 모두 돌린다. 기기의 파일과 세션은 그대로다 |
 
-**짓는 데 필요한 것**
+**빌드에 필요한 것**
 
 Rust 1.95 이상(rustup)과:
 
@@ -76,10 +76,10 @@ NixOS 모듈은 아래 것을 선언하지만 Debian에는 그런 자리가 없�
 | `wf-recorder` | 화면 녹화. 없으면 캡처 모드에 사진만 있다 |
 | `libpulse0` | 화상 키보드의 키 소리 |
 
-**소스에서 짓는 것**
+**소스에서 빌드하는 것**
 
-- `xdg-desktop-portal-wlr` 0.8 이상(스크린샷과 화면 공유, [포털](design/portal.md)): Debian 13의 것은 0.7.1이라 창 공유가 없다. `tools/session/xdpw.sh`가 소스에서 지어 `/usr/local`에 둔다. apt의 것을 같이 깔면 둘이 생긴다.
-- `xwayland-satellite`(X11 앱): Debian 13에 없어 소스에서 지어 `/usr/local/bin`에 둔다.
+- `xdg-desktop-portal-wlr` 0.8 이상(스크린샷과 화면 공유, [포털](design/portal.md)): Debian 13의 것은 0.7.1이라 창 공유가 없다. `tools/session/xdpw.sh`가 소스에서 빌드해 `/usr/local`에 둔다. apt의 것을 같이 깔면 둘이 생긴다.
+- `xwayland-satellite`(X11 앱): Debian 13에 없어 소스에서 빌드해 `/usr/local/bin`에 둔다.
 
 cargo가 없으면 설치를 시작하지 않고, 나머지 빠진 것은 한 줄로 알린다.
 
@@ -109,7 +109,7 @@ programs.subline = {
   sh "$src/tools/session/install.sh" --flake /path/to/flake   # nixos-rebuild switch --sudo, 세션을 제자리에서 다시 시작
   ```
 - 빌드는 사용자로, 활성화만 sudo로 한다. 입력을 받는 git 자격 증명이 사용자의 것이기 때문이다. `--` 뒤는 `nixos-rebuild`로 간다.
-- 작업 트리로 짓기: lock은 두고 그 트리의 스크립트를 부른다.
+- 작업 트리로 빌드하기: lock은 두고 그 트리의 스크립트를 부른다.
   `sh ~/git/subline/tools/session/install.sh --flake DIR -- --override-input subline git+file://$HOME/git/subline`.
   `git+file`은 git이 추적하는 파일만(고친 것은 커밋하지 않아도) 가져간다. 새 파일은 `git add -N`해야 들어간다. `path:`는 `target/`까지 store로 복사하므로 쓰지 않는다.
 
@@ -120,15 +120,15 @@ programs.subline = {
 
 **로그인 화면**
 
-- 전환은 greetd를 다시 시작하지 않아 greetd는 시작할 때의 명령을 쥔다. 그래서 `greeter`의 명령은 이 빌드가 아니라 지금 시스템의 경로(`/run/current-system/sw/bin/subline`)를 쓴다. 로그아웃하면 다음 로그인 화면과 세션이 새 빌드다.
+- 전환은 greetd를 다시 시작하지 않아 greetd는 시작할 때의 명령을 그대로 쓴다. 그래서 `greeter`의 명령은 이 빌드가 아니라 지금 시스템의 경로(`/run/current-system/sw/bin/subline`)를 쓴다. 로그아웃하면 다음 로그인 화면과 세션이 새 빌드다.
 - `greeter`는 greetd의 텍스트 greeter 설정을 끄고, greeter 사용자의 홈을 `/var/lib/greeter`로 둔다. 마지막 사용자와 세션, 디스플레이 배치를 거기 남기는데, nixpkgs의 기본 `/var/empty`에서는 조용히 실패하기 때문이다.
 - 세션 엔트리는 패키지의 `share/wayland-sessions/subline.desktop`이다. 다른 로그인 화면도 그것을 읽는다.
 - uwsm으로 띄우면 subline이 알아보고 환경 넘기기를 `uwsm finalize`에 맡긴다. 다른 세션 매니저가 이미 다 했다면 `subline --drm --no-session-env`([세션](design/session.md)).
 
-**짓기와 시험**
+**빌드와 시험**
 
-- Smithay가 git 의존(포크의 `subline` 브랜치, [Smithay 포크](smithay-fork.md))이라 `nix/package.nix`의 `outputHashes`에 그 리비전의 해시가 있다. `Cargo.lock`의 Smithay 리비전을 올리면 해시도 바꿔야 한다: `lib.fakeHash`로 바꿔 지어 보고 nix가 알려 주는 값을 넣는다.
-- `nix flake check`는 패키지를 짓고, 컴포지터·설정 앱·검사 도구를 뺀 모든 크레이트의 시험을 돈다. 컴포지터의 headless 시험은 D-Bus 데몬과 소켓이 필요하고, 설정 앱은 GTK가 필요해 nix 빌드에서는 돌리지 않는다.
+- Smithay가 git 의존(포크의 `subline` 브랜치, [Smithay 포크](smithay-fork.md))이라 `nix/package.nix`의 `outputHashes`에 그 리비전의 해시가 있다. `Cargo.lock`의 Smithay 리비전을 올리면 해시도 바꿔야 한다: `lib.fakeHash`로 바꿔 빌드해 보고 nix가 알려 주는 값을 넣는다.
+- `nix flake check`는 패키지를 빌드하고, 컴포지터·설정 앱·검사 도구를 뺀 모든 크레이트의 시험을 돌린다. 컴포지터의 headless 시험은 D-Bus 데몬과 소켓이 필요하고, 설정 앱은 GTK가 필요해 nix 빌드에서는 돌리지 않는다.
 - `nix develop`은 같은 라이브러리와 `LD_LIBRARY_PATH`(EGL, wayland, xkbcommon)를 갖춘 셸이다. 그 안에서 `cargo build -p subline -p subline-settings`.
 
 ## 어디서든 같은 것
@@ -143,7 +143,7 @@ programs.subline = {
 
 ## 터치패드를 읽을 권한
 
-`touchpad.edge_continue`(가장자리에서 스크롤 잇기)는 터치패드의 이벤트 노드를 직접 읽는다([입력 소유권](design/input.md)). 권한은 udev의 `uaccess`로 준다: `71-subline-touchpad.rules`가 자리에 앉은 사용자에게 터치패드만(키보드는 아니다) 읽게 한다.
+`touchpad.edge_continue`(가장자리에서 스크롤 이어 가기)는 터치패드의 이벤트 노드를 직접 읽는다([입력 소유권](design/input.md)). 권한은 udev의 `uaccess`로 준다: `71-subline-touchpad.rules`가 자리에 앉은 사용자에게 터치패드만(키보드는 아니다) 읽게 한다.
 
 - NixOS 모듈이 그 규칙을 깐다. 전환한 뒤 이미 붙어 있던 터치패드에는 다시 붙이거나 다시 시작해야 걸린다.
 - Debian에서는 `install.sh`가 `/etc/udev/rules.d/`에 깔고, 규칙이 바뀌었을 때 udev에 다시 읽혀 터치패드만 다시 훑는다. `uninstall`은 규칙을 지우고 같은 것을 해 권한을 거둔다.

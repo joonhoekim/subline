@@ -15,7 +15,7 @@
 
 - **범위**: 묶음(class), 공유와 접근 정책, 프린터의 선택 사항은 CUPS의 화면에 맡긴다. 설정 앱이 CUPS 관리 도구를 다시 만들지 않는다.
 - 페이지가 보이는 동안 4초마다 다시 읽고, 네트워크는 페이지가 뜰 때와 "다시 찾기"를 누를 때 3초 동안 듣는다.
-- CUPS가 답하지 않으면(돌지 않거나 도구가 없으면) 목록 대신 그렇게 적는다.
+- CUPS가 답하지 않으면(실행 중이 아니거나 도구가 없으면) 목록 대신 그렇게 적는다.
 
 ## 드라이버
 
@@ -24,24 +24,24 @@
 1. 드라이버 없는 인쇄(IPP Everywhere)로 더해 본다. 요즘 프린터는 여기서 끝난다.
 2. 안 되면 CUPS가 가진 드라이버(`lpinfo -m`, 인증 없이 읽힌다) 가운데 프린터가 알린 모델의 낱말을 모두 가진 것을 찾는다. 하나뿐이면 그것으로 더한다.
 3. 여럿이거나 없으면 고르는 목록을 띄운다: 맞을 듯한 것, 그다음 같은 제조사의 것(600개까지), 위에 검색.
-4. 그 제조사의 드라이버가 하나도 없거나 고르지 않으면 더하지 않고 까닭을 알린다.
+4. 그 제조사의 드라이버가 하나도 없거나 고르지 않으면 더하지 않고 이유를 알린다.
 
 - 드라이버로 더할 때는 프린터가 날 출력을 받는 주소(`_pdl-datastream._tcp`, 9100 포트의 `socket://`)를 알렸으면 그것을 쓴다. 드라이버가 필요한 프린터는 IPP를 서툴게 답하는 일이 많다(Brother MFC-1910W는 IPP 1.0만, 알린 경로는 404).
 - 드라이버를 내려받지는 않는다. 리눅스에는 그런 곳이 없고 드라이버는 필터 프로그램과 함께 오는 패키지다. 어떤 드라이버가 있는지는 시스템이 정한다(NixOS: `services.printing.drivers`). 흔한 자유 드라이버(brlaser, gutenprint, hplip, splix, foo2zjs, epson-escpr)를 미리 넣어 두면 대부분의 프린터가 2번에서 끝난다.
 
 ## 무엇으로 하는가
 
-| 일 | 길 | 까닭 |
+| 일 | 방법 | 이유 |
 | --- | --- | --- |
-| 대기열, 기본, 작업 읽기 | `ipptool -c ipp://localhost/`에 IPP 요청(`CUPS-Get-Printers`, `CUPS-Get-Default`, `Get-Jobs`)을 표준 입력으로 주고 CSV로 받는다 | `lpstat`의 문장은 로케일을 따르고 상태의 까닭을 주지 않는다. IPP 크레이트나 libcups에 링크하지 않아도 된다 |
+| 대기열, 기본, 작업 읽기 | `ipptool -c ipp://localhost/`에 IPP 요청(`CUPS-Get-Printers`, `CUPS-Get-Default`, `Get-Jobs`)을 표준 입력으로 주고 CSV로 받는다 | `lpstat`의 문장은 로케일을 따르고 상태의 이유를 주지 않는다. IPP 크레이트나 libcups에 링크하지 않아도 된다 |
 | 네트워크에서 찾기 | `ippfind`(DNS-SD) | 권한이 필요 없다. CUPS의 장치 목록(`lpinfo`, cups-pk-helper의 `DevicesGet`)은 관리자 인증을 묻는다 |
-| 추가, 삭제, 기본, 다시 시작, 작업 취소 | 시스템 버스의 cups-pk-helper(`org.opensuse.CupsPkHelper.Mechanism`: `PrinterAdd`(드라이버 `everywhere`), `PrinterDelete`, `PrinterSetDefault`, `PrinterSetEnabled`, `PrinterSetAcceptJobs`, `JobCancelPurge`) | polkit이 권한을 정하고 인증 에이전트가 묻는다. GNOME의 프린터 패널과 같은 길이다 |
+| 추가, 삭제, 기본, 다시 시작, 작업 취소 | 시스템 버스의 cups-pk-helper(`org.opensuse.CupsPkHelper.Mechanism`: `PrinterAdd`(드라이버 `everywhere`), `PrinterDelete`, `PrinterSetDefault`, `PrinterSetEnabled`, `PrinterSetAcceptJobs`, `JobCancelPurge`) | polkit이 권한을 정하고 인증 에이전트가 묻는다. GNOME의 프린터 패널과 같은 방법이다 |
 | 시험 인쇄 | `lp -d <대기열>`에 글 한 줄 | CUPS의 시험 페이지 파일은 배포판마다 다른 자리에 있다 |
 
 - 도구는 PATH에서 찾는다(`ipptool`, `ippfind`, `lp`: CUPS와 함께 온다).
 - NixOS에서는 subline의 모듈이 cups-pk-helper를 넣는다. 인쇄 자체(`services.printing`, 찾기에 쓰는 avahi)를 켜는 것은 시스템의 일이다.
-- 추가는 CUPS가 대기열을 만든 다음 프린터에 무엇을 인쇄하는지 묻는 두 걸음이라, 답하지 않는 프린터에서는 반 분쯤 걸리고 그동안 멈춘 대기열이 보인다. 실패하면 cups-pk-helper가 그 대기열을 지우고, 페이지는 까닭(답하지 않음, 드라이버가 필요함)을 알린다. 드라이버 없는 대기열(`Local Raw Printer`)로 끝났으면 페이지가 지운다.
-- 찾은 프린터의 주소는 `.local` 이름이다. CUPS가 그 이름을 풀려면 시스템의 이름 찾기에 mDNS가 있어야 한다(NixOS: `services.avahi.nssmdns4 = true`). 없으면 찾기는 되는데 추가가 "답하지 않았어요"로 끝난다. 없는 이름에도 주소를 답하는 DNS(일부 통신사)가 있는 망에서는 `.local`이 그 DNS로 가지 않게도 해야 한다: nss-mdns는 DNS가 `local`을 안다고 하면 물러난다.
+- 추가는 CUPS가 대기열을 만든 다음 프린터에 무엇을 인쇄하는지 묻는 두 걸음이라, 답하지 않는 프린터에서는 반 분쯤 걸리고 그동안 멈춘 대기열이 보인다. 실패하면 cups-pk-helper가 그 대기열을 지우고, 페이지는 이유(답하지 않음, 드라이버가 필요함)를 알린다. 드라이버 없는 대기열(`Local Raw Printer`)로 끝났으면 페이지가 지운다.
+- 찾은 프린터의 주소는 `.local` 이름이다. CUPS가 그 이름을 풀려면 시스템의 이름 찾기에 mDNS가 있어야 한다(NixOS: `services.avahi.nssmdns4 = true`). 없으면 찾기는 되는데 추가가 "답하지 않았어요"로 끝난다. 없는 이름에도 주소를 답하는 DNS(일부 통신사)가 있는 네트워크에서는 `.local`이 그 DNS로 가지 않게도 해야 한다: nss-mdns는 DNS가 `local`을 안다고 하면 물러난다.
 - 작업의 이름과 주인은 CUPS가 묻는 이의 이름을 알아야 내준다(`requesting-user-name`).
 
 ## 남은 것

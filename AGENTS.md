@@ -12,7 +12,7 @@
 
 - 빌드는 `cargo build`, 시험은 `cargo test --workspace`(`just test`가 같고, `just test <파일>`은 컴포지터의 시험 파일 하나).
   Smithay에 의존하지 않는 크레이트는 백엔드 없이 시험한다.
-- `crates/compositor/tests/*.rs`는 진짜 `subline --headless`를 띄워 IPC와 Wayland 클라이언트로 모는 통합 시험이다. 도우미는 `tests/common/`에 한 번만 둔다.
+- `crates/compositor/tests/*.rs`는 진짜 `subline --headless`를 띄워 IPC와 Wayland 클라이언트로 조작하는 통합 시험이다. 도우미는 `tests/common/`에 한 번만 둔다.
 - 디버그 빌드의 `verify_invariants()`가 격자·디스플레이를 바꿀 때마다 규칙을 확인한다. 규칙을 바꾸면 `invariants.rs`와 [코드 구조](docs/architecture.md)의 규칙 표를 함께 고친다.
 - 시험은 부하가 커도 실패하지 않아야 한다. 실패하면 다시 돌리기 전에 원인(시간을 기다리는지, 기계의 것이 그려지는지)을 찾는다.
 - 바꾼 것에 따라 더 돌리는 것(자세한 것은 [시험과 검증](docs/testing.md)):
@@ -22,11 +22,11 @@
   | udev 백엔드, 출력 적용, 프레임 박자, 회전, 화면 복사, 입력 장치 매핑 | [`tools/drm-check.sh`](docs/testing.md#drm-검사) (vkms와 따로 둔 시트, 사람의 세션에 닿지 않는다) |
   | 그리기나 셸 화면의 리팩터 | [`tools/scenes.sh --against <리비전>`](docs/testing.md#장면-비교)이 차이 0. 모습을 일부러 바꿨으면 `side/` 그림을 사람에게 보인다 |
   | GPU 그리기(GLES, dmabuf, 셰이더, 회전 애니메이션) | [`SUBLINE_TEST_GPU=1 cargo test -p subline`](docs/testing.md#gpu-headless) |
-  | 성능에 닿는 것(그리기, 프레임, 셸 화면, 데이터 제공, IPC) | [`tools/bench.sh --only <바꾼 시나리오>`](docs/testing.md#성능-기준선), 기준선과 비교. 일부러 비용이 바뀌었으면 `--update`하고 커밋 메시지에 까닭을 적는다 |
+  | 성능에 닿는 것(그리기, 프레임, 셸 화면, 데이터 제공, IPC) | [`tools/bench.sh --only <바꾼 시나리오>`](docs/testing.md#성능-기준선), 기준선과 비교. 일부러 비용이 바뀌었으면 `--update`하고 커밋 메시지에 이유를 적는다 |
   | 기기에 설치한 뒤 | [`tools/device-check.sh`](docs/testing.md#실기기-검사) (조용한 단계와 `--intrusive`) |
   | 설치 스크립트 | [`tools/session/install-selftest.sh`](docs/testing.md#설치-스크립트-시험) |
 
-- 기기 세션에 넣는 것은 `tools/session/install.sh`(release로 짓고 살아 있는 세션을 제자리에서 다시 시작한다, [확인할 것](docs/testing.md#다시-시작한-뒤-확인할-것)), 설치하지 않고 써 보는 것은 [`tools/dev/swap.sh`](docs/testing.md#설치하지-않고-내-세션에-넣기)다. 다른 빌드가 도는 동안에는 재지 않는다.
+- 기기 세션에 넣는 것은 `tools/session/install.sh`(release로 빌드하고 살아 있는 세션을 제자리에서 다시 시작한다, [확인할 것](docs/testing.md#다시-시작한-뒤-확인할-것)), 설치하지 않고 써 보는 것은 [`tools/dev/swap.sh`](docs/testing.md#설치하지-않고-내-세션에-넣기)다. 다른 빌드가 도는 동안에는 재지 않는다.
 - 경로(`/usr/...`)나 배포판 전용 명령을 코드에 박지 않는다: XDG 변수, PATH, NSS로 찾는다. `Cargo.lock`의 Smithay 리비전을 올리면 `nix/package.nix`의 `outputHashes`도 바꾼다.
 
 ## 작업 규칙
@@ -58,14 +58,14 @@
 - 목록은 한 곳에 선언한다. 같은 이름들(IPC 요청, 엣지 구역, control center의 타일, 설정의 선택지)을 두 파일에 손으로 적지 않고, `subline_ipc`의 동작 표(`actions!`)처럼 한 줄에 이름과 속성을 둔 표에서 나머지를 만든다. 어쩔 수 없이 둘이면 둘이 같은지 보는 시험을 같이 넣는다.
 - 프로젝트의 enum을 나누는 `match`에 `_ =>`를 쓰지 않는다. 변형을 더하면 컴파일러가 모든 곳을 묻게 한다.
 - 닫힌 값 집합은 문자열이 아니라 enum이다. 설정의 선택지는 읽는 자리에서 한 번 enum으로 바꿔 넘기고, 밖에서 보이는 이름은 `name()`이나 serde 한 곳에서 만든다. `{:?}`로 이름을 만들거나 종류를 가리지 않는다.
-- 단계가 있는 상태는 enum 하나로 둔다. 함께 올 수 없는 조합이 생기는 `bool`·`Option` 필드 묶음으로 두지 않는다. 단계는 틱이나 사건을 받는 한 곳에서만 나아가고, 그리기는 읽기만 하며, 다른 모듈은 그 필드를 직접 쓰지 않는다.
+- 단계가 있는 상태는 enum 하나로 둔다. 함께 올 수 없는 조합이 생기는 `bool`·`Option` 필드 묶음으로 두지 않는다. 단계는 틱이나 이벤트를 받는 한 곳에서만 나아가고, 그리기는 읽기만 하며, 다른 모듈은 그 필드를 직접 쓰지 않는다.
 - 저장하는 값과 원소가 셋 이상인 반환값은 이름 있는 구조체다. 튜플을 `.2`로 읽거나 나란한 배열을 번호로 맞추지 않는다. 인자가 일곱을 넘으면 `#[allow(clippy::too_many_arguments)]` 대신 묶고, `bool` 인자가 둘이면 enum으로 받는다.
 - 두 번째 화면이 같은 것을 필요로 하면 복사하지 않고 셸 키트(`parts/`, `draw.rs`, `touch.rs`)로 올린다. 간격, 줄 높이, 손가락이 누를 최소 크기, 길게 누르는 시간은 `theme`과 모양 묶음에서 읽고, 화면 파일에 제 `PAD`를 새로 두지 않는다.
 - 같은 물음(이 디스플레이에 놓인 창, 보이는 모든 출력, 유휴가 막혔는지)은 메서드 하나로만 묻는다. 조건을 자리마다 다시 쓰면 한쪽만 고치게 된다.
-- 시계는 받은 것을 쓴다. 그리기와 틱은 프레임 시각을, 지어낸 입력 사건은 한 함수가 주는 시각을 쓴다. 그 안에서 `Instant::now()`를 따로 읽지 않는다.
-- 설정 키는 글자 그대로 쓴다. `format!`으로 지어내야 하면 그 묶음을 `every_key_the_code_reads_is_a_knob`이 열거해 확인하게 한다.
+- 시계는 받은 것을 쓴다. 그리기와 틱은 프레임 시각을, 합성한 입력 이벤트는 한 함수가 주는 시각을 쓴다. 그 안에서 `Instant::now()`를 따로 읽지 않는다.
+- 설정 키는 글자 그대로 쓴다. `format!`으로 만들어야 하면 그 묶음을 `every_key_the_code_reads_is_a_knob`이 열거해 확인하게 한다.
 - doc 주석은 그 항목과 함께 옮기고 함께 지운다. 주석이 드문 코드라 주인 잃은 `///`가 더 해롭다: 커밋 전 staged diff에서 본다.
 - `unwrap`·`expect`는 왜 실패할 수 없는지가 그 자리에서 보일 때만 쓴다. 클라이언트나 바깥 서비스가 만든 값에는 쓰지 않는다. 스레드나 타이머를 만들지 못해도 답을 기다리는 쪽은 답을 받아야 한다(잠금과 인증은 특히).
-- `unsafe`마다 Safety 한 줄을 달고, 그 둘레를 고칠 때 그 말이 아직 참인지 본다.
+- `unsafe`마다 Safety 한 줄을 달고, 그 주변을 고칠 때 그 말이 아직 참인지 본다.
 - 옛 키와 옛 형식을 읽는 코드를 남기지 않는다. 이름을 바꾸면 옛것을 읽는 가지와 그 시험을 같은 커밋에서 지운다.
 - 시험은 시간이 아니라 일어난 일을 기다린다. 환경이 없어 건너뛰는 시험은 건너뛴다고 말한다.

@@ -10,7 +10,7 @@ subline 세션은 `XDG_CURRENT_DESKTOP=subline`이다. `--drm` 세션에서 바�
 
 | 띄운 쪽 | subline이 하는 일 |
 | --- | --- |
-| 보통(greetd, 로그인 관리자) | subline이 세션 매니저 노릇을 한다: `WAYLAND_DISPLAY`·`DISPLAY`·`XDG_CURRENT_DESKTOP`을 D-Bus·systemd 활성화 환경에 넘기고, 전 데스크톱의 포털을 멈추고, `subline-session.target`(이것이 `xdg-desktop-autostart.target`을 끌어온다)을 띄운다 |
+| 보통(greetd, 로그인 관리자) | subline이 세션 매니저 역할을 한다: `WAYLAND_DISPLAY`·`DISPLAY`·`XDG_CURRENT_DESKTOP`을 D-Bus·systemd 활성화 환경에 넘기고, 전 데스크톱의 포털을 멈추고, `subline-session.target`(이것이 `xdg-desktop-autostart.target`을 끌어온다)을 띄운다 |
 | uwsm (cgroup이 `wayland-wm@….service`이거나 `UWSM_` 변수가 있다) | `uwsm finalize`만 부른다. 자동 시작, 포털, 끝낼 때의 정리는 uwsm의 graphical-session에 맡긴다 |
 | `--no-session-env` | 프로세스 밖은 건드리지 않는다. 띄운 쪽이 다 한다 |
 
@@ -37,7 +37,7 @@ subline 세션은 `XDG_CURRENT_DESKTOP=subline`이다. `--drm` 세션에서 바�
 바깥 셸과 subline이 같은 것을 맡는 곳은 하나만 켠다.
 
 - **야간 조명**: subline의 야간 조명과 바깥 셸의 gamma-control을 둘 다 켜면 LUT가 있는 디스플레이에서 겹친다.
-- **유휴와 잠금**: 바깥 잠금을 쓰려면 `lock.command`로 잇는다([잠금과 로그인 화면](lock.md)).
+- **유휴와 잠금**: 바깥 잠금을 쓰려면 `lock.command`로 연결한다([잠금과 로그인 화면](lock.md)).
 - **알림**: subline이 이름을 갖고 있으면 바깥 셸은 등록하지 못한다.
 - **배경**: 바깥 셸의 background 층이 있으면 배경 그림 대신 그것이 보인다. 빈 칸의 흐림은 subline의 배경 그림을 흐린 것이라 서로 다른 그림이 보일 수 있다.
 
@@ -50,7 +50,7 @@ subline 세션은 `XDG_CURRENT_DESKTOP=subline`이다. `--drm` 세션에서 바�
 
 ## 배포판을 가정하지 않는다
 
-경로나 배포판 전용 명령을 박지 않고 XDG 변수, PATH, NSS로 찾는다. 한 배포판에서만 도는 세션은 다른 기기로 옮겨 갈 수 없기 때문이다.
+경로나 배포판 전용 명령을 박지 않고 XDG 변수, PATH, NSS로 찾는다. 한 배포판에서만 실행되는 세션은 다른 기기로 옮겨 갈 수 없기 때문이다.
 
 | 무엇 | 찾는 곳 |
 | --- | --- |

@@ -9,7 +9,7 @@
 | 층 | 무엇으로 | 어디서 | 확인하는 것 |
 | --- | --- | --- | --- |
 | 단위 | `cargo test -p subline-<크레이트>`, 컴포지터 모듈의 `#[cfg(test)]` | 어디서나 | Smithay에 기대지 않는 크레이트(calendar, check, color, config, countdown, desktop, geom, gesture, grid, hangul, i18n, ipc, layout, look, motion, osk-layout, power, services, sysinfo, tutorial, settings의 순수 부분)의 계산 |
-| headless | `cargo test -p subline` | 어디서나 | 진짜 `subline --headless`를 IPC와 Wayland 클라이언트로 몬다. pixman으로 그려 그리기 경로도 지나고, 디버그 빌드라 `verify_invariants`가 돈다 |
+| headless | `cargo test -p subline` | 어디서나 | 진짜 `subline --headless`를 IPC와 Wayland 클라이언트로 조작한다. pixman으로 그려 그리기 경로도 거치고, 디버그 빌드라 `verify_invariants`가 돈다 |
 | GPU headless | `SUBLINE_TEST_GPU=1 cargo test -p subline` | 렌더 노드가 있는 곳 | GLES 그리기, dmabuf, 화면 셰이더, 회전 애니메이션, damage 추적([GPU headless](#gpu-headless)) |
 | 포털 끝까지 | `SUBLINE_TEST_XDPW=<xdpw 바이너리> cargo test -p subline --test portal xdpw` | 세션의 PipeWire가 있는 곳 | xdg-desktop-portal-wlr이 headless에 붙어 고른 창의 PipeWire 영상을 만든다 |
 | 장면 비교 | `tools/scenes.sh` | 같은 기계에서 두 빌드 | 정한 장면들의 화소([장면 비교](#장면-비교)) |
@@ -26,7 +26,7 @@
 | 그리기(GLES, dmabuf, 셰이더, 회전) | 더해 `SUBLINE_TEST_GPU=1 cargo test -p subline` |
 | 그리기나 셸 화면의 리팩터 | `tools/scenes.sh --against <리비전>`, 차이 0 |
 | 그리기, 프레임, 셸 화면, 데이터 제공, IPC | `tools/bench.sh --only <고친 곳>` |
-| udev 백엔드, 출력 적용, 프레임 박자, 회전, 스크린샷·화면 복사, 입력 장치 매핑, 입력의 길 | `tools/drm-check.sh` |
+| udev 백엔드, 출력 적용, 프레임 박자, 회전, 스크린샷·화면 복사, 입력 장치 매핑, 입력 경로 | `tools/drm-check.sh` |
 | 기기에 새 이미지 | [설치한 뒤](#설치한-뒤)의 차례 |
 | `tools/session/install*.sh` | [설치 스크립트 시험](#설치-스크립트-시험) |
 | 주입기 | `tools/check/inject-selftest.sh`([주입기](#주입기)) |
@@ -42,8 +42,8 @@
 
 **기계의 것이 그려지지 않는다.** 시험의 컴포지터(`common::isolated`의 환경)는:
 
-- 시계는 `SUBLINE_CLOCK`(유닉스 초)과 `TZ=UTC`로 한 시각에 서 있다. `/sys`·`/proc`는 `SUBLINE_SYSINFO_ROOT`의 바뀌지 않는 작은 나무에서 읽는다.
-- 앱: 시험의 `XDG_DATA_HOME`·`XDG_DATA_DIRS`에 아이콘 없는 앱 34개. 34개면 세로 화면의 마지막 줄에 둘이 남아 가운데가 비고, 시험들이 거기를 빈 곳으로 탭한다. 아이콘 테마만 기계의 것을 잇는다.
+- 시계는 `SUBLINE_CLOCK`(유닉스 초)과 `TZ=UTC`로 한 시각에 고정된다. `/sys`·`/proc`는 `SUBLINE_SYSINFO_ROOT`의 바뀌지 않는 작은 파일 트리에서 읽는다.
+- 앱: 시험의 `XDG_DATA_HOME`·`XDG_DATA_DIRS`에 아이콘 없는 앱 34개. 34개면 세로 화면의 마지막 줄에 둘이 남아 가운데가 비고, 시험들이 거기를 빈 곳으로 탭한다. 아이콘 테마만 기계의 것을 그대로 쓴다.
 - 서비스: headless는 D-Bus 서비스와 `wpctl`을 띄우지 않는다. 띄우는 시험(`tests/control.rs`)은 `--system-services`로 제 버스의 가짜 NetworkManager·BlueZ에 붙는다(`DBUS_SYSTEM_BUS_ADDRESS`가 없으면 시작하지 않는다). `SUBLINE_WPCTL=false`, `SUBLINE_PW_DUMP=false`, `SUBLINE_RFKILL`, 빈 `SUBLINE_RECORDER`, `SUBLINE_SOUND_CMD`로 기계의 소리·무선·녹화에 닿지 않는다. 효과음은 이벤트 `feedback`으로 본다.
 - 설정: `common::BASE`가 깔린다. 그림과 자리를 박은 시험이 기본값이 바뀔 때마다 깨지지 않게 하는 옛 값들이고, 시험이 같은 키를 적으면 시험의 값이 이긴다. `SUBLINE_TEST_SET=섹션.키=값,…`은 시험 전체를 설정 하나만 바꿔 돌린다.
 - 달력은 시험의 `calendars`만 읽는다(`common::calendar::sample`). libinput이 없어 물리 키보드가 없는 것으로 본다(`--physical-keyboard`).
@@ -54,27 +54,27 @@
 - 긴 누름: 상태의 `long_presses_waiting`이 0이 될 때까지 누른다(`Compositor::wait_held()`).
 - 설정: 상태의 `settings_reads`가 늘 때까지(`Compositor::configure()`).
 - 프레임: 정한 시간 동안의 수가 아니라 정한 수가 걸린 시간을 잰다. 시간과 견주는 것은 상한(주사율보다 빠르지 않다)뿐이다.
-- IPC의 물음(state, outputs, perf status)은 다시 그리기를 부르지 않는다. 그래서 "다른 디스플레이는 가만히 있다"를 볼 수 있다.
+- IPC 질의(state, outputs, perf status)는 다시 그리기를 부르지 않는다. 그래서 "다른 디스플레이는 가만히 있다"를 볼 수 있다.
 - 키: 누르고 떼는 키는 `Request::KeyTap`으로 한 번에 보낸다. 따로 보내면 그 사이에 셸의 키 되풀이가 들 수 있다. 누른 채 두는 키(Shift, Mod)만 `Request::Key`.
-- 움직이는 그림: 첫 프레임 하나가 아니라 움직이는 동안(`animating`) 찍은 모든 그림이 처음 자리와 쉰 자리 사이에 있는지 본다. 늦게 찍힌 그림은 시험을 약하게 할 뿐 실패시키지 않는다.
-- 가짜 서비스: 상태를 옮기기 전에 그 부름이 왔는지(`system.calls()`) 기다린다. 늦게 온 부름이 옮긴 상태를 덮어쓴다.
+- 움직이는 그림: 첫 프레임 하나가 아니라 움직이는 동안(`animating`) 찍은 모든 그림이 처음 자리와 멈춘 자리 사이에 있는지 본다. 늦게 찍힌 그림은 시험을 약하게 할 뿐 실패시키지 않는다.
+- 가짜 서비스: 상태를 옮기기 전에 그 호출이 왔는지(`system.calls()`) 기다린다. 늦게 온 호출이 옮긴 상태를 덮어쓴다.
 - 남은 `sleep`은 "그동안 아무 일도 없다"를 보는 것뿐이다. 느린 기계에서는 통과만 한다.
 
 이 원칙은 바쁜 루프와 다른 빌드를 곁에 두고 전체 시험을 수십 번 연달아 돌려 확인한다. 환경이 없어 건너뛰는 시험은 `common::skipped`로 `<시험>: skipped, <없는 것>`을 stderr에 바로 쓴다(libtest는 통과한 시험의 출력을 감춘다).
 
 ### headless가 흉내 내는 것
 
-- 디스플레이: `--headless=WxH[@배율],…`(첫째가 주 디스플레이), IPC `output-add`·`output-add-twin`·`output-remove`. 모드 바꾸기용 모드 몇 가지를 내놓고, EDID는 꽂힌 차례라 다시 꽂은 모니터가 같은 모니터다. 물리 크기는 Y705 패널로 쳐서 기기에서 녹화한 터치가 그대로 맞는다. vblank는 주기에 맞춘 타이머다.
+- 디스플레이: `--headless=WxH[@배율],…`(첫째가 주 디스플레이), IPC `output-add`·`output-add-twin`·`output-remove`. 모드 바꾸기용 모드 몇 가지를 내놓고, EDID는 꽂힌 차례라 다시 꽂은 모니터가 같은 모니터다. 물리 크기는 Y705 패널로 보아 기기에서 녹화한 터치가 그대로 맞는다. vblank는 주기에 맞춘 타이머다.
 - 입력: `replay`(기록한 trace), `pointer-motion`·`pointer-button`·`pointer-axis`, `key`, `device-key`(evdev 코드: 음량, 밝기, 마이크, 미디어, 전원), 아래 검사 훅.
 - 상태는 IPC `state`로 읽어 단언한다. 필드의 출처는 `subline msg help`와 `crates/ipc`다.
 
 ### 검사 훅
 
-기기에만 있는 경로를 하드웨어 없이 지나게 하는 IPC다. 목록은 `subline msg help`가 출처다.
+기기에만 있는 경로를 하드웨어 없이 거치게 하는 IPC다. 목록은 `subline msg help`가 출처다.
 
 - `sensor <normal|left-up|bottom-up|right-up>`: 가속도계 방향. 센서를 따르는 동안(상태의 `auto_rotate`) 내장 패널이 돈다. `rotation-lock`.
 - `light <lux>`(조도), `backlight [value]`(읽거나 바로 두기, 하한 밑과 0도), `switch lid|tablet-mode on|off`, `screen on|off`(전원 키의 화면 끄기).
-- `touchpad {gesture, time_us}`: 터치패드 제스처 하나. `pad-scroll`, `pad-contacts`(headless만, 손가락의 자리 mm): 터치패드 없이 가장자리 스크롤 잇기를 지난다.
+- `touchpad {gesture, time_us}`: 터치패드 제스처 하나. `pad-scroll`, `pad-contacts`(headless만, 손가락의 자리 mm): 터치패드 없이 가장자리 스크롤 이어 가기 경로를 거친다.
 - `pen …`, `pen-tablet on|off`: 가짜 펜.
 - `power`(headless만): 정책 시계 앞당기기, logind 흉내(`prepare-for-sleep`, `session-lock`, `session-unlock`), 충전기, 자체 잠금 풀기와 깨뜨리기. headless는 PAM을 부르지 않는다: `SUBLINE_TEST_PASSWORD`가 비밀번호이고(없으면 모두 틀린다), `SUBLINE_TEST_CHECK_DIES`면 검사 스레드가 답 없이 죽는다(틀린 것으로 끝나야 한다).
 - `inputs`(장치와 닿는 디스플레이), `home-apps`·`home-menu`·`home-buttons`·`home-found`(누를 것들의 자리), `close-window`·`focus-window`(검사가 연 창만).
@@ -110,7 +110,7 @@ pixman은 색을 버리고 GPU는 반올림해 같은 색이 한 단계 다를 �
 
 ## DRM 검사
 
-`tools/drm-check.sh`는 vkms 가상 카드와 따로 둔 시트(`seat-subline-check`)에 두 번째 `subline --drm`을 띄워 진짜 KMS·핫플러그·pageflip·libinput을 지난다. 주인의 세션(seat0, 패널의 카드)·입력·센서에 닿지 않고 소리와 진동도 없어 언제든 돌려도 되고 사람을 부르지 않는다. 2분쯤 걸린다. 커널을 바꾼 뒤에도 돌린다.
+`tools/drm-check.sh`는 vkms 가상 카드와 따로 둔 시트(`seat-subline-check`)에 두 번째 `subline --drm`을 띄워 진짜 KMS·핫플러그·pageflip·libinput을 거친다. 주인의 세션(seat0, 패널의 카드)·입력·센서에 닿지 않고 소리와 진동도 없어 언제든 돌려도 되고 사람을 부르지 않는다. 2분쯤 걸린다. 커널을 바꾼 뒤에도 돌린다.
 
 ```sh
 tools/drm-check.sh                # 준비, 시험, 정리, 보고
@@ -135,7 +135,7 @@ tools/drm-check.sh setup          # 카드와 규칙만(손으로 띄워 볼 때
 | dpms | 끄면 CRTC가 꺼지고 프레임 0~1개, 켜면 다시 그린다 |
 | readback | IPC 스크린샷, 셸의 스크린샷, grim이 평균 8 이하로 다르다 |
 | sensor | 패널이 돌고 애니메이션이 오류 없이 끝나며, 스크린샷이 세워진 크기로 같다. KMS 모드는 그대로 |
-| tablet-mode | 켜진 채 생긴 uinput 스위치를 알고 센서를 따른다. 끄면 패널이 바로 서고 돌지 않는다 |
+| tablet-mode | 켜진 채 생긴 uinput 스위치를 알고 센서를 따른다. 끄면 패널이 기본 방향으로 돌아오고 돌지 않는다 |
 | uinput | 검사 시트의 터치스크린과 키보드가 패널에 놓이고, 엣지 끌기가 패널을 열고, 친 글자가 홈 검색에 든다 |
 | pen | uinput 펜의 모든 표본이 tablet-v2 창에 보인다. p90이 다섯 프레임을 넘으면 실패 |
 | usb touch | `[touch] output`의 디스플레이에 놓이고 거기서 엣지가 패널을 연다 |
@@ -147,7 +147,7 @@ tools/drm-check.sh setup          # 카드와 규칙만(손으로 띄워 볼 때
 
 ## 실기기 검사
 
-`tools/device-check.sh`는 `subline-check`(`crates/check`, 패키지에 들지 않는다)를 짓고 `subline-check live`를 돌린다. 소켓은 `$SUBLINE_SOCKET`, 없으면 `$XDG_RUNTIME_DIR`의 가장 새 `subline.*.sock`이고, 그 이름에서 `WAYLAND_DISPLAY`와 pid를 얻는다. SSH로 붙은 에이전트도 그대로 쓴다.
+`tools/device-check.sh`는 `subline-check`(`crates/check`, 패키지에 들지 않는다)를 빌드하고 `subline-check live`를 돌린다. 소켓은 `$SUBLINE_SOCKET`, 없으면 `$XDG_RUNTIME_DIR`의 가장 새 `subline.*.sock`이고, 그 이름에서 `WAYLAND_DISPLAY`와 pid를 얻는다. SSH로 붙은 에이전트도 그대로 쓴다.
 
 ```sh
 tools/device-check.sh                                   # 조용한 단계만
@@ -170,7 +170,7 @@ tools/device-check.sh --intrusive --skip vt,lock
 | screenshots | 디스플레이마다 모드(돌았으면 뒤바뀐) 크기이고 한 색이 아니다 |
 | grim | `grim -o`가 IPC 스크린샷과 크기가 같고 채널마다 평균 8 이하로 다르다 |
 | toplevels | foreign-toplevel이 격자의 창만큼 있다 |
-| swayidle | `swayidle -w timeout 3600 true`가 2초 산다 |
+| swayidle | `swayidle -w timeout 3600 true`가 2초 동안 살아 있다 |
 | clipboard | wl-copy로 넣은 것을 wl-paste가 그대로 읽는다 |
 | session | `subline-session.target`과 `graphical-session.target`이 활성이고 실패한 자동 시작 유닛이 없다 |
 | journal | 세션 로그에 ERROR와 패닉이 없다(마지막 `restarted` 뒤만) |
@@ -192,7 +192,7 @@ tools/device-check.sh --intrusive --skip vt,lock
 | panel, control-center | 위 엣지 가운데·오른쪽 끌기, 탭 넘기기 → 알림 → 달력 → 시스템, 열리고 닫힘 |
 | pinch | 네 손가락 모으기 → 오버뷰 |
 | long-press | 가운데 0.8초 → 스크린샷만 |
-| traces | 기록한 엣지 trace → 홈, 독. trace는 패널의 비율이라 세로로 긴 패널이 바로 서 있을 때만 |
+| traces | 기록한 엣지 trace → 홈, 독. trace는 패널의 비율이라 세로로 긴 패널이 기본 방향일 때만 |
 | rotation | `sensor`로 돌리고 돌아간 위 엣지 끌기 → 출력이 돌고 돌아간 좌표의 터치가 패널을 연다. 회전 잠금이면 건너뛴다 |
 | screen-power | 끄기 2초, 켜기 → 꺼진 동안 프레임 0~1개 |
 | vt | `sudo chvt`로 다른 VT 2초 → 떠난 동안 프레임 0~1개, 돌아와 다시 그린다 |
@@ -227,7 +227,7 @@ dbus-run-session -- sh -c 'subline --headless=1904x3040@2 --touch-rotation=0 --n
 
 에이전트가 기기에서 바이너리를 바꾼 뒤의 차례다.
 
-1. `tools/session/install.sh`가 release로 짓고 바이너리를 바꾸고, 살아 있는 세션을 바로 [제자리에서 다시 시작](#제자리-다시-시작)한다. 잠긴 세션은 잠긴 채 뜬다. 끝 줄이 "runs the installed binary"인지 본다. 잘못됐으면 `install.sh rollback`.
+1. `tools/session/install.sh`가 release로 빌드하고 바이너리를 바꾸고, 살아 있는 세션을 바로 [제자리에서 다시 시작](#제자리-다시-시작)한다. 잠긴 세션은 잠긴 채 뜬다. 끝 줄이 "runs the installed binary"인지 본다. 잘못됐으면 `install.sh rollback`.
 2. 다시 시작이 안 되면(이 기능 전의 세션, 실패해 로그인 화면) 사람에게 Ctrl+Alt+Backspace 뒤 다시 로그인을 부탁한다. [로그인 없이](#로그인-없이)가 켜져 있으면 에이전트가 한다.
 3. `subline msg version`이 답하면 `tools/device-check.sh --intrusive`.
 4. 제자리 다시 시작이었으면 [확인 표](#다시-시작한-뒤-확인할-것)를 맞춰 본다.
@@ -266,7 +266,7 @@ NixOS에서는 `install.sh --flake <dir>`이 전환한 뒤 세션을 그 시스�
 - `subline msg restart <바이너리>`는 그 파일로 간다. 절대 경로이고, 컴포지터의 사용자나 root의 것이며, 파일과 디렉터리를 남이 쓸 수 없어야 한다. 아니면 아무 일도 없다.
 - 잠긴 세션은 잠긴 채 뜬다(옛 이미지가 `SUBLINE_RESTARTED_LOCKED`로 알린다). 잠금은 첫 IPC 답보다 먼저 걸린다.
 
-**logind의 길**(DRM 검사는 noop 백엔드라 지나지 않는다): `ReleaseControl`이 장치를 풀고 VT를 텍스트 모드로 되돌리며, 새 이미지의 `TakeControl`이 다시 그래픽으로 바꾼다. 다른 컨트롤러가 있으면 `TakeControl`은 EBUSY라서 exec 전에 시트를 닫고, 닫지 못했으면 다시 해 본다. 세션은 PID로 찾으므로 같은 세션이고, 세션의 fifo는 greetd의 PAM 프로세스가 쥐어 디스크립터를 닫아도 세션이 끝나지 않는다. 다른 VT에 있을 때 다시 시작하면 비활성으로 뜨고 돌아왔을 때 켜진다.
+**logind 경로**(DRM 검사는 noop 백엔드라 거치지 않는다): `ReleaseControl`이 장치를 풀고 VT를 텍스트 모드로 되돌리며, 새 이미지의 `TakeControl`이 다시 그래픽으로 바꾼다. 다른 컨트롤러가 있으면 `TakeControl`은 EBUSY라서 exec 전에 시트를 닫고, 닫지 못했으면 다시 해 본다. 세션은 PID로 찾으므로 같은 세션이고, 세션의 fifo는 greetd의 PAM 프로세스가 쥐어 디스크립터를 닫아도 세션이 끝나지 않는다. 다른 VT에 있을 때 다시 시작하면 비활성으로 뜨고 돌아왔을 때 켜진다.
 
 #### 다시 시작한 뒤 확인할 것
 
@@ -285,7 +285,7 @@ NixOS에서는 `install.sh --flake <dir>`이 전환한 뒤 세션을 그 시스�
 
 ### 로그인 없이
 
-제자리 다시 시작이 안 될 때 사람 없이 로그인하는 길은 greetd의 `[initial_session]`이다. greetd가 시작할 때 한 번 그 사용자로 비밀번호 없이 띄우고, 끝나면 평소의 로그인 화면을 보인다.
+제자리 다시 시작이 안 될 때 사람 없이 로그인하는 방법은 greetd의 `[initial_session]`이다. greetd가 시작할 때 한 번 그 사용자로 비밀번호 없이 띄우고, 끝나면 평소의 로그인 화면을 보인다.
 
 ```toml
 [initial_session]
@@ -293,12 +293,12 @@ command = "subline-session"
 user = "<사용자>"
 ```
 
-켜져 있으면 에이전트는 세션을 끝내고(`loginctl terminate-session <id>`) greetd를 다시 시작한다. 세션을 먼저 끝내는 까닭: 살아 있는 채 다시 시작하면 그 세션을 맡은 옛 greetd 프로세스가 남아, 세션이 끝날 때 옛 설정의 로그인 화면을 하나 더 띄운다. 대가로 기기를 켠 누구나 주인의 세션을 얻으므로, 켤지는 주인이 정하고 에이전트는 바꾸지 않는다. greetd의 소켓으로 로그인하는 길은 비밀번호가 필요해 쓰지 않는다.
+켜져 있으면 에이전트는 세션을 끝내고(`loginctl terminate-session <id>`) greetd를 다시 시작한다. 세션을 먼저 끝내는 이유: 살아 있는 채 다시 시작하면 그 세션을 맡은 옛 greetd 프로세스가 남아, 세션이 끝날 때 옛 설정의 로그인 화면을 하나 더 띄운다. 대가로 기기를 켠 누구나 주인의 세션을 얻으므로, 켤지는 주인이 정하고 에이전트는 바꾸지 않는다. greetd의 소켓으로 로그인하는 방법은 비밀번호가 필요해 쓰지 않는다.
 
 ### 기기 세션의 로그와 배치 복원
 
 - `~/.config/subline/rust_log`의 첫 줄(예: `subline=debug`)이 기기 세션의 `RUST_LOG`다. 만들거나 지운 뒤 다시 로그인한다. 설치된 스크립트는 고치지 않는다.
-- 세션 로그는 `~/.local/state/subline/session.log`다. 로그는 제 스레드가 쓰므로 저널이 늦어도 프레임이 서지 않고, 큐가 차면 `log: N lines left out`을 남긴다.
+- 세션 로그는 `~/.local/state/subline/session.log`다. 로그는 제 스레드가 쓰므로 저널이 늦어도 프레임이 멈추지 않고, 큐가 차면 `log: N lines left out`을 남긴다.
 - 배치 복원 상태는 `~/.local/state/subline/session.json`이다. 시험 중 앱이 마구 다시 열리면 이 파일을 지우거나 `session.restore = false`.
 
 ## 성능 기준선
@@ -311,7 +311,7 @@ tools/bench.sh --update           # 이번 결과를 기준선으로
 tools/bench.sh --list
 ```
 
-다른 플래그(`--cpu`, `--dumps DIR`, `--no-pin`)는 스크립트 머리말에 있다. `cargo bench -p subline --bench shell`(`crates/compositor/benches/shell.rs`)을 release로 부르고, 번마다 새 `subline --headless=1904x3040@2 --gpu`(기준 기기의 패널, 세로)를 띄워 몸풀기 뒤 `perf`를 켜고 잰다.
+다른 플래그(`--cpu`, `--dumps DIR`, `--no-pin`)는 스크립트 머리말에 있다. `cargo bench -p subline --bench shell`(`crates/compositor/benches/shell.rs`)을 release로 부르고, 번마다 새 `subline --headless=1904x3040@2 --gpu`(기준 기기의 패널, 세로)를 띄워 워밍업 뒤 `perf`를 켜고 잰다.
 
 흐름:
 
@@ -363,7 +363,7 @@ tools/bench.sh --list
 | 프레임 수 | 25% 또는 10 |
 | 느린 프레임, 놓친 프레임 | 50% 또는 3 |
 
-기준선의 프레임이 30개보다 적은 시나리오(idle)는 백분위수를 판정하지 않는다. 표의 `!`는 나빠짐, `+`는 좋아짐, spread는 번들 사이에서 가장 크게 흔들린 폭이다. 기기는 가끔 한 바퀴를 통째로 다른 클럭 상태로 돈다: 실패를 다시 재는 까닭이고, 거짓 실패가 잦으면 `--runs`를 늘린다.
+기준선의 프레임이 30개보다 적은 시나리오(idle)는 백분위수를 판정하지 않는다. 표의 `!`는 나빠짐, `+`는 좋아짐, spread는 번들 사이에서 가장 크게 흔들린 폭이다. 기기는 가끔 한 바퀴를 통째로 다른 클럭 상태로 돈다: 실패를 다시 재는 이유이고, 거짓 실패가 잦으면 `--runs`를 늘린다.
 
 ### 두 빌드를 번갈아: `--against`
 
@@ -371,7 +371,7 @@ tools/bench.sh --list
 tools/bench.sh --against REV [--runs N] [--only a,b]
 ```
 
-- `tools/against.sh`가 REV를 대상 디렉터리 아래 `against/src` worktree로 꺼내 `against/target`에 짓고, 다음 번을 위해 남긴다. 처음에는 이 트리의 의존성 빌드를 빌린다. 장면 비교도 같은 것을 쓴다.
+- `tools/against.sh`가 REV를 대상 디렉터리 아래 `against/src` worktree로 꺼내 `against/target`에 빌드하고, 다음 번을 위해 남긴다. 처음에는 이 트리의 의존성 빌드를 빌린다. 장면 비교도 같은 것을 쓴다.
 - 같은 bench 바이너리가 옛것과 새것(커밋하지 않은 것까지)을 번갈아 띄우고, 번마다 먼저 도는 쪽을 바꿔 기기의 변화가 두 쪽에 고루 가게 한다. `--runs`는 쪽마다이고 기본 3이다.
 - 표는 옛것과 새것의 중앙값, 범위, 바뀐 비율이다. 같은 허용 폭으로 옛것과 견주고 기준선 파일은 건드리지 않는다. 값은 `perf/runs/…-against.json`.
 - 시나리오는 이 트리의 것이라 REV가 모르는 IPC를 쓰면 돌지 않는다. 빼거나 더 가까운 REV를 고른다.
@@ -382,18 +382,18 @@ tools/bench.sh --against REV [--runs N] [--only a,b]
 
 ### 프로파일: `--profile`
 
-`tools/bench.sh --profile [--only a,b]`는 `profiling` 프로필(release에 줄 단위 디버그 정보, `target/profiling/subline`)로 컴포지터를 지어, 잰 번 동안 `perf record -p`를 붙여 `perf/profiles/<시나리오>.data`에 남기고 함수를 self와 children 순으로 15개씩 보인다. 더 보려면 `perf report -i …`.
+`tools/bench.sh --profile [--only a,b]`는 `profiling` 프로필(release에 줄 단위 디버그 정보, `target/profiling/subline`)로 컴포지터를 빌드해, 잰 번 동안 `perf record -p`를 붙여 `perf/profiles/<시나리오>.data`에 남기고 함수를 self와 children 순으로 15개씩 보인다. 더 보려면 `perf report -i …`.
 
 - 하이브리드 Intel CPU(`/sys/bus/event_source/devices/cpu_core`)에서는 `-e cpu_core/cycles/u --call-graph lbr --user-callchains`만 되므로 컴포지터가 큰 코어에 묶여 있어야 한다. 다른 기계는 `cycles:u`와 dwarf다. 순위는 `--no-inline`이다: 인라인된 틀이 이름 없이 위를 차지한다.
 - LBR 사슬은 32단쯤이라 바깥 함수의 children은 실제보다 작다. 숫자 표는 다른 빌드의 것이라 판정하지 않는다.
-- 손으로 잴 때 함수 이름이 엉뚱하면 기록한 뒤 바이너리가 다시 지어진 것일 수 있다: perf는 report할 때 그 경로의 파일을 읽는다.
+- 손으로 잴 때 함수 이름이 엉뚱하면 기록한 뒤 바이너리가 다시 빌드된 것일 수 있다: perf는 report할 때 그 경로의 파일을 읽는다.
 
 ### 프레임이 새로 래스터한 것
 
-셸의 글자와 모양은 `Paint`가 내용으로 캐시해, 바뀌지 않으면 다시 래스터하지 않는다. 열쇠가 프레임마다 바뀌면(애니메이션 동안 폭이 바뀌는 판) 캐시가 한 번도 맞지 않는다. `perf`는 주 디스플레이의 build마다 새로 만든 것을 종류마다 센다: labels(글), shapes(둥근 사각형과 테), glyphs(상단 바의 상태 그림), figures(시스템 탭의 그림), measures(글의 크기 재기).
+셸의 글자와 모양은 `Paint`가 내용으로 캐시해, 바뀌지 않으면 다시 래스터하지 않는다. 캐시 키가 프레임마다 바뀌면(애니메이션 동안 폭이 바뀌는 판) 캐시가 한 번도 맞지 않는다. `perf`는 주 디스플레이의 build마다 새로 만든 것을 종류마다 센다: labels(글), shapes(둥근 사각형과 테), glyphs(상단 바의 상태 그림), figures(시스템 탭의 그림), measures(글의 크기 재기).
 
 - `perf status`의 `made anew in a build (cache misses)`: 종류마다 프레임당 p50·p90·최대, 그런 프레임 수, 느린 프레임에서 만든 수. 덤프에는 프레임마다 `"rasters"`.
-- 느린 프레임에서 많으면 그 build는 래스터다. 0이 아닌 프레임이 이어지면 열쇠가 프레임마다 바뀌는 것이다.
+- 느린 프레임에서 많으면 그 build는 래스터다. 0이 아닌 프레임이 이어지면 캐시 키가 프레임마다 바뀌는 것이다.
 - build 밖(키보드 글자를 미리 래스터하는 타이머), 다른 디스플레이, 아이콘은 세지 않는다. 다시 구운 프레임은 따로 `re-baked frames`이고, 상태의 `home_bakes`, `cover_bakes`, `shape_bakes`가 횟수다. `RUST_LOG=subline::home=debug`는 프레임마다 홈에 든 시간을 적는다.
 
 ## 프레임과 지연 재기
@@ -449,15 +449,15 @@ jq -s 'map(.parts|to_entries[])|group_by(.key)|map({part:.[0].key,total_ms:(map(
 
 - 시험 클라이언트(`tests/common/pen.rs`의 `PenWindow`. `framed`면 프레임 콜백에서, 아니면 표본마다 커밋)가 "보낸 때 → 보인 vblank"를 잰다. 컴포지터는 구간(event>read, read>flush, flush>commit, commit>shown)을 잰다.
 - headless: bench의 `pen`, `pen-direct`. `tests/pen.rs`가 동작(커서, 사라지는 태블릿, 기울기)을 본다.
-- vkms: DRM 검사의 `pen`. uinput 펜이 libinput을 지나고, 구간 값이 보고서의 Notes에 있다.
-- 도는 세션: `subline-check pen [--framed|--direct] [--hz N] [--secs S] [--json]`. 전체 화면 창에 IPC `pen`으로 원을 그려 그 패널과 주사율에서 잰다. 디지타이저와 손은 지나지 않는다.
+- vkms: DRM 검사의 `pen`. uinput 펜이 libinput을 거치고, 구간 값이 보고서의 Notes에 있다.
+- 도는 세션: `subline-check pen [--framed|--direct] [--hz N] [--secs S] [--json]`. 전체 화면 창에 IPC `pen`으로 원을 그려 그 패널과 주사율에서 잰다. 디지타이저와 손은 거치지 않는다.
 - 디지타이저와 패널의 응답은 알 수 없다. 펜 끝과 선의 간격은 고속 카메라로 사람이 본다.
 - 프레임 콜백에서 그리는 창은 "다음 콜백까지 평균 반 주기 + 보일 때까지 한 주기"가 바닥이다.
 
 ### 이 층에서 알 수 없는 것
 
 - 패널의 실제 박자: 고주사율 pageflip, VRR, 커널이 늘이는 간격, 평면. 실기기의 perf가 본다.
-- 손가락에서 화면까지: `replay`는 libinput을 지나지 않는다. 터치부터 표시까지는 `presentation-time`으로 잰다.
+- 손가락에서 화면까지: `replay`는 libinput을 거치지 않는다. 터치부터 표시까지는 `presentation-time`으로 잰다.
 - 화면에 보이는 것(색, 잔상), 전력, 발열.
 - 실제 앱의 비용: 시나리오의 창은 단색이다. 실제 앱(`mpv --vo=gpu --gpu-context=wayland`)은 GPU headless에 붙여 손으로 보고 기준선에는 넣지 않는다.
 
@@ -474,7 +474,7 @@ tools/scenes.sh --list
 
 `--no-gpu`는 pixman만, `--gpu`는 렌더 노드만(기본은 둘 다).
 
-- 장면은 `tests/scenes.rs`의 `#[ignore]` 시험이다. 컴포지터는 `SUBLINE_BIN`, GPU는 `SUBLINE_TEST_GPU`로 고른다. REV는 `tools/against.sh`가 dev 프로필로 지어, 두 쪽 모두 `verify_invariants`가 돈다.
+- 장면은 `tests/scenes.rs`의 `#[ignore]` 시험이다. 컴포지터는 `SUBLINE_BIN`, GPU는 `SUBLINE_TEST_GPU`로 고른다. REV는 `tools/against.sh`가 dev 프로필로 빌드해, 두 쪽 모두 `verify_invariants`가 돈다.
 - 장면은 늘 이 트리의 것이다. 옛 컴포지터가 모르는 IPC를 쓰는 장면은 "missing in old"가 된다. 더 가까운 리비전을 고른다.
 - 장면은 움직임이 멎고 창이 마지막 크기로 그린 뒤, 두 번 잇달아 찍은 그림이 같을 때 남긴다.
 
@@ -482,7 +482,7 @@ tools/scenes.sh --list
 
 - 리팩터는 차이 0이어야 한다. 일부러 바꾼 모습이면 리팩터와 나눠 커밋하고 `side/`를 사람에게 보인다.
 - 장면을 고쳤으면 `--against` 없이 돌린다. 같은 바이너리가 다른 그림을 내면 그 장면이 무언가(시계, 늦게 오는 것)를 기다리지 않은 것이다.
-- 보지 못하는 것: 움직임, 박자와 성능, 입력의 길, 장면에 없는 화면.
+- 보지 못하는 것: 움직임, 박자와 성능, 입력 경로, 장면에 없는 화면.
 
 ## CPU와 RAM
 
@@ -496,7 +496,7 @@ tools/scenes.sh --list
 
 ### 부하 아래
 
-CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나, 키가 여러 번 들거나, 짧은 스크롤이 묻힐 때.
+CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나, 키가 여러 번 입력되거나, 짧은 스크롤이 묻힐 때.
 
 - `tools/check/under-load.py [--seconds 120] [--load cpu|io|both|none] [--pid PID]`: 메인 스레드를 1초마다 적는다(런큐 대기, major fault, D 상태의 `wchan`, PSI, `Dirty`, libinput `lagging behind`와 `input read late` 줄). `--load`는 stress-ng를 빌드처럼 `system.slice`에서 띄우고, `none`은 진짜 빌드를 잰다. 결과는 `~/subline-checks/<시각>-load/`.
 - 컴포지터는 libinput 이벤트가 100 ms 넘게 늦게 읽히면 `input read late`, 따라잡으면 `input caught up`을 남긴다.
@@ -508,14 +508,14 @@ CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나,
 
 ### 입력
 
-- **가장자리 스크롤 잇기의 기록**(`touchpad.edge_continue`, [입력](design/input.md)): 다시 로그인하지 않고 켜고 끈다.
+- **가장자리 스크롤 이어 가기의 기록**(`touchpad.edge_continue`, [입력](design/input.md)): 다시 로그인하지 않고 켜고 끈다.
 
   ```sh
   subline msg pad-log on | status | dump ~/pad.jsonl | off
   ```
 
   `status`는 이어진 스크롤마다 한 줄이다: 가장자리까지 거리, 속도, 시간과 거리, 끝낸 까닭(`lifted`, `moved`, `more-fingers`, `libinput-stop`, `taken`), 앱이 끝을 들은 때와 그 앞 200 ms에 받은 스크롤(0에 가까워야 던지지 않는다). 덤프는 손가락의 보고(`frame`), 보낸 스크롤(`axis`), 멈춤과 판정(`rest`), 끝(`end`, `stop-*`)을 줄마다 적는다. "빠르다·느리다"면 `rest`의 `speed`와 `continue`의 양, "튄다"면 `end` 앞뒤의 `axis`와 `stop-sent`의 `late_px`, "시작이 안 된다"면 `rest`의 `verdict`와 `to_edge_mm`(없으면 `frame`), "저절로 끝난다"면 `end`의 `why`와 `moved_mm`를 본다.
-- **뗄 때 앱이 던지는지**: `tests/touchpad.rs`가 끝을 보내는 차례를 각 툴킷의 소스에서 옮긴 규칙(`gtk_throw`, `chromium_throw`, `firefox_throw`)에 넣어 본다. 진짜 앱으로는 따로 띄운 headless에서 GTK4 앱과 Chrome에 잇다가 떼어 뒤의 화면을 견준다. 시간에 걸린 판정은 `subline-gesture`의 단위 시험이 본다.
+- **뗄 때 앱이 던지는지**: `tests/touchpad.rs`가 끝을 보내는 차례를 각 툴킷의 소스에서 옮긴 규칙(`gtk_throw`, `chromium_throw`, `firefox_throw`)에 넣어 본다. 진짜 앱으로는 따로 띄운 headless에서 GTK4 앱과 Chrome에서 스크롤을 이어 가다가 떼어 뒤의 화면을 견준다. 시간에 걸린 판정은 `subline-gesture`의 단위 시험이 본다.
 - **화상 키보드가 뜨지 않거나 창이 비키지 않는 앱**: `state`의 `text_input`(app id, text input 수, 켜졌는지, 커서, purpose와 힌트, 올린 양 `lift`).
 - **키 소리**: 키마다 `feedback {kind: sound, name: "key-<분류>"}`.
 - **셸 화면 위의 마우스가 앱으로 새지 않는지**: `tests/dock.rs`, `tests/notify.rs`, `tests/panel.rs`(오른쪽 버튼·휠이 창에 가지 않고 Esc가 닫는다).
@@ -536,7 +536,7 @@ CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나,
 
 동작이나 제스처를 바꾸면 `crates/tutorial/steps.toml`도 고친다. `subline-tutorial` 단위 시험이 `Action::ALL`에서 빠진 동작을 찾고, `tests/tutorial.rs`가 흐름을 본다:
 
-- 동작이 있는 단계는 묶인 키(`Request::Bindings`)를 누르고 카드가 그 키를 보이는지 본다. 키가 없는 동작은 카드가 다른 길을 보이는지 보고 동작으로 한다.
+- 동작이 있는 단계는 묶인 키(`Request::Bindings`)를 누르고 카드가 그 키를 보이는지 본다. 키가 없는 동작은 카드가 다른 방법을 보이는지 보고 동작으로 한다.
 - 동작이 없는 단계(오버뷰에서 돌아가기, 타일 길게 누르기, 한/영)는 사람처럼 한다.
 - 여러 번 눌러야 하는 단계는 누를 때마다 셸이 멎기를 기다려 카드의 `met`을 본다.
 
@@ -545,7 +545,7 @@ CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나,
 - 글자 크기: 홈과 키보드 글자가 크기 범위 끝에서 겹치지 않는지 단위 시험이 실제 글꼴로 잰다.
 - 움직임 줄이기: `subline_motion` 단위 시험, headless에서 다음 프레임의 `state`가 이미 끝인지.
 - 밝기의 바닥: 순수 크레이트의 비율 → raw, headless(`tests/power.rs`, `tests/edge.rs`의 가짜 백라이트)에서 슬라이더와 키가 하한에서 멈추고, IPC로 넣은 하한 밑 값이 유지하지 않으면 돌아가는지.
-- 화면 색: `state`의 `color`가 디스플레이마다 행렬의 길(`ctm`, `lut`, `shader`, `none`), `curve`, `degamma`, `white`와 `white_target`을 보인다. 야간 조명을 켜고 끌 때 모드셋이 없는지는 기기에서 모드셋 추적으로 본다.
+- 화면 색: `state`의 `color`가 디스플레이마다 행렬의 경로(`ctm`, `lut`, `shader`, `none`), `curve`, `degamma`, `white`와 `white_target`을 보인다. 야간 조명을 켜고 끌 때 모드셋이 없는지는 기기에서 모드셋 추적으로 본다.
 - 잠금과 전원: `state`의 `power`(정책, 잠금의 주인, 풀기 단계, 틀린 횟수, 잠 요청 수)와 [검사 훅](#검사-훅)의 `power`([전원](design/power.md), [잠금](design/lock.md)).
 
 ## 동작마다 확인하는 층
@@ -556,7 +556,7 @@ CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나,
 | 제스처 인식 | 기록 재생 | `replay` | uinput, live | uinput 합성·기록 trace | 손맛 |
 | 터치 → 디스플레이, 터치 회전 | 회전 좌표 | | 내장, USB | inputs, uinput + `sensor` | 두 터치스크린 동시 |
 | 키, 단축키, 한글 | 두벌식 벡터 | `key`, 입력기 | uinput, live | F11, 홈 검색 | |
-| 터치패드, 스크롤 잇기 | 판정의 시각 | `touchpad`, `pad-*`, 던지기 규칙 | | | 손맛 |
+| 터치패드, 스크롤 이어 가기 | 판정의 시각 | `touchpad`, `pad-*`, 던지기 규칙 | | | 손맛 |
 | 펜 | | `tests/pen.rs`, bench | uinput 펜 | `subline-check pen` | 디지타이저, 패널 응답 |
 | 홈, 독, 오버뷰, 패널, control center | | 상태, 스크린샷, 장면 | live | 제스처 + 상태 + 스크린샷 | |
 | control center의 명령 | services | 가짜 서비스(`tests/control.rs`) | | | 진짜 서비스 |
@@ -588,13 +588,13 @@ CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나,
 | 무엇 | 왜 못 하나 | 계획 |
 | --- | --- | --- |
 | iio-sensor-proxy가 가속도계를 읽어 알리기까지 | 기준 기기의 가속도계는 IIO가 아닌 센서 허브로 오고, 가짜 가속도계를 시스템 프록시가 보면 주인의 화면이 돌 수 있다 | 경계는 subline이 받는 방향 이름이다: DRM 검사가 `sensor`로 넣는다. 프록시까지 볼지는 정하지 않았다([미결 질문](design/open-questions.md)) |
-| 진동과 스피커의 실제 출력 | 소리는 내지 않는다(재생 중 세션이 바뀌면 기기 오디오가 멈출 수 있다). 모터의 떨림은 읽을 길이 없다 | 효과음은 널 싱크에서 `pw-dump`로 스트림이 생겼다 사라지는지. 진동은 `feedback`과 force-feedback 효과의 업로드 성공까지 |
+| 진동과 스피커의 실제 출력 | 소리는 내지 않는다(재생 중 세션이 바뀌면 기기 오디오가 멈출 수 있다). 모터의 떨림은 읽을 방법이 없다 | 효과음은 널 싱크에서 `pw-dump`로 스트림이 생겼다 사라지는지. 진동은 `feedback`과 force-feedback 효과의 업로드 성공까지 |
 | 손맛(스프링, 던지기, 고무줄) | 느낌은 사람의 것이다 | trace를 넣어 받은 위치 궤적(지연, 오버슈트, 안착 시간, 던지기 거리)을 주인이 좋다고 한 빌드의 것과 견준다 |
 | 길게 누르기 메뉴, 타일 들기 | IPC 상태에 없다 | `state`에 내놓는다. 그때까지 스크린샷만 |
 | 기기 패널이 실제로 꺼졌는지 | 실기기 검사는 프레임이 멈춘 것만 본다 | 패널 카드의 debugfs `state`를 `sudo -n`으로 읽는다 |
 | 기록한 trace를 DRM 위에서 | trace는 세로 패널 좌표이고 vkms에는 세로 모드가 없다 | headless `replay`와 운전 단계가 본다 |
 | 두 터치스크린 동시 | 인식기가 하나다 | 장치마다로 나눈 뒤 주입기로 둘을 넣는다 |
-| 실제 PAM 로그인 | 비밀번호가 필요하다 | 시험 사용자로 주입기가 그리터에 친다. 둘지는 정하지 않았다([미결 질문](design/open-questions.md)) |
-| 설정 앱의 화면 | GTK 앱을 몰 도구가 없다 | headless 위에서 AT-SPI로 위젯을 찾고 누르며 스크린샷을 남긴다 |
+| 실제 PAM 로그인 | 비밀번호가 필요하다 | 시험 사용자로 주입기가 그리터에 입력한다. 둘지는 정하지 않았다([미결 질문](design/open-questions.md)) |
+| 설정 앱의 화면 | GTK 앱을 조작할 도구가 없다 | headless 위에서 AT-SPI로 위젯을 찾고 누르며 스크린샷을 남긴다 |
 | 블루투스 키보드 | 기기가 있어야 한다 | uhid로 HID 장치를 만들어 검사 시트에 앉힌다 |
 | DEGAMMA_LUT를 비웠다 채울 때의 깜빡임 | 드라이버마다 다르고 vkms에는 없다 | 기기 패널에서 깜빡임과 커밋 시간을 잰다. 깜빡이면 곧은 LUT로 둔다 |

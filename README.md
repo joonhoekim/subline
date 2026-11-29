@@ -38,4 +38,4 @@ Tests are `cargo test --workspace`. The compositor's tests start a real `subline
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+GPL-3.0-or-later. See [LICENSE](LICENSE), and [NOTICE.md](NOTICE.md) for trademarks and the projects that informed the design.

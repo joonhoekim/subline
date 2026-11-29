@@ -46,13 +46,13 @@ subline이 내놓는 Wayland 전역과, 앱과 데스크톱 도구가 그것으�
 | `zwlr_output_manager_v1` | kanshi, wlr-randr | [여러 디스플레이](multi-display.md) |
 | `ext_idle_notifier_v1` | swayidle | 모든 입력(터치, 키, 포인터)이 활동이다. 유휴를 막는 창이 있으면 일반 알림은 미뤄지고, 입력 유휴 알림은 막지 않는다 |
 | `ext_foreign_toplevel_list_v1` | 작업 표시줄, 창 캡처의 창 고르기 | 모든 창(대화상자 포함)의 제목과 app id |
-| `zwlr_foreign_toplevel_manager_v1` | Waybar, 바깥 셸 | 활성은 키보드를 가진 창 하나다. 활성화는 그 창의 격자를 보이고 포커스한다(대화상자면 부모). 닫기는 창에 닫기를 청한다. 전체 화면 켜기·끄기는 앱의 요청과 같은 길이다. 최소화·최대화 요청은 타일링 셸이라 버린다 |
+| `zwlr_foreign_toplevel_manager_v1` | Waybar, 바깥 셸 | 활성은 키보드를 가진 창 하나다. 활성화는 그 창의 격자를 보이고 포커스한다(대화상자면 부모). 닫기는 창에 닫기를 청한다. 전체 화면 켜기·끄기는 앱의 요청과 같은 경로다. 최소화·최대화 요청은 타일링 셸이라 버린다 |
 | `ext_data_control_manager_v1`, `zwlr_data_control_manager_v1` | cliphist, `wl-paste --watch` | 창 없이 클립보드와 기본 선택을 읽고 쓴다 |
 | `zwlr_gamma_control_manager_v1` | wlsunset, gammastep | 감마 LUT가 있는 디스플레이만 받고, 디스플레이마다 한 클라이언트다. 야간 조명이 LUT로 하는 디스플레이에서는 그 이득과 곱한다([화면 색과 보기 쉽게](color.md)) |
 | `zwlr_screencopy_manager_v1` | grim, wf-recorder, xdg-desktop-portal-wlr | 아래 **화면 복사** |
 | `ext_image_copy_capture_manager_v1`, `ext_output_image_capture_source_manager_v1`, `ext_foreign_toplevel_image_capture_source_manager_v1` | 새 grim, xdg-desktop-portal-wlr 0.8, wayvnc | 아래 **화면 복사** |
 | `zwp_input_method_manager_v2` | fcitx5 | 아래 **입력기** |
-| `zwp_virtual_keyboard_manager_v1` | fcitx5, wayvnc, wtype | 입력기의 키는 앱에 바로, 다른 클라이언트의 키는 물리 키보드와 같은 길이다([원격 접속](remote.md)). 키는 좌석의 키맵으로 읽으므로, 자기 키맵을 올리는 클라이언트(wtype)의 글자는 틀릴 수 있다 |
+| `zwp_virtual_keyboard_manager_v1` | fcitx5, wayvnc, wtype | 입력기의 키는 앱에 바로, 다른 클라이언트의 키는 물리 키보드와 같은 경로다([원격 접속](remote.md)). 키는 좌석의 키맵으로 읽으므로, 자기 키맵을 올리는 클라이언트(wtype)의 글자는 틀릴 수 있다 |
 | `zwlr_virtual_pointer_manager_v1` | wayvnc | [원격 접속](remote.md) |
 | `wp_security_context_manager_v1` | Flatpak | 아래 **샌드박스** |
 
