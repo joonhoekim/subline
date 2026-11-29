@@ -16,6 +16,31 @@ subline 세션은 `XDG_CURRENT_DESKTOP=subline`이다. `--drm` 세션에서 바�
 
 프로세스 안의 `XDG_CURRENT_DESKTOP`·`DISPLAY`와 xwayland-satellite는 세 경우가 같다.
 
+## 셸은 컴포지터 안에 있다
+
+창의 픽셀을 다루는 것(홈, 오버뷰, 화면 속 화면, 회전)과 손가락을 1:1로 따르는 것은 프로세스 경계를 넘으면 한 프레임 늦고 창 텍스처를 볼 수 없다. 그래서 셸은 컴포지터 안에 두고, 바깥 셸(quickshell, Waybar 같은 것)에는 layer-shell과 셸 구성으로 문을 열어 둔다.
+
+### 셸 구성
+
+바깥 셸과 함께 쓸 때 subline의 셸 조각을 따로 끈다. 모두 기본으로 켜져 있다.
+
+| 설정 | 끄면 |
+| --- | --- |
+| `shell.top_bar` | 상단 바를 그리지 않고 그 높이를 창 자리에서 빼지 않는다. 패널은 위 변(layer의 배타 영역 아래)에서 나온다 |
+| `shell.dock` | 독이 나오지 않는다(하단 끌기, 홈, 단축키) |
+| `shell.osk` | 화상 키보드가 뜨지 않는다 |
+| `shell.edges` | 위·아래·오른쪽 끝의 터치를 셸이 가져가지 않고 앱과 layer 표면에 보낸다 |
+| `notifications.server` | 알림 서버의 버스 이름을 놓아 다른 알림 데몬이 가질 수 있게 한다 |
+
+### 하나만 켤 것
+
+바깥 셸과 subline이 같은 것을 맡는 곳은 하나만 켠다.
+
+- **야간 조명**: subline의 야간 조명과 바깥 셸의 gamma-control을 둘 다 켜면 LUT가 있는 디스플레이에서 겹친다.
+- **유휴와 잠금**: 바깥 잠금을 쓰려면 `lock.command`로 잇는다([잠금과 로그인 화면](lock.md)).
+- **알림**: subline이 이름을 갖고 있으면 바깥 셸은 등록하지 못한다.
+- **배경**: 바깥 셸의 background 층이 있으면 배경 그림 대신 그것이 보인다. 빈 칸의 흐림은 subline의 배경 그림을 흐린 것이라 서로 다른 그림이 보일 수 있다.
+
 ## 기대는 것
 
 - **포털**: 파일 고르기 등은 GTK 백엔드, 비밀은 gnome-keyring이다(`subline-portals.conf`). subline이 직접 맡는 포털은 [포털](portal.md)에 있다.

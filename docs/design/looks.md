@@ -127,6 +127,10 @@ subline은 자기 강조색을 가진다(`appearance.accent`): libadwaita의 이
 - `appearance.sync_apps`가 켜져 있으면 시작할 때와 강조색이 바뀔 때 gsettings의 `org.gnome.desktop.interface accent-color`에 이름 있는 색(직접 고른 색은 가장 가까운 것)을 값이 다를 때만 쓴다. 스키마나 키가 없으면 조용히 건너뛰고, 끄면 건드리지 않는다.
 - 로그인 화면은 gsettings를 쓰지 않고, 세션이 남긴 색을 읽는다([위](#로그인-화면에-넘기기)).
 
+## 셸의 아이콘
+
+셸이 가진 그림(`crates/compositor/icons/`)은 16×16 `viewBox`에 한 색이다. 알파만 쓰이고 색은 셸이 묶음의 아이콘 색으로 칠한다. 흐린 부분은 `opacity`로 하고 그라디언트, 필터, 글자는 쓰지 않는다.
+
 ## 전역 글꼴
 
 **통로는 fontconfig다.** subline만의 IPC나 파일을 두지 않는다. subline이 정한 글꼴을 fontconfig 설정으로 쓰고, 셸·터미널·GTK·Qt·브라우저가 모두 fontconfig에 묻는다. 그래서 subline에 기대지 않는 앱도 다른 데스크톱에서 같은 코드로 시스템 기본을 따른다.
