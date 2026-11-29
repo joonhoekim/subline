@@ -31,13 +31,13 @@ fn sizes() -> Vec<(usize, usize)> {
 }
 
 fn size_label((rows, columns): (usize, usize)) -> String {
-    tr!("workspaces-size", columns = columns, rows = rows)
+    tr!("grid-page-size", columns = columns, rows = rows)
 }
 
 /// The size row's choices: the shared size first, then `sizes()`.
 fn size_labels(settings: &Settings) -> Vec<String> {
     std::iter::once(tr!(
-        "workspaces-size-default",
+        "grid-page-size-default",
         size = size_label(settings.default_grid_size())
     ))
     .chain(sizes().into_iter().map(size_label))
@@ -56,7 +56,7 @@ fn size_choice(settings: &Settings, g: usize) -> u32 {
 /// A name row's title: the cell's number and place, counted the way Mod+number counts.
 fn name_title(i: usize, (_, columns): (usize, usize)) -> String {
     tr!(
-        "workspaces-name-cell",
+        "grid-page-name-cell",
         n = i + 1,
         row = i / columns + 1,
         column = i % columns + 1
@@ -78,8 +78,8 @@ pub fn grid(ctx: &mut PageCtx) -> adw::PreferencesPage {
     group.set_title(&tr!("grid-each"));
     let pick = grid_pick(&tr!("grid-each-about"));
     group.add(&pick);
-    let size = combo_row(&tr!("workspaces-grid-size"), &[] as &[&str], None);
-    size.set_subtitle(&tr!("workspaces-grid-size-about"));
+    let size = combo_row(&tr!("grid-page-grid-size"), &[] as &[&str], None);
+    size.set_subtitle(&tr!("grid-page-grid-size-about"));
     let size_list = combo_list(&size);
     group.add(&size);
     let filling = Rc::new(Cell::new(false));
@@ -128,9 +128,9 @@ pub fn grid(ctx: &mut PageCtx) -> adw::PreferencesPage {
 /// Grids 1 to 9 to pick one from, whether it exists now or not.
 fn grid_pick(about: &str) -> adw::ComboRow {
     let labels: Vec<String> = (1..=GRIDS)
-        .map(|g| tr!("workspaces-grid-n", n = g))
+        .map(|g| tr!("grid-page-grid-n", n = g))
         .collect();
-    let pick = combo_row(&tr!("workspaces-grid"), &labels, None);
+    let pick = combo_row(&tr!("grid-page-grid"), &labels, None);
     pick.set_subtitle(about);
     pick
 }
@@ -140,9 +140,9 @@ pub fn cell(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let file = ctx.file;
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::new();
-    group.set_title(&tr!("workspaces-names"));
-    group.set_description(Some(&tr!("workspaces-names-about-grid")));
-    let pick = grid_pick(&tr!("workspaces-grid-about"));
+    group.set_title(&tr!("grid-page-names"));
+    group.set_description(Some(&tr!("grid-page-names-about-grid")));
+    let pick = grid_pick(&tr!("grid-page-grid-about"));
     group.add(&pick);
     let names: Rc<RefCell<Vec<String>>> = Rc::default();
     let filling = Rc::new(Cell::new(false));

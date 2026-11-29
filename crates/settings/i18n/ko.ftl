@@ -480,8 +480,8 @@ mouse-edge-continue = 터치패드 가장자리 스크롤
 
 ## 워크스페이스
 
-workspaces-login = 로그인할 때
-workspaces-moves = 이동 보이기
+grid-page-login = 로그인할 때
+grid-page-moves = 이동 보이기
 cell-start = 시작
 presets = 격자 프리셋
 presets-about = 오버뷰에서 격자 단추를 길게 누르거나 오른쪽 클릭해 저장하고 불러온다. 이름은 고친 뒤 ✓로 바꾼다
@@ -489,18 +489,18 @@ presets-name = 이름
 presets-none = 저장한 프리셋이 없다
 presets-remove = 지우기
 presets-failed = 프리셋을 바꾸지 못했다
-workspaces-names = 칸 이름
-workspaces-names-about-grid = 오버뷰의 칸 목록에 보인다. 왼쪽 위 칸부터 줄마다 차례로 붙고(Mod+숫자와 같은 차례), 비워 두면 "칸 N"이다.
-workspaces-name-cell = 칸 { $n } · { $row }줄 { $column }번째
-workspaces-grid = 격자
-workspaces-grid-n = 격자 { $n }
-workspaces-grid-about = 이름을 고칠 격자. 지금 없는 격자의 이름도 적어 둘 수 있다
-workspaces-grid-size = 크기
-workspaces-grid-size-about = 이 격자만의 열 수와 줄 수. 기본은 위의 줄 수와 열 수다. 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다
+grid-page-names = 칸 이름
+grid-page-names-about-grid = 오버뷰의 칸 목록에 보인다. 왼쪽 위 칸부터 줄마다 차례로 붙고(Mod+숫자와 같은 차례), 비워 두면 "칸 N"이다.
+grid-page-name-cell = 칸 { $n } · { $row }줄 { $column }번째
+grid-page-grid = 격자
+grid-page-grid-n = 격자 { $n }
+grid-page-grid-about = 이름을 고칠 격자. 지금 없는 격자의 이름도 적어 둘 수 있다
+grid-page-grid-size = 크기
+grid-page-grid-size-about = 이 격자만의 열 수와 줄 수. 기본은 위의 줄 수와 열 수다. 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다
 grid-each = 격자마다
 grid-each-about = 크기를 따로 정할 격자. 지금 없는 격자도 고를 수 있다
-workspaces-size = { $columns }열 × { $rows }줄
-workspaces-size-default = 기본 ({ $size })
+grid-page-size = { $columns }열 × { $rows }줄
+grid-page-size-default = 기본 ({ $size })
 
 ## 사운드
 

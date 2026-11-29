@@ -489,8 +489,8 @@ mouse-edge-continue = Scrolling at the Touchpad's Edge
 
 ## Workspaces
 
-workspaces-login = At Login
-workspaces-moves = Showing Moves
+grid-page-login = At Login
+grid-page-moves = Showing Moves
 cell-start = Start
 presets = Grid Presets
 presets-about = Saved and brought back by holding or right clicking a grid's button in the overview. Edit a name and press ✓ to rename it
@@ -498,18 +498,18 @@ presets-name = Name
 presets-none = No presets saved
 presets-remove = Remove
 presets-failed = Could not change the preset
-workspaces-names = Cell Names
-workspaces-names-about-grid = Shown in the overview's list of cells. They go row by row from the top-left cell (the order of Mod+number); empty ones read “Cell N”.
-workspaces-name-cell = Cell { $n } · row { $row }, column { $column }
-workspaces-grid = Grid
-workspaces-grid-n = Grid { $n }
-workspaces-grid-about = The grid whose names to edit. Grids that don't exist yet can have names too
-workspaces-grid-size = Size
-workspaces-grid-size-about = This grid's own columns × rows
+grid-page-names = Cell Names
+grid-page-names-about-grid = Shown in the overview's list of cells. They go row by row from the top-left cell (the order of Mod+number); empty ones read “Cell N”.
+grid-page-name-cell = Cell { $n } · row { $row }, column { $column }
+grid-page-grid = Grid
+grid-page-grid-n = Grid { $n }
+grid-page-grid-about = The grid whose names to edit. Grids that don't exist yet can have names too
+grid-page-grid-size = Size
+grid-page-grid-size-about = This grid's own columns × rows
 grid-each = Each Grid
 grid-each-about = The grid to give a size of its own. A grid not there now can be picked too
-workspaces-size = { $columns } × { $rows }
-workspaces-size-default = Default ({ $size })
+grid-page-size = { $columns } × { $rows }
+grid-page-size-default = Default ({ $size })
 
 ## Sound
 

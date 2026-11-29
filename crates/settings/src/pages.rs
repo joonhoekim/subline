@@ -612,7 +612,7 @@ pub static PAGES: &[Page] = &[
                 keys: &["grid.start"],
             },
             Group {
-                title: || tr!("workspaces-moves"),
+                title: || tr!("grid-page-moves"),
                 keys: &[
                     "moves.map",
                     "moves.map_ms",
@@ -979,7 +979,7 @@ pub static PAGES: &[Page] = &[
                 keys: &["launch.terminal", "launch.raise"],
             },
             Group {
-                title: || tr!("workspaces-login"),
+                title: || tr!("grid-page-login"),
                 keys: &["session.restore", "session.reopen_wait"],
             },
         ],
