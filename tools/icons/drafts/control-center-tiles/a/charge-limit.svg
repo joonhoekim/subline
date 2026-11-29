@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
-<g fill="#2e3436">
-<path fill-rule="evenodd" d="M2.500 3.500h9.500A1.500 1.500 0 0 1 13.500 5v6A1.500 1.500 0 0 1 12 12.500H2.500A1.500 1.500 0 0 1 1 11V5A1.500 1.500 0 0 1 2.500 3.500ZM2.500 5v6H12V5Z" opacity="0.5"/>
-<path d="M14 6.500h0.500A0.500 0.500 0 0 1 15 7v2A0.500 0.500 0 0 1 14.500 9.500H14Z" opacity="0.5"/>
-<path d="M2.500 5H8.500V11H2.500Z"/>
-<rect x="9" y="1.500" width="2" height="13" rx="1"/></g>
-</svg>

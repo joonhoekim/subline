@@ -2,39 +2,38 @@
 
 a touch-first Wayland compositor, after mainline
 
-subline은 8.8인치 태블릿 Lenovo Legion Tab Y700 5세대(Y705)를 위한 Wayland 컴포지터다. Smithay(Rust) 기반이고,
-손가락을 1:1로 따라오는 제스처와, 화면 크기의 칸들이 놓인 격자(칸 안의 창은 칸을 나눈 타일)를 중심으로 설계한다.
+subline은 터치 우선 Wayland 컴포지터다. 셸 제스처는 손가락을 1:1로 따라오고, 창은 화면 크기의 칸들이 놓인 격자에 놓이며 칸 안의 창은 칸을 나눈 타일이다. 상단 바, 독, 홈, 오버뷰, 화상 키보드, 잠금 화면 같은 셸을 컴포지터 안에 둔다. [Smithay](https://github.com/Smithay/smithay)(Rust) 위에 짓는다.
 
-이름에는 두 뜻이 있다. 메인라이닝(mainline) 뒤에 남은 사용자 경험을 채우는 "부(sub) 라인"이고,
-처음 설계에서 창들이 이어져 있던 가로 리본이라는 하나의 선(line)이다(지금은 격자다).
+이름은 메인라이닝(mainlining)에서 왔다. 기기가 메인라인 커널로 돌게 된 뒤에도 남는 사용자 경험의 아쉬움을 채우는 프로젝트라, 주(main) 라인 말고 부(sub) 라인도 필요하다는 장난스러운 발상이다.
 
-- 설계: [docs/design.md](docs/design.md) (v1.2)
-- 코드 구조: [docs/architecture.md](docs/architecture.md)
-- 설치(Debian, NixOS): [docs/install.md](docs/install.md)
-- 에이전트 규칙과 개발 루프: [AGENTS.md](AGENTS.md)
+## 기준 기기
 
-## 구조
+8.8인치 태블릿 Lenovo Legion Tab Y700 5세대(Y705)를 기준으로 만든다. Surface Pro 같은 투인원과, 키보드·마우스가 붙은 데스크톱(모니터 여럿)에서도 쓴다.
 
-| 크레이트 | 역할 | Smithay 의존 |
-| --- | --- | --- |
-| `crates/gesture` | 제스처 상태기계, 속도 추정, 스프링 | 없음 |
-| `crates/hangul` | 2벌식 오토마타 | 없음 |
-| `crates/osk-layout` | 키 배치, 히트 테스트 | 없음 |
-| `crates/config` | knob 스키마, 검증, 마이그레이션 | 없음 |
-| `crates/ipc` | IPC 메시지 타입과 클라이언트 소켓 ([셸 인터페이스](docs/design/ipc.md)) | 없음 |
-| `crates/sysinfo` | /proc·sysfs 읽기 (CPU, 메모리, 디스크, 네트워크, 온도, 배터리, 밝기, GPU) | 없음 |
-| `crates/compositor` | 백엔드, 프로토콜, 셸, 렌더 (바이너리 `subline`) | 있음 |
-| `crates/settings` | GTK4 설정 앱 (바이너리 `subline-settings`) | 없음 |
+## 지금 상태
+
+개인 프로젝트이고 실험적이다. 한 사람이 자기 기기에서 쓰려고 만들고, 설정 형식과 IPC는 예고 없이 바뀐다. 문서는 한국어다.
+
+## 문서
+
+- [설계](docs/design.md): 원칙과 설계 문서의 지도
+- [코드 구조](docs/architecture.md): 크레이트, 컴포지터의 층, 상태 모델
+- [시험과 검증](docs/testing.md)
+- [설치](docs/install.md): Debian·Ubuntu와 NixOS
+- [AGENTS.md](AGENTS.md): 이 레포에서 일하는 에이전트를 위한 규칙과 개발 루프
 
 ## 빌드
 
-태블릿(Debian 13 arm64)에서 네이티브로 빌드한다. 필요한 패키지:
+Rust 1.95 이상이 필요하다. Debian·Ubuntu에서는:
 
-    apt install -t trixie-backports pkg-config libinput-dev libgbm-dev libseat-dev libudev-dev \
-        libxkbcommon-dev libwayland-dev libdrm-dev libegl-dev libgles-dev libpixman-1-dev libdisplay-info-dev
+    sudo apt install pkg-config libinput-dev libgbm-dev libegl-dev libdrm-dev libxkbcommon-dev \
+        libpixman-1-dev libseat-dev libudev-dev libwayland-dev libgtk-4-dev libadwaita-1-dev
+    cargo build -p subline -p subline-settings
 
-Mesa가 backports에서 왔으면 `libgbm-dev`도 backports에서 받아야 Mesa가 내려가지 않는다.
+NixOS에서는 레포의 `flake.nix`로 짓거나(`nix build`), `nix develop`의 셸에서 `cargo build`한다. 세션으로 깔고 로그인 화면에 넣는 것은 [설치](docs/install.md)에 있다.
 
-    cargo build
+시험은 `cargo test --workspace`다. 컴포지터의 시험은 진짜 `subline --headless`를 띄워 IPC와 Wayland 클라이언트로 몬다.
 
-NixOS는 레포의 `flake.nix`로 짓는다([설치](docs/install.md)).
+## 라이선스
+
+GPL-3.0-or-later. [LICENSE](LICENSE)를 본다.
