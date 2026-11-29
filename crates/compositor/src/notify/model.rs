@@ -21,6 +21,8 @@ use crate::{
 pub(super) const REVEAL_SETTLED: f64 = 0.002;
 pub(super) const BANNER_TIME: Duration = Duration::from_secs(5);
 pub(super) const KEPT: usize = 50;
+/// Progress notes kept; past it the oldest go, as expired.
+pub(super) const ONGOING_KEPT: usize = 16;
 
 pub struct Note {
     pub id: u32,
@@ -40,6 +42,8 @@ pub struct Note {
     pub(super) resident: bool,
     /// The shell's own warning: its banner shows while quiet, and goes by itself.
     pub(super) urgent: bool,
+    /// How far along, in percent: something under way, kept apart from the list.
+    pub(super) progress: Option<u8>,
     pub(super) expires: Option<Instant>,
     pub(super) arrived: Instant,
     /// When it came on the device's clock, seconds since the epoch.
@@ -68,6 +72,9 @@ impl Note {
 pub struct Notes {
     /// Newest first.
     pub list: Vec<Note>,
+    /// Notes telling how far something under way is, in the order they came: neither counted
+    /// nor grouped with the list, nor cleared with it.
+    pub ongoing: Vec<Note>,
     pub(super) banner: Option<Banner>,
     /// A banner on its way up and out: one another came after, or whose note went.
     pub(super) leaving: Option<Leaving>,
@@ -90,6 +97,16 @@ pub(super) struct Leaving {
     pub(super) reveal: Reveal,
 }
 
+/// Where a note went in.
+pub(super) enum Added {
+    /// At the top of the list; those past the kept number went and are here.
+    Listed(Vec<Note>),
+    /// Among the ongoing, new there; the oldest past the kept number went and are here.
+    Ongoing(Vec<Note>),
+    /// In place of the ongoing note with its id.
+    Changed,
+}
+
 /// How much one of the shell's own notes may interrupt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Level {
@@ -99,12 +116,45 @@ enum Level {
 }
 
 impl Notes {
-    /// `note` goes first, in place of one with its id; those past the kept number go and are
-    /// returned.
-    pub(super) fn add(&mut self, note: Note) -> Vec<Note> {
-        self.list.retain(|n| n.id != note.id);
-        self.list.insert(0, note);
-        self.list.split_off(KEPT.min(self.list.len()))
+    /// A note with progress takes the place of the ongoing one with its id, or goes after the
+    /// ongoing; any other goes first in the list, in place of one with its id.
+    pub(super) fn add(&mut self, mut note: Note) -> Added {
+        let ongoing = self.ongoing.iter().position(|n| n.id == note.id);
+        match (note.progress, ongoing) {
+            (Some(_), Some(at)) => {
+                let was = &mut self.ongoing[at];
+                note.x = std::mem::take(&mut was.x);
+                note.y = std::mem::take(&mut was.y);
+                *was = note;
+                Added::Changed
+            }
+            (Some(_), None) => {
+                self.list.retain(|n| n.id != note.id);
+                self.ongoing.push(note);
+                let over = self.ongoing.len().saturating_sub(ONGOING_KEPT);
+                Added::Ongoing(self.ongoing.drain(..over).collect())
+            }
+            (None, at) => {
+                if let Some(at) = at {
+                    self.ongoing.remove(at);
+                }
+                self.list.retain(|n| n.id != note.id);
+                self.list.insert(0, note);
+                Added::Listed(self.list.split_off(KEPT.min(self.list.len())))
+            }
+        }
+    }
+
+    /// Note `id`, in the list or among the ongoing.
+    pub(super) fn find(&self, id: u32) -> Option<&Note> {
+        self.list.iter().chain(&self.ongoing).find(|n| n.id == id)
+    }
+
+    pub(super) fn find_mut(&mut self, id: u32) -> Option<&mut Note> {
+        self.list
+            .iter_mut()
+            .chain(&mut self.ongoing)
+            .find(|n| n.id == id)
     }
 
     /// Whether a new note shows its banner: not while quiet unless it is critical, nor over a
@@ -198,10 +248,7 @@ impl Notes {
 
     pub(super) fn leaving_note(&self) -> Option<&Note> {
         let leaving = self.leaving.as_ref()?;
-        leaving
-            .note
-            .as_ref()
-            .or_else(|| self.list.iter().find(|n| n.id == leaving.id))
+        leaving.note.as_ref().or_else(|| self.find(leaving.id))
     }
 
     pub(super) fn leaving_note_mut(&mut self) -> Option<&mut Note> {
@@ -209,22 +256,50 @@ impl Notes {
         let id = leaving.id;
         match &mut leaving.note {
             Some(note) => Some(note),
-            None => self.list.iter_mut().find(|n| n.id == id),
+            None => self
+                .list
+                .iter_mut()
+                .chain(&mut self.ongoing)
+                .find(|n| n.id == id),
         }
     }
 
     pub(super) fn expired(&self, now: Instant) -> Vec<u32> {
         self.list
             .iter()
+            .chain(&self.ongoing)
             .filter(|n| n.expires.is_some_and(|e| e <= now))
             .map(|n| n.id)
             .collect()
+    }
+
+    /// How far the progress note `id` is swiped sideways.
+    pub(crate) fn ongoing_x(&self, id: u32, now: Instant) -> f64 {
+        self.ongoing
+            .iter()
+            .find(|n| n.id == id)
+            .map_or(0.0, |n| n.x.value(now))
+    }
+
+    /// The progress note `id` held by a finger `x` sideways.
+    pub(crate) fn ongoing_hold(&mut self, id: u32, x: f64) {
+        if let Some(note) = self.ongoing.iter_mut().find(|n| n.id == id) {
+            note.x.hold(x);
+        }
+    }
+
+    /// The progress note `id` sent `x` sideways: back with 0, off (and gone) with its width.
+    pub(crate) fn ongoing_send(&mut self, id: u32, x: f64, now: Instant, omega: f64) {
+        if let Some(note) = self.ongoing.iter_mut().find(|n| n.id == id) {
+            note.x.go(x, 0.0, now, omega);
+        }
     }
 
     /// The notes swiped all the way off.
     pub(super) fn swiped_off(&mut self, now: Instant, settled: f64) -> Vec<u32> {
         self.list
             .iter_mut()
+            .chain(&mut self.ongoing)
             .filter_map(|n| (n.x.settled(now, settled) && n.x.target != 0.0).then_some(n.id))
             .collect()
     }
@@ -266,6 +341,7 @@ impl Notes {
             || self
                 .list
                 .iter()
+                .chain(&self.ongoing)
                 .any(|n| n.x.motion.is_moving() || n.y.motion.is_moving())
     }
 }
@@ -307,6 +383,14 @@ pub(super) fn plain(text: &str) -> String {
 /// Where the page is, how tall it may be, how far scrolled, and the attention rows above it.
 pub(super) type LayoutKey = (Point<i32, Logical>, i32, u64, usize);
 
+/// What the arrows chose: an entry of the strip, a window waiting for attention, a note.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Chosen {
+    Strip(crate::panel::Spot),
+    Window(smithay::desktop::Window),
+    Note(u32),
+}
+
 /// A display's notification panel as it is shown and touched there.
 #[derive(Default)]
 pub struct NotesView {
@@ -319,13 +403,21 @@ pub struct NotesView {
     /// Taller than its cards need, after one went: the panel's bottom follows the cards up.
     pub(super) height: Slide,
     pub(super) layout: Memo<LayoutKey, Rc<PanelLayout>>,
-    /// What the arrows chose: an attention row, then the cards, in order.
-    pub(super) chosen: Option<usize>,
+    /// What the arrows chose, by what it is.
+    pub(super) chosen: Option<Chosen>,
     /// An attention row a finger swipes, and how far.
     pub(super) row_x: Option<(usize, f64)>,
 }
 
 impl NotesView {
+    /// What the arrows chose in the strip.
+    pub(crate) fn chosen_spot(&self) -> Option<crate::panel::Spot> {
+        match self.chosen {
+            Some(Chosen::Strip(spot)) => Some(spot),
+            Some(Chosen::Window(_) | Chosen::Note(_)) | None => None,
+        }
+    }
+
     /// The notes the finger swipes: its card, or its stack's.
     pub(super) fn swiped(&self, notes: &Notes) -> Vec<u32> {
         let Some(touch) = &self.touch else {
@@ -393,15 +485,21 @@ impl Subline {
     /// `reason` as the spec counts: 1 expired, 2 dismissed, 3 closed by the app.
     pub(super) fn notes_remove(&mut self, id: u32, reason: u32) {
         let now = Instant::now();
-        let was = self.notes_places(now);
-        let Some(at) = self.notes.list.iter().position(|n| n.id == id) else {
-            return;
+        let note = if let Some(at) = self.notes.ongoing.iter().position(|n| n.id == id) {
+            self.layouts_changed();
+            self.notes.ongoing.remove(at)
+        } else {
+            let was = self.notes_places(now);
+            let Some(at) = self.notes.list.iter().position(|n| n.id == id) else {
+                return;
+            };
+            let note = self.notes.list.remove(at);
+            self.layouts_changed();
+            if let Some(was) = was {
+                self.notes_slide_from(was);
+            }
+            note
         };
-        let note = self.notes.list.remove(at);
-        self.layouts_changed();
-        if let Some(was) = was {
-            self.notes_slide_from(was);
-        }
         self.notes
             .banner_gone(note, now, self.recognizer.config.spring_omega);
         self.notes_closed(id, reason);
@@ -519,6 +617,26 @@ impl Subline {
         self.notes_post_with(app, summary, body, icon, Vec::new(), None, Level::Critical);
     }
 
+    /// As `notes_alarm`, asking as `notes_post_asking` does.
+    pub fn notes_alarm_asking(
+        &mut self,
+        app: &str,
+        summary: &str,
+        body: &str,
+        actions: Vec<(String, String)>,
+        answer: fn(&mut Subline, &str),
+    ) {
+        self.notes_post_with(
+            app,
+            summary,
+            body,
+            None,
+            actions,
+            Some(answer),
+            Level::Critical,
+        );
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn notes_post_with(
         &mut self,
@@ -546,6 +664,7 @@ impl Subline {
             transient: false,
             resident: false,
             urgent: level == Level::Urgent,
+            progress: None,
             expires: None,
             arrived: now,
             came: subline_desktop::time::epoch(),
@@ -563,7 +682,7 @@ impl Subline {
     }
 
     pub fn notes_activate(&mut self, id: u32, key: Option<String>) {
-        let Some(note) = self.notes.list.iter().find(|n| n.id == id) else {
+        let Some(note) = self.notes.find(id) else {
             return;
         };
         let key = key.or_else(|| {
@@ -703,6 +822,22 @@ impl Subline {
         self.notes.animating() || self.panels().any(|p| p.notes.animating())
     }
 
+    /// The notes telling their progress, as the strip shows them.
+    pub fn notes_progress(&self) -> Vec<crate::ongoing::ProgressRow> {
+        self.notes
+            .ongoing
+            .iter()
+            .map(|n| crate::ongoing::ProgressRow {
+                id: n.id,
+                app: n.desktop.clone().or_else(|| n.icon.clone()),
+                summary: n.summary.clone(),
+                line: plain(&n.body).lines().next().unwrap_or_default().to_owned(),
+                percent: n.progress.unwrap_or(0),
+                action: n.buttons().next().cloned(),
+            })
+            .collect()
+    }
+
     pub fn notes_state(&self) -> (Vec<subline_ipc::Notification>, Option<u32>) {
         let list = self
             .notes
@@ -746,6 +881,7 @@ mod tests {
             transient: false,
             resident: false,
             urgent: false,
+            progress: None,
             expires: None,
             arrived: now,
             came: subline_desktop::time::epoch(),
@@ -766,19 +902,60 @@ mod tests {
     #[test]
     fn a_note_replaces_its_id_and_the_oldest_go_past_the_kept() {
         let mut notes = Notes::default();
+        let listed = |added| match added {
+            Added::Listed(gone) => gone,
+            Added::Ongoing(_) | Added::Changed => panic!("not listed"),
+        };
         for id in 0..KEPT as u32 {
-            assert!(notes.add(note(id, "a")).is_empty());
+            assert!(listed(notes.add(note(id, "a"))).is_empty());
         }
         let mut again = note(3, "b");
         again.summary = "again".into();
-        assert!(notes.add(again).is_empty());
+        assert!(listed(notes.add(again)).is_empty());
         assert_eq!(notes.list.len(), KEPT);
         assert_eq!(
             (notes.list[0].id, notes.list[0].summary.as_str()),
             (3, "again")
         );
-        let gone = notes.add(note(100, "a"));
+        let gone = listed(notes.add(note(100, "a")));
         assert_eq!(gone.iter().map(|n| n.id).collect::<Vec<_>>(), [0]);
+    }
+
+    #[test]
+    fn progress_is_kept_apart_and_changes_in_place_until_it_ends() {
+        let mut notes = Notes::default();
+        let progress = |id, percent| Note {
+            progress: Some(percent),
+            ..note(id, "a")
+        };
+        notes.add(note(1, "a"));
+        assert!(matches!(notes.add(progress(2, 10)), Added::Ongoing(_)));
+        assert!(matches!(notes.add(progress(3, 50)), Added::Ongoing(_)));
+        assert!(matches!(notes.add(progress(2, 40)), Added::Changed));
+        let ongoing = |notes: &Notes| {
+            notes
+                .ongoing
+                .iter()
+                .map(|n| (n.id, n.progress))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ongoing(&notes), [(2, Some(40)), (3, Some(50))], "in place");
+        assert_eq!(notes.list.len(), 1);
+        assert!(matches!(notes.add(note(2, "a")), Added::Listed(_)));
+        assert_eq!(ongoing(&notes), [(3, Some(50))]);
+        assert_eq!(
+            notes.list.iter().map(|n| n.id).collect::<Vec<_>>(),
+            [2, 1],
+            "done, it heads the list"
+        );
+        assert!(matches!(notes.add(progress(1, 5)), Added::Ongoing(_)));
+        assert_eq!(notes.list.iter().map(|n| n.id).collect::<Vec<_>>(), [2]);
+        assert_eq!(notes.find(1).and_then(|n| n.progress), Some(5));
+        for id in 10..10 + ONGOING_KEPT as u32 {
+            notes.add(progress(id, 1));
+        }
+        assert_eq!(notes.ongoing.len(), ONGOING_KEPT);
+        assert_eq!(notes.ongoing[0].id, 10, "the oldest went");
     }
 
     #[test]

@@ -322,6 +322,17 @@ impl Compositor {
             with_base(config.unwrap_or("version = 1\n")),
         )
         .unwrap();
+        // Screenshots, recordings and downloads go to the test's own directories, and the files
+        // tab lists only those; a test that sets HOME keeps them under it.
+        if !envs.iter().any(|(k, _)| *k == "HOME") {
+            let dirs = [
+                ("PICTURES", "Pictures"),
+                ("VIDEOS", "Videos"),
+                ("DOWNLOAD", "Downloads"),
+            ]
+            .map(|(name, sub)| format!("XDG_{name}_DIR=\"{}\"\n", dir.join(sub).display()));
+            fs::write(dir.join("user-dirs.dirs"), dirs.concat()).unwrap();
+        }
         let data = dir.join("data");
         fs::create_dir_all(data.join("applications")).unwrap();
         for i in 0..34 {
@@ -573,6 +584,42 @@ impl Compositor {
         })
         .rect;
         ((x + w / 2) as f64, (y + h / 2) as f64)
+    }
+
+    /// Where the open notifications panel's strip has `name` ("timer:3", "timer:3:pause", "more"),
+    /// once it does.
+    pub fn strip_rect(&self, name: &str) -> [i32; 4] {
+        wait_for(name, || {
+            self.state()
+                .panel_ongoing
+                .into_iter()
+                .find(|t| t.name == name)
+        })
+        .rect
+    }
+
+    /// A timer for `ms` that sounds and alerts as it ends, started over IPC: its id.
+    pub fn timer(&self, ms: u64) -> u32 {
+        let command = subline_ipc::CountdownCommand::Timer {
+            ms,
+            sound: true,
+            notify: true,
+        };
+        match self.send(Request::Countdown(command)) {
+            subline_ipc::Response::Timer(id) => id,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// Where the timer tab has `name` ("set:300", "plus:m", "start"), once it does.
+    pub fn timer_rect(&self, name: &str) -> [i32; 4] {
+        wait_for(name, || {
+            self.state()
+                .panel_timer
+                .into_iter()
+                .find(|t| t.name == name)
+        })
+        .rect
     }
 
     /// A point in the main display's logical pixels as a touch takes it.

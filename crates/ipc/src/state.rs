@@ -99,6 +99,31 @@ pub struct ButtonRect {
     pub rect: [i32; 4],
 }
 
+/// The files tab, rects x, y, width, height from the display's corner.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PanelFilesState {
+    /// The rows wholly in sight, newest first.
+    pub rows: Vec<FileRow>,
+    /// The open menu's rows: "open", "open-folder", "copy", "hide".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu: Vec<ButtonRect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileRow {
+    pub path: std::path::PathBuf,
+    pub name: String,
+    /// "screenshot", "screencast" or "download".
+    pub source: String,
+    /// The dim line: where it came from, how long ago, how big.
+    pub about: String,
+    /// It shows a thumbnail rather than its type's icon.
+    pub thumb: bool,
+    /// The arrows are on it.
+    pub chosen: bool,
+    pub rect: [i32; 4],
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChooserCard {
     pub target: ShareTarget,
@@ -237,6 +262,10 @@ pub struct ShellState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_input: Option<TextInputState>,
     pub notification_list: Vec<Notification>,
+    /// What is under way, in the order the panel pins it: the recording, the timers (least
+    /// left first), the stopwatch, notifications telling their progress.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ongoing: Vec<Ongoing>,
     /// The notification on the banner, while it is out.
     pub banner: Option<u32>,
     /// How many times home has been drawn anew, for checking that moving it does not redraw it.
@@ -266,13 +295,37 @@ pub struct ShellState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displays: Vec<DisplayGrid>,
     /// The notifications panel's tab on the focused display, kept while it is closed:
-    /// "notifications", "calendar", "monitor", "media" or "tray".
+    /// "notifications", "calendar", "timer", "monitor", "media", "files" or "tray".
     #[serde(default)]
     pub panel_tab: String,
     /// The notifications panel's tabs while it is open on the focused display, by their names
-    /// as `panel_tab` gives them; none while it has one tab.
+    /// as `panel_tab` gives them, each as much of it as is in sight where the header scrolls
+    /// (one out of sight is left out); none while it has one tab.
     #[serde(default)]
     pub panel_tabs: Vec<ButtonRect>,
+    /// The strip of what is under way on the open notifications panel: each row by its kind
+    /// and id ("timer:3", "stopwatch", "recording", "progress:12"), its buttons after it
+    /// ("timer:3:pause", "resume", "end", "stop", "action"), and "more".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panel_ongoing: Vec<ButtonRect>,
+    /// The timer tab's buttons and rows while it shows on the open panel: "set:300" (the time
+    /// set, in seconds), "chosen:m" (the line under the figures the arrows step: h, m, s),
+    /// "plus:h", "minus:s", "add:5", "sound" and "notify" (":on" after while on), "clear",
+    /// "start" (":dim" after while it starts nothing), then the rows and their buttons named as
+    /// in `panel_ongoing`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panel_timer: Vec<ButtonRect>,
+    /// The files tab while it shows on the open panel: its rows in sight and its menu's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_files: Option<PanelFilesState>,
+    /// The notifications panel on the focused display while it is out, x, y, width, height from
+    /// the display's corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_rect: Option<[i32; 4]>,
+    /// The top bar's chip of what is under way on the display at hand: what it reads, with
+    /// " +N" for the rest ("4:59 +1"), and where it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_bar_ongoing: Option<ButtonRect>,
     /// On how many displays the system tab is in sight (and so the monitor is read).
     #[serde(default)]
     pub monitor_watchers: usize,
@@ -866,6 +919,30 @@ pub struct Notification {
     pub app: String,
     pub summary: String,
     pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ongoing {
+    pub kind: OngoingKind,
+    /// The timer's or the notification's; 0 for the recording and the stopwatch.
+    pub id: u32,
+    /// What the row says it is: "Timer 5 min", a notification's summary.
+    pub text: String,
+    /// Seconds left on a timer, gone on the recording and the stopwatch; percent done of a
+    /// notification.
+    pub value: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OngoingKind {
+    Recording,
+    Timer,
+    Stopwatch,
+    /// A notification with a `value` hint.
+    Progress,
 }
 
 /// What fills the screen; work, starting work and managing work never share it.

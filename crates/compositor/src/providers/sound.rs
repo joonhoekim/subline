@@ -6,15 +6,27 @@ use std::{
     process::{Command, Stdio},
 };
 
-/// `name`'s file in the freedesktop theme, wherever the data directories have it.
+/// Sounds the freedesktop theme may not have, and the one it does that stands in.
+const STAND_INS: &[(&str, &str)] = &[(crate::feedback::TIME_UP, "complete")];
+
+/// `name`'s file in the freedesktop theme, wherever the data directories have it, or its
+/// stand-in's.
 fn theme_file(name: &str) -> Option<PathBuf> {
-    crate::desktop::data_dirs()
-        .into_iter()
-        .map(|dir| {
-            dir.join("sounds/freedesktop/stereo")
-                .join(format!("{name}.oga"))
-        })
-        .find(|p| p.is_file())
+    let find = |name: &str| {
+        crate::desktop::data_dirs()
+            .into_iter()
+            .map(|dir| {
+                dir.join("sounds/freedesktop/stereo")
+                    .join(format!("{name}.oga"))
+            })
+            .find(|p| p.is_file())
+    };
+    find(name).or_else(|| {
+        STAND_INS
+            .iter()
+            .find(|(n, _)| *n == name)
+            .and_then(|(_, stand_in)| find(stand_in))
+    })
 }
 
 /// Plays `name` with pw-play, or the program `SUBLINE_SOUND_CMD` names, given the file; without

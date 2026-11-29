@@ -214,6 +214,38 @@ pub enum Request {
     ClipboardPick(usize),
     /// Where the compositor's memory is, now.
     Mem,
+    /// The timers and the stopwatch, as the timer tab works them; the state's `ongoing` lists
+    /// them.
+    Countdown(CountdownCommand),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CountdownCommand {
+    /// A timer from now for this long, up to 99:59:59; answered with its id. What it does when
+    /// it ends is on unless said: not what the timer tab offers, so a script does the same
+    /// whatever was chosen there.
+    Timer {
+        ms: u64,
+        #[serde(default = "crate::response::on")]
+        sound: bool,
+        #[serde(default = "crate::response::on")]
+        notify: bool,
+    },
+    /// What the timer tab offers for the next timer it starts.
+    Ends {
+        sound: bool,
+        notify: bool,
+    },
+    /// Timer `id`, by the id `ongoing` gives it.
+    Pause(u32),
+    Resume(u32),
+    Cancel(u32),
+    /// From nothing, or on from where it was paused.
+    StopwatchStart,
+    StopwatchPause,
+    /// Back to nothing.
+    StopwatchReset,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

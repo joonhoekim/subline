@@ -145,6 +145,11 @@ impl Default for Power {
 }
 
 impl Power {
+    /// How far tests moved the policy's clock on.
+    pub fn ahead(&self) -> Duration {
+        self.ahead
+    }
+
     /// Neither dimmed nor off.
     pub fn screen_on(&self) -> bool {
         self.policy.screen == Screen::On && !self.display_off
@@ -294,7 +299,10 @@ impl Subline {
                     .handle(now, Event::IdleInhibit(inhibited), &self.power.knobs);
             self.power_do(fx);
         }
-        let suspend = self.portal.inhibits.suspend() || self.power.keep_awake;
+        // A sleeping machine cannot ring: idle sleep waits while a timer runs.
+        let suspend = self.portal.inhibits.suspend()
+            || self.power.keep_awake
+            || self.countdowns.model.running();
         if suspend != self.power.suspend_inhibited {
             self.power.suspend_inhibited = suspend;
             let fx =
@@ -354,6 +362,9 @@ impl Subline {
         self.power_do(fx);
         self.power_arm();
         self.brightness_claim_sync();
+        if event == Event::PrepareForSleep(false) {
+            self.countdowns_again();
+        }
     }
 
     fn power_do(&mut self, fx: Vec<Effect>) {
@@ -466,6 +477,7 @@ impl Subline {
             PowerHook::Advance { ms } => {
                 self.power.ahead += Duration::from_millis(ms);
                 self.power_event(Event::Tick);
+                self.countdowns_again();
                 self.lock_panel_idle();
             }
             PowerHook::PrepareForSleep(going) => self.power_event(Event::PrepareForSleep(going)),

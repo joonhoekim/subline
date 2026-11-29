@@ -324,45 +324,17 @@ impl Settings {
                     }
                     continue;
                 }
-                if key == "dock.pinned" {
-                    match value.as_array() {
-                        Some(apps) => {
-                            for app in apps {
-                                match app.as_str().map(str::trim) {
-                                    Some(id)
-                                        if !id.is_empty()
-                                            && !settings.dock_pinned.iter().any(|p| p == id) =>
-                                    {
-                                        settings.dock_pinned.push(id.to_owned())
-                                    }
-                                    Some(_) => {}
-                                    None => warnings.push(tr!("warning-pinned-app-not-string")),
-                                }
-                            }
-                        }
-                        None => warnings.push(tr!("warning-not-string-list", key = "dock.pinned")),
-                    }
-                    continue;
-                }
-                if key == "home.hidden" {
-                    match value.as_array() {
-                        Some(apps) => {
-                            for app in apps {
-                                match app.as_str().map(str::trim) {
-                                    Some(id)
-                                        if !id.is_empty()
-                                            && !settings.home_hidden.iter().any(|h| h == id) =>
-                                    {
-                                        settings.home_hidden.push(id.to_owned())
-                                    }
-                                    Some(_) => {}
-                                    None => warnings
-                                        .push(tr!("warning-not-string-list", key = "home.hidden")),
-                                }
-                            }
-                        }
-                        None => warnings.push(tr!("warning-not-string-list", key = "home.hidden")),
-                    }
+                let list = match key.as_str() {
+                    "dock.pinned" => Some(&mut settings.dock_pinned),
+                    "home.hidden" => Some(&mut settings.home_hidden),
+                    _ => None,
+                };
+                if let Some(list) = list {
+                    let item = match key.as_str() {
+                        "dock.pinned" => tr!("warning-pinned-app-not-string"),
+                        _ => tr!("warning-not-string-list", key = key.as_str()),
+                    };
+                    string_list(list, &key, &value, &item, &mut warnings);
                     continue;
                 }
                 if let Some(which) = key
@@ -623,6 +595,30 @@ impl Settings {
         match self.values.get(key) {
             Some(Value::Text(v)) => v,
             _ => panic!("no text setting {key}"),
+        }
+    }
+}
+
+/// The strings of `value` added to `list`, trimmed, the empty and the repeated left out; `item`
+/// warned of for what is not a string, and a warning where it is no list.
+fn string_list(
+    list: &mut Vec<String>,
+    key: &str,
+    value: &toml::Value,
+    item: &str,
+    warnings: &mut Vec<String>,
+) {
+    let Some(entries) = value.as_array() else {
+        warnings.push(tr!("warning-not-string-list", key = key));
+        return;
+    };
+    for entry in entries {
+        match entry.as_str().map(str::trim) {
+            Some(text) if !text.is_empty() && !list.iter().any(|l| l == text) => {
+                list.push(text.to_owned())
+            }
+            Some(_) => {}
+            None => warnings.push(item.to_owned()),
         }
     }
 }

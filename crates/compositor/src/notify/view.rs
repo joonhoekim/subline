@@ -3,7 +3,7 @@ use std::{rc::Rc, time::Instant};
 use smithay::utils::{Logical, Point, Rectangle, Size};
 use subline_i18n::tr;
 
-use super::{Note, Notes, groups};
+use super::{Chosen, Note, Notes, groups};
 use crate::look::{Role, role};
 use crate::theme::{ROW, SPACE_L, SPACE_M, SPACE_S, SPACE_XS};
 use crate::{
@@ -56,9 +56,11 @@ pub(super) struct PanelLayout {
     pub(super) top: i32,
 }
 
-/// What the arrows go through: the attention rows, then the cards a finger can take.
+/// What the arrows go through: the strip of what is under way, the attention rows, then the
+/// cards a finger can take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pick {
+    Strip(crate::panel::Spot),
     Row(usize),
     /// Its place in the layout's cards.
     Card(usize),
@@ -77,13 +79,11 @@ impl PanelLayout {
         .collect()
     }
 
-    pub(super) fn pick_rect(&self, pick: Pick) -> Rectangle<i32, Logical> {
-        match pick {
-            Pick::Row(i) => self.rows[i],
-            Pick::Card(i) => self.cards[i]
-                .hit
-                .unwrap_or(Rectangle::new(self.cards[i].at, self.cards[i].layout.size)),
-        }
+    /// Where card `i` takes a finger.
+    pub(super) fn card_rect(&self, i: usize) -> Rectangle<i32, Logical> {
+        self.cards[i]
+            .hit
+            .unwrap_or(Rectangle::new(self.cards[i].at, self.cards[i].layout.size))
     }
 }
 
@@ -376,26 +376,43 @@ where
     elements
 }
 
-/// A card's width on a display showing `view`.
+/// The notifications panel takes this much of the display's logical width, within
+/// `notes_width`'s bounds.
+const PANEL_SHARE: f64 = 0.4;
+/// The widest the notifications panel grows: a card's line no longer than this reads.
+const PANEL_MAX_W: i32 = 720;
+
+/// A card's width in the notifications panel on a display showing `view`.
 pub(super) fn note_w(view: Rectangle<i32, Logical>) -> i32 {
+    notes_width(view) - 2 * LIST_PAD
+}
+
+/// A banner's width on a display showing `view`: a card's as the narrowest panel has it.
+pub(super) fn banner_w(view: Rectangle<i32, Logical>) -> i32 {
     NOTE_W.min(view.size.w - 2 * LIST_PAD)
 }
 
-/// The notifications panel's width on a display showing `view`, which its other tabs share.
+/// The notifications panel's width on a display showing `view`, which its other tabs share:
+/// `PANEL_SHARE` of the logical width (what `display.scale` leaves), from a card of `NOTE_W`
+/// to `PANEL_MAX_W`, and never wider than the display.
 pub fn notes_width(view: Rectangle<i32, Logical>) -> i32 {
-    note_w(view) + 2 * LIST_PAD
+    let w = view.size.w;
+    let least = NOTE_W + 2 * LIST_PAD;
+    ((PANEL_SHARE * w as f64).round() as i32)
+        .clamp(least, PANEL_MAX_W)
+        .min(w)
 }
 
-/// The banner on the display `cx` is made for: the note, where it is, its card.
+/// The banner on the display `cx` is made for: its note's id, where it is, its card.
 pub(super) fn banner_layout(
     cx: &Cx,
     notes: &Notes,
     paint: &mut Paint,
-) -> Option<(usize, Rectangle<i32, Logical>, CardLayout)> {
+) -> Option<(u32, Rectangle<i32, Logical>, CardLayout)> {
     let banner = notes.banner.as_ref()?;
-    let index = notes.list.iter().position(|n| n.id == banner.id)?;
-    let (rect, layout) = banner_place(cx, &notes.list[index], banner.reveal.value(cx.frame), paint);
-    Some((index, rect, layout))
+    let note = notes.find(banner.id)?;
+    let (rect, layout) = banner_place(cx, note, banner.reveal.value(cx.frame), paint);
+    Some((banner.id, rect, layout))
 }
 
 /// Where a banner showing `note` stands, `reveal` of the way down.
@@ -406,7 +423,7 @@ fn banner_place(
     paint: &mut Paint,
 ) -> (Rectangle<i32, Logical>, CardLayout) {
     let view = cx.viewport;
-    let width = note_w(view);
+    let width = banner_w(view);
     let layout = card_layout(note, paint, width, BANNER_LINES);
     let home_y = view.loc.y + cx.insets.top + LIST_PAD / 2;
     let y = home_y - ((1.0 - reveal) * (home_y + layout.size.h) as f64).round() as i32;
@@ -608,6 +625,37 @@ impl crate::panel::Panel {
         }
     }
 
+    /// What the arrows go through: the strip's entries first.
+    pub(super) fn notes_picks(&self, cx: &Cx, kit: &PageKit, layout: &PanelLayout) -> Vec<Pick> {
+        (0..self.strip_count(cx, kit))
+            .filter_map(|i| self.strip_spot(cx, kit, i))
+            .map(Pick::Strip)
+            .chain(layout.picks())
+            .collect()
+    }
+
+    /// What `pick` is, as the arrows' choice keeps it while the list changes around it.
+    pub(super) fn notes_chosen_of(kit: &PageKit, layout: &PanelLayout, pick: Pick) -> Chosen {
+        match pick {
+            Pick::Strip(spot) => Chosen::Strip(spot),
+            Pick::Row(i) => Chosen::Window(kit.attention[i].window.clone()),
+            Pick::Card(i) => Chosen::Note(kit.notes.list[layout.cards[i].index].id),
+        }
+    }
+
+    /// Where among `picks` the arrows' choice is, while it is still there.
+    pub(super) fn notes_chosen_at(
+        &self,
+        kit: &PageKit,
+        layout: &PanelLayout,
+        picks: &[Pick],
+    ) -> Option<usize> {
+        let chosen = self.notes.chosen.as_ref()?;
+        picks
+            .iter()
+            .position(|p| Self::notes_chosen_of(kit, layout, *p) == *chosen)
+    }
+
     /// The notifications page as it stands at `now`: its rectangle and its layout.
     pub(super) fn notes_now(
         &mut self,
@@ -638,25 +686,12 @@ impl crate::panel::Panel {
         let scale = draw.scale;
         let scroll = self.notes.scroll.value(cx.frame);
         let layout = self.notes_layout(cx, kit, draw.paint, panel.loc, panel.size.h, scroll);
+        let picks = self.notes_picks(cx, kit, &layout);
         let chosen = self
-            .notes
-            .chosen
-            .and_then(|c| layout.picks().get(c).copied());
+            .notes_chosen_at(kit, &layout, &picks)
+            .and_then(|c| picks.get(c).copied());
         let mid = |h: i32| (LIST_HEADER - h) / 2;
-        let ring = |draw: &mut Draw<R>, rect: Rectangle<i32, Logical>| {
-            let rect = Rectangle::<i32, Logical>::new(
-                (rect.loc.x - CHOSEN_RING, rect.loc.y - CHOSEN_RING).into(),
-                (rect.size.w + 2 * CHOSEN_RING, rect.size.h + 2 * CHOSEN_RING).into(),
-            );
-            draw.paint
-                .rounded(
-                    rect.size,
-                    crate::parts::radius(RADIUS) + CHOSEN_RING,
-                    pal().accent,
-                    scale,
-                )
-                .shell(&mut *draw.renderer, rect.loc, scale, 1.0)
-        };
+        let ring = chosen_ring;
         if !layout.rows.is_empty() {
             let title = draw
                 .paint
@@ -833,7 +868,7 @@ impl crate::panel::Panel {
                 }
             }
             if chosen == Some(Pick::Card(k)) {
-                parts.extend(ring(draw, layout.pick_rect(Pick::Card(k))));
+                parts.extend(ring(draw, layout.card_rect(k)));
             }
             shown(&mut elements, extent, parts);
         }
@@ -856,10 +891,12 @@ impl Subline {
         self.parts(here, |p| {
             let mut elements = Vec::new();
             let stamps = p.notes.stamps;
-            if let Some((index, rect, layout)) = banner_layout(&p.cx, p.notes, p.paint) {
-                let alpha = fade(p.notes.list[index].x.value(p.cx.frame), rect.size.w);
+            if let Some((id, rect, layout)) = banner_layout(&p.cx, p.notes, p.paint)
+                && let Some(note) = p.notes.find_mut(id)
+            {
+                let alpha = fade(note.x.value(p.cx.frame), rect.size.w);
                 elements.extend(card_elements(
-                    &mut p.notes.list[index],
+                    note,
                     stamps,
                     &mut crate::surfaces::draw!(p, renderer, scale),
                     p.cx.frame,
@@ -991,7 +1028,29 @@ where
     elements
 }
 
-pub(super) fn fade(x: f64, width: i32) -> f32 {
+/// The arrows' choice: a ring around `rect`.
+pub(crate) fn chosen_ring<R>(
+    draw: &mut Draw<R>,
+    rect: Rectangle<i32, Logical>,
+) -> Option<ShellElement<R>>
+where
+    R: crate::bake::Bake,
+{
+    let rect = Rectangle::<i32, Logical>::new(
+        (rect.loc.x - CHOSEN_RING, rect.loc.y - CHOSEN_RING).into(),
+        (rect.size.w + 2 * CHOSEN_RING, rect.size.h + 2 * CHOSEN_RING).into(),
+    );
+    draw.paint
+        .rounded(
+            rect.size,
+            crate::parts::radius(RADIUS) + CHOSEN_RING,
+            pal().accent,
+            draw.scale,
+        )
+        .shell(&mut *draw.renderer, rect.loc, draw.scale, 1.0)
+}
+
+pub(crate) fn fade(x: f64, width: i32) -> f32 {
     (1.0 - x.abs() / width as f64).clamp(0.0, 1.0) as f32
 }
 
@@ -1000,6 +1059,22 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn the_panel_takes_a_share_of_the_logical_width_within_its_bounds() {
+        let w = |w: i32| notes_width(Rectangle::from_size((w, 900).into()));
+        assert_eq!(w(952), 504, "the narrowest panel, as it always was");
+        assert_eq!(w(400), 400, "no wider than the display");
+        assert_eq!(w(1280), 512);
+        assert_eq!(w(1520), 608);
+        assert_eq!(w(1920), 720);
+        assert_eq!(w(3840), 720, "no wider than a line reads");
+        assert_eq!(
+            note_w(Rectangle::from_size((1520, 900).into())),
+            608 - 2 * LIST_PAD
+        );
+        assert_eq!(banner_w(Rectangle::from_size((1920, 900).into())), NOTE_W);
+    }
 
     #[test]
     fn age_in_words() {

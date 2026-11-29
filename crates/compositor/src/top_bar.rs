@@ -38,6 +38,10 @@ const TRAY_DOT: i32 = 8;
 const TRAY_HIT: i32 = 10;
 /// "+k" for the display's grids left out.
 const MORE_W: i32 = 24;
+/// The chip's small picture.
+const CHIP_ICON: i32 = 14;
+/// The most the chip's "+N" tells.
+const CHIP_MORE: usize = 9;
 
 pub struct TopBarLayout {
     /// Home's circle, filled while home is shown.
@@ -49,6 +53,8 @@ pub struct TopBarLayout {
     pub icons: Vec<TopBarIcon>,
     /// Columns cut off at either end.
     pub more: (bool, bool),
+    /// What is under way, before the count; it keeps its place as the count does.
+    pub chip: Option<Rectangle<i32, Logical>>,
     /// Keeps its place while the panel comes out over it, so nothing moves under the finger.
     pub count: Option<(Rectangle<i32, Logical>, usize)>,
     /// After the count, while a tray item asks for attention.
@@ -349,6 +355,19 @@ pub struct TopBarFacts {
     pub waiting: Vec<Window>,
     /// The tiles still without their window, with their apps.
     pub coming: Vec<(u64, String)>,
+    /// What is under way, while `top_bar.ongoing` shows it.
+    pub chip: Option<crate::ongoing::Chip>,
+}
+
+/// How wide the chip is: as its widest reading needs, so it keeps its width as the time goes.
+fn chip_w(paint: &mut crate::text::Paint) -> i32 {
+    let text = crate::ongoing::chip_widest()
+        .iter()
+        .map(|t| crate::draw::tabular_width(paint, t, FONT_SMALL))
+        .max()
+        .unwrap_or(0);
+    let more = crate::draw::tabular_width(paint, &format!("+{CHIP_MORE}"), FONT_SMALL);
+    SPACE_S + CHIP_ICON + SPACE_XS + text + SPACE_XS + more + SPACE_S
 }
 
 impl TopBar {
@@ -358,6 +377,7 @@ impl TopBar {
         cx: &Cx,
         facts: &TopBarFacts,
         (status_w, monitor_w, clip): (i32, i32, Option<(i32, i32)>),
+        chip_w: i32,
     ) -> TopBarLayout {
         let view = cx.viewport;
         let layout = cx.layout;
@@ -392,6 +412,8 @@ impl TopBar {
             0
         };
         let count_gap = if count_w > 0 { 2 * SPACE_S } else { 0 };
+        let chip_w = if facts.chip.is_some() { chip_w } else { 0 };
+        let chip_gap = if chip_w > 0 { 2 * SPACE_S } else { 0 };
         let ws = &layout.cells()[layout.current_cell()];
         let windows: &[Tile] = if cx.settings.flag("top_bar.window_icons") {
             ws.windows()
@@ -404,7 +426,15 @@ impl TopBar {
             .any(|w| !windows.iter().any(|t| t.window() == Some(w)));
         let dot = facts.attention || away;
         let dot_w = if dot { TRAY_DOT + 2 * SPACE_S } else { 0 };
-        let room = (status.loc.x - left_end - 4 * SPACE_L - count_w - count_gap - dot_w).max(0);
+        let room = (status.loc.x
+            - left_end
+            - 4 * SPACE_L
+            - chip_w
+            - chip_gap
+            - count_w
+            - count_gap
+            - dot_w)
+            .max(0);
         let fit = ((room + SPACE_S) / (ICON + SPACE_S)).max(1) as usize;
         let active = ws.active_tile();
         let first = active
@@ -413,19 +443,30 @@ impl TopBar {
         let shown_cols = &windows[first..windows.len().min(first + fit)];
         let n = shown_cols.len() as i32;
         let width = n * ICON + (n - 1).max(0) * SPACE_S;
-        let gap = if n > 0 { count_gap } else { 0 };
-        let left = view.loc.x + (view.size.w - width - gap - count_w - dot_w) / 2;
+        // Each of the chip and the count after what is before it, a gap between.
+        let lead = |x: i32| if x > 0 { x + 2 * SPACE_S } else { x };
+        let chip_x = lead(width);
+        let chip_end = if chip_w > 0 { chip_x + chip_w } else { width };
+        let count_x = lead(chip_end);
+        let group = if count_w > 0 {
+            count_x + count_w
+        } else {
+            chip_end
+        };
+        let left = view.loc.x + (view.size.w - group - dot_w) / 2;
+        let chip = (chip_w > 0)
+            .then(|| Rectangle::new((left + chip_x, boxes_y).into(), (chip_w, BOX).into()));
         let count = (count_w > 0).then(|| {
             (
-                Rectangle::new((left + width + gap, boxes_y).into(), (count_w, BOX).into()),
+                Rectangle::new((left + count_x, boxes_y).into(), (count_w, BOX).into()),
                 notes,
             )
         });
-        let after = left + width + gap + count_w;
+        let after = left + group;
         let tray = dot.then(|| {
             Rectangle::new(
                 (
-                    after + if n > 0 || count_w > 0 { 2 * SPACE_S } else { 0 },
+                    after + if group > 0 { 2 * SPACE_S } else { 0 },
                     view.loc.y + (TOP_BAR_H - TRAY_DOT) / 2,
                 )
                     .into(),
@@ -452,6 +493,10 @@ impl TopBar {
             (Some(a), Some(b)) => (a.rect.loc.x as f64, (b.rect.loc.x + ICON) as f64),
             _ => (center, center),
         };
+        let (from, to) = match chip {
+            Some(r) => (from.min(r.loc.x as f64), (r.loc.x + r.size.w) as f64),
+            None => (from, to),
+        };
         let (from, to) = match count {
             Some((r, _)) => (from.min(r.loc.x as f64), (r.loc.x + r.size.w) as f64),
             None => (from, to),
@@ -471,6 +516,7 @@ impl TopBar {
             cells,
             icons,
             more,
+            chip,
             count,
             tray,
             grid: badge,
@@ -495,6 +541,7 @@ impl TopBar {
             facts
                 .status
                 .width(paint, crate::status::room(cx.viewport.size.w)),
+            chip_w(paint),
         )
     }
 
@@ -557,6 +604,12 @@ impl TopBar {
             .filter(|(d, _)| *d <= (ICON + SPACE_S) as f64 / 2.0)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, w)| w.clone())
+    }
+
+    pub fn chip_at(layout: &TopBarLayout, x: f64) -> bool {
+        layout
+            .chip
+            .is_some_and(|r| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&x))
     }
 
     pub fn count_at(layout: &TopBarLayout, x: f64) -> bool {
@@ -628,6 +681,11 @@ impl TopBar {
             return Some(TopBarClick::Tray);
         }
         if let TopZone::Center { x } = zone
+            && Self::chip_at(&layout, x)
+        {
+            return Some(TopBarClick::Ongoing);
+        }
+        if let TopZone::Center { x } = zone
             && Self::tile_at(&layout, x).is_none()
         {
             return Some(TopBarClick::Notifications);
@@ -665,6 +723,7 @@ impl TopBar {
             cx,
             facts,
             (status_w, monitor_w, crate::status::clipboard_at(&status)),
+            chip_w(paint),
         );
         self.monitor = layout.monitor.map(|r| (r.loc.x - view.loc.x, r.size.w));
         self.clipboard = layout.clipboard.map(|r| (r.loc.x - view.loc.x, r.size.w));
@@ -787,6 +846,17 @@ impl TopBar {
                 alpha,
             ));
         }
+        if let (Some(rect), Some(chip)) = (layout.chip.filter(|_| out < 1.0), &facts.chip) {
+            elements.extend(chip_elements(
+                paint,
+                icons,
+                renderer,
+                rect,
+                chip,
+                scale,
+                (1.0 - out) as f32,
+            ));
+        }
         if let Some(rect) = layout.tray.filter(|_| out < 1.0) {
             elements.extend(
                 paint
@@ -885,11 +955,80 @@ impl TopBar {
     }
 }
 
+/// The chip: its picture, what it reads in tabular digits, and "+N" at its right end, each in a
+/// place kept for it.
+fn chip_elements<R>(
+    paint: &mut crate::text::Paint,
+    icons: &mut crate::icons::Icons,
+    renderer: &mut R,
+    rect: Rectangle<i32, Logical>,
+    chip: &crate::ongoing::Chip,
+    scale: f64,
+    alpha: f32,
+) -> Vec<ShellElement<R>>
+where
+    R: crate::bake::Bake,
+{
+    use crate::ongoing::ChipMark;
+    let mut elements = Vec::new();
+    let icon = Rectangle::<i32, Logical>::new(
+        (rect.loc.x + SPACE_S, rect.loc.y + (BOX - CHIP_ICON) / 2).into(),
+        (CHIP_ICON, CHIP_ICON).into(),
+    );
+    let px = (CHIP_ICON as f64 * scale).round() as u32;
+    let found = match &chip.mark {
+        ChipMark::Timer => icons.named("alarm-symbolic", px).ready(),
+        ChipMark::Stopwatch => icons.named("preferences-system-time-symbolic", px).ready(),
+        ChipMark::App(app) => app.as_deref().and_then(|a| icons.get(a, px).ready()),
+    };
+    if let Some(i) = found {
+        elements.extend(i.shell(renderer, icon, scale, alpha));
+    }
+    let h = paint.label("0", FONT_SMALL, pal().white, scale).size.h;
+    let y = rect.loc.y + (BOX - h) / 2;
+    if chip.more > 0 {
+        let more = format!("+{}", chip.more.min(CHIP_MORE));
+        let w = crate::draw::tabular_width(paint, &more, FONT_SMALL);
+        elements.extend(crate::draw::tabular(
+            paint,
+            renderer,
+            crate::draw::Figures {
+                text: &more,
+                font: FONT_SMALL,
+                color: pal().dim_cool,
+            },
+            Point::from((rect.loc.x + rect.size.w - SPACE_S - w, y)),
+            scale,
+            alpha,
+        ));
+    }
+    elements.extend(crate::draw::tabular(
+        paint,
+        renderer,
+        crate::draw::Figures {
+            text: &chip.text,
+            font: FONT_SMALL,
+            color: pal().white,
+        },
+        Point::from((icon.loc.x + CHIP_ICON + SPACE_XS, y)),
+        scale,
+        alpha,
+    ));
+    elements.extend(
+        paint
+            .rounded(rect.size, BOX / 2, pal().raised, scale)
+            .shell(renderer, rect.loc, scale, alpha),
+    );
+    elements
+}
+
 /// What a click on the top bar does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TopBarClick {
     Left(Option<TopBarTarget>),
     Notifications,
+    /// The chip of what is under way: the notifications panel on the tab it keeps.
+    Ongoing,
     /// The tray's dot.
     Tray,
     /// The monitor's readings: a mouse opens the system tab, as a finger cannot.
@@ -961,6 +1100,11 @@ impl Subline {
             maps,
             attention: self.providers.tray.attention(),
             waiting: self.attention.clone(),
+            chip: self
+                .settings
+                .flag("top_bar.ongoing")
+                .then(|| crate::ongoing::chip(&self.ongoing_rows(self.frame)))
+                .flatten(),
             coming: self
                 .launched
                 .comings
@@ -1048,6 +1192,16 @@ impl Subline {
             }
             TopBarClick::Tray => {
                 self.panel_open_dot();
+                self.request_redraw();
+            }
+            TopBarClick::Ongoing => {
+                let open = !self.desk().shell.panel.is_open(PanelKind::Notifications);
+                self.displays.desk_mut().shell.panel.settle(
+                    PanelKind::Notifications,
+                    open,
+                    Instant::now(),
+                    self.recognizer.config.spring_omega,
+                );
                 self.request_redraw();
             }
             TopBarClick::Monitor
@@ -1177,6 +1331,39 @@ impl Subline {
     /// Within half a gap.
     pub fn top_bar_tile_at(&mut self, x: f64) -> Option<Tile> {
         TopBar::tile_at(&self.top_bar_layout_now()?, x)
+    }
+
+    pub fn top_bar_chip_at(&mut self, x: f64) -> bool {
+        self.top_bar_layout_now()
+            .is_some_and(|l| TopBar::chip_at(&l, x))
+    }
+
+    /// The chip shows on some display's top bar.
+    pub fn top_bar_ongoing_shown(&self) -> bool {
+        self.top_bar_reserve() > 0
+            && self.settings.flag("top_bar.ongoing")
+            && (0..self.displays.list.len()).any(|d| !self.top_bar_covered(d))
+    }
+
+    /// The chip on the top bar at hand, for IPC: what it reads (and "+N"), where it is.
+    pub fn top_bar_ongoing_state(&mut self) -> Option<subline_ipc::ButtonRect> {
+        let here = self.here_at_hand()?;
+        if self.top_bar_reserve() == 0 || self.top_bar_covered(here.display) {
+            return None;
+        }
+        let facts = self.top_bar_facts();
+        let chip = facts.chip.clone()?;
+        let r = self
+            .parts(&here, |p| TopBar::layout_measured(&p.cx, &facts, p.paint))
+            .chip?;
+        let origin = here.viewport.loc;
+        Some(subline_ipc::ButtonRect {
+            name: match chip.more {
+                0 => chip.text,
+                n => format!("{} +{n}", chip.text),
+            },
+            rect: [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h],
+        })
     }
 
     pub fn top_bar_count_at(&mut self, x: f64) -> bool {

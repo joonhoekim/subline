@@ -121,9 +121,27 @@ control-hold = 길게 누르기
 
 panel-notifications = 알림
 panel-calendar = 달력
+panel-timer = 타이머
 panel-system = 시스템
 panel-media = 미디어
+panel-files = 파일
 panel-tray = 트레이
+tray-empty = 트레이 아이콘이 없어요
+files-empty = 최근 파일이 없어요
+files-screenshot = 스크린샷
+files-screencast = 화면 녹화
+files-download = 다운로드
+files-now = 방금
+files-minutes = { $n }분 전
+files-hours = { $n }시간 전
+files-yesterday = 어제
+files-days = { $n }일 전
+files-open = 열기
+files-open-folder = 폴더 열기
+files-copy = 복사
+files-hide = 목록에서 빼기
+files-no-opener = 파일을 열 수 없어요
+files-no-opener-about = 기본 앱으로 여는 xdg-open이 없어요(xdg-utils)
 clipboard-title = 클립보드
 clipboard-clear = 모두 지우기
 clipboard-empty = 복사한 글이 없어요
@@ -258,6 +276,26 @@ screencast-failed = 화면을 녹화하지 못했어요
 screenshot-app = 스크린샷
 screenshot-saved = 스크린샷을 저장했어요
 screenshot-failed = 스크린샷을 저장하지 못했어요
+
+## 타이머
+
+timer-app = 타이머
+timer-name = 타이머 { $time }
+timer-hours = { $n }시간
+timer-minutes = { $n }분
+timer-seconds = { $n }초
+timer-done = { $name } 끝
+timer-again = 다시
+timer-full = 타이머는 { $n }개까지예요
+timer-ended = 끝
+stopwatch = 스톱워치
+timer-start = 시작
+timer-add = +{ $minutes }분
+timer-sound = 소리
+timer-notify = 알림
+timer-clear = 초기화
+ongoing-more = { $n }개 더
+ongoing-minutes = { $minutes }분
 
 ## 로그인 화면
 

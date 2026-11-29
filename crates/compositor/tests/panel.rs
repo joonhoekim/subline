@@ -1,4 +1,4 @@
-//! The notifications panel's tabs: 알림, 달력, 시스템, 미디어. A 952x1520 portrait display at scale 1:
+//! The notifications panel's tabs: 알림, 달력, 타이머, 시스템, 미디어, 파일, 트레이. A 952x1520 portrait display at scale 1:
 //! the panel is 504 wide from x 224, its top at 38, and its tab header 44 tall.
 
 mod common;
@@ -72,12 +72,20 @@ fn tabs_switch_by_tap_swipe_keys_and_click() {
     c.keys(&[CTRL, TAB]);
     wait_tab(&c, "media");
     c.keys(&[CTRL, TAB]);
+    wait_tab(&c, "files");
+    c.keys(&[CTRL, TAB]);
+    wait_tab(&c, "tray");
+    c.keys(&[CTRL, TAB]);
     wait_tab(&c, "notifications");
     c.keys(&[CTRL, SHIFT, TAB]);
-    wait_tab(&c, "media");
+    wait_tab(&c, "tray");
     c.keys(&[RIGHT]);
     c.wait_still();
-    assert_eq!(c.state().panel_tab, "media", "Right stops at the last");
+    assert_eq!(c.state().panel_tab, "tray", "Right stops at the last");
+    c.keys(&[LEFT]);
+    wait_tab(&c, "files");
+    c.keys(&[LEFT]);
+    wait_tab(&c, "media");
     c.keys(&[LEFT]);
     wait_tab(&c, "monitor");
 
@@ -142,7 +150,7 @@ fn the_monitor_is_let_go_while_the_session_is_locked() {
 fn tabs_can_be_turned_off() {
     let c = Compositor::new("952x1520")
         .config(
-            "version = 1\n[panel]\ncalendar_tab = false\nsystem_tab = false\nmedia_tab = false\n",
+            "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nsystem_tab = false\nmedia_tab = false\nfiles_tab = false\ntray_tab = false\n",
         )
         .start();
     c.action(Action::Notifications);
@@ -157,22 +165,27 @@ fn tabs_can_be_turned_off() {
     assert_eq!(c.state().monitor_watchers, 0);
 
     // Two tabs, each half the header.
-    c.configure("version = 1\n[panel]\ncalendar_tab = false\nmedia_tab = false\n");
+    c.configure(
+        "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nmedia_tab = false\nfiles_tab = false\ntray_tab = false\n",
+    );
     c.wait_still();
     c.tap(at(600.0, TAB_Y));
     wait_tab(&c, "monitor");
     c.wait_still();
     watchers(&c, 1);
-    c.configure("version = 1\n[panel]\ncalendar_tab = false\nsystem_tab = false\n");
+    c.configure(
+        "version = 1\n[panel]\ncalendar_tab = false\ntimer_tab = false\nsystem_tab = false\nfiles_tab = false\ntray_tab = false\n",
+    );
     wait_tab(&c, "notifications");
     watchers(&c, 0);
 }
 
 /// The system tab drawn in `style` with the fake machine: memory at 48 %, a battery at 80 %.
+/// Without the timer tab, whose figures the tabs would slide past on the way.
 fn system_tab(style: &str) -> Compositor {
     let c = Compositor::new("952x1520")
         .config(&format!(
-            "version = 1\n[panel]\nsystem_style = \"{style}\"\n"
+            "version = 1\n[panel]\ntimer_tab = false\nsystem_style = \"{style}\"\n"
         ))
         .start();
     c.action(Action::Notifications);
@@ -501,4 +514,52 @@ fn on_every_page_the_mouse_stays_with_the_panel_and_esc_closes_it() {
         c.state().control.is_none().then_some(())
     });
     assert_eq!(reached(), (0, 0));
+}
+
+/// On a wider display the panel takes 0.4 of the logical width, from 504 to 720, whatever the
+/// display's scale makes of its pixels; the tabs and the timer's chips lie in it and take taps.
+#[test]
+fn the_panel_widens_with_the_logical_width_and_its_pages_follow() {
+    for (size, width) in [
+        ("1920x1080", 720),
+        ("3840x2160@2", 720),
+        ("1920x1080@1.5", 512),
+    ] {
+        let c = Compositor::start(size);
+        c.action(Action::Notifications);
+        c.wait_still();
+        let o = &c.outputs().outputs[0];
+        let view_w = (o.mode[0] as f64 / o.scale).round() as i32;
+        let panel = wait_for("the panel", || c.state().panel_rect);
+        assert_eq!(panel[2], width, "{size}");
+        assert_eq!(panel[0], (view_w - width) / 2, "in the middle: {size}");
+        let tabs = c.state().panel_tabs;
+        assert_eq!(tabs.len(), 7, "{size}: {tabs:?}");
+        assert!(
+            tabs.iter()
+                .all(|t| t.rect[0] >= panel[0] && t.rect[0] + t.rect[2] <= panel[0] + panel[2]),
+            "{size}: {tabs:?}"
+        );
+
+        c.tap_tab("timer");
+        wait_tab(&c, "timer");
+        let preset = |name: &str| {
+            wait_for(name, || {
+                c.state().panel_timer.into_iter().find(|t| t.name == name)
+            })
+            .rect
+        };
+        let (one, thirty) = (preset("add:1"), preset("add:30"));
+        assert!(
+            thirty[0] + thirty[2] <= panel[0] + panel[2],
+            "{size}: {thirty:?} in {panel:?}"
+        );
+        assert_eq!(
+            one[1] == thirty[1],
+            width == 720,
+            "one row only when wide: {size}"
+        );
+        c.tap_rect(preset("add:10"));
+        preset("set:600");
+    }
 }

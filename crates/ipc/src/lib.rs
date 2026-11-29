@@ -13,8 +13,8 @@ pub use perf::{
     PartStat, PerfCommand, PerfStatus, ProcessMem, RasterStat, Spread,
 };
 pub use request::{
-    OutputChange, PadGesture, PenInput, PenKind, PowerHook, PresetCommand, Rendition, Request,
-    ShotTarget, SwitchKind, TutorialCommand,
+    CountdownCommand, OutputChange, PadGesture, PenInput, PenKind, PowerHook, PresetCommand,
+    Rendition, Request, ShotTarget, SwitchKind, TutorialCommand,
 };
 pub use response::{
     AppShortcut, HomeApp, HomeRow, InputDevice, KeyBinding, ModeInfo, OutputInfo, Outputs, Reply,
@@ -26,10 +26,10 @@ pub use socket::{
 pub use state::{
     Appearing, AutoBrightness, ButtonRect, CaptureKind, CaptureState, CellState, ChooserCard,
     ChooserState, ClipboardEntry, ClipboardRow, ClipboardState, ColorDisplay, ColorState,
-    ControlHit, ControlRow, ControlState, ControlTile, DisplayGrid, DrawerState, GridState,
-    InputPad, JoinState, MoveMap, Notification, PickerRow, PickerState, PipState, PowerState,
-    Settling, ShellState, Switcher, TextInputState, TileState, TopBarGrid, TrayItem, TrayRow,
-    TrayState, TutorialState, View, Window,
+    ControlHit, ControlRow, ControlState, ControlTile, DisplayGrid, DrawerState, FileRow,
+    GridState, InputPad, JoinState, MoveMap, Notification, Ongoing, OngoingKind, PanelFilesState,
+    PickerRow, PickerState, PipState, PowerState, Settling, ShellState, Switcher, TextInputState,
+    TileState, TopBarGrid, TrayItem, TrayRow, TrayState, TutorialState, View, Window,
 };
 
 #[cfg(test)]
@@ -58,6 +58,17 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&set).unwrap(),
             r#"{"output-set":[{"name":"DP-1","scale":1.5}]}"#
+        );
+        let timer: Request =
+            serde_json::from_str(r#"{"countdown":{"timer":{"ms":1000,"sound":false}}}"#).unwrap();
+        assert_eq!(
+            timer,
+            Request::Countdown(CountdownCommand::Timer {
+                ms: 1000,
+                sound: false,
+                notify: true,
+            }),
+            "what a timer does at its end is on unless said"
         );
         let reply: Reply = Ok(Response::Handled);
         assert_eq!(

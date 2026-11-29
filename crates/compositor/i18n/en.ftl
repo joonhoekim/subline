@@ -121,9 +121,27 @@ control-hold = Hold
 
 panel-notifications = Notifications
 panel-calendar = Calendar
+panel-timer = Timer
 panel-system = System
 panel-media = Media
+panel-files = Files
 panel-tray = Tray
+tray-empty = No tray icons
+files-empty = No recent files
+files-screenshot = Screenshot
+files-screencast = Screen recording
+files-download = Download
+files-now = just now
+files-minutes = { $n } min ago
+files-hours = { $n } h ago
+files-yesterday = yesterday
+files-days = { $n } d ago
+files-open = Open
+files-open-folder = Open Folder
+files-copy = Copy
+files-hide = Remove from List
+files-no-opener = Can't open the file
+files-no-opener-about = xdg-open, which opens files with their default app, is missing (xdg-utils)
 clipboard-title = Clipboard
 clipboard-clear = Clear all
 clipboard-empty = Nothing copied yet
@@ -258,6 +276,26 @@ screencast-failed = Could not record the screen
 screenshot-app = Screenshot
 screenshot-saved = Screenshot saved
 screenshot-failed = Couldn't save the screenshot
+
+## Timers
+
+timer-app = Timer
+timer-name = Timer { $time }
+timer-hours = { $n } h
+timer-minutes = { $n } min
+timer-seconds = { $n } s
+timer-done = { $name }: time's up
+timer-again = Again
+timer-full = { $n } timers at most
+timer-ended = Done
+stopwatch = Stopwatch
+timer-start = Start
+timer-add = +{ $minutes } min
+timer-sound = Sound
+timer-notify = Alert
+timer-clear = Clear
+ongoing-more = { $n } more
+ongoing-minutes = { $minutes }m
 
 ## The login screen
 

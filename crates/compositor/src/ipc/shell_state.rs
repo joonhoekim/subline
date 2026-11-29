@@ -77,6 +77,7 @@ impl Subline {
             overview_hits: self.overview_hits(),
             text_input: self.text_input_state(),
             notification_list,
+            ongoing: self.ongoing_state(),
             banner,
             home_bakes: self.home.bakes,
             empty: self.empty_state().map(str::to_owned),
@@ -88,6 +89,11 @@ impl Subline {
             displays: self.displays_state(),
             panel_tab: self.desk().shell.panel.tab.name().to_owned(),
             panel_tabs: Vec::new(),
+            panel_ongoing: Vec::new(),
+            panel_timer: Vec::new(),
+            panel_files: None,
+            panel_rect: None,
+            top_bar_ongoing: None,
             monitor_watchers: self.providers.watching(crate::providers::Consumer::Monitor),
             media_player: self.providers.active_player().map(|p| p.player.clone()),
             calendar_month: self.desk().shell.panel.calendar_month(),
@@ -160,5 +166,15 @@ impl Subline {
             drawers: self.drawers_state(),
             drawer_drop: None,
         }
+    }
+}
+
+impl Subline {
+    /// The recording, the timers and the stopwatch, the notifications telling their progress.
+    fn ongoing_state(&self) -> Vec<subline_ipc::Ongoing> {
+        self.ongoing_rows(std::time::Instant::now())
+            .iter()
+            .map(crate::ongoing::OngoingRow::state)
+            .collect()
     }
 }

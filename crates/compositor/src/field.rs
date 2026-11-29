@@ -251,6 +251,23 @@ impl Subline {
         );
     }
 
+    /// The shell owns the clipboard, holding files: as URIs for file managers and, for one
+    /// picture, as the picture itself.
+    pub fn clipboard_set_files(&mut self, paths: Vec<std::path::PathBuf>) {
+        let mut mimes = vec![URI_LIST.to_owned(), GNOME_FILES.to_owned()];
+        if let [path] = paths.as_slice()
+            && let Some(mime) = picture_mime(path)
+        {
+            mimes.push(mime.to_owned());
+        }
+        set_data_device_selection(
+            &self.display_handle,
+            &self.seat,
+            mimes,
+            ShellSelection::Files(paths),
+        );
+    }
+
     /// On one line: ours at once, an app's once it has written it through a pipe.
     fn field_paste(&mut self) {
         if self.field.as_ref().is_none_or(|f| f.password().is_some()) {
@@ -258,7 +275,7 @@ impl Subline {
         }
         match current_data_device_selection_userdata(&self.seat).map(|t| t.clone()) {
             Some(ShellSelection::Text(text)) => return self.field_insert(&text),
-            Some(ShellSelection::Png(_)) => return,
+            Some(ShellSelection::Png(_) | ShellSelection::Files(_)) => return,
             None => {}
         }
         let Ok((read, write)) = std::io::pipe() else {
@@ -315,21 +332,69 @@ const TEXT_TYPES: [&str; 5] = [
     "STRING",
 ];
 
+const URI_LIST: &str = "text/uri-list";
+/// What Nautilus and the file managers that follow it paste files from.
+const GNOME_FILES: &str = "x-special/gnome-copied-files";
+
+/// A picture's own type, offered with the file: an app that takes pictures pastes it.
+fn picture_mime(path: &std::path::Path) -> Option<&'static str> {
+    let name = path.file_name()?.to_str()?;
+    Some(crate::providers::files::mime_of(name)).filter(|m| m.starts_with("image/"))
+}
+
 /// What the shell holds on the clipboard.
 #[derive(Debug, Clone)]
 pub enum ShellSelection {
     Text(String),
     Png(std::sync::Arc<Vec<u8>>),
+    Files(Vec<std::path::PathBuf>),
 }
 
-pub fn send_selection(held: ShellSelection, fd: std::os::fd::OwnedFd) {
+/// `held` as `mime`, written on a thread of its own: a file's bytes are read there.
+pub fn send_selection(held: ShellSelection, mime: String, fd: std::os::fd::OwnedFd) {
     std::thread::spawn(move || {
-        let bytes: &[u8] = match &held {
-            ShellSelection::Text(text) => text.as_bytes(),
-            ShellSelection::Png(png) => png,
+        let mut out = std::fs::File::from(fd);
+        let _ = match held {
+            ShellSelection::Text(text) => out.write_all(text.as_bytes()),
+            ShellSelection::Png(png) => out.write_all(&png),
+            ShellSelection::Files(paths) => files_as(&paths, &mime, &mut out),
         };
-        let _ = std::fs::File::from(fd).write_all(bytes);
     });
+}
+
+/// Files as `mime`: their URIs a line each, Nautilus's copy, or one picture's bytes copied from
+/// the file as it is opened (a regular file only: a pipe put in its place may never end).
+fn files_as(
+    paths: &[std::path::PathBuf],
+    mime: &str,
+    out: &mut std::fs::File,
+) -> std::io::Result<()> {
+    let uris = paths.iter().map(|p| crate::picture::file_url(p));
+    match mime {
+        URI_LIST => out.write_all(uris.map(|u| u + "\r\n").collect::<String>().as_bytes()),
+        GNOME_FILES => out.write_all(
+            std::iter::once("copy".to_owned())
+                .chain(uris)
+                .collect::<Vec<_>>()
+                .join("\n")
+                .as_bytes(),
+        ),
+        _ => match paths {
+            [path] if picture_mime(path) == Some(mime) => {
+                // Not held up by a pipe while it is opened; a regular file reads as ever.
+                let mut file = std::os::unix::fs::OpenOptionsExt::custom_flags(
+                    std::fs::OpenOptions::new().read(true),
+                    libc::O_NONBLOCK,
+                )
+                .open(path)?;
+                if !file.metadata()?.is_file() {
+                    return Err(std::io::ErrorKind::InvalidInput.into());
+                }
+                std::io::copy(&mut file, out).map(|_| ())
+            }
+            _ => Ok(()),
+        },
+    }
 }
 
 #[cfg(test)]

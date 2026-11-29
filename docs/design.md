@@ -53,6 +53,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 - [하단 엣지: 핸들과 단계](design/bottom-edge.md)
 - [상단 엣지: 상단 바와 세 구역](design/top-edge.md)
 - [엣지 구역](design/edge-zones.md): 네 엣지를 셋씩 나눈 열두 구역, 이름과 경계
+- [알림 패널 넓히기](design/panel-more.md): 진행 중 띠와 상단 바 칩, 타이머 탭, 파일 탭
 - [control center](design/control-center.md): 타일, 길게 눌러 여는 자세히(Wi-Fi, 블루투스, 소리), 전원 메뉴
 - [트레이](design/tray.md): 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴, 패널의 탭으로
 - [클립보드 기록](design/clipboard.md): 복사한 글을 셸이 기억하고 다시 고르기, 앱이 닫혀도 남기기 (구상, 2026-10-20)

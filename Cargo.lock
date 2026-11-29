@@ -2245,6 +2245,7 @@ dependencies = [
  "subline-calendar",
  "subline-color",
  "subline-config",
+ "subline-countdown",
  "subline-desktop",
  "subline-geom",
  "subline-gesture",
@@ -2318,11 +2319,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "subline-countdown"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "subline-desktop"
 version = "0.1.0"
 dependencies = [
  "image",
  "libc",
+ "png",
  "subline-i18n",
  "tracing",
 ]

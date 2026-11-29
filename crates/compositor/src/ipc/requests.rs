@@ -110,7 +110,8 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::SendToGrid { .. }
         | Request::Drawer(_)
         | Request::Perform(_)
-        | Request::DrawerButton { .. } => Kind::Shell,
+        | Request::DrawerButton { .. }
+        | Request::Countdown(_) => Kind::Shell,
         Request::Perf(_)
         | Request::Screenshot { .. }
         | Request::Shot { .. }
@@ -189,6 +190,11 @@ impl Subline {
                 state.join = self.join_state();
                 state.tray = self.tray_state();
                 state.panel_tabs = self.panel_tabs_state();
+                state.panel_ongoing = self.panel_ongoing_state();
+                state.panel_timer = self.panel_timer_state();
+                state.panel_files = self.panel_files_state();
+                state.panel_rect = self.panel_rect_state();
+                state.top_bar_ongoing = self.top_bar_ongoing_state();
                 state.clipboard = self.clipboard_state();
                 let (listed, drop) = self.dock_drawers_state();
                 for drawer in &mut state.drawers {
@@ -465,6 +471,9 @@ impl Subline {
             }
             Request::Perf(command) => self.perf_request(command).map(Response::Perf),
             Request::Mem => Ok(Response::Mem(self.mem_status())),
+            Request::Countdown(command) => self
+                .countdown_command(command)
+                .map(|id| id.map_or(Response::Handled, Response::Timer)),
             Request::PadLog(command) => self.pad_log_request(command).map(Response::PadLog),
             Request::Preset(command) => self.preset_request(command).map(Response::Presets),
             Request::Restart => {

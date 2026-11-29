@@ -1,6 +1,6 @@
 use subline_ipc::{
-    PadLogCommand, PadLogStatus, PerfCommand, PerfStatus, PresetCommand, Rendition, Request,
-    Response, ShotTarget, Socket,
+    CountdownCommand, PadLogCommand, PadLogStatus, PerfCommand, PerfStatus, PresetCommand,
+    Rendition, Request, Response, ShotTarget, Socket,
 };
 
 /// `screenshot` without `--shown`: the frame drawn anew, the cursor in it.
@@ -34,6 +34,7 @@ const USAGE: &[Line] = &[
     Line { commands: &["pen-tablet on|off"], about: "that pen's tablet plugged in or taken away" },
     Line { commands: &["key <key>..."], about: "a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s" },
     Line { commands: &["clipboard list|clear|pick <n>"], about: "" },
+    Line { commands: &["timer <seconds>|pause <id>|resume <id>|cancel <id>", "stopwatch start|pause|reset"], about: "prints a new timer's id; the state's ongoing lists them" },
     Line { commands: &["shot display [name]|all|window [id]|region <display> X,Y,W,H [file.png]"], about: "to the pictures folder without a file" },
 ];
 
@@ -255,6 +256,29 @@ fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
         [cmd, keys @ ..] if cmd == "key" && !keys.is_empty() => {
             return Ok(Command::PressKeys(keys.to_vec()));
         }
+        [cmd, sub, id] if cmd == "timer" => Request::Countdown(match sub.as_str() {
+            "pause" => CountdownCommand::Pause(id.parse()?),
+            "resume" => CountdownCommand::Resume(id.parse()?),
+            "cancel" => CountdownCommand::Cancel(id.parse()?),
+            _ => return Err(usage().into()),
+        }),
+        [cmd, seconds] if cmd == "timer" => {
+            let seconds: f64 = seconds.parse()?;
+            if !(seconds.is_finite() && seconds > 0.0) {
+                return Err(usage().into());
+            }
+            Request::Countdown(CountdownCommand::Timer {
+                ms: (seconds * 1000.0).round() as u64,
+                sound: true,
+                notify: true,
+            })
+        }
+        [cmd, sub] if cmd == "stopwatch" => Request::Countdown(match sub.as_str() {
+            "start" => CountdownCommand::StopwatchStart,
+            "pause" => CountdownCommand::StopwatchPause,
+            "reset" => CountdownCommand::StopwatchReset,
+            _ => return Err(usage().into()),
+        }),
         [cmd, sub] if cmd == "clipboard" && sub == "list" => Request::ClipboardList,
         [cmd, sub] if cmd == "clipboard" && sub == "clear" => Request::ClipboardClear,
         [cmd, sub, n] if cmd == "clipboard" && sub == "pick" => Request::ClipboardPick(n.parse()?),
@@ -456,6 +480,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             max,
         } => println!("{value}/{max} (slider and keys from {dimmest})"),
         Response::Shot { path, size: [w, h] } => println!("{}\t{w}x{h}", path.display()),
+        Response::Timer(id) => println!("{id}"),
         Response::Clipboard(entries) => {
             for (i, e) in entries.iter().enumerate() {
                 let line: String = e
@@ -978,8 +1003,8 @@ mod tests {
     use std::path::PathBuf;
 
     use subline_ipc::{
-        PadLogCommand, PerfCommand, PresetCommand, Rendition, Request, ShareTarget, ShotTarget,
-        SwitchKind, TutorialCommand,
+        CountdownCommand, PadLogCommand, PerfCommand, PresetCommand, Rendition, Request,
+        ShareTarget, ShotTarget, SwitchKind, TutorialCommand,
     };
 
     use super::{Command, USAGE, combo, help_json, key_code, parse, share_line_is};
@@ -1087,6 +1112,24 @@ mod tests {
             ),
             ("perform", None),
             ("drawer 1", send(Request::Drawer(1))),
+            (
+                "timer 90.5",
+                send(Request::Countdown(CountdownCommand::Timer {
+                    ms: 90_500,
+                    sound: true,
+                    notify: true,
+                })),
+            ),
+            ("timer 0", None),
+            (
+                "timer pause 3",
+                send(Request::Countdown(CountdownCommand::Pause(3))),
+            ),
+            ("timer stop 3", None),
+            (
+                "stopwatch reset",
+                send(Request::Countdown(CountdownCommand::StopwatchReset)),
+            ),
             (
                 "drawer-button 1 take-out",
                 send(Request::DrawerButton {

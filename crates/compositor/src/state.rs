@@ -134,6 +134,10 @@ pub struct Subline {
     pub portal: crate::portal::Portal,
     pub session: crate::session::Session,
     pub power: crate::power::Power,
+    /// The timers and the stopwatch.
+    pub countdowns: crate::countdowns::Countdowns,
+    /// The redraw asked for when a time under way next reads differently.
+    pub ongoing_wake: crate::ongoing::Wake,
     pub osd: crate::osd::Osd,
     pub cursor: crate::cursor::Cursor,
     /// `--scale`: the built-in panel's scale over `display.scale` and its density.
@@ -248,6 +252,8 @@ impl Subline {
             portal: Default::default(),
             session: Default::default(),
             power: Default::default(),
+            countdowns: Default::default(),
+            ongoing_wake: Default::default(),
             osd: Default::default(),
             cursor: Default::default(),
             scale_given: None,

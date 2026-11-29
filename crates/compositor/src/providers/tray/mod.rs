@@ -104,10 +104,6 @@ impl Tray {
         self.items.iter().filter(|i| i.shown())
     }
 
-    pub fn any_shown(&self) -> bool {
-        self.shown().next().is_some()
-    }
-
     pub fn attention(&self) -> bool {
         self.items
             .iter()

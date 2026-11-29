@@ -795,6 +795,7 @@ pub static PAGES: &[Page] = &[
                     "top_bar.window_icons",
                     "top_bar.grid_map",
                     "top_bar.clipboard",
+                    "top_bar.ongoing",
                     "top_bar.marks",
                 ],
             },
@@ -820,8 +821,10 @@ pub static PAGES: &[Page] = &[
                 title: || tr!("panel-tabs"),
                 keys: &[
                     "panel.calendar_tab",
+                    "panel.timer_tab",
                     "panel.system_tab",
                     "panel.media_tab",
+                    "panel.files_tab",
                     "panel.tray_tab",
                 ],
             },

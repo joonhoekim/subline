@@ -499,8 +499,10 @@ fn items_register_by_name_and_by_path() {
     let _ = std::fs::remove_dir_all(theme);
 }
 
+/// In English every tab's name does not fit the panel: the header scrolls at the names' own
+/// widths, the tab chosen always in sight, and only what lies within the panel is reached.
 #[test]
-fn a_tab_whose_name_is_too_long_is_wider() {
+fn names_too_long_for_the_header_scroll_it() {
     let bus = Bus::start();
     let c = Compositor::new("952x1520")
         .args(&["--notifications"])
@@ -516,29 +518,67 @@ fn a_tab_whose_name_is_too_long_is_wider() {
         false,
     );
     wait_tray(&c, "the item", |t| t.items.len() == 1);
-    open_tab(&c);
-    let tabs = c.state().panel_tabs;
-    assert_eq!(
-        tabs.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
-        ["notifications", "calendar", "monitor", "media", "tray"]
-    );
-    let (first, rest) = tabs.split_first().unwrap();
-    assert!(
-        rest.iter()
-            .all(|t| t.rect[2] == rest[0].rect[2] && first.rect[2] > t.rect[2]),
-        "\"Notifications\" alone is wider: {tabs:?}"
-    );
-    assert!(
-        tabs.windows(2)
-            .all(|w| w[0].rect[0] + w[0].rect[2] == w[1].rect[0]),
-        "side by side: {tabs:?}"
-    );
-    c.tap_tab("notifications");
-    wait_for("the notifications tab", || {
-        (c.state().panel_tab == "notifications").then_some(())
-    });
+    c.action(Action::Notifications);
     c.wait_still();
-    c.keep("tabs-long-name");
+    let panel = c.state().panel_rect.unwrap();
+    let within = |tabs: &[subline_ipc::ButtonRect]| {
+        assert!(
+            tabs.iter()
+                .all(|t| t.rect[0] >= panel[0] && t.rect[0] + t.rect[2] <= panel[0] + panel[2]),
+            "within the panel {panel:?}: {tabs:?}"
+        );
+    };
+    let shown = |tab: &str| {
+        wait_for(tab, || (c.state().panel_tab == tab).then_some(()));
+        c.wait_still();
+        let tabs = c.state().panel_tabs;
+        within(&tabs);
+        let seen = tabs.iter().find(|t| t.name == tab).map(|t| t.rect[2]);
+        assert!(seen.is_some(), "{tab} in sight: {tabs:?}");
+        tabs
+    };
+    let first = shown("notifications");
+    // The names go on past the panel: the last is cut off at its pad.
+    let end = |tabs: &[subline_ipc::ButtonRect]| {
+        tabs.last().map(|t| (t.name.clone(), t.rect[0] + t.rect[2]))
+    };
+    let pad = panel[0] + panel[2] - 8;
+    assert_eq!(end(&first), Some(("tray".into(), pad)), "{first:?}");
+    assert!(
+        first
+            .windows(2)
+            .all(|w| w[0].rect[0] + w[0].rect[2] == w[1].rect[0]),
+        "side by side: {first:?}"
+    );
+    // Ctrl+Shift+Tab goes round to the last, and the header brings it into sight.
+    const CTRL: u32 = 29;
+    const SHIFT: u32 = 42;
+    const TAB: u32 = 15;
+    c.keys(&[CTRL, SHIFT, TAB]);
+    // Back along by taps, each on the tab peeking out beside the one chosen.
+    let mut tabs = shown("tray");
+    c.keep("tabs-scrolled");
+    let tray = tabs.iter().find(|t| t.name == "tray").unwrap().rect;
+    assert_eq!(tray[0] + tray[2], pad, "scrolled to the end: {tabs:?}");
+    assert!(
+        tray[2] > first.last().unwrap().rect[2],
+        "whole now: {tabs:?}"
+    );
+    assert!(
+        tabs[0].rect[0] == panel[0] + 8
+            && tabs[0].name == "notifications"
+            && tabs[0].rect[2] < first[0].rect[2],
+        "the first cut off now: {tabs:?}"
+    );
+    let mut at = "tray".to_owned();
+    while at != "notifications" {
+        let i = tabs.iter().position(|t| t.name == at).unwrap();
+        assert!(i > 0, "the one before {at} peeks out: {tabs:?}");
+        at = tabs[i - 1].name.clone();
+        c.tap_tab(&at);
+        tabs = shown(&at);
+    }
+    c.keep("tabs-scroll");
 }
 
 #[test]
@@ -561,8 +601,8 @@ fn status_changes_and_an_owner_leaving() {
     c.wait_still();
     let tabs: Vec<String> = c.state().panel_tabs.into_iter().map(|t| t.name).collect();
     assert!(
-        !tabs.is_empty() && !tabs.contains(&"tray".into()),
-        "a passive item alone makes no tab: {tabs:?}"
+        tabs.contains(&"tray".into()),
+        "the tray tab is there with nothing to show: {tabs:?}"
     );
     c.action(Action::Notifications);
     c.wait_still();
@@ -591,9 +631,13 @@ fn status_changes_and_an_owner_leaving() {
 
     drop(item);
     wait_for("the item gone", || tray(&c).is_none().then_some(()));
-    wait_for("its tab gone", || {
-        (c.state().panel_tab == "notifications").then_some(())
-    });
+    c.wait_still();
+    assert_eq!(c.state().panel_tab, "tray", "the tab stays, empty");
+    assert!(
+        c.state().panel_tabs.iter().any(|t| t.name == "tray"),
+        "{:?}",
+        c.state().panel_tabs
+    );
 }
 
 #[test]

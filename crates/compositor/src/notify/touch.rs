@@ -67,10 +67,9 @@ impl crate::panel::Panel {
         match event {
             TouchEvent::Down { slot, x, y } => {
                 let pos = cx.at(x, y);
-                let Some((index, _, _)) = banner_layout(cx, notes, paint) else {
+                let Some((id, _, _)) = banner_layout(cx, notes, paint) else {
                     return;
                 };
-                let id = notes.list[index].id;
                 let from = notes.banner.as_mut().map_or(1.0, |b| b.reveal.grab(now).0);
                 let track = TouchTrack::new(slot, pos, cx.config.velocity_window_us);
                 self.notes.touch = Some(NoteTouch {
@@ -98,7 +97,7 @@ impl crate::panel::Panel {
                 match touch.track.axis {
                     Some(Axis::Horizontal) => {
                         touch.track.velocity.push(t_us, d.x);
-                        if let Some(note) = notes.list.iter_mut().find(|n| Some(n.id) == id) {
+                        if let Some(note) = id.and_then(|id| notes.find_mut(id)) {
                             note.x.hold(d.x);
                         }
                     }
@@ -136,7 +135,9 @@ impl crate::panel::Panel {
                         });
                         cx.fx.push(Fx::NoteActivate(id, key));
                     }
-                    Some(Axis::Horizontal) => swipe_end(cx, notes, id, velocity, now),
+                    Some(Axis::Horizontal) => {
+                        swipe_end(cx, notes, id, banner_w(cx.viewport), velocity, now)
+                    }
                     Some(Axis::Vertical) => {
                         if let Some(b) = notes.banner.as_mut().filter(|b| b.id == id) {
                             let stays = b.reveal.release(
@@ -313,7 +314,7 @@ impl crate::panel::Panel {
             let velocity = touch.track.velocity.velocity();
             self.notes.touch = Some(touch);
             for id in self.notes.swiped(kit.notes) {
-                swipe_end(cx, kit.notes, id, velocity, now);
+                swipe_end(cx, kit.notes, id, note_w(cx.viewport), velocity, now);
             }
             self.notes.touch = None;
             return true;
@@ -383,20 +384,41 @@ impl crate::panel::Panel {
         let Some((_, layout)) = self.notes_now(cx, kit, paint, now) else {
             return false;
         };
-        let picks = layout.picks();
+        let picks = self.notes_picks(cx, kit, &layout);
         let last = picks.len().saturating_sub(1);
-        let chosen = self.notes.chosen.map(|c| c.min(last));
+        let chosen = self.notes_chosen_at(kit, &layout, &picks);
+        // What was chosen went: the keys that act on it do nothing, and start over.
+        let gone = self.notes.chosen.is_some() && chosen.is_none();
+        if gone {
+            self.notes.chosen = None;
+        }
+        let choose = |at: usize| Self::notes_chosen_of(kit, &layout, picks[at]);
         match sym {
             Keysym::Up | Keysym::Down if picks.is_empty() => {}
-            Keysym::Up => self.notes.chosen = Some(chosen.map_or(0, |c| c.saturating_sub(1))),
-            Keysym::Down => self.notes.chosen = Some(chosen.map_or(0, |c| (c + 1).min(last))),
+            Keysym::Up => {
+                self.notes.chosen = Some(choose(chosen.map_or(0, |c| c.saturating_sub(1))))
+            }
+            Keysym::Down => {
+                self.notes.chosen = Some(choose(chosen.map_or(0, |c| (c + 1).min(last))))
+            }
+            Keysym::Return | Keysym::KP_Enter if gone => {}
             Keysym::Return | Keysym::KP_Enter => {
                 if let Some(&pick) = picks.get(chosen.unwrap_or(0)) {
                     self.notes_pick(cx, kit, &layout, pick);
                 }
             }
             Keysym::Delete => {
+                // What took its place is chosen next, as in a list one deletes down.
+                if let Some(c) = chosen {
+                    let next = if c + 1 < picks.len() {
+                        Some(c + 1)
+                    } else {
+                        c.checked_sub(1)
+                    };
+                    self.notes.chosen = next.map(choose);
+                }
                 match chosen.and_then(|c| picks.get(c)) {
+                    Some(&Pick::Strip(spot)) => self.strip_delete(cx, kit, spot),
                     Some(&Pick::Row(i)) => cx
                         .fx
                         .push(Fx::AttentionDrop(kit.attention[i].window.clone())),
@@ -423,8 +445,14 @@ impl crate::panel::Panel {
             }
             _ => return false,
         }
-        if let Some(Pick::Card(i)) = self.notes.chosen.and_then(|c| picks.get(c)).copied() {
-            let (rect, list) = (layout.pick_rect(Pick::Card(i)), layout.list);
+        let now_chosen = self
+            .notes_chosen_at(kit, &layout, &picks)
+            .and_then(|c| picks.get(c).copied());
+        if let Some(Pick::Strip(spot)) = now_chosen {
+            self.strip_show(cx, kit, spot);
+        }
+        if let Some(Pick::Card(i)) = now_chosen {
+            let (rect, list) = (layout.card_rect(i), layout.list);
             let scroll = self.notes.scroll.value(now);
             let past = if rect.loc.y < list.loc.y {
                 (rect.loc.y - list.loc.y) as f64
@@ -448,6 +476,7 @@ impl crate::panel::Panel {
     /// action, a stacked group opens.
     fn notes_pick(&mut self, cx: &mut Cx, kit: &mut PageKit, layout: &PanelLayout, pick: Pick) {
         match pick {
+            Pick::Strip(spot) => self.strip_pick(cx, kit, spot),
             Pick::Row(i) => {
                 cx.fx.push(Fx::GoToWindow(kit.attention[i].window.clone()));
                 self.notes.chosen = None;
@@ -558,11 +587,12 @@ impl crate::panel::Panel {
     }
 }
 
-/// A card let go sideways goes off if far enough or flicked, else back.
-fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, velocity: f64, now: Instant) {
-    let (omega, w) = (cx.config.spring_omega, note_w(cx.viewport) as f64);
+/// A card or the banner, `w` wide, let go sideways goes off if far enough or flicked, else
+/// back.
+pub(crate) fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, w: i32, velocity: f64, now: Instant) {
+    let (omega, w) = (cx.config.spring_omega, w as f64);
     let fast = velocity.abs() / cx.mm(1.0) > cx.config.edge_flick_mm_s;
-    let Some(note) = notes.list.iter_mut().find(|n| n.id == id) else {
+    let Some(note) = notes.find_mut(id) else {
         return;
     };
     let x = note.x.value(now);

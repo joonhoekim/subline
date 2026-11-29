@@ -1,15 +1,17 @@
 //! What the shell shows of the system: one typed snapshot per domain, one source per fact, read
 //! only as often as whoever shows it needs while it is shown.
 //!
-//! Six threads feed the snapshots: `control` (D-Bus services, `wpctl` and `pw-dump`, and every
+//! Seven threads feed the snapshots: `control` (D-Bus services, `wpctl` and `pw-dump`, and every
 //! command), `sampler` (sysfs and /proc through subline-sysinfo), `bluez` (BlueZ's signals),
-//! `media` (MPRIS signals), `calendar` (a vdir of iCalendar files, the days in sight) and `tray`
-//! (the StatusNotifierItems registered with subline's watcher). The first two wake on a [`Schedule`] made from the [`Interest`] of the consumers being shown.
+//! `media` (MPRIS signals), `calendar` (a vdir of iCalendar files, the days in sight), `files`
+//! (the recent screenshots, recordings and downloads) and `tray` (the StatusNotifierItems
+//! registered with subline's watcher). The first two wake on a [`Schedule`] made from the [`Interest`] of the consumers being shown.
 
 pub mod accel;
 mod bluez;
 pub mod calendar;
 pub mod control;
+pub mod files;
 pub mod keysound;
 pub mod light;
 pub mod logind;
@@ -52,6 +54,8 @@ pub enum Consumer {
     Media,
     /// The panel's calendar tab.
     Calendar,
+    /// The panel's files tab.
+    Files,
     BatteryWarning,
     /// The power saver, which follows power-profiles-daemon's profile whoever sets it.
     Saver,
@@ -66,7 +70,7 @@ pub enum Consumer {
 }
 
 impl Consumer {
-    const ALL: [Consumer; 13] = [
+    const ALL: [Consumer; 14] = [
         Consumer::TopBar,
         Consumer::TopBarMonitor,
         Consumer::TopBarAudio,
@@ -74,6 +78,7 @@ impl Consumer {
         Consumer::Monitor,
         Consumer::Media,
         Consumer::Calendar,
+        Consumer::Files,
         Consumer::BatteryWarning,
         Consumer::Saver,
         Consumer::Lock,
@@ -101,6 +106,7 @@ impl Consumer {
             Consumer::Monitor => (&[Monitor, Sensors, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),
             Consumer::Calendar => (&[Calendar], Duration::from_secs(60)),
+            Consumer::Files => (&[Files], Duration::from_secs(60)),
             Consumer::BatteryWarning => (&[Battery], Duration::from_secs(10)),
             Consumer::Saver => (&[Power], Duration::from_secs(10)),
             Consumer::Lock => (&[Battery, Network], Duration::from_secs(30)),
@@ -130,6 +136,8 @@ pub enum Domain {
     Monitor,
     /// A vdir's events; read for the days in sight, and when its files change.
     Calendar,
+    /// The recent files; read while their tab is in sight, and when their directories change.
+    Files,
     /// The Wi-Fi networks around and the saved ones.
     WifiList,
     /// PipeWire's sinks and sources.
@@ -145,7 +153,7 @@ pub enum Domain {
     Hotspot,
 }
 
-const DOMAINS: usize = 15;
+const DOMAINS: usize = 16;
 const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Battery,
     Domain::Backlight,
@@ -156,6 +164,7 @@ const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Media,
     Domain::Monitor,
     Domain::Calendar,
+    Domain::Files,
     Domain::WifiList,
     Domain::Sound,
     Domain::Tray,
@@ -384,6 +393,7 @@ pub enum Update {
     Media(Media),
     Monitor(Box<MonitorSample>),
     Calendar(Arc<Agenda>),
+    Files(Arc<files::Recent>),
     WifiList(WifiList),
     Vpns(Vec<subline_services::nm::Vpn>),
     Sound(subline_services::audio::Audio),
@@ -410,6 +420,7 @@ impl Update {
             Update::Media(_) => Domain::Media,
             Update::Monitor(_) => Domain::Monitor,
             Update::Calendar(_) => Domain::Calendar,
+            Update::Files(_) => Domain::Files,
             Update::WifiList(_) => Domain::WifiList,
             Update::Vpns(_) => Domain::Vpn,
             Update::Hotspot(_) => Domain::Hotspot,
@@ -469,6 +480,11 @@ pub struct Providers {
     pub calendar: Arc<Agenda>,
     calendar_days: Option<(subline_calendar::NaiveDate, subline_calendar::NaiveDate)>,
     calendar_wants: Option<mpsc::Sender<calendar::Message>>,
+    /// What the files tab shows, those hidden from it this session left out.
+    files: Arc<files::Recent>,
+    files_hidden: Vec<(std::path::PathBuf, i64)>,
+    files_on: bool,
+    files_wants: Option<mpsc::Sender<files::Message>>,
     /// The tray's items, and the menu open.
     pub tray: Arc<Tray>,
     tray_commands: Option<tray::Commands>,
@@ -506,6 +522,10 @@ impl Default for Providers {
             calendar: Arc::default(),
             calendar_days: None,
             calendar_wants: None,
+            files: Arc::default(),
+            files_hidden: Vec::new(),
+            files_on: false,
+            files_wants: None,
             tray: Arc::default(),
             tray_commands: None,
             interest: Interest::default(),
@@ -658,6 +678,43 @@ impl Providers {
         }
     }
 
+    /// Whether the files tab is in sight anywhere.
+    pub fn files_want(&mut self, on: bool) {
+        if std::mem::replace(&mut self.files_on, on) == on {
+            return;
+        }
+        if let Some(tx) = &self.files_wants {
+            let _ = tx.send(files::Message::Want(on));
+        }
+    }
+
+    /// The recent files, newest first, without those hidden.
+    pub fn recent_files(&self) -> impl Iterator<Item = &files::RecentFile> {
+        self.files.files.iter().filter(|f| {
+            !self
+                .files_hidden
+                .iter()
+                .any(|(p, t)| *p == f.path && *t == f.mtime)
+        })
+    }
+
+    /// Left out of the files tab for the rest of the session, as the file is now.
+    pub fn files_hide(&mut self, path: &std::path::Path) {
+        let Some(mtime) = self
+            .files
+            .files
+            .iter()
+            .find(|f| f.path == path)
+            .map(|f| f.mtime)
+        else {
+            return;
+        };
+        self.files_hidden.push((path.to_owned(), mtime));
+        if let Some(tx) = &self.files_wants {
+            let _ = tx.send(files::Message::Hide(path.to_owned(), mtime));
+        }
+    }
+
     /// How many show `consumer` now.
     pub fn watching(&self, consumer: Consumer) -> usize {
         self.interest.count(consumer)
@@ -743,6 +800,11 @@ impl Providers {
             Update::Calendar(a) => {
                 let changed = *self.calendar != *a;
                 self.calendar = a;
+                changed
+            }
+            Update::Files(f) => {
+                let changed = *self.files != *f;
+                self.files = f;
                 changed
             }
             Update::WifiList(mut w) => {
@@ -872,6 +934,11 @@ impl Subline {
     /// The calendars of the vdir, read while the calendar tab is in sight.
     pub fn providers_calendar_start(&mut self) {
         self.providers.calendar_wants = Some(calendar::start(updates(&self.loop_handle)));
+    }
+
+    /// The recent files, read while the files tab is in sight.
+    pub fn providers_files_start(&mut self) {
+        self.providers.files_wants = Some(files::start(updates(&self.loop_handle)));
     }
 
     /// How many of `consumer` are shown now; called whenever that may have changed.

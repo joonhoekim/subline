@@ -9,4 +9,6 @@ mod view;
 use self::{image::*, model::*, server::*, touch::*, view::*};
 
 pub use model::{Notes, NotesView};
-pub use view::{LIST_PAD, notes_width};
+pub(crate) use touch::swipe_end;
+pub use view::{LIST_PAD, NOTE_W, notes_width};
+pub(crate) use view::{chosen_ring, fade};

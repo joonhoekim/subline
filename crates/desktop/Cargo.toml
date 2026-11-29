@@ -9,4 +9,5 @@ license.workspace = true
 subline-i18n = { path = "../i18n" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 libc = "0.2"
+png = "0.18"
 tracing = "0.1"
