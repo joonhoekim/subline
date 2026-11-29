@@ -99,8 +99,8 @@ mod tests {
                     PresetWindow {
                         app_id: "code".into(),
                         title: Some("subline — Visual Studio Code".into()),
-                        command: Some("code /home/jh/git/subline".into()),
-                        cwd: Some("/home/jh/git/subline".into()),
+                        command: Some("code /home/user/git/subline".into()),
+                        cwd: Some("/home/user/git/subline".into()),
                     },
                     PresetWindow {
                         app_id: "foot".into(),

@@ -310,7 +310,7 @@ mod tests {
     fn a_terminal_window_comes_back_to_its_session() {
         let mut terminals = Some(vec![(
             "sp9 build".to_owned(),
-            "/home/jh/git/lab".to_owned(),
+            "/home/user/git/lab".to_owned(),
         )]);
         let mut w = window("io.github.joonhoekim.SublineTerminal", "sp9 build — ◐ make");
         app_rule(&mut w, &mut terminals);
@@ -318,7 +318,7 @@ mod tests {
             w.command.as_deref(),
             Some("subline-terminal attach 'sp9 build' || subline-terminal new 'sp9 build'")
         );
-        assert_eq!(w.cwd.as_deref(), Some("/home/jh/git/lab"));
+        assert_eq!(w.cwd.as_deref(), Some("/home/user/git/lab"));
     }
 
     #[test]
@@ -327,8 +327,8 @@ mod tests {
         app_rule(&mut w, &mut None);
         assert_eq!((w.command, w.cwd.as_deref()), (None, Some("/home")));
         assert_eq!(
-            unescape("/home/jh/my%20code/%ED%95%9C"),
-            "/home/jh/my code/한"
+            unescape("/home/user/my%20code/%ED%95%9C"),
+            "/home/user/my code/한"
         );
     }
 }
