@@ -286,7 +286,7 @@ classDiagram
 | 8 | 디스플레이마다인 상태는 `Desk`의 필드뿐이다. 인식기, `gestures`, `shell_touch`, 셸 포인터, 홈의 스크롤은 전역이고, 입력이 먼저 `focus_display`를 부르기 때문에 맞다. | 타입 |
 | 9 | `Shell`(보기, 독, 패널)은 통째로 디스플레이마다이고 `Home`은 통째로 전역이다(구운 텍스처만 `Desk.home_baked`). | 타입 |
 | 10 | 모델(격자, 창 크기, 포커스, 보기)을 바꾸는 코드는 `relayout`을 부른다. 움직임만 바뀔 때는 `reposition`이 창 자리만 옮긴다. configure, IPC 포커스 알림, 세션 저장은 `relayout`에서만 한다. | 약속 |
-| 11 | 창이 놓이는 곳은 `work_area()`, 곧 보기에서 `insets()`를 뺀 사각형이다. 칸 사이 간격과 손가락을 픽셀로 바꾸는 크기는 보기 크기다. | 약속, 시험 |
+| 11 | 타일이 나눠 갖는 곳은 `work_area()`, 곧 보기에서 `insets()`를 뺀 사각형이고, 타일은 그 안에서 틈(`Gaps`)만큼 들어가 놓인다. 틈을 아는 것은 배치 모델뿐이다: 컴포지터는 mm를 픽셀로 바꿔 `set_gaps`로 주고 `arrange`가 준 자리를 쓴다. 칸 사이 간격과 손가락을 픽셀로 바꾸는 크기는 보기 크기다. | 약속, 시험(`Layout::check`) |
 | 12 | 프레임마다의 레이아웃(`surfaces::Memo`)은 그 프레임과 다시 그리기 요청 수가 같은 동안만 쓴다. 다시 그리기 없이 배치되는 것을 바꾸는 코드는 `layouts_changed()`를 부른다. | 약속 |
 | 13 | 표면 표의 그리기·차지·틱 순서는 표에 적힌 그대로다(앞 틱이 옮긴 것을 뒤 틱이 읽는다). | 시험(`the_orders_are_todays`) |
 | 14 | 컴포지터가 읽는 설정 키는 모두 설정 표에 있다. 동작은 표 하나(`subline_ipc::Action`)에만 있다. | 시험(`every_key_the_code_reads_is_a_knob`), 타입 |
@@ -503,6 +503,8 @@ graph TB
 | 칸이 타일을 나누는 방식 | **나눔 방식**, tile mode (`TileMode`: `bsp`, `main`; 설정 `tiles.mode`, 동작 `cycle-tile-mode`). 격자 전체의 배치(Layout)와 다른 것이다 |
 | 제 몫을 지키는 타일, 남은 곳을 고르게 나누는 타일들 | **주 타일**(main tile), **나머지**(rest) |
 | 타일 사이의 선 | **경계**, seam (`Seam`). 끌어서 몫을 바꾸는 것(`Split`)과 들기만 하는 것(`Fixed`) |
+| 타일 사이와 가장자리에 비워 두는 곳 | **틈**, gap (`Gaps`: `tile`, `edge`; 설정 `tiles.gap_mm`, `tiles.edge_gap_mm`). 오버뷰의 칸 사이 간격(`overview.gap`)과 다른 것이다 |
+| 타일이 칸에서 차지한 몫, 틈을 들이기 전 | **part** (`tile_parts`, `part_at`). 화면에 놓인 자리는 `tile_rects` |
 | 들린 타일이 놓일 자리 | **Landing**. 손가락 아래의 타일과 구역(`Zone`)에서 `Layout::landing`이 만든다 |
 | 셸의 보기 상태 | **View** (`Cell`, `Overview`, `Home`). 평소의 보기는 "칸 화면"(cell view) |
 | 오버뷰에서 격자 전체를 보는 단계 | **whole**, 한눈에 보기 |

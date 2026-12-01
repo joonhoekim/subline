@@ -690,6 +690,11 @@ impl Subline {
             self.recognizer_follow(here, view, covered);
         }
         let area = insets.area(view.size.w, view.size.h);
+        let gaps = crate::layout::Gaps {
+            tile: self.mm(self.settings.number("tiles.gap_mm")).round() as i32,
+            edge: self.mm(self.settings.number("tiles.edge_gap_mm")).round() as i32,
+        };
+        self.layout_mut().set_gaps(gaps);
         let tiles: Vec<_> = self
             .layout_mut()
             .arrange(view.size.w, view.size.h, area)

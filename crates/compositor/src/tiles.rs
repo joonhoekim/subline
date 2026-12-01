@@ -361,7 +361,7 @@ impl Subline {
         }
         let cell = self.layout().current_cell();
         let origin = self.desk().scene.grid_cells.get(cell)?.loc.to_f64();
-        let half = self.mm(SEAM_MM) / 2.0;
+        let half = self.mm(SEAM_MM).max(self.layout().gaps().tile as f64) / 2.0;
         self.layout()
             .seams(cell)
             .into_iter()
@@ -654,8 +654,21 @@ impl Subline {
         if !matches!(&drag.pull, Pull::Held { press: held, .. } if *held == press) {
             return;
         }
-        let (slot, start) = (track.slot, track.start);
-        let Some(tile) = self.tile_at(start) else {
+        let (slot, start, cell) = (track.slot, track.start, drag.cell);
+        // The tile on the finger's side of the line, the finger on the tile or in the gap.
+        let Some(origin) = self.desk().scene.grid_cells.get(cell).map(|c| c.loc) else {
+            return;
+        };
+        let layout = self.layout();
+        let Some(tile) = layout
+            .part_at(
+                cell,
+                (start.x - origin.x as f64).floor() as i32,
+                (start.y - origin.y as f64).floor() as i32,
+            )
+            .and_then(|i| layout.cells().get(cell)?.windows().get(i))
+            .cloned()
+        else {
             return;
         };
         self.tiles_lift(slot, tile, start);
@@ -1450,16 +1463,38 @@ impl Scene<'_> {
                 });
             }
         }
-        for (window, rect) in self.tiles() {
-            if !rect.contains(pos) {
-                continue;
-            }
+        let tiles = self.tiles();
+        let over = tiles.iter().find(|(_, rect)| rect.contains(pos)).cloned();
+        let empty = self
+            .empty_cells()
+            .into_iter()
+            .find(|(_, r)| r.contains(pos));
+        // In a gap between tiles or at their cell's edge, the nearest tile's nearest side.
+        let beside = || {
+            let gaps = layout.gaps();
+            let reach = gaps.tile.max(gaps.edge) as f64;
+            (reach > 0.0).then_some(())?;
+            tiles
+                .iter()
+                .filter_map(|(tile, rect)| {
+                    let (cell, at) = layout.locate_tile(tile)?;
+                    let laid = *layout.tile_rects(&layout.cells()[cell]).get(at)?;
+                    let zoom = rect.size.w / laid.w.max(1) as f64;
+                    let dx = (rect.loc.x - pos.x).max(pos.x - rect.loc.x - rect.size.w);
+                    let dy = (rect.loc.y - pos.y).max(pos.y - rect.loc.y - rect.size.h);
+                    let far = dx.max(dy);
+                    (far <= reach * zoom + 1.0).then_some((far, tile, rect))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, tile, rect)| (tile.clone(), *rect))
+        };
+        if let Some((window, rect)) = over.or_else(|| empty.is_none().then(beside).flatten()) {
             if Some(&window) == lifted {
                 return None;
             }
             let (u, v) = (
-                (pos.x - rect.loc.x) / rect.size.w,
-                (pos.y - rect.loc.y) / rect.size.h,
+                ((pos.x - rect.loc.x) / rect.size.w).clamp(0.0, 1.0),
+                ((pos.y - rect.loc.y) / rect.size.h).clamp(0.0, 1.0),
             );
             let zone = if (u - 0.5).abs() < MIDDLE && (v - 0.5).abs() < MIDDLE {
                 Zone::Middle
@@ -1485,10 +1520,7 @@ impl Scene<'_> {
                 grid: None,
             });
         }
-        let (cell, rect) = self
-            .empty_cells()
-            .into_iter()
-            .find(|(_, r)| r.contains(pos))?;
+        let (cell, rect) = empty?;
         if from.is_some_and(|(c, _)| c == cell) {
             return None;
         }

@@ -909,6 +909,20 @@ fn main_tile() {
     shoot(&c, &dir, "41-main-tile", None);
 }
 
+#[test]
+#[ignore = "a scene: tools/scenes.sh"]
+fn gaps() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::new(PORTRAIT)
+        .config("[tiles]\ngap_mm = 3\nedge_gap_mm = 3\n")
+        .start();
+    let a = c.open("test.a", RED);
+    let b = c.open("test.b", BLUE);
+    let g = c.open("test.c", GREEN);
+    drawn(&c, &[&a, &b, &g]);
+    shoot(&c, &dir, "42-gaps", None);
+}
+
 /// One pair's difference: pixels where any channel differs, the largest channel difference,
 /// and the mean channel difference over every channel of every pixel.
 struct Difference {

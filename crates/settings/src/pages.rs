@@ -618,6 +618,8 @@ pub static PAGES: &[Page] = &[
                     "tiles.main_side",
                     "tiles.main_share",
                     "tiles.main_new",
+                    "tiles.gap_mm",
+                    "tiles.edge_gap_mm",
                 ],
             },
             Group {

@@ -731,3 +731,124 @@ fn a_tile_waiting_for_its_window_is_pressed_held_and_dropped_as_one_with_a_windo
     });
     assert_eq!(apps(&compositor, 4), ["test.a"]);
 }
+
+/// Two coloured windows side by side with gaps between them and at the edges; the gaps in px.
+fn gapped() -> (Compositor, TestWindow, TestWindow, i32, i32) {
+    let compositor = Compositor::new("1520x952")
+        .config("[tiles]\ngap_mm = 4\nedge_gap_mm = 2\n")
+        .start();
+    let a = open_colored(&compositor, "test.a", RED.0);
+    let b = open_colored(&compositor, "test.b", GREEN.0);
+    compositor.wait_still();
+    a.caught_up();
+    b.caught_up();
+    let (ta, tb) = (
+        tile_of(&compositor, "test.a"),
+        tile_of(&compositor, "test.b"),
+    );
+    (compositor, a, b, tb[0] - ta[0] - ta[2], ta[0])
+}
+
+/// A point of the work area (below the 32 px top bar) as a touch takes it.
+fn in_area(compositor: &Compositor, x: i32, y: i32) -> (f64, f64) {
+    compositor.at_px((x as f64 + 0.5, y as f64 + 32.5))
+}
+
+#[test]
+fn gaps_stand_between_tiles_and_at_the_edges_and_show_the_background() {
+    let (compositor, _a, _b, gap, edge) = gapped();
+    assert!(gap > 0 && edge > 0, "gap {gap}, edge {edge}");
+    let (ta, tb) = (
+        tile_of(&compositor, "test.a"),
+        tile_of(&compositor, "test.b"),
+    );
+    assert_eq!((ta[1], tb[1]), (edge, edge));
+    assert_eq!(tb[0] + tb[2], 1520 - edge, "as far from the right edge");
+    assert_eq!(ta[3], 920 - 2 * edge);
+    assert!(
+        (ta[2] - tb[2]).abs() <= 1,
+        "the halves stay halves: {ta:?} {tb:?}"
+    );
+
+    let shot = compositor.screenshot();
+    let y = 32 + 460;
+    assert_eq!(shot.pixel(((ta[0] + ta[2] - 8) as usize, y)), RED.1);
+    assert_eq!(shot.pixel(((tb[0] + tb[2] / 2) as usize, y)), GREEN.1);
+    for (x, y) in [
+        (ta[0] + ta[2] + gap / 2, 32 + 460),
+        (edge / 2, 32 + 460),
+        (400, 32 + edge / 2),
+    ] {
+        let pixel = shot.pixel((x as usize, y as usize));
+        assert!(
+            pixel != RED.1 && pixel != GREEN.1,
+            "({x}, {y}) is in a gap: {pixel:?}"
+        );
+    }
+
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
+    compositor.action(Action::FocusLeft);
+    assert_eq!(
+        compositor.focused_app().as_deref(),
+        Some("test.a"),
+        "the tile across the gap is the tile beside"
+    );
+    compositor.action(Action::MaximizeTile);
+    compositor.wait_still();
+    assert_eq!(
+        tile_of(&compositor, "test.a"),
+        [edge, edge, 1520 - 2 * edge, 920 - 2 * edge],
+        "a tile filling its cell keeps the gap at the edge"
+    );
+}
+
+#[test]
+fn a_finger_in_a_gap_pulls_the_line_lifts_the_tile_on_its_side_and_drops_beside_the_nearest() {
+    let (compositor, a, b, gap, edge) = gapped();
+    let ta = tile_of(&compositor, "test.a");
+    let line = ta[0] + ta[2] + gap / 2;
+
+    // In the gap, a little left of the line: the left tile is the one lifted.
+    let hold = in_area(&compositor, line - gap / 4 - 1, 460);
+    hold_and_drop(&compositor, hold, &[in_area(&compositor, 1140, 460)]);
+    assert_eq!(
+        apps(&compositor, 4),
+        ["test.b", "test.a"],
+        "a, held from the gap, dropped on b's middle"
+    );
+    compositor.wait_still();
+
+    // Right of the line it is the right tile, a now; let go in the gap at the left edge.
+    let hold = in_area(&compositor, line + gap / 4 + 1, 460);
+    hold_and_drop(&compositor, hold, &[in_area(&compositor, edge / 2, 300)]);
+    assert_eq!(
+        apps(&compositor, 4),
+        ["test.a", "test.b"],
+        "in the gap at the edge, the nearest tile's nearest side"
+    );
+    compositor.wait_still();
+
+    let from = in_area(&compositor, line, 300);
+    let to = in_area(&compositor, line + 200, 300);
+    let mut events: Events = vec![(0, 0, "down", from)];
+    events.extend(path(16_000, from, &[to]));
+    let t = events.last().unwrap().0;
+    events.extend((1..=12).map(|i| (t + i * 16_000, 0, "motion", to)));
+    events.push((t + 13 * 16_000, 0, "up", to));
+    compositor.replay_events(&events);
+    compositor.wait_still();
+    let (ta, tb) = (
+        tile_of(&compositor, "test.a"),
+        tile_of(&compositor, "test.b"),
+    );
+    assert!(
+        ta[2] > tb[2] + 300,
+        "the line pulled from the gap: {ta:?} {tb:?}"
+    );
+    assert_eq!(tb[0] - ta[0] - ta[2], gap, "the gap goes with the line");
+    assert_eq!(
+        a.touch.downs.load(Ordering::Relaxed) + b.touch.downs.load(Ordering::Relaxed),
+        0,
+        "no touch in a gap was an app's"
+    );
+}

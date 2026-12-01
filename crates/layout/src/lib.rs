@@ -29,6 +29,22 @@ pub struct Policy {
     pub main_share: f64,
 }
 
+/// The space kept clear around tiles, in px.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Gaps {
+    /// Between two tiles.
+    pub tile: i32,
+    /// Between a tile and the edge of what the cell's tiles are given.
+    pub edge: i32,
+}
+
+impl Gaps {
+    /// What a tile gives up of the gap to the tile before it, and to the one after.
+    fn halves(self) -> (i32, i32) {
+        (self.tile / 2, self.tile - self.tile / 2)
+    }
+}
+
 impl Default for Policy {
     fn default() -> Self {
         Self {
@@ -216,6 +232,7 @@ pub struct Layout<W> {
     columns: usize,
     /// A cell's size as last laid out, for finding the tiles beside each other.
     cell: (i32, i32),
+    gaps: Gaps,
     policy: Policy,
 }
 
@@ -227,6 +244,7 @@ impl<W> Default for Layout<W> {
             rows: 1,
             columns: 1,
             cell: (1600, 1000),
+            gaps: Gaps::default(),
             policy: Policy::default(),
         }
     }
@@ -254,13 +272,53 @@ impl<W: PartialEq + Clone> Layout<W> {
         Grid::from(self.grid()).cell_of(index)
     }
 
+    /// What a cell's tiles divide among them: the cell less the gap at its edge, and half a
+    /// gap between tiles further out all round, which every tile gives back (`shown`). The
+    /// tiles' parts meet edge to edge, a gap or none: the tiles beside each other, the lines
+    /// between them and their shares are told from these.
     fn cell_area(&self) -> Rect {
+        let (near, far) = self.gaps.halves();
+        let (w, h) = self.cell;
+        let (edge_x, edge_y) = (self.gaps.edge.min(w / 4), self.gaps.edge.min(h / 4));
         Rect {
-            x: 0,
-            y: 0,
-            w: self.cell.0,
-            h: self.cell.1,
+            x: edge_x - near,
+            y: edge_y - near,
+            w: w - 2 * edge_x + near + far,
+            h: h - 2 * edge_y + near + far,
         }
+    }
+
+    /// A tile's part of the cell as it shows: less half the gap between tiles on each side, and
+    /// no more than a quarter of its length, so a small tile keeps most of itself.
+    fn shown(&self, part: Rect) -> Rect {
+        let (near, far) = self.gaps.halves();
+        let (left, right) = (near.min(part.w / 4), far.min(part.w / 4));
+        let (top, bottom) = (near.min(part.h / 4), far.min(part.h / 4));
+        // A part at the cell's edge reaches past it by what it was to give back.
+        let (x0, y0) = ((part.x + left).max(0), (part.y + top).max(0));
+        let (x1, y1) = (
+            (part.x + part.w - right).min(self.cell.0),
+            (part.y + part.h - bottom).min(self.cell.1),
+        );
+        Rect {
+            x: x0,
+            y: y0,
+            w: (x1 - x0).max(0),
+            h: (y1 - y0).max(0),
+        }
+    }
+
+    pub fn gaps(&self) -> Gaps {
+        self.gaps
+    }
+
+    /// The gaps the next layout leaves.
+    pub fn set_gaps(&mut self, gaps: Gaps) -> bool {
+        let gaps = Gaps {
+            tile: gaps.tile.max(0),
+            edge: gaps.edge.max(0),
+        };
+        std::mem::replace(&mut self.gaps, gaps) != gaps
     }
 
     pub fn policy(&self) -> Policy {
@@ -386,9 +444,44 @@ impl<W: PartialEq + Clone> Layout<W> {
         self.cells[self.active].tile_add(window);
     }
 
-    /// A cell's tiles within it, in order, a maximized one filling it.
+    /// A cell's tiles within it as they show, in order, a maximized one filling it.
     pub fn tile_rects(&self, cell: &Cell<W>) -> Vec<Rect> {
         cell.tile_rects(self.cell_area())
+            .into_iter()
+            .map(|part| self.shown(part))
+            .collect()
+    }
+
+    /// The tile of cell `index` whose part of the cell holds the point (`x`, `y`) of the cell,
+    /// in a gap or not; on a line between two, the later one.
+    pub fn part_at(&self, index: usize, x: i32, y: i32) -> Option<usize> {
+        let cell = self.cells.get(index)?;
+        if cell.maximized {
+            return Some(cell.active);
+        }
+        let area = self.cell_area();
+        let (x, y) = (
+            x.clamp(area.x, area.x + area.w - 1),
+            y.clamp(area.y, area.y + area.h - 1),
+        );
+        cell.tiles
+            .rects(area)
+            .iter()
+            .position(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+    }
+
+    /// A cell's tiles as the parts of it they have, without the gaps, from the corner of what
+    /// they divide: what a picture of the shares draws.
+    pub fn tile_parts(&self, cell: &Cell<W>) -> Vec<Rect> {
+        let area = self.cell_area();
+        cell.tile_rects(area)
+            .into_iter()
+            .map(|part| Rect {
+                x: part.x - area.x,
+                y: part.y - area.y,
+                ..part
+            })
+            .collect()
     }
 
     /// `window` moved into cell `cell` (past the last, the last) as a new window there would go.
@@ -771,6 +864,11 @@ impl<W: PartialEq + Clone> Layout<W> {
     /// The cell and the place in it (cell coordinates) `window`, or a new window if none, would
     /// take if dropped as `drop` says.
     pub fn drop_rect(&self, window: Option<&W>, drop: &Landing<W>) -> Option<(usize, Rect)> {
+        self.drop_part(window, drop)
+            .map(|(cell, part)| (cell, self.shown(part)))
+    }
+
+    fn drop_part(&self, window: Option<&W>, drop: &Landing<W>) -> Option<(usize, Rect)> {
         let area = self.cell_area();
         let from = window.and_then(|w| self.locate(w));
         // The cell's tiles with the window taken out, if it is there; the target's place in them.
@@ -849,7 +947,11 @@ impl<W: PartialEq + Clone> Layout<W> {
                     w: area.w,
                     h: area.h,
                 };
-                let rects = ws.tile_rects(cell_area);
+                let rects: Vec<Rect> = ws
+                    .tile_rects(cell_area)
+                    .into_iter()
+                    .map(|part| self.shown(part))
+                    .collect();
                 ws.windows.iter().zip(rects).map(move |(window, t)| {
                     (
                         window,
@@ -917,6 +1019,14 @@ impl<W: PartialEq + Clone> Layout<W> {
             ws.tiles
                 .check(self.cell_area())
                 .map_err(|e| format!("cell {i}: {e}"))?;
+            let (w, h) = self.cell;
+            if let Some(t) = self.tile_rects(ws).iter().find(|t| {
+                t.w < 0 || t.h < 0 || t.x < 0 || t.y < 0 || t.x + t.w > w || t.y + t.h > h
+            }) {
+                return Err(format!(
+                    "cell {i}: tile {t:?} shows outside its {w}x{h} cell"
+                ));
+            }
         }
         Ok(())
     }
@@ -1766,6 +1876,95 @@ mod tests {
         back.check().unwrap();
     }
 
+    #[test]
+    fn gaps_stand_between_tiles_and_at_the_cells_edge_and_leave_the_shares_alone() {
+        let mut r = grid(1, 3);
+        r.add_window(1);
+        r.add_window(2);
+        assert!(r.set_gaps(Gaps { tile: 10, edge: 20 }));
+        assert!(!r.set_gaps(Gaps { tile: 10, edge: 20 }));
+        assert_eq!(
+            r.tile_rects(&r.cells()[0]),
+            [Rect::new(20, 20, 575, 760), Rect::new(605, 20, 575, 760)]
+        );
+        assert_eq!(
+            rects(&mut r),
+            [
+                (1, Rect::new(20, 20, 575, 760)),
+                (2, Rect::new(605, 20, 575, 760))
+            ]
+        );
+        assert_eq!(
+            r.tile_parts(&r.cells()[0]),
+            [Rect::new(0, 0, 585, 770), Rect::new(585, 0, 585, 770)],
+            "the parts the tiles have meet edge to edge"
+        );
+        let seam = r.seams(0)[0];
+        assert_eq!(seam.at, 600, "the line is the middle of the gap");
+        assert_eq!(r.cells()[0].tiles().share(0), Some(0.5));
+
+        assert_eq!(
+            r.part_at(0, 599, 400),
+            Some(0),
+            "in the gap, left of the line"
+        );
+        assert_eq!(
+            r.part_at(0, 600, 400),
+            Some(1),
+            "on the line, the later tile"
+        );
+        assert_eq!(r.part_at(0, 3, 3), Some(0), "in the gap at the edge");
+        assert!(
+            r.focus(Dir::Left),
+            "the tile across the gap is the tile beside"
+        );
+        assert_eq!(r.active_window(), Some(&1));
+        assert!(r.move_tile(Dir::Right));
+        assert_eq!(order(&r, 0), [2, 1]);
+
+        assert!(r.toggle_maximize());
+        assert_eq!(
+            r.tile_rects(&r.cells()[0])[1],
+            Rect::new(20, 20, 1160, 760),
+            "a tile filling its cell keeps the gap at the edge"
+        );
+        r.toggle_maximize();
+        assert_eq!(
+            r.drop_rect(None, &Landing::Into(1)),
+            Some((1, Rect::new(20, 20, 1160, 760)))
+        );
+        assert_eq!(
+            r.drop_rect(Some(&1), &Landing::Beside(2, Dir::Up)),
+            Some((0, Rect::new(20, 20, 1160, 375))),
+            "a landing is shown with its gaps"
+        );
+        r.check().unwrap();
+
+        r.set_gaps(Gaps { tile: 5, edge: 0 });
+        assert_eq!(
+            r.tile_rects(&r.cells()[0]),
+            [Rect::new(0, 0, 598, 800), Rect::new(603, 0, 597, 800)],
+            "an odd gap is five pixels still, and none at the edge"
+        );
+    }
+
+    #[test]
+    fn a_small_tile_gives_a_gap_no_more_than_a_quarter_of_itself() {
+        let mut r = main_cell(2);
+        for w in 3..=40 {
+            r.add_window(w);
+        }
+        r.set_gaps(Gaps { tile: 40, edge: 40 });
+        let tiles = r.tile_rects(&r.cells()[0]);
+        assert_eq!(tiles.len(), 40);
+        assert!(
+            tiles.iter().all(|t| t.w > 0 && t.h >= 9),
+            "{:?}",
+            tiles.last()
+        );
+        r.check().unwrap();
+    }
+
     fn any_grid(rng: &mut crate::bsp::tests::Rng) -> (usize, usize) {
         (1 + rng.below(3), 1 + rng.below(3))
     }
@@ -1903,6 +2102,12 @@ mod tests {
                             focused,
                             "seed {seed} step {step}: the focus stays on its window"
                         );
+                    }
+                    21 if rng.chance(2) => {
+                        r.set_gaps(Gaps {
+                            tile: rng.below(4) as i32 * 7,
+                            edge: rng.below(4) as i32 * 9,
+                        });
                     }
                     21 => {
                         r.set_policy(Policy {

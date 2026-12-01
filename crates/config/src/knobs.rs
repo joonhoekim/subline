@@ -418,6 +418,8 @@ pub static KNOBS: &[Knob] = &[
     choice("tiles.main_side", || tr!("setting-tiles-main-side"), subline_layout::MainSide::NAMES, subline_layout::MainSide::First.name(), || tr!("setting-tiles-main-side-about")),
     number("tiles.main_share", || tr!("setting-tiles-main-share"), 0.667, 0.167, 0.833, Unit::Fraction, || tr!("setting-tiles-main-share-about")),
     choice("tiles.main_new", || tr!("setting-tiles-main-new"), subline_layout::MainNew::NAMES, subline_layout::MainNew::Rest.name(), || tr!("setting-tiles-main-new-about")),
+    number("tiles.gap_mm", || tr!("setting-tiles-gap-mm"), 0.0, 0.0, 10.0, Unit::Mm, || tr!("setting-tiles-gap-mm-about")),
+    number("tiles.edge_gap_mm", || tr!("setting-tiles-edge-gap-mm"), 0.0, 0.0, 10.0, Unit::Mm, || tr!("setting-tiles-edge-gap-mm-about")),
     flag("overview.fit", || tr!("setting-overview-fit"), false, || tr!("setting-overview-fit-about")),
     number("overview.zoom", || tr!("setting-overview-zoom"), 0.5, 0.2, 0.99, Unit::Times, || tr!("setting-overview-zoom-about")),
     flag("overview.whole_fit", || tr!("setting-overview-whole-fit"), true, || tr!("setting-overview-whole-fit-about")),

@@ -368,8 +368,8 @@ pub fn tiles_in<W: PartialEq + Clone>(
     let Some(cell) = layout.cells().get(i) else {
         return Vec::new();
     };
-    let tiles = layout.tile_rects(cell);
-    // The tiles fill their cell: their extent is its size.
+    let tiles = layout.tile_parts(cell);
+    // The tiles' parts fill what they divide: their extent is its size.
     let (cw, ch) = tiles
         .iter()
         .fold((1, 1), |(w, h), t| (w.max(t.x + t.w), h.max(t.y + t.h)));
