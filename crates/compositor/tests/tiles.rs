@@ -891,3 +891,60 @@ fn a_window_still_drawn_larger_than_its_tile_leaves_the_tile_beside_it_alone() {
     });
     assert_eq!(b.touch.downs.load(Ordering::Relaxed), downs);
 }
+
+#[test]
+fn a_line_being_pulled_lets_go_when_a_window_opens_in_its_cell() {
+    let compositor = Compositor::start("1520x952");
+    let _a = compositor.window("test.a");
+    let _b = compositor.window("test.b");
+    let _c = compositor.window("test.c");
+    compositor.action(Action::FocusLeft);
+    compositor.wait_still();
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    assert_eq!(tile(&compositor, 4, "test.b"), [760, 0, 760, 460]);
+    assert_eq!(tile(&compositor, 4, "test.c"), [760, 460, 760, 460]);
+
+    // The line between b and c, pulled down a little and held there.
+    let line = compositor.at_px((1140.0, 32.0 + 460.0));
+    let lower = compositor.at_px((1140.0, 32.0 + 520.0));
+    let mut events: Events = vec![(0, 0, "down", line)];
+    events.extend(path(16_000, line, &[lower]));
+    compositor.replay_events(&events);
+    let pulled = tile(&compositor, 4, "test.b");
+    assert!(pulled[3] > 460, "the line follows the finger: {pulled:?}");
+
+    // A window opens beside a: the splits are numbered anew, b and c's is no longer the second.
+    let _d = compositor.window("test.d");
+    compositor.wait_still();
+    let (a, d) = (
+        tile(&compositor, 4, "test.a"),
+        tile(&compositor, 4, "test.d"),
+    );
+    assert_eq!(
+        (a[3], d[3]),
+        (460, 460),
+        "a and the new window share a's place"
+    );
+    let held = tile(&compositor, 4, "test.b");
+
+    let far = compositor.at_px((1140.0, 32.0 + 760.0));
+    let t = events.last().unwrap().0;
+    let mut more = path(t + 16_000, lower, &[far]);
+    let t = more.last().unwrap().0;
+    more.push((t + 16_000, 0, "up", far));
+    compositor.replay_events(&more);
+    compositor.wait_still();
+    assert_eq!(
+        (
+            tile(&compositor, 4, "test.a")[3],
+            tile(&compositor, 4, "test.d")[3]
+        ),
+        (460, 460),
+        "the finger's line is not the one between a and the new window"
+    );
+    assert_eq!(
+        tile(&compositor, 4, "test.b"),
+        held,
+        "and the line it held stays where it was let go of"
+    );
+}

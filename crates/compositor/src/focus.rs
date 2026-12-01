@@ -466,8 +466,13 @@ impl Highlight {
 fn drawn_width(line: Line, zoom: f64, scale: f64) -> i32 {
     match line.outside {
         false => ((line.width * scale).round() as i32).max(1),
-        true => ((line.width * zoom.min(1.0)).round().max(1.0) * scale).round() as i32,
+        true => (around(line, zoom) * scale).round() as i32,
     }
+}
+
+/// The width of a line that goes around its tile, in whole logical px.
+fn around(line: Line, zoom: f64) -> f64 {
+    (line.width * zoom.min(1.0)).round().max(1.0)
 }
 
 /// The rectangle a line's outer edge follows: the tile's, or that grown by the line.
@@ -621,7 +626,7 @@ where
     let (reach, under) = (
         (size * zoom.min(1.0)).round().max(1.0),
         match line.outside {
-            true => (line.width * zoom.min(1.0)).round().max(1.0),
+            true => around(line, zoom),
             false => 0.0,
         },
     );

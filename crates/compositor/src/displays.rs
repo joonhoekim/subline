@@ -1107,12 +1107,7 @@ impl Subline {
 
     /// The display at hand shows `grid` from now on, as it is.
     fn take_grid(&mut self, grid: usize) {
-        if let Some(at) = self.desk_mut().tiles.snap_now() {
-            let left = self.grid_at_hand();
-            self.grids
-                .get_mut(left)
-                .set_seam_ratio(at.cell, at.split, at.ratio);
-        }
+        self.seams_let_go();
         match self.current_index() {
             Some(i) => self.displays.list[i].grid = grid,
             None => self.displays.unplugged_grid = grid,

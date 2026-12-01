@@ -134,24 +134,23 @@ struct SeamDrag {
     /// The tile on the finger's side of the line where it landed, the finger on the tile or in
     /// the gap: the one a hold lifts.
     tile: Option<Tile>,
+    stamp: CellStamp,
     pull: Pull,
 }
 
-/// How a cell was split when a line of it was taken: its way and how many tiles. Split another
-/// way or by another number of tiles since, a line's place among its splits is another line's.
-#[derive(Clone, Copy, PartialEq)]
-struct CellStamp {
-    mode: crate::layout::TileMode,
-    tiles: usize,
-}
+/// The laying out of a cell a line was taken in. Laid out anew since (a window come or gone,
+/// tiles in another order or split another way, another grid shown), a line's place among the
+/// cell's splits and its place on the screen are another line's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CellStamp(u64);
 
 impl CellStamp {
     fn of(layout: &TileLayout, cell: usize) -> Option<Self> {
-        let cell = layout.cells().get(cell)?;
-        Some(Self {
-            mode: cell.mode(),
-            tiles: cell.windows().len(),
-        })
+        Some(Self(layout.cells().get(cell)?.revision()))
+    }
+
+    fn holds(self, layout: &TileLayout, cell: usize) -> bool {
+        Self::of(layout, cell) == Some(self)
     }
 }
 
@@ -160,7 +159,6 @@ impl CellStamp {
 struct Pulled {
     split: usize,
     base: f64,
-    stamp: CellStamp,
 }
 
 /// Whether the finger on a line has pulled it.
@@ -191,6 +189,7 @@ pub struct SeamRatio {
     pub cell: usize,
     pub split: usize,
     pub ratio: f64,
+    pub stamp: CellStamp,
 }
 
 struct Lift {
@@ -433,11 +432,8 @@ impl Subline {
                         let Some(base) = self.layout_mut().seam_ratio(cell, split) else {
                             return false;
                         };
-                        let Some(stamp) = CellStamp::of(self.layout(), cell) else {
-                            return false;
-                        };
                         self.desk_mut().tiles.snap = None;
-                        Some(Pulled { split, base, stamp })
+                        Some(Pulled { split, base })
                     }
                     SeamKind::Fixed => None,
                 };
@@ -452,11 +448,15 @@ impl Subline {
                     let part = layout.part_at(cell, at.x.floor() as i32, at.y.floor() as i32)?;
                     layout.cells().get(cell)?.windows().get(part).cloned()
                 });
+                let Some(stamp) = CellStamp::of(self.layout(), cell) else {
+                    return false;
+                };
                 let drag = SeamDrag {
                     down: (x, y),
                     cell,
                     seam,
                     tile,
+                    stamp,
                     pull: Pull::Held { press, pulls },
                 };
                 self.desk_mut().tiles.touch = Some(Claim {
@@ -477,25 +477,7 @@ impl Subline {
     }
 
     pub fn tiles_touch(&mut self, t_us: u64, event: TouchEvent) {
-        // A window that came or went while a line was held changed what the line's place means.
-        let stale = match &self.desk().tiles.touch {
-            Some(Claim {
-                on: Grip::Seam(drag),
-                ..
-            }) => {
-                let pulled = match &drag.pull {
-                    Pull::Held { pulls, .. } => *pulls,
-                    Pull::Dragging { from, .. } => Some(*from),
-                };
-                pulled.is_some_and(|p| CellStamp::of(self.layout(), drag.cell) != Some(p.stamp))
-            }
-            Some(Claim {
-                on: Grip::Lift(_) | Grip::App | Grip::Spent,
-                ..
-            })
-            | None => false,
-        };
-        if stale {
+        if self.seam_stale() {
             self.seams_let_go();
         }
         match event {
@@ -670,7 +652,7 @@ impl Subline {
         } else {
             drag.seam.area.h
         } as f64;
-        let Pulled { split, base, stamp } = from;
+        let (Pulled { split, base }, stamp) = (from, drag.stamp);
         let Some(now_ratio) = self.layout_mut().seam_ratio(drag.cell, split) else {
             return;
         };
@@ -702,7 +684,9 @@ impl Subline {
         else {
             return;
         };
-        if !matches!(&drag.pull, Pull::Held { press: held, .. } if *held == press) {
+        if !matches!(&drag.pull, Pull::Held { press: held, .. } if *held == press)
+            || !drag.stamp.holds(self.layout(), drag.cell)
+        {
             return;
         }
         let (slot, start) = (track.slot, track.start);
@@ -914,16 +898,33 @@ impl Subline {
         }
     }
 
-    /// The lines of the display at hand are let go of before its cells are split another way,
-    /// where a line's place among the splits means something else: a finger's is its no more,
-    /// and one still settling goes where it was going.
-    fn seams_let_go(&mut self) {
+    /// The cell of the line a finger holds on the display at hand was laid out anew under it.
+    fn seam_stale(&self) -> bool {
+        match &self.desk().tiles.touch {
+            Some(Claim {
+                on: Grip::Seam(drag),
+                ..
+            }) => !drag.stamp.holds(self.layout(), drag.cell),
+            Some(Claim {
+                on: Grip::Lift(_) | Grip::App | Grip::Spent,
+                ..
+            })
+            | None => false,
+        }
+    }
+
+    /// The lines of the display at hand are let go of, before its cells are laid out anew or
+    /// it shows another grid: a finger's is its no more, and one still settling goes where it
+    /// was going, if its cell is still laid out as it was.
+    pub fn seams_let_go(&mut self) {
         if let Some(Claim { on, .. }) = &mut self.desk_mut().tiles.touch
             && matches!(on, Grip::Seam(_))
         {
             *on = Grip::Spent;
         }
-        if let Some(at) = self.desk_mut().tiles.snap_now() {
+        if let Some(at) = self.desk_mut().tiles.snap_now()
+            && at.stamp.holds(self.layout(), at.cell)
+        {
             self.layout_mut()
                 .set_seam_ratio(at.cell, at.split, at.ratio);
         }
@@ -1142,6 +1143,7 @@ impl Tiles {
         let at = SeamRatio {
             cell: snap.cell,
             split: snap.split,
+            stamp: snap.stamp,
             ratio: if done {
                 snap.slide.target
             } else {
@@ -1159,6 +1161,7 @@ impl Tiles {
         self.snap.take().map(|snap| SeamRatio {
             cell: snap.cell,
             split: snap.split,
+            stamp: snap.stamp,
             ratio: snap.slide.target,
         })
     }
@@ -1300,17 +1303,20 @@ impl Tiles {
 
     /// The line being dragged, or springing into place, on screen.
     fn seam_line(&self, scene: &Scene) -> Option<Rectangle<i32, Logical>> {
-        let (cell, kind, held) = match (&self.touch, &self.snap) {
+        let (cell, kind, held, stamp) = match (&self.touch, &self.snap) {
             (
                 Some(Claim {
                     on: Grip::Seam(drag),
                     ..
                 }),
                 _,
-            ) => (drag.cell, drag.seam.kind, Some(drag.seam)),
-            (_, Some(snap)) => (snap.cell, SeamKind::Split(snap.split), None),
+            ) => (drag.cell, drag.seam.kind, Some(drag.seam), drag.stamp),
+            (_, Some(snap)) => (snap.cell, SeamKind::Split(snap.split), None, snap.stamp),
             _ => return None,
         };
+        if !stamp.holds(scene.layout, cell) {
+            return None;
+        }
         let seam = match kind {
             SeamKind::Split(_) => scene
                 .layout
@@ -1428,7 +1434,7 @@ impl Subline {
         if tiles
             .snap
             .as_ref()
-            .is_some_and(|s| CellStamp::of(layout, s.cell) != Some(s.stamp))
+            .is_some_and(|s| !s.stamp.holds(layout, s.cell))
         {
             tiles.snap = None;
         }

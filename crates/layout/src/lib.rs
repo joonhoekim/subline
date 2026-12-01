@@ -68,6 +68,14 @@ pub struct Cell<W> {
     /// The main tile's share since the cell first had one; kept while it is empty or split
     /// another way.
     main_share: Option<f64>,
+    /// Which laying out of its tiles this is.
+    revision: u64,
+}
+
+/// A number no laying out of any cell has had.
+fn next_revision() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl<W> Cell<W> {
@@ -79,6 +87,7 @@ impl<W> Cell<W> {
             maximized: false,
             own_mode: false,
             main_share: None,
+            revision: next_revision(),
         }
     }
 }
@@ -106,6 +115,13 @@ impl<W> Cell<W> {
 
     pub fn mode(&self) -> TileMode {
         self.tiles.mode()
+    }
+
+    /// Another number whenever its tiles are added, taken out, put in another order or split
+    /// another way, and one no other cell of any grid has: what was told of the tiles' splits
+    /// under one number says nothing under another. Shares changing leaves it.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The way of splitting chosen for this cell, if one was.
@@ -136,6 +152,7 @@ impl<W> Cell<W> {
 impl<W: Clone> Cell<W> {
     fn sync(&mut self) {
         self.windows = self.tiles.leaves().into_iter().cloned().collect();
+        self.revision = next_revision();
         self.remember_share();
         self.active = self.active.min(self.windows.len().saturating_sub(1));
     }
@@ -1691,6 +1708,36 @@ mod tests {
         back.restore_cell(0, &shape, &[Some(2), Some(1)], 0, false);
         assert_eq!(back.cells()[0].own_mode(), None);
         assert_eq!(back.cells()[0].tiles().shape(), Some(shape));
+    }
+
+    #[test]
+    fn a_cells_revision_tells_its_tiles_were_laid_out_anew_and_not_that_a_share_changed() {
+        let mut r = grid(1, 3);
+        let empty = r.cells()[0].revision();
+        assert_ne!(empty, r.cells()[1].revision(), "no two cells share one");
+        r.add_window(1);
+        r.add_window(2);
+        r.add_window(3);
+        let three = r.cells()[0].revision();
+        assert_ne!(three, empty);
+        assert!(r.cycle_share());
+        assert!(r.set_seam_ratio(0, 0, 1.0 / 3.0));
+        assert_eq!(
+            r.cells()[0].revision(),
+            three,
+            "a share is no new laying out"
+        );
+
+        r.remove_window(&3);
+        r.add_window(4);
+        let again = r.cells()[0].revision();
+        assert_ne!(again, three, "as many tiles as before, laid out anew");
+        assert!(r.move_tile(Dir::Left));
+        assert_ne!(r.cells()[0].revision(), again, "two tiles traded places");
+        let before = r.cells()[0].revision();
+        r.cycle_tile_mode();
+        assert_ne!(r.cells()[0].revision(), before);
+        assert_ne!(r.cells()[1].revision(), r.cells()[0].revision());
     }
 
     #[test]
