@@ -612,17 +612,6 @@ pub static PAGES: &[Page] = &[
                 keys: &["grid.start"],
             },
             Group {
-                title: || tr!("cell-tiles"),
-                keys: &[
-                    "tiles.mode",
-                    "tiles.main_side",
-                    "tiles.main_share",
-                    "tiles.main_new",
-                    "tiles.gap_mm",
-                    "tiles.edge_gap_mm",
-                ],
-            },
-            Group {
                 title: || tr!("grid-page-moves"),
                 keys: &[
                     "moves.map",
@@ -638,6 +627,29 @@ pub static PAGES: &[Page] = &[
             },
         ],
         build: grid_page::cell,
+    },
+    Page {
+        id: "layout",
+        section: Section::Workspace,
+        title: || tr!("page-layout"),
+        icon: "view-dual-symbolic",
+        words: || tr!("page-layout-words"),
+        groups: &[
+            Group {
+                title: || tr!("layout-split"),
+                keys: &[
+                    "tiles.mode",
+                    "tiles.main_side",
+                    "tiles.main_share",
+                    "tiles.main_new",
+                ],
+            },
+            Group {
+                title: || tr!("layout-gaps"),
+                keys: &["tiles.gap_mm", "tiles.edge_gap_mm"],
+            },
+        ],
+        build: knobs::page,
     },
     Page {
         id: "focus",
