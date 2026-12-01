@@ -228,16 +228,6 @@ impl Subline {
                 Rectangle::new(target + (r.loc - loc).upscale(zoom), r.size.upscale(zoom))
             };
             let content = drawn(geometry);
-            // At rest a window shows only in its own cell: a shadow past it would reach into the
-            // cell beside it, maybe the view of the display at hand.
-            let cell = at_rest
-                .then(|| scene.cell(&window))
-                .flatten()
-                .map(drawn)
-                .filter(|cell| {
-                    let bbox = window.bbox().to_f64();
-                    !cell.contains_rect(drawn(Rectangle::new(loc + bbox.loc, bbox.size)))
-                });
             let laid = Rectangle::new(
                 content.loc,
                 crate::window_fades::laid_size(&window).upscale(zoom),
@@ -306,7 +296,7 @@ impl Subline {
                 alpha,
                 zoom,
                 sharp,
-                cut(&window, content, cell),
+                cut(&window, content, at_rest),
             );
             menus.extend(drawn.popups);
             elements.extend(drawn.surfaces);
@@ -418,7 +408,7 @@ impl Subline {
             alpha,
             zoom,
             sharp,
-            cut(window, content, None),
+            cut(window, content, false),
         )
         .together()
     }
@@ -484,21 +474,20 @@ impl Subline {
     }
 }
 
-/// Where `window`'s surfaces are cut, as drawn: one laid out larger than its tile to `content`,
-/// the tile; and to `cell` when given.
+/// Where `window`'s surfaces are cut, drawn at `content`: to its tile when it draws larger than
+/// the tile, and at rest when anything of it (a shadow the app draws) lies outside its
+/// content, which would show over the tile or the cell beside it. A window within its tile is
+/// not cut, and stays a candidate for scanout.
 fn cut(
     window: &Window,
     content: Rectangle<f64, Logical>,
-    cell: Option<Rectangle<f64, Logical>>,
+    at_rest: bool,
 ) -> Option<Rectangle<f64, Logical>> {
-    let tile = crate::state::tile_cut(window).map(|_| content);
-    match (tile, cell) {
-        (Some(tile), Some(cell)) => Some(
-            tile.intersection(cell)
-                .unwrap_or(Rectangle::new(tile.loc, (0.0, 0.0).into())),
-        ),
-        (tile, cell) => tile.or(cell),
-    }
+    let tile = crate::state::tile_cut(window)?;
+    let geometry = window.geometry();
+    let over = geometry.size.w > tile.w || geometry.size.h > tile.h;
+    let spills = at_rest && !geometry.contains_rect(window.bbox());
+    (over || spills).then_some(content)
 }
 
 /// A window as drawn, front first: its popups, which go over what lies beside the window, and its

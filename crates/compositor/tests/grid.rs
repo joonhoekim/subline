@@ -265,6 +265,33 @@ fn a_shadow_in_the_next_cell_stays_out_of_the_view() {
 }
 
 #[test]
+fn a_shadow_stays_out_of_the_tile_beside_it() {
+    let compositor = Compositor::start("1520x952");
+    let a = compositor.open("test.a", RED.0);
+    let b = TestWindow::open_spec(
+        &compositor.wayland,
+        "test.b",
+        BLUE.0,
+        common::client::Spec {
+            shadow: 12,
+            ..Default::default()
+        },
+    );
+    wait_for("b beside a", || {
+        (b.drawn_width.load(Ordering::Relaxed) == 760).then_some(())
+    });
+    compositor.wait_still();
+    a.caught_up();
+
+    // b's buffer reaches 12 px past its tile, over a's right edge.
+    let shot = compositor.screenshot();
+    for x in [748, 754, 759] {
+        assert_eq!(shot.pixel((x, 500)), RED.1, "x {x}: a's, not b's shadow");
+    }
+    assert_eq!(shot.pixel((780, 500)), BLUE.1);
+}
+
+#[test]
 fn three_finger_swipes_go_cell_by_cell_and_stop_at_the_edges() {
     // The traces were held with the bottom port up.
     let compositor = Compositor::new("1520x952").rotation(90).start();

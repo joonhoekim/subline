@@ -600,6 +600,13 @@ impl Subline {
         }
         mapped.extend(self.pip.windows().cloned());
         mapped.extend(self.drawers_place());
+        // A window that was a tile and is one no more (a dialog once its parent is known, one
+        // taken into a drawer or a picture in picture) is cut to no tile.
+        for window in &mapped {
+            if self.grid_of_window(window).is_none() {
+                set_tile_cut(window, None);
+            }
+        }
         let stale: Vec<_> = self
             .space
             .elements()
@@ -989,7 +996,7 @@ impl Subline {
             } else {
                 (tile.w.max(min.0), tile.h.max(min.1)).into()
             };
-            set_tile_cut(window, (laid != tile).then_some(tile));
+            set_tile_cut(window, (!full).then_some(tile));
             let size = Some(laid);
             let resized = toplevel.is_initial_configure_sent()
                 && toplevel.with_pending_state(|s| s.size) != size;
@@ -1156,7 +1163,8 @@ fn set_tile_cut(window: &Window, cut: Option<Size<i32, Logical>>) {
     window.user_data().get::<TileCut>().unwrap().0.set(cut);
 }
 
-/// The tile `window` is cut to when it is laid out larger, at its minimum size.
+/// The tile `window` is laid out in, which it is cut to; none for one that is no tile or
+/// covers its display.
 pub fn tile_cut(window: &Window) -> Option<Size<i32, Logical>> {
     window.user_data().get::<TileCut>().and_then(|c| c.0.get())
 }
