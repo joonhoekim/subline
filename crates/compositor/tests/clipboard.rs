@@ -254,6 +254,23 @@ fn what_an_app_copies_is_kept_and_chosen_again() {
 }
 
 #[test]
+fn a_copy_is_kept_while_nothing_is_drawn() {
+    let c = Compositor::start("952x1520");
+    c.wait_still();
+    let mut tool = Client::connect(&c);
+    let qh = tool.queue.handle();
+    let manager: ExtDataControlManagerV1 = tool.bind(1);
+    let seat: wl_seat::WlSeat = tool.bind(1);
+    let device = manager.get_data_device(&seat, &qh, ());
+    let source = manager.create_data_source(&qh, ());
+    source.offer(TEXT.into());
+    device.set_selection(Some(&source));
+    tool.state.control.push((source, "from a tool".to_owned()));
+    tool.roundtrip();
+    tool.until("a tool's copy kept", |_| texts(&c) == ["from a tool"]);
+}
+
+#[test]
 fn a_password_managers_secret_is_not_kept() {
     let c = Compositor::start("952x1520");
     let mut app = App::open(&c, "test.keepass");

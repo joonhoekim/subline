@@ -210,6 +210,8 @@ impl Subline {
         if !ask(&mime, write) {
             return;
         }
+        // An idle callback runs after the clients were flushed, and no frame may follow.
+        self.flush_clients();
         let max = self.settings.number("clipboard.max_kb").max(1.0) as usize * 1024;
         let tx = crate::state::to_loop(&self.loop_handle, move |state, text| {
             state.clipboard_got(serial, text, app.clone());
