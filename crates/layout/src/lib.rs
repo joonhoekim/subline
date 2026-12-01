@@ -117,9 +117,11 @@ impl<W> Cell<W> {
         self.tiles.mode()
     }
 
-    /// Another number whenever its tiles are added, taken out, put in another order or split
+    /// Another number whenever its tiles are added, taken out, moved among themselves or split
     /// another way, and one no other cell of any grid has: what was told of the tiles' splits
-    /// under one number says nothing under another. Shares changing leaves it.
+    /// under one number says nothing under another. A share changing leaves it, and so does a
+    /// window taking another's tile as it is, and the policy's side for the main tile, which
+    /// turns the first share into the rest's: whoever changes that lets lines go first.
     pub fn revision(&self) -> u64 {
         self.revision
     }
