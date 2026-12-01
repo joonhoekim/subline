@@ -128,6 +128,8 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("empty.content", "cover") => tr!("choice-empty-cover"),
         ("focus.border_color", "accent") => tr!("choice-border-accent"),
         ("focus.border_color", "custom") => tr!("choice-custom"),
+        ("focus.border_side", "inside") => tr!("choice-border-inside"),
+        ("focus.border_side", "outside") => tr!("choice-border-outside"),
         ("appearance.accent", "custom") => tr!("choice-custom"),
         ("appearance.accent", name) => accent_label(name),
         ("appearance.language", "auto") => tr!("choice-language-auto"),

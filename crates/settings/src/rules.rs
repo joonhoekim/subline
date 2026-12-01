@@ -117,6 +117,31 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
         |s| !s.flag("focus.highlight") || !s.flag("focus.border"),
         || tr!("rule-no-border"),
     ),
+    (
+        "focus.border_side",
+        |s| !s.flag("focus.highlight") || !s.flag("focus.border"),
+        || tr!("rule-no-border"),
+    ),
+    (
+        "focus.unfocused",
+        |s| !s.flag("focus.highlight") || !s.flag("focus.border"),
+        || tr!("rule-no-border"),
+    ),
+    (
+        "focus.unfocused_color",
+        |s| !s.flag("focus.highlight") || !s.flag("focus.border") || !s.flag("focus.unfocused"),
+        || tr!("rule-no-unfocused"),
+    ),
+    (
+        "focus.glow",
+        |s| !s.flag("focus.highlight") || !s.flag("focus.border"),
+        || tr!("rule-no-border"),
+    ),
+    (
+        "focus.glow_size",
+        |s| !s.flag("focus.highlight") || !s.flag("focus.border") || !s.flag("focus.glow"),
+        || tr!("rule-no-glow"),
+    ),
     ("focus.dim", |s| !s.flag("focus.highlight"), no_highlight),
     (
         "focus.dim_strength",

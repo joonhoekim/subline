@@ -443,3 +443,111 @@ fn the_pointer_over_another_tile_leaves_the_keyboard_where_it_is() {
         "hovering a does not focus it"
     );
 }
+
+/// `app`'s tile on the screen: x, y, width, height, under the 32 px top bar.
+fn on_screen(compositor: &Compositor, app: &str) -> [usize; 4] {
+    let [x, y, w, h] = common::tile_of(&compositor.state(), app)
+        .and_then(|t| t.tile)
+        .unwrap_or_else(|| panic!("{app}"));
+    [x as usize, y as usize + 32, w as usize, h as usize]
+}
+
+const OTHER: [u8; 3] = [0x00, 0xff, 0x00];
+
+#[test]
+fn with_gaps_the_lines_go_around_the_tiles_and_the_other_tiles_have_theirs() {
+    let compositor = Compositor::new("1520x952")
+        .config(
+            "[tiles]\ngap_mm = 4\nedge_gap_mm = 4\n\
+             [focus]\nborder_side = \"outside\"\nunfocused = true\nunfocused_color = \"#00ff00\"\n",
+        )
+        .start();
+    let a = compositor.open("test.a", RED.0);
+    let b = compositor.open("test.b", BLUE.0);
+    compositor.wait_still();
+    a.caught_up();
+    b.caught_up();
+    let [ax, ay, aw, ah] = on_screen(&compositor, "test.a");
+    let [bx, by, bw, bh] = on_screen(&compositor, "test.b");
+    assert!(
+        bx > ax + aw + 6 && ax >= 3,
+        "gaps for the lines: a {ax}+{aw}, b {bx}"
+    );
+    let shot = compositor.screenshot();
+    let y = by + bh / 2;
+    for x in [bx, bx + 1, bx + bw - 1] {
+        assert_eq!(shot.pixel((x, y)), BLUE.1, "nothing of b is covered ({x})");
+    }
+    for x in [bx - 1, bx - 3, bx + bw, bx + bw + 2] {
+        assert_eq!(
+            shot.pixel((x, y)),
+            ACCENT,
+            "the line around b, three wide ({x})"
+        );
+    }
+    assert_ne!(shot.pixel((bx - 4, y)), ACCENT, "and no wider");
+    assert_eq!(shot.pixel((bx + bw / 2, by - 2)), ACCENT, "above it");
+    assert_eq!(shot.pixel((bx + bw / 2, by + bh + 1)), ACCENT, "and below");
+    assert_ne!(
+        shot.pixel((bx - 3, by - 3)),
+        ACCENT,
+        "the outer corner is rounded off"
+    );
+
+    for x in [ax, ax + aw - 1] {
+        assert_eq!(shot.pixel((x, y)), RED.1, "nothing of a is covered ({x})");
+    }
+    for x in [ax - 1, ax - 3, ax + aw, ax + aw + 2] {
+        assert_eq!(shot.pixel((x, y)), OTHER, "the other tile's own line ({x})");
+    }
+    assert_eq!(shot.pixel((ax + aw / 2, ay + ah)), OTHER);
+
+    compositor.action(Action::FocusLeft);
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    assert_eq!(
+        shot.pixel((ax - 2, y)),
+        ACCENT,
+        "the focus line went over to a"
+    );
+    assert_eq!(shot.pixel((bx - 2, y)), OTHER, "and b has the other line");
+}
+
+#[test]
+fn a_line_asked_around_tiles_with_no_gap_for_it_stays_inside() {
+    let (compositor, _a, _b) = split("[focus]\nborder_side = \"outside\"\nunfocused = true\n");
+    let shot = compositor.screenshot();
+    for x in [760, 762, 1517, 1519] {
+        assert_eq!(
+            shot.pixel((x, MID_Y)),
+            ACCENT,
+            "inside the focused tile ({x})"
+        );
+    }
+    assert_eq!(shot.pixel((763, MID_Y)), BLUE.1);
+    assert_ne!(
+        shot.pixel((759, MID_Y)),
+        RED.1,
+        "the other tile's line, inside it"
+    );
+    assert_eq!(shot.pixel((756, MID_Y)), RED.1);
+}
+
+#[test]
+fn the_focused_line_glows_over_the_tile_beside_it() {
+    let (compositor, _a, _b) = split("[focus]\nglow = true\nglow_size = 12\n");
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((760, MID_Y)), ACCENT, "the line itself");
+    let near = shot.pixel((759, MID_Y));
+    assert!(
+        near != RED.1 && near != ACCENT,
+        "the line's colour over a beside it, fading: {near:?}"
+    );
+    let further = shot.pixel((753, MID_Y));
+    assert!(
+        further[2] < near[2] && further[0] > near[0],
+        "fainter further out: {near:?} then {further:?}"
+    );
+    assert_eq!(shot.pixel((745, MID_Y)), RED.1, "and gone past its size");
+    assert_eq!(shot.pixel((1100, MID_Y)), BLUE.1, "none inside the tile");
+}

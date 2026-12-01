@@ -133,6 +133,8 @@ choices! {
     MotionLevel { Full = "full", Reduced = "reduced", Off = "off" }
     /// `focus.border_color`.
     BorderColor { Accent = "accent", Custom = "custom" }
+    /// `focus.border_side`: the line inside the tile's edge, or around it in the gap.
+    BorderSide { Inside = "inside", Outside = "outside" }
     /// `monitor.sensors`: whether temperatures are shown.
     Sensors { Auto = "auto", Never = "none" }
     /// `drawer.drop_effect`: how a tile let go over the dock leaves for its drawer.

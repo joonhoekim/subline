@@ -91,6 +91,89 @@ fn laid(
     }
 }
 
+/// Pieces kept for what they were made for, with the alpha they were last drawn at.
+struct Kept<K, const N: usize> {
+    key: K,
+    alpha: f32,
+    pieces: [MemoryRenderBuffer; N],
+}
+
+impl<K: PartialEq, const N: usize> Kept<K, N> {
+    /// The pieces for `key`, made anew when it is another; told changed when they are drawn
+    /// fainter or stronger than last time. The alpha a buffer is drawn with is no part of what
+    /// it counts as its content, and a line fading where it stands would not be drawn again.
+    fn pieces<'a>(
+        kept: &'a mut Option<Self>,
+        key: K,
+        alpha: f32,
+        sizes: [(i32, i32); N],
+        make: impl FnOnce() -> [MemoryRenderBuffer; N],
+    ) -> &'a [MemoryRenderBuffer; N] {
+        if kept.as_ref().is_none_or(|kept| kept.key != key) {
+            *kept = None;
+        }
+        let kept = kept.get_or_insert_with(|| Self {
+            key,
+            alpha,
+            pieces: make(),
+        });
+        if kept.alpha != alpha {
+            kept.alpha = alpha;
+            for (piece, size) in kept.pieces.iter_mut().zip(sizes) {
+                let _ = piece.render().draw(|_| {
+                    Ok::<_, std::convert::Infallible>(vec![Rectangle::from_size(size.into())])
+                });
+            }
+        }
+        &kept.pieces
+    }
+}
+
+/// The corner pieces of a line.
+type Corners = Option<Kept<CornerKey, 4>>;
+
+/// What a line's corner pieces depend on, physical px.
+#[derive(Clone, Copy, PartialEq)]
+struct CornerKey {
+    color: [u8; 3],
+    side: i32,
+    shape: CornerShape,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum CornerShape {
+    /// The line inside a tile: its outer corner square as the tile's, the inner one curved,
+    /// the line this wide.
+    Inside { width: i32 },
+    /// The line around a tile: its inner corner square as the window's, the outer one curved
+    /// by this radius.
+    Outside { radius: i32 },
+}
+
+/// A line to draw: logical px, the width and the curve before the camera's zoom.
+#[derive(Clone, Copy)]
+struct Line {
+    color: [u8; 3],
+    width: f64,
+    radius: f64,
+    outside: bool,
+}
+
+/// A tile that may be without the focus: how far it is (0 to 1), its dimming and its own line.
+struct Beside {
+    id: u64,
+    off: Slide,
+    dim: Piece,
+    edges: [Piece; 4],
+}
+
+/// The glow's pieces for (colour, physical size): four corners, then the strips above, below,
+/// left and right.
+type Glow = Option<Kept<([u8; 3], i32), 8>>;
+
+/// How much of the line's colour the glow has where it meets the line.
+const GLOW: f64 = 0.45;
+
 #[derive(Default)]
 pub struct Highlight {
     /// How much of the highlight is drawn, 0 to 1.
@@ -102,12 +185,16 @@ pub struct Highlight {
     /// Where the focused window was at the last layout, for the line to leave from once it is gone.
     at: Option<Rectangle<f64, Logical>>,
     edges: [Piece; 4],
-    /// How dimmed each tile is, by id, 0 to 1 (times the strength).
-    dims: Vec<(u64, Slide, Piece)>,
+    /// The tiles of the last layout, each as far from the focus as it is.
+    beside: Vec<Beside>,
     /// How many windows the last layout showed at rest.
     visible: usize,
-    /// Corner pieces for (colour, physical side, physical width): top-left, top-right, bottom-left, bottom-right.
-    corners: Option<(([u8; 3], i32, i32), [MemoryRenderBuffer; 4])>,
+    /// Top-left, top-right, bottom-left, bottom-right, of the focus line and of the others'.
+    corners: Corners,
+    unfocused_corners: Corners,
+    glow: Glow,
+    /// The lines go around the tiles, in the gaps: asked for, and every gap wide enough.
+    outside: bool,
 }
 
 impl Highlight {
@@ -128,6 +215,10 @@ impl Highlight {
     ) {
         let now = Instant::now();
         self.visible = visible;
+        let gaps = layout.gaps();
+        self.outside = settings.chosen::<subline_config::BorderSide>("focus.border_side")
+            == subline_config::BorderSide::Outside
+            && (gaps.tile / 2).min(gaps.edge) as f64 >= settings.number("focus.border_width");
         let many = view == View::Overview || visible >= 2;
         let wanted = settings.flag("focus.highlight")
             && (settings.flag("focus.border") || settings.flag("focus.dim"));
@@ -170,15 +261,18 @@ impl Highlight {
             Some(Mark::Tile(tile)) => Some(tile.id()),
             _ => None,
         };
-        self.dims.retain(|(w, ..)| tiles.contains(w));
-        for window in tiles {
-            let target = if Some(window) == focused { 0.0 } else { 1.0 };
-            match self.dims.iter_mut().find(|(w, ..)| *w == window) {
-                Some((_, slide, _)) if slide.target != target => slide.aim(target, now, omega),
+        self.beside.retain(|b| tiles.contains(&b.id));
+        for id in tiles {
+            let target = if Some(id) == focused { 0.0 } else { 1.0 };
+            match self.beside.iter_mut().find(|b| b.id == id) {
+                Some(b) if b.off.target != target => b.off.aim(target, now, omega),
                 Some(_) => {}
-                None => self
-                    .dims
-                    .push((window, Slide::at(target), Piece::default())),
+                None => self.beside.push(Beside {
+                    id,
+                    off: Slide::at(target),
+                    dim: Piece::default(),
+                    edges: Default::default(),
+                }),
             }
         }
     }
@@ -188,20 +282,21 @@ impl Highlight {
         for m in &mut self.rect {
             m.tick(now, SETTLED_PX);
         }
-        for (_, slide, _) in &mut self.dims {
-            slide.settled(now, SETTLED);
+        for b in &mut self.beside {
+            b.off.settled(now, SETTLED);
         }
     }
 
     pub fn animating(&self) -> bool {
         self.shown.motion.is_moving()
             || self.rect.iter().any(Motion::is_moving)
-            || self.dims.iter().any(|(_, s, _)| s.motion.is_moving())
+            || self.beside.iter().any(|b| b.off.motion.is_moving())
     }
 
     /// What goes over tile `window`, whose content the camera shows at `rect`: the line if it has
-    /// focus (to go over every window, as it slides over others), and its dimming. `alpha` is
-    /// the window's own fade.
+    /// the focus, with its glow (to go over every window, as it slides over others); and what
+    /// is the tile's own, at its depth: its dimming and the line of a tile without the focus.
+    /// `alpha` is the window's own fade.
     #[allow(clippy::too_many_arguments)]
     pub fn elements<R>(
         &mut self,
@@ -213,37 +308,70 @@ impl Highlight {
         zoom: f64,
         alpha: f32,
         scale: f64,
-    ) -> (Vec<ShellElement<R>>, Option<ShellElement<R>>)
+    ) -> (Vec<ShellElement<R>>, Vec<ShellElement<R>>)
     where
         R: crate::bake::Bake,
     {
         let shown = self.shown.value(now).clamp(0.0, 1.0) as f32 * alpha;
         if shown < 0.002 {
-            return (Vec::new(), None);
+            return (Vec::new(), Vec::new());
         }
-        let (mut line, mut dim) = (Vec::new(), None);
+        let (mut line, mut own) = (Vec::new(), Vec::new());
         if matches!(&self.focus, Some(Mark::Tile(t)) if t.id() == window) {
-            line = self.line(renderer, settings, now, rect, zoom, shown, scale);
+            line = self.line(
+                renderer,
+                settings,
+                now,
+                rect,
+                zoom,
+                shown,
+                scale,
+                self.outside,
+            );
+        }
+        let outside = self.outside;
+        let Some(beside) = self.beside.iter_mut().find(|b| b.id == window) else {
+            return (line, own);
+        };
+        let off = beside.off.value(now).clamp(0.0, 1.0);
+        if settings.flag("focus.border") && settings.flag("focus.unfocused") {
+            let alpha = off as f32 * shown;
+            if alpha > 0.002 {
+                own.extend(ring(
+                    renderer,
+                    &mut beside.edges,
+                    &mut self.unfocused_corners,
+                    Line {
+                        color: settings.color("focus.unfocused_color"),
+                        width: settings.number("focus.border_width"),
+                        radius: settings.number("focus.border_radius"),
+                        outside,
+                    },
+                    rect,
+                    zoom,
+                    alpha,
+                    scale,
+                ));
+            }
         }
         if settings.flag("focus.dim") {
             // Dimming is for working beside other windows; the overview shows every window alike.
             let overview = settings.number("overview.zoom");
             let near = ((zoom - overview) / (1.0 - overview).max(0.01)).clamp(0.0, 1.0);
             let strength = settings.number("focus.dim_strength");
-            if let Some((_, slide, piece)) = self.dims.iter_mut().find(|(w, ..)| *w == window) {
-                let a = (slide.value(now).clamp(0.0, 1.0) * strength * near) as f32 * shown;
-                if a > 0.002 {
-                    let geometry = rect.to_physical_precise_round(scale);
-                    dim = Some(ShellElement::Solid(
-                        piece.element(geometry, [0.0, 0.0, 0.0, a]),
-                    ));
-                }
+            let a = (off * strength * near) as f32 * shown;
+            if a > 0.002 {
+                let geometry = rect.to_physical_precise_round(scale);
+                own.push(ShellElement::Solid(
+                    beside.dim.element(geometry, [0.0, 0.0, 0.0, a]),
+                ));
             }
         }
-        (line, dim)
+        (line, own)
     }
 
-    /// The line around empty cell `cell`, drawn at `rect`, if the focus is there.
+    /// The line around empty cell `cell`, drawn at `rect`, if the focus is there: inside it, a
+    /// cell having no gap of its own around it.
     #[allow(clippy::too_many_arguments)]
     pub fn cell_elements<R>(
         &mut self,
@@ -262,10 +390,11 @@ impl Highlight {
         if shown < 0.002 || self.focus != Some(Mark::Cell(cell)) {
             return Vec::new();
         }
-        self.line(renderer, settings, now, rect, zoom, shown, scale)
+        self.line(renderer, settings, now, rect, zoom, shown, scale, false)
     }
 
-    /// The line around `rect`, offset by where it is still sliding from.
+    /// The focus line around `rect`, offset by where it is still sliding from, and its glow
+    /// under it.
     #[allow(clippy::too_many_arguments)]
     fn line<R>(
         &mut self,
@@ -276,6 +405,7 @@ impl Highlight {
         zoom: f64,
         shown: f32,
         scale: f64,
+        outside: bool,
     ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
@@ -288,93 +418,234 @@ impl Highlight {
             rect.loc + smithay::utils::Point::from((x, y)),
             ((rect.size.w + w).max(0.0), (rect.size.h + h).max(0.0)).into(),
         );
-        let (width, radius) = (
-            settings.number("focus.border_width"),
-            settings.number("focus.border_radius"),
-        );
-        self.border_elements(
+        let line = Line {
+            color: settings.focus_border_color(),
+            width: settings.number("focus.border_width"),
+            radius: settings.number("focus.border_radius"),
+            outside,
+        };
+        let mut elements = ring(
             renderer,
-            settings.focus_border_color(),
+            &mut self.edges,
+            &mut self.corners,
+            line,
             at,
-            (width, radius),
+            zoom,
             shown,
             scale,
-        )
-    }
-
-    /// `line`: its width and the curve of its inner corners, logical px.
-    fn border_elements<R>(
-        &mut self,
-        renderer: &mut R,
-        color: [u8; 3],
-        rect: Rectangle<f64, Logical>,
-        (border, inner): (f64, f64),
-        alpha: f32,
-        scale: f64,
-    ) -> Vec<ShellElement<R>>
-    where
-        R: crate::bake::Bake,
-    {
-        let r = rect.to_physical_precise_round::<_, i32>(scale);
-        let (x0, y0, x1, y1) = (r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h);
-        let width = ((border * scale).round() as i32).max(1);
-        let side = (((border + inner) * scale).round() as i32)
-            .min(r.size.w / 2)
-            .min(r.size.h / 2);
-        if side < width {
-            return Vec::new();
-        }
-        let key = (color, side, width);
-        if self.corners.as_ref().is_none_or(|(k, _)| *k != key) {
-            self.corners = Some((key, corners(color, side, width)));
-        }
-        let rgba = color.map(|c| c as f32 / 255.0);
-        let solid = [rgba[0] * alpha, rgba[1] * alpha, rgba[2] * alpha, alpha];
-        let mut elements = Vec::new();
-        let edges = [
-            Rectangle::new((x0 + side, y0).into(), (x1 - x0 - 2 * side, width).into()),
-            Rectangle::new(
-                (x0 + side, y1 - width).into(),
-                (x1 - x0 - 2 * side, width).into(),
-            ),
-            Rectangle::new((x0, y0 + side).into(), (width, y1 - y0 - 2 * side).into()),
-            Rectangle::new(
-                (x1 - width, y0 + side).into(),
-                (width, y1 - y0 - 2 * side).into(),
-            ),
-        ];
-        for (piece, edge) in self.edges.iter_mut().zip(edges) {
-            if edge.size.w > 0 && edge.size.h > 0 {
-                elements.push(ShellElement::Solid(piece.element(edge, solid)));
-            }
-        }
-        let size: Size<i32, Logical> = Size::from((
-            (side as f64 / scale).round() as i32,
-            (side as f64 / scale).round() as i32,
-        ));
-        let src = Rectangle::from_size((side as f64, side as f64).into());
-        let at = [
-            (x0, y0),
-            (x1 - side, y0),
-            (x0, y1 - side),
-            (x1 - side, y1 - side),
-        ];
-        for (buffer, (x, y)) in self.corners.as_ref().unwrap().1.iter().zip(at) {
-            let loc = smithay::utils::Point::<f64, Physical>::from((x as f64, y as f64));
-            if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(
+        );
+        if settings.flag("focus.glow") && !elements.is_empty() {
+            elements.extend(glow(
                 renderer,
-                loc,
-                buffer,
-                Some(alpha),
-                Some(src),
-                Some(size),
-                Kind::Unspecified,
-            ) {
-                elements.push(ShellElement::Memory(e));
-            }
+                &mut self.glow,
+                line,
+                settings.number("focus.glow_size"),
+                at,
+                zoom,
+                shown,
+                scale,
+            ));
         }
         elements
     }
+}
+
+/// A line's width as drawn, physical px: thinner as the camera draws back when it goes around
+/// its tile, where the gap it lies in narrows with it.
+fn drawn_width(line: Line, zoom: f64, scale: f64) -> i32 {
+    let zoom = if line.outside { zoom.min(1.0) } else { 1.0 };
+    ((line.width * zoom * scale).round() as i32).max(1)
+}
+
+/// The rectangle a line's outer edge follows: the tile's, or that grown by the line.
+fn outer(
+    line: Line,
+    rect: Rectangle<f64, Logical>,
+    zoom: f64,
+    scale: f64,
+) -> Rectangle<i32, Physical> {
+    let r = rect.to_physical_precise_round::<_, i32>(scale);
+    match line.outside {
+        false => r,
+        true => {
+            let width = drawn_width(line, zoom, scale);
+            Rectangle::new(
+                (r.loc.x - width, r.loc.y - width).into(),
+                (r.size.w + 2 * width, r.size.h + 2 * width).into(),
+            )
+        }
+    }
+}
+
+/// `line` at tile `rect`: four edges and four corner pieces.
+#[allow(clippy::too_many_arguments)]
+fn ring<R>(
+    renderer: &mut R,
+    edges: &mut [Piece; 4],
+    kept: &mut Corners,
+    line: Line,
+    rect: Rectangle<f64, Logical>,
+    zoom: f64,
+    alpha: f32,
+    scale: f64,
+) -> Vec<ShellElement<R>>
+where
+    R: crate::bake::Bake,
+{
+    let r = outer(line, rect, zoom, scale);
+    let (x0, y0, x1, y1) = (r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h);
+    let width = drawn_width(line, zoom, scale);
+    let (side, shape) = match line.outside {
+        false => (
+            ((line.width + line.radius) * scale).round() as i32,
+            CornerShape::Inside { width },
+        ),
+        true => (
+            width,
+            CornerShape::Outside {
+                radius: ((line.radius * zoom.min(1.0) * scale).round() as i32).min(width),
+            },
+        ),
+    };
+    let side = side.min(r.size.w / 2).min(r.size.h / 2);
+    if side < width {
+        return Vec::new();
+    }
+    let key = CornerKey {
+        color: line.color,
+        side,
+        shape,
+    };
+    let corners = Kept::pieces(kept, key, alpha, [(side, side); 4], || corners(key));
+    let rgba = line.color.map(|c| c as f32 / 255.0);
+    let solid = [rgba[0] * alpha, rgba[1] * alpha, rgba[2] * alpha, alpha];
+    let mut elements = Vec::new();
+    let sides = [
+        Rectangle::new((x0 + side, y0).into(), (x1 - x0 - 2 * side, width).into()),
+        Rectangle::new(
+            (x0 + side, y1 - width).into(),
+            (x1 - x0 - 2 * side, width).into(),
+        ),
+        Rectangle::new((x0, y0 + side).into(), (width, y1 - y0 - 2 * side).into()),
+        Rectangle::new(
+            (x1 - width, y0 + side).into(),
+            (width, y1 - y0 - 2 * side).into(),
+        ),
+    ];
+    for (piece, edge) in edges.iter_mut().zip(sides) {
+        if edge.size.w > 0 && edge.size.h > 0 {
+            elements.push(ShellElement::Solid(piece.element(edge, solid)));
+        }
+    }
+    let at = [
+        (x0, y0),
+        (x1 - side, y0),
+        (x0, y1 - side),
+        (x1 - side, y1 - side),
+    ];
+    for (buffer, at) in corners.iter().zip(at) {
+        elements.extend(picture(
+            renderer,
+            buffer,
+            (side, side),
+            at,
+            (side, side),
+            alpha,
+            scale,
+        ));
+    }
+    elements
+}
+
+/// `buffer`, `of` px itself, drawn at `at` stretched to `size` physical px.
+fn picture<R>(
+    renderer: &mut R,
+    buffer: &MemoryRenderBuffer,
+    of: (i32, i32),
+    (x, y): (i32, i32),
+    (w, h): (i32, i32),
+    alpha: f32,
+    scale: f64,
+) -> Option<ShellElement<R>>
+where
+    R: crate::bake::Bake,
+{
+    let loc = smithay::utils::Point::<f64, Physical>::from((x as f64, y as f64));
+    let size: Size<i32, Logical> = Size::from((
+        ((w as f64 / scale).round() as i32).max(1),
+        ((h as f64 / scale).round() as i32).max(1),
+    ));
+    MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        loc,
+        buffer,
+        Some(alpha),
+        Some(Rectangle::from_size((of.0 as f64, of.1 as f64).into())),
+        Some(size),
+        Kind::Unspecified,
+    )
+    .ok()
+    .map(ShellElement::Memory)
+}
+
+/// The glow around `line` at tile `rect`: its colour fading out over `size` logical px.
+#[allow(clippy::too_many_arguments)]
+fn glow<R>(
+    renderer: &mut R,
+    kept: &mut Glow,
+    line: Line,
+    size: f64,
+    rect: Rectangle<f64, Logical>,
+    zoom: f64,
+    alpha: f32,
+    scale: f64,
+) -> Vec<ShellElement<R>>
+where
+    R: crate::bake::Bake,
+{
+    // From the tile's own edge, under a line that goes around it: where that line's outer
+    // corner is rounded off, the glow shows and not the background.
+    let r = rect.to_physical_precise_round::<_, i32>(scale);
+    let under = if line.outside {
+        drawn_width(line, zoom, scale)
+    } else {
+        0
+    };
+    let n = ((size * zoom.min(1.0) * scale).round() as i32).max(1) + under;
+    let sizes = [
+        (n, n),
+        (n, n),
+        (n, n),
+        (n, n),
+        (1, n),
+        (1, n),
+        (n, 1),
+        (n, 1),
+    ];
+    let pieces = Kept::pieces(kept, (line.color, n), alpha, sizes, || {
+        glow_pieces(line.color, n)
+    });
+    let (x0, y0, x1, y1) = (r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h);
+    let (w, h) = (r.size.w, r.size.h);
+    let places = [
+        ((x0 - n, y0 - n), (n, n)),
+        ((x1, y0 - n), (n, n)),
+        ((x0 - n, y1), (n, n)),
+        ((x1, y1), (n, n)),
+        ((x0, y0 - n), (w, n)),
+        ((x0, y1), (w, n)),
+        ((x0 - n, y0), (n, h)),
+        ((x1, y0), (n, h)),
+    ];
+    pieces
+        .iter()
+        .zip(sizes)
+        .zip(places)
+        .filter(|(_, (_, (w, h)))| *w > 0 && *h > 0)
+        .filter_map(|((buffer, of), (at, size))| {
+            picture(renderer, buffer, of, at, size, alpha, scale)
+        })
+        .collect()
 }
 
 impl Subline {
@@ -417,47 +688,100 @@ impl Subline {
     }
 }
 
-/// The four corners of the line, `side` physical px square, `width` thick, the inside curved.
-fn corners(color: [u8; 3], side: i32, width: i32) -> [MemoryRenderBuffer; 4] {
-    let n = side as usize;
-    let radius = (side - width) as f64;
-    let mut top_left = vec![0.0f64; n * n];
-    for y in 0..n {
-        for x in 0..n {
-            let (dx, dy) = (
-                side as f64 - (x as f64 + 0.5),
-                side as f64 - (y as f64 + 0.5),
-            );
-            top_left[y * n + x] = (dx.hypot(dy) - radius + 0.5).clamp(0.0, 1.0);
+/// A buffer of `w` by `h` px of `color`, each pixel as much there as `coverage` says (0 to 1).
+fn painted(
+    color: [u8; 3],
+    (w, h): (i32, i32),
+    coverage: impl Fn(i32, i32) -> f64,
+) -> MemoryRenderBuffer {
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let c = coverage(x, y).clamp(0.0, 1.0);
+            let [r, g, b] = color.map(|v| (v as f64 * c).round() as u8);
+            let i = ((y * w + x) * 4) as usize;
+            pixels[i..i + 4].copy_from_slice(&[b, g, r, (255.0 * c).round() as u8]);
         }
     }
-    let make = |flip_x: bool, flip_y: bool| {
-        let mut pixels = vec![0u8; n * n * 4];
-        for y in 0..n {
-            for x in 0..n {
-                let (sx, sy) = (
-                    if flip_x { n - 1 - x } else { x },
-                    if flip_y { n - 1 - y } else { y },
-                );
-                let coverage = top_left[sy * n + sx];
-                let [r, g, b] = color.map(|c| (c as f64 * coverage).round() as u8);
-                let i = (y * n + x) * 4;
-                pixels[i..i + 4].copy_from_slice(&[b, g, r, (255.0 * coverage).round() as u8]);
+    MemoryRenderBuffer::from_slice(
+        &pixels,
+        Fourcc::Argb8888,
+        (w, h),
+        1,
+        Transform::Normal,
+        None,
+    )
+}
+
+/// The four corners of a line, each `key.side` physical px square: top-left, top-right,
+/// bottom-left, bottom-right.
+fn corners(key: CornerKey) -> [MemoryRenderBuffer; 4] {
+    let n = key.side;
+    // The top-left piece; the others are it turned over.
+    let top_left = |x: i32, y: i32| -> f64 {
+        let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+        match key.shape {
+            CornerShape::Inside { width } => {
+                let radius = (n - width) as f64;
+                (n as f64 - px).hypot(n as f64 - py) - radius + 0.5
+            }
+            CornerShape::Outside { radius } => {
+                let radius = radius as f64;
+                if px < radius && py < radius {
+                    radius - (radius - px).hypot(radius - py) + 0.5
+                } else {
+                    1.0
+                }
             }
         }
-        MemoryRenderBuffer::from_slice(
-            &pixels,
-            Fourcc::Argb8888,
-            (side, side),
-            1,
-            Transform::Normal,
-            None,
-        )
+    };
+    let make = |flip_x: bool, flip_y: bool| {
+        painted(key.color, (n, n), |x, y| {
+            top_left(
+                if flip_x { n - 1 - x } else { x },
+                if flip_y { n - 1 - y } else { y },
+            )
+        })
     };
     [
         make(false, false),
         make(true, false),
         make(false, true),
         make(true, true),
+    ]
+}
+
+/// The glow's pieces `n` physical px deep: the corners fade with the distance from the line's
+/// corner, the strips (a pixel long, drawn as long as the side) with the distance from the line.
+fn glow_pieces(color: [u8; 3], n: i32) -> [MemoryRenderBuffer; 8] {
+    let fade = |far: f64| {
+        let t = (far / n as f64).clamp(0.0, 1.0);
+        GLOW * (1.0 - t) * (1.0 - t)
+    };
+    let centre = |v: i32| v as f64 + 0.5;
+    let corner = |flip_x: bool, flip_y: bool| {
+        painted(color, (n, n), |x, y| {
+            let dx = if flip_x {
+                centre(x)
+            } else {
+                n as f64 - centre(x)
+            };
+            let dy = if flip_y {
+                centre(y)
+            } else {
+                n as f64 - centre(y)
+            };
+            fade(dx.hypot(dy))
+        })
+    };
+    [
+        corner(false, false),
+        corner(true, false),
+        corner(false, true),
+        corner(true, true),
+        painted(color, (1, n), |_, y| fade(n as f64 - centre(y))),
+        painted(color, (1, n), |_, y| fade(centre(y))),
+        painted(color, (n, 1), |x, _| fade(n as f64 - centre(x))),
+        painted(color, (n, 1), |x, _| fade(centre(x))),
     ]
 }

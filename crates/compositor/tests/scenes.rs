@@ -923,6 +923,23 @@ fn gaps() {
     shoot(&c, &dir, "42-gaps", None);
 }
 
+#[test]
+#[ignore = "a scene: tools/scenes.sh"]
+fn lines_around_tiles() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::new(PORTRAIT)
+        .config(
+            "[tiles]\ngap_mm = 3\nedge_gap_mm = 3\n\
+             [focus]\nborder_side = \"outside\"\nunfocused = true\nglow = true\n",
+        )
+        .start();
+    let a = c.open("test.a", RED);
+    let b = c.open("test.b", BLUE);
+    let g = c.open("test.c", GREEN);
+    drawn(&c, &[&a, &b, &g]);
+    shoot(&c, &dir, "43-lines-around-tiles", None);
+}
+
 /// One pair's difference: pixels where any channel differs, the largest channel difference,
 /// and the mean channel difference over every channel of every pixel.
 struct Difference {
