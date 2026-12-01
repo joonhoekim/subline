@@ -425,10 +425,15 @@ fn clipboard_managers_set_and_read_the_clipboard() {
     offer.receive("text/plain;charset=utf-8".into(), tx.as_fd());
     drop(tx);
     reader.roundtrip();
-    setter.until("asked to send", |s| !s.sent.is_empty());
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut rx, &mut text).unwrap();
-    assert_eq!(text, "copied by a clipboard manager");
+    // The shell's history asks the setter for the text too: the setter answers until the
+    // reader has heard its own answer to the end.
+    let read = std::thread::spawn(move || {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut rx, &mut text).unwrap();
+        text
+    });
+    setter.until("the reader's text sent", |_| read.is_finished());
+    assert_eq!(read.join().unwrap(), "copied by a clipboard manager");
 }
 
 /// What a clipboard manager makes the primary selection, the focused window can paste with the
