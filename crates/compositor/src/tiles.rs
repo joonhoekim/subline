@@ -887,10 +887,21 @@ impl Subline {
         }
     }
 
-    /// The current cell's tiles split the next way, springing from where they were.
+    /// Every display's lines let go of, before cells are laid out anew by other than the
+    /// finger: a grid's new size, windows of a session or a preset coming back.
+    pub fn seams_let_go_all(&mut self) {
+        for i in 0..self.displays.list.len() {
+            self.with_display_at(i, |s| s.seams_let_go());
+        }
+    }
+
+    /// The current cell's tiles split the next way, springing from where they were. A shape
+    /// kept for windows still coming back is the cell's no more.
     pub fn tiles_cycle_mode(&mut self) {
         self.seams_let_go();
         let grid = self.grid_at_hand();
+        let cell = self.layout().current_cell();
+        self.session.forget_shape(grid, cell);
         self.tiles_change(grid, |s| {
             s.layout_mut().cycle_tile_mode();
             s.relayout();
@@ -908,6 +919,10 @@ impl Subline {
             let display = self.display_of_grid(grid);
             if let Some(i) = display {
                 self.with_display_at(i, |s| s.seams_let_go());
+            }
+            if display.is_none() {
+                self.grids.get_mut(grid).set_policy(policy);
+                continue;
             }
             self.tiles_change(grid, |s| {
                 s.grids.get_mut(grid).set_policy(policy);

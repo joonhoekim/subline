@@ -569,10 +569,7 @@ impl Subline {
             .as_mut()
             .and_then(|o| o.tapped.take());
         if let Some(at) = tapped
-            && let Some(window) = self
-                .space
-                .element_under(at)
-                .and_then(|(w, _)| self.space.element_geometry(w))
+            && let Some(window) = self.window_rect_at(at)
         {
             self.capture_mode.pick(Pick::Window(window));
         }
@@ -600,8 +597,7 @@ impl Subline {
             pointer
         };
         let under = at
-            .and_then(|at| self.space.element_under(at))
-            .and_then(|(w, _)| self.space.element_geometry(w))
+            .and_then(|at| self.window_rect_at(at))
             .filter(|_| open.rect.is_none());
         if let Some(open) = &mut self.capture_mode.open
             && open.under != under

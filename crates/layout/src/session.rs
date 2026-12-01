@@ -378,6 +378,12 @@ impl<W: PartialEq + Clone> Session<W> {
             .collect();
     }
 
+    /// Cell `cell` of grid `grid` was split another way by hand: the shape kept for windows
+    /// still coming back is its no more, and they come in as new windows do.
+    pub fn forget_shape(&mut self, grid: usize, cell: usize) {
+        self.shapes.remove(&(grid, cell));
+    }
+
     /// Windows from the last session not back yet.
     pub fn awaiting(&self) -> usize {
         self.slots.iter().filter(|s| s.taken.is_none()).count()
@@ -816,6 +822,44 @@ mod tests {
             [13, 11, 12],
             "the main tile first, as it was saved"
         );
+        again.get(0).check().unwrap();
+    }
+
+    #[test]
+    fn a_cell_split_another_way_while_its_windows_come_back_keeps_that_way() {
+        let mut grids = Numbered::default();
+        grids.send_home(0, String::new());
+        for window in [1, 2, 3] {
+            grids.get_mut(0).place(&window, 0);
+        }
+        grids.get_mut(0).cycle_tile_mode();
+        let app = |w: &u32| Some(format!("app{w}"));
+        let session = Session::<u32>::default();
+        let saved = session.capture(&grids, app, |_| None, [("M".to_owned(), 0)].into_iter());
+
+        let mut again = Numbered::default();
+        let mut restore = Session::<u32>::default();
+        restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
+            Some(format!("run-{id}"))
+        });
+        restore.keep_shapes(&saved, &mut again);
+        restore.window_ready(&mut again, &13, "app3", false);
+        assert_eq!(
+            again.get(0).cells()[0].own_mode(),
+            Some(crate::TileMode::Main)
+        );
+
+        again.get_mut(0).cycle_tile_mode();
+        restore.forget_shape(0, 0);
+        for window in [11, 12] {
+            restore.window_ready(&mut again, &window, &format!("app{}", window - 10), false);
+        }
+        assert_eq!(
+            again.get(0).cells()[0].mode(),
+            crate::TileMode::Bsp,
+            "the saved shape does not bring the old way back"
+        );
+        assert_eq!(again.get(0).cells()[0].windows(), [13, 11, 12]);
         again.get(0).check().unwrap();
     }
 

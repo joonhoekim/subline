@@ -471,6 +471,15 @@ impl Subline {
             .cloned()
     }
 
+    /// Where the topmost window at `pos` shows: no further than its tile.
+    pub fn window_rect_at(&self, pos: Point<f64, Logical>) -> Option<Rectangle<i32, Logical>> {
+        self.space
+            .elements()
+            .rev()
+            .filter_map(|w| tile_geometry(&self.space, w))
+            .find(|g| g.to_f64().contains(pos))
+    }
+
     /// The client surface at `pos` as drawn in the cell view: the overlay layer, picture in
     /// picture, the top layer, the windows (popups first), layer surfaces under them; while
     /// locked only lock surfaces.
@@ -601,8 +610,8 @@ impl Subline {
         mapped.extend(self.pip.windows().cloned());
         mapped.extend(self.drawers_place());
         // A window that was a tile and is one no more (a dialog once its parent is known, one
-        // taken into a drawer or a picture in picture) is cut to no tile.
-        for window in &mapped {
+        // taken into a drawer, shown or not, or a picture in picture) is cut to no tile.
+        for window in mapped.iter().chain(self.drawers.windows()) {
             if self.grid_of_window(window).is_none() {
                 set_tile_cut(window, None);
             }

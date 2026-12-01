@@ -194,6 +194,7 @@ impl Subline {
                         TimeoutAction::Drop
                     });
         }
+        self.seams_let_go_all();
         match self
             .session
             .window_ready(&mut self.grids, &window.into(), &app_id, stay)

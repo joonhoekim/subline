@@ -522,17 +522,13 @@ impl<W: PartialEq + Clone> Layout<W> {
             .filter(|w| w.is_some())
             .count()
             .saturating_sub(1);
-        let chosen = ws.own_mode();
         ws.tiles = Tiling::from_shape(shape, &mut present.into_iter(), policy.main);
         ws.active = focus;
         ws.maximized = false;
         ws.sync();
-        // The shape's way is the cell's when it is its own; else the way chosen for the cell
-        // meanwhile holds, or the policy's.
-        if own {
-            ws.own_mode = true;
-        } else {
-            ws.set_mode(chosen.unwrap_or(policy.mode), policy);
+        ws.own_mode = own;
+        if !own {
+            ws.set_mode(policy.mode, policy);
         }
         for window in others {
             ws.tile_add(window);
@@ -1653,21 +1649,6 @@ mod tests {
         assert_eq!(back.cells()[0].mode(), TileMode::Bsp);
         assert_eq!(back.cells()[0].own_mode(), None);
         assert_eq!(order(&back, 0), [2, 1]);
-        back.check().unwrap();
-
-        back.cycle_tile_mode();
-        let bsp = TileShape::Bsp(crate::bsp::Shape::Split {
-            ratio: 0.5,
-            flip: false,
-            first: Box::new(crate::bsp::Shape::Leaf),
-            second: Box::new(crate::bsp::Shape::Leaf),
-        });
-        back.restore_cell(0, &bsp, &[Some(2), Some(1)], 0, false);
-        assert_eq!(
-            back.cells()[0].own_mode(),
-            Some(TileMode::Main),
-            "the way chosen for the cell while its windows came back holds"
-        );
         back.check().unwrap();
 
         back.set_cell_mode(0, None);

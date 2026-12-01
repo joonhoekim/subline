@@ -261,6 +261,7 @@ impl Subline {
         );
         self.keyboard().change_repeat_info(rate, delay);
         self.keyboard_layout_apply();
+        self.seams_let_go_all();
         for g in 0..self.grids.len() {
             let (rows, columns) = self.settings.grid_size(g);
             self.grids.get_mut(g).set_grid(rows, columns);

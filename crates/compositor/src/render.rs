@@ -239,8 +239,13 @@ impl Subline {
             let late = morphed
                 .is_none()
                 .then(|| {
-                    window_fades
-                        .late_elements(renderer, &window, content, laid, scale.x, alpha, now)
+                    // From all it has drawn, not the tile's worth of it: a window whose tile
+                    // shrank goes from its whole old look to the new place.
+                    let whole = drawn(Rectangle::new(
+                        geometry.loc,
+                        window.geometry().size.to_f64(),
+                    ));
+                    window_fades.late_elements(renderer, &window, whole, laid, scale.x, alpha, now)
                 })
                 .flatten();
             let content = morphed
@@ -394,8 +399,9 @@ impl Subline {
             content.loc,
             crate::window_fades::laid_size(window).upscale(zoom),
         );
+        let whole = Rectangle::new(content.loc, window.geometry().size.to_f64().upscale(zoom));
         if let Some((_, late)) =
-            window_fades.late_elements(renderer, window, content, laid, scale, alpha, now)
+            window_fades.late_elements(renderer, window, whole, laid, scale, alpha, now)
         {
             return late;
         }

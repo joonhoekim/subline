@@ -852,3 +852,42 @@ fn a_finger_in_a_gap_pulls_the_line_lifts_the_tile_on_its_side_and_drops_beside_
         "no touch in a gap was an app's"
     );
 }
+
+#[test]
+fn a_window_still_drawn_larger_than_its_tile_leaves_the_tile_beside_it_alone() {
+    let compositor = Compositor::start("1520x952");
+    let a = open_colored(&compositor, "test.a", RED.0);
+    let b = open_colored(&compositor, "test.b", GREEN.0);
+    compositor.action(Action::MoveTileLeft);
+    compositor.action(Action::CycleSplit);
+    compositor.wait_still();
+    a.caught_up();
+    b.caught_up();
+    assert_eq!(tile_of(&compositor, "test.b"), [0, 0, 1013, 920]);
+
+    // b, over a in the stack, keeps drawing two thirds wide in a tile of a third.
+    b.ask_now(Ask::Hold);
+    compositor.action(Action::CycleSplit);
+    wait_for("b's tile a third", || {
+        (tile_of(&compositor, "test.b")[2] == 507).then_some(())
+    });
+    wait_for("a drawn in its two thirds", || {
+        (a.drawn_width.load(Ordering::Relaxed) == 1013).then_some(())
+    });
+    compositor.wait_still();
+    assert_eq!(
+        b.drawn_width.load(Ordering::Relaxed),
+        1013,
+        "b has not drawn"
+    );
+    let shot = compositor.screenshot();
+    for x in [560, 760, 1000] {
+        assert_eq!(shot.pixel((x, 500)), RED.1, "x {x}: a's tile shows a");
+    }
+    let downs = b.touch.downs.load(Ordering::Relaxed);
+    compositor.tap(compositor.at_px((760.0, 500.0)));
+    wait_for("the press in a", || {
+        (a.touch.downs.load(Ordering::Relaxed) == 1).then_some(())
+    });
+    assert_eq!(b.touch.downs.load(Ordering::Relaxed), downs);
+}
