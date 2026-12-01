@@ -128,8 +128,8 @@ en = "Change how the cell is split. One way halves a tile for each new window; t
 id = "mode-back"
 action = "cycle-tile-mode"
 done = ["changed:mode"]
-ko = "한 번 더 하면 아까의 방식으로 돌아와요. 방식은 칸마다 따로예요."
-en = "Once more, and the cell is split as it was. Each cell has its own way."
+ko = "한 번 더 하면 아까의 방식으로 돌아와요. 타일은 그 방식대로 다시 놓여요. 방식은 칸마다 따로예요."
+en = "Once more, and the cell is split the way it was, its tiles laid out afresh. Each cell has its own way."
 
 [[chapter.step]]
 id = "down"

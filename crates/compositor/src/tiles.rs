@@ -160,6 +160,9 @@ enum Pull {
 struct Snap {
     cell: usize,
     split: usize,
+    /// How the cell was split when the line was let go: split another way since (a session or
+    /// a preset laying it out again), the place among its splits is another line's.
+    mode: crate::layout::TileMode,
     slide: Slide,
 }
 
@@ -581,7 +584,13 @@ impl Subline {
                 self.request_redraw();
             }
             TouchEvent::Frame
-                if matches!(self.desk().tiles.touch, Some(Claim { on: Grip::App, .. })) =>
+                if matches!(
+                    self.desk().tiles.touch,
+                    Some(Claim {
+                        on: Grip::App | Grip::Spent,
+                        ..
+                    })
+                ) =>
             {
                 self.forward_touch(t_us, event)
             }
@@ -628,6 +637,7 @@ impl Subline {
         self.desk_mut().tiles.snap = Some(Snap {
             cell: drag.cell,
             split,
+            mode: self.layout().cells()[drag.cell].mode(),
             slide,
         });
         self.request_redraw();
@@ -888,9 +898,7 @@ impl Subline {
             }
             self.tiles_change(grid, |s| {
                 s.grids.get_mut(grid).set_policy(policy);
-                if let Some(i) = display {
-                    s.with_display_at(i, |s| s.relayout());
-                }
+                s.relayout();
             });
         }
     }
@@ -1345,7 +1353,16 @@ impl Subline {
         if let Some(window) = self.displays.list[here.display].desk.tiles.stowed_gone(now) {
             self.drawer_stowed(&window);
         }
-        let Some((at, done)) = self.displays.list[here.display].desk.tiles.tick(now) else {
+        let tiles = &mut self.displays.list[here.display].desk.tiles;
+        let cells = self.grids.get(here.grid).cells();
+        if tiles
+            .snap
+            .as_ref()
+            .is_some_and(|s| cells.get(s.cell).is_none_or(|c| c.mode() != s.mode))
+        {
+            tiles.snap = None;
+        }
+        let Some((at, done)) = tiles.tick(now) else {
             return;
         };
         if self

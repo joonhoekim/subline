@@ -285,10 +285,11 @@ impl<W: PartialEq + Clone> Layout<W> {
         true
     }
 
-    /// The current cell is split the next way, which is then its own.
+    /// The current cell is split the next way: its own way, unless that is the policy's, which
+    /// it then follows again.
     pub fn cycle_tile_mode(&mut self) -> TileMode {
         let mode = self.cells[self.active].mode().next();
-        self.set_cell_mode(self.active, Some(mode));
+        self.set_cell_mode(self.active, (mode != self.policy.mode).then_some(mode));
         mode
     }
 
@@ -428,13 +429,17 @@ impl<W: PartialEq + Clone> Layout<W> {
             .filter(|w| w.is_some())
             .count()
             .saturating_sub(1);
+        let chosen = ws.own_mode();
         ws.tiles = Tiling::from_shape(shape, &mut present.into_iter(), policy.main);
         ws.active = focus;
         ws.maximized = false;
         ws.sync();
-        ws.own_mode |= own;
-        if !ws.own_mode {
-            ws.set_mode(policy.mode, policy);
+        // The shape's way is the cell's when it is its own; else the way chosen for the cell
+        // meanwhile holds, or the policy's.
+        if own {
+            ws.own_mode = true;
+        } else {
+            ws.set_mode(chosen.unwrap_or(policy.mode), policy);
         }
         for window in others {
             ws.tile_add(window);
@@ -1415,10 +1420,17 @@ mod tests {
         r.go_to_cell(1);
         r.add_window(1);
         r.add_window(2);
+        r.go_to_cell(2);
+        r.cycle_tile_mode();
+        r.cycle_tile_mode();
+        assert_eq!(
+            r.cells()[2].own_mode(),
+            None,
+            "back at the policy's way, it follows the policy again"
+        );
         r.go_to_cell(0);
         r.cycle_tile_mode();
-        r.cycle_tile_mode();
-        assert_eq!(r.cells()[0].own_mode(), Some(TileMode::Bsp));
+        assert_eq!(r.cells()[0].own_mode(), Some(TileMode::Main));
 
         let main = Policy {
             mode: TileMode::Main,
@@ -1428,8 +1440,15 @@ mod tests {
         assert!(!r.set_policy(main));
         assert_eq!(
             r.cells().iter().map(Cell::mode).collect::<Vec<_>>(),
-            [TileMode::Bsp, TileMode::Main, TileMode::Main]
+            [TileMode::Main, TileMode::Main, TileMode::Main]
         );
+        assert!(r.set_policy(Policy::default()));
+        assert_eq!(
+            r.cells().iter().map(Cell::mode).collect::<Vec<_>>(),
+            [TileMode::Main, TileMode::Bsp, TileMode::Bsp],
+            "the cell given its own way keeps it"
+        );
+        assert!(r.set_policy(main));
         assert_eq!(
             order(&r, 1),
             [2, 1],
@@ -1437,6 +1456,7 @@ mod tests {
         );
         r.check().unwrap();
 
+        r.set_cell_mode(0, Some(TileMode::Bsp));
         r.set_cell_mode(0, None);
         assert_eq!(
             r.cells()[0].mode(),
@@ -1525,6 +1545,22 @@ mod tests {
         assert_eq!(order(&back, 0), [2, 1]);
         back.check().unwrap();
 
+        back.cycle_tile_mode();
+        let bsp = TileShape::Bsp(crate::bsp::Shape::Split {
+            ratio: 0.5,
+            flip: false,
+            first: Box::new(crate::bsp::Shape::Leaf),
+            second: Box::new(crate::bsp::Shape::Leaf),
+        });
+        back.restore_cell(0, &bsp, &[Some(2), Some(1)], 0, false);
+        assert_eq!(
+            back.cells()[0].own_mode(),
+            Some(TileMode::Main),
+            "the way chosen for the cell while its windows came back holds"
+        );
+        back.check().unwrap();
+
+        back.set_cell_mode(0, None);
         back.set_policy(Policy {
             mode: TileMode::Main,
             ..Policy::default()

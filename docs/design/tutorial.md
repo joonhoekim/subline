@@ -64,7 +64,7 @@ lock = "seen at a glance"
 | `default` | 기본 칸이다 |
 | `capture`, `picker` | 캡처 모드, 컬러 피커 |
 | `more:windows`, `fewer:windows` | 창이 늘었다, 줄었다 |
-| `changed:<무엇>` | 단계가 시작될 때와 달라졌다: `focused`, `cell`, `grid`, `width`(타일의 몫), `maximized`, `hangul`, `place`, `arrangement`(어느 창이든 칸이나 차례), `sent`(어느 창이든 다른 격자로) |
+| `changed:<무엇>` | 단계가 시작될 때와 달라졌다: `focused`, `cell`, `grid`, `width`(타일의 몫), `maximized`, `mode`(칸의 나눔 방식), `hangul`, `place`, `arrangement`(어느 창이든 칸이나 차례), `sent`(어느 창이든 다른 격자로) |
 
 - 판정은 정해진 값("창 수 2")이 아니라 단계가 시작될 때와 달라진 것으로 한다. 이미 창이 많거나 다른 칸에 있어도 지나간다.
 - 칸과 격자가 바뀐 것은 같은 디스플레이에서만 본다. 손을 다른 디스플레이로 옮긴 것은 아래 칸으로 간 것이 아니다.
