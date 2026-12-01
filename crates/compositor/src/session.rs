@@ -194,7 +194,10 @@ impl Subline {
                         TimeoutAction::Drop
                     });
         }
-        self.seams_let_go_all();
+        // A window awaited may lay its cell out anew under a line.
+        if self.session.awaiting() > 0 {
+            self.seams_let_go_all();
+        }
         match self
             .session
             .window_ready(&mut self.grids, &window.into(), &app_id, stay)

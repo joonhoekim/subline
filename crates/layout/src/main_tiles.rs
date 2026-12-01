@@ -171,7 +171,7 @@ impl<W> MainTiles<W> {
     }
 
     pub(crate) fn share(&self, index: usize) -> Option<f64> {
-        (self.windows.len() >= 2 && index < self.windows.len()).then(|| match index {
+        (self.windows.len() >= 2 && index < self.windows.len()).then_some(match index {
             0 => self.share,
             _ => 1.0 - self.share,
         })

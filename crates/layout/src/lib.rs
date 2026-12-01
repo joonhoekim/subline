@@ -292,19 +292,32 @@ impl<W: PartialEq + Clone> Layout<W> {
     /// no more than a quarter of its length, so a small tile keeps most of itself.
     fn shown(&self, part: Rect) -> Rect {
         let (near, far) = self.gaps.halves();
-        let (left, right) = (near.min(part.w / 4), far.min(part.w / 4));
-        let (top, bottom) = (near.min(part.h / 4), far.min(part.h / 4));
-        // A part at the cell's edge reaches past it by what it was to give back.
-        let (x0, y0) = ((part.x + left).max(0), (part.y + top).max(0));
-        let (x1, y1) = (
-            (part.x + part.w - right).min(self.cell.0),
-            (part.y + part.h - bottom).min(self.cell.1),
+        // A part at the cell's edge reaches past it by what it was to give back there: that
+        // much it has given already, and the quarter is of what is left of it.
+        let (cw, ch) = self.cell;
+        let (x0, x1) = (part.x.clamp(0, cw), (part.x + part.w).clamp(0, cw));
+        let (y0, y1) = (part.y.clamp(0, ch), (part.y + part.h).clamp(0, ch));
+        let (near_x, far_x) = (
+            (near - (x0 - part.x)).max(0),
+            (far - (part.x + part.w - x1)).max(0),
         );
-        Rect {
+        let (near_y, far_y) = (
+            (near - (y0 - part.y)).max(0),
+            (far - (part.y + part.h - y1)).max(0),
+        );
+        let part = Rect {
             x: x0,
             y: y0,
-            w: (x1 - x0).max(0),
-            h: (y1 - y0).max(0),
+            w: x1 - x0,
+            h: y1 - y0,
+        };
+        let (left, right) = (near_x.min(part.w / 4), far_x.min(part.w / 4));
+        let (top, bottom) = (near_y.min(part.h / 4), far_y.min(part.h / 4));
+        Rect {
+            x: part.x + left,
+            y: part.y + top,
+            w: part.w - left - right,
+            h: part.h - top - bottom,
         }
     }
 
@@ -450,6 +463,16 @@ impl<W: PartialEq + Clone> Layout<W> {
             .into_iter()
             .map(|part| self.shown(part))
             .collect()
+    }
+
+    /// How far a line reaches as it shows, along itself in the cell: between the gaps at its
+    /// ends, where the parts it lies between reach half a gap further.
+    pub fn seam_span(&self, seam: &bsp::Seam) -> (i32, i32) {
+        let shown = self.shown(seam.area);
+        match seam.side_by_side {
+            true => (shown.y, shown.y + shown.h),
+            false => (shown.x, shown.x + shown.w),
+        }
     }
 
     /// The tile of cell `index` whose part of the cell holds the point (`x`, `y`) of the cell,
@@ -1927,6 +1950,28 @@ mod tests {
             [Rect::new(0, 0, 598, 800), Rect::new(603, 0, 597, 800)],
             "an odd gap is five pixels still, and none at the edge"
         );
+    }
+
+    #[test]
+    fn a_small_tile_at_an_edge_with_less_gap_than_between_tiles_is_still_there() {
+        let mut r = main_cell(2);
+        for w in 3..=40 {
+            r.add_window(w);
+        }
+        r.set_gaps(Gaps { tile: 40, edge: 0 });
+        let tiles = r.tile_rects(&r.cells()[0]);
+        assert!(tiles.iter().all(|t| t.w > 0 && t.h > 0), "{tiles:?}");
+        assert_eq!(
+            tiles[1].y, 0,
+            "the first of the rest lies at the cell's edge"
+        );
+        let seam = r.seams(0)[0];
+        assert_eq!(
+            r.seam_span(&seam),
+            (0, 800),
+            "a line ends where its cell does"
+        );
+        r.check().unwrap();
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The focused window marked when more than one window is on screen: a thin line just inside
-//! its tile, and the other windows dimmed. Both follow focus with springs. In the overview the
-//! focus is always marked, an empty cell's too.
+//! its tile, or around it where the gaps leave room, with a glow if asked; the other windows
+//! dimmed, with a line of their own if asked. They follow focus with springs. In the overview
+//! the focus is always marked, an empty cell's too.
 
 use std::time::Instant;
 
@@ -91,46 +92,40 @@ fn laid(
     }
 }
 
-/// Pieces kept for what they were made for, with the alpha they were last drawn at.
-struct Kept<K, const N: usize> {
-    key: K,
-    alpha: f32,
-    pieces: [MemoryRenderBuffer; N],
+/// Pieces kept for what they were made for: the last few, since the tiles of one frame may ask
+/// for different ones (a window fading in has its line drawn thinner).
+struct Kept<K, const N: usize>(Vec<(K, [MemoryRenderBuffer; N])>);
+
+impl<K, const N: usize> Default for Kept<K, N> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
 }
 
 impl<K: PartialEq, const N: usize> Kept<K, N> {
-    /// The pieces for `key`, made anew when it is another; told changed when they are drawn
-    /// fainter or stronger than last time. The alpha a buffer is drawn with is no part of what
-    /// it counts as its content, and a line fading where it stands would not be drawn again.
-    fn pieces<'a>(
-        kept: &'a mut Option<Self>,
+    const MOST: usize = 4;
+
+    fn pieces(
+        &mut self,
         key: K,
-        alpha: f32,
-        sizes: [(i32, i32); N],
         make: impl FnOnce() -> [MemoryRenderBuffer; N],
-    ) -> &'a [MemoryRenderBuffer; N] {
-        if kept.as_ref().is_none_or(|kept| kept.key != key) {
-            *kept = None;
-        }
-        let kept = kept.get_or_insert_with(|| Self {
-            key,
-            alpha,
-            pieces: make(),
-        });
-        if kept.alpha != alpha {
-            kept.alpha = alpha;
-            for (piece, size) in kept.pieces.iter_mut().zip(sizes) {
-                let _ = piece.render().draw(|_| {
-                    Ok::<_, std::convert::Infallible>(vec![Rectangle::from_size(size.into())])
-                });
+    ) -> &[MemoryRenderBuffer; N] {
+        let at = match self.0.iter().position(|(k, _)| *k == key) {
+            Some(at) => at,
+            None => {
+                if self.0.len() == Self::MOST {
+                    self.0.remove(0);
+                }
+                self.0.push((key, make()));
+                self.0.len() - 1
             }
-        }
-        &kept.pieces
+        };
+        &self.0[at].1
     }
 }
 
 /// The corner pieces of a line.
-type Corners = Option<Kept<CornerKey, 4>>;
+type Corners = Kept<CornerKey, 4>;
 
 /// What a line's corner pieces depend on, physical px.
 #[derive(Clone, Copy, PartialEq)]
@@ -167,9 +162,23 @@ struct Beside {
     edges: [Piece; 4],
 }
 
-/// The glow's pieces for (colour, physical size): four corners, then the strips above, below,
-/// left and right.
-type Glow = Option<Kept<([u8; 3], i32), 8>>;
+/// The glow's pieces: four corners, then the strips above, below, left and right.
+type Glow = Kept<GlowKey, 8>;
+
+#[derive(Clone, Copy, PartialEq)]
+struct GlowKey {
+    color: [u8; 3],
+    /// How far it reaches, physical px.
+    depth: i32,
+}
+
+/// How what is drawn now is drawn: the camera's zoom, how much of it shows, the output's scale.
+#[derive(Clone, Copy)]
+struct Drawn {
+    zoom: f64,
+    alpha: f32,
+    scale: f64,
+}
 
 /// How much of the line's colour the glow has where it meets the line.
 const GLOW: f64 = 0.45;
@@ -348,9 +357,7 @@ impl Highlight {
                         outside,
                     },
                     rect,
-                    zoom,
-                    alpha,
-                    scale,
+                    Drawn { zoom, alpha, scale },
                 ));
             }
         }
@@ -424,15 +431,18 @@ impl Highlight {
             radius: settings.number("focus.border_radius"),
             outside,
         };
+        let drawn = Drawn {
+            zoom,
+            alpha: shown,
+            scale,
+        };
         let mut elements = ring(
             renderer,
             &mut self.edges,
             &mut self.corners,
             line,
             at,
-            zoom,
-            shown,
-            scale,
+            drawn,
         );
         if settings.flag("focus.glow") && !elements.is_empty() {
             elements.extend(glow(
@@ -441,34 +451,30 @@ impl Highlight {
                 line,
                 settings.number("focus.glow_size"),
                 at,
-                zoom,
-                shown,
-                scale,
+                drawn,
             ));
         }
         elements
     }
 }
 
-/// A line's width as drawn, physical px: thinner as the camera draws back when it goes around
-/// its tile, where the gap it lies in narrows with it.
+/// A line's width as drawn, physical px. One that goes around its tile thins as the camera draws
+/// back, the gap it lies in narrowing with it, by whole logical px: its pieces are placed by
+/// logical sizes, and only those come out the physical size they were made.
 fn drawn_width(line: Line, zoom: f64, scale: f64) -> i32 {
-    let zoom = if line.outside { zoom.min(1.0) } else { 1.0 };
-    ((line.width * zoom * scale).round() as i32).max(1)
+    match line.outside {
+        false => ((line.width * scale).round() as i32).max(1),
+        true => ((line.width * zoom.min(1.0)).round().max(1.0) * scale).round() as i32,
+    }
 }
 
 /// The rectangle a line's outer edge follows: the tile's, or that grown by the line.
-fn outer(
-    line: Line,
-    rect: Rectangle<f64, Logical>,
-    zoom: f64,
-    scale: f64,
-) -> Rectangle<i32, Physical> {
-    let r = rect.to_physical_precise_round::<_, i32>(scale);
+fn outer(line: Line, rect: Rectangle<f64, Logical>, drawn: Drawn) -> Rectangle<i32, Physical> {
+    let r = rect.to_physical_precise_round::<_, i32>(drawn.scale);
     match line.outside {
         false => r,
         true => {
-            let width = drawn_width(line, zoom, scale);
+            let width = drawn_width(line, drawn.zoom, drawn.scale);
             Rectangle::new(
                 (r.loc.x - width, r.loc.y - width).into(),
                 (r.size.w + 2 * width, r.size.h + 2 * width).into(),
@@ -478,21 +484,19 @@ fn outer(
 }
 
 /// `line` at tile `rect`: four edges and four corner pieces.
-#[allow(clippy::too_many_arguments)]
 fn ring<R>(
     renderer: &mut R,
     edges: &mut [Piece; 4],
     kept: &mut Corners,
     line: Line,
     rect: Rectangle<f64, Logical>,
-    zoom: f64,
-    alpha: f32,
-    scale: f64,
+    drawn: Drawn,
 ) -> Vec<ShellElement<R>>
 where
     R: crate::bake::Bake,
 {
-    let r = outer(line, rect, zoom, scale);
+    let Drawn { zoom, alpha, scale } = drawn;
+    let r = outer(line, rect, drawn);
     let (x0, y0, x1, y1) = (r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h);
     let width = drawn_width(line, zoom, scale);
     let (side, shape) = match line.outside {
@@ -516,7 +520,6 @@ where
         side,
         shape,
     };
-    let corners = Kept::pieces(kept, key, alpha, [(side, side); 4], || corners(key));
     let rgba = line.color.map(|c| c as f32 / 255.0);
     let solid = [rgba[0] * alpha, rgba[1] * alpha, rgba[2] * alpha, alpha];
     let mut elements = Vec::new();
@@ -543,43 +546,52 @@ where
         (x0, y1 - side),
         (x1 - side, y1 - side),
     ];
-    for (buffer, at) in corners.iter().zip(at) {
+    let whole = (side, side);
+    for (buffer, at) in kept.pieces(key, || corners(key)).iter().zip(at) {
         elements.extend(picture(
             renderer,
             buffer,
-            (side, side),
-            at,
-            (side, side),
-            alpha,
-            scale,
+            Placed {
+                of: whole,
+                at,
+                size: whole,
+            },
+            drawn,
         ));
     }
     elements
 }
 
-/// `buffer`, `of` px itself, drawn at `at` stretched to `size` physical px.
+/// Where a piece goes: `of` px itself, drawn at `at` stretched to `size`, physical px.
+#[derive(Clone, Copy)]
+struct Placed {
+    of: (i32, i32),
+    at: (i32, i32),
+    size: (i32, i32),
+}
+
+/// A piece on the screen. Its own size is told as the source: left to itself Smithay takes
+/// the size it is drawn at, and a strip drawn longer than it is would be sampled past its end.
 fn picture<R>(
     renderer: &mut R,
     buffer: &MemoryRenderBuffer,
-    of: (i32, i32),
-    (x, y): (i32, i32),
-    (w, h): (i32, i32),
-    alpha: f32,
-    scale: f64,
+    placed: Placed,
+    drawn: Drawn,
 ) -> Option<ShellElement<R>>
 where
     R: crate::bake::Bake,
 {
-    let loc = smithay::utils::Point::<f64, Physical>::from((x as f64, y as f64));
+    let Placed { of, at, size } = placed;
+    let loc = smithay::utils::Point::<f64, Physical>::from((at.0 as f64, at.1 as f64));
     let size: Size<i32, Logical> = Size::from((
-        ((w as f64 / scale).round() as i32).max(1),
-        ((h as f64 / scale).round() as i32).max(1),
+        ((size.0 as f64 / drawn.scale).round() as i32).max(1),
+        ((size.1 as f64 / drawn.scale).round() as i32).max(1),
     ));
     MemoryRenderBufferRenderElement::from_buffer(
         renderer,
         loc,
         buffer,
-        Some(alpha),
+        Some(drawn.alpha),
         Some(Rectangle::from_size((of.0 as f64, of.1 as f64).into())),
         Some(size),
         Kind::Unspecified,
@@ -589,20 +601,18 @@ where
 }
 
 /// The glow around `line` at tile `rect`: its colour fading out over `size` logical px.
-#[allow(clippy::too_many_arguments)]
 fn glow<R>(
     renderer: &mut R,
     kept: &mut Glow,
     line: Line,
     size: f64,
     rect: Rectangle<f64, Logical>,
-    zoom: f64,
-    alpha: f32,
-    scale: f64,
+    drawn: Drawn,
 ) -> Vec<ShellElement<R>>
 where
     R: crate::bake::Bake,
 {
+    let Drawn { zoom, scale, .. } = drawn;
     // From the tile's own edge, under a line that goes around it: where that line's outer
     // corner is rounded off, the glow shows and not the background.
     let r = rect.to_physical_precise_round::<_, i32>(scale);
@@ -611,40 +621,29 @@ where
     } else {
         0
     };
-    let n = ((size * zoom.min(1.0) * scale).round() as i32).max(1) + under;
-    let sizes = [
-        (n, n),
-        (n, n),
-        (n, n),
-        (n, n),
-        (1, n),
-        (1, n),
-        (n, 1),
-        (n, 1),
-    ];
-    let pieces = Kept::pieces(kept, (line.color, n), alpha, sizes, || {
-        glow_pieces(line.color, n)
-    });
+    let n = ((size * zoom.min(1.0)).round().max(1.0) * scale).round() as i32 + under;
+    let key = GlowKey {
+        color: line.color,
+        depth: n,
+    };
     let (x0, y0, x1, y1) = (r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h);
     let (w, h) = (r.size.w, r.size.h);
+    let placed = |of, at, size| Placed { of, at, size };
     let places = [
-        ((x0 - n, y0 - n), (n, n)),
-        ((x1, y0 - n), (n, n)),
-        ((x0 - n, y1), (n, n)),
-        ((x1, y1), (n, n)),
-        ((x0, y0 - n), (w, n)),
-        ((x0, y1), (w, n)),
-        ((x0 - n, y0), (n, h)),
-        ((x1, y0), (n, h)),
+        placed((n, n), (x0 - n, y0 - n), (n, n)),
+        placed((n, n), (x1, y0 - n), (n, n)),
+        placed((n, n), (x0 - n, y1), (n, n)),
+        placed((n, n), (x1, y1), (n, n)),
+        placed((1, n), (x0, y0 - n), (w, n)),
+        placed((1, n), (x0, y1), (w, n)),
+        placed((n, 1), (x0 - n, y0), (n, h)),
+        placed((n, 1), (x1, y0), (n, h)),
     ];
-    pieces
+    kept.pieces(key, || glow_pieces(key))
         .iter()
-        .zip(sizes)
         .zip(places)
-        .filter(|(_, (_, (w, h)))| *w > 0 && *h > 0)
-        .filter_map(|((buffer, of), (at, size))| {
-            picture(renderer, buffer, of, at, size, alpha, scale)
-        })
+        .filter(|(_, p)| p.size.0 > 0 && p.size.1 > 0)
+        .filter_map(|(buffer, placed)| picture(renderer, buffer, placed, drawn))
         .collect()
 }
 
@@ -753,7 +752,7 @@ fn corners(key: CornerKey) -> [MemoryRenderBuffer; 4] {
 
 /// The glow's pieces `n` physical px deep: the corners fade with the distance from the line's
 /// corner, the strips (a pixel long, drawn as long as the side) with the distance from the line.
-fn glow_pieces(color: [u8; 3], n: i32) -> [MemoryRenderBuffer; 8] {
+fn glow_pieces(GlowKey { color, depth: n }: GlowKey) -> [MemoryRenderBuffer; 8] {
     let fade = |far: f64| {
         let t = (far / n as f64).clamp(0.0, 1.0);
         GLOW * (1.0 - t) * (1.0 - t)

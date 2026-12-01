@@ -131,6 +131,9 @@ struct SeamDrag {
     down: (f64, f64),
     cell: usize,
     seam: Seam,
+    /// The tile on the finger's side of the line where it landed, the finger on the tile or in
+    /// the gap: the one a hold lifts.
+    tile: Option<Tile>,
     pull: Pull,
 }
 
@@ -362,18 +365,18 @@ impl Subline {
         let cell = self.layout().current_cell();
         let origin = self.desk().scene.grid_cells.get(cell)?.loc.to_f64();
         let half = self.mm(SEAM_MM).max(self.layout().gaps().tile as f64) / 2.0;
-        self.layout()
+        let layout = self.layout();
+        layout
             .seams(cell)
             .into_iter()
             .filter_map(|seam| {
-                let a = seam.area;
-                let (along, across, from, len) = match seam.side_by_side {
-                    true => (pos.y - origin.y, pos.x - origin.x, a.y, a.h),
-                    false => (pos.x - origin.x, pos.y - origin.y, a.x, a.w),
+                let (from, to) = layout.seam_span(&seam);
+                let (along, across) = match seam.side_by_side {
+                    true => (pos.y - origin.y, pos.x - origin.x),
+                    false => (pos.x - origin.x, pos.y - origin.y),
                 };
                 let off = (across - seam.at as f64).abs();
-                (off <= half && along >= from as f64 && along < (from + len) as f64)
-                    .then_some((off, seam))
+                (off <= half && along >= from as f64 && along < to as f64).then_some((off, seam))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, seam)| (cell, seam))
@@ -423,10 +426,17 @@ impl Subline {
                     LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| {
                         state.seam_held(press)
                     });
+                let tile = self.desk().scene.grid_cells.get(cell).and_then(|c| {
+                    let layout = self.layout();
+                    let at = pos - c.loc.to_f64();
+                    let part = layout.part_at(cell, at.x.floor() as i32, at.y.floor() as i32)?;
+                    layout.cells().get(cell)?.windows().get(part).cloned()
+                });
                 let drag = SeamDrag {
                     down: (x, y),
                     cell,
                     seam,
+                    tile,
                     pull: Pull::Held { press, pulls },
                 };
                 self.desk_mut().tiles.touch = Some(Claim {
@@ -461,7 +471,7 @@ impl Subline {
                 let d = touch.track.moved();
                 let slot = touch.track.slot;
                 match &mut touch.on {
-                    Grip::App => return self.forward_touch(t_us, event),
+                    Grip::App => self.forward_touch(t_us, event),
                     Grip::Spent => {}
                     Grip::Lift(lift) => {
                         lift.velocity.0.push(t_us, pos.x);
@@ -654,20 +664,11 @@ impl Subline {
         if !matches!(&drag.pull, Pull::Held { press: held, .. } if *held == press) {
             return;
         }
-        let (slot, start, cell) = (track.slot, track.start, drag.cell);
-        // The tile on the finger's side of the line, the finger on the tile or in the gap.
-        let Some(origin) = self.desk().scene.grid_cells.get(cell).map(|c| c.loc) else {
-            return;
-        };
-        let layout = self.layout();
-        let Some(tile) = layout
-            .part_at(
-                cell,
-                (start.x - origin.x as f64).floor() as i32,
-                (start.y - origin.y as f64).floor() as i32,
-            )
-            .and_then(|i| layout.cells().get(cell)?.windows().get(i))
-            .cloned()
+        let (slot, start) = (track.slot, track.start);
+        let Some(tile) = drag
+            .tile
+            .clone()
+            .filter(|t| self.layout().locate_tile(t).is_some())
         else {
             return;
         };
@@ -1278,15 +1279,15 @@ impl Tiles {
             SeamKind::Fixed => held?,
         };
         let origin = scene.grid_cells.get(cell)?.loc;
-        let a = seam.area;
+        let (from, to) = scene.layout.seam_span(&seam);
         Some(match seam.side_by_side {
             true => Rectangle::new(
-                (origin.x + seam.at - LINE / 2, origin.y + a.y).into(),
-                (LINE, a.h).into(),
+                (origin.x + seam.at - LINE / 2, origin.y + from).into(),
+                (LINE, to - from).into(),
             ),
             false => Rectangle::new(
-                (origin.x + a.x, origin.y + seam.at - LINE / 2).into(),
-                (a.w, LINE).into(),
+                (origin.x + from, origin.y + seam.at - LINE / 2).into(),
+                (to - from, LINE).into(),
             ),
         })
     }
@@ -1487,18 +1488,15 @@ impl Scene<'_> {
         // In a gap between tiles or at their cell's edge, the nearest tile's nearest side.
         let beside = || {
             let gaps = layout.gaps();
-            let reach = gaps.tile.max(gaps.edge) as f64;
+            let reach = gaps.tile.max(gaps.edge) as f64 * self.camera.zoom(self.frame);
             (reach > 0.0).then_some(())?;
             tiles
                 .iter()
                 .filter_map(|(tile, rect)| {
-                    let (cell, at) = layout.locate_tile(tile)?;
-                    let laid = *layout.tile_rects(&layout.cells()[cell]).get(at)?;
-                    let zoom = rect.size.w / laid.w.max(1) as f64;
                     let dx = (rect.loc.x - pos.x).max(pos.x - rect.loc.x - rect.size.w);
                     let dy = (rect.loc.y - pos.y).max(pos.y - rect.loc.y - rect.size.h);
                     let far = dx.max(dy);
-                    (far <= reach * zoom + 1.0).then_some((far, tile, rect))
+                    (far <= reach + 1.0).then_some((far, tile, rect))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0))
                 .map(|(_, tile, rect)| (tile.clone(), *rect))
