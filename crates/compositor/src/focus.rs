@@ -168,8 +168,10 @@ type Glow = Kept<GlowKey, 8>;
 #[derive(Clone, Copy, PartialEq)]
 struct GlowKey {
     color: [u8; 3],
-    /// How far it reaches, physical px.
+    /// How far it reaches from the tile's edge, physical px.
     depth: i32,
+    /// How much of that lies under a line around the tile: it fades from the line's outer edge.
+    under: i32,
 }
 
 /// How what is drawn now is drawn: the camera's zoom, how much of it shows, the output's scale.
@@ -616,15 +618,19 @@ where
     // From the tile's own edge, under a line that goes around it: where that line's outer
     // corner is rounded off, the glow shows and not the background.
     let r = rect.to_physical_precise_round::<_, i32>(scale);
-    let under = if line.outside {
-        drawn_width(line, zoom, scale)
-    } else {
-        0
-    };
-    let n = ((size * zoom.min(1.0)).round().max(1.0) * scale).round() as i32 + under;
+    let (reach, under) = (
+        (size * zoom.min(1.0)).round().max(1.0),
+        match line.outside {
+            true => (line.width * zoom.min(1.0)).round().max(1.0),
+            false => 0.0,
+        },
+    );
+    // One whole number of logical px, which comes out the physical size it is made.
+    let n = ((reach + under) * scale).round() as i32;
     let key = GlowKey {
         color: line.color,
         depth: n,
+        under: (under * scale).round() as i32,
     };
     let (x0, y0, x1, y1) = (r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h);
     let (w, h) = (r.size.w, r.size.h);
@@ -752,9 +758,14 @@ fn corners(key: CornerKey) -> [MemoryRenderBuffer; 4] {
 
 /// The glow's pieces `n` physical px deep: the corners fade with the distance from the line's
 /// corner, the strips (a pixel long, drawn as long as the side) with the distance from the line.
-fn glow_pieces(GlowKey { color, depth: n }: GlowKey) -> [MemoryRenderBuffer; 8] {
+fn glow_pieces(key: GlowKey) -> [MemoryRenderBuffer; 8] {
+    let GlowKey {
+        color,
+        depth: n,
+        under,
+    } = key;
     let fade = |far: f64| {
-        let t = (far / n as f64).clamp(0.0, 1.0);
+        let t = ((far - under as f64) / (n - under).max(1) as f64).clamp(0.0, 1.0);
         GLOW * (1.0 - t) * (1.0 - t)
     };
     let centre = |v: i32| v as f64 + 0.5;

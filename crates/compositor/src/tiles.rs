@@ -137,11 +137,30 @@ struct SeamDrag {
     pull: Pull,
 }
 
+/// How a cell was split when a line of it was taken: its way and how many tiles. Split another
+/// way or by another number of tiles since, a line's place among its splits is another line's.
+#[derive(Clone, Copy, PartialEq)]
+struct CellStamp {
+    mode: crate::layout::TileMode,
+    tiles: usize,
+}
+
+impl CellStamp {
+    fn of(layout: &TileLayout, cell: usize) -> Option<Self> {
+        let cell = layout.cells().get(cell)?;
+        Some(Self {
+            mode: cell.mode(),
+            tiles: cell.windows().len(),
+        })
+    }
+}
+
 /// The share a line changes when pulled, as it was when the finger landed.
 #[derive(Clone, Copy)]
 struct Pulled {
     split: usize,
     base: f64,
+    stamp: CellStamp,
 }
 
 /// Whether the finger on a line has pulled it.
@@ -163,9 +182,7 @@ enum Pull {
 struct Snap {
     cell: usize,
     split: usize,
-    /// How the cell was split when the line was let go: split another way since (a session or
-    /// a preset laying it out again), the place among its splits is another line's.
-    mode: crate::layout::TileMode,
+    stamp: CellStamp,
     slide: Slide,
 }
 
@@ -416,8 +433,11 @@ impl Subline {
                         let Some(base) = self.layout_mut().seam_ratio(cell, split) else {
                             return false;
                         };
+                        let Some(stamp) = CellStamp::of(self.layout(), cell) else {
+                            return false;
+                        };
                         self.desk_mut().tiles.snap = None;
-                        Some(Pulled { split, base })
+                        Some(Pulled { split, base, stamp })
                     }
                     SeamKind::Fixed => None,
                 };
@@ -457,6 +477,27 @@ impl Subline {
     }
 
     pub fn tiles_touch(&mut self, t_us: u64, event: TouchEvent) {
+        // A window that came or went while a line was held changed what the line's place means.
+        let stale = match &self.desk().tiles.touch {
+            Some(Claim {
+                on: Grip::Seam(drag),
+                ..
+            }) => {
+                let pulled = match &drag.pull {
+                    Pull::Held { pulls, .. } => *pulls,
+                    Pull::Dragging { from, .. } => Some(*from),
+                };
+                pulled.is_some_and(|p| CellStamp::of(self.layout(), drag.cell) != Some(p.stamp))
+            }
+            Some(Claim {
+                on: Grip::Lift(_) | Grip::App | Grip::Spent,
+                ..
+            })
+            | None => false,
+        };
+        if stale {
+            self.seams_let_go();
+        }
         match event {
             TouchEvent::Motion { x, y, .. } => {
                 let Some(pos) = self.denormalized(x, y) else {
@@ -506,7 +547,7 @@ impl Subline {
                         else {
                             return;
                         };
-                        let Pulled { split, base } = *from;
+                        let Pulled { split, base, .. } = *from;
                         let along = if drag.seam.side_by_side { d.x } else { d.y };
                         velocity.push(t_us, along);
                         let len = if drag.seam.side_by_side {
@@ -629,7 +670,7 @@ impl Subline {
         } else {
             drag.seam.area.h
         } as f64;
-        let Pulled { split, base } = from;
+        let Pulled { split, base, stamp } = from;
         let Some(now_ratio) = self.layout_mut().seam_ratio(drag.cell, split) else {
             return;
         };
@@ -647,7 +688,7 @@ impl Subline {
         self.desk_mut().tiles.snap = Some(Snap {
             cell: drag.cell,
             split,
-            mode: self.layout().cells()[drag.cell].mode(),
+            stamp,
             slide,
         });
         self.request_redraw();
@@ -665,11 +706,11 @@ impl Subline {
             return;
         }
         let (slot, start) = (track.slot, track.start);
-        let Some(tile) = drag
-            .tile
-            .clone()
-            .filter(|t| self.layout().locate_tile(t).is_some())
-        else {
+        let Some(tile) = drag.tile.clone().filter(|t| {
+            self.layout()
+                .locate_tile(t)
+                .is_some_and(|(cell, _)| cell == drag.cell)
+        }) else {
             return;
         };
         self.tiles_lift(slot, tile, start);
@@ -1383,11 +1424,11 @@ impl Subline {
             self.drawer_stowed(&window);
         }
         let tiles = &mut self.displays.list[here.display].desk.tiles;
-        let cells = self.grids.get(here.grid).cells();
+        let layout = self.grids.get(here.grid);
         if tiles
             .snap
             .as_ref()
-            .is_some_and(|s| cells.get(s.cell).is_none_or(|c| c.mode() != s.mode))
+            .is_some_and(|s| CellStamp::of(layout, s.cell) != Some(s.stamp))
         {
             tiles.snap = None;
         }

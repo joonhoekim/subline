@@ -295,8 +295,17 @@ impl<W: PartialEq + Clone> Layout<W> {
         // A part at the cell's edge reaches past it by what it was to give back there: that
         // much it has given already, and the quarter is of what is left of it.
         let (cw, ch) = self.cell;
-        let (x0, x1) = (part.x.clamp(0, cw), (part.x + part.w).clamp(0, cw));
-        let (y0, y1) = (part.y.clamp(0, ch), (part.y + part.h).clamp(0, ch));
+        // A part wholly past the cell (a tile smaller than what it was to give back) keeps a
+        // pixel at the edge.
+        let within = |from: i32, length: i32, cell: i32| {
+            let start = from.clamp(0, (cell - 1).max(0));
+            (
+                start,
+                (from + length).clamp((start + length.min(1)).min(cell), cell),
+            )
+        };
+        let (x0, x1) = within(part.x, part.w, cw);
+        let (y0, y1) = within(part.y, part.h, ch);
         let (near_x, far_x) = (
             (near - (x0 - part.x)).max(0),
             (far - (part.x + part.w - x1)).max(0),
@@ -1955,11 +1964,16 @@ mod tests {
     #[test]
     fn a_small_tile_at_an_edge_with_less_gap_than_between_tiles_is_still_there() {
         let mut r = main_cell(2);
-        for w in 3..=40 {
+        for w in 3..=43 {
             r.add_window(w);
         }
         r.set_gaps(Gaps { tile: 40, edge: 0 });
         let tiles = r.tile_rects(&r.cells()[0]);
+        assert_eq!(
+            r.tile_parts(&r.cells()[0])[1].h,
+            20,
+            "all of it past the cell"
+        );
         assert!(tiles.iter().all(|t| t.w > 0 && t.h > 0), "{tiles:?}");
         assert_eq!(
             tiles[1].y, 0,
