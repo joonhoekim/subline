@@ -225,8 +225,8 @@ impl Subline {
             // A shape only fits when every window in it is kept.
             let tiles = cell
                 .tiles()
-                .filter(|_| windows.len() == cell.windows().len())
-                .map(|t| t.shape());
+                .shape()
+                .filter(|_| windows.len() == cell.windows().len());
             let active = cell.active_tile().min(windows.len() - 1);
             cells.push(PresetCell {
                 at,

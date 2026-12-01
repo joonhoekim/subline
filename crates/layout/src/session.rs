@@ -572,8 +572,8 @@ impl<W: PartialEq + Clone> Session<W> {
                 // A shape only fits when every window in it is saved.
                 let tiles = ws
                     .tiles()
-                    .filter(|_| windows.len() == ws.windows().len())
-                    .map(|t| t.shape());
+                    .shape()
+                    .filter(|_| windows.len() == ws.windows().len());
                 let active = ws.active_tile().min(windows.len().saturating_sub(1));
                 grid.cells.push(SavedCell {
                     active,

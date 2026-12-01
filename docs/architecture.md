@@ -53,7 +53,7 @@ graph LR
 | `subline-hangul` | 두벌식 오토마타 |
 | `subline-sysinfo` | /proc·sysfs 읽기 |
 | `subline-i18n` | 언어 고르기, Fluent 카탈로그, `tr!` |
-| `subline-layout` | 배치 모델 `Layout<W>`(격자의 칸과 bsp 타일), 세션 저장 형식과 복원 규칙 |
+| `subline-layout` | 배치 모델 `Layout<W>`(격자의 칸과 그 칸의 타일 나눔 `Tiling<W>`), 세션 저장 형식과 복원 규칙 |
 | `subline-geom` | 점·크기·사각형·여백·`Rotation` |
 | `subline-grid` | 격자의 위상: 칸의 이웃, 모양이 바뀔 때 가운데 맞추기, 방향으로 타일 고르기 |
 | `subline-motion` | 움직임(`Motion`, `Slide`, `Scroller`, `Reveal`, `Camera`), 시간 곡선, 움직임 줄이기 |
@@ -499,6 +499,7 @@ graph TB
 | 칸을 나눠 가진 자리 하나 | **Tile** (`Window`나 `Coming`). 창을 말할 때만 window. 배치 모델의 `windows()`는 타일을 뜻한다 |
 | 열린 앱의 창이 올 타일 | **Coming**, 그 위의 그림은 card |
 | 격자 안의 배치 모델 | **Layout** (`Layout<W>`, `TileLayout`). 창을 다시 놓기는 `relayout` |
+| 칸 하나의 타일을 나눈 것 | **Tiling** (`Tiling<W>`). 나누는 방식에 따라 다른 것(사각형, 경계, 더하고 빼기, 몫)은 이것이 답한다. 지금은 이분할(`Bsp`) 하나다 |
 | 셸의 보기 상태 | **View** (`Cell`, `Overview`, `Home`). 평소의 보기는 "칸 화면"(cell view) |
 | 오버뷰에서 격자 전체를 보는 단계 | **whole**, 한눈에 보기 |
 | 화면 하나(모니터, 패널) | **Display**, 백엔드가 아는 커넥터는 **Head**, Smithay의 것은 `Output` |

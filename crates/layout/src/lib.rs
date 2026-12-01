@@ -5,10 +5,12 @@
 pub mod bsp;
 pub mod preset;
 pub mod session;
+pub mod tiling;
 
 use subline_grid::Grid;
 
-use crate::bsp::{Dir, Node, Rect, Shape};
+use crate::bsp::{Dir, Rect, Shape};
+pub use crate::tiling::Tiling;
 
 /// A grid cell: its tiles, and their windows in the tiles' order. `maximized`: the focused tile
 /// fills the cell, the others behind it.
@@ -16,7 +18,7 @@ use crate::bsp::{Dir, Node, Rect, Shape};
 pub struct Cell<W> {
     windows: Vec<W>,
     active: usize,
-    tiles: Option<Node<W>>,
+    tiles: Tiling<W>,
     maximized: bool,
 }
 
@@ -25,7 +27,7 @@ impl<W> Default for Cell<W> {
         Self {
             windows: Vec::new(),
             active: 0,
-            tiles: None,
+            tiles: Tiling::default(),
             maximized: false,
         }
     }
@@ -44,8 +46,8 @@ impl<W> Cell<W> {
         self.windows.get(self.active)
     }
 
-    pub fn tiles(&self) -> Option<&Node<W>> {
-        self.tiles.as_ref()
+    pub fn tiles(&self) -> &Tiling<W> {
+        &self.tiles
     }
 
     pub fn maximized(&self) -> bool {
@@ -62,11 +64,7 @@ impl<W> Cell<W> {
 
     /// Each tile's rectangle in `area`, the maximized one filling it.
     fn tile_rects(&self, area: Rect) -> Vec<Rect> {
-        let mut rects = self
-            .tiles
-            .as_ref()
-            .map(|t| t.rects(area))
-            .unwrap_or_default();
+        let mut rects = self.tiles.rects(area);
         if self.maximized
             && let Some(r) = rects.get_mut(self.active)
         {
@@ -78,35 +76,19 @@ impl<W> Cell<W> {
 
 impl<W: Clone> Cell<W> {
     fn sync(&mut self) {
-        self.windows = self
-            .tiles
-            .iter()
-            .flat_map(|t| t.leaves())
-            .cloned()
-            .collect();
+        self.windows = self.tiles.leaves().into_iter().cloned().collect();
         self.active = self.active.min(self.windows.len().saturating_sub(1));
     }
 
     /// The focused tile shares its place with `window`, which takes the focus.
     fn tile_add(&mut self, window: W) {
         self.maximized = false;
-        self.tiles = Some(match self.tiles.take() {
-            None => {
-                self.active = 0;
-                Node::Leaf(window)
-            }
-            Some(tiles) => {
-                let (tiles, index) = tiles.split(self.active, window);
-                self.active = index;
-                tiles
-            }
-        });
+        self.active = self.tiles.add(self.active, window);
         self.sync();
     }
 
     fn tile_remove(&mut self, index: usize) -> Option<W> {
-        let (rest, window, heir) = self.tiles.take()?.remove(index);
-        self.tiles = rest;
+        let (window, heir) = self.tiles.remove(index)?;
         if index == self.active {
             self.maximized = false;
             self.active = heir;
@@ -310,7 +292,7 @@ impl<W: PartialEq + Clone> Layout<W> {
             .filter(|w| w.is_some())
             .count()
             .saturating_sub(1);
-        ws.tiles = Node::from_shape(shape, &mut present.into_iter());
+        ws.tiles = Tiling::from_shape(shape, &mut present.into_iter());
         ws.active = focus;
         ws.maximized = false;
         ws.sync();
@@ -353,7 +335,7 @@ impl<W: PartialEq + Clone> Layout<W> {
 
     fn set_window_at(&mut self, (w, c): (usize, usize), window: W) {
         let ws = &mut self.cells[w];
-        if let Some(leaf) = ws.tiles.as_mut().and_then(|t| t.leaf_mut(c)) {
+        if let Some(leaf) = ws.tiles.leaf_mut(c) {
             *leaf = window.clone();
         }
         ws.windows[c] = window;
@@ -390,8 +372,8 @@ impl<W: PartialEq + Clone> Layout<W> {
         } else {
             area.w as f64 / 2.0
         };
-        if let Some(tiles) = &ws.tiles {
-            let rects = tiles.rects(area);
+        if !ws.tiles.is_empty() {
+            let rects = ws.tiles.rects(area);
             if let Some(next) = subline_grid::neighbor(&rects, ws.active, dir) {
                 ws.set_active(next);
                 return true;
@@ -409,11 +391,9 @@ impl<W: PartialEq + Clone> Layout<W> {
         self.active = target;
         let to = &mut self.cells[target];
         // A maximized tile covers its whole cell: that is the one come into.
-        if let Some(entered) = to
-            .tiles
-            .as_ref()
-            .filter(|_| !to.maximized)
-            .and_then(|t| subline_grid::entered(&t.rects(area), area, dir, along))
+        if !to.maximized
+            && !to.tiles.is_empty()
+            && let Some(entered) = subline_grid::entered(&to.tiles.rects(area), area, dir, along)
         {
             to.active = entered;
         }
@@ -426,11 +406,11 @@ impl<W: PartialEq + Clone> Layout<W> {
         let area = self.cell_area();
         let target = self.cell_towards(dir);
         let ws = &mut self.cells[self.active];
-        let Some(tiles) = &mut ws.tiles else {
+        if ws.tiles.is_empty() {
             return false;
-        };
-        if let Some(next) = subline_grid::neighbor(&tiles.rects(area), ws.active, dir) {
-            tiles.swap(ws.active, next);
+        }
+        if let Some(next) = subline_grid::neighbor(&ws.tiles.rects(area), ws.active, dir) {
+            ws.tiles.swap(ws.active, next);
             ws.active = next;
             ws.maximized = false;
             ws.sync();
@@ -457,36 +437,30 @@ impl<W: PartialEq + Clone> Layout<W> {
     /// The focused tile's next share of its split.
     pub fn cycle_share(&mut self) -> bool {
         let ws = &mut self.cells[self.active];
-        let Some(tiles) = &mut ws.tiles else {
-            return false;
-        };
-        let Some(share) = tiles.share(ws.active) else {
+        let Some(share) = ws.tiles.share(ws.active) else {
             return false;
         };
         let next = SHARES
             .into_iter()
             .find(|s| *s > share + 1e-6)
             .unwrap_or(SHARES[0]);
-        tiles.set_share(ws.active, next)
+        ws.tiles.set_share(ws.active, next)
     }
 
     /// A sixth more or less of the focused tile's split.
     pub fn resize_active(&mut self, delta: i32) -> bool {
         let ws = &mut self.cells[self.active];
-        let Some(tiles) = &mut ws.tiles else {
+        let Some(share) = ws.tiles.share(ws.active) else {
             return false;
         };
-        let Some(share) = tiles.share(ws.active) else {
-            return false;
-        };
-        tiles.set_share(ws.active, ((share * 6.0).round() + delta as f64) / 6.0)
+        ws.tiles
+            .set_share(ws.active, ((share * 6.0).round() + delta as f64) / 6.0)
     }
 
     /// The focused tile fills its cell, or goes back to its place in the split.
     pub fn toggle_maximize(&mut self) -> bool {
         let ws = &mut self.cells[self.active];
-        let tiles = ws.tiles.as_ref().map_or(0, |t| t.len());
-        if !ws.maximized && tiles < 2 {
+        if !ws.maximized && ws.tiles.len() < 2 {
             return false;
         }
         ws.maximized = !ws.maximized;
@@ -496,24 +470,19 @@ impl<W: PartialEq + Clone> Layout<W> {
     /// The lines between cell `index`'s tiles, in the cell; none while one is maximized.
     pub fn seams(&self, index: usize) -> Vec<bsp::Seam> {
         match self.cells.get(index) {
-            Some(ws) if !ws.maximized => ws
-                .tiles
-                .as_ref()
-                .map(|t| t.seams(self.cell_area()))
-                .unwrap_or_default(),
+            Some(ws) if !ws.maximized => ws.tiles.seams(self.cell_area()),
             _ => Vec::new(),
         }
     }
 
     pub fn seam_ratio(&mut self, index: usize, split: usize) -> Option<f64> {
-        self.cells.get_mut(index)?.tiles.as_mut()?.ratio(split)
+        self.cells.get_mut(index)?.tiles.ratio(split)
     }
 
     pub fn set_seam_ratio(&mut self, index: usize, split: usize, ratio: f64) -> bool {
         self.cells
             .get_mut(index)
-            .and_then(|ws| ws.tiles.as_mut())
-            .is_some_and(|t| t.set_ratio(split, ratio))
+            .is_some_and(|ws| ws.tiles.set_ratio(split, ratio))
     }
 
     /// The cell and the tile `window` is in.
@@ -539,18 +508,10 @@ impl<W: PartialEq + Clone> Layout<W> {
                 };
                 if from == to {
                     let ws = &mut self.cells[to];
-                    ws.tiles.as_mut().expect("tiles").swap(at, ti);
+                    ws.tiles.swap(at, ti);
                 } else {
-                    *self.cells[from]
-                        .tiles
-                        .as_mut()
-                        .and_then(|t| t.leaf_mut(at))
-                        .expect("tile") = target.clone();
-                    *self.cells[to]
-                        .tiles
-                        .as_mut()
-                        .and_then(|t| t.leaf_mut(ti))
-                        .expect("tile") = window.clone();
+                    *self.cells[from].tiles.leaf_mut(at).expect("tile") = target.clone();
+                    *self.cells[to].tiles.leaf_mut(ti).expect("tile") = window.clone();
                     self.cells[from].maximized = false;
                     self.cells[from].sync();
                 }
@@ -569,12 +530,8 @@ impl<W: PartialEq + Clone> Layout<W> {
                 let (to, ti) = self.locate(target).expect("still there");
                 let area = self.cell_area();
                 let ws = &mut self.cells[to];
-                let tiles = ws.tiles.take().expect("tiles");
-                let flip = dir.horizontal() != bsp::side_by_side(&tiles.rects(area)[ti], false);
-                let (tiles, index) = tiles.split_with(ti, window.clone(), dir.first(), flip);
-                ws.tiles = Some(tiles);
+                ws.active = ws.tiles.add_beside(ti, window.clone(), *dir, area);
                 ws.maximized = false;
-                ws.active = index;
                 ws.sync();
                 self.active = to;
                 true
@@ -609,12 +566,13 @@ impl<W: PartialEq + Clone> Layout<W> {
         let area = self.cell_area();
         let from = window.and_then(|w| self.locate(w));
         // The cell's tiles with the window taken out, if it is there; the target's place in them.
-        let without = |cell: usize, target: &W| -> Option<(Node<Option<W>>, usize)> {
-            let tiles = self.cells[cell].tiles.clone()?.map(&mut |w| Some(w));
-            let tiles = match from {
-                Some((wi, at)) if wi == cell => tiles.remove(at).0?,
-                _ => tiles,
-            };
+        let without = |cell: usize, target: &W| -> Option<(Tiling<Option<W>>, usize)> {
+            let mut tiles = self.cells[cell].tiles.clone().map(&mut |w| Some(w));
+            if let Some((wi, at)) = from
+                && wi == cell
+            {
+                tiles.remove(at)?;
+            }
             let index = tiles
                 .leaves()
                 .iter()
@@ -624,27 +582,27 @@ impl<W: PartialEq + Clone> Layout<W> {
         match drop {
             Landing::Swap(target) => {
                 let (cell, ti) = self.locate(target)?;
-                Some((cell, self.cells[cell].tiles.as_ref()?.rects(area)[ti]))
+                Some((cell, *self.cells[cell].tiles.rects(area).get(ti)?))
             }
             Landing::Beside(target, dir) => {
                 let (cell, _) = self.locate(target)?;
-                let (tiles, ti) = without(cell, target)?;
-                let flip = dir.horizontal() != bsp::side_by_side(&tiles.rects(area)[ti], false);
-                let (tiles, index) = tiles.split_with(ti, None, dir.first(), flip);
+                let (mut tiles, ti) = without(cell, target)?;
+                let index = tiles.add_beside(ti, None, *dir, area);
                 Some((cell, tiles.rects(area)[index]))
             }
             Landing::Share(target) => {
                 let (cell, _) = self.locate(target)?;
-                let (tiles, ti) = without(cell, target)?;
-                let (tiles, index) = tiles.split(ti, None);
+                let (mut tiles, ti) = without(cell, target)?;
+                let index = tiles.add(ti, None);
                 Some((cell, tiles.rects(area)[index]))
             }
             Landing::Into(cell) => {
                 let ws = self.cells.get(*cell)?;
-                let Some(tiles) = &ws.tiles else {
+                if ws.tiles.is_empty() {
                     return Some((*cell, area));
-                };
-                let (tiles, index) = tiles.clone().map(&mut |w| Some(w)).split(ws.active, None);
+                }
+                let mut tiles = ws.tiles.clone().map(&mut |w| Some(w));
+                let index = tiles.add(ws.active, None);
                 Some((*cell, tiles.rects(area)[index]))
             }
         }
@@ -720,26 +678,18 @@ impl<W: PartialEq + Clone> Layout<W> {
                     ws.windows.len()
                 ));
             }
-            if ws.maximized && ws.tiles.is_none() {
+            if ws.maximized && ws.tiles.is_empty() {
                 return Err(format!("cell {i}: maximized without tiles"));
             }
-            match &ws.tiles {
-                None if !ws.windows.is_empty() => {
-                    return Err(format!("cell {i}: windows without tiles"));
-                }
-                Some(tiles) => {
-                    let leaves = tiles.leaves();
-                    if leaves.len() != ws.windows.len()
-                        || leaves.iter().zip(&ws.windows).any(|(l, w)| *l != w)
-                    {
-                        return Err(format!("cell {i}: windows out of step with the tiles"));
-                    }
-                    tiles
-                        .check(self.cell_area())
-                        .map_err(|e| format!("cell {i}: {e}"))?;
-                }
-                None => {}
+            let leaves = ws.tiles.leaves();
+            if leaves.len() != ws.windows.len()
+                || leaves.iter().zip(&ws.windows).any(|(l, w)| *l != w)
+            {
+                return Err(format!("cell {i}: windows out of step with the tiles"));
             }
+            ws.tiles
+                .check(self.cell_area())
+                .map_err(|e| format!("cell {i}: {e}"))?;
         }
         Ok(())
     }
@@ -1041,7 +991,7 @@ mod tests {
         r.toggle_maximize();
         r.focus(Dir::Right);
         assert!(
-            r.cells()[1].tiles().is_none(),
+            r.cells()[1].tiles().is_empty(),
             "past the edge into the next cell"
         );
         r.focus(Dir::Left);
@@ -1142,7 +1092,7 @@ mod tests {
             r.add_window(w);
         }
         r.cycle_share();
-        let shape = r.cells()[0].tiles().unwrap().shape();
+        let shape = r.cells()[0].tiles().shape().unwrap();
         let mut back = grid(1, 3);
         back.add_window(3);
         back.add_window(9);
@@ -1278,7 +1228,7 @@ mod tests {
                     }
                     19 => {
                         let index = rng.below(r.cells().len());
-                        if let Some(shape) = r.cells()[index].tiles().map(|t| t.shape()) {
+                        if let Some(shape) = r.cells()[index].tiles().shape() {
                             let mut cell: Vec<Option<u32>> = r.cells()[index]
                                 .windows()
                                 .iter()

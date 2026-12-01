@@ -614,7 +614,7 @@ impl Subline {
                 })
                 .map(|i| (self.grid_at_hand(), i)),
             width: ws
-                .and_then(|ws| ws.tiles()?.share(ws.active_tile()))
+                .and_then(|ws| ws.tiles().share(ws.active_tile()))
                 .map(|share| format!("{share:.3}")),
             maximized: ws.is_some_and(|ws| ws.maximized()),
         }
@@ -624,25 +624,21 @@ impl Subline {
     fn tour_space(&self) -> subline_tutorial::Space {
         let layout = self.layout();
         let at = layout.current_cell();
-        let tiles = layout
-            .cells()
-            .get(at)
-            .and_then(|ws| ws.tiles())
-            .map_or_else(Vec::new, |tiles| {
-                let (w, h) = (1600.0, 1000.0);
-                tiles
-                    .rects(subline_layout::bsp::Rect::new(0, 0, w as i32, h as i32))
-                    .into_iter()
-                    .map(|r| {
-                        [
-                            r.x as f64 / w,
-                            r.y as f64 / h,
-                            r.w as f64 / w,
-                            r.h as f64 / h,
-                        ]
-                    })
-                    .collect()
-            });
+        let tiles = layout.cells().get(at).map_or_else(Vec::new, |ws| {
+            let (w, h) = (1600.0, 1000.0);
+            ws.tiles()
+                .rects(subline_layout::bsp::Rect::new(0, 0, w as i32, h as i32))
+                .into_iter()
+                .map(|r| {
+                    [
+                        r.x as f64 / w,
+                        r.y as f64 / h,
+                        r.w as f64 / w,
+                        r.h as f64 / h,
+                    ]
+                })
+                .collect()
+        });
         subline_tutorial::Space {
             grid: layout.grid(),
             at,
