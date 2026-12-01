@@ -79,6 +79,8 @@ pub enum Fact {
     Cell,
     Width,
     Maximized,
+    /// The current cell's tiles are split another way.
+    Mode,
     Hangul,
     /// The window that had the focus is in another cell.
     Place,
@@ -103,6 +105,7 @@ impl Cond {
                 "cell" => Fact::Cell,
                 "width" => Fact::Width,
                 "maximized" => Fact::Maximized,
+                "mode" => Fact::Mode,
                 "hangul" => Fact::Hangul,
                 "place" => Fact::Place,
                 "grid" => Fact::Grid,
@@ -158,6 +161,7 @@ impl Cond {
             }),
             Cond::Changed(Fact::Width) => now.focused == then.focused && now.width != then.width,
             Cond::Changed(Fact::Maximized) => now.maximized != then.maximized,
+            Cond::Changed(Fact::Mode) => now.cell == then.cell && now.mode != then.mode,
             Cond::Changed(Fact::Hangul) => now.hangul != then.hangul,
             Cond::Changed(Fact::Place) => {
                 now.focused.is_some() && now.focused == then.focused && now.place != then.place
@@ -196,6 +200,8 @@ pub struct Facts {
     /// The focused tile's share of its split.
     pub width: Option<String>,
     pub maximized: bool,
+    /// How the current cell's tiles are split, by name.
+    pub mode: String,
 }
 
 #[derive(Deserialize)]

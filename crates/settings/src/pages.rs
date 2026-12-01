@@ -612,6 +612,15 @@ pub static PAGES: &[Page] = &[
                 keys: &["grid.start"],
             },
             Group {
+                title: || tr!("cell-tiles"),
+                keys: &[
+                    "tiles.mode",
+                    "tiles.main_side",
+                    "tiles.main_share",
+                    "tiles.main_new",
+                ],
+            },
+            Group {
                 title: || tr!("grid-page-moves"),
                 keys: &[
                     "moves.map",

@@ -38,10 +38,14 @@ macro_rules! named {
     };
 }
 
-/// One row a set of a choice knob's words. `CHOICES` names each set's words for the test that
-/// holds the knobs' lists and the reads against them.
+/// One row a set of a choice knob's words; after `; from`, the sets another crate owns, with their
+/// words there. `CHOICES` names each set's words for the test that holds the knobs' lists and
+/// the reads against them.
 macro_rules! choices {
-    ($($(#[doc = $doc:literal])* $set:ident { $($variant:ident = $word:literal),+ $(,)? })*) => {
+    (
+        $($(#[doc = $doc:literal])* $set:ident { $($variant:ident = $word:literal),+ $(,)? })*
+        ; from $($(#[doc = $their_doc:literal])* $their:path),+ $(,)?
+    ) => {
         $(
             named! { $(#[doc = $doc])* $set { $($variant = $word),+ } }
 
@@ -55,8 +59,22 @@ macro_rules! choices {
             }
         )*
 
+        $(
+            impl Choice for $their {
+                const ALL: &'static [Self] = <$their>::ALL;
+                const NAMES: &'static [&'static str] = <$their>::NAMES;
+
+                fn name(self) -> &'static str {
+                    <$their>::name(self)
+                }
+            }
+        )+
+
         #[cfg(test)]
-        pub(crate) const CHOICES: &[(&str, &[&str])] = &[$((stringify!($set), $set::NAMES),)*];
+        pub(crate) const CHOICES: &[(&str, &[&str])] = &[
+            $((stringify!($set), $set::NAMES),)*
+            $((stringify!($their), <$their>::NAMES),)+
+        ];
     };
 }
 
@@ -121,6 +139,13 @@ choices! {
     DrawerDrop { None = "none", Shrink = "shrink", Fade = "fade" }
     /// `background.fit`.
     BackgroundFit { Fill = "fill", Fit = "fit", Center = "center" }
+    ; from
+    /// `tiles.mode`: how a cell splits its tiles.
+    subline_layout::TileMode,
+    /// `tiles.main_side`.
+    subline_layout::MainSide,
+    /// `tiles.main_new`: where a new window goes in a cell with a main tile.
+    subline_layout::MainNew,
 }
 
 impl LiftedStyle {

@@ -3,14 +3,41 @@
 //! and no backend.
 
 pub mod bsp;
+pub mod main_tiles;
 pub mod preset;
 pub mod session;
 pub mod tiling;
 
 use subline_grid::Grid;
 
-use crate::bsp::{Dir, Rect, Shape};
-pub use crate::tiling::Tiling;
+use crate::{
+    bsp::{Dir, Rect},
+    main_tiles::Spot,
+};
+pub use crate::{
+    main_tiles::{MainNew, MainRule, MainSide},
+    tiling::{TileMode, TileShape, Tiling},
+};
+
+/// How the cells of a grid split their tiles, from the settings.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Policy {
+    /// The way of the cells that were not given one of their own.
+    pub mode: TileMode,
+    pub main: MainRule,
+    /// The main tile's share in a cell that has had none yet.
+    pub main_share: f64,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            mode: TileMode::default(),
+            main: MainRule::default(),
+            main_share: 2.0 / 3.0,
+        }
+    }
+}
 
 /// A grid cell: its tiles, and their windows in the tiles' order. `maximized`: the focused tile
 /// fills the cell, the others behind it.
@@ -20,15 +47,22 @@ pub struct Cell<W> {
     active: usize,
     tiles: Tiling<W>,
     maximized: bool,
+    /// Its way of splitting was chosen for it: it no longer follows the policy's.
+    own_mode: bool,
+    /// The main tile's share since the cell first had one; kept while it is empty or split
+    /// another way.
+    main_share: Option<f64>,
 }
 
-impl<W> Default for Cell<W> {
-    fn default() -> Self {
+impl<W> Cell<W> {
+    fn new(policy: Policy) -> Self {
         Self {
             windows: Vec::new(),
             active: 0,
-            tiles: Tiling::default(),
+            tiles: Tiling::empty(policy.mode, policy.main_share, policy.main),
             maximized: false,
+            own_mode: false,
+            main_share: None,
         }
     }
 }
@@ -54,6 +88,15 @@ impl<W> Cell<W> {
         self.maximized
     }
 
+    pub fn mode(&self) -> TileMode {
+        self.tiles.mode()
+    }
+
+    /// The way of splitting chosen for this cell, if one was.
+    pub fn own_mode(&self) -> Option<TileMode> {
+        self.own_mode.then(|| self.tiles.mode())
+    }
+
     /// Focus moving to another tile lets a maximized one go.
     fn set_active(&mut self, index: usize) {
         if index != self.active {
@@ -77,6 +120,7 @@ impl<W> Cell<W> {
 impl<W: Clone> Cell<W> {
     fn sync(&mut self) {
         self.windows = self.tiles.leaves().into_iter().cloned().collect();
+        self.remember_share();
         self.active = self.active.min(self.windows.len().saturating_sub(1));
     }
 
@@ -85,6 +129,28 @@ impl<W: Clone> Cell<W> {
         self.maximized = false;
         self.active = self.tiles.add(self.active, window);
         self.sync();
+    }
+
+    /// A cell that has a main tile keeps the share it has.
+    fn remember_share(&mut self) {
+        if !self.windows.is_empty()
+            && let Some(share) = self.tiles.main_share()
+        {
+            self.main_share = Some(share);
+        }
+    }
+
+    /// The same tiles split the `mode` way; the focus stays on its window.
+    fn set_mode(&mut self, mode: TileMode, policy: Policy) -> bool {
+        if self.tiles.mode() == mode {
+            return false;
+        }
+        let share = self.main_share.unwrap_or(policy.main_share);
+        let tiles = std::mem::take(&mut self.tiles);
+        (self.tiles, self.active) = tiles.into_mode(mode, self.active, share, policy.main);
+        self.maximized = false;
+        self.sync();
+        true
     }
 
     fn tile_remove(&mut self, index: usize) -> Option<W> {
@@ -125,6 +191,19 @@ pub enum Landing<W> {
     Beside(W, Dir),
     Share(W),
     Into(usize),
+    /// This place among the tiles of a cell in their order, those from there on moving back;
+    /// counted without the window itself if it is in that cell.
+    At {
+        cell: usize,
+        index: usize,
+    },
+}
+
+/// Where on a tile something is held over it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zone {
+    Middle,
+    Side(Dir),
 }
 
 /// A grid's arrangement of windows: screen-sized cells in rows and columns, numbered row by
@@ -137,16 +216,18 @@ pub struct Layout<W> {
     columns: usize,
     /// A cell's size as last laid out, for finding the tiles beside each other.
     cell: (i32, i32),
+    policy: Policy,
 }
 
 impl<W> Default for Layout<W> {
     fn default() -> Self {
         Self {
-            cells: vec![Cell::default()],
+            cells: vec![Cell::new(Policy::default())],
             active: 0,
             rows: 1,
             columns: 1,
             cell: (1600, 1000),
+            policy: Policy::default(),
         }
     }
 }
@@ -182,6 +263,45 @@ impl<W: PartialEq + Clone> Layout<W> {
         }
     }
 
+    pub fn policy(&self) -> Policy {
+        self.policy
+    }
+
+    /// The cells that follow the policy are split its way; those with a main tile take its rule.
+    pub fn set_policy(&mut self, policy: Policy) -> bool {
+        if policy == self.policy {
+            return false;
+        }
+        self.policy = policy;
+        for cell in &mut self.cells {
+            cell.tiles.set_main_rule(policy.main);
+            if !cell.own_mode {
+                cell.set_mode(policy.mode, policy);
+            }
+            if cell.windows.is_empty() && cell.main_share.is_none() {
+                cell.tiles = Tiling::empty(cell.tiles.mode(), policy.main_share, policy.main);
+            }
+        }
+        true
+    }
+
+    /// The current cell is split the next way, which is then its own.
+    pub fn cycle_tile_mode(&mut self) -> TileMode {
+        let mode = self.cells[self.active].mode().next();
+        self.set_cell_mode(self.active, Some(mode));
+        mode
+    }
+
+    /// Cell `index` split `mode`'s way as its own, or following the policy again.
+    pub fn set_cell_mode(&mut self, index: usize, mode: Option<TileMode>) -> bool {
+        let policy = self.policy;
+        let Some(cell) = self.cells.get_mut(index) else {
+            return false;
+        };
+        cell.own_mode = mode.is_some();
+        cell.set_mode(mode.unwrap_or(policy.mode), policy)
+    }
+
     /// The cell `dx` columns and `dy` rows from the current one, if there is one.
     pub fn cell_beside(&self, dx: isize, dy: isize) -> Option<usize> {
         Grid::from(self.grid()).beside(self.active, dx, dy)
@@ -202,16 +322,30 @@ impl<W: PartialEq + Clone> Layout<W> {
         let before = Grid::from(self.grid());
         let focused = self.active_window().cloned();
         let target = |i: usize| Grid::new(rows, columns).cell_from(i, Some(before));
-        let mut cells: Vec<Cell<W>> = (0..rows * columns).map(|_| Cell::default()).collect();
-        for (i, ws) in std::mem::take(&mut self.cells).into_iter().enumerate() {
+        let policy = self.policy;
+        let mut cells: Vec<Cell<W>> = (0..rows * columns).map(|_| Cell::new(policy)).collect();
+        // The cells that keep their place go first, with their own ways of splitting; the
+        // others' windows join them.
+        let stays = |i: usize| before.cell_from(target(i), Some(Grid::new(rows, columns))) == i;
+        let (staying, leaving): (Vec<_>, Vec<_>) = std::mem::take(&mut self.cells)
+            .into_iter()
+            .enumerate()
+            .partition(|(i, _)| stays(*i));
+        for (i, ws) in staying {
+            cells[target(i)] = Cell {
+                maximized: false,
+                ..ws
+            };
+        }
+        for (i, ws) in leaving {
             let cell = &mut cells[target(i)];
-            if cell.windows.is_empty() {
+            if cell.windows.is_empty() && !cell.own_mode && !ws.windows.is_empty() {
                 *cell = Cell {
-                    tiles: ws.tiles,
-                    active: ws.active,
-                    ..Cell::default()
+                    maximized: false,
+                    own_mode: false,
+                    ..ws
                 };
-                cell.sync();
+                cell.set_mode(policy.mode, policy);
                 continue;
             }
             for window in ws.windows {
@@ -269,10 +403,12 @@ impl<W: PartialEq + Clone> Layout<W> {
     pub(crate) fn restore_cell(
         &mut self,
         index: usize,
-        shape: &Shape,
+        shape: &TileShape,
         windows: &[Option<W>],
         active: usize,
+        own: bool,
     ) {
+        let policy = self.policy;
         let Some(ws) = self.cells.get_mut(index) else {
             return;
         };
@@ -292,10 +428,14 @@ impl<W: PartialEq + Clone> Layout<W> {
             .filter(|w| w.is_some())
             .count()
             .saturating_sub(1);
-        ws.tiles = Tiling::from_shape(shape, &mut present.into_iter());
+        ws.tiles = Tiling::from_shape(shape, &mut present.into_iter(), policy.main);
         ws.active = focus;
         ws.maximized = false;
         ws.sync();
+        ws.own_mode |= own;
+        if !ws.own_mode {
+            ws.set_mode(policy.mode, policy);
+        }
         for window in others {
             ws.tile_add(window);
         }
@@ -444,7 +584,9 @@ impl<W: PartialEq + Clone> Layout<W> {
             .into_iter()
             .find(|s| *s > share + 1e-6)
             .unwrap_or(SHARES[0]);
-        ws.tiles.set_share(ws.active, next)
+        let changed = ws.tiles.set_share(ws.active, next);
+        ws.remember_share();
+        changed
     }
 
     /// A sixth more or less of the focused tile's split.
@@ -453,8 +595,11 @@ impl<W: PartialEq + Clone> Layout<W> {
         let Some(share) = ws.tiles.share(ws.active) else {
             return false;
         };
-        ws.tiles
-            .set_share(ws.active, ((share * 6.0).round() + delta as f64) / 6.0)
+        let changed = ws
+            .tiles
+            .set_share(ws.active, ((share * 6.0).round() + delta as f64) / 6.0);
+        ws.remember_share();
+        changed
     }
 
     /// The focused tile fills its cell, or goes back to its place in the split.
@@ -480,9 +625,12 @@ impl<W: PartialEq + Clone> Layout<W> {
     }
 
     pub fn set_seam_ratio(&mut self, index: usize, split: usize, ratio: f64) -> bool {
-        self.cells
-            .get_mut(index)
-            .is_some_and(|ws| ws.tiles.set_ratio(split, ratio))
+        let Some(ws) = self.cells.get_mut(index) else {
+            return false;
+        };
+        let changed = ws.tiles.set_ratio(split, ratio);
+        ws.remember_share();
+        changed
     }
 
     /// The cell and the tile `window` is in.
@@ -493,6 +641,49 @@ impl<W: PartialEq + Clone> Layout<W> {
                 .position(|w| w == window)
                 .map(|ti| (wi, ti))
         })
+    }
+
+    /// Where `lifted`, or a new window if none, lands held over `zone` of `target`'s tile; None
+    /// where nothing would change. The same outcome is always the same landing.
+    pub fn landing(&self, lifted: Option<&W>, target: &W, zone: Zone) -> Option<Landing<W>> {
+        if lifted == Some(target) {
+            return None;
+        }
+        let (cell, at) = self.locate(target)?;
+        let middle = || match lifted {
+            Some(_) => Landing::Swap(target.clone()),
+            None => Landing::Share(target.clone()),
+        };
+        let tiles = &self.cells[cell].tiles;
+        let spot = match zone {
+            Zone::Middle => Spot::Middle,
+            Zone::Side(dir) => match tiles.spot(at, dir, self.cell_area()) {
+                None => return Some(Landing::Beside(target.clone(), dir)),
+                Some(spot) => spot,
+            },
+        };
+        let Some(rule) = tiles.main_rule() else {
+            return Some(middle());
+        };
+        // The lifted tile's place there: the places are counted without it.
+        let from = lifted
+            .and_then(|w| self.locate(w))
+            .filter(|(c, _)| *c == cell)
+            .map(|(_, i)| i);
+        let index = match spot {
+            Spot::Before(i) => i - usize::from(from.is_some_and(|p| p < i)),
+            Spot::Middle => match (lifted, from) {
+                // Trading places with the tile next in order is taking its place.
+                (Some(_), Some(p)) if p.abs_diff(at) == 1 => at,
+                (Some(_), _) => return Some(middle()),
+                // A new window goes where the rule puts it, whichever tile it is held over.
+                (None, _) => match rule.new {
+                    MainNew::Rest => tiles.len(),
+                    MainNew::Main => 0,
+                },
+            },
+        };
+        (from != Some(index)).then_some(Landing::At { cell, index })
     }
 
     /// `window` put where `drop` says; it keeps the focus and its cell becomes the current one.
@@ -548,6 +739,18 @@ impl<W: PartialEq + Clone> Layout<W> {
                 self.active = to;
                 true
             }
+            Landing::At { cell, index } => {
+                if *cell >= self.cells.len() || (*cell == from && *index == at) {
+                    return false;
+                }
+                self.cells[from].tile_remove(at);
+                let ws = &mut self.cells[*cell];
+                ws.active = ws.tiles.insert(*index, window.clone());
+                ws.maximized = false;
+                ws.sync();
+                self.active = *cell;
+                true
+            }
             Landing::Into(cell) => {
                 if *cell == from || *cell >= self.cells.len() {
                     return false;
@@ -595,6 +798,16 @@ impl<W: PartialEq + Clone> Layout<W> {
                 let (mut tiles, ti) = without(cell, target)?;
                 let index = tiles.add(ti, None);
                 Some((cell, tiles.rects(area)[index]))
+            }
+            Landing::At { cell, index } => {
+                let mut tiles = self.cells.get(*cell)?.tiles.clone().map(&mut |w| Some(w));
+                if let Some((c, at)) = from
+                    && c == *cell
+                {
+                    tiles.remove(at)?;
+                }
+                let index = tiles.insert(*index, None);
+                Some((*cell, *tiles.rects(area).get(index)?))
             }
             Landing::Into(cell) => {
                 let ws = self.cells.get(*cell)?;
@@ -677,6 +890,15 @@ impl<W: PartialEq + Clone> Layout<W> {
                     ws.active,
                     ws.windows.len()
                 ));
+            }
+            if !ws.own_mode && ws.mode() != self.policy.mode {
+                return Err(format!(
+                    "cell {i}: {:?} without it being its own",
+                    ws.mode()
+                ));
+            }
+            if ws.tiles.main_rule().is_some_and(|r| r != self.policy.main) {
+                return Err(format!("cell {i}: a main tile by another rule"));
             }
             if ws.maximized && ws.tiles.is_empty() {
                 return Err(format!("cell {i}: maximized without tiles"));
@@ -1097,7 +1319,7 @@ mod tests {
         back.add_window(3);
         back.add_window(9);
         back.add_window(1);
-        back.restore_cell(0, &shape, &[Some(1), Some(2), Some(3)], 2);
+        back.restore_cell(0, &shape, &[Some(1), Some(2), Some(3)], 2, false);
         assert_eq!(
             order(&back, 0),
             [1, 3, 9],
@@ -1109,11 +1331,403 @@ mod tests {
             "the one added after takes the focus"
         );
         back.add_window(2);
-        back.restore_cell(0, &shape, &[Some(1), Some(2), Some(3)], 2);
+        back.restore_cell(0, &shape, &[Some(1), Some(2), Some(3)], 2, false);
         let want = rects(&mut r);
         let got = rects(&mut back);
         assert_eq!(got[..2], want[..2], "as it was");
         assert_eq!(order(&back, 0), [1, 2, 3, 9], "9 shares the last");
+    }
+
+    fn main_cell(windows: u32) -> Layout<u32> {
+        let mut r = Layout::default();
+        r.arrange(1200, 800, WHOLE);
+        for w in 1..=windows {
+            r.add_window(w);
+        }
+        r.cycle_tile_mode();
+        r
+    }
+
+    #[test]
+    fn a_cell_given_a_main_tile_keeps_its_windows_and_puts_the_focused_one_first() {
+        let mut r = main_cell(3);
+        assert_eq!(r.cells()[0].mode(), TileMode::Main);
+        assert_eq!(
+            order(&r, 0),
+            [3, 1, 2],
+            "the focused window is the main tile"
+        );
+        assert_eq!(r.active_window(), Some(&3));
+        assert_eq!(
+            r.tile_rects(&r.cells()[0]),
+            [
+                Rect::new(0, 0, 800, 800),
+                Rect::new(800, 0, 400, 400),
+                Rect::new(800, 400, 400, 400)
+            ]
+        );
+        r.add_window(4);
+        assert_eq!(
+            order(&r, 0),
+            [3, 1, 2, 4],
+            "a new window goes after the rest"
+        );
+        assert_eq!(r.active_window(), Some(&4));
+        assert_eq!(r.tile_rects(&r.cells()[0])[0], Rect::new(0, 0, 800, 800));
+
+        r.cycle_tile_mode();
+        assert_eq!(r.cells()[0].mode(), TileMode::Bsp);
+        assert_eq!(
+            order(&r, 0),
+            [3, 1, 2, 4],
+            "split again as if opened in this order"
+        );
+        assert_eq!(r.active_window(), Some(&4));
+        r.cycle_tile_mode();
+        assert_eq!(order(&r, 0), [4, 3, 1, 2]);
+        r.check().unwrap();
+    }
+
+    #[test]
+    fn a_main_tile_cell_remembers_its_way_and_its_share_while_empty() {
+        let mut r = main_cell(2);
+        assert!(r.set_seam_ratio(0, 0, 0.5));
+        r.remove_window(&1);
+        r.remove_window(&2);
+        assert_eq!(r.cells()[0].mode(), TileMode::Main);
+        assert_eq!(r.cells()[0].own_mode(), Some(TileMode::Main));
+        r.add_window(5);
+        r.add_window(6);
+        assert_eq!(r.cells()[0].tiles().share(0), Some(0.5));
+
+        r.cycle_tile_mode();
+        r.cycle_tile_mode();
+        assert_eq!(
+            r.cells()[0].tiles().share(0),
+            Some(0.5),
+            "split another way and back, the main tile has the share it had"
+        );
+    }
+
+    #[test]
+    fn cells_follow_the_policy_until_they_are_given_a_way_of_their_own() {
+        let mut r = grid(1, 3);
+        r.go_to_cell(1);
+        r.add_window(1);
+        r.add_window(2);
+        r.go_to_cell(0);
+        r.cycle_tile_mode();
+        r.cycle_tile_mode();
+        assert_eq!(r.cells()[0].own_mode(), Some(TileMode::Bsp));
+
+        let main = Policy {
+            mode: TileMode::Main,
+            ..Policy::default()
+        };
+        assert!(r.set_policy(main));
+        assert!(!r.set_policy(main));
+        assert_eq!(
+            r.cells().iter().map(Cell::mode).collect::<Vec<_>>(),
+            [TileMode::Bsp, TileMode::Main, TileMode::Main]
+        );
+        assert_eq!(
+            order(&r, 1),
+            [2, 1],
+            "the focused window became the main tile"
+        );
+        r.check().unwrap();
+
+        r.set_cell_mode(0, None);
+        assert_eq!(
+            r.cells()[0].mode(),
+            TileMode::Main,
+            "following the policy again"
+        );
+        r.set_grid(3, 3);
+        assert!(r.cells().iter().all(|c| c.mode() == TileMode::Main));
+        r.check().unwrap();
+    }
+
+    #[test]
+    fn a_smaller_grid_keeps_the_way_of_the_cells_that_stay() {
+        let mut r = grid(3, 3);
+        r.go_to_cell(4);
+        for w in [1, 2, 3] {
+            r.add_window(w);
+        }
+        r.cycle_tile_mode();
+        r.set_seam_ratio(4, 0, 0.5);
+        r.go_to_cell(0);
+        r.add_window(9);
+        r.set_grid(1, 1);
+        assert_eq!(r.cells()[0].own_mode(), Some(TileMode::Main));
+        assert_eq!(
+            order(&r, 0),
+            [3, 1, 2, 9],
+            "the window of the cell that went joins the rest"
+        );
+        assert_eq!(r.cells()[0].tiles().share(0), Some(0.5));
+        r.check().unwrap();
+
+        let mut empty = grid(3, 3);
+        empty.go_to_cell(4);
+        empty.cycle_tile_mode();
+        empty.go_to_cell(0);
+        empty.add_window(9);
+        empty.set_grid(1, 1);
+        assert_eq!(
+            empty.cells()[0].own_mode(),
+            Some(TileMode::Main),
+            "an empty cell that stays keeps its way too"
+        );
+        assert_eq!(order(&empty, 0), [9]);
+        empty.check().unwrap();
+    }
+
+    #[test]
+    fn a_main_tiles_share_outlasts_an_empty_cell_and_a_change_of_the_policy() {
+        let mut r = main_cell(2);
+        r.set_seam_ratio(0, 0, 0.5);
+        r.remove_window(&1);
+        r.remove_window(&2);
+        r.set_policy(Policy {
+            main_share: 1.0 / 3.0,
+            ..Policy::default()
+        });
+        r.add_window(5);
+        r.add_window(6);
+        assert_eq!(r.cells()[0].tiles().share(0), Some(0.5));
+
+        let mut fresh = grid(1, 3);
+        fresh.cycle_tile_mode();
+        fresh.set_policy(Policy {
+            main_share: 1.0 / 3.0,
+            ..Policy::default()
+        });
+        fresh.add_window(5);
+        fresh.add_window(6);
+        assert!(
+            (fresh.cells()[0].tiles().share(0).unwrap() - 1.0 / 3.0).abs() < 1e-9,
+            "a cell that has had no main tile yet starts from the policy's share"
+        );
+    }
+
+    #[test]
+    fn a_shape_laid_out_again_follows_the_policy_unless_it_is_the_cells_own() {
+        let r = main_cell(2);
+        let shape = r.cells()[0].tiles().shape().unwrap();
+        let mut back = grid(1, 1);
+        back.add_window(2);
+        back.add_window(1);
+        back.restore_cell(0, &shape, &[Some(2), Some(1)], 0, false);
+        assert_eq!(back.cells()[0].mode(), TileMode::Bsp);
+        assert_eq!(back.cells()[0].own_mode(), None);
+        assert_eq!(order(&back, 0), [2, 1]);
+        back.check().unwrap();
+
+        back.set_policy(Policy {
+            mode: TileMode::Main,
+            ..Policy::default()
+        });
+        back.restore_cell(0, &shape, &[Some(2), Some(1)], 0, false);
+        assert_eq!(back.cells()[0].own_mode(), None);
+        assert_eq!(back.cells()[0].tiles().shape(), Some(shape));
+    }
+
+    #[test]
+    fn keys_move_among_a_main_tile_and_the_rest_as_they_lie() {
+        let mut r = main_cell(3);
+        assert_eq!(r.active_window(), Some(&3));
+        assert!(r.focus(Dir::Right));
+        assert_eq!(r.active_window(), Some(&1));
+        assert!(r.focus(Dir::Down));
+        assert_eq!(r.active_window(), Some(&2));
+        assert!(r.move_tile(Dir::Left));
+        assert_eq!(
+            order(&r, 0),
+            [2, 1, 3],
+            "traded with the main tile, it is the main tile"
+        );
+        assert_eq!(r.active_window(), Some(&2));
+
+        assert!(r.cycle_share());
+        assert!((r.cells()[0].tiles().share(0).unwrap() - 1.0 / 3.0).abs() < 1e-9);
+        r.focus(Dir::Right);
+        assert!(
+            r.resize_active(1),
+            "widening one of the rest narrows the main tile"
+        );
+        assert!((r.cells()[0].tiles().share(0).unwrap() - 1.0 / 6.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn closing_a_main_tile_promotes_the_first_of_the_rest() {
+        let mut r = main_cell(3);
+        r.focus_window(&2);
+        r.remove_window(&3);
+        assert_eq!(order(&r, 0), [1, 2]);
+        assert_eq!(
+            r.active_window(),
+            Some(&2),
+            "the focus was elsewhere and stays"
+        );
+        r.focus_window(&1);
+        r.remove_window(&1);
+        assert_eq!(
+            r.active_window(),
+            Some(&2),
+            "the new main tile takes a closed main tile's focus"
+        );
+    }
+
+    #[test]
+    fn a_tile_lands_on_a_side_of_a_main_tile_cell_as_a_place_in_its_order() {
+        let mut r = main_cell(4);
+        assert_eq!(order(&r, 0), [4, 1, 2, 3]);
+        let at = |index| Some(Landing::At { cell: 0, index });
+        let side = |d| Zone::Side(d);
+
+        assert_eq!(
+            r.landing(Some(&3), &4, side(Dir::Right)),
+            at(1),
+            "the rest's side"
+        );
+        assert_eq!(
+            r.landing(Some(&3), &4, side(Dir::Left)),
+            at(0),
+            "as the main tile"
+        );
+        assert_eq!(r.landing(Some(&3), &4, side(Dir::Up)), at(0));
+        assert_eq!(
+            r.landing(Some(&1), &4, side(Dir::Right)),
+            None,
+            "already the first of the rest"
+        );
+        assert_eq!(r.landing(Some(&3), &1, side(Dir::Up)), at(1));
+        assert_eq!(r.landing(Some(&3), &1, side(Dir::Down)), at(2));
+        assert_eq!(
+            r.landing(Some(&3), &2, side(Dir::Down)),
+            None,
+            "it is there already"
+        );
+        assert_eq!(r.landing(Some(&1), &3, side(Dir::Down)), at(3));
+        assert_eq!(
+            r.landing(Some(&3), &1, side(Dir::Right)),
+            Some(Landing::Swap(1)),
+            "no splitting that way: as on the middle"
+        );
+        assert_eq!(
+            r.landing(Some(&2), &1, Zone::Middle),
+            r.landing(Some(&2), &1, side(Dir::Up)),
+            "trading with the tile next in order is taking its place"
+        );
+        assert_eq!(
+            r.landing(Some(&4), &1, side(Dir::Up)),
+            None,
+            "the main tile stays the main tile"
+        );
+        assert_eq!(r.landing(Some(&4), &1, side(Dir::Down)), at(1));
+        assert_eq!(
+            r.landing(None, &1, Zone::Middle),
+            at(4),
+            "a new window goes after the rest"
+        );
+        assert_eq!(
+            r.landing(None, &2, Zone::Middle),
+            at(4),
+            "whichever tile it is over"
+        );
+        assert_eq!(r.landing(None, &3, side(Dir::Down)), at(4));
+        assert_eq!(r.landing(None, &3, side(Dir::Right)), at(4));
+        assert_eq!(r.landing(None, &4, side(Dir::Left)), at(0));
+        assert_eq!(r.landing(Some(&4), &4, Zone::Middle), None);
+
+        assert!(r.drop_window(&3, &Landing::At { cell: 0, index: 0 }));
+        assert_eq!(
+            order(&r, 0),
+            [3, 4, 1, 2],
+            "the main tile before heads the rest"
+        );
+        assert_eq!(r.active_window(), Some(&3));
+        assert!(!r.drop_window(&3, &Landing::At { cell: 0, index: 0 }));
+        r.check().unwrap();
+    }
+
+    #[test]
+    fn a_tile_from_another_cell_comes_into_a_main_tile_cell_from_any_side() {
+        let mut r = grid(1, 3);
+        r.go_to_cell(1);
+        r.add_window(1);
+        r.cycle_tile_mode();
+        r.go_to_cell(0);
+        r.add_window(7);
+        assert_eq!(
+            r.landing(Some(&7), &1, Zone::Side(Dir::Right)),
+            Some(Landing::At { cell: 1, index: 1 })
+        );
+        let landing = r.landing(Some(&7), &1, Zone::Side(Dir::Left)).unwrap();
+        assert_eq!(landing, Landing::At { cell: 1, index: 0 });
+        assert_eq!(
+            r.drop_rect(Some(&7), &landing),
+            Some((1, Rect::new(0, 0, 800, 800)))
+        );
+        assert!(r.drop_window(&7, &landing));
+        assert_eq!(order(&r, 1), [7, 1]);
+        assert_eq!(r.current_cell(), 1);
+        assert_eq!(
+            r.landing(Some(&1), &7, Zone::Side(Dir::Up)),
+            Some(Landing::At { cell: 1, index: 0 })
+        );
+    }
+
+    #[test]
+    fn binary_splits_land_as_they_did() {
+        let mut r = grid(1, 1);
+        r.add_window(1);
+        r.add_window(2);
+        assert_eq!(
+            r.landing(Some(&1), &2, Zone::Middle),
+            Some(Landing::Swap(2))
+        );
+        assert_eq!(r.landing(None, &2, Zone::Middle), Some(Landing::Share(2)));
+        assert_eq!(
+            r.landing(Some(&1), &2, Zone::Side(Dir::Up)),
+            Some(Landing::Beside(2, Dir::Up))
+        );
+    }
+
+    #[test]
+    fn a_main_tile_cell_comes_back_in_its_saved_shape() {
+        let mut r = main_cell(3);
+        r.set_seam_ratio(0, 0, 0.5);
+        let shape = r.cells()[0].tiles().shape().unwrap();
+        assert_eq!(serde_json::to_string(&shape).unwrap(), r#"{"main":0.5}"#);
+        assert_eq!(
+            serde_json::from_str::<TileShape>(r#"{"main":0.5}"#).unwrap(),
+            shape
+        );
+        let bsp: TileShape =
+            serde_json::from_str(r#"{"split":{"ratio":0.5,"first":"leaf","second":"leaf"}}"#)
+                .unwrap();
+        assert_eq!(
+            bsp.mode(),
+            TileMode::Bsp,
+            "what was saved before reads as it did"
+        );
+
+        let mut back = grid(1, 1);
+        for w in [3, 1, 2] {
+            back.add_window(w);
+        }
+        back.restore_cell(0, &shape, &[Some(3), None, Some(2)], 2, true);
+        assert_eq!(
+            order(&back, 0),
+            [3, 2, 1],
+            "the window not saved there comes after"
+        );
+        assert_eq!(back.cells()[0].own_mode(), Some(TileMode::Main));
+        assert_eq!(back.cells()[0].tiles().share(0), Some(0.5));
+        back.check().unwrap();
     }
 
     fn any_grid(rng: &mut crate::bsp::tests::Rng) -> (usize, usize) {
@@ -1136,7 +1750,7 @@ mod tests {
                     windows.get(rng.below(windows.len())).copied()
                 };
                 let dir = [Dir::Left, Dir::Right, Dir::Up, Dir::Down][rng.below(4)];
-                let op = rng.below(20);
+                let op = rng.below(24);
                 match op {
                     0..=2 if windows.len() < 10 => {
                         next += 1;
@@ -1239,8 +1853,66 @@ mod tests {
                                 cell[0] = None;
                             }
                             let active = rng.below(cell.len());
-                            r.restore_cell(index, &shape, &cell, active);
+                            r.restore_cell(index, &shape, &cell, active, rng.chance(2));
                         }
+                    }
+                    20 => {
+                        r.go_to_cell(rng.below(r.cells().len()));
+                        let before = order(&r, r.current_cell()).len();
+                        let focused = r.active_window().copied();
+                        r.cycle_tile_mode();
+                        assert_eq!(order(&r, r.current_cell()).len(), before);
+                        assert_eq!(
+                            r.active_window().copied(),
+                            focused,
+                            "seed {seed} step {step}: the focus stays on its window"
+                        );
+                    }
+                    21 => {
+                        r.set_policy(Policy {
+                            mode: TileMode::ALL[rng.below(2)],
+                            main: MainRule {
+                                side: [MainSide::First, MainSide::Last][rng.below(2)],
+                                new: [MainNew::Rest, MainNew::Main][rng.below(2)],
+                            },
+                            main_share: (2 + rng.below(3)) as f64 / 6.0,
+                        });
+                    }
+                    22 | 23 => {
+                        let (Some(w), Some(target)) =
+                            (pick(&mut rng, &windows), pick(&mut rng, &windows))
+                        else {
+                            continue;
+                        };
+                        let zone = match rng.below(5) {
+                            4 => Zone::Middle,
+                            side => Zone::Side(dirs[side]),
+                        };
+                        let Some(landing) = r.landing(Some(&w), &target, zone) else {
+                            continue;
+                        };
+                        let before: Vec<Vec<u32>> =
+                            (0..r.cells().len()).map(|i| order(&r, i)).collect();
+                        let rect = r.drop_rect(Some(&w), &landing);
+                        assert!(
+                            r.drop_window(&w, &landing),
+                            "seed {seed} step {step}: {landing:?} of {w} is a landing"
+                        );
+                        if matches!(landing, Landing::At { .. }) {
+                            let after: Vec<Vec<u32>> =
+                                (0..r.cells().len()).map(|i| order(&r, i)).collect();
+                            assert_ne!(
+                                before, after,
+                                "seed {seed} step {step}: {landing:?} of {w} changes something"
+                            );
+                        }
+                        landings += 1;
+                        let (cell, tile) = r.locate(&w).unwrap();
+                        assert_eq!(
+                            rect,
+                            Some((cell, r.tile_rects(&r.cells()[cell])[tile])),
+                            "seed {seed} step {step}: {landing:?} of {w} lands where it was shown"
+                        );
                     }
                     _ => {
                         let (w, h) = if rng.chance(2) {

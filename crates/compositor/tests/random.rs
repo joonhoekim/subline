@@ -34,7 +34,7 @@ impl Rng {
     }
 }
 
-const ACTIONS: [Action; 19] = [
+const ACTIONS: [Action; 20] = [
     Action::FocusLeft,
     Action::FocusRight,
     Action::FocusUp,
@@ -44,6 +44,7 @@ const ACTIONS: [Action; 19] = [
     Action::MoveTileUp,
     Action::MoveTileDown,
     Action::CycleSplit,
+    Action::CycleTileMode,
     Action::MaximizeTile,
     Action::Overview,
     Action::Home,

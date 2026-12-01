@@ -641,6 +641,7 @@ impl Subline {
     /// An empty layout for grid `grid`, at its size and on the cell a login opens.
     pub fn blank_layout(&self, grid: usize) -> TileLayout {
         let mut layout = TileLayout::default();
+        layout.set_policy(crate::settings::tile_policy(&self.settings));
         let (rows, columns) = self.settings.grid_size(grid);
         layout.set_grid(rows, columns);
         let start = crate::settings::default_cell(layout.grid());

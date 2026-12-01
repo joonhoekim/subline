@@ -2312,6 +2312,7 @@ dependencies = [
  "subline-gesture",
  "subline-i18n",
  "subline-ipc",
+ "subline-layout",
  "subline-look",
  "subline-osk-layout",
  "toml",

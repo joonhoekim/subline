@@ -265,6 +265,7 @@ impl Subline {
             let (rows, columns) = self.settings.grid_size(g);
             self.grids.get_mut(g).set_grid(rows, columns);
         }
+        self.tiles_policy_apply();
         for i in 0..self.displays.list.len() {
             self.with_display_at(i, |s| s.shell_changed());
         }
@@ -304,6 +305,18 @@ impl Subline {
 /// The middle cell of a grid of `rows` by `columns`, 0-based.
 pub fn default_cell((rows, columns): (usize, usize)) -> usize {
     rows / 2 * columns + columns / 2
+}
+
+/// How cells split their tiles, as the settings say.
+pub fn tile_policy(settings: &subline_config::Settings) -> crate::layout::Policy {
+    crate::layout::Policy {
+        mode: settings.chosen("tiles.mode"),
+        main: crate::layout::MainRule {
+            side: settings.chosen("tiles.main_side"),
+            new: settings.chosen("tiles.main_new"),
+        },
+        main_share: (settings.number("tiles.main_share") * 6.0).round() / 6.0,
+    }
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ pub fn side_by_side(area: &Rect, flip: bool) -> bool {
 }
 
 /// The two parts of a split with `ratio` for the first.
-fn split(area: &Rect, ratio: f64, flip: bool) -> (Rect, Rect) {
+pub(crate) fn split(area: &Rect, ratio: f64, flip: bool) -> (Rect, Rect) {
     if side_by_side(area, flip) {
         let w = (area.w as f64 * ratio).round() as i32;
         (
@@ -36,11 +36,21 @@ fn split(area: &Rect, ratio: f64, flip: bool) -> (Rect, Rect) {
     }
 }
 
-/// The line between a split's two parts: its place among the splits (outer before inner, first
-/// part before second), the split's rectangle, which way the parts lie, and where the line is.
+/// What a finger does with a line between tiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeamKind {
+    /// Pulled, it changes the share at this place among the cell's shares (binary splits: outer
+    /// before inner, first part before second).
+    Split(usize),
+    /// The tiles on either side keep equal shares: it is only held, to lift a tile.
+    Fixed,
+}
+
+/// The line between two parts of a cell: the rectangle the parts share, which way they lie, and
+/// where the line is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Seam {
-    pub split: usize,
+    pub kind: SeamKind,
     pub area: Rect,
     pub side_by_side: bool,
     pub at: i32,
@@ -76,6 +86,35 @@ pub enum Node<W> {
 /// The least share a split leaves either part.
 pub const MIN_SHARE: f64 = 1.0 / 6.0;
 
+/// `rects` fill `area` without overlap.
+#[cfg(any(test, debug_assertions))]
+pub(crate) fn covers(rects: &[Rect], area: Rect) -> Result<(), String> {
+    let inside = |r: &Rect| {
+        r.w >= 0
+            && r.h >= 0
+            && r.x >= area.x
+            && r.y >= area.y
+            && r.x + r.w <= area.x + area.w
+            && r.y + r.h <= area.y + area.h
+    };
+    if let Some(r) = rects.iter().find(|r| !inside(r)) {
+        return Err(format!("tile {r:?} outside {area:?}"));
+    }
+    let covered: i64 = rects.iter().map(|r| r.w as i64 * r.h as i64).sum();
+    if covered != area.w as i64 * area.h as i64 {
+        return Err(format!("tiles cover {covered} of {area:?}"));
+    }
+    let overlap = |a: &Rect, b: &Rect| {
+        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    };
+    for (i, a) in rects.iter().enumerate() {
+        if let Some(b) = rects[i + 1..].iter().find(|b| overlap(a, b)) {
+            return Err(format!("tiles {a:?} and {b:?} overlap"));
+        }
+    }
+    Ok(())
+}
+
 impl<W> Node<W> {
     pub fn leaves(&self) -> Vec<&W> {
         match self {
@@ -94,6 +133,17 @@ impl<W> Node<W> {
             Self::Split { first, second, .. } => {
                 first.leaves_mut(out);
                 second.leaves_mut(out);
+            }
+        }
+    }
+
+    pub(crate) fn into_leaves(self) -> Vec<W> {
+        match self {
+            Self::Leaf(w) => vec![w],
+            Self::Split { first, second, .. } => {
+                let mut out = first.into_leaves();
+                out.extend(second.into_leaves());
+                out
             }
         }
     }
@@ -213,7 +263,7 @@ impl<W> Node<W> {
         let (a, b) = split(&area, *ratio, *flip);
         let side_by_side = side_by_side(&area, *flip);
         out.push(Seam {
-            split: out.len(),
+            kind: SeamKind::Split(out.len()),
             area,
             side_by_side,
             at: if side_by_side { b.x } else { b.y },
@@ -461,31 +511,7 @@ impl<W> Node<W> {
             ratios(second)
         }
         ratios(self)?;
-        let rects = self.rects(area);
-        let inside = |r: &Rect| {
-            r.w >= 0
-                && r.h >= 0
-                && r.x >= area.x
-                && r.y >= area.y
-                && r.x + r.w <= area.x + area.w
-                && r.y + r.h <= area.y + area.h
-        };
-        if let Some(r) = rects.iter().find(|r| !inside(r)) {
-            return Err(format!("tile {r:?} outside {area:?}"));
-        }
-        let covered: i64 = rects.iter().map(|r| r.w as i64 * r.h as i64).sum();
-        if covered != area.w as i64 * area.h as i64 {
-            return Err(format!("tiles cover {covered} of {area:?}"));
-        }
-        let overlap = |a: &Rect, b: &Rect| {
-            a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
-        };
-        for (i, a) in rects.iter().enumerate() {
-            if let Some(b) = rects[i + 1..].iter().find(|b| overlap(a, b)) {
-                return Err(format!("tiles {a:?} and {b:?} overlap"));
-            }
-        }
-        Ok(())
+        covers(&self.rects(area), area)
     }
 
     pub fn shape(&self) -> Shape {
@@ -706,18 +732,18 @@ pub(crate) mod tests {
         let seams = node.seams(AREA);
         assert_eq!(seams.len(), 2);
         assert_eq!(
-            (seams[0].split, seams[0].side_by_side, seams[0].at),
-            (0, true, 600)
+            (seams[0].kind, seams[0].side_by_side, seams[0].at),
+            (SeamKind::Split(0), true, 600)
         );
         assert_eq!(
             (
-                seams[1].split,
+                seams[1].kind,
                 seams[1].side_by_side,
                 seams[1].at,
                 seams[1].area
             ),
             (
-                1,
+                SeamKind::Split(1),
                 false,
                 400,
                 Rect {

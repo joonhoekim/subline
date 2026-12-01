@@ -105,7 +105,7 @@ impl Subline {
             self.session
                 .start(&saved, &mut self.grids, main, last, restore, command_for);
         self.session_displays(&saved.displays, last);
-        self.session.keep_shapes(&saved, &self.grids);
+        self.session.keep_shapes(&saved, &mut self.grids);
         self.relayout();
         for command in commands {
             self.launch(&command, None);

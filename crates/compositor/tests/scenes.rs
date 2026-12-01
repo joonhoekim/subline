@@ -896,6 +896,19 @@ fn hotspot() {
     shoot(&c, &dir, "40-hotspot-confirm", None);
 }
 
+#[test]
+#[ignore = "a scene: tools/scenes.sh"]
+fn main_tile() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    let b = c.open("test.b", BLUE);
+    let g = c.open("test.c", GREEN);
+    c.action(Action::CycleTileMode);
+    drawn(&c, &[&a, &b, &g]);
+    shoot(&c, &dir, "41-main-tile", None);
+}
+
 /// One pair's difference: pixels where any channel differs, the largest channel difference,
 /// and the mean channel difference over every channel of every pixel.
 struct Difference {

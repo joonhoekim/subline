@@ -47,6 +47,7 @@ impl Subline {
                             .collect(),
                         active_tile: ws.active_tile(),
                         maximized: ws.maximized(),
+                        mode: ws.mode().name().to_owned(),
                     }
                 })
                 .collect(),

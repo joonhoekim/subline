@@ -93,6 +93,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+O", "overview"),
     ("Mod+Tab", "overview-whole"),
     ("Mod+R", "cycle-split"),
+    ("Mod+Shift+R", "cycle-tile-mode"),
     ("Mod+Q", "close-window"),
     ("Mod+N", "notifications"),
     ("Mod+C", "control-center"),
@@ -369,6 +370,10 @@ impl Subline {
             }
             Action::MoveWindowToDisplayDown => {
                 self.send_to_display(Dir::Down);
+                false
+            }
+            Action::CycleTileMode => {
+                self.tiles_cycle_mode();
                 false
             }
             Action::MaximizeTile => {

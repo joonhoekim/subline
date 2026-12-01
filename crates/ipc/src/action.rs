@@ -100,6 +100,9 @@ actions! {
     CycleSplit = "cycle-split", Windows, keys;
     GrowTile = "grow-tile", Windows, keys;
     ShrinkTile = "shrink-tile", Windows, keys;
+    /// The current cell's tiles are split the next way: binary splits, or a main tile and the
+    /// rest.
+    CycleTileMode = "cycle-tile-mode", Windows, keys;
     /// The focused tile fills its cell, or goes back into the split.
     MaximizeTile = "maximize-tile", Windows, gesture;
     /// The focused window covers its whole display, or goes back to its tile.

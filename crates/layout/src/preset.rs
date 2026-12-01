@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::bsp::Shape;
+use crate::TileShape;
 
 pub const VERSION: u32 = 1;
 
@@ -26,7 +26,7 @@ pub struct PresetCell {
     #[serde(default)]
     pub active: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tiles: Option<Shape>,
+    pub tiles: Option<TileShape>,
     #[serde(default, rename = "window", skip_serializing_if = "Vec::is_empty")]
     pub windows: Vec<PresetWindow>,
 }
@@ -80,7 +80,40 @@ pub(crate) fn in_dir(command: &str, dir: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_main_tile_cell_is_written_and_read_back() {
+        let mut preset = sample();
+        preset.cells[0].tiles = Some(TileShape::Main(crate::main_tiles::MainShape { main: 0.5 }));
+        let text = preset.write();
+        assert!(text.contains("[cell.tiles]\nmain = 0.5"), "{text}");
+        assert_eq!(Preset::read(&text), Ok(preset));
+    }
+
+    #[test]
+    fn a_preset_written_before_cells_had_a_main_tile_reads_as_it_did() {
+        let text = "version = 1\nsize = [3, 3]\n\n[[cell]]\nat = 7\nactive = 1\n\n\
+                    [cell.tiles.split]\nratio = 0.5\nflip = true\nfirst = \"leaf\"\n\n\
+                    [cell.tiles.split.second.split]\nratio = 0.25\nfirst = \"leaf\"\n\
+                    second = \"leaf\"\n\n[[cell.window]]\napp_id = \"a\"\n";
+        let preset = Preset::read(text).unwrap();
+        assert_eq!(
+            preset.cells[0].tiles,
+            Some(TileShape::Bsp(Shape::Split {
+                ratio: 0.5,
+                flip: true,
+                first: Box::new(Shape::Leaf),
+                second: Box::new(Shape::Split {
+                    ratio: 0.25,
+                    flip: false,
+                    first: Box::new(Shape::Leaf),
+                    second: Box::new(Shape::Leaf),
+                }),
+            }))
+        );
+    }
+
     use super::*;
+    use crate::bsp::Shape;
 
     fn sample() -> Preset {
         Preset {
@@ -89,12 +122,12 @@ mod tests {
             cells: vec![PresetCell {
                 at: 7,
                 active: 1,
-                tiles: Some(Shape::Split {
+                tiles: Some(TileShape::Bsp(Shape::Split {
                     ratio: 0.5,
                     flip: false,
                     first: Box::new(Shape::Leaf),
                     second: Box::new(Shape::Leaf),
-                }),
+                })),
                 windows: vec![
                     PresetWindow {
                         app_id: "code".into(),

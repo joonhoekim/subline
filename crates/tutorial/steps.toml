@@ -9,7 +9,7 @@
 #         drag on the shell's own surfaces); the card tells it first on a touch display
 #   done: "view:home|overview|cell" (or "view:!overview", away from it), "whole", "panel:control-center|notifications",
 #         "detail", "osk", "!osk", "default", "capture", "picker", "more:windows", "fewer:windows",
-#         "changed:focused|cell|grid|width|maximized|hangul|place|arrangement|sent"
+#         "changed:focused|cell|grid|width|maximized|mode|hangul|place|arrangement|sent"
 #   figure: "keys" draws the direction keys as bound, the step's own lit; "space" the grid's
 #           cells with the tiles at hand; "overview", "whole" that framed as seen;
 #           "grids" each display's grids; "displays" that with another display where there is one
@@ -71,8 +71,8 @@ action = "terminal"
 touch_ko = "아래 가장자리를 밀어 올려 독이나 홈에서 아무 앱이나 열기"
 touch_en = "Swipe up from the bottom edge and open any app from the dock or home"
 done = ["more:windows"]
-ko = "터미널을 열어 보세요. 빈 칸이면 새 창이 칸을 채우고, 창이 있으면 칸이 나뉘어 새 창이 반을 가져가요."
-en = "Open a terminal. In an empty cell the new window fills it; otherwise the cell splits and the new window takes half."
+ko = "터미널을 열어 보세요. 빈 칸이면 새 창이 칸을 채우고, 창이 있으면 칸이 나뉘어 새 창이 제 타일을 가져요."
+en = "Open a terminal. In an empty cell the new window fills it; otherwise the cell splits and the new window gets a tile of its own."
 
 [[chapter.step]]
 id = "split-again"
@@ -80,8 +80,8 @@ action = "terminal"
 touch_ko = "아래 가장자리를 밀어 올려 독이나 홈에서 아무 앱이나 열기"
 touch_en = "Swipe up from the bottom edge and open any app from the dock or home"
 done = ["more:windows"]
-ko = "하나 더 열어 보세요. 지금 타일이 다시 반으로 나뉘어요."
-en = "Open one more. The tile at hand splits in half again."
+ko = "하나 더 열어 보세요. 칸이 한 번 더 나뉘어요."
+en = "Open one more. The cell splits once more."
 
 [[chapter.step]]
 id = "left"
@@ -116,6 +116,20 @@ action = "maximize-tile"
 done = ["changed:maximized"]
 ko = "한 번 더 하면 타일들이 제자리로 돌아와요."
 en = "Once more, and the tiles go back to their places."
+
+[[chapter.step]]
+id = "mode"
+action = "cycle-tile-mode"
+done = ["changed:mode"]
+ko = "칸을 나누는 방식을 바꿔 보세요. 타일을 반씩 나누는 방식과, 주 타일 하나가 제 몫을 지키고 나머지 타일이 남은 곳을 고르게 나누는 방식이 있어요."
+en = "Change how the cell is split. One way halves a tile for each new window; the other keeps one main tile at its share while the rest share what is left equally."
+
+[[chapter.step]]
+id = "mode-back"
+action = "cycle-tile-mode"
+done = ["changed:mode"]
+ko = "한 번 더 하면 아까의 방식으로 돌아와요. 방식은 칸마다 따로예요."
+en = "Once more, and the cell is split as it was. Each cell has its own way."
 
 [[chapter.step]]
 id = "down"

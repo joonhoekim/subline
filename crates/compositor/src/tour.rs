@@ -617,6 +617,7 @@ impl Subline {
                 .and_then(|ws| ws.tiles().share(ws.active_tile()))
                 .map(|share| format!("{share:.3}")),
             maximized: ws.is_some_and(|ws| ws.maximized()),
+            mode: ws.map_or_else(String::new, |ws| ws.mode().name().to_owned()),
         }
     }
 

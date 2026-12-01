@@ -963,6 +963,9 @@ pub struct CellState {
     /// The focused tile fills the cell.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub maximized: bool,
+    /// How the cell's tiles are split: `bsp` or `main`.
+    #[serde(default)]
+    pub mode: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -10,6 +10,7 @@ subline-geom = { path = "../geom" }
 subline-gesture = { path = "../gesture" }
 subline-ipc = { path = "../ipc" }
 subline-i18n = { path = "../i18n" }
+subline-layout = { path = "../layout" }
 subline-look = { path = "../look" }
 subline-osk-layout = { path = "../osk-layout" }
 serde_json = "1"

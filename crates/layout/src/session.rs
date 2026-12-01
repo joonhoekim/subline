@@ -13,8 +13,7 @@ use serde::{Deserialize, Serialize};
 use subline_grid::Grid;
 
 use crate::{
-    Layout,
-    bsp::Shape,
+    Layout, TileMode, TileShape,
     preset::{Preset, in_dir},
 };
 
@@ -105,7 +104,10 @@ pub struct SavedCell {
     pub windows: Vec<SavedWindow>,
     /// The cell's tiles, filled with its windows in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tiles: Option<Shape>,
+    pub tiles: Option<TileShape>,
+    /// The way of splitting chosen for the cell; none for one that follows the setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<TileMode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -114,6 +116,19 @@ pub struct SavedWindow {
     /// Its title then, which tells apart the windows of one app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+}
+
+/// A saved cell's tiles to lay out again as its windows come.
+#[derive(Debug, Clone)]
+struct KeptShape {
+    shape: TileShape,
+    /// The tile that had the focus.
+    active: usize,
+    /// How many windows the shape holds.
+    windows: usize,
+    /// The cell keeps the shape's way of splitting as its own: a preset's, or one the session
+    /// saved as the cell's own. Otherwise it follows the policy once laid out.
+    own: bool,
 }
 
 /// `grid`, `cell` and `tile` are where it was saved; `at` the cell
@@ -147,9 +162,8 @@ pub struct Session<W> {
     pub until: Option<Instant>,
     /// The session starts where the last one was: each grid on its cell, focus where it was.
     pub last: bool,
-    /// Each saved grid cell's shape, its focused tile and its number of windows, by grid and
-    /// cell, when the grid is as it was saved.
-    shapes: HashMap<(usize, usize), (Shape, usize, usize)>,
+    /// Each saved grid cell's shape, by grid and cell, when the grid is as it was saved.
+    shapes: HashMap<(usize, usize), KeptShape>,
     /// Second and later windows of a program (a browser's, and its web apps' under other app
     /// IDs), each started a while after a window before has come: two starts at once race for
     /// one profile, and the loser shows an error or keeps a second browser on it. App ID and
@@ -304,16 +318,23 @@ impl<W: PartialEq + Clone> Session<W> {
                 }
             }
             if let Some(shape) = cell.tiles.clone().filter(|_| same) {
-                self.shapes
-                    .insert((grid, cell.at), (shape, cell.active, cell.windows.len()));
+                self.shapes.insert(
+                    (grid, cell.at),
+                    KeptShape {
+                        shape,
+                        active: cell.active,
+                        windows: cell.windows.len(),
+                        own: true,
+                    },
+                );
             }
         }
         commands
     }
 
-    /// The saved cells' shapes, for the grids as large as when they were saved; after the
-    /// grids have gone to their displays.
-    pub fn keep_shapes(&mut self, saved: &Saved, grids: &impl Grids<W>) {
+    /// The saved cells' shapes and their own ways of splitting, for the grids as large as when
+    /// they were saved; after the grids have gone to their displays.
+    pub fn keep_shapes(&mut self, saved: &Saved, grids: &mut impl Grids<W>) {
         let same_grid: Vec<bool> = (0..saved.grids.len())
             .map(|g| {
                 saved
@@ -321,6 +342,18 @@ impl<W: PartialEq + Clone> Session<W> {
                     .is_some_and(|[r, c]| (r, c) == grids.get(g).grid())
             })
             .collect();
+        for (g, grid) in saved
+            .grids
+            .iter()
+            .enumerate()
+            .filter(|(g, _)| same_grid[*g])
+        {
+            for (at, cell) in grid.cells.iter().enumerate() {
+                if cell.mode.is_some() {
+                    grids.get_mut(g).set_cell_mode(at, cell.mode);
+                }
+            }
+        }
         self.shapes = saved
             .grids
             .iter()
@@ -334,11 +367,12 @@ impl<W: PartialEq + Clone> Session<W> {
             .filter_map(|((g, w), ws)| {
                 Some((
                     (g, w),
-                    (
-                        ws.tiles.clone().filter(|_| same_grid[g])?,
-                        ws.active,
-                        ws.windows.len(),
-                    ),
+                    KeptShape {
+                        shape: ws.tiles.clone().filter(|_| same_grid[g])?,
+                        active: ws.active,
+                        windows: ws.windows.len(),
+                        own: ws.mode.is_some(),
+                    },
                 ))
             })
             .collect();
@@ -428,8 +462,8 @@ impl<W: PartialEq + Clone> Session<W> {
             grids.get_mut(g).remove_window(window);
         }
         grids.get_mut(grid).place(window, at);
-        if let Some((shape, active, count)) = self.shapes.get(&(grid, saved_at)).cloned() {
-            let mut windows = vec![None; count];
+        if let Some(kept) = self.shapes.get(&(grid, saved_at)).cloned() {
+            let mut windows = vec![None; kept.windows];
             for s in self
                 .slots
                 .iter()
@@ -442,7 +476,7 @@ impl<W: PartialEq + Clone> Session<W> {
             }
             grids
                 .get_mut(grid)
-                .restore_cell(at, &shape, &windows, active);
+                .restore_cell(at, &kept.shape, &windows, kept.active, kept.own);
         }
         if self.slots.iter().all(|s| s.taken.is_some()) {
             let slots = &self.slots;
@@ -579,6 +613,7 @@ impl<W: PartialEq + Clone> Session<W> {
                     active,
                     windows,
                     tiles,
+                    mode: ws.own_mode(),
                 });
             }
             grid.active = grid.active.min(grid.cells.len().saturating_sub(1));
@@ -712,7 +747,7 @@ mod tests {
         });
         assert_eq!(commands, ["run-app1", "run-app2", "run-app3"]);
         assert_eq!(again.home(0), Some("main"));
-        restore.keep_shapes(&saved, &again);
+        restore.keep_shapes(&saved, &mut again);
         assert!(restore.awaits(0));
         assert_eq!(
             restore.window_ready(&mut again, &7, "other", false),
@@ -737,6 +772,51 @@ mod tests {
             Ready::None,
             "all are back"
         );
+    }
+
+    #[test]
+    fn a_cells_own_way_of_splitting_comes_back_with_its_main_tile() {
+        let mut grids = Numbered::default();
+        grids.send_home(0, String::new());
+        for window in [1, 2, 3] {
+            grids.get_mut(0).place(&window, 0);
+        }
+        grids.get_mut(0).cycle_tile_mode();
+        grids
+            .get_mut(0)
+            .set_cell_mode(2, Some(crate::TileMode::Main));
+        let app = |w: &u32| Some(format!("app{w}"));
+        let session = Session::<u32>::default();
+        let saved = session.capture(&grids, app, |_| None, [("M".to_owned(), 0)].into_iter());
+        let saved = Saved::read(&serde_json::to_string(&saved).unwrap()).unwrap();
+
+        let mut again = Numbered::default();
+        let mut restore = Session::<u32>::default();
+        restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
+            Some(format!("run-{id}"))
+        });
+        restore.keep_shapes(&saved, &mut again);
+        let modes = |grids: &Numbered| -> Vec<Option<crate::TileMode>> {
+            grids.get(0).cells().iter().map(|c| c.own_mode()).collect()
+        };
+        assert_eq!(
+            modes(&again),
+            [
+                Some(crate::TileMode::Main),
+                None,
+                Some(crate::TileMode::Main)
+            ],
+            "an empty cell's too"
+        );
+        for window in [12, 13, 11] {
+            restore.window_ready(&mut again, &window, &format!("app{}", window - 10), false);
+        }
+        assert_eq!(
+            again.get(0).cells()[0].windows(),
+            [13, 11, 12],
+            "the main tile first, as it was saved"
+        );
+        again.get(0).check().unwrap();
     }
 
     #[test]
@@ -964,6 +1044,7 @@ mod tests {
                         title: None,
                     }],
                     tiles: None,
+                    mode: None,
                 }],
                 display: Some("Dell|U2720Q|123".into()),
                 size: Some([3, 3]),

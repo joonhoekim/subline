@@ -44,6 +44,7 @@ impl Label for Action {
             Action::CycleSplit => tr!("action-cycle-split"),
             Action::GrowTile => tr!("action-grow-tile"),
             Action::ShrinkTile => tr!("action-shrink-tile"),
+            Action::CycleTileMode => tr!("action-cycle-tile-mode"),
             Action::MaximizeTile => tr!("action-maximize-tile"),
             Action::ToggleFullscreen => tr!("action-toggle-fullscreen"),
             Action::CloseWindow => tr!("action-close-window"),
