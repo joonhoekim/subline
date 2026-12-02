@@ -172,10 +172,12 @@ function geometry(Wd: number, Hd: number): Geo {
   const gw = COLS * W + (COLS - 1) * g;
   const gh = ROWS * H + (ROWS - 1) * g;
   const whole = Math.min(W / gw, H / gh) * 0.92;
-  const dockH = Math.max(40, Math.min(68, H * 0.13));
+  // On a narrow screen the dock's icons share the width.
+  const dockH = Math.min(Math.max(40, Math.min(68, H * 0.13)), (W - 24) / (DOCK.length * 0.92 + 0.3));
   const dgap = 8;
   const dw = Math.min(W - 2 * dgap, Math.max(0.5 * W, 260));
-  return { Wd, Hd, T, W, H, g, gw, gh, whole, dockH, kh: 0.38 * H, dgap, dw };
+  // Landscape takes the split thumb keyboard, lower than the full-width one of portrait.
+  return { Wd, Hd, T, W, H, g, gw, gh, whole, dockH, kh: (W >= H ? 0.3 : 0.38) * H, dgap, dw };
 }
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -234,6 +236,21 @@ function middleCell(v: Vars) {
   return { aw, bh, files };
 }
 
+/** The seam beside Browser, across the cell's long side, from share `a` to `b`. */
+function seam(G: Geo, a: number, b: number): [Pt, Pt] {
+  if (G.W >= G.H) {
+    return [
+      [a, 0.3],
+      [b, 0.3],
+    ];
+  }
+  const y = (f: number) => (G.T + f * G.H) / G.Hd;
+  return [
+    [0.3, y(a)],
+    [0.3, y(b)],
+  ];
+}
+
 // ---------- scripts ----------
 
 type At = Pt | ((G: Geo, v: Vars) => Pt);
@@ -278,6 +295,8 @@ interface Scene {
   /** What the keys do here, each a button on the page: a browser cannot take Super. */
   keys: Press[];
   zones?: "top" | "all";
+  /** It plays on grid 1's middle cell, which a new visit to it starts from. */
+  middle?: boolean;
   spots: Spot[];
 }
 
@@ -382,12 +401,7 @@ const SCENES: Scene[] = [
     name: "Cells",
     title: "A grid of screens",
     text: `The screen is one cell of a ${ROWS}×${COLS} grid. Each cell keeps its own windows; you move between cells, not between windows piled on top of each other.`,
-    keys: [
-      press("focus-left", "Cell to the left", (v) => (v.cx > 0 ? { cx: v.cx - 1 } : null)),
-      press("focus-right", "Cell to the right", (v) => (v.cx < COLS - 1 ? { cx: v.cx + 1 } : null)),
-      press("focus-up", "Cell above", (v) => (v.cy > 0 ? { cy: v.cy - 1 } : null)),
-      press("focus-down", "Cell below", (v) => (v.cy < ROWS - 1 ? { cy: v.cy + 1 } : null)),
-    ],
+    keys: [],
     spots: [
       swipe("left", 1, 0, "Swipe left"),
       swipe("right", -1, 0, "Swipe right"),
@@ -399,9 +413,9 @@ const SCENES: Scene[] = [
     id: "zoom",
     name: "Step back",
     title: "See every cell at once",
-    text: "Pull down from the top-left and the cell steps back into the overview; pull further and the whole grid fits. The zoom follows the finger, so you can stop anywhere.",
+    text: "Pull down from the top-left and the cell steps back into the overview; pull further and the whole grid fits. The zoom follows the finger; let go and it settles on the nearer stage.",
     keys: [
-      press("overview", label("overview"), (v) => ({ zoom: v.zoom > 0.5 && v.zoom < 1.5 ? 0 : 1 })),
+      press("overview", label("overview"), (v) => ({ zoom: v.zoom < 0.5 ? 1 : v.zoom < 1.5 ? 2 : 0 })),
       press("overview-whole", label("overview-whole"), (v) => ({ zoom: v.zoom > 1.5 ? 0 : 2 })),
     ],
     zones: "top",
@@ -429,8 +443,9 @@ const SCENES: Scene[] = [
   {
     id: "tiles",
     name: "Tiles",
+    middle: true,
     title: "Windows split the cell",
-    text: "Nothing floats. A new window splits the window you are in, and you drag the seam to share the space. The other cells stay exactly as they were.",
+    text: "Tiles never overlap. A new window splits the window you are in, and you drag the seam to share the space. The other cells stay exactly as they were.",
     keys: [
       press("terminal", label("terminal"), (v) => (inMiddle(v) && v.bh > 0.99 && v.sent < 0.5 ? { bh: 0.5, third: 1 } : null)),
       press("cycle-split", label("cycle-split"), (v) => {
@@ -457,15 +472,12 @@ const SCENES: Scene[] = [
       {
         id: "seam",
         label: "Drag the seam",
-        arrow: (_G, v) => [
-          [v.aw, 0.3],
-          [v.aw < 0.6 ? 0.68 : 0.5, 0.3],
-        ],
+        arrow: (G, v) => seam(G, v.aw, v.aw < 0.6 ? 2 / 3 : 1 / 2),
         caption: "Drag the seam between two tiles: both follow the finger.",
         when: (v) => (v.sent < 0.5 || v.bh < 0.99) && inMiddle(v),
-        steps: (_G, v) => {
-          const to = v.aw < 0.6 ? 0.68 : 0.5;
-          return [drag([v.aw, 0.3], [to, 0.3], 750, { aw: to }), lift({ aw: to })];
+        steps: (G, v) => {
+          const to = v.aw < 0.6 ? 2 / 3 : 1 / 2;
+          return [drag(...seam(G, v.aw, to), 750, { aw: to }), lift({ aw: to })];
         },
       },
     ],
@@ -473,6 +485,7 @@ const SCENES: Scene[] = [
   {
     id: "grids",
     name: "Grids",
+    middle: true,
     title: "More than one grid",
     text: "A display can hold several grids, one shown at a time. The top bar draws each one small beside its number; tap a number, or press Super and the number.",
     keys: [
@@ -527,7 +540,7 @@ const SCENES: Scene[] = [
         id: "home",
         label: label("home"),
         arrow: fixed(bottomFar),
-        caption: "Keep going: the dock gives way to home, where you start something new.",
+        caption: "Keep going: home opens over the dock, where you start something new.",
         steps: () => [
           drag(bottomFar[0], [bottomFar[0][0], 0.84], 380, { dock: 1 }),
           drag([bottomFar[0][0], 0.84], bottomFar[1], 480, { dock: 0, home: 1 }),
@@ -560,7 +573,7 @@ const SCENES: Scene[] = [
         id: "notifications",
         label: label("notifications"),
         arrow: fixed(fromEdge("notifications", 0.3)),
-        caption: "Top centre: the notification center.",
+        caption: "Top center: the notification center.",
         steps: () => [drag(...fromEdge("notifications", 0.3), 550, { notif: 1 }), lift({ notif: 1 })],
       },
       {
@@ -716,6 +729,8 @@ export default function Show({ full = false }: { full?: boolean }) {
     keys: null as { text: string; alpha: number; down: boolean } | null,
     /** The move map: how much it shows, whether it is up, and since when the screen rests. */
     map: { alpha: 0, up: false, rest: null as number | null },
+    /** Nothing moves: the frame loop stops drawing until something does. */
+    idle: false,
   });
 
   const scene = SCENES[sceneAt];
@@ -747,7 +762,7 @@ export default function Show({ full = false }: { full?: boolean }) {
 
   const start = useCallback((spot: Spot) => {
     const s = sim.current;
-    if (s.play && s.play.spot.id === spot.id) return;
+    if (s.play) return;
     s.play = {
       spot,
       shown: shownFor(sceneRef.current, s.target),
@@ -776,6 +791,13 @@ export default function Show({ full = false }: { full?: boolean }) {
     });
   };
 
+  const focusInside = useRef(false);
+  useEffect(() => {
+    if (focusInside.current && document.activeElement === document.body) {
+      device.current?.querySelector<HTMLElement>(".show-spot")?.focus();
+    }
+  });
+
   const quiet = () => {
     const s = sim.current;
     s.play = null;
@@ -786,7 +808,15 @@ export default function Show({ full = false }: { full?: boolean }) {
 
   const choose = (i: number) => {
     quiet();
-    for (const k of PASSING) sim.current.target[k] = 0;
+    const s = sim.current;
+    for (const k of PASSING) s.target[k] = 0;
+    if (SCENES[i].middle) {
+      for (const k of ["cx", "cy", "grid"] as Key[]) {
+        s.cur[k] = s.target[k] = BASE[k];
+        s.vel[k] = 0;
+      }
+      s.map = { alpha: 0, up: false, rest: null };
+    }
     setSceneAt(i);
   };
 
@@ -912,7 +942,7 @@ export default function Show({ full = false }: { full?: boolean }) {
         s.cur[k] = s.target[k] + (d + c * dt) * e;
         s.vel[k] = (s.vel[k] - OMEGA * c * dt) * e;
       }
-      const moving = (["cx", "cy", "grid"] as Key[]).some(
+      const moving = s.cur.zoom < 0.3 && (["cx", "cy", "grid"] as Key[]).some(
         (k) => held.has(k) || Math.abs(s.cur[k] - s.target[k]) > 0.002 || Math.abs(s.vel[k]) > 0.02,
       );
       const m = s.map;
@@ -924,6 +954,13 @@ export default function Show({ full = false }: { full?: boolean }) {
         if (now - m.rest > MAP_MS) m.up = false;
       }
       m.alpha = clamp(m.alpha + (m.up ? dt / 0.12 : -dt / 0.25));
+      const still =
+        !s.play &&
+        m.alpha === 0 &&
+        KEYS.every((k) => Math.abs(s.cur[k] - s.target[k]) < 1e-4 && Math.abs(s.vel[k]) < 1e-3);
+      if (still && s.idle) return;
+      s.idle = still;
+      if (still) for (const k of KEYS) [s.cur[k], s.vel[k]] = [s.target[k], 0];
       setFrame((f) => (f + 1) % 1_000_000);
     };
     raf = requestAnimationFrame(tick);
@@ -938,6 +975,10 @@ export default function Show({ full = false }: { full?: boolean }) {
   const shown = sm.play ? sm.play.shown : shownFor(scene, sm.target);
   const playing = sm.play?.spot.id ?? null;
   const arrowVars = sm.play ? sm.play.from : sm.target;
+  const placed = shown.map((sp) => {
+    const [[x0, y0], [x1, y1]] = sp.arrow(G, arrowVars);
+    return { sp, x0: x0 * G.Wd, y0: y0 * G.Hd, x1: x1 * G.Wd, y1: y1 * G.Hd };
+  });
   const bar = barLeft(G);
   const here = Math.round(v.cy) * COLS + Math.round(v.cx);
   const currentGrid = Math.round(v.grid);
@@ -945,11 +986,14 @@ export default function Show({ full = false }: { full?: boolean }) {
   /** The windows keep the height the keyboard leaves them. */
   const room = 1 - (v.osk * G.kh) / G.H;
   const mid = middleCell(v);
+  const wide = G.W >= G.H;
 
   const has = (g: number, i: number) =>
     GRIDS[g][i].length > 0 || (g === 0 && i === HOME_CELL) || (g === 1 && i === HOME_CELL && v.sent > 0.5);
 
+  /** A tile in a cell, given as if the cell were wide: a tall cell splits the other way. */
   const box = (key: string, app: string, x: number, y: number, w: number, h: number, alpha = 1) => {
+    if (!wide) [x, y, w, h] = [y, x, h, w];
     const gi = 0.012 * Math.min(G.W, G.H);
     return w * G.W > 2 && h * G.H > 2 ? (
       <div
@@ -982,7 +1026,27 @@ export default function Show({ full = false }: { full?: boolean }) {
     }
     const apps = [...GRIDS[g][cell]];
     if (g === 1 && cell === HOME_CELL && v.sent > 0.98) apps.push("notes");
-    if (!apps.length) return <div className="show-empty">Empty cell</div>;
+    if (!apps.length) {
+      return (
+        <div className="show-cover" style={{ ["--dock" as string]: `${G.dockH}px` }}>
+          <b>Cell {cell + 1}</b>
+          <span style={{ gridTemplateColumns: `repeat(${COLS}, 1fr)`, aspectRatio: `${COLS * G.W} / ${ROWS * G.H}` }}>
+            {GRIDS[g].map((_, i) => (
+              <i key={i} className={i === cell ? "now" : ""} />
+            ))}
+          </span>
+          <small>Swipe up to open home</small>
+          <div className="show-cover-dock" style={{ height: G.dockH, gap: G.dockH * 0.2 }}>
+            {DOCK.map((a) => (
+              <i
+                key={a}
+                style={{ ["--hue" as string]: APPS[a].hue, width: G.dockH * 0.72, height: G.dockH * 0.72 }}
+              />
+            ))}
+          </div>
+        </div>
+      );
+    }
     return apps.map((a, i) => box(a, a, i / apps.length, 0, 1 / apps.length, 1));
   };
 
@@ -1028,6 +1092,7 @@ export default function Show({ full = false }: { full?: boolean }) {
               width: cw,
               height: ch,
               gap: Math.max(1, k * 1.5),
+              flexDirection: wide ? "row" : "column",
             }}
           >
             {holds(currentGrid, i).map((a) => (
@@ -1052,11 +1117,12 @@ export default function Show({ full = false }: { full?: boolean }) {
     if (v.sent < 0.02 || v.sent > 0.98) return null;
     const ox = (HOME_CELL % COLS) * (G.W + G.g);
     const oy = Math.floor(HOME_CELL / COLS) * (G.H + G.g);
-    const [x0, y0] = onDevice(G, v, ox + ((v.aw + 1) / 2) * G.W, oy + G.H / 2);
+    const along = (v.aw + 1) / 2;
+    const [x0, y0] = onDevice(G, v, ox + (wide ? along : 0.5) * G.W, oy + (wide ? 0.5 : along) * G.H);
     const m = bar.grids[1].map;
     const e = ease(clamp(v.sent));
-    const w = (1 - v.aw) * G.W * cam.s;
-    const h = G.H * cam.s;
+    const w = (wide ? 1 - v.aw : 1) * G.W * cam.s;
+    const h = (wide ? 1 : 1 - v.aw) * G.H * cam.s;
     return {
       left: lerp(x0, m.x + m.w / 2, e) - w / 2,
       top: lerp(y0, G.T / 2, e) - h / 2,
@@ -1069,12 +1135,11 @@ export default function Show({ full = false }: { full?: boolean }) {
 
   return (
     <div ref={root} className={`show${full ? " full" : ""}`}>
-      <div className="show-scenes" role="tablist" aria-label="Scenes">
+      <div className="show-scenes" role="group" aria-label="Scenes">
         {SCENES.map((sc, i) => (
           <button
             key={sc.id}
-            role="tab"
-            aria-selected={i === sceneAt}
+            aria-pressed={i === sceneAt}
             className={i === sceneAt ? "on" : ""}
             onClick={() => choose(i)}
           >
@@ -1092,10 +1157,19 @@ export default function Show({ full = false }: { full?: boolean }) {
         )}
       </div>
 
-      <div ref={device} className="show-device" data-playing={playing ?? undefined} onClick={touchScreen}>
+      <div
+        ref={device}
+        className="show-device"
+        data-playing={playing ?? undefined}
+        onFocus={() => (focusInside.current = true)}
+        onBlur={(e) => {
+          if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) focusInside.current = false;
+        }}
+        onClick={touchScreen}
+      >
         {ready && (
           <>
-            <div className="show-screen" style={{ top: G.T, height: G.H }}>
+            <div className="show-screen" style={{ top: G.T, height: G.H }} aria-hidden="true">
               {GRIDS.map((cells, g) => {
                 const near = 1 - Math.abs(v.grid - g);
                 if (near <= 0.001) return null;
@@ -1182,7 +1256,7 @@ export default function Show({ full = false }: { full?: boolean }) {
                 style={{
                   height: G.dockH,
                   gap: G.dockH * 0.2,
-                  transform: `translate(-50%, ${(1 - v.dock) * (G.dockH + 24)}px)`,
+                  transform: `translate(-50%, ${(1 - Math.max(v.dock, v.home)) * (G.dockH + 24)}px)`,
                 }}
               >
                 {DOCK.map((a) => (
@@ -1225,21 +1299,34 @@ export default function Show({ full = false }: { full?: boolean }) {
                 </div>
               </div>
 
-              <div className="show-osk" style={{ height: G.kh, transform: `translateX(${(1 - v.osk) * 105}%)` }}>
-                {["qwertyuiop", "asdfghjkl", "zxcvbnm"].map((row) => (
-                  <div key={row}>
-                    {row.split("").map((c) => (
-                      <span key={c}>{c}</span>
+              <div
+                className={`show-osk${wide ? " split" : ""}`}
+                style={{ height: G.kh, transform: `translateX(${(1 - v.osk) * 105}%)` }}
+              >
+                {(wide
+                  ? [
+                      ["qwert", "asdfg", "zxcv"],
+                      ["yuiop", "hjkl", "bnm"],
+                    ]
+                  : [["qwertyuiop", "asdfghjkl", "zxcvbnm"]]
+                ).map((rows, h) => (
+                  <div key={h} className="show-osk-half">
+                    {rows.map((row) => (
+                      <div key={row}>
+                        {row.split("").map((c) => (
+                          <span key={c}>{c}</span>
+                        ))}
+                      </div>
                     ))}
+                    <div>
+                      <span className="space" />
+                    </div>
                   </div>
                 ))}
-                <div>
-                  <span className="wide" />
-                </div>
               </div>
             </div>
 
-            <div className="show-bar" style={{ height: G.T }}>
+            <div className="show-bar" style={{ height: G.T }} aria-hidden="true">
               <span
                 className={`show-circle${v.home > 0.5 ? " on" : ""}`}
                 data-tap="circle"
@@ -1294,7 +1381,7 @@ export default function Show({ full = false }: { full?: boolean }) {
                   : { top: middle, [z.edge]: 10 };
                 const cls = `${z.edge}${z.action === "none" ? " free" : ""}${z.example ? " example" : ""}`;
                 return (
-                  <span key={`${z.edge}-${z.a}`}>
+                  <span key={`${z.edge}-${z.a}`} aria-hidden="true">
                     <i className={`show-zone ${cls}`} style={stripe} />
                     <em className={`show-zone-name ${cls}`} style={{ ...name, opacity: calm(v) ? 1 : 0.25 }}>
                       {zoneName(z.action)}
@@ -1304,12 +1391,26 @@ export default function Show({ full = false }: { full?: boolean }) {
               })}
 
             {flying && (
-              <div className="show-win show-flying" style={{ ...flying, ["--hue" as string]: APPS.notes.hue }}>
+              <div className="show-win show-flying" aria-hidden="true" style={{ ...flying, ["--hue" as string]: APPS.notes.hue }}>
                 <span>{APPS.notes.name}</span>
               </div>
             )}
 
             {MAP_ON && sm.map.alpha > 0.01 && moveMap()}
+
+            <i
+              className="show-handle"
+              aria-hidden="true"
+              style={{ opacity: clamp(1 - 3 * Math.max(v.dock, v.home, v.zoom, v.osk)) }}
+            />
+            <i
+              className="show-osk-hint"
+              aria-hidden="true"
+              style={{
+                top: `${(zoneOf("toggle-keyboard")?.mid ?? 0.83) * 100}%`,
+                opacity: clamp(1 - 3 * Math.max(v.osk, v.zoom)),
+              }}
+            />
 
             <svg className="show-arrows" viewBox={`0 0 ${G.Wd} ${G.Hd}`} aria-hidden="true">
               <defs>
@@ -1325,16 +1426,15 @@ export default function Show({ full = false }: { full?: boolean }) {
                   <path d="M0 0 L10 5 L0 10 z" fill="currentColor" />
                 </marker>
               </defs>
-              {shown.map((sp) => {
-                const [[x0, y0], [x1, y1]] = sp.arrow(G, arrowVars);
-                const dx = (x1 - x0) * G.Wd;
-                const dy = (y1 - y0) * G.Hd;
+              {placed.map(({ sp, x0, y0, x1, y1 }) => {
+                const dx = x1 - x0;
+                const dy = y1 - y0;
                 const len = Math.hypot(dx, dy);
                 const cls = playing === sp.id ? "on" : playing ? "dim" : "";
                 if (len < 1) {
                   return (
                     <g key={sp.id} className={cls}>
-                      <circle className="ring" cx={x0 * G.Wd} cy={y0 * G.Hd} r={13} />
+                      <circle className="ring" cx={x0} cy={y0} r={13} />
                     </g>
                   );
                 }
@@ -1343,12 +1443,12 @@ export default function Show({ full = false }: { full?: boolean }) {
                 const n = sp.fingers ?? 1;
                 return (
                   <g key={sp.id} className={cls}>
-                    <line x1={x0 * G.Wd} y1={y0 * G.Hd} x2={x1 * G.Wd} y2={y1 * G.Hd} markerEnd="url(#show-head)" />
+                    <line x1={x0} y1={y0} x2={x1} y2={y1} markerEnd="url(#show-head)" />
                     {Array.from({ length: n }, (_, i) => (
                       <circle
                         key={i}
-                        cx={x0 * G.Wd + nx * (i - (n - 1) / 2) * 16}
-                        cy={y0 * G.Hd + ny * (i - (n - 1) / 2) * 16}
+                        cx={x0 + nx * (i - (n - 1) / 2) * 16}
+                        cy={y0 + ny * (i - (n - 1) / 2) * 16}
                         r={5}
                       />
                     ))}
@@ -1357,10 +1457,9 @@ export default function Show({ full = false }: { full?: boolean }) {
               })}
             </svg>
 
-            {shown.map((sp) => {
-              const [[x0, y0], [x1, y1]] = sp.arrow(G, arrowVars);
-              const dx = (x1 - x0) * G.Wd;
-              const dy = (y1 - y0) * G.Hd;
+            {placed.map(({ sp, x0, y0, x1, y1 }) => {
+              const dx = x1 - x0;
+              const dy = y1 - y0;
               const side = sp.pill ?? "tip";
               let dir: Side;
               let p: Pt;
@@ -1376,7 +1475,7 @@ export default function Show({ full = false }: { full?: boolean }) {
                 <button
                   key={sp.id}
                   className={`show-spot${playing === sp.id ? " on" : ""}`}
-                  style={pillAt(G, p[0] * G.Wd, p[1] * G.Hd, dir, sp.label)}
+                  style={pillAt(G, p[0], p[1], dir, sp.label)}
                   aria-label={`${sp.label}: ${sp.caption}`}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1389,7 +1488,7 @@ export default function Show({ full = false }: { full?: boolean }) {
             })}
 
             {sm.keys && (
-              <div className={`show-press${sm.keys.down ? " down" : ""}`} style={{ opacity: sm.keys.alpha }}>
+              <div className={`show-press${sm.keys.down ? " down" : ""}`} aria-hidden="true" style={{ opacity: sm.keys.alpha }}>
                 {sm.keys.text.split("+").map((k) => (
                   <kbd key={k}>{k}</kbd>
                 ))}
@@ -1403,6 +1502,7 @@ export default function Show({ full = false }: { full?: boolean }) {
                   <span
                     key={i}
                     className="show-finger"
+                    aria-hidden="true"
                     style={{
                       left: finger.x * G.Wd - finger.dy * off,
                       top: finger.y * G.Hd + finger.dx * off,
@@ -1420,9 +1520,9 @@ export default function Show({ full = false }: { full?: boolean }) {
       </div>
 
       <div className="show-foot">
-        <div className="show-caption" aria-live="polite">
+        <div className="show-caption">
           <h3>{scene.title}</h3>
-          <p>{caption ?? scene.text}</p>
+          <p aria-live="polite">{caption ?? scene.text}</p>
           <p className="show-keys">
             <span>Tap a label on the screen, or a key here.</span>
             {scene.keys.map((k) => (

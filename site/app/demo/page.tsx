@@ -5,7 +5,7 @@ import Show from "@/components/show/Show";
 
 export const metadata: Metadata = {
   title: "See it move",
-  description: "subline drawn plain: hover or tap an arrow and the shell shows what it does.",
+  description: "subline drawn plain: tap a label and the shell shows what it does.",
 };
 
 export default function DemoPage() {
