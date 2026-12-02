@@ -487,7 +487,7 @@ mod tests {
 
     use super::*;
 
-    /// The site's `/try` page plays the shell from this: the keys, the defaults it reads and
+    /// The site's `/try` and `/demo` pages play the shell from this: the keys, the defaults it reads and
     /// the tour. `SUBLINE_SITE_DATA=write` writes it.
     #[test]
     fn the_sites_shell_data_is_current() {
@@ -501,6 +501,7 @@ mod tests {
             "shell.",
             "dock.",
             "gestures.",
+            "moves.",
         ];
         let knobs = |lang| {
             let schema: serde_json::Value =

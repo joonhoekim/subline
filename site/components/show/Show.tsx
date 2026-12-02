@@ -27,14 +27,6 @@ function keyOf(action: string): string | null {
   return found ? keyName(found[0]) : null;
 }
 
-/** A numbered family's keys (grid:1 … grid:9) as one, "Super+1–9". */
-function familyKey(prefix: string): string | null {
-  const all = BINDINGS.filter(([, a]) => a.startsWith(`${prefix}:`));
-  if (!all.length) return null;
-  const first = all[0][0].split("+");
-  const last = all[all.length - 1][0].split("+").at(-1);
-  return keyName([...first.slice(0, -1), `${first.at(-1)}–${last}`].join("+"));
-}
 
 // ---------- edges ----------
 
@@ -104,8 +96,14 @@ const OMEGA = num("gesture.spring_omega");
 const OVERVIEW_ZOOM = num("overview.zoom");
 /** Slower than the shell's spring, so a window crossing to another grid can be followed by eye. */
 const SLOW: Partial<Record<string, number>> = { sent: 7, grid: 12 };
+/** Not animated: which app the third tile is. */
+const SNAP = new Set<string>(["third"]);
+/** The shares cycle-split steps the focused tile through, as the layout crate has them. */
+const SHARES = [1 / 3, 1 / 2, 2 / 3];
+const MAP_ON = DEFAULTS["moves.map"] === true;
+const MAP_MS = num("moves.map_ms");
 
-const KEYS = ["cx", "cy", "zoom", "dock", "home", "notif", "control", "osk", "aw", "bh", "drawer", "grid", "sent"] as const;
+const KEYS = ["cx", "cy", "zoom", "dock", "home", "notif", "control", "osk", "aw", "bh", "drawer", "grid", "sent", "third"] as const;
 type Key = (typeof KEYS)[number];
 type Vars = Record<Key, number>;
 /** What a new scene closes; the grids and their windows stay. */
@@ -126,6 +124,7 @@ const BASE: Vars = {
   drawer: 0,
   grid: 0,
   sent: 0,
+  third: 0,
 };
 
 const APPS: Record<string, { name: string; hue: number }> = {
@@ -277,7 +276,8 @@ interface Scene {
   name: string;
   title: string;
   text: string;
-  keys: [string | null, string][];
+  /** What the keys do here, each a button on the page: a browser cannot take Super. */
+  keys: Press[];
   zones?: "top" | "all";
   spots: Spot[];
 }
@@ -358,6 +358,23 @@ const circle = (G: Geo): Pt => {
 };
 const hideButton = (G: Geo): Pt => px(G, G.dgap + G.dw - 22, G.T + G.dgap + 16);
 const dockMiddle = (G: Geo): Pt => px(G, G.W * 0.5, G.T + G.H - 10 - G.dockH * 0.5);
+const inMiddle = (v: Vars) => v.grid < 0.5 && v.cx === BASE.cx && v.cy === BASE.cy;
+
+interface Press {
+  action: string;
+  text: string;
+  label: string;
+  set: (v: Vars) => Partial<Vars> | null;
+  note?: string;
+}
+const press = (action: string, what: string, set: Press["set"], note?: string): Press => ({
+  action,
+  text: keyOf(action) ?? action,
+  label: what,
+  set,
+  note,
+});
+
 const calm = (v: Vars) => PASSING.every((k) => v[k] < 0.5);
 
 const SCENES: Scene[] = [
@@ -367,13 +384,10 @@ const SCENES: Scene[] = [
     title: "A grid of screens",
     text: `The screen is one cell of a ${ROWS}×${COLS} grid. Each cell keeps its own windows; you move between cells, not between windows piled on top of each other.`,
     keys: [
-      [
-        ["focus-left", "focus-right", "focus-up", "focus-down"]
-          .map((a) => keyOf(a)?.split("+").at(-1))
-          .join("/")
-          .replace(/^/, "Super+"),
-        "Move between cells",
-      ],
+      press("focus-left", "Cell to the left", (v) => (v.cx > 0 ? { cx: v.cx - 1 } : null)),
+      press("focus-right", "Cell to the right", (v) => (v.cx < COLS - 1 ? { cx: v.cx + 1 } : null)),
+      press("focus-up", "Cell above", (v) => (v.cy > 0 ? { cy: v.cy - 1 } : null)),
+      press("focus-down", "Cell below", (v) => (v.cy < ROWS - 1 ? { cy: v.cy + 1 } : null)),
     ],
     spots: [
       swipe("left", 1, 0, "Swipe left"),
@@ -388,8 +402,8 @@ const SCENES: Scene[] = [
     title: "See every cell at once",
     text: "Pull down from the top-left and the cell steps back into the overview; pull further and the whole grid fits. The zoom follows the finger, so you can stop anywhere.",
     keys: [
-      [keyOf("overview"), label("overview")],
-      [keyOf("overview-whole"), label("overview-whole")],
+      press("overview", label("overview"), (v) => ({ zoom: v.zoom > 0.5 && v.zoom < 1.5 ? 0 : 1 })),
+      press("overview-whole", label("overview-whole"), (v) => ({ zoom: v.zoom > 1.5 ? 0 : 2 })),
     ],
     zones: "top",
     spots: [
@@ -419,8 +433,14 @@ const SCENES: Scene[] = [
     title: "Windows split the cell",
     text: "Nothing floats. A new window splits the window you are in, and you drag the seam to share the space. The other cells stay exactly as they were.",
     keys: [
-      [keyOf("terminal"), label("terminal")],
-      [keyOf("cycle-split"), label("cycle-split")],
+      press("terminal", label("terminal"), (v) => (inMiddle(v) && v.bh > 0.99 && v.sent < 0.5 ? { bh: 0.5, third: 1 } : null)),
+      press("cycle-split", label("cycle-split"), (v) => {
+        if (!inMiddle(v)) return null;
+        const next = (share: number) => SHARES.find((x) => x > share + 1e-6) ?? SHARES[0];
+        // The focused tile is the one opened last: the third under Notes, else Notes beside Browser.
+        if (v.bh < 0.99) return { bh: 1 - next(1 - v.bh) };
+        return v.sent < 0.5 ? { aw: 1 - next(1 - v.aw) } : null;
+      }),
     ],
     spots: [
       {
@@ -428,25 +448,25 @@ const SCENES: Scene[] = [
         label: "Open an app",
         arrow: fixed(bottom),
         caption: "Open an app from the dock: it takes half of the focused window.",
-        when: (v) => v.bh > 0.99 && v.sent < 0.5 && v.cx === BASE.cx && v.cy === BASE.cy && v.grid < 0.5,
+        when: (v) => v.bh > 0.99 && v.sent < 0.5 && inMiddle(v),
         steps: () => [
           drag(bottom[0], bottom[1], 380, { dock: 1 }),
           lift({ dock: 1 }, 300),
-          tap(dockIcon, { dock: 0, bh: 0.5 }),
+          tap(dockIcon, { dock: 0, bh: 0.5, third: 0 }),
         ],
       },
       {
         id: "seam",
         label: "Drag the seam",
         arrow: (_G, v) => [
-          [v.aw, 0.55],
-          [v.aw < 0.6 ? 0.68 : 0.5, 0.55],
+          [v.aw, 0.3],
+          [v.aw < 0.6 ? 0.68 : 0.5, 0.3],
         ],
         caption: "Drag the seam between two tiles: both follow the finger.",
-        when: (v) => (v.sent < 0.5 || v.bh < 0.99) && v.cx === BASE.cx && v.cy === BASE.cy && v.grid < 0.5,
+        when: (v) => (v.sent < 0.5 || v.bh < 0.99) && inMiddle(v),
         steps: (_G, v) => {
           const to = v.aw < 0.6 ? 0.68 : 0.5;
-          return [drag([v.aw, 0.55], [to, 0.55], 750, { aw: to }), lift({ aw: to })];
+          return [drag([v.aw, 0.3], [to, 0.3], 750, { aw: to }), lift({ aw: to })];
         },
       },
     ],
@@ -457,8 +477,14 @@ const SCENES: Scene[] = [
     title: "More than one grid",
     text: "A display can hold several grids, one shown at a time. The top bar draws each one small beside its number; tap a number, or press Super and the number.",
     keys: [
-      [familyKey("grid"), "Show grid N"],
-      [familyKey("send-to-grid"), "Send the window to grid N"],
+      press("grid:1", "Grid 1", (v) => (v.grid > 0.5 ? { grid: 0 } : null)),
+      press("grid:2", "Grid 2", (v) => (v.grid < 0.5 ? { grid: 1 } : null)),
+      press(
+        "send-to-grid:2",
+        "Send Notes to grid 2",
+        (v) => (inMiddle(v) && v.sent < 0.5 && v.bh > 0.99 ? { sent: 1 } : null),
+        "The focused window goes to grid 2 and you stay here, ready to send another. Settings can make you follow it.",
+      ),
     ],
     spots: [
       {
@@ -479,16 +505,6 @@ const SCENES: Scene[] = [
         when: (v) => v.grid > 0.5,
         steps: (G) => [tap(gridTag(G, 0), { grid: 0 })],
       },
-      {
-        id: "send",
-        label: "Send Notes to grid 2",
-        arrow: point([0.75, 0.55]),
-        pill: "d",
-        caption:
-          "The send key moves the focused window to grid 2 and you stay here, ready to send another. Settings can make you follow it.",
-        when: (v) => v.grid < 0.5 && v.sent < 0.5 && v.cx === BASE.cx && v.cy === BASE.cy,
-        steps: () => [keys(keyOf("send-to-grid:2") ?? "Super+Ctrl+2", { sent: 1 })],
-      },
     ],
   },
   {
@@ -497,8 +513,8 @@ const SCENES: Scene[] = [
     title: "As far as you pull",
     text: "One swipe from the bottom edge has stages: a short pull shows the dock, a long one opens home. Where you let go decides. The circle at the top-left also opens home.",
     keys: [
-      [keyOf("toggle-dock"), label("toggle-dock")],
-      [keyOf("home"), label("home")],
+      press("toggle-dock", label("toggle-dock"), (v) => ({ dock: v.dock > 0.5 ? 0 : 1, home: 0 })),
+      press("home", label("home"), (v) => ({ home: v.home > 0.5 ? 0 : 1, dock: 0 })),
     ],
     spots: [
       {
@@ -535,10 +551,9 @@ const SCENES: Scene[] = [
     title: "Twelve places to start",
     text: "Each of the four edges has three zones, and each zone can hold its own action. A free zone can hold a drawer: an app kept outside the grid that slides out over your work and back.",
     keys: [
-      [keyOf("notifications"), label("notifications")],
-      [keyOf("control-center"), label("control-center")],
-      [keyOf("toggle-drawer"), "Drawer"],
-      [keyOf("send-to-drawer"), "Put the window in a drawer"],
+      press("notifications", label("notifications"), (v) => ({ notif: v.notif > 0.5 ? 0 : 1, control: 0 })),
+      press("control-center", label("control-center"), (v) => ({ control: v.control > 0.5 ? 0 : 1, notif: 0 })),
+      press("toggle-drawer", "Drawer", (v) => ({ drawer: v.drawer > 0.5 ? 0 : 1 })),
     ],
     zones: "all",
     spots: [
@@ -700,6 +715,8 @@ export default function Show({ full = false }: { full?: boolean }) {
     play: null as Play | null,
     finger: null as Finger | null,
     keys: null as { text: string; alpha: number; down: boolean } | null,
+    /** The move map: how much it shows, whether it is up, and since when the screen rests. */
+    map: { alpha: 0, up: false, rest: null as number | null },
   });
 
   const scene = SCENES[sceneAt];
@@ -744,6 +761,21 @@ export default function Show({ full = false }: { full?: boolean }) {
     };
     setCaption(spot.caption);
   }, []);
+
+  const pressKey = (k: Press) => {
+    const set = k.set(sim.current.target);
+    if (!set) return;
+    start({
+      id: `key:${k.action}`,
+      label: k.label,
+      arrow: () => [
+        [0, 0],
+        [0, 0],
+      ],
+      caption: k.note ?? `${k.text}: ${k.label}.`,
+      steps: () => [keys(k.text, set, 800)],
+    });
+  };
 
   const quiet = () => {
     const s = sim.current;
@@ -871,6 +903,10 @@ export default function Show({ full = false }: { full?: boolean }) {
       }
       for (const k of KEYS) {
         if (held.has(k)) continue;
+        if (SNAP.has(k)) {
+          s.cur[k] = s.target[k];
+          continue;
+        }
         const w = SLOW[k] ?? OMEGA;
         const d = s.cur[k] - s.target[k];
         const e = Math.exp(-w * dt);
@@ -878,6 +914,18 @@ export default function Show({ full = false }: { full?: boolean }) {
         s.cur[k] = s.target[k] + (d + c * dt) * e;
         s.vel[k] = (s.vel[k] - w * c * dt) * e;
       }
+      const moving = (["cx", "cy", "grid"] as Key[]).some(
+        (k) => held.has(k) || Math.abs(s.cur[k] - s.target[k]) > 0.002 || Math.abs(s.vel[k]) > 0.02,
+      );
+      const m = s.map;
+      if (moving) {
+        m.up = true;
+        m.rest = null;
+      } else if (m.up) {
+        m.rest ??= now;
+        if (now - m.rest > MAP_MS) m.up = false;
+      }
+      m.alpha = clamp(m.alpha + (m.up ? dt / 0.12 : -dt / 0.25));
       setFrame((f) => (f + 1) % 1_000_000);
     };
     raf = requestAnimationFrame(tick);
@@ -931,13 +979,74 @@ export default function Show({ full = false }: { full?: boolean }) {
       return [
         box("a", "browser", 0, 0, mid.aw, 1),
         v.sent < 0.02 ? box("b", "notes", mid.aw, 0, 1 - mid.aw, mid.bh) : null,
-        box("c", "files", mid.aw, mid.bh, 1 - mid.aw, 1 - mid.bh, clamp(mid.files * 6)),
+        box("c", v.third > 0.5 ? "terminal" : "files", mid.aw, mid.bh, 1 - mid.aw, 1 - mid.bh, clamp(mid.files * 6)),
       ];
     }
     const apps = [...GRIDS[g][cell]];
     if (g === 1 && cell === HOME_CELL && v.sent > 0.98) apps.push("notes");
     if (!apps.length) return <div className="show-empty">Empty cell</div>;
     return apps.map((a, i) => box(a, a, i / apps.length, 0, 1 / apps.length, 1));
+  };
+
+  /** What a cell holds, for the maps. */
+  const holds = (g: number, i: number): string[] => {
+    if (g === 0 && i === HOME_CELL) {
+      return ["browser", ...(v.sent < 0.5 ? ["notes"] : []), ...(v.bh < 0.99 ? [v.third > 0.5 ? "terminal" : "files"] : [])];
+    }
+    return [...GRIDS[g][i], ...(g === 1 && i === HOME_CELL && v.sent > 0.5 ? ["notes"] : [])];
+  };
+
+  /** The shell's move map: the grid's number and its cells, the lit one where the screen is. */
+  const moveMap = () => {
+    const k = clamp(Math.min(G.W, G.H) / 700, 0.55, 1);
+    const cw = 34 * k;
+    const ch = Math.max(4, cw / (G.W / G.H));
+    const gap = 5 * k;
+    const pad = 14 * k;
+    const numW = 26 * k;
+    const mapW = COLS * cw + (COLS - 1) * gap;
+    const mapH = ROWS * ch + (ROWS - 1) * gap;
+    const w = 2 * pad + numW + 8 * k + mapW;
+    const h = 2 * pad + Math.max(mapH, 30 * k);
+    const left = (G.W - w) / 2;
+    const top = G.T + 0.82 * G.H - h;
+    const x0 = pad + numW + 8 * k;
+    const y0 = (h - mapH) / 2;
+    const lx = clamp(v.cx, 0, COLS - 1);
+    const ly = clamp(v.cy, 0, ROWS - 1);
+    return (
+      <div
+        className="show-movemap"
+        style={{ left, top, width: w, height: h, opacity: sm.map.alpha, borderRadius: 14 * k }}
+        aria-hidden="true"
+      >
+        <b style={{ left: pad, width: numW, fontSize: 22 * k }}>{currentGrid + 1}</b>
+        {GRIDS[currentGrid].map((_, i) => (
+          <span
+            key={i}
+            style={{
+              left: x0 + (i % COLS) * (cw + gap),
+              top: y0 + Math.floor(i / COLS) * (ch + gap),
+              width: cw,
+              height: ch,
+              gap: Math.max(1, k * 1.5),
+            }}
+          >
+            {holds(currentGrid, i).map((a) => (
+              <i key={a} />
+            ))}
+          </span>
+        ))}
+        <em
+          style={{
+            left: x0 + lx * (cw + gap) - 2,
+            top: y0 + ly * (ch + gap) - 2,
+            width: cw + 4,
+            height: ch + 4,
+          }}
+        />
+      </div>
+    );
   };
 
   /** Notes on its way to grid 2's small grid in the top bar. */
@@ -1202,6 +1311,8 @@ export default function Show({ full = false }: { full?: boolean }) {
               </div>
             )}
 
+            {MAP_ON && sm.map.alpha > 0.01 && moveMap()}
+
             <svg className="show-arrows" viewBox={`0 0 ${G.Wd} ${G.Hd}`} aria-hidden="true">
               <defs>
                 <marker
@@ -1311,67 +1422,21 @@ export default function Show({ full = false }: { full?: boolean }) {
       </div>
 
       <div className="show-foot">
-        <figure className="show-mini">
-          <figcaption>Where you are</figcaption>
-          <div className="show-mini-grids">
-            {GRIDS.map((cells, g) => {
-              const on = 1 - clamp(Math.abs(v.grid - g));
-              return (
-                <div key={g} className={`show-mini-grid${g === currentGrid ? " on" : ""}`}>
-                  <div className="show-mini-box" style={{ aspectRatio: `${G.gw} / ${G.gh}` }}>
-                    {cells.map((apps, i) => {
-                      const list =
-                        g === 0 && i === HOME_CELL
-                          ? ["browser", ...(v.sent < 0.5 ? ["notes"] : []), ...(v.bh < 0.99 ? ["files"] : [])]
-                          : [...apps, ...(g === 1 && i === HOME_CELL && v.sent > 0.5 ? ["notes"] : [])];
-                      return (
-                        <span
-                          key={i}
-                          style={{
-                            left: `${((i % COLS) * (G.W + G.g) * 100) / G.gw}%`,
-                            top: `${(Math.floor(i / COLS) * (G.H + G.g) * 100) / G.gh}%`,
-                            width: `${(G.W * 100) / G.gw}%`,
-                            height: `${(G.H * 100) / G.gh}%`,
-                          }}
-                        >
-                          {list.map((a) => (
-                            <i key={a} style={{ ["--hue" as string]: APPS[a].hue }} />
-                          ))}
-                        </span>
-                      );
-                    })}
-                    {on > 0.01 && (
-                      <b
-                        className="show-mini-view"
-                        style={{
-                          left: `${((cam.x - G.W / 2 / cam.s) * 100) / G.gw}%`,
-                          top: `${((cam.y - G.H / 2 / cam.s) * 100) / G.gh}%`,
-                          width: `${(G.W / cam.s / G.gw) * 100}%`,
-                          height: `${(G.H / cam.s / G.gh) * 100}%`,
-                          opacity: on,
-                        }}
-                      />
-                    )}
-                  </div>
-                  <small>Grid {g + 1}</small>
-                </div>
-              );
-            })}
-          </div>
-        </figure>
-
         <div className="show-caption" aria-live="polite">
           <h3>{scene.title}</h3>
           <p>{caption ?? scene.text}</p>
           <p className="show-keys">
-            <span>Tap a label on the screen.</span>
-            {scene.keys
-              .filter((k): k is [string, string] => k[0] !== null)
-              .map(([k, what]) => (
-                <span key={what}>
-                  <kbd>{k}</kbd> {what}
-                </span>
-              ))}
+            <span>Tap a label on the screen, or a key here.</span>
+            {scene.keys.map((k) => (
+              <button
+                key={k.action}
+                className="show-key"
+                disabled={!!sm.play || k.set(sm.target) === null}
+                onClick={() => pressKey(k)}
+              >
+                <kbd>{k.text}</kbd> {k.label}
+              </button>
+            ))}
             <button className="show-again" onClick={startOver}>
               ↺ Start over
             </button>

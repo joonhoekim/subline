@@ -581,6 +581,15 @@
     "grid.rows": 3.0,
     "grid.send_follows": false,
     "grid.start": "default",
+    "moves.carry": true,
+    "moves.curve": "0.3, 0, 0.2, 1",
+    "moves.duration_ms": 240.0,
+    "moves.easing": "spring",
+    "moves.edge_glow": true,
+    "moves.grid_fade": true,
+    "moves.map": true,
+    "moves.map_ms": 300.0,
+    "moves.zoom": 0.1,
     "overview.all_displays": true,
     "overview.empty_style": "translucent",
     "overview.esc": true,
@@ -838,6 +847,42 @@
     "grid.start": {
       "en": "Starting Cell",
       "ko": "시작 칸"
+    },
+    "moves.carry": {
+      "en": "Carried Window Stays Put",
+      "ko": "데려가는 창은 제자리에"
+    },
+    "moves.curve": {
+      "en": "Custom Move Curve",
+      "ko": "이동 곡선(직접)"
+    },
+    "moves.duration_ms": {
+      "en": "Move Time",
+      "ko": "이동 시간"
+    },
+    "moves.easing": {
+      "en": "Move Curve",
+      "ko": "이동 곡선"
+    },
+    "moves.edge_glow": {
+      "en": "Light the Edge at the End",
+      "ko": "끝에서 가장자리 빛"
+    },
+    "moves.grid_fade": {
+      "en": "Blend Between Grids",
+      "ko": "격자 바꿀 때 겹쳐 보이기"
+    },
+    "moves.map": {
+      "en": "Move Map",
+      "ko": "이동 지도"
+    },
+    "moves.map_ms": {
+      "en": "Move Map Time",
+      "ko": "이동 지도 시간"
+    },
+    "moves.zoom": {
+      "en": "Draw Back While Moving",
+      "ko": "이동할 때 물러나기"
     },
     "overview.all_displays": {
       "en": "Overview on All Displays",
