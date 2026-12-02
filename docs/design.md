@@ -48,7 +48,7 @@ subline은 터치 우선 리눅스 데스크톱 환경이다. 컴포지터, 창 
 **셸 화면**
 
 - [상단 바](design/top-bar.md)
-- [알림 패널](design/notifications.md): 알림, 탭(달력, 시스템, 미디어, 트레이, 타이머, 파일), 진행 중 띠
+- [알림 센터](design/notifications.md): 알림, 탭(달력, 시스템, 미디어, 트레이, 타이머, 파일), 진행 중 띠
 - [control center](design/control-center.md): 타일과 자세히, 전원 메뉴
 - [하단 엣지와 독](design/bottom-edge.md)
 - [홈](design/home.md): 런처, 검색, 명령 팔레트, 빈 칸

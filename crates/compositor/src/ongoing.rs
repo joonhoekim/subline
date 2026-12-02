@@ -1,4 +1,4 @@
-//! What is under way, as the notifications panel's strip, the timer tab and the top bar's chip
+//! What is under way, as the notification center's strip, the timer tab and the top bar's chip
 //! show it: the rows, how their times read, and when what they read next changes.
 
 use std::time::{Duration, Instant};

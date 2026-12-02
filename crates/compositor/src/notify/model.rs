@@ -391,7 +391,7 @@ pub(super) enum Chosen {
     Note(u32),
 }
 
-/// A display's notification panel as it is shown and touched there.
+/// A display's notification center as it is shown and touched there.
 #[derive(Default)]
 pub struct NotesView {
     /// On the panel, or on the banner where the banner is.

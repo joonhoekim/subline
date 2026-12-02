@@ -1,4 +1,4 @@
-//! The notifications panel's tabs: 알림, 달력, 타이머, 시스템, 미디어, 파일, 트레이. A 952x1520 portrait display at scale 1:
+//! The notification center's tabs: 알림, 달력, 타이머, 시스템, 미디어, 파일, 트레이. A 952x1520 portrait display at scale 1:
 //! the panel is 504 wide from x 224, its top at 38, and its tab header 44 tall.
 
 mod common;

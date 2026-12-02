@@ -294,16 +294,16 @@ pub struct ShellState {
     /// Each display, the main one first, with the grid it shows.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displays: Vec<DisplayGrid>,
-    /// The notifications panel's tab on the focused display, kept while it is closed:
+    /// The notification center's tab on the focused display, kept while it is closed:
     /// "notifications", "calendar", "timer", "monitor", "media", "files" or "tray".
     #[serde(default)]
     pub panel_tab: String,
-    /// The notifications panel's tabs while it is open on the focused display, by their names
+    /// The notification center's tabs while it is open on the focused display, by their names
     /// as `panel_tab` gives them, each as much of it as is in sight where the header scrolls
     /// (one out of sight is left out); none while it has one tab.
     #[serde(default)]
     pub panel_tabs: Vec<ButtonRect>,
-    /// The strip of what is under way on the open notifications panel: each row by its kind
+    /// The strip of what is under way on the open notification center: each row by its kind
     /// and id ("timer:3", "stopwatch", "recording", "progress:12"), its buttons after it
     /// ("timer:3:pause", "resume", "end", "stop", "action"), and "more".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -318,7 +318,7 @@ pub struct ShellState {
     /// The files tab while it shows on the open panel: its rows in sight and its menu's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel_files: Option<PanelFilesState>,
-    /// The notifications panel on the focused display while it is out, x, y, width, height from
+    /// The notification center on the focused display while it is out, x, y, width, height from
     /// the display's corner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel_rect: Option<[i32; 4]>,

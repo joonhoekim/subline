@@ -1,4 +1,4 @@
-//! The notifications panel's tabs: which there are, and their header.
+//! The notification center's tabs: which there are, and their header.
 
 use std::time::Instant;
 
@@ -14,7 +14,7 @@ use crate::theme::{SPACE_L, SPACE_M, SPACE_S};
 use crate::{look::pal, theme::FONT};
 use crate::{motion::Scroller, render::ShellElement, surfaces::Cx, text::Paint};
 
-/// A tab of the notifications panel.
+/// A tab of the notification center.
 pub(super) struct Tab {
     pub page: PageId,
     pub title: fn() -> String,
@@ -40,7 +40,7 @@ impl PageId {
     }
 }
 
-/// The pages a panel holds, in order. The notifications panel's other tabs can be turned off.
+/// The pages a panel holds, in order. The notification center's other tabs can be turned off.
 pub(super) fn tabs(settings: &subline_config::Settings, kind: PanelKind) -> Vec<PageId> {
     match kind {
         PanelKind::ControlCenter => vec![PageId::ControlCenter],

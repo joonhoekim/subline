@@ -1,4 +1,4 @@
-//! What is under way, pinned above the notifications panel's tabs: a strip of rows for the
+//! What is under way, pinned above the notification center's tabs: a strip of rows for the
 //! recording, the timers, the stopwatch and the notifications telling their progress.
 
 mod common;
@@ -293,7 +293,7 @@ fn chip(c: &Compositor) -> Option<subline_ipc::ButtonRect> {
 }
 
 /// The top bar's chip reads the first thing under way but the recording, keeps its width as
-/// the time goes and as more come, and opens the notifications panel on the tab it keeps.
+/// the time goes and as more come, and opens the notification center on the tab it keeps.
 #[test]
 fn the_chip_keeps_its_width_and_opens_the_panel() {
     let c = Compositor::start("952x1520");

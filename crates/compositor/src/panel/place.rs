@@ -6,7 +6,7 @@ use super::tabs::{header_h, tabs};
 use super::{PageId, PageKit, Panel, PanelKind};
 use crate::{motion::Reveal, surfaces::Cx, text::Paint};
 
-/// How tall the page of the notifications panel may grow under a `header` that tall.
+/// How tall the page of the notification center may grow under a `header` that tall.
 pub(super) fn page_max_h(cx: &Cx, header: i32) -> i32 {
     (cx.viewport.size.h - cx.insets.top - crate::notify::LIST_PAD * 3 / 2 - header).max(0)
 }

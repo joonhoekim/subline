@@ -96,7 +96,7 @@ def top_bar(f):
     for k in range(4):
         f.rect(112 + k * 4.5, cy - 1.5, 3, 3, "f-fill", 0.8)
     f.rect(130, cy - 1.6, 8, 3.2, "f-paper", 0.8)
-    labels = [f.t("오버뷰", "overview"), f.t("알림 패널", "notifications"), "control center"]
+    labels = [f.t("오버뷰", "overview"), f.t("알림 센터", "notifications"), "control center"]
     for i, label in enumerate(labels):
         cx = 4 + zone * (i + 0.5)
         f.arrow(f"M{cx} 21 V34")

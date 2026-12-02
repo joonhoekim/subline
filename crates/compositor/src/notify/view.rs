@@ -376,13 +376,13 @@ where
     elements
 }
 
-/// The notifications panel takes this much of the display's logical width, within
+/// The notification center takes this much of the display's logical width, within
 /// `notes_width`'s bounds.
 const PANEL_SHARE: f64 = 0.4;
-/// The widest the notifications panel grows: a card's line no longer than this reads.
+/// The widest the notification center grows: a card's line no longer than this reads.
 const PANEL_MAX_W: i32 = 720;
 
-/// A card's width in the notifications panel on a display showing `view`.
+/// A card's width in the notification center on a display showing `view`.
 pub(super) fn note_w(view: Rectangle<i32, Logical>) -> i32 {
     notes_width(view) - 2 * LIST_PAD
 }
@@ -392,7 +392,7 @@ pub(super) fn banner_w(view: Rectangle<i32, Logical>) -> i32 {
     NOTE_W.min(view.size.w - 2 * LIST_PAD)
 }
 
-/// The notifications panel's width on a display showing `view`, which its other tabs share:
+/// The notification center's width on a display showing `view`, which its other tabs share:
 /// `PANEL_SHARE` of the logical width (what `display.scale` leaves), from a card of `NOTE_W`
 /// to `PANEL_MAX_W`, and never wider than the display.
 pub fn notes_width(view: Rectangle<i32, Logical>) -> i32 {

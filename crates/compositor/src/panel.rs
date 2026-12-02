@@ -48,7 +48,7 @@ pub enum PanelKind {
     Clipboard,
 }
 
-/// What a panel shows. The notifications panel holds its pages as tabs.
+/// What a panel shows. The notification center holds its pages as tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PageId {
     #[default]
@@ -185,7 +185,7 @@ pub struct Panel {
     reveal: Reveal,
     /// Called while the other kind is out: it comes once that one has gone in.
     next: Option<(PanelKind, f64)>,
-    /// The notifications panel's tab, kept while it is away.
+    /// The notification center's tab, kept while it is away.
     pub tab: PageId,
     /// Where the tabs stand, counted in tabs from the first: whole at rest, between while they
     /// follow a finger or spring into place.
@@ -340,7 +340,7 @@ impl Panel {
         self.kind.map(|kind| self.page_of(kind))
     }
 
-    /// The notifications panel is out with `index` of its tabs in sight, still or sliding.
+    /// The notification center is out with `index` of its tabs in sight, still or sliding.
     fn sees(&self, index: Option<usize>, now: Instant) -> bool {
         self.shown(PanelKind::Notifications)
             && index.is_some_and(|i| (self.slide.value(now) - i as f64).abs() < 1.0)
@@ -501,7 +501,7 @@ impl Panel {
         }
     }
 
-    /// The notifications panel's tab `page` is in sight, of `tabs`.
+    /// The notification center's tab `page` is in sight, of `tabs`.
     pub fn sees_page(&self, tabs: &[PageId], page: PageId, now: Instant) -> bool {
         self.sees(tabs.iter().position(|t| *t == page), now)
     }
@@ -516,14 +516,14 @@ impl Panel {
         }
     }
 
-    /// The notifications panel opened on its notifications, as from their count in the top bar.
+    /// The notification center opened on its notifications, as from their count in the top bar.
     pub fn open_notifications(&mut self, now: Instant, omega: f64) {
         self.tab = PageId::Notifications;
         self.slide = Slide::at(0.0);
         self.settle(PanelKind::Notifications, true, now, omega);
     }
 
-    /// The notifications panel opened on `page`, the tab at `index`.
+    /// The notification center opened on `page`, the tab at `index`.
     pub fn open_tab(&mut self, page: PageId, index: usize, now: Instant, omega: f64) {
         self.tab = page;
         self.slide = Slide::at(index as f64);

@@ -19,7 +19,7 @@ impl Subline {
         tabs(&self.settings, kind)
     }
 
-    /// The notifications panel's tabs, for IPC: where each is on the display at hand.
+    /// The notification center's tabs, for IPC: where each is on the display at hand.
     pub fn panel_tabs_state(&mut self) -> Vec<subline_ipc::ButtonRect> {
         let Some(here) = self
             .here_at_hand()
@@ -57,7 +57,7 @@ impl Subline {
         })
     }
 
-    /// The notifications panel at hand while it is out, from the display's corner, for IPC.
+    /// The notification center at hand while it is out, from the display's corner, for IPC.
     pub fn panel_rect_state(&mut self) -> Option<[i32; 4]> {
         let here = self.here_at_hand()?;
         self.with_panel(&here, false, |panel, cx, kit, paint, _| {
@@ -67,7 +67,7 @@ impl Subline {
         })
     }
 
-    /// The strip's rows and buttons on the open notifications panel at hand, for IPC.
+    /// The strip's rows and buttons on the open notification center at hand, for IPC.
     pub fn panel_ongoing_state(&mut self) -> Vec<subline_ipc::ButtonRect> {
         let Some(here) = self
             .here_at_hand()
@@ -291,13 +291,13 @@ impl Subline {
         self.with_panel_here(|panel, cx, kit, paint| panel.reveal_at(kind, cx, kit, paint, y))
     }
 
-    /// The notifications panel opened on its notifications, as from their count in the top bar.
+    /// The notification center opened on its notifications, as from their count in the top bar.
     pub fn panel_open_notifications(&mut self) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         self.desk_mut().shell.panel.open_notifications(now, omega);
     }
 
-    /// The notifications panel opened on `page`, if it has that tab.
+    /// The notification center opened on `page`, if it has that tab.
     pub fn panel_open_tab(&mut self, page: PageId) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let Some(index) = self

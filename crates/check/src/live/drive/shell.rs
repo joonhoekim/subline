@@ -76,7 +76,7 @@ impl Live {
             "edge-top-center",
             g::edge(screen, Edge::Top, 0.5, 80.0, 120, 0),
         )?;
-        self.until("the notifications panel", Duration::from_secs(3), |s| {
+        self.until("the notification center", Duration::from_secs(3), |s| {
             s.state().ok().filter(|st| st.notifications)
         })?;
         self.settle();

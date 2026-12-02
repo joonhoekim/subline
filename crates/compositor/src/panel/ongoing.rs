@@ -1,4 +1,4 @@
-//! The strip of what is under way, pinned above the notifications panel's tab header on every
+//! The strip of what is under way, pinned above the notification center's tab header on every
 //! tab: its rows and their buttons, the "+N more" that opens it in place, its fingers.
 
 use std::time::Instant;
@@ -533,7 +533,7 @@ impl Panel {
         )
     }
 
-    /// How tall the strip is drawn on the panel of `kind`: none but on the notifications panel.
+    /// How tall the strip is drawn on the panel of `kind`: none but on the notification center.
     pub(super) fn strip_h(&self, kind: PanelKind, cx: &Cx, kit: &PageKit) -> i32 {
         if kind != PanelKind::Notifications {
             return 0;

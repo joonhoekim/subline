@@ -435,7 +435,7 @@ sequenceDiagram
 
 - **페이지**(`PageId`)가 enum이라 `page_size`·`page_input`·`page_elements`가 페이지마다 나눈다. 그리기가 렌더러 제네릭이라 표에 함수로 두지 못한다. 페이지가 갖지 않은 세로 끌기는 그릇이 패널을 움직이고, 쓰지 않은 Esc는 패널을 닫는다.
 - **보기 상태**(`NotesView`, `CcView` …)는 디스플레이마다의 `Panel`에 있어 두 디스플레이에 연 패널이 스크롤과 손가락을 따로 갖는다.
-- **알림 패널의 탭**은 `panel/tabs.rs`의 표 `TABS`에 한 줄씩(페이지, IPC 이름, 제목, 끄는 설정) 있다. 탭을 더하는 것은 표의 한 줄, `PageId` 하나, 나눠 보내기의 분기 하나다. 페이지 모듈은 순수한 `layout`과 입력·그리기로 나뉜다.
+- **알림 센터의 탭**은 `panel/tabs.rs`의 표 `TABS`에 한 줄씩(페이지, IPC 이름, 제목, 끄는 설정) 있다. 탭을 더하는 것은 표의 한 줄, `PageId` 하나, 나눠 보내기의 분기 하나다. 페이지 모듈은 순수한 `layout`과 입력·그리기로 나뉜다.
 - **진행 중 띠**(`panel/ongoing.rs`)의 손가락은 닿은 줄을 무엇인지(`Spot`)로 쥐어, 그 사이 줄이 끝나거나 차례가 바뀌어도 다른 줄을 누르지 않는다. 키보드로 고른 알림도 자리가 아니라 무엇인지(`Chosen`)로 둔다.
 - **알림**의 규칙은 `Notes`·`NotesView`의 메서드다. 진행률 알림은 목록과 따로 `Notes.ongoing`에 들어 제자리에서 바뀐다.
 - **control center**의 타일은 `control_center/tiles.rs`의 표 `TILES`, 머리줄 단추·슬라이더·전원 메뉴는 `items.rs`의 표다. 타일의 이름과 차례는 `subline_config::ControlTile`이라 설정 앱도 그것을 `match`한다. 핫스팟 비밀번호는 `Passphrase` 형이라 로그에 나오지 않는다.
@@ -517,7 +517,8 @@ graph TB
 | 셸 화면이 가져간 손가락 | **claim** |
 | 디스플레이 위의 셸 띠 | **TopBar**, 상단 바. 맨 `bar`는 그림 속 막대다 |
 | 홈의 스크롤되는 부분과 앱 하나의 자리 | **Sheet**, **Slot**. 앱 말고 찾은 것은 **Found** |
-| 패널이 보이는 것, 알림 패널의 탭 | **page**, **tab**. 탭이 보이는 것은 page다 |
+| 패널이 보이는 것, 알림 센터의 탭 | **page**, **tab**. 탭이 보이는 것은 page다 |
+| 상단 바 밑에서 내려오는 판(알림 센터, control center, 클립보드 기록) | **Panel**, 그 안의 화면은 **Page** (`PageId`). 알림 센터는 페이지를 탭으로 든 Panel이다 |
 | control center의 타일 | **Tile** (`ControlTile`). 격자의 타일과 다른 것이다 |
 | 타일을 길게 눌러 여는 것, 그 안의 `−` 값 `+` 줄 | **Detail**, **걸음 줄** |
 | 인식기의 제스처가 셸에서 움직이는 것 | **Gestures**. 앱의 끌어 놓기는 **dnd** |

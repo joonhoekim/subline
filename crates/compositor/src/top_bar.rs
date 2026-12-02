@@ -693,7 +693,7 @@ impl TopBar {
         Some(TopBarClick::Edge(zone))
     }
 
-    /// `out`: how far the notifications panel is out; `home_up`: home's own grid is up.
+    /// `out`: how far the notification center is out; `home_up`: home's own grid is up.
     pub fn render<R>(
         &mut self,
         cx: &Cx,
@@ -1027,7 +1027,7 @@ where
 pub enum TopBarClick {
     Left(Option<TopBarTarget>),
     Notifications,
-    /// The chip of what is under way: the notifications panel on the tab it keeps.
+    /// The chip of what is under way: the notification center on the tab it keeps.
     Ongoing,
     /// The tray's dot.
     Tray,
