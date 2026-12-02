@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Joonhoe Kim
 import Link from "next/link";
 import Logo from "@/components/Logo";
+import { GestureSketch, GridSketch, StackSketch } from "@/components/Sketch";
 import { REPO_URL, SITE_TAGLINE } from "@/lib/config";
 import { findDocByFile, requireRoute } from "@/lib/docs";
 import { headingLink } from "@/lib/markdown";
@@ -42,21 +43,41 @@ const PRINCIPLES: { name: string; text: string }[] = [
   },
 ];
 
-/** A card of the "Documentation" section: a rendered document. */
-interface Card {
-  file: string;
-  name: string;
-  text: string;
-}
+/** The three ideas that set subline apart, each with a drawing and the document that explains it. */
+const IDEAS: { name: string; text: string; link: string; file: string; Sketch: () => React.ReactElement }[] = [
+  {
+    name: "Windows on a grid",
+    text: "The screen is one cell of a grid of screen-sized cells. A new window splits the cell you are in; nothing floats, and the other cells stay as they were.",
+    link: "Why a grid",
+    file: "docs/design/why-grid.md",
+    Sketch: GridSketch,
+  },
+  {
+    name: "Gestures that follow the finger",
+    text: "Three fingers pull the next cell in one to one; let go halfway and it springs back, so a glance costs nothing. Frequent actions start where the thumbs reach.",
+    link: "Gestures",
+    file: "docs/design/gestures.md",
+    Sketch: GestureSketch,
+  },
+  {
+    name: "One program",
+    text: "Compositor, window manager and shell (top bar, dock, home, overview, on-screen keyboard, lock screen) are one program, with a settings app beside it.",
+    link: "Architecture",
+    file: "docs/architecture.md",
+    Sketch: StackSketch,
+  },
+];
+
+/** The "Start here" links. */
+const DOCS: { file: string; name: string; text: string }[] = [
+  { file: "docs/design.md", name: "Design", text: "Principles and a map of the design documents" },
+  { file: "docs/install.md", name: "Install", text: "Debian/Ubuntu and NixOS" },
+  { file: "docs/architecture.md", name: "Architecture", text: "Crates, layers, the state model" },
+  { file: "docs/testing.md", name: "Testing", text: "What to check a change with" },
+  { file: "AGENTS.md", name: "AGENTS.md", text: "Rules for agents in this repository" },
+];
 
 export default function Home() {
-  const cards: Card[] = [
-    { file: "docs/design.md", name: "Design", text: "The principles and a map of the design documents." },
-    { file: "docs/architecture.md", name: "Architecture", text: "Crates, the compositor's layers, the state model." },
-    { file: "docs/testing.md", name: "Testing", text: "What to check a change with, and how to use those tools." },
-    { file: "docs/install.md", name: "Install", text: "Debian/Ubuntu and NixOS." },
-    { file: "AGENTS.md", name: "AGENTS.md", text: "Rules for agents working in this repository." },
-  ];
   const korean = findDocByFile("README.ko.md");
 
   return (
@@ -66,21 +87,25 @@ export default function Home() {
         <h1 id="hero-title">subline</h1>
         <p className="tagline">{SITE_TAGLINE}</p>
         <p className="lead">
-          subline is a touch-first desktop environment for Linux on Wayland. The compositor, the window manager and the
-          shell (top bar, dock, home, overview, on-screen keyboard, lock screen) are one program, with a settings app
-          beside it. It holds firm opinions on how a screen is shared: windows live on a grid of screen-sized cells and
-          tile the cell they are in, nothing floats, and what you did not move stays where it was. Shell gestures follow
-          the finger one to one and can be caught again mid-animation. It is built on{" "}
-          <a href="https://github.com/Smithay/smithay">Smithay</a> (Rust).
+          A desktop for Linux tablets and 2-in-1s. Windows tile a grid of screen-sized cells, and every shell gesture
+          follows your finger.
         </p>
-        <figure className="hero-mark" aria-hidden="true">
-          <Logo size={256} />
-        </figure>
-        <div className="status-badge" role="note">
+        <div className="cta">
+          <Link className="button primary" href={requireRoute("docs/design/why-grid.md")}>
+            Why a grid
+          </Link>
+          <Link className="button" href="/docs/">
+            Read the docs
+          </Link>
+          <a className="button" href={REPO_URL}>
+            Source
+          </a>
+        </div>
+        <p className="status-line">
           <span className="status-dot" aria-hidden="true" />
-          <div>
-            <strong>A personal, experimental project:</strong> one person builds it for their own devices. The config
-            format and the IPC change without notice. The documentation is in Korean
+          <span>
+            Personal and experimental: the config format and the IPC change without notice. The documentation is in
+            Korean
             {korean && (
               <>
                 {" "}
@@ -88,19 +113,22 @@ export default function Home() {
               </>
             )}
             .
-          </div>
-        </div>
-        <div className="cta">
-          <Link className="button primary" href="/docs/">
-            Read the docs
-          </Link>
-          <Link className="button" href={requireRoute("docs/install.md")}>
-            Install
-          </Link>
-          <a className="button" href={REPO_URL}>
-            Source on GitHub
-          </a>
-        </div>
+          </span>
+        </p>
+        <figure className="hero-mark" aria-hidden="true">
+          <Logo size={256} />
+        </figure>
+      </section>
+
+      <section aria-label="What it is" className="section ideas">
+        {IDEAS.map(({ name, text, link, file, Sketch }) => (
+          <article key={name} className="idea">
+            <Sketch />
+            <h2>{name}</h2>
+            <p>{text}</p>
+            <Link href={requireRoute(file)}>{link} →</Link>
+          </article>
+        ))}
       </section>
 
       <section aria-labelledby="principles-title" className="section">
@@ -114,40 +142,28 @@ export default function Home() {
         <ol className="principles">
           {PRINCIPLES.map((p) => (
             <li key={p.name}>
-              <strong>{p.name}</strong>
-              <span>{p.text}</span>
+              <strong>{p.name}</strong> <span>{p.text}</span>
             </li>
           ))}
         </ol>
       </section>
 
-      <section aria-labelledby="devices-title" className="section">
-        <h2 id="devices-title" className="section-title">
-          Devices
+      <section aria-labelledby="start-title" className="section start">
+        <h2 id="start-title" className="section-title">
+          Start here
         </h2>
-        <p className="muted">
-          It is made for an 8.8-inch tablet, the Lenovo Legion Tab Y700 (5th gen, Y705). It is also used on 2-in-1s
-          like the Surface Pro, and on desktops with a keyboard, a mouse and several monitors.
-        </p>
-      </section>
-
-      <section aria-labelledby="docs-title" className="section">
-        <h2 id="docs-title" className="section-title">
-          Documentation
-        </h2>
-        <ul className="tree">
-          {cards.map((c) => (
-            <li key={c.file}>
-              <Link href={requireRoute(c.file)}>
-                <code>{c.name}</code>
-                <span>{c.text}</span>
-              </Link>
+        <ul className="doc-links">
+          {DOCS.map((d) => (
+            <li key={d.file}>
+              <Link href={requireRoute(d.file)}>{d.name}</Link>
+              <span>{d.text}</span>
             </li>
           ))}
+          <li>
+            <Link href={headingLink("README.md", /^build$/i)}>Build</Link>
+            <span>In the README</span>
+          </li>
         </ul>
-        <p className="muted">
-          Building: <Link href={headingLink("README.md", /^build$/i)}>in the README</Link>.
-        </p>
       </section>
     </main>
   );
