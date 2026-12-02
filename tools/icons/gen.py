@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Writes the subline app icons as SVG beside this file: a 12x12 dot grid, one red and one blue dot each.
+subline's own is also the website's icon (site/app/icon.svg).
 
 Each map is 12x12: '#' on, '+' dim, '.' off, 'R' red, 'B' blue.
 Given a subline-terminal checkout, also copies its icon into that repo's tools/.
@@ -105,6 +106,9 @@ if __name__ == "__main__":
         assert len(rows) == 12 and all(len(r) == 12 for r in rows), name
         (here / f"{name}.svg").write_text(icon(rows))
         print(here / f"{name}.svg")
+    site_icon = here.parent.parent / "site" / "app" / "icon.svg"
+    shutil.copy(here / "subline.svg", site_icon)
+    print(site_icon)
     if len(sys.argv) > 1:
         dest = Path(sys.argv[1]) / "tools"
         shutil.copy(here / "io.github.joonhoekim.SublineTerminal.svg", dest)
