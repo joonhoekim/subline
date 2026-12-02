@@ -264,20 +264,59 @@ fn place(action: &str, entries: &[Entry]) -> (usize, usize) {
     (at.unwrap_or(entries.len()), number)
 }
 
-/// What a search finds a binding by: what it does in words and as written, its part, and its
-/// keys as written and with the Mod key's own name.
-fn fields(combo: &str, action: &str, mod_name: &str) -> Vec<String> {
-    let named: Vec<&str> = combo
-        .split('+')
-        .map(|key| if key == "Mod" { mod_name } else { key })
-        .collect();
-    vec![
+/// What a search finds an action and its keys by: what it does in words and as written, its
+/// part, and each of its keys as written and with the Mod key's own name.
+fn fields(combos: &[&str], action: &str, mod_name: &str) -> Vec<String> {
+    let mut fields = vec![
         action_label(action),
         action.to_owned(),
         Part::of(action).title(),
-        combo.to_owned(),
-        named.join("+"),
-    ]
+    ];
+    for combo in combos {
+        let named: Vec<&str> = combo
+            .split('+')
+            .map(|key| if key == "Mod" { mod_name } else { key })
+            .collect();
+        fields.push((*combo).to_owned());
+        fields.push(named.join("+"));
+    }
+    fields
+}
+
+/// The actions a part lists, each with the keys bound to it in `bindings` (combination, then
+/// action): every named action of the part, bound or not, and whatever else is bound, in the
+/// action list's order.
+fn listed<'a>(
+    part: Part,
+    bindings: &'a [(String, String)],
+    entries: &[Entry],
+) -> Vec<(&'a str, Vec<&'a str>)> {
+    let named = Action::ALL
+        .iter()
+        .filter(|a| Part::Of(a.group()) == part)
+        .map(|a| a.name());
+    let bound = bindings
+        .iter()
+        .map(|(_, action)| action.as_str())
+        .filter(|action| Part::of(action) == part);
+    let mut actions: Vec<&str> = Vec::new();
+    for action in named.chain(bound) {
+        if !actions.contains(&action) {
+            actions.push(action);
+        }
+    }
+    actions.sort_by_key(|action| place(action, entries));
+    actions
+        .into_iter()
+        .map(|action| {
+            let combos = bindings
+                .iter()
+                .filter(|(_, a)| a == action)
+                .map(|(combo, _)| combo.as_str())
+                .collect();
+            (action, combos)
+        })
+        .collect()
 }
 
 pub fn action_label(action: &str) -> String {
@@ -639,7 +678,11 @@ impl Keys {
                 let (this, combo, action) = (self.clone(), combo.clone(), action.clone());
                 remove.connect_clicked(move |_| this.remove(&Origin::Mine(combo.clone()), &action));
             }
-            rows.push(Listed::new(&row, &self.mine, fields(combo, action, &key)));
+            rows.push(Listed::new(
+                &row,
+                &self.mine,
+                fields(&[combo], action, &key),
+            ));
         }
         self.mine_rows.replace(rows);
         self.show_found();
@@ -700,35 +743,38 @@ impl Keys {
         let entries = Entry::all();
         let mut rows = Vec::new();
         for (part, fold) in &self.parts {
-            let mut of_part: Vec<&(String, String)> = list
-                .iter()
-                .filter(|(_, action)| Part::of(action) == *part)
-                .collect();
-            of_part.sort_by_key(|(_, action)| place(action, &entries));
-            for (combo, action) in of_part {
+            for (action, combos) in listed(*part, &list, &entries) {
                 let row = adw::ActionRow::new();
                 row.set_title(&glib::markup_escape_text(&action_label(action)));
-                let own = settings.bindings.iter().any(|(c, _)| same_combo(c, combo));
-                if own {
-                    let tag = gtk::Label::new(Some(&tr!("keys-own-tag")));
-                    tag.add_css_class("tag");
-                    tag.set_valign(gtk::Align::Center);
-                    row.add_suffix(&tag);
+                for combo in &combos {
+                    let own = settings.bindings.iter().any(|(c, _)| same_combo(c, combo));
+                    let cap = gtk::Button::with_label(combo);
+                    cap.add_css_class("flat");
+                    cap.add_css_class("keycap");
+                    cap.add_css_class("touch");
+                    cap.set_valign(gtk::Align::Center);
+                    let origin = if own {
+                        cap.add_css_class("mine");
+                        cap.set_tooltip_text(Some(&tr!("keys-own-tag")));
+                        Origin::Mine((*combo).to_owned())
+                    } else {
+                        Origin::BuiltIn((*combo).to_owned())
+                    };
+                    let (this, action) = (self.clone(), action.to_owned());
+                    cap.connect_clicked(move |_| this.edit(origin.clone(), Some(action.clone())));
+                    row.add_suffix(&cap);
                 }
-                row.add_suffix(&keycap(combo));
-                widgets::navigable(&row);
-                let origin = if own {
-                    Origin::Mine(combo.clone())
-                } else {
-                    Origin::BuiltIn(combo.clone())
-                };
-                let (this, action_now) = (self.clone(), action.clone());
-                row.connect_activated(move |_| this.edit(origin.clone(), Some(action_now.clone())));
+                let another = widgets::icon_button("list-add-symbolic", &tr!("keys-add-key"));
+                {
+                    let (this, action) = (self.clone(), action.to_owned());
+                    another.connect_clicked(move |_| this.edit(Origin::New, Some(action.clone())));
+                }
+                row.add_suffix(&another);
                 rows.push(Listed::folded(
                     &row,
                     &self.effect,
                     fold,
-                    fields(combo, action, &key),
+                    fields(&combos, action, &key),
                 ));
             }
         }
@@ -846,10 +892,12 @@ impl Keys {
 
     fn edit(self: &Rc<Self>, origin: Origin, action: Option<String>) {
         let editor = BindingDialog::new(self, origin, action.as_deref());
-        let (this, weak) = (self.clone(), Rc::downgrade(&editor));
         let old_action = action.unwrap_or_default();
+        // The dialog's other handlers hold it weakly. This one keeps it until the answer, which
+        // comes after the handlers of the dialog's closing have run.
+        let (this, kept) = (self.clone(), RefCell::new(Some(editor.clone())));
         editor.dialog.connect_response(None, move |_, response| {
-            let Some(editor) = weak.upgrade() else { return };
+            let Some(editor) = kept.take() else { return };
             match response {
                 "save" => {
                     if let (Ok(combo), Some(bound)) =
@@ -863,9 +911,6 @@ impl Keys {
             }
         });
         editor.dialog.present(Some(&self.ui.window));
-        // The dialog's handlers hold it weakly; it lives until it is closed.
-        let keep = RefCell::new(Some(editor.clone()));
-        editor.dialog.connect_closed(move |_| drop(keep.take()));
     }
 }
 
@@ -1443,7 +1488,7 @@ mod tests {
         );
 
         let found = |query: &str, combo: &str, action: &str| {
-            let fields = fields(combo, action, "Super");
+            let fields = fields(&[combo], action, "Super");
             let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
             widgets::has_words(&widgets::words(query), &fields)
         };
@@ -1459,6 +1504,39 @@ mod tests {
         assert!(found("super+shift", "Mod+Shift+J", "move-tile-left"));
         assert!(found("shift left", "Mod+Shift+J", "move-tile-left"));
         assert!(!found("shift right", "Mod+Shift+J", "move-tile-left"));
+    }
+
+    #[test]
+    fn an_action_is_listed_once_with_all_its_keys() {
+        let bindings: Vec<(String, String)> = [
+            ("Mod+J", "focus-left"),
+            ("Mod+1", "cell:1"),
+            ("Mod+Left", "focus-left"),
+            ("Mod+Return", "terminal"),
+        ]
+        .iter()
+        .map(|(c, a)| (c.to_string(), a.to_string()))
+        .collect();
+        let entries = Entry::all();
+        let focus = listed(Part::Of(ActionGroup::Focus), &bindings, &entries);
+        assert_eq!(focus[0], ("focus-left", vec!["Mod+J", "Mod+Left"]));
+        assert_eq!(
+            focus[1],
+            ("focus-right", vec![]),
+            "one without keys is listed"
+        );
+        assert_eq!(focus.last(), Some(&("cell:1", vec!["Mod+1"])));
+        let named = Action::ALL
+            .iter()
+            .filter(|a| a.group() == ActionGroup::Focus)
+            .count();
+        assert_eq!(focus.len(), named + 1);
+        assert!(listed(Part::Open, &bindings, &entries).is_empty());
+        let found = fields(&focus[0].1, "focus-left", "Super");
+        assert!(
+            found.contains(&"Super+Left".to_owned()),
+            "by any of its keys"
+        );
     }
 
     #[test]

@@ -857,9 +857,10 @@ keys-nothing-found = No Shortcuts Found
 keys-part-other = Other
 keys-action-find = Find an action
 keys-count = { $count ->
-    [one] 1 shortcut
-   *[other] { $count } shortcuts
+    [one] 1 action
+   *[other] { $count } actions
 }
+keys-add-key = Another key for this
 keys-mine = My Shortcuts
 keys-mine-about = Shortcuts laid over the built-in ones. Mod is the { $key } key now.
 keys-mine-about-none = Shortcuts laid over the built-in ones. Mod is the { $key } key now. None yet.
@@ -870,7 +871,7 @@ keys-turn-off = Turn Off
 keys-removed = Removed the { $combo } shortcut
 keys-turned-off = Turned off { $combo }
 keys-in-effect = Shortcuts in Use
-keys-in-effect-about = The built-in shortcuts and yours together, as subline uses them now. Tap one to change its keys or action.
+keys-in-effect-about = The built-in shortcuts and yours together, as subline uses them now. Tap a key to change it, or + to give the action another key.
 keys-apps = App shortcuts
 keys-apps-about = Shortcuts apps bound through the portal. While the app runs it hears them, whatever window you are in. Removed, the app gets a free key when it asks again.
 keys-apps-none = No app has bound a shortcut yet.

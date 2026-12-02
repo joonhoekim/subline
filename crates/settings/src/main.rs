@@ -78,6 +78,7 @@ fn font_css() -> String {
 const CSS: &str = "
 .keycap { font-family: monospace; font-weight: bold; padding: 4px 10px; border-radius: 8px;
           background-color: alpha(currentColor, 0.1); }
+button.keycap.mine { background-color: alpha(@accent_bg_color, 0.3); }
 .keycap-big { font-family: monospace; font-weight: bold; font-size: 1.6em; }
 .capture { min-height: 80px; }
 .tag { font-size: smaller; font-weight: bold; padding: 2px 8px; border-radius: 999px;
