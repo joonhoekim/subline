@@ -856,6 +856,10 @@ keys-find = Find a shortcut by what it does or its keys
 keys-nothing-found = No Shortcuts Found
 keys-part-other = Other
 keys-action-find = Find an action
+keys-count = { $count ->
+    [one] 1 shortcut
+   *[other] { $count } shortcuts
+}
 keys-mine = My Shortcuts
 keys-mine-about = Shortcuts laid over the built-in ones. Mod is the { $key } key now.
 keys-mine-about-none = Shortcuts laid over the built-in ones. Mod is the { $key } key now. None yet.

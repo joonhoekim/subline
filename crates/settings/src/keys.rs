@@ -403,6 +403,8 @@ enum Origin {
 struct Listed {
     row: gtk::Widget,
     group: adw::PreferencesGroup,
+    /// The folded row of the group it is in, when it is in one.
+    fold: Option<adw::ExpanderRow>,
     fields: Vec<String>,
 }
 
@@ -412,6 +414,22 @@ impl Listed {
         Self {
             row: row.clone().upcast(),
             group: group.clone(),
+            fold: None,
+            fields,
+        }
+    }
+
+    fn folded(
+        row: &adw::ActionRow,
+        group: &adw::PreferencesGroup,
+        fold: &adw::ExpanderRow,
+        fields: Vec<String>,
+    ) -> Self {
+        fold.add_row(row);
+        Self {
+            row: row.clone().upcast(),
+            group: group.clone(),
+            fold: Some(fold.clone()),
             fields,
         }
     }
@@ -419,7 +437,10 @@ impl Listed {
 
 fn clear(rows: &RefCell<Vec<Listed>>) {
     for listed in rows.borrow_mut().drain(..) {
-        listed.group.remove(&listed.row);
+        match &listed.fold {
+            Some(fold) => fold.remove(&listed.row),
+            None => listed.group.remove(&listed.row),
+        }
     }
 }
 
@@ -430,9 +451,10 @@ struct Keys {
     search: gtk::SearchEntry,
     mine: adw::PreferencesGroup,
     mine_rows: RefCell<Vec<Listed>>,
-    /// The heading over the bindings in effect; their rows are in `parts`.
     effect: adw::PreferencesGroup,
-    parts: Vec<(Part, adw::PreferencesGroup)>,
+    /// The bindings in effect, a folded row of `effect` for each part.
+    parts: Vec<(Part, adw::ExpanderRow)>,
+    searching: Cell<bool>,
     effect_rows: RefCell<Vec<Listed>>,
     effect_list: RefCell<Vec<(String, String)>>,
     apps: adw::PreferencesGroup,
@@ -478,11 +500,11 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let parts = Part::ALL
         .iter()
         .map(|part| {
-            let group = adw::PreferencesGroup::new();
-            group.set_title(&part.title());
-            group.set_visible(false);
-            page.add(&group);
-            (*part, group)
+            let fold = adw::ExpanderRow::new();
+            fold.set_title(&part.title());
+            fold.set_visible(false);
+            effect.add(&fold);
+            (*part, fold)
         })
         .collect();
     let apps = adw::PreferencesGroup::new();
@@ -497,6 +519,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         mine_rows: RefCell::default(),
         effect,
         parts,
+        searching: Cell::new(false),
         effect_rows: RefCell::default(),
         effect_list: RefCell::default(),
         apps,
@@ -542,26 +565,45 @@ impl Keys {
             .to_owned()
     }
 
-    /// Shows the rows the search finds, every row without one, and the groups that have a row
-    /// to show.
+    /// Shows the rows the search finds, every row without one, and the groups and folded rows
+    /// that have a row to show. A search opens the folded rows it finds something in, and they
+    /// fold again when it is over.
     fn show_found(&self) {
         let words = widgets::words(&self.search.text());
+        let was_searching = self.searching.replace(!words.is_empty());
         let mut shown: Vec<adw::PreferencesGroup> = Vec::new();
+        let mut counts = vec![0usize; self.parts.len()];
         for rows in [&self.mine_rows, &self.effect_rows, &self.apps_rows] {
             for listed in rows.borrow().iter() {
                 let fields: Vec<&str> = listed.fields.iter().map(String::as_str).collect();
                 let found = words.is_empty() || widgets::has_words(&words, &fields);
                 listed.row.set_visible(found);
-                if found && !shown.contains(&listed.group) {
+                if !found {
+                    continue;
+                }
+                if !shown.contains(&listed.group) {
                     shown.push(listed.group.clone());
+                }
+                let part = self
+                    .parts
+                    .iter()
+                    .position(|(_, fold)| listed.fold.as_ref() == Some(fold));
+                if let Some(i) = part {
+                    counts[i] += 1;
                 }
             }
         }
         for group in [&self.mine, &self.effect, &self.apps] {
             group.set_visible(words.is_empty() || shown.contains(group));
         }
-        for (_, group) in &self.parts {
-            group.set_visible(shown.contains(group));
+        for ((_, fold), count) in self.parts.iter().zip(counts) {
+            fold.set_visible(count > 0);
+            fold.set_subtitle(&tr!("keys-count", count = count));
+            if !words.is_empty() {
+                fold.set_expanded(true);
+            } else if was_searching {
+                fold.set_expanded(false);
+            }
         }
         self.nothing
             .set_visible(!words.is_empty() && shown.is_empty());
@@ -657,7 +699,7 @@ impl Keys {
         let key = Self::mod_name(&settings);
         let entries = Entry::all();
         let mut rows = Vec::new();
-        for (part, group) in &self.parts {
+        for (part, fold) in &self.parts {
             let mut of_part: Vec<&(String, String)> = list
                 .iter()
                 .filter(|(_, action)| Part::of(action) == *part)
@@ -682,7 +724,12 @@ impl Keys {
                 };
                 let (this, action_now) = (self.clone(), action.clone());
                 row.connect_activated(move |_| this.edit(origin.clone(), Some(action_now.clone())));
-                rows.push(Listed::new(&row, group, fields(combo, action, &key)));
+                rows.push(Listed::folded(
+                    &row,
+                    &self.effect,
+                    fold,
+                    fields(combo, action, &key),
+                ));
             }
         }
         self.effect_rows.replace(rows);
