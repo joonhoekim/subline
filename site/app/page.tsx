@@ -70,6 +70,7 @@ const IDEAS: { name: string; text: string; link: string; file: string; Sketch: (
 
 /** The "Start here" links. */
 const DOCS: { file: string; name: string; text: string }[] = [
+  { file: "docs/story.md", name: "Story", text: "Why subline exists: a tablet after mainline" },
   { file: "docs/design.md", name: "Design", text: "Principles and a map of the design documents" },
   { file: "docs/install.md", name: "Install", text: "Debian/Ubuntu and NixOS" },
   { file: "docs/architecture.md", name: "Architecture", text: "Crates, layers, the state model" },

@@ -1,27 +1,33 @@
+<p align="center"><img src="tools/icons/subline.svg" width="112" alt=""></p>
+
 # subline
 
 an opinionated, touch-first Wayland desktop, after mainline
 
 [한국어](README.ko.md) · [Website](https://joonhoekim.github.io/subline/)
 
-subline is a touch-first desktop environment for Linux on Wayland. The compositor, the window manager and the shell (top bar, dock, home, overview, on-screen keyboard, lock screen) are one program, with a settings app beside it. It holds firm opinions on how a screen is shared: windows live on a grid of screen-sized cells and tile the cell they are in, nothing floats, and what you did not move stays where it was. Shell gestures follow the finger one to one and can be caught again mid-animation. It is built on [Smithay](https://github.com/Smithay/smithay) (Rust).
+subline is a desktop for Linux tablets and 2-in-1s. Windows tile a grid of screen-sized cells, and every shell gesture follows your finger. The compositor, the window manager and the shell are one program, built on [Smithay](https://github.com/Smithay/smithay) (Rust).
 
-The name comes from mainlining. Once a device runs a mainline kernel, the user experience still has gaps to fill; besides the main line, a sub line is needed.
+## What it is like
 
-## Devices
+- **Windows on a grid.** The screen is one cell of a grid, 3×3 by default. A new window splits the cell you are in; nothing floats, and the other cells stay as they were. [Why a grid](docs/design/why-grid.md)
+- **Gestures that follow the finger.** Three fingers pull the next cell in one to one; let go halfway and it springs back, so a glance costs nothing. Four fingers zoom out to the overview. Frequent actions start where the thumbs reach while both hands hold the device. [Gestures](docs/design/gestures.md)
+- **One program.** Top bar, dock, home, overview, on-screen keyboard (with Hangul), lock screen and notifications are drawn by the compositor itself, so they share one gesture recognizer. A settings app sits beside it, and every action is also a key binding and an IPC command (`subline msg`).
 
-It is made for an 8.8-inch tablet, the Lenovo Legion Tab Y700 (5th gen, Y705). It is also used on 2-in-1s like the Surface Pro, and on desktops with a keyboard, a mouse and several monitors.
+The principles behind these, and what decides when they conflict, are in [Design](docs/design.md).
 
-## State
+## Why it exists
 
-A personal, experimental project: one person builds it for their own devices. The config format and the IPC change without notice.
+It began with an 8.8-inch Android tablet brought up on a mainline Linux kernel. Hyprland, GNOME and KDE are fine desktops, but in two hands none felt as easy as iPadOS or Android, and copying a mobile OS would not suit Linux apps, which keep running and want a window manager more than a split view. A grid that starts in the middle grew from there into a desktop of its own: besides the main line, a sub line. The story is in [docs/story.md](docs/story.md) (in Korean). On macOS, the same grid of cells comes as [rift-grid](https://github.com/joonhoekim/rift-grid), a fork of rift.
 
-The documentation is in Korean. The places to start:
+## Status
+
+A personal, experimental project. The config format and the IPC change without notice, and the documentation is in Korean. The places to start:
 
 - [Design](docs/design.md): the principles and a map of the design documents
-- [Architecture](docs/architecture.md): crates, the compositor's layers, the state model
-- [Testing](docs/testing.md)
 - [Install](docs/install.md): Debian/Ubuntu and NixOS
+- [Architecture](docs/architecture.md): crates, the compositor's layers, the state model
+- [Testing](docs/testing.md): what to check a change with
 - [AGENTS.md](AGENTS.md): rules for agents working in this repository
 
 ## Build

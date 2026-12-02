@@ -66,6 +66,7 @@ const ROOT_PAGES = ["README.ko.md", "AGENTS.md", "NOTICE.md"];
 const FIXED: [string, string][] = [
   ["README.md", "overview"],
   ["README.ko.md", "overview"],
+  ["docs/story.md", "overview"],
   [DESIGN_MAP, "design"],
   ["docs/architecture.md", "dev"],
   ["docs/testing.md", "dev"],
