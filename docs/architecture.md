@@ -68,7 +68,7 @@ graph LR
 
 ### Smithay 없는 크레이트
 
-컴포지터, 설정 앱, 검사 도구를 뺀 열아홉은 Smithay에 기대지 않고 백엔드 없이 `cargo test`로 시험한다. 백엔드에 기대지 않는 로직을 크레이트로 빼는 이유는 셋이다.
+컴포지터, 설정 앱, 검사 도구를 뺀 크레이트는 Smithay에 기대지 않고 백엔드 없이 `cargo test`로 시험한다. 백엔드에 기대지 않는 로직을 크레이트로 빼는 이유:
 
 - 백엔드 없이 단위 시험이 되고, Smithay 버전이 바뀌어도 흔들리지 않는다.
 - 설정 앱과 나눈다: 설정 표, 동작 표, 바인딩 문법, 디스플레이 배치, 서비스의 목록, 둘러보기를 두 프로그램이 같은 타입으로 읽는다.
@@ -392,34 +392,34 @@ sequenceDiagram
 
 셸이 디스플레이에 쌓는 것은 `surfaces.rs`의 표 하나(`SURFACES`)다. 줄마다 자리(`SurfaceId`), perf 부분 이름, 차지 순위, 틱 순위가 있다. 그리기, 손가락, 틱, 움직이는 중인지가 이 표를 돌고, 자리마다 `match`로 각 화면의 메서드를 부른다. trait 객체가 아닌 것은 화면이 정해진 수이기 때문이다. 모달이 떠 있으면 모달, OSK, 커서만 참여한다.
 
-| 자리 (앞에서 뒤) | 파일 | 차지 |
-| --- | --- | --- |
-| `Cursor`, `DragIcon`, `Osd`, `Switcher` | `cursor.rs`, `dnd.rs`, `osd.rs`, `switcher.rs` | |
-| `Chooser`, `Capture`, `Picker`, `Join` | `chooser.rs`, `capture_mode.rs`, `picker.rs`, `control_center/join.rs` | 1, 2, 3, 4 |
-| `Overlay` | `layers.rs` | 8 |
-| `TopBar` | `top_bar.rs` | |
-| `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` | 7 |
-| `Banner` | `notify/view.rs` | 5 |
-| `Launch` | `launch.rs` | |
-| `Tour` | `tour.rs` | 6 |
-| `MoveMap` | `moves.rs` | |
-| `Osk` | `osk/` | 9 |
-| `InputPad` | `input_pad/` | (인식기 앞에서 받는다) |
-| `Modal` | `greeter.rs`, `lock/` | 10 |
-| `Dock` | `dock/` | 11 |
-| `Pip` | `pip/` | 12 |
-| `DrawerBar`, `Drawer` | `drawer/` | 13, 14 |
-| `Fullscreen` | `fullscreen.rs` | |
-| `Hints` | `dock/hints.rs` | |
-| `Top` | `layers.rs` | 15 |
-| `Home` | `home/` | 17 |
-| `Cover` | `empty.rs` | |
-| `Tiles` | `tiles.rs` | 16 |
-| `Overview` | `overview/` | 18 |
-| `Windows` | `render.rs`, `focus.rs`, `window_fades.rs` | 19 |
-| `Bottom`, `Background`, `Wallpaper` | `layers.rs`, `wallpaper.rs` | |
+| 자리 (앞에서 뒤) | 파일 |
+| --- | --- |
+| `Cursor`, `DragIcon`, `Osd`, `Switcher` | `cursor.rs`, `dnd.rs`, `osd.rs`, `switcher.rs` |
+| `Chooser`, `Capture`, `Picker`, `Join` | `chooser.rs`, `capture_mode.rs`, `picker.rs`, `control_center/join.rs` |
+| `Overlay` | `layers.rs` |
+| `TopBar` | `top_bar.rs` |
+| `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` |
+| `Banner` | `notify/view.rs` |
+| `Launch` | `launch.rs` |
+| `Tour` | `tour.rs` |
+| `MoveMap` | `moves.rs` |
+| `Osk` | `osk/` |
+| `InputPad` | `input_pad/` |
+| `Modal` | `greeter.rs`, `lock/` |
+| `Dock` | `dock/` |
+| `Pip` | `pip/` |
+| `DrawerBar`, `Drawer` | `drawer/` |
+| `Fullscreen` | `fullscreen.rs` |
+| `Hints` | `dock/hints.rs` |
+| `Top` | `layers.rs` |
+| `Home` | `home/` |
+| `Cover` | `empty.rs` |
+| `Tiles` | `tiles.rs` |
+| `Overview` | `overview/` |
+| `Windows` | `render.rs`, `focus.rs`, `window_fades.rs` |
+| `Bottom`, `Background`, `Wallpaper` | `layers.rs`, `wallpaper.rs` |
 
-차지는 손가락을 먼저 받는 차례(1이 먼저)이고 그리기 순서와 조금 다르다: 배너는 패널 밑에 그리지만 손가락은 먼저 받는다.
+손가락을 먼저 받는 차례(차지 순위)는 `SURFACES`에 있고 그리기 순서와 조금 다르다: 배너는 패널 밑에 그리지만 손가락은 먼저 받는다. 입력판(`InputPad`)은 차지 순위가 없고 인식기 앞에서 손가락을 받는다.
 
 ### 화면에 디스플레이 알리기
 
