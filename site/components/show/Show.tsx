@@ -94,14 +94,13 @@ const ROWS = num("grid.rows");
 const COLS = num("grid.columns");
 const OMEGA = num("gesture.spring_omega");
 const OVERVIEW_ZOOM = num("overview.zoom");
-/** Slower than the shell's spring, so a window crossing to another grid can be followed by eye. */
-const SLOW: Partial<Record<string, number>> = { sent: 7, grid: 12 };
 /** Not animated: which app the third tile is. */
 const SNAP = new Set<string>(["third"]);
 /** The shares cycle-split steps the focused tile through, as the layout crate has them. */
 const SHARES = [1 / 3, 1 / 2, 2 / 3];
 const MAP_ON = DEFAULTS["moves.map"] === true;
-const MAP_MS = num("moves.map_ms");
+/** Longer than the shell's moves.map_ms: someone seeing the grid for the first time reads the map. */
+const MAP_MS = 700;
 
 const KEYS = ["cx", "cy", "zoom", "dock", "home", "notif", "control", "osk", "aw", "bh", "drawer", "grid", "sent", "third"] as const;
 type Key = (typeof KEYS)[number];
@@ -907,12 +906,11 @@ export default function Show({ full = false }: { full?: boolean }) {
           s.cur[k] = s.target[k];
           continue;
         }
-        const w = SLOW[k] ?? OMEGA;
         const d = s.cur[k] - s.target[k];
-        const e = Math.exp(-w * dt);
-        const c = s.vel[k] + w * d;
+        const e = Math.exp(-OMEGA * dt);
+        const c = s.vel[k] + OMEGA * d;
         s.cur[k] = s.target[k] + (d + c * dt) * e;
-        s.vel[k] = (s.vel[k] - w * c * dt) * e;
+        s.vel[k] = (s.vel[k] - OMEGA * c * dt) * e;
       }
       const moving = (["cx", "cy", "grid"] as Key[]).some(
         (k) => held.has(k) || Math.abs(s.cur[k] - s.target[k]) > 0.002 || Math.abs(s.vel[k]) > 0.02,
