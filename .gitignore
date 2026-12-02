@@ -15,3 +15,5 @@ perf/baseline/
 /site/public/third-party-licenses.txt
 /site/next-env.d.ts
 /site/*.tsbuildinfo
+
+__pycache__/

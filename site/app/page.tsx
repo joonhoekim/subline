@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Joonhoe Kim
 import Link from "next/link";
 import Logo from "@/components/Logo";
-import { GestureSketch, GridSketch, StackSketch } from "@/components/Sketch";
+import Figure from "@/components/Figure";
 import { REPO_URL, SITE_TAGLINE } from "@/lib/config";
 import { findDocByFile, requireRoute } from "@/lib/docs";
 import { headingLink } from "@/lib/markdown";
@@ -44,27 +44,27 @@ const PRINCIPLES: { name: string; text: string }[] = [
 ];
 
 /** The three ideas that set subline apart, each with a drawing and the document that explains it. */
-const IDEAS: { name: string; text: string; link: string; file: string; Sketch: () => React.ReactElement }[] = [
+const IDEAS: { name: string; text: string; link: string; file: string; figure: string }[] = [
   {
     name: "Windows on a grid",
     text: "The screen is one cell of a grid of screen-sized cells. A new window splits the cell you are in; nothing floats, and the other cells stay as they were.",
     link: "Why a grid",
     file: "docs/design/why-grid.md",
-    Sketch: GridSketch,
+    figure: "grid",
   },
   {
     name: "Gestures that follow the finger",
     text: "Three fingers pull the next cell in one to one; let go halfway and it springs back, so a glance costs nothing. Frequent actions start where the thumbs reach.",
     link: "Gestures",
     file: "docs/design/gestures.md",
-    Sketch: GestureSketch,
+    figure: "swipe",
   },
   {
     name: "One program",
     text: "Compositor, window manager and shell (top bar, dock, home, overview, on-screen keyboard, lock screen) are one program, with a settings app beside it.",
     link: "Architecture",
     file: "docs/architecture.md",
-    Sketch: StackSketch,
+    figure: "one-program",
   },
 ];
 
@@ -122,9 +122,9 @@ export default function Home() {
       </section>
 
       <section aria-label="What it is" className="section ideas">
-        {IDEAS.map(({ name, text, link, file, Sketch }) => (
+        {IDEAS.map(({ name, text, link, file, figure }) => (
           <article key={name} className="idea">
-            <Sketch />
+            <Figure name={figure} />
             <h2>{name}</h2>
             <p>{text}</p>
             <Link href={requireRoute(file)}>{link} →</Link>

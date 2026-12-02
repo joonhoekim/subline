@@ -15,7 +15,7 @@ for GitHub Pages. Like the rest of the repository, the site code and the page te
 | `<dir>/README.md` and `<dir>/<NAME>.md` outside `docs/` | `/docs/repo/<dir>/`, `/docs/repo/<dir>/<name>/` |
 
 The landing page `/` is written in [`app/page.tsx`](app/page.tsx) in English: a short pitch, the three ideas (the grid,
-gestures, one program) with their drawings in [`components/Sketch.tsx`](components/Sketch.tsx), and a short English
+gestures, one program) with their figures from `docs/figures/` (see [`tools/figures/gen.py`](../tools/figures/gen.py)), and a short English
 version of the principles in `docs/design.md`. When those change, change the page too.
 
 Which files exist is asked of git (tracked files and new files that are not ignored). The documents are in Korean; their

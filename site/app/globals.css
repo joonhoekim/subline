@@ -21,6 +21,11 @@
   --warn-bg: #fff6dc;
   --warn-border: #e0b324;
   --warn-dot: #b07d00;
+  --fig-line: #8a9794;
+  --fig-fill: #dbe2e0;
+  --fig-accent-fill: #9fd0c9;
+  --fig-warm: #b45309;
+  --fig-warm-fill: #f6d9b8;
   --radius: 10px;
   /* Korean after the Latin faces: the documents are in Korean */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, "Noto Sans CJK KR",
@@ -49,6 +54,11 @@
     --warn-bg: #2a2410;
     --warn-border: #8a6d12;
     --warn-dot: #e6b422;
+  --fig-line: #5d6d6a;
+  --fig-fill: #26302e;
+  --fig-accent-fill: #245a54;
+  --fig-warm: #f0a35e;
+  --fig-warm-fill: #4a3420;
   }
 }
 
@@ -70,6 +80,11 @@
   --warn-bg: #2a2410;
   --warn-border: #8a6d12;
   --warn-dot: #e6b422;
+  --fig-line: #5d6d6a;
+  --fig-fill: #26302e;
+  --fig-accent-fill: #245a54;
+  --fig-warm: #f0a35e;
+  --fig-warm-fill: #4a3420;
 }
 
 /* ---------- base ---------- */
@@ -380,6 +395,28 @@ img {
   letter-spacing: -0.01em;
 }
 
+/* figures from docs/figures/: the site's theme colours win over the file's own */
+:root svg.fig {
+  --f-ink: var(--fg);
+  --f-muted: var(--fg-muted);
+  --f-paper: var(--bg);
+  --f-accent: var(--accent);
+  --f-line: var(--fig-line);
+  --f-fill: var(--fig-fill);
+  --f-accent-fill: var(--fig-accent-fill);
+  --f-warm: var(--fig-warm);
+  --f-warm-fill: var(--fig-warm-fill);
+}
+.fig-inline {
+  display: block;
+  margin: 1.25rem 0;
+}
+.fig-inline svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 /* the three ideas: a drawing, a name, two sentences, a link */
 .ideas {
   display: grid;
@@ -395,46 +432,20 @@ img {
   margin: 0 0 0.6rem;
   color: var(--fg-muted);
 }
-.sketch {
-  display: block;
-  width: 100%;
+p:has(> .fig-inline + .fig-inline) {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  align-items: flex-start;
+}
+p > .fig-inline + .fig-inline,
+p > .fig-inline:has(+ .fig-inline) {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.idea .fig-inline svg {
   max-width: 15rem;
-  height: auto;
-  color: var(--fg-muted);
-}
-.sk-line,
-.sk-accent-line {
-  fill: none;
-  stroke-width: 1.2;
-}
-.sk-line {
-  stroke: color-mix(in srgb, currentColor 55%, transparent);
-}
-.sk-accent-line {
-  stroke: var(--accent);
-  stroke-width: 1.6;
-}
-.sk-fill {
-  fill: color-mix(in srgb, currentColor 22%, transparent);
-}
-.sk-accent-fill {
-  fill: color-mix(in srgb, var(--accent) 45%, transparent);
-}
-.sk-trail {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-dasharray: 2 3;
-}
-.sk-finger {
-  fill: var(--bg);
-  stroke: var(--accent);
-  stroke-width: 1.6;
-}
-.sk-text {
-  font: 600 6.5px var(--font-sans);
-  fill: var(--fg);
 }
 
 /* principles: number, name and one sentence on one line of reading */

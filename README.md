@@ -10,6 +10,8 @@ subline is a desktop for Linux tablets and 2-in-1s. Windows tile a grid of scree
 
 ## What it is like
 
+<p align="center"><img src="docs/figures/grid.svg" width="30%" alt="A 3×3 grid of cells; the middle one, on screen, is split into two tiles."> <img src="docs/figures/swipe.svg" width="30%" alt="Three fingers drag the next cell in from the right."> <img src="docs/figures/one-program.en.svg" width="30%" alt="Shell, window manager and compositor stacked in one program, with the settings app beside it."></p>
+
 - **Windows on a grid.** The screen is one cell of a grid, 3×3 by default. A new window splits the cell you are in; nothing floats, and the other cells stay as they were. [Why a grid](docs/design/why-grid.md)
 - **Gestures that follow the finger.** Three fingers pull the next cell in one to one; let go halfway and it springs back, so a glance costs nothing. Four fingers zoom out to the overview. Frequent actions start where the thumbs reach while both hands hold the device. [Gestures](docs/design/gestures.md)
 - **One program.** Top bar, dock, home, overview, on-screen keyboard (with Hangul), lock screen and notifications are drawn by the compositor itself, so they share one gesture recognizer. A settings app sits beside it, and every action is also a key binding and an IPC command (`subline msg`).
