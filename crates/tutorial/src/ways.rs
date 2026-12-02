@@ -15,10 +15,8 @@ pub fn how(
     if let Some(combo) = key(action, bindings, main) {
         ways.push(combo);
     }
-    if settings.flag("shell.edges")
-        && let Some(edge) = edge(action)
-    {
-        ways.push(edge);
+    if settings.flag("shell.edges") {
+        ways.extend(edges(action, settings));
     }
     let beside = matches!(action, "focus-left" | "focus-right");
     for knob in subline_config::KNOBS
@@ -82,16 +80,69 @@ pub fn ways(
     ways
 }
 
-/// The shell's own edge for `action`.
-fn edge(action: &str) -> Option<String> {
-    Some(match action {
-        "home" => tr!("tutorial-edge-home"),
-        "overview" => tr!("tutorial-edge-overview"),
-        "control-center" => tr!("tutorial-edge-control-center"),
-        "notifications" => tr!("tutorial-edge-notifications"),
-        "toggle-keyboard" => tr!("tutorial-edge-keyboard"),
-        _ => return None,
-    })
+/// How far in a pull from a zone bound to `home` or the overview goes for `action`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Plain,
+    Half,
+    Far,
+}
+
+/// The pulls from the edge zones that do `action`: a whole edge when its three zones do, else
+/// each zone by its name on the Edges page. A zone bound to `home` has the dock before it, and
+/// the overview between when `gesture.bottom_overview` is on.
+fn edges(action: &str, settings: &subline_config::Settings) -> Vec<String> {
+    let stages = settings.flag("gesture.bottom_overview");
+    let dock = settings.flag("shell.dock");
+    let reach = |bound: &str| match (bound, action) {
+        ("home", "home") if stages || dock => Some(Reach::Far),
+        ("home", "overview") if stages => Some(Reach::Half),
+        (bound, action) if bound == action => Some(Reach::Plain),
+        _ => None,
+    };
+    let mut ways = Vec::new();
+    for edge in subline_config::Edge::ALL {
+        let knobs = subline_config::EdgeKnobs::of(edge);
+        let reaches = knobs.zones.map(|key| reach(settings.text(key).trim()));
+        let whole = reaches[0].is_some() && reaches.iter().all(|r| *r == reaches[0]);
+        for (key, r) in knobs.zones.iter().zip(reaches) {
+            let Some(r) = r else { continue };
+            let place = if whole {
+                edge_name(edge)
+            } else {
+                subline_config::Knob::get(key).map_or_else(|| (*key).to_owned(), |k| k.title())
+            };
+            ways.push(pull(edge, &place, r));
+            if whole {
+                break;
+            }
+        }
+    }
+    ways
+}
+
+fn edge_name(edge: subline_config::Edge) -> String {
+    match edge {
+        subline_config::Edge::Top => tr!("tutorial-edge-top"),
+        subline_config::Edge::Bottom => tr!("tutorial-edge-bottom"),
+        subline_config::Edge::Left => tr!("tutorial-edge-left"),
+        subline_config::Edge::Right => tr!("tutorial-edge-right"),
+    }
+}
+
+fn pull(edge: subline_config::Edge, place: &str, reach: Reach) -> String {
+    let far = match reach {
+        Reach::Plain => String::new(),
+        Reach::Half => tr!("tutorial-edge-half") + " ",
+        Reach::Far => tr!("tutorial-edge-far") + " ",
+    };
+    let far = far.as_str();
+    match edge {
+        subline_config::Edge::Top => tr!("tutorial-pull-down", place = place, far = far),
+        subline_config::Edge::Bottom => tr!("tutorial-pull-up", place = place, far = far),
+        subline_config::Edge::Left => tr!("tutorial-pull-right", place = place, far = far),
+        subline_config::Edge::Right => tr!("tutorial-pull-left", place = place, far = far),
+    }
 }
 
 #[cfg(test)]
@@ -153,5 +204,53 @@ mod tests {
             "with no key bound the finger's way is still told"
         );
         assert!(super::ways(close, &[], "Super", &settings, false).is_empty());
+    }
+
+    #[test]
+    fn the_edges_are_told_as_the_zones_are_bound() {
+        let told = |toml: &str, action: &str| {
+            let settings = subline_config::Settings::parse(&format!("version = 1\n{toml}")).0;
+            subline_i18n::with_lang(subline_i18n::Lang::En, || edges(action, &settings))
+        };
+        assert_eq!(
+            told("", "home"),
+            ["Swipe all the way up from the bottom edge"]
+        );
+        assert_eq!(
+            told("", "overview"),
+            ["Pull down from Top Edge, Left"],
+            "the bottom has no overview unless asked"
+        );
+        assert_eq!(
+            told("[gesture]\nbottom_overview = true\n", "overview"),
+            [
+                "Pull down from Top Edge, Left",
+                "Swipe halfway up from the bottom edge"
+            ]
+        );
+        assert_eq!(
+            told("[shell]\ndock = false\n", "home"),
+            ["Swipe up from the bottom edge"],
+            "no dock to go past"
+        );
+        let moved = "[edges]\nbottom.center = \"overview\"\n";
+        assert_eq!(
+            told(moved, "home"),
+            [
+                "Swipe all the way up from Bottom Edge, Left",
+                "Swipe all the way up from Bottom Edge, Right"
+            ]
+        );
+        assert_eq!(
+            told(moved, "overview"),
+            [
+                "Pull down from Top Edge, Left",
+                "Swipe up from Bottom Edge, Center"
+            ]
+        );
+        assert_eq!(
+            told("", "toggle-keyboard"),
+            ["Swipe in from Right Edge, Bottom"]
+        );
     }
 }

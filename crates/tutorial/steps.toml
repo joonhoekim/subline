@@ -48,11 +48,11 @@ en = "Look down on that space from the overview. The frame in the picture is wha
 id = "whole"
 figure = "whole"
 action = "overview-whole"
-touch_ko = "상단 바 왼쪽의 격자 번호 누르기"
-touch_en = "Tap the grid's number on the left of the top bar"
+touch_ko = "오버뷰에서 오버뷰를 연 제스처를 한 번 더 하기"
+touch_en = "In the overview, do the gesture that opened it once more"
 done = ["whole"]
-ko = "한 단계 더 나가 격자 전체를 한눈에 보세요. 칸마다 그 안의 타일이 보여요."
-en = "One level further out, see the whole grid at once, each cell with its tiles."
+ko = "한 단계 더 나가 격자 전체를 한눈에 보세요. 칸마다 그 안의 타일이 보여요. 오버뷰가 이미 격자 전체를 보이면 건너뛰세요."
+en = "One level further out, see the whole grid at once, each cell with its tiles. If the overview already shows the whole grid, skip this."
 
 [[chapter.step]]
 id = "back"
@@ -68,8 +68,8 @@ en = "Windows and directions"
 [[chapter.step]]
 id = "split"
 action = "terminal"
-touch_ko = "아래 가장자리를 밀어 올려 독이나 홈에서 아무 앱이나 열기"
-touch_en = "Swipe up from the bottom edge and open any app from the dock or home"
+touch_ko = "상단 바 왼쪽의 홈을 눌러 아무 앱이나 열기"
+touch_en = "Tap home on the left of the top bar and open any app"
 done = ["more:windows"]
 ko = "터미널을 열어 보세요. 빈 칸이면 새 창이 칸을 채우고, 창이 있으면 칸이 나뉘어 새 창이 제 타일을 가져요."
 en = "Open a terminal. In an empty cell the new window fills it; otherwise the cell splits and the new window gets a tile of its own."
@@ -77,8 +77,8 @@ en = "Open a terminal. In an empty cell the new window fills it; otherwise the c
 [[chapter.step]]
 id = "split-again"
 action = "terminal"
-touch_ko = "아래 가장자리를 밀어 올려 독이나 홈에서 아무 앱이나 열기"
-touch_en = "Swipe up from the bottom edge and open any app from the dock or home"
+touch_ko = "상단 바 왼쪽의 홈을 눌러 아무 앱이나 열기"
+touch_en = "Tap home on the left of the top bar and open any app"
 done = ["more:windows"]
 ko = "하나 더 열어 보세요. 칸이 한 번 더 나뉘어요."
 en = "Open one more. The cell splits once more."
@@ -154,8 +154,8 @@ action = "move-tile-down"
 touch_ko = "오버뷰에서 지금 창을 길게 눌러 다른 칸에 끌어 놓기"
 touch_en = "In the overview, hold this window and drop it in another cell"
 done = ["changed:place"]
-ko = "Shift를 더하면 창을 데리고 가요. 창을 아래로 데려가 보세요."
-en = "Add Shift and the window comes with you. Take the window down."
+ko = "창을 데리고 갈 수도 있어요. 창을 아래로 데려가 보세요. 칸 안의 타일과 자리를 바꾸다가 칸 끝에서 아래 칸으로 넘어가요. 칸이 바뀔 때까지 해 보세요."
+en = "The window can come with you, too. Take it down: it trades places with the tiles in its cell, then crosses into the cell below. Keep going until the cell changes."
 
 [[chapter.step]]
 id = "default"
@@ -221,8 +221,8 @@ en = "Come back to the first grid. Each grid has a number key of its own."
 id = "presets"
 figure = "grids"
 read = true
-ko = "오버뷰에서 격자 단추를 길게 누르거나 오른쪽 클릭하면 그 격자의 배치를 프리셋으로 저장해요. 저장한 프리셋을 고르면 앱을 다시 실행해 같은 칸과 자리에 놓아요. 지금 격자에 창이 있으면 새 격자에 펼쳐요."
-en = "In the overview, hold a grid button or right-click it to save that grid's arrangement as a preset. Pick a saved preset to start its apps again in the same cells and places, in a new grid if this one has windows."
+ko = "오버뷰에서 격자 단추를 길게 누르거나 오른쪽 클릭하면 그 격자의 메뉴가 열려요. 메뉴에서 그 격자의 배치를 프리셋으로 저장하고, 저장한 프리셋을 고르면 앱을 다시 실행해 같은 칸과 자리에 놓아요. 그 격자에 창이 있으면 빈 격자에 펼쳐요."
+en = "In the overview, hold a grid button or right-click it for that grid's menu. It saves the grid's arrangement as a preset, and picking a saved preset starts its apps again in the same cells and places, in an empty grid if that one has windows."
 
 [[chapter.step]]
 id = "display-focus"
@@ -230,8 +230,8 @@ figure = "displays"
 action = "focus-display-right"
 with = ["focus-display-left"]
 read = true
-ko = "포커스는 모든 디스플레이에 하나예요. 마우스가 다른 디스플레이로 넘어가기만 해서는 옮겨 가지 않고, 누르거나 터치하거나 단축키로 옮겨요. 옆 디스플레이로 가면 그 디스플레이에서 마지막으로 포커스된 창으로 가요."
-en = "There is one focus across the displays. The pointer going over another display does not take it; a press, a touch or a shortcut does. Going to the display beside lands on the window focused there last."
+ko = "포커스는 모든 디스플레이에 하나예요. 마우스가 다른 디스플레이로 넘어가기만 해서는 옮겨 가지 않고, 누르거나 터치하거나 단축키로 옮겨요. 옆 디스플레이로 가면 그 디스플레이에서 마지막으로 포커스된 창으로 가요. 위아래로 놓인 디스플레이도 같은 식이에요."
+en = "There is one focus across the displays. The pointer going over another display does not take it; a press, a touch or a shortcut does. Going to the display beside lands on the window focused there last; displays above and below work the same."
 
 [[chapter.step]]
 id = "window-display"
@@ -257,8 +257,8 @@ en = "The screen"
 [[chapter.step]]
 id = "top-bar"
 read = true
-ko = "맨 위 줄은 상단 바예요. 왼쪽에 홈과 격자들, 오른쪽에 상태와 시계가 있어요. 터치 화면에서는 아래쪽 핸들로 홈과 독을 불러요."
-en = "The top line is the top bar: home and the grids on the left, status and the clock on the right. On a touchscreen the handle at the bottom brings up home and the dock."
+ko = "맨 위 줄은 상단 바예요. 왼쪽에 홈과 격자들, 오른쪽에 상태와 시계가 있어요."
+en = "The top line is the top bar: home and the grids on the left, status and the clock on the right."
 
 [[chapter.step]]
 id = "home"
@@ -276,8 +276,8 @@ en = "The top edge"
 id = "notifications"
 action = "notifications"
 done = ["panel:notifications"]
-ko = "알림을 열어 보세요. 달력과 미디어도 여기 있어요."
-en = "Open the notifications. The calendar and media are there too."
+ko = "알림 센터를 열어 보세요. 달력과 미디어도 여기 있어요."
+en = "Open the notification center. The calendar and media are there too."
 
 [[chapter.step]]
 id = "control"
@@ -301,8 +301,8 @@ en = "The keyboard"
 id = "osk"
 action = "toggle-keyboard"
 done = ["osk"]
-ko = "화상 키보드를 꺼내 보세요. 입력란을 누르면 저절로도 올라와요. 터치 화면이 아니면 키보드를 꺼내고 넣는 단계는 건너뛰어도 돼요."
-en = "Bring out the on-screen keyboard. It also comes up by itself on a text field. Without a touchscreen you can skip bringing it out and putting it away."
+ko = "화상 키보드를 꺼내 보세요. 물리 키보드가 없으면 입력란을 누를 때 저절로도 올라와요. 터치 화면이 아니면 키보드를 꺼내고 넣는 단계는 건너뛰어도 돼요."
+en = "Bring out the on-screen keyboard. Without a physical keyboard it also comes up by itself on a text field. Without a touchscreen you can skip bringing it out and putting it away."
 
 [[chapter.step]]
 id = "hangul"
@@ -314,8 +314,8 @@ en = "Switch between Hangul and Latin: the Hangul key (right Alt by default), or
 id = "osk-away"
 action = "toggle-keyboard"
 done = ["!osk"]
-ko = "화상 키보드를 다시 넣어 보세요. 키보드를 오른쪽으로 밀어 꺼낸 가장자리에 도로 밀어 넣거나, 아래로 쓸어 내리면 들어가요."
-en = "Put the on-screen keyboard away: push it right, back into the edge it came from, or swipe it down."
+ko = "화상 키보드를 다시 넣어 보세요. 키보드를 오른쪽으로 밀어 넣거나 아래로 쓸어 내리면 들어가요."
+en = "Put the on-screen keyboard away: push it off to the right or swipe it down."
 
 [[chapter.step]]
 id = "close"
@@ -393,7 +393,7 @@ toggle-dock = "home and the handle show the dock"
 restart = "for the shell's own updates"
 cycle-windows = "Alt+Tab, as in every desktop"
 cycle-windows-back = "Alt+Tab, as in every desktop"
-lock = "seen at a glance (the owner: no tour for login and lock)"
+lock = "seen at a glance; login and lock have no tour"
 suspend = "seen at a glance"
 toggle-shaders = "a way out of a broken shader, not a feature to try"
 lock-hold = "a control center tile, seen at a glance"
