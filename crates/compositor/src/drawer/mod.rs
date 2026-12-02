@@ -1287,7 +1287,7 @@ impl Subline {
             self.drawers.slots[i].maximized = d.maximized;
             self.drawers.slots[i].full = Slide::at(if d.maximized { 1.0 } else { 0.0 });
             self.drawers.awaited.push((i, d.app_id.clone()));
-            self.launch(&command, None);
+            self.launch_restored(&command);
         }
         if self.drawers.awaited.is_empty() {
             return;

@@ -172,6 +172,14 @@ pub fn dies_with_us(command: &mut Command) -> &mut Command {
     }
 }
 
+/// Whether a launched app is handed an activation token for its window to come forward with.
+#[derive(Clone, Copy)]
+enum Raise {
+    /// As `launch.raise` says.
+    AsSet,
+    Never,
+}
+
 impl Subline {
     pub fn open_settings(&mut self, page: Option<&str>) {
         self.open_settings_at(page, None);
@@ -204,7 +212,17 @@ impl Subline {
         tracing::info!(command, "launch");
         let mut child = Command::new("sh");
         child.arg("-c").arg(command);
-        self.launch_command(child, card)
+        self.launch_command(child, card, Raise::AsSet)
+    }
+
+    /// An app the last session had, started again to fill the place its window had. It gets no
+    /// token: with one, its window would ask to come forward and be gone to, taking the view to
+    /// its cell or bringing its drawer out.
+    pub fn launch_restored(&mut self, command: &str) {
+        tracing::info!(command, "launch: restore");
+        let mut child = Command::new("sh");
+        child.arg("-c").arg(command);
+        self.launch_command(child, None, Raise::Never);
     }
 
     /// `program` with `args` as they are, through no shell: a file's name may hold anything.
@@ -212,10 +230,15 @@ impl Subline {
         tracing::info!(program, ?args, "launch");
         let mut child = Command::new(program);
         child.args(args);
-        self.launch_command(child, None);
+        self.launch_command(child, None, Raise::AsSet);
     }
 
-    fn launch_command(&mut self, mut child: Command, card: Option<Card>) -> Option<u64> {
+    fn launch_command(
+        &mut self,
+        mut child: Command,
+        card: Option<Card>,
+        raise: Raise,
+    ) -> Option<u64> {
         // The window goes into the empty drawer out here: no tile is kept for it.
         let card = card.filter(|_| self.drawer_waiting().is_none());
         let cursor = self
@@ -225,7 +248,11 @@ impl Subline {
             .to_string();
         child.env("XCURSOR_SIZE", cursor);
         // An app that keeps one window hands the token to its running self, which then comes forward.
-        let token = self.settings.flag("launch.raise").then(|| {
+        let raises = match raise {
+            Raise::AsSet => self.settings.flag("launch.raise"),
+            Raise::Never => false,
+        };
+        let token = raises.then(|| {
             self.protocols
                 .activation
                 .create_external_token(None)

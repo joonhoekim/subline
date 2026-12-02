@@ -108,7 +108,7 @@ impl Subline {
         self.session.keep_shapes(&saved, &mut self.grids);
         self.relayout();
         for command in commands {
-            self.launch(&command, None);
+            self.launch_restored(&command);
         }
         if restore {
             self.drawers_restore(&saved.drawers);
@@ -189,7 +189,7 @@ impl Subline {
                 self.loop_handle
                     .insert_source(Timer::from_duration(wait), move |_, _, state| {
                         if let Some(command) = state.session.next_start(&app_id) {
-                            state.launch(&command, None);
+                            state.launch_restored(&command);
                         }
                         TimeoutAction::Drop
                     });

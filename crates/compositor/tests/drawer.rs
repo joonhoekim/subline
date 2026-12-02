@@ -475,16 +475,22 @@ fn an_edge_zone_pulls_its_drawer_out_with_the_finger() {
     );
 }
 
+/// The apps the last session had are started again with no token: one used to activate its
+/// window brought the drawer it came back into out.
 #[test]
 fn a_drawers_window_is_saved_with_the_session_and_comes_back_into_its_drawer() {
     let dir = std::env::temp_dir().join(format!("subline-drawer-session-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("subline")).unwrap();
     std::fs::create_dir_all(dir.join("applications")).unwrap();
+    let env = |app: &str| dir.join(format!("{app}.env"));
     for app in ["a", "b"] {
         std::fs::write(
             dir.join(format!("applications/test.{app}.desktop")),
-            "[Desktop Entry]\nType=Application\nName=T\nExec=true\n",
+            format!(
+                "[Desktop Entry]\nType=Application\nName=T\nExec=sh -c \"env > {0}.part && mv {0}.part {0}\"\n",
+                env(app).display()
+            ),
         )
         .unwrap();
     }
@@ -544,6 +550,16 @@ fn a_drawers_window_is_saved_with_the_session_and_comes_back_into_its_drawer() {
         "away, as large as it was"
     );
     wait_for("the tile back", || (tiled(&c) == ["test.a"]).then_some(()));
+    for app in ["a", "b"] {
+        let started = wait_for("started again", || std::fs::read_to_string(env(app)).ok());
+        assert!(
+            !started
+                .lines()
+                .any(|l| l.starts_with("XDG_ACTIVATION_TOKEN=")
+                    || l.starts_with("DESKTOP_STARTUP_ID=")),
+            "test.{app} started again with no token to come forward with"
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
