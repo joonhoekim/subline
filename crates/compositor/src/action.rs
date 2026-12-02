@@ -487,6 +487,67 @@ mod tests {
 
     use super::*;
 
+    /// The site's `/try` page plays the shell from this: the keys, the defaults it reads and
+    /// the tour. `SUBLINE_SITE_DATA=write` writes it.
+    #[test]
+    fn the_sites_shell_data_is_current() {
+        use subline_i18n::{Lang, with_lang};
+        const READ: &[&str] = &[
+            "edges.",
+            "gesture.",
+            "grid.",
+            "tiles.",
+            "overview.",
+            "shell.",
+            "dock.",
+            "gestures.",
+        ];
+        let knobs = |lang| {
+            let schema: serde_json::Value =
+                serde_json::from_str(&with_lang(lang, subline_config::schema_json)).unwrap();
+            schema["knobs"].as_array().unwrap().clone()
+        };
+        let (en, ko) = (knobs(Lang::En), knobs(Lang::Ko));
+        let mut defaults = serde_json::Map::new();
+        let mut titles = serde_json::Map::new();
+        for (e, k) in en.iter().zip(&ko) {
+            let key = e["key"].as_str().unwrap();
+            if READ.iter().any(|p| key.starts_with(p)) {
+                defaults.insert(key.into(), e["default"].clone());
+                titles.insert(
+                    key.into(),
+                    serde_json::json!({ "en": e["title"], "ko": k["title"] }),
+                );
+            }
+        }
+        let mut actions = serde_json::Map::new();
+        for action in Action::ALL {
+            let label = |lang| with_lang(lang, || subline_config::Label::label(action));
+            actions.insert(
+                action.name().into(),
+                serde_json::json!({ "en": label(Lang::En), "ko": label(Lang::Ko) }),
+            );
+        }
+        let tour: toml::Value = toml::from_str(include_str!("../../tutorial/steps.toml")).unwrap();
+        let data = serde_json::json!({
+            "bindings": BUILT_IN,
+            "defaults": defaults,
+            "titles": titles,
+            "actions": actions,
+            "tour": tour,
+        });
+        let text = serde_json::to_string_pretty(&data).unwrap() + "\n";
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../site/data/shell.json");
+        if std::env::var("SUBLINE_SITE_DATA").as_deref() == Ok("write") {
+            std::fs::create_dir_all(std::path::Path::new(path).parent().unwrap()).unwrap();
+            std::fs::write(path, &text).unwrap();
+        }
+        assert!(
+            std::fs::read_to_string(path).ok().as_deref() == Some(text.as_str()),
+            "site/data/shell.json is behind the code: SUBLINE_SITE_DATA=write cargo test -p subline the_sites_shell_data"
+        );
+    }
+
     #[test]
     fn an_edge_zone_pulls_what_has_a_pull_and_does_the_rest_once() {
         use subline_gesture::EdgeAction;

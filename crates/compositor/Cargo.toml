@@ -65,6 +65,7 @@ wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "unstable", "staging"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
+toml = "1.1.7"
 
 # The shell's frame cost, scenario by scenario: tools/bench.sh.
 [[bench]]

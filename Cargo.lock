@@ -2261,6 +2261,7 @@ dependencies = [
  "subline-sysinfo",
  "subline-tutorial",
  "sys-locale",
+ "toml",
  "tracing",
  "tracing-subscriber",
  "wayland-client",

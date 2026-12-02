@@ -1,0 +1,1422 @@
+{
+  "actions": {
+    "clipboard": {
+      "en": "Clipboard history",
+      "ko": "클립보드 기록"
+    },
+    "close-window": {
+      "en": "Close window",
+      "ko": "창 닫기"
+    },
+    "control-center": {
+      "en": "Control center",
+      "ko": "컨트롤 센터"
+    },
+    "cycle-split": {
+      "en": "Cycle split share",
+      "ko": "나눔 비율 차례로 바꾸기"
+    },
+    "cycle-tile-mode": {
+      "en": "Change how the cell's tiles are split",
+      "ko": "칸의 나눔 방식 바꾸기"
+    },
+    "cycle-windows": {
+      "en": "Switch windows",
+      "ko": "창 바꾸기"
+    },
+    "cycle-windows-back": {
+      "en": "Switch windows backwards",
+      "ko": "창 바꾸기 (거꾸로)"
+    },
+    "focus-default-cell": {
+      "en": "Switch to the default cell",
+      "ko": "기본 칸으로"
+    },
+    "focus-display-down": {
+      "en": "Focus display below",
+      "ko": "아래 디스플레이로 포커스"
+    },
+    "focus-display-left": {
+      "en": "Focus display on the left",
+      "ko": "왼쪽 디스플레이로 포커스"
+    },
+    "focus-display-right": {
+      "en": "Focus display on the right",
+      "ko": "오른쪽 디스플레이로 포커스"
+    },
+    "focus-display-up": {
+      "en": "Focus display above",
+      "ko": "위 디스플레이로 포커스"
+    },
+    "focus-down": {
+      "en": "Focus down",
+      "ko": "아래로"
+    },
+    "focus-left": {
+      "en": "Focus left",
+      "ko": "왼쪽으로"
+    },
+    "focus-right": {
+      "en": "Focus right",
+      "ko": "오른쪽으로"
+    },
+    "focus-up": {
+      "en": "Focus up",
+      "ko": "위로"
+    },
+    "grow-tile": {
+      "en": "Grow tile (split share)",
+      "ko": "타일 키우기(나눔 비율)"
+    },
+    "home": {
+      "en": "Home",
+      "ko": "홈"
+    },
+    "keep-awake": {
+      "en": "Keep awake, or not",
+      "ko": "깨어 있기 켜고 끄기"
+    },
+    "lock": {
+      "en": "Lock",
+      "ko": "잠그기"
+    },
+    "lock-hold": {
+      "en": "Hold off the lock, or not",
+      "ko": "잠금 미루기 켜고 끄기"
+    },
+    "maximize-tile": {
+      "en": "Maximize tile to fill the cell",
+      "ko": "타일을 칸 가득 키우기"
+    },
+    "move-tile-down": {
+      "en": "Move window down",
+      "ko": "창을 아래로 옮기기"
+    },
+    "move-tile-left": {
+      "en": "Move window left",
+      "ko": "창을 왼쪽으로 옮기기"
+    },
+    "move-tile-right": {
+      "en": "Move window right",
+      "ko": "창을 오른쪽으로 옮기기"
+    },
+    "move-tile-up": {
+      "en": "Move window up",
+      "ko": "창을 위로 옮기기"
+    },
+    "move-window-to-display-down": {
+      "en": "Move window to display below",
+      "ko": "창을 아래 디스플레이로 보내기"
+    },
+    "move-window-to-display-left": {
+      "en": "Move window to display on the left",
+      "ko": "창을 왼쪽 디스플레이로 보내기"
+    },
+    "move-window-to-display-right": {
+      "en": "Move window to display on the right",
+      "ko": "창을 오른쪽 디스플레이로 보내기"
+    },
+    "move-window-to-display-up": {
+      "en": "Move window to display above",
+      "ko": "창을 위 디스플레이로 보내기"
+    },
+    "notifications": {
+      "en": "Notifications",
+      "ko": "알림"
+    },
+    "overview": {
+      "en": "Overview",
+      "ko": "오버뷰"
+    },
+    "overview-whole": {
+      "en": "At a Glance",
+      "ko": "한눈에 보기"
+    },
+    "pick-color": {
+      "en": "Pick a colour from the screen",
+      "ko": "화면에서 색 고르기"
+    },
+    "power-menu": {
+      "en": "Power menu",
+      "ko": "전원 메뉴"
+    },
+    "restart": {
+      "en": "Restart compositor",
+      "ko": "컴포지터 다시 시작"
+    },
+    "screenshot": {
+      "en": "Screen capture",
+      "ko": "화면 캡처"
+    },
+    "screenshot-window": {
+      "en": "Take a screenshot of the window",
+      "ko": "창 스크린샷 찍기"
+    },
+    "send-to-drawer": {
+      "en": "Tile into a drawer, or out of it",
+      "ko": "타일을 서랍에 넣기, 꺼내기"
+    },
+    "shrink-tile": {
+      "en": "Shrink tile (split share)",
+      "ko": "타일 줄이기(나눔 비율)"
+    },
+    "suspend": {
+      "en": "Sleep",
+      "ko": "잠자기"
+    },
+    "terminal": {
+      "en": "Open terminal",
+      "ko": "터미널 열기"
+    },
+    "toggle-dock": {
+      "en": "Show or hide dock",
+      "ko": "독 열고 닫기"
+    },
+    "toggle-drawer": {
+      "en": "Drawer out or away",
+      "ko": "서랍 열고 닫기"
+    },
+    "toggle-fullscreen": {
+      "en": "Toggle fullscreen",
+      "ko": "전체 화면 켜고 끄기"
+    },
+    "toggle-keyboard": {
+      "en": "Show or hide on-screen keyboard",
+      "ko": "화상 키보드 열고 닫기"
+    },
+    "toggle-shaders": {
+      "en": "Screen shader on or off",
+      "ko": "화면 셰이더 켜고 끄기"
+    },
+    "tutorial": {
+      "en": "Take the tour",
+      "ko": "둘러보기"
+    }
+  },
+  "bindings": [
+    [
+      "Mod+J",
+      "focus-left"
+    ],
+    [
+      "Mod+L",
+      "focus-right"
+    ],
+    [
+      "Mod+I",
+      "focus-up"
+    ],
+    [
+      "Mod+K",
+      "focus-down"
+    ],
+    [
+      "Mod+Left",
+      "focus-left"
+    ],
+    [
+      "Mod+Right",
+      "focus-right"
+    ],
+    [
+      "Mod+Up",
+      "focus-up"
+    ],
+    [
+      "Mod+Down",
+      "focus-down"
+    ],
+    [
+      "Mod+Shift+J",
+      "move-tile-left"
+    ],
+    [
+      "Mod+Shift+L",
+      "move-tile-right"
+    ],
+    [
+      "Mod+Shift+I",
+      "move-tile-up"
+    ],
+    [
+      "Mod+Shift+K",
+      "move-tile-down"
+    ],
+    [
+      "Mod+Shift+Left",
+      "move-tile-left"
+    ],
+    [
+      "Mod+Shift+Right",
+      "move-tile-right"
+    ],
+    [
+      "Mod+Shift+Up",
+      "move-tile-up"
+    ],
+    [
+      "Mod+Shift+Down",
+      "move-tile-down"
+    ],
+    [
+      "Mod+Ctrl+J",
+      "focus-display-left"
+    ],
+    [
+      "Mod+Ctrl+L",
+      "focus-display-right"
+    ],
+    [
+      "Mod+Ctrl+I",
+      "focus-display-up"
+    ],
+    [
+      "Mod+Ctrl+K",
+      "focus-display-down"
+    ],
+    [
+      "Mod+Ctrl+Left",
+      "focus-display-left"
+    ],
+    [
+      "Mod+Ctrl+Right",
+      "focus-display-right"
+    ],
+    [
+      "Mod+Ctrl+Up",
+      "focus-display-up"
+    ],
+    [
+      "Mod+Ctrl+Down",
+      "focus-display-down"
+    ],
+    [
+      "Mod+Ctrl+Shift+J",
+      "move-window-to-display-left"
+    ],
+    [
+      "Mod+Ctrl+Shift+L",
+      "move-window-to-display-right"
+    ],
+    [
+      "Mod+Ctrl+Shift+I",
+      "move-window-to-display-up"
+    ],
+    [
+      "Mod+Ctrl+Shift+K",
+      "move-window-to-display-down"
+    ],
+    [
+      "Mod+Ctrl+Shift+Left",
+      "move-window-to-display-left"
+    ],
+    [
+      "Mod+Ctrl+Shift+Right",
+      "move-window-to-display-right"
+    ],
+    [
+      "Mod+Ctrl+Shift+Up",
+      "move-window-to-display-up"
+    ],
+    [
+      "Mod+Ctrl+Shift+Down",
+      "move-window-to-display-down"
+    ],
+    [
+      "Mod+1",
+      "grid:1"
+    ],
+    [
+      "Mod+Ctrl+1",
+      "send-to-grid:1"
+    ],
+    [
+      "Mod+2",
+      "grid:2"
+    ],
+    [
+      "Mod+Ctrl+2",
+      "send-to-grid:2"
+    ],
+    [
+      "Mod+3",
+      "grid:3"
+    ],
+    [
+      "Mod+Ctrl+3",
+      "send-to-grid:3"
+    ],
+    [
+      "Mod+4",
+      "grid:4"
+    ],
+    [
+      "Mod+Ctrl+4",
+      "send-to-grid:4"
+    ],
+    [
+      "Mod+5",
+      "grid:5"
+    ],
+    [
+      "Mod+Ctrl+5",
+      "send-to-grid:5"
+    ],
+    [
+      "Mod+6",
+      "grid:6"
+    ],
+    [
+      "Mod+Ctrl+6",
+      "send-to-grid:6"
+    ],
+    [
+      "Mod+7",
+      "grid:7"
+    ],
+    [
+      "Mod+Ctrl+7",
+      "send-to-grid:7"
+    ],
+    [
+      "Mod+8",
+      "grid:8"
+    ],
+    [
+      "Mod+Ctrl+8",
+      "send-to-grid:8"
+    ],
+    [
+      "Mod+9",
+      "grid:9"
+    ],
+    [
+      "Mod+Ctrl+9",
+      "send-to-grid:9"
+    ],
+    [
+      "Mod+Minus",
+      "shrink-tile"
+    ],
+    [
+      "Mod+Equal",
+      "grow-tile"
+    ],
+    [
+      "Mod+Shift+Equal",
+      "grow-tile"
+    ],
+    [
+      "Mod+KP_Subtract",
+      "shrink-tile"
+    ],
+    [
+      "Mod+KP_Add",
+      "grow-tile"
+    ],
+    [
+      "Mod+Return",
+      "terminal"
+    ],
+    [
+      "Mod+E",
+      "spawn:xdg-open ~"
+    ],
+    [
+      "Mod+H",
+      "focus-default-cell"
+    ],
+    [
+      "Mod+Space",
+      "home"
+    ],
+    [
+      "Mod+D",
+      "toggle-dock"
+    ],
+    [
+      "Mod+O",
+      "overview"
+    ],
+    [
+      "Mod+Tab",
+      "overview-whole"
+    ],
+    [
+      "Mod+R",
+      "cycle-split"
+    ],
+    [
+      "Mod+Shift+R",
+      "cycle-tile-mode"
+    ],
+    [
+      "Mod+Q",
+      "close-window"
+    ],
+    [
+      "Mod+N",
+      "notifications"
+    ],
+    [
+      "Mod+C",
+      "control-center"
+    ],
+    [
+      "Mod+Comma",
+      "spawn:subline-settings"
+    ],
+    [
+      "Mod+F",
+      "toggle-fullscreen"
+    ],
+    [
+      "Mod+Shift+F",
+      "maximize-tile"
+    ],
+    [
+      "F11",
+      "toggle-fullscreen"
+    ],
+    [
+      "Mod+Shift+S",
+      "screenshot"
+    ],
+    [
+      "Mod+Shift+W",
+      "screenshot-window"
+    ],
+    [
+      "Alt+Print",
+      "screenshot-window"
+    ],
+    [
+      "Mod+Shift+C",
+      "pick-color"
+    ],
+    [
+      "Print",
+      "screenshot"
+    ],
+    [
+      "Mod+Escape",
+      "power-menu"
+    ],
+    [
+      "Mod+V",
+      "clipboard"
+    ],
+    [
+      "Alt+Tab",
+      "cycle-windows"
+    ],
+    [
+      "Alt+Shift+Tab",
+      "cycle-windows-back"
+    ],
+    [
+      "Mod+grave",
+      "toggle-drawer"
+    ],
+    [
+      "Mod+Shift+grave",
+      "send-to-drawer"
+    ]
+  ],
+  "defaults": {
+    "dock.backdrop": "light",
+    "edges.bottom.center": "home",
+    "edges.bottom.left": "home",
+    "edges.bottom.left_end": 0.3333333333333333,
+    "edges.bottom.right": "home",
+    "edges.bottom.right_start": 0.6666666666666666,
+    "edges.left.bottom": "none",
+    "edges.left.bottom_start": 0.6666666666666666,
+    "edges.left.center": "none",
+    "edges.left.top": "none",
+    "edges.left.top_end": 0.3333333333333333,
+    "edges.right.bottom": "toggle-keyboard",
+    "edges.right.bottom_start": 0.6666666666666666,
+    "edges.right.center": "none",
+    "edges.right.top": "none",
+    "edges.right.top_end": 0.3333333333333333,
+    "edges.top.center": "notifications",
+    "edges.top.left": "overview",
+    "edges.top.left_end": 0.3333333333333333,
+    "edges.top.right": "control-center",
+    "edges.top.right_start": 0.6666666666666666,
+    "gesture.bottom_overview": false,
+    "gesture.commit_fraction": 0.5,
+    "gesture.commit_mm": 20.0,
+    "gesture.decision_window_ms": 60.0,
+    "gesture.dock_mm": 25.0,
+    "gesture.edge_mm": 3.5,
+    "gesture.flick_mm_s": 300.0,
+    "gesture.home_mm": 50.0,
+    "gesture.keyboard_mm": 10.0,
+    "gesture.menu_grow": 0.85,
+    "gesture.move_threshold_mm": 3.0,
+    "gesture.pinch_mm": 3.0,
+    "gesture.projection_decel_s": 0.4,
+    "gesture.spring_damping": 1.0,
+    "gesture.spring_omega": 20.0,
+    "gesture.switcher_grow": 0.94,
+    "gesture.window_grow": 0.94,
+    "gesture.zoom_quicken": 3.0,
+    "gesture.zoom_quicken_px": 24.0,
+    "gesture.zoom_settle_px": 1.5,
+    "gestures.four.down": "focus-up",
+    "gestures.four.left": "focus-right",
+    "gestures.four.pinch_in": "overview",
+    "gestures.four.pinch_out": "maximize-tile",
+    "gestures.four.right": "focus-left",
+    "gestures.four.up": "overview",
+    "gestures.three.down": "focus-up",
+    "gestures.three.left": "focus-right",
+    "gestures.three.pinch_in": "none",
+    "gestures.three.pinch_out": "none",
+    "gestures.three.right": "focus-left",
+    "gestures.three.up": "focus-down",
+    "grid.columns": 3.0,
+    "grid.rows": 3.0,
+    "grid.send_follows": false,
+    "grid.start": "default",
+    "overview.all_displays": true,
+    "overview.empty_style": "translucent",
+    "overview.esc": true,
+    "overview.fit": false,
+    "overview.follow": "center",
+    "overview.frost_blur": 3.0,
+    "overview.frost_dark": 0.12,
+    "overview.frost_light": 0.16,
+    "overview.gap": 0.02,
+    "overview.label_size": 1.0,
+    "overview.labels": true,
+    "overview.labels_at": "top",
+    "overview.lifted_style": "follow",
+    "overview.list": false,
+    "overview.whole_fit": true,
+    "overview.whole_follow": true,
+    "overview.whole_zoom": 0.25,
+    "overview.zoom": 0.5,
+    "shell.dock": true,
+    "shell.edges": true,
+    "shell.osk": true,
+    "shell.top_bar": true,
+    "tiles.edge_gap_mm": 0.0,
+    "tiles.gap_mm": 0.0,
+    "tiles.main_new": "rest",
+    "tiles.main_share": 0.667,
+    "tiles.main_side": "first",
+    "tiles.mode": "bsp"
+  },
+  "titles": {
+    "dock.backdrop": {
+      "en": "Dock Backdrop",
+      "ko": "독 판"
+    },
+    "edges.bottom.center": {
+      "en": "Bottom Edge, Center",
+      "ko": "하단 가운데"
+    },
+    "edges.bottom.left": {
+      "en": "Bottom Edge, Left",
+      "ko": "하단 왼쪽"
+    },
+    "edges.bottom.left_end": {
+      "en": "Bottom Edge: Left Zone Ends",
+      "ko": "하단 엣지: 왼쪽 구역 끝"
+    },
+    "edges.bottom.right": {
+      "en": "Bottom Edge, Right",
+      "ko": "하단 오른쪽"
+    },
+    "edges.bottom.right_start": {
+      "en": "Bottom Edge: Right Zone Starts",
+      "ko": "하단 엣지: 오른쪽 구역 시작"
+    },
+    "edges.left.bottom": {
+      "en": "Left Edge, Bottom",
+      "ko": "좌측 아래"
+    },
+    "edges.left.bottom_start": {
+      "en": "Left Edge: Bottom Zone Starts",
+      "ko": "좌측 엣지: 아래 구역 시작"
+    },
+    "edges.left.center": {
+      "en": "Left Edge, Center",
+      "ko": "좌측 가운데"
+    },
+    "edges.left.top": {
+      "en": "Left Edge, Top",
+      "ko": "좌측 위"
+    },
+    "edges.left.top_end": {
+      "en": "Left Edge: Top Zone Ends",
+      "ko": "좌측 엣지: 위 구역 끝"
+    },
+    "edges.right.bottom": {
+      "en": "Right Edge, Bottom",
+      "ko": "우측 아래"
+    },
+    "edges.right.bottom_start": {
+      "en": "Right Edge: Bottom Zone Starts",
+      "ko": "우측 엣지: 아래 구역 시작"
+    },
+    "edges.right.center": {
+      "en": "Right Edge, Center",
+      "ko": "우측 가운데"
+    },
+    "edges.right.top": {
+      "en": "Right Edge, Top",
+      "ko": "우측 위"
+    },
+    "edges.right.top_end": {
+      "en": "Right Edge: Top Zone Ends",
+      "ko": "우측 엣지: 위 구역 끝"
+    },
+    "edges.top.center": {
+      "en": "Top Edge, Center",
+      "ko": "상단 가운데"
+    },
+    "edges.top.left": {
+      "en": "Top Edge, Left",
+      "ko": "상단 왼쪽"
+    },
+    "edges.top.left_end": {
+      "en": "Top Edge: Left Zone Ends",
+      "ko": "상단 엣지: 왼쪽 구역 끝"
+    },
+    "edges.top.right": {
+      "en": "Top Edge, Right",
+      "ko": "상단 오른쪽"
+    },
+    "edges.top.right_start": {
+      "en": "Top Edge: Right Zone Starts",
+      "ko": "상단 엣지: 오른쪽 구역 시작"
+    },
+    "gesture.bottom_overview": {
+      "en": "Overview Stage",
+      "ko": "오버뷰 단계"
+    },
+    "gesture.commit_fraction": {
+      "en": "Swipe Commit",
+      "ko": "스와이프 넘김"
+    },
+    "gesture.commit_mm": {
+      "en": "Commit Distance",
+      "ko": "넘김 거리"
+    },
+    "gesture.decision_window_ms": {
+      "en": "Three-Finger Window",
+      "ko": "세 손가락 판정 시간"
+    },
+    "gesture.dock_mm": {
+      "en": "Dock Distance",
+      "ko": "독 거리"
+    },
+    "gesture.edge_mm": {
+      "en": "Edge Width",
+      "ko": "엣지 폭"
+    },
+    "gesture.flick_mm_s": {
+      "en": "Flick Speed",
+      "ko": "던지기 속도"
+    },
+    "gesture.home_mm": {
+      "en": "Home Distance",
+      "ko": "홈 거리"
+    },
+    "gesture.keyboard_mm": {
+      "en": "Keyboard Swipe Distance",
+      "ko": "키보드 호출 거리"
+    },
+    "gesture.menu_grow": {
+      "en": "Menu Grow",
+      "ko": "메뉴 커지기"
+    },
+    "gesture.move_threshold_mm": {
+      "en": "Movement Threshold",
+      "ko": "움직임 문턱"
+    },
+    "gesture.pinch_mm": {
+      "en": "Pinch Threshold",
+      "ko": "핀치 문턱"
+    },
+    "gesture.projection_decel_s": {
+      "en": "Throw Reach",
+      "ko": "던지기 거리"
+    },
+    "gesture.spring_damping": {
+      "en": "Spring Damping",
+      "ko": "스프링 감쇠"
+    },
+    "gesture.spring_omega": {
+      "en": "Spring Strength",
+      "ko": "스프링 세기"
+    },
+    "gesture.switcher_grow": {
+      "en": "Switcher Grow",
+      "ko": "창 바꾸기 커지기"
+    },
+    "gesture.window_grow": {
+      "en": "Window Grow",
+      "ko": "창 커지기"
+    },
+    "gesture.zoom_quicken": {
+      "en": "Zoom End Quickening",
+      "ko": "줌 끝자락 빠르기"
+    },
+    "gesture.zoom_quicken_px": {
+      "en": "Zoom Quicken Distance",
+      "ko": "줌이 빨라지는 거리"
+    },
+    "gesture.zoom_settle_px": {
+      "en": "Zoom Rest Distance",
+      "ko": "줌이 멈추는 거리"
+    },
+    "gestures.four.down": {
+      "en": "Four-Finger Swipe Down",
+      "ko": "네 손가락 아래"
+    },
+    "gestures.four.left": {
+      "en": "Four-Finger Swipe Left",
+      "ko": "네 손가락 왼쪽"
+    },
+    "gestures.four.pinch_in": {
+      "en": "Four-Finger Pinch",
+      "ko": "네 손가락 모으기"
+    },
+    "gestures.four.pinch_out": {
+      "en": "Four-Finger Spread",
+      "ko": "네 손가락 벌리기"
+    },
+    "gestures.four.right": {
+      "en": "Four-Finger Swipe Right",
+      "ko": "네 손가락 오른쪽"
+    },
+    "gestures.four.up": {
+      "en": "Four-Finger Swipe Up",
+      "ko": "네 손가락 위"
+    },
+    "gestures.three.down": {
+      "en": "Three-Finger Swipe Down",
+      "ko": "세 손가락 아래"
+    },
+    "gestures.three.left": {
+      "en": "Three-Finger Swipe Left",
+      "ko": "세 손가락 왼쪽"
+    },
+    "gestures.three.pinch_in": {
+      "en": "Three-Finger Pinch",
+      "ko": "세 손가락 모으기"
+    },
+    "gestures.three.pinch_out": {
+      "en": "Three-Finger Spread",
+      "ko": "세 손가락 벌리기"
+    },
+    "gestures.three.right": {
+      "en": "Three-Finger Swipe Right",
+      "ko": "세 손가락 오른쪽"
+    },
+    "gestures.three.up": {
+      "en": "Three-Finger Swipe Up",
+      "ko": "세 손가락 위"
+    },
+    "grid.columns": {
+      "en": "Number of Columns",
+      "ko": "열 수"
+    },
+    "grid.rows": {
+      "en": "Rows",
+      "ko": "줄 수"
+    },
+    "grid.send_follows": {
+      "en": "Follow a Sent Window",
+      "ko": "보낸 창 따라가기"
+    },
+    "grid.start": {
+      "en": "Starting Cell",
+      "ko": "시작 칸"
+    },
+    "overview.all_displays": {
+      "en": "Overview on All Displays",
+      "ko": "모든 디스플레이에서 오버뷰 열기"
+    },
+    "overview.empty_style": {
+      "en": "Empty Cells",
+      "ko": "빈 칸 모양"
+    },
+    "overview.esc": {
+      "en": "Esc Leaves Overview",
+      "ko": "Esc로 오버뷰 나가기"
+    },
+    "overview.fit": {
+      "en": "Fit the Whole Grid",
+      "ko": "격자 전체 맞추기"
+    },
+    "overview.follow": {
+      "en": "Following Focus",
+      "ko": "포커스 따라가기"
+    },
+    "overview.frost_blur": {
+      "en": "Glass Blur",
+      "ko": "유리 흐림"
+    },
+    "overview.frost_dark": {
+      "en": "Glass Darkness",
+      "ko": "유리 어둡기"
+    },
+    "overview.frost_light": {
+      "en": "Glass Sheen",
+      "ko": "유리 밝기"
+    },
+    "overview.gap": {
+      "en": "Overview Cell Gap",
+      "ko": "오버뷰 칸 간격"
+    },
+    "overview.label_size": {
+      "en": "Title Bar Size",
+      "ko": "이름 줄 크기"
+    },
+    "overview.labels": {
+      "en": "Tile Title Bars",
+      "ko": "타일 이름 줄"
+    },
+    "overview.labels_at": {
+      "en": "Title Bar Place",
+      "ko": "이름 줄 자리"
+    },
+    "overview.lifted_style": {
+      "en": "Lifted Tile's Place",
+      "ko": "들어 올린 타일의 빈자리"
+    },
+    "overview.list": {
+      "en": "Cell List",
+      "ko": "칸 목록"
+    },
+    "overview.whole_fit": {
+      "en": "Fit At a Glance to the Grid",
+      "ko": "한눈에 보기를 격자에 맞추기"
+    },
+    "overview.whole_follow": {
+      "en": "At a Glance Follows Focus",
+      "ko": "한눈에 보기도 포커스 따라가기"
+    },
+    "overview.whole_zoom": {
+      "en": "At-a-Glance Size",
+      "ko": "한눈에 보기 크기"
+    },
+    "overview.zoom": {
+      "en": "Overview Size",
+      "ko": "오버뷰 크기"
+    },
+    "shell.dock": {
+      "en": "Dock",
+      "ko": "독"
+    },
+    "shell.edges": {
+      "en": "Edge Gestures",
+      "ko": "엣지 제스처"
+    },
+    "shell.osk": {
+      "en": "On-Screen Keyboard",
+      "ko": "화상 키보드"
+    },
+    "shell.top_bar": {
+      "en": "Top Bar",
+      "ko": "상단 바"
+    },
+    "tiles.edge_gap_mm": {
+      "en": "Gap at the Edges",
+      "ko": "가장자리 틈"
+    },
+    "tiles.gap_mm": {
+      "en": "Gap Between Tiles",
+      "ko": "타일 사이 틈"
+    },
+    "tiles.main_new": {
+      "en": "New Windows Go",
+      "ko": "새 창의 자리"
+    },
+    "tiles.main_share": {
+      "en": "Main Tile's Share",
+      "ko": "주 타일의 몫"
+    },
+    "tiles.main_side": {
+      "en": "Main Tile's Side",
+      "ko": "주 타일의 자리"
+    },
+    "tiles.mode": {
+      "en": "Tile Splitting",
+      "ko": "타일 나눔 방식"
+    }
+  },
+  "tour": {
+    "chapter": [
+      {
+        "en": "Space",
+        "id": "space",
+        "ko": "공간",
+        "step": [
+          {
+            "en": "In subline windows never pile up: they lie in space. Each display has a grid, the grid is divided into cells and each cell into tiles. The picture is this display's grid. How many cells it has is set on the settings app's Grid page.",
+            "figure": "space",
+            "id": "why",
+            "ko": "subline의 창은 겹치지 않고 공간에 놓여요. 디스플레이마다 격자가 있고, 격자는 칸으로, 칸은 다시 타일로 나뉘어요. 그림이 이 디스플레이의 격자예요. 칸의 수는 설정 앱의 격자 페이지에서 바꿀 수 있어요.",
+            "read": true
+          },
+          {
+            "en": "You remember a window by where it is and reach it by direction, so the keys are directions too: the four keys in the picture go up, left, down and right.",
+            "figure": "keys",
+            "id": "directions",
+            "ko": "창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: 그림의 네 키가 위·왼쪽·아래·오른쪽이에요.",
+            "read": true
+          },
+          {
+            "action": "overview",
+            "done": [
+              "view:overview"
+            ],
+            "en": "Look down on that space from the overview. The frame in the picture is what it shows.",
+            "figure": "overview",
+            "id": "overview",
+            "ko": "오버뷰로 그 공간을 내려다보세요. 그림의 테두리가 오버뷰가 보여 주는 곳이에요."
+          },
+          {
+            "action": "overview-whole",
+            "done": [
+              "whole"
+            ],
+            "en": "One level further out, see the whole grid at once, each cell with its tiles. If the overview already shows the whole grid, skip this.",
+            "figure": "whole",
+            "id": "whole",
+            "ko": "한 단계 더 나가 격자 전체를 한눈에 보세요. 칸마다 그 안의 타일이 보여요. 오버뷰가 이미 격자 전체를 보이면 건너뛰세요.",
+            "touch_en": "In the overview, do the gesture that opened it once more",
+            "touch_ko": "오버뷰에서 오버뷰를 연 제스처를 한 번 더 하기"
+          },
+          {
+            "done": [
+              "view:!overview"
+            ],
+            "en": "Tap a cell or a window to go into it. Esc backs out one level at a time: from the whole grid to the overview, from the overview to where you were.",
+            "id": "back",
+            "ko": "칸이나 창 하나를 눌러 그리로 들어가 보세요. Esc는 한 번에 한 단계씩 나와요: 격자 전체에서 오버뷰로, 오버뷰에서 원래 자리로."
+          }
+        ]
+      },
+      {
+        "en": "Windows and directions",
+        "id": "tiles",
+        "ko": "창과 방향",
+        "step": [
+          {
+            "action": "terminal",
+            "done": [
+              "more:windows"
+            ],
+            "en": "Open a terminal. In an empty cell the new window fills it; otherwise the cell splits and the new window gets a tile of its own.",
+            "id": "split",
+            "ko": "터미널을 열어 보세요. 빈 칸이면 새 창이 칸을 채우고, 창이 있으면 칸이 나뉘어 새 창이 제 타일을 가져요.",
+            "touch_en": "Tap home on the left of the top bar and open any app",
+            "touch_ko": "상단 바 왼쪽의 홈을 눌러 아무 앱이나 열기"
+          },
+          {
+            "action": "terminal",
+            "done": [
+              "more:windows"
+            ],
+            "en": "Open one more. The cell splits once more.",
+            "id": "split-again",
+            "ko": "하나 더 열어 보세요. 칸이 한 번 더 나뉘어요.",
+            "touch_en": "Tap home on the left of the top bar and open any app",
+            "touch_ko": "상단 바 왼쪽의 홈을 눌러 아무 앱이나 열기"
+          },
+          {
+            "action": "focus-left",
+            "done": [
+              "changed:focused"
+            ],
+            "en": "Go to the window on the left.",
+            "figure": "keys",
+            "id": "left",
+            "ko": "왼쪽 창으로 가 보세요.",
+            "touch_en": "Tap the window on the left",
+            "touch_ko": "왼쪽 창 누르기"
+          },
+          {
+            "action": "cycle-split",
+            "done": [
+              "changed:width"
+            ],
+            "en": "Change the split share. One key goes round a set of shares, the other two grow and shrink the tile at hand a step at a time.",
+            "id": "size",
+            "ko": "나눔 비율을 바꿔 보세요. 한 키는 정해 둔 비율들을 돌아가며 고르고, 다른 둘은 지금 타일을 한 단계씩 키우고 줄여요.",
+            "touch_en": "Drag the seam between this tile and the one beside it",
+            "touch_ko": "지금 타일과 옆 타일 사이의 경계를 끌기",
+            "with": [
+              "grow-tile",
+              "shrink-tile"
+            ]
+          },
+          {
+            "action": "maximize-tile",
+            "done": [
+              "changed:maximized"
+            ],
+            "en": "Let the tile at hand fill its cell.",
+            "id": "maximize",
+            "ko": "지금 타일이 칸을 가득 채우게 해 보세요."
+          },
+          {
+            "action": "maximize-tile",
+            "done": [
+              "changed:maximized"
+            ],
+            "en": "Once more, and the tiles go back to their places.",
+            "id": "restore",
+            "ko": "한 번 더 하면 타일들이 제자리로 돌아와요."
+          },
+          {
+            "action": "cycle-tile-mode",
+            "done": [
+              "changed:mode"
+            ],
+            "en": "Change how the cell is split. One way halves a tile for each new window; the other keeps one main tile at its share while the rest share what is left equally.",
+            "id": "mode",
+            "ko": "칸을 나누는 방식을 바꿔 보세요. 타일을 반씩 나누는 방식과, 주 타일 하나가 제 몫을 지키고 나머지 타일이 남은 곳을 고르게 나누는 방식이 있어요."
+          },
+          {
+            "action": "cycle-tile-mode",
+            "done": [
+              "changed:mode"
+            ],
+            "en": "Once more, and the cell is split the way it was, its tiles laid out afresh. Each cell has its own way.",
+            "id": "mode-back",
+            "ko": "한 번 더 하면 아까의 방식으로 돌아와요. 타일은 그 방식대로 다시 놓여요. 방식은 칸마다 따로예요."
+          },
+          {
+            "action": "focus-down",
+            "done": [
+              "changed:cell"
+            ],
+            "en": "Go down: through any tiles stacked in the cell, then past its edge into the cell below. Keep going until the cell changes.",
+            "figure": "keys",
+            "id": "down",
+            "ko": "아래로 가 보세요. 칸 안에 위아래로 놓인 타일이 있으면 그것을 지나고, 칸 끝에 이르면 아래 칸으로 넘어가요. 칸이 바뀔 때까지 가 보세요."
+          },
+          {
+            "action": "focus-up",
+            "done": [
+              "changed:cell"
+            ],
+            "en": "Come back up.",
+            "figure": "keys",
+            "id": "up",
+            "ko": "위로 돌아와 보세요."
+          },
+          {
+            "action": "move-tile-down",
+            "done": [
+              "changed:place"
+            ],
+            "en": "The window can come with you, too. Take it down: it trades places with the tiles in its cell, then crosses into the cell below. Keep going until the cell changes.",
+            "figure": "keys",
+            "id": "carry",
+            "ko": "창을 데리고 갈 수도 있어요. 창을 아래로 데려가 보세요. 칸 안의 타일과 자리를 바꾸다가 칸 끝에서 아래 칸으로 넘어가요. 칸이 바뀔 때까지 해 보세요.",
+            "touch_en": "In the overview, hold this window and drop it in another cell",
+            "touch_ko": "오버뷰에서 지금 창을 길게 눌러 다른 칸에 끌어 놓기"
+          },
+          {
+            "action": "focus-default-cell",
+            "done": [
+              "default"
+            ],
+            "en": "Lost? Come back to the default cell, the middle of the grid. Try it.",
+            "id": "default",
+            "ko": "어디 있는지 모르겠으면 기본 칸(격자의 가운데)으로 돌아와요. 돌아와 보세요."
+          },
+          {
+            "action": "overview",
+            "done": [
+              "changed:arrangement"
+            ],
+            "en": "In the overview, hold a window and drag it somewhere else. Open the overview and move one.",
+            "id": "arrange",
+            "ko": "오버뷰에서는 창을 길게 누른 채 끌어 다른 자리로 옮겨요. 오버뷰를 열고 창 하나를 옮겨 보세요."
+          },
+          {
+            "action": "send-to-drawer",
+            "en": "Keep a window you use now and then in a drawer. A window put in one leaves the grid; opened, the drawer comes out over the windows from an edge of the screen, and closing it does not end the app. The bar on top of it has buttons to take the window out to a tile, maximize, hide and close. Bind a drawer to an edge zone on the settings app's Edges page to pull it out from that edge: the terminal or the file manager, say.",
+            "id": "drawer",
+            "ko": "잠깐씩 꺼내 쓸 창은 서랍에 넣어 두세요. 서랍에 넣은 창은 격자에서 빠지고, 열면 화면 가장자리에서 창들 위로 나와요. 닫아도 앱은 꺼지지 않아요. 서랍 위의 줄에 타일로 꺼내기, 최대화, 숨기기, 앱 끄기 단추가 있어요. 설정 앱의 엣지 페이지에서 엣지 구역에 서랍을 묶으면 그 가장자리를 쓸어 열어요. 터미널이나 파일 관리자처럼 자주 꺼내는 앱을 묶어 두면 좋아요.",
+            "read": true,
+            "touch_en": "In the overview, hold a tile and drop it on the dock's drawer",
+            "touch_ko": "오버뷰에서 타일을 길게 눌러 독의 서랍 자리에 놓기",
+            "with": [
+              "toggle-drawer"
+            ]
+          }
+        ]
+      },
+      {
+        "en": "Grids and displays",
+        "id": "grids",
+        "ko": "격자와 디스플레이",
+        "step": [
+          {
+            "en": "There can be several grids, numbered 1 to 9. Each display has grids of its own and shows one of them. The picture is your grids now. The grid buttons at the bottom of the overview pick them and make new ones too.",
+            "figure": "grids",
+            "id": "grids",
+            "ko": "격자는 여러 개 둘 수 있어요. 번호는 1부터 9까지이고, 디스플레이마다 제 격자들을 갖고 그중 하나를 보여요. 그림이 지금의 격자들이에요. 오버뷰 아래의 격자 단추로도 고르고 새로 만들어요.",
+            "read": true
+          },
+          {
+            "action": "send-to-grid:2",
+            "done": [
+              "changed:sent"
+            ],
+            "en": "Send a window to the second grid. In the overview, holding a tile and dropping it on a grid button sends it too. The focus stays where it is, so several windows can be sent one after another; to follow the window instead, turn that on on the settings app's Grid page.",
+            "figure": "grids",
+            "id": "send",
+            "ko": "창을 두 번째 격자로 보내 보세요. 오버뷰에서 타일을 길게 눌러 격자 단추에 놓아도 보내져요. 포커스는 지금 자리에 남아 여러 창을 잇달아 보낼 수 있어요. 보낸 창을 따라가려면 설정 앱의 격자 페이지에서 켜요."
+          },
+          {
+            "action": "grid:2",
+            "done": [
+              "changed:grid"
+            ],
+            "en": "Go to the second grid and find the window you sent. The grid numbers on the left of the top bar take you there too. If you followed the window there already, skip this.",
+            "figure": "grids",
+            "id": "other-grid",
+            "ko": "두 번째 격자로 가서 보낸 창을 보세요. 상단 바 왼쪽의 격자 번호를 눌러도 돼요. 창을 따라 이미 와 있으면 건너뛰세요."
+          },
+          {
+            "action": "grid:1",
+            "done": [
+              "changed:grid"
+            ],
+            "en": "Come back to the first grid. Each grid has a number key of its own.",
+            "figure": "grids",
+            "id": "first-grid",
+            "ko": "첫 격자로 돌아와 보세요. 격자마다 번호 키가 하나씩 있어요."
+          },
+          {
+            "en": "In the overview, hold a grid button or right-click it for that grid's menu. It saves the grid's arrangement as a preset, and picking a saved preset starts its apps again in the same cells and places, in an empty grid if that one has windows.",
+            "figure": "grids",
+            "id": "presets",
+            "ko": "오버뷰에서 격자 단추를 길게 누르거나 오른쪽 클릭하면 그 격자의 메뉴가 열려요. 메뉴에서 그 격자의 배치를 프리셋으로 저장하고, 저장한 프리셋을 고르면 앱을 다시 실행해 같은 칸과 자리에 놓아요. 그 격자에 창이 있으면 빈 격자에 펼쳐요.",
+            "read": true
+          },
+          {
+            "action": "focus-display-right",
+            "en": "There is one focus across the displays. The pointer going over another display does not take it; a press, a touch or a shortcut does. Going to the display beside lands on the window focused there last; displays above and below work the same.",
+            "figure": "displays",
+            "id": "display-focus",
+            "ko": "포커스는 모든 디스플레이에 하나예요. 마우스가 다른 디스플레이로 넘어가기만 해서는 옮겨 가지 않고, 누르거나 터치하거나 단축키로 옮겨요. 옆 디스플레이로 가면 그 디스플레이에서 마지막으로 포커스된 창으로 가요. 위아래로 놓인 디스플레이도 같은 식이에요.",
+            "read": true,
+            "with": [
+              "focus-display-left"
+            ]
+          },
+          {
+            "action": "move-window-to-display-right",
+            "en": "With more than one display, a window can go to the display beside; displays above and below work the same. It lands in the cell at hand of the grid that display shows.",
+            "figure": "displays",
+            "id": "window-display",
+            "ko": "디스플레이가 둘 이상이면 창을 옆 디스플레이로 보낼 수 있어요. 위아래로 놓인 디스플레이도 같은 식이에요. 창은 그 디스플레이가 보이는 격자의 지금 칸으로 가요.",
+            "read": true,
+            "with": [
+              "move-window-to-display-left"
+            ]
+          },
+          {
+            "en": "A whole grid can be handed to another display: in the overview, drag its grid button onto the other display's row. Unplug a display and its grids wait on the one left, then go back when it returns.",
+            "figure": "displays",
+            "id": "hand-grid",
+            "ko": "격자는 통째로 다른 디스플레이에 넘길 수도 있어요: 오버뷰에서 격자 단추를 다른 디스플레이의 줄로 끌어 놓아요. 디스플레이를 뽑으면 그 격자들은 남은 디스플레이가 맡았다가, 다시 꽂으면 돌아가요.",
+            "read": true
+          }
+        ]
+      },
+      {
+        "en": "The screen",
+        "id": "screen",
+        "ko": "화면",
+        "step": [
+          {
+            "en": "The top line is the top bar: home and the grids on the left, status and the clock on the right.",
+            "id": "top-bar",
+            "ko": "맨 위 줄은 상단 바예요. 왼쪽에 홈과 격자들, 오른쪽에 상태와 시계가 있어요.",
+            "read": true
+          },
+          {
+            "action": "home",
+            "done": [
+              "view:home"
+            ],
+            "en": "Open home, where you find and open apps. An app opened here takes its place just as the terminal did.",
+            "id": "home",
+            "ko": "홈을 열어 보세요. 앱을 찾고 여는 곳이에요. 여기서 연 앱도 터미널처럼 지금 자리에 놓여요."
+          }
+        ]
+      },
+      {
+        "en": "The top edge",
+        "id": "top",
+        "ko": "위 가장자리",
+        "step": [
+          {
+            "action": "notifications",
+            "done": [
+              "panel:notifications"
+            ],
+            "en": "Open the notification center. The calendar and media are there too.",
+            "id": "notifications",
+            "ko": "알림 센터를 열어 보세요. 달력과 미디어도 여기 있어요."
+          },
+          {
+            "action": "control-center",
+            "done": [
+              "panel:control-center"
+            ],
+            "en": "Open control center.",
+            "id": "control",
+            "ko": "control center를 열어 보세요."
+          },
+          {
+            "done": [
+              "detail"
+            ],
+            "en": "Some tiles in control center, the on-screen keyboard's for one, open their details when held. Try it.",
+            "id": "detail",
+            "ko": "control center의 타일 가운데 화상 키보드 같은 것은 길게 누르면 자세한 설정이 열려요. 해 보세요."
+          }
+        ]
+      },
+      {
+        "en": "The keyboard",
+        "id": "keyboard",
+        "ko": "키보드",
+        "step": [
+          {
+            "action": "toggle-keyboard",
+            "done": [
+              "osk"
+            ],
+            "en": "Bring out the on-screen keyboard. Without a physical keyboard it also comes up by itself on a text field. Without a touchscreen you can skip bringing it out and putting it away.",
+            "id": "osk",
+            "ko": "화상 키보드를 꺼내 보세요. 물리 키보드가 없으면 입력란을 누를 때 저절로도 올라와요. 터치 화면이 아니면 키보드를 꺼내고 넣는 단계는 건너뛰어도 돼요."
+          },
+          {
+            "done": [
+              "changed:hangul"
+            ],
+            "en": "Switch between Hangul and Latin: the Hangul key (right Alt by default), or the on-screen keyboard's language key.",
+            "id": "hangul",
+            "ko": "한글과 영문을 바꿔 보세요: 한/영 키(기본으로 오른쪽 Alt), 또는 화상 키보드의 언어 키."
+          },
+          {
+            "action": "toggle-keyboard",
+            "done": [
+              "!osk"
+            ],
+            "en": "Put the on-screen keyboard away: push it off to the right or swipe it down.",
+            "id": "osk-away",
+            "ko": "화상 키보드를 다시 넣어 보세요. 키보드를 오른쪽으로 밀어 넣거나 아래로 쓸어 내리면 들어가요."
+          },
+          {
+            "action": "close-window",
+            "done": [
+              "fewer:windows"
+            ],
+            "en": "Close a window you are done with. Try it on one; with none open, skip this.",
+            "id": "close",
+            "ko": "다 쓴 창은 닫아요. 창 하나를 닫아 보세요. 열린 창이 없으면 건너뛰세요.",
+            "touch_en": "In the overview, tap the ✕ at the end of the window's name",
+            "touch_ko": "오버뷰에서 창 이름 줄 끝의 ✕ 누르기"
+          },
+          {
+            "action": "close-window",
+            "en": "Nearly everything can be done from a keyboard, closing a window and the power menu too. The settings app's Shortcuts page lists every key and changes them.",
+            "id": "keys",
+            "ko": "물리 키보드로는 거의 모든 동작을 할 수 있어요. 창 닫기와 전원 메뉴도 키 하나예요. 모든 단축키는 설정 앱의 단축키 페이지에서 보고 바꿔요.",
+            "read": true,
+            "with": [
+              "power-menu"
+            ]
+          }
+        ]
+      },
+      {
+        "en": "Tools",
+        "id": "tools",
+        "ko": "도구",
+        "step": [
+          {
+            "action": "screenshot",
+            "en": "Screen capture: drag for a region, tap a window for that window, or use the bar below for the whole screen or a video. Pictures go on the clipboard, videos are saved as files. The camera button at the top of control center opens it too.",
+            "id": "capture",
+            "ko": "화면 캡처: 끌어서 영역, 창을 눌러 그 창, 아래 막대로 화면 전체나 영상을 찍어요. 사진은 클립보드에 들어가고 영상은 파일로 남아요. control center 위쪽의 카메라 단추로도 열어요.",
+            "read": true
+          },
+          {
+            "action": "screenshot-window",
+            "en": "Or take just the window at hand straight to the clipboard.",
+            "id": "window",
+            "ko": "지금 창만 바로 찍어 클립보드에 넣을 수도 있어요.",
+            "read": true
+          },
+          {
+            "action": "pick-color",
+            "en": "Colour picker: choose one pixel on the screen with a magnifier and copy its colour. The Color Picker tile in control center opens it too.",
+            "id": "picker",
+            "ko": "컬러 피커: 돋보기로 화면의 픽셀 하나를 골라 그 색을 복사해요. control center의 \"색 고르기\" 타일로도 열어요.",
+            "read": true
+          },
+          {
+            "action": "clipboard",
+            "en": "Clipboard history: pick something you copied earlier and paste it again. The clipboard button at the top of control center opens it too, and so does a mouse click on the top bar's clipboard icon.",
+            "id": "clipboard",
+            "ko": "클립보드 기록: 전에 복사한 글을 다시 골라 붙여 넣어요. control center 위쪽의 클립보드 단추로도 열어요. 마우스로는 상단 바의 클립보드 아이콘을 눌러도 돼요.",
+            "read": true
+          }
+        ]
+      },
+      {
+        "en": "Settings and looks",
+        "id": "settings",
+        "ko": "설정과 꾸미기",
+        "step": [
+          {
+            "en": "Looks, feel and the rest are changed in the settings app. You can take this tour again any time from its Tour page there.",
+            "id": "where",
+            "ko": "모양 묶음과 손맛 같은 것은 설정 앱에서 바꿔요. 이 둘러보기도 설정 앱의 둘러보기 페이지에서 언제든 다시 할 수 있어요.",
+            "read": true
+          }
+        ]
+      }
+    ],
+    "skip": {
+      "cycle-windows": "Alt+Tab, as in every desktop",
+      "cycle-windows-back": "Alt+Tab, as in every desktop",
+      "focus-display-down": "as focus-display-up",
+      "focus-display-up": "as left and right, which the grids chapter names; its words tell up and down",
+      "focus-right": "the other way of focus-left",
+      "keep-awake": "a control center tile, seen at a glance",
+      "lock": "seen at a glance; login and lock have no tour",
+      "lock-hold": "a control center tile, seen at a glance",
+      "move-tile-left": "a step further than moving focus; the overview's drag and the shortcuts page have it",
+      "move-tile-right": "as move-tile-left",
+      "move-tile-up": "the other way of move-tile-down",
+      "move-window-to-display-down": "as move-window-to-display-up",
+      "move-window-to-display-up": "as left and right, which the grids chapter names; its words tell up and down",
+      "restart": "for the shell's own updates",
+      "suspend": "seen at a glance",
+      "toggle-dock": "home and the handle show the dock",
+      "toggle-fullscreen": "the apps' own fullscreen is the same",
+      "toggle-shaders": "a way out of a broken shader, not a feature to try",
+      "tutorial": "this tour"
+    }
+  }
+}
