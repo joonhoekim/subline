@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Logo from "@/components/Logo";
 import Figure from "@/components/Figure";
+import Show from "@/components/show/Show";
 import { SITE_TAGLINE } from "@/lib/config";
 import { findDocByFile, requireRoute } from "@/lib/docs";
 import { headingLink } from "@/lib/markdown";
@@ -115,6 +116,13 @@ export default function Home() {
         <figure className="hero-mark" aria-hidden="true">
           <Logo size={256} />
         </figure>
+      </section>
+
+      <section aria-labelledby="show-title" className="section show-section">
+        <h2 id="show-title" className="section-title">
+          See it move
+        </h2>
+        <Show />
       </section>
 
       <section aria-label="What it is" className="section ideas">
