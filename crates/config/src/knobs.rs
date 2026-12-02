@@ -413,6 +413,7 @@ pub static KNOBS: &[Knob] = &[
     choice("power.key_logind", || tr!("setting-power-key-logind"), &["auto", "take", "leave"], "auto", || tr!("setting-power-key-logind-about")),
     number("grid.rows", || tr!("setting-grid-rows"), 3.0, 1.0, 9.0, Unit::Count, || tr!("setting-grid-rows-about")),
     number("grid.columns", || tr!("setting-grid-columns"), 3.0, 1.0, 9.0, Unit::Count, || tr!("setting-grid-columns-about")),
+    flag("grid.send_follows", || tr!("setting-grid-send-follows"), false, || tr!("setting-grid-send-follows-about")),
     choice("grid.start", || tr!("setting-grid-start"), &["default", "last"], "default", || tr!("setting-grid-start-about")),
     choice("tiles.mode", || tr!("setting-tiles-mode"), subline_layout::TileMode::NAMES, subline_layout::TileMode::Bsp.name(), || tr!("setting-tiles-mode-about")),
     choice("tiles.main_side", || tr!("setting-tiles-main-side"), subline_layout::MainSide::NAMES, subline_layout::MainSide::First.name(), || tr!("setting-tiles-main-side-about")),

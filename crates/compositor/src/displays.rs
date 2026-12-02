@@ -1030,7 +1030,8 @@ impl Subline {
     }
 
     /// The focused window to grid `grid`, into its current cell as a new window there goes.
-    /// When a display shows that grid the keyboard goes along; otherwise it stays here.
+    /// When a display shows that grid the keyboard goes along; otherwise it stays here unless
+    /// `grid.send_follows` brings the grid here after it.
     pub fn send_to_grid(&mut self, grid: usize) {
         let Some(tile) = self.layout().active_tile().cloned() else {
             return;
@@ -1046,6 +1047,9 @@ impl Subline {
             self.focus_display(i);
             self.layout_mut().focus_tile(&tile);
             self.home_gives_way();
+        } else if self.settings.flag("grid.send_follows") {
+            self.show_grid(grid);
+            self.layout_mut().focus_tile(&tile);
         }
         self.relayout();
     }

@@ -198,16 +198,16 @@ id = "send"
 figure = "grids"
 action = "send-to-grid:2"
 done = ["changed:sent"]
-ko = "창을 두 번째 격자로 보내 보세요. 오버뷰에서 타일을 길게 눌러 격자 단추에 놓아도 보내져요."
-en = "Send a window to the second grid. In the overview, holding a tile and dropping it on a grid button sends it too."
+ko = "창을 두 번째 격자로 보내 보세요. 오버뷰에서 타일을 길게 눌러 격자 단추에 놓아도 보내져요. 포커스는 지금 자리에 남아 여러 창을 잇달아 보낼 수 있어요. 보낸 창을 따라가려면 설정 앱의 격자 페이지에서 켜요."
+en = "Send a window to the second grid. In the overview, holding a tile and dropping it on a grid button sends it too. The focus stays where it is, so several windows can be sent one after another; to follow the window instead, turn that on on the settings app's Grid page."
 
 [[chapter.step]]
 id = "other-grid"
 figure = "grids"
 action = "grid:2"
 done = ["changed:grid"]
-ko = "두 번째 격자로 가서 보낸 창을 보세요. 상단 바 왼쪽의 격자 번호를 눌러도 돼요."
-en = "Go to the second grid and find the window you sent. The grid numbers on the left of the top bar take you there too."
+ko = "두 번째 격자로 가서 보낸 창을 보세요. 상단 바 왼쪽의 격자 번호를 눌러도 돼요. 창을 따라 이미 와 있으면 건너뛰세요."
+en = "Go to the second grid and find the window you sent. The grid numbers on the left of the top bar take you there too. If you followed the window there already, skip this."
 
 [[chapter.step]]
 id = "first-grid"

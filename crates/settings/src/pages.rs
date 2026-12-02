@@ -592,7 +592,7 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-grid-words"),
         groups: &[Group {
             title: String::new,
-            keys: &["grid.rows", "grid.columns"],
+            keys: &["grid.rows", "grid.columns", "grid.send_follows"],
         }],
         build: grid_page::grid,
     },

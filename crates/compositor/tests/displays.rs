@@ -976,3 +976,33 @@ fn a_new_display_starts_at_the_users_overview_zoom() {
     compositor.wait_still();
     assert_eq!(zoom(&compositor), 300);
 }
+
+#[test]
+fn a_sent_window_is_followed_only_when_the_setting_says() {
+    for (follows, grid, app) in [(false, 0, "test.a"), (true, 2, "test.b")] {
+        let compositor = Compositor::new("1520x952")
+            .config(&format!("version = 1\n[grid]\nsend_follows = {follows}\n"))
+            .start();
+        let _a = compositor.window("test.a");
+        let _b = compositor.window("test.b");
+        let (a, b) = (
+            compositor.window_id("test.a"),
+            compositor.window_id("test.b"),
+        );
+        compositor.send(Request::SendToGrid(3));
+        compositor.wait_still();
+        assert_eq!(
+            (grids(&compositor), owners(&compositor)[1].0),
+            (vec![vec![a], vec![b]], 3),
+            "follows = {follows}"
+        );
+        assert_eq!(
+            (
+                displays(&compositor).0[0],
+                compositor.focused_app().as_deref()
+            ),
+            (grid, Some(app)),
+            "follows = {follows}"
+        );
+    }
+}
