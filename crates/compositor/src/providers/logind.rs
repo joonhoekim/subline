@@ -3,7 +3,7 @@
 //! delay inhibitors, Suspend, the locked hint) on another; the compositor thread never waits on
 //! the bus. The lid is the policy's (a handle-lid-switch inhibitor); the power key is too where
 //! `power.key_logind` says (a handle-power-key inhibitor), else it stays as logind is set up for
-//! it.
+//! it. The login screen has only PrepareForSleep, the power key and Suspend.
 
 use std::sync::mpsc;
 
@@ -41,26 +41,37 @@ pub enum Command {
     PowerKey(subline_power::KeyLogind),
 }
 
-pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Session,
+    /// No session's Lock or Unlock, lid or shutdown: those are the session's after login.
+    Greeter,
+}
+
+pub fn start(out: channel::Sender<Signal>, role: Role) -> mpsc::Sender<Command> {
     let (tx, rx) = mpsc::channel();
     let spawned = std::thread::Builder::new().name("logind".into()).spawn(move || {
         let Ok(conn) = Connection::system().inspect_err(|err| tracing::warn!(%err, "logind: no system bus")) else { return };
-        let session = Proxy::new(&conn, LOGIN, MANAGER_PATH, MANAGER)
-            .and_then(|m| m.call::<_, _, OwnedObjectPath>("GetSessionByPID", &(std::process::id(),)))
-            .inspect_err(|err| tracing::warn!(%err, "logind: not in a session; no Lock or Unlock from it"))
-            .ok();
-        let id = session.as_ref().and_then(|path| Proxy::new(&conn, LOGIN, path.as_str(), SESSION).and_then(|s| s.get_property::<String>("Id")).ok());
-        let _ = out.send(Signal::Session(id));
         let told = out.clone();
         listen(&conn, MANAGER_PATH.to_owned(), MANAGER, "PrepareForSleep", out.clone());
-        listen(&conn, MANAGER_PATH.to_owned(), MANAGER, "PrepareForShutdown", out.clone());
-        if let Some(path) = &session {
-            listen(&conn, path.as_str().to_owned(), SESSION, "Lock", out.clone());
-            listen(&conn, path.as_str().to_owned(), SESSION, "Unlock", out);
-        }
-        let lid = inhibit(&conn, "handle-lid-switch", "block");
+        let (session, lid, mut shutdown) = match role {
+            Role::Session => {
+                let session = Proxy::new(&conn, LOGIN, MANAGER_PATH, MANAGER)
+                    .and_then(|m| m.call::<_, _, OwnedObjectPath>("GetSessionByPID", &(std::process::id(),)))
+                    .inspect_err(|err| tracing::warn!(%err, "logind: not in a session; no Lock or Unlock from it"))
+                    .ok();
+                let id = session.as_ref().and_then(|path| Proxy::new(&conn, LOGIN, path.as_str(), SESSION).and_then(|s| s.get_property::<String>("Id")).ok());
+                let _ = out.send(Signal::Session(id));
+                listen(&conn, MANAGER_PATH.to_owned(), MANAGER, "PrepareForShutdown", out.clone());
+                if let Some(path) = &session {
+                    listen(&conn, path.as_str().to_owned(), SESSION, "Lock", out.clone());
+                    listen(&conn, path.as_str().to_owned(), SESSION, "Unlock", out);
+                }
+                (session, inhibit(&conn, "handle-lid-switch", "block"), inhibit(&conn, "shutdown", "delay"))
+            }
+            Role::Greeter => (None, None, None),
+        };
         let mut delay: Option<OwnedFd> = None;
-        let mut shutdown = inhibit(&conn, "shutdown", "delay");
         let mut key: Option<OwnedFd> = None;
         while let Ok(command) = rx.recv() {
             match command {
@@ -104,29 +115,6 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
         tracing::warn!("logind: no thread");
     }
     tx
-}
-
-/// The login screen's: PrepareForSleep only, and no inhibitors.
-pub fn watch_sleep(out: channel::Sender<Signal>) {
-    let spawned = std::thread::Builder::new()
-        .name("logind".into())
-        .spawn(move || {
-            let Ok(conn) = Connection::system()
-                .inspect_err(|err| tracing::warn!(%err, "logind: no system bus"))
-            else {
-                return;
-            };
-            listen(
-                &conn,
-                MANAGER_PATH.to_owned(),
-                MANAGER,
-                "PrepareForSleep",
-                out,
-            );
-        });
-    if spawned.is_err() {
-        tracing::warn!("logind: no thread");
-    }
 }
 
 fn inhibit(conn: &Connection, what: &str, mode: &str) -> Option<OwnedFd> {

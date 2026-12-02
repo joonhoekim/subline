@@ -177,6 +177,10 @@ fn knobs(s: &subline_config::Settings, idle: bool) -> Knobs {
     }
 }
 
+fn key_logind(s: &subline_config::Settings) -> KeyLogind {
+    KeyLogind::of(s.choice("power.key_logind")).unwrap_or(KeyLogind::Auto)
+}
+
 impl Subline {
     /// `idle`: the idle steps run by themselves. `logind`: a real session's, whose signals and
     /// sleep come from logind (and whose battery is warned about).
@@ -189,7 +193,7 @@ impl Subline {
             let tx = crate::state::to_loop(&self.loop_handle, |state, signal| {
                 state.power_logind(signal);
             });
-            self.power.logind = Some(logind::start(tx));
+            self.power.logind = Some(logind::start(tx, logind::Role::Session));
             self.providers_watch(Consumer::BatteryWarning, 1);
             let _ = self.loop_handle.insert_source(
                 Timer::from_duration(BATTERY_CHECK),
@@ -202,14 +206,14 @@ impl Subline {
         self.power_settings();
     }
 
-    /// The login screen's: the power key only blanks it and lights it again, nothing idles or
-    /// locks, and with `logind` the sleep is heard so the key that wakes the machine only wakes it.
+    /// The login screen's: nothing idles or locks, and the power key sleeps where the session's
+    /// would lock. With `logind` the key is taken from logind as in the session, and the sleep is
+    /// heard so the key that wakes the machine only wakes it.
     pub fn power_greeter(&mut self, logind: bool) {
         let k = knobs(&self.settings, false);
-        let key = if k.key == KeyAction::OffLock {
-            KeyAction::Off
-        } else {
-            k.key
+        let key = match k.key {
+            KeyAction::OffLock | KeyAction::Suspend => KeyAction::Suspend,
+            KeyAction::Off => KeyAction::Off,
         };
         self.power.knobs = Knobs {
             lock: false,
@@ -220,7 +224,10 @@ impl Subline {
             let tx = crate::state::to_loop(&self.loop_handle, |state, signal| {
                 state.power_logind(signal);
             });
-            logind::watch_sleep(tx);
+            self.power.logind = Some(logind::start(tx, logind::Role::Greeter));
+            let key = key_logind(&self.settings);
+            self.power.key_logind = Some(key);
+            self.power_logind_do(logind::Command::PowerKey(key));
         }
     }
 
@@ -233,8 +240,7 @@ impl Subline {
         if self.power.lock_hold {
             self.power.knobs.lock = false;
         }
-        let key =
-            KeyLogind::of(self.settings.choice("power.key_logind")).unwrap_or(KeyLogind::Auto);
+        let key = key_logind(&self.settings);
         if self.power.logind.is_some() && self.power.key_logind != Some(key) {
             self.power.key_logind = Some(key);
             self.power_logind_do(logind::Command::PowerKey(key));

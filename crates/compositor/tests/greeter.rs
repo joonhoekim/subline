@@ -254,10 +254,10 @@ fn a_physical_key_puts_the_keyboard_away() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The power key blanks the login screen and lights it again, never locks, and the key that wakes
-/// the machine only wakes it.
+/// The power key puts the machine to sleep from the login screen, never locks, and the key that
+/// wakes it only wakes it.
 #[test]
-fn the_power_key_blanks_and_the_waking_key_only_wakes() {
+fn the_power_key_sleeps_and_the_waking_key_only_wakes() {
     let dir = std::env::temp_dir().join(format!("subline-greeter-power-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -269,15 +269,14 @@ fn the_power_key_blanks_and_the_waking_key_only_wakes() {
         .start();
     compositor.send(Request::DeviceKey { code: 116 });
     let s = compositor.state();
-    assert!(s.screen_off && !s.locked, "{:?}", s.power);
-    compositor.send(Request::DeviceKey { code: 116 });
-    assert!(!compositor.state().screen_off);
+    assert!(s.power.suspends == 1 && !s.locked, "{:?}", s.power);
     compositor.send(Request::Power(PowerHook::PrepareForSleep(true)));
+    assert!(compositor.state().screen_off);
     compositor.send(Request::Power(PowerHook::PrepareForSleep(false)));
     compositor.send(Request::DeviceKey { code: 116 });
     let s = compositor.state();
     assert!(
-        !s.screen_off && !s.locked,
+        !s.screen_off && !s.locked && s.power.suspends == 1,
         "the key that woke it: {:?}",
         s.power
     );
