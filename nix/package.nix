@@ -108,7 +108,7 @@ rustPlatform.buildRustPackage {
   passthru.providedSessions = [ "subline" ];
 
   meta = {
-    description = "A touch-first Wayland compositor and its settings app";
+    description = "An opinionated, touch-first Wayland desktop: compositor, window manager and shell in one, and its settings app";
     homepage = "https://github.com/joonhoekim/subline";
     license = lib.licenses.gpl3Plus;
     platforms = lib.platforms.linux;

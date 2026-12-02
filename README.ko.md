@@ -1,10 +1,10 @@
 # subline
 
-a touch-first Wayland compositor, after mainline
+an opinionated, touch-first Wayland desktop, after mainline
 
 [English](README.md) · [웹사이트](https://joonhoekim.github.io/subline/)
 
-subline은 터치 우선 Wayland 컴포지터다. 셸 제스처는 손가락을 1:1로 따라오고, 창은 화면 크기의 칸들이 놓인 격자에 놓이며 칸 안의 창은 칸을 나눈 타일이다. 상단 바, 독, 홈, 오버뷰, 화상 키보드, 잠금 화면 같은 셸을 컴포지터 안에 둔다. [Smithay](https://github.com/Smithay/smithay)(Rust)로 만든다.
+subline은 터치 우선 리눅스 데스크톱 환경이다. 컴포지터, 창 관리자, 셸(상단 바, 독, 홈, 오버뷰, 화상 키보드, 잠금 화면)이 한 프로그램이고 곁에 설정 앱이 있다. 화면을 나눠 쓰는 법에 분명한 입장을 가진다: 창은 화면 크기의 칸이 놓인 격자에서 제 칸을 나눈 타일이 되고, 떠다니는 창은 없으며, 사용자가 옮기지 않은 것은 그 자리에 있다. 셸 제스처는 손가락을 1:1로 따라온다. [Smithay](https://github.com/Smithay/smithay)(Rust)로 만든다.
 
 이름은 메인라이닝(mainlining)에서 왔다. 기기가 메인라인 커널로 돌게 된 뒤에도 남는 사용자 경험의 아쉬움을 채우는 프로젝트라, 주(main) 라인 말고 부(sub) 라인도 필요하다는 장난스러운 발상이다.
 

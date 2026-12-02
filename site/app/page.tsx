@@ -62,14 +62,16 @@ export default function Home() {
   return (
     <main id="main" className="home">
       <section className="hero" aria-labelledby="hero-title">
-        <p className="eyebrow">Wayland compositor · Smithay (Rust) · GPL-3.0-or-later</p>
+        <p className="eyebrow">Desktop environment · Wayland · Smithay (Rust) · GPL-3.0-or-later</p>
         <h1 id="hero-title">subline</h1>
         <p className="tagline">{SITE_TAGLINE}</p>
         <p className="lead">
-          subline is a touch-first Wayland compositor. Shell gestures follow the finger one to one and can be caught
-          again mid-animation. Windows live on a grid of screen-sized cells, and the windows in a cell are tiles that
-          split it. The shell (top bar, dock, home, overview, on-screen keyboard, lock screen) lives inside the
-          compositor. It is built on <a href="https://github.com/Smithay/smithay">Smithay</a> (Rust).
+          subline is a touch-first desktop environment for Linux on Wayland. The compositor, the window manager and the
+          shell (top bar, dock, home, overview, on-screen keyboard, lock screen) are one program, with a settings app
+          beside it. It holds firm opinions on how a screen is shared: windows live on a grid of screen-sized cells and
+          tile the cell they are in, nothing floats, and what you did not move stays where it was. Shell gestures follow
+          the finger one to one and can be caught again mid-animation. It is built on{" "}
+          <a href="https://github.com/Smithay/smithay">Smithay</a> (Rust).
         </p>
         <figure className="hero-mark" aria-hidden="true">
           <Logo size={256} />

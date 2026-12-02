@@ -1,5 +1,5 @@
 {
-  description = "subline: a touch-first Wayland compositor";
+  description = "subline: an opinionated, touch-first Wayland desktop";
 
   # rust-version 1.95 and edition 2024: nixos-unstable's rustc has to be at least that.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

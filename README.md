@@ -1,10 +1,10 @@
 # subline
 
-a touch-first Wayland compositor, after mainline
+an opinionated, touch-first Wayland desktop, after mainline
 
 [한국어](README.ko.md) · [Website](https://joonhoekim.github.io/subline/)
 
-subline is a touch-first Wayland compositor. Shell gestures follow the finger one to one and can be caught again mid-animation. Windows live on a grid of screen-sized cells, and the windows in a cell are tiles that split it. The shell — top bar, dock, home, overview, on-screen keyboard, lock screen — lives inside the compositor. It is built on [Smithay](https://github.com/Smithay/smithay) (Rust).
+subline is a touch-first desktop environment for Linux on Wayland. The compositor, the window manager and the shell (top bar, dock, home, overview, on-screen keyboard, lock screen) are one program, with a settings app beside it. It holds firm opinions on how a screen is shared: windows live on a grid of screen-sized cells and tile the cell they are in, nothing floats, and what you did not move stays where it was. Shell gestures follow the finger one to one and can be caught again mid-animation. It is built on [Smithay](https://github.com/Smithay/smithay) (Rust).
 
 The name comes from mainlining. Once a device runs a mainline kernel, the user experience still has gaps to fill; besides the main line, a sub line is needed.
 

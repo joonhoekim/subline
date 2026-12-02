@@ -19,10 +19,11 @@ export const REPO_URL = (process.env.REPO_URL ?? "https://github.com/joonhoekim/
 export const REPO_BRANCH = process.env.REPO_BRANCH ?? "main";
 
 export const SITE_NAME = "subline";
-export const SITE_TAGLINE = "a touch-first Wayland compositor, after mainline";
+export const SITE_TAGLINE = "an opinionated, touch-first Wayland desktop, after mainline";
 export const SITE_DESCRIPTION =
-  "subline is a touch-first Wayland compositor built on Smithay (Rust): shell gestures follow the finger one to " +
-  "one, windows live on a grid of screen-sized cells, and the shell lives inside the compositor.";
+  "subline is an opinionated, touch-first desktop environment for Linux on Wayland, built on Smithay (Rust): " +
+  "compositor, window manager and shell in one program; windows tile a grid of screen-sized cells, and shell " +
+  "gestures follow the finger one to one.";
 
 /** Prefix a site-absolute path ("/docs/") with the base path, for raw HTML and <img>. */
 export function withBase(p: string): string {
