@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Logo from "@/components/Logo";
 import Figure from "@/components/Figure";
-import { REPO_URL, SITE_TAGLINE } from "@/lib/config";
+import { SITE_TAGLINE } from "@/lib/config";
 import { findDocByFile, requireRoute } from "@/lib/docs";
 import { headingLink } from "@/lib/markdown";
 
@@ -84,7 +84,9 @@ export default function Home() {
   return (
     <main id="main" className="home">
       <section className="hero" aria-labelledby="hero-title">
-        <p className="eyebrow">Desktop environment · Wayland · Smithay (Rust) · GPL-3.0-or-later</p>
+        <p className="eyebrow">
+          Desktop environment · Wayland<span className="wide-only"> · Smithay (Rust) · GPL-3.0-or-later</span>
+        </p>
         <h1 id="hero-title">subline</h1>
         <p className="tagline">{SITE_TAGLINE}</p>
         <p className="lead">
@@ -93,14 +95,8 @@ export default function Home() {
         </p>
         <div className="cta">
           <Link className="button primary" href={requireRoute("docs/design/why-grid.md")}>
-            Why a grid
+            Why a grid →
           </Link>
-          <Link className="button" href="/docs/">
-            Read the docs
-          </Link>
-          <a className="button" href={REPO_URL}>
-            Source
-          </a>
         </div>
         <p className="status-line">
           <span className="status-dot" aria-hidden="true" />
@@ -139,7 +135,9 @@ export default function Home() {
           </h2>
           <Link href={headingLink("docs/design.md", /^원칙$/)}>In the design document →</Link>
         </div>
-        <p className="muted">What decides when decisions conflict.</p>
+        <p className="muted">
+          What decides when decisions conflict.<span className="narrow-only"> Swipe for all eight.</span>
+        </p>
         <ol className="principles">
           {PRINCIPLES.map((p) => (
             <li key={p.name}>

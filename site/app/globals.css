@@ -1108,3 +1108,110 @@ html[data-nav-hidden][data-toc-hidden] .doc {
   }
 }
 
+
+/* ---------- landing page on a phone ---------- */
+.narrow-only {
+  display: none;
+}
+@media (max-width: 699px) {
+  .wide-only {
+    display: none;
+  }
+  .narrow-only {
+    display: inline;
+  }
+  .hero {
+    grid-template-areas: "mark" "eyebrow" "title" "tagline" "lead" "cta" "status";
+    text-align: center;
+    justify-items: center;
+  }
+  .hero-mark {
+    margin: 0.5rem 0 1.25rem;
+  }
+  .hero-mark .logo {
+    width: 6rem !important;
+  }
+  .hero .eyebrow {
+    font-size: 0.8rem;
+    margin-bottom: 0.25rem;
+  }
+  .hero h1 {
+    margin-bottom: 0.5rem;
+  }
+  .hero .tagline {
+    font-size: 1.1rem;
+    margin-bottom: 1rem;
+  }
+  .hero .lead {
+    font-size: 1.1rem;
+  }
+  .hero .cta {
+    width: 100%;
+    justify-content: center;
+  }
+  .hero .cta .button {
+    width: min(100%, 20rem);
+    text-align: center;
+    padding: 0.8rem 1rem;
+    font-size: 1.05rem;
+  }
+  .status-line {
+    text-align: left;
+    font-size: 0.82rem;
+  }
+
+  .ideas {
+    gap: 1rem;
+    padding-top: 1.5rem;
+  }
+  .idea {
+    text-align: center;
+    padding: 1.25rem 1rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .idea .fig-inline {
+    margin: 0 auto;
+    padding: 0.75rem;
+    border-radius: calc(var(--radius) - 2px);
+    background: var(--bg-subtle);
+  }
+  .idea .fig-inline svg {
+    max-width: 13rem;
+    margin: 0 auto;
+  }
+
+  /* principles: a row of cards swiped sideways instead of a long list */
+  .principles {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 0.75rem;
+    margin: 0.5rem -1rem 1rem;
+    padding: 0 1rem 0.5rem;
+    scrollbar-width: none;
+  }
+  .principles::-webkit-scrollbar {
+    display: none;
+  }
+  .principles li {
+    flex: 0 0 78%;
+    scroll-snap-align: center;
+    padding: 1rem 1rem 1rem 2.6rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-subtle);
+  }
+  .principles li::before {
+    left: 1rem;
+    top: 1rem;
+  }
+  .principles strong {
+    display: block;
+    margin-bottom: 0.25rem;
+  }
+
+  .doc-links li {
+    flex-direction: column;
+  }
+}
