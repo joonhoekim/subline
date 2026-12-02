@@ -223,14 +223,13 @@ fn binding_edits_from_nothing_and_duplicates() {
 }
 
 #[test]
-fn reset_keeps_bindings_and_names() {
-    let text = "version = 1\n[gesture]\nedge_mm = 5\n[keys]\nmod = \"alt\"\n[keys.bind]\n\"Mod+J\" = \"home\"\n[grid]\nnames = [\"메일\"]\n";
+fn reset_keeps_bindings() {
+    let text = "version = 1\n[gesture]\nedge_mm = 5\n[keys]\nmod = \"alt\"\n[keys.bind]\n\"Mod+J\" = \"home\"\n";
     let out = reset_knobs(text).unwrap();
     let (s, _) = Settings::parse(&out);
     assert_eq!(s.number("gesture.edge_mm"), 3.5);
     assert_eq!(s.choice("keys.mod"), "super");
     assert_eq!(s.bindings.len(), 1);
-    assert_eq!(s.cell_names(0), ["메일"]);
     assert!(!out.contains("gesture"), "{out}");
 }
 
@@ -295,22 +294,13 @@ fn edits_keep_the_rest_of_the_file() {
     let out = edit(&out, "haptics.keys", None).unwrap();
     assert_eq!(out, "version = 1\n");
     assert!(schema_json().contains("\"gesture.edge_mm\""));
-    let out = edit_cell_names(
-        "version = 1\n",
-        0,
-        &["메일".into(), "".into(), "코딩".into(), "".into()],
-    )
-    .unwrap();
-    assert_eq!(Settings::parse(&out).0.cell_names(0), ["메일", "", "코딩"]);
-    assert_eq!(edit_cell_names(&out, 0, &[]).unwrap(), "version = 1\n");
 }
 
 #[test]
 fn edits_keep_inline_tables() {
-    let text = "version = 1\ngesture = { edge_mm = 5 }\ngrid = { names = [\"메일\"] }\ndock = { pinned = [\"foot\"] }\nbackground = { image = \"/a.png\" }\nkeys = { bind = { \"Mod+E\" = \"none\" } }\n";
+    let text = "version = 1\ngesture = { edge_mm = 5 }\ngrid = { size_3 = \"5x3\" }\ndock = { pinned = [\"foot\"] }\nbackground = { image = \"/a.png\" }\nkeys = { bind = { \"Mod+E\" = \"none\" } }\n";
     let out = edit(text, "gesture.commit_mm", Some(Value::Number(60.0))).unwrap();
     let out = edit_grid_size(&out, 1, Some((3, 5))).unwrap();
-    let out = edit_cell_names(&out, 1, &["음악".into()]).unwrap();
     let out = edit_dock_pinned(&out, &["foot".into(), "org.gnome.Calculator".into()]).unwrap();
     let out = edit_background_image(&out, "/b.png").unwrap();
     let out = edit_binding(&out, "Mod+Return", Some("spawn:foot")).unwrap();
@@ -321,8 +311,7 @@ fn edits_keep_inline_tables() {
         (5.0, 60.0),
         "{out}"
     );
-    assert_eq!(s.cell_names(0), ["메일"], "{out}");
-    assert_eq!(s.cell_names(1), ["음악"]);
+    assert_eq!(s.grid_sizes.get(&3), Some(&(3, 5)), "{out}");
     assert_eq!(s.grid_sizes.get(&2), Some(&(3, 5)));
     assert_eq!(s.dock_pinned, ["foot", "org.gnome.Calculator"]);
     assert!(out.contains("image = \"/b.png\""), "{out}");
@@ -336,27 +325,6 @@ fn edits_keep_inline_tables() {
         .is_err(),
         "not a table"
     );
-}
-
-#[test]
-fn other_grids_cell_names() {
-    let text = "# mine\nversion = 1\n\n[grid]\nnames = [\"메일\"] # first\n";
-    let out = edit_cell_names(
-        text,
-        2,
-        &["음악".into(), "".into(), " 문서 ".into(), "".into()],
-    )
-    .unwrap();
-    assert!(
-        out.starts_with("# mine\n") && out.contains("names = [\"메일\"] # first"),
-        "{out}"
-    );
-    let s = Settings::parse(&out).0;
-    assert_eq!(s.cell_names(0), ["메일"]);
-    assert_eq!(s.cell_names(2), ["음악", "", "문서"]);
-    assert!(s.cell_names(1).is_empty());
-    assert_eq!(edit_cell_names(&out, 2, &[]).unwrap(), text);
-    assert!(edit_cell_names(text, 9, &["x".into()]).is_err());
 }
 
 #[test]
@@ -530,7 +498,7 @@ fn hidden_apps() {
 
 #[test]
 fn pinned_apps() {
-    let text = "# mine\nversion = 1\n\n[dock]\n# left to right\npinned = [\"org.gnome.Nautilus\", \" \", \"foot\", \"foot\"] # mine\n\n[grid]\nnames = [\"메일\"]\n";
+    let text = "# mine\nversion = 1\n\n[dock]\n# left to right\npinned = [\"org.gnome.Nautilus\", \" \", \"foot\", \"foot\"] # mine\n\n[grid]\nsize_2 = \"5x3\"\n";
     let (s, warnings) = Settings::parse(text);
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(
@@ -548,7 +516,7 @@ fn pinned_apps() {
     );
     let (s, _) = Settings::parse(&out);
     assert_eq!(s.dock_pinned, ["foot", "org.gnome.Calculator"]);
-    assert_eq!(s.cell_names(0), ["메일"]);
+    assert_eq!(s.grid_sizes.get(&2), Some(&(3, 5)));
     let out = edit_dock_pinned(&out, &[]).unwrap();
     assert!(!out.contains("dock") && out.contains("[grid]"), "{out}");
     assert_eq!(
@@ -821,22 +789,22 @@ fn the_overview_zoom_stays_in_its_range() {
 }
 
 #[test]
-fn grid_knobs_live_beside_the_names() {
+fn grid_knobs_live_beside_the_sizes() {
     let s = Settings::default();
     assert_eq!(s.number("grid.rows"), 3.0);
     assert_eq!(s.number("grid.columns"), 3.0);
     assert_eq!(s.choice("grid.start"), "default");
-    let text = "version = 1\n\n[grid]\nnames = [\"메일\"]\nrows = 12\n";
+    let text = "version = 1\n\n[grid]\nsize_2 = \"5x3\"\nrows = 12\n";
     let (s, warnings) = Settings::parse(text);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert_eq!(s.number("grid.rows"), 3.0);
-    assert_eq!(s.cell_names(0), ["메일"]);
+    assert_eq!(s.grid_sizes.get(&2), Some(&(3, 5)));
     let out = edit(text, "grid.rows", Some(Value::Number(5.0))).unwrap();
-    assert!(out.contains("names = [\"메일\"]\nrows = 5\n"), "{out}");
-    let out = edit_cell_names(&out, 0, &[]).unwrap();
+    assert!(out.contains("size_2 = \"5x3\"\nrows = 5\n"), "{out}");
+    let out = edit_grid_size(&out, 1, None).unwrap();
     assert_eq!(
         out, "version = 1\n\n[grid]\nrows = 5\n",
-        "the knobs stay without names"
+        "the knobs stay without a size"
     );
     let out = edit(&out, "grid.rows", None).unwrap();
     assert_eq!(out, "version = 1\n");
@@ -850,8 +818,8 @@ fn grid_knobs_live_beside_the_names() {
         (5.0, 9.0, 2),
         "a grid is odd: even rounds up"
     );
-    let out = reset_knobs("[grid]\nnames = [\"메일\"]\nstart = \"last\"\n").unwrap();
-    assert_eq!(Settings::parse(&out).0.cell_names(0), ["메일"]);
+    let out = reset_knobs("[grid]\nsize_2 = \"5x3\"\nstart = \"last\"\n").unwrap();
+    assert_eq!(Settings::parse(&out).0.grid_sizes.get(&2), Some(&(3, 5)));
     assert!(!out.contains("start"), "{out}");
 }
 
@@ -873,16 +841,16 @@ fn grids_have_their_own_sizes() {
     assert_eq!(parse_grid_size(" 7 × 9 "), Some((9, 7)));
     assert_eq!(parse_grid_size("0x3"), None);
 
-    let out = edit_grid_size("[grid]\nnames = [\"메일\"]\n", 0, Some((5, 3))).unwrap();
+    let out = edit_grid_size("[grid]\nsize_2 = \"5x3\"\n", 0, Some((5, 3))).unwrap();
     assert_eq!(
         out,
-        "version = 1\n[grid]\nnames = [\"메일\"]\nsize_1 = \"3x5\"\n"
+        "version = 1\n[grid]\nsize_2 = \"5x3\"\nsize_1 = \"3x5\"\n"
     );
     let (s, warnings) = Settings::parse(&out);
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!((s.grid_size(0), s.grid_size(1)), ((5, 3), (3, 3)));
+    assert_eq!((s.grid_size(0), s.grid_size(1)), ((5, 3), (3, 5)));
     let out = edit_grid_size(&out, 0, None).unwrap();
-    assert_eq!(out, "version = 1\n[grid]\nnames = [\"메일\"]\n");
+    assert_eq!(out, "version = 1\n[grid]\nsize_2 = \"5x3\"\n");
     assert_eq!(
         edit_grid_size(&edit_grid_size("", 8, Some((1, 1))).unwrap(), 8, None).unwrap(),
         "version = 1\n"
@@ -1070,12 +1038,6 @@ fn every_list_the_file_holds_reads_back_as_written() {
         |s| s.control_center_tiles.clone(),
     );
     for grid in 0..9 {
-        reads_back(
-            &format!("grid.names of grid {grid}"),
-            &[strings(&["메일", "", "web"]), strings(&["code"]), vec![]],
-            |t, v| edit_cell_names(t, grid, v),
-            |s| s.cell_names(grid).to_vec(),
-        );
         reads_back(
             &format!("grid.size of grid {grid}"),
             &[Some((3, 5)), Some((1, 9)), None],

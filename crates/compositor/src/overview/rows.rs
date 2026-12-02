@@ -68,9 +68,7 @@ impl Scene<'_> {
         let area = inside(self.insets, view);
         let layout = self.layout;
         let all = layout.cells();
-        let titles: Vec<String> = (0..all.len())
-            .map(|i| crate::empty::cell_name(self.settings, self.grid, i))
-            .collect();
+        let titles: Vec<String> = (0..all.len()).map(crate::empty::cell_name).collect();
         let text_w = titles.iter().map(|t| text_width(t)).max().unwrap_or(0);
         let width =
             (ROW_PAD + ROW_CLOSE_D + SPACE_S + text_w + 2 * ROW_PAD).clamp(ROW_MIN_W, ROW_MAX_W);

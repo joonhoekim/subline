@@ -626,7 +626,7 @@ pub static PAGES: &[Page] = &[
                 ],
             },
         ],
-        build: grid_page::cell,
+        build: knobs::page,
     },
     Page {
         id: "layout",

@@ -296,16 +296,7 @@ fn the_cover_gives_way_to_home_pulled_up() {
         (Some("cover"), 0),
         "the cover by default"
     );
-    let bakes = state.cover_bakes;
-    assert!(bakes > 0);
-    compositor.configure(&format!(
-        "{}[grid]\nnames = [\"\", \"\", \"\", \"\", \"메일\"]\n",
-        config(None, "follow_physical = false")
-    ));
-    wait_for("the cell's new name drawn", || {
-        compositor.screenshot();
-        (compositor.state().cover_bakes > bakes).then_some(())
-    });
+    assert!(state.cover_bakes > 0);
 
     let pull = held((0.5, 0.6), (0.5, 0.35));
     compositor.replay_events(&pull);

@@ -134,30 +134,6 @@ pub(crate) fn remove_path(table: &mut dyn toml_edit::TableLike, path: &[&str]) {
     }
 }
 
-/// `text` with the names of grid `grid`'s cells (counted from 0) set, the rest of the file as
-/// it was. Trailing empty names are dropped, and with none left the key goes.
-pub fn edit_cell_names(text: &str, grid: usize, names: &[String]) -> Result<String, String> {
-    if grid > 8 {
-        return Err(tr!("config-no-grid", grid = grid + 1));
-    }
-    let key = match grid {
-        0 => "names".to_owned(),
-        g => format!("names_{}", g + 1),
-    };
-    let mut doc = document(text)?;
-    let keep = names
-        .iter()
-        .rposition(|n| !n.trim().is_empty())
-        .map_or(0, |i| i + 1);
-    if keep == 0 {
-        remove_in(&mut doc, "grid", &[&key]);
-    } else {
-        let array: toml_edit::Array = names[..keep].iter().map(|n| n.trim()).collect();
-        section_mut(&mut doc, "grid")?.insert(&key, toml_edit::value(array));
-    }
-    Ok(doc.to_string())
-}
-
 /// `"5x3"`: 5 columns and 3 rows, as (rows, columns), each 1 to 9.
 pub(crate) fn parse_grid_size(text: &str) -> Option<(usize, usize)> {
     let (columns, rows) = text.trim().split_once(['x', 'X', '×'])?;
@@ -384,8 +360,8 @@ pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<Str
     Ok(doc.to_string())
 }
 
-/// `text` with every knob at its default (taken out of the file); key bindings, cell
-/// names, pinned and hidden apps and the background picture stay.
+/// `text` with every knob at its default (taken out of the file); key bindings,
+/// pinned and hidden apps and the background picture stay.
 pub fn reset_knobs(text: &str) -> Result<String, String> {
     KNOBS
         .iter()

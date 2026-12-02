@@ -1,11 +1,6 @@
-//! The grid and the cell pages: the grid's size, a size of each grid's own and the presets kept;
-//! the cells' names in the overview's list, what an empty one shows, where a login starts and how
-//! moving between them looks.
+//! The grid page: the grid's size, a size of each grid's own and the presets kept.
 
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
+use std::{cell::Cell, rc::Rc};
 
 use adw::prelude::*;
 use subline_config::Settings;
@@ -13,13 +8,10 @@ use subline_i18n::tr;
 
 use crate::{
     pages::PageCtx,
-    widgets::{combo_list, combo_row, is_editing},
+    widgets::{combo_list, combo_row},
 };
 
-/// Every cell of the largest grid can have a name.
-const NAMES: usize = 81;
-
-/// Grids are numbered 1 to 9, and each can have its cells' names whether it exists now or not.
+/// Grids are numbered 1 to 9, and each can have a size of its own whether it exists now or not.
 const GRIDS: usize = 9;
 
 /// The sizes a grid can have of its own, as (rows, columns): odd, by columns then rows.
@@ -51,23 +43,6 @@ fn size_choice(settings: &Settings, g: usize) -> u32 {
         .get(&(g + 1))
         .and_then(|s| sizes().iter().position(|t| t == s))
         .map_or(0, |i| i as u32 + 1)
-}
-
-/// A name row's title: the cell's number and place, counted the way Mod+number counts.
-fn name_title(i: usize, (_, columns): (usize, usize)) -> String {
-    tr!(
-        "grid-page-name-cell",
-        n = i + 1,
-        row = i / columns + 1,
-        column = i % columns + 1
-    )
-}
-
-/// Grid `grid`'s cell names (counted from 0), one for every name row and the rest after.
-fn wanted(settings: &Settings, grid: usize) -> Vec<String> {
-    let mut wanted = settings.cell_names(grid).to_vec();
-    wanted.resize(NAMES.max(wanted.len()), String::new());
-    wanted
 }
 
 /// The grid page: its knobs, then a grid picked and the size of its own, then the presets.
@@ -135,84 +110,9 @@ fn grid_pick(about: &str) -> adw::ComboRow {
     pick
 }
 
-/// The cell page: a grid picked and its cells' names, then the page's knobs.
-pub fn cell(ctx: &mut PageCtx) -> adw::PreferencesPage {
-    let file = ctx.file;
-    let page = adw::PreferencesPage::new();
-    let group = adw::PreferencesGroup::new();
-    group.set_title(&tr!("grid-page-names"));
-    group.set_description(Some(&tr!("grid-page-names-about-grid")));
-    let pick = grid_pick(&tr!("grid-page-grid-about"));
-    group.add(&pick);
-    let names: Rc<RefCell<Vec<String>>> = Rc::default();
-    let filling = Rc::new(Cell::new(false));
-    let first_size = file.settings().grid_size(0);
-    let entries: Vec<adw::EntryRow> = (0..NAMES)
-        .map(|i| {
-            let row = adw::EntryRow::new();
-            row.set_title(&name_title(i, first_size));
-            let (file, names, pick, filling) =
-                (file.clone(), names.clone(), pick.clone(), filling.clone());
-            row.connect_changed(move |row| {
-                if file.updating() || filling.get() {
-                    return;
-                }
-                names.borrow_mut()[i] = row.text().to_string();
-                let (names, grid) = (names.borrow().clone(), pick.selected() as usize);
-                file.change(move |text| subline_config::edit_cell_names(text, grid, &names));
-            });
-            group.add(&row);
-            row
-        })
-        .collect();
-    let fill: Rc<dyn Fn(&Settings, bool)> = {
-        let pick = pick.clone();
-        Rc::new(move |settings: &Settings, switched: bool| {
-            let g = pick.selected() as usize;
-            let grid = settings.grid_size(g);
-            let wanted = wanted(settings, g);
-            let shown = grid.0 * grid.1;
-            filling.set(true);
-            for (i, (row, name)) in entries.iter().zip(&wanted).enumerate() {
-                row.set_visible(i < shown);
-                row.set_title(&name_title(i, grid));
-                let typing = !switched && is_editing(row);
-                if !typing && row.text().trim() != name.trim() {
-                    row.set_text(name);
-                }
-            }
-            filling.set(false);
-            let mut names = names.borrow_mut();
-            *names = entries.iter().map(|r| r.text().to_string()).collect();
-            names.extend(wanted.into_iter().skip(NAMES));
-        })
-    };
-    {
-        let fill = fill.clone();
-        file.listen(move |settings| fill(settings, false));
-    }
-    {
-        let file = file.clone();
-        pick.connect_selected_notify(move |_| fill(&file.settings(), true));
-    }
-    page.add(&group);
-    ctx.add_groups(&page);
-    page
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn grid_names_tell_the_cell() {
-        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
-            assert_eq!(name_title(4, (3, 3)), "칸 5 · 2줄 2번째");
-        });
-        subline_i18n::with_lang(subline_i18n::Lang::En, || {
-            assert_eq!(name_title(4, (3, 3)), "Cell 5 · row 2, column 2")
-        });
-    }
 
     #[test]
     fn each_grid_picks_its_size() {
@@ -234,21 +134,5 @@ mod tests {
             "even rounds up"
         );
         assert_eq!(settings.grid_size(1), (5, 3));
-    }
-
-    #[test]
-    fn each_grid_has_its_names() {
-        let text = "[grid]\nnames = [\"메일\"]\nnames_3 = [\"\", \"음악\"]\n";
-        let settings = Settings::parse(text).0;
-        assert_eq!(wanted(&settings, 0)[..2], ["메일", ""]);
-        assert_eq!(wanted(&settings, 2)[..2], ["", "음악"]);
-        assert!(wanted(&settings, 8).iter().all(String::is_empty));
-        assert_eq!(wanted(&settings, 8).len(), NAMES);
-        let mut names = wanted(&settings, 2);
-        names[0] = "문서".into();
-        let out = subline_config::edit_cell_names(text, 2, &names).unwrap();
-        let settings = Settings::parse(&out).0;
-        assert_eq!(settings.cell_names(2), ["문서", "음악"]);
-        assert_eq!(settings.cell_names(0), ["메일"]);
     }
 }

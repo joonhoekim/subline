@@ -61,9 +61,6 @@ pub struct Settings {
     given: BTreeSet<&'static str>,
     /// `[keys.bind]`: key combination → action, in file order.
     pub bindings: Vec<(String, String)>,
-    /// The names of each grid's cells, by grid counted from 0: `[grid] names` for grid 1,
-    /// `names_2` … `names_9` for the others; empty for none.
-    names: BTreeMap<usize, Vec<String>>,
     /// `[grid] size_1` … `size_9` = `"칸x줄"`: a grid's own (rows, columns);
     /// the others have `count` and `columns`.
     pub grid_sizes: BTreeMap<usize, (usize, usize)>,
@@ -153,7 +150,6 @@ impl Default for Settings {
             values: KNOBS.iter().map(|k| (k.key, k.default)).collect(),
             given: BTreeSet::new(),
             bindings: Vec::new(),
-            names: BTreeMap::new(),
             grid_sizes: BTreeMap::new(),
             dock_pinned: Vec::new(),
             home_hidden: Vec::new(),
@@ -266,40 +262,6 @@ impl Settings {
                         None => {
                             warnings.push(tr!("config-section-not-table", section = "keys.bind"))
                         }
-                    }
-                    continue;
-                }
-                if key == "grid.names" {
-                    match value.as_array() {
-                        Some(names) => {
-                            _ = settings.names.insert(
-                                0,
-                                names
-                                    .iter()
-                                    .map(|n| n.as_str().unwrap_or("").trim().to_owned())
-                                    .collect(),
-                            )
-                        }
-                        None => warnings.push(tr!("warning-not-string-list", key = "grid.names")),
-                    }
-                    continue;
-                }
-                if let Some(n) = key
-                    .strip_prefix("grid.names_")
-                    .and_then(|n| n.parse::<usize>().ok())
-                    .filter(|n| (2..=9).contains(n))
-                {
-                    match value.as_array() {
-                        Some(names) => {
-                            settings.names.insert(
-                                n - 1,
-                                names
-                                    .iter()
-                                    .map(|n| n.as_str().unwrap_or("").trim().to_owned())
-                                    .collect(),
-                            );
-                        }
-                        None => warnings.push(tr!("warning-not-string-list", key = key.as_str())),
                     }
                     continue;
                 }
@@ -457,11 +419,6 @@ impl Settings {
             }
             Err(why) => warnings.push(tr!("warning-bad-value", key = key.as_str(), reason = why)),
         }
-    }
-
-    /// The names of grid `grid`'s cells (counted from 0) in order.
-    pub fn cell_names(&self, grid: usize) -> &[String] {
-        self.names.get(&grid).map_or(&[], Vec::as_slice)
     }
 
     /// Grid `grid`'s (counted from 0) rows and columns: its own size, else
