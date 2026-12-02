@@ -824,6 +824,10 @@ language-next-login = 다음 로그인부터 바뀐다
 
 ## 단축키
 
+keys-find = 동작이나 키로 단축키 찾기
+keys-nothing-found = 찾는 단축키가 없다
+keys-part-other = 그 밖의 것
+keys-action-find = 동작 찾기
 keys-mine = 내 단축키
 keys-mine-about = 기본 단축키 위에 덧씌우는 단축키다. Mod는 지금 { $key } 키다.
 keys-mine-about-none = 기본 단축키 위에 덧씌우는 단축키다. Mod는 지금 { $key } 키다. 아직 없다.

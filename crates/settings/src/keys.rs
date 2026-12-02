@@ -10,25 +10,171 @@ use std::{
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use subline_config::{
-    Action, Combo, EdgeKnobs, Knob, Label, ModKey, Settings,
+    Action, ActionGroup, Combo, EdgeKnobs, Knob, Label, ModKey, Settings,
     bind::{Bound, Opens},
     edit_binding, same_combo,
 };
 use subline_i18n::tr;
 use subline_ipc::{Request, Response};
 
-use crate::{file::Shared, ipc, knobs, pages::PageCtx, ui::Ui, widgets};
+use crate::{
+    file::Shared,
+    ipc, knobs,
+    pages::PageCtx,
+    ui::{Choice, Ui},
+    widgets,
+};
 
-/// Entries of the dialog's action list after the named actions.
-const SPAWN_AT: usize = Action::ALL.len();
-const CELL_AT: usize = Action::ALL.len() + 1;
-const GRID_AT: usize = Action::ALL.len() + 2;
-const SEND_AT: usize = Action::ALL.len() + 3;
-const DRAWER_AT: usize = Action::ALL.len() + 4;
-const FILES_AT: usize = Action::ALL.len() + 5;
-const BROWSER_AT: usize = Action::ALL.len() + 6;
-const TERMINAL_RUN_AT: usize = Action::ALL.len() + 7;
-const UNBIND_AT: usize = Action::ALL.len() + 8;
+/// A part of the bindings, each under its heading on the page and in the dialog's action list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Of(ActionGroup),
+    /// Apps, commands and drawers.
+    Open,
+    Other,
+}
+
+impl Part {
+    const ALL: [Part; 7] = [
+        Part::Of(ActionGroup::Shell),
+        Part::Of(ActionGroup::Focus),
+        Part::Of(ActionGroup::Windows),
+        Part::Open,
+        Part::Of(ActionGroup::Tools),
+        Part::Of(ActionGroup::System),
+        Part::Other,
+    ];
+
+    fn title(self) -> String {
+        match self {
+            Part::Of(group) => group.label(),
+            Part::Open => tr!("edge-group-open"),
+            Part::Other => tr!("keys-part-other"),
+        }
+    }
+
+    /// The part of an action as the settings write it; one not understood is with the others.
+    fn of(action: &str) -> Part {
+        Bound::parse(action).map_or(Part::Other, |b| Entry::of(&b).part())
+    }
+}
+
+/// What an entry of the dialog's action list asks for besides itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Takes {
+    Nothing,
+    Command,
+    Number,
+}
+
+/// An entry of the dialog's action list: a named action, or one that takes a command or a
+/// number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Entry {
+    Action(Action),
+    Spawn,
+    TerminalRun,
+    Files,
+    Browser,
+    Drawer,
+    Cell,
+    Grid,
+    SendToGrid,
+    Unbind,
+}
+
+impl Entry {
+    const UNNAMED: [Entry; 9] = [
+        Entry::Spawn,
+        Entry::TerminalRun,
+        Entry::Files,
+        Entry::Browser,
+        Entry::Drawer,
+        Entry::Cell,
+        Entry::Grid,
+        Entry::SendToGrid,
+        Entry::Unbind,
+    ];
+
+    /// Every entry in the order a list shows them: part by part, the named actions first.
+    fn all() -> Vec<Entry> {
+        let entries: Vec<Entry> = Action::ALL
+            .iter()
+            .map(|a| Entry::Action(*a))
+            .chain(Self::UNNAMED)
+            .collect();
+        Part::ALL
+            .iter()
+            .flat_map(|part| entries.iter().copied().filter(move |e| e.part() == *part))
+            .collect()
+    }
+
+    fn of(bound: &Bound) -> Entry {
+        match bound {
+            Bound::Action(action) => Entry::Action(*action),
+            Bound::Spawn(_) | Bound::Open(Opens::Spawn(_)) => Entry::Spawn,
+            Bound::Cell(_) => Entry::Cell,
+            Bound::Grid(_) => Entry::Grid,
+            Bound::SendToGrid(_) => Entry::SendToGrid,
+            Bound::Drawer(_) | Bound::DrawerAt(_) => Entry::Drawer,
+            Bound::Open(Opens::Files) => Entry::Files,
+            Bound::Open(Opens::Browser) => Entry::Browser,
+            Bound::Open(Opens::Terminal(_) | Opens::Nothing) => Entry::TerminalRun,
+            Bound::Unbind => Entry::Unbind,
+        }
+    }
+
+    fn part(self) -> Part {
+        match self {
+            Entry::Action(action) => Part::Of(action.group()),
+            Entry::Spawn | Entry::TerminalRun | Entry::Files | Entry::Browser | Entry::Drawer => {
+                Part::Open
+            }
+            Entry::Cell | Entry::Grid => Part::Of(ActionGroup::Focus),
+            Entry::SendToGrid => Part::Of(ActionGroup::Windows),
+            Entry::Unbind => Part::Other,
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            Entry::Action(action) => action.label(),
+            Entry::Spawn => tr!("keys-action-spawn"),
+            Entry::TerminalRun => tr!("keys-action-terminal-run"),
+            Entry::Files => tr!("keys-open-files"),
+            Entry::Browser => tr!("keys-open-browser"),
+            Entry::Drawer => tr!("keys-action-drawer"),
+            Entry::Cell => tr!("keys-action-cell"),
+            Entry::Grid => tr!("keys-action-grid"),
+            Entry::SendToGrid => tr!("keys-action-send-to-grid"),
+            Entry::Unbind => tr!("keys-action-unbind"),
+        }
+    }
+
+    /// The word the settings file begins it with, for a search to find it by.
+    fn name(self) -> &'static str {
+        match self {
+            Entry::Action(action) => action.name(),
+            Entry::Spawn => "spawn",
+            Entry::TerminalRun => "terminal",
+            Entry::Files => "files",
+            Entry::Browser => "browser",
+            Entry::Drawer => "drawer",
+            Entry::Cell => "cell",
+            Entry::Grid => "grid",
+            Entry::SendToGrid => "send-to-grid",
+            Entry::Unbind => "none",
+        }
+    }
+
+    fn takes(self) -> Takes {
+        match self {
+            Entry::Spawn | Entry::TerminalRun | Entry::Drawer => Takes::Command,
+            Entry::Cell | Entry::Grid | Entry::SendToGrid => Takes::Number,
+            Entry::Action(_) | Entry::Files | Entry::Browser | Entry::Unbind => Takes::Nothing,
+        }
+    }
+}
 
 /// The highest number the dialog takes for a cell or a grid.
 const PLACES: usize = 20;
@@ -68,23 +214,6 @@ fn label(bound: &Bound) -> String {
     }
 }
 
-/// Its entry in the dialog's action list.
-fn index(bound: &Bound) -> usize {
-    match bound {
-        Bound::Action(action) => Action::ALL.iter().position(|a| a == action).unwrap_or(0),
-        Bound::Spawn(_) => SPAWN_AT,
-        Bound::Cell(_) => CELL_AT,
-        Bound::Grid(_) => GRID_AT,
-        Bound::SendToGrid(_) => SEND_AT,
-        Bound::Drawer(_) | Bound::DrawerAt(_) => DRAWER_AT,
-        Bound::Open(Opens::Files) => FILES_AT,
-        Bound::Open(Opens::Browser) => BROWSER_AT,
-        Bound::Open(Opens::Spawn(_)) => SPAWN_AT,
-        Bound::Open(_) => TERMINAL_RUN_AT,
-        Bound::Unbind => UNBIND_AT,
-    }
-}
-
 /// What the dialog's command row holds for it: for a drawer, what is written after `drawer:`.
 fn command_text(bound: &Bound) -> String {
     match bound {
@@ -93,30 +222,62 @@ fn command_text(bound: &Bound) -> String {
         }
         Bound::Drawer(opens) => opens.to_string(),
         Bound::DrawerAt(zone) => zone.name().to_owned(),
-        _ => String::new(),
+        Bound::Action(_)
+        | Bound::Cell(_)
+        | Bound::Grid(_)
+        | Bound::SendToGrid(_)
+        | Bound::Open(Opens::Nothing | Opens::Files | Opens::Browser)
+        | Bound::Unbind => String::new(),
     }
 }
 
-/// What the entry at `index` of the dialog's action list binds with `command` in the command
-/// row and `number` in the number row; none while the command is missing or not understood.
-fn picked(index: usize, command: &str, number: usize) -> Option<Bound> {
+/// What `entry` of the dialog's action list binds with `command` in the command row and
+/// `number` in the number row; none while the command is missing or not understood.
+fn picked(entry: Entry, command: &str, number: usize) -> Option<Bound> {
     let command = command.trim();
     let needed = || (!command.is_empty()).then(|| command.to_owned());
-    match index {
-        SPAWN_AT => needed().map(Bound::Spawn),
-        CELL_AT => Some(Bound::Cell(number)),
-        GRID_AT => Some(Bound::Grid(number)),
-        SEND_AT => Some(Bound::SendToGrid(number)),
-        DRAWER_AT if command.is_empty() => Some(Bound::Drawer(Opens::Nothing)),
-        DRAWER_AT => Bound::parse(&format!("drawer:{command}")),
-        FILES_AT => Some(Bound::Open(Opens::Files)),
-        BROWSER_AT => Some(Bound::Open(Opens::Browser)),
-        TERMINAL_RUN_AT => needed().map(|c| Bound::Open(Opens::Terminal(c))),
-        UNBIND_AT => Some(Bound::Unbind),
-        i => Some(Bound::Action(
-            *Action::ALL.get(i).unwrap_or(&Action::ALL[0]),
-        )),
+    match entry {
+        Entry::Action(action) => Some(Bound::Action(action)),
+        Entry::Spawn => needed().map(Bound::Spawn),
+        Entry::Cell => Some(Bound::Cell(number)),
+        Entry::Grid => Some(Bound::Grid(number)),
+        Entry::SendToGrid => Some(Bound::SendToGrid(number)),
+        Entry::Drawer if command.is_empty() => Some(Bound::Drawer(Opens::Nothing)),
+        Entry::Drawer => Bound::parse(&format!("drawer:{command}")),
+        Entry::Files => Some(Bound::Open(Opens::Files)),
+        Entry::Browser => Some(Bound::Open(Opens::Browser)),
+        Entry::TerminalRun => needed().map(|c| Bound::Open(Opens::Terminal(c))),
+        Entry::Unbind => Some(Bound::Unbind),
     }
+}
+
+/// Where a binding stands in its part: as the action list has it, the lower number first.
+fn place(action: &str, entries: &[Entry]) -> (usize, usize) {
+    let Some(bound) = Bound::parse(action) else {
+        return (entries.len(), 0);
+    };
+    let at = entries.iter().position(|e| *e == Entry::of(&bound));
+    let number = match bound {
+        Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) => n,
+        _ => 0,
+    };
+    (at.unwrap_or(entries.len()), number)
+}
+
+/// What a search finds a binding by: what it does in words and as written, its part, and its
+/// keys as written and with the Mod key's own name.
+fn fields(combo: &str, action: &str, mod_name: &str) -> Vec<String> {
+    let named: Vec<&str> = combo
+        .split('+')
+        .map(|key| if key == "Mod" { mod_name } else { key })
+        .collect();
+    vec![
+        action_label(action),
+        action.to_owned(),
+        Part::of(action).title(),
+        combo.to_owned(),
+        named.join("+"),
+    ]
 }
 
 pub fn action_label(action: &str) -> String {
@@ -238,17 +399,45 @@ enum Origin {
     BuiltIn(String),
 }
 
+/// A row of the page and what a search finds it by.
+struct Listed {
+    row: gtk::Widget,
+    group: adw::PreferencesGroup,
+    fields: Vec<String>,
+}
+
+impl Listed {
+    fn new(row: &adw::ActionRow, group: &adw::PreferencesGroup, fields: Vec<String>) -> Self {
+        group.add(row);
+        Self {
+            row: row.clone().upcast(),
+            group: group.clone(),
+            fields,
+        }
+    }
+}
+
+fn clear(rows: &RefCell<Vec<Listed>>) {
+    for listed in rows.borrow_mut().drain(..) {
+        listed.group.remove(&listed.row);
+    }
+}
+
 struct Keys {
     ui: Ui,
     file: Shared,
     page: adw::PreferencesPage,
+    search: gtk::SearchEntry,
     mine: adw::PreferencesGroup,
-    mine_rows: RefCell<Vec<gtk::Widget>>,
+    mine_rows: RefCell<Vec<Listed>>,
+    /// The heading over the bindings in effect; their rows are in `parts`.
     effect: adw::PreferencesGroup,
-    effect_rows: RefCell<Vec<gtk::Widget>>,
+    parts: Vec<(Part, adw::PreferencesGroup)>,
+    effect_rows: RefCell<Vec<Listed>>,
     effect_list: RefCell<Vec<(String, String)>>,
     apps: adw::PreferencesGroup,
-    apps_rows: RefCell<Vec<gtk::Widget>>,
+    apps_rows: RefCell<Vec<Listed>>,
+    nothing: adw::PreferencesGroup,
     refreshing: Cell<bool>,
     later: RefCell<Option<glib::SourceId>>,
 }
@@ -257,6 +446,19 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let (ui, file) = (ctx.ui, ctx.file);
     let page = adw::PreferencesPage::new();
     ctx.add_groups(&page);
+    let find = adw::PreferencesGroup::new();
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some(&tr!("keys-find")));
+    search.set_key_capture_widget(Some(&page));
+    find.add(&search);
+    page.add(&find);
+    let nothing = adw::PreferencesGroup::new();
+    let none = adw::ActionRow::new();
+    none.set_title(&tr!("keys-nothing-found"));
+    none.add_css_class("dim-label");
+    nothing.add(&none);
+    nothing.set_visible(false);
+    page.add(&nothing);
     let mine = adw::PreferencesGroup::new();
     mine.set_title(&tr!("keys-mine"));
     let add = gtk::Button::new();
@@ -273,6 +475,16 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let effect = adw::PreferencesGroup::new();
     effect.set_title(&tr!("keys-in-effect"));
     page.add(&effect);
+    let parts = Part::ALL
+        .iter()
+        .map(|part| {
+            let group = adw::PreferencesGroup::new();
+            group.set_title(&part.title());
+            group.set_visible(false);
+            page.add(&group);
+            (*part, group)
+        })
+        .collect();
     let apps = adw::PreferencesGroup::new();
     apps.set_title(&tr!("keys-apps"));
     page.add(&apps);
@@ -280,13 +492,16 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         ui: ui.clone(),
         file: file.clone(),
         page: page.clone(),
+        search: search.clone(),
         mine,
         mine_rows: RefCell::default(),
         effect,
+        parts,
         effect_rows: RefCell::default(),
         effect_list: RefCell::default(),
         apps,
         apps_rows: RefCell::default(),
+        nothing,
         refreshing: Cell::new(false),
         later: RefCell::default(),
     });
@@ -294,6 +509,15 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         let this = this.clone();
         add.connect_clicked(move |_| this.edit(Origin::New, None));
     }
+    {
+        let this = Rc::downgrade(&this);
+        search.connect_search_changed(move |_| {
+            if let Some(this) = this.upgrade() {
+                this.show_found();
+            }
+        });
+    }
+    search.connect_stop_search(|entry| entry.set_text(""));
     {
         let this = Rc::downgrade(&this);
         file.listen(move |settings| {
@@ -318,18 +542,41 @@ impl Keys {
             .to_owned()
     }
 
-    fn render_mine(self: &Rc<Self>, settings: &Settings) {
-        let mut rows = self.mine_rows.borrow_mut();
-        for row in rows.drain(..) {
-            self.mine.remove(&row);
+    /// Shows the rows the search finds, every row without one, and the groups that have a row
+    /// to show.
+    fn show_found(&self) {
+        let words = widgets::words(&self.search.text());
+        let mut shown: Vec<adw::PreferencesGroup> = Vec::new();
+        for rows in [&self.mine_rows, &self.effect_rows, &self.apps_rows] {
+            for listed in rows.borrow().iter() {
+                let fields: Vec<&str> = listed.fields.iter().map(String::as_str).collect();
+                let found = words.is_empty() || widgets::has_words(&words, &fields);
+                listed.row.set_visible(found);
+                if found && !shown.contains(&listed.group) {
+                    shown.push(listed.group.clone());
+                }
+            }
         }
+        for group in [&self.mine, &self.effect, &self.apps] {
+            group.set_visible(words.is_empty() || shown.contains(group));
+        }
+        for (_, group) in &self.parts {
+            group.set_visible(shown.contains(group));
+        }
+        self.nothing
+            .set_visible(!words.is_empty() && shown.is_empty());
+    }
+
+    fn render_mine(self: &Rc<Self>, settings: &Settings) {
+        clear(&self.mine_rows);
         let key = Self::mod_name(settings);
         self.mine
             .set_description(Some(&if settings.bindings.is_empty() {
-                tr!("keys-mine-about-none", key = key)
+                tr!("keys-mine-about-none", key = key.as_str())
             } else {
-                tr!("keys-mine-about", key = key)
+                tr!("keys-mine-about", key = key.as_str())
             }));
+        let mut rows = Vec::new();
         for (combo, action) in &settings.bindings {
             let row = adw::ActionRow::new();
             row.set_title(&glib::markup_escape_text(&action_label(action)));
@@ -350,9 +597,10 @@ impl Keys {
                 let (this, combo, action) = (self.clone(), combo.clone(), action.clone());
                 remove.connect_clicked(move |_| this.remove(&Origin::Mine(combo.clone()), &action));
             }
-            self.mine.add(&row);
-            rows.push(row.upcast());
+            rows.push(Listed::new(&row, &self.mine, fields(combo, action, &key)));
         }
+        self.mine_rows.replace(rows);
+        self.show_found();
     }
 
     /// Reads the bindings in effect again once the compositor has taken up the file.
@@ -383,14 +631,12 @@ impl Keys {
             this.refreshing.set(false);
             this.render_effect(result);
             this.render_apps(apps);
+            this.show_found();
         });
     }
 
     fn render_effect(self: &Rc<Self>, result: Result<Vec<(String, String)>, String>) {
-        let mut rows = self.effect_rows.borrow_mut();
-        for row in rows.drain(..) {
-            self.effect.remove(&row);
-        }
+        clear(&self.effect_rows);
         let list = match result {
             Ok(list) => list,
             Err(err) => {
@@ -399,51 +645,59 @@ impl Keys {
                 row.set_title(&tr!("keys-in-effect-failed"));
                 row.set_subtitle(&glib::markup_escape_text(&err));
                 row.add_css_class("dim-label");
-                self.effect.add(&row);
-                rows.push(row.upcast());
+                self.effect_rows
+                    .replace(vec![Listed::new(&row, &self.effect, Vec::new())]);
                 self.effect_list.replace(Vec::new());
                 return;
             }
         };
         self.effect
             .set_description(Some(&tr!("keys-in-effect-about")));
-        let mine = self.file.settings().bindings;
-        for (combo, action) in &list {
-            let row = adw::ActionRow::new();
-            row.set_title(&glib::markup_escape_text(&action_label(action)));
-            let own = mine.iter().any(|(c, _)| same_combo(c, combo));
-            if own {
-                let tag = gtk::Label::new(Some(&tr!("keys-own-tag")));
-                tag.add_css_class("tag");
-                tag.set_valign(gtk::Align::Center);
-                row.add_suffix(&tag);
+        let settings = self.file.settings();
+        let key = Self::mod_name(&settings);
+        let entries = Entry::all();
+        let mut rows = Vec::new();
+        for (part, group) in &self.parts {
+            let mut of_part: Vec<&(String, String)> = list
+                .iter()
+                .filter(|(_, action)| Part::of(action) == *part)
+                .collect();
+            of_part.sort_by_key(|(_, action)| place(action, &entries));
+            for (combo, action) in of_part {
+                let row = adw::ActionRow::new();
+                row.set_title(&glib::markup_escape_text(&action_label(action)));
+                let own = settings.bindings.iter().any(|(c, _)| same_combo(c, combo));
+                if own {
+                    let tag = gtk::Label::new(Some(&tr!("keys-own-tag")));
+                    tag.add_css_class("tag");
+                    tag.set_valign(gtk::Align::Center);
+                    row.add_suffix(&tag);
+                }
+                row.add_suffix(&keycap(combo));
+                widgets::navigable(&row);
+                let origin = if own {
+                    Origin::Mine(combo.clone())
+                } else {
+                    Origin::BuiltIn(combo.clone())
+                };
+                let (this, action_now) = (self.clone(), action.clone());
+                row.connect_activated(move |_| this.edit(origin.clone(), Some(action_now.clone())));
+                rows.push(Listed::new(&row, group, fields(combo, action, &key)));
             }
-            row.add_suffix(&keycap(combo));
-            widgets::navigable(&row);
-            let origin = if own {
-                Origin::Mine(combo.clone())
-            } else {
-                Origin::BuiltIn(combo.clone())
-            };
-            let (this, action) = (self.clone(), action.clone());
-            row.connect_activated(move |_| this.edit(origin.clone(), Some(action.clone())));
-            self.effect.add(&row);
-            rows.push(row.upcast());
         }
+        self.effect_rows.replace(rows);
         self.effect_list.replace(list);
     }
 
     fn render_apps(self: &Rc<Self>, result: Result<Vec<subline_ipc::AppShortcut>, String>) {
-        let mut rows = self.apps_rows.borrow_mut();
-        for row in rows.drain(..) {
-            self.apps.remove(&row);
-        }
+        clear(&self.apps_rows);
         let list = result.unwrap_or_default();
         self.apps.set_description(Some(&if list.is_empty() {
             tr!("keys-apps-none")
         } else {
             tr!("keys-apps-about")
         }));
+        let mut rows = Vec::new();
         for s in list {
             let row = adw::ActionRow::new();
             let description = if s.description.is_empty() {
@@ -458,9 +712,9 @@ impl Keys {
                 s.app_id.clone()
             };
             row.set_subtitle(&glib::markup_escape_text(&if s.live {
-                app
+                app.clone()
             } else {
-                tr!("keys-apps-not-running", app = app)
+                tr!("keys-apps-not-running", app = app.as_str())
             }));
             match &s.trigger {
                 Some(trigger) => row.add_suffix(&keycap(trigger)),
@@ -472,6 +726,12 @@ impl Keys {
             }
             let remove = widgets::icon_button("user-trash-symbolic", &tr!("keys-remove"));
             row.add_suffix(&remove);
+            let found_by = vec![
+                description,
+                app,
+                s.id.clone(),
+                s.trigger.clone().unwrap_or_default(),
+            ];
             {
                 let this = self.clone();
                 remove.connect_clicked(move |_| {
@@ -490,9 +750,9 @@ impl Keys {
                     });
                 });
             }
-            self.apps.add(&row);
-            rows.push(row.upcast());
+            rows.push(Listed::new(&row, &self.apps, found_by));
         }
+        self.apps_rows.replace(rows);
     }
 
     fn remove(self: &Rc<Self>, origin: &Origin, action: &str) {
@@ -587,7 +847,9 @@ struct BindingDialog {
     capture: gtk::ToggleButton,
     shown: gtk::Label,
     combo_row: adw::EntryRow,
-    action_row: adw::ComboRow,
+    entry: Cell<Entry>,
+    action_row: adw::ActionRow,
+    action_shown: gtk::Label,
     command_row: adw::EntryRow,
     number_row: adw::SpinRow,
     status: gtk::Label,
@@ -624,19 +886,8 @@ impl BindingDialog {
             combo_row.set_text(c);
         }
         list.append(&combo_row);
-        let mut labels: Vec<String> = Action::ALL.iter().map(|a| a.label()).collect();
-        labels.extend([
-            tr!("keys-action-spawn"),
-            tr!("keys-action-cell"),
-            tr!("keys-action-grid"),
-            tr!("keys-action-send-to-grid"),
-            tr!("keys-action-drawer"),
-            tr!("keys-open-files"),
-            tr!("keys-open-browser"),
-            tr!("keys-action-terminal-run"),
-            tr!("keys-action-unbind"),
-        ]);
-        let action_row = widgets::combo_row(&tr!("keys-action"), &labels, None);
+        let (action_row, action_shown) = widgets::value_row(&tr!("keys-action"));
+        widgets::navigable(&action_row);
         list.append(&action_row);
         let command_row = adw::EntryRow::new();
         command_row.set_title(&tr!("keys-command"));
@@ -655,7 +906,6 @@ impl BindingDialog {
         let start = action
             .and_then(Bound::parse)
             .unwrap_or(Bound::Spawn(String::new()));
-        action_row.set_selected(index(&start) as u32);
         command_row.set_text(&command_text(&start));
         if let Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) = &start {
             number_row.set_value(*n as f64);
@@ -680,7 +930,9 @@ impl BindingDialog {
             capture,
             shown,
             combo_row,
+            entry: Cell::new(Entry::of(&start)),
             action_row,
+            action_shown,
             command_row,
             number_row,
             status,
@@ -704,8 +956,13 @@ impl BindingDialog {
             }
         };
         {
-            let validate = validate.clone();
-            self.action_row.connect_selected_notify(move |_| validate());
+            let weak = Rc::downgrade(self);
+            self.action_row.connect_activated(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    this.capture.set_active(false);
+                    glib::spawn_future_local(async move { this.pick_action().await });
+                }
+            });
         }
         {
             let validate = validate.clone();
@@ -771,28 +1028,72 @@ impl BindingDialog {
         }
     }
 
+    /// Asks which entry of the action list the binding is to do.
+    async fn pick_action(&self) {
+        let entries = Entry::all();
+        let rows = entries
+            .iter()
+            .map(|entry| {
+                let row = adw::ActionRow::new();
+                row.set_use_markup(false);
+                row.set_title(&entry.label());
+                if *entry == self.entry.get() {
+                    row.add_suffix(&gtk::Image::from_icon_name("object-select-symbolic"));
+                }
+                row
+            })
+            .collect();
+        let texts = entries
+            .iter()
+            .map(|e| format!("{} {} {}", e.label(), e.part().title(), e.name()))
+            .collect();
+        let choice = Choice {
+            title: tr!("keys-action"),
+            placeholder: tr!("keys-action-find"),
+            rows,
+            filter: widgets::fuzzy_filter(texts),
+            current: entries.iter().position(|e| *e == self.entry.get()),
+            sections: entries.iter().map(|e| e.part().title()).collect(),
+            found_only_from: None,
+        };
+        let Some(entry) = self
+            .keys
+            .ui
+            .choose(choice)
+            .await
+            .and_then(|i| entries.get(i))
+        else {
+            return;
+        };
+        self.entry.set(*entry);
+        self.validate();
+        if entry.takes() == Takes::Command && self.command_row.text().is_empty() {
+            self.command_row.grab_focus();
+        }
+    }
+
     /// What the rows pick.
     fn action(&self) -> Option<Bound> {
         picked(
-            self.action_row.selected() as usize,
+            self.entry.get(),
             &self.command_row.text(),
             self.number_row.value() as usize,
         )
     }
 
     fn validate(&self) {
-        let entry = self.action_row.selected() as usize;
+        let entry = self.entry.get();
         let picked = self.action();
-        let drawer = entry == DRAWER_AT;
+        let drawer = entry == Entry::Drawer;
+        self.action_shown.set_text(&entry.label());
         self.command_row
-            .set_visible(matches!(entry, SPAWN_AT | DRAWER_AT | TERMINAL_RUN_AT));
+            .set_visible(entry.takes() == Takes::Command);
         self.command_row.set_title(&if drawer {
             tr!("keys-drawer-opens")
         } else {
             tr!("keys-command")
         });
-        self.number_row
-            .set_visible(matches!(entry, CELL_AT | GRID_AT | SEND_AT));
+        self.number_row.set_visible(entry.takes() == Takes::Number);
         let checked = check(&self.combo_row.text(), known_key);
         let text = self.combo_row.text();
         self.shown.set_text(
@@ -896,10 +1197,8 @@ impl BindingDialog {
         let combo = captured(self.mod_key, logo, alt, ctrl, shift, &key);
         self.combo_row.set_text(&combo.text());
         self.capture.set_active(false);
-        if matches!(
-            self.action_row.selected() as usize,
-            SPAWN_AT | TERMINAL_RUN_AT
-        ) && self.command_row.text().is_empty()
+        if matches!(self.entry.get(), Entry::Spawn | Entry::TerminalRun)
+            && self.command_row.text().is_empty()
         {
             self.command_row.grab_focus();
         }
@@ -921,14 +1220,28 @@ mod tests {
         subline_i18n::with_lang(subline_i18n::Lang::En, || {
             assert_eq!(action_label("cell:2"), "Go to cell 2")
         });
-        assert_eq!(picked(SPAWN_AT, " ", 1), None, "a command is needed");
-        for (i, a) in Action::ALL.iter().enumerate() {
-            assert_eq!(index(&Bound::Action(*a)), i);
+        assert_eq!(picked(Entry::Spawn, " ", 1), None, "a command is needed");
+        let entries = Entry::all();
+        assert_eq!(entries.len(), Action::ALL.len() + Entry::UNNAMED.len());
+        for entry in Action::ALL
+            .iter()
+            .map(|a| Entry::Action(*a))
+            .chain(Entry::UNNAMED)
+        {
+            assert_eq!(
+                entries.iter().filter(|e| **e == entry).count(),
+                1,
+                "{entry:?} is listed once"
+            );
         }
+        let parts: Vec<Part> = entries.iter().map(|e| e.part()).collect();
+        let mut met = parts.clone();
+        met.dedup();
+        assert_eq!(met, Part::ALL, "each part in one run, in the parts' order");
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
             assert_eq!(action_label("screenshot"), "화면 캡처")
         });
-        assert_eq!(index(&Bound::Unbind), UNBIND_AT);
+        assert_eq!(Entry::of(&Bound::Unbind), Entry::Unbind);
     }
 
     #[test]
@@ -1005,65 +1318,100 @@ mod tests {
                 _ => 1,
             };
             assert_eq!(
-                picked(index(&bound), &command_text(&bound), number)
+                picked(Entry::of(&bound), &command_text(&bound), number)
                     .map(|b| b.to_string())
                     .as_deref(),
                 Some(text)
             );
         }
         for (text, entry) in [
-            ("drawer", DRAWER_AT),
-            ("drawer:files", DRAWER_AT),
-            ("drawer:right.top", DRAWER_AT),
-            ("files", FILES_AT),
-            ("browser", BROWSER_AT),
-            ("terminal:htop", TERMINAL_RUN_AT),
-            ("spawn:foot", SPAWN_AT),
+            ("drawer", Entry::Drawer),
+            ("drawer:files", Entry::Drawer),
+            ("drawer:right.top", Entry::Drawer),
+            ("files", Entry::Files),
+            ("browser", Entry::Browser),
+            ("terminal:htop", Entry::TerminalRun),
+            ("spawn:foot", Entry::Spawn),
+            ("toggle-drawer", Entry::Action(Action::ToggleDrawer)),
         ] {
-            assert_eq!(index(&Bound::parse(text).unwrap()), entry, "{text}");
+            assert_eq!(Entry::of(&Bound::parse(text).unwrap()), entry, "{text}");
         }
-        assert!(
-            matches!(index(&Bound::parse("toggle-drawer").unwrap()), i if i < SPAWN_AT),
-            "the plain actions keep their entries"
-        );
     }
 
     #[test]
     fn a_drawer_takes_no_command_and_the_others_need_one() {
         assert_eq!(
-            picked(DRAWER_AT, "  ", 1),
+            picked(Entry::Drawer, "  ", 1),
             Some(Bound::Drawer(Opens::Nothing))
         );
         assert_eq!(
-            picked(DRAWER_AT, " terminal ", 1),
+            picked(Entry::Drawer, " terminal ", 1),
             Some(Bound::Drawer(Opens::Terminal(String::new())))
         );
         assert_eq!(
-            picked(DRAWER_AT, "spawn: foot", 1),
+            picked(Entry::Drawer, "spawn: foot", 1),
             Some(Bound::Drawer(Opens::Spawn("foot".into())))
         );
         assert_eq!(
-            picked(DRAWER_AT, "top.center", 1),
+            picked(Entry::Drawer, "top.center", 1),
             Some(Bound::DrawerAt(subline_config::EdgeZone::TOP_CENTER))
         );
         for unknown in ["foot", "2", "spawn:", "terminal:", "middle.left"] {
-            assert_eq!(picked(DRAWER_AT, unknown, 1), None, "{unknown}");
+            assert_eq!(picked(Entry::Drawer, unknown, 1), None, "{unknown}");
         }
-        assert_eq!(picked(TERMINAL_RUN_AT, "", 1), None);
+        assert_eq!(picked(Entry::TerminalRun, "", 1), None);
         assert_eq!(
-            picked(TERMINAL_RUN_AT, " htop ", 1),
+            picked(Entry::TerminalRun, " htop ", 1),
             Some(Bound::Open(Opens::Terminal("htop".into())))
         );
         assert_eq!(
-            picked(FILES_AT, "left over", 1),
+            picked(Entry::Files, "left over", 1),
             Some(Bound::Open(Opens::Files))
         );
         assert_eq!(
-            picked(SPAWN_AT, " foot ", 1),
+            picked(Entry::Spawn, " foot ", 1),
             Some(Bound::Spawn("foot".into()))
         );
-        assert_eq!(picked(GRID_AT, "", 4), Some(Bound::Grid(4)));
-        assert_eq!(picked(UNBIND_AT, "", 1), Some(Bound::Unbind));
+        assert_eq!(picked(Entry::Grid, "", 4), Some(Bound::Grid(4)));
+        assert_eq!(picked(Entry::Unbind, "", 1), Some(Bound::Unbind));
+    }
+
+    #[test]
+    fn bindings_are_listed_by_part_and_found_by_words() {
+        assert_eq!(Part::of("focus-left"), Part::Of(ActionGroup::Focus));
+        assert_eq!(Part::of("cell:3"), Part::Of(ActionGroup::Focus));
+        assert_eq!(Part::of("send-to-grid:2"), Part::Of(ActionGroup::Windows));
+        assert_eq!(Part::of("terminal"), Part::Of(ActionGroup::Tools));
+        for opens in ["spawn:foot", "terminal:htop", "files", "drawer:left.bottom"] {
+            assert_eq!(Part::of(opens), Part::Open, "{opens}");
+        }
+        assert_eq!(Part::of("fly"), Part::Other);
+
+        let entries = Entry::all();
+        let mut actions = ["grid:2", "focus-right", "cell:10", "cell:2", "focus-left"];
+        actions.sort_by_key(|a| place(a, &entries));
+        assert_eq!(
+            actions,
+            ["focus-left", "focus-right", "cell:2", "cell:10", "grid:2"]
+        );
+
+        let found = |query: &str, combo: &str, action: &str| {
+            let fields = fields(combo, action, "Super");
+            let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+            widgets::has_words(&widgets::words(query), &fields)
+        };
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert!(found("캡처", "Mod+Shift+S", "screenshot"), "by its words");
+            assert!(
+                found("창 타일", "Mod+Shift+J", "move-tile-left"),
+                "by its part"
+            );
+        });
+        assert!(found("move-tile", "Mod+Shift+J", "move-tile-left"));
+        assert!(found("mod+shift+j", "Mod+Shift+J", "move-tile-left"));
+        assert!(found("super+shift", "Mod+Shift+J", "move-tile-left"));
+        assert!(found("shift left", "Mod+Shift+J", "move-tile-left"));
+        assert!(!found("shift right", "Mod+Shift+J", "move-tile-left"));
     }
 
     #[test]
