@@ -26,8 +26,8 @@ It began with an 8.8-inch Android tablet brought up on a mainline Linux kernel. 
 
 A personal, experimental project. The config format and the IPC change without notice, and the documentation is in Korean. The places to start:
 
-- [Design](docs/design.md): the principles and a map of the design documents
 - [Install](docs/install.md): Debian/Ubuntu and NixOS
+- [Design](docs/design.md): the principles and a map of the design documents
 - [Architecture](docs/architecture.md): crates, the compositor's layers, the state model
 - [Testing](docs/testing.md): what to check a change with
 - [AGENTS.md](AGENTS.md): rules for agents working in this repository

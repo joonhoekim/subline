@@ -70,9 +70,9 @@ const IDEAS: { name: string; text: string; link: string; file: string; figure: s
 
 /** The "Start here" links. */
 const DOCS: { file: string; name: string; text: string }[] = [
+  { file: "docs/install.md", name: "Install", text: "Debian/Ubuntu and NixOS" },
   { file: "docs/story.md", name: "Story", text: "Why subline exists: a tablet after mainline" },
   { file: "docs/design.md", name: "Design", text: "Principles and a map of the design documents" },
-  { file: "docs/install.md", name: "Install", text: "Debian/Ubuntu and NixOS" },
   { file: "docs/architecture.md", name: "Architecture", text: "Crates, layers, the state model" },
   { file: "docs/testing.md", name: "Testing", text: "What to check a change with" },
   { file: "AGENTS.md", name: "AGENTS.md", text: "Rules for agents in this repository" },

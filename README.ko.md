@@ -26,8 +26,8 @@ subline은 리눅스 태블릿과 투인원을 위한 데스크톱이다. 창은
 
 개인 프로젝트이고 실험적이다. 설정 형식과 IPC는 예고 없이 바뀌고, 문서는 한국어다. 시작할 곳:
 
-- [설계](docs/design.md): 원칙과 설계 문서의 지도
 - [설치](docs/install.md): Debian·Ubuntu와 NixOS
+- [설계](docs/design.md): 원칙과 설계 문서의 지도
 - [코드 구조](docs/architecture.md): 크레이트, 컴포지터의 층, 상태 모델
 - [시험과 검증](docs/testing.md): 바꾼 것을 무엇으로 확인하는지
 - [AGENTS.md](AGENTS.md): 이 레포에서 일하는 에이전트를 위한 규칙과 개발 루프
