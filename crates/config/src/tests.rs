@@ -1282,8 +1282,11 @@ fn every_literal_shaped_like_a_key_is_a_knob() {
                     }
                     let key = &rest[..end];
                     let before = text[..at].trim_end();
-                    // A prefix asked of a key, or a file's name.
-                    if before.ends_with("starts_with(") || before.ends_with("join(") {
+                    // A prefix asked of a key, a section's prefix, or a file's name.
+                    if key.ends_with('.')
+                        || before.ends_with("starts_with(")
+                        || before.ends_with("join(")
+                    {
                         continue;
                     }
                     seen += 1;
