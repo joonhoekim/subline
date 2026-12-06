@@ -312,7 +312,7 @@ fn shown(layout: &Left, left: i32) -> (Vec<subline_ipc::TopBarGrid>, usize) {
         .map(|o| {
             let last = o.cells.last().map_or(o.badge, |(r, _)| *r);
             subline_ipc::TopBarGrid {
-                number: o.grid + 1,
+                number: Some(o.grid + 1),
                 x: o.badge.loc.x - left,
                 width: last.loc.x + last.size.w - o.badge.loc.x,
                 cells: !o.cells.is_empty(),
@@ -326,7 +326,7 @@ fn shown(layout: &Left, left: i32) -> (Vec<subline_ipc::TopBarGrid>, usize) {
         .or(layout.boxes.first().map(|(r, _)| *r));
     let last = layout.boxes.last().map(|(r, _)| *r).or(first);
     if let (Some(first), Some(last)) = (first, last) {
-        let number = layout.grid.map_or(0, |(_, n)| n);
+        let number = layout.grid.map(|(_, n)| n);
         grids.push(subline_ipc::TopBarGrid {
             number,
             x: first.loc.x - left,

@@ -11,6 +11,7 @@ pub enum Event {
     WindowClosed {
         id: u64,
     },
+    /// `cell`: the focused display's current cell's number, from 1.
     FocusChanged {
         cell: usize,
         window: Option<u64>,

@@ -264,7 +264,7 @@ void main() {
     });
     compositor.wait_still();
     let at = |x, y| compositor.shown().pixel((x, y));
-    let tiles = [&compositor.state().cells[compositor.state().current_cell]]
+    let tiles = [compositor.state().current_cell()]
         .iter()
         .flat_map(|w| w.tiles.iter())
         .filter_map(|c| {

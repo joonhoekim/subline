@@ -305,15 +305,15 @@ impl Run {
         }
         for (i, d) in state.displays.iter().enumerate() {
             if state.displays[..i].iter().any(|o| o.grid == d.grid) {
-                problems.push(format!("grid {} on two displays", d.grid + 1));
+                problems.push(format!("grid {} on two displays", d.grid));
             }
-            match state.grids.iter().find(|g| g.number == d.grid + 1) {
+            match state.grids.iter().find(|g| g.number == d.grid) {
                 Some(g) if g.shown && g.display.as_deref() == Some(d.output.as_str()) => {}
                 other => problems.push(format!("{} shows {:?}", d.output, other)),
             }
         }
         for g in &state.grids {
-            if g.shown != state.displays.iter().any(|d| d.grid + 1 == g.number) {
+            if g.shown != state.displays.iter().any(|d| d.grid == g.number) {
                 problems.push(format!("grid {} shown: {}", g.number, g.shown));
             }
         }

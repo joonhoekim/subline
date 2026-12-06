@@ -427,7 +427,7 @@ fn it_stays_over_cells_fullscreen_and_goes_with_the_lock_and_overview() {
 
     c.send(Request::Cell(1));
     c.wait_still();
-    assert_eq!(c.state().current_cell, 0);
+    assert_eq!(c.cell(), 1);
     assert_eq!(
         c.state().view,
         subline_ipc::View::Home,
@@ -655,7 +655,7 @@ fn the_margin_is_a_setting_and_the_edges_come_first() {
         "then taken back"
     );
     assert!(!c.state().pip[0].moving);
-    c.send(Request::Cell(c.current_cell() + 1));
+    c.send(Request::Cell(c.cell()));
     c.wait_still();
 
     // The keyboard's edge over it: the finger is its until it goes inward, then the edge's.
@@ -809,10 +809,10 @@ fn put_away_it_stops_drawing_until_it_comes_out() {
 fn closed_it_gives_the_keyboard_to_its_apps_window() {
     let c = Compositor::start("1520x952");
     let browser = c.open("test.browser", GREEN.0);
-    let home = c.current_cell();
-    c.send(Request::Cell(home + 2));
+    let home = c.cell();
+    c.send(Request::Cell(home + 1));
     let _a = c.open("test.a", RED.0);
-    let elsewhere = c.current_cell();
+    let elsewhere = c.cell();
     assert_ne!(elsewhere, home);
     browser.ask(Ask::Second("Picture in picture".into()));
     wait_for("its video window floating", || {
@@ -825,15 +825,15 @@ fn closed_it_gives_the_keyboard_to_its_apps_window() {
     wait_for("the browser has the keyboard", || {
         (c.focused_app()? == "test.browser").then_some(())
     });
-    assert_eq!(c.current_cell(), home, "and is in view");
+    assert_eq!(c.cell(), home, "and is in view");
 
     // Another client of the same app_id when no window of its own is there.
-    c.send(Request::Cell(elsewhere + 1));
+    c.send(Request::Cell(elsewhere));
     wait_for("test.a again", || {
         (c.focused_app()? == "test.a").then_some(())
     });
     let f = c.open("firefox-esr", BLUE.0);
-    c.send(Request::Cell(home + 1));
+    c.send(Request::Cell(home));
     wait_for("the browser again", || {
         (c.focused_app()? == "test.browser").then_some(())
     });
@@ -852,6 +852,6 @@ fn closed_it_gives_the_keyboard_to_its_apps_window() {
     wait_for("firefox has the keyboard", || {
         (c.focused_app()? == "firefox-esr").then_some(())
     });
-    assert_eq!(c.current_cell(), elsewhere);
+    assert_eq!(c.cell(), elsewhere);
     drop(f);
 }

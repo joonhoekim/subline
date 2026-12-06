@@ -480,11 +480,9 @@ fn empty_cell() {
     let c = Compositor::start(PORTRAIT);
     let _a = in_cell(&c, 5, "test.a", RED);
     c.wait_still();
-    let full = c.current_cell();
+    let full = c.cell();
     c.send(Request::Cell(6));
-    wait_for("the empty cell", || {
-        (c.current_cell() != full).then_some(())
-    });
+    wait_for("the empty cell", || (c.cell() != full).then_some(()));
     shoot(&c, &dir, "21-empty-cell", None);
 }
 
@@ -781,12 +779,8 @@ fn launch_card() {
     c.tap(middle(&c, rect));
     wait_for("the card's tile", || {
         let state = c.state();
-        (state.view == View::Cell
-            && state.cells[state.current_cell]
-                .tiles
-                .iter()
-                .any(|t| t.coming))
-        .then_some(())
+        (state.view == View::Cell && state.current_cell().tiles.iter().any(|t| t.coming))
+            .then_some(())
     });
     shoot(&c, &dir, "35-launch-card", None);
 }

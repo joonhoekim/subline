@@ -56,5 +56,5 @@ fn a_second_subscription_does_not_double_the_events() {
             cells.push(cell);
         }
     }
-    assert_eq!(cells, [1, 0, 1], "counted from 0");
+    assert_eq!(cells, [2, 1, 2], "counted from 1");
 }

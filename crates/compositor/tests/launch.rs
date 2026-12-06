@@ -19,7 +19,7 @@ fn icon(c: &Compositor, id: &str) -> (f64, f64) {
 
 fn tiles(c: &Compositor) -> Vec<TileState> {
     let state = c.state();
-    state.cells[state.current_cell].tiles.clone()
+    state.current_cell().tiles.clone()
 }
 
 fn apps(c: &Compositor) -> Vec<(Option<String>, bool)> {
@@ -51,10 +51,7 @@ fn an_app_opened_from_home_has_its_tile_at_once_and_its_window_comes_into_it() {
     assert_eq!(tile.window.title.as_deref(), Some("App 00"));
     let state = c.state();
     assert_eq!(
-        (
-            state.cells[state.current_cell].active_tile,
-            state.focused_window
-        ),
+        (state.current_cell().active_tile, state.focused_window),
         (1, None),
         "the tile has the focus, and no window the keyboard"
     );
@@ -173,7 +170,8 @@ fn an_app_of_one_window_opened_again_while_it_loads_goes_to_its_tile() {
     );
     let state = c.state();
     assert_eq!(
-        state.cells[state.current_cell].active_tile, 1,
+        state.current_cell().active_tile,
+        1,
         "the tile has the focus"
     );
 

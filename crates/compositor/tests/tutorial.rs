@@ -138,10 +138,7 @@ fn press_until_done(c: &Compositor, chapter: &str, step: &str, combo: &str) {
 
 fn cell_size(c: &Compositor) -> usize {
     let state = c.state();
-    state
-        .cells
-        .get(state.current_cell)
-        .map_or(0, |w| w.tiles.len())
+    state.cells.get(state.cell - 1).map_or(0, |w| w.tiles.len())
 }
 
 /// Does what the step at hand asks, the way a person would.

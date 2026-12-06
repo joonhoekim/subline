@@ -659,7 +659,7 @@ fn the_notifications_tab_goes_to_a_window_waiting_for_attention() {
         (compositor.focused_app()? == "test.chat").then_some(())
     });
     let state = compositor.state();
-    assert_eq!(state.displays[0].grid, 1, "on its grid");
+    assert_eq!(state.displays[0].grid, 2, "on its grid");
     assert!(state.attention.is_empty());
 }
 

@@ -265,7 +265,7 @@ fn the_monitor_alone_when_the_panel_is_off() {
     let state = compositor.state();
     assert_eq!(
         state.displays.iter().map(|d| d.grid).collect::<Vec<_>>(),
-        [0],
+        [1],
         "the panel's grid stays in sight on the monitor"
     );
     assert_eq!(
@@ -286,7 +286,7 @@ fn the_monitor_alone_when_the_panel_is_off() {
     let grids: Vec<usize> = compositor.state().displays.iter().map(|d| d.grid).collect();
     assert_eq!(
         grids,
-        [0, 1],
+        [1, 2],
         "back on, the panel takes its grid back and the monitor shows its own"
     );
     compositor

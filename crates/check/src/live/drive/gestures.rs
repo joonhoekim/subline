@@ -14,8 +14,8 @@ const TRACES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../traces");
 impl Live {
     fn focus(&self) -> Result<(Option<u64>, usize, usize), String> {
         let s = self.state()?;
-        let column = s.cells.get(s.current_cell).map_or(0, |w| w.active_tile);
-        Ok((s.focused_window, s.current_cell, column))
+        let column = s.cells.get(s.cell - 1).map_or(0, |w| w.active_tile);
+        Ok((s.focused_window, s.cell, column))
     }
 
     pub(in crate::live) fn d_swipe(&mut self) -> Step {

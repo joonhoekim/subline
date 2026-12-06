@@ -14,11 +14,11 @@ fn cells(compositor: &Compositor) -> (Vec<Vec<(u64, Option<[i32; 4]>)>>, usize) 
             .iter()
             .map(|w| w.tiles.iter().map(|c| (c.window.id, c.tile)).collect())
             .collect(),
-        state.current_cell,
+        state.cell,
     )
 }
 
-/// Each display's grid, and which has the keyboard.
+/// Each display's grid by number, and which display has the keyboard.
 fn displays(compositor: &Compositor) -> (Vec<usize>, usize) {
     let displays = compositor.state().displays;
     (
@@ -443,8 +443,8 @@ fn one_display_makes_grids_as_they_are_called() {
     compositor.wait_still();
     let state = compositor.state();
     assert_eq!(
-        (state.grid_index, state.current_cell),
-        (1, 4),
+        (state.grid, state.cell),
+        (2, 5),
         "grid 2 made, on its middle cell"
     );
     assert_eq!(state.view, View::Home, "nothing open there");
@@ -457,8 +457,8 @@ fn one_display_makes_grids_as_they_are_called() {
     compositor.wait_still();
     let state = compositor.state();
     assert_eq!(
-        (state.grid_index, state.current_cell, state.view),
-        (0, 4, View::Cell),
+        (state.grid, state.cell, state.view),
+        (1, 5, View::Cell),
         "grid 1 as it was left"
     );
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
@@ -477,7 +477,7 @@ fn one_display_makes_grids_as_they_are_called() {
     );
 
     compositor.send(Request::Grid(5));
-    assert_eq!(compositor.state().grid_index, 4);
+    assert_eq!(compositor.state().grid, 5);
     compositor.send(Request::Grid(1));
     assert_eq!(
         owners(&compositor),
@@ -514,7 +514,7 @@ fn one_display_makes_grids_as_they_are_called() {
 #[test]
 fn each_display_starts_with_a_grid_of_its_own() {
     let compositor = Compositor::start("1520x952,1280x720,1280x720");
-    assert_eq!(displays(&compositor), (vec![0, 1, 2], 0));
+    assert_eq!(displays(&compositor), (vec![1, 2, 3], 0));
     assert_eq!(
         owners(&compositor),
         [(1, "headless"), (2, "headless-2"), (3, "headless-3")]
@@ -530,7 +530,7 @@ fn each_display_starts_with_a_grid_of_its_own() {
     });
     assert_eq!(
         displays(&compositor).0,
-        vec![1, 2],
+        vec![2, 3],
         "the lowest number free"
     );
     assert_eq!(
@@ -545,7 +545,7 @@ fn a_grid_called_is_made_on_the_display_with_the_keyboard() {
     // By key: a click on the monitor's home opens the app under it, whose tile keeps the grid.
     compositor.action(Action::FocusDisplayRight);
     compositor.send(Request::Grid(5));
-    assert_eq!(displays(&compositor), (vec![0, 4], 1));
+    assert_eq!(displays(&compositor), (vec![1, 5], 1));
     assert_eq!(
         owners(&compositor),
         [(1, "headless"), (5, "headless-2")],
@@ -573,7 +573,7 @@ fn a_missing_grid_is_made_where_the_keyboard_is_not_where_the_pointer_is() {
     compositor.send(Request::Grid(2));
     assert_eq!(
         displays(&compositor),
-        (vec![0, 1], 1),
+        (vec![1, 2], 1),
         "the keyboard on the monitor"
     );
     assert_eq!(
@@ -584,7 +584,7 @@ fn a_missing_grid_is_made_where_the_keyboard_is_not_where_the_pointer_is() {
     compositor.send(Request::Grid(3));
     assert_eq!(
         displays(&compositor),
-        (vec![0, 2], 1),
+        (vec![1, 3], 1),
         "grid 3 made on the monitor, not on the panel under the pointer"
     );
     assert_eq!(owners(&compositor), [(1, "headless"), (3, "headless-2")]);
@@ -597,7 +597,7 @@ fn another_displays_grid_takes_the_keyboard_there_and_stays() {
     compositor.send(Request::Grid(2));
     assert_eq!(
         displays(&compositor),
-        (vec![0, 1], 1),
+        (vec![1, 2], 1),
         "grid 2 is the monitor's: the keyboard goes there, nothing moves"
     );
     let _b = compositor.window("test.b");
@@ -605,13 +605,13 @@ fn another_displays_grid_takes_the_keyboard_there_and_stays() {
     let _c = compositor.window("test.c");
     compositor.send(Request::Grid(2));
     compositor.send(Request::Grid(1));
-    assert_eq!(displays(&compositor), (vec![0, 1], 0));
+    assert_eq!(displays(&compositor), (vec![1, 2], 0));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
 
     compositor.send(Request::Grid(5));
     assert_eq!(
         displays(&compositor),
-        (vec![0, 4], 1),
+        (vec![1, 5], 1),
         "the monitor shows its grid 5, the panel keeps grid 1"
     );
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
@@ -682,7 +682,7 @@ fn an_unplugged_monitors_grids_wait_on_the_panel_and_go_back() {
     compositor.wait_still();
     assert_eq!(
         displays(&compositor),
-        (vec![0], 0),
+        (vec![1], 0),
         "the keyboard back on the panel, which shows what it showed"
     );
     assert_eq!(
@@ -720,7 +720,7 @@ fn an_unplugged_monitors_grids_wait_on_the_panel_and_go_back() {
     );
     assert_eq!(
         displays(&compositor),
-        (vec![0, 1], 0),
+        (vec![1, 2], 0),
         "the monitor shows what it showed, the panel its own again"
     );
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
@@ -809,7 +809,7 @@ fn in_the_overview_a_grid_is_given_to_another_display() {
     );
     assert_eq!(
         displays(&compositor),
-        (vec![0, 2], 0),
+        (vec![1, 3], 0),
         "shown there; the keyboard stays"
     );
     assert_eq!(compositor.state().view, View::Overview);
@@ -825,7 +825,7 @@ fn in_the_overview_a_grid_is_given_to_another_display() {
         [(1, "headless"), (2, "headless-2"), (3, "headless")],
         "grid 3 dragged back here; the monitor gets a new one"
     );
-    assert_eq!(displays(&compositor), (vec![2, 1], 0));
+    assert_eq!(displays(&compositor), (vec![3, 2], 0));
 
     compositor.send(Request::OutputRemove {
         name: "headless-2".into(),
@@ -886,7 +886,7 @@ fn a_tap_on_a_monitors_dock_takes_the_keyboard_to_the_window() {
     compositor.wait_still();
     assert_eq!(
         displays(&compositor),
-        (vec![0, 1], 0),
+        (vec![1, 2], 0),
         "the window's display has the keyboard"
     );
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
@@ -927,7 +927,7 @@ fn a_grid_count_from_before_changes_nothing() {
     let compositor = Compositor::new("1520x952,1280x720")
         .config("version = 1\n[grid]\ngrids = 1\n")
         .start();
-    assert_eq!(displays(&compositor).0, vec![0, 1]);
+    assert_eq!(displays(&compositor).0, vec![1, 2]);
     assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2")]);
 }
 
@@ -979,7 +979,7 @@ fn a_new_display_starts_at_the_users_overview_zoom() {
 
 #[test]
 fn a_sent_window_is_followed_only_when_the_setting_says() {
-    for (follows, grid, app) in [(false, 0, "test.a"), (true, 2, "test.b")] {
+    for (follows, grid, app) in [(false, 1, "test.a"), (true, 3, "test.b")] {
         let compositor = Compositor::new("1520x952")
             .config(&format!("version = 1\n[grid]\nsend_follows = {follows}\n"))
             .start();

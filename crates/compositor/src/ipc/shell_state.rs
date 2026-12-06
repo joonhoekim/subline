@@ -51,8 +51,8 @@ impl Subline {
                     }
                 })
                 .collect(),
-            current_cell: self.layout().current_cell(),
-            grid: Some(self.layout().grid().into()),
+            cell: self.layout().current_cell() + 1,
+            size: Some(self.layout().grid().into()),
             focused_window: self.layout().active_window().map(window_id),
             animating: self.is_animating(),
             view: self.desk().shell.view,
@@ -85,7 +85,7 @@ impl Subline {
             cover_bakes: self.desk().empty.bakes,
             osk_bakes: self.osk.baked.bakes,
             shape_bakes: self.paint.big_shape_bakes,
-            grid_index: self.grid_at_hand(),
+            grid: self.grid_at_hand() + 1,
             grids: self.grids_state(),
             displays: self.displays_state(),
             panel_tab: self.desk().shell.panel.tab.name().to_owned(),

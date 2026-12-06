@@ -86,8 +86,8 @@ fn overview_taps_and_pans() {
     compositor.replay_finger(&[(0, 0.5, 0.08)]);
     let state = compositor.state();
     assert_eq!(
-        (state.view, state.current_cell),
-        (View::Home, 1),
+        (state.view, state.cell),
+        (View::Home, 2),
         "a tap above goes to the empty cell above b"
     );
 }
@@ -321,8 +321,8 @@ fn the_list_and_the_tiles_labels_can_be_turned_off() {
     enter_overview(&compositor);
     compositor.replay_finger(&[(0, row.0 as f64 / 1520.0, row.1 as f64 / 952.0)]);
     assert_eq!(
-        (compositor.state().view, compositor.current_cell()),
-        (View::Cell, 4),
+        (compositor.state().view, compositor.cell()),
+        (View::Cell, 5),
         "where a row was is b's tile"
     );
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
@@ -389,14 +389,14 @@ fn holding_a_cells_close_button_closes_its_windows() {
 fn vertical_drags_move_between_cells_from_tiles_too() {
     let compositor = Compositor::start("1520x952");
     let windows = three_cells(&compositor);
-    let start = compositor.current_cell();
+    let start = compositor.cell();
     enter_overview(&compositor);
 
     // c's tile is at the center; below it is an empty cell.
     compositor.replay_finger(&drag((0.5, 0.55), (0.5, 0.25), 300));
     compositor.wait_still();
     assert_eq!(
-        compositor.current_cell(),
+        compositor.cell(),
         start + 3,
         "a drag up on a tile goes down a cell"
     );
@@ -405,16 +405,12 @@ fn vertical_drags_move_between_cells_from_tiles_too() {
     // Now c's tile shows above, its lower part from the top down to y 216.
     compositor.replay_finger(&drag((0.5, 0.12), (0.5, 0.38), 300));
     compositor.wait_still();
-    assert_eq!(
-        compositor.current_cell(),
-        start,
-        "and down on one goes back up"
-    );
+    assert_eq!(compositor.cell(), start, "and down on one goes back up");
 
     compositor.replay_finger(&drag((0.5, 0.78), (0.5, 0.5), 300));
     compositor.wait_still();
     assert_eq!(
-        compositor.current_cell(),
+        compositor.cell(),
         start + 3,
         "empty space moves the same way"
     );
@@ -430,17 +426,17 @@ fn a_cell_swipe_shows_no_close_button_to_press() {
     // The traces were held with the bottom port up: screen (x, y) is native (y, 1 - x).
     let compositor = Compositor::new("1520x952").rotation(90).start();
     let windows = three_tiles(&compositor);
-    let start = compositor.current_cell();
-    compositor.send(Request::Cell(start + 4));
+    let start = compositor.cell();
+    compositor.send(Request::Cell(start + 3));
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
     wait_for("d", || {
         (compositor.focused_app()? == "test.d").then_some(())
     });
-    compositor.send(Request::Cell(start + 1));
+    compositor.send(Request::Cell(start));
     compositor.wait_still();
 
     compositor.replay("three-finger-up.jsonl");
-    assert_eq!(compositor.current_cell(), start + 3);
+    assert_eq!(compositor.cell(), start + 3);
     // While it settles, a tap where the overview has the close button goes to the app.
     let (x, y) = (30.0 / 1520.0, 476.0 / 952.0);
     compositor.replay_finger(&[(0, y, 1.0 - x)]);
@@ -463,7 +459,7 @@ fn four_fingers_up_zoom_out_to_the_overview_and_down_back() {
         (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
     });
     compositor.wait_still();
-    let start = compositor.current_cell();
+    let start = compositor.cell();
     let side = (20, 476);
     assert_eq!(
         compositor.screenshot().pixel(side),
@@ -516,7 +512,7 @@ fn four_fingers_up_zoom_out_to_the_overview_and_down_back() {
     );
     let state = compositor.state();
     assert_eq!(
-        (state.view, state.current_cell),
+        (state.view, state.cell),
         (View::Cell, start),
         "a long swipe down closes it"
     );
@@ -535,18 +531,18 @@ fn four_fingers_sideways_and_down_keep_moving_the_cells() {
         "right: the cell to the left"
     );
     compositor.wait_still();
-    let start = compositor.current_cell();
+    let start = compositor.cell();
 
     compositor.action(Action::FocusDown);
     compositor.wait_still();
-    assert_eq!(compositor.current_cell(), start + 3);
+    assert_eq!(compositor.cell(), start + 3);
     swipe(
         &compositor,
         four_fingers(1_000_000, (0.5, 0.3), (0.5, 0.7), 160, 0),
     );
     let state = compositor.state();
     assert_eq!(
-        (state.view, state.current_cell),
+        (state.view, state.cell),
         (View::Cell, start),
         "down: the cell above"
     );
@@ -615,7 +611,7 @@ fn gestures_follow_their_bindings() {
     let compositor = Compositor::new("1520x952").config(config).start();
     let _windows = three_tiles(&compositor);
     compositor.wait_still();
-    let start = compositor.current_cell();
+    let start = compositor.cell();
 
     swipe(&compositor, four_pinch(0, (0.5, 0.5), 1.0, 0.4, 160, 0));
     assert_eq!(compositor.state().view, View::Cell, "gathering is unbound");
@@ -626,7 +622,7 @@ fn gestures_follow_their_bindings() {
     );
     let state = compositor.state();
     assert_eq!(
-        (state.view, state.current_cell),
+        (state.view, state.cell),
         (View::Overview, start),
         "three fingers up open the overview"
     );
@@ -702,14 +698,14 @@ fn a_grid_changed_in_the_overview_shows_in_the_overview() {
     compositor.send(subline_ipc::Request::Grid(2));
     let state = compositor.state();
     assert_eq!(
-        (state.grid_index, state.view, state.dock),
-        (1, View::Overview, true),
+        (state.grid, state.view, state.dock),
+        (2, View::Overview, true),
         "a new, empty grid in the overview"
     );
     compositor.send(subline_ipc::Request::Grid(1));
     assert_eq!(
-        (compositor.state().grid_index, compositor.state().view),
-        (0, View::Overview),
+        (compositor.state().grid, compositor.state().view),
+        (1, View::Overview),
         "and back"
     );
     assert_eq!(
@@ -723,8 +719,8 @@ fn a_grid_changed_in_the_overview_shows_in_the_overview() {
     compositor.send(subline_ipc::Request::Grid(3));
     let state = compositor.state();
     assert_eq!(
-        (state.grid_index, state.view, state.whole),
-        (2, View::Overview, true),
+        (state.grid, state.view, state.whole),
+        (3, View::Overview, true),
         "the whole grid stays whole"
     );
 }
@@ -737,8 +733,8 @@ fn a_grid_on_another_display_opens_the_overview_there() {
     let state = compositor.state();
     let focused = state.displays.iter().position(|d| d.focused);
     assert_eq!(
-        (focused, state.grid_index, state.view),
-        (Some(1), 1, View::Overview),
+        (focused, state.grid, state.view),
+        (Some(1), 2, View::Overview),
         "the monitor shows its grid in its overview"
     );
 }
@@ -882,15 +878,15 @@ fn with_motion_off_whatever_is_asked_for_is_there_at_once() {
     assert!(!at_rest("control center away").control_center);
 
     compositor.action(Action::FocusRight);
-    assert_eq!(at_rest("the next cell").current_cell, 5);
+    assert_eq!(at_rest("the next cell").cell, 6);
     compositor.action(Action::FocusLeft);
-    assert_eq!(at_rest("and back").current_cell, 4);
+    assert_eq!(at_rest("and back").cell, 5);
 
     // Three fingers dragged short of the next cell and let go: back where it was, at once.
     let held = common::three_held((0.7, 0.5), (0.62, 0.5));
     compositor.replay_events(&held);
     compositor.replay_events(&lift(&held));
-    assert_eq!(at_rest("a drag let go").current_cell, 4);
+    assert_eq!(at_rest("a drag let go").cell, 5);
 
     compositor.send(Request::Sensor("right-up".into()));
     assert_eq!(compositor.outputs().outputs[0].transform, "270");

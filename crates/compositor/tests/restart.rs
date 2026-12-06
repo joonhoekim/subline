@@ -214,7 +214,7 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
             .map(|d| d.cell)
             .collect::<Vec<_>>()
     };
-    assert_eq!(cells(&sl), [0, 8]);
+    assert_eq!(cells(&sl), [1, 9]);
     let mut windows = Vec::new();
     for (n, app) in ["test.a", "test.b"].into_iter().enumerate() {
         windows.push(TestWindow::open(&sl.wayland, app, 0xff303030));
@@ -264,7 +264,7 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
     });
     assert_eq!(
         cells(&sl),
-        [0, 8],
+        [1, 9],
         "each display on the cell it was on, whatever grid.start says"
     );
     drop(windows);

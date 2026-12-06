@@ -368,8 +368,8 @@ fn the_cover_gives_way_to_home_pulled_up() {
     compositor.wait_still();
     let state = compositor.state();
     assert_eq!(
-        (state.current_cell, state.empty.as_deref()),
-        (5, Some("cover")),
+        (state.cell, state.empty.as_deref()),
+        (6, Some("cover")),
         "the next cell starts from its cover"
     );
 }
@@ -417,9 +417,9 @@ fn covers_are_drawn_once_and_moved() {
     swipe(0.2, 0.8);
     let drawn = bakes();
     swipe(0.8, 0.2);
-    assert_eq!(compositor.current_cell(), 5);
+    assert_eq!(compositor.cell(), 6);
     swipe(0.2, 0.8);
-    assert_eq!(compositor.current_cell(), 4);
+    assert_eq!(compositor.cell(), 5);
     assert_eq!(
         bakes(),
         drawn,

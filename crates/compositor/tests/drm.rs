@@ -1350,7 +1350,7 @@ fn screenshots_and_screencopy_read_what_was_drawn() {
         let drm = Drm::start(setup);
         let _w = drm.open("test.blue", 0xff3366cc, false);
         drm.wait_still();
-        let tile = drm.state().cells[drm.state().current_cell].tiles[0].tile;
+        let tile = drm.state().current_cell().tiles[0].tile;
         let shot = save(setup, &drm, "Virtual-1", "window");
         assert_eq!((shot.width, shot.height), (1024, 768));
         let scale = drm.output("Virtual-1").unwrap().scale;

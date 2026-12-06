@@ -211,8 +211,8 @@ fn a_tile_held_at_the_screens_edge_goes_into_the_next_cell() {
     let (compositor, _a, _b) = two();
     let t = hold_and_move(&compositor, (0.51, 0.5), &[(0.998, 0.5)]);
     assert_eq!(
-        compositor.current_cell(),
-        5,
+        compositor.cell(),
+        6,
         "the grid slid to the cell beyond the edge"
     );
     std::thread::sleep(Duration::from_millis(400));
@@ -226,8 +226,8 @@ fn a_tile_held_at_the_screens_edge_goes_into_the_next_cell() {
     );
     assert_eq!(apps(&compositor, 4), ["test.a"]);
     assert_eq!(
-        (compositor.current_cell(), compositor.state().view),
-        (5, View::Cell)
+        (compositor.cell(), compositor.state().view),
+        (6, View::Cell)
     );
 }
 
@@ -341,12 +341,12 @@ fn in_the_overview_a_held_tile_goes_to_another_grid_on_its_button() {
         [(1, true, 1), (2, false, 1)],
         "b in grid 2, made by letting it go on the new grid's button"
     );
-    assert_eq!((state.grid_index, state.view), (0, View::Overview));
+    assert_eq!((state.grid, state.view), (1, View::Overview));
 
     compositor.wait_still();
     compositor.tap(common::grid_button(0, 1, false));
     compositor.wait_still();
-    assert_eq!(compositor.state().grid_index, 1, "a tap shows the grid");
+    assert_eq!(compositor.state().grid, 2, "a tap shows the grid");
     assert_eq!(apps(&compositor, 4), ["test.b"]);
 
     compositor.action(Action::Overview);
@@ -355,8 +355,8 @@ fn in_the_overview_a_held_tile_goes_to_another_grid_on_its_button() {
     compositor.wait_still();
     let state = compositor.state();
     assert_eq!(
-        (state.grid_index, state.view),
-        (2, View::Overview),
+        (state.grid, state.view),
+        (3, View::Overview),
         "the last button makes a new grid, shown in the overview"
     );
     assert_eq!(state.grids.len(), 3);

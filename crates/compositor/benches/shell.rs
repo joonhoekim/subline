@@ -632,7 +632,7 @@ fn scenarios() -> Vec<Scenario> {
             body: |b, _| {
                 // A tile is held by its line with the other one.
                 let state = b.c.state();
-                let tile = state.cells[state.current_cell].tiles[0]
+                let tile = state.current_cell().tiles[0]
                     .tile
                     .unwrap_or([0, 0, 476, 1520]);
                 let center = if tile[2] < W as i32 {

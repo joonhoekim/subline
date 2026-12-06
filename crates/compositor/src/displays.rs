@@ -1357,8 +1357,8 @@ impl Subline {
                 let (top_bar_grids, top_bar_more) = self.top_bar_grids(i);
                 subline_ipc::DisplayGrid {
                     output: self.displays.list[i].output.name(),
-                    grid,
-                    cell: self.grids.get(grid).current_cell(),
+                    grid: grid + 1,
+                    cell: self.grids.get(grid).current_cell() + 1,
                     focused: Some(i) == current,
                     view: Some(self.displays.list[i].desk.shell.view),
                     whole: self.displays.list[i].desk.shell.whole,
@@ -1430,7 +1430,7 @@ impl Subline {
                         .owner_of_grid(g)
                         .map(|i| self.displays.list[i].output.name()),
                     shown: self.display_of_grid(g).is_some(),
-                    current_cell: layout.current_cell(),
+                    cell: layout.current_cell() + 1,
                     windows: layout.windows().map(crate::state::window_id).collect(),
                     size: Some(layout.grid().into()),
                 }

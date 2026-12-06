@@ -62,11 +62,9 @@ fn a_window_too_big_for_its_tile_is_cut_to_it() {
         "nothing in the gap beside the cell"
     );
     // Where the window would reach over the next cell, a press is that cell's.
-    let cell = c.state().current_cell;
+    let cell = c.cell();
     c.tap(c.at_px(((right + gap + 20) as f64, y as f64)));
-    wait_for("the next cell", || {
-        (c.state().current_cell == cell + 1).then_some(())
-    });
+    wait_for("the next cell", || (c.cell() == cell + 1).then_some(()));
     assert_eq!(big.touch.downs.load(Ordering::Relaxed), 0);
 }
 

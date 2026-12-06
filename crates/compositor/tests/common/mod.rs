@@ -933,8 +933,9 @@ impl Compositor {
         self.send(Request::Replay { path });
     }
 
-    pub fn current_cell(&self) -> usize {
-        self.state().current_cell
+    /// The current cell's number, from 1.
+    pub fn cell(&self) -> usize {
+        self.state().cell
     }
 
     pub fn focused_app(&self) -> Option<String> {

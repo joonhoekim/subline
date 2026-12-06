@@ -198,7 +198,8 @@ fn a_pinned_app_that_is_not_running_launches() {
     wait_for("the launch", || marker.exists().then_some(()));
     let state = compositor.state();
     assert_eq!((state.view, state.dock), (View::Cell, false));
-    let tiles: Vec<_> = state.cells[state.current_cell]
+    let tiles: Vec<_> = state
+        .current_cell()
         .tiles
         .iter()
         .map(|c| (c.window.app_id.as_deref(), c.coming))

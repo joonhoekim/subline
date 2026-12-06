@@ -217,11 +217,11 @@ pub struct TextInputState {
 pub struct ShellState {
     /// The cells, row by row.
     pub cells: Vec<CellState>,
-    /// The current cell.
-    pub current_cell: usize,
+    /// The current cell's number, from 1.
+    pub cell: usize,
     /// Rows and columns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub grid: Option<[usize; 2]>,
+    pub size: Option<[usize; 2]>,
     pub focused_window: Option<u64>,
     pub animating: bool,
     pub view: View,
@@ -284,10 +284,10 @@ pub struct ShellState {
     /// How many big rounded shapes (the overview's empty cells) have been rasterized.
     #[serde(default)]
     pub shape_bakes: u64,
-    /// The grid the focused display shows, counted from 0; `cells` and
-    /// `current_cell` are its.
+    /// The number, from 1, of the grid the focused display shows; `cells`, `cell` and `size`
+    /// are its.
     #[serde(default)]
-    pub grid_index: usize,
+    pub grid: usize,
     /// The grids there are, by number.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grids: Vec<GridState>,
@@ -770,8 +770,8 @@ pub struct GridState {
     pub display: Option<String>,
     /// Its display shows it.
     pub shown: bool,
-    /// Its current cell.
-    pub current_cell: usize,
+    /// Its current cell's number, from 1.
+    pub cell: usize,
     /// Its windows' ids, cell by cell.
     pub windows: Vec<u64>,
     /// Rows and columns.
@@ -782,9 +782,9 @@ pub struct GridState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DisplayGrid {
     pub output: String,
-    /// Counted from 0.
+    /// The number, from 1, of the grid it shows.
     pub grid: usize,
-    /// The grid's current cell.
+    /// That grid's current cell's number, from 1.
     pub cell: usize,
     /// The keyboard is on it.
     pub focused: bool,
@@ -902,8 +902,9 @@ pub struct InputPad {
 /// A grid drawn on the left of a display's top bar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TopBarGrid {
-    /// Counted from 1; 0 for the one shown while it has no number drawn.
-    pub number: usize,
+    /// Counted from 1; none for the one shown while it has no number drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<usize>,
     /// From the display's left edge, logical px: its number and cells.
     pub x: i32,
     pub width: i32,
@@ -953,6 +954,13 @@ pub enum View {
     Cell,
     Home,
     Overview,
+}
+
+impl ShellState {
+    /// The current cell: `cell` is always one of `cells`.
+    pub fn current_cell(&self) -> &CellState {
+        &self.cells[self.cell - 1]
+    }
 }
 
 /// A grid cell; `tiles` are its tiles in order.

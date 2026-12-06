@@ -29,7 +29,7 @@ fn logical(compositor: &Compositor) -> Vec<(String, [i32; 4])> {
 /// The width of the focused display's first tile.
 fn tile_width(compositor: &Compositor) -> i32 {
     let state = compositor.state();
-    state.cells[state.current_cell].tiles[0].tile.unwrap()[2]
+    state.current_cell().tiles[0].tile.unwrap()[2]
 }
 
 #[test]

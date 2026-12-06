@@ -889,7 +889,7 @@ fn grids_with_windows(compositor: &Compositor, n: usize) -> Vec<common::client::
     grids_with_windows_from(compositor, 1, n)
 }
 
-fn top_bar_grids(compositor: &Compositor) -> (Vec<(usize, bool, bool)>, usize) {
+fn top_bar_grids(compositor: &Compositor) -> (Vec<(Option<usize>, bool, bool)>, usize) {
     compositor.wait_still();
     let display = compositor.state().displays.into_iter().next().unwrap();
     (
@@ -910,7 +910,14 @@ fn the_top_bar_shows_every_grid_of_its_display() {
     let _windows = grids_with_windows(&compositor, 3);
     assert_eq!(
         top_bar_grids(&compositor),
-        (vec![(1, true, false), (2, true, false), (3, true, true)], 0),
+        (
+            vec![
+                (Some(1), true, false),
+                (Some(2), true, false),
+                (Some(3), true, true)
+            ],
+            0
+        ),
         "each with its number and cells, by number"
     );
 
@@ -929,16 +936,20 @@ fn the_top_bar_shows_every_grid_of_its_display() {
     let middle = |g: &subline_ipc::TopBarGrid| (g.x + g.width - 8) as f64;
     click_at(&compositor, middle(&shown[0]), 16.0);
     assert_eq!(
-        compositor.state().grid_index,
-        0,
+        compositor.state().grid,
+        1,
         "a click on another grid's cells goes there"
     );
     assert_eq!(where_now(&compositor).0, View::Cell);
     click_at(&compositor, (shown[1].x + 10) as f64, 16.0);
-    assert_eq!(compositor.state().grid_index, 1, "and on its number");
+    assert_eq!(compositor.state().grid, 2, "and on its number");
     assert_eq!(
         top_bar_grids(&compositor).0,
-        vec![(1, true, false), (2, true, true), (3, true, false)]
+        vec![
+            (Some(1), true, false),
+            (Some(2), true, true),
+            (Some(3), true, false)
+        ]
     );
 
     compositor.action(Action::Overview);
@@ -946,8 +957,8 @@ fn the_top_bar_shows_every_grid_of_its_display() {
     let shown = compositor.state().displays[0].top_bar_grids.clone();
     click_at(&compositor, middle(&shown[2]), 16.0);
     assert_eq!(
-        (compositor.state().grid_index, where_now(&compositor)),
-        (2, (View::Overview, false)),
+        (compositor.state().grid, where_now(&compositor)),
+        (3, (View::Overview, false)),
         "from the overview it stays in the overview"
     );
 
@@ -957,7 +968,7 @@ fn the_top_bar_shows_every_grid_of_its_display() {
     ));
     assert_eq!(
         top_bar_grids(&compositor),
-        (vec![(3, true, true)], 0),
+        (vec![(Some(3), true, true)], 0),
         "current: the one shown only"
     );
 }
@@ -970,7 +981,7 @@ fn short_of_room_the_top_bar_shows_numbers_then_how_many_more() {
     let _windows = grids_with_windows(&compositor, 2);
     assert_eq!(
         top_bar_grids(&compositor),
-        (vec![(1, true, false), (2, true, true)], 0),
+        (vec![(Some(1), true, false), (Some(2), true, true)], 0),
         "two fit with their cells in a third of 600 px"
     );
     let _more = grids_with_windows_from(&compositor, 3, 5);
@@ -978,7 +989,11 @@ fn short_of_room_the_top_bar_shows_numbers_then_how_many_more() {
     assert_eq!(
         top_bar_grids(&compositor),
         (
-            vec![(1, false, false), (2, false, false), (3, true, true)],
+            vec![
+                (Some(1), false, false),
+                (Some(2), false, false),
+                (Some(3), true, true)
+            ],
             2
         ),
         "the rest as numbers, as many as fit, then +2"

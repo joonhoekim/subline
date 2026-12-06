@@ -133,7 +133,7 @@ fn a_held_swipe_holds_the_map_with_its_lit_cell_where_the_screen_is() {
     wait_for("gone after letting go", || {
         display(&compositor).move_map.is_none().then_some(())
     });
-    assert_eq!(compositor.current_cell(), 4, "short of the commit: back");
+    assert_eq!(compositor.cell(), 5, "short of the commit: back");
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn a_window_carried_into_the_next_cell_stays_where_it_was() {
     compositor.wait_still();
     compositor.action(Action::MoveTileLeft);
     let carried = compositor.screenshot();
-    assert_eq!(compositor.current_cell(), 3);
+    assert_eq!(compositor.cell(), 4);
     assert_eq!(
         carried.pixel((1400, 500)),
         RED.1,
@@ -276,7 +276,7 @@ fn a_window_carried_into_the_next_cell_stays_where_it_was() {
     );
     compositor.action(Action::MoveTileRight);
     let riding = compositor.screenshot();
-    assert_eq!(compositor.current_cell(), 4);
+    assert_eq!(compositor.cell(), 5);
     assert_ne!(
         riding.pixel((200, 500)),
         RED.1,
@@ -390,7 +390,7 @@ fn a_thrown_move_is_the_springs_whatever_the_curve() {
         common::three_fingers(0, (0.7, 0.5), (0.3, 0.5), 160),
     );
     wait_for("the cell to the right", || {
-        (compositor.current_cell() == 5 && !compositor.state().animating).then_some(())
+        (compositor.cell() == 6 && !compositor.state().animating).then_some(())
     });
     assert!(
         thrown.elapsed() < std::time::Duration::from_secs(8),
@@ -459,8 +459,8 @@ fn a_move_with_no_cell_beyond_ticks_lights_the_edge_and_nudges() {
     );
     compositor.wait_still();
     assert_eq!(
-        (compositor.current_cell(), display(&compositor).edge_lit),
-        (5, None),
+        (compositor.cell(), display(&compositor).edge_lit),
+        (6, None),
         "still there, the light gone"
     );
     assert_eq!(
@@ -483,18 +483,12 @@ fn a_move_with_no_cell_beyond_ticks_lights_the_edge_and_nudges() {
     assert_eq!(display(&compositor).blocks, 3);
     compositor.replay_events(&lift(&held));
     compositor.wait_still();
-    assert_eq!(
-        (display(&compositor).blocks, compositor.current_cell()),
-        (3, 5)
-    );
+    assert_eq!((display(&compositor).blocks, compositor.cell()), (3, 6));
 
     // A move that goes is not blocked.
     compositor.action(Action::FocusLeft);
     compositor.wait_still();
-    assert_eq!(
-        (display(&compositor).blocks, compositor.current_cell()),
-        (3, 4)
-    );
+    assert_eq!((display(&compositor).blocks, compositor.cell()), (3, 5));
 
     // The top row: lit under the top bar, at the work area's top. A shot counts only if the light
     // was still there after it was taken.

@@ -128,7 +128,7 @@ fn three_and_four_fingers_on_the_pad_are_the_monitors_gestures() {
         (monitor(&c).cell == cell + 1).then_some(())
     });
     c.wait_still();
-    assert_eq!(c.state().displays[0].cell, 4, "the pad's own grid stays");
+    assert_eq!(c.state().displays[0].cell, 5, "the pad's own grid stays");
 
     common::swipe(
         &c,
@@ -172,12 +172,12 @@ fn a_grid_under_the_pad_comes_to_the_monitor_when_tapped() {
     assert_eq!(numbers, [1, 2], "the panel's grid and the monitor's");
     assert_eq!(
         c.state().displays[0].grid,
-        0,
+        1,
         "nothing moves when the pad comes up"
     );
     c.tap(mid(p.grids[0].1));
     wait_for("grid 1 on the monitor", || {
-        (c.state().displays[1].grid == 0).then_some(())
+        (c.state().displays[1].grid == 1).then_some(())
     });
 }
 

@@ -634,7 +634,7 @@ impl Subline {
             self.pip_take_keys(None);
             self.drawer_take_keys(None);
             self.emit(subline_ipc::Event::FocusChanged {
-                cell: focus_key.0,
+                cell: focus_key.0 + 1,
                 window: focus_key.1,
             });
         }
