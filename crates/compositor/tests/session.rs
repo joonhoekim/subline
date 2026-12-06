@@ -385,7 +385,7 @@ fn windows_coming_back_into_a_cell_take_their_places_without_sliding() {
         ])
         .start();
 
-    // b first: alone it has the cell, and a coming back puts it in the right half.
+    // Both tiles wait from the start, so b, coming first, goes straight into the right half.
     let springing = |c: &Compositor| !c.state().displays[0].settling.is_empty();
     let mut windows = Vec::new();
     for (n, app) in ["test.b", "test.a"].into_iter().enumerate() {
@@ -393,7 +393,8 @@ fn windows_coming_back_into_a_cell_take_their_places_without_sliding() {
         wait_for(app, || {
             assert!(!springing(&compositor), "{app} comes and nothing slides");
             let state = compositor.state();
-            (state.cells[4].tiles.len() == n + 1 && !state.animating).then_some(())
+            let back = state.cells[4].tiles.iter().filter(|t| !t.coming).count();
+            (back == n + 1 && !state.animating).then_some(())
         });
     }
     assert_eq!(tiles(&compositor), [["test.a", "test.b"]]);

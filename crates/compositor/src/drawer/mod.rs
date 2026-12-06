@@ -210,11 +210,6 @@ impl Drawers {
         self.pull.is_some()
     }
 
-    /// Windows of the last session's drawers are still awaited.
-    pub fn awaits(&self) -> bool {
-        !self.awaited.is_empty()
-    }
-
     pub fn animating(&self) -> bool {
         !self.fingers.is_empty() || self.slots.iter().any(Slot::moving)
     }
@@ -1298,9 +1293,7 @@ impl Subline {
             return;
         }
         let _ = self.loop_handle.insert_source(
-            smithay::reexports::calloop::timer::Timer::from_duration(
-                subline_layout::session::RESTORE_WAIT,
-            ),
+            smithay::reexports::calloop::timer::Timer::from_duration(crate::session::RESTORE_WAIT),
             |_, _, state| {
                 state.drawers.awaited.clear();
                 smithay::reexports::calloop::timer::TimeoutAction::Drop

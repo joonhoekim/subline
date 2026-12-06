@@ -240,7 +240,8 @@ classDiagram
 
 ### 창
 
-- **타일과 올 창의 자리**: 배치 모델은 타일에 주는 것을 그대로 든다. 컴포지터는 `tile::Tile`(창이거나 아이콘으로 연 앱의 창이 올 자리 `Coming`)을 준다. `TileLayout`은 창을 묻는 곳에 창으로, 타일을 묻는 곳에 타일로 답한다. 타일의 id는 창이 와도 그대로다. 창에만 있는 것(configure, 전체 화면, 대화상자, 텍스트 입력, 복원)은 올 창의 자리를 건너뛰고, "여기 아무것도 없다"는 타일로 본다. 열 곳: `tile.rs`, `launch.rs`.
+- **타일과 올 창의 자리**: 배치 모델은 타일에 주는 것을 그대로 든다. 컴포지터는 `tile::Tile`(창이거나, 실행한 앱의 창이 올 자리 `Coming`)을 준다. `Coming`은 홈에서 연 앱, 프리셋, 상태 복원이 깔고, 기다리는 시간과 기다리는 앱은 깐 쪽이 준다. `TileLayout`은 창을 묻는 곳에 창으로, 타일을 묻는 곳에 타일로 답한다. 타일의 id는 창이 와도 그대로다. 창에만 있는 것(configure, 전체 화면, 대화상자, 텍스트 입력, 복원)은 올 창의 자리를 건너뛰고, "여기 아무것도 없다"는 타일로 본다. 열 곳: `tile.rs`, `launch.rs`.
+- **새 창이 가는 곳**: 새 toplevel은 첫 커밋까지 `Subline.unplaced`에 있고, 첫 커밋에 `window_first_commit`(`protocols/xdg_shell.rs`) 한 곳이 대화상자, 화면 속 화면, 서랍, 기다리는 타일, 지금 격자 가운데 갈 곳을 정한다. 앱 ID와 제목이 그때 알려지기 때문이다. 창의 id도 그때 정해진다: 타일에 들어가는 창은 그 타일의 id를 받는다.
 - **창의 자리**: 공간에 적는 자리는 어떤 창이든 geometry의 원점이다(Smithay의 관례). 표면은 앱이 그린 그림자만큼 앞에서 시작하고, 그 자리는 `surface_origin` 하나가 준다. 그리는 쪽과 히트 테스트하는 쪽이 저마다 원점을 빼면 한쪽이 두 번 빼기 쉽다.
 - **자르기**: 타일 창마다 놓인 타일의 크기를 user data(`TileCut`)에 둔다(전체 화면은 없다). 누름, 오버뷰, 포커스 강조, 그리기가 `tile_geometry`로 그것을 쓴다. 앱 최소가 타일보다 크면 창을 그 크기로 configure한다. 그리기는 타일보다 크게 그린 창과, 쉬는 동안 geometry 밖으로 나가는 표면(그림자)이 있는 창만 자른다(`render.rs`의 `cut`): 창의 geometry와 타일 가운데 작은 쪽으로. 그 안에 다 드는 창은 자르지 않아 스캔아웃 후보 그대로다.
 - **직접 스캔아웃**: 창 자신의 표면만 스캔아웃 후보다. 격자의 창의 팝업은 그 디스플레이의 모든 창 위에 그린다: 누름이 팝업을 먼저 찾는 것과 같다. 디스플레이마다 dmabuf 피드백 둘(렌더 쪽, 스캔아웃 쪽)을 두고 창마다 맞는 쪽을 보낸다.
@@ -370,7 +371,7 @@ sequenceDiagram
 - **바인딩**의 오른쪽(동작 이름, `spawn:`, `cell:`, `grid:` …)은 `bind::Bound`가 읽고 쓰고, 컴포지터·설정 앱·둘러보기가 같이 쓴다.
 - **디스플레이**: udev 변경 → `scan` → `outputs_plugged` → 목표 계산 → `outputs_apply`(끄기 → 켜기 → 모드 → 배율·회전·자리) → `add_display` → `grids_settle` → `relayout`. 파일, IPC, wlr-output-management도 같은 경로다.
 - **IPC**: 유닉스 소켓의 JSON 줄. 소켓은 숨은 이름으로 묶어 듣기 시작한 뒤 제 이름으로 옮기므로, 이름이 보이면 붙을 수 있다. `State::handle_request`가 백엔드가 필요한 요청을 하고 나머지는 `Subline::handle_request`가 나눈다. 질의(`kind()`)는 다시 그리게 하지 않는다. 이벤트는 연결마다 큐에 쌓고 많이 밀린 구독자는 끊는다: 읽지 않는 구독자가 컴포지터를 기다리게 하지 않는다.
-- **세션**: `session.rs`가 모든 격자의 배치를 바뀔 때마다 `~/.local/state/subline/session.json`에 적고, 시작할 때 앱을 띄워 제자리에 놓는다. 형식과 규칙은 `subline-layout`의 `session`이고 컴포지터에는 파일, 타이머, 앱 띄우기가 있다. systemd·D-Bus 환경은 `session_env.rs`, X11 앱은 `xwayland.rs`(xwayland-satellite)다.
+- **세션**: `session.rs`가 모든 격자의 배치를 바뀔 때마다 `~/.local/state/subline/session.json`에 적고, 시작할 때 창마다 기다리는 타일을 제자리에 깔고 앱을 띄운다. 형식과 규칙(타일을 깔 자리, 제목으로 자리 바꾸기, 같은 프로그램을 한 번씩 띄우기)은 `subline-layout`의 `session`이고, 컴포지터에는 파일, 타이머, 앱 띄우기(`launch.rs`의 `comings_keep`)가 있다. systemd·D-Bus 환경은 `session_env.rs`, X11 앱은 `xwayland.rs`(xwayland-satellite)다.
 - **다시 시작**: `Subline::restart`가 배치를 바로 쓰고 루프를 멈춘다(답은 그 앞에 나간다). 루프가 끝나면 `restart::run`이 도우미 프로세스를 끝내고, 시트를 닫고, 디스크립터를 close-on-exec로 해서 처음의 명령줄·환경으로 설치된 파일을 exec한다. 새 이미지는 `restart::restarted()`로 알고 같은 Wayland 이름을 잡는다.
 
 ## 데이터 제공 층

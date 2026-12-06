@@ -248,8 +248,18 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
     );
     drop(windows);
 
-    // The apps are started again; their windows go back where they were, whatever the order.
-    assert!(sl.apps().is_empty(), "{:?}", sl.apps());
+    // A tile waits at once where each window was, and its app is started again; the windows
+    // go back into them, whatever the order.
+    let coming = |sl: &Instance| {
+        sl.state()
+            .cells
+            .iter()
+            .flat_map(|c| &c.tiles)
+            .filter(|t| t.coming)
+            .count()
+    };
+    assert_eq!(sl.apps(), before);
+    assert_eq!(coming(&sl), 2);
     let windows: Vec<TestWindow> = ["test.b", "test.a"]
         .into_iter()
         .map(|app| TestWindow::open(&wayland, app, 0xff303030))
@@ -260,7 +270,7 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
         });
     }
     wait_for("the arrangement back", || {
-        (sl.apps() == before).then_some(())
+        (sl.apps() == before && coming(&sl) == 0).then_some(())
     });
     assert_eq!(
         cells(&sl),

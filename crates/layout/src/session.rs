@@ -4,10 +4,7 @@
 //! display showed is saved too. The platform reads and writes the file, starts the apps and
 //! keeps the timers.
 
-use std::{
-    collections::HashMap,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use subline_grid::Grid;
@@ -118,34 +115,23 @@ pub struct SavedWindow {
     pub title: Option<String>,
 }
 
-/// A saved cell's tiles to lay out again as its windows come.
-#[derive(Debug, Clone)]
-struct KeptShape {
-    shape: TileShape,
-    /// The tile that had the focus.
-    active: usize,
-    /// How many windows the shape holds.
-    windows: usize,
-    /// The cell keeps the shape's way of splitting as its own: a preset's, or one the session
-    /// saved as the cell's own. Otherwise it follows the policy once laid out.
-    own: bool,
+/// A window the last session or a preset had, which a tile is kept for until it comes back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Awaited {
+    pub app_id: String,
+    /// Its title then, which tells apart the windows of one app.
+    pub title: Option<String>,
+    /// What starts it again, in its directory.
+    pub command: String,
 }
 
-/// `grid`, `cell` and `tile` are where it was saved; `at` the cell
-/// it goes to: the saved one, or the nearest one there is.
+/// A window that came back into its tile, with the title it was saved with: until the wait
+/// is over it may still trade places with another of its app's (`retitled`).
 #[derive(Debug)]
-struct Slot<W> {
-    grid: usize,
-    cell: usize,
-    tile: usize,
-    at: usize,
+struct Returned<W> {
+    window: W,
     app_id: String,
-    /// What its command runs (`program`).
-    program: String,
     title: Option<String>,
-    active: bool,
-    focused: bool,
-    taken: Option<W>,
 }
 
 #[derive(Debug)]
@@ -157,20 +143,10 @@ pub struct Session<W> {
     pub ending: bool,
     saved: Saved,
     pub save_pending: bool,
-    slots: Vec<Slot<W>>,
-    /// Until when windows from the last session are awaited.
+    /// Until when windows back from the last session or a preset may still trade places by
+    /// their titles.
     pub until: Option<Instant>,
-    /// The session starts where the last one was: each grid on its cell, focus where it was.
-    pub last: bool,
-    /// Each saved grid cell's shape, by grid and cell, when the grid is as it was saved.
-    shapes: HashMap<(usize, usize), KeptShape>,
-    /// Second and later windows of a program (a browser's, and its web apps' under other app
-    /// IDs), each started a while after a window before has come: two starts at once race for
-    /// one profile, and the loser shows an error or keeps a second browser on it. App ID and
-    /// command.
-    later: Vec<(String, String)>,
-    /// Programs whose next start waits out that while.
-    waiting: Vec<String>,
+    returned: Vec<Returned<W>>,
 }
 
 impl<W> Default for Session<W> {
@@ -180,49 +156,24 @@ impl<W> Default for Session<W> {
             ending: false,
             saved: Saved::default(),
             save_pending: false,
-            slots: Vec::new(),
             until: None,
-            last: false,
-            shapes: HashMap::new(),
-            later: Vec::new(),
-            waiting: Vec::new(),
+            returned: Vec::new(),
         }
     }
 }
 
-/// What became of a window at its first commit.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Ready {
-    /// It was awaited and went back into grid `0`.
-    Placed(usize),
-    None,
-}
-
 impl<W: PartialEq + Clone> Session<W> {
     /// Grids go back to the displays they belong to, each to the cell it was on if the login
-    /// starts where the last session was (`last`); with
-    /// `restore`, every saved window is awaited back. `main` is the main display's EDID. The
-    /// commands that start the apps, for those `command_for` knows; `grids` has as many numbers
-    /// as `saved` already.
+    /// starts where the last session was (`last`). `main` is the main display's EDID; `grids`
+    /// has as many numbers as `saved` already.
     pub fn start(
         &mut self,
         saved: &Saved,
         grids: &mut impl Grids<W>,
         main: Option<String>,
         last: bool,
-        restore: bool,
-        command_for: impl Fn(&str) -> Option<String>,
-    ) -> Vec<String> {
+    ) {
         self.enabled = true;
-        let sizes: Vec<Grid> = (0..saved.grids.len())
-            .map(|g| Grid::from(grids.get(g).grid()))
-            .collect();
-        let target = |g: usize, w: usize| {
-            sizes[g].cell_from(
-                w,
-                saved.was(g).map(|[rows, columns]| Grid::new(rows, columns)),
-            )
-        };
         for (g, grid) in saved.grids.iter().enumerate() {
             let home = grid
                 .display
@@ -235,282 +186,27 @@ impl<W: PartialEq + Clone> Session<W> {
         }
         if last {
             for (g, grid) in saved.grids.iter().enumerate() {
-                grids.get_mut(g).go_to_cell(target(g, grid.active));
+                let at = target(grids, g, saved.was(g), grid.active);
+                grids.get_mut(g).go_to_cell(at);
             }
         }
-        // The slots first, so the grids whose windows are coming back stay through the settling.
-        let mut commands = Vec::new();
-        for (g, grid) in saved.grids.iter().enumerate().filter(|_| restore) {
-            for (w, ws) in grid.cells.iter().enumerate() {
-                for (c, col) in ws.windows.iter().enumerate() {
-                    let Some(command) = command_for(&col.app_id) else {
-                        continue;
-                    };
-                    let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
-                    let slot = Slot {
-                        grid: g,
-                        cell: w,
-                        tile: c,
-                        at: target(g, w),
-                        app_id: col.app_id.clone(),
-                        program: program(&command).to_owned(),
-                        title: col.title.clone(),
-                        active,
-                        focused,
-                        taken: None,
-                    };
-                    let started = self.slots.iter().any(|s| s.program == slot.program);
-                    self.slots.push(slot);
-                    if started {
-                        self.later.push((col.app_id.clone(), command));
-                    } else {
-                        commands.push(command);
-                    }
-                }
-            }
+    }
+
+    /// `window` came back into the tile kept for a window of `app_id` saved as `title`.
+    pub fn came(&mut self, window: W, app_id: String, title: Option<String>) {
+        if title.is_some() {
+            self.returned.push(Returned {
+                window,
+                app_id,
+                title,
+            });
         }
-        commands
     }
 
-    /// Preset `preset` into grid `grid`, which shows already: its windows are awaited there as a
-    /// session's are, each started by its own command in its own directory, else as
-    /// `command_for` knows its app. The commands to run now.
-    pub fn start_preset(
-        &mut self,
-        preset: &Preset,
-        grid: usize,
-        grids: &impl Grids<W>,
-        command_for: impl Fn(&str) -> Option<String>,
-    ) -> Vec<String> {
-        let (rows, columns) = grids.get(grid).grid();
-        let was = Grid::new(preset.size[0], preset.size[1]);
-        let same = [rows, columns] == preset.size;
-        let mut commands = Vec::new();
-        for cell in &preset.cells {
-            let at = Grid::new(rows, columns).cell_from(cell.at, Some(was));
-            for (c, window) in cell.windows.iter().enumerate() {
-                let Some(command) = window
-                    .command
-                    .clone()
-                    .or_else(|| command_for(&window.app_id))
-                else {
-                    continue;
-                };
-                let run = in_dir(&command, window.cwd.as_deref());
-                let slot = Slot {
-                    grid,
-                    cell: cell.at,
-                    tile: c,
-                    at,
-                    app_id: window.app_id.clone(),
-                    program: program(&command).to_owned(),
-                    title: window.title.clone(),
-                    active: c == cell.active,
-                    focused: false,
-                    taken: None,
-                };
-                let started = self.slots.iter().any(|s| s.program == slot.program);
-                self.slots.push(slot);
-                if started {
-                    self.later.push((window.app_id.clone(), run));
-                } else {
-                    commands.push(run);
-                }
-            }
-            if let Some(shape) = cell.tiles.clone().filter(|_| same) {
-                self.shapes.insert(
-                    (grid, cell.at),
-                    KeptShape {
-                        shape,
-                        active: cell.active,
-                        windows: cell.windows.len(),
-                        own: true,
-                    },
-                );
-            }
-        }
-        commands
-    }
-
-    /// The saved cells' shapes and their own ways of splitting, for the grids as large as when
-    /// they were saved; after the grids have gone to their displays.
-    pub fn keep_shapes(&mut self, saved: &Saved, grids: &mut impl Grids<W>) {
-        let same_grid: Vec<bool> = (0..saved.grids.len())
-            .map(|g| {
-                saved
-                    .was(g)
-                    .is_some_and(|[r, c]| (r, c) == grids.get(g).grid())
-            })
-            .collect();
-        for (g, grid) in saved
-            .grids
-            .iter()
-            .enumerate()
-            .filter(|(g, _)| same_grid[*g])
-        {
-            for (at, cell) in grid.cells.iter().enumerate() {
-                if cell.mode.is_some() {
-                    grids.get_mut(g).set_cell_mode(at, cell.mode);
-                }
-            }
-        }
-        self.shapes = saved
-            .grids
-            .iter()
-            .enumerate()
-            .flat_map(|(g, grid)| {
-                grid.cells
-                    .iter()
-                    .enumerate()
-                    .map(move |(w, ws)| ((g, w), ws))
-            })
-            .filter_map(|((g, w), ws)| {
-                Some((
-                    (g, w),
-                    KeptShape {
-                        shape: ws.tiles.clone().filter(|_| same_grid[g])?,
-                        active: ws.active,
-                        windows: ws.windows.len(),
-                        own: ws.mode.is_some(),
-                    },
-                ))
-            })
-            .collect();
-    }
-
-    /// Cell `cell` of grid `grid` was split another way by hand: the shape kept for windows
-    /// still coming back is its no more, and they come in as new windows do.
-    pub fn forget_shape(&mut self, grid: usize, cell: usize) {
-        self.shapes.remove(&(grid, cell));
-    }
-
-    /// Windows from the last session not back yet.
-    pub fn awaiting(&self) -> usize {
-        self.slots.iter().filter(|s| s.taken.is_none()).count()
-    }
-
-    /// Whether windows are still awaited back in grid `grid`.
-    pub fn awaits(&self, grid: usize) -> bool {
-        self.slots
-            .iter()
-            .any(|s| s.grid == grid && s.taken.is_none())
-    }
-
-    /// The windows not back by now are not awaited any more.
+    /// The windows coming back are not awaited any more, nor may trade places.
     pub fn give_up(&mut self) {
-        self.slots.clear();
-        self.later.clear();
-        self.waiting.clear();
+        self.returned.clear();
         self.until = None;
-    }
-
-    /// The program app `app_id` was started with, if one of its windows is awaited.
-    fn program_of(&self, app_id: &str) -> Option<String> {
-        self.slots
-            .iter()
-            .find(|s| s.app_id == app_id)
-            .map(|s| s.program.clone())
-    }
-
-    /// Where in `later` the next start of `program` is that still has a window to bring.
-    fn next_of(&self, program: &str) -> Option<usize> {
-        self.later.iter().position(|(id, _)| {
-            self.slots
-                .iter()
-                .any(|s| s.taken.is_none() && s.app_id == *id && s.program == program)
-        })
-    }
-
-    /// One of app `app_id`'s windows came: true if the next awaited window of its program is
-    /// to be started a while from now (`next_start`), unless that wait is on already.
-    pub fn wait_to_start(&mut self, app_id: &str) -> bool {
-        let Some(program) = self.program_of(app_id) else {
-            return false;
-        };
-        if self.waiting.contains(&program) || self.next_of(&program).is_none() {
-            return false;
-        }
-        self.waiting.push(program);
-        true
-    }
-
-    /// The command to start the next awaited window of app `app_id`'s program, once the wait is
-    /// over; none for an app that brought its windows back itself meanwhile (an editor, a
-    /// browser): another start would only open an empty window, kept in the next save.
-    pub fn next_start(&mut self, app_id: &str) -> Option<String> {
-        let program = self.program_of(app_id)?;
-        self.waiting.retain(|p| *p != program);
-        let i = self.next_of(&program)?;
-        Some(self.later.remove(i).1)
-    }
-
-    /// A window of app `app_id` at its first commit, before it is first sized: one awaited goes
-    /// back to its place in `grids`. Once all are back each grid's focus goes where it was,
-    /// unless `stay` (a login starting on the default cell).
-    pub fn window_ready(
-        &mut self,
-        grids: &mut impl Grids<W>,
-        window: &W,
-        app_id: &str,
-        stay: bool,
-    ) -> Ready {
-        let slots = &mut self.slots;
-        let Some(i) = slots
-            .iter()
-            .position(|s| s.taken.is_none() && s.app_id == app_id)
-        else {
-            return Ready::None;
-        };
-        slots[i].taken = Some(window.clone());
-        let slot = &slots[i];
-        let (grid, saved_at, at) = (slot.grid, slot.cell, slot.at);
-        if let Some(g) = grids.grid_of_window(window) {
-            grids.get_mut(g).remove_window(window);
-        }
-        grids.get_mut(grid).place(window, at);
-        if let Some(kept) = self.shapes.get(&(grid, saved_at)).cloned() {
-            let mut windows = vec![None; kept.windows];
-            for s in self
-                .slots
-                .iter()
-                .filter(|s| s.grid == grid && s.cell == saved_at)
-            {
-                windows[s.tile] = s
-                    .taken
-                    .clone()
-                    .filter(|t| grids.get(grid).windows().any(|w| w == t));
-            }
-            grids
-                .get_mut(grid)
-                .restore_cell(at, &kept.shape, &windows, kept.active, kept.own);
-        }
-        if self.slots.iter().all(|s| s.taken.is_some()) {
-            let slots = &self.slots;
-            let focus: Vec<(usize, W)> = slots
-                .iter()
-                .filter(|s| s.active && !s.focused)
-                .chain(slots.iter().filter(|s| s.focused))
-                .filter_map(|s| Some((s.grid, s.taken.clone()?)))
-                .collect();
-            let starts: Vec<usize> = (0..grids.len())
-                .map(|g| grids.get(g).current_cell())
-                .collect();
-            for (grid, window) in focus {
-                if grids.get(grid).windows().any(|w| *w == window) {
-                    grids.get_mut(grid).focus_window(&window);
-                }
-            }
-            if stay {
-                for (g, at) in starts.into_iter().enumerate() {
-                    grids.get_mut(g).go_to_cell(at);
-                }
-            }
-            // All are back; the slots stay until the wait is over for `retitled`.
-            self.later.clear();
-            self.waiting.clear();
-            self.until = None;
-        }
-        Ready::Placed(grid)
     }
 
     /// Window `window` came back, or has its title (`title_of`) now: it trades places with
@@ -523,11 +219,7 @@ impl<W: PartialEq + Clone> Session<W> {
         window: &W,
         title_of: impl Fn(&W) -> Option<String>,
     ) -> bool {
-        let Some(s) = self
-            .slots
-            .iter()
-            .position(|s| s.taken.as_ref() == Some(window))
-        else {
+        let Some(s) = self.returned.iter().position(|r| r.window == *window) else {
             return false;
         };
         let fit = |title: &Option<String>, saved: &Option<String>| {
@@ -539,27 +231,23 @@ impl<W: PartialEq + Clone> Session<W> {
         let own = title_of(window);
         let mut best = None;
         let mut most = 0;
-        for (t, slot) in self.slots.iter().enumerate() {
-            let Some(other) = slot
-                .taken
-                .as_ref()
-                .filter(|_| t != s && slot.app_id == self.slots[s].app_id)
-            else {
-                continue;
-            };
-            if grids.grid_of_window(other).is_none() {
+        for (t, other) in self.returned.iter().enumerate() {
+            if t == s || other.app_id != self.returned[s].app_id {
                 continue;
             }
-            let theirs = title_of(other);
-            let gain = fit(&own, &slot.title) + fit(&theirs, &self.slots[s].title)
-                - fit(&own, &self.slots[s].title)
-                - fit(&theirs, &slot.title);
+            if grids.grid_of_window(&other.window).is_none() {
+                continue;
+            }
+            let theirs = title_of(&other.window);
+            let gain = fit(&own, &other.title) + fit(&theirs, &self.returned[s].title)
+                - fit(&own, &self.returned[s].title)
+                - fit(&theirs, &other.title);
             if gain > most {
                 (best, most) = (Some(t), gain);
             }
         }
         let Some(t) = best else { return false };
-        let other = self.slots[t].taken.clone().expect("taken");
+        let other = self.returned[t].window.clone();
         match (grids.grid_of_window(window), grids.grid_of_window(&other)) {
             (Some(a), Some(b)) if a == b => {
                 grids.get_mut(a).swap_windows(window, &other);
@@ -570,8 +258,8 @@ impl<W: PartialEq + Clone> Session<W> {
             }
             _ => return false,
         }
-        self.slots[s].taken = Some(other);
-        self.slots[t].taken = Some(window.clone());
+        self.returned[s].window = other;
+        self.returned[t].window = window.clone();
         true
     }
 
@@ -641,10 +329,9 @@ impl<W: PartialEq + Clone> Session<W> {
     }
 
     /// `saved` is the arrangement now. True if a save is to be written after the delay: it
-    /// changed, the last session is not still coming back, and no save is waiting already.
+    /// changed and no save is waiting already.
     pub fn changed(&mut self, saved: Saved) -> bool {
-        // While the last session is coming back, what is on screen is not yet the arrangement.
-        if saved == self.saved || self.until.is_some() {
+        if saved == self.saved {
             return false;
         }
         self.saved = saved;
@@ -663,7 +350,7 @@ impl<W: PartialEq + Clone> Session<W> {
 
 /// How alike two titles are: the same, or by the parts they share (an editor's "file - folder -
 /// app", a browser's "page - app").
-fn likeness(a: &str, b: &str) -> i32 {
+pub fn likeness(a: &str, b: &str) -> i32 {
     if a == b {
         return 100;
     }
@@ -681,9 +368,138 @@ fn likeness(a: &str, b: &str) -> i32 {
     split(a).iter().filter(|p| theirs.contains(p)).count() as i32
 }
 
+/// The saved cells' own ways of splitting, and with `restore` a tile kept by `keep` for
+/// each saved window `command_for` knows how to start, laid out in its cell's saved shape;
+/// after `Session::start`. Each grid stays on the cell it is on.
+pub fn restore<W: PartialEq + Clone>(
+    saved: &Saved,
+    grids: &mut impl Grids<W>,
+    restore: bool,
+    command_for: impl Fn(&str) -> Option<String>,
+    mut keep: impl FnMut(Awaited) -> W,
+) {
+    for (g, grid) in saved.grids.iter().enumerate() {
+        let current = grids.get(g).current_cell();
+        let same = saved
+            .was(g)
+            .is_some_and(|[r, c]| (r, c) == grids.get(g).grid());
+        for (w, cell) in grid.cells.iter().enumerate() {
+            let at = target(grids, g, saved.was(g), w);
+            if same && cell.mode.is_some() {
+                grids.get_mut(g).set_cell_mode(at, cell.mode);
+            }
+            if !restore {
+                continue;
+            }
+            let tiles: Vec<Option<W>> = cell
+                .windows
+                .iter()
+                .map(|window| {
+                    let command = command_for(&window.app_id)?;
+                    Some(keep(Awaited {
+                        app_id: window.app_id.clone(),
+                        title: window.title.clone(),
+                        command,
+                    }))
+                })
+                .collect();
+            let shape = cell.tiles.as_ref().filter(|_| same);
+            lay(
+                grids.get_mut(g),
+                at,
+                &tiles,
+                shape,
+                cell.active,
+                cell.mode.is_some(),
+            );
+        }
+        grids.get_mut(g).go_to_cell(current);
+    }
+}
+
+/// Preset `preset` into grid `grid`, which shows already: a tile kept by `keep` for each of
+/// its windows, started by its own command in its own directory, else as `command_for`
+/// knows its app. The grid stays on the cell it is on.
+pub fn spread<W: PartialEq + Clone>(
+    preset: &Preset,
+    grid: &mut Layout<W>,
+    command_for: impl Fn(&str) -> Option<String>,
+    mut keep: impl FnMut(Awaited) -> W,
+) {
+    let (rows, columns) = grid.grid();
+    let was = Grid::new(preset.size[0], preset.size[1]);
+    let same = [rows, columns] == preset.size;
+    let current = grid.current_cell();
+    for cell in &preset.cells {
+        let at = Grid::new(rows, columns).cell_from(cell.at, Some(was));
+        let tiles: Vec<Option<W>> = cell
+            .windows
+            .iter()
+            .map(|window| {
+                let command = window
+                    .command
+                    .clone()
+                    .or_else(|| command_for(&window.app_id))?;
+                Some(keep(Awaited {
+                    app_id: window.app_id.clone(),
+                    title: window.title.clone(),
+                    command: in_dir(&command, window.cwd.as_deref()),
+                }))
+            })
+            .collect();
+        let shape = cell.tiles.as_ref().filter(|_| same);
+        lay(grid, at, &tiles, shape, cell.active, true);
+    }
+    grid.go_to_cell(current);
+}
+
+/// Cell `w` of a grid saved at size `was`, in grid `g` as it is now: the same, or the nearest.
+fn target<W: PartialEq + Clone>(
+    grids: &impl Grids<W>,
+    g: usize,
+    was: Option<[usize; 2]>,
+    w: usize,
+) -> usize {
+    Grid::from(grids.get(g).grid())
+        .cell_from(w, was.map(|[rows, columns]| Grid::new(rows, columns)))
+}
+
+/// `tiles` (those kept; none for a window that cannot be started) into cell `at`: in `shape`
+/// with the `active`-th focused, else each as a new window is.
+fn lay<W: PartialEq + Clone>(
+    grid: &mut Layout<W>,
+    at: usize,
+    tiles: &[Option<W>],
+    shape: Option<&TileShape>,
+    active: usize,
+    own: bool,
+) {
+    for tile in tiles.iter().flatten() {
+        grid.place(tile, at);
+    }
+    if let Some(shape) = shape.filter(|_| tiles.iter().any(Option::is_some)) {
+        grid.restore_cell(at, shape, tiles, active, own);
+    }
+}
+
+/// Which of `commands` start at once: the first of each program. A program's later windows (a
+/// browser's, and its web apps' under other app IDs) are started a while after one has come:
+/// two starts at once race for one profile, and the loser shows an error or keeps a second
+/// browser on it.
+pub fn first_starts(commands: &[impl AsRef<str>]) -> Vec<bool> {
+    commands
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let p = program(c.as_ref());
+            !commands[..i].iter().any(|o| program(o.as_ref()) == p)
+        })
+        .collect()
+}
+
 /// The program `command` runs, without its directory: `/nix/store/…/bin/google-chrome-stable`
 /// and `google-chrome-stable --app-id=…` are one.
-fn program(command: &str) -> &str {
+pub fn program(command: &str) -> &str {
     let word = command
         .split_whitespace()
         .find(|w| !w.contains('='))
@@ -732,8 +548,36 @@ mod tests {
         }
     }
 
+    /// `saved` restored into fresh grids, each kept tile numbered from 100 in the order kept:
+    /// the grids and what each kept tile awaits.
+    fn restored(saved: &Saved, session: &mut Session<u32>) -> (Numbered, Vec<Awaited>) {
+        let mut again = Numbered::default();
+        session.start(saved, &mut again, Some("main".into()), true);
+        let mut kept = Vec::new();
+        restore(
+            saved,
+            &mut again,
+            true,
+            |id| Some(format!("run-{id}")),
+            |awaited| {
+                kept.push(awaited);
+                99 + kept.len() as u32
+            },
+        );
+        (again, kept)
+    }
+
+    fn order(grids: &Numbered) -> Vec<u32> {
+        grids
+            .get(0)
+            .cells()
+            .iter()
+            .flat_map(|w| w.windows().iter().copied())
+            .collect()
+    }
+
     #[test]
-    fn windows_come_back_where_they_were_whatever_order_they_come_in() {
+    fn a_tile_is_kept_at_once_where_each_window_was() {
         let mut grids = Numbered::default();
         grids.send_home(0, String::new());
         for window in [1, 2, 3] {
@@ -746,38 +590,17 @@ mod tests {
         assert!(!session.changed(saved.clone()), "a save is waiting already");
         let saved = Saved::read(&serde_json::to_string(&saved).unwrap()).unwrap();
 
-        let mut again = Numbered::default();
-        let mut restore = Session::<u32>::default();
-        let commands = restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
-            Some(format!("run-{id}"))
-        });
-        assert_eq!(commands, ["run-app1", "run-app2", "run-app3"]);
+        let (again, kept) = restored(&saved, &mut Session::default());
         assert_eq!(again.home(0), Some("main"));
-        restore.keep_shapes(&saved, &mut again);
-        assert!(restore.awaits(0));
-        assert_eq!(
-            restore.window_ready(&mut again, &7, "other", false),
-            Ready::None
-        );
-        for window in [13, 11, 12] {
-            assert_eq!(
-                restore.window_ready(&mut again, &window, &format!("app{}", window - 10), false),
-                Ready::Placed(0)
-            );
-        }
-        assert_eq!(restore.awaiting(), 0);
-        let order: Vec<u32> = again
+        let commands: Vec<&str> = kept.iter().map(|a| a.command.as_str()).collect();
+        assert_eq!(commands, ["run-app1", "run-app2", "run-app3"]);
+        let cells: Vec<Vec<u32>> = again
             .get(0)
             .cells()
             .iter()
-            .flat_map(|w| w.windows().iter().copied())
+            .map(|c| c.windows().to_vec())
             .collect();
-        assert_eq!(order, [11, 12, 13]);
-        assert_eq!(
-            restore.window_ready(&mut again, &14, "app3", false),
-            Ready::None,
-            "all are back"
-        );
+        assert_eq!(cells, [[100], [101], [102]], "each in its own cell");
     }
 
     #[test]
@@ -796,17 +619,11 @@ mod tests {
         let saved = session.capture(&grids, app, |_| None, [("M".to_owned(), 0)].into_iter());
         let saved = Saved::read(&serde_json::to_string(&saved).unwrap()).unwrap();
 
-        let mut again = Numbered::default();
-        let mut restore = Session::<u32>::default();
-        restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
-            Some(format!("run-{id}"))
-        });
-        restore.keep_shapes(&saved, &mut again);
-        let modes = |grids: &Numbered| -> Vec<Option<crate::TileMode>> {
-            grids.get(0).cells().iter().map(|c| c.own_mode()).collect()
-        };
+        let (again, kept) = restored(&saved, &mut Session::default());
+        let modes: Vec<Option<crate::TileMode>> =
+            again.get(0).cells().iter().map(|c| c.own_mode()).collect();
         assert_eq!(
-            modes(&again),
+            modes,
             [
                 Some(crate::TileMode::Main),
                 None,
@@ -814,135 +631,21 @@ mod tests {
             ],
             "an empty cell's too"
         );
-        for window in [12, 13, 11] {
-            restore.window_ready(&mut again, &window, &format!("app{}", window - 10), false);
-        }
-        assert_eq!(
-            again.get(0).cells()[0].windows(),
-            [13, 11, 12],
-            "the main tile first, as it was saved"
-        );
+        let apps: Vec<&str> = kept.iter().map(|a| a.app_id.as_str()).collect();
+        assert_eq!(apps, ["app3", "app1", "app2"], "the main tile first");
+        assert_eq!(again.get(0).cells()[0].windows(), [100, 101, 102]);
         again.get(0).check().unwrap();
     }
 
     #[test]
-    fn a_cell_split_another_way_while_its_windows_come_back_keeps_that_way() {
-        let mut grids = Numbered::default();
-        grids.send_home(0, String::new());
-        for window in [1, 2, 3] {
-            grids.get_mut(0).place(&window, 0);
-        }
-        grids.get_mut(0).cycle_tile_mode();
-        let app = |w: &u32| Some(format!("app{w}"));
-        let session = Session::<u32>::default();
-        let saved = session.capture(&grids, app, |_| None, [("M".to_owned(), 0)].into_iter());
-
-        let mut again = Numbered::default();
-        let mut restore = Session::<u32>::default();
-        restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
-            Some(format!("run-{id}"))
-        });
-        restore.keep_shapes(&saved, &mut again);
-        restore.window_ready(&mut again, &13, "app3", false);
-        assert_eq!(
-            again.get(0).cells()[0].own_mode(),
-            Some(crate::TileMode::Main)
-        );
-
-        again.get_mut(0).cycle_tile_mode();
-        restore.forget_shape(0, 0);
-        for window in [11, 12] {
-            restore.window_ready(&mut again, &window, &format!("app{}", window - 10), false);
-        }
-        assert_eq!(
-            again.get(0).cells()[0].mode(),
-            crate::TileMode::Bsp,
-            "the saved shape does not bring the old way back"
-        );
-        assert_eq!(again.get(0).cells()[0].windows(), [13, 11, 12]);
-        again.get(0).check().unwrap();
-    }
-
-    #[test]
-    fn an_app_with_two_windows_is_started_again_once_its_first_came() {
-        let mut grids = Numbered::default();
-        grids.send_home(0, String::new());
-        for window in [1, 2, 3] {
-            grids.get_mut(0).place(&window, window as usize - 1);
-        }
-        let app = |w: &u32| {
-            Some(if *w == 3 {
-                "other".to_owned()
-            } else {
-                "browser".to_owned()
-            })
-        };
-        let saved = Session::<u32>::default().capture(
-            &grids,
-            app,
-            |_| None,
-            [("M".to_owned(), 0)].into_iter(),
-        );
-        let mut again = Numbered::default();
-        let mut restore = Session::<u32>::default();
-        let commands = restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
-            Some(format!("run-{id}"))
-        });
-        assert_eq!(
-            commands,
-            ["run-browser", "run-other"],
-            "one start each at first"
-        );
-        assert!(!restore.wait_to_start("other"));
-        assert!(restore.wait_to_start("browser"));
-        assert!(!restore.wait_to_start("browser"), "one wait at a time");
-        restore.window_ready(&mut again, &11, "browser", false);
-        assert_eq!(
-            restore.next_start("browser").as_deref(),
-            Some("run-browser"),
-            "the second once the first came"
-        );
-        assert!(!restore.wait_to_start("browser"), "nothing more to start");
-        assert_eq!(restore.next_start("browser"), None);
-    }
-
-    #[test]
-    fn an_app_that_brings_its_windows_back_itself_is_not_started_again() {
-        let mut grids = Numbered::default();
-        grids.send_home(0, String::new());
-        for window in [1, 2, 3] {
-            grids.get_mut(0).place(&window, window as usize - 1);
-        }
-        let saved = Session::<u32>::default().capture(
-            &grids,
-            |_| Some("code".to_owned()),
-            |_| None,
-            [("M".to_owned(), 0)].into_iter(),
-        );
-        let mut again = Numbered::default();
-        let mut restore = Session::<u32>::default();
-        assert_eq!(
-            restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
-                Some(format!("run-{id}"))
-            }),
-            ["run-code"]
-        );
-        assert!(restore.wait_to_start("code"));
-        restore.window_ready(&mut again, &11, "code", false);
-        assert!(!restore.wait_to_start("code"));
-        restore.window_ready(&mut again, &12, "code", false);
-        assert_eq!(
-            restore.next_start("code").as_deref(),
-            Some("run-code"),
-            "one window is still awaited"
-        );
-        assert!(restore.wait_to_start("code"));
-        restore.window_ready(&mut again, &13, "code", false);
-        assert_eq!(
-            restore.next_start("code"),
-            None,
-            "all came back while it waited"
-        );
+    fn one_start_of_a_program_at_first() {
+        let commands = [
+            "/nix/store/x-chrome/bin/google-chrome-stable",
+            "google-chrome-stable \"--profile-directory=Profile 1\" --app-id=teams",
+            "code",
+            "google-chrome-stable \"--profile-directory=Profile 1\" --app-id=mail",
+        ];
+        assert_eq!(first_starts(&commands), [true, false, true, false]);
     }
 
     #[test]
@@ -964,29 +667,25 @@ mod tests {
             [("M".to_owned(), 0)].into_iter(),
         );
         let saved = Saved::read(&serde_json::to_string(&saved).unwrap()).unwrap();
-        let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
-        restore.start(&saved, &mut again, Some("main".into()), true, true, |id| {
-            Some(format!("run-{id}"))
-        });
+        let (mut again, kept) = restored(&saved, &mut restore);
         let mut titles: std::collections::HashMap<u32, String> = [11, 12, 13]
             .into_iter()
             .map(|w| (w, "Code".to_owned()))
             .collect();
-        for window in [11, 12, 13] {
-            restore.window_ready(&mut again, &window, "code", false);
+        // The editor's windows come in whatever order, into the tiles kept for the app.
+        for (window, tile) in [11, 12, 13].into_iter().zip(100..) {
+            again.get_mut(0).replace_window(&tile, window);
+            restore.came(
+                window,
+                "code".into(),
+                kept[tile as usize - 100].title.clone(),
+            );
             assert!(
                 !restore.retitled(&mut again, &window, |w| titles.get(w).cloned()),
                 "one title for all tells none apart"
             );
         }
-        let order = |g: &Numbered| {
-            g.get(0)
-                .cells()
-                .iter()
-                .flat_map(|w| w.windows().iter().copied())
-                .collect::<Vec<u32>>()
-        };
         assert_eq!(order(&again), [11, 12, 13]);
         // Each its own a moment later: 11 is evcp's, 12 subline's, 13 nixos-config's.
         for (window, title) in [
@@ -1004,62 +703,6 @@ mod tests {
             !restore.retitled(&mut again, &12, |w| titles.get(w).cloned()),
             "not once the wait is over"
         );
-    }
-
-    #[test]
-    fn web_apps_wait_for_the_browser_they_are_started_with() {
-        let mut grids = Numbered::default();
-        grids.send_home(0, String::new());
-        let apps = [
-            "google-chrome",
-            "chrome-teams-Profile_1",
-            "code",
-            "chrome-mail-Profile_1",
-        ];
-        for window in 1..=4 {
-            grids.get_mut(0).place(&window, window as usize - 1);
-        }
-        let saved = Session::<u32>::default().capture(
-            &grids,
-            |w| Some(apps[*w as usize - 1].to_owned()),
-            |_| None,
-            [("M".to_owned(), 0)].into_iter(),
-        );
-        let command = |id: &str| {
-            Some(match id {
-                "google-chrome" => "/nix/store/x-chrome/bin/google-chrome-stable".to_owned(),
-                "code" => "code".to_owned(),
-                app => {
-                    format!("google-chrome-stable \"--profile-directory=Profile 1\" --app-id={app}")
-                }
-            })
-        };
-        let mut again = Numbered::default();
-        let mut restore = Session::<u32>::default();
-        let commands = restore.start(&saved, &mut again, Some("main".into()), true, true, command);
-        assert_eq!(
-            commands,
-            ["/nix/store/x-chrome/bin/google-chrome-stable", "code"],
-            "one start of the browser at first"
-        );
-        assert!(!restore.wait_to_start("code"));
-        assert!(restore.wait_to_start("google-chrome"));
-        assert!(
-            !restore.wait_to_start("chrome-teams-Profile_1"),
-            "one wait for the program at a time"
-        );
-        restore.window_ready(&mut again, &11, "google-chrome", false);
-        assert_eq!(
-            restore.next_start("google-chrome").as_deref(),
-            command("chrome-teams-Profile_1").as_deref()
-        );
-        restore.window_ready(&mut again, &12, "chrome-mail-Profile_1", false);
-        assert!(
-            !restore.wait_to_start("chrome-mail-Profile_1"),
-            "the browser brought the other back itself"
-        );
-        restore.window_ready(&mut again, &13, "chrome-teams-Profile_1", false);
-        assert_eq!(restore.next_start("chrome-teams-Profile_1"), None);
     }
 
     #[test]

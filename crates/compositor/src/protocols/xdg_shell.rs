@@ -220,9 +220,10 @@ impl Subline {
 
 impl Subline {
     /// A toplevel's first commit, before it is first sized: where it goes. A dialog goes over
-    /// its parent, a window a rule picks floats; else a window from the last session goes back
-    /// to its place, one whose command a tile was kept for fills that tile, the empty drawer out
-    /// takes it, the tile waiting longest takes it, or the grid at hand does.
+    /// its parent, a window a rule picks floats; else a drawer awaiting its app takes it, a tile
+    /// kept for a window of its app (the last session's, a preset's) takes it, the empty drawer
+    /// out takes it, a tile kept for no app in particular takes it (the one whose command it
+    /// comes of, else the one waiting longest), or the grid at hand does.
     pub fn window_first_commit(&mut self, window: &Window) {
         let Some(i) = self.unplaced.iter().position(|(w, _)| w == window) else {
             return;
@@ -235,17 +236,26 @@ impl Subline {
             self.relayout();
             return;
         }
-        if self.pip_rules_check(&window) || self.session_window_ready(&window) {
+        if self.pip_rules_check(&window) {
             return;
         }
-        if self.session.awaiting() == 0
-            && let Some(drawer) = self.drawer_waiting()
-        {
+        let app_id = crate::state::window_app_id(&window);
+        if let Some(app_id) = &app_id {
+            if self.drawer_back(&window, app_id) {
+                return;
+            }
+            let title = crate::state::window_title(&window);
+            if let Some(id) = self.coming_awaiting(pid, app_id, title.as_deref())
+                && self.coming_fill(id, &window)
+            {
+                return;
+            }
+        }
+        if let Some(drawer) = self.drawer_waiting() {
             self.drawer_fill(drawer, &window);
             return;
         }
-        if self.session.awaiting() == 0
-            && let Some(id) = self.coming_for(pid)
+        if let Some(id) = self.coming_for(pid)
             && self.coming_fill(id, &window)
         {
             return;
@@ -253,7 +263,7 @@ impl Subline {
         // An empty cell is home as much as having no windows at all is.
         let first = !self.has_windows() || self.layout().active_is_empty();
         self.launch_window_added(window_id(&window), first);
-        if !self.launch_has_card(window_id(&window)) && self.session.awaiting() == 0 {
+        if !self.launch_has_card(window_id(&window)) {
             self.window_fades.appear(&window);
         }
         let grid = self.grid_at_hand();

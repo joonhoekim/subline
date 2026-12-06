@@ -1,19 +1,17 @@
 //! Session restore on the event loop: the saved arrangement (the layout's saved form) is read
-//! from the state directory at the start and its apps started again, the windows awaited back
-//! are given up on after a while, and a change is written a moment after it settles.
+//! from the state directory at the start, a tile is kept where each window was and its app
+//! started again, and a change is written a moment after it settles.
 
-use std::{
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::{path::PathBuf, time::Instant};
 
 use smithay::{
     desktop::Window,
     reexports::calloop::timer::{TimeoutAction, Timer},
 };
-use subline_layout::session::{RESTORE_WAIT, Ready, SAVE_DELAY, Saved, SavedDisplay};
+pub use subline_layout::session::RESTORE_WAIT;
+use subline_layout::session::{SAVE_DELAY, Saved, SavedDisplay};
 
-use crate::{desktop, state::Subline};
+use crate::{desktop, state::Subline, tile::Tile};
 
 pub type Session = subline_layout::session::Session<crate::tile::Tile>;
 
@@ -100,31 +98,42 @@ impl Subline {
         // An in-place restart is no new login: it comes back where it was.
         let last =
             self.settings.choice("grid.start") == "last" || crate::restart::restarted().is_some();
-        self.session.last = last;
-        let commands =
-            self.session
-                .start(&saved, &mut self.grids, main, last, restore, command_for);
-        self.session_displays(&saved.displays, last);
-        self.session.keep_shapes(&saved, &mut self.grids);
-        self.relayout();
-        for command in commands {
-            self.launch_restored(&command);
+        self.session.start(&saved, &mut self.grids, main, last);
+        let mut kept = Vec::new();
+        subline_layout::session::restore(
+            &saved,
+            &mut self.grids,
+            restore,
+            command_for,
+            |awaited| {
+                let id = crate::state::tile_id();
+                kept.push((id, awaited));
+                Tile::Coming(id)
+            },
+        );
+        if !kept.is_empty() {
+            tracing::info!(windows = kept.len(), "restore");
         }
+        // After the tiles: a grid with none, on no display, goes.
+        self.session_displays(&saved.displays, last);
+        for i in 0..self.displays.list.len() {
+            self.with_display_at(i, |s| s.home_gives_way());
+        }
+        self.session_returning(kept);
         if restore {
             self.drawers_restore(&saved.drawers);
         }
-        if self.session.awaiting() > 0 {
-            tracing::info!(windows = self.session.awaiting(), "restore");
-        }
-        self.session_await();
+        self.relayout();
         self.verify_invariants();
     }
 
-    /// The windows awaited (the last session's, a preset's) are given up on a while from now.
-    pub fn session_await(&mut self) {
-        if self.session.awaiting() == 0 {
+    /// The tiles kept for `kept` windows (the last session's, a preset's) wait for them, and
+    /// those that come may trade places by their titles until the wait is over.
+    pub fn session_returning(&mut self, kept: Vec<(u64, subline_layout::session::Awaited)>) {
+        if kept.is_empty() {
             return;
         }
+        self.comings_keep(kept, RESTORE_WAIT);
         let until = Instant::now() + RESTORE_WAIT;
         self.session.until = Some(until);
         let _ = self
@@ -132,16 +141,10 @@ impl Subline {
             .insert_source(Timer::from_deadline(until), move |_, _, state| {
                 if state.session.until == Some(until) {
                     state.session.give_up();
-                    state.grids_prune();
-                    state.relayout();
+                    state.session_changed();
                 }
                 TimeoutAction::Drop
             });
-    }
-
-    /// Whether windows are still awaited back in grid `grid`.
-    pub fn session_awaits(&self, grid: usize) -> bool {
-        self.session.awaits(grid)
     }
 
     /// The grids go to their displays, and displays there now show the grids they showed;
@@ -164,54 +167,6 @@ impl Subline {
             }
         }
         self.grids_settle(&want);
-    }
-
-    /// At its first commit, before it is first sized: a window awaited back goes to its place.
-    /// Whether it was one.
-    pub fn session_window_ready(&mut self, window: &Window) -> bool {
-        // Without the session a preset's windows are still awaited.
-        if !self.session.enabled && self.session.awaiting() == 0 && !self.drawers.awaits() {
-            return false;
-        }
-        let Some(app_id) = crate::state::window_app_id(window) else {
-            return false;
-        };
-        if self.drawer_back(window, &app_id) {
-            return true;
-        }
-        let stay = !self.session.last;
-        if self.session.wait_to_start(&app_id) {
-            let wait = Duration::from_secs_f64(self.settings.number("session.reopen_wait"));
-            let app_id = app_id.clone();
-            let _ =
-                self.loop_handle
-                    .insert_source(Timer::from_duration(wait), move |_, _, state| {
-                        if let Some(command) = state.session.next_start(&app_id) {
-                            state.launch_restored(&command);
-                        }
-                        TimeoutAction::Drop
-                    });
-        }
-        // A window awaited may lay its cell out anew under a line.
-        if self.session.awaiting() > 0 {
-            self.seams_let_go_all();
-        }
-        let placed = match self
-            .session
-            .window_ready(&mut self.grids, &window.into(), &app_id, stay)
-        {
-            Ready::Placed(grid) => {
-                tracing::info!(app_id, grid, "restore: back");
-                self.grid_shown_changed(grid);
-                self.session.retitled(&mut self.grids, &window.into(), |w| {
-                    w.window().and_then(crate::state::window_title)
-                });
-                true
-            }
-            Ready::None => false,
-        };
-        self.relayout();
-        placed
     }
 
     /// A window back from the last session has its own title now and may trade places.

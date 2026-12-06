@@ -280,14 +280,20 @@ impl Subline {
         if !self.grid_exists(grid) {
             return Err(format!("grid {} cannot be shown", grid + 1));
         }
-        let commands =
-            self.session
-                .start_preset(&preset, grid, &self.grids, crate::session::command_for);
-        tracing::info!(name, grid, windows = self.session.awaiting(), "preset");
-        for command in commands {
-            self.launch(&command, None);
-        }
-        self.session_await();
+        let mut kept = Vec::new();
+        subline_layout::session::spread(
+            &preset,
+            self.grids.get_mut(grid),
+            crate::session::command_for,
+            |awaited| {
+                let id = crate::state::tile_id();
+                kept.push((id, awaited));
+                crate::tile::Tile::Coming(id)
+            },
+        );
+        tracing::info!(name, grid, windows = kept.len(), "preset");
+        self.session_returning(kept);
+        self.shell_changed();
         self.relayout();
         Ok(grid)
     }

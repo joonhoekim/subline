@@ -938,13 +938,10 @@ impl Subline {
         }
     }
 
-    /// The current cell's tiles split the next way, springing from where they were. A shape
-    /// kept for windows still coming back is the cell's no more.
+    /// The current cell's tiles split the next way, springing from where they were.
     pub fn tiles_cycle_mode(&mut self) {
         self.seams_let_go();
         let grid = self.grid_at_hand();
-        let cell = self.layout().current_cell();
-        self.session.forget_shape(grid, cell);
         self.tiles_change(grid, |s| {
             s.layout_mut().cycle_tile_mode();
             s.relayout();
@@ -1012,12 +1009,9 @@ impl Subline {
 
     /// `change` adds a window to `grid` or takes one away and lays out anew; the other windows
     /// of the display showing it spring from where they were drawn to their new places (their
-    /// sizes are the apps' to redraw). Not while a restored session's windows come back one by
-    /// one into their saved places.
+    /// sizes are the apps' to redraw).
     pub fn tiles_change<T>(&mut self, grid: usize, change: impl FnOnce(&mut Self) -> T) -> T {
-        let display = self
-            .display_of_grid(grid)
-            .filter(|_| self.session.awaiting() == 0);
+        let display = self.display_of_grid(grid);
         let before = display.map(|i| {
             self.with_display_at(i, |s| {
                 let lifted = s.lifted().cloned();

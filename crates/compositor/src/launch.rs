@@ -1,7 +1,8 @@
 //! Launching. An app opened by its icon, and the terminal opened by its shortcut, gets a tile at
 //! once, where its window will be: the view goes to the cell view, and the tile shows the app's
-//! icon on a card until the window that comes into it has drawn. A command with no icon to show
-//! (another shortcut's, the session's) is only waited for: home stays until its window has drawn.
+//! icon on a card until the window that comes into it has drawn. The windows of the last session
+//! and of a preset get theirs where they were, laid out by the session. A command with no icon to
+//! show (another shortcut's) is only waited for: home stays until its window has drawn.
 
 use std::{
     os::unix::process::CommandExt,
@@ -57,6 +58,45 @@ enum Wait {
     Over,
 }
 
+/// A command started: when, its process, and the activation token it was given.
+struct Spawned {
+    started: Instant,
+    pid: u32,
+    token: Option<String>,
+}
+
+/// Where a tile's command is.
+enum Start {
+    /// Started as this process: a window of its own or of a child's is the one waited for.
+    Process(u32),
+    /// To start once a window of its program has come.
+    Later(String),
+    /// It did not start; the tile waits out its wait for a window all the same.
+    Failed,
+}
+
+impl Start {
+    fn opened(&self, client_pid: Option<u32>) -> bool {
+        match (self, client_pid) {
+            (Start::Process(ancestor), Some(pid)) => comes_of(pid, *ancestor),
+            _ => false,
+        }
+    }
+
+    /// The command still to start, when it is of `program`.
+    fn later_of(&self, program: &str) -> Option<&str> {
+        match self {
+            Start::Later(command) if subline_layout::session::program(command) == program => {
+                Some(command)
+            }
+            Start::Later(_) | Start::Process(_) | Start::Failed => None,
+        }
+    }
+}
+
+/// A window awaited back: its app, the title it had, and what starts it.
+pub type Awaited = subline_layout::session::Awaited;
+
 /// A launched command that ended with a failure.
 pub struct Exit {
     started: Instant,
@@ -79,11 +119,15 @@ pub struct Card {
 pub struct Coming {
     pub id: u64,
     started: Instant,
-    /// The command's process: a window of its own or of a child's is the one waited for.
-    pid: u32,
+    /// How long its window is waited for.
+    wait: Duration,
+    start: Start,
     /// The activation token given to the command: an app that hands it to its running self
     /// brings that window forward and opens none.
     token: Option<String>,
+    /// The app whose window it waits for, when it is one in particular (the last session's, a
+    /// preset's): a window of that app fills it.
+    awaited: Option<Awaited>,
     pub card: Card,
     arrival: Arrival,
     buffer: Option<SolidColorBuffer>,
@@ -215,9 +259,8 @@ impl Subline {
         self.launch_command(child, card, Raise::AsSet)
     }
 
-    /// An app the last session had, started again to fill the place its window had. It gets no
-    /// token: with one, its window would ask to come forward and be gone to, taking the view to
-    /// its cell or bringing its drawer out.
+    /// An app the last session had in a drawer, started again. It gets no token: with one, its
+    /// window would ask to come forward and be gone to, bringing its drawer out.
     pub fn launch_restored(&mut self, command: &str) {
         tracing::info!(command, "launch: restore");
         let mut child = Command::new("sh");
@@ -233,14 +276,62 @@ impl Subline {
         self.launch_command(child, None, Raise::AsSet);
     }
 
-    fn launch_command(
-        &mut self,
-        mut child: Command,
-        card: Option<Card>,
-        raise: Raise,
-    ) -> Option<u64> {
+    fn launch_command(&mut self, child: Command, card: Option<Card>, raise: Raise) -> Option<u64> {
         // The window goes into the empty drawer out here: no tile is kept for it.
         let card = card.filter(|_| self.drawer_waiting().is_none());
+        let coming = card.is_some().then(crate::state::tile_id);
+        let Spawned {
+            started,
+            pid,
+            token,
+        } = self.spawn(child, coming, raise)?;
+        match (coming, card) {
+            (Some(id), Some(card)) => {
+                self.launched.comings.push(Coming {
+                    id,
+                    started,
+                    wait: LAUNCH_WAIT,
+                    start: Start::Process(pid),
+                    token,
+                    awaited: None,
+                    card,
+                    arrival: Arrival::Waiting,
+                    buffer: None,
+                    grow: None,
+                });
+                self.coming_timer(LAUNCH_WAIT);
+                let grid = self.grid_at_hand();
+                self.tiles_change(grid, |s| s.layout_mut().add_coming(id));
+                if self.desk().shell.view == View::Home {
+                    self.set_view(View::Cell);
+                }
+                self.relayout();
+                Some(id)
+            }
+            _ => {
+                self.launched.cardless = Some(Launch {
+                    started,
+                    wait: Wait::Window,
+                });
+                None
+            }
+        }
+    }
+
+    /// The end of a wait comes with no frame to bring it.
+    fn coming_timer(&mut self, wait: Duration) {
+        let _ = self.loop_handle.insert_source(
+            Timer::from_duration(wait + Duration::from_millis(20)),
+            |_, _, state| {
+                state.launch_tick(Instant::now());
+                state.request_redraw();
+                TimeoutAction::Drop
+            },
+        );
+    }
+
+    /// `child` started, its failure told for the tile kept as `coming`.
+    fn spawn(&mut self, mut child: Command, coming: Option<u64>, raise: Raise) -> Option<Spawned> {
         let cursor = self
             .settings
             .number("appearance.cursor_size")
@@ -270,7 +361,6 @@ impl Subline {
         match child.spawn() {
             Ok(mut child) => {
                 let (started, pid) = (Instant::now(), child.id());
-                let coming = card.is_some().then(crate::state::tile_id);
                 let exits = self
                     .launched
                     .exits
@@ -292,46 +382,110 @@ impl Subline {
                         });
                     }
                 }));
-                match (coming, card) {
-                    (Some(id), Some(card)) => {
-                        self.launched.comings.push(Coming {
-                            id,
-                            started,
-                            pid,
-                            token,
-                            card,
-                            arrival: Arrival::Waiting,
-                            buffer: None,
-                            grow: None,
-                        });
-                        // The wait's end comes with no frame to bring it.
-                        let _ = self.loop_handle.insert_source(
-                            Timer::from_duration(LAUNCH_WAIT + Duration::from_millis(20)),
-                            |_, _, state| {
-                                state.launch_tick(Instant::now());
-                                state.request_redraw();
-                                TimeoutAction::Drop
-                            },
-                        );
-                        let grid = self.grid_at_hand();
-                        self.tiles_change(grid, |s| s.layout_mut().add_coming(id));
-                        if self.desk().shell.view == View::Home {
-                            self.set_view(View::Cell);
-                        }
-                        self.relayout();
-                        return Some(id);
-                    }
-                    _ => {
-                        self.launched.cardless = Some(Launch {
-                            started,
-                            wait: Wait::Window,
-                        })
-                    }
-                }
+                Some(Spawned {
+                    started,
+                    pid,
+                    token,
+                })
             }
-            Err(err) => tracing::warn!(%err, ?child, "launch failed"),
+            Err(err) => {
+                tracing::warn!(%err, ?child, "launch failed");
+                None
+            }
         }
-        None
+    }
+
+    /// Tiles laid out already for `awaited` windows (`Tile::Coming(id)`) wait `wait` for them.
+    /// The apps get no activation token: with one, a window would ask to come forward and be
+    /// gone to. Each command starts now, or, after the first of its program, once a window of
+    /// that program has come.
+    pub fn comings_keep(&mut self, awaited: Vec<(u64, Awaited)>, wait: Duration) {
+        if awaited.is_empty() {
+            return;
+        }
+        let commands: Vec<&str> = awaited.iter().map(|(_, a)| a.command.as_str()).collect();
+        let first = subline_layout::session::first_starts(&commands);
+        let now = Instant::now();
+        for ((id, awaited), first) in awaited.into_iter().zip(first) {
+            let card = self.app_card(&awaited.app_id);
+            let command = awaited.command.clone();
+            self.launched.comings.push(Coming {
+                id,
+                started: now,
+                wait,
+                start: if first {
+                    Start::Failed
+                } else {
+                    Start::Later(command.clone())
+                },
+                token: None,
+                awaited: Some(awaited),
+                card,
+                arrival: Arrival::Waiting,
+                buffer: None,
+                grow: None,
+            });
+            if first {
+                self.coming_start(id, &command);
+            }
+        }
+        self.coming_timer(wait);
+    }
+
+    /// The card of app `app_id`: its icon and name where it is one of the apps.
+    fn app_card(&mut self, app_id: &str) -> Card {
+        let app = match self.home.find(app_id) {
+            Some(i) => self.home.app(i),
+            None => None,
+        };
+        Card {
+            app: app.map_or_else(|| app_id.to_owned(), |a| a.id.clone()),
+            icon: app.and_then(|a| a.icon.clone()),
+            name: app.map_or_else(|| app_id.to_owned(), |a| a.name.clone()),
+            from: None,
+        }
+    }
+
+    /// The command of the tile kept as `id` starts.
+    fn coming_start(&mut self, id: u64, command: &str) {
+        tracing::info!(command, "launch: awaited");
+        let mut child = Command::new("sh");
+        child.arg("-c").arg(command);
+        let start = match self.spawn(child, Some(id), Raise::Never) {
+            Some(Spawned { pid, .. }) => Start::Process(pid),
+            None => Start::Failed,
+        };
+        if let Some(coming) = self.launched.comings.iter_mut().find(|c| c.id == id) {
+            coming.start = start;
+        }
+    }
+
+    /// A window came into the tile kept for app `awaited`'s: the next window of its program
+    /// still awaited starts a while from now, unless the program brings it back itself
+    /// meanwhile.
+    fn coming_came(&mut self, awaited: &Awaited) {
+        let program = subline_layout::session::program(&awaited.command).to_owned();
+        if !self
+            .launched
+            .comings
+            .iter()
+            .any(|c| !c.filled() && c.start.later_of(&program).is_some())
+        {
+            return;
+        }
+        let wait = Duration::from_secs_f64(self.settings.number("session.reopen_wait"));
+        let _ = self
+            .loop_handle
+            .insert_source(Timer::from_duration(wait), move |_, _, state| {
+                let next = state.launched.comings.iter().find_map(|c| {
+                    let command = c.start.later_of(&program).filter(|_| !c.filled())?;
+                    Some((c.id, command.to_owned()))
+                });
+                if let Some((id, command)) = next {
+                    state.coming_start(id, &command);
+                }
+                TimeoutAction::Drop
+            });
     }
 
     /// The command ended badly. While its window is still waited for, the app did not open:
@@ -372,13 +526,44 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// The tile kept for a window that `client_pid` opens now: the one whose command it comes
-    /// of, else the one waiting longest (an app may be started by another process than the
-    /// command's: D-Bus activation, a single instance).
+    /// The tile kept for a window of `app_id` titled `title` that `client_pid` opens now, which
+    /// awaits it in particular: one whose command it comes of, else the one saved with the
+    /// likest title, else the one waiting longest.
+    pub fn coming_awaiting(
+        &self,
+        client_pid: Option<u32>,
+        app_id: &str,
+        title: Option<&str>,
+    ) -> Option<u64> {
+        let theirs = || {
+            self.launched
+                .comings
+                .iter()
+                .filter(|c| !c.filled() && c.awaited.as_ref().is_some_and(|a| a.app_id == app_id))
+        };
+        let like = |c: &Coming| {
+            title
+                .zip(c.awaited.as_ref().and_then(|a| a.title.as_deref()))
+                .map_or(0, |(t, saved)| subline_layout::session::likeness(t, saved))
+        };
+        theirs()
+            .find(|c| c.start.opened(client_pid))
+            .or_else(|| theirs().rev().max_by_key(|c| like(c)))
+            .map(|c| c.id)
+    }
+
+    /// The tile kept for a window that `client_pid` opens now, of no app in particular: the one
+    /// whose command it comes of, else the one waiting longest (an app may be started by another
+    /// process than the command's: D-Bus activation, a single instance).
     pub fn coming_for(&self, client_pid: Option<u32>) -> Option<u64> {
-        let waiting = || self.launched.comings.iter().filter(|c| !c.filled());
+        let waiting = || {
+            self.launched
+                .comings
+                .iter()
+                .filter(|c| !c.filled() && c.awaited.is_none())
+        };
         waiting()
-            .find(|c| client_pid.is_some_and(|pid| comes_of(pid, c.pid)))
+            .find(|c| c.start.opened(client_pid))
             .or_else(|| waiting().next())
             .map(|c| c.id)
     }
@@ -395,8 +580,18 @@ impl Subline {
             return false;
         }
         self.grids.get_mut(grid).fill(id, window.clone());
+        let mut awaited = None;
         if let Some(coming) = self.launched.comings.iter_mut().find(|c| c.id == id) {
             coming.arrival = Arrival::Filled;
+            awaited = coming.awaited.clone();
+        }
+        if let Some(awaited) = awaited {
+            tracing::info!(app_id = awaited.app_id, grid, "restore: back");
+            self.coming_came(&awaited);
+            self.session
+                .came(window.into(), awaited.app_id, awaited.title);
+            self.session_retitled(window);
+            self.session_changed();
         }
         self.relayout();
         true
@@ -536,7 +731,7 @@ impl Subline {
             .launched
             .comings
             .iter()
-            .filter(|c| !c.filled() && now.duration_since(c.started) > LAUNCH_WAIT)
+            .filter(|c| !c.filled() && now.duration_since(c.started) > c.wait)
             .map(|c| c.id)
             .collect();
         for id in late {
@@ -545,7 +740,7 @@ impl Subline {
         }
         for coming in &mut self.launched.comings {
             if matches!(coming.arrival, Arrival::Filled)
-                && now.duration_since(coming.started) > LAUNCH_WAIT
+                && now.duration_since(coming.started) > coming.wait
             {
                 coming.arrival = Arrival::Ended;
             }

@@ -682,14 +682,13 @@ impl Subline {
         tracing::debug!(grid, display = i, "grid made");
     }
 
-    /// Grids with no window that no display shows go, as Hyprland's empty workspaces do; those
-    /// the session still brings windows back to wait for them.
+    /// Grids with no window that no display shows go, as Hyprland's empty workspaces do; a
+    /// tile kept for a window to come keeps its grid.
     pub fn grids_prune(&mut self) {
         for grid in 0..self.grids.len() {
             let unused = self.grid_exists(grid)
                 && self.grids.get(grid).tiles().next().is_none()
-                && self.display_of_grid(grid).is_none()
-                && !self.session_awaits(grid);
+                && self.display_of_grid(grid).is_none();
             if unused {
                 tracing::debug!(grid, "grid dropped");
                 self.grids.drop_grid(grid, self.blank_layout(grid));
