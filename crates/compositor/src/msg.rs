@@ -1591,6 +1591,38 @@ mod tests {
         assert!(in_usage.len() > 40, "{in_usage:?}");
     }
 
+    /// The agent skill names only commands there are, and its whole commands parse.
+    #[test]
+    fn the_skill_for_agents_names_the_commands_there_are() {
+        let skill = include_str!("../../../tools/agent/subline/SKILL.md");
+        let heads: Vec<&str> = USAGE
+            .iter()
+            .flat_map(|l| l.commands)
+            .filter_map(|c| c.split_whitespace().next())
+            .collect();
+        let mut named = 0;
+        for (i, _) in skill.match_indices("subline msg ") {
+            let rest = &skill[i + "subline msg ".len()..];
+            let head: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+                .collect();
+            assert!(heads.contains(&head.as_str()), "{head:?} is no command");
+            named += 1;
+        }
+        assert!(named > 10, "{named}");
+        let whole = skill.split('`').skip(1).step_by(2).filter(|span| {
+            span.starts_with("subline msg ") && !span.contains(['<', '[', '$', '/'])
+        });
+        let mut parsed = 0;
+        for span in whole {
+            let args: Vec<String> = span.split_whitespace().skip(2).map(str::to_owned).collect();
+            assert!(parse(&args).is_ok(), "{span}");
+            parsed += 1;
+        }
+        assert!(parsed > 3, "{parsed}");
+    }
+
     #[test]
     fn the_schemas_example_is_a_document_and_every_request_is_listed() {
         let schema = schema_json();

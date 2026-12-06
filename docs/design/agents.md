@@ -37,3 +37,11 @@ AI 에이전트가 subline을 다루는 방법이다. 에이전트는 사용자�
 | 키로 하는 일 | `subline msg perform <바인딩>` |
 
 `arrange`에는 `layout`이 낸 판을 함께 보낸다. 그 사이에 사용자가 배치를 바꿨으면 거절되므로, 사용자가 손댄 것을 덮어쓰지 않는다.
+
+## 스킬
+
+[`tools/agent/subline/SKILL.md`](../../tools/agent/subline/SKILL.md)는 에이전트(Claude Code 같은)가 읽는 스킬이다. 위의 원칙을 일하는 순서로 옮긴 것이다: 창을 업무별로 정리하기, 한 일을 창으로 보여 주기, 보이는 것 확인하기.
+
+- 명령의 형식은 적지 않고 `help --json`과 `schema`를 읽게 한다. 스킬이 부르는 명령은 시험이 사용법 표와 맞춰 본다.
+- Claude Code에는 `ln -s "$PWD/tools/agent/subline" ~/.claude/skills/subline`으로 넣는다. 어느 디렉터리에서 일하든 쓰인다.
+
