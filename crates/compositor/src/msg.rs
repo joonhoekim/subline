@@ -16,6 +16,7 @@ struct Line {
 #[rustfmt::skip]
 const USAGE: &[Line] = &[
     Line { commands: &["help [--json]"], about: "this; --json: the usage and the actions for a program to read" },
+    Line { commands: &["schema"], about: "the arrangement document's fields, for a program to read" },
     Line { commands: &["version", "state", "bindings", "events", "outputs", "screenshot [--shown] <file.png> [display]", "replay <trace.jsonl>"], about: "" },
     Line { commands: &["perform <action|cell:N|grid:N|send-to-grid:N|drawer:...|terminal[:command]|files|browser|spawn:command>", "drawer <n>", "drawer-button <n> take-out|maximize|hide|close"], about: "what a key bound to that does; a drawer of the state out or away, a button of its bar" },
     Line { commands: &["output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]"], about: "" },
@@ -130,13 +131,47 @@ fn help_json() -> serde_json::Value {
             serde_json::json!({ "name": a.name(), "label": a.label(), "group": a.group(), "gesture": a.gesture(), "about": about.join(" ") })
         })
         .collect();
-    serde_json::json!({ "usage": usage_text(), "run": "subline msg perform <name>", "actions": actions })
+    let requests: Vec<serde_json::Value> = USAGE
+        .iter()
+        .flat_map(|line| {
+            line.commands
+                .iter()
+                .map(|c| serde_json::json!({ "command": format!("subline msg {c}"), "about": line.about }))
+        })
+        .collect();
+    serde_json::json!({
+        "usage": usage_text(),
+        "requests": requests,
+        "run": "subline msg perform <name>",
+        "actions": actions,
+        "document": "subline msg schema",
+    })
+}
+
+/// The arrangement document's fields and an example, for a program that writes one to read.
+fn schema_json() -> serde_json::Value {
+    serde_json::json!({
+        "about": "the arrangement document: `layout` gives it, `arrange` takes it (TOML, or JSON from {); a preset is one kept by name",
+        "fields": subline_layout::arrangement::FIELDS,
+        "example": {
+            "grids": [{
+                "number": 2,
+                "size": [3, 3],
+                "cells": [{
+                    "number": 5,
+                    "tiles": { "split": { "ratio": 0.5, "first": "leaf", "second": "leaf" } },
+                    "windows": [{ "id": 12 }, { "app_id": "org.gnome.Console", "command": "kgx", "cwd": "/home/me/project" }],
+                }],
+            }],
+        },
+    })
 }
 
 #[derive(Debug, PartialEq)]
 enum Command {
     Help,
     HelpJson,
+    Schema,
     Send(Request),
     MemJson,
     Restart(Request),
@@ -149,6 +184,7 @@ fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
     let request = match args {
         [cmd] if cmd == "help" => return Ok(Command::Help),
         [cmd, flag] if cmd == "help" && flag == "--json" => return Ok(Command::HelpJson),
+        [cmd] if cmd == "schema" => return Ok(Command::Schema),
         [cmd] if cmd == "version" => Request::Version,
         [cmd] if cmd == "state" => Request::State,
         [cmd] if cmd == "layout" => Request::Layout { grid: None },
@@ -369,6 +405,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::HelpJson => {
             println!("{}", serde_json::to_string_pretty(&help_json())?);
+            return Ok(());
+        }
+        Command::Schema => {
+            println!("{}", serde_json::to_string_pretty(&schema_json())?);
             return Ok(());
         }
         Command::MemJson => {
@@ -1051,7 +1091,7 @@ mod tests {
         ShareTarget, ShotTarget, SwitchKind, TutorialCommand,
     };
 
-    use super::{Command, USAGE, combo, help_json, key_code, parse, share_line_is};
+    use super::{Command, USAGE, combo, help_json, key_code, parse, schema_json, share_line_is};
 
     fn abs(path: &str) -> PathBuf {
         std::path::absolute(path).unwrap()
@@ -1088,6 +1128,7 @@ mod tests {
             ("help", Some(Command::Help)),
             ("help --json", Some(Command::HelpJson)),
             ("help --yaml", None),
+            ("schema", Some(Command::Schema)),
             ("version", send(Request::Version)),
             ("state", send(Request::State)),
             ("layout", send(Request::Layout { grid: None })),
@@ -1548,6 +1589,24 @@ mod tests {
             );
         }
         assert!(in_usage.len() > 40, "{in_usage:?}");
+    }
+
+    #[test]
+    fn the_schemas_example_is_a_document_and_every_request_is_listed() {
+        let schema = schema_json();
+        let example: subline_ipc::Arrangement =
+            serde_json::from_value(schema["example"].clone()).unwrap();
+        assert_eq!(example.grids[0].cells[0].windows.len(), 2);
+        let help = help_json();
+        let requests = help["requests"].as_array().unwrap();
+        let count: usize = USAGE.iter().map(|l| l.commands.len()).sum();
+        assert_eq!(requests.len(), count);
+        assert!(requests.iter().any(|r| {
+            r["command"]
+                .as_str()
+                .unwrap()
+                .starts_with("subline msg open ")
+        }));
     }
 
     #[test]

@@ -8,6 +8,43 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Layout, TileMode, TileShape};
 
+/// A field of the document, for a program to read (`subline msg schema`).
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Field {
+    /// `document`, `grid`, `cell` or `window`.
+    pub unit: &'static str,
+    pub name: &'static str,
+    /// Its JSON type.
+    pub kind: &'static str,
+    pub about: &'static str,
+    /// Only `layout` tells it; `arrange` does not read it.
+    pub told: bool,
+}
+
+/// Every field of the document; a test holds it to the serde form.
+#[rustfmt::skip]
+pub const FIELDS: &[Field] = &[
+    Field { unit: "document", name: "revision", kind: "integer", about: "the arrangement layout gave it from; arrange refuses it once that changed", told: false },
+    Field { unit: "document", name: "grids", kind: "array of grid", about: "the grids it holds; arrange leaves the others", told: false },
+    Field { unit: "grid", name: "number", kind: "integer", about: "from 1", told: false },
+    Field { unit: "grid", name: "size", kind: "[rows, columns]", about: "odd, 1 to 9; none keeps the size the grid has", told: false },
+    Field { unit: "grid", name: "current", kind: "integer", about: "the cell the grid is on, from 1", told: true },
+    Field { unit: "grid", name: "cells", kind: "array of cell", about: "the cells with windows or a way of splitting of their own; any other is empty", told: false },
+    Field { unit: "cell", name: "number", kind: "integer", about: "from 1, row by row", told: false },
+    Field { unit: "cell", name: "mode", kind: "\"bsp\" or \"main\"", about: "the cell's own way of splitting; none follows tiles.mode", told: false },
+    Field { unit: "cell", name: "tiles", kind: "shape", about: "\"leaf\", {split: {ratio, flip, first, second}} or {main: {main}}, filled with the windows in order; none adds them as new windows", told: false },
+    Field { unit: "cell", name: "active", kind: "integer", about: "the window shown focused, from 1; arrange reads it only for a cell of new windows", told: false },
+    Field { unit: "cell", name: "windows", kind: "array of window", about: "in order", told: false },
+    Field { unit: "window", name: "id", kind: "integer", about: "a window or waiting tile there is; none for one to open", told: false },
+    Field { unit: "window", name: "app_id", kind: "string", about: "its app; needed to open one", told: false },
+    Field { unit: "window", name: "title", kind: "string", about: "which of its app's windows it is", told: false },
+    Field { unit: "window", name: "command", kind: "string", about: "what opens it; none for its app's desktop entry", told: false },
+    Field { unit: "window", name: "cwd", kind: "string", about: "the directory command runs in", told: false },
+    Field { unit: "window", name: "pid", kind: "integer", about: "its process", told: true },
+    Field { unit: "window", name: "coming", kind: "boolean", about: "a tile waiting for its app's window", told: true },
+    Field { unit: "window", name: "fullscreen", kind: "boolean", about: "it covers its display while its cell shows", told: true },
+];
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Arrangement {
@@ -229,6 +266,59 @@ mod tests {
         assert_eq!(doc(&layout, "a").placement(), before, "nor the view");
         layout.place(&8, 0);
         assert_ne!(doc(&layout, "a").placement(), before);
+    }
+
+    #[test]
+    fn the_field_table_is_the_documents_form() {
+        let window = ArrangedWindow {
+            id: Some(1),
+            app_id: Some("a".into()),
+            title: Some("t".into()),
+            command: Some("c".into()),
+            cwd: Some("/".into()),
+            pid: Some(2),
+            coming: true,
+            fullscreen: true,
+        };
+        let cell = ArrangedCell {
+            number: 1,
+            mode: Some(TileMode::Bsp),
+            tiles: Some(TileShape::Bsp(crate::bsp::Shape::Leaf)),
+            active: Some(1),
+            windows: vec![window],
+        };
+        let doc = Arrangement {
+            revision: Some(3),
+            grids: vec![ArrangedGrid {
+                number: 1,
+                size: Some([1, 1]),
+                current: Some(1),
+                cells: vec![cell],
+            }],
+        };
+        let json = serde_json::to_value(&doc).unwrap();
+        let keys = |v: &serde_json::Value| -> Vec<String> {
+            v.as_object().unwrap().keys().cloned().collect()
+        };
+        let named = |unit: &str| -> Vec<String> {
+            let mut n: Vec<String> = FIELDS
+                .iter()
+                .filter(|f| f.unit == unit)
+                .map(|f| f.name.to_owned())
+                .collect();
+            n.sort();
+            n
+        };
+        let sorted = |mut v: Vec<String>| {
+            v.sort();
+            v
+        };
+        let grid = &json["grids"][0];
+        let cell = &grid["cells"][0];
+        assert_eq!(sorted(keys(&json)), named("document"));
+        assert_eq!(sorted(keys(grid)), named("grid"));
+        assert_eq!(sorted(keys(cell)), named("cell"));
+        assert_eq!(sorted(keys(&cell["windows"][0])), named("window"));
     }
 
     #[test]

@@ -26,6 +26,8 @@ command = "kgx"
 cwd = "/home/me/project"
 ```
 
+항목의 출처는 `subline msg schema`다([프로그램이 읽는 도움말](ipc.md#프로그램이-읽는-도움말)).
+
 | 단위 | 항목 | 뜻 |
 | --- | --- | --- |
 | 문서 | `revision` | `layout`이 낸 판. 있으면 `arrange`는 그 뒤로 배치가 바뀌었을 때 거절한다 |
