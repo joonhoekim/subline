@@ -112,6 +112,9 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::Drawer(_)
         | Request::Perform(_)
         | Request::Arrange(_)
+        | Request::Open { .. }
+        | Request::MoveWindow { .. }
+        | Request::Attention(_)
         | Request::DrawerButton { .. }
         | Request::Countdown(_) => Kind::Shell,
         Request::Perf(_)
@@ -437,6 +440,21 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::HomeFound => Ok(Response::HomeFound(self.home_found_targets())),
+            Request::Open { opens, place } => self.open(&opens, place).map(Response::Opened),
+            Request::MoveWindow { id, place } => {
+                self.move_window(id, place).map(|()| Response::Handled)
+            }
+            Request::Attention(id) => {
+                let window = self
+                    .grids
+                    .windows()
+                    .chain(self.drawers.windows())
+                    .find(|w| window_id(w) == id)
+                    .cloned()
+                    .ok_or_else(|| format!("no window {id}"))?;
+                self.attention_ask(window);
+                Ok(Response::Handled)
+            }
             Request::CloseWindow(id) if self.coming(id).is_some_and(|c| !c.filled()) => {
                 self.coming_remove(id);
                 Ok(Response::Handled)

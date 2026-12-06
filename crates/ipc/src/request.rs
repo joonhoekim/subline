@@ -4,6 +4,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Action, PadLogCommand, PerfCommand};
 
+/// Where a window goes: a cell of a grid, or an edge zone's drawer. Numbers count from 1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Place {
+    /// Grid `grid`'s cell `cell`, else the cell the grid is on; a grid there is not yet is made.
+    Cell {
+        grid: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cell: Option<usize>,
+    },
+    /// The drawer of edge zone `zone`, as `left.bottom`.
+    Drawer { zone: String },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Request {
@@ -174,6 +188,21 @@ pub enum Request {
     SettingsWritten,
     /// The rows home's search found besides apps, while it shows them.
     HomeFound,
+    /// Opens what a binding opens (`terminal`, `terminal:<command>`, `files`, `browser`,
+    /// `spawn:<command>`) at `place`, else where its binding would; answered at once with the id
+    /// its window will have. A place moves no display's view and not the keyboard.
+    Open {
+        opens: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<Place>,
+    },
+    /// Window or waiting tile `id` goes to `place`; no display's view or the keyboard moves.
+    MoveWindow {
+        id: u64,
+        place: Place,
+    },
+    /// Window `id` waits for attention, as one that asked to come forward and could not.
+    Attention(u64),
     /// Asks window `id` to close, as close-window asks the focused one.
     CloseWindow(u64),
     /// Window `id` comes forward, its grid onto the display at hand as a task bar's click does.

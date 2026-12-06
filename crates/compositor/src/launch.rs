@@ -181,7 +181,7 @@ fn rising(now: Instant, omega: f64) -> Slide {
 }
 
 /// Whether process `pid` is `ancestor` or comes of it.
-fn comes_of(mut pid: u32, ancestor: u32) -> bool {
+pub fn comes_of(mut pid: u32, ancestor: u32) -> bool {
     for _ in 0..32 {
         if pid == ancestor {
             return true;
@@ -224,6 +224,17 @@ enum Raise {
     Never,
 }
 
+/// Where `open` lays what it starts: grids and cells from 0, drawers by index.
+pub enum Target {
+    /// The cell at hand, as a binding opens it.
+    AtHand,
+    Cell {
+        grid: usize,
+        cell: usize,
+    },
+    Drawer(usize),
+}
+
 impl Subline {
     pub fn open_settings(&mut self, page: Option<&str>) {
         self.open_settings_at(page, None);
@@ -257,6 +268,56 @@ impl Subline {
         let mut child = Command::new("sh");
         child.arg("-c").arg(command);
         self.launch_command(child, card, Raise::AsSet)
+    }
+
+    /// `command` started for `open`, its window awaited at `target`: the id the window will
+    /// have. At a place, it gets no activation token: with one, its window would ask to come
+    /// forward and be gone to.
+    pub fn launch_into(&mut self, command: &str, target: Target) -> Option<u64> {
+        tracing::info!(command, "launch: open");
+        let mut child = Command::new("sh");
+        child.arg("-c").arg(command);
+        let id = crate::state::tile_id();
+        let raise = match target {
+            Target::AtHand => Raise::AsSet,
+            Target::Cell { .. } | Target::Drawer(_) => Raise::Never,
+        };
+        let coming = match target {
+            Target::AtHand | Target::Cell { .. } => Some(id),
+            Target::Drawer(_) => None,
+        };
+        let Spawned {
+            started,
+            pid,
+            token,
+        } = self.spawn(child, coming, raise)?;
+        let (grid, cell) = match target {
+            Target::Drawer(i) => {
+                self.drawer_await(i, id, pid, LAUNCH_WAIT);
+                return Some(id);
+            }
+            Target::AtHand => {
+                let grid = self.grid_at_hand();
+                (grid, self.grids.get(grid).current_cell())
+            }
+            Target::Cell { grid, cell } => (grid, cell),
+        };
+        let card = self.app_card(subline_layout::session::program(command));
+        self.launched.comings.push(Coming {
+            id,
+            started,
+            wait: LAUNCH_WAIT,
+            start: Start::Process(pid),
+            token,
+            awaited: None,
+            card,
+            arrival: Arrival::Waiting,
+            buffer: None,
+            grow: None,
+        });
+        self.coming_timer(LAUNCH_WAIT);
+        self.tile_place(Tile::Coming(id), grid, cell);
+        Some(id)
     }
 
     /// An app the last session had in a drawer, started again. It gets no token: with one, its

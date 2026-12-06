@@ -250,6 +250,7 @@ classDiagram
 - **창이 오고 갈 때**: `Subline.window_fades`가 나타나는 창, 닫힌 창의 유령, morph를 든다. 유령은 표면의 렌더러 상태를 통째로 가져와 텍스처가 남는다. 클라이언트가 한꺼번에 끊기면 wl_surface가 toplevel보다 먼저 없어지므로 표면에 먼저 단 훅이 그 앞에서 가져다 둔다. CPU로 그리는 headless는 텍스처가 클라이언트의 메모리를 읽으므로 그때 픽셀을 복사한다. 유령은 공간에 없어 입력과 프레임 콜백을 받지 않는다.
 - **이동 보이기**: 칸 이동의 지도, 격자 바꾸기의 흐림, 끝의 빛은 디스플레이마다 `Desk.moves`다. 지도의 밝은 칸은 지금 칸에서 보기의 움직임을 뺀 곳이라 따로 움직이지 않는다. 물러남은 남은 거리로 `subline_motion::dip`을 카메라에 주고, 물러나지 않을 것(오버뷰 목록, 화면 속 화면)은 `Camera::view_zoom`을 읽는다. 더 갈 칸이 없는 이동은 키든 손가락이든 `move_blocked` 하나로 간다.
 - **배치 문서**: 형식과 격자 하나를 문서로 적는 `describe`, 판은 `subline-layout`의 `arrangement`다. `arrange.rs`가 `layout`과 `arrange`를 한다: 문서 전체를 `Plan`으로 확인한 뒤에만 바꾸고, 바꾸는 동안 타일은 `tiles_change_everywhere`로 모든 디스플레이에서 스프링으로 간다.
+- **자리**: `open.rs`가 `open`과 `move-window`를 한다. 칸으로 가는 타일은 모두 `tile_place` 한 곳을 지나 격자마다 보던 칸과 창을 지키고, `open`의 실행은 `launch.rs`의 `launch_into`가 기다리는 타일(칸)이나 서랍의 `drawer_await`(서랍)로 기다린다. 처음 커밋에서 창을 맞추는 차례는 `xdg_shell.rs`의 `window_first_commit` 한 곳이다.
 - **격자 프리셋**의 앱마다 규칙(터미널의 세션과 디렉터리, 편집기의 폴더)은 `preset.rs`의 `app_rule` 한 곳이고, `fill_records`가 부른다. 다른 프로그램에 물으므로 이벤트 루프에서 부르지 않는다: 저장은 스레드에서 파일을 쓰고 `Saves`의 채널로 답하며, `subline msg layout`은 CLI 프로세스에서 부른다.
 
 ### 포커스와 표면

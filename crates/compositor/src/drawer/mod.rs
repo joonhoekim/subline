@@ -74,6 +74,21 @@ impl Key {
     }
 }
 
+/// A window drawer `drawer` waits for until `until`.
+struct Awaiting {
+    drawer: usize,
+    by: By,
+    until: Instant,
+}
+
+enum By {
+    /// The last session's window of this app.
+    App(String),
+    /// The window of what `open` started as process `pid`, which will have id `id`.
+    Opened { id: u64, pid: u32 },
+}
+
+#[derive(Default)]
 pub struct Drawers {
     slots: Vec<Slot>,
     /// The one opened or filled last: what the keys without a number act on.
@@ -85,8 +100,8 @@ pub struct Drawers {
     pull: Option<(usize, f64)>,
     /// The command that opens each kind's default app, once looked up.
     defaults: Vec<(&'static str, Option<String>)>,
-    /// The windows awaited back from the last session: the drawer and the app, until given up on.
-    awaited: Vec<(usize, String)>,
+    /// The windows drawers await: back from the last session, or opened into them.
+    awaited: Vec<Awaiting>,
 }
 
 #[derive(Default)]
@@ -149,20 +164,6 @@ pub enum Part {
     Bar(Option<DrawerButton>),
     /// Its window, or the empty place for one.
     Body,
-}
-
-impl Default for Drawers {
-    fn default() -> Self {
-        Self {
-            slots: Vec::new(),
-            recent: None,
-            keys: None,
-            fingers: Vec::new(),
-            pull: None,
-            defaults: Vec::new(),
-            awaited: Vec::new(),
-        }
-    }
 }
 
 impl Slot {
@@ -861,7 +862,11 @@ impl Subline {
         let free = |i: usize, s: &Slot| {
             s.window.is_none()
                 && s.asked.is_none_or(|at| now.duration_since(at) > ASKED_WAIT)
-                && !self.drawers.awaited.iter().any(|(k, _)| *k == i)
+                && !self
+                    .drawers
+                    .awaited
+                    .iter()
+                    .any(|a| a.drawer == i && a.until > now)
         };
         let slots = || self.drawers.slots.iter().enumerate();
         let out = slots()
@@ -1274,6 +1279,7 @@ impl Subline {
     /// The last session's drawers: their apps are started again and their windows awaited back
     /// for a while, each to go into its drawer, away.
     pub fn drawers_restore(&mut self, saved: &[subline_layout::session::SavedDrawer]) {
+        let until = Instant::now() + crate::session::RESTORE_WAIT;
         for d in saved {
             let Some(command) = crate::session::command_for(&d.app_id) else {
                 continue;
@@ -1286,38 +1292,103 @@ impl Subline {
             );
             self.drawers.slots[i].maximized = d.maximized;
             self.drawers.slots[i].full = Slide::at(if d.maximized { 1.0 } else { 0.0 });
-            self.drawers.awaited.push((i, d.app_id.clone()));
+            self.drawers.awaited.push(Awaiting {
+                drawer: i,
+                by: By::App(d.app_id.clone()),
+                until,
+            });
             self.launch_restored(&command);
         }
-        if self.drawers.awaited.is_empty() {
-            return;
-        }
-        let _ = self.loop_handle.insert_source(
-            smithay::reexports::calloop::timer::Timer::from_duration(crate::session::RESTORE_WAIT),
-            |_, _, state| {
-                state.drawers.awaited.clear();
-                smithay::reexports::calloop::timer::TimeoutAction::Drop
-            },
-        );
     }
 
-    /// `window` of `app_id`, at its first commit, is one awaited back in a drawer: it goes
-    /// there. Whether it was.
-    pub fn drawer_back(&mut self, window: &Window, app_id: &str) -> bool {
-        let Some(k) = self
-            .drawers
-            .awaited
-            .iter()
-            .position(|(i, app)| app == app_id && self.drawers.slots[*i].window.is_none())
-        else {
+    /// The drawer of edge zone `zone`, if it neither holds nor awaits a window.
+    pub fn drawer_empty_at(&mut self, zone: EdgeZone) -> Result<usize, String> {
+        let i = self.drawer_of(Key::Zone(zone));
+        let now = Instant::now();
+        self.drawers.awaited.retain(|a| a.until > now);
+        if self.drawers.slots[i].window.is_some()
+            || self.drawers.awaited.iter().any(|a| a.drawer == i)
+        {
+            return Err(format!("the drawer of {} holds a window", zone.name()));
+        }
+        Ok(i)
+    }
+
+    /// Drawer `i` awaits the window of process `pid`, which is to have id `id`, for `wait`.
+    pub fn drawer_await(&mut self, i: usize, id: u64, pid: u32, wait: std::time::Duration) {
+        self.drawers.awaited.push(Awaiting {
+            drawer: i,
+            by: By::Opened { id, pid },
+            until: Instant::now() + wait,
+        });
+    }
+
+    /// `window` of `app_id` and process `pid`, at its first commit, is one a drawer awaits: it
+    /// goes there, away, and has the id it was to have. Whether it was. With `any`, the window of
+    /// no process in particular is taken by the drawer awaiting what was opened longest.
+    pub fn drawer_back(
+        &mut self,
+        window: &Window,
+        app_id: Option<&str>,
+        pid: Option<u32>,
+        any: bool,
+    ) -> bool {
+        let now = Instant::now();
+        self.drawers.awaited.retain(|a| a.until > now);
+        let free = |s: &Self, a: &Awaiting| s.drawers.slots[a.drawer].window.is_none();
+        let Some(k) = self.drawers.awaited.iter().position(|a| {
+            free(self, a)
+                && match &a.by {
+                    By::App(app) => Some(app.as_str()) == app_id,
+                    By::Opened { pid: started, .. } => {
+                        any || pid.is_some_and(|p| crate::launch::comes_of(p, *started))
+                    }
+                }
+        }) else {
             return false;
         };
-        let (i, _) = self.drawers.awaited.remove(k);
-        tracing::info!(app_id, drawer = i + 1, "restore: back in its drawer");
+        let Awaiting { drawer: i, by, .. } = self.drawers.awaited.remove(k);
+        if let By::Opened { id, .. } = by
+            && !crate::state::window_id_take(window, id)
+        {
+            return false;
+        }
+        tracing::info!(app_id, drawer = i + 1, "awaited in its drawer");
         let recent = self.drawers.recent;
         self.drawer_hold(i, window);
         self.drawers.recent = recent;
         true
+    }
+
+    /// `window`, held by a drawer, is let go of to be put elsewhere: the drawer goes away and
+    /// nothing else moves. Whether a drawer held it.
+    pub fn drawer_let_go(&mut self, window: &Window) -> bool {
+        let Some(i) = self.drawers.slot_of(window) else {
+            return false;
+        };
+        self.drawers.slots[i].window = None;
+        self.drawers.slots[i].size = None;
+        if self.drawers.keys.as_ref() == Some(window) {
+            self.drawers.keys = None;
+        }
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        self.drawers.slots[i].shown.aim(false, now, omega);
+        if let Some(toplevel) = window.toplevel() {
+            toplevel.with_pending_state(|state| state.states.unset(xdg_toplevel::State::Suspended));
+        }
+        true
+    }
+
+    /// The drawer of edge zone `zone` takes `window`, a tile of some grid or another drawer's
+    /// window, without coming out.
+    pub fn drawer_put_at(&mut self, zone: EdgeZone, window: &Window) -> Result<(), String> {
+        let i = self.drawer_empty_at(zone)?;
+        if self.drawer_let_go(window) {
+            self.drawer_hold(i, window);
+        } else {
+            self.drawer_put_window(i, window);
+        }
+        Ok(())
     }
 
     /// The pull ends without its finger lifting (the lock came): the drawer goes back.

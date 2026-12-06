@@ -24,6 +24,7 @@ const USAGE: &[Line] = &[
     Line { commands: &["pad-log on|off|status|dump [file.jsonl]"], about: "the scrolls going on at the touchpad's edge" },
     Line { commands: &["layout [--grid N]"], about: "the arrangement document of every grid or one, with its revision" },
     Line { commands: &["arrange <file>|-"], about: "the grids a document holds laid out as it says, at once or not at all; TOML, or JSON from {" },
+    Line { commands: &["open <terminal[:command]|files|browser|spawn:command> [place]", "move-window <id> <place>", "attention <id>"], about: "place: --grid N [--cell M] or --drawer <zone>; open prints the window's id to be" },
     Line { commands: &["preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>|mv <name> <new name>"], about: "grid arrangements kept by name" },
     Line { commands: &["inputs", "home-apps", "home-menu", "home-buttons", "home-found", "close-window <id>", "focus-window <id>", "screen on|off", "sensor normal|left-up|bottom-up|right-up", "rotation-lock on|off|toggle", "switch lid|tablet-mode on|off", "light <lux>", "backlight [value]", "input-pad on|off"], about: "" },
     Line { commands: &["restart [binary]"], about: "waits until the restarted compositor answers; into another binary if given" },
@@ -54,6 +55,24 @@ fn usage_text() -> String {
         })
         .collect();
     lines.join("\n")
+}
+
+/// `--grid N [--cell M]` or `--drawer <zone>`, or nothing.
+fn place(rest: &[String]) -> Option<Option<subline_ipc::Place>> {
+    use subline_ipc::Place;
+    Some(match rest {
+        [] => None,
+        [g, n] if g == "--grid" => Some(Place::Cell {
+            grid: n.parse().ok()?,
+            cell: None,
+        }),
+        [g, n, c, m] if g == "--grid" && c == "--cell" => Some(Place::Cell {
+            grid: n.parse().ok()?,
+            cell: Some(m.parse().ok()?),
+        }),
+        [d, zone] if d == "--drawer" => Some(Place::Drawer { zone: zone.clone() }),
+        _ => return None,
+    })
 }
 
 fn preset_command(rest: &[String]) -> Option<PresetCommand> {
@@ -180,6 +199,15 @@ fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
         [cmd, path] if cmd == "replay" => Request::Replay {
             path: std::path::absolute(path)?,
         },
+        [cmd, opens, rest @ ..] if cmd == "open" => Request::Open {
+            opens: opens.clone(),
+            place: place(rest).ok_or_else(usage)?,
+        },
+        [cmd, id, rest @ ..] if cmd == "move-window" => Request::MoveWindow {
+            id: id.parse()?,
+            place: place(rest).flatten().ok_or_else(usage)?,
+        },
+        [cmd, id] if cmd == "attention" => Request::Attention(id.parse()?),
         [cmd, n] if cmd == "cell" => Request::Cell(n.parse()?),
         [cmd, n] if cmd == "grid" => Request::Grid(n.parse()?),
         [cmd, n] if cmd == "send-to-grid" => Request::SendToGrid(n.parse()?),
@@ -502,6 +530,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         } => println!("{value}/{max} (slider and keys from {dimmest})"),
         Response::Shot { path, size: [w, h] } => println!("{}\t{w}x{h}", path.display()),
         Response::Timer(id) => println!("{id}"),
+        Response::Opened(id) => println!("{id}"),
         Response::Clipboard(entries) => {
             for (i, e) in entries.iter().enumerate() {
                 let line: String = e
@@ -1070,6 +1099,45 @@ mod tests {
             ("layout", send(Request::Layout { grid: None })),
             ("layout --grid 2", send(Request::Layout { grid: Some(2) })),
             ("layout --grid", None),
+            (
+                "open terminal",
+                send(Request::Open {
+                    opens: "terminal".into(),
+                    place: None,
+                }),
+            ),
+            (
+                "open spawn:foot --grid 2 --cell 5",
+                send(Request::Open {
+                    opens: "spawn:foot".into(),
+                    place: Some(subline_ipc::Place::Cell {
+                        grid: 2,
+                        cell: Some(5),
+                    }),
+                }),
+            ),
+            (
+                "open files --drawer left.bottom",
+                send(Request::Open {
+                    opens: "files".into(),
+                    place: Some(subline_ipc::Place::Drawer {
+                        zone: "left.bottom".into(),
+                    }),
+                }),
+            ),
+            ("open files --cell 2", None),
+            (
+                "move-window 12 --grid 3",
+                send(Request::MoveWindow {
+                    id: 12,
+                    place: subline_ipc::Place::Cell {
+                        grid: 3,
+                        cell: None,
+                    },
+                }),
+            ),
+            ("move-window 12", None),
+            ("attention 12", send(Request::Attention(12))),
             ("arrange", None),
             (
                 "arrange /dev/null",

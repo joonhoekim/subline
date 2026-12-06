@@ -216,10 +216,11 @@ impl Subline {
 
 impl Subline {
     /// A toplevel's first commit, before it is first sized: where it goes. A dialog goes over
-    /// its parent, a window a rule picks floats; else a drawer awaiting its app takes it, a tile
+    /// its parent, a window a rule picks floats; else a drawer awaiting it takes it, a tile
     /// kept for a window of its app (the last session's, a preset's) takes it, the empty drawer
     /// out takes it, a tile kept for no app in particular takes it (the one whose command it
-    /// comes of, else the one waiting longest), or the grid at hand does.
+    /// comes of, else the one waiting longest), a drawer awaiting what was opened into it does,
+    /// or the grid at hand does.
     pub fn window_first_commit(&mut self, window: &Window) {
         let Some(i) = self.unplaced.iter().position(|(w, _)| w == window) else {
             return;
@@ -236,10 +237,10 @@ impl Subline {
             return;
         }
         let app_id = crate::state::window_app_id(&window);
+        if self.drawer_back(&window, app_id.as_deref(), pid, false) {
+            return;
+        }
         if let Some(app_id) = &app_id {
-            if self.drawer_back(&window, app_id) {
-                return;
-            }
             let title = crate::state::window_title(&window);
             if let Some(id) = self.coming_awaiting(pid, app_id, title.as_deref())
                 && self.coming_fill(id, &window)
@@ -254,6 +255,9 @@ impl Subline {
         if let Some(id) = self.coming_for(pid)
             && self.coming_fill(id, &window)
         {
+            return;
+        }
+        if self.drawer_back(&window, app_id.as_deref(), pid, true) {
             return;
         }
         // An empty cell is home as much as having no windows at all is.

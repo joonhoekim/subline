@@ -13,7 +13,7 @@ pub use perf::{
     PartStat, PerfCommand, PerfStatus, ProcessMem, RasterStat, Spread,
 };
 pub use request::{
-    CountdownCommand, OutputChange, PadGesture, PenInput, PenKind, PowerHook, PresetCommand,
+    CountdownCommand, OutputChange, PadGesture, PenInput, PenKind, Place, PowerHook, PresetCommand,
     Rendition, Request, ShotTarget, SwitchKind, TutorialCommand,
 };
 pub use response::{

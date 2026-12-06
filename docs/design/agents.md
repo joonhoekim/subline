@@ -30,6 +30,8 @@ AI 에이전트가 subline을 다루는 방법이다. 에이전트는 사용자�
 | 하고 싶은 것 | 명령 |
 | --- | --- |
 | 창을 격자와 칸에 놓기, 앱을 열어 놓기 | `subline msg arrange <파일 또는 ->` |
+| 앱 하나를 정한 자리에 열기, 창 하나를 옮기기 | `subline msg open <여는 것> [자리]`, `move-window <id> <자리>` ([자리](arrangement.md#자리)) |
+| 사용자에게 창을 봐 달라고 하기 | `subline msg attention <id>` |
 | 키로 하는 일 | `subline msg perform <바인딩>` |
 
 `arrange`에는 `layout`이 낸 판을 함께 보낸다. 그 사이에 사용자가 배치를 바꿨으면 거절되므로, 사용자가 손댄 것을 덮어쓰지 않는다.
