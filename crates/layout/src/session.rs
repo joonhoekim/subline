@@ -274,23 +274,14 @@ impl<W: PartialEq + Clone> Session<W> {
                 grid: g + 1,
                 display: home.to_owned(),
             });
-            let mut grid = describe(g + 1, grids.get(g), |w| ArrangedWindow {
-                app_id: app_id(w),
-                title: title(w),
-                ..ArrangedWindow::default()
-            });
-            for cell in &mut grid.cells {
-                let all = cell.windows.len();
-                cell.windows.retain(|w| w.app_id.is_some());
-                if cell.windows.len() != all {
-                    // A shape only fits when every window in it is saved.
-                    cell.tiles = None;
-                    cell.active = None;
-                }
-            }
-            grid.cells
-                .retain(|c| !c.windows.is_empty() || c.mode.is_some());
-            saved.arrangement.grids.push(grid);
+            saved
+                .arrangement
+                .grids
+                .push(describe(g + 1, grids.get(g), |w| ArrangedWindow {
+                    app_id: app_id(w),
+                    title: title(w),
+                    ..ArrangedWindow::default()
+                }));
         }
         saved.displays = shown
             .chain(
@@ -304,6 +295,7 @@ impl<W: PartialEq + Clone> Session<W> {
                 grid: grid + 1,
             })
             .collect();
+        saved.arrangement.retain_windows(|w| w.app_id.is_some());
         saved
     }
 
@@ -355,25 +347,14 @@ pub fn reopened(
     restore: bool,
     command_for: impl Fn(&str) -> Option<String>,
 ) -> Arrangement {
-    for grid in &mut doc.grids {
-        for cell in &mut grid.cells {
-            let all = cell.windows.len();
-            if restore {
-                cell.windows.retain_mut(|w| {
-                    w.command = w.app_id.as_deref().and_then(&command_for);
-                    w.command.is_some()
-                });
-            } else {
-                cell.windows.clear();
-            }
-            if cell.windows.len() != all {
-                cell.tiles = None;
-                cell.active = None;
-            }
-        }
-        grid.cells
-            .retain(|c| !c.windows.is_empty() || c.mode.is_some());
-    }
+    doc.retain_windows(|w| {
+        w.command = w
+            .app_id
+            .as_deref()
+            .filter(|_| restore)
+            .and_then(&command_for);
+        w.command.is_some()
+    });
     doc
 }
 

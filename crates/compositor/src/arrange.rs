@@ -15,9 +15,6 @@ use crate::{
     tile::Tile,
 };
 
-/// A grid's rows and columns, each at most this.
-const MAX_SIDE: usize = 9;
-
 /// A document checked against the grids as they are, ready to lay out.
 struct Plan {
     grids: Vec<PlannedGrid>,
@@ -120,6 +117,11 @@ impl Subline {
     /// The tiles of the grids `doc` holds laid out as it says, and nothing else settled yet:
     /// the login lays the last session out before its grids go to their displays. The grids'
     /// numbers.
+    /// Whether `doc` would be laid out now, changing nothing.
+    pub fn arrange_check(&self, doc: &Arrangement) -> Result<(), String> {
+        self.arrange_plan(doc).map(drop)
+    }
+
     pub fn arrange_tiles(&mut self, doc: &Arrangement) -> Result<Vec<usize>, String> {
         let plan = self.arrange_plan(doc)?;
         let numbers = plan.grids.iter().map(|g| g.grid).collect();
@@ -162,10 +164,13 @@ impl Subline {
             }
             let size = match g.size {
                 Some([rows, columns]) => {
-                    if !(1..=MAX_SIDE).contains(&rows) || !(1..=MAX_SIDE).contains(&columns) {
+                    if !subline_config::grid_side_fits(rows)
+                        || !subline_config::grid_side_fits(columns)
+                    {
                         return Err(format!(
-                            "grid {}: {rows} by {columns}; a side is 1 to {MAX_SIDE}",
-                            g.number
+                            "grid {}: {rows} by {columns}; a side is odd, 1 to {}",
+                            g.number,
+                            subline_config::MAX_GRID_SIDE
                         ));
                     }
                     (rows, columns)
@@ -186,6 +191,12 @@ impl Subline {
                     && mode != tiles.mode()
                 {
                     return Err(format!("{place}: its tiles are not split as its mode"));
+                }
+                if c.tiles.as_ref().is_some_and(|t| !t.fits()) {
+                    return Err(format!("{place}: a share of its tiles is not from 0 to 1"));
+                }
+                if c.active == Some(0) {
+                    return Err(format!("{place}: windows count from 1"));
                 }
                 if let Some(holds) = c.tiles.as_ref().and_then(|t| t.holds())
                     && holds != c.windows.len()
@@ -216,7 +227,7 @@ impl Subline {
                     tiles: planned,
                     shape: c.tiles.clone(),
                     mode: c.mode,
-                    active: c.active.filter(|_| all_new).map(|a| a.saturating_sub(1)),
+                    active: c.active.filter(|_| all_new).map(|a| a - 1),
                 });
             }
             grids.push(PlannedGrid { grid, size, cells });
@@ -288,7 +299,6 @@ impl Subline {
                 }
             }
             let layout = self.grids.get_mut(p.grid);
-            let current = layout.current_cell();
             layout.set_grid(p.size.0, p.size.1);
             // A cell the document leaves out is empty, with no way of splitting of its own.
             for i in 0..p.size.0 * p.size.1 {
@@ -324,7 +334,6 @@ impl Subline {
                 }
             }
             let layout = self.grids.get_mut(p.grid);
-            layout.go_to_cell(current.min(p.size.0 * p.size.1 - 1));
             // The window the keyboard was on keeps it if it stays where the grid looks.
             if let Some(focused) = focused {
                 let cell = layout.current_cell();

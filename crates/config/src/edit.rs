@@ -134,6 +134,14 @@ pub(crate) fn remove_path(table: &mut dyn toml_edit::TableLike, path: &[&str]) {
     }
 }
 
+/// A grid's rows or columns, at most.
+pub const MAX_GRID_SIDE: usize = 9;
+
+/// A grid's side has a middle, where the login starts: odd, 1 to `MAX_GRID_SIDE`.
+pub fn grid_side_fits(n: usize) -> bool {
+    (1..=MAX_GRID_SIDE).contains(&n) && n % 2 == 1
+}
+
 /// `"5x3"`: 5 columns and 3 rows, as (rows, columns), each 1 to 9.
 pub(crate) fn parse_grid_size(text: &str) -> Option<(usize, usize)> {
     let (columns, rows) = text.trim().split_once(['x', 'X', '×'])?;
@@ -141,7 +149,7 @@ pub(crate) fn parse_grid_size(text: &str) -> Option<(usize, usize)> {
         t.trim()
             .parse::<usize>()
             .ok()
-            .filter(|n| (1..=9).contains(n))
+            .filter(|n| (1..=MAX_GRID_SIDE).contains(n))
     };
     Some((n(rows)?, n(columns)?))
 }

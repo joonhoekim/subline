@@ -19,8 +19,32 @@ pub type Saved = Box<dyn FnOnce(&mut Subline, Result<String, String>)>;
 #[derive(Default)]
 pub struct Saves {
     done: Option<Sender<(u64, Result<String, String>)>>,
-    waiting: Vec<(u64, Saved)>,
+    waiting: Vec<Waiting>,
     next: u64,
+}
+
+/// A save being written: the name it takes, kept from the next save's, and whom to tell.
+struct Waiting {
+    key: u64,
+    name: String,
+    saved: Saved,
+}
+
+/// A save's answer, sent when dropped: a thread that dies still answers.
+struct Answer {
+    done: Sender<(u64, Result<String, String>)>,
+    key: u64,
+    result: Option<Result<String, String>>,
+}
+
+impl Drop for Answer {
+    fn drop(&mut self) {
+        let result = self
+            .result
+            .take()
+            .unwrap_or_else(|| Err("the preset was not written".into()));
+        let _ = self.done.send((self.key, result));
+    }
 }
 
 fn dir() -> PathBuf {
@@ -176,10 +200,11 @@ fn unescape(path: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The number after the highest a preset is named by.
-fn next_name() -> String {
+/// The number after the highest a preset is named by, or a save being written takes.
+fn next_name(taken: impl Iterator<Item = String>) -> String {
     (list()
-        .iter()
+        .into_iter()
+        .chain(taken)
         .filter_map(|n| n.parse::<u32>().ok())
         .max()
         .unwrap_or(0)
@@ -203,7 +228,7 @@ impl Subline {
     pub fn preset_request(&mut self, command: PresetCommand) -> Result<Vec<String>, String> {
         match command {
             PresetCommand::List => Ok(list()),
-            PresetCommand::Save { .. } => unreachable!("answered later"),
+            PresetCommand::Save { .. } => Err("a save is answered once it is written".into()),
             PresetCommand::Load { name, grid } => {
                 let grid = grid_number(grid)?;
                 self.preset_load(&name, grid)
@@ -244,30 +269,46 @@ impl Subline {
         {
             return Err("the grid has no windows to keep".into());
         }
+        let name = match name {
+            Some(name) => {
+                path(&name)?;
+                name
+            }
+            None => next_name(self.preset_saves.waiting.iter().map(|w| w.name.clone())),
+        };
         let done = self
             .preset_saves
             .done
             .get_or_insert_with(|| {
                 crate::state::to_loop(&self.loop_handle, |state, (key, result)| {
                     let saves = &mut state.preset_saves.waiting;
-                    if let Some(i) = saves.iter().position(|(k, _)| *k == key) {
-                        let (_, saved) = saves.remove(i);
-                        saved(state, result);
+                    if let Some(i) = saves.iter().position(|w| w.key == key) {
+                        let waiting = saves.remove(i);
+                        (waiting.saved)(state, result);
                     }
                 })
             })
             .clone();
         let key = self.preset_saves.next;
         self.preset_saves.next += 1;
-        self.preset_saves.waiting.push((key, saved));
+        self.preset_saves.waiting.push(Waiting {
+            key,
+            name: name.clone(),
+            saved,
+        });
         let spawned = std::thread::Builder::new()
             .name("preset save".into())
             .spawn(move || {
+                let mut answer = Answer {
+                    done,
+                    key,
+                    result: None,
+                };
                 fill_records(&mut doc);
-                let _ = done.send((key, write_preset(kept(doc), name)));
+                answer.result = Some(write_preset(kept(doc, crate::session::command_for), name));
             });
         if let Err(err) = spawned {
-            self.preset_saves.waiting.retain(|(k, _)| *k != key);
+            self.preset_saves.waiting.retain(|w| w.key != key);
             return Err(format!("preset save: {err}"));
         }
         Ok(())
@@ -303,6 +344,8 @@ impl Subline {
         {
             return Err(format!("grid {} has windows", full.number));
         }
+        // Refused as a whole before the display goes to the grid.
+        self.arrange_check(&doc)?;
         let shown = doc.grids.len() == 1;
         if shown {
             self.show_grid(grid);
@@ -316,9 +359,15 @@ impl Subline {
     }
 }
 
-/// `doc` written under `name`, else the next number; the name.
-fn write_preset(doc: Arrangement, name: Option<String>) -> Result<String, String> {
-    let name = name.unwrap_or_else(next_name);
+/// `doc` written under `name`; the name.
+fn write_preset(doc: Arrangement, name: String) -> Result<String, String> {
+    if doc
+        .grids
+        .iter()
+        .all(|g| g.cells.iter().all(|c| c.windows.is_empty()))
+    {
+        return Err("no window of the grid can be opened again".into());
+    }
     let path = path(&name)?;
     let _ = std::fs::create_dir_all(dir());
     let text = doc.write()?;

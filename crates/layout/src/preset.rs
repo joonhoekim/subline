@@ -5,9 +5,15 @@
 use crate::arrangement::{ArrangedWindow, Arrangement};
 
 /// `doc` as kept by name: only what opens the windows again, where they go and how their cells
-/// split.
-pub fn kept(mut doc: Arrangement) -> Arrangement {
+/// split. A window that cannot be opened again, of no app or with no command and no desktop
+/// entry (`command_for`), is left out.
+pub fn kept(mut doc: Arrangement, command_for: impl Fn(&str) -> Option<String>) -> Arrangement {
     doc.revision = None;
+    doc.retain_windows(|w| {
+        w.app_id
+            .as_deref()
+            .is_some_and(|app| w.command.is_some() || command_for(app).is_some())
+    });
     for grid in &mut doc.grids {
         grid.current = None;
         for cell in &mut grid.cells {
@@ -85,7 +91,9 @@ mod tests {
                 }],
             }],
         };
-        let kept = kept(doc);
+        let kept = kept(doc.clone(), |app| {
+            (app == "foot").then(|| "foot".to_owned())
+        });
         assert_eq!((kept.revision, kept.grids[0].current), (None, None));
         let cell = &kept.grids[0].cells[0];
         assert_eq!(cell.active, Some(2), "the cell's focused window stays");
@@ -101,6 +109,11 @@ mod tests {
         let text = toml::to_string(&kept).unwrap();
         assert!(text.contains("[[grids.cells.windows]]"), "{text}");
         assert_eq!(Arrangement::read(&text), Ok(kept));
+
+        let unopened = super::kept(doc, |_| None);
+        let cell = &unopened.grids[0].cells[0];
+        assert_eq!(cell.windows.len(), 1, "foot has no command and no entry");
+        assert_eq!((cell.tiles.as_ref(), cell.active), (None, None));
     }
 
     #[test]

@@ -151,6 +151,17 @@ fn arrange_moves_windows_and_leaves_the_view_and_the_keyboard() {
         "a quarter and the rest: {tiles:?}"
     );
     assert_eq!(c.focused_app().as_deref(), Some("test.a"));
+
+    // A grid of another size stays on the cell it was on, where that cell is now: the middle.
+    let mut bigger = layout(&c);
+    bigger.grids.retain(|g| g.number == 1);
+    bigger.grids[0].size = Some([5, 5]);
+    bigger.grids[0].cells[0].number = 13;
+    arrange(&c, bigger).unwrap();
+    c.wait_still();
+    let state = c.state();
+    assert_eq!((state.cells.len(), state.cell), (25, 13));
+    assert_eq!(c.focused_app().as_deref(), Some("test.a"));
 }
 
 #[test]
@@ -190,6 +201,39 @@ fn a_document_that_does_not_fit_changes_nothing() {
             grids: vec![grid(1, vec![cell(1, vec![by_id(a), by_id(b), by_id(99)])])],
         },
         "no window 99",
+    );
+
+    let sized = |size| Arrangement {
+        revision: None,
+        grids: vec![ArrangedGrid {
+            size: Some(size),
+            ..grid(1, vec![cell(5, vec![by_id(a), by_id(b)])])
+        }],
+    };
+    refused(sized([2, 2]), "a side is odd");
+    refused(sized([3, 11]), "a side is odd");
+    let shaped = |tiles: &str, active: usize| {
+        let mut doc = Arrangement::read(&format!(
+            "[[grids]]\nnumber = 1\n[[grids.cells]]\nnumber = 5\nactive = {active}\ntiles = {tiles}\n\
+             [[grids.cells.windows]]\nid = {a}\n[[grids.cells.windows]]\nid = {b}\n"
+        ))
+        .unwrap();
+        doc.revision = None;
+        doc
+    };
+    refused(
+        shaped(
+            r#"{ split = { ratio = 1.5, first = "leaf", second = "leaf" } }"#,
+            1,
+        ),
+        "not from 0 to 1",
+    );
+    refused(
+        shaped(
+            r#"{ split = { ratio = 0.5, first = "leaf", second = "leaf" } }"#,
+            0,
+        ),
+        "count from 1",
     );
 
     // Once the arrangement changed, a document from before is refused.

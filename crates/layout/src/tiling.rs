@@ -98,6 +98,28 @@ impl TileShape {
         }
     }
 
+    /// Every share in it is a number from 0 to 1.
+    pub fn fits(&self) -> bool {
+        fn share(r: f64) -> bool {
+            (0.0..=1.0).contains(&r)
+        }
+        fn splits(shape: &Shape) -> bool {
+            match shape {
+                Shape::Leaf => true,
+                Shape::Split {
+                    ratio,
+                    first,
+                    second,
+                    ..
+                } => share(*ratio) && splits(first) && splits(second),
+            }
+        }
+        match self {
+            Self::Main(m) => share(m.main),
+            Self::Bsp(shape) => splits(shape),
+        }
+    }
+
     pub fn mode(&self) -> TileMode {
         match self {
             Self::Main(_) => TileMode::Main,

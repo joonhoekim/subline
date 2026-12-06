@@ -553,6 +553,28 @@ impl Subline {
             });
     }
 
+    /// The tile kept as `id` stops waiting without its window: the next tile of its program
+    /// waiting for its turn starts now.
+    fn coming_gone(&mut self, id: u64) {
+        let program = self
+            .launched
+            .comings
+            .iter()
+            .find(|c| c.id == id)
+            .and_then(|c| c.awaited.as_ref())
+            .map(|a| subline_layout::session::program(&a.command).to_owned());
+        self.coming_remove(id);
+        let next = program.and_then(|program| {
+            self.launched.comings.iter().find_map(|c| {
+                let command = c.start.later_of(&program).filter(|_| !c.filled())?;
+                Some((c.id, command.to_owned()))
+            })
+        });
+        if let Some((id, command)) = next {
+            self.coming_start(id, &command);
+        }
+    }
+
     /// The command ended badly. While its window is still waited for, the app did not open:
     /// its tile goes at once and the person is told, instead of a tile that goes after the wait.
     fn launch_exited(&mut self, exit: Exit) {
@@ -568,7 +590,7 @@ impl Subline {
                 };
                 let name = coming.card.name.clone();
                 tracing::warn!(name, code = exit.code, "launch: the command failed");
-                self.coming_remove(id);
+                self.coming_gone(id);
                 let body = exit
                     .code
                     .map(|code| tr!("launch-failed-code", code = code))
@@ -801,16 +823,21 @@ impl Subline {
         }) {
             self.launched.cardless = None;
         }
+        // A tile whose command waits for its turn has not begun waiting.
         let late: Vec<u64> = self
             .launched
             .comings
             .iter()
-            .filter(|c| !c.filled() && now.duration_since(c.started) > c.wait)
+            .filter(|c| {
+                !c.filled()
+                    && !matches!(c.start, Start::Later(_))
+                    && now.duration_since(c.started) > c.wait
+            })
             .map(|c| c.id)
             .collect();
         for id in late {
             tracing::info!(id, "launch: no window came");
-            self.coming_remove(id);
+            self.coming_gone(id);
         }
         for coming in &mut self.launched.comings {
             if matches!(coming.arrival, Arrival::Filled)

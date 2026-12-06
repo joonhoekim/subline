@@ -111,7 +111,26 @@ impl Arrangement {
         serde_json::to_string(&grids)
             .unwrap_or_default()
             .hash(&mut hasher);
-        hasher.finish()
+        // Within what TOML's integers and a JSON reader's doubles keep exactly.
+        hasher.finish() & ((1 << 53) - 1)
+    }
+
+    /// Only the windows `keep` keeps, as it leaves them. A cell that loses one loses its tiles'
+    /// shape and the window it showed, which fit only all of them; a cell left with no window
+    /// and no way of splitting of its own goes.
+    pub fn retain_windows(&mut self, mut keep: impl FnMut(&mut ArrangedWindow) -> bool) {
+        for grid in &mut self.grids {
+            for cell in &mut grid.cells {
+                let all = cell.windows.len();
+                cell.windows.retain_mut(&mut keep);
+                if cell.windows.len() != all {
+                    cell.tiles = None;
+                    cell.active = None;
+                }
+            }
+            grid.cells
+                .retain(|c| !c.windows.is_empty() || c.mode.is_some());
+        }
     }
 
     /// As TOML, for a file the user may edit.
