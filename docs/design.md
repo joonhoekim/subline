@@ -80,6 +80,7 @@ subline은 터치 우선 리눅스 데스크톱 환경이다. 컴포지터, 창 
 **도구**
 
 - [IPC](design/ipc.md)
+- [에이전트](design/agents.md): AI 에이전트가 사용자의 CLI로 창을 정리하고 작업을 보여 주기
 - [설정 앱](design/settings-app.md)
 - [프린터](design/printers.md)
 
