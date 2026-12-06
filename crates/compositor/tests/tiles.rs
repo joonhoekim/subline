@@ -212,7 +212,7 @@ fn a_tile_held_at_the_screens_edge_goes_into_the_next_cell() {
     let t = hold_and_move(&compositor, (0.51, 0.5), &[(0.998, 0.5)]);
     assert_eq!(
         compositor.cell(),
-        6,
+        common::at(1, 0),
         "the grid slid to the cell beyond the edge"
     );
     std::thread::sleep(Duration::from_millis(400));
@@ -227,7 +227,7 @@ fn a_tile_held_at_the_screens_edge_goes_into_the_next_cell() {
     assert_eq!(apps(&compositor, 4), ["test.a"]);
     assert_eq!(
         (compositor.cell(), compositor.state().view),
-        (6, View::Cell)
+        (common::at(1, 0), View::Cell)
     );
 }
 

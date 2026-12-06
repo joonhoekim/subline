@@ -125,10 +125,14 @@ fn three_and_four_fingers_on_the_pad_are_the_monitors_gestures() {
     let cell = monitor(&c).cell;
     common::swipe(&c, common::three_fingers(0, (0.7, 0.55), (0.3, 0.55), 160));
     wait_for("the monitor's cell to the right", || {
-        (monitor(&c).cell == cell + 1).then_some(())
+        (monitor(&c).cell == common::at(cell.x + 1, cell.y)).then_some(())
     });
     c.wait_still();
-    assert_eq!(c.state().displays[0].cell, 5, "the pad's own grid stays");
+    assert_eq!(
+        c.state().displays[0].cell,
+        common::at(0, 0),
+        "the pad's own grid stays"
+    );
 
     common::swipe(
         &c,

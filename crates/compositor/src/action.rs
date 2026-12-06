@@ -300,8 +300,10 @@ impl Subline {
             Bound::Spawn(command) => {
                 self.launch(&command, None);
             }
-            Bound::Cell(n) => {
-                if self.layout_mut().go_to_cell(n - 1) {
+            Bound::Cell(at) => {
+                if let Some(cell) = at.index(self.layout().grid())
+                    && self.layout_mut().go_to_cell(cell)
+                {
                     self.relayout();
                 }
             }

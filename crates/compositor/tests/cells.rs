@@ -3,8 +3,8 @@ mod common;
 use common::{Compositor, wait_for};
 use subline_ipc::{Request, View};
 
-fn go(compositor: &Compositor, n: usize) {
-    compositor.send(Request::cell(n));
+fn go(compositor: &Compositor, x: i32, y: i32) {
+    compositor.send(Request::cell(x, y));
 }
 
 /// A dock of one tile on a 1520x952 output: a point inside the tile clear of its letter.
@@ -36,7 +36,7 @@ fn home_has_the_dock_until_the_keyboard_comes_up() {
         "not over the cell view"
     );
 
-    go(&compositor, 1);
+    go(&compositor, -1, 1);
     compositor.wait_still();
     assert!(
         colorful(compositor.screenshot().pixel(DOCK_TILE)),

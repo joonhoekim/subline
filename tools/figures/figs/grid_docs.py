@@ -122,7 +122,28 @@ def display_unplug(f):
     display(f, 128, base - 20, 30, 20, "f-fill", [(1, True), (2, False), (3, False)])
 
 
+def cell_at(f):
+    """A 3x3 grid, each cell named by where it is from the middle; the middle accented, x and y as arrows."""
+    w, h, gap = 30, 19, 3
+    x0, y0 = 14, 6
+    f.width, f.height = x0 + 3 * w + 2 * gap + 16, y0 + 3 * h + 2 * gap + 12
+    for row in range(3):
+        for col in range(3):
+            x, y = x0 + col * (w + gap), y0 + row * (h + gap)
+            middle = (row, col) == (1, 1)
+            f.rect(x, y, w, h, "f-accent-fill" if middle else "f-fill", 2)
+            f.text(x + w / 2, y + h / 2 + 2.3, f"{col - 1},{1 - row}")
+    right = x0 + 3 * w + 2 * gap
+    bottom = y0 + 3 * h + 2 * gap
+    cx, cy = x0 + w + gap + w / 2, y0 + h + gap + h / 2
+    f.arrow(f"M{cx + 9} {bottom + 6} H{right + 2}")
+    f.text(right + 6, bottom + 8, "x")
+    f.arrow(f"M{right + 6} {cy + 6} V{y0 + 2}")
+    f.text(right + 11.5, y0 + 6, "y")
+
+
 FIGURES = {
+    "cell-at": cell_at,
     "tiles-modes": tiles_modes,
     "grid-grow": grid_grow,
     "grid-shrink": grid_shrink,

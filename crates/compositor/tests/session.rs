@@ -31,8 +31,11 @@ fn grids_their_displays_and_what_those_showed_come_back() {
         number,
         display,
         size: [3, 3],
-        current: 5,
-        cells: app.map(|a| (5, 1, vec![(a, None)])).into_iter().collect(),
+        current: common::at(0, 0),
+        cells: app
+            .map(|a| (common::at(0, 0), 1, vec![(a, None)]))
+            .into_iter()
+            .collect(),
     };
     let text = session_json(
         &[
@@ -174,8 +177,12 @@ fn a_window_asking_to_be_maximized_comes_back_to_its_cell_on_the_other_display()
         number,
         display,
         size: [3, 3],
-        current: 5,
-        cells: vec![(5, 1, apps.iter().map(|a| (*a, None)).collect())],
+        current: common::at(0, 0),
+        cells: vec![(
+            common::at(0, 0),
+            1,
+            apps.iter().map(|a| (*a, None)).collect(),
+        )],
     };
     let text = session_json(
         &[
@@ -263,11 +270,17 @@ fn an_editors_windows_go_back_to_their_folders_cells() {
             number: 1,
             display: "subline|headless|0",
             size: [3, 3],
-            current: 5,
+            current: common::at(0, 0),
             cells: titles
                 .iter()
                 .enumerate()
-                .map(|(i, t)| (4 + i, 1, vec![("test.code", Some(t.as_str()))]))
+                .map(|(i, t)| {
+                    (
+                        common::at(i as i32 - 1, 0),
+                        1,
+                        vec![("test.code", Some(t.as_str()))],
+                    )
+                })
                 .collect(),
         }],
         &[],
@@ -354,8 +367,12 @@ fn windows_coming_back_into_a_cell_take_their_places_without_sliding() {
             number: 1,
             display: "subline|headless|0",
             size: [3, 3],
-            current: 5,
-            cells: vec![(5, 1, vec![("test.a", None), ("test.b", None)])],
+            current: common::at(0, 0),
+            cells: vec![(
+                common::at(0, 0),
+                1,
+                vec![("test.a", None), ("test.b", None)],
+            )],
         }],
         &[],
     );

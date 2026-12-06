@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::ShareTarget;
+use crate::{CellAt, ShareTarget};
 
 /// The screen sharing picker while it is up.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,8 +217,8 @@ pub struct TextInputState {
 pub struct ShellState {
     /// The cells, row by row.
     pub cells: Vec<CellState>,
-    /// The current cell's number, from 1.
-    pub cell: usize,
+    /// Where the current cell is.
+    pub cell: CellAt,
     /// Rows and columns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<[usize; 2]>,
@@ -770,8 +770,8 @@ pub struct GridState {
     pub display: Option<String>,
     /// Its display shows it.
     pub shown: bool,
-    /// Its current cell's number, from 1.
-    pub cell: usize,
+    /// Where its current cell is.
+    pub cell: CellAt,
     /// Its windows' ids, cell by cell.
     pub windows: Vec<u64>,
     /// Rows and columns.
@@ -784,8 +784,8 @@ pub struct DisplayGrid {
     pub output: String,
     /// The number, from 1, of the grid it shows.
     pub grid: usize,
-    /// That grid's current cell's number, from 1.
-    pub cell: usize,
+    /// Where that grid's current cell is.
+    pub cell: CellAt,
     /// The keyboard is on it.
     pub focused: bool,
     /// What its shell shows.
@@ -959,7 +959,14 @@ pub enum View {
 impl ShellState {
     /// The current cell: `cell` is always one of `cells`.
     pub fn current_cell(&self) -> &CellState {
-        &self.cells[self.cell - 1]
+        let [rows, columns] = self.size.unwrap_or([1, self.cells.len()]);
+        &self.cells[self.cell.index((rows, columns)).unwrap_or(0)]
+    }
+
+    /// The cell at `at` of the focused display's grid.
+    pub fn cell_at(&self, at: CellAt) -> Option<&CellState> {
+        let [rows, columns] = self.size.unwrap_or([1, self.cells.len()]);
+        self.cells.get(at.index((rows, columns))?)
     }
 }
 

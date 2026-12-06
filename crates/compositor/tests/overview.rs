@@ -31,9 +31,9 @@ fn three_tiles(compositor: &Compositor) -> Vec<TestWindow> {
 fn three_cells(compositor: &Compositor) -> Vec<TestWindow> {
     ["test.a", "test.b", "test.c"]
         .iter()
-        .zip([4, 5, 6])
-        .map(|(app, cell)| {
-            compositor.send(Request::cell(cell));
+        .zip([-1, 0, 1])
+        .map(|(app, x)| {
+            compositor.send(Request::cell(x, 0));
             let w = TestWindow::open(&compositor.wayland, app, 0xff808080);
             wait_for(app, || (compositor.focused_app()? == *app).then_some(()));
             wait_for("first buffer", || {
@@ -87,7 +87,7 @@ fn overview_taps_and_pans() {
     let state = compositor.state();
     assert_eq!(
         (state.view, state.cell),
-        (View::Home, 2),
+        (View::Home, common::at(0, 1)),
         "a tap above goes to the empty cell above b"
     );
 }
@@ -190,7 +190,7 @@ fn a_tiles_label_lies_over_its_top_and_its_button_closes_it() {
         "above the tile is no button"
     );
     assert!(!windows[2].closed.load(Ordering::Relaxed));
-    compositor.send(Request::cell(6));
+    compositor.send(Request::cell(1, 0));
     compositor.wait_still();
     enter_overview(&compositor);
     compositor.replay_finger(&[(0, 1122.0 / 1520.0, 272.0 / 952.0)]);
@@ -322,7 +322,7 @@ fn the_list_and_the_tiles_labels_can_be_turned_off() {
     compositor.replay_finger(&[(0, row.0 as f64 / 1520.0, row.1 as f64 / 952.0)]);
     assert_eq!(
         (compositor.state().view, compositor.cell()),
-        (View::Cell, 5),
+        (View::Cell, common::at(0, 0)),
         "where a row was is b's tile"
     );
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
@@ -334,12 +334,12 @@ fn holding_a_cells_close_button_closes_its_windows() {
         .config("version = 1\n[overview]\nlist = true\n")
         .start();
     let windows = three_tiles(&compositor);
-    compositor.send(Request::cell(6));
+    compositor.send(Request::cell(1, 0));
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
     wait_for("d", || {
         (compositor.focused_app()? == "test.d").then_some(())
     });
-    compositor.send(Request::cell(5));
+    compositor.send(Request::cell(0, 0));
     enter_overview(&compositor);
 
     // The list of the nine cells is centered down the left side under the top bar, each row of the
@@ -397,7 +397,7 @@ fn vertical_drags_move_between_cells_from_tiles_too() {
     compositor.wait_still();
     assert_eq!(
         compositor.cell(),
-        start + 3,
+        below(start),
         "a drag up on a tile goes down a cell"
     );
     assert_eq!(compositor.state().view, View::Overview);
@@ -411,7 +411,7 @@ fn vertical_drags_move_between_cells_from_tiles_too() {
     compositor.wait_still();
     assert_eq!(
         compositor.cell(),
-        start + 3,
+        below(start),
         "empty space moves the same way"
     );
     assert!(
@@ -427,16 +427,16 @@ fn a_cell_swipe_shows_no_close_button_to_press() {
     let compositor = Compositor::new("1520x952").rotation(90).start();
     let windows = three_tiles(&compositor);
     let start = compositor.cell();
-    compositor.send(Request::cell(start + 3));
+    compositor.send(Request::cell(start.x, start.y - 1));
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
     wait_for("d", || {
         (compositor.focused_app()? == "test.d").then_some(())
     });
-    compositor.send(Request::cell(start));
+    compositor.send(Request::cell(start.x, start.y));
     compositor.wait_still();
 
     compositor.replay("three-finger-up.jsonl");
-    assert_eq!(compositor.cell(), start + 3);
+    assert_eq!(compositor.cell(), below(start));
     // While it settles, a tap where the overview has the close button goes to the app.
     let (x, y) = (30.0 / 1520.0, 476.0 / 952.0);
     compositor.replay_finger(&[(0, y, 1.0 - x)]);
@@ -535,7 +535,7 @@ fn four_fingers_sideways_and_down_keep_moving_the_cells() {
 
     compositor.action(Action::FocusDown);
     compositor.wait_still();
-    assert_eq!(compositor.cell(), start + 3);
+    assert_eq!(compositor.cell(), below(start));
     swipe(
         &compositor,
         four_fingers(1_000_000, (0.5, 0.3), (0.5, 0.7), 160, 0),
@@ -878,15 +878,15 @@ fn with_motion_off_whatever_is_asked_for_is_there_at_once() {
     assert!(!at_rest("control center away").control_center);
 
     compositor.action(Action::FocusRight);
-    assert_eq!(at_rest("the next cell").cell, 6);
+    assert_eq!(at_rest("the next cell").cell, common::at(1, 0));
     compositor.action(Action::FocusLeft);
-    assert_eq!(at_rest("and back").cell, 5);
+    assert_eq!(at_rest("and back").cell, common::at(0, 0));
 
     // Three fingers dragged short of the next cell and let go: back where it was, at once.
     let held = common::three_held((0.7, 0.5), (0.62, 0.5));
     compositor.replay_events(&held);
     compositor.replay_events(&lift(&held));
-    assert_eq!(at_rest("a drag let go").cell, 5);
+    assert_eq!(at_rest("a drag let go").cell, common::at(0, 0));
 
     compositor.send(Request::Sensor("right-up".into()));
     assert_eq!(compositor.outputs().outputs[0].transform, "270");
@@ -925,4 +925,9 @@ fn with_motion_off_the_overview_is_there_at_once() {
         "with motion on it zooms out over frames: {first} then {}",
         zoom()
     );
+}
+
+/// The cell below `at`.
+fn below(at: subline_ipc::CellAt) -> subline_ipc::CellAt {
+    subline_ipc::CellAt::new(at.x, at.y - 1)
 }

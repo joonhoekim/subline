@@ -17,7 +17,7 @@ fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
         .iter()
         .filter(|w| !w.tiles.is_empty())
         .count();
-    compositor.send(Request::cell(4 + used));
+    compositor.send(Request::cell(used as i32 - 1, 0));
     compositor.open(app, color)
 }
 

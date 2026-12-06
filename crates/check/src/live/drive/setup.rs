@@ -105,7 +105,7 @@ impl Live {
             errors.push(e);
         }
         let _ = self.send(&Request::grid(initial.grid));
-        let _ = self.send(&Request::cell(initial.cell));
+        let _ = self.send(&Request::cell(initial.cell.x, initial.cell.y));
         self.settle();
         if self.view()? != initial.view
             && matches!(

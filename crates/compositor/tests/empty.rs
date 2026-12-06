@@ -77,7 +77,7 @@ fn the_picture_is_behind_empty_cells_and_the_overview() {
     compositor.wait_still();
     // Drawn while there was no window yet.
     let bakes = compositor.state().home_bakes;
-    compositor.send(Request::cell(6));
+    compositor.send(Request::cell(1, 0));
     compositor.wait_still();
     assert_eq!(
         (compositor.state().view, empty(&compositor).as_deref()),
@@ -170,7 +170,7 @@ fn the_portal_sets_the_picture() {
         "{}",
         compositor.config_text()
     );
-    compositor.send(Request::cell(6));
+    compositor.send(Request::cell(1, 0));
     wait_for("the picture", || {
         (share(&compositor.screenshot(), PICTURE) > 0.5).then_some(())
     });
@@ -369,7 +369,7 @@ fn the_cover_gives_way_to_home_pulled_up() {
     let state = compositor.state();
     assert_eq!(
         (state.cell, state.empty.as_deref()),
-        (6, Some("cover")),
+        (common::at(1, 0), Some("cover")),
         "the next cell starts from its cover"
     );
 }
@@ -417,9 +417,9 @@ fn covers_are_drawn_once_and_moved() {
     swipe(0.2, 0.8);
     let drawn = bakes();
     swipe(0.8, 0.2);
-    assert_eq!(compositor.cell(), 6);
+    assert_eq!(compositor.cell(), common::at(1, 0));
     swipe(0.2, 0.8);
-    assert_eq!(compositor.cell(), 5);
+    assert_eq!(compositor.cell(), common::at(0, 0));
     assert_eq!(
         bakes(),
         drawn,

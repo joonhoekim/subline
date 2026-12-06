@@ -51,7 +51,7 @@ impl Subline {
                     }
                 })
                 .collect(),
-            cell: self.layout().current_cell() + 1,
+            cell: subline_ipc::CellAt::of(self.layout().current_cell(), self.layout().grid()),
             size: Some(self.layout().grid().into()),
             focused_window: self.layout().active_window().map(window_id),
             animating: self.is_animating(),

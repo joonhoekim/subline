@@ -498,7 +498,8 @@ graph TB
 | 뜻 | 쓸 이름 |
 | --- | --- |
 | 번호 붙은 격자 | **Grid** (`Grids`) |
-| 격자의 칸 | **Cell** (IPC `cells`, 바인딩 `cell:N`, 설정 `[grid]`). 워크스페이스라고 부르지 않는다 |
+| 격자의 칸 | **Cell** (IPC `cells`, 바인딩 `cell:x,y`, 설정 `[grid]`). 워크스페이스라고 부르지 않는다 |
+| 칸의 자리 | **CellAt**: 가운데 칸에서의 열(x, 오른쪽이 +)과 줄(y, 위가 +). `subline_layout::cell_at`, 칸의 차례(index)와 오가는 것은 `CellAt::of`와 `index` |
 | 지금 보고 있는 칸 | **current cell**, 지금 칸 (`current_cell`, `go_to_cell`) |
 | 칸을 나눠 가진 자리 하나 | **Tile** (`Window`나 `Coming`). 창을 말할 때만 window. 배치 모델의 `windows()`는 타일을 뜻한다 |
 | 열린 앱의 창이 올 타일 | **Coming**, 그 위의 그림은 card |

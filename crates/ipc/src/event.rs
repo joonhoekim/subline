@@ -26,9 +26,9 @@ pub enum Event {
     WindowClosed {
         id: u64,
     },
-    /// `cell`: the focused display's current cell's number, from 1.
+    /// `cell`: where the focused display's current cell is.
     FocusChanged {
-        cell: usize,
+        cell: crate::CellAt,
         window: Option<u64>,
     },
     SwipeEnded {

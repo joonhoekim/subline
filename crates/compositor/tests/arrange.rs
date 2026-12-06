@@ -5,8 +5,10 @@ mod common;
 
 use std::{fs, sync::atomic::Ordering};
 
-use common::{Compositor, client::TestWindow, wait_for};
-use subline_ipc::{ArrangedCell, ArrangedGrid, ArrangedWindow, Arrangement, Request, Response};
+use common::{Compositor, at, client::TestWindow, wait_for};
+use subline_ipc::{
+    ArrangedCell, ArrangedGrid, ArrangedWindow, Arrangement, CellAt, Request, Response,
+};
 
 fn layout(c: &Compositor) -> Arrangement {
     match c.send(Request::Layout { grid: None }) {
@@ -29,9 +31,9 @@ fn by_id(id: u64) -> ArrangedWindow {
     }
 }
 
-fn cell(number: usize, windows: Vec<ArrangedWindow>) -> ArrangedCell {
+fn cell(at: CellAt, windows: Vec<ArrangedWindow>) -> ArrangedCell {
     ArrangedCell {
-        number,
+        at,
         windows,
         ..ArrangedCell::default()
     }
@@ -46,14 +48,14 @@ fn grid(number: usize, cells: Vec<ArrangedCell>) -> ArrangedGrid {
 }
 
 /// Each grid's cells with their windows' ids, as `layout` tells them.
-fn places(doc: &Arrangement) -> Vec<(usize, usize, Vec<u64>)> {
+fn places(doc: &Arrangement) -> Vec<(usize, CellAt, Vec<u64>)> {
     doc.grids
         .iter()
         .flat_map(|g| {
             g.cells.iter().filter(|c| !c.windows.is_empty()).map(|c| {
                 (
                     g.number,
-                    c.number,
+                    c.at,
                     c.windows.iter().filter_map(|w| w.id).collect(),
                 )
             })
@@ -61,25 +63,28 @@ fn places(doc: &Arrangement) -> Vec<(usize, usize, Vec<u64>)> {
         .collect()
 }
 
-/// Two windows: a in the middle cell, b in cell 6, the view back on the middle with a.
+/// Two windows: a in the middle cell, b right of it, the view back on the middle with a.
 fn two(c: &Compositor) -> (Vec<TestWindow>, u64, u64) {
     let a = c.open("test.a", 0xff303030);
-    c.send(Request::cell(6));
+    c.send(Request::cell(1, 0));
     let b = c.open("test.b", 0xff606060);
-    c.send(Request::cell(5));
+    c.send(Request::cell(0, 0));
     c.wait_still();
     (vec![a, b], c.window_id("test.a"), c.window_id("test.b"))
 }
 
 #[test]
-fn layout_tells_each_grid_counted_from_one() {
+fn layout_tells_each_grid_and_where_its_cells_are() {
     let c = Compositor::start("1520x952");
     let (_w, a, b) = two(&c);
     let doc = layout(&c);
     assert!(doc.revision.is_some());
-    assert_eq!(places(&doc), [(1, 5, vec![a]), (1, 6, vec![b])]);
+    assert_eq!(
+        places(&doc),
+        [(1, at(0, 0), vec![a]), (1, at(1, 0), vec![b])]
+    );
     let g = &doc.grids[0];
-    assert_eq!((g.size, g.current), (Some([3, 3]), Some(5)));
+    assert_eq!((g.size, g.current), (Some([3, 3]), Some(at(0, 0))));
     let window = &g.cells[0].windows[0];
     assert_eq!(window.app_id.as_deref(), Some("test.a"));
     assert!(window.pid.is_some());
@@ -99,16 +104,19 @@ fn arrange_moves_windows_and_leaves_the_view_and_the_keyboard() {
         Arrangement {
             revision,
             grids: vec![
-                grid(1, vec![cell(5, vec![by_id(a)])]),
-                grid(2, vec![cell(1, vec![by_id(b)])]),
+                grid(1, vec![cell(at(0, 0), vec![by_id(a)])]),
+                grid(2, vec![cell(at(-1, 1), vec![by_id(b)])]),
             ],
         },
     )
     .unwrap();
-    assert_eq!(places(&done), [(1, 5, vec![a]), (2, 1, vec![b])]);
+    assert_eq!(
+        places(&done),
+        [(1, at(0, 0), vec![a]), (2, at(-1, 1), vec![b])]
+    );
     assert_eq!(places(&layout(&c)), places(&done));
     let state = c.state();
-    assert_eq!((state.grid, state.cell), (1, 5), "the view stays");
+    assert_eq!((state.grid, state.cell), (1, at(0, 0)), "the view stays");
     assert_eq!(
         c.focused_app().as_deref(),
         Some("test.a"),
@@ -125,7 +133,7 @@ fn arrange_moves_windows_and_leaves_the_view_and_the_keyboard() {
         [[grids]]
         number = 1
         [[grids.cells]]
-        number = 5
+        at = [0, 0]
         tiles = {{ split = {{ ratio = 0.25, first = "leaf", second = "leaf" }} }}
         [[grids.cells.windows]]
         id = {b}
@@ -156,11 +164,11 @@ fn arrange_moves_windows_and_leaves_the_view_and_the_keyboard() {
     let mut bigger = layout(&c);
     bigger.grids.retain(|g| g.number == 1);
     bigger.grids[0].size = Some([5, 5]);
-    bigger.grids[0].cells[0].number = 13;
+    bigger.grids[0].cells[0].at = at(0, 0);
     arrange(&c, bigger).unwrap();
     c.wait_still();
     let state = c.state();
-    assert_eq!((state.cells.len(), state.cell), (25, 13));
+    assert_eq!((state.cells.len(), state.cell), (25, at(0, 0)));
     assert_eq!(c.focused_app().as_deref(), Some("test.a"));
 }
 
@@ -177,28 +185,34 @@ fn a_document_that_does_not_fit_changes_nothing() {
     refused(
         Arrangement {
             revision: None,
-            grids: vec![grid(1, vec![cell(5, vec![by_id(a)])])],
+            grids: vec![grid(1, vec![cell(at(0, 0), vec![by_id(a)])])],
         },
         &format!("window {b} is in grid 1"),
     );
     refused(
         Arrangement {
             revision: None,
-            grids: vec![grid(1, vec![cell(10, vec![by_id(a), by_id(b)])])],
+            grids: vec![grid(1, vec![cell(at(2, 0), vec![by_id(a), by_id(b)])])],
         },
-        "the grid has 9 cells",
+        "the grid is 3 by 3",
     );
     refused(
         Arrangement {
             revision: None,
-            grids: vec![grid(1, vec![cell(1, vec![by_id(a), by_id(a), by_id(b)])])],
+            grids: vec![grid(
+                1,
+                vec![cell(at(-1, 1), vec![by_id(a), by_id(a), by_id(b)])],
+            )],
         },
         "twice",
     );
     refused(
         Arrangement {
             revision: None,
-            grids: vec![grid(1, vec![cell(1, vec![by_id(a), by_id(b), by_id(99)])])],
+            grids: vec![grid(
+                1,
+                vec![cell(at(-1, 1), vec![by_id(a), by_id(b), by_id(99)])],
+            )],
         },
         "no window 99",
     );
@@ -207,14 +221,14 @@ fn a_document_that_does_not_fit_changes_nothing() {
         revision: None,
         grids: vec![ArrangedGrid {
             size: Some(size),
-            ..grid(1, vec![cell(5, vec![by_id(a), by_id(b)])])
+            ..grid(1, vec![cell(at(0, 0), vec![by_id(a), by_id(b)])])
         }],
     };
     refused(sized([2, 2]), "a side is odd");
     refused(sized([3, 11]), "a side is odd");
     let shaped = |tiles: &str, active: usize| {
         let mut doc = Arrangement::read(&format!(
-            "[[grids]]\nnumber = 1\n[[grids.cells]]\nnumber = 5\nactive = {active}\ntiles = {tiles}\n\
+            "[[grids]]\nnumber = 1\n[[grids.cells]]\nat = [0, 0]\nactive = {active}\ntiles = {tiles}\n\
              [[grids.cells.windows]]\nid = {a}\n[[grids.cells.windows]]\nid = {b}\n"
         ))
         .unwrap();
@@ -248,7 +262,7 @@ fn refused_after_change(c: &Compositor, revision: Option<u64>, a: u64, b: u64) {
         c,
         Arrangement {
             revision,
-            grids: vec![grid(1, vec![cell(1, vec![by_id(a), by_id(b)])])],
+            grids: vec![grid(1, vec![cell(at(-1, 1), vec![by_id(a), by_id(b)])])],
         },
     )
     .unwrap_err();
@@ -273,7 +287,7 @@ fn a_window_to_open_has_its_tile_at_once_by_the_id_it_will_have() {
             grids: vec![grid(
                 1,
                 vec![cell(
-                    5,
+                    at(0, 0),
                     vec![
                         by_id(id),
                         ArrangedWindow {
@@ -295,7 +309,7 @@ fn a_window_to_open_has_its_tile_at_once_by_the_id_it_will_have() {
             &c,
             Arrangement {
                 revision: None,
-                grids: vec![grid(1, vec![cell(5, vec![by_id(id)])])],
+                grids: vec![grid(1, vec![cell(at(0, 0), vec![by_id(id)])])],
             },
         )
         .is_err(),
@@ -339,7 +353,7 @@ fn a_programs_other_windows_start_together_once_its_windows_stop_coming() {
             revision: None,
             grids: vec![grid(
                 1,
-                vec![cell(5, vec![to_open(), to_open(), to_open()])],
+                vec![cell(at(0, 0), vec![to_open(), to_open(), to_open()])],
             )],
         },
     )

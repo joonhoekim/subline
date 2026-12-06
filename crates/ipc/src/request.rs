@@ -8,11 +8,12 @@ use crate::{Action, PadLogCommand, PerfCommand};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Place {
-    /// Grid `grid`'s cell `cell`, else the cell the grid is on; a grid there is not yet is made.
+    /// Grid `grid`'s cell at `cell`, else the cell the grid is on; a grid there is not yet is
+    /// made.
     Cell {
         grid: usize,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        cell: Option<usize>,
+        cell: Option<crate::CellAt>,
     },
     /// The drawer of edge zone `zone`, as `left.bottom`.
     Drawer { zone: String },
@@ -24,9 +25,9 @@ impl Request {
         Self::Perform(action.name().to_owned())
     }
 
-    /// Goes to cell `n`, counted from 1, as `cell:<n>` does.
-    pub fn cell(n: usize) -> Self {
-        Self::Perform(format!("cell:{n}"))
+    /// Goes to the cell at `x,y`, as `cell:<x>,<y>` does.
+    pub fn cell(x: i32, y: i32) -> Self {
+        Self::Perform(format!("cell:{x},{y}"))
     }
 
     /// Shows grid `n`, counted from 1, on the focused display, as `grid:<n>` does.

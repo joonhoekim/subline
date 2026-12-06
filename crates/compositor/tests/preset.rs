@@ -55,7 +55,7 @@ fn a_saved_grid_comes_back_in_its_cells() {
         .envs(&[("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)])
         .start();
     let a = open(&c, "test.a");
-    c.send(Request::cell(6));
+    c.send(Request::cell(1, 0));
     let b = open(&c, "test.b");
     let before = cells(&c);
     assert_eq!(before.len(), 2);
@@ -76,11 +76,11 @@ fn a_saved_grid_comes_back_in_its_cells() {
         "{text}"
     );
     let doc = subline_ipc::Arrangement::read(&text).unwrap();
-    let numbers: Vec<usize> = doc.grids[0].cells.iter().map(|c| c.number).collect();
+    let places: Vec<subline_ipc::CellAt> = doc.grids[0].cells.iter().map(|c| c.at).collect();
     assert_eq!(
-        numbers,
-        [5, 6],
-        "an arrangement document, its cells counted from 1"
+        places,
+        [common::at(0, 0), common::at(1, 0)],
+        "an arrangement document, its cells where they are"
     );
     assert!(
         doc.grids[0].cells[0].windows.iter().all(|w| w.id.is_none()),

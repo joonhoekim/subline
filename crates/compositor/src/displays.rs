@@ -1357,7 +1357,10 @@ impl Subline {
                 subline_ipc::DisplayGrid {
                     output: self.displays.list[i].output.name(),
                     grid: grid + 1,
-                    cell: self.grids.get(grid).current_cell() + 1,
+                    cell: subline_ipc::CellAt::of(
+                        self.grids.get(grid).current_cell(),
+                        self.grids.get(grid).grid(),
+                    ),
                     focused: Some(i) == current,
                     view: Some(self.displays.list[i].desk.shell.view),
                     whole: self.displays.list[i].desk.shell.whole,
@@ -1429,7 +1432,7 @@ impl Subline {
                         .owner_of_grid(g)
                         .map(|i| self.displays.list[i].output.name()),
                     shown: self.display_of_grid(g).is_some(),
-                    cell: layout.current_cell() + 1,
+                    cell: subline_ipc::CellAt::of(layout.current_cell(), layout.grid()),
                     windows: layout.windows().map(crate::state::window_id).collect(),
                     size: Some(layout.grid().into()),
                 }

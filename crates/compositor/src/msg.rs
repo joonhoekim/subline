@@ -18,14 +18,14 @@ const USAGE: &[Line] = &[
     Line { commands: &["help [--json]"], about: "this; --json: the usage and the actions for a program to read" },
     Line { commands: &["schema"], about: "the arrangement document's fields, for a program to read" },
     Line { commands: &["version", "state", "bindings", "events", "outputs", "screenshot [--shown] <file.png> [display]", "replay <trace.jsonl>"], about: "" },
-    Line { commands: &["perform <action|cell:N|grid:N|send-to-grid:N|drawer[:zone|:terminal[:command]|:files|:browser|:spawn:command]|terminal:command|files|browser|spawn:command>", "drawer <n>", "drawer-button <n> take-out|maximize|hide|close"], about: "what a key bound to that does; a drawer of the state out or away, a button of its bar" },
+    Line { commands: &["perform <action|cell:X,Y|grid:N|send-to-grid:N|drawer[:zone|:terminal[:command]|:files|:browser|:spawn:command]|terminal:command|files|browser|spawn:command>", "drawer <n>", "drawer-button <n> take-out|maximize|hide|close"], about: "what a key bound to that does; a drawer of the state out or away, a button of its bar" },
     Line { commands: &["output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]"], about: "" },
     Line { commands: &["perf on|off|status|reset|dump [file.jsonl]|overlay on|off"], about: "" },
     Line { commands: &["mem [--json]"], about: "where the compositor's memory is, now" },
     Line { commands: &["pad-log on|off|status|dump [file.jsonl]"], about: "the scrolls going on at the touchpad's edge" },
     Line { commands: &["layout [--grid N]"], about: "the arrangement document of every grid or one, with its revision" },
     Line { commands: &["arrange <file>|-"], about: "the grids a document holds laid out as it says, at once or not at all; TOML, or JSON from {" },
-    Line { commands: &["open <terminal[:command]|files|browser|spawn:command> [place]", "move-window <id> <place>", "attention <id>"], about: "place: --grid N [--cell M] or --drawer <zone>; open prints the window's id to be" },
+    Line { commands: &["open <terminal[:command]|files|browser|spawn:command> [place]", "move-window <id> <place>", "attention <id>"], about: "place: --grid N [--cell X,Y] or --drawer <zone>, the middle cell 0,0 and y upward; open prints the window's id to be" },
     Line { commands: &["preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>|mv <name> <new name>"], about: "grid arrangements kept by name" },
     Line { commands: &["inputs", "home-apps", "home-menu", "home-buttons", "home-found", "close-window <id>", "focus-window <id>", "screen on|off", "sensor normal|left-up|bottom-up|right-up", "rotation-lock on|off|toggle", "switch lid|tablet-mode on|off", "light <lux>", "backlight [value]", "input-pad on|off"], about: "" },
     Line { commands: &["restart [binary]"], about: "waits until the restarted compositor answers; into another binary if given" },
@@ -58,7 +58,7 @@ fn usage_text() -> String {
     lines.join("\n")
 }
 
-/// `--grid N [--cell M]` or `--drawer <zone>`, or nothing.
+/// `--grid N [--cell X,Y]` or `--drawer <zone>`, or nothing.
 fn place(rest: &[String]) -> Option<Option<subline_ipc::Place>> {
     use subline_ipc::Place;
     Some(match rest {
@@ -69,7 +69,7 @@ fn place(rest: &[String]) -> Option<Option<subline_ipc::Place>> {
         }),
         [g, n, c, m] if g == "--grid" && c == "--cell" => Some(Place::Cell {
             grid: n.parse().ok()?,
-            cell: Some(m.parse().ok()?),
+            cell: Some(subline_ipc::CellAt::parse(m)?),
         }),
         [d, zone] if d == "--drawer" => Some(Place::Drawer { zone: zone.clone() }),
         _ => return None,
@@ -158,7 +158,7 @@ fn schema_json() -> serde_json::Value {
                 "number": 2,
                 "size": [3, 3],
                 "cells": [{
-                    "number": 5,
+                    "at": [0, 0],
                     "tiles": { "split": { "ratio": 0.5, "first": "leaf", "second": "leaf" } },
                     "windows": [{ "id": 12 }, { "app_id": "org.gnome.Console", "command": "kgx", "cwd": "/home/me/project" }],
                 }],
@@ -1142,12 +1142,12 @@ mod tests {
                 }),
             ),
             (
-                "open spawn:foot --grid 2 --cell 5",
+                "open spawn:foot --grid 2 --cell 0,0",
                 send(Request::Open {
                     opens: "spawn:foot".into(),
                     place: Some(subline_ipc::Place::Cell {
                         grid: 2,
-                        cell: Some(5),
+                        cell: Some(subline_ipc::CellAt::MIDDLE),
                     }),
                 }),
             ),

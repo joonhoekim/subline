@@ -3,7 +3,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::Compositor;
-use subline_ipc::{Event, Request, Response, Socket};
+use subline_ipc::{CellAt, Event, Request, Response, Socket};
 
 #[test]
 fn a_subscriber_that_never_reads_holds_nobody_up() {
@@ -20,7 +20,7 @@ fn a_subscriber_that_never_reads_holds_nobody_up() {
     let mut reader = subscribe();
     let start = Instant::now();
     for i in 0..60 {
-        compositor.send(Request::cell(1 + i % 2));
+        compositor.send(Request::cell(i % 2 - 1, 1));
     }
     assert!(
         start.elapsed() < Duration::from_secs(20),
@@ -47,8 +47,8 @@ fn a_second_subscription_does_not_double_the_events() {
             Ok(Response::Handled)
         );
     }
-    for cell in [2, 1, 2] {
-        compositor.send(Request::cell(cell));
+    for x in [0, -1, 0] {
+        compositor.send(Request::cell(x, 1));
     }
     let mut cells = Vec::new();
     while cells.len() < 3 {
@@ -56,7 +56,11 @@ fn a_second_subscription_does_not_double_the_events() {
             cells.push(cell);
         }
     }
-    assert_eq!(cells, [2, 1, 2], "counted from 1");
+    assert_eq!(
+        cells,
+        [CellAt::new(0, 1), CellAt::new(-1, 1), CellAt::new(0, 1)],
+        "where they are"
+    );
 }
 
 /// A window is told with its place when it opens, and again when its place or title changes; a
@@ -86,14 +90,14 @@ fn a_windows_place_and_title_and_a_launch_that_ends_are_told() {
         place,
         Some(Place::Cell {
             grid: 1,
-            cell: Some(5)
+            cell: Some(CellAt::MIDDLE)
         })
     );
     compositor.send(Request::MoveWindow {
         id,
         place: Place::Cell {
             grid: 1,
-            cell: Some(2),
+            cell: Some(CellAt::new(0, 1)),
         },
     });
     let changed = next(&|e| matches!(e, Event::WindowChanged { .. }));
@@ -103,7 +107,7 @@ fn a_windows_place_and_title_and_a_launch_that_ends_are_told() {
             window: window.clone(),
             place: Some(Place::Cell {
                 grid: 1,
-                cell: Some(2)
+                cell: Some(CellAt::new(0, 1))
             }),
         }
     );
@@ -146,7 +150,7 @@ fn a_window_from_before_the_subscription_is_told_when_it_moves() {
         id,
         place: Place::Cell {
             grid: 1,
-            cell: Some(1),
+            cell: Some(CellAt::new(-1, 1)),
         },
     });
     loop {
@@ -156,7 +160,7 @@ fn a_window_from_before_the_subscription_is_told_when_it_moves() {
                 place,
                 Some(Place::Cell {
                     grid: 1,
-                    cell: Some(1)
+                    cell: Some(CellAt::new(-1, 1))
                 })
             );
             break;

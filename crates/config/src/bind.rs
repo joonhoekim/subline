@@ -62,8 +62,8 @@ impl fmt::Display for Opens {
 pub enum Bound {
     Action(Action),
     Spawn(String),
-    /// A cell of the grid at hand, 1-based (`cell:<n>`).
-    Cell(usize),
+    /// A cell of the grid at hand, by where it is (`cell:<x>,<y>`, the middle cell `0,0`).
+    Cell(subline_layout::CellAt),
     /// A grid on the focused display, 1-based.
     Grid(usize),
     /// The focused window to a grid, 1-based.
@@ -95,8 +95,8 @@ impl Bound {
                 .and_then(|n| n.trim().parse().ok())
                 .filter(|&n: &usize| n >= 1)
         };
-        if text.starts_with("cell:") {
-            return numbered("cell:").map(Self::Cell);
+        if let Some(at) = text.strip_prefix("cell:") {
+            return subline_layout::CellAt::parse(at).map(Self::Cell);
         }
         if text.starts_with("grid:") {
             return numbered("grid:").map(Self::Grid);
@@ -129,7 +129,7 @@ impl fmt::Display for Bound {
         match self {
             Self::Action(action) => f.write_str(action.name()),
             Self::Spawn(command) => write!(f, "spawn:{command}"),
-            Self::Cell(n) => write!(f, "cell:{n}"),
+            Self::Cell(at) => write!(f, "cell:{at}"),
             Self::Grid(n) => write!(f, "grid:{n}"),
             Self::SendToGrid(n) => write!(f, "send-to-grid:{n}"),
             Self::Open(opens) => write!(f, "{opens}"),
@@ -216,7 +216,8 @@ mod tests {
         for text in [
             "focus-left",
             "spawn:foot -e htop",
-            "cell:3",
+            "cell:-1,1",
+            "cell:0,0",
             "grid:2",
             "send-to-grid:9",
             "terminal",
@@ -258,7 +259,8 @@ mod tests {
             Some(Bound::Open(Opens::Terminal("htop".into())))
         );
         for text in [
-            "cell:0",
+            "cell:3",
+            "cell:x,1",
             "grid:x",
             "send-to-grid:",
             "drawer:1",

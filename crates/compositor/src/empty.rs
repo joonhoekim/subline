@@ -109,9 +109,12 @@ pub fn applies(view: View, layout: &TileLayout, content: Content) -> bool {
     view == View::Home && at_rest(layout) && content != Content::Home
 }
 
-/// Cell `index` by its number, as Mod+number counts.
-pub fn cell_name(index: usize) -> String {
-    tr!("empty-cell", n = index + 1)
+/// Cell `index` of a grid of `size` by where it is, as `cell:<x>,<y>` names it.
+pub fn cell_name(index: usize, size: (usize, usize)) -> String {
+    tr!(
+        "empty-cell",
+        at = subline_ipc::CellAt::of(index, size).to_string()
+    )
 }
 
 /// Where a tap on the cover brings home up.
@@ -228,7 +231,7 @@ impl Empty {
             text: cx.settings.number("appearance.text_scale").to_bits(),
             clock: crate::time::clock(),
             date: crate::time::date(),
-            name: cell_name(index),
+            name: cell_name(index, (rows, columns)),
             place,
             touch: cx.touch,
             band: cx.band,

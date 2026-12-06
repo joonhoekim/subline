@@ -179,8 +179,11 @@ impl<W: PartialEq + Clone> Session<W> {
             if let Some([rows, columns]) = grid.size {
                 grids.get_mut(g).set_grid(rows, columns);
             }
-            if last && let Some(current) = grid.current {
-                grids.get_mut(g).go_to_cell(current.saturating_sub(1));
+            if last
+                && let Some(current) = grid.current
+                && let Some(cell) = current.index(grids.get(g).grid())
+            {
+                grids.get_mut(g).go_to_cell(cell);
             }
         }
     }
@@ -387,6 +390,7 @@ pub fn program(command: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CellAt;
 
     /// Nine numbers, each with a layout of one row of three cells and maybe a home.
     struct Numbered(Vec<(Layout<u32>, Option<String>)>);
@@ -462,13 +466,14 @@ mod tests {
         );
         assert_eq!(saved.displays[0].grid, 1, "counted from 1");
         let grid = &saved.arrangement.grids[0];
-        assert_eq!((grid.number, grid.current), (1, Some(3)));
-        let cells: Vec<(usize, usize)> = grid
-            .cells
-            .iter()
-            .map(|c| (c.number, c.windows.len()))
-            .collect();
-        assert_eq!(cells, [(1, 1), (3, 1)], "a window with no app is not saved");
+        assert_eq!((grid.number, grid.current), (1, Some(CellAt::new(1, 0))));
+        let cells: Vec<(CellAt, usize)> =
+            grid.cells.iter().map(|c| (c.at, c.windows.len())).collect();
+        assert_eq!(
+            cells,
+            [(CellAt::new(-1, 0), 1), (CellAt::new(1, 0), 1)],
+            "a window with no app is not saved"
+        );
         assert!(
             grid.cells
                 .iter()
@@ -483,7 +488,7 @@ mod tests {
     #[test]
     fn grids_go_home_at_their_size_and_on_their_cell_when_the_last_is_kept() {
         let saved = Saved::read(
-            r#"{"arrangement":{"grids":[{"number":2,"size":[2,2],"current":4}]},
+            r#"{"arrangement":{"grids":[{"number":2,"size":[2,2],"current":[0,0]}]},
                 "homes":[{"grid":2,"display":"Dell"}]}"#,
         )
         .unwrap();

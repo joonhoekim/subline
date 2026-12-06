@@ -16,9 +16,10 @@ subline은 창을 격자의 칸에 타일로 놓는 Wayland 컴포지터다. 너
 
 ## 셈
 
-- 격자, 칸, 창의 차례는 모두 1부터 센다.
-- 격자의 행과 열은 1부터 9까지의 홀수다. 칸 번호는 행 순서로 센다: `(행-1)*열 + 열번호`. 3x3의 가운데는 5, 5x5의 가운데는 13이다.
-- 자리는 `--grid N [--cell M]` 또는 `--drawer <구역>`(`left.bottom`처럼)이다. 칸을 빼면 그 격자가 있는 칸이다.
+- 격자의 번호와 칸 안의 창의 차례는 1부터 센다.
+- 칸은 자리로 부른다: 가운데 칸이 `0,0`, x는 오른쪽, y는 위로 커진다. 3x3의 왼쪽 위는 `-1,1`, 오른쪽 아래는 `1,-1`이다. 격자의 행과 열은 1부터 9까지의 홀수라 가운데가 늘 있다.
+- CLI와 바인딩에서는 `x,y`, 배치 문서(JSON, TOML)에서는 `[x, y]`로 쓴다.
+- 자리는 `--grid N [--cell x,y]` 또는 `--drawer <구역>`(`left.bottom`처럼)이다. 칸을 빼면 그 격자가 있는 칸이다.
 
 ## 지켜야 할 것
 
@@ -42,17 +43,17 @@ subline은 창을 격자의 칸에 타일로 놓는 Wayland 컴포지터다. 너
 
 ```sh
 subline msg events > /tmp/subline-events.jsonl &   # 한 줄에 JSON 이벤트 하나
-id=$(subline msg open "terminal:less /tmp/report.md" --grid 2 --cell 5)
+id=$(subline msg open "terminal:less /tmp/report.md" --grid 2 --cell 0,0)
 ```
 
 - `open`은 창이 받을 id를 바로 낸다. 칸에는 기다리는 타일이 먼저 깔린다.
-- 창이 오면 `{"window-opened":{"window":{"id":<id>,...},"place":{"cell":{"grid":2,"cell":5}}}}`가 온다.
+- 창이 오면 `{"window-opened":{"window":{"id":<id>,...},"place":{"cell":{"grid":2,"cell":[0,0]}}}}`가 온다.
 - 오지 않으면 `{"launch-ended":{"id":<id>,"outcome":"timed-out"|"failed"|"closed"|"raised"}}`가 온다. `closed`는 사용자가 기다리는 타일을 닫은 것, `raised`는 앱이 새 창 대신 이미 있던 창을 앞으로 불러온 것이다.
 - 창이 옮겨지거나 제목이 바뀌면 `window-changed`, 닫히면 `window-closed`.
 - 다 띄웠으면 `subline msg attention <id>`로 사용자에게 알린다.
 - 볼일이 끝나면 구독(`events`)을 끈다.
 
-이미 있는 창을 보여 줄 자리로 옮길 때는 `subline msg move-window <id> --grid N --cell M`이다.
+이미 있는 창을 보여 줄 자리로 옮길 때는 `subline msg move-window <id> --grid N --cell x,y`이다.
 
 ## 보이는 것 확인하기
 

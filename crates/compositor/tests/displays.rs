@@ -3,10 +3,10 @@ mod common;
 use std::sync::atomic::Ordering;
 
 use common::{Compositor, client::TestWindow, wait_for};
-use subline_ipc::{Action, PerfCommand, Request, Response, Socket, View};
+use subline_ipc::{Action, CellAt, PerfCommand, Request, Response, Socket, View};
 
 /// Each cell's windows and tiles, and the active cell, of the focused display's grid.
-fn cells(compositor: &Compositor) -> (Vec<Vec<(u64, Option<[i32; 4]>)>>, usize) {
+fn cells(compositor: &Compositor) -> (Vec<Vec<(u64, Option<[i32; 4]>)>>, CellAt) {
     let state = compositor.state();
     (
         state
@@ -444,7 +444,7 @@ fn one_display_makes_grids_as_they_are_called() {
     let state = compositor.state();
     assert_eq!(
         (state.grid, state.cell),
-        (2, 5),
+        (2, CellAt::MIDDLE),
         "grid 2 made, on its middle cell"
     );
     assert_eq!(state.view, View::Home, "nothing open there");
@@ -458,7 +458,7 @@ fn one_display_makes_grids_as_they_are_called() {
     let state = compositor.state();
     assert_eq!(
         (state.grid, state.cell, state.view),
-        (1, 5, View::Cell),
+        (1, CellAt::MIDDLE, View::Cell),
         "grid 1 as it was left"
     );
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));

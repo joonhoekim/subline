@@ -15,7 +15,7 @@ use subline_config::{
     edit_binding, same_combo,
 };
 use subline_i18n::tr;
-use subline_ipc::{Request, Response};
+use subline_ipc::{CellAt, Request, Response};
 
 use crate::{
     file::Shared,
@@ -65,6 +65,8 @@ enum Takes {
     Nothing,
     Command,
     Number,
+    /// A cell's x and y.
+    Place,
 }
 
 /// An entry of the dialog's action list: a named action, or one that takes a command or a
@@ -170,14 +172,18 @@ impl Entry {
     fn takes(self) -> Takes {
         match self {
             Entry::Spawn | Entry::TerminalRun | Entry::Drawer => Takes::Command,
-            Entry::Cell | Entry::Grid | Entry::SendToGrid => Takes::Number,
+            Entry::Cell => Takes::Place,
+            Entry::Grid | Entry::SendToGrid => Takes::Number,
             Entry::Action(_) | Entry::Files | Entry::Browser | Entry::Unbind => Takes::Nothing,
         }
     }
 }
 
-/// The highest number the dialog takes for a cell or a grid.
+/// The highest number the dialog takes for a grid.
 const PLACES: usize = 20;
+
+/// The farthest a cell is from the middle one, either way.
+const REACH: i32 = (subline_config::MAX_GRID_SIDE / 2) as i32;
 
 /// What is opened, in words; a command stands for itself.
 fn opens_label(opens: &Opens) -> String {
@@ -199,7 +205,7 @@ fn label(bound: &Bound) -> String {
     match bound {
         Bound::Action(action) => action.label(),
         Bound::Spawn(command) => tr!("keys-spawn", command = command.as_str()),
-        Bound::Cell(n) => tr!("keys-cell", n = *n),
+        Bound::Cell(at) => tr!("keys-cell", at = at.to_string()),
         Bound::Grid(n) => tr!("keys-grid", n = *n),
         Bound::SendToGrid(n) => tr!("keys-send-to-grid", n = *n),
         Bound::Open(opens) => opens_label(opens),
@@ -231,15 +237,16 @@ fn command_text(bound: &Bound) -> String {
     }
 }
 
-/// What `entry` of the dialog's action list binds with `command` in the command row and
-/// `number` in the number row; none while the command is missing or not understood.
-fn picked(entry: Entry, command: &str, number: usize) -> Option<Bound> {
+/// What `entry` of the dialog's action list binds with `command` in the command row, `number`
+/// in the number row and `at` in the cell's rows; none while the command is missing or not
+/// understood.
+fn picked(entry: Entry, command: &str, number: usize, at: CellAt) -> Option<Bound> {
     let command = command.trim();
     let needed = || (!command.is_empty()).then(|| command.to_owned());
     match entry {
         Entry::Action(action) => Some(Bound::Action(action)),
         Entry::Spawn => needed().map(Bound::Spawn),
-        Entry::Cell => Some(Bound::Cell(number)),
+        Entry::Cell => Some(Bound::Cell(at)),
         Entry::Grid => Some(Bound::Grid(number)),
         Entry::SendToGrid => Some(Bound::SendToGrid(number)),
         Entry::Drawer if command.is_empty() => Some(Bound::Drawer(Opens::Nothing)),
@@ -258,7 +265,9 @@ fn place(action: &str, entries: &[Entry]) -> (usize, usize) {
     };
     let at = entries.iter().position(|e| *e == Entry::of(&bound));
     let number = match bound {
-        Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) => n,
+        Bound::Grid(n) | Bound::SendToGrid(n) => n,
+        // Row by row from the top left.
+        Bound::Cell(cell) => ((REACH - cell.y) * (2 * REACH + 1) + cell.x + REACH).max(0) as usize,
         _ => 0,
     };
     (at.unwrap_or(entries.len()), number)
@@ -944,6 +953,8 @@ struct BindingDialog {
     action_shown: gtk::Label,
     command_row: adw::EntryRow,
     number_row: adw::SpinRow,
+    x_row: adw::SpinRow,
+    y_row: adw::SpinRow,
     status: gtk::Label,
     /// The modifiers held while recording, before the key comes.
     partial: RefCell<Option<String>>,
@@ -988,6 +999,15 @@ impl BindingDialog {
         number_row.set_title(&tr!("keys-number"));
         number_row.set_focus_on_click(false);
         list.append(&number_row);
+        let side = |title: String| {
+            let row = adw::SpinRow::with_range(-REACH as f64, REACH as f64, 1.0);
+            row.set_title(&title);
+            row.set_focus_on_click(false);
+            list.append(&row);
+            row
+        };
+        let x_row = side(tr!("keys-cell-x"));
+        let y_row = side(tr!("keys-cell-y"));
         body.append(&list);
         let status = gtk::Label::new(None);
         status.set_wrap(true);
@@ -999,8 +1019,13 @@ impl BindingDialog {
             .and_then(Bound::parse)
             .unwrap_or(Bound::Spawn(String::new()));
         command_row.set_text(&command_text(&start));
-        if let Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) = &start {
-            number_row.set_value(*n as f64);
+        match &start {
+            Bound::Grid(n) | Bound::SendToGrid(n) => number_row.set_value(*n as f64),
+            Bound::Cell(at) => {
+                x_row.set_value(at.x as f64);
+                y_row.set_value(at.y as f64);
+            }
+            _ => {}
         }
 
         dialog.add_response("cancel", &tr!("ui-cancel"));
@@ -1027,6 +1052,8 @@ impl BindingDialog {
             action_shown,
             command_row,
             number_row,
+            x_row,
+            y_row,
             status,
             partial: RefCell::default(),
         });
@@ -1063,6 +1090,10 @@ impl BindingDialog {
         {
             let validate = validate.clone();
             self.number_row.connect_value_notify(move |_| validate());
+        }
+        for row in [&self.x_row, &self.y_row] {
+            let validate = validate.clone();
+            row.connect_value_notify(move |_| validate());
         }
         {
             let validate = validate.clone();
@@ -1170,6 +1201,7 @@ impl BindingDialog {
             self.entry.get(),
             &self.command_row.text(),
             self.number_row.value() as usize,
+            CellAt::new(self.x_row.value() as i32, self.y_row.value() as i32),
         )
     }
 
@@ -1186,6 +1218,8 @@ impl BindingDialog {
             tr!("keys-command")
         });
         self.number_row.set_visible(entry.takes() == Takes::Number);
+        self.x_row.set_visible(entry.takes() == Takes::Place);
+        self.y_row.set_visible(entry.takes() == Takes::Place);
         let checked = check(&self.combo_row.text(), known_key);
         let text = self.combo_row.text();
         self.shown.set_text(
@@ -1306,13 +1340,17 @@ mod tests {
     fn actions_are_named_and_listed() {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
             assert_eq!(action_label("spawn:foot"), "실행: foot");
-            assert_eq!(action_label("cell:2"), "칸 2로");
+            assert_eq!(action_label("cell:-1,0"), "칸 (-1,0)로");
             assert_eq!(action_label("fly"), "모르는 동작 (fly)");
         });
         subline_i18n::with_lang(subline_i18n::Lang::En, || {
-            assert_eq!(action_label("cell:2"), "Go to cell 2")
+            assert_eq!(action_label("cell:-1,0"), "Go to cell (-1,0)")
         });
-        assert_eq!(picked(Entry::Spawn, " ", 1), None, "a command is needed");
+        assert_eq!(
+            picked(Entry::Spawn, " ", 1, CellAt::MIDDLE),
+            None,
+            "a command is needed"
+        );
         let entries = Entry::all();
         assert_eq!(entries.len(), Action::ALL.len() + Entry::UNNAMED.len());
         for entry in Action::ALL
@@ -1388,7 +1426,7 @@ mod tests {
             "toggle-drawer",
             "send-to-drawer",
             "spawn:foot -e htop",
-            "cell:3",
+            "cell:1,-1",
             "grid:2",
             "send-to-grid:9",
             "drawer",
@@ -1405,12 +1443,13 @@ mod tests {
         ];
         for text in written {
             let bound = Bound::parse(text).unwrap();
-            let number = match bound {
-                Bound::Cell(n) | Bound::Grid(n) | Bound::SendToGrid(n) => n,
-                _ => 1,
+            let (number, at) = match bound {
+                Bound::Grid(n) | Bound::SendToGrid(n) => (n, CellAt::MIDDLE),
+                Bound::Cell(at) => (1, at),
+                _ => (1, CellAt::MIDDLE),
             };
             assert_eq!(
-                picked(Entry::of(&bound), &command_text(&bound), number)
+                picked(Entry::of(&bound), &command_text(&bound), number, at)
                     .map(|b| b.to_string())
                     .as_deref(),
                 Some(text)
@@ -1433,45 +1472,55 @@ mod tests {
     #[test]
     fn a_drawer_takes_no_command_and_the_others_need_one() {
         assert_eq!(
-            picked(Entry::Drawer, "  ", 1),
+            picked(Entry::Drawer, "  ", 1, CellAt::MIDDLE),
             Some(Bound::Drawer(Opens::Nothing))
         );
         assert_eq!(
-            picked(Entry::Drawer, " terminal ", 1),
+            picked(Entry::Drawer, " terminal ", 1, CellAt::MIDDLE),
             Some(Bound::Drawer(Opens::Terminal(String::new())))
         );
         assert_eq!(
-            picked(Entry::Drawer, "spawn: foot", 1),
+            picked(Entry::Drawer, "spawn: foot", 1, CellAt::MIDDLE),
             Some(Bound::Drawer(Opens::Spawn("foot".into())))
         );
         assert_eq!(
-            picked(Entry::Drawer, "top.center", 1),
+            picked(Entry::Drawer, "top.center", 1, CellAt::MIDDLE),
             Some(Bound::DrawerAt(subline_config::EdgeZone::TOP_CENTER))
         );
         for unknown in ["foot", "2", "spawn:", "terminal:", "middle.left"] {
-            assert_eq!(picked(Entry::Drawer, unknown, 1), None, "{unknown}");
+            assert_eq!(
+                picked(Entry::Drawer, unknown, 1, CellAt::MIDDLE),
+                None,
+                "{unknown}"
+            );
         }
-        assert_eq!(picked(Entry::TerminalRun, "", 1), None);
+        assert_eq!(picked(Entry::TerminalRun, "", 1, CellAt::MIDDLE), None);
         assert_eq!(
-            picked(Entry::TerminalRun, " htop ", 1),
+            picked(Entry::TerminalRun, " htop ", 1, CellAt::MIDDLE),
             Some(Bound::Open(Opens::Terminal("htop".into())))
         );
         assert_eq!(
-            picked(Entry::Files, "left over", 1),
+            picked(Entry::Files, "left over", 1, CellAt::MIDDLE),
             Some(Bound::Open(Opens::Files))
         );
         assert_eq!(
-            picked(Entry::Spawn, " foot ", 1),
+            picked(Entry::Spawn, " foot ", 1, CellAt::MIDDLE),
             Some(Bound::Spawn("foot".into()))
         );
-        assert_eq!(picked(Entry::Grid, "", 4), Some(Bound::Grid(4)));
-        assert_eq!(picked(Entry::Unbind, "", 1), Some(Bound::Unbind));
+        assert_eq!(
+            picked(Entry::Grid, "", 4, CellAt::MIDDLE),
+            Some(Bound::Grid(4))
+        );
+        assert_eq!(
+            picked(Entry::Unbind, "", 1, CellAt::MIDDLE),
+            Some(Bound::Unbind)
+        );
     }
 
     #[test]
     fn bindings_are_listed_by_part_and_found_by_words() {
         assert_eq!(Part::of("focus-left"), Part::Of(ActionGroup::Focus));
-        assert_eq!(Part::of("cell:3"), Part::Of(ActionGroup::Focus));
+        assert_eq!(Part::of("cell:1,0"), Part::Of(ActionGroup::Focus));
         assert_eq!(Part::of("send-to-grid:2"), Part::Of(ActionGroup::Windows));
         assert_eq!(Part::of("terminal"), Part::Of(ActionGroup::Tools));
         for opens in ["spawn:foot", "terminal:htop", "files", "drawer:left.bottom"] {
@@ -1480,11 +1529,24 @@ mod tests {
         assert_eq!(Part::of("fly"), Part::Other);
 
         let entries = Entry::all();
-        let mut actions = ["grid:2", "focus-right", "cell:10", "cell:2", "focus-left"];
+        let mut actions = [
+            "grid:2",
+            "focus-right",
+            "cell:0,-1",
+            "cell:1,1",
+            "focus-left",
+        ];
         actions.sort_by_key(|a| place(a, &entries));
         assert_eq!(
             actions,
-            ["focus-left", "focus-right", "cell:2", "cell:10", "grid:2"]
+            [
+                "focus-left",
+                "focus-right",
+                "cell:1,1",
+                "cell:0,-1",
+                "grid:2"
+            ],
+            "cells row by row from the top"
         );
 
         let found = |query: &str, combo: &str, action: &str| {
@@ -1510,7 +1572,7 @@ mod tests {
     fn an_action_is_listed_once_with_all_its_keys() {
         let bindings: Vec<(String, String)> = [
             ("Mod+J", "focus-left"),
-            ("Mod+1", "cell:1"),
+            ("Mod+1", "cell:-1,1"),
             ("Mod+Left", "focus-left"),
             ("Mod+Return", "terminal"),
         ]
@@ -1525,7 +1587,7 @@ mod tests {
             ("focus-right", vec![]),
             "one without keys is listed"
         );
-        assert_eq!(focus.last(), Some(&("cell:1", vec!["Mod+1"])));
+        assert_eq!(focus.last(), Some(&("cell:-1,1", vec!["Mod+1"])));
         let named = Action::ALL
             .iter()
             .filter(|a| a.group() == ActionGroup::Focus)

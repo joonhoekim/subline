@@ -27,7 +27,12 @@ use std::{
 };
 
 use subline_desktop::theme::{ROW, SPACE_S, SPACE_XS};
-use subline_ipc::{Action, Request, Response, ShellState, Socket};
+use subline_ipc::{Action, CellAt, Request, Response, ShellState, Socket};
+
+/// The cell `x` columns right of the middle and `y` rows above it.
+pub fn at(x: i32, y: i32) -> CellAt {
+    CellAt::new(x, y)
+}
 
 /// The time every test compositor's clock stays at (2026-10-13 09:41 UTC): pictures taken a
 /// minute apart draw the same clock.
@@ -169,8 +174,9 @@ pub struct SavedGrid<'a> {
     pub number: usize,
     pub display: &'a str,
     pub size: [usize; 2],
-    pub current: usize,
-    pub cells: Vec<(usize, usize, Vec<(&'a str, Option<&'a str>)>)>,
+    pub current: CellAt,
+    /// Each cell with windows: where it is, its focused window from 1, and its windows.
+    pub cells: Vec<(CellAt, usize, Vec<(&'a str, Option<&'a str>)>)>,
 }
 
 /// The session file a login reads: `grids`, and each display by EDID with the grid it showed.
@@ -205,8 +211,8 @@ pub fn session_json(grids: &[SavedGrid], displays: &[(&str, usize)]) -> String {
             cells: g
                 .cells
                 .iter()
-                .map(|(number, active, windows)| ArrangedCell {
-                    number: *number,
+                .map(|(at, active, windows)| ArrangedCell {
+                    at: *at,
                     active: Some(*active),
                     tiles: Some(TileShape::Bsp(even(windows.len()))),
                     windows: windows
@@ -1007,8 +1013,8 @@ impl Compositor {
         self.send(Request::Replay { path });
     }
 
-    /// The current cell's number, from 1.
-    pub fn cell(&self) -> usize {
+    /// Where the current cell is.
+    pub fn cell(&self) -> CellAt {
         self.state().cell
     }
 

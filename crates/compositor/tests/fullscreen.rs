@@ -181,7 +181,7 @@ fn a_fullscreen_window_moved_to_another_cell_stays_fullscreen() {
     let cell = compositor.cell();
     compositor.action(Action::MoveTileRight);
     wait_for("the next cell", || {
-        (compositor.cell() == cell + 1).then_some(())
+        (compositor.cell() == common::at(cell.x + 1, cell.y)).then_some(())
     });
     assert!(fullscreen(&compositor, "test.a"));
     assert_eq!(a.configured(), (1520, 952, true));

@@ -201,8 +201,9 @@ impl Run {
                 self.send(Request::send_to_grid(n));
             }
             6 => {
-                let n = 1 + self.rng.below(5);
-                self.send(Request::cell(n));
+                let x = self.rng.below(5) as i32 - 2;
+                let y = self.rng.below(5) as i32 - 2;
+                self.send(Request::cell(x, y));
             }
             7..=9 => {
                 let action = *self.rng.pick(&ACTIONS);

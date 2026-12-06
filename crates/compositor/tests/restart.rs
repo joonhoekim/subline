@@ -204,9 +204,9 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
 
     // Away from the default (middle) cells: the panel's top left, the monitor's bottom right.
     sl.try_send(&Request::action(subline_ipc::Action::FocusDisplayRight));
-    sl.try_send(&Request::cell(9));
+    sl.try_send(&Request::cell(1, -1));
     sl.try_send(&Request::action(subline_ipc::Action::FocusDisplayLeft));
-    sl.try_send(&Request::cell(1));
+    sl.try_send(&Request::cell(-1, 1));
     let cells = |sl: &Instance| {
         sl.state()
             .displays
@@ -214,7 +214,7 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
             .map(|d| d.cell)
             .collect::<Vec<_>>()
     };
-    assert_eq!(cells(&sl), [1, 9]);
+    assert_eq!(cells(&sl), [common::at(-1, 1), common::at(1, -1)]);
     let mut windows = Vec::new();
     for (n, app) in ["test.a", "test.b"].into_iter().enumerate() {
         windows.push(TestWindow::open(&sl.wayland, app, 0xff303030));
@@ -274,7 +274,7 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
     });
     assert_eq!(
         cells(&sl),
-        [1, 9],
+        [common::at(-1, 1), common::at(1, -1)],
         "each display on the cell it was on, whatever grid.start says"
     );
     drop(windows);

@@ -243,7 +243,7 @@ home-copied = 복사함
 
 ## 빈 칸
 
-empty-cell = 칸 { $n }
+empty-cell = 칸 ({ $at })
 empty-swipe-for-home = 위로 밀어 홈 열기
 empty-click-for-home = 눌러서 홈 열기
 

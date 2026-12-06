@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Layout, TileMode, TileShape};
+use crate::{CellAt, Layout, TileMode, TileShape};
 
 /// What a field belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -37,9 +37,9 @@ pub const FIELDS: &[Field] = &[
     Field { unit: Unit::Document, name: "grids", kind: "array of grid", about: "the grids it holds; arrange leaves the others", told: false },
     Field { unit: Unit::Grid, name: "number", kind: "integer", about: "from 1", told: false },
     Field { unit: Unit::Grid, name: "size", kind: "[rows, columns]", about: "odd, 1 to 9; none keeps the size the grid has", told: false },
-    Field { unit: Unit::Grid, name: "current", kind: "integer", about: "the cell the grid is on, from 1", told: true },
+    Field { unit: Unit::Grid, name: "current", kind: "[x, y]", about: "the cell the grid is on", told: true },
     Field { unit: Unit::Grid, name: "cells", kind: "array of cell", about: "the cells with windows or a way of splitting of their own; any other is empty", told: false },
-    Field { unit: Unit::Cell, name: "number", kind: "integer", about: "from 1, row by row", told: false },
+    Field { unit: Unit::Cell, name: "at", kind: "[x, y]", about: "where it is: the middle cell is [0, 0], x grows to the right and y upward", told: false },
     Field { unit: Unit::Cell, name: "mode", kind: "\"bsp\" or \"main\"", about: "the cell's own way of splitting; none follows tiles.mode", told: false },
     Field { unit: Unit::Cell, name: "tiles", kind: "shape", about: "\"leaf\", {split: {ratio, flip, first, second}} or {main: {main}}, filled with the windows in order; none adds them as new windows", told: false },
     Field { unit: Unit::Cell, name: "active", kind: "integer", about: "the window shown focused, from 1; arrange reads it only for a cell of new windows", told: false },
@@ -74,7 +74,7 @@ pub struct ArrangedGrid {
     pub size: Option<[usize; 2]>,
     /// The cell it is on. `layout` tells it; `arrange` does not move a grid's view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub current: Option<usize>,
+    pub current: Option<CellAt>,
     /// The cells with windows, or a way of splitting of their own; any other is empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cells: Vec<ArrangedCell>,
@@ -83,7 +83,8 @@ pub struct ArrangedGrid {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArrangedCell {
-    pub number: usize,
+    /// Where it is: `[x, y]` from the middle cell, y upward.
+    pub at: CellAt,
     /// The way of splitting chosen for the cell; none for one that follows `tiles.mode`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<TileMode>,
@@ -207,7 +208,7 @@ pub fn describe<W: PartialEq + Clone>(
         .enumerate()
         .filter(|(_, c)| !c.windows().is_empty() || c.own_mode().is_some())
         .map(|(i, c)| ArrangedCell {
-            number: i + 1,
+            at: CellAt::of(i, (rows, columns)),
             mode: c.own_mode(),
             tiles: c.tiles().shape(),
             active: (!c.windows().is_empty()).then(|| c.active_tile() + 1),
@@ -217,7 +218,7 @@ pub fn describe<W: PartialEq + Clone>(
     ArrangedGrid {
         number,
         size: Some([rows, columns]),
-        current: Some(layout.current_cell() + 1),
+        current: Some(CellAt::of(layout.current_cell(), (rows, columns))),
         cells,
     }
 }
@@ -245,14 +246,14 @@ mod tests {
     }
 
     #[test]
-    fn a_grid_is_told_by_its_cells_with_windows_counted_from_one() {
+    fn a_grid_is_told_by_its_cells_with_windows_where_they_are() {
         let doc = describe(2, &grid(), by_id);
         assert_eq!(doc.number, 2);
         assert_eq!(doc.size, Some([2, 2]));
-        assert_eq!(doc.current, Some(4));
+        assert_eq!(doc.current, Some(CellAt::new(0, 0)));
         assert_eq!(doc.cells.len(), 1, "the empty cells are left out");
         let cell = &doc.cells[0];
-        assert_eq!(cell.number, 2);
+        assert_eq!(cell.at, CellAt::new(0, 1), "the top right of two by two");
         let ids: Vec<Option<u64>> = cell.windows.iter().map(|w| w.id).collect();
         assert_eq!(ids, [Some(7), Some(8)]);
         assert!(cell.active.is_some_and(|a| (1..=2).contains(&a)));
@@ -290,7 +291,7 @@ mod tests {
             fullscreen: true,
         };
         let cell = ArrangedCell {
-            number: 1,
+            at: CellAt::MIDDLE,
             mode: Some(TileMode::Bsp),
             tiles: Some(TileShape::Bsp(crate::bsp::Shape::Leaf)),
             active: Some(1),
@@ -301,7 +302,7 @@ mod tests {
             grids: vec![ArrangedGrid {
                 number: 1,
                 size: Some([1, 1]),
-                current: Some(1),
+                current: Some(CellAt::MIDDLE),
                 cells: vec![cell],
             }],
         };
@@ -338,7 +339,7 @@ mod tests {
             size = [1, 3]
 
             [[grids.cells]]
-            number = 3
+            at = [1, 0]
             tiles = "leaf"
 
             [[grids.cells.windows]]

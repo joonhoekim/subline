@@ -4,6 +4,7 @@
 
 pub mod arrangement;
 pub mod bsp;
+pub mod cell_at;
 pub mod main_tiles;
 pub mod preset;
 pub mod session;
@@ -16,6 +17,7 @@ use crate::{
     main_tiles::Spot,
 };
 pub use crate::{
+    cell_at::CellAt,
     main_tiles::{MainNew, MainRule, MainSide},
     tiling::{TileMode, TileShape, Tiling},
 };

@@ -60,9 +60,9 @@ mod tests {
             grids: vec![ArrangedGrid {
                 number: 2,
                 size: Some([3, 3]),
-                current: Some(5),
+                current: Some(crate::CellAt::MIDDLE),
                 cells: vec![ArrangedCell {
-                    number: 7,
+                    at: crate::CellAt::new(1, 0),
                     active: Some(2),
                     tiles: Some(TileShape::Bsp(Shape::Split {
                         ratio: 0.5,

@@ -31,7 +31,10 @@ pub use state::{
     PickerRow, PickerState, PipState, PowerState, Settling, ShellState, Switcher, TextInputState,
     TileState, TopBarGrid, TrayItem, TrayRow, TrayState, TutorialState, View, Window,
 };
-pub use subline_layout::arrangement::{ArrangedCell, ArrangedGrid, ArrangedWindow, Arrangement};
+pub use subline_layout::{
+    CellAt,
+    arrangement::{ArrangedCell, ArrangedGrid, ArrangedWindow, Arrangement},
+};
 
 #[cfg(test)]
 mod tests {
@@ -48,8 +51,8 @@ mod tests {
             r#""state""#
         );
         assert_eq!(
-            serde_json::to_string(&Request::cell(3)).unwrap(),
-            r#"{"perform":"cell:3"}"#
+            serde_json::to_string(&Request::cell(-1, 0)).unwrap(),
+            r#"{"perform":"cell:-1,0"}"#
         );
         let set = Request::OutputSet(vec![OutputChange {
             name: "DP-1".into(),

@@ -243,7 +243,7 @@ home-copied = Copied
 
 ## An empty cell
 
-empty-cell = Cell { $n }
+empty-cell = Cell ({ $at })
 empty-swipe-for-home = Swipe up for Home
 empty-click-for-home = Click for Home
 

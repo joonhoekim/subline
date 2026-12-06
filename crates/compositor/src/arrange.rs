@@ -180,11 +180,11 @@ impl Subline {
             };
             let mut cells: Vec<PlannedCell> = Vec::new();
             for c in &g.cells {
-                let place = format!("grid {} cell {}", g.number, c.number);
-                if !(1..=size.0 * size.1).contains(&c.number) {
-                    return Err(format!("{place}: the grid has {} cells", size.0 * size.1));
-                }
-                if cells.iter().any(|p| p.index == c.number - 1) {
+                let place = format!("grid {} cell {}", g.number, c.at);
+                let index =
+                    c.at.index(size)
+                        .ok_or_else(|| format!("{place}: the grid is {} by {}", size.0, size.1))?;
+                if cells.iter().any(|p| p.index == index) {
                     return Err(format!("{place} twice"));
                 }
                 if let (Some(mode), Some(tiles)) = (c.mode, &c.tiles)
@@ -223,7 +223,7 @@ impl Subline {
                 }
                 let all_new = planned.iter().all(|p| matches!(p, Planned::Open(_)));
                 cells.push(PlannedCell {
-                    index: c.number - 1,
+                    index,
                     tiles: planned,
                     shape: c.tiles.clone(),
                     mode: c.mode,

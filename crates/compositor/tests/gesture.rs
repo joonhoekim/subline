@@ -11,7 +11,7 @@ fn two_cells(compositor: &Compositor) -> (TestWindow, TestWindow) {
     wait_for("window a", || {
         (compositor.focused_app()? == "test.a").then_some(())
     });
-    compositor.send(Request::cell(6));
+    compositor.send(Request::cell(1, 0));
     let b = TestWindow::open(&compositor.wayland, "test.b", 0xff3333cc);
     wait_for("window b", || {
         (compositor.focused_app()? == "test.b").then_some(())
@@ -69,7 +69,7 @@ fn the_app_under_a_swipe_gets_cancel_and_nothing_after() {
         "the app saw {motions} motions; at most the zero-length one that carries the cancel"
     );
 
-    compositor.send(Request::cell(6));
+    compositor.send(Request::cell(1, 0));
     compositor.wait_still();
     compositor.replay("tap-top-left.jsonl");
     wait_for("tap", || {

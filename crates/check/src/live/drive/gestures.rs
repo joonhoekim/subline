@@ -12,9 +12,9 @@ use crate::live::{
 const TRACES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../traces");
 
 impl Live {
-    fn focus(&self) -> Result<(Option<u64>, usize, usize), String> {
+    fn focus(&self) -> Result<(Option<u64>, subline_ipc::CellAt, usize), String> {
         let s = self.state()?;
-        let column = s.cells.get(s.cell - 1).map_or(0, |w| w.active_tile);
+        let column = s.current_cell().active_tile;
         Ok((s.focused_window, s.cell, column))
     }
 

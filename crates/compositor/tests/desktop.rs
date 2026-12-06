@@ -307,7 +307,7 @@ fn a_lock_outlives_its_client_until_another_takes_it() {
 /// Each of `a` and `b` alone in a cell, `b` in the one right of `a`'s, at hand.
 fn side_by_side(compositor: &Compositor) -> (TestWindow, TestWindow) {
     let a = compositor.open("test.a", RED.0);
-    compositor.send(Request::cell(6));
+    compositor.send(Request::cell(1, 0));
     let b = compositor.open("test.b", BLUE.0);
     (a, b)
 }

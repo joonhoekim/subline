@@ -74,9 +74,9 @@ fn drawn(c: &Compositor, windows: &[&TestWindow]) {
     }
 }
 
-/// A window alone in `cell` of the grid (from 1).
-fn in_cell(c: &Compositor, cell: usize, app: &str, color: u32) -> TestWindow {
-    c.send(Request::cell(cell));
+/// A window alone in the cell `x` right of the middle (of its row).
+fn in_cell(c: &Compositor, x: i32, app: &str, color: u32) -> TestWindow {
+    c.send(Request::cell(x, 0));
     c.open(app, color)
 }
 
@@ -138,8 +138,8 @@ fn maximized() {
 /// the whole grid.
 fn two_cells() -> (Compositor, [TestWindow; 2]) {
     let c = Compositor::new(PORTRAIT).config(common::TWO_STAGES).start();
-    let a = in_cell(&c, 5, "test.a", RED);
-    let b = in_cell(&c, 6, "test.b", GREEN);
+    let a = in_cell(&c, 0, "test.a", RED);
+    let b = in_cell(&c, 1, "test.b", GREEN);
     drawn(&c, &[&a, &b]);
     (c, [a, b])
 }
@@ -405,9 +405,9 @@ fn picker() {
 fn switcher() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
-    let a = in_cell(&c, 4, "test.a", RED);
-    let b = in_cell(&c, 5, "test.b", GREEN);
-    let d = in_cell(&c, 6, "test.c", BLUE);
+    let a = in_cell(&c, -1, "test.a", RED);
+    let b = in_cell(&c, 0, "test.b", GREEN);
+    let d = in_cell(&c, 1, "test.c", BLUE);
     c.wait_still();
     drawn(&c, &[&a, &b, &d]);
     const ALT: u32 = 56;
@@ -478,10 +478,10 @@ fn pip() {
 fn empty_cell() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
-    let _a = in_cell(&c, 5, "test.a", RED);
+    let _a = in_cell(&c, 0, "test.a", RED);
     c.wait_still();
     let full = c.cell();
-    c.send(Request::cell(6));
+    c.send(Request::cell(1, 0));
     wait_for("the empty cell", || (c.cell() != full).then_some(()));
     shoot(&c, &dir, "21-empty-cell", None);
 }

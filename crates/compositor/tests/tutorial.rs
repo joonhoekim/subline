@@ -138,7 +138,7 @@ fn press_until_done(c: &Compositor, chapter: &str, step: &str, combo: &str) {
 
 fn cell_size(c: &Compositor) -> usize {
     let state = c.state();
-    state.cells.get(state.cell - 1).map_or(0, |w| w.tiles.len())
+    state.cell_at(state.cell).map_or(0, |w| w.tiles.len())
 }
 
 /// Does what the step at hand asks, the way a person would.
@@ -185,7 +185,9 @@ fn act(
                     .iter()
                     .position(|w| !w.tiles.is_empty())
                     .expect("a window to close");
-                c.send(Request::cell(cell + 1));
+                let size = c.state().size.unwrap_or([3, 3]);
+                let at = subline_ipc::CellAt::of(cell, (size[0], size[1]));
+                c.send(Request::cell(at.x, at.y));
                 c.wait_still();
             }
             return press(c, &combo);

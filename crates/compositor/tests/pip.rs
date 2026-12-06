@@ -425,9 +425,9 @@ fn it_stays_over_cells_fullscreen_and_goes_with_the_lock_and_overview() {
     let s = floating(&c, &p, "");
     let at = middle(s.rect).to_usize();
 
-    c.send(Request::cell(1));
+    c.send(Request::cell(-1, 1));
     c.wait_still();
-    assert_eq!(c.cell(), 1);
+    assert_eq!(c.cell(), common::at(-1, 1));
     assert_eq!(
         c.state().view,
         subline_ipc::View::Home,
@@ -440,7 +440,7 @@ fn it_stays_over_cells_fullscreen_and_goes_with_the_lock_and_overview() {
     );
     assert_eq!(c.screenshot().pixel(at), BLUE.1, "over home");
     c.keep("pip-home");
-    c.send(Request::cell(5));
+    c.send(Request::cell(0, 0));
     c.wait_still();
 
     a.ask(Ask::Fullscreen(None));
@@ -655,7 +655,8 @@ fn the_margin_is_a_setting_and_the_edges_come_first() {
         "then taken back"
     );
     assert!(!c.state().pip[0].moving);
-    c.send(Request::cell(c.cell()));
+    let here = c.cell();
+    c.send(Request::cell(here.x, here.y));
     c.wait_still();
 
     // The keyboard's edge over it: the finger is its until it goes inward, then the edge's.
@@ -810,7 +811,7 @@ fn closed_it_gives_the_keyboard_to_its_apps_window() {
     let c = Compositor::start("1520x952");
     let browser = c.open("test.browser", GREEN.0);
     let home = c.cell();
-    c.send(Request::cell(home + 1));
+    c.send(Request::cell(home.x + 1, home.y));
     let _a = c.open("test.a", RED.0);
     let elsewhere = c.cell();
     assert_ne!(elsewhere, home);
@@ -828,12 +829,12 @@ fn closed_it_gives_the_keyboard_to_its_apps_window() {
     assert_eq!(c.cell(), home, "and is in view");
 
     // Another client of the same app_id when no window of its own is there.
-    c.send(Request::cell(elsewhere));
+    c.send(Request::cell(elsewhere.x, elsewhere.y));
     wait_for("test.a again", || {
         (c.focused_app()? == "test.a").then_some(())
     });
     let f = c.open("firefox-esr", BLUE.0);
-    c.send(Request::cell(home));
+    c.send(Request::cell(home.x, home.y));
     wait_for("the browser again", || {
         (c.focused_app()? == "test.browser").then_some(())
     });

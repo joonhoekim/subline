@@ -96,16 +96,13 @@ impl Subline {
                 } else {
                     return Err("no display to make a grid on".into());
                 };
-                if let Some(n) = cell.filter(|n| !(1..=rows * columns).contains(n)) {
-                    return Err(format!(
-                        "grid {number} cell {n}: the grid has {} cells",
-                        rows * columns
-                    ));
-                }
-                Ok(At::Cell {
-                    grid,
-                    cell: cell.map(|n| n - 1),
-                })
+                let cell = match cell {
+                    Some(at) => Some(at.index((rows, columns)).ok_or_else(|| {
+                        format!("grid {number} cell {at}: the grid is {rows} by {columns}")
+                    })?),
+                    None => None,
+                };
+                Ok(At::Cell { grid, cell })
             }
             Place::Drawer { zone } => EdgeZone::from_name(&zone)
                 .map(At::Drawer)
@@ -172,10 +169,11 @@ impl Subline {
             });
         }
         let grid = self.grid_of_window(window)?;
-        let (cell, _) = self.grids.get(grid).locate(window)?;
+        let layout = self.grids.get(grid);
+        let (cell, _) = layout.locate(window)?;
         Some(Place::Cell {
             grid: grid + 1,
-            cell: Some(cell + 1),
+            cell: Some(subline_ipc::CellAt::of(cell, layout.grid())),
         })
     }
 

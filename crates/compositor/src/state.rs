@@ -644,7 +644,7 @@ impl Subline {
             self.pip_take_keys(None);
             self.drawer_take_keys(None);
             self.emit(subline_ipc::Event::FocusChanged {
-                cell: focus_key.0 + 1,
+                cell: subline_ipc::CellAt::of(focus_key.0, self.layout().grid()),
                 window: focus_key.1,
             });
         }
