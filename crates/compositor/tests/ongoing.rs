@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Bus, Compositor, wait_for};
-use subline_ipc::{Action, CountdownCommand, OngoingKind, Request, Response};
+use subline_ipc::{Action, CountdownCommand, OngoingKind, Request};
 
 fn paused(c: &Compositor, id: u32) -> bool {
     c.state()

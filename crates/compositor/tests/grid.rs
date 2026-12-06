@@ -3,8 +3,8 @@ mod common;
 use std::{fs, sync::atomic::Ordering};
 
 use common::{
-    Compositor, Events, client::TestWindow, drag, four_fingers, four_pinch, left_pull, lift, swipe,
-    wait_for,
+    Compositor, Events, SavedGrid, client::TestWindow, drag, four_fingers, four_pinch, left_pull,
+    lift, session_json, swipe, wait_for,
 };
 use subline_ipc::{
     Action, EdgeKind, EdgeOutcome, Event, FeedbackKind, Request, Response, Socket, View,
@@ -450,17 +450,25 @@ fn restore(start: &str) -> (Compositor, Vec<TestWindow>, std::path::PathBuf) {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
-    let empty = r#"{"active":0,"windows":[]}"#;
-    let middle = r#"{"active":1,"windows":[{"app_id":"test.a"},{"app_id":"test.b"},{"app_id":"test.c"}],
-        "tiles":{"split":{"ratio":0.3333333333333333,"first":"leaf","second":{"split":{"ratio":0.5,"first":"leaf","second":"leaf"}}}}}"#;
-    let right = r#"{"active":0,"windows":[{"app_id":"test.d"}],"tiles":"leaf"}"#;
-    let saved = [
-        empty, empty, empty, empty, middle, right, empty, empty, empty,
-    ]
-    .join(",");
     fs::write(
         dir.join("subline/session.json"),
-        format!(r#"{{"grids":[{{"active":5,"cells":[{saved}],"display":"","size":[3,3]}}]}}"#),
+        session_json(
+            &[SavedGrid {
+                number: 1,
+                display: "",
+                size: [3, 3],
+                current: 6,
+                cells: vec![
+                    (
+                        5,
+                        2,
+                        vec![("test.a", None), ("test.b", None), ("test.c", None)],
+                    ),
+                    (6, 1, vec![("test.d", None)]),
+                ],
+            }],
+            &[],
+        ),
     )
     .unwrap();
     for app in ["a", "b", "c", "d"] {
@@ -518,22 +526,22 @@ fn a_restored_grid_comes_back_in_shape_on_the_default_cell() {
         (5, View::Cell),
         "the default cell, with its focused tile"
     );
-    let saved = || fs::read_to_string(dir.join("subline/session.json")).ok();
-    wait_for("saved", || {
-        saved()
-            .filter(|t| t.contains("\"active\": 4") && t.contains("\"split\""))
-            .map(drop)
+    let saved = || {
+        fs::read_to_string(dir.join("subline/session.json"))
+            .ok()
+            .and_then(|t| subline_layout::session::Saved::read(&t))
+    };
+    let saved = wait_for("saved on the default cell", || {
+        saved().filter(|s| s.arrangement.grids.first().and_then(|g| g.current) == Some(5))
     });
-    let text = saved().unwrap();
-    assert!(
-        text.contains("\"grid\"") && text.contains("\"split\""),
-        "{text}"
-    );
-    assert_eq!(
-        text.matches("\"windows\"").count(),
-        9,
-        "every cell is saved: {text}"
-    );
+    let grid = &saved.arrangement.grids[0];
+    let cells: Vec<(usize, usize)> = grid
+        .cells
+        .iter()
+        .map(|c| (c.number, c.windows.len()))
+        .collect();
+    assert_eq!(cells, [(5, 3), (6, 1)], "the cells with windows: {saved:?}");
+    assert!(grid.cells[0].tiles.is_some(), "with their shape");
     drop(compositor);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -1391,31 +1399,16 @@ fn a_restored_grid_comes_back_to_its_own_size() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
-    let cell =
-        |app: &str| format!(r#"{{"active":0,"windows":[{{"app_id":"{app}"}}],"tiles":"leaf"}}"#);
-    let empty = r#"{"active":0,"windows":[]}"#.to_owned();
-    let first: Vec<String> = (0..9)
-        .map(|i| {
-            if i == 4 {
-                cell("test.a")
-            } else {
-                empty.clone()
-            }
-        })
-        .collect();
-    let second: Vec<String> = (0..5)
-        .map(|i| {
-            if i == 4 {
-                cell("test.b")
-            } else {
-                empty.clone()
-            }
-        })
-        .collect();
-    let saved = format!(
-        r#"{{"grids":[{{"active":4,"cells":[{}],"display":"","size":[3,3]}},{{"active":4,"cells":[{}],"display":"","size":[1,5]}}]}}"#,
-        first.join(","),
-        second.join(",")
+    let grid = |number, size, cell, app| SavedGrid {
+        number,
+        display: "",
+        size,
+        current: 5,
+        cells: vec![(cell, 1, vec![(app, None)])],
+    };
+    let saved = session_json(
+        &[grid(1, [3, 3], 5, "test.a"), grid(2, [1, 5], 5, "test.b")],
+        &[],
     );
     fs::write(dir.join("subline/session.json"), saved).unwrap();
     for app in ["a", "b"] {
@@ -1467,9 +1460,9 @@ fn a_restored_grid_comes_back_to_its_own_size() {
     );
     let saved = || fs::read_to_string(dir.join("subline/session.json")).ok();
     wait_for("each grid's size saved", || {
-        saved()?
-            .contains("\"size\": [\n        1,\n        5\n      ]")
-            .then_some(())
+        let saved = subline_layout::session::Saved::read(&saved()?)?;
+        let sizes: Vec<_> = saved.arrangement.grids.iter().map(|g| g.size).collect();
+        (sizes == [Some([3, 3]), Some([1, 5])]).then_some(())
     });
     drop(compositor);
     let _ = fs::remove_dir_all(&dir);

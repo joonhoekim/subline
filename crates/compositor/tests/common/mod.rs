@@ -162,6 +162,76 @@ pub fn sockets(dir: &Path) -> Option<(PathBuf, PathBuf)> {
 }
 
 /// The tile of `app`'s window, in whichever cell it is.
+/// A grid of a saved session: number `number` (from 1), belonging to the display `display`
+/// (empty for the main one), of `size`, on cell `current`, its cells by number with the window it
+/// shows (from 1) and each window's app and title, the tiles split evenly.
+pub struct SavedGrid<'a> {
+    pub number: usize,
+    pub display: &'a str,
+    pub size: [usize; 2],
+    pub current: usize,
+    pub cells: Vec<(usize, usize, Vec<(&'a str, Option<&'a str>)>)>,
+}
+
+/// The session file a login reads: `grids`, and each display by EDID with the grid it showed.
+pub fn session_json(grids: &[SavedGrid], displays: &[(&str, usize)]) -> String {
+    use subline_layout::{
+        TileShape,
+        arrangement::{ArrangedCell, ArrangedGrid, ArrangedWindow},
+        bsp::Shape,
+        session::{Saved, SavedDisplay, SavedHome},
+    };
+    fn even(n: usize) -> Shape {
+        match n {
+            0 | 1 => Shape::Leaf,
+            n => Shape::Split {
+                ratio: 1.0 / n as f64,
+                flip: false,
+                first: Box::new(Shape::Leaf),
+                second: Box::new(even(n - 1)),
+            },
+        }
+    }
+    let mut saved = Saved::default();
+    for g in grids {
+        saved.homes.push(SavedHome {
+            grid: g.number,
+            display: g.display.to_owned(),
+        });
+        saved.arrangement.grids.push(ArrangedGrid {
+            number: g.number,
+            size: Some(g.size),
+            current: Some(g.current),
+            cells: g
+                .cells
+                .iter()
+                .map(|(number, active, windows)| ArrangedCell {
+                    number: *number,
+                    active: Some(*active),
+                    tiles: Some(TileShape::Bsp(even(windows.len()))),
+                    windows: windows
+                        .iter()
+                        .map(|(app, title)| ArrangedWindow {
+                            app_id: Some((*app).to_owned()),
+                            title: title.map(str::to_owned),
+                            ..ArrangedWindow::default()
+                        })
+                        .collect(),
+                    ..ArrangedCell::default()
+                })
+                .collect(),
+        });
+    }
+    saved.displays = displays
+        .iter()
+        .map(|(edid, grid)| SavedDisplay {
+            edid: (*edid).to_owned(),
+            grid: *grid,
+        })
+        .collect();
+    serde_json::to_string(&saved).unwrap()
+}
+
 pub fn tile_of<'a>(state: &'a ShellState, app: &str) -> Option<&'a subline_ipc::TileState> {
     state
         .cells

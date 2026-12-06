@@ -99,9 +99,7 @@ impl Subline {
 
     /// The grids `doc` holds laid out as it says; their arrangement then.
     pub fn arrange(&mut self, doc: Arrangement) -> Result<Arrangement, String> {
-        let plan = self.arrange_plan(&doc)?;
-        let numbers: Vec<usize> = plan.grids.iter().map(|g| g.grid).collect();
-        self.tiles_change_everywhere(|s| s.arrange_apply(plan))?;
+        let numbers = self.arrange_tiles(&doc)?;
         self.fullscreen_settle();
         self.grids_prune();
         self.shell_changed();
@@ -117,6 +115,16 @@ impl Subline {
             revision: Some(self.arrangement_revision()),
             grids,
         })
+    }
+
+    /// The tiles of the grids `doc` holds laid out as it says, and nothing else settled yet:
+    /// the login lays the last session out before its grids go to their displays. The grids'
+    /// numbers.
+    pub fn arrange_tiles(&mut self, doc: &Arrangement) -> Result<Vec<usize>, String> {
+        let plan = self.arrange_plan(doc)?;
+        let numbers = plan.grids.iter().map(|g| g.grid).collect();
+        self.tiles_change_everywhere(|s| s.arrange_apply(plan))?;
+        Ok(numbers)
     }
 
     /// Every tile there is, by its id, with its grid.

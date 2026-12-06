@@ -2,7 +2,7 @@ mod common;
 
 use std::{fs, sync::atomic::Ordering};
 
-use common::{Compositor, client::TestWindow, wait_for};
+use common::{Compositor, SavedGrid, client::TestWindow, session_json, wait_for};
 use subline_ipc::{PowerHook, Request};
 
 /// Each cell's apps, the empty cells left out.
@@ -27,24 +27,25 @@ fn grids_their_displays_and_what_those_showed_come_back() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
-    let cell = |app: Option<&str>, display: &str| {
-        let mut cells = vec![r#"{"active":0,"windows":[]}"#.to_owned(); 9];
-        if let Some(app) = app {
-            cells[4] = format!(r#"{{"active":0,"windows":[{{"app_id":"{app}"}}]}}"#);
-        }
-        format!(
-            r#"{{"active":4,"cells":[{}],"display":"{display}","size":[3,3]}}"#,
-            cells.join(",")
-        )
+    let grid = |number, app: Option<&'static str>, display| SavedGrid {
+        number,
+        display,
+        size: [3, 3],
+        current: 5,
+        cells: app.map(|a| (5, 1, vec![(a, None)])).into_iter().collect(),
     };
-    let displays = r#"[{"edid":"subline|headless|0","grid":1},{"edid":"subline|headless|1","grid":0},{"edid":"Dell|U2720Q|9","grid":3}]"#;
-    let grids = [
-        cell(Some("test.a"), "subline|headless|1"),
-        cell(Some("test.b"), "subline|headless|0"),
-        r#"{"active":0,"cells":[]}"#.to_owned(),
-        cell(None, "Dell|U2720Q|9"),
-    ];
-    let text = format!(r#"{{"grids":[{}],"displays":{displays}}}"#, grids.join(","));
+    let text = session_json(
+        &[
+            grid(1, Some("test.a"), "subline|headless|1"),
+            grid(2, Some("test.b"), "subline|headless|0"),
+            grid(4, None, "Dell|U2720Q|9"),
+        ],
+        &[
+            ("subline|headless|0", 2),
+            ("subline|headless|1", 1),
+            ("Dell|U2720Q|9", 4),
+        ],
+    );
     fs::write(dir.join("subline/session.json"), text).unwrap();
     for app in ["a", "b"] {
         fs::write(
@@ -169,33 +170,20 @@ fn a_window_asking_to_be_maximized_comes_back_to_its_cell_on_the_other_display()
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
-    let grid = |apps: &[&str], display: &str| {
-        let mut cells = vec![r#"{"active":0,"windows":[]}"#.to_owned(); 9];
-        let windows: Vec<String> = apps
-            .iter()
-            .map(|a| format!(r#"{{"app_id":"{a}"}}"#))
-            .collect();
-        let tiles = if apps.len() == 2 {
-            r#"{"split":{"ratio":0.5,"first":"leaf","second":"leaf"}}"#
-        } else {
-            r#""leaf""#
-        };
-        cells[4] = format!(
-            r#"{{"active":0,"windows":[{}],"tiles":{tiles}}}"#,
-            windows.join(",")
-        );
-        format!(
-            r#"{{"active":4,"cells":[{}],"display":"{display}","size":[3,3]}}"#,
-            cells.join(",")
-        )
+    let grid = |number, apps: &[&'static str], display| SavedGrid {
+        number,
+        display,
+        size: [3, 3],
+        current: 5,
+        cells: vec![(5, 1, apps.iter().map(|a| (*a, None)).collect())],
     };
-    let grids = [
-        grid(&["test.code"], "subline|headless|0"),
-        grid(&["test.web", "test.files"], "subline|headless|1"),
-    ];
-    let displays =
-        r#"[{"edid":"subline|headless|0","grid":0},{"edid":"subline|headless|1","grid":1}]"#;
-    let text = format!(r#"{{"grids":[{}],"displays":{displays}}}"#, grids.join(","));
+    let text = session_json(
+        &[
+            grid(1, &["test.code"], "subline|headless|0"),
+            grid(2, &["test.web", "test.files"], "subline|headless|1"),
+        ],
+        &[("subline|headless|0", 1), ("subline|headless|1", 2)],
+    );
     fs::write(dir.join("subline/session.json"), text).unwrap();
     for app in ["code", "web", "files"] {
         fs::write(
@@ -269,15 +257,20 @@ fn an_editors_windows_go_back_to_their_folders_cells() {
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
     let folders = ["subline", "nixos-config", "evcp"];
-    let mut cells = vec![r#"{"active":0,"windows":[]}"#.to_owned(); 9];
-    for (i, folder) in folders.iter().enumerate() {
-        cells[3 + i] = format!(
-            r#"{{"active":0,"windows":[{{"app_id":"test.code","title":"main.rs - {folder} - Code"}}],"tiles":"leaf"}}"#
-        );
-    }
-    let text = format!(
-        r#"{{"grids":[{{"active":4,"cells":[{}],"display":"subline|headless|0","size":[3,3]}}]}}"#,
-        cells.join(",")
+    let titles = folders.map(|f| format!("main.rs - {f} - Code"));
+    let text = session_json(
+        &[SavedGrid {
+            number: 1,
+            display: "subline|headless|0",
+            size: [3, 3],
+            current: 5,
+            cells: titles
+                .iter()
+                .enumerate()
+                .map(|(i, t)| (4 + i, 1, vec![("test.code", Some(t.as_str()))]))
+                .collect(),
+        }],
+        &[],
     );
     fs::write(dir.join("subline/session.json"), text).unwrap();
     fs::write(
@@ -356,12 +349,15 @@ fn windows_coming_back_into_a_cell_take_their_places_without_sliding() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
-    let mut cells = vec![r#"{"active":0,"windows":[]}"#.to_owned(); 9];
-    cells[4] =
-        r#"{"active":0,"windows":[{"app_id":"test.a"},{"app_id":"test.b"}],"tiles":{"split":{"ratio":0.5,"first":"leaf","second":"leaf"}}}"#.to_owned();
-    let text = format!(
-        r#"{{"grids":[{{"active":4,"cells":[{}],"display":"subline|headless|0","size":[3,3]}}]}}"#,
-        cells.join(",")
+    let text = session_json(
+        &[SavedGrid {
+            number: 1,
+            display: "subline|headless|0",
+            size: [3, 3],
+            current: 5,
+            cells: vec![(5, 1, vec![("test.a", None), ("test.b", None)])],
+        }],
+        &[],
     );
     fs::write(dir.join("subline/session.json"), text).unwrap();
     for app in ["a", "b"] {

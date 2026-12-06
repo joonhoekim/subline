@@ -403,6 +403,7 @@ impl Subline {
         if awaited.is_empty() {
             return;
         }
+        self.session_returning(wait);
         let commands: Vec<&str> = awaited.iter().map(|(_, a)| a.command.as_str()).collect();
         let first = subline_layout::session::first_starts(&commands);
         let now = Instant::now();

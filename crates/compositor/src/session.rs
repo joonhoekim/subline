@@ -11,7 +11,7 @@ use smithay::{
 pub use subline_layout::session::RESTORE_WAIT;
 use subline_layout::session::{SAVE_DELAY, Saved, SavedDisplay};
 
-use crate::{desktop, state::Subline, tile::Tile};
+use crate::{desktop, state::Subline};
 
 pub type Session = subline_layout::session::Session<crate::tile::Tile>;
 
@@ -91,7 +91,7 @@ impl Subline {
             self.set_rotation(*rotation);
             self.rotation_sensor_follow();
         }
-        while self.grids.len() < saved.grids.len() {
+        while self.grids.len() < saved.numbers() {
             self.grids.push(self.blank_layout(self.grids.len()));
         }
         let main = self.main_output().map(crate::displays::display_key);
@@ -99,27 +99,27 @@ impl Subline {
         let last =
             self.settings.choice("grid.start") == "last" || crate::restart::restarted().is_some();
         self.session.start(&saved, &mut self.grids, main, last);
-        let mut kept = Vec::new();
-        subline_layout::session::restore(
-            &saved,
-            &mut self.grids,
-            restore,
-            command_for,
-            |awaited| {
-                let id = crate::state::tile_id();
-                kept.push((id, awaited));
-                Tile::Coming(id)
-            },
-        );
-        if !kept.is_empty() {
-            tracing::info!(windows = kept.len(), "restore");
+        let doc =
+            subline_layout::session::reopened(saved.arrangement.clone(), restore, command_for);
+        if !doc.grids.is_empty() {
+            tracing::info!(
+                windows = doc
+                    .grids
+                    .iter()
+                    .flat_map(|g| &g.cells)
+                    .map(|c| c.windows.len())
+                    .sum::<usize>(),
+                "restore"
+            );
+            if let Err(err) = self.arrange_tiles(&doc) {
+                tracing::warn!(err, "restore");
+            }
         }
         // After the tiles: a grid with none, on no display, goes.
         self.session_displays(&saved.displays, last);
         for i in 0..self.displays.list.len() {
             self.with_display_at(i, |s| s.home_gives_way());
         }
-        self.session_returning(kept);
         if restore {
             self.drawers_restore(&saved.drawers);
         }
@@ -127,14 +127,9 @@ impl Subline {
         self.verify_invariants();
     }
 
-    /// The tiles kept for `kept` windows (the last session's, a preset's) wait for them, and
-    /// those that come may trade places by their titles until the wait is over.
-    pub fn session_returning(&mut self, kept: Vec<(u64, subline_layout::session::Awaited)>) {
-        if kept.is_empty() {
-            return;
-        }
-        self.comings_keep(kept, RESTORE_WAIT);
-        let until = Instant::now() + RESTORE_WAIT;
+    /// Windows awaited back may trade places by their titles for `wait` from now.
+    pub fn session_returning(&mut self, wait: std::time::Duration) {
+        let until = Instant::now() + wait;
         self.session.until = Some(until);
         let _ = self
             .loop_handle
@@ -153,6 +148,9 @@ impl Subline {
     fn session_displays(&mut self, saved: &[SavedDisplay], last: bool) {
         let mut want = Vec::new();
         for display in saved {
+            let Some(grid) = display.grid.checked_sub(1) else {
+                continue;
+            };
             match self
                 .displays
                 .list
@@ -160,10 +158,8 @@ impl Subline {
                 .position(|s| crate::displays::display_key(&s.output) == display.edid)
             {
                 Some(0) if !last => {}
-                Some(i) => want.push((i, display.grid)),
-                None => self
-                    .grids
-                    .remember_unless_known(&display.edid, display.grid),
+                Some(i) => want.push((i, grid)),
+                None => self.grids.remember_unless_known(&display.edid, grid),
             }
         }
         self.grids_settle(&want);

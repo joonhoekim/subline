@@ -372,7 +372,7 @@ sequenceDiagram
 - **바인딩**의 오른쪽(동작 이름, `spawn:`, `cell:`, `grid:` …)은 `bind::Bound`가 읽고 쓰고, 컴포지터·설정 앱·둘러보기가 같이 쓴다.
 - **디스플레이**: udev 변경 → `scan` → `outputs_plugged` → 목표 계산 → `outputs_apply`(끄기 → 켜기 → 모드 → 배율·회전·자리) → `add_display` → `grids_settle` → `relayout`. 파일, IPC, wlr-output-management도 같은 경로다.
 - **IPC**: 유닉스 소켓의 JSON 줄. 소켓은 숨은 이름으로 묶어 듣기 시작한 뒤 제 이름으로 옮기므로, 이름이 보이면 붙을 수 있다. `State::handle_request`가 백엔드가 필요한 요청을 하고 나머지는 `Subline::handle_request`가 나눈다. 질의(`kind()`)는 다시 그리게 하지 않는다. 이벤트는 연결마다 큐에 쌓고 많이 밀린 구독자는 끊는다: 읽지 않는 구독자가 컴포지터를 기다리게 하지 않는다.
-- **세션**: `session.rs`가 모든 격자의 배치를 바뀔 때마다 `~/.local/state/subline/session.json`에 적고, 시작할 때 창마다 기다리는 타일을 제자리에 깔고 앱을 띄운다. 형식과 규칙(타일을 깔 자리, 제목으로 자리 바꾸기, 같은 프로그램을 한 번씩 띄우기)은 `subline-layout`의 `session`이고, 컴포지터에는 파일, 타이머, 앱 띄우기(`launch.rs`의 `comings_keep`)가 있다. systemd·D-Bus 환경은 `session_env.rs`, X11 앱은 `xwayland.rs`(xwayland-satellite)다.
+- **세션**: `session.rs`가 모든 격자의 배치를 바뀔 때마다 `~/.local/state/subline/session.json`에 적고, 시작할 때 그 배치 문서를 `arrange.rs`의 `arrange_tiles`로 놓는다(격자를 디스플레이에 놓기 전이라 정리와 확인은 `session_start`의 끝에서 한다). 형식과 규칙(되살릴 창을 고르는 `reopened`, 제목으로 자리 바꾸기, 같은 프로그램을 한 번씩 띄우기)은 `subline-layout`의 `session`이고, 컴포지터에는 파일, 타이머, 앱 띄우기(`launch.rs`의 `comings_keep`, 제목으로 바꾸는 시간도 연다)가 있다. systemd·D-Bus 환경은 `session_env.rs`, X11 앱은 `xwayland.rs`(xwayland-satellite)다.
 - **다시 시작**: `Subline::restart`가 배치를 바로 쓰고 루프를 멈춘다(답은 그 앞에 나간다). 루프가 끝나면 `restart::run`이 도우미 프로세스를 끝내고, 시트를 닫고, 디스크립터를 close-on-exec로 해서 처음의 명령줄·환경으로 설치된 파일을 exec한다. 새 이미지는 `restart::restarted()`로 알고 같은 Wayland 이름을 잡는다.
 
 ## 데이터 제공 층

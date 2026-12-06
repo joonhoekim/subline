@@ -1,15 +1,16 @@
-//! The layouts' saved form: every grid's arrangement as saved, and
-//! the rules that put the windows coming back where they were. A grid's cells are saved row by
-//! row with the shape of their tiles, and the display it belongs to by EDID; which grid each
-//! display showed is saved too. The platform reads and writes the file, starts the apps and
-//! keeps the timers.
+//! The session's saved form: every grid's arrangement document, the display each grid belongs
+//! to, which grid each display showed, and the drawers' windows; and the rules that bring the
+//! windows back (`reopened`, `retitled`, one start of a program at a time). The platform reads
+//! and writes the file, lays the document out, starts the apps and keeps the timers.
 
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use subline_grid::Grid;
 
-use crate::{Layout, TileMode, TileShape};
+use crate::{
+    Layout,
+    arrangement::{ArrangedWindow, Arrangement, describe},
+};
 
 /// The grids by number as the platform keeps them: each with its layout and the EDID of the
 /// display it belongs to, and the grids remembered for displays not plugged in.
@@ -29,14 +30,20 @@ pub trait Grids<W: PartialEq + Clone> {
     }
 }
 
-/// Windows from the last session that have not come back by then are given up on.
+/// Windows awaited back (the last session's, a preset's, an arrangement's) are given up on
+/// after this, and may trade places by their titles until then.
 pub const RESTORE_WAIT: Duration = Duration::from_secs(30);
 pub const SAVE_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Saved {
+    /// Every grid, each window by its app and title.
     #[serde(default)]
-    pub grids: Vec<SavedGrid>,
+    pub arrangement: Arrangement,
+    /// The display each grid belongs to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub homes: Vec<SavedHome>,
     /// The grid each display showed, by EDID; the main display's first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displays: Vec<SavedDisplay>,
@@ -53,6 +60,7 @@ pub struct Saved {
 
 /// A drawer's window: a window out of every grid, kept in a place an edge zone or a key opens.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SavedDrawer {
     /// Whose it is: `zone:<edge zone>`, `bound:<binding>`, or nothing for one filled on the spot.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -62,54 +70,39 @@ pub struct SavedDrawer {
     pub maximized: bool,
 }
 
-impl Saved {
-    pub fn read(text: &str) -> Option<Self> {
-        serde_json::from_str(text).ok()
-    }
-
-    /// Grid `g`'s rows and columns when it was saved.
-    fn was(&self, g: usize) -> Option<[usize; 2]> {
-        self.grids.get(g).and_then(|grid| grid.size)
-    }
-}
-
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SavedGrid {
-    pub active: usize,
-    pub cells: Vec<SavedCell>,
-    /// The EDID of the display it belongs to, empty for the main display; none for a number no
-    /// grid had.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display: Option<String>,
-    /// Its rows and columns; none for a number no grid had.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub size: Option<[usize; 2]>,
-}
-
+/// Grid `grid` (from 1) belongs to the display `display`, by EDID; empty for the main display.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedHome {
+    pub grid: usize,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub display: String,
+}
+
+/// Display `edid` showed grid `grid` (from 1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SavedDisplay {
     pub edid: String,
     pub grid: usize,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SavedCell {
-    pub active: usize,
-    pub windows: Vec<SavedWindow>,
-    /// The cell's tiles, filled with its windows in order.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tiles: Option<TileShape>,
-    /// The way of splitting chosen for the cell; none for one that follows the setting.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<TileMode>,
-}
+impl Saved {
+    pub fn read(text: &str) -> Option<Self> {
+        serde_json::from_str(text).ok()
+    }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SavedWindow {
-    pub app_id: String,
-    /// Its title then, which tells apart the windows of one app.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
+    /// How many grid numbers it names, the highest.
+    pub fn numbers(&self) -> usize {
+        self.arrangement
+            .grids
+            .iter()
+            .map(|g| g.number)
+            .chain(self.homes.iter().map(|h| h.grid))
+            .chain(self.displays.iter().map(|d| d.grid))
+            .max()
+            .unwrap_or(0)
+    }
 }
 
 /// A window the last session or a preset had, which a tile is kept for until it comes back.
@@ -160,9 +153,9 @@ impl<W> Default for Session<W> {
 }
 
 impl<W: PartialEq + Clone> Session<W> {
-    /// Grids go back to the displays they belong to, each to the cell it was on if the login
-    /// starts where the last session was (`last`). `main` is the main display's EDID; `grids`
-    /// has as many numbers as `saved` already.
+    /// Grids go back to the displays they belong to, at their saved sizes, each on the cell it
+    /// was on if the login starts where the last session was (`last`). `main` is the main
+    /// display's EDID; `grids` has as many numbers as `saved` names already.
     pub fn start(
         &mut self,
         saved: &Saved,
@@ -171,20 +164,23 @@ impl<W: PartialEq + Clone> Session<W> {
         last: bool,
     ) {
         self.enabled = true;
-        for (g, grid) in saved.grids.iter().enumerate() {
-            let home = grid
-                .display
-                .clone()
+        for home in &saved.homes {
+            let display = Some(home.display.clone())
                 .filter(|d| !d.is_empty())
-                .or_else(|| grid.display.as_ref().and(main.clone()));
-            if let Some(home) = home {
-                grids.send_home(g, home);
+                .or_else(|| main.clone());
+            if let (Some(display), Some(g)) = (display, home.grid.checked_sub(1)) {
+                grids.send_home(g, display);
             }
         }
-        if last {
-            for (g, grid) in saved.grids.iter().enumerate() {
-                let at = target(grids, g, saved.was(g), grid.active);
-                grids.get_mut(g).go_to_cell(at);
+        for grid in &saved.arrangement.grids {
+            let Some(g) = grid.number.checked_sub(1).filter(|&g| g < grids.len()) else {
+                continue;
+            };
+            if let Some([rows, columns]) = grid.size {
+                grids.get_mut(g).set_grid(rows, columns);
+            }
+            if last && let Some(current) = grid.current {
+                grids.get_mut(g).go_to_cell(current.saturating_sub(1));
             }
         }
     }
@@ -260,8 +256,8 @@ impl<W: PartialEq + Clone> Session<W> {
         true
     }
 
-    /// The arrangement of `grids` as it would be saved, with the grid each display plugged in
-    /// shows (`shown`, by EDID, the main display's first).
+    /// The arrangement of `grids` as it would be saved: each window by its app and title, a
+    /// window with no app left out; `shown`, the grid each display shows by its EDID.
     pub fn capture(
         &self,
         grids: &impl Grids<W>,
@@ -271,47 +267,30 @@ impl<W: PartialEq + Clone> Session<W> {
     ) -> Saved {
         let mut saved = Saved::default();
         for g in 0..grids.len() {
-            let Some(home) = grids.home(g).map(str::to_owned) else {
-                saved.grids.push(SavedGrid::default());
+            let Some(home) = grids.home(g) else {
                 continue;
             };
-            let layout = grids.get(g);
-            let (rows, columns) = layout.grid();
-            let mut grid = SavedGrid {
-                active: layout.current_cell(),
-                cells: Vec::new(),
-                display: Some(home),
-                size: Some([rows, columns]),
-            };
-            for ws in layout.cells() {
-                let windows: Vec<SavedWindow> = ws
-                    .windows()
-                    .iter()
-                    .filter_map(|w| {
-                        Some(SavedWindow {
-                            app_id: app_id(w)?,
-                            title: title(w),
-                        })
-                    })
-                    .collect();
-                // A shape only fits when every window in it is saved.
-                let tiles = ws
-                    .tiles()
-                    .shape()
-                    .filter(|_| windows.len() == ws.windows().len());
-                let active = ws.active_tile().min(windows.len().saturating_sub(1));
-                grid.cells.push(SavedCell {
-                    active,
-                    windows,
-                    tiles,
-                    mode: ws.own_mode(),
-                });
+            saved.homes.push(SavedHome {
+                grid: g + 1,
+                display: home.to_owned(),
+            });
+            let mut grid = describe(g + 1, grids.get(g), |w| ArrangedWindow {
+                app_id: app_id(w),
+                title: title(w),
+                ..ArrangedWindow::default()
+            });
+            for cell in &mut grid.cells {
+                let all = cell.windows.len();
+                cell.windows.retain(|w| w.app_id.is_some());
+                if cell.windows.len() != all {
+                    // A shape only fits when every window in it is saved.
+                    cell.tiles = None;
+                    cell.active = None;
+                }
             }
-            grid.active = grid.active.min(grid.cells.len().saturating_sub(1));
-            saved.grids.push(grid);
-        }
-        while saved.grids.last().is_some_and(|g| g.display.is_none()) {
-            saved.grids.pop();
+            grid.cells
+                .retain(|c| !c.windows.is_empty() || c.mode.is_some());
+            saved.arrangement.grids.push(grid);
         }
         saved.displays = shown
             .chain(
@@ -320,7 +299,10 @@ impl<W: PartialEq + Clone> Session<W> {
                     .iter()
                     .map(|(edid, grid)| (edid.clone(), *grid)),
             )
-            .map(|(edid, grid)| SavedDisplay { edid, grid })
+            .map(|(edid, grid)| SavedDisplay {
+                edid,
+                grid: grid + 1,
+            })
             .collect();
         saved
     }
@@ -365,59 +347,34 @@ pub fn likeness(a: &str, b: &str) -> i32 {
     split(a).iter().filter(|p| theirs.contains(p)).count() as i32
 }
 
-/// The saved cells' own ways of splitting, and with `restore` a tile kept by `keep` for
-/// each saved window `command_for` knows how to start, laid out in its cell's saved shape;
-/// after `Session::start`. Each grid stays on the cell it is on.
-pub fn restore<W: PartialEq + Clone>(
-    saved: &Saved,
-    grids: &mut impl Grids<W>,
+/// The last session's arrangement as the login lays it out: each window started by its app's
+/// desktop entry (`command_for`), one it cannot start left out with its cell's shape; with no
+/// `restore`, the cells' own ways of splitting and no window.
+pub fn reopened(
+    mut doc: Arrangement,
     restore: bool,
     command_for: impl Fn(&str) -> Option<String>,
-    mut keep: impl FnMut(Awaited) -> W,
-) {
-    for (g, grid) in saved.grids.iter().enumerate() {
-        let current = grids.get(g).current_cell();
-        let same = saved
-            .was(g)
-            .is_some_and(|[r, c]| (r, c) == grids.get(g).grid());
-        for (w, cell) in grid.cells.iter().enumerate() {
-            let at = target(grids, g, saved.was(g), w);
-            if same && cell.mode.is_some() {
-                grids.get_mut(g).set_cell_mode(at, cell.mode);
+) -> Arrangement {
+    for grid in &mut doc.grids {
+        for cell in &mut grid.cells {
+            let all = cell.windows.len();
+            if restore {
+                cell.windows.retain_mut(|w| {
+                    w.command = w.app_id.as_deref().and_then(&command_for);
+                    w.command.is_some()
+                });
+            } else {
+                cell.windows.clear();
             }
-            if !restore {
-                continue;
+            if cell.windows.len() != all {
+                cell.tiles = None;
+                cell.active = None;
             }
-            let tiles: Vec<Option<W>> = cell
-                .windows
-                .iter()
-                .map(|window| {
-                    let command = command_for(&window.app_id)?;
-                    Some(keep(Awaited {
-                        app_id: window.app_id.clone(),
-                        title: window.title.clone(),
-                        command,
-                    }))
-                })
-                .collect();
-            let shape = cell.tiles.as_ref().filter(|_| same);
-            grids
-                .get_mut(g)
-                .fill_cell(at, &tiles, shape, cell.active, cell.mode.is_some());
         }
-        grids.get_mut(g).go_to_cell(current);
+        grid.cells
+            .retain(|c| !c.windows.is_empty() || c.mode.is_some());
     }
-}
-
-/// Cell `w` of a grid saved at size `was`, in grid `g` as it is now: the same, or the nearest.
-fn target<W: PartialEq + Clone>(
-    grids: &impl Grids<W>,
-    g: usize,
-    was: Option<[usize; 2]>,
-    w: usize,
-) -> usize {
-    Grid::from(grids.get(g).grid())
-        .cell_from(w, was.map(|[rows, columns]| Grid::new(rows, columns)))
+    doc
 }
 
 /// Which of `commands` start at once: the first of each program. A program's later windows (a
@@ -486,25 +443,6 @@ mod tests {
         }
     }
 
-    /// `saved` restored into fresh grids, each kept tile numbered from 100 in the order kept:
-    /// the grids and what each kept tile awaits.
-    fn restored(saved: &Saved, session: &mut Session<u32>) -> (Numbered, Vec<Awaited>) {
-        let mut again = Numbered::default();
-        session.start(saved, &mut again, Some("main".into()), true);
-        let mut kept = Vec::new();
-        restore(
-            saved,
-            &mut again,
-            true,
-            |id| Some(format!("run-{id}")),
-            |awaited| {
-                kept.push(awaited);
-                99 + kept.len() as u32
-            },
-        );
-        (again, kept)
-    }
-
     fn order(grids: &Numbered) -> Vec<u32> {
         grids
             .get(0)
@@ -514,65 +452,94 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn a_tile_is_kept_at_once_where_each_window_was() {
+    /// Grid 1 on the main display with windows 1, 2, 3 in its three cells, on the last.
+    fn three() -> Numbered {
         let mut grids = Numbered::default();
         grids.send_home(0, String::new());
         for window in [1, 2, 3] {
             grids.get_mut(0).place(&window, window as usize - 1);
         }
-        let app = |w: &u32| Some(format!("app{w}"));
+        grids.get_mut(0).go_to_cell(2);
+        grids
+    }
+
+    #[test]
+    fn a_session_is_saved_as_each_grids_document_and_its_display() {
+        let grids = three();
         let mut session = Session::<u32>::default();
+        let app = |w: &u32| (*w != 2).then(|| format!("app{w}"));
         let saved = session.capture(&grids, app, |_| None, [("M".to_owned(), 0)].into_iter());
         assert!(session.changed(saved.clone()));
         assert!(!session.changed(saved.clone()), "a save is waiting already");
         let saved = Saved::read(&serde_json::to_string(&saved).unwrap()).unwrap();
-
-        let (again, kept) = restored(&saved, &mut Session::default());
-        assert_eq!(again.home(0), Some("main"));
-        let commands: Vec<&str> = kept.iter().map(|a| a.command.as_str()).collect();
-        assert_eq!(commands, ["run-app1", "run-app2", "run-app3"]);
-        let cells: Vec<Vec<u32>> = again
-            .get(0)
-            .cells()
+        assert_eq!(
+            saved.homes,
+            [SavedHome {
+                grid: 1,
+                display: String::new()
+            }]
+        );
+        assert_eq!(saved.displays[0].grid, 1, "counted from 1");
+        let grid = &saved.arrangement.grids[0];
+        assert_eq!((grid.number, grid.current), (1, Some(3)));
+        let cells: Vec<(usize, usize)> = grid
+            .cells
             .iter()
-            .map(|c| c.windows().to_vec())
+            .map(|c| (c.number, c.windows.len()))
             .collect();
-        assert_eq!(cells, [[100], [101], [102]], "each in its own cell");
+        assert_eq!(cells, [(1, 1), (3, 1)], "a window with no app is not saved");
+        assert!(
+            grid.cells
+                .iter()
+                .all(|c| c.windows.iter().all(|w| w.id.is_none()))
+        );
+        assert!(
+            Saved::read(r#"{"grids":[{"active":0,"cells":[]}]}"#).is_none(),
+            "another build's form is not read as an empty one"
+        );
     }
 
     #[test]
-    fn a_cells_own_way_of_splitting_comes_back_with_its_main_tile() {
+    fn grids_go_home_at_their_size_and_on_their_cell_when_the_last_is_kept() {
+        let saved = Saved::read(
+            r#"{"arrangement":{"grids":[{"number":2,"size":[2,2],"current":4}]},
+                "homes":[{"grid":2,"display":"Dell"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(saved.numbers(), 2);
         let mut grids = Numbered::default();
-        grids.send_home(0, String::new());
-        for window in [1, 2, 3] {
-            grids.get_mut(0).place(&window, 0);
-        }
-        grids.get_mut(0).cycle_tile_mode();
-        grids
-            .get_mut(0)
-            .set_cell_mode(2, Some(crate::TileMode::Main));
-        let app = |w: &u32| Some(format!("app{w}"));
-        let session = Session::<u32>::default();
-        let saved = session.capture(&grids, app, |_| None, [("M".to_owned(), 0)].into_iter());
-        let saved = Saved::read(&serde_json::to_string(&saved).unwrap()).unwrap();
+        Session::<u32>::default().start(&saved, &mut grids, Some("main".into()), true);
+        assert_eq!(grids.home(1), Some("Dell"));
+        assert_eq!(grids.get(1).grid(), (2, 2));
+        assert_eq!(grids.get(1).current_cell(), 3);
+        let mut again = Numbered::default();
+        Session::<u32>::default().start(&saved, &mut again, Some("main".into()), false);
+        assert_eq!(again.get(1).current_cell(), 0, "the default cell otherwise");
+    }
 
-        let (again, kept) = restored(&saved, &mut Session::default());
-        let modes: Vec<Option<crate::TileMode>> =
-            again.get(0).cells().iter().map(|c| c.own_mode()).collect();
-        assert_eq!(
-            modes,
-            [
-                Some(crate::TileMode::Main),
-                None,
-                Some(crate::TileMode::Main)
-            ],
-            "an empty cell's too"
+    #[test]
+    fn a_window_no_entry_starts_is_left_out_with_its_cells_shape() {
+        let grids = three();
+        let mut grids = grids;
+        grids.get_mut(0).place(&4, 0);
+        let saved = Session::<u32>::default().capture(
+            &grids,
+            |w| Some(format!("app{w}")),
+            |_| None,
+            std::iter::empty(),
         );
-        let apps: Vec<&str> = kept.iter().map(|a| a.app_id.as_str()).collect();
-        assert_eq!(apps, ["app3", "app1", "app2"], "the main tile first");
-        assert_eq!(again.get(0).cells()[0].windows(), [100, 101, 102]);
-        again.get(0).check().unwrap();
+        let command_for = |app: &str| (app != "app4").then(|| format!("run-{app}"));
+        let doc = reopened(saved.arrangement.clone(), true, command_for);
+        let cells = &doc.grids[0].cells;
+        assert_eq!(cells[0].windows.len(), 1);
+        assert!(cells[0].tiles.is_none(), "its shape held two");
+        assert_eq!(cells[0].windows[0].command.as_deref(), Some("run-app1"));
+        assert!(cells[1].tiles.is_some());
+        let none = reopened(saved.arrangement, false, command_for);
+        assert!(
+            none.grids[0].cells.is_empty(),
+            "no window and no way of its own"
+        );
     }
 
     #[test]
@@ -588,43 +555,28 @@ mod tests {
 
     #[test]
     fn an_editors_windows_go_back_to_their_folders_once_they_have_their_titles() {
-        let mut grids = Numbered::default();
-        grids.send_home(0, String::new());
-        for window in [1, 2, 3] {
-            grids.get_mut(0).place(&window, window as usize - 1);
-        }
         let folders = [
             "main.rs - subline - Code",
             "flake.nix - nixos-config - Code",
             "service.ts - evcp - Code",
         ];
-        let saved = Session::<u32>::default().capture(
-            &grids,
-            |_| Some("code".to_owned()),
-            |w| Some(folders[*w as usize - 1].to_owned()),
-            [("M".to_owned(), 0)].into_iter(),
-        );
-        let saved = Saved::read(&serde_json::to_string(&saved).unwrap()).unwrap();
+        let mut grids = Numbered::default();
+        grids.send_home(0, String::new());
         let mut restore = Session::<u32>::default();
-        let (mut again, kept) = restored(&saved, &mut restore);
         let mut titles: std::collections::HashMap<u32, String> = [11, 12, 13]
             .into_iter()
             .map(|w| (w, "Code".to_owned()))
             .collect();
         // The editor's windows come in whatever order, into the tiles kept for the app.
-        for (window, tile) in [11, 12, 13].into_iter().zip(100..) {
-            again.get_mut(0).replace_window(&tile, window);
-            restore.came(
-                window,
-                "code".into(),
-                kept[tile as usize - 100].title.clone(),
-            );
+        for (window, saved) in [11, 12, 13].into_iter().zip(folders) {
+            grids.get_mut(0).place(&window, window as usize - 11);
+            restore.came(window, "code".into(), Some(saved.to_owned()));
             assert!(
-                !restore.retitled(&mut again, &window, |w| titles.get(w).cloned()),
+                !restore.retitled(&mut grids, &window, |w| titles.get(w).cloned()),
                 "one title for all tells none apart"
             );
         }
-        assert_eq!(order(&again), [11, 12, 13]);
+        assert_eq!(order(&grids), [11, 12, 13]);
         // Each its own a moment later: 11 is evcp's, 12 subline's, 13 nixos-config's.
         for (window, title) in [
             (11, "Welcome - evcp - Code"),
@@ -632,13 +584,13 @@ mod tests {
             (13, "flake.nix - nixos-config - Code"),
         ] {
             titles.insert(window, title.to_owned());
-            restore.retitled(&mut again, &window, |w| titles.get(w).cloned());
+            restore.retitled(&mut grids, &window, |w| titles.get(w).cloned());
         }
-        assert_eq!(order(&again), [12, 13, 11]);
+        assert_eq!(order(&grids), [12, 13, 11]);
         restore.give_up();
         titles.insert(12, "x - evcp - Code".to_owned());
         assert!(
-            !restore.retitled(&mut again, &12, |w| titles.get(w).cloned()),
+            !restore.retitled(&mut grids, &12, |w| titles.get(w).cloned()),
             "not once the wait is over"
         );
     }
@@ -655,32 +607,5 @@ mod tests {
         );
         assert_eq!(program("env GDK_BACKEND=x11 'my app' --x"), "env");
         assert_eq!(program("FOO=1 code"), "code");
-    }
-
-    #[test]
-    fn the_saved_form_reads_back() {
-        let saved = Saved {
-            grids: vec![SavedGrid {
-                active: 0,
-                cells: vec![SavedCell {
-                    active: 0,
-                    windows: vec![SavedWindow {
-                        app_id: "org.gnome.Console".into(),
-                        title: None,
-                    }],
-                    tiles: None,
-                    mode: None,
-                }],
-                display: Some("Dell|U2720Q|123".into()),
-                size: Some([3, 3]),
-            }],
-            displays: vec![SavedDisplay {
-                edid: "Dell|U2720Q|123".into(),
-                grid: 1,
-            }],
-            ..Saved::default()
-        };
-        let text = serde_json::to_string(&saved).unwrap();
-        assert_eq!(Saved::read(&text).unwrap(), saved);
     }
 }

@@ -526,11 +526,11 @@ fn a_drawers_window_is_saved_with_the_session_and_comes_back_into_its_drawer() {
         assert!(d.open);
         let text: serde_json::Value = serde_json::from_str(&saved()).unwrap();
         assert!(
-            !text["grids"].to_string().contains("test.b"),
+            !text["arrangement"].to_string().contains("test.b"),
             "not among the grids' windows: {}",
-            text["grids"]
+            text["arrangement"]
         );
-        assert!(text["grids"].to_string().contains("test.a"));
+        assert!(text["arrangement"].to_string().contains("test.a"));
         c.send(Request::Power(subline_ipc::PowerHook::PrepareForShutdown(
             true,
         )));
