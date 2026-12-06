@@ -233,11 +233,13 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::Perform(binding) => match crate::action::Bound::parse(&binding) {
+                Some(crate::action::Bound::Unbind) | None => {
+                    Err(format!("nothing a key is bound to: {binding}"))
+                }
                 Some(bound) => {
                     self.perform_bound(bound);
                     Ok(Response::Handled)
                 }
-                None => Err(format!("nothing a key is bound to: {binding}")),
             },
             Request::DrawerButton { drawer, button } => {
                 let button = crate::drawer::DrawerButton::named(&button)

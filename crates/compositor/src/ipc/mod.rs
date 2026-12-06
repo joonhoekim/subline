@@ -270,7 +270,11 @@ fn accept(handle: &LoopHandle<'static, State>, stream: UnixStream) {
                         if let Some(ipc) = &mut state.ipc
                             && !ipc.subscribers.iter().any(|c| Rc::ptr_eq(c, &conn))
                         {
+                            let first = ipc.subscribers.is_empty();
                             ipc.subscribers.push(conn.clone());
+                            if first {
+                                state.windows_told_from_now();
+                            }
                         }
                         Ok(Response::Handled)
                     }

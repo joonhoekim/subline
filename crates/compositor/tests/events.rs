@@ -128,3 +128,42 @@ fn a_windows_place_and_title_and_a_launch_that_ends_are_told() {
         }
     );
 }
+
+/// A window there before the events were asked for is told when it moves, as one that opened
+/// after.
+#[test]
+fn a_window_from_before_the_subscription_is_told_when_it_moves() {
+    use subline_ipc::Place;
+    let compositor = Compositor::start("1280x800");
+    let _a = compositor.open("test.a", 0xff303030);
+    let id = compositor.window_id("test.a");
+    let mut socket = Socket::connect_to(&compositor.ipc).unwrap();
+    assert_eq!(
+        socket.send(&Request::EventStream).unwrap(),
+        Ok(Response::Handled)
+    );
+    compositor.send(Request::MoveWindow {
+        id,
+        place: Place::Cell {
+            grid: 1,
+            cell: Some(1),
+        },
+    });
+    loop {
+        if let Event::WindowChanged { window, place } = socket.read_event().unwrap() {
+            assert_eq!(window.id, id);
+            assert_eq!(
+                place,
+                Some(Place::Cell {
+                    grid: 1,
+                    cell: Some(1)
+                })
+            );
+            break;
+        }
+    }
+    assert!(
+        compositor.reply(Request::Perform("none".into())).is_err(),
+        "none unbinds a key; it does nothing to perform"
+    );
+}

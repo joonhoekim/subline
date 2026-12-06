@@ -86,7 +86,7 @@ pub struct Subline {
     pub ipc: Option<IpcServer>,
     last_focus: Option<(usize, Option<u64>)>,
     /// Each window's title and place as `events` last told them.
-    pub told: std::collections::HashMap<u64, (Option<String>, Option<subline_ipc::Place>)>,
+    pub told: std::collections::HashMap<u64, crate::open::Told>,
 
     pub recognizer: Recognizer,
     pub gestures: crate::gesture::Gestures,
@@ -649,7 +649,7 @@ impl Subline {
             });
         }
 
-        self.windows_told();
+        self.windows_told(None);
         self.switcher.focused(focus.as_ref());
         self.key_focus.window = focus.map(|w| w.toplevel().unwrap().wl_surface().clone());
         self.keyboard_focus_update();

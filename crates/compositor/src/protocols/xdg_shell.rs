@@ -142,8 +142,8 @@ impl XdgShellHandler for Subline {
         self.pip_named(surface.wl_surface());
         if let Some(window) = self.window_for_surface(surface.wl_surface()) {
             self.session_retitled(&window);
+            self.windows_told(Some(&window));
         }
-        self.windows_told();
     }
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {

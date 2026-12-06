@@ -19,7 +19,7 @@
 
 ## 키로 하는 일
 
-키에 묶을 수 있는 일은 `perform <바인딩>` 하나로 부른다: 동작의 이름, `cell:<n>`, `grid:<n>`, `send-to-grid:<n>`, `drawer:…`, `terminal[:<명령>]`, `files`, `browser`, `spawn:<명령>`. 바인딩에 쓰는 말 그대로라, 키에 묶은 것을 그대로 시험할 수 있다.
+키에 묶을 수 있는 일은 `perform <바인딩>` 하나로 부른다: 동작의 이름(`terminal`도 동작이다), `cell:<n>`, `grid:<n>`, `send-to-grid:<n>`, `drawer`, `drawer:<구역>`, `drawer:<여는 것>`, `terminal:<명령>`, `files`, `browser`, `spawn:<명령>`. 키를 푸는 `none`은 받지 않는다. 바인딩에 쓰는 말 그대로라, 키에 묶은 것을 그대로 시험할 수 있다.
 
 - 동작, 칸, 격자마다 따로 두던 요청은 없다. 같은 일을 하는 길이 둘이면 한쪽만 고치게 된다.
 - `drawer <n>`과 `drawer-button`은 상태가 매긴 서랍의 번호로 부른다. 독에 든 서랍은 바인딩이 없다.

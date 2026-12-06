@@ -179,25 +179,43 @@ impl Subline {
         })
     }
 
-    /// Each window whose title or place changed since the events last told it is told now.
-    pub fn windows_told(&mut self) {
+    /// Every window the events tell of: tiles, drawers' windows, dialogs, picture in picture.
+    fn windows_heard(&self) -> Vec<smithay::desktop::Window> {
+        self.grids
+            .windows()
+            .chain(self.drawers.windows())
+            .chain(self.pip.windows())
+            .chain(&self.dialogs)
+            .cloned()
+            .collect()
+    }
+
+    fn window_record(&self, window: &smithay::desktop::Window) -> Told {
+        (
+            crate::state::window_title(window),
+            self.window_place(window),
+        )
+    }
+
+    /// Each window whose title or place changed since the events last told it is told now;
+    /// with `only`, that window alone (its title changed).
+    pub fn windows_told(&mut self, only: Option<&smithay::desktop::Window>) {
         if !self.ipc.as_ref().is_some_and(|ipc| ipc.heard()) {
             self.told.clear();
             return;
         }
-        let windows: Vec<smithay::desktop::Window> = self
-            .grids
-            .windows()
-            .chain(self.drawers.windows())
-            .cloned()
-            .collect();
+        let windows = match only {
+            Some(window) => vec![window.clone()],
+            None => self.windows_heard(),
+        };
         let mut now = std::collections::HashMap::new();
         for window in windows {
             let id = window_id(&window);
-            let record = (
-                crate::state::window_title(&window),
-                self.window_place(&window),
-            );
+            // A window not placed yet is told when it opens, with its place.
+            if only.is_some() && !self.told.contains_key(&id) {
+                continue;
+            }
+            let record = self.window_record(&window);
             if self.told.get(&id).is_some_and(|was| *was != record) {
                 self.emit(subline_ipc::Event::WindowChanged {
                     window: crate::ipc::ipc_window(&window),
@@ -206,6 +224,21 @@ impl Subline {
             }
             now.insert(id, record);
         }
-        self.told = now;
+        match only {
+            Some(_) => self.told.extend(now),
+            None => self.told = now,
+        }
+    }
+
+    /// Someone began to listen: what every window is now is what they were told.
+    pub fn windows_told_from_now(&mut self) {
+        self.told = self
+            .windows_heard()
+            .iter()
+            .map(|w| (window_id(w), self.window_record(w)))
+            .collect();
     }
 }
+
+/// A window's title and place as the events told them.
+pub type Told = (Option<String>, Option<Place>);

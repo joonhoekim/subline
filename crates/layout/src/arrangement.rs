@@ -8,11 +8,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Layout, TileMode, TileShape};
 
+/// What a field belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Unit {
+    Document,
+    Grid,
+    Cell,
+    Window,
+}
+
 /// A field of the document, for a program to read (`subline msg schema`).
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Field {
-    /// `document`, `grid`, `cell` or `window`.
-    pub unit: &'static str,
+    pub unit: Unit,
     pub name: &'static str,
     /// Its JSON type.
     pub kind: &'static str,
@@ -24,25 +33,25 @@ pub struct Field {
 /// Every field of the document; a test holds it to the serde form.
 #[rustfmt::skip]
 pub const FIELDS: &[Field] = &[
-    Field { unit: "document", name: "revision", kind: "integer", about: "the arrangement layout gave it from; arrange refuses it once that changed", told: false },
-    Field { unit: "document", name: "grids", kind: "array of grid", about: "the grids it holds; arrange leaves the others", told: false },
-    Field { unit: "grid", name: "number", kind: "integer", about: "from 1", told: false },
-    Field { unit: "grid", name: "size", kind: "[rows, columns]", about: "odd, 1 to 9; none keeps the size the grid has", told: false },
-    Field { unit: "grid", name: "current", kind: "integer", about: "the cell the grid is on, from 1", told: true },
-    Field { unit: "grid", name: "cells", kind: "array of cell", about: "the cells with windows or a way of splitting of their own; any other is empty", told: false },
-    Field { unit: "cell", name: "number", kind: "integer", about: "from 1, row by row", told: false },
-    Field { unit: "cell", name: "mode", kind: "\"bsp\" or \"main\"", about: "the cell's own way of splitting; none follows tiles.mode", told: false },
-    Field { unit: "cell", name: "tiles", kind: "shape", about: "\"leaf\", {split: {ratio, flip, first, second}} or {main: {main}}, filled with the windows in order; none adds them as new windows", told: false },
-    Field { unit: "cell", name: "active", kind: "integer", about: "the window shown focused, from 1; arrange reads it only for a cell of new windows", told: false },
-    Field { unit: "cell", name: "windows", kind: "array of window", about: "in order", told: false },
-    Field { unit: "window", name: "id", kind: "integer", about: "a window or waiting tile there is; none for one to open", told: false },
-    Field { unit: "window", name: "app_id", kind: "string", about: "its app; needed to open one", told: false },
-    Field { unit: "window", name: "title", kind: "string", about: "which of its app's windows it is", told: false },
-    Field { unit: "window", name: "command", kind: "string", about: "what opens it; none for its app's desktop entry", told: false },
-    Field { unit: "window", name: "cwd", kind: "string", about: "the directory command runs in", told: false },
-    Field { unit: "window", name: "pid", kind: "integer", about: "its process", told: true },
-    Field { unit: "window", name: "coming", kind: "boolean", about: "a tile waiting for its app's window", told: true },
-    Field { unit: "window", name: "fullscreen", kind: "boolean", about: "it covers its display while its cell shows", told: true },
+    Field { unit: Unit::Document, name: "revision", kind: "integer", about: "the arrangement layout gave it from; arrange refuses it once that changed", told: false },
+    Field { unit: Unit::Document, name: "grids", kind: "array of grid", about: "the grids it holds; arrange leaves the others", told: false },
+    Field { unit: Unit::Grid, name: "number", kind: "integer", about: "from 1", told: false },
+    Field { unit: Unit::Grid, name: "size", kind: "[rows, columns]", about: "odd, 1 to 9; none keeps the size the grid has", told: false },
+    Field { unit: Unit::Grid, name: "current", kind: "integer", about: "the cell the grid is on, from 1", told: true },
+    Field { unit: Unit::Grid, name: "cells", kind: "array of cell", about: "the cells with windows or a way of splitting of their own; any other is empty", told: false },
+    Field { unit: Unit::Cell, name: "number", kind: "integer", about: "from 1, row by row", told: false },
+    Field { unit: Unit::Cell, name: "mode", kind: "\"bsp\" or \"main\"", about: "the cell's own way of splitting; none follows tiles.mode", told: false },
+    Field { unit: Unit::Cell, name: "tiles", kind: "shape", about: "\"leaf\", {split: {ratio, flip, first, second}} or {main: {main}}, filled with the windows in order; none adds them as new windows", told: false },
+    Field { unit: Unit::Cell, name: "active", kind: "integer", about: "the window shown focused, from 1; arrange reads it only for a cell of new windows", told: false },
+    Field { unit: Unit::Cell, name: "windows", kind: "array of window", about: "in order", told: false },
+    Field { unit: Unit::Window, name: "id", kind: "integer", about: "a window or waiting tile there is; none for one to open", told: false },
+    Field { unit: Unit::Window, name: "app_id", kind: "string", about: "its app; needed to open one", told: false },
+    Field { unit: Unit::Window, name: "title", kind: "string", about: "which of its app's windows it is", told: false },
+    Field { unit: Unit::Window, name: "command", kind: "string", about: "what opens it; none for its app's desktop entry", told: false },
+    Field { unit: Unit::Window, name: "cwd", kind: "string", about: "the directory command runs in", told: false },
+    Field { unit: Unit::Window, name: "pid", kind: "integer", about: "its process", told: true },
+    Field { unit: Unit::Window, name: "coming", kind: "boolean", about: "a tile waiting for its app's window", told: true },
+    Field { unit: Unit::Window, name: "fullscreen", kind: "boolean", about: "it covers its display while its cell shows", told: true },
 ];
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -300,7 +309,7 @@ mod tests {
         let keys = |v: &serde_json::Value| -> Vec<String> {
             v.as_object().unwrap().keys().cloned().collect()
         };
-        let named = |unit: &str| -> Vec<String> {
+        let named = |unit: Unit| -> Vec<String> {
             let mut n: Vec<String> = FIELDS
                 .iter()
                 .filter(|f| f.unit == unit)
@@ -315,10 +324,10 @@ mod tests {
         };
         let grid = &json["grids"][0];
         let cell = &grid["cells"][0];
-        assert_eq!(sorted(keys(&json)), named("document"));
-        assert_eq!(sorted(keys(grid)), named("grid"));
-        assert_eq!(sorted(keys(cell)), named("cell"));
-        assert_eq!(sorted(keys(&cell["windows"][0])), named("window"));
+        assert_eq!(sorted(keys(&json)), named(Unit::Document));
+        assert_eq!(sorted(keys(grid)), named(Unit::Grid));
+        assert_eq!(sorted(keys(cell)), named(Unit::Cell));
+        assert_eq!(sorted(keys(&cell["windows"][0])), named(Unit::Window));
     }
 
     #[test]

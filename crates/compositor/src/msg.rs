@@ -18,7 +18,7 @@ const USAGE: &[Line] = &[
     Line { commands: &["help [--json]"], about: "this; --json: the usage and the actions for a program to read" },
     Line { commands: &["schema"], about: "the arrangement document's fields, for a program to read" },
     Line { commands: &["version", "state", "bindings", "events", "outputs", "screenshot [--shown] <file.png> [display]", "replay <trace.jsonl>"], about: "" },
-    Line { commands: &["perform <action|cell:N|grid:N|send-to-grid:N|drawer:...|terminal[:command]|files|browser|spawn:command>", "drawer <n>", "drawer-button <n> take-out|maximize|hide|close"], about: "what a key bound to that does; a drawer of the state out or away, a button of its bar" },
+    Line { commands: &["perform <action|cell:N|grid:N|send-to-grid:N|drawer[:zone|:terminal[:command]|:files|:browser|:spawn:command]|terminal:command|files|browser|spawn:command>", "drawer <n>", "drawer-button <n> take-out|maximize|hide|close"], about: "what a key bound to that does; a drawer of the state out or away, a button of its bar" },
     Line { commands: &["output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]"], about: "" },
     Line { commands: &["perf on|off|status|reset|dump [file.jsonl]|overlay on|off"], about: "" },
     Line { commands: &["mem [--json]"], about: "where the compositor's memory is, now" },
