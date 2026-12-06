@@ -1,5 +1,5 @@
-//! xdg-shell: a new toplevel goes into the grid at hand, a dialog over its parent; popups are
-//! kept on their window's display. Fullscreen is asked for here and kept in `fullscreen.rs`;
+//! xdg-shell: a new toplevel is placed at its first commit (a tile kept for it, a drawer, the grid
+//! at hand), a dialog over its parent; popups are kept on their window's display. Fullscreen is asked for here and kept in `fullscreen.rs`;
 //! a title or app_id that changes, a move or a resize, may be picture in picture's (`pip/`).
 
 use smithay::{
@@ -28,8 +28,6 @@ impl XdgShellHandler for Subline {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        // An empty cell is home as much as having no windows at all is.
-        let first = !self.has_windows() || self.layout().active_is_empty();
         let window = Window::new_wayland_window(surface);
         // Before the renderer's own hook, which lets go of the surface's picture.
         add_destruction_hook::<Self, _>(window.toplevel().unwrap().wl_surface(), |sub, surface| {
@@ -40,27 +38,7 @@ impl XdgShellHandler for Subline {
         )
         .and_then(|c| c.get_credentials(&self.display_handle).ok())
         .map(|c| c.pid as u32);
-        if self.session.awaiting() == 0
-            && let Some(drawer) = self.drawer_waiting()
-        {
-            self.drawer_fill(drawer, &window);
-            return;
-        }
-        if self.session.awaiting() == 0
-            && let Some(id) = self.coming_for(pid)
-            && self.coming_fill(id, &window)
-        {
-            return;
-        }
-        self.launch_window_added(window_id(&window), first);
-        if !self.launch_has_card(window_id(&window)) && self.session.awaiting() == 0 {
-            self.window_fades.appear(&window);
-        }
-        let grid = self.grid_at_hand();
-        self.tiles_change(grid, |s| {
-            s.layout_mut().add_window(window.clone());
-            s.relayout();
-        });
+        self.unplaced.push((window, pid));
     }
 
     fn parent_changed(&mut self, surface: ToplevelSurface) {
@@ -70,6 +48,14 @@ impl XdgShellHandler for Subline {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if let Some(i) = self
+            .unplaced
+            .iter()
+            .position(|(w, _)| w.toplevel().unwrap().wl_surface() == surface.wl_surface())
+        {
+            self.unplaced.remove(i);
+            return;
+        }
         if self.pip_gone(surface.wl_surface()) || self.drawer_gone(surface.wl_surface()) {
             return;
         }
@@ -228,6 +214,52 @@ impl Subline {
         target.loc -= window_geo.loc;
         popup.with_pending_state(|state| {
             state.geometry = state.positioner.get_unconstrained_geometry(target);
+        });
+    }
+}
+
+impl Subline {
+    /// A toplevel's first commit, before it is first sized: where it goes. A dialog goes over
+    /// its parent, a window a rule picks floats; else a window from the last session goes back
+    /// to its place, one whose command a tile was kept for fills that tile, the empty drawer out
+    /// takes it, the tile waiting longest takes it, or the grid at hand does.
+    pub fn window_first_commit(&mut self, window: &Window) {
+        let Some(i) = self.unplaced.iter().position(|(w, _)| w == window) else {
+            return;
+        };
+        let (window, pid) = self.unplaced.remove(i);
+        if window.toplevel().unwrap().parent().is_some() {
+            self.window_fades.appear(&window);
+            self.dialogs.push(window);
+            self.shell_changed();
+            self.relayout();
+            return;
+        }
+        if self.pip_rules_check(&window) || self.session_window_ready(&window) {
+            return;
+        }
+        if self.session.awaiting() == 0
+            && let Some(drawer) = self.drawer_waiting()
+        {
+            self.drawer_fill(drawer, &window);
+            return;
+        }
+        if self.session.awaiting() == 0
+            && let Some(id) = self.coming_for(pid)
+            && self.coming_fill(id, &window)
+        {
+            return;
+        }
+        // An empty cell is home as much as having no windows at all is.
+        let first = !self.has_windows() || self.layout().active_is_empty();
+        self.launch_window_added(window_id(&window), first);
+        if !self.launch_has_card(window_id(&window)) && self.session.awaiting() == 0 {
+            self.window_fades.appear(&window);
+        }
+        let grid = self.grid_at_hand();
+        self.tiles_change(grid, |s| {
+            s.layout_mut().add_window(window.clone());
+            s.relayout();
         });
     }
 }

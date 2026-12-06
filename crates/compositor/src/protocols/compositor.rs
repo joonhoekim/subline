@@ -123,12 +123,7 @@ impl CompositorHandler for Subline {
         if let Some(window) = window {
             let toplevel = window.toplevel().unwrap();
             if !toplevel.is_initial_configure_sent() {
-                if toplevel.parent().is_some() && !self.dialogs.contains(&window) {
-                    self.dialog_parent_changed(&window);
-                }
-                if !self.pip_rules_check(&window) {
-                    self.session_window_ready(&window);
-                }
+                self.window_first_commit(&window);
                 toplevel.send_configure();
                 self.emit(Event::WindowOpened {
                     window: ipc_window(&window),

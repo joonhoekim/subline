@@ -103,8 +103,10 @@ pub(crate) fn limits(window: &Window) -> ((i32, i32), (i32, i32)) {
 }
 
 fn names(window: &Window) -> (String, String) {
-    let w = crate::ipc::ipc_window(window);
-    (w.app_id.unwrap_or_default(), w.title.unwrap_or_default())
+    (
+        crate::state::window_app_id(window).unwrap_or_default(),
+        crate::state::window_title(window).unwrap_or_default(),
+    )
 }
 
 impl Subline {

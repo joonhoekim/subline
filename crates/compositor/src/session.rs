@@ -166,20 +166,18 @@ impl Subline {
         self.grids_settle(&want);
     }
 
-    /// At its first commit, before it is first sized.
-    pub fn session_window_ready(&mut self, window: &Window) {
+    /// At its first commit, before it is first sized: a window awaited back goes to its place.
+    /// Whether it was one.
+    pub fn session_window_ready(&mut self, window: &Window) -> bool {
         // Without the session a preset's windows are still awaited.
         if !self.session.enabled && self.session.awaiting() == 0 && !self.drawers.awaits() {
-            return;
-        }
-        if window.toplevel().is_some_and(|t| t.parent().is_some()) {
-            return;
+            return false;
         }
         let Some(app_id) = crate::state::window_app_id(window) else {
-            return;
+            return false;
         };
         if self.drawer_back(window, &app_id) {
-            return;
+            return true;
         }
         let stay = !self.session.last;
         if self.session.wait_to_start(&app_id) {
@@ -198,7 +196,7 @@ impl Subline {
         if self.session.awaiting() > 0 {
             self.seams_let_go_all();
         }
-        match self
+        let placed = match self
             .session
             .window_ready(&mut self.grids, &window.into(), &app_id, stay)
         {
@@ -208,10 +206,12 @@ impl Subline {
                 self.session.retitled(&mut self.grids, &window.into(), |w| {
                     w.window().and_then(crate::state::window_title)
                 });
+                true
             }
-            Ready::None => {}
-        }
+            Ready::None => false,
+        };
         self.relayout();
+        placed
     }
 
     /// A window back from the last session has its own title now and may trade places.

@@ -800,6 +800,13 @@ impl Subline {
         if self.grid_of_window(window).is_none() || self.drawers.has(window) {
             return;
         }
+        self.fullscreen_forget(window);
+        self.remove_window_anywhere(window);
+        self.drawer_hold(i, window);
+    }
+
+    /// `window`, in no grid, held by drawer `i`; the window it held goes to a tile.
+    fn drawer_hold(&mut self, i: usize, window: &Window) {
         let was = self.drawers.slots[i].window.take();
         tracing::debug!(
             drawer = i + 1,
@@ -807,8 +814,6 @@ impl Subline {
             swapped = was.as_ref().map(window_id),
             "window into a drawer"
         );
-        self.fullscreen_forget(window);
-        self.remove_window_anywhere(window);
         self.space.unmap_elem(window);
         if let Some(was) = &was {
             self.drawer_to_tile(was);
@@ -1314,13 +1319,10 @@ impl Subline {
         else {
             return false;
         };
-        if self.grid_of_window(window).is_none() {
-            return false;
-        }
         let (i, _) = self.drawers.awaited.remove(k);
         tracing::info!(app_id, drawer = i + 1, "restore: back in its drawer");
         let recent = self.drawers.recent;
-        self.drawer_put_window(i, window);
+        self.drawer_hold(i, window);
         self.drawers.recent = recent;
         true
     }

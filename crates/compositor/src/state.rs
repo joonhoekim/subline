@@ -68,6 +68,9 @@ pub struct Subline {
     pub displays: crate::displays::Displays,
     /// Connected monitors, how each is set up and the arrangements remembered.
     pub outputs: crate::outputs::Outputs,
+    /// Toplevels before their first commit, with their client's process: where each goes is
+    /// decided then, when its app id is known (`window_first_commit`).
+    pub unplaced: Vec<(Window, Option<u32>)>,
     /// Windows with a parent (dialogs): over their parent's column, not columns of their own.
     pub dialogs: Vec<Window>,
     /// Windows covering their whole display wherever their cell shows in the cell view; their
@@ -206,6 +209,7 @@ impl Subline {
             space: Space::default(),
             displays: Default::default(),
             outputs: crate::outputs::Outputs::load(),
+            unplaced: Vec::new(),
             dialogs: Vec::new(),
             fullscreen: Vec::new(),
             pip: Default::default(),
@@ -561,6 +565,7 @@ impl Subline {
 
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
         self.all_windows()
+            .chain(self.unplaced.iter().map(|(w, _)| w))
             .chain(&self.dialogs)
             .chain(self.pip.windows())
             .chain(self.drawers.windows())
