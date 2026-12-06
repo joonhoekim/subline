@@ -283,6 +283,22 @@ fn accept(handle: &LoopHandle<'static, State>, stream: UnixStream) {
                             Err(e) => Err(e),
                         }
                     }
+                    Ok(Request::Preset(PresetCommand::Save { name, grid })) => {
+                        let (writer, conn) = (writer.clone(), conn.clone());
+                        let saved = Box::new(move |_: &mut crate::state::Subline, result| {
+                            let reply: Reply = match result {
+                                Ok(name) => Ok(Response::Presets(vec![name])),
+                                Err(err) => Err(err),
+                            };
+                            let mut out = serde_json::to_vec(&reply).unwrap();
+                            out.push(b'\n');
+                            send(&writer, &conn, out);
+                        });
+                        match state.preset_save(name, grid, saved) {
+                            Ok(()) => continue,
+                            Err(e) => Err(e),
+                        }
+                    }
                     Ok(Request::PickColor) => {
                         let (writer, conn) = (writer.clone(), conn.clone());
                         let answer = Box::new(move |color| {

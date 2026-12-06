@@ -79,6 +79,7 @@ pub struct Subline {
     /// Windows floating in a corner of their display, out of the grids.
     pub pip: crate::pip::Pip,
     pub drawers: crate::drawer::Drawers,
+    pub preset_saves: crate::preset::Saves,
     /// Every grid by number, each display's shown one among them.
     pub grids: crate::grids::Grids,
     pub input: crate::input::Input,
@@ -214,6 +215,7 @@ impl Subline {
             fullscreen: Vec::new(),
             pip: Default::default(),
             drawers: Default::default(),
+            preset_saves: Default::default(),
             grids: Default::default(),
             input: Default::default(),
             ipc: None,

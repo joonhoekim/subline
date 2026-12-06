@@ -109,21 +109,22 @@ impl Subline {
         self.grid_menu_close();
         tracing::info!(grid, ?choice, "grid menu");
         match choice {
-            GridChoice::Save => match self.preset_request(subline_ipc::PresetCommand::Save {
-                name: None,
-                grid: Some(grid + 1),
-            }) {
-                Ok(names) => {
-                    let name = names.into_iter().next().unwrap_or_default();
-                    self.notes_post(
+            GridChoice::Save => {
+                let told = |s: &mut Self, result: Result<String, String>| match result {
+                    Ok(name) => s.notes_post(
                         &tr!("preset-title"),
                         &tr!("preset-saved", name = name.as_str()),
                         "",
                         None,
-                    );
+                    ),
+                    Err(err) => {
+                        s.notes_warn(&tr!("preset-title"), &tr!("preset-save-failed"), &err)
+                    }
+                };
+                if let Err(err) = self.preset_save(None, Some(grid + 1), Box::new(told)) {
+                    told(self, Err(err));
                 }
-                Err(err) => self.notes_warn(&tr!("preset-title"), &tr!("preset-save-failed"), &err),
-            },
+            }
             GridChoice::Load(name) => {
                 let empty = self.grids.get(grid).windows().next().is_none();
                 let into = empty.then_some(grid + 1);

@@ -75,6 +75,17 @@ fn a_saved_grid_comes_back_in_its_cells() {
         text.contains("app_id = \"test.a\"") && text.contains("cwd = "),
         "{text}"
     );
+    let doc = subline_ipc::Arrangement::read(&text).unwrap();
+    let numbers: Vec<usize> = doc.grids[0].cells.iter().map(|c| c.number).collect();
+    assert_eq!(
+        numbers,
+        [5, 6],
+        "an arrangement document, its cells counted from 1"
+    );
+    assert!(
+        doc.grids[0].cells[0].windows.iter().all(|w| w.id.is_none()),
+        "{text}"
+    );
     assert_eq!(preset(&c, PresetCommand::List), ["work"]);
 
     drop((a, b));
@@ -171,14 +182,11 @@ fn a_grids_menu_in_the_overview_saves_and_brings_back() {
         "holding the button does not go to its grid"
     );
     c.tap(middle("menu:이 배치를 프리셋으로 저장"));
-    wait_for("saved", || {
-        fs::read_dir(dir.join("subline/presets"))
-            .ok()
-            .and_then(|mut d| d.next())
-            .map(|_| ())
+    // Written off the event loop: the save is told once it is there.
+    wait_for("saved, numbered", || {
+        (preset(&c, PresetCommand::List) == ["1"]).then_some(())
     });
     assert!(rows().is_empty(), "the menu closed");
-    assert_eq!(preset(&c, PresetCommand::List), ["1"], "numbered");
 
     c.pointer_to(middle("grid:1"));
     c.click_secondary();

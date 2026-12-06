@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Layout, TileMode, TileShape};
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arrangement {
     /// What the grids it holds were when `layout` gave it: `arrange` refuses it once they have
     /// changed. None to arrange whatever they are now.
@@ -19,6 +20,7 @@ pub struct Arrangement {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ArrangedGrid {
     pub number: usize,
     /// Rows and columns; none for the size the grid has.
@@ -33,6 +35,7 @@ pub struct ArrangedGrid {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ArrangedCell {
     pub number: usize,
     /// The way of splitting chosen for the cell; none for one that follows `tiles.mode`.
@@ -52,6 +55,7 @@ pub struct ArrangedCell {
 /// A window there is, by its id, or one to open: its app, by its own command or else its
 /// desktop entry, in its directory.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ArrangedWindow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<u64>,
@@ -108,6 +112,11 @@ impl Arrangement {
             .unwrap_or_default()
             .hash(&mut hasher);
         hasher.finish()
+    }
+
+    /// As TOML, for a file the user may edit.
+    pub fn write(&self) -> Result<String, String> {
+        toml::to_string(self).map_err(|e| e.to_string())
     }
 
     /// Read from TOML, or JSON when it starts with `{`.

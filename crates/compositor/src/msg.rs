@@ -374,7 +374,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         },
         Response::Handled => {}
         Response::State(state) => println!("{}", serde_json::to_string_pretty(&state)?),
-        Response::Layout(doc) => println!("{}", serde_json::to_string_pretty(&doc)?),
+        Response::Layout(mut doc) => {
+            // Asked here, off the compositor's loop: they ask other programs.
+            crate::preset::fill_records(&mut doc);
+            println!("{}", serde_json::to_string_pretty(&doc)?)
+        }
         Response::Perf(status) => match &request {
             Request::Perf(PerfCommand::Status) => print_perf(&status),
             Request::Perf(PerfCommand::Dump { path }) => {

@@ -9,10 +9,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use subline_grid::Grid;
 
-use crate::{
-    Layout, TileMode, TileShape,
-    preset::{Preset, in_dir},
-};
+use crate::{Layout, TileMode, TileShape};
 
 /// The grids by number as the platform keeps them: each with its layout and the EDID of the
 /// display it belongs to, and the grids remembered for displays not plugged in.
@@ -410,42 +407,6 @@ pub fn restore<W: PartialEq + Clone>(
         }
         grids.get_mut(g).go_to_cell(current);
     }
-}
-
-/// Preset `preset` into grid `grid`, which shows already: a tile kept by `keep` for each of
-/// its windows, started by its own command in its own directory, else as `command_for`
-/// knows its app. The grid stays on the cell it is on.
-pub fn spread<W: PartialEq + Clone>(
-    preset: &Preset,
-    grid: &mut Layout<W>,
-    command_for: impl Fn(&str) -> Option<String>,
-    mut keep: impl FnMut(Awaited) -> W,
-) {
-    let (rows, columns) = grid.grid();
-    let was = Grid::new(preset.size[0], preset.size[1]);
-    let same = [rows, columns] == preset.size;
-    let current = grid.current_cell();
-    for cell in &preset.cells {
-        let at = Grid::new(rows, columns).cell_from(cell.at, Some(was));
-        let tiles: Vec<Option<W>> = cell
-            .windows
-            .iter()
-            .map(|window| {
-                let command = window
-                    .command
-                    .clone()
-                    .or_else(|| command_for(&window.app_id))?;
-                Some(keep(Awaited {
-                    app_id: window.app_id.clone(),
-                    title: window.title.clone(),
-                    command: in_dir(&command, window.cwd.as_deref()),
-                }))
-            })
-            .collect();
-        let shape = cell.tiles.as_ref().filter(|_| same);
-        grid.fill_cell(at, &tiles, shape, cell.active, true);
-    }
-    grid.go_to_cell(current);
 }
 
 /// Cell `w` of a grid saved at size `was`, in grid `g` as it is now: the same, or the nearest.

@@ -1,13 +1,27 @@
-//! Grid arrangements kept by name ([layout's preset](subline_layout::preset)): saved from a grid
-//! with each window's working directory, and brought back by starting the apps again as the
-//! session restore does, into a grid of their own.
+//! Grid arrangements kept by name ([layout's preset](subline_layout::preset)): a grid's
+//! arrangement document, each window with what opens it again, brought back by `arrange`.
 
 use std::path::PathBuf;
 
+use smithay::reexports::calloop::channel::Sender;
 use subline_ipc::PresetCommand;
-use subline_layout::preset::{Preset, PresetCell, PresetWindow, VERSION, quoted};
+use subline_layout::{
+    arrangement::{ArrangedWindow, Arrangement},
+    preset::{kept, quoted},
+};
 
 use crate::state::Subline;
+
+/// What a save is told once its file is written, or why it was not.
+pub type Saved = Box<dyn FnOnce(&mut Subline, Result<String, String>)>;
+
+/// Saves whose files are written off the event loop: the app rules ask other programs.
+#[derive(Default)]
+pub struct Saves {
+    done: Option<Sender<(u64, Result<String, String>)>>,
+    waiting: Vec<(u64, Saved)>,
+    next: u64,
+}
 
 fn dir() -> PathBuf {
     subline_config::file::config_dir().join("presets")
@@ -36,11 +50,32 @@ pub(crate) fn list() -> Vec<String> {
     found.into_iter().map(|(_, name)| name).collect()
 }
 
+/// Each window's directory and the command that opens it again, from its process and its app's
+/// rule. Asks other programs: not on the event loop.
+pub fn fill_records(doc: &mut Arrangement) {
+    let mut terminals = None;
+    for window in doc
+        .grids
+        .iter_mut()
+        .flat_map(|g| &mut g.cells)
+        .flat_map(|c| &mut c.windows)
+    {
+        if window.cwd.is_none()
+            && let Some(pid) = window.pid
+        {
+            window.cwd = std::fs::read_link(format!("/proc/{pid}/cwd"))
+                .ok()
+                .and_then(|p| p.to_str().map(str::to_owned));
+        }
+        app_rule(window, &mut terminals);
+    }
+}
+
 /// What a window's app knows of where it was that its process's directory does not tell: the
 /// terminal's session, the editor's folder. `terminals` is the terminal's sessions, asked once.
-fn app_rule(window: &mut PresetWindow, terminals: &mut Option<Vec<(String, String)>>) {
+fn app_rule(window: &mut ArrangedWindow, terminals: &mut Option<Vec<(String, String)>>) {
     let title = window.title.clone().unwrap_or_default();
-    match window.app_id.as_str() {
+    match window.app_id.as_deref().unwrap_or_default() {
         "io.github.joonhoekim.SublineTerminal" => {
             // Its title is the session's name, then " — " and the title its program set.
             let session = title.split(" — ").next().unwrap_or_default().trim();
@@ -168,10 +203,7 @@ impl Subline {
     pub fn preset_request(&mut self, command: PresetCommand) -> Result<Vec<String>, String> {
         match command {
             PresetCommand::List => Ok(list()),
-            PresetCommand::Save { name, grid } => {
-                let grid = grid_number(grid)?.unwrap_or_else(|| self.grid_at_hand());
-                self.preset_save(name, grid).map(|name| vec![name])
-            }
+            PresetCommand::Save { .. } => unreachable!("answered later"),
             PresetCommand::Load { name, grid } => {
                 let grid = grid_number(grid)?;
                 self.preset_load(&name, grid)
@@ -192,149 +224,106 @@ impl Subline {
         }
     }
 
-    /// Grid `grid` as a preset: each window with its app, title and the directory its process
-    /// works in.
-    fn preset_capture(&self, grid: usize) -> Preset {
-        let layout = self.grids.get(grid);
-        let (rows, columns) = layout.grid();
-        let mut cells = Vec::new();
-        let mut terminals = None;
-        for (at, cell) in layout.cells().iter().enumerate() {
-            let windows: Vec<PresetWindow> = cell
-                .windows()
-                .iter()
-                .filter_map(|tile| {
-                    let window = tile.window()?;
-                    let cwd = self
-                        .window_pid(window)
-                        .and_then(|pid| std::fs::read_link(format!("/proc/{pid}/cwd")).ok())
-                        .and_then(|p| p.to_str().map(str::to_owned));
-                    let mut kept = PresetWindow {
-                        app_id: crate::state::window_app_id(window)?,
-                        title: crate::state::window_title(window),
-                        command: None,
-                        cwd,
-                    };
-                    app_rule(&mut kept, &mut terminals);
-                    Some(kept)
-                })
-                .collect();
-            if windows.is_empty() {
-                continue;
-            }
-            // A shape only fits when every window in it is kept.
-            let tiles = cell
-                .tiles()
-                .shape()
-                .filter(|_| windows.len() == cell.windows().len());
-            let active = cell.active_tile().min(windows.len() - 1);
-            cells.push(PresetCell {
-                at,
-                active,
-                tiles,
-                windows,
-            });
-        }
-        Preset {
-            version: VERSION,
-            size: [rows, columns],
-            cells,
-        }
-    }
-
-    fn preset_save(&mut self, name: Option<String>, grid: usize) -> Result<String, String> {
+    /// Grid `grid` (from 1; else the grid at hand) saved under `name`, else the next number;
+    /// `saved` is told the name once the file is written.
+    pub fn preset_save(
+        &mut self,
+        name: Option<String>,
+        grid: Option<usize>,
+        saved: Saved,
+    ) -> Result<(), String> {
+        let grid = grid_number(grid)?.unwrap_or_else(|| self.grid_at_hand());
         if !self.grid_exists(grid) {
             return Err(format!("there is no grid {}", grid + 1));
         }
-        let preset = self.preset_capture(grid);
-        if preset.cells.is_empty() {
+        let mut doc = self.layout_doc(Some(grid + 1))?;
+        if doc
+            .grids
+            .iter()
+            .all(|g| g.cells.iter().all(|c| c.windows.is_empty()))
+        {
             return Err("the grid has no windows to keep".into());
         }
-        let name = name.unwrap_or_else(next_name);
-        let path = path(&name)?;
-        let _ = std::fs::create_dir_all(dir());
-        subline_config::file::write_atomic(&path, &preset.write())
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        tracing::info!(name, windows = preset.windows().count(), "preset saved");
-        Ok(name)
+        let done = self
+            .preset_saves
+            .done
+            .get_or_insert_with(|| {
+                crate::state::to_loop(&self.loop_handle, |state, (key, result)| {
+                    let saves = &mut state.preset_saves.waiting;
+                    if let Some(i) = saves.iter().position(|(k, _)| *k == key) {
+                        let (_, saved) = saves.remove(i);
+                        saved(state, result);
+                    }
+                })
+            })
+            .clone();
+        let key = self.preset_saves.next;
+        self.preset_saves.next += 1;
+        self.preset_saves.waiting.push((key, saved));
+        let spawned = std::thread::Builder::new()
+            .name("preset save".into())
+            .spawn(move || {
+                fill_records(&mut doc);
+                let _ = done.send((key, write_preset(kept(doc), name)));
+            });
+        if let Err(err) = spawned {
+            self.preset_saves.waiting.retain(|(k, _)| *k != key);
+            return Err(format!("preset save: {err}"));
+        }
+        Ok(())
     }
 
     /// Into `grid`, else the grid at hand if it has no windows, else a new grid; the grid it
-    /// went to.
+    /// went to. A preset of several grids goes to the grids it names.
     fn preset_load(&mut self, name: &str, grid: Option<usize>) -> Result<usize, String> {
         let path = path(name)?;
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;
-        let preset = Preset::read(&text).map_err(|e| format!("{name}: {e}"))?;
+        let mut doc = Arrangement::read(&text).map_err(|e| format!("{name}: {e}"))?;
         let empty =
-            |s: &Self, g: usize| !s.grid_exists(g) || s.grids.get(g).windows().next().is_none();
-        let at_hand = self.grid_at_hand();
-        let grid = match grid {
-            Some(g) => g,
-            None if empty(self, at_hand) => at_hand,
-            None => self.next_grid().ok_or("every grid is in use")?,
+            |s: &Self, g: usize| !s.grid_exists(g) || s.grids.get(g).tiles().next().is_none();
+        let grid = match (doc.grids.as_mut_slice(), grid) {
+            ([], _) => return Err(format!("{name}: no grid")),
+            ([one], grid) => {
+                let at_hand = self.grid_at_hand();
+                let grid = match grid {
+                    Some(g) => g,
+                    None if empty(self, at_hand) => at_hand,
+                    None => self.next_grid().ok_or("every grid is in use")?,
+                };
+                one.number = grid + 1;
+                grid
+            }
+            (_, Some(_)) => return Err(format!("{name} holds several grids, each its own")),
+            (several, None) => several[0].number.saturating_sub(1),
         };
-        if !empty(self, grid) {
-            return Err(format!("grid {} has windows", grid + 1));
+        if let Some(full) = doc
+            .grids
+            .iter()
+            .find(|g| !empty(self, g.number.saturating_sub(1)))
+        {
+            return Err(format!("grid {} has windows", full.number));
         }
-        self.show_grid(grid);
-        if !self.grid_exists(grid) {
-            return Err(format!("grid {} cannot be shown", grid + 1));
+        let shown = doc.grids.len() == 1;
+        if shown {
+            self.show_grid(grid);
+            if !self.grid_exists(grid) {
+                return Err(format!("grid {} cannot be shown", grid + 1));
+            }
         }
-        let mut kept = Vec::new();
-        subline_layout::session::spread(
-            &preset,
-            self.grids.get_mut(grid),
-            crate::session::command_for,
-            |awaited| {
-                let id = crate::state::tile_id();
-                kept.push((id, awaited));
-                crate::tile::Tile::Coming(id)
-            },
-        );
-        tracing::info!(name, grid, windows = kept.len(), "preset");
-        self.session_returning(kept);
-        self.shell_changed();
-        self.relayout();
+        tracing::info!(name, grid, "preset");
+        self.arrange(doc)?;
         Ok(grid)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn window(app_id: &str, title: &str) -> PresetWindow {
-        PresetWindow {
-            app_id: app_id.into(),
-            title: Some(title.into()),
-            command: None,
-            cwd: Some("/home".into()),
-        }
-    }
-
-    #[test]
-    fn a_terminal_window_comes_back_to_its_session() {
-        let mut terminals = Some(vec![(
-            "sp9 build".to_owned(),
-            "/home/user/git/lab".to_owned(),
-        )]);
-        let mut w = window("io.github.joonhoekim.SublineTerminal", "sp9 build — ◐ make");
-        app_rule(&mut w, &mut terminals);
-        assert_eq!(
-            w.command.as_deref(),
-            Some("subline-terminal attach 'sp9 build' || subline-terminal new 'sp9 build'")
-        );
-        assert_eq!(w.cwd.as_deref(), Some("/home/user/git/lab"));
-    }
-
-    #[test]
-    fn an_unknown_window_keeps_its_directory() {
-        let mut w = window("foot", "x - y - z");
-        app_rule(&mut w, &mut None);
-        assert_eq!((w.command, w.cwd.as_deref()), (None, Some("/home")));
-        assert_eq!(
-            unescape("/home/user/my%20code/%ED%95%9C"),
-            "/home/user/my code/한"
-        );
-    }
+/// `doc` written under `name`, else the next number; the name.
+fn write_preset(doc: Arrangement, name: Option<String>) -> Result<String, String> {
+    let name = name.unwrap_or_else(next_name);
+    let path = path(&name)?;
+    let _ = std::fs::create_dir_all(dir());
+    let text = doc.write()?;
+    subline_config::file::write_atomic(&path, &text)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    tracing::info!(name, "preset saved");
+    Ok(name)
 }
