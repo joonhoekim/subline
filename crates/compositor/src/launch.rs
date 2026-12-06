@@ -446,7 +446,7 @@ impl Subline {
         }
     }
 
-    /// The command of the tile kept as `id` starts.
+    /// The command of the tile kept as `id` starts, and the tile's wait with it.
     fn coming_start(&mut self, id: u64, command: &str) {
         tracing::info!(command, "launch: awaited");
         let mut child = Command::new("sh");
@@ -457,6 +457,9 @@ impl Subline {
         };
         if let Some(coming) = self.launched.comings.iter_mut().find(|c| c.id == id) {
             coming.start = start;
+            coming.started = Instant::now();
+            let wait = coming.wait;
+            self.coming_timer(wait);
         }
     }
 
