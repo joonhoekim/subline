@@ -1135,6 +1135,11 @@ pub fn window_id(window: &Window) -> u64 {
         .0
 }
 
+/// The window's id if it has been given one; asking does not give it one.
+pub fn window_id_given(window: &Window) -> Option<u64> {
+    window.user_data().get::<WindowId>().map(|id| id.0)
+}
+
 /// An id for a tile with no window yet; the window that comes into it takes it
 /// (`window_id_take`).
 pub fn tile_id() -> u64 {

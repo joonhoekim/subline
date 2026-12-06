@@ -210,11 +210,15 @@ impl Subline {
         };
         let mut now = std::collections::HashMap::new();
         for window in windows {
-            let id = window_id(&window);
-            // A window not placed yet is told when it opens, with its place.
-            if only.is_some() && !self.told.contains_key(&id) {
-                continue;
-            }
+            // A window not placed yet is told when it opens, with its place. Its id is not asked:
+            // asking gives it one, and then it cannot take the id of the tile kept for it.
+            let id = match only {
+                Some(_) => match crate::state::window_id_given(&window) {
+                    Some(id) if self.told.contains_key(&id) => id,
+                    Some(_) | None => continue,
+                },
+                None => window_id(&window),
+            };
             let record = self.window_record(&window);
             if self.told.get(&id).is_some_and(|was| *was != record) {
                 self.emit(subline_ipc::Event::WindowChanged {

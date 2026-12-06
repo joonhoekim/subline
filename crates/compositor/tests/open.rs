@@ -157,3 +157,29 @@ fn a_window_moves_between_cells_and_drawers_and_the_view_stays() {
     c.send(Request::Attention(a));
     assert_eq!(c.state().attention, [a]);
 }
+
+/// A window that names itself before its first commit, while someone listens to the events,
+/// still comes into the tile kept for it.
+#[test]
+fn a_window_titled_before_it_is_placed_comes_to_its_place_while_events_are_heard() {
+    let c = Compositor::start("1520x952");
+    let mut events = subline_ipc::Socket::connect_to(&c.ipc).unwrap();
+    assert_eq!(
+        events.send(&Request::EventStream).unwrap(),
+        Ok(Response::Handled)
+    );
+    let id = open(&c, "spawn:true", Some(cell(1, 2))).unwrap();
+    let spec = common::client::Spec {
+        title: Some("named early".into()),
+        ..Default::default()
+    };
+    let _b = TestWindow::open_spec(&c.wayland, "test.b", 0xff606060, spec);
+    wait_for("b in its tile", || {
+        let Response::Layout(doc) = c.send(Request::Layout { grid: Some(1) }) else {
+            return None;
+        };
+        let cell = doc.grids[0].cells.iter().find(|cell| cell.number == 2)?;
+        let w = cell.windows.first()?;
+        (!w.coming && w.app_id.as_deref() == Some("test.b") && w.id == Some(id)).then_some(())
+    });
+}
