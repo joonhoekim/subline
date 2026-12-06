@@ -114,14 +114,14 @@ impl Subline {
         })
     }
 
-    /// The tiles of the grids `doc` holds laid out as it says, and nothing else settled yet:
-    /// the login lays the last session out before its grids go to their displays. The grids'
-    /// numbers.
     /// Whether `doc` would be laid out now, changing nothing.
     pub fn arrange_check(&self, doc: &Arrangement) -> Result<(), String> {
         self.arrange_plan(doc).map(drop)
     }
 
+    /// The tiles of the grids `doc` holds laid out as it says, and nothing else settled yet:
+    /// the login lays the last session out before its grids go to their displays. The grids'
+    /// numbers.
     pub fn arrange_tiles(&mut self, doc: &Arrangement) -> Result<Vec<usize>, String> {
         let plan = self.arrange_plan(doc)?;
         let numbers = plan.grids.iter().map(|g| g.grid).collect();
@@ -269,16 +269,8 @@ impl Subline {
 
     fn arrange_apply(&mut self, plan: Plan) -> Result<(), String> {
         let mut kept = Vec::new();
-        // The tile each grid's view is on, which keeps the focus if it stays there.
-        let focused: Vec<Option<Tile>> = plan
-            .grids
-            .iter()
-            .map(|p| {
-                self.grid_exists(p.grid)
-                    .then(|| self.grids.get(p.grid).active_tile().cloned())
-                    .flatten()
-            })
-            .collect();
+        let numbers: Vec<usize> = plan.grids.iter().map(|p| p.grid).collect();
+        let focused = self.grids_focused(&numbers);
         // Every tile the document places leaves where it is first, so one may take another's.
         for p in &plan.grids {
             for c in &p.cells {
@@ -291,7 +283,7 @@ impl Subline {
                 }
             }
         }
-        for (p, focused) in plan.grids.into_iter().zip(focused) {
+        for p in plan.grids {
             if !self.grid_exists(p.grid) {
                 let i = self.current_index().ok_or("no display to make a grid on")?;
                 if !self.grid_or_make(p.grid, i) {
@@ -333,13 +325,8 @@ impl Subline {
                     layout.set_cell_mode(c.index, c.mode);
                 }
             }
-            let layout = self.grids.get_mut(p.grid);
-            // The window the keyboard was on keeps it if it stays where the grid looks.
-            if let Some(focused) = focused {
-                let cell = layout.current_cell();
-                layout.set_cell_active(cell, &focused);
-            }
         }
+        self.grids_refocus(focused);
         self.comings_keep(kept, crate::session::RESTORE_WAIT);
         Ok(())
     }

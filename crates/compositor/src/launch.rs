@@ -228,9 +228,10 @@ enum Raise {
 pub enum Target {
     /// The cell at hand, as a binding opens it.
     AtHand,
+    /// A grid's cell, else the cell the grid is on.
     Cell {
         grid: usize,
-        cell: usize,
+        cell: Option<usize>,
     },
     Drawer(usize),
 }
@@ -296,10 +297,7 @@ impl Subline {
                 self.drawer_await(i, id, pid, LAUNCH_WAIT);
                 return Some(id);
             }
-            Target::AtHand => {
-                let grid = self.grid_at_hand();
-                (grid, self.grids.get(grid).current_cell())
-            }
+            Target::AtHand => (self.grid_at_hand(), None),
             Target::Cell { grid, cell } => (grid, cell),
         };
         let card = self.app_card(subline_layout::session::program(command));

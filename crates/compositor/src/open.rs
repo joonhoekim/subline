@@ -15,7 +15,11 @@ use crate::{
 
 /// A place checked against the grids and drawers there are, grids and cells from 0.
 enum At {
-    Cell { grid: usize, cell: usize },
+    /// A cell of a grid, else the cell the grid is on; the grid may be one to make.
+    Cell {
+        grid: usize,
+        cell: Option<usize>,
+    },
     Drawer(EdgeZone),
 }
 
@@ -51,9 +55,11 @@ impl Subline {
             .find(|t| t.id() == id)
             .cloned();
         let held = self
-            .drawers_windows()
-            .into_iter()
-            .find(|w| window_id(w) == id);
+            .drawers
+            .held()
+            .map(|(_, w)| w)
+            .find(|w| window_id(w) == id)
+            .cloned();
         match (at, tile, held) {
             (At::Cell { grid, cell }, Some(tile), _) => self.tile_place(tile, grid, cell),
             (At::Cell { grid, cell }, None, Some(window)) => {
@@ -61,10 +67,7 @@ impl Subline {
                 self.tile_place(Tile::Window(window), grid, cell);
             }
             (At::Drawer(zone), Some(Tile::Window(window)), _) => {
-                if crate::state::parent_of(&window).is_some() {
-                    return Err(format!("window {id} is a dialog"));
-                }
-                self.drawer_put_at(zone, &window)?;
+                self.drawer_put_at(zone, &window)?
             }
             (At::Drawer(_), Some(Tile::Coming(_)), _) => {
                 return Err(format!(
@@ -85,25 +88,24 @@ impl Subline {
                     return Err(format!("no grid {number}: grids are 1 to {MAX_GRIDS}"));
                 }
                 let grid = number - 1;
-                if !self.grid_exists(grid) {
-                    let i = self.current_index().ok_or("no display to make a grid on")?;
-                    if !self.grid_or_make(grid, i) {
-                        return Err(format!("grid {number} cannot be made"));
-                    }
-                }
-                let layout = self.grids.get(grid);
-                let (rows, columns) = layout.grid();
-                let cell = match cell {
-                    None => layout.current_cell(),
-                    Some(n) if (1..=rows * columns).contains(&n) => n - 1,
-                    Some(n) => {
-                        return Err(format!(
-                            "grid {number} cell {n}: the grid has {} cells",
-                            rows * columns
-                        ));
-                    }
+                // Made only once the request is sure to be carried out.
+                let (rows, columns) = if self.grid_exists(grid) {
+                    self.grids.get(grid).grid()
+                } else if self.current_index().is_some() {
+                    self.settings.grid_size(grid)
+                } else {
+                    return Err("no display to make a grid on".into());
                 };
-                Ok(At::Cell { grid, cell })
+                if let Some(n) = cell.filter(|n| !(1..=rows * columns).contains(n)) {
+                    return Err(format!(
+                        "grid {number} cell {n}: the grid has {} cells",
+                        rows * columns
+                    ));
+                }
+                Ok(At::Cell {
+                    grid,
+                    cell: cell.map(|n| n - 1),
+                })
             }
             Place::Drawer { zone } => EdgeZone::from_name(&zone)
                 .map(At::Drawer)
@@ -111,26 +113,27 @@ impl Subline {
         }
     }
 
-    /// `tile` into cell `cell` of grid `grid`, out of wherever it was. Every grid stays on the
+    /// `tile` into cell `cell` of grid `grid`, else the cell the grid is on, out of wherever it
+    /// was; a grid there is not yet is made on the display at hand. Every grid stays on the
     /// cell it is on, with the tile it shows focused if that is still there.
-    pub fn tile_place(&mut self, tile: Tile, grid: usize, cell: usize) {
+    pub fn tile_place(&mut self, tile: Tile, grid: usize, cell: Option<usize>) {
+        if !self.grid_exists(grid)
+            && !self
+                .current_index()
+                .is_some_and(|i| self.grid_or_make(grid, i))
+        {
+            return;
+        }
         self.tiles_change_everywhere(|s| {
             let numbers: Vec<usize> = s.grids.numbers().collect();
-            let focused: Vec<(usize, Option<Tile>)> = numbers
-                .iter()
-                .map(|&g| (g, s.grids.get(g).active_tile().cloned()))
-                .collect();
+            let focused = s.grids_focused(&numbers);
             for &g in &numbers {
                 s.grids.get_mut(g).remove_tile(&tile);
             }
-            s.grids.get_mut(grid).place(&tile, cell);
-            for (g, focused) in focused {
-                if let Some(focused) = focused.filter(|f| *f != tile) {
-                    let layout = s.grids.get_mut(g);
-                    let current = layout.current_cell();
-                    layout.set_cell_active(current, &focused);
-                }
-            }
+            let layout = s.grids.get_mut(grid);
+            let cell = cell.unwrap_or_else(|| layout.current_cell());
+            layout.place(&tile, cell);
+            s.grids_refocus(focused);
         });
         self.fullscreen_settle();
         self.grids_prune();
@@ -138,6 +141,27 @@ impl Subline {
         self.relayout();
         self.session_changed();
         self.verify_invariants();
+    }
+
+    /// The tile each of `grids` shows focused, to keep across a change of their tiles.
+    pub fn grids_focused(&self, grids: &[usize]) -> Vec<(usize, Tile)> {
+        grids
+            .iter()
+            .filter(|&&g| self.grid_exists(g))
+            .filter_map(|&g| Some((g, self.grids.get(g).active_tile()?.clone())))
+            .collect()
+    }
+
+    /// Each grid shows the tile it showed focused again, if it is still in the cell the grid
+    /// is on: the keyboard stays where it was.
+    pub fn grids_refocus(&mut self, focused: Vec<(usize, Tile)>) {
+        for (g, tile) in focused {
+            if self.grid_exists(g) {
+                let layout = self.grids.get_mut(g);
+                let current = layout.current_cell();
+                layout.set_cell_active(current, &tile);
+            }
+        }
     }
 
     /// Where `window` is: its grid's cell, or the zone of the drawer holding it.

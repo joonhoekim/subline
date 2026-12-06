@@ -147,6 +147,11 @@ fn a_window_moves_between_cells_and_drawers_and_the_view_stays() {
     assert_eq!(after.2.as_deref(), Some("test.b"));
 
     assert!(moved(99, cell(1, 1)).unwrap_err().contains("no window 99"));
+    assert!(moved(99, cell(5, 1)).is_err());
+    assert!(
+        !c.state().grids.iter().any(|g| g.number == 5),
+        "a refused request makes no grid"
+    );
     assert!(moved(a, cell(1, 10)).is_err());
 
     c.send(Request::Attention(a));

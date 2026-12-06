@@ -1315,7 +1315,11 @@ impl Subline {
         let i = self.drawer_of(Key::Zone(zone));
         let now = Instant::now();
         self.drawers.awaited.retain(|a| a.until > now);
-        if self.drawers.slots[i].window.is_some()
+        let slot = &self.drawers.slots[i];
+        if slot.window.is_some()
+            || slot
+                .asked
+                .is_some_and(|at| now.duration_since(at) <= ASKED_WAIT)
             || self.drawers.awaited.iter().any(|a| a.drawer == i)
         {
             return Err(format!("the drawer of {} holds a window", zone.name()));
@@ -1356,12 +1360,12 @@ impl Subline {
         }) else {
             return false;
         };
-        let Awaiting { drawer: i, by, .. } = self.drawers.awaited.remove(k);
-        if let By::Opened { id, .. } = by
+        if let By::Opened { id, .. } = self.drawers.awaited[k].by
             && !crate::state::window_id_take(window, id)
         {
             return false;
         }
+        let i = self.drawers.awaited.remove(k).drawer;
         tracing::info!(app_id, drawer = i + 1, "awaited in its drawer");
         let recent = self.drawers.recent;
         self.drawer_hold(i, window);
@@ -1375,16 +1379,9 @@ impl Subline {
         let Some(i) = self.drawers.slot_of(window) else {
             return false;
         };
-        self.drawers.slots[i].window = None;
-        self.drawers.slots[i].size = None;
-        if self.drawers.keys.as_ref() == Some(window) {
-            self.drawers.keys = None;
-        }
+        self.drawer_drop(window);
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         self.drawers.slots[i].shown.aim(false, now, omega);
-        if let Some(toplevel) = window.toplevel() {
-            toplevel.with_pending_state(|state| state.states.unset(xdg_toplevel::State::Suspended));
-        }
         true
     }
 
